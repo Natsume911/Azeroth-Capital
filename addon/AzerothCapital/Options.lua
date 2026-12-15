@@ -1,114 +1,280 @@
--- Azeroth Capital — the options page: every switch of the addon, as
--- checkboxes that say what they do, and what it does by itself (the
--- errands). It opens from the game's own options (Esc → Options → AddOns →
--- Azeroth Capital), from the terminal's Options button and with /ac
--- options. A switch here and its command, where it has one, are the same
--- thing: either changes the other.
+-- Azeroth Capital — the options page. Its first page holds the nine
+-- choices a player makes once (one line each, the rest on hover); every
+-- switch the addon has, one by one, waits under Advanced, so the first page
+-- stays short enough to read. It opens from the game's own options (Esc →
+-- Options → AddOns → Azeroth Capital), from the terminal's Options button
+-- and with /ac options. A switch here and its command, where it has one,
+-- are the same thing: the command flips this switch and answers in the
+-- page's own words.
 
 local _, ns = ...
-local O = { boxes = {} }
+local O = { boxes = {}, rows = {}, page = "main" }
 ns.Options = O
 
 local function settings() return ns.db and ns.db.settings or {} end
-
--- An errand's switch: flipping it back on also lets an errand that failed
--- on this client try again by itself.
-local function errand(kind, key, default)
-	return function()
-		local s = ns.db.settings
-		if default then
-			if s[key] == false then s[key] = nil else s[key] = false end
-		else
-			s[key] = not s[key] or nil
-		end
-		local r = ns.db.auto and ns.db.auto[kind]
-		if type(r) == "table" then r.off = nil end
-	end
+local function tr(pair) return ns.T(pair[1], pair[2]) end
+-- What a key read as "on unless false" stores: nil on, false off.
+local function unlessOff(on)
+	if on then return nil end
+	return false
 end
 
--- key, the command that flips it (or its own `flip`), its name, what it
--- does, how to read it.
+-- An errand that failed on this client waits for its button until its
+-- option is set again: any change of the option lets it try by itself.
+local function retryErrand(kind)
+	local r = ns.db and ns.db.auto and ns.db.auto[kind]
+	if type(r) == "table" then r.off = nil end
+end
+
+-- Each switch: `state` reads it the way its feature reads it, `set` writes
+-- it the way its command always wrote it (so a saved setting keeps its
+-- meaning). `keys`: the saved settings behind it, which a main switch puts
+-- back as they were. `mute`: how to silence it for every character, where
+-- `set(false)` would leave it automatic. `line` is the short line under its
+-- name (one line), `help` what shows on hover.
 O.ITEMS = {
+	-- ------------------------------------------------- the first page
+	{ key = "tooltip", cmd = "tooltip", label = { "Cosa fare nei tooltip", "What to do in tooltips" },
+		line = { "Sotto ogni oggetto: cosa farne, il prezzo e le vendite al giorno.", "Under every item: what to do with it, its price and sales a day." },
+		help = { "Sotto ogni oggetto: cosa farne, il prezzo e le vendite al giorno. Con Maiusc: evento, riferimenti, punti.", "Under every item: what to do with it, its price and sales a day. With Shift: event, references, points." },
+		state = function() return settings().tooltip == true end,
+		set = function(on) ns.db.settings.tooltip = on and true or false end },
+	{ key = "autoscan", cmd = "autoscan", label = { "Scansione quando apri l'asta", "Scan when the auction house opens" },
+		line = { "Legge tutti i prezzi se l'ultima scansione ha più di mezz'ora.", "Reads every price when the last scan is over half an hour old." },
+		help = { "Quando apri la casa d'aste legge da sola tutti i prezzi della casa, se l'ultima scansione ha più di mezz'ora. Spenta, la scansione si fa a mano: scheda Mercato del terminale o /ac scan.",
+			"When you open the auction house, reads every price of the house by itself, if the last scan is over half an hour old. Off, you scan by hand: the terminal's Market tab or /ac scan." },
+		state = function() return settings().autoScan ~= false end,
+		set = function(on) ns.db.settings.autoScan = on and true or false end },
+	{ key = "guard", cmd = "guard", label = { "Prezzo giusto quando vendi", "Price check when you sell" },
+		line = { "Scrive il prezzo giusto quando metti all'asta e dice perché.", "Writes the right price when you post an auction, and says why." },
+		help = { "Scrive il prezzo giusto nella vendita della casa d'aste e dice perché; avvisa se copia un'esca o è sotto il tuo costo.", "Writes the right price in the auction house's sell window and says why; warns if it copies bait or is under your cost." },
+		state = function() return ns.Guard ~= nil and ns.Guard.Enabled() end,
+		set = function(on)
+			-- The guard's own switch also redraws the price it is showing.
+			if ns.Guard then
+				if ns.Guard.Enabled() ~= on then ns.Guard.Toggle() end
+			else
+				ns.db.settings.guard = on and true or false
+			end
+		end },
+	{ key = "errands", members = { "autoMail", "autoBank" }, label = { "Commissioni da sole (posta e banca)", "Errands by themselves (mail and bank)" },
+		line = { "Ritira la posta delle aste e prende dalla banca ciò che serve.", "Collects the auction mail and takes what you need from the bank." },
+		help = { "Alla cassetta: oro, acquisti e aste tornate, da sola; le lettere dei giocatori restano. In banca: i reagenti che servono ancora al piano e quello che è da vendere ora. Dal mercante non compra mai da sola: ogni acquisto resta un tuo clic. In Avanzate, una per una.",
+			"At the mailbox: gold, purchases and returned auctions, by itself; players' letters stay. At the bank: the reagents the plan still needs and what is to be sold now. At a merchant it never buys by itself: every purchase stays your click. Under Advanced, one by one." } },
+	{ key = "sounds", members = { "sound", "vendorSound", "enchSound" }, label = { "Suoni", "Sounds" },
+		line = { "Tutti i suoni dell'addon: avvisi, arbitraggio NPC, incantamenti.", "Every sound of the addon: alerts, vendor flips, enchanting." },
+		help = { "Spento, l'addon non fa nessun suono, con ogni personaggio: né gli avvisi delle aste, né l'arbitraggio NPC, né le richieste di incantamento. Riacceso, ogni suono torna com'era. In Avanzate, uno per uno.",
+			"Off, the addon makes no sound at all, on every character: not the auction alerts, the vendor flips or the enchanting requests. On again, each sound comes back as it was. Under Advanced, one by one." } },
+	{ key = "enchOpen", label = { "Richieste di incantamento", "Enchanting requests" },
+		line = { "Se in chat chiedono un tuo incantamento, apre la risposta pronta.", "When chat asks for an enchant you can do, opens a reply ready." },
+		help = { "Quando in chat qualcuno chiede un incantamento che sai fare, si apre il pannello con la risposta pronta (mai in combattimento). Di base acceso se hai Incantamento. In Avanzate: l'avviso a schermo e il suono.",
+			"When someone in chat asks for an enchant you can do, the panel opens with a reply ready (never in combat). On by default if you have Enchanting. Under Advanced: the on-screen alert and the sound." },
+		state = function() return ns.Services ~= nil and ns.Services.AutoOpen() end,
+		set = function(on) if ns.Services then ns.Services.SetAutoOpen(on) end end },
+	{ key = "mapPoints", members = { "pins", "nodes" }, label = { "Punti sulla mappa", "Map points" },
+		line = { "Nodi di raccolta, percorsi e luoghi sulla mappa del mondo.", "Gathering nodes, routes and places on the world map." },
+		help = { "Segna le erbe e le vene che raccogli e mostra sulla mappa del gioco nodi, percorsi di raccolta e luoghi. In Avanzate: i punti e la registrazione dei nodi, uno per uno.",
+			"Notes the herbs and veins you gather and shows nodes, gathering routes and places on the game's map. Under Advanced: the points and the node recording, one by one." } },
+	-- Read by the login's news line: nil = on, false = off.
+	{ key = "newsLine", label = { "Riga di notizie all'accesso", "News line at login" },
+		line = { "Quando entri in gioco, una riga in chat con le novità per te.", "When you log in, one chat line with what is new for you." },
+		help = { "All'accesso, una sola riga in chat con le novità che ti riguardano. Spenta, quella riga non c'è.", "At login, one chat line with the news that concerns you. Off, that line is left out." },
+		state = function() return settings().newsLine ~= false end,
+		set = function(on) ns.db.settings.newsLine = unlessOff(on) end },
+
+	-- ------------------------------------------------------- Advanced
 	{ key = "panels", cmd = "panels", label = { "Pannelli di Azeroth Capital", "Azeroth Capital panels" },
+		line = { "Prossimo passo, asta e professione da soli.", "Next step, Auction and Profession panels." },
 		help = { "Prossimo passo, Pannello asta e Pannello professione si aprono da soli. Spenti, tutto è nelle finestre del gioco; il terminale resta sul clic destro della minimappa e /ac.",
 			"Next step, the Auction panel and the Profession panel open by themselves. Off, everything is in the game's own windows; the terminal stays on the minimap's right click and /ac." },
-		state = function() return settings().panels == true end },
+		state = function() return settings().panels == true end,
+		set = function(on)
+			ns.db.settings.panels = on or nil
+			if on then
+				if ns.db.settings.hud == false then ns.db.settings.hud = nil end
+				if ns.Session and ns.Session.Show then ns.Session.Show() end
+				if AuctionHouseFrame and AuctionHouseFrame.IsShown and AuctionHouseFrame:IsShown() and ns.AuctionUI then ns.AuctionUI.Show() end
+				if ns.CraftQueue and ns.CraftQueue.open and ns.CraftQueue.Show then ns.CraftQueue.Show() end
+			else
+				if ns.Session and ns.Session.frame then ns.Session.frame:Hide() end
+				if ns.AuctionUI and ns.AuctionUI.frame then ns.AuctionUI.frame:Hide() end
+				if ns.CraftQueue and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
+			end
+		end },
+	-- Only worth a row when Auctionator is there to use.
 	{ key = "auctionatorBuy", label = { "Compra con la lista di Auctionator", "Buy with Auctionator's list" },
+		line = { "Il piano si compra dalla sua lista.", "The plan is bought from its list." },
 		help = { "Con i pannelli e Auctionator, il piano si compra dalla sua lista; il Pannello asta resta per vendere.", "With the panels and Auctionator, the plan is bought from its list; the Auction panel stays for selling." },
-		flip = function() ns.db.settings.auctionatorBuy = not ns.db.settings.auctionatorBuy or nil end,
-		state = function() return settings().auctionatorBuy == true end },
+		hidden = function() return not (ns.Auctionator and ns.Auctionator.Present()) end,
+		state = function() return settings().auctionatorBuy == true end,
+		set = function(on) ns.db.settings.auctionatorBuy = on or nil end },
+	{ key = "minimap", cmd = "minimap", label = { "Pulsante sulla minimappa", "Minimap button" },
+		line = { "Clic: prossimo passo; destro: terminale.", "Click: next step; right click: terminal." },
+		help = { "Il tooltip dice il piano di oggi. Clic: il prossimo passo. Clic destro: il terminale.", "Its tooltip says today's plan. Click: the next step. Right click: the terminal." },
+		state = function() return settings().minimap ~= false end,
+		set = function(on)
+			if ns.MinimapButton then
+				if (settings().minimap ~= false) ~= on then ns.MinimapButton.Toggle() end
+			else
+				ns.db.settings.minimap = on and true or false
+			end
+		end },
 	{ key = "autoMail", label = { "Ritira la posta delle aste", "Collect the auction mail" },
+		line = { "Oro, acquisti e aste tornate, alla cassetta.", "Gold, purchases and returned auctions." },
 		help = { "Alla cassetta: oro, acquisti e aste tornate, da sola. Le lettere dei giocatori restano.", "At the mailbox: gold, purchases and returned auctions, by itself. Players' letters stay." },
-		flip = errand("mail", "autoMail", true), state = function() return settings().autoMail ~= false end },
+		keys = { "autoMail" }, after = function() retryErrand("mail") end,
+		state = function() return settings().autoMail ~= false end,
+		set = function(on) ns.db.settings.autoMail = unlessOff(on) retryErrand("mail") end },
 	{ key = "autoBank", label = { "Prendi dalla banca", "Take from the bank" },
+		line = { "I reagenti del piano e ciò che è da vendere.", "The plan's reagents and what is to sell." },
 		help = { "In banca: i reagenti che servono ancora al piano e quello che è da vendere ora. Il piano lo fa l'app desktop gratuita (facoltativa, github.com/Natsume911/Azeroth-Capital); senza app prendi tu quello che ti serve.",
 			"At the bank: the reagents the plan still needs and what is to be sold now. The plan comes from the free desktop app (optional, github.com/Natsume911/Azeroth-Capital); without it, take what you need yourself." },
-		flip = errand("bank", "autoBank", true), state = function() return settings().autoBank ~= false end },
-	{ key = "autoscan", cmd = "autoscan", label = { "Scansione quando apri l'asta", "Scan when the auction house opens" },
-		help = { "Legge da sola tutti i prezzi della casa, se l'ultima scansione ha più di mezz'ora.", "Reads every price of the house by itself, when the last scan is over half an hour old." },
-		state = function() return settings().autoScan ~= false end },
-	{ key = "tooltip", cmd = "tooltip", label = { "Cosa fare nei tooltip", "What to do in tooltips" },
-		help = { "Sotto ogni oggetto: cosa farne, il prezzo e le vendite al giorno. Con Maiusc: evento, riferimenti, punti.", "Under every item: what to do with it, its price and sales a day. With Shift: event, references, points." },
-		state = function() return settings().tooltip == true end },
-	{ key = "guard", cmd = "guard", label = { "Guardia del venditore", "Seller's guard" },
-		help = { "Scrive il prezzo giusto nella vendita della casa d'aste e dice perché; avvisa se copia un'esca o è sotto il tuo costo.", "Writes the right price in the auction house's sell window and says why; warns if it copies bait or is under your cost." },
-		state = function() return ns.Guard ~= nil and ns.Guard.Enabled() end },
-	{ key = "sound", cmd = "sound", label = { "Suono degli avvisi", "Alert sound" },
-		help = { "Un suono quando qualcuno vende sotto le tue aste.", "A sound with the undercut auctions alert." },
-		state = function() return settings().alertSound ~= false end },
-	{ key = "rivals", label = { "Ricorda chi ti batte", "Remember who undercuts you" },
-		help = { "Quando qualcuno vende sotto una tua asta, ricorda il suo nome, quante volte e su cosa, per 30 giorni (/ac rivals). Spento, non ricorda nessuno e dimentica chi ricordava.",
-			"When someone sells under one of your auctions, remembers their name, how often and on what, for 30 days (/ac rivals). Off, it remembers nobody and forgets who it remembered." },
-		flip = function() if ns.Rivals then ns.Rivals.SetOn(not ns.Rivals.On()) end end,
-		state = function() return ns.Rivals ~= nil and ns.Rivals.On() end },
-	{ key = "minimap", cmd = "minimap", label = { "Pulsante sulla minimappa", "Minimap button" },
-		help = { "Il tooltip dice il piano di oggi. Clic: il prossimo passo. Clic destro: il terminale.", "Its tooltip says today's plan. Click: the next step. Right click: the terminal." },
-		state = function() return settings().minimap ~= false end },
+		keys = { "autoBank" }, after = function() retryErrand("bank") end,
+		state = function() return settings().autoBank ~= false end,
+		set = function(on) ns.db.settings.autoBank = unlessOff(on) retryErrand("bank") end },
 	{ key = "pins", cmd = "pins", label = { "Punti sulla mappa del mondo", "Points on the world map" },
+		line = { "Percorsi, nodi e luoghi sulla mappa.", "Routes, nodes and places on the map." },
 		help = { "Percorsi di raccolta, nodi e luoghi sulla mappa del gioco.", "Gathering routes, nodes and places on the game's map." },
-		state = function() return settings().mapPins ~= false end },
+		keys = { "mapPins" }, after = function() if ns.MapPins and ns.MapPins.Refresh then ns.MapPins.Refresh() end end,
+		state = function() return settings().mapPins ~= false end,
+		set = function(on)
+			-- The map's own switch also redraws the points.
+			if ns.MapPins then
+				if ns.MapPins.Enabled() ~= on then ns.MapPins.Toggle() end
+			else
+				ns.db.settings.mapPins = on and true or false
+			end
+		end },
 	{ key = "nodes", cmd = "nodes", label = { "Registra i nodi di raccolta", "Record gathering nodes" },
+		line = { "Segna le erbe e le vene che raccogli.", "Notes the herbs and veins you gather." },
 		help = { "Segna erbe e vene che raccogli: punti sulla mappa e, con l'app, percorsi di raccolta.", "Notes the herbs and veins you gather: points on the map and, with the app, gathering routes." },
-		state = function() return settings().autoNodes ~= false end },
-	{ key = "farmLine", label = { "Riepilogo delle sessioni di farming", "Farming session summary" },
-		help = { "Quando una sessione di farming finisce, una riga in chat: minuti, uccisioni, bottino ai prezzi di oggi e oro all'ora. Le sessioni si registrano comunque.",
-			"When a farming session ends, one chat line: minutes, kills, loot at today's prices and gold an hour. Sessions are recorded either way." },
-		flip = function() if ns.db.settings.farmLine == false then ns.db.settings.farmLine = nil else ns.db.settings.farmLine = false end end,
-		state = function() return settings().farmLine ~= false end },
-	{ key = "vendorAlerts", label = { "Avvisi dell'arbitraggio NPC", "Vendor flipping alerts" },
+		keys = { "autoNodes" },
+		state = function() return settings().autoNodes ~= false end,
+		set = function(on) ns.db.settings.autoNodes = on and true or false end },
+	{ key = "sound", cmd = "sound", label = { "Suono degli avvisi", "Alert sound" },
+		line = { "Chi vende sotto di te, un prezzo sbagliato.", "Undercut auctions, a price gone wrong." },
+		help = { "Un suono con gli avvisi delle aste: quando qualcuno vende sotto le tue aste (anche all'accesso) e quando metti in vendita a un prezzo sbagliato da un'altra finestra.",
+			"A sound with the auction alerts: when someone sells under your auctions (at login too) and when you post at a wrong price from another window." },
+		keys = { "alertSound" },
+		state = function() return settings().alertSound ~= false end,
+		set = function(on) ns.db.settings.alertSound = on and true or false end },
+	{ key = "vendorAlerts", cmd = "vendor alerts", label = { "Avvisi dell'arbitraggio NPC", "Vendor flipping alerts" },
+		line = { "Inserzioni sotto il prezzo del mercante.", "Listings under the merchant's price." },
 		help = { "Dopo una scansione, una riga e un avviso in alto per le inserzioni nuove sotto il prezzo del mercante (soglie nella scheda Arbitraggio del terminale).",
 			"After a scan, a line and a notice at the top for new listings under the merchant's price (thresholds in the terminal's Vendor flip tab)." },
-		flip = function() if ns.Vendor then ns.Vendor.ToggleAlerts() end end,
-		state = function() return ns.Vendor ~= nil and ns.Vendor.AlertsOn() end },
-	{ key = "vendorSound", label = { "Suono dell'arbitraggio NPC", "Vendor flipping sound" },
+		state = function() return ns.Vendor ~= nil and ns.Vendor.AlertsOn() end,
+		set = function(on) if ns.Vendor and ns.Vendor.AlertsOn() ~= on then ns.Vendor.ToggleAlerts() end end },
+	{ key = "vendorSound", cmd = "vendor sound", label = { "Suono dell'arbitraggio NPC", "Vendor flipping sound" },
+		line = { "Con il suo avviso. Spento di base.", "With its alert. Off by default." },
 		help = { "Un suono con l'avviso di una nuova opportunità di arbitraggio NPC. Spento di base.", "A sound with the alert of a new vendor flip. Off by default." },
-		flip = function() if ns.Vendor then ns.Vendor.ToggleSound() end end,
-		state = function() return ns.Vendor ~= nil and ns.Vendor.SoundOn() end },
-	{ key = "versionCheck", label = { "Nuove versioni", "New versions" },
-		help = { "Una riga quando esce una versione nuova. Per saperlo senza internet, l'addon scambia solo il suo numero di versione con chi lo usa in gilda e nel gruppo (canale nascosto degli addon).",
-			"One line when a new version is out. To know it without the internet, the addon exchanges only its version number with players using it in the guild and the group (the hidden addon channel)." },
-		flip = function() if ns.Updates then ns.Updates.Toggle() end end,
-		state = function() return ns.Updates ~= nil and ns.Updates.On() end },
-	{ key = "enchOpen", label = { "Richieste di incantamento", "Enchanting requests" },
-		help = { "Quando in chat qualcuno chiede un incantamento che sai fare, si apre il pannello con la risposta pronta (mai in combattimento). Di base acceso se hai Incantamento.",
-			"When someone in chat asks for an enchant you can do, the panel opens with a reply ready (never in combat). On by default if you have Enchanting." },
-		flip = function() if ns.Services then ns.Services.SetAutoOpen(not ns.Services.AutoOpen()) end end,
-		state = function() return ns.Services ~= nil and ns.Services.AutoOpen() end },
+		keys = { "flipSound" },
+		state = function() return ns.Vendor ~= nil and ns.Vendor.SoundOn() end,
+		set = function(on) if ns.Vendor and ns.Vendor.SoundOn() ~= on then ns.Vendor.ToggleSound() end end },
 	{ key = "enchAlert", label = { "Avviso visivo delle richieste", "Visual alert for requests" },
+		line = { "Un messaggio in mezzo allo schermo.", "A message in the middle of the screen." },
 		help = { "Un breve messaggio in mezzo allo schermo quando qualcuno chiede un incantamento che sai fare (al massimo ogni 20 secondi, mai in combattimento). Di base acceso se hai Incantamento.",
 			"A short message in the middle of the screen when someone asks for an enchant you can do (at most every 20 seconds, never in combat). On by default if you have Enchanting." },
-		flip = function() if ns.Services then ns.Services.SetAlert(not ns.Services.AlertOn()) end end,
-		state = function() return ns.Services ~= nil and ns.Services.AlertOn() end },
+		state = function() return ns.Services ~= nil and ns.Services.AlertOn() end,
+		set = function(on) if ns.Services then ns.Services.SetAlert(on) end end },
 	{ key = "enchSound", label = { "Suono delle richieste di incantamento", "Enchanting request sound" },
+		line = { "Un suono leggero con l'avviso.", "A soft sound with the alert." },
 		help = { "Un suono leggero quando arriva una richiesta che sai fare, insieme all'avviso. Di base acceso se hai Incantamento.",
 			"A soft sound when a request you can do arrives, with the alert. On by default if you have Enchanting." },
-		flip = function() if ns.Services then ns.Services.SetSound(not ns.Services.SoundOn()) end end,
-		state = function() return ns.Services ~= nil and ns.Services.SoundOn() end },
+		keys = { "enchSound" },
+		-- Left automatic, a character with Enchanting would still hear it:
+		-- silenced, it is off for all of them.
+		mute = function() ns.db.settings.enchSound = false end,
+		state = function() return ns.Services ~= nil and ns.Services.SoundOn() end,
+		set = function(on) if ns.Services then ns.Services.SetSound(on) end end },
+	{ key = "farmLine", label = { "Riepilogo delle sessioni di farming", "Farming session summary" },
+		line = { "Una riga in chat: bottino e oro all'ora.", "One chat line: loot and gold an hour." },
+		help = { "Quando una sessione di farming finisce, una riga in chat: minuti, uccisioni, bottino ai prezzi di oggi e oro all'ora. Le sessioni si registrano comunque.",
+			"When a farming session ends, one chat line: minutes, kills, loot at today's prices and gold an hour. Sessions are recorded either way." },
+		state = function() return settings().farmLine ~= false end,
+		set = function(on) ns.db.settings.farmLine = unlessOff(on) end },
+	{ key = "rivals", label = { "Ricorda chi ti batte", "Remember who undercuts you" },
+		line = { "Chi vende sotto le tue aste, per 30 giorni.", "Who sells under your auctions, 30 days." },
+		help = { "Quando qualcuno vende sotto una tua asta, ricorda il suo nome, quante volte e su cosa, per 30 giorni (/ac rivals). Spento, non ricorda nessuno e dimentica chi ricordava.",
+			"When someone sells under one of your auctions, remembers their name, how often and on what, for 30 days (/ac rivals). Off, it remembers nobody and forgets who it remembered." },
+		state = function() return ns.Rivals ~= nil and ns.Rivals.On() end,
+		set = function(on) if ns.Rivals then ns.Rivals.SetOn(on) end end },
+	{ key = "versionCheck", label = { "Nuove versioni", "New versions" },
+		line = { "Una riga quando esce una versione nuova.", "One line when a new version is out." },
+		help = { "Una riga quando esce una versione nuova. Per saperlo senza internet, l'addon scambia solo il suo numero di versione con chi lo usa in gilda e nel gruppo (canale nascosto degli addon).",
+			"One line when a new version is out. To know it without the internet, the addon exchanges only its version number with players using it in the guild and the group (the hidden addon channel)." },
+		state = function() return ns.Updates ~= nil and ns.Updates.On() end,
+		set = function(on) if ns.Updates and ns.Updates.On() ~= on then ns.Updates.Toggle() end end },
 }
 
-local function item(key)
-	for _, it in ipairs(O.ITEMS) do
-		if it.key == key then return it end
+-- The first page in its order ("lang" is the language's row), then
+-- Advanced, two columns read row by row.
+O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "newsLine", "lang" }
+O.ADVANCED = { "panels", "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound",
+	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "rivals", "versionCheck" }
+
+-- The language is a choice of three, not a switch.
+local LANG = { key = "lang", label = { "Lingua", "Language" },
+	line = { "Automatica: quella dell'app se c'è, se no quella del gioco.", "Automatic: the app's if there is one, else the game's." },
+	help = { "Un clic passa da Automatica a Italiano a English. Automatica: la lingua dell'app se c'è, se no quella del gioco. I pannelli già aperti cambiano al prossimo caricamento.",
+		"A click moves from Automatic to Italiano to English. Automatic: the app's language if there is one, else the game's. Panels already open change at the next load." } }
+
+local byKey = {}
+for _, it in ipairs(O.ITEMS) do byKey[it.key] = it end
+for _, it in ipairs(O.ITEMS) do
+	for _, m in ipairs(it.members or {}) do byKey[m].group = it.key end
+end
+local function item(key) return byKey[key] end
+
+-- ------------------------------------------------------------ main switches
+-- A main switch stands for several: on while any of them is. Turned off it
+-- notes what each was (`settings.restore`) and turns them all off; turned
+-- on it puts them back as they were, or all on when there is nothing to
+-- put back (or it would leave them all off, on another character).
+
+local function anyOn(g)
+	for _, k in ipairs(g.members) do
+		if byKey[k].state() then return true end
+	end
+	return false
+end
+
+local function setGroup(g, on)
+	local s = ns.db.settings
+	if type(s.restore) ~= "table" then s.restore = nil end
+	if not on then
+		local was = {}
+		for _, k in ipairs(g.members) do
+			local m = byKey[k]
+			for _, raw in ipairs(m.keys) do was[raw] = { v = s[raw] } end
+			if m.mute then m.mute() else m.set(false) end
+		end
+		s.restore = s.restore or {}
+		s.restore[g.key] = was
+		return
+	end
+	local was = s.restore and s.restore[g.key]
+	if s.restore then
+		s.restore[g.key] = nil
+		if next(s.restore) == nil then s.restore = nil end
+	end
+	if type(was) == "table" then
+		for _, k in ipairs(g.members) do
+			local m = byKey[k]
+			for _, raw in ipairs(m.keys) do
+				if type(was[raw]) == "table" then s[raw] = was[raw].v end
+			end
+			if m.after then m.after() end
+		end
+		if anyOn(g) then return end
+	end
+	for _, k in ipairs(g.members) do byKey[k].set(true) end
+end
+
+for _, it in ipairs(O.ITEMS) do
+	if it.members then
+		local g = it
+		g.state = function() return anyOn(g) end
+		g.set = function(on) setGroup(g, on) end
 	end
 end
 
@@ -117,20 +283,84 @@ function O.State(key)
 	return it ~= nil and it.state() == true
 end
 
--- Flips a switch through its command (which says what changed in chat),
--- or its own function. Returns the new state.
+-- Sets a switch, silently.
+function O.Set(key, on)
+	local it = item(key)
+	if not (it and ns.db) then return false end
+	it.set(on and true or false)
+	-- One of a main switch's own set by hand: what the main switch would
+	-- put back is no longer what the player wants.
+	local restore = ns.db.settings.restore
+	if it.group and type(restore) == "table" then
+		restore[it.group] = nil
+		if next(restore) == nil then ns.db.settings.restore = nil end
+	end
+	return O.State(key)
+end
+
+-- Flips a switch (a click on the page, or its command). Returns the new
+-- state; the page and the Next step card follow.
 function O.Toggle(key)
 	local it = item(key)
 	if not it then return false end
-	if it.flip then
-		if ns.db then it.flip() end
-	elseif ns.Command and it.cmd then
-		ns.Command(it.cmd)
-	end
+	O.Set(key, not O.State(key))
 	O.Refresh()
 	if ns.Session and ns.Session.Refresh then ns.Safe(ns.Session.Refresh) end
 	return O.State(key)
 end
+
+-- A switch in the page's words, for its command's answer: «Cosa fare nei
+-- tooltip: acceso».
+function O.Said(key)
+	if key == "lang" then return tr(LANG.label) .. ": " .. O.LanguageText() end
+	local it = item(key)
+	if not it then return "" end
+	return tr(it.label) .. ": " .. (O.State(key) and ns.T("acceso", "on") or ns.T("spento", "off"))
+end
+
+-- What a row's hover says: its name, then all it does and its command.
+function O.Tip(key)
+	local it = key == "lang" and LANG or item(key)
+	if not it then return nil end
+	local body = tr(it.help)
+	local cmd = key == "lang" and "lang it|en|auto" or it.cmd
+	if cmd then body = body .. "\n|cff9d9d9d/ac " .. cmd .. "|r" end
+	return tr(it.label), body
+end
+
+-- ------------------------------------------------------------- language
+-- Stored as /ac lang stores it: "it", "en", or nil to follow the app, else
+-- the game.
+
+function O.Language()
+	local l = settings().lang
+	return (l == "it" or l == "en") and l or "auto"
+end
+
+function O.LanguageText()
+	local l = O.Language()
+	if l == "it" then return "Italiano" end
+	if l == "en" then return "English" end
+	return ns.T("Automatica (italiano)", "Automatic (English)")
+end
+
+-- `lang`: "it", "en" or "auto". Returns the language spoken now.
+function O.SetLanguage(lang)
+	if ns.db then ns.db.settings.lang = (lang == "it" or lang == "en") and lang or nil end
+	local now = ns.SetLanguage(settings().lang)
+	O.Refresh()
+	return now
+end
+
+-- Automatic → Italiano → English → Automatic. Returns the new choice.
+function O.CycleLanguage()
+	local now = O.Language()
+	local nextOne = (now == "auto" and "it") or (now == "it" and "en") or "auto"
+	O.SetLanguage(nextOne)
+	return O.Language()
+end
+
+-- ------------------------------------------------- path, terminal size
 
 -- How sure the path's shopping list is: the average, 95 or 99 in 100.
 local SURE = { { 0, "media", { "le creazioni medie", "the average crafts" } }, { 0.95, "95", { "95 volte su 100", "95 times in 100" } }, { 0.99, "99", { "99 volte su 100", "99 times in 100" } } }
@@ -168,72 +398,255 @@ function O.SetScale(v)
 	return v
 end
 
+-- ----------------------------------------------------------------- page
+-- 620 wide, and no taller than the game's options canvas (about 600): the
+-- rows are placed from their measured height, so a line that wraps pushes
+-- the next row down instead of running into it.
+
+O.WIDTH, O.MAX_HEIGHT = 620, 600
+local TOP = -86 -- under the title, its line and the section's name
+local GAP = 8 -- between two rows
+local COLUMN = 300 -- Advanced's second column
+-- The text beside each box: one column on the first page, two in Advanced
+-- (the language's row leaves room for its button).
+local WIDE, NARROW, LANG_WIDE = 550, 262, 380
+-- Without the game's measure (the tests), a line's height is guessed from
+-- its length: about this many pixels a character, these many a line.
+local LABEL_CHAR, LINE_CHAR, LABEL_H, LINE_H = 6.5, 5.5, 14, 12
+
+local function measured(fs, width, lineHeight, charWidth)
+	local h = fs.GetStringHeight and fs:GetStringHeight()
+	if type(h) == "number" and h > 0 then return h end
+	local text = tostring(fs.GetText and fs:GetText() or "")
+	local chars = select(2, text:gsub("[^\128-\191]", ""))
+	return lineHeight * math.max(1, math.ceil(chars * charWidth / width))
+end
+
+local function rowHeight(r)
+	local h = 3 + measured(r.label, r.width, LABEL_H, LABEL_CHAR) + 2 + measured(r.line, r.width, LINE_H, LINE_CHAR)
+	return math.max(24, h) + GAP
+end
+
+local function place(w, parent, x, y)
+	w:ClearAllPoints()
+	w:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+end
+
+local function visible(r, on)
+	for _, w in ipairs({ r.anchor, r.label, r.line, r.button }) do
+		if w then if on then w:Show() else w:Hide() end end
+	end
+end
+
+-- Places every row of both pages and the buttons; the footer sits under
+-- the longer page, at the same place on both. Returns where each went.
+local function layout(f)
+	local out = { main = {}, advanced = {} }
+	local y = TOP
+	for _, key in ipairs(O.MAIN) do
+		local r = O.rows[key]
+		place(r.anchor, f.main, 14, y)
+		local h = rowHeight(r)
+		out.main[#out.main + 1] = { key = key, y = y, h = h }
+		y = y - h
+	end
+	out.mainBottom = y
+	local shown = {}
+	for _, key in ipairs(O.ADVANCED) do
+		local it, r = item(key), O.rows[key]
+		local on = not (it.hidden and it.hidden())
+		visible(r, on)
+		if on then shown[#shown + 1] = key end
+	end
+	y = TOP
+	for i = 1, #shown, 2 do
+		local h, cells = 0, {}
+		for c = 0, 1 do
+			local key = shown[i + c]
+			if key then
+				local r = O.rows[key]
+				place(r.anchor, f.advanced, 14 + c * COLUMN, y)
+				h = math.max(h, rowHeight(r))
+				cells[#cells + 1] = { key = key, y = y, col = c }
+			end
+		end
+		for _, cell in ipairs(cells) do
+			cell.h = h
+			out.advanced[#out.advanced + 1] = cell
+		end
+		y = y - h
+	end
+	y = y - 4
+	place(f.sure, f.advanced, 16, y)
+	place(f.smaller, f.advanced, 312, y)
+	place(f.scale, f.advanced, 344, y)
+	place(f.larger, f.advanced, 498, y)
+	y = y - 32
+	place(f.windows, f.advanced, 16, y)
+	place(f.selftest, f.advanced, 312, y)
+	y = y - 28
+	out.advancedBottom = y
+	local footer = math.min(out.mainBottom, out.advancedBottom) - GAP
+	place(f.more, f, 16, footer)
+	place(f.terminal, f, 204, footer)
+	place(f.feedback, f, 392, footer)
+	out.footer = footer
+	out.height = 16 - footer + 24
+	f:SetHeight(out.height)
+	O.layout = out
+	return out
+end
+
+function O.Layout()
+	return O.frame and layout(O.frame) or nil
+end
+
+-- Shows the first page or Advanced; the page stays as chosen while the
+-- game runs.
+function O.ShowPage(page)
+	O.page = page == "advanced" and "advanced" or "main"
+	local f = O.frame
+	if f then
+		if O.page == "advanced" then
+			f.main:Hide()
+			f.advanced:Show()
+		else
+			f.advanced:Hide()
+			f.main:Show()
+		end
+		O.Refresh()
+	end
+	return O.page
+end
+
 function O.Refresh()
 	local f = O.frame
 	if not f then return end
 	for key, box in pairs(O.boxes) do
 		if box.SetChecked then box:SetChecked(O.State(key)) end
 	end
-	if f.sure then f.sure:SetText(ns.T("Spesa del percorso: ", "Path shopping: ") .. O.SureText()) end
-	if f.scale then f.scale:SetText(string.format(ns.T("Terminale al %d%%", "Terminal at %d%%"), math.floor(O.Scale() * 100 + 0.5))) end
+	-- Every text again: the language may have changed.
+	for _, t in ipairs(f.texts) do t[1]:SetText(t[2]()) end
+	layout(f)
+end
+
+local function showTip(owner, key)
+	local title, body = O.Tip(key)
+	local t = GameTooltip
+	if not (title and type(t) == "table" and t.SetOwner) then return end
+	t:SetOwner(owner, "ANCHOR_RIGHT")
+	if t.SetText then t:SetText(title, 1, 0.82, 0) else t:AddLine(title) end
+	t:AddLine(body, 1, 1, 1, true)
+	t:Show()
+end
+
+local function hideTip()
+	if type(GameTooltip) == "table" and GameTooltip.Hide then GameTooltip:Hide() end
 end
 
 local function build()
 	local f = CreateFrame("Frame", "AzerothCapitalOptions", UIParent)
-	-- As tall as its rows of switches and the buttons under them (below).
-	f:SetSize(620, 620)
+	f:SetSize(O.WIDTH, 560)
 	f:Hide()
+	f.texts = {}
+	local function text(parent, font, get)
+		local fs = parent:CreateFontString(nil, "OVERLAY", font)
+		fs:SetJustifyH("LEFT")
+		f.texts[#f.texts + 1] = { fs, get }
+		return fs
+	end
+	local function button(parent, width, get, run)
+		local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+		b:SetSize(width, 24)
+		b:SetScript("OnClick", function() ns.Safe(run) end)
+		f.texts[#f.texts + 1] = { b, get }
+		return b
+	end
+	-- As a window of its own (no game options list) it needs a ground and
+	-- a close button; in the game's options the canvas has both.
+	f.bg = f:CreateTexture(nil, "BACKGROUND")
+	f.bg:SetAllPoints(f)
+	if f.bg.SetColorTexture then f.bg:SetColorTexture(0.06, 0.06, 0.07, 0.94) end
+	f.bg:Hide()
+	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+	f.close:Hide()
+
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
 	title:SetText("Azeroth Capital")
-	local sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	local sub = text(f, "GameFontHighlightSmall", function() return ns.T("Ogni acquisto, vendita e annullamento resta un tuo clic: qui scegli cosa fa l'addon da solo.", "Every purchase, post and cancel stays your click: here you choose what the addon does by itself.") end)
 	sub:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -40)
-	sub:SetWidth(580)
-	sub:SetJustifyH("LEFT")
-	sub:SetText(ns.T("Ogni acquisto, vendita e annullamento resta un tuo clic: qui scegli cosa fa l'addon da solo.", "Every purchase, post and cancel stays your click: here you choose what the addon does by itself."))
-	-- Two columns of switches.
-	local ROW = 52
-	for i, it in ipairs(O.ITEMS) do
-		local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-		local box = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-		box:SetSize(24, 24)
-		box:SetPoint("TOPLEFT", f, "TOPLEFT", 14 + col * 302, -64 - row * ROW)
-		box:SetScript("OnClick", function() ns.Safe(O.Toggle, it.key) end)
-		local label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		label:SetPoint("TOPLEFT", box, "TOPRIGHT", 4, -3)
-		label:SetText(ns.T(it.label[1], it.label[2]))
-		local help = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-		help:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -2)
-		help:SetWidth(262)
-		help:SetJustifyH("LEFT")
-		help:SetText(ns.T(it.help[1], it.help[2]))
-		O.boxes[it.key] = box
+	sub:SetWidth(588)
+	f.section = text(f, "GameFontNormal", function()
+		if O.page == "advanced" then return ns.T("Avanzate: ogni interruttore, uno per uno", "Advanced: every switch, one by one") end
+		return ns.T("Principali (passa il mouse su una riga per sapere tutto)", "Main (hover a row to know everything)")
+	end)
+	f.section:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -62)
+
+	-- The two pages share the frame; only one shows.
+	f.main = CreateFrame("Frame", nil, f)
+	f.main:SetAllPoints(f)
+	f.advanced = CreateFrame("Frame", nil, f)
+	f.advanced:SetAllPoints(f)
+
+	-- A row: its box (or, for the language, an empty square of the same
+	-- size), its name, its line under it; the hover says the rest.
+	local function row(parent, it, width)
+		local anchor
+		if it == LANG then
+			anchor = CreateFrame("Frame", nil, parent)
+		else
+			anchor = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+			-- The name is part of what a click and a hover reach.
+			anchor:SetHitRectInsets(0, -width, 0, 0)
+			anchor:SetScript("OnClick", function() ns.Safe(O.Toggle, it.key) end)
+			O.boxes[it.key] = anchor
+		end
+		anchor:SetSize(24, 24)
+		anchor:SetScript("OnEnter", function(self) showTip(self, it.key) end)
+		anchor:SetScript("OnLeave", hideTip)
+		local label = text(parent, "GameFontHighlight", function() return tr(it.label) end)
+		label:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, -3)
+		label:SetWidth(width)
+		local line = text(parent, "GameFontDisableSmall", function() return tr(it.line) end)
+		line:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -2)
+		line:SetWidth(width)
+		local r = { anchor = anchor, label = label, line = line, width = width }
+		O.rows[it.key] = r
+		return r
 	end
-	local y = -64 - math.ceil(#O.ITEMS / 2) * ROW - 4
-	local function button(width, x, text, run)
-		local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-		b:SetSize(width, 24)
-		b:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
-		b:SetText(text)
-		b:SetScript("OnClick", function() ns.Safe(run) end)
-		return b
+	for _, key in ipairs(O.MAIN) do
+		if key == "lang" then
+			local r = row(f.main, LANG, LANG_WIDE)
+			-- The choice itself: a click moves to the next language.
+			r.button = button(f.main, 170, O.LanguageText, O.CycleLanguage)
+			r.button:SetPoint("TOPLEFT", r.anchor, "TOPLEFT", 416, 0)
+			r.button:SetScript("OnEnter", function(self) showTip(self, "lang") end)
+			r.button:SetScript("OnLeave", hideTip)
+		else
+			row(f.main, item(key), WIDE)
+		end
 	end
-	-- The path's shopping list: a click moves to the next choice.
-	f.sure = button(280, 16, "", O.CycleSure)
-	f.smaller = button(28, 312, "-", function() O.SetScale(O.Scale() - 0.1) end)
-	f.scale = button(150, 344, "", function() O.SetScale(1) end)
-	f.larger = button(28, 498, "+", function() O.SetScale(O.Scale() + 0.1) end)
-	y = y - 32
-	f.windows = button(280, 16, ns.T("Rimetti le finestre al loro posto", "Put the windows back in their places"), function() if ns.Command then ns.Command("windows") end end)
-	f.terminal = button(214, 312, ns.T("Apri il terminale", "Open the terminal"), function() if ns.Terminal then ns.Terminal.Show() end end)
-	y = y - 32
-	f.selftest = button(280, 16, ns.T("Autodiagnosi ed errori", "Self-test and errors"), function() ns.Selftest() end)
-	f.feedback = button(214, 312, ns.T("Feedback e Discord", "Feedback and Discord"), function() ns.ShowFeedback() end)
-	-- Ten rows of switches push the last buttons past 620: the page grows
-	-- with them, so nothing hangs below its frame.
-	f:SetHeight(math.max(620, 16 - y + 24))
+	for _, key in ipairs(O.ADVANCED) do row(f.advanced, item(key), NARROW) end
+
+	-- Advanced's buttons: the path's shopping list (a click moves to the
+	-- next choice), the terminal's size, the windows, the self-test.
+	f.sure = button(f.advanced, 280, function() return ns.T("Spesa del percorso: ", "Path shopping: ") .. O.SureText() end, O.CycleSure)
+	f.smaller = button(f.advanced, 28, function() return "-" end, function() O.SetScale(O.Scale() - 0.1) end)
+	f.scale = button(f.advanced, 150, function() return string.format(ns.T("Terminale al %d%%", "Terminal at %d%%"), math.floor(O.Scale() * 100 + 0.5)) end, function() O.SetScale(1) end)
+	f.larger = button(f.advanced, 28, function() return "+" end, function() O.SetScale(O.Scale() + 0.1) end)
+	f.windows = button(f.advanced, 280, function() return ns.T("Rimetti le finestre al loro posto", "Put the windows back in their places") end, function() if ns.Command then ns.Command("windows") end end)
+	f.selftest = button(f.advanced, 214, function() return ns.T("Autodiagnosi ed errori", "Self-test and errors") end, function() ns.Selftest() end)
+	-- Under both pages: the way to the other one, the terminal, feedback.
+	f.more = button(f, 180, function() return O.page == "advanced" and ns.T("‹ Principali", "‹ Main") or ns.T("Avanzate ›", "Advanced ›") end,
+		function() O.ShowPage(O.page == "advanced" and "main" or "advanced") end)
+	f.terminal = button(f, 180, function() return ns.T("Apri il terminale", "Open the terminal") end, function() if ns.Terminal then ns.Terminal.Show() end end)
+	f.feedback = button(f, 212, function() return ns.T("Feedback e Discord", "Feedback and Discord") end, function() ns.ShowFeedback() end)
+
 	f:SetScript("OnShow", function() ns.Safe(O.Refresh) end)
 	O.frame = f
+	O.ShowPage(O.page)
 	-- In the game's options, under AddOns.
 	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
 		local ok, category = pcall(Settings.RegisterCanvasLayoutCategory, f, "Azeroth Capital")
@@ -261,6 +674,9 @@ function O.Open()
 		f:ClearAllPoints()
 		f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
 		f:SetFrameStrata("DIALOG")
+		f.bg:Show()
+		f.close:Show()
+		if ns.Windows and ns.Windows.Escape then ns.Windows.Escape("AzerothCapitalOptions") end
 		f:Show()
 		O.Refresh()
 		return "window"

@@ -207,8 +207,8 @@ do
 	ns.Command("rivals")
 	check(has(joined(printed()), "Ricorda chi ti batte è spento"), "/ac rivals says it is off")
 	check(ns.Options.Toggle("rivals") == true and db.settings.rivals == nil, "on again")
-	check(options.height and options.height >= -options.lowest + 8 and options.height > 620,
-		"the options page holds its ten rows of switches and the buttons under them: " .. tostring(options.height) .. " for " .. tostring(-options.lowest))
+	check(options.height and options.height >= -options.lowest + 8 and options.height <= 600,
+		"the options page holds its rows and the buttons under them, within the game's options canvas: " .. tostring(options.height) .. " for " .. tostring(-options.lowest))
 end
 
 -- ---------------------------------------- /ac rivals and the whisper box
@@ -249,11 +249,11 @@ do
 	check(#mock.chatOpened == 3 and mock.chatOpened[3].to == nil and has(mock.chatOpened[3].text, "/w Varek"), "an older client: /w in the chat box")
 	ChatFrameUtil.SendTellWithMessage = tell
 	check(#mock.chatSent == 0, "the addon never sends a message")
-	-- /ac help all lists it; the short help stays at nine lines.
+	-- /ac help all lists it; the short help stays at its seven lines.
 	ns.Command("help all")
 	check(has(joined(printed()), "/ac rivals [nome]"), "/ac help all: one line for it")
 	ns.Command("help")
-	check(#printed() == 9, "/ac help: still nine lines")
+	check(#printed() == 7, "/ac help: still seven lines")
 end
 
 -- ------------------------------------------------- the terminal's line

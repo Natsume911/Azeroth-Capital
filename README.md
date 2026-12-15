@@ -240,25 +240,12 @@ Just want to look around? Settings → *Demo mode (fictional data)* (a made-up m
 The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capital) and in every [release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (`AzerothCapital-addon.zip`); the Mac app and the Windows companion install it for you.
 
 ```
-/ac                   the terminal (Today, Market, Production, Sell, Services)
-/ac help              the main commands (/ac help all: every command)
-/ac status            what has been recorded
+/ac                   the terminal (Today, Market, Production, Sell, Vendor flip, Services)
+/ac options           the options: nine choices, every switch under Advanced
 /ac price <item>      the item's price, from your scan (or the app)
-/ac shop              shopping list
-/ac mark NAME [herb]  mark your position for the maps
-/ac route [zone|next|clear|list]
-/ac go bank|mail|auction|trainer|NAME   the way there: TomTom (or the map pin)
-/ac ruleset auto|normal|pvp|rp|rp-pvp
-/ac panels            the addon's panels open by themselves on/off (off: all in the game's windows)
-/ac tooltip           what to do and prices in tooltips on/off
-/ac ah                auction house panel on/off
-/ac craft             profession panel on/off
-/ac hud               Next step card on/off (also: click the minimap button)
-/ac notices           notices from the app (undercut auctions…)
-/ac sound             alert sound on/off
-/ac lang it|en|auto   addon language (auto: the app's)
-/ac selftest          check the game functions the addon uses
-/ac nodes             automatic gathering node recording on/off
+/ac close             closes every window of the addon; again, reopens them
+/ac feedback          a problem or an idea: the link to tell us, and the Discord
+/ac help all          every other command, under five headings
 ```
 
 Details and data format in [`docs/ADDON.md`](docs/ADDON.md).

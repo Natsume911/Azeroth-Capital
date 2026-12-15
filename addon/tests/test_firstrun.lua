@@ -168,12 +168,13 @@ do
 	f:Hide()
 end
 
--- /ac help: nine lines; the rest with /ac help all, the app's commands tagged.
+-- /ac help: seven lines, the five commands to remember; the rest with /ac
+-- help all, the app's commands tagged.
 do
 	mock.printed = {}
 	ns.Command("help")
 	local lines = chat()
-	check(#lines == 9 and has(lines[9], "/ac help all") and has(lines[8], "/ac feedback — un problema o un'idea?") and has(joined(lines), "/ac price <oggetto> — prezzo dalla tua scansione"), "/ac help in nine lines, feedback and help all last: " .. joined(lines))
+	check(#lines == 7 and has(lines[7], "/ac help all") and has(lines[6], "/ac feedback — un problema o un'idea?") and has(joined(lines), "/ac price <oggetto> — prezzo dalla tua scansione"), "/ac help in seven lines, feedback and help all last: " .. joined(lines))
 	check(not has(joined(lines), "/ac sync") and not has(joined(lines), "/ac shop"), "no command of the app's in the short list")
 	ns.Command("help all")
 	lines = chat()
@@ -445,7 +446,7 @@ do
 	mock.printed = {}
 	ns.Command("help")
 	l = chat()
-	check(#l == 9 and has(l[5], "/ac price <item> — price from your scan") and has(l[8], "/ac feedback — a problem or an idea?"), "/ac help in English: " .. joined(l))
+	check(#l == 7 and has(l[4], "/ac price <item> — price from your scan") and has(l[6], "/ac feedback — a problem or an idea?"), "/ac help in English: " .. joined(l))
 	AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil
 	local card = S.Card()
 	check(card.first and has(card.after[2], "Choose a key for the Next step (optional)") and has(card.after[3], "Free desktop app (optional): github.com/Natsume911/Azeroth-Capital"), "the first card in English: " .. joined(card.after))

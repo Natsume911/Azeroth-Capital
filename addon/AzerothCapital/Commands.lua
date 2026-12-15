@@ -4,64 +4,86 @@ local _, ns = ...
 
 local RULESETS = { auto = true, normal = true, pvp = true, rp = true, ["rp-pvp"] = true, hardcore = true }
 
--- /ac help: the few commands a player needs, in nine lines; /ac help all
--- for the rest. Those that work only with the free desktop app say so.
+-- /ac help: the five commands worth remembering (the rest is in the game's
+-- own windows and the options page); /ac help all for every one, under a
+-- few headings. Those that work only with the free desktop app say so, and
+-- those the options page also switches say that too, so a player learns
+-- the page instead of the command.
 local function help(all)
+	local T = ns.T
 	if not all then
-		ns.Print(ns.T("comandi (il resto è nelle finestre del gioco: tooltip, professione, casa d'aste):", "commands (the rest is in the game's own windows: tooltips, the profession window, the auction house):"))
-		print("  /ac — " .. ns.T("il terminale: Oggi, Mercato, Produzione, Vendi, Arbitraggio (/ac vendor), Servizi", "the terminal: Today, Market, Production, Sell, Vendor flip (/ac vendor), Services"))
-		print("  /ac options — " .. ns.T("le opzioni, ognuna con la sua spiegazione", "the options, each with what it does"))
-		print("  /ac scan — " .. ns.T("legge tutti i prezzi della casa d'aste (alla casa d'aste)", "reads every price of the auction house (at the auction house)"))
-		print("  /ac price <" .. ns.T("oggetto", "item") .. "> — " .. ns.T("prezzo dalla tua scansione", "price from your scan"))
-		print("  /ac go <" .. ns.T("asta|banca|posta|mercante|istruttore", "auction|bank|mail|merchant|trainer") .. "> — " .. ns.T("ti porta al luogo", "takes you to the place"))
-		print("  /ac selftest — " .. ns.T("verifica l'addon, in una finestra da copiare", "checks the addon, in a window to copy"))
-		print("  /ac feedback — " .. ns.T("un problema o un'idea? Il link per scrivercelo e il Discord", "a problem or an idea? The link to tell us, and the Discord"))
-		print("  /ac help all — " .. ns.T("tutti i comandi", "every command"))
+		ns.Print(T("i comandi da ricordare (il resto è nelle finestre del gioco e nelle opzioni):", "the commands to remember (the rest is in the game's own windows and the options):"))
+		print("  /ac — " .. T("il terminale: Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi", "the terminal: Today, Market, Production, Sell, Vendor flip, Services"))
+		print("  /ac options — " .. T("le opzioni, ognuna con la sua spiegazione", "the options, each with what it does"))
+		print("  /ac price <" .. T("oggetto", "item") .. "> — " .. T("prezzo dalla tua scansione", "price from your scan"))
+		print("  /ac close — " .. T("chiude tutte le finestre dell'addon; di nuovo, le riapre", "closes every window of the addon; again, reopens them"))
+		print("  /ac feedback — " .. T("un problema o un'idea? Il link per scrivercelo e il Discord", "a problem or an idea? The link to tell us, and the Discord"))
+		print("  /ac help all — " .. T("tutti i comandi", "every command"))
 		return
 	end
-	local APP = " " .. ns.T("(app)", "(app)")
-	ns.Print(ns.T("tutti i comandi; (app): serve l'app desktop gratuita, ", "every command; (app): needs the free desktop app, ") .. ns.APP_URL)
-	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi)", "opens or closes the terminal (Today, Market, Production, Sell, Vendor flip, Services)"))
-	print("  /ac help — " .. ns.T("i comandi principali; /ac help all: questo elenco", "the main commands; /ac help all: this list"))
-	print("  /ac options — " .. ns.T("la pagina delle opzioni: ogni interruttore con la sua spiegazione", "the options page: every switch with what it does"))
-	print("  /ac panels — " .. ns.T("i pannelli dell'addon si aprono da soli on/off (spenti di base)", "the addon's panels open by themselves on/off (off by default)"))
-	print("  /ac scan — " .. ns.T("scansione completa della casa d'aste (alla casa d'aste, una ogni 15 min)", "full auction house scan (at the auction house, one every 15 min)"))
-	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. ns.T("arbitraggio NPC: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse",
-		"vendor flipping: the list, the last scan's numbers, alerts on/off, sound on/off, gold reserve, bag limit"))
-	print("  /ac autoscan — " .. ns.T("scansione da sola quando apri la casa d'aste on/off", "scan by itself when the auction house opens on/off"))
-	print("  /ac price <" .. ns.T("oggetto", "item") .. "> — " .. ns.T("prezzo dalla tua scansione", "price from your scan"))
-	print("  /ac status — " .. ns.T("cosa è stato registrato", "what has been recorded"))
-	print("  /ac guard — " .. ns.T("guardia del venditore (il prezzo giusto quando vendi) on/off", "seller's guard (the right price when you post) on/off"))
-	print("  /ac rivals [" .. ns.T("nome", "name") .. "] — " .. ns.T("chi vende sotto le tue aste: quante volte, su cosa, quando; con un nome, un sussurro pronto nella chat (lo mandi tu)", "who sells under your auctions: how often, on what, when; with a name, a whisper ready in the chat box (you send it)"))
-	print("  /ac tooltip — " .. ns.T("cosa fare nei tooltip on/off", "what to do in tooltips on/off"))
-	print("  /ac minimap — " .. ns.T("pulsante sulla minimappa on/off", "minimap button on/off"))
-	print("  /ac hud — " .. ns.T("mostra/nascondi Prossimo passo (anche: clic sul pulsante della minimappa)", "show/hide Next step (also: a click on the minimap button)"))
-	print("  /ac ah — " .. ns.T("Pannello asta on/off", "Auction panel on/off"))
-	print("  /ac craft — " .. ns.T("Pannello professione on/off", "Profession panel on/off"))
-	print("  /ac windows — " .. ns.T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
-	print("  /ac close — " .. ns.T("chiude tutte le finestre dell'addon, di nuovo le riapre (anche un tasto: Opzioni del gioco › Tasti rapidi › AddOn)", "closes every window of the addon, again reopens them (a key too: the game's Options › Keybindings › AddOns)"))
-	print("  /ac go <" .. ns.T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. ns.T("ti porta al luogo con TomTom (o il segnalino della mappa)", "takes you to the place with TomTom (or the map pin)"))
-	print("  /ac farm [n] — " .. ns.T("i 5 posti migliori dove farmare al tuo livello qui e nelle zone vicine; con n ti porta al posto n", "the 5 best spots to farm at your level here and in the nearby zones; with n takes you to spot n"))
-	print("  /ac mark <" .. ns.T("nome", "name") .. "> [" .. ns.T("tipo", "type") .. "] — " .. ns.T("segna la tua posizione sulla mappa", "marks your position on the map"))
-	print("  /ac pins — " .. ns.T("punti e percorsi sulla mappa del mondo on/off", "points and routes on the world map on/off"))
-	print("  /ac nodes — " .. ns.T("segna da sola i nodi di raccolta on/off", "records gathering nodes by itself on/off"))
-	print("  /ac ench — " .. ns.T("le richieste di incantamento dalla chat: chi chiede, materiali, prezzo e risposta pronta; /ac ench ad: l'annuncio per Commercio; /ac ench cerco: cerchi un incantamento, il costo, chi lo offre e la richiesta pronta; /ac ench tariffa <incantamento> <importo>: la tua tariffa (vuoto o 0 la toglie)",
+	local APP = " " .. T("(app)", "(app)")
+	local OPT = " " .. T("(anche nelle Opzioni)", "(also in Options)")
+	local function heading(it, en) print("|cffd9b866" .. T(it, en) .. "|r") end
+	ns.Print(T("tutti i comandi; (app): serve l'app desktop gratuita, ", "every command; (app): needs the free desktop app, ") .. ns.APP_URL)
+	print("  /ac — " .. T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi)", "opens or closes the terminal (Today, Market, Production, Sell, Vendor flip, Services)"))
+	print("  /ac help — " .. T("i comandi da ricordare; /ac help all: questo elenco", "the commands to remember; /ac help all: this list"))
+	print("  /ac options — " .. T("la pagina delle opzioni: ogni interruttore con la sua spiegazione", "the options page: every switch with what it does"))
+	heading("Asta", "Auction house")
+	print("  /ac scan — " .. T("scansione completa della casa d'aste (alla casa d'aste, una ogni 15 min)", "full auction house scan (at the auction house, one every 15 min)"))
+	print("  /ac autoscan — " .. T("scansione da sola quando apri la casa d'aste on/off", "scan by itself when the auction house opens on/off") .. OPT)
+	print("  /ac price <" .. T("oggetto", "item") .. "> — " .. T("prezzo dalla tua scansione", "price from your scan"))
+	print("  /ac guard — " .. T("il prezzo giusto quando vendi on/off", "the right price when you post on/off") .. OPT)
+	print("  /ac sound — " .. T("suono degli avvisi on/off", "alert sound on/off") .. OPT)
+	print("  /ac rivals [" .. T("nome", "name") .. "] — " .. T("chi vende sotto le tue aste: quante volte, su cosa, quando; con un nome, un sussurro pronto nella chat (lo mandi tu)", "who sells under your auctions: how often, on what, when; with a name, a whisper ready in the chat box (you send it)"))
+	print("  /ac ah — " .. T("Pannello asta on/off", "Auction panel on/off"))
+	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. T("arbitraggio NPC: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse (avvisi e suono anche nelle Opzioni)",
+		"vendor flipping: the list, the last scan's numbers, alerts on/off, sound on/off, gold reserve, bag limit (alerts and sound also in Options)"))
+	print("  /ac notices — " .. T("avvisi dell'app sulle tue aste", "the app's notices on your auctions") .. APP)
+	heading("Professioni", "Professions")
+	print("  /ac craft — " .. T("Pannello professione on/off", "Profession panel on/off"))
+	print("  /ac level <" .. T("media", "average") .. "|95|99> — " .. T("quanto è sicura la spesa del percorso: la media, o quanto basta 95 o 99 volte su 100", "how sure the path's shopping is: the average, or what is enough 95 or 99 times in 100") .. OPT)
+	print("  /ac shop — " .. T("lista della spesa del piano", "the plan's shopping list") .. APP)
+	print("  /ac recipes — " .. T("ricette in vendita che si ripagano per le tue professioni", "recipes on sale that pay for themselves for your professions") .. APP)
+	heading("Mondo", "World")
+	print("  /ac go <" .. T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. T("ti porta al luogo con TomTom (o il segnalino della mappa)", "takes you to the place with TomTom (or the map pin)"))
+	print("  /ac farm [n] — " .. T("i 5 posti migliori dove farmare al tuo livello qui e nelle zone vicine; con n ti porta al posto n", "the 5 best spots to farm at your level here and in the nearby zones; with n takes you to spot n"))
+	print("  /ac mark <" .. T("nome", "name") .. "> [" .. T("tipo", "type") .. "] — " .. T("segna la tua posizione sulla mappa", "marks your position on the map"))
+	print("  /ac pins — " .. T("punti e percorsi sulla mappa del mondo on/off", "points and routes on the world map on/off") .. OPT)
+	print("  /ac nodes — " .. T("segna da sola i nodi di raccolta on/off", "records gathering nodes by itself on/off") .. OPT)
+	print("  /ac route [zona|next|clear|list] — " .. T("percorso di raccolta (TomTom o segnalino della mappa)", "gathering route (TomTom or map pin)") .. APP)
+	heading("Incantamenti", "Enchanting")
+	print("  /ac ench — " .. T("le richieste di incantamento dalla chat: chi chiede, materiali, prezzo e risposta pronta; /ac ench ad: l'annuncio per Commercio; /ac ench cerco: cerchi un incantamento, il costo, chi lo offre e la richiesta pronta; /ac ench tariffa <incantamento> <importo>: la tua tariffa (vuoto o 0 la toglie)",
 		"enchanting requests from chat: who asks, materials, price and a reply ready; /ac ench ad: the ad for Trade; /ac ench buy: looking for an enchant, its cost, who offers it and a request ready; /ac ench fee <enchant> <amount>: your fee (empty or 0 clears it)"))
-	print("  /ac " .. ns.T("servizi", "services") .. " — " .. ns.T("il terminale sulla scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi",
+	print("  /ac " .. T("servizi", "services") .. " — " .. T("il terminale sulla scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi",
 		"the terminal on its Services tab: the enchanting requests now, the week counted, your services"))
-	print("  /ac sound — " .. ns.T("suono degli avvisi on/off", "alert sound on/off"))
-	print("  /ac lang <it|en|auto> — " .. ns.T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)"))
-	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("il tipo di reame, se non riconosciuto", "the realm type, if not detected"))
-	print("  /ac selftest — " .. ns.T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "checks the addon and shows the errors recorded, in a window to copy"))
-	print("  /ac feedback — " .. ns.T("un problema o un'idea: il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare", "a problem or an idea: the link of the page to tell us (with version and client) and the Discord, to copy"))
-	print("  /ac discord — " .. ns.T("il link d'invito al Discord di Azeroth Capital, da copiare", "the invite to the Azeroth Capital Discord, to copy"))
-	print("  /ac about — " .. ns.T("versione e da dove vengono i dati", "version and where the data comes from"))
-	print("  /ac version — " .. ns.T("questa versione e se ne è uscita una nuova (dall'app o da chi usa l'addon in gilda e nel gruppo)", "this version and whether a newer one is out (from the app or from players using the addon in the guild and the group)"))
-	print("  /ac sync — " .. ns.T("scambia i dati con l'app (salva e ricarica)", "exchanges data with the app (saves and reloads)") .. APP)
-	print("  /ac shop — " .. ns.T("lista della spesa del piano", "the plan's shopping list") .. APP)
-	print("  /ac recipes — " .. ns.T("ricette in vendita che si ripagano per le tue professioni", "recipes on sale that pay for themselves for your professions") .. APP)
-	print("  /ac notices — " .. ns.T("avvisi dell'app sulle tue aste", "the app's notices on your auctions") .. APP)
-	print("  /ac route [zona|next|clear|list] — " .. ns.T("percorso di raccolta (TomTom o segnalino della mappa)", "gathering route (TomTom or map pin)") .. APP)
+	heading("Addon", "Addon")
+	print("  /ac panels — " .. T("i pannelli dell'addon si aprono da soli on/off (spenti di base)", "the addon's panels open by themselves on/off (off by default)") .. OPT)
+	print("  /ac tooltip — " .. T("cosa fare nei tooltip on/off", "what to do in tooltips on/off") .. OPT)
+	print("  /ac minimap — " .. T("pulsante sulla minimappa on/off", "minimap button on/off") .. OPT)
+	print("  /ac hud — " .. T("mostra/nascondi Prossimo passo (anche: clic sul pulsante della minimappa)", "show/hide Next step (also: a click on the minimap button)"))
+	print("  /ac windows — " .. T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
+	print("  /ac close — " .. T("chiude tutte le finestre dell'addon, di nuovo le riapre (anche un tasto: Opzioni del gioco › Tasti rapidi › AddOn)", "closes every window of the addon, again reopens them (a key too: the game's Options › Keybindings › AddOns)"))
+	print("  /ac lang <it|en|auto> — " .. T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)") .. OPT)
+	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. T("il tipo di reame, se non riconosciuto", "the realm type, if not detected"))
+	print("  /ac status — " .. T("cosa è stato registrato", "what has been recorded"))
+	print("  /ac selftest — " .. T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "checks the addon and shows the errors recorded, in a window to copy"))
+	print("  /ac feedback — " .. T("un problema o un'idea: il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare", "a problem or an idea: the link of the page to tell us (with version and client) and the Discord, to copy"))
+	print("  /ac discord — " .. T("il link d'invito al Discord di Azeroth Capital, da copiare", "the invite to the Azeroth Capital Discord, to copy"))
+	print("  /ac about — " .. T("versione e da dove vengono i dati", "version and where the data comes from"))
+	print("  /ac version — " .. T("questa versione e se ne è uscita una nuova (dall'app o da chi usa l'addon in gilda e nel gruppo)", "this version and whether a newer one is out (from the app or from players using the addon in the guild and the group)"))
+	print("  /ac sync — " .. T("scambia i dati con l'app (salva e ricarica)", "exchanges data with the app (saves and reloads)") .. APP)
+end
+
+-- A switch of the options page flipped by its command, which answers in
+-- the page's words («Cosa fare nei tooltip: acceso»), so what the player
+-- reads in chat is what the page calls it. `hint`: said only when turned
+-- off, for a switch that hides the way back.
+local function switch(key, hint)
+	local O = ns.Options
+	if not O then return end
+	local on = O.Toggle(key)
+	ns.Print(O.Said(key) .. ((not on and hint) and (". " .. hint) or ""))
+	return on
 end
 
 local function age(ts)
@@ -170,21 +192,17 @@ local function handler(msg)
 	elseif cmd == "sync" then
 		ns.Sync()
 	elseif cmd == "minimap" then
-		local on = ns.MinimapButton.Toggle()
-		ns.Print(on and ns.T("Pulsante sulla minimappa attivo.", "Minimap button on.") or ns.T("Pulsante sulla minimappa nascosto (le opzioni lo riportano).", "Minimap button hidden (the options bring it back)."))
+		switch("minimap", ns.T("Lo riaccendi in /ac options", "/ac options brings it back"))
 	elseif cmd == "recipes" then
 		if ns.RecipeItems then ns.RecipeItems.Print(8) end
 	elseif cmd == "guard" then
-		local on = ns.Guard and ns.Guard.Toggle()
-		ns.Print(on and ns.T("Guardia del venditore attiva: quando pubblichi, ti avviso se il prezzo sembra un'esca, è sotto il mercante o troppo basso.", "Seller's guard on: when you post, I warn you if the price looks like bait, is under the merchant's or too low.")
-			or ns.T("Guardia del venditore spenta (le opzioni la riaccendono).", "Seller's guard off (the options turn it back on)."))
+		switch("guard")
 	elseif cmd == "rivals" or cmd == "rivali" then
 		-- Who sold under your auctions; with a name, a whisper to them in
 		-- the chat box, never sent by the addon.
 		if ns.Rivals then ns.Rivals.Command(rest) end
 	elseif cmd == "autoscan" then
-		ns.db.settings.autoScan = ns.db.settings.autoScan == false
-		ns.Print(ns.db.settings.autoScan and ns.T("Scansione automatica all'apertura dell'asta attiva.", "Automatic scan when opening the auction house on.") or ns.T("Scansione automatica disattivata: il terminale (Mercato) la fa a mano.", "Automatic scan off: the terminal (Market) scans by hand."))
+		switch("autoscan")
 	elseif cmd == "scan" then
 		ns.Scan.Start()
 		ns.Print(ns.Scan.status or "")
@@ -228,8 +246,7 @@ local function handler(msg)
 			ns.Print("/ac ruleset auto|normal|pvp|rp|rp-pvp")
 		end
 	elseif cmd == "tooltip" then
-		ns.db.settings.tooltip = not ns.db.settings.tooltip
-		ns.Print(ns.db.settings.tooltip and ns.T("Prezzi nei tooltip attivi.", "Tooltip prices on.") or ns.T("Prezzi nei tooltip disattivati.", "Tooltip prices off."))
+		switch("tooltip")
 	elseif cmd == "ah" then
 		local on = ns.AuctionUI.Toggle()
 		ns.Print(on and ns.T("Pannello asta attivo.", "Auction panel on.") or ns.T("Pannello asta disattivato.", "Auction panel off."))
@@ -237,20 +254,8 @@ local function handler(msg)
 		local on = ns.Session.Toggle()
 		ns.Print(on and ns.T("Prossimo passo attivo (trascinalo dove vuoi).", "Next step on (drag it where you like).") or ns.T("Prossimo passo nascosto: un clic sul pulsante della minimappa lo riporta.", "Next step hidden: a click on the minimap button brings it back."))
 	elseif cmd == "panels" or cmd == "pannelli" then
-		local on = not ns.PanelsOn()
-		ns.db.settings.panels = on or nil
-		if on then
-			if ns.db.settings.hud == false then ns.db.settings.hud = nil end
-			if ns.Session and ns.Session.Show then ns.Session.Show() end
-			if AuctionHouseFrame and AuctionHouseFrame.IsShown and AuctionHouseFrame:IsShown() and ns.AuctionUI then ns.AuctionUI.Show() end
-			if ns.CraftQueue and ns.CraftQueue.open and ns.CraftQueue.Show then ns.CraftQueue.Show() end
-		else
-			if ns.Session and ns.Session.frame then ns.Session.frame:Hide() end
-			if ns.AuctionUI and ns.AuctionUI.frame then ns.AuctionUI.frame:Hide() end
-			if ns.CraftQueue and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
-		end
-		ns.Print(on and ns.T("Pannelli attivi: Prossimo passo, Pannello asta e Pannello professione si aprono da soli.", "Panels on: Next step, the Auction panel and the Profession panel open by themselves.")
-			or ns.T("Pannelli spenti: tutto è nelle finestre del gioco. Il terminale resta sul clic destro della minimappa e /ac.", "Panels off: everything is in the game's own windows. The terminal stays on the minimap's right click and /ac."))
+		-- Showing and hiding the panels is the switch's own work (Options.lua).
+		switch("panels", ns.T("Il terminale resta sul clic destro della minimappa e /ac", "The terminal stays on the minimap's right click and /ac"))
 	elseif cmd == "level" then
 		-- How sure the path's shopping list is to be enough: the average
 		-- number of crafts, or what is enough 95 or 99 times in 100.
@@ -280,11 +285,9 @@ local function handler(msg)
 		if not ns.db.settings.craftPanel and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
 		ns.Print(ns.db.settings.craftPanel and ns.T("Pannello professione attivo.", "Profession panel on.") or ns.T("Pannello professione disattivato.", "Profession panel off."))
 	elseif cmd == "pins" then
-		local on = ns.MapPins and ns.MapPins.Toggle()
-		ns.Print(on and ns.T("Punti e percorsi sulla mappa del mondo attivi.", "Points and routes on the world map on.") or ns.T("Punti e percorsi sulla mappa del mondo nascosti.", "Points and routes on the world map off."))
+		switch("pins")
 	elseif cmd == "nodes" then
-		ns.db.settings.autoNodes = ns.db.settings.autoNodes == false
-		ns.Print(ns.db.settings.autoNodes and ns.T("Registrazione automatica dei nodi di raccolta attiva.", "Automatic gathering node recording on.") or ns.T("Registrazione automatica dei nodi disattivata.", "Automatic node recording off."))
+		switch("nodes")
 	elseif cmd == "selftest" or cmd == "log" or cmd == "errors" then
 		ns.Selftest()
 	elseif cmd == "feedback" or cmd == "bug" or cmd == "segnala" then
@@ -292,20 +295,16 @@ local function handler(msg)
 	elseif cmd == "discord" then
 		ns.ShowDiscord()
 	elseif cmd == "lang" then
+		-- The same choice as the options' Language row, stored the same way.
 		local want = (rest or ""):lower()
-		if want == "it" or want == "en" then
-			ns.db.settings.lang = want
-		elseif want == "auto" then
-			ns.db.settings.lang = nil
-		else
+		if want ~= "it" and want ~= "en" and want ~= "auto" then
 			ns.Print("/ac lang it|en|auto")
 			return
 		end
-		local now = ns.SetLanguage(ns.db.settings.lang)
-		ns.Print(ns.T("Lingua: italiano. I pannelli già aperti cambiano al prossimo caricamento.", "Language: English. Panels already open change at the next load.") .. " (" .. now .. ")")
+		ns.Options.SetLanguage(want)
+		ns.Print(ns.Options.Said("lang") .. ". " .. ns.T("I pannelli già aperti cambiano al prossimo caricamento.", "Panels already open change at the next load."))
 	elseif cmd == "sound" then
-		ns.db.settings.alertSound = ns.db.settings.alertSound == false
-		ns.Print(ns.db.settings.alertSound and ns.T("Suono degli avvisi attivo.", "Alert sound on.") or ns.T("Suono degli avvisi disattivato.", "Alert sound off."))
+		switch("sound")
 	elseif cmd == "ench" or cmd == "enchant" or cmd == "incanti" or cmd == "richieste" then
 		-- The enchanting requests: the panel, or the Trade ad written in the
 		-- chat box (the player sends it).
@@ -338,9 +337,9 @@ local function handler(msg)
 		if arg == "diag" then
 			for _, line in ipairs(V.DiagLines()) do ns.Print(line) end
 		elseif arg == "alerts" or arg == "avvisi" then
-			ns.Print(V.ToggleAlerts() and ns.T("Avvisi dell'arbitraggio NPC attivi.", "Vendor flipping alerts on.") or ns.T("Avvisi dell'arbitraggio NPC spenti.", "Vendor flipping alerts off."))
+			switch("vendorAlerts")
 		elseif arg == "sound" or arg == "suono" then
-			ns.Print(V.ToggleSound() and ns.T("Suono degli avvisi dell'arbitraggio NPC attivo.", "Vendor flipping alert sound on.") or ns.T("Suono degli avvisi dell'arbitraggio NPC spento.", "Vendor flipping alert sound off."))
+			switch("vendorSound")
 		elseif arg == "reserve" or arg == "riserva" then
 			ns.Print(string.format(ns.T("Riserva di oro: %d%% (non si spende per l'arbitraggio).", "Gold reserve: %d%% (not spent on vendor flips)."), V.CycleReserve()))
 		elseif arg == "bags" or arg == "borse" then
