@@ -58,6 +58,7 @@ Calendar.lua
 Home.lua
 Terminal.lua
 VendorUI.lua
+Results.lua
 Minimap.lua
 Options.lua
 Selftest.lua

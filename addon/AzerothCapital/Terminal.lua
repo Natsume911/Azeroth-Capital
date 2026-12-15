@@ -19,7 +19,13 @@
 --   Vendor flip (VendorUI.lua): once a scan has found one;
 --   Services: for an enchanter, the enchanting requests now (the panel's
 --          rows, Reply and menu: Services.lua), this week's counts and your
---          services.
+--          services;
+--   Commands: every command as a button, under the headings of /ac help
+--          all, and what each answers in a window beside them (Results.lua)
+--          instead of the chat.
+-- Its corner drags its size (remembered); the first time it opens at a
+-- size suited to the screen, shrunk to fit where it would not (T.Room,
+-- T.FirstSize, T.FitScale). The lists reflow with it.
 -- It only shows: every action stays one click or key press of yours.
 
 local _, ns = ...
@@ -38,6 +44,8 @@ local WHITE8 = "Interface\\Buttons\\WHITE8X8"
 local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
 local GREEN, RED, GREY = "|cff3fbf7f", "|cffe0604a", "|cff9d9d9d"
 local GOLD_TEXT = "|cffd9b866"
+-- The size the tabs were drawn for: a tab with no layout of its own is
+-- drawn for its pane (760 × 388) and scaled down in a smaller one.
 local W, H = 780, 500
 -- The terminal folded to its title bar.
 local MINI_W, MINI_H = 440, 34
@@ -584,7 +592,10 @@ end
 
 -- What the bags hold that can be sold, from the addon's own prices: at the
 -- auction house when that nets more than a merchant pays, else to a
--- merchant. The most valuable first. Only items with a price here; never
+-- merchant, by the one valuation the tooltip uses (Guard.lua G.Outlet:
+-- the house's price after the cut and the deposits expected to be lost,
+-- against a merchant's), so this list and the tooltip never send an item
+-- two ways. The most valuable first. Only items with a price here; never
 -- what your professions still need (a material of the path to 300, the
 -- recipe it learns, a recipe of yours not known yet: Native.lua).
 function T.LocalStock(limit)
@@ -604,15 +615,16 @@ function T.LocalStock(limit)
 	end
 	-- What was bought to disenchant is not for sale.
 	local held = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
-	local cut, out = G.Cut(), {}
+	local out = {}
 	for _, id in ipairs(order) do
-		local ask = G.Ask(id)
-		local net = ask and math.floor(ask * (1 - cut))
-		if net and not held[id] and not (N and N.Needs and N.Needs(id, needed)) then
-			local vendor = G.VendorPrice(id)
-			local toVendor = vendor ~= nil and vendor >= net
-			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and vendor or ask,
-				value = (toVendor and vendor or net) * count[id], name = T.Name(id) }
+		local v = not held[id] and not (N and N.Needs and N.Needs(id, needed)) and G.Outlet and G.Outlet(id)
+		-- What the house sells and has a price for here, or what a merchant
+		-- pays more for; nothing on a guess ("unknown") or where nothing pays.
+		local toVendor = v and v.outlet == "merchant" and tonumber(v.merchant)
+		local toHouse = v and v.outlet == "auction" and v.ask and tonumber(v.auction)
+		if toVendor or toHouse then
+			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and v.merchant or v.ask,
+				value = (toVendor and v.merchant or v.auction) * count[id], name = T.Name(id) }
 		end
 	end
 	table.sort(out, function(a, b) return a.value > b.value end)
@@ -784,7 +796,7 @@ end
 -- tooltip (with this addon's prices), clicking opens the item in Market.
 local function column(parent, title, x, y, width, rows, rightWidth)
 	rightWidth = rightWidth or 108
-	local col = { rows = {}, x = x, y = y }
+	local col = { rows = {}, x = x, y = y, width = width, rightWidth = rightWidth }
 	col.title = text(parent, "GameFontNormalSmall", width)
 	col.title:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
 	col.title:SetText(ns.Upper(title))
@@ -851,6 +863,23 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 			b:SetPoint("TOPLEFT", parent, "TOPLEFT", self.x, top - 20 - (r - 1) * 20)
 		end
 	end
+	-- The section moved to `x` and made `width` wide (the terminal resized):
+	-- its title, hairline and rows, the right text keeping its width.
+	function col:Resize(x, width)
+		self.x, self.width = x, width
+		self.title:SetWidth(width)
+		self.hair:SetWidth(width)
+		for _, b in ipairs(self.rows) do
+			b:SetWidth(width)
+			b.left:SetWidth(math.max(40, width - self.rightWidth - 24))
+		end
+		self:Place(self.y, self.max)
+	end
+	-- How many rows it shows at most (fewer than it has when the terminal
+	-- is short).
+	function col:Capacity()
+		return math.min(#self.rows, self.max or #self.rows)
+	end
 	-- The whole section shown or hidden (its rows come back with Fill).
 	function col:SetShown(on)
 		self.hidden = not on
@@ -899,7 +928,10 @@ T.W = { text = text, surface = surface, hairline = hairline, iconOf = iconOf, mo
 -- feed, on the right the opportunities. The first time, before any price,
 -- only the guide's three steps. A block with nothing to show is hidden.
 
-local HOME = { top = -62, left = 16, leftW = 340, right = 384, rightW = 360, figures = 4, news = 14, opps = 8, oppH = 36, bottom = -380 }
+-- Where its blocks sit at the terminal's first size; T.LayoutToday moves
+-- and widens them with the window (`leftW`, `right`, `rightW`, `opps`,
+-- `bottom`), up to `newsMax` news rows and `oppsMax` opportunities.
+local HOME = { top = -62, left = 16, leftW = 340, right = 384, rightW = 360, figures = 4, news = 14, opps = 8, oppH = 36, bottom = -380, newsMax = 30, oppsMax = 14 }
 T.HOME = HOME
 
 -- Today's figures: with the app's data its number, the gold the plan
@@ -1026,7 +1058,7 @@ local function buildToday(p)
 	p.nextLine = hairline(p, 12, -54, W - 44)
 	-- Left: today's figures, then the news; right: the opportunities.
 	p.cycle = column(p, ns.T("Oggi", "Today"), HOME.left, HOME.top, HOME.leftW, HOME.figures, 120)
-	p.news = column(p, ns.T("Novità", "News"), HOME.left, HOME.top, HOME.leftW, HOME.news, 52)
+	p.news = column(p, ns.T("Novità", "News"), HOME.left, HOME.top, HOME.leftW, HOME.newsMax, 52)
 	p.markRead = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
 	p.markRead:SetSize(150, 16)
 	p.markRead:SetText(ns.T("Segna tutto come letto", "Mark all read"))
@@ -1043,7 +1075,7 @@ local function buildToday(p)
 	p.opps.note = text(p, "GameFontDisableSmall", 200, "RIGHT")
 	p.opps.note:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.right + HOME.rightW, HOME.top)
 	p.opps.note:SetText(ns.T("oro per ora del tuo tempo", "gold per hour of your time"))
-	for r = 1, HOME.opps do
+	for r = 1, HOME.oppsMax do
 		p.opps.rows[r] = oppRow(p, HOME.right, HOME.top - 20 - (r - 1) * HOME.oppH, HOME.rightW)
 	end
 	-- The first time: three steps, each ticked when done.
@@ -1147,7 +1179,7 @@ local function fillToday(p)
 		p.cycle:SetShown(false)
 		p.cycle:Fill({})
 	end
-	local room = math.max(0, math.min(HOME.news, math.floor((top - 20 - HOME.bottom) / 20)))
+	local room = math.max(0, math.min(HOME.newsMax, math.floor((top - 20 - HOME.bottom) / 20)))
 	local news = T.NewsLines(room)
 	local unseen = ns.News and ns.News.Unseen() or 0
 	p.news:SetTitle(unseen > 0 and string.format(ns.T("Novità · %d da leggere", "News · %d unread"), unseen) or ns.T("Novità", "News"))
@@ -1183,6 +1215,43 @@ local function fillToday(p)
 		else
 			b:Hide()
 		end
+	end
+end
+
+-- Today at the pane's width and height (`w`, `h`): the left block keeps
+-- its share of the width (340 of 700 at the first size), the right one the
+-- rest; the news and the opportunities take the rows the height gives.
+function T.LayoutToday(p, w, h)
+	local total = w - 60
+	HOME.leftW = math.floor(total * 340 / 700)
+	HOME.rightW = total - HOME.leftW
+	HOME.right = HOME.left + HOME.leftW + 28
+	HOME.bottom = -(h - 8)
+	HOME.opps = math.max(1, math.min(HOME.oppsMax, math.floor((h - 8 + HOME.top - 20) / HOME.oppH)))
+	local guideW = math.max(200, w - 32 - 236)
+	p.guideTitle:SetWidth(guideW)
+	p.guideLines[1]:SetWidth(guideW)
+	p.nextLine:SetWidth(w - 24)
+	p.cycle:Resize(HOME.left, HOME.leftW)
+	p.news:Resize(HOME.left, HOME.leftW)
+	p.opps.title:SetWidth(HOME.rightW)
+	p.opps.title:ClearAllPoints()
+	p.opps.title:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.right, HOME.top)
+	p.opps.hair:SetWidth(HOME.rightW)
+	p.opps.hair:ClearAllPoints()
+	p.opps.hair:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.right, HOME.top - 14)
+	p.opps.note:ClearAllPoints()
+	p.opps.note:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.right + HOME.rightW, HOME.top)
+	for r, b in ipairs(p.opps.rows) do
+		b:SetWidth(HOME.rightW)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.right, HOME.top - 20 - (r - 1) * HOME.oppH)
+		b.left:SetWidth(HOME.rightW - 24 - 116)
+		b.sub:SetWidth(HOME.rightW - 24 - 76)
+	end
+	for _, st in ipairs(p.steps) do
+		st.text:SetWidth(math.min(560, w - 120))
+		st.note:SetWidth(math.min(560, w - 120))
 	end
 end
 
@@ -1278,7 +1347,25 @@ local function buildMarket(p)
 	p.trend = text(p, "GameFontHighlightSmall", 340)
 	p.trend:SetPoint("TOPLEFT", p, "TOPLEFT", 384, -48)
 	p.movers = column(p, ns.T("Si muovono di più (24 h)", "Moving most (24 h)"), 384, -70, 340, 6)
-	p.best = column(p, ns.T("Più scambiati (oro al giorno)", "Most traded (gold a day)"), 384, -222, 340, 7)
+	p.best = column(p, ns.T("Più scambiati (oro al giorno)", "Most traded (gold a day)"), 384, -222, 340, 14)
+	p.best:Place(-222, 7)
+end
+
+-- The Market tab at the pane's size: the item's page keeps its width on
+-- the left; the market's lists on the right take the rest, and the rows
+-- the height gives (fewer movers in a short window).
+function T.LayoutMarket(p, w, h)
+	local rx, rw = 384, math.max(200, w - 384 - 16)
+	p.trend:SetWidth(rw)
+	local movers = h >= 360 and 6 or 4
+	p.movers:Resize(rx, rw)
+	p.movers:Place(-70, movers)
+	local top = -70 - 20 - movers * 20 - 12
+	p.best:Resize(rx, rw)
+	p.best:Place(top, math.max(2, math.min(#p.best.rows, math.floor((h - 4 + top - 20) / 20))))
+	for r, n in ipairs(p.notes) do
+		if -238 - (r - 1) * 18 - 14 >= -(h - 4) then n:Show() else n:Hide() end
+	end
 end
 
 function T.FillItem(p, id)
@@ -1331,13 +1418,13 @@ local function fillMarket(p)
 	local movers = {}
 	for _, m in ipairs(t.movers or {}) do movers[#movers + 1] = { ns.Plain(m.name or ""), pct(tonumber(m.pct)), m.i } end
 	if #movers == 0 and own then
-		for _, m in ipairs(ns.History.Movers(nil, 6)) do movers[#movers + 1] = { T.Name(m.i), pct(m.pct), m.i } end
+		for _, m in ipairs(ns.History.Movers(nil, p.movers:Capacity())) do movers[#movers + 1] = { T.Name(m.i), pct(m.pct), m.i } end
 	end
 	p.movers:Fill(movers, ns.T("Nessun dato: serve qualche giorno di scansioni.", "No data: a few days of scans are needed."))
 	local best = {}
 	for _, b in ipairs(t.best or {}) do best[#best + 1] = { ns.Plain(b.name or ""), money(b.day), b.i } end
 	if #best == 0 and own then
-		for _, b in ipairs(ns.History.Best(nil, 7)) do best[#best + 1] = { T.Name(b.i), money(b.day), b.i } end
+		for _, b in ipairs(ns.History.Best(nil, p.best:Capacity())) do best[#best + 1] = { T.Name(b.i), money(b.day), b.i } end
 	end
 	p.best:Fill(best, ns.T("Nessun dato: serve qualche ora di scansioni.", "No data: a few hours of scans are needed."))
 	if T.item then T.FillItem(p, T.item) else
@@ -1352,9 +1439,14 @@ local function fillMarket(p)
 end
 
 local PROFESSION_BUTTONS = 4
+-- The rows a list of Production and Sell has at most (a tall terminal
+-- shows more of them).
+local LIST_ROWS = 34
 local function buildProduction(p)
-	p.crafts = column(p, ns.T("Da creare", "To craft"), 16, -8, 340, 15, 170)
-	p.shop = column(p, ns.T("Da comprare", "To buy"), 384, -8, 340, 15)
+	p.crafts = column(p, ns.T("Da creare", "To craft"), 16, -8, 340, LIST_ROWS, 170)
+	p.shop = column(p, ns.T("Da comprare", "To buy"), 384, -8, 340, LIST_ROWS)
+	p.crafts:Place(-8, 15)
+	p.shop:Place(-8, 15)
 	-- One button per profession of the plan: it opens its window (a secure
 	-- button that casts the profession, as clicking it in the spellbook).
 	p.open = {}
@@ -1366,6 +1458,30 @@ local function buildProduction(p)
 		b:SetAttribute("type", "spell")
 		b:Hide()
 		p.open[i] = b
+	end
+end
+
+-- Two lists side by side at the pane's width, as many rows as fit above
+-- `bottom` (Production, Sell).
+local function layoutPair(left, right, w, h, bottom)
+	local colW = math.floor((w - 60) / 2)
+	local rows = math.max(3, math.min(#left.rows, math.floor((h - bottom - 28) / 20)))
+	left:Resize(16, colW)
+	right:Resize(16 + colW + 28, colW)
+	left:Place(-8, rows)
+	right:Place(-8, rows)
+end
+
+-- Production at the pane's size: the two lists, the buttons that open
+-- the professions along the bottom (out of combat: they are secure).
+function T.LayoutProduction(p, w, h)
+	layoutPair(p.crafts, p.shop, w, h, 46)
+	if InCombatLockdown and InCombatLockdown() then return end
+	local bw = math.min(176, math.floor((w - 32 - (PROFESSION_BUTTONS - 1) * 6) / PROFESSION_BUTTONS))
+	for i, b in ipairs(p.open) do
+		b:ClearAllPoints()
+		b:SetSize(bw, 24)
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", 16 + (i - 1) * (bw + 6), -(h - 40))
 	end
 end
 
@@ -1440,7 +1556,7 @@ local function fillProduction(p)
 		-- a row of its own with what it should bring (it left Today, which
 		-- is the home now).
 		local reset = T.ResetLines()
-		if #reset > 0 and #crafts + #reset <= #p.crafts.rows then
+		if #reset > 0 and #crafts + #reset <= p.crafts:Capacity() then
 			local when = data().reset.when
 			reset[1][2] = GREY .. ns.T("scorte per il reset", "stock for the reset") .. (type(when) == "string" and when ~= "" and (" · " .. ns.Plain(when)) or "") .. "|r"
 			for _, l in ipairs(reset) do crafts[#crafts + 1] = l end
@@ -1450,7 +1566,7 @@ local function fillProduction(p)
 	else
 		-- No plan without the app: the recipes that pay, per craft.
 		p.crafts:SetTitle(ns.T("Ricette che rendono (a creazione · pronte)", "Recipes that pay (per craft · ready)"))
-		p.crafts:Fill(recipeLines(15), ns.T("Apri una professione, e la casa d'aste per i prezzi.", "Open a profession, and the auction house for prices."))
+		p.crafts:Fill(recipeLines(p.crafts:Capacity()), ns.T("Apri una professione, e la casa d'aste per i prezzi.", "Open a profession, and the auction house for prices."))
 	end
 	-- What to buy now: the plan's complete sets, a craft's reagents
 	-- together, each saying which craft it is for; then a line for each
@@ -1526,8 +1642,14 @@ function T.UndercutLine(n, colour)
 end
 
 local function buildSell(p)
-	p.posts = column(p, ns.T("Da mettere all'asta", "To post"), 16, -8, 340, 18)
-	p.notices = column(p, ns.T("Le tue aste", "Your auctions"), 384, -8, 340, 18)
+	p.posts = column(p, ns.T("Da mettere all'asta", "To post"), 16, -8, 340, LIST_ROWS)
+	p.notices = column(p, ns.T("Le tue aste", "Your auctions"), 384, -8, 340, LIST_ROWS)
+	p.posts:Place(-8, 18)
+	p.notices:Place(-8, 18)
+end
+
+function T.LayoutSell(p, w, h)
+	layoutPair(p.posts, p.notices, w, h, 0)
 end
 
 local function fillSell(p)
@@ -1541,7 +1663,7 @@ local function fillSell(p)
 	if data() then
 		-- Then the app's advice on the stock (it left Today, the home now).
 		local advice = T.StockAdvice(5)
-		if #advice > 0 and #posts + #advice + 2 <= #p.posts.rows then
+		if #advice > 0 and #posts + #advice + 2 <= p.posts:Capacity() then
 			if #posts == 0 then posts[1] = { GREY .. ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.") .. "|r", "" } end
 			posts[#posts + 1] = { GOLD_TEXT .. ns.T("Le tue scorte", "Your stock") .. "|r", "", nil, { ns.T("Le tue scorte", "Your stock"),
 				ns.T("Cosa fare di quello che i tuoi personaggi tengono, secondo l'app.", "What to do with what your characters hold, according to the app.") } }
@@ -1551,7 +1673,7 @@ local function fillSell(p)
 		p.posts:Fill(posts, ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags."))
 	else
 		p.posts:SetTitle(ns.T("Dalle borse: dove rende di più", "From your bags: where it pays more"))
-		p.posts:Fill(stockLines(18), ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+		p.posts:Fill(stockLines(p.posts:Capacity()), ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
 	end
 	local notices, hold = {}, {}
 	for _, n in ipairs((data() or {}).notices or {}) do
@@ -1808,6 +1930,281 @@ function T.OnServices()
 	end
 end
 
+-- ---------------------------------------------------------------- commands
+-- Every command as a button, under the headings of /ac help all
+-- (Commands.lua ns.COMMAND_GROUPS): its name, the command written small
+-- under it, what it does on hover. A switch shows whether it is on and
+-- flips by its own command; a command that takes words has a small box
+-- (and, for a few, a short list to pick from). What it answers shows in
+-- the result's window beside the buttons (Results.lua), never in the
+-- chat. A wide terminal has the buttons on the left and the results on
+-- the right; a narrow one the buttons above and the results under them.
+
+-- A button's height (one with a box: argH), the gap between buttons, the
+-- narrowest a button gets before the row holds one fewer, a heading's
+-- height, and the pane's width from which the results go beside the
+-- buttons rather than under them.
+local CMD = { cellH = 34, argH = 54, gap = 6, minCell = 148, head = 22, wide = 700 }
+T.COMMANDS = CMD
+
+-- What a button says on hover: its name, what it does, how a click works
+-- for it, the command to type.
+function T.CommandTip(e)
+	local lines = { ns.T(e.label[1], e.label[2]) }
+	local body = e.tipFn and e.tipFn() or (e.tip and ns.T(e.tip[1], e.tip[2]))
+	if body then lines[#lines + 1] = body end
+	if e.arg then
+		lines[#lines + 1] = e.arg.optional and ns.T("Scrivi nel riquadro e premi Invio (o Vai); vuoto, un clic lo esegue così.", "Type in the box and press Enter (or Go); empty, a click runs it as it is.")
+			or ns.T("Scrivi nel riquadro e premi Invio (o Vai).", "Type in the box and press Enter (or Go).")
+	elseif e.on then
+		lines[#lines + 1] = ns.T("Clic: acceso o spento, come le opzioni.", "Click: on or off, as in the options.")
+	end
+	lines[#lines + 1] = GREY .. "/ac " .. (e.usage and ns.T(e.usage[1], e.usage[2]) or e.cmd) .. "|r"
+	return lines
+end
+
+-- Runs a command as a click on its button: its answer to the results,
+-- never the chat; the buttons then show the switches as they are now.
+function T.RunCommand(cmd)
+	local R = ns.Results
+	if R then R.Run(cmd) elseif ns.Command then ns.Command(cmd) end
+	if T.frame and T.frame:IsShown() and T.tab == "commands" then T.Refresh() end
+end
+
+-- A button with a box: its words, else (when it may run without) the
+-- command alone, else the box to type in.
+function T.RunArg(b)
+	local e = b.e
+	local words = b.input and b.input:GetText() or ""
+	words = words:gsub("^%s+", ""):gsub("%s+$", "")
+	if b.input and b.input.ClearFocus then b.input:ClearFocus() end
+	if words ~= "" then
+		T.RunCommand(e.cmd .. " " .. words)
+	elseif e.arg and e.arg.optional or e.bare then
+		T.RunCommand(e.cmd)
+	elseif b.input then
+		b.input:SetFocus()
+		return false
+	end
+	return true
+end
+
+local function commandCell(parent, e, n)
+	local b = CreateFrame("Button", nil, parent, BACKDROP)
+	surface(b, SURFACE, HAIRLINE)
+	b.e = e
+	b.kind = (e.arg and "arg") or (e.picks and "pick") or (e.on and "toggle") or "run"
+	-- (false, not nil: a part a button lacks is never read as there)
+	b.input, b.go, b.hint, b.chips = false, false, false, false
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints(b)
+	hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.08)
+	b.label = text(b, "GameFontHighlightSmall", 120)
+	b.label:SetPoint("TOPLEFT", b, "TOPLEFT", 8, -5)
+	b.label:SetText(ns.T(e.label[1], e.label[2]))
+	b.cmd = text(b, "GameFontDisableSmall", 120)
+	b.cmd:SetPoint("TOPLEFT", b, "TOPLEFT", 8, -19)
+	b.cmd:SetText("/ac " .. (e.usage and ns.T(e.usage[1], e.usage[2]) or e.cmd))
+	-- A switch's state, a setting's value, the choice of a short list:
+	-- beside the command, so the name keeps the whole width.
+	b.state = text(b, "GameFontDisableSmall", 60, "RIGHT")
+	b.state:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -19)
+	if e.arg then
+		b.input = CreateFrame("EditBox", "AzerothCapitalCommandInput" .. n, b, "InputBoxTemplate")
+		b.input:SetSize(120, 20)
+		b.input:SetAutoFocus(false)
+		b.input:SetScript("OnEnterPressed", function() ns.Safe(T.RunArg, b) end)
+		b.input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+		b.hint = text(b, "GameFontDisableSmall", 120)
+		b.hint:SetPoint("LEFT", b.input, "LEFT", 2, 0)
+		b.hint:SetText(ns.T(e.arg.hint[1], e.arg.hint[2]))
+		-- The hint stays in the empty box only.
+		b.input:SetScript("OnTextChanged", function(self) if (self:GetText() or "") == "" then b.hint:Show() else b.hint:Hide() end end)
+		b.go = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
+		b.go:SetSize(40, 20)
+		b.go:SetText(ns.T("Vai", "Go"))
+		b.go:SetScript("OnClick", function() ns.Safe(T.RunArg, b) end)
+	end
+	if e.picks then
+		b.chips = {}
+		for i, pk in ipairs(e.picks) do
+			local c = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
+			local label = ns.T(pk[2][1], pk[2][2])
+			c.width = math.max(30, ns.Results.Chars(label) * 7 + 16)
+			c:SetSize(c.width, 18)
+			c:SetText(label)
+			c.word = pk[1]
+			c:SetScript("OnClick", function() ns.Safe(T.RunCommand, e.cmd .. " " .. pk[1]) end)
+			c:SetScript("OnEnter", function(self) showTip(self, T.CommandTip(e)) end)
+			c:SetScript("OnLeave", hideTip)
+			b.chips[i] = c
+		end
+	end
+	b:SetScript("OnClick", function(self)
+		local kind = self.kind
+		if kind == "arg" or (kind == "pick" and e.bare) then ns.Safe(T.RunArg, self)
+		elseif kind ~= "pick" then ns.Safe(T.RunCommand, e.cmd) end
+	end)
+	b:SetScript("OnEnter", function(self) showTip(self, T.CommandTip(e)) end)
+	b:SetScript("OnLeave", hideTip)
+	return b
+end
+
+-- Where a button's parts sit at its width: the box and its Go button on
+-- the second line, the short list on the line after (or beside the name
+-- when there is no box).
+local function placeCell(b, width)
+	b:SetWidth(width)
+	local stateW = (b.kind == "toggle" or b.e.value or b.e.state) and 64 or 0
+	b.label:SetWidth(math.max(40, width - 16))
+	b.cmd:SetWidth(math.max(40, width - 16 - stateW))
+	local h = CMD.cellH
+	if b.input then
+		b.input:ClearAllPoints()
+		b.input:SetPoint("TOPLEFT", b, "TOPLEFT", 14, -32)
+		b.input:SetWidth(math.max(60, width - 14 - 8 - 46))
+		b.hint:SetWidth(math.max(40, width - 80))
+		b.go:ClearAllPoints()
+		b.go:SetPoint("TOPRIGHT", b, "TOPRIGHT", -6, -32)
+		h = CMD.argH
+	end
+	if b.chips then
+		local x, y = 8, b.input and -56 or -34
+		for _, c in ipairs(b.chips) do
+			if x + c.width > width - 6 then x, y = 8, y - 20 end
+			c:ClearAllPoints()
+			c:SetPoint("TOPLEFT", b, "TOPLEFT", x, y)
+			x = x + c.width + 4
+		end
+		h = -y + 22
+	end
+	b:SetHeight(h)
+	b.h = h
+	return h
+end
+
+local function buildCommands(p)
+	local groups = ns.COMMAND_GROUPS or {}
+	p.list = CreateFrame("ScrollFrame", "AzerothCapitalCommandList", p, "UIPanelScrollFrameTemplate")
+	p.content = CreateFrame("Frame", nil, p.list)
+	p.content:SetSize(300, 200)
+	p.list:SetScrollChild(p.content)
+	p.heads, p.cells = {}, {}
+	local n = 0
+	for gi, g in ipairs(groups) do
+		local head = text(p.content, "GameFontNormalSmall", 200)
+		head:SetText(ns.Upper(ns.T(g.label[1], g.label[2])))
+		head:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+		local hair = p.content:CreateTexture(nil, "ARTWORK")
+		hair:SetColorTexture(HAIRLINE[1], HAIRLINE[2], HAIRLINE[3], HAIRLINE[4])
+		hair:SetHeight(1)
+		p.heads[gi] = { text = head, hair = hair, group = g }
+		for _, e in ipairs(g.items) do
+			n = n + 1
+			local b = commandCell(p.content, e, n)
+			b.group = gi
+			p.cells[#p.cells + 1] = b
+		end
+	end
+	p.viewer = ns.Results.NewViewer(p, "AzerothCapitalCommandResult")
+end
+
+-- The Commands tab at the pane's size: wide, the buttons on the left (two
+-- or three to a row) and the results on the right; narrow, the buttons
+-- above, the results under them. Within each heading the plain buttons
+-- flow first, then those with a box or a list, a row each.
+function T.LayoutCommands(p, w, h)
+	local wide = w >= CMD.wide
+	local listW, listH
+	local vx, vy, vw, vh
+	if wide then
+		listW = math.max(300, math.min(460, math.floor(w * 0.42)))
+		listH = h - 8
+		vx, vy = 8 + listW + 14, -4
+		vw, vh = w - vx - 8, h - 8
+	else
+		listW = w - 16
+		listH = math.floor((h - 8) * 0.5)
+		vx, vy = 8, -4 - listH - 10
+		vw, vh = w - 16, h - 8 - listH - 10
+	end
+	p.layout = wide and "wide" or "narrow"
+	-- (the list's scroll bar takes 22 on its right)
+	local cw = listW - 26
+	p.list:ClearAllPoints()
+	p.list:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -4)
+	p.list:SetSize(cw, listH)
+	p.listBox = { x = 8, y = -4, w = listW, h = listH }
+	local cols = math.max(1, math.floor((cw + CMD.gap) / (CMD.minCell + CMD.gap)))
+	local cellW = math.floor((cw - (cols - 1) * CMD.gap) / cols)
+	p.cols, p.cellW = cols, cellW
+	local y = 0
+	for gi, head in ipairs(p.heads) do
+		head.text:ClearAllPoints()
+		head.text:SetPoint("TOPLEFT", p.content, "TOPLEFT", 2, y - 4)
+		head.text:SetWidth(cw - 4)
+		head.hair:ClearAllPoints()
+		head.hair:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, y - 18)
+		head.hair:SetWidth(cw)
+		y = y - CMD.head
+		local col = 0
+		for pass = 1, 2 do
+			for _, b in ipairs(p.cells) do
+				local small = b.kind == "run" or b.kind == "toggle"
+				if b.group == gi and ((pass == 1) == small) then
+					if small then
+						placeCell(b, cellW)
+						b:ClearAllPoints()
+						b:SetPoint("TOPLEFT", p.content, "TOPLEFT", col * (cellW + CMD.gap), y)
+						b.x, b.y = col * (cellW + CMD.gap), y
+						col = col + 1
+						if col == cols then col, y = 0, y - CMD.cellH - CMD.gap end
+					else
+						if col > 0 then col, y = 0, y - CMD.cellH - CMD.gap end
+						local ch = placeCell(b, cw)
+						b:ClearAllPoints()
+						b:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, y)
+						b.x, b.y = 0, y
+						y = y - ch - CMD.gap
+					end
+				end
+			end
+		end
+		if col > 0 then y = y - CMD.cellH - CMD.gap end
+		y = y - 6
+	end
+	p.content:SetSize(cw, -y)
+	p.contentH = -y
+	p.viewer:Place(vx, vy, vw, vh)
+end
+
+-- The buttons as things are now: each switch on or off, a setting's value,
+-- the choice of a short list; the result chosen in the history.
+local function fillCommands(p)
+	for _, b in ipairs(p.cells) do
+		local e = b.e
+		if e.on then
+			local ok, on = pcall(e.on)
+			b.on = ok and on == true
+			b.state:SetText(b.on and (GREEN .. ns.T("acceso", "on") .. "|r") or (GREY .. ns.T("spento", "off") .. "|r"))
+		elseif e.value then
+			local ok, v = pcall(e.value)
+			b.state:SetText(ok and v and (GOLD_TEXT .. tostring(v) .. "|r") or "")
+		elseif e.state then
+			local ok, chosen = pcall(e.state)
+			chosen = ok and chosen or nil
+			local said
+			for i, c in ipairs(b.chips or {}) do
+				c.chosen = c.word == chosen
+				if c.chosen then said = ns.T(e.picks[i][2][1], e.picks[i][2][2]) end
+				if c.chosen and c.LockHighlight then c:LockHighlight() elseif c.UnlockHighlight then c:UnlockHighlight() end
+			end
+			b.state:SetText(said and (GOLD_TEXT .. said .. "|r") or "")
+		end
+	end
+	p.viewer:Render()
+end
+
 -- A tab's button shows only where it has something for this character:
 -- Services for an enchanter, Vendor flip (VendorUI.lua) once a scan found
 -- one. The commands open them all the same (/ac services, /ac vendor), and
@@ -1816,21 +2213,35 @@ T.SHOWN = {
 	services = function() local S = ns.Services return S and S.Enchanter and S.Enchanter() and true or false end,
 }
 
+-- `layout`: how a tab reflows at the pane's width and height (without
+-- one, it is drawn at its first size and scaled down to fit: T.Layout).
 local TABS = {
-	{ id = "today", label = { "Oggi", "Today" }, build = buildToday, fill = fillToday },
-	{ id = "market", label = { "Mercato", "Market" }, build = buildMarket, fill = fillMarket },
-	{ id = "production", label = { "Produzione", "Production" }, build = buildProduction, fill = fillProduction },
-	{ id = "sell", label = { "Vendi", "Sell" }, build = buildSell, fill = fillSell },
+	{ id = "today", label = { "Oggi", "Today" }, build = buildToday, fill = fillToday, layout = T.LayoutToday },
+	{ id = "market", label = { "Mercato", "Market" }, build = buildMarket, fill = fillMarket, layout = T.LayoutMarket },
+	{ id = "production", label = { "Produzione", "Production" }, build = buildProduction, fill = fillProduction, layout = T.LayoutProduction },
+	{ id = "sell", label = { "Vendi", "Sell" }, build = buildSell, fill = fillSell, layout = T.LayoutSell },
 	{ id = "services", label = { "Servizi", "Services" }, build = buildServices, fill = fillServices },
+	{ id = "commands", label = { "Comandi", "Commands" }, build = buildCommands, fill = fillCommands, layout = T.LayoutCommands },
 }
 T.TABS = TABS
 
 -- ------------------------------------------------------------------ window
 
--- A tab: its label, gold and underlined when chosen. Six of them fit
--- left of the Options button.
+-- A tab: its label, gold and underlined when chosen. The tabs shown share
+-- the room left of the Options button: 104 wide while that fits, narrower
+-- (in a smaller font under 84) as more show or the terminal narrows, so
+-- all seven fit even at its smallest (T.TabMetrics).
 local TAB_W, TAB_STEP = 104, 108
 T.TAB_W, T.TAB_STEP = TAB_W, TAB_STEP
+
+-- The width of each of `n` tab buttons, and the step from one to the next,
+-- in a terminal `width` wide.
+function T.TabMetrics(width, n)
+	local room = (tonumber(width) or W) - 14 - 96 - 14 - 8
+	local step = math.max(40, math.min(TAB_STEP, math.floor(room / math.max(1, n or 1))))
+	return step - 4, step
+end
+
 local function tabButton(f, label, x)
 	local b = CreateFrame("Button", nil, f)
 	b:SetSize(TAB_W, 26)
@@ -1854,17 +2265,214 @@ local function tabButton(f, label, x)
 			self.underline:Hide()
 		end
 	end
+	function b:SetTabWidth(width)
+		self.width = width
+		self:SetSize(width, 26)
+		self.label:SetWidth(width)
+		self.underline:SetSize(width, 2)
+		self.small = width < 84 or nil
+		self.label:SetFontObject(self.small and GameFontNormalSmall or GameFontNormal)
+	end
 	return b
 end
 
+-- Where the terminal was left (dragged by its title, or by its corner).
 local function savePosition(f)
 	local point, _, relative, x, y = f:GetPoint()
 	if point and ns.db then ns.db.settings.terminalPos = { point, relative, x, y } end
 end
 
+-- ------------------------------------------------------------------- size
+-- The terminal opens at the size the player dragged it to (its corner,
+-- remembered for the account), else at one suited to the screen; never
+-- smaller than T.MIN_W × T.MIN_H nor bigger than the screen. The options'
+-- scale (80–130 %) applies as chosen unless the window would not fit at
+-- it (a small screen, a large UI scale): then it is shrunk to fit.
+T.MIN_W, T.MIN_H = 640, 420
+-- The first size's ceiling: a very small UI scale would otherwise open a
+-- window of tiny text across the whole screen.
+T.FIRST_MAX_W, T.FIRST_MAX_H = 1400, 900
+
+-- The room the screen gives, in UIParent's units (the UI scale already
+-- applied), and the screen's physical lines when the client says them.
+function T.Room()
+	local P = UIParent
+	local w = P and P.GetWidth and tonumber((P:GetWidth()))
+	local h = P and P.GetHeight and tonumber((P:GetHeight()))
+	if not (w and w > 0) and GetScreenWidth then w = tonumber((GetScreenWidth())) end
+	if not (h and h > 0) and GetScreenHeight then h = tonumber((GetScreenHeight())) end
+	if not (w and w > 0 and h and h > 0) then w, h = 1365, 768 end
+	local lines
+	if GetPhysicalScreenSize then
+		local ok, _, physical = pcall(GetPhysicalScreenSize)
+		lines = ok and tonumber(physical) or nil
+	end
+	return w, h, lines
+end
+
+-- The first size, from the room (sw × sh) and the screen's physical lines:
+-- a share of the screen, smaller on a laptop's (under 900 lines: 1366 ×
+-- 768), larger on a 1440p or 4K one; on a wide screen (21:9, 32:9) no
+-- wider than 1.9 times its height; within the minimum and the ceiling.
+function T.FirstSize(sw, sh, lines)
+	local sx, sy = 0.6, 0.68
+	if lines and lines < 900 then sx, sy = 0.54, 0.62
+	elseif lines and lines >= 1440 then sx, sy = 0.66, 0.74 end
+	local w = math.min(sw * sx, sh * sy * 1.9, T.FIRST_MAX_W)
+	local h = math.min(sh * sy, T.FIRST_MAX_H)
+	return math.max(T.MIN_W, math.floor(w + 0.5)), math.max(T.MIN_H, math.floor(h + 0.5))
+end
+
+-- The size to open at: the one remembered, else the first; within the
+-- minimum and the screen.
+function T.ChooseSize()
+	local sw, sh, lines = T.Room()
+	local saved = ns.db and ns.db.settings.terminalSize
+	local w, h
+	if type(saved) == "table" and tonumber(saved[1]) and tonumber(saved[2]) then
+		w, h = tonumber(saved[1]), tonumber(saved[2])
+	else
+		w, h = T.FirstSize(sw, sh, lines)
+	end
+	w = math.max(T.MIN_W, math.min(math.floor(sw), math.floor(w + 0.5)))
+	h = math.max(T.MIN_H, math.min(math.floor(sh), math.floor(h + 0.5)))
+	return w, h
+end
+
+-- The scale the terminal is drawn at for w × h in a room sw × sh: the
+-- options' own (80–130 %), or just what fits when the window would not
+-- fit at it. Second value: the options' scale.
+function T.FitScale(w, h, sw, sh)
+	local want = math.max(0.8, math.min(1.3, tonumber(ns.db and ns.db.settings.terminalScale) or 1))
+	local fit = math.min(sw / w, sh / h)
+	return math.min(want, fit), want
+end
+
+-- The largest the terminal may be, in its own units: the screen, through
+-- the effective scales (the terminal's own scale where the client does
+-- not say them).
+function T.MaxSize()
+	local sw, sh = T.Room()
+	local s = T.scale or 1
+	local f = T.frame
+	local pe = UIParent and UIParent.GetEffectiveScale and tonumber((UIParent:GetEffectiveScale()))
+	local fe = f and f.GetEffectiveScale and tonumber((f:GetEffectiveScale()))
+	if pe and fe and pe > 0 and fe > 0 then s = fe / pe end
+	return math.max(T.MIN_W, math.floor(sw / s)), math.max(T.MIN_H, math.floor(sh / s))
+end
+
+-- What a drag of the corner allows: from the minimum to the screen.
+function T.Bounds()
+	local f = T.frame
+	if not f then return end
+	local maxW, maxH = T.MaxSize()
+	T.bounds = { T.MIN_W, T.MIN_H, maxW, maxH }
+	if f.SetResizeBounds then
+		f:SetResizeBounds(T.MIN_W, T.MIN_H, maxW, maxH)
+	else
+		if f.SetMinResize then f:SetMinResize(T.MIN_W, T.MIN_H) end
+		if f.SetMaxResize then f:SetMaxResize(maxW, maxH) end
+	end
+end
+
+-- The terminal made w × h, within the minimum, the screen and what the
+-- corner may reach at its scale, drawn at the scale that size takes (the
+-- options', or what fits) and laid out again; `save`: remembered for the
+-- account (the corner let go).
+function T.Resize(w, h, save)
+	local sw, sh = T.Room()
+	local maxW, maxH = T.MaxSize()
+	w = math.max(T.MIN_W, math.min(maxW, math.floor(sw), math.floor((tonumber(w) or W) + 0.5)))
+	h = math.max(T.MIN_H, math.min(maxH, math.floor(sh), math.floor((tonumber(h) or H) + 0.5)))
+	T.size = { w = w, h = h }
+	if save and ns.db then ns.db.settings.terminalSize = { w, h } end
+	local f = T.frame
+	-- It holds secure buttons: in combat it is moved after the fight.
+	if ns.InCombat() then
+		T.later = true
+		return w, h
+	end
+	T.ApplyScale()
+	if f and not T.IsMini() then
+		T.sizing = true
+		f:SetSize(w, h)
+		T.sizing = nil
+		T.Layout()
+	end
+	return w, h
+end
+
+-- While the corner is dragged: the lists and the results follow.
+function T.SizeChanged(width, height)
+	if T.sizing or T.IsMini() or not T.size then return end
+	width, height = tonumber(width), tonumber(height)
+	if not (width and height) then return end
+	if math.abs(width - T.size.w) < 1 and math.abs(height - T.size.h) < 1 then return end
+	T.size = { w = math.floor(width + 0.5), h = math.floor(height + 0.5) }
+	T.Layout()
+	if ns.Debounce then ns.Debounce("terminalSize", 0.1, T.Refresh) else T.Refresh() end
+end
+
+-- The corner let go: the size kept, within its bounds, and where it is.
+function T.EndSizing()
+	local f = T.frame
+	if not f then return end
+	if f.StopMovingOrSizing then f:StopMovingOrSizing() end
+	local width = f.GetWidth and tonumber((f:GetWidth())) or nil
+	local height = f.GetHeight and tonumber((f:GetHeight())) or nil
+	T.Resize(width or T.size.w, height or T.size.h, true)
+	ns.Safe(savePosition, f)
+	T.Refresh()
+end
+
+-- A pane at scale `s`, placed under the tabs and as big as the room left.
+local function fitPane(pane, pw, ph, s)
+	pane.fit = s
+	if pane.SetScale then pane:SetScale(s) end
+	pane:ClearAllPoints()
+	pane:SetPoint("TOPLEFT", T.frame, "TOPLEFT", 10 / s, -70 / s)
+	pane:SetSize(pw / s, ph / s)
+	pane.w, pane.h = pw / s, ph / s
+end
+
+-- Everything placed again at the terminal's size: the header's rules, the
+-- footer, the tabs, each pane. A tab with a layout of its own (Today,
+-- Market, Production, Sell, Commands) reflows its lists with the room; the
+-- others (Vendor flip, Services) are drawn at their first size, scaled
+-- down when the pane is smaller.
+function T.Layout()
+	local f = T.frame
+	if not (f and T.size) or T.IsMini() then return end
+	if ns.InCombat() then
+		T.later = true
+		return
+	end
+	local w, h = T.size.w, T.size.h
+	local pw, ph = w - 20, h - 112
+	f.topRule:SetWidth(w - 24)
+	f.bottomRule:SetWidth(w - 24)
+	f.bottomRule:ClearAllPoints()
+	f.bottomRule:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -(h - 32))
+	f.footer:SetWidth(math.max(200, w - 240))
+	T.LayoutTabs()
+	for _, tab in ipairs(TABS) do
+		local pane = T.panes[tab.id]
+		if pane then
+			if tab.layout then
+				fitPane(pane, pw, ph, 1)
+				ns.Safe(tab.layout, pane, pw, ph)
+			else
+				fitPane(pane, pw, ph, math.min(1, pw / SV.paneW, ph / SV.paneH))
+			end
+		end
+	end
+end
+
 local function build()
 	local f = CreateFrame("Frame", "AzerothCapitalTerminal", UIParent, BACKDROP)
-	f:SetSize(W, H)
+	local w, h = T.ChooseSize()
+	T.size = { w = w, h = h }
+	f:SetSize(w, h)
 	local pos = ns.db and ns.db.settings.terminalPos
 	if type(pos) == "table" and type(pos[1]) == "string" then
 		f:SetPoint(pos[1], UIParent, pos[2] or pos[1], tonumber(pos[3]) or 0, tonumber(pos[4]) or 0)
@@ -1874,6 +2482,9 @@ local function build()
 	f:SetFrameStrata("HIGH")
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
+	-- Its corner drags its size (T.Resize; the bounds: T.Bounds).
+	if f.SetResizable then f:SetResizable(true) end
+	f:SetScript("OnSizeChanged", function(_, width, height) ns.Safe(T.SizeChanged, width, height) end)
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
@@ -1925,21 +2536,22 @@ local function build()
 		b:SetScript("OnClick", function() ns.Safe(T.Select, tab.id) end)
 		f.tabs[tab.id] = b
 		local pane = CreateFrame("Frame", nil, f)
-		pane:SetSize(W - 20, H - 112)
+		pane:SetSize(w - 20, h - 112)
 		pane:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -70)
 		pane:Hide()
 		tab.build(pane)
 		T.panes[tab.id] = pane
 	end
 	-- What the folded bar leaves out.
-	f.full = { f.market, f.options, hairline(f, 12, -61, W - 24), hairline(f, 12, -(H - 32), W - 24) }
+	f.topRule, f.bottomRule = hairline(f, 12, -61, w - 24), hairline(f, 12, -(h - 32), w - 24)
+	f.full = { f.market, f.options, f.topRule, f.bottomRule }
 	for _, b in pairs(f.tabs) do f.full[#f.full + 1] = b end
-	f.footer = text(f, "GameFontDisableSmall", W - 220)
+	f.footer = text(f, "GameFontDisableSmall", w - 240)
 	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
 	-- Sync with the app: save and reload, then load what it prepared.
 	f.sync = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 	f.sync:SetSize(180, 22)
-	f.sync:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 6)
+	f.sync:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -22, 6)
 	f.sync:SetScript("OnClick", function() ns.Safe(ns.Sync) end)
 	f.sync:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
@@ -1959,8 +2571,29 @@ local function build()
 	f.sync:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	f.full[#f.full + 1] = f.footer
 	f.full[#f.full + 1] = f.sync
+	-- The corner that drags the terminal's size.
+	f.grip = CreateFrame("Button", nil, f)
+	f.grip:SetSize(16, 16)
+	f.grip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 3)
+	f.grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+	f.grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+	f.grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+	f.grip:SetScript("OnMouseDown", function(_, button)
+		if button == "LeftButton" and f.StartSizing then f:StartSizing("BOTTOMRIGHT") end
+	end)
+	f.grip:SetScript("OnMouseUp", function() ns.Safe(T.EndSizing) end)
+	f.grip:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(ns.T("Misura del terminale", "The terminal's size"), 0.85, 0.72, 0.4)
+		GameTooltip:AddLine(ns.T("Trascina l'angolo: la misura resta per tutti i personaggi. /ac windows la rimette com'era.", "Drag the corner: the size stays for every character. /ac windows puts it back."), 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	f.grip:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	f.full[#f.full + 1] = f.grip
 	T.frame = f
 	T.ApplyScale()
+	T.Layout()
 	return f
 end
 
@@ -1973,23 +2606,25 @@ function T.TabShown(id)
 	return ok and on == true
 end
 
--- The buttons of the tabs shown, one after the other from the left.
+-- The buttons of the tabs shown, one after the other from the left, as
+-- wide as the room shared among them allows.
 function T.LayoutTabs()
 	local f = T.frame
 	if not (f and f.tabs) then return end
-	local x = 14
+	local shown = {}
 	for _, tab in ipairs(TABS) do
 		local b = f.tabs[tab.id]
 		if b then
-			if T.TabShown(tab.id) then
-				b:ClearAllPoints()
-				b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -34)
-				b:Show()
-				x = x + TAB_STEP
-			else
-				b:Hide()
-			end
+			if T.TabShown(tab.id) then shown[#shown + 1] = b else b:Hide() end
 		end
+	end
+	local tabW, step = T.TabMetrics(T.size and T.size.w or W, #shown)
+	T.tabW, T.tabStep = tabW, step
+	for i, b in ipairs(shown) do
+		b:SetTabWidth(tabW)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", 14 + (i - 1) * step, -34)
+		b:Show()
 	end
 end
 
@@ -2010,7 +2645,10 @@ function T.SetMini(on)
 		f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 		ns.Safe(savePosition, f)
 	end
-	f:SetSize(on and MINI_W or W, on and MINI_H or H)
+	local size = T.size or { w = W, h = H }
+	T.sizing = true
+	f:SetSize(on and MINI_W or size.w, on and MINI_H or size.h)
+	T.sizing = nil
 	for _, w in ipairs(f.full) do if on then w:Hide() else w:Show() end end
 	if on then
 		T.CloseMenu()
@@ -2018,17 +2656,42 @@ function T.SetMini(on)
 		f.miniText:Show()
 	else
 		f.miniText:Hide()
+		T.Layout()
 	end
 	f.mini:SetText(on and "+" or "–")
 	T.Refresh()
 end
 
--- The size chosen in the options (80 % to 130 %).
+-- The size chosen in the options (80 % to 130 %), or less when the window
+-- would not fit the screen at it; then what the corner may drag to.
 function T.ApplyScale()
 	local f = T.frame
-	if not (f and f.SetScale) then return end
-	local v = tonumber(ns.db and ns.db.settings.terminalScale) or 1
-	f:SetScale(math.max(0.8, math.min(1.3, v)))
+	if not f then return end
+	if ns.InCombat() then
+		T.later = true
+		return T.scale
+	end
+	local sw, sh = T.Room()
+	local size = T.size or { w = W, h = H }
+	T.scale = T.FitScale(size.w, size.h, sw, sh)
+	if f.SetScale then f:SetScale(T.scale) end
+	T.Bounds()
+	return T.scale
+end
+
+-- /ac windows: the terminal back in the middle of the screen, at the size
+-- suited to it (the size dragged is forgotten).
+function T.ResetPlace()
+	if ns.db then ns.db.settings.terminalSize = nil end
+	local f = T.frame
+	if not f then return end
+	local w, h = T.ChooseSize()
+	f:ClearAllPoints()
+	f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+	T.size = { w = w, h = h }
+	T.scale = nil
+	T.Resize(w, h)
+	if f:IsShown() then T.Refresh() end
 end
 
 -- What the button beside the footer does: "app" (no app data ever
@@ -2135,6 +2798,22 @@ end
 -- Key binding (Options → Keybindings → AddOns) and /click macros.
 BINDING_NAME_AZEROTHCAPITAL_TERMINAL = ns.T("Apri o chiudi il terminale", "Open or close the terminal")
 function AzerothCapital_Terminal() ns.Safe(T.Toggle) end
+
+-- The screen changed (the UI scale, the game's window): the terminal
+-- still fits it, its size within the new screen. What waited for the end
+-- of a fight is done then.
+local function refit()
+	if not (T.frame and T.size) then return end
+	if ns.InCombat() then
+		T.later = true
+		return
+	end
+	T.later = nil
+	T.scale = nil
+	T.Resize(T.size.w, T.size.h)
+end
+for _, event in ipairs({ "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do ns.On(event, refit) end
+ns.On("PLAYER_REGEN_ENABLED", function() if T.later then ns.Safe(refit) end end)
 
 -- Combat begins: the terminal closes (the game lets it, just before the
 -- lockdown).

@@ -1812,15 +1812,18 @@ do
 	S.alertAt = mock.now
 	S.funnel = { n = 0, p = 0, s = 0, o = 0, c = 0 }
 
-	-- A fifth tab, «Servizi» / «Services», and the room for it.
+	-- A tab «Servizi» / «Services», before «Comandi» / «Commands», and the
+	-- room for it.
 	local tab
 	for _, t in ipairs(T.TABS) do if t.id == "services" then tab = t end end
-	check(#T.TABS == 6 and T.TABS[#T.TABS] == tab and tab.label[1] == "Servizi" and tab.label[2] == "Services", "the last tab: Servizi / Services")
+	check(#T.TABS == 7 and T.TABS[#T.TABS - 1] == tab and T.TABS[#T.TABS].id == "commands" and tab.label[1] == "Servizi" and tab.label[2] == "Services", "Servizi / Services, then Commands last")
 	ns.SetLanguage("en")
 	check(ns.T(tab.label[1], tab.label[2]) == "Services", "in English: Services")
 	ns.SetLanguage("it")
 	local SV = T.SERVICES
-	check(SV.bottom >= -SV.paneH and SV.x + SV.w < SV.rx and SV.rx + SV.rw <= SV.paneW - 16 and 14 + (#T.TABS - 1) * T.TAB_STEP + T.TAB_W <= SV.paneW + 20 - 14 - 96,
+	-- All seven tab buttons before Options even at the terminal's smallest.
+	local tabW, step = T.TabMetrics(T.MIN_W, #T.TABS)
+	check(SV.bottom >= -SV.paneH and SV.x + SV.w < SV.rx and SV.rx + SV.rw <= SV.paneW - 16 and 14 + (#T.TABS - 1) * step + tabW <= T.MIN_W - 14 - 96,
 		"the tab fits the terminal at its size: the pane, the columns, the tab buttons before Options: " .. SV.bottom)
 
 	-- /ac servizi: the terminal on the tab.

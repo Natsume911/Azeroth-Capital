@@ -396,9 +396,13 @@ do
 	ns.Guard.live = {}
 
 	-- The bags, at the addon's own prices: the most valuable first, and
-	-- where each pays more.
+	-- where each pays more, by the tooltip's one valuation (Guard.lua
+	-- G.Outlet: 95c less the 5 % cut is 90c, less the deposits expected to
+	-- be lost 88c).
 	local stock = T.LocalStock()
-	check(#stock == 3 and stock[1].i == 2447 and stock[1].n == 40 and stock[1].action == "sell" and stock[1].unit == 95 and stock[1].value == 40 * 90, "herbs to the auction house, net of the cut")
+	local herb = ns.Guard.Outlet(2447)
+	check(#stock == 3 and stock[1].i == 2447 and stock[1].n == 40 and stock[1].action == "sell" and stock[1].unit == 95 and herb.auction == 88 and stock[1].value == 40 * herb.auction,
+		"herbs to the auction house, net of the cut and the deposits: " .. tostring(stock[1] and stock[1].value))
 	check(stock[2].i == 765 and stock[2].action == "sell", "the next most valuable")
 	check(stock[3].i == 3371 and stock[3].action == "vendor" and stock[3].unit == 1, "what a merchant pays more for goes to the merchant")
 	check(#T.LocalStock(2) == 2, "as many lines as asked")

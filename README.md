@@ -240,12 +240,12 @@ Just want to look around? Settings → *Demo mode (fictional data)* (a made-up m
 The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capital) and in every [release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (`AzerothCapital-addon.zip`); the Mac app and the Windows companion install it for you.
 
 ```
-/ac                   the terminal (Today, Market, Production, Sell, Vendor flip, Services)
+/ac                   the terminal (Today, Market, Production, Sell, Vendor flip, Services, Commands)
 /ac options           the options: nine choices, every switch under Advanced
 /ac price <item>      the item's price, from your scan (or the app)
 /ac close             closes every window of the addon; again, reopens them
 /ac feedback          a problem or an idea: the link to tell us, and the Discord
-/ac help all          every other command, under five headings
+/ac help all          every other command, under five headings (each a button in Commands)
 ```
 
 Details and data format in [`docs/ADDON.md`](docs/ADDON.md).

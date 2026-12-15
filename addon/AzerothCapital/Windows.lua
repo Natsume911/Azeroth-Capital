@@ -157,14 +157,15 @@ function W.Closed(station)
 end
 
 -- Forgets every saved position (also the Next step panel's, the terminal's
--- and the seller's guard's) and puts the open panels back.
+-- and its size, and the seller's guard's) and puts the open panels back.
 function W.Reset()
 	local s = ns.db and ns.db.settings
 	if not s then return end
-	s.windows, s.hudPos, s.guardPos, s.terminalPos = {}, nil, nil, nil
+	s.windows, s.hudPos, s.guardPos, s.terminalPos, s.terminalSize = {}, nil, nil, nil, nil
 	for key, e in pairs(W.all) do
 		if e.frame:IsShown() then W.Place(key) end
 	end
+	if ns.Terminal and ns.Terminal.ResetPlace then ns.Safe(ns.Terminal.ResetPlace) end
 end
 
 -- For the self-test: where each panel is and what it follows.
@@ -234,7 +235,7 @@ end
 W.NAMED = {
 	"AzerothCapitalTerminal", "AzerothCapitalEnchanting", "AzerothCapitalEnchantingMenu", "AzerothCapitalEnchantingFee",
 	"AzerothCapitalSelftestWindow", "AzerothCapitalCopyBox", "AzerothCapitalNextStep", "AzerothCapitalEnchantingAlert",
-	"AzerothCapitalAuctionPanel", "AzerothCapitalCraftPanel",
+	"AzerothCapitalAuctionPanel", "AzerothCapitalCraftPanel", "AzerothCapitalResults",
 }
 -- Opened again by the key: the windows that do not belong to a game window.
 local AGAIN = { AzerothCapitalTerminal = true, AzerothCapitalEnchanting = true, AzerothCapitalNextStep = true }

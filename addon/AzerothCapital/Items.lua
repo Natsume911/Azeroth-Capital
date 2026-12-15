@@ -115,6 +115,34 @@ local function build()
 	return f
 end
 
+-- A text of several lines (a command's result): a bigger box that
+-- scrolls, built the first time one is copied. A single-line box would
+-- lose the line breaks.
+local LONG_W, LONG_H = 520, 320
+local long
+local function longBox(f)
+	if long then return long end
+	local scroll = CreateFrame("ScrollFrame", "AzerothCapitalCopyScroll", f, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -30)
+	scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -34, 30)
+	local edit = CreateFrame("EditBox", "AzerothCapitalCopyLong", scroll)
+	edit:SetMultiLine(true)
+	edit:SetAutoFocus(false)
+	edit:SetMaxLetters(0)
+	edit:SetFontObject(ChatFontNormal or GameFontHighlightSmall)
+	edit:SetWidth(LONG_W - 52)
+	edit:SetScript("OnTextChanged", function(self, user)
+		if user and self:GetText() ~= f.text then
+			self:SetText(f.text or "")
+			self:HighlightText()
+		end
+	end)
+	edit:SetScript("OnEscapePressed", function() f:Hide() end)
+	scroll:SetScrollChild(edit)
+	long = { scroll = scroll, edit = edit }
+	return long
+end
+
 -- Shows `text` selected, ready to copy. `more` (optional): { hint, second,
 -- secondTitle }: the line under the box in place of the usual one, and a
 -- second text to copy under its own title.
@@ -123,6 +151,30 @@ function I.Copy(text, title, more)
 	box = box or build()
 	box.text = text
 	box.title:SetText(title or ns.T("Copia il nome", "Copy the name"))
+	local hint = type(more) == "table" and more.hint or IsMacClient and IsMacClient() and ns.T("Cmd+C per copiare, poi Esc.", "Cmd+C to copy, then Esc.")
+		or ns.T("Ctrl+C per copiare (Cmd+C su Mac), poi Esc.", "Ctrl+C to copy (Cmd+C on a Mac), then Esc.")
+	-- Several lines: the box that scrolls, all of it selected.
+	if text:find("\n", 1, true) then
+		longBox(box)
+		box:SetSize(LONG_W, LONG_H)
+		box.title:SetWidth(LONG_W - 24)
+		box.edit:Hide()
+		box.title2:Hide()
+		box.edit2:Hide()
+		box.second = nil
+		box.hint:ClearAllPoints()
+		box.hint:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 12, 10)
+		box.hint:SetText(hint)
+		long.scroll:Show()
+		long.edit:SetText(text)
+		box:Show()
+		long.edit:SetFocus()
+		long.edit:HighlightText()
+		return true
+	end
+	if long then long.scroll:Hide() end
+	box.title:SetWidth(296)
+	box.edit:Show()
 	local second = type(more) == "table" and type(more.second) == "string" and more.second ~= "" and more.second or nil
 	box.second = second
 	box.hint:ClearAllPoints()
@@ -139,8 +191,7 @@ function I.Copy(text, title, more)
 		box.edit2:Hide()
 		box.hint:SetPoint("TOPLEFT", box, "TOPLEFT", 12, -56)
 	end
-	box.hint:SetText(type(more) == "table" and more.hint or IsMacClient and IsMacClient() and ns.T("Cmd+C per copiare, poi Esc.", "Cmd+C to copy, then Esc.")
-		or ns.T("Ctrl+C per copiare (Cmd+C su Mac), poi Esc.", "Ctrl+C to copy (Cmd+C on a Mac), then Esc."))
+	box.hint:SetText(hint)
 	box.edit:SetText(text)
 	box:Show()
 	box.edit:SetFocus()
@@ -148,6 +199,8 @@ function I.Copy(text, title, more)
 	return true
 end
 I.Box = function() return box end
+-- The box of several lines, once one was copied: { scroll, edit }.
+I.LongBox = function() return long end
 
 -- ---------------------------------------------------------- what a click does
 

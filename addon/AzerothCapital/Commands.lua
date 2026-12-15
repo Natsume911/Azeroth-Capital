@@ -1,8 +1,14 @@
--- Azeroth Capital — slash commands (/ac, /azerothcapital).
+-- Azeroth Capital — slash commands (/ac, /azerothcapital), and the buttons
+-- the terminal's Commands tab makes of them (ns.COMMAND_GROUPS). A typed
+-- command's long answer goes to the terminal, not the chat (Results.lua).
 
 local _, ns = ...
 
 local RULESETS = { auto = true, normal = true, pvp = true, rp = true, ["rp-pvp"] = true, hardcore = true }
+
+-- Which help the last command printed ("short", "all" or nil): the short
+-- help goes to the chat as well as to the terminal.
+local lastHelp
 
 -- /ac help: the five commands worth remembering (the rest is in the game's
 -- own windows and the options page); /ac help all for every one, under a
@@ -11,9 +17,10 @@ local RULESETS = { auto = true, normal = true, pvp = true, rp = true, ["rp-pvp"]
 -- the page instead of the command.
 local function help(all)
 	local T = ns.T
+	lastHelp = all and "all" or "short"
 	if not all then
 		ns.Print(T("i comandi da ricordare (il resto è nelle finestre del gioco e nelle opzioni):", "the commands to remember (the rest is in the game's own windows and the options):"))
-		print("  /ac — " .. T("il terminale: Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi", "the terminal: Today, Market, Production, Sell, Vendor flip, Services"))
+		print("  /ac — " .. T("il terminale: Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi, Comandi", "the terminal: Today, Market, Production, Sell, Vendor flip, Services, Commands"))
 		print("  /ac options — " .. T("le opzioni, ognuna con la sua spiegazione", "the options, each with what it does"))
 		print("  /ac price <" .. T("oggetto", "item") .. "> — " .. T("prezzo dalla tua scansione", "price from your scan"))
 		print("  /ac close — " .. T("chiude tutte le finestre dell'addon; di nuovo, le riapre", "closes every window of the addon; again, reopens them"))
@@ -25,7 +32,8 @@ local function help(all)
 	local OPT = " " .. T("(anche nelle Opzioni)", "(also in Options)")
 	local function heading(it, en) print("|cffd9b866" .. T(it, en) .. "|r") end
 	ns.Print(T("tutti i comandi; (app): serve l'app desktop gratuita, ", "every command; (app): needs the free desktop app, ") .. ns.APP_URL)
-	print("  /ac — " .. T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi)", "opens or closes the terminal (Today, Market, Production, Sell, Vendor flip, Services)"))
+	print("  /ac — " .. T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi, Comandi: ogni comando come pulsante, la risposta lì e non in chat)",
+		"opens or closes the terminal (Today, Market, Production, Sell, Vendor flip, Services, Commands: every command as a button, its answer there and not in the chat)"))
 	print("  /ac help — " .. T("i comandi da ricordare; /ac help all: questo elenco", "the commands to remember; /ac help all: this list"))
 	print("  /ac options — " .. T("la pagina delle opzioni: ogni interruttore con la sua spiegazione", "the options page: every switch with what it does"))
 	heading("Asta", "Auction house")
@@ -60,7 +68,8 @@ local function help(all)
 	print("  /ac panels — " .. T("i pannelli dell'addon si aprono da soli on/off (spenti di base)", "the addon's panels open by themselves on/off (off by default)") .. OPT)
 	print("  /ac tooltip — " .. T("cosa fare nei tooltip on/off", "what to do in tooltips on/off") .. OPT)
 	print("  /ac minimap — " .. T("pulsante sulla minimappa on/off", "minimap button on/off") .. OPT)
-	print("  /ac hud — " .. T("mostra/nascondi Prossimo passo (anche: clic sul pulsante della minimappa)", "show/hide Next step (also: a click on the minimap button)"))
+	print("  /ac hud — " .. T("apre o chiude Oggi, con il prossimo passo in cima (anche: clic sul pulsante della minimappa); con i pannelli accesi, la scheda Prossimo passo",
+		"opens or closes Today, with the next step at the top (also: a click on the minimap button); with the panels on, the Next step card"))
 	print("  /ac windows — " .. T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
 	print("  /ac close — " .. T("chiude tutte le finestre dell'addon, di nuovo le riapre (anche un tasto: Opzioni del gioco › Tasti rapidi › AddOn)", "closes every window of the addon, again reopens them (a key too: the game's Options › Keybindings › AddOns)"))
 	print("  /ac lang <it|en|auto> — " .. T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)") .. OPT)
@@ -251,8 +260,18 @@ local function handler(msg)
 		local on = ns.AuctionUI.Toggle()
 		ns.Print(on and ns.T("Pannello asta attivo.", "Auction panel on.") or ns.T("Pannello asta disattivato.", "Auction panel off."))
 	elseif cmd == "hud" then
+		-- With the panels off (the default) the home: the terminal on Today,
+		-- whose Next line is the step; opened, it says itself what it is.
+		-- With them on, the Next step card.
 		local on = ns.Session.Toggle()
-		ns.Print(on and ns.T("Prossimo passo attivo (trascinalo dove vuoi).", "Next step on (drag it where you like).") or ns.T("Prossimo passo nascosto: un clic sul pulsante della minimappa lo riporta.", "Next step hidden: a click on the minimap button brings it back."))
+		if not ns.PanelsOn() then
+			if not on and not ns.InCombat() then
+				ns.Print(ns.T("Oggi chiuso: un clic sul pulsante della minimappa o /ac hud lo riapre.", "Today closed: a click on the minimap button or /ac hud opens it again."))
+			end
+		else
+			ns.Print(on and ns.T("Scheda Prossimo passo attiva (trascinala dove vuoi).", "Next step card on (drag it where you like).")
+				or ns.T("Scheda Prossimo passo nascosta: /ac hud la riporta. Il prossimo passo resta in cima a Oggi, nel terminale.", "Next step card hidden: /ac hud brings it back. The next step stays at the top of Today, in the terminal."))
+		end
 	elseif cmd == "panels" or cmd == "pannelli" then
 		-- Showing and hiding the panels is the switch's own work (Options.lua).
 		switch("panels", ns.T("Il terminale resta sul clic destro della minimappa e /ac", "The terminal stays on the minimap's right click and /ac"))
@@ -359,7 +378,206 @@ local function handler(msg)
 	end
 end
 
+-- ------------------------------------------------------------ the buttons
+-- The terminal's Commands tab (Terminal.lua): every command a click can
+-- run, under the headings of /ac help all. Each: `cmd` what it runs (as
+-- typed after /ac), `usage` what the button writes small under its name
+-- when it takes words ({ it, en }; else `cmd`), `label`, `tip`. A switch:
+-- `option` (one of the options page's: its state and its own words on
+-- hover) or `on` (its state); it flips by its own command, so a click and
+-- the command typed are one thing. `value`: what the button says beside
+-- its name (a setting's value). `arg`: an input box, { hint, optional (a
+-- click runs it without one) }. `picks`: a short list, each { word, { it,
+-- en } }, `state` the word chosen now, `bare` a click on the row runs the
+-- command alone. None buys, posts, cancels or sends a chat line: a click
+-- here may not (a whisper or an ad is written in the chat box, never sent).
+
+local function option(key) return function() return ns.Options ~= nil and ns.Options.State(key) end end
+
+ns.COMMAND_GROUPS = {
+	{ key = "auction", label = { "Asta", "Auction house" }, items = {
+		{ cmd = "scan", label = { "Scansiona l'asta", "Scan the auction house" },
+			tip = { "Scansione completa della casa d'aste dove sei: legge tutti i prezzi, una ogni 15 minuti circa.", "A full scan of the auction house you stand at: reads every price, one about every 15 minutes." } },
+		{ cmd = "autoscan", option = "autoscan", label = { "Scansione da sola", "Scan by itself" } },
+		{ cmd = "guard", option = "guard", label = { "Prezzo giusto", "Price check" } },
+		{ cmd = "sound", option = "sound", label = { "Suono degli avvisi", "Alert sound" } },
+		{ cmd = "ah", label = { "Pannello asta", "Auction panel" }, on = function() return ns.AuctionUI ~= nil and ns.AuctionUI.Enabled() end,
+			tip = { "Il pannello dell'addon alla casa d'aste. Acceso, riaccende i pannelli.", "The addon's own panel at the auction house. Turned on, it turns the panels back on." } },
+		{ cmd = "notices", label = { "Avvisi dell'app", "The app's notices" },
+			tip = { "Gli avvisi dell'app sulle tue aste, dalla sua ultima esportazione (serve l'app).", "The app's notices on your auctions, from its last export (needs the app)." } },
+		{ cmd = "vendor", label = { "Arbitraggio NPC", "Vendor flip" },
+			tip = { "Il terminale sulla scheda Arbitraggio: le inserzioni sotto il prezzo del mercante.", "The terminal on its Vendor flip tab: listings under the merchant's price." } },
+		{ cmd = "vendor diag", label = { "Numeri della scansione", "The scan's numbers" },
+			tip = { "Arbitraggio NPC, l'ultima scansione: inserzioni lette, prezzi del mercante noti e mancanti, copertura, richieste ed errori.", "Vendor flipping, the last scan: listings read, merchant prices known and missing, coverage, requests and errors." } },
+		{ cmd = "vendor alerts", option = "vendorAlerts", label = { "Avvisi arbitraggio", "Flip alerts" } },
+		{ cmd = "vendor sound", option = "vendorSound", label = { "Suono arbitraggio", "Flip sound" } },
+		{ cmd = "vendor bags", label = { "Arbitraggio nelle borse", "Flips fit the bags" }, on = function() return ns.Vendor ~= nil and ns.Vendor.BagsOn() end,
+			tip = { "Il piano dell'arbitraggio sta nelle borse libere; spento, gli acquisti arrivano per posta.", "The vendor flip plan fits in the free bag slots; off, purchases arrive by mail." } },
+		{ cmd = "vendor reserve", label = { "Riserva di oro", "Gold reserve" }, value = function() return ns.Vendor and (ns.Vendor.ReservePct() .. " %") or "" end,
+			tip = { "Arbitraggio NPC: l'oro che resta da parte (0, 10, 25, 50 %). Un clic passa al successivo.", "Vendor flipping: the gold kept aside (0, 10, 25, 50 %). A click moves to the next." } },
+		{ cmd = "price", usage = { "price <oggetto>", "price <item>" }, label = { "Prezzo di un oggetto", "Price of an item" }, arg = { hint = { "nome, link o ID", "name, link or ID" } },
+			tip = { "Il prezzo più basso, il valore di mercato e le vendite al giorno, e da dove vengono (la tua scansione, l'app, Auctionator).", "The lowest price, the market value and sales a day, and where they come from (your scan, the app, Auctionator)." } },
+		{ cmd = "rivals", usage = { "rivals [nome]", "rivals [name]" }, label = { "Chi ti batte", "Who undercuts you" }, arg = { hint = { "un nome (facoltativo)", "a name (optional)" }, optional = true },
+			tip = { "Chi ha venduto sotto le tue aste negli ultimi 30 giorni: quante volte, su cosa, quando. Con un nome, un sussurro a quel giocatore nella chat: lo scrivi e lo mandi tu.",
+				"Who sold under your auctions in the last 30 days: how often, on what, when. With a name, a whisper to that player in the chat box: you write and send it." } },
+	} },
+	{ key = "professions", label = { "Professioni", "Professions" }, items = {
+		{ cmd = "shop", label = { "Lista della spesa", "Shopping list" },
+			tip = { "La spesa del piano per set completi, con la creazione di ogni riga; senza l'app, la lista sopra la ricerca della casa d'aste.", "The plan's shopping by complete sets, each line with its craft; without the app, the list over the auction house's search." } },
+		{ cmd = "recipes", label = { "Ricette che rendono", "Recipes that pay" },
+			tip = { "Le ricette in vendita che si ripagano prima, per le tue professioni (serve l'app).", "Recipes on sale that pay for themselves soonest, for your professions (needs the app)." } },
+		{ cmd = "craft", label = { "Pannello professione", "Profession panel" }, on = function() return ns.PanelsOn() and ns.db.settings.craftPanel ~= false end,
+			tip = { "Il pannello dell'addon accanto alla professione. Acceso, riaccende i pannelli.", "The addon's own panel beside the profession. Turned on, it turns the panels back on." } },
+		{ cmd = "level", label = { "Spesa del percorso", "Path shopping" },
+			picks = { { "media", { "media", "average" } }, { "95", { "95 su 100", "95 in 100" } }, { "99", { "99 su 100", "99 in 100" } } },
+			state = function()
+				local sure = ns.db and ns.db.settings.levelSure
+				if sure == 0 then return "media" end
+				if sure == 0.99 then return "99" end
+				return "95"
+			end,
+			tip = { "Quanto è sicura la spesa del percorso fino a 300: le creazioni medie, o quanto basta 95 o 99 volte su 100 in ogni tratto.", "How sure the path's shopping to 300 is: the average crafts, or what is enough 95 or 99 times in 100 on every stretch." } },
+	} },
+	{ key = "world", label = { "Mondo", "World" }, items = {
+		{ cmd = "pins", option = "pins", label = { "Punti sulla mappa", "Map points" } },
+		{ cmd = "nodes", option = "nodes", label = { "Registra i nodi", "Record nodes" } },
+		{ cmd = "farm", usage = { "farm [n]", "farm [n]" }, label = { "Dove farmare", "Where to farm" }, bare = true,
+			picks = { { "1", { "1", "1" } }, { "2", { "2", "2" } }, { "3", { "3", "3" } }, { "4", { "4", "4" } }, { "5", { "5", "5" } } },
+			tip = { "Un clic: i 5 posti migliori dove farmare al tuo livello, qui e nelle zone vicine, ai prezzi di questa casa d'aste. Un numero: ti porta a quel posto.",
+				"A click: the 5 best spots to farm at your level, here and in the nearby zones, at this auction house's prices. A number: takes you to that spot." } },
+		{ cmd = "go", usage = { "go <luogo>", "go <place>" }, label = { "Portami a…", "Take me to…" }, arg = { hint = { "nome o zona", "name or zone" } },
+			picks = { { "bank", { "banca", "bank" } }, { "mail", { "posta", "mail" } }, { "auction", { "asta", "auction" } }, { "merchant", { "mercante", "merchant" } }, { "trainer", { "istruttore", "trainer" } } },
+			tip = { "Il luogo più vicino con TomTom (o il segnalino della mappa). I luoghi si segnano da soli quando ne apri la finestra.", "The nearest place with TomTom (or the map pin). Places are noted by themselves when you open their window." } },
+		{ cmd = "mark", usage = { "mark <nome> [tipo]", "mark <name> [type]" }, label = { "Segna qui", "Mark this spot" }, arg = { hint = { "nome [tipo]", "name [type]" } },
+			tip = { "Segna la tua posizione sulla mappa con un nome, per esempio Peacebloom [herb].", "Marks where you stand on the map with a name, for example Peacebloom [herb]." } },
+		{ cmd = "route", usage = { "route [zona]", "route [zone]" }, label = { "Percorso di raccolta", "Gathering route" }, arg = { hint = { "zona (facoltativa)", "zone (optional)" }, optional = true },
+			picks = { { "list", { "elenco", "list" } }, { "next", { "prossimo", "next" } }, { "clear", { "togli", "clear" } } },
+			tip = { "Il percorso di raccolta dell'app (serve l'app): con TomTom ogni punto, se no il segnalino della mappa.", "The app's gathering route (needs the app): every point with TomTom, else the map pin." } },
+	} },
+	{ key = "enchanting", label = { "Incantamenti", "Enchanting" }, items = {
+		{ cmd = "ench", label = { "Richieste", "Requests" },
+			tip = { "Il pannello delle richieste di incantamento dalla chat: chi chiede, i materiali, il prezzo e la risposta pronta.", "The panel of enchanting requests from chat: who asks, the materials, the price and a reply ready." } },
+		{ cmd = "ench ad", label = { "Annuncio per Commercio", "Ad for Trade" },
+			tip = { "Scrive l'annuncio dei tuoi incantamenti nella chat: lo mandi tu, con Invio.", "Writes the ad of your enchants in the chat box: you send it, with Enter." } },
+		{ cmd = "ench buy", label = { "Cerco un incantamento", "Looking for an enchant" },
+			tip = { "Cosa costa un incantamento oggi, chi lo offre e la richiesta pronta per Commercio.", "What an enchant costs today, who offers it and a request ready for Trade." } },
+		{ cmd = "servizi", label = { "Scheda Servizi", "Services tab" },
+			tip = { "Il terminale sulla scheda Servizi: le richieste adesso, la settimana contata, i tuoi servizi.", "The terminal on its Services tab: the requests now, the week counted, your services." } },
+		{ cmd = "ench fee", usage = { "ench fee <incantamento> <importo>", "ench fee <enchant> <amount>" }, label = { "La tua tariffa", "Your fee" }, arg = { hint = { "incantamento importo", "enchant amount" } },
+			tip = { "La tua tariffa per un incantamento che sai fare, per nome, parte del nome o link (crusader 3g). Senza importo, o 0, la togli.", "Your fee for an enchant you know, by its name, part of it or its link (crusader 3g). No amount, or 0, clears it." } },
+	} },
+	{ key = "addon", label = { "Addon", "Addon" }, items = {
+		{ cmd = "status", label = { "Cosa è registrato", "What is recorded" },
+			tip = { "Borse, banca, posta, aste e ricette registrate, e quando; i dati dall'app.", "Bags, bank, mail, auctions and recipes recorded, and when; the app's data." } },
+		{ cmd = "version", label = { "Versione", "Version" },
+			tip = { "Questa versione, e se ne è uscita una nuova.", "This version, and whether a newer one is out." } },
+		{ cmd = "about", label = { "Informazioni", "About" },
+			tip = { "La versione e da dove vengono i dati.", "The version and where the data comes from." } },
+		{ cmd = "selftest", label = { "Autodiagnosi", "Self-test" },
+			tip = { "Verifica l'addon e mostra gli errori registrati, in una finestra da copiare.", "Checks the addon and shows the errors recorded, in a window to copy." } },
+		{ cmd = "feedback", label = { "Problema o idea", "Problem or idea" },
+			tip = { "Il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare.", "The link of the page to tell us (with version and client) and the Discord, to copy." } },
+		{ cmd = "discord", label = { "Discord", "Discord" }, tip = { "L'invito al Discord di Azeroth Capital, da copiare.", "The invite to the Azeroth Capital Discord, to copy." } },
+		{ cmd = "options", label = { "Opzioni", "Options" }, tip = { "La pagina delle opzioni, ogni interruttore con la sua spiegazione.", "The options page, every switch with what it does." } },
+		{ cmd = "hud", label = { "Prossimo passo", "Next step" },
+			tip = { "Oggi, con il prossimo passo in cima; con i pannelli accesi, la scheda Prossimo passo.", "Today, with the next step at the top; with the panels on, the Next step card." } },
+		{ cmd = "windows", label = { "Rimetti le finestre", "Reset the windows" },
+			tip = { "Rimette al loro posto le finestre spostate, e il terminale alla sua misura.", "Puts the windows you moved back in their places, and the terminal at its size." } },
+		{ cmd = "close", label = { "Chiudi tutto", "Close everything" },
+			tip = { "Chiude tutte le finestre dell'addon; di nuovo, le riapre.", "Closes every window of the addon; again, reopens them." } },
+		{ cmd = "sync", label = { "Sincronizza con l'app", "Sync with the app" },
+			tip = { "Salva e ricarica il gioco per scambiare i dati con l'app desktop (facoltativa).", "Saves and reloads the game to exchange data with the desktop app (optional)." } },
+		{ cmd = "help", label = { "Comandi da ricordare", "Commands to remember" }, tip = { "I cinque comandi da ricordare.", "The five commands to remember." } },
+		{ cmd = "help all", label = { "Tutti i comandi", "Every command" }, tip = { "Ogni comando, sotto i suoi titoli.", "Every command, under its headings." } },
+		{ cmd = "panels", option = "panels", label = { "Pannelli", "Panels" } },
+		{ cmd = "tooltip", option = "tooltip", label = { "Consigli nei tooltip", "Tooltip advice" } },
+		{ cmd = "minimap", option = "minimap", label = { "Pulsante minimappa", "Minimap button" } },
+		{ cmd = "lang", label = { "Lingua", "Language" },
+			picks = { { "it", { "Italiano", "Italiano" } }, { "en", { "English", "English" } }, { "auto", { "automatica", "automatic" } } },
+			state = function() return ns.Options and ns.Options.Language() or "auto" end,
+			tip = { "La lingua dell'addon. Automatica: quella dell'app se c'è, se no quella del gioco. I pannelli già aperti cambiano al prossimo caricamento.",
+				"The addon's language. Automatic: the app's if there is one, else the game's. Panels already open change at the next load." } },
+		{ cmd = "ruleset", label = { "Tipo di reame", "Realm type" },
+			picks = { { "auto", { "auto", "auto" } }, { "normal", { "normal", "normal" } }, { "pvp", { "pvp", "pvp" } }, { "rp", { "rp", "rp" } }, { "rp-pvp", { "rp-pvp", "rp-pvp" } } },
+			state = function() return ns.db and ns.db.settings.ruleset or "auto" end,
+			tip = { "Il tipo di reame, se l'addon non lo riconosce da solo.", "The realm type, if the addon does not detect it by itself." } },
+	} },
+}
+for _, g in ipairs(ns.COMMAND_GROUPS) do
+	for _, e in ipairs(g.items) do
+		e.on = e.on or (e.option and option(e.option)) or nil
+		if e.option and ns.Options then
+			-- The options page's own words on hover.
+			e.tipFn = function() local _, body = ns.Options.Tip(e.option) return body end
+		end
+	end
+end
+
+-- Other words for the same command (the Italian ones, the old ones).
+local SAME = {
+	aiuto = "help", tutti = "all", rivali = "rivals", vai = "go", chiudi = "close", versione = "version", info = "about",
+	opzioni = "options", config = "options", pannelli = "panels", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
+	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
+	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errors = "selftest",
+	cerco = "buy", annuncio = "ad", tariffa = "fee",
+}
+
+-- The name of what a typed command answers, for its result's title: the
+-- button's own label («Cosa è registrato» for /ac status), nil for a
+-- command with no button.
+function ns.CommandTitle(msg)
+	local words = {}
+	for w in tostring(msg or ""):lower():gmatch("%S+") do words[#words + 1] = SAME[w] or w end
+	if #words == 0 then return nil end
+	local best, length
+	for _, g in ipairs(ns.COMMAND_GROUPS) do
+		for _, e in ipairs(g.items) do
+			local mine = {}
+			for w in e.cmd:gmatch("%S+") do mine[#mine + 1] = w end
+			local match = #mine <= #words
+			for i, w in ipairs(mine) do
+				if words[i] ~= w then match = false end
+			end
+			if match and (not length or #mine > length) then best, length = e, #mine end
+		end
+	end
+	return best and ns.T(best.label[1], best.label[2]) or nil
+end
+
+-- ------------------------------------------------------------ typed
+-- What the player types: its answer caught (Results.lua). Three lines or
+-- more go to the terminal's Commands tab (in combat, where the terminal
+-- stays closed, a window of their own) and nothing to the chat, where
+-- Trade would bury them; the short help goes to the chat too, where
+-- players expect it. A shorter answer stays in the chat, and is in the
+-- tab's history as well. An error is always said in the chat.
+local function typed(msg)
+	local R = ns.Results
+	if not R then return handler(msg) end
+	lastHelp = nil
+	local result = R.Run(msg)
+	if not result then return end
+	-- A word it does not know answers with the short help: titled so.
+	if lastHelp == "short" and result.title == "/ac " .. result.cmd then
+		result.title = ns.CommandTitle("help")
+		R.Changed()
+	end
+	if #result.lines < R.LONG then
+		R.Echo(result)
+		return
+	end
+	if not R.Present() or lastHelp == "short" then
+		-- (no window could open: the chat, as before)
+		R.Echo(result)
+	elseif result.error then
+		R.Echo(result, true)
+	end
+end
+
 SLASH_AZEROTHCAPITAL1 = "/ac"
 SLASH_AZEROTHCAPITAL2 = "/azerothcapital"
-SlashCmdList.AZEROTHCAPITAL = function(msg) ns.Safe(handler, msg) end
+SlashCmdList.AZEROTHCAPITAL = function(msg) ns.Safe(typed, msg) end
+-- The commands as such: what each prints goes to the chat (the options
+-- page's buttons, the Commands tab through Results.lua).
 ns.Command = handler
+ns.Typed = typed

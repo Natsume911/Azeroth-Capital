@@ -371,6 +371,17 @@ ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = ba
 AuctionHouseFrame = M.widget()
 ProfessionsFrame = M.widget()
 UIParent = M.widget()
+-- The screen: its physical pixels and the UI scale. UIParent is 768 units
+-- high at a UI scale of 1, whatever the resolution, and as wide as the
+-- screen's shape makes it; a smaller UI scale gives it more units.
+function M.setScreen(width, height, scale)
+	M.screen = { pw = width, ph = height, scale = scale or 1 }
+end
+M.setScreen(1920, 1080, 1)
+UIParent.GetHeight = function() return 768 / M.screen.scale end
+UIParent.GetWidth = function() return 768 / M.screen.scale * M.screen.pw / M.screen.ph end
+UIParent.GetEffectiveScale = function() return M.screen.scale end
+function GetPhysicalScreenSize() return M.screen.pw, M.screen.ph end
 M.onScreen, M.sounds = {}, 0
 UIErrorsFrame = { AddMessage = function(_, text) M.onScreen[#M.onScreen + 1] = text end }
 SOUNDKIT = { TELL_MESSAGE = 3081 }

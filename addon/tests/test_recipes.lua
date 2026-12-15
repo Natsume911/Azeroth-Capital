@@ -148,9 +148,15 @@ do
 	check(R.Print(8) == 2, "/ac recipes lists them")
 	local out = table.concat(mock.printed, "\n")
 	check(has(out, "Minor Healing Potion — costa 5000c, +121c a creazione, si ripaga in 42 creazioni (circa 2 giorni)"), "with price, profit and payback: " .. out)
+	-- Typed, the list (three lines or more) goes to the terminal's Commands
+	-- tab, not the chat.
 	mock.printed = {}
 	SlashCmdList.AZEROTHCAPITAL("recipes")
-	check(has(table.concat(mock.printed, "\n"), "ricette in vendita che si ripagano prima"), "the command")
+	local result = ns.Results.Current()
+	local said = {}
+	for _, l in ipairs(result and result.lines or {}) do said[#said + 1] = l.text end
+	check(has(table.concat(said, "\n"), "ricette in vendita che si ripagano prima") and #mock.printed == 0 and ns.Terminal.tab == "commands"
+		and ns.Terminal.frame:IsShown(), "the command: its list in the terminal, the chat left alone")
 	for _, id in ipairs({ 13517, 50005, 50004, 13518, 50001, 50006 }) do recipes[id].c = nil end
 	recipes[50007] = nil
 	mock.printed = {}
