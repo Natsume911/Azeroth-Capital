@@ -77,6 +77,22 @@ The price pages share one share image, `assets/og/en-prices.png` (`node site/og.
 
 While a house has fewer than two days of history, an item page shows the item's market value now at every house that lists it (a bar a house, by region, the cheapest and the dearest named) in place of an empty chart, and the 7-day change and the median say from which day they exist. With a chart, the bars go under it when the page stays within 40 KB.
 
+## How old the prices are
+
+The collector (`.github/workflows/market.yml`) runs every hour and each run starts the next, so a run cancelled or a start that fails stops it, and the prices then only grow older. `freshness.py` holds the limits, and two things watch them:
+
+- **The pages.** Every line that says when the prices were collected (the hub, the houses, the arbitrage page, the items, the professions, the home page's price band in both languages) carries the collection's time in `data-collected`; `market.js` rewrites it in the visitor's own time with its age ("Prices collected at 20:25 (your time), 12 min ago"), kept current while the page is open, and adds an amber note past 2 hours ("The hourly collection is late: prices may be old.") and a stronger one past 6. Without the script the line keeps the time in UTC. No request is made for it.
+- **The website's workflow** (`site.yml`). After downloading the market data, `python3 site/freshness.py market/current.json.gz --github` compares its "updated" time with now. Past 3 hours: a warning on the run, then the `watchdog` job starts `market.yml` again on main unless one of its runs is queued or in progress (it needs `actions: write`, like `market.yml`), and posts an alert to Discord. The site is built and published either way. The watchdog runs whenever the site is built: after each collection, on a push to main and on the 6-hourly schedule (when GitHub fires it).
+
+`market.yml` also posts one alert for each run whose collection fails (nothing on success, nothing for a run cancelled).
+
+**Alerts go only to the optional repository secret `DISCORD_WEBHOOK_ALERTS`** (Settings → Secrets and variables → Actions). The owner should point it to a **private** Discord channel of their own (the channel's settings → Integrations → Webhooks → New Webhook → Copy Webhook URL), never to one of the server's public channels or the webhooks in `DISCORD_WEBHOOK_RELEASES` and `DISCORD_WEBHOOK_FEEDBACK`. An alert says only that the collection failed or how many hours late it is, what was done, and the run's address; mentions are off. Without the secret nothing is posted and the run says so.
+
+```bash
+python3 site/tests/test_freshness.py   # the limits, the step's outputs, every page's time reaching the script
+python3 site/freshness.py site/tests/fixtures/market/current.json.gz --now 2026-12-14T12:00:00Z
+```
+
 ## Live guides
 
 From the files of `capital market-data guides` (docs/MARKET-DATA.md), redone after every collection, each on the main houses (a page for the default house and one for each other, linked by the house chips):

@@ -1,6 +1,8 @@
 /* Azeroth Capital — the price pages' script: the house picker (remembered),
    the item search, the hub's lists and best flip for the chosen house, an
-   item page's numbers and chart for it, and a profession page's recipes. Plain JavaScript, no requests to other sites;
+   item page's numbers and chart for it, and a profession page's recipes;
+   on every page with prices, when they were collected in the visitor's own
+   time and whether the hourly collection is late. Plain JavaScript, no requests to other sites;
    every page works without it (the default house is in the HTML). */
 (function () {
   "use strict";
@@ -391,6 +393,48 @@
     });
   }
 
+  // ------------------------------------------------------------ the prices' age
+  // The page says when the prices were collected in UTC; the build puts the
+  // time in data-collected. Here: the same time in the visitor's own clock,
+  // how long ago (kept current while the page stays open), and a note once
+  // the hourly collection is late (cfg.fresh.lateAfter seconds) or has
+  // stopped (staleAfter): freshness.py's limits.
+  function freshness() {
+    var F = cfg.fresh, els = document.querySelectorAll("[data-collected]");
+    if (!F || !els.length) return;
+    function ago(s) {
+      var m = Math.floor(s / 60), h = Math.floor(s / 3600);
+      if (m < 1) return F.now;
+      if (m < 60) return F.min.replace("{n}", m);
+      if (h < 48) return h === 1 ? F.hour : F.hours.replace("{n}", h);
+      return F.days.replace("{n}", Math.floor(s / 86400));
+    }
+    function when(t) {
+      var d = new Date(t), now = new Date(), time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      if (d.toDateString() === now.toDateString()) return F.at.replace("{time}", time);
+      var date = d.getDate() + " " + cfg.months[d.getMonth()].slice(0, 3) + (d.getFullYear() !== now.getFullYear() ? " " + d.getFullYear() : "");
+      return F.on.replace("{date}", date).replace("{time}", time);
+    }
+    function show() {
+      els.forEach(function (el) {
+        var t = Date.parse(el.getAttribute("data-collected"));
+        if (isNaN(t)) return;
+        // A clock a little ahead of the collector's: "just now", never a time to come.
+        var s = Math.max(0, (Date.now() - t) / 1000);
+        el.textContent = F.line.replace("{when}", when(t)).replace("{ago}", ago(s));
+        if (s > F.lateAfter) {
+          var note = document.createElement("span");
+          note.className = "fresh-note" + (s > F.staleAfter ? " stopped" : "");
+          note.textContent = s > F.staleAfter ? F.stale.replace("{hours}", Math.floor(s / 3600)) : F.late;
+          el.appendChild(note);
+        }
+      });
+    }
+    show();
+    setInterval(show, 60000);
+  }
+
+  freshness();
   document.querySelectorAll(".house-picker").forEach(initPicker);
   guide();
   document.querySelectorAll(".price-search").forEach(initSearch);

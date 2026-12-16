@@ -184,12 +184,43 @@ jobs:
         name: Refresh the website
         run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
 
+  # One message to the owner when a collection fails: to the optional
+  # repository secret DISCORD_WEBHOOK_ALERTS, the webhook of a private
+  # Discord channel of the owner's (never one of the server's public
+  # channels). It says only that the collection failed and gives this
+  # run's address. Nothing on success, nothing while the secret is missing;
+  # a run cancelled (by hand, or replaced by a newer one) sends nothing
+  # either: the website's watchdog (site.yml) notices when the prices then
+  # grow old.
+  alert:
+    needs: collect
+    if: ${{ !cancelled() && needs.collect.result == 'failure' && github.repository == 'Natsume911/Azeroth-Capital' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Tell the owner
+        env:
+          ALERTS: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          HOOK=$(printf '%s' "$ALERTS" | tr -d '[:space:]')
+          if [ -z "$HOOK" ]; then
+            echo "::notice::No alert sent: the secret DISCORD_WEBHOOK_ALERTS is not set."
+            exit 0
+          fi
+          jq -n --arg c "Azeroth Capital: the hourly price collection failed. $RUN_URL" \
+            '{content: $c, allowed_mentions: {parse: []}}' \
+            | curl -fsS --max-time 30 -o /dev/null -H "Content-Type: application/json" --data @- "$HOOK"
+          echo "Alert sent."
+
   # GitHub's hourly schedule above seldom fires for this repository (days
   # without one), so each run starts the next: it waits for the next
   # hour's :23 and dispatches this workflow, unless a newer run already
   # exists (a run started by hand, or the schedule after all), which then
   # carries on. Cancelling a run stops the chain; a dispatch by hand
-  # starts it again.
+  # starts it again, and so does the website's watchdog (site.yml) once
+  # the prices are more than 3 hours old.
   next:
     needs: collect
     if: ${{ !cancelled() && github.repository == 'Natsume911/Azeroth-Capital' && github.ref == 'refs/heads/main' }}

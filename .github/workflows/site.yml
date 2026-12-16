@@ -49,6 +49,10 @@ jobs:
     # registry (slugs.json.gz).
     permissions:
       contents: write
+    # How old the prices are, for the watchdog job below.
+    outputs:
+      collection: ${{ steps.fresh.outputs.collection }}
+      hours: ${{ steps.fresh.outputs.hours }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -127,6 +131,15 @@ jobs:
           else
             echo "::notice::No market data yet: the site is built without price pages."
           fi
+      # How old the prices just downloaded are (site/freshness.py, on the
+      # collector's "updated" time): more than 3 hours, a warning on this
+      # run, and the watchdog job below takes over. Never stops the build:
+      # old prices are still better than none.
+      - name: Collection on time?
+        id: fresh
+        if: steps.market.outputs.dir != ''
+        continue-on-error: true
+        run: python3 site/freshness.py market/current.json.gz --github
       # The checker fails on a broken link or asset, a missing canonical or
       # alternate page, a duplicate title, invalid structured data or a
       # sitemap entry without its page.
@@ -143,11 +156,13 @@ jobs:
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
         run: python3 site/build.py && python3 site/check.py
-      # The price pages' own test set, built apart, and the slug rules.
+      # The price pages' own test set, built apart, the slug rules and the
+      # prices' age.
       - name: Price pages on the test data
         run: |
           python3 site/tests/test_slugs.py
           python3 site/tests/test_flips.py
+          python3 site/tests/test_freshness.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
           # The daily report's Discord post on the same data (printed, not sent).
@@ -218,6 +233,64 @@ jobs:
           FLIPS: ${{ steps.market.outputs.flips }}
         run: |
           if [ -s "$FLIPS" ]; then gh release upload market-data "$FLIPS" --repo "$GITHUB_REPOSITORY" --clobber; fi
+
+  # The hourly collection's watchdog. market.yml keeps itself going (each
+  # run starts the next), but a run cancelled or a start that fails stops
+  # the chain and nothing else notices. When the build found the prices
+  # more than 3 hours old:
+  # - the Market data workflow is started again on main, unless one of its
+  #   runs is queued or in progress (a live chain always has one: its next
+  #   job waits there for the next hour);
+  # - the owner is told on Discord, when the optional repository secret
+  #   DISCORD_WEBHOOK_ALERTS is set: the webhook of a private channel of
+  #   the owner's, never one of the server's public channels. The message
+  #   says only how late the collection is, what was done, and this run's
+  #   address.
+  # The site is published either way. This runs whenever the website is
+  # built: after each collection, on a push to main and every 6 hours
+  # (when GitHub's schedule fires).
+  watchdog:
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.collection == 'late' && github.repository == 'Natsume911/Azeroth-Capital' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only to list the Market data workflow's runs and start one, as
+    # market.yml's own next job does (it declares actions: write too).
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HOURS: ${{ needs.build.outputs.hours }}
+    steps:
+      - name: Start the collection again
+        id: restart
+        run: |
+          active=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/market.yml/runs?per_page=20" \
+            --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "$active" = "0" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/market.yml/dispatches" -f ref=main
+            echo "done=A new collection was started." >> "$GITHUB_OUTPUT"
+            echo "::warning::The prices are $HOURS hours old and no collection was queued or running: a new one was started on main."
+          else
+            echo "done=A collection is already queued or running." >> "$GITHUB_OUTPUT"
+            echo "::warning::The prices are $HOURS hours old; a collection is already queued or running ($active), none started."
+          fi
+      - name: Tell the owner
+        if: ${{ !cancelled() }}
+        env:
+          ALERTS: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
+          DONE: ${{ steps.restart.outputs.done || 'The collection could not be started again.' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          HOOK=$(printf '%s' "$ALERTS" | tr -d '[:space:]')
+          if [ -z "$HOOK" ]; then
+            echo "::notice::No alert sent: the secret DISCORD_WEBHOOK_ALERTS is not set."
+            exit 0
+          fi
+          jq -n --arg c "Azeroth Capital: the hourly price collection is late: the last one was $HOURS hours ago. $DONE $RUN_URL" \
+            '{content: $c, allowed_mentions: {parse: []}}' \
+            | curl -fsS --max-time 30 -o /dev/null -H "Content-Type: application/json" --data @- "$HOOK"
+          echo "Alert sent."
 
   cloudflare:
     needs: build

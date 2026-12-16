@@ -39,6 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from content import DUNGEON_LORE, ICONS, MARKET_TEXT, T  # noqa: E402
+import freshness  # noqa: E402
 import market  # noqa: E402
 
 DIST = os.environ.get("SITE_DIST") or os.path.join(HERE, "dist")
@@ -1495,9 +1496,17 @@ def roi_html(gain, base):
     return f'<b class="up">+{money(gain)}</b> <span class="vs">·</span> <b class="up">{pct(gain / base * 100)}</b>'
 
 
-def updated_text():
+def updated_text(lang="en"):
     m = re.match(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})", MARKET.updated or "")
-    return MT["updated"].format(time=f"{day(m.group(1), 'en')}, {m.group(2)}") if m else ""
+    return T[lang]["prices_updated"].format(time=f"{day(m.group(1), lang)}, {m.group(2)}") if m else ""
+
+
+def updated_html(lang="en", cls="updated"):
+    """When the prices were collected, in UTC; the collection's time goes in
+    data-collected for market.js, which says it in the visitor's own time,
+    how long ago, and whether the hourly collection is late."""
+    when = f' data-collected="{esc(MARKET.updated)}"' if MARKET.updated else ""
+    return f'<p class="{cls}"{when}>{esc(updated_text(lang))}</p>'
 
 
 def market_cfg(p, page, extra=None):
@@ -1519,8 +1528,11 @@ def market_cfg(p, page, extra=None):
         "vendorNoAuctions": esc(MT["vendor_no_auctions"]), "buy": MT["buy"], "auction": MT["auction"],
         "bestLine": esc(MT["best_line"]), "bestVolume": esc(MT["best_volume"]), "bestStale": esc(MT["best_stale"]), "bestNote": market.FLIP_NOTE, "profNone": MT["prof_none"],
     }
-    cfg = {"root": p.up, "page": page, "def": MARKET.default, "names": names, "texts": texts, "months": MONTHS["en"], "icons": ICON_HOST,
-           "houses": [[h["key"], h["region"], h["ruleset"], h["faction"]] for h in MARKET.houses]}
+    t = T[p.lang]
+    fresh = {k: t["fresh_" + k] for k in ("line", "at", "on", "now", "min", "hour", "hours", "days", "late", "stale")}
+    fresh.update({"lateAfter": freshness.LATE_AFTER, "staleAfter": freshness.STALE_AFTER})
+    cfg = {"root": p.up, "page": page, "def": MARKET.default, "names": names, "texts": texts, "months": MONTHS[p.lang], "icons": ICON_HOST,
+           "houses": [[h["key"], h["region"], h["ruleset"], h["faction"]] for h in MARKET.houses], "fresh": fresh}
     cfg.update(extra or {})
     data = json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return f'<script type="application/json" id="ac-market">{data}</script>\n<script src="{p.asset(MJS)}" defer></script>'
@@ -1999,7 +2011,7 @@ def prices_page():
     p.body = f"""<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['hub_kicker'])}</p>
   <h1>{esc(MT['hub_h1'])}</h1><p class="lead">{esc(MT['hub_lead'])}</p>
   {search_html(p, big=True, from_url=True)}
-  <div class="house-line"><p class="updated">{esc(updated_text())}</p>{picker_html()}</div>
+  <div class="house-line">{updated_html()}{picker_html()}</div>
   {best_card(p, m.default, live=True)}
 </div></section>
 <section class="section tight"><div class="wrap">
@@ -2115,7 +2127,7 @@ def house_page(key):
     p.body = f"""<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['house_kicker'])}</p>
   <h1>{esc(MT['house_h1'].format(house=label))}</h1><p class="lead">{esc(lead)}</p>
   {search_html(p)}
-  <p class="updated">{esc(updated_text())}</p>
+  {updated_html()}
   {best_card(p, key)}
 </div></section>
 <section class="section tight"><div class="wrap">
@@ -2187,11 +2199,12 @@ def arbitrage_page():
         sections.append(f'<section class="arb-group" id="{region}-{ruleset}"><h2>{esc(name)}</h2>{inner}</section>')
     how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["arb_how"])
     p.body = f"""<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['arb_kicker'])}</p>
-  <h1>{esc(MT['arb_h1'])}</h1><p class="lead">{esc(MT['arb_lead'].format(n=market.ARB_MIN_AUCTIONS))}</p><p class="updated">{esc(updated_text())}</p>
+  <h1>{esc(MT['arb_h1'])}</h1><p class="lead">{esc(MT['arb_lead'].format(n=market.ARB_MIN_AUCTIONS))}</p>{updated_html()}
 </div></section>
 <section class="section tight"><div class="wrap">{"".join(sections)}{attribution()}</div></section>
 <section class="section alt"><div class="wrap">{section_head(MT['arb_how_title'])}<div class="trust-grid two">{how}</div></div></section>
-<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>"""
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
+{market_cfg(p, "arbitrage")}"""
     md += [f"## {MT['arb_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["arb_how"]), MT["attribution"]]
     p.md = "\n\n".join(md)
     return p
@@ -2256,7 +2269,7 @@ def profession_pages():
         others = "".join(f'<li><a href="{p.href("en", k)}">{esc(n)}</a></li>' for n, k in sorted(PROFESSION_PAGES.items()) if n != name)
         p.body = f"""<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['prof_kicker'])}</p>
   <h1>{esc(MT['prof_h1'].format(profession=name))}</h1><p class="lead">{esc(MT['prof_lead'])}</p>
-  <div class="house-line"><p class="updated">{esc(updated_text())}</p>{picker_html()}</div>
+  <div class="house-line">{updated_html()}{picker_html()}</div>
 </div></section>
 <section class="section tight"><div class="wrap">
   <h2 class="lists-title"><span data-house-label>{esc(m.label(m.default))}</span></h2>
@@ -3109,7 +3122,7 @@ def item_page(item):
   <p class="kicker">{esc(kicker)}</p>
   <h1 class="q{meta['quality']}">{icon_img(item, 48)}{esc(meta['name'])}</h1>
   <p class="lead" id="ip-summary">{esc(summary(item, m.default))}</p>{vendor}{f'<p class="gone-note">{esc(MT["gone_note"].format(date=day(gone, "en")))}</p>' if gone else ""}
-  <div class="house-line"><p class="updated">{esc(updated_text())}</p>{picker_html()}</div>
+  <div class="house-line">{updated_html()}{picker_html()}</div>
 </div></section>
 <section class="section tight"><div class="wrap item-grid">
   __CHART_CARD__
@@ -3182,11 +3195,12 @@ def retired_page(p, item, entry):
   <p class="kicker">{esc(kicker)}</p>
   <h1 class="q{meta['quality']}">{icon_img(item, 48)}{esc(meta['name'])}</h1>
   <p class="lead gone-lead">{esc(lead)}</p>{vendor}
-  <p class="updated">{esc(updated_text())}</p>
+  {updated_html()}
 </div></section>
 <section class="section tight"><div class="wrap">{card}<p class="table-note">{esc(MT["retired_note"].format(name=meta["name"]))}</p>{attribution()}</div></section>
 """
-    tail = f'<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>\n'
+    # The script only for the collection's age (no house to choose here).
+    tail = f'<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>\n{market_cfg(p, "retired")}\n'
     for lv in RELATION_LEVELS:
         p.body = head + (f"{craft_block(p, item, lv)}{used_block(p, item, lv)}{get_block(p, item, lv)}\n" if lv else "") + tail
         if len(render(p).encode("utf-8")) <= ITEM_PAGE_BUDGET:
@@ -3210,7 +3224,7 @@ def prices_band(p):
   <div class="split-text"><p class="kicker">{esc(t['prices_band_kicker'])}</p><h2>{esc(t['prices_band_title'])}</h2><p>{esc(t['prices_band_text'])}</p>
     {search_html(p, big=True, label=t['prices_search_label'], placeholder=t['prices_search_ph'])}
     {ctas(("primary", p.href("en", "prices/"), t["prices_band_all"]))}</div>
-  <div class="plist movers"><h3>{esc(title.format(house=m.label(m.default)))}</h3><ol>{rows}</ol><p class="hint">{esc(updated_text())}</p></div>
+  <div class="plist movers"><h3>{esc(title.format(house=m.label(m.default)))}</h3><ol>{rows}</ol>{updated_html(p.lang, "hint")}</div>
 </div></section>
 {market_cfg(p, "home")}"""
 

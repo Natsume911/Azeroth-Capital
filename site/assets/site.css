@@ -316,6 +316,9 @@ a.q1:hover, a.q2:hover, a.q3:hover, a.q4:hover, a.q5:hover { text-decoration: un
 .price-search .it { color: var(--dim); font-size: 14px; margin-left: 6px; }
 .house-line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 22px; }
 .updated { color: var(--dim); font-size: 14.5px; }
+/* The collection late (market.js): amber, stronger once it has stopped. */
+.fresh-note { display: block; margin-top: 4px; color: #E3B25C; font-weight: 500; }
+.fresh-note.stopped { padding: 6px 10px; border: 1px solid rgba(227, 178, 92, .45); border-radius: 8px; background: rgba(227, 178, 92, .08); font-weight: 600; }
 .house-picker { display: flex; flex-wrap: wrap; gap: 10px; }
 .house-picker label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .house-picker select { font: inherit; font-size: 15px; color: var(--text); background: var(--well); border: 1px solid var(--line-2); border-radius: 9px; padding: 7px 30px 7px 11px; cursor: pointer;

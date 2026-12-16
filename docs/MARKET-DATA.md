@@ -7,7 +7,11 @@ what is in them, where it comes from and what it cannot tell.
 GitHub's hourly schedule seldom fires for this repository, so each run of the
 job (`.github/workflows/market.yml`) starts the next one at the next hour's
 :23, unless a newer run already exists. Cancelling a run stops the chain; a
-run started by hand (Actions → Market data → Run workflow) starts it again.
+run started by hand (Actions → Market data → Run workflow) starts it again,
+and so does the website's workflow once the prices are more than 3 hours
+old. A failed collection, and prices that late, are reported to the owner's
+private Discord channel when the secret `DISCORD_WEBHOOK_ALERTS` is set
+(site/README.md, "How old the prices are").
 
 ## Where it comes from
 
