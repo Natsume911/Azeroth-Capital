@@ -3,6 +3,12 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **When the game blocks an action, the addon stops what it was doing.** An errand at work stops and no longer runs by itself; with the auction house or a profession window open, the addon stops writing in the game's windows (prices, quantities, searches, the recipe picked). The news says what was turned off and where to turn it back on: the new Advanced switch *Scrivi nelle finestre del gioco* / *Write in the game's windows*. Off, the addon still says the price and the quantity, and the Next step key says the step instead of doing it. After a block, `/ac feedback` also says how to record the game's own log of the cause (`/console taintLog 2`).
+- **An errand never stops in silence.** When the mail or bank errand stops running by itself after a run that did not work, the news says which and why. The bank errand also waits about two seconds for the bags to show a move before calling it failed: a slow update no longer turns it off.
+
 ## 0.13.1
 
 ### Fixed

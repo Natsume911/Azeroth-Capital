@@ -344,8 +344,15 @@ end
 -- /ac feedback: the feedback page to copy, the Discord invite under it.
 function ns.ShowFeedback()
 	if not (ns.Items and ns.Items.Copy) then return false end
+	local hint = browserHint()
+	-- After a blocked action: how to get the game's own record of its
+	-- cause, which the addon cannot read.
+	if ns.WasBlocked() then
+		hint = hint .. " " .. ns.T("Il gioco ha bloccato un'azione dell'addon: per trovarne la causa scrivi /console taintLog 2, rifai quello che è successo, esci dal gioco e allega il file _forever_/Logs/taint.log (poi /console taintLog 0).",
+			"The game blocked an action of the addon: to find its cause type /console taintLog 2, do again what happened, quit the game and attach the file _forever_/Logs/taint.log (then /console taintLog 0).")
+	end
 	return ns.Items.Copy(ns.FeedbackURL(), ns.T("Un problema o un'idea? La pagina per scrivercelo:", "A problem or an idea? The page to tell us:"),
-		{ second = ns.DISCORD_URL, secondTitle = ns.T("O sul Discord di Azeroth Capital:", "Or on the Azeroth Capital Discord:"), hint = browserHint() })
+		{ second = ns.DISCORD_URL, secondTitle = ns.T("O sul Discord di Azeroth Capital:", "Or on the Azeroth Capital Discord:"), hint = hint })
 end
 
 -- /ac discord: the invite to copy.
@@ -439,16 +446,54 @@ ns.PLAYER_ONLY = PLAYER_ONLY
 -- function). Kept with the errors (/ac selftest, the app's diagnostics) and
 -- said once in the news, so that a report can name what to fix. `what`:
 -- the addon's state at that moment (which window, which errand).
+--
+-- It fails closed: what was running stops and stays off until the player
+-- turns it back on (Options › Advanced): an errand at work (Errands.lua
+-- E.OnBlocked), and, with the auction house or a profession open, the
+-- writing into the game's own windows (ns.WriteBoxes).
 function ns.Blocked(addon, fn, what)
 	if addon ~= ns.name then return false end
-	local where = {}
-	for _, w in ipairs(type(what) == "table" and what or {}) do where[#where + 1] = tostring(w) end
+	local where, open = {}, {}
+	for _, w in ipairs(type(what) == "table" and what or {}) do
+		where[#where + 1] = tostring(w)
+		open[tostring(w)] = true
+	end
 	ns.RecordError(string.format("blocked: %s%s", tostring(fn or "?"), #where > 0 and (" (" .. table.concat(where, ", ") .. ")") or ""))
+	local off = {}
+	if ns.Errands and ns.Errands.OnBlocked then
+		for _, name in ipairs(ns.Errands.OnBlocked(open) or {}) do off[#off + 1] = name end
+	end
+	local s = ns.db and ns.db.settings
+	if s and (open.auction or open.profession) and s.writeBoxes ~= false then
+		s.writeBoxes = false
+		off[#off + 1] = ns.T("la scrittura nelle finestre del gioco", "writing in the game's windows")
+	end
 	if ns.Notify then
-		ns.Notify("alert", string.format(ns.T("Il gioco ha bloccato un'azione di Azeroth Capital (%s). Scrivicelo con /ac feedback: ci serve per correggerlo.",
-			"The game blocked an action of Azeroth Capital (%s). Tell us with /ac feedback: it helps us fix it."), tostring(fn or "?")), { key = "blocked:" .. tostring(fn), action = "options" })
+		local text = string.format(ns.T("Il gioco ha bloccato un'azione di Azeroth Capital (%s).", "The game blocked an action of Azeroth Capital (%s)."), tostring(fn or "?"))
+		if #off > 0 then
+			text = text .. " " .. string.format(ns.T("Ho spento %s: lo riaccendi in Opzioni › Avanzate.", "Turned off: %s (back on in Options › Advanced)."), table.concat(off, ", "))
+		end
+		text = text .. " " .. ns.T("Scrivicelo con /ac feedback: ci serve per correggerlo.", "Tell us with /ac feedback: it helps us fix it.")
+		ns.Notify("alert", text, { key = "blocked:" .. tostring(fn), action = "options" })
 	end
 	return true
+end
+
+-- Whether the addon may write into the game's own windows: the price and
+-- the quantity at the auction house, its searches, the recipe picked and
+-- its quantity in the profession window. On unless the player turned it
+-- off, or a blocked action turned it off (ns.Blocked). Off, the addon
+-- still says the price and the quantity; the player types them.
+function ns.WriteBoxes()
+	return not (ns.db and ns.db.settings and ns.db.settings.writeBoxes == false)
+end
+
+-- Whether the game refused an action of this version of the addon.
+function ns.WasBlocked()
+	for _, e in ipairs(ns.db and type(ns.db.errors) == "table" and ns.db.errors or {}) do
+		if type(e) == "table" and e.v == ns.version and type(e.m) == "string" and e.m:find("^blocked: ") then return true end
+	end
+	return false
 end
 
 function ns.On(event, fn)

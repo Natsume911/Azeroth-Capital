@@ -198,6 +198,12 @@ O.ITEMS = {
 			"When someone sells under one of your auctions, remembers their name, how often and on what, for 30 days (/ac rivals). Off, it remembers nobody and forgets who it remembered." },
 		state = function() return ns.Rivals ~= nil and ns.Rivals.On() end,
 		set = function(on) if ns.Rivals then ns.Rivals.SetOn(on) end end },
+	{ key = "writeBoxes", label = { "Scrivi nelle finestre del gioco", "Write in the game's windows" },
+		line = { "Prezzi, quantità e ricerche scritti per te.", "Writes prices, quantities, searches for you." },
+		help = { "Scrive il prezzo e la quantità nella casa d'aste, avvia le ricerche e sceglie la ricetta con la sua quantità nella professione. Spento, l'addon li dice soltanto: li scrivi tu. Si spegne da solo se il gioco blocca un'azione dell'addon mentre una di quelle finestre è aperta.",
+			"Writes the price and the quantity at the auction house, starts its searches, and picks the recipe with its quantity in the profession window. Off, the addon only says them: you type them. It turns itself off if the game blocks an action of the addon while one of those windows is open." },
+		state = function() return settings().writeBoxes ~= false end,
+		set = function(on) ns.db.settings.writeBoxes = unlessOff(on) end },
 	{ key = "versionCheck", label = { "Nuove versioni", "New versions" },
 		line = { "Una riga quando esce una versione nuova.", "One line when a new version is out." },
 		help = { "Una riga quando esce una versione nuova. Per saperlo senza internet, l'addon scambia solo il suo numero di versione con chi lo usa in gilda e nel gruppo (canale nascosto degli addon).",
@@ -210,7 +216,7 @@ O.ITEMS = {
 -- Advanced, two columns read row by row.
 O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "newsLine", "lang" }
 O.ADVANCED = { "panels", "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound",
-	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "rivals", "versionCheck" }
+	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "rivals", "versionCheck", "writeBoxes" }
 
 -- The language is a choice of three, not a switch.
 local LANG = { key = "lang", label = { "Lingua", "Language" },

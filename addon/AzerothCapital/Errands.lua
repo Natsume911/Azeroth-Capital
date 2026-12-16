@@ -19,6 +19,10 @@ ns.Errands = E
 local GOLD = { 0.85, 0.72, 0.4 }
 local STEP = 0.35 -- seconds between two mail, bank or merchant moves
 local MAX_STEPS = 200
+-- A move the bags do not show yet is looked at again this many times (a
+-- step apart: about two seconds) before the run says it did nothing: the
+-- game may update the bags late.
+local SETTLE = 6
 
 local function bagCount(itemID)
 	return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, false)) or 0
@@ -63,8 +67,35 @@ function E.Note(kind, ok, why)
 	r.first = r.first or entry
 	r.last = entry
 	r.n = (tonumber(r.n) or 0) + 1
+	local was = r.off
 	r.off = (not ok) or nil
 	db.auto[kind] = r
+	-- Turned off now: said once in the news, never silently.
+	if r.off and not was and ns.Notify then
+		local what = kind == "mail" and ns.T("Il ritiro della posta", "Collecting the mail") or ns.T("Il prelievo dalla banca", "Taking from the bank")
+		ns.Notify("info", string.format(ns.T("%s non si fa più da solo: la volta scorsa non ha funzionato (%s). Resta il pulsante; per riprovare in automatico spegni e riaccendi l'opzione.",
+			"%s no longer runs by itself: last time it did not work (%s). The button stays; to try it by itself again turn its option off and on."), what, tostring(why or "?")),
+			{ key = "errand-off:" .. kind, action = "options" })
+	end
+end
+
+-- A blocked action while an errand was at work (Core.lua ns.Blocked,
+-- `open`: the state the game's refusal came in): the errand stops and runs
+-- by itself no more. Returns what it turned off, as words.
+function E.OnBlocked(open)
+	local off = {}
+	open = type(open) == "table" and open or {}
+	if E.bankRunning or open["bank errand"] then
+		E.bankRunning = false
+		E.Note("bank", false, "blocked")
+		off[#off + 1] = ns.T("il prelievo dalla banca", "taking from the bank")
+	end
+	if E.mailRunning or open["mail errand"] then
+		E.mailRunning = false
+		E.Note("mail", false, "blocked")
+		off[#off + 1] = ns.T("il ritiro della posta", "collecting the mail")
+	end
+	return off
 end
 
 -- Whether the errand runs by itself on this visit.
@@ -612,10 +643,18 @@ local function bankStep()
 	local bag, slot = nextBankSlot()
 	local run = E.bankRun or {}
 	local info = bag and C_Container.GetContainerItemInfo(bag, slot)
-	-- The stack used a moment ago is still there: the move did nothing.
+	-- The stack used a moment ago is still there: the bags may show the
+	-- move late; looked at again for about two seconds, then the move did
+	-- nothing.
 	if info and run.bag == bag and run.slot == slot and run.item == info.itemID and run.count == info.stackCount then
+		run.settle = (run.settle or 0) + 1
+		if run.settle < SETTLE then
+			later(bankStep)
+			return
+		end
 		return endBank(ns.T("Non si è spostato nulla: premi Prendi dalla banca.", "Nothing moved: press Take from the bank."), run.auto and "nothing moved" or nil)
 	end
+	run.settle = 0
 	-- Only with the bank's window open, only a slot of the bank, never an
 	-- item that does something when used.
 	if bag and not (E.atBank and isBank(bag) and not (info and usable(info.itemID))) then

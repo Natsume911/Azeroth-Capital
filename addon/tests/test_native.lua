@@ -447,6 +447,15 @@ do
 	check(sell.location and sell.PriceInput.amount == 60 and sell.qty == 7, "the price is written for the player: the plan's 60c (no search yet): " .. tostring(sell.PriceInput.amount))
 	check(sell.Duration.index == 2 and sell.Duration.Dropdown.generated > 0, "the length the duration advice picks (8 h)")
 	check(adapter.line:IsShown() and adapter.line.text:GetText() == "Prezzo giusto · rende 3s 99c", "one line under it says why: " .. tostring(adapter.line.text:GetText()))
+	-- Writing in the game's windows off: the line still says the price, the
+	-- box is left to the player.
+	AzerothCapitalDB.settings.writeBoxes = false
+	sell.PriceInput.amount = 0
+	ah:SetPostItem(ItemLocation:CreateFromBagAndSlot(0, 3))
+	check(sell.PriceInput.amount ~= 60, "writing off: the addon's price is not written in the game's box (the game's own stays): " .. tostring(sell.PriceInput.amount))
+	AzerothCapitalDB.settings.writeBoxes = nil
+	ah:SetPostItem(ItemLocation:CreateFromBagAndSlot(0, 3))
+	check(sell.PriceInput.amount == 60, "back on: written again")
 	-- The window's own search comes in: the price follows the market.
 	mock.commodityResults[765] = { { unitPrice = 55, quantity = 500, numOwnerItems = 0 }, { unitPrice = 56, quantity = 900, numOwnerItems = 0 } }
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)

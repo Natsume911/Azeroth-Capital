@@ -181,6 +181,28 @@ do
 	local item = ns.News and ns.News.Items(1)[1]
 	check(item and item.kind == "alert" and item.text:find("UseContainerItem", 1, true) ~= nil and item.text:find("/ac feedback", 1, true) ~= nil,
 		"and said in the news, with how to tell us: " .. tostring(item and item.text))
+	-- It fails closed: with the auction house open, the addon stops writing
+	-- in the game's windows; an errand at work stops and runs by itself no
+	-- more; both said, with where to turn them back on.
+	AzerothCapitalDB.settings.writeBoxes = nil
+	check(ns.WriteBoxes(), "writing in the game's windows: on by default")
+	ns.Errands.bankRunning = true
+	ns.Blocked("AzerothCapital", "SetAmount()", { "auction", "bank errand" })
+	check(not ns.WriteBoxes() and AzerothCapitalDB.settings.writeBoxes == false, "blocked with the auction house open: writing off")
+	check(not ns.Errands.bankRunning and AzerothCapitalDB.auto.bank and AzerothCapitalDB.auto.bank.off, "the bank errand stopped and off by itself")
+	local said = ns.News.Items(1)[1]
+	check(said and said.text:find("Opzioni › Avanzate", 1, true) and said.text:find("scrittura nelle finestre del gioco", 1, true) and said.text:find("prelievo dalla banca", 1, true),
+		"the news says what it turned off and where: " .. tostring(said and said.text))
+	local off
+	for _, e in ipairs(ns.News.Items(5)) do if e.key == "errand-off:bank" then off = e end end
+	check(off ~= nil, "the errand's own turning off is said too, once")
+	-- /ac feedback after a block: how to get the game's own record of it.
+	check(ns.WasBlocked(), "a block of this version is known")
+	ns.ShowFeedback()
+	local hint = AzerothCapitalCopyBox and AzerothCapitalCopyBox.hint and AzerothCapitalCopyBox.hint:GetText() or ""
+	check(hint:find("taintLog 2", 1, true) ~= nil and hint:find("taint.log", 1, true) ~= nil, "the feedback box says how to record the cause: " .. hint)
+	AzerothCapitalDB.settings.writeBoxes = nil
+	AzerothCapitalDB.auto.bank = nil
 	AzerothCapitalDB.errors = {}
 end
 

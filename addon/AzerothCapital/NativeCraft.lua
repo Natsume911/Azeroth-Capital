@@ -409,7 +409,7 @@ function K.Sync()
 	local box = p.CreateMultipleInputBox
 	if not (spell and type(box) == "table" and type(box.SetValue) == "function" and type(box.GetValue) == "function") then return nil end
 	local recasts = C_TradeSkillUI and C_TradeSkillUI.GetRemainingRecasts and C_TradeSkillUI.GetRemainingRecasts() or 0
-	if (tonumber(recasts) or 0) > 0 then return nil end
+	if (tonumber(recasts) or 0) > 0 or not ns.WriteBoxes() then return nil end
 	local want = K.Want(spell)
 	if not want or want <= 1 then return nil end
 	local n = math.min(want, craftable(spell))
@@ -472,7 +472,7 @@ function K.Next()
 		if first then
 			ns.Flash(first)
 			local info = step.spell and C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(step.spell)
-			if type(info) == "table" then pcall(p.SelectRecipe, p, info) end
+			if type(info) == "table" and ns.WriteBoxes() then pcall(p.SelectRecipe, p, info) end
 			K.Sync()
 			return "learn"
 		end
@@ -486,6 +486,11 @@ function K.Next()
 	end
 	local info = C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(pick)
 	if type(info) ~= "table" then return "idle" end
+	-- Writing in the game's windows off: the recipe is said, not picked.
+	if not ns.WriteBoxes() then
+		ns.Flash(string.format(T("Prossimo: %s.", "Next: %s."), ns.Plain(info.name or tostring(pick))))
+		return "off"
+	end
 	pcall(p.SelectRecipe, p, info)
 	K.Sync()
 	return "recipe"

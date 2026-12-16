@@ -617,6 +617,32 @@ do
 	check(bp:IsShown() and #mock.used == 2, "next visit: the button, not the automatic run")
 	mock.fire("BANKFRAME_CLOSED")
 	check(not bp:IsShown(), "hidden with the bank")
+	-- The bags show a move late (the game updates them a moment after):
+	-- looked at again, the run goes on, and nothing is turned off.
+	local bankRecord = AzerothCapitalDB.auto.bank
+	AzerothCapitalDB.auto.bank = { first = bankRecord.first }
+	mock.containers[8] = { { itemID = 2449, stackCount = 10 } }
+	local reads, usedAt = 0, nil
+	local info = C_Container.GetContainerItemInfo
+	C_Container.UseContainerItem = function(bag, slot) usedAt = { bag, slot } reads = 0 end
+	C_Container.GetContainerItemInfo = function(bag, slot)
+		if usedAt and bag == usedAt[1] and slot == usedAt[2] then
+			reads = reads + 1
+			if reads >= 3 then
+				local e = table.remove(mock.containers[bag], slot)
+				mock.containers[4] = mock.containers[4] or {}
+				table.insert(mock.containers[4], e)
+				usedAt = nil
+			end
+		end
+		return info(bag, slot)
+	end
+	mock.fire("BANKFRAME_OPENED")
+	C_Container.GetContainerItemInfo = info
+	check(not (AzerothCapitalDB.auto.bank and AzerothCapitalDB.auto.bank.off), "a late update is no failure: the errand stays on")
+	check(#mock.containers[8] == 0, "and the stack moved")
+	mock.fire("BANKFRAME_CLOSED")
+	AzerothCapitalDB.auto.bank = bankRecord
 	-- Never an item that does something when used (only the game's own
 	-- interface may cast one: a Hearthstone), never with the bank closed.
 	local used = {}

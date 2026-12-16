@@ -337,6 +337,16 @@ do
 	local loc = rawget(ah.ItemSellFrame, "location") or rawget(ah.CommoditiesSellFrame, "location")
 	local info = loc and C_Container.GetContainerItemInfo(loc.bag, loc.slot)
 	check(info and info.itemID == posts[1].i, "the one worth most first: " .. tostring(info and NAMES[info.itemID]))
+	-- Writing in the game's windows off (by hand, or after a blocked
+	-- action): the key says the step in the middle of the screen, and puts
+	-- nothing in the game's sell window.
+	ah.ItemSellFrame.location, ah.CommoditiesSellFrame.location = nil, nil
+	AzerothCapitalDB.settings.writeBoxes = false
+	mock.onScreen = {}
+	check(A.Next() == "off", "writing off: the key does nothing in the game's window")
+	check(rawget(ah.ItemSellFrame, "location") == nil and rawget(ah.CommoditiesSellFrame, "location") == nil, "nothing put in the sell window")
+	check(has(table.concat(mock.onScreen, " "), "Prossimo: metti in vendita") or has(table.concat(mock.onScreen, " "), "Next: sell"), "the step said instead: " .. table.concat(mock.onScreen, " "))
+	AzerothCapitalDB.settings.writeBoxes = nil
 	AzerothCapitalAppData = nil
 	ns.Touch()
 end

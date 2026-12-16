@@ -1030,7 +1030,7 @@ local function gameAdapter(frame, commodity)
 		qty = function() return frame:GetQuantity() end,
 		duration = function() return frame:GetDuration() end,
 		deposit = function() return frame:GetDepositAmount() end,
-		set = function(v) frame.PriceInput:SetAmount(v) end,
+		set = function(v) if ns.WriteBoxes() then frame.PriceInput:SetAmount(v) end end,
 	}
 end
 
@@ -1049,7 +1049,7 @@ local function auctionatorAdapter()
 		end,
 		price = function() return f.Price:GetAmount() end,
 		qty = function() return type(f.Quantity) == "table" and f.Quantity:GetNumber() or 1 end,
-		set = function(v) f.Price:SetAmount(v) end,
+		set = function(v) if ns.WriteBoxes() then f.Price:SetAmount(v) end end,
 	}
 end
 

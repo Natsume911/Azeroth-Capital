@@ -141,14 +141,14 @@ do
 		mock.addons.Auctionator = nil
 		O.Refresh()
 		local L = fits(lang .. " without Auctionator")
-		check(#L.advanced == 14 and not O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": Auctionator's row only with Auctionator")
+		check(#L.advanced == 15 and not O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": Auctionator's row only with Auctionator")
 		-- Without the game's measure, a line is guessed from its length:
 		-- every row of the first page is one name and one line.
 		for _, r in ipairs(L.main) do check(r.h == L.main[1].h, lang .. ": " .. r.key .. " is one line high") end
 		mock.addons.Auctionator = true
 		O.Refresh()
 		L = fits(lang .. " with Auctionator")
-		check(#L.advanced == 15 and O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": with Auctionator, its row")
+		check(#L.advanced == 16 and O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": with Auctionator, its row")
 	end
 	-- A line that wraps in the game (measured three lines high) pushes the
 	-- next row down instead of running into it.

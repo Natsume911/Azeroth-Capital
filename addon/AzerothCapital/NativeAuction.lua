@@ -371,6 +371,10 @@ end
 function A.Search(e)
 	if not e then return nil end
 	A.lastChip = e.i
+	if not ns.WriteBoxes() then
+		ns.Flash(string.format(T("Cerca «%s» nella casa d'aste (la scrittura nelle finestre del gioco è spenta).", "Search “%s” at the auction house (writing in the game's windows is off)."), ns.Plain(e.name or ("#" .. tostring(e.i)))))
+		return nil
+	end
 	local how = ns.Items and ns.Items.ToAuction(e.i, e.name)
 	if how == "page" then A.WriteBuyQuantity(e.i) end
 	return how
@@ -446,6 +450,7 @@ end
 -- typing does. A number the player typed stays. True when the box holds
 -- the line's quantity.
 function A.WriteBuyQuantity(itemID)
+	if not ns.WriteBoxes() then return false end
 	local f, d = buyPage()
 	local shown = shownItem(f)
 	if not shown or (itemID and shown ~= itemID) then return false end
@@ -499,9 +504,12 @@ end
 -- Writes a price (and, when `withDuration`, the length) in a game sell
 -- window, as the player would type it.
 function A.WritePrice(frame, s, itemID, withDuration)
+	if not ns.WriteBoxes() then return false end
 	frame.PriceInput:SetAmount(s.price)
 	if withDuration and s.duration and type(frame.Duration) == "table" and type(frame.Duration.SetDuration) == "function" then
 		pcall(frame.Duration.SetDuration, frame.Duration, s.duration)
+		-- (The drop-down shows the new length only once its menu is made
+		-- again; it opens nothing.)
 		local menu = frame.Duration.Dropdown
 		if type(menu) == "table" and type(menu.GenerateMenu) == "function" then pcall(menu.GenerateMenu, menu) end
 	end
@@ -814,6 +822,15 @@ end
 -- undercuts. nil away from the auction house.
 function A.Next()
 	if not (ns.Items and ns.Items.AuctionOpen()) then return nil end
+	-- Writing in the game's windows off: the step is said, not done.
+	if not ns.WriteBoxes() then
+		local lines = A.Lines()
+		local posts = #lines == 0 and A.Posts() or {}
+		local name = (lines[1] and lines[1].name) or (posts[1] and posts[1].name)
+		ns.Flash(name and string.format(lines[1] and T("Prossimo: cerca «%s».", "Next: search “%s”.") or T("Prossimo: metti in vendita «%s».", "Next: sell “%s”."), ns.Plain(name))
+			or T("La scrittura nelle finestre del gioco è spenta: lo riaccendi in Opzioni › Avanzate.", "Writing in the game's windows is off: turn it back on in Options › Advanced."))
+		return "off"
+	end
 	local ah = AuctionHouseFrame
 	local f, d = buyPage()
 	local onPage = shownItem(f)

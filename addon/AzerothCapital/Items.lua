@@ -39,7 +39,7 @@ end
 -- button. Else its name in the house's search bar, searched. Returns
 -- "page", "search" or nil (the house is closed).
 function I.ToAuction(itemID, fallback)
-	if not I.AuctionOpen() then return nil end
+	if not I.AuctionOpen() or not ns.WriteBoxes() then return nil end
 	local ah = AuctionHouseFrame
 	local key = itemID and C_AuctionHouse and C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(itemID)
 	local info = key and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(key)
@@ -192,6 +192,14 @@ function I.Copy(text, title, more)
 		box.hint:SetPoint("TOPLEFT", box, "TOPLEFT", 12, -56)
 	end
 	box.hint:SetText(hint)
+	-- A longer line under the box (the steps after a blocked action) makes
+	-- the box taller, not cut.
+	local tall = 0
+	if type(box.hint.GetStringHeight) == "function" then
+		local ok, h = pcall(box.hint.GetStringHeight, box.hint)
+		tall = ok and tonumber(h or 0) or 0
+	end
+	if tall > 14 then box:SetHeight((second and 104 or 56) + tall + 12) end
 	box.edit:SetText(text)
 	box:Show()
 	box.edit:SetFocus()
