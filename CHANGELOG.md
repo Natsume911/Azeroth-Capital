@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.13.2
 
 ### Added
 - **The least price that does not lose money, remembered.** The addon now remembers what each thing you craft cost you in materials, when you made it: each reagent at what you paid for it at auction, one you crafted yourself at its own cost (ore to bars to the piece), one of a merchant at the merchant's price, one gathered at nothing. The item's tooltip says it with the **break-even** at auction, that cost plus the house's cut: *Cost 12s each in materials · break-even 12s 64c* (for what you bought: *Paid 14s each · break-even 14s 74c*). What it cost stays what it cost: if the materials are worth 9 times more tomorrow, your break-even does not move. When you post, the seller's guard warns below it, also without the app.
