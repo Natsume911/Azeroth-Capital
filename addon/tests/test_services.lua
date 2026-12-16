@@ -16,9 +16,15 @@
 -- sent, the panel opening by itself but never in combat (after it), the
 -- option, the sound and the visual alert on by default with Enchanting;
 -- the line under the trade window, services logged on completion (the
--- game's message, or both accepts then the window closing), none for a
--- cancelled trade, no other player's name or message kept; the self-test,
--- /ac ench, the minimap's line, English. Then the demand: the asks for
+-- game's message, or both accepts then the window closing with the money
+-- seen to arrive), none for a cancelled trade, no other player's name or
+-- message kept; the self-test, /ac ench, the minimap's line. A trade's
+-- evidence: the money arriving after the window closed or before it, both
+-- ways, never (nothing logged, the note counts it) or another amount; no
+-- money (presumed, «da confermare», out of the totals, then «Confermato»
+-- from the menu); the game's message (at once, or confirming a presumed
+-- one); a late failure (nothing); a new trade before the wait ends; a
+-- payment after a presumed service (confirmed), one before (not). English. Then the demand: the asks for
 -- enchants not known counted and shown in the footer, the asks not read
 -- counted, the generic ones, each once (a specific ask taking a generic
 -- one's place), sellers and the player's own left out, only while resting
@@ -492,13 +498,17 @@ do
 	check(saw(line) == "Buyer ha chiesto: «LF +7 agi boots» · Enchant Boots - Greater Agility · materiali: ricevuti 5/8 Polvere di Sogno; mancano 3 Polvere di Sogno", "materials put in: " .. tostring(line))
 	put(2, { id = DREAM, n = 3 })
 	check(has(saw(S.tradeFrame.text:GetText()), "materiali: tutti ricevuti"), "all received: " .. tostring(S.tradeFrame.text:GetText()))
-	-- The enchant on the item not traded, the money, both accept, closed:
-	-- a service (both accepts, then the window closing).
+	-- The enchant on the item not traded, the money, both accept, the money
+	-- arrives, closed: a service (both accepts, the gold moved by what the
+	-- window showed, then the window closing).
+	local gold0 = mock.player.money
 	put(7, { id = BOOTS, n = 1, ench = "Enchant Boots - Greater Agility" })
 	mock.trade.targetMoney = 5000
 	mock.fire("TRADE_MONEY_CHANGED")
 	mock.fire("TRADE_ACCEPT_UPDATE", 1, 0)
 	mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+	mock.player.money = mock.player.money + 5000
+	mock.fire("PLAYER_MONEY")
 	mock.fire("TRADE_CLOSED")
 	mock.fire("TRADE_CLOSED")
 	local e = services()[1]
@@ -508,7 +518,8 @@ do
 	check(not S.tradeFrame:IsShown() and rowOf("Buyer") and rowOf("Buyer").served and rowOf("Buyer").traded, "the line goes; the row of the player served is marked")
 	S.Show("requests")
 	check(has(saw(S.frame.rows[1].head:GetText()), "servizio fatto"), "«servizio fatto» on the row: " .. tostring(S.frame.rows[1].head:GetText()))
-	check(S.completion == "accepts", "completion by the accepts (not verified on the client)")
+	check(S.completion == "money" and e.presumed == nil, "completion by the money seen to arrive (not verified on the client)")
+	mock.player.money = gold0
 	-- No services before: a tip «libera»; the game's message after the
 	-- accepts adds nothing.
 	mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
@@ -646,6 +657,222 @@ do
 	tt = mock.newTooltip()
 	ns.MinimapButton.Tooltip(tt)
 	check(not has(table.concat(tt.lines, "\n"), "Richieste di incantamento"), "no line without requests")
+end
+
+-- --------------------------- a trade's evidence: the money, the message
+-- Both accepts then the window closing count only with evidence: the
+-- player's gold moved by what the window showed (PLAYER_MONEY, within
+-- S.SETTLE seconds), or the game's message. With no money moved, the
+-- service is logged as presumed, «da confermare», apart from the totals
+-- until the player confirms it.
+
+do
+	reset()
+	local T = ns.Terminal
+	c.services, c.servicesRemoved = nil, nil
+	S.sessions, S.unconfirmed = {}, 0
+	local after = C_Timer.After
+	-- The trade's wait is held; any other timer runs at once.
+	local waiting, delay
+	C_Timer.After = function(d, f)
+		if d == S.SETTLE then waiting, delay = f, d else after(d, f) end
+	end
+	local function wait()
+		local f = waiting
+		waiting = nil
+		if f then f() end
+		return f ~= nil
+	end
+	local gold0 = mock.player.money
+	local function money(n)
+		mock.player.money = mock.player.money + n
+		mock.fire("PLAYER_MONEY")
+	end
+	-- A trade with the enchant on the item, their money and the player's,
+	-- both accepted.
+	local function accepted(partner, theirs, mine)
+		openTrade(partner)
+		put(7, { id = BOOTS, n = 1, ench = "Enchant Boots - Greater Agility" })
+		mock.trade.targetMoney, mock.trade.playerMoney = theirs or 0, mine or 0
+		mock.fire("TRADE_MONEY_CHANGED")
+		mock.fire("TRADE_ACCEPT_UPDATE", 1, 0)
+		mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+	end
+	local function last() return services()[#services()] end
+
+	-- 1. Money due, seen to arrive after the window closed: confirmed.
+	accepted("Payer", 20000)
+	mock.fire("TRADE_CLOSED")
+	check(#services() == 0 and waiting and delay == 3, "the window closed with money due: it waits for it, 3 seconds")
+	money(20000)
+	local e = last()
+	check(#services() == 1 and e.m == 20000 and e.presumed == nil and S.completion == "money", "the money arrived: a service, confirmed: " .. tostring(S.completion))
+	wait()
+	mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+	check(#services() == 1 and e.presumed == nil, "the end of the wait and the game's message after add nothing")
+	-- Money both ways: the net; the gold moved before the window closed:
+	-- at once, no wait.
+	accepted("Change", 25000, 5000)
+	money(20000)
+	mock.fire("TRADE_CLOSED")
+	check(#services() == 2 and last().m == 20000 and last().presumed == nil and waiting == nil, "the net seen before the window closed: at once")
+	-- The player paid: the gold went down by it.
+	accepted("Refund", 0, 3000)
+	mock.fire("TRADE_CLOSED")
+	money(-3000)
+	check(#services() == 3 and last().m == 0 and last().presumed == nil and S.completion == "money", "the money the other way: its drop")
+	wait()
+
+	-- 2. Money due that never arrives: nothing logged.
+	accepted("Ghost", 15000)
+	mock.fire("TRADE_CLOSED")
+	check(wait() and #services() == 3 and S.unconfirmed == 1, "the money never came: not logged")
+	check(has(S.Status(), "trades left out (money not seen) 1"), "the self-test's note counts it: " .. S.Status())
+	-- Another amount is no evidence.
+	accepted("Ghost", 15000)
+	mock.fire("TRADE_CLOSED")
+	money(1500)
+	check(#services() == 3, "another amount: still waiting")
+	wait()
+	check(#services() == 3 and S.unconfirmed == 2, "and then nothing logged")
+
+	-- 3. No money: no evidence. Logged as presumed once the wait is over,
+	-- «da confermare», out of the totals; then confirmed from the menu.
+	accepted("Mats")
+	mock.fire("TRADE_CLOSED")
+	money(0)
+	check(#services() == 3, "no money moved: it waits for the game's word")
+	wait()
+	e = last()
+	check(#services() == 4 and e.presumed == true and e.m == 0 and S.completion == "accepts", "then logged as presumed")
+	local tot = S.ServiceTotals()
+	check(tot.n == 3 and tot.m == 40000 and tot.p == 1 and tot.pm == 0, "out of the totals, counted apart: " .. tot.n .. " " .. tot.p)
+	if T.frame then T.frame:Hide() end
+	ns.Command("servizi")
+	local p = T.panes.services
+	T.Refresh()
+	local b = p.log.rows[1]
+	check(has(saw(b.left:GetText()), "da confermare") and has(saw(table.concat(b.tip, "\n")), "«Confermato»"), "marked in the list, said on hover: " .. tostring(b.left:GetText()))
+	check(saw(p.summary.text:GetText()) == "Servizi: 3 questa settimana, 3 in tutto (+ 1 da confermare) · ricevuti 4g · mancia mediana " .. ns.Signed(S.TipMedian()),
+		"the summary: the confirmed ones, the presumed apart: " .. tostring(p.summary.text:GetText()))
+	check(has(saw(table.concat(p.summary.tip, "\n")), "Da confermare: 1 (ricevuti 0c)"), "and its tooltip")
+	check(has(saw(table.concat(S.FunnelTip(), "\n")), "da confermare: 1"), "the footer's tooltip too")
+	b.OnClick(b, "RightButton")
+	check(saw(S.pickFrame.items[1].text:GetText()) == "Confermato" and saw(S.pickFrame.items[2].text:GetText()) == "I materiali erano del cliente"
+		and saw(S.pickFrame.items[3].text:GetText()) == "Togli dal registro", "its menu: «Confermato» first")
+	ns.SetLanguage("en")
+	S.RefreshPick()
+	check(saw(S.pickFrame.items[1].text:GetText()) == "Confirmed", "in English")
+	T.Refresh()
+	check(has(saw(p.log.rows[1].left:GetText()), "to confirm") and has(saw(p.summary.text:GetText()), "3 in all (+ 1 to confirm)"), "the list and the summary in English")
+	ns.SetLanguage("it")
+	mock.now = mock.now + 30
+	S.pickFrame.items[1]:Click()
+	check(not S.pickFrame:IsShown() and e.presumed == nil and e.u == mock.now, "«Confermato»: confirmed, `u` the time")
+	tot = S.ServiceTotals()
+	check(tot.n == 4 and tot.p == 0 and not has(p.summary.text:GetText(), "da confermare") and not has(p.log.rows[1].left:GetText(), "da confermare"), "now in the totals: " .. tostring(p.summary.text:GetText()))
+	p.log.rows[1].OnClick(p.log.rows[1], "RightButton")
+	check(saw(S.pickFrame.items[1].text:GetText()) == "I materiali erano del cliente", "no «Confermato» once confirmed")
+	S.ClosePick()
+	check(not S.ConfirmService(e), "and confirming it again does nothing")
+
+	-- 4. The game's message: confirmed at once, money or not.
+	accepted("Told")
+	mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+	mock.fire("TRADE_CLOSED")
+	check(#services() == 5 and last().presumed == nil and S.completion == "message" and waiting == nil, "the message before the window closed: at once")
+	accepted("Told")
+	mock.fire("TRADE_CLOSED")
+	mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+	check(#services() == 6 and last().presumed == nil and S.completion == "message", "the message after it closed, before the wait ends: at once")
+	wait()
+	check(#services() == 6, "the end of the wait adds nothing")
+	-- After the wait logged it as presumed: the message confirms it.
+	accepted("Slow")
+	mock.fire("TRADE_CLOSED")
+	wait()
+	e = last()
+	check(#services() == 7 and e.presumed, "presumed after the wait")
+	mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+	check(e.presumed == nil and e.u == mock.now and #services() == 7, "then the game's message: confirmed")
+
+	-- Another trade opened before the wait is over: the one waiting is
+	-- settled first.
+	accepted("Quick")
+	mock.fire("TRADE_CLOSED")
+	openTrade("Quick")
+	check(#services() == 8 and last().presumed == true, "a new trade before the wait ends: the first one settled, presumed")
+	mock.fire("TRADE_CLOSED")
+	check(not wait() or #services() == 8, "its wait then does nothing")
+	S.RemoveService(last())
+
+	-- 5. A failure the game says after the window closed: nothing, with or
+	-- without money due.
+	GetGameMessageInfo = function(kind) return ({ [41] = "ERR_TRADE_TARGET_BAG_FULL" })[kind] end
+	accepted("Full")
+	mock.fire("TRADE_CLOSED")
+	mock.fire("UI_ERROR_MESSAGE", 41, "Their bags are full.")
+	wait()
+	accepted("Full", 9000)
+	mock.fire("TRADE_CLOSED")
+	mock.fire("UI_ERROR_MESSAGE", 41, "Their bags are full.")
+	wait()
+	check(#services() == 7, "a late failure: not logged")
+	-- Said even after the wait logged it as presumed: taken off the log.
+	accepted("Full")
+	mock.fire("TRADE_CLOSED")
+	wait()
+	e = last()
+	check(#services() == 8 and e.presumed, "presumed after the wait")
+	mock.fire("UI_ERROR_MESSAGE", 41, "Their bags are full.")
+	check(#services() == 7 and last() ~= e, "then the game's failure: taken off the log")
+	GetGameMessageInfo = nil
+
+	-- 6. A payment after a presumed service: it went through.
+	mock.now = mock.now + S.AFTER + 1
+	accepted("Later")
+	mock.fire("TRADE_CLOSED")
+	wait()
+	e = last()
+	check(e.presumed == true, "the enchant without money: presumed")
+	mock.now = mock.now + 60
+	openTrade("Later")
+	mock.trade.targetMoney = 7000
+	mock.fire("TRADE_MONEY_CHANGED")
+	mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+	mock.fire("TRADE_CLOSED")
+	money(7000)
+	check(#services() == 8 and e.m == 7000 and e.presumed == nil and e.u == mock.now, "the money after: on it, and confirmed")
+	-- A payment before is no evidence of the enchant's trade.
+	mock.now = mock.now + S.AFTER + 1
+	openTrade("Early")
+	mock.trade.targetMoney = 4000
+	mock.fire("TRADE_MONEY_CHANGED")
+	mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+	mock.fire("TRADE_CLOSED")
+	money(4000)
+	mock.now = mock.now + 60
+	accepted("Early")
+	mock.fire("TRADE_CLOSED")
+	wait()
+	e = last()
+	check(#services() == 9 and e.m == 4000 and e.presumed == true, "the money before: on it, still to confirm")
+	check(S.ServiceTotals().pm == 4000, "its money apart")
+
+	-- Saved: `presumed = true` on the entry, no name.
+	local saved = mock.serialize("x", c.services)
+	check(has(saved, '["presumed"] = true'), "the saved field")
+	for _, word in ipairs({ "Payer", "Ghost", "Mats", "Told", "Slow", "Full", "Later", "Early" }) do
+		check(not has(saved, word), "no partner's name saved: " .. word)
+	end
+	check(#mock.chatSent == 0, "nothing sent")
+	T.Select("today")
+	T.frame:Hide()
+	C_Timer.After = after
+	mock.player.money = gold0
+	c.services, c.servicesRemoved = nil, nil
+	S.sessions, S.unconfirmed = {}, 0
+	reset()
 end
 
 -- ---------------------------------------------------------- in English

@@ -1515,12 +1515,15 @@ fn services_removed(character_id: &str, t: &LuaTable) -> Vec<capital_core::servi
 }
 
 /// `services = { { id, at, s, e, m, r = { [item] = units }, ti = { [item] =
-/// units }, tv, mats, v, c, t, u, fix }, … }`: a character's enchanting
-/// services (no other player's name). An entry without its time is left
-/// out; any other odd field is skipped. An entry saved before ids gets the
-/// one the addon gives it at login: `<at>-<spell or 0>`, with `-2`, `-3`
-/// when taken, in the log's order (an id in the log or taken off it is
-/// taken).
+/// units }, tv, mats, v, c, t, u, fix, presumed }, … }`: a character's
+/// enchanting services (no other player's name). An entry without its time
+/// is left out; any other odd field is skipped. An entry saved before ids
+/// gets the one the addon gives it at login: `<at>-<spell or 0>`, with
+/// `-2`, `-3` when taken, in the log's order (an id in the log or taken off
+/// it is taken). An entry the addon only presumes (`presumed = true`: both
+/// accepted a trade that moved no money, and the game did not say it
+/// completed) is left out until the player confirms it in game: the save
+/// after says it without the flag, `u` the time, and the app adds it then.
 fn service_record(character_id: &str, list: &LuaTable, removed: &[capital_core::services::ServiceRemoval], out: &mut AddonExport) {
     use capital_core::services::{derived_id, ServiceRecord, KEEP_SERVICES, MATS};
     let money = |v: i64| (-1_000_000_000_000..1_000_000_000_000).contains(&v);
@@ -1542,6 +1545,10 @@ fn service_record(character_id: &str, list: &LuaTable, removed: &[capital_core::
             used.insert(id.clone());
             id
         });
+        // (After its id: one presumed still takes its place in the order.)
+        if e.get("presumed").and_then(LuaValue::as_bool) == Some(true) {
+            continue;
+        }
         kept.push(ServiceRecord {
             character_id: character_id.to_string(),
             id,
@@ -2305,6 +2312,36 @@ mod tests {
         assert_eq!((odd.items_value, odd.updated, odd.fixed, odd.tip_items.len()), (None, None, false, 0), "odd fields: none");
         assert_eq!((s[0].items_value, s[0].updated, s[0].fixed), (None, None, false), "an entry of the earlier build: none of them");
         assert_eq!(e.services_removed, vec![capital_core::services::ServiceRemoval { character_id: "Player-1-0000000A".into(), id: "1765000000-13935-3".into(), at: 1_765_000_400 }]);
+    }
+
+    /// A service the addon only presumes (`presumed = true`) waits for the
+    /// player's confirmation in game: left out, its id still taken in the
+    /// log's order; once confirmed (the flag gone, `u` the time), read as
+    /// any other. A flag that is not `true` changes nothing (synthetic text
+    /// written for this test).
+    #[test]
+    fn a_presumed_service_waits_for_its_confirmation() {
+        let save = |flag: &str| {
+            format!(
+                r#"AzerothCapitalDB = {{ schema = 2, characters = {{ ["Player-1-0000000A"] = {{ guid = "Player-1-0000000A", name = "Liraen",
+                services = {{
+                  {{ id = "1765000000-13935", at = 1765000000, s = 13935, m = 5000, mats = "client", t = 5000 }},
+                  {{ at = 1765000000, s = 13935, m = 0, mats = "own", v = 900, t = -900{flag} }},
+                  {{ at = 1765000000, s = 13935, m = 200, mats = "client", t = 200 }},
+                  {{ id = "1765003600-0", at = 1765003600, m = 0, mats = "client", t = 0, presumed = "yes" }} }} }} }} }}"#
+            )
+        };
+        let e = decode_file(&save(", presumed = true")).unwrap();
+        let mut ids: Vec<&str> = e.services.iter().map(|s| s.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec!["1765000000-13935", "1765000000-13935-3", "1765003600-0"], "the presumed one left out, its id -2 still taken");
+        assert!(e.services.iter().all(|s| s.tip != Some(-900)));
+        let confirmed = decode_file(&save(", u = 1765000400")).unwrap();
+        let s = confirmed.services.iter().find(|s| s.id == "1765000000-13935-2").expect("confirmed: read");
+        assert_eq!((s.money, s.tip, s.updated, s.mats.as_str()), (0, Some(-900), Some(1_765_000_400), "own"));
+        assert_eq!(confirmed.services.len(), 4);
+        // A save of the earlier build: no flag, every service read.
+        assert_eq!(decode_file(&save("")).unwrap().services.len(), 4);
     }
 
     #[test]

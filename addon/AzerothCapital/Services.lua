@@ -84,10 +84,16 @@
 --            or an item after. The completed trades are kept per partner in
 --            this file's memory, and a service gathers its partner's trades
 --            of the 20 minutes before it; for 10 minutes after it, a later
---            trade with that partner updates the service in place. A right
---            click on a service in the terminal corrects it («the
---            materials were the client's») or takes it off the log (and
---            tells the app). Never the other player's name.
+--            trade with that partner updates the service in place. A trade
+--            counts as completed on the game's own message; else, both
+--            accepts then the window closing, on the money: the player's
+--            gold moved by what the window showed. A trade that moved no
+--            money has no such evidence: its service is logged as presumed
+--            (`presumed`, «da confermare»), apart from the totals until the
+--            player confirms it. A right click on a service in the
+--            terminal confirms it, corrects it («the materials were the
+--            client's») or takes it off the log (and tells the app). Never
+--            the other player's name.
 --
 -- The addon never sends a chat message, never trades and never casts: each
 -- of those stays the player's own key press or click. The requests, the
@@ -1036,11 +1042,11 @@ function S.Services()
 end
 
 -- The median of the player's own tips, from three services with one on;
--- nil before.
+-- nil before. A service logged as presumed counts once confirmed.
 function S.TipMedian()
 	local tips = {}
 	for _, e in ipairs(S.Services()) do
-		local t = type(e) == "table" and tonumber(e.t)
+		local t = type(e) == "table" and not e.presumed and tonumber(e.t)
 		if t then tips[#tips + 1] = t end
 	end
 	if #tips < 3 then return nil end
@@ -2719,17 +2725,22 @@ function S.ServiceLine(e)
 	end
 	if tonumber(e.t) then parts[#parts + 1] = string.format(T("mancia %s", "tip %s"), ns.Signed(e.t)) end
 	if e.fix then parts[#parts + 1] = T("corretto da te", "corrected by you") end
+	if e.presumed then parts[#parts + 1] = ORANGE .. T("da confermare", "to confirm") .. "|r" end
 	return table.concat(parts, " · ")
 end
 
 -- The services logged in all: { n, m (received), v (own materials' market
 -- value), c (what they were bought for), own (services with the player's
 -- own materials), vn, cn (of those, the ones whose v, c is known), tv (the
--- value of the items given as a tip), tvn (the services with one) }.
+-- value of the items given as a tip), tvn (the services with one), p, pm
+-- (the services logged as presumed and their money: apart, in none of the
+-- others) }.
 function S.ServiceTotals()
-	local t = { n = 0, m = 0, v = 0, c = 0, own = 0, vn = 0, cn = 0, tv = 0, tvn = 0 }
+	local t = { n = 0, m = 0, v = 0, c = 0, own = 0, vn = 0, cn = 0, tv = 0, tvn = 0, p = 0, pm = 0 }
 	for _, e in ipairs(S.Services()) do
-		if type(e) == "table" then
+		if type(e) == "table" and e.presumed then
+			t.p, t.pm = t.p + 1, t.pm + (tonumber(e.m) or 0)
+		elseif type(e) == "table" then
 			t.n = t.n + 1
 			t.m = t.m + (tonumber(e.m) or 0)
 			if tonumber(e.tv) then t.tv, t.tvn = t.tv + tonumber(e.tv), t.tvn + 1 end
@@ -2744,18 +2755,20 @@ function S.ServiceTotals()
 end
 
 -- The services at a glance (the terminal's Services tab): { last = the
--- last `n` logged, the newest first; week = how many since the demand's
--- week began, weekM = what they brought; n, m = in all (S.ServiceTotals);
--- tv, tvn = the items given as a tip, their value and the services with
--- one; median = the median tip, S.TipMedian's: nil before three services }.
+-- last `n` logged, the newest first (the presumed ones among them); week =
+-- how many since the demand's week began, weekM = what they brought; n, m
+-- = in all (S.ServiceTotals); tv, tvn = the items given as a tip, their
+-- value and the services with one; p, pm = the presumed ones and their
+-- money, apart; median = the median tip, S.TipMedian's: nil before three
+-- services }.
 function S.ServiceSummary(n, now)
 	now = now or ns.Now()
 	local _, start = S.Starts(now)
 	local t = S.ServiceTotals()
-	local out = { last = {}, week = 0, weekM = 0, n = t.n, m = t.m, tv = t.tv, tvn = t.tvn, median = S.TipMedian() }
+	local out = { last = {}, week = 0, weekM = 0, n = t.n, m = t.m, tv = t.tv, tvn = t.tvn, p = t.p, pm = t.pm, median = S.TipMedian() }
 	local list = S.Services()
 	for _, e in ipairs(list) do
-		if type(e) == "table" and (tonumber(e.at) or 0) >= start then
+		if type(e) == "table" and not e.presumed and (tonumber(e.at) or 0) >= start then
 			out.week, out.weekM = out.week + 1, out.weekM + (tonumber(e.m) or 0)
 		end
 	end
@@ -2768,7 +2781,8 @@ end
 
 -- The footer line's tooltip: the session's path in numbers, then the
 -- services logged (in all, and the last five), received, own materials'
--- value and historical cost apart.
+-- value and historical cost apart; the presumed ones out of the figures,
+-- counted apart.
 function S.FunnelTip()
 	local f = S.funnel
 	local tip = { T("Questa sessione", "This session"),
@@ -2783,6 +2797,7 @@ function S.FunnelTip()
 			"Services logged: %d · received %s · your materials: market value %s%s, paid %s%s"),
 			t.n, ns.Coins(t.m), ns.Coins(t.v), partial(t.vn), ns.Coins(t.c), partial(t.cn))
 			.. (t.tvn > 0 and string.format(T(" · mancia in oggetti %s", " · tip in items %s"), ns.Coins(t.tv)) or "")
+			.. (t.p > 0 and string.format(T(" · da confermare: %d", " · to confirm: %d"), t.p) or "")
 		for i = #list, math.max(1, #list - 4), -1 do
 			local e = list[i]
 			if type(e) == "table" then
@@ -2819,8 +2834,11 @@ function S.PickEntries()
 	if p and p.mode == "service" then
 		local e = p.service
 		local out = {}
+		if e.presumed then
+			out[1] = { text = T("Confermato", "Confirmed"), run = function() S.ClosePick() S.ConfirmService(e) end }
+		end
 		if e.mats ~= "client" then
-			out[1] = { text = T("I materiali erano del cliente", "The materials were the client's"), run = function() S.ClosePick() S.FixService(e) end }
+			out[#out + 1] = { text = T("I materiali erano del cliente", "The materials were the client's"), run = function() S.ClosePick() S.FixService(e) end }
 		end
 		out[#out + 1] = { text = T("Togli dal registro", "Remove from the log"), run = function() S.ClosePick() S.RemoveService(e) end }
 		return out
@@ -3516,13 +3534,21 @@ end
 
 -- The trade open: { partner (memory only), snap = what the other player
 -- put in, accept = { player, target }, cast = the enchant the player cast
--- during it }; the one just closed waits for the game to say how it ended.
+-- during it, gold = the player's gold before it goes through }; the one
+-- just closed waits for the game to say how it ended, or for the money.
 S.trade, S.closed = nil, nil
 local ENCHANT_SLOT = 7
 
 local function num(v)
 	if ns.Secret(v) then return nil end
 	return tonumber(v)
+end
+
+-- The player's gold now (GetMoney); nil when the client does not say it.
+local function goldNow()
+	if type(GetMoney) ~= "function" then return nil end
+	local ok, v = pcall(GetMoney)
+	return ok and num(v) or nil
 end
 
 local function itemOf(link)
@@ -3668,12 +3694,16 @@ function S.TradeRefresh()
 end
 
 function S.OnTradeShow()
+	-- A trade still waiting for its money or the game's word is settled
+	-- now, as at the end of its wait: the new one takes its place.
+	local c = S.closed
+	if c and c.wait then S.Settle(c.t, true) end
 	local partner
 	if UnitName then
 		local ok, n = pcall(UnitName, "NPC")
 		if ok and type(n) == "string" and not ns.Secret(n) and n ~= "" then partner = n end
 	end
-	S.trade = { partner = partner, accept = { 0, 0 } }
+	S.trade = { partner = partner, accept = { 0, 0 }, gold = goldNow() }
 	S.closed = nil
 	-- A trade with a player who asked: their request's row is marked.
 	local row = partner and S.RowOf(partner)
@@ -3685,16 +3715,22 @@ function S.OnTradeShow()
 	S.TradeRefresh()
 end
 
+local function bothAccepted(t) return t.accept[1] == 1 and t.accept[2] == 1 end
+
+-- The gold before the trade is read again as the window and the accepts
+-- change, never once both have accepted (the money may move then).
 function S.OnTradeChanged()
 	local t = S.trade
 	if not t then return end
 	t.snap = S.TradeRead() or t.snap
+	if not bothAccepted(t) then t.gold = goldNow() or t.gold end
 	S.TradeRefresh()
 end
 
 function S.OnTradeAccept(player, target)
 	local t = S.trade
 	if not t then return end
+	if not bothAccepted(t) then t.gold = goldNow() or t.gold end
 	t.accept = { num(player) or 0, num(target) or 0 }
 	S.OnTradeChanged()
 end
@@ -3887,7 +3923,8 @@ end
 S.SESSION_TRADES, S.SESSION_PARTNERS, S.SESSION_KEEP = 10, 20, 3600
 S.BEFORE, S.AFTER = 1200, 600
 -- partner → { last, cut (the newest trade let go), trades = { { at, got =
--- { [itemID] = n }, money, gave = { [itemID] = n }, paid, svc, spell } } }
+-- { [itemID] = n }, money, gave = { [itemID] = n }, paid, svc, spell,
+-- presumed (completed without evidence) } } }
 S.sessions = {}
 
 local function copyCounts(t)
@@ -3971,7 +4008,8 @@ local function ownerOf(trades, i)
 end
 
 -- What each service of a partner's trades gathered: { [index of its
--- trade] = { money, items = { [itemID] = units } } }, by the rule above.
+-- trade] = { money, items = { [itemID] = units }, paid = a trade after
+-- it brought money, its completion not presumed } }, by the rule above.
 function S.Gather(p)
 	local trades = p.trades
 	local left = {}
@@ -4010,6 +4048,7 @@ function S.Gather(p)
 		local o = j and out[j]
 		if o then
 			o.money = o.money + x.money - x.paid
+			if i > j and not x.presumed and x.money > x.paid then o.paid = true end
 			for id, n in pairs(left[i]) do
 				if n > 0 then o.items[id] = (o.items[id] or 0) + n end
 			end
@@ -4063,7 +4102,9 @@ end
 -- The services of a partner's trades worked out again and written in
 -- place. `fresh`: the id of the one just logged (not an update). A service
 -- taken off the log stays off; one whose earlier trades already left the
--- memory is kept as it is. Returns how many were updated.
+-- memory is kept as it is. A service logged as presumed that a payment
+-- after it reached (money seen to arrive, or the game's message) is
+-- confirmed: the client paid for it. Returns how many were updated.
 function S.SettlePartner(partner, now, fresh)
 	local p = partner and S.sessions[partner]
 	if not p then return 0 end
@@ -4078,7 +4119,12 @@ function S.SettlePartner(partner, now, fresh)
 		local e = byId[s.svc]
 		if e and not (p.cut and s.at - S.BEFORE <= p.cut) then
 			local x = S.Service(s.spell, e.e, o.money, o.items, e.at)
-			if S.Apply(e, x, e.id ~= fresh and now or nil) and e.id ~= fresh then n = n + 1 end
+			local changed = S.Apply(e, x, e.id ~= fresh and now or nil)
+			if e.presumed and o.paid then
+				e.presumed, e.u = nil, now
+				changed = true
+			end
+			if changed and e.id ~= fresh then n = n + 1 end
 		end
 	end
 	return n
@@ -4090,6 +4136,9 @@ end
 -- are worked out again: a trade with the materials before, the payment
 -- after. The row of the player served (the enchant's, else the trade's)
 -- is marked «servizio fatto» and stays until it expires or is taken away.
+-- `how`: "message" (the game said it), "money" (the gold moved as the
+-- window showed), "accepts" (both accepts, no evidence: the service is
+-- logged with `presumed = true`).
 function S.Complete(t, how)
 	if t.done then return nil end
 	t.done = true
@@ -4102,11 +4151,16 @@ function S.Complete(t, how)
 	local spell = t.cast or (named and named.spell) or nil
 	local ench = snap.ench
 	if not ench and t.cast and snap.item then ench = S.Recipe(t.cast) and S.Recipe(t.cast).name end
+	local presumed = how == "accepts" or nil
 	local x = S.NoteTrade(t.partner, snap, now)
+	if x then x.presumed = presumed end
 	local e
 	if ench then
 		local items, money = netOf(snap)
-		e = S.Log(S.Service(spell, ench, money, items, now))
+		local s = S.Service(spell, ench, money, items, now)
+		s.presumed = presumed
+		e = S.Log(s)
+		t.entry = e
 		if x and e then x.svc, x.spell = e.id, spell end
 	end
 	local updated = x and S.SettlePartner(t.partner, now, e and e.id) or 0
@@ -4133,12 +4187,13 @@ function S.Complete(t, how)
 end
 
 -- ------------------------------------------- correcting a logged service
--- A right click on a service (the terminal's «I tuoi servizi»): «I
--- materiali erano del cliente» sets the client's materials (no own
--- materials: the tip is the money and the items' value; `fix`), «Togli dal
--- registro» takes it off the log and keeps its id in `servicesRemoved =
--- { [id] = time }` for REMOVED_KEEP seconds, so that the app takes it
--- away too. No figure is typed.
+-- A right click on a service (the terminal's «I tuoi servizi»):
+-- «Confermato», on a service logged as presumed, clears `presumed` (the
+-- player saw it go through); «I materiali erano del cliente» sets the
+-- client's materials (no own materials: the tip is the money and the
+-- items' value; `fix`), «Togli dal registro» takes it off the log and
+-- keeps its id in `servicesRemoved = { [id] = time }` for REMOVED_KEEP
+-- seconds, so that the app takes it away too. No figure is typed.
 S.REMOVED_KEEP = 30 * 86400
 
 -- The ids taken off the log older than REMOVED_KEEP go (the table with
@@ -4166,6 +4221,24 @@ function S.FixService(e, now)
 			S.EnsureIds(list, c.servicesRemoved)
 			clientMats(e)
 			e.fix = true
+			e.u = now or ns.Now()
+			S.Refresh()
+			return true
+		end
+	end
+	return false
+end
+
+-- «Confermato»: the service `e` of the log, logged as presumed, went
+-- through; it counts as any other from now on (`u` the time).
+function S.ConfirmService(e, now)
+	if type(e) ~= "table" or not e.presumed then return false end
+	local c = charRecord()
+	local list = c and type(c.services) == "table" and c.services or {}
+	for _, x in ipairs(list) do
+		if x == e then
+			S.EnsureIds(list, c.servicesRemoved)
+			e.presumed = nil
 			e.u = now or ns.Now()
 			S.Refresh()
 			return true
@@ -4206,23 +4279,78 @@ function S.OpenServiceMenu(e, anchor)
 	return f
 end
 
+-- How long a trade both accepted waits, once its window closed, for the
+-- money to move (PLAYER_MONEY) or the game's message, in seconds; the
+-- trades left out for want of the money, this session (the self-test's
+-- note).
+S.SETTLE, S.unconfirmed = 3, 0
+
+-- What a trade moves into the player's gold, as its window showed it: the
+-- other player's money less the player's (below 0: the player paid).
+local function due(t)
+	local snap = t.snap or {}
+	return (tonumber(snap.got) or 0) - (tonumber(snap.gave) or 0)
+end
+
+-- A trade both accepted whose window closed without the game's word yet
+-- (S.closed.wait): the evidence decides. Money due either way: completed
+-- once the player's gold moved by exactly that much from before the trade
+-- ("money"); when the wait is over (`final`) without it, nothing is
+-- logged (S.unconfirmed). No money moved (the materials, the enchant), or
+-- no gold read before it: no evidence; when the wait is over, completed
+-- as presumed ("accepts"). A failure the game said meanwhile logs nothing.
+-- Not verified on the client: the order of PLAYER_MONEY, TRADE_CLOSED and
+-- the game's message. Returns true once decided.
+function S.Settle(t, final)
+	local c = S.closed
+	if not (c and c.t == t and c.wait) then return false end
+	if t.done or c.failed then
+		c.wait = nil
+		return true
+	end
+	local d = due(t)
+	if d ~= 0 and t.gold then
+		local now = goldNow()
+		if now and now - t.gold == d then
+			c.wait = nil
+			S.Complete(t, "money")
+			return true
+		end
+		if not final then return false end
+		c.wait = nil
+		S.unconfirmed = S.unconfirmed + 1
+		return true
+	end
+	if not final then return false end
+	c.wait = nil
+	S.Complete(t, "accepts")
+	return true
+end
+
+-- The player's gold changed (PLAYER_MONEY): a closed trade waiting for its
+-- money is settled.
+function S.OnMoney()
+	local c = S.closed
+	if c and c.wait then S.Settle(c.t) end
+end
+
 function S.OnTradeClosed()
 	local t = S.trade
 	S.trade = nil
 	if S.tradeFrame then S.tradeFrame:Hide() end
 	if not t or t.done then return end
-	local both = t.accept[1] == 1 and t.accept[2] == 1
+	local both = bothAccepted(t)
 	-- (A message that the trade failed may come before the window closes.)
-	S.closed = { t = t, at = ns.Now(), failed = t.failed }
-	if both then
-		-- Not verified on the client: both accepts at 1, then TRADE_CLOSED,
-		-- count as a completed trade a moment later, unless the game's own
-		-- message has said it already (or said that it failed).
-		local function decide()
-			local c = S.closed
-			if c and c.t == t and not c.failed then S.Complete(t, "accepts") end
-		end
-		if C_Timer and C_Timer.After then C_Timer.After(1, function() ns.Safe(decide) end) else decide() end
+	S.closed = { t = t, at = ns.Now(), failed = t.failed, wait = both or nil }
+	if not both then return end
+	-- Both accepts at 1, then TRADE_CLOSED: the money decides (the gold may
+	-- have moved already), else the end of the wait, unless the game's own
+	-- message says it first (complete, or failed).
+	if S.Settle(t) then return end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(S.SETTLE, function() ns.Safe(S.Settle, t, true) end)
+	else
+		S.Settle(t, true)
 	end
 end
 
@@ -4236,7 +4364,18 @@ function S.OnInfo(kind, msg)
 		for _ in pairs(S.infoNames) do n = n + 1 end
 		if n < 8 then S.infoNames[name] = true end
 	end
-	if not what or t.done then return what end
+	if not what then return what end
+	if t.done then
+		-- The game's word after the wait logged it as presumed: confirmed,
+		-- or taken off the log (a failure said late).
+		local e = type(t.entry) == "table" and t.entry.presumed and t.entry or nil
+		if e and what == "complete" then
+			if S.ConfirmService(e) then S.completion = "message" end
+		elseif e and S.closed and S.closed.t == t then
+			S.RemoveService(e)
+		end
+		return what
+	end
 	if what == "complete" then
 		S.Complete(t, "message")
 	elseif S.closed and S.closed.t == t then
@@ -4308,7 +4447,8 @@ end
 
 -- The self-test's technical note: what this session read and counted,
 -- the channels by the game's zone channel id («2=Trade»), the trade's
--- message names.
+-- message names, the trades left out because their money was not seen
+-- (when any).
 function S.Status()
 	local names = {}
 	for name in pairs(S.infoNames) do names[#names + 1] = name end
@@ -4325,6 +4465,7 @@ function S.Status()
 		S.seen, S.Count(), S.skipped, S.skipWhy and (" (" .. tostring(S.skipWhy) .. ")") or "", S.secret, #S.Known(),
 		floor(S.listened / 60), c.k, c.x, c.g, c.u, #ids > 0 and table.concat(ids, ", ") or "none",
 		#S.Services(), median and (", median tip " .. ns.Coins(median)) or "", S.completion and ("read from " .. S.completion) or "not seen yet", #names > 0 and table.concat(names, ", ") or "none")
+		.. (S.unconfirmed > 0 and string.format("; trades left out (money not seen) %d", S.unconfirmed) or "")
 end
 
 -- The second note: the requests' path this session (the whispers the game
@@ -4369,6 +4510,7 @@ for _, event in ipairs({ "TRADE_UPDATE", "TRADE_TARGET_ITEM_CHANGED", "TRADE_PLA
 end
 ns.On("TRADE_ACCEPT_UPDATE", function(_, player, target) S.OnTradeAccept(player, target) end)
 ns.On("TRADE_CLOSED", function() S.OnTradeClosed() end)
+ns.On("PLAYER_MONEY", function() S.OnMoney() end)
 ns.On("UI_INFO_MESSAGE", function(_, kind, msg) S.OnInfo(kind, msg) end)
 ns.On("UI_ERROR_MESSAGE", function(_, kind, msg) S.OnInfo(kind, msg) end)
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID) S.OnCast(unit, spellID) end)

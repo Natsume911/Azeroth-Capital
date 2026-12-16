@@ -1778,41 +1778,60 @@ function T.WeekLines(w)
 end
 
 -- «I tuoi servizi»: the last ones, when, the enchant, what came in and the
--- tip (the items given as a tip included). A right click corrects one or
--- takes it off the log (Services.lua's menu). `s`: S.ServiceSummary.
+-- tip (the items given as a tip included); one logged as presumed is
+-- marked «da confermare». A right click confirms one, corrects it or takes
+-- it off the log (Services.lua's menu). `s`: S.ServiceSummary.
 function T.ServiceLogLines(s)
 	local S = ns.Services
 	local lines = {}
 	for _, e in ipairs(s.last) do
 		local name = S.Readable(e.e or "?")
 		local tip = tonumber(e.t) and (" · " .. ns.T("mancia ", "tip ") .. ns.Signed(e.t)) or ""
-		lines[#lines + 1] = { S.Ago(e.at) .. " · " .. S.ShortName(name), ns.Coins(tonumber(e.m) or 0) .. tip, nil,
-			{ name, S.Ago(e.at), S.ServiceLine(e), ns.T("Clic destro: «I materiali erano del cliente» o «Togli dal registro».",
-				"Right click: «The materials were the client's» or «Remove from the log».") },
+		local lead = S.Ago(e.at) .. " · "
+		local hover = { name, S.Ago(e.at), S.ServiceLine(e) }
+		if e.presumed then
+			lead = lead .. ORANGE .. ns.T("da confermare", "to confirm") .. "|r · "
+			hover[#hover + 1] = ns.T("Da confermare: entrambi avete accettato, ma lo scambio non ha mosso denaro e il gioco non ha detto che si è concluso. Non conta nei totali finché non lo confermi.",
+				"To confirm: you both accepted, but the trade moved no money and the game did not say it completed. It counts in no total until you confirm it.")
+			hover[#hover + 1] = ns.T("Clic destro: «Confermato», «I materiali erano del cliente» o «Togli dal registro».",
+				"Right click: «Confirmed», «The materials were the client's» or «Remove from the log».")
+		else
+			hover[#hover + 1] = ns.T("Clic destro: «I materiali erano del cliente» o «Togli dal registro».",
+				"Right click: «The materials were the client's» or «Remove from the log».")
+		end
+		lines[#lines + 1] = { lead .. S.ShortName(name), ns.Coins(tonumber(e.m) or 0) .. tip, nil, hover,
 			nil, function(b) S.OpenServiceMenu(e, b) end }
 	end
 	return lines
 end
 
--- The summary line: «Servizi: 2 questa settimana, 12 in tutto · ricevuti
--- 24g · mancia mediana +50s» (the median from three services, S.TipMedian:
--- the reply's rule), and its tooltip.
+-- The summary line: «Servizi: 2 questa settimana, 12 in tutto (+ 2 da
+-- confermare) · ricevuti 24g · mancia mediana +50s» (the median from three
+-- services, S.TipMedian: the reply's rule), and its tooltip. The figures
+-- count the confirmed services; the presumed ones are said apart.
 function T.ServiceSummaryText(s)
 	local median = s.median and string.format(ns.T("mancia mediana %s", "median tip %s"), ns.Signed(s.median)) or ns.T("mancia mediana: da 3 servizi", "median tip: from 3 services")
-	return string.format(ns.T("Servizi: %d questa settimana, %d in tutto · ricevuti %s · %s", "Services: %d this week, %d in all · received %s · %s"), s.week, s.n, ns.Coins(s.m), median)
+	local pending = (tonumber(s.p) or 0) > 0 and string.format(ns.T(" (+ %d da confermare)", " (+ %d to confirm)"), s.p) or ""
+	return string.format(ns.T("Servizi: %d questa settimana, %d in tutto%s · ricevuti %s · %s", "Services: %d this week, %d in all%s · received %s · %s"), s.week, s.n, pending, ns.Coins(s.m), median)
 end
 function T.ServiceSummaryTip(s)
 	local tvn = tonumber(s.tvn) or 0
 	local items = (tvn == 1 and string.format(ns.T("Mancia in oggetti: %s (1 servizio).", "Tip in items: %s (1 service)."), ns.Coins(s.tv)))
 		or (tvn > 1 and string.format(ns.T("Mancia in oggetti: %s (%d servizi).", "Tip in items: %s (%d services)."), ns.Coins(s.tv), tvn)) or nil
-	return { ns.T("I tuoi servizi", "Your services"),
+	local out = { ns.T("I tuoi servizi", "Your services"),
 		string.format(ns.T("Questa settimana: %d, ricevuti %s.", "This week: %d, received %s."), s.week, ns.Coins(s.weekM)),
 		string.format(ns.T("In tutto: %d, ricevuti %s.", "In all: %d, received %s."), s.n, ns.Coins(s.m)),
 		items or ns.T("Mancia in oggetti: nessuna.", "Tip in items: none."),
 		ns.T("Mancia mediana: metà delle tue mance sta sopra, metà sotto. Dai 3 servizi, quando è sopra zero, la risposta la dice «mancia (di solito …)».",
 			"Median tip: half your tips are above it, half below. From 3 services, when it is above zero, the reply says «tip (usually …)»."),
-		ns.T("Un servizio si registra da solo: uno scambio concluso con l'incantamento sull'oggetto, con gli scambi con lo stesso giocatore dei 20 minuti prima (i materiali) e dei 10 dopo (il pagamento, anche un oggetto). Mai il nome dell'altro giocatore.",
-			"A service is logged by itself: a trade completed with the enchant on the item, with the trades with the same player of the 20 minutes before (the materials) and the 10 after (the payment, an item too). Never the other player's name.") }
+		ns.T("Un servizio si registra da solo: uno scambio concluso con l'incantamento sull'oggetto, con gli scambi con lo stesso giocatore dei 20 minuti prima (i materiali) e dei 10 dopo (il pagamento, anche un oggetto). Concluso: il messaggio del gioco, o il denaro visto arrivare. Mai il nome dell'altro giocatore.",
+			"A service is logged by itself: a trade completed with the enchant on the item, with the trades with the same player of the 20 minutes before (the materials) and the 10 after (the payment, an item too). Completed: the game's message, or the money seen to arrive. Never the other player's name.") }
+	local p = tonumber(s.p) or 0
+	if p > 0 then
+		table.insert(out, 4, string.format(ns.T("Da confermare: %d (ricevuti %s), fuori da queste cifre: scambi accettati da entrambi che non hanno mosso denaro, senza il messaggio del gioco. Clic destro su uno: «Confermato».",
+			"To confirm: %d (received %s), left out of these figures: trades you both accepted that moved no money, without the game's message. Right click on one: «Confirmed»."), p, ns.Coins(tonumber(s.pm) or 0)))
+	end
+	return out
 end
 
 local function buildServices(p)
