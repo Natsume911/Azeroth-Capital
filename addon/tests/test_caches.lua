@@ -517,7 +517,7 @@ do
 			end
 		end
 		if units <= 0 then return nil end
-		return { units = units, unit = math.floor(cost / units + 0.5), total = math.floor(cost + 0.5), held = held }
+		return { units = units, unit = math.floor(cost / units + 0.5), total = math.floor(cost + 0.5), held = held, made = 0 }
 	end
 	local log = Q.Log().log
 	for k = 1, 40 do

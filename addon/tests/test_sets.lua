@@ -282,14 +282,14 @@ do
 	G.Ask = function(id) if id == W.FIREBLOOM then return 1369 end return ask(id) end
 	local p = ns.Paid(W.FIREBLOOM)
 	check(p and p.units == 100 and p.unit == 1400, "the app's price paid for the units held")
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una · oggi ne ricavi 13s 1c: -99s in tutto", "the line: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una · pareggio 14s 74c · oggi ne ricavi 13s 1c: -99s in tutto", "the line: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	ns.SetLanguage("en")
-	check(ns.PaidLine(W.FIREBLOOM) == "Paid 14s each · today they net 13s 1c: -99s in all", "in English: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Paid 14s each · break-even 14s 74c · today they net 13s 1c: -99s in all", "in English: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	ns.SetLanguage("it")
 	-- The tooltip: the verdict first, the price paid second.
 	local t = mock.newTooltip()
 	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
-	check(t.lines[1]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and t.lines[2] == "|cffaaaaaaPagate 14s l'una · oggi ne ricavi 13s 1c: -99s in tutto|r", "the tooltip: " .. table.concat(t.lines, " / "))
+	check(t.lines[1]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and t.lines[2] == "|cffaaaaaaPagate 14s l'una · pareggio 14s 74c · oggi ne ricavi 13s 1c: -99s in tutto|r", "the tooltip: " .. table.concat(t.lines, " / "))
 	-- Bought since the export, by the addon (20 more, on their way by
 	-- mail): the newest units first (FIFO sells the oldest first), the
 	-- app's lots for the rest.
@@ -297,16 +297,16 @@ do
 	Q.Record(W.FIREBLOOM, 20, 20000)
 	p = ns.Paid(W.FIREBLOOM)
 	check(p.units == 120 and p.unit == math.floor((20 * 1000 + 100 * 1400) / 120 + 0.5), "20 bought at 10s since, the app's 100 at 14s: " .. p.unit)
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 13s 33c l'una · oggi ne ricavi 13s 1c: -38s 40c in tutto", "and the line follows: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 13s 33c l'una · pareggio 14s 4c · oggi ne ricavi 13s 1c: -38s 40c in tutto", "and the line follows: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	-- More held than any purchase explains: the line says how many it is for.
 	ns.db.purchases.log = {}
 	C_Item.GetItemCount = function(id) if id == W.FIREBLOOM then return 150 end return 0 end
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · oggi ne ricavi 13s 1c: -99s in tutto", "part of them: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · pareggio 14s 74c · oggi ne ricavi 13s 1c: -99s in tutto", "part of them: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	-- A gain says so; no price today, the price paid alone.
 	G.Ask = function(id) if id == W.FIREBLOOM then return 2000 end return ask(id) end
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · oggi ne ricavi 19s: +5g in tutto", "a gain: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · pareggio 14s 74c · oggi ne ricavi 19s: +5g in tutto", "a gain: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	G.Ask, G.VendorPrice = function() return nil end, function() return nil end
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150)", "nothing to sell at today: the price paid alone: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · pareggio 14s 74c", "nothing to sell at today: the price paid alone: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	G.Ask, G.VendorPrice = ask, vendor
 	-- Never bought: nothing said.
 	AzerothCapitalAppData.paid = {}
@@ -314,6 +314,56 @@ do
 	t = mock.newTooltip()
 	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
 	check(not (t.lines[2] or ""):find("Pagate", 1, true), "and none in the tooltip")
+end
+
+-- The break-even of what the player crafted: what its reagents cost when it
+-- was made, carried on from one craft to the next (ore, bars, the piece),
+-- and kept however the market moves since.
+do
+	local G, Q = ns.Guard, ns.Queue
+	local ORE, BAR, PIECE, HERB, VIAL, ELIXIR = 990501, 990502, 990503, 990504, 990505, 990506
+	ns.db.schematics[990601] = { name = "Smelt Demo Bar", prof = "Mining", out = BAR, min = 1, max = 1, r = { { ORE, 2 } } }
+	ns.db.schematics[990602] = { name = "Demo Piece", prof = "Blacksmithing", out = PIECE, min = 1, max = 1, r = { { BAR, 3 } } }
+	ns.db.schematics[990603] = { name = "Demo Elixir", prof = "Alchemy", out = ELIXIR, min = 1, max = 1, r = { { HERB, 1 } } }
+	ns.db.purchases.log = {}
+	ns.db.produced = {}
+	AzerothCapitalAppData.paid = {}
+	local counts = {}
+	C_Item.GetItemCount = function(id) return counts[id] or 0 end
+	-- 6 ore bought at 2s each; three bars smelted, then one piece.
+	mock.now = mock.now + 60
+	Q.Record(ORE, 6, 1200)
+	counts[ORE] = 6
+	for _ = 1, 3 do ns.CraftQueue.Produced(990601) counts[ORE] = counts[ORE] - 2 counts[BAR] = (counts[BAR] or 0) + 1 end
+	local bar = ns.Paid(BAR)
+	check(bar and bar.units == 3 and bar.unit == 400 and bar.made == 3, "a bar cost its two ores: 4s: " .. tostring(bar and bar.unit))
+	mock.now = mock.now + 300
+	ns.CraftQueue.Produced(990602)
+	counts[BAR], counts[PIECE] = 0, 1
+	local piece = ns.Paid(PIECE)
+	check(piece and piece.unit == 1200, "the piece cost its three bars, which cost their ore: 12s: " .. tostring(piece and piece.unit))
+	local even = ns.BreakEven(PIECE)
+	check(even == math.ceil(1200 / 0.95), "its break-even at auction: what it cost plus the house's 5 %: " .. tostring(even))
+	check(ns.PaidLine(PIECE):find("Costate 12s l'una in materiali · pareggio 12s 64c", 1, true) == 1, "the tooltip's line: " .. tostring(ns.PaidLine(PIECE)))
+	-- Ore at 9s now: what the piece cost stays what it cost.
+	Q.Record(ORE, 1, 900)
+	check(ns.BreakEven(PIECE) == even, "the market rose since: the break-even stays")
+	-- Gathered herbs (no price paid, no merchant): the elixir has no cost to say.
+	counts[HERB], counts[ELIXIR] = 0, 1
+	ns.CraftQueue.Produced(990603)
+	check(ns.Paid(ELIXIR) == nil and ns.PaidLine(ELIXIR) == nil, "made of gathered herbs: no cost known, nothing said")
+	-- The seller's guard, without the app's floor: under the break-even it
+	-- warns; above it, the hover says where the break-even is.
+	local a = G.Evaluate(PIECE, 1100, 1, {})
+	local warned = false
+	for _, l in ipairs(a and a.lines or {}) do if l.text:find("Sotto il tuo minimo", 1, true) then warned = true end end
+	check(a and a.floor == even and a.level == "warn" and warned, "posted under what it cost: the guard warns, a loss below it: " .. tostring(a and a.lines[1] and a.lines[1].text))
+	a = G.Evaluate(PIECE, 2000, 1, {})
+	local said = false
+	for _, l in ipairs(a and a.lines or {}) do if l.text:find("Pareggio: 12s 64c", 1, true) then said = true end end
+	check(said, "above it: the break-even said on hover")
+	ns.db.produced = {}
+	ns.db.purchases.log = {}
 end
 
 ah:Hide()

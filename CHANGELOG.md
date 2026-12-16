@@ -5,6 +5,9 @@ The addon's section is also its release notes on CurseForge.
 
 ## Unreleased
 
+### Added
+- **The least price that does not lose money, remembered.** The addon now remembers what each thing you craft cost you in materials, when you made it: each reagent at what you paid for it at auction, one you crafted yourself at its own cost (ore to bars to the piece), one of a merchant at the merchant's price, one gathered at nothing. The item's tooltip says it with the **break-even** at auction, that cost plus the house's cut: *Cost 12s each in materials · break-even 12s 64c* (for what you bought: *Paid 14s each · break-even 14s 74c*). What it cost stays what it cost: if the materials are worth 9 times more tomorrow, your break-even does not move. When you post, the seller's guard warns below it, also without the app.
+
 ### Fixed
 - **When the game blocks an action, the addon stops what it was doing.** An errand at work stops and no longer runs by itself; with the auction house or a profession window open, the addon stops writing in the game's windows (prices, quantities, searches, the recipe picked). The news says what was turned off and where to turn it back on: the new Advanced switch *Scrivi nelle finestre del gioco* / *Write in the game's windows*. Off, the addon still says the price and the quantity, and the Next step key says the step instead of doing it. After a block, `/ac feedback` also says how to record the game's own log of the cause (`/console taintLog 2`).
 - **An errand never stops in silence.** When the mail or bank errand stops running by itself after a run that did not work, the news says which and why. The bank errand also waits about two seconds for the bags to show a move before calling it failed: a slow update no longer turns it off.

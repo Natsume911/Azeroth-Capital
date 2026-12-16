@@ -162,24 +162,65 @@ local function linesByItem()
 end
 local NO_LINES = {}
 
+-- What this character crafted, by the item made: each batch of the record
+-- of crafts (Crafting.lua C.Produced) whose reagents' cost was known when
+-- it was made ({ at, units, cost, c }). Kept under the stamp as the
+-- purchases are.
+local function madeByItem()
+	local out = {}
+	local log = ns.db and type(ns.db.produced) == "table" and ns.db.produced or {}
+	local schematics = ns.db and type(ns.db.schematics) == "table" and ns.db.schematics or {}
+	for _, e in ipairs(log) do
+		local s = type(e) == "table" and schematics[e.s]
+		local out_ = type(s) == "table" and tonumber(s.out)
+		local x, n = type(e) == "table" and tonumber(e.x) or 0, type(e) == "table" and tonumber(e.n) or 0
+		if out_ and x > 0 and n > 0 then
+			local per = tonumber(e.y) or ((math.max(1, tonumber(s.min) or 1) + math.max(1, tonumber(s.max) or tonumber(s.min) or 1)) / 2)
+			local list = out[out_]
+			if not list then list = {} out[out_] = list end
+			list[#list + 1] = { at = tonumber(e.at) or 0, units = math.max(1, math.floor(n * per + 0.5)), cost = x, c = e.c }
+		end
+	end
+	return out
+end
+
+-- What the units held cost this character: what it paid at auction (and
+-- what the addon bought from a merchant), and what the reagents of what it
+-- crafted cost it when it made them (a reagent it crafted itself carries
+-- its own cost on: ore to bars to the piece). The newest lots first, up to
+-- the units held; then the app's figure. { units, unit, total, held, made
+-- (units of them crafted) } or nil.
 function ns.Paid(itemID, held)
 	if not itemID then return nil end
 	held = held or (ns.Sets and ns.Sets.Holdings()(itemID)) or ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
 	if held <= 0 then return nil end
 	local d = appData()
 	local basis = d and (tonumber(d.basis) or tonumber(d.generated)) or 0
-	local units, cost = 0, 0
+	local units, cost, made = 0, 0, 0
 	local index = ns.Memo and ns.Memo("market:paid", linesByItem) or linesByItem()
 	local log, lines = index.log, index.lines[itemID] or NO_LINES
 	local guid = UnitGUID and UnitGUID("player")
+	local lots = {}
 	for x = #lines, 1, -1 do
-		if units >= held then break end
 		local e = log[lines[x]]
 		local n, spent = type(e) == "table" and tonumber(e.n) or 0, type(e) == "table" and tonumber(e.s) or 0
 		if n > 0 and spent > 0 and e.i == itemID and (tonumber(e.at) or 0) > basis and (not e.c or not guid or e.c == guid) then
-			local take = math.min(n, held - units)
-			units, cost = units + take, cost + take * spent / n
+			lots[#lots + 1] = { at = tonumber(e.at) or 0, n = n, cost = spent, k = #lots }
 		end
+	end
+	local madeIndex = ns.Memo and ns.Memo("market:made", madeByItem) or madeByItem()
+	for _, m in ipairs(madeIndex[itemID] or NO_LINES) do
+		if m.at > basis and (not m.c or not guid or m.c == guid) then
+			lots[#lots + 1] = { at = m.at, n = m.units, cost = m.cost, made = true, k = #lots }
+		end
+	end
+	-- Newest first (a purchase and a craft at the same moment: the record's order).
+	table.sort(lots, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.k < b.k end)
+	for _, l in ipairs(lots) do
+		if units >= held then break end
+		local take = math.min(l.n, held - units)
+		units, cost = units + take, cost + take * l.cost / l.n
+		if l.made then made = made + take end
 	end
 	local p = d and type(d.paid) == "table" and d.paid[itemID]
 	if units < held and type(p) == "table" and positiveNumber(tonumber(p.c)) and positiveNumber(tonumber(p.n)) then
@@ -187,7 +228,19 @@ function ns.Paid(itemID, held)
 		units, cost = units + take, cost + take * p.c
 	end
 	if units <= 0 then return nil end
-	return { units = units, unit = math.floor(cost / units + 0.5), total = math.floor(cost + 0.5), held = held }
+	return { units = units, unit = math.floor(cost / units + 0.5), total = math.floor(cost + 0.5), held = held, made = made }
+end
+
+-- The least price a unit can be sold at auction for without a loss: what
+-- it cost (ns.Paid) once the house's cut is taken from the sale (5 %, 15 %
+-- at Blackwater); the deposit, lost only when it does not sell, apart.
+-- What it cost stays what it cost: a market that rose since does not move
+-- it. nil when the cost is not known. Also ns.Paid's answer.
+function ns.BreakEven(itemID, held)
+	local p = ns.Paid(itemID, held)
+	if not p then return nil end
+	local cut = (ns.Guard and ns.Guard.Cut and ns.Guard.Cut()) or 0.05
+	return math.ceil(p.unit / (1 - cut)), p
 end
 
 -- What the units held were bought for beside what one nets today, by the
@@ -204,7 +257,12 @@ function ns.PaidLine(itemID, held)
 	local net = v and v.outlet ~= "unknown" and v.revenue or nil
 	if net and net <= 0 and not positiveNumber(v.merchant) then net = nil end
 	local part = p.units < p.held and string.format(ns.T(" (%d di %d)", " (%d of %d)"), p.units, p.held) or ""
-	local text = string.format(ns.T("Pagate %s l'una%s", "Paid %s each%s"), ns.Coins(p.unit), part)
+	local text = (p.made or 0) >= p.units
+		and string.format(ns.T("Costate %s l'una in materiali%s", "Cost %s each in materials%s"), ns.Coins(p.unit), part)
+		or string.format(ns.T("Pagate %s l'una%s", "Paid %s each%s"), ns.Coins(p.unit), part)
+	-- The least price that covers it, after the house's cut.
+	local even = ns.BreakEven(itemID, held)
+	if even and even > 0 then text = text .. string.format(ns.T(" · pareggio %s", " · break-even %s"), ns.Coins(even)) end
 	if not net then return text end
 	local diff = (net - p.unit) * p.units
 	local signed = (diff > 0 and "+" or (diff < 0 and "-" or "")) .. ns.Coins(diff)

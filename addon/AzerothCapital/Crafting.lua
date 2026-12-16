@@ -75,6 +75,25 @@ end
 -- batch (`t` = when it began, never changed, so the app updates the same
 -- entry as the batch grows); kept three weeks.
 local PRODUCED_MAX, PRODUCED_DAYS = 1000, 21
+
+-- What one craft of `spell` cost the player in reagents: each reagent at
+-- what was paid for it (ns.Paid on the units used: bought at auction, or
+-- crafted by the player at its own cost), else at a merchant's price; one
+-- of no known price (gathered, looted) counts as nothing. 0 when nothing
+-- is known.
+function C.CraftCostPaid(spell)
+	local s = ns.db and type(ns.db.schematics) == "table" and ns.db.schematics[spell]
+	if not (type(s) == "table" and type(s.r) == "table") then return 0 end
+	local total = 0
+	for _, r in ipairs(s.r) do
+		local item, n = r[1], math.max(1, tonumber(r[2]) or 1)
+		local p = ns.Paid and ns.Paid(item, n)
+		local unit = (p and p.units >= n and p.unit) or (ns.VendorBuyPrice and ns.VendorBuyPrice(item))
+		if tonumber(unit) then total = total + unit * n end
+	end
+	return math.floor(total + 0.5)
+end
+
 function C.Produced(spell)
 	local db = ns.db
 	if not (db and spell and type(db.schematics) == "table" and db.schematics[spell]) then return end
@@ -82,8 +101,13 @@ function C.Produced(spell)
 	local log, now = db.produced, ns.Now()
 	local guid = UnitGUID and UnitGUID("player")
 	local last = log[#log]
+	-- What the craft cost in reagents (`x`, the batch's total), so that what
+	-- it made has a price to break even at (Market.lua ns.BreakEven).
+	local cost = C.CraftCostPaid(spell)
 	if type(last) == "table" and last.s == spell and last.c == guid and now - (tonumber(last.at) or 0) < 120 then
 		last.n, last.at = (tonumber(last.n) or 0) + 1, now
+		if cost > 0 then last.x = (tonumber(last.x) or 0) + cost end
+		if ns.Touch then ns.Touch() end
 		if ns.Play then ns.Play.Count("crafts") end
 		return
 	end
@@ -92,7 +116,8 @@ function C.Produced(spell)
 	for _, l in ipairs((ns.Lists and ns.Lists().crafts) or {}) do
 		if l.spell == spell and tonumber(l.k) then k = tonumber(l.k) end
 	end
-	log[#log + 1] = { t = now, at = now, c = guid, s = spell, n = 1, k = k }
+	log[#log + 1] = { t = now, at = now, c = guid, s = spell, n = 1, k = k, x = cost > 0 and cost or nil }
+	if ns.Touch then ns.Touch() end
 	if ns.Play then ns.Play.Count("crafts") end
 	local oldest = now - PRODUCED_DAYS * 86400
 	if #log > PRODUCED_MAX or (tonumber(log[1].at) or 0) < oldest then

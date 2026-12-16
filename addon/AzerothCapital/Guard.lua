@@ -744,12 +744,24 @@ function G.Evaluate(itemID, price, qty, o)
 			if l.i == itemID and tonumber(l.min) then floor = tonumber(l.min) end
 		end
 	end
+	-- Without the plan's floor: what the units cost the player, after the
+	-- house's cut (Market.lua ns.BreakEven), however the market moved since.
+	local even
+	if not floor and not variant and ns.BreakEven then
+		even = ns.BreakEven(itemID)
+		floor = even
+	end
 	local a = G.Assess({
 		price = price, qty = qty, book = book, mv = not variant and not book and value or nil,
 		vendor = G.VendorPrice(itemID), cut = G.Cut(), deposit = o.deposit, hours = HOURS[tonumber(o.duration) or 3],
 		sold = sold, floor = floor, duration = not variant and G.Duration(itemID, qty, price, book) or nil,
 	})
-	if a then a.source, a.item = source or "none", itemID end
+	if a then
+		a.source, a.item = source or "none", itemID
+		if even and a.price >= even then
+			a.lines[#a.lines + 1] = { level = "none", text = string.format(T("Pareggio: %s, quanto ti è costato più la parte della casa.", "Break-even: %s, what it cost you plus the house's cut."), ns.Coins(even)) }
+		end
+	end
 	return a
 end
 
