@@ -130,13 +130,58 @@ end
 -- a tabard, a bag, ammunition, nothing at all.
 local NOT_GEAR = { [""] = true, INVTYPE_BODY = true, INVTYPE_TABARD = true, INVTYPE_BAG = true, INVTYPE_QUIVER = true, INVTYPE_AMMO = true, INVTYPE_NON_EQUIP_IGNORE = true }
 
+-- Gear of a disenchantable quality that the game never lets be
+-- disenchanted: its tooltip says so («Impossibile disincantare»). Known
+-- ones (the engine's NEVER_DISENCHANT, the same list): the Greater Magic
+-- Wand, an enchanter's own wand. The rest is learned from the client's own
+-- tooltip data (D.Never, D.Checked), kept in db.noDisenchant.
+D.NEVER = { [11288] = true }
+local NEVER_KEPT = 500
+
+function D.Never(itemID)
+	itemID = tonumber(itemID)
+	if not itemID then return false end
+	if D.NEVER[itemID] then return true end
+	local kept = ns.db and ns.db.noDisenchant
+	return type(kept) == "table" and kept[itemID] == true or false
+end
+
+function D.Learn(itemID)
+	itemID = tonumber(itemID)
+	if not (itemID and ns.db) or D.NEVER[itemID] then return end
+	if type(ns.db.noDisenchant) ~= "table" then ns.db.noDisenchant = {} end
+	local kept = ns.db.noDisenchant
+	if kept[itemID] then return end
+	local n = 0
+	for _ in pairs(kept) do n = n + 1 end
+	if n < NEVER_KEPT then kept[itemID] = true end
+	if ns.Touch then ns.Touch() end
+end
+
+-- Whether the game says an item cannot be disenchanted, from its tooltip
+-- data (C_TooltipInfo; asked of the few items a scan would offer, each
+-- time: a yes is kept for good).
+function D.Checked(itemID)
+	if D.Never(itemID) then return true end
+	local flagged = false
+	if C_TooltipInfo and type(C_TooltipInfo.GetItemByID) == "function" then
+		local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+		flagged = ok and D.Flagged(data) or false
+	end
+	if flagged then D.Learn(itemID) end
+	return flagged
+end
+
 -- An item that can be disenchanted, from what the client says of it:
 -- { quality, gear, level, yields, skill, band } (band: the key its
 -- observed results are kept under), or nil (white or grey, no armor or
--- weapon, worn nowhere, not loaded yet).
+-- weapon, worn nowhere, one the game never lets be disenchanted, not
+-- loaded yet).
 function D.Facts(itemID, link)
 	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 	if not (info and (link or itemID)) then return nil end
+	local id = tonumber(itemID) or (type(link) == "string" and tonumber(link:match("item:(%d+)")))
+	if id and D.Never(id) then return nil end
 	local _, _, quality, level, _, _, _, _, equipLoc, _, _, classID = info(link or itemID)
 	local gear = (classID == 2 and "weapon") or (classID == 4 and "armor") or nil
 	if not gear or NOT_GEAR[equipLoc or ""] then return nil end
@@ -317,8 +362,13 @@ end
 -- gets no advice; a bound one cannot go to the auction house.
 function D.Advice(itemID, link, data, state)
 	if state == "equipped" then return nil end
+	-- The tooltip says it cannot be: learned, never offered again.
+	if itemID and D.Flagged(data) then
+		D.Learn(itemID)
+		return nil
+	end
 	local facts = itemID and D.Facts(itemID, link)
-	if not facts or D.Flagged(data) then return nil end
+	if not facts then return nil end
 	local G = ns.Guard
 	if not (G and ns.CraftQueue) then return nil end
 	local bps = cutBps()
@@ -857,7 +907,9 @@ function D.WorkCandidates(market, scan, rank)
 				end
 				local expected, n = D.Counted(D.Value({ cut = bps, r = r }).de, D.Observed(facts, bps))
 				local max = D.Ceiling(expected, minProfit, discount)
-				if max and price <= max then
+				-- Before it is offered: the game's own word that it can be
+				-- disenchanted at all (asked only of the few that pay).
+				if max and price <= max and not D.Checked(id) then
 					local cap = D.Cap(yields, share)
 					if cap and cap > 0 then
 						out[#out + 1] = { i = id, max = max, sell = expected, cap = cap, flat = type(p[5]) == "table" and p[5] or {},

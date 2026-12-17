@@ -341,6 +341,18 @@ do
 	scan(ITEMS)
 	check(#deLines() == 0, "an item the client has not loaded is skipped")
 	C_Item.IsItemDataCachedByID = cachedByID
+	-- The game says it cannot be disenchanted (an enchanter's own wand):
+	-- never offered, and learned for the tooltips too.
+	ITEM_DISENCHANT_NOT_DISENCHANTABLE = "Cannot be disenchanted"
+	local tooltipInfo = C_TooltipInfo
+	C_TooltipInfo = { GetItemByID = function(id) return { lines = { { leftText = "Demo" }, id == HELM and { leftText = "Cannot be disenchanted" } or { leftText = "Disenchantable" } } } end }
+	mock.now = mock.now + 1
+	scan(ITEMS)
+	check(#deLines() == 0, "the game's word that it cannot be disenchanted: not offered")
+	check(ns.Disenchant.Never(HELM) and ns.Disenchant.Facts(HELM) == nil, "and remembered: no disenchant value for it anywhere")
+	C_TooltipInfo, ITEM_DISENCHANT_NOT_DISENCHANTABLE = tooltipInfo, nil
+	AzerothCapitalDB.noDisenchant = nil
+	check(ns.Disenchant.Facts(11288) == nil, "the Greater Magic Wand: never, known in advance")
 	mock.now = mock.now + 1
 	scan(ITEMS)
 	-- The results' sales unknown: not listed.

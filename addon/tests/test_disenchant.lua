@@ -185,6 +185,8 @@ do
 	local tt = mock.newTooltip(mock.link(HELM))
 	mock.tooltipHooks[1](tt, { id = HELM, lines = { { leftText = "Demo Scaled Helm" }, { leftText = "Cannot be disenchanted" } } })
 	check(not lineWith(tt, "Disincanto ~"), "flagged by the game: nothing")
+	check(ns.Disenchant.Never(HELM), "and learned: never offered to buy to disenchant")
+	AzerothCapitalDB.noDisenchant = nil
 	ITEM_DISENCHANT_NOT_DISENCHANTABLE = nil
 	-- The verdict alone (the first line of the tooltip).
 	local v = ns.Verdict(HELM, mock.link(HELM))

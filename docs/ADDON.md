@@ -203,6 +203,8 @@ The app works the figures out: the public recipe catalogue says which items teac
 
 On the tooltip of a piece of gear that can be disenchanted (a green, blue or epic armor or weapon), one line says what to do with it and the numbers it rests on, the better first. It is the one verdict for the piece: by one valuation, no second figure elsewhere in the tooltip.
 
+Gear the game never lets be disenchanted (its tooltip says *Cannot be disenchanted*, *Impossibile disincantare*), such as the Greater Magic Wand, gets no line and is never offered to buy to disenchant: the known ones are listed (`D.NEVER`, the engine's `NEVER_DISENCHANT`, the same list), and any other piece the client's own tooltip data marks that way is learned for good (`noDisenchant`). Before a piece joins the gear to buy to disenchant, the addon asks the client's tooltip data for it.
+
 | Left | Right |
 |---|---|
 | *Disenchant it* | for a character whose Enchanting is high enough: *Disenchant ~94s (estimate) · merchant 86s · auction ~82s 78c net* |
@@ -690,6 +692,7 @@ AzerothCapitalDB = {
     bands = { ["<quality>:<armor|weapon|any>:<band's top level|top>"] = { n = disenchants, r = { [itemID] = units that came out } }, … },
     log = { { at, i = itemID, q = quality, l = item level, b = band, r = { [itemID] = units } }, … },  -- the last 100
   },
+  noDisenchant = { [itemID] = true, … },  -- gear the game's tooltip says cannot be disenchanted; max 500
 }
 -- in each character (`characters[guid]`), created at the first session kept:
 farm = {

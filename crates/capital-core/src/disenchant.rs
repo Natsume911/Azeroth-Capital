@@ -270,10 +270,19 @@ pub fn required_skill(item_level: u32) -> u32 {
 /// a tabard, a bag, ammunition, nothing at all.
 const NOT_GEAR: [&str; 6] = ["", "INVTYPE_BODY", "INVTYPE_TABARD", "INVTYPE_BAG", "INVTYPE_QUIVER", "INVTYPE_AMMO"];
 
+/// Gear of a disenchantable quality that the game never lets be
+/// disenchanted (its tooltip says so): the Greater Magic Wand, an
+/// enchanter's own wand. The addon's `D.NEVER`, the same list; the addon
+/// also learns more from the client's tooltip data.
+pub const NEVER_DISENCHANT: [ItemId; 1] = [11288];
+
 /// An item that can be disenchanted: its quality, kind and item level.
 /// `None` for anything else (white or grey, no armor or weapon, worn
 /// nowhere, level unknown).
 pub fn gear_of(info: &ItemInfo) -> Option<(Quality, Gear, u32)> {
+    if NEVER_DISENCHANT.contains(&info.id) {
+        return None;
+    }
     let quality = info.quality.filter(|q| matches!(q, Quality::Uncommon | Quality::Rare | Quality::Epic))?;
     let gear = match info.class_name.as_deref().map(str::to_ascii_lowercase).as_deref() {
         Some("armor") => Gear::Armor,
@@ -876,6 +885,10 @@ mod tests {
         let mut herb = sword.clone();
         herb.class_name = Some("Tradeskill".into());
         assert_eq!(gear_of(&herb), None);
+        let mut wand = sword.clone();
+        wand.id = 11288;
+        wand.equip_slot = Some("INVTYPE_RANGEDRIGHT".into());
+        assert_eq!(gear_of(&wand), None, "the Greater Magic Wand: green gear the game never lets be disenchanted");
         let mut unknown = sword;
         unknown.item_level = None;
         assert_eq!(gear_of(&unknown), None);
