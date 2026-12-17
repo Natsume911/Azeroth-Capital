@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "capital-cli"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "capital-core",
  "capital-engine",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "capital-core"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "capital-desktop"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "capital-ffi",
  "serde",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "capital-engine"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "capital-core",
  "capital-gamefiles",
@@ -260,7 +260,7 @@ dependencies = [
 
 [[package]]
 name = "capital-ffi"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "capital-core",
  "capital-engine",
@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "capital-gamefiles"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "flate2",
  "tempfile",
@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "capital-savedvars"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "capital-core",
  "serde",
@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "capital-sources"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "capital-core",
  "serde",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "capital-store"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "capital-core",
  "capital-savedvars",
