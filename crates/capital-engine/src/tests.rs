@@ -1833,6 +1833,12 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let want = c.get("expect").and_then(|v| v.as_table()).unwrap();
         assert_eq!((Some(u.buy_unit), Some(u.net_unit), Some(u.profit_unit)), (int(want, "buy_unit"), int(want, "net_unit"), int(want, "profit_unit")), "{c:?}");
     }
+    // One trip to a merchant: the units a resale line may ask for.
+    let trips = cases("resale_trip");
+    assert!(trips.len() >= 5);
+    for c in &trips {
+        assert_eq!(Some(capital_core::merchant::trip_units(int(c, "stack").map(|s| s as u32)) as i64), int(c, "expect"), "{c:?}");
+    }
     // Buying gear to disenchant: the ceiling, and the items the results'
     // sales allow.
     let de = parity.get("de_deal").and_then(|v| v.as_table()).unwrap();

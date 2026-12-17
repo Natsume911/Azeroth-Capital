@@ -236,6 +236,16 @@ Parity = {
 		{ price = 1001, stack = 20, sell_unit = 60, cut_bps = 500, deposit_loss = 0, expect = { buy_unit = 51, net_unit = 57, profit_unit = 6 } },
 		{ price = 100, stack = 1, sell_unit = 110, cut_bps = 500, deposit_loss = 20, expect = { buy_unit = 100, net_unit = 85, profit_unit = -15 } }, -- the deposits eat the margin
 	},
+	-- One trip to a merchant (merchant.rs `trip_units`, Resale.lua
+	-- `R.TripUnits`): a resale line never asks for more than one bag of 16
+	-- slots carries at the item's stack size (`stack`; 20 when unknown).
+	resale_trip = {
+		{ stack = 20, expect = 320 },
+		{ expect = 320 }, -- the client has not said
+		{ stack = 0, expect = 320 },
+		{ stack = 1, expect = 16 },
+		{ stack = 1000, expect = 16000 },
+	},
 	-- Buying gear at auction to disenchant it (disenchant.rs
 	-- `deal_ceiling` and `results_cap`). `ceiling`: the highest price that
 	-- still leaves the bargains' least profit a unit (`min_profit`) and

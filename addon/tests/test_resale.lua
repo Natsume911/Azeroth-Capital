@@ -619,5 +619,21 @@ do
 	mock.now = t0
 end
 
+-- One trip to the merchant: however many a day's sales would take, a line
+-- never asks for more than one bag carries (16 slots at the item's stack).
+do
+	local saved = AzerothCapitalDB.history
+	sales({ [THREAD] = { 100, 200, 100000 } })
+	local o = R.Value(THREAD, 100, 5)
+	check(o and o.n == 320, "a quarter of 100,000 a day is 25,000; one bag of 20s carries 320: " .. tostring(o and o.n))
+	mock.itemInfo[THREAD][5] = 200
+	o = R.Value(THREAD, 100, 5)
+	check(o and o.n == 3200, "stacks of 200: 3,200: " .. tostring(o and o.n))
+	mock.itemInfo[THREAD][5] = 20
+	AzerothCapitalDB.history = saved
+	o = R.Value(THREAD, 100, 5)
+	check(o and o.n == 10, "a quarter of 40 a day: the bag does not bind: " .. tostring(o and o.n))
+end
+
 io.write(string.format("resale tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

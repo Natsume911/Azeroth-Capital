@@ -130,6 +130,11 @@ for i, c in ipairs(Parity.resale or {}) do
 		string.format("resale %d: %s %s %s, not %s %s %s", i, tostring(buy), tostring(net), tostring(profit), tostring(e.buy_unit), tostring(e.net_unit), tostring(e.profit_unit)))
 end
 check(#(Parity.resale or {}) >= 5, "resale cases")
+for i, c in ipairs(Parity.resale_trip or {}) do
+	local got = Rs.TripUnits(c.stack)
+	check(got == c.expect, string.format("resale trip %d: %s, not %s", i, tostring(got), tostring(c.expect)))
+end
+check(#(Parity.resale_trip or {}) >= 5, "resale trip cases")
 
 -- Gear bought at auction to disenchant: the ceiling, the results' cap.
 local deDeal = Parity.de_deal or {}

@@ -63,11 +63,30 @@ local function itemName(id)
 	return name or ("#" .. tostring(id))
 end
 
+-- A resale line is one trip to the merchant: what it buys fits in one bag,
+-- 16 slots at the item's stack size (20 when the client has not said). The
+-- engine's TRIP_SLOTS and `trip_units`, the same rule.
+R.TRIP_SLOTS = 16
+
+function R.TripUnits(maxStack)
+	maxStack = tonumber(maxStack)
+	if not maxStack or maxStack <= 0 then maxStack = 20 end
+	return R.TRIP_SLOTS * math.floor(maxStack)
+end
+
+local function maxStack(itemID)
+	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	if not info then return nil end
+	local ok, stack = pcall(function() return select(8, info(itemID)) end)
+	return ok and tonumber(stack) or nil
+end
+
 -- An item bought at `price` for `stack` units (`available` left, nil when
 -- unlimited), by the one valuation at this house: { i, buy, sell, net,
 -- profit, sold, n, lim }. n: the player's share of a day's sales, as a
--- bargain's, no more than the merchant has. nil when the price, or the
--- sales a day, are unknown, or nothing sells.
+-- bargain's, no more than one trip carries (R.TripUnits) nor the merchant
+-- has. nil when the price, or the sales a day, are unknown, or nothing
+-- sells.
 function R.Value(itemID, price, stack, available)
 	local G = ns.Guard
 	price, available = tonumber(price), tonumber(available)
@@ -86,6 +105,7 @@ function R.Value(itemID, price, stack, available)
 	local lost = G.ExpectedDepositLoss(G.VendorPrice(itemID), 1, G.SellThrough(sold, onSale), cut > 0.05)
 	local buy, net, profit = R.Figures(price, stack, ask, bps, lost)
 	local n = math.max(1, math.floor(sold * share()))
+	n = math.min(n, R.TripUnits(maxStack(itemID)))
 	if available then n = math.min(n, available) end
 	return { i = itemID, buy = buy, sell = ask, net = net, profit = profit, sold = sold, n = n, lim = available }
 end

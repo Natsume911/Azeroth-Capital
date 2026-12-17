@@ -3,6 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **A merchant resale never asks for more than one trip carries.** A seasonal good sold by merchants for next to nothing (the Snowball) showed tens of thousands of units sold a day, mostly bulk lots, and the next move asked to buy 25,430 of them to resell. A line to buy from a merchant and sell at auction is now one trip: no more than one bag holds (16 slots at the item's stack size), in the app and in the addon, besides the quarter of a day's sales and what the merchant has left.
+
 ## 0.13.3
 
 ### Fixed

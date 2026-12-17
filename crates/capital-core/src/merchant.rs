@@ -259,8 +259,8 @@ pub struct MerchantResale {
     pub net_unit: Copper,
     pub profit_unit: Copper,
     /// Units to buy: the player's share of a day's sales ([`share_cap`]),
-    /// no more than the merchant has, in whole purchases, within the
-    /// budget.
+    /// no more than one trip carries ([`trip_units`]) nor the merchant
+    /// has, in whole purchases, within the budget.
     pub quantity: u64,
     /// What the purchases cost at the merchant.
     pub cost: Copper,
@@ -280,6 +280,17 @@ pub struct MerchantResale {
     pub place: String,
 }
 
+/// A merchant line is one trip: what it buys fits in one bag, 16 slots.
+pub const TRIP_SLOTS: u64 = 16;
+
+/// The units one trip to a merchant carries ([`TRIP_SLOTS`]) of an item
+/// that stacks to `max_stack` (20 when the client has not said). However
+/// many a day's sales would take, a line never asks for more (the shared
+/// cases are `fixtures/parity.lua`'s `resale_trip`).
+pub fn trip_units(max_stack: Option<u32>) -> u64 {
+    TRIP_SLOTS * u64::from(max_stack.filter(|s| *s > 0).unwrap_or(20))
+}
+
 /// What merchants sell for gold that nets more at auction, on this house
 /// (`book`): the offers seen since `seen_since` of goods that can be
 /// traded (`tradeable`), of `faction` when given (an offer whose faction
@@ -288,9 +299,10 @@ pub struct MerchantResale {
 /// and the deposits expected to be lost (`params.duration`), and earns at
 /// least the bargains' least profit (`params.min_profit_per_unit`); the
 /// units are the player's share of a day's sales as the bargains count it
-/// ([`share_cap`] at `params.max_share`), never more than the merchant's
-/// limited supply nor than the budget buys. An item whose sales a day are
-/// unknown is not listed. Best total profit first.
+/// ([`share_cap`] at `params.max_share`), never more than one trip
+/// carries ([`trip_units`]), the merchant's limited supply or the budget
+/// buys. An item whose sales a day are unknown is not listed. Best total
+/// profit first.
 pub fn merchant_resales(
     book: &PriceBook,
     references: &HashMap<ItemId, Reference>,
@@ -324,14 +336,15 @@ pub fn merchant_resales(
         let Some(sell_unit) = bargain_sell_unit(book, references, item) else { continue };
         let Some(sold) = book.sold_per_day(item).filter(|s| *s > 0.0) else { continue };
         let Some(cap) = share_cap(Some(sold), params.max_share) else { continue };
+        let cap = cap.min(trip_units(book.item(item).and_then(|i| i.max_stack)));
         let vendor_sell = book.item(item).and_then(|i| i.vendor_sell);
         let deposit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(item));
         let u = resale_unit(price, o.stack, sell_unit, book.fees.cut_bps, deposit);
         if u.profit_unit < params.min_profit_per_unit {
             continue;
         }
-        // Whole purchases: as many as the share of the sales takes, the
-        // merchant has and the budget pays.
+        // Whole purchases: as many as the share of the sales takes, one
+        // trip carries, the merchant has and the budget pays.
         let stack = u64::from(o.stack.max(1));
         let mut purchases = cap / stack;
         if let Some(left) = o.available {
@@ -562,6 +575,25 @@ mod tests {
         assert!(merchant_resales(&b, &HashMap::new(), &[offer(7, None, 10, 4_000, 1, None, 100)], &poor, None, |_| true, 0).is_empty(), "not even one within the budget");
         // Sold out: nothing.
         assert!(merchant_resales(&b, &HashMap::new(), &[offer(7, None, 10, 4_000, 1, Some(0), 100)], &params(), None, |_| true, 0).is_empty());
+    }
+
+    #[test]
+    fn a_line_never_asks_for_more_than_one_trip_carries() {
+        use crate::crafting::fixtures::quote;
+        // A holiday trinket: tens of thousands "sold" a day, most of them
+        // bulk lots; a quarter of the sales would be 25,000 units.
+        let book = |max_stack: Option<u32>| {
+            let snap = MarketSnapshot { market: MarketKey::new(Region::Us, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 0, quotes: vec![quote(50, 900, 900, 46_000, Some(100_000.0))] };
+            let mut info = ItemInfo::named(50, "Trinket (demo)");
+            info.max_stack = max_stack;
+            PriceBook::new(&snap, &[info], FeeSchedule::FACTION)
+        };
+        let five = [offer(7, None, 50, 1_000, 5, None, 100)];
+        let units = |b: &PriceBook| merchant_resales(b, &HashMap::new(), &five, &params(), None, |_| true, 0).first().map(|r| r.quantity);
+        assert_eq!(units(&book(Some(20))), Some(320), "16 slots of 20: one bag");
+        assert_eq!(units(&book(None)), Some(320), "a stack of 20 when the client has not said");
+        assert_eq!(units(&book(Some(1_000))), Some(16_000));
+        assert_eq!((trip_units(Some(1)), trip_units(Some(0)), trip_units(Some(200))), (16, 320, 3_200));
     }
 
     #[test]
