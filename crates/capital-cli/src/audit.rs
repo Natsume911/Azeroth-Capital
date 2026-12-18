@@ -1,0 +1,235 @@
+//! A check of the advice on the published market data of every house
+//! (`capital market-data audit`): the bargains, the goods to sell to a
+//! merchant, the merchant resales and the gear to disenchant, worked out
+//! by the engine's own functions as the app does, each line with the signs
+//! that it may be wrong in the game. It reads only; nothing is written but
+//! its report.
+//!
+//! The signs:
+//! * `bag`: more units than one bag carries ([`trip_units`]);
+//! * `fell`: today's price under half the usual one (the median of the
+//!   last 7 days); `spike`: over twice the usual one (a few dear listings
+//!   left): the sale price counted on may not hold;
+//! * `holiday`: a seasonal good, whose price falls when its holiday ends;
+//! * `churn`: more units "sold" a day than five times those listed, the
+//!   mark of bulk lots bought and posted again rather than used;
+//! * `return`: a line that earns more than its own cost in a day;
+//! * `crumbs`: under 1s a unit over more than 200 units;
+//! * `never`: gear the game never lets be disenchanted.
+
+use std::collections::{BTreeMap, HashMap};
+
+use capital_core::disenchant::{disenchant_deals, NEVER_DISENCHANT};
+use capital_core::merchant::{merchant_resales, trip_units, vendor_flips, MerchantOffer};
+use capital_core::money::{format_money, Copper};
+use capital_core::pricing::PriceBook;
+use capital_core::trading::{find_flips, FlipParams, Reference, ReferenceKind};
+use capital_core::world::WorldCatalogue;
+use capital_core::ItemId;
+use capital_engine::Settings;
+
+use crate::guides::{price_book, Market};
+
+/// The gold a line may use: a player of the middle levels.
+pub const BUDGET: Copper = 2_000_000;
+
+/// One line of advice and its signs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Finding {
+    pub house: String,
+    pub kind: &'static str,
+    pub item_id: ItemId,
+    pub name: String,
+    pub quantity: u64,
+    pub cost: Copper,
+    pub profit: Copper,
+    pub signs: Vec<&'static str>,
+}
+
+/// The merchants' offers of the world catalogue for gold, as the engine
+/// reads them (each its cheapest standing's price), seen at `now`.
+pub fn catalogue_offers(world: &WorldCatalogue, now: i64) -> Vec<MerchantOffer> {
+    let merchants: HashMap<u32, &capital_core::world::CatalogueMerchant> = world.merchants.iter().map(|m| (m.npc_id, m)).collect();
+    world
+        .offers
+        .iter()
+        .filter_map(|o| {
+            let m = merchants.get(&o.npc_id)?;
+            let (_, price) = o.price_at(None).filter(|(_, p)| *p > 0)?;
+            Some(MerchantOffer {
+                npc_id: o.npc_id,
+                merchant: m.name.clone(),
+                faction: m.side.clone(),
+                item_id: o.item_id,
+                price: Some(price),
+                stack: o.stack.max(1),
+                available: o.stock,
+                favor: None,
+                seen_at: now,
+            })
+        })
+        .collect()
+}
+
+/// The signs of one line (see the module's notes).
+pub fn signs(book: &PriceBook, kind: &str, item: ItemId, quantity: u64, cost: Copper, profit: Copper) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    let info = book.item(item);
+    if quantity > trip_units(info.and_then(|i| i.max_stack)) {
+        out.push("bag");
+    }
+    if let (Some(q), Some(usual)) = (book.quote(item), book.usual(item)) {
+        let now = q.market_value.max(1);
+        if now * 2 < usual {
+            out.push("fell");
+        } else if usual * 2 < now {
+            out.push("spike");
+        }
+    }
+    if info.and_then(|i| i.subclass_name.as_deref()).is_some_and(|s| s.eq_ignore_ascii_case("holiday")) {
+        out.push("holiday");
+    }
+    if let Some(q) = book.quote(item) {
+        if q.sold_per_day.is_some_and(|s| s > 5.0 * q.quantity.max(1) as f64) {
+            out.push("churn");
+        }
+    }
+    if cost > 0 && profit > cost {
+        out.push("return");
+    }
+    if quantity > 200 && profit < 100 * quantity as Copper {
+        out.push("crumbs");
+    }
+    if kind == "disenchant" && NEVER_DISENCHANT.contains(&item) {
+        out.push("never");
+    }
+    out
+}
+
+/// Every line of advice of every house in the market data, with its signs,
+/// for an app with a week of history (each item's reference is its usual
+/// price, as `references` gives the app).
+pub fn audit(settings: &Settings, m: &Market, world: &WorldCatalogue, now: i64) -> Vec<Finding> {
+    let offers = catalogue_offers(world, now);
+    let vendors_of = |side: &str| crate::guides::merchant_prices(world, &HashMap::new(), side);
+    let mut out = Vec::new();
+    for key in m.current.houses.keys() {
+        let Some(market) = crate::guides::market_key(key) else { continue };
+        let side = match market.house {
+            capital_core::market::House::Neutral => None,
+            h => Some(h.as_str()),
+        };
+        let vendors = vendors_of(side.unwrap_or(""));
+        let Some(book) = price_book(settings, m, key, &vendors, now) else { continue };
+        let params = FlipParams { budget: BUDGET, min_discount: settings.flip_min_discount, min_sold_per_day: settings.flip_min_sold_per_day, ..Default::default() };
+        let refs: HashMap<ItemId, Reference> = book.quotes().filter_map(|q| Some((q.item_id, Reference { price: book.usual(q.item_id)?, kind: ReferenceKind::HistoryMedian }))).collect();
+        let mut push = |kind: &'static str, item: ItemId, quantity: u64, cost: Copper, profit: Copper| {
+            out.push(Finding { house: key.clone(), kind, item_id: item, name: book.name(item), quantity, cost, profit, signs: signs(&book, kind, item, quantity, cost, profit) });
+        };
+        for f in find_flips(&book, &refs, &params) {
+            push("bargain", f.item_id, f.quantity, f.total_cost, f.total_profit);
+        }
+        for f in vendor_flips(&book, |id| book.item(id).and_then(|i| i.vendor_sell), 100) {
+            push("to merchant", f.item_id, f.quantity, f.cost, f.profit);
+        }
+        for r in merchant_resales(&book, &refs, &offers, &params, side, |_| true, 0) {
+            push("resale", r.item_id, r.quantity, r.cost, r.profit);
+        }
+        for d in disenchant_deals(&book, &params, now, i64::MAX) {
+            push("disenchant", d.item_id, d.quantity, d.cost, d.profit);
+        }
+    }
+    out
+}
+
+/// The report: the lines by kind and sign, then each sign's lines that
+/// earn most (at most `top` a sign), in plain text.
+pub fn report(findings: &[Finding], top: usize) -> String {
+    let mut s = String::new();
+    let houses: std::collections::BTreeSet<&str> = findings.iter().map(|f| f.house.as_str()).collect();
+    s.push_str(&format!("{} lines of advice over {} houses\n\n", findings.len(), houses.len()));
+    let mut by_kind: BTreeMap<&str, (usize, BTreeMap<&str, usize>)> = BTreeMap::new();
+    for f in findings {
+        let e = by_kind.entry(f.kind).or_default();
+        e.0 += 1;
+        for sign in &f.signs {
+            *e.1.entry(sign).or_default() += 1;
+        }
+    }
+    for (kind, (n, signs)) in &by_kind {
+        let list: Vec<String> = signs.iter().map(|(k, v)| format!("{k} {v}")).collect();
+        s.push_str(&format!("{kind}: {n} lines; {}\n", if list.is_empty() { "no sign".to_string() } else { list.join(", ") }));
+    }
+    let mut signs: Vec<&str> = findings.iter().flat_map(|f| f.signs.iter().copied()).collect();
+    signs.sort_unstable();
+    signs.dedup();
+    for sign in signs {
+        let mut lines: Vec<&Finding> = findings.iter().filter(|f| f.signs.contains(&sign)).collect();
+        lines.sort_by_key(|f| std::cmp::Reverse(f.profit));
+        s.push_str(&format!("\n== {sign} ({} lines)\n", lines.len()));
+        for f in lines.into_iter().take(top) {
+            s.push_str(&format!(
+                "{:<22} {:<11} {:>6}× {} (#{}) cost {} profit {} [{}]\n",
+                f.house,
+                f.kind,
+                f.quantity,
+                f.name,
+                f.item_id,
+                format_money(f.cost),
+                format_money(f.profit),
+                f.signs.join(", ")
+            ));
+        }
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
+    use capital_core::fees::FeeSchedule;
+    use capital_core::item::ItemInfo;
+    use capital_core::market::{House, MarketKey, Region};
+
+    fn book(sold: f64, listed: u64, now: Copper, usual: Copper, holiday: bool) -> PriceBook {
+        let q = PriceQuote {
+            item_id: 1,
+            variant: String::new(),
+            min_buyout: now,
+            market_value: now,
+            median: now,
+            quantity: listed,
+            auctions: 3,
+            sold_per_day: Some(sold),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: Vec::new(),
+        };
+        let snap = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 0, quotes: vec![q] };
+        let mut info = ItemInfo::named(1, "Trinket (demo)");
+        info.subclass_name = holiday.then(|| "Holiday".to_string());
+        PriceBook::new(&snap, &[info], FeeSchedule::FACTION).with_usual(HashMap::from([(1, usual)]))
+    }
+
+    #[test]
+    fn each_sign_has_its_case() {
+        assert!(signs(&book(10.0, 50, 1_000, 1_000, false), "bargain", 1, 10, 10_000, 2_000).is_empty(), "a plain line");
+        assert_eq!(signs(&book(10.0, 50, 1_000, 1_000, false), "resale", 1, 321, 10_000, 5_000), vec!["bag", "crumbs"]);
+        assert_eq!(signs(&book(10.0, 50, 400, 1_000, true), "bargain", 1, 1, 100, 50), vec!["fell", "holiday"]);
+        assert_eq!(signs(&book(10.0, 50, 2_500, 1_000, false), "bargain", 1, 1, 100, 50), vec!["spike"]);
+        assert_eq!(signs(&book(1_000.0, 50, 1_000, 1_000, false), "bargain", 1, 1, 100, 500), vec!["churn", "return"]);
+        assert_eq!(signs(&book(10.0, 50, 1_000, 1_000, false), "disenchant", 11288, 1, 100, 50), vec!["never"]);
+    }
+
+    #[test]
+    fn the_report_counts_and_lists_by_sign() {
+        let f = |kind, profit, signs| Finding { house: "eu-normal-alliance".into(), kind, item_id: 1, name: "Trinket (demo)".into(), quantity: 3, cost: 100, profit, signs };
+        let text = report(&[f("resale", 500, vec!["bag"]), f("resale", 900, vec!["bag", "return"]), f("bargain", 10, vec![])], 1);
+        assert!(text.starts_with("3 lines of advice over 1 houses"), "{text}");
+        assert!(text.contains("resale: 2 lines; bag 2, return 1"), "{text}");
+        assert!(text.contains("bargain: 1 lines; no sign"), "{text}");
+        assert!(text.contains("== bag (2 lines)") && text.contains("profit 9s"), "{text}");
+    }
+}

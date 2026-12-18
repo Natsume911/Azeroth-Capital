@@ -103,6 +103,28 @@ pub enum MarketData {
         #[arg(long, value_delimiter = ',')]
         houses: Vec<String>,
     },
+    /// Check the advice on the market data in --items-from: the bargains,
+    /// the goods to sell to a merchant, the merchant resales and the gear
+    /// to disenchant of every house, as the app works them out, each with
+    /// the signs that it may be wrong in the game (more than a bag, a price
+    /// that fell, a holiday good, bulk churn, a return too good, crumbs).
+    /// Reads only; prints its report.
+    Audit {
+        /// The market data folder (index, current and history .json.gz).
+        #[arg(long = "items-from")]
+        items_from: PathBuf,
+        /// Folder the world data's files are kept in between runs (the
+        /// relations' own).
+        #[arg(long)]
+        cache: PathBuf,
+        /// Lines listed under each sign, those that earn most first.
+        #[arg(long, default_value_t = 15)]
+        top: usize,
+        /// Every line instead, tab-separated (house, kind, item, name,
+        /// units, cost, profit, signs).
+        #[arg(long)]
+        tsv: bool,
+    },
     /// Fictional data in the same files, to build the website without the
     /// API: invented items over six houses in two regions.
     #[command(hide = true)]
@@ -263,6 +285,23 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
             let f = crate::guides::farming(&settings, &m, &houses, &world, &zones, updated, now);
             let size = write_gz(&out.join(crate::guides::FARMING), &f)?;
             println!("{}: {} ({} houses, {} places)", crate::guides::FARMING, kib(size), f.houses.len(), f.houses_bands.values().map(|b| b.values().map(Vec::len).sum::<usize>()).sum::<usize>());
+        }
+        MarketData::Audit { items_from, cache, top, tsv } => {
+            let index: capital_sources::marketdata::Index = read_gz(&items_from.join(FILES[0])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[0]))?;
+            let current: capital_sources::marketdata::Current = read_gz(&items_from.join(FILES[1])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[1]))?;
+            let history: Option<capital_sources::marketdata::History> = read_gz(&items_from.join(FILES[2]));
+            let m = crate::guides::Market { index: &index, current: &current, history: history.as_ref() };
+            let world_http = UreqClient::new(capital_sources::eglink::USER_AGENT);
+            let (files, _) = crate::relations::world_files_of(&world_http, cache, &capital_sources::eglink::DATASETS)?;
+            let (world, _) = capital_engine::world::merge(&files);
+            let findings = crate::audit::audit(&capital_engine::Settings::default(), &m, &world, super::now());
+            if *tsv {
+                for f in &findings {
+                    println!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", f.house, f.kind, f.item_id, f.name, f.quantity, f.cost, f.profit, f.signs.join(","));
+                }
+            } else {
+                print!("{}", crate::audit::report(&findings, *top));
+            }
         }
         MarketData::Synthetic { out, items, days } => {
             let (index, current, history) = synthetic(*items, *days, super::now());

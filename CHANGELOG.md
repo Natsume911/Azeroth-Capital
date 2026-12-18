@@ -3,6 +3,14 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **Merchant resales only where buyers really pay.** A check of every house's advice found resales counting on listings nobody buys: a loaf of bread an innkeeper sells at 5c resold at 2g, white starter gear from a merchant resold at 30 to 900 times its price. A good to buy from a merchant and sell at auction is now counted at no more than ten times what the merchant asks (in markets with real volume, 9 merchant goods in 10 sell under 8 times), only when it sells five a day or more (the bargains' own rule), and never for white or grey armor and weapons, whose listings hardly sell. In the app and in the addon alike.
+
+### Added
+- **`capital market-data audit`**: the bargains, goods to sell to a merchant and merchant resales of every house in the published market data, each with the signs that it may be wrong in the game (more than a bag, a price that fell or spiked, a holiday good, bulk churn, a return too good, crumbs).
+
 ## 0.13.4
 
 ### Fixed

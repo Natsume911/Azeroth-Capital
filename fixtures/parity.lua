@@ -246,6 +246,17 @@ Parity = {
 		{ stack = 1, expect = 16 },
 		{ stack = 1000, expect = 16000 },
 	},
+	-- The price a merchant good is counted on to fetch at auction
+	-- (merchant.rs `resale_ceiling`, Resale.lua `R.Ceiling`): the bargains'
+	-- price (`sell`), never above 10 times the merchant's price a unit
+	-- (`buy_unit`).
+	resale_markup = {
+		{ sell = 900, buy_unit = 20, expect = 200 },
+		{ sell = 150, buy_unit = 20, expect = 150 },
+		{ sell = 200, buy_unit = 20, expect = 200 },
+		{ sell = 20000, buy_unit = 5, expect = 50 },
+		{ sell = 50, buy_unit = 0, expect = 10 }, -- a price of nothing counts as 1c
+	},
 	-- Buying gear at auction to disenchant it (disenchant.rs
 	-- `deal_ceiling` and `results_cap`). `ceiling`: the highest price that
 	-- still leaves the bargains' least profit a unit (`min_profit`) and

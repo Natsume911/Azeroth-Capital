@@ -57,6 +57,34 @@ local function share()
 	return deal and tonumber(deal.share) or 0.25
 end
 
+-- The least sold a day: the bargains' (History.lua H.DEAL.sold).
+local function leastSold()
+	local deal = ns.History and ns.History.DEAL
+	return deal and tonumber(deal.sold) or 5
+end
+
+-- The most a merchant good is counted on to fetch at auction: ten times
+-- what the merchant asks a unit (anyone can buy it there; the engine's
+-- RESALE_MARKUP and `resale_ceiling`, the same rule).
+R.MARKUP = 10
+
+function R.Ceiling(sell, buy)
+	buy = math.max(1, tonumber(buy) or 1)
+	return math.min(tonumber(sell) or 0, buy * R.MARKUP)
+end
+
+-- White or grey armor and weapons: what every merchant of its kind sells,
+-- never resold (the engine's `plain_gear`).
+function R.PlainGear(itemID)
+	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	if not info then return false end
+	local ok, quality, classID = pcall(function()
+		local q = select(3, info(itemID))
+		return q, select(12, info(itemID))
+	end)
+	return ok and tonumber(quality) ~= nil and tonumber(quality) <= 1 and (classID == 2 or classID == 4) or false
+end
+
 local function itemName(id)
 	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
 	if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(id) end
@@ -83,20 +111,24 @@ end
 
 -- An item bought at `price` for `stack` units (`available` left, nil when
 -- unlimited), by the one valuation at this house: { i, buy, sell, net,
--- profit, sold, n, lim }. n: the player's share of a day's sales, as a
--- bargain's, no more than one trip carries (R.TripUnits) nor the merchant
--- has. nil when the price, or the sales a day, are unknown, or nothing
--- sells.
+-- profit, sold, n, lim }, sold at the bargains' price never above R.MARKUP
+-- times the merchant's (R.Ceiling). n: the player's share of a day's
+-- sales, as a bargain's, no more than one trip carries (R.TripUnits) nor
+-- the merchant has. nil when the price, or the sales a day, are unknown,
+-- under the bargains' least sold a day, or for white or grey gear
+-- (R.PlainGear).
 function R.Value(itemID, price, stack, available)
 	local G = ns.Guard
 	price, available = tonumber(price), tonumber(available)
 	if not (G and ns.CraftQueue and itemID and price and price > 0) or available == 0 then return nil end
 	-- Bound when picked up: it can never be listed, whatever a price says.
 	if ns.Bound and ns.Bound(itemID) then return nil end
+	if R.PlainGear(itemID) then return nil end
 	if available and available < 0 then available = nil end
 	local ask, _, sold = G.Ask(itemID)
 	sold = tonumber(sold)
-	if not (ask and ask > 0 and sold and sold > 0) then return nil end
+	if not (ask and ask > 0 and sold and sold > 0 and sold >= leastSold()) then return nil end
+	ask = R.Ceiling(ask, math.ceil(price / math.max(1, tonumber(stack) or 1)))
 	local cut = G.Cut()
 	local bps = math.floor(cut * 10000 + 0.5)
 	-- (Read on its own: `a and f()` would keep only f's first value.)

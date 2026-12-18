@@ -635,5 +635,29 @@ do
 	check(o and o.n == 10, "a quarter of 40 a day: the bag does not bind: " .. tostring(o and o.n))
 end
 
+-- Thin sales, plain gear and dear listings: a loaf an innkeeper sells at
+-- 5c listed at 2g, a white harness, a reagent sold 4 a day.
+do
+	local LOAF, HARNESS = 990221, 990222
+	mock.itemInfo[LOAF] = { "Demo Loaf", 1, 5, 0, 20, 1, 0, 5, 0 }
+	mock.itemInfo[HARNESS] = { "Demo Harness", 1, 5, 1, 1, 75, 4, 2, 0, "INVTYPE_CHEST" }
+	mock.cachedItems[LOAF], mock.cachedItems[HARNESS] = true, true
+	local saved = AzerothCapitalDB.history
+	local items = {}
+	for id, v in pairs(ITEMS) do items[id] = v end
+	items[LOAF] = { 20000, 9, 3, 20000, { 20000, 9 } }
+	items[HARNESS] = { 60000, 5, 5, 60000, { 60000, 5 } }
+	scan(items)
+	sales({ [LOAF] = { 20000, 9, 20 }, [HARNESS] = { 60000, 5, 20 }, [THREAD] = { 100, 200, 4 } })
+	local o = R.Value(LOAF, 25, 5)
+	check(o and o.sell == 50, "the loaf counts on 10 times its 5c, not on 2g: " .. tostring(o and o.sell))
+	check(R.PlainGear(HARNESS) and not R.PlainGear(LOAF) and not R.PlainGear(HELM), "white armor is plain gear; a loaf or a green helm is not")
+	check(R.Value(HARNESS, 340, 1) == nil, "white gear any merchant sells is never resold")
+	check(R.Value(THREAD, 100, 5) == nil, "4 sold a day: under the bargains' 5")
+	check(R.Ceiling(900, 20) == 200 and R.Ceiling(150, 20) == 150, "ten times the merchant's price at most")
+	scan(ITEMS)
+	AzerothCapitalDB.history = saved
+end
+
 io.write(string.format("resale tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

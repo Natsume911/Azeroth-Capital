@@ -240,6 +240,20 @@ days of history; the archive keeps the last 90.
 fictional data in the same three files (invented items over six houses in
 two regions), to build the pages without the API.
 
+`capital market-data audit --items-from <dir> --cache <dir> [--top 15]
+[--tsv]` checks the advice on these files: the bargains, the goods to sell
+to a merchant and the merchant resales of every house (the world
+catalogue's merchants, its files kept in `--cache`), worked out by the
+engine's own functions for a player with 200g and a week of history, each
+line with the signs that it may be wrong in the game: `bag` (more than one
+bag carries), `fell` / `spike` (today's price under half, or over twice,
+the usual one), `holiday` (a seasonal good), `churn` (more sold a day than
+five times the units listed), `return` (earns more than its cost in a
+day), `crumbs` (under 1s a unit over 200 units), `never` (gear the game
+cannot disenchant). It prints counts by kind and sign and the lines that
+earn most under each sign; `--tsv` prints every line instead. The gear to
+disenchant is not checked: the files carry no item levels.
+
 ## Permanent item addresses (slugs.json.gz)
 
 The website build keeps `slugs.json.gz` on the same `market-data` draft release: every item that ever had a page keeps its address for good (`/items/<slug>/`, with `-<id>` only for a name already taken), with the day it was last on sale and its last price. A page is never removed: an item no longer listed says since when and at what price it was last seen. The build uploads the registry after its checks pass and before deploying; when the copy on the release is missing it falls back to the copy deployed with the site (`/prices/slugs.json`), then to the live search index, and stops rather than change a live address.

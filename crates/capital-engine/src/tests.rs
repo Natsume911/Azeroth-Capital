@@ -1839,6 +1839,12 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &trips {
         assert_eq!(Some(capital_core::merchant::trip_units(int(c, "stack").map(|s| s as u32)) as i64), int(c, "expect"), "{c:?}");
     }
+    // The most a merchant good is counted on to fetch.
+    let markups = cases("resale_markup");
+    assert!(markups.len() >= 5);
+    for c in &markups {
+        assert_eq!(Some(capital_core::merchant::resale_ceiling(int(c, "sell").unwrap(), int(c, "buy_unit").unwrap())), int(c, "expect"), "{c:?}");
+    }
     // Buying gear to disenchant: the ceiling, and the items the results'
     // sales allow.
     let de = parity.get("de_deal").and_then(|v| v.as_table()).unwrap();

@@ -18,6 +18,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::item::{ItemInfo, Quality};
 use crate::money::Copper;
 use crate::pricing::PriceBook;
 use crate::trading::{FlipParams, Reference, ReferenceKind};
@@ -280,6 +281,31 @@ pub struct MerchantResale {
     pub place: String,
 }
 
+/// The most a merchant good is counted on to fetch at auction: ten times
+/// what the merchant asks a unit. Anyone can buy it from the merchant, so
+/// buyers pay a premium for the walk, not more: on every house's prices of
+/// 18 December 2026, in the markets with real volume (50 sold a day or
+/// more, on 5 auctions or more) 9 merchant goods in 10 sold under 8 times
+/// their merchant price and 19 in 20 under 13 times, while in the thin
+/// ones 1 in 10 was listed at over 40 times (a listing nobody buys). The
+/// shared cases are `fixtures/parity.lua`'s `resale_markup`.
+pub const RESALE_MARKUP: Copper = 10;
+
+/// The price a merchant good is counted on to fetch: `sell` (the bargains'
+/// price), never above [`RESALE_MARKUP`] times `buy_unit`.
+pub fn resale_ceiling(sell: Copper, buy_unit: Copper) -> Copper {
+    sell.min(buy_unit.max(1).saturating_mul(RESALE_MARKUP))
+}
+
+/// Gear every merchant of its kind sells (white or grey armor and
+/// weapons): never resold at auction, where its listings hardly sell (an
+/// Alliance house of Europe, 18 December 2026: of 40 cloth bracers listed
+/// over a day, none sold, 28 expired, 12 were withdrawn).
+pub fn plain_gear(info: &ItemInfo) -> bool {
+    let gear = info.class_name.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("armor") || c.eq_ignore_ascii_case("weapon"));
+    gear && matches!(info.quality, Some(Quality::Poor | Quality::Common))
+}
+
 /// A merchant line is one trip: what it buys fits in one bag, 16 slots.
 pub const TRIP_SLOTS: u64 = 16;
 
@@ -295,10 +321,13 @@ pub fn trip_units(max_stack: Option<u32>) -> u64 {
 /// (`book`): the offers seen since `seen_since` of goods that can be
 /// traded (`tradeable`), of `faction` when given (an offer whose faction
 /// is not known is kept), the cheapest merchant of each item. Each unit
-/// is sold at the bargains' price ([`bargain_sell_unit`]) after the cut
-/// and the deposits expected to be lost (`params.duration`), and earns at
-/// least the bargains' least profit (`params.min_profit_per_unit`); the
-/// units are the player's share of a day's sales as the bargains count it
+/// is sold at the bargains' price ([`bargain_sell_unit`]), never above
+/// [`RESALE_MARKUP`] times the merchant's ([`resale_ceiling`]), after the
+/// cut and the deposits expected to be lost (`params.duration`), and earns
+/// at least the bargains' least profit (`params.min_profit_per_unit`), of
+/// an item that sells as much a day as a bargain's must
+/// (`params.min_sold_per_day`), never white or grey gear ([`plain_gear`]);
+/// the units are the player's share of a day's sales as the bargains count it
 /// ([`share_cap`] at `params.max_share`), never more than one trip
 /// carries ([`trip_units`]), the merchant's limited supply or the budget
 /// buys. An item whose sales a day are unknown is not listed. Best total
@@ -333,8 +362,12 @@ pub fn merchant_resales(
     let mut out = Vec::new();
     for (item, o) in cheapest {
         let Some(price) = o.price else { continue };
+        if book.item(item).is_some_and(plain_gear) {
+            continue;
+        }
         let Some(sell_unit) = bargain_sell_unit(book, references, item) else { continue };
-        let Some(sold) = book.sold_per_day(item).filter(|s| *s > 0.0) else { continue };
+        let sell_unit = resale_ceiling(sell_unit, resale_unit(price, o.stack, 0, 0, 0).buy_unit);
+        let Some(sold) = book.sold_per_day(item).filter(|s| *s > 0.0 && *s >= params.min_sold_per_day) else { continue };
         let Some(cap) = share_cap(Some(sold), params.max_share) else { continue };
         let cap = cap.min(trip_units(book.item(item).and_then(|i| i.max_stack)));
         let vendor_sell = book.item(item).and_then(|i| i.vendor_sell);
@@ -594,6 +627,35 @@ mod tests {
         assert_eq!(units(&book(None)), Some(320), "a stack of 20 when the client has not said");
         assert_eq!(units(&book(Some(1_000))), Some(16_000));
         assert_eq!((trip_units(Some(1)), trip_units(Some(0)), trip_units(Some(200))), (16, 320, 3_200));
+    }
+
+    #[test]
+    fn thin_sales_plain_gear_and_dear_listings_are_held_back() {
+        use crate::crafting::fixtures::quote;
+        // A loaf the innkeeper sells at 5c, listed at 2g; a white harness at
+        // 3s from the merchant, listed at 6g; a vial with a real market.
+        let snap = MarketSnapshot {
+            market: MarketKey::new(Region::Eu, "normal", House::Neutral),
+            source: SourceKind::Demo,
+            taken_at: 0,
+            quotes: vec![quote(60, 20_000, 20_000, 9, Some(20.0)), quote(61, 60_000, 60_000, 5, Some(20.0)), quote(62, 700, 700, 200, Some(4.0)), quote(63, 700, 700, 200, Some(300.0))],
+        };
+        let mut items: Vec<ItemInfo> = [(60, "Loaf (demo)"), (61, "Harness (demo)"), (62, "Vial (demo)"), (63, "Vial (demo)")].into_iter().map(|(i, n)| ItemInfo::named(i, n)).collect();
+        items[1].class_name = Some("Armor".into());
+        items[1].quality = Some(crate::item::Quality::Common);
+        let b = PriceBook::new(&snap, &items, FeeSchedule::NEUTRAL);
+        let offers = [offer(7, None, 60, 25, 5, None, 100), offer(7, None, 61, 340, 1, None, 100), offer(7, None, 62, 100, 1, None, 100), offer(7, None, 63, 100, 1, None, 100)];
+        let r = merchant_resales(&b, &HashMap::new(), &offers, &params(), None, |_| true, 0);
+        let of = |id: ItemId| r.iter().find(|x| x.item_id == id);
+        assert_eq!(of(60).map(|x| x.sell_unit), Some(50), "the loaf counts on 10 times its 5c, not on 2g");
+        assert!(of(61).is_none(), "white gear any merchant sells is never resold");
+        assert!(of(62).is_none(), "4 sold a day: under the bargains' 5");
+        assert_eq!(of(63).map(|x| x.sell_unit), Some(686), "a real market under ten times: its own price");
+        assert!(plain_gear(&items[1]) && !plain_gear(&items[0]));
+        let mut green = items[1].clone();
+        green.quality = Some(crate::item::Quality::Uncommon);
+        assert!(!plain_gear(&green), "a green piece is not plain");
+        assert_eq!((resale_ceiling(900, 20), resale_ceiling(150, 20), resale_ceiling(50, 0)), (200, 150, 10));
     }
 
     #[test]

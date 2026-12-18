@@ -135,6 +135,11 @@ for i, c in ipairs(Parity.resale_trip or {}) do
 	check(got == c.expect, string.format("resale trip %d: %s, not %s", i, tostring(got), tostring(c.expect)))
 end
 check(#(Parity.resale_trip or {}) >= 5, "resale trip cases")
+for i, c in ipairs(Parity.resale_markup or {}) do
+	local got = Rs.Ceiling(c.sell, c.buy_unit)
+	check(got == c.expect, string.format("resale markup %d: %s, not %s", i, tostring(got), tostring(c.expect)))
+end
+check(#(Parity.resale_markup or {}) >= 5, "resale markup cases")
 
 -- Gear bought at auction to disenchant: the ceiling, the results' cap.
 local deDeal = Parity.de_deal or {}
