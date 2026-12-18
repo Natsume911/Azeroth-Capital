@@ -53,7 +53,7 @@ kinds of figure apart, and says which one stands behind every number:
 
 | Label | What it is |
 |---|---|
-| **measured** | Seen at this very house: successive scans of its listings compared (with your Battle.net credentials), at least six hours of them in the last week. A listing that disappears is not taken as a sale by itself: one that goes while a cheaper one of the same item stays, or that comes back cheaper, is a cancellation. |
+| **measured** | Seen at this very house: successive scans of its listings compared (with your Battle.net credentials), at least six hours of them in the last week. A listing that disappears is not taken as a sale by itself: one that goes while a cheaper one of the same item stays, or that comes back cheaper (a piece sold one by one, such as gear: that comes back at any price), is a cancellation. |
 | **regional** | The price source's estimate of the region's average for a house. It is the same number in every house: fair for a faction house. |
 | **scaled** | For Blackwater without measured sales: the regional figure times Blackwater's share of the faction houses' supply of that item. An estimate of ours: nobody has been seen buying there. |
 | **none** | Not known. |

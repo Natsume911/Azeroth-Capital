@@ -14,15 +14,29 @@
 //!     withdrawn;
 //!   - an auction that went while a **new one of the same item, same
 //!     quantity and a lower price** appeared was posted again by its owner
-//!     under the competition (each new auction explains one).
+//!     under the competition (each new auction explains one);
+//!   - for goods sold one by one (gear, recipes: an item never seen in an
+//!     auction of more than one unit in either scan), a new auction of the
+//!     same item and quantity **at any price** explains one that went: a
+//!     seller taking a piece back to post it again, as dear or dearer, is
+//!     far likelier than a sale answered within the hour by the same
+//!     piece. On four houses of Europe (18 December 2026, one hour, against
+//!     auctionhouse.tk.gg's count of the same hour) the price rule alone
+//!     counted 1.1 to 1.9 times the source's units of gear and 2.1 to 2.8
+//!     times of the other single goods, about 350 items a house selling
+//!     where the source saw none; with this rule 0.88 to 0.95 and 1.02 to
+//!     1.11, about 10 items. Goods sold in stacks keep the price rule
+//!     alone: other sellers post the same stacks at the same price all the
+//!     time (with it, their units fell from 0.83-0.97 of the source's to
+//!     0.67-0.79).
 //!
-//!   Neither is counted;
+//!   None is counted;
 //! * an auction whose **quantity drops** (partial commodity purchase) sold
 //!   the difference.
 //!
 //! What cannot be told apart stays counted: the cheapest auction of an item
 //! withdrawn and not posted again reads as a sale, and so does one posted
-//! again in another quantity. Auctions whose band allowed them to expire
+//! again in another quantity (or, for goods in stacks, as dear or dearer). Auctions whose band allowed them to expire
 //! are ignored. Without the two rules every seller who cancels to undercut
 //! would count as a buyer: a contested item would look far more wanted than
 //! it is, and one that only its sellers keep reposting would look alive.
@@ -124,7 +138,7 @@ pub struct Movement {
     pub sold_value: Copper,
     /// Units of auctions withdrawn by their owners: gone with time left
     /// while a cheaper auction of the same item stayed, or posted again
-    /// cheaper in the same quantity.
+    /// in the same quantity (cheaper, for goods sold in stacks).
     pub withdrawn: u64,
 }
 
@@ -144,8 +158,8 @@ pub fn movements(previous: &[RawAuction], current: &[RawAuction], elapsed_secs: 
 
 /// The ids of the auctions that went with time left between two scans and
 /// were withdrawn by their owners by the rules above (a cheaper one of the
-/// same item stood the whole time, or the same units came back cheaper):
-/// not bought.
+/// same item stood the whole time, or the same units came back: cheaper,
+/// for goods sold in stacks): not bought.
 pub fn withdrawn_ids(previous: &[RawAuction], current: &[RawAuction], elapsed_secs: i64) -> HashSet<u64> {
     let now: HashSet<u64> = current.iter().map(|a| a.id).collect();
     fates(previous, current, elapsed_secs).into_iter().filter(|(a, _, w)| *w > 0 && !now.contains(&a.id)).map(|(a, _, _)| a.id).collect()
@@ -169,6 +183,9 @@ fn fates<'a>(previous: &'a [RawAuction], current: &[RawAuction], elapsed_secs: i
             stayed.entry(a.item_id).and_modify(|p| *p = (*p).min(a.unit_price)).or_insert(a.unit_price);
         }
     }
+    // Goods sold in stacks: an auction of more than one unit in either
+    // scan. The others are sold one by one.
+    let stacked: HashSet<ItemId> = previous.iter().chain(current.iter()).filter(|a| counts(a) && a.quantity > 1).map(|a| a.item_id).collect();
     // New auctions by item and quantity, prices ascending: each can be the
     // repost of one auction that went.
     let mut posted: HashMap<(ItemId, u64), Vec<Copper>> = HashMap::new();
@@ -197,13 +214,21 @@ fn fates<'a>(previous: &'a [RawAuction], current: &[RawAuction], elapsed_secs: i
         }
     }
     // The dearest first, each taking the dearest new auction under its own
-    // price: the cheapest that went, the likeliest real sales, are the last
-    // to be explained away.
+    // price (a good sold one by one, failing that, the cheapest new one at
+    // any price): the cheapest that went, the likeliest real sales, are the
+    // last to be explained away.
     open.sort_by(|a, b| b.unit_price.cmp(&a.unit_price).then(a.id.cmp(&b.id)));
     for a in open {
+        let single = !stacked.contains(&a.item_id);
         let repost = posted.get_mut(&(a.item_id, a.quantity)).and_then(|prices| {
             let under = prices.partition_point(|p| *p < a.unit_price);
-            (under > 0).then(|| prices.remove(under - 1))
+            if under > 0 {
+                Some(prices.remove(under - 1))
+            } else if single && !prices.is_empty() {
+                Some(prices.remove(0))
+            } else {
+                None
+            }
         });
         match repost {
             Some(_) => out.push((a, 0, a.quantity)),
@@ -326,13 +351,25 @@ mod tests {
         let curr = vec![a(2, 20, 1, 450_000, TimeLeft::VeryLong)];
         assert!(infer_sales(&prev, &curr, 3_600).is_empty());
 
-        // Posted again dearer, or the same quantity back at the same price
-        // from who knows whom: that is what a market looks like after a
-        // sale. Counted.
+        // Posted again dearer, or at the same price: a piece sold one by
+        // one, taken back and posted again by its seller. Not counted.
         let curr = vec![a(2, 20, 1, 550_000, TimeLeft::VeryLong)];
-        assert_eq!(infer_sales(&prev, &curr, 3_600), vec![SalesEstimate { item_id: 20, units: 1, value: 500_000 }]);
+        assert!(infer_sales(&prev, &curr, 3_600).is_empty(), "a single piece back dearer");
         let curr = vec![a(2, 20, 1, 500_000, TimeLeft::VeryLong)];
+        assert!(infer_sales(&prev, &curr, 3_600).is_empty(), "a single piece back at the same price");
+        // Goods sold in stacks: the same stack back at the same price, or
+        // dearer, from who knows whom, is what a market looks like after a
+        // sale. Counted.
+        let prev = vec![a(1, 21, 20, 500, TimeLeft::VeryLong)];
+        let curr = vec![a(2, 21, 20, 550, TimeLeft::VeryLong)];
+        assert_eq!(infer_sales(&prev, &curr, 3_600), vec![SalesEstimate { item_id: 21, units: 20, value: 10_000 }]);
+        let curr = vec![a(2, 21, 20, 500, TimeLeft::VeryLong)];
         assert_eq!(infer_sales(&prev, &curr, 3_600).len(), 1);
+        // An item seen in a stack in either scan is a good sold in stacks,
+        // even when this auction is a single one.
+        let prev = vec![a(1, 22, 1, 500, TimeLeft::VeryLong), a(3, 22, 5, 600, TimeLeft::VeryLong)];
+        let curr = vec![a(2, 22, 1, 500, TimeLeft::VeryLong), a(3, 22, 5, 600, TimeLeft::VeryLong)];
+        assert_eq!(infer_sales(&prev, &curr, 3_600), vec![SalesEstimate { item_id: 22, units: 1, value: 500 }]);
 
         // One new auction explains one that went, the dearest: of three
         // singles gone and one back cheaper, the two cheapest sold.

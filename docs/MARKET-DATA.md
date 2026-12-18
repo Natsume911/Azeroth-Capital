@@ -62,7 +62,13 @@ Capital is not affiliated with Blizzard.
   engine does (`capital_core::velocity`): an auction that disappears before
   it could have expired was bought, unless the listings show it was
   withdrawn (a cheaper one of the same item stood all along) or posted again
-  lower. A partly bought stack sold the difference. Scans that look partial
+  lower, or, for goods sold one by one (gear, recipes: never seen in an
+  auction of more than one unit), posted again in the same quantity at any
+  price. A partly bought stack sold the difference. Checked against
+  auctionhouse.tk.gg's count of the same hour on four houses of Europe (18
+  December 2026): goods in stacks 0.83 to 0.97 of its units, gear 0.88 to
+  0.95, other single goods 1.02 to 1.11 (before the rule for single goods:
+  1.1 to 2.8 times). Scans that look partial
   or reset (weekly maintenance) are not compared, nor scans more than 12
   hours apart. The figure is the units inferred over the last 24 hours,
   scaled to a day from the hours actually compared, and stays `null` until

@@ -3,6 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **Sales a day of gear and other single pieces no longer counted twice over.** A piece sold one by one (gear, recipes) that its seller takes back and posts again, as dear or dearer, was counted as sold. Against an outside count of the same hour on four houses of Europe, gear read 1.1 to 1.9 times its real sales and other single goods 2.1 to 2.8 times, with about 350 items a house "selling" that sold nothing. Such a repost is now a withdrawal: gear reads 0.88 to 0.95 of the outside count, other single goods 1.02 to 1.11. Goods sold in stacks keep the rule they had (0.83 to 0.97). On the website and in the market data from the next hourly run (the day's figure settles within 24 hours), and in the app's own scans from the next version.
+
 ## 0.13.5
 
 ### Fixed
