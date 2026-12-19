@@ -27,11 +27,13 @@ const SHOTS = [
   // Market › Prices, an item's page open.
   ["market", "market&item=900004", "dark"], ["market-light", "market&item=900004", "light"],
   // Professions, on Production's Plan and Path to 300.
-  ["production", "crafting", "dark", "planner"],
+  ["production", "crafting", "dark", "lab"],
   ["path-to-300", "crafting", "dark", "path"], ["path-to-300-light", "crafting", "light", "path"],
   // Market › Cross-market; Wealth › Overview; Explore › Atlas.
   ["cross-market", "markets", "dark"], ["dashboard", "dashboard", "dark"],
   ["where-to-farm", "atlas", "dark", null, 805],
+  // Trade › Services (the enchanting requests and services).
+  ["services", "services", "dark"], ["services-light", "services", "light"],
 ];
 
 async function api(page, method, args) {
@@ -56,12 +58,21 @@ async function api(page, method, args) {
   await setup.waitForTimeout(3000);
   await setup.close();
   const suffix = lang === "it" ? "-it" : "";
-  for (const [name, page, scheme, tab, cropHeight] of SHOTS) {
+  // SHOT_ONLY=name: that picture alone (one that caught a page loading).
+  for (const [name, page, scheme, tab, cropHeight] of SHOTS.filter(([n]) => !process.env.SHOT_ONLY || n === process.env.SHOT_ONLY)) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme, locale });
     await ctx.addInitScript((t) => { localStorage.setItem("appearance", "system"); if (t) localStorage.setItem("craftingTab", t); }, tab || null);
     const tabPage = await ctx.newPage();
     await tabPage.goto(`${BASE}/?page=${page}`, { waitUntil: "load" });
-    await tabPage.waitForTimeout(4500);
+    // Until the page holds its content and no spinner has shown for three
+    // seconds in a row (at most two minutes), then a moment for the charts.
+    await tabPage.waitForTimeout(1500);
+    for (let quiet = 0, waited = 0; quiet < 6 && waited < 240; waited++) {
+      const busy = await tabPage.evaluate(() => !document.querySelector(".content") || !!document.querySelector(".spinner"));
+      quiet = busy ? 0 : quiet + 1;
+      await tabPage.waitForTimeout(500);
+    }
+    await tabPage.waitForTimeout(1500);
     await tabPage.evaluate(() => {
       for (const b of document.querySelectorAll(".banner")) if (/(own data|tuoi dati)/i.test(b.textContent)) b.remove();
     });
