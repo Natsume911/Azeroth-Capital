@@ -1,0 +1,44 @@
+175 lines of advice over 2 houses
+
+bargain: 18 lines; churn 1, fell 3, return 9, spike 2
+resale: 153 lines; churn 14, crumbs 20, fell 6, holiday 2, return 69, spike 7
+to merchant: 4 lines; fell 1, return 1
+
+== churn (15 lines)
+us-normal-blackwater   resale          26× Sacred Candle (#17029) cost 2g 34s 00c profit 4g 04s 56c [churn, return]
+us-normal-blackwater   resale         162× Flash Powder (#5140) cost 37s 26c profit 1g 44s 18c [churn, return]
+us-normal-blackwater   resale          21× Holy Candle (#17028) cost 1g 32s 30c profit 1g 43s 85c [churn, return]
+us-normal-blackwater   resale           9× Purple Dye (#4342) cost 2g 02s 50c profit 1g 08s 90c [churn]
+us-normal-blackwater   resale          71× Coal (#3857) cost 3g 19s 50c profit 1g 00s 82c [churn]
+
+== crumbs (20 lines)
+eu-normal-alliance     resale         320× Enriched Manna Biscuit (#13724) cost 38g 40s 00c profit 2g 94s 40c [crumbs]
+eu-normal-alliance     resale         320× Thunder Ale (#2686) cost 1g 60s 00c profit 2g 08s 00c [return, crumbs]
+us-normal-blackwater   resale         320× Soothing Spices (#3713) cost 4g 60s 80c profit 1g 98s 40c [crumbs]
+eu-normal-alliance     resale         320× Dust of Deterioration (#8924) cost 2g 88s 00c profit 1g 60s 00c [crumbs]
+us-normal-blackwater   resale         320× Shiny Red Apple (#4536) cost 16s 00c profit 1g 15s 20c [return, crumbs]
+
+== fell (10 lines)
+us-normal-blackwater   resale          23× Weak Flux (#2880) cost 20s 70c profit 66s 01c [fell, return]
+us-normal-blackwater   resale         320× Snowball (#17202) cost 6s 40c profit 48s 00c [fell, holiday, return, crumbs]
+eu-normal-alliance     resale          19× Blue Ribboned Wrapping Paper (#5048) cost 8s 55c profit 45s 03c [fell, return]
+us-normal-blackwater   resale          60× Green Dye (#2605) cost 54s 00c profit 40s 20c [fell]
+us-normal-blackwater   to merchant      1× Red Leather Bag (#2657) cost 2s 18c profit 6s 57c [fell, return]
+
+== holiday (2 lines)
+us-normal-blackwater   resale         320× Snowball (#17202) cost 6s 40c profit 48s 00c [fell, holiday, return, crumbs]
+eu-normal-alliance     resale         320× Holiday Spices (#17194) cost 6s 40c profit 12s 80c [holiday, return, crumbs]
+
+== return (79 lines)
+us-normal-blackwater   resale           2× Schematic: Thorium Widget (#16042) cost 2g 40s 00c profit 5g 46s 80c [return]
+us-normal-blackwater   resale         140× Junglevine Wine (#4595) cost 4g 20s 00c profit 4g 24s 20c [return]
+us-normal-blackwater   resale          26× Sacred Candle (#17029) cost 2g 34s 00c profit 4g 04s 56c [churn, return]
+us-normal-blackwater   resale           3× Pattern: Stalker's Leather Belt (#252828) cost 60s 00c profit 3g 65s 97c [return]
+us-normal-blackwater   resale         205× Shiny Bauble (#6529) cost 92s 25c profit 2g 91s 10c [return]
+
+== spike (9 lines)
+us-normal-blackwater   resale           7× Recipe: Succulent Pork Ribs (#2700) cost 25s 20c profit 1g 83s 96c [spike, return]
+us-normal-blackwater   resale          61× Cherry Grog (#4600) cost 2g 07s 40c profit 1g 76s 90c [spike]
+us-normal-blackwater   resale           4× Recipe: Crocolisk Steak (#3678) cost 14s 40c profit 87s 92c [spike, return]
+us-normal-blackwater   resale          60× Ice Cold Milk (#1179) cost 13s 56c profit 32s 40c [spike, return]
+eu-normal-alliance     bargain          1× Thin Cloth Belt (#3599) cost 2s 71c profit 1s 87c [spike]

@@ -124,6 +124,15 @@ pub enum MarketData {
         /// units, cost, profit, signs).
         #[arg(long)]
         tsv: bool,
+        /// Write the houses in --houses (with the items they list and the
+        /// merchants' offers of those items) into this folder as the frozen
+        /// houses of the advice check (fixtures/advice), instead of the
+        /// report.
+        #[arg(long)]
+        freeze: Option<PathBuf>,
+        /// The houses to keep with --freeze (e.g. eu-normal-alliance).
+        #[arg(long, value_delimiter = ',')]
+        houses: Vec<String>,
     },
     /// Fictional data in the same files, to build the website without the
     /// API: invented items over six houses in two regions.
@@ -286,7 +295,7 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
             let size = write_gz(&out.join(crate::guides::FARMING), &f)?;
             println!("{}: {} ({} houses, {} places)", crate::guides::FARMING, kib(size), f.houses.len(), f.houses_bands.values().map(|b| b.values().map(Vec::len).sum::<usize>()).sum::<usize>());
         }
-        MarketData::Audit { items_from, cache, top, tsv } => {
+        MarketData::Audit { items_from, cache, top, tsv, freeze, houses } => {
             let index: capital_sources::marketdata::Index = read_gz(&items_from.join(FILES[0])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[0]))?;
             let current: capital_sources::marketdata::Current = read_gz(&items_from.join(FILES[1])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[1]))?;
             let history: Option<capital_sources::marketdata::History> = read_gz(&items_from.join(FILES[2]));
@@ -294,6 +303,16 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
             let world_http = UreqClient::new(capital_sources::eglink::USER_AGENT);
             let (files, _) = crate::relations::world_files_of(&world_http, cache, &capital_sources::eglink::DATASETS)?;
             let (world, _) = capital_engine::world::merge(&files);
+            if let Some(dir) = freeze {
+                let frozen = crate::audit::freeze(&m, &crate::audit::catalogue_offers(&world, super::now()), houses);
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                write_gz(&dir.join(FILES[0]), &frozen.index)?;
+                write_gz(&dir.join(FILES[1]), &frozen.current)?;
+                write_gz(&dir.join(FILES[2]), &frozen.history)?;
+                write_gz(&dir.join(crate::audit::OFFERS), &frozen.offers)?;
+                println!("{} houses, {} items, {} offers frozen in {}", frozen.current.houses.len(), frozen.index.items.len(), frozen.offers.len(), dir.display());
+                return Ok(());
+            }
             let findings = crate::audit::audit(&capital_engine::Settings::default(), &m, &world, super::now());
             if *tsv {
                 for f in &findings {

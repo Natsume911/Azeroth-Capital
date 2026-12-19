@@ -136,6 +136,51 @@ pub fn audit_offers(settings: &Settings, m: &Market, offers: &[MerchantOffer], n
     out
 }
 
+/// The merchants' offers file of the frozen houses.
+pub const OFFERS: &str = "offers.json.gz";
+
+/// Houses of the market data frozen for the advice check: their prices
+/// and history, the items they list, the merchants' offers of those items.
+pub struct Frozen {
+    pub index: capital_sources::marketdata::Index,
+    pub current: capital_sources::marketdata::Current,
+    pub history: capital_sources::marketdata::History,
+    pub offers: Vec<MerchantOffer>,
+}
+
+/// The houses `keep` of `m`, with only what the advice on them reads.
+pub fn freeze(m: &Market, offers: &[MerchantOffer], keep: &[String]) -> Frozen {
+    let current = capital_sources::marketdata::Current {
+        updated: m.current.updated.clone(),
+        houses: m.current.houses.iter().filter(|(k, _)| keep.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect(),
+    };
+    let listed: std::collections::BTreeSet<ItemId> = current.houses.values().flat_map(|rows| rows.keys().copied()).collect();
+    // The usual price reads the last 7 days: 8 are kept.
+    let days = m.history.map(|h| h.days.clone()).unwrap_or_default();
+    let first = days.len().saturating_sub(8) as i64;
+    let history = capital_sources::marketdata::History {
+        days,
+        houses: m
+            .history
+            .map(|h| {
+                h.houses
+                    .iter()
+                    .filter(|(k, _)| keep.contains(k))
+                    .map(|(k, v)| (k.clone(), v.iter().map(|(id, pts)| (*id, pts.iter().filter(|p| i64::from(p.0) >= first).cloned().collect())).collect()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    let index = capital_sources::marketdata::Index {
+        version: m.index.version,
+        updated: m.index.updated.clone(),
+        houses: m.index.houses.iter().filter(|h| keep.contains(&h.key)).cloned().collect(),
+        items: m.index.items.iter().filter(|(id, _)| listed.contains(id)).map(|(id, v)| (*id, v.clone())).collect(),
+    };
+    let offers = offers.iter().filter(|o| listed.contains(&o.item_id)).cloned().collect();
+    Frozen { index, current, history, offers }
+}
+
 /// The report: the lines by kind and sign, then each sign's lines that
 /// earn most (at most `top` a sign), in plain text.
 pub fn report(findings: &[Finding], top: usize) -> String {
@@ -215,6 +260,46 @@ mod tests {
         assert_eq!(signs(&book(10.0, 50, 2_500, 1_000, false), "bargain", 1, 1, 100, 50), vec!["spike"]);
         assert_eq!(signs(&book(1_000.0, 50, 1_000, 1_000, false), "bargain", 1, 1, 100, 500), vec!["churn", "return"]);
         assert_eq!(signs(&book(10.0, 50, 1_000, 1_000, false), "disenchant", 11288, 1, 100, 50), vec!["never"]);
+    }
+
+    /// The advice on two real houses frozen in `fixtures/advice` (EU Normal
+    /// Alliance and US Normal Blackwater, 19 December 2026), worked out as
+    /// the app does: what no line may ever be, then the lines themselves
+    /// against the record in `fixtures/advice/expected.txt`. A change of the
+    /// engine that moves the advice fails here until the record is written
+    /// again (`UPDATE_ADVICE=1 cargo test -p capital-cli frozen`) and the
+    /// difference is read: the advice's own release note.
+    #[test]
+    fn the_advice_on_the_frozen_houses_is_as_recorded() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/advice");
+        let index: capital_sources::marketdata::Index = crate::market_data::read_gz(&dir.join("index.json.gz")).expect("frozen index");
+        let current: capital_sources::marketdata::Current = crate::market_data::read_gz(&dir.join("current.json.gz")).expect("frozen prices");
+        let history: capital_sources::marketdata::History = crate::market_data::read_gz(&dir.join("history.json.gz")).expect("frozen history");
+        let offers: Vec<MerchantOffer> = crate::market_data::read_gz(&dir.join(OFFERS)).expect("frozen offers");
+        let m = Market { index: &index, current: &current, history: Some(&history) };
+        let findings = audit_offers(&Settings::default(), &m, &offers, 1_797_700_000);
+        assert!(findings.len() > 100, "the frozen houses give advice: {}", findings.len());
+        // What no line may ever be.
+        for f in &findings {
+            assert!(!f.signs.contains(&capital_core::doubt::NEVER), "gear the game cannot disenchant: {f:?}");
+            if f.kind == "resale" {
+                assert!(!f.signs.contains(&capital_core::doubt::BAG), "a resale beyond one bag: {f:?}");
+                let info = index.items.get(&f.item_id);
+                let gear = info.and_then(|i| i.class.as_deref()).is_some_and(|c| c == "Armor" || c == "Weapon");
+                let plain = info.and_then(|i| i.quality).is_some_and(|q| q <= 1);
+                assert!(!(gear && plain), "white or grey gear resold: {f:?}");
+            }
+        }
+        let text = report(&findings, 5);
+        let path = dir.join("expected.txt");
+        if std::env::var("UPDATE_ADVICE").is_ok() {
+            std::fs::write(&path, &text).unwrap();
+        }
+        let expected = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            text == expected,
+            "the advice on the frozen houses moved: read the difference, then write the record again with UPDATE_ADVICE=1 cargo test -p capital-cli frozen\n--- now\n{text}\n--- recorded\n{expected}"
+        );
     }
 
     #[test]

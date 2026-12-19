@@ -260,6 +260,17 @@ cannot disenchant). It prints counts by kind and sign and the lines that
 earn most under each sign; `--tsv` prints every line instead. The gear to
 disenchant is not checked: the files carry no item levels.
 
+`--freeze <dir> --houses <key>,<key>` writes those houses instead (their
+prices, their last 8 days of history, the items they list and the
+merchants' offers of those items). Two real houses frozen this way live in
+`fixtures/advice` (EU Normal Alliance and US Normal Blackwater, 19 December
+2026): a test of `capital-cli` works their advice out on every change,
+checks what no line may ever be (gear the game cannot disenchant, a resale
+beyond one bag, white or grey gear resold) and compares the report with
+`fixtures/advice/expected.txt`. A change that moves the advice fails it
+until the record is written again (`UPDATE_ADVICE=1 cargo test -p
+capital-cli frozen`) and the difference read.
+
 ## Permanent item addresses (slugs.json.gz)
 
 The website build keeps `slugs.json.gz` on the same `market-data` draft release: every item that ever had a page keeps its address for good (`/items/<slug>/`, with `-<id>` only for a name already taken), with the day it was last on sale and its last price. A page is never removed: an item no longer listed says since when and at what price it was last seen. The build uploads the registry after its checks pass and before deploying; when the copy on the release is missing it falls back to the copy deployed with the site (`/prices/slugs.json`), then to the live search index, and stops rather than change a live address.
