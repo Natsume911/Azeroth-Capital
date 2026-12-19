@@ -88,6 +88,9 @@ do
 	local bar = K.bar
 	check(bar and bar:IsShown() and _G.AzerothCapitalPathBar == bar, "the bar shows over the window")
 	check(rawget(bar, "OnUpdate") == nil and rawget(bar.track, "OnUpdate") == nil, "no work each frame: it is drawn when something moves")
+	check(type(rawget(bar.track, "OnSizeChanged")) == "function", "laid out again when the game gives the track its width")
+	bar.track.OnSizeChanged(bar.track)
+	check(bar:IsShown() and bar.count:GetText() == "62 / 300", "and the same after it")
 	check(bar.count:GetText() == "62 / 300", "the skill against 300: " .. tostring(bar.count:GetText()))
 	check(bar.lines[1]:IsShown() and not (bar.lines[2] and bar.lines[2]:IsShown()), "compact: one line under the bar")
 	check(has(plain(bar.lines[1].text:GetText()), "Prossimo: "), "the next step's line")

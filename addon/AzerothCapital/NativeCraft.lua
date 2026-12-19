@@ -1051,6 +1051,9 @@ function K.BuildBar()
 	track.ticks = {}
 	track:SetScript("OnEnter", function(self) ns.Safe(barTooltip, self) end)
 	track:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	-- The ticks stand at a share of the track's width: laid out again when
+	-- the game gives it its width (the first opening) or changes it.
+	track:SetScript("OnSizeChanged", function() if K.progress then ns.Safe(K.RefreshBar) end end)
 	bar.track = track
 	bar.count = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	bar.count:SetPoint("LEFT", track, "RIGHT", 6, 0)
