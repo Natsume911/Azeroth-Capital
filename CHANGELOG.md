@@ -3,6 +3,23 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **Make me gold.** The terminal's *Today* tab, the minimap button's click, is now one place that says what pays most for this character, right now. At the top, **the one action**: what to do, about how much it brings, how long it takes, how sure it is and its gold an hour (*Farm Mosshide Gnoll (lv 20–21) · About +5g 20s in ~32 min · pace from 2 sessions · 9g/h*), with **one big button** that does its first step through what the addon already has: the profession opened on the recipe (a secure button; the recipe picked once its window shows), the item searched at the auction house or put in the game's sell window, the way to the auction house, a merchant, the trainer or a farm spot (TomTom, or the game's map pin). Where you stand it is the guide's own step there (*Next at the auction house*, *Craft 5*, *Collect*), and with the app's fresh data its plan's. Every purchase, post, cancel and craft stays your click on the game's own button.
+- **Every way to make gold, in one list ranked by gold an hour.** Under the one action, every opportunity the addon finds, ranked in one unit: crafts that pay, vendor flips, resales from merchants, bargains, trades between the houses, a merchant's goods due back, each profession's next stretch, and now **farm spots** and **enchanting requests**. A farm spot of your level, here or nearby, ranks by what half an hour of farming makes at the pace you measured there (your own sessions, ten active minutes at least) plus the way there; a spot you never farmed says *pace not measured: farm here 10 minutes*, with no figure. An enchanting request you can make ranks by your fee for it, else your median tip from three services; with neither it says so. Each row has its icon, what it brings and how long, why, **its gold an hour in big figures** and **its own button** (*Go*, *Open*, *Pick*, *Search*, *Sell*, *Show*, *Reply*). Chips filter it: **All · Farm · Craft · Trade**. The news feed is a chip of its own, with the count not read.
+- **One line on top of Today**: your gold, the gold this session made, the day's number when the app sent one, and where the prices come from and how old they are (*prices from your scan 12 min ago*).
+- **Your professions, visible.** The *Professions* tab opens on a card for each profession: a bar from 1 to 300 with the rank's cap and a mark at each cap, the stretch you are on (*Next: 13 × Elixir of Lion's Strength, 150 to 165*), what a skill point costs at today's prices (or that it pays for itself), the rank or recipe to learn next and where (*Learn Artisan at the trainer · Ironforge*), and one button: the profession opened on the stretch's recipe, *Take me to the trainer* for a rank due, *Where to farm* for a gathering profession.
+- **The next step on screen**, opt-in: a small bar with the one action, its button and the gold this session made. Turn it on in Options (*Next step on screen*), with `/ac hud`, or from the *To start* card, which offers it after your first opportunity. Drag it anywhere (remembered); its size follows the terminal's. It hides in combat and in instances and comes back after; the key that closes every window of the addon closes it too.
+- **Two styles**: *Obsidian*, the app's dark and gold, and *Classic*, with the game's own dialog and tooltip frames and its yellow titles, for the terminal, the *To start* card and the bar. One switch in Options (*Classic style*), or `/ac theme`; it changes at once, without a reload.
+- `/ac today` (`/ac oggi`) opens or closes *Today*; `/ac theme` switches the style.
+
+### Changed
+- **Fewer tabs.** *Sell* and *Vendor flip* are now the two views of one **Trade** tab, and the planned crafts and the shopping list (*To craft and buy*) are the second view of **Professions**; a tab opens on the view you chose last, and every command and news item still opens its view. A non-enchanter sees five tabs.
+- `/ac hud` now turns the next-step bar on and off; *Today* opens with `/ac today` (or a click on the minimap button).
+- The options' first page has two more rows: *Next step on screen* and *Classic style*.
+- `/ac perf` also measures Today and the bar being drawn.
+
 ## 0.15.0
 
 ### Added
