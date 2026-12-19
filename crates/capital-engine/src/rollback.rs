@@ -210,6 +210,15 @@ pub fn launch(db: &Path, version: &str, now: Timestamp) -> Result<LaunchCheck> {
                 }
                 clear_kept(db, st.kept.as_ref().map(|k| k.version.as_str()));
             }
+            // No note yet: the first launch of a version that keeps them.
+            // An update from a version before them is read from what that
+            // version's update check left in the data.
+            None => {
+                st.previous = previous_from_last_check(db, version);
+                st.previous_schema = None;
+                st.kept = None;
+                clear_kept(db, None);
+            }
             // An older version, or one that does not compare (a build of
             // its own): nothing to go back to.
             _ => {
@@ -245,6 +254,15 @@ pub fn launch(db: &Path, version: &str, now: Timestamp) -> Result<LaunchCheck> {
     st.unfinished = st.unfinished.saturating_add(1);
     save(db, &st)?;
     Ok(check)
+}
+
+/// The version that ran before `version`, as its update check left it in the
+/// data: it saw `version` as the newer release (read only, nothing opened
+/// for writing).
+fn previous_from_last_check(db: &Path, version: &str) -> Option<String> {
+    let json = capital_store::peek_setting(db, crate::updates::KEY).ok().flatten()?;
+    let known: crate::updates::KnownUpdate = serde_json::from_str(&json).ok()?;
+    (known.latest == version && updates::is_newer(&known.current, version) && version_ok(&known.current).is_ok()).then_some(known.current)
 }
 
 /// What going back would do, from the state, the data's schema now and
@@ -394,21 +412,12 @@ impl Engine {
 
     /// `version` has started fully (the data open, the first page shown):
     /// its failed launches are forgotten and the data's schema noted (the
-    /// one to go back to after the next update). The first time, an update
-    /// from a version before this file existed is read from what that
-    /// version's update check left in the data.
+    /// one to go back to after the next update).
     pub fn launch_healthy(&self, version: &str) -> Result<()> {
         let Some(db) = self.db_path() else { return Ok(()) };
         let mut st = state(&db);
         if st.current.as_deref() != Some(version) {
             return Ok(());
-        }
-        if st.previous.is_none() && st.schema.is_none() {
-            if let Some(known) = self.raw_known_update()? {
-                if known.latest == version && updates::is_newer(&known.current, version) && version_ok(&known.current).is_ok() {
-                    st.previous = Some(known.current);
-                }
-            }
         }
         st.unfinished = 0;
         st.schema = Some(self.db().schema_version()?);
@@ -545,7 +554,9 @@ mod tests {
             let check = crate::updates::UpdateCheck { current: "0.14.3".into(), latest: "0.15.0".into(), newer: true, page: String::new(), published_at: None, files: vec![] };
             e.keep_update(&check, T0).unwrap();
         }
-        launch(&db, "0.15.0", T0 + 10).unwrap();
+        // Known at the first launch, before the data opens: an update that
+        // never starts is offered the way back too.
+        assert_eq!(launch(&db, "0.15.0", T0 + 10).unwrap().previous.as_deref(), Some("0.14.3"));
         let e = Engine::open_with_http(&db, Arc::new(MockClient::new())).unwrap();
         e.launch_healthy("0.15.0").unwrap();
         assert_eq!(state(&db).previous.as_deref(), Some("0.14.3"));

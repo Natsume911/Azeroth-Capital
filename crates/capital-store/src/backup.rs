@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 
 use capital_core::{Timestamp, DAY};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::{Result, Store, StoreError};
 
@@ -181,6 +181,16 @@ pub fn peek_schema(db: &Path) -> Result<Option<i64>> {
     }
     let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     Ok(Some(conn.pragma_query_value(None, "user_version", |r| r.get(0))?))
+}
+
+/// A setting of the database at `db`, read without opening it for writing
+/// or migrating it (None: no database, or no such setting).
+pub fn peek_setting(db: &Path, key: &str) -> Result<Option<String>> {
+    if !db.is_file() {
+        return Ok(None);
+    }
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    Ok(conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()?)
 }
 
 /// Puts the copy `name` (one of [`list`]) in place of the data at `db` as

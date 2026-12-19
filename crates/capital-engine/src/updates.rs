@@ -12,7 +12,7 @@ use crate::{Engine, EngineError, Result};
 
 /// Where the last check's newer release is kept (the settings table): the
 /// addon's data says it, so the game can tell the player.
-const KEY: &str = "app_update";
+pub(crate) const KEY: &str = "app_update";
 
 /// A newer release the last check found, kept until a check finds the
 /// running version is the latest.
@@ -74,13 +74,6 @@ impl Engine {
         let Ok(known) = serde_json::from_str::<KnownUpdate>(&json) else { return Ok(None) };
         let newer = updates::is_newer(&known.current, &known.latest) && updates::is_newer(env!("CARGO_PKG_VERSION"), &known.latest);
         Ok(newer.then_some(known))
-    }
-
-    /// The newer release the last check found, as it was kept (even once
-    /// this build is that release): going back reads from it which version
-    /// ran before.
-    pub(crate) fn raw_known_update(&self) -> Result<Option<KnownUpdate>> {
-        Ok(self.db().setting(KEY)?.and_then(|json| serde_json::from_str(&json).ok()))
     }
 
     /// Downloads the file `name` of the latest release into `dir`, checked
