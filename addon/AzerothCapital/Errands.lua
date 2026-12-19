@@ -418,7 +418,6 @@ local function endMail(why, failed)
 	-- What is left in the mailbox, for the app.
 	if ns.CaptureMail then ns.CaptureMail() end
 	refreshMail()
-	if ns.Session and ns.Session.Refresh then ns.Safe(ns.Session.Refresh) end
 end
 
 local function mailStep()
@@ -634,7 +633,6 @@ local function endBank(why, failed)
 		end
 	end
 	refreshBank()
-	if ns.Session and ns.Session.Refresh then ns.Safe(ns.Session.Refresh) end
 end
 
 local function bankStep()

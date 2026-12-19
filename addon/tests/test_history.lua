@@ -243,12 +243,12 @@ do
 	check(#carry == 1 and c.i == 4000 and c.at == "alliance" and c.to == "neutral", "a trade to carry from home to Blackwater")
 	check(c and c.sell == 9800 and c.max == math.floor(9800 * (1 - 0.15) / 1.1), "sold at Blackwater just under its usual price, its cut counted")
 	check(c and c.n == 5 and c.p == math.floor(5 * 9800 * (1 - 0.15)) - 30000 and c.d == 1, "every unit there is (a tenth of three days of sales is more), and the profit")
-	-- The auction panel's Buy tab and the terminal, without the app.
+	-- The list over the auction house's search and the terminal, without
+	-- the app.
 	local Q = ns.Queue
-	Q.BuildBuy()
 	local lines = {}
-	for _, e in ipairs(Q.entries or {}) do lines[e.kind .. e.i] = e end
-	check(lines.deal3000 and lines.deal3000.need == 3 and lines.deal3000.max == 688, "the Buy tab lists the bargain")
+	for _, e in ipairs(Q.BuyList()) do lines[e.kind .. e.i] = e end
+	check(lines.deal3000 and lines.deal3000.need == 3 and lines.deal3000.max == 688, "the Buy list has the bargain")
 	-- The list over the search asks the same number the bargain's line
 	-- says, or says why fewer (the gold less the reserve).
 	local asks = Q.DealAsks()

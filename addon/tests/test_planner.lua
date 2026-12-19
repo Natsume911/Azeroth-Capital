@@ -301,20 +301,18 @@ local auction, vendor = L.Shopping(later, rows, 0)
 check(#auction >= 1 and #vendor == 1 and vendor[1].i == 3371 and auction[1].max > 0, "materials for the auction house and for the merchant")
 check(has(L.Status(later, rows, 30, 75), "Abilità 30 di 75."), "the status line: " .. L.Status(later, rows, 30, 75))
 
--- Its shopping reaches the auction panel's Buy tab with no app at all, at
--- the house whose prices it was worked out at.
+-- Its shopping reaches the Buy list over the auction house's search with
+-- no app at all, at the house whose prices it was worked out at.
 local Q = ns.Queue
 local sentCount = L.SendToBuy(later, "alchemy", rows)
 check(sentCount == #auction and c.levelBuy.own == true and c.levelBuy.market == ns.Scan.Market(), "the own path's shopping remembers its house")
 mock.fire("AUCTION_HOUSE_SHOW")
-Q.BuildBuy()
-check(#Q.entries == #auction and Q.entries[1].kind == "shop" and Q.entries[1].max > 0, "the Buy tab lists it without the app: " .. #Q.entries)
+local list = Q.BuyList()
+check(#list == #auction and list[1].kind == "shop" and list[1].max > 0, "the Buy list has it without the app: " .. #list)
 c.levelBuy.market = "eu/normal/horde"
-Q.BuildBuy()
-check(#Q.entries == 0, "but not at another house: its prices are not that house's")
+check(#Q.BuyList() == 0, "but not at another house: its prices are not that house's")
 L.ClearBuy()
-Q.BuildBuy()
-check(#Q.entries == 0, "and nothing once taken back")
+check(#Q.BuyList() == 0, "and nothing once taken back")
 mock.fire("AUCTION_HOUSE_CLOSED")
 
 -- The app's path wins when there is one.

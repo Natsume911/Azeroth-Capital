@@ -83,28 +83,10 @@ O.ITEMS = {
 		set = function(on) ns.db.settings.newsLine = unlessOff(on) end },
 
 	-- ------------------------------------------------------- Advanced
-	{ key = "panels", cmd = "panels", label = { "Pannelli di Azeroth Capital", "Azeroth Capital panels" },
-		line = { "Prossimo passo, asta e professione da soli.", "Next step, Auction and Profession panels." },
-		help = { "Prossimo passo, Pannello asta e Pannello professione si aprono da soli. Spenti, tutto è nelle finestre del gioco; il terminale resta sul clic destro della minimappa e /ac.",
-			"Next step, the Auction panel and the Profession panel open by themselves. Off, everything is in the game's own windows; the terminal stays on the minimap's right click and /ac." },
-		state = function() return settings().panels == true end,
-		set = function(on)
-			ns.db.settings.panels = on or nil
-			if on then
-				if ns.db.settings.hud == false then ns.db.settings.hud = nil end
-				if ns.Session and ns.Session.Show then ns.Session.Show() end
-				if AuctionHouseFrame and AuctionHouseFrame.IsShown and AuctionHouseFrame:IsShown() and ns.AuctionUI then ns.AuctionUI.Show() end
-				if ns.CraftQueue and ns.CraftQueue.open and ns.CraftQueue.Show then ns.CraftQueue.Show() end
-			else
-				if ns.Session and ns.Session.frame then ns.Session.frame:Hide() end
-				if ns.AuctionUI and ns.AuctionUI.frame then ns.AuctionUI.frame:Hide() end
-				if ns.CraftQueue and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
-			end
-		end },
 	-- Only worth a row when Auctionator is there to use.
 	{ key = "auctionatorBuy", label = { "Compra con la lista di Auctionator", "Buy with Auctionator's list" },
 		line = { "Il piano si compra dalla sua lista.", "The plan is bought from its list." },
-		help = { "Con i pannelli e Auctionator, il piano si compra dalla sua lista; il Pannello asta resta per vendere.", "With the panels and Auctionator, the plan is bought from its list; the Auction panel stays for selling." },
+		help = { "Il prossimo passo dice di comprare il piano con la lista di Auctionator «Azeroth Capital · Spesa»; la lista sopra la ricerca del gioco resta intera.", "The next step says to buy the plan with Auctionator's list “Azeroth Capital · Shopping”; the list over the game's search stays whole." },
 		hidden = function() return not (ns.Auctionator and ns.Auctionator.Present()) end,
 		state = function() return settings().auctionatorBuy == true end,
 		set = function(on) ns.db.settings.auctionatorBuy = on or nil end },
@@ -215,7 +197,7 @@ O.ITEMS = {
 -- The first page in its order ("lang" is the language's row), then
 -- Advanced, two columns read row by row.
 O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "newsLine", "lang" }
-O.ADVANCED = { "panels", "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound",
+O.ADVANCED = { "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound",
 	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "rivals", "versionCheck", "writeBoxes" }
 
 -- The language is a choice of three, not a switch.
@@ -305,13 +287,12 @@ function O.Set(key, on)
 end
 
 -- Flips a switch (a click on the page, or its command). Returns the new
--- state; the page and the Next step card follow.
+-- state; the page follows.
 function O.Toggle(key)
 	local it = item(key)
 	if not it then return false end
 	O.Set(key, not O.State(key))
 	O.Refresh()
-	if ns.Session and ns.Session.Refresh then ns.Safe(ns.Session.Refresh) end
 	return O.State(key)
 end
 

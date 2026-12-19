@@ -2,8 +2,8 @@
 -- every seller's name (the game's own window lists them), so the addon may
 -- say who undercuts you and remember it: when an undercut of one of your
 -- auctions is seen with its seller's name (the Auctions tab's red label,
--- the Auction panel's check of your auctions), that seller is counted,
--- once per item and hour.
+-- the quiet check of your auctions when that tab opens), that seller is
+-- counted, once per item and hour.
 --
 -- Your own other characters are never competition: a search's rows say
 -- when the account has an item among them (`containsAccountItem`), and the

@@ -269,6 +269,73 @@ function N.BadgeCount()
 	return news + flips, news > 0
 end
 
+-- ------------------------------------------------ alerts, notices, events
+
+-- An alert in the middle of the screen, with a short sound (the option's),
+-- kept in the news feed (no longer in the chat, where it was lost).
+function ns.Alert(text)
+	ns.Notify("alert", text, { urgent = true, sound = ns.db and ns.db.settings.alertSound ~= false })
+end
+
+-- Notices the app wrote at its last export (undercut auctions, …), in chat
+-- (the terminal's Sell tab lists them too). At login they are part of the
+-- day's one chat line (Session.lua).
+function ns.ShowNotices(limit)
+	local d = ns.AppData()
+	local list = d and d.notices or {}
+	if #list == 0 then return 0 end
+	local hours = math.floor((ns.Now() - (d.generated or ns.Now())) / 3600)
+	ns.Print(string.format(ns.T("dall'app (%d h fa):", "from the app (%d h ago):"), hours))
+	for k = 1, math.min(#list, limit or #list) do
+		-- What probably sold is good news, in green; the rest wants a look.
+		-- Undercut but not worth chasing, in grey: its reason is in the text.
+		local dot = list[k].kind == "sold" and "|cff66db80•|r " or list[k].kind == "undercut_hold" and "|cff9d9d9d•|r " or "|cffff9030•|r "
+		print("  " .. dot .. ns.Plain(list[k].text))
+	end
+	if limit and #list > limit then
+		print("  " .. string.format(ns.T("…e altri %d (terminale, scheda Vendi).", "…and %d more (terminal, Sell tab)."), #list - limit))
+	end
+	return #list
+end
+
+-- The next game event the app knows of within four days, as a sentence:
+-- "Raids open: …: in 2 d 11 h." (nil when none).
+function ns.NextEvent()
+	local d = ns.AppData()
+	local now, best = ns.Now(), nil
+	for _, e in ipairs(d and d.events or {}) do
+		local at = tonumber(e.at)
+		if at and at > now and at - now <= 4 * 86400 and type(e.title) == "string" and (not best or at < best.at) then
+			best = { at = at, title = e.title }
+		end
+	end
+	if not best then return nil end
+	return ns.Plain(best.title) .. ": " .. ns.Until(best.at) .. "."
+end
+
+-- "tra 2 g 11 h" / "in 2 d 11 h", or "in corso" once started.
+function ns.Until(at)
+	local left = at - ns.Now()
+	if left <= 0 then return ns.T("in corso", "under way") end
+	local days, hours, minutes = math.floor(left / 86400), math.floor(left % 86400 / 3600), math.floor(left % 3600 / 60)
+	if days > 0 then return string.format(ns.T("tra %d g %d h", "in %d d %d h"), days, hours) end
+	if hours > 0 then return string.format(ns.T("tra %d h %d min", "in %d h %d min"), hours, minutes) end
+	return string.format(ns.T("tra %d min", "in %d min"), minutes)
+end
+
+-- What a coming event (within two weeks, or started in the last two days)
+-- does to `itemID`: 1 rising, -1 falling, with the event.
+function ns.EventFor(itemID)
+	local d = ns.AppData()
+	local now = ns.Now()
+	for _, e in ipairs(d and d.events or {}) do
+		local at = tonumber(e.at)
+		local dir = type(e.items) == "table" and tonumber(e.items[itemID])
+		if at and dir and at > now - 2 * 86400 and at - now <= 14 * 86400 then return dir, e end
+	end
+	return nil
+end
+
 -- Items notified before the saved data was there join it.
 ns.On("ADDON_LOADED", function(_, name)
 	if name ~= ns.name or not ns.db then return end

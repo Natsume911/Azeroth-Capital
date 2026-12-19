@@ -26,6 +26,14 @@ function A.Present()
 	return loaded and true or false
 end
 
+-- The plan's shopping is bought with Auctionator's list (an option): the
+-- Next step says so, and offers no button at the auction house. The list
+-- over the game's search keeps every line all the same.
+function A.BuyPlan()
+	local s = ns.db and ns.db.settings
+	return (s and s.auctionatorBuy == true and A.Present()) and true or false
+end
+
 -- An exact search for `name`: Auctionator shows only listings at or under
 -- `ceiling` (copper per unit) and offers `quantity` in its buy window.
 function A.Term(api, name, ceiling, quantity)

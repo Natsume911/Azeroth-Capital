@@ -24,8 +24,6 @@ end
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
--- This file tests how the optional panels move and close: the panels are turned on (they are off by default).
-AzerothCapitalDB.settings.panels = true
 mock.fire("PLAYER_LOGIN")
 local W = ns.Windows
 AzerothCapitalDB.settings.autoScan = false
@@ -111,34 +109,18 @@ check(p[1] == "TOPLEFT" and p[2] == MailFrame and p[3] == "TOPRIGHT", "beside th
 mock.fire("MAIL_CLOSED")
 MailFrame:Hide()
 
--- ------------------------------------------------- the profession window
-ProfessionsFrame:Show()
-AzerothCapitalDB.scan = { at = mock.now - 300, market = ns.Scan.Market(), listings = 3, items = {
-	[118] = { 300, 2000, 40, 310, { 300, 500 } }, [2447] = { 95, 9000, 90, 100, { 95, 2000 } }, [765] = { 58, 7000, 70, 60, { 58, 3000 } },
-} }
-mock.fire("TRADE_SKILL_SHOW")
-local craft = AzerothCapitalCraftPanel
-check(craft ~= nil and craft:IsShown(), "the craft panel opens with the profession window")
-check(W.all.craft.placed == "beside ProfessionsFrame", "beside it: " .. tostring(W.all.craft.placed))
-check(type(craft.OnDragStart) == "function", "it can be dragged too")
-ProfessionsFrame:Hide()
-check(W.Check("craft") == true and not craft:IsShown(), "and closes when the profession window does, without waiting for an event")
+-- ---------------------------- the profession window, the auction house
+-- The game's own windows carry the work there: no panel of the addon's
+-- opens beside them (the Auction and Profession panels were retired).
 ProfessionsFrame:Show()
 mock.fire("TRADE_SKILL_SHOW")
-check(craft:IsShown(), "open again")
-mock.fire("TRADE_SKILL_CLOSE")
-check(not craft:IsShown(), "TRADE_SKILL_CLOSE closes it")
-ProfessionsFrame:Hide()
-
--- ------------------------------------------------------ the auction house
-AzerothCapitalDB.settings.auctionPanel = true
 AuctionHouseFrame:Show()
 mock.fire("AUCTION_HOUSE_SHOW")
-local auction = AzerothCapitalAuctionPanel
-check(auction ~= nil and auction:IsShown() and W.all.auction.placed == "beside AuctionHouseFrame", "the auction panel beside the auction window")
+check(W.all.craft == nil and W.all.auction == nil and AzerothCapitalCraftPanel == nil and AzerothCapitalAuctionPanel == nil, "no panel of the addon's beside the profession window or the auction house")
 AuctionHouseFrame:Hide()
-check(W.Check("auction") == true and not auction:IsShown(), "closes with it")
 mock.fire("AUCTION_HOUSE_CLOSED")
+mock.fire("TRADE_SKILL_CLOSE")
+ProfessionsFrame:Hide()
 
 -- A panel of one station is not closed by another's window.
 MailFrame:Show()
@@ -150,7 +132,7 @@ mock.fire("MAIL_CLOSED")
 
 -- ------------------------------------------------------------ self-test
 local status = table.concat(W.Status(), " | ")
-check(has(status, "mail: closed") and has(status, "craft: closed") and has(status, "auction: closed"), "the self-test says where each panel is: " .. status)
+check(has(status, "mail: closed") and not has(status, "craft:") and not has(status, "auction:"), "the self-test says where each panel is: " .. status)
 
 -- ------------------------------------------------------------ options
 -- The options page: each switch is its slash command, read and flipped
@@ -203,7 +185,7 @@ do
 end
 
 -- One key closes every window of the addon; pressed again, the terminal
--- and the cards it closed come back. Esc closes the panels too.
+-- and the welcome it closed come back. Esc closes them too.
 do
 	UISpecialFrames = UISpecialFrames or {}
 	local W = ns.Windows
@@ -215,7 +197,7 @@ do
 	local esc = {}
 	for _, n in ipairs(UISpecialFrames) do esc[n] = true end
 	check(esc.AzerothCapitalTerminal and esc.AzerothCapitalCopyBox, "Esc closes the terminal and the copy box")
-	check(not esc.AzerothCapitalNextStep, "Esc leaves the Next step card alone")
+	check(not esc.AzerothCapitalNextStep and not esc.AzerothCapitalAuctionPanel and not esc.AzerothCapitalCraftPanel, "no retired panel in Esc's list")
 	local closed = W.CloseAll()
 	check(closed >= 2 and not term:IsShown() and not (copy and copy:IsShown()), "one key closes them all: " .. tostring(closed))
 	check(W.CloseAll() < 0 and term:IsShown(), "pressed again, the terminal comes back")

@@ -47,25 +47,19 @@ local function spent()
 	return t >= S.deadline or t < S.began
 end
 
--- The scan's progress goes on the auction panel's status line, not in chat.
+-- The scan's progress, for /ac scan; not in chat.
 local function say(text)
 	S.status, S.statusAt = text, now()
-	if ns.AuctionUI and ns.AuctionUI.Refresh then ns.Safe(ns.AuctionUI.Refresh) end
 end
 
 -- The very first scan (none was ever completed) says when it starts and
 -- when it ends, with what to do next, in the news feed and in the middle
--- of the screen (the auction panel that shows its progress is off by
--- default; the chat is busy at an auction house). One item, the start
--- replaced by the end. Later scans are silent.
-local function panelShown()
-	local UI = ns.AuctionUI
-	return UI and UI.frame and UI.frame.IsShown and UI.frame:IsShown() and true or false
-end
+-- of the screen (the chat is busy at an auction house). One item, the
+-- start replaced by the end. Later scans are silent.
 local function firstStart()
 	S.first = S.Last() == nil
 	if S.first and ns.Welcome and ns.Welcome.RefreshSoon then ns.Safe(ns.Welcome.RefreshSoon) end
-	if S.first and not panelShown() then
+	if S.first then
 		ns.Notify("scan", ns.T("Leggo i prezzi della casa d'aste (pochi secondi, tieni aperta la finestra)…", "Reading the auction house's prices (a few seconds, keep the window open)…"),
 			{ key = "scan", urgent = true })
 	end
@@ -73,7 +67,6 @@ end
 local function firstEnd(count)
 	if not S.first then return end
 	S.first = nil
-	if panelShown() then return end
 	ns.Notify("scan", string.format(ns.T("Prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.",
 		"Prices read: %d items. Hover over an item: the tooltip says what to do with it. Then open your profession: each recipe shows what it earns."), count),
 		{ key = "scan", action = "today", urgent = true, short = ns.T("Prezzi letti: passa il mouse su un oggetto", "Prices read: hover over an item") })
@@ -429,7 +422,7 @@ local function work()
 	coroutine.yield()
 	if ns.Vendor then ns.Safe(ns.Vendor.EndScan, scan.at) end
 	coroutine.yield()
-	-- What the panels ask of the new prices first, worked out ahead.
+	-- What the tooltips ask of the new prices first, worked out ahead.
 	if H and H.Warm then
 		part("usual", H.Warm, pause)
 		coroutine.yield()
@@ -618,9 +611,9 @@ end
 
 -- Opening the auction house scans it by itself (a few seconds later, so
 -- the window and other addons settle first), when the last scan is over
--- half an hour old. The auction panel's own searches go first: while they
--- run, the scan waits for them and the panel says so. /ac autoscan (or the
--- options page) turns it off.
+-- half an hour old. The quiet check of your auctions (the game's Auctions
+-- tab, AuctionQueue.lua) goes first: while it runs, the scan waits for it.
+-- /ac autoscan (or the options page) turns it off.
 local AUTO_AFTER = 30 * 60
 function S.AutoScanDue()
 	S.Watchdog()
@@ -635,13 +628,12 @@ local function autoStart()
 	if not (S.atAuctionHouse and S.AutoScanDue()) then return end
 	if ns.Queue and ns.Queue.Searching and ns.Queue.Searching() then
 		S.waitQueue = true
-		say(ns.T("Scansione di tutta la casa dopo le ricerche del pannello.", "Whole-house scan after the panel's searches."))
 		return
 	end
 	S.Start()
 end
 
--- The panel's searches are over: a scan that waited for them starts.
+-- The check of your auctions is over: a scan that waited for it starts.
 function S.OnQueueIdle()
 	if S.waitQueue then
 		S.waitQueue = nil

@@ -506,17 +506,10 @@ do
 	check(T.frame:IsShown() and T.tab == "today", "a click from another tab: Today")
 	button.OnClick(button, "RightButton")
 	check(not T.frame:IsShown(), "a right click closes it")
-	-- /ac hud: Today with the panels off, the card with them on.
-	check(S.Toggle() == true and T.frame:IsShown() and T.tab == "today" and not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()), "/ac hud: Today, no card")
+	-- /ac hud: Today, never a card of its own.
+	check(S.Toggle() == true and T.frame:IsShown() and T.tab == "today" and AzerothCapitalNextStep == nil, "/ac hud: Today, no card")
 	check(S.Toggle() == false and not T.frame:IsShown(), "/ac hud again: closed")
-	S.Show()
-	check(T.frame:IsShown() and T.tab == "today" and not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()), "the card asked for, panels off: Today instead")
-	T.frame:Hide()
-	AzerothCapitalDB.settings.panels = true
-	check(S.Toggle() == true and AzerothCapitalNextStep:IsShown() and not T.frame:IsShown(), "panels on: /ac hud shows the card")
-	check(S.Toggle() == false and not AzerothCapitalNextStep:IsShown(), "and hides it")
-	AzerothCapitalDB.settings.panels = nil
-	-- The Next line at the auction house, panels off: the key's own action.
+	-- The Next line at the auction house: the key's own action.
 	S.at = "auction"
 	local tasks = S.Tasks
 	S.Tasks = function() return { { key = "sell", place = "auction", count = 1, title = "Metti all'asta 1 oggetto" }, { key = "bank", place = "bank", title = "Prendi 1 oggetto dalla banca" } } end
@@ -526,9 +519,18 @@ do
 	local p = T.panes.today
 	check(p.guideTitle:IsShown() and has(p.guideTitle:GetText(), "Metti all'asta 1 oggetto") and p.guideButton:IsShown() and p.guideButton:GetText() == "Avanti alla casa d'aste" and p.guideButton.key,
 		"on Today: the Next line and its button")
+	-- Pressed, it does the key's own action on the game's window (the
+	-- button calls the key's function); so does the step's button should
+	-- it be pressed directly: never a window of the addon's own.
+	local nativeNext, pressed = ns.Native.Next, 0
+	ns.Native.Next = function() pressed = pressed + 1 return "search" end
+	AzerothCapital_Next()
+	check(pressed == 1, "the button: the key's own action")
+	check(ns.NextAction(true) == "search" and pressed == 2, "the step's button pressed directly: the same")
+	ns.Native.Next = nativeNext
 	S.at = nil
 	n = S.Next()
-	check(n.title == "Metti all'asta 1 oggetto" and n.button.kind ~= "key", "away from it: the card's button")
+	check(n.title == "Metti all'asta 1 oggetto" and n.button.kind ~= "key", "away from it: the step's own button")
 	S.Tasks = tasks
 	T.frame:Hide()
 end

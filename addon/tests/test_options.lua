@@ -34,7 +34,9 @@ end
 
 -- ------------------------------------------- settings an earlier version saved
 -- A player who set many switches away from their defaults, in English,
--- the panels' new default already applied (native = 1).
+-- with the addon's own panels on (native = 1, panels = true): the panels
+-- were retired in 0.15.0, so their three settings go at load and the
+-- login says so once; every other setting stays as it was.
 local OLD = {
 	native = 1, tooltip = false, autoScan = false, guard = false, alertSound = false,
 	flipSound = true, flipAlerts = false, enchSound = true, enchAlert = false, enchOpen = false,
@@ -51,21 +53,29 @@ mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 local O, s = ns.Options, AzerothCapitalDB.settings
 check(#ns.MissingFiles() == 0 and O ~= nil and AzerothCapitalOptions ~= nil, "the files load and the page is built at login")
+local retired = 0
+for _, l in ipairs(chat()) do if l:find("are retired", 1, true) then retired = retired + 1 end end
+check(retired == 1, "the panels were on: the login says once that they are retired")
 
+local RETIRED = { panels = true, native = true, craftPanel = true }
 local function unchanged(why)
 	local diff = {}
 	for k, v in pairs(OLD) do
-		if s[k] ~= v then diff[#diff + 1] = k .. "=" .. tostring(s[k]) end
+		if RETIRED[k] then
+			if s[k] ~= nil then diff[#diff + 1] = k .. "=" .. tostring(s[k]) end
+		elseif s[k] ~= v then
+			diff[#diff + 1] = k .. "=" .. tostring(s[k])
+		end
 	end
 	check(#diff == 0, why .. ": " .. joined(diff))
 end
-unchanged("every setting saved before reads back as it was")
+unchanged("every setting saved before reads back as it was, the retired panels' gone")
 check(ns.Language() == "en", "the language chosen before")
 -- Each switch reads the old setting the way its feature does.
 local expect = {
 	tooltip = false, autoscan = false, guard = false, sound = false, vendorSound = true, vendorAlerts = false,
 	enchSound = true, enchAlert = false, enchOpen = false, autoMail = false, autoBank = true, pins = false,
-	nodes = true, farmLine = false, versionCheck = false, rivals = false, panels = true, auctionatorBuy = true,
+	nodes = true, farmLine = false, versionCheck = false, rivals = false, auctionatorBuy = true,
 	minimap = false, newsLine = true, errands = true, sounds = true, mapPoints = true,
 }
 for key, want in pairs(expect) do
@@ -82,7 +92,7 @@ check(s.newsLine == nil and s.restore == nil, "no new key written by reading")
 
 -- ------------------------------------------------------- the page itself
 do
-	local olds = { "panels", "auctionatorBuy", "autoMail", "autoBank", "autoscan", "tooltip", "guard", "sound", "rivals", "minimap",
+	local olds = { "auctionatorBuy", "autoMail", "autoBank", "autoscan", "tooltip", "guard", "sound", "rivals", "minimap",
 		"pins", "nodes", "farmLine", "vendorAlerts", "vendorSound", "versionCheck", "enchOpen", "enchAlert", "enchSound" }
 	local onPage = {}
 	for _, k in ipairs(O.MAIN) do onPage[k] = "main" end
@@ -90,6 +100,7 @@ do
 	local missing = {}
 	for _, k in ipairs(olds) do if not onPage[k] then missing[#missing + 1] = k end end
 	check(#missing == 0, "every switch of before is still on the page: " .. joined(missing))
+	check(onPage.panels == nil and O.rows.panels == nil, "but not the retired panels' switch")
 	check(#O.MAIN == 9 and O.MAIN[1] == "tooltip" and O.MAIN[9] == "lang", "nine rows on the first page, the language last")
 	local mainOnly = { tooltip = true, autoscan = true, guard = true, errands = true, sounds = true, enchOpen = true, mapPoints = true, newsLine = true, lang = true }
 	for _, k in ipairs(O.MAIN) do check(mainOnly[k], k .. " is one of the nine") end
@@ -141,14 +152,14 @@ do
 		mock.addons.Auctionator = nil
 		O.Refresh()
 		local L = fits(lang .. " without Auctionator")
-		check(#L.advanced == 15 and not O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": Auctionator's row only with Auctionator")
+		check(#L.advanced == 14 and not O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": Auctionator's row only with Auctionator")
 		-- Without the game's measure, a line is guessed from its length:
 		-- every row of the first page is one name and one line.
 		for _, r in ipairs(L.main) do check(r.h == L.main[1].h, lang .. ": " .. r.key .. " is one line high") end
 		mock.addons.Auctionator = true
 		O.Refresh()
 		L = fits(lang .. " with Auctionator")
-		check(#L.advanced == 16 and O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": with Auctionator, its row")
+		check(#L.advanced == 15 and O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": with Auctionator, its row")
 	end
 	-- A line that wraps in the game (measured three lines high) pushes the
 	-- next row down instead of running into it.
@@ -352,13 +363,16 @@ do
 	local function line(cmd)
 		for _, x in ipairs(l) do if x:find("  " .. cmd .. " ", 1, true) == 1 then return x end end
 	end
-	for _, cmd in ipairs({ "/ac autoscan", "/ac guard", "/ac sound", "/ac tooltip", "/ac minimap", "/ac panels", "/ac pins", "/ac nodes", "/ac lang", "/ac level", "/ac vendor" }) do
+	for _, cmd in ipairs({ "/ac autoscan", "/ac guard", "/ac sound", "/ac tooltip", "/ac minimap", "/ac pins", "/ac nodes", "/ac lang", "/ac level", "/ac vendor" }) do
 		check(has(line(cmd), "anche nelle Opzioni"), cmd .. " is also in the options: " .. tostring(line(cmd)))
 	end
-	for _, cmd in ipairs({ "/ac scan", "/ac price", "/ac close", "/ac feedback", "/ac rivals", "/ac ah", "/ac hud", "/ac ench" }) do
+	for _, cmd in ipairs({ "/ac scan", "/ac price", "/ac close", "/ac feedback", "/ac rivals", "/ac hud", "/ac ench" }) do
 		check(line(cmd) ~= nil and not has(line(cmd), "Opzioni)"), cmd .. " is not a switch of the page")
 	end
-	for _, cmd in ipairs({ "/ac", "/ac help", "/ac options", "/ac status", "/ac shop", "/ac go", "/ac farm", "/ac mark", "/ac route", "/ac servizi", "/ac craft",
+	for _, cmd in ipairs({ "/ac ah", "/ac craft", "/ac panels" }) do
+		check(line(cmd) == nil, cmd .. " is no longer listed: its panel is retired")
+	end
+	for _, cmd in ipairs({ "/ac", "/ac help", "/ac options", "/ac status", "/ac shop", "/ac go", "/ac farm", "/ac mark", "/ac route", "/ac servizi",
 		"/ac windows", "/ac ruleset", "/ac selftest", "/ac discord", "/ac about", "/ac version", "/ac sync", "/ac recipes", "/ac notices" }) do
 		check(line(cmd) ~= nil, cmd .. " is listed")
 	end
@@ -381,8 +395,6 @@ do
 		{ "minimap", "minimap", "Pulsante sulla minimappa" },
 		{ "pins", "pins", "Punti sulla mappa del mondo" },
 		{ "nodes", "nodes", "Registra i nodi di raccolta" },
-		{ "panels", "panels", "Pannelli di Azeroth Capital" },
-		{ "pannelli", "panels", "Pannelli di Azeroth Capital" },
 		{ "vendor alerts", "vendorAlerts", "Avvisi dell'arbitraggio NPC" },
 		{ "vendor avvisi", "vendorAlerts", "Avvisi dell'arbitraggio NPC" },
 		{ "vendor sound", "vendorSound", "Suono dell'arbitraggio NPC" },
@@ -460,10 +472,10 @@ do
 	local fresh = {}
 	for k in pairs(s) do fresh[#fresh + 1] = k end
 	for _, k in ipairs(fresh) do s[k] = nil end
-	s.tooltip, s.alertSound, s.craftPanel, s.native = true, true, true, 1
+	s.tooltip, s.alertSound = true, true
 	check(O.State("tooltip") and O.State("autoscan") and O.State("guard") and O.State("errands") and O.State("sounds") and O.State("mapPoints") and O.State("newsLine"),
 		"a new player: the main switches on")
-	check(not O.State("panels") and not O.State("vendorSound") and O.State("vendorAlerts") and O.Language() == "auto", "the panels and the vendor sound off, the language automatic")
+	check(not O.State("vendorSound") and O.State("vendorAlerts") and O.Language() == "auto", "the vendor sound off, the language automatic")
 end
 
 io.write(string.format("options tests: %d passed, %d failed\n", passed, failures))

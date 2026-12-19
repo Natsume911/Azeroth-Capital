@@ -156,12 +156,12 @@ function W.Closed(station)
 	end
 end
 
--- Forgets every saved position (also the Next step panel's, the terminal's
--- and its size, and the seller's guard's) and puts the open panels back.
+-- Forgets every saved position (also the terminal's and its size, and the
+-- seller's guard's) and puts the open panels back.
 function W.Reset()
 	local s = ns.db and ns.db.settings
 	if not s then return end
-	s.windows, s.hudPos, s.guardPos, s.terminalPos, s.terminalSize = {}, nil, nil, nil, nil
+	s.windows, s.guardPos, s.terminalPos, s.terminalSize = {}, nil, nil, nil
 	for key, e in pairs(W.all) do
 		if e.frame:IsShown() then W.Place(key) end
 	end
@@ -230,15 +230,14 @@ end
 -- ------------------------------------------------------------- one key
 -- Like the game's bag key: one key closes every window of the addon, and
 -- pressed again opens those it closed. Esc closes them too (they are in
--- the game's list of windows Esc closes), except the Next step card,
--- which is meant to stay on screen.
+-- the game's list of windows Esc closes).
 W.NAMED = {
 	"AzerothCapitalTerminal", "AzerothCapitalEnchanting", "AzerothCapitalEnchantingMenu", "AzerothCapitalEnchantingFee",
-	"AzerothCapitalSelftestWindow", "AzerothCapitalCopyBox", "AzerothCapitalNextStep", "AzerothCapitalEnchantingAlert",
-	"AzerothCapitalAuctionPanel", "AzerothCapitalCraftPanel", "AzerothCapitalResults", "AzerothCapitalWelcome",
+	"AzerothCapitalSelftestWindow", "AzerothCapitalCopyBox", "AzerothCapitalEnchantingAlert",
+	"AzerothCapitalResults", "AzerothCapitalWelcome",
 }
 -- Opened again by the key: the windows that do not belong to a game window.
-local AGAIN = { AzerothCapitalTerminal = true, AzerothCapitalEnchanting = true, AzerothCapitalNextStep = true, AzerothCapitalWelcome = true }
+local AGAIN = { AzerothCapitalTerminal = true, AzerothCapitalEnchanting = true, AzerothCapitalWelcome = true }
 local closedLast
 
 local function shownFrames()

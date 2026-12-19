@@ -4,14 +4,14 @@
 --  * Inside the game's own windows. What to do shows where the player
 --    already looks: the item's tooltip, the profession window, the auction
 --    house's search, sell window and bags (Native*.lua). The addon's own
---    panels stay, off by default, opened on demand.
+--    windows open on demand (only the welcome opens by itself, for a new
+--    player).
 --  * No bots. Buying, posting, cancelling and crafting stay the player's
 --    own click on the game's buttons (the addon writes the quantity or the
---    price, the game's button does the rest); the optional panels make one
---    game action per click of theirs. The game enforces this for those
---    functions, and the addon never works around it. What the game allows
---    without a click (searching, reading and taking mail, moving bank
---    items, writing in the game's own boxes) the addon does by itself.
+--    price, the game's button does the rest). The game enforces this for
+--    those functions, and the addon never works around it. What the game
+--    allows without a click (searching, reading and taking mail, moving
+--    bank items, writing in the game's own boxes) the addon does by itself.
 --  * No internet (the game gives an addon none) and no hidden data. On the
 --    game's hidden addon channel it says only its version number to the
 --    guild and the group (Updates.lua; off in the options). Everything
@@ -220,19 +220,8 @@ function ns.InitDB()
 	db.merchants = db.merchants or {}
 	db.settings = db.settings or {}
 	if db.settings.tooltip == nil then db.settings.tooltip = true end
-	-- auctionPanel: nil = automatic (shown unless Auctionator is there).
 	if db.settings.alertSound == nil then db.settings.alertSound = true end
-	if db.settings.craftPanel == nil then db.settings.craftPanel = true end
-	-- The addon works inside the game's own windows: its panels (the guide
-	-- card, the Auction and Profession panels, the terminal) open only when
-	-- asked (`panels` = true opens them by themselves again). Saved settings
-	-- from before get this default once, and the login says where the
-	-- panels went; a new player starts with it.
-	if db.settings.native == nil then
-		db.settings.native = 1
-		db.settings.panels = nil
-		ns.panelsMoved = not fresh or nil
-	end
+	ns.RetirePanels(db, fresh)
 	if type(db.purchases) ~= "table" then db.purchases = {} end
 	local build, _, _, interface = nil, nil, nil, nil
 	if GetBuildInfo then build, _, _, interface = GetBuildInfo() end
@@ -246,11 +235,31 @@ function ns.InitDB()
 	if not db.noNames and ns.ForgetNames then ns.ForgetNames(db) end
 end
 
--- Whether the addon's own panels open by themselves (off by default: the
--- game's windows carry everything; the minimap button and /ac still open
--- them on demand).
-function ns.PanelsOn()
-	return ns.db ~= nil and ns.db.settings.panels == true
+-- The addon's own Auction, Profession and Next step panels are retired
+-- (0.15.0): buying, selling and crafting happen in the game's own windows.
+-- Their saved switches and places go at load; a player who had them is
+-- told once, at login, where everything is now (Session.lua): the switch
+-- on, or a save from before they were off by default (0.13.0), which has
+-- no `native` but, as every save before this one, a `craftPanel`.
+function ns.RetirePanels(db, fresh)
+	local s = db.settings
+	local before013 = s.native == nil and s.craftPanel ~= nil
+	if not fresh and (s.panels == true or before013) then ns.panelsRetired = true end
+	s.panels, s.native, s.craftPanel, s.auctionPanel, s.hud, s.hudPos = nil, nil, nil, nil, nil, nil
+	if type(s.windows) == "table" then s.windows.auction, s.windows.craft = nil, nil end
+	-- What only the panels set, on each character: the path's shopping
+	-- taken back by hand (it goes on the list by itself again) and the day
+	-- the Auction panel posted a lot of the stock for the reset.
+	for _, c in pairs(type(db.characters) == "table" and db.characters or {}) do
+		if type(c) == "table" then c.levelAuto, c.resetLots = nil, nil end
+	end
+end
+
+-- The one chat line about it, and the answer of the commands that opened
+-- the panels (/ac ah, /ac craft, /ac panels).
+function ns.RetiredPanels()
+	return ns.T("i pannelli Asta, Professione e Prossimo passo sono stati ritirati: comprare, vendere e creare si fa nelle finestre del gioco (la lista sopra la ricerca della casa d'aste, il prezzo già scritto quando vendi, il profitto nella finestra della professione). Il prossimo passo è in cima a Oggi: clic sul pulsante della minimappa.",
+		"the Auction, Profession and Next step panels are retired: buying, selling and crafting happen in the game's own windows (the list over the auction house's search, the price already written when you sell, the profit in the profession window). The next step is at the top of Today: click the minimap button.")
 end
 
 -- Copper as short plain text for sentences and labels: "3g 20s", "12s

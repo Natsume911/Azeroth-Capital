@@ -302,7 +302,7 @@ do
 	check(#mock.bought == before, "and the key buys nothing")
 	mock.closeMerchant()
 	-- Not in any auction house list.
-	for _, e in ipairs(Q.BuyList(true)) do check(e.i ~= RECIPE, "the resale is not on the auction house's list") end
+	for _, e in ipairs(Q.BuyList()) do check(e.i ~= RECIPE, "the resale is not on the auction house's list") end
 	-- Bought: the tooltip says to sell it at auction, never to a merchant.
 	counts[RECIPE] = 3
 	local v = ns.Verdict(RECIPE, mock.link(RECIPE))
@@ -481,19 +481,6 @@ do
 	for _, r in ipairs(T.DealLines(5)) do if r[3] == HELM then row = r end end
 	check(has(row[1], "To disenchant") and has(row[2], "avg +4800c"), "in English: " .. tostring(row[1] .. " | " .. row[2]))
 	ns.SetLanguage("it")
-	-- Its search: no «reselling no longer pays» (it is not resold), which a
-	-- bargain with the same listings gets.
-	mock.itemResults[HELM] = { { buyoutAmount = 6000, quantity = 1, auctionID = 81 }, { buyoutAmount = 7100, quantity = 1, auctionID = 82 } }
-	local function searched(de)
-		Q.mode, Q.index = "buy", 1
-		Q.entries = { { kind = "deal", de = de, i = HELM, name = "Demo Scaled Helm", need = 2, max = 7000, sell = 9400 } }
-		Q.OnItemResults({ itemID = HELM })
-		return Q.entries[1]
-	end
-	check(searched(nil).loss ~= nil, "a bargain whose next listing nets no more than its ceiling: «reselling no longer pays»")
-	local e = searched(true)
-	check(e.loss == nil and e.available == 1, "a line to disenchant: not resold, no such check: " .. tostring(e.loss))
-	Q.entries = {}
 	local task
 	for _, t in ipairs(S.Tasks()) do if t.key == "debuy" then task = t end end
 	check(task and task.title == "Compra 2 oggetti da disincantare all'asta", "the guide, with the app: " .. tostring(task and task.title))

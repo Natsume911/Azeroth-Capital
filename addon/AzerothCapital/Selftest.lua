@@ -56,7 +56,7 @@ local CHECKS = {
 local MODULES = {
 	{ "Perf.lua", "Perf" }, { "PerfMark.lua", "PerfMark" }, { "Locale.lua", "AddCatalogue" }, { "News.lua", "Notify" }, { "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
-	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Coexist.lua", "Coexist" }, { "Scan.lua", "Scan" }, { "Vendor.lua", "Vendor" }, { "HotfixData.lua", "HotfixData" }, { "Guard.lua", "Guard" }, { "Anomaly.lua", "Anomaly" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
+	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "Auctionator.lua", "Auctionator" }, { "Coexist.lua", "Coexist" }, { "Scan.lua", "Scan" }, { "Vendor.lua", "Vendor" }, { "HotfixData.lua", "HotfixData" }, { "Guard.lua", "Guard" }, { "Anomaly.lua", "Anomaly" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
 	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Updates.lua", "Updates" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "Rivals.lua", "Rivals" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "Facts.lua", "Facts" }, { "CrateFavor.lua", "CrateFavor" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Calendar.lua", "Calendar" }, { "Raid.lua", "Raid" }, { "Home.lua", "Home" }, { "Terminal.lua", "Terminal" }, { "VendorUI.lua", "VendorUI" }, { "Results.lua", "Results" }, { "Welcome.lua", "Welcome" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
@@ -157,7 +157,7 @@ function ns.Selftest(quiet, pause)
 	end
 	-- The well-known addons beside this one, and what was adapted.
 	if ns.Coexist then notes[#notes + 1] = ns.Coexist.Status() end
-	notes[#notes + 1] = "purchases from any window: " .. ((ns.Queue and ns.Queue.tracking) and "tracked" or "only this panel's")
+	notes[#notes + 1] = "purchases from any window: " .. ((ns.Queue and ns.Queue.tracking) and "tracked" or "not tracked")
 	-- The way to places, and an item's page at the auction house.
 	if ns.Places then
 		local noted = 0
@@ -174,8 +174,8 @@ function ns.Selftest(quiet, pause)
 		notes[#notes + 1] = "seller's guard: " .. (ns.Guard.Enabled() and "on" or "off") .. ", " .. (beside ~= "" and ("beside " .. beside) or "no sell window met yet (open the auction house)")
 	end
 	wait()
-	-- Which game windows this client has for the panels to follow, and how
-	-- it tells that a visit is over.
+	-- Which game windows this client has for the errands' panels to follow,
+	-- and how it tells that a visit is over.
 	if ns.Windows then
 		local names = {}
 		for station, hosts in pairs(ns.Windows.HOSTS) do

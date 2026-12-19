@@ -26,9 +26,9 @@
 --
 -- A batch that fits no craft offers none of its reagents, and says why in
 -- one line. Every place that suggests a purchase reads from here: the
--- chips, the buy page and the key at the auction house (NativeAuction.lua),
--- the Auction panel's Buy tab (AuctionQueue.lua), Auctionator's list, the
--- merchant's errand, the tooltip, the guide's card and the terminal; each
+-- chips, the buy page and the key at the auction house (NativeAuction.lua,
+-- from AuctionQueue.lua's list), Auctionator's list, the merchant's
+-- errand, the tooltip, the Next step and the terminal; each
 -- says which craft a purchase is for and what else the set needs. Lines
 -- from an older app (no `u`) are offered one by one as before, within the
 -- same gold. Nothing here buys.

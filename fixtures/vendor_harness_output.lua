@@ -1046,8 +1046,6 @@ AzerothCapitalDB = {
 	["settings"] = {
 		["alertSound"] = true,
 		["autoScan"] = false,
-		["craftPanel"] = true,
-		["native"] = 1,
 		["tooltip"] = true,
 	},
 	["under"] = {

@@ -16,10 +16,10 @@
 --          the ceiling.
 --
 -- The places: the chips over the auction house's search, the quantity the
--- buy page gets, the tooltip's first line, the Next step key, the Auction
--- panel's Buy tab, Auctionator's shopping list, the merchant's errand, and
--- the plan's list the terminal and /ac shop print. They must also agree on
--- every quantity.
+-- buy page gets, the tooltip's first line, the Next step key, the Buy list
+-- they read (AuctionQueue.lua), Auctionator's shopping list, the
+-- merchant's errand, and the plan's list the terminal and /ac shop print.
+-- They must also agree on every quantity.
 --
 --   cd addon/tests && lua5.1 test_never_half_recipe.lua
 
@@ -110,10 +110,9 @@ SOURCES[#SOURCES + 1] = { name = "the Next step key", read = function()
 	return got
 end }
 
-SOURCES[#SOURCES + 1] = { name = "the Auction panel's Buy tab", read = function()
-	Q.BuildBuy()
+SOURCES[#SOURCES + 1] = { name = "the Buy list", read = function()
 	local got = {}
-	for _, e in ipairs(Q.entries) do add(got, e.i, e.need) end
+	for _, e in ipairs(Q.BuyList()) do add(got, e.i, e.need) end
 	return got
 end }
 

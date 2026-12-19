@@ -6,8 +6,8 @@
 -- next frames, it notes which well-known addons run beside it, keeps the
 -- list for the self-test and the app's diagnostics, and adapts where it
 -- has a setting for it:
---   * Auctionator: its buy lists get the app's lists (an option), the
---     auction panel stays off, the price check stands beside its sale box;
+--   * Auctionator: its buy lists get the app's lists, the price check
+--     stands beside its sale box;
 --     with Auctionator's own autoscan on, the full scan at the auction
 --     house is left to it (the server allows one every 15 minutes) and its
 --     scan is read for free.
@@ -22,7 +22,7 @@ ns.Coexist = C
 -- bug report).
 C.KNOWN = {
 	{ key = "Auctionator", names = { "Auctionator" },
-		note = "lists sent to Auctionator's shopping lists (option), auction panel off, price check beside its sale box" },
+		note = "lists sent to Auctionator's shopping lists, price check beside its sale box" },
 	{ key = "TradeSkillMaster", names = { "TradeSkillMaster" },
 		note = "its auction window replaces the game's: chips and written prices show in the game's window only; a post from its window is checked after it" },
 	{ key = "Questie", names = { "Questie" }, note = "map pins and item tooltip lines side by side" },
@@ -32,7 +32,7 @@ C.KNOWN = {
 	{ key = "Bags", names = { "Bagnon", "AdiBags", "Baganator", "ArkInventory", "BetterBags" },
 		note = "bags replaced: the gold corner on items to sell shows in the game's own bags only" },
 	{ key = "Skillet", names = { "Skillet", "Skillet-Classic" },
-		note = "profession window replaced: profits and quantities show in the game's window; /ac craft opens the addon's own panel" },
+		note = "profession window replaced: profits and quantities show in the game's window only" },
 }
 
 local function loaded(name)

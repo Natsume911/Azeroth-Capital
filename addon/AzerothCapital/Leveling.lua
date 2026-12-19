@@ -1,8 +1,9 @@
 -- The path of a profession to 300 at the prices of your auction house,
--- shown beside the profession window: the steps still ahead of your skill,
--- the crafts each is expected to take from where you stand, the ranks to
--- learn and where, and the materials still to buy (which one click sends to
--- the auction panel's Buy tab).
+-- shown in the game's profession window (NativeCraft.lua) and the
+-- terminal: the steps still ahead of your skill, the crafts each is
+-- expected to take from where you stand, the ranks to learn and where, and
+-- the materials still to buy (the next step's go on the list over the
+-- auction house's search by themselves).
 --
 -- The desktop app works the path out and sends it; without the app the
 -- addon works it out itself from what the game tells it (Planner.lua).
@@ -603,7 +604,7 @@ function L.LearnFirst(row, slug)
 end
 
 -- What the next task asks when the path's next recipe is still to learn
--- (for the Next step card): «Impara %s dall'istruttore», or the item to
+-- (for the Next step): «Impara %s dall'istruttore», or the item to
 -- buy or use. nil when nothing is to learn first.
 function L.LearnTitle(row)
 	if not (row and row.kind == "c" and row.learn) then return nil end
@@ -857,8 +858,8 @@ end
 
 -- The rows of the next step alone: a tool it asks for made first, and the
 -- craft stretch. None when a rank is due before it (the trainer first).
--- What is bought by itself covers these: the whole path to 300 is bought
--- only when the player sends it from the profession panel.
+-- What is bought by itself covers these: never the whole path to 300 at
+-- once.
 function L.StepRows(rows)
 	local out = {}
 	for _, r in ipairs(type(rows) == "table" and rows or {}) do
@@ -1020,16 +1021,17 @@ function L.Shopping(path, rows, sure)
 	return auction, vendor, spare, recipes
 end
 
--- The materials sent to the auction panel (kept per character).
+-- The materials sent to the list over the auction house's search (kept
+-- per character).
 local function sent()
 	local c = ns.Char and ns.Char()
 	if type(c) ~= "table" then return nil end
 	return c.levelBuy
 end
 
--- Sends what the rest of the open profession's path buys at the auction
--- house to the Buy tab, in the quantities that are enough as often as
--- `L.Sure()` says. Returns how many items went, the merchant ones, the
+-- Sends what the path's `rows` buy at the auction house to the Buy list
+-- (the list over the auction house's search), in the quantities that are
+-- enough as often as `L.Sure()` says. Returns how many items went, the merchant ones, the
 -- crafts counted over the average, and how many of the items are recipes.
 -- `step`: the rows are the next step's alone (L.StepRows), sent by
 -- itself; the stretch's end is kept, so the next one replaces it.
@@ -1056,8 +1058,9 @@ function L.SendToBuy(path, slug, rows, step)
 	return #auction, vendor, spare, recipes
 end
 
--- Whether what is on the Buy tab is the next step's alone, sent by itself
--- (the skill it ends at), rather than the path the player sent.
+-- Whether what is on the Buy list is the next step's alone, sent by itself
+-- (the skill it ends at), rather than a whole path sent before (0.15.0,
+-- from the profession panel).
 function L.SentStep()
 	local s = sent()
 	return type(s) == "table" and tonumber(s.step) or nil
@@ -1068,13 +1071,13 @@ function L.ClearBuy()
 	if type(c) == "table" then c.levelBuy = nil end
 end
 
--- The profession whose materials are on the Buy tab now, if any.
+-- The profession whose materials are on the Buy list now, if any.
 function L.Sent()
 	local s = sent()
 	return type(s) == "table" and s.prof or nil
 end
 
--- For the auction panel: the lines to buy, less what was bought since they
+-- For the Buy list: the lines to buy, less what was bought since they
 -- were sent (`bought`: units by item since a time, from the purchase log).
 -- `matches`: whether the app's lists are for the house the player is at;
 -- the lines of the app's path are for that house, those of the addon's own
@@ -1102,14 +1105,6 @@ function L.BuyLines(boughtSince, matches)
 		return tostring(a.name) < tostring(b.name)
 	end)
 	return out
-end
-
--- Whether the path's shopping goes on the Buy list by itself (per
--- character): on, unless the player took it back by hand.
-function L.SetAuto(on)
-	local c = ns.Char and ns.Char()
-	if type(c) ~= "table" then return end
-	if on == false then c.levelAuto = false else c.levelAuto = nil end
 end
 
 -- The plan has nothing left to buy or craft, or there is no plan: the path
@@ -1157,8 +1152,7 @@ function L.PathCapital(slug, sets)
 end
 
 -- Lines of a path left to buy: those sent to the Buy list, else (when the
--- path is what is left and the player did not take it back) those it
--- would send; none when the gold less the reserve does not pay the next
+-- path is what is left) those it would send; none when the gold less the reserve does not pay the next
 -- step (second value: what to say instead). Reads only.
 function L.ShoppingLeft()
 	local n, slug = 0, nil
@@ -1167,8 +1161,7 @@ function L.ShoppingLeft()
 		if #lines > 0 then n, slug = #lines, L.Sent() end
 	end
 	if n == 0 then
-		local c = ns.Char and ns.Char()
-		if type(c) ~= "table" or c.levelAuto == false or not L.PlanDone() then return 0 end
+		if not L.PlanDone() then return 0 end
 		local s = L.NextShopping()
 		if not s then return 0 end
 		n, slug = s.n, s.slug
@@ -1179,12 +1172,11 @@ function L.ShoppingLeft()
 end
 
 -- At the auction house, when the path is what is left to do: the next
--- step's shopping goes on the Buy list by itself (the profession panel's
--- Shopping button sends the whole path, when the player chooses it). A
--- step sent earlier and left behind by the skill makes room for the next.
+-- step's shopping goes on the Buy list by itself. A step sent earlier and
+-- left behind by the skill makes room for the next.
 function L.AutoSend()
 	local c = ns.Char and ns.Char()
-	if type(c) ~= "table" or c.levelAuto == false or not L.PlanDone() then return false end
+	if type(c) ~= "table" or not L.PlanDone() then return false end
 	local s = L.NextShopping()
 	if L.Sent() and #L.BuyLines(ns.Queue and ns.Queue.BoughtSince, nil) > 0 then
 		-- The player's own list stays; so does a step still ahead.
@@ -1203,33 +1195,6 @@ function L.AutoSend()
 end
 
 -- ------------------------------------------------------------- the words
-
-local COLOUR = { [0] = "|cffff8040", [1] = "|cffffff00", [2] = "|cff40bf40", [3] = "|cff808080" }
-
--- A row's two texts.
-function L.RowText(row, skill)
-	local s = row.step
-	if row.kind == "t" then
-		-- A tool to have once: an investment, apart from the cost per point.
-		local cost = row.cost and ns.Money(math.floor(row.cost + 0.5)) or "?"
-		return string.format("|cffd9b866%s %s|r", ns.T("Una tantum:", "Once:"), row.name),
-			string.format("%s · %s", row.how == "buy" and ns.T("da comprare", "to buy") or ns.T("da creare", "to make"), cost)
-	end
-	if row.kind == "r" then
-		-- Where this character learns it: its faction's place, or anyone's.
-		local place = ns.Places and ns.Places.ForRank(s.places)
-		local where = place and ns.Plain(place.z or "") or ns.T("istruttore", "trainer")
-		return string.format("|cffd9b866%s %s|r", row.due and ns.T("Ora:", "Now:") or "▲", tostring(s.n)), where
-	end
-	local left = string.format("%s%d–%d %s|r", COLOUR[L.Colour(s.y, s.g, math.max(num(skill), row.from))] or "", row.from, row.to, L.Name(s))
-	-- The net cost of a skill point, never a bare negative number.
-	local c = L.RowCost(row)
-	local cost = (not c or c.point <= 0) and ("|cff66db80" .. ns.T("si ripaga", "pays for itself") .. "|r") or string.format(ns.T("%s a punto", "%s a point"), ns.Money(math.floor(c.point + 0.5)))
-	local right = string.format("×%s · %s", row.crafts and tostring(row.crafts) or "?", cost)
-	-- A recipe you do not know says so before anything else.
-	if row.learn then right = "|cffd9b866" .. ns.T("impara", "learn") .. "|r · " .. right end
-	return left, right
-end
 
 -- A row's tooltip: the app's sentences, then what the game knows now
 -- (`path`: the profession's key, to look its trainers' lines up).

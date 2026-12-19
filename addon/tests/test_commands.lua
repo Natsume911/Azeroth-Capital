@@ -269,7 +269,13 @@ do
 	end
 	local byWord = {}
 	for _, b in ipairs(p.cells) do byWord[b.e.cmd:match("^(%S+)")] = b end
-	check(#listed >= 38, "the full help's commands: " .. #listed)
+	check(#listed >= 37, "the full help's commands: " .. #listed)
+	-- The retired panels' commands have no button and no help line.
+	for _, word in ipairs({ "ah", "craft", "panels" }) do
+		local said = false
+		for _, w in ipairs(listed) do if w == word then said = true end end
+		check(byWord[word] == nil and not said, "/ac " .. word .. ": no button, no help line (its panel is retired)")
+	end
 	for _, word in ipairs(listed) do check(byWord[word] ~= nil, "/ac " .. word .. " has a button") end
 	-- Each: its name, the command small under it, what it does on hover.
 	for _, b in ipairs(p.cells) do
@@ -293,12 +299,11 @@ do
 	tooltip:Click()
 	check(O.State("tooltip") == before, "and back")
 	-- The other switches read the settings their commands write.
-	local ah, craft, bags = byWord.ah, nil, nil
+	local bags
 	for _, b in ipairs(p.cells) do
-		if b.e.cmd == "craft" then craft = b end
 		if b.e.cmd == "vendor bags" then bags = b end
 	end
-	check(ah.kind == "toggle" and craft.kind == "toggle" and bags.kind == "toggle", "the panels' and the vendor bags' switches")
+	check(bags.kind == "toggle", "the vendor bags' switch")
 	local bagsBefore = ns.Vendor.BagsOn()
 	bags:Click()
 	check(ns.Vendor.BagsOn() == not bagsBefore and strip(bags.state:GetText()) == (bagsBefore and "spento" or "acceso"), "/ac vendor bags flipped by its button")
@@ -554,32 +559,48 @@ end
 do
 	local term = T.frame
 	chat()
-	s.panels = nil
 	term:Hide()
 	SlashCmdList.AZEROTHCAPITAL("hud")
-	check(term:IsShown() and T.tab == "today" and #chat() == 0, "/ac hud, panels off: Today opens, no chat line")
+	check(term:IsShown() and T.tab == "today" and #chat() == 0, "/ac hud: Today opens, no chat line")
 	SlashCmdList.AZEROTHCAPITAL("hud")
 	local l = chat()
 	check(not term:IsShown() and #l == 1 and has(l[1], "Oggi chiuso") and has(l[1], "minimappa"), "again: closed, and how to open it: " .. tostring(l[1]))
-	s.panels = true
-	SlashCmdList.AZEROTHCAPITAL("hud")
-	l = chat()
-	local card = _G.AzerothCapitalNextStep
-	local on = card and card:IsShown()
-	check(#l == 1 and has(l[1], on and "Scheda Prossimo passo attiva" or "Scheda Prossimo passo nascosta"), "panels on: the card: " .. tostring(l[1]))
-	SlashCmdList.AZEROTHCAPITAL("hud")
-	l = chat()
-	check(#l == 1 and has(l[1], on and "nascosta: /ac hud la riporta" or "attiva"), "and back: " .. tostring(l[1]))
-	s.panels = nil
-	if card then card:Hide() end
+	check(_G.AzerothCapitalNextStep == nil, "and never a card of its own")
 	ns.Command("help all")
 	local hud
 	for _, x in ipairs(chat()) do if x:find("  /ac hud ", 1, true) == 1 then hud = x end end
-	check(has(hud, "Oggi") and has(hud, "pannelli accesi"), "its help line, as the new home: " .. tostring(hud))
+	check(has(hud, "Oggi") and not has(hud, "pannell"), "its help line, as the home: " .. tostring(hud))
 	ns.SetLanguage("en")
 	ns.Command("help all")
 	for _, x in ipairs(chat()) do if x:find("  /ac hud ", 1, true) == 1 then hud = x end end
 	check(has(hud, "Today, with the next step at the top"), "in English: " .. tostring(hud))
+	ns.SetLanguage("it")
+end
+
+-- ------------------------------------------- the retired panels' commands
+-- /ac ah, /ac craft and /ac panels opened the addon's own panels, retired
+-- in 0.15.0: typed, each says so in one line and where things are now;
+-- none errors, opens a window or writes a setting.
+do
+	chat()
+	local errors = #(AzerothCapitalDB.errors or {})
+	for _, cmd in ipairs({ "ah", "craft", "panels", "pannelli" }) do
+		local before = {}
+		for k, v in pairs(s) do before[k] = v end
+		SlashCmdList.AZEROTHCAPITAL(cmd)
+		local l = chat()
+		check(#l == 1 and has(l[1], "ritirati") and has(l[1], "finestre del gioco"), "/ac " .. cmd .. ": one line, retired, the game's windows: " .. tostring(l[1]))
+		local same = true
+		for k, v in pairs(s) do if before[k] ~= v then same = false end end
+		for k, v in pairs(before) do if s[k] ~= v then same = false end end
+		check(same and s.panels == nil and s.craftPanel == nil and s.auctionPanel == nil, "/ac " .. cmd .. ": no setting written")
+	end
+	check(#(AzerothCapitalDB.errors or {}) == errors, "none of them errors")
+	check(_G.AzerothCapitalAuctionPanel == nil and _G.AzerothCapitalCraftPanel == nil and _G.AzerothCapitalNextStep == nil, "and no window of theirs exists")
+	ns.SetLanguage("en")
+	SlashCmdList.AZEROTHCAPITAL("ah")
+	local l = chat()
+	check(#l == 1 and has(l[1], "are retired") and has(l[1], "game's own windows"), "in English: " .. tostring(l[1]))
 	ns.SetLanguage("it")
 end
 

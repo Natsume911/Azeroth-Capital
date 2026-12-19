@@ -28,9 +28,11 @@ local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 local N, A, K, S, Q, G = ns.Native, ns.NativeAuction, ns.NativeCraft, ns.Session, ns.Queue, ns.Guard
 
--- --------------------------------------------- the new default, and the old
-check(AzerothCapitalDB.settings.native == 1 and AzerothCapitalDB.settings.panels == nil and not ns.PanelsOn(), "a new player starts with the panels off")
-check(ns.panelsMoved == nil, "and has nothing to be told about where they went")
+-- ---------------------------------------- the addon's own panels, retired
+-- The Auction, Profession and Next step panels were retired in 0.15.0:
+-- one path remains, the game's own windows.
+check(AzerothCapitalDB.settings.native == nil and AzerothCapitalDB.settings.panels == nil and ns.panelsRetired == nil, "a new player: no panel setting, nothing to be told")
+check(ns.PanelsOn == nil and ns.AuctionUI == nil, "and no panel to turn on")
 -- What the login has to say goes in the news feed; the chat gets one
 -- short line that there is news.
 local function news(kind)
@@ -41,33 +43,106 @@ mock.fire("PLAYER_LOGIN")
 check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: 1 novità — clic sul pulsante della minimappa"), "the first time, one short chat line: " .. joined(mock.printed))
 check(news("plan") and news("plan").text == "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
 	"and the news says what to do without prices: " .. tostring(news("plan") and news("plan").text))
-check(not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) and not (AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown()), "no window of the addon's own opens at login")
+check(not (AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown()), "no window of the addon's own opens at login")
 
--- A save from before: the new default once, and one line on where the panels went.
+-- A save with the panels on (0.13.0 to 0.14.3): their switches and places
+-- go at load, what only they set on each character too, and the login
+-- says once, in one chat line, where everything is now.
+local function retiredLines()
+	local out = {}
+	for _, l in ipairs(mock.printed) do if has(l, "ritirati") then out[#out + 1] = l end end
+	return out
+end
+AzerothCapitalDB = { schema = 2, schematics = {}, points = {},
+	characters = { ["Player-1-OTHER"] = { name = "Other", levelAuto = false, resetLots = { [765] = 20000 }, levelBuy = { prof = "alchemy", items = {} } } },
+	settings = { tooltip = true, autoScan = false, minimap = false, native = 1, panels = true, craftPanel = true, auctionPanel = true, hud = true,
+		hudPos = { "TOPRIGHT", "TOPRIGHT", -24, -250 }, windows = { auction = { "TOPLEFT", "TOPLEFT", 10, -10 }, craft = { "TOPLEFT", "TOPLEFT", 400, -10 }, mail = { "LEFT", "LEFT", 20, 60 } } } }
+ns.InitDB()
+local s = ns.db.settings
+check(s.panels == nil and s.native == nil and s.craftPanel == nil and s.auctionPanel == nil and s.hud == nil and s.hudPos == nil, "the panels' switches are gone")
+check(s.windows.auction == nil and s.windows.craft == nil and s.windows.mail ~= nil, "and their places; the mail panel's stays")
+check(s.tooltip == true and s.autoScan == false and s.minimap == false, "every other setting as it was")
+local other = ns.db.characters["Player-1-OTHER"]
+check(other.levelAuto == nil and other.resetLots == nil and other.levelBuy ~= nil, "on each character, what only the panels set goes; the path's list stays")
+check(ns.panelsRetired == true, "the player had them on: to be told")
+mock.printed = {}
+mock.fire("PLAYER_LOGIN")
+local told = retiredLines()
+check(#told == 1 and has(told[1], "Azeroth Capital|r: i pannelli Asta, Professione e Prossimo passo sono stati ritirati") and has(told[1], "finestre del gioco")
+	and has(told[1], "in cima a Oggi"), "the first login after: one plain chat line on where everything is: " .. joined(mock.printed))
+check(ns.panelsRetired == nil and news("info") == nil, "said in chat, not in the news")
+check(not (AzerothCapitalAuctionPanel or AzerothCapitalCraftPanel or AzerothCapitalNextStep), "and no panel of before is made")
+ns.InitDB()
+mock.printed = {}
+mock.fire("PLAYER_LOGIN")
+check(#retiredLines() == 0 and ns.panelsRetired == nil, "said once only: the save no longer has them")
+-- In English.
+AzerothCapitalDB.settings.panels = true
+ns.InitDB()
+ns.SetLanguage("en")
+mock.printed = {}
+mock.fire("PLAYER_LOGIN")
+local said = ""
+for _, l in ipairs(mock.printed) do if has(l, "are retired") then said = l end end
+check(has(said, "the Auction, Profession and Next step panels are retired") and has(said, "game's own windows"), "in English: " .. said)
+ns.SetLanguage(nil)
+-- A save from before they were off by default (no `native`, 0.12 and
+-- older): they were open for that player, told too.
 AzerothCapitalDB = { schema = 2, characters = {}, schematics = {}, points = {}, settings = { tooltip = true, craftPanel = true, auctionPanel = true, hud = true } }
 ns.InitDB()
-check(ns.db.settings.native == 1 and ns.db.settings.panels == nil and ns.panelsMoved == true, "an older save gets the panels off, once")
-check(not ns.AuctionUI.Enabled(), "its Auction panel no longer opens by itself, though it was on")
+check(ns.panelsRetired == true and ns.db.settings.craftPanel == nil and ns.db.settings.auctionPanel == nil and ns.db.settings.hud == nil, "a save from before 0.13.0: told too")
+-- One who had them off (the default): nothing to say, the leftovers go.
+AzerothCapitalDB = { schema = 2, characters = {}, schematics = {}, points = {}, settings = { tooltip = true, native = 1, craftPanel = true } }
+ns.panelsRetired = nil
+ns.InitDB()
+check(ns.panelsRetired == nil and ns.db.settings.native == nil and ns.db.settings.craftPanel == nil, "panels off (the default): nothing said, the leftovers dropped")
 mock.printed = {}
 mock.fire("PLAYER_LOGIN")
-local moved = news("info")
-check(#mock.printed == 1 and moved and has(moved.text, "ora lavora dentro le finestre del gioco") and has(moved.text, "Pannelli di Azeroth Capital") and has(moved.text, "clic destro della minimappa"),
-	"the first login after says where the panels went, in the news, then the day's: " .. joined(mock.printed))
-check(not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()), "the card stays closed")
-ns.InitDB()
-mock.printed = {}
-local before = #ns.News.session
-mock.fire("PLAYER_LOGIN")
-local again = false
-for i = before + 1, #ns.News.session do if has(ns.News.session[i].text, "ora lavora dentro") then again = true end end
-check(not again and not has(joined(mock.printed), "ora lavora dentro"), "said once only")
-ns.Command("panels")
-check(ns.PanelsOn() and AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown(), "/ac panels turns them back on (the card shows)")
-ns.InitDB()
-check(ns.PanelsOn(), "and they stay on: the migration is not repeated")
-ns.Command("panels")
-check(not ns.PanelsOn() and not AzerothCapitalNextStep:IsShown(), "/ac panels turns them off again")
-check(ns.Options.State("panels") == false, "the options page shows the same switch")
+check(#retiredLines() == 0, "and the login says nothing of them")
+
+-- Nothing of the retired panels is left in the code: no file of the .toc
+-- names their windows, their module or their switches (Core.lua's
+-- ns.RetirePanels, which drops the old switches at load, apart).
+do
+	local REMOVED = { "AuctionUI", "AzerothCapitalAuctionPanel", "AzerothCapitalCraftPanel", "AzerothCapitalNextStep", "AzerothCapitalGuideOpen",
+		"PanelsOn", "panelsMoved", "BuyWithAuctionator", "MovedLine", "ChooseKey", "ToggleShopping", "L.SetAuto", "Leveling.SetAuto", "CancelCost" }
+	local SETTINGS = { "craftPanel", "auctionPanel", "hudPos", "settings.panels", "settings.native", "settings.hud" }
+	local function read(path)
+		local f = io.open(path, "rb")
+		if not f then return nil end
+		local s = f:read("*a")
+		f:close()
+		return s
+	end
+	local toc = read("../AzerothCapital/AzerothCapital.toc") or ""
+	local files, found = {}, {}
+	for line in toc:gmatch("[^\r\n]+") do
+		if line:match("%.lua$") and not line:match("^#") then files[#files + 1] = line:gsub("\\", "/") end
+	end
+	check(#files > 50 and not toc:find("AuctionUI.lua", 1, true) and read("../AzerothCapital/AuctionUI.lua") == nil, "the .toc lists no retired file, and AuctionUI.lua is gone: " .. #files .. " files")
+	for _, name in ipairs(files) do
+		local src = read("../AzerothCapital/" .. name)
+		check(src ~= nil, name .. " is there")
+		if src and not name:match("^Locales/") then
+			for _, word in ipairs(REMOVED) do
+				if src:find(word, 1, true) then found[#found + 1] = name .. ": " .. word end
+			end
+			-- The old switches: only where the load drops them.
+			local body = src
+			if name == "Core.lua" then
+				local a = src:find("-- The addon's own Auction, Profession and Next step panels are retired", 1, true)
+				local b = a and src:find("\nend\n", a, true)
+				if a and b then body = src:sub(1, a - 1) .. src:sub(b) end
+			end
+			for _, word in ipairs(SETTINGS) do
+				if body:find(word, 1, true) then found[#found + 1] = name .. ": " .. word end
+			end
+		end
+	end
+	check(#found == 0, "no retired name in the addon's code: " .. table.concat(found, ", "))
+	local bindings = read("../AzerothCapital/Bindings.xml") or ""
+	check(bindings:find("AzerothCapital_Next()", 1, true) ~= nil and not bindings:find("Panel", 1, true), "the Next step key's binding stays, calling the step on the game's windows")
+end
 
 -- ------------------------------------- hooks off where the frames are not
 AzerothCapitalDB.errors = nil
@@ -556,7 +631,7 @@ do
 	check(#mock.violations == 0 and #mock.calls == 4, "nothing cancelled: the game's button does it")
 end
 
--- The key at the auction house, with the panels off: the game's window.
+-- The key at the auction house: the game's window.
 do
 	AzerothCapitalAppData.shopping = { { i = 2447, n = 50, cost = 5000, max = 110, vendor = false, name = "Peacebloom" } }
 	A.RefreshChips()
@@ -567,7 +642,7 @@ do
 	A.RefreshChips()
 	AzerothCapital_Next()
 	check(ah.CommoditiesSellFrame.location and ah.CommoditiesSellFrame.location.slot == 3 and ah.CommoditiesSellFrame.PriceInput.amount == 40, "then it puts the next thing to sell in the game's sell window, priced")
-	check(not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) and not (ns.AuctionUI.frame and ns.AuctionUI.frame:IsShown()), "and opens no window of the addon's own")
+	check(not (AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown()) and AzerothCapitalAuctionPanel == nil and AzerothCapitalNextStep == nil, "and opens no window of the addon's own")
 	check(#mock.violations == 0 and #mock.calls == 4, "the key never buys, posts or cancels")
 end
 

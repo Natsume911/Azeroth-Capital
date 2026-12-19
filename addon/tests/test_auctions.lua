@@ -1,13 +1,13 @@
 -- Tests of the record of your own auctions (Auctions.lua), the time played
--- (Session.lua), the length rule beside the sell window and the cost of a
--- cancel (Guard.lua), against the simulated client, with Lua 5.1:
+-- (Session.lua) and the length rule beside the sell window (Guard.lua),
+-- against the simulated client, with Lua 5.1:
 --
 --   cd addon/tests && lua5.1 test_auctions.lua
 --
 -- Ends with a simulated month of auctions whose outcomes reach the addon
 -- by every way the game tells them (the list of your auctions, invoices,
--- letters returning the goods, the game's messages, the panel's cancel):
--- how many posts get an outcome.
+-- letters returning the goods, the game's messages): how many posts get
+-- an outcome.
 
 package.path = "./?.lua;" .. package.path
 local mock = dofile("wow_mock.lua")
@@ -93,17 +93,10 @@ do
 	for _, l in ipairs(a.lines) do if has(l.text, "Metti ") then line = l end end
 	check(line and has(line.text, "Metti " .. d.best .. " h") and has(line.text, "vende in circa"), "the guard's line: the length, the hours: " .. tostring(line and line.text))
 	check(line and line.level == (d.best == 8 and "ok" or "warn"), "a warning when the window's length is another")
-	-- The panel's length starts from the advised one, and says so.
 	local Q = ns.Queue
-	check(Q.DurationFor({ advised = 2 }) == 2 and Q.DurationFor({ advised = 2, duration = 3 }) == 3 and Q.DurationFor(nil) == Q.duration, "the length a post goes up for")
 	AzerothCapitalAppData = { market = "eu/normal/alliance", prices = {}, sell = { [118] = { d = 8, p = 7, t = 5, q = 4 } } }
 	check(Q.AdvisedDuration(118, 4, 1000) == 2, "the app's sell table first (8 h is id 2)")
 	AzerothCapitalAppData = nil
-	-- Cancelling: its deposit, the hours back at the front, the verdict.
-	c.posts[#c.posts + 1] = "777:118:4:1000:" .. mock.now .. ":24:300:::" .. ":f"
-	local cost = G.CancelCost({ i = 118, need = 4, auctionID = 777, mine = 1000, competitor = 990, ahead = 2 })
-	check(cost.deposit == 300 and has(cost.text, "Annullare costa") and (has(cost.text, "non conviene") or has(cost.text, "conviene")), "the cost of a cancel: " .. cost.text)
-	table.remove(c.posts)
 end
 
 -- ------------------------------------------------------- time played
@@ -136,8 +129,9 @@ end
 -- -------------------------------------- a simulated month of auctions
 -- 300 auctions of 20 items over a month; each outcome reaches the addon one
 -- way: the list of your auctions (sold, or gone after its time), an
--- invoice, a letter returning the goods, the game's message, the panel's
--- cancel; a few never (the player did not come back).
+-- invoice, a letter returning the goods (expired, or cancelled with the
+-- game's own button), the game's message; a few never (the player did
+-- not come back).
 do
 	local seed = 12345
 	local function rand()
@@ -191,11 +185,14 @@ do
 			mock.now = mock.now - 2 * 3600
 		elseif r < 0.92 then
 			way = "cancel"
-			local Q = ns.Queue
-			Q.mode, Q.entries, Q.index = "cancel", { { kind = "cancel", i = item, auctionID = id, need = 5, undercut = true, name = name, mine = 1000 } }, 1
-			mock.hardware, mock.clickCalls = true, 0
-			Q.CancelCurrent()
-			mock.hardware = false
+			-- Cancelled with the game's own button: the goods come back by
+			-- mail an hour later, the letter says so.
+			mock.now = mock.now + 3600
+			mock.mail = { { money = 0, daysLeft = 30, subject = "Auction cancelled: " .. name, items = { { itemID = item, count = 5 } } } }
+			mock.fire("MAIL_SHOW")
+			mock.fire("MAIL_INBOX_UPDATE")
+			mock.fire("MAIL_CLOSED")
+			mock.now = mock.now - 3600
 		elseif r < 0.97 then
 			way = "message"
 			mock.fire("CHAT_MSG_SYSTEM", "A buyer has been found for your auction of " .. name .. ".")

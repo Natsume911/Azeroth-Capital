@@ -1351,7 +1351,7 @@ end
 -- The Buy button's click: one game action.
 function V.Buy()
 	local c = V.check
-	if V.pending or (ns.Queue and ns.Queue.pending) then return false end
+	if V.pending then return false end
 	local b, why = V.NextBuy()
 	if not b then
 		say(why == "gold" and ns.T("Non hai abbastanza oro (al netto della riserva).", "Not enough gold (after the reserve).")

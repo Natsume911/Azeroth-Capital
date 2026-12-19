@@ -1053,7 +1053,7 @@ local function buildToday(p)
 	p.guideButton:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -12)
 	p.guideButton:SetScript("OnClick", function(self)
 		-- A step of the welcome: its own action. The key's own action where
-		-- the game's window is open; else the card's button, the same step.
+		-- the game's window is open; else the step's own button.
 		if self.step then
 			if ns.Welcome then ns.Safe(ns.Welcome.Press, self.step) end
 			T.Refresh()

@@ -1,5 +1,6 @@
--- Tests of the path to 300 beside the profession window (Leveling.lua and
--- the Level up tab of Crafting.lua), with Lua 5.1:
+-- Tests of the path to 300 (Leveling.lua; Crafting.lua's PathStep), as
+-- the profession window, the terminal and the Next step read it, with Lua
+-- 5.1:
 --
 --   cd addon/tests && lua5.1 test_leveling.lua
 
@@ -19,8 +20,6 @@ local function has(text, part) return type(text) == "string" and text:find(part,
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
--- This file tests the optional Profession panel: the panels are turned on (they are off by default).
-AzerothCapitalDB.settings.panels = true
 mock.fire("PLAYER_LOGIN")
 local C, L, Q = ns.CraftQueue, ns.Leveling, ns.Queue
 AzerothCapitalDB.settings.autoScan = false
@@ -83,35 +82,28 @@ check(rows[2].due == false and rows[3].known == false and rows[3].net == 5000 + 
 local crafts, net, steps = L.Remaining(rows)
 check(steps == 3 and crafts == rows[1].crafts + rows[3].crafts + rows[4].crafts and math.abs(net - (rows[1].net + rows[3].net + rows[4].net)) < 1e-6, "what is left of the whole path")
 
--- ------------------------------------------------------------ the panel
+-- ------------------------------------------------------------ the step
 mock.fire("TRADE_SKILL_SHOW")
-local cp = AzerothCapitalCraftPanel
-check(cp ~= nil and cp:IsShown(), "the panel opens beside the profession window")
-cp.tabs.level:Click()
-check(C.view == "level", "the Level up tab")
-check(has(cp.rows[1].left:GetText(), "Percorso fino a 300") and has(cp.rows[1].right:GetText(), "ricette di adesso"), "the first row names the path and leads to the recipes of now")
-check(has(cp.rows[2].left:GetText(), "62–75 Minor Healing Potion") and has(cp.rows[2].left:GetText(), "|cffffff00"), "the current step, in the colour it has now: " .. tostring(cp.rows[2].left:GetText()))
-check(has(cp.rows[2].right:GetText(), "×" .. rows[1].crafts), "with the crafts left: " .. tostring(cp.rows[2].right:GetText()))
-check(has(cp.rows[3].left:GetText(), "Lavorante") and has(cp.rows[3].right:GetText(), "istruttore"), "the rank to learn next")
--- Where to learn it: the trainer of this character's faction, and a click
--- puts it in TomTom (positions here are synthetic).
+check(AzerothCapitalCraftPanel == nil, "no panel of the addon's opens beside the profession window")
+-- Where to learn the rank: the trainer of this character's faction, and
+-- the way there puts it in TomTom (positions here are synthetic).
 local rankStep = AzerothCapitalAppData.chars[guid].leveling.alchemy.steps[2]
 local guideWhere = ns.RankGuide.where
 rankStep.places = { { "horde", "Trainer H", "Durotar", "" }, { "alliance", "Trainer A", "Elwynn Forest", "Goldshire" } }
 ns.RankGuide.where = { ["Trainer A"] = { id = 92001, map = 1429, x = 40.0, y = 60.0, zone = "Elwynn Forest", area = "Goldshire" } }
 local added = {}
 TomTom = { AddWaypoint = function(_, map, x, y, opts) added[#added + 1] = { map, x, y, opts.title } return #added end }
-C.Refresh()
-check(has(cp.rows[3].right:GetText(), "Elwynn Forest"), "the rank's row names the zone of this faction's trainer: " .. tostring(cp.rows[3].right:GetText()))
-cp.rows[3]:Click()
-check(#added == 1 and added[1][1] == 1429 and math.abs(added[1][2] - 0.4) < 1e-9 and added[1][4] == "Trainer A", "a click on the rank: TomTom takes you to its trainer")
+local trainer = ns.Places.ForRank(L.Rows(p, skill, cap)[2].step.places)
+check(trainer and trainer.z == "Elwynn Forest", "the rank's trainer: this faction's, in its zone: " .. tostring(trainer and trainer.z))
+ns.Places.Go(trainer)
+check(#added == 1 and added[1][1] == 1429 and math.abs(added[1][2] - 0.4) < 1e-9 and added[1][4] == "Trainer A", "the way there: TomTom takes you to its trainer")
 TomTom, ns.RankGuide.where, rankStep.places = nil, guideWhere, {}
-C.Refresh()
-check(has(cp.rows[4].left:GetText(), "75–110 Elixir of Lion's Strength") and has(cp.rows[4].left:GetText(), "|cffff8040"), "a later step, orange when you get there")
-check(has(cp.rows[5].left:GetText(), "110–150 Elixir of Wisdom") and not cp.rows[6]:IsShown(), "to the end of the path")
-check(has(cp.status:GetText(), "Abilità 62 di 75.") and has(cp.status:GetText(), "Fino a 150: 3 passi") and has(cp.status:GetText(), "si ferma a 150"), "the status: where you are, what is left, where it stops: " .. tostring(cp.status:GetText()))
-check(C.recipe == 2330 and cp.craft:GetText() == "Crea 3 di " .. rows[1].crafts and cp.craft:IsEnabled(), "the button crafts the current step's recipe, as many as the bags allow: " .. tostring(cp.craft:GetText()))
-check(cp.shop:IsShown() and cp.shop:GetText() == "Spesa all'asta", "the materials button is there")
+check(rows[3].from == 75 and rows[3].to == 110 and L.Colour(rows[3].step.y, rows[3].step.g, rows[3].from) == 0, "a later step, orange when you get there")
+check(rows[4].from == 110 and rows[4].to == 150 and #rows == 4, "to the end of the path")
+local status = L.Status(p, rows, skill, cap, "alchemy")
+check(has(status, "Abilità 62 di 75.") and has(status, "Fino a 150: 3 passi") and has(status, "si ferma a 150"), "the status: where you are, what is left, where it stops: " .. status)
+local step = C.PathStep("Alchemy", skill, cap)
+check(step and step.spell == 2330 and step.known and step.crafts == rows[1].crafts and step.n == 3, "the current step's recipe, as many as the bags allow (the profession window writes it): " .. tostring(step and step.n))
 
 -- The tooltip of a step: where you are, the app's sentences, the bags.
 local lines = table.concat(L.Explain(rows[1], skill), "\n")
@@ -120,8 +112,6 @@ check(has(lines, "Da dove sei (62): circa " .. rows[1].crafts .. " creazioni fin
 -- what to do about it.
 check(rows[1].learn == nil and rows[3].learn and rows[3].learn.how == "trainer_estimated" and rows[3].learn.skill == 85, "what a recipe not known takes to learn")
 check(rows[4].learn and rows[4].learn.how == "auction" and rows[4].learn.item == 4567 and rows[4].learn.cost == 500, "an item that teaches it, and its price")
-local _, right = L.RowText(rows[3], skill)
-check(has(right, "impara") and has(right, "×" .. rows[3].crafts) and not has(select(2, L.RowText(rows[1], skill)), "impara"), "the row of a recipe to learn says so: " .. right)
 check(L.Explain(rows[3], skill)[1] == "Prima impara Elixir of Lion's Strength dall'istruttore, al più tardi da abilità 85 (da confermare dall'istruttore).", "an estimate is called one, to be confirmed at the trainer: " .. L.Explain(rows[3], skill)[1])
 -- Once a trainer's window listed it, the tooltip gives the real skill at once.
 check(not has(table.concat(L.Explain(rows[3], skill, "alchemy"), "\n"), "letto nella sua finestra"), "nothing read at a trainer yet: nothing claimed")
@@ -203,14 +193,6 @@ C_Spell = nil
 AzerothCapitalDB.trainers = nil
 check(has(table.concat(L.Explain(rows[2], skill), "\n"), "Così lo riportano le guide su Forever"), "a rank's tooltip says what it rests on")
 
--- The stretch in one click: as many as the bags allow (the game makes them
--- one after the other), one cast of the game's.
-mock.crafted = {}
-cp.craft:Click()
-check(#mock.crafted == 1 and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 3 and mock.crafted[1][3] == true, "one click crafts what the bags allow of the stretch")
-mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT")
-mock.fire("UNIT_SPELLCAST_INTERRUPTED", "player", nil, 2330)
-
 -- ------------------------------------------- an average is not a sure thing
 check(L.SureCrafts(100, 200, 50, 90, 0.95) == 40, "orange all the way: the average is sure")
 check(L.SureCrafts(100, 200, 150, 151, 0.95) == 5 and L.SureCrafts(100, 200, 150, 151, 0.99) == 7, "one point at one chance in two: five crafts for 19 in 20, seven for 99 in 100")
@@ -235,44 +217,35 @@ check(byId[2447] and byId[2447].n == math.ceil(19 * firstShare - 1e-9) + 44 and 
 check(byId[765] and byId[765].n == math.ceil(12 * firstShare - 1e-9) and byId[2449].n == 88 and byId[2450].n == 60, "what each step still buys")
 check(#vendor == 1 and vendor[1].i == 3371 and vendor[1].n == 44, "merchant materials apart")
 
-cp.shop:Click()
-check(L.Sent() == "alchemy" and has(cp.status:GetText(), "Nella scheda Compra dell'asta: 1 ricetta da imparare (in cima) e 4 materiali.") and has(cp.status:GetText(), "Dal mercante: 44 × Empty Vial."), "the recipe and the materials go to the Buy tab: " .. tostring(cp.status:GetText()))
-check(cp.shop:GetText() == "Togli spesa", "the button now takes them back")
+-- The whole path sent to the Buy list (a list sent before 0.15.0, from the
+-- profession panel, is read the same way).
+local sentCount, _, _, sentRecipes = L.SendToBuy(p, "alchemy", rows)
+check(L.Sent() == "alchemy" and L.SentStep() == nil and sentCount == 5 and sentRecipes == 1, "the recipe and the materials go to the Buy list")
 local buy = L.BuyLines(Q.BoughtSince)
-check(#buy == 5 and buy[1].i == 4567 and buy[1].recipe == true and buy[1].n == 1 and buy[2].name == "Briarthorn" and buy[2].n == 60, "the lines for the auction panel, the recipe first")
+check(#buy == 5 and buy[1].i == 4567 and buy[1].recipe == true and buy[1].n == 1 and buy[2].name == "Briarthorn" and buy[2].n == 60, "the lines for the Buy list, the recipe first")
 mock.fire("AUCTION_HOUSE_SHOW")
-Q.BuildBuy()
-local inQueue = {}
-for _, e in ipairs(Q.entries) do inQueue[e.i] = e end
-check(inQueue[2447] and inQueue[2447].kind == "shop" and inQueue[2447].need == byId[2447].n and inQueue[2447].max == 111, "the Buy tab lists them, with their ceiling")
-check(inQueue[4567] and inQueue[4567].recipe == true and inQueue[4567].need == 1 and inQueue[4567].max == 551 and has(inQueue[4567].name, "(da imparare)"), "and the recipe to learn, named as such: " .. tostring(inQueue[4567] and inQueue[4567].name))
-check(Q.budget >= byId[2447].n * 111, "and they count in the session's spending limit")
+local inList = {}
+for _, e in ipairs(Q.BuyList()) do inList[e.i] = e end
+check(inList[2447] and inList[2447].kind == "shop" and inList[2447].need == byId[2447].n and inList[2447].max == 111, "the Buy list has them, with their ceiling")
+check(inList[4567] and inList[4567].recipe == true and inList[4567].need == 1 and inList[4567].max == 551 and has(inList[4567].name, "(da imparare)"), "and the recipe to learn, named as such: " .. tostring(inList[4567] and inList[4567].name))
 -- Bought since: no longer asked for.
 Q.Record(2447, 10, 1000)
-Q.BuildBuy()
-inQueue = {}
-for _, e in ipairs(Q.entries) do inQueue[e.i] = e end
-check(inQueue[2447].need == byId[2447].n - 10, "what was bought since is not asked for again")
+inList = {}
+for _, e in ipairs(Q.BuyList()) do inList[e.i] = e end
+check(inList[2447].need == byId[2447].n - 10, "what was bought since is not asked for again")
 mock.fire("AUCTION_HOUSE_CLOSED")
-cp.shop:Click()
-check(L.Sent() == nil and #L.BuyLines(Q.BoughtSince) == 0 and cp.shop:GetText() == "Spesa all'asta", "a second click takes them off the Buy tab")
+L.ClearBuy()
+check(L.Sent() == nil and #L.BuyLines(Q.BoughtSince) == 0, "taken off the Buy list")
 
 -- When the path is what is left to do (no plan left), its shopping goes on
--- the Buy list by itself at the auction house; taken back by hand, it stays
--- off until sent again.
+-- the Buy list by itself at the auction house.
 do
 	local c = ns.Char()
 	local profs = c.professions
 	c.professions = { { name = "Alchimia", rank = 62, max = 75 } }
-	check(c.levelAuto == false and L.ShoppingLeft() == 0, "taken back by hand: remembered, and not counted")
-	mock.fire("AUCTION_HOUSE_SHOW")
-	check(L.Sent() == nil, "so it is not sent by itself")
-	mock.fire("AUCTION_HOUSE_CLOSED")
-	L.SetAuto(true)
 	-- By itself, the next step alone (Minor Healing Potion, 62 to 75): its
 	-- Peacebloom and Silverleaf; the later steps' Earthroot, Briarthorn and
-	-- the recipe they learn wait for their turn (the panel's button sends
-	-- the whole path, as above).
+	-- the recipe they learn wait for their turn.
 	local n = L.ShoppingLeft()
 	check(n == 2, "the guide counts the next step's lines to buy: " .. n)
 	local task
@@ -280,13 +253,16 @@ do
 	check(task and task.title == "Compra 2 materiali alla casa d'aste", "and says to buy them: " .. tostring(task and task.title))
 	mock.fire("AUCTION_HOUSE_SHOW")
 	local queued = {}
-	for _, e in ipairs(Q.entries) do queued[e.i] = e end
-	check(L.Sent() == "alchemy" and L.SentStep() == 75 and Q.mode == "buy" and #Q.entries == 2 and queued[2447] and queued[765] and not queued[2450] and not queued[4567] and Q.Searching(),
-		"the path is what is left: its next step's shopping on the Buy tab by itself, searched")
+	local list = Q.BuyList()
+	for _, e in ipairs(list) do queued[e.i] = e end
+	check(L.Sent() == "alchemy" and L.SentStep() == 75 and #list == 2 and queued[2447] and queued[765] and not queued[2450] and not queued[4567] and not Q.Searching(),
+		"the path is what is left: its next step's shopping on the Buy list by itself (searched by the player's click on a chip)")
 	mock.fire("AUCTION_HOUSE_CLOSED")
-	-- The panel's button still sends the whole path in its place.
-	cp.shop:Click()
-	check(L.Sent() == "alchemy" and L.SentStep() == nil and #L.BuyLines(Q.BoughtSince) == 5, "the panel's button: the whole path, chosen")
+	-- A whole path sent before stays the player's: nothing replaces it.
+	L.SendToBuy(p, "alchemy", rows)
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(L.Sent() == "alchemy" and L.SentStep() == nil and #L.BuyLines(Q.BoughtSince) == 5, "a whole path sent before: kept, not replaced by the next step")
+	mock.fire("AUCTION_HOUSE_CLOSED")
 	L.ClearBuy()
 	c.professions = profs
 end
@@ -307,71 +283,57 @@ do
 	check(sure[2450].n == 60 + extra[4] and sure[2449].n == 88 + extra[3] * 2, "one more craft, its materials more: " .. tostring(sure[2450].n) .. " " .. tostring(sure[2449].n))
 	check(sure[2447].n == byId[2447].n + extra[1] + extra[3] and sure[765].n == byId[765].n + extra[1], "an item of two steps takes the spare crafts of both")
 	check(sureVendor[1].n == 44 + extra[1] + extra[3], "the vials of the spare crafts too, though the bags covered the first step's")
-	cp.shop:Click()
-	check(has(cp.status:GetText(), "Bastano 95 volte su 100") and has(cp.status:GetText(), tostring(spare) .. " creazioni oltre la media"), "the status says the list is a sure one: " .. tostring(cp.status:GetText()))
+	local _, _, sentSpare = L.SendToBuy(p, "alchemy", rows)
+	check(sentSpare == spare, "sent, it says how many crafts over the average it covers: " .. tostring(sentSpare))
 	local lines = {}
 	for _, l in ipairs(L.BuyLines(Q.BoughtSince)) do lines[l.i] = l end
-	check(lines[2450].n == sure[2450].n, "and that is what goes to the Buy tab")
-	cp.shop:Click()
+	check(lines[2450].n == sure[2450].n, "and that is what goes to the Buy list")
+	L.ClearBuy()
 	check(L.Sent() == nil, "taken back")
-	C.status = ""
 end
 
 -- ------------------------------------------------------------- progress
 -- At the cap: the rank comes first, with where to learn it.
 skill = 75
-C.status = ""
-C.Refresh()
-check(has(cp.rows[2].left:GetText(), "Ora:") and has(cp.rows[2].left:GetText(), "Lavorante"), "at the cap the rank is the next thing to do")
-check(has(cp.status:GetText(), "Sei al massimo del rango: Da un istruttore della professione."), "and the status says where: " .. tostring(cp.status:GetText()))
+rows = L.Rows(p, skill, cap)
+check(rows[1].kind == "r" and rows[1].due and rows[1].step.n == "Lavorante", "at the cap the rank is the next thing to do")
+check(has(L.Status(p, rows, skill, cap), "Sei al massimo del rango: Da un istruttore della professione."), "and the status says where: " .. L.Status(p, rows, skill, cap))
+check(C.PathStep("Alchemy", skill, cap).rank ~= nil, "the step is the rank")
 -- Journeyman learned, a recipe not known yet.
 skill, cap = 80, 150
-C.recipe = nil
-C.Refresh()
-check(has(cp.rows[2].left:GetText(), "80–110 Elixir of Lion's Strength") and not has(cp.rows[2].left:GetText(), "Lavorante"), "the rank learned is no longer a step")
-check(cp.craft:GetText() == "Ricetta da imparare" and not cp.craft:IsEnabled(), "a recipe to learn cannot be crafted yet")
-check(has(cp.rows[2].right:GetText(), "impara") and has(cp.status:GetText(), "Abilità 80 di 150. Prima impara Elixir of Lion's Strength dall'istruttore, al più tardi da abilità 85"), "and the panel says what to do first: " .. tostring(cp.status:GetText()))
+rows = L.Rows(p, skill, cap)
+check(rows[1].kind == "c" and rows[1].from == 80 and rows[1].to == 110 and rows[1].step.id == 3170, "the rank learned is no longer a step")
+step = C.PathStep("Alchemy", skill, cap)
+check(step and step.spell == 3170 and not step.known and step.n == 0 and step.learn, "a recipe to learn cannot be crafted yet")
+check(has(L.Status(p, rows, skill, cap), "Abilità 80 di 150. Prima impara Elixir of Lion's Strength dall'istruttore, al più tardi da abilità 85"), "and the status says what to do first: " .. L.Status(p, rows, skill, cap))
 -- Once learned (the profession window lists it as known) it can.
 learned[3170] = true
 ns.CaptureRecipes()
 counts[2449] = 4
-C.Refresh()
-check(has(cp.craft:GetText(), "Crea 2 di ") and cp.craft:IsEnabled(), "learned: the button crafts it: " .. tostring(cp.craft:GetText()))
--- Materials for the whole stretch: all of it in one click.
+step = C.PathStep("Alchemy", skill, cap)
+check(step.known and step.n == 2 and step.crafts == L.Rows(p, skill, cap)[1].crafts, "learned: as many as the bags allow: " .. tostring(step.n))
+-- Materials for the whole stretch: all of it.
 counts[2449] = 400
-C.Refresh()
-check(cp.craft:GetText() == "Crea tutti (" .. L.Rows(p, skill, cap)[1].crafts .. ")", "with the materials for the whole stretch: Craft all: " .. tostring(cp.craft:GetText()))
+step = C.PathStep("Alchemy", skill, cap)
+check(step.n == step.crafts, "with the materials for the whole stretch: all of it: " .. tostring(step.n))
 counts[2449] = 4
-C.Refresh()
-
--- The first row switches to the recipes of now, and back.
-cp.rows[1]:Click()
-check(C.levelMode == "now" and has(cp.rows[1].left:GetText(), "Ricette di adesso") and not cp.shop:IsShown(), "the recipes of right now, one click away")
-cp.rows[1]:Click()
-check(C.levelMode == "path" and has(cp.rows[1].left:GetText(), "Percorso fino a 300") and cp.shop:IsShown(), "and back to the path")
 
 -- Past the end of the app's path: it says why it ends.
 skill, cap = 150, 150
-C.status = ""
-C.Refresh()
-check(not cp.rows[2]:IsShown() and has(cp.status:GetText(), "Abilità 150 di 150.") and has(cp.status:GetText(), "si ferma a 150"), "at the end of the path it says why it stops: " .. tostring(cp.status:GetText()))
+rows = L.Rows(p, skill, cap)
+check(#rows == 0 and has(L.Status(p, rows, skill, cap), "Abilità 150 di 150.") and has(L.Status(p, rows, skill, cap), "si ferma a 150"), "at the end of the path it says why it stops: " .. L.Status(p, rows, skill, cap))
 
 -- Without a path from the app the addon works its own out (test_planner.lua)
 -- from the recipes the game has listed.
 AzerothCapitalAppData.chars[guid].leveling = nil
 skill, cap = 80, 150
-C.levelMode = nil
-C.Refresh()
-local first = cp.rows[1]:IsShown() and cp.rows[1].left:GetText() or ""
 local own = L.Path("Alchemy")
-check(own ~= nil and own.own == true and has(first, "Percorso fino a 300") and cp.shop:IsShown(), "no path from the app: the addon's own, in the same tab: " .. first)
+check(own ~= nil and own.own == true, "no path from the app: the addon's own")
 -- With neither (no recipe of the profession the addon has thresholds for)
--- the tab is the list of right now, as before.
+-- there is no path.
 local planner = ns.Planner.For
 ns.Planner.For = function() return nil end
-C.Refresh()
-first = cp.rows[1]:IsShown() and cp.rows[1].left:GetText() or ""
-check(not has(first, "Percorso") and not has(first, "Ricette di adesso") and not cp.shop:IsShown(), "no path: the recipes of right now, and no first row: " .. first)
+check(L.Path("Alchemy") == nil and C.PathStep("Alchemy", skill, cap) == nil, "no path: no step")
 ns.Planner.For = planner
 
 -- ------------------------------------------------ your crafts, counted
@@ -412,8 +374,7 @@ do
 	local task = learnTask()
 	check(task and task.title == "Impara Elixir of Lion's Strength dall'istruttore" and task.place == nil and crafts() == 0,
 		"a recipe from the trainer: the task, and no craft of it: " .. tostring(task and task.title))
-	local card = ns.Session.Card()
-	check(card.task and card.task.key == "learn" and card.button.kind == "none", "the card says it, with no button that would do something else")
+	check(ns.Session.ButtonFor(task).kind == "none", "the Next step says it, with no button that would do something else")
 	skill = 115
 	c.professions[1].rank = 115
 	task = learnTask()

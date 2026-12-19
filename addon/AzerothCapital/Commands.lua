@@ -43,12 +43,10 @@ local function help(all)
 	print("  /ac guard — " .. T("il prezzo giusto quando vendi on/off", "the right price when you post on/off") .. OPT)
 	print("  /ac sound — " .. T("suono degli avvisi on/off", "alert sound on/off") .. OPT)
 	print("  /ac rivals [" .. T("nome", "name") .. "] — " .. T("chi vende sotto le tue aste: quante volte, su cosa, quando; con un nome, un sussurro pronto nella chat (lo mandi tu)", "who sells under your auctions: how often, on what, when; with a name, a whisper ready in the chat box (you send it)"))
-	print("  /ac ah — " .. T("Pannello asta on/off", "Auction panel on/off"))
 	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. T("arbitraggio NPC: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse (avvisi e suono anche nelle Opzioni)",
 		"vendor flipping: the list, the last scan's numbers, alerts on/off, sound on/off, gold reserve, bag limit (alerts and sound also in Options)"))
 	print("  /ac notices — " .. T("avvisi dell'app sulle tue aste", "the app's notices on your auctions") .. APP)
 	heading("Professioni", "Professions")
-	print("  /ac craft — " .. T("Pannello professione on/off", "Profession panel on/off"))
 	print("  /ac level <" .. T("media", "average") .. "|95|99> — " .. T("quanto è sicura la spesa del percorso: la media, o quanto basta 95 o 99 volte su 100", "how sure the path's shopping is: the average, or what is enough 95 or 99 times in 100") .. OPT)
 	print("  /ac shop — " .. T("lista della spesa del piano", "the plan's shopping list") .. APP)
 	print("  /ac recipes — " .. T("ricette in vendita che si ripagano per le tue professioni", "recipes on sale that pay for themselves for your professions") .. APP)
@@ -67,11 +65,10 @@ local function help(all)
 	heading("Addon", "Addon")
 	print("  /ac start — " .. T("i quattro passi per cominciare, fino alla tua prima opportunità (anche: Maiusc+clic sul pulsante della minimappa)",
 		"the four steps to start, up to your first opportunity (also: Shift-click on the minimap button)"))
-	print("  /ac panels — " .. T("i pannelli dell'addon si aprono da soli on/off (spenti di base)", "the addon's panels open by themselves on/off (off by default)") .. OPT)
 	print("  /ac tooltip — " .. T("cosa fare nei tooltip on/off", "what to do in tooltips on/off") .. OPT)
 	print("  /ac minimap — " .. T("pulsante sulla minimappa on/off", "minimap button on/off") .. OPT)
-	print("  /ac hud — " .. T("apre o chiude Oggi, con il prossimo passo in cima (anche: clic sul pulsante della minimappa); con i pannelli accesi, la scheda Prossimo passo",
-		"opens or closes Today, with the next step at the top (also: a click on the minimap button); with the panels on, the Next step card"))
+	print("  /ac hud — " .. T("apre o chiude Oggi, con il prossimo passo in cima (anche: clic sul pulsante della minimappa)",
+		"opens or closes Today, with the next step at the top (also: a click on the minimap button)"))
 	print("  /ac windows — " .. T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
 	print("  /ac close — " .. T("chiude tutte le finestre dell'addon, di nuovo le riapre (anche un tasto: Opzioni del gioco › Tasti rapidi › AddOn)", "closes every window of the addon, again reopens them (a key too: the game's Options › Keybindings › AddOns)"))
 	print("  /ac lang <" .. ns.Options.LanguageUsage() .. "> — " .. T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)") .. OPT)
@@ -262,25 +259,17 @@ local function handler(msg)
 		end
 	elseif cmd == "tooltip" then
 		switch("tooltip")
-	elseif cmd == "ah" then
-		local on = ns.AuctionUI.Toggle()
-		ns.Print(on and ns.T("Pannello asta attivo.", "Auction panel on.") or ns.T("Pannello asta disattivato.", "Auction panel off."))
+	elseif cmd == "ah" or cmd == "craft" or cmd == "panels" or cmd == "pannelli" then
+		-- The addon's own Auction and Profession panels (and the switch that
+		-- opened them) are retired: where everything is now.
+		ns.Print(ns.RetiredPanels())
 	elseif cmd == "hud" then
-		-- With the panels off (the default) the home: the terminal on Today,
-		-- whose Next line is the step; opened, it says itself what it is.
-		-- With them on, the Next step card.
+		-- The home: the terminal on Today, whose Next line is the step;
+		-- opened, it says itself what it is.
 		local on = ns.Session.Toggle()
-		if not ns.PanelsOn() then
-			if not on and not ns.InCombat() then
-				ns.Print(ns.T("Oggi chiuso: un clic sul pulsante della minimappa o /ac hud lo riapre.", "Today closed: a click on the minimap button or /ac hud opens it again."))
-			end
-		else
-			ns.Print(on and ns.T("Scheda Prossimo passo attiva (trascinala dove vuoi).", "Next step card on (drag it where you like).")
-				or ns.T("Scheda Prossimo passo nascosta: /ac hud la riporta. Il prossimo passo resta in cima a Oggi, nel terminale.", "Next step card hidden: /ac hud brings it back. The next step stays at the top of Today, in the terminal."))
+		if not on and not ns.InCombat() then
+			ns.Print(ns.T("Oggi chiuso: un clic sul pulsante della minimappa o /ac hud lo riapre.", "Today closed: a click on the minimap button or /ac hud opens it again."))
 		end
-	elseif cmd == "panels" or cmd == "pannelli" then
-		-- Showing and hiding the panels is the switch's own work (Options.lua).
-		switch("panels", ns.T("Il terminale resta sul clic destro della minimappa e /ac", "The terminal stays on the minimap's right click and /ac"))
 	elseif cmd == "level" then
 		-- How sure the path's shopping list is to be enough: the average
 		-- number of crafts, or what is enough 95 or 99 times in 100.
@@ -303,12 +292,6 @@ local function handler(msg)
 		elseif ns.ShowNotices() == 0 then
 			ns.Print(ns.T("Nessun avviso dall'app.", "No notices from the app."))
 		end
-	elseif cmd == "craft" then
-		ns.db.settings.craftPanel = not (ns.PanelsOn() and ns.db.settings.craftPanel ~= false)
-		-- Turned on by name: the panels open by themselves again.
-		if ns.db.settings.craftPanel then ns.db.settings.panels = true end
-		if not ns.db.settings.craftPanel and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
-		ns.Print(ns.db.settings.craftPanel and ns.T("Pannello professione attivo.", "Profession panel on.") or ns.T("Pannello professione disattivato.", "Profession panel off."))
 	elseif cmd == "pins" then
 		switch("pins")
 	elseif cmd == "nodes" then
@@ -432,8 +415,6 @@ ns.COMMAND_GROUPS = {
 		{ cmd = "autoscan", option = "autoscan", label = { "Scansione da sola", "Scan by itself" } },
 		{ cmd = "guard", option = "guard", label = { "Prezzo giusto", "Price check" } },
 		{ cmd = "sound", option = "sound", label = { "Suono degli avvisi", "Alert sound" } },
-		{ cmd = "ah", label = { "Pannello asta", "Auction panel" }, on = function() return ns.AuctionUI ~= nil and ns.AuctionUI.Enabled() end,
-			tip = { "Il pannello dell'addon alla casa d'aste. Acceso, riaccende i pannelli.", "The addon's own panel at the auction house. Turned on, it turns the panels back on." } },
 		{ cmd = "notices", label = { "Avvisi dell'app", "The app's notices" },
 			tip = { "Gli avvisi dell'app sulle tue aste, dalla sua ultima esportazione (serve l'app).", "The app's notices on your auctions, from its last export (needs the app)." } },
 		{ cmd = "vendor", label = { "Arbitraggio NPC", "Vendor flip" },
@@ -457,8 +438,6 @@ ns.COMMAND_GROUPS = {
 			tip = { "La spesa del piano per set completi, con la creazione di ogni riga; senza l'app, la lista sopra la ricerca della casa d'aste.", "The plan's shopping by complete sets, each line with its craft; without the app, the list over the auction house's search." } },
 		{ cmd = "recipes", label = { "Ricette che rendono", "Recipes that pay" },
 			tip = { "Le ricette in vendita che si ripagano prima, per le tue professioni (serve l'app).", "Recipes on sale that pay for themselves soonest, for your professions (needs the app)." } },
-		{ cmd = "craft", label = { "Pannello professione", "Profession panel" }, on = function() return ns.PanelsOn() and ns.db.settings.craftPanel ~= false end,
-			tip = { "Il pannello dell'addon accanto alla professione. Acceso, riaccende i pannelli.", "The addon's own panel beside the profession. Turned on, it turns the panels back on." } },
 		{ cmd = "level", label = { "Spesa del percorso", "Path shopping" },
 			picks = { { "media", { "media", "average" } }, { "95", { "95 su 100", "95 in 100" } }, { "99", { "99 su 100", "99 in 100" } } },
 			state = function()
@@ -516,7 +495,7 @@ ns.COMMAND_GROUPS = {
 		{ cmd = "discord", label = { "Discord", "Discord" }, tip = { "L'invito al Discord di Azeroth Capital, da copiare.", "The invite to the Azeroth Capital Discord, to copy." } },
 		{ cmd = "options", label = { "Opzioni", "Options" }, tip = { "La pagina delle opzioni, ogni interruttore con la sua spiegazione.", "The options page, every switch with what it does." } },
 		{ cmd = "hud", label = { "Prossimo passo", "Next step" },
-			tip = { "Oggi, con il prossimo passo in cima; con i pannelli accesi, la scheda Prossimo passo.", "Today, with the next step at the top; with the panels on, the Next step card." } },
+			tip = { "Oggi, con il prossimo passo in cima (anche: clic sul pulsante della minimappa).", "Today, with the next step at the top (also: a click on the minimap button)." } },
 		{ cmd = "windows", label = { "Rimetti le finestre", "Reset the windows" },
 			tip = { "Rimette al loro posto le finestre spostate, e il terminale alla sua misura.", "Puts the windows you moved back in their places, and the terminal at its size." } },
 		{ cmd = "close", label = { "Chiudi tutto", "Close everything" },
@@ -525,7 +504,6 @@ ns.COMMAND_GROUPS = {
 			tip = { "Salva e ricarica il gioco per scambiare i dati con l'app desktop (facoltativa).", "Saves and reloads the game to exchange data with the desktop app (optional)." } },
 		{ cmd = "help", label = { "Comandi da ricordare", "Commands to remember" }, tip = { "I cinque comandi da ricordare.", "The five commands to remember." } },
 		{ cmd = "help all", label = { "Tutti i comandi", "Every command" }, tip = { "Ogni comando, sotto i suoi titoli.", "Every command, under its headings." } },
-		{ cmd = "panels", option = "panels", label = { "Pannelli", "Panels" } },
 		{ cmd = "tooltip", option = "tooltip", label = { "Consigli nei tooltip", "Tooltip advice" } },
 		{ cmd = "minimap", option = "minimap", label = { "Pulsante minimappa", "Minimap button" } },
 		{ cmd = "lang", label = { "Lingua", "Language" },
@@ -560,7 +538,7 @@ end
 -- Other words for the same command (the Italian ones, the old ones).
 local SAME = {
 	aiuto = "help", tutti = "all", rivali = "rivals", vai = "go", chiudi = "close", versione = "version", info = "about",
-	opzioni = "options", config = "options", pannelli = "panels", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
+	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
 	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errors = "selftest", prestazioni = "perf",
 	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start",

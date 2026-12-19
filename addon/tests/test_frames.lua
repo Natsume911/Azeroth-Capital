@@ -422,22 +422,26 @@ do
 	mock.replicate = list
 	S.requested, S.atAuctionHouse = nil, true
 	assert(S.Start())
-	local said, refresh = 0, ns.AuctionUI.Refresh
-	ns.AuctionUI.Refresh = function(...) said = said + 1 return refresh(...) end
+	-- How often the status line (/ac scan's) changes, frame by frame.
+	local said, last = 0, S.status
+	local function heard()
+		if S.status ~= last then said, last = said + 1, S.status end
+	end
 	local reads, work = {}, {}
 	local index = 0
 	local t0 = clock.ms
 	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	heard()
 	reads[1], work[1] = S.index - index, clock.ms - t0
 	while S.running and S.index < S.total do
 		index = S.index
 		local before = clock.ms + FRAME * 1000
 		frame()
+		heard()
 		reads[#reads + 1], work[#work + 1] = S.index - index, clock.ms - before
 	end
 	local readingSaid = said
 	while S.running do frame() end
-	ns.AuctionUI.Refresh = refresh
 	clock.perListing = 0
 	local even, within = true, true
 	for k = 1, #reads - 1 do

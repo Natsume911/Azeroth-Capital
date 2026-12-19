@@ -398,8 +398,6 @@ do
 		"the path sells, the profession window still disenchants with the same prices")
 	check(has(K.ProfitText(v), "+82s") and has(K.ProfitText(v), "(disincanto ~94s)"), "the recipe's label: " .. tostring(K.ProfitText(v)))
 	check(has(K.Facts(v), "ricavo 94s (da disincantare)"), "its pane: " .. tostring(K.Facts(v)))
-	local why = joined(C.Explain(v))
-	check(has(why, "Disincantato rende ~") and has(why, "in media, stima") and has(why, "Conta il disincanto"), "the panel's tooltip says why: " .. why)
 	-- Too little Enchanting, a material of another recipe, a tool, worn: sold.
 	enchanting = 50
 	check(C.Value(PATTERN).outlet ~= "disenchant", "Enchanting 50, under the 75 it needs: sold")
@@ -427,7 +425,7 @@ do
 	offer = D.CraftOffer(HELM)
 	check(offer and offer.unit == 10150 and offer.observed == 20, "observed over 20: their average counts: " .. tostring(offer and offer.unit))
 	v = C.Value(PATTERN)
-	check(v.disenchant == 10150 and has(joined(C.Explain(v)), "osservato su 20"), "and the panel says so")
+	check(v.disenchant == 10150 and v.offer and v.offer.observed == 20, "and the recipe's value carries it")
 	AzerothCapitalDB.disenchants.bands["2:armor:35"].n = 19
 	check(D.CraftOffer(HELM).unit == 9400 and D.CraftOffer(HELM).observed == nil, "19 of them: the estimate still")
 	-- The product's worth for its tooltip carries the same outlet.

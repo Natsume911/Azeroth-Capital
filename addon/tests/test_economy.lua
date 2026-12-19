@@ -130,7 +130,6 @@ do
 	counts[ESSENCE] = 1
 	local held = C.Value(WAND_SPELL)
 	check(held.reagents[2].basis == "held" and held.reagents[2].total == 266 and held.profit == 205 - 41 - 266, "a reagent held: what selling it would net")
-	check(has(table.concat(C.Explain(held), "\n"), "1 × Greater Magic Essence: " .. ns.Money(266) .. " (ce l'hai: quanto renderebbe venderlo)"), "the tooltip says which: " .. table.concat(C.Explain(held), " / "))
 	counts[ESSENCE] = nil
 end
 
@@ -163,9 +162,6 @@ do
 	local rows = L.Rows(AzerothCapitalAppData.chars[guid].leveling.enchanting, 90, 150)
 	local bracer = L.RowCost(rows[2])
 	check(not bracer.live and bracer.total == 7500 and bracer.point == 300, "an enchantment's stretch: the path's net cost, 3s a point")
-	-- The panel's row says it a point too.
-	local _, right = L.RowText(rows[1], 90)
-	check(has(right, "×10") and has(right, ns.Money(116) .. " a punto"), "the Level up row: " .. tostring(right))
 	-- With Shift, the pane adds what else the path weighed for the stretch,
 	-- in two lines at most.
 	local enchanting = AzerothCapitalAppData.chars[guid].leveling.enchanting
@@ -268,18 +264,17 @@ do
 	-- The path's materials on the Buy list: none offered, the line instead.
 	L.SendToBuy(AzerothCapitalAppData.chars[guid].leveling.enchanting, "enchanting", L.Rows(AzerothCapitalAppData.chars[guid].leveling.enchanting, 90, 150))
 	check(#L.BuyLines(Q.BoughtSince) > 0, "the path's lines were sent")
-	local list, _, _, status, built = Q.BuyList(true)
+	local list, built = Q.BuyList()
 	local essence = false
 	for _, e in ipairs(list) do if e.i == ESSENCE or e.i == DUST then essence = true end end
-	check(not essence and has(status, "ne mancano 1s 93c. Vendi prima 7 Greater Magic Wand"), "no path purchase below the reserve, and the status says why: " .. tostring(status))
-	check(has(built.pathNote, "Vendi prima"), "the chips' strip gets the same line")
+	check(not essence and has(built.pathNote, "ne mancano 1s 93c. Vendi prima 7 Greater Magic Wand"), "no path purchase below the reserve, and the chips' strip says why: " .. tostring(built.pathNote))
 	check(#ns.NativeAuction.Lines() == 0, "no chip to click")
 	-- The Next step: no materials to buy, the line instead.
 	local n, text = L.ShoppingLeft()
 	check(n == 0 and has(text, "Capitale insufficiente"), "the Next step counts no path purchase")
 	local capital
 	for _, t in ipairs(S.Tasks()) do if t.key == "capital" then capital = t end end
-	check(capital and has(capital.title, "Vendi prima 7 Greater Magic Wand") and S.ButtonFor(capital).kind == "none", "the Next step card says it, with no button that buys")
+	check(capital and has(capital.title, "Vendi prima 7 Greater Magic Wand") and S.ButtonFor(capital).kind == "none", "the Next step says it, with no button that buys")
 	-- Nothing held to sell: the amounts instead.
 	counts[WAND] = nil
 	cap = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)
@@ -298,10 +293,10 @@ do
 	-- Gold enough: the path's purchases come, the rank's cost first said.
 	mock.player.money, S.startMoney = 312045, 312045
 	K.Forget()
-	list, _, _, status = Q.BuyList(true)
+	list, built = Q.BuyList()
 	essence = false
 	for _, e in ipairs(list) do if e.i == ESSENCE then essence = true end end
-	check(essence and has(status, "Per salire da 90 a 150 servono circa 1g 61s; hai 31g 20s"), "with the gold: the purchases, and the rank's cost before the first: " .. tostring(status))
+	check(essence and has(built.pathNote, "Per salire da 90 a 150 servono circa 1g 61s; hai 31g 20s"), "with the gold: the purchases, and the rank's cost before the first: " .. tostring(built.pathNote))
 	L.ClearBuy()
 end
 
@@ -340,8 +335,6 @@ do
 	local total = L.ToNext(rows, 90)
 	check(total.total == 1160 + 7500 + 7500 + 2890 and #total.tools == 1, "the rank's cost counts the rod once")
 	check(has(L.ToNextText(rows, 90), "(con Verga Runica d'Argento 28s 90c una tantum)"), "and says it: " .. L.ToNextText(rows, 90))
-	local left, right = L.RowText(rod, 100)
-	check(has(left, "Una tantum: Verga Runica d'Argento") and has(right, "da creare") and has(right, ns.Money(2890)), "the panel's row: " .. left .. " " .. right)
 	-- The rod's reagents go on the path's shopping list, once.
 	local auction = L.Shopping(p, L.Rows(p, 100, 150), 0)
 	local silver
@@ -453,10 +446,8 @@ end
 
 -- ------------------------------ the path's purchases reach the strip by default
 do
-	-- The panels are off (the default): opening the auction house still puts
-	-- the path's materials on the buy list, so the strip over the search
-	-- shows them.
-	AzerothCapitalDB.settings.panels = nil
+	-- Opening the auction house puts the path's materials on the buy list,
+	-- so the strip over the search shows them.
 	-- (The login above read the simulated client's professions again.)
 	local professions = ns.Char().professions
 	ns.Char().professions = { { name = "Enchanting", rank = 90, max = 150 } }

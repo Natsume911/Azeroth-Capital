@@ -75,7 +75,7 @@ function A.Lines()
 	local Q = ns.Queue
 	local out = {}
 	if not (Q and Q.BuyList) then return out end
-	local list, _, _, _, sets = Q.BuyList(true)
+	local list, sets = Q.BuyList()
 	for _, e in ipairs(list) do
 		if (tonumber(e.need) or 0) > 0 and (tonumber(e.max) or 0) > 0 then out[#out + 1] = e end
 	end
@@ -800,12 +800,10 @@ end
 local function paintAuctionsSoon() soon("undercutlabels", A.PaintAuctions, 0.1) end
 
 -- The Auctions tab opened: your auctions are searched quietly (searching
--- needs no click), so the labels say what is undercut now. Not while the
--- optional Auction panel works on its own lists.
+-- needs no click), so the labels say what is undercut now.
 function A.CheckOwned()
-	local Q, UI = ns.Queue, ns.AuctionUI
-	if not Q or Q.Busy() or Q.Searching() then return false end
-	if UI and UI.frame and UI.frame:IsShown() then return false end
+	local Q = ns.Queue
+	if not Q or Q.Searching() then return false end
 	Q.BuildCancel()
 	A.checking = true
 	if #Q.entries > 0 then return Q.CheckAll() end
@@ -990,8 +988,8 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	A.Attach()
 	attachBags()
 	A.lastChip, A.written, A.writtenItem = nil, nil, nil
-	-- The path's purchases join the buy list here too: with the panels off
-	-- (the default) nothing else sends them, and the strip stayed empty.
+	-- The path's next step joins the buy list (Leveling.lua), so the strip
+	-- has its shopping too.
 	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end
 	A.RefreshChips()
 	later(A.PaintBags, 0.3)
@@ -1043,15 +1041,11 @@ ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
 end)
 ns.On("OWNED_AUCTIONS_UPDATED", function() paintAuctionsSoon() end)
 -- Your auctions arrived after the Auctions tab opened: they are searched now.
-do
-	local before = ns.OnOwnedArrived
-	ns.OnOwnedArrived = function()
-		if before then before() end
-		local Q = ns.Queue
-		if A.checking and Q and Q.mode == "cancel" and #Q.entries > 0 and not Q.Searching() and not Q.Busy() then
-			local untouched = true
-			for _, e in ipairs(Q.entries) do if e.results then untouched = false end end
-			if untouched then Q.CheckAll() end
-		end
+ns.OnOwnedArrived = function()
+	local Q = ns.Queue
+	if A.checking and Q and Q.mode == "cancel" and #Q.entries > 0 and not Q.Searching() then
+		local untouched = true
+		for _, e in ipairs(Q.entries) do if e.results then untouched = false end end
+		if untouched then Q.CheckAll() end
 	end
 end

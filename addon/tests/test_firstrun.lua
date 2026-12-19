@@ -177,31 +177,25 @@ do
 		and not w.link:IsShown(), "the free app is no step")
 end
 
--- The first card: the welcome's four steps, ticked; no app.
+-- The first step: the welcome's four steps, ticked; no app.
 do
 	local card = S.Card()
 	saw(card.after)
 	check(card.first and card.title == "Per cominciare" and #card.after == 4 and has(card.after[1], ns.TICK .. " 1. Personaggio riconosciuto")
-		and has(card.after[3], "3. Apri la casa d'aste") and not has(joined(card.after), "github") and not card.link,
-		"the first card: the welcome's four steps, no app: " .. joined(card.after))
-	-- The panels off: no card, the terminal on Today, its four steps.
-	S.Show()
+		and has(card.after[3], "3. Apri la casa d'aste") and not has(joined(card.after), "github"),
+		"the first step: the welcome's four steps, no app: " .. joined(card.after))
+	-- Today shows them, the one place the Next step shows.
+	T.ShowTab("today")
 	local today = T.panes.today
 	check(not AzerothCapitalNextStep and T.frame:IsShown() and T.tab == "today" and today.steps[4].text:IsShown() and has(today.steps[1].text:GetText(), "1. Personaggio riconosciuto")
-		and has(today.stepsTitle:GetText(), "Per cominciare, quattro passi:"), "no card with the panels off: Today and the welcome's four steps")
+		and has(today.stepsTitle:GetText(), "Per cominciare, quattro passi:"), "no card of its own: Today and the welcome's four steps")
 	check(today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown(), "Today's button: the first step that has one (Alchemy to open)")
 	T.frame:Hide()
-	-- The card is the panels': its first state has no app's link.
-	AzerothCapitalDB.settings.panels = true
-	S.Show()
-	AzerothCapitalDB.settings.panels = nil
-	local f = AzerothCapitalNextStep
-	check(f:IsShown() and not f.link:IsShown(), "the Next step card's first state: no app's link")
+	-- The free app's link, to copy, when asked for.
 	ns.CopyAppLink()
 	local box = ns.Items.Box()
 	check(box and box:IsShown() and box.edit:GetText() == "github.com/Natsume911/Azeroth-Capital/releases" and has(box.title:GetText(), "App desktop gratuita"), "it shows the link, selected, ready to copy")
 	box:Hide()
-	f:Hide()
 end
 
 -- /ac help: seven lines, the five commands to remember; the rest with /ac
@@ -364,21 +358,6 @@ mock.fire("REPLICATE_ITEM_LIST_UPDATE")
 check(#chat() == 0 and ns.Scan.Last().at == mock.now and #ns.News.session == news, "a later scan says nothing, not even in the news")
 ah:Hide()
 mock.fire("AUCTION_HOUSE_CLOSED")
--- With the Auction panel on screen, it shows the progress itself.
-do
-	local scan = AzerothCapitalDB.scan
-	AzerothCapitalDB.scan = nil
-	ns.AuctionUI.frame = ns.AuctionUI.frame or ns.AuctionUI.Build()
-	ns.AuctionUI.frame:Show()
-	mock.now = mock.now + 31 * 60
-	ns.Scan.atAuctionHouse = true
-	ns.Scan.Start()
-	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
-	check(#chat() == 0, "with the Auction panel shown, no chat lines")
-	ns.AuctionUI.frame:Hide()
-	ns.Scan.atAuctionHouse = false
-	AzerothCapitalDB.scan = AzerothCapitalDB.scan or scan
-end
 check(ns.Scan.AgeText() == "scansione di adesso", "a scan of just now: " .. tostring(ns.Scan.AgeText()))
 
 -- A piece of gear, for a character who cannot disenchant: one verdict, the
@@ -469,13 +448,6 @@ do
 	local ceiling = A.Added(d).ceiling
 	saw({ ceiling and ceiling:GetText() })
 	check(ceiling and has(ceiling:GetText(), "Prezzo massimo ") and has(ceiling:GetText(), "per salire"), "the buy page: the most to pay and what for: " .. tostring(ceiling and ceiling:GetText()))
-	-- The Auction panel's rows say it too.
-	ns.AuctionUI.Show(true)
-	ns.AuctionUI.Open("buy")
-	local row = ns.AuctionUI.frame.rows[1]
-	saw({ row.left:GetText(), row.right:GetText() })
-	check(has(row.left:GetText(), "per salire") and has(row.right:GetText(), "max "), "the panel's row: " .. tostring(row.left:GetText()) .. " | " .. tostring(row.right:GetText()))
-	ns.AuctionUI.frame:Hide()
 	-- The tags and their colours.
 	check(A.PurposeTag({ kind = "deal" }) == "|cff6fb8ffoccasione|r" and A.PurposeTag({ kind = "carry" }) == "|cffc79bfftra case|r" and A.PurposeTag({ kind = "shop", set = true }) == "|cff66db80per guadagnare|r",
 		"bargain, between houses, the plan")

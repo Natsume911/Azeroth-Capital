@@ -1,11 +1,12 @@
--- Azeroth Capital — "Prossimo passo" / "Next step": the one guide. A card
--- that says what to do now in plain words, one line, with one big button
--- that does it: where the step happens, the action itself (buy, craft,
--- post, collect, take from the bank); elsewhere, the way there (TomTom or
--- the map pin to the nearest place known) or, for a craft, a secure button
--- that opens the profession. Under it, at most three lines of what comes
--- after; at the bottom, the key that does the same as the button, or a
--- small button to choose one.
+-- Azeroth Capital — "Prossimo passo" / "Next step": the one guide. What
+-- to do now in plain words, one line, with one button that does it: where
+-- the step happens, the errand itself (collect the mail, take from the
+-- bank, buy the merchant reagents) or the craft at the profession window;
+-- elsewhere, the way there (TomTom or the map pin to the nearest place
+-- known), or a secure button that opens the profession. It is the Next
+-- line at the top of the terminal's Today tab (Terminal.lua), which the
+-- minimap button's click and /ac hud open; the minimap's tooltip says it
+-- too.
 --
 -- The order: new data from the app > the first step of the app's plan of
 -- the day (while its data is fresh: one source for the next step, the
@@ -13,16 +14,15 @@
 -- (the plan, the path to 300) > merchant reagents > the bank > craft (the
 -- plan, the stock for the reset, the path) > sell (the bags, the reset's
 -- lot of today) > undercuts > all done. Without the app, or with its data
--- older than STALE_HOURS, the addon's own order alone. Every press of the
--- button or the key is one action of yours, as Blizzard's rules ask;
--- nothing runs on its own.
+-- older than STALE_HOURS, the addon's own order alone.
 --
--- The card is one of the optional panels: off by default, and then its
--- step is the Next line at the top of the terminal's Today tab (S.Next),
--- which the minimap button's click and /ac hud open. The card itself
--- shows only with the panels on. The day's plan goes in the news feed at
--- login (News.lua), and the key acts on the game's own windows
--- (ns.NextAction).
+-- The Next step key (Bindings.xml, /click AzerothCapitalNextButton) works
+-- on the game's own windows (ns.NextAction): at the auction house it
+-- searches the next line of the list, writes the quantity, puts the next
+-- thing to sell in the sell window; at a profession it picks the next
+-- planned recipe. Every press is one action of the player's, as
+-- Blizzard's rules ask; nothing runs on its own. The day's plan goes in the
+-- news feed at login (News.lua).
 
 local _, ns = ...
 local S = {}
@@ -32,7 +32,6 @@ local GOLD = "|cffd9b866"
 local GREY = "|cff9d9d9d"
 local GREEN = "|cff3fbf7f"
 local ORANGE = "|cffff9030"
-local WIDTH = 290
 -- Beyond this many hours the app's prices are called old.
 local STALE_HOURS = 12
 
@@ -167,8 +166,8 @@ end
 -- ----------------------------------------------------------------- tasks
 
 -- The planned craft to make now at the open profession window: the one
--- picked in its panel when the bags allow it, else the first that can be
--- made. Reads only.
+-- the Next line's button crafted last when the bags still allow it, else
+-- the first that can be made. Reads only.
 local function plannedHere()
 	local C = ns.CraftQueue
 	local entries = C.Entries()
@@ -422,14 +421,15 @@ function S.Tasks()
 	local deals = (not d and ns.History) and (#ns.History.Deals() + #ns.History.Carry()) or 0
 	if auction + path + deals > 0 then
 		local title
-		if auction > 0 and ns.AuctionUI and ns.AuctionUI.BuyWithAuctionator and ns.AuctionUI.BuyWithAuctionator() then
+		local A = ns.Auctionator
+		if auction > 0 and A and A.BuyPlan() then
 			title = string.format(ns.T("Compra %s con la lista di Auctionator", "Buy %s with Auctionator's list"), count(auction, "materiale", "materiali", "material", "materials"))
 		elseif auction + path > 0 then
 			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(auction + path, "materiale", "materiali", "material", "materials"))
 		else
 			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(deals, "occasione", "occasioni", "bargain", "bargains"))
 		end
-		add({ key = "buy", place = "auction", title = title, auctionator = auction > 0 and ns.AuctionUI.BuyWithAuctionator() or nil,
+		add({ key = "buy", place = "auction", title = title, auctionator = auction > 0 and A and A.BuyPlan() or nil,
 			count = auction + path > 0 and auction + path or deals, what = auction + path > 0 and "materials" or "bargains", detail = held or nil })
 		held = nil
 	end
@@ -499,7 +499,8 @@ function S.Tasks()
 		add({ key = "sell", place = "auction", count = sell.n, bank = sell.bank, title = title })
 	end
 
-	-- Undercuts the app saw, until the Undercut tab has checked them.
+	-- Undercuts the app saw, until the game's Auctions tab has checked
+	-- them (NativeAuction.lua).
 	local undercut = 0
 	for _, n in ipairs(d and d.notices or {}) do
 		if n.kind == "undercut" then undercut = undercut + 1 end
@@ -513,27 +514,7 @@ function S.Tasks()
 	return tasks
 end
 
--- --------------------------------------------------------------- the card
-
--- The auction panel's state as the guide's step at the auction house.
-local function auctionTitle()
-	local Q, UI = ns.Queue, ns.AuctionUI
-	if Q.Searching() then return ns.T("Cerco i prezzi alla casa d'aste…", "Checking the prices at the auction house…") end
-	local n = Q.Remaining()
-	if n == 0 then
-		local nextTab = UI.NextTab and UI.NextTab()
-		if nextTab then return string.format(ns.T("Avanti con %s", "On to %s"), UI.TabLabel(nextTab)) end
-		return nil
-	end
-	if Q.mode == "buy" then
-		local shop = true
-		for _, e in ipairs(Q.entries) do if e.kind ~= "shop" then shop = false end end
-		return string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), shop and count(n, "materiale", "materiali", "material", "materials") or count(n, "oggetto", "oggetti", "item", "items"))
-	elseif Q.mode == "post" then
-		return string.format(ns.T("Metti all'asta %s", "Post %s"), count(n, "oggetto", "oggetti", "item", "items"))
-	end
-	return string.format(ns.T("Annulla %s", "Cancel %s"), count(n, "asta con qualcuno sotto di te", "aste con qualcuno sotto di te", "undercut auction", "undercut auctions"))
-end
+-- --------------------------------------------------------------- the step
 
 -- What the craft at the open profession window is: the plan's batch, the
 -- reset's, the path's stretch, for the profession that is open.
@@ -549,8 +530,9 @@ local function craftHere()
 	return nil
 end
 
--- The card: { title, after = {…}, note, button = { kind, label, enabled,
--- … }, at }. `kind`: "action" (the step where you stand), "go" (the way
+-- The guide's step: { title, after = {…}, note, button = { kind, label,
+-- enabled, … } }. `kind`: "action" (the step where you stand), "key" (the
+-- key's own action on the game's window: the auction house), "go" (the way
 -- there), "open" (a profession, by its secure button), "reload" (the app's
 -- new data), "none".
 function S.Card()
@@ -571,32 +553,17 @@ function S.Card()
 		-- At the auction house already, the scan is on its way: no button.
 		current = S.at == "auction" and { key = "other" } or { key = "prices", place = "auction" }
 	end
-	local Q, UI = ns.Queue, ns.AuctionUI
-	local pending = Q and (Q.pending or (Q.postWarning and Q.postWarning.awaitingConfirm))
-	-- At the auction house with its panel open, the panel is in charge of
-	-- the auction house's steps: they are not repeated here.
-	local panel = S.at == "auction" and UI and UI.frame and UI.frame:IsShown()
-	if panel then
-		local rest = {}
-		for _, t in ipairs(tasks) do if t.place ~= "auction" then rest[#rest + 1] = t end end
-		tasks = rest
-	end
-	if not current and tasks[1] and tasks[1].key == "sync" and not pending then current = tasks[1] end
+	if not current and tasks[1] and tasks[1].key == "sync" then current = tasks[1] end
 	-- Where you stand: that place's step, done there.
-	if not current and panel then
-		local title = not UI.nothing and auctionTitle()
-		if title then
-			current = { key = "auction", place = "auction", title = title, here = true }
-		end
-	elseif not current and S.at == "craft" then
+	if not current and S.at == "craft" then
 		local k = craftHere()
 		if k then
 			current = { key = "craft", place = "craft", spell = k.spell, n = k.n, kind = k.kind, here = true,
 				title = string.format(ns.T("Crea %d %s%s", "Craft %d %s%s"), k.n, k.name or "", ns.CraftQueue.OutletText(k)) }
 		end
 	elseif not current and S.at == "auction" then
-		-- At the auction house without the panel: its own step (buy, sell,
-		-- the undercuts) before one elsewhere.
+		-- At the auction house: its own step (buy, sell, the undercuts)
+		-- before one elsewhere.
 		for _, t in ipairs(tasks) do
 			if t.place == "auction" then
 				current = t
@@ -647,7 +614,6 @@ function S.Card()
 	elseif S.syncNothing then
 		card.note = ORANGE .. (d and ns.T("L'app non ha scritto dati nuovi: è aperta? Poi Sincronizza nel terminale.", "The app wrote no new data: is it open? Then Sync in the terminal.")
 			or string.format(ns.T("L'app non ha scritto dati: è installata e aperta? Si scarica da %s.", "The app wrote no data: is it installed and open? It downloads from %s."), ns.APP_DOWNLOAD)) .. "|r"
-		card.link = not d or nil
 	else
 		local age = S.DataAgeHours()
 		if age and age > STALE_HOURS then
@@ -667,10 +633,7 @@ function S.ButtonFor(t)
 	if (t.key == "resale" or (t.key == "plan" and t.kind == "resale")) and S.at == "merchant" then return { kind = "none" } end
 	local E, C = ns.Errands, ns.CraftQueue
 	if t.here then
-		if t.place == "auction" then
-			local label, enabled = ns.AuctionUI.PrimaryLabel()
-			return { kind = "action", at = "auction", label = label, enabled = enabled }
-		elseif t.place == "craft" then
+		if t.place == "craft" then
 			return { kind = "action", at = "craft", label = string.format(ns.T("Crea %d", "Craft %d"), t.n or 0), enabled = not C.pending, spell = t.spell, n = t.n, craft = t.kind }
 		elseif t.place == "mail" then
 			return { kind = "action", at = "mail", label = E.mailRunning and ns.T("Sto ritirando…", "Collecting…") or ns.T("Ritira", "Collect"), enabled = not E.mailRunning }
@@ -681,10 +644,10 @@ function S.ButtonFor(t)
 		end
 	end
 	-- At the auction house already, for a step of the auction house: the
-	-- panel opens on it.
+	-- key's own action there (the next search, the quantity, the next
+	-- thing to sell put in the game's sell window).
 	if t.place == "auction" and S.at == "auction" then
-		if t.auctionator then return { kind = "none" } end
-		return { kind = "action", at = "auction", label = ns.T("Apri il Pannello asta", "Open the Auction panel"), enabled = true }
+		return { kind = "key", label = ns.T("Avanti alla casa d'aste", "Next at the auction house"), enabled = true }
 	end
 	-- A craft away from its profession window: open it (a secure button).
 	if t.place == "craft" and t.prof then
@@ -704,11 +667,10 @@ function S.ButtonFor(t)
 	return { kind = "none" }
 end
 
--- The home's Next line (the terminal's Today tab): the card's step and
--- its one button. With the panels off, at the auction house the button
--- does what the key does there (the next search, the quantity, the next
--- thing to sell put in the game's sell window), never the optional Auction
--- panel; elsewhere it is the card's: the errand where the player stands
+-- The home's Next line (the terminal's Today tab): the step and its one
+-- button. At the auction house the button does what the key does there
+-- (the next search, the quantity, the next thing to sell put in the
+-- game's sell window); elsewhere the errand where the player stands
 -- (mail, bank, merchant), the craft at the profession window, the way
 -- there, the profession opened (a secure button), the app's new data.
 -- { title, detail, button = { kind, label, enabled, prof, place }, first,
@@ -727,74 +689,54 @@ function S.Next()
 	elseif card.after[1] then
 		out.detail = GREY .. ns.T("Poi: ", "Then: ") .. "|r" .. card.after[1]
 	end
-	local t = card.task
-	if not ns.PanelsOn() and S.at == "auction" and t and t.place == "auction" then
-		out.button = { kind = "key", label = ns.T("Avanti alla casa d'aste", "Next at the auction house"), enabled = true }
-	end
 	return out
 end
 
 -- ------------------------------------------------------------ the action
 
--- One step: the button and the key both come here. `direct`: from a
--- button on screen (the key first shows the card when it is hidden, unless
--- there is an action to do where the player stands).
+-- One step: the key and the Next line's button both come here. `direct`:
+-- from the button on screen (the terminal's Today tab).
 --
--- With the panels off (the default) and the card not called up, the key
--- works on the game's own windows and never opens one of the addon's: at
--- the auction house it searches the next shopping chip, writes the
--- quantity, puts the next thing to sell in the sell window; at a
--- profession it picks the next planned recipe (its quantity written).
+-- The key works on the game's own windows and never opens one of the
+-- addon's: at the auction house it searches the next shopping chip,
+-- writes the quantity, puts the next thing to sell in the sell window; at
+-- a profession it picks the next planned recipe (its quantity written).
 -- Buying, posting, cancelling and crafting stay the game's buttons. The
--- errands where you stand (mail, bank, merchant) still run from it; the
--- rest is said in one chat line, with the way there when it is known.
+-- errands where you stand (mail, bank, merchant) run from it; the rest is
+-- said in one chat line, with the way there when it is known.
 function ns.NextAction(direct)
 	if inCombat() then return "combat" end
-	local native = not direct and not ns.PanelsOn() and not (S.frame and S.frame:IsShown())
-	if native and ns.Native and ns.Native.Next then
+	if not direct and ns.Native and ns.Native.Next then
 		local did = ns.Native.Next()
 		if did then return did end
 	end
 	local card = S.Card()
 	local b = card.button or { kind = "none" }
-	if native then
-		if b.kind == "reload" then return ns.Sync() and "reload" or "idle" end
-		if b.kind == "go" then return (ns.Places and ns.Places.Go(b.place)) and "go" or "idle" end
-		local errand = b.kind == "action" and (b.at == "mail" or b.at == "bank" or b.at == "merchant")
-		if not errand then
-			if card.title then ns.Print(card.title) end
-			return "said"
-		end
-	elseif not direct and not (S.frame and S.frame:IsShown()) and b.kind ~= "action" then
-		S.Show(true)
-		return "shown"
-	end
 	if b.kind == "reload" then return ns.Sync() and "reload" or "idle" end
-	if b.kind == "go" then
-		return (ns.Places and ns.Places.Go(b.place)) and "go" or "idle"
+	if b.kind == "go" then return (ns.Places and ns.Places.Go(b.place)) and "go" or "idle" end
+	local E = ns.Errands
+	if b.kind == "action" and b.at == "mail" then
+		if E.mailRunning then return "busy" end
+		E.StartCollect(false)
+		return "mail"
+	elseif b.kind == "action" and b.at == "merchant" then
+		E.BuyNext()
+		if E.RefreshMerchant then E.RefreshMerchant() end
+		return "merchant"
+	elseif b.kind == "action" and b.at == "bank" then
+		if E.bankRunning then return "busy" end
+		E.StartBank(false)
+		return "bank"
 	end
-	if b.kind ~= "action" then
-		-- The key cannot open a profession (only a secure button can): the
-		-- card, with that button, comes up instead.
-		S.Show(not direct)
-		return b.kind == "open" and "open" or "idle"
+	if not direct then
+		if card.title then ns.Print(card.title) end
+		return "said"
 	end
-	if b.at == "auction" then
-		local UI = ns.AuctionUI
-		-- Another addon may hide the game's auction window and show its own:
-		-- the panel then moves to the screen, so the key never acts unseen.
-		if UI.frame and UI.frame:IsShown() and UI.frame.IsVisible and UI.frame:IsVisible() == false then
-			UI.frame:SetParent(UIParent)
-			UI.frame:Show()
-		end
-		if not (UI.frame and UI.frame:IsShown()) then
-			UI.Show(true)
-			return "opened"
-		end
-		local did = UI.Primary()
-		UI.Refresh()
-		return did and "auction" or "idle"
-	elseif b.at == "craft" then
+	-- The button at the auction house: the key's own action there.
+	if b.kind == "key" then
+		return (ns.Native and ns.Native.Next and ns.Native.Next()) or "idle"
+	end
+	if b.kind == "action" and b.at == "craft" then
 		local C = ns.CraftQueue
 		if C.pending then return "busy" end
 		local did
@@ -804,27 +746,14 @@ function ns.NextAction(direct)
 			did = C.CraftSelected()
 		else
 			local k = craftHere()
-			did = k and C.CraftSpell(k.spell, k.n, k.name)
+			did = k and C.CraftSpell(k.spell, k.n)
 		end
-		if C.Refresh then C.Refresh() end
 		return did and "craft" or "idle"
-	elseif b.at == "mail" then
-		local E = ns.Errands
-		if E.mailRunning then return "busy" end
-		E.StartCollect(false)
-		return "mail"
-	elseif b.at == "merchant" then
-		local E = ns.Errands
-		E.BuyNext()
-		if E.RefreshMerchant then E.RefreshMerchant() end
-		return "merchant"
-	elseif b.at == "bank" then
-		local E = ns.Errands
-		if E.bankRunning then return "busy" end
-		E.StartBank(false)
-		return "bank"
 	end
-	return "idle"
+	-- Nothing to do from here: Today, where the step is said (a profession
+	-- opens only from a secure button, which Today has).
+	if ns.Terminal and ns.Terminal.ShowTab then ns.Terminal.ShowTab("today") end
+	return b.kind == "open" and "open" or "idle"
 end
 
 -- Key bindings (Options → Keybindings → AddOns) and macros.
@@ -832,12 +761,10 @@ BINDING_HEADER_AZEROTHCAPITAL = "Azeroth Capital"
 BINDING_NAME_AZEROTHCAPITAL_NEXT = ns.T("Prossimo passo", "Next step")
 function AzerothCapital_Next()
 	ns.Safe(ns.NextAction)
-	ns.Safe(S.Refresh)
 end
--- The card's button and the terminal's: the same step, on screen.
+-- The Next line's button on Today: the same step, on screen.
 function S.Press()
 	ns.Safe(ns.NextAction, true)
-	ns.Safe(S.Refresh)
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
 end
 local nextButton = CreateFrame("Button", "AzerothCapitalNextButton", UIParent)
@@ -855,323 +782,17 @@ nextButton:SetScript("OnClick", function()
 end)
 nextButton:Hide()
 
--- ---------------------------------------------------------------- the key
-
--- The key of the Next step, as the game shows it ("F"), or nil.
-function S.Key()
-	local key = GetBindingKey and GetBindingKey("AZEROTHCAPITAL_NEXT")
-	if not key then return nil end
-	return (GetBindingText and GetBindingText(key)) or key
-end
-
--- "the F key", or how to choose one (the Keybindings menu is never needed).
-function S.KeyHint()
-	local key = S.Key()
-	if key then return string.format(ns.T("Tasto %s: fa il prossimo passo.", "Key %s: does the next step."), key) end
-	return ns.T("Scegli un tasto", "Choose a key")
-end
-
-local MODIFIERS = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true, LMETA = true, RMETA = true, UNKNOWN = true }
-
--- "Choose a key": the card waits for the next key press and binds the
--- Next step to it (Escape cancels). Out of combat only.
-function S.ChooseKey()
-	if inCombat() or not (SetBinding and SaveBindings and S.frame) then return false end
-	local f = S.frame
-	S.capturing = { at = ns.Now() }
-	S.keyNote = nil
-	if f.EnableKeyboard then f:EnableKeyboard(true) end
-	if f.SetPropagateKeyboardInput then f:SetPropagateKeyboardInput(false) end
-	f:SetScript("OnKeyDown", function(_, key) ns.Safe(S.KeyPressed, key) end)
-	-- A key never pressed does not hold the keyboard: it gives up.
-	local token = S.capturing
-	if C_Timer and C_Timer.After then
-		C_Timer.After(16, function()
-			if S.capturing == token and ns.Now() - token.at >= 15 then S.StopCapture() S.Refresh() end
-		end)
-	end
-	S.Refresh()
-	return true
-end
-
-function S.StopCapture()
-	S.capturing = nil
-	local f = S.frame
-	if not f then return end
-	f:SetScript("OnKeyDown", nil)
-	if f.EnableKeyboard then f:EnableKeyboard(false) end
-end
-
--- A key pressed while choosing: bound (with its modifiers), replacing the
--- Next step's previous key. Returns what happened.
-function S.KeyPressed(key)
-	if not S.capturing or type(key) ~= "string" then return "ignored" end
-	if key == "ESCAPE" then
-		S.StopCapture()
-		S.Refresh()
-		return "cancelled"
-	end
-	if MODIFIERS[key] then return "waiting" end
-	local combo = ((IsAltKeyDown and IsAltKeyDown()) and "ALT-" or "") .. ((IsControlKeyDown and IsControlKeyDown()) and "CTRL-" or "")
-		.. ((IsShiftKeyDown and IsShiftKeyDown()) and "SHIFT-" or "") .. key
-	S.StopCapture()
-	if inCombat() then S.Refresh() return "combat" end
-	local was = GetBindingAction and GetBindingAction(combo) or ""
-	for _, old in ipairs({ GetBindingKey and GetBindingKey("AZEROTHCAPITAL_NEXT") }) do
-		if old ~= combo then SetBinding(old) end
-	end
-	local ok = SetBinding(combo, "AZEROTHCAPITAL_NEXT")
-	if ok then
-		SaveBindings((GetCurrentBindingSet and GetCurrentBindingSet()) or 1)
-		if type(was) == "string" and was ~= "" and was ~= "AZEROTHCAPITAL_NEXT" then
-			local name = _G["BINDING_NAME_" .. was] or was
-			S.keyNote = string.format(ns.T("%s prima faceva «%s».", "%s used to do “%s”."), combo, tostring(name))
-		end
-	end
-	S.Refresh()
-	return ok and "bound" or "failed"
-end
-
--- ------------------------------------------------------------- the panel
-
-local function savePosition(f)
-	local point, _, relative, x, y = f:GetPoint()
-	if point then ns.db.settings.hudPos = { point, relative, x, y } end
-end
-
--- The secure button that opens a profession (a spell only a secure button
--- may cast). It sits over the card's big button out of combat, and leaves
--- the card when combat starts, so the card itself is never protected.
-local function secureButton()
-	if S.secure then return S.secure end
-	if inCombat() or not S.frame then return nil end
-	local b = CreateFrame("Button", "AzerothCapitalGuideOpen", S.frame, "SecureActionButtonTemplate,UIPanelButtonTemplate")
-	b:RegisterForClicks("AnyUp", "AnyDown")
-	b:SetAttribute("type", "spell")
-	b:Hide()
-	S.secure = b
-	return b
-end
-
-local function detachSecure()
-	local b = S.secure
-	if not b then return end
-	b:Hide()
-	b:ClearAllPoints()
-	if b.SetParent then b:SetParent(UIParent) end
-	b.attached = nil
-end
-
-local function build()
-	local f = CreateFrame("Frame", "AzerothCapitalNextStep", UIParent, "BasicFrameTemplateWithInset")
-	f:SetSize(WIDTH, 120)
-	f:SetFrameStrata("MEDIUM")
-	f:SetClampedToScreen(true)
-	f:SetMovable(true)
-	f:EnableMouse(true)
-	f:RegisterForDrag("LeftButton")
-	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-	f:SetScript("OnDragStop", function(self)
-		self:StopMovingOrSizing()
-		ns.Safe(savePosition, self)
-	end)
-	local pos = ns.db.settings.hudPos
-	if type(pos) == "table" and type(pos[1]) == "string" then
-		f:SetPoint(pos[1], UIParent, pos[2] or pos[1], tonumber(pos[3]) or 0, tonumber(pos[4]) or 0)
-	else
-		f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -250)
-	end
-	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	f.title:SetPoint("TOP", f, "TOP", 0, -5)
-	-- The step, large; under it what comes after.
-	f.step = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-	f.step:SetWidth(WIDTH - 24)
-	f.step:SetJustifyH("LEFT")
-	if f.step.SetWordWrap then f.step:SetWordWrap(true) end
-	f.lines = {}
-	for r = 1, 4 do
-		local l = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		l:SetWidth(WIDTH - 24)
-		l:SetJustifyH("LEFT")
-		if l.SetWordWrap then l:SetWordWrap(true) end
-		f.lines[r] = l
-	end
-	f.note = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	f.note:SetWidth(WIDTH - 24)
-	f.note:SetJustifyH("LEFT")
-	if f.note.SetWordWrap then f.note:SetWordWrap(true) end
-	-- The big button: the step itself, the way there or the app's new data.
-	f.button = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-	f.button:SetSize(WIDTH - 24, 28)
-	f.button:SetScript("OnClick", function() S.Press() end)
-	-- The free app's link, to copy (the first time, or when it is missing).
-	f.link = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-	f.link:SetSize(WIDTH - 24, 18)
-	f.link:SetText(ns.T("Copia il link dell'app gratuita", "Copy the free app's link"))
-	f.link:SetScript("OnClick", function() ns.CopyAppLink() end)
-	f.link:Hide()
-	-- At the bottom: the key, or a small button to choose one.
-	f.key = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-	f.key:SetSize(WIDTH - 24, 18)
-	f.key:SetScript("OnClick", function()
-		if S.capturing then S.StopCapture() S.Refresh() else ns.Safe(S.ChooseKey) end
-	end)
-	-- Closing it is remembered; the minimap button and the key bring it back.
-	if type(f.CloseButton) == "table" and f.CloseButton.HookScript then
-		f.CloseButton:HookScript("OnClick", function() ns.db.settings.hud = false end)
-	end
-	f:SetScript("OnHide", function()
-		if S.capturing then S.StopCapture() end
-		if S.secure and not inCombat() then S.secure:Hide() end
-	end)
-	f:Hide()
-	return f
-end
-
-local function place(widget, f, y, height)
-	widget:ClearAllPoints()
-	widget:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
-	return y - height
-end
-
-local function textHeight(fs, fallback)
-	local h = fs.GetStringHeight and fs:GetStringHeight()
-	return (type(h) == "number" and h > 0) and h or fallback
-end
-
-function S.Refresh()
-	local f = S.frame
-	if not (f and f:IsShown()) then return end
-	local gold = S.SessionGold()
-	f.title:SetText(ns.T("Prossimo passo", "Next step") .. (gold and ("  ·  " .. gold) or ""))
-	local card = S.Card()
-	S.card = card
-	local y = -30
-	f.step:SetText(card.title or "")
-	y = place(f.step, f, y, textHeight(f.step, 16)) - 4
-	local lines = {}
-	if card.detail then lines[#lines + 1] = card.detail end
-	for _, t in ipairs(card.after) do
-		lines[#lines + 1] = (card.first or card.done) and t or (GREY .. ns.T("Poi: ", "Then: ") .. "|r" .. t)
-	end
-	for r = 1, #f.lines do
-		local l = f.lines[r]
-		if lines[r] then
-			l:SetText(lines[r])
-			l:Show()
-			y = place(l, f, y, textHeight(l, 12)) - 2
-		else
-			l:SetText("")
-			l:Hide()
-		end
-	end
-	if card.note then
-		f.note:SetText(card.note)
-		f.note:Show()
-		y = place(f.note, f, y - 2, textHeight(f.note, 12)) - 2
-	else
-		f.note:SetText("")
-		f.note:Hide()
-	end
-	if card.link then
-		f.link:ClearAllPoints()
-		f.link:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y - 2)
-		f.link:Show()
-		y = y - 22
-	else
-		f.link:Hide()
-	end
-	-- The big button, or the secure one that opens a profession.
-	local b = card.button
-	y = y - 4
-	local secure = S.secure
-	if b.kind == "open" and not inCombat() then
-		f.button:Hide()
-		secure = secureButton()
-		if secure then
-			if not secure.attached then
-				if secure.SetParent then secure:SetParent(f) end
-				secure.attached = true
-			end
-			secure:ClearAllPoints()
-			secure:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
-			secure:SetSize(WIDTH - 24, 28)
-			secure:SetAttribute("spell", b.prof)
-			secure:SetText(b.label)
-			secure:Show()
-		end
-		y = y - 30
-	else
-		if secure and not inCombat() then secure:Hide() end
-		if b.kind == "none" then
-			f.button:Hide()
-		else
-			f.button:ClearAllPoints()
-			f.button:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
-			f.button:SetText(b.kind == "open" and ns.T("Fuori dal combattimento", "Out of combat") or b.label or "")
-			if b.enabled == false or b.kind == "open" then f.button:Disable() else f.button:Enable() end
-			f.button:Show()
-			y = y - 30
-		end
-	end
-	-- The key, or how to choose one.
-	if SetBinding and SaveBindings then
-		local text
-		if S.capturing then
-			text = ns.T("Premi un tasto… (Esc annulla)", "Press a key… (Esc cancels)")
-		elseif S.keyNote then
-			text = S.KeyHint() .. " " .. S.keyNote
-		else
-			text = S.KeyHint()
-		end
-		f.key:SetText(text)
-		f.key:ClearAllPoints()
-		f.key:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y - 2)
-		f.key:Show()
-		y = y - 22
-	else
-		f.key:Hide()
-	end
-	f:SetHeight(-y + 8)
-end
-
--- Shows the card (`remember`: the key or the minimap brought it back).
--- With the panels off there is no card: the terminal opens on Today, whose
--- Next line is the card's step.
-function S.Show(remember)
-	if not ns.PanelsOn() and not (S.frame and S.frame:IsShown()) then
-		if ns.Terminal and ns.Terminal.ShowTab then ns.Terminal.ShowTab("today") end
-		return
-	end
-	S.frame = S.frame or build()
-	if remember then ns.db.settings.hud = nil end
-	S.frame:Show()
-	S.Refresh()
-end
-
--- /ac hud: with the panels on, the card shown or hidden, remembered; with
--- them off (the default), the terminal on Today opened or closed: its
--- Next line is the card's step. Returns whether it is shown now.
+-- /ac hud: the terminal on Today, whose Next line is the step, opened or
+-- closed. Returns whether it is shown now.
 function S.Toggle()
-	if not ns.PanelsOn() then
-		local T = ns.Terminal
-		if not T then return false end
-		if T.frame and T.frame:IsShown() and T.tab == "today" and not T.IsMini() then
-			T.frame:Hide()
-			return false
-		end
-		return T.ShowTab("today") and true or false
+	local T = ns.Terminal
+	if not T then return false end
+	if T.frame and T.frame:IsShown() and T.tab == "today" and not T.IsMini() then
+		T.frame:Hide()
+		return false
 	end
-	local on = not (S.frame and S.frame:IsShown())
-	ns.db.settings.hud = on
-	if on then S.Show() elseif S.frame then S.frame:Hide() end
-	return on
+	return T.ShowTab("today") and true or false
 end
-
-local function refreshSoon()
-	if ns.Debounce then ns.Debounce("session", 0.5, S.Refresh) else S.Refresh() end
-end
-S.RefreshSoon = refreshSoon
 
 -- ------------------------------------------------- the day, without a window
 
@@ -1374,17 +995,13 @@ function S.UpdateLine()
 	return string.format(ns.T("È uscita Azeroth Capital %s (hai la %s): aggiornala dall'app.", "Azeroth Capital %s is out (you have %s): update it from the app."), latest, current)
 end
 
--- The panels of before are off now: said once, at the first login after.
-function S.MovedLine()
-	return ns.T("ora lavora dentro le finestre del gioco: il tooltip dice cosa fare, la professione mostra il profitto e scrive la quantità, la casa d'aste ha la lista sopra la ricerca e il prezzo già scritto. I pannelli sono spenti: riaccendili in Opzioni › Avanzate (Pannelli di Azeroth Capital); il terminale è sul clic destro della minimappa e in /ac.",
-		"now works inside the game's own windows: the tooltip says what to do, the profession window shows the profit and writes the quantity, the auction house has the list over its search and the price already written. The panels are off: turn them back on in Options › Advanced (Azeroth Capital panels); the terminal is on the minimap button's right click and /ac.")
-end
-
 ns.On("PLAYER_LOGIN", function()
 	local function say()
-		if ns.panelsMoved then
-			ns.panelsMoved = nil
-			ns.Notify("info", "Azeroth Capital " .. S.MovedLine(), { key = "moved", action = "options" })
+		-- A player who had the addon's own panels: where everything is now,
+		-- once (Core.lua dropped their settings at load).
+		if ns.panelsRetired then
+			ns.panelsRetired = nil
+			ns.Print(ns.RetiredPanels())
 		end
 		S.LoginNews()
 		-- In chat, at most one short line: that there is news, and where.
@@ -1394,34 +1011,8 @@ ns.On("PLAYER_LOGIN", function()
 	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Safe(say) end) else ns.Safe(say) end
 end)
 
-ns.On("PLAYER_LOGIN", function()
-	S.Start()
-	-- The card opens by itself only with the panels on; the minimap button,
-	-- /ac hud and a sync waiting to load bring it up on demand.
-	if ns.PanelsOn() and ns.db.settings.hud ~= false then
-		if C_Timer and C_Timer.After then C_Timer.After(7, function() ns.Safe(S.Show) end) else S.Show() end
-	end
-	-- The countdown and the session's gold move on their own.
-	if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(30, function() ns.Safe(S.Refresh) end) end
-end)
-for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "UPDATE_PENDING_MAIL", "MAIL_SHOW", "MAIL_CLOSED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
-	"MERCHANT_SHOW", "MERCHANT_CLOSED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_ITEM_CRAFTED_RESULT", "UPDATE_BINDINGS" }) do
-	ns.On(event, refreshSoon)
-end
--- The auction panel's steps change the card at the auction house (the
--- panel's file is loaded before this one).
-local queueChanged = ns.OnQueueChanged
-ns.OnQueueChanged = function()
-	if queueChanged then queueChanged() end
-	if S.at == "auction" then refreshSoon() end
-end
--- Combat: the secure button leaves the card before the game locks it, and
--- a key being chosen is given up.
-ns.On("PLAYER_REGEN_DISABLED", function()
-	if S.capturing then S.StopCapture() end
-	detachSecure()
-end)
-ns.On("PLAYER_REGEN_ENABLED", function() ns.Safe(S.Refresh) end)
+-- The gold at login, for the session's change.
+ns.On("PLAYER_LOGIN", function() S.Start() end)
 
 -- ------------------------------------------------------------------- sync
 
@@ -1429,7 +1020,7 @@ ns.On("PLAYER_REGEN_ENABLED", function() ns.Safe(S.Refresh) end)
 -- logout), and reads the app's only when it loads: there is no live link,
 -- for any addon. Sync makes it two clicks: the first saves and reloads;
 -- the app imports the save and writes the new lists in a few seconds; the
--- second (the card's «Carica») loads them. The first press's time is kept
+-- second (the Next line's «Carica», on Today) loads them. The first press's time is kept
 -- while the sync is pending, so data the app wrote after it counts as new.
 -- What was open (the terminal) opens again after the reload.
 local SYNC_WAIT = 15
@@ -1494,7 +1085,7 @@ ns.On("PLAYER_LOGIN", function()
 	local d = ns.AppData()
 	if d and (tonumber(d.generated) or 0) >= (tonumber(sync.at) or 0) then
 		-- The app's data is newer than the save that asked for it: loaded.
-		-- The card says so (the login keeps the chat to one line at most).
+		-- The Next line says so (the login keeps the chat to one line at most).
 		ns.db.sync = nil
 		S.syncDone = ns.Now()
 		return
@@ -1508,9 +1099,10 @@ ns.On("PLAYER_LOGIN", function()
 	local ready = function()
 		if not S.SyncPending() then return end
 		S.syncReady = true
-		if not (S.frame and S.frame:IsShown()) then S.Show() end
-		S.Refresh()
-		if ns.Terminal and ns.Terminal.Refresh then ns.Terminal.Refresh() end
+		-- Today's Next line offers to load it.
+		local T = ns.Terminal
+		if T and T.ShowTab and not (T.frame and T.frame:IsShown()) then T.ShowTab("today") end
+		if T and T.Refresh then T.Refresh() end
 	end
 	if C_Timer and C_Timer.After then C_Timer.After(SYNC_WAIT, function() ns.Safe(ready) end) else ready() end
 end)

@@ -97,7 +97,6 @@ do
 	local ticker = Wi.ticker
 	check(ticker ~= nil and rawget(ticker, "OnUpdate") == nil, "after login, no panel open: no script runs every frame")
 	-- The mail panel, as test_windows.lua opens it.
-	AzerothCapitalDB.settings.panels = true
 	AzerothCapitalDB.settings.autoMail = false
 	MailFrame:Show()
 	mock.fire("MAIL_SHOW")
@@ -145,7 +144,6 @@ do
 	check(rawget(ticker, "OnUpdate") == nil, "a panel that follows no game window starts no checks")
 	g:Hide()
 	Wi.all.cachesTest, Wi.all.cachesFree = nil, nil
-	AzerothCapitalDB.settings.panels = nil
 end
 
 -- ---------------------------------------------------------- the vendor plan
@@ -487,7 +485,7 @@ do
 	local S, Q = ns.Sets, ns.Queue
 	local r = S.Current()
 	check(S.Current() == r and same(r, S.Compute()), "the plan kept: the plan worked out now")
-	check(same(Q.KeptBuyList(), (Q.BuyList(true))) and same(Q.KeptLedger(), Q.Ledger()), "the buy list and the ledger kept: the ones worked out now")
+	check(same(Q.KeptBuyList(), (Q.BuyList())) and same(Q.KeptLedger(), Q.Ledger()), "the buy list and the ledger kept: the ones worked out now")
 	mock.fire("PLAYER_MONEY")
 	check(S.Current() ~= r and same(S.Current(), S.Compute()), "PLAYER_MONEY: a new one, the same as worked out now")
 	r = S.Current()

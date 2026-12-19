@@ -19,17 +19,9 @@ end
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
--- This file tests the optional panels: the panels are turned on (they are off by default).
-AzerothCapitalDB.settings.panels = true
 mock.fire("PLAYER_LOGIN")
-local Q, UI, C, L = ns.Queue, ns.AuctionUI, ns.CraftQueue, ns.Leveling
+local Q, L = ns.Queue, ns.Leveling
 AzerothCapitalDB.settings.autoScan = false
-
-local function calls(name)
-	local n = 0
-	for _, c in ipairs(mock.calls) do if c[1] == name then n = n + 1 end end
-	return n
-end
 
 AzerothCapitalAppData = {
 	version = 2, generated = mock.now - 3600, market = "eu/normal/alliance",
@@ -39,43 +31,6 @@ AzerothCapitalAppData = {
 	posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } },
 	routes = { { zone = "|cffff2020|Hitem:19019|h[Thunderfury]|h|r |TInterface\\Icons\\INV_Misc_QuestionMark:400|t", map = 1429, points = { { 41, 65, "Peacebloom" } } } },
 }
-
--- -------------------------- a post confirmation is for the post it was made for
-mock.fire("AUCTION_HOUSE_SHOW")
-local f = UI.frame
-f.tabs.post:Click()
-f.primary:Click()
-mock.commodityResults[765] = { { itemID = 765, unitPrice = 55, quantity = 10, numOwnerItems = 0 } }
-mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
-UI.Refresh()
-f.primary:Click()
-local post = mock.lastCall()
-check(post[1] == "PostCommodity", "the panel posts")
--- The server refuses it; the bags change; a warning about something else.
-mock.fire("AUCTION_HOUSE_SHOW_ERROR")
-local silverleaf = mock.containers[post[2].bag][post[2].slot]
-mock.containers[post[2].bag][post[2].slot] = { itemID = 12360, stackCount = 20 }
-mock.fire("AUCTION_HOUSE_POST_WARNING")
-UI.Refresh()
-check(Q.NextStep() ~= "confirm-post", "a refused post is not confirmed by a later warning: " .. tostring(Q.NextStep()))
-local before = calls("ConfirmPostCommodity")
-AzerothCapitalNextButton.OnClick(AzerothCapitalNextButton, "LeftButton", true)
-check(calls("ConfirmPostCommodity") == before, "nothing is confirmed")
--- A warning for the panel's own post, then the slot changes before the
--- click: refused too.
-mock.containers[post[2].bag][post[2].slot] = silverleaf
-UI.SetMode("post")
-f.primary:Click()
-mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
-UI.Refresh()
-f.primary:Click()
-local again = mock.lastCall()
-check(again ~= post and again[1] == "PostCommodity", "posted again")
-mock.fire("AUCTION_HOUSE_POST_WARNING")
-check(Q.NextStep() == "confirm-post", "the game's warning on the panel's own post asks for a confirm")
-mock.containers[again[2].bag][again[2].slot] = { itemID = 12360, stackCount = 20 }
-check(Q.ConfirmPost() == false and calls("ConfirmPostCommodity") == before, "but not once the slot holds another item")
-mock.fire("AUCTION_HOUSE_CLOSED")
 
 -- ---------------------------------------- route names into chat are plain text
 mock.printed = {}
@@ -96,7 +51,15 @@ btn.OnClick(btn, "LeftButton", false)
 check(#mock.bought <= 1, "key down and key up of one press do one step: " .. #mock.bought)
 mock.fire("MERCHANT_CLOSED")
 
--- -------------------- a bid answered late is counted on its line, never bought twice
+-- A click of the player's on a button of the game's own window: the
+-- game's buy functions run inside it (a hardware event).
+local function click(f)
+	local b = mock.widget()
+	b.OnClick = f
+	b:Click()
+end
+
+-- -------------------- a bid answered late is counted once, never bought twice
 AzerothCapitalAppData = {
 	version = 2, generated = mock.now - 3600, basis = mock.now - 3700, market = "eu/normal/alliance", prices = {},
 	shopping = { { i = 4368, n = 2, cost = 2000, max = 1000, vendor = false, name = "Flying Tiger Goggles" } },
@@ -104,24 +67,20 @@ AzerothCapitalAppData = {
 }
 mock.calls = {}
 mock.fire("AUCTION_HOUSE_SHOW")
-UI.SetMode("buy")
 mock.itemResults[4368] = {
 	{ auctionID = 1, buyoutAmount = 900, quantity = 1 }, { auctionID = 2, buyoutAmount = 950, quantity = 1 }, { auctionID = 3, buyoutAmount = 990, quantity = 1 },
 }
-f.primary:Click() mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 }) UI.Refresh()
-f.primary:Click()                                        -- bid on auction 1
+mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
+click(function() C_AuctionHouse.PlaceBid(1, 900) end)   -- bid on auction 1
 mock.fire("AUCTION_HOUSE_SHOW_ERROR")                    -- an error that is not that bid's
-UI.Refresh()
-table.remove(mock.itemResults[4368], 1)
-f.primary:Click() mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 }) UI.Refresh()
-f.primary:Click()                                        -- bid on auction 2
+click(function() C_AuctionHouse.PlaceBid(2, 950) end)   -- bid on auction 2
 mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 1)         -- auction 1 went through after all
-UI.Refresh()
 mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 2)
-UI.Refresh()
-f.primary:Click()
-check(calls("PlaceBid") == 2, "two wanted, two bids: " .. calls("PlaceBid"))
-check(Q.BoughtSince(0)[4368] == 2, "both counted: " .. tostring(Q.BoughtSince(0)[4368]))
+mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 2)         -- the same answer again
+check(Q.BoughtSince(0)[4368] == 2, "both counted, once each: " .. tostring(Q.BoughtSince(0)[4368]))
+local left
+for _, e in ipairs(Q.BuyList()) do if e.i == 4368 then left = e end end
+check(left == nil, "and the list over the search asks for none more")
 mock.fire("AUCTION_HOUSE_CLOSED")
 
 -- ------------------- the path's shopping sent again does not buy the same twice
@@ -142,31 +101,26 @@ AzerothCapitalAppData = { generated = mock.now - 600, basis = mock.now - 700, ma
 ns.db.settings.levelSure = 0
 C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Alchemy", skillLevel = 60, maxSkillLevel = 75 } end
 mock.fire("TRADE_SKILL_SHOW")
-C.SetView("level")
-local cp = C.frame
-cp.shop:Click()
+local p = L.Path("Alchemy")
+L.SendToBuy(p, "alchemy", L.Rows(p, 60, 75))
 mock.fire("AUCTION_HOUSE_SHOW")
-UI.SetMode("buy")
-local function entry(id) for k, e in ipairs(Q.entries) do if e.i == id then return e, k end end end
-local e, k = entry(2447)
-check(e and e.need == 19, "the path's materials on the Buy tab")
-Q.index = k
-mock.commodityResults[2447] = { { unitPrice = 100, quantity = 500, numOwnerItems = 0 } }
-f.primary:Click()
-mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
-UI.Refresh() f.primary:Click()
+local function entry(id) for _, e in ipairs(Q.BuyList()) do if e.i == id then return e end end end
+local e = entry(2447)
+check(e and e.need == 19, "the path's materials on the Buy list")
+-- Bought in the game's own window.
+click(function() C_AuctionHouse.StartCommoditiesPurchase(2447, e.need) end)
 mock.fire("COMMODITY_PRICE_UPDATED", 100, e.need * 100)
-UI.Refresh() f.primary:Click()
+click(function() C_AuctionHouse.ConfirmCommoditiesPurchase(2447, e.need) end)
 mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
 mock.fire("AUCTION_HOUSE_CLOSED")
 mock.now = mock.now + 120
-cp.shop:Click() -- clear
-cp.shop:Click() -- send again
+L.ClearBuy()
+L.SendToBuy(p, "alchemy", L.Rows(p, 60, 75)) -- sent again
 mock.fire("AUCTION_HOUSE_SHOW")
-UI.SetMode("buy")
 local resent = entry(2447)
 check(not resent or resent.need == 0, "sent again after buying them, the materials are not asked for again: " .. tostring(resent and resent.need))
 mock.fire("AUCTION_HOUSE_CLOSED")
+mock.fire("TRADE_SKILL_CLOSE")
 
 -- An action the game kept for its own interface and refused to the addon
 -- (a Hearthstone used from the bags, say): recorded with what was open,

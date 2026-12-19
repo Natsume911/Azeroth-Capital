@@ -279,26 +279,6 @@ do
 	check(noted, "the self-test reports the guard")
 end
 
--- ----------------------------------------------- our own Sell tab too
-do
-	local Q = ns.Queue
-	mock.fire("AUCTION_HOUSE_SHOW")
-	ns.AuctionUI.SetMode("post")
-	check(#Q.entries == 1 and Q.entries[1].i == 765, "Silverleaf is to post")
-	Q.SearchCurrent()
-	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
-	local e = Q.Current()
-	check(e.price == 59, "the Sell tab prices under the first real level, not under the bait")
-	check(has(Q.status, "Ignorate 1 unità a 30c"), "and says what it skipped")
-	-- A thin book keeps the old rule: the cheapest competitor.
-	mock.commodityResults[765] = { { unitPrice = 50, quantity = 1, numOwnerItems = 0 }, { unitPrice = 80, quantity = 3, numOwnerItems = 0 } }
-	e.results = nil
-	Q.SearchCurrent()
-	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
-	check(Q.Current().price == 49 and not has(Q.status, "Ignorate"), "few units on sale: plain undercut of the cheapest")
-	mock.fire("AUCTION_HOUSE_CLOSED")
-end
-
 -- --------------------------- Auctionator's prices, with nothing else
 do
 	local saved = AzerothCapitalAppData

@@ -364,19 +364,6 @@ function H.CountUndercuts(market, before, after)
 	end
 end
 
--- Hours between two undercuts of an item at the house the player is at,
--- from the scans (each pair a few hours apart counts as one look): nil
--- with fewer than six looks.
-function H.UndercutHours(itemID, market)
-	market = market or (ns.Scan and ns.Scan.Market and ns.Scan.Market())
-	local u = ns.db and type(ns.db.under) == "table" and market and ns.db.under[market]
-	local s = type(u) == "table" and u[itemID]
-	local pairs_, falls = type(s) == "string" and s:match("(%d+):(%d+)")
-	pairs_, falls = tonumber(pairs_), tonumber(falls)
-	if not (pairs_ and falls and pairs_ >= 6 and falls > 0) then return nil end
-	return pairs_ / falls
-end
-
 -- ---------------------------------------------------------------- reading
 
 -- The market whose figures to use: the house the player is at, or the

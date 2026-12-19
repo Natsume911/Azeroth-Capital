@@ -12,7 +12,7 @@
 --   ends  = { "id:item:qty:outcome:at:source", … }
 --     outcome s (sold), e (expired), c (cancelled);
 --     source l (your auctions at the house), m (mail), y (game message),
---     x (cancelled from the panel).
+--     x (cancelled from the addon's own Auction panel, before 0.15.0).
 -- At most 400 of each per character, 30 days.
 
 local _, ns = ...
@@ -120,14 +120,10 @@ function A.RecordPost(location, duration, qty, price, commodity)
 	if book then
 		ahead, lowest = G.Ahead(book, price), book.lowest
 	end
-	-- The advice it answers: the panel's line, else the app's sell list.
+	-- The advice it answers: the app's sell list.
 	local advice
-	local e = ns.Queue and ns.Queue.lastPost and ns.Queue.lastPost.e
-	if e and e.i == item then advice = e.k end
-	if not advice then
-		for _, l in ipairs((ns.Lists and ns.Lists().posts) or {}) do
-			if l.i == item and tonumber(l.k) then advice = l.k end
-		end
+	for _, l in ipairs((ns.Lists and ns.Lists().posts) or {}) do
+		if l.i == item and tonumber(l.k) then advice = l.k end
 	end
 	local house = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "n" or "f"
 	local posts = list(c, "posts")

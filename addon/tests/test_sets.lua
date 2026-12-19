@@ -240,12 +240,14 @@ end
 -- ------------------------------------------------------ the other places
 W.state(mock, ns, { money = W.KEPT + 1500 })
 do
-	-- The panel's Buy tab: the same set, a craft's reagents together.
-	Q.BuildBuy()
+	-- The Buy list over the auction house's search: the same set, a
+	-- craft's reagents together.
+	local list, held = Q.BuyList()
 	local entries = {}
-	for _, e in ipairs(Q.entries) do entries[#entries + 1] = string.format("%d:%d", e.i, e.need) end
-	check(table.concat(entries, ",") == "4625:3,6371:3", "the panel's Buy tab: the one complete set: " .. table.concat(entries, ","))
-	check(has(Q.status, "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione"), "and its status says why the other waits: " .. tostring(Q.status))
+	for _, e in ipairs(list) do entries[#entries + 1] = string.format("%d:%d", e.i, e.need) end
+	check(table.concat(entries, ",") == "4625:3,6371:3", "the Buy list: the one complete set: " .. table.concat(entries, ","))
+	local why = ns.Sets.WhyLine(held) or ""
+	check(has(why, "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione"), "and the line over it says why the other waits: " .. why)
 	-- The guide's card and the key away from the auction house.
 	local buy, sets
 	for _, t in ipairs(ns.Session.Tasks()) do

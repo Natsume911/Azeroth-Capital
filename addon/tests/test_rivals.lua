@@ -151,10 +151,10 @@ do
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 	check(A.Undercut(mock.owned[1]) == nil and not A.HasUndercut(), "only your alts under you, by flag and by name: not undercut")
 	check(not A.PaintRow(row) and not A.Added(row).label:IsShown(), "and no label")
-	-- The Auction panel's check of your auctions says the same.
+	-- The quiet check of your auctions (the Auctions tab) says the same.
 	Q.mode, Q.entries, Q.index = "cancel", { { kind = "cancel", i = 2447, auctionID = 11, need = 20, mine = 30, name = "Peacebloom" } }, 1
 	Q.OnCommodityResults(2447)
-	check(Q.entries[1].undercut == false and Q.entries[1].competitor == nil, "the panel's check: your alts do not undercut you")
+	check(Q.entries[1].undercut == false and Q.entries[1].competitor == nil, "the check of your auctions: your alts do not undercut you")
 	mock.commodityResults[2447] = VAREK
 	Q.entries[1].results = nil
 	Q.OnCommodityResults(2447)
@@ -166,7 +166,7 @@ end
 
 -- -------------------------------------------- once an hour, 30 days, 200
 do
-	check(db.rivals.Varek.n == 1, "the panel's check in the same hour: not counted again")
+	check(db.rivals.Varek.n == 1, "the check of your auctions in the same hour: not counted again")
 	mock.now = mock.now + 3601
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 	A.Undercut(mock.owned[1])

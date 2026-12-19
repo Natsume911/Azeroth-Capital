@@ -1017,8 +1017,6 @@ AzerothCapitalDB = {
 	},
 	["settings"] = {
 		["alertSound"] = true,
-		["craftPanel"] = true,
-		["native"] = 1,
 		["ruleset"] = "auto",
 		["tooltip"] = true,
 		["windows"] = {
