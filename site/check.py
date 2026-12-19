@@ -222,7 +222,7 @@ for folder, _dirs, names in os.walk(os.path.join(DIST, "items")):
 files = sum(len(names) for _d, _s, names in os.walk(DIST))
 if files >= FILE_BUDGET:
     errors.append(f"{files} files: over the budget of {FILE_BUDGET}")
-for name in ("prices/search.json", "prices/data.json", "prices/slugs.json"):
+for name in ("prices/search.json", "prices/data.json", "prices/slugs.json", "prices/scorecard.json"):
     path = os.path.join(DIST, name)
     if os.path.isfile(path):
         try:

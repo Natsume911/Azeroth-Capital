@@ -1,0 +1,393 @@
+"""The bargain scorecard (/markets/bargain-scorecard/): of the bargains the
+price pages show, how many reached the price they were counted on to resell
+at within three days. Worked out from the site's own hourly data, by a rule
+fixed in advance; every bargain shown is counted, none is picked.
+
+The bargains are the items of each house's "Cheaper than usual" list
+(market.Market.lists: the lowest price under 85% of the 30-day median of the
+market value, with 3 auctions and 3 units on sale at least), the list the
+pages show beside the usual price. Each build records the ones it shows
+(scorecard.json.gz, SCORECARD, kept on the market-data release between
+builds): the house, the item, the collection it first appears in, its lowest
+price (the price paid), its units, the 30-day median (the resale price
+counted on) and the sales a day then. An item stays one bargain while it
+stays on the list; it can be recorded again once its three days are over.
+
+Every later build adds what the house's new hourly collection says of each
+bargain still open, and WINDOW + 1 hours after it was first shown the bargain
+is scored:
+
+- it **worked** when, in at least one hour seen, the item's lowest price at
+  the house stood at or above the resale price, and the units sold over the
+  hours seen (each hour's published sales a day, over the time since the
+  last one counted, a day at most) cover its units;
+- it **did not** otherwise;
+- it is **not scored** when the data has gaps: no sales a day measured when
+  it was shown, fewer than MIN_SEEN of its WINDOW hours seen, or more than
+  MAX_MISSED hours in a row missed. An hour is seen when the house's
+  collection of that hour was read with the item's sales a day measured, or
+  with no auction of the item at all (no price reached, no sale counted).
+  A missed hour can hide a price reached, never make one up.
+
+A bargain's units: a quarter of the units sold a day when it was shown (the
+share of a market the engine's bargains plan to resell, capital-core's
+FlipParams::max_share), at least one and no more than the units on sale.
+
+The page splits the results by the sales a day when shown (BUCKETS): the
+site gives its bargains no confidence level.
+
+Python's standard library only.
+"""
+import datetime
+import gzip
+import json
+import os
+
+VERSION = 1
+HOUR = 3600
+DAY = 86400
+# The hours a bargain has to reach its resale price.
+WINDOW = 72
+# Of those, the hours that must be seen for a score, and the most missed in
+# a row.
+MIN_SEEN = 60
+MAX_MISSED = 6
+# A bargain's units: this share of a day's sales (capital-core's
+# FlipParams::max_share), at least one.
+SHARE = 0.25
+# The periods the page shows (days), and how long a result is kept: the
+# longest period, after the bargain's own three days.
+PERIODS = (7, 30)
+KEEP_DAYS = 30
+# At most this many bargains a house are kept (the newest).
+MAX_PER_HOUSE = 3000
+# A share is given with at least this many bargains scored; under it the
+# page says there are too few.
+MIN_SCORED = 20
+# The split by sales a day when shown: under 5 (the least the engine's own
+# bargains need, FlipParams::min_sold_per_day), 5 to 50, 50 or more, and
+# not measured.
+BUCKETS = ("slow", "steady", "fast", "unmeasured")
+# A record: [item, shown (unix s), price, units, resale, sales a day,
+# outcome, hours seen (bit k-1 for hour k), last (unix s), sold, reached].
+ITEM, SHOWN, PRICE, UNITS, RESALE, SALES, OUTCOME, SEEN, LAST, SOLD, REACHED = range(11)
+FULL = (1 << WINDOW) - 1
+
+
+def epoch(iso):
+    """An ISO time (…Z) as unix seconds, or None."""
+    try:
+        return int(datetime.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
+
+
+def empty():
+    return {"version": VERSION, "since": None, "updated": None, "houses": {}}
+
+
+def _int(v, lo=0):
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= lo else None
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _record(row):
+    """One record of the file, checked, or None."""
+    if not isinstance(row, list) or len(row) != 11:
+        return None
+    item, shown, price, resale = _int(row[ITEM], 1), _int(row[SHOWN], 1), _int(row[PRICE], 1), _int(row[RESALE], 1)
+    units = row[UNITS] if row[UNITS] is None else _int(row[UNITS], 1)
+    sales = row[SALES] if row[SALES] is None else _num(row[SALES])
+    outcome = row[OUTCOME]
+    last, sold, reached = _int(row[LAST], 1), _num(row[SOLD]), _int(row[REACHED])
+    if None in (item, shown, price, resale, last, sold, reached) or reached > WINDOW:
+        return None
+    if (row[UNITS] is not None and units is None) or (row[SALES] is not None and sales is None):
+        return None
+    if isinstance(outcome, bool) or outcome not in (None, -1, 0, 1):
+        return None
+    try:
+        seen = int(row[SEEN], 16) if isinstance(row[SEEN], str) and len(row[SEEN]) <= 18 else None
+    except ValueError:
+        seen = None
+    if seen is None or seen > FULL:
+        return None
+    return [item, shown, price, units, resale, sales, outcome, seen, last, sold, reached]
+
+
+def read(path):
+    """scorecard.json.gz at `path`, checked; a new one when there is no file
+    or it does not read (the record starts again: only the scorecard page
+    depends on it). A malformed record is left out."""
+    if not path or not os.path.isfile(path):
+        return empty()
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return empty()
+    if not isinstance(doc, dict) or doc.get("version") != VERSION or not isinstance(doc.get("houses"), dict):
+        return empty()
+    out = empty()
+    out["since"] = _int(doc.get("since"), 1)
+    out["updated"] = _int(doc.get("updated"), 1)
+    for key, rows in doc["houses"].items():
+        if not isinstance(key, str) or not isinstance(rows, list):
+            continue
+        recs = [r for r in (_record(x) for x in rows) if r]
+        if recs:
+            out["houses"][key] = recs
+    if out["since"] is None and out["houses"]:
+        out["since"] = min(r[SHOWN] for recs in out["houses"].values() for r in recs)
+    return out
+
+
+def to_json(doc):
+    """The file's content: compact, houses and records in order."""
+    houses = {}
+    for key in sorted(doc["houses"]):
+        houses[key] = [r[:SEEN] + [format(r[SEEN], "x")] + [r[LAST], round(r[SOLD], 2), r[REACHED]] for r in doc["houses"][key]]
+    return {"version": VERSION, "since": doc["since"], "updated": doc["updated"], "houses": houses}
+
+
+def write(path, doc):
+    """Writes the file (gzip, the same bytes for the same content) in place,
+    through a temporary file."""
+    raw = json.dumps(to_json(doc), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(gzip.compress(raw, compresslevel=9, mtime=0))
+    os.replace(tmp, path)
+
+
+def from_market(m):
+    """What this build's data says, house by house: {house: (collection time
+    (unix s), rows {item: (market, lowest, units, auctions, sales a day)},
+    bargains [(item, lowest, resale, units on sale, sales a day)])}, the
+    bargains being the house's "Cheaper than usual" list as the pages show
+    it. A house without a collection time is left out."""
+    out = {}
+    for h in m.houses:
+        t = epoch(h.get("updated")) if h.get("updated") else None
+        if t is None:
+            continue
+        rows = m.current.get(h["key"], {})
+        bargains = []
+        for item, low, median in m.lists(h["key"])["cheap"]:
+            row = rows[item]
+            bargains.append((item, low, median, row[2], row[4]))
+        out[h["key"]] = (t, rows, bargains)
+    return out
+
+
+def units_of(qty, sales):
+    """A bargain's units: a quarter of a day's sales, at least one, at most
+    the units on sale; None while sales a day are not measured."""
+    if sales is None:
+        return None
+    return max(1, min(qty, int(sales * SHARE)))
+
+
+def _observe(r, t, row):
+    """What collection `t` of the house says of open bargain `r`; `row`:
+    the item's (market, lowest, units, auctions, sales a day) then, or None
+    with no auction of it. A collection already counted changes nothing."""
+    if t <= r[LAST]:
+        return
+    k = (t - r[SHOWN] + HOUR // 2) // HOUR
+    if k < 1 or k > WINDOW:
+        return
+    if row is None:
+        # Seen, with nothing on sale: no price reached, no sale counted (the
+        # next hour with sales measured counts the time since the last).
+        r[SEEN] |= 1 << (k - 1)
+        return
+    sales = row[4]
+    if sales is None:
+        return  # sales a day not measured: a missed hour
+    r[SEEN] |= 1 << (k - 1)
+    r[SOLD] += sales * min(t - r[LAST], DAY) / DAY
+    r[LAST] = t
+    if not r[REACHED] and row[1] >= r[RESALE]:
+        r[REACHED] = k
+
+
+def longest_missed(seen):
+    """The most hours in a row of the window not seen."""
+    run = best = 0
+    for k in range(WINDOW):
+        if seen >> k & 1:
+            run = 0
+        else:
+            run += 1
+            best = max(best, run)
+    return best
+
+
+def score(r):
+    """1 worked, 0 did not, -1 not scored (see the module's notes)."""
+    if r[UNITS] is None or r[SALES] is None:
+        return -1
+    if bin(r[SEEN]).count("1") < MIN_SEEN or longest_missed(r[SEEN]) > MAX_MISSED:
+        return -1
+    return 1 if r[REACHED] and r[SOLD] + 1e-9 >= r[UNITS] else 0
+
+
+def update(doc, seen, now):
+    """The scorecard after this build: each open bargain followed with its
+    house's collection (`seen`, from_market), those whose WINDOW hours are
+    over scored, the bargains shown now and not followed yet recorded, the
+    results older than KEEP_DAYS (after their own three days) and those
+    over MAX_PER_HOUSE a house dropped. `now`: the data's time (unix s)."""
+    houses = doc["houses"]
+    if doc.get("since") is None:
+        doc["since"] = now
+    for key, (t, rows, _bargains) in seen.items():
+        for r in houses.get(key, ()):
+            if r[OUTCOME] is None:
+                _observe(r, t, rows.get(r[ITEM]))
+    for recs in houses.values():
+        for r in recs:
+            if r[OUTCOME] is None and now - r[SHOWN] >= (WINDOW + 1) * HOUR:
+                r[OUTCOME] = score(r)
+    for key, (t, _rows, bargains) in seen.items():
+        recs = houses.setdefault(key, [])
+        followed = {r[ITEM] for r in recs if r[OUTCOME] is None}
+        for item, low, resale, qty, sales in bargains:
+            if item in followed or low <= 0 or resale <= 0:
+                continue
+            recs.append([item, t, low, units_of(qty, sales), resale, sales, None, 0, t, 0.0, 0])
+            followed.add(item)
+    oldest = now - KEEP_DAYS * DAY - (WINDOW + 1) * HOUR
+    for key in list(houses):
+        recs = sorted((r for r in houses[key] if r[SHOWN] >= oldest), key=lambda r: (r[SHOWN], r[ITEM]))[-MAX_PER_HOUSE:]
+        if recs:
+            houses[key] = recs
+        else:
+            del houses[key]
+    doc["updated"] = now
+    return doc
+
+
+def bucket(sales):
+    if sales is None:
+        return "unmeasured"
+    if sales < 5:
+        return "slow"
+    if sales < 50:
+        return "steady"
+    return "fast"
+
+
+def first_results(doc):
+    """When the first bargains are scored: WINDOW + 1 hours after the
+    record started."""
+    return doc["since"] + (WINDOW + 1) * HOUR if doc.get("since") else None
+
+
+def summary(doc, now):
+    """The scorecard's numbers at `now`: {"since", "first" (first results),
+    "open" (bargains still followed), "scored" (ever, in the kept results),
+    "periods": {days: {house or "all": {bucket or "all": [shown, scored,
+    worked]}}}}. A period holds the bargains whose WINDOW hours ended in its
+    last `days` days."""
+    periods = {d: {} for d in PERIODS}
+    open_n = scored_n = 0
+    for key, recs in doc["houses"].items():
+        for r in recs:
+            if r[OUTCOME] is None:
+                open_n += 1
+                continue
+            scored_n += r[OUTCOME] >= 0
+            end = r[SHOWN] + WINDOW * HOUR
+            for d in PERIODS:
+                if end > now - d * DAY:
+                    for where in ("all", key):
+                        for b in ("all", bucket(r[SALES])):
+                            c = periods[d].setdefault(where, {}).setdefault(b, [0, 0, 0])
+                            c[0] += 1
+                            c[1] += r[OUTCOME] >= 0
+                            c[2] += r[OUTCOME] == 1
+    return {"since": doc.get("since"), "first": first_results(doc), "open": open_n, "scored": scored_n, "now": now, "periods": periods}
+
+
+def summary_json(s):
+    """The summary as published with the pages (/prices/scorecard.json)."""
+    return {"version": VERSION, "since": s["since"], "first": s["first"], "now": s["now"], "open": s["open"], "scored": s["scored"],
+            "periods": {str(d): s["periods"][d] for d in PERIODS}}
+
+
+def read_summary(path):
+    """A summary published with the pages (summary_json), checked, or None:
+    the numbers a build shows when the record itself cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(doc, dict) or doc.get("version") != VERSION or not isinstance(doc.get("periods"), dict):
+        return None
+    out = {k: _int(doc.get(k), 0) for k in ("since", "first", "now", "open", "scored")}
+    if None in out.values():
+        return None
+    out["periods"] = {}
+    for d in PERIODS:
+        rows = doc["periods"].get(str(d))
+        if not isinstance(rows, dict):
+            return None
+        out["periods"][d] = {}
+        for where, by in rows.items():
+            if not isinstance(by, dict):
+                return None
+            for b, c in by.items():
+                if b not in BUCKETS + ("all",) or not isinstance(c, list) or len(c) != 3 or any(_int(x) is None for x in c):
+                    return None
+                out["periods"][d].setdefault(str(where), {})[b] = c
+    return out
+
+
+def counts(s, days, where="all", b="all"):
+    """[shown, scored, worked] of a period, a house (or "all") and a bucket."""
+    return list(s["periods"].get(days, {}).get(where, {}).get(b, [0, 0, 0]))
+
+
+def share(c):
+    """The share that worked, or None with fewer than MIN_SCORED scored."""
+    return c[2] / c[1] if c[1] >= MIN_SCORED else None
+
+
+def headline(s, where="all"):
+    """What the pages say of the last 7 days for `where` (a house or "all"):
+    ("waiting", first results time) before the first is scored;
+    ("none", None) when none could be scored yet (gaps); ("pending", the
+    day the first 7-day figure appears) before 7 days are scored; ("few",
+    [shown, scored, worked]) with too few scored; ("share", [shown, scored,
+    worked])."""
+    first = s["first"]
+    if first is None or s["now"] < first:
+        return ("waiting", first if first is not None else s["now"] + (WINDOW + 1) * HOUR)
+    if not s["scored"]:
+        return ("none", None)
+    if s["now"] < first + PERIODS[0] * DAY:
+        return ("pending", first + PERIODS[0] * DAY)
+    c = counts(s, PERIODS[0], where)
+    return ("share", c) if share(c) is not None else ("few", c)
+
+
+def in_ten(worked, scored):
+    """The share as "6 in 10" (never "10 in 10" unless every one worked, nor
+    "0 in 10" unless none did)."""
+    if not worked:
+        return "none"
+    if worked == scored:
+        return "all"
+    n = int(worked * 10 / scored + 0.5)
+    if n >= 10:
+        return "more than 9 in 10"
+    if n < 1:
+        return "fewer than 1 in 10"
+    return f"{n} in 10"

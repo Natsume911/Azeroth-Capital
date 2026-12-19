@@ -21,6 +21,8 @@ and per profession (/professions/<profession>/), the Blackwater arbitrage
 page and the daily reports. SLUG_REGISTRY is the slug registry's file
 (slugs.json.gz): read when it exists, and written back brought up to date
 (to SLUG_REGISTRY_OUT instead, when set); see market.assign_slugs().
+SCORECARD (scorecard.json.gz) is the bargain scorecard's record, read and
+written back the same way (SCORECARD_OUT); see scorecard.py.
 
 The texts are in content.py; the guides are Markdown files in
 content/guides/<lang>/<slug>.md. Python's standard library only.
@@ -41,6 +43,7 @@ sys.path.insert(0, HERE)
 from content import DUNGEON_LORE, ICONS, MARKET_TEXT, T  # noqa: E402
 import freshness  # noqa: E402
 import market  # noqa: E402
+import scorecard  # noqa: E402
 
 DIST = os.environ.get("SITE_DIST") or os.path.join(HERE, "dist")
 # Where the site is served (absolute links need it).
@@ -410,6 +413,8 @@ HJS = ""  # the motion of the presentation pages (motion.js), the same way
 # Whether the promo videos carry sound (the home video's sound button).
 VIDEO_SOUND = True
 MARKET = None  # the market data (market.Market) when MARKET_DATA is set
+SCORE = None  # the bargain scorecard's numbers (scorecard.summary), with MARKET
+SCORE_DOC = None  # and its record (scorecard.json.gz), brought up to date
 
 
 
@@ -2000,7 +2005,7 @@ def prices_page():
         shown = kind if kind != "traded" or has_sales else "listed"
         rows = lists[shown]
         cards += (f'<article class="plist" data-card="{kind}"{"" if rows else " hidden"}><h3>{esc(MT["list_" + shown])}</h3><p class="hint">{esc(MT["list_" + shown + "_sub"])}</p>'
-                  f'<ol data-list="{kind}">{list_rows(p, shown, rows, m.default) if rows else ""}</ol></article>')
+                  f'<ol data-list="{kind}">{list_rows(p, shown, rows, m.default) if rows else ""}</ol>{score_line(p) if kind == "cheap" else ""}</article>')
     notes = ""
     if trends_pending():
         notes += f'<p class="list-note">{esc(MT["note_trends"].format(date=history_start()))}</p>'
@@ -2030,7 +2035,8 @@ def prices_page():
         f"Each item has a page at {SITE}items/<name>/ with its market value, lowest price, quantity, sales a day and 7-day change at every house, and a chart of up to 90 days. "
         f"All items, A to Z: {url('en', 'prices/a/')} (and the other letters). "
         f"Each auction house has its own page at {SITE}markets/<house>/ (for example {url('en', house_page_key(m.default))}); "
-        f"price gaps between the faction houses and Blackwater: {url('en', ARB_KEY)}.",
+        f"price gaps between the faction houses and Blackwater: {url('en', ARB_KEY)}."
+        + (f" {score_text()} How it is scored: {url('en', SCORE_KEY)}." if SCORE else ""),
         f"## {MT['how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["how"]),
         MT["attribution"],
     ])
@@ -2084,8 +2090,11 @@ def houses_grid(p):
 
 
 def opportunities_band(p):
-    """The hub's links to the arbitrage page and the profession pages."""
+    """The hub's links to the arbitrage page, the bargain scorecard and the
+    profession pages."""
     cards = [f'<a class="opp" href="{p.href("en", ARB_KEY)}"><h3>{esc(MT["arb_link"])}</h3><p>{esc(MT["arb_link_text"])}</p></a>']
+    if SCORE:
+        cards.append(f'<a class="opp" href="{p.href("en", SCORE_KEY)}"><h3>{esc(MT["sc_h1"])}</h3><p>{esc(MT["sc_link_text"])}</p></a>')
     if PROFESSION_PAGES:
         links = "".join(f'<li><a href="{p.href("en", k)}">{esc(name)}</a></li>' for name, k in sorted(PROFESSION_PAGES.items()))
         cards.append(f'<div class="opp"><h3>{esc(MT["professions_title"])}</h3><p>{esc(MT["professions_sub"])}</p><ul class="prof-links">{links}</ul></div>')
@@ -2108,7 +2117,8 @@ def house_page(key):
     # The lists with something in them (trends need 7 days of data: the note says so).
     kinds = [k for k in ("traded", "listed", "risers", "fallers", "cheap", "vendor", "under") if lists[k]]
     cards = "".join(
-        f'<article class="plist"><h3>{esc(MT["list_" + k])}</h3><p class="hint">{esc(MT["list_" + k + "_sub"])}</p><ol>{list_rows(p, k, lists[k], key)}</ol></article>'
+        f'<article class="plist"><h3>{esc(MT["list_" + k])}</h3><p class="hint">{esc(MT["list_" + k + "_sub"])}</p><ol>{list_rows(p, k, lists[k], key)}</ol>'
+        f'{score_line(p, key) if k == "cheap" else ""}</article>'
         for k in kinds)
     notes = f'<p class="list-note">{esc(MT["note_trends"].format(date=history_start()))}</p>' if trends_pending() else ""
     if not lists["traded"]:
@@ -2145,6 +2155,8 @@ def house_page(key):
         if lists[k]:
             md.append(f"## {MT['list_' + k]}\n\n{MT['list_' + k + '_sub']}\n\n" + "\n".join(
                 f"- [{m.items[i]['name']}]({url('en', 'items/' + m.slugs[i] + '/')}): {list_md(k, a, b, key)}" for i, a, b in lists[k]))
+            if k == "cheap" and score_text(key):
+                md.append(f"{score_text(key).rstrip('.')} ([{MT['sc_method']}]({url('en', SCORE_KEY)})).")
     md += [f"Other houses of {gname}: " + ", ".join(f"[{m.label(x['key'])}]({url('en', house_page_key(x['key']))})" for x in group if x["key"] != key) + ".",
            MT["attribution"]]
     p.md = "\n\n".join(md)
@@ -2206,6 +2218,140 @@ def arbitrage_page():
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
 {market_cfg(p, "arbitrage")}"""
     md += [f"## {MT['arb_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["arb_how"]), MT["attribution"]]
+    p.md = "\n\n".join(md)
+    return p
+
+
+SCORE_KEY = "markets/bargain-scorecard/"
+
+
+def score_day(t, hour=False):
+    """Unix seconds as "22 December 2026" (", 11:00 UTC" with `hour`)."""
+    d = datetime.datetime.fromtimestamp(t, datetime.timezone.utc)
+    return day(d.date().isoformat(), "en") + (d.strftime(", %H:%M UTC") if hour else "")
+
+
+def score_text(where="all"):
+    """The sentence under a "Cheaper than usual" list on the 7-day
+    scorecard (scorecard.headline): `where` "all" for the hub (every house
+    the picker shows), a house for its page, which says the house's own
+    share when it has one and every house's otherwise. "" without a
+    scorecard."""
+    if not SCORE:
+        return ""
+    kind, value = scorecard.headline(SCORE)
+    if kind == "waiting":
+        return MT["sc_line_waiting"].format(date=score_day(value, hour=True))
+    if kind == "none":
+        return MT["sc_line_none"]
+    if kind == "pending":
+        return MT["sc_line_pending"].format(date=score_day(value))
+    line = "sc_line_share"
+    if where != "all":
+        own = scorecard.headline(SCORE, where)
+        if own[0] == "share":
+            kind, value, line = own[0], own[1], "sc_line_house"
+        else:
+            line = "sc_line_all"
+    if kind == "few":
+        return MT["sc_line_few"]
+    _shown, scored, worked = value
+    return MT[line].format(n=scorecard.in_ten(worked, scored), worked=f"{worked:,}", scored=f"{scored:,}")
+
+
+def score_line(p, where="all"):
+    """score_text() with the link to the method, under a list."""
+    text = score_text(where)
+    if not text:
+        return ""
+    return f'<p class="hint score-line">{esc(text.rstrip("."))} (<a href="{p.href("en", SCORE_KEY)}">{esc(MT["sc_method"])}</a>).</p>'
+
+
+def score_periods():
+    """The scorecard's columns: [(days, heading)]. Before a period's days
+    have all been scored it is headed "Since <first results>", and two such
+    periods are the same numbers: only the longest is kept."""
+    since = MT["sc_period_since"].format(date=short_day(datetime.datetime.fromtimestamp(SCORE["first"], datetime.timezone.utc).date().isoformat()))
+    full = [(d, MT["sc_period"].format(days=d)) for d in scorecard.PERIODS if SCORE["now"] - SCORE["first"] >= d * scorecard.DAY]
+    return full + ([(scorecard.PERIODS[-1], since)] if len(full) < len(scorecard.PERIODS) else [])
+
+
+def score_cells(c):
+    sh = scorecard.share(c)
+    share = f"{sh * 100:.0f}%" if sh is not None else f'<span class="dim">{esc(MT["sc_too_few"])}</span>'
+    return f"<td>{c[0]:,}</td><td>{c[1]:,}</td><td>{c[2]:,}</td><td>{share}</td>"
+
+
+def score_md(c):
+    sh = scorecard.share(c)
+    return f"{c[0]:,} shown, {c[1]:,} scored, {c[2]:,} worked" + (f" ({sh * 100:.0f}%)" if sh is not None else f" ({MT['sc_too_few']})")
+
+
+def score_table(first_col, rows, periods):
+    """A table of the scorecard: `rows` [(row heading HTML, where, bucket)]."""
+    groups = "".join(f'<th scope="colgroup" colspan="4">{esc(head)}</th>' for _d, head in periods)
+    cols = "".join(f'<th scope="col">{esc(MT[k])}</th>' for _d in periods for k in ("sc_col_shown", "sc_col_scored", "sc_col_worked", "sc_col_share"))
+    body = "".join(f'<tr><th scope="row">{head}</th>' + "".join(score_cells(scorecard.counts(SCORE, d, where, b)) for d, _h in periods) + "</tr>"
+                   for head, where, b in rows)
+    return (f'<div class="table-wrap"><table class="houses scorecard"><thead><tr><th scope="col" rowspan="2">{esc(first_col)}</th>{groups}</tr>'
+            f"<tr>{cols}</tr></thead><tbody>{body}</tbody></table></div>")
+
+
+def scorecard_page():
+    """/markets/bargain-scorecard/: how many of the bargains the pages show
+    (the "Cheaper than usual" lists) reached their resale price within three
+    days, overall and house by house, over the last 7 and 30 days, and the
+    rule. Before any bargain is scored: the rule and when the first results
+    come, no number."""
+    m, s = MARKET, SCORE
+    p = Page("en", SCORE_KEY, MT["sc_title"], MT["sc_description"], crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["sc_h1"], SCORE_KEY)],
+             nav="prices/", og_name="en-prices.png", lastmod=m.today)
+    kind, value = scorecard.headline(s)
+    if kind == "waiting":
+        big = MT["sc_waiting"].format(date=score_day(value, hour=True), since=score_day(s["since"]))
+    elif kind == "none":
+        big = MT["sc_none"].format(seen=scorecard.MIN_SEEN, window=scorecard.WINDOW)
+    elif kind == "pending":
+        big = MT["sc_pending"].format(first=score_day(s["first"]), date=score_day(value))
+    elif kind == "few":
+        big = MT["sc_few"].format(scored=f"{value[1]:,}", min=scorecard.MIN_SCORED)
+    else:
+        _shown, scored, worked = value
+        big = MT["sc_share"].format(n=scorecard.in_ten(worked, scored), worked=f"{worked:,}", scored=f"{scored:,}", pct=f"{worked / scored * 100:.0f}%")
+    # Before any result, nothing but the rule and the date: no count at all.
+    following = MT["sc_open"].format(n=f'{s["open"]:,}') if s["open"] and s["scored"] else ""
+    md = [f"# {MT['sc_h1']}", MT["sc_lead"], updated_text(), big + (" " + following if following else "")]
+    tables = ""
+    if s["scored"]:
+        periods = score_periods()
+        buckets = [b for b in scorecard.BUCKETS if any(scorecard.counts(s, d, "all", b)[0] for d, _h in periods)]
+        all_rows = [(esc(MT["sc_bucket_all"]), "all", "all")] + [(esc(MT["sc_bucket_" + b]), "all", b) for b in buckets]
+        house_rows = [(house_link(p, h["key"]), h["key"], "all") for h in m.houses if any(scorecard.counts(s, d, h["key"])[0] for d, _h in periods)]
+        split_rows = [(f'{house_link(p, h["key"])} <span class="dim">{esc(MT["sc_bucket_" + b])}</span>', h["key"], b)
+                      for h in m.houses for b in scorecard.BUCKETS if any(scorecard.counts(s, d, h["key"], b)[0] for d, _h in periods)]
+        note = f'<p class="table-note">{esc(MT["sc_table_note"].format(min=scorecard.MIN_SCORED))}</p>'
+        tables = (f'<section class="section tight"><div class="wrap">'
+                  f'<h2 class="lists-title">{esc(MT["sc_all_title"])}</h2>{score_table(MT["sc_col_kind"], all_rows, periods)}'
+                  f'<p class="list-note">{esc(MT["sc_split_note"])}</p>'
+                  f'<h2 class="lists-title">{esc(MT["sc_houses_title"])}</h2>{score_table(MT["sc_col_house"], house_rows, periods)}{note}'
+                  f'<details class="report-house"><summary><h2>{esc(MT["sc_split_title"])}</h2></summary>{score_table(MT["sc_col_house"], split_rows, periods)}</details>'
+                  f"{attribution()}</div></section>")
+        for d, head in periods:
+            md.append(f"## {MT['sc_all_title']}: {head}\n\n" + "\n".join(
+                f"- {MT['sc_bucket_' + b]}: {score_md(scorecard.counts(s, d, 'all', b))}" for b in ["all"] + buckets))
+            md.append(f"## {MT['sc_houses_title']}: {head}\n\n" + "\n".join(
+                f"- {m.label(where)}: {score_md(scorecard.counts(s, d, where))}" for _x, where, _b in house_rows))
+        md += [MT["sc_split_note"], MT["sc_table_note"].format(min=scorecard.MIN_SCORED)]
+    how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["sc_how"])
+    p.body = f"""<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['sc_kicker'])}</p>
+  <h1>{esc(MT['sc_h1'])}</h1><p class="lead">{esc(MT['sc_lead'])}</p>{updated_html()}
+  <p class="score-big">{esc(big)}</p>{f'<p class="hint">{esc(following)}</p>' if following else ""}
+</div></section>
+{tables}
+<section class="section alt"><div class="wrap">{section_head(MT['sc_how_title'])}<div class="trust-grid two">{how}</div></div></section>
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
+{market_cfg(p, "scorecard")}"""
+    md += [f"## {MT['sc_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["sc_how"]), MT["attribution"]]
     p.md = "\n\n".join(md)
     return p
 
@@ -3230,8 +3376,9 @@ def prices_band(p):
 
 
 def market_files():
-    """/prices/search.json (the search's index) and /prices/data.json (the
-    hub's lists for every house)."""
+    """/prices/search.json (the search's index), /prices/data.json (the
+    hub's lists for every house), /prices/slugs.json (the slug registry)
+    and /prices/scorecard.json (the bargain scorecard's numbers)."""
     m = MARKET
     names = {}
     lists = {}
@@ -3250,6 +3397,9 @@ def market_files():
     # The slug registry as published with these pages: if the release ever
     # loses its copy, the next build takes this one (site.yml).
     write("prices/slugs.json", json.dumps(m.registry_doc(), ensure_ascii=False, separators=(",", ":")))
+    # The bargain scorecard's numbers (its page's), the same way.
+    if SCORE:
+        write("prices/scorecard.json", json.dumps(scorecard.summary_json(SCORE), separators=(",", ":")))
 
 
 # ------------------------------------------------------------ files for crawlers
@@ -3342,6 +3492,8 @@ def llms(pages, guides, full):
                 f"its most traded items, risers and fallers, items cheaper than usual and merchant flips.",
                 f"- [{MT['arb_h1']}]({twin('en', ARB_KEY)}): {MT['arb_description']}",
                 f"- [{MT['reports_h1']}]({twin('en', 'reports/')}): {MT['reports_description']} One page a day at {SITE}reports/<YYYY-MM-DD>/."]
+        if SCORE:
+            out.append(f"- [{MT['sc_h1']}]({twin('en', SCORE_KEY)}): {MT['sc_description']}")
         out += [f"- [{MT['prof_h1'].format(profession=name)}]({twin('en', k)})" for name, k in sorted(PROFESSION_PAGES.items())]
         hubs = live_hubs()
         if hubs:
@@ -3589,7 +3741,7 @@ def main():
     if REDIRECT_TO:
         build_redirects(REDIRECT_TO, guides)
         return
-    global MARKET
+    global MARKET, SCORE, SCORE_DOC
     MARKET = market.load(os.environ.get("MARKET_DATA"), os.environ.get("SLUG_REGISTRY"))
     if MARKET:
         # When each flip was first seen standing still (FLIP_MEMORY, kept on
@@ -3597,6 +3749,18 @@ def main():
         MARKET.use_flip_memory(market.read_flip_memory(os.environ.get("FLIP_MEMORY")))
         # And the day's hourly values (the collector's state, optional).
         MARKET.use_flip_samples(market.read_flip_samples(os.path.join(os.environ.get("MARKET_DATA") or "", "state.json.gz")))
+        # The bargain scorecard (SCORECARD, kept on the market-data release
+        # between builds): followed with this hour's collections, at the
+        # data's time. When the record could not be downloaded, the numbers
+        # the site published last (SCORECARD_LIVE, /prices/scorecard.json)
+        # are shown again and nothing is written back.
+        now = scorecard.epoch(MARKET.updated) if MARKET.updated else None
+        live = os.environ.get("SCORECARD_LIVE")
+        if now and live and not os.environ.get("SCORECARD"):
+            SCORE = scorecard.read_summary(live)
+        if now and not SCORE:
+            SCORE_DOC = scorecard.update(scorecard.read(os.environ.get("SCORECARD")), scorecard.from_market(MARKET), now)
+            SCORE = scorecard.summary(SCORE_DOC, now)
     if MARKET:
         # The live guides' entries, checked before any page links to them.
         leveling_prepare()
@@ -3617,7 +3781,8 @@ def main():
         pages.append(prices_page())
         reports_index, reports = report_pages()
         pages.append(reports_index)
-        market_pages = (letter_pages() + reports + [house_page(h["key"]) for h in MARKET.houses] + [arbitrage_page()] + professions
+        market_pages = (letter_pages() + reports + [house_page(h["key"]) for h in MARKET.houses] + [arbitrage_page()]
+                        + ([scorecard_page()] if SCORE else []) + professions
                         + [x for x in live if x.key not in live_main] + [item_page(i) for i in MARKET.published])
     published = release().get("published", "")
     for p in pages + market_pages:
@@ -3658,6 +3823,10 @@ def main():
     flips = os.environ.get("FLIP_MEMORY_OUT") or os.environ.get("FLIP_MEMORY")
     if MARKET and flips:
         market.write_registry(flips, MARKET.flip_memory_doc())
+    score_out = os.environ.get("SCORECARD_OUT") or os.environ.get("SCORECARD")
+    if SCORE_DOC and score_out:
+        scorecard.write(score_out, SCORE_DOC)
+        print(f"bargain scorecard: {SCORE['open']:,} bargains followed, {SCORE['scored']:,} scored, written to {score_out}")
     out = os.environ.get("SLUG_REGISTRY_OUT") or os.environ.get("SLUG_REGISTRY")
     if MARKET and out:
         market.write_registry(out, MARKET.registry_doc())

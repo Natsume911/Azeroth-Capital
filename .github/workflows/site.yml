@@ -45,8 +45,9 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     # The market data lives on a draft release, which only a token that can
-    # write sees; this job downloads from it and puts back only the slug
-    # registry (slugs.json.gz).
+    # write sees; this job downloads from it and puts back only its own
+    # files: the slug registry (slugs.json.gz), the flip memory
+    # (flips.json.gz) and the bargain scorecard (scorecard.json.gz).
     permissions:
       contents: write
     # How old the prices are, for the watchdog job below.
@@ -124,6 +125,26 @@ jobs:
             gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
               --pattern flips.json.gz 2>/dev/null || echo "::notice::No flip memory yet."
             echo "flips=$PWD/market/flips.json.gz" >> "$GITHUB_OUTPUT"
+            # The bargain scorecard's record (site/scorecard.py): the
+            # bargains shown, followed hour by hour for three days. None yet
+            # on the release: the record starts with this build. On the
+            # release but not downloaded (or the release's files not read):
+            # this build shows the numbers the site published last
+            # (/prices/scorecard.json) and puts nothing back, so a failed
+            # download never wipes the 30 days kept.
+            if gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+                 --pattern scorecard.json.gz 2>/dev/null && [ -s market/scorecard.json.gz ]; then
+              echo "scorecard=$PWD/market/scorecard.json.gz" >> "$GITHUB_OUTPUT"
+            elif gh release view market-data --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > assets.txt 2>/dev/null \
+                 && ! grep -qx scorecard.json.gz assets.txt; then
+              echo "::notice::No bargain scorecard yet: it starts with this build."
+              echo "scorecard=$PWD/market/scorecard.json.gz" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::The bargain scorecard could not be downloaded: this build shows the numbers last published and does not update it."
+              if curl -fsS --max-time 60 -o market/scorecard-live.json "${SITE_URL}prices/scorecard.json"; then
+                echo "scorecard_live=$PWD/market/scorecard-live.json" >> "$GITHUB_OUTPUT"
+              fi
+            fi
             ls -la market
           elif curl -fsS --max-time 20 -o /dev/null "${SITE_URL}sitemap-items.xml"; then
             echo "::error::The market data could not be downloaded: the site is not published without its price pages."
@@ -150,6 +171,10 @@ jobs:
           SLUG_REGISTRY: ${{ steps.market.outputs.registry }}
           # The same for the memory of the flips standing still.
           FLIP_MEMORY: ${{ steps.market.outputs.flips }}
+          # And for the bargain scorecard's record; without it, the numbers
+          # last published (SCORECARD_LIVE), and nothing is written back.
+          SCORECARD: ${{ steps.market.outputs.scorecard }}
+          SCORECARD_LIVE: ${{ steps.market.outputs.scorecard_live }}
           SITE_DIST: site/dist
           # Optional repository variables: the ownership codes of Google
           # Search Console and Bing Webmaster Tools.
@@ -163,6 +188,7 @@ jobs:
           python3 site/tests/test_slugs.py
           python3 site/tests/test_flips.py
           python3 site/tests/test_freshness.py
+          python3 site/tests/test_scorecard.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
           # The daily report's Discord post on the same data (printed, not sent).
@@ -233,6 +259,13 @@ jobs:
           FLIPS: ${{ steps.market.outputs.flips }}
         run: |
           if [ -s "$FLIPS" ]; then gh release upload market-data "$FLIPS" --repo "$GITHUB_REPOSITORY" --clobber; fi
+      - name: Bargain scorecard back to the release
+        if: steps.market.outputs.scorecard != '' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCORECARD: ${{ steps.market.outputs.scorecard }}
+        run: |
+          if [ -s "$SCORECARD" ]; then gh release upload market-data "$SCORECARD" --repo "$GITHUB_REPOSITORY" --clobber; fi
 
   # The hourly collection's watchdog. market.yml keeps itself going (each
   # run starts the next), but a run cancelled or a start that fails stops

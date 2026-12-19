@@ -11,7 +11,9 @@ name: Market data
 # The release is a draft: drafts trigger no release event, are not public
 # and do not appear as the latest release. After a successful run the
 # website is rebuilt with the new prices (site.yml); the website keeps its
-# own file there too, slugs.json.gz, the item pages' addresses.
+# own files there too: slugs.json.gz (the item pages' addresses),
+# flips.json.gz (the flips standing still) and scorecard.json.gz (the
+# bargains shown, scored after three days).
 on:
   schedule:
     - cron: "23 * * * *"

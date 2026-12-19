@@ -27,6 +27,7 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 | `/prices/` | (with `MARKET_DATA`, English) the price hub: search, the house picker, each house's lists (most traded, risers, fallers, cheaper than usual, worth more at auction than at a merchant, below what a merchant pays), how prices are worked out |
 | `/prices/<letter>/` | (with `MARKET_DATA`) every item listed in the last 30 days, A to Z, with its market value on the default house |
 | `/items/<slug>/` | (with `MARKET_DATA`) one page per item listed in the last 30 days: summary, market value chart, at-a-glance numbers, merchant or auction, the Blackwater spread, every house in a table, related items |
+| `/markets/bargain-scorecard/` | (with `MARKET_DATA`) how many of the bargains shown (the "Cheaper than usual" lists) reached their resale price within three days, overall and house by house, over the last 7 and 30 days, and the rule; see "Bargain scorecard" below |
 | `/404.html` | the page for any missing address, both languages |
 
 ## Where things live
@@ -60,6 +61,8 @@ The build writes, besides the pages:
 | `REDIRECT_TO` | builds only small pages that send every old address (`addon.html`, `bait-listings.html`, `privacy.html`, the new folders) to the same page at that address: for the old GitHub Pages site |
 | `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION` | ownership codes of Google Search Console and Bing Webmaster Tools, put in every page |
 | `MARKET_DATA` | a folder with the hourly collector's `index.json.gz`, `current.json.gz` and `history.json.gz`: builds the price pages. Without it there are none (and the build fails if the folder is given but a file is missing or does not parse). Optional in the same folder: `relations.json.gz` (recipes, sources) and the live guides `leveling.json.gz`, `dungeons.json.gz`, `farming.json.gz` |
+| `SLUG_REGISTRY`, `FLIP_MEMORY`, `SCORECARD` | the files the build keeps on the `market-data` release: the item addresses, the flips standing still, the bargain scorecard's record. Each is read when it exists and written back (to `…_OUT` when set) |
+| `SCORECARD_LIVE` | without `SCORECARD`: a copy of the published `/prices/scorecard.json`, whose numbers the scorecard shows again (nothing written back) |
 
 ## Price pages
 
@@ -76,6 +79,14 @@ MARKET_DATA=site/tests/fixtures/market python3 site/build.py && python3 site/che
 The price pages share one share image, `assets/og/en-prices.png` (`node site/og.js en-prices`).
 
 While a house has fewer than two days of history, an item page shows the item's market value now at every house that lists it (a bar a house, by region, the cheapest and the dearest named) in place of an empty chart, and the 7-day change and the median say from which day they exist. With a chart, the bars go under it when the page stays within 40 KB.
+
+## Bargain scorecard
+
+`scorecard.py` keeps the record of every bargain the pages show (each house's "Cheaper than usual" list) in `scorecard.json.gz` on the `market-data` release, follows each one with the hourly collections the builds read, and scores it after 72 hours: it **worked** when its lowest price stood at or above the 30-day median it was shown against in an hour seen and the units sold over those hours (from the published sales a day) cover a quarter of a day's sales; it is **not scored** with gaps in the data. The page `/markets/bargain-scorecard/` gives the counts over 7 and 30 days, overall, by sales a day and house by house, and one line under each "Cheaper than usual" list says the 7-day share; before 7 days of results, and before any, they say when instead of a number. The numbers are published as `/prices/scorecard.json`. The format and the rule in full: docs/MARKET-DATA.md.
+
+```bash
+python3 site/tests/test_scorecard.py   # the scoring, the counts, the file, and the pages with and without results
+```
 
 ## How old the prices are
 
