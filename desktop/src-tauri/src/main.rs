@@ -180,6 +180,14 @@ struct Launch {
 /// the notification area: everything after the launch check.
 fn open_app(handle: &AppHandle, data: PathBuf, check: Option<LaunchCheckInfo>, launch: Launch) -> tauri::Result<()> {
     let demo = launch.demo;
+    // Data a newer version left (the way back did not set it back): the
+    // copy this version reads is offered before anything opens.
+    if !demo {
+        if let Some(offer) = capital_desktop::newer_data_offer(&data) {
+            ask_about_newer_data(handle, offer, data, check, launch);
+            return Ok(());
+        }
+    }
     let addon = handle.path().resource_dir().ok().map(|d| d.join("Addon").join("AzerothCapital")).filter(|p| p.join("AzerothCapital.toc").is_file());
     let host = Arc::new(TauriHost { app: handle.clone(), data, addon });
     let retired = !demo && retire_companion();
@@ -255,6 +263,32 @@ fn open_app(handle: &AppHandle, data: PathBuf, check: Option<LaunchCheckInfo>, l
         })
         .build(handle)?;
     Ok(())
+}
+
+/// The data is from a newer version: put back the newest copy this
+/// version reads (the data as it is stays in a copy) and open, or quit.
+fn ask_about_newer_data(handle: &AppHandle, offer: capital_desktop::NewerDataOffer, data: PathBuf, check: Option<LaunchCheckInfo>, launch: Launch) {
+    let h = handle.clone();
+    let dialog = handle.dialog().message(offer.message).title(offer.title).kind(MessageDialogKind::Warning);
+    let Some(copy) = offer.copy else {
+        dialog.buttons(MessageDialogButtons::OkCustom(offer.quit)).show(move |_| h.exit(1));
+        return;
+    };
+    dialog.buttons(MessageDialogButtons::OkCancelCustom(offer.put_back, offer.quit)).show(move |put_back| {
+        if !put_back {
+            h.exit(1);
+            return;
+        }
+        match capital_desktop::put_back_readable_copy(&data, &copy) {
+            Ok(()) => {
+                let _ = open_app(&h, data, check, launch);
+            }
+            Err(message) => {
+                let exit = h.clone();
+                h.dialog().message(message).title("Azeroth Capital").kind(MessageDialogKind::Error).show(move |_| exit.exit(1));
+            }
+        }
+    });
 }
 
 /// Two launches in a row of this version did not finish starting (see

@@ -1592,6 +1592,15 @@ export interface LaunchCheckInfo {
   data_put_back: boolean;
 }
 
+/** Data newer than this version reads (`newer_data`). */
+export interface NewerDataInfo {
+  /** The data's schema, and the newest this version reads. */
+  schema: number;
+  supported: number;
+  /** The newest copy this version reads, to put in place (None: none is left). */
+  copy: BackupEntryInfo | null;
+}
+
 /** What going back to the previous version does. */
 export interface RollbackInfo {
   previous: string;

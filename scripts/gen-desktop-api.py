@@ -56,6 +56,8 @@ HIDDEN = {
     "prepare_rollback",
     "launch_check",
     "go_back_without_engine",
+    "newer_data",
+    "put_back_readable_copy",
     # The diagnostics take the secrets the app holds; a restore reloads
     # the app's state.
     "diagnostics_report",

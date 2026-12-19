@@ -121,27 +121,33 @@ final class AppModel: ObservableObject {
 
     // ------------------------------------------------------------ startup
 
-    /// `anyway`: started after the launch offer was turned down.
-    func start(anyway: Bool = false) {
-        // Not again while the launch offer waits or going back runs (the
-        // window's task runs again when the window is reopened).
-        guard client == nil, launchOffer == nil, !updating else { return }
+    /// This launch is noted first thing, before any page is drawn or the
+    /// data opened: an update that did not finish starting twice in a row
+    /// is offered the way back (the alert of RootView) before anything
+    /// opens.
+    init() {
+        guard !UserDefaults.standard.bool(forKey: "AzerothCapitalDemo") else { return }
+        launch = try? launchCheck(databasePath: Self.databaseURL(demo: false).path, version: AppInfo.version)
+        if let l = launch, l.offer, l.previous != nil {
+            launchOffer = l
+        }
+    }
+
+    func start() {
+        // Not while the launch offer waits or going back runs (the window's
+        // task runs again when the window is reopened).
+        guard client == nil, launchOffer == nil, newerData == nil, !updating else { return }
         // Launch options for demos and screenshots (passed as
         // `-AzerothCapitalDemo YES -AzerothCapitalPage market
         // -AzerothCapitalItem 900004`): start straight into the fictional
         // demo market on the given page.
         let defaults = UserDefaults.standard
         let demoLaunch = defaults.bool(forKey: "AzerothCapitalDemo")
-        // This launch is noted before the data is opened: an update that
-        // did not finish starting twice in a row is offered the way back
-        // here, before anything opens.
-        if !demoLaunch && !anyway && !launchNoted {
-            launchNoted = true
-            launch = try? launchCheck(databasePath: Self.databaseURL(demo: false).path, version: AppInfo.version)
-            if let l = launch, l.offer, l.previous != nil {
-                launchOffer = l
-                return
-            }
+        // Data a newer version left (the way back did not set it back): the
+        // copy this version reads is offered before it opens.
+        if !demoLaunch, let newer = (try? CapitalCore.newerData(databasePath: Self.databaseURL(demo: false).path)) ?? nil {
+            newerData = newer
+            return
         }
         do {
             client = try EngineClient(databaseURL: Self.databaseURL(demo: false))
@@ -640,7 +646,9 @@ final class AppModel: ObservableObject {
     /// What this launch found before the data was opened (the engine's
     /// rollback module).
     private var launch: LaunchCheckInfo?
-    private var launchNoted = false
+    /// Asked before the data opens: a newer version left it, and this one
+    /// cannot read it.
+    @Published var newerData: NewerDataInfo?
     /// Asked before anything opens: two launches in a row of this version
     /// did not finish starting.
     @Published var launchOffer: LaunchCheckInfo?
@@ -674,7 +682,20 @@ final class AppModel: ObservableObject {
     /// The launch offer turned down: the app opens as usual.
     func startAnyway() {
         launchOffer = nil
-        start(anyway: true)
+        start()
+    }
+
+    /// Puts back the newest copy this version reads in place of data a
+    /// newer version left (the data as it is stays in a copy), then opens.
+    func putBackReadableCopy() {
+        guard let copy = newerData?.copy else { return }
+        newerData = nil
+        do {
+            _ = try CapitalCore.putBackReadableCopy(databasePath: Self.databaseURL(demo: false).path, name: copy.name)
+            start()
+        } catch {
+            errorMessage = readableError(error)
+        }
     }
 
     /// Going back from the launch offer, the data not open yet: the
@@ -695,7 +716,7 @@ final class AppModel: ObservableObject {
         } catch {
             updating = false
             let reason = readableError(error)
-            start(anyway: true)
+            start()
             errorMessage = Lf("Ritorno alla versione precedente non riuscito: {error}", "Going back to the previous version failed: {error}", ["error": reason])
         }
     }

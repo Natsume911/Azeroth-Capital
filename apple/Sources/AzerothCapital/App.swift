@@ -147,6 +147,26 @@ struct RootView: View {
                     "Version {current} did not finish starting the last two times. You can go back to {previous}, the one before the update: your data stays (if {current} updated it, it goes back to the copy taken before the update and the data now stays in a copy of its own).",
                     ["current": AppInfo.version, "previous": offer.previous ?? ""]))
         }
+        // A newer version left the data (the way back did not set it back):
+        // the newest copy this version reads is offered before it opens.
+        .alert(L("I tuoi dati sono di una versione più recente", "Your data is from a newer version"),
+               isPresented: Binding(get: { model.newerData != nil }, set: { if !$0 { model.newerData = nil } }),
+               presenting: model.newerData) { newer in
+            if newer.copy != nil {
+                Button(L("Rimetti la copia", "Put back the copy")) { model.putBackReadableCopy() }
+            }
+            Button(L("Esci", "Quit"), role: .cancel) { NSApp.terminate(nil) }
+        } message: { newer in
+            if let copy = newer.copy {
+                Text(Lf("La versione {version} non sa leggere i tuoi dati come li ha lasciati una versione più recente di Azeroth Capital. Rimettere la copia del {date}, che questa versione sa leggere? I dati di adesso restano in una copia a parte, che la versione più recente può ripristinare.",
+                        "Version {version} cannot read your data as a newer version of Azeroth Capital left it. Put back the copy of {date}, which this version reads? Your data as it is now stays in a copy of its own, which the newer version can restore.",
+                        ["version": AppInfo.version, "date": Fmt.date(copy.at)]))
+            } else {
+                Text(Lf("La versione {version} non sa leggere i tuoi dati come li ha lasciati una versione più recente di Azeroth Capital, e non resta una copia che sappia leggere. Installa di nuovo la versione più recente: azerothcapital.com/download",
+                        "Version {version} cannot read your data as a newer version of Azeroth Capital left it, and no copy it can read is left. Install the newer version again: azerothcapital.com/download",
+                        ["version": AppInfo.version]))
+            }
+        }
         .onAppear(perform: applyWindowFrameArgument)
     }
 

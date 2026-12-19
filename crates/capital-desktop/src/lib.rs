@@ -18,5 +18,5 @@ pub mod app;
 mod generated;
 
 pub use api::ApiError;
-pub use app::{go_back_at_launch, launch_check, launch_offer, AppState, Desktop, Host, LaunchOffer};
+pub use app::{go_back_at_launch, launch_check, launch_offer, newer_data_offer, put_back_readable_copy, AppState, Desktop, Host, LaunchOffer, NewerDataOffer};
 pub use capital_ffi as engine;

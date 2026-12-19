@@ -13,6 +13,12 @@ mod schema;
 
 pub use backup::{backup_dir, list as backups_of, peek_schema, restore_file, BackupInfo, BackupKind, BACKUPS_KEPT, BACKUP_DIR};
 
+/// The schema version this build writes: an older app reads only up to its
+/// own.
+pub fn schema_supported() -> i64 {
+    schema::MIGRATIONS.len() as i64
+}
+
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 

@@ -214,6 +214,57 @@ pub fn go_back_at_launch(data_dir: &Path, installer: &str) -> Result<PathBuf, St
     })
 }
 
+/// Asked before the data opens when a newer version left it (the way back
+/// did not set it back): put back the newest copy this version reads, or
+/// quit. In the system's language.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewerDataOffer {
+    pub title: String,
+    pub message: String,
+    /// The copy to put back and its button (None: no copy this version
+    /// reads is left; the message says what to do).
+    pub copy: Option<String>,
+    pub put_back: String,
+    pub quit: String,
+}
+
+pub fn newer_data_offer(data_dir: &Path) -> Option<NewerDataOffer> {
+    let n = capital_ffi::newer_data(database(data_dir).to_string_lossy().into_owned()).ok()??;
+    let lang = capital_ffi::i18n::system_language();
+    let version = env!("CARGO_PKG_VERSION");
+    let message = match &n.copy {
+        Some(c) => {
+            let (y, m, d) = civil(c.at.div_euclid(86_400));
+            let date = format!("{y:04}-{m:02}-{d:02}");
+            capital_ffi::i18n::text_with(
+                lang,
+                "La versione {version} non sa leggere i tuoi dati come li ha lasciati una versione più recente di Azeroth Capital. Rimettere la copia del {date}, che questa versione sa leggere? I dati di adesso restano in una copia a parte, che la versione più recente può ripristinare.",
+                "Version {version} cannot read your data as a newer version of Azeroth Capital left it. Put back the copy of {date}, which this version reads? Your data as it is now stays in a copy of its own, which the newer version can restore.",
+                &[("version", &version), ("date", &date)],
+            )
+        }
+        None => capital_ffi::i18n::text_with(
+            lang,
+            "La versione {version} non sa leggere i tuoi dati come li ha lasciati una versione più recente di Azeroth Capital, e non resta una copia che sappia leggere. Installa di nuovo la versione più recente: azerothcapital.com/download",
+            "Version {version} cannot read your data as a newer version of Azeroth Capital left it, and no copy it can read is left. Install the newer version again: azerothcapital.com/download",
+            &[("version", &version)],
+        ),
+    };
+    Some(NewerDataOffer {
+        title: capital_ffi::i18n::text(lang, "I tuoi dati sono di una versione più recente", "Your data is from a newer version"),
+        message,
+        copy: n.copy.map(|c| c.name),
+        put_back: capital_ffi::i18n::text(lang, "Rimetti la copia", "Put back the copy"),
+        quit: capital_ffi::i18n::text(lang, "Esci", "Quit"),
+    })
+}
+
+/// Puts back the copy of [`NewerDataOffer`]; what went wrong in the
+/// system's language.
+pub fn put_back_readable_copy(data_dir: &Path, name: &str) -> Result<(), String> {
+    capital_ffi::put_back_readable_copy(database(data_dir).to_string_lossy().into_owned(), name.to_string()).map(|_| ()).map_err(|e| e.to_string())
+}
+
 impl Desktop {
     /// Opens the database in the host's data folder. The work starts with
     /// [`Desktop::start`].

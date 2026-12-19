@@ -348,6 +348,42 @@ fn go_back_with(
     Ok(package)
 }
 
+/// Data newer than this version reads: a newer version left it (going back
+/// by hand, or with the Terminal script, sets the data back on no side).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewerData {
+    pub schema: i64,
+    pub supported: i64,
+    /// The newest copy this version reads (normally the one taken before
+    /// the newer version updated the data), to put in place; None when no
+    /// copy it can read is left.
+    pub copy: Option<BackupInfo>,
+}
+
+/// Whether the data at `db` is newer than this version reads, checked
+/// before opening it (opening would refuse it).
+pub fn newer_data(db: &Path) -> Result<Option<NewerData>> {
+    let supported = capital_store::schema_supported();
+    let Some(schema) = capital_store::peek_schema(db)? else { return Ok(None) };
+    if schema <= supported {
+        return Ok(None);
+    }
+    let copy = capital_store::backups_of(db).into_iter().filter(|c| c.schema <= supported).max_by_key(|c| c.at);
+    Ok(Some(NewerData { schema, supported, copy }))
+}
+
+/// Puts the copy `name` in place of data this version cannot read (see
+/// [`newer_data`]); the data as it was is kept in a copy of its own (the
+/// newer version can restore it). Refused for a copy this version cannot
+/// read either.
+pub fn put_back_readable_copy(db: &Path, name: &str, now: Timestamp) -> Result<BackupInfo> {
+    let copy = capital_store::backups_of(db).into_iter().find(|c| c.name == name).ok_or_else(|| EngineError::Invalid(format!("no copy named {name}")))?;
+    if copy.schema > capital_store::schema_supported() {
+        return Err(EngineError::Invalid(format!("the copy {name} is newer than this version reads")));
+    }
+    Ok(capital_store::restore_file(db, name, now)?)
+}
+
 impl Engine {
     /// The database file, when not in memory.
     fn db_path(&self) -> Option<PathBuf> {
@@ -621,6 +657,42 @@ mod tests {
         assert!(kept.exists());
         launch(&db, "0.15.2", T0 + 200).unwrap();
         assert!(!kept.exists());
+    }
+
+    #[test]
+    fn data_left_by_a_newer_version_is_offered_its_copy_from_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("capital.sqlite");
+        assert_eq!(newer_data(&db).unwrap(), None, "no data yet");
+        {
+            let s = Store::open(&db).unwrap();
+            s.set_setting("market", "eu/normal/horde").unwrap();
+            s.backup(BackupKind::Daily, T0).unwrap();
+        }
+        assert_eq!(newer_data(&db).unwrap(), None, "this version's own data");
+        // A newer version updated the data (one migration more).
+        let supported = capital_store::schema_supported();
+        {
+            let conn = capital_store::rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch("CREATE TABLE from_the_future (x INTEGER);").unwrap();
+            conn.pragma_update(None, "user_version", supported + 1).unwrap();
+        }
+        assert!(Store::open(&db).is_err(), "opening refuses it");
+        let n = newer_data(&db).unwrap().expect("newer");
+        assert_eq!((n.schema, n.supported), (supported + 1, supported));
+        let copy = n.copy.expect("the copy from before");
+        let before = put_back_readable_copy(&db, &copy.name, T0 + 10).unwrap();
+        assert_eq!(before.schema, supported + 1, "the newer data stays in a copy");
+        assert!(put_back_readable_copy(&db, &before.name, T0 + 20).is_err(), "a copy this version cannot read is never put back");
+        let s = Store::open(&db).unwrap();
+        assert_eq!(s.setting("market").unwrap().as_deref(), Some("eu/normal/horde"));
+        drop(s);
+        // With no copy it reads: said, nothing to offer.
+        capital_store::restore_file(&db, &before.name, T0 + 30).unwrap();
+        for c in capital_store::backups_of(&db).into_iter().filter(|c| c.schema <= supported) {
+            std::fs::remove_file(c.path).unwrap();
+        }
+        assert_eq!(newer_data(&db).unwrap().map(|n| n.copy), Some(None));
     }
 
     #[test]

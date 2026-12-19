@@ -149,6 +149,21 @@ pub fn go_back_without_engine(database_path: String, version: String, file_name:
     Ok(capital_engine::rollback::go_back(Path::new(&database_path), &version, &file_name, &http, now())?.to_string_lossy().into_owned())
 }
 
+/// Data newer than this version reads (a newer version left it, and the
+/// way back did not set it back): checked before opening it, with the
+/// newest copy this version reads to put in place. `None`: the data opens.
+#[uniffi::export]
+pub fn newer_data(database_path: String) -> Result<Option<NewerDataInfo>> {
+    Ok(capital_engine::rollback::newer_data(Path::new(&database_path))?.map(Into::into))
+}
+
+/// Puts the copy `name` (from `newer_data`) in place of data this version
+/// cannot read; the data as it was stays in a copy of its own (returned).
+#[uniffi::export]
+pub fn put_back_readable_copy(database_path: String, name: String) -> Result<BackupEntryInfo> {
+    Ok(capital_engine::rollback::put_back_readable_copy(Path::new(&database_path), &name, now())?.into())
+}
+
 /// The `_forever_` folder at its usual location, if present.
 #[uniffi::export]
 pub fn detect_wow_install() -> Option<String> {

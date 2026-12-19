@@ -3104,6 +3104,23 @@ impl From<engine::rollback::LaunchCheck> for LaunchCheckInfo {
     }
 }
 
+/// Data newer than this version reads (`newer_data`).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct NewerDataInfo {
+    /// The data's schema, and the newest this version reads.
+    pub schema: i64,
+    pub supported: i64,
+    /// The newest copy this version reads, to put in place (None: none is
+    /// left).
+    pub copy: Option<BackupEntryInfo>,
+}
+
+impl From<engine::rollback::NewerData> for NewerDataInfo {
+    fn from(n: engine::rollback::NewerData) -> Self {
+        NewerDataInfo { schema: n.schema, supported: n.supported, copy: n.copy.map(Into::into) }
+    }
+}
+
 /// What going back to the previous version does.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct RollbackInfo {
