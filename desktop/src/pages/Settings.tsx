@@ -10,7 +10,7 @@ import "./Settings.css";
 import { useEffect, useState } from "preact/hooks";
 import { CircleCheck, Copy, ExternalLink, FolderOpen, Lock, OctagonX } from "lucide-preact";
 import { call } from "../bridge";
-import { L, lang, languageChoices } from "../i18n";
+import { L, lang, languageChoices, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type AppState } from "../store";
 import { engine, type AddonDiagnosticsInfo, type AppSettings, type BackupEntryInfo, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type LivesHorizonInfo, type MarketId, type UpdateInfo } from "../generated/engine";
@@ -101,8 +101,8 @@ function addonState(app: AppState, d: AddonDiagnosticsInfo | null): { tone: Tone
   switch (app.addon_status) {
     case "current": {
       const failed = d ? d.total - d.passed : 0;
-      if (d && failed > 0) return { tone: "warn", text: L(`${failed} controlli falliti`, `${failed} checks failed`) };
-      if (d && d.errors.length > 0) return { tone: "warn", text: L(`${d.errors.length} errori`, `${d.errors.length} errors`) };
+      if (d && failed > 0) return { tone: "warn", text: Lf("{failed} controlli falliti", "{failed} checks failed", { failed }) };
+      if (d && d.errors.length > 0) return { tone: "warn", text: Lf("{errors} errori", "{errors} errors", { errors: d.errors.length }) };
       return { tone: "ok", text: L("Aggiornato", "Up to date") };
     }
     case "outdated":
@@ -140,7 +140,7 @@ function StatusStrip(p: { app: AppState; dashboard: Dashboard | undefined; diagn
     ? { tone: "err", text: L("Cartella non scelta", "No folder chosen") }
     : app.last_game_sync === null
       ? { tone: "warn", text: L("In attesa di /reload", "Waiting for /reload") }
-      : { tone: "ok", text: L(`Letto ${Fmt.age(app.last_game_sync)}`, `Read ${Fmt.age(app.last_game_sync)}`) };
+      : { tone: "ok", text: Lf("Letto {age}", "Read {age}", { age: Fmt.age(app.last_game_sync) }) };
 
   const addon = addonState(app, p.diagnostics);
 
@@ -150,7 +150,7 @@ function StatusStrip(p: { app: AppState; dashboard: Dashboard | undefined; diagn
       ? { tone: "off", text: L("Non configurato", "Not set up") }
       : p.linked === null
         ? { tone: "off", text: L("Chiavi salvate", "Keys saved") }
-        : { tone: "ok", text: L(`Collegato · ${Fmt.age(p.linked)}`, `Linked · ${Fmt.age(p.linked)}`) };
+        : { tone: "ok", text: Lf("Collegato · {age}", "Linked · {age}", { age: Fmt.age(p.linked) }) };
 
   const items: { key: string; tone: Tone | null; text: string; tab: Tab }[] = [
     { key: L("Prezzi", "Prices"), ...prices, tab: "dati" },
@@ -297,7 +297,7 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
   const selfTone: Tone = !hasReport ? "off" : failed > 0 || errors > 0 ? "warn" : "ok";
   const selfText = !hasReport
     ? L("In attesa", "Waiting")
-    : L(`${d!.passed} su ${d!.total}`, `${d!.passed} of ${d!.total}`) + (errors > 0 ? L(` · ${errors} errori`, ` · ${errors} errors`) : "");
+    : Lf("{passed} su {total}", "{passed} of {total}", { passed: d!.passed, total: d!.total }) + (errors > 0 ? Lf(" · {errors} errori", " · {errors} errors", { errors }) : "");
   const earlier = hasReport && !!app.addon_build && d!.addon_build !== app.addon_build;
   const versionLine = `${app.app_version} (build ${app.build})${app.commit ? ` · ${app.commit}` : ""}`;
 
@@ -339,10 +339,7 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
             helperTone="caution"
             helperTitle={
               earlier
-                ? L(
-                    `Rapporto di un addon precedente (questa app porta il ${app.addon_build}): in gioco /reload, o chiudi e riapri il gioco se l'avviso in alto lo chiede.`,
-                    `Report from an earlier addon (this app ships ${app.addon_build}): /reload in game, or restart the game if the banner above says so.`,
-                  )
+                ? Lf("Rapporto di un addon precedente (questa app porta il {addon_build}): in gioco /reload, o chiudi e riapri il gioco se l'avviso in alto lo chiede.", "Report from an earlier addon (this app ships {addon_build}): /reload in game, or restart the game if the banner above says so.", { addon_build: String(app.addon_build) })
                 : undefined
             }
             below={details && hasReport ? <AddonHealth d={d!} built={app.addon_build} versionLine={versionLine} /> : undefined}
@@ -396,7 +393,7 @@ function AddonHealth(p: { d: AddonDiagnosticsInfo; built: string | null; version
   };
   return (
     <div class="well set-checks">
-      <div class="caption">{L(`Autodiagnosi ${Fmt.age(d.selftest_at)}, addon ${d.addon_build ?? "?"}.`, `Self-test ${Fmt.age(d.selftest_at)}, addon ${d.addon_build ?? "?"}.`)}</div>
+      <div class="caption">{Lf("Autodiagnosi {age}, addon {build}.", "Self-test {age}, addon {build}.", { age: Fmt.age(d.selftest_at), build: d.addon_build ?? "?" })}</div>
       {d.checks.map((c, i) => (
         <div key={i} class="row" style={{ color: "var(--text)" }}>
           {c.ok ? <CircleCheck size={14} class="tone-ok" /> : <OctagonX size={14} class="tone-err" />}
@@ -417,7 +414,7 @@ function AddonHealth(p: { d: AddonDiagnosticsInfo; built: string | null; version
       {d.perf_lines.length > 0 && (
         <>
           <div class="caption" style={{ marginTop: "6px" }}>
-            {L(`Prestazioni dell'addon (/ac perf, ${Fmt.age(d.perf_at)}):`, `Addon performance (/ac perf, ${Fmt.age(d.perf_at)}):`)}
+            {Lf("Prestazioni dell'addon (/ac perf, {age}):", "Addon performance (/ac perf, {age}):", { age: Fmt.age(d.perf_at) })}
           </div>
           {d.perf_lines.map((l, i) => (
             <code key={i} class="caption selectable">
@@ -501,11 +498,8 @@ function StrategyTab(p: { s: AppSettings }) {
     ? limit === null
       ? undefined
       : limitMeasured
-        ? L(`${chosen}: circa ${Fmt.int(Math.round(limit))} minuti, misurati.`, `${chosen}: about ${Fmt.int(Math.round(limit))} minutes, measured.`)
-        : L(
-            `${chosen}: circa ${Fmt.int(Math.round(limit))} minuti, una stima finché l'addon non misura le tue sessioni.`,
-            `${chosen}: about ${Fmt.int(Math.round(limit))} minutes, an estimate until the addon measures your sessions.`,
-          )
+        ? Lf("{choice}: circa {n} minuti, misurati.", "{choice}: about {n} minutes, measured.", { choice: chosen, n: Fmt.int(Math.round(limit)) })
+        : Lf("{choice}: circa {n} minuti, una stima finché l'addon non misura le tue sessioni.", "{choice}: about {n} minutes, an estimate until the addon measures your sessions.", { choice: chosen, n: Fmt.int(Math.round(limit)) })
     : undefined;
   const [advanced, setAdvanced] = useState(() => localStorage.getItem("settingsAdvanced") === "true");
   const toggleAdvanced = (open: boolean) => {
@@ -694,8 +688,8 @@ function useCheck(): Check | null {
 
 /** `Tra 1 giorno`, `Tra 3 giorni` (or hours, for an hourly check). */
 function horizonName(steps: number, stepSecs: number): string {
-  if (stepSecs >= 86_400) return steps === 1 ? L("Tra 1 giorno", "In 1 day") : L(`Tra ${steps} giorni`, `In ${steps} days`);
-  return steps === 1 ? L("Tra 1 ora", "In 1 hour") : L(`Tra ${steps} ore`, `In ${steps} hours`);
+  if (stepSecs >= 86_400) return steps === 1 ? L("Tra 1 giorno", "In 1 day") : Lf("Tra {steps} giorni", "In {steps} days", { steps });
+  return steps === 1 ? L("Tra 1 ora", "In 1 hour") : Lf("Tra {steps} ore", "In {steps} hours", { steps });
 }
 
 /** The forecast's error against "the price stays", in words: `12 % più preciso di "il prezzo resta"`. */
@@ -703,7 +697,7 @@ function againstStill(ratio: number): string {
   const pct = Math.round(Math.abs(1 - ratio) * 100);
   if (pct === 0) return L("preciso come “il prezzo resta”", "as accurate as “the price stays”");
   const n = Fmt.percent(pct, false, 0);
-  return ratio < 1 ? L(`${n} più preciso di “il prezzo resta”`, `${n} more accurate than “the price stays”`) : L(`${n} meno preciso di “il prezzo resta”`, `${n} less accurate than “the price stays”`);
+  return ratio < 1 ? Lf("{n} più preciso di “il prezzo resta”", "{n} more accurate than “the price stays”", { n }) : Lf("{n} meno preciso di “il prezzo resta”", "{n} less accurate than “the price stays”", { n });
 }
 
 /** Per horizon: the forecast against "the price stays", the 80 % band's hold, the forecasts counted. */
@@ -718,10 +712,7 @@ function CheckTable(p: { r: BacktestReport }) {
             const v = h.forecast_vs_naive;
             const ci =
               h.forecast_vs_naive_low !== null && h.forecast_vs_naive_high !== null
-                ? L(
-                    `Intervallo al 95%, ricampionando gli oggetti: da ${Fmt.percent((1 - h.forecast_vs_naive_high) * 100, true, 0)} a ${Fmt.percent((1 - h.forecast_vs_naive_low) * 100, true, 0)} di precisione.`,
-                    `95% interval, resampling the items: ${Fmt.percent((1 - h.forecast_vs_naive_high) * 100, true, 0)} to ${Fmt.percent((1 - h.forecast_vs_naive_low) * 100, true, 0)} accuracy.`,
-                  )
+                ? Lf("Intervallo al 95%, ricampionando gli oggetti: da {low} a {high} di precisione.", "95% interval, resampling the items: {low} to {high} accuracy.", { low: Fmt.percent((1 - h.forecast_vs_naive_high) * 100, true, 0), high: Fmt.percent((1 - h.forecast_vs_naive_low) * 100, true, 0) })
                 : undefined;
             return (
               <tr key={h.horizon}>
@@ -729,8 +720,8 @@ function CheckTable(p: { r: BacktestReport }) {
                 <td title={ci} style={{ color: v === null ? undefined : v < 1 ? "var(--profit)" : v > 1 ? "var(--loss)" : undefined }}>
                   {v === null ? "—" : againstStill(v)}
                 </td>
-                <td>{L(`dentro la banda dell'${Fmt.percent(80, false, 0)}: ${Fmt.ratio(h.coverage80)}`, `inside the 80% band: ${Fmt.ratio(h.coverage80)}`)}</td>
-                <td class="caption num">{L(`${Fmt.int(h.cells)} previsioni`, `${Fmt.int(h.cells)} forecasts`)}</td>
+                <td>{Lf("dentro la banda dell'{pct}: {ratio}", "inside the {pct} band: {ratio}", { pct: Fmt.percent(80, false, 0), ratio: Fmt.ratio(h.coverage80) })}</td>
+                <td class="caption num">{Lf("{cells} previsioni", "{cells} forecasts", { cells: Fmt.int(h.cells) })}</td>
               </tr>
             );
           })}
@@ -782,7 +773,7 @@ function useMeasure(): Measure | null {
 /** A day with its Italian article: `il 10 dic`, `l'8 gen`, `l'11 gen`; `10 Dec` in English. */
 function onDay(unix: number): string {
   const text = Fmt.day(unix);
-  return L(/^(8|11)\b/.test(text) ? `l'${text}` : `il ${text}`, `on ${text}`);
+  return Lf(/^(8|11)\b/.test(text) ? `l'${text}` : `il ${text}`, "on {date}", { date: text });
 }
 
 /** The ranges as last measured, in one sentence: what each table found and whether it passed. */
@@ -790,13 +781,13 @@ function rangesSentence(c: CalibrationInfo): string {
   const pass = (ok: boolean) => (ok ? L("passa", "pass") : L("non passa: nessuna fascia", "fails: no range"));
   const covers = [c.price_cover_1d, c.price_cover_3d].filter((v): v is number => v !== null);
   const price = covers.length
-    ? L(`prezzi ${Fmt.ratio(covers.reduce((a, b) => a + b, 0) / covers.length)} dentro (${pass(c.price_used)})`, `prices ${Fmt.ratio(covers.reduce((a, b) => a + b, 0) / covers.length)} inside (${pass(c.price_used)})`)
-    : L(`prezzi non provati (${pass(c.price_used)})`, `prices not tested (${pass(c.price_used)})`);
+    ? Lf("prezzi {cover} dentro ({price_verdict})", "prices {cover} inside ({price_verdict})", { cover: Fmt.ratio(covers.reduce((a, b) => a + b, 0) / covers.length), price_verdict: pass(c.price_used) })
+    : Lf("prezzi non provati ({price_verdict})", "prices not tested ({price_verdict})", { price_verdict: pass(c.price_used) });
   const profit =
     c.picks_cover !== null
-      ? L(`profitto ${Fmt.ratio(c.picks_cover)} di ${Fmt.int(c.picks_tested)} lotti (${pass(c.picks_used)})`, `profit ${Fmt.ratio(c.picks_cover)} of ${Fmt.int(c.picks_tested)} batches (${pass(c.picks_used)})`)
-      : L(`profitto non provato (${pass(c.picks_used)})`, `profit not tested (${pass(c.picks_used)})`);
-  return L(`Fasce misurate ${onDay(c.measured_at!)}: ${price}, ${profit}.`, `Ranges measured ${onDay(c.measured_at!)}: ${price}, ${profit}.`);
+      ? Lf("profitto {ratio} di {batches} lotti ({picks_verdict})", "profit {ratio} of {batches} batches ({picks_verdict})", { ratio: Fmt.ratio(c.picks_cover), batches: Fmt.int(c.picks_tested), picks_verdict: pass(c.picks_used) })
+      : Lf("profitto non provato ({picks_verdict})", "profit not tested ({picks_verdict})", { picks_verdict: pass(c.picks_used) });
+  return Lf("Fasce misurate {on_day}: {price}, {profit}.", "Ranges measured {on_day}: {price}, {profit}.", { on_day: onDay(c.measured_at!), price, profit });
 }
 
 /** A price band ahead's test (a week, two weeks) in words: `passa`, `non passa`, `non misurata`. */
@@ -820,9 +811,9 @@ function weekStateName(state: string): string {
  */
 function AheadLine(p: { label: string; cases: number; cover: number | null; dear: number | null; state: string }) {
   const parts: string[] = [];
-  if (p.cover !== null) parts.push(L(`${Fmt.ratio(p.cover)} dentro`, `${Fmt.ratio(p.cover)} inside`));
-  if (p.dear !== null) parts.push(L(`${Fmt.ratio(p.dear)} a prezzi alti`, `${Fmt.ratio(p.dear)} at high prices`));
-  if (p.cases > 0) parts.push(p.cases === 1 ? L("1 caso", "1 case") : L(`${Fmt.int(p.cases)} casi`, `${Fmt.int(p.cases)} cases`));
+  if (p.cover !== null) parts.push(Lf("{ratio} dentro", "{ratio} inside", { ratio: Fmt.ratio(p.cover) }));
+  if (p.dear !== null) parts.push(Lf("{ratio} a prezzi alti", "{ratio} at high prices", { ratio: Fmt.ratio(p.dear) }));
+  if (p.cases > 0) parts.push(p.cases === 1 ? L("1 caso", "1 case") : Lf("{cases} casi", "{cases} cases", { cases: Fmt.int(p.cases) }));
   const state = weekStateName(p.state);
   return <div style={p.state === "failed" ? { color: "var(--caution)" } : undefined}>{parts.length ? `${p.label}: ${parts.join(", ")} (${state})` : `${p.label}: ${state}`}</div>;
 }
@@ -849,7 +840,7 @@ function RangesRow() {
   let tone: "caution" | undefined;
   if (mine?.running) helper = L("Misura in corso: può volerci un minuto.", "Measuring: it may take a minute.");
   else if (mine?.error) {
-    helper = L(`Misura non riuscita: ${mine.error}`, `The measurement failed: ${mine.error}`);
+    helper = Lf("Misura non riuscita: {error}", "The measurement failed: {error}", { error: mine.error });
     tone = "caution";
   } else if (c && c.measured_at === null) helper = L("Fasce non ancora misurate: servono due settimane di prezzi salvati.", "Ranges not measured yet: two weeks of saved prices are needed.");
   const measured = c && c.measured_at !== null ? c : null;
@@ -865,11 +856,11 @@ function RangesRow() {
             <div>{rangesSentence(measured)}</div>
             <AheadLines c={measured} />
             {failed > 0 && (
-              <div>{failed === 1 ? L("1 classe di prezzo non stimabile", "1 class of price cannot be estimated") : L(`${failed} classi di prezzo non stimabili`, `${failed} classes of price cannot be estimated`)}</div>
+              <div>{failed === 1 ? L("1 classe di prezzo non stimabile", "1 class of price cannot be estimated") : Lf("{failed} classi di prezzo non stimabili", "{failed} classes of price cannot be estimated", { failed })}</div>
             )}
             {measured.plans_tested > 0 && (
               <div class="caption">
-                {L(`Piani interi nella fascia: ${Fmt.int(measured.plans_inside)} su ${Fmt.int(measured.plans_tested)}`, `Whole plans inside their range: ${Fmt.int(measured.plans_inside)} of ${Fmt.int(measured.plans_tested)}`)}
+                {Lf("Piani interi nella fascia: {plans_inside} su {plans_tested}", "Whole plans inside their range: {plans_inside} of {plans_tested}", { plans_inside: Fmt.int(measured.plans_inside), plans_tested: Fmt.int(measured.plans_tested) })}
               </div>
             )}
           </div>
@@ -920,10 +911,10 @@ function LivesTest(p: { horizons: LivesHorizonInfo[] }) {
           <div>
             <div style={{ color: h.state === "on" ? "var(--profit)" : undefined }}>{livesStateName(h.state)}</div>
             <div class="caption">
-              {h.cases === 1 ? L("1 caso", "1 case") : L(`${Fmt.int(h.cases)} casi`, `${Fmt.int(h.cases)} cases`)}
+              {h.cases === 1 ? L("1 caso", "1 case") : Lf("{cases} casi", "{cases} cases", { cases: Fmt.int(h.cases) })}
               {h.cases > 0 &&
                 " · " +
-                  L(`Brier ${Fmt.number(h.brier_auctions, 3)} contro ${Fmt.number(h.brier_reconstruction, 3)}`, `Brier ${Fmt.number(h.brier_auctions, 3)} against ${Fmt.number(h.brier_reconstruction, 3)}`)}
+                  Lf("Brier {brier_auctions} contro {brier_reconstruction}", "Brier {brier_auctions} against {brier_reconstruction}", { brier_auctions: Fmt.number(h.brier_auctions, 3), brier_reconstruction: Fmt.number(h.brier_reconstruction, 3) })}
             </div>
           </div>
         </div>
@@ -958,7 +949,7 @@ function LivesRow() {
               <div key={i}>{s}</div>
             ))}
           <div class="caption">
-            {L(`Database: ${megabytes(v.database_bytes)} MB, di cui ${Fmt.int(v.lives)} vite delle aste`, `Database: ${megabytes(v.database_bytes)} MB, of which ${Fmt.int(v.lives)} auction lives`)}
+            {Lf("Database: {megabytes} MB, di cui {lives} vite delle aste", "Database: {megabytes} MB, of which {lives} auction lives", { megabytes: megabytes(v.database_bytes), lives: Fmt.int(v.lives) })}
           </div>
         </div>
       }
@@ -977,11 +968,11 @@ function ForecastCheck() {
   let tone: "caution" | undefined;
   if (mine?.running) helper = L("Verifica in corso: può volerci qualche secondo.", "Checking: it may take a few seconds.");
   else if (mine?.error) {
-    helper = L(`Verifica non riuscita: ${mine.error}`, `The check failed: ${mine.error}`);
+    helper = Lf("Verifica non riuscita: {error}", "The check failed: {error}", { error: mine.error });
     tone = "caution";
-  } else if (empty) helper = L(`Servono almeno ${CHECK_MIN_DAYS} giorni di prezzi salvati.`, `At least ${CHECK_MIN_DAYS} days of saved prices are needed.`);
+  } else if (empty) helper = Lf("Servono almeno {check_min_days} giorni di prezzi salvati.", "At least {check_min_days} days of saved prices are needed.", { check_min_days: CHECK_MIN_DAYS });
   else if (r && mine)
-    helper = L(`${Fmt.int(r.items)} oggetti, ${Fmt.int(r.forecasts)} previsioni · ${Fmt.age(mine.at)}`, `${Fmt.int(r.items)} items, ${Fmt.int(r.forecasts)} forecasts · ${Fmt.age(mine.at)}`);
+    helper = Lf("{items} oggetti, {forecasts} previsioni · {age}", "{items} items, {forecasts} forecasts · {age}", { items: Fmt.int(r.items), forecasts: Fmt.int(r.forecasts), age: Fmt.age(mine.at) });
   else helper = L("Rifà le previsioni dei 30 giorni passati sui prezzi salvati.", "Makes the past 30 days' forecasts again on the saved prices.");
   return (
     <SettingsGroup
@@ -1104,7 +1095,7 @@ function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
         >
           <Toggle checked={s.tk_sales} onChange={(tk_sales) => save({ tk_sales }, { refresh: true })} />
         </SettingRow>
-        <SettingRow label={L("Aggiornamento automatico", "Automatic refresh")} helper={app.next_refresh_at && !app.demo ? L(`Prossimo ${Fmt.until(app.next_refresh_at)}.`, `Next ${Fmt.until(app.next_refresh_at)}.`) : undefined}>
+        <SettingRow label={L("Aggiornamento automatico", "Automatic refresh")} helper={app.next_refresh_at && !app.demo ? Lf("Prossimo {next_refresh_at}.", "Next {next_refresh_at}.", { next_refresh_at: Fmt.until(app.next_refresh_at) }) : undefined}>
           <NumberField
             label={L("Aggiornamento automatico", "Automatic refresh")}
             value={s.refresh_interval_minutes}
@@ -1159,7 +1150,7 @@ function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
             ) : undefined
           }
         >
-          <span class="set-value">{stats.data ? L(`${Fmt.int(rows)} righe`, `${Fmt.int(rows)} rows`) : "…"}</span>
+          <span class="set-value">{stats.data ? Lf("{rows} righe", "{rows} rows", { rows: Fmt.int(rows) }) : "…"}</span>
           <Disclosure inline title={L("Tabelle", "Tables")} open={tables} onToggle={setTables} />
         </SettingRow>
         <SettingRow label={L("Cartella dei dati", "Data folder")}>
@@ -1174,7 +1165,7 @@ function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
             onClick={() =>
               void act(async () => {
                 const n = await call<number>("app.maintenance");
-                store.notice(L(`${Fmt.int(n)} righe tolte.`, `${Fmt.int(n)} rows removed.`));
+                store.notice(Lf("{removed} righe tolte.", "{removed} rows removed.", { removed: Fmt.int(n) }));
                 stats.reload();
               })
             }
@@ -1199,7 +1190,7 @@ function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
             onClick={() =>
               void act(async () => {
                 const path = await call<string | null>("app.save_diagnostics");
-                if (path) store.notice(L(`Diagnostica salvata in ${path}`, `Diagnostics saved to ${path}`));
+                if (path) store.notice(Lf("Diagnostica salvata in {path}", "Diagnostics saved to {path}", { path }));
               })
             }
           >
@@ -1263,7 +1254,7 @@ function BackupsGroup(p: { demo: boolean }) {
       ))}
       {chosen && (
         <Confirm
-          title={L(`Ripristinare la copia del ${Fmt.date(chosen.at)}?`, `Restore the copy of ${Fmt.date(chosen.at)}?`)}
+          title={Lf("Ripristinare la copia del {date}?", "Restore the copy of {date}?", { date: Fmt.date(chosen.at) })}
           body={L(
             "I dati di adesso vengono sostituiti da quelli della copia e l'app riapre il database. I dati di adesso restano in una copia a parte, da ripristinare se cambi idea.",
             "The data now is replaced by the copy's and the app opens the database again. The data now stays in a copy of its own, to restore if you change your mind.",
@@ -1300,7 +1291,7 @@ function BattleNetTab(p: { app: AppState; linked: number | null }) {
     "The credentials are yours and stay only in Windows Credential Manager: never written to the database or logs, never sent anywhere but oauth.battle.net. No Battle.net password is ever asked.",
   );
   const blocked = !app.has_credentials ? NEEDS_KEYS() : app.demo ? NOT_IN_DEMO() : null;
-  const linkedChip = p.linked !== null ? <StatusChip tone="ok" text={L(`Collegato · ${Fmt.age(p.linked)}`, `Linked · ${Fmt.age(p.linked)}`)} /> : <StatusChip tone="off" text={L("Non collegato", "Not linked")} />;
+  const linkedChip = p.linked !== null ? <StatusChip tone="ok" text={Lf("Collegato · {age}", "Linked · {age}", { age: Fmt.age(p.linked) })} /> : <StatusChip tone="off" text={L("Non collegato", "Not linked")} />;
 
   return (
     <>
@@ -1492,7 +1483,7 @@ function NotificationsTab(p: { s: AppSettings }) {
         }
       >
         <SettingRow label={L("Canali salvati", "Saved channels")}>
-          {count > 0 ? <StatusChip tone="ok" text={count === 1 ? L("1 canale", "1 channel") : L(`${count} canali`, `${count} channels`)} /> : <StatusChip tone="off" text={L("Nessuno", "None")} />}
+          {count > 0 ? <StatusChip tone="ok" text={count === 1 ? L("1 canale", "1 channel") : Lf("{count} canali", "{count} channels", { count })} /> : <StatusChip tone="off" text={L("Nessuno", "None")} />}
         </SettingRow>
         <SettingRow label="Discord webhook" helper={savedLine("discord") ?? undefined}>
           <input type="password" class="set-field wide" placeholder="https://discord.com/api/webhooks/…" autoComplete="off" value={discord} onInput={(e) => setDiscord((e.target as HTMLInputElement).value)} />
@@ -1540,10 +1531,14 @@ function NotificationsTab(p: { s: AppSettings }) {
  *  posts to the project's Discord) and the Discord itself. */
 const DISCORD_URL = "https://discord.gg/Mbw7CKqhy";
 
+/** The website's feedback page by language: only Italian has its own. */
+const FEEDBACK_PAGES: Record<string, string> = { it: "https://azerothcapital.com/it/feedback/" };
+
 /** The feedback page in the app's language, told this version:
  *  ".../feedback/?v=0.14.1&p=windows". */
 function feedbackUrl(version: string): string {
-  const base = lang() === "it" ? "https://azerothcapital.com/it/feedback/" : "https://azerothcapital.com/feedback/";
+  // The website speaks Italian and English: every other language reads the English page.
+  const base = FEEDBACK_PAGES[lang()] ?? "https://azerothcapital.com/feedback/";
   return `${base}?v=${encodeURIComponent(version || "")}&p=windows`;
 }
 
@@ -1644,12 +1639,13 @@ function WorldSourceRow() {
   const status = useLoad(() => engine.worldStatus(), [], { quiet: true });
   const w = status.data;
   const held = w && w.sources > 0
-    ? L(
-        `Build ${w.build ?? "?"}, dati fino al ${w.at ?? "?"}: ${Fmt.int(w.merchants)} mercanti, ${Fmt.int(w.offers)} offerte, ${Fmt.int(w.sources)} fonti di bottino, ${Fmt.int(w.creatures)} creature, ${Fmt.int(w.trainers)} istruttori. Scaricato una volta al giorno, solo i file cambiati.`,
-        `Build ${w.build ?? "?"}, data up to ${w.at ?? "?"}: ${Fmt.int(w.merchants)} merchants, ${Fmt.int(w.offers)} offers, ${Fmt.int(w.sources)} loot sources, ${Fmt.int(w.creatures)} creatures, ${Fmt.int(w.trainers)} trainers. Downloaded once a day, only the files that changed.`,
+    ? Lf(
+        "Build {build}, dati fino al {at}: {merchants} mercanti, {offers} offerte, {sources} fonti di bottino, {creatures} creature, {trainers} istruttori. Scaricato una volta al giorno, solo i file cambiati.",
+        "Build {build}, data up to {at}: {merchants} merchants, {offers} offers, {sources} loot sources, {creatures} creatures, {trainers} trainers. Downloaded once a day, only the files that changed.",
+        { build: w.build ?? "?", at: w.at ?? "?", merchants: Fmt.int(w.merchants), offers: Fmt.int(w.offers), sources: Fmt.int(w.sources), creatures: Fmt.int(w.creatures), trainers: Fmt.int(w.trainers) },
       )
     : w?.last_error
-      ? L(`Non ancora scaricato: ${w.last_error}`, `Not downloaded yet: ${w.last_error}`)
+      ? Lf("Non ancora scaricato: {last_error}", "Not downloaded yet: {last_error}", { last_error: w.last_error })
       : L("Non ancora scaricato: arriva con il prossimo aggiornamento dei prezzi.", "Not downloaded yet: it comes with the next price refresh.");
   return (
     <SettingRow
@@ -1706,7 +1702,7 @@ function UpdateRow() {
   } else {
     control = (
       <>
-        <StatusChip tone="gold" text={L(`Disponibile la ${info.latest}`, `Version ${info.latest} available`)} />
+        <StatusChip tone="gold" text={Lf("Disponibile la {latest}", "Version {latest} available", { latest: info.latest })} />
         <a onClick={() => void act(() => call("app.open_url", { url: info.page }))}>{L("Novità", "What's new")}</a>
         {installable && (
           <button class="btn primary" disabled={app?.updating} onClick={() => void act(() => call("app.install_update"))}>

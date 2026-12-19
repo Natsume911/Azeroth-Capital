@@ -123,7 +123,7 @@ struct MenuBarView: View {
                         .help(Fmt.outcomeTip(f.outcome, fallback: f.totalProfit).joined(separator: "\n"))
                 }
                 ForEach(d.alerts.prefix(3)) { a in
-                    Label(a.title, systemImage: "bell").font(.acCaption).lineLimit(1)
+                    Label(a.title, systemImage: "bell").font(.acCaption).lineLimit(1).help(a.title)
                 }
                 Text(L("Prezzi ", "Prices ") + Fmt.age(d.snapshotAt)).font(.acCaption2).foregroundStyle(Color.muted)
             }

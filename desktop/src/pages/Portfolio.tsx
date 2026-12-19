@@ -5,7 +5,7 @@
 import { useState } from "preact/hooks";
 import { Banknote, CircleDollarSign, ClockExclamationPoint, Droplet, Info, Package } from "lucide-preact";
 import { call } from "../bridge";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useLoad } from "../store";
 import { engine, type CharacterSummary, type OwnAuctionInfo, type Position } from "../generated/engine";
@@ -126,13 +126,10 @@ function Auctions(p: { auctions: OwnAuctionInfo[] }) {
         <div class="row well">
           <Info size={16} color="var(--gold)" style={{ flex: "none" }} />
           <span class="grow">
-            {L(
-              `Alcune aste sono su ${Fmt.market(m)}, di cui l'app non ha i prezzi: stato, coda e prezzo consigliato arrivano quando li scarichi.`,
-              `Some auctions are on ${Fmt.market(m)}, whose prices the app does not have: state, queue and suggested price arrive once you download them.`,
-            )}
+            {Lf("Alcune aste sono su {market}, di cui l'app non ha i prezzi: stato, coda e prezzo consigliato arrivano quando li scarichi.", "Some auctions are on {market}, whose prices the app does not have: state, queue and suggested price arrive once you download them.", { market: Fmt.market(m) })}
           </span>
           <button class="btn" onClick={() => void act(() => call("app.switch_market", { market: m }))}>
-            {L(`Passa a ${Fmt.market(m)}`, `Switch to ${Fmt.market(m)}`)}
+            {Lf("Passa a {market}", "Switch to {market}", { market: Fmt.market(m) })}
           </button>
         </div>
       )}
@@ -153,7 +150,7 @@ function CharacterRow(p: { c: CharacterSummary }) {
         <div class="row" style={{ gap: "6px" }}>
           <span style={{ fontWeight: 500 }}>{c.name}</span>
           {c.linked && <Chip text="Battle.net" color="var(--pf-blue)" />}
-          {c.known_recipes > 0 && <Chip text={L(`${c.known_recipes} ricette`, `${c.known_recipes} recipes`)} color="var(--secondary)" />}
+          {c.known_recipes > 0 && <Chip text={Lf("{known_recipes} ricette", "{known_recipes} recipes", { known_recipes: c.known_recipes })} color="var(--secondary)" />}
         </div>
         <div class="caption pf-name">{`${L("Livello", "Level")} ${c.level} · ${where} · ${c.professions.join(", ")}`}</div>
         {c.profile_only ? (
@@ -168,7 +165,7 @@ function CharacterRow(p: { c: CharacterSummary }) {
       <RowMenu items={[{ label: L("Rimuovi dall'app…", "Remove from the app…"), danger: true, run: () => setConfirm(true) }]} />
       {confirm && (
         <Confirm
-          title={L(`Rimuovere ${c.name} dall'app?`, `Remove ${c.name} from the app?`)}
+          title={Lf("Rimuovere {name} dall'app?", "Remove {name} from the app?", { name: c.name })}
           body={L("Il personaggio resta nel gioco; i suoi dati tornano al prossimo /reload.", "The character stays in the game; its data comes back at the next /reload.")}
           confirm={L("Rimuovi", "Remove")}
           onClose={() => setConfirm(false)}
@@ -227,7 +224,7 @@ export function PortfolioPage() {
                           {Fmt.location(where)} <Coins copper={value} />
                         </span>
                       ))}
-                    {p.unvalued_units > 0 && <div>{L(`${p.unvalued_units} unità non valutate`, `${p.unvalued_units} units unvalued`)}</div>}
+                    {p.unvalued_units > 0 && <div>{Lf("{unvalued_units} unità non valutate", "{unvalued_units} units unvalued", { unvalued_units: p.unvalued_units })}</div>}
                   </>
                 }
                 icon={Package}

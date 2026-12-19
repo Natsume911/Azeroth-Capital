@@ -62,7 +62,7 @@ struct RaidNightPanel: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .buttonStyle(.plain)
-                        .help(L("Comprate ora costano \(Fmt.coins(s.saving)) meno che al prezzo solito.", "Bought now they cost \(Fmt.coins(s.saving)) less than at the usual price."))
+                        .help(Lf("Comprate ora costano {saving} meno che al prezzo solito.", "Bought now they cost {saving} less than at the usual price.", ["saving": "\(Fmt.coins(s.saving))"]))
                     }
                     table(r.lines)
                     if let trend = r.trendText {

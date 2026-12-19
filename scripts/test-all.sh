@@ -70,6 +70,9 @@ python3 scripts/gen-desktop-api.py --check
 if command -v npm >/dev/null 2>&1; then
   echo "==> Desktop window (Windows app): types and build"
   (cd desktop && npm ci --no-audit --no-fund --silent && npx tsc --noEmit && npx vite build --logLevel warn --outDir "$TMP/desktop-dist")
+  echo "==> Desktop window: its languages (catalogues, plurals, coins, numbers)"
+  (cd desktop && npx vite build --ssr ../scripts/desktop-i18n-check.ts --outDir "$TMP/i18n-check" --emptyOutDir --logLevel warn)
+  node "$TMP/i18n-check/desktop-i18n-check.js"
 fi
 
 echo "==> Website on the test data: built and checked (links, pages, the changelog's notes)"

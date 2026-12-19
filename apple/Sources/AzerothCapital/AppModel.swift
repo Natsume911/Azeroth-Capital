@@ -353,14 +353,14 @@ final class AppModel: ObservableObject {
             lastRefresh = r
             switch r.outcome {
             case "updated":
-                status = L("Aggiornato: \(r.quotes) prezzi da \(Fmt.source(r.source)).", "Updated: \(r.quotes) prices from \(Fmt.source(r.source)).")
+                status = Lf("Aggiornato: {quotes} prezzi da {source}.", "Updated: {quotes} prices from {source}.", ["quotes": "\(r.quotes)", "source": "\(Fmt.source(r.source))"])
                 exportAfterRefresh = true
             case "not_modified":
                 status = L("Nessun dato più recente.", "No newer data.")
             default:
                 // A moment to come, without a full stop after the unit's
                 // own ("tra 42 min.").
-                status = L("Prossimo aggiornamento: \(Fmt.until(r.nextAllowedAt))", "Next update: \(Fmt.until(r.nextAllowedAt))")
+                status = Lf("Prossimo aggiornamento: {next_allowed_at}", "Next update: {next_allowed_at}", ["next_allowed_at": "\(Fmt.until(r.nextAllowedAt))"])
             }
             // The other houses of the same ruleset, for the comparison
             // between houses (each as often as its own house at most).
@@ -499,7 +499,7 @@ final class AppModel: ObservableObject {
         status = L("Scarico dungeon e incursioni da Battle.net…", "Downloading dungeons and raids from Battle.net…")
         let n = await call { try $0.refreshJournal(region: region, credentials: credentials, force: true) }
         if let n, let count = n {
-            status = L("\(count) dungeon e incursioni ufficiali scaricati.", "\(count) official dungeons and raids downloaded.")
+            status = Lf("{count} dungeon e incursioni ufficiali scaricati.", "{count} official dungeons and raids downloaded.", ["count": "\(count)"])
         }
         await reload()
         return true
@@ -541,7 +541,7 @@ final class AppModel: ObservableObject {
         guard let text = await call({ try $0.diagnosticsReport(context: context) }) else { return }
         let day = Date().formatted(.iso8601.year().month().day().dateSeparator(.omitted))
         guard let url = GameFolder.saveText(text, suggestedName: "AzerothCapital-diagnostics-\(day).txt", type: .plainText) else { return }
-        status = L("Diagnostica salvata in \(url.path)", "Diagnostics saved to \(url.path)")
+        status = Lf("Diagnostica salvata in {path}", "Diagnostics saved to {path}", ["path": url.path])
     }
 
     /// Puts a copy of the data back (Settings › Data, after a question):
@@ -594,7 +594,7 @@ final class AppModel: ObservableObject {
         guard let u = update, let dmg = AppInfo.diskImage(in: u.files), !updating else { return }
         updating = true
         defer { updating = false }
-        status = L("Scarico la versione \(u.latest) e ne verifico l'impronta…", "Downloading version \(u.latest) and checking its fingerprint…")
+        status = Lf("Scarico la versione {latest} e ne verifico l'impronta…", "Downloading version {latest} and checking its fingerprint…", ["latest": "\(u.latest)"])
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AzerothCapitalUpdate", isDirectory: true).path
         guard let path = await call({ try $0.downloadUpdate(fileName: dmg, destDir: dir) }) else {
             status = L("Aggiornamento non riuscito.", "Update failed.")
@@ -746,18 +746,15 @@ final class AppModel: ObservableObject {
         let path = folder.path
         guard let r = await call({ try $0.importFromGameFolder(foreverRoot: path) }) else { return false }
         status = quiet
-            ? L("Sincronizzato col gioco: \(r.charactersUpdated) personaggi, \(r.ledgerNew) movimenti.", "Synced with the game: \(r.charactersUpdated) characters, \(r.ledgerNew) ledger entries.")
-            : L(
-                "Importati \(r.charactersUpdated) personaggi, \(r.ledgerNew) movimenti, \(r.recipes) ricette.",
-                "Imported \(r.charactersUpdated) characters, \(r.ledgerNew) ledger entries, \(r.recipes) recipes."
-            )
+            ? Lf("Sincronizzato col gioco: {characters_updated} personaggi, {ledger_new} movimenti.", "Synced with the game: {characters_updated} characters, {ledger_new} ledger entries.", ["characters_updated": "\(r.charactersUpdated)", "ledger_new": "\(r.ledgerNew)"])
+            : Lf("Importati {characters_updated} personaggi, {ledger_new} movimenti, {recipes} ricette.", "Imported {characters_updated} characters, {ledger_new} ledger entries, {recipes} recipes.", ["characters_updated": "\(r.charactersUpdated)", "ledger_new": "\(r.ledgerNew)", "recipes": "\(r.recipes)"])
         // Farming sessions: the addon's new ones, and the Yield addon's
         // imported the first time; the enchanting services new to the app.
         var farm: [String] = []
-        if r.farmSessions > 0 { farm.append(L("\(r.farmSessions) sessioni di farming", "\(r.farmSessions) farming sessions")) }
-        if r.yieldSessions > 0 { farm.append(L("\(r.yieldSessions) sessioni da Yield", "\(r.yieldSessions) sessions from Yield")) }
-        if r.services > 0 { farm.append(L("\(r.services) servizi di incantamento", "\(r.services) enchanting services")) }
-        if r.raidNights > 0 { farm.append(L("\(r.raidNights) serate di raid", "\(r.raidNights) raid nights")) }
+        if r.farmSessions > 0 { farm.append(Lf("{farm_sessions} sessioni di farming", "{farm_sessions} farming sessions", ["farm_sessions": "\(r.farmSessions)"])) }
+        if r.yieldSessions > 0 { farm.append(Lf("{yield_sessions} sessioni da Yield", "{yield_sessions} sessions from Yield", ["yield_sessions": "\(r.yieldSessions)"])) }
+        if r.services > 0 { farm.append(Lf("{services} servizi di incantamento", "{services} enchanting services", ["services": "\(r.services)"])) }
+        if r.raidNights > 0 { farm.append(Lf("{raid_nights} serate di raid", "{raid_nights} raid nights", ["raid_nights": "\(r.raidNights)"])) }
         if !farm.isEmpty { status = String(status.dropLast()) + ", " + farm.joined(separator: ", ") + "." }
         if !r.warnings.isEmpty { errorMessage = r.warnings.joined(separator: "\n") }
         if gameRestartNeeded, let d = await call({ try $0.addonDiagnostics() }) ?? nil,
@@ -809,10 +806,7 @@ final class AppModel: ObservableObject {
         let zones = await call { try $0.zones() } ?? []
         guard let r = await call({ try $0.exportAddonData(foreverRoot: path, market: market, characterId: characterId, zones: zones) }) else { return false }
         if !quiet {
-            status = L(
-                "Esportati \(r.pricedItems) prezzi, \(r.shoppingLines) righe di spesa, \(r.routes) percorsi. Fai /reload in gioco.",
-                "Exported \(r.pricedItems) prices, \(r.shoppingLines) shopping lines, \(r.routes) routes. /reload in game."
-            )
+            status = Lf("Esportati {priced_items} prezzi, {shopping_lines} righe di spesa, {routes} percorsi. Fai /reload in gioco.", "Exported {priced_items} prices, {shopping_lines} shopping lines, {routes} routes. /reload in game.", ["priced_items": "\(r.pricedItems)", "shopping_lines": "\(r.shoppingLines)", "routes": "\(r.routes)"])
         }
         return true
     }
@@ -1003,10 +997,7 @@ final class AppModel: ObservableObject {
             status = L("Accedi a Battle.net nel browser…", "Log in to Battle.net in your browser…")
             let r = try await client.run { try $0.completeBattlenetLink(timeoutSecs: 300) }
             NSApp.activate(ignoringOtherApps: true)
-            status = L(
-                "Account collegato: \(r.accountCharacters) personaggi (\(r.added) nuovi), \(r.knownRecipes) ricette note.",
-                "Account linked: \(r.accountCharacters) characters (\(r.added) new), \(r.knownRecipes) known recipes."
-            )
+            status = Lf("Account collegato: {account_characters} personaggi ({added} nuovi), {known_recipes} ricette note.", "Account linked: {account_characters} characters ({added} new), {known_recipes} known recipes.", ["account_characters": "\(r.accountCharacters)", "added": "\(r.added)", "known_recipes": "\(r.knownRecipes)"])
             errorMessage = nil
         } catch {
             errorMessage = readableError(error)
@@ -1046,12 +1037,9 @@ final class AppModel: ObservableObject {
         let region = market.region
         do {
             if let r = try await client.run({ try $0.syncProfiles(region: region, credentials: credentials, force: true) }) {
-                status = L(
-                    "Profili aggiornati: \(r.updated) personaggi, \(r.knownRecipes) ricette note.",
-                    "Profiles refreshed: \(r.updated) characters, \(r.knownRecipes) known recipes."
-                )
+                status = Lf("Profili aggiornati: {updated} personaggi, {known_recipes} ricette note.", "Profiles refreshed: {updated} characters, {known_recipes} known recipes.", ["updated": "\(r.updated)", "known_recipes": "\(r.knownRecipes)"])
                 if r.hidden > 0 {
-                    status += " " + L("\(r.hidden) senza profilo pubblico (sotto il livello 10 o nascosti).", "\(r.hidden) without a public profile (below level 10 or hidden).")
+                    status += " " + Lf("{hidden} senza profilo pubblico (sotto il livello 10 o nascosti).", "{hidden} without a public profile (below level 10 or hidden).", ["hidden": "\(r.hidden)"])
                 }
             }
             errorMessage = nil

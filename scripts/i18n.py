@@ -12,10 +12,16 @@ one JSON file per surface and language:
 Surfaces and the call sites read:
 
   addon    addon/AzerothCapital/*.lua      ns.T(it, en) and its local aliases
-  app      apple/Sources/**/*.swift        L(it, en), Lf(it, en, [...])
-           desktop/src/**/*.ts(x)          L(it, en), Lf(it, en, {...})
+  app      apple/Sources/**/*.swift        L(it, en), Lf(it, en, [...]),
+                                           Lc(context, it, en) (key `en [context]`) and
+                                           pairs in tables ("Umano", "Human")
+           desktop/src/**/*.ts(x)          L(it, en), Lf(it, en, {...}) and
+                                           pairs in tables ["Umano", "Human"]
   engine   crates/*/src/**/*.rs            tr(settings, it, en), its closure
-                                           aliases, trf(settings, it, en, &[...])
+                                           aliases, trf(settings, it, en, &[...]),
+                                           text(lang, it, en), text_with(lang,
+                                           it, en, &[...]); the desktop app's
+                                           self.t(it, en), self.tf(it, en, &[...])
   site     (no call sites yet: the website's pages are whole documents per
            language; see docs/TRANSLATING.md)
 
@@ -28,16 +34,20 @@ usage:
   python3 -I scripts/i18n.py            write keys.json, xx.json, Locales/*.lua
                                         and the TOC's list of them
   python3 -I scripts/i18n.py --check    fail when any of those is out of date,
-                                        a catalogue holds a key no code uses or
-                                        a translation's placeholders differ
+                                        a catalogue holds a key no code uses,
+                                        a translation's placeholders differ or
+                                        a language marked complete in
+                                        i18n/complete.json misses a key
   python3 -I scripts/i18n.py --list     the call sites that are not keys yet
                                         (interpolated, dynamic), with lines
   python3 -I scripts/i18n.py --sync de  start or update the catalogues of a
                                         language: every key missing is added
                                         empty (English until translated)
 
-Missing translations are no failure: they fall back to English. The check
-prints the coverage of each surface and language.
+Missing translations are no failure (they fall back to English) except in
+a language that i18n/complete.json lists as complete for that surface: its
+catalogue must translate every key. The check prints the coverage of each
+surface and language.
 """
 
 import argparse
@@ -52,6 +62,9 @@ ADDON = os.path.join(ROOT, "addon", "AzerothCapital")
 LOCALES = os.path.join(ADDON, "Locales")
 TOC = os.path.join(ADDON, "AzerothCapital.toc")
 SURFACES = ("addon", "app", "engine", "site")
+# The languages each surface ships complete: their catalogues must hold a
+# translation of every key (--check fails otherwise).
+COMPLETE = os.path.join(I18N, "complete.json")
 # The languages spoken inline: never a catalogue.
 INLINE = ("it", "en")
 PSEUDO = "xx"
@@ -602,6 +615,37 @@ def lua_pairs(path):
     return out
 
 
+def app_pairs(path, kind):
+    """`hands: ["Mani", "Hands"]` (TypeScript) and `"human": ("Umano",
+    "Human")` (Swift): the pairs the apps keep in tables and hand to L
+    later (`L(n[0], n[1])`), as sites, like the addon's. A pair is two
+    string literals in brackets (TypeScript) or parentheses (Swift) that
+    are not a call's arguments; pairs that are code (identifiers, a
+    letter, the same text twice) are left out."""
+    src = open(path, encoding="utf-8").read()
+    toks, _ = lex_c(src, kind)
+    open_, close = ("[", "]") if kind == "ts" else ("(", ")")
+    out = []
+    for stream in walk(toks):
+        for k in range(len(stream) - 4):
+            a = stream[k:k + 5]
+            if not (a[0].text == open_ and a[1].kind == "str" and a[2].text == "," and a[3].kind == "str" and a[4].text == close):
+                continue
+            if k > 0 and (stream[k - 1].kind == "id" and stream[k - 1].text not in ("return", "in", "case")) or (k > 0 and stream[k - 1].text in (")", "]", "?.", "!")):
+                continue
+            it, en = a[1].value, a[3].value
+            if it is None or en is None or not it or not en or it == en or len(en) < 2 or len(it) < 2:
+                continue
+            if any(" " not in x and ("_" in x or "." in x or x.isupper() or "(" in x or "/" in x or CAMEL.match(x) or x.islower() and len(x) <= 3) for x in (it, en)):
+                continue
+            # Two lowercase words: values in code (`["section", "page"]`).
+            if all(re.fullmatch(r"[a-z]+", x) for x in (it, en)):
+                continue
+            line = src.count("\n", 0, a[0].start) + 1
+            out.append(Site(rel(path), line, it, en, "key", " ".join(src[a[0].start:a[4].end].split()), "pair"))
+    return out
+
+
 def c_sites(path, kind, names, rust_aliases=False, methods=None):
     """Swift and TypeScript (L, Lf), Rust (tr, trf, their closure aliases
     and `methods` called on self)."""
@@ -637,10 +681,22 @@ def c_sites(path, kind, names, rust_aliases=False, methods=None):
                 continue
             args, end = call_args(stream, k)
             off = names[p.text]
+            # `text(lang, it, en)` and `text_with(lang, it, en, values)`
+            # are the engine's own; other functions of that name are not.
+            if p.text in ("text", "text_with") and len(args) < 3:
+                continue
             # A helper's own body: L(italian, english) inside Lf.
             if [[t.text for t in a] for a in args[off:off + 2]] in ([["italian"], ["english"]], [["it"], ["en"]]):
                 continue
-            out.append(_site(path, src, stream, k - 1, args, end, off, concat, p.text))
+            site = _site(path, src, stream, k - 1, args, end, off, concat, p.text)
+            # `Lc("armor", "Maglia", "Mail")`: the key is `Mail [armor]`.
+            if p.text == "Lc" and site.state == "key":
+                ctx_state, ctx = classify(args[0], concat)
+                if ctx_state == "key":
+                    site.en = f"{site.en} [{ctx}]"
+                else:
+                    site.state = "dynamic"
+            out.append(site)
     return out
 
 
@@ -666,15 +722,15 @@ def surface_sites(surface):
     if surface == "app":
         out = []
         for f in files_under(os.path.join(ROOT, "apple", "Sources"), (".swift",)):
-            out += c_sites(f, "swift", {"L": 0, "Lf": 0})
+            out += c_sites(f, "swift", {"L": 0, "Lf": 0, "Lc": 1}) + app_pairs(f, "swift")
         for f in files_under(os.path.join(ROOT, "desktop", "src"), (".ts", ".tsx"), skip_dirs=("generated",)):
-            out += c_sites(f, "ts", {"L": 0, "Lf": 0})
+            out += c_sites(f, "ts", {"L": 0, "Lf": 0, "Lc": 1}) + app_pairs(f, "ts")
         return out
     if surface == "engine":
         out = []
         for crate in sorted(os.listdir(os.path.join(ROOT, "crates"))):
             for f in files_under(os.path.join(ROOT, "crates", crate, "src"), (".rs",)):
-                out += c_sites(f, "rust", {"tr": 1, "trf": 1}, rust_aliases=True, methods={"t": 0} if crate == "capital-desktop" else None)
+                out += c_sites(f, "rust", {"tr": 1, "trf": 1, "text": 1, "text_with": 1}, rust_aliases=True, methods={"t": 0, "tf": 0} if crate == "capital-desktop" else None)
         return out
     return []
 
@@ -866,6 +922,25 @@ def catalogues(surface):
     return out
 
 
+def complete_languages(problems):
+    """{surface: [lang]} from i18n/complete.json."""
+    if not os.path.exists(COMPLETE):
+        return {}
+    try:
+        doc = json.load(open(COMPLETE, encoding="utf-8"))
+    except ValueError as e:
+        problems.append(f"{rel(COMPLETE)}: not JSON ({e})")
+        return {}
+    out = {}
+    for surface in SURFACES:
+        langs = doc.get(surface, [])
+        if not isinstance(langs, list) or not all(isinstance(x, str) for x in langs):
+            problems.append(f"{rel(COMPLETE)}: {surface!r} must be a list of language codes")
+            continue
+        out[surface] = langs
+    return out
+
+
 def read_catalogue(lang, path, keys, surface):
     """(entries, problems) of one catalogue."""
     problems = []
@@ -955,14 +1030,24 @@ def outputs(problems):
     """Every generated file: {path: content}, and what is wrong."""
     files = {os.path.join(I18N, "pseudo.tsv"): pseudo_tsv()}
     report = []
+    complete = complete_languages(problems)
     for surface in SURFACES:
         sites, keys = collect(surface)
         files[os.path.join(I18N, surface, "keys.json")] = keys_doc(surface, sites, keys)
         cats = {}
-        for lang, path in catalogues(surface).items():
+        paths = catalogues(surface)
+        for lang, path in paths.items():
             entries, p = read_catalogue(lang, path, keys, surface)
             problems += p
             cats[lang] = entries
+        for lang in complete.get(surface, []):
+            if lang not in paths:
+                problems.append(f"i18n/{surface}/{lang}.json is missing: {lang} is complete in {rel(COMPLETE)}")
+                continue
+            missing = sorted(k for k in keys if k not in cats[lang])
+            if missing:
+                shown = ", ".join(repr(k[:60]) for k in missing[:5])
+                problems.append(f"{rel(paths[lang])}: {len(missing)} keys not translated, and {lang} is complete in {rel(COMPLETE)} (python3 -I scripts/i18n.py --sync {lang} adds them): {shown}")
         report.append((surface, sites, keys, cats))
         if surface == "addon":
             for lang, entries in cats.items():

@@ -337,7 +337,7 @@ struct SearchPalette: View {
                             }
                         }
                         if !folded.isEmpty, rows.isEmpty, !waiting {
-                            Text(L("Niente per «\(query.trimmingCharacters(in: .whitespaces))».", "Nothing for “\(query.trimmingCharacters(in: .whitespaces))”."))
+                            Text(Lf("Niente per «{query}».", "Nothing for “{query}”.", ["query": "\(query.trimmingCharacters(in: .whitespaces))"]))
                                 .foregroundStyle(Color.muted)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 22)

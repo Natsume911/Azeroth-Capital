@@ -74,7 +74,7 @@ struct DashboardView: View {
                         // One line per event; what it moves behind Details.
                         HStack(alignment: .firstTextBaseline) {
                             Image(systemName: Self.eventIcon(e.kind)).foregroundStyle(Color.gold)
-                            Text(e.title).font(.acCallout.weight(.semibold)).lineLimit(1)
+                            Text(e.title).font(.acCallout.weight(.semibold)).lineLimit(1).help(e.title)
                             if !e.announced {
                                 Chip(text: L("non annunciato", "not announced"), color: .caution)
                                     .help(L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + ".")
@@ -175,11 +175,11 @@ struct DashboardView: View {
         guard e.measuredUp != nil || e.measuredDown != nil else { return nil }
         let since = Date(timeIntervalSince1970: TimeInterval(e.runUpFrom)).formatted(date: .abbreviated, time: .omitted)
         var parts: [String] = []
-        if let u = e.measuredUp { parts.append(L("attesi in salita \(Fmt.percent(u))", "expected to rise \(Fmt.percent(u))")) }
-        if let d = e.measuredDown { parts.append(L("attesi in calo \(Fmt.percent(d))", "expected to fall \(Fmt.percent(d))")) }
-        var text = L("Misurato su questa casa d'aste dal \(since) (mediana): ", "Measured on this auction house since \(since) (median): ") + parts.joined(separator: ", ")
+        if let u = e.measuredUp { parts.append(Lf("attesi in salita {measured_up}", "expected to rise {measured_up}", ["measured_up": "\(Fmt.percent(u))"])) }
+        if let d = e.measuredDown { parts.append(Lf("attesi in calo {measured_down}", "expected to fall {measured_down}", ["measured_down": "\(Fmt.percent(d))"])) }
+        var text = Lf("Misurato su questa casa d'aste dal {since} (mediana): ", "Measured on this auction house since {since} (median): ", ["since": "\(since)"]) + parts.joined(separator: ", ")
         if let m = e.marketChange {
-            text += L("; il mercato nel complesso \(Fmt.percent(m))", "; the market as a whole \(Fmt.percent(m))")
+            text += Lf("; il mercato nel complesso {market_change}", "; the market as a whole {market_change}", ["market_change": "\(Fmt.percent(m))"])
         }
         return text + "."
     }
@@ -199,12 +199,12 @@ struct DashboardView: View {
 
     static func countdown(_ at: Int64) -> String {
         let left = at - Int64(Date().timeIntervalSince1970)
-        if left <= -86_400 { return L("iniziato da \(-left / 86_400) gg", "started \(-left / 86_400) d ago") }
+        if left <= -86_400 { return Lf("iniziato da {left} gg", "started {left} d ago", ["left": "\(-left / 86_400)"]) }
         if left <= 0 { return L("in corso", "under way") }
         let days = left / 86_400, hours = (left % 86_400) / 3_600, minutes = (left % 3_600) / 60
-        if days > 0 { return L("tra \(days) gg \(hours) h", "in \(days) d \(hours) h") }
-        if hours > 0 { return L("tra \(hours) h \(minutes) min", "in \(hours) h \(minutes) min") }
-        return L("tra \(minutes) min", "in \(minutes) min")
+        if days > 0 { return Lf("tra {days} gg {hours} h", "in {days} d {hours} h", ["days": "\(days)", "hours": "\(hours)"]) }
+        if hours > 0 { return Lf("tra {hours} h {minutes} min", "in {hours} h {minutes} min", ["hours": "\(hours)", "minutes": "\(minutes)"]) }
+        return Lf("tra {minutes} min", "in {minutes} min", ["minutes": "\(minutes)"])
     }
 
     // ------------------------------------------------------------ first steps
@@ -298,7 +298,7 @@ struct DashboardView: View {
         TileGrid {
             MetricTile(title: L("Patrimonio", "Net worth"), copper: d.gold + d.goodsMarketValue,
                        detail: L("oro in tasca ", "gold on hand ") + Fmt.coins(d.gold) + " · " + L("se vendi tutto in 7 giorni ", "if you sell it all in 7 days ") + Fmt.coins(d.gold + d.goodsLiquidationValue), tint: .gold, icon: "banknote")
-            MetricTile(title: L("Oro", "Gold"), copper: d.gold, detail: d.characters.count == 1 ? L("1 personaggio", "1 character") : L("\(d.characters.count) personaggi", "\(d.characters.count) characters"), icon: "dollarsign.circle")
+            MetricTile(title: L("Oro", "Gold"), copper: d.gold, detail: d.characters.count == 1 ? L("1 personaggio", "1 character") : Lf("{characters} personaggi", "{characters} characters", ["characters": "\(d.characters.count)"]), icon: "dollarsign.circle")
             MetricTile(title: L("Merci", "Goods"), copper: d.goodsMarketValue, detail: L("a valore di mercato", "at market value"), icon: "shippingbox")
             if let g = gold {
                 MetricTile(title: L("Oro oggi", "Gold today"), copper: g.change, signed: true,
@@ -462,8 +462,7 @@ struct DashboardView: View {
     /// A bargain on one row: `5× Item`, its profit's median and range bar;
     /// the discount, the prices and the band in full coins are the tooltip.
     private func flipRow(_ f: Flip, scale: RangeScale) -> some View {
-        let deal = L("Sconto \(Fmt.ratio(f.discount)): compra a \(Fmt.coins(f.buyUnit)), rivendi a \(Fmt.coins(f.sellUnit)).",
-                     "Discount \(Fmt.ratio(f.discount)): buy at \(Fmt.coins(f.buyUnit)), resell at \(Fmt.coins(f.sellUnit)).")
+        let deal = Lf("Sconto {ratio}: compra a {buy_unit}, rivendi a {sell_unit}.", "Discount {ratio}: buy at {buy_unit}, resell at {sell_unit}.", ["ratio": "\(Fmt.ratio(f.discount))", "buy_unit": "\(Fmt.coins(f.buyUnit))", "sell_unit": "\(Fmt.coins(f.sellUnit))"])
         let tip = ([f.name, deal] + Fmt.outcomeTip(f.outcome, fallback: f.totalProfit)).joined(separator: "\n")
         return Button { model.openItem(f.itemId, name: f.name) } label: {
             HStack(spacing: 8) {
@@ -510,7 +509,7 @@ struct DashboardView: View {
             ForEach(d.characters) { c in
                 Button { model.openCrafting(characterId: c.id, faction: c.faction) } label: { characterRow(c) }
                     .buttonStyle(.plain)
-                    .help(L("Apri Professioni per \(c.name)", "Open Professions for \(c.name)"))
+                    .help(Lf("Apri Professioni per {name}", "Open Professions for {name}", ["name": "\(c.name)"]))
             }
         }
         .frame(maxWidth: .infinity)

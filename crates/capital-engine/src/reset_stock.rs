@@ -66,6 +66,7 @@ use crate::event_study::{EXPECTED_DOWN, EXPECTED_UP, FROM_DAY, TO_DAY};
 use crate::events::{next_reset, value_at, DatedEvent, Expect};
 use crate::views::{MarketFilter, MarketSort};
 use crate::{Engine, Result, Settings};
+use crate::i18n::{text, text_with, trf};
 
 /// Days of the raid week.
 const WEEK_DAYS: f64 = 7.0;
@@ -109,27 +110,75 @@ fn worth_stocking(o: &Outcome) -> bool {
 
 // ------------------------------------------------------------------ words
 
-const WEEKDAYS_IT: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
-const WEEKDAYS_EN: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const WEEKDAYS_IT_SHORT: [&str; 7] = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
-const WEEKDAYS_EN_SHORT: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const MONTHS_IT: [&str; 12] = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
-const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const MONTHS_IT_SHORT: [&str; 12] = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
-const MONTHS_EN_SHORT: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/// A weekday's name (Monday = 0) in a language.
+pub fn weekday_name(day: usize, lang: &str) -> String {
+    match day % 7 {
+        0 => text(lang, "lunedì", "Monday"),
+        1 => text(lang, "martedì", "Tuesday"),
+        2 => text(lang, "mercoledì", "Wednesday"),
+        3 => text(lang, "giovedì", "Thursday"),
+        4 => text(lang, "venerdì", "Friday"),
+        5 => text(lang, "sabato", "Saturday"),
+        _ => text(lang, "domenica", "Sunday"),
+    }
+}
+
+/// A weekday's short name (Monday = 0) in a language.
+fn weekday_short(day: usize, lang: &str) -> String {
+    match day % 7 {
+        0 => text(lang, "lun", "Mon"),
+        1 => text(lang, "mar", "Tue"),
+        2 => text(lang, "mer", "Wed"),
+        3 => text(lang, "gio", "Thu"),
+        4 => text(lang, "ven", "Fri"),
+        5 => text(lang, "sab", "Sat"),
+        _ => text(lang, "dom", "Sun"),
+    }
+}
+
+/// A month's name (January = 0) in a language.
+pub(crate) fn month_name(m: usize, lang: &str) -> String {
+    match m % 12 {
+        0 => text(lang, "gennaio", "January"),
+        1 => text(lang, "febbraio", "February"),
+        2 => text(lang, "marzo", "March"),
+        3 => text(lang, "aprile", "April"),
+        4 => text(lang, "maggio", "May"),
+        5 => text(lang, "giugno", "June"),
+        6 => text(lang, "luglio", "July"),
+        7 => text(lang, "agosto", "August"),
+        8 => text(lang, "settembre", "September"),
+        9 => text(lang, "ottobre", "October"),
+        10 => text(lang, "novembre", "November"),
+        _ => text(lang, "dicembre", "December"),
+    }
+}
+
+/// A month's short name (January = 0) in a language.
+pub(crate) fn month_short(m: usize, lang: &str) -> String {
+    match m % 12 {
+        0 => text(lang, "gen", "Jan"),
+        1 => text(lang, "feb", "Feb"),
+        2 => text(lang, "mar", "Mar"),
+        3 => text(lang, "apr", "Apr"),
+        4 => text(lang, "mag", "May"),
+        5 => text(lang, "giu", "Jun"),
+        6 => text(lang, "lug", "Jul"),
+        7 => text(lang, "ago", "Aug"),
+        8 => text(lang, "set", "Sep"),
+        9 => text(lang, "ott", "Oct"),
+        10 => text(lang, "nov", "Nov"),
+        _ => text(lang, "dic", "Dec"),
+    }
+}
 
 /// The weekday of a moment in UTC, Monday = 0 (1970-01-01 was a Thursday).
 pub fn weekday(at: Timestamp) -> usize {
     (at.div_euclid(DAY) + 3).rem_euclid(7) as usize
 }
 
-/// A weekday's name in a language (`it`, else English).
-pub fn weekday_name(day: usize, it: bool) -> &'static str {
-    if it { WEEKDAYS_IT[day % 7] } else { WEEKDAYS_EN[day % 7] }
-}
-
 /// The month (0-11) and day of the month of a moment, in UTC.
-fn month_day(at: Timestamp) -> (usize, i64) {
+pub(crate) fn month_day(at: Timestamp) -> (usize, i64) {
     let z = at.div_euclid(DAY) + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -142,9 +191,9 @@ fn month_day(at: Timestamp) -> (usize, i64) {
 }
 
 /// "16 dicembre", "16 December" (UTC).
-pub fn date_words(at: Timestamp, it: bool) -> String {
+pub fn date_words(at: Timestamp, lang: &str) -> String {
     let (m, d) = month_day(at);
-    if it { format!("{d} {}", MONTHS_IT[m]) } else { format!("{d} {}", MONTHS_EN[m]) }
+    text_with(lang, "{day} {month}", "{day} {month}", &[("day", &d), ("month", &month_name(m, lang))])
 }
 
 /// "04:00" (UTC).
@@ -154,21 +203,37 @@ fn hour_words(at: Timestamp) -> String {
 }
 
 /// "mercoledì 16 dicembre, 04:00 UTC" and "mer 16 dic, 04:00 UTC".
-fn when_words(at: Timestamp, it: bool) -> (String, String) {
+fn when_words(at: Timestamp, lang: &str) -> (String, String) {
     let (wd, (m, d), h) = (weekday(at), month_day(at), hour_words(at));
-    if it {
-        (format!("{} {}, {h} UTC", WEEKDAYS_IT[wd], date_words(at, true)), format!("{} {d} {}, {h} UTC", WEEKDAYS_IT_SHORT[wd], MONTHS_IT_SHORT[m]))
-    } else {
-        (format!("{} {}, {h} UTC", WEEKDAYS_EN[wd], date_words(at, false)), format!("{} {d} {}, {h} UTC", WEEKDAYS_EN_SHORT[wd], MONTHS_EN_SHORT[m]))
-    }
+    (
+        text_with(lang, "{weekday} {date}, {hour} UTC", "{weekday} {date}, {hour} UTC", &[("weekday", &weekday_name(wd, lang)), ("date", &date_words(at, lang)), ("hour", &h)]),
+        text_with(lang, "{weekday} {day} {month}, {hour} UTC", "{weekday} {day} {month}, {hour} UTC", &[("weekday", &weekday_short(wd, lang)), ("day", &d), ("month", &month_short(m, lang)), ("hour", &h)]),
+    )
 }
 
 /// "il mercoledì", "la domenica"; "Wednesday".
-fn the_day(wd: usize, it: bool) -> String {
-    match (it, wd) {
-        (true, 6) => "la domenica".into(),
-        (true, _) => format!("il {}", WEEKDAYS_IT[wd]),
-        (false, _) => WEEKDAYS_EN[wd].into(),
+fn the_day(wd: usize, lang: &str) -> String {
+    match wd % 7 {
+        0 => text(lang, "il lunedì", "Monday"),
+        1 => text(lang, "il martedì", "Tuesday"),
+        2 => text(lang, "il mercoledì", "Wednesday"),
+        3 => text(lang, "il giovedì", "Thursday"),
+        4 => text(lang, "il venerdì", "Friday"),
+        5 => text(lang, "il sabato", "Saturday"),
+        _ => text(lang, "la domenica", "Sunday"),
+    }
+}
+
+/// "il primo mercoledì", "la prima domenica"; "Wednesday".
+fn the_first_day(wd: usize, lang: &str) -> String {
+    match wd % 7 {
+        0 => text(lang, "il primo lunedì", "Monday"),
+        1 => text(lang, "il primo martedì", "Tuesday"),
+        2 => text(lang, "il primo mercoledì", "Wednesday"),
+        3 => text(lang, "il primo giovedì", "Thursday"),
+        4 => text(lang, "il primo venerdì", "Friday"),
+        5 => text(lang, "il primo sabato", "Saturday"),
+        _ => text(lang, "la prima domenica", "Sunday"),
     }
 }
 
@@ -181,28 +246,19 @@ fn pct_it(p: i64) -> String {
 /// 120 g (tra 80 e 160)"; without a band the mean, said to have none,
 /// never an invented one; "nothing to prepare" for a plan with no line.
 pub fn headline_in(language: &str, reset_at: Timestamp, o: &Outcome, lines: usize) -> String {
-    let it = language == "it";
     if lines == 0 {
-        return if it { "Per il reset: niente da preparare".into() } else { "For the reset: nothing to prepare".into() };
+        return text(language, "Per il reset: niente da preparare", "For the reset: nothing to prepare");
     }
     let (wd, h) = (weekday(reset_at), hour_words(reset_at));
-    let when = format!("{} {} ({h} UTC)", weekday_name(wd, it), date_words(reset_at, it));
+    let when = text_with(language, "{weekday} {date} ({hour} UTC)", "{weekday} {date} ({hour} UTC)", &[("weekday", &weekday_name(wd, language)), ("date", &date_words(reset_at, language)), ("hour", &h)]);
     match (o.p10, o.p50, o.p90) {
         (Some(lo), Some(mid), Some(hi)) => {
             let (lo, mid, hi) = (whole_gold(lo), whole_gold(mid), whole_gold(hi));
-            if it {
-                format!("Per il reset di {when}: circa {mid} g (tra {lo} e {hi})")
-            } else {
-                format!("For the reset on {when}: about {mid}g ({lo} to {hi})")
-            }
+            text_with(language, "Per il reset di {when}: circa {mid} g (tra {lo} e {hi})", "For the reset on {when}: about {mid}g ({lo} to {hi})", &[("when", &when), ("mid", &mid), ("lo", &lo), ("hi", &hi)])
         }
         _ => {
             let mean = whole_gold(o.mean);
-            if it {
-                format!("Per il reset di {when}: circa {mean} g (senza fascia)")
-            } else {
-                format!("For the reset on {when}: about {mean}g (no range)")
-            }
+            text_with(language, "Per il reset di {when}: circa {mean} g (senza fascia)", "For the reset on {when}: about {mean}g (no range)", &[("when", &when), ("mean", &mean)])
         }
     }
 }
@@ -210,18 +266,17 @@ pub fn headline_in(language: &str, reset_at: Timestamp, o: &Outcome, lines: usiz
 /// The head line's amount alone, capitalised: "Circa 11 g (tra 7 e 17)",
 /// "Circa 46 g (senza fascia)", "Niente da preparare".
 pub fn amount_in(language: &str, o: &Outcome, lines: usize) -> String {
-    let it = language == "it";
     if lines == 0 {
-        return if it { "Niente da preparare".into() } else { "Nothing to prepare".into() };
+        return text(language, "Niente da preparare", "Nothing to prepare");
     }
     match (o.p10, o.p50, o.p90) {
         (Some(lo), Some(mid), Some(hi)) => {
             let (lo, mid, hi) = (whole_gold(lo), whole_gold(mid), whole_gold(hi));
-            if it { format!("Circa {mid} g (tra {lo} e {hi})") } else { format!("About {mid}g ({lo} to {hi})") }
+            text_with(language, "Circa {mid} g (tra {lo} e {hi})", "About {mid}g ({lo} to {hi})", &[("mid", &mid), ("lo", &lo), ("hi", &hi)])
         }
         _ => {
             let mean = whole_gold(o.mean);
-            if it { format!("Circa {mean} g (senza fascia)") } else { format!("About {mean}g (no range)") }
+            text_with(language, "Circa {mean} g (senza fascia)", "About {mean}g (no range)", &[("mean", &mean)])
         }
     }
 }
@@ -425,27 +480,14 @@ fn rhythm_prefix(market: &MarketKey) -> String {
 }
 
 fn rhythm_text(settings: &Settings, g: &RhythmGate) -> String {
-    let t = |it: &str, en: &str| tr(settings, it, en);
     let pct = |v: Option<f64>| v.map_or_else(|| "—".to_string(), |x| format!("{x:+.1}"));
     let (cases, weeks) = (g.cases, g.tested_weeks);
     match g.state {
         // The gate is tested only on weeks after the raids opened.
-        RhythmState::Few if weeks < weekly::MIN_TESTED_WEEKS => t(
-            &format!("Ritmo della settimana: non ancora misurabile (si prova solo sulle settimane dopo l'apertura dei raid: ne servono {}, finora {weeks}). I lotti non hanno un giorno.", weekly::MIN_TESTED_WEEKS),
-            &format!("Weekly rhythm: not measurable yet (tested only on weeks after the raids opened: it needs {}, so far {weeks}). The lots carry no day.", weekly::MIN_TESTED_WEEKS),
-        ),
-        RhythmState::Few => t(
-            &format!("Ritmo della settimana: non ancora misurabile ({cases} casi su {weeks} settimane provate; ne servono {} su {}). I lotti non hanno un giorno.", weekly::MIN_CASES, weekly::MIN_TESTED_WEEKS),
-            &format!("Weekly rhythm: not measurable yet ({cases} cases over {weeks} weeks tested; it needs {} over {}). The lots carry no day.", weekly::MIN_CASES, weekly::MIN_TESTED_WEEKS),
-        ),
-        RhythmState::Worse => t(
-            &format!("Ritmo della settimana: misurato, nessun giorno conviene (guadagno medio {} %, limite basso {} %, su {cases} casi in {weeks} settimane). I lotti non hanno un giorno.", pct(g.gain_pct()), pct(g.low_pct())),
-            &format!("Weekly rhythm: measured, no day pays (mean gain {} %, lower bound {} %, over {cases} cases in {weeks} weeks). The lots carry no day.", pct(g.gain_pct()), pct(g.low_pct())),
-        ),
-        RhythmState::On => t(
-            &format!("Ritmo della settimana: il giorno scelto rende in media {} % (limite basso {} %, su {cases} casi in {weeks} settimane).", pct(g.gain_pct()), pct(g.low_pct())),
-            &format!("Weekly rhythm: the day picked gains {} % on average (lower bound {} %, over {cases} cases in {weeks} weeks).", pct(g.gain_pct()), pct(g.low_pct())),
-        ),
+        RhythmState::Few if weeks < weekly::MIN_TESTED_WEEKS => trf(settings, "Ritmo della settimana: non ancora misurabile (si prova solo sulle settimane dopo l'apertura dei raid: ne servono {min_tested_weeks}, finora {weeks}). I lotti non hanno un giorno.", "Weekly rhythm: not measurable yet (tested only on weeks after the raids opened: it needs {min_tested_weeks}, so far {weeks}). The lots carry no day.", &[("min_tested_weeks", &weekly::MIN_TESTED_WEEKS), ("weeks", &weeks)]),
+        RhythmState::Few => trf(settings, "Ritmo della settimana: non ancora misurabile ({cases} casi su {weeks} settimane provate; ne servono {min_cases} su {min_tested_weeks}). I lotti non hanno un giorno.", "Weekly rhythm: not measurable yet ({cases} cases over {weeks} weeks tested; it needs {min_cases} over {min_tested_weeks}). The lots carry no day.", &[("cases", &cases), ("weeks", &weeks), ("min_cases", &weekly::MIN_CASES), ("min_tested_weeks", &weekly::MIN_TESTED_WEEKS)]),
+        RhythmState::Worse => trf(settings, "Ritmo della settimana: misurato, nessun giorno conviene (guadagno medio {gain_pct} %, limite basso {low_pct} %, su {cases} casi in {weeks} settimane). I lotti non hanno un giorno.", "Weekly rhythm: measured, no day pays (mean gain {gain_pct} %, lower bound {low_pct} %, over {cases} cases in {weeks} weeks). The lots carry no day.", &[("gain_pct", &pct(g.gain_pct())), ("low_pct", &pct(g.low_pct())), ("cases", &cases), ("weeks", &weeks)]),
+        RhythmState::On => trf(settings, "Ritmo della settimana: il giorno scelto rende in media {gain_pct} % (limite basso {low_pct} %, su {cases} casi in {weeks} settimane).", "Weekly rhythm: the day picked gains {gain_pct} % on average (lower bound {low_pct} %, over {cases} cases in {weeks} weeks).", &[("gain_pct", &pct(g.gain_pct())), ("low_pct", &pct(g.low_pct())), ("cases", &cases), ("weeks", &weeks)]),
     }
 }
 
@@ -460,24 +502,23 @@ fn evidence_text(settings: &Settings, o: &Outcome, lines: usize, state: &str, da
     if lines == 0 {
         return t("con le ricette e le scorte che hai, niente da preparare", "with the recipes and stock you have, nothing to prepare");
     }
-    let (range_it, range_en) = if days == TWO_WEEK_HORIZON { ("la fascia a due settimane", "the two-week range") } else { ("la fascia a una settimana", "the one-week range") };
+    let two_weeks = days == TWO_WEEK_HORIZON;
     match o.evidence {
         Evidence::Market => {
-            let (ahead_it, ahead_en) = match (needed.contains(&WEEK_HORIZON), needed.contains(&TWO_WEEK_HORIZON)) {
-                (true, true) => ("a una e a due settimane", "one and two weeks ahead"),
-                (false, true) => ("a due settimane", "two weeks ahead"),
-                _ => ("a una settimana", "a week ahead"),
-            };
-            t(&format!("stima iniziale (prezzi del mercato {ahead_it}, {} prezzi verificati)", o.cases), &format!("first estimate (market prices {ahead_en}, {} prices checked)", o.cases))
+            let cases = [("cases", &o.cases as &dyn std::fmt::Display)];
+            match (needed.contains(&WEEK_HORIZON), needed.contains(&TWO_WEEK_HORIZON)) {
+                (true, true) => trf(settings, "stima iniziale (prezzi del mercato a una e a due settimane, {cases} prezzi verificati)", "first estimate (market prices one and two weeks ahead, {cases} prices checked)", &cases),
+                (false, true) => trf(settings, "stima iniziale (prezzi del mercato a due settimane, {cases} prezzi verificati)", "first estimate (market prices two weeks ahead, {cases} prices checked)", &cases),
+                _ => trf(settings, "stima iniziale (prezzi del mercato a una settimana, {cases} prezzi verificati)", "first estimate (market prices a week ahead, {cases} prices checked)", &cases),
+            }
         }
         Evidence::CannotEstimate => t("nessuna fascia: una riga è in una classe di prezzi che qui non regge la prova (non stimabile)", "no range: a line is in a class of prices that fails its test here (cannot be estimated)"),
         Evidence::NotMeasured => t("nessuna fascia: vendite non misurate", "no range: sales not measured"),
-        Evidence::FirstEstimate if state == "failed" => t(&format!("senza fascia: {range_it} non passa la prova di copertura"), &format!("no range: {range_en} does not pass its coverage test")),
-        Evidence::FirstEstimate if days == TWO_WEEK_HORIZON && (kept as usize) < TWO_WEEK_MIN_DAYS => t(
-            &format!("senza fascia: la fascia a due settimane richiede circa {TWO_WEEK_MIN_DAYS} giorni di prezzi e l'app ne tiene {kept} (Impostazioni › Dati)"),
-            &format!("no range: the two-week range needs about {TWO_WEEK_MIN_DAYS} days of prices and the app keeps {kept} (Settings › Data)"),
-        ),
-        Evidence::FirstEstimate => t(&format!("senza fascia: {range_it} non è ancora misurata"), &format!("no range: {range_en} is not measured yet")),
+        Evidence::FirstEstimate if state == "failed" && two_weeks => t("senza fascia: la fascia a due settimane non passa la prova di copertura", "no range: the two-week range does not pass its coverage test"),
+        Evidence::FirstEstimate if state == "failed" => t("senza fascia: la fascia a una settimana non passa la prova di copertura", "no range: the one-week range does not pass its coverage test"),
+        Evidence::FirstEstimate if days == TWO_WEEK_HORIZON && (kept as usize) < TWO_WEEK_MIN_DAYS => trf(settings, "senza fascia: la fascia a due settimane richiede circa {two_week_min_days} giorni di prezzi e l'app ne tiene {kept} (Impostazioni › Dati)", "no range: the two-week range needs about {two_week_min_days} days of prices and the app keeps {kept} (Settings › Data)", &[("two_week_min_days", &TWO_WEEK_MIN_DAYS), ("kept", &kept)]),
+        Evidence::FirstEstimate if two_weeks => t("senza fascia: la fascia a due settimane non è ancora misurata", "no range: the two-week range is not measured yet"),
+        Evidence::FirstEstimate => t("senza fascia: la fascia a una settimana non è ancora misurata", "no range: the one-week range is not measured yet"),
     }
 }
 
@@ -486,7 +527,7 @@ fn limit_text(settings: &Settings, limit: Option<QuantityLimit>) -> Option<Strin
     Some(match limit? {
         QuantityLimit::Share => return None,
         QuantityLimit::Cash => t("Di più non si può: finito l'oro.", "No more: the gold ran out."),
-        QuantityLimit::Max => t(&format!("Di più non si può: il massimo di creazioni per ricetta ({}).", settings.planner_max_crafts), &format!("No more: the most crafts a recipe may have ({}).", settings.planner_max_crafts)),
+        QuantityLimit::Max => trf(settings, "Di più non si può: il massimo di creazioni per ricetta ({planner_max_crafts}).", "No more: the most crafts a recipe may have ({planner_max_crafts}).", &[("planner_max_crafts", &settings.planner_max_crafts)]),
         QuantityLimit::Materials => t("Di più non si può: non ci sono altri materiali in vendita.", "No more: no more materials on sale."),
         QuantityLimit::Cooldown => t("Uno solo: c'è un tempo di ricarica.", "Just one: it has a cooldown."),
         QuantityLimit::Price => t("Di più renderebbe meno: il prezzo scende con quante ne metti in vendita.", "More would earn less: the price falls with the units you list."),
@@ -499,7 +540,7 @@ impl Engine {
     /// The stock for the reset of `market` ([module docs](self)).
     pub fn reset_stock(&self, market: &MarketKey, now: Timestamp) -> Result<ResetStock> {
         let settings = self.settings()?;
-        let it = settings.language == "it";
+        let lang = settings.language.as_str();
         let t = |a: &str, b: &str| tr(&settings, a, b);
         let reset = next_reset(market.region, now);
         let events = self.calendar().dated(market.region);
@@ -518,12 +559,12 @@ impl Engine {
         let recipes = merged_recipes(&db)?;
         let span = db.history_span(market)?;
         drop(db);
-        let (when, when_short) = when_words(reset, it);
+        let (when, when_short) = when_words(reset, lang);
         let mut out = ResetStock {
             market: market.id(),
             character: character.as_ref().map(|c| c.name.clone()),
             reset_at: reset,
-            days: (0..7u8).map(|d| ResetDay { day: d, starts_at: reset + i64::from(d) * DAY, weekday: weekday_name(weekday(reset + i64::from(d) * DAY), it).to_string() }).collect(),
+            days: (0..7u8).map(|d| ResetDay { day: d, starts_at: reset + i64::from(d) * DAY, weekday: weekday_name(weekday(reset + i64::from(d) * DAY), lang) }).collect(),
             when,
             when_short,
             not_added: t(
@@ -642,22 +683,18 @@ impl Engine {
         let any_run_up = raids.iter().any(|e| e.run_up_from() <= now);
         let base_event = raids.iter().rev().find(|e| e.run_up_from() <= now && span.is_some_and(|(first, _, _)| first <= e.run_up_from())).copied();
         out.base_at = base_event.map(DatedEvent::run_up_from);
-        out.base_event = base_event.map(|e| if it { e.title.0.clone() } else { e.title.1.clone() });
+        out.base_event = base_event.map(|e| tr(&settings, &e.title.0, &e.title.1));
         let base_at = out.base_at;
         let risk_words = |risk: Option<Copper>| -> String {
             match (risk, base_at) {
                 (Some(r), Some(at)) => {
-                    let (date, x) = (date_words(at, it), whole_gold(r));
+                    let (date, x) = (date_words(at, &settings.language), whole_gold(r));
                     // Under a gold: no "0g less".
-                    let (less_it, less_en) = if x == 0 {
-                        ("quasi lo stesso (meno di 1 g in meno)".to_string(), "about the same (under 1g less)".to_string())
+                    if x == 0 {
+                        trf(&settings, "Se i prezzi tornano a quelli di prima della rincorsa ai raid ({date}), questa scorta renderebbe quasi lo stesso (meno di 1 g in meno).", "If prices go back to where they stood before the raid run-up ({date}), this stock would bring about the same (under 1g less).", &[("date", &date)])
                     } else {
-                        (format!("circa {x} g in meno"), format!("about {x}g less"))
-                    };
-                    t(
-                        &format!("Se i prezzi tornano a quelli di prima della rincorsa ai raid ({date}), questa scorta renderebbe {less_it}."),
-                        &format!("If prices go back to where they stood before the raid run-up ({date}), this stock would bring {less_en}."),
-                    )
+                        trf(&settings, "Se i prezzi tornano a quelli di prima della rincorsa ai raid ({date}), questa scorta renderebbe circa {x} g in meno.", "If prices go back to where they stood before the raid run-up ({date}), this stock would bring about {x}g less.", &[("date", &date), ("x", &x)])
+                    }
                 }
                 _ if any_run_up => t("Base di prima dei raid non più nello storico.", "Pre-raid base no longer in the history."),
                 _ => String::new(),
@@ -755,19 +792,16 @@ impl Engine {
             // In sentences.
             let have = h + l;
             let share_pct = (share * 100.0).round();
-            let mut make_text = t(
-                &format!("Obiettivo della settimana: {target} (il {share_pct} % di {sold:.0} vendite al giorno per 7 giorni). Ne hai {have}"),
-                &format!("Target for the week: {target} ({share_pct} % of {sold:.0} sales a day for 7 days). You have {have}"),
-            );
+            let mut make_text = trf(&settings, "Obiettivo della settimana: {target} (il {share_pct} % di {sold} vendite al giorno per 7 giorni). Ne hai {have}", "Target for the week: {target} ({share_pct} % of {sold} sales a day for 7 days). You have {have}", &[("target", &target), ("share_pct", &share_pct), ("sold", &format!("{sold:.0}")), ("have", &have)]);
             if l > 0 {
-                make_text.push_str(&t(&format!(", di cui {l} all'asta"), &format!(", {l} of them on auction")));
+                make_text.push_str(&trf(&settings, ", di cui {l} all'asta", ", {l} of them on auction", &[("l", &l)]));
             }
             make_text.push('.');
             let planner_limit = batches.first().and_then(|c| c.limit);
             let limit = if to_make > 0 {
-                make_text.push_str(&t(&format!(" Da fare {to_make}"), &format!(" To make {to_make}")));
+                make_text.push_str(&trf(&settings, " Da fare {to_make}", " To make {to_make}", &[("to_make", &to_make)]));
                 if in_today > 0 {
-                    make_text.push_str(&t(&format!(", di cui {in_today} nel piano di oggi"), &format!(", {in_today} of them in today's plan")));
+                    make_text.push_str(&trf(&settings, ", di cui {in_today} nel piano di oggi", ", {in_today} of them in today's plan", &[("in_today", &in_today)]));
                 }
                 make_text.push('.');
                 if let Some(s) = limit_text(&settings, planner_limit) {
@@ -792,25 +826,21 @@ impl Engine {
                 Some(code.to_string())
             };
             let post_text = match (n_lots, day_wd) {
-                (1, None) => t(&format!("In un lotto da circa {lot_size}."), &format!("In one lot of about {lot_size}.")),
-                (1, Some(wd)) => t(&format!("In un lotto da circa {lot_size}, {}.", the_day(wd, true)), &format!("In one lot of about {lot_size}, on {}.", the_day(wd, false))),
-                (n, None) => t(&format!("In {n} lotti da circa {lot_size}, uno al giorno."), &format!("In {n} lots of about {lot_size}, one a day.")),
-                (n, Some(wd)) => {
-                    let first_it = if wd == 6 { "la prima domenica".to_string() } else { format!("il primo {}", WEEKDAYS_IT[wd]) };
-                    t(&format!("In {n} lotti da circa {lot_size}, uno al giorno, {first_it}."), &format!("In {n} lots of about {lot_size}, one a day, the first on {}.", WEEKDAYS_EN[wd]))
-                }
+                (1, None) => trf(&settings, "In un lotto da circa {lot_size}.", "In one lot of about {lot_size}.", &[("lot_size", &lot_size)]),
+                (1, Some(wd)) => trf(&settings, "In un lotto da circa {lot_size}, {day}.", "In one lot of about {lot_size}, on {day}.", &[("lot_size", &lot_size), ("day", &the_day(wd, &settings.language))]),
+                (n, None) => trf(&settings, "In {n} lotti da circa {lot_size}, uno al giorno.", "In {n} lots of about {lot_size}, one a day.", &[("n", &n), ("lot_size", &lot_size)]),
+                (n, Some(wd)) => trf(&settings, "In {n} lotti da circa {lot_size}, uno al giorno, {first}.", "In {n} lots of about {lot_size}, one a day, the first on {first}.", &[("n", &n), ("lot_size", &lot_size), ("first", &the_first_day(wd, &settings.language))]),
             };
             let day_text = day.zip(day_wd).map(|((_, pct), wd)| {
                 let (p, n) = (pct.round() as i64, gate.weeks_used);
-                let (sells_it, sells_en, unmeasured_it, unmeasured_en) = if sales.is_some() {
-                    (" e si vende almeno quanto la media", " and sells at least as much as the average day", "", "")
+                // Italian says the percentage with its article ("l'8 %").
+                let pct = trf(&settings, &pct_it(p), "{p} %", &[("p", &p)]);
+                let values: [(&str, &dyn std::fmt::Display); 3] = [("day", &the_day(wd, &settings.language)), ("pct", &pct), ("n", &n)];
+                if sales.is_some() {
+                    trf(&settings, "Di solito {day} costa circa {pct} più della media della settimana e si vende almeno quanto la media (misurato su {n} settimane).", "Usually {day} costs about {pct} more than the week's average and sells at least as much as the average day (measured over {n} weeks).", &values)
                 } else {
-                    ("", "", " (vendite per giorno non misurate)", " (sales by day not measured)")
-                };
-                t(
-                    &format!("Di solito {} costa circa {} più della media della settimana{sells_it} (misurato su {n} settimane){unmeasured_it}.", the_day(wd, true), pct_it(p)),
-                    &format!("Usually {} costs about {p} % more than the week's average{sells_en} (measured over {n} weeks){unmeasured_en}.", the_day(wd, false)),
-                )
+                    trf(&settings, "Di solito {day} costa circa {pct} più della media della settimana (misurato su {n} settimane) (vendite per giorno non misurate).", "Usually {day} costs about {pct} more than the week's average (measured over {n} weeks) (sales by day not measured).", &values)
+                }
             });
             let mut why = format!("{make_text} {post_text}");
             if let Some(d) = &day_text {
@@ -837,7 +867,7 @@ impl Engine {
                     sold_per_day: sold,
                     absorb_per_day: absorb,
                     best_day: day.map(|(d, _)| d as u8),
-                    best_weekday: day_wd.map(|wd| weekday_name(wd, it).to_string()),
+                    best_weekday: day_wd.map(|wd| weekday_name(wd, lang)),
                     day_pct: day.map(|(_, p)| p),
                     day_sales_share,
                     sale_days,
@@ -896,13 +926,13 @@ impl Engine {
         let missing = lines.len() - with_base.len();
         if out.risk.is_some() && missing > 0 {
             let s = out.risk_text.trim_end_matches('.').to_string();
-            out.risk_text = t(&format!("{s} (senza {missing} oggetti: la loro base non è più nello storico)."), &format!("{s} (without {missing} items: their base is no longer in the history)."));
+            out.risk_text = trf(&settings, "{s} (senza {missing} oggetti: la loro base non è più nello storico).", "{s} (without {missing} items: their base is no longer in the history).", &[("s", &s), ("missing", &missing)]);
         }
         // What the raids' study measured since they opened: its sentence on
         // the days after (none before a day has passed).
         if let Some(e) = raids.iter().rev().find(|e| e.at <= now) {
             if let Some(s) = self.event_study(market, &e.id)?.filter(|s| s.last_day >= 1) {
-                let after = t(&format!("Nei {} giorni dopo", s.last_day), &format!("In the {} days after", s.last_day));
+                let after = trf(&settings, "Nei {last_day} giorni dopo", "In the {last_day} days after", &[("last_day", &s.last_day)]);
                 out.context = crate::event_study::lines(&settings, &s).into_iter().find(|l| l.starts_with(&after));
             }
         }
@@ -999,7 +1029,6 @@ impl Engine {
     /// event. `None` when any piece is missing.
     pub fn last_time_path(&self, market: &MarketKey, item_id: ItemId, now: Timestamp) -> Result<Option<LastTimePath>> {
         let settings = self.settings()?;
-        let it = settings.language == "it";
         let db = self.db();
         let book = book_for(&db, &settings, market)?.map(|(_, b)| b);
         let info = db.item(item_id)?;
@@ -1033,14 +1062,14 @@ impl Engine {
             if points.len() < 2 {
                 continue;
             }
-            let previous_title = if it { previous.title_it.clone() } else { previous.title_en.clone() };
-            let date = date_words(previous.event_at, it);
+            let previous_title = tr(&settings, &previous.title_it, &previous.title_en);
+            let date = date_words(previous.event_at, &settings.language);
             return Ok(Some(LastTimePath {
                 event_id: e.id.clone(),
-                event_title: if it { e.title.0.clone() } else { e.title.1.clone() },
+                event_title: tr(&settings, &e.title.0, &e.title.1),
                 event_at: e.at,
                 previous_id: previous.event_id.clone(),
-                label: tr(&settings, &format!("come l'ultima volta ({previous_title}, {date})"), &format!("like last time ({previous_title}, {date})")),
+                label: trf(&settings, "come l'ultima volta ({previous_title}, {date})", "like last time ({previous_title}, {date})", &[("previous_title", &previous_title), ("date", &date)]),
                 note: tr(&settings, "non è una previsione: è quello che fece l'evento precedente", "not a forecast: it is what the previous event did"),
                 previous_title,
                 previous_at: previous.event_at,
@@ -1073,12 +1102,12 @@ mod tests {
         let reset = 1_797_393_600;
         assert_eq!(weekday(reset), 2);
         assert_eq!(weekday(0), 3, "1970-01-01 was a Thursday");
-        assert_eq!(date_words(reset, true), "16 dicembre");
-        assert_eq!(date_words(reset, false), "16 December");
-        assert_eq!(when_words(reset, true), ("mercoledì 16 dicembre, 04:00 UTC".to_string(), "mer 16 dic, 04:00 UTC".to_string()));
-        assert_eq!(when_words(reset, false).1, "Wed 16 Dec, 04:00 UTC");
-        assert_eq!(the_day(6, true), "la domenica");
-        assert_eq!(the_day(2, true), "il mercoledì");
+        assert_eq!(date_words(reset, "it"), "16 dicembre");
+        assert_eq!(date_words(reset, "en"), "16 December");
+        assert_eq!(when_words(reset, "it"), ("mercoledì 16 dicembre, 04:00 UTC".to_string(), "mer 16 dic, 04:00 UTC".to_string()));
+        assert_eq!(when_words(reset, "en").1, "Wed 16 Dec, 04:00 UTC");
+        assert_eq!(the_day(6, "it"), "la domenica");
+        assert_eq!(the_day(2, "it"), "il mercoledì");
         assert_eq!((pct_it(8), pct_it(11), pct_it(12), pct_it(85), pct_it(1), pct_it(18)), ("l'8 %".into(), "l'11 %".into(), "il 12 %".into(), "l'85 %".into(), "l'1 %".into(), "il 18 %".into()));
     }
 
@@ -1093,6 +1122,31 @@ mod tests {
         assert_eq!(headline_in("en", reset, &point, 1), "For the reset on Wednesday 16 December (04:00 UTC): about 46g (no range)");
         assert_eq!(headline_in("it", reset, &point, 0), "Per il reset: niente da preparare");
         assert_eq!(headline_in("en", reset, &point, 0), "For the reset: nothing to prepare");
+    }
+
+    /// German, French and Spanish: the catalogues' words, dates and coin
+    /// letters in the same sentences (a test of the catalogues as much as
+    /// of the code; `i18n::tests` has the rules).
+    #[test]
+    fn the_head_line_in_german_french_and_spanish() {
+        let reset = 1_797_393_600;
+        let ranged = Outcome { p10: Some(805_000), p50: Some(1_204_999), p90: Some(1_600_000), mean: 1_210_000, evidence: Evidence::Market, cases: 900, ..Default::default() };
+        let point = Outcome::point(455_000, Evidence::FirstEstimate);
+        if crate::i18n::is_language("de") {
+            assert_eq!(date_words(reset, "de"), "16. Dezember");
+            assert_eq!(when_words(reset, "de").1, "Mi, 16. Dez., 04:00 UTC");
+            assert_eq!(headline_in("de", reset, &ranged, 2), "Für den Reset am Mittwoch, 16. Dezember (04:00 UTC): etwa 120 g (81 bis 160)");
+            assert_eq!(amount_in("de", &point, 1), "Etwa 46 g (ohne Band)");
+        }
+        if crate::i18n::is_language("fr") {
+            assert_eq!(date_words(reset, "fr"), "16 décembre");
+            assert_eq!(headline_in("fr", reset, &ranged, 2), "Pour le reset du mercredi 16 décembre (04:00 UTC) : environ 120 po (de 81 à 160)");
+            assert_eq!(headline_in("fr", reset, &point, 0), "Pour le reset : rien à préparer");
+        }
+        if crate::i18n::is_language("es") {
+            assert_eq!(date_words(reset, "es"), "16 de diciembre");
+            assert_eq!(headline_in("es", reset, &point, 1), "Para el reinicio del miércoles 16 de diciembre (04:00 UTC): unos 46 o (sin franja)");
+        }
     }
 
     #[test]

@@ -20,6 +20,7 @@ use capital_core::Timestamp;
 
 use crate::analysis::{book_for, RoutePlan};
 use crate::{Engine, EngineError, Result};
+use crate::i18n::trf;
 
 /// Maximum number of items with prices written for tooltips.
 pub const MAX_PRICED_ITEMS: usize = 20_000;
@@ -1639,22 +1640,17 @@ fn week_of(rows: &[capital_store::HistoryRow], now: Timestamp) -> Vec<i64> {
 
 /// One sentence of stock advice in the app's language.
 fn stock_text(settings: &crate::Settings, a: &crate::stock::StockAdvice) -> String {
-    use capital_core::money::format_money;
     use crate::analysis::tr;
     match a.action.as_str() {
         "craft" => match &a.craft {
-            Some(c) => tr(
-                settings,
-                &format!("Crea {}× {} con {}: +{} rispetto a vendere.", c.crafts, c.recipe, c.crafter, format_money(c.total_gain)),
-                &format!("Craft {}× {} with {}: +{} over selling.", c.crafts, c.recipe, c.crafter, format_money(c.total_gain)),
-            ),
+            Some(c) => trf(settings, "Crea {crafts}× {recipe} con {crafter}: +{total_gain} rispetto a vendere.", "Craft {crafts}× {recipe} with {crafter}: +{total_gain} over selling.", &[("crafts", &c.crafts), ("recipe", &c.recipe), ("crafter", &c.crafter), ("total_gain", &crate::i18n::money(&settings.language, c.total_gain))]),
             None => tr(settings, "Creala.", "Craft it."),
         },
         "sell" => {
-            let days = a.days_to_sell.map(|d| if d < 1.0 { tr(settings, "meno di un giorno", "under a day") } else { tr(settings, &format!("{:.0} giorni", d), &format!("{:.0} days", d)) }).unwrap_or_default();
-            tr(settings, &format!("Vendila all'asta: se ne va in {days}."), &format!("Sell it at auction: it goes in {days}."))
+            let days = a.days_to_sell.map(|d| if d < 1.0 { tr(settings, "meno di un giorno", "under a day") } else { trf(settings, "{d} giorni", "{d} days", &[("d", &format!("{d:.0}"))]) }).unwrap_or_default();
+            trf(settings, "Vendila all'asta: se ne va in {days}.", "Sell it at auction: it goes in {days}.", &[("days", &days)])
         }
-        "vendor" => tr(settings, &format!("Il mercante paga di più: {}.", format_money(a.value)), &format!("A vendor pays more: {}.", format_money(a.value))),
+        "vendor" => trf(settings, "Il mercante paga di più: {value}.", "A vendor pays more: {value}.", &[("value", &crate::i18n::money(&settings.language, a.value))]),
         _ => tr(settings, "Tienila.", "Keep it."),
     }
 }

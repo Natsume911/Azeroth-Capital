@@ -29,6 +29,7 @@ use capital_store::{Store, WatchEntry};
 
 use crate::settings::Settings;
 use crate::{Engine, EngineError, Result};
+use crate::i18n::trf;
 
 /// Window used for reference prices ("normal" price of an item).
 const REFERENCE_WINDOW: i64 = 14 * DAY;
@@ -66,7 +67,7 @@ pub(crate) fn wait_words(settings: &Settings) -> String {
     if SUPPLY_WAIT_DAYS <= 1.0 {
         tr(settings, "oltre un giorno", "over a day")
     } else {
-        tr(settings, &format!("oltre {SUPPLY_WAIT_DAYS:.0} giorni"), &format!("over {SUPPLY_WAIT_DAYS:.0} days"))
+        trf(settings, "oltre {supply_wait_days} giorni", "over {supply_wait_days} days", &[("supply_wait_days", &format!("{SUPPLY_WAIT_DAYS:.0}"))])
     }
 }
 /// Whether the prudent and balanced profiles change the plan. They do once
@@ -258,11 +259,7 @@ pub(crate) fn history_origin_words(db: &Store, settings: &Settings, market: &Mar
     let window = REFERENCE_WINDOW / DAY;
     let (days, _) = db.history_days_of(market, capital_store::ADDON_HISTORY_SOURCE, now - REFERENCE_WINDOW)?;
     Ok((days > 0).then(|| {
-        tr(
-            settings,
-            &format!("Prezzi abituali: anche dalle tue scansioni in gioco ({days} giorni su {window})."),
-            &format!("Usual prices: also from your in-game scans ({days} days of {window})."),
-        )
+        trf(settings, "Prezzi abituali: anche dalle tue scansioni in gioco ({days} giorni su {window}).", "Usual prices: also from your in-game scans ({days} days of {window}).", &[("days", &days), ("window", &window)])
     }))
 }
 
@@ -412,7 +409,7 @@ pub(crate) fn origin_words(settings: &Settings, origin: &crate::tk::SalesOrigin)
 /// disenchants set it, nothing for the estimate from the game's rules.
 pub(crate) fn observed_words(settings: &Settings, observed: Option<u32>) -> String {
     match observed {
-        Some(n) => tr(settings, &format!("; valore: media dei tuoi {n} disincanti di questa fascia"), &format!("; value: the average of your {n} disenchants of this band")),
+        Some(n) => trf(settings, "; valore: media dei tuoi {n} disincanti di questa fascia", "; value: the average of your {n} disenchants of this band", &[("n", &n)]),
         None => String::new(),
     }
 }
@@ -433,8 +430,8 @@ fn sold_words(sold: f64) -> String {
 pub(crate) fn sales_evidence(settings: &Settings, sold: f64, of: Option<&str>, origin: &crate::tk::SalesOrigin) -> String {
     let (n, src) = (sold_words(sold), origin_words(settings, origin));
     match of {
-        Some(name) => tr(settings, &format!("Vendite di {name}: {n} al giorno{src}"), &format!("{name} sales: {n} a day{src}")),
-        None => tr(settings, &format!("Vendite: {n} al giorno{src}"), &format!("Sales: {n} a day{src}")),
+        Some(name) => trf(settings, "Vendite di {name}: {n} al giorno{src}", "{name} sales: {n} a day{src}", &[("name", &name), ("n", &n), ("src", &src)]),
+        None => trf(settings, "Vendite: {n} al giorno{src}", "Sales: {n} a day{src}", &[("n", &n), ("src", &src)]),
     }
 }
 
@@ -496,11 +493,10 @@ pub(crate) use crate::i18n::tr;
 
 /// The planner's exclusions in the user's language, one line per reason
 /// instead of one per recipe.
-/// `50s`, `1g 20s`, `35c`: as the game writes amounts, with the letters
-/// Italian and English share (`crate::i18n::coins` writes another
-/// language's).
-pub(crate) fn coins(copper: i64) -> String {
-    crate::i18n::coins("en", copper)
+/// `50s`, `1g 20s`, `35c`: as the game writes amounts, with the
+/// language's letters (`coin.gold`… in its catalogue).
+pub(crate) fn coins(lang: &str, copper: i64) -> String {
+    crate::i18n::coins(lang, copper)
 }
 
 /// When a batch sells, in words: within the hour, within the day, a little
@@ -514,7 +510,7 @@ pub(crate) fn sell_when(settings: &Settings, days: f64) -> String {
         tr(settings, "in poco più di un giorno", "in a little over a day")
     } else {
         let n = days.round();
-        tr(settings, &format!("in ~{n:.0} giorni"), &format!("in ~{n:.0} days"))
+        trf(settings, "in ~{n} giorni", "in ~{n} days", &[("n", &format!("{n:.0}"))])
     }
 }
 
@@ -540,7 +536,7 @@ pub(crate) fn sell_time_words(settings: &Settings, t: &capital_core::planner::Se
 pub(crate) fn queue_words(settings: &Settings, days: f64, on_sale: u64, sold_per_day: f64, source: &str) -> String {
     let sold = sold_words(sold_per_day);
     let when = if days.is_finite() { sell_when(settings, days) } else { tr(settings, "chissà quando", "who knows when") };
-    tr(settings, &format!("Si vende {when}: {on_sale} in vendita, {sold} al giorno{source}."), &format!("Sells {when}: {on_sale} on sale, {sold} a day{source}."))
+    trf(settings, "Si vende {when}: {on_sale} in vendita, {sold} al giorno{source}.", "Sells {when}: {on_sale} on sale, {sold} a day{source}.", &[("when", &when), ("on_sale", &on_sale), ("sold", &sold), ("source", &source)])
 }
 
 pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String> {
@@ -548,7 +544,7 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
         let shown = names.iter().take(4).map(String::as_str).collect::<Vec<_>>().join(", ");
         match names.len().saturating_sub(4) {
             0 => shown,
-            more => format!("{shown} {}", tr(settings, &format!("e altre {more}"), &format!("and {more} more"))),
+            more => format!("{shown} {}", trf(settings, "e altre {more}", "and {more} more", &[("more", &more)])),
         }
     };
     let mut notes = Vec::new();
@@ -558,7 +554,7 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             "{}: {}.",
             match n {
                 1 => tr(settings, "1 ricetta esclusa perché il prodotto non ha dati sui volumi di vendita", "1 recipe left out: no sales volume data for the product"),
-                _ => tr(settings, &format!("{n} ricette escluse perché il prodotto non ha dati sui volumi di vendita"), &format!("{n} recipes left out: no sales volume data for the product")),
+                _ => trf(settings, "{n} ricette escluse perché il prodotto non ha dati sui volumi di vendita", "{n} recipes left out: no sales volume data for the product", &[("n", &n)]),
             },
             list(&p.no_volume)
         ));
@@ -569,7 +565,7 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             "{}: {}.",
             match n {
                 1 => tr(settings, "1 ricetta esclusa perché la domanda non basta per una sola creazione con la quota di mercato scelta", "1 recipe left out: demand too low for one craft at the chosen market share"),
-                _ => tr(settings, &format!("{n} ricette escluse perché la domanda non basta per una sola creazione con la quota di mercato scelta"), &format!("{n} recipes left out: demand too low for one craft at the chosen market share")),
+                _ => trf(settings, "{n} ricette escluse perché la domanda non basta per una sola creazione con la quota di mercato scelta", "{n} recipes left out: demand too low for one craft at the chosen market share", &[("n", &n)]),
             },
             list(&p.low_demand)
         ));
@@ -580,7 +576,7 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             "{}: {}.",
             match n {
                 1 => tr(settings, "1 ricetta esclusa perché all'asta c'è già più di una settimana di vendite del prodotto", "1 recipe left out: more than a week of the product's sales is already listed"),
-                _ => tr(settings, &format!("{n} ricette escluse perché all'asta c'è già più di una settimana di vendite del prodotto"), &format!("{n} recipes left out: more than a week of the product's sales is already listed")),
+                _ => trf(settings, "{n} ricette escluse perché all'asta c'è già più di una settimana di vendite del prodotto", "{n} recipes left out: more than a week of the product's sales is already listed", &[("n", &n)]),
             },
             list(&p.saturated)
         ));
@@ -591,19 +587,19 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             "{}: {}.",
             match n {
                 1 => tr(settings, "1 ricetta esclusa perché hai già abbastanza prodotto da vendere (borse, banca, posta o all'asta)", "1 recipe left out: you already have enough of the product to sell (bags, bank, mail or on auction)"),
-                _ => tr(settings, &format!("{n} ricette escluse perché hai già abbastanza prodotto da vendere (borse, banca, posta o all'asta)"), &format!("{n} recipes left out: you already have enough of the product to sell (bags, bank, mail or on auction)")),
+                _ => trf(settings, "{n} ricette escluse perché hai già abbastanza prodotto da vendere (borse, banca, posta o all'asta)", "{n} recipes left out: you already have enough of the product to sell (bags, bank, mail or on auction)", &[("n", &n)]),
             },
             list(&p.owned)
         ));
     }
     if !p.crumbs.is_empty() {
         let n = p.crumbs.len();
-        let below = coins(p.crumbs_below);
+        let below = coins(&settings.language, p.crumbs_below);
         notes.push(format!(
             "{}: {}.",
             match n {
-                1 => tr(settings, &format!("1 ricetta esclusa perché il suo lotto renderebbe meno di {below} (non vale il tempo all'asta)"), &format!("1 recipe left out: its batch would earn less than {below} (not worth the time at the auction house)")),
-                _ => tr(settings, &format!("{n} ricette escluse perché il loro lotto renderebbe meno di {below} (non vale il tempo all'asta)"), &format!("{n} recipes left out: their batch would earn less than {below} (not worth the time at the auction house)")),
+                1 => trf(settings, "1 ricetta esclusa perché il suo lotto renderebbe meno di {below} (non vale il tempo all'asta)", "1 recipe left out: its batch would earn less than {below} (not worth the time at the auction house)", &[("below", &below)]),
+                _ => trf(settings, "{n} ricette escluse perché il loro lotto renderebbe meno di {below} (non vale il tempo all'asta)", "{n} recipes left out: their batch would earn less than {below} (not worth the time at the auction house)", &[("n", &n), ("below", &below)]),
             },
             list(&p.crumbs)
         ));
@@ -614,8 +610,8 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
         notes.push(format!(
             "{}: {}.",
             match n {
-                1 => tr(settings, &format!("1 ricetta esclusa perché aspetterebbe {wait} dietro quelli già in vendita"), &format!("1 recipe left out: it would wait {wait} behind the units already on sale")),
-                _ => tr(settings, &format!("{n} ricette escluse perché aspetterebbero {wait} dietro quelli già in vendita"), &format!("{n} recipes left out: they would wait {wait} behind the units already on sale")),
+                1 => trf(settings, "1 ricetta esclusa perché aspetterebbe {wait} dietro quelli già in vendita", "1 recipe left out: it would wait {wait} behind the units already on sale", &[("wait", &wait)]),
+                _ => trf(settings, "{n} ricette escluse perché aspetterebbero {wait} dietro quelli già in vendita", "{n} recipes left out: they would wait {wait} behind the units already on sale", &[("n", &n), ("wait", &wait)]),
             },
             list(&p.behind)
         ));
@@ -626,7 +622,7 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             "{}: {}.",
             match n {
                 1 => tr(settings, "1 ricetta esclusa perché non si vende nelle aste che metti: resterebbe in banca", "1 recipe left out: it does not sell within the listings you make, it would stay in the bank"),
-                _ => tr(settings, &format!("{n} ricette escluse perché non si vendono nelle aste che metti: resterebbero in banca"), &format!("{n} recipes left out: they do not sell within the listings you make, they would stay in the bank")),
+                _ => trf(settings, "{n} ricette escluse perché non si vendono nelle aste che metti: resterebbero in banca", "{n} recipes left out: they do not sell within the listings you make, they would stay in the bank", &[("n", &n)]),
             },
             list(&p.slow)
         ));
@@ -1043,14 +1039,10 @@ impl Engine {
             out.push(Alert {
                 kind: AlertKind::CooldownReady,
                 item_id: None,
-                title: tr(&settings, &format!("{} pronto", cd.name), &format!("{} ready", cd.name)),
+                title: trf(&settings, "{name} pronto", "{name} ready", &[("name", &cd.name)]),
                 detail: match cd.profit {
-                    Some(p) if p > 0 => tr(
-                        &settings,
-                        &format!("{}: tempo di ricarica finito, profitto atteso {} a creazione.", cd.character, capital_core::money::format_money(p)),
-                        &format!("{}: cooldown over, expected profit {} per craft.", cd.character, capital_core::money::format_money(p)),
-                    ),
-                    _ => tr(&settings, &format!("{}: cooldown terminato.", cd.character), &format!("{}: cooldown over.", cd.character)),
+                    Some(p) if p > 0 => trf(&settings, "{character}: tempo di ricarica finito, profitto atteso {profit} a creazione.", "{character}: cooldown over, expected profit {profit} per craft.", &[("character", &cd.character), ("profit", &crate::i18n::money(&settings.language, p))]),
+                    _ => trf(&settings, "{character}: cooldown terminato.", "{character}: cooldown over.", &[("character", &cd.character)]),
                 },
                 price: None,
                 reference: cd.profit,
@@ -1064,11 +1056,7 @@ impl Engine {
                 kind: AlertKind::StaleMarket,
                 item_id: None,
                 title: tr(&settings, "Prezzi non aggiornati", "Prices are out of date"),
-                detail: tr(
-                    &settings,
-                    &format!("L'ultimo snapshot ha {} ore.", snapshot.age(now) / 3_600),
-                    &format!("The latest snapshot is {} hours old.", snapshot.age(now) / 3_600),
-                ),
+                detail: trf(&settings, "L'ultimo snapshot ha {hours} ore.", "The latest snapshot is {hours} hours old.", &[("hours", &(snapshot.age(now) / 3_600))]),
                 price: None,
                 reference: None,
                 severity: 3,
@@ -1083,8 +1071,8 @@ impl Engine {
                 out.push(Alert {
                     kind: AlertKind::BelowTarget,
                     item_id: Some(w.item_id),
-                    title: tr(&settings, &format!("{name} sotto la soglia"), &format!("{name} below target")),
-                    detail: format!("{} ≤ {}", capital_core::money::format_money(q.min_buyout), capital_core::money::format_money(t)),
+                    title: trf(&settings, "{name} sotto la soglia", "{name} below target", &[("name", &name)]),
+                    detail: format!("{} ≤ {}", crate::i18n::money(&settings.language, q.min_buyout), crate::i18n::money(&settings.language, t)),
                     price: Some(q.min_buyout),
                     reference: Some(t),
                     severity: 2,
@@ -1094,8 +1082,8 @@ impl Engine {
                 out.push(Alert {
                     kind: AlertKind::AboveTarget,
                     item_id: Some(w.item_id),
-                    title: tr(&settings, &format!("{name} sopra la soglia"), &format!("{name} above target")),
-                    detail: format!("{} ≥ {}", capital_core::money::format_money(q.min_buyout), capital_core::money::format_money(t)),
+                    title: trf(&settings, "{name} sopra la soglia", "{name} above target", &[("name", &name)]),
+                    detail: format!("{} ≥ {}", crate::i18n::money(&settings.language, q.min_buyout), crate::i18n::money(&settings.language, t)),
                     price: Some(q.min_buyout),
                     reference: Some(t),
                     severity: 2,
@@ -1110,7 +1098,7 @@ impl Engine {
                 *units.entry(h.item_id).or_default() += h.quantity;
             }
         }
-        let money = |c: i64| capital_core::money::format_money(c);
+        let money = |c: i64| crate::i18n::money(&settings.language, c);
         for (item, held_units) in &units {
             let (Some(q), Some(r)) = (book.quote(*item), refs.get(item)) else { continue };
             if r.price > 0 && q.market_value as f64 >= r.price as f64 * SPIKE_RATIO && q.sold_per_day.unwrap_or(0.0) >= 1.0 {
@@ -1119,12 +1107,8 @@ impl Engine {
                 out.push(Alert {
                     kind: AlertKind::PriceSpike,
                     item_id: Some(*item),
-                    title: tr(&settings, &format!("Prezzo alto: {name}"), &format!("High price: {name}")),
-                    detail: tr(
-                        &settings,
-                        &format!("Vale {}, il {pct:.0}% sopra la sua mediana a 14 giorni ({}): buon momento per vendere i {held_units} che hai.", money(q.market_value), money(r.price)),
-                        &format!("Worth {}, {pct:.0}% above its 14-day median ({}): a good moment to sell the {held_units} you hold.", money(q.market_value), money(r.price)),
-                    ),
+                    title: trf(&settings, "Prezzo alto: {name}", "High price: {name}", &[("name", &name)]),
+                    detail: trf(&settings, "Vale {market_value}, il {pct}% sopra la sua mediana a 14 giorni ({price}): buon momento per vendere i {held_units} che hai.", "Worth {market_value}, {pct}% above its 14-day median ({price}): a good moment to sell the {held_units} you hold.", &[("market_value", &money(q.market_value)), ("pct", &format!("{pct:.0}")), ("price", &money(r.price)), ("held_units", &held_units)]),
                     price: Some(q.market_value),
                     reference: Some(r.price),
                     severity: 2,
@@ -1152,12 +1136,8 @@ impl Engine {
                 out.push(Alert {
                     kind: AlertKind::SupplyDrop,
                     item_id: Some(item),
-                    title: tr(&settings, &format!("Pochi in vendita: {name}"), &format!("Few on sale: {name}")),
-                    detail: tr(
-                        &settings,
-                        &format!("In vendita {} contro i soliti {usual} della settimana: chi vende ora detta il prezzo.", q.quantity),
-                        &format!("{} on sale against the week's usual {usual}: whoever sells now sets the price.", q.quantity),
-                    ),
+                    title: trf(&settings, "Pochi in vendita: {name}", "Few on sale: {name}", &[("name", &name)]),
+                    detail: trf(&settings, "In vendita {quantity} contro i soliti {usual} della settimana: chi vende ora detta il prezzo.", "{quantity} on sale against the week's usual {usual}: whoever sells now sets the price.", &[("quantity", &q.quantity), ("usual", &usual)]),
                     price: Some(q.min_buyout),
                     reference: None,
                     severity: 2,
@@ -1173,12 +1153,8 @@ impl Engine {
                 out.push(Alert {
                     kind: AlertKind::Bargain,
                     item_id: Some(*item),
-                    title: tr(&settings, &format!("Occasione: {}", book.name(*item)), &format!("Bargain: {}", book.name(*item))),
-                    detail: tr(
-                        &settings,
-                        &format!("Minimo {} contro una mediana a 14 giorni di {}.", capital_core::money::format_money(q.min_buyout), capital_core::money::format_money(r.price)),
-                        &format!("Minimum {} against a 14-day median of {}.", capital_core::money::format_money(q.min_buyout), capital_core::money::format_money(r.price)),
-                    ),
+                    title: trf(&settings, "Occasione: {item}", "Bargain: {item}", &[("item", &book.name(*item))]),
+                    detail: trf(&settings, "Minimo {min} contro una mediana a 14 giorni di {median}.", "Minimum {min} against a 14-day median of {median}.", &[("min", &crate::i18n::money(&settings.language, q.min_buyout)), ("median", &crate::i18n::money(&settings.language, r.price))]),
                     price: Some(q.min_buyout),
                     reference: Some(r.price),
                     severity: 2,
@@ -1198,7 +1174,7 @@ impl Engine {
                     out.push(Alert {
                         kind: AlertKind::ForecastMove,
                         item_id: Some(*item),
-                        title: tr(&settings, &format!("Previsione: {}", book.name(*item)), &format!("Forecast: {}", book.name(*item))),
+                        title: trf(&settings, "Previsione: {item}", "Forecast: {item}", &[("item", &book.name(*item))]),
                         detail: format!("{:+.1}% / 24h ({})", f.expected_change_pct, f.model.label()),
                         price: Some(f.last_price),
                         reference: f.points.last().map(|p| p.mean),
@@ -1212,7 +1188,7 @@ impl Engine {
                 out.push(Alert {
                     kind: AlertKind::StaleCharacter,
                     item_id: None,
-                    title: tr(&settings, &format!("{}: dati vecchi", c.name), &format!("{}: data is old", c.name)),
+                    title: trf(&settings, "{name}: dati vecchi", "{name}: data is old", &[("name", &c.name)]),
                     detail: tr(&settings, "Entra con il personaggio e fai /reload per aggiornare.", "Log in with the character and /reload to update."),
                     price: None,
                     reference: None,

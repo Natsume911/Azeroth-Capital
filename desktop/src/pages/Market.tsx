@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "preact/hooks";
 import { Search, Star } from "lucide-preact";
-import { L } from "../i18n";
+import { L, Lc, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { engine, type MarketRow } from "../generated/engine";
@@ -138,7 +138,7 @@ export function MarketPage() {
                 { value: "turnover", label: L("Oro scambiato", "Turnover") },
                 { value: "velocity", label: L("Venduti al giorno", "Sold per day") },
                 { value: "quantity", label: L("Quantità", "Quantity") },
-                { value: "change", label: L("Variazione", "Change") },
+                { value: "change", label: Lc("price", "Variazione", "Change") },
                 { value: "price", label: L("Prezzo", "Price") },
                 { value: "name", label: L("Nome", "Name") },
               ]}
@@ -152,7 +152,7 @@ export function MarketPage() {
             <>
               <Table rows={t.rows} columns={columns()} rowKey={(r) => r.item_id} selected={selected} onRow={(r) => store.setNav({ item: r.item_id })} />
               <div class="row caption mv-footer">
-                <span class="grow">{L(`${Fmt.int(t.rows.length)} di ${Fmt.int(t.total_items)} oggetti`, `${Fmt.int(t.rows.length)} of ${Fmt.int(t.total_items)} items`)}</span>
+                <span class="grow">{Lf("{rows} di {total_items} oggetti", "{rows} of {total_items} items", { rows: Fmt.int(t.rows.length), total_items: Fmt.int(t.total_items) })}</span>
                 {table.loading && <Spinner />}
                 <span>{Fmt.date(t.taken_at)}</span>
               </div>

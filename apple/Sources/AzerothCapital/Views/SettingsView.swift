@@ -195,7 +195,7 @@ struct SettingsView: View {
             return StatusItem(key: key, tone: .warn, value: L("In attesa di /reload", "Waiting for /reload"), tab: SettingsTab.game)
         }
         let age = Fmt.age(Int64(last.timeIntervalSince1970))
-        return StatusItem(key: key, tone: .ok, value: L("Letto \(age)", "Read \(age)"), tab: SettingsTab.game)
+        return StatusItem(key: key, tone: .ok, value: Lf("Letto {age}", "Read {age}", ["age": "\(age)"]), tab: SettingsTab.game)
     }
 
     /// The addon's state; with the self-test (the status strip), failed
@@ -205,8 +205,8 @@ struct SettingsView: View {
         case "current":
             if selfTest, let d = diagnostics {
                 let failed = Int(d.total) - Int(d.passed)
-                if failed > 0 { return (.warn, L("\(failed) controlli falliti", "\(failed) checks failed")) }
-                if !d.errors.isEmpty { return (.warn, L("\(d.errors.count) errori", "\(d.errors.count) errors")) }
+                if failed > 0 { return (.warn, Lf("{failed} controlli falliti", "{failed} checks failed", ["failed": "\(failed)"])) }
+                if !d.errors.isEmpty { return (.warn, Lf("{errors} errori", "{errors} errors", ["errors": "\(d.errors.count)"])) }
             }
             return (.ok, L("Aggiornato", "Up to date"))
         case "outdated", "world_missing": return (.warn, L("Da aggiornare", "Out of date"))
@@ -230,7 +230,7 @@ struct SettingsView: View {
         guard let at = profilesSyncedAt else {
             return StatusItem(key: "Battle.net", tone: .off, value: L("Chiavi salvate", "Keys saved"), tab: SettingsTab.battleNet)
         }
-        return StatusItem(key: "Battle.net", tone: .ok, value: L("Collegato · \(Fmt.age(at))", "Linked · \(Fmt.age(at))"), tab: SettingsTab.battleNet)
+        return StatusItem(key: "Battle.net", tone: .ok, value: Lf("Collegato · {age}", "Linked · {age}", ["age": "\(Fmt.age(at))"]), tab: SettingsTab.battleNet)
     }
 
     // --------------------------------------------------------- Generale
@@ -417,7 +417,7 @@ struct SettingsView: View {
             if let d = report {
                 let fine = d.passed == d.total && d.errors.isEmpty
                 StatusChip(tone: fine ? .ok : .warn,
-                           text: L("\(d.passed) su \(d.total)", "\(d.passed) of \(d.total)") + (d.errors.isEmpty ? "" : L(" · \(d.errors.count) errori", " · \(d.errors.count) errors")))
+                           text: Lf("{passed} su {total}", "{passed} of {total}", ["passed": "\(d.passed)", "total": "\(d.total)"]) + (d.errors.isEmpty ? "" : Lf(" · {errors} errori", " · {errors} errors", ["errors": "\(d.errors.count)"])))
                 Disclosure(L("Dettagli", "Details"), isOpen: $showReport, link: true)
             } else {
                 StatusChip(tone: .off, text: L("In attesa", "Waiting"))
@@ -429,11 +429,10 @@ struct SettingsView: View {
     /// Copy button: what to send when something does not work in game.
     private func addonReport(_ d: AddonDiagnosticsInfo) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(L("Autodiagnosi \(Fmt.age(d.selftestAt)), addon \(d.addonBuild ?? "?").", "Self-test \(Fmt.age(d.selftestAt)), addon \(d.addonBuild ?? "?")."))
+            Text(Lf("Autodiagnosi {age}, addon {build}.", "Self-test {age}, addon {build}.", ["age": Fmt.age(d.selftestAt), "build": d.addonBuild ?? "?"]))
                 .font(.acCaption).foregroundStyle(Color.muted)
             if let built = AppInfo.addonBuild, d.addonBuild != built {
-                Text(L("Rapporto di un addon precedente (questa app porta il \(built)): in gioco /reload, o chiudi e riapri il gioco se l'avviso in alto lo chiede.",
-                       "Report from an earlier addon (this app ships \(built)): /reload in game, or restart the game if the banner above says so."))
+                Text(Lf("Rapporto di un addon precedente (questa app porta il {addon_build}): in gioco /reload, o chiudi e riapri il gioco se l'avviso in alto lo chiede.", "Report from an earlier addon (this app ships {addon_build}): /reload in game, or restart the game if the banner above says so.", ["addon_build": "\(built)"]))
                     .font(.acCaption).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(d.checks.enumerated()), id: \.offset) { _, c in
@@ -448,7 +447,7 @@ struct SettingsView: View {
                 Text(verbatim: "\(Fmt.age(e.at)) ×\(e.count): \(e.message)").font(.acCaption.monospaced()).foregroundStyle(Color.loss).textSelection(.enabled)
             }
             if !d.perfLines.isEmpty {
-                Text(L("Prestazioni dell'addon (/ac perf, \(Fmt.age(d.perfAt))):", "Addon performance (/ac perf, \(Fmt.age(d.perfAt))):"))
+                Text(Lf("Prestazioni dell'addon (/ac perf, {age}):", "Addon performance (/ac perf, {age}):", ["age": Fmt.age(d.perfAt)]))
                     .font(.acCaption).foregroundStyle(Color.muted).padding(.top, 4)
                 ForEach(d.perfLines, id: \.self) { Text(verbatim: "· " + $0).font(.acCaption.monospaced()).foregroundStyle(Color.muted).textSelection(.enabled) }
             }
@@ -632,8 +631,8 @@ struct SettingsView: View {
         let n = Int(minutes.rounded())
         let choice = Self.timeChoiceName(t.timeChoice)
         return t.timeMeasured
-            ? L("\(choice): circa \(n) minuti, misurati.", "\(choice): about \(n) minutes, measured.")
-            : L("\(choice): circa \(n) minuti, una stima finché l'addon non misura le tue sessioni.", "\(choice): about \(n) minutes, an estimate until the addon measures your sessions.")
+            ? Lf("{choice}: circa {n} minuti, misurati.", "{choice}: about {n} minutes, measured.", ["choice": "\(choice)", "n": "\(n)"])
+            : Lf("{choice}: circa {n} minuti, una stima finché l'addon non misura le tue sessioni.", "{choice}: about {n} minutes, an estimate until the addon measures your sessions.", ["choice": "\(choice)", "n": "\(n)"])
     }
 
     static func timeChoiceName(_ choice: String) -> String {
@@ -741,7 +740,7 @@ struct SettingsView: View {
         SettingsGroup(L("Dati locali", "Local data"), help: privacyText) {
             SettingRow("Database") {
                 let rows = stats.reduce(Int64(0)) { $0 + $1.rows }
-                Text(L("\(Fmt.int(rows)) righe", "\(Fmt.int(rows)) rows")).monospacedDigit().foregroundStyle(Color.muted)
+                Text(Lf("{rows} righe", "{rows} rows", ["rows": "\(Fmt.int(rows))"])).monospacedDigit().foregroundStyle(Color.muted)
                 Disclosure(L("Tabelle", "Tables"), isOpen: $showTables, link: true)
             }
             if showTables {
@@ -940,10 +939,10 @@ struct SettingsView: View {
     /// scored, then the chances from real auctions against the
     /// reconstruction (lower is better); no scores without cases.
     private static func horizonFigures(_ h: LivesHorizonInfo) -> String {
-        let cases = h.cases == 1 ? L("1 caso", "1 case") : L("\(Fmt.int(h.cases)) casi", "\(Fmt.int(h.cases)) cases")
+        let cases = h.cases == 1 ? L("1 caso", "1 case") : Lf("{cases} casi", "{cases} cases", ["cases": "\(Fmt.int(h.cases))"])
         guard h.cases > 0 else { return cases }
         let auctions = Fmt.number(h.brierAuctions, digits: 3), reconstruction = Fmt.number(h.brierReconstruction, digits: 3)
-        return cases + " · " + L("Brier \(auctions) contro \(reconstruction)", "Brier \(auctions) against \(reconstruction)")
+        return cases + " · " + Lf("Brier {brier_auctions} contro {brier_reconstruction}", "Brier {brier_auctions} against {brier_reconstruction}", ["brier_auctions": "\(auctions)", "brier_reconstruction": "\(reconstruction)"])
     }
 
     /// `Database: 182 MB, di cui 41.230 vite delle aste` (MB of 1,048,576
@@ -952,7 +951,7 @@ struct SettingsView: View {
         let mb = Double(max(0, info.databaseBytes)) / 1_048_576
         let size = Fmt.number(mb, digits: mb < 10 ? 1 : 0)
         let lives = Fmt.int(info.lives)
-        return L("Database: \(size) MB, di cui \(lives) vite delle aste", "Database: \(size) MB, of which \(lives) auction lives")
+        return Lf("Database: {megabytes} MB, di cui {lives} vite delle aste", "Database: {megabytes} MB, of which {lives} auction lives", ["megabytes": "\(size)", "lives": "\(lives)"])
     }
 
     /// The tables kept for the auction lives, in words beside their names;
@@ -970,7 +969,7 @@ struct SettingsView: View {
         if r.running {
             return L("Misura in corso: può volerci un minuto.", "Measuring: it may take a minute.")
         }
-        if let error = r.error { return L("Misura non riuscita: \(error)", "The measurement failed: \(error)") }
+        if let error = r.error { return Lf("Misura non riuscita: {error}", "The measurement failed: {error}", ["error": "\(error)"]) }
         guard let info = r.info else { return nil }
         if info.measuredAt == nil {
             return L("Fasce non ancora misurate: servono due settimane di prezzi salvati.", "Ranges not measured yet: two weeks of saved prices are needed.")
@@ -997,11 +996,11 @@ struct SettingsView: View {
             if c.priceClassesFailed > 0 {
                 Text(c.priceClassesFailed == 1
                      ? L("1 classe di prezzo non stimabile", "1 class of price cannot be estimated")
-                     : L("\(c.priceClassesFailed) classi di prezzo non stimabili", "\(c.priceClassesFailed) classes of price cannot be estimated"))
+                     : Lf("{failed} classi di prezzo non stimabili", "{failed} classes of price cannot be estimated", ["failed": "\(c.priceClassesFailed)"]))
                     .font(.acCaption).foregroundStyle(Color.muted)
             }
             if c.plansTested > 0 {
-                Text(L("Piani interi nella fascia: \(Fmt.int(c.plansInside)) su \(Fmt.int(c.plansTested))", "Whole plans inside their range: \(Fmt.int(c.plansInside)) of \(Fmt.int(c.plansTested))"))
+                Text(Lf("Piani interi nella fascia: {plans_inside} su {plans_tested}", "Whole plans inside their range: {plans_inside} of {plans_tested}", ["plans_inside": "\(Fmt.int(c.plansInside))", "plans_tested": "\(Fmt.int(c.plansTested))"]))
                     .font(.acCaption).foregroundStyle(Color.muted)
             }
         }
@@ -1018,20 +1017,22 @@ struct SettingsView: View {
         let priceVerdict = c.priceUsed ? pass : fail
         let price: String
         if covers.isEmpty {
-            price = L("prezzi non provati (\(priceVerdict))", "prices not tested (\(priceVerdict))")
+            price = Lf("prezzi non provati ({price_verdict})", "prices not tested ({price_verdict})", ["price_verdict": "\(priceVerdict)"])
         } else {
             let cover = Fmt.ratio(covers.reduce(0, +) / Double(covers.count))
-            price = L("prezzi \(cover) dentro (\(priceVerdict))", "prices \(cover) inside (\(priceVerdict))")
+            price = Lf("prezzi {cover} dentro ({price_verdict})", "prices {cover} inside ({price_verdict})", ["cover": "\(cover)", "price_verdict": "\(priceVerdict)"])
         }
         let profit: String
         let picksVerdict = c.picksUsed ? pass : fail
         if let picks = c.picksCover {
             let batches = Fmt.int(c.picksTested)
-            profit = L("profitto \(Fmt.ratio(picks)) di \(batches) lotti (\(picksVerdict))", "profit \(Fmt.ratio(picks)) of \(batches) batches (\(picksVerdict))")
+            profit = Lf("profitto {ratio} di {batches} lotti ({picks_verdict})", "profit {ratio} of {batches} batches ({picks_verdict})", ["ratio": "\(Fmt.ratio(picks))", "batches": "\(batches)", "picks_verdict": "\(picksVerdict)"])
         } else {
-            profit = L("profitto non provato (\(picksVerdict))", "profit not tested (\(picksVerdict))")
+            profit = Lf("profitto non provato ({picks_verdict})", "profit not tested ({picks_verdict})", ["picks_verdict": "\(picksVerdict)"])
         }
-        return L("Fasce misurate \(Fmt.theDay(at)): \(price), \(profit).", "Ranges measured on \(Fmt.day(at)): \(price), \(profit).")
+        let text = Fmt.day(at)
+        let onDay = Lf(text.hasPrefix("8 ") || text.hasPrefix("11 ") ? "l'" + text : "il " + text, "on {date}", ["date": text])
+        return Lf("Fasce misurate {on_day}: {price}, {profit}.", "Ranges measured {on_day}: {price}, {profit}.", ["on_day": onDay, "price": price, "profit": profit])
     }
 
     /// `Prezzi a una settimana (solo scorte per il reset): 81 % dentro, 79 %
@@ -1046,10 +1047,10 @@ struct SettingsView: View {
         default: verdict = L("non misurata", "not measured")
         }
         var parts: [String] = []
-        if let cover { parts.append(L("\(Fmt.ratio(cover)) dentro", "\(Fmt.ratio(cover)) inside")) }
-        if let dear { parts.append(L("\(Fmt.ratio(dear)) a prezzi alti", "\(Fmt.ratio(dear)) at high prices")) }
+        if let cover { parts.append(Lf("{ratio} dentro", "{ratio} inside", ["ratio": "\(Fmt.ratio(cover))"])) }
+        if let dear { parts.append(Lf("{ratio} a prezzi alti", "{ratio} at high prices", ["ratio": "\(Fmt.ratio(dear))"])) }
         if cases > 0 {
-            parts.append(cases == 1 ? L("1 caso", "1 case") : L("\(Fmt.int(cases)) casi", "\(Fmt.int(cases)) cases"))
+            parts.append(cases == 1 ? L("1 caso", "1 case") : Lf("{cases} casi", "{cases} cases", ["cases": "\(Fmt.int(cases))"]))
         }
         if parts.isEmpty { return label + ": " + verdict }
         return label + ": " + parts.joined(separator: ", ") + " (" + verdict + ")"
@@ -1060,16 +1061,16 @@ struct SettingsView: View {
             return L("Rifà le previsioni dei 30 giorni passati sui prezzi salvati.", "Makes the past 30 days' forecasts again on the saved prices.")
         }
         if check.running { return L("Verifica in corso: può volerci qualche secondo.", "Checking: it may take a few seconds.") }
-        if let error = check.error { return L("Verifica non riuscita: \(error)", "The check failed: \(error)") }
+        if let error = check.error { return Lf("Verifica non riuscita: {error}", "The check failed: {error}", ["error": "\(error)"]) }
         if empty {
             let n = ForecastCheck.minDays
-            return L("Servono almeno \(n) giorni di prezzi salvati.", "At least \(n) days of saved prices are needed.")
+            return Lf("Servono almeno {check_min_days} giorni di prezzi salvati.", "At least {check_min_days} days of saved prices are needed.", ["check_min_days": "\(n)"])
         }
         guard let r = check.report else {
             return L("Rifà le previsioni dei 30 giorni passati sui prezzi salvati.", "Makes the past 30 days' forecasts again on the saved prices.")
         }
         let age = check.at.map { " · " + Fmt.age(Int64($0.timeIntervalSince1970)) } ?? ""
-        return L("\(Fmt.int(r.items)) oggetti, \(Fmt.int(r.forecasts)) previsioni", "\(Fmt.int(r.items)) items, \(Fmt.int(r.forecasts)) forecasts") + age
+        return Lf("{items} oggetti, {forecasts} previsioni", "{items} items, {forecasts} forecasts", ["items": "\(Fmt.int(r.items))", "forecasts": "\(Fmt.int(r.forecasts))"]) + age
     }
 
     /// Per horizon: the forecast against "the price stays" (its 95 %
@@ -1082,8 +1083,8 @@ struct SettingsView: View {
                     Text(h.forecastVsNaive.map { Self.againstStill($0) } ?? "—")
                         .foregroundStyle(Self.againstColor(h.forecastVsNaive))
                         .help(Self.interval(h) ?? "")
-                    Text(L("dentro la banda dell'\(Fmt.percent(80, signed: false, digits: 0)): \(Fmt.ratio(h.coverage80))", "inside the 80% band: \(Fmt.ratio(h.coverage80))"))
-                    Text(L("\(Fmt.int(h.cells)) previsioni", "\(Fmt.int(h.cells)) forecasts"))
+                    Text(Lf("dentro la banda dell'{pct}: {ratio}", "inside the {pct} band: {ratio}", ["pct": Fmt.percent(80, signed: false, digits: 0), "ratio": Fmt.ratio(h.coverage80)]))
+                    Text(Lf("{cells} previsioni", "{cells} forecasts", ["cells": "\(Fmt.int(h.cells))"]))
                         .font(.acCaption).foregroundStyle(Color.muted).monospacedDigit()
                         .gridColumnAlignment(.trailing)
                 }
@@ -1096,9 +1097,9 @@ struct SettingsView: View {
     /// `Tra 3 giorni` (daily check) or `Tra 6 ore` (hourly).
     private static func horizonName(_ n: UInt32, stepSecs: Int64) -> String {
         if stepSecs >= 86_400 {
-            return n == 1 ? L("Tra 1 giorno", "In 1 day") : L("Tra \(n) giorni", "In \(n) days")
+            return n == 1 ? L("Tra 1 giorno", "In 1 day") : Lf("Tra {steps} giorni", "In {steps} days", ["steps": "\(n)"])
         }
-        return n == 1 ? L("Tra 1 ora", "In 1 hour") : L("Tra \(n) ore", "In \(n) hours")
+        return n == 1 ? L("Tra 1 ora", "In 1 hour") : Lf("Tra {steps} ore", "In {steps} hours", ["steps": "\(n)"])
     }
 
     /// The forecast's error against "the price stays", in words: `12 % più
@@ -1110,8 +1111,8 @@ struct SettingsView: View {
         if pct == 0 { return L("preciso come \u{201C}il prezzo resta\u{201D}", "as accurate as \u{201C}the price stays\u{201D}") }
         let n = Fmt.percent(pct, signed: false, digits: 0)
         return ratio < 1
-            ? L("\(n) più preciso di \u{201C}il prezzo resta\u{201D}", "\(n) more accurate than \u{201C}the price stays\u{201D}")
-            : L("\(n) meno preciso di \u{201C}il prezzo resta\u{201D}", "\(n) less accurate than \u{201C}the price stays\u{201D}")
+            ? Lf("{n} più preciso di \u{201C}il prezzo resta\u{201D}", "{n} more accurate than \u{201C}the price stays\u{201D}", ["n": "\(n)"])
+            : Lf("{n} meno preciso di \u{201C}il prezzo resta\u{201D}", "{n} less accurate than \u{201C}the price stays\u{201D}", ["n": "\(n)"])
     }
 
     private static func againstColor(_ ratio: Double?) -> Color {
@@ -1123,7 +1124,7 @@ struct SettingsView: View {
     private static func interval(_ h: HorizonScoreInfo) -> String? {
         guard let low = h.forecastVsNaiveLow, let high = h.forecastVsNaiveHigh else { return nil }
         let from = Fmt.percent((1 - high) * 100, digits: 0), to = Fmt.percent((1 - low) * 100, digits: 0)
-        return L("Intervallo al 95%, ricampionando gli oggetti: da \(from) a \(to) di precisione.", "95% interval, resampling the items: \(from) to \(to) accuracy.")
+        return Lf("Intervallo al 95%, ricampionando gli oggetti: da {low} a {high} di precisione.", "95% interval, resampling the items: {low} to {high} accuracy.", ["low": "\(from)", "high": "\(to)"])
     }
 
     private func sourceHelper(_ source: String) -> String {
@@ -1147,7 +1148,7 @@ struct SettingsView: View {
     private func runMaintenance() async {
         guard let removed = await model.call({ try $0.maintenance() }) else { return }
         await model.reload()
-        model.status = L("\(Fmt.int(removed)) righe tolte.", "\(Fmt.int(removed)) rows removed.")
+        model.status = Lf("{removed} righe tolte.", "{removed} rows removed.", ["removed": "\(Fmt.int(removed))"])
     }
 
     // -------------------------------------------------------- Battle.net
@@ -1210,7 +1211,7 @@ struct SettingsView: View {
                     Button(L("Annulla", "Cancel")) { model.cancelBattleNetLink() }
                 } else {
                     if let at = profilesSyncedAt {
-                        StatusChip(tone: .ok, text: L("Collegato · \(Fmt.age(at))", "Linked · \(Fmt.age(at))"))
+                        StatusChip(tone: .ok, text: Lf("Collegato · {age}", "Linked · {age}", ["age": "\(Fmt.age(at))"]))
                         Button(L("Ricollega", "Link again")) { Task { await model.linkBattleNet() } }
                             .disabled(!canLink)
                     } else {
@@ -1417,7 +1418,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var updateControl: some View {
         if let u = model.update {
-            StatusChip(tone: .gold, text: L("Disponibile la \(u.latest)", "Version \(u.latest) available"))
+            StatusChip(tone: .gold, text: Lf("Disponibile la {latest}", "Version {latest} available", ["latest": "\(u.latest)"]))
             if let page = URL(string: u.page) { Link(L("Novità", "What's new"), destination: page) }
             if model.updating { ProgressView().controlSize(.small) }
             Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
@@ -1454,7 +1455,7 @@ struct SettingsView: View {
         }
         if case .some(.restore(let b)) = confirming {
             let when = Fmt.date(b.at)
-            return L("Ripristinare la copia del \(when)?", "Restore the copy of \(when)?")
+            return Lf("Ripristinare la copia del {date}?", "Restore the copy of {date}?", ["date": when])
         }
         return L("Rimuovere le chiavi Battle.net?", "Remove the Battle.net keys?")
     }

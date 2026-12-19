@@ -15,7 +15,7 @@ import "./Today.css";
 import type { ComponentChildren } from "preact";
 import { ArrowLeftRight, Hammer, Hourglass, Repeat2, Sparkles, Store as StoreIcon, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type DetailMode } from "../store";
 import { engine, type DataQualityInfo, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
@@ -178,7 +178,7 @@ function salesShort(d: DataQualityInfo): string {
     case "region":
       return L("vendite: stima della regione", "sales: the region's estimate");
     default:
-      return L(`vendite misurate ${d.days_observed}/7 giorni`, `sales measured ${d.days_observed}/7 days`);
+      return Lf("vendite misurate {days_observed}/7 giorni", "sales measured {days_observed}/7 days", { days_observed: d.days_observed });
   }
 }
 
@@ -237,7 +237,7 @@ function DataQualityLine(p: { d: DataQualityInfo }) {
           {w.text}
         </span>
         {" · "}
-        {p.d.updated_at !== null ? L(`aggiornati ${Fmt.age(p.d.updated_at)}`, `updated ${Fmt.age(p.d.updated_at)}`) : L("nessun prezzo", "no prices")}
+        {p.d.updated_at !== null ? Lf("aggiornati {age}", "updated {age}", { age: Fmt.age(p.d.updated_at) }) : L("nessun prezzo", "no prices")}
         {" · "}
         {salesShort(p.d)}
       </span>
@@ -255,7 +255,7 @@ function DataQualityPanel(p: { d: DataQualityInfo }) {
     { label: L("Mercato", "Market"), value: d.market },
     { label: L("Ultimo aggiornamento", "Last update"), value: d.updated_at !== null ? Fmt.age(d.updated_at) : L("mai", "never"), title: d.updated_at !== null ? Fmt.date(d.updated_at) : undefined },
     { label: L("Giorni osservati", "Days observed"), value: `${d.days_observed}/7`, title: L("Giorni degli ultimi 7 con le vendite di questa casa misurate (almeno 12 ore).", "Days of the last 7 with this house's sales measured (12 hours at least).") },
-    { label: L("Prezzi salvati", "Saved prices"), value: L(`${Fmt.int(Math.floor(d.history_days))} giorni`, `${Fmt.int(Math.floor(d.history_days))} days`) },
+    { label: L("Prezzi salvati", "Saved prices"), value: Lf("{history_days} giorni", "{history_days} days", { history_days: Fmt.int(Math.floor(d.history_days)) }) },
     { label: L("Vendite al giorno", "Sales a day"), value: d.sales_per_day !== null ? Fmt.sales(d.sales_per_day) : unknown, title: d.sales_text ?? L("Nessuna riga del piano ha vendite al giorno note qui.", "No line of the plan has known sales a day here.") },
   ];
   return (
@@ -323,7 +323,7 @@ function WhyButton(p: { open: boolean; onToggle: () => void }) {
 /** What a line adds without a range, said to be a first estimate when it is one: `+87s`, `circa +9g` / `about +9g`. */
 function profitWords(l: PlanLineInfo): string {
   if (Fmt.hasBand(l.outcome)) return Fmt.compactCoins(l.outcome.p50, true);
-  return L(`circa ${Fmt.compactCoins(l.outcome.mean, true)}`, `about ${Fmt.compactCoins(l.outcome.mean, true)}`);
+  return Lf("circa {band}", "about {band}", { band: Fmt.compactCoins(l.outcome.mean, true) });
 }
 
 /**
@@ -341,7 +341,7 @@ function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold:
     const empty = t.lines.length === 0;
     const missing = empty && dataMissing(t, p.quotes);
     const value = Fmt.median(t.outcome, t.outcome.mean);
-    const meta = [t.character ? L(`per ${t.character}`, `for ${t.character}`) : null, empty ? null : pace(t)].filter((x): x is string => !!x).join(" · ");
+    const meta = [t.character ? Lf("per {character}", "for {character}", { character: t.character }) : null, empty ? null : pace(t)].filter((x): x is string => !!x).join(" · ");
     const sorted = [...t.lines].sort((a, b) => lineValue(b) - lineValue(a));
     const shown = all ? sorted : sorted.slice(0, FOLD);
     body = (
@@ -376,7 +376,7 @@ function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold:
             ))}
             {sorted.length > FOLD && (
               <button type="button" class="dx-plan-fold" aria-expanded={all} onClick={() => setAll(!all)}>
-                {all ? L("Mostra meno", "Show fewer") : L(`Mostra tutte (${sorted.length})`, `Show all (${sorted.length})`)}
+                {all ? L("Mostra meno", "Show fewer") : Lf("Mostra tutte ({sorted})", "Show all ({sorted})", { sorted: sorted.length })}
               </button>
             )}
           </div>
@@ -486,12 +486,12 @@ function PlanCard(p: { l: PlanLineInfo; updated: number | null }) {
           </span>
           {` — ${l.reliability_text}`}
         </span>
-        {p.updated !== null && <span>{L(` · dati aggiornati ${Fmt.age(p.updated)}`, ` · data updated ${Fmt.age(p.updated)}`)}</span>}
+        {p.updated !== null && <span>{Lf(" · dati aggiornati {age}", " · data updated {age}", { age: Fmt.age(p.updated) })}</span>}
       </div>
       {l.doubt_text && (
         <div class="caption td-card-doubt">
           <TriangleExclamationPoint size={13} />
-          <span>{L(`Da controllare in gioco: ${l.doubt_text}.`, `To check in game: ${l.doubt_text}.`)}</span>
+          <span>{Lf("Da controllare in gioco: {doubt_text}.", "To check in game: {doubt_text}.", { doubt_text: l.doubt_text })}</span>
         </div>
       )}
       {why && <WhyPanel l={l} />}
@@ -547,7 +547,7 @@ function kindName(kind: string): string {
 function pace(t: TodayPlanInfo): string {
   if (t.minutes_measured && t.per_hour !== null) {
     const g = Fmt.int(Fmt.wholeGold(t.per_hour));
-    return L(`circa ${g} g l'ora`, `about ${g}g an hour`);
+    return Lf("circa {g} g l'ora", "about {g}g an hour", { g });
   }
   return t.counts_text;
 }
@@ -570,9 +570,9 @@ function planHelp(t: TodayPlanInfo | null): string[] {
   ];
   if (!t) return out;
   if (Fmt.hasBand(t.outcome)) out.push(L("La fascia contiene otto casi su dieci, misurata sui prezzi di questa casa.", "The range holds eight cases in ten, measured on this house's prices."));
-  if (t.gold_worth !== null) out.push(L(`100 g in più oggi renderebbero circa ${Fmt.rangeCoins(t.gold_worth)}.`, `100g more would bring about ${Fmt.rangeCoins(t.gold_worth)} today.`));
-  if (t.hour_worth !== null) out.push(L(`Un'ora in più renderebbe circa ${Fmt.rangeCoins(t.hour_worth)}.`, `An hour more would bring about ${Fmt.rangeCoins(t.hour_worth)}.`));
-  out.push(L(`Il piano spende ${Fmt.coins(t.gold)} dei ${Fmt.coins(t.cash)} che puoi spendere.`, `The plan spends ${Fmt.coins(t.gold)} of the ${Fmt.coins(t.cash)} you can spend.`));
+  if (t.gold_worth !== null) out.push(Lf("100 g in più oggi renderebbero circa {gold_worth}.", "100g more would bring about {gold_worth} today.", { gold_worth: Fmt.rangeCoins(t.gold_worth) }));
+  if (t.hour_worth !== null) out.push(Lf("Un'ora in più renderebbe circa {hour_worth}.", "An hour more would bring about {hour_worth}.", { hour_worth: Fmt.rangeCoins(t.hour_worth) }));
+  out.push(Lf("Il piano spende {gold} dei {cash} che puoi spendere.", "The plan spends {gold} of the {cash} you can spend.", { gold: Fmt.coins(t.gold), cash: Fmt.coins(t.cash) }));
   if (t.kept_previous) out.push(L("Il piano è quello di prima: il nuovo non valeva il cambio.", "The plan is the one from before: the new one was not worth the change."));
   out.push(Fmt.GLOSSARY.fascia(), Fmt.GLOSSARY.taglio());
   return out;
@@ -599,7 +599,7 @@ function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldT
   if (t) {
     const empty = t.lines.length === 0;
     const missing = empty && dataMissing(t, p.quotes);
-    const meta = [t.character ? L(`per ${t.character}`, `for ${t.character}`) : null, empty ? null : pace(t)].filter((x): x is string => !!x).join(" · ");
+    const meta = [t.character ? Lf("per {character}", "for {character}", { character: t.character }) : null, empty ? null : pace(t)].filter((x): x is string => !!x).join(" · ");
     body = (
       <div class="dx-plan">
         <div class="dx-plan-head">
@@ -648,7 +648,7 @@ function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldT
         )}
         {t.left_out.length > 0 && (
           <div class="dx-plan-left">
-            <Disclosure title={L(`Lasciati fuori (${t.left_out.length})`, `Left out (${t.left_out.length})`)} open={leftOut} onToggle={setLeftOut}>
+            <Disclosure title={Lf("Lasciati fuori ({left_out})", "Left out ({left_out})", { left_out: t.left_out.length })} open={leftOut} onToggle={setLeftOut}>
               <div class="dx-plan-left-list">
                 {t.left_out.map((o, i) => (
                   <div key={i} class="caption">
@@ -735,7 +735,7 @@ function FoldedRows<T>(p: { rows: T[]; value: (r: T) => number; row: (r: T, i: n
       {shown.map(p.row)}
       {rest.length > 0 && (
         <button type="button" class="dx-plan-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? L("Mostra meno", "Show fewer") : L(`+ altri ${rest.length} · ${Fmt.aboutAmount(restTotal)}`, `+ ${rest.length} more · ${Fmt.aboutAmount(restTotal)}`)}
+          {open ? L("Mostra meno", "Show fewer") : Lf("+ altri {count} · {about_amount}", "+ {count} more · {about_amount}", { count: rest.length, about_amount: Fmt.aboutAmount(restTotal) })}
         </button>
       )}
     </div>
@@ -773,7 +773,7 @@ function lossWords(o: OutcomeInfo): string {
   const n = o.loss_tenths;
   if (n <= 0) return L("meno di 1 volta su 10", "less than once in 10");
   if (n >= 10) return L("più di 9 volte su 10", "more than 9 times in 10");
-  return n === 1 ? L("1 volta su 10", "1 time in 10") : L(`${n} volte su 10`, `${n} times in 10`);
+  return n === 1 ? L("1 volta su 10", "1 time in 10") : Lf("{n} volte su 10", "{n} times in 10", { n });
 }
 
 /**
@@ -830,7 +830,7 @@ function advancedFigures(l: PlanLineInfo): { label: string; value: string; title
     { label: L("In vendita", "On sale"), value: l.on_sale !== null ? Fmt.int(l.on_sale) : unknown, title: l.on_sale_why ?? L("Unità in vendita adesso in questa casa.", "Units on sale now at this house.") },
     {
       label: L("Vende in 24 h", "Sells in 24 h"),
-      value: l.sell_24h !== null ? L(`${Math.round(l.sell_24h * 10)} su 10`, `${Math.round(l.sell_24h * 10)} in 10`) : unknown,
+      value: l.sell_24h !== null ? Lf("{n} su 10", "{n} in 10", { n: Math.round(l.sell_24h * 10) }) : unknown,
       title: l.sell_24h_why ?? L("Quante volte su 10 un'asta di 24 ore le vende tutte.", "How many times in 10 a 24-hour listing sells them all."),
     },
   ];
@@ -872,7 +872,7 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
           {l.doubt.length > 0 && <Chip text={L("da controllare", "to check")} color="var(--caution)" />}
         </span>
         <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} />
-        {tip.pop(<TipLines title={name} lines={[over, ...Fmt.outcomeTip(l.outcome, l.outcome.mean)]} note={[l.doubt_text ? L(`Da controllare: ${l.doubt_text}.`, `To check: ${l.doubt_text}.`) : null, chipsSayWhy ? null : l.why || null, l.sell_text]} />)}
+        {tip.pop(<TipLines title={name} lines={[over, ...Fmt.outcomeTip(l.outcome, l.outcome.mean)]} note={[l.doubt_text ? Lf("Da controllare: {doubt_text}.", "To check: {doubt_text}.", { doubt_text: l.doubt_text }) : null, chipsSayWhy ? null : l.why || null, l.sell_text]} />)}
       </button>
       <div class="dx-plan-figures caption">
         {lineFigures(l).map((f) => (
@@ -934,14 +934,14 @@ function rhythmChip(state: string): { text: string; color: string } | null {
 
 /** The state of the price band ahead that decides (`days`: 7 or 14) as a chip: amber when it fails its test. */
 function weekBandChip(state: string, days: number): { text: string; color: string } | null {
-  const range = L(`fascia a ${days} giorni`, `${days}-day range`);
+  const range = Lf("fascia a {days} giorni", "{days}-day range", { days });
   switch (state) {
     case "passed":
       return { text: range, color: "var(--secondary)" };
     case "failed":
-      return { text: L(`${range}: non passa`, `${range}: fails its test`), color: "var(--caution)" };
+      return { text: Lf("{range}: non passa", "{range}: fails its test", { range }), color: "var(--caution)" };
     case "not_measured":
-      return { text: L(`${range}: non misurata`, `${range}: not measured`), color: "var(--secondary)" };
+      return { text: Lf("{range}: non misurata", "{range}: not measured", { range }), color: "var(--secondary)" };
     default:
       return null;
   }
@@ -1012,12 +1012,12 @@ function ResetLine(p: { l: ResetStockLineInfo; scale: RangeScale | null }) {
       </span>
       <span class="dx-plan-name dx-1line">{l.name}</span>
       <span class="dx-reset-qty num">
-        {craft ? L(`da fare ${Fmt.int(l.left)}`, `to make ${Fmt.int(l.left)}`) : L(`da vendere ${Fmt.int(l.units)}`, `to sell ${Fmt.int(l.units)}`)}
-        {craft && l.in_today > 0 && <span class="dx-reset-today">{L(`+${Fmt.int(l.in_today)} oggi`, `+${Fmt.int(l.in_today)} today`)}</span>}
+        {craft ? Lf("da fare {left}", "to make {left}", { left: Fmt.int(l.left) }) : Lf("da vendere {units}", "to sell {units}", { units: Fmt.int(l.units) })}
+        {craft && l.in_today > 0 && <span class="dx-reset-today">{Lf("+{in_today} oggi", "+{in_today} today", { in_today: Fmt.int(l.in_today) })}</span>}
       </span>
       <span class="dx-plan-tags">
         <PurposeChip kind="reset" />
-        {l.lots > 0 && <Chip text={`${Fmt.int(l.lots)} × ${Fmt.int(l.lot_size)}`} color="var(--secondary)" title={L(`${Fmt.int(l.lots)} lotti da ${Fmt.int(l.lot_size)}. `, `${Fmt.int(l.lots)} batches of ${Fmt.int(l.lot_size)}. `) + Fmt.GLOSSARY.lotto()} />}
+        {l.lots > 0 && <Chip text={`${Fmt.int(l.lots)} × ${Fmt.int(l.lot_size)}`} color="var(--secondary)" title={Lf("{lots} lotti da {lot_size}. ", "{lots} batches of {lot_size}. ", { lots: Fmt.int(l.lots), lot_size: Fmt.int(l.lot_size) }) + Fmt.GLOSSARY.lotto()} />}
         {l.duration_hours !== null && <Chip text={`${l.duration_hours} h`} color="var(--secondary)" />}
         {l.best_weekday !== null && <Chip text={l.best_weekday} />}
       </span>
@@ -1034,19 +1034,19 @@ function moveWhat(l: PlanLineInfo): string {
   const n = `${Fmt.int(l.quantity)}× ${l.name}`;
   switch (l.kind) {
     case "craft":
-      return l.gold > 0 ? L(`Compra i materiali e crea ${n}`, `Buy the materials and craft ${n}`) : L(`Crea ${n}`, `Craft ${n}`);
+      return l.gold > 0 ? Lf("Compra i materiali e crea {n}", "Buy the materials and craft {n}", { n }) : Lf("Crea {n}", "Craft {n}", { n });
     case "cooldown":
-      return l.gold > 0 ? L(`Compra i materiali e crea ${n} (cooldown pronto)`, `Buy the materials and craft ${n} (cooldown ready)`) : L(`Crea ${n} (cooldown pronto)`, `Craft ${n} (cooldown ready)`);
+      return l.gold > 0 ? Lf("Compra i materiali e crea {n} (cooldown pronto)", "Buy the materials and craft {n} (cooldown ready)", { n }) : Lf("Crea {n} (cooldown pronto)", "Craft {n} (cooldown ready)", { n });
     case "flip":
-      return L(`Compra ${n} e rimettili all'asta`, `Buy ${n} and post them again`);
+      return Lf("Compra {n} e rimettili all'asta", "Buy {n} and post them again", { n });
     case "resale":
-      return L(`Compra ${n} dal mercante e rivendili all'asta`, `Buy ${n} from the merchant and sell them at auction`);
+      return Lf("Compra {n} dal mercante e rivendili all'asta", "Buy {n} from the merchant and sell them at auction", { n });
     case "disenchant":
-      return L(`Compra ${n} all'asta e disincantali`, `Buy ${n} at auction and disenchant them`);
+      return Lf("Compra {n} all'asta e disincantali", "Buy {n} at auction and disenchant them", { n });
     case "carry":
-      return L(`Compra ${n} e rivendili nell'altra casa d'aste`, `Buy ${n} and sell them at the other auction house`);
+      return Lf("Compra {n} e rivendili nell'altra casa d'aste", "Buy {n} and sell them at the other auction house", { n });
     default:
-      return L(`Vendi ${n}`, `Sell ${n}`);
+      return Lf("Vendi {n}", "Sell {n}", { n });
   }
 }
 
@@ -1132,11 +1132,8 @@ function TimeChoice(p: { plan: TodayPlanInfo | null }) {
         {limit === null
           ? null
           : p.plan!.time_measured
-            ? L(`Circa ${Fmt.int(Math.round(limit))} minuti, misurati sulle tue sessioni.`, `About ${Fmt.int(Math.round(limit))} minutes, measured on your sessions.`)
-            : L(
-                `Circa ${Fmt.int(Math.round(limit))} minuti: una stima, finché l'addon non ha misurato una settimana di gioco.`,
-                `About ${Fmt.int(Math.round(limit))} minutes: an estimate until the addon has measured a week of play.`,
-              )}
+            ? Lf("Circa {limit} minuti, misurati sulle tue sessioni.", "About {limit} minutes, measured on your sessions.", { limit: Fmt.int(Math.round(limit)) })
+            : Lf("Circa {limit} minuti: una stima, finché l'addon non ha misurato una settimana di gioco.", "About {limit} minutes: an estimate until the addon has measured a week of play.", { limit: Fmt.int(Math.round(limit)) })}
       </div>
     </div>
   );
@@ -1303,7 +1300,7 @@ function Step(p: { n: number; title: string; text: string; where?: string }) {
 /** A list of names in words: `a, b e altri 3` (never `e altri 1`: the last one is named). */
 function listWords(names: string[], max = 3): string {
   if (names.length <= max + 1) return names.join(", ");
-  return names.slice(0, max).join(", ") + L(` e altri ${names.length - max}`, ` and ${names.length - max} more`);
+  return names.slice(0, max).join(", ") + Lf(" e altri {names}", " and {names} more", { names: names.length - max });
 }
 
 /** What today's plan buys: the materials of its crafts, the bargains and the trades between houses, and the gold it spends. */
@@ -1312,11 +1309,11 @@ function buyText(lines: PlanLineInfo[]): string {
   if (buys.length === 0) return L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.");
   const names = buys.map((l) => {
     const n = `${Fmt.int(l.quantity)}× ${l.name}`;
-    if (l.kind === "craft" || l.kind === "cooldown") return L(`i materiali per ${n}`, `the materials for ${n}`);
+    if (l.kind === "craft" || l.kind === "cooldown") return Lf("i materiali per {n}", "the materials for {n}", { n });
     return `${n} (${purposeOf(l.kind).text})`;
   });
   const spend = buys.reduce((n, l) => n + l.gold, 0);
-  return `${listWords(names)}. ${L(`Spendi in tutto ${Fmt.coins(spend)}.`, `You spend ${Fmt.coins(spend)} in all.`)}`;
+  return `${listWords(names)}. ${Lf("Spendi in tutto {spend}.", "You spend {spend} in all.", { spend: Fmt.coins(spend) })}`;
 }
 
 /** What today's plan crafts. */
@@ -1332,13 +1329,13 @@ function sellText(lines: PlanLineInfo[]): string {
   const away = lines.filter((l) => l.kind === "carry");
   const names = here.map((l) =>
     l.kind === "craft" || l.kind === "cooldown"
-      ? L(`${l.name} (dalle creazioni)`, `${l.name} (from the crafts)`)
+      ? Lf("{name} (dalle creazioni)", "{name} (from the crafts)", { name: l.name })
       : l.kind === "disenchant"
-        ? L(`quello che danno ${Fmt.int(l.quantity)}× ${l.name} disincantati`, `what ${Fmt.int(l.quantity)}× ${l.name} give disenchanted`)
+        ? Lf("quello che danno {quantity}× {name} disincantati", "what {quantity}× {name} give disenchanted", { quantity: Fmt.int(l.quantity), name: l.name })
         : `${Fmt.int(l.quantity)}× ${l.name}`,
   );
   let s = names.length > 0 ? listWords(names) + "." : "";
-  if (away.length > 0) s += (s ? " " : "") + L(`Nell'altra casa d'aste: ${listWords(away.map((l) => l.name))}.`, `At the other auction house: ${listWords(away.map((l) => l.name))}.`);
+  if (away.length > 0) s += (s ? " " : "") + Lf("Nell'altra casa d'aste: {other}.", "At the other auction house: {other}.", { other: listWords(away.map((l) => l.name)) });
   return s + " " + L("Il prezzo è già scritto, mai sotto il tuo costo (taglio della casa d'aste e deposito compresi).", "The price is already written, never under your cost (auction house cut and deposit included).");
 }
 
@@ -1368,7 +1365,7 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
               id={v.item_id}
               item={v.name}
               name={`${Fmt.int(v.quantity)}× ${v.name}`}
-              text={L(`Compra ${v.quantity} a non più di ${Fmt.coins(v.max_unit)} l'uno e vendili al mercante.`, `Buy ${v.quantity} at no more than ${Fmt.coins(v.max_unit)} each and sell them to a merchant.`)}
+              text={Lf("Compra {quantity} a non più di {max_unit} l'uno e vendili al mercante.", "Buy {quantity} at no more than {max_unit} each and sell them to a merchant.", { quantity: v.quantity, max_unit: Fmt.coins(v.max_unit) })}
               profit={v.profit}
               scale={scale}
             />
@@ -1379,7 +1376,7 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
               id={f.item_id}
               item={f.name}
               name={`${Fmt.int(f.quantity)}× ${f.name}`}
-              text={L(`Compra ${f.quantity} a ${Fmt.coins(f.buy_unit)} l'uno, rivendi a ${Fmt.coins(f.sell_unit)} l'uno.`, `Buy ${f.quantity} at ${Fmt.coins(f.buy_unit)} each, resell at ${Fmt.coins(f.sell_unit)} each.`)}
+              text={Lf("Compra {quantity} a {buy_unit} l'uno, rivendi a {sell_unit} l'uno.", "Buy {quantity} at {buy_unit} each, resell at {sell_unit} each.", { quantity: f.quantity, buy_unit: Fmt.coins(f.buy_unit), sell_unit: Fmt.coins(f.sell_unit) })}
               profit={f.total_profit}
               outcome={f.outcome}
               scale={scale}
@@ -1391,10 +1388,7 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
               id={r.item_id}
               item={r.name}
               name={`${Fmt.int(r.quantity)}× ${r.name}`}
-              text={L(
-                `Compra ${r.quantity} da ${r.merchant} a ${Fmt.coins(r.buy_unit)} l'uno e rivendili all'asta: ${Fmt.coins(r.net_unit)} netti l'uno.`,
-                `Buy ${r.quantity} from ${r.merchant} at ${Fmt.coins(r.buy_unit)} each and sell them at auction: ${Fmt.coins(r.net_unit)} net each.`,
-              )}
+              text={Lf("Compra {quantity} da {merchant} a {buy_unit} l'uno e rivendili all'asta: {net_unit} netti l'uno.", "Buy {quantity} from {merchant} at {buy_unit} each and sell them at auction: {net_unit} net each.", { quantity: r.quantity, merchant: r.merchant, buy_unit: Fmt.coins(r.buy_unit), net_unit: Fmt.coins(r.net_unit) })}
               profit={r.profit}
               scale={scale}
             />
@@ -1405,10 +1399,7 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
               id={d.item_id}
               item={d.name}
               name={`${Fmt.int(d.quantity)}× ${d.name}`}
-              text={L(
-                `Compra ${d.quantity} a non più di ${Fmt.coins(d.max_unit)} l'uno e disincantali: in media ${Fmt.coins(d.expected)} l'uno.`,
-                `Buy ${d.quantity} at no more than ${Fmt.coins(d.max_unit)} each and disenchant them: ${Fmt.coins(d.expected)} each on average.`,
-              )}
+              text={Lf("Compra {quantity} a non più di {max_unit} l'uno e disincantali: in media {expected} l'uno.", "Buy {quantity} at no more than {max_unit} each and disenchant them: {expected} each on average.", { quantity: d.quantity, max_unit: Fmt.coins(d.max_unit), expected: Fmt.coins(d.expected) })}
               profit={d.profit}
               scale={scale}
             />
@@ -1511,6 +1502,11 @@ function theDay(unix: number | null): string {
   return /^(8|11)\b/.test(text) ? `l'${text}` : `il ${text}`;
 }
 
+/** A day inside a sentence: Italian with its article ([`theDay`]), every other language the date alone. */
+function dayIn(unix: number | null): string {
+  return Lf(theDay(unix), "{date}", { date: Fmt.day(unix) });
+}
+
 /** A date as the date field takes it (`2026-12-24`), in local time. */
 function dateField(unix: number): string {
   const d = new Date(unix * 1000);
@@ -1545,12 +1541,11 @@ function arrival(g: GoldGoalInfo): string | null {
   const early = g.eta_p10 ?? g.eta_p50;
   const late = g.eta_p90;
   if (late !== null && Fmt.day(early) === Fmt.day(g.eta_p50) && Fmt.day(late) === Fmt.day(g.eta_p50)) {
-    return L(`Arrivo: ${theDay(g.eta_p50)}`, `Arrival: ${Fmt.day(g.eta_p50)}`);
+    return Lf("Arrivo: {date}", "Arrival: {date}", { date: dayIn(g.eta_p50) });
   }
-  return L(
-    `Arrivo: tra ${theDay(early)} e ${late === null ? "più tardi" : theDay(late)}, più probabile ${theDay(g.eta_p50)}`,
-    `Arrival: between ${Fmt.day(early)} and ${late === null ? "later" : Fmt.day(late)}, most likely ${Fmt.day(g.eta_p50)}`,
-  );
+  return late === null
+    ? Lf("Arrivo: tra {early} e più tardi, più probabile {likely}", "Arrival: between {early} and later, most likely {likely}", { early: dayIn(early), likely: dayIn(g.eta_p50) })
+    : Lf("Arrivo: tra {early} e {late}, più probabile {likely}", "Arrival: between {early} and {late}, most likely {likely}", { early: dayIn(early), late: dayIn(late), likely: dayIn(g.eta_p50) });
 }
 
 /** The note that the plan's value has been falling: the odds may be optimistic. */
@@ -1573,7 +1568,7 @@ function goalHelp(log: GoalLogInfo[]) {
     if (lastOfGoal && e.reached !== null && e.final_gold !== null) {
       const gold = Fmt.gold(e.final_gold);
       lines.push({
-        text: e.reached ? L(`Obiettivo raggiunto: ${gold} alla scadenza`, `Goal reached: ${gold} at the deadline`) : L(`Obiettivo mancato: ${gold} alla scadenza`, `Goal missed: ${gold} at the deadline`),
+        text: e.reached ? Lf("Obiettivo raggiunto: {gold} alla scadenza", "Goal reached: {gold} at the deadline", { gold }) : Lf("Obiettivo mancato: {gold} alla scadenza", "Goal missed: {gold} at the deadline", { gold }),
         outcome: true,
       });
     }
@@ -1782,9 +1777,9 @@ function GoalPanel() {
           <div class="dx-goal-trail">
             <span class="caption">
               {plan
-                ? L(`${plan.profession_name} a ${plan.target} entro ${theDay(plan.deadline)}`, `${plan.profession_name} to ${plan.target} by ${Fmt.day(plan.deadline)}`)
+                ? Lf("{profession} a {target} entro {date}", "{profession} to {target} by {date}", { profession: plan.profession_name, target: plan.target, date: dayIn(plan.deadline) })
                 : goal
-                  ? L(`${Fmt.gold(goal.goal)} entro ${theDay(goal.deadline)}`, `${Fmt.gold(goal.goal)} by ${Fmt.day(goal.deadline)}`)
+                  ? Lf("{gold} entro {date}", "{gold} by {date}", { gold: Fmt.gold(goal.goal), date: dayIn(goal.deadline) })
                   : ""}
             </span>
             <button class="btn link" onClick={edit}>

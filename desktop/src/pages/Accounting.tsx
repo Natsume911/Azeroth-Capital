@@ -5,7 +5,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Check, Minus, Plus, Share, Trash } from "lucide-preact";
-import { L, Lf } from "../i18n";
+import { isOne, L, Lc, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { call } from "../bridge";
 import { act, useLoad } from "../store";
@@ -211,7 +211,7 @@ export function AccountingPage() {
 function counted(n: number, one: string, many: string): ComponentChildren {
   return (
     <>
-      <b class="num">{Fmt.int(n)}</b> {n === 1 ? one : many}
+      <b class="num">{Fmt.int(n)}</b> {isOne(n) ? one : many}
     </>
   );
 }
@@ -219,10 +219,10 @@ function counted(n: number, one: string, many: string): ComponentChildren {
 /** One length of auction in a sentence: sold, expired, deposits lost; sold in part, cancelled and on sale when there are any. */
 function LengthLine(p: { d: DurationRecordInfo }) {
   const d = p.d;
-  const parts: ComponentChildren[] = [counted(d.sold, L("venduta", "sold"), L("vendute", "sold"))];
-  if (d.partly > 0) parts.push(counted(d.partly, L("venduta in parte", "sold in part"), L("vendute in parte", "sold in part")));
-  parts.push(counted(d.expired, L("scaduta", "expired"), L("scadute", "expired")));
-  if (d.cancelled > 0) parts.push(counted(d.cancelled, L("annullata", "cancelled"), L("annullate", "cancelled")));
+  const parts: ComponentChildren[] = [counted(d.sold, L("venduta", "sold"), Lc("many", "vendute", "sold"))];
+  if (d.partly > 0) parts.push(counted(d.partly, L("venduta in parte", "sold in part"), Lc("many", "vendute in parte", "sold in part")));
+  parts.push(counted(d.expired, L("scaduta", "expired"), Lc("many", "scadute", "expired")));
+  if (d.cancelled > 0) parts.push(counted(d.cancelled, L("annullata", "cancelled"), Lc("many", "annullate", "cancelled")));
   if (d.open > 0) parts.push(counted(d.open, L("in vendita", "on sale"), L("in vendita", "on sale")));
   parts.push(
     d.deposits_lost > 0 ? (

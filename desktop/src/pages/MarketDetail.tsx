@@ -11,7 +11,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BadgeCheck, ExternalLink, Flag, Star, TriangleExclamationPoint, X } from "lucide-preact";
 import { call } from "../bridge";
-import { L, locale } from "../i18n";
+import { L, isOne, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, useLoad } from "../store";
 import { engine, type DisenchantInfo, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type MarketResetInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
@@ -103,25 +103,16 @@ function modelMeaning(f: PriceForecast, event: GameEventInfo | undefined): strin
   switch (f.model) {
     case "Naive":
     case "Exponential smoothing":
-      s = L(
-        `Nessuna tendenza ha retto sui dati passati: la previsione migliore è che il prezzo resti intorno a ${Fmt.coins(end)}. La fascia dice quanto può muoversi.`,
-        `No trend held up on the past data: the best forecast is that the price stays around ${Fmt.coins(end)}. The band says how far it may move.`,
-      );
+      s = Lf("Nessuna tendenza ha retto sui dati passati: la previsione migliore è che il prezzo resti intorno a {end}. La fascia dice quanto può muoversi.", "No trend held up on the past data: the best forecast is that the price stays around {end}. The band says how far it may move.", { end: Fmt.coins(end) });
       break;
     case "Recent trend (drift)":
-      s = L(
-        `Segue la tendenza delle ultime due settimane, che sui dati passati ha previsto meglio di un prezzo fermo: ${Fmt.percent(f.expected_change_pct)} a fine periodo.`,
-        `It follows the trend of the last two weeks, which forecast better than a still price on the past data: ${Fmt.percent(f.expected_change_pct)} by the end of the period.`,
-      );
+      s = Lf("Segue la tendenza delle ultime due settimane, che sui dati passati ha previsto meglio di un prezzo fermo: {expected_change_pct} a fine periodo.", "It follows the trend of the last two weeks, which forecast better than a still price on the past data: {expected_change_pct} by the end of the period.", { expected_change_pct: Fmt.percent(f.expected_change_pct) });
       break;
     case "Damped trend (Holt)":
-      s = L(`Una tendenza che rallenta: ${Fmt.percent(f.expected_change_pct)} a fine periodo.`, `A trend that slows down: ${Fmt.percent(f.expected_change_pct)} by the end of the period.`);
+      s = Lf("Una tendenza che rallenta: {expected_change_pct} a fine periodo.", "A trend that slows down: {expected_change_pct} by the end of the period.", { expected_change_pct: Fmt.percent(f.expected_change_pct) });
       break;
     case "Back toward the week's median":
-      s = L(
-        `Il prezzo tende a tornare verso quello della sua ultima settimana, che sui dati passati ha previsto meglio di un prezzo fermo: circa ${Fmt.coins(end)} a fine periodo. Un prezzo sceso sotto la settimana resta così il primo giorno.`,
-        `The price tends to go back toward its last week's, which forecast better than a still price on the past data: about ${Fmt.coins(end)} by the end of the period. A price that fell below its week stays there the first day.`,
-      );
+      s = Lf("Il prezzo tende a tornare verso quello della sua ultima settimana, che sui dati passati ha previsto meglio di un prezzo fermo: circa {end} a fine periodo. Un prezzo sceso sotto la settimana resta così il primo giorno.", "The price tends to go back toward its last week's, which forecast better than a still price on the past data: about {end} by the end of the period. A price that fell below its week stays there the first day.", { end: Fmt.coins(end) });
       break;
     default:
       s = L("Un ritmo che si ripete (ore della sera, giorni di reset): la linea lo segue.", "A rhythm that repeats (evening hours, reset days): the line follows it.");
@@ -129,9 +120,11 @@ function modelMeaning(f: PriceForecast, event: GameEventInfo | undefined): strin
   if (event && last && event.starts_at > lastSeen && event.starts_at <= last.at) {
     s +=
       " " +
-      L(
-        `Il modello guarda solo i prezzi: non sa che ${event.title.toLowerCase()} cade in questo periodo.`,
-        `The model only sees prices: it does not know that ${event.title} falls in this period.`,
+      Lf(
+        "Il modello guarda solo i prezzi: non sa che {event} cade in questo periodo.",
+        "The model only sees prices: it does not know that {event} falls in this period.",
+        // Italian writes the event's name in lower case inside a sentence.
+        { event: L(event.title.toLowerCase(), event.title) },
       );
   }
   return s;
@@ -218,7 +211,7 @@ function Verdict(p: { d: ItemDetail }) {
   } else if (d.liquidity) {
     const speed = Fmt.liquidity(d.liquidity.grade);
     const sold = soldWords(d);
-    head = L(`Non ne hai. Liquidità ${speed}, venduti: ${sold}.`, `You hold none. Liquidity ${speed}, sold: ${sold}.`);
+    head = Lf("Non ne hai. Liquidità {speed}, venduti: {sold}.", "You hold none. Liquidity {speed}, sold: {sold}.", { speed, sold });
   }
   const supply = d.liquidity?.days_of_supply ?? null;
   if (!head && supply === null) return null;
@@ -228,7 +221,7 @@ function Verdict(p: { d: ItemDetail }) {
       {detail && <div class="caption">{detail}</div>}
       {supply !== null && (
         <div class="caption" title={Fmt.GLOSSARY.liquidita()}>
-          {L(`Tempo per vendere tutto quello in vendita, al ritmo di oggi: ${Fmt.days(supply)}`, `Time to sell everything on sale, at today's pace: ${Fmt.days(supply)}`)}
+          {Lf("Tempo per vendere tutto quello in vendita, al ritmo di oggi: {supply}", "Time to sell everything on sale, at today's pace: {supply}", { supply: Fmt.days(supply) })}
         </div>
       )}
     </div>
@@ -292,9 +285,9 @@ function EventNote(p: { e: GameEventInfo; i: EventItemInfo }) {
     // is still lifted by the event.
     const relative = e.market_change !== null ? c - e.market_change : null;
     measured =
-      L(`Misurato qui dal ${since}: `, `Measured here since ${since}: `) +
+      Lf("Misurato qui dal {since}: ", "Measured here since {since}: ", { since }) +
       Fmt.percent(c) +
-      (e.market_change !== null ? L(` (mercato ${Fmt.percent(e.market_change)})`, ` (market ${Fmt.percent(e.market_change)})`) : "") +
+      (e.market_change !== null ? Lf(" (mercato {market_change})", " (market {market_change})", { market_change: Fmt.percent(e.market_change) }) : "") +
       (up === (relative ?? c) >= 0 ? "" : L(" · finora il contrario", " · the opposite so far"));
   }
   return (
@@ -321,10 +314,10 @@ function ResetNote(p: { r: MarketResetInfo }) {
   const r = p.r;
   const selling = r.state === "selling";
   const facts = [
-    L(`${Fmt.int(r.units)} in vendita al nuovo prezzo`, `${Fmt.int(r.units)} on sale at the new price`),
-    L(`visto dal ${Fmt.date(r.since)}`, `seen since ${Fmt.date(r.since)}`),
+    Lf("{units} in vendita al nuovo prezzo", "{units} on sale at the new price", { units: Fmt.int(r.units) }),
+    Lf("visto dal {since}", "seen since {since}", { since: Fmt.date(r.since) }),
     ...(selling
-      ? [L(`circa ${Fmt.int(r.per_day)} al giorno, al massimo ${Fmt.int(r.cap)} alla volta`, `about ${Fmt.int(r.per_day)} a day, at most ${Fmt.int(r.cap)} at a time`)]
+      ? [Lf("circa {per_day} al giorno, al massimo {cap} alla volta", "about {per_day} a day, at most {cap} at a time", { per_day: Fmt.int(r.per_day), cap: Fmt.int(r.cap) })]
       : [L("nessun margine contato sul nuovo prezzo", "no margin counted on the new price")]),
   ];
   return (
@@ -391,7 +384,7 @@ function PriceChart(p: { d: ItemDetail; horizon: Horizon; setHorizon: (h: Horizo
       bounded: true,
       tip: (i) => {
         const q = pathPoints[i];
-        return q ? L(`${Fmt.day(q.at)}: circa ${Fmt.compactCoins(q.value)}`, `${Fmt.day(q.at)}: about ${Fmt.compactCoins(q.value)}`) : "";
+        return q ? Lf("{at}: circa {value}", "{at}: about {value}", { at: Fmt.day(q.at), value: Fmt.compactCoins(q.value) }) : "";
       },
     });
   }
@@ -419,10 +412,7 @@ function PriceChart(p: { d: ItemDetail; horizon: Horizon; setHorizon: (h: Horizo
     caption = L("Pochi punti in questo periodo: l'app ne registra uno a ogni aggiornamento del mercato.", "Few points in this period: the app records one at every market refresh.");
   } else if (firstSeen !== undefined && firstSeen - since > 86_400) {
     const first = shortDate(firstSeen);
-    caption = L(
-      `Storico disponibile dal ${first}: si allunga a ogni aggiornamento. A destra di "ora" la previsione, con la fascia all'80 %.`,
-      `History available since ${first}: it grows with every refresh. Right of "now" is the forecast, with its 80 % band.`,
-    );
+    caption = Lf(`Storico disponibile dal {first}: si allunga a ogni aggiornamento. A destra di "ora" la previsione, con la fascia all'80 %.`, `History available since {first}: it grows with every refresh. Right of "now" is the forecast, with its 80 % band.`, { first });
   } else if (scale.clipped) {
     caption = L("Picchi isolati fuori scala: un singolo giorno anomalo non schiaccia il grafico.", "Isolated spikes off the scale: one odd day does not flatten the chart.");
   }
@@ -582,11 +572,11 @@ function regionSales(d: ItemDetail): boolean {
 function every(hours: number): string {
   if (hours < 1) {
     const m = Math.max(5, Math.round((hours * 60) / 5) * 5);
-    return m >= 60 ? L("ogni ora", "every hour") : L(`ogni ${m} minuti`, `every ${m} minutes`);
+    return m >= 60 ? L("ogni ora", "every hour") : Lf("ogni {minutes} minuti", "every {minutes} minutes", { minutes: m });
   }
   if (hours < 1.5) return L("ogni ora", "every hour");
-  if (hours < 48) return L(`ogni ${Math.round(hours)} ore`, `every ${Math.round(hours)} hours`);
-  return L(`ogni ${Math.round(hours / 24)} giorni`, `every ${Math.round(hours / 24)} days`);
+  if (hours < 48) return Lf("ogni {hours} ore", "every {hours} hours", { hours: Math.round(hours) });
+  return Lf("ogni {hours} giorni", "every {hours} days", { hours: Math.round(hours / 24) });
 }
 
 /** A share of the time, in words: `metà del tempo`, `tre quarti del tempo`. */
@@ -603,9 +593,9 @@ function shareOfTime(share: number): string {
 /** How many sell, in one clause: an hour from one an hour, a day below. */
 function salesRate(perHour: number | null): string {
   if (perHour === null) return L("Vendite non note.", "Sales not known.");
-  if (perHour >= 1) return L(`Se ne vendono circa ${Fmt.int(perHour)} l'ora.`, `About ${Fmt.int(perHour)} sell an hour.`);
+  if (perHour >= 1) return Lf("Se ne vendono circa {per_hour} l'ora.", "About {per_hour} sell an hour.", { per_hour: Fmt.int(perHour) });
   const day = perHour * 24;
-  if (day >= 1.5) return L(`Se ne vendono circa ${Fmt.int(day)} al giorno.`, `About ${Fmt.int(day)} sell a day.`);
+  if (day >= 1.5) return Lf("Se ne vendono circa {day} al giorno.", "About {day} sell a day.", { day: Fmt.int(day) });
   if (day >= 0.5) return L("Se ne vende circa una al giorno.", "About one sells a day.");
   return L("Se ne vende meno di una al giorno.", "Fewer than one sells a day.");
 }
@@ -615,22 +605,20 @@ function liquiditySentence(l: LiquidityInfo): string {
   const parts = [salesRate(l.per_hour)];
   const undercut =
     l.undercut_every_hours !== null
-      ? L(`Qualcuno va sotto il minimo ${every(l.undercut_every_hours)}`, `Someone undercuts the lowest price ${every(l.undercut_every_hours)}`)
+      ? Lf("Qualcuno va sotto il minimo {every}", "Someone undercuts the lowest price {every}", { every: every(l.undercut_every_hours) })
       : L("Quanto spesso qualcuno va sotto il minimo: non misurato", "How often someone undercuts: not measured");
-  const front = l.front_share !== null ? L(`un'asta resta in testa ${shareOfTime(l.front_share)}`, `a listing stays at the front ${shareOfTime(l.front_share)}`) : null;
+  const front = l.front_share !== null ? Lf("un'asta resta in testa {share_of_time}", "a listing stays at the front {share_of_time}", { share_of_time: shareOfTime(l.front_share) }) : null;
   parts.push(front ? `${undercut}; ${front}.` : `${undercut}.`);
   if (l.lot !== null && l.lot_hours !== null) {
-    parts.push(L(`${Fmt.int(l.lot)} unità: ${Fmt.aboutHours(l.lot_hours)}.`, `${Fmt.int(l.lot)} ${l.lot === 1 ? "unit" : "units"}: ${Fmt.aboutHours(l.lot_hours)}.`));
+    const lot = { n: Fmt.int(l.lot), hours: Fmt.aboutHours(l.lot_hours) };
+    parts.push(isOne(l.lot) ? Lf("{n} unità: {hours}.", "{n} unit: {hours}.", lot) : Lf("{n} unità: {hours}.", "{n} units: {hours}.", lot));
   }
   const a = l.sell;
   if (a) {
     parts.push(
       a.reason === "not_worth"
         ? L("Non conviene venderla all'asta.", "Not worth selling at auction.")
-        : L(
-            `Durata consigliata: ${a.duration_hours} h, vende prima che scada ${a.p_first_tenths} volte su 10.`,
-            `Suggested length: ${a.duration_hours} h, sells before it expires ${a.p_first_tenths} times in 10.`,
-          ),
+        : Lf("Durata consigliata: {duration_hours} h, vende prima che scada {p_first_tenths} volte su 10.", "Suggested length: {duration_hours} h, sells before it expires {p_first_tenths} times in 10.", { duration_hours: a.duration_hours, p_first_tenths: a.p_first_tenths }),
     );
   }
   return parts.join(" ");
@@ -648,19 +636,19 @@ function liquidityHelp(l: LiquidityInfo): string[] {
   if (a) {
     if (a.net_per_unit.length === 3) {
       const [n2, n8, n24] = a.net_per_unit.map((v) => Fmt.coins(v));
-      out.push(L(`Netto per unità, depositi persi contati: 2 h ${n2} · 8 h ${n8} · 24 h ${n24}.`, `Net per unit, deposits lost counted: 2 h ${n2} · 8 h ${n8} · 24 h ${n24}.`));
+      out.push(Lf("Netto per unità, depositi persi contati: 2 h {n2} · 8 h {n8} · 24 h {n24}.", "Net per unit, deposits lost counted: 2 h {n2} · 8 h {n8} · 24 h {n24}.", { n2, n8, n24 }));
     }
     if (a.reason === "tie_longer") {
       out.push(L("Le durate rendono quasi lo stesso (entro il 2%): l'app sceglie la più lunga.", "The lengths net almost the same (within 2%): the app picks the longer one."));
     }
-    const times = a.sessions === 1 ? L("una volta al giorno", "once a day") : L(`${a.sessions} volte al giorno`, `${a.sessions} times a day`);
+    const times = a.sessions === 1 ? L("una volta al giorno", "once a day") : Lf("{sessions} volte al giorno", "{sessions} times a day", { sessions: a.sessions });
     const from =
       a.sessions_source === "measured"
         ? L("misurato dall'addon", "measured by the addon")
         : a.sessions_source === "setting"
           ? L("scelto in Impostazioni", "chosen in Settings")
           : L("predefinito, finché l'addon non ha misurato una settimana di gioco", "the default, until the addon has measured a week of play");
-    out.push(L(`La durata conta che tu apra la casa d'aste ${times} (${from}).`, `The length counts on you opening the auction house ${times} (${from}).`));
+    out.push(Lf("La durata conta che tu apra la casa d'aste {times} ({from}).", "The length counts on you opening the auction house {times} ({from}).", { times, from }));
   }
   if (l.undercut_source === "hours") out.push(L("Chi va sotto il minimo: dai prezzi orari salvati dall'app.", "Undercuts: from the hourly prices the app saved."));
   else if (l.undercut_source === "scans") out.push(L("Chi va sotto il minimo: dalle scansioni dell'addon.", "Undercuts: from the addon's scans."));
@@ -715,7 +703,7 @@ function LiquidityPanel(p: { d: ItemDetail }) {
   const sources: string[] = [];
   if (l && atPrice) {
     sources.push(l.sales_text || (l.sales_source === "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house")));
-    sources.push(l.front_hours > 0 ? L(`in testa: dalle ultime ${Fmt.int(l.front_hours)} ore`, `at the front: from the last ${Fmt.int(l.front_hours)} hours`) : L("in testa: stima iniziale", "at the front: first estimate"));
+    sources.push(l.front_hours > 0 ? Lf("in testa: dalle ultime {front_hours} ore", "at the front: from the last {front_hours} hours", { front_hours: Fmt.int(l.front_hours) }) : L("in testa: stima iniziale", "at the front: first estimate"));
   }
   return (
     <Panel
@@ -743,7 +731,7 @@ function LiquidityPanel(p: { d: ItemDetail }) {
           </div>
           {failed && <div class="caption caution">{failed}</div>}
           <div class="caption mv-liq-source">
-            {[...sources, ...(a && a.tuned_on > 0 ? [L(`tarato su ${Fmt.int(a.tuned_on)} tue aste`, `tuned on ${Fmt.int(a.tuned_on)} of your auctions`)] : []), ...(a && a.odds_text ? [a.odds_text] : [])].join(" · ")}
+            {[...sources, ...(a && a.tuned_on > 0 ? [Lf("tarato su {tuned_on} tue aste", "tuned on {tuned_on} of your auctions", { tuned_on: Fmt.int(a.tuned_on) })] : []), ...(a && a.odds_text ? [a.odds_text] : [])].join(" · ")}
           </div>
         </>
       )}
@@ -760,7 +748,7 @@ function LiquidityPanel(p: { d: ItemDetail }) {
       )}
       {q && (q.sale_rate !== null || q.avg_sale !== null) && (
         <div class="mv-region">
-          {q.sale_rate !== null && L(`Nella regione si vende circa ${Math.round(q.sale_rate * 10)} inserzioni su 10`, `In the region about ${Math.round(q.sale_rate * 10)} listings in 10 sell`)}
+          {q.sale_rate !== null && Lf("Nella regione si vende circa {tenths} inserzioni su 10", "In the region about {tenths} listings in 10 sell", { tenths: Math.round(q.sale_rate * 10) })}
           {q.sale_rate !== null && q.avg_sale !== null && "; "}
           {q.avg_sale !== null && (
             <>
@@ -868,7 +856,7 @@ function disenchantVerdict(d: DisenchantInfo): string {
   switch (d.best) {
     case "disenchant":
       return d.skill > 1
-        ? L(`Disincantalo (serve Incantamento ${d.skill}).`, `Disenchant it (it needs Enchanting ${d.skill}).`)
+        ? Lf("Disincantalo (serve Incantamento {skill}).", "Disenchant it (it needs Enchanting {skill}).", { skill: d.skill })
         : L("Disincantalo.", "Disenchant it.");
     case "merchant":
       return L("Vendilo al mercante.", "Sell it to a merchant.");
@@ -886,12 +874,12 @@ function disenchantVerdict(d: DisenchantInfo): string {
  * instead of the estimate)". */
 function observedLine(d: DisenchantInfo): string {
   const n = d.observed_count ?? 0;
-  const avg = d.observed_value !== null ? L(`, in media ${Fmt.coins(d.observed_value)}`, `, on average ${Fmt.coins(d.observed_value)}`) : L(", a un risultato manca un prezzo", ", a result has no price");
+  const avg = d.observed_value !== null ? Lf(", in media {observed_value}", ", on average {observed_value}", { observed_value: Fmt.coins(d.observed_value) }) : L(", a un risultato manca un prezzo", ", a result has no price");
   const counts =
     n >= 20 && d.observed_value !== null
       ? L(" (conta al posto della stima)", " (it counts instead of the estimate)")
       : L(" (la media conta da 20)", " (the average counts from 20)");
-  return L(`I tuoi disincanti di questa fascia: ${n}`, `Your disenchants of this band: ${n}`) + avg + counts;
+  return Lf("I tuoi disincanti di questa fascia: {n}", "Your disenchants of this band: {n}", { n }) + avg + counts;
 }
 
 /**

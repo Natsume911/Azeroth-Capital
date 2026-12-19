@@ -37,6 +37,7 @@ use crate::analysis::tr;
 use crate::settings::Settings;
 use crate::terminal::GoldGoal;
 use crate::{Engine, Result};
+use crate::i18n::trf;
 
 /// Whether the odds are shown. On 6 000 simulated players (a regime that
 /// drifts, days off, big purchases; `capital backtest --goal`) they passed
@@ -76,13 +77,9 @@ pub const PATH_ODDS_IN_USE: bool = false;
 /// half only when the earning phase has that date).
 fn path_odds_words(settings: &Settings, target: u32, earn_date: bool) -> String {
     if earn_date {
-        tr(
-            settings,
-            &format!("La probabilità di arrivare a {target} per la data non è ancora validata: c'è la data più probabile della fase di guadagno."),
-            &format!("The chance of reaching {target} by the date is not validated yet: there is the earning phase's most likely date."),
-        )
+        trf(settings, "La probabilità di arrivare a {target} per la data non è ancora validata: c'è la data più probabile della fase di guadagno.", "The chance of reaching {target} by the date is not validated yet: there is the earning phase's most likely date.", &[("target", &target)])
     } else {
-        tr(settings, &format!("La probabilità di arrivare a {target} per la data non è ancora validata."), &format!("The chance of reaching {target} by the date is not validated yet."))
+        trf(settings, "La probabilità di arrivare a {target} per la data non è ancora validata.", "The chance of reaching {target} by the date is not validated yet.", &[("target", &target)])
     }
 }
 /// The kinds of goal the player picks from. Riding is not among them: the
@@ -118,40 +115,28 @@ pub struct GoalLogEntry {
 /// What the player has made a day so far, beside what the goal needs: it
 /// says why the odds can be low while today's plan is worth more than
 /// the need ("; so far about 4 a day").
-fn pace_words(pace: Option<Copper>, it: bool) -> String {
+fn pace_words(settings: &Settings, pace: Option<Copper>) -> String {
     match pace {
         Some(p) if capital_core::outcome::whole_gold(p) > 0 => {
             let g = capital_core::outcome::whole_gold(p);
-            if it {
-                format!("; finora ne hai fatti circa {g} al giorno")
-            } else {
-                format!("; so far you made about {g} a day")
-            }
+            trf(settings, "; finora ne hai fatti circa {g} al giorno", "; so far you made about {g} a day", &[("g", &g)])
         }
-        Some(_) if it => "; finora il tuo oro non è cresciuto".to_string(),
-        Some(_) => "; so far your gold has not grown".to_string(),
+        Some(_) => tr(settings, "; finora il tuo oro non è cresciuto", "; so far your gold has not grown"),
         None => String::new(),
     }
 }
 
-pub(crate) fn gold_words(copper: Copper, it: bool) -> String {
+pub(crate) fn gold_words(copper: Copper, lang: &str) -> String {
     let g = capital_core::outcome::whole_gold(copper);
-    let digits = g.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(if it { '.' } else { ',' });
-        }
-        out.push(ch);
-    }
     let sign = if g < 0 { "-" } else { "" };
-    if it { format!("{sign}{out} g") } else { format!("{sign}{out}g") }
+    let n = format!("{sign}{}", crate::i18n::group(lang, g.unsigned_abs()));
+    crate::i18n::text_with(lang, "{n} g", "{n}g", &[("n", &n)])
 }
 
 /// The date of a deadline in words ("24 dicembre", "24 December"): the
 /// apps set the deadline at the end of the chosen day, so the day is the
 /// one half a day before it, in UTC.
-pub(crate) fn day_words(at: Timestamp, it: bool) -> String {
+pub(crate) fn day_words(at: Timestamp, lang: &str) -> String {
     let z = (at - DAY / 2).div_euclid(DAY) + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -160,15 +145,13 @@ pub(crate) fn day_words(at: Timestamp, it: bool) -> String {
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as usize;
-    const IT: [&str; 12] = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
-    const EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    if it { format!("{d} {}", IT[m - 1]) } else { format!("{d} {}", EN[m - 1]) }
+    crate::i18n::text_with(lang, "{day} {month}", "{day} {month}", &[("day", &d), ("month", &crate::reset_stock::month_name(m - 1, lang))])
 }
 
 /// The day with its Italian article (`il 24 dicembre`, `l'11 dicembre`,
 /// `dell'8 gennaio`): `article` is `il`, `Il` or `del`.
 pub(crate) fn day_with_article(at: Timestamp, article: &str) -> String {
-    let d = day_words(at, true);
+    let d = day_words(at, "it");
     let elided = d.starts_with("8 ") || d.starts_with("11 ");
     match (article, elided) {
         ("Il", true) => format!("L'{d}"),
@@ -178,29 +161,51 @@ pub(crate) fn day_with_article(at: Timestamp, article: &str) -> String {
     }
 }
 
+/// A deadline's day inside a sentence: Italian with its article (`il 24
+/// dicembre`, `l'11 dicembre`; `article` as in [`day_with_article`]),
+/// every other language the date alone (`24 December`).
+fn day_in(settings: &Settings, at: Timestamp, article: &str) -> String {
+    trf(settings, &day_with_article(at, article), "{date}", &[("date", &day_words(at, &settings.language))])
+}
+
 /// A chance in tenths as the goal says it: "7 in 10", never "10 in 10"
 /// nor "0 in 10".
-pub(crate) fn tenths_words(n: u8, it: bool) -> String {
-    match (n, it) {
-        (0, true) => "meno di 1 su 10".into(),
-        (0, false) => "less than 1 in 10".into(),
-        (10.., true) => "più di 9 su 10".into(),
-        (10.., false) => "more than 9 in 10".into(),
-        (n, true) => format!("{n} su 10"),
-        (n, false) => format!("{n} in 10"),
+pub(crate) fn tenths_words(n: u8, lang: &str) -> String {
+    match n {
+        0 => crate::i18n::text(lang, "meno di 1 su 10", "less than 1 in 10"),
+        10.. => crate::i18n::text(lang, "più di 9 su 10", "more than 9 in 10"),
+        n => crate::i18n::text_with(lang, "{n} su 10", "{n} in 10", &[("n", &n)]),
     }
 }
 
-fn cases_words(n: u8, it: bool) -> String {
-    match (n, it) {
-        (0, true) => "in meno di 1 caso su 10".into(),
-        (0, false) => "in less than 1 case in 10".into(),
-        (10.., true) => "in più di 9 casi su 10".into(),
-        (10.., false) => "in more than 9 cases in 10".into(),
-        (1, true) => "in circa 1 caso su 10".into(),
-        (1, false) => "in about 1 case in 10".into(),
-        (n, true) => format!("in circa {n} casi su 10"),
-        (n, false) => format!("in about {n} cases in 10"),
+fn cases_words(n: u8, lang: &str) -> String {
+    match n {
+        0 => crate::i18n::text(lang, "in meno di 1 caso su 10", "in less than 1 case in 10"),
+        10.. => crate::i18n::text(lang, "in più di 9 casi su 10", "in more than 9 cases in 10"),
+        1 => crate::i18n::text(lang, "in circa 1 caso su 10", "in about 1 case in 10"),
+        n => crate::i18n::text_with(lang, "in circa {n} casi su 10", "in about {n} cases in 10", &[("n", &n)]),
+    }
+}
+
+/// How likely the goal is, in a word.
+fn goal_word_text(settings: &Settings, w: GoalWord) -> String {
+    match w {
+        GoalWord::AlmostSure => tr(settings, "quasi certo", "almost sure"),
+        GoalWord::Likely => tr(settings, "probabile", "likely"),
+        GoalWord::InTheBalance => tr(settings, "in bilico", "in the balance"),
+        GoalWord::Hard => tr(settings, "difficile", "hard"),
+        GoalWord::VeryHard => tr(settings, "molto difficile", "very hard"),
+    }
+}
+
+/// What would move the odds most, in words.
+fn lever_text(settings: &Settings, l: capital_core::goal::Lever) -> String {
+    use capital_core::goal::Lever;
+    match l {
+        Lever::OneMoreDay => tr(settings, "giocare un giorno in più a settimana", "playing one more day a week"),
+        Lever::LongTime => tr(settings, "scegliere «tanto tempo» invece del solito", "choosing \"a lot of time\" instead of the usual"),
+        Lever::NoReserve => tr(settings, "non tenere da parte la riserva", "not keeping the reserve aside"),
+        Lever::ThreeMoreDays => tr(settings, "tre giorni in più di scadenza", "three more days to the deadline"),
     }
 }
 
@@ -276,20 +281,17 @@ impl Engine {
     /// The odds said of the goals of the last weeks, day by day, with what
     /// came of each at its deadline.
     pub fn goal_log(&self, now: Timestamp) -> Result<Vec<GoalLogEntry>> {
-        let it = self.settings()?.language == "it";
+        let settings = self.settings()?;
         self.close_goals(now)?;
         Ok(self
             .db()
             .goal_days(None)?
             .into_iter()
             .map(|r| {
-                let when = if it { day_with_article(r.day * DAY + DAY, "Il") } else { day_words(r.day * DAY + DAY, false) };
-                let said = r.tenths.map(|t| tenths_words(t, it));
-                let text = match (said, it) {
-                    (Some(s), true) => format!("{when} l'app diceva {s}."),
-                    (Some(s), false) => format!("On {when} the app said {s}."),
-                    (None, true) => format!("{when}: non ancora misurabile."),
-                    (None, false) => format!("On {when}: not measurable yet."),
+                let when = day_in(&settings, r.day * DAY + DAY, "Il");
+                let text = match r.tenths.map(|t| tenths_words(t, &settings.language)) {
+                    Some(said) => trf(&settings, "{when} l'app diceva {said}.", "On {when} the app said {said}.", &[("when", &when), ("said", &said)]),
+                    None => trf(&settings, "{when}: non ancora misurabile.", "On {when}: not measurable yet.", &[("when", &when)]),
                 };
                 GoalLogEntry {
                     day: r.day * DAY,
@@ -394,7 +396,7 @@ impl Engine {
     /// there).
     pub(crate) fn fill_goal_odds(&self, g: &mut GoldGoal, now: Timestamp) -> Result<()> {
         let settings = self.settings()?;
-        let it = settings.language == "it";
+        let lang = settings.language.as_str();
         let t = |a: &str, b: &str| tr(&settings, a, b);
         let market = settings.market();
         // Today's plan: the anchor of a played day, and the figure beside
@@ -406,26 +408,16 @@ impl Engine {
             g.plan_p90 = p.outcome.p90;
             g.plan_mean = Some(p.outcome.mean);
         }
-        let gold_word = gold_words(g.goal, it);
-        let date = day_words(g.deadline, it);
+        let gold_word = gold_words(g.goal, lang);
         g.need_text = match (g.needed_per_day, &today) {
             (Some(need), Some(p)) => {
                 let plan = match (p.outcome.p10, p.outcome.p50, p.outcome.p90) {
-                    (Some(lo), Some(mid), Some(hi)) => t(
-                        &format!("il piano di oggi ne vale circa {} (tra {} e {})", capital_core::outcome::whole_gold(mid), capital_core::outcome::whole_gold(lo), capital_core::outcome::whole_gold(hi)),
-                        &format!("today's plan is worth about {} ({} to {})", capital_core::outcome::whole_gold(mid), capital_core::outcome::whole_gold(lo), capital_core::outcome::whole_gold(hi)),
-                    ),
-                    _ => t(
-                        &format!("il piano di oggi ne vale circa {} (senza fascia)", capital_core::outcome::whole_gold(p.outcome.mean)),
-                        &format!("today's plan is worth about {} (no range)", capital_core::outcome::whole_gold(p.outcome.mean)),
-                    ),
+                    (Some(lo), Some(mid), Some(hi)) => trf(&settings, "il piano di oggi ne vale circa {mid} (tra {lo} e {hi})", "today's plan is worth about {mid} ({lo} to {hi})", &[("mid", &capital_core::outcome::whole_gold(mid)), ("lo", &capital_core::outcome::whole_gold(lo)), ("hi", &capital_core::outcome::whole_gold(hi))]),
+                    _ => trf(&settings, "il piano di oggi ne vale circa {mean} (senza fascia)", "today's plan is worth about {mean} (no range)", &[("mean", &capital_core::outcome::whole_gold(p.outcome.mean))]),
                 };
-                t(&format!("Ti servono {} al giorno{}; {plan}.", gold_words(need, true), pace_words(g.pace_per_day, true)), &format!("You need {} a day{}; {plan}.", gold_words(need, false), pace_words(g.pace_per_day, false)))
+                trf(&settings, "Ti servono {need} al giorno{pace}; {plan}.", "You need {need} a day{pace}; {plan}.", &[("need", &gold_words(need, lang)), ("pace", &pace_words(&settings, g.pace_per_day)), ("plan", &plan)])
             }
-            (Some(need), None) => t(
-                &format!("Ti servono {} al giorno{}.", gold_words(need, true), pace_words(g.pace_per_day, true)),
-                &format!("You need {} a day{}.", gold_words(need, false), pace_words(g.pace_per_day, false)),
-            ),
+            (Some(need), None) => trf(&settings, "Ti servono {need} al giorno{pace}.", "You need {need} a day{pace}.", &[("need", &gold_words(need, lang)), ("pace", &pace_words(&settings, g.pace_per_day))]),
             (None, _) => String::new(),
         };
         if g.remaining <= 0 {
@@ -433,15 +425,17 @@ impl Engine {
             g.reach_tenths = Some(10);
             g.reach_word = Some(GoalWord::AlmostSure.as_str().into());
             g.headline = t("Ci sei già", "You are there already");
-            g.sentence = t(&format!("Ci sei già: hai {}.", gold_words(g.current, true)), &format!("You are there already: you have {}.", gold_words(g.current, false)));
+            g.sentence = trf(&settings, "Ci sei già: hai {gold}.", "You are there already: you have {gold}.", &[("gold", &gold_words(g.current, lang))]);
             return Ok(());
         }
         if g.days_left <= 0.0 {
             g.odds = "past".into();
             g.headline = t("Scadenza passata", "Deadline passed");
-            g.sentence = t(
-                &format!("La scadenza {} è passata: mancano {} a {gold_word}.", day_with_article(g.deadline, "del"), gold_words(g.remaining, true)),
-                &format!("The deadline of {date} has passed: {} short of {gold_word}.", gold_words(g.remaining, false)),
+            g.sentence = trf(
+                &settings,
+                "La scadenza {date} è passata: mancano {missing} a {goal}.",
+                "The deadline of {date} has passed: {missing} short of {goal}.",
+                &[("date", &day_in(&settings, g.deadline, "del")), ("missing", &gold_words(g.remaining, lang)), ("goal", &gold_word)],
             );
             return Ok(());
         }
@@ -506,7 +500,7 @@ impl Engine {
     }
 
     fn write_odds(&self, g: &mut GoldGoal, odds: &GoalOdds, lever: Option<(capital_core::goal::Lever, GoalOdds)>, trend: Option<capital_core::goal::Trend>, settings: &Settings, now: Timestamp) {
-        let it = settings.language == "it";
+        let lang = settings.language.as_str();
         let t = |a: &str, b: &str| tr(settings, a, b);
         let word = GoalWord::of(odds.tenths);
         g.odds = "odds".into();
@@ -517,28 +511,24 @@ impl Engine {
         g.eta_p50 = at(odds.eta_p50);
         g.eta_p90 = at(odds.eta_p90);
         g.trend_used = odds.trend_used;
-        g.headline = format!("{} · {}", tenths_words(odds.tenths, it), word.text(it));
-        g.sentence = t(
-            &format!("Arrivi a {} entro {} {}, se non fai spese straordinarie.", gold_words(g.goal, true), day_with_article(g.deadline, "il"), cases_words(odds.tenths, true)),
-            &format!("You reach {} by {} {}, if you make no extraordinary purchase.", gold_words(g.goal, false), day_words(g.deadline, false), cases_words(odds.tenths, false)),
+        g.headline = format!("{} · {}", tenths_words(odds.tenths, lang), goal_word_text(settings, word));
+        g.sentence = trf(
+            settings,
+            "Arrivi a {goal} entro {date} {cases}, se non fai spese straordinarie.",
+            "You reach {goal} by {date} {cases}, if you make no extraordinary purchase.",
+            &[("goal", &gold_words(g.goal, lang)), ("date", &day_in(settings, g.deadline, "il")), ("cases", &cases_words(odds.tenths, lang))],
         );
         if let Some((l, o)) = lever {
             g.lever = Some(l.as_str().into());
             g.lever_tenths = Some(o.tenths);
-            g.lever_text = Some(t(
-                &format!("Conta di più: {} ({}).", l.text(true), tenths_words(o.tenths, true)),
-                &format!("What counts most: {} ({}).", l.text(false), tenths_words(o.tenths, false)),
-            ));
+            g.lever_text = Some(trf(settings, "Conta di più: {lever} ({odds}).", "What counts most: {lever} ({odds}).", &[("lever", &lever_text(settings, l)), ("odds", &tenths_words(o.tenths, lang))]));
         }
         g.notes.clear();
         // A plan's value clearly falling, its trend not in the odds: in a
         // market that keeps falling the odds come out too high (on the
         // simulated players, a halving a week made them so).
         if let Some(falling) = trend.filter(|x| !odds.trend_used && x.slope < 0.0 && x.slope.abs() >= 2.0 * x.se) {
-            g.notes.push(t(
-                &format!("Il valore del piano scende da {} giorni: se continua, queste probabilità sono ottimiste.", falling.days),
-                &format!("The plan's value has been falling for {} days: if it goes on, these odds are optimistic.", falling.days),
-            ));
+            g.notes.push(trf(settings, "Il valore del piano scende da {days} giorni: se continua, queste probabilità sono ottimiste.", "The plan's value has been falling for {days} days: if it goes on, these odds are optimistic.", &[("days", &falling.days)]));
         }
         if !odds.trend_used {
             g.notes.push(if g.trend_measured {
@@ -554,16 +544,10 @@ impl Engine {
             });
         }
         if odds.own_weight < 1.0 {
-            g.notes.push(t(
-                &format!("Pochi giorni giocati ({}): i giorni a venire poggiano anche sul piano di oggi.", odds.played_days),
-                &format!("Few days played ({}): the days ahead also rest on today's plan.", odds.played_days),
-            ));
+            g.notes.push(trf(settings, "Pochi giorni giocati ({played_days}): i giorni a venire poggiano anche sul piano di oggi.", "Few days played ({played_days}): the days ahead also rest on today's plan.", &[("played_days", &odds.played_days)]));
         }
         if g.goal_one_off > 0 {
-            g.notes.push(t(
-                &format!("Spese straordinarie lasciate fuori dal ritmo: {}.", gold_words(g.goal_one_off, true)),
-                &format!("Extraordinary spending left out of the pace: {}.", gold_words(g.goal_one_off, false)),
-            ));
+            g.notes.push(trf(settings, "Spese straordinarie lasciate fuori dal ritmo: {gold}.", "Extraordinary spending left out of the pace: {gold}.", &[("gold", &gold_words(g.goal_one_off, lang))]));
         }
     }
 
@@ -691,7 +675,7 @@ pub struct GoalPlan {
 
 /// "Incantamento", "Enchanting".
 fn profession_words(settings: &Settings, slug: &str) -> String {
-    crate::leveling::PROFESSIONS.iter().find(|p| p.0 == slug).map(|p| tr(settings, p.1, p.2)).unwrap_or_else(|| slug.to_string())
+    crate::leveling::profession_name(settings, slug)
 }
 
 fn rank_words(settings: &Settings, key: &str) -> String {
@@ -790,7 +774,7 @@ impl Engine {
         plan.headline = format!("{name} {skill} → {max}");
         if skill >= max {
             plan.verdict = "reached".into();
-            plan.sentence = t(&format!("Ci sei già: {name} {skill}."), &format!("You are there already: {name} {skill}."));
+            plan.sentence = trf(&settings, "Ci sei già: {name} {skill}.", "You are there already: {name} {skill}.", &[("name", &name), ("skill", &skill)]);
             return Ok(Some(plan));
         }
         let market = c.home_market().unwrap_or_else(|| settings.market());
@@ -814,10 +798,7 @@ impl Engine {
             return Ok(Some(plan));
         };
         plan.derived_gold = next.gold;
-        plan.headline = t(
-            &format!("{name} {skill} → {max}: prossimo tratto {}", crate::analysis::coins(next.gold)),
-            &format!("{name} {skill} → {max}: next stretch {}", crate::analysis::coins(next.gold)),
-        );
+        plan.headline = trf(&settings, "{name} {skill} → {max}: prossimo tratto {coins}", "{name} {skill} → {max}: next stretch {coins}", &[("name", &name), ("skill", &skill), ("max", &max), ("coins", &crate::analysis::coins(&settings.language, next.gold))]);
         // What the character holds that its profession makes, to sell first.
         let sell = if next.gold > 0 { self.sell_first(&market, &c, slug, &view, now)? } else { None };
         let cap = capital_core::leveling::capital(
@@ -842,25 +823,16 @@ impl Engine {
         };
         let coins = crate::analysis::coins;
         plan.sentence = if short {
-            t(
-                &format!("Con {} ne puoi spendere {} ({} restano da parte): per il tratto fino a {} ne mancano {}. Prima guadagni, poi compri e sali.", coins(plan.money), coins(spendable), coins(plan.reserve), next.to, coins(plan.missing)),
-                &format!("With {} you can spend {} ({} stay aside): {} short of the stretch to {}. First earn, then buy and level.", coins(plan.money), coins(spendable), coins(plan.reserve), coins(plan.missing), next.to),
-            )
+            trf(&settings, "Con {money} ne puoi spendere {spendable} ({reserve} restano da parte): per il tratto fino a {to} ne mancano {missing}. Prima guadagni, poi compri e sali.", "With {money} you can spend {spendable} ({reserve} stay aside): {missing} short of the stretch to {to}. First earn, then buy and level.", &[("money", &coins(&settings.language, plan.money)), ("spendable", &coins(&settings.language, spendable)), ("reserve", &coins(&settings.language, plan.reserve)), ("missing", &coins(&settings.language, plan.missing)), ("to", &next.to)])
         } else {
-            t(
-                &format!("Con {} ne puoi spendere {} ({} restano da parte): il tratto fino a {} si paga ora.", coins(plan.money), coins(spendable), coins(plan.reserve), next.to),
-                &format!("With {} you can spend {} ({} stay aside): the stretch to {} is paid now.", coins(plan.money), coins(spendable), coins(plan.reserve), next.to),
-            )
+            trf(&settings, "Con {money} ne puoi spendere {spendable} ({reserve} restano da parte): il tratto fino a {to} si paga ora.", "With {money} you can spend {spendable} ({reserve} stay aside): the stretch to {to} is paid now.", &[("money", &coins(&settings.language, plan.money)), ("spendable", &coins(&settings.language, spendable)), ("reserve", &coins(&settings.language, plan.reserve)), ("to", &next.to)])
         };
         if short {
             if let Some((what, value)) = &sell {
                 plan.phases.push(GoalPhase {
                     kind: "sell".into(),
-                    title: t(&format!("Vendi prima {what}"), &format!("Sell first {what}")),
-                    detail: t(
-                        &format!("Circa {}: conta per la fase di guadagno, ai prezzi di oggi.", coins(*value)),
-                        &format!("About {}: it counts toward the earning phase, at today's prices.", coins(*value)),
-                    ),
+                    title: trf(&settings, "Vendi prima {what}", "Sell first {what}", &[("what", &what)]),
+                    detail: trf(&settings, "Circa {value}: conta per la fase di guadagno, ai prezzi di oggi.", "About {value}: it counts toward the earning phase, at today's prices.", &[("value", &coins(&settings.language, *value))]),
                     gold: *value,
                     now: true,
                     ..Default::default()
@@ -880,12 +852,9 @@ impl Engine {
         if buy > 0 {
             plan.phases.push(GoalPhase {
                 kind: "buy".into(),
-                title: t(&format!("Compra per {}", coins(buy)), &format!("Buy for {}", coins(buy))),
+                title: trf(&settings, "Compra per {buy}", "Buy for {buy}", &[("buy", &coins(&settings.language, buy))]),
                 detail: {
-                    let mut d = t(
-                        &format!("Materiali e ricette del tratto {}–{}, con le creazioni che bastano 19 volte su 20; quello che avanza si rivende.", next.from, next.to),
-                        &format!("Materials and recipes of the stretch {}–{}, with the crafts that are enough 19 times in 20; what is left over can be sold again.", next.from, next.to),
-                    );
+                    let mut d = trf(&settings, "Materiali e ricette del tratto {from}–{to}, con le creazioni che bastano 19 volte su 20; quello che avanza si rivende.", "Materials and recipes of the stretch {from}–{to}, with the crafts that are enough 19 times in 20; what is left over can be sold again.", &[("from", &next.from), ("to", &next.to)]);
                     if short {
                         d.push(' ');
                         d.push_str(&t("Dopo la fase di guadagno.", "After the earning phase."));
@@ -902,14 +871,11 @@ impl Engine {
         if next.crafts > 0 {
             plan.phases.push(GoalPhase {
                 kind: "craft".into(),
-                title: t(&format!("Sali da {} a {}", next.from, next.to), &format!("Level from {} to {}", next.from, next.to)),
+                title: trf(&settings, "Sali da {from} a {to}", "Level from {from} to {to}", &[("from", &next.from), ("to", &next.to)]),
                 detail: if next.net > 0 {
-                    t(
-                        &format!("Circa {} creazioni; costo netto {} (quello che rivendi è già tolto).", next.crafts, coins(next.net)),
-                        &format!("About {} crafts; net cost {} (what you sell back is taken off).", next.crafts, coins(next.net)),
-                    )
+                    trf(&settings, "Circa {crafts} creazioni; costo netto {net} (quello che rivendi è già tolto).", "About {crafts} crafts; net cost {net} (what you sell back is taken off).", &[("crafts", &next.crafts), ("net", &coins(&settings.language, next.net))])
                 } else {
-                    t(&format!("Circa {} creazioni; si ripaga rivendendo i prodotti.", next.crafts), &format!("About {} crafts; it pays for itself selling the products.", next.crafts))
+                    trf(&settings, "Circa {crafts} creazioni; si ripaga rivendendo i prodotti.", "About {crafts} crafts; it pays for itself selling the products.", &[("crafts", &next.crafts)])
                 },
                 from: next.from,
                 to: next.to,
@@ -934,7 +900,7 @@ impl Engine {
             if more > 0 {
                 plan.phases.push(GoalPhase {
                     kind: "rest".into(),
-                    title: t(&format!("Poi fino a {end}: {}", coins(more)), &format!("Then to {end}: {}", coins(more))),
+                    title: trf(&settings, "Poi fino a {end}: {more}", "Then to {end}: {more}", &[("end", &end), ("more", &coins(&settings.language, more))]),
                     detail: t("Il resto del percorso ai prezzi di oggi, da finanziare tratto per tratto.", "The rest of the path at today's prices, funded one stretch at a time."),
                     gold: more,
                     from: after.from,
@@ -967,7 +933,7 @@ impl Engine {
             let basis = crate::leveling::requirement_basis(settings, &view.stop_basis);
             plan.phases.push(GoalPhase {
                 kind: "level".into(),
-                title: t(&format!("{rank}: serve il livello {}", view.stop_level), &format!("{rank}: level {} needed", view.stop_level)),
+                title: trf(settings, "{rank}: serve il livello {stop_level}", "{rank}: level {stop_level} needed", &[("rank", &rank), ("stop_level", &view.stop_level)]),
                 detail: if basis.is_some() && !view.stop.is_empty() { view.stop.clone() } else { format!("{}{}", view.stop, basis.map(|b| format!(" {}{b}.", t("Il requisito: ", "The requirement: "))).unwrap_or_default()) },
                 from: view.to,
                 to: view.to,
@@ -975,7 +941,7 @@ impl Engine {
                 ..Default::default()
             });
         } else if !view.stop.is_empty() {
-            plan.phases.push(GoalPhase { kind: "stop".into(), title: t(&format!("Il percorso si ferma a {}", view.to), &format!("The path stops at {}", view.to)), detail: view.stop.clone(), from: view.to, to: view.to, ..Default::default() });
+            plan.phases.push(GoalPhase { kind: "stop".into(), title: trf(settings, "Il percorso si ferma a {to}", "The path stops at {to}", &[("to", &view.to)]), detail: view.stop.clone(), from: view.to, to: view.to, ..Default::default() });
         }
     }
 
@@ -989,23 +955,8 @@ impl Engine {
         let current = self.gold_history(now - 7 * DAY, now, 200)?.last().map(|p| p.1).unwrap_or(plan.money);
         let g = self.gold_goal(current + to_earn, plan.deadline, now)?;
         let pct = (plan.reserve_share * 100.0).round() as u32;
-        let mut detail = t(
-            &format!(
-                "Il tratto fino a {} chiede {} e la riserva resta il {pct}% dell'oro: lo paghi con {} in tasca (ne hai {}). Il piano di Oggi è la fase di guadagno.",
-                next.to,
-                coins(next.gold),
-                coins(plan.to_have),
-                coins(plan.money)
-            ),
-            &format!(
-                "The stretch to {} asks {} and the reserve stays {pct}% of the gold: you pay it with {} on hand (you have {}). Today's plan is the earning phase.",
-                next.to,
-                coins(next.gold),
-                coins(plan.to_have),
-                coins(plan.money)
-            ),
-        );
-        let mut phase = GoalPhase { kind: "earn".into(), title: t(&format!("Guadagna {}", coins(to_earn)), &format!("Earn {}", coins(to_earn))), gold: to_earn, now: true, ..Default::default() };
+        let mut detail = trf(settings, "Il tratto fino a {to} chiede {gold} e la riserva resta il {pct}% dell'oro: lo paghi con {to_have} in tasca (ne hai {money}). Il piano di Oggi è la fase di guadagno.", "The stretch to {to} asks {gold} and the reserve stays {pct}% of the gold: you pay it with {to_have} on hand (you have {money}). Today's plan is the earning phase.", &[("to", &next.to), ("gold", &coins(&settings.language, next.gold)), ("pct", &pct), ("to_have", &coins(&settings.language, plan.to_have)), ("money", &coins(&settings.language, plan.money))]);
+        let mut phase = GoalPhase { kind: "earn".into(), title: trf(settings, "Guadagna {to_earn}", "Earn {to_earn}", &[("to_earn", &coins(&settings.language, to_earn))]), gold: to_earn, now: true, ..Default::default() };
         match g.odds.as_str() {
             "odds" => {
                 let tenths = g.reach_tenths.unwrap_or(0);
@@ -1015,13 +966,15 @@ impl Engine {
                 phase.eta_p50 = g.eta_p50;
                 phase.eta_p90 = g.eta_p90;
                 detail.push(' ');
-                detail.push_str(&t(
-                    &format!("Ci arrivi entro {} {}, se non fai spese straordinarie.", day_with_article(plan.deadline, "il"), cases_words(tenths, true)),
-                    &format!("You get there by {} {}, if you make no extraordinary purchase.", day_words(plan.deadline, false), cases_words(tenths, false)),
+                detail.push_str(&trf(
+                    settings,
+                    "Ci arrivi entro {date} {cases}, se non fai spese straordinarie.",
+                    "You get there by {date} {cases}, if you make no extraordinary purchase.",
+                    &[("date", &day_in(settings, plan.deadline, "il")), ("cases", &cases_words(tenths, &settings.language))],
                 ));
                 if let Some(d) = g.eta_p50 {
                     detail.push(' ');
-                    detail.push_str(&t(&format!("La data più probabile: {}.", day_with_article(d, "il")), &format!("Most likely date: {}.", day_words(d, false))));
+                    detail.push_str(&trf(settings, "La data più probabile: {date}.", "Most likely date: {date}.", &[("date", &day_in(settings, d, "il"))]));
                 }
             }
             "past" => {
@@ -1068,11 +1021,10 @@ impl Engine {
 /// A rank of the path as a phase: what it asks (level, skill, the trainer's
 /// fee or the book's price) and what that rests on.
 fn rank_phase(r: &crate::leveling::LevelingStep, settings: &Settings, now: bool) -> GoalPhase {
-    let t = |a: &str, b: &str| tr(settings, a, b);
     let gold = r.fee + r.extra_cost;
     let basis = crate::leveling::requirement_basis(settings, &r.basis);
     let mut title = if r.level > 1 {
-        t(&format!("{}: dal livello {}, da abilità {}", r.title, r.level, r.from_skill), &format!("{}: from level {}, from skill {}", r.title, r.level, r.from_skill))
+        trf(settings, "{title}: dal livello {level}, da abilità {from_skill}", "{title}: from level {level}, from skill {from_skill}", &[("title", &r.title), ("level", &r.level), ("from_skill", &r.from_skill)])
     } else {
         r.title.clone()
     };
@@ -1088,16 +1040,16 @@ mod tests {
 
     #[test]
     fn words_of_the_goal() {
-        assert_eq!(gold_words(10_000_000, true), "1.000 g");
-        assert_eq!(gold_words(10_000_000, false), "1,000g");
-        assert_eq!(gold_words(310_000, false), "31g");
+        assert_eq!(gold_words(10_000_000, "it"), "1.000 g");
+        assert_eq!(gold_words(10_000_000, "en"), "1,000g");
+        assert_eq!(gold_words(310_000, "en"), "31g");
         // 23:59 local of 24 December, in Europe and in America.
-        assert_eq!(day_words(1_798_153_140, true), "24 dicembre");
-        assert_eq!(day_words(1_798_185_540, false), "24 December");
-        assert_eq!(tenths_words(7, true), "7 su 10");
-        assert_eq!(tenths_words(10, false), "more than 9 in 10");
-        assert_eq!(tenths_words(0, true), "meno di 1 su 10");
-        assert_eq!(cases_words(7, true), "in circa 7 casi su 10");
+        assert_eq!(day_words(1_798_153_140, "it"), "24 dicembre");
+        assert_eq!(day_words(1_798_185_540, "en"), "24 December");
+        assert_eq!(tenths_words(7, "it"), "7 su 10");
+        assert_eq!(tenths_words(10, "en"), "more than 9 in 10");
+        assert_eq!(tenths_words(0, "it"), "meno di 1 su 10");
+        assert_eq!(cases_words(7, "it"), "in circa 7 casi su 10");
         // The article before 8 and 11.
         assert_eq!(day_with_article(1_798_153_140, "il"), "il 24 dicembre");
         assert_eq!(day_with_article(1_798_153_140 - 13 * DAY, "il"), "l'11 dicembre");

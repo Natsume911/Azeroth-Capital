@@ -7,7 +7,7 @@
 // the Mac app's RaidNightView.swift.
 
 import { ShoppingCart } from "lucide-preact";
-import { L, decimalSeparator } from "../i18n";
+import { L, decimalSeparator, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type RaidNightInfo, type RaidNightLineInfo } from "../generated/engine";
@@ -80,7 +80,7 @@ function RaidNightBody(p: { r: RaidNightInfo }) {
           type="button"
           class="dx-line dx-plan-line"
           style={{ color: "var(--profit)", fontWeight: 500 }}
-          title={L(`Comprate ora costano ${Fmt.coins(s.saving)} meno che al prezzo solito.`, `Bought now they cost ${Fmt.coins(s.saving)} less than at the usual price.`)}
+          title={Lf("Comprate ora costano {saving} meno che al prezzo solito.", "Bought now they cost {saving} less than at the usual price.", { saving: Fmt.coins(s.saving) })}
           onClick={() => store.openItem(s.item_id, s.name)}
         >
           <span class="dx-plan-icon" aria-hidden="true" style={{ color: "inherit" }}>

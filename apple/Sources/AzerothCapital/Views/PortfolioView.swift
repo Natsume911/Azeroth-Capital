@@ -61,12 +61,11 @@ struct PortfolioView: View {
                         // say which, with the switch.
                         if let other = auctions.first(where: { !$0.priced }), let m = MarketId(path: other.market) {
                             HStack {
-                                Label(L("Alcune aste sono su \(Fmt.market(m)), di cui l'app non ha i prezzi: stato, coda e prezzo consigliato arrivano quando li scarichi.",
-                                        "Some auctions are on \(Fmt.market(m)), whose prices the app does not have: state, queue and suggested price arrive once you download them."),
+                                Label(Lf("Alcune aste sono su {market}, di cui l'app non ha i prezzi: stato, coda e prezzo consigliato arrivano quando li scarichi.", "Some auctions are on {market}, whose prices the app does not have: state, queue and suggested price arrive once you download them.", ["market": "\(Fmt.market(m))"]),
                                       systemImage: "info.circle")
                                     .font(.acCallout)
                                 Spacer()
-                                Button(L("Passa a \(Fmt.market(m))", "Switch to \(Fmt.market(m))")) { Task { await model.switchMarket(to: m) } }
+                                Button(Lf("Passa a {market}", "Switch to {market}", ["market": "\(Fmt.market(m))"])) { Task { await model.switchMarket(to: m) } }
                             }
                         }
                         Table(auctionRows, sortOrder: $auctionOrder) {
@@ -120,7 +119,7 @@ struct PortfolioView: View {
                                 HStack(spacing: 6) {
                                     Text(c.name).font(.acCallout.weight(.medium))
                                     if c.linked { Chip(text: "Battle.net", color: .blue) }
-                                    if c.knownRecipes > 0 { Chip(text: L("\(c.knownRecipes) ricette", "\(c.knownRecipes) recipes"), color: .muted) }
+                                    if c.knownRecipes > 0 { Chip(text: Lf("{known_recipes} ricette", "{known_recipes} recipes", ["known_recipes": "\(c.knownRecipes)"]), color: .muted) }
                                 }
                                 Text(verbatim: "\(L("Livello", "Level")) \(c.level) · \(c.market.flatMap { MarketId(path: $0) }.map { Fmt.market($0) } ?? (c.market ?? "—")) · \(c.professions.joined(separator: ", "))")
                                     .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
@@ -153,7 +152,7 @@ struct PortfolioView: View {
             }
             .padding(Theme.page)
         }
-        .alert(L("Rimuovere \(removing?.name ?? "") dall'app?", "Remove \(removing?.name ?? "") from the app?"),
+        .alert(Lf("Rimuovere {name} dall'app?", "Remove {name} from the app?", ["name": removing?.name ?? ""]),
                isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                presenting: removing) { c in
             Button(L("Annulla", "Cancel"), role: .cancel) {}
@@ -172,7 +171,7 @@ struct PortfolioView: View {
     private func goodsDetail(_ p: Portfolio) -> String? {
         var parts = p.byLocation.sorted(by: { $0.value > $1.value }).map { "\(Fmt.location($0.key)) \(Fmt.coins($0.value))" }
         if p.unvaluedUnits > 0 {
-            parts.append(L("\(p.unvaluedUnits) unità non valutate", "\(p.unvaluedUnits) units unvalued"))
+            parts.append(Lf("{unvalued_units} unità non valutate", "{unvalued_units} units unvalued", ["unvalued_units": "\(p.unvaluedUnits)"]))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

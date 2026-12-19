@@ -3,7 +3,7 @@
 
 import "./Demand.css";
 import { ChartColumn, RotateCcwClock, Users } from "lucide-preact";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type DemandInfo, type DemandItemInfo, type LevelForecastInfo, type LevelPoint } from "../generated/engine";
@@ -23,7 +23,7 @@ export function DemandPage() {
         <>
           <Metrics d={d} f={f} />
           <ItemsPanel
-            title={L(`Materiali: domanda attesa tra ${Math.trunc(f.horizon_days)} giorni`, `Materials: expected demand in ${Math.trunc(f.horizon_days)} days`)}
+            title={Lf("Materiali: domanda attesa tra {days} giorni", "Materials: expected demand in {days} days", { days: Math.trunc(f.horizon_days) })}
             note={L(
               "Quanto ogni materiale viene consumato dalle creazioni di ciascuna fascia di livello, pesato su come le fasce stanno cambiando.",
               "How much each material is consumed by the crafts of each level range, weighted by how the ranges are moving.",
@@ -73,8 +73,8 @@ function Metrics(p: { d: DemandInfo; f: LevelForecastInfo }) {
           title={L("Livello mediano", "Median level")}
           value={`${level(f.median_level)} → ${level(f.projected_median)}`}
           detail={
-            L(`oggi → tra ${horizon} giorni`, `today → in ${horizon} days`) +
-            (f.level_velocity !== null ? L(` · ${Fmt.signed(f.level_velocity, 2)} livelli al giorno`, ` · ${Fmt.signed(f.level_velocity, 2)} levels a day`) : L(" · tendenza dopo una settimana", " · trend after a week"))
+            Lf("oggi → tra {horizon} giorni", "today → in {horizon} days", { horizon }) +
+            (f.level_velocity !== null ? Lf(" · {level_velocity} livelli al giorno", " · {level_velocity} levels a day", { level_velocity: Fmt.signed(f.level_velocity, 2) }) : L(" · tendenza dopo una settimana", " · trend after a week"))
           }
           tint="var(--gold)"
           icon={Users}
@@ -95,7 +95,7 @@ function Metrics(p: { d: DemandInfo; f: LevelForecastInfo }) {
         <MetricTile
           title={L("Dati", "Data")}
           value={Fmt.int(d.profiles)}
-          detail={L(`profili su ${Fmt.number(d.history_days, 0)} giorni`, `profiles over ${Fmt.number(d.history_days, 0)} days`)}
+          detail={Lf("profili su {history_days} giorni", "profiles over {history_days} days", { history_days: Fmt.number(d.history_days, 0) })}
           icon={RotateCcwClock}
         />
       </TileGrid>
@@ -109,9 +109,9 @@ function Brackets(p: { f: LevelForecastInfo }) {
   return (
     <Panel title={L("Dove sono i giocatori (per livello)", "Where the players are (by level)")}>
       <div class="dm-legend caption">
-        <Legend text={L(`${Math.trunc(f.window_days)} giorni fa`, `${Math.trunc(f.window_days)} days ago`)} cls="before" />
+        <Legend text={Lf("{days} giorni fa", "{days} days ago", { days: Math.trunc(f.window_days) })} cls="before" />
         <Legend text={L("oggi", "today")} cls="today" />
-        <Legend text={L(`tra ${Math.trunc(f.horizon_days)} giorni`, `in ${Math.trunc(f.horizon_days)} days`)} cls="projected" />
+        <Legend text={Lf("tra {days} giorni", "in {days} days", { days: Math.trunc(f.horizon_days) })} cls="projected" />
       </div>
       <div class="dm-brackets">
         {f.brackets.map((b) => {

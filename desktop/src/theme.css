@@ -508,6 +508,9 @@ select {
 
 .segmented {
   display: inline-flex;
+  /* A longer language: the choices go to a second row, never past the edge. */
+  flex-wrap: wrap;
+  max-width: 100%;
   background: var(--well);
   border: 1px solid var(--hairline);
   border-radius: 8px;
@@ -1032,6 +1035,9 @@ table.data tr.selected td {
 
 .tabs {
   display: flex;
+  /* A longer language: what follows the tabs goes to its own row, and a
+     tab's name stays on one line. */
+  flex-wrap: wrap;
   gap: 4px;
   border-bottom: 1px solid var(--hairline);
 }
@@ -1043,6 +1049,7 @@ table.data tr.selected td {
   border-bottom: 2px solid transparent;
   cursor: pointer;
   font-weight: 500;
+  white-space: nowrap;
 }
 .tabs button.on {
   color: var(--text);
@@ -1058,6 +1065,8 @@ table.data tr.selected td {
 .tabs .tabs-trailing {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
   padding-bottom: 2px;
@@ -1189,6 +1198,13 @@ table.data tr.selected td {
 .tone-gold {
   color: var(--gold);
 }
+/* In a table a long chip (a verdict, a kind) wraps instead of widening the
+   table past its panel; a short one stays on one line. */
+table.data .chip {
+  white-space: normal;
+  border-radius: 8px;
+}
+
 .chip svg {
   width: 12px;
   height: 12px;

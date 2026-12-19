@@ -255,21 +255,22 @@ impl Engine {
     pub fn list_hours_text(&self, now: Timestamp) -> Result<(Vec<u32>, bool, String)> {
         let (hours, measured) = self.list_hours(now)?;
         let settings = self.settings()?;
-        let at = |it: bool| {
+        let at = {
             let v: Vec<String> = hours.iter().map(|h| format!("{h:02}:00")).collect();
             match v.len() {
                 0 => String::new(),
                 1 => v[0].clone(),
-                n => format!("{} {} {}", v[..n - 1].join(", "), if it { "e" } else { "and" }, v[n - 1]),
+                n => trf(&settings, "{hours} e {last}", "{hours} and {last}", &[("hours", &v[..n - 1].join(", ")), ("last", &v[n - 1])]),
             }
         };
         let text = if measured {
-            crate::analysis::tr(&settings, &format!("Metti in vendita alle {} UTC, misurate sulle tue giornate alla casa d'aste.", at(true)), &format!("You list at {} UTC, measured on your days at the auction house.", at(false)))
+            trf(&settings, "Metti in vendita alle {at} UTC, misurate sulle tue giornate alla casa d'aste.", "You list at {at} UTC, measured on your days at the auction house.", &[("at", &at)])
         } else {
-            crate::analysis::tr(
+            trf(
                 &settings,
-                &format!("Metti in vendita alle {} UTC: la sera della tua regione, finché l'addon non misura una settimana delle tue giornate.", at(true)),
-                &format!("You list at {} UTC: your region's evening, until the addon has measured a week of your days.", at(false)),
+                "Metti in vendita alle {at} UTC: la sera della tua regione, finché l'addon non misura una settimana delle tue giornate.",
+                "You list at {at} UTC: your region's evening, until the addon has measured a week of your days.",
+                &[("at", &at)],
             )
         };
         Ok((hours, measured, text))

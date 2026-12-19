@@ -26,7 +26,7 @@ import {
   Sun,
   TriangleExclamationPoint,
 } from "lucide-preact";
-import { L, locale } from "../i18n";
+import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo, type TrendMoverInfo } from "../generated/engine";
@@ -104,7 +104,7 @@ function Overview(p: { d: Dashboard }) {
           <MetricTile
             title={L("Oro", "Gold")}
             value={<Coins copper={d.gold} />}
-            detail={d.characters.length === 1 ? L("1 personaggio", "1 character") : L(`${d.characters.length} personaggi`, `${d.characters.length} characters`)}
+            detail={d.characters.length === 1 ? L("1 personaggio", "1 character") : Lf("{characters} personaggi", "{characters} characters", { characters: d.characters.length })}
             icon={CircleDollarSign}
           />
           <MetricTile title={L("Merci", "Goods")} value={<Coins copper={d.goods_market_value} />} detail={L("a valore di mercato", "at market value")} icon={Package} />
@@ -143,7 +143,7 @@ function Overview(p: { d: Dashboard }) {
         </span>
         <span>
           <RotateCcwClock size={13} />
-          {L(`${Fmt.number(d.history_days, 0)} giorni di storico`, `${Fmt.number(d.history_days, 0)} days of history`)}
+          {Lf("{history_days} giorni di storico", "{history_days} days of history", { history_days: Fmt.number(d.history_days, 0) })}
         </span>
         <span>
           <RadioTower size={13} />
@@ -601,7 +601,7 @@ function CharactersPanel(p: { d: Dashboard }) {
 function CharacterRow(p: { c: CharacterSummary }) {
   const c = p.c;
   return (
-    <button class="dx-line" style={{ alignItems: "center" }} onClick={() => openCrafting(c)} title={L(`Apri Professioni per ${c.name}`, `Open Professions for ${c.name}`)}>
+    <button class="dx-line" style={{ alignItems: "center" }} onClick={() => openCrafting(c)} title={Lf("Apri Professioni per {name}", "Open Professions for {name}", { name: c.name })}>
       <div class="lead">
         <span class="row" style={{ gap: "6px" }}>
           <span class="dx-callout dx-medium dx-1line">{c.name}</span>

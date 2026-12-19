@@ -4172,7 +4172,7 @@ fn a_plan_line_says_how_the_last_advice_of_its_item_went() {
     let craft = t.lines.iter().find(|l| l.kind == "craft" && l.item_id == 900_005).expect("the demo's batch");
     assert_eq!(craft.last_time.as_deref(), Some("Last time (30 November): expected +1g 22s, made +1g 49s; sold 8 of 8"));
     // Only from the player's own closed advice of the same kind and item.
-    let last = e.last_times(&m.id(), false, NOW).unwrap();
+    let last = e.last_times(&m.id(), "en", NOW).unwrap();
     for l in &t.lines {
         let kind = if l.kind == "cooldown" { "craft" } else { l.kind.as_str() };
         assert_eq!(l.last_time.as_ref(), last.get(&(kind.to_string(), l.item_id)), "{} {}", l.kind, l.name);
@@ -4180,9 +4180,9 @@ fn a_plan_line_says_how_the_last_advice_of_its_item_went() {
     assert!(t.lines.iter().any(|l| l.last_time.is_none()), "a line with no past says nothing");
     // Another market has no past.
     let other = m.with_house(capital_core::market::House::ALL.into_iter().find(|h| *h != m.house).unwrap());
-    assert!(e.last_times(&other.id(), false, NOW).unwrap().is_empty());
+    assert!(e.last_times(&other.id(), "en", NOW).unwrap().is_empty());
     // In Italian.
-    let it = e.last_times(&m.id(), true, NOW).unwrap();
+    let it = e.last_times(&m.id(), "it", NOW).unwrap();
     assert_eq!(it.get(&("craft".to_string(), 900_005)).map(String::as_str), Some("L'ultima volta (30 novembre): previsti +1g 22s, fatti +1g 49s; venduti 8 su 8"));
 }
 
@@ -4208,15 +4208,15 @@ fn the_last_time_words_say_a_loss_the_time_and_nothing_when_nothing_is_known() {
     };
     // Half the crafts done: half the forecast; a loss written with its sign.
     let o = AdviceOutcome { done: 5.0, posted: 10, sold: 6, hours_to_sell: Some(9.4), realised: Some(-4_520), ..Default::default() };
-    assert_eq!(last_time_words(&a, &o, false).as_deref(), Some("Last time (21 December): expected +1g 50s, made −45s 20c; sold 6 of 10 in about 9 h"));
-    assert_eq!(last_time_words(&a, &o, true).as_deref(), Some("L'ultima volta (21 dicembre): previsti +1g 50s, fatti −45s 20c; venduti 6 su 10 in circa 9 h"));
+    assert_eq!(last_time_words(&a, &o, "en").as_deref(), Some("Last time (21 December): expected +1g 50s, made −45s 20c; sold 6 of 10 in about 9 h"));
+    assert_eq!(last_time_words(&a, &o, "it").as_deref(), Some("L'ultima volta (21 dicembre): previsti +1g 50s, fatti −45s 20c; venduti 6 su 10 in circa 9 h"));
     // Days, a sale with no profit known, nothing at all.
     let sell = AdviceRecord { kind: "sell".into(), forecast: AdviceForecast::default(), ..a.clone() };
     let o = AdviceOutcome { posted: 4, sold: 4, hours_to_sell: Some(50.0), ..Default::default() };
-    assert_eq!(last_time_words(&sell, &o, false).as_deref(), Some("Last time (21 December): sold 4 of 4 in about 2 days"));
+    assert_eq!(last_time_words(&sell, &o, "en").as_deref(), Some("Last time (21 December): sold 4 of 4 in about 2 days"));
     let o = AdviceOutcome { posted: 4, sold: 4, hours_to_sell: Some(30.0), ..Default::default() };
-    assert_eq!(last_time_words(&sell, &o, true).as_deref(), Some("L'ultima volta (21 dicembre): venduti 4 su 4 in circa un giorno"));
-    assert_eq!(last_time_words(&sell, &AdviceOutcome::default(), false), None);
+    assert_eq!(last_time_words(&sell, &o, "it").as_deref(), Some("L'ultima volta (21 dicembre): venduti 4 su 4 in circa un giorno"));
+    assert_eq!(last_time_words(&sell, &AdviceOutcome::default(), "en"), None);
 }
 
 /// Every line of today's plan says, for both levels of detail, the action
@@ -4252,7 +4252,7 @@ fn todays_lines_answer_in_words_and_say_why_a_figure_is_unknown() {
             assert!(l.sold_per_day.is_none() && l.on_sale.is_none() && l.sell_24h.is_none(), "{at}");
         }
         if l.kind == "flip" || l.kind == "resale" {
-            assert!(l.buy_max.is_some() && l.advice.contains(&crate::analysis::coins(l.buy_max.unwrap())), "{at}: {}", l.advice);
+            assert!(l.buy_max.is_some() && l.advice.contains(&crate::analysis::coins("en", l.buy_max.unwrap())), "{at}: {}", l.advice);
         }
     }
     assert!(t.lines.iter().any(|l| l.sell_24h.is_some() && l.sold_per_day.is_some() && l.on_sale.is_some()), "a line sold here has its figures");

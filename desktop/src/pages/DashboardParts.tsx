@@ -7,7 +7,7 @@ import "./Dashboard.css";
 import type { ComponentChildren } from "preact";
 import type { LucideIcon } from "lucide-preact";
 import { CalendarDays, Circle, CircleCheck, Gift, RotateCw, Swords, Ticket, Wrench } from "lucide-preact";
-import { L, locale } from "../i18n";
+import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, store } from "../store";
 import { call } from "../bridge";
@@ -56,11 +56,11 @@ export function measured(e: GameEventInfo): string | null {
   if (e.measured_up === null && e.measured_down === null) return null;
   const since = dateOnly(e.run_up_from);
   const parts: string[] = [];
-  if (e.measured_up !== null) parts.push(L(`attesi in salita ${Fmt.percent(e.measured_up)}`, `expected to rise ${Fmt.percent(e.measured_up)}`));
-  if (e.measured_down !== null) parts.push(L(`attesi in calo ${Fmt.percent(e.measured_down)}`, `expected to fall ${Fmt.percent(e.measured_down)}`));
-  let text = L(`Misurato su questa casa d'aste dal ${since} (mediana): `, `Measured on this auction house since ${since} (median): `) + parts.join(", ");
+  if (e.measured_up !== null) parts.push(Lf("attesi in salita {measured_up}", "expected to rise {measured_up}", { measured_up: Fmt.percent(e.measured_up) }));
+  if (e.measured_down !== null) parts.push(Lf("attesi in calo {measured_down}", "expected to fall {measured_down}", { measured_down: Fmt.percent(e.measured_down) }));
+  let text = Lf("Misurato su questa casa d'aste dal {since} (mediana): ", "Measured on this auction house since {since} (median): ", { since }) + parts.join(", ");
   if (e.market_change !== null) {
-    text += L(`; il mercato nel complesso ${Fmt.percent(e.market_change)}`, `; the market as a whole ${Fmt.percent(e.market_change)}`);
+    text += Lf("; il mercato nel complesso {market_change}", "; the market as a whole {market_change}", { market_change: Fmt.percent(e.market_change) });
   }
   return text + ".";
 }
@@ -75,10 +75,10 @@ export function measured(e: GameEventInfo): string | null {
 function saleValue(a: StockAdviceInfo): string | null {
   const band = Fmt.bandWords(a.outcome, false);
   const own = Fmt.ownTag(a.outcome);
-  if (band) return L(`circa ${band}`, `about ${band}`) + (own ? ` · ${own}` : "");
+  if (band) return Lf("circa {band}", "about {band}", { band }) + (own ? ` · ${own}` : "");
   const tag = Fmt.evidenceTag(a.outcome);
-  if (a.outcome && tag) return L(`circa ${Fmt.coins(a.outcome.mean)} (${tag})`, `about ${Fmt.coins(a.outcome.mean)} (${tag})`);
-  return a.sell_net !== null ? L(`circa ${Fmt.coins(a.sell_net)}`, `about ${Fmt.coins(a.sell_net)}`) : null;
+  if (a.outcome && tag) return Lf("circa {mean} ({tag})", "about {mean} ({tag})", { mean: Fmt.coins(a.outcome.mean), tag });
+  return a.sell_net !== null ? Lf("circa {band}", "about {band}", { band: Fmt.coins(a.sell_net) }) : null;
 }
 
 /**
@@ -87,7 +87,7 @@ function saleValue(a: StockAdviceInfo): string | null {
  */
 export function waitLine(a: StockAdviceInfo): string | null {
   if (a.action !== "sell" || a.wait_tenths === null) return null;
-  return L(`Aspettare: tra tre giorni ${Fmt.timesInTen(a.wait_tenths, "vale di più")}.`, `Wait: in three days ${Fmt.timesInTen(a.wait_tenths, "it is worth more")}.`);
+  return Lf("Aspettare: tra tre giorni {odds}.", "Wait: in three days {odds}.", { odds: Fmt.timesInTen(a.wait_tenths, L("vale di più", "it is worth more")) });
 }
 
 /**
@@ -102,10 +102,10 @@ function sellSentence(a: StockAdviceInfo, short = false): string | null {
   // The hours only when it sells within the day: otherwise the row's tag
   // says it takes two or three listings, and a median would read as a promise.
   const when = a.sell_hours !== null && a.speed === "within_day" ? `, in ${Fmt.aboutHours(a.sell_hours)}` : "";
-  if (short) return L(`Vendila all'asta${when}.`, `Sell it at auction${when}.`);
+  if (short) return Lf("Vendila all'asta{when}.", "Sell it at auction{when}.", { when });
   const value = saleValue(a);
   const net = value ? `: ${value}` : "";
-  return L(`Vendi ${a.quantity}× ${a.name} a ${a.duration_hours} h${net}${when}.`, `Sell ${a.quantity}× ${a.name} for ${a.duration_hours} h${net}${when}.`);
+  return Lf("Vendi {quantity}× {name} a {duration_hours} h{net}{when}.", "Sell {quantity}× {name} for {duration_hours} h{net}{when}.", { quantity: a.quantity, name: a.name, duration_hours: a.duration_hours, net, when });
 }
 
 /** A sale's length and speed as a row's chips: `24 h`, `in giornata` (none for other advice). */
@@ -128,11 +128,11 @@ export function SaleChips(p: { duration: number | null; speed: string | null }) 
  */
 export function paidLine(a: StockAdviceInfo): string | null {
   if (a.paid_unit === null || a.paid_units <= 0) return null;
-  const part = a.paid_units < a.quantity ? L(` (${a.paid_units} di ${a.quantity})`, ` (${a.paid_units} of ${a.quantity})`) : "";
-  const paid = L(`Pagate ${Fmt.coins(a.paid_unit)} l'una${part}`, `Paid ${Fmt.coins(a.paid_unit)} each${part}`);
+  const part = a.paid_units < a.quantity ? Lf(" ({paid_units} di {quantity})", " ({paid_units} of {quantity})", { paid_units: a.paid_units, quantity: a.quantity }) : "";
+  const paid = Lf("Pagate {paid_unit} l'una{part}", "Paid {paid_unit} each{part}", { paid_unit: Fmt.coins(a.paid_unit), part });
   if (a.net_unit === null || a.paid_diff === null) return paid;
   const diff = Fmt.signedCoins(a.paid_diff);
-  return paid + L(` · oggi ne ricavi ${Fmt.coins(a.net_unit)}: ${diff} in tutto`, ` · today they net ${Fmt.coins(a.net_unit)}: ${diff} in all`);
+  return paid + Lf(" · oggi ne ricavi {net_unit}: {diff} in tutto", " · today they net {net_unit}: {diff} in all", { net_unit: Fmt.coins(a.net_unit), diff });
 }
 
 /** Who holds a material, and where: `Main · Borse 20, Alt · Banca 5`. */
@@ -150,7 +150,7 @@ function usedUnits(a: StockAdviceInfo): number {
 export function craftUseWords(a: StockAdviceInfo): string {
   const c = a.craft;
   if (!c) return a.name;
-  return L(`${Fmt.int(usedUnits(a))} ${a.name}: crea ${Fmt.int(c.crafts)}× ${c.recipe}`, `${Fmt.int(usedUnits(a))} ${a.name}: craft ${Fmt.int(c.crafts)}× ${c.recipe}`);
+  return Lf("{used_units} {name}: crea {crafts}× {recipe}", "{used_units} {name}: craft {crafts}× {recipe}", { used_units: Fmt.int(usedUnits(a)), name: a.name, crafts: Fmt.int(c.crafts), recipe: c.recipe });
 }
 
 /**
@@ -205,19 +205,16 @@ export function stockDetail(a: StockAdviceInfo): string {
       const c = a.craft;
       if (!c) return "";
       const sold = Fmt.salesLine(c.product_sold_per_day);
-      let s = L(
-        `Usa ${craftUseWords(a)} con ${c.crafter} (${Fmt.signedCoins(c.total_gain)} rispetto a venderli). Il mercato ne compra ${sold}: di più non conviene.`,
-        `Use ${craftUseWords(a)} with ${c.crafter} (${Fmt.signedCoins(c.total_gain)} over selling them). The market buys ${sold}: more does not pay.`,
-      );
+      let s = Lf("Usa {craft_use_words} con {crafter} ({total_gain} rispetto a venderli). Il mercato ne compra {sold}: di più non conviene.", "Use {craft_use_words} with {crafter} ({total_gain} over selling them). The market buys {sold}: more does not pay.", { craft_use_words: craftUseWords(a), crafter: c.crafter, total_gain: Fmt.signedCoins(c.total_gain), sold });
       if (c.material_used < a.quantity) {
         const rest = a.quantity - c.material_used;
         if (a.days_to_sell !== null && a.days_to_sell <= 14) {
-          s += " " + L(`Gli altri ${rest} vendili all'asta.`, `Sell the other ${rest} at auction.`);
+          s += " " + Lf("Gli altri {rest} vendili all'asta.", "Sell the other {rest} at auction.", { rest });
         } else {
-          s += " " + L(`Gli altri ${rest} tienili.`, `Keep the other ${rest}.`);
+          s += " " + Lf("Gli altri {rest} tienili.", "Keep the other {rest}.", { rest });
         }
       }
-      if (c.ship_to_crafter) s += " " + L(`Spediscilo prima a ${c.crafter}.`, `Mail it to ${c.crafter} first.`);
+      if (c.ship_to_crafter) s += " " + Lf("Spediscilo prima a {crafter}.", "Mail it to {crafter} first.", { crafter: c.crafter });
       if (c.needs_buying) s += " " + L("Serve comprare altri reagenti.", "Other reagents must be bought.");
       return s;
     }
@@ -225,18 +222,12 @@ export function stockDetail(a: StockAdviceInfo): string {
       return L("Il mercante paga più della casa d'aste.", "A vendor pays more than the auction house.");
     case "sell": {
       const days = a.days_to_sell !== null ? Fmt.days(a.days_to_sell) : "—";
-      const text = L(
-        `Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in ${days}.`,
-        `Sell it at auction: at the pace the market buys, with what is already listed, it goes in ${days}.`,
-      );
+      const text = Lf("Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in {days}.", "Sell it at auction: at the pace the market buys, with what is already listed, it goes in {days}.", { days });
       return wait ? `${text} ${wait}` : text;
     }
     default:
       if (a.days_to_sell !== null && a.days_to_sell > 14) {
-        return L(
-          `Tienila: con quelle già in vendita servirebbero ${Fmt.days(a.days_to_sell)} per venderla tutta.`,
-          `Keep it: with what is already listed, selling it all would take ${Fmt.days(a.days_to_sell)}.`,
-        );
+        return Lf("Tienila: con quelle già in vendita servirebbero {days_to_sell} per venderla tutta.", "Keep it: with what is already listed, selling it all would take {days_to_sell}.", { days_to_sell: Fmt.days(a.days_to_sell) });
       }
       if (a.sell_net !== null) return L("Tienila: nessuno la sta comprando all'asta in questo momento.", "Keep it: nobody is buying it at auction right now.");
       return L("Tienila: nessun prezzo affidabile al momento.", "Keep it: no reliable price right now.");
@@ -252,16 +243,16 @@ export function stockLine(a: StockAdviceInfo, short = false): string {
     case "craft": {
       const c = a.craft;
       if (!c) return "";
-      return L(`Usa ${craftUseWords(a)} · ${Fmt.signedCoins(c.total_gain)} rispetto a venderli`, `Use ${craftUseWords(a)} · ${Fmt.signedCoins(c.total_gain)} over selling them`);
+      return Lf("Usa {craft_use_words} · {total_gain} rispetto a venderli", "Use {craft_use_words} · {total_gain} over selling them", { craft_use_words: craftUseWords(a), total_gain: Fmt.signedCoins(c.total_gain) });
     }
     case "sell":
       return (
         sellSentence(a, short) ??
-        (a.days_to_sell !== null ? L(`Vendila all'asta · se ne va in ${Fmt.days(a.days_to_sell)}`, `Sell it at auction · gone in ${Fmt.days(a.days_to_sell)}`) : L("Vendila all'asta", "Sell it at auction"))
+        (a.days_to_sell !== null ? Lf("Vendila all'asta · se ne va in {days_to_sell}", "Sell it at auction · gone in {days_to_sell}", { days_to_sell: Fmt.days(a.days_to_sell) }) : L("Vendila all'asta", "Sell it at auction"))
       );
     default:
       if (a.action !== "vendor" && a.days_to_sell !== null && a.days_to_sell > 14) {
-        return L(`Tienila · ${Fmt.days(a.days_to_sell)} per venderla tutta`, `Keep it · ${Fmt.days(a.days_to_sell)} to sell it all`);
+        return Lf("Tienila · {days_to_sell} per venderla tutta", "Keep it · {days_to_sell} to sell it all", { days_to_sell: Fmt.days(a.days_to_sell) });
       }
       return stockDetail(a);
   }

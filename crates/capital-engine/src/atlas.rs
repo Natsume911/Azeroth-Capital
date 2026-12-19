@@ -153,7 +153,9 @@ struct Facts {
     nodes: HashMap<u32, Vec<(String, String)>>,
     stories: HashMap<u32, AtlasEntry>,
     instances: Vec<AtlasInstance>,
-    italian: bool,
+    /// The settings' language: the stories are written in Italian and
+    /// English, any other language reads the English.
+    lang: String,
 }
 
 impl Facts {
@@ -169,7 +171,7 @@ impl Facts {
             kind: art.and_then(|a| a.kind).or(entry.map(|e| e.kind)).unwrap_or(MAP_ZONE),
             parent: art.and_then(|a| a.parent).or(entry.and_then(|e| e.parent)),
             levels: art.and_then(|a| a.levels),
-            story: entry.map(|e| if self.italian { e.it.clone() } else { e.en.clone() }),
+            story: entry.map(|e| crate::i18n::text(&self.lang, &e.it, &e.en)),
             has_art: art.is_some_and(|a| !a.files.is_empty()),
             flights: art.map(|a| a.flights.len() as u32).unwrap_or(0),
             entrances: art.map(|a| a.entrances.len() as u32).unwrap_or(0),
@@ -229,7 +231,7 @@ impl Engine {
             })
             .collect();
         instances.sort_by(|a, b| a.raid.cmp(&b.raid).then(a.min_level.unwrap_or(0).cmp(&b.min_level.unwrap_or(0))).then_with(|| a.name.cmp(&b.name)));
-        Ok(Facts { art, places, nodes, stories, instances, italian: settings.language == "it" })
+        Ok(Facts { art, places, nodes, stories, instances, lang: settings.language.clone() })
     }
 
     /// Fetches the Adventure Guide (Blizzard's dungeons and raids, with

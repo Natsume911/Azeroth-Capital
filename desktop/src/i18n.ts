@@ -26,14 +26,31 @@ const NAMES: Record<string, string> = {
   ru: "Русский", ko: "한국어", "zh-TW": "繁體中文", "zh-CN": "简体中文",
 };
 
+/** The order the pickers list languages in (docs/TRANSLATING.md's table); a catalogue not listed comes last. */
+const ORDER = ["it", "en", "de", "fr", "es", "pt", "ru", "ko", "zh-TW", "zh-CN"];
+
+/**
+ * Languages whose catalogue no native speaker has reviewed yet: the pickers
+ * say "(beta)" beside them. A language leaves this list once reviewed
+ * (docs/TRANSLATING.md, "Review"); the Mac app keeps the same list (`Lang.beta`).
+ */
+export const BETA = ["de", "fr", "es"];
+
 /** The languages the app speaks: Italian, English, then each catalogue's. */
 export function languages(): string[] {
-  return ["it", "en", ...Object.keys(catalogues).sort()];
+  const rank = (code: string) => (ORDER.indexOf(code) < 0 ? ORDER.length : ORDER.indexOf(code));
+  return ["it", "en", ...Object.keys(catalogues).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))];
+}
+
+/** A language's name in its own words, `(beta)` beside one not reviewed yet: `Deutsch (beta)`. */
+export function languageName(code: string): string {
+  const name = NAMES[code] ?? code;
+  return BETA.includes(code) ? `${name} (beta)` : name;
 }
 
 /** The pickers' choices: automatic, then each language by its name. */
 export function languageChoices(): { value: string; label: string }[] {
-  return [{ value: "auto", label: L("Automatica", "Automatic") }, ...languages().map((code) => ({ value: code, label: NAMES[code] ?? code }))];
+  return [{ value: "auto", label: L("Automatica", "Automatic") }, ...languages().map((code) => ({ value: code, label: languageName(code) }))];
 }
 
 /** A language code from a system's (`it-IT`, `pt-BR`, `zh-Hant-TW`). */
@@ -87,9 +104,32 @@ export function L(italian: string, english: string): string {
   return table?.[english] ?? english;
 }
 
+/**
+ * `Lc("armor", "Maglia", "Mail")`: a word whose English is the same for two
+ * meanings (mail armour, the mailbox). Its key is `Mail [armor]`; the
+ * English and Italian are as written.
+ */
+export function Lc(context: string, italian: string, english: string): string {
+  if (current === "it") return italian;
+  if (current === "en") return english;
+  if (current === PSEUDO) return pseudo(english);
+  return table?.[`${english} [${context}]`] ?? english;
+}
+
 /** `Lf("Circa {n} minuti", "About {n} minutes", { n })`: a text with values. */
 export function Lf(italian: string, english: string, values: Record<string, string | number>): string {
   return fill(L(italian, english), values);
+}
+
+/**
+ * Whether a count takes the singular in the current language (CLDR's `one`):
+ * 1 in Italian, English, German and Spanish; 0 and 1 in French and
+ * Brazilian Portuguese. A text with a count has a key per form:
+ * `isOne(n) ? Lf("{n} creazione", "{n} craft", { n }) : Lf("{n} creazioni", "{n} crafts", { n })`.
+ */
+export function isOne(n: number): boolean {
+  const code = current === PSEUDO ? "en" : current;
+  return code === "fr" || code === "pt" ? n === 0 || n === 1 : n === 1;
 }
 
 /** `{name}` replaced by its value, once, left to right; a name without a value stays as written. */

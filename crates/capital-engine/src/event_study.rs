@@ -19,6 +19,7 @@ use crate::analysis::tr;
 use crate::events::Expect;
 use crate::views::{MarketFilter, MarketSort};
 use crate::{Engine, Result, Settings};
+use crate::i18n::trf;
 
 const DAY: Timestamp = 86_400;
 /// Days measured around an event.
@@ -143,12 +144,8 @@ pub fn movers(event_at: Timestamp, now: Timestamp, items: &[(ItemId, &str, &[His
 pub(crate) fn learned_why(settings: &Settings, m: &Mover) -> String {
     let change = signed(m.change);
     match m.market {
-        Some(market) => tr(
-            settings,
-            &format!("{change} nelle due settimane prima, l'ultima volta (il mercato {})", signed(market)),
-            &format!("{change} over the two weeks before, last time (the market {})", signed(market)),
-        ),
-        None => tr(settings, &format!("{change} nelle due settimane prima, l'ultima volta"), &format!("{change} over the two weeks before, last time")),
+        Some(market) => trf(settings, "{change} nelle due settimane prima, l'ultima volta (il mercato {market})", "{change} over the two weeks before, last time (the market {market})", &[("change", &change), ("market", &signed(market))]),
+        None => trf(settings, "{change} nelle due settimane prima, l'ultima volta", "{change} over the two weeks before, last time", &[("change", &change)]),
     }
 }
 
@@ -156,17 +153,18 @@ pub(crate) fn learned_why(settings: &Settings, m: &Mover) -> String {
 /// its detail.
 pub(crate) fn learned_note(settings: &Settings, kind: &str, m: &EventMovers) -> String {
     let title = tr(settings, &m.title_it, &m.title_en);
-    let (what_it, what_en) = match kind {
-        "raid" => ("l'ultima apertura dei raid", "the last raid opening"),
-        "faire" => ("l'ultima Fiera di Lunacupa", "the last Darkmoon Faire"),
-        "holiday" => ("questa festa l'ultima volta", "this holiday last time"),
-        "patch" => ("l'ultima patch", "the last patch"),
-        _ => ("l'ultima volta", "the last time"),
+    let what = match kind {
+        "raid" => tr(settings, "l'ultima apertura dei raid", "the last raid opening"),
+        "faire" => tr(settings, "l'ultima Fiera di Lunacupa", "the last Darkmoon Faire"),
+        "holiday" => tr(settings, "questa festa l'ultima volta", "this holiday last time"),
+        "patch" => tr(settings, "l'ultima patch", "the last patch"),
+        _ => tr(settings, "l'ultima volta", "the last time"),
     };
-    tr(
+    trf(
         settings,
-        &format!("Oggetti da seguire: quelli che ha mosso {what_it} ({title}), misurati su questa casa d'aste."),
-        &format!("Items to watch: what {what_en} moved ({title}), measured on this auction house."),
+        "Oggetti da seguire: quelli che ha mosso {what} ({title}), misurati su questa casa d'aste.",
+        "Items to watch: what {what} moved ({title}), measured on this auction house.",
+        &[("what", &what), ("title", &title)],
     )
 }
 
@@ -320,7 +318,7 @@ pub fn lines(settings: &Settings, s: &EventStudy) -> Vec<String> {
     let run_up: Vec<(String, f64)> = s.groups.iter().filter_map(|g| Some((group_name(settings, &g.key), s.change(&g.key, run_up_day)?))).collect();
     let run_up = notable(run_up);
     if !run_up.is_empty() {
-        let market = s.index_on(run_up_day).map(|m| tr(settings, &format!(" (tutto il mercato {})", signed(m)), &format!(" (the whole market {})", signed(m)))).unwrap_or_default();
+        let market = s.index_on(run_up_day).map(|m| trf(settings, " (tutto il mercato {m})", " (the whole market {m})", &[("m", &signed(m))])).unwrap_or_default();
         let span = if run_up_day < 0 { tr(settings, "Da due settimane prima a oggi", "From two weeks before to today") } else { tr(settings, "Nelle due settimane prima", "Over the two weeks before") };
         out.push(format!("{span}: {}{market}.", joined(&run_up)));
     }
@@ -328,7 +326,7 @@ pub fn lines(settings: &Settings, s: &EventStudy) -> Vec<String> {
         let since = notable(s.groups.iter().filter_map(|g| Some((group_name(settings, &g.key), s.change_between(&g.key, 0, s.last_day)?))).collect());
         if !since.is_empty() {
             let days = s.last_day;
-            out.push(tr(settings, &format!("Nei {days} giorni dopo: {}.", joined(&since)), &format!("In the {days} days after: {}.", joined(&since))));
+            out.push(trf(settings, "Nei {days} giorni dopo: {changes}.", "In the {days} days after: {changes}.", &[("days", &days), ("changes", &joined(&since))]));
         }
     }
     out
@@ -344,11 +342,7 @@ pub fn last_time(settings: &Settings, s: &EventStudy) -> Option<String> {
         }
         parts.push((
             before.abs().max(after.abs()),
-            tr(
-                settings,
-                &format!("{} {} prima e {} nei {} giorni dopo", group_name(settings, &g.key), signed(before), signed(after), s.last_day),
-                &format!("{} {} before and {} in the {} days after", group_name(settings, &g.key), signed(before), signed(after), s.last_day),
-            ),
+            trf(settings, "{group} {before} prima e {after} nei {last_day} giorni dopo", "{group} {before} before and {after} in the {last_day} days after", &[("group", &group_name(settings, &g.key)), ("before", &signed(before)), ("after", &signed(after)), ("last_day", &s.last_day)]),
         ));
     }
     if parts.is_empty() || s.last_day < 1 {
@@ -357,7 +351,7 @@ pub fn last_time(settings: &Settings, s: &EventStudy) -> Option<String> {
     parts.sort_by(|a, b| b.0.total_cmp(&a.0));
     let text = parts.into_iter().take(3).map(|p| p.1).collect::<Vec<_>>().join("; ");
     let title = tr(settings, &s.title_it, &s.title_en);
-    Some(tr(settings, &format!("L'ultima volta ({title}): {text}."), &format!("Last time ({title}): {text}.")))
+    Some(trf(settings, "L'ultima volta ({title}): {text}.", "Last time ({title}): {text}.", &[("title", &title), ("text", &text)]))
 }
 
 fn study_key(market: &MarketKey, event_id: &str) -> String {

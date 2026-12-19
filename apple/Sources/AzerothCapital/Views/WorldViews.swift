@@ -28,9 +28,9 @@ enum WorldText {
 
     static func levels(_ lo: UInt32?, _ hi: UInt32?) -> String? {
         guard lo != nil || hi != nil else { return nil }
-        if let lo, let hi, lo != hi { return L("livelli \(lo)–\(hi)", "levels \(lo)–\(hi)") }
+        if let lo, let hi, lo != hi { return Lf("livelli {lo}–{hi}", "levels {lo}–{hi}", ["lo": "\(lo)", "hi": "\(hi)"]) }
         let l = hi ?? lo ?? 0
-        return L("livello \(l)", "level \(l)")
+        return Lf("livello {hi}", "level {hi}", ["hi": "\(l)"])
     }
 
     static func kindName(_ kind: String) -> String {
@@ -66,8 +66,8 @@ enum WorldText {
     /// The credit, with the build and the day of the data.
     static func credit(_ text: String, build: String?, at: String?) -> String {
         var parts = [text]
-        if let build { parts.append(L("build \(build)", "build \(build)")) }
-        if let at { parts.append(L("dati fino al \(at)", "data up to \(at)")) }
+        if let build { parts.append(Lf("build {build}", "build {build}", ["build": "\(build)"])) }
+        if let at { parts.append(Lf("dati fino al {at}", "data up to {at}", ["at": "\(at)"])) }
         return parts.joined(separator: " · ")
     }
 }
@@ -143,14 +143,14 @@ struct WhereToFindPanel: View {
                         if let side = WorldText.side(m.side) { Text(side).font(.acCaption).foregroundStyle(Color.muted) }
                         Chip(text: m.origin == "visited" ? L("visto da te", "seen by you") : L("dal catalogo", "from the catalogue"),
                              color: m.origin == "visited" ? Color.profit : .muted)
-                        if let stock = m.stock { Chip(text: L("limitato: \(stock)", "limited: \(stock)"), color: .gold) }
+                        if let stock = m.stock { Chip(text: Lf("limitato: {stock}", "limited: {stock}", ["stock": "\(stock)"]), color: .gold) }
                         Spacer()
                         Text(Fmt.coins(m.unitPrice) + L(" l'uno", " each")).font(.acCallout).monospacedDigit()
                     }
                     HStack(spacing: 6) {
                         WorldPlaceLine(place: m.place)
                         if let standing = m.standing {
-                            Text("· " + L("prezzo con reputazione \(standing)", "\(standing) price")).font(.acCaption).foregroundStyle(Color.muted)
+                            Text("· " + Lf("prezzo con reputazione {standing}", "{standing} price", ["standing": "\(standing)"])).font(.acCaption).foregroundStyle(Color.muted)
                         }
                         if m.olderBuild {
                             Text("· " + L("visto in una build precedente: il prezzo può essere cambiato", "seen in an earlier build: the price may have changed"))
@@ -175,7 +175,7 @@ struct WhereToFindPanel: View {
                         if d.quest { Chip(text: L("solo con la missione", "only on the quest"), color: .muted) }
                         Spacer()
                         Text(d.chanceText).font(.acCallout).monospacedDigit()
-                            .help(L("\(d.drops) volte su \(d.windows) bottini", "\(d.drops) times in \(d.windows) loot windows"))
+                            .help(Lf("{drops} volte su {windows} bottini", "{drops} times in {windows} loot windows", ["drops": "\(d.drops)", "windows": "\(d.windows)"]))
                     }
                     HStack(spacing: 6) {
                         WorldPlaceLine(place: d.place)
@@ -197,7 +197,7 @@ struct WhereToFindPanel: View {
                     }
                     ForEach(Array(r.trainers.enumerated()), id: \.offset) { _, t in
                         HStack(spacing: 6) {
-                            Text(L("Si impara da \(t.name)", "Taught by \(t.name)")).font(.acCaption)
+                            Text(Lf("Si impara da {name}", "Taught by {name}", ["name": "\(t.name)"])).font(.acCaption)
                             if let cost = t.cost { Text(Fmt.coins(cost)).font(.acCaption).monospacedDigit() }
                             WorldPlaceLine(place: t.place)
                         }
@@ -205,14 +205,14 @@ struct WhereToFindPanel: View {
                     if let scroll = r.recipeItemName {
                         ForEach(Array(r.soldBy.enumerated()), id: \.offset) { _, m in
                             HStack(spacing: 6) {
-                                Text(L("\(scroll) da \(m.name)", "\(scroll) from \(m.name)")).font(.acCaption)
+                                Text(Lf("{recipe_item_name} da {name}", "{recipe_item_name} from {name}", ["recipe_item_name": "\(scroll)", "name": "\(m.name)"])).font(.acCaption)
                                 Text(Fmt.coins(m.unitPrice)).font(.acCaption).monospacedDigit()
                                 WorldPlaceLine(place: m.place)
                             }
                         }
                     }
                     if r.trainers.isEmpty && r.soldBy.isEmpty {
-                        Text(r.recipeItemName.map { L("Si impara da \($0): nessun mercante noto la vende.", "Learned from \($0): no merchant known sells it.") }
+                        Text(r.recipeItemName.map { Lf("Si impara da {recipe_item_name}: nessun mercante noto la vende.", "Learned from {recipe_item_name}: no merchant known sells it.", ["recipe_item_name": "\($0)"]) }
                              ?? L("Nessun istruttore noto la insegna.", "No trainer known teaches it."))
                             .font(.acCaption).foregroundStyle(Color.muted)
                     }
@@ -269,11 +269,10 @@ struct WhereToFarmPanel: View {
     private func headline(_ f: FarmIndexDto) -> String {
         var text = f.pace
         if let name = f.character {
-            let level = f.level.map { L(", livello \($0)", ", level \($0)") } ?? ""
+            let level = f.level.map { Lf(", livello {x}", ", level {x}", ["x": "\($0)"]) } ?? ""
             text = f.measured > 0
-                ? L("\(name)\(level): oro all'ora dal tuo ritmo dove l'hai misurato, altrove valore a uccisione, ai prezzi di questa casa d'aste",
-                    "\(name)\(level): gold an hour from your pace where you measured it, elsewhere worth a kill, at this auction house's prices")
-                : L("\(name)\(level): valore a uccisione ai prezzi di questa casa d'aste · \(f.pace)", "\(name)\(level): worth a kill at this auction house's prices · \(f.pace)")
+                ? Lf("{name}{level}: oro all'ora dal tuo ritmo dove l'hai misurato, altrove valore a uccisione, ai prezzi di questa casa d'aste", "{name}{level}: gold an hour from your pace where you measured it, elsewhere worth a kill, at this auction house's prices", ["name": "\(name)", "level": "\(level)"])
+                : Lf("{name}{level}: valore a uccisione ai prezzi di questa casa d'aste · {pace}", "{name}{level}: worth a kill at this auction house's prices · {pace}", ["name": "\(name)", "level": "\(level)", "pace": "\(f.pace)"])
         }
         if !f.priced && f.hasCatalogue {
             text += L(" · prezzi della casa d'aste non ancora scaricati: contano solo i mercanti", " · auction prices not downloaded yet: merchants only")
@@ -295,7 +294,7 @@ struct WhereToFarmPanel: View {
                         .help(L("Conta molto su oggetti visti poche volte.", "Much of it from items seen only a few times."))
                 }
                 if let r = s.ratio {
-                    Chip(text: L("bottino reale \(Fmt.ratio(r)) dell'atteso", "loot \(Fmt.ratio(r)) of the expected"), color: .muted)
+                    Chip(text: Lf("bottino reale {ratio} dell'atteso", "loot {ratio} of the expected", ["ratio": "\(Fmt.ratio(r))"]), color: .muted)
                         .help(L("Quanto ha reso il bottino delle tue sessioni qui rispetto a quanto il catalogo si aspettava dalle stesse uccisioni, agli stessi prezzi.",
                                 "What the loot of your sessions here made against what the catalogue expected of the same kills, at the same prices."))
                 }
@@ -316,7 +315,7 @@ struct WhereToFarmPanel: View {
                     Text("· " + measuredOver(s.paceSessions) + " · " + Fmt.coins(s.perKill) + " " + WorldText.unit(s.kind))
                         .font(.acCaption).foregroundStyle(Color.muted).help(s.paceWords)
                 } else {
-                    Text("· " + L("ritmo non misurato", "pace not measured") + " · " + L("su \(s.windows) bottini", "from \(s.windows) loot windows")).font(.acCaption).foregroundStyle(Color.muted)
+                    Text("· " + L("ritmo non misurato", "pace not measured") + " · " + Lf("su {windows} bottini", "from {windows} loot windows", ["windows": "\(s.windows)"])).font(.acCaption).foregroundStyle(Color.muted)
                 }
                 Spacer()
                 Button(open == s.key ? L("Meno", "Less") : L("Dettagli", "Details")) { open = open == s.key ? nil : s.key }
@@ -331,7 +330,7 @@ struct WhereToFarmPanel: View {
                             .font(.acCaption).foregroundStyle(Color.muted)
                     }
                     if s.coins > 0 {
-                        Text(L("monete: \(Fmt.coins(s.coins)) \(WorldText.unit(s.kind))", "coins: \(Fmt.coins(s.coins)) \(WorldText.unit(s.kind))")).font(.acCaption).foregroundStyle(Color.muted)
+                        Text(Lf("monete: {coins} {world_text}", "coins: {coins} {world_text}", ["coins": "\(Fmt.coins(s.coins))", "world_text": "\(WorldText.unit(s.kind))"])).font(.acCaption).foregroundStyle(Color.muted)
                     }
                 }
                 .padding(.leading, 20)
@@ -342,7 +341,7 @@ struct WhereToFarmPanel: View {
 
     /// «misurato su 3 sessioni» / «measured over 3 sessions».
     private func measuredOver(_ n: UInt32) -> String {
-        n == 1 ? L("misurato su 1 sessione", "measured over 1 session") : L("misurato su \(n) sessioni", "measured over \(n) sessions")
+        n == 1 ? L("misurato su 1 sessione", "measured over 1 session") : Lf("misurato su {n} sessioni", "measured over {n} sessions", ["n": "\(n)"])
     }
 
     /// «Le tue sessioni»: zone, day, minutes, what it did, gold an hour,
@@ -352,7 +351,7 @@ struct WhereToFarmPanel: View {
             HStack(spacing: 4) {
                 Text(L("Le tue sessioni", "Your sessions")).font(.acCaption.weight(.semibold))
                 if f.sessionCount > UInt32(f.sessions.count) {
-                    Text(L("(le ultime \(f.sessions.count) di \(f.sessionCount))", "(the last \(f.sessions.count) of \(f.sessionCount))")).font(.acCaption).foregroundStyle(Color.muted)
+                    Text(Lf("(le ultime {sessions} di {session_count})", "(the last {sessions} of {session_count})", ["sessions": "\(f.sessions.count)", "session_count": "\(f.sessionCount)"])).font(.acCaption).foregroundStyle(Color.muted)
                 }
             }
             .help(L("L'addon le registra da solo: una sessione comincia con la prima uccisione, raccolta o pesca nel mondo aperto e finisce dopo 10 minuti senza, cambiando zona o uscendo. Il tempo attivo esclude le pause oltre 3 minuti e l'assenza (AFK).",
@@ -367,13 +366,13 @@ struct WhereToFarmPanel: View {
 
     private func sessionRow(_ s: FarmSessionDto) -> some View {
         var did: [String] = []
-        if s.kills > 0 { did.append(L("\(s.kills) uccisioni", "\(s.kills) kills")) }
-        if s.gatherings > 0 { did.append(L("\(s.gatherings) raccolte", "\(s.gatherings) gatherings")) }
-        if s.casts > 0 { did.append(L("\(s.casts) pescate", "\(s.casts) catches")) }
-        var tip = [s.dayPrices ? L("Bottino \(Fmt.coins(s.lootValue)) ai prezzi di quel giorno", "Loot \(Fmt.coins(s.lootValue)) at that day's prices")
-                               : L("Bottino \(Fmt.coins(s.lootValue)) ai prezzi di oggi", "Loot \(Fmt.coins(s.lootValue)) at today's prices")]
-        if let r = s.repairs { tip.append(L("riparazioni \(Fmt.coins(r)) (tolte dall'oro all'ora)", "repairs \(Fmt.coins(r)) (taken off gold an hour)")) }
-        if s.xp > 0 { tip.append(L("\(Fmt.int(s.xp)) PE", "\(Fmt.int(s.xp)) XP")) }
+        if s.kills > 0 { did.append(Lf("{kills} uccisioni", "{kills} kills", ["kills": "\(s.kills)"])) }
+        if s.gatherings > 0 { did.append(Lf("{gatherings} raccolte", "{gatherings} gatherings", ["gatherings": "\(s.gatherings)"])) }
+        if s.casts > 0 { did.append(Lf("{casts} pescate", "{casts} catches", ["casts": "\(s.casts)"])) }
+        var tip = [s.dayPrices ? Lf("Bottino {loot} ai prezzi di quel giorno", "Loot {loot} at that day's prices", ["loot": "\(Fmt.coins(s.lootValue))"])
+                               : Lf("Bottino {loot} ai prezzi di oggi", "Loot {loot} at today's prices", ["loot": "\(Fmt.coins(s.lootValue))"])]
+        if let r = s.repairs { tip.append(Lf("riparazioni {repairs} (tolte dall'oro all'ora)", "repairs {repairs} (taken off gold an hour)", ["repairs": "\(Fmt.coins(r))"])) }
+        if s.xp > 0 { tip.append(Lf("{xp} PE", "{xp} XP", ["xp": "\(Fmt.int(s.xp))"])) }
         return HStack(spacing: 6) {
             Text(s.zone).font(.acCaption).lineLimit(1)
             Text(Fmt.day(s.startedAt)).font(.acCaption).foregroundStyle(Color.muted)
@@ -382,7 +381,7 @@ struct WhereToFarmPanel: View {
             if s.origin == "yield" { Chip(text: L("da Yield", "from Yield"), color: .muted) }
             Spacer()
             if let r = s.ratio {
-                Text(L("reale/atteso \(Fmt.ratio(r))", "actual/expected \(Fmt.ratio(r))")).font(.acCaption).foregroundStyle(Color.muted)
+                Text(Lf("reale/atteso {ratio}", "actual/expected {ratio}", ["ratio": "\(Fmt.ratio(r))"])).font(.acCaption).foregroundStyle(Color.muted)
             }
             Text(s.perHour.map { Fmt.coins($0) } ?? "—").font(.acCaption.weight(.semibold)).monospacedDigit()
             Text(L("l'ora", "an hour")).font(.acCaption).foregroundStyle(Color.muted)
@@ -426,11 +425,9 @@ struct WorldSourceRow: View {
         if w.sources > 0 {
             let build = w.build ?? "?"
             let at = w.at ?? "?"
-            return credit + ". " + L(
-                "Build \(build), dati fino al \(at): \(Fmt.int(w.merchants)) mercanti, \(Fmt.int(w.offers)) offerte, \(Fmt.int(w.sources)) fonti di bottino, \(Fmt.int(w.creatures)) creature, \(Fmt.int(w.trainers)) istruttori. Scaricato una volta al giorno, solo i file cambiati.",
-                "Build \(build), data up to \(at): \(Fmt.int(w.merchants)) merchants, \(Fmt.int(w.offers)) offers, \(Fmt.int(w.sources)) loot sources, \(Fmt.int(w.creatures)) creatures, \(Fmt.int(w.trainers)) trainers. Downloaded once a day, only the files that changed.")
+            return credit + ". " + Lf("Build {build}, dati fino al {at}: {merchants} mercanti, {offers} offerte, {sources} fonti di bottino, {creatures} creature, {trainers} istruttori. Scaricato una volta al giorno, solo i file cambiati.", "Build {build}, data up to {at}: {merchants} merchants, {offers} offers, {sources} loot sources, {creatures} creatures, {trainers} trainers. Downloaded once a day, only the files that changed.", ["build": "\(build)", "at": "\(at)", "merchants": "\(Fmt.int(w.merchants))", "offers": "\(Fmt.int(w.offers))", "sources": "\(Fmt.int(w.sources))", "creatures": "\(Fmt.int(w.creatures))", "trainers": "\(Fmt.int(w.trainers))"])
         }
-        if let error = w.lastError { return credit + ". " + L("Non ancora scaricato: \(error)", "Not downloaded yet: \(error)") }
+        if let error = w.lastError { return credit + ". " + Lf("Non ancora scaricato: {last_error}", "Not downloaded yet: {last_error}", ["last_error": "\(error)"]) }
         return credit + ". " + L("Non ancora scaricato: arriva con il prossimo aggiornamento dei prezzi.", "Not downloaded yet: it comes with the next price refresh.")
     }
 }

@@ -35,8 +35,9 @@ use capital_sources::tk::{self, hour_of, ItemHistory, Overview, Tk};
 use capital_sources::SourceError;
 use capital_store::{FetchLog, HistoryRow, TkItemState, TK_DAILY_SOURCE, TK_SOURCE};
 
-use crate::analysis::{book_for, known_in_market, merged_recipes, tr};
+use crate::analysis::{book_for, known_in_market, merged_recipes};
 use crate::{Engine, Result, Settings};
+use crate::i18n::trf;
 
 /// The fetch log's source.
 pub const TK_LOG: &str = "tk";
@@ -167,7 +168,7 @@ fn window(settings: &Settings, hours: f64) -> String {
         "24 h".to_string()
     } else {
         let d = (hours / 24.0).round().max(2.0);
-        tr(settings, &format!("{d:.0} giorni"), &format!("{d:.0} days"))
+        trf(settings, "{d} giorni", "{d} days", &[("d", &format!("{d:.0}"))])
     }
 }
 
@@ -176,9 +177,9 @@ fn window(settings: &Settings, hours: f64) -> String {
 pub fn tk_words(settings: &Settings, hours: f64, estimate_only: bool) -> String {
     let w = window(settings, hours);
     if estimate_only {
-        tr(settings, &format!("vendite: stimate qui da auctionhouse.tk.gg, {w} (stima)"), &format!("sales: estimated here by auctionhouse.tk.gg, {w} (estimate)"))
+        trf(settings, "vendite: stimate qui da auctionhouse.tk.gg, {w} (stima)", "sales: estimated here by auctionhouse.tk.gg, {w} (estimate)", &[("w", &w)])
     } else {
-        tr(settings, &format!("vendite: misurate qui da auctionhouse.tk.gg, {w}, almeno"), &format!("sales: measured here by auctionhouse.tk.gg, {w}, at least"))
+        trf(settings, "vendite: misurate qui da auctionhouse.tk.gg, {w}, almeno", "sales: measured here by auctionhouse.tk.gg, {w}, at least", &[("w", &w)])
     }
 }
 

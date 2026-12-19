@@ -56,6 +56,7 @@ use capital_store::{OwnScan, ScanTrace, Store};
 
 use crate::analysis::tr;
 use crate::{Engine, Result};
+use crate::i18n::trf;
 
 /// Setting: the check of the game's ids against the feed's (gate a).
 const IDS_KEY: &str = "lives.ids";
@@ -304,32 +305,22 @@ pub(crate) fn track_own(db: &Store, market: &str, at: Timestamp) -> Result<()> {
 }
 
 /// `0,173` or `0.173`.
-fn score(v: f64, it: bool) -> String {
-    let s = format!("{v:.3}");
-    if it { s.replace('.', ",") } else { s }
+fn score(v: f64, lang: &str) -> String {
+    crate::i18n::decimal(lang, &format!("{v:.3}"))
 }
 
 /// A count with its thousands grouped as each language writes them.
-fn count(n: u64, it: bool) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(if it { '.' } else { ',' });
-        }
-        out.push(ch);
-    }
-    out
+fn count(n: u64, lang: &str) -> String {
+    crate::i18n::group(lang, n)
 }
 
 /// `24 h`, `8 e 24 h`, `2, 8 and 24 h`.
-fn lengths(hours: &[u32], it: bool) -> String {
+fn lengths(hours: &[u32], lang: &str) -> String {
     let v: Vec<String> = hours.iter().map(|h| h.to_string()).collect();
-    let and = if it { "e" } else { "and" };
     match v.len() {
         0 => String::new(),
-        1 => format!("{} h", v[0]),
-        n => format!("{} {and} {} h", v[..n - 1].join(", "), v[n - 1]),
+        1 => crate::i18n::text_with(lang, "{hours} h", "{hours} h", &[("hours", &v[0])]),
+        n => crate::i18n::text_with(lang, "{hours} e {last} h", "{hours} and {last} h", &[("hours", &v[..n - 1].join(", ")), ("last", &v[n - 1])]),
     }
 }
 
@@ -497,11 +488,12 @@ impl Engine {
         // Where the chance of selling comes from without the lives (the
         // house's daily test of it).
         let odds = self.sales_odds(market)?;
-        let (from_it, from_en, from_short_it, from_short_en) = match odds.as_ref().map(|o| o.in_use) {
-            Some(OddsInUse::Sales) => ("dalle vendite orarie di questa casa", "from this house's hourly sales", "dalle vendite orarie di questa casa", "from this house's hourly sales"),
-            Some(OddsInUse::Base) => ("dalla media di questa casa per durata", "from this house's average by length", "dalla media di questa casa per durata", "from this house's average by length"),
-            _ => ("dal prezzo minimo ora per ora", "from the hourly lowest price", "dal prezzo minimo", "from the lowest price"),
+        let (from, from_short) = match odds.as_ref().map(|o| o.in_use) {
+            Some(OddsInUse::Sales) => (t("dalle vendite orarie di questa casa", "from this house's hourly sales"), t("dalle vendite orarie di questa casa", "from this house's hourly sales")),
+            Some(OddsInUse::Base) => (t("dalla media di questa casa per durata", "from this house's average by length"), t("dalla media di questa casa per durata", "from this house's average by length")),
+            _ => (t("dal prezzo minimo ora per ora", "from the hourly lowest price"), t("dal prezzo minimo", "from the lowest price")),
         };
+        let lang = settings.language.as_str();
         let db = self.db();
         let counts = db.life_counts(&m)?;
         let last_scan = db.setting(&crate::refresh::scan_key(market))?.and_then(|v| v.parse::<i64>().ok());
@@ -536,96 +528,69 @@ impl Engine {
         };
         sentences.push(match state {
             // A scan already came: the lives start with the next one.
-            "no_scans" if last_scan.is_some() => t(
-                &format!("Vite delle aste: la prima scansione è arrivata alle {} UTC; le vite partono dal confronto con la prossima, di solito entro un'ora.", clock(last_scan.unwrap_or(0))),
-                &format!("Auction lives: the first scan came at {} UTC; the lives start from the comparison with the next one, usually within the hour.", clock(last_scan.unwrap_or(0))),
-            ),
+            "no_scans" if last_scan.is_some() => trf(&settings, "Vite delle aste: la prima scansione è arrivata alle {last_scan} UTC; le vite partono dal confronto con la prossima, di solito entro un'ora.", "Auction lives: the first scan came at {last_scan} UTC; the lives start from the comparison with the next one, usually within the hour.", &[("last_scan", &clock(last_scan.unwrap_or(0)))]),
             "no_scans" => t(
                 "Vite delle aste: nessuna scansione oraria ancora. Partono con le tue chiavi Battle.net, al prossimo aggiornamento dei prezzi.",
                 "Auction lives: no hourly scan yet. They start with your Battle.net keys, at the next price update.",
             ),
-            "collecting" => t(
-                &format!("Vite delle aste: {} giorni di scansioni su {DAYS_NEEDED}. Finché non bastano, la probabilità di vendita viene {from_it}.", counts.days.min(DAYS_NEEDED)),
-                &format!("Auction lives: {} days of scans of {DAYS_NEEDED}. Until there are enough, the chance of selling comes {from_en}.", counts.days.min(DAYS_NEEDED)),
+            "collecting" => trf(
+                &settings,
+                "Vite delle aste: {days} giorni di scansioni su {days_needed}. Finché non bastano, la probabilità di vendita viene {from}.",
+                "Auction lives: {days} days of scans of {days_needed}. Until there are enough, the chance of selling comes {from}.",
+                &[("days", &counts.days.min(DAYS_NEEDED)), ("days_needed", &DAYS_NEEDED), ("from", &from)],
             ),
-            "few" => t(
-                &format!("Vite delle aste: ancora poche aste tenute da parte per la prova ({}; ne servono {GATE_MIN_CASES} per durata). La probabilità di vendita resta quella {from_short_it}.", count(gate.cases(), true)),
-                &format!("Auction lives: still few auctions held out for the test ({}; it takes {GATE_MIN_CASES} per length). The chance of selling stays the one {from_short_en}.", count(gate.cases(), false)),
+            "few" => trf(
+                &settings,
+                "Vite delle aste: ancora poche aste tenute da parte per la prova ({cases}; ne servono {min_cases} per durata). La probabilità di vendita resta quella {from}.",
+                "Auction lives: still few auctions held out for the test ({cases}; it takes {min_cases} per length). The chance of selling stays the one {from}.",
+                &[("cases", &count(gate.cases(), lang)), ("min_cases", &GATE_MIN_CASES), ("from", &from_short)],
             ),
             "reverted" => t(
                 "Vite delle aste: per due settimane hanno fatto peggio della ricostruzione dal prezzo minimo; si torna alla ricostruzione.",
                 "Auction lives: for two weeks they did worse than the reconstruction from the lowest price; back to the reconstruction.",
             ),
-            "not_used" => t(&format!("Vite delle aste: la probabilità di vendita resta quella {from_short_it}."), &format!("Auction lives: the chance of selling stays the one {from_short_en}.")),
+            "not_used" => trf(&settings, "Vite delle aste: la probabilità di vendita resta quella {from}.", "Auction lives: the chance of selling stays the one {from}.", &[("from", &from_short)]),
             "on" => {
                 let on: Vec<&capital_core::lives::HorizonGate> = gate.horizons.iter().filter(|h| h.in_use).collect();
                 let hours: Vec<u32> = on.iter().map(|h| h.hours).collect();
                 let (c, r, n) = pooled(&on);
-                t(
-                    &format!(
-                        "Vite delle aste: la probabilità di vendita a {} viene dalle aste di questa casa: sulle aste tenute da parte fa meglio della ricostruzione dal prezzo minimo (Brier {} contro {} su {} aste).",
-                        lengths(&hours, true),
-                        score(c, true),
-                        score(r, true),
-                        count(n, true)
-                    ),
-                    &format!(
-                        "Auction lives: the chance of selling at {} comes from this house's auctions: on auctions held out it beats the reconstruction from the lowest price (Brier {} against {} on {} auctions).",
-                        lengths(&hours, false),
-                        score(c, false),
-                        score(r, false),
-                        count(n, false)
-                    ),
+                trf(
+                    &settings,
+                    "Vite delle aste: la probabilità di vendita a {lengths} viene dalle aste di questa casa: sulle aste tenute da parte fa meglio della ricostruzione dal prezzo minimo (Brier {lives} contro {rebuilt} su {n} aste).",
+                    "Auction lives: the chance of selling at {lengths} comes from this house's auctions: on auctions held out it beats the reconstruction from the lowest price (Brier {lives} against {rebuilt} on {n} auctions).",
+                    &[("lengths", &lengths(&hours, lang)), ("lives", &score(c, lang)), ("rebuilt", &score(r, lang)), ("n", &count(n, lang))],
                 )
             }
             _ => {
                 let judged: Vec<&capital_core::lives::HorizonGate> = gate.horizons.iter().filter(|h| h.cases >= GATE_MIN_CASES).collect();
                 let (c, r, n) = pooled(&judged);
-                t(
-                    &format!(
-                        "Vite delle aste: sulle aste tenute da parte non fanno meglio della ricostruzione dal prezzo minimo (Brier {} contro {} su {} aste): restano spente.",
-                        score(c, true),
-                        score(r, true),
-                        count(n, true)
-                    ),
-                    &format!(
-                        "Auction lives: on auctions held out they do not beat the reconstruction from the lowest price (Brier {} against {} on {} auctions): they stay off.",
-                        score(c, false),
-                        score(r, false),
-                        count(n, false)
-                    ),
+                trf(
+                    &settings,
+                    "Vite delle aste: sulle aste tenute da parte non fanno meglio della ricostruzione dal prezzo minimo (Brier {lives} contro {rebuilt} su {n} aste): restano spente.",
+                    "Auction lives: on auctions held out they do not beat the reconstruction from the lowest price (Brier {lives} against {rebuilt} on {n} auctions): they stay off.",
+                    &[("lives", &score(c, lang)), ("rebuilt", &score(r, lang)), ("n", &count(n, lang))],
                 )
             }
         });
         // Lengths that beat the reconstruction but are never used.
         let not_used: Vec<u32> = gate.horizons.iter().filter(|h| h.state() == "not_used").map(|h| h.hours).collect();
         if !not_used.is_empty() {
-            sentences.push(t(
-                &format!("A {} fanno meglio della ricostruzione sulle aste tenute da parte, ma non si usano: dopo le prime ore un'asta annullata da un altro giocatore non si distingue da una venduta.", lengths(&not_used, true)),
-                &format!("At {} they beat the reconstruction on auctions held out, but are not used: after the first hours an auction another player cancelled cannot be told from one sold.", lengths(&not_used, false)),
+            sentences.push(trf(
+                &settings,
+                "A {lengths} fanno meglio della ricostruzione sulle aste tenute da parte, ma non si usano: dopo le prime ore un'asta annullata da un altro giocatore non si distingue da una venduta.",
+                "At {lengths} they beat the reconstruction on auctions held out, but are not used: after the first hours an auction another player cancelled cannot be told from one sold.",
+                &[("lengths", &lengths(&not_used, lang))],
             ));
         }
         sentences.push(if ids.by_id() {
-            t(
-                &format!("Le tue aste nelle scansioni: abbinate per identificativo (lo stesso numero nel gioco e nella scansione su {} aste, nessuna contraria).", ids.matches),
-                &format!("Your auctions in the scans: matched by id (the same number in the game and in the scan on {} auctions, none against).", ids.matches),
-            )
+            trf(&settings, "Le tue aste nelle scansioni: abbinate per identificativo (lo stesso numero nel gioco e nella scansione su {matches} aste, nessuna contraria).", "Your auctions in the scans: matched by id (the same number in the game and in the scan on {matches} auctions, none against).", &[("matches", &ids.matches)])
         } else if ids.contradictions > 0 {
-            t(
-                &format!("Le tue aste nelle scansioni: abbinate per prezzo. {} tue aste avevano nella scansione un numero diverso da quello del gioco: l'abbinamento per identificativo resta spento.", ids.contradictions),
-                &format!("Your auctions in the scans: matched by price. {} of your auctions carried another number in the scan than in the game: matching by id stays off.", ids.contradictions),
-            )
+            trf(&settings, "Le tue aste nelle scansioni: abbinate per prezzo. {contradictions} tue aste avevano nella scansione un numero diverso da quello del gioco: l'abbinamento per identificativo resta spento.", "Your auctions in the scans: matched by price. {contradictions} of your auctions carried another number in the scan than in the game: matching by id stays off.", &[("contradictions", &ids.contradictions)])
         } else {
-            t(
-                &format!("Le tue aste nelle scansioni: abbinate per prezzo (oggetto, quantità, prezzo e ora). L'abbinamento per identificativo parte quando {ID_MATCHES_NEEDED} tue aste avranno lo stesso numero nel gioco e nella scansione: finora {}.", ids.matches),
-                &format!("Your auctions in the scans: matched by price (item, quantity, price and time). Matching by id starts once {ID_MATCHES_NEEDED} of your auctions carry the same number in the game and in the scan: {} so far.", ids.matches),
-            )
+            trf(&settings, "Le tue aste nelle scansioni: abbinate per prezzo (oggetto, quantità, prezzo e ora). L'abbinamento per identificativo parte quando {id_matches_needed} tue aste avranno lo stesso numero nel gioco e nella scansione: finora {matches}.", "Your auctions in the scans: matched by price (item, quantity, price and time). Matching by id starts once {id_matches_needed} of your auctions carry the same number in the game and in the scan: {matches} so far.", &[("id_matches_needed", &ID_MATCHES_NEEDED), ("matches", &ids.matches)])
         });
         if !early.is_empty() {
-            sentences.push(t(
-                &format!("Delle tue aste sparite prima del tempo, {cancelled} su {} le avevi annullate tu: «sparita prima» conta anche gli annulli. Per le aste degli altri non si può sapere.", early.len()),
-                &format!("Of your auctions gone before their time, you had cancelled {cancelled} of {}: \"gone early\" counts cancellations too. For other players' auctions it cannot be known.", early.len()),
-            ));
+            sentences.push(trf(&settings, "Delle tue aste sparite prima del tempo, {cancelled} su {early} le avevi annullate tu: «sparita prima» conta anche gli annulli. Per le aste degli altri non si può sapere.", "Of your auctions gone before their time, you had cancelled {cancelled} of {early}: \"gone early\" counts cancellations too. For other players' auctions it cannot be known.", &[("cancelled", &cancelled), ("early", &early.len())]));
         }
         if usable.is_some() && gate.horizons.iter().any(|h| h.cases >= GATE_MIN_CASES) {
             sentences.push(if gate.sale_hours {
@@ -672,7 +637,7 @@ impl Engine {
     /// confirms or corrects it.
     pub fn away_auctions(&self, now: Timestamp) -> Result<Vec<AwayAuction>> {
         let settings = self.settings()?;
-        let it = settings.language == "it";
+        let t = |a: &str, b: &str| tr(&settings, a, b);
         let db = self.db();
         let rows = db.own_scans(None, now - AWAY_DAYS * DAY - OWN_WINDOW)?;
         let characters = db.characters()?;
@@ -704,33 +669,23 @@ impl Engine {
                     (if agrees { "confirmed" } else { "corrected" }, Some(o.as_str().to_string()))
                 }
             };
-            let how_it = if matched == "id" { "abbinata per identificativo" } else { "abbinata per prezzo" };
-            let how_en = if matched == "id" { "matched by id" } else { "matched by price" };
+            let how = if matched == "id" { t("abbinata per identificativo", "matched by id") } else { t("abbinata per prezzo", "matched by price") };
             let (a, b) = (clock(after), clock(by));
-            let head = match (early, away, it) {
-                _ if withdrawn && it => format!("Sparita tra le {a} e le {b} UTC mentre una più economica restava in vendita, o rimessa più in basso: probabilmente annullata (dalle scansioni orarie, {how_it})."),
-                _ if withdrawn => format!("Gone between {a} and {b} UTC while a cheaper one stayed on sale, or posted again lower: probably cancelled (from the hourly scans, {how_en})."),
-                (true, true, true) => format!("Sparita tra le {a} e le {b} UTC mentre eri via: probabilmente venduta (dalle scansioni orarie, {how_it})."),
-                (true, true, false) => format!("Gone between {a} and {b} UTC while you were away: probably sold (from the hourly scans, {how_en})."),
-                (true, false, true) => format!("Sparita tra le {a} e le {b} UTC: comprata o annullata (dalle scansioni orarie, {how_it})."),
-                (true, false, false) => format!("Gone between {a} and {b} UTC: bought or cancelled (from the hourly scans, {how_en})."),
-                (false, _, true) => format!("Sparita nelle sue ultime ore, tra le {a} e le {b} UTC: probabilmente scaduta (dalle scansioni orarie, {how_it})."),
-                (false, _, false) => format!("Gone in its last hours, between {a} and {b} UTC: probably expired (from the hourly scans, {how_en})."),
+            let values: [(&str, &dyn std::fmt::Display); 3] = [("a", &a), ("b", &b), ("how", &how)];
+            let head = match (early, away) {
+                _ if withdrawn => trf(&settings, "Sparita tra le {a} e le {b} UTC mentre una più economica restava in vendita, o rimessa più in basso: probabilmente annullata (dalle scansioni orarie, {how}).", "Gone between {a} and {b} UTC while a cheaper one stayed on sale, or posted again lower: probably cancelled (from the hourly scans, {how}).", &values),
+                (true, true) => trf(&settings, "Sparita tra le {a} e le {b} UTC mentre eri via: probabilmente venduta (dalle scansioni orarie, {how}).", "Gone between {a} and {b} UTC while you were away: probably sold (from the hourly scans, {how}).", &values),
+                (true, false) => trf(&settings, "Sparita tra le {a} e le {b} UTC: comprata o annullata (dalle scansioni orarie, {how}).", "Gone between {a} and {b} UTC: bought or cancelled (from the hourly scans, {how}).", &values),
+                (false, _) => trf(&settings, "Sparita nelle sue ultime ore, tra le {a} e le {b} UTC: probabilmente scaduta (dalle scansioni orarie, {how}).", "Gone in its last hours, between {a} and {b} UTC: probably expired (from the hourly scans, {how}).", &values),
             };
-            let tail = match (state, r.outcome, it) {
-                ("confirmed", Some(Outcome::Sold), true) => " Confermata dal tuo registro: venduta.",
-                ("confirmed", Some(Outcome::Sold), false) => " Confirmed by your record: sold.",
-                ("confirmed", Some(Outcome::Cancelled), true) => " Confermata dal tuo registro: annullata.",
-                ("confirmed", Some(Outcome::Cancelled), false) => " Confirmed by your record: cancelled.",
-                ("confirmed", _, true) => " Confermata dal tuo registro: scaduta.",
-                ("confirmed", _, false) => " Confirmed by your record: expired.",
-                ("corrected", Some(Outcome::Cancelled), true) => " Corretta dal tuo registro: l'avevi annullata.",
-                ("corrected", Some(Outcome::Cancelled), false) => " Corrected by your record: you had cancelled it.",
-                ("corrected", Some(Outcome::Sold), true) => " Corretta dal tuo registro: venduta.",
-                ("corrected", Some(Outcome::Sold), false) => " Corrected by your record: sold.",
-                ("corrected", _, true) => " Corretta dal tuo registro: scaduta.",
-                ("corrected", _, false) => " Corrected by your record: expired.",
-                _ => "",
+            let tail = match (state, r.outcome) {
+                ("confirmed", Some(Outcome::Sold)) => t(" Confermata dal tuo registro: venduta.", " Confirmed by your record: sold."),
+                ("confirmed", Some(Outcome::Cancelled)) => t(" Confermata dal tuo registro: annullata.", " Confirmed by your record: cancelled."),
+                ("confirmed", _) => t(" Confermata dal tuo registro: scaduta.", " Confirmed by your record: expired."),
+                ("corrected", Some(Outcome::Cancelled)) => t(" Corretta dal tuo registro: l'avevi annullata.", " Corrected by your record: you had cancelled it."),
+                ("corrected", Some(Outcome::Sold)) => t(" Corretta dal tuo registro: venduta.", " Corrected by your record: sold."),
+                ("corrected", _) => t(" Corretta dal tuo registro: scaduta.", " Corrected by your record: expired."),
+                _ => String::new(),
             };
             out.push(AwayAuction {
                 character,

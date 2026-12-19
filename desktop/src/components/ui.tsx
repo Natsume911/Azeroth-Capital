@@ -16,7 +16,9 @@ export function MetricTile(p: { title: string; value: ComponentChildren; detail?
     <div class="card tile" style={p.onClick ? { cursor: "pointer" } : undefined} onClick={p.onClick} title={p.help ? undefined : p.title}>
       <div class="t-title">
         {Icon && <Icon size={12} />}
-        <span class="t-title-text">{p.title}</span>
+        <span class="t-title-text" title={p.help ? p.title : undefined}>
+          {p.title}
+        </span>
         {p.help && <HelpTip>{p.help}</HelpTip>}
       </div>
       <div class="t-value" style={p.tint ? { color: p.tint } : undefined}>

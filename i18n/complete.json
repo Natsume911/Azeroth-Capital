@@ -1,0 +1,6 @@
+{
+ "about": "The languages each surface ships complete: scripts/i18n.py --check fails when one of their catalogues misses a key or a translation's placeholders differ from its key's (docs/TRANSLATING.md).",
+ "addon": ["de", "es", "fr"],
+ "app": ["de", "es", "fr"],
+ "engine": ["de", "es", "fr"]
+}

@@ -546,7 +546,7 @@ struct MoneyField: View {
             .frame(width: 140)
             .onAppear { text = copper.map { Fmt.coins($0) } ?? "" }
             .onSubmit {
-                copper = text.trimmingCharacters(in: .whitespaces).isEmpty ? nil : parseMoney(text: text)
+                copper = text.trimmingCharacters(in: .whitespaces).isEmpty ? nil : Fmt.parseMoney(text)
                 onCommit?()
             }
             .help(L("Esempi: 250g, 12g 50s, 1,5g", "Examples: 250g, 12g 50s, 1.5g"))

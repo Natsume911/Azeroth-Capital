@@ -122,7 +122,7 @@ struct MarketView: View {
                     Text(L("Oro scambiato", "Turnover")).tag("turnover")
                     Text(L("Vendite al giorno", "Sold a day")).tag("velocity")
                     Text(L("Quantità", "Quantity")).tag("quantity")
-                    Text(L("Variazione", "Change")).tag("change")
+                    Text(Lc("price", "Variazione", "Change")).tag("change")
                     Text(L("Prezzo", "Price")).tag("price")
                     Text(L("Nome", "Name")).tag("name")
                 }
@@ -136,7 +136,7 @@ struct MarketView: View {
 
     private func footer(_ t: MarketTable) -> some View {
         HStack {
-            Text(L("\(Fmt.int(t.rows.count)) di \(Fmt.int(t.totalItems)) oggetti", "\(Fmt.int(t.rows.count)) of \(Fmt.int(t.totalItems)) items"))
+            Text(Lf("{rows} di {total_items} oggetti", "{rows} of {total_items} items", ["rows": "\(Fmt.int(t.rows.count))", "total_items": "\(Fmt.int(t.totalItems))"]))
             Spacer()
             Text(Fmt.date(t.takenAt))
         }
@@ -257,7 +257,7 @@ struct ItemDetailView: View {
             if let a = advice { return StockAdviceView.short(a) }
             if let l = d.liquidity {
                 let sold = Self.soldWords(d)
-                return L("Non ne hai. Liquidità \(Fmt.liquidity(l.grade)), venduti: \(sold).", "You hold none. Liquidity \(Fmt.liquidity(l.grade)), sold: \(sold).")
+                return Lf("Non ne hai. Liquidità {speed}, venduti: {sold}.", "You hold none. Liquidity {speed}, sold: {sold}.", ["speed": "\(Fmt.liquidity(l.grade))", "sold": "\(sold)"])
             }
             return nil
         }()
@@ -275,7 +275,7 @@ struct ItemDetailView: View {
                 if let head { Text(head).font(.acCallout.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
                 if let more, more != head { Text(more).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true) }
                 if let supply {
-                    Text(L("Tempo per vendere tutto quello in vendita, al ritmo di oggi: \(Fmt.days(supply))", "Time to sell everything on sale, at today's pace: \(Fmt.days(supply))"))
+                    Text(Lf("Tempo per vendere tutto quello in vendita, al ritmo di oggi: {supply}", "Time to sell everything on sale, at today's pace: {supply}", ["supply": "\(Fmt.days(supply))"]))
                         .font(.acCaption).foregroundStyle(Color.muted)
                         .help(Fmt.glossary("liquidita"))
                 }
@@ -294,12 +294,12 @@ struct ItemDetailView: View {
     private func resetNote(_ r: MarketResetInfo) -> some View {
         let selling = r.state == "selling"
         var facts = [
-            L("\(Fmt.int(r.units)) in vendita al nuovo prezzo", "\(Fmt.int(r.units)) on sale at the new price"),
-            L("visto dal \(Fmt.date(r.since))", "seen since \(Fmt.date(r.since))"),
+            Lf("{units} in vendita al nuovo prezzo", "{units} on sale at the new price", ["units": "\(Fmt.int(r.units))"]),
+            Lf("visto dal {since}", "seen since {since}", ["since": "\(Fmt.date(r.since))"]),
         ]
         if selling {
             let perDay = Fmt.int(Int64(r.perDay.rounded()))
-            facts.append(L("circa \(perDay) al giorno, al massimo \(Fmt.int(r.cap)) alla volta", "about \(perDay) a day, at most \(Fmt.int(r.cap)) at a time"))
+            facts.append(Lf("circa {per_day} al giorno, al massimo {cap} alla volta", "about {per_day} a day, at most {cap} at a time", ["per_day": "\(perDay)", "cap": "\(Fmt.int(r.cap))"]))
         } else {
             facts.append(L("nessun margine contato sul nuovo prezzo", "no margin counted on the new price"))
         }
@@ -337,8 +337,8 @@ struct ItemDetailView: View {
                     // Against the whole market: an item falling less than
                     // everything else is still lifted by the event.
                     let relative = e.marketChange.map { c - $0 }
-                    Text(L("Misurato qui dal \(since): ", "Measured here since \(since): ") + Fmt.percent(c)
-                         + (e.marketChange.map { L(" (mercato \(Fmt.percent($0)))", " (market \(Fmt.percent($0)))") } ?? "")
+                    Text(Lf("Misurato qui dal {since}: ", "Measured here since {since}: ", ["since": "\(since)"]) + Fmt.percent(c)
+                         + (e.marketChange.map { Lf(" (mercato {market_change})", " (market {market_change})", ["market_change": "\(Fmt.percent($0))"]) } ?? "")
                          + ((i.expect == "up") == ((relative ?? c) >= 0) ? "" : L(" · finora il contrario", " · the opposite so far")))
                         .font(.acCaption.monospacedDigit()).foregroundStyle(Color.muted)
                 }
@@ -554,8 +554,7 @@ struct ItemDetailView: View {
                 Text(L("Pochi punti in questo periodo.", "Few points in this period."))
                     .font(.acCaption).foregroundStyle(Color.muted)
             } else if let first = firstSeen, first.timeIntervalSince(start) > 86_400 {
-                Text(L("Storico disponibile dal \(first.formatted(date: .abbreviated, time: .omitted)).",
-                       "History available since \(first.formatted(date: .abbreviated, time: .omitted))."))
+                Text(Lf("Storico disponibile dal {first}.", "History available since {first}.", ["first": "\(first.formatted(date: .abbreviated, time: .omitted))"]))
                     .font(.acCaption).foregroundStyle(Color.muted)
             } else if scale.clipped {
                 Text(L("Picchi isolati fuori scala: un singolo giorno anomalo non schiaccia il grafico.", "Isolated spikes off the scale: one odd day does not flatten the chart."))
@@ -580,7 +579,7 @@ struct ItemDetailView: View {
             }
             .stroke(Self.pathColor, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             .frame(width: 18, height: 2)
-            Text(p.label).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.tail)
+            Text(p.label).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.tail).help(p.label)
             if !p.note.isEmpty { HelpTip(p.note, label: p.label) }
             Spacer(minLength: 0)
         }
@@ -603,7 +602,7 @@ struct ItemDetailView: View {
     static func pathPointText(_ p: PathPointInfo) -> String {
         let day = Fmt.day(p.at)
         let value = Fmt.compactCoins(p.value)
-        return L("\(day): circa \(value)", "\(day): about \(value)")
+        return Lf("{at}: circa {value}", "{at}: about {value}", ["at": "\(day)", "value": "\(value)"])
     }
 
     static func modelName(_ label: String) -> String {
@@ -627,22 +626,21 @@ struct ItemDetailView: View {
         var s: String
         switch f.model {
         case "Naive", "Exponential smoothing":
-            s = L("Nessuna tendenza ha retto sui dati passati: la previsione migliore è che il prezzo resti intorno a \(Fmt.coins(end)). La fascia dice quanto può muoversi.",
-                  "No trend held up on the past data: the best forecast is that the price stays around \(Fmt.coins(end)). The band says how far it may move.")
+            s = Lf("Nessuna tendenza ha retto sui dati passati: la previsione migliore è che il prezzo resti intorno a {end}. La fascia dice quanto può muoversi.", "No trend held up on the past data: the best forecast is that the price stays around {end}. The band says how far it may move.", ["end": "\(Fmt.coins(end))"])
         case "Recent trend (drift)":
-            s = L("Segue la tendenza delle ultime due settimane, che sui dati passati ha previsto meglio di un prezzo fermo: \(Fmt.percent(f.expectedChangePct)) a fine periodo.",
-                  "It follows the trend of the last two weeks, which forecast better than a still price on the past data: \(Fmt.percent(f.expectedChangePct)) by the end of the period.")
+            s = Lf("Segue la tendenza delle ultime due settimane, che sui dati passati ha previsto meglio di un prezzo fermo: {expected_change_pct} a fine periodo.", "It follows the trend of the last two weeks, which forecast better than a still price on the past data: {expected_change_pct} by the end of the period.", ["expected_change_pct": "\(Fmt.percent(f.expectedChangePct))"])
         case "Damped trend (Holt)":
-            s = L("Una tendenza che rallenta: \(Fmt.percent(f.expectedChangePct)) a fine periodo.", "A trend that slows down: \(Fmt.percent(f.expectedChangePct)) by the end of the period.")
+            s = Lf("Una tendenza che rallenta: {expected_change_pct} a fine periodo.", "A trend that slows down: {expected_change_pct} by the end of the period.", ["expected_change_pct": "\(Fmt.percent(f.expectedChangePct))"])
         case "Back toward the week's median":
-            s = L("Il prezzo tende a tornare verso quello della sua ultima settimana, che sui dati passati ha previsto meglio di un prezzo fermo: circa \(Fmt.coins(end)) a fine periodo. Un prezzo sceso sotto la settimana resta così il primo giorno.",
-                  "The price tends to go back toward its last week's, which forecast better than a still price on the past data: about \(Fmt.coins(end)) by the end of the period. A price that fell below its week stays there the first day.")
+            s = Lf("Il prezzo tende a tornare verso quello della sua ultima settimana, che sui dati passati ha previsto meglio di un prezzo fermo: circa {end} a fine periodo. Un prezzo sceso sotto la settimana resta così il primo giorno.", "The price tends to go back toward its last week's, which forecast better than a still price on the past data: about {end} by the end of the period. A price that fell below its week stays there the first day.", ["end": "\(Fmt.coins(end))"])
         default:
             s = L("Un ritmo che si ripete (ore della sera, giorni di reset): la linea lo segue.", "A rhythm that repeats (evening hours, reset days): the line follows it.")
         }
         if let e = event, let last = f.points.last?.at, e.startsAt > lastSeen, e.startsAt <= last {
-            s += " " + L("Il modello guarda solo i prezzi: non sa che \(e.title.lowercased()) cade in questo periodo.",
-                         "The model only sees prices: it does not know that \(e.title) falls in this period.")
+            // Italian writes the event's name in lower case inside a sentence.
+            s += " " + Lf("Il modello guarda solo i prezzi: non sa che {event} cade in questo periodo.",
+                          "The model only sees prices: it does not know that {event} falls in this period.",
+                          ["event": L(e.title.lowercased(), e.title)])
         }
         return s
     }
@@ -810,12 +808,12 @@ struct ItemDetailView: View {
         guard let perHour, perHour.isFinite else { return L("Vendite non note.", "Sales not known.") }
         if perHour >= 1 {
             let n = Fmt.int(Int64(perHour.rounded()))
-            return L("Se ne vendono circa \(n) l'ora.", "About \(n) sell an hour.")
+            return Lf("Se ne vendono circa {per_hour} l'ora.", "About {per_hour} sell an hour.", ["per_hour": "\(n)"])
         }
         let day = perHour * 24
         if day >= 1.5 {
             let n = Fmt.int(Int64(day.rounded()))
-            return L("Se ne vendono circa \(n) al giorno.", "About \(n) sell a day.")
+            return Lf("Se ne vendono circa {day} al giorno.", "About {day} sell a day.", ["day": "\(n)"])
         }
         if day >= 0.5 { return L("Se ne vende circa una al giorno.", "About one sells a day.") }
         return L("Se ne vende meno di una al giorno.", "Fewer than one sells a day.")
@@ -839,13 +837,13 @@ struct ItemDetailView: View {
         }
         if let lot = l.lot, let hours = l.lotHours {
             let time = Fmt.aboutHours(hours)
-            parts.append(L("\(Fmt.int(lot)) unità: \(time).", "\(Fmt.int(lot)) \(lot == 1 ? "unit" : "units"): \(time)."))
+            let values = ["n": Fmt.int(lot), "hours": time]
+            parts.append(Lang.isOne(Int(lot)) ? Lf("{n} unità: {hours}.", "{n} unit: {hours}.", values) : Lf("{n} unità: {hours}.", "{n} units: {hours}.", values))
         }
         if let a = l.sell {
             parts.append(a.reason == "not_worth"
                 ? L("Non conviene venderla all'asta.", "Not worth selling at auction.")
-                : L("Durata consigliata: \(a.durationHours) h, vende prima che scada \(a.pFirstTenths) volte su 10.",
-                    "Suggested length: \(a.durationHours) h, sells before it expires \(a.pFirstTenths) times in 10."))
+                : Lf("Durata consigliata: {duration_hours} h, vende prima che scada {p_first_tenths} volte su 10.", "Suggested length: {duration_hours} h, sells before it expires {p_first_tenths} times in 10.", ["duration_hours": "\(a.durationHours)", "p_first_tenths": "\(a.pFirstTenths)"]))
         }
         return parts.joined(separator: " ")
     }
@@ -858,7 +856,7 @@ struct ItemDetailView: View {
         var t = Text(verbatim: "")
         if let rate = q.saleRate {
             let tenths = rate.isFinite ? Int((rate * 10).rounded()) : 0
-            t = t + Text(L("Nella regione si vende circa \(tenths) inserzioni su 10", "In the region about \(tenths) listings in 10 sell"))
+            t = t + Text(Lf("Nella regione si vende circa {tenths} inserzioni su 10", "In the region about {tenths} listings in 10 sell", ["tenths": "\(tenths)"]))
         }
         if let paid = q.avgSale {
             t = t + Text(q.saleRate != nil ? L("; pagato in media ", "; paid on average ") : L("Nella regione pagato in media ", "In the region paid on average "))
@@ -882,10 +880,10 @@ struct ItemDetailView: View {
     static func liquiditySources(_ l: LiquidityInfo) -> String {
         var parts = [
             !l.salesText.isEmpty ? l.salesText : (l.salesSource == "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house")),
-            l.frontHours > 0 ? L("in testa: dalle ultime \(Fmt.int(l.frontHours)) ore", "at the front: from the last \(Fmt.int(l.frontHours)) hours") : L("in testa: stima iniziale", "at the front: first estimate"),
+            l.frontHours > 0 ? Lf("in testa: dalle ultime {front_hours} ore", "at the front: from the last {front_hours} hours", ["front_hours": "\(Fmt.int(l.frontHours))"]) : L("in testa: stima iniziale", "at the front: first estimate"),
         ]
         if let a = l.sell, a.tunedOn > 0 {
-            parts.append(L("tarato su \(Fmt.int(a.tunedOn)) tue aste", "tuned on \(Fmt.int(a.tunedOn)) of your auctions"))
+            parts.append(Lf("tarato su {tuned_on} tue aste", "tuned on {tuned_on} of your auctions", ["tuned_on": "\(Fmt.int(a.tunedOn))"]))
         }
         if let a = l.sell, !a.oddsText.isEmpty {
             parts.append(a.oddsText)
@@ -904,19 +902,19 @@ struct ItemDetailView: View {
         if let a = l.sell {
             if a.netPerUnit.count == 3 {
                 let n2 = Fmt.coins(a.netPerUnit[0]), n8 = Fmt.coins(a.netPerUnit[1]), n24 = Fmt.coins(a.netPerUnit[2])
-                out.append(L("Netto per unità, depositi persi contati: 2 h \(n2) · 8 h \(n8) · 24 h \(n24).", "Net per unit, deposits lost counted: 2 h \(n2) · 8 h \(n8) · 24 h \(n24)."))
+                out.append(Lf("Netto per unità, depositi persi contati: 2 h {n2} · 8 h {n8} · 24 h {n24}.", "Net per unit, deposits lost counted: 2 h {n2} · 8 h {n8} · 24 h {n24}.", ["n2": "\(n2)", "n8": "\(n8)", "n24": "\(n24)"]))
             }
             if a.reason == "tie_longer" {
                 out.append(L("Le durate rendono quasi lo stesso (entro il 2%): l'app sceglie la più lunga.", "The lengths net almost the same (within 2%): the app picks the longer one."))
             }
-            let times = a.sessions == 1 ? L("una volta al giorno", "once a day") : L("\(a.sessions) volte al giorno", "\(a.sessions) times a day")
+            let times = a.sessions == 1 ? L("una volta al giorno", "once a day") : Lf("{sessions} volte al giorno", "{sessions} times a day", ["sessions": "\(a.sessions)"])
             let from: String
             switch a.sessionsSource {
             case "measured": from = L("misurato dall'addon", "measured by the addon")
             case "setting": from = L("scelto in Impostazioni", "chosen in Settings")
             default: from = L("predefinito, finché l'addon non ha misurato una settimana di gioco", "the default, until the addon has measured a week of play")
             }
-            out.append(L("La durata conta che tu apra la casa d'aste \(times) (\(from)).", "The length counts on you opening the auction house \(times) (\(from))."))
+            out.append(Lf("La durata conta che tu apra la casa d'aste {times} ({from}).", "The length counts on you opening the auction house {times} ({from}).", ["times": "\(times)", "from": "\(from)"]))
         }
         switch l.undercutSource {
         case "hours": out.append(L("Chi va sotto il minimo: dai prezzi orari salvati dall'app.", "Undercuts: from the hourly prices the app saved."))
@@ -1007,7 +1005,7 @@ struct ItemDetailView: View {
     private func disenchantVerdict(_ d: DisenchantInfo) -> String {
         switch d.best {
         case "disenchant":
-            return d.skill > 1 ? L("Disincantalo (serve Incantamento \(d.skill)).", "Disenchant it (it needs Enchanting \(d.skill)).") : L("Disincantalo.", "Disenchant it.")
+            return d.skill > 1 ? Lf("Disincantalo (serve Incantamento {skill}).", "Disenchant it (it needs Enchanting {skill}).", ["skill": "\(d.skill)"]) : L("Disincantalo.", "Disenchant it.")
         case "merchant": return L("Vendilo al mercante.", "Sell it to a merchant.")
         case "auction": return L("Mettilo all'asta.", "Put it up for auction.")
         case "tie": return L("Due strade rendono uguale: nessuna scelta.", "Two ways pay the same: no pick.")
@@ -1026,11 +1024,11 @@ struct ItemDetailView: View {
     /// 76s (it counts instead of the estimate)".
     private func observedLine(_ d: DisenchantInfo) -> String {
         let n = d.observedCount ?? 0
-        let avg = d.observedValue.map { L(", in media \(Fmt.coins($0))", ", on average \(Fmt.coins($0))") } ?? L(", a un risultato manca un prezzo", ", a result has no price")
+        let avg = d.observedValue.map { Lf(", in media {observed_value}", ", on average {observed_value}", ["observed_value": "\(Fmt.coins($0))"]) } ?? L(", a un risultato manca un prezzo", ", a result has no price")
         let counts = n >= 20 && d.observedValue != nil
             ? L(" (conta al posto della stima)", " (it counts instead of the estimate)")
             : L(" (la media conta da 20)", " (the average counts from 20)")
-        return L("I tuoi disincanti di questa fascia: \(n)", "Your disenchants of this band: \(n)") + avg + counts
+        return Lf("I tuoi disincanti di questa fascia: {n}", "Your disenchants of this band: {n}", ["n": "\(n)"]) + avg + counts
     }
 
     /// Disenchant it, sell it to a merchant or at auction, as the addon's

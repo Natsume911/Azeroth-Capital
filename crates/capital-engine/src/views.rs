@@ -317,7 +317,7 @@ impl Engine {
         let mv = crate::hotfix::since_level(&regimes, item_id, now, &all);
         let price_level = regimes
             .recent(item_id, now, 14 * DAY)
-            .map(|c| capital_core::hotfix::note_text(if settings.language == "en" { "en" } else { "it" }, c));
+            .map(|c| hotfix_note(&settings, c));
         let book = book_for(&db, &settings, market)?;
         let quote = book.as_ref().and_then(|(_, b)| b.quote(item_id).cloned());
         let recipes = merged_recipes(&db)?;
@@ -507,4 +507,20 @@ fn item_sales_week(db: &capital_store::Store, market: &MarketKey, item_id: u32, 
     let units = db.item_sales_by_day(market, item_id, since)?;
     let days: Vec<(f64, u64, u32)> = scanned.iter().map(|(d, secs)| (*secs as f64 / DAY as f64, units.get(d).copied().unwrap_or(0), 0)).collect();
     Ok(capital_core::velocity::daily_sales(&days))
+}
+
+/// What the player reads beside the item's usual price: "New price level
+/// since 17 Dec (hotfix: twice the herbs per node)". Italian is the core's
+/// own sentence (`dall'8`: the article elides); another language reads the
+/// note's English unless its catalogue has it.
+fn hotfix_note(settings: &crate::Settings, c: &capital_core::hotfix::Change) -> String {
+    let lang = settings.language.as_str();
+    let (m, d) = crate::reset_stock::month_day(c.day);
+    let date = crate::i18n::text_with(lang, "{day} {month}", "{day} {month}", &[("day", &d), ("month", &crate::reset_stock::month_short(m, lang))]);
+    crate::i18n::trf(
+        settings,
+        &capital_core::hotfix::note_text("it", c),
+        "New price level since {date} (hotfix: {note})",
+        &[("date", &date), ("note", &crate::analysis::tr(settings, &c.note.it, &c.note.en))],
+    )
 }

@@ -7,7 +7,7 @@
 import { useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Badge, History, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
@@ -208,10 +208,10 @@ function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
       sort: byNum((d) => d.skill),
       render: (d) =>
         skill !== null && skill >= d.skill ? (
-          <span title={L(`Serve Incantamento ${d.skill}: un tuo personaggio ce l'ha.`, `Needs Enchanting ${d.skill}: one of your characters has it.`)}>{Fmt.int(d.skill)}</span>
+          <span title={Lf("Serve Incantamento {skill}: un tuo personaggio ce l'ha.", "Needs Enchanting {skill}: one of your characters has it.", { skill: d.skill })}>{Fmt.int(d.skill)}</span>
         ) : (
           <span class="caution" title={L("Nessun tuo personaggio arriva a questo livello di Incantamento.", "None of your characters reaches this Enchanting skill.")}>
-            {L(`serve ${d.skill}`, `needs ${d.skill}`)}
+            {Lf("serve {skill}", "needs {skill}", { skill: d.skill })}
           </span>
         ),
     },
@@ -256,10 +256,7 @@ function flipColumns(scale: RangeScale | null, simple: boolean): Column<Flip>[] 
         <span
           title={
             f.quantity_estimated
-              ? L(
-                  `Dal riepilogo dei prezzi è certa solo l'asta al prezzo minimo: in gioco il prezzo massimo ne compra fino a ${f.max_quantity}.`,
-                  `The price summary vouches only for the listing at the lowest price: in game the price ceiling buys up to ${f.max_quantity}.`,
-                )
+              ? Lf("Dal riepilogo dei prezzi è certa solo l'asta al prezzo minimo: in gioco il prezzo massimo ne compra fino a {max_quantity}.", "The price summary vouches only for the listing at the lowest price: in game the price ceiling buys up to {max_quantity}.", { max_quantity: f.max_quantity })
               : L("Unità contate sulle inserzioni sotto il prezzo massimo.", "Units counted on the listings under the price ceiling.")
           }
         >

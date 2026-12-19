@@ -9,13 +9,15 @@ use capital_core::character::Location;
 use capital_core::liquidity::{liquidity, queue_status, Liquidity, OwnAuction, QueueState, QueueStatus};
 use capital_core::market::{House, MarketKey};
 use capital_core::auctions::PriceQuote;
-use capital_core::money::{format_money, Copper};
+use capital_core::money::Copper;
 use capital_core::pricing::PriceBook;
 use capital_core::{ItemId, Timestamp};
 
 use crate::addon_data::Notice;
 use crate::analysis::{book_for, tr, Alert, AlertKind};
 use crate::{Engine, Result};
+use crate::settings::Settings;
+use crate::i18n::trf;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OwnAuctionView {
@@ -87,24 +89,14 @@ fn gone_at(q: Option<&PriceQuote>, price: Copper, ours: u64) -> Option<u64> {
     (q.min_buyout > price).then_some(ours)
 }
 
-/// "circa 3 ore", "1 ora", "2 giorni".
-fn hours_it(h: f64) -> String {
+/// "3 ore", "un'ora", "2 giorni".
+fn hours_words(settings: &Settings, h: f64) -> String {
     if h >= 48.0 {
-        format!("{:.0} giorni", h / 24.0)
+        trf(settings, "{n} giorni", "{n} days", &[("n", &format!("{:.0}", h / 24.0))])
     } else if h.round() <= 1.0 {
-        "un'ora".to_string()
+        tr(settings, "un'ora", "an hour")
     } else {
-        format!("{:.0} ore", h)
-    }
-}
-
-fn hours_en(h: f64) -> String {
-    if h >= 48.0 {
-        format!("{:.0} days", h / 24.0)
-    } else if h.round() <= 1.0 {
-        "an hour".to_string()
-    } else {
-        format!("{:.0} hours", h)
+        trf(settings, "{n} ore", "{n} hours", &[("n", &format!("{h:.0}"))])
     }
 }
 
@@ -112,27 +104,22 @@ fn hours_en(h: f64) -> String {
 /// costs a deposit and a trip for a few coppers.
 const ALERT_MIN_VALUE: i64 = 2_000;
 
-/// Why an undercut auction is not worth cancelling and reposting, in
-/// Italian and English: worth too little in all, or the repost would go
-/// below three quarters of the market value (the addon's floor). `None`:
-/// worth reposting.
-fn hold_reason(a: &OwnAuctionView) -> Option<(String, String)> {
+/// Why an undercut auction is not worth cancelling and reposting: worth
+/// too little in all, or the repost would go below three quarters of the
+/// market value (the addon's floor). `None`: worth reposting.
+fn hold_reason(settings: &Settings, a: &OwnAuctionView) -> Option<String> {
+    let money = |c: Copper| crate::i18n::money(&settings.language, c);
     let value = a.unit_price.saturating_mul(a.quantity as i64);
     if value < ALERT_MIN_VALUE {
-        let v = format_money(value);
-        return Some((
-            format!("vale {v} in tutto, ripubblicarla costa più di quanto rende"),
-            format!("it is worth {v} in all, reposting costs more than it brings"),
-        ));
+        return Some(trf(settings, "vale {value} in tutto, ripubblicarla costa più di quanto rende", "it is worth {value} in all, reposting costs more than it brings", &[("value", &money(value))]));
     }
     match (a.status.suggested_price, a.market_value) {
-        (Some(repost), Some(mv)) if mv > 0 && (repost as f64) < mv as f64 * 0.75 => {
-            let (below, usual) = (format_money(a.status.market_min.unwrap_or(repost)), format_money(mv));
-            Some((
-                format!("chi è sotto vende a {below} contro un solito di {usual}: meglio aspettare che quei pezzi si vendano"),
-                format!("the cheaper ones ask {below} against a usual {usual}: better wait for them to sell"),
-            ))
-        }
+        (Some(repost), Some(mv)) if mv > 0 && (repost as f64) < mv as f64 * 0.75 => Some(trf(
+            settings,
+            "chi è sotto vende a {below} contro un solito di {usual}: meglio aspettare che quei pezzi si vendano",
+            "the cheaper ones ask {below} against a usual {usual}: better wait for them to sell",
+            &[("below", &money(a.status.market_min.unwrap_or(repost))), ("usual", &money(mv))],
+        )),
         _ => None,
     }
 }
@@ -319,13 +306,14 @@ impl Engine {
                 // Undercut, but not worth chasing: said too, with the
                 // reason, so the count matches what the auction house
                 // shows; never pushed (severity 1).
-                if let Some((why_it, why_en)) = hold_reason(&a) {
-                    let price = format_money(a.unit_price);
+                let money = |c: Copper| crate::i18n::money(&settings.language, c);
+                if let Some(why) = hold_reason(&settings, &a) {
+                    let price = money(a.unit_price);
                     return Alert {
                         kind: AlertKind::Undercut,
                         item_id: Some(a.item_id),
-                        title: tr(&settings, &format!("Sotto di te, ma lasciala: {}", a.name), &format!("Undercut, but leave it: {}", a.name)),
-                        detail: tr(&settings, &format!("{} a {price}: {why_it}.", a.character), &format!("{} at {price}: {why_en}.", a.character)),
+                        title: trf(&settings, "Sotto di te, ma lasciala: {name}", "Undercut, but leave it: {name}", &[("name", &a.name)]),
+                        detail: trf(&settings, "{character} a {price}: {why}.", "{character} at {price}: {why}.", &[("character", &a.character), ("price", &price), ("why", &why)]),
                         price: Some(a.unit_price),
                         reference: a.status.market_min,
                         severity: 1,
@@ -333,45 +321,32 @@ impl Engine {
                 }
                 // Only what is known: without the order book the units ahead
                 // and the chance to sell are left out, not shown as "?".
-                let mut facts_it = Vec::new();
-                let mut facts_en = Vec::new();
+                let mut facts = Vec::new();
                 // In words and hours, never a percentage: how many units
                 // are ahead and how long they take, and how often it sells
                 // before it expires, in tenths.
                 if let Some(u) = a.status.units_ahead {
                     match a.status.days_to_reach.map(|d| d * 24.0).filter(|h| h.is_finite()) {
-                        Some(h) if h >= 0.5 => {
-                            facts_it.push(format!("{u} unità più economiche davanti, circa {} prima che tocchi a lei", hours_it(h)));
-                            facts_en.push(format!("{u} cheaper units ahead, about {} before its turn", hours_en(h)));
-                        }
-                        _ => {
-                            facts_it.push(format!("{u} unità più economiche davanti"));
-                            facts_en.push(format!("{u} cheaper units ahead"));
-                        }
+                        Some(h) if h >= 0.5 => facts.push(trf(&settings, "{u} unità più economiche davanti, circa {time} prima che tocchi a lei", "{u} cheaper units ahead, about {time} before its turn", &[("u", &u), ("time", &hours_words(&settings, h))])),
+                        _ => facts.push(trf(&settings, "{u} unità più economiche davanti", "{u} cheaper units ahead", &[("u", &u)])),
                     }
                 }
                 if let Some(p) = a.status.sell_probability {
                     let tenths = (p * 10.0).round() as u32;
                     if tenths == 0 {
-                        facts_it.push("prima che scada non vende quasi mai".to_string());
-                        facts_en.push("it hardly ever sells before it expires".to_string());
+                        facts.push(tr(&settings, "prima che scada non vende quasi mai", "it hardly ever sells before it expires"));
                     } else {
-                        facts_it.push(format!("vende prima che scada {tenths} volte su 10"));
-                        facts_en.push(format!("it sells before it expires {tenths} times in 10"));
+                        facts.push(trf(&settings, "vende prima che scada {tenths} volte su 10", "it sells before it expires {tenths} times in 10", &[("tenths", &tenths)]));
                     }
                 }
-                let repost = a.status.suggested_price.map(format_money).unwrap_or_default();
-                let (head_it, head_en) = (format!("{} a {}", a.character, format_money(a.unit_price)), format!("{} at {}", a.character, format_money(a.unit_price)));
-                let join = |head: String, facts: &[String], tail: String| if facts.is_empty() { format!("{head}. {tail}") } else { format!("{head}: {}. {tail}", facts.join(", ")) };
+                let repost = a.status.suggested_price.map(money).unwrap_or_default();
+                let head = trf(&settings, "{character} a {price}", "{character} at {price}", &[("character", &a.character), ("price", &money(a.unit_price))]);
+                let tail = trf(&settings, "Ripubblica a {price}.", "Repost at {price}.", &[("price", &repost)]);
                 Alert {
                     kind: AlertKind::Undercut,
                     item_id: Some(a.item_id),
-                    title: tr(&settings, &format!("Asta superata: {}", a.name), &format!("Auction undercut: {}", a.name)),
-                    detail: tr(
-                        &settings,
-                        &join(head_it, &facts_it, format!("Ripubblica a {repost}.")),
-                        &join(head_en, &facts_en, format!("Repost at {repost}.")),
-                    ),
+                    title: trf(&settings, "Asta superata: {name}", "Auction undercut: {name}", &[("name", &a.name)]),
+                    detail: if facts.is_empty() { format!("{head}. {tail}") } else { format!("{head}: {}. {tail}", facts.join(", ")) },
                     price: Some(a.unit_price),
                     reference: a.status.market_min,
                     severity: 2,
@@ -389,32 +364,30 @@ impl Engine {
         Ok(sold
             .into_iter()
             .map(|a| {
-                let (n, net) = (a.sold_units.unwrap_or(0), format_money(a.sold_net.unwrap_or(0)));
-                let price = format_money(a.unit_price);
+                let money = |c: Copper| crate::i18n::money(&settings.language, c);
+                let (n, net) = (a.sold_units.unwrap_or(0), money(a.sold_net.unwrap_or(0)));
+                let price = money(a.unit_price);
                 let (title, detail) = if a.sold_known {
                     (
-                        tr(&settings, &format!("Venduta: {}", a.name), &format!("Sold: {}", a.name)),
-                        tr(&settings, &format!("{}: {n} a {price} venduti. {net} netti alla posta.", a.character), &format!("{}: {n} at {price} sold. {net} net in the mail.", a.character)),
+                        trf(&settings, "Venduta: {name}", "Sold: {name}", &[("name", &a.name)]),
+                        trf(&settings, "{character}: {n} a {price} venduti. {net} netti alla posta.", "{character}: {n} at {price} sold. {net} net in the mail.", &[("character", &a.character), ("n", &n), ("price", &price), ("net", &net)]),
                     )
                 } else if let (Some(after), Some(by)) = (a.gone_after, a.gone_by) {
                     let clock = |t: Timestamp| format!("{:02}:{:02}", t.rem_euclid(capital_core::DAY) / 3_600, t.rem_euclid(3_600) / 60);
-                    let (how_it, how_en) = if a.gone_match.as_deref() == Some("id") { ("abbinata per identificativo", "matched by id") } else { ("abbinata per prezzo", "matched by price") };
+                    let how = if a.gone_match.as_deref() == Some("id") { tr(&settings, "abbinata per identificativo", "matched by id") } else { tr(&settings, "abbinata per prezzo", "matched by price") };
                     (
-                        tr(&settings, &format!("Probabilmente venduta: {}", a.name), &format!("Probably sold: {}", a.name)),
-                        tr(
+                        trf(&settings, "Probabilmente venduta: {name}", "Probably sold: {name}", &[("name", &a.name)]),
+                        trf(
                             &settings,
-                            &format!("{}: {n} a {price} spariti dalla casa d'aste tra le {} e le {} UTC (scansioni orarie, {how_it}). Circa {net} netti alla posta, finché non arriva la fattura.", a.character, clock(after), clock(by)),
-                            &format!("{}: {n} at {price} gone from the auction house between {} and {} UTC (hourly scans, {how_en}). About {net} net in the mail, until the invoice arrives.", a.character, clock(after), clock(by)),
+                            "{character}: {n} a {price} spariti dalla casa d'aste tra le {after} e le {by} UTC (scansioni orarie, {how}). Circa {net} netti alla posta, finché non arriva la fattura.",
+                            "{character}: {n} at {price} gone from the auction house between {after} and {by} UTC (hourly scans, {how}). About {net} net in the mail, until the invoice arrives.",
+                            &[("character", &a.character), ("n", &n), ("price", &price), ("after", &clock(after)), ("by", &clock(by)), ("how", &how), ("net", &net)],
                         ),
                     )
                 } else {
                     (
-                        tr(&settings, &format!("Probabilmente venduta: {}", a.name), &format!("Probably sold: {}", a.name)),
-                        tr(
-                            &settings,
-                            &format!("{}: {n} a {price} non sono più in vendita. Circa {net} netti alla posta (stima, finché non arriva la fattura).", a.character),
-                            &format!("{}: {n} at {price} are no longer on sale. About {net} net in the mail (an estimate, until the invoice arrives).", a.character),
-                        ),
+                        trf(&settings, "Probabilmente venduta: {name}", "Probably sold: {name}", &[("name", &a.name)]),
+                        trf(&settings, "{character}: {n} a {price} non sono più in vendita. Circa {net} netti alla posta (stima, finché non arriva la fattura).", "{character}: {n} at {price} are no longer on sale. About {net} net in the mail (an estimate, until the invoice arrives).", &[("character", &a.character), ("n", &n), ("price", &price), ("net", &net)]),
                     )
                 };
                 Alert {
@@ -438,24 +411,25 @@ impl Engine {
         if sold.is_empty() {
             return Ok(None);
         }
-        let net = format_money(sold.iter().map(|a| a.sold_net.unwrap_or(0)).sum());
+        let net = crate::i18n::money(&settings.language, sold.iter().map(|a| a.sold_net.unwrap_or(0)).sum());
         let n = sold.len();
         let first = sold.iter().max_by_key(|a| a.sold_net.unwrap_or(0)).map(|a| a.item_id);
         let scanned = sold.iter().filter(|a| a.gone_by.is_some()).count();
-        let (from_it, from_en) = if scanned == n {
-            ("dalle scansioni orarie della casa", "from the hourly scans of the house")
+        let from = if scanned == n {
+            tr(&settings, "dalle scansioni orarie della casa", "from the hourly scans of the house")
         } else if scanned > 0 {
-            ("dalle scansioni orarie e dai prezzi dell'ultima ora", "from the hourly scans and the latest prices")
+            tr(&settings, "dalle scansioni orarie e dai prezzi dell'ultima ora", "from the hourly scans and the latest prices")
         } else {
-            ("stima dai prezzi dell'ultima ora", "an estimate from the latest prices")
+            tr(&settings, "stima dai prezzi dell'ultima ora", "an estimate from the latest prices")
         };
         Ok(Some(Notice {
             kind: "sold".into(),
             item_id: first,
-            text: tr(
+            text: trf(
                 &settings,
-                &format!("Mentre eri via: {n} aste probabilmente vendute, circa {net} netti da ritirare alla posta ({from_it})."),
-                &format!("While you were away: {n} auctions probably sold, about {net} net to collect from the mail ({from_en})."),
+                "Mentre eri via: {n} aste probabilmente vendute, circa {net} netti da ritirare alla posta ({from}).",
+                "While you were away: {n} auctions probably sold, about {net} net to collect from the mail ({from}).",
+                &[("n", &n), ("net", &net), ("from", &from)],
             ),
         }))
     }
@@ -526,16 +500,17 @@ mod tests {
         let mut small = views[0].clone();
         small.unit_price = 15;
         small.quantity = 14;
-        let (it, en) = hold_reason(&small).expect("worth too little");
+        let (it_s, en_s) = (Settings { language: "it".into(), ..Default::default() }, Settings { language: "en".into(), ..Default::default() });
+        let (it, en) = (hold_reason(&it_s, &small).expect("worth too little"), hold_reason(&en_s, &small).expect("worth too little"));
         assert!(it.contains("vale 2s 10c in tutto") && en.contains("worth 2s 10c in all"), "{it} / {en}");
         let mut dumped = views[0].clone();
         dumped.status.suggested_price = Some(699);
         dumped.status.market_min = Some(700);
         dumped.market_value = Some(1_000);
-        let (it, _) = hold_reason(&dumped).expect("below three quarters of the usual");
+        let it = hold_reason(&it_s, &dumped).expect("below three quarters of the usual");
         assert!(it.contains("7s") && it.contains("10s") && it.contains("aspettare"), "{it}");
         dumped.status.suggested_price = Some(800);
-        assert!(hold_reason(&dumped).is_none(), "worth reposting");
+        assert!(hold_reason(&it_s, &dumped).is_none(), "worth reposting");
         let mut c = e.characters().unwrap().remove(0);
         c.holdings.push(Holding {
             item_id: 900_004,

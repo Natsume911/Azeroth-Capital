@@ -41,6 +41,7 @@ use capital_savedvars::export::{RaidNight, RAID_NIGHTS};
 use crate::analysis::{book_for, coins, known_in_market, merged_recipes, tr};
 use crate::events::value_at;
 use crate::{Engine, Result, Settings};
+use crate::i18n::trf;
 
 /// Setting: the raid nights kept, by character id (JSON).
 pub(crate) const NIGHTS_KEY: &str = "raid.nights";
@@ -177,7 +178,7 @@ fn units_words(settings: &Settings, u: f64) -> String {
     if (u - u.round()).abs() < 1e-9 {
         format!("{}", u.round() as i64)
     } else {
-        tr(settings, &format!("{u:.1}").replace('.', ","), &format!("{u:.1}"))
+        crate::i18n::decimal(&settings.language, &format!("{u:.1}"))
     }
 }
 
@@ -355,22 +356,22 @@ impl Engine {
             };
             let held = held_of(character, item);
             let u = units_words(&settings, units);
-            let mut text = t(&format!("{u} a serata (usato in {nights_used} serate su {})", nights.len()), &format!("{u} a night (used in {nights_used} of {} nights)", nights.len()));
+            let mut text = trf(&settings, "{u} a serata (usato in {nights_used} serate su {nights})", "{u} a night (used in {nights_used} of {nights} nights)", &[("u", &u), ("nights_used", &nights_used), ("nights", &nights.len())]);
             match (craft_unit, buy_unit) {
                 (Some(c), Some(b)) => {
-                    text += &t(&format!(" · creare {} / comprare {}", coins(c), coins(b)), &format!(" · craft {} / buy {}", coins(c), coins(b)));
+                    text += &trf(&settings, " · creare {c} / comprare {b}", " · craft {c} / buy {b}", &[("c", &coins(&settings.language, c)), ("b", &coins(&settings.language, b))]);
                     match saving_unit.filter(|s| *s > 0) {
-                        Some(s) if c < b => text += &t(&format!(": creare risparmia {} l'uno", coins(s)), &format!(": crafting saves {} each", coins(s))),
-                        Some(s) => text += &t(&format!(": comprare risparmia {} l'uno", coins(s)), &format!(": buying saves {} each", coins(s))),
+                        Some(s) if c < b => text += &trf(&settings, ": creare risparmia {s} l'uno", ": crafting saves {s} each", &[("s", &coins(&settings.language, s))]),
+                        Some(s) => text += &trf(&settings, ": comprare risparmia {s} l'uno", ": buying saves {s} each", &[("s", &coins(&settings.language, s))]),
                         None => text += &t(": costano uguale", ": the same either way"),
                     }
                 }
-                (None, Some(b)) => text += &t(&format!(" · comprare {}", coins(b)), &format!(" · buy {}", coins(b))),
-                (Some(c), None) => text += &t(&format!(" · creare {} (non in vendita)", coins(c)), &format!(" · craft {} (none on sale)", coins(c))),
+                (None, Some(b)) => text += &trf(&settings, " · comprare {b}", " · buy {b}", &[("b", &coins(&settings.language, b))]),
+                (Some(c), None) => text += &trf(&settings, " · creare {c} (non in vendita)", " · craft {c} (none on sale)", &[("c", &coins(&settings.language, c))]),
                 (None, None) => text += &t(" · nessun prezzo oggi", " · no price today"),
             }
             if let Some(who) = craft.and_then(|(_, r)| crafter(r)) {
-                text += &t(&format!(" (la ricetta la conosce {who})"), &format!(" ({who} knows the recipe)"));
+                text += &trf(&settings, " (la ricetta la conosce {who})", " ({who} knows the recipe)", &[("who", &who)]);
             }
             lines.push(RaidNightLine {
                 item_id: item,
@@ -400,22 +401,22 @@ impl Engine {
             view.total_best = Some(priced.iter().map(|l| l.night_best.unwrap_or(0)).sum());
         }
         view.headline = match view.total {
-            Some(total) => t(&format!("Circa {} a serata", coins(total)), &format!("About {} a night", coins(total))),
+            Some(total) => trf(&settings, "Circa {total} a serata", "About {total} a night", &[("total", &coins(&settings.language, total))]),
             None => t("Nessun prezzo oggi per i consumabili delle tue serate", "No price today for your nights' consumables"),
         };
         let where_ = if view.raids.is_empty() { String::new() } else { format!(" ({})", view.raids.join(", ")) };
         let mut detail = if nights.len() == 1 {
-            t(&format!("Una serata registrata dall'addon{where_}, ai prezzi di oggi"), &format!("One night the addon recorded{where_}, at today's prices"))
+            trf(&settings, "Una serata registrata dall'addon{where}, ai prezzi di oggi", "One night the addon recorded{where}, at today's prices", &[("where", &where_)])
         } else {
-            t(&format!("La mediana di {} serate registrate dall'addon{where_}, ai prezzi di oggi", nights.len()), &format!("The median of {} nights the addon recorded{where_}, at today's prices", nights.len()))
+            trf(&settings, "La mediana di {nights} serate registrate dall'addon{where}, ai prezzi di oggi", "The median of {nights} nights the addon recorded{where}, at today's prices", &[("nights", &nights.len()), ("where", &where_)])
         };
         if let (Some(total), Some(best)) = (view.total, view.total_best) {
             if best < total {
-                detail += &t(&format!(" · {} creando ciò che sai fare", coins(best)), &format!(" · {} crafting what you can", coins(best)));
+                detail += &trf(&settings, " · {best} creando ciò che sai fare", " · {best} crafting what you can", &[("best", &coins(&settings.language, best))]);
             }
         }
         if view.unpriced > 0 {
-            detail += &t(&format!(" · {} senza prezzo", view.unpriced), &format!(" · {} without a price", view.unpriced));
+            detail += &trf(&settings, " · {unpriced} senza prezzo", " · {unpriced} without a price", &[("unpriced", &view.unpriced)]);
         }
         view.detail = detail;
 
@@ -452,12 +453,9 @@ impl Engine {
                 (Some(first), Some(last)) if last.at - first.at >= TREND_MIN_DAYS * DAY && now - last.at <= DAY && first.total > 0 => {
                     let pct = (last.total - first.total) as f64 / first.total as f64 * 100.0;
                     let days = (last.at - first.at + DAY / 2) / DAY;
-                    let ago = if days == TREND_DAYS { t("Due settimane fa", "Two weeks ago") } else { t(&format!("{days} giorni fa"), &format!("{days} days ago")) };
+                    let ago = if days == TREND_DAYS { t("Due settimane fa", "Two weeks ago") } else { trf(&settings, "{days} giorni fa", "{days} days ago", &[("days", &days)]) };
                     view.trend_pct = Some(pct);
-                    view.trend_text = Some(t(
-                        &format!("{ago} la stessa serata costava {}, oggi {} ({:+.0} %), ai valori di mercato di ogni giorno", coins(first.total), coins(last.total), pct),
-                        &format!("{ago} the same night cost {}, today {} ({:+.0} %), at each day's market values", coins(first.total), coins(last.total), pct),
-                    ));
+                    view.trend_text = Some(trf(&settings, "{ago} la stessa serata costava {then}, oggi {now} ({pct} %), ai valori di mercato di ogni giorno", "{ago} the same night cost {then}, today {now} ({pct} %), at each day's market values", &[("ago", &ago), ("then", &coins(&settings.language, first.total)), ("now", &coins(&settings.language, last.total)), ("pct", &format!("{pct:+.0}"))]));
                 }
                 _ => view.trend.clear(),
             }
@@ -489,10 +487,7 @@ impl Engine {
                         unit,
                         usual,
                         saving,
-                        text: t(
-                            &format!("{} costa il {pct} % meno del solito: compra per {n} serate ({units})", l.name),
-                            &format!("{} is {pct} % under its usual price: buy for {n} nights ({units})", l.name),
-                        ),
+                        text: trf(&settings, "{name} costa il {pct} % meno del solito: compra per {n} serate ({units})", "{name} is {pct} % under its usual price: buy for {n} nights ({units})", &[("name", &l.name), ("pct", &pct), ("n", &n), ("units", &units)]),
                     })
                 })
                 .max_by(|a, b| a.saving.cmp(&b.saving).then_with(|| b.item_id.cmp(&a.item_id)));

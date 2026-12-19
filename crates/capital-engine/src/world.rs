@@ -64,7 +64,8 @@ const MAX_POSITIONS: usize = 300;
 
 /// The credit line, in the user's language.
 pub fn credit(settings: &Settings) -> String {
-    tr(settings, eglink::CREDIT_IT, eglink::CREDIT_EN)
+    // The same text as eglink::CREDIT_IT and CREDIT_EN (the tests check it).
+    tr(settings, "Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco", "World data: Efficient Games (CC BY 4.0), selected and merged across game builds")
 }
 
 // ---------------------------------------------------------------- merge
@@ -1099,13 +1100,13 @@ fn unit_words(settings: &Settings, kind: &str) -> (String, String) {
 
 fn spot_words(settings: &Settings, s: &FarmSpot) -> String {
     let (each, many) = unit_words(settings, &s.kind);
-    let mut w = trf(settings, "circa {gold} {each} (su {n} {many})", "about {gold} {each} (from {n} {many})", &[("gold", &coins(s.per_kill)), ("each", &each), ("n", &s.windows), ("many", &many)]);
+    let mut w = trf(settings, "circa {gold} {each} (su {n} {many})", "about {gold} {each} (from {n} {many})", &[("gold", &coins(&settings.language, s.per_kill)), ("each", &each), ("n", &s.windows), ("many", &many)]);
     if let (Some(k), Some(after)) = (s.cap_kills, s.after_cap) {
         w += &trf(
             settings,
             "; la casa d'aste assorbe il bottino di circa {k} {many} al giorno, oltre vale {gold} {each}",
             "; the auction house takes the loot of about {k} {many} a day, beyond that {gold} {each}",
-            &[("k", &k), ("many", &many), ("gold", &coins(after)), ("each", &each)],
+            &[("k", &k), ("many", &many), ("gold", &coins(&settings.language, after)), ("each", &each)],
         );
     }
     if s.rough {
@@ -1351,7 +1352,7 @@ impl Engine {
                 f.per_hour = session::gold_per_hour(&paced);
                 let (_, many) = unit_words(&settings, &f.kind);
                 let pace = (p + 0.5).floor() as i64;
-                let gold = coins(f.per_hour.unwrap_or(0));
+                let gold = coins(&settings.language, f.per_hour.unwrap_or(0));
                 let values: [(&str, &dyn std::fmt::Display); 4] = [("pace", &pace), ("many", &many), ("k", &k), ("gold", &gold)];
                 f.pace_words = if k == 1 {
                     trf(&settings, "il tuo ritmo: {pace} {many} l'ora, su 1 sessione: circa {gold} l'ora", "your pace: {pace} {many} an hour, from 1 session: about {gold} an hour", &values)
@@ -1678,6 +1679,13 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_credit_is_the_licences() {
+        let it = Settings { language: "it".into(), ..Default::default() };
+        let en = Settings { language: "en".into(), ..Default::default() };
+        assert_eq!((credit(&it).as_str(), credit(&en).as_str()), (eglink::CREDIT_IT, eglink::CREDIT_EN));
+    }
 
     fn files() -> Vec<(String, String, String)> {
         let f = |b: &str, d: &str, body: &str| (b.to_string(), d.to_string(), body.to_string());

@@ -23,6 +23,7 @@ use capital_core::{Copper, ItemId, Timestamp, DAY};
 use capital_store::Store;
 
 use crate::{Engine, Result, Settings};
+use crate::i18n::trf;
 
 /// Days of history read for when the wall appeared: the week a wall is
 /// said, and the two days before it.
@@ -129,16 +130,41 @@ impl Engine {
         });
         let seen = Seen { now, normal_at, since, sold, secs };
         let Some(reset) = anomaly::reset(usual, moved, &levels, q.quantity, commodity, &seen) else { return Ok(None) };
-        let lang = if settings.language == "en" { "en" } else { "it" };
         // What the player's own sales of it realised, after the cut.
         let (units, net) = db
             .ledger(0, now.max(crate::analysis::wall_clock()))?
             .iter()
             .filter(|e| e.kind == EntryKind::Sale && e.item_id == Some(item.id) && e.quantity > 0)
             .fold((0u64, 0i64), |(n, a), e| (n + e.quantity, a + e.amount));
-        let own_sales = (units > 0 && net > 0).then(|| anomaly::own_sales_text(lang, units, (net as f64 / units as f64).round() as Copper));
-        Ok(Some(MarketResetView { text: anomaly::text(lang, &reset), reset, own_sales }))
+        let own_sales = (units > 0 && net > 0).then(|| {
+            let each = crate::analysis::coins(&settings.language, (net as f64 / units as f64).round() as Copper);
+            trf(settings, "Le tue vendite: {units} a {net} nette l'una.", "Your own sales: {units} at {net} net each.", &[("units", &units), ("net", &each)])
+        });
+        Ok(Some(MarketResetView { text: reset_text(settings, &reset), reset, own_sales }))
     }
+}
+
+/// The reset in one line (`anomaly::text` in the settings' language):
+/// «Mercato ripreso: tutta l'offerta da 19s 11c, di solito 29c. Nessuna
+/// vendita vista al nuovo prezzo.»; with sales «… Venduti 24 al nuovo
+/// prezzo in 6 h.»
+fn reset_text(settings: &Settings, r: &Reset) -> String {
+    let coins = |c: Copper| crate::analysis::coins(&settings.language, c);
+    let head = trf(settings, "Mercato ripreso: tutta l'offerta da {wall}, di solito {usual}.", "Market reset: the whole offer from {wall}, usually {usual}.", &[("wall", &coins(r.wall)), ("usual", &coins(r.usual))]);
+    let tail = match r.state {
+        anomaly::ResetState::Asked => crate::analysis::tr(settings, "Nessuna vendita vista al nuovo prezzo.", "No sale seen at the new price."),
+        anomaly::ResetState::Selling => {
+            let hours = ((r.secs as f64 / 3_600.0 + 0.5).floor() as i64).max(1);
+            let span = if hours < 48 {
+                format!("{hours} h")
+            } else {
+                let days = (r.secs as f64 / DAY as f64 + 0.5).floor() as i64;
+                trf(settings, "{days} giorni", "{days} days", &[("days", &days)])
+            };
+            trf(settings, "Venduti {sold} al nuovo prezzo in {span}.", "{sold} sold at the new price in {span}.", &[("sold", &r.sold), ("span", &span)])
+        }
+    };
+    format!("{head} {tail}")
 }
 
 #[cfg(test)]

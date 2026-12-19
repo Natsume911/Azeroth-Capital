@@ -38,15 +38,31 @@ enum Lang {
         return out
     }()
 
+    /// The order the pickers list languages in (docs/TRANSLATING.md's
+    /// table); a catalogue not listed comes last.
+    static let order = ["it", "en", "de", "fr", "es", "pt", "ru", "ko", "zh-TW", "zh-CN"]
+
+    /// Languages whose catalogue no native speaker has reviewed yet: the
+    /// pickers say "(beta)" beside them. A language leaves this list once
+    /// reviewed (docs/TRANSLATING.md, "Review"); the Windows app keeps the
+    /// same list (`BETA` in desktop/src/i18n.ts).
+    static let beta: Set<String> = ["de", "fr", "es"]
+
     /// The languages the app speaks: Italian, English, then each catalogue's.
-    static var available: [String] { ["it", "en"] + catalogues.keys.sorted() }
+    static var available: [String] {
+        let rank = { (code: String) -> Int in order.firstIndex(of: code) ?? order.count }
+        return ["it", "en"] + catalogues.keys.sorted { (rank($0), $0) < (rank($1), $1) }
+    }
 
     /// The pickers' choices: automatic, then each language.
     static var choices: [String] { ["auto"] + available }
 
-    /// A choice's name: each language in its own words.
+    /// A choice's name: each language in its own words, `(beta)` beside one
+    /// not reviewed yet (`Deutsch (beta)`).
     static func name(_ code: String) -> String {
-        code == "auto" ? L("Automatica", "Automatic") : (names[code] ?? code)
+        if code == "auto" { return L("Automatica", "Automatic") }
+        let name = names[code] ?? code
+        return beta.contains(code) ? name + " (beta)" : name
     }
 
     /// `AZEROTH_CAPITAL_LANG=xx` (or a catalogue's code): the language every
@@ -270,6 +286,19 @@ enum Lang {
     }
 }
 
+extension Lang {
+    /// Whether a count takes the singular in the current language (CLDR's
+    /// `one`): 1 in Italian, English, German and Spanish; 0 and 1 in French
+    /// and Brazilian Portuguese. A text with a count has a key per form:
+    /// `Lang.isOne(n) ? Lf("{n} creazione", "{n} craft", …) : Lf("{n} creazioni", "{n} crafts", …)`.
+    static func isOne(_ n: Int) -> Bool {
+        switch current {
+        case "fr", "pt": return n == 0 || n == 1
+        default: return n == 1
+        }
+    }
+}
+
 /// `L("Mercato", "Market")`: Italian, English, or the English text's
 /// translation in the current language's catalogue.
 @inline(__always)
@@ -278,6 +307,26 @@ func L(_ italian: String, _ english: String) -> String {
     case "it": return italian
     case "en": return english
     default: return Lang.translate(english)
+    }
+}
+
+/// `Lc("armor", "Maglia", "Mail")`: a word whose English is the same for
+/// two meanings (mail armour, the mailbox). Its key is `Mail [armor]`; the
+/// English and Italian are as written.
+func Lc(_ context: String, _ italian: String, _ english: String) -> String {
+    switch Lang.current {
+    case "it": return italian
+    case "en": return english
+    case Lang.pseudo: return Lang.pseudoText(english)
+    default: return Lang.contextual(context, english)
+    }
+}
+
+extension Lang {
+    /// The catalogue's text of a word with a context (`Mail [armor]`), else
+    /// the English.
+    static func contextual(_ context: String, _ english: String) -> String {
+        table?["\(english) [\(context)]"] ?? english
     }
 }
 

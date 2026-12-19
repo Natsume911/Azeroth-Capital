@@ -16,7 +16,7 @@ struct DemandView: View {
                 if let d = demand, let f = d.levels {
                     metrics(d, f)
                     itemsPanel(
-                        title: L("Materiali: domanda attesa tra \(Int(f.horizonDays)) giorni", "Materials: expected demand in \(Int(f.horizonDays)) days"),
+                        title: Lf("Materiali: domanda attesa tra {days} giorni", "Materials: expected demand in {days} days", ["days": "\(Int(f.horizonDays))"]),
                         note: L("Quanto ogni materiale viene consumato dalle creazioni di ciascuna fascia di livello, pesato su come le fasce stanno cambiando.", "How much each material is consumed by the crafts of each level range, weighted by how the ranges are moving."),
                         rows: d.materials,
                         order: $materialsOrder
@@ -64,10 +64,10 @@ struct DemandView: View {
         let levelDetail: String
         if let projected = f.projectedMedian {
             level = today + " → " + Fmt.number(projected, digits: 0)
-            levelDetail = L("oggi → tra \(Int(f.horizonDays)) giorni", "today → in \(Int(f.horizonDays)) days")
+            levelDetail = Lf("oggi → tra {horizon} giorni", "today → in {horizon} days", ["horizon": "\(Int(f.horizonDays))"])
         } else if let velocity = f.levelVelocity {
             level = today
-            levelDetail = L("\(Fmt.number(velocity, digits: 2)) livelli al giorno", "\(Fmt.number(velocity, digits: 2)) levels a day")
+            levelDetail = Lf("{velocity} livelli al giorno", "{velocity} levels a day", ["velocity": "\(Fmt.number(velocity, digits: 2))"])
         } else {
             level = today
             levelDetail = L("tendenza dopo una settimana", "trend after a week")
@@ -85,7 +85,7 @@ struct DemandView: View {
             }
             MetricTile(
                 title: L("Dati", "Data"), value: Fmt.int(d.profiles),
-                detail: L("profili su \(Fmt.number(d.historyDays, digits: 0)) giorni", "profiles over \(Fmt.number(d.historyDays, digits: 0)) days"), icon: "clock.arrow.circlepath"
+                detail: Lf("profili su {history_days} giorni", "profiles over {history_days} days", ["history_days": "\(Fmt.number(d.historyDays, digits: 0))"]), icon: "clock.arrow.circlepath"
             )
         }
     }
@@ -93,9 +93,9 @@ struct DemandView: View {
     private func brackets(_ f: LevelForecastInfo) -> some View {
         Panel(title: L("Dove sono i giocatori (per livello)", "Where the players are (by level)")) {
             HStack(spacing: 14) {
-                legend(L("\(Int(f.windowDays)) giorni fa", "\(Int(f.windowDays)) days ago"), .secondary.opacity(0.5))
+                legend(Lf("{days} giorni fa", "{days} days ago", ["days": "\(Int(f.windowDays))"]), .secondary.opacity(0.5))
                 legend(L("oggi", "today"), .gold)
-                legend(L("tra \(Int(f.horizonDays)) giorni", "in \(Int(f.horizonDays)) days"), .blue)
+                legend(Lf("tra {days} giorni", "in {days} days", ["days": "\(Int(f.horizonDays))"]), .blue)
             }
             .font(.acCaption)
             let top = max(f.brackets.map { max($0.share, $0.projectedShare, $0.shareBefore ?? 0) }.max() ?? 0, 0.01)

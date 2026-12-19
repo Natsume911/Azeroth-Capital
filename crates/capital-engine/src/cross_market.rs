@@ -398,20 +398,20 @@ fn opportunity_view(settings: &Settings, o: &Opportunity) -> OpportunityView {
             o.quantity,
             o.name,
             t("a", "at"),
-            coins(o.buy_total),
-            coins(o.buy_unit),
+            coins(&settings.language, o.buy_total),
+            coins(&settings.language, o.buy_unit),
             t("l'uno", "each"),
             if o.exact_depth { t(", risalendo le inserzioni", ", walking up the listings") } else { t(", al valore di mercato della parte più economica", ", at the market value of the cheapest part") }
         ),
         format!(
             "{} {} {}: {} {}, {} {} ({}).",
             t("Vendi a", "Sell at"),
-            coins(o.sell_unit),
+            coins(&settings.language, o.sell_unit),
             t("l'uno", "each"),
             t("lordo", "gross"),
-            coins(o.gross),
+            coins(&settings.language, o.gross),
             t("la casa trattiene", "the house keeps"),
-            coins(o.cut),
+            coins(&settings.language, o.cut),
             percent(o.cut as f64 / o.gross.max(1) as f64)
         ),
     ];
@@ -419,25 +419,25 @@ fn opportunity_view(settings: &Settings, o: &Opportunity) -> OpportunityView {
         lines.push(format!(
             "{} {}: {}",
             t("Passaggio tra i tuoi personaggi:", "Hand-off between your characters:"),
-            coins(o.transfer),
+            coins(&settings.language, o.transfer),
             t("il taglio di Blackwater su un'asta al prezzo d'acquisto. Chiunque può comprarla prima del tuo altro personaggio: a quel prezzo perdi solo il taglio.", "Blackwater's cut on an auction at the purchase price. Anyone can buy it before your other character does: at that price you lose only the cut.")
         ));
     }
     if o.deposit > 0 {
-        lines.push(format!("{} {}, {} {} ({}).", t("Deposito per un giorno:", "Deposit for a day:"), coins(o.deposit), t("di cui atteso perso", "of which expected lost"), coins(o.deposit_loss), t("torna a ogni vendita", "it comes back on every sale")));
+        lines.push(format!("{} {}, {} {} ({}).", t("Deposito per un giorno:", "Deposit for a day:"), coins(&settings.language, o.deposit), t("di cui atteso perso", "of which expected lost"), coins(&settings.language, o.deposit_loss), t("torna a ogni vendita", "it comes back on every sale")));
     }
     lines.push(format!(
         "{} {} = {} − {} − {} − {}. {} {} ({} {}), {} {}.",
         t("Profitto netto", "Net profit"),
-        coins(o.net_profit),
-        coins(o.net_revenue),
-        coins(o.buy_total),
-        coins(o.transfer),
-        coins(o.deposit_loss),
+        coins(&settings.language, o.net_profit),
+        coins(&settings.language, o.net_revenue),
+        coins(&settings.language, o.buy_total),
+        coins(&settings.language, o.transfer),
+        coins(&settings.language, o.deposit_loss),
         t("Rendimento", "Return"),
         percent(o.roi),
         t("capitale", "capital"),
-        coins(o.capital),
+        coins(&settings.language, o.capital),
         percent(o.daily_return),
         t("al giorno", "a day")
     ));
@@ -451,12 +451,12 @@ fn opportunity_view(settings: &Settings, o: &Opportunity) -> OpportunityView {
     lines.push(format!(
         "{} {}; {} {}; {} {} ({}).",
         t("Pareggio vendendo a", "Break-even selling at"),
-        coins(o.break_even),
+        coins(&settings.language, o.break_even),
         t("non pagare più di", "pay no more than"),
-        coins(o.max_buy),
+        coins(&settings.language, o.max_buy),
         t("al massimo", "at most"),
         o.max_quantity,
-        coins(o.max_investment)
+        coins(&settings.language, o.max_investment)
     ));
     match o.class {
         Class::Speculative if o.stale => lines.push(t(
@@ -648,22 +648,22 @@ fn liquidation_view(settings: &Settings, l: &Liquidation, home: Option<House>) -
         (Some(b), Some(v)) if l.vendor_better => format!(
             "{} {}, {} {} ({} {}).",
             t("Vendi a un mercante: paga", "Sell to a merchant: it pays"),
-            coins(v),
+            coins(&settings.language, v),
             t("più dei", "more than the"),
-            coins(b.net),
+            coins(&settings.language, b.net),
             t("netti alla casa", "net at the"),
             house_name(settings, b.house)
         ),
-        (None, Some(v)) => format!("{} {}: {}", t("Vendi a un mercante per", "Sell to a merchant for"), coins(v), t("in nessuna casa che raggiungi si vede vendere.", "it is not seen selling at any house you reach.")),
+        (None, Some(v)) => format!("{} {}: {}", t("Vendi a un mercante per", "Sell to a merchant for"), coins(&settings.language, v), t("in nessuna casa che raggiungi si vede vendere.", "it is not seen selling at any house you reach.")),
         (Some(b), _) if l.gain > 0 => format!(
             "{} {}: {} {} {} {} (+{}), {}.{}",
             t("Vendi a", "Sell at"),
             house_name(settings, b.house),
-            coins(b.net),
+            coins(&settings.language, b.net),
             t("netti contro", "net against"),
-            coins(home_net.unwrap_or(0)),
+            coins(&settings.language, home_net.unwrap_or(0)),
             t("alla tua casa", "at your own house"),
-            coins(l.gain),
+            coins(&settings.language, l.gain),
             time(b.days_to_sell),
             if l.speculative {
                 format!(" {}", t("Lì nessuno è stato visto comprare: quel prezzo è quanto chiedono i venditori.", "Nobody has been seen buying there: that price is what sellers ask."))
@@ -671,7 +671,7 @@ fn liquidation_view(settings: &Settings, l: &Liquidation, home: Option<House>) -
                 String::new()
             }
         ),
-        (Some(b), _) => format!("{} {}: {} {}, {}.", t("Vendi alla casa", "Sell at the"), house_name(settings, b.house), coins(b.net), t("netti", "net"), time(b.days_to_sell)),
+        (Some(b), _) => format!("{} {}: {} {}, {}.", t("Vendi alla casa", "Sell at the"), house_name(settings, b.house), coins(&settings.language, b.net), t("netti", "net"), time(b.days_to_sell)),
         (None, None) => t("In nessuna casa che raggiungi si vede vendere.", "It is not seen selling at any house you reach."),
     };
     LiquidationView {
@@ -833,11 +833,11 @@ impl Engine {
                 o.quantity,
                 o.name,
                 t("compri a", "buy at"),
-                coins(o.buy_total),
+                coins(&settings.language, o.buy_total),
                 t("alla casa", "at the"),
                 house_name(&settings, House::ALL.into_iter().find(|h| h.as_str() == o.buy).unwrap_or(House::Neutral)),
                 t("profitto netto atteso", "expected net profit"),
-                coins(o.net_profit),
+                coins(&settings.language, o.net_profit),
                 percent(o.roi),
                 days(&settings, o.days_to_sell),
                 o.route
@@ -928,7 +928,7 @@ impl Engine {
             _ => lines.push(t("Nessuna casa che raggiungi lo ha in vendita a un prezzo di mercato.", "No house you reach lists it at a market price.")),
         }
         for h in c.houses.iter().filter(|h| h.outlier) {
-            lines.push(format!("{} {}: {}", house_name(&settings, h.house), coins(h.market), t("prezzo lontano dagli altri e dallo storico dell'oggetto, non preso come mercato.", "a price far from the item's others and from its history, not taken as the market.")));
+            lines.push(format!("{} {}: {}", house_name(&settings, h.house), coins(&settings.language, h.market), t("prezzo lontano dagli altri e dallo storico dell'oggetto, non preso come mercato.", "a price far from the item's others and from its history, not taken as the market.")));
         }
         Ok(Some(ItemComparisonView {
             item_id: c.item_id,

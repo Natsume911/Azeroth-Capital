@@ -15,6 +15,7 @@ use capital_core::market::MarketKey;
 use capital_core::pricing::PriceBook;
 
 use crate::analysis::{book_for, coins, tr};
+use crate::i18n::{is_one, trf};
 use crate::{Engine, Result, Settings};
 
 const GUIDE: &str = include_str!("../data/professions.json");
@@ -59,8 +60,20 @@ pub fn profession_slug(name: &str) -> Option<&'static str> {
         .or_else(|| CLIENT_NAMES.iter().find(|(_, names)| names.iter().any(|x| x.to_lowercase() == n)).map(|p| p.0))
 }
 
+/// A profession's name in the settings' language ([`PROFESSIONS`]).
 pub(crate) fn profession_name(settings: &Settings, slug: &str) -> String {
-    PROFESSIONS.iter().find(|p| p.0 == slug).map(|p| tr(settings, p.1, p.2)).unwrap_or_else(|| slug.to_string())
+    match slug {
+        "alchemy" => tr(settings, "Alchimia", "Alchemy"),
+        "blacksmithing" => tr(settings, "Forgiatura", "Blacksmithing"),
+        "cooking" => tr(settings, "Cucina", "Cooking"),
+        "enchanting" => tr(settings, "Incantamento", "Enchanting"),
+        "engineering" => tr(settings, "Ingegneria", "Engineering"),
+        "first-aid" => tr(settings, "Primo soccorso", "First Aid"),
+        "leatherworking" => tr(settings, "Conciatura", "Leatherworking"),
+        "mining" => tr(settings, "Estrazione", "Mining"),
+        "tailoring" => tr(settings, "Sartoria", "Tailoring"),
+        _ => PROFESSIONS.iter().find(|p| p.0 == slug).map(|p| tr(settings, p.1, p.2)).unwrap_or_else(|| slug.to_string()),
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -442,11 +455,11 @@ fn unusable_text(settings: &Settings, book: &PriceBook, why: &Unusable) -> (Stri
 }
 
 /// An amount with its sign: `+5s`, `-20c`.
-fn signed(copper: i64) -> String {
+fn signed(lang: &str, copper: i64) -> String {
     if copper < 0 {
-        format!("-{}", coins(-copper))
+        format!("-{}", coins(lang, -copper))
     } else {
-        format!("+{}", coins(copper))
+        format!("+{}", coins(lang, copper))
     }
 }
 
@@ -461,14 +474,14 @@ fn alt_line(settings: &Settings, alts: &[LevelingAlternative], excluded: &[Level
         let parts: Vec<String> = alts
             .iter()
             .map(|a| {
-                let mut p = format!("{} {}", a.name, if a.extra == 0 { t("stesso costo", "same cost") } else { signed(a.extra) });
+                let mut p = format!("{} {}", a.name, if a.extra == 0 { t("stesso costo", "same cost") } else { signed(&settings.language, a.extra) });
                 if a.extra_crafts > 0 {
                     p.push_str(&format!(", {} {}", a.extra_crafts, if a.extra_crafts == 1 { t("creazione in più", "more craft") } else { t("creazioni in più", "more crafts") }));
                 } else if a.extra_crafts < 0 {
                     p.push_str(&format!(", {} {}", -a.extra_crafts, if a.extra_crafts == -1 { t("creazione in meno", "fewer craft") } else { t("creazioni in meno", "fewer crafts") }));
                 }
                 if a.recipe_cost > 0 {
-                    p.push_str(&format!(" ({} {} {})", t("ricetta", "recipe"), coins(a.recipe_cost), t("compresa", "included")));
+                    p.push_str(&format!(" ({} {} {})", t("ricetta", "recipe"), coins(&settings.language, a.recipe_cost), t("compresa", "included")));
                 }
                 p
             })
@@ -549,7 +562,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                             lines.push(format!(
                                 "{} {} {}",
                                 t("Il libro oggi costa", "The book costs"),
-                                coins(a.total),
+                                coins(&settings.language, a.total),
                                 if a.source == capital_core::pricing::PriceSource::Vendor {
                                     t("dal mercante.", "at the merchant.")
                                 } else {
@@ -571,7 +584,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                                     match by_name(n).and_then(|id| book.acquire(id, buy)) {
                                         Some(a) if buy > 0 => {
                                             extra_cost += a.total;
-                                            format!("{q} × {n} ({})", coins(a.total))
+                                            format!("{q} × {n} ({})", coins(&settings.language, a.total))
                                         }
                                         Some(_) => format!("{q} × {n} ({})", t("li hai", "you have them")),
                                         None => {
@@ -587,7 +600,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                                 lines.push(format!(
                                     "{} {}{}",
                                     t("In tutto, ai prezzi di oggi:", "In all, at today's prices:"),
-                                    coins(extra_cost),
+                                    coins(&settings.language, extra_cost),
                                     if priced { ".".to_string() } else { t(", più ciò che l'asta non ha in vendita.", ", plus what the house does not list.") }
                                 ));
                             }
@@ -606,7 +619,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                 };
                 if at_trainer {
                     lines.push(if fee_known {
-                        format!("{} {} {}", t("All'istruttore costa", "At the trainer it costs"), coins(fee), t("(letto nella sua finestra): è nel totale.", "(read in the trainer's window): it is in the total."))
+                        format!("{} {} {}", t("All'istruttore costa", "At the trainer it costs"), coins(&settings.language, fee), t("(letto nella sua finestra): è nel totale.", "(read in the trainer's window): it is in the total."))
                     } else {
                         t(
                             "Il prezzo dell'istruttore non è ancora noto e non è nel totale: apri l'istruttore con l'addon e lo leggo.",
@@ -618,8 +631,8 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                 if !fee_known {
                     fees_unknown += 1;
                 }
-                if let Some(note) = g.rank_notes.get(&r.rank.key).and_then(|n| n.get(if settings.language == "it" { "it" } else { "en" })) {
-                    lines.push(note.clone());
+                if let Some(note) = g.rank_notes.get(&r.rank.key).and_then(|n| n.get("en").map(|en| tr(settings, n.get("it").unwrap_or(en), en))) {
+                    lines.push(note);
                 }
                 let basis = how.map(|h| h.basis.clone()).filter(|b| !b.is_empty()).unwrap_or_else(|| g.requirements_basis.clone());
                 lines.extend(basis_text(settings, &basis));
@@ -652,7 +665,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     t("a", "to"),
                     c.to,
                     t("circa", "about"),
-                    plural(settings, c.crafts, "creazione", "creazioni", "craft", "crafts"),
+                    if is_one(&settings.language, c.crafts as i64) { trf(settings, "{n} creazione", "{n} craft", &[("n", &c.crafts)]) } else { trf(settings, "{n} creazioni", "{n} crafts", &[("n", &c.crafts)]) },
                     points,
                     if points == 1 { t("punto", "point") } else { t("punti", "points") }
                 ));
@@ -734,7 +747,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     }
                     RecipeSource::Trainer { skill, cost, .. } => {
                         lines.push(match cost {
-                            Some(cost) => format!("{} {} ({}).", t("La ricetta: dall'istruttore da abilità", "The recipe: from the trainer from skill"), skill, coins(*cost)),
+                            Some(cost) => format!("{} {} ({}).", t("La ricetta: dall'istruttore da abilità", "The recipe: from the trainer from skill"), skill, coins(&settings.language, *cost)),
                             None => format!("{} {}.", t("La ricetta: dall'istruttore da abilità", "The recipe: from the trainer from skill"), skill),
                         });
                         ("trainer".to_string(), *skill, 0)
@@ -747,7 +760,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                             "{} «{}», {} {}",
                             t("La ricetta: dall'oggetto", "The recipe: from the item"),
                             book.name(*item_id),
-                            coins(*price),
+                            coins(&settings.language, *price),
                             match seller {
                                 Some(s) => format!("{} {}", t("da", "from"), s.place()),
                                 None if *vendor => t("da un mercante", "from a merchant"),
@@ -757,7 +770,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                         if let Some(s) = seller {
                             learn_where = s.place();
                             if let Some(h) = book.acquire(*item_id, 1).filter(|a| a.source != capital_core::pricing::PriceSource::Vendor && a.total > *price) {
-                                line.push_str(&format!("; {} {}", t("all'asta costa", "the auction house asks"), coins(h.total)));
+                                line.push_str(&format!("; {} {}", t("all'asta costa", "the auction house asks"), coins(&settings.language, h.total)));
                             }
                             if let Some((lo, hi)) = s.levels.filter(|(lo, _)| *lo > who.level) {
                                 line.push_str(&format!(" ({} {lo}–{hi}, {} {})", t("in una zona per i livelli", "in a zone for levels"), t("sei al", "you are"), who.level));
@@ -785,7 +798,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     }
                     match r.source {
                         ReagentSource::Craft => detail.push(format!("{} {} «{}»", r.quantity - r.have, t("li fai con", "made with"), made_with)),
-                        _ if r.buy > 0 => detail.push(format!("{} {} {}", r.buy, if r.source == ReagentSource::Vendor { t("dal mercante,", "from a merchant,") } else { t("all'asta,", "at auction,") }, coins(r.cost))),
+                        _ if r.buy > 0 => detail.push(format!("{} {} {}", r.buy, if r.source == ReagentSource::Vendor { t("dal mercante,", "from a merchant,") } else { t("all'asta,", "at auction,") }, coins(&settings.language, r.cost))),
                         _ => {}
                     }
                     if r.short > 0 {
@@ -797,7 +810,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     parts.push(part);
                     reagents.push(LevelingReagent { item_id: r.item_id, name, quantity: r.quantity, have: r.have, buy: r.buy, short: r.short, cost: r.cost, source: source.into(), made_with, via: r.via.unwrap_or(0) });
                 }
-                lines.push(format!("{}: {}. {} {}.", t("Materiali", "Materials"), parts.join(", "), t("Da comprare:", "To buy:"), coins(c.cost)));
+                lines.push(format!("{}: {}. {} {}.", t("Materiali", "Materials"), parts.join(", "), t("Da comprare:", "To buy:"), coins(&settings.language, c.cost)));
                 if c.product_id > 0 && c.made > 0 {
                     let mut fate = Vec::new();
                     if c.kept > 0 {
@@ -813,13 +826,13 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     if unsold > 0 {
                         fate.push(format!("{} {}", unsold, t("senza valore noto", "of no known value")));
                     }
-                    lines.push(format!("{} {} × {}: {}. {} {}.", t("Ne escono", "It makes"), c.made, book.name(c.product_id), fate.join(", "), t("Ne ricavi", "You get back"), coins(c.recovered)));
+                    lines.push(format!("{} {} × {}: {}. {} {}.", t("Ne escono", "It makes"), c.made, book.name(c.product_id), fate.join(", "), t("Ne ricavi", "You get back"), coins(&settings.language, c.recovered)));
                 }
                 let net = c.net();
                 lines.push(if net > 0 {
-                    format!("{} {}: {} {}.", t("Costo netto", "Net cost"), coins(net), coins(net / points.max(1) as i64), t("a punto", "a point"))
+                    format!("{} {}: {} {}.", t("Costo netto", "Net cost"), coins(&settings.language, net), coins(&settings.language, net / points.max(1) as i64), t("a punto", "a point"))
                 } else {
-                    format!("{} {}.", t("Si ripaga: ne esci con", "It pays for itself: you come out with"), coins(-net))
+                    format!("{} {}.", t("Si ripaga: ne esci con", "It pays for itself: you come out with"), coins(&settings.language, -net))
                 });
                 // What else the path weighed for the stretch: last, so the
                 // addon (which keeps eight lines) gets it too.
@@ -932,10 +945,10 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
     if !plan.steps.is_empty() {
         let mut held = vec![t("i materiali", "the materials")];
         if plan.cost_recipes > 0 {
-            held.push(format!("{} ({})", t("le ricette", "the recipes"), coins(plan.cost_recipes)));
+            held.push(format!("{} ({})", t("le ricette", "the recipes"), coins(&settings.language, plan.cost_recipes)));
         }
         if rank_costs + rank_fees > 0 {
-            held.push(format!("{} ({})", t("i ranghi", "the ranks"), coins(rank_costs + rank_fees)));
+            held.push(format!("{} ({})", t("i ranghi", "the ranks"), coins(&settings.language, rank_costs + rank_fees)));
         }
         let last = held.pop().unwrap_or_default();
         let list = if held.is_empty() { last } else { format!("{} {} {}", held.join(", "), t("e", "and"), last) };
@@ -944,7 +957,11 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
     if fees_unknown > 0 {
         notes.push(format!(
             "{} {}",
-            plural(settings, fees_unknown as u64, "rango sul percorso:", "ranghi sul percorso:", "rank on the way:", "ranks on the way:"),
+            if is_one(&settings.language, fees_unknown as i64) {
+                trf(settings, "{n} rango sul percorso:", "{n} rank on the way:", &[("n", &fees_unknown)])
+            } else {
+                trf(settings, "{n} ranghi sul percorso:", "{n} ranks on the way:", &[("n", &fees_unknown)])
+            },
             t(
                 "il prezzo dell'istruttore non è ancora noto e non è compreso. Apri l'istruttore con l'addon e lo leggo.",
                 "the trainer's price is not known yet and is not included. Open the trainer with the addon and it is read."
@@ -955,8 +972,12 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         notes.push(format!(
             "{} {} ({}){}",
             t("Le creazioni sono medie: con i soli materiali della lista un tratto non tutto arancione riesce poco più di una volta su due. Per riuscire 19 volte su 20 in ogni tratto servono in tutto", "The crafts are averages: with the list's materials alone a stretch that is not orange all the way succeeds little more than one time in two. To succeed 19 times in 20 on every stretch it takes"),
-            plural(settings, spare_crafts, "creazione in più", "creazioni in più", "more craft", "more crafts"),
-            coins(plan.cost_spare),
+            if is_one(&settings.language, spare_crafts as i64) {
+                trf(settings, "{n} creazione in più", "{n} more craft", &[("n", &spare_crafts)])
+            } else {
+                trf(settings, "{n} creazioni in più", "{n} more crafts", &[("n", &spare_crafts)])
+            },
+            coins(&settings.language, plan.cost_spare),
             t(
                 ": sono nella cifra da tenere da parte; quello che avanza si rivende.",
                 " in all: they are in the gold to keep aside; what is left over can be sold again."
@@ -1111,10 +1132,6 @@ pub fn stretches(v: &LevelingView) -> Vec<Stretch> {
         out.push(c);
     }
     out
-}
-
-fn plural(settings: &Settings, n: u64, it_one: &str, it_many: &str, en_one: &str, en_many: &str) -> String {
-    format!("{n} {}", if n == 1 { tr(settings, it_one, en_one) } else { tr(settings, it_many, en_many) })
 }
 
 /// The merchants the addon saw selling, for gold, an item that teaches one
@@ -1410,7 +1427,7 @@ mod tests {
         // extra cost, the transmute left out for its cooldown.
         let first = crafts(&v)[0];
         let elixir = first.alternatives.iter().find(|a| a.name.starts_with("Elixir")).expect("weighed");
-        assert!(elixir.extra > 0 && first.alt_line.contains(&format!("+{}", coins(elixir.extra))), "{}", first.alt_line);
+        assert!(elixir.extra > 0 && first.alt_line.contains(&format!("+{}", coins("en", elixir.extra))), "{}", first.alt_line);
         assert!(first.excluded.iter().any(|x| x.why == "cooldown" && x.name.starts_with("Transmute")), "{:?}", first.excluded);
     }
 

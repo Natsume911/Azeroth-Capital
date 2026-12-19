@@ -6,7 +6,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ArrowLeftRight, Columns2, Package, Search, TriangleExclamationPoint, X } from "lucide-preact";
-import { L, locale } from "../i18n";
+import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { engine, type CrossCategory, type CrossHouse, type CrossHouseItem, type CrossItem, type CrossMarket, type CrossStock, type CrossTrade, type MarketRow } from "../generated/engine";
@@ -375,7 +375,7 @@ function BestPanel(p: { d: CrossMarket; onCompare: (o: CrossTrade) => void }) {
       {d.missing.length > 0 && (
         <div class="mk-missing caution">
           <TriangleExclamationPoint size={13} />
-          <span>{L(`Mancano prezzi recenti per: ${missing}. Aggiorna il mercato.`, `No recent prices for: ${missing}. Refresh the market.`)}</span>
+          <span>{Lf("Mancano prezzi recenti per: {missing}. Aggiorna il mercato.", "No recent prices for: {missing}. Refresh the market.", { missing })}</span>
         </div>
       )}
     </section>
@@ -417,9 +417,9 @@ function Fact(p: { label: string; value: ComponentChildren; note?: string }) {
  */
 function houseSize(factor: number): string {
   const f = Fmt.number(factor, 1);
-  if (factor >= 1.2) return L(`vendite regionali × ${f} (casa grande)`, `region's sales × ${f} (a large house)`);
-  if (factor <= 0.8) return L(`vendite regionali × ${f} (casa piccola)`, `region's sales × ${f} (a small house)`);
-  return L(`vendite regionali × ${f}`, `region's sales × ${f}`);
+  if (factor >= 1.2) return Lf("vendite regionali × {n} (casa grande)", "region's sales × {n} (a large house)", { n: f });
+  if (factor <= 0.8) return Lf("vendite regionali × {n} (casa piccola)", "region's sales × {n} (a small house)", { n: f });
+  return Lf("vendite regionali × {n}", "region's sales × {n}", { n: f });
 }
 
 function HouseTile(p: { h: CrossHouse }) {
@@ -434,8 +434,8 @@ function HouseTile(p: { h: CrossHouse }) {
           {[
             `${L("Offerta", "Supply")}: ${Fmt.days(h.days_of_supply)}`,
             ...(moves ? [moves] : []),
-            L(`Aste: ${Fmt.int(h.auctions)} su ${Fmt.int(h.items)} oggetti`, `Auctions: ${Fmt.int(h.auctions)} over ${Fmt.int(h.items)} items`),
-            L(`Dati ${h.confidence}/100 · prezzi di ${Fmt.age(at)}`, `Data ${h.confidence}/100 · prices from ${Fmt.age(at)}`),
+            Lf("Aste: {auctions} su {items} oggetti", "Auctions: {auctions} over {items} items", { auctions: Fmt.int(h.auctions), items: Fmt.int(h.items) }),
+            Lf("Dati {confidence}/100 · prezzi di {age}", "Data {confidence}/100 · prices from {age}", { confidence: h.confidence, age: Fmt.age(at) }),
             L("Affidabilità dei dati: freschezza, origine delle vendite, storico, numero di aste.", "Data confidence: freshness, where the sales come from, history, number of auctions."),
           ]}
         </HelpTip>
@@ -538,7 +538,7 @@ function TradeDetail(p: { o: CrossTrade; onClose: () => void; onCompare: () => v
         </div>
       ))}
       <div class="mk-divider" />
-      <div class="strong">{L(`Punteggio ${o.score} su 100`, `Score ${o.score} of 100`)}</div>
+      <div class="strong">{Lf("Punteggio {score} su 100", "Score {score} of 100", { score: o.score })}</div>
       <div class="mk-reasons">
         {o.reasons.map((r) => (
           <div key={r.factor} class="mk-reason">
@@ -658,7 +658,7 @@ function HeatCell(p: { c: CrossCategory | undefined }) {
     <div class="mk-heat-cell" style={{ background: tint }}>
       <div class="num mk-heat-index">{index !== null ? `${Fmt.number(index, 2)}×` : "—"}</div>
       <div class="mk-heat-note">
-        {c ? L(`liquidità ${c.liquidity} · ${c.items} oggetti`, `liquidity ${c.liquidity} · ${c.items} items`) : L("non in vendita", "not listed")}
+        {c ? Lf("liquidità {liquidity} · {items} oggetti", "liquidity {liquidity} · {items} items", { liquidity: c.liquidity, items: c.items }) : L("non in vendita", "not listed")}
       </div>
     </div>
   );
@@ -719,7 +719,7 @@ function metrics(): { id: string; value: (h: CrossHouseItem) => ComponentChildre
           {h.outlier ? " ⚠︎" : ""}
           {/* Far above what buyers paid in the region lately: one seller's ask, not the market. */}
           {h.against_sales !== null && h.against_sales > 3 && (
-            <div class="mk-side-note" title={L(`${Fmt.number(h.against_sales, 1)} volte il prezzo pagato di recente nella regione`, `${Fmt.number(h.against_sales, 1)} times the price paid lately in the region`)}>
+            <div class="mk-side-note" title={Lf("{times} volte il prezzo pagato di recente nella regione", "{times} times the price paid lately in the region", { times: Fmt.number(h.against_sales, 1) })}>
               {L("è ciò che chiedono, non ciò che pagano", "what they ask, not what they pay")}
             </div>
           )}
@@ -727,7 +727,7 @@ function metrics(): { id: string; value: (h: CrossHouseItem) => ComponentChildre
       ),
     },
     { id: L("Mediana del mese", "Month's median"), value: (h) => (h.history_median !== null ? <Coins copper={h.history_median} /> : "—") },
-    { id: L("In vendita", "Listed"), value: (h) => L(`${Fmt.int(h.quantity)} in ${Fmt.int(h.auctions)} aste`, `${Fmt.int(h.quantity)} in ${Fmt.int(h.auctions)} auctions`) },
+    { id: L("In vendita", "Listed"), value: (h) => Lf("{quantity} in {auctions} aste", "{quantity} in {auctions} auctions", { quantity: Fmt.int(h.quantity), auctions: Fmt.int(h.auctions) }) },
     { id: L("Venduti al giorno", "Sold a day"), value: (h) => `${Fmt.sales(h.sold_per_day)} (${salesName(h.sales)})` },
     { id: L("Quota che si vende", "Sell-through"), value: (h) => (h.sell_through !== null ? Fmt.ratio(h.sell_through) : "—") },
     { id: L("Tempo per vendere tutto", "Time to sell it all"), value: (h) => Fmt.days(h.days_of_supply) },

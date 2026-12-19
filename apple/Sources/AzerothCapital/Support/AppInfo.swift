@@ -23,7 +23,8 @@ enum AppInfo {
     /// The feedback page in the app's language, told this version:
     /// ".../feedback/?v=0.14.1&p=mac".
     static var feedbackURL: URL {
-        let base = Lang.current == "it" ? "https://azerothcapital.com/it/feedback/" : "https://azerothcapital.com/feedback/"
+        // The website speaks Italian and English: every other language reads the English page.
+        let base = ["it": "https://azerothcapital.com/it/feedback/"][Lang.current] ?? "https://azerothcapital.com/feedback/"
         var c = URLComponents(string: base)!
         c.queryItems = [URLQueryItem(name: "v", value: version), URLQueryItem(name: "p", value: "mac")]
         return c.url ?? URL(string: base)!

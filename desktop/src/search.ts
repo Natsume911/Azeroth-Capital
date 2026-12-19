@@ -5,7 +5,7 @@
 // Each opens through the same places as the links (nav.ts). As the Mac
 // app's SearchIndex in SearchPalette.swift: keep the two lists alike.
 
-import { L } from "./i18n";
+import { L, lang as currentLang } from "./i18n";
 import { SECTIONS, placeTitle, sectionOf, tabTitle, type Page, type SectionId } from "./nav";
 import { store } from "./store";
 
@@ -135,7 +135,7 @@ const pair = (n: [string, string]) => L(n[0], n[1]);
 let built: { lang: string; list: Destination[] } | null = null;
 
 export function destinations(): Destination[] {
-  const lang = L("it", "en");
+  const lang = currentLang();
   if (built?.lang === lang) return built.list;
   const list: Destination[] = [];
   for (const s of SECTIONS) {

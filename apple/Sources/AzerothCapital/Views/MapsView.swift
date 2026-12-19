@@ -439,7 +439,7 @@ struct MapCanvas: View {
                         NodeBadge(kind: p.kind, number: i + 1, size: selected == i ? 30 : 22, highlighted: selected == i)
                             .overlay(alignment: .top) {
                                 if i == 0 {
-                                    Text(L("Partenza", "Start"))
+                                    Text(Lc("route", "Partenza", "Start"))
                                         .font(.acCaption2.weight(.bold))
                                         .padding(.horizontal, 5).padding(.vertical, 1)
                                         .background(Color.gold, in: Capsule())

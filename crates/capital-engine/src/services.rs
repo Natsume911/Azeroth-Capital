@@ -645,7 +645,7 @@ impl FormulaBook {
             price(a.1).cmp(&price(b.1)).then(rank(a.0).cmp(&rank(b.0)))
         });
         let word = |k: &str, price: i64, place: &str| -> String {
-            let at = if price > 0 { coins(price) } else { tr(settings, "prezzo non noto", "price not known") };
+            let at = if price > 0 { coins(&settings.language, price) } else { tr(settings, "prezzo non noto", "price not known") };
             match k {
                 "auction" => format!("{at} {place}"),
                 "trainer" => format!("{} {place}: {at}", tr(settings, "Istruttore:", "Trainer:")),

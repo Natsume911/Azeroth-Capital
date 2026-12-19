@@ -169,7 +169,7 @@ struct TodayView: View {
         switch d.salesSource {
         case "demo": return L("vendite dimostrative", "demo sales")
         case "region": return L("vendite: stima della regione", "sales: the region's estimate")
-        default: return L("vendite misurate \(d.daysObserved)/7 giorni", "sales measured \(d.daysObserved)/7 days")
+        default: return Lf("vendite misurate {days_observed}/7 giorni", "sales measured {days_observed}/7 days", ["days_observed": "\(d.daysObserved)"])
         }
     }
 
@@ -189,7 +189,7 @@ struct TodayView: View {
     /// sales come from; the rest behind its "?".
     private func dataQualityLine(_ d: DataQualityInfo) -> some View {
         let w = Self.dataWord(d.word)
-        let updated = d.updatedAt.map { L("aggiornati \(Fmt.age($0))", "updated \(Fmt.age($0))") } ?? L("nessun prezzo", "no prices")
+        let updated = d.updatedAt.map { Lf("aggiornati {age}", "updated {age}", ["age": "\(Fmt.age($0))"]) } ?? L("nessun prezzo", "no prices")
         return HStack(spacing: 6) {
             Circle().fill(w.color).frame(width: 8, height: 8)
             (Text(L("Dati: ", "Data: ")) + Text(w.text).fontWeight(.semibold).foregroundStyle(w.color) + Text(verbatim: " · " + updated + " · " + Self.salesShort(d)))
@@ -220,7 +220,7 @@ struct TodayView: View {
             (label: L("Mercato", "Market"), value: d.market, help: ""),
             (label: L("Ultimo aggiornamento", "Last update"), value: updated, help: updatedHelp),
             (label: L("Giorni osservati", "Days observed"), value: "\(d.daysObserved)/7", help: daysHelp),
-            (label: L("Prezzi salvati", "Saved prices"), value: L("\(days) giorni", "\(days) days"), help: ""),
+            (label: L("Prezzi salvati", "Saved prices"), value: Lf("{history_days} giorni", "{history_days} days", ["history_days": "\(days)"]), help: ""),
             (label: L("Vendite al giorno", "Sales a day"), value: sales, help: salesHelp),
         ]
         return Panel(title: L("Qualità dei dati", "Data quality"), help: Self.dataHelp(nil), helpLabel: L("Come si decide", "How it is decided")) {
@@ -282,7 +282,7 @@ struct TodayView: View {
     private func simplePlan(_ t: TodayPlanInfo) -> some View {
         let empty = t.lines.isEmpty
         let missing = empty && dataMissing(t)
-        let who: String? = t.character.map { L("per \($0)", "for \($0)") }
+        let who: String? = t.character.map { Lf("per {character}", "for {character}", ["character": "\($0)"]) }
         let meta = [who, empty ? nil : pace(t)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         let sorted = t.lines.sorted { Self.lineValue($0) > Self.lineValue($1) }
         let shown = allCards ? sorted : Array(sorted.prefix(Self.shownRows))
@@ -316,7 +316,7 @@ struct TodayView: View {
                         planCard(l, updated: t.data.updatedAt)
                     }
                     if sorted.count > Self.shownRows {
-                        Button(allCards ? L("Mostra meno", "Show fewer") : L("Mostra tutte (\(sorted.count))", "Show all (\(sorted.count))")) {
+                        Button(allCards ? L("Mostra meno", "Show fewer") : Lf("Mostra tutte ({sorted})", "Show all ({sorted})", ["sorted": "\(sorted.count)"])) {
                             withAnimation(.easeOut(duration: 0.15)) { allCards.toggle() }
                         }
                         .buttonStyle(GoldLink())
@@ -336,7 +336,7 @@ struct TodayView: View {
     static func profitWords(_ l: PlanLineInfo) -> String {
         if Fmt.hasBand(l.outcome), let mid = l.outcome.p50 { return Fmt.compactCoins(mid, signed: true) }
         let mean = Fmt.compactCoins(l.outcome.mean, signed: true)
-        return L("circa \(mean)", "about \(mean)")
+        return Lf("circa {band}", "about {band}", ["band": "\(mean)"])
     }
 
     /// One answer of a card: its label small, its value under it.
@@ -361,7 +361,7 @@ struct TodayView: View {
         let value = Self.lineValue(l)
         var tags: [RowTag] = [Self.purposeOf(l.kind)]
         if !l.doubt.isEmpty { tags.append(RowTag(text: L("da controllare", "to check"), color: .caution)) }
-        let fresh = updated.map { L(" · dati aggiornati \(Fmt.age($0))", " · data updated \(Fmt.age($0))") } ?? ""
+        let fresh = updated.map { Lf(" · dati aggiornati {age}", " · data updated {age}", ["age": "\(Fmt.age($0))"]) } ?? ""
         let over: String = l.kind == "sell" ? L(" sul mercante", " over a merchant") : ""
         let profit: Text = Text(verbatim: Self.profitWords(l)).foregroundStyle(Color.signed(value)) + Text(verbatim: over).font(.acCaption).foregroundStyle(Color.muted)
         let trustLine: Text = Text(L("Affidabilità: ", "Reliability: ")) + Text(trust.text).fontWeight(.semibold).foregroundStyle(trust.color) + Text(verbatim: " — " + l.reliabilityText + fresh)
@@ -392,7 +392,7 @@ struct TodayView: View {
                 .foregroundStyle(Color.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if let d = l.doubtText {
-                Label(L("Da controllare in gioco: \(d).", "To check in game: \(d)."), systemImage: "exclamationmark.triangle")
+                Label(Lf("Da controllare in gioco: {doubt_text}.", "To check in game: {doubt_text}.", ["doubt_text": "\(d)"]), systemImage: "exclamationmark.triangle")
                     .font(.acCaption)
                     .foregroundStyle(Color.caution)
                     .fixedSize(horizontal: false, vertical: true)
@@ -545,14 +545,14 @@ struct TodayView: View {
         let n = "\(Fmt.int(l.quantity))× \(l.name)"
         switch l.kind {
         case "craft":
-            return l.gold > 0 ? L("Compra i materiali e crea \(n)", "Buy the materials and craft \(n)") : L("Crea \(n)", "Craft \(n)")
+            return l.gold > 0 ? Lf("Compra i materiali e crea {n}", "Buy the materials and craft {n}", ["n": "\(n)"]) : Lf("Crea {n}", "Craft {n}", ["n": "\(n)"])
         case "cooldown":
-            return l.gold > 0 ? L("Compra i materiali e crea \(n) (cooldown pronto)", "Buy the materials and craft \(n) (cooldown ready)") : L("Crea \(n) (cooldown pronto)", "Craft \(n) (cooldown ready)")
-        case "flip": return L("Compra \(n) e rimettili all'asta", "Buy \(n) and post them again")
-        case "resale": return L("Compra \(n) dal mercante e rivendili all'asta", "Buy \(n) from the merchant and sell them at auction")
-        case "disenchant": return L("Compra \(n) all'asta e disincantali", "Buy \(n) at auction and disenchant them")
-        case "carry": return L("Compra \(n) e rivendili nell'altra casa d'aste", "Buy \(n) and sell them at the other auction house")
-        default: return L("Vendi \(n)", "Sell \(n)")
+            return l.gold > 0 ? Lf("Compra i materiali e crea {n} (cooldown pronto)", "Buy the materials and craft {n} (cooldown ready)", ["n": "\(n)"]) : Lf("Crea {n} (cooldown pronto)", "Craft {n} (cooldown ready)", ["n": "\(n)"])
+        case "flip": return Lf("Compra {n} e rimettili all'asta", "Buy {n} and post them again", ["n": "\(n)"])
+        case "resale": return Lf("Compra {n} dal mercante e rivendili all'asta", "Buy {n} from the merchant and sell them at auction", ["n": "\(n)"])
+        case "disenchant": return Lf("Compra {n} all'asta e disincantali", "Buy {n} at auction and disenchant them", ["n": "\(n)"])
+        case "carry": return Lf("Compra {n} e rivendili nell'altra casa d'aste", "Buy {n} and sell them at the other auction house", ["n": "\(n)"])
+        default: return Lf("Vendi {n}", "Sell {n}", ["n": "\(n)"])
         }
     }
 
@@ -698,8 +698,8 @@ struct TodayView: View {
                 if let t = today, let minutes = t.timeLimit, minutes.isFinite {
                     let n = Fmt.int(Int(minutes.rounded()))
                     Text(t.timeMeasured
-                        ? L("Circa \(n) minuti, misurati sulle tue sessioni.", "About \(n) minutes, measured on your sessions.")
-                        : L("Circa \(n) minuti: una stima, finché l'addon non ha misurato una settimana di gioco.", "About \(n) minutes: an estimate until the addon has measured a week of play."))
+                        ? Lf("Circa {limit} minuti, misurati sulle tue sessioni.", "About {limit} minutes, measured on your sessions.", ["limit": "\(n)"])
+                        : Lf("Circa {limit} minuti: una stima, finché l'addon non ha misurato una settimana di gioco.", "About {limit} minutes: an estimate until the addon has measured a week of play.", ["limit": "\(n)"]))
                         .font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -774,7 +774,7 @@ struct TodayView: View {
         let empty = t.lines.isEmpty
         let missing = empty && dataMissing(t)
         // For whom, and the gold an hour or the counts, on one small line.
-        let who: String? = t.character.map { L("per \($0)", "for \($0)") }
+        let who: String? = t.character.map { Lf("per {character}", "for {character}", ["character": "\($0)"]) }
         let howLong: String? = empty ? nil : pace(t)
         let meta = [who, howLong].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 10) {
@@ -828,7 +828,7 @@ struct TodayView: View {
     private func pace(_ t: TodayPlanInfo) -> String {
         if t.minutesMeasured, let perHour = t.perHour {
             let g = Fmt.int(Fmt.wholeGold(perHour))
-            return L("circa \(g) g l'ora", "about \(g)g an hour")
+            return Lf("circa {g} g l'ora", "about {g}g an hour", ["g": "\(g)"])
         }
         return t.countsText
     }
@@ -912,7 +912,7 @@ struct TodayView: View {
                     .font(.acCallout.weight(.semibold)).monospacedDigit()
                     .foregroundStyle(Color.signed(total))
                     .padding(.trailing, RangeBar.width + 8)
-                    .help(L("Il gruppo in tutto: \(Fmt.signedCoins(total))", "The group in all: \(Fmt.signedCoins(total))"))
+                    .help(Lf("Il gruppo in tutto: {total}", "The group in all: {total}", ["total": "\(Fmt.signedCoins(total))"]))
             }
             ForEach(Array(head.enumerated()), id: \.offset) { _, l in
                 planLine(l, scale: scale)
@@ -941,7 +941,7 @@ struct TodayView: View {
                     .rotationEffect(.degrees(open ? 90 : 0))
                 Text(open
                      ? L("Mostra meno", "Show fewer")
-                     : L("+ altri \(count) · \(Fmt.aboutAmount(total))", "+ \(count) more · \(Fmt.aboutAmount(total))"))
+                     : Lf("+ altri {count} · {about_amount}", "+ {count} more · {about_amount}", ["count": "\(count)", "about_amount": "\(Fmt.aboutAmount(total))"]))
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -965,7 +965,7 @@ struct TodayView: View {
         guard Fmt.hasBand(o), let n = o.lossTenths else { return L("senza fascia", "no range") }
         if n == 0 { return L("meno di 1 volta su 10", "less than once in 10") }
         if n >= 10 { return L("più di 9 volte su 10", "more than 9 times in 10") }
-        return n == 1 ? L("1 volta su 10", "1 time in 10") : L("\(n) volte su 10", "\(n) times in 10")
+        return n == 1 ? L("1 volta su 10", "1 time in 10") : Lf("{n} volte su 10", "{n} times in 10", ["n": "\(n)"])
     }
 
     /// The figures every line carries, the same way whatever its kind: the
@@ -1006,7 +1006,7 @@ struct TodayView: View {
         // A sign that the line may be wrong in the game: never the next
         // move; its words in the tooltip.
         if !l.doubt.isEmpty { tags.append(RowTag(text: L("da controllare", "to check"), color: .caution)) }
-        let doubt = l.doubtText.map { L("Da controllare: \($0).", "To check: \($0).") } ?? ""
+        let doubt = l.doubtText.map { Lf("Da controllare: {doubt_text}.", "To check: {doubt_text}.", ["doubt_text": "\($0)"]) } ?? ""
         let over = l.kind == "sell" ? L("In più rispetto al mercante.", "Over a merchant's price.") : ""
         let tip = ([l.name, over, doubt] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean, loss: !flipWhole) + [tagsSayWhy ? "" : l.why, l.sellText ?? ""])
             .filter { !$0.isEmpty }
@@ -1089,7 +1089,7 @@ struct TodayView: View {
         var sells = unknown
         if let p = l.sell24h, p.isFinite {
             let n = Int((p * 10).rounded())
-            sells = L("\(n) su 10", "\(n) in 10")
+            sells = Lf("{n} su 10", "{n} in 10", ["n": "\(n)"])
         }
         var sold = unknown
         if let v = l.soldPerDay { sold = Fmt.sales(v) }
@@ -1114,7 +1114,7 @@ struct TodayView: View {
     /// What the plan left out and why, closed until asked for.
     private func leftOut(_ items: [LeftOutInfo]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Disclosure(L("Lasciati fuori (\(items.count))", "Left out (\(items.count))"), isOpen: $leftOutOpen)
+            Disclosure(Lf("Lasciati fuori ({left_out})", "Left out ({left_out})", ["left_out": "\(items.count)"]), isOpen: $leftOutOpen)
                 .font(.acCallout)
             if leftOutOpen {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, l in
@@ -1142,12 +1142,12 @@ struct TodayView: View {
                            "The range holds eight cases in ten, measured on this house's prices."))
         }
         if let g = t.goldWorth {
-            parts.append(L("100 g in più oggi renderebbero circa \(Fmt.rangeCoins(g)).", "100g more would bring about \(Fmt.rangeCoins(g)) today."))
+            parts.append(Lf("100 g in più oggi renderebbero circa {gold_worth}.", "100g more would bring about {gold_worth} today.", ["gold_worth": "\(Fmt.rangeCoins(g))"]))
         }
         if let h = t.hourWorth {
-            parts.append(L("Un'ora in più renderebbe circa \(Fmt.rangeCoins(h)).", "An hour more would bring about \(Fmt.rangeCoins(h))."))
+            parts.append(Lf("Un'ora in più renderebbe circa {hour_worth}.", "An hour more would bring about {hour_worth}.", ["hour_worth": "\(Fmt.rangeCoins(h))"]))
         }
-        parts.append(L("Il piano spende \(Fmt.coins(t.gold)) dei \(Fmt.coins(t.cash)) che puoi spendere.", "The plan spends \(Fmt.coins(t.gold)) of the \(Fmt.coins(t.cash)) you can spend."))
+        parts.append(Lf("Il piano spende {gold} dei {cash} che puoi spendere.", "The plan spends {gold} of the {cash} you can spend.", ["gold": "\(Fmt.coins(t.gold))", "cash": "\(Fmt.coins(t.cash))"]))
         if t.keptPrevious {
             parts.append(L("Il piano è quello di prima: il nuovo non valeva il cambio.",
                            "The plan is the one from before: the new one was not worth the change."))
@@ -1192,7 +1192,7 @@ struct TodayView: View {
     private static func listWords(_ names: [String], max: Int = 3) -> String {
         if names.count <= max + 1 { return names.joined(separator: ", ") }
         let rest = names.count - max
-        return names.prefix(max).joined(separator: ", ") + L(" e altri \(rest)", " and \(rest) more")
+        return names.prefix(max).joined(separator: ", ") + Lf(" e altri {names}", " and {names} more", ["names": "\(rest)"])
     }
 
     /// What today's plan buys: the materials of its crafts, the bargains and
@@ -1204,11 +1204,11 @@ struct TodayView: View {
         }
         let names: [String] = buys.map { l in
             let n = "\(Fmt.int(l.quantity))× \(l.name)"
-            if l.kind == "craft" { return L("i materiali per \(n)", "the materials for \(n)") }
+            if l.kind == "craft" { return Lf("i materiali per {n}", "the materials for {n}", ["n": "\(n)"]) }
             return "\(n) (\(purposeOf(l.kind).text))"
         }
         let spend: Int64 = buys.reduce(0) { $0 + $1.gold }
-        return listWords(names) + ". " + L("Spendi in tutto \(Fmt.coins(spend)).", "You spend \(Fmt.coins(spend)) in all.")
+        return listWords(names) + ". " + Lf("Spendi in tutto {spend}.", "You spend {spend} in all.", ["spend": "\(Fmt.coins(spend))"])
     }
 
     /// What today's plan crafts.
@@ -1224,16 +1224,16 @@ struct TodayView: View {
         let here = lines.filter { $0.kind != "carry" }
         let away = lines.filter { $0.kind == "carry" }
         let names: [String] = here.map { l in
-            if l.kind == "craft" { return L("\(l.name) (dalle creazioni)", "\(l.name) (from the crafts)") }
+            if l.kind == "craft" { return Lf("{name} (dalle creazioni)", "{name} (from the crafts)", ["name": "\(l.name)"]) }
             if l.kind == "disenchant" {
-                return L("quello che danno \(Fmt.int(l.quantity))× \(l.name) disincantati", "what \(Fmt.int(l.quantity))× \(l.name) give disenchanted")
+                return Lf("quello che danno {quantity}× {name} disincantati", "what {quantity}× {name} give disenchanted", ["quantity": "\(Fmt.int(l.quantity))", "name": "\(l.name)"])
             }
             return "\(Fmt.int(l.quantity))× \(l.name)"
         }
         var s = names.isEmpty ? "" : listWords(names) + "."
         if !away.isEmpty {
             let other = listWords(away.map(\.name))
-            s += (s.isEmpty ? "" : " ") + L("Nell'altra casa d'aste: \(other).", "At the other auction house: \(other).")
+            s += (s.isEmpty ? "" : " ") + Lf("Nell'altra casa d'aste: {other}.", "At the other auction house: {other}.", ["other": "\(other)"])
         }
         return s + " " + L("Il prezzo è già scritto, mai sotto il tuo costo (taglio della casa d'aste e deposito compresi).",
                            "The price is already written, never under your cost (auction house cut and deposit included).")
@@ -1315,14 +1315,14 @@ struct TodayView: View {
         }
         if let hours = l.durationHours { tags.append(RowTag(text: "\(hours) h", color: .muted)) }
         if let day = l.bestWeekday, !day.isEmpty { tags.append(RowTag(text: day, color: .muted)) }
-        let lots = l.lots > 0 ? L("\(Fmt.int(l.lots)) lotti da \(Fmt.int(l.lotSize)). ", "\(Fmt.int(l.lots)) batches of \(Fmt.int(l.lotSize)). ") + Fmt.glossary("lotto") : ""
+        let lots = l.lots > 0 ? Lf("{lots} lotti da {lot_size}. ", "{lots} batches of {lot_size}. ", ["lots": "\(Fmt.int(l.lots))", "lot_size": "\(Fmt.int(l.lotSize))"]) + Fmt.glossary("lotto") : ""
         let tip = ([l.name] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean) + [l.why, l.riskText, lots])
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         let craft = l.kind == "craft"
         let quantity = craft
-            ? L("da fare \(Fmt.int(l.left))", "to make \(Fmt.int(l.left))")
-            : L("da vendere \(Fmt.int(l.units))", "to sell \(Fmt.int(l.units))")
+            ? Lf("da fare {left}", "to make {left}", ["left": "\(Fmt.int(l.left))"])
+            : Lf("da vendere {units}", "to sell {units}", ["units": "\(Fmt.int(l.units))"])
         return Button { model.openItem(l.itemId, name: l.name) } label: {
             HStack(spacing: 8) {
                 ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
@@ -1334,7 +1334,7 @@ struct TodayView: View {
                     .font(.acCallout).foregroundStyle(Color.muted)
                     .lineLimit(1).fixedSize()
                 if craft, l.inToday > 0 {
-                    Text(verbatim: L("+\(Fmt.int(l.inToday)) oggi", "+\(Fmt.int(l.inToday)) today"))
+                    Text(verbatim: Lf("+{in_today} oggi", "+{in_today} today", ["in_today": "\(Fmt.int(l.inToday))"]))
                         .font(.acCaption).foregroundStyle(Color.muted)
                         .lineLimit(1).fixedSize()
                 }
@@ -1363,11 +1363,11 @@ struct TodayView: View {
     /// The state of the price range ahead that decides (`days`: 7 or 14)
     /// as its chip.
     static func weekBandName(_ state: String, days: UInt32) -> String {
-        let range = L("fascia a \(days) giorni", "\(days)-day range")
+        let range = Lf("fascia a {days} giorni", "{days}-day range", ["days": "\(days)"])
         switch state {
         case "passed": return range
-        case "failed": return L("\(range): non passa", "\(range): fails its test")
-        default: return L("\(range): non misurata", "\(range): not measured")
+        case "failed": return Lf("{range}: non passa", "{range}: fails its test", ["range": "\(range)"])
+        default: return Lf("{range}: non misurata", "{range}: not measured", ["range": "\(range)"])
         }
     }
 
@@ -1415,24 +1415,22 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(vendor, id: \.itemId) { v in
                         dealLine(v.itemId, quantity: v.quantity, name: v.name, symbol: "cart",
-                                 text: L("Compra \(v.quantity) a non più di \(Fmt.coins(v.maxUnit)) l'uno e vendili al mercante.", "Buy \(v.quantity) at no more than \(Fmt.coins(v.maxUnit)) each and sell them to a merchant."),
+                                 text: Lf("Compra {quantity} a non più di {max_unit} l'uno e vendili al mercante.", "Buy {quantity} at no more than {max_unit} each and sell them to a merchant.", ["quantity": "\(v.quantity)", "max_unit": "\(Fmt.coins(v.maxUnit))"]),
                                  profit: v.profit, outcome: nil, scale: scale)
                     }
                     ForEach(flips, id: \.itemId) { f in
                         dealLine(f.itemId, quantity: f.quantity, name: f.name, symbol: Self.kindSymbol("flip"),
-                                 text: L("Compra \(f.quantity) a \(Fmt.coins(f.buyUnit)) l'uno, rivendi a \(Fmt.coins(f.sellUnit)) l'uno.", "Buy \(f.quantity) at \(Fmt.coins(f.buyUnit)) each, resell at \(Fmt.coins(f.sellUnit)) each."),
+                                 text: Lf("Compra {quantity} a {buy_unit} l'uno, rivendi a {sell_unit} l'uno.", "Buy {quantity} at {buy_unit} each, resell at {sell_unit} each.", ["quantity": "\(f.quantity)", "buy_unit": "\(Fmt.coins(f.buyUnit))", "sell_unit": "\(Fmt.coins(f.sellUnit))"]),
                                  profit: f.totalProfit, outcome: f.outcome, scale: scale)
                     }
                     ForEach(resales, id: \.itemId) { r in
                         dealLine(r.itemId, quantity: r.quantity, name: r.name, symbol: Self.kindSymbol("resale"),
-                                 text: L("Compra \(r.quantity) da \(r.merchant) a \(Fmt.coins(r.buyUnit)) l'uno e rivendili all'asta: \(Fmt.coins(r.netUnit)) netti l'uno.",
-                                         "Buy \(r.quantity) from \(r.merchant) at \(Fmt.coins(r.buyUnit)) each and sell them at auction: \(Fmt.coins(r.netUnit)) net each."),
+                                 text: Lf("Compra {quantity} da {merchant} a {buy_unit} l'uno e rivendili all'asta: {net_unit} netti l'uno.", "Buy {quantity} from {merchant} at {buy_unit} each and sell them at auction: {net_unit} net each.", ["quantity": "\(r.quantity)", "merchant": "\(r.merchant)", "buy_unit": "\(Fmt.coins(r.buyUnit))", "net_unit": "\(Fmt.coins(r.netUnit))"]),
                                  profit: r.profit, outcome: nil, scale: scale)
                     }
                     ForEach(de, id: \.itemId) { d in
                         dealLine(d.itemId, quantity: d.quantity, name: d.name, symbol: Self.kindSymbol("disenchant"),
-                                 text: L("Compra \(d.quantity) a non più di \(Fmt.coins(d.maxUnit)) l'uno e disincantali: in media \(Fmt.coins(d.expected)) l'uno.",
-                                         "Buy \(d.quantity) at no more than \(Fmt.coins(d.maxUnit)) each and disenchant them: \(Fmt.coins(d.expected)) each on average."),
+                                 text: Lf("Compra {quantity} a non più di {max_unit} l'uno e disincantali: in media {expected} l'uno.", "Buy {quantity} at no more than {max_unit} each and disenchant them: {expected} each on average.", ["quantity": "\(d.quantity)", "max_unit": "\(Fmt.coins(d.maxUnit))", "expected": "\(Fmt.coins(d.expected))"]),
                                  profit: d.profit, outcome: nil, scale: scale)
                     }
                 }
@@ -1808,12 +1806,12 @@ struct GoalPanel: View {
         guard let likely = d.etaP50 else { return nil }
         let early = d.etaP10 ?? likely
         if let late = d.etaP90, Fmt.day(early) == Fmt.day(late) {
-            return L("Arrivo: \(Fmt.theDay(likely))", "Arrival: \(Fmt.day(likely))")
+            return Lf("Arrivo: {date}", "Arrival: {date}", ["date": Fmt.theDay(likely)])
         }
-        let lateIt = d.etaP90.map { Fmt.theDay($0) } ?? "più tardi"
-        let lateEn = d.etaP90.map { Fmt.day($0) } ?? "later"
-        return L("Arrivo: tra \(Fmt.theDay(early)) e \(lateIt), più probabile \(Fmt.theDay(likely))",
-                 "Arrival: between \(Fmt.day(early)) and \(lateEn), most likely \(Fmt.day(likely))")
+        guard let late = d.etaP90 else {
+            return Lf("Arrivo: tra {early} e più tardi, più probabile {likely}", "Arrival: between {early} and later, most likely {likely}", ["early": Fmt.theDay(early), "likely": Fmt.theDay(likely)])
+        }
+        return Lf("Arrivo: tra {early} e {late}, più probabile {likely}", "Arrival: between {early} and {late}, most likely {likely}", ["early": Fmt.theDay(early), "late": Fmt.theDay(late), "likely": Fmt.theDay(likely)])
     }
 
     // -------------------------------------------------------------- record
@@ -1865,8 +1863,8 @@ struct GoalPanel: View {
             if let gold = e.finalGold {
                 let g = Fmt.int(Fmt.wholeGold(gold))
                 lines.append(reached
-                    ? L("Obiettivo raggiunto: \(g) g alla scadenza", "Goal reached: \(g)g at the deadline")
-                    : L("Obiettivo mancato: \(g) g alla scadenza", "Goal missed: \(g)g at the deadline"))
+                    ? Lf("Obiettivo raggiunto: {g} g alla scadenza", "Goal reached: {g}g at the deadline", ["g": "\(g)"])
+                    : Lf("Obiettivo mancato: {g} g alla scadenza", "Goal missed: {g}g at the deadline", ["g": "\(g)"]))
             } else {
                 lines.append(reached ? L("Obiettivo raggiunto", "Goal reached") : L("Obiettivo mancato", "Goal missed"))
             }

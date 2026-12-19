@@ -26,8 +26,8 @@ use capital_core::market::MarketKey;
 use capital_core::money::Copper;
 use capital_core::{Timestamp, DAY};
 
-use crate::analysis::tr;
 use crate::{Engine, Result};
+use crate::i18n::trf;
 
 const KEY: &str = "paper.v1";
 /// Days of prices the comparison looks at.
@@ -136,17 +136,9 @@ impl Engine {
                 match all.filter(|a| (2 * a.app_better < a.days) != (2 * l.app_better < l.days)) {
                     Some(a) => {
                         let (naive, app) = (a.days - a.app_better, l.app_better);
-                        tr(
-                            &settings,
-                            &format!("Sulla carta, sui prezzi del tuo mercato degli ultimi 30 giorni, il confronto con un piano ingenuo dipende da quante unità il mercato compra davvero: se compra tutto quello che metti in vendita, rende di più il piano ingenuo in {naive} giorni su {}; se compra al massimo un giorno di vendite, rende di più quello dell'app in {app} giorni su {}. Quante ne compra davvero lo dirà il tuo registro. È un conto su prezzi chiesti, non su vendite.", a.days, l.days),
-                            &format!("On paper, on your market's prices of the last 30 days, the comparison with a naive plan rests on how many units the market really buys: if it buys all you list, the naive plan makes more on {naive} days of {}; if it buys no more than a day's sales, the app's plan makes more on {app} days of {}. How many it really buys, your record will say. It is a sum on asked prices, not on sales.", a.days, l.days),
-                        )
+                        trf(&settings, "Sulla carta, sui prezzi del tuo mercato degli ultimi 30 giorni, il confronto con un piano ingenuo dipende da quante unità il mercato compra davvero: se compra tutto quello che metti in vendita, rende di più il piano ingenuo in {naive} giorni su {days}; se compra al massimo un giorno di vendite, rende di più quello dell'app in {app} giorni su {days2}. Quante ne compra davvero lo dirà il tuo registro. È un conto su prezzi chiesti, non su vendite.", "On paper, on your market's prices of the last 30 days, the comparison with a naive plan rests on how many units the market really buys: if it buys all you list, the naive plan makes more on {naive} days of {days}; if it buys no more than a day's sales, the app's plan makes more on {app} days of {days2}. How many it really buys, your record will say. It is a sum on asked prices, not on sales.", &[("naive", &naive), ("days", &a.days), ("app", &app), ("days2", &l.days)])
                     }
-                    None => tr(
-                        &settings,
-                        &format!("Sui prezzi del tuo mercato degli ultimi 30 giorni, il piano dell'app avrebbe reso più del piano ingenuo in {} giorni su {}. È un conto su prezzi chiesti, non su vendite.", l.app_better, l.days),
-                        &format!("On your market's prices of the last 30 days, the app's plan would have made more than the naive plan on {} days of {}. It is a sum on asked prices, not on sales.", l.app_better, l.days),
-                    ),
+                    None => trf(&settings, "Sui prezzi del tuo mercato degli ultimi 30 giorni, il piano dell'app avrebbe reso più del piano ingenuo in {app_better} giorni su {days}. È un conto su prezzi chiesti, non su vendite.", "On your market's prices of the last 30 days, the app's plan would have made more than the naive plan on {app_better} days of {days}. It is a sum on asked prices, not on sales.", &[("app_better", &l.app_better), ("days", &l.days)]),
                 }
             }
             None => String::new(),

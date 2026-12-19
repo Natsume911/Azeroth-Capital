@@ -45,6 +45,7 @@ use crate::analysis::{coins, tr};
 use crate::settings::Settings;
 use crate::today::{times_in_ten, TodayLine};
 use crate::{Engine, Result};
+use crate::i18n::trf;
 
 /// Cases a measured range rests on before its line can be called `high`.
 pub const RELIABLE_CASES: u32 = 30;
@@ -134,13 +135,13 @@ pub fn reliability_words(settings: &Settings, o: &Outcome, doubt_text: Option<&s
     let t = |it: &str, en: &str| tr(settings, it, en);
     let loses = || {
         let times = times_in_ten(settings, o.loss_tenths().unwrap_or(0));
-        t(&format!("perde {times}"), &format!("loses {times}"))
+        trf(settings, "perde {times}", "loses {times}", &[("times", &times)])
     };
     let words: Vec<String> = reasons
         .iter()
         .map(|r| match *r {
             "doubt" => match doubt_text {
-                Some(d) => t(&format!("da controllare: {d}"), &format!("to check: {d}")),
+                Some(d) => trf(settings, "da controllare: {d}", "to check: {d}", &[("d", &d)]),
                 None => t("da controllare", "to check"),
             },
             "cannot_estimate" => t("prezzi di una classe che qui non regge la prova", "its kind of prices fails its test at this house"),
@@ -152,7 +153,7 @@ pub fn reliability_words(settings: &Settings, o: &Outcome, doubt_text: Option<&s
             "measured" => {
                 let n = o.cases;
                 let lose = loses();
-                t(&format!("misurata su {n} casi passati, {lose}"), &format!("measured on {n} past cases, {lose}"))
+                trf(settings, "misurata su {n} casi passati, {lose}", "measured on {n} past cases, {lose}", &[("n", &n), ("lose", &lose)])
             }
             other => other.to_string(),
         })
@@ -172,30 +173,27 @@ pub(crate) fn capitalized(s: &str) -> String {
 /// What a line asks, in a few words, for a card: "Craft 10", "Buy 12, at
 /// most 1g 20s each, and resell", "Sell 5" (the item's name beside it).
 pub fn advice_words(settings: &Settings, kind: &str, quantity: u64, gold: Copper, buy_max: Option<Copper>) -> String {
-    let t = |it: &str, en: &str| tr(settings, it, en);
     let n = quantity;
-    let at_most = |it: &str, en: &str| match buy_max {
-        Some(p) => {
-            let p = coins(p);
-            t(&format!("Compra {n}, al massimo {p} l'uno, e {it}"), &format!("Buy {n}, at most {p} each, and {en}"))
-        }
-        None => t(&format!("Compra {n} e {it}"), &format!("Buy {n} and {en}")),
-    };
+    let p = buy_max.map(|p| coins(&settings.language, p)).unwrap_or_default();
+    let values: [(&str, &dyn std::fmt::Display); 2] = [("n", &n), ("p", &p)];
     match kind {
-        "craft" if gold > 0 => t(&format!("Compra i materiali e crea {n}"), &format!("Buy the materials and craft {n}")),
-        "craft" => t(&format!("Crea {n}"), &format!("Craft {n}")),
-        "cooldown" => t(&format!("Crea {n} (cooldown pronto)"), &format!("Craft {n} (cooldown ready)")),
-        "flip" => at_most("rivendi all'asta", "resell at auction"),
+        "craft" if gold > 0 => trf(settings, "Compra i materiali e crea {n}", "Buy the materials and craft {n}", &[("n", &n)]),
+        "craft" => trf(settings, "Crea {n}", "Craft {n}", &[("n", &n)]),
+        "cooldown" => trf(settings, "Crea {n} (cooldown pronto)", "Craft {n} (cooldown ready)", &[("n", &n)]),
+        "flip" if buy_max.is_some() => trf(settings, "Compra {n}, al massimo {p} l'uno, e rivendi all'asta", "Buy {n}, at most {p} each, and resell at auction", &values),
+        "flip" => trf(settings, "Compra {n} e rivendi all'asta", "Buy {n} and resell at auction", &values),
         "resale" => match buy_max {
             Some(p) => {
-                let p = coins(p);
-                t(&format!("Compra {n} dal mercante a {p} l'uno e vendi all'asta"), &format!("Buy {n} from the merchant at {p} each and sell at auction"))
+                let p = coins(&settings.language, p);
+                trf(settings, "Compra {n} dal mercante a {p} l'uno e vendi all'asta", "Buy {n} from the merchant at {p} each and sell at auction", &[("n", &n), ("p", &p)])
             }
-            None => t(&format!("Compra {n} dal mercante e vendi all'asta"), &format!("Buy {n} from the merchant and sell at auction")),
+            None => trf(settings, "Compra {n} dal mercante e vendi all'asta", "Buy {n} from the merchant and sell at auction", &[("n", &n)]),
         },
-        "disenchant" => at_most("disincanta", "disenchant"),
-        "carry" => at_most("vendi nell'altra casa d'aste", "sell at the other auction house"),
-        _ => t(&format!("Vendi {n}"), &format!("Sell {n}")),
+        "disenchant" if buy_max.is_some() => trf(settings, "Compra {n}, al massimo {p} l'uno, e disincanta", "Buy {n}, at most {p} each, and disenchant", &values),
+        "disenchant" => trf(settings, "Compra {n} e disincanta", "Buy {n} and disenchant", &values),
+        "carry" if buy_max.is_some() => trf(settings, "Compra {n}, al massimo {p} l'uno, e vendi nell'altra casa d'aste", "Buy {n}, at most {p} each, and sell at the other auction house", &values),
+        "carry" => trf(settings, "Compra {n} e vendi nell'altra casa d'aste", "Buy {n} and sell at the other auction house", &values),
+        _ => trf(settings, "Vendi {n}", "Sell {n}", &[("n", &n)]),
     }
 }
 
@@ -209,26 +207,26 @@ pub fn ago_words(settings: &Settings, secs: i64) -> String {
     } else if minutes == 1 {
         t("un minuto fa", "a minute ago")
     } else if minutes < 60 {
-        t(&format!("{minutes} minuti fa"), &format!("{minutes} minutes ago"))
+        trf(settings, "{minutes} minuti fa", "{minutes} minutes ago", &[("minutes", &minutes)])
     } else if minutes < 48 * 60 {
         let hours = (minutes as f64 / 60.0).round() as i64;
         if hours <= 1 {
             t("un'ora fa", "an hour ago")
         } else {
-            t(&format!("{hours} ore fa"), &format!("{hours} hours ago"))
+            trf(settings, "{hours} ore fa", "{hours} hours ago", &[("hours", &hours)])
         }
     } else {
         let days = secs / DAY;
-        t(&format!("{days} giorni fa"), &format!("{days} days ago"))
+        trf(settings, "{days} giorni fa", "{days} days ago", &[("days", &days)])
     }
 }
 
 /// An amount with its sign, as a gain or a loss: "+12g 30s", "-3g".
-fn signed(c: Copper) -> String {
+fn signed(lang: &str, c: Copper) -> String {
     match c {
-        c if c > 0 => format!("+{}", coins(c)),
-        c if c < 0 => format!("-{}", coins(-c)),
-        _ => coins(0),
+        c if c > 0 => format!("+{}", coins(lang, c)),
+        c if c < 0 => format!("-{}", coins(lang, -c)),
+        _ => coins(lang, 0),
     }
 }
 
@@ -250,7 +248,7 @@ pub fn roi_words(settings: &Settings, roi: f64, measured: bool) -> String {
         format!("{:.0}%", pct.round())
     } else {
         let p = (pct / 10.0).round() * 10.0;
-        tr(settings, &format!("circa {p:.0}%"), &format!("about {p:.0}%"))
+        trf(settings, "circa {p}%", "about {p}%", &[("p", &format!("{p:.0}"))])
     }
 }
 
@@ -319,8 +317,8 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
             _ => None,
         };
         match (l.duration, pace) {
-            (Some(h), Some(p)) => why.push(t(&format!("Mettila all'asta per {h} ore: {p}."), &format!("List it for {h} hours: {p}."))),
-            (Some(h), None) => why.push(t(&format!("Mettila all'asta per {h} ore."), &format!("List it for {h} hours."))),
+            (Some(h), Some(p)) => why.push(trf(settings, "Mettila all'asta per {h} ore: {p}.", "List it for {h} hours: {p}.", &[("h", &h), ("p", &p)])),
+            (Some(h), None) => why.push(trf(settings, "Mettila all'asta per {h} ore.", "List it for {h} hours.", &[("h", &h)])),
             (None, Some(p)) => why.push(sentence(&p)),
             (None, None) => {}
         }
@@ -328,7 +326,7 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
         why.push(sentence(&l.why));
     }
     if let Some(d) = &l.doubt_text {
-        why.push(t(&format!("Da controllare in gioco prima di comprare: {d}."), &format!("To check in game before you buy: {d}.")));
+        why.push(trf(settings, "Da controllare in gioco prima di comprare: {d}.", "To check in game before you buy: {d}.", &[("d", &d)]));
     }
     why.push(match &l.last_time {
         Some(last) => sentence(last),
@@ -339,20 +337,17 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
     let over = if l.kind == "sell" { t(" in più rispetto al mercante", " over a merchant's price") } else { String::new() };
     let mut earn = Vec::new();
     match (o.p10, o.p50, o.p90) {
-        (Some(lo), Some(mid), Some(hi)) if o.evidence.ranged() => earn.push(t(
-            &format!("Più probabile {}{over}: 8 casi su 10 tra {} e {}.", signed(mid), signed(lo), signed(hi)),
-            &format!("Most likely {}{over}: 8 cases in 10 between {} and {}.", signed(mid), signed(lo), signed(hi)),
-        )),
-        _ => earn.push(t(&format!("Circa {}{over}: una stima iniziale, senza fascia.", signed(o.mean)), &format!("About {}{over}: a first estimate, with no range.", signed(o.mean)))),
+        (Some(lo), Some(mid), Some(hi)) if o.evidence.ranged() => earn.push(trf(settings, "Più probabile {mid}{over}: 8 casi su 10 tra {lo} e {hi}.", "Most likely {mid}{over}: 8 cases in 10 between {lo} and {hi}.", &[("mid", &signed(&settings.language, mid)), ("over", &over), ("lo", &signed(&settings.language, lo)), ("hi", &signed(&settings.language, hi))])),
+        _ => earn.push(trf(settings, "Circa {mean}{over}: una stima iniziale, senza fascia.", "About {mean}{over}: a first estimate, with no range.", &[("mean", &signed(&settings.language, o.mean)), ("over", &over)])),
     }
     earn.push(match (l.gold, l.kind.as_str()) {
-        (g, _) if g > 0 => t(&format!("Impegna {} finché l'oro non rientra.", coins(g)), &format!("It ties up {} until the gold is back.", coins(g))),
+        (g, _) if g > 0 => trf(settings, "Impegna {g} finché l'oro non rientra.", "It ties up {g} until the gold is back.", &[("g", &coins(&settings.language, g))]),
         (_, "sell") => t("Non impegna oro: la merce è già tua.", "It ties up no gold: the goods are already yours."),
         _ => t("Non impegna oro: i materiali li hai già.", "It ties up no gold: you already have the materials."),
     });
     if let Some(r) = l.roi {
         let p = roi_words(settings, r, o.evidence.ranged());
-        earn.push(t(&format!("Rende {p} dell'oro impegnato."), &format!("It returns {p} of the gold it ties up.")));
+        earn.push(trf(settings, "Rende {p} dell'oro impegnato.", "It returns {p} of the gold it ties up.", &[("p", &p)]));
     }
     if let Some(s) = &l.sell_text {
         earn.push(sentence(s));
@@ -360,7 +355,7 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
     if o.evidence.ranged() {
         if let Some(n) = o.loss_tenths() {
             let times = times_in_ten(settings, n);
-            earn.push(t(&format!("Perde {times}."), &format!("It loses {times}.")));
+            earn.push(trf(settings, "Perde {times}.", "It loses {times}.", &[("times", &times)]));
         }
     }
 
@@ -370,14 +365,11 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
         let mut c = l.reliability_text.trim_end_matches('.').chars();
         c.next().map(|f| f.to_lowercase().collect::<String>() + c.as_str()).unwrap_or_default()
     };
-    let mut reliable = vec![t(&format!("Affidabilità {word}: {because}."), &format!("Reliability {word}: {because}."))];
+    let mut reliable = vec![trf(settings, "Affidabilità {word}: {because}.", "Reliability {word}: {because}.", &[("word", &word), ("because", &because)])];
     match (o.evidence, o.own.level) {
         // Tuned on, or checked against, the player's own results.
-        (Evidence::Market, level) if level != OwnLevel::None => reliable.push(sentence(&o.own.words(settings.language != "en"))),
-        (Evidence::Market, _) if o.cases >= RELIABLE_CASES => reliable.push(t(
-            &format!("La fascia viene dai prezzi passati di questa casa ({} casi), non ancora dai tuoi risultati.", o.cases),
-            &format!("The range comes from this house's past prices ({} cases), not yet from your own results.", o.cases),
-        )),
+        (Evidence::Market, level) if level != OwnLevel::None => reliable.push(sentence(&crate::today::own_words(settings, &o.own))),
+        (Evidence::Market, _) if o.cases >= RELIABLE_CASES => reliable.push(trf(settings, "La fascia viene dai prezzi passati di questa casa ({cases} casi), non ancora dai tuoi risultati.", "The range comes from this house's past prices ({cases} cases), not yet from your own results.", &[("cases", &o.cases)])),
         (Evidence::Market, _) => reliable.push(t(
             "La fascia viene da pochi prezzi passati di questa casa: prendila come un'indicazione.",
             "The range comes from few of this house's past prices: take it as a hint.",
@@ -392,14 +384,14 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
         _ => {}
     }
     reliable.push(match &l.doubt_text {
-        Some(d) => t(&format!("Segnali da controllare: {d}."), &format!("Signs to check: {d}.")),
+        Some(d) => trf(settings, "Segnali da controllare: {d}.", "Signs to check: {d}.", &[("d", &d)]),
         None => t("Nessun segnale da controllare sui prezzi di oggi.", "No sign to check on today's prices."),
     });
 
     // How fresh are the data?
     let mut fresh = Vec::new();
     fresh.push(match data.updated_at {
-        Some(_) => t(&format!("Prezzi di questa casa: aggiornati {}.", data.age_text), &format!("This house's prices: updated {}.", data.age_text)),
+        Some(_) => trf(settings, "Prezzi di questa casa: aggiornati {age_text}.", "This house's prices: updated {age_text}.", &[("age_text", &data.age_text)]),
         None => t("Nessun prezzo di questa casa ancora.", "No prices of this house yet."),
     });
     fresh.push(match data.sales_source.as_str() {
@@ -407,7 +399,7 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
         "region" => t("Vendite al giorno: la stima della regione, non misurate in questa casa.", "Sales a day: the region's estimate, not measured at this house."),
         _ => {
             let n = data.days_observed;
-            t(&format!("Vendite al giorno: misurate qui in {n} degli ultimi 7 giorni."), &format!("Sales a day: measured here on {n} of the last 7 days."))
+            trf(settings, "Vendite al giorno: misurate qui in {n} degli ultimi 7 giorni.", "Sales a day: measured here on {n} of the last 7 days.", &[("n", &n)])
         }
     });
     if !data.own_text.is_empty() {
@@ -541,16 +533,16 @@ impl Engine {
                 "prices_old" => t("prezzi di più di 3 ore fa", "prices over 3 hours old"),
                 "few_days" if sales_source == "demo" => t("vendite dimostrative, non misurate", "demo sales, not measured"),
                 "few_days" if days_observed == 0 => t("vendite non misurate in questa casa: la stima della regione", "sales not measured at this house: the region's estimate"),
-                "few_days" => t(&format!("vendite misurate qui solo in {days_observed} degli ultimi 7 giorni"), &format!("sales measured here on only {days_observed} of the last 7 days")),
+                "few_days" => trf(settings, "vendite misurate qui solo in {days_observed} degli ultimi 7 giorni", "sales measured here on only {days_observed} of the last 7 days", &[("days_observed", &days_observed)]),
                 "own_missing" => t("il tuo personaggio non è ancora stato letto", "your character not read yet"),
                 "own_old" => t("il tuo personaggio letto più di 3 giorni fa", "your character read over 3 days ago"),
-                _ => t(&format!("prezzi recenti, vendite misurate qui in {days_observed} degli ultimi 7 giorni"), &format!("fresh prices, sales measured here on {days_observed} of the last 7 days")),
+                _ => trf(settings, "prezzi recenti, vendite misurate qui in {days_observed} degli ultimi 7 giorni", "fresh prices, sales measured here on {days_observed} of the last 7 days", &[("days_observed", &days_observed)]),
             })
             .collect();
         let sales_per_day = book.and_then(|b| median(items.iter().filter_map(|i| b.sold_per_day(*i)).collect()));
         let sales_text = sales_per_day.map(|v| {
             let n = count_words(settings, v);
-            t(&format!("Gli oggetti del piano: {n} venduti al giorno qui (mediana)"), &format!("Today's items: {n} sold a day here (median)"))
+            trf(settings, "Gli oggetti del piano: {n} venduti al giorno qui (mediana)", "Today's items: {n} sold a day here (median)", &[("n", &n)])
         });
         let mut sources = Vec::new();
         if let Some(i) = &info {
@@ -571,7 +563,7 @@ impl Engine {
         let own_text = match (character, own_age) {
             (Some(c), Some(a)) => {
                 let ago = ago_words(settings, a);
-                t(&format!("{}: letto dall'addon {ago}", c.name), &format!("{}: read by the addon {ago}", c.name))
+                trf(settings, "{name}: letto dall'addon {ago}", "{name}: read by the addon {ago}", &[("name", &c.name), ("ago", &ago)])
             }
             _ => t("Il tuo personaggio: non ancora letto dall'addon", "Your character: not read by the addon yet"),
         };
@@ -664,8 +656,8 @@ mod tests {
         assert_eq!(roi_words(&en, 0.4271, true), "43%");
         assert_eq!(roi_words(&en, 0.4271, false), "about 40%");
         assert_eq!(roi_words(&it, 0.4271, false), "circa 40%");
-        assert_eq!(signed(123_456), "+12g 34s");
-        assert_eq!(signed(-500), "-5s");
+        assert_eq!(signed("en", 123_456), "+12g 34s");
+        assert_eq!(signed("en", -500), "-5s");
     }
 
     #[test]

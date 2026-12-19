@@ -8,7 +8,7 @@
 import "./SearchPalette.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CornerDownLeft, FlaskConical, Search } from "lucide-preact";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store } from "../store";
 import { SECTIONS, SETTINGS_ICON, section, tabTitle } from "../nav";
@@ -242,7 +242,7 @@ export function SearchPalette(p: { onClose: () => void }) {
               })}
             </div>
           ))}
-          {q && flat.length === 0 && !waiting && <div class="sp-empty">{L(`Niente per «${query.trim()}».`, `Nothing for “${query.trim()}”.`)}</div>}
+          {q && flat.length === 0 && !waiting && <div class="sp-empty">{Lf("Niente per «{query}».", "Nothing for “{query}”.", { query: query.trim() })}</div>}
         </div>
         <div class="sp-hints caption">
           <span>

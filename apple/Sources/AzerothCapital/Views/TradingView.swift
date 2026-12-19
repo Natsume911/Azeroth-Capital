@@ -147,8 +147,7 @@ struct TradingView: View {
                     TableColumn(L("Quantità", "Qty"), value: \.quantity) { f in
                         Text(f.quantityEstimated ? "≥ \(Fmt.int(f.quantity))" : Fmt.int(f.quantity)).numeric()
                             .help(f.quantityEstimated
-                                  ? L("Dal riepilogo dei prezzi è certa solo l'asta al prezzo minimo: in gioco il prezzo massimo ne compra fino a \(f.maxQuantity).",
-                                      "The price summary vouches only for the listing at the lowest price: in game the price ceiling buys up to \(f.maxQuantity).")
+                                  ? Lf("Dal riepilogo dei prezzi è certa solo l'asta al prezzo minimo: in gioco il prezzo massimo ne compra fino a {max_quantity}.", "The price summary vouches only for the listing at the lowest price: in game the price ceiling buys up to {max_quantity}.", ["max_quantity": "\(f.maxQuantity)"])
                                   : L("Unità contate sulle inserzioni sotto il prezzo massimo.", "Units counted on the listings under the price ceiling."))
                     }.width(60)
                     TableColumn(L("Prezzo normale", "Usual price"), value: \.referencePrice) { f in Text(coins: f.referencePrice).numeric() }
@@ -247,9 +246,9 @@ struct TradingView: View {
                     TableColumn(L("Incantamento", "Enchanting"), value: \.skill) { d in
                         if let s = skill, s >= d.skill {
                             Text(Fmt.int(d.skill)).numeric()
-                                .help(L("Serve Incantamento \(d.skill): un tuo personaggio ce l'ha.", "Needs Enchanting \(d.skill): one of your characters has it."))
+                                .help(Lf("Serve Incantamento {skill}: un tuo personaggio ce l'ha.", "Needs Enchanting {skill}: one of your characters has it.", ["skill": "\(d.skill)"]))
                         } else {
-                            Text(L("serve \(d.skill)", "needs \(d.skill)")).foregroundStyle(Color.caution)
+                            Text(Lf("serve {skill}", "needs {skill}", ["skill": "\(d.skill)"])).foregroundStyle(Color.caution)
                                 .help(L("Nessun tuo personaggio arriva a questo livello di Incantamento.", "None of your characters reaches this Enchanting skill."))
                         }
                     }.width(90)

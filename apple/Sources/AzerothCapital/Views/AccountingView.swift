@@ -279,16 +279,16 @@ struct TrackRecordPanel: View {
 
     /// A count and its word, singular or plural: `1 venduta`, `7 vendute`.
     private static func counted(_ n: UInt32, _ one: String, _ many: String) -> String {
-        "\(Fmt.int(n)) " + (n == 1 ? one : many)
+        "\(Fmt.int(n)) " + (Lang.isOne(Int(n)) ? one : many)
     }
 
     /// `Le tue aste da 8 ore: 41 vendute, 22 scadute, 1g 20s di depositi
     /// persi.` Sold in part, cancelled and on sale only when there are some.
     static func lengthLine(_ d: DurationRecordInfo) -> String {
-        var parts = [counted(d.sold, L("venduta", "sold"), L("vendute", "sold"))]
-        if d.partly > 0 { parts.append(counted(d.partly, L("venduta in parte", "sold in part"), L("vendute in parte", "sold in part"))) }
-        parts.append(counted(d.expired, L("scaduta", "expired"), L("scadute", "expired")))
-        if d.cancelled > 0 { parts.append(counted(d.cancelled, L("annullata", "cancelled"), L("annullate", "cancelled"))) }
+        var parts = [counted(d.sold, L("venduta", "sold"), Lc("many", "vendute", "sold"))]
+        if d.partly > 0 { parts.append(counted(d.partly, L("venduta in parte", "sold in part"), Lc("many", "vendute in parte", "sold in part"))) }
+        parts.append(counted(d.expired, L("scaduta", "expired"), Lc("many", "scadute", "expired")))
+        if d.cancelled > 0 { parts.append(counted(d.cancelled, L("annullata", "cancelled"), Lc("many", "annullate", "cancelled"))) }
         if d.open > 0 { parts.append(counted(d.open, L("in vendita", "on sale"), L("in vendita", "on sale"))) }
         parts.append(d.depositsLost > 0
             ? Lf("{deposits_lost} di depositi persi", "{deposits_lost} of deposits lost", ["deposits_lost": "\(Fmt.coins(d.depositsLost))"])

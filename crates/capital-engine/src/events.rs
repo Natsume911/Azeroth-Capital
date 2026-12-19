@@ -12,6 +12,7 @@ use capital_core::{ItemId, Timestamp};
 use crate::analysis::tr;
 use crate::views::{MarketFilter, MarketSort};
 use crate::{Engine, Result};
+use crate::i18n::trf;
 
 const DAY: Timestamp = 86_400;
 const WEEK: Timestamp = 7 * DAY;
@@ -439,11 +440,11 @@ pub fn next_reset(region: Region, now: Timestamp) -> Timestamp {
 }
 
 /// When a region resets, in words.
-fn reset_schedule(region: Region) -> (&'static str, &'static str) {
+fn reset_schedule(settings: &crate::Settings, region: Region) -> String {
     match region {
-        Region::Us => ("Nord America: martedì alle 15:00 UTC", "North America: Tuesdays at 15:00 UTC"),
-        Region::Eu => ("Europa: mercoledì alle 04:00 UTC", "Europe: Wednesdays at 04:00 UTC"),
-        Region::Kr | Region::Tw => ("Corea e Taiwan: mercoledì alle 23:00 UTC", "Korea and Taiwan: Wednesdays at 23:00 UTC"),
+        Region::Us => tr(settings, "Nord America: martedì alle 15:00 UTC", "North America: Tuesdays at 15:00 UTC"),
+        Region::Eu => tr(settings, "Europa: mercoledì alle 04:00 UTC", "Europe: Wednesdays at 04:00 UTC"),
+        Region::Kr | Region::Tw => tr(settings, "Corea e Taiwan: mercoledì alle 23:00 UTC", "Korea and Taiwan: Wednesdays at 23:00 UTC"),
     }
 }
 
@@ -537,9 +538,9 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
 fn duration(settings: &crate::Settings, seconds: Timestamp) -> String {
     let (d, h) = (seconds / DAY, (seconds % DAY) / 3_600);
     match (d, h) {
-        (0, h) => tr(settings, &format!("{h} h"), &format!("{h} h")),
-        (d, 0) => tr(settings, &format!("{d} g"), &format!("{d} d")),
-        (d, h) => tr(settings, &format!("{d} g {h} h"), &format!("{d} d {h} h")),
+        (0, h) => trf(settings, "{h} h", "{h} h", &[("h", &h)]),
+        (d, 0) => trf(settings, "{d} g", "{d} d", &[("d", &d)]),
+        (d, h) => trf(settings, "{d} g {h} h", "{d} d {h} h", &[("d", &d), ("h", &h)]),
     }
 }
 
@@ -643,15 +644,15 @@ impl Engine {
         let mut notes = std::collections::HashMap::new();
         for e in self.upcoming_events(market, now)?.into_iter().filter(|e| e.kind != "reset") {
             let when = if e.starts_at > now {
-                tr(&settings, &format!("tra {}", duration(&settings, e.starts_at - now)), &format!("in {}", duration(&settings, e.starts_at - now)))
+                trf(&settings, "tra {time}", "in {time}", &[("time", &duration(&settings, e.starts_at - now))])
             } else {
                 tr(&settings, "in corso", "under way")
             };
             for i in e.items {
                 let Some(id) = i.item_id else { continue };
                 let note = match i.expect {
-                    Expect::Up => tr(&settings, &format!("domanda in salita: {} ({when})", e.title), &format!("demand rising: {} ({when})", e.title)),
-                    Expect::Down => tr(&settings, &format!("prezzo in calo intorno a: {} ({when})", e.title), &format!("price falling around: {} ({when})", e.title)),
+                    Expect::Up => trf(&settings, "domanda in salita: {title} ({when})", "demand rising: {title} ({when})", &[("title", &e.title), ("when", &when)]),
+                    Expect::Down => trf(&settings, "prezzo in calo intorno a: {title} ({when})", "price falling around: {title} ({when})", &[("title", &e.title), ("when", &when)]),
                 };
                 notes.entry(id).or_insert(note);
             }
@@ -758,9 +759,8 @@ impl Engine {
         // The weekly reset is each region's own: the first one after a raid
         // tier opens is when its second week of demand starts.
         let reset = next_reset(market.region, now);
-        let (when_it, when_en) = reset_schedule(market.region);
+        let when = reset_schedule(&settings, market.region);
         let first_after_raid = calendar.events.iter().any(|e| e.def.kind == "raid" && e.in_region(here) && e.at < reset && e.at > reset - WEEK);
-        let (first_it, first_en) = if first_after_raid { ("Il primo dopo l'apertura dei raid. ", "The first since the raids opened. ") } else { ("", "") };
         out.push(GameEvent {
             id: format!("reset-{reset}"),
             kind: "reset".into(),
@@ -769,11 +769,21 @@ impl Engine {
             announced: true,
             source: String::new(),
             title: tr(&settings, "Reset settimanale", "Weekly reset"),
-            detail: tr(
-                &settings,
-                &format!("{first_it}Si azzerano i lock dei raid ({when_it}): dopo il reset tornano le richieste di consumabili per la settimana."),
-                &format!("{first_en}Raid lockouts reset ({when_en}): consumable demand for the week comes back after it."),
-            ),
+            detail: if first_after_raid {
+                trf(
+                    &settings,
+                    "Il primo dopo l'apertura dei raid. Si azzerano i lock dei raid ({when}): dopo il reset tornano le richieste di consumabili per la settimana.",
+                    "The first since the raids opened. Raid lockouts reset ({when}): consumable demand for the week comes back after it.",
+                    &[("when", &when)],
+                )
+            } else {
+                trf(
+                    &settings,
+                    "Si azzerano i lock dei raid ({when}): dopo il reset tornano le richieste di consumabili per la settimana.",
+                    "Raid lockouts reset ({when}): consumable demand for the week comes back after it.",
+                    &[("when", &when)],
+                )
+            },
             items: Vec::new(),
             run_up_from: reset,
             measured_up: None,
@@ -1172,9 +1182,10 @@ mod tests {
 
     #[test]
     fn reset_days_in_words() {
-        assert!(reset_schedule(Region::Eu).1.contains("Wednesdays at 04:00"));
-        assert!(reset_schedule(Region::Us).1.contains("Tuesdays at 15:00"));
-        assert!(reset_schedule(Region::Kr).1.contains("23:00"));
+        let en = crate::Settings { language: "en".into(), ..Default::default() };
+        assert!(reset_schedule(&en, Region::Eu).contains("Wednesdays at 04:00"));
+        assert!(reset_schedule(&en, Region::Us).contains("Tuesdays at 15:00"));
+        assert!(reset_schedule(&en, Region::Kr).contains("23:00"));
         // KR and TW: Wednesday 23:00 UTC.
         let monday = 1_796_644_800;
         assert_eq!(next_reset(Region::Tw, monday), monday + 2 * DAY + 11 * 3_600);

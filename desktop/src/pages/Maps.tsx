@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CircleEllipsis, Hourglass, Leaf, Map as MapIcon, Send, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "../bridge";
-import { L, Lf } from "../i18n";
+import { L, Lc, Lf } from "../i18n";
 import { act, store, useLoad, useStore } from "../store";
 import { engine, type MapPointRecord, type Route } from "../generated/engine";
 import { EmptyState, HelpTip, Panel, Segmented, Select } from "../components/ui";
@@ -504,7 +504,7 @@ function MapCanvas(p: { points: MapPointRecord[]; picture: MapPicture | null; wh
                 onClick={() => p.pick(on ? null : i)}
               >
                 <NodeBadge kind={pt.kind} number={i + 1} size={on ? 30 : 22} highlighted={on} />
-                {i === 0 && <span class="maps-start">{L("Partenza", "Start")}</span>}
+                {i === 0 && <span class="maps-start">{Lc("route", "Partenza", "Start")}</span>}
               </button>
             );
           })}

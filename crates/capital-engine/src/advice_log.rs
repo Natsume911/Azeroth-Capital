@@ -23,6 +23,7 @@ use capital_core::money::Copper;
 use capital_core::{ItemId, Timestamp, DAY};
 
 use crate::{Engine, Result};
+use crate::i18n::trf;
 
 /// The window the record is shown over.
 pub const TRACK_DAYS: i64 = 30;
@@ -307,7 +308,7 @@ impl Engine {
     /// in words, keyed by the advice's kind (`craft`, `sell`, `flip`…) and
     /// item: [`last_time_words`]. Advice of the last 60 days, the newest
     /// closed one of each.
-    pub fn last_times(&self, market: &str, it: bool, now: Timestamp) -> Result<HashMap<(String, ItemId), String>> {
+    pub fn last_times(&self, market: &str, lang: &str, now: Timestamp) -> Result<HashMap<(String, ItemId), String>> {
         let since = now - 2 * TRACK_DAYS * DAY;
         let db = self.db();
         let advice = db.advice_records(since)?;
@@ -322,7 +323,7 @@ impl Engine {
             if out.contains_key(&key) {
                 continue;
             }
-            if let Some(words) = outcomes.get(&a.id).and_then(|o| last_time_words(a, o, it)) {
+            if let Some(words) = outcomes.get(&a.id).and_then(|o| last_time_words(a, o, lang)) {
                 out.insert(key, words);
             }
         }
@@ -385,32 +386,20 @@ impl Engine {
         // Under ten results in all, only how many there are.
         let results = closed.max(n);
         if results < 10 {
-            sentences.push(t(&format!("Ancora pochi risultati: {results}."), &format!("Still few results: {results}.")));
+            sentences.push(trf(&settings, "Ancora pochi risultati: {results}.", "Still few results: {results}.", &[("results", &results)]));
         }
         match level {
             _ if results < 10 => {}
             RecordLevel::Few if n == 0 => {}
-            RecordLevel::Few => sentences.push(t(&format!("Ancora pochi lotti chiusi: {n}."), &format!("Still few closed batches: {n}."))),
-            RecordLevel::Counts => sentences.push(t(
-                &format!("Lotti chiusi: {n}; dentro la fascia che ti avevamo dato: {inside}."),
-                &format!("Closed batches: {n}; inside the range we gave: {inside}."),
-            )),
+            RecordLevel::Few => sentences.push(trf(&settings, "Ancora pochi lotti chiusi: {n}.", "Still few closed batches: {n}.", &[("n", &n)])),
+            RecordLevel::Counts => sentences.push(trf(&settings, "Lotti chiusi: {n}; dentro la fascia che ti avevamo dato: {inside}.", "Closed batches: {n}; inside the range we gave: {inside}.", &[("n", &n), ("inside", &inside)])),
             RecordLevel::Sentences => {
-                sentences.push(t(
-                    &format!("Degli ultimi {n} lotti chiusi, {inside} sono finiti dentro la fascia che ti avevamo dato (tra {b_lo} e {b_hi} è normale)."),
-                    &format!("Of your last {n} closed batches, {inside} ended inside the range we gave ({b_lo} to {b_hi} is normal)."),
-                ));
+                sentences.push(trf(&settings, "Degli ultimi {n} lotti chiusi, {inside} sono finiti dentro la fascia che ti avevamo dato (tra {b_lo} e {b_hi} è normale).", "Of your last {n} closed batches, {inside} ended inside the range we gave ({b_lo} to {b_hi} is normal).", &[("n", &n), ("inside", &inside), ("b_lo", &b_lo), ("b_hi", &b_hi)]));
                 if narrow {
                     sentences.push(if width_in_use {
-                        t(
-                            &format!("Le nostre fasce erano strette: solo {inside} su {n} dentro. Le allarghiamo sui tuoi risultati."),
-                            &format!("Our ranges were too narrow: only {inside} of {n} inside. We widen them on your results."),
-                        )
+                        trf(&settings, "Le nostre fasce erano strette: solo {inside} su {n} dentro. Le allarghiamo sui tuoi risultati.", "Our ranges were too narrow: only {inside} of {n} inside. We widen them on your results.", &[("inside", &inside), ("n", &n)])
                     } else {
-                        t(
-                            &format!("Le nostre fasce sono strette: solo {inside} su {n} dentro. Si allargano quando la taratura sui tuoi risultati fa meglio di quella di partenza."),
-                            &format!("Our ranges are too narrow: only {inside} of {n} inside. They widen once the tuning on your results does better than the starting one."),
-                        )
+                        trf(&settings, "Le nostre fasce sono strette: solo {inside} su {n} dentro. Si allargano quando la taratura sui tuoi risultati fa meglio di quella di partenza.", "Our ranges are too narrow: only {inside} of {n} inside. They widen once the tuning on your results does better than the starting one.", &[("inside", &inside), ("n", &n)])
                     });
                 }
             }
@@ -419,27 +408,24 @@ impl Engine {
             // Nothing more to say yet.
         } else if ratios.len() >= 30 {
             let m = ratios[ratios.len() / 2] * 100.0;
-            sentences.push(t(&format!("Hai incassato in mediana il {m:.0}% del prezzo che avevamo previsto."), &format!("You were paid, at the median, {m:.0}% of the price we expected.")));
+            sentences.push(trf(&settings, "Hai incassato in mediana il {m}% del prezzo che avevamo previsto.", "You were paid, at the median, {m}% of the price we expected.", &[("m", &format!("{m:.0}"))]));
         } else if ratios.len() >= 10 {
-            sentences.push(t(&format!("Vendite su un nostro consiglio: {}.", ratios.len()), &format!("Sales on our advice: {}.", ratios.len())));
+            sentences.push(trf(&settings, "Vendite su un nostro consiglio: {ratios}.", "Sales on our advice: {ratios}.", &[("ratios", &ratios.len())]));
         }
         if let Some(r) = ratio.filter(|r| r.cases >= 30 && results >= 10) {
             let (lo, hi) = (r.low * 100.0, r.high * 100.0);
             sentences.push(if r.in_line() {
-                t(&format!("Profitto: in linea con l'atteso (tra {lo:.0}% e {hi:.0}%)."), &format!("Profit: in line with what we expected ({lo:.0}% to {hi:.0}%)."))
+                trf(&settings, "Profitto: in linea con l'atteso (tra {lo}% e {hi}%).", "Profit: in line with what we expected ({lo}% to {hi}%).", &[("lo", &format!("{lo:.0}")), ("hi", &format!("{hi:.0}"))])
             } else {
                 let m = r.ratio * 100.0;
-                t(&format!("Profitto: {m:.0}% dell'atteso (tra {lo:.0}% e {hi:.0}%)."), &format!("Profit: {m:.0}% of expected ({lo:.0}% to {hi:.0}%)."))
+                trf(&settings, "Profitto: {m}% dell'atteso (tra {lo}% e {hi}%).", "Profit: {m}% of expected ({lo}% to {hi}%).", &[("m", &format!("{m:.0}")), ("lo", &format!("{lo:.0}")), ("hi", &format!("{hi:.0}"))])
             });
         }
         if results < 10 {
         } else if said >= 30 {
-            sentences.push(t(
-                &format!("Quando ti abbiamo detto \"vende in giornata\" è successo {true_} volte su {said} (tra {normal_low} e {normal_high} è normale)."),
-                &format!("When we said \"sells within the day\" it did {true_} times out of {said} ({normal_low} to {normal_high} is normal)."),
-            ));
+            sentences.push(trf(&settings, "Quando ti abbiamo detto \"vende in giornata\" è successo {true} volte su {said} (tra {normal_low} e {normal_high} è normale).", "When we said \"sells within the day\" it did {true} times out of {said} ({normal_low} to {normal_high} is normal).", &[("true", &true_), ("said", &said), ("normal_low", &normal_low), ("normal_high", &normal_high)]));
         } else if said >= 10 {
-            sentences.push(t(&format!("\"Vende in giornata\": {true_} lotti su {said}."), &format!("\"Sells within the day\": {true_} of {said} lots.")));
+            sentences.push(trf(&settings, "\"Vende in giornata\": {true} lotti su {said}.", "\"Sells within the day\": {true} of {said} lots.", &[("true", &true_), ("said", &said)]));
         }
         // The lengths, the tuning and the comparison on paper have their own
         // blocks (`by_duration`, `tuning`, `paper`): not repeated here.
@@ -447,16 +433,16 @@ impl Engine {
             if batches_open == 1 {
                 t("1 lotto è ancora in vendita: non è contato.", "1 batch is still on sale: not counted.")
             } else {
-                t(&format!("{batches_open} lotti sono ancora in vendita: non sono contati."), &format!("{batches_open} batches are still on sale: not counted."))
+                trf(&settings, "{batches_open} lotti sono ancora in vendita: non sono contati.", "{batches_open} batches are still on sale: not counted.", &[("batches_open", &batches_open)])
             }
         });
         let sold: u32 = durations.iter().map(|d| d.sold + d.partly).sum();
         let today_line = if n >= 10 {
-            t(&format!("Finora {inside} lotti su {n} nella fascia. Apri il registro."), &format!("So far {inside} of {n} batches inside the range. Open the record."))
+            trf(&settings, "Finora {inside} lotti su {n} nella fascia. Apri il registro.", "So far {inside} of {n} batches inside the range. Open the record.", &[("inside", &inside), ("n", &n)])
         } else if closed >= 10 {
-            t(&format!("Finora {closed} aste chiuse, {sold} vendute. Apri il registro."), &format!("So far {closed} auctions ended, {sold} sold. Open the record."))
+            trf(&settings, "Finora {closed} aste chiuse, {sold} vendute. Apri il registro.", "So far {closed} auctions ended, {sold} sold. Open the record.", &[("closed", &closed), ("sold", &sold)])
         } else if results > 0 {
-            t(&format!("Ancora pochi risultati: {results}. Apri il registro."), &format!("Still few results: {results}. Open the record."))
+            trf(&settings, "Ancora pochi risultati: {results}. Apri il registro.", "Still few results: {results}. Open the record.", &[("results", &results)])
         } else {
             t("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end.")
         };
@@ -517,39 +503,36 @@ impl Engine {
 /// it would spend, scaled to the crafts done; the units sold of those
 /// posted, and the median time they took). `None` when nothing was posted
 /// and no profit is known.
-pub fn last_time_words(a: &AdviceRecord, o: &AdviceOutcome, it: bool) -> Option<String> {
-    let signed = |v: Copper| if v < 0 { format!("−{}", crate::analysis::coins(-v)) } else { format!("+{}", crate::analysis::coins(v)) };
+pub fn last_time_words(a: &AdviceRecord, o: &AdviceOutcome, lang: &str) -> Option<String> {
+    use crate::i18n::text_with;
+    let coins = |v: Copper| crate::analysis::coins(lang, v);
+    let signed = |v: Copper| if v < 0 { format!("−{}", coins(-v)) } else { format!("+{}", coins(v)) };
     let mut parts: Vec<String> = Vec::new();
     if let Some(made) = o.realised {
         let share = if a.quantity > 0.0 { (o.done / a.quantity).clamp(0.0, 2.0) } else { 1.0 };
         let expected = a.forecast.p50.or(a.forecast.profit).map(|e| (e as f64 * share).round() as Copper);
-        parts.push(match (expected, it) {
-            (Some(e), true) => format!("previsti {}, fatti {}", signed(e), signed(made)),
-            (Some(e), false) => format!("expected {}, made {}", signed(e), signed(made)),
-            (None, true) => format!("fatti {}", signed(made)),
-            (None, false) => format!("made {}", signed(made)),
+        parts.push(match expected {
+            Some(e) => text_with(lang, "previsti {expected}, fatti {made}", "expected {expected}, made {made}", &[("expected", &signed(e)), ("made", &signed(made))]),
+            None => text_with(lang, "fatti {made}", "made {made}", &[("made", &signed(made))]),
         });
     }
     if o.posted > 0 {
         let when = o.hours_to_sell.filter(|h| h.is_finite() && *h > 0.0 && o.sold > 0).map(|h| {
             let days = (h / 24.0).round() as i64;
-            match (h < 20.0, days, it) {
-                (true, _, true) => format!(" in circa {} h", h.round().max(1.0) as i64),
-                (true, _, false) => format!(" in about {} h", h.round().max(1.0) as i64),
-                (false, d, true) if d <= 1 => " in circa un giorno".to_string(),
-                (false, d, false) if d <= 1 => " in about a day".to_string(),
-                (false, d, true) => format!(" in circa {d} giorni"),
-                (false, d, false) => format!(" in about {d} days"),
+            match (h < 20.0, days) {
+                (true, _) => text_with(lang, " in circa {hours} h", " in about {hours} h", &[("hours", &(h.round().max(1.0) as i64))]),
+                (false, d) if d <= 1 => crate::i18n::text(lang, " in circa un giorno", " in about a day"),
+                (false, d) => text_with(lang, " in circa {days} giorni", " in about {days} days", &[("days", &d)]),
             }
         });
         let when = when.unwrap_or_default();
-        parts.push(if it { format!("venduti {} su {}{when}", o.sold, o.posted) } else { format!("sold {} of {}{when}", o.sold, o.posted) });
+        parts.push(text_with(lang, "venduti {sold} su {posted}{when}", "sold {sold} of {posted}{when}", &[("sold", &o.sold), ("posted", &o.posted), ("when", &when)]));
     }
     if parts.is_empty() {
         return None;
     }
-    let date = crate::reset_stock::date_words(a.made_at, it);
-    Some(if it { format!("L'ultima volta ({date}): {}", parts.join("; ")) } else { format!("Last time ({date}): {}", parts.join("; ")) })
+    let date = crate::reset_stock::date_words(a.made_at, lang);
+    Some(text_with(lang, "L'ultima volta ({date}): {parts}", "Last time ({date}): {parts}", &[("date", &date), ("parts", &parts.join("; "))]))
 }
 
 pub(crate) fn merge_auctions(export: &capital_savedvars::export::AddonExport, now: Timestamp) -> Vec<OwnAuctionRecord> {

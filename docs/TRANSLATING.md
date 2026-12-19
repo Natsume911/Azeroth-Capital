@@ -4,6 +4,10 @@ Azeroth Capital speaks Italian and English everywhere: the addon, the Mac app,
 the Windows app and the engine's sentences. Any other language comes from a
 **catalogue**: a JSON file a translator writes, with no change to the code.
 
+German, French and Spanish ship complete in the two apps and in the
+engine's sentences, marked *beta* in the pickers until a native speaker has
+read them ([Review](#review)).
+
 ## How keys work
 
 Every text is written in the code as a pair, Italian then English:
@@ -14,6 +18,11 @@ Every text is written in the code as a pair, Italian then English:
 | Mac app (Swift) | `L("Mercato", "Market")` | `Lf("Circa {n} minuti", "About {n} minutes", ["n": "\(n)"])` |
 | Windows app (TS) | `L("Mercato", "Market")` | `Lf("Circa {n} minuti", "About {n} minutes", { n })` |
 | engine (Rust) | `tr(&settings, "Mercato", "Market")` | `trf(&settings, "Circa {n} minuti", "About {n} minutes", &[("n", &n)])` |
+| engine, a language code at hand | `text(lang, "Mercato", "Market")` | `text_with(lang, "Circa {n} minuti", "About {n} minutes", &[("n", &n)])` |
+
+In the apps a table of names written as pairs (`["Umano", "Human"]`,
+`("Umano", "Human")`) is read as keys too, so a list of races or
+categories translates without a call per name.
 
 **The English text is the key.** Italian stays in the code; another language
 looks the English text up in its catalogue:
@@ -54,14 +63,18 @@ The codes a catalogue can have, and what picks them automatically:
 | `zh-CN` | 简体中文 | `zhCN` |
 
 `it` and `en` are written in the code and never have a catalogue; `xx` is
-the pseudo-locale.
+the pseudo-locale. `de`, `fr` and `es` ship for the apps and the engine.
 
 **Who chooses.** In game: `/ac lang <code>` (or the options' *Language* row),
 else the app's language (sent in `AzerothCapitalAppData.lang`), else the
 game client's. In the apps: the language setting (`auto` follows the
-system's preferred language), and the welcome screen shows the system's.
-The pickers offer *Automatic*, *Italiano*, *English* and each language that
-ships a catalogue, never another.
+system's preferred language when the app speaks it, else English), and the
+welcome screen shows the system's. The pickers offer *Automatic*,
+*Italiano*, *English* and each language that ships a catalogue, never
+another, in this table's order: *Deutsch (beta)*, *Français (beta)*,
+*Español (beta)*. A language not reviewed yet says *(beta)*: it is listed in
+`BETA` (`desktop/src/i18n.ts`) and `Lang.beta`
+(`apple/Sources/AzerothCapital/Support/Localization.swift`).
 
 **The addon keeps one table.** A catalogue's file is kept in memory only
 when its language is the game client's or the app's: any other returns at
@@ -83,6 +96,9 @@ the app speaks German, and otherwise says so.
    coverage.
 4. `python3 -I scripts/i18n.py --check` (run by `scripts/test-all.sh`) must
    pass. Commit the JSON files and what the script wrote.
+5. When a surface's catalogue is whole, add the code to that surface's list
+   in `i18n/complete.json`: from then on a key it misses fails the check.
+   Add it to `BETA` and `Lang.beta` until a native speaker has reviewed it.
 
 The language then shows in every picker and is chosen automatically on a
 German client or system. Nothing else changes in the code.
@@ -102,7 +118,18 @@ each language's coverage (`de 1204/1863 translated`). It fails when:
   of catalogues is out of date (run `python3 -I scripts/i18n.py`);
 - a catalogue holds a key no code uses any more (**stale**: the English text
   changed; move the translation to the new key);
-- a translation's placeholders differ from its key's (below).
+- a translation's placeholders differ from its key's (below);
+- a language listed in `i18n/complete.json` for a surface has no catalogue
+  there, or its catalogue misses a key: a language that ships complete
+  stays complete when a text is added or changed.
+
+`scripts/desktop-i18n-check.ts` (run by `scripts/test-all.sh` after the
+window is built) checks the Windows window with its catalogues: the pickers'
+names and order, every key translated for each complete language, the
+plural rule, and money, numbers and percentages written in German, French
+and Spanish. The engine's tests do the same for its sentences
+(`german_french_and_spanish_coins_numbers_and_sentences`,
+`the_head_line_in_german_french_and_spanish`).
 
 `--list` names every call site that is not a key yet, with its line:
 
@@ -126,10 +153,41 @@ each language's coverage (`de 1204/1863 translated`). It fails when:
   goes there; `keys.json` lists the files to look at.
 - Coin letters are keys of their own: `coin.gold`, `coin.silver`,
   `coin.copper` (English: `g`, `s`, `c`). Set them in every surface's
-  catalogue. In game the client's own symbols (`GOLD_AMOUNT_SYMBOL`…) win
-  when the client speaks the language.
+  catalogue: German `g s k`, French `po pa pc`, Spanish `o p c`, as the
+  game's clients write them (`1g 23s 45k`, `1po 23pa 45pc`, `1o 23p 45c`).
+  In game the client's own symbols (`GOLD_AMOUNT_SYMBOL`…) win when the
+  client speaks the language.
 - Numbers and dates are written by each surface for the language (`1.234,5`
-  in German, `1 234,5` in French): never type them into a translation.
+  in German, `1 234,5` in French, `1234,5` and `12.345,5` in Spanish): never
+  type them into a translation. Month and weekday names are keys
+  (`December`, `Dec`, `Wednesday`, `Wed`), and so is the order of a date
+  (`{day} {month}` is `{day}. {month}` in German, `{day} de {month}` in
+  Spanish).
+
+### Plurals
+
+A count has two keys, one for one and one for the rest, and the code picks
+by each language's rule: `one` is 1 in every language but French (and
+Portuguese), where 0 and 1 are both `one`.
+
+```ts
+isOne(n) ? Lf("{n} creazione", "{n} craft", { n }) : Lf("{n} creazioni", "{n} crafts", { n })
+```
+
+`isOne` in the Windows app, `Lang.isOne` in the Mac app, `i18n::is_one` in
+the engine. Translate each key as its count asks: `{n} craft` is the form
+for one (`{n} Herstellung`, `{n} fabrication`), `{n} crafts` the form for
+the rest.
+
+### One English word, two meanings
+
+When the same English word means two things, a context in brackets makes
+two keys: `Lc("armor", "Maglia", "Mail")` is the key `Mail [armor]` (mail
+armour, not the mailbox); `Lc("quality", "Raro", "Rare")` is `Rare
+[quality]` (the item quality, not the rare-recipe filter);
+`Lc("many", "vendute", "sold")` is `sold [many]` (the plural, where English
+does not change). English and Italian read as written; translate the word
+alone, without the brackets.
 
 ### For developers
 
@@ -185,32 +243,90 @@ there is a new column of `T`, a folder of guides and an entry in `LANGS`
 and `DIRS`, with its pages checked by `site/check.py`. `i18n/site/keys.json`
 stays empty until the site's texts move to keys.
 
+## Review
+
+German, French and Spanish were written in full but no native speaker has
+read them yet, so the pickers show them as *Deutsch (beta)*,
+*Français (beta)* and *Español (beta)*. A player who speaks one of them can
+correct it without touching the code:
+
+1. **Say what is wrong.** [Open an issue on GitHub](https://github.com/Natsume911/Azeroth-Capital/issues/new/choose)
+   titled `[de] …`, `[fr] …` or `[es] …`, or send it with *Send feedback…*
+   in the app (Settings › About; the Help menu on the Mac), which reaches
+   the project's Discord. Give the text as the app shows it, what it should
+   say, and where it was (the page, or a screenshot). One message may list
+   many texts.
+2. **Or change the file.** Each text is a line of `i18n/app/<lang>.json`
+   (the two apps) or `i18n/engine/<lang>.json` (the sentences the engine
+   writes: Today's plan, the advice, the reset): search the wrong words,
+   change the text after the colon, keep every `{name}` placeholder, and
+   open a pull request. `python3 -I scripts/i18n.py --check` says whether a
+   placeholder went missing.
+3. **A term used everywhere** (a profession, the auction house, the coins)
+   is changed in the glossary below as well, so the next texts use it.
+
+When a native speaker has read a language through, it leaves `BETA` in
+`desktop/src/i18n.ts` and `Lang.beta` in the Mac app, and the pickers drop
+*(beta)*.
+
+What to look at first, where a choice was made without a native ear: the
+glossary's terms below; Merchant's Favor and the two quartermasters' names;
+the words for a range (*Band*, *fourchette*, *franja*) and for a craft
+(*Herstellung*, *fabrication*, *creación*); the short day (`T`, `j`, `d`);
+and the reputation standings.
+
 ## Glossary
 
 Terms to keep the same everywhere, in every surface. Translators: write the
 term your language's game client uses (the client's own word wins).
 
+The tone is plain, short and friendly, and the player is addressed
+informally: *du* in German, *tu* in French, *tú* in Spanish.
+
 | English | Italiano | Deutsch | Français | Español | Português | Русский | 한국어 | 繁體中文 | 简体中文 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| auction house | casa d'aste | | | | | | | | |
-| Merchant's Favor | Favore del Mercante | | | | | | | | |
+| auction house | casa d'aste | Auktionshaus | hôtel des ventes | casa de subastas | | | | | |
+| at auction | all'asta | in der Auktion | aux enchères | en subasta | | | | | |
+| Merchant's Favor | Favore del Mercante | Gunst des Händlers | Faveur du marchand | Favor del mercader | | | | | |
 | sealed crate (A Sealed Crate) | | | | | | | | | |
-| merchant (vendor) | mercante | | | | | | | | |
-| trainer | istruttore | | | | | | | | |
-| deposit · the auction house's cut | deposito · taglio | | | | | | | | |
-| undercut (an auction of yours) | sotto le tue aste | | | | | | | | |
-| reagent | reagente | | | | | | | | |
-| craft | creazione | | | | | | | | |
-| disenchant | disincantare | | | | | | | | |
-| enchanting service | servizio di incantamento | | | | | | | | |
-| Today (page) | Oggi | | | | | | | | |
-| next move | prossimo passo | | | | | | | | |
-| sales a day | vendite al giorno | | | | | | | | |
-| usual price | prezzo solito | | | | | | | | |
-| bargain | occasione | | | | | | | | |
-| vendor flip | arbitraggio | | | | | | | | |
-| gold (g) · silver (s) · copper (c) | oro (g) · argento (s) · rame (c) | | | | | | | | |
-| Blackwater (neutral house) | Blackwater | | | | | | | | |
+| merchant (vendor) | mercante | Händler | marchand | mercader | | | | | |
+| trainer | istruttore | Lehrer | maître | instructor | | | | | |
+| deposit · the auction house's cut | deposito · taglio | Anzahlung · Gebühr | dépôt · commission | depósito · comisión | | | | | |
+| undercut (an auction of yours) | sotto le tue aste | unterboten | passée dessous | rebajada | | | | | |
+| reagent | reagente | Reagenz | composant | componente | | | | | |
+| craft (a count) · to craft | creazione · creare | Herstellung · herstellen | fabrication · fabriquer | creación · crear | | | | | |
+| disenchant | disincantare | entzaubern | désenchanter | desencantar | | | | | |
+| enchanting service | servizio di incantamento | Verzauberungsdienst | service d'enchantement | servicio de encantamiento | | | | | |
+| Today (page) | Oggi | Heute | Aujourd'hui | Hoy | | | | | |
+| next move | prossimo passo | nächster Schritt | prochaine étape | siguiente paso | | | | | |
+| sales a day | vendite al giorno | Verkäufe pro Tag | ventes par jour | ventas al día | | | | | |
+| usual price | prezzo solito | üblicher Preis | prix habituel | precio habitual | | | | | |
+| range (of an estimate) | fascia | Band | fourchette | franja | | | | | |
+| bargain | occasione | Schnäppchen | bonne affaire | ganga | | | | | |
+| vendor flip | arbitraggio | NPC-Arbitrage | arbitrage PNJ | arbitraje PNJ | | | | | |
+| raid | incursione | Schlachtzug | raid | banda | | | | | |
+| gold (g) · silver (s) · copper (c) | oro (g) · argento (s) · rame (c) | Gold (g) · Silber (s) · Kupfer (k) | or (po) · argent (pa) · cuivre (pc) | oro (o) · plata (p) · cobre (c) | | | | | |
+| Alliance · Horde | Alleanza · Orda | Allianz · Horde | Alliance · Horde | Alianza · Horda | | | | | |
+| Blackwater (neutral house) | Blackwater | Blackwater | Blackwater | Blackwater | | | | | |
+| item quality: Poor · Common · Uncommon · Rare · Epic · Legendary | Scadente · Comune · Non comune · Raro · Epico · Leggendario | Schlecht · Verbreitet · Selten · Rar · Episch · Legendär | Médiocre · Classique · Inhabituel · Rare · Épique · Légendaire | Pobre · Común · Poco común · Raro · Épico · Legendario | | | | | |
+| reputation: Hostile · Neutral · Friendly · Honored · Revered · Exalted | Ostile · Neutrale · Amichevole · Onorato · Riverito · Osannato | Feindselig · Neutral · Freundlich · Wohlwollend · Respektvoll · Ehrfürchtig | Hostile · Neutre · Amical · Honoré · Révéré · Exalté | Hostil · Neutral · Amistoso · Honorable · Reverenciado · Exaltado | | | | | |
+
+Professions, as the clients name them:
+
+| English | Italiano | Deutsch | Français | Español |
+| --- | --- | --- | --- | --- |
+| Alchemy | Alchimia | Alchemie | Alchimie | Alquimia |
+| Blacksmithing | Forgiatura | Schmiedekunst | Forge | Herrería |
+| Cooking | Cucina | Kochkunst | Cuisine | Cocina |
+| Enchanting | Incantamento | Verzauberkunst | Enchantement | Encantamiento |
+| Engineering | Ingegneria | Ingenieurskunst | Ingénierie | Ingeniería |
+| First Aid | Primo soccorso | Erste Hilfe | Secourisme | Primeros auxilios |
+| Fishing | Pesca | Angeln | Pêche | Pesca |
+| Herbalism | Erbalismo | Kräuterkunde | Herboristerie | Herboristería |
+| Leatherworking | Conciatura | Lederverarbeitung | Travail du cuir | Peletería |
+| Mining | Estrazione | Bergbau | Minage | Minería |
+| Skinning | Scuoiatura | Kürschnerei | Dépeçage | Desuello |
+| Tailoring | Sartoria | Schneiderei | Couture | Sastrería |
 
 ## Addon glossary
 

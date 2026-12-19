@@ -22,6 +22,7 @@ use crate::analysis::book_for;
 use crate::leveling::profession_slug;
 use crate::settings::Settings;
 use crate::{Engine, Result};
+use crate::i18n::trf;
 
 /// The part of a product's sales one seller can count on, when not set: the
 /// addon's tooltip on a recipe item uses it (`RecipeItems.lua`); the app's
@@ -285,7 +286,7 @@ impl Engine {
         let texts = self.recipe_sources()?;
         let bands = self.bands(market)?;
         let persistence = bands.persistence_ok().cloned();
-        let money = |c: i64| capital_core::money::format_money(c);
+        let money = |c: i64| crate::i18n::money(&settings.language, c);
         let mut out = Vec::new();
         for r in &recipes {
             let mut teachers: Vec<u32> = r.recipe_item_id.into_iter().chain(r.taught_by.iter().copied()).collect();
@@ -324,7 +325,7 @@ impl Engine {
                     continue;
                 }
                 let (crafts, days, level) = payback_at(settings.market_share, price, profit, sold, cooldown);
-                let money_of = |p: Option<i64>| p.map(crate::analysis::coins).unwrap_or_default();
+                let money_of = |p: Option<i64>| p.map(|c| crate::analysis::coins(&settings.language, c)).unwrap_or_default();
                 let head = match source {
                     "merchant" => format!(
                         "{} {} {} {} {} {} {}",
@@ -371,10 +372,10 @@ impl Engine {
                 let reason = match (odds, verdict) {
                     (Some((share, days)), "good" | "slow" | "bad") if profit.is_some_and(|p| p > 0) => {
                         let n = capital_core::outcome::tenths(share);
-                        let usual = days.map(|d| tr(&settings, &format!(" (di solito in {:.0} giorni)", d.ceil()), &format!(" (usually in {:.0} days)", d.ceil()))).unwrap_or_default();
+                        let usual = days.map(|d| trf(&settings, " (di solito in {days} giorni)", " (usually in {days} days)", &[("days", &format!("{:.0}", d.ceil()))])).unwrap_or_default();
                         format!("{reason} {}{usual}.", {
                             let odds = crate::today::times_in_ten(&settings, n);
-                            tr(&settings, &format!("Si ripaga entro 30 giorni {odds}"), &format!("Pays for itself within 30 days {odds}"))
+                            trf(&settings, "Si ripaga entro 30 giorni {odds}", "Pays for itself within 30 days {odds}", &[("odds", &odds)])
                         })
                     }
                     _ => reason,
@@ -392,17 +393,17 @@ impl Engine {
                 // Every source in words, the one the price comes from first.
                 let mut sources: Vec<(u8, String)> = Vec::new();
                 if let Some(a) = auction_price {
-                    sources.push((u8::from(source != "auction"), format!("{} {} ({} {})", tr(&settings, "All'asta:", "At auction:"), crate::analysis::coins(a), q.map_or(0, |q| q.auctions), tr(&settings, "in vendita", "on sale"))));
+                    sources.push((u8::from(source != "auction"), format!("{} {} ({} {})", tr(&settings, "All'asta:", "At auction:"), crate::analysis::coins(&settings.language, a), q.map_or(0, |q| q.auctions), tr(&settings, "in vendita", "on sale"))));
                 }
                 if let Some(m) = at_merchant {
-                    let left = m.left.map(|n| format!(", {}", tr(&settings, &format!("ne aveva {n}"), &format!("{n} left when seen")))).unwrap_or_default();
+                    let left = m.left.map(|n| format!(", {}", trf(&settings, "ne aveva {n}", "{n} left when seen", &[("n", &n)]))).unwrap_or_default();
                     sources.push((u8::from(source != "merchant"), format!("{} {} {}{left}", tr(&settings, "Dal mercante:", "From a merchant:"), m.who, money_of(m.price))));
                 }
                 if let Some(f) = for_favor {
                     sources.push((2, format!("{} {} ({})", tr(&settings, "A Favor:", "For Favor:"), f.favor.unwrap_or(0), f.who)));
                 }
                 if let Some(tf) = trainer {
-                    let cost = tf.cost.map(|c| format!(", {}", crate::analysis::coins(c))).unwrap_or_default();
+                    let cost = tf.cost.map(|c| format!(", {}", crate::analysis::coins(&settings.language, c))).unwrap_or_default();
                     sources.push((
                         u8::from(source != "trainer"),
                         format!("{} {}{cost} {}", tr(&settings, "Dall'istruttore: da abilità", "From the trainer: from skill"), tf.skill, tr(&settings, "(letto nella sua finestra)", "(read in the trainer's window)")),

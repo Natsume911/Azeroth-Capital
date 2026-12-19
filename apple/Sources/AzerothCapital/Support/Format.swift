@@ -10,9 +10,43 @@ enum Fmt {
     /// The locale of the language chosen in Settings (not the system's).
     static var locale: Locale { Lang.locale }
 
-    /// `12g 04s 56c`, zero-padded as the engine writes it: for plain text
-    /// that leaves the screen (CSV, clipboard). On screen use `coins`.
-    static func money(_ copper: Int64) -> String { formatMoney(copper: copper) }
+    /// `12g 04s 56c`, zero-padded as the engine writes it (capital-core
+    /// `format_money`, the thousands of gold grouped), with the language's
+    /// coin letters: for plain text that leaves the screen (CSV,
+    /// clipboard). On screen use `coins`.
+    static func money(_ copper: Int64) -> String {
+        let sign = copper < 0 ? "-" : ""
+        let v = copper.magnitude
+        let g = v / 10_000, s = (v / 100) % 100, c = v % 100
+        let k = Lang.coinLetters
+        let two = { (n: UInt64) -> String in n < 10 ? "0\(n)" : "\(n)" }
+        if g > 0 {
+            let digits = Array(String(g))
+            var grouped = ""
+            for (i, ch) in digits.enumerated() {
+                if i > 0 && (digits.count - i) % 3 == 0 { grouped += "\u{202F}" }
+                grouped.append(ch)
+            }
+            return sign + grouped + k.gold + " " + two(s) + k.silver + " " + two(c) + k.copper
+        }
+        if s > 0 { return sign + "\(s)" + k.silver + " " + two(c) + k.copper }
+        return sign + "\(c)" + k.copper
+    }
+
+    /// An amount the player typed (`250g`, `12g 50s`, `1,5g`), the
+    /// language's coin letters too (`12po 50pa` in French, `5k` in German),
+    /// as the engine parses it.
+    static func parseMoney(_ text: String) -> Int64? {
+        let k = Lang.coinLetters
+        var t = text.lowercased()
+        let letters = [(k.gold.lowercased(), "g"), (k.silver.lowercased(), "s"), (k.copper.lowercased(), "c")]
+            .filter { $0.0 != $0.1 && !$0.0.isEmpty }
+            .sorted { $0.0.count > $1.0.count }
+        for (from, to) in letters {
+            t = t.replacingOccurrences(of: "(\\d)\\s*" + NSRegularExpression.escapedPattern(for: from) + "(?![a-z])", with: "$1" + to, options: .regularExpression)
+        }
+        return CapitalCore.parseMoney(text: t)
+    }
     static func money(_ copper: Int64?) -> String { copper.map(money) ?? "—" }
 
     /// `1 234.56g`: decimal gold, kept for plain-text exports only (R9:
@@ -66,11 +100,11 @@ enum Fmt {
         let body: String
         if copper.magnitude >= 10_000 {
             let n = goldNumber(copper, signed: signed)
-            body = L("\(n) g", "\(n)g")
+            body = Lf("{body} g", "{body}g", ["body": "\(n)"])
         } else {
             body = compactCoins(copper, signed: signed)
         }
-        return L("circa \(body)", "about \(body)")
+        return Lf("circa {band}", "about {band}", ["band": "\(body)"])
     }
 
     // ------------------------------------------------------------ outcomes
@@ -120,11 +154,11 @@ enum Fmt {
             let m = goldNumber(mid, signed: signed)
             let l = goldNumber(lo, signed: crosses)
             let h = goldNumber(hi, signed: crosses)
-            return (median: L("\(m) g", "\(m)g"), range: L("(tra \(l) e \(h))", "(\(l) to \(h))"))
+            return (median: Lf("{body} g", "{body}g", ["body": "\(m)"]), range: Lf("(tra {lo} e {hi})", "({lo} to {hi})", ["lo": "\(l)", "hi": "\(h)"]))
         }
         let l = compactCoins(lo, signed: crosses)
         let h = compactCoins(hi, signed: crosses)
-        return (median: compactCoins(mid, signed: signed), range: L("(tra \(l) e \(h))", "(\(l) to \(h))"))
+        return (median: compactCoins(mid, signed: signed), range: Lf("(tra {lo} e {hi})", "({lo} to {hi})", ["lo": "\(l)", "hi": "\(h)"]))
     }
 
     /// The band in words with its full coins, for a tooltip or a detail
@@ -136,7 +170,7 @@ enum Fmt {
         let l = crosses ? signedCoins(lo) : coins(lo)
         let h = crosses ? signedCoins(hi) : coins(hi)
         let m = signed ? signedCoins(mid) : coins(mid)
-        return L("\(m) (tra \(l) e \(h))", "\(m) (\(l) to \(h))")
+        return Lf("{mid} (tra {lo} e {hi})", "{mid} ({lo} to {hi})", ["mid": "\(m)", "lo": "\(l)", "hi": "\(h)"])
     }
 
     /// The figure a row shows: the median with a band, else the mean, else
@@ -152,7 +186,7 @@ enum Fmt {
     static func lossChip(_ o: OutcomeInfo?) -> String? {
         guard let o, hasBand(o), let n = o.lossTenths, n >= 2 else { return nil }
         if n >= 10 { return L("perde quasi sempre", "almost always loses") }
-        return L("perde \(n) su 10", "loses \(n) in 10")
+        return Lf("perde {loss_tenths} su 10", "loses {loss_tenths} in 10", ["loss_tenths": "\(n)"])
     }
 
     /// `lossOdds` only when it matters (from 2 in 10), for the line under a
@@ -208,13 +242,13 @@ enum Fmt {
         switch o.ownLevel {
         case "tuned":
             switch o.ownUnit {
-            case "sales": return L("tarato su \(n) tue vendite", "tuned on \(n) of your sales")
-            case "auctions": return L("tarato su \(n) tue aste", "tuned on \(n) of your auctions")
-            default: return L("tarato su \(n) tuoi lotti", "tuned on \(n) of your batches")
+            case "sales": return Lf("tarato su {n} tue vendite", "tuned on {n} of your sales", ["n": "\(n)"])
+            case "auctions": return Lf("tarato su {tuned_on} tue aste", "tuned on {tuned_on} of your auctions", ["tuned_on": "\(n)"])
+            default: return Lf("tarato su {n} tuoi lotti", "tuned on {n} of your batches", ["n": "\(n)"])
             }
         case "checked":
             let inside = int(o.ownInside)
-            return L("verificato: \(inside) su \(n) nella fascia", "checked: \(inside) of \(n) inside the range")
+            return Lf("verificato: {inside} su {n} nella fascia", "checked: {inside} of {n} inside the range", ["inside": "\(inside)", "n": "\(n)"])
         default:
             return nil
         }
@@ -223,9 +257,9 @@ enum Fmt {
     /// A chance in tenths, as every page says it: `perde 2 volte su 10`,
     /// `perde 1 volta su 10` (`loses 1 time in 10`).
     static func timesInTen(_ n: UInt8, verb: String) -> String {
-        if n == 0 { return L("\(verb) meno di una volta su 10", "\(verb) less than once in 10") }
-        if n >= 10 { return L("\(verb) più di 9 volte su 10", "\(verb) more than 9 times in 10") }
-        return n == 1 ? L("\(verb) 1 volta su 10", "\(verb) 1 time in 10") : L("\(verb) \(n) volte su 10", "\(verb) \(n) times in 10")
+        if n == 0 { return Lf("{verb} meno di una volta su 10", "{verb} less than once in 10", ["verb": "\(verb)"]) }
+        if n >= 10 { return Lf("{verb} più di 9 volte su 10", "{verb} more than 9 times in 10", ["verb": "\(verb)"]) }
+        return n == 1 ? Lf("{verb} 1 volta su 10", "{verb} 1 time in 10", ["verb": "\(verb)"]) : Lf("{verb} {n} volte su 10", "{verb} {n} times in 10", ["verb": "\(verb)", "n": "\(n)"])
     }
 
     /// `12,5 %` in Italian, `12.5%` in English; a sign before a rise when
@@ -283,7 +317,7 @@ enum Fmt {
         if v * 7 < 10 { return v >= 1 ? L("pochi al giorno", "a few a day") : L("di rado", "rarely") }
         var range = ""
         if let lo = low, let hi = high, twoDigits(lo) != twoDigits(hi) { range = " (\(twoDigits(lo))–\(twoDigits(hi)))" }
-        return L("circa \(twoDigits(v)) al giorno\(range)", "about \(twoDigits(v)) a day\(range)")
+        return Lf("circa {rate} al giorno{range}", "about {rate} a day{range}", ["rate": "\(twoDigits(v))", "range": "\(range)"])
     }
 
     /// A count with the language's grouping: `17.042` in Italian.
@@ -571,23 +605,23 @@ enum Fmt {
 
     /// An item class from the catalogue, in the app's language.
     static func category(_ name: String) -> String {
-        guard Lang.current == "it" else { return name }
         switch name.lowercased() {
-        case "armor": return "Armature"
-        case "weapon": return "Armi"
-        case "consumable": return "Consumabili"
-        case "trade goods", "tradeskill": return "Materiali"
-        case "recipe": return "Ricette"
-        case "container": return "Contenitori"
-        case "gem": return "Gemme"
-        case "reagent": return "Reagenti"
-        case "projectile": return "Proiettili"
-        case "quiver": return "Faretre"
-        case "quest": return "Missioni"
-        case "key": return "Chiavi"
-        case "miscellaneous": return "Varie"
-        case "glyph": return "Glifi"
-        case "item enhancement": return "Potenziamenti"
+        case "armor": return L("Armature", "Armor")
+        case "weapon": return L("Armi", "Weapon")
+        case "consumable": return L("Consumabili", "Consumable")
+        case "trade goods": return L("Materiali", "Trade Goods")
+        case "tradeskill": return L("Materiali", "Tradeskill")
+        case "recipe": return L("Ricette", "Recipe")
+        case "container": return L("Contenitori", "Container")
+        case "gem": return L("Gemme", "Gem")
+        case "reagent": return L("Reagenti", "Reagent")
+        case "projectile": return L("Proiettili", "Projectile")
+        case "quiver": return L("Faretre", "Quiver")
+        case "quest": return L("Missioni", "Quest")
+        case "key": return L("Chiavi", "Key")
+        case "miscellaneous": return L("Varie", "Miscellaneous")
+        case "glyph": return L("Glifi", "Glyph")
+        case "item enhancement": return L("Potenziamenti", "Item Enhancement")
         default: return name
         }
     }
@@ -614,9 +648,9 @@ enum Fmt {
     static func until(_ unix: Int64) -> String {
         let s = max(0, Int(TimeInterval(unix) - Date().timeIntervalSince1970))
         let d = s / 86_400, h = (s % 86_400) / 3_600, m = (s % 3_600) / 60
-        if d > 0 { return L("tra \(d) gg \(h) h", "in \(d) d \(h) h") }
-        if h > 0 { return L("tra \(h) h \(m) min", "in \(h) h \(m) min") }
-        return L("tra \(m) min", "in \(m) min")
+        if d > 0 { return Lf("tra {days} gg {hours} h", "in {days} d {hours} h", ["days": "\(d)", "hours": "\(h)"]) }
+        if h > 0 { return Lf("tra {hours} h {minutes} min", "in {hours} h {minutes} min", ["hours": "\(h)", "minutes": "\(m)"]) }
+        return Lf("tra {minutes} min", "in {minutes} min", ["minutes": "\(m)"])
     }
 
     /// What to do with a material held, as its chip: `Usa` for a material
@@ -642,12 +676,12 @@ enum Fmt {
 
     static func quality(_ q: UInt8) -> String {
         switch q {
-        case 0: return L("Scadente", "Poor")
-        case 1: return L("Comune", "Common")
-        case 2: return L("Non comune", "Uncommon")
-        case 3: return L("Raro", "Rare")
-        case 4: return L("Epico", "Epic")
-        case 5: return L("Leggendario", "Legendary")
+        case 0: return Lc("quality", "Scadente", "Poor")
+        case 1: return Lc("quality", "Comune", "Common")
+        case 2: return Lc("quality", "Non comune", "Uncommon")
+        case 3: return Lc("quality", "Raro", "Rare")
+        case 4: return Lc("quality", "Epico", "Epic")
+        case 5: return Lc("quality", "Leggendario", "Legendary")
         default: return ""
         }
     }
@@ -656,7 +690,7 @@ enum Fmt {
         switch kind {
         case "cloth": return L("Stoffa", "Cloth")
         case "leather": return L("Cuoio", "Leather")
-        case "mail": return L("Maglia", "Mail")
+        case "mail": return Lc("armor", "Maglia", "Mail")
         case "plate": return L("Piastre", "Plate")
         default: return kind
         }
@@ -679,6 +713,11 @@ enum Fmt {
         }
     }
 
+    /// A count of crafts: `1 creazione`, `3 creazioni` (`1 craft`, `3 crafts`).
+    static func crafts(_ n: Int) -> String {
+        Lang.isOne(n) ? Lf("{n} creazione", "{n} craft", ["n": "\(n)"]) : Lf("{n} creazioni", "{n} crafts", ["n": "\(n)"])
+    }
+
     /// A duration in days: `5 h` under a day, else `2,2 gg` (`2.2 d`).
     static func days(_ d: Double?) -> String {
         guard let d, d.isFinite else { return "—" }
@@ -695,8 +734,8 @@ enum Fmt {
     /// (`Dec 10` in English, which needs none).
     static func theDay(_ unix: Int64) -> String {
         let text = day(unix)
-        guard Lang.current == "it" else { return text }
-        return text.hasPrefix("8 ") || text.hasPrefix("11 ") ? "l'" + text : "il " + text
+        let italian = text.hasPrefix("8 ") || text.hasPrefix("11 ") ? "l'" + text : "il " + text
+        return Lf(italian, "{date}", ["date": text])
     }
 
     /// Hours in words, rounded as a person would say them: `circa 40 min`,
@@ -706,15 +745,15 @@ enum Fmt {
         guard hours.isFinite else { return "—" }
         if hours < 1 {
             let minutes = max(5, Int((hours * 60 / 5).rounded()) * 5)
-            return minutes >= 60 ? L("circa un'ora", "about an hour") : L("circa \(minutes) min", "about \(minutes) min")
+            return minutes >= 60 ? L("circa un'ora", "about an hour") : Lf("circa {minutes} min", "about {minutes} min", ["minutes": "\(minutes)"])
         }
         if hours < 1.5 { return L("circa un'ora", "about an hour") }
         if hours < 48 {
             let n = Int(hours.rounded())
-            return L("circa \(n) ore", "about \(n) hours")
+            return Lf("circa {n} ore", "about {n} hours", ["n": "\(n)"])
         }
         let d = Int((hours / 24).rounded())
-        return L("circa \(d) giorni", "about \(d) days")
+        return Lf("circa {d} giorni", "about {d} days", ["d": "\(d)"])
     }
 
     /// Every so often, from the hours between two: `ogni 2 ore`, `ogni 40
@@ -723,15 +762,15 @@ enum Fmt {
         guard hours.isFinite else { return "—" }
         if hours < 1 {
             let minutes = max(5, Int((hours * 60 / 5).rounded()) * 5)
-            return minutes >= 60 ? L("ogni ora", "every hour") : L("ogni \(minutes) minuti", "every \(minutes) minutes")
+            return minutes >= 60 ? L("ogni ora", "every hour") : Lf("ogni {minutes} minuti", "every {minutes} minutes", ["minutes": "\(minutes)"])
         }
         if hours < 1.5 { return L("ogni ora", "every hour") }
         if hours < 48 {
             let n = Int(hours.rounded())
-            return L("ogni \(n) ore", "every \(n) hours")
+            return Lf("ogni {hours} ore", "every {hours} hours", ["hours": "\(n)"])
         }
         let d = Int((hours / 24).rounded())
-        return L("ogni \(d) giorni", "every \(d) days")
+        return Lf("ogni {hours} giorni", "every {hours} days", ["hours": "\(d)"])
     }
 
     /// A share of the time in words: 0.5 → `metà del tempo`.
@@ -785,7 +824,7 @@ enum Fmt {
         guard let days, days.isFinite else { return nil }
         if days <= 1 { return RowTag(text: L("in giornata", "within the day"), color: .muted) }
         let n = max(1, Int(days.rounded()))
-        return RowTag(text: n <= 1 ? L("oltre 1 giorno", "over 1 day") : L("~\(n) giorni", "~\(n) days"), color: .caution)
+        return RowTag(text: n <= 1 ? L("oltre 1 giorno", "over 1 day") : Lf("~{n} giorni", "~{n} days", ["n": "\(n)"]), color: .caution)
     }
 
     /// What cut a line of the plan short, as its chip: `poco oro`, `poco

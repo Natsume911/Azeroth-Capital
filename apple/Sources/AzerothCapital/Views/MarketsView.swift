@@ -98,8 +98,8 @@ struct MarketsView: View {
                 Text(d.best).font(.acCallout).fixedSize(horizontal: false, vertical: true).lineLimit(3)
             }
             if !d.missing.isEmpty {
-                Label(L("Mancano prezzi recenti per: \(d.missing.joined(separator: ", ")). Aggiorna il mercato.",
-                        "No recent prices for: \(d.missing.joined(separator: ", ")). Refresh the market."),
+                Label(Lf("Mancano prezzi recenti per: {missing}. Aggiorna il mercato.",
+                         "No recent prices for: {missing}. Refresh the market.", ["missing": d.missing.joined(separator: ", ")]),
                       systemImage: "exclamationmark.triangle")
                     .font(.acCaption).foregroundStyle(Color.caution).lineLimit(1)
             }
@@ -199,9 +199,9 @@ struct MarketsView: View {
         if h.change24h != nil || h.change7d != nil {
             parts.append(L("24 h · 7 gg", "24 h · 7 d") + ": " + Fmt.percent(h.change24h.map { $0 * 100 }) + " · " + Fmt.percent(h.change7d.map { $0 * 100 }))
         }
-        parts.append(L("Aste: \(Fmt.int(h.auctions)) su \(Fmt.int(h.items)) oggetti", "Auctions: \(Fmt.int(h.auctions)) over \(Fmt.int(h.items)) items"))
+        parts.append(Lf("Aste: {auctions} su {items} oggetti", "Auctions: {auctions} over {items} items", ["auctions": "\(Fmt.int(h.auctions))", "items": "\(Fmt.int(h.items))"]))
         let age = Fmt.age(Int64(Date().timeIntervalSince1970) - h.ageSecs)
-        parts.append(L("Dati \(h.confidence)/100 · prezzi di \(age)", "Data \(h.confidence)/100 · prices from \(age)"))
+        parts.append(Lf("Dati {confidence}/100 · prezzi di {age}", "Data {confidence}/100 · prices from {age}", ["confidence": "\(h.confidence)", "age": "\(age)"]))
         parts.append(L("Affidabilità dei dati: freschezza, origine delle vendite, storico, numero di aste.",
                        "Data confidence: freshness, where the sales come from, history, number of auctions."))
         return parts.joined(separator: "\n")
@@ -209,7 +209,7 @@ struct MarketsView: View {
 
     private func fact(_ label: String, _ value: Text, note: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.acCaption2).foregroundStyle(Color.muted).lineLimit(1)
+            Text(label).font(.acCaption2).foregroundStyle(Color.muted).lineLimit(1).help(label)
             value.font(.acCallout.monospacedDigit().weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             if let note { Text(note).font(.acCaption2).foregroundStyle(Color.faint).lineLimit(1) }
         }
@@ -229,9 +229,9 @@ struct MarketsView: View {
     /// the average.
     static func houseFactorText(_ factor: Double) -> String {
         let n = Fmt.number(factor, digits: 1)
-        if factor >= 1.2 { return L("vendite regionali × \(n) (casa grande)", "region's sales × \(n) (a large house)") }
-        if factor <= 0.8 { return L("vendite regionali × \(n) (casa piccola)", "region's sales × \(n) (a small house)") }
-        return L("vendite regionali × \(n)", "region's sales × \(n)")
+        if factor >= 1.2 { return Lf("vendite regionali × {n} (casa grande)", "region's sales × {n} (a large house)", ["n": "\(n)"]) }
+        if factor <= 0.8 { return Lf("vendite regionali × {n} (casa piccola)", "region's sales × {n} (a small house)", ["n": "\(n)"]) }
+        return Lf("vendite regionali × {n}", "region's sales × {n}", ["n": "\(n)"])
     }
 
     static func salesName(_ s: String) -> String {
@@ -359,7 +359,7 @@ struct MarketsView: View {
                 Table(shown, selection: $selected, sortOrder: $tradeOrder) {
                     TableColumn(L("Punti", "Score"), value: \.score) { o in ScoreBadge(score: o.score).help(L("Punteggio da 0 a 100: margine, resa, liquidità, dati, tempo, stabilità e spazio, pesati come in Impostazioni.", "Score from 0 to 100: margin, return, liquidity, data, time, stability and room, weighted as in Settings.")) }.width(42)
                     TableColumn(L("Oggetto", "Item"), value: \.name) { o in Text(o.name).lineLimit(1) }.width(min: 130, ideal: 180)
-                    TableColumn(L("Percorso", "Route"), value: \.tradeRouteSortKey) { o in Text(Self.route(o)).lineLimit(1) }.width(min: 110, ideal: 140)
+                    TableColumn(L("Percorso", "Route"), value: \.tradeRouteSortKey) { o in Text(Self.route(o)).lineLimit(1).help(Self.route(o)) }.width(min: 110, ideal: 140)
                     TableColumn(L("Q.tà", "Qty"), value: \.quantity) { o in Text(Fmt.int(o.quantity)).numeric() }.width(40)
                     TableColumn(L("Profitto netto", "Net profit"), value: \.tradeProfitSortKey) { o in
                         OutcomeText(outcome: o.outcome, fallback: o.netProfit, loss: true, scale: scale).numeric()
@@ -372,7 +372,7 @@ struct MarketsView: View {
                     TableColumn(L("Tempo", "Time"), value: \.daysToSell) { o in
                         Text(Fmt.days(o.daysToSell)).numeric().help(L("Giorni stimati per vendere tutto al ritmo del mercato.", "Estimated days to sell it all at the market's pace."))
                     }.width(56)
-                    TableColumn(L("Tipo", "Kind"), value: \.kindName) { o in Chip(text: o.kindName, color: Self.kindColor(o.kind)) }.width(min: 96, ideal: 130)
+                    TableColumn(L("Tipo", "Kind"), value: \.kindName) { o in Chip(text: o.kindName, color: Self.kindColor(o.kind)).help(o.kindName) }.width(min: 96, ideal: 130)
                     TableColumn(L("Dati", "Data"), value: \.confidence) { o in
                         Text("\(o.confidence)").numeric().help(L("Affidabilità dei dati da 0 a 100: freschezza, origine delle vendite, storico.", "Data confidence from 0 to 100: freshness, where the sales come from, history."))
                     }.width(36)
@@ -429,7 +429,7 @@ struct MarketsView: View {
                     Text(line).font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
-                Text(L("Punteggio \(o.score) su 100", "Score \(o.score) of 100")).font(.acSubheadline.weight(.semibold))
+                Text(Lf("Punteggio {score} su 100", "Score {score} of 100", ["score": "\(o.score)"])).font(.acSubheadline.weight(.semibold))
                 ForEach(o.reasons, id: \.factor) { r in
                     HStack(spacing: 8) {
                         Text(Self.factorName(r.factor)).font(.acCaption).frame(width: 130, alignment: .leading)
@@ -470,7 +470,7 @@ struct MarketsView: View {
                 Table(shown, sortOrder: $stockOrder) {
                     TableColumn(L("Oggetto", "Item"), value: \.name) { l in Text(l.name).lineLimit(1) }.width(min: 130, ideal: 180)
                     TableColumn(L("Q.tà", "Qty"), value: \.quantity) { l in Text(Fmt.int(l.quantity)).numeric() }.width(44)
-                    TableColumn(L("Vendi a", "Sell at"), value: \.stockSellAtSortKey) { l in Text(Self.sellAt(l)).lineLimit(1) }.width(min: 80, ideal: 96)
+                    TableColumn(L("Vendi a", "Sell at"), value: \.stockSellAtSortKey) { l in Text(Self.sellAt(l)).lineLimit(1).help(Self.sellAt(l)) }.width(min: 80, ideal: 96)
                     TableColumn(L("Netto", "Net"), value: \.stockNetSortKey) { l in Text(coins: Self.bestNet(l)).numeric() }.width(min: 76, ideal: 90)
                     TableColumn(L("A casa tua", "At home"), value: \.stockHomeSortKey) { l in Text(coins: l.homeNet).numeric() }.width(min: 76, ideal: 90)
                     TableColumn(L("In più", "Gain"), value: \.gain) { l in MoneyText(copper: l.gain, signed: true) }.width(min: 70, ideal: 84)
@@ -536,7 +536,7 @@ struct MarketsView: View {
         }
         return VStack(alignment: .leading, spacing: 2) {
             Text(index.map { Fmt.number($0, digits: 2) + "×" } ?? "—").font(.acCallout.monospacedDigit().weight(.medium))
-            Text(c.map { L("liquidità \($0.liquidity) · \($0.items) oggetti", "liquidity \($0.liquidity) · \($0.items) items") } ?? L("non in vendita", "not listed"))
+            Text(c.map { Lf("liquidità {liquidity} · {items} oggetti", "liquidity {liquidity} · {items} items", ["liquidity": "\($0.liquidity)", "items": "\($0.items)"]) } ?? L("non in vendita", "not listed"))
                 .font(.acCaption2).foregroundStyle(Color.muted).lineLimit(1)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
@@ -566,7 +566,7 @@ struct MarketsView: View {
         guard let ratio = h.againstSales, ratio.isFinite, ratio > 3 else { return nil }
         let times = Fmt.number(ratio, digits: 1)
         return (text: L("è ciò che chiedono, non ciò che pagano", "what they ask, not what they pay"),
-                help: L("\(times) volte il prezzo pagato di recente nella regione", "\(times) times the price paid lately in the region"))
+                help: Lf("{times} volte il prezzo pagato di recente nella regione", "{times} times the price paid lately in the region", ["times": "\(times)"]))
     }
 
     private var metrics: [Metric] {
@@ -574,7 +574,7 @@ struct MarketsView: View {
             Metric(id: L("Prezzo minimo", "Lowest price")) { Fmt.coins($0.min) },
             Metric(id: L("Valore di mercato", "Market value"), note: { Self.askNote($0) }) { Fmt.coins($0.market) + ($0.outlier ? " ⚠︎" : "") },
             Metric(id: L("Mediana del mese", "Month's median")) { h in Fmt.coins(h.historyMedian) },
-            Metric(id: L("In vendita", "Listed")) { L("\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) aste", "\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) auctions") },
+            Metric(id: L("In vendita", "Listed")) { Lf("{quantity} in {auctions} aste", "{quantity} in {auctions} auctions", ["quantity": "\(Fmt.int($0.quantity))", "auctions": "\(Fmt.int($0.auctions))"]) },
             Metric(id: L("Venduti al giorno", "Sold a day")) { "\(Fmt.sales($0.soldPerDay)) (\(Self.salesName($0.sales)))" },
             Metric(id: L("Quota che si vende", "Sell-through")) { h in h.sellThrough.map { Fmt.ratio($0) } ?? "—" },
             Metric(id: L("Tempo per vendere tutto", "Time to sell it all")) { Fmt.days($0.daysOfSupply) },

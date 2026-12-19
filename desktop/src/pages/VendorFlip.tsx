@@ -6,7 +6,7 @@
 
 import "./VendorFlip.css";
 import { BadgeCheck, CircleSlash, ScanSearch, Store as StoreIcon, Timer, TrendingUp, TriangleExclamationPoint, Wallet } from "lucide-preact";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { store, useLoad } from "../store";
 import { engine, type FlipHeldDto, type FlipHistoryDto, type FlipLineDto, type VendorFlipDto } from "../generated/engine";
@@ -23,7 +23,7 @@ function elapsed(secs: number | null | undefined): string {
   if (h < 24) return m % 60 > 0 ? `${h} h ${m % 60} min` : `${h} h`;
   const d = Math.floor(h / 24);
   const rest = h % 24 > 0 ? ` ${h % 24} h` : "";
-  return L(`${d} gg${rest}`, `${d} d${rest}`);
+  return Lf("{d} gg{rest}", "{d} d{rest}", { d, rest });
 }
 
 /** Basis points (10000 = 100 %) as a percentage. */
@@ -139,7 +139,7 @@ function kindText(kind: string): string {
 function levelsTip(o: FlipLineDto): string {
   const lines = o.levels.slice(0, 8).map((l) => `${Fmt.int(l.units)} × ${Fmt.coins(l.unit)}`);
   const more = o.levels.length - lines.length;
-  if (more > 0) lines.push(o.kind === "commodity" ? L(`…e altri ${more} livelli`, `…and ${more} more levels`) : L(`…e altre ${more} aste`, `…and ${more} more auctions`));
+  if (more > 0) lines.push(o.kind === "commodity" ? Lf("…e altri {more} livelli", "…and {more} more levels", { more }) : Lf("…e altre {more} aste", "…and {more} more auctions", { more }));
   return [kindText(o.kind), ...lines].join("\n");
 }
 
@@ -193,10 +193,7 @@ function Stale(p: { v: VendorFlipDto }) {
     <div class="row caution small vf-warning" title={Fmt.date(p.v.scanned_at)}>
       <TriangleExclamationPoint size={14} style={{ flex: "none" }} />
       <span>
-        {L(
-          `Ultima scansione ${Fmt.age(p.v.scanned_at)}: dopo mezz'ora molte inserzioni possono essere già state comprate o ritirate. In gioco ogni riga si ricontrolla prima di comprarla; per una lista aggiornata apri la casa d'aste, poi sincronizza.`,
-          `Last scan ${Fmt.age(p.v.scanned_at)}: after half an hour many listings may already be bought or cancelled. In game every row is checked again before you buy it; for a fresh list open the auction house, then sync.`,
-        )}
+        {Lf("Ultima scansione {age}: dopo mezz'ora molte inserzioni possono essere già state comprate o ritirate. In gioco ogni riga si ricontrolla prima di comprarla; per una lista aggiornata apri la casa d'aste, poi sincronizza.", "Last scan {age}: after half an hour many listings may already be bought or cancelled. In game every row is checked again before you buy it; for a fresh list open the auction house, then sync.", { age: Fmt.age(p.v.scanned_at) })}
       </span>
     </div>
   );
@@ -216,7 +213,7 @@ function Tiles(p: { v: VendorFlipDto }) {
         ? v.budget === 0
           ? L("nessun oro da spendere", "no gold to spend")
           : L("nessun acquisto", "no purchase")
-        : [L(`su ${Fmt.coins(v.plan_cost)}`, `on ${Fmt.coins(v.plan_cost)}`), planWord, ...(v.reserve_pct > 0 ? [L(`riserva ${reserve}`, `reserve ${reserve}`)] : [])].join(" · ");
+        : [Lf("su {plan_cost}", "on {plan_cost}", { plan_cost: Fmt.coins(v.plan_cost) }), planWord, ...(v.reserve_pct > 0 ? [Lf("riserva {reserve}", "reserve {reserve}", { reserve })] : [])].join(" · ");
   return (
     <div class="vf-tiles">
       {/* Wide enough for the longest titles ("Profitto potenziale") to show whole. */}
@@ -225,7 +222,7 @@ function Tiles(p: { v: VendorFlipDto }) {
           title={L("Opportunità", "Opportunities")}
           value={scanned ? Fmt.int(count) : "—"}
           icon={StoreIcon}
-          detail={!scanned ? L("nessuna scansione ancora", "no scan yet") : count > 0 ? L(`${Fmt.coins(v.capital)} per comprarle tutte`, `${Fmt.coins(v.capital)} buys them all`) : L("nessuna all'ultima scansione", "none at the last scan")}
+          detail={!scanned ? L("nessuna scansione ancora", "no scan yet") : count > 0 ? Lf("{capital} per comprarle tutte", "{capital} buys them all", { capital: Fmt.coins(v.capital) }) : L("nessuna all'ultima scansione", "none at the last scan")}
           help={L(
             "Le inserzioni che all'ultima scansione completa costavano meno di quanto paga un mercante, una riga per oggetto: l'addon le trova in gioco, l'app le ricalcola con le stesse regole. Sotto, quanto costerebbe comprarle tutte.",
             "The listings that cost less than a merchant pays at the last full scan, one row per item: the addon finds them in game, the app works them out again with the same rules. Below, what buying them all would cost.",
@@ -235,7 +232,7 @@ function Tiles(p: { v: VendorFlipDto }) {
           title={L("Profitto potenziale", "Potential profit")}
           value={<Money copper={v.potential_profit} signed />}
           icon={TrendingUp}
-          detail={v.best_name ? L(`la migliore: ${v.best_name} ${Fmt.signedCoins(v.best_profit)}`, `best: ${v.best_name} ${Fmt.signedCoins(v.best_profit)}`) : L("teorico", "theoretical")}
+          detail={v.best_name ? Lf("la migliore: {best_name} {best_profit}", "best: {best_name} {best_profit}", { best_name: v.best_name, best_profit: Fmt.signedCoins(v.best_profit) }) : L("teorico", "theoretical")}
           help={L(
             "Quanto pagherebbero i mercanti per tutte le opportunità, meno quanto costano: teorico finché non vendi al mercante, e intanto altri giocatori possono comprarle.",
             "What merchants would pay for every opportunity, less what they cost: theoretical until you sell to a merchant, and other players may buy them meanwhile.",
@@ -246,9 +243,14 @@ function Tiles(p: { v: VendorFlipDto }) {
           value={<Money copper={v.plan_profit} signed />}
           icon={Wallet}
           detail={planDetail}
-          help={L(
-            `Gli acquisti che rendono di più con l'oro del personaggio alla scansione (${Fmt.coins(v.gold)}) ${v.reserve_pct > 0 ? `meno la riserva (${reserve}, ${Fmt.coins(v.reserve)})` : "senza riserva"}: ${Fmt.coins(v.budget)} da spendere. «Le paga tutte»: l'oro basta per ogni opportunità; «il massimo»: nessun'altra scelta rende di più; «il migliore trovato»: la ricerca si è fermata al suo limite di passi. Se in gioco hai scelto «Borse: sì», il piano sta anche nelle borse libere. La colonna Piano dice quante unità compra di ogni opportunità.`,
-            `The purchases that earn the most with the character's gold at the scan (${Fmt.coins(v.gold)}) ${v.reserve_pct > 0 ? `less the reserve (${reserve}, ${Fmt.coins(v.reserve)})` : "with no reserve"}: ${Fmt.coins(v.budget)} to spend. "Pays for all": the gold covers every opportunity; "the most": no other choice earns more; "the best found": the search stopped at its step limit. If you chose "Bags: yes" in game, the plan also fits in the free bag slots. The Plan column says how many units of each opportunity it buys.`,
+          help={Lf(
+            "Gli acquisti che rendono di più con l'oro del personaggio alla scansione ({gold}) {reserve}: {budget} da spendere. «Le paga tutte»: l'oro basta per ogni opportunità; «il massimo»: nessun'altra scelta rende di più; «il migliore trovato»: la ricerca si è fermata al suo limite di passi. Se in gioco hai scelto «Borse: sì», il piano sta anche nelle borse libere. La colonna Piano dice quante unità compra di ogni opportunità.",
+            'The purchases that earn the most with the character\'s gold at the scan ({gold}) {reserve}: {budget} to spend. "Pays for all": the gold covers every opportunity; "the most": no other choice earns more; "the best found": the search stopped at its step limit. If you chose "Bags: yes" in game, the plan also fits in the free bag slots. The Plan column says how many units of each opportunity it buys.',
+            {
+              gold: Fmt.coins(v.gold),
+              reserve: v.reserve_pct > 0 ? Lf("meno la riserva ({pct}, {coins})", "less the reserve ({pct}, {coins})", { pct: reserve, coins: Fmt.coins(v.reserve) }) : L("senza riserva", "with no reserve"),
+              budget: Fmt.coins(v.budget),
+            },
           )}
         />
         <MetricTile
@@ -257,7 +259,7 @@ function Tiles(p: { v: VendorFlipDto }) {
           icon={BadgeCheck}
           detail={
             s.units_sold > 0
-              ? L(`da ${Fmt.coins(s.revenue)} incassati · ROI ${bps(s.realised_roi_bps, true, 1)}`, `from ${Fmt.coins(s.revenue)} received · ROI ${bps(s.realised_roi_bps, true, 1)}`)
+              ? Lf("da {revenue} incassati · ROI {bps}", "from {revenue} received · ROI {bps}", { revenue: Fmt.coins(s.revenue), bps: bps(s.realised_roi_bps, true, 1) })
               : L("nessuna vendita al mercante ancora", "no sale to a merchant yet")
           }
           help={L(
@@ -269,7 +271,7 @@ function Tiles(p: { v: VendorFlipDto }) {
           title={L("Non sfruttato", "Not exploited")}
           value={<Coins copper={s.missed_profit} />}
           icon={CircleSlash}
-          detail={s.withdrawn === 0 ? L("nessuna tolta dalla lista", "none taken off the list") : s.withdrawn === 1 ? L("1 tolta dalla lista", "1 taken off the list") : L(`${Fmt.int(s.withdrawn)} tolte dalla lista`, `${Fmt.int(s.withdrawn)} taken off the list`)}
+          detail={s.withdrawn === 0 ? L("nessuna tolta dalla lista", "none taken off the list") : s.withdrawn === 1 ? L("1 tolta dalla lista", "1 taken off the list") : Lf("{withdrawn} tolte dalla lista", "{withdrawn} taken off the list", { withdrawn: Fmt.int(s.withdrawn) })}
           help={L(
             "Il profitto teorico delle opportunità tolte dalla lista prima che le comprassi: alla scansione dopo non c'erano più (comprate da altri o ritirate da chi vendeva), ricontrollate non erano più sotto il prezzo del mercante, o nessun mercante compra l'oggetto.",
             "The theoretical profit of the opportunities taken off the list before you bought them: gone at the next scan (bought by others or cancelled), no longer under the merchant's price when checked again, or no merchant buys the item.",
@@ -296,7 +298,7 @@ function Tiles(p: { v: VendorFlipDto }) {
                 ? L("ogni prezzo del mercante noto", "every merchant price known")
                 : v.coverage.missing === 1
                   ? L("1 oggetto senza prezzo del mercante", "1 item without a merchant price")
-                  : L(`${Fmt.int(v.coverage.missing)} oggetti senza prezzo del mercante`, `${Fmt.int(v.coverage.missing)} items without a merchant price`)
+                  : Lf("{missing} oggetti senza prezzo del mercante", "{missing} items without a merchant price", { missing: Fmt.int(v.coverage.missing) })
           }
           help={L(
             "Degli oggetti in vendita all'ultima scansione, quelli di cui il client conosce il prezzo del mercante (o sa che nessun mercante li compra). Un oggetto senza prezzo non è mai un'opportunità: il prezzo non si stima e non si prende altrove.",
@@ -376,10 +378,7 @@ function Opportunities(p: { v: VendorFlipDto }) {
       render: (o) =>
         o.planned_units > 0 ? (
           <span
-            title={L(
-              `Il piano col tuo oro ne compra ${Fmt.int(o.planned_units)}: investi ${Fmt.coins(o.planned_cost)}, profitto ${Fmt.signedCoins(o.planned_profit)}.`,
-              `The plan with your gold buys ${Fmt.int(o.planned_units)}: invest ${Fmt.coins(o.planned_cost)}, profit ${Fmt.signedCoins(o.planned_profit)}.`,
-            )}
+            title={Lf("Il piano col tuo oro ne compra {planned_units}: investi {planned_cost}, profitto {planned_profit}.", "The plan with your gold buys {planned_units}: invest {planned_cost}, profit {planned_profit}.", { planned_units: Fmt.int(o.planned_units), planned_cost: Fmt.coins(o.planned_cost), planned_profit: Fmt.signedCoins(o.planned_profit) })}
           >
             {Fmt.int(o.planned_units)}
           </span>
@@ -469,7 +468,7 @@ function Held(p: { v: VendorFlipDto }) {
       )}
       trailing={
         <span class="caption muted">
-          {L(`${Fmt.int(v.stats.units_held)} unità · pagate ${Fmt.coins(cost)}`, `${Fmt.int(v.stats.units_held)} units · paid ${Fmt.coins(cost)}`)}
+          {Lf("{units_held} unità · pagate {cost}", "{units_held} units · paid {cost}", { units_held: Fmt.int(v.stats.units_held), cost: Fmt.coins(cost) })}
         </span>
       }
     >
@@ -486,7 +485,7 @@ function HistoryProfit(p: { h: FlipHistoryDto }) {
   if (h.kind === "sold") {
     const tip =
       h.revenue !== null
-        ? L(`Il mercante ha pagato ${Fmt.coins(h.revenue)} per ${Fmt.int(h.units)} unità, costate ${Fmt.coins(h.cost)}.`, `The merchant paid ${Fmt.coins(h.revenue)} for ${Fmt.int(h.units)} units that cost ${Fmt.coins(h.cost)}.`)
+        ? Lf("Il mercante ha pagato {revenue} per {units} unità, costate {cost}.", "The merchant paid {revenue} for {units} units that cost {cost}.", { revenue: Fmt.coins(h.revenue), units: Fmt.int(h.units), cost: Fmt.coins(h.cost) })
         : undefined;
     return (
       <span class="vf-nowrap" title={tip}>
@@ -548,17 +547,11 @@ function Record(p: { v: VendorFlipDto }) {
     },
   ];
   const summary = [
-    L(`Trovate ${Fmt.int(s.found)}`, `Found ${Fmt.int(s.found)}`),
-    L(`tolte dalla lista ${Fmt.int(s.withdrawn)}`, `taken off the list ${Fmt.int(s.withdrawn)}`),
-    L(
-      `acquisti ${Fmt.int(s.bought)}: ${Fmt.int(s.units_bought)} unità per ${Fmt.coins(s.invested)} (teorico ${Fmt.signedCoins(s.expected_profit)})`,
-      `purchases ${Fmt.int(s.bought)}: ${Fmt.int(s.units_bought)} units for ${Fmt.coins(s.invested)} (theoretical ${Fmt.signedCoins(s.expected_profit)})`,
-    ),
-    L(
-      `vendute al mercante ${Fmt.int(s.units_sold)} unità per ${Fmt.coins(s.revenue)}, costate ${Fmt.coins(s.sold_cost)} (realizzato ${Fmt.signedCoins(s.realised_profit)})`,
-      `sold to a merchant ${Fmt.int(s.units_sold)} units for ${Fmt.coins(s.revenue)}, that cost ${Fmt.coins(s.sold_cost)} (realised ${Fmt.signedCoins(s.realised_profit)})`,
-    ),
-    L(`da vendere ${Fmt.int(s.units_held)} unità`, `to sell ${Fmt.int(s.units_held)} units`),
+    Lf("Trovate {found}", "Found {found}", { found: Fmt.int(s.found) }),
+    Lf("tolte dalla lista {withdrawn}", "taken off the list {withdrawn}", { withdrawn: Fmt.int(s.withdrawn) }),
+    Lf("acquisti {bought}: {units_bought} unità per {invested} (teorico {expected_profit})", "purchases {bought}: {units_bought} units for {invested} (theoretical {expected_profit})", { bought: Fmt.int(s.bought), units_bought: Fmt.int(s.units_bought), invested: Fmt.coins(s.invested), expected_profit: Fmt.signedCoins(s.expected_profit) }),
+    Lf("vendute al mercante {units_sold} unità per {revenue}, costate {sold_cost} (realizzato {realised_profit})", "sold to a merchant {units_sold} units for {revenue}, that cost {sold_cost} (realised {realised_profit})", { units_sold: Fmt.int(s.units_sold), revenue: Fmt.coins(s.revenue), sold_cost: Fmt.coins(s.sold_cost), realised_profit: Fmt.signedCoins(s.realised_profit) }),
+    Lf("da vendere {units_held} unità", "to sell {units_held} units", { units_held: Fmt.int(s.units_held) }),
   ].join(" · ");
   return (
     <Panel
@@ -587,11 +580,8 @@ function Diagnostics(p: { v: VendorFlipDto }) {
   const c = v.coverage;
   const house = houseName(v.market);
   const where = house ? ` (${house})` : "";
-  const build = v.build !== null ? L(` Versione del gioco ${v.build}.`, ` Game build ${v.build}.`) : "";
-  const text = L(
-    `Ultima scansione ${Fmt.date(v.scanned_at)}${where}: ${Fmt.int(c.listings)} inserzioni lette, ${Fmt.int(c.items)} oggetti in ${elapsed(c.seconds)}. Prezzi del mercante ${Fmt.int(c.priced)} (+${Fmt.int(c.unsellable)} invendibili), mancanti ${Fmt.int(c.missing)}, richieste in corso ${Fmt.int(c.pending)}, errori ${Fmt.int(c.errors)}, cambiati da Blizzard ${Fmt.int(c.changed)}. Opportunità ${Fmt.int(c.found)}, tolte dalla lista ${Fmt.int(c.withdrawn)}.${build}`,
-    `Last scan ${Fmt.date(v.scanned_at)}${where}: ${Fmt.int(c.listings)} listings read, ${Fmt.int(c.items)} items in ${elapsed(c.seconds)}. Merchant prices ${Fmt.int(c.priced)} (+${Fmt.int(c.unsellable)} unsellable), missing ${Fmt.int(c.missing)}, requests pending ${Fmt.int(c.pending)}, errors ${Fmt.int(c.errors)}, changed by Blizzard ${Fmt.int(c.changed)}. Opportunities ${Fmt.int(c.found)}, taken off the list ${Fmt.int(c.withdrawn)}.${build}`,
-  );
+  const build = v.build !== null ? Lf(" Versione del gioco {build}.", " Game build {build}.", { build: v.build }) : "";
+  const text = Lf("Ultima scansione {scanned_at}{where}: {listings} inserzioni lette, {items} oggetti in {elapsed}. Prezzi del mercante {priced} (+{unsellable} invendibili), mancanti {missing}, richieste in corso {pending}, errori {errors}, cambiati da Blizzard {changed}. Opportunità {found}, tolte dalla lista {withdrawn}.{build}", "Last scan {scanned_at}{where}: {listings} listings read, {items} items in {elapsed}. Merchant prices {priced} (+{unsellable} unsellable), missing {missing}, requests pending {pending}, errors {errors}, changed by Blizzard {changed}. Opportunities {found}, taken off the list {withdrawn}.{build}", { scanned_at: Fmt.date(v.scanned_at), where, listings: Fmt.int(c.listings), items: Fmt.int(c.items), elapsed: elapsed(c.seconds), priced: Fmt.int(c.priced), unsellable: Fmt.int(c.unsellable), missing: Fmt.int(c.missing), pending: Fmt.int(c.pending), errors: Fmt.int(c.errors), changed: Fmt.int(c.changed), found: Fmt.int(c.found), withdrawn: Fmt.int(c.withdrawn), build });
   return (
     <div
       class="row top caption muted vf-foot"

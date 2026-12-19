@@ -1,7 +1,7 @@
 // Formatting, the same as the Mac app's `Fmt` (Support/Format.swift) and the
 // engine's own money format (capital-core money.rs).
 
-import { L, coinLetters, lang, localeInfo, locale } from "./i18n";
+import { L, Lc, coinLetters, localeInfo, locale, Lf } from "./i18n";
 import type { MarketId } from "./generated/engine";
 
 const NNBSP = " ";
@@ -16,7 +16,7 @@ function groupThousands(n: number): string {
   return out;
 }
 
-/** `12g 34s 56c`, as the engine writes it. */
+/** `12g 34s 56c`, as the engine writes it, with the language's coin letters. */
 export function money(copper: number | null | undefined): string {
   if (copper === null || copper === undefined || !Number.isFinite(copper)) return "—";
   const sign = copper < 0 ? "-" : "";
@@ -25,9 +25,10 @@ export function money(copper: number | null | undefined): string {
   const s = Math.floor(a / 100) % 100;
   const c = a % 100;
   const pad = (n: number) => String(n).padStart(2, "0");
-  if (g > 0) return `${sign}${groupThousands(g)}g ${pad(s)}s ${pad(c)}c`;
-  if (s > 0) return `${sign}${s}s ${pad(c)}c`;
-  return `${sign}${c}c`;
+  const k = coinLetters();
+  if (g > 0) return `${sign}${groupThousands(g)}${k.gold} ${pad(s)}${k.silver} ${pad(c)}${k.copper}`;
+  if (s > 0) return `${sign}${s}${k.silver} ${pad(c)}${k.copper}`;
+  return `${sign}${c}${k.copper}`;
 }
 
 /**
@@ -82,7 +83,7 @@ export function aboutAmount(copper: number, signed = false): string {
   // colour alone).
   const plus = signed && Math.trunc(copper) > 0 ? "+" : "";
   const body = Math.abs(copper) >= 10_000 ? plus + gold(copper) : compactCoins(copper, signed);
-  return L(`circa ${body}`, `about ${body}`);
+  return Lf("circa {band}", "about {band}", { band: body });
 }
 
 // ------------------------------------------------------------- outcomes
@@ -144,11 +145,11 @@ export function bandParts(o: Ranged | null | undefined, signed = true): { median
     const mid = goldNumber(o.p50, signed);
     const lo = goldNumber(o.p10, crosses);
     const hi = goldNumber(o.p90, crosses);
-    return { median: L(`${mid} g`, `${mid}g`), range: L(`(tra ${lo} e ${hi})`, `(${lo} to ${hi})`) };
+    return { median: Lf("{body} g", "{body}g", { body: mid }), range: Lf("(tra {lo} e {hi})", "({lo} to {hi})", { lo, hi }) };
   }
   const lo = compactCoins(o.p10, crosses);
   const hi = compactCoins(o.p90, crosses);
-  return { median: compactCoins(o.p50, signed), range: L(`(tra ${lo} e ${hi})`, `(${lo} to ${hi})`) };
+  return { median: compactCoins(o.p50, signed), range: Lf("(tra {lo} e {hi})", "({lo} to {hi})", { lo, hi }) };
 }
 
 /**
@@ -162,7 +163,7 @@ export function bandWords(o: Ranged | null | undefined, signed = true): string |
   const lo = crosses ? signedCoins(o.p10) : coins(o.p10);
   const hi = crosses ? signedCoins(o.p90) : coins(o.p90);
   const mid = signed ? signedCoins(o.p50) : coins(o.p50);
-  return L(`${mid} (tra ${lo} e ${hi})`, `${mid} (${lo} to ${hi})`);
+  return Lf("{mid} (tra {lo} e {hi})", "{mid} ({lo} to {hi})", { mid, lo, hi });
 }
 
 /** The figure a row shows of an outcome: its median, else its mean; `fallback` with no outcome. */
@@ -174,7 +175,7 @@ export function median(o: Ranged | null | undefined, fallback: number): number {
 export function lossChip(o: Ranged | null | undefined): string | null {
   if (!hasBand(o) || o.loss_tenths === null || o.loss_tenths < 2) return null;
   if (o.loss_tenths >= 10) return L("perde quasi sempre", "almost always loses");
-  return L(`perde ${o.loss_tenths} su 10`, `loses ${o.loss_tenths} in 10`);
+  return Lf("perde {loss_tenths} su 10", "loses {loss_tenths} in 10", { loss_tenths: o.loss_tenths });
 }
 
 /** [`lossOdds`] only when it matters (from 2 in 10), for the line under a big figure. */
@@ -225,15 +226,15 @@ export function ownTag(o: Ranged | null | undefined): string | null {
   const n = int(o.own_cases ?? 0);
   switch (o.own_level) {
     case "checked":
-      return L(`verificato: ${int(o.own_inside ?? 0)} su ${n} nella fascia`, `checked: ${int(o.own_inside ?? 0)} of ${n} inside the range`);
+      return Lf("verificato: {inside} su {n} nella fascia", "checked: {inside} of {n} inside the range", { inside: int(o.own_inside ?? 0), n });
     case "tuned":
       switch (o.own_unit) {
         case "sales":
-          return L(`tarato su ${n} tue vendite`, `tuned on ${n} of your sales`);
+          return Lf("tarato su {n} tue vendite", "tuned on {n} of your sales", { n });
         case "auctions":
-          return L(`tarato su ${n} tue aste`, `tuned on ${n} of your auctions`);
+          return Lf("tarato su {tuned_on} tue aste", "tuned on {tuned_on} of your auctions", { tuned_on: n });
         default:
-          return L(`tarato su ${n} tuoi lotti`, `tuned on ${n} of your batches`);
+          return Lf("tarato su {n} tuoi lotti", "tuned on {n} of your batches", { n });
       }
     default:
       return null;
@@ -253,7 +254,7 @@ export function gold(copper: number): string {
     out += digits[i];
   }
   const body = (n < 0 ? "−" : "") + out;
-  return L(`${body} g`, `${body}g`);
+  return Lf("{body} g", "{body}g", { body });
 }
 
 /** How often an action with a band loses gold: `perde 2 volte su 10` (none without a band). */
@@ -264,14 +265,29 @@ export function lossOdds(o: Ranged | null | undefined): string | null {
 
 /** `perde 2 volte su 10`, `perde 1 volta su 10`: a chance in tenths, as every page says it. */
 export function timesInTen(n: number, verb: string): string {
-  if (n <= 0) return L(`${verb} meno di una volta su 10`, `${verb} less than once in 10`);
-  if (n >= 10) return L(`${verb} più di 9 volte su 10`, `${verb} more than 9 times in 10`);
-  return n === 1 ? L(`${verb} 1 volta su 10`, `${verb} 1 time in 10`) : L(`${verb} ${n} volte su 10`, `${verb} ${n} times in 10`);
+  if (n <= 0) return Lf("{verb} meno di una volta su 10", "{verb} less than once in 10", { verb });
+  if (n >= 10) return Lf("{verb} più di 9 volte su 10", "{verb} more than 9 times in 10", { verb });
+  return n === 1 ? Lf("{verb} 1 volta su 10", "{verb} 1 time in 10", { verb }) : Lf("{verb} {n} volte su 10", "{verb} {n} times in 10", { verb, n });
 }
 
-/** Parses `250g`, `12g 50s`, `1,5g`, `34s`, `5c` or plain copper. */
+/**
+ * Parses `250g`, `12g 50s`, `1,5g`, `34s`, `5c` or plain copper; the
+ * language's coin letters too (`12po 50pa` in French, `5k` in German).
+ */
 export function parseMoney(text: string): number | null {
-  const t = text.trim().toLowerCase().replace(/\s+/g, " ");
+  const k = coinLetters();
+  let t = text.trim().toLowerCase().replace(/\s+/g, " ");
+  // The language's letters as the game's g, s and c, the longest first (`po` before `p`).
+  const letters: [string, string][] = [
+    [k.gold.toLowerCase(), "g"],
+    [k.silver.toLowerCase(), "s"],
+    [k.copper.toLowerCase(), "c"],
+  ];
+  if (letters.some(([from, to]) => from !== to)) {
+    const swap = new Map(letters);
+    const alternatives = [...swap.keys()].sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    t = t.replace(new RegExp(`(\\d)\\s*(${alternatives.join("|")})(?![a-z])`, "g"), (_, d: string, l: string) => d + (swap.get(l) ?? l));
+  }
   if (!t) return null;
   if (/^-?\d+$/.test(t)) return parseInt(t, 10);
   const decimal = t.match(/^(-?\d+(?:[.,]\d+)?)\s*g$/);
@@ -328,7 +344,7 @@ export function salesLine(v: number | null | undefined, low?: number | null, hig
   if (v === 0) return L("nessuno visto", "none seen");
   if (v * 7 < 10) return v >= 1 ? L("pochi al giorno", "a few a day") : L("di rado", "rarely");
   const range = low !== null && low !== undefined && high !== null && high !== undefined && twoDigits(low) !== twoDigits(high) ? ` (${twoDigits(low)}–${twoDigits(high)})` : "";
-  return L(`circa ${twoDigits(v)} al giorno${range}`, `about ${twoDigits(v)} a day${range}`);
+  return Lf("circa {rate} al giorno{range}", "about {rate} a day{range}", { rate: twoDigits(v), range });
 }
 
 /** `+1,5`: a number with its sign always written (`−1,5` below zero). */
@@ -396,9 +412,9 @@ export function until(unix: number | null | undefined): string {
   const d = Math.floor(s / 86_400);
   const h = Math.floor((s % 86_400) / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (d > 0) return L(`tra ${d} gg ${h} h`, `in ${d} d ${h} h`);
-  if (h > 0) return L(`tra ${h} h ${m} min`, `in ${h} h ${m} min`);
-  return L(`tra ${Math.max(1, m)} min`, `in ${Math.max(1, m)} min`);
+  if (d > 0) return Lf("tra {days} gg {hours} h", "in {days} d {hours} h", { days: d, hours: h });
+  if (h > 0) return Lf("tra {hours} h {minutes} min", "in {hours} h {minutes} min", { hours: h, minutes: m });
+  return Lf("tra {minutes} min", "in {minutes} min", { minutes: Math.max(1, m) });
 }
 
 /** Time to an event: `tra 2 gg 5 h`, `in corso`, `iniziato da 3 gg`. */
@@ -406,15 +422,15 @@ export function countdown(at: number): string {
   const left = Math.trunc(at - Date.now() / 1000);
   if (left <= -86_400) {
     const d = Math.trunc(-left / 86_400);
-    return L(`iniziato da ${d} gg`, `started ${d} d ago`);
+    return Lf("iniziato da {left} gg", "started {left} d ago", { left: d });
   }
   if (left <= 0) return L("in corso", "under way");
   const days = Math.floor(left / 86_400);
   const hours = Math.floor((left % 86_400) / 3_600);
   const minutes = Math.floor((left % 3_600) / 60);
-  if (days > 0) return L(`tra ${days} gg ${hours} h`, `in ${days} d ${hours} h`);
-  if (hours > 0) return L(`tra ${hours} h ${minutes} min`, `in ${hours} h ${minutes} min`);
-  return L(`tra ${minutes} min`, `in ${minutes} min`);
+  if (days > 0) return Lf("tra {days} gg {hours} h", "in {days} d {hours} h", { days, hours });
+  if (hours > 0) return Lf("tra {hours} h {minutes} min", "in {hours} h {minutes} min", { hours, minutes });
+  return Lf("tra {minutes} min", "in {minutes} min", { minutes });
 }
 
 const PROFESSIONS: Record<string, [string, string]> = {
@@ -721,27 +737,44 @@ export function statValue(key: string, v: number): string {
   return ["crit", "hit", "spellCrit"].includes(key) ? percent(v, false, 2) : number(v, 0);
 }
 
+/** An item class as the game names it in English (`Trade Goods`), in the app's language; one it does not know as it is. */
 export function category(name: string): string {
-  if (lang() !== "it") return name;
-  const it: Record<string, string> = {
-    armor: "Armature",
-    weapon: "Armi",
-    consumable: "Consumabili",
-    "trade goods": "Materiali",
-    tradeskill: "Materiali",
-    recipe: "Ricette",
-    container: "Contenitori",
-    gem: "Gemme",
-    reagent: "Reagenti",
-    projectile: "Proiettili",
-    quiver: "Faretre",
-    quest: "Missioni",
-    key: "Chiavi",
-    miscellaneous: "Varie",
-    glyph: "Glifi",
-    "item enhancement": "Potenziamenti",
-  };
-  return it[name.toLowerCase()] ?? name;
+  switch (name.toLowerCase()) {
+    case "armor":
+      return L("Armature", "Armor");
+    case "weapon":
+      return L("Armi", "Weapon");
+    case "consumable":
+      return L("Consumabili", "Consumable");
+    case "trade goods":
+      return L("Materiali", "Trade Goods");
+    case "tradeskill":
+      return L("Materiali", "Tradeskill");
+    case "recipe":
+      return L("Ricette", "Recipe");
+    case "container":
+      return L("Contenitori", "Container");
+    case "gem":
+      return L("Gemme", "Gem");
+    case "reagent":
+      return L("Reagenti", "Reagent");
+    case "projectile":
+      return L("Proiettili", "Projectile");
+    case "quiver":
+      return L("Faretre", "Quiver");
+    case "quest":
+      return L("Missioni", "Quest");
+    case "key":
+      return L("Chiavi", "Key");
+    case "miscellaneous":
+      return L("Varie", "Miscellaneous");
+    case "glyph":
+      return L("Glifi", "Glyph");
+    case "item enhancement":
+      return L("Potenziamenti", "Item Enhancement");
+    default:
+      return name;
+  }
 }
 
 export function liquidity(grade: string): string {
@@ -828,7 +861,7 @@ export function stockColor(a: string): string {
 }
 
 export function quality(q: number): string {
-  return [L("Scadente", "Poor"), L("Comune", "Common"), L("Non comune", "Uncommon"), L("Raro", "Rare"), L("Epico", "Epic"), L("Leggendario", "Legendary")][q] ?? "";
+  return [Lc("quality", "Scadente", "Poor"), Lc("quality", "Comune", "Common"), Lc("quality", "Non comune", "Uncommon"), Lc("quality", "Raro", "Rare"), Lc("quality", "Epico", "Epic"), Lc("quality", "Leggendario", "Legendary")][q] ?? "";
 }
 
 export function qualityColor(q: number | null | undefined): string {
@@ -855,7 +888,7 @@ export function armor(kind: string): string {
     case "leather":
       return L("Cuoio", "Leather");
     case "mail":
-      return L("Maglia", "Mail");
+      return Lc("armor", "Maglia", "Mail");
     case "plate":
       return L("Piastre", "Plate");
     default:
@@ -884,7 +917,7 @@ export function priceRef(kind: string): string {
 export function days(d: number | null | undefined): string {
   if (d === null || d === undefined || !Number.isFinite(d)) return "—";
   if (d < 1) return `${number(d * 24, 0)} h`;
-  return L(`${number(d, 1)} gg`, `${number(d, 1)} d`);
+  return Lf("{n} gg", "{n} d", { n: number(d, 1) });
 }
 
 /**
@@ -896,15 +929,15 @@ export function aboutHours(h: number | null | undefined): string {
   if (h === null || h === undefined || !Number.isFinite(h)) return "—";
   if (h < 1) {
     const m = Math.max(5, Math.round((h * 60) / 5) * 5);
-    return m >= 60 ? L("circa un'ora", "about an hour") : L(`circa ${m} min`, `about ${m} min`);
+    return m >= 60 ? L("circa un'ora", "about an hour") : Lf("circa {minutes} min", "about {minutes} min", { minutes: m });
   }
   if (h < 1.5) return L("circa un'ora", "about an hour");
   if (h < 48) {
     const n = Math.round(h);
-    return L(`circa ${n} ore`, `about ${n} hours`);
+    return Lf("circa {n} ore", "about {n} hours", { n });
   }
   const d = Math.round(h / 24);
-  return L(`circa ${d} giorni`, `about ${d} days`);
+  return Lf("circa {d} giorni", "about {d} days", { d });
 }
 
 /** How soon a lot sells, in words (`within_day`, `two_or_three`, `slow`). */
@@ -956,7 +989,7 @@ export function sellDaysChip(days: number | null | undefined): { text: string; c
   if (days === null || days === undefined || !isFinite(days)) return null;
   if (days <= 1) return { text: L("in giornata", "within the day"), color: "var(--secondary)" };
   const n = Math.max(1, Math.round(days));
-  return { text: n <= 1 ? L("oltre 1 giorno", "over 1 day") : L(`~${n} giorni`, `~${n} days`), color: "var(--caution)" };
+  return { text: n <= 1 ? L("oltre 1 giorno", "over 1 day") : Lf("~{n} giorni", "~{n} days", { n }), color: "var(--caution)" };
 }
 
 /**

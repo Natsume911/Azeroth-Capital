@@ -51,6 +51,7 @@ use crate::analysis::{coins, tr};
 use crate::settings::Settings;
 use crate::today_detail::{advice_words, explain_line, reliability, reliability_words, DataQuality, LineExplain, Reliability};
 use crate::{Engine, Result};
+use crate::i18n::trf;
 
 /// Actions of each type before the minutes of that type are measured.
 pub const MIN_TIMED: u32 = 10;
@@ -570,7 +571,7 @@ impl Engine {
                             item_id: c.product_id,
                             name: c.product_name.clone(),
                             why_code: "cooldown".into(),
-                            why: t(&format!("Condivide il cooldown con {name}: uno al giorno."), &format!("It shares its cooldown with {name}: one a day.")),
+                            why: trf(&settings, "Condivide il cooldown con {name}: uno al giorno.", "It shares its cooldown with {name}: one a day.", &[("name", &name)]),
                         });
                         continue;
                     }
@@ -786,7 +787,7 @@ impl Engine {
         }
         let total_mean = outcome.mean as f64;
         // How the last advice of each kind and item went.
-        let last_times = self.last_times(&market.id(), settings.language != "en", now)?;
+        let last_times = self.last_times(&market.id(), &settings.language, now)?;
         let mut lines = Vec::new();
         // Each line's word of trust, for its explanation once the next
         // move is known.
@@ -821,9 +822,9 @@ impl Engine {
             // said an estimate (`minutes_why` beside them).
             let (line_minutes, minutes_why) = match (minutes, x.untimed) {
                 (Some(_), None) if measured.is_some() => (Some(l.minutes), None),
-                (Some(_), None) => (Some(l.minutes), Some(t(&format!("stima: i minuti dell'addon finché non misura i tuoi ({MIN_TIMED} azioni di ogni tipo)"), &format!("estimate: the addon's minutes until yours are measured ({MIN_TIMED} actions of each kind)")))),
-                (_, Some(u)) => (None, Some(t(&format!("non misurato: {}", u.words(&settings)), &format!("not measured: {}", u.words(&settings))))),
-                (None, None) => (None, Some(t(&format!("non misurato: servono {MIN_TIMED} azioni di ogni tipo"), &format!("not measured: {MIN_TIMED} actions of each kind first")))),
+                (Some(_), None) => (Some(l.minutes), Some(trf(&settings, "stima: i minuti dell'addon finché non misura i tuoi ({min_timed} azioni di ogni tipo)", "estimate: the addon's minutes until yours are measured ({min_timed} actions of each kind)", &[("min_timed", &MIN_TIMED)]))),
+                (_, Some(u)) => (None, Some(trf(&settings, "non misurato: {u}", "not measured: {u}", &[("u", &u.words(&settings))]))),
+                (None, None) => (None, Some(trf(&settings, "non misurato: servono {min_timed} azioni di ogni tipo", "not measured: {min_timed} actions of each kind first", &[("min_timed", &MIN_TIMED)]))),
             };
             match line_minutes {
                 Some(m) => timed_minutes += m,
@@ -958,10 +959,7 @@ impl Engine {
                 item_id: act.item_id,
                 name: act.name.clone(),
                 why_code: "untimed".into(),
-                why: t(
-                    &format!("Minuti non misurati ({}): con il tempo che stringe non si confronta in oro all'ora.", u.words(&settings)),
-                    &format!("Minutes not measured ({}): with time short it cannot be weighed in gold an hour.", u.words(&settings)),
-                ),
+                why: trf(&settings, "Minuti non misurati ({u}): con il tempo che stringe non si confronta in oro all'ora.", "Minutes not measured ({u}): with time short it cannot be weighed in gold an hour.", &[("u", &u.words(&settings))]),
             });
         }
         left_out.extend(left_out_extra);
@@ -973,7 +971,7 @@ impl Engine {
                 why_code: "behind".into(),
                 why: {
                     let wait = crate::analysis::wait_words(&settings);
-                    t(&format!("Aspetterebbe {wait} dietro quelli già in vendita."), &format!("It would wait {wait} behind the units already on sale."))
+                    trf(&settings, "Aspetterebbe {wait} dietro quelli già in vendita.", "It would wait {wait} behind the units already on sale.", &[("wait", &wait)])
                 },
             });
         }
@@ -991,7 +989,7 @@ impl Engine {
             .iter()
             .filter(|l| total_mean > 0.0 && l.outcome.mean as f64 >= 0.5 * total_mean)
             .max_by_key(|l| l.outcome.mean)
-            .map(|l| t(&format!("Metà del guadagno di oggi dipende dal prezzo di {}.", l.name), &format!("Half of today's gain rests on the price of {}.", l.name)));
+            .map(|l| trf(&settings, "Metà del guadagno di oggi dipende dal prezzo di {name}.", "Half of today's gain rests on the price of {name}.", &[("name", &l.name)]));
         // The plan's minutes are its lines'; gold an hour only when every
         // line's minutes are measured.
         let plan_minutes = minutes.map(|_| timed_minutes);
@@ -1215,21 +1213,21 @@ pub fn move_facts(settings: &Settings, l: &TodayLine) -> String {
     let t = |it: &str, en: &str| tr(settings, it, en);
     let mut parts: Vec<String> = Vec::new();
     if l.gold > 0 {
-        let g = capital_core::money::format_money(l.gold);
-        parts.push(t(&format!("Spendi {g}"), &format!("You spend {g}")));
+        let g = crate::i18n::money(&settings.language, l.gold);
+        parts.push(trf(settings, "Spendi {g}", "You spend {g}", &[("g", &g)]));
     }
     if let Some(d) = l.sell_days.filter(|d| d.is_finite() && *d >= 0.0) {
         let days = d.ceil().max(1.0) as u32;
         parts.push(if days == 1 {
             t("rientra entro un giorno", "back within a day")
         } else {
-            t(&format!("rientra in circa {days} giorni"), &format!("back in about {days} days"))
+            trf(settings, "rientra in circa {days} giorni", "back in about {days} days", &[("days", &days)])
         });
     }
     match l.outcome.loss_tenths() {
         Some(n) => {
             let times = times_in_ten(settings, n);
-            parts.push(t(&format!("perde {times}"), &format!("loses {times}")));
+            parts.push(trf(settings, "perde {times}", "loses {times}", &[("times", &times)]));
         }
         None => parts.push(t("prima stima, senza fascia", "a first estimate, no range")),
     }
@@ -1243,18 +1241,17 @@ pub fn move_facts(settings: &Settings, l: &TodayLine) -> String {
 /// What a line asks to do, in one sentence ("Compra i materiali e crea 5×
 /// Elixir of …"), as the apps' next move says it.
 pub fn move_words(settings: &Settings, l: &TodayLine) -> String {
-    let t = |it: &str, en: &str| tr(settings, it, en);
     let n = format!("{}× {}", l.quantity, l.name);
     match l.kind.as_str() {
-        "craft" if l.gold > 0 => t(&format!("Compra i materiali e crea {n}"), &format!("Buy the materials and craft {n}")),
-        "craft" => t(&format!("Crea {n}"), &format!("Craft {n}")),
-        "cooldown" if l.gold > 0 => t(&format!("Compra i materiali e crea {n} (cooldown pronto)"), &format!("Buy the materials and craft {n} (cooldown ready)")),
-        "cooldown" => t(&format!("Crea {n} (cooldown pronto)"), &format!("Craft {n} (cooldown ready)")),
-        "flip" => t(&format!("Compra {n} e rimettili all'asta"), &format!("Buy {n} and post them again")),
-        "resale" => t(&format!("Compra {n} dal mercante e rivendili all'asta"), &format!("Buy {n} from the merchant and sell them at auction")),
-        "disenchant" => t(&format!("Compra {n} all'asta e disincantali"), &format!("Buy {n} at auction and disenchant them")),
-        "carry" => t(&format!("Compra {n} e rivendili nell'altra casa d'aste"), &format!("Buy {n} and sell them at the other auction house")),
-        _ => t(&format!("Vendi {n}"), &format!("Sell {n}")),
+        "craft" if l.gold > 0 => trf(settings, "Compra i materiali e crea {n}", "Buy the materials and craft {n}", &[("n", &n)]),
+        "craft" => trf(settings, "Crea {n}", "Craft {n}", &[("n", &n)]),
+        "cooldown" if l.gold > 0 => trf(settings, "Compra i materiali e crea {n} (cooldown pronto)", "Buy the materials and craft {n} (cooldown ready)", &[("n", &n)]),
+        "cooldown" => trf(settings, "Crea {n} (cooldown pronto)", "Craft {n} (cooldown ready)", &[("n", &n)]),
+        "flip" => trf(settings, "Compra {n} e rimettili all'asta", "Buy {n} and post them again", &[("n", &n)]),
+        "resale" => trf(settings, "Compra {n} dal mercante e rivendili all'asta", "Buy {n} from the merchant and sell them at auction", &[("n", &n)]),
+        "disenchant" => trf(settings, "Compra {n} all'asta e disincantali", "Buy {n} at auction and disenchant them", &[("n", &n)]),
+        "carry" => trf(settings, "Compra {n} e rivendili nell'altra casa d'aste", "Buy {n} and sell them at the other auction house", &[("n", &n)]),
+        _ => trf(settings, "Vendi {n}", "Sell {n}", &[("n", &n)]),
     }
 }
 
@@ -1312,16 +1309,8 @@ fn borrowed_words(settings: &Settings, days: f64, from: Borrowed) -> String {
     let when = crate::analysis::sell_when(settings, days);
     let share = (settings.market_share * 100.0).round();
     match from {
-        Borrowed::Stock => tr(
-            settings,
-            &format!("Incassi {when}, come in «Le tue scorte»: alla tua quota delle vendite ({share}%) o più."),
-            &format!("Cash back {when}, as in «Your stock»: at your share of the sales ({share}%) or more."),
-        ),
-        Borrowed::Trade => tr(
-            settings,
-            &format!("Incassi {when}, come in «Tra mercati»: alla tua quota delle vendite ({share}%) o più."),
-            &format!("Cash back {when}, as in «Cross-market»: at your share of the sales ({share}%) or more."),
-        ),
+        Borrowed::Stock => trf(settings, "Incassi {when}, come in «Le tue scorte»: alla tua quota delle vendite ({share}%) o più.", "Cash back {when}, as in «Your stock»: at your share of the sales ({share}%) or more.", &[("when", &when), ("share", &share)]),
+        Borrowed::Trade => trf(settings, "Incassi {when}, come in «Tra mercati»: alla tua quota delle vendite ({share}%) o più.", "Cash back {when}, as in «Cross-market»: at your share of the sales ({share}%) or more.", &[("when", &when), ("share", &share)]),
     }
 }
 
@@ -1330,11 +1319,11 @@ fn ready_in(settings: &Settings, secs: i64) -> String {
     let hours = (secs as f64 / 3_600.0).ceil().max(1.0) as i64;
     if hours >= 48 {
         let days = (secs as f64 / DAY as f64).round().max(2.0) as i64;
-        tr(settings, &format!("Cooldown pronto tra {days} giorni."), &format!("Cooldown ready in {days} days."))
+        trf(settings, "Cooldown pronto tra {days} giorni.", "Cooldown ready in {days} days.", &[("days", &days)])
     } else if hours == 1 {
         tr(settings, "Cooldown pronto tra un'ora.", "Cooldown ready in an hour.")
     } else {
-        tr(settings, &format!("Cooldown pronto tra {hours} ore."), &format!("Cooldown ready in {hours} hours."))
+        trf(settings, "Cooldown pronto tra {hours} ore.", "Cooldown ready in {hours} hours.", &[("hours", &hours)])
     }
 }
 
@@ -1346,8 +1335,8 @@ fn cooldown_why(settings: &Settings, length: Option<(u32, bool)>, per_day: Optio
     let every = if secs < 3_600 { format!("{} min", (f64::from(secs) / 60.0).round()) } else { format!("{} h", (f64::from(secs) / 3_600.0).round()) };
     let how = if estimated { t("durata stimata", "estimated length") } else { t("durata letta dal gioco", "length read from the game") };
     match per_day {
-        Some(d) => t(&format!("Cooldown pronto: una creazione ogni {every} ({how}), circa {} al giorno.", coins(d)), &format!("Cooldown ready: one craft every {every} ({how}), about {} a day.", coins(d))),
-        None => t(&format!("Cooldown pronto: una creazione ogni {every} ({how})."), &format!("Cooldown ready: one craft every {every} ({how}).")),
+        Some(d) => trf(settings, "Cooldown pronto: una creazione ogni {every} ({how}), circa {d} al giorno.", "Cooldown ready: one craft every {every} ({how}), about {d} a day.", &[("every", &every), ("how", &how), ("d", &coins(&settings.language, d))]),
+        None => trf(settings, "Cooldown pronto: una creazione ogni {every} ({how}).", "Cooldown ready: one craft every {every} ({how}).", &[("every", &every), ("how", &how)]),
     }
 }
 
@@ -1360,28 +1349,20 @@ pub fn headline(settings: &Settings, o: &Outcome, lines: usize) -> String {
     headline_in(&settings.language, o, lines)
 }
 
-/// [`headline`] in a language (`it` or `en`).
+/// [`headline`] in a language.
 pub fn headline_in(language: &str, o: &Outcome, lines: usize) -> String {
-    let it = language == "it";
+    use crate::i18n::{text, text_with};
     if lines == 0 {
-        return if it { "Oggi: niente da fare".to_string() } else { "Today: nothing to do".to_string() };
+        return text(language, "Oggi: niente da fare", "Today: nothing to do");
     }
     match (o.p10, o.p50, o.p90) {
         (Some(lo), Some(mid), Some(hi)) => {
             let (lo, mid, hi) = (whole_gold(lo), whole_gold(mid), whole_gold(hi));
-            if it {
-                format!("Oggi circa {mid} g (tra {lo} e {hi})")
-            } else {
-                format!("Today: about {mid}g ({lo} to {hi})")
-            }
+            text_with(language, "Oggi circa {mid} g (tra {lo} e {hi})", "Today: about {mid}g ({lo} to {hi})", &[("mid", &mid), ("lo", &lo), ("hi", &hi)])
         }
         _ => {
             let mean = whole_gold(o.mean);
-            if it {
-                format!("Oggi circa {mean} g (senza fascia)")
-            } else {
-                format!("Today: about {mean}g (no range)")
-            }
+            text_with(language, "Oggi circa {mean} g (senza fascia)", "Today: about {mean}g (no range)", &[("mean", &mean)])
         }
     }
 }
@@ -1403,20 +1384,20 @@ pub fn empty_text(settings: &Settings, prices: bool, character: bool) -> String 
 /// What the plan takes, until the player's minutes are measured: `6
 /// acquisti, 1 creazione, 6 aste` (`6 purchases, 1 craft, 6 auctions`).
 pub fn counts_text(settings: &Settings, buys: u32, crafts: u32, posts: u32) -> String {
-    let n = |k: u32, one_it: &str, many_it: &str, one_en: &str, many_en: &str| {
-        let (one, many) = if settings.language == "it" { (one_it, many_it) } else { (one_en, many_en) };
-        format!("{k} {}", if k == 1 { one } else { many })
-    };
-    [n(buys, "acquisto", "acquisti", "purchase", "purchases"), n(crafts, "creazione", "creazioni", "craft", "crafts"), n(posts, "asta", "aste", "auction", "auctions")].join(", ")
+    let one = |k: u32| crate::i18n::is_one(&settings.language, i64::from(k));
+    let buys = if one(buys) { trf(settings, "{n} acquisto", "{n} purchase", &[("n", &buys)]) } else { trf(settings, "{n} acquisti", "{n} purchases", &[("n", &buys)]) };
+    let crafts = if one(crafts) { trf(settings, "{n} creazione", "{n} craft", &[("n", &crafts)]) } else { trf(settings, "{n} creazioni", "{n} crafts", &[("n", &crafts)]) };
+    let posts = if one(posts) { trf(settings, "{n} asta", "{n} auction", &[("n", &posts)]) } else { trf(settings, "{n} aste", "{n} auctions", &[("n", &posts)]) };
+    [buys, crafts, posts].join(", ")
 }
 
 fn evidence_text(settings: &Settings, o: &Outcome, measured: bool) -> String {
     let t = |it: &str, en: &str| tr(settings, it, en);
     if o.evidence.ranged() && o.own.level != capital_core::outcome::OwnLevel::None {
-        return o.own.words(settings.language == "it");
+        return own_words(settings, &o.own);
     }
     match o.evidence {
-        Evidence::Market => t(&format!("stima iniziale (prezzi del mercato, {} lotti passati)", o.cases), &format!("first estimate (market prices, {} past batches)", o.cases)),
+        Evidence::Market => trf(settings, "stima iniziale (prezzi del mercato, {cases} lotti passati)", "first estimate (market prices, {cases} past batches)", &[("cases", &o.cases)]),
         Evidence::CannotEstimate => t("nessuna fascia: una riga è in una classe di prezzi che qui non regge la prova (non stimabile)", "no range: a line is in a class of prices that fails its test here (cannot be estimated)"),
         Evidence::NotMeasured => t("nessuna fascia: vendite non misurate", "no range: sales not measured"),
         Evidence::FirstEstimate if !measured => t("la fascia arriva dopo due settimane di prezzi salvati", "the range comes after two weeks of saved prices"),
@@ -1427,7 +1408,7 @@ fn evidence_text(settings: &Settings, o: &Outcome, measured: bool) -> String {
 fn left_out_why(settings: &Settings, stop: Stop, share: f64) -> String {
     let t = |it: &str, en: &str| tr(settings, it, en);
     match stop {
-        Stop::ItemCap => t(&format!("Sarebbe il {:.0}% del tuo oro su un oggetto solo.", share * 100.0), &format!("It would be {:.0}% of your gold on one item.", share * 100.0)),
+        Stop::ItemCap => trf(settings, "Sarebbe il {share}% del tuo oro su un oggetto solo.", "It would be {share}% of your gold on one item.", &[("share", &format!("{:.0}", share * 100.0))]),
         Stop::Cash => t("Non resta oro.", "No gold left."),
         Stop::Time => t("Non resta tempo.", "No time left."),
         Stop::Value | Stop::Whole => t("Non rende abbastanza per quanto rischia.", "It does not earn enough for what it risks."),
@@ -1439,36 +1420,30 @@ fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<Quantity
     let t = |it: &str, en: &str| tr(settings, it, en);
     let share = (settings.market_share * 100.0).round();
     match (kind, stop) {
-        (_, Stop::Cash) => t(&format!("{quantity} e non {wanted}: finito l'oro."), &format!("{quantity}, not {wanted}: the gold ran out.")),
-        (_, Stop::Time) => t(&format!("{quantity} e non {wanted}: finito il tempo."), &format!("{quantity}, not {wanted}: the time ran out.")),
-        (_, Stop::ItemCap) => t(&format!("{quantity} e non {wanted}: troppo oro su un oggetto solo."), &format!("{quantity}, not {wanted}: too much of your gold on one item.")),
-        (_, Stop::Value) => t(&format!("{quantity} e non {wanted}: di più non rende per quanto rischia."), &format!("{quantity}, not {wanted}: more does not earn enough for what it risks.")),
+        (_, Stop::Cash) => trf(settings, "{quantity} e non {wanted}: finito l'oro.", "{quantity}, not {wanted}: the gold ran out.", &[("quantity", &quantity), ("wanted", &wanted)]),
+        (_, Stop::Time) => trf(settings, "{quantity} e non {wanted}: finito il tempo.", "{quantity}, not {wanted}: the time ran out.", &[("quantity", &quantity), ("wanted", &wanted)]),
+        (_, Stop::ItemCap) => trf(settings, "{quantity} e non {wanted}: troppo oro su un oggetto solo.", "{quantity}, not {wanted}: too much of your gold on one item.", &[("quantity", &quantity), ("wanted", &wanted)]),
+        (_, Stop::Value) => trf(settings, "{quantity} e non {wanted}: di più non rende per quanto rischia.", "{quantity}, not {wanted}: more does not earn enough for what it risks.", &[("quantity", &quantity), ("wanted", &wanted)]),
         (ActionKind::Craft, Stop::Whole) => match limit {
             Some(QuantityLimit::Liquidity) => {
                 let n = next_sells.map(capital_core::outcome::tenths).unwrap_or(0);
                 let cap = share_cap.max(quantity as u32);
-                t(
-                    &format!("{quantity} e non {cap}: il successivo si vende {n} volte su 10 e non copre i materiali."),
-                    &format!("{quantity}, not {cap}: the next one sells {n} times in 10 and does not cover its materials."),
-                )
+                trf(settings, "{quantity} e non {cap}: il successivo si vende {n} volte su 10 e non copre i materiali.", "{quantity}, not {cap}: the next one sells {n} times in 10 and does not cover its materials.", &[("quantity", &quantity), ("cap", &cap), ("n", &n)])
             }
-            Some(QuantityLimit::Share) => t(&format!("{quantity}: la tua quota ({share}%) di un giorno di vendite."), &format!("{quantity}: your share ({share}%) of a day's sales.")),
-            Some(QuantityLimit::Cash) => t(&format!("{quantity}: finito l'oro."), &format!("{quantity}: the gold ran out.")),
-            Some(QuantityLimit::Price) => t(&format!("{quantity}: di più renderebbe meno, il prezzo scende con quante ne metti in vendita."), &format!("{quantity}: more would earn less, the price falls with the units you list.")),
-            Some(QuantityLimit::Max) => t(&format!("{quantity}: il massimo di creazioni per ricetta."), &format!("{quantity}: the most crafts a recipe may have.")),
+            Some(QuantityLimit::Share) => trf(settings, "{quantity}: la tua quota ({share}%) di un giorno di vendite.", "{quantity}: your share ({share}%) of a day's sales.", &[("quantity", &quantity), ("share", &share)]),
+            Some(QuantityLimit::Cash) => trf(settings, "{quantity}: finito l'oro.", "{quantity}: the gold ran out.", &[("quantity", &quantity)]),
+            Some(QuantityLimit::Price) => trf(settings, "{quantity}: di più renderebbe meno, il prezzo scende con quante ne metti in vendita.", "{quantity}: more would earn less, the price falls with the units you list.", &[("quantity", &quantity)]),
+            Some(QuantityLimit::Max) => trf(settings, "{quantity}: il massimo di creazioni per ricetta.", "{quantity}: the most crafts a recipe may have.", &[("quantity", &quantity)]),
             Some(QuantityLimit::Cooldown) => t("1: c'è un tempo di ricarica.", "1: it has a cooldown."),
-            Some(QuantityLimit::Materials) => t(&format!("{quantity}: non ci sono altri materiali in vendita."), &format!("{quantity}: no more materials on sale.")),
+            Some(QuantityLimit::Materials) => trf(settings, "{quantity}: non ci sono altri materiali in vendita.", "{quantity}: no more materials on sale.", &[("quantity", &quantity)]),
             Some(QuantityLimit::SupplyAhead) => {
                 let wait = crate::analysis::wait_words(settings);
                 match sell {
                     Some(s) => {
                         let (on_sale, sold) = (s.ahead + s.held, s.sold_per_day.round());
-                        t(
-                            &format!("{quantity}: di più aspetterebbe {wait} dietro i {on_sale} già in vendita ({sold:.0} al giorno)."),
-                            &format!("{quantity}: more would wait {wait} behind the {on_sale} already on sale ({sold:.0} sold a day)."),
-                        )
+                        trf(settings, "{quantity}: di più aspetterebbe {wait} dietro i {on_sale} già in vendita ({sold} al giorno).", "{quantity}: more would wait {wait} behind the {on_sale} already on sale ({sold} sold a day).", &[("quantity", &quantity), ("wait", &wait), ("on_sale", &on_sale), ("sold", &format!("{sold:.0}"))])
                     }
-                    None => t(&format!("{quantity}: di più aspetterebbe {wait} dietro quelli già in vendita."), &format!("{quantity}: more would wait {wait} behind the units already on sale.")),
+                    None => trf(settings, "{quantity}: di più aspetterebbe {wait} dietro quelli già in vendita.", "{quantity}: more would wait {wait} behind the units already on sale.", &[("quantity", &quantity), ("wait", &wait)]),
                 }
             }
             None => String::new(),
@@ -1476,7 +1451,7 @@ fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<Quantity
         (ActionKind::Flip, Stop::Whole) => match o.loss_tenths() {
             Some(n) => {
                 let odds = times_in_ten(settings, n);
-                t(&format!("Compra e rivendi: perde {odds}."), &format!("Buy and resell: loses {odds}."))
+                trf(settings, "Compra e rivendi: perde {odds}.", "Buy and resell: loses {odds}.", &[("odds", &odds)])
             }
             None => t("Compra e rivendi.", "Buy and resell."),
         },
@@ -1558,18 +1533,14 @@ fn disenchant_outcome(book: &capital_core::pricing::PriceBook, bands: &capital_c
 /// Why a purchase to sell at auction from a merchant, or to disenchant,
 /// is in the plan whole: what it is, and how often it loses when it can.
 fn deal_why(settings: &Settings, label: &str, o: &Outcome) -> String {
-    let t = |it: &str, en: &str| tr(settings, it, en);
-    let (it, en) = match label {
-        "resale" => ("Compra dal mercante, rivendi all'asta", "Buy from the merchant, sell at auction"),
-        _ => ("Compra all'asta e disincanta", "Buy at auction and disenchant"),
+    let what = match label {
+        "resale" => tr(settings, "Compra dal mercante, rivendi all'asta", "Buy from the merchant, sell at auction"),
+        _ => tr(settings, "Compra all'asta e disincanta", "Buy at auction and disenchant"),
     };
     match o.loss_tenths() {
-        Some(n) => {
-            let odds = times_in_ten(settings, n);
-            t(&format!("{it}: perde {odds}."), &format!("{en}: loses {odds}."))
-        }
-        None if label == "disenchant" => t(&format!("{it}: il valore è una media."), &format!("{en}: the value is an average.")),
-        None => t(&format!("{it}."), &format!("{en}.")),
+        Some(n) => trf(settings, "{what}: perde {odds}.", "{what}: loses {odds}.", &[("what", &what), ("odds", &times_in_ten(settings, n))]),
+        None if label == "disenchant" => trf(settings, "{what}: il valore è una media.", "{what}: the value is an average.", &[("what", &what)]),
+        None => format!("{what}."),
     }
 }
 
@@ -1583,12 +1554,29 @@ pub(crate) fn deal_why_for_test(settings: &Settings) -> (String, String) {
 
 /// A chance in tenths as every page says it: "2 times in 10", "1 time in
 /// 10", "less than once in 10" (0), "more than 9 times in 10" (10).
+/// The player's own results behind a range, in words: "checked: 25 of 32
+/// inside the range", "tuned on 40 of your sales" (`OwnEvidence::words`
+/// in the settings' language).
+pub(crate) fn own_words(settings: &Settings, own: &capital_core::outcome::OwnEvidence) -> String {
+    use capital_core::outcome::OwnLevel;
+    let n = own.cases;
+    match own.level {
+        OwnLevel::None => String::new(),
+        OwnLevel::Checked => trf(settings, "verificato: {inside} su {n} nella fascia", "checked: {inside} of {n} inside the range", &[("inside", &own.inside), ("n", &n)]),
+        OwnLevel::Tuned => match own.unit.as_str() {
+            "sales" => trf(settings, "tarato su {n} tue vendite", "tuned on {n} of your sales", &[("n", &n)]),
+            "auctions" => trf(settings, "tarato su {n} tue aste", "tuned on {n} of your auctions", &[("n", &n)]),
+            _ => trf(settings, "tarato su {n} tuoi lotti", "tuned on {n} of your batches", &[("n", &n)]),
+        },
+    }
+}
+
 pub(crate) fn times_in_ten(settings: &Settings, n: u8) -> String {
     match n {
         0 => tr(settings, "meno di una volta su 10", "less than once in 10"),
         1 => tr(settings, "1 volta su 10", "1 time in 10"),
         10.. => tr(settings, "più di 9 volte su 10", "more than 9 times in 10"),
-        n => tr(settings, &format!("{n} volte su 10"), &format!("{n} times in 10")),
+        n => trf(settings, "{n} volte su 10", "{n} times in 10", &[("n", &n)]),
     }
 }
 

@@ -110,7 +110,7 @@ struct CraftingView: View {
                             .help(L("Ricette che nessun istruttore o mercante noto insegna, in vendita qui meno di un giorno su due.", "Recipes no known trainer or merchant teaches, on sale here fewer than one day in two."))
                     }
                     Toggle(L("Con ricarica", "Cooldowns"), isOn: $cooldownOnly)
-                    Toggle(ranking?.budget.map { L("Entro \(Fmt.coins($0))", "Within \(Fmt.coins($0))") } ?? L("Entro il mio oro", "Within my gold"), isOn: $affordable)
+                    Toggle(ranking?.budget.map { Lf("Entro {budget}", "Within {budget}", ["budget": "\(Fmt.coins($0))"]) } ?? L("Entro il mio oro", "Within my gold"), isOn: $affordable)
                         .disabled(ranking?.budget == nil)
                         .help(ranking?.budgetWhy ?? "")
                     Spacer()
@@ -293,7 +293,7 @@ enum RecipeRank {
     }
 
     static func learnHelp(_ r: RankedRecipeInfo) -> String {
-        let skill = r.skillRequired.map { [L("Serve abilità \($0).", "Needs skill \($0).")] } ?? []
+        let skill = r.skillRequired.map { [Lf("Serve abilità {skill_required}.", "Needs skill {skill_required}.", ["skill_required": "\($0)"])] } ?? []
         return (r.learnSources + skill).joined(separator: "\n")
     }
 }
@@ -425,7 +425,7 @@ struct CraftDetail: View {
                     row(L("Incassi all'asta (dopo il taglio della casa d'aste)", "Takings at auction (after the auction house cut)"), Fmt.coins(craft.revenueNet))
                     if let m = craft.merchantNet { row(L("Dal mercante", "From a merchant"), Fmt.coins(m)) }
                     if let de = craft.disenchantNet {
-                        row(craft.disenchantObserved.map { L("Disincantato (in media, osservato su \($0))", "Disenchanted (on average, observed over \($0))") } ?? L("Disincantato (in media, stima)", "Disenchanted (on average, estimate)"), Fmt.coins(de))
+                        row(craft.disenchantObserved.map { Lf("Disincantato (in media, osservato su {disenchant_observed})", "Disenchanted (on average, observed over {disenchant_observed})", ["disenchant_observed": "\($0)"]) } ?? L("Disincantato (in media, stima)", "Disenchanted (on average, estimate)"), Fmt.coins(de))
                             .help(disenchantTitle(craft.disenchanter, craft.disenchantObserved))
                     }
                     row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sellThrough))
@@ -435,7 +435,7 @@ struct CraftDetail: View {
                         Text(L("Profitto per creazione", "Profit per craft")).bold()
                         if craft.outlet == "merchant" { Text(L("· venduto al mercante", "· sold to a merchant")).font(.acCaption).foregroundStyle(Color.muted) }
                         if craft.outlet == "disenchant" {
-                            Text(craft.disenchanter.map { L("· da disincantare (\($0))", "· to disenchant (\($0))") } ?? L("· da disincantare", "· to disenchant"))
+                            Text(craft.disenchanter.map { Lf("· da disincantare ({disenchanter})", "· to disenchant ({disenchanter})", ["disenchanter": "\($0)"]) } ?? L("· da disincantare", "· to disenchant"))
                                 .font(.acCaption).foregroundStyle(Color.muted)
                         }
                         Spacer()
@@ -488,13 +488,13 @@ struct PlannerView: View {
                         TileGrid {
                             let kept = keptAside(p)
                             MetricTile(title: L("Puoi spendere", "You can spend"), copper: p.cashAvailable,
-                                       detail: kept > 0 ? L("\(Fmt.coins(kept)) restano da parte (riserva)", "\(Fmt.coins(kept)) kept aside (reserve)") : L("niente resta da parte", "nothing kept aside"),
+                                       detail: kept > 0 ? Lf("{kept} restano da parte (riserva)", "{kept} kept aside (reserve)", ["kept": "\(Fmt.coins(kept))"]) : L("niente resta da parte", "nothing kept aside"),
                                        help: Fmt.glossary("riserva"))
                             MetricTile(title: L("Il piano spende", "The plan spends"), copper: max(0, p.cashNeeded))
                             profitTile(p)
                         }
                         if let at = computedAt {
-                            Text(L("Piano calcolato alle \(at.formatted(date: .omitted, time: .shortened)).", "Plan built at \(at.formatted(date: .omitted, time: .shortened))."))
+                            Text(Lf("Piano calcolato alle {built_at}.", "Plan built at {built_at}.", ["built_at": "\(at.formatted(date: .omitted, time: .shortened))"]))
                                 .font(.acCaption).foregroundStyle(Color.muted)
                         }
                         if !p.crafts.isEmpty { cycle(p) }
@@ -579,7 +579,7 @@ struct PlannerView: View {
         let toDisenchant: RowTag? = c.outlet == "disenchant" ? RowTag(text: L("da disincantare", "to disenchant"), color: .purposeDeal) : nil
         let tags: [RowTag] = [Fmt.purpose("earn"), toDisenchant, Fmt.limitTag(stop: "", limit: c.limit), Fmt.sellDaysTag(c.sellDays)].compactMap { $0 }
         let who: String? = c.outlet == "disenchant"
-            ? (c.disenchanter.map { L("Lo disincanta \($0): rende in media più che venderlo. Polveri, essenze e frammenti si vendono all'asta.", "\($0) disenchants it: on average it gives more than selling it. The dust, essences and shards sell at auction.") }
+            ? (c.disenchanter.map { Lf("Lo disincanta {disenchanter}: rende in media più che venderlo. Polveri, essenze e frammenti si vendono all'asta.", "{disenchanter} disenchants it: on average it gives more than selling it. The dust, essences and shards sell at auction.", ["disenchanter": "\($0)"]) }
                 ?? L("Disincantato rende in media più che venderlo.", "Disenchanted it gives more than selling it, on average."))
             : nil
         let tip = ([c.name] + Fmt.outcomeTip(c.outcome, fallback: c.expectedProfit) + [c.sellText, who].compactMap { $0 }).joined(separator: "\n")
@@ -634,12 +634,13 @@ struct PlannerView: View {
         return Panel(title: L("Il giro: compra, crea, vendi", "The cycle: buy, craft, sell"), help: GameHowTo.text, helpLabel: GameHowTo.title) {
             VStack(alignment: .leading, spacing: 10) {
                 step(1, L("Compra i reagenti", "Buy the reagents"),
-                     L("\(buying) all'asta" + (vendor > 0 ? ", \(vendor) dal mercante" : "") + " · spendi \(Fmt.coins(max(0, p.cashNeeded)))",
-                       "\(buying) at the auction house" + (vendor > 0 ? ", \(vendor) from a vendor" : "") + " · spend \(Fmt.coins(max(0, p.cashNeeded)))"))
+                     vendor > 0
+                        ? Lf("{buying} all'asta, {vendor} dal mercante · spendi {need}", "{buying} at the auction house, {vendor} from a vendor · spend {need}", ["buying": "\(buying)", "vendor": "\(vendor)", "need": Fmt.coins(max(0, p.cashNeeded))])
+                        : Lf("{buying} all'asta · spendi {need}", "{buying} at the auction house · spend {need}", ["buying": "\(buying)", "need": Fmt.coins(max(0, p.cashNeeded))]))
                 step(2, L("Crea", "Craft"),
-                     L("\(crafts) \(crafts == 1 ? "creazione" : "creazioni"): ", "\(crafts) \(crafts == 1 ? "craft" : "crafts"): ") + p.crafts.prefix(3).map { "\($0.crafts)× \($0.name)" }.joined(separator: ", "))
+                     (Lang.isOne(Int(crafts)) ? Lf("{n} creazione: ", "{n} craft: ", ["n": "\(crafts)"]) : Lf("{n} creazioni: ", "{n} crafts: ", ["n": "\(crafts)"])) + p.crafts.prefix(3).map { "\($0.crafts)× \($0.name)" }.joined(separator: ", "))
                 step(3, L("Vendi", "Sell"),
-                     L("Guadagno previsto \(profit) · prezzo già scritto in gioco", "Expected gain \(profit) · price written in game"))
+                     Lf("Guadagno previsto {gain} · prezzo già scritto in gioco", "Expected gain {gain} · price written in game", ["gain": "\(profit)"]))
             }
         }
     }
@@ -741,7 +742,7 @@ struct StockAdviceView: View {
                         // The market value only in the tooltip: one figure
                         // per stack, its takings.
                         Text(a.name).lineLimit(1)
-                            .help([a.name, StockAdviceView.holders(a), L("Valore di mercato: \(Fmt.coins(a.value))", "Market value: \(Fmt.coins(a.value))")]
+                            .help([a.name, StockAdviceView.holders(a), Lf("Valore di mercato: {value}", "Market value: {value}", ["value": "\(Fmt.coins(a.value))"])]
                                 .filter { !$0.isEmpty }.joined(separator: "\n"))
                     }
                     .width(min: 140, ideal: 190, max: 260)
@@ -802,7 +803,7 @@ struct StockAdviceView: View {
     static func useWords(_ a: StockAdviceInfo) -> String {
         guard let c = a.craft else { return a.name }
         let used = c.materialUsed > 0 ? min(c.materialUsed, a.quantity) : a.quantity
-        return L("\(Fmt.int(used)) \(a.name): crea \(Fmt.int(c.crafts))× \(c.recipe)", "\(Fmt.int(used)) \(a.name): craft \(Fmt.int(c.crafts))× \(c.recipe)")
+        return Lf("{used_units} {name}: crea {crafts}× {recipe}", "{used_units} {name}: craft {crafts}× {recipe}", ["used_units": "\(Fmt.int(used))", "name": "\(a.name)", "crafts": "\(Fmt.int(c.crafts))", "recipe": "\(c.recipe)"])
     }
 
     /// The advice in a few words, its amount in compact money and without
@@ -814,7 +815,7 @@ struct StockAdviceView: View {
         case "craft":
             guard let c = a.craft else { return Fmt.stockAction(a.action) }
             let gain = Fmt.compactCoins(c.totalGain, signed: true)
-            return L("Usa \(useWords(a)) · \(gain) rispetto a venderli", "Use \(useWords(a)) · \(gain) over selling them")
+            return Lf("Usa {craft_use_words} · {total_gain} rispetto a venderli", "Use {craft_use_words} · {total_gain} over selling them", ["craft_use_words": "\(useWords(a))", "total_gain": "\(gain)"])
         case "vendor":
             return L("Al mercante", "To a vendor") + (a.vendorValue.map { " · " + Fmt.compactCoins($0) } ?? "")
         case "sell":
@@ -822,11 +823,11 @@ struct StockAdviceView: View {
                 // The hours only when it sells within the day: otherwise
                 // its tag says it takes two or three listings.
                 let when = a.speed == "within_day" ? (a.sellHours.map { ", in " + Fmt.aboutHours($0) } ?? "") : ""
-                return L("Vendi a \(hours) h\(when)", "Sell for \(hours) h\(when)")
+                return Lf("Vendi a {hours} h{when}", "Sell for {hours} h{when}", ["hours": "\(hours)", "when": "\(when)"])
             }
             return L("All'asta", "At auction") + (a.daysToSell.map { " · " + Fmt.days($0) } ?? "")
         default:
-            if let d = a.daysToSell, d > 14 { return L("Tienila · \(Fmt.days(d)) per venderla", "Keep it · \(Fmt.days(d)) to sell") }
+            if let d = a.daysToSell, d > 14 { return Lf("Tienila · {d} per venderla", "Keep it · {d} to sell", ["d": "\(Fmt.days(d))"]) }
             return L("Tienila", "Keep it")
         }
     }
@@ -838,10 +839,10 @@ struct StockAdviceView: View {
     /// sunk, the advice weighs today's options alone.
     static func paid(_ a: StockAdviceInfo) -> String? {
         guard let unit = a.paidUnit, a.paidUnits > 0 else { return nil }
-        let part = a.paidUnits < a.quantity ? L(" (\(a.paidUnits) di \(a.quantity))", " (\(a.paidUnits) of \(a.quantity))") : ""
-        let paid = L("Pagate \(Fmt.coins(unit)) l'una\(part)", "Paid \(Fmt.coins(unit)) each\(part)")
+        let part = a.paidUnits < a.quantity ? Lf(" ({paid_units} di {quantity})", " ({paid_units} of {quantity})", ["paid_units": "\(a.paidUnits)", "quantity": "\(a.quantity)"]) : ""
+        let paid = Lf("Pagate {paid_unit} l'una{part}", "Paid {paid_unit} each{part}", ["paid_unit": "\(Fmt.coins(unit))", "part": "\(part)"])
         guard let net = a.netUnit, let diff = a.paidDiff else { return paid }
-        return paid + L(" · oggi ne ricavi \(Fmt.coins(net)): \(Fmt.signedCoins(diff)) in tutto", " · today they net \(Fmt.coins(net)): \(Fmt.signedCoins(diff)) in all")
+        return paid + Lf(" · oggi ne ricavi {net_unit}: {diff} in tutto", " · today they net {net_unit}: {diff} in all", ["net_unit": "\(Fmt.coins(net))", "diff": "\(Fmt.signedCoins(diff))"])
     }
 
     /// Who holds a material, and where: `Alt · Borse 20, Main · Banca 5`.
@@ -888,7 +889,7 @@ struct StockAdviceView: View {
         // The hours only when it sells within the day: otherwise the row's
         // tag says it takes two or three listings.
         let when = a.speed == "within_day" ? (a.sellHours.map { ", in " + Fmt.aboutHours($0) } ?? "") : ""
-        return L("Vendi \(a.quantity)× \(a.name) a \(hours) h\(net)\(when).", "Sell \(a.quantity)× \(a.name) for \(hours) h\(net)\(when).")
+        return Lf("Vendi {quantity}× {name} a {duration_hours} h{net}{when}.", "Sell {quantity}× {name} for {duration_hours} h{net}{when}.", ["quantity": "\(a.quantity)", "name": "\(a.name)", "duration_hours": "\(hours)", "net": "\(net)", "when": "\(when)"])
     }
 
     /// What a sale at auction brings, in full coins for the tooltip: `circa
@@ -899,12 +900,12 @@ struct StockAdviceView: View {
     static func saleValue(_ a: StockAdviceInfo) -> String? {
         if let band = Fmt.bandWords(a.outcome, signed: false) {
             let own = Fmt.ownTag(a.outcome).map { " · " + $0 } ?? ""
-            return L("circa \(band)", "about \(band)") + own
+            return Lf("circa {band}", "about {band}", ["band": "\(band)"]) + own
         }
         if let o = a.outcome, let tag = Fmt.evidenceTag(o) {
-            return L("circa \(Fmt.coins(o.mean)) (\(tag))", "about \(Fmt.coins(o.mean)) (\(tag))")
+            return Lf("circa {mean} ({tag})", "about {mean} ({tag})", ["mean": "\(Fmt.coins(o.mean))", "tag": "\(tag)"])
         }
-        return a.sellNet.map { L("circa \(Fmt.coins($0))", "about \(Fmt.coins($0))") }
+        return a.sellNet.map { Lf("circa {band}", "about {band}", ["band": "\(Fmt.coins($0))"]) }
     }
 
     /// Whether waiting three days fetches more, for a sale at auction:
@@ -912,9 +913,7 @@ struct StockAdviceView: View {
     /// the odds (they come with the house's ranges).
     static func waitSentence(_ a: StockAdviceInfo) -> String? {
         guard a.action == "sell", let n = a.waitTenths else { return nil }
-        let it = Fmt.timesInTen(n, verb: "vale di più")
-        let en = Fmt.timesInTen(n, verb: "it is worth more")
-        return L("Aspettare: tra tre giorni \(it).", "Wait: in three days \(en).")
+        return Lf("Aspettare: tra tre giorni {odds}.", "Wait: in three days {odds}.", ["odds": Fmt.timesInTen(n, verb: L("vale di più", "it is worth more"))])
     }
 
     static func detail(_ a: StockAdviceInfo) -> String {
@@ -922,17 +921,16 @@ struct StockAdviceView: View {
         case "craft":
             guard let c = a.craft else { return "" }
             let sold = Fmt.salesLine(c.productSoldPerDay)
-            var s = L("Usa \(useWords(a)) con \(c.crafter) (\(Fmt.signedCoins(c.totalGain)) rispetto a venderli). Il mercato ne compra \(sold): di più non conviene.",
-                      "Use \(useWords(a)) with \(c.crafter) (\(Fmt.signedCoins(c.totalGain)) over selling them). The market buys \(sold): more does not pay.")
+            var s = Lf("Usa {craft_use_words} con {crafter} ({total_gain} rispetto a venderli). Il mercato ne compra {sold}: di più non conviene.", "Use {craft_use_words} with {crafter} ({total_gain} over selling them). The market buys {sold}: more does not pay.", ["craft_use_words": "\(useWords(a))", "crafter": "\(c.crafter)", "total_gain": "\(Fmt.signedCoins(c.totalGain))", "sold": "\(sold)"])
             if c.materialUsed < a.quantity {
                 let rest = a.quantity - c.materialUsed
                 if let d = a.daysToSell, d <= 14 {
-                    s += " " + L("Gli altri \(rest) vendili all'asta.", "Sell the other \(rest) at auction.")
+                    s += " " + Lf("Gli altri {rest} vendili all'asta.", "Sell the other {rest} at auction.", ["rest": "\(rest)"])
                 } else {
-                    s += " " + L("Gli altri \(rest) tienili.", "Keep the other \(rest).")
+                    s += " " + Lf("Gli altri {rest} tienili.", "Keep the other {rest}.", ["rest": "\(rest)"])
                 }
             }
-            if c.shipToCrafter { s += " " + L("Spediscilo prima a \(c.crafter).", "Mail it to \(c.crafter) first.") }
+            if c.shipToCrafter { s += " " + Lf("Spediscilo prima a {crafter}.", "Mail it to {crafter} first.", ["crafter": "\(c.crafter)"]) }
             if c.needsBuying { s += " " + L("Serve comprare altri reagenti.", "Other reagents must be bought.") }
             return s
         case "vendor":
@@ -942,11 +940,11 @@ struct StockAdviceView: View {
             // engine worked them out.
             if let sentence = sellSentence(a) { return waitSentence(a).map { sentence + " " + $0 } ?? sentence }
             let days = a.daysToSell.map { Fmt.days($0) } ?? "—"
-            let sentence = L("Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in \(days).", "Sell it at auction: at the pace the market buys, with what is already listed, it goes in \(days).")
+            let sentence = Lf("Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in {days}.", "Sell it at auction: at the pace the market buys, with what is already listed, it goes in {days}.", ["days": "\(days)"])
             return waitSentence(a).map { sentence + " " + $0 } ?? sentence
         default:
             if let d = a.daysToSell, d > 14 {
-                return L("Tienila: con quelle già in vendita servirebbero \(Fmt.days(d)) per venderla tutta.", "Keep it: with what is already listed, selling it all would take \(Fmt.days(d)).")
+                return Lf("Tienila: con quelle già in vendita servirebbero {days_to_sell} per venderla tutta.", "Keep it: with what is already listed, selling it all would take {days_to_sell}.", ["days_to_sell": "\(Fmt.days(d))"])
             }
             if a.sellNet != nil {
                 return L("Tienila: nessuno la sta comprando all'asta in questo momento.", "Keep it: nobody is buying it at auction right now.")
@@ -1062,7 +1060,7 @@ struct RecipesToBuyView: View {
                     .width(110)
                     TableColumn(L("Venduti/giorno", "Sold/day"), value: \.offerSoldSortKey) { o in Text(Fmt.sales(o.soldPerDay)).numeric() }.width(90)
                     TableColumn(L("Si ripaga in", "Pays back in"), value: \.offerPaybackSortKey) { o in
-                        Text(o.craftsToPayBack.map { "\($0) " + ($0 == 1 ? L("creazione", "craft") : L("creazioni", "crafts")) + (o.daysToPayBack.map { " · " + Fmt.days($0) } ?? "") } ?? "—").numeric()
+                        Text(o.craftsToPayBack.map { Fmt.crafts(Int($0)) + (o.daysToPayBack.map { " · " + Fmt.days($0) } ?? "") } ?? "—").numeric()
                     }
                     .width(120)
                     TableColumn(L("Chi", "Who"), value: \.offerWhoSortKey) { o in
@@ -1098,10 +1096,10 @@ struct RecipesToBuyView: View {
     /// had), the trainer, the auction house; for Favor, who asks it.
     static func priceSource(_ o: RecipeOfferInfo) -> String {
         switch o.source {
-        case "merchant": return o.merchant + (o.merchantLeft.map { L(" · ne aveva \($0)", " · \($0) left") } ?? "")
+        case "merchant": return o.merchant + (o.merchantLeft.map { Lf(" · ne aveva {merchant_left}", " · {merchant_left} left", ["merchant_left": "\($0)"]) } ?? "")
         case "trainer": return L("dall'istruttore", "from the trainer")
         case "favor": return o.favorMerchant
-        default: return L("all'asta · \(o.auctions) in vendita", "at auction · \(o.auctions) on sale")
+        default: return Lf("all'asta · {auctions} in vendita", "at auction · {auctions} on sale", ["auctions": "\(o.auctions)"])
         }
     }
 
@@ -1156,13 +1154,13 @@ struct PathTo300View: View {
                             MetricTile(
                                 title: L("Da tenere da parte", "To keep aside"), copper: v.keepAside,
                                 detail: v.spareCrafts > 0
-                                    ? L("per stare tranquilli 19 volte su 20: anche \(v.spareCrafts) creazioni in più; prima di rivendere", "to be safe 19 times in 20: \(v.spareCrafts) more crafts too; before selling back")
+                                    ? Lf("per stare tranquilli 19 volte su 20: anche {spare_crafts} creazioni in più; prima di rivendere", "to be safe 19 times in 20: {spare_crafts} more crafts too; before selling back", ["spare_crafts": "\(v.spareCrafts)"])
                                     : L("materiali, ricette e ranghi, prima di rivendere", "materials, recipes and ranks, before selling back")
                             )
                             MetricTile(title: L("Ricette e ranghi", "Recipes and ranks"), copper: v.costRecipes + v.rankCosts + v.rankFees, detail: L("compresi nel costo netto", "included in the net cost"))
                             MetricTile(title: L("Materiali", "Materials"), copper: v.costMaterials)
                             MetricTile(title: L("Rivendendo", "Selling back"), copper: v.recovered, tint: .profit)
-                            MetricTile(title: L("Creazioni", "Crafts"), value: "\(v.crafts)", detail: v.spareCrafts > 0 ? L("+\(v.spareCrafts) per stare tranquilli (19 su 20)", "+\(v.spareCrafts) to be safe (19 in 20)") : nil)
+                            MetricTile(title: L("Creazioni", "Crafts"), value: "\(v.crafts)", detail: v.spareCrafts > 0 ? Lf("+{spare_crafts} per stare tranquilli (19 su 20)", "+{spare_crafts} to be safe (19 in 20)", ["spare_crafts": "\(v.spareCrafts)"]) : nil)
                         }
                         if !v.stop.isEmpty {
                             Text(v.stop).font(.acCallout).foregroundStyle(Color.caution)
@@ -1184,7 +1182,7 @@ struct PathTo300View: View {
                                             Spacer()
                                             Text(Fmt.int(b.quantity)).monospacedDigit()
                                             if b.short > 0 {
-                                                Text(L("\(b.short) non in vendita", "\(b.short) not on sale")).font(.acCaption).foregroundStyle(Color.caution)
+                                                Text(Lf("{short} non in vendita", "{short} not on sale", ["short": "\(b.short)"])).font(.acCaption).foregroundStyle(Color.caution)
                                             }
                                             Text(b.vendor ? L("mercante", "merchant") : L("asta", "auction")).font(.acCaption).foregroundStyle(Color.muted).frame(width: 70)
                                             Text(coins: b.total).monospacedDigit().frame(width: 100, alignment: .trailing)
@@ -1246,7 +1244,8 @@ struct PathTo300View: View {
         let pays = Self.pathPays(v)
         let title = pays ? L("Guadagno netto", "Net gain") : L("Costo netto", "Net cost")
         let tint: Color = pays ? .profit : .loss
-        let unread = v.feesUnknown > 0 ? L(" · istruttore non letto per \(v.feesUnknown) \(v.feesUnknown == 1 ? "rango" : "ranghi"): non compreso", " · trainer not read for \(v.feesUnknown) \(v.feesUnknown == 1 ? "rank" : "ranks"): not included") : ""
+        let n = Int(v.feesUnknown)
+        let unread = n > 0 ? (Lang.isOne(n) ? Lf(" · istruttore non letto per {n} rango: non compreso", " · trainer not read for {n} rank: not included", ["n": "\(n)"]) : Lf(" · istruttore non letto per {n} ranghi: non compreso", " · trainer not read for {n} ranks: not included", ["n": "\(n)"])) : ""
         let what = L("probabile, con ricette e ranghi, meno ciò che rivendi", "likely, recipes and ranks included, less what you sell back") + unread
         let shown = v.costOutcome.map { Self.shownCost($0, pays: pays) }
         if let shown, let parts = Fmt.bandParts(shown, signed: pays) {
@@ -1272,7 +1271,7 @@ struct PathStepRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(step.title).font(.acHeadline).foregroundStyle(Color.gold)
-                    Text(L("da abilità \(step.from)", "from skill \(step.from)")).font(.acCaption).foregroundStyle(Color.muted)
+                    Text(Lf("da abilità {from}", "from skill {from}", ["from": "\(step.from)"])).font(.acCaption).foregroundStyle(Color.muted)
                     Spacer()
                     if !step.feeKnown {
                         Text(L("prezzo dell'istruttore non letto", "trainer's price not read")).font(.acCaption).foregroundStyle(Color.caution)
@@ -1292,11 +1291,11 @@ struct PathStepRow: View {
                     Spacer()
                     Chip(text: learn, color: step.learn == "known" ? .profit : .gold)
                         .help(step.learnWhere)
-                    Text(L("\(step.crafts) \(step.crafts == 1 ? "creazione" : "creazioni")", "\(step.crafts) \(step.crafts == 1 ? "craft" : "crafts")")).monospacedDigit().frame(width: 100, alignment: .trailing)
-                        .help(L("Bastano 19 volte su 20: \(step.crafts95)", "Enough 19 times in 20: \(step.crafts95)"))
+                    Text(Fmt.crafts(Int(step.crafts))).monospacedDigit().frame(minWidth: 100, alignment: .trailing)
+                        .help(Lf("Bastano 19 volte su 20: {crafts_95}", "Enough 19 times in 20: {crafts_95}", ["crafts_95": "\(step.crafts95)"]))
                     MoneyText(copper: -step.net, signed: true).frame(width: 110, alignment: .trailing)
                 }
-                Text(step.reagents.map { "\($0.quantity)× \($0.name)" }.joined(separator: " · ") + (step.made > 0 ? " — " + L("ne fai \(step.made): \(step.toAuction) all'asta, \(step.toVendor) al mercante", "makes \(step.made): \(step.toAuction) to auction, \(step.toVendor) to the merchant") : ""))
+                Text(step.reagents.map { "\($0.quantity)× \($0.name)" }.joined(separator: " · ") + (step.made > 0 ? " — " + Lf("ne fai {made}: {to_auction} all'asta, {to_vendor} al mercante", "makes {made}: {to_auction} to auction, {to_vendor} to the merchant", ["made": "\(step.made)", "to_auction": "\(step.toAuction)", "to_vendor": "\(step.toVendor)"]) : ""))
                     .font(.acCaption).foregroundStyle(Color.muted).padding(.leading, 82)
                 if open {
                     ForEach(step.lines.filter { $0 != step.altLine }, id: \.self) { Text($0).font(.acCaption).padding(.leading, 82) }
@@ -1350,17 +1349,18 @@ struct PathStepRow: View {
     /// recipe would have cost the stretch more.
     static func alternativeText(_ a: LevelingAlternativeInfo) -> String {
         var parts = [a.extra == 0 ? L("stesso costo", "same cost") : Fmt.signedCoins(a.extra)]
-        if a.extraCrafts > 0 { parts.append(L("\(a.extraCrafts) \(a.extraCrafts == 1 ? "creazione" : "creazioni") in più", "\(a.extraCrafts) more \(a.extraCrafts == 1 ? "craft" : "crafts")")) }
-        if a.extraCrafts < 0 { parts.append(L("\(-a.extraCrafts) \(a.extraCrafts == -1 ? "creazione" : "creazioni") in meno", "\(-a.extraCrafts) fewer \(a.extraCrafts == -1 ? "craft" : "crafts")")) }
+        let n = Int(abs(a.extraCrafts))
+        if a.extraCrafts > 0 { parts.append(Lang.isOne(n) ? Lf("{n} creazione in più", "{n} more craft", ["n": "\(n)"]) : Lf("{n} creazioni in più", "{n} more crafts", ["n": "\(n)"])) }
+        if a.extraCrafts < 0 { parts.append(Lang.isOne(n) ? Lf("{n} creazione in meno", "{n} fewer craft", ["n": "\(n)"]) : Lf("{n} creazioni in meno", "{n} fewer crafts", ["n": "\(n)"])) }
         let text = parts.joined(separator: ", ")
-        return a.recipeCost > 0 ? text + " " + L("(ricetta \(Fmt.coins(a.recipeCost)) compresa)", "(recipe \(Fmt.coins(a.recipeCost)) included)") : text
+        return a.recipeCost > 0 ? text + " " + Lf("(ricetta {recipe_cost} compresa)", "(recipe {recipe_cost} included)", ["recipe_cost": "\(Fmt.coins(a.recipeCost))"]) : text
     }
 
     private var learn: String {
         switch step.learn {
         case "known": return L("La conosci", "Known")
-        case "trainer": return L("Dall'istruttore (\(step.learnSkill))", "From the trainer (\(step.learnSkill))")
-        case "trainer_estimated": return L("Dall'istruttore da \(step.learnSkill), da confermare", "From the trainer from \(step.learnSkill), to be confirmed")
+        case "trainer": return Lf("Dall'istruttore ({learn_skill})", "From the trainer ({learn_skill})", ["learn_skill": "\(step.learnSkill)"])
+        case "trainer_estimated": return Lf("Dall'istruttore da {learn_skill}, da confermare", "From the trainer from {learn_skill}, to be confirmed", ["learn_skill": "\(step.learnSkill)"])
         case "vendor": return L("Dal mercante", "From a merchant")
         case "auction": return L("All'asta", "At auction")
         default: return step.learn
@@ -1370,7 +1370,7 @@ struct PathStepRow: View {
 
 /// "Disenchanted by Liraen: on average, estimate" (or "observed over 34").
 private func disenchantTitle(_ who: String?, _ observed: UInt32?) -> String {
-    let basis = observed.map { L("in media, osservato su \($0) tuoi disincanti", "on average, observed over \($0) of your disenchants") }
+    let basis = observed.map { Lf("in media, osservato su {observed} tuoi disincanti", "on average, observed over {observed} of your disenchants", ["observed": "\($0)"]) }
         ?? L("in media, stima dalle regole del gioco", "on average, an estimate from the game's rules")
-    return who.map { L("Lo disincanta \($0): \(basis).", "\($0) disenchants it: \(basis).") } ?? L("Da disincantare: \(basis).", "To disenchant: \(basis).")
+    return who.map { Lf("Lo disincanta {who}: {basis}.", "{who} disenchants it: {basis}.", ["who": "\($0)", "basis": "\(basis)"]) } ?? Lf("Da disincantare: {basis}.", "To disenchant: {basis}.", ["basis": "\(basis)"])
 }

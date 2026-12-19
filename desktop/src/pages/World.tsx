@@ -9,7 +9,7 @@
 import { useState } from "preact/hooks";
 import { Copy, Fish, Leaf, Pickaxe, Skull, Sword } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type FarmIndexDto, type FarmSessionDto, type FarmSpotDto, type WorldDropDto, type WorldMerchantDto, type WorldPlaceDto, type WorldRecipeDto } from "../generated/engine";
@@ -66,8 +66,8 @@ function sideName(side: string | null): string | null {
 
 function levels(lo: number | null, hi: number | null): string | null {
   if (lo === null && hi === null) return null;
-  if (lo === null || hi === null || lo === hi) return L(`livello ${hi ?? lo}`, `level ${hi ?? lo}`);
-  return L(`livelli ${lo}–${hi}`, `levels ${lo}–${hi}`);
+  if (lo === null || hi === null || lo === hi) return Lf("livello {hi}", "level {hi}", { hi: String(hi ?? lo) });
+  return Lf("livelli {lo}–{hi}", "levels {lo}–{hi}", { lo, hi });
 }
 
 function kindIcon(kind: string): LucideIcon {
@@ -110,7 +110,7 @@ function kindName(kind: string): string {
 
 /** The data set's credit, under every list it fills. */
 function Credit(p: { text: string; build?: string | null; at?: string | null }) {
-  const when = [p.build ? L(`build ${p.build}`, `build ${p.build}`) : null, p.at ? L(`dati fino al ${p.at}`, `data up to ${p.at}`) : null].filter(Boolean).join(" · ");
+  const when = [p.build ? Lf("build {build}", "build {build}", { build: p.build }) : null, p.at ? Lf("dati fino al {at}", "data up to {at}", { at: p.at }) : null].filter(Boolean).join(" · ");
   return (
     <div class="caption muted" style={{ marginTop: "8px" }}>
       {p.text}
@@ -157,7 +157,7 @@ function MerchantRow(p: { m: WorldMerchantDto }) {
       <div class="row" style={{ gap: "6px" }}>
         <span style={NAME} title={m.name}>{m.name}</span>
         <div class="grow" />
-        <span class="num" style={{ whiteSpace: "nowrap" }} title={m.stack > 1 ? L(`${m.stack} per acquisto a `, `${m.stack} a purchase at `) + Fmt.coins(m.price) : undefined}>
+        <span class="num" style={{ whiteSpace: "nowrap" }} title={m.stack > 1 ? Lf("{stack} per acquisto a ", "{stack} a purchase at ", { stack: m.stack }) + Fmt.coins(m.price) : undefined}>
           <Coins copper={m.unit_price} />
           <span class="caption muted">{L(" l'uno", " each")}</span>
         </span>
@@ -165,9 +165,9 @@ function MerchantRow(p: { m: WorldMerchantDto }) {
       <div class="row caption" style={{ gap: "6px", flexWrap: "wrap" }}>
         {side && <span class="muted">{side}</span>}
         <Chip text={m.origin === "visited" ? L("visto da te", "seen by you") : L("dal catalogo", "from the catalogue")} color={m.origin === "visited" ? "var(--profit)" : "var(--secondary)"} />
-        {m.stock !== null && <Chip text={L(`limitato: ${m.stock}`, `limited: ${m.stock}`)} />}
+        {m.stock !== null && <Chip text={Lf("limitato: {stock}", "limited: {stock}", { stock: m.stock })} />}
         <Place place={m.place} />
-        {m.standing && <span class="muted">· {L(`prezzo con reputazione ${m.standing}`, `${m.standing} price`)}</span>}
+        {m.standing && <span class="muted">· {Lf("prezzo con reputazione {standing}", "{standing} price", { standing: m.standing })}</span>}
         {m.older_build && <span class="muted">· {L("visto in una build precedente: il prezzo può essere cambiato", "seen in an earlier build: the price may have changed")}</span>}
       </div>
     </div>
@@ -197,7 +197,7 @@ function DropRow(p: { d: WorldDropDto }) {
         <Icon size={14} style={{ color: "var(--gold)", flex: "none" }} aria-hidden="true" />
         <span style={NAME} title={d.name}>{d.name}</span>
         <div class="grow" />
-        <span class="num" style={{ whiteSpace: "nowrap" }} title={L(`${d.drops} volte su ${d.windows} bottini`, `${d.drops} times in ${d.windows} loot windows`)}>
+        <span class="num" style={{ whiteSpace: "nowrap" }} title={Lf("{drops} volte su {windows} bottini", "{drops} times in {windows} loot windows", { drops: d.drops, windows: d.windows })}>
           {d.chance_text}
         </span>
       </div>
@@ -242,7 +242,7 @@ function Recipes(p: { list: WorldRecipeDto[] }) {
           </div>
           {r.trainers.map((t) => (
             <div key={`t-${t.npc_id}`} class="row caption" style={{ gap: "6px" }}>
-              <span>{L(`Si impara da ${t.name}`, `Taught by ${t.name}`)}</span>
+              <span>{Lf("Si impara da {name}", "Taught by {name}", { name: t.name })}</span>
               {t.cost !== null && (
                 <span class="num">
                   <Coins copper={t.cost} />
@@ -254,7 +254,7 @@ function Recipes(p: { list: WorldRecipeDto[] }) {
           {r.recipe_item_name &&
             r.sold_by.map((m) => (
               <div key={`m-${m.npc_id}`} class="row caption" style={{ gap: "6px" }}>
-                <span>{L(`${r.recipe_item_name} da ${m.name}`, `${r.recipe_item_name} from ${m.name}`)}</span>
+                <span>{Lf("{recipe_item_name} da {name}", "{recipe_item_name} from {name}", { recipe_item_name: String(r.recipe_item_name), name: m.name })}</span>
                 <span class="num">
                   <Coins copper={m.unit_price} />
                 </span>
@@ -262,7 +262,7 @@ function Recipes(p: { list: WorldRecipeDto[] }) {
               </div>
             ))}
           {r.trainers.length === 0 && r.sold_by.length === 0 && (
-            <div class="caption muted">{r.recipe_item_name ? L(`Si impara da ${r.recipe_item_name}: nessun mercante noto la vende.`, `Learned from ${r.recipe_item_name}: no merchant known sells it.`) : L("Nessun istruttore noto la insegna.", "No trainer known teaches it.")}</div>
+            <div class="caption muted">{r.recipe_item_name ? Lf("Si impara da {recipe_item_name}: nessun mercante noto la vende.", "Learned from {recipe_item_name}: no merchant known sells it.", { recipe_item_name: r.recipe_item_name }) : L("Nessun istruttore noto la insegna.", "No trainer known teaches it.")}</div>
           )}
         </div>
       ))}
@@ -274,7 +274,7 @@ function Recipes(p: { list: WorldRecipeDto[] }) {
 
 /** «misurato su 3 sessioni» / «measured over 3 sessions». */
 function measuredOver(n: number): string {
-  return n === 1 ? L("misurato su 1 sessione", "measured over 1 session") : L(`misurato su ${n} sessioni`, `measured over ${n} sessions`);
+  return n === 1 ? L("misurato su 1 sessione", "measured over 1 session") : Lf("misurato su {n} sessioni", "measured over {n} sessions", { n });
 }
 
 function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
@@ -296,7 +296,7 @@ function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
         {s.rough && <Chip text={L("stima grezza", "rough")} color="var(--caution)" title={L("Conta molto su oggetti visti poche volte.", "Much of it from items seen only a few times.")} />}
         {s.ratio !== null && (
           <Chip
-            text={L(`bottino reale ${Fmt.ratio(s.ratio)} dell'atteso`, `loot ${Fmt.ratio(s.ratio)} of the expected`)}
+            text={Lf("bottino reale {ratio} dell'atteso", "loot {ratio} of the expected", { ratio: Fmt.ratio(s.ratio) })}
             color="var(--secondary)"
             title={L("Quanto ha reso il bottino delle tue sessioni qui rispetto a quanto il catalogo si aspettava dalle stesse uccisioni, agli stessi prezzi.", "What the loot of your sessions here made against what the catalogue expected of the same kills, at the same prices.")}
           />
@@ -326,7 +326,7 @@ function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
           </span>
         ) : (
           <span class="muted">
-            · {L("ritmo non misurato", "pace not measured")} · {L(`su ${s.windows} bottini`, `from ${s.windows} loot windows`)}
+            · {L("ritmo non misurato", "pace not measured")} · {Lf("su {windows} bottini", "from {windows} loot windows", { windows: s.windows })}
           </span>
         )}
         <div class="grow" />
@@ -342,7 +342,7 @@ function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
               {t.unit_value !== null ? ` · ${Fmt.coins(t.unit_value)} ${L("l'uno", "each")}` : ` · ${L("senza prezzo", "no price")}`}
             </span>
           ))}
-          {s.coins > 0 && <span class="muted">{L(`monete: ${Fmt.coins(s.coins)} ${unit}`, `coins: ${Fmt.coins(s.coins)} ${unit}`)}</span>}
+          {s.coins > 0 && <span class="muted">{Lf("monete: {coins} {world_text}", "coins: {coins} {world_text}", { coins: Fmt.coins(s.coins), world_text: unit })}</span>}
         </div>
       )}
     </div>
@@ -353,14 +353,16 @@ function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
 function SessionRow(p: { s: FarmSessionDto }) {
   const s = p.s;
   const did = [
-    s.kills > 0 ? L(`${s.kills} uccisioni`, `${s.kills} kills`) : null,
-    s.gatherings > 0 ? L(`${s.gatherings} raccolte`, `${s.gatherings} gatherings`) : null,
-    s.casts > 0 ? L(`${s.casts} pescate`, `${s.casts} catches`) : null,
+    s.kills > 0 ? Lf("{kills} uccisioni", "{kills} kills", { kills: s.kills }) : null,
+    s.gatherings > 0 ? Lf("{gatherings} raccolte", "{gatherings} gatherings", { gatherings: s.gatherings }) : null,
+    s.casts > 0 ? Lf("{casts} pescate", "{casts} catches", { casts: s.casts }) : null,
   ].filter(Boolean);
   const tip = [
-    L(`Bottino ${Fmt.coins(s.loot_value)} ai prezzi ${s.day_prices ? "di quel giorno" : "di oggi"}`, `Loot ${Fmt.coins(s.loot_value)} at ${s.day_prices ? "that day's" : "today's"} prices`),
-    s.repairs !== null ? L(`riparazioni ${Fmt.coins(s.repairs)} (tolte dall'oro all'ora)`, `repairs ${Fmt.coins(s.repairs)} (taken off gold an hour)`) : null,
-    s.xp > 0 ? L(`${Fmt.int(s.xp)} PE`, `${Fmt.int(s.xp)} XP`) : null,
+    s.day_prices
+      ? Lf("Bottino {loot} ai prezzi di quel giorno", "Loot {loot} at that day's prices", { loot: Fmt.coins(s.loot_value) })
+      : Lf("Bottino {loot} ai prezzi di oggi", "Loot {loot} at today's prices", { loot: Fmt.coins(s.loot_value) }),
+    s.repairs !== null ? Lf("riparazioni {repairs} (tolte dall'oro all'ora)", "repairs {repairs} (taken off gold an hour)", { repairs: Fmt.coins(s.repairs) }) : null,
+    s.xp > 0 ? Lf("{xp} PE", "{xp} XP", { xp: Fmt.int(s.xp) }) : null,
   ].filter(Boolean).join(" · ");
   return (
     <div class="row caption" style={{ gap: "6px", padding: "3px 0", borderTop: "1px solid var(--hairline)" }} title={tip}>
@@ -370,7 +372,7 @@ function SessionRow(p: { s: FarmSessionDto }) {
       {did.length > 0 && <span class="muted" style={{ whiteSpace: "nowrap" }}>{did.join(", ")}</span>}
       {s.origin === "yield" && <Chip text={L("da Yield", "from Yield")} color="var(--secondary)" />}
       <div class="grow" />
-      {s.ratio !== null && <span class="muted" style={{ whiteSpace: "nowrap" }}>{L(`reale/atteso ${Fmt.ratio(s.ratio)}`, `actual/expected ${Fmt.ratio(s.ratio)}`)}</span>}
+      {s.ratio !== null && <span class="muted" style={{ whiteSpace: "nowrap" }}>{Lf("reale/atteso {ratio}", "actual/expected {ratio}", { ratio: Fmt.ratio(s.ratio) })}</span>}
       <span class="num" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{s.per_hour !== null ? <Coins copper={s.per_hour} /> : "—"}</span>
       <span class="muted">{L("l'ora", "an hour")}</span>
     </div>
@@ -401,11 +403,12 @@ export function WhereToFarm() {
           <div class="caption muted" style={{ marginBottom: "6px" }}>
             {f.character
               ? f.measured > 0
-                ? L(
-                    `${f.character}${f.level ? `, livello ${f.level}` : ""}: oro all'ora dal tuo ritmo dove l'hai misurato, altrove valore a uccisione, ai prezzi di questa casa d'aste`,
-                    `${f.character}${f.level ? `, level ${f.level}` : ""}: gold an hour from your pace where you measured it, elsewhere worth a kill, at this auction house's prices`,
+                ? Lf(
+                    "{who}: oro all'ora dal tuo ritmo dove l'hai misurato, altrove valore a uccisione, ai prezzi di questa casa d'aste",
+                    "{who}: gold an hour from your pace where you measured it, elsewhere worth a kill, at this auction house's prices",
+                    { who: characterLevel(f.character, f.level) },
                   )
-                : L(`${f.character}${f.level ? `, livello ${f.level}` : ""}: valore a uccisione ai prezzi di questa casa d'aste · ${f.pace}`, `${f.character}${f.level ? `, level ${f.level}` : ""}: worth a kill at this auction house's prices · ${f.pace}`)
+                : Lf("{who}: valore a uccisione ai prezzi di questa casa d'aste · {pace}", "{who}: worth a kill at this auction house's prices · {pace}", { who: characterLevel(f.character, f.level), pace: f.pace })
               : f.pace}
             {!f.priced && f.has_catalogue ? L(" · prezzi della casa d'aste non ancora scaricati: contano solo i mercanti", " · auction prices not downloaded yet: merchants only") : ""}
           </div>
@@ -426,7 +429,7 @@ export function WhereToFarm() {
             <div class="col" style={{ marginTop: "10px" }}>
               <div class="row caption" style={{ gap: "4px", fontWeight: 600 }}>
                 <span>{L("Le tue sessioni", "Your sessions")}</span>
-                {f.session_count > f.sessions.length && <span class="muted" style={{ fontWeight: 400 }}>{L(`(le ultime ${f.sessions.length} di ${f.session_count})`, `(the last ${f.sessions.length} of ${f.session_count})`)}</span>}
+                {f.session_count > f.sessions.length && <span class="muted" style={{ fontWeight: 400 }}>{Lf("(le ultime {sessions} di {session_count})", "(the last {sessions} of {session_count})", { sessions: f.sessions.length, session_count: f.session_count })}</span>}
                 <HelpTip>
                   {L(
                     "L'addon le registra da solo: una sessione comincia con la prima uccisione, raccolta o pesca nel mondo aperto e finisce dopo 10 minuti senza, cambiando zona o uscendo. Il tempo attivo esclude le pause oltre 3 minuti e l'assenza (AFK).",
@@ -445,4 +448,9 @@ export function WhereToFarm() {
       )}
     </Panel>
   );
+}
+
+/** A character with its level when known: `Arwen, livello 42`. */
+function characterLevel(name: string, level: number | null | undefined): string {
+  return level ? Lf("{name}, livello {level}", "{name}, level {level}", { name, level }) : name;
 }

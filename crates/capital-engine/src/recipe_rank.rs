@@ -65,6 +65,7 @@ use crate::events::Expect;
 use crate::leveling::profession_slug;
 use crate::recipe_offers::{cheapest, crafts_to_pay_back, seen_merchants, trained_facts};
 use crate::{Engine, Result, Settings};
+use crate::i18n::trf;
 
 /// The days a week's profit counts.
 pub const WEEK_DAYS: f64 = 7.0;
@@ -210,11 +211,11 @@ pub fn rank(recipes: &mut [RankedRecipe], by: RankSort) {
 }
 
 /// `6s 41c`, `−19s 65c`: an amount that may be negative.
-fn money(v: i64) -> String {
+fn money(lang: &str, v: i64) -> String {
     if v < 0 {
-        format!("−{}", coins(-v))
+        format!("−{}", coins(lang, -v))
     } else {
-        coins(v)
+        coins(lang, v)
     }
 }
 
@@ -222,15 +223,15 @@ fn money(v: i64) -> String {
 fn drop_words(settings: &Settings, sources: usize, best: f64) -> String {
     let pct = capital_core::world::percent_text(best);
     match sources {
-        1 => tr(settings, &format!("1 fonte nel catalogo del mondo, {pct}"), &format!("1 source in the world catalogue, {pct}")),
-        n => tr(settings, &format!("{n} fonti nel catalogo del mondo, al meglio {pct}"), &format!("{n} sources in the world catalogue, at best {pct}")),
+        1 => trf(settings, "1 fonte nel catalogo del mondo, {pct}", "1 source in the world catalogue, {pct}", &[("pct", &pct)]),
+        n => trf(settings, "{n} fonti nel catalogo del mondo, al meglio {pct}", "{n} sources in the world catalogue, at best {pct}", &[("n", &n), ("pct", &pct)]),
     }
 }
 
 /// Why a recipe never pays back: "Never: every craft loses 19s 65c."
 fn never(settings: &Settings, profit: i64) -> String {
     if profit < 0 {
-        tr(settings, &format!("Mai: ogni creazione perde {}.", coins(-profit)), &format!("Never: every craft loses {}.", coins(-profit)))
+        trf(settings, "Mai: ogni creazione perde {profit}.", "Never: every craft loses {profit}.", &[("profit", &coins(&settings.language, -profit))])
     } else {
         tr(settings, "Mai: una creazione non guadagna nulla.", "Never: a craft earns nothing.")
     }
@@ -256,7 +257,7 @@ fn days_words(settings: &Settings, days: f64) -> String {
         tr(settings, "in giornata", "within the day")
     } else {
         let n = days.ceil();
-        tr(settings, &format!("circa {n:.0} giorni"), &format!("about {n:.0} days"))
+        trf(settings, "circa {n} giorni", "about {n} days", &[("n", &format!("{n:.0}"))])
     }
 }
 
@@ -274,16 +275,12 @@ impl EventMeasure {
     fn figure(&self, settings: &Settings, item: ItemId, name: &str, class: Option<&str>) -> (Option<f64>, String) {
         let s = &self.study;
         let title = tr(settings, &s.title_it, &s.title_en);
-        let market = s.index_on(0).map(|m| tr(settings, &format!("; tutto il mercato {}", signed_pct(m)), &format!("; the whole market {}", signed_pct(m)))).unwrap_or_default();
+        let market = s.index_on(0).map(|m| trf(settings, "; tutto il mercato {m}", "; the whole market {m}", &[("m", &signed_pct(m))])).unwrap_or_default();
         let say = |v: f64, what: String| {
             let pct = signed_pct(v);
             (
                 Some(v),
-                tr(
-                    settings,
-                    &format!("{pct} nelle due settimane prima di «{title}» ({what}, misurato su questa casa d'aste{market})."),
-                    &format!("{pct} over the two weeks before «{title}» ({what}, measured on this auction house{market})."),
-                ),
+                trf(settings, "{pct} nelle due settimane prima di «{title}» ({what}, misurato su questa casa d'aste{market}).", "{pct} over the two weeks before «{title}» ({what}, measured on this auction house{market}).", &[("pct", &pct), ("title", &title), ("what", &what), ("market", &market)]),
             )
         };
         if let Some(m) = self.movers.as_ref().and_then(|m| m.items.iter().find(|i| i.item_id == item)) {
@@ -302,11 +299,7 @@ impl EventMeasure {
             }
             return (
                 None,
-                tr(
-                    settings,
-                    &format!("Non misurato: lo studio di «{title}» non ha abbastanza oggetti come questo ({}).", class_words(settings, class)),
-                    &format!("Not measured: the study of «{title}» has too few items like this one ({}).", class_words(settings, class)),
-                ),
+                trf(settings, "Non misurato: lo studio di «{title}» non ha abbastanza oggetti come questo ({class}).", "Not measured: the study of «{title}» has too few items like this one ({class}).", &[("title", &title), ("class", &class_words(settings, class))]),
             );
         }
         (None, tr(settings, "Non misurato: non si sa che tipo di oggetto sia.", "Not measured: what kind of item it is is not known."))
@@ -365,11 +358,7 @@ impl Engine {
         let reserve = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { 0.25 };
         let budget = gold.map(|g| ((g.max(0) as f64) * (1.0 - reserve)).floor() as i64);
         let budget_why = match (gold, budget) {
-            (Some(g), Some(b)) => tr(
-                &settings,
-                &format!("Il tuo oro, {}, meno la riserva del {:.0} %: {}, come nel piano.", coins(g), reserve * 100.0, coins(b)),
-                &format!("Your gold, {}, less the {:.0} % reserve: {}, as in the plan.", coins(g), reserve * 100.0, coins(b)),
-            ),
+            (Some(g), Some(b)) => trf(&settings, "Il tuo oro, {g}, meno la riserva del {reserve} %: {b}, come nel piano.", "Your gold, {g}, less the {reserve} % reserve: {b}, as in the plan.", &[("g", &coins(&settings.language, g)), ("reserve", &format!("{:.0}", reserve * 100.0)), ("b", &coins(&settings.language, b))]),
             _ => tr(&settings, "Il tuo oro non è noto: importa i personaggi dal gioco.", "Your gold is not known: import your characters from the game."),
         };
         let empty = |professions: Vec<String>| RecipeRanking {
@@ -475,20 +464,20 @@ impl Engine {
                 }
             }
             if let Some((p, n)) = auction {
-                src.words.push(tr(&settings, &format!("All'asta: {} ({n} in vendita)", coins(p)), &format!("At auction: {} ({n} on sale)", coins(p))));
+                src.words.push(trf(&settings, "All'asta: {p} ({n} in vendita)", "At auction: {p} ({n} on sale)", &[("p", &coins(&settings.language, p)), ("n", &n)]));
             }
             if let Some((p, who)) = &merchant {
-                src.words.push(tr(&settings, &format!("Dal mercante: {who}, {}", coins(*p)), &format!("From a merchant: {who}, {}", coins(*p))));
+                src.words.push(trf(&settings, "Dal mercante: {who}, {p}", "From a merchant: {who}, {p}", &[("who", &who), ("p", &coins(&settings.language, *p))]));
                 src.merchant = Some(who.clone());
             }
             if let Some(f) = favor {
-                src.words.push(tr(&settings, &format!("A Favor: {} ({})", f.favor.unwrap_or(0), f.who), &format!("For Favor: {} ({})", f.favor.unwrap_or(0), f.who)));
+                src.words.push(trf(&settings, "A Favor: {favor} ({who})", "For Favor: {favor} ({who})", &[("favor", &f.favor.unwrap_or(0)), ("who", &f.who)]));
                 src.merchant.get_or_insert(f.who.clone());
             }
             if by_trainer {
                 let who = trainer_name.clone().unwrap_or_else(|| tr(&settings, "l'istruttore", "the trainer"));
-                let cost = trainer_cost.map(|c| format!(", {}", coins(c))).unwrap_or_else(|| tr(&settings, ", prezzo non letto", ", price not read"));
-                src.words.push(tr(&settings, &format!("Dall'istruttore: {who}{cost}"), &format!("From the trainer: {who}{cost}")));
+                let cost = trainer_cost.map(|c| format!(", {}", coins(&settings.language, c))).unwrap_or_else(|| tr(&settings, ", prezzo non letto", ", price not read"));
+                src.words.push(trf(&settings, "Dall'istruttore: {who}{cost}", "From the trainer: {who}{cost}", &[("who", &who), ("cost", &cost)]));
                 src.trainer = Some(who);
             }
             if !drops.is_empty() {
@@ -569,23 +558,23 @@ impl Engine {
             None => sold.map(|v| v * inp.share / y),
         };
         let crafts_a_day = demand.map(|d| if cooldown { d.min(per_cooldown) } else { d }.min(max_crafts));
-        let share_words = tr(s, &format!("Il tuo {:.0} %", inp.share * 100.0), &format!("Your {:.0} %", inp.share * 100.0));
+        let share_words = trf(s, "Il tuo {share} %", "Your {share} %", &[("share", &format!("{:.0}", inp.share * 100.0))]);
         let rate_words = |c: f64| -> String {
             let base = match (de, sold) {
-                (Some(cap), _) => tr(s, &format!("Da disincantare: le vendite dei risultati ne reggono {cap} al giorno"), &format!("To disenchant: the results' sales take {cap} a day")),
-                (None, Some(v)) => tr(s, &format!("{share_words} di {} vendite al giorno", amount(v)), &format!("{share_words} of {} sales a day", amount(v))),
+                (Some(cap), _) => trf(s, "Da disincantare: le vendite dei risultati ne reggono {cap} al giorno", "To disenchant: the results' sales take {cap} a day", &[("cap", &cap)]),
+                (None, Some(v)) => trf(s, "{share_words} di {v} vendite al giorno", "{share_words} of {v} sales a day", &[("share_words", &share_words), ("v", &amount(v))]),
                 (None, None) => String::new(),
             };
             let cd = if cooldown && demand.is_some_and(|d| d > per_cooldown) { tr(s, ", una per tempo di ricarica", ", one per cooldown") } else { String::new() };
-            let cap = if demand.is_some_and(|d| d > max_crafts) { tr(s, &format!(", al più {max_crafts:.0} come nel piano"), &format!(", {max_crafts:.0} at most as in the plan")) } else { String::new() };
-            tr(s, &format!("{base}{cd}{cap}: {} creazioni al giorno", amount(c)), &format!("{base}{cd}{cap}: {} crafts a day", amount(c)))
+            let cap = if demand.is_some_and(|d| d > max_crafts) { trf(s, ", al più {max_crafts} come nel piano", ", {max_crafts} at most as in the plan", &[("max_crafts", &format!("{max_crafts:.0}"))]) } else { String::new() };
+            trf(s, "{base}{cd}{cap}: {c} creazioni al giorno", "{base}{cd}{cap}: {c} crafts a day", &[("base", &base), ("cd", &cd), ("cap", &cap), ("c", &amount(c))])
         };
 
         // -------------------------------------------------- daily
         let (daily, daily_why) = match (e.complete, crafts_a_day) {
             (false, _) => (None, unpriced.clone()),
             (true, None) => (None, no_sales.clone()),
-            (true, Some(c)) => (Some((e.profit as f64 * c).round() as i64), format!("{} × {} {}.", rate_words(c), money(e.profit), tr(s, "a creazione", "a craft"))),
+            (true, Some(c)) => (Some((e.profit as f64 * c).round() as i64), format!("{} × {} {}.", rate_words(c), money(&s.language, e.profit), tr(s, "a creazione", "a craft"))),
         };
 
         // ----------------------------------------------- the queue
@@ -599,10 +588,10 @@ impl Engine {
             (false, _, _) => (None, unpriced.clone()),
             (true, Some(cap), _) => {
                 let mut n = (cap as f64 * WEEK_DAYS / y + 1e-9).floor();
-                let mut why = tr(s, &format!("Da disincantare: {} oggetti in 7 giorni dalle vendite dei risultati", cap * 7), &format!("To disenchant: {} items in 7 days from the results' sales", cap * 7));
+                let mut why = trf(s, "Da disincantare: {items} oggetti in 7 giorni dalle vendite dei risultati", "To disenchant: {items} items in 7 days from the results' sales", &[("items", &(cap * 7))]);
                 if let Some(w) = week_cooldown.filter(|w| *w < n) {
                     n = w;
-                    why.push_str(&tr(s, &format!(", {w:.0} col tempo di ricarica"), &format!(", {w:.0} with the cooldown")));
+                    why.push_str(&trf(s, ", {w} col tempo di ricarica", ", {w} with the cooldown", &[("w", &format!("{w:.0}"))]));
                 }
                 (Some(n.min(max_crafts * WEEK_DAYS) as u32), why)
             }
@@ -612,31 +601,27 @@ impl Engine {
                 let queue_room = v * WEEK_DAYS - ahead - have;
                 let room = share_room.min(queue_room).max(0.0);
                 let mut n = (room / y + 1e-9).floor();
-                let mut why = tr(
-                    s,
-                    &format!("{share_words} delle vendite di 7 giorni ({})", amount(v * inp.share * WEEK_DAYS)),
-                    &format!("{share_words} of 7 days' sales ({})", amount(v * inp.share * WEEK_DAYS)),
-                );
+                let mut why = trf(s, "{share_words} delle vendite di 7 giorni ({v})", "{share_words} of 7 days' sales ({v})", &[("share_words", &share_words), ("v", &amount(v * inp.share * WEEK_DAYS))]);
                 if have > 0.0 {
-                    why.push_str(&tr(s, &format!(", meno i {have:.0} che hai già da vendere"), &format!(", less the {have:.0} you already have to sell")));
+                    why.push_str(&trf(s, ", meno i {have} che hai già da vendere", ", less the {have} you already have to sell", &[("have", &format!("{have:.0}"))]));
                 }
                 if queue_room < share_room {
-                    why.push_str(&tr(s, &format!(", dietro i {ahead:.0} in vendita prima dei tuoi"), &format!(", behind the {ahead:.0} on sale before yours")));
+                    why.push_str(&trf(s, ", dietro i {ahead} in vendita prima dei tuoi", ", behind the {ahead} on sale before yours", &[("ahead", &format!("{ahead:.0}"))]));
                 }
                 if let Some(w) = week_cooldown.filter(|w| *w < n) {
                     n = w;
-                    why.push_str(&tr(s, &format!(", {w:.0} col tempo di ricarica"), &format!(", {w:.0} with the cooldown")));
+                    why.push_str(&trf(s, ", {w} col tempo di ricarica", ", {w} with the cooldown", &[("w", &format!("{w:.0}"))]));
                 }
                 if n > max_crafts * WEEK_DAYS {
                     n = max_crafts * WEEK_DAYS;
-                    why.push_str(&tr(s, &format!(", al più {n:.0} come nel piano"), &format!(", {n:.0} at most as in the plan")));
+                    why.push_str(&trf(s, ", al più {n} come nel piano", ", {n} at most as in the plan", &[("n", &format!("{n:.0}"))]));
                 }
                 (Some(n as u32), why)
             }
         };
         let weekly = weekly_crafts.map(|n| e.profit.saturating_mul(i64::from(n)));
         let weekly_why = match weekly_crafts {
-            Some(n) => tr(s, &format!("{weekly_why}: {n} creazioni intere × {} a creazione.", money(e.profit)), &format!("{weekly_why}: {n} whole crafts × {} a craft.", money(e.profit))),
+            Some(n) => trf(s, "{weekly_why}: {n} creazioni intere × {profit} a creazione.", "{weekly_why}: {n} whole crafts × {profit} a craft.", &[("weekly_why", &weekly_why), ("n", &n), ("profit", &money(&s.language, e.profit))]),
             None => weekly_why,
         };
 
@@ -644,7 +629,7 @@ impl Engine {
         let (roi, roi_why) = match (e.complete, e.cost) {
             (false, _) => (None, unpriced.clone()),
             (true, c) if c <= 0 => (None, tr(s, "Sconosciuto: i materiali non costano nulla.", "Unknown: the materials cost nothing.")),
-            (true, c) => (Some(e.profit as f64 / c as f64), tr(s, &format!("{} di profitto su {} di materiali a creazione.", money(e.profit), coins(c)), &format!("{} profit on {} of materials a craft.", money(e.profit), coins(c)))),
+            (true, c) => (Some(e.profit as f64 / c as f64), trf(s, "{profit} di profitto su {c} di materiali a creazione.", "{profit} profit on {c} of materials a craft.", &[("profit", &money(&s.language, e.profit)), ("c", &coins(&settings.language, c))])),
         };
 
         // ------------------------------------------- a day's batch
@@ -652,7 +637,7 @@ impl Engine {
         let batch_units = f64::from(batch_crafts) * y;
         let batch_words = match crafts_a_day {
             _ if cooldown => tr(s, "una creazione (tempo di ricarica)", "one craft (a cooldown)"),
-            Some(c) if c >= 1.0 => tr(s, &format!("{batch_crafts} creazioni (la tua parte di un giorno)"), &format!("{batch_crafts} crafts (your share of a day)")),
+            Some(c) if c >= 1.0 => trf(s, "{batch_crafts} creazioni (la tua parte di un giorno)", "{batch_crafts} crafts (your share of a day)", &[("batch_crafts", &batch_crafts)]),
             Some(_) => tr(s, "una creazione (la tua parte è meno di una al giorno)", "one craft (your share is under one a day)"),
             None => tr(s, "una creazione (le vendite non sono note)", "one craft (the sales are not known)"),
         };
@@ -666,7 +651,7 @@ impl Engine {
             (Some(_), _, _) => tr(s, "Da disincantare: non si mette all'asta, si vendono i risultati.", "To disenchant: it is not listed, its results are sold."),
             (None, None, _) => no_sales.clone(),
             (None, Some(v), Some(d)) => queue_words(s, d, (ahead + have) as u64, v, &origin_words(s, inp.origin)),
-            (None, Some(v), None) => tr(s, &format!("{} venduti al giorno: nessuno compra.", amount(v)), &format!("{} sold a day: nobody buys.", amount(v))),
+            (None, Some(v), None) => trf(s, "{v} venduti al giorno: nessuno compra.", "{v} sold a day: nobody buys.", &[("v", &amount(v))]),
         };
 
         // ------------------------------------------------- payback
@@ -689,11 +674,7 @@ impl Engine {
                     let days = f64::from(crafts) / c;
                     (
                         Some(days),
-                        tr(
-                            s,
-                            &format!("La ricetta, {}, si ripaga in {crafts} creazioni: {} a {} creazioni al giorno.", coins(price), days_words(s, days), amount(c)),
-                            &format!("The recipe, {}, pays for itself in {crafts} crafts: {} at {} crafts a day.", coins(price), days_words(s, days), amount(c)),
-                        ),
+                        trf(s, "La ricetta, {price}, si ripaga in {crafts} creazioni: {days} a {c} creazioni al giorno.", "The recipe, {price}, pays for itself in {crafts} crafts: {days} at {c} crafts a day.", &[("price", &coins(&settings.language, price)), ("crafts", &crafts), ("days", &days_words(s, days)), ("c", &amount(c))]),
                     )
                 }
             }
@@ -702,7 +683,7 @@ impl Engine {
                 (false, _) => (None, unpriced.clone()),
                 // At a loss the materials' gold never all comes back.
                 (true, _) if e.profit < 0 => (None, never(s, e.profit)),
-                (true, Some(d)) => (Some(d), tr(s, &format!("L'oro dei materiali torna quando il lotto di un giorno si vende. {liquidity_why}"), &format!("The materials' gold comes back as a day's batch sells. {liquidity_why}"))),
+                (true, Some(d)) => (Some(d), trf(s, "L'oro dei materiali torna quando il lotto di un giorno si vende. {liquidity_why}", "The materials' gold comes back as a day's batch sells. {liquidity_why}", &[("liquidity_why", &liquidity_why)])),
                 (true, None) => (None, liquidity_why.clone()),
             }
         };
@@ -710,7 +691,7 @@ impl Engine {
         // -------------------------------------------------- capital
         let capital = if e.complete { batch_cost(book, recipe, &e, batch_crafts) } else { None };
         let capital_why = match capital {
-            Some(_) => tr(s, &format!("I materiali del lotto di un giorno ai prezzi di oggi: {batch_words}."), &format!("The materials of a day's batch at today's prices: {batch_words}.")),
+            Some(_) => trf(s, "I materiali del lotto di un giorno ai prezzi di oggi: {batch_words}.", "The materials of a day's batch at today's prices: {batch_words}.", &[("batch_words", &batch_words)]),
             None => unpriced.clone(),
         };
         let start_cost = match (capital, to_learn) {
@@ -728,13 +709,13 @@ impl Engine {
 
         // --------------------------------------------------- rarity
         let (rare, rarity_why) = if let Some(t) = &src.trainer {
-            (Some(false), tr(s, &format!("Non rara: la insegna {t}."), &format!("Not rare: {t} teaches it.")))
+            (Some(false), trf(s, "Non rara: la insegna {trainer}.", "Not rare: {trainer} teaches it.", &[("trainer", &t)]))
         } else if let Some(m) = &src.merchant {
-            (Some(false), tr(s, &format!("Non rara: la vende {m}."), &format!("Not rare: {m} sells it.")))
+            (Some(false), trf(s, "Non rara: la vende {m}.", "Not rare: {m} sells it.", &[("m", &m)]))
         } else if src.items.is_empty() {
             (None, tr(s, "Non misurata: nessun oggetto la insegna e non si conosce istruttore o mercante.", "Not measured: no item teaches it and no trainer or merchant is known to."))
         } else if inp.priced_days.len() < RARITY_MIN_DAYS {
-            (None, tr(s, &format!("Non misurata: meno di {RARITY_MIN_DAYS} giorni di prezzi qui."), &format!("Not measured: under {RARITY_MIN_DAYS} days of prices here.")))
+            (None, trf(s, "Non misurata: meno di {rarity_min_days} giorni di prezzi qui.", "Not measured: under {rarity_min_days} days of prices here.", &[("rarity_min_days", &RARITY_MIN_DAYS)]))
         } else {
             let mut on_sale: HashSet<i64> = HashSet::new();
             let mut most = 0u64;
@@ -748,14 +729,14 @@ impl Engine {
             let seen = on_sale.intersection(inp.priced_days).count();
             let rare = (seen as f64) < RARE_SHARE * days as f64;
             let head = if rare { tr(s, "Rara", "Rare") } else { tr(s, "Non rara", "Not rare") };
-            let at_most = if most > 0 { tr(s, &format!(", al più {most} alla volta"), &format!(", at most {most} at a time")) } else { String::new() };
+            let at_most = if most > 0 { trf(s, ", al più {most} alla volta", ", at most {most} at a time", &[("most", &most)]) } else { String::new() };
             let none = if inp.has_catalogue {
                 tr(s, "; nessun istruttore o mercante noto la insegna o la vende", "; no trainer or merchant is known to teach or sell it")
             } else {
                 tr(s, "; nessun istruttore o mercante noto (il catalogo del mondo non è ancora scaricato)", "; no trainer or merchant known (the world catalogue is not downloaded yet)")
             };
             let drops = src.drops.map(|(n, best)| format!("; {} {}", tr(s, "cade nel mondo:", "it drops in the world:"), drop_words(s, n, best))).unwrap_or_default();
-            (Some(rare), tr(s, &format!("{head}: in vendita {seen} giorni su {days} con prezzi qui{at_most}{none}{drops}."), &format!("{head}: on sale on {seen} of {days} days with prices here{at_most}{none}{drops}.")))
+            (Some(rare), trf(s, "{head}: in vendita {seen} giorni su {days} con prezzi qui{at_most}{none}{drops}.", "{head}: on sale on {seen} of {days} days with prices here{at_most}{none}{drops}.", &[("head", &head), ("seen", &seen), ("days", &days), ("at_most", &at_most), ("none", &none), ("drops", &drops)]))
         };
 
         Ok(RankedRecipe {

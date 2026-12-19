@@ -68,14 +68,12 @@ struct VendorFlipView: View {
     @ViewBuilder
     private func notice(_ v: VendorFlipDto) -> some View {
         if let m = scanMarket(v), elsewhere(m) {
-            Label(L("Scansione fatta su \(Fmt.market(m)), non sul mercato che stai guardando: queste aste si comprano solo lì.",
-                    "Scanned on \(Fmt.market(m)), not the market you are viewing: these auctions can only be bought there."),
+            Label(Lf("Scansione fatta su {market}, non sul mercato che stai guardando: queste aste si comprano solo lì.", "Scanned on {market}, not the market you are viewing: these auctions can only be bought there.", ["market": "\(Fmt.market(m))"]),
                   systemImage: "info.circle")
                 .font(.acCallout)
         }
         if v.stale, let at = v.scannedAt {
-            Label(L("Scansione di \(Fmt.age(at)): nel frattempo le inserzioni possono essere state vendute. Scansiona di nuovo in gioco prima di contarci.",
-                    "Scanned \(Fmt.age(at)): the listings may have sold since. Scan again in game before counting on them."),
+            Label(Lf("Scansione di {age}: nel frattempo le inserzioni possono essere state vendute. Scansiona di nuovo in gioco prima di contarci.", "Scanned {age}: the listings may have sold since. Scan again in game before counting on them.", ["age": "\(Fmt.age(at))"]),
                   systemImage: "clock.badge.exclamationmark")
                 .font(.acCallout).foregroundStyle(Color.caution)
                 .help(Fmt.date(at))
@@ -171,12 +169,12 @@ struct VendorFlipView: View {
 
     private func capitalDetail(_ v: VendorFlipDto) -> String {
         if v.opportunities.isEmpty { return L("nessuna nell'ultima scansione", "none in the last scan") }
-        return L("investi \(Fmt.coins(v.capital)) per tutte", "invest \(Fmt.coins(v.capital)) for all of them")
+        return Lf("investi {capital} per tutte", "invest {capital} for all of them", ["capital": "\(Fmt.coins(v.capital))"])
     }
 
     private func bestDetail(_ v: VendorFlipDto) -> String {
         guard let name = v.bestName, v.bestProfit > 0 else { return L("teorico", "theoretical") }
-        return L("la migliore: \(name) \(Fmt.signedCoins(v.bestProfit))", "the best: \(name) \(Fmt.signedCoins(v.bestProfit))")
+        return Lf("la migliore: {name} {best_profit}", "the best: {name} {best_profit}", ["name": "\(name)", "best_profit": "\(Fmt.signedCoins(v.bestProfit))"])
     }
 
     /// What the plan spends and how sure it is the most, with the reserve.
@@ -187,36 +185,33 @@ struct VendorFlipView: View {
         } else if v.planUnits == 0 {
             text = v.budget > 0 ? L("nessuna entro il tuo oro", "none within your gold") : L("niente oro da spendere", "no gold to spend")
         } else if v.planAll {
-            text = L("su \(Fmt.coins(v.planCost)): il tuo oro le paga tutte", "on \(Fmt.coins(v.planCost)): your gold pays for all of them")
+            text = Lf("su {plan_cost}: il tuo oro le paga tutte", "on {plan_cost}: your gold pays for all of them", ["plan_cost": "\(Fmt.coins(v.planCost))"])
         } else if v.planOptimal {
-            text = L("su \(Fmt.coins(v.planCost)), il massimo", "on \(Fmt.coins(v.planCost)), the most")
+            text = Lf("su {plan_cost}, il massimo", "on {plan_cost}, the most", ["plan_cost": "\(Fmt.coins(v.planCost))"])
         } else {
-            text = L("su \(Fmt.coins(v.planCost)), il migliore trovato", "on \(Fmt.coins(v.planCost)), the best found")
+            text = Lf("su {plan_cost}, il migliore trovato", "on {plan_cost}, the best found", ["plan_cost": "\(Fmt.coins(v.planCost))"])
         }
         if v.reservePct > 0 {
             let pct = Fmt.percent(Double(v.reservePct), signed: false, digits: 0)
-            text += L(" · riserva \(pct)", " · reserve \(pct)")
+            text += Lf(" · riserva {pct}", " · reserve {pct}", ["pct": "\(pct)"])
         }
         return text
     }
 
     private func planHelp(_ v: VendorFlipDto) -> String {
-        L(
-            "Quanto guadagna il piano dell'addon con l'oro del personaggio alla scansione (\(Fmt.coins(v.gold))), tolta la riserva (\(Fmt.coins(v.reserve))): \(Fmt.coins(v.budget)) da spendere. «Il massimo»: nessun'altra scelta delle stesse aste guadagna di più; «il migliore trovato»: la ricerca si è fermata prima di provarle tutte. Teorico finché non vendi a un mercante.",
-            "What the addon's plan earns with the character's gold at the scan (\(Fmt.coins(v.gold))), less the reserve (\(Fmt.coins(v.reserve))): \(Fmt.coins(v.budget)) to spend. \"The most\": no other choice of the same auctions earns more; \"the best found\": the search stopped before trying them all. Theoretical until you sell to a merchant."
-        )
+        Lf("Quanto guadagna il piano dell'addon con l'oro del personaggio alla scansione ({gold}), tolta la riserva ({reserve}): {budget} da spendere. «Il massimo»: nessun'altra scelta delle stesse aste guadagna di più; «il migliore trovato»: la ricerca si è fermata prima di provarle tutte. Teorico finché non vendi a un mercante.", "What the addon's plan earns with the character's gold at the scan ({gold}), less the reserve ({reserve}): {budget} to spend. \"The most\": no other choice of the same auctions earns more; \"the best found\": the search stopped before trying them all. Theoretical until you sell to a merchant.", ["gold": "\(Fmt.coins(v.gold))", "reserve": "\(Fmt.coins(v.reserve))", "budget": "\(Fmt.coins(v.budget))"])
     }
 
     private func realisedDetail(_ s: FlipStatsDto) -> String {
         guard s.unitsSold > 0 else { return L("nessuna vendita a un mercante ancora", "no sale to a merchant yet") }
         let roi = Self.percent(s.realisedRoiBps)
-        return L("da \(Fmt.coins(s.revenue)) pagati dai mercanti · ROI \(roi)", "from \(Fmt.coins(s.revenue)) paid by merchants · ROI \(roi)")
+        return Lf("da {revenue} pagati dai mercanti · ROI {roi}", "from {revenue} paid by merchants · ROI {roi}", ["revenue": "\(Fmt.coins(s.revenue))", "roi": "\(roi)"])
     }
 
     private func withdrawnDetail(_ s: FlipStatsDto) -> String {
         if s.withdrawn == 0 { return L("nessuna tolta dalla lista", "none taken off the list") }
         if s.withdrawn == 1 { return L("1 tolta dalla lista", "1 taken off the list") }
-        return L("\(Fmt.int(s.withdrawn)) tolte dalla lista", "\(Fmt.int(s.withdrawn)) taken off the list")
+        return Lf("{withdrawn} tolte dalla lista", "{withdrawn} taken off the list", ["withdrawn": "\(Fmt.int(s.withdrawn))"])
     }
 
     private func waitDetail(_ s: FlipStatsDto) -> String {
@@ -225,7 +220,7 @@ struct VendorFlipView: View {
 
     private func coverageDetail(_ c: FlipCoverageDto) -> String {
         if c.missing > 0 {
-            return L("\(Fmt.int(c.missing)) oggetti senza il prezzo del mercante", "\(Fmt.int(c.missing)) items without the merchant's price")
+            return Lf("{missing} oggetti senza il prezzo del mercante", "{missing} items without the merchant's price", ["missing": "\(Fmt.int(c.missing))"])
         }
         return L("ogni prezzo del mercante noto", "every merchant price known")
     }
@@ -285,7 +280,7 @@ struct VendorFlipView: View {
     /// «Scansione di 5 min fa · Orda»: when and where the scan was made.
     private func scanStamp(_ at: Int64, _ v: VendorFlipDto) -> some View {
         let house = scanMarket(v).map { " · " + Fmt.house($0.house) } ?? ""
-        return Text(L("Scansione di \(Fmt.age(at))", "Scanned \(Fmt.age(at))") + house)
+        return Text(Lf("Scansione di {age}", "Scanned {age}", ["age": "\(Fmt.age(at))"]) + house)
             .font(.acCaption).foregroundStyle(Color.muted)
             .help(Fmt.date(at))
     }
@@ -304,8 +299,7 @@ struct VendorFlipView: View {
     private func planCell(_ f: FlipLineDto) -> some View {
         if f.plannedUnits > 0 {
             Text(Fmt.int(f.plannedUnits)).numeric()
-                .help(L("Il piano col tuo oro ne compra \(Fmt.int(f.plannedUnits)): investi \(Fmt.coins(f.plannedCost)), guadagni \(Fmt.signedCoins(f.plannedProfit)).",
-                        "The plan with your gold buys \(Fmt.int(f.plannedUnits)): invest \(Fmt.coins(f.plannedCost)), earn \(Fmt.signedCoins(f.plannedProfit))."))
+                .help(Lf("Il piano col tuo oro ne compra {planned_units}: investi {planned_cost}, guadagni {planned_profit}.", "The plan with your gold buys {planned_units}: invest {planned_cost}, earn {planned_profit}.", ["planned_units": "\(Fmt.int(f.plannedUnits))", "planned_cost": "\(Fmt.coins(f.plannedCost))", "planned_profit": "\(Fmt.signedCoins(f.plannedProfit))"]))
         } else {
             Text("—").foregroundStyle(Color.muted).numeric()
                 .help(L("Il piano col tuo oro non la compra.", "The plan with your gold does not buy it."))
@@ -319,9 +313,9 @@ struct VendorFlipView: View {
             ? L("Si compra a unità, dalla più economica.", "Bought by the unit, the cheapest first.")
             : L("Ogni asta si compra intera.", "Each auction is bought whole.")
         let lines: [String] = f.levels.prefix(8).map { l in
-            L("\(Fmt.int(l.units)) a \(Fmt.coins(l.unit)) l'uno", "\(Fmt.int(l.units)) at \(Fmt.coins(l.unit)) each")
+            Lf("{units} a {unit} l'uno", "{units} at {unit} each", ["units": "\(Fmt.int(l.units))", "unit": "\(Fmt.coins(l.unit))"])
         }
-        let more: [String] = f.levels.count > 8 ? [L("…e altri \(f.levels.count - 8)", "…and \(f.levels.count - 8) more")] : []
+        let more: [String] = f.levels.count > 8 ? [Lf("…e altri {f}", "…and {f} more", ["f": "\(f.levels.count - 8)"])] : []
         return ([head] + lines + more).joined(separator: "\n")
     }
 
@@ -435,8 +429,7 @@ struct VendorFlipView: View {
         switch h.kind {
         case "sold":
             if let revenue = h.revenue {
-                return L("Il mercante ha pagato \(Fmt.coins(revenue)); all'asta erano costate \(Fmt.coins(h.cost)).",
-                         "The merchant paid \(Fmt.coins(revenue)); at auction they cost \(Fmt.coins(h.cost)).")
+                return Lf("Il mercante ha pagato {revenue}; all'asta erano costate {cost}.", "The merchant paid {revenue}; at auction they cost {cost}.", ["revenue": "\(Fmt.coins(revenue))", "cost": "\(Fmt.coins(h.cost))"])
             }
             return L("Quanto ha pagato il mercante, meno il costo all'asta.", "What the merchant paid, less the cost at auction.")
         case "withdrawn":
@@ -449,18 +442,15 @@ struct VendorFlipView: View {
     /// Found and taken off the list; bought, with the theoretical profit;
     /// sold, with the realised one; still to sell.
     private func summary(_ s: FlipStatsDto) -> String {
-        var parts = [L("Trovate \(Fmt.int(s.found)), tolte dalla lista \(Fmt.int(s.withdrawn))",
-                       "Found \(Fmt.int(s.found)), taken off the list \(Fmt.int(s.withdrawn))")]
+        var parts = [Lf("Trovate {found}, tolte dalla lista {withdrawn}", "Found {found}, taken off the list {withdrawn}", ["found": "\(Fmt.int(s.found))", "withdrawn": "\(Fmt.int(s.withdrawn))"])]
         if s.bought > 0 {
-            parts.append(L("comprate \(Fmt.int(s.bought)) volte, \(Fmt.int(s.unitsBought)) unità per \(Fmt.coins(s.invested)), profitto teorico \(Fmt.signedCoins(s.expectedProfit))",
-                           "bought \(Fmt.int(s.bought)) times, \(Fmt.int(s.unitsBought)) units for \(Fmt.coins(s.invested)), theoretical profit \(Fmt.signedCoins(s.expectedProfit))"))
+            parts.append(Lf("comprate {bought} volte, {units_bought} unità per {invested}, profitto teorico {expected_profit}", "bought {bought} times, {units_bought} units for {invested}, theoretical profit {expected_profit}", ["bought": "\(Fmt.int(s.bought))", "units_bought": "\(Fmt.int(s.unitsBought))", "invested": "\(Fmt.coins(s.invested))", "expected_profit": "\(Fmt.signedCoins(s.expectedProfit))"]))
         }
         if s.unitsSold > 0 {
-            parts.append(L("vendute a un mercante \(Fmt.int(s.unitsSold)) unità per \(Fmt.coins(s.revenue)), realizzato \(Fmt.signedCoins(s.realisedProfit))",
-                           "sold to a merchant \(Fmt.int(s.unitsSold)) units for \(Fmt.coins(s.revenue)), realised \(Fmt.signedCoins(s.realisedProfit))"))
+            parts.append(Lf("vendute a un mercante {units_sold} unità per {revenue}, realizzato {realised_profit}", "sold to a merchant {units_sold} units for {revenue}, realised {realised_profit}", ["units_sold": "\(Fmt.int(s.unitsSold))", "revenue": "\(Fmt.coins(s.revenue))", "realised_profit": "\(Fmt.signedCoins(s.realisedProfit))"]))
         }
         if s.unitsHeld > 0 {
-            parts.append(L("ancora da vendere \(Fmt.int(s.unitsHeld)) unità", "still to sell \(Fmt.int(s.unitsHeld)) units"))
+            parts.append(Lf("ancora da vendere {units_held} unità", "still to sell {units_held} units", ["units_held": "\(Fmt.int(s.unitsHeld))"]))
         }
         return parts.joined(separator: " · ")
     }
@@ -502,18 +492,18 @@ struct VendorFlipView: View {
     private func diagnostics(_ v: VendorFlipDto) -> some View {
         let c = v.coverage
         var parts: [String] = [
-            L("\(Fmt.int(c.listings)) inserzioni lette", "\(Fmt.int(c.listings)) listings read"),
-            L("\(Fmt.int(c.items)) oggetti", "\(Fmt.int(c.items)) items"),
-            L("\(Fmt.int(c.priced)) col prezzo del mercante", "\(Fmt.int(c.priced)) with the merchant's price"),
-            L("\(Fmt.int(c.unsellable)) che nessun mercante compra", "\(Fmt.int(c.unsellable)) bought by no merchant"),
-            L("\(Fmt.int(c.missing)) senza prezzo", "\(Fmt.int(c.missing)) without a price"),
-            L("\(Fmt.int(c.pending)) richieste in sospeso", "\(Fmt.int(c.pending)) requests pending"),
-            L("\(Fmt.int(c.errors)) errori", "\(Fmt.int(c.errors)) errors"),
-            L("\(Fmt.int(c.changed)) prezzi cambiati da Blizzard", "\(Fmt.int(c.changed)) prices changed by Blizzard"),
-            L("trovate \(Fmt.int(c.found)), tolte \(Fmt.int(c.withdrawn))", "found \(Fmt.int(c.found)), withdrawn \(Fmt.int(c.withdrawn))"),
-            L("durata \(Self.duration(c.seconds))", "took \(Self.duration(c.seconds))"),
+            Lf("{listings} inserzioni lette", "{listings} listings read", ["listings": "\(Fmt.int(c.listings))"]),
+            Lf("{items} oggetti", "{items} items", ["items": "\(Fmt.int(c.items))"]),
+            Lf("{priced} col prezzo del mercante", "{priced} with the merchant's price", ["priced": "\(Fmt.int(c.priced))"]),
+            Lf("{unsellable} che nessun mercante compra", "{unsellable} bought by no merchant", ["unsellable": "\(Fmt.int(c.unsellable))"]),
+            Lf("{missing} senza prezzo", "{missing} without a price", ["missing": "\(Fmt.int(c.missing))"]),
+            Lf("{pending} richieste in sospeso", "{pending} requests pending", ["pending": "\(Fmt.int(c.pending))"]),
+            Lf("{errors} errori", "{errors} errors", ["errors": "\(Fmt.int(c.errors))"]),
+            Lf("{changed} prezzi cambiati da Blizzard", "{changed} prices changed by Blizzard", ["changed": "\(Fmt.int(c.changed))"]),
+            Lf("trovate {found}, tolte {withdrawn}", "found {found}, withdrawn {withdrawn}", ["found": "\(Fmt.int(c.found))", "withdrawn": "\(Fmt.int(c.withdrawn))"]),
+            Lf("durata {self}", "took {self}", ["self": "\(Self.duration(c.seconds))"]),
         ]
-        if let build = v.build { parts.append(L("versione del gioco \(build)", "game build \(build)")) }
+        if let build = v.build { parts.append(Lf("versione del gioco {build}", "game build {build}", ["build": "\(build)"])) }
         return Text(L("Ultima scansione: ", "Last scan: ") + parts.joined(separator: " · "))
             .font(.acCaption).foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)

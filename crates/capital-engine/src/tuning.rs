@@ -27,6 +27,7 @@ use capital_core::{ItemId, Timestamp, DAY};
 
 use crate::analysis::tr;
 use crate::{Engine, Result};
+use crate::i18n::trf;
 
 const KEY: &str = "tuning.v1";
 /// Closed batches before the record may say its ranges were checked.
@@ -214,24 +215,16 @@ impl Engine {
                 _ => tr(&settings, "la probabilità di vendere", "the chance of selling"),
             };
             let value = match l.param.as_str() {
-                "psi" => tr(&settings, &format!("{:.0}% del prezzo consigliato", l.value.exp() * 100.0), &format!("{:.0}% of the price advised", l.value.exp() * 100.0)),
-                "width" => tr(&settings, &format!("fasce {:.1} volte quelle di partenza", l.value), &format!("ranges {:.1} times the starting ones", l.value)),
+                "psi" => trf(&settings, "{pct}% del prezzo consigliato", "{pct}% of the price advised", &[("pct", &format!("{:.0}", l.value.exp() * 100.0))]),
+                "width" => trf(&settings, "fasce {value} volte quelle di partenza", "ranges {value} times the starting ones", &[("value", &format!("{:.1}", l.value))]),
                 _ => String::new(),
             };
             let text = match l.state() {
-                "in_use" if value.is_empty() => tr(&settings, &format!("Tarata sui tuoi risultati: {what} ({} casi).", l.cases), &format!("Tuned on your results: {what} ({} cases).", l.cases)),
-                "in_use" => tr(&settings, &format!("Tarata sui tuoi risultati: {what}, {value} ({} casi).", l.cases), &format!("Tuned on your results: {what}, {value} ({} cases).", l.cases)),
-                "few" => tr(&settings, &format!("{what}: ancora pochi casi ({}, ne servono {}), vale la stima di partenza.", l.cases, l.from), &format!("{what}: still few cases ({}; it takes {}), the starting estimate holds.", l.cases, l.from)),
-                "reverted" => tr(
-                    &settings,
-                    &format!("{what}: la taratura sui tuoi risultati ha fatto peggio di quella di partenza per due settimane; torna quella di partenza."),
-                    &format!("{what}: the tuning on your results did worse than the starting one for two weeks; back to the starting one."),
-                ),
-                _ => tr(
-                    &settings,
-                    &format!("{what}: la taratura sui tuoi risultati non fa ancora meglio di quella di partenza; vale quella di partenza."),
-                    &format!("{what}: the tuning on your results does not do better than the starting one yet; the starting one holds."),
-                ),
+                "in_use" if value.is_empty() => trf(&settings, "Tarata sui tuoi risultati: {what} ({cases} casi).", "Tuned on your results: {what} ({cases} cases).", &[("what", &what), ("cases", &l.cases)]),
+                "in_use" => trf(&settings, "Tarata sui tuoi risultati: {what}, {value} ({cases} casi).", "Tuned on your results: {what}, {value} ({cases} cases).", &[("what", &what), ("value", &value), ("cases", &l.cases)]),
+                "few" => trf(&settings, "{what}: ancora pochi casi ({cases}, ne servono {from}), vale la stima di partenza.", "{what}: still few cases ({cases}; it takes {from}), the starting estimate holds.", &[("what", &what), ("cases", &l.cases), ("from", &l.from)]),
+                "reverted" => trf(&settings, "{what}: la taratura sui tuoi risultati ha fatto peggio di quella di partenza per due settimane; torna quella di partenza.", "{what}: the tuning on your results did worse than the starting one for two weeks; back to the starting one.", &[("what", &what)]),
+                _ => trf(&settings, "{what}: la taratura sui tuoi risultati non fa ancora meglio di quella di partenza; vale quella di partenza.", "{what}: the tuning on your results does not do better than the starting one yet; the starting one holds.", &[("what", &what)]),
             };
             out.push(TuningLine {
                 param: l.param.clone(),
@@ -258,11 +251,7 @@ impl Engine {
             cases: 0,
             from: crate::today::MIN_TIMED,
             text: match measured {
-                Some((h, c)) => tr(
-                    &settings,
-                    &format!("Minuti per azione, misurati: {h:.1} alla casa d'aste, {c:.1} per una creazione."),
-                    &format!("Minutes per action, measured: {h:.1} at the auction house, {c:.1} per craft."),
-                ),
+                Some((h, c)) => trf(&settings, "Minuti per azione, misurati: {h} alla casa d'aste, {c} per una creazione.", "Minutes per action, measured: {h} at the auction house, {c} per craft.", &[("h", &format!("{h:.1}")), ("c", &format!("{c:.1}"))]),
                 None => tr(&settings, "Minuti per azione: non ancora misurati (10 azioni per tipo).", "Minutes per action: not measured yet (10 actions of each kind)."),
             },
             ..Default::default()

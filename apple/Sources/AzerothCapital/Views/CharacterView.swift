@@ -44,7 +44,7 @@ struct CharacterView: View {
         let market = model.market
         let id = model.sheetCharacter
         let text = budgetText.trimmingCharacters(in: .whitespaces)
-        let budget: Int64? = text.isEmpty ? nil : parseMoney(text: text)
+        let budget: Int64? = text.isEmpty ? nil : Fmt.parseMoney(text)
         sheet = await model.call { try $0.characterSheet(market: market, characterId: id, budget: budget) } ?? nil
         loaded = true
     }

@@ -309,6 +309,12 @@ impl Desktop {
         capital_ffi::i18n::text(&self.lang(), it, en)
     }
 
+    /// A message with values in the app's language: `self.tf("Circa {n}
+    /// minuti", "About {n} minutes", &[("n", &n)])`.
+    fn tf(&self, it: &str, en: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
+        capital_ffi::i18n::text_with(&self.lang(), it, en, values)
+    }
+
     fn status(&self, text: String) {
         self.update(|s| s.status = text);
     }
@@ -381,16 +387,12 @@ impl Desktop {
                 let text = match r.outcome.as_str() {
                     "updated" => {
                         export = true;
-                        if self.lang() == "it" {
-                            format!("Aggiornato: {} prezzi da {}.", r.quotes, source_name(&r.source))
-                        } else {
-                            format!("Updated: {} prices from {}.", r.quotes, source_name(&r.source))
-                        }
+                        self.tf("Aggiornato: {n} prezzi da {source}.", "Updated: {n} prices from {source}.", &[("n", &r.quotes), ("source", &source_name(&r.source))])
                     }
                     "not_modified" => self.t("Nessun dato più recente.", "No newer data."),
                     _ => {
                         let mins = r.next_allowed_at.map(|t| ((t - now()).max(0) + 59) / 60).unwrap_or(0);
-                        if self.lang() == "it" { format!("Prossimo aggiornamento: tra {mins} min.") } else { format!("Next update: in {mins} min.") }
+                        self.tf("Prossimo aggiornamento: tra {mins} min.", "Next update: in {mins} min.", &[("mins", &mins)])
                     }
                 };
                 self.update(|s| {
@@ -503,16 +505,10 @@ impl Desktop {
         let folder = self.state().wow_folder.ok_or_else(|| ApiError::invalid(self.t("Scegli prima la cartella del gioco.", "Choose the game folder first.")))?;
         let engine = self.engine();
         let r = engine.import_from_game_folder(folder)?;
-        let text = if self.lang() == "it" {
-            if quiet {
-                format!("Sincronizzato col gioco: {} personaggi, {} movimenti.", r.characters_updated, r.ledger_new)
-            } else {
-                format!("Importati {} personaggi, {} movimenti, {} ricette.", r.characters_updated, r.ledger_new, r.recipes)
-            }
-        } else if quiet {
-            format!("Synced with the game: {} characters, {} ledger entries.", r.characters_updated, r.ledger_new)
+        let text = if quiet {
+            self.tf("Sincronizzato col gioco: {characters} personaggi, {entries} movimenti.", "Synced with the game: {characters} characters, {entries} ledger entries.", &[("characters", &r.characters_updated), ("entries", &r.ledger_new)])
         } else {
-            format!("Imported {} characters, {} ledger entries, {} recipes.", r.characters_updated, r.ledger_new, r.recipes)
+            self.tf("Importati {characters} personaggi, {entries} movimenti, {recipes} ricette.", "Imported {characters} characters, {entries} ledger entries, {recipes} recipes.", &[("characters", &r.characters_updated), ("entries", &r.ledger_new), ("recipes", &r.recipes)])
         };
         // Farming sessions: the addon's new ones, and the Yield addon's
         // imported the first time; the enchanting services new to the app.
@@ -520,16 +516,16 @@ impl Desktop {
         if r.farm_sessions > 0 || r.yield_sessions > 0 || r.services > 0 || r.raid_nights > 0 {
             let mut parts = Vec::new();
             if r.farm_sessions > 0 {
-                parts.push(self.t(&format!("{} sessioni di farming", r.farm_sessions), &format!("{} farming sessions", r.farm_sessions)));
+                parts.push(self.tf("{farm_sessions} sessioni di farming", "{farm_sessions} farming sessions", &[("farm_sessions", &r.farm_sessions)]));
             }
             if r.yield_sessions > 0 {
-                parts.push(self.t(&format!("{} sessioni da Yield", r.yield_sessions), &format!("{} sessions from Yield", r.yield_sessions)));
+                parts.push(self.tf("{yield_sessions} sessioni da Yield", "{yield_sessions} sessions from Yield", &[("yield_sessions", &r.yield_sessions)]));
             }
             if r.services > 0 {
-                parts.push(self.t(&format!("{} servizi di incantamento", r.services), &format!("{} enchanting services", r.services)));
+                parts.push(self.tf("{services} servizi di incantamento", "{services} enchanting services", &[("services", &r.services)]));
             }
             if r.raid_nights > 0 {
-                parts.push(self.t(&format!("{} serate di raid", r.raid_nights), &format!("{} raid nights", r.raid_nights)));
+                parts.push(self.tf("{raid_nights} serate di raid", "{raid_nights} raid nights", &[("raid_nights", &r.raid_nights)]));
             }
             text = format!("{}, {}.", text.trim_end_matches('.'), parts.join(", "));
         }
@@ -603,11 +599,11 @@ impl Desktop {
         let zones = engine.zones().unwrap_or_default();
         let r = engine.export_addon_data(folder, market, character_id, zones)?;
         if !quiet {
-            let text = if self.lang() == "it" {
-                format!("Esportati {} prezzi, {} righe di spesa, {} percorsi. Fai /reload in gioco.", r.priced_items, r.shopping_lines, r.routes)
-            } else {
-                format!("Exported {} prices, {} shopping lines, {} routes. /reload in game.", r.priced_items, r.shopping_lines, r.routes)
-            };
+            let text = self.tf(
+                "Esportati {prices} prezzi, {lines} righe di spesa, {routes} percorsi. Fai /reload in gioco.",
+                "Exported {prices} prices, {lines} shopping lines, {routes} routes. /reload in game.",
+                &[("prices", &r.priced_items), ("lines", &r.shopping_lines), ("routes", &r.routes)],
+            );
             self.status(text);
         }
         Ok(r)
@@ -757,7 +753,7 @@ impl Desktop {
             Some(path) => {
                 std::fs::write(&path, text).map_err(|e| ApiError::invalid(e.to_string()))?;
                 let shown = path.display().to_string();
-                self.status(self.t(&format!("Diagnostica salvata in {shown}"), &format!("Diagnostics saved to {shown}")));
+                self.status(self.tf("Diagnostica salvata in {path}", "Diagnostics saved to {path}", &[("path", &shown)]));
                 Ok(Some(shown))
             }
             None => Ok(None),
@@ -845,11 +841,11 @@ impl Desktop {
         self.update(|s| s.linking_battlenet = false);
         match &result {
             Ok(r) => {
-                let text = if self.lang() == "it" {
-                    format!("Account collegato: {} personaggi ({} nuovi), {} ricette note.", r.account_characters, r.added, r.known_recipes)
-                } else {
-                    format!("Account linked: {} characters ({} new), {} known recipes.", r.account_characters, r.added, r.known_recipes)
-                };
+                let text = self.tf(
+                    "Account collegato: {characters} personaggi ({added} nuovi), {recipes} ricette note.",
+                    "Account linked: {characters} characters ({added} new), {recipes} known recipes.",
+                    &[("characters", &r.account_characters), ("added", &r.added), ("recipes", &r.known_recipes)],
+                );
                 self.update(|s| {
                     s.status = text;
                     s.error = None;
@@ -870,17 +866,9 @@ impl Desktop {
         let region = self.state().market.region;
         let r = self.engine().sync_profiles(region, c, true)?;
         if let Some(r) = &r {
-            let mut text = if self.lang() == "it" {
-                format!("Profili aggiornati: {} personaggi, {} ricette note.", r.updated, r.known_recipes)
-            } else {
-                format!("Profiles refreshed: {} characters, {} known recipes.", r.updated, r.known_recipes)
-            };
+            let mut text = self.tf("Profili aggiornati: {characters} personaggi, {recipes} ricette note.", "Profiles refreshed: {characters} characters, {recipes} known recipes.", &[("characters", &r.updated), ("recipes", &r.known_recipes)]);
             if r.hidden > 0 {
-                text += &if self.lang() == "it" {
-                    format!(" {} senza profilo pubblico (sotto il livello 10 o nascosti).", r.hidden)
-                } else {
-                    format!(" {} without a public profile (below level 10 or hidden).", r.hidden)
-                };
+                text += &self.tf(" {n} senza profilo pubblico (sotto il livello 10 o nascosti).", " {n} without a public profile (below level 10 or hidden).", &[("n", &r.hidden)]);
             }
             self.update(|s| {
                 s.status = text;
@@ -898,7 +886,7 @@ impl Desktop {
         let region = self.state().market.region;
         let n = self.engine().refresh_journal(region, c, true)?;
         if let Some(n) = n {
-            let text = if self.lang() == "it" { format!("{n} dungeon e incursioni ufficiali scaricati.") } else { format!("{n} official dungeons and raids downloaded.") };
+            let text = self.tf("{n} dungeon e incursioni ufficiali scaricati.", "{n} official dungeons and raids downloaded.", &[("n", &n)]);
             self.status(text);
         }
         self.reload();

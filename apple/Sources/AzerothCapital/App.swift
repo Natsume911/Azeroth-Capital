@@ -143,7 +143,7 @@ struct RootView: View {
         ToolbarItem(placement: .navigation) {
             if let previous = model.backStack.last {
                 Button { model.goBack() } label: {
-                    Label(L("Torna a \(previous.placeTitle)", "Back to \(previous.placeTitle)"), systemImage: "chevron.left")
+                    Label(Lf("Torna a {place_title}", "Back to {place_title}", ["place_title": "\(previous.placeTitle)"]), systemImage: "chevron.left")
                         .labelStyle(.titleAndIcon)
                 }
                 .keyboardShortcut("[", modifiers: .command)
@@ -229,14 +229,13 @@ struct EconomyBanner: View {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L("Il personaggio che giochi è su \(Fmt.market(played)), ma stai guardando \(Fmt.market(model.market)).",
-                           "The character you play is on \(Fmt.market(played)), but you are viewing \(Fmt.market(model.market))."))
+                    Text(Lf("Il personaggio che giochi è su {market}, ma stai guardando {viewed}.", "The character you play is on {market}, but you are viewing {viewed}.", ["market": "\(Fmt.market(played))", "viewed": "\(Fmt.market(model.market))"]))
                         .font(.acCallout.weight(.medium))
                     Text(L("Prezzi, scorte e liste per il gioco vanno presi dalla sua economia.", "Prices, stock and in-game lists must come from its economy."))
                         .font(.acCaption).foregroundStyle(Color.muted)
                 }
                 Spacer()
-                Button(L("Passa a \(Fmt.market(played))", "Switch to \(Fmt.market(played))")) { Task { await model.switchMarket(to: played) } }
+                Button(Lf("Passa a {market}", "Switch to {market}", ["market": "\(Fmt.market(played))"])) { Task { await model.switchMarket(to: played) } }
                     .buttonStyle(.borderedProminent)
             }
             .padding(.horizontal, 16)
@@ -289,7 +288,7 @@ struct UpdateBanner: View {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.gold)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L("Disponibile Azeroth Capital \(u.latest) (hai la \(u.current)).", "Azeroth Capital \(u.latest) is available (you have \(u.current)).")).font(.acCallout.weight(.medium))
+                    Text(Lf("Disponibile Azeroth Capital {latest} (hai la {current}).", "Azeroth Capital {latest} is available (you have {current}).", ["latest": "\(u.latest)", "current": "\(u.current)"])).font(.acCallout.weight(.medium))
                     Text(L("Copia il comando e incollalo nel Terminale: scarica la nuova versione, la controlla, sostituisce l'app e la riapre. I tuoi dati restano.", "Copy the command and paste it into Terminal: it downloads the new version, checks it, replaces the app and opens it again. Your data stays.")).font(.acCaption).foregroundStyle(Color.muted)
                 }
                 Spacer()

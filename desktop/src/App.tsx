@@ -5,7 +5,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { ChevronLeft, Download, RotateCw, Search, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "./bridge";
-import { L } from "./i18n";
+import { L, Lf } from "./i18n";
 import * as Fmt from "./format";
 import { act, store, useLoad, useStore, type Page } from "./store";
 import { SECTIONS, SETTINGS_ICON, placeTitle, sectionOf, tabTitle, type Section } from "./nav";
@@ -155,7 +155,7 @@ function Toolbar(p: { page: Page; dashboard?: Dashboard }) {
       {previous && (
         <button class="btn" onClick={() => store.goBack()} title={L("Torna alla pagina di prima (Alt+←)", "Back to the previous page (Alt+←)")}>
           <ChevronLeft size={15} />
-          {L(`Torna a ${placeTitle(previous)}`, `Back to ${placeTitle(previous)}`)}
+          {Lf("Torna a {place_title}", "Back to {place_title}", { place_title: placeTitle(previous) })}
         </button>
       )}
       <div>
@@ -192,7 +192,7 @@ function UpdateBanner() {
     <div class="banner" style={{ background: "color-mix(in srgb, var(--gold) 12%, transparent)" }}>
       <Download size={18} color="var(--gold)" />
       <div class="grow">
-        <div class="strong">{L(`Disponibile Azeroth Capital ${u.latest} (hai la ${u.current}).`, `Azeroth Capital ${u.latest} is available (you have ${u.current}).`)}</div>
+        <div class="strong">{Lf("Disponibile Azeroth Capital {latest} (hai la {current}).", "Azeroth Capital {latest} is available (you have {current}).", { latest: u.latest, current: u.current })}</div>
         <div class="caption">{L("L'aggiornamento tiene i tuoi dati e porta con sé l'addon aggiornato.", "Updating keeps your data and brings the updated addon along.")}</div>
       </div>
       <a onClick={() => void call("app.open_url", { url: u.page })}>{L("Novità", "What's new")}</a>
@@ -242,12 +242,12 @@ function Banners() {
           <TriangleExclamationPoint size={18} />
           <div class="grow">
             <div class="strong">
-              {L(`Il personaggio che giochi è su ${Fmt.market(played)}, ma stai guardando ${Fmt.market(app.market)}.`, `The character you play is on ${Fmt.market(played)}, but you are viewing ${Fmt.market(app.market)}.`)}
+              {Lf("Il personaggio che giochi è su {market}, ma stai guardando {viewed}.", "The character you play is on {market}, but you are viewing {viewed}.", { market: Fmt.market(played), viewed: Fmt.market(app.market) })}
             </div>
             <div class="caption">{L("Prezzi, scorte e liste per il gioco vanno presi dalla sua economia.", "Prices, stock and in-game lists must come from its economy.")}</div>
           </div>
           <button class="btn primary" onClick={() => void act(() => call("app.switch_market", { market: played }))}>
-            {L(`Passa a ${Fmt.market(played)}`, `Switch to ${Fmt.market(played)}`)}
+            {Lf("Passa a {market}", "Switch to {market}", { market: Fmt.market(played) })}
           </button>
         </div>
       )}

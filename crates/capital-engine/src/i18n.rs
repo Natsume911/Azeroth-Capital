@@ -29,12 +29,17 @@ pub const PSEUDO: &str = "xx";
 /// The apps read the same variable.
 pub const FORCE_VAR: &str = "AZEROTH_CAPITAL_LANG";
 
+/// The order the pickers list languages in (docs/TRANSLATING.md's table);
+/// a catalogue not listed comes last.
+const ORDER: [&str; 10] = ["it", "en", "de", "fr", "es", "pt", "ru", "ko", "zh-TW", "zh-CN"];
+
 /// The languages the engine speaks: Italian, English and each catalogue
-/// built in, in order. The pickers offer these (and `auto`).
+/// built in, in the pickers' order. The pickers offer these (and `auto`).
 pub fn languages() -> Vec<&'static str> {
     let mut out = vec!["it", "en"];
     let mut more: Vec<&'static str> = catalogues::CATALOGUES.iter().map(|(code, _)| *code).collect();
-    more.sort_unstable();
+    let rank = |code: &str| ORDER.iter().position(|c| *c == code).unwrap_or(ORDER.len());
+    more.sort_unstable_by(|a, b| rank(a).cmp(&rank(b)).then(a.cmp(b)));
     out.extend(more);
     out
 }
@@ -327,6 +332,48 @@ pub fn coins(lang: &str, copper: i64) -> String {
     }
 }
 
+/// `12g 34s 56c` as `capital_core::money::format_money` writes it
+/// (thousands of gold grouped with a narrow no-break space, silver and
+/// copper on two digits), with the language's letters.
+pub fn money(lang: &str, copper: i64) -> String {
+    let sign = if copper < 0 { "-" } else { "" };
+    let a = copper.unsigned_abs();
+    let (g, s, c) = (a / 10_000, (a / 100) % 100, a % 100);
+    let (gs, ss, cs) = (symbol(lang, "coin.gold"), symbol(lang, "coin.silver"), symbol(lang, "coin.copper"));
+    if g > 0 {
+        let digits = g.to_string();
+        let mut grouped = String::with_capacity(digits.len() + 8);
+        for (i, ch) in digits.chars().enumerate() {
+            if i > 0 && (digits.len() - i) % 3 == 0 {
+                grouped.push('\u{202F}');
+            }
+            grouped.push(ch);
+        }
+        format!("{sign}{grouped}{gs} {s:02}{ss} {c:02}{cs}")
+    } else if s > 0 {
+        format!("{sign}{s}{ss} {c:02}{cs}")
+    } else {
+        format!("{sign}{c}{cs}")
+    }
+}
+
+// ------------------------------------------------------------- plurals
+
+/// Whether a count takes the singular in `lang` (CLDR's `one`): 1 in
+/// Italian, English, German and Spanish; 0 and 1 in French and Brazilian
+/// Portuguese. A sentence with a count has two keys, `{n} craft` and `{n}
+/// crafts`, and the code picks one with this:
+///
+/// ```ignore
+/// if is_one(lang, n) { trf(s, "{n} creazione", "{n} craft", v) } else { trf(s, "{n} creazioni", "{n} crafts", v) }
+/// ```
+pub fn is_one(lang: &str, n: i64) -> bool {
+    match forced().unwrap_or(lang) {
+        "fr" | "pt" => n == 0 || n == 1,
+        _ => n == 1,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -385,6 +432,46 @@ mod tests {
     }
 
     #[test]
+    fn plurals_one_and_other() {
+        for lang in ["it", "en", "de", "es"] {
+            assert!(is_one(lang, 1) && !is_one(lang, 0) && !is_one(lang, 2), "{lang}");
+        }
+        // French (and Brazilian Portuguese) say 0 in the singular.
+        assert!(is_one("fr", 0) && is_one("fr", 1) && !is_one("fr", 2));
+    }
+
+    /// German, French and Spanish ship complete (i18n/complete.json): their
+    /// coins, numbers and a few sentences.
+    #[test]
+    fn german_french_and_spanish_coins_numbers_and_sentences() {
+        if !(is_language("de") && is_language("fr") && is_language("es")) {
+            return;
+        }
+        assert_eq!(languages(), ["it", "en", "de", "fr", "es"]);
+        // The coin letters the game clients show.
+        assert_eq!((coins("de", 12_345), coins("de", 45), coins("de", 2_000)), ("1g 23s".into(), "45k".into(), "20s".into()));
+        assert_eq!((coins("fr", 12_345), coins("fr", 1_045)), ("1po 23pa".into(), "10pa 45pc".into()));
+        assert_eq!((coins("es", 12_345), coins("es", 45)), ("1o 23p".into(), "45c".into()));
+        assert_eq!(money("de", 123_456_789), "12\u{202F}345g 67s 89k");
+        assert_eq!(money("fr", 1_005), "10pa 05pc");
+        assert_eq!(money("en", 123_456_789), capital_core::money::format_money(123_456_789));
+        // Thousands and decimals.
+        assert_eq!((group("de", 1_234_567), group("es", 3_150)), ("1.234.567".into(), "3.150".into()));
+        assert_eq!(group("fr", 1_234_567), "1\u{202F}234\u{202F}567");
+        assert_eq!((decimal("de", "0.173"), decimal("fr", "1.5"), decimal("es", "2.25")), ("0,173".into(), "1,5".into(), "2,25".into()));
+        // Sentences with values, in the informal you.
+        let n = 12;
+        assert_eq!(text_with("de", "Circa {n} minuti", "About {n} minutes", &[("n", &n)]), "Etwa 12 Minuten");
+        assert_eq!(text_with("fr", "Circa {n} minuti", "About {n} minutes", &[("n", &n)]), "Environ 12 minutes");
+        assert_eq!(text_with("es", "Circa {n} minuti", "About {n} minutes", &[("n", &n)]), "Unos 12 minutos");
+        let gold = coins("fr", 1_250_000);
+        assert_eq!(text_with("fr", "Ti servono {need} al giorno{pace}.", "You need {need} a day{pace}.", &[("need", &gold), ("pace", &"")]), "Il te faut 125po par jour.");
+        assert_eq!(text("de", "Casa d'aste", "Auction house"), "Auktionshaus");
+        assert_eq!(text("fr", "Casa d'aste", "Auction house"), "Hôtel des ventes");
+        assert_eq!(text("es", "Casa d'aste", "Auction house"), "Casa de subastas");
+    }
+
+    #[test]
     fn every_catalogue_built_in_reads_and_is_spoken() {
         for (code, json) in catalogues::CATALOGUES {
             let entries: HashMap<String, String> = serde_json::from_str(json).unwrap_or_else(|e| panic!("i18n/engine/{code}.json: {e}"));
@@ -392,8 +479,9 @@ mod tests {
             for (en, translated) in entries.iter().filter(|(k, v)| !v.is_empty() && !k.starts_with("coin.")) {
                 assert_eq!(&text(code, "", en), translated, "{code}: {en}");
             }
-            // A key it lacks: English.
-            assert_eq!(text(code, "", "A text no catalogue has"), "A text no catalogue has");
+            // A key it lacks: English (a variable, so the text is no key).
+            let absent = "A text no catalogue has";
+            assert_eq!(text(code, "", absent), absent);
         }
     }
 }
