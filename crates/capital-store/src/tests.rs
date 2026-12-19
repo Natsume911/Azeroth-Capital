@@ -1069,3 +1069,145 @@ fn a_database_with_farming_sessions_upgrades_to_the_services() {
     assert_eq!(s.upsert_services(&[service], |_| "Service".into()).unwrap().new, 1);
     assert!(s.demand(None, false, 0).unwrap().is_empty());
 }
+
+// ------------------------------------------------------------- backups
+
+#[test]
+fn a_failed_migration_puts_the_data_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capital.sqlite");
+    let n = schema::MIGRATIONS.len() as i64;
+    {
+        let s = Store::open(&path).unwrap();
+        s.set_setting("market", "eu/normal/horde").unwrap();
+    }
+    // Two more migrations: the first works and commits, the second fails.
+    let mut more: Vec<&str> = schema::MIGRATIONS.to_vec();
+    more.push("CREATE TABLE added_fine (x INTEGER);");
+    more.push("CREATE TABLE half (x INTEGER); INSERT INTO no_such_table VALUES (1);");
+    let err = Store::open_with(&path, &more).err().expect("the migration fails");
+    match &err {
+        StoreError::MigrationFailed { from, to, restored, reason } => {
+            assert_eq!((*from, *to), (n, n + 2));
+            assert!(restored.as_deref().is_some_and(|c| c.contains("-migration-v")), "{restored:?}");
+            assert!(reason.contains("no_such_table"), "{reason}");
+        }
+        e => panic!("{e}"),
+    }
+    assert!(err.to_string().contains("restored from the copy taken just before"), "{err}");
+    // The data is as it was: its version, its settings, none of the
+    // tables the migrations of that run made.
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.schema_version().unwrap(), n);
+    assert_eq!(s.setting("market").unwrap().as_deref(), Some("eu/normal/horde"));
+    let made: i64 = s.conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('added_fine', 'half')", [], |r| r.get(0)).unwrap();
+    assert_eq!(made, 0);
+    let copies = s.backups();
+    assert_eq!(copies.len(), 1, "one copy, before the migrations; none when nothing is to migrate");
+    assert_eq!((copies[0].kind, copies[0].schema), (BackupKind::Migration, n));
+}
+
+#[test]
+fn an_older_database_is_copied_before_it_is_migrated() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capital.sqlite");
+    {
+        let old = Store::open_with(&path, &schema::MIGRATIONS[..5]).unwrap();
+        old.set_setting("market", "us/pvp/neutral").unwrap();
+        assert!(old.backups().is_empty(), "a new database has nothing to copy");
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
+    let copies = s.backups();
+    assert_eq!(copies.len(), 1);
+    assert_eq!((copies[0].kind, copies[0].schema), (BackupKind::Migration, 5));
+    assert!(copies[0].bytes > 0 && copies[0].path.starts_with(dir.path().join(BACKUP_DIR)));
+    // The copy is the data before the migration: a database of its own.
+    let copy = Connection::open(&copies[0].path).unwrap();
+    let v: i64 = copy.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+    let market: String = copy.query_row("SELECT value FROM settings WHERE key = 'market'", [], |r| r.get(0)).unwrap();
+    assert_eq!((v, market.as_str()), (5, "us/pvp/neutral"));
+}
+
+#[test]
+fn backups_keep_the_newest_seven_and_one_a_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(&dir.path().join("capital.sqlite")).unwrap();
+    assert!(Store::open_in_memory().unwrap().backup(BackupKind::Manual, 0).unwrap().is_none(), "nothing to copy in memory");
+    let t0 = 1_800_000_000;
+    let first = s.daily_backup(t0).unwrap().expect("the first copy of the day");
+    assert_eq!(first.kind, BackupKind::Daily);
+    assert!(s.daily_backup(t0 + 3_600).unwrap().is_none(), "one a day");
+    assert!(s.daily_backup(t0 + capital_core::DAY).unwrap().is_some(), "the next day, another");
+    for k in 0..10 {
+        s.backup(BackupKind::Manual, t0 + 2 * capital_core::DAY + k).unwrap();
+    }
+    let copies = s.backups();
+    assert_eq!(copies.len(), BACKUPS_KEPT);
+    assert_eq!(copies[0].at, t0 + 2 * capital_core::DAY + 9, "newest first");
+    assert!(copies.iter().all(|c| c.kind == BackupKind::Manual), "the oldest went");
+    // Two in the same second get distinct names.
+    let a = s.backup(BackupKind::Manual, t0 + 5 * capital_core::DAY).unwrap().unwrap();
+    let b = s.backup(BackupKind::Manual, t0 + 5 * capital_core::DAY).unwrap().unwrap();
+    assert_ne!(a.name, b.name);
+    assert!(s.backups().iter().any(|c| c.name == a.name) && s.backups().iter().any(|c| c.name == b.name));
+    // The demo's copies are its own: they never push out the real ones.
+    let demo = Store::open(&dir.path().join("demo.sqlite")).unwrap();
+    for k in 0..3 {
+        demo.backup(BackupKind::Daily, t0 + 30 * capital_core::DAY + k).unwrap();
+    }
+    assert_eq!(demo.backups().len(), 3);
+    assert_eq!(s.backups().len(), BACKUPS_KEPT);
+    assert!(s.backups().iter().all(|c| c.name.starts_with("capital-")));
+    // Files of another kind in the folder are left alone.
+    let other = dir.path().join(BACKUP_DIR).join("notes.txt");
+    std::fs::write(&other, "mine").unwrap();
+    s.backup(BackupKind::Manual, t0 + 9 * capital_core::DAY).unwrap();
+    assert!(other.exists() && s.backups().len() == BACKUPS_KEPT);
+}
+
+#[test]
+fn a_copy_restored_replaces_the_data_and_can_be_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capital.sqlite");
+    let mut s = Store::open(&path).unwrap();
+    s.set_setting("market", "eu/normal/alliance").unwrap();
+    let copy = s.backup(BackupKind::Manual, 1_800_000_000).unwrap().unwrap();
+    s.set_setting("market", "eu/normal/horde").unwrap();
+    s.set_setting("later", "yes").unwrap();
+    let before = s.restore_backup(&copy.name, 1_800_000_100).unwrap().expect("the data as it was is copied first");
+    assert_eq!(before.kind, BackupKind::Restore);
+    assert_eq!(s.setting("market").unwrap().as_deref(), Some("eu/normal/alliance"));
+    assert_eq!(s.setting("later").unwrap(), None);
+    // Writing goes on, on the restored data.
+    s.set_setting("after", "1").unwrap();
+    // Undone: the copy made before the restore.
+    s.restore_backup(&before.name, 1_800_000_200).unwrap();
+    assert_eq!(s.setting("market").unwrap().as_deref(), Some("eu/normal/horde"));
+    assert_eq!(s.setting("later").unwrap().as_deref(), Some("yes"));
+    // Only a copy of the folder, by its name.
+    for bad in ["../capital.sqlite", "capital-1-manual-v1.sqlite", ""] {
+        assert!(s.restore_backup(bad, 1_800_000_300).is_err(), "{bad}");
+    }
+    // Reopened later, the data is the restored one.
+    drop(s);
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.setting("market").unwrap().as_deref(), Some("eu/normal/horde"));
+}
+
+#[test]
+fn a_copy_restored_never_loses_the_one_restored_to_rotation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Store::open(&dir.path().join("capital.sqlite")).unwrap();
+    s.set_setting("v", "oldest").unwrap();
+    let oldest = s.backup(BackupKind::Manual, 1_800_000_000).unwrap().unwrap();
+    s.set_setting("v", "newer").unwrap();
+    for k in 1..BACKUPS_KEPT as i64 {
+        s.backup(BackupKind::Manual, 1_800_000_000 + k).unwrap();
+    }
+    assert_eq!(s.backups().len(), BACKUPS_KEPT);
+    // The copy made before the restore would push the oldest out: it is
+    // spared until it is restored.
+    s.restore_backup(&oldest.name, 1_800_100_000).unwrap();
+    assert_eq!(s.setting("v").unwrap().as_deref(), Some("oldest"));
+}

@@ -32,7 +32,7 @@ capital-gamefiles = { path = "crates/capital-gamefiles" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "json", "gzip"] }
 uniffi = "0.33"
 clap = { version = "4", features = ["derive"] }

@@ -8,10 +8,13 @@
 
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod backup;
 mod schema;
 
+pub use backup::{backup_dir, BackupInfo, BackupKind, BACKUPS_KEPT, BACKUP_DIR};
+
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use capital_core::auctions::{MarketSnapshot, PriceLevel, PriceQuote, SourceKind};
 use capital_core::character::Character;
@@ -36,11 +39,26 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("database schema version {found} is newer than this app ({supported}); update Azeroth Capital")]
     TooNew { found: i64, supported: i64 },
+    /// A migration of the schema failed. With `restored`, the data is back
+    /// as it was before the migrations began (the copy taken just before);
+    /// the app cannot use it in this version and says so instead of
+    /// starting on a half-migrated database.
+    #[error("{}", migration_failed_text(*.from, *.to, .reason, .restored.as_deref()))]
+    MigrationFailed { from: i64, to: i64, reason: String, restored: Option<String> },
     #[error("invalid stored value: {0}")]
     Invalid(String),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
+
+fn migration_failed_text(from: i64, to: i64, reason: &str, restored: Option<&str>) -> String {
+    match restored {
+        Some(copy) => format!(
+            "Your data could not be updated for this version of Azeroth Capital (schema {from} to {to}: {reason}). It was restored from the copy taken just before ({copy}, in the backups folder beside the database) and is as it was. Keep using the previous version and report this."
+        ),
+        None => format!("Your data could not be updated for this version of Azeroth Capital (schema {from} to {to}: {reason}). Keep using the previous version and report this."),
+    }
+}
 
 /// How far ahead of the app's clock a snapshot may be dated.
 pub const MAX_CLOCK_AHEAD: Timestamp = 3_600;
@@ -158,46 +176,77 @@ pub struct TkItemState {
 
 pub struct Store {
     conn: Connection,
+    /// The database file (None in memory): its backups live beside it.
+    path: Option<PathBuf>,
     /// The last usual prices worked out: (market, until, prices). Dropped
     /// whenever the history changes.
     usual: std::cell::RefCell<Option<(String, Timestamp, std::sync::Arc<HashMap<ItemId, i64>>)>>,
 }
 
 impl Store {
+    /// Opens (or creates) the database file and brings its schema up to
+    /// date. Before any migration of existing data, the database is copied
+    /// to the backups folder beside it; if a migration fails, that copy is
+    /// put back and [`StoreError::MigrationFailed`] says so.
     pub fn open(path: &Path) -> Result<Store> {
+        Self::open_with(path, schema::MIGRATIONS)
+    }
+
+    pub(crate) fn open_with(path: &Path, migrations: &[&str]) -> Result<Store> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| StoreError::Invalid(format!("cannot create {}: {e}", dir.display())))?;
         }
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        Self::init(conn)
+        Self::init(conn, Some(path.to_path_buf()), migrations)
     }
 
     pub fn open_in_memory() -> Result<Store> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, None, schema::MIGRATIONS)
     }
 
-    fn init(conn: Connection) -> Result<Store> {
+    fn init(conn: Connection, path: Option<PathBuf>, migrations: &[&str]) -> Result<Store> {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let mut store = Store { conn, usual: std::cell::RefCell::new(None) };
-        store.migrate()?;
+        let mut store = Store { conn, path, usual: std::cell::RefCell::new(None) };
+        store.migrate_safely(migrations)?;
         Ok(store)
     }
 
-    fn migrate(&mut self) -> Result<()> {
-        let version: i64 = self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        let supported = schema::MIGRATIONS.len() as i64;
+    /// The migrations, with a copy taken before them and put back if one
+    /// fails.
+    fn migrate_safely(&mut self, migrations: &[&str]) -> Result<()> {
+        let version = self.schema_version()?;
+        let supported = migrations.len() as i64;
         if version > supported {
             return Err(StoreError::TooNew { found: version, supported });
         }
+        // A database with data and migrations to apply (a new one has none
+        // to lose).
+        let copy = if version > 0 && version < supported {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            self.backup(BackupKind::Migration, now)?
+        } else {
+            None
+        };
+        match self.migrate(migrations) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                let restored = copy.and_then(|c| self.conn.restore("main", &c.path, rusqlite::backup::NO_PROGRESS).ok().map(|_| c.name));
+                Err(StoreError::MigrationFailed { from: version, to: supported, reason: e.to_string(), restored })
+            }
+        }
+    }
+
+    fn migrate(&mut self, migrations: &[&str]) -> Result<()> {
+        let version = self.schema_version()?;
         if version >= schema::SERVICES as i64 {
             let tx = self.conn.transaction()?;
             rebuild_service_table(&tx)?;
             tx.commit()?;
         }
-        for (i, sql) in schema::MIGRATIONS.iter().enumerate().skip(version as usize) {
+        for (i, sql) in migrations.iter().enumerate().skip(version as usize) {
             let tx = self.conn.transaction()?;
             if i + 1 == schema::NO_NAMES {
                 rekey_named_invoices(&tx)?;
@@ -3131,6 +3180,35 @@ impl Store {
             params![source, key, log.last_attempt, log.last_success, log.last_modified, log.etag, log.last_error],
         )?;
         Ok(())
+    }
+
+    /// Every fetch logged, newest attempt first: (source, key, log).
+    pub fn fetch_logs(&self) -> Result<Vec<(String, String, FetchLog)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT source, key, last_attempt, last_success, last_modified, etag, last_error FROM fetch_log
+             ORDER BY COALESCE(last_attempt, last_success, 0) DESC, source, key",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, FetchLog { last_attempt: r.get(2)?, last_success: r.get(3)?, last_modified: r.get(4)?, etag: r.get(5)?, last_error: r.get(6)? }))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// A market's price history: its first and last point and the days
+    /// with a point.
+    pub fn history_days(&self, market: &MarketKey) -> Result<(Option<Timestamp>, Option<Timestamp>, i64)> {
+        Ok(self.conn.query_row(
+            "SELECT MIN(at), MAX(at), COUNT(DISTINCT at / 86400) FROM price_history WHERE market = ?1",
+            [market.id()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?)
+    }
+
+    /// The database's size in bytes (its pages; the journal aside).
+    pub fn size_bytes(&self) -> Result<i64> {
+        let pages: i64 = self.conn.pragma_query_value(None, "page_count", |r| r.get(0))?;
+        let size: i64 = self.conn.pragma_query_value(None, "page_size", |r| r.get(0))?;
+        Ok(pages * size)
     }
 
     /// Size statistics for the settings screen.
