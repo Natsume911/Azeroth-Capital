@@ -55,8 +55,9 @@ struct TradingView: View {
                             "Little local history yet: the reference is the current median, less reliable. Let the app refresh for a few days."))
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
-            // Where the usual prices come from, as the pages show their evidence: one small line.
-            if let origin = data?.historyOrigin {
+            // Where the usual prices come from, as the pages show their
+            // evidence: one small line (not at the simple level of detail).
+            if let origin = data?.historyOrigin, !model.simpleMode {
                 Label(origin, systemImage: "clock.arrow.circlepath")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     .help(origin)
@@ -158,7 +159,7 @@ struct TradingView: View {
                     // there is no range. The band in full coins is the
                     // tooltip.
                     TableColumn(L("Profitto", "Profit"), value: \.flipProfitSortKey) { f in
-                        OutcomeText(outcome: f.outcome, fallback: f.totalProfit, loss: true, scale: scale).numeric()
+                        OutcomeText(outcome: f.outcome, fallback: f.totalProfit, loss: true, scale: scale, bar: !model.simpleMode).numeric()
                     }
                     .width(min: 110, ideal: 180)
                     TableColumn(L("Resa", "Return"), value: \.roi) { f in Text(Fmt.ratio(f.roi)).numeric() }.width(60)

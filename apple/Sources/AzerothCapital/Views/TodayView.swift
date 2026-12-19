@@ -1,11 +1,17 @@
 import SwiftUI
 import CapitalCore
 
-/// The home page: the next move first (one action, why, the gold, where in
-/// the game, with the time the player has today beside it), then today's
-/// plan as one number, the stock for the reset apart, and the cycle (buy,
-/// craft, sell) built from the same lines, in plain words. Every line says
-/// what it is for. Every block links to its detail page.
+/// The home page, at the level of detail chosen at its top (or in
+/// Settings): the next move first (one action, why, the gold, where in the
+/// game, with the time the player has today beside it). Simple: then "What
+/// to do today", the plan's lines as plain cards (the advice, its cost, the
+/// profit it should bring, when it sells, how far to trust it), the data's
+/// quality in one line, and the rest of the day under one closed "More for
+/// today". Advanced: today's plan as one number with every figure of each
+/// line, the data's quality in full, the stock for the reset apart, the
+/// cycle (buy, craft, sell) built from the same lines, in plain words.
+/// Every line says what it is for and opens its "Why?". Every block links
+/// to its detail page.
 struct TodayView: View {
     @EnvironmentObject var model: AppModel
     @State private var stock: [StockAdviceInfo] = []
@@ -23,35 +29,68 @@ struct TodayView: View {
     /// own beside today's plan.
     @State private var reset: ResetStockInfo?
     @State private var resetLoaded = false
+    /// "More for today" opened (simple), the lines whose "Why?" is open (by
+    /// key; the next move's with `next:` before it), every card shown.
+    @State private var moreOpen = false
+    @State private var openWhy: Set<String> = []
+    @State private var allCards = false
 
     var body: some View {
         ScrollView {
-            // The answer first: today's plan as one number with its range,
-            // the stock for the reset under it, then the cycle that makes
-            // gold; the goal and the next event after it.
+            // The answer first: the next move, then the day's lines (cards
+            // or every figure), then the rest of the day.
             VStack(alignment: .leading, spacing: Theme.gap) {
+                header
                 if !ready { setup }
                 nextMovePanel
-                planPanel
-                if let r = reset, !r.lines.isEmpty { resetPanel(r) }
-                // What the character's own raid nights cost (RaidNightView.swift).
-                RaidNightPanel()
-                cyclePanel
-                HStack(alignment: .top, spacing: Theme.gap) {
-                    dealsPanel
-                    stockPanel
+                if model.simpleMode {
+                    simplePlanPanel
+                    moreForToday
+                } else {
+                    planPanel
+                    if let t = today { dataQualityPanel(t.data) }
+                    restOfDay
                 }
-                GoalPanel()
-                // With the stock for the reset on the page the raid's card
-                // stays off: its information is on the Overview. Until the
-                // stock is in, neither shows.
-                if resetLoaded, !showsReset, let e = events.first(where: { $0.kind == "raid" }) { eventPanel(e) }
             }
             .padding(Theme.page)
         }
         .task(id: "\(model.revision)|\(model.market.house)") { await load() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadToday() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadReset() }
+    }
+
+    /// The rest of the day: open on the advanced page, under one closed
+    /// "More for today" on the simple one.
+    @ViewBuilder
+    private var restOfDay: some View {
+        if let r = reset, !r.lines.isEmpty { resetPanel(r) }
+        // What the character's own raid nights cost (RaidNightView.swift).
+        RaidNightPanel()
+        cyclePanel
+        HStack(alignment: .top, spacing: Theme.gap) {
+            dealsPanel
+            stockPanel
+        }
+        GoalPanel()
+        // With the stock for the reset on the page the raid's card stays
+        // off: its information is on the Overview. Until the stock is in,
+        // neither shows.
+        if resetLoaded, !showsReset, let e = events.first(where: { $0.kind == "raid" }) { eventPanel(e) }
+    }
+
+    /// "More for today" (simple): one closed row; open, the rest of the
+    /// day's blocks under it.
+    private var moreForToday: some View {
+        VStack(alignment: .leading, spacing: Theme.gap) {
+            Disclosure(L("Altro per oggi", "More for today"),
+                       summary: L("scorta per il reset, serata di raid, il tuo giro, occasioni, scorte, obiettivo", "stock for the reset, raid night, your cycle, bargains, stock, goal"),
+                       isOpen: $moreOpen)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card()
+            if moreOpen { restOfDay }
+        }
     }
 
     /// The stock for the reset, on its own: the panel shows once it is in.
@@ -84,6 +123,342 @@ struct TodayView: View {
         events = await model.quietCall { try $0.upcomingEvents(market: market) } ?? []
         gold = await model.quietCall { try $0.goldToday(dayStart: dayStart) }
         loaded = true
+    }
+
+    // ---------------------------------------------------- level of detail
+
+    /// The top of the page: "Demo data" when the demo is on, the data's
+    /// quality in one line on the simple page (its panel is on the advanced
+    /// one), and the switch between the two levels of detail.
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            if model.demoMode {
+                Chip(text: L("Dati dimostrativi", "Demo data"), color: .caution)
+                    .help(L("Mercato e personaggi fittizi: Impostazioni › Generale › Modalità demo.", "A fictional market and characters: Settings › General › Demo mode."))
+            }
+            if model.simpleMode, let d = today?.data { dataQualityLine(d) }
+            Spacer(minLength: 8)
+            Text(L("Dettaglio", "Detail")).font(.caption).foregroundStyle(.secondary)
+            Picker("", selection: Binding(get: { model.simpleMode ? "simple" : "advanced" }, set: { model.setDetailMode($0) })) {
+                Text(L("Semplice", "Simple")).tag("simple")
+                Text(L("Avanzato", "Advanced")).tag("advanced")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .help(L("Quanto mostrare: le schede semplici o ogni cifra", "How much to show: the simple cards or every figure"))
+        }
+    }
+
+    /// The data's word as the page says it, and its colour.
+    static func dataWord(_ word: String) -> (text: String, color: Color) {
+        switch word {
+        case "good": return (L("Buona", "Good"), .profit)
+        case "poor": return (L("Scarsa", "Poor"), .loss)
+        default: return (L("Discreta", "Fair"), .caution)
+        }
+    }
+
+    /// A line's word of trust as the page says it, and its colour.
+    static func trustWord(_ word: String) -> (text: String, color: Color) {
+        switch word {
+        case "high": return (L("Alta", "High"), .profit)
+        case "low": return (L("Bassa", "Low"), .loss)
+        default: return (L("Media", "Medium"), .caution)
+        }
+    }
+
+    /// Where the sales a day come from, in a few words.
+    static func salesShort(_ d: DataQualityInfo) -> String {
+        switch d.salesSource {
+        case "demo": return L("vendite dimostrative", "demo sales")
+        case "region": return L("vendite: stima della regione", "sales: the region's estimate")
+        default: return L("vendite misurate \(d.daysObserved)/7 giorni", "sales measured \(d.daysObserved)/7 days")
+        }
+    }
+
+    /// How the data's word is decided, then (with the data) why and the
+    /// sources: behind the "?".
+    static func dataHelp(_ d: DataQualityInfo?) -> String {
+        var parts = [L("Buona: prezzi di questa casa di al massimo 3 ore, vendite misurate qui in almeno 5 degli ultimi 7 giorni (un giorno conta con 12 ore osservate) e il tuo personaggio letto dall'addon negli ultimi 3 giorni. Scarsa: nessun prezzo, o prezzi di più di un giorno. Discreta: il resto.",
+                       "Good: this house's prices at most 3 hours old, sales measured here on 5 of the last 7 days or more (a day counts with 12 hours observed) and your character read by the addon in the last 3 days. Poor: no prices, or prices over a day old. Fair: the rest.")]
+        if let d {
+            parts.append(d.reasons.map { $0.prefix(1).uppercased() + String($0.dropFirst()) }.joined(separator: ". ") + ".")
+            parts.append(d.sources.map { $0 + "." }.joined(separator: "\n"))
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    /// The data's quality in one line: its word, the prices' age, where the
+    /// sales come from; the rest behind its "?".
+    private func dataQualityLine(_ d: DataQualityInfo) -> some View {
+        let w = Self.dataWord(d.word)
+        let updated = d.updatedAt.map { L("aggiornati \(Fmt.age($0))", "updated \(Fmt.age($0))") } ?? L("nessun prezzo", "no prices")
+        return HStack(spacing: 6) {
+            Circle().fill(w.color).frame(width: 8, height: 8)
+            (Text(L("Dati: ", "Data: ")) + Text(w.text).fontWeight(.semibold).foregroundStyle(w.color) + Text(verbatim: " · " + updated + " · " + Self.salesShort(d)))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            HelpTip(Self.dataHelp(d), label: L("Qualità dei dati", "Data quality"))
+        }
+    }
+
+    /// The data under the plan in full (advanced): the word and why, the
+    /// market, the prices' age, the days measured, the sales a day, every
+    /// source.
+    private func dataQualityPanel(_ d: DataQualityInfo) -> some View {
+        let w = Self.dataWord(d.word)
+        let days = Fmt.int(Int(max(0, d.historyDays.isFinite ? d.historyDays : 0)))
+        var updated = L("mai", "never")
+        var updatedHelp = ""
+        if let at = d.updatedAt {
+            updated = Fmt.age(at)
+            updatedHelp = Fmt.date(at)
+        }
+        var sales = L("sconosciute", "unknown")
+        if let v = d.salesPerDay { sales = Fmt.sales(v) }
+        let salesHelp = d.salesText ?? L("Nessuna riga del piano ha vendite al giorno note qui.", "No line of the plan has known sales a day here.")
+        let daysHelp = L("Giorni degli ultimi 7 con le vendite di questa casa misurate (almeno 12 ore).", "Days of the last 7 with this house's sales measured (12 hours at least).")
+        let figures: [(label: String, value: String, help: String)] = [
+            (label: L("Mercato", "Market"), value: d.market, help: ""),
+            (label: L("Ultimo aggiornamento", "Last update"), value: updated, help: updatedHelp),
+            (label: L("Giorni osservati", "Days observed"), value: "\(d.daysObserved)/7", help: daysHelp),
+            (label: L("Prezzi salvati", "Saved prices"), value: L("\(days) giorni", "\(days) days"), help: ""),
+            (label: L("Vendite al giorno", "Sales a day"), value: sales, help: salesHelp),
+        ]
+        return Panel(title: L("Qualità dei dati", "Data quality"), help: Self.dataHelp(nil), helpLabel: L("Come si decide", "How it is decided")) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(w.text).font(.title3.weight(.semibold)).foregroundStyle(w.color)
+                    Text(d.reasons.joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                WrapRow(spacing: 12) {
+                    ForEach(Array(figures.enumerated()), id: \.offset) { _, f in
+                        (Text(f.label).foregroundStyle(.tertiary) + Text(verbatim: " " + f.value))
+                            .lineLimit(1)
+                            .help(f.help)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(d.sources, id: \.self) { source in Text(source) }
+                }
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .textSelection(.enabled)
+            }
+        }
+    }
+
+    /// What the simple cards say, behind the panel's "?".
+    static var simpleHelp: String {
+        [
+            L("Ogni scheda è una riga del piano di oggi: il consiglio, quanto oro impegna, il profitto stimato (netto, dopo il taglio della casa d'aste) e in quanto tempo si vende. «circa» vuol dire una stima iniziale, ancora senza fascia.",
+              "Each card is a line of today's plan: the advice, the gold it ties up, the estimated profit (net, after the auction house cut) and how long it takes to sell. «about» means a first estimate, with no range yet."),
+            L("Affidabilità: Alta quando la fascia è misurata sui prezzi di questa casa su almeno 30 casi, perde al massimo 1 volta su 10 e i giorni per vendere sono noti; Bassa con un segnale da controllare, una stima che qui non si può fare o una fascia che perde 3 volte su 10 o più; Media il resto (una stima iniziale, pochi casi, giorni sconosciuti).",
+              "Reliability: High when the range is measured on this house's prices on 30 cases or more, loses at most 1 time in 10 and the days to sell are known; Low with a sign to check, an estimate that cannot be made here or a range that loses 3 times in 10 or more; Medium the rest (a first estimate, few cases, days unknown)."),
+            L("Ogni cifra, la fascia e il resto: Dettaglio › Avanzato, in alto.", "Every figure, the range and the rest: Detail › Advanced, at the top."),
+        ].joined(separator: "\n\n")
+    }
+
+    /// "What to do today" (simple): the day's gain without its range, then
+    /// the plan's lines as plain cards, the best first: five, the rest
+    /// behind "Show all".
+    private var simplePlanPanel: some View {
+        Panel(title: L("Cosa fare oggi", "What to do today"), help: Self.simpleHelp, helpLabel: L("Come leggere le schede", "How to read the cards"), trailing: AnyView(
+            Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
+        )) {
+            if let t = today {
+                simplePlan(t)
+            } else if todayLoaded {
+                EmptyLine(text: ready
+                    ? L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")
+                    : L("Ancora nessun piano: segui i tre passi di «Per iniziare» qui sopra.", "No plan yet: follow the three steps of «To start» above."))
+            } else {
+                ProgressView()
+            }
+        }
+    }
+
+    private func simplePlan(_ t: TodayPlanInfo) -> some View {
+        let empty = t.lines.isEmpty
+        let missing = empty && dataMissing(t)
+        let who: String? = t.character.map { L("per \($0)", "for \($0)") }
+        let meta = [who, empty ? nil : pace(t)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let sorted = t.lines.sorted { Self.lineValue($0) > Self.lineValue($1) }
+        let shown = allCards ? sorted : Array(sorted.prefix(Self.shownRows))
+        let value = Fmt.median(t.outcome, fallback: t.outcome.mean)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 18) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if !missing {
+                        Text(L("Guadagno previsto oggi", "Expected gain today")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    Text(missing ? L("Ancora nessun piano", "No plan yet") : empty ? t.headline : Fmt.aboutAmount(value))
+                        .font(.title2.weight(.semibold)).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !meta.isEmpty {
+                        Text(meta).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                goldTodayFigure
+            }
+            if empty {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(emptyPlanText(t)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if (model.dashboard?.quoteCount ?? 0) == 0 {
+                        Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, l in
+                        planCard(l, updated: t.data.updatedAt)
+                    }
+                    if sorted.count > Self.shownRows {
+                        Button(allCards ? L("Mostra meno", "Show fewer") : L("Mostra tutte (\(sorted.count))", "Show all (\(sorted.count))")) {
+                            withAnimation(.easeOut(duration: 0.15)) { allCards.toggle() }
+                        }
+                        .buttonStyle(GoldLink())
+                        .font(.callout)
+                    }
+                }
+            }
+            if let c = t.concentration {
+                Label(c, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.caution)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// What a line adds without a range, said to be a first estimate when
+    /// it is one: `+87s`, `circa +9g` / `about +9g`.
+    static func profitWords(_ l: PlanLineInfo) -> String {
+        if Fmt.hasBand(l.outcome), let mid = l.outcome.p50 { return Fmt.compactCoins(mid, signed: true) }
+        let mean = Fmt.compactCoins(l.outcome.mean, signed: true)
+        return L("circa \(mean)", "about \(mean)")
+    }
+
+    /// One answer of a card: its label small, its value under it.
+    private func answer<V: View>(_ label: String, minWidth: CGFloat, help: String = "", @ViewBuilder value: () -> V) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.caption).foregroundStyle(.tertiary)
+            value().font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(minWidth: minWidth, maxWidth: .infinity, alignment: .topLeading)
+        .help(help)
+    }
+
+    /// A card of the simple page: the item (a click opens its page), the
+    /// four answers (advice, cost, estimated profit, selling time), how far
+    /// to trust it and how fresh the data are; a line to check with its
+    /// reasons; the explanation behind "Why?".
+    private func planCard(_ l: PlanLineInfo, updated: Int64?) -> some View {
+        let trust = Self.trustWord(l.reliability)
+        let cost = l.gold > 0 ? Fmt.coins(l.gold)
+            : l.kind == "sell" ? L("niente: la merce è già tua", "nothing: the goods are yours") : L("niente: i materiali li hai già", "nothing: you have the materials")
+        let when = l.sellWhen.isEmpty ? L("Sconosciuto", "Unknown") : l.sellWhen.prefix(1).uppercased() + String(l.sellWhen.dropFirst())
+        let value = Self.lineValue(l)
+        var tags: [RowTag] = [Self.purposeOf(l.kind)]
+        if !l.doubt.isEmpty { tags.append(RowTag(text: L("da controllare", "to check"), color: .caution)) }
+        let fresh = updated.map { L(" · dati aggiornati \(Fmt.age($0))", " · data updated \(Fmt.age($0))") } ?? ""
+        let over: String = l.kind == "sell" ? L(" sul mercante", " over a merchant") : ""
+        let profit: Text = Text(verbatim: Self.profitWords(l)).foregroundStyle(Color.signed(value)) + Text(verbatim: over).font(.caption).foregroundStyle(.secondary)
+        let trustLine: Text = Text(L("Affidabilità: ", "Reliability: ")) + Text(trust.text).fontWeight(.semibold).foregroundStyle(trust.color) + Text(verbatim: " — " + l.reliabilityText + fresh)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
+                Button { open(l) } label: {
+                    Text(verbatim: l.name).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.tail)
+                }
+                .buttonStyle(.plain)
+                .disabled(l.itemId == 0)
+                RowTags(tags: tags)
+                Spacer(minLength: 8)
+                whyButton(l.key)
+            }
+            HStack(alignment: .top, spacing: 16) {
+                answer(L("Consiglio", "Advice"), minWidth: 200) { Text(l.advice) }
+                    .layoutPriority(1)
+                answer(L("Costo", "Cost"), minWidth: 110) { Text(cost) }
+                answer(L("Profitto stimato", "Estimated profit"), minWidth: 110,
+                       help: l.kind == "sell" ? L("Quello che la vendita aggiunge al prezzo del mercante.", "What the sale adds over a merchant's price.") : "") {
+                    profit
+                }
+                answer(L("Tempo di vendita", "Selling time"), minWidth: 110, help: l.sellText ?? "") { Text(when) }
+            }
+            trustLine
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let d = l.doubtText {
+                Label(L("Da controllare in gioco: \(d).", "To check in game: \(d)."), systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(Color.caution)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if openWhy.contains(l.key) { whyPanel(l) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(l.doubt.isEmpty ? Color.hairline : Color.caution.opacity(0.45), lineWidth: 1))
+    }
+
+    /// The "Why?" of a line, a card or the next move (`key`), which opens
+    /// its explanation in place.
+    private func whyButton(_ key: String) -> some View {
+        let isOpen = openWhy.contains(key)
+        return Button(isOpen ? L("Chiudi", "Close") : L("Perché?", "Why?")) {
+            withAnimation(.easeOut(duration: 0.15)) {
+                if isOpen {
+                    openWhy.remove(key)
+                } else {
+                    openWhy.insert(key)
+                }
+            }
+        }
+        .buttonStyle(GoldLink())
+        .font(.caption)
+        .accessibilityValue(isOpen ? L("aperto", "open") : L("chiuso", "closed"))
+    }
+
+    /// The panel behind a line's "Why?" (both levels): why it is advised,
+    /// what it can earn, how reliable the estimate is, how fresh the data
+    /// are, in the engine's sentences, two by two.
+    private func whyPanel(_ l: PlanLineInfo) -> some View {
+        let x = l.explain
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 18) {
+                whyPart(L("Perché te la consiglio?", "Why do you advise it?"), x.why)
+                whyPart(L("Quanto posso guadagnare?", "How much can I earn?"), x.earn)
+            }
+            HStack(alignment: .top, spacing: 18) {
+                whyPart(L("Quanto è affidabile la stima?", "How reliable is the estimate?"), x.reliable)
+                whyPart(L("Quanto sono freschi i dati?", "How fresh are the data?"), x.fresh)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
+        .textSelection(.enabled)
+    }
+
+    private func whyPart(_ title: String, _ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold))
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     // -------------------------------------------------------------- setup
@@ -281,9 +656,11 @@ struct TodayView: View {
                                         Task { if await model.call({ try $0.setItemExcluded(itemId: l.itemId, excluded: true) }) != nil { await loadToday() } }
                                     }
                                 }
+                                whyButton("next:" + l.key)
                             }
                             .controlSize(.small)
                             .padding(.top, 2)
+                            if openWhy.contains("next:" + l.key) { whyPanel(l) }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -657,12 +1034,27 @@ struct TodayView: View {
             .buttonStyle(.plain)
             .disabled(l.itemId == 0)
             .help(tip)
-            HStack(spacing: 12) {
+            WrapRow(spacing: 12) {
                 ForEach(Array(Self.lineFigures(l).enumerated()), id: \.offset) { _, f in
                     (Text(f.label).foregroundStyle(.tertiary) + Text(verbatim: " " + f.value))
                         .lineLimit(1)
                         .help(f.help)
                 }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.leading, 26)
+            // The figures an experienced player asks for, and the "Why?".
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                WrapRow(spacing: 12) {
+                    ForEach(Array(Self.advancedFigures(l).enumerated()), id: \.offset) { _, f in
+                        (Text(f.label).foregroundStyle(.tertiary) + Text(verbatim: " ") + Text(verbatim: f.value).foregroundStyle(f.color ?? Color.secondary))
+                            .lineLimit(1)
+                            .help(f.help)
+                    }
+                }
+                Spacer(minLength: 8)
+                whyButton(l.key)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -674,7 +1066,53 @@ struct TodayView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 26)
             }
+            if openWhy.contains(l.key) {
+                whyPanel(l).padding(.leading, 26).padding(.vertical, 4)
+            }
         }
+    }
+
+    /// The figures an experienced player asks for, when the engine has
+    /// them: how far to trust the line, its range, the return on the gold
+    /// tied up, the sales a day and the units on sale here, the chance a
+    /// day's listing sells it out. Unknown is said so, why on hover; never
+    /// a figure made up.
+    static func advancedFigures(_ l: PlanLineInfo) -> [(label: String, value: String, help: String, color: Color?)] {
+        let unknown = L("sconosciuto", "unknown")
+        let band = Fmt.hasBand(l.outcome)
+        let trust = trustWord(l.reliability)
+        var roi = L("n.d.", "n/a")
+        if let r = l.roi, r.isFinite {
+            // A first estimate: to the nearest ten, said to be one.
+            roi = band ? Fmt.ratio(r) : "~" + Fmt.int(Int((r * 10).rounded()) * 10) + "%"
+        }
+        var range = L("senza fascia", "no range")
+        if band, let lo = l.outcome.p10, let hi = l.outcome.p90 {
+            range = Fmt.rangeCoins(lo, signed: true) + " – " + Fmt.rangeCoins(hi, signed: true)
+        }
+        var sells = unknown
+        if let p = l.sell24h, p.isFinite {
+            let n = Int((p * 10).rounded())
+            sells = L("\(n) su 10", "\(n) in 10")
+        }
+        var sold = unknown
+        if let v = l.soldPerDay { sold = Fmt.sales(v) }
+        var onSale = unknown
+        if let n = l.onSale { onSale = Fmt.int(n) }
+        let trustColor: Color? = trust.color
+        let rangeHelp = band ? L("Otto casi su dieci cadono qui (P10–P90).", "Eight cases in ten fall here (P10–P90).") : l.evidenceText
+        let roiHelp = l.roiWhy ?? L("Profitto stimato sull'oro impegnato.", "Estimated profit over the gold tied up.")
+        let soldHelp = l.soldPerDayWhy ?? L("Unità vendute al giorno in questa casa.", "Units sold a day at this house.")
+        let onSaleHelp = l.onSaleWhy ?? L("Unità in vendita adesso in questa casa.", "Units on sale now at this house.")
+        let sellsHelp = l.sell24hWhy ?? L("Quante volte su 10 un'asta di 24 ore le vende tutte.", "How many times in 10 a 24-hour listing sells them all.")
+        return [
+            (label: L("Affidabilità", "Reliability"), value: trust.text, help: l.reliabilityText, color: trustColor),
+            (label: L("Fascia", "Range"), value: range, help: rangeHelp, color: nil),
+            (label: L("Resa", "ROI"), value: roi, help: roiHelp, color: nil),
+            (label: L("Vendite/g", "Sales/day"), value: sold, help: soldHelp, color: nil),
+            (label: L("In vendita", "On sale"), value: onSale, help: onSaleHelp, color: nil),
+            (label: L("Vende in 24 h", "Sells in 24 h"), value: sells, help: sellsHelp, color: nil),
+        ]
     }
 
     /// What the plan left out and why, closed until asked for.
@@ -699,6 +1137,8 @@ struct TodayView: View {
               "Today's expected gain, net: after the auction house cut and the deposits of listings that expire. Crafts, ready cooldowns, bargains, trades between houses and sales from stock together; a sale from stock counts what it adds over a merchant's price. The stock for the reset is apart and not added."),
             L("Sotto ogni riga, per ogni tipo allo stesso modo: il capitale che impegna, i minuti (misurati sulle tue sessioni; prima, una stima con ~; o perché non ci sono: il viaggio, il mercante), in quanti giorni rientra l'oro (le stesse regole delle tue scorte), quante volte su 10 perde e su che cosa si basa; e, se l'hai già fatta, com'è andata l'ultima volta. Quando stringe il tempo misurato, ciò che non ha minuti resta fuori.",
               "Under each line, the same way for every kind: the gold it ties up, the minutes (measured on your sessions; before that, an estimate marked ~; or why there are none: the trip, the merchant), in how many days the gold is back (the same rule as your stock), how many times in 10 it loses and what it rests on; and, if you did it before, how it went last time. When measured time is short, what has no minutes is left out."),
+            L("Sulla seconda riga: l'affidabilità, la fascia, la resa sull'oro impegnato, le vendite al giorno e le unità in vendita in questa casa, quante volte su 10 un'asta di 24 ore le vende tutte; «sconosciuto» quando i dati non lo dicono (il perché passandoci sopra). «Perché?» apre la spiegazione.",
+              "On the second row: the reliability, the range, the return on the gold tied up, the sales a day and the units on sale at this house, how many times in 10 a 24-hour listing sells them all; «unknown» when the data do not say it (why on hover). «Why?» opens the explanation."),
         ]
         guard let t = info else { return parts[0] }
         if Fmt.hasBand(t.outcome) {
@@ -904,7 +1344,7 @@ struct TodayView: View {
                 }
                 RowTags(tags: tags)
                 Spacer(minLength: 8)
-                OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: true, scale: scale, tip: tip)
+                OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: true, scale: scale, tip: tip, bar: !model.simpleMode)
                     .font(.callout)
             }
             .contentShape(Rectangle())
@@ -1018,7 +1458,7 @@ struct TodayView: View {
                 Text(verbatim: "\(Fmt.int(quantity))× \(name)").font(.callout.weight(.medium)).lineLimit(1)
                 RowTags(tags: [Fmt.purpose("deal")])
                 Spacer(minLength: 8)
-                OutcomeText(outcome: outcome, fallback: profit, loss: true, scale: scale, tip: tip).font(.callout)
+                OutcomeText(outcome: outcome, fallback: profit, loss: true, scale: scale, tip: tip, bar: !model.simpleMode).font(.callout)
             }
             .contentShape(Rectangle())
         }
@@ -1072,6 +1512,50 @@ struct TodayView: View {
                 }
                 if let m = DashboardView.measured(e) { Text(m).font(.caption).foregroundStyle(.secondary) }
             }
+        }
+    }
+}
+
+/// Views side by side, wrapping onto the next line when the row is full:
+/// the figures under a line of the plan, which outgrow a narrow window.
+private struct WrapRow: Layout {
+    var spacing: CGFloat = 12
+    var lineSpacing: CGFloat = 2
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let limit = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var line: CGFloat = 0
+        var widest: CGFloat = 0
+        for v in subviews {
+            let size = v.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > limit {
+                y += line + lineSpacing
+                x = 0
+                line = 0
+            }
+            x += size.width + spacing
+            line = max(line, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: limit.isFinite ? limit : widest, height: y + line)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var line: CGFloat = 0
+        for v in subviews {
+            let size = v.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                y += line + lineSpacing
+                x = bounds.minX
+                line = 0
+            }
+            v.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            line = max(line, size.height)
         }
     }
 }

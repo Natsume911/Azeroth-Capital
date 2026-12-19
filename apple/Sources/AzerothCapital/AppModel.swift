@@ -190,6 +190,19 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The level of detail every page reads: simple (the default, for new
+    /// and existing installs: Today as plain cards, no ranges in the lists)
+    /// or advanced (every figure). Set in Settings or at the top of Today.
+    var simpleMode: Bool {
+        settings?.detailMode != "advanced"
+    }
+
+    /// `simple` or `advanced`, written as any other setting.
+    func setDetailMode(_ mode: String) {
+        guard mode == "simple" || mode == "advanced" else { return }
+        updateSettings { $0.detailMode = mode }
+    }
+
     /// Writes queued one after the other: an earlier write never lands
     /// after a later one.
     private var settingsWrite: Task<Void, Never>?

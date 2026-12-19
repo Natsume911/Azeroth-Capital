@@ -179,6 +179,8 @@ struct OutcomeText: View {
     var tinted = true
     var scale: RangeScale? = nil
     var tip: String? = nil
+    /// The range bar beside the figure (off at the simple level of detail).
+    var bar = true
 
     var body: some View {
         let value = Fmt.median(outcome, fallback: fallback)
@@ -192,7 +194,9 @@ struct OutcomeText: View {
                 .foregroundStyle(tinted ? Color.signed(value) : Color.primary)
                 .lineLimit(1)
                 .fixedSize()
-            RangeBar(outcome: outcome, scale: scale ?? RangeScale([outcome]), tinted: tinted)
+            if bar {
+                RangeBar(outcome: outcome, scale: scale ?? RangeScale([outcome]), tinted: tinted)
+            }
         }
         .help(tipText)
         .accessibilityElement(children: .ignore)

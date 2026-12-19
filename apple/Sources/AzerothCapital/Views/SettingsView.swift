@@ -274,6 +274,19 @@ struct SettingsView: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                // How much the pages show; also switched at the top of Today.
+                SettingRow(L("Livello di dettaglio", "Level of detail"),
+                           help: L("Semplice: Oggi mostra schede in parole semplici (consiglio, costo, profitto stimato, tempo di vendita, affidabilità) e il resto sotto «Altro per oggi»; niente fasce nelle liste. Avanzato: ogni cifra (fascia, resa, vendite al giorno, unità in vendita, probabilità di vendere in 24 ore, prove). Si cambia anche in cima a Oggi.",
+                                   "Simple: Today shows cards in plain words (advice, cost, estimated profit, selling time, reliability) and the rest under «More for today»; no ranges in the lists. Advanced: every figure (range, return, sales a day, units on sale, chance of selling within 24 hours, evidence). Also switched at the top of Today."),
+                           helper: model.simpleMode ? L("Schede chiare per iniziare.", "Plain cards to start with.") : L("Ogni cifra, per chi conosce il mercato.", "Every figure, for those who know the market.")) {
+                    Picker("", selection: Binding(get: { model.simpleMode ? "simple" : "advanced" }, set: { model.setDetailMode($0) })) {
+                        Text(L("Semplice", "Simple")).tag("simple")
+                        Text(L("Avanzato", "Advanced")).tag("advanced")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
             }
         }
         SettingsGroup("App") {
