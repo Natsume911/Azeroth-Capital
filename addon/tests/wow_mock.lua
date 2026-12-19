@@ -760,6 +760,8 @@ function M.installBlizzardFrames()
 		f.Duration.Dropdown = { generated = 0 }
 		function f.Duration.Dropdown:GenerateMenu() self.generated = self.generated + 1 end
 		f.qty, f.updates = 1, 0
+		f.QuantityInput = { frame = f }
+		function f.QuantityInput:SetQuantity(n) self.frame.qty = n end
 		function f:GetItem() return self.location end
 		function f:GetQuantity() return self.qty end
 		function f:GetDuration() return self.Duration.index end

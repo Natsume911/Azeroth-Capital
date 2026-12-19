@@ -351,5 +351,38 @@ do
 	ns.SetLanguage(savedLang)
 end
 
+-- A market reset: the rule and its line (Anomaly.lua, the engine's
+-- anomaly.rs).
+do
+	local A = ns.Anomaly
+	local savedLang = ns.Language()
+	for i, c in ipairs(Parity.reset) do
+		local r = A.Rule(c)
+		if not c.state then
+			check(r == nil, string.format("reset %d: %s, not nothing", i, r and r.state or "nil"))
+		else
+			check(r ~= nil, string.format("reset %d: nothing, not %s", i, c.state))
+			if r then
+				check(r.state == c.state and r.wall == c.wall and r.units == c.units and r.since == c.from and r.cap == c.cap and near(r.perDay, c.per_day),
+					string.format("reset %d: %s %s %s %s %s %s", i, r.state, r.wall, r.units, r.since, r.cap, r.perDay))
+				for _, lang in ipairs({ "it", "en" }) do
+					ns.SetLanguage(lang)
+					local text = A.Text(r)
+					check(text == c[lang], string.format("reset %d (%s): %q, not %q", i, lang, text, c[lang]))
+				end
+			end
+		end
+	end
+	check(#Parity.reset >= 20, "reset cases")
+	for i, c in ipairs(Parity.reset_own) do
+		for _, lang in ipairs({ "it", "en" }) do
+			ns.SetLanguage(lang)
+			local text = A.OwnSalesText(c.units, c.net)
+			check(text == c[lang], string.format("reset_own %d (%s): %q, not %q", i, lang, text, c[lang]))
+		end
+	end
+	ns.SetLanguage(savedLang)
+end
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

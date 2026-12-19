@@ -36,6 +36,7 @@ Vendor.lua
 HotfixData.lua
 History.lua
 Guard.lua
+Anomaly.lua
 Crafting.lua
 Leveling.lua
 Trainer.lua

@@ -9,7 +9,9 @@
 -- In the game's own sell window it is one line under the Post button
 -- ("prezzo giusto · rende 3g 20s", the bait warning, "attento: sotto il
 -- tuo costo"), its reasons on hover; NativeAuction.lua writes the price it
--- works out (G.SellPrice) when an item goes in. Beside Auctionator's sale
+-- works out (G.SellPrice) when an item goes in; under a market reset
+-- (Anomaly.lua) the usual price's ceiling and why, or, once the new level
+-- sells, just under it for a capped quantity. Beside Auctionator's sale
 -- box it is a small box. It never posts, buys or cancels anything: the
 -- post button stays the game's own. It needs nothing from the desktop app;
 -- with the app's data it also knows the sales per day and your floor.
@@ -124,6 +126,8 @@ end
 --   a.sold     units sold a day, when known
 --   a.floor    the lowest price that still covers your cost
 --   a.duration the length rule's answer (G.Duration), when known
+--   a.reset    the item's market reset (Anomaly.lua), when there is one,
+--              and a.held the price the guard writes for it
 -- Returns { level = "bad" | "warn" | "ok" | "none", lines, suggest, net }.
 function G.Assess(a)
 	local price = tonumber(a.price)
@@ -148,6 +152,18 @@ function G.Assess(a)
 	end
 
 	local low = real ~= nil and price < real * (1 - gap)
+	-- A market reset (Anomaly.lua): while nobody buys at the new level, a
+	-- price far under the wall is the point, not a mistake; the line says
+	-- why. While it sells, how much and how many at a time.
+	local reset = a.reset
+	if reset then
+		local text, level = ns.Anomaly.GuardLine(reset, a.held, a.qty)
+		add(level, text)
+		if reset.state ~= "selling" then
+			low = false
+			if a.held and price > a.held then out.suggest = a.held end
+		end
+	end
 	if low then
 		local loss = math.floor((1 - price / real) * 100 + 0.5)
 		if book and book.headUnits > 0 then
@@ -710,10 +726,16 @@ function G.SellPrice(itemID, qty, link)
 	local price = ask
 	if ask and (source == "live" or source == "scan") then price = ask - 1 end
 	if not price and band then price = band.normal end
+	-- A market reset (Anomaly.lua) that sells at its new level: just under
+	-- the wall, for no more units than a quarter of a day's sales at it.
+	-- Asked only, the usual price's ceiling stays (the line says why).
+	local reset = G.ResetHere(itemID)
+	local selling = reset and reset.state == "selling"
+	if selling then price = reset.wall - 1 end
 	if not price or price <= 0 then return nil end
 	local under
 	if band then
-		if price > band.max then price = band.max end
+		if price > band.max and not selling then price = band.max end
 		if price < band.min then price, under = band.min, true end
 	end
 	if C_AuctionHouse and type(C_AuctionHouse.SupportsCopperValues) == "function" then
@@ -724,7 +746,19 @@ function G.SellPrice(itemID, qty, link)
 		end
 	end
 	local duration = Q and Q.AdvisedDuration and Q.AdvisedDuration(itemID, qty, price)
-	return { price = price, duration = duration, under = under, floor = band and band.min or nil, plan = band and band.plan or nil }
+	return { price = price, duration = duration, under = under, floor = band and band.min or nil, plan = band and band.plan or nil,
+		reset = reset or nil, qty = selling and reset.cap or nil }
+end
+
+-- The market reset of an item at the house the player is at
+-- (Anomaly.lua), on the search the sell window just made when there is
+-- one (the player's own units left out), else on the last scan.
+function G.ResetHere(itemID)
+	local A = ns.Anomaly
+	if not (A and A.At and itemID) then return nil end
+	local live = G.live[itemID]
+	local book = live and ns.Now() - live.at <= LIVE and { levels = live.levels, total = live.total } or nil
+	return A.At(itemID, nil, book)
 end
 
 -- The advice for posting `qty` of an item at `price` each, from everything
@@ -751,10 +785,15 @@ function G.Evaluate(itemID, price, qty, o)
 		even = ns.BreakEven(itemID)
 		floor = even
 	end
+	-- A market reset: the price the guard writes for it (the usual price's
+	-- ceiling while asked only).
+	local reset = not variant and G.ResetHere(itemID) or nil
+	local written = reset and G.SellPrice(itemID, qty, o.link)
 	local a = G.Assess({
 		price = price, qty = qty, book = book, mv = not variant and not book and value or nil,
 		vendor = G.VendorPrice(itemID), cut = G.Cut(), deposit = o.deposit, hours = HOURS[tonumber(o.duration) or 3],
 		sold = sold, floor = floor, duration = not variant and G.Duration(itemID, qty, price, book) or nil,
+		reset = reset, held = written and written.price or nil,
 	})
 	if a then
 		a.source, a.item = source or "none", itemID

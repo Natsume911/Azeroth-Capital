@@ -408,6 +408,11 @@ local function work()
 	end
 	db.scan = scan
 	if H and change then ns.Safe(H.Commit, change) end
+	-- The walls of a market reset (Anomaly.lua), on the record just written.
+	if ns.Anomaly then
+		coroutine.yield()
+		part(ns.Anomaly.OnScan, scan, previous, pause)
+	end
 	-- The merchant's prices after the record, in the next frame.
 	coroutine.yield()
 	if ns.Vendor then ns.Safe(ns.Vendor.EndScan, scan.at) end

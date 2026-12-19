@@ -13,7 +13,9 @@
 --          any window).
 --   Sell   an item put in the game's sell window gets the seller's guard's
 --          price and the length the duration advice picks, with one line
---          under the Post button saying why (Guard.lua). The game's Post
+--          under the Post button saying why (Guard.lua); under a market
+--          reset that sells (Anomaly.lua), a quantity no larger than a
+--          quarter of a day's sales at the new price. The game's Post
 --          button posts.
 --   Bags   while the house is open, the bag slots holding the five items
 --          worth the most gold of what the plan or the stock for the reset
@@ -512,6 +514,18 @@ function A.WritePrice(frame, s, itemID, withDuration)
 		-- again; it opens nothing.)
 		local menu = frame.Duration.Dropdown
 		if type(menu) == "table" and type(menu.GenerateMenu) == "function" then pcall(menu.GenerateMenu, menu) end
+	end
+	-- A market reset that sells at its new level (Anomaly.lua): no more
+	-- units than a quarter of a day's sales at it, written with the first
+	-- price only. A smaller number stays, and so does one changed after.
+	local input = frame.QuantityInput
+	local qty = tonumber(s.qty)
+	if withDuration and qty and qty >= 1 and type(input) == "table" and type(input.SetQuantity) == "function" then
+		local current = tonumber(call(frame, "GetQuantity"))
+		if current and current > qty then
+			pcall(input.SetQuantity, input, qty)
+			call(frame, "OnQuantityChanged")
+		end
 	end
 	call(frame, "UpdatePostState")
 	written[frame] = { item = itemID, price = s.price }
