@@ -1950,8 +1950,9 @@ export interface TodayPlanInfo {
   risk_chosen: boolean;
   risk_note: string | null;
   time_choice: string;
-  /** The minutes the time choice gives, once measured. */
+  /** The minutes the time choice gives: measured on the player's sessions when `time_measured`, else the choice's stated minutes. */
   time_limit: number | null;
+  time_measured: boolean;
   /** "Half of today's gain rests on the price of X", when one line weighs that much. */
   concentration: string | null;
   /** `share` or `liquidity`: how many crafts a batch has. */

@@ -586,17 +586,18 @@ struct SettingsView: View {
                  "On the saved prices the prudent plan has not lost less on the worst days yet: until it does, the plan weighs the mean.")
     }
 
-    /// The minutes the time choice gives once the addon has measured the
-    /// sessions (`TodayPlanInfo.time_limit`), named by the choice they were
-    /// worked out for; nothing while the plan loads.
+    /// The minutes the time choice gives (`TodayPlanInfo.time_limit`):
+    /// measured on the sessions, else the choice's stated minutes, said an
+    /// estimate; named by the choice they were worked out for; nothing
+    /// while the plan loads.
     private var timeHelper: String? {
         guard todayPlanLoaded else { return nil }
-        guard let t = todayPlan, let minutes = t.timeLimit, minutes.isFinite, minutes >= 0, minutes < 100_000 else {
-            return L("Non ancora misurato: il piano non conta i minuti.", "Not measured yet: the plan does not count minutes.")
-        }
+        guard let t = todayPlan, let minutes = t.timeLimit, minutes.isFinite, minutes >= 0, minutes < 100_000 else { return nil }
         let n = Int(minutes.rounded())
         let choice = Self.timeChoiceName(t.timeChoice)
-        return L("\(choice): circa \(n) minuti, misurati.", "\(choice): about \(n) minutes, measured.")
+        return t.timeMeasured
+            ? L("\(choice): circa \(n) minuti, misurati.", "\(choice): about \(n) minutes, measured.")
+            : L("\(choice): circa \(n) minuti, una stima finché l'addon non misura le tue sessioni.", "\(choice): about \(n) minutes, an estimate until the addon measures your sessions.")
     }
 
     static func timeChoiceName(_ choice: String) -> String {

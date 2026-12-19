@@ -319,11 +319,11 @@ struct TodayView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                if let minutes = today?.timeLimit {
-                    Text(L("Circa \(Fmt.int(Int(minutes.rounded()))) minuti, misurati sulle tue sessioni.", "About \(Fmt.int(Int(minutes.rounded()))) minutes, measured on your sessions."))
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text(L("Conta da quando l'addon ha misurato una settimana di gioco.", "It counts once the addon has measured a week of play."))
+                if let t = today, let minutes = t.timeLimit, minutes.isFinite {
+                    let n = Fmt.int(Int(minutes.rounded()))
+                    Text(t.timeMeasured
+                        ? L("Circa \(n) minuti, misurati sulle tue sessioni.", "About \(n) minutes, measured on your sessions.")
+                        : L("Circa \(n) minuti: una stima, finché l'addon non ha misurato una settimana di gioco.", "About \(n) minutes: an estimate until the addon has measured a week of play."))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -598,7 +598,8 @@ struct TodayView: View {
     /// rest on; a cooldown's worth a day. One number each, with its label;
     /// the sentence behind each on hover.
     static func lineFigures(_ l: PlanLineInfo) -> [(label: String, value: String, help: String)] {
-        let minutes = l.minutes.flatMap { $0.isFinite ? Fmt.int(Int(max(1, $0.rounded()))) : nil } ?? L("non misurati", "not measured")
+        // The addon's minutes until the player's are measured: "~", the words on hover.
+        let minutes = l.minutes.flatMap { $0.isFinite ? (l.minutesWhy == nil ? "" : "~") + Fmt.int(Int(max(1, $0.rounded()))) : nil } ?? L("non misurati", "not measured")
         var out: [(label: String, value: String, help: String)] = [
             (L("Capitale", "Capital"), Fmt.coins(l.gold), l.kind == "sell" ? L("Merce già tua: nessun oro da spendere.", "Goods already yours: no gold to spend.") : ""),
             (L("Minuti", "Minutes"), minutes, l.minutesWhy ?? ""),

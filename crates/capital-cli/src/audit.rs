@@ -295,7 +295,8 @@ mod tests {
         if std::env::var("UPDATE_ADVICE").is_ok() {
             std::fs::write(&path, &text).unwrap();
         }
-        let expected = std::fs::read_to_string(&path).unwrap_or_default();
+        // A checkout that writes Windows line endings changes nothing.
+        let expected = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
         assert!(
             text == expected,
             "the advice on the frozen houses moved: read the difference, then write the record again with UPDATE_ADVICE=1 cargo test -p capital-cli frozen\n--- now\n{text}\n--- recorded\n{expected}"

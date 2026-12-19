@@ -387,7 +387,11 @@ function lossWords(o: OutcomeInfo): string {
  * behind each on hover.
  */
 function lineFigures(l: PlanLineInfo): { label: string; value: string; title?: string }[] {
-  const minutes = l.minutes !== null && Number.isFinite(l.minutes) ? Fmt.int(Math.max(1, Math.round(l.minutes))) : L("non misurati", "not measured");
+  // The addon's minutes until the player's are measured: "~", the words on hover.
+  const minutes =
+    l.minutes !== null && Number.isFinite(l.minutes)
+      ? `${l.minutes_why !== null ? "~" : ""}${Fmt.int(Math.max(1, Math.round(l.minutes)))}`
+      : L("non misurati", "not measured");
   const out: { label: string; value: string; title?: string }[] = [
     { label: L("Capitale", "Capital"), value: Fmt.coins(l.gold), title: l.kind === "sell" ? L("Merce già tua: nessun oro da spendere.", "Goods already yours: no gold to spend.") : undefined },
     { label: L("Minuti", "Minutes"), value: minutes, title: l.minutes_why ?? undefined },
@@ -657,7 +661,7 @@ function setupMove(app: NonNullable<ReturnType<typeof useStore>["app"]>, quotes:
 function TimeChoice(p: { plan: TodayPlanInfo | null }) {
   const settings = store.settings();
   if (!settings) return null;
-  const measured = p.plan?.time_limit !== null && p.plan?.time_limit !== undefined;
+  const limit = p.plan?.time_limit ?? null;
   return (
     <div class="dx-time">
       <div class="caption dx-figure-label">{L("Quanto tempo hai oggi?", "How much time do you have today?")}</div>
@@ -674,9 +678,14 @@ function TimeChoice(p: { plan: TodayPlanInfo | null }) {
         }}
       />
       <div class="caption">
-        {measured
-          ? L(`Circa ${Fmt.int(Math.round(p.plan!.time_limit!))} minuti, misurati sulle tue sessioni.`, `About ${Fmt.int(Math.round(p.plan!.time_limit!))} minutes, measured on your sessions.`)
-          : L("Conta da quando l'addon ha misurato una settimana di gioco.", "It counts once the addon has measured a week of play.")}
+        {limit === null
+          ? null
+          : p.plan!.time_measured
+            ? L(`Circa ${Fmt.int(Math.round(limit))} minuti, misurati sulle tue sessioni.`, `About ${Fmt.int(Math.round(limit))} minutes, measured on your sessions.`)
+            : L(
+                `Circa ${Fmt.int(Math.round(limit))} minuti: una stima, finché l'addon non ha misurato una settimana di gioco.`,
+                `About ${Fmt.int(Math.round(limit))} minutes: an estimate until the addon has measured a week of play.`,
+              )}
       </div>
     </div>
   );

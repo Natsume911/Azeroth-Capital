@@ -78,9 +78,10 @@ pub struct TodayLine {
     /// The gold it ties up: the materials to buy, the purchase (none for a
     /// sale from stock).
     pub gold: Copper,
-    /// Minutes, when the player's times are measured for what the line
-    /// does; else why they are not (`minutes_why`: not measured yet, the
-    /// trip to a merchant or to another house, the disenchanting).
+    /// Minutes: the player's measured times for what the line does, else
+    /// the addon's own, said an estimate in `minutes_why`; none, and why,
+    /// for what is not timed (the trip to a merchant or to another house,
+    /// the disenchanting).
     pub minutes: Option<f64>,
     #[serde(default)]
     pub minutes_why: Option<String>,
@@ -176,6 +177,8 @@ pub struct TodayPlan {
     pub evidence_text: String,
     /// Gold an hour of play, when the minutes of every line are measured.
     pub per_hour: Option<Copper>,
+    /// The plan's minutes: measured when `minutes_measured`, else the
+    /// addon's estimate.
     pub minutes: Option<f64>,
     pub minutes_measured: bool,
     /// Purchases, crafts and auctions the plan takes (shown instead of
@@ -222,7 +225,12 @@ pub struct TodayPlan {
     pub risk_chosen: bool,
     pub risk_note: Option<String>,
     pub time_choice: String,
+    /// The minutes the plan fits in: the player's measured sessions (the
+    /// time choice's quarter, middle or three quarters), else the choice's
+    /// stated minutes ([`DECLARED_MINUTES`]: `time_measured` false).
     pub time_limit: Option<f64>,
+    #[serde(default)]
+    pub time_measured: bool,
     /// "Half of today's gain rests on the price of X", when one line
     /// weighs that much.
     pub concentration: Option<String>,
@@ -239,6 +247,15 @@ pub struct ActionMinutes {
     pub at_house: f64,
     pub craft: f64,
 }
+
+/// The minutes of an action until the player's own are measured: the
+/// addon's hand-measured ones ([`ACTION_MINUTES`]: a purchase 1.5, a post
+/// 1, so 1.25 an action at the house; a craft's cast 0.05).
+pub const HAND_MINUTES: ActionMinutes = ActionMinutes { at_house: 1.25, craft: 0.05 };
+
+/// The minutes each time choice gives until the player's sessions are
+/// measured: little time, the usual, plenty. A stated estimate, said so.
+pub const DECLARED_MINUTES: [(&str, f64); 3] = [("short", 20.0), ("usual", 45.0), ("long", 90.0)];
 
 /// How a line's days to cash are read ([`cash_of`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -310,9 +327,6 @@ impl Engine {
         Ok(Some(ActionMinutes { at_house: house_secs as f64 / 60.0 / f64::from(house_n), craft: craft_secs as f64 / 60.0 / f64::from(craft_n) }))
     }
 
-    /// The minutes of play the time choice gives: the quarter, middle or
-    /// three quarters of the player's sessions, over seven days of play at
-    /// least. `None`: not measured.
     /// "Skip for today" on the next move: the line with `key` is not the
     /// next move again today (UTC day); the one after it takes its place.
     pub fn skip_move(&self, key: &str, now: Timestamp) -> Result<()> {
@@ -337,6 +351,9 @@ impl Engine {
         self.save_settings(&s)
     }
 
+    /// The minutes of play the time choice gives: the quarter, middle or
+    /// three quarters of the player's sessions, over seven days of play at
+    /// least. `None`: not measured.
     pub fn time_limit(&self, settings: &Settings, now: Timestamp) -> Result<Option<f64>> {
         let days = self.db().play_days(now.div_euclid(DAY) - 28)?;
         let mut sessions: Vec<f64> = Vec::new();
@@ -383,8 +400,15 @@ impl Engine {
             )
         });
         let bands = self.bands(market)?;
-        let minutes = self.action_minutes(now)?;
-        let time_limit = if minutes.is_some() { self.time_limit(&settings, now)? } else { None };
+        // The player's own minutes when measured; until then the addon's
+        // hand-measured ones, and the time choice's stated minutes, so the
+        // plan fits the time from the first day (and says it is an
+        // estimate).
+        let measured = self.action_minutes(now)?;
+        let measured_limit = if measured.is_some() { self.time_limit(&settings, now)? } else { None };
+        let time_measured = measured_limit.is_some();
+        let minutes = Some(measured.unwrap_or(HAND_MINUTES));
+        let time_limit = measured_limit.or_else(|| DECLARED_MINUTES.iter().find(|(c, _)| *c == settings.time_choice).or(Some(&DECLARED_MINUTES[1])).map(|(_, m)| *m));
         let price = bands.price_ok().cloned().unwrap_or_default();
         let draws = Draws::new(SCENARIOS, capital_core::outcome::SEED, price.rho);
         let point = |v: f64| Sample::constant(SCENARIOS, v);
@@ -721,8 +745,11 @@ impl Engine {
                 (Some(label), Stop::Whole) => deal_why(&settings, label, &line_outcome),
                 _ => why(&settings, act.kind, stop, x.limit, quantity, x.wanted, x.share_cap, x.next_sells, x.sell.as_ref().map(|s| &s.0), &line_outcome, x.speed.as_deref(), x.duration),
             };
+            // The player's measured minutes; until then the addon's own,
+            // said an estimate (`minutes_why` beside them).
             let (line_minutes, minutes_why) = match (minutes, x.untimed) {
-                (Some(_), None) => (Some(l.minutes), None),
+                (Some(_), None) if measured.is_some() => (Some(l.minutes), None),
+                (Some(_), None) => (Some(l.minutes), Some(t(&format!("stima: i minuti dell'addon finché non misura i tuoi ({MIN_TIMED} azioni di ogni tipo)"), &format!("estimate: the addon's minutes until yours are measured ({MIN_TIMED} actions of each kind)")))),
                 (_, Some(u)) => (None, Some(t(&format!("non misurato: {}", u.words(&settings)), &format!("not measured: {}", u.words(&settings))))),
                 (None, None) => (None, Some(t(&format!("non misurato: servono {MIN_TIMED} azioni di ogni tipo"), &format!("not measured: {MIN_TIMED} actions of each kind first")))),
             };
@@ -826,7 +853,7 @@ impl Engine {
         // line's minutes are measured.
         let plan_minutes = minutes.map(|_| timed_minutes);
         let per_hour = match (plan_minutes, outcome.p50) {
-            (Some(m), Some(mid)) if m > 0.0 && all_timed => Some((mid as f64 * 60.0 / m).round() as Copper),
+            (Some(m), Some(mid)) if m > 0.0 && all_timed && measured.is_some() => Some((mid as f64 * 60.0 / m).round() as Copper),
             _ => None,
         };
         let skipped: Vec<String> = {
@@ -853,7 +880,8 @@ impl Engine {
             evidence_text,
             per_hour,
             minutes: plan_minutes,
-            minutes_measured: minutes.is_some(),
+            minutes_measured: measured.is_some(),
+            time_measured,
             buys,
             crafts,
             posts,

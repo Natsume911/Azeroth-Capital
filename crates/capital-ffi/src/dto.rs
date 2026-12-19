@@ -3808,8 +3808,10 @@ pub struct TodayPlanInfo {
     pub risk_chosen: bool,
     pub risk_note: Option<String>,
     pub time_choice: String,
-    /// The minutes the time choice gives, once measured.
+    /// The minutes the time choice gives: measured on the player's
+    /// sessions when `time_measured`, else the choice's stated minutes.
     pub time_limit: Option<f64>,
+    pub time_measured: bool,
     /// "Half of today's gain rests on the price of X", when one line
     /// weighs that much.
     pub concentration: Option<String>,
@@ -3886,6 +3888,7 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
             risk_note: p.risk_note,
             time_choice: p.time_choice,
             time_limit: p.time_limit,
+            time_measured: p.time_measured,
             concentration: p.concentration,
             quantity_rule: p.quantity_rule,
             kept_previous: p.kept_previous,

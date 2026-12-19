@@ -447,9 +447,10 @@ function riskHelper(v: string): string {
 function StrategyTab(p: { s: AppSettings }) {
   const s = p.s;
   const { nav } = useStore();
-  // The minutes "the usual" gives, once the addon has measured the sessions.
+  // The minutes the choice gives: measured on the sessions, else stated.
   const today = useLoad(() => engine.todayPlan(market(), nav.craftingCharacter), [nav.craftingCharacter, s.time_choice], { quiet: true });
   const limit = today.data?.time_limit ?? null;
+  const limitMeasured = today.data?.time_measured ?? false;
   // The hours the player lists at: measured, not chosen.
   const hours = useLoad(() => engine.listHours(), [], { quiet: true });
   const times = [
@@ -460,9 +461,14 @@ function StrategyTab(p: { s: AppSettings }) {
   // The minutes the choice gives: "the usual" by default, the choice made otherwise.
   const chosen = times.find((t) => t.value === s.time_choice)?.label ?? times[1].label;
   const timeHelper = today.data
-    ? limit !== null
-      ? L(`${chosen}: circa ${Fmt.int(limit)} minuti, misurati.`, `${chosen}: about ${Fmt.int(limit)} minutes, measured.`)
-      : L("Non ancora misurato: il piano non conta i minuti.", "Not measured yet: the plan does not count minutes.")
+    ? limit === null
+      ? undefined
+      : limitMeasured
+        ? L(`${chosen}: circa ${Fmt.int(Math.round(limit))} minuti, misurati.`, `${chosen}: about ${Fmt.int(Math.round(limit))} minutes, measured.`)
+        : L(
+            `${chosen}: circa ${Fmt.int(Math.round(limit))} minuti, una stima finché l'addon non misura le tue sessioni.`,
+            `${chosen}: about ${Fmt.int(Math.round(limit))} minutes, an estimate until the addon measures your sessions.`,
+          )
     : undefined;
   const [advanced, setAdvanced] = useState(() => localStorage.getItem("settingsAdvanced") === "true");
   const toggleAdvanced = (open: boolean) => {

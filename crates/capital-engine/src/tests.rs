@@ -2381,8 +2381,10 @@ fn missing_tables_give_no_range_never_an_invented_one() {
     assert_eq!(t.evidence_text, "the range comes after two weeks of saved prices");
     assert!(!t.lines.is_empty(), "the plan is there, without its range");
     assert!(t.lines.iter().all(|l| l.outcome.p50.is_none()), "no line has a range either");
-    // Without measured times: counts, not minutes, and no gold an hour.
-    assert!(!t.minutes_measured && t.per_hour.is_none() && t.minutes.is_none());
+    // Without measured times: counts, the addon's estimated minutes, no
+    // gold an hour, and the time choice's stated minutes.
+    assert!(!t.minutes_measured && t.per_hour.is_none() && t.minutes.is_some());
+    assert_eq!((t.time_limit, t.time_measured), (Some(45.0), false));
     assert!(t.counts_text.contains("purchases") && t.counts_text.contains("crafts"), "{}", t.counts_text);
     assert!(t.gold <= t.cash, "never more than the gold to spend");
     assert!(t.lines.iter().all(|l| ["craft", "flip", "carry", "sell"].contains(&l.kind.as_str())));
@@ -2473,7 +2475,18 @@ fn the_prudent_profile_is_used_when_chosen_and_time_limits_once_measured() {
         assert_eq!(t.risk, "bold");
         assert!(t.risk_note.as_deref().is_some_and(|n| n.contains("not in use yet")), "{:?}", t.risk_note);
     }
-    assert!(t.time_limit.is_none(), "no sessions measured: no time limit");
+    assert_eq!((t.time_limit, t.time_measured), (Some(45.0), false), "no sessions measured: the usual's stated minutes");
+    assert!(t.lines.iter().filter(|l| l.minutes.is_some()).all(|l| l.minutes_why.as_deref().is_some_and(|w| w.starts_with("estimate"))), "the addon's minutes, said an estimate");
+    // The time choice moves the stated minutes.
+    for (choice, stated) in crate::today::DECLARED_MINUTES {
+        let mut s = e.settings().unwrap();
+        s.time_choice = choice.into();
+        e.save_settings(&s).unwrap();
+        assert_eq!(e.today(&m, None, NOW).unwrap().time_limit, Some(stated), "{choice}");
+    }
+    let mut s = e.settings().unwrap();
+    s.time_choice = "usual".into();
+    e.save_settings(&s).unwrap();
     // A week of play with the house and the professions open: minutes per
     // action and a time limit from the sessions.
     let days: Vec<capital_core::record::PlayDay> = (0..8)
@@ -2483,8 +2496,9 @@ fn the_prudent_profile_is_used_when_chosen_and_time_limits_once_measured() {
     let mins = e.action_minutes(NOW).unwrap().unwrap();
     assert!((mins.at_house - 1.25).abs() < 1e-9 && (mins.craft - 0.5).abs() < 1e-9, "{mins:?}");
     let t = e.today(&m, None, NOW).unwrap();
-    assert!(t.minutes_measured);
+    assert!(t.minutes_measured && t.time_measured);
     assert_eq!(t.time_limit, Some(60.0), "the usual session: an hour");
+    assert!(t.lines.iter().all(|l| l.minutes.is_none() || l.minutes_why.is_none()), "measured minutes need no words");
     assert!(t.minutes.is_some_and(|x| x <= 60.0 + 1e-9), "{:?}", t.minutes);
 }
 
@@ -3670,13 +3684,15 @@ fn every_kind_of_line_has_every_figure_or_says_why_not() {
                 assert!(o.p10.is_none() && o.p50.is_none() && o.p_loss.is_none(), "{what}");
             }
             assert!(!l.evidence_text.is_empty(), "{what}");
-            // Its minutes, or the words that say why they are not measured.
-            assert!(l.minutes.is_some() != l.minutes_why.is_some(), "{what}");
+            // Its minutes, or the words that say why they are not measured;
+            // the addon's estimated ones said so.
+            assert!(l.minutes.is_some() || l.minutes_why.is_some(), "{what}");
             if let Some(why) = &l.minutes_why {
-                assert!(why.starts_with("not measured"), "{what}");
+                let estimated = l.minutes.is_some();
+                assert!(why.starts_with(if estimated { "estimate" } else { "not measured" }), "{what}");
             }
-            if n < 2 {
-                assert!(l.minutes.is_none(), "no minutes measured yet: {what}");
+            if n < 2 && l.minutes.is_some() {
+                assert!(l.minutes_why.is_some(), "no minutes measured yet, an estimate: {what}");
             }
             // Its days to cash, as the page that owns the line says them:
             // the wait behind the units on sale for what is listed here, the
