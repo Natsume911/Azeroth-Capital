@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.16.0
 
 ### Added
 - **Make me gold.** The terminal's *Today* tab, the minimap button's click, is now one place that says what pays most for this character, right now. At the top, **the one action**: what to do, about how much it brings, how long it takes, how sure it is and its gold an hour (*Farm Mosshide Gnoll (lv 20–21) · About +5g 20s in ~32 min · pace from 2 sessions · 9g/h*), with **one big button** that does its first step through what the addon already has: the profession opened on the recipe (a secure button; the recipe picked once its window shows), the item searched at the auction house or put in the game's sell window, the way to the auction house, a merchant, the trainer or a farm spot (TomTom, or the game's map pin). Where you stand it is the guide's own step there (*Next at the auction house*, *Craft 5*, *Collect*), and with the app's fresh data its plan's. Every purchase, post, cancel and craft stays your click on the game's own button.
