@@ -3784,6 +3784,32 @@ fn when_time_binds_a_line_without_measured_minutes_is_left_out_and_said_so() {
 }
 
 #[test]
+fn a_next_move_can_be_skipped_for_today_or_its_item_never_offered() {
+    let (e, m) = demo();
+    let t = e.today(&m, Some("demo-liraen"), NOW).unwrap();
+    let first = t.lines[t.next.unwrap()].clone();
+    // Skipped for today: another line is the next move; tomorrow it may
+    // come back.
+    e.skip_move(&first.key, NOW).unwrap();
+    let t = e.today(&m, Some("demo-liraen"), NOW).unwrap();
+    assert_ne!(t.next.map(|i| t.lines[i].key.clone()), Some(first.key.clone()));
+    assert!(t.lines.iter().any(|l| l.key == first.key), "still in the plan");
+    let tomorrow = e.today(&m, Some("demo-liraen"), NOW + 86_400).unwrap();
+    assert_eq!(tomorrow.next.map(|i| tomorrow.lines[i].key.clone()), Some(first.key.clone()));
+    // Never this item: out of the plan, listed with its name, and out of
+    // the addon's lists; allowed again, back.
+    e.set_item_excluded(first.item_id, true).unwrap();
+    let t = e.today(&m, Some("demo-liraen"), NOW + 86_400).unwrap();
+    assert!(t.lines.iter().all(|l| l.item_id != first.item_id));
+    assert_eq!(t.excluded.iter().map(|x| (x.item_id, x.name.as_str())).collect::<Vec<_>>(), vec![(first.item_id, first.name.as_str())]);
+    let p = e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap();
+    assert_eq!(p.excluded, vec![first.item_id]);
+    e.set_item_excluded(first.item_id, false).unwrap();
+    let t = e.today(&m, Some("demo-liraen"), NOW + 86_400).unwrap();
+    assert!(t.lines.iter().any(|l| l.item_id == first.item_id) && t.excluded.is_empty());
+}
+
+#[test]
 fn the_next_step_is_the_line_that_earns_most_and_the_game_gets_its_words() {
     let (e, m) = demo();
     let t = e.today(&m, Some("demo-liraen"), NOW).unwrap();

@@ -7,6 +7,7 @@ The addon's section is also its release notes on CurseForge.
 
 ### Changed
 - **The next move is chosen to be trusted, not only to earn most.** Every line of today's plan now carries the signs that it may be wrong in the game: more than one bag holds, a price far below or far above its usual, a holiday good, sales swollen by lots bought and posted again, a return over 100 % in a day, many units for crumbs, gear the game cannot disenchant. Such a line stays in the plan, tagged *to check* with its reasons in the tooltip, but is never the next move. Of the others, the next move is the one that brings the most gold for each minute of play, counting the chance its goods sell within two days and halving a figure that is only a first estimate, the same way the addon ranks its opportunities. Under it, one line says what it costs, when the gold is back and how often it loses: *You spend 12g · back in about 2 days · loses 1 time in 10*. When every line has a sign, the card says there is no move without doubts today.
+- **Skip a move, or never see an item again.** Under the next move, *Skip for today* moves on to the next one until tomorrow, and *Never this item* takes the item out of today's plan and out of the addon's list of opportunities; the card lists the items you took out, each with *allow again*.
 - **A sale nothing says is no sure sale.** In the addon's ranking of opportunities, goods whose sales are unknown now count one chance in two of selling, not a sure sale.
 
 ## 0.13.6

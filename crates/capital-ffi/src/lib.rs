@@ -951,6 +951,18 @@ impl AzerothEngine {
         Ok(self.inner.goal(now())?.map(GoldGoalInfo::from))
     }
 
+    /// "Skip for today" on the next move: the line with `key` is not the
+    /// next move again today; the one after it takes its place.
+    pub fn skip_move(&self, key: String) -> Result<()> {
+        Ok(self.inner.skip_move(&key, now())?)
+    }
+
+    /// "Never this item": out of Today's plan and the addon's lists;
+    /// `excluded = false` allows it again.
+    pub fn set_item_excluded(&self, item_id: u32, excluded: bool) -> Result<()> {
+        Ok(self.inner.set_item_excluded(item_id, excluded)?)
+    }
+
     /// Sets the gold goal (copper) and its deadline (Unix time, the end of
     /// the chosen day); either `None` removes it.
     pub fn set_goal(&self, goal: Option<i64>, deadline: Option<i64>) -> Result<()> {

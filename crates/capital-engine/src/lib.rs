@@ -90,7 +90,7 @@ pub mod settings_choices {
 pub use sheet::{CharacterSheet, SheetSlot, StatValue, Upgrade};
 pub use stock::{CraftAdvice, StockAdvice, StockHolder};
 pub use terminal::{CooldownView, GoldToday, MarketTrend, PriceRef, TrendMover};
-pub use today::{TodayLeftOut, TodayLine, TodayPlan};
+pub use today::{TodayExcluded, TodayLeftOut, TodayLine, TodayPlan};
 pub use views::*;
 
 #[derive(Debug, thiserror::Error)]

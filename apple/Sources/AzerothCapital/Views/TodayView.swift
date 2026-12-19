@@ -265,10 +265,38 @@ struct TodayView: View {
                             }
                             (Text(L("Dove: ", "Where: ")).fontWeight(.semibold) + Text(Self.moveWhere(l))).font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            // A move the player does not want: skipped for
+                            // today, or its item never offered again.
+                            HStack(spacing: 8) {
+                                Button(L("Salta per oggi", "Skip for today")) {
+                                    Task { if await model.call({ try $0.skipMove(key: l.key) }) != nil { await loadToday() } }
+                                }
+                                if l.itemId > 0 {
+                                    Button(L("Mai questo oggetto", "Never this item")) {
+                                        Task { if await model.call({ try $0.setItemExcluded(itemId: l.itemId, excluded: true) }) != nil { await loadToday() } }
+                                    }
+                                }
+                            }
+                            .controlSize(.small)
+                            .padding(.top, 2)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if setup == nil { timeChoice }
+                }
+                if let excluded = today?.excluded, !excluded.isEmpty {
+                    HStack(spacing: 6) {
+                        Text(L("Mai proposti:", "Never offered:")).foregroundStyle(.secondary)
+                        ForEach(excluded, id: \.itemId) { x in
+                            Text(x.name)
+                            Button(L("consenti di nuovo", "allow again")) {
+                                Task { if await model.call({ try $0.setItemExcluded(itemId: x.itemId, excluded: false) }) != nil { await loadToday() } }
+                            }
+                            .buttonStyle(.link)
+                        }
+                    }
+                    .font(.caption)
+                    .padding(.top, 6)
                 }
             }
         }

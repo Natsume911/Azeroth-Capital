@@ -1844,10 +1844,17 @@ export interface GoalPlanInfo {
   earn: GoldGoalInfo | null;
 }
 
-/** A line of today's plan. */
+/** A line of today's plan. An item the player asked never to be offered. */
+export interface ExcludedItemInfo {
+  item_id: number;
+  name: string;
+}
+
 export interface PlanLineInfo {
   /** `craft`, `flip`, `carry`, `sell`, `resale`, `disenchant` or `cooldown` (a profession cooldown ready now: its one craft). */
   kind: string;
+  /** The line's key (`skip_move` takes it). */
+  key: string;
   item_id: number;
   spell_id: number;
   name: string;
@@ -1926,6 +1933,8 @@ export interface TodayPlanInfo {
   next: number | null;
   next_text: string | null;
   next_facts: string | null;
+  /** What the player asked never to be offered (`set_item_excluded`): out of the plan, listed to allow it again. */
+  excluded: ExcludedItemInfo[];
   /** What 100g more, and an hour more, would be worth today (copper), when that limit binds; behind the "?". */
   gold_worth: number | null;
   hour_worth: number | null;
@@ -2705,6 +2714,8 @@ export const engine = {
   levelingPath: (market: MarketId, characterId: string | null, profession: string, start: number | null) => call<LevelingViewInfo | null>("leveling_path", { market: market, character_id: characterId, profession: profession, start: start }),
   goldGoal: (goal: number, deadline: number) => call<GoldGoalInfo>("gold_goal", { goal: goal, deadline: deadline }),
   goal: () => call<GoldGoalInfo | null>("goal", {}),
+  skipMove: (key: string) => call<null>("skip_move", { key: key }),
+  setItemExcluded: (itemId: number, excluded: boolean) => call<null>("set_item_excluded", { item_id: itemId, excluded: excluded }),
   setGoal: (goal: number | null, deadline: number | null) => call<null>("set_goal", { goal: goal, deadline: deadline }),
   goalChoices: () => call<GoalChoiceInfo[]>("goal_choices", {}),
   setProfessionGoal: (characterId: string, profession: string, deadline: number) => call<null>("set_profession_goal", { character_id: characterId, profession: profession, deadline: deadline }),

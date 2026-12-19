@@ -658,3 +658,13 @@ button.dx-move-what:hover {
 .dx-plan-figure-label {
   color: var(--tertiary);
 }
+
+/* The next move's two buttons (skip for today, never this item) and the
+   items never offered, each with a way to allow it again. */
+.dx-move-actions {
+  gap: 8px;
+  margin-top: 6px;
+}
+.dx-move-excluded {
+  margin-top: 8px;
+}

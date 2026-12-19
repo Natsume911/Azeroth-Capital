@@ -425,10 +425,13 @@ function H.Opportunities(limit)
 		for _, source in ipairs(SOURCES) do ns.Safe(source, out) end
 		for _, o in ipairs(out) do seen[o.key] = true end
 		ns.Safe(restocks, out, seen)
-		-- One row a thing: the first source that names it.
+		-- One row a thing: the first source that names it. What the player
+		-- asked the app never to offer ("Never this item") is left out.
+		local d = ns.AppData and ns.AppData()
+		local excluded = d and type(d.excluded) == "table" and d.excluded or {}
 		local rows, keys = {}, {}
 		for _, o in ipairs(out) do
-			if o.key and not keys[o.key] and o.gold == o.gold then
+			if o.key and not keys[o.key] and o.gold == o.gold and not (o.item and excluded[o.item]) then
 				keys[o.key] = true
 				rows[#rows + 1] = o
 			end

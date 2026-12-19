@@ -65,6 +65,8 @@ pub fn engine_call(engine: &AzerothEngine, method: &str, args: &Value) -> Option
         "leveling_path" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let character_id: Option<String> = arg(args, "character_id")?; let profession: String = arg(args, "profession")?; let start: Option<u32> = arg(args, "start")?; ok(engine.leveling_path(market, character_id, profession, start)?) })(),
         "gold_goal" => (|| -> Result<Value, ApiError> { let goal: i64 = arg(args, "goal")?; let deadline: i64 = arg(args, "deadline")?; ok(engine.gold_goal(goal, deadline)?) })(),
         "goal" => (|| -> Result<Value, ApiError> { ok(engine.goal()?) })(),
+        "skip_move" => (|| -> Result<Value, ApiError> { let key: String = arg(args, "key")?; ok(engine.skip_move(key)?) })(),
+        "set_item_excluded" => (|| -> Result<Value, ApiError> { let item_id: u32 = arg(args, "item_id")?; let excluded: bool = arg(args, "excluded")?; ok(engine.set_item_excluded(item_id, excluded)?) })(),
         "set_goal" => (|| -> Result<Value, ApiError> { let goal: Option<i64> = arg(args, "goal")?; let deadline: Option<i64> = arg(args, "deadline")?; ok(engine.set_goal(goal, deadline)?) })(),
         "goal_choices" => (|| -> Result<Value, ApiError> { ok(engine.goal_choices()?) })(),
         "set_profession_goal" => (|| -> Result<Value, ApiError> { let character_id: String = arg(args, "character_id")?; let profession: String = arg(args, "profession")?; let deadline: i64 = arg(args, "deadline")?; ok(engine.set_profession_goal(character_id, profession, deadline)?) })(),

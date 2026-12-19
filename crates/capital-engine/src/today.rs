@@ -138,6 +138,13 @@ pub struct TodayLine {
     pub doubt_text: Option<String>,
 }
 
+/// An item the player asked never to be offered.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TodayExcluded {
+    pub item_id: u32,
+    pub name: String,
+}
+
 /// An action left out of the plan, and why.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TodayLeftOut {
@@ -195,6 +202,10 @@ pub struct TodayPlan {
     /// rientra in circa 2 giorni · perde 1 volta su 10").
     #[serde(default)]
     pub next_facts: Option<String>,
+    /// What the player asked never to be offered ("Never this item"), with
+    /// its name: out of the plan, listed to allow it again.
+    #[serde(default)]
+    pub excluded: Vec<TodayExcluded>,
     /// What 100 g more and an hour more would be worth today (copper),
     /// when that limit binds.
     pub gold_worth: Option<Copper>,
@@ -302,6 +313,30 @@ impl Engine {
     /// The minutes of play the time choice gives: the quarter, middle or
     /// three quarters of the player's sessions, over seven days of play at
     /// least. `None`: not measured.
+    /// "Skip for today" on the next move: the line with `key` is not the
+    /// next move again today (UTC day); the one after it takes its place.
+    pub fn skip_move(&self, key: &str, now: Timestamp) -> Result<()> {
+        let mut s = self.settings()?;
+        let today = format!("@{}", now.div_euclid(DAY));
+        s.skipped_moves.retain(|k| k.ends_with(&today));
+        let entry = format!("{key}{today}");
+        if !s.skipped_moves.contains(&entry) {
+            s.skipped_moves.push(entry);
+        }
+        self.save_settings(&s)
+    }
+
+    /// "Never this item": the item leaves Today's plan and the addon's
+    /// lists; `excluded = false` allows it again.
+    pub fn set_item_excluded(&self, item_id: u32, excluded: bool) -> Result<()> {
+        let mut s = self.settings()?;
+        s.excluded_items.retain(|i| *i != item_id);
+        if excluded && item_id > 0 {
+            s.excluded_items.push(item_id);
+        }
+        self.save_settings(&s)
+    }
+
     pub fn time_limit(&self, settings: &Settings, now: Timestamp) -> Result<Option<f64>> {
         let days = self.db().play_days(now.div_euclid(DAY) - 28)?;
         let mut sessions: Vec<f64> = Vec::new();
@@ -623,6 +658,18 @@ impl Engine {
             .and_then(|j| serde_json::from_str::<(i64, Vec<(String, usize)>)>(&j).ok())
             .filter(|(d, _)| *d == day)
             .map(|(_, l)| l);
+        // What the player asked never to be offered leaves the plan.
+        let excluded: Vec<TodayExcluded> = settings
+            .excluded_items
+            .iter()
+            .map(|id| TodayExcluded { item_id: *id, name: book.as_ref().map(|b| b.name(*id)).unwrap_or_else(|| format!("#{id}")) })
+            .collect();
+        if !settings.excluded_items.is_empty() {
+            let (kept_actions, kept_extra): (Vec<Action>, Vec<Extra>) =
+                actions.into_iter().zip(extra).filter(|(act, _)| !settings.excluded_items.contains(&act.item_id)).unzip();
+            actions = kept_actions;
+            extra = kept_extra;
+        }
         let limits = Limits { cash, minutes: time_limit, wealth };
         let mut a = allocate(&actions, &limits, risk, previous.as_deref());
         // Time is what the plan runs into: a line whose minutes are not
@@ -782,7 +829,11 @@ impl Engine {
             (Some(m), Some(mid)) if m > 0.0 && all_timed => Some((mid as f64 * 60.0 / m).round() as Copper),
             _ => None,
         };
-        let next = next_line(&lines);
+        let skipped: Vec<String> = {
+            let today = format!("@{}", now.div_euclid(DAY));
+            settings.skipped_moves.iter().filter_map(|k| k.strip_suffix(&today).map(str::to_string)).collect()
+        };
+        let next = next_line_skipping(&lines, &skipped);
         let next_text = next.map(|i| move_words(&settings, &lines[i]));
         let next_facts = next.map(|i| move_facts(&settings, &lines[i]));
         let headline = headline(&settings, &outcome, lines.len());
@@ -814,6 +865,7 @@ impl Engine {
             next,
             next_text,
             next_facts,
+            excluded,
             gold_worth,
             hour_worth,
             shadow_gold: a.shadow_gold,
@@ -931,9 +983,15 @@ pub fn move_rate(l: &TodayLine) -> Option<f64> {
 /// for each minute ([`move_rate`]); the first of equals. `None` when no
 /// line qualifies.
 pub fn next_line(lines: &[TodayLine]) -> Option<usize> {
+    next_line_skipping(lines, &[])
+}
+
+/// [`next_line`], passing over the lines the player skipped for today
+/// (their keys).
+pub fn next_line_skipping(lines: &[TodayLine], skipped: &[String]) -> Option<usize> {
     let mut best: Option<(usize, f64)> = None;
     for (i, l) in lines.iter().enumerate() {
-        if !l.doubt.is_empty() {
+        if !l.doubt.is_empty() || skipped.contains(&l.key) {
             continue;
         }
         let Some(v) = move_rate(l) else { continue };

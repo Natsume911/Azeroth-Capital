@@ -3650,11 +3650,21 @@ impl From<engine::goal::GoalPlan> for GoalPlanInfo {
 // ---------------------------------------------------------- today's plan
 
 /// A line of today's plan.
+/// An item the player asked never to be offered.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ExcludedItemInfo {
+    pub item_id: u32,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct PlanLineInfo {
     /// `craft`, `flip`, `carry`, `sell`, `resale`, `disenchant` or
     /// `cooldown` (a profession cooldown ready now: its one craft).
     pub kind: String,
+    /// The line's key (`skip_move` takes it).
+    #[serde(default)]
+    pub key: String,
     pub item_id: u32,
     pub spell_id: u32,
     pub name: String,
@@ -3775,6 +3785,10 @@ pub struct TodayPlanInfo {
     pub next_text: Option<String>,
     #[serde(default)]
     pub next_facts: Option<String>,
+    /// What the player asked never to be offered (`set_item_excluded`):
+    /// out of the plan, listed to allow it again.
+    #[serde(default)]
+    pub excluded: Vec<ExcludedItemInfo>,
     /// What 100g more, and an hour more, would be worth today (copper),
     /// when that limit binds; behind the "?".
     pub gold_worth: Option<i64>,
@@ -3826,6 +3840,7 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                 .into_iter()
                 .map(|l| PlanLineInfo {
                     kind: l.kind,
+                    key: l.key.clone(),
                     item_id: l.item_id,
                     spell_id: l.spell_id,
                     name: l.name,
@@ -3857,6 +3872,7 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
             next: p.next.map(|i| i as u32),
             next_text: p.next_text,
             next_facts: p.next_facts,
+            excluded: p.excluded.into_iter().map(|x| ExcludedItemInfo { item_id: x.item_id, name: x.name }).collect(),
             gold_worth: p.gold_worth,
             hour_worth: p.hour_worth,
             shadow_gold: p.shadow_gold,

@@ -484,6 +484,9 @@ const MAX_LIST_CHARACTERS: usize = 12;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AddonPayload {
     pub market: String,
+    /// Items the player asked never to be offered ("Never this item" in the
+    /// app): the addon's lists leave them out too.
+    pub excluded: Vec<u32>,
     pub attribution: String,
     pub generated: Timestamp,
     /// The newest addon save imported before this export: the lists already
@@ -672,6 +675,14 @@ pub fn render(p: &AddonPayload) -> String {
         let _ = writeln!(s, "\tlang = \"{}\",", p.language);
     }
     let _ = writeln!(s, "\tmarket = {},\n\tattribution = {},", lua_string(&p.market), lua_string(&p.attribution));
+    // Items the player asked never to be offered: { [itemID] = true }.
+    if !p.excluded.is_empty() {
+        s.push_str("\texcluded = {");
+        for id in &p.excluded {
+            let _ = write!(s, " [{id}] = true,");
+        }
+        s.push_str(" },\n");
+    }
     // Prices: [itemID] = { minBuyout, marketValue, soldPerDay×10 }
     s.push_str("\tprices = {\n");
     for (id, min, mv, sold) in p.prices.iter().take(MAX_PRICED_ITEMS) {
@@ -1383,6 +1394,7 @@ impl Engine {
 
         let mut payload = AddonPayload {
             market: market.id(),
+            excluded: settings.excluded_items.clone(),
             // The sources' credits stay as they ask; our own lines are in
             // the user's language.
             attribution: match snapshot.source {
@@ -1780,6 +1792,18 @@ mod tests {
     use capital_core::market::{House, Region};
 
     #[test]
+    fn the_items_never_to_offer_reach_the_addon() {
+        let p = AddonPayload { market: "eu-normal-alliance".into(), excluded: vec![17202, 11288], ..Default::default() };
+        let text = render(&p);
+        assert!(text.contains("\texcluded = { [17202] = true, [11288] = true, },"), "{text}");
+        let file = capital_savedvars::lua::parse_file(&text).unwrap();
+        let data = file.get("AzerothCapitalAppData").and_then(|v| v.as_table()).unwrap();
+        let ex = data.get("excluded").and_then(|v| v.as_table()).unwrap();
+        assert_eq!(ex.get_index(17202).and_then(|v| v.as_bool()), Some(true));
+        assert!(!render(&AddonPayload::default()).contains("excluded"), "none: no table");
+    }
+
+    #[test]
     fn escapes_hostile_strings() {
         assert_eq!(lua_string("plain"), "\"plain\"");
         assert_eq!(lua_string("a\"b\\c"), "\"a\\\"b\\\\c\"");
@@ -1815,6 +1839,7 @@ mod tests {
         };
         let payload = AddonPayload {
             market: market.id(),
+            excluded: Vec::new(),
             attribution: "Data by Umbral Market".into(),
             generated: 42,
             basis: Some(40),

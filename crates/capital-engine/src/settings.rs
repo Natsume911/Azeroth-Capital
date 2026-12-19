@@ -81,6 +81,13 @@ pub struct Settings {
     /// prices in the history's gaps): on by default; off forgets what it
     /// brought.
     pub tk_sales: bool,
+    /// Items the player asked never to be offered ("Never this item" on
+    /// the next move): out of Today's plan and of the addon's lists, until
+    /// allowed again.
+    pub excluded_items: Vec<u32>,
+    /// Next moves skipped for the day ("Skip for today"): `<line key>@<UTC
+    /// day number>`, only today's kept.
+    pub skipped_moves: Vec<String>,
 }
 
 /// The values of [`Settings::risk_profile`].
@@ -120,6 +127,8 @@ impl Default for Settings {
             goal_gold: None,
             goal_deadline: None,
             tk_sales: true,
+            excluded_items: Vec::new(),
+            skipped_moves: Vec::new(),
         }
     }
 }

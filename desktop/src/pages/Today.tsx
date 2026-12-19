@@ -83,7 +83,7 @@ export function TodayPage() {
         </Panel>
       )}
 
-      <NextMovePanel plan={today.data ?? null} loaded={done(today)} ready={ready} quotes={quotes} />
+      <NextMovePanel plan={today.data ?? null} loaded={done(today)} ready={ready} quotes={quotes} reload={today.reload} />
 
       <PlanPanel plan={today.data ?? null} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} ready={ready} quotes={quotes} />
 
@@ -684,7 +684,7 @@ function TimeChoice(p: { plan: TodayPlanInfo | null }) {
  * to do, else the plan's line that earns most), why, the gold, where in the
  * game; the time the player has today beside it.
  */
-function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: boolean; quotes: number }) {
+function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: boolean; quotes: number; reload: () => void }) {
   const { app } = useStore();
   if (!app) return null;
   const t = p.plan;
@@ -744,6 +744,16 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
           <span class="dx-move-where">{L("Dove: ", "Where: ")}</span>
           {moveWhere(top)}
         </div>
+        <div class="row dx-move-actions">
+          <button type="button" class="btn" onClick={async () => (await act(() => engine.skipMove(top.key))) && p.reload()}>
+            {L("Salta per oggi", "Skip for today")}
+          </button>
+          {top.item_id > 0 && (
+            <button type="button" class="btn" onClick={async () => (await act(() => engine.setItemExcluded(top.item_id, true))) && p.reload()}>
+              {L("Mai questo oggetto", "Never this item")}
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -753,6 +763,20 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
         {body}
         {!setup && <TimeChoice plan={t} />}
       </div>
+      {t && t.excluded.length > 0 && (
+        <div class="caption dx-move-excluded">
+          {L("Mai proposti: ", "Never offered: ")}
+          {t.excluded.map((x, i) => (
+            <span key={x.item_id}>
+              {i > 0 && " · "}
+              {x.name}{" "}
+              <button type="button" class="btn link" onClick={async () => (await act(() => engine.setItemExcluded(x.item_id, false))) && p.reload()}>
+                {L("consenti di nuovo", "allow again")}
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
     </Panel>
   );
 }
