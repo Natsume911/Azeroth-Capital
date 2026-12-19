@@ -39,6 +39,8 @@ end
 
 package.path = "./?.lua;" .. package.path
 local mock = dofile("wow_mock.lua")
+-- The processor's clock: the addon's frame budgets work as in the game.
+function debugprofilestop() return os.clock() * 1000 end
 local DIR = arg[2] or "../AzerothCapital"
 local DAY = 86400
 local now = mock.now

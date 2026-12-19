@@ -540,6 +540,46 @@ pub struct AddonDiagnostics {
     pub checks: Vec<(String, bool, Option<String>)>,
     pub notes: Vec<String>,
     pub errors: Vec<AddonError>,
+    /// The last `/ac perf` report (also written at logout).
+    #[serde(default)]
+    pub perf: Option<AddonPerf>,
+    /// The well-known addons running beside it, as last noted, and what it
+    /// adapted for them.
+    #[serde(default)]
+    pub coexist: Vec<String>,
+    #[serde(default)]
+    pub coexist_adapted: Vec<String>,
+}
+
+/// What the addon measured of itself (`/ac perf`, `db.perf`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AddonPerf {
+    pub at: Option<Timestamp>,
+    pub version: Option<String>,
+    /// Since when the counts run (the login, or `/ac perf reset`).
+    pub since: Option<Timestamp>,
+    /// The addon's memory in KB, as last read, and the highest reading.
+    pub memory_kb: Option<u64>,
+    pub peak_kb: Option<u64>,
+    /// Processor time since login (ms), only with scriptProfile on.
+    pub cpu_ms: Option<f64>,
+    pub profiling: bool,
+    pub jobs: Vec<PerfMeasure>,
+    /// The events whose handlers cost the most.
+    pub events: Vec<PerfMeasure>,
+}
+
+/// One measure: runs (or calls), total, worst and last in ms; frames and
+/// the worst frame for work spread over frames.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PerfMeasure {
+    pub key: String,
+    pub count: u64,
+    pub total_ms: f64,
+    pub worst_ms: f64,
+    pub last_ms: Option<f64>,
+    pub frames: Option<u64>,
+    pub worst_frame_ms: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -548,6 +588,42 @@ pub struct AddonError {
     pub message: String,
     pub count: u32,
     pub version: Option<String>,
+}
+
+/// The addon's `/ac perf` report: numbers only (a measure's key is a short
+/// word or an event's name), within sane bounds.
+fn perf_report(p: &LuaTable) -> AddonPerf {
+    let ms = |t: &LuaTable, key: &str| num(t, key).filter(|v| *v >= 0.0 && *v < 1e9);
+    let key_ok = |k: &str| !k.is_empty() && k.len() <= 48 && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+    let measures = |key: &str, limit: usize| -> Vec<PerfMeasure> {
+        list(p, key)
+            .take(limit)
+            .filter_map(|m| {
+                let k = string(m, "k").filter(|k| key_ok(k))?;
+                Some(PerfMeasure {
+                    key: k,
+                    count: int(m, "n").and_then(|n| u64::try_from(n).ok())?,
+                    total_ms: ms(m, "sum").unwrap_or(0.0),
+                    worst_ms: ms(m, "max").unwrap_or(0.0),
+                    last_ms: ms(m, "last"),
+                    frames: int(m, "f").and_then(|n| u64::try_from(n).ok()),
+                    worst_frame_ms: ms(m, "fmax"),
+                })
+            })
+            .collect()
+    };
+    let kb = |key: &str| num(p, key).filter(|v| *v >= 0.0 && *v < 1e9).map(|v| v.round() as u64);
+    AddonPerf {
+        at: int(p, "at"),
+        version: string(p, "v").map(|v| v.chars().take(24).collect()),
+        since: int(p, "since"),
+        memory_kb: kb("mem"),
+        peak_kb: kb("peak"),
+        cpu_ms: ms(p, "cpu"),
+        profiling: p.get("profiling").and_then(LuaValue::as_bool).unwrap_or(false),
+        jobs: measures("jobs", 40),
+        events: measures("events", 8),
+    }
 }
 
 /// Stats as the client reports them: short upper-case names, finite values.
@@ -791,6 +867,20 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             .filter_map(|r| Some((string(r, "n")?.chars().take(80).collect(), r.get("ok").and_then(LuaValue::as_bool).unwrap_or(false), string(r, "x").map(|x| x.chars().take(300).collect()))))
             .collect();
         d.notes = st.get("notes").and_then(LuaValue::as_table).map(|n| n.entries.values().filter_map(|v| text(v, 300)).take(20).collect()).unwrap_or_default();
+    }
+    if let Some(p) = db.get("perf").and_then(LuaValue::as_table) {
+        out.diagnostics.perf = Some(perf_report(p));
+    }
+    if let Some(c) = db.get("coexist").and_then(LuaValue::as_table) {
+        // Addon folder names only: letters, digits, `_` and `-`.
+        let names = |key: &str| -> Vec<String> {
+            c.get(key)
+                .and_then(LuaValue::as_table)
+                .map(|t| t.entries.values().filter_map(|v| text(v, 64)).filter(|n| !n.is_empty()).take(20).collect())
+                .unwrap_or_default()
+        };
+        out.diagnostics.coexist = names("seen").into_iter().filter(|n| n.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')).collect();
+        out.diagnostics.coexist_adapted = names("adapted");
     }
     if let Some(errors) = db.get("errors").and_then(LuaValue::as_table) {
         out.diagnostics.errors = errors
@@ -2239,6 +2329,25 @@ mod tests {
     /// CI and compared with this golden file: the Lua writer and the Rust
     /// reader must agree on the schema.
     #[test]
+    fn decodes_the_addons_performance_report_and_neighbours() {
+        let text = r#"AzerothCapitalDB = { schema = 2, characters = {},
+            perf = { at = 1765000000, v = "0.14.3", since = 1764990000, mem = 14321.6, peak = 18000, cpu = 1234.5, profiling = true,
+                jobs = { { k = "scan", n = 2, sum = 410.25, max = 207.5, last = 202.75, f = 140, fmax = 3.4 },
+                         { k = "bad key|x", n = 1, sum = 1 }, { k = "tooltip", n = -1, sum = 1 }, { k = "facts", n = 1, sum = -5 } },
+                events = { { k = "BAG_UPDATE_DELAYED", n = 120, sum = 48.5, max = 2.1 } } },
+            coexist = { at = 1765000000, seen = { "Auctionator", "ElvUI", "Bad Name!" }, adapted = { "full scan left to Auctionator's autoscan" } } }"#;
+        let e = decode_file(text).unwrap();
+        let p = e.diagnostics.perf.expect("read");
+        assert_eq!((p.memory_kb, p.peak_kb, p.cpu_ms, p.profiling), (Some(14322), Some(18000), Some(1234.5), true));
+        assert_eq!(p.jobs.len(), 2, "a key that is not a word and a negative count are left out");
+        assert_eq!((p.jobs[0].key.as_str(), p.jobs[0].count, p.jobs[0].frames, p.jobs[0].worst_frame_ms), ("scan", 2, Some(140), Some(3.4)));
+        assert_eq!((p.jobs[1].key.as_str(), p.jobs[1].total_ms), ("facts", 0.0), "a negative time reads as none");
+        assert_eq!(p.events[0].key, "BAG_UPDATE_DELAYED");
+        assert_eq!(e.diagnostics.coexist, vec!["Auctionator".to_string(), "ElvUI".to_string()]);
+        assert_eq!(e.diagnostics.coexist_adapted.len(), 1);
+    }
+
+    #[test]
     fn decodes_addon_harness_output() {
         let e = decode_file(include_str!("../../../fixtures/addon_harness_output.lua")).unwrap();
         assert_eq!(e.client.interface, Some(16001));
@@ -2263,6 +2372,16 @@ mod tests {
         assert_eq!(e.raid_nights[0].raids, vec![(409, "Molten Core".to_string())]);
         assert!(e.diagnostics.total >= 10 && e.diagnostics.passed >= 1 && e.diagnostics.checks.len() as u32 == e.diagnostics.total);
         assert_eq!(e.diagnostics.addon_build.as_deref(), Some("dev"), "the unpackaged addon says so");
+        // The last /ac perf report, written at logout: the measures that
+        // ran (the harness's clock stands still), the costliest events.
+        let perf = e.diagnostics.perf.as_ref().expect("the addon's figures");
+        assert!(perf.version.is_some() && perf.at.is_some());
+        let keys: Vec<&str> = perf.jobs.iter().map(|j| j.key.as_str()).collect();
+        assert!(["files", "appdata", "login"].iter().all(|k| keys.contains(k)), "{keys:?}");
+        assert!(perf.jobs.iter().all(|j| j.count >= 1 && j.total_ms >= 0.0));
+        assert!(!perf.events.is_empty() && perf.events.len() <= 8);
+        assert!(!perf.profiling && perf.cpu_ms.is_none());
+        assert!(e.diagnostics.coexist.is_empty(), "no other addon in the harness");
         assert_eq!(c.stats.get("int"), Some(&54.0));
         assert!(e.items.iter().any(|i| i.id == 4368 && i.equip_slot.as_deref() == Some("INVTYPE_HEAD")));
         assert_eq!(c.money_log, vec![(1_765_000_000, 312_100), (1_765_000_700, 312_045)]);

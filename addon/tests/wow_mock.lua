@@ -33,6 +33,11 @@ M.crafted = {}
 C_GameRules = { IsGameRuleActive = function(rule) return M.rules[rule] == true end }
 
 C_Timer = { After = function(_, f) f() end }
+-- The game's profiling clock (ms), still unless a test moves it: the
+-- figures the addon measures of itself (/ac perf) and saves are the same
+-- on every run. Tests of work spread over frames set their own clock.
+M.clockMs = 0
+function debugprofilestop() return M.clockMs end
 -- A post-hook, as the game's: runs after the original, with its arguments.
 function hooksecurefunc(t, name, fn)
 	if type(t) == "string" then t, name, fn = _G, t, name end
