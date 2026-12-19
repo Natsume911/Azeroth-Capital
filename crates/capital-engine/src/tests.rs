@@ -1643,6 +1643,50 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &ceiling {
         assert_eq!(capital_core::pricing::held_to_usual(int(c, "ask").unwrap(), int(c, "usual").unwrap()), int(c, "held").unwrap(), "{c:?}");
     }
+    // A market reset: the rule and its line.
+    use capital_core::anomaly::{own_sales_text, reset, Seen};
+    let reset_cases = cases("reset");
+    assert!(reset_cases.len() >= 20);
+    for c in &reset_cases {
+        let levels: Vec<capital_core::auctions::PriceLevel> = c
+            .get("levels")
+            .and_then(|v| v.as_table())
+            .map(|t| {
+                (1..=t.len() as i64)
+                    .filter_map(|i| {
+                        let l = t.get_index(i)?.as_table()?;
+                        Some(capital_core::auctions::PriceLevel { price: l.get_index(1)?.as_i64()?, quantity: l.get_index(2)?.as_i64()? as u64 })
+                    })
+                    .collect()
+            })
+            .unwrap();
+        let seen = Seen {
+            now: int(c, "now").unwrap(),
+            normal_at: int(c, "normal"),
+            since: int(c, "since"),
+            sold: int(c, "sold").unwrap_or(0) as u64,
+            secs: int(c, "secs").unwrap_or(0),
+        };
+        let moved = c.get("moved").and_then(|v| v.as_bool()).unwrap_or(false);
+        let commodity = c.get("commodity").and_then(|v| v.as_bool());
+        let got = reset(int(c, "usual"), moved, &levels, int(c, "total").unwrap() as u64, commodity, &seen);
+        match (got, c.get("state").and_then(|v| v.as_str())) {
+            (None, None) => {}
+            (Some(r), Some(state)) => {
+                assert_eq!((r.state.as_str(), r.wall, r.units as i64, r.since, r.cap as i64), (state, int(c, "wall").unwrap(), int(c, "units").unwrap(), int(c, "from").unwrap(), int(c, "cap").unwrap()), "{c:?}");
+                assert!((r.per_day - num(c, "per_day").unwrap()).abs() < 1e-9, "{c:?}: {}", r.per_day);
+                for lang in ["it", "en"] {
+                    assert_eq!(capital_core::anomaly::text(lang, &r), c.get(lang).and_then(|v| v.as_str()).unwrap(), "{c:?}");
+                }
+            }
+            (got, want) => panic!("{c:?}: {got:?}, not {want:?}"),
+        }
+    }
+    for c in &cases("reset_own") {
+        for lang in ["it", "en"] {
+            assert_eq!(own_sales_text(lang, int(c, "units").unwrap() as u64, int(c, "net").unwrap()), c.get(lang).and_then(|v| v.as_str()).unwrap(), "{c:?}");
+        }
+    }
     let payback_cases = cases("payback");
     assert!(payback_cases.len() >= 10);
     for c in &payback_cases {

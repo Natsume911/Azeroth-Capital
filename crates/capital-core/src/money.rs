@@ -24,6 +24,20 @@ pub fn format_money(amount: Copper) -> String {
     }
 }
 
+/// Copper as the game writes amounts and the addon says them (`ns.Coins`):
+/// `35c`, `50s`, `19s 11c`, `1g 20s` (no copper beside gold), never signed.
+pub fn format_coins(amount: Copper) -> String {
+    let a = amount.unsigned_abs();
+    let (g, s, c) = (a / 10_000, (a / 100) % 100, a % 100);
+    match (g, s) {
+        (0, 0) => format!("{c}c"),
+        (0, s) if c == 0 => format!("{s}s"),
+        (0, s) => format!("{s}s {c}c"),
+        (g, 0) => format!("{g}g"),
+        (g, s) => format!("{g}g {s}s"),
+    }
+}
+
 /// Formats copper as gold with two decimals (`1 234.56g`), the compact form
 /// used in tables and charts.
 pub fn format_gold_compact(amount: Copper) -> String {
@@ -127,6 +141,16 @@ mod tests {
         assert_eq!(format_money(0), "0c");
         assert_eq!(format_money(-31), "-31c");
         assert_eq!(format_money(12_345_670_000), "1\u{202F}234\u{202F}567g 00s 00c");
+    }
+
+    #[test]
+    fn formats_coins_as_the_addon() {
+        assert_eq!(format_coins(1_911), "19s 11c");
+        assert_eq!(format_coins(29), "29c");
+        assert_eq!(format_coins(5_000), "50s");
+        assert_eq!(format_coins(12_045), "1g 20s");
+        assert_eq!(format_coins(30_099), "3g");
+        assert_eq!(format_coins(0), "0c");
     }
 
     #[test]

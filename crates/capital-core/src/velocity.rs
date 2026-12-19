@@ -152,6 +152,23 @@ pub fn sale_counts(previous: &[RawAuction], current: &[RawAuction], elapsed_secs
     out.into_iter().map(|(item_id, (units, auctions))| SaleCount { item_id, units, auctions }).collect()
 }
 
+/// [`infer_sales`] auction by auction: by item id, the unit price of each
+/// auction bought from and the units bought from it, the cheapest first.
+/// What tells whether a market reset sells at its new level
+/// ([`crate::anomaly`]).
+pub fn sales_at_prices(previous: &[RawAuction], current: &[RawAuction], elapsed_secs: i64) -> BTreeMap<ItemId, Vec<(Copper, u64)>> {
+    let mut out: BTreeMap<ItemId, Vec<(Copper, u64)>> = BTreeMap::new();
+    for (a, sold, _) in fates(previous, current, elapsed_secs) {
+        if sold > 0 {
+            out.entry(a.item_id).or_default().push((a.unit_price, sold));
+        }
+    }
+    for v in out.values_mut() {
+        v.sort_unstable();
+    }
+    out
+}
+
 // ----------------------------------------------------------- sales a day
 
 /// Days of sales the figure of a day looks back on.
@@ -485,6 +502,12 @@ mod tests {
         );
         let units: Vec<(ItemId, u64)> = infer_sales(&prev, &curr, 3_600).iter().map(|s| (s.item_id, s.units)).collect();
         assert_eq!(units, vec![(10, 10), (11, 1)], "the same units as infer_sales");
+        // Auction by auction, with the price each was bought at.
+        let at = sales_at_prices(&prev, &curr, 3_600);
+        assert_eq!(at.get(&10), Some(&vec![(80, 5), (90, 5)]));
+        assert_eq!(at.get(&11), Some(&vec![(500, 1)]));
+        assert!(!at.contains_key(&12));
+        assert!(sales_at_prices(&prev, &curr, 13 * 3_600).is_empty());
         assert!(sale_counts(&prev, &curr, 13 * 3_600).is_empty());
     }
 

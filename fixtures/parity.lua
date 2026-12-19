@@ -817,4 +817,62 @@ Parity = {
 			days = { { 20800, 1446 }, { 20801, 1450 }, { 20802, 1440 }, { 20803, 1460 }, { 20804, 1455 }, { 20805, 1448 }, { 20806, 1452 } },
 			usual = 1450 },
 	},
+	-- A market reset (capital-core anomaly.rs `reset`, Anomaly.lua `A.Rule`
+	-- and `A.Text`): the usual price (nil: none), whether a hotfix moved the
+	-- item lately, its book's cheapest levels { price, units } and units on
+	-- sale, whether it sells in stacks (nil: unknown), the latest scan's time,
+	-- the last scan with the old market (`normal`), when the wall was first
+	-- seen (`since`, kept), units sold at the new level and the seconds
+	-- they were seen over. Expected: nothing (no `state`), or the state, the
+	-- wall, its units, since when (`from`), the units a day and the most at
+	-- once, the line in both languages.
+	reset = {
+		-- Fire Oil at eu-rp-alliance, 19 December 2026: the whole book a player read, five hours after 237 units stood at 29c. Asked only.
+		{ usual = 29, levels = { { 1811, 112 }, { 1911, 187 }, { 1999, 30 }, { 2000, 56 } }, total = 385, commodity = true, now = 1797656400, normal = 1797638400, state = "asked", wall = 1811, units = 385, from = 1797656400, cap = 1, per_day = 0, it = "Mercato ripreso: tutta l'offerta da 18s 11c, di solito 29c. Nessuna vendita vista al nuovo prezzo.", en = "Market reset: the whole offer from 18s 11c, usually 29c. No sale seen at the new price." },
+		-- The same at 04:26: the 112 at 18s 11c gone, the wall from 19s 11c.
+		{ usual = 29, levels = { { 1911, 187 }, { 1999, 30 }, { 2000, 76 } }, total = 293, commodity = true, now = 1797656400, normal = 1797638400, state = "asked", wall = 1911, units = 293, from = 1797656400, cap = 1, per_day = 0, it = "Mercato ripreso: tutta l'offerta da 19s 11c, di solito 29c. Nessuna vendita vista al nuovo prezzo.", en = "Market reset: the whole offer from 19s 11c, usually 29c. No sale seen at the new price." },
+		-- Kept since the wall appeared: 24 gone from it in six hours. Selling, a quarter of them at once (the hours are not stretched to a day).
+		{ usual = 29, levels = { { 1911, 187 }, { 1999, 30 }, { 2000, 76 } }, total = 293, commodity = true, now = 1797656400, since = 1797634800, sold = 24, secs = 21600, state = "selling", wall = 1911, units = 293, from = 1797634800, cap = 6, per_day = 24, it = "Mercato ripreso: tutta l'offerta da 19s 11c, di solito 29c. Venduti 24 al nuovo prezzo in 6 h.", en = "Market reset: the whole offer from 19s 11c, usually 29c. 24 sold at the new price in 6 h." },
+		-- Three days on: 300 sold, 100 a day.
+		{ usual = 29, levels = { { 1911, 187 }, { 1999, 30 }, { 2000, 76 } }, total = 293, commodity = true, now = 1797656400, since = 1797397200, sold = 300, secs = 259200, state = "selling", wall = 1911, units = 293, from = 1797397200, cap = 25, per_day = 100, it = "Mercato ripreso: tutta l'offerta da 19s 11c, di solito 29c. Venduti 300 al nuovo prezzo in 3 giorni.", en = "Market reset: the whole offer from 19s 11c, usually 29c. 300 sold at the new price in 3 days." },
+		-- A week to the second: still said.
+		{ usual = 29, levels = { { 1911, 187 }, { 1999, 30 }, { 2000, 76 } }, total = 293, commodity = true, now = 1797656400, since = 1797051600, state = "asked", wall = 1911, units = 293, from = 1797051600, cap = 1, per_day = 0, it = "Mercato ripreso: tutta l'offerta da 19s 11c, di solito 29c. Nessuna vendita vista al nuovo prezzo.", en = "Market reset: the whole offer from 19s 11c, usually 29c. No sale seen at the new price." },
+		-- A second more: the new normal.
+		{ usual = 29, levels = { { 1911, 187 }, { 1999, 30 }, { 2000, 76 } }, total = 293, commodity = true, now = 1797656400, since = 1797051599, },
+		-- A hotfix moved its level lately: never a reset.
+		{ usual = 29, moved = true, levels = { { 1811, 112 }, { 1911, 187 }, { 1999, 30 }, { 2000, 56 } }, total = 385, commodity = true, now = 1797656400, normal = 1797638400, },
+		-- No usual price.
+		{ levels = { { 1811, 112 }, { 1911, 187 }, { 1999, 30 }, { 2000, 56 } }, total = 385, commodity = true, now = 1797656400, normal = 1797638400, },
+		-- Under three times the usual price.
+		{ usual = 29, levels = { { 80, 385 } }, total = 385, commodity = true, now = 1797656400, normal = 1797638400, },
+		-- Crumbs: 2c at 40c, under 50c above the usual price.
+		{ usual = 2, levels = { { 40, 385 } }, total = 385, commodity = true, now = 1797656400, normal = 1797638400, },
+		-- Thirty units still under twice the usual price.
+		{ usual = 29, levels = { { 50, 30 }, { 1811, 385 } }, total = 415, commodity = true, now = 1797656400, normal = 1797638400, },
+		-- A rare item: its one listing far above the usual price.
+		{ usual = 5000, levels = { { 90000, 1 } }, total = 1, commodity = false, now = 1797656400, normal = 1797638400, },
+		-- Nineteen units: one seller's lot, not the market.
+		{ usual = 29, levels = { { 1811, 19 } }, total = 19, commodity = true, now = 1797656400, normal = 1797638400, },
+		-- The old market last seen 48 hours and a second ago: not new.
+		{ usual = 29, levels = { { 1811, 112 }, { 1911, 187 }, { 1999, 30 }, { 2000, 56 } }, total = 385, commodity = true, now = 1797656400, normal = 1797483599, },
+		-- Never seen at the old market.
+		{ usual = 29, levels = { { 1811, 112 }, { 1911, 187 }, { 1999, 30 }, { 2000, 56 } }, total = 385, commodity = true, now = 1797656400, },
+		-- One unit at 70c (between twice and three times 29c) under the wall: bait, skipped.
+		{ usual = 29, levels = { { 70, 1 }, { 1811, 384 } }, total = 385, commodity = true, now = 1797656400, normal = 1797638400, state = "asked", wall = 1811, units = 384, from = 1797656400, cap = 1, per_day = 0, it = "Mercato ripreso: tutta l'offerta da 18s 11c, di solito 29c. Nessuna vendita vista al nuovo prezzo.", en = "Market reset: the whole offer from 18s 11c, usually 29c. No sale seen at the new price." },
+		-- Gear (sold one by one): 21 % under the real price is no bait.
+		{ usual = 300, levels = { { 950, 1 }, { 1200, 40 } }, total = 41, commodity = false, now = 1797656400, normal = 1797652800, state = "asked", wall = 950, units = 41, from = 1797656400, cap = 1, per_day = 0, it = "Mercato ripreso: tutta l'offerta da 9s 50c, di solito 3s. Nessuna vendita vista al nuovo prezzo.", en = "Market reset: the whole offer from 9s 50c, usually 3s. No sale seen at the new price." },
+		-- The same book of goods in stacks: 21 % under is bait (its unit still counts at the new level).
+		{ usual = 300, levels = { { 950, 1 }, { 1200, 40 } }, total = 41, commodity = true, now = 1797656400, normal = 1797652800, state = "asked", wall = 1200, units = 41, from = 1797656400, cap = 1, per_day = 0, it = "Mercato ripreso: tutta l'offerta da 12s, di solito 3s. Nessuna vendita vista al nuovo prezzo.", en = "Market reset: the whole offer from 12s, usually 3s. No sale seen at the new price." },
+		-- Only the cheapest levels kept: the other units count at the new level.
+		{ usual = 29, levels = { { 1811, 5 }, { 1900, 5 } }, total = 385, now = 1797656400, normal = 1797638400, state = "asked", wall = 1811, units = 385, from = 1797656400, cap = 1, per_day = 0, it = "Mercato ripreso: tutta l'offerta da 18s 11c, di solito 29c. Nessuna vendita vista al nuovo prezzo.", en = "Market reset: the whole offer from 18s 11c, usually 29c. No sale seen at the new price." },
+		-- Every threshold met to the copper and the unit: three times 25c is 75c, 50c above it, 20 units.
+		{ usual = 25, levels = { { 75, 20 } }, total = 20, commodity = true, now = 1797656400, normal = 1797483600, state = "asked", wall = 75, units = 20, from = 1797656400, cap = 1, per_day = 0, it = "Mercato ripreso: tutta l'offerta da 75c, di solito 25c. Nessuna vendita vista al nuovo prezzo.", en = "Market reset: the whole offer from 75c, usually 25c. No sale seen at the new price." },
+		-- A unit of gold: 1g 20s 45c is said as the game says it.
+		{ usual = 3000, levels = { { 12045, 60 } }, total = 60, commodity = true, now = 1797656400, since = 1797649200, sold = 3, secs = 7200, state = "selling", wall = 12045, units = 60, from = 1797649200, cap = 1, per_day = 3, it = "Mercato ripreso: tutta l'offerta da 1g 20s, di solito 30s. Venduti 3 al nuovo prezzo in 2 h.", en = "Market reset: the whole offer from 1g 20s, usually 30s. 3 sold at the new price in 2 h." },
+	},
+	-- The player's own sales beside a reset: units and the net a unit.
+	reset_own = {
+		{ units = 87, net = 42, it = "Le tue vendite: 87 a 42c nette l'una.", en = "Your own sales: 87 at 42c net each." },
+		{ units = 3, net = 12045, it = "Le tue vendite: 3 a 1g 20s nette l'una.", en = "Your own sales: 3 at 1g 20s net each." },
+	},
 }
