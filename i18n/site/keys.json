@@ -1,0 +1,9 @@
+{
+ "about": "The website has no keys yet: its pages are whole documents per language (site/content.py, site/build.py). See docs/TRANSLATING.md, \"The website\".",
+ "surface": "site",
+ "counts": {"call_sites": 0, "pairs_in_tables": 0, "keys": 0, "interpolated": 0, "dynamic": 0, "language_branches": 0},
+ "keys": {},
+ "interpolated": [],
+ "dynamic": [],
+ "language_branches": {}
+}

@@ -36,6 +36,9 @@ python3 scripts/gen-skill-data.py --check
 echo "==> Contract: the addon's calendar of hotfixes = data/hotfixes.json"
 python3 -I scripts/gen-hotfixes.py --check
 
+echo "==> Contract: the translation keys = the code's, the catalogues' placeholders = the keys'"
+python3 -I scripts/i18n.py --check
+
 echo "==> Contract: addon output = golden file read by the engine tests"
 diff -u fixtures/addon_harness_output.lua addon/tests/out/AzerothCapital.lua
 diff -u fixtures/vendor_harness_output.lua addon/tests/out/Vendor.lua

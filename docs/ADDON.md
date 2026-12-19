@@ -547,7 +547,7 @@ One page in two parts: **Esc → Options → AddOns → Azeroth Capital**, the t
 | *Richieste di incantamento* / *Enchanting requests* | `enchOpen`: the panel opens by itself for a new request |
 | *Punti sulla mappa* / *Map points* | `mapPins` and `autoNodes` |
 | *Riga di notizie all'accesso* / *News line at login* | `newsLine` (nil on, `false` off) |
-| *Lingua* / *Language* | `lang`, as `/ac lang` stores it: a click moves *Automatica* → *Italiano* → *English*; the page speaks it at once, panels already open at the next load |
+| *Lingua* / *Language* | `lang`, as `/ac lang` stores it: a click moves *Automatica* → *Italiano* → *English* → each language with a catalogue the addon can load ([docs/TRANSLATING.md](TRANSLATING.md)); the page speaks it at once, panels already open at the next load |
 
 A row that stands for several (errands, sounds, map points) is ticked while any of them is on. Turned off, it notes what each was (`settings.restore`) and turns them all off; turned back on, it puts each back as it was. Setting one of them by hand under Advanced forgets the note.
 
@@ -631,7 +631,7 @@ Five to remember; `/ac help` lists only these:
 | `/ac minimap` | the minimap button on/off (also in Options) |
 | `/ac hud` | the home: the terminal on *Today*, its Next line at the top, opened or closed (also: a click on the minimap button; closed, it says how to open it again); with the panels on, the Next step card on/off |
 | `/ac windows` | puts every window you moved back in its place, and the terminal at the size suited to the screen |
-| `/ac lang it\|en\|auto` | addon language (automatic: the app's if there is one, else the game's) (also in Options) |
+| `/ac lang it\|en\|auto` | addon language (automatic: the app's if there is one, else the game's) (also in Options); a language with a catalogue adds its code (`/ac lang de`), loaded when the game client or the app speaks it ([docs/TRANSLATING.md](TRANSLATING.md)). `/ac debug pseudo` shows the pseudo-locale for the session |
 | `/ac ruleset auto\|normal\|pvp\|rp\|rp-pvp` | forces the ruleset if it is not detected |
 | `/ac status` | what has been recorded and when, data received from the app (*App: not connected (optional)* without it) |
 | `/ac selftest` (or `/ac log`) | checks the game functions the addon uses, which hooks into the game's windows attached (or why not), and what the errands did on this client, and opens a window with the report and the errors this version of the addon recorded, to read and copy (an older version's are counted in one line, *2 errors from earlier versions (not listed; «Clear the errors» removes them)* / *2 errori di versioni precedenti (non elencati; «Svuota gli errori» li cancella)*, and cleared with the rest); after the next sync both also appear in the app's Settings |

@@ -148,6 +148,10 @@ Paths:
 
 The shell provides a `Host` (data folder, bundled addon, Credential Manager, dialogs, notifications, tray, start with Windows, the installer). `capital-desktop-dev` serves the same window to a browser for development and tests (`desktop/README.md`). `scripts/build-windows-app.sh` builds the installer; CI builds it on Windows and pictures every page on the demo market.
 
+## Languages
+
+Every surface writes its texts as Italian/English pairs and looks any other language up by the English text in a catalogue, `i18n/<surface>/<lang>.json` (addon, app for both apps, engine), extracted and checked by `scripts/i18n.py` (in `scripts/test-all.sh`); the addon's are compiled to `Locales/<lang>.lua`, the engine's built in (`capital-engine/src/i18n.rs`). See [TRANSLATING.md](TRANSLATING.md).
+
 ## Extending
 
 - **New source**: a module in `capital-sources` that returns `MarketFetch` (or, for a source that adds to the prices, its own records, as `tk` does), a branch in `refresh.rs`, the host in `ALLOWED_HOSTS`, fixtures and tests.
