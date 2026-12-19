@@ -2,7 +2,7 @@
 title: Come vendere incantamenti in WoW Forever senza fissare la chat
 description: Chi cerca scrive in Commercio o sussurra: materiali più mancia, materiali in uno scambio, incanto nello slot non scambiato, ogni servizio registrato.
 date: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-19
 order: 2
 ---
 Vendere incantamenti in WoW Forever funziona così: un giocatore chiede in Commercio, in Generale o sussurrando, vi accordate sul prezzo, ti passa i materiali in uno scambio, mette l'oggetto nello slot *non verrà scambiato* mentre incanti, e paga. Se porta lui i materiali il prezzo è una mancia; se usi i tuoi, è almeno quanto valgono oggi più una mancia. La parte difficile non è l'incantamento: è accorgersi delle richieste in una chat piccola, e sapere quanto ha reso davvero ogni servizio.
@@ -67,6 +67,10 @@ L'addon legge la chat al posto tuo: tutti i canali, i sussurri, *say* e *yell*, 
 I nomi dei giocatori restano solo nella memoria del gioco; si salvano conteggi e i tuoi servizi. La pagina Servizi dell'app per computer aggiunge i servizi nel tempo, l'oro ricevuto, la tua mancia mediana, le richieste sentite per ora di ascolto e dove trovare una formula richiesta che non conosci.
 
 ## Domande
+
+### Si possono vendere gli incantamenti alla casa d'aste in WoW Forever?
+
+No: un incantamento si lancia sull'oggetto del compratore, quindi non c'è niente da mettere all'asta. Gli incantamenti si vendono come servizio, in uno scambio, dopo una richiesta in chat; alla casa d'aste puoi vendere quello che l'incantamento produce e ricava, come bacchette, verghe, oli, polveri, essenze e frammenti.
 
 ### L'addon sussurra o scambia al posto mio?
 

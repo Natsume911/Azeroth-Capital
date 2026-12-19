@@ -2,7 +2,7 @@
 title: Commerciare tra case d'aste in WoW Forever: Alleanza, Orda e Blackwater
 description: Un personaggio commercia nella casa della sua fazione e a Blackwater; nell'altra fazione solo con un secondo personaggio. Quando un affare tra case rende.
 date: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-19
 order: 4
 ---
 In WoW Forever un personaggio compra e vende nella casa d'aste della sua fazione e a Blackwater, la casa neutrale delle città dei goblin; la casa dell'altra fazione si raggiunge solo con un secondo personaggio di quella fazione nello stesso ruleset, passandogli la merce con un'asta a Blackwater. Un affare tra case rende quando la differenza di prezzo copre il 15% di Blackwater, i depositi e il passaggio, e quando la destinazione compra davvero quelle quantità. La maggior parte delle differenze che vedi non supera questa prova.
@@ -64,6 +64,10 @@ La scheda Tra mercati dell'app per computer (sezione Mercato) confronta le tre c
 Il confronto di un oggetto mostra quanto costano 1, 10, 50 e 200 unità in ogni casa, salendo lungo le aste, e quante se ne vendono al giorno in ciascuna. Un affare entra nel piano del tuo oro solo se è raggiungibile e poggia su prezzi freschi. Nel gioco, l'addon mette gli affari sopra la ricerca della casa d'aste come pulsanti segnati *tra case*, e in un'altra casa mostra che cosa comprare lì e portare.
 
 ## Domande
+
+### Si può commerciare tra Alleanza e Orda in WoW Forever?
+
+Non direttamente: posta e scambi tra le fazioni non ci sono. Le due fazioni si incontrano solo a Blackwater, la casa d'aste neutrale di Booty Bay, Gadgetzan ed Everlook, quindi la merce passa da una fazione all'altra con un'asta di Blackwater, con il suo taglio del 15%.
 
 ### Posso spedire oggetti a un personaggio dell'altra fazione?
 

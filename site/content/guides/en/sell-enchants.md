@@ -2,7 +2,7 @@
 title: How to sell enchants in WoW Forever without watching the chat
 description: Buyers ask in Trade or by whisper; you price materials plus a tip, take their materials in a trade, cast in the slot not traded, and log every service.
 date: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-19
 order: 2
 ---
 Selling enchants in WoW Forever works like this: a player asks in Trade, General or by whisper, you agree on the price, they hand over the materials in a trade, put the item in the trade's *will not be traded* slot while you cast, and pay. The price is a tip when they bring the materials, and at least what your own materials are worth today plus a tip when you use yours. The hard part is not the enchant: it is noticing the requests in a small chat box, and keeping track of what each service really earned.
@@ -67,6 +67,10 @@ The addon reads the chat for you: every channel, whispers, *say* and *yell*, in 
 Player names stay in the game's memory only; what is saved is counts and your own services. The desktop app's Services page adds the services over time, the money received, your median tip, the requests heard per hour you listened, and where to get a formula that is asked for and not known.
 
 ## Questions
+
+### Can you sell enchants on the auction house in WoW Forever?
+
+No: an enchant is cast on the buyer's own item, so there is nothing to list. Enchants are sold as a service, in a trade, after a request in chat; what you can sell at the auction house is what enchanting makes and gives, such as wands, rods, oils, dust, essences and shards.
 
 ### Does the addon send whispers or trade for me?
 

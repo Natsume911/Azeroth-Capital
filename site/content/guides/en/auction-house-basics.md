@@ -1,8 +1,8 @@
 ---
-title: WoW Forever auction house basics: deposits, cuts and undercuts
+title: WoW Forever auction house: cut, deposits, undercutting and getting paid
 description: Faction houses take a 5% cut and Blackwater 15%; the deposit comes back only on a sale. How fees, auction lengths and undercuts work in WoW Forever.
 date: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-19
 order: 1
 ---
 In World of Warcraft: Forever every ruleset of a region has three auction houses: the Alliance's, the Horde's and the neutral Blackwater house in the goblin towns. A sale costs a cut of 5% at a faction house and 15% at Blackwater, and every listing costs a deposit worked out from what a merchant pays for the item, which you get back only if it sells. Price your goods just under the first price at which a real quantity is on sale, and check that the result still beats what a merchant pays.
@@ -91,6 +91,10 @@ Hover the line for the net per unit after the cut and the deposit. The terminal'
 The desktop app adds the sales a day measured at your own house, forecasts with their ranges, and the expected loss of deposits on listings that may expire, in every profit it shows.
 
 ## Questions
+
+### How do I get the gold from an auction that sold?
+
+From your mailbox. The auction house sends the sale's gold, less the cut, in a letter to the character that posted it, with the deposit back; an auction that expires or that you cancel comes back by mail too, without the deposit. Open any mailbox and take the gold and items out of the letters. The addon can collect the auction house's letters by itself when you open the mailbox.
 
 ### Do I get my deposit back if I cancel an auction?
 

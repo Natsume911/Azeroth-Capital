@@ -1,8 +1,8 @@
 ---
-title: Casa d'aste di WoW Forever: depositi, taglio e prezzi sotto il tuo
+title: Casa d'aste di WoW Forever: taglio, depositi, prezzi sotto il tuo e incassi
 description: Le case delle fazioni trattengono il 5%, Blackwater il 15%; il deposito torna solo se l'asta vende. Come funzionano costi, durate e concorrenza.
 date: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-19
 order: 1
 ---
 In World of Warcraft: Forever ogni ruleset di una regione ha tre case d'aste: quella dell'Alleanza, quella dell'Orda e la casa neutrale di Blackwater nelle città dei goblin. Su ogni vendita la casa trattiene un taglio del 5% (casa di fazione) o del 15% (Blackwater), e ogni asta costa un deposito calcolato su quanto paga un mercante per l'oggetto, che torna solo se l'asta vende. Il prezzo giusto è appena sotto il primo prezzo a cui è in vendita una quantità vera, e deve comunque battere quello che paga un mercante.
@@ -91,6 +91,10 @@ Passando il mouse sulla riga vedi il netto per unità dopo il taglio e il deposi
 L'app per computer aggiunge le vendite al giorno misurate nella tua casa, le previsioni con il loro intervallo e la perdita attesa di depositi sulle aste che possono scadere, in ogni guadagno che mostra.
 
 ## Domande
+
+### Come incasso l'oro di un'asta venduta?
+
+Dalla cassetta della posta. La casa d'aste manda l'oro della vendita, al netto del taglio, in una lettera al personaggio che l'ha messa in vendita, insieme al deposito; anche un'asta scaduta o annullata torna per posta, senza il deposito. Apri una cassetta qualsiasi e prendi oro e oggetti dalle lettere. L'addon può ritirare da solo le lettere della casa d'aste quando apri la posta.
 
 ### Se annullo un'asta, riavrò il deposito?
 

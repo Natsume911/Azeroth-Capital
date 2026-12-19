@@ -2,7 +2,7 @@
 title: Trading between auction houses in WoW Forever: Alliance, Horde and Blackwater
 description: One character trades at its faction's house and at Blackwater; the other faction's house only through a second character. When a trade between houses pays.
 date: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-19
 order: 4
 ---
 In WoW Forever a character can buy and sell at its own faction's auction house and at Blackwater, the neutral house in the goblin towns; the other faction's house is reachable only through a second character of that faction on the same ruleset, with the goods handed over through a Blackwater auction. A trade between houses pays when the price gap covers Blackwater's 15% cut, the deposits and the hand-off, and when the destination actually buys that many units. Most of the gaps you see do not pass that test.
@@ -64,6 +64,10 @@ The desktop app's Cross-market tab (Market section) compares the three houses of
 Comparing one item shows what 1, 10, 50 and 200 units cost at each house, walking up the listings, and which house sells how many a day. A trade enters the plan of your gold only when it is reachable and rests on fresh prices. In the game, the addon puts the trades on the auction house's search as chips marked *between houses*, and at another house it shows what to buy there and carry.
 
 ## Questions
+
+### Can you trade between Alliance and Horde in WoW Forever?
+
+Not directly: mail and trade between the factions are not available. Both factions meet only at Blackwater, the neutral auction house in Booty Bay, Gadgetzan and Everlook, so goods pass from one faction to the other through a Blackwater auction, with its 15% cut.
 
 ### Can I mail items to a character of the other faction?
 
