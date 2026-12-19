@@ -4355,6 +4355,7 @@ fn the_market_search_matches_the_app_language_and_english() {
         assert!(find("starsilk").is_some());
     }
     assert_eq!(crate::views::fold("Étoffe Königsblut Größe Paño Œil"), "etoffe konigsblut grosse pano oeil");
+}
 
 /// The diagnostics file: what helps a diagnosis is there; no secret and
 /// nothing personal is, on a store seeded with both.
