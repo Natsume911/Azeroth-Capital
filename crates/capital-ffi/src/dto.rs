@@ -3083,6 +3083,122 @@ impl From<engine::craft_results::CraftResult> for CraftResultInfo {
     }
 }
 
+// ------------------------------------------------------ recipe ranking
+
+/// One recipe of the Production page's list, with the figures it sorts and
+/// filters by (`capital_engine::recipe_rank`). Each `*_why` says how the
+/// figure was worked out, or why it is unknown (`None`).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct RankedRecipeInfo {
+    /// One craft valued, as every page values it.
+    pub craft: Craft,
+    /// No character of the view knows it; it has a source to learn it from.
+    pub to_learn: bool,
+    pub cooldown: bool,
+    pub skill_required: Option<u32>,
+    /// Crafts a day at the player's share of the product's sales.
+    pub crafts_a_day: Option<f64>,
+    /// A day's batch, in crafts (one at least).
+    pub batch_crafts: u32,
+    pub daily: Option<i64>,
+    pub daily_why: String,
+    /// Whole crafts over seven days, capped by the demand.
+    pub weekly: Option<i64>,
+    pub weekly_crafts: Option<u32>,
+    pub weekly_why: String,
+    /// Profit over the materials of a craft (1.5 = 150 %).
+    pub roi: Option<f64>,
+    pub roi_why: String,
+    /// To learn: days to earn the recipe's price back; known: days until a
+    /// day's batch sells.
+    pub payback_days: Option<f64>,
+    pub payback_why: String,
+    pub sold_per_day: Option<f64>,
+    pub sell_days: Option<f64>,
+    pub liquidity_why: String,
+    /// The materials of a day's batch.
+    pub capital: Option<i64>,
+    pub capital_why: String,
+    /// The capital, plus the recipe's price when it is still to learn.
+    pub start_cost: Option<i64>,
+    /// Percent the product's price moved before the event measured.
+    pub event_change: Option<f64>,
+    pub event_why: String,
+    /// `None`: rarity not measured.
+    pub rare: Option<bool>,
+    pub rarity_why: String,
+    /// To learn: the cheapest gold price, its source (`auction`,
+    /// `merchant`, `trainer`, `favor`, `drop`) and every source in words.
+    pub learn_price: Option<i64>,
+    pub learn_source: Option<String>,
+    pub learn_sources: Vec<String>,
+}
+
+impl From<engine::recipe_rank::RankedRecipe> for RankedRecipeInfo {
+    fn from(r: engine::recipe_rank::RankedRecipe) -> Self {
+        RankedRecipeInfo {
+            craft: Craft::from(&r.eval),
+            to_learn: r.to_learn,
+            cooldown: r.cooldown,
+            skill_required: r.skill_required,
+            crafts_a_day: r.crafts_a_day,
+            batch_crafts: r.batch_crafts,
+            daily: r.daily,
+            daily_why: r.daily_why,
+            weekly: r.weekly,
+            weekly_crafts: r.weekly_crafts,
+            weekly_why: r.weekly_why,
+            roi: r.roi,
+            roi_why: r.roi_why,
+            payback_days: r.payback_days,
+            payback_why: r.payback_why,
+            sold_per_day: r.sold_per_day,
+            sell_days: r.sell_days,
+            liquidity_why: r.liquidity_why,
+            capital: r.capital,
+            capital_why: r.capital_why,
+            start_cost: r.start_cost,
+            event_change: r.event_change,
+            event_why: r.event_why,
+            rare: r.rare,
+            rarity_why: r.rarity_why,
+            learn_price: r.learn_price,
+            learn_source: r.learn_source,
+            learn_sources: r.learn_sources,
+        }
+    }
+}
+
+/// The Production page's list of recipes: the known ones and those still to
+/// learn with a known source, daily profit first; with the gold the plan
+/// may spend (the budget filter's).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct RecipeRankingInfo {
+    pub market: String,
+    pub character_name: Option<String>,
+    pub professions: Vec<String>,
+    pub gold: Option<i64>,
+    pub budget: Option<i64>,
+    pub budget_why: String,
+    pub share: f64,
+    pub recipes: Vec<RankedRecipeInfo>,
+}
+
+impl From<engine::recipe_rank::RecipeRanking> for RecipeRankingInfo {
+    fn from(v: engine::recipe_rank::RecipeRanking) -> Self {
+        RecipeRankingInfo {
+            market: v.market,
+            character_name: v.character_name,
+            professions: v.professions,
+            gold: v.gold,
+            budget: v.budget,
+            budget_why: v.budget_why,
+            share: v.share,
+            recipes: v.recipes.into_iter().map(RankedRecipeInfo::from).collect(),
+        }
+    }
+}
+
 // ------------------------------------------------- recipes as investments
 
 /// A recipe item on sale that a character of the account could use: what

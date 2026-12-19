@@ -47,6 +47,7 @@ pub fn engine_call(engine: &AzerothEngine, method: &str, args: &Value) -> Option
         "away_auctions" => (|| -> Result<Value, ApiError> { ok(engine.away_auctions()?) })(),
         "backtest" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let hourly: bool = arg(args, "hourly")?; let days: u32 = arg(args, "days")?; ok(engine.backtest(market, hourly, days)?) })(),
         "crafting" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let character_id: Option<String> = arg(args, "character_id")?; ok(engine.crafting(market, character_id)?) })(),
+        "recipe_ranking" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let character_id: Option<String> = arg(args, "character_id")?; ok(engine.recipe_ranking(market, character_id)?) })(),
         "production_plan" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let character_id: Option<String> = arg(args, "character_id")?; let budget: Option<i64> = arg(args, "budget")?; let include_bank: bool = arg(args, "include_bank")?; ok(engine.production_plan(market, character_id, budget, include_bank)?) })(),
         "today_plan" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let character_id: Option<String> = arg(args, "character_id")?; ok(engine.today_plan(market, character_id)?) })(),
         "reset_stock" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; ok(engine.reset_stock(market)?) })(),

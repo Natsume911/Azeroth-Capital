@@ -743,6 +743,14 @@ impl AzerothEngine {
         })
     }
 
+    /// The Production page's list of recipes: those the characters know and
+    /// those still to learn with a known source, with the figures it sorts
+    /// and filters by (daily and weekly profit, ROI, payback, liquidity,
+    /// capital, near events, rarity), daily profit first.
+    pub fn recipe_ranking(&self, market: MarketId, character_id: Option<String>) -> Result<RecipeRankingInfo> {
+        Ok(self.inner.recipe_ranking(&market_key(&market)?, character_id.as_deref(), now())?.into())
+    }
+
     pub fn production_plan(&self, market: MarketId, character_id: Option<String>, budget: Option<i64>, include_bank: bool) -> Result<Plan> {
         let key = market_key(&market)?;
         let p = self.inner.production_plan_at(&key, character_id.as_deref(), budget, include_bank, now())?;

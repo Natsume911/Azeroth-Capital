@@ -1571,6 +1571,62 @@ export interface CraftResultInfo {
   expected_cost: number | null;
 }
 
+/** One recipe of the Production page's list, with the figures it sorts and filters by (`capital_engine::recipe_rank`). Each `*_why` says how the figure was worked out, or why it is unknown (`None`). */
+export interface RankedRecipeInfo {
+  /** One craft valued, as every page values it. */
+  craft: Craft;
+  /** No character of the view knows it; it has a source to learn it from. */
+  to_learn: boolean;
+  cooldown: boolean;
+  skill_required: number | null;
+  /** Crafts a day at the player's share of the product's sales. */
+  crafts_a_day: number | null;
+  /** A day's batch, in crafts (one at least). */
+  batch_crafts: number;
+  daily: number | null;
+  daily_why: string;
+  /** Whole crafts over seven days, capped by the demand. */
+  weekly: number | null;
+  weekly_crafts: number | null;
+  weekly_why: string;
+  /** Profit over the materials of a craft (1.5 = 150 %). */
+  roi: number | null;
+  roi_why: string;
+  /** To learn: days to earn the recipe's price back; known: days until a day's batch sells. */
+  payback_days: number | null;
+  payback_why: string;
+  sold_per_day: number | null;
+  sell_days: number | null;
+  liquidity_why: string;
+  /** The materials of a day's batch. */
+  capital: number | null;
+  capital_why: string;
+  /** The capital, plus the recipe's price when it is still to learn. */
+  start_cost: number | null;
+  /** Percent the product's price moved before the event measured. */
+  event_change: number | null;
+  event_why: string;
+  /** `None`: rarity not measured. */
+  rare: boolean | null;
+  rarity_why: string;
+  /** To learn: the cheapest gold price, its source (`auction`, `merchant`, `trainer`, `favor`, `drop`) and every source in words. */
+  learn_price: number | null;
+  learn_source: string | null;
+  learn_sources: string[];
+}
+
+/** The Production page's list of recipes: the known ones and those still to learn with a known source, daily profit first; with the gold the plan may spend (the budget filter's). */
+export interface RecipeRankingInfo {
+  market: string;
+  character_name: string | null;
+  professions: string[];
+  gold: number | null;
+  budget: number | null;
+  budget_why: string;
+  share: number;
+  recipes: RankedRecipeInfo[];
+}
+
 /** A recipe item on sale that a character of the account could use: what it costs, what one craft earns and in how long it pays for itself. */
 export interface RecipeOfferInfo {
   item_id: number;
@@ -2815,6 +2871,7 @@ export const engine = {
   awayAuctions: () => call<AwayAuctionInfo[]>("away_auctions", {}),
   backtest: (market: MarketId, hourly: boolean, days: number) => call<BacktestReport>("backtest", { market: market, hourly: hourly, days: days }),
   crafting: (market: MarketId, characterId: string | null) => call<CraftingView>("crafting", { market: market, character_id: characterId }),
+  recipeRanking: (market: MarketId, characterId: string | null) => call<RecipeRankingInfo>("recipe_ranking", { market: market, character_id: characterId }),
   productionPlan: (market: MarketId, characterId: string | null, budget: number | null, includeBank: boolean) => call<Plan>("production_plan", { market: market, character_id: characterId, budget: budget, include_bank: includeBank }),
   todayPlan: (market: MarketId, characterId: string | null) => call<TodayPlanInfo>("today_plan", { market: market, character_id: characterId }),
   resetStock: (market: MarketId) => call<ResetStockInfo>("reset_stock", { market: market }),
