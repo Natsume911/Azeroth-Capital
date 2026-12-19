@@ -1868,7 +1868,7 @@ function T.ProfessionCards()
 			if skill then card.skill, card.max = skill, max end
 			if path and rows then
 				card.target = tonumber(path.target) or 300
-				local tip = { string.format("%s %d → %d", card.label, card.skill, tonumber(path.to) or card.target), L.Status(path, rows, card.skill, card.max, slug) }
+				local tip = { string.format("%s %d · %s", card.label, card.skill, string.format(ns.T("fino a %d", "to %d"), tonumber(path.to) or card.target)), L.Status(path, rows, card.skill, card.max, slug) }
 				local first = rows[1]
 				if first and first.kind == "r" and first.due then
 					card.rank = { name = tostring(first.step.n), place = ns.Places and ns.Places.ForRank and ns.Places.ForRank(first.step.places) or nil }

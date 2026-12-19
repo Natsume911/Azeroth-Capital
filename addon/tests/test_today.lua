@@ -374,6 +374,9 @@ do
 	check(a.button and a.button.kind == "open" and a.button.prof == "Alchimia" and a.button.spell == 2330, "its button: the profession opened on the recipe")
 	local one, two = T.ProfessionLines(a)
 	check(has(one, "Minor Healing Potion") and has(two, "Prossimo rango: Lavorante, da abilità 75"), "its lines: " .. tostring(one) .. " | " .. tostring(two))
+	-- No glyph the game's fonts lack, anywhere on a card.
+	local glyphs = joined(a.tip) .. " " .. tostring(one) .. " " .. tostring(two) .. " " .. tostring(a.button.label)
+	for _, g in ipairs({ "→", "≤", "−", "✓", "▲", "★" }) do check(not has(glyphs, g), "no " .. g .. " on a card") end
 	local herb = cards[2]
 	check(herb.gather and herb.button and herb.button.label == "Dove farmare", "a gathering profession: where to farm")
 	herb.button.run()
