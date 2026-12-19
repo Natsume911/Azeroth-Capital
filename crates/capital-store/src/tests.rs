@@ -1211,3 +1211,62 @@ fn a_copy_restored_never_loses_the_one_restored_to_rotation() {
     s.restore_backup(&oldest.name, 1_800_100_000).unwrap();
     assert_eq!(s.setting("v").unwrap().as_deref(), Some("oldest"));
 }
+
+#[test]
+fn the_copy_before_the_last_migration_outlives_the_rotation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capital.sqlite");
+    {
+        let old = Store::open_with(&path, &schema::MIGRATIONS[..5]).unwrap();
+        old.set_setting("market", "us/pvp/neutral").unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    let migration = s.backups()[0].clone();
+    assert_eq!(migration.kind, BackupKind::Migration);
+    // A fortnight of daily copies and a few by hand: the newest seven are
+    // kept, and the copy taken before the migration besides.
+    let t0 = migration.at + capital_core::DAY;
+    for k in 0..14 {
+        s.backup(BackupKind::Daily, t0 + k * capital_core::DAY).unwrap();
+    }
+    let copies = s.backups();
+    assert_eq!(copies.len(), BACKUPS_KEPT + 1);
+    assert!(copies.iter().any(|c| c.name == migration.name), "the way back to the previous version's data stays");
+    assert_eq!(copies.iter().filter(|c| c.kind == BackupKind::Daily).count(), BACKUPS_KEPT);
+}
+
+#[test]
+fn a_copy_of_an_older_schema_is_put_in_place_without_migrating_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capital.sqlite");
+    assert_eq!(peek_schema(&path).unwrap(), None, "no database yet");
+    {
+        let old = Store::open_with(&path, &schema::MIGRATIONS[..5]).unwrap();
+        old.set_setting("market", "us/pvp/neutral").unwrap();
+    }
+    let newest = schema::MIGRATIONS.len() as i64;
+    let migration = {
+        let s = Store::open(&path).unwrap();
+        s.set_setting("market", "eu/normal/horde").unwrap();
+        s.backups()[0].clone()
+    };
+    assert_eq!(peek_schema(&path).unwrap(), Some(newest));
+    // Going back to the version that read schema 5: its copy, as it is.
+    let before = restore_file(&path, &migration.name, 1_900_000_000).unwrap();
+    assert_eq!((before.kind, before.schema), (BackupKind::Restore, newest), "the data as the newer version left it");
+    assert_eq!(peek_schema(&path).unwrap(), Some(5), "not migrated");
+    {
+        let old = Store::open_with(&path, &schema::MIGRATIONS[..5]).unwrap();
+        assert_eq!(old.setting("market").unwrap().as_deref(), Some("us/pvp/neutral"));
+    }
+    // And forward again: the newer data back in place.
+    restore_file(&path, &before.name, 1_900_000_100).unwrap();
+    assert_eq!(peek_schema(&path).unwrap(), Some(newest));
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.setting("market").unwrap().as_deref(), Some("eu/normal/horde"));
+    // Only a copy of the folder, by its name.
+    drop(s);
+    for bad in ["../capital.sqlite", "capital-1-manual-v1.sqlite", ""] {
+        assert!(restore_file(&path, bad, 1_900_000_200).is_err(), "{bad}");
+    }
+}

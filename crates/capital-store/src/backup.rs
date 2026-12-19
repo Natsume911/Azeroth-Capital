@@ -4,7 +4,9 @@
 //! database made by SQLite itself (`VACUUM INTO`, a consistent snapshot
 //! even while the app writes), written under a temporary name and renamed
 //! once complete, so a copy listed is never half written. The newest
-//! [`BACKUPS_KEPT`] are kept.
+//! [`BACKUPS_KEPT`] are kept, and the newest copy taken before a migration
+//! besides, however old: the data as the previous version of the app left
+//! it, which going back to that version puts in place ([`restore_file`]).
 //!
 //! A copy's file name says whose it is and what it is:
 //! `<database name>-<unix time>-<kind>-v<schema>.sqlite`
@@ -13,6 +15,7 @@
 use std::path::{Path, PathBuf};
 
 use capital_core::{Timestamp, DAY};
+use rusqlite::{Connection, OpenFlags};
 
 use crate::{Result, Store, StoreError};
 
@@ -121,15 +124,19 @@ fn list_in(dir: &Path, prefix: &str) -> Vec<BackupInfo> {
 }
 
 /// Deletes all but the newest `keep` copies; `spare` (a copy about to be
-/// restored) is never deleted.
+/// restored) is never deleted, nor the newest copy taken before a
+/// migration (the way back to the previous version's data).
 fn rotate(db: &Path, keep: usize, spare: Option<&str>) {
     let mut kept = 0;
+    let mut migration_seen = false;
     for b in list(db) {
         if Some(b.name.as_str()) == spare {
             continue;
         }
+        let last_migration = b.kind == BackupKind::Migration && !migration_seen;
+        migration_seen |= b.kind == BackupKind::Migration;
         kept += 1;
-        if kept > keep {
+        if kept > keep && !last_migration {
             let _ = std::fs::remove_file(&b.path);
         }
     }
@@ -137,6 +144,66 @@ fn rotate(db: &Path, keep: usize, spare: Option<&str>) {
 
 fn io(e: std::io::Error, what: &Path) -> StoreError {
     StoreError::Invalid(format!("{}: {e}", what.display()))
+}
+
+/// Copies the data `conn` holds (the database at `db`) into the backups
+/// folder, then rotates the copies.
+fn copy_of(conn: &Connection, db: &Path, kind: BackupKind, now: Timestamp, spare: Option<&str>) -> Result<BackupInfo> {
+    let dir = backup_dir(db);
+    let prefix = prefix(db);
+    std::fs::create_dir_all(&dir).map_err(|e| io(e, &dir))?;
+    let schema: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    // Two copies in the same second get distinct names.
+    let mut at = now.max(0);
+    while dir.join(file_name(&prefix, at, kind, schema)).exists() {
+        at += 1;
+    }
+    let name = file_name(&prefix, at, kind, schema);
+    let path = dir.join(&name);
+    let part = dir.join(format!("{name}.part"));
+    let _ = std::fs::remove_file(&part);
+    let target = part.to_str().ok_or_else(|| StoreError::Invalid(format!("{}: not a valid path", part.display())))?;
+    if let Err(e) = conn.execute("VACUUM INTO ?1", [target]) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e.into());
+    }
+    std::fs::rename(&part, &path).map_err(|e| io(e, &path))?;
+    rotate(db, BACKUPS_KEPT, spare);
+    let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    Ok(BackupInfo { name, path, at, kind, schema, bytes })
+}
+
+/// The schema version of the database at `db`, read without opening it
+/// for writing or migrating it (None: there is no database there).
+pub fn peek_schema(db: &Path) -> Result<Option<i64>> {
+    if !db.is_file() {
+        return Ok(None);
+    }
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    Ok(Some(conn.pragma_query_value(None, "user_version", |r| r.get(0))?))
+}
+
+/// Puts the copy `name` (one of [`list`]) in place of the data at `db` as
+/// the copy is, whatever its schema, never migrated: going back to an older
+/// version of the app, which reads only its own schema, or forward again to
+/// the data a newer one left. The data as it is now is copied first (kind
+/// `restore`) and returned: the way back. Works on the file itself, so no
+/// [`Store`] of this process may hold it open (a connection that went on
+/// writing would write into data of another schema).
+pub fn restore_file(db: &Path, name: &str, now: Timestamp) -> Result<BackupInfo> {
+    let chosen = list(db).into_iter().find(|b| b.name == name).ok_or_else(|| StoreError::Invalid(format!("no copy named {name}")))?;
+    if !db.is_file() {
+        return Err(StoreError::Invalid(format!("no database at {}", db.display())));
+    }
+    let mut conn = Connection::open(db)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let before = copy_of(&conn, db, BackupKind::Restore, now, Some(name))?;
+    conn.restore("main", &chosen.path, rusqlite::backup::NO_PROGRESS)?;
+    // Everything into the file itself before it is left to another
+    // version (a journal of this connection's is not read by an older one
+    // that opens it otherwise).
+    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).ok();
+    Ok(before)
 }
 
 impl Store {
@@ -162,28 +229,7 @@ impl Store {
 
     pub(crate) fn backup_sparing(&self, kind: BackupKind, now: Timestamp, spare: Option<&str>) -> Result<Option<BackupInfo>> {
         let Some(db) = self.path.clone() else { return Ok(None) };
-        let dir = backup_dir(&db);
-        let prefix = prefix(&db);
-        std::fs::create_dir_all(&dir).map_err(|e| io(e, &dir))?;
-        let schema = self.schema_version()?;
-        // Two copies in the same second get distinct names.
-        let mut at = now.max(0);
-        while dir.join(file_name(&prefix, at, kind, schema)).exists() {
-            at += 1;
-        }
-        let name = file_name(&prefix, at, kind, schema);
-        let path = dir.join(&name);
-        let part = dir.join(format!("{name}.part"));
-        let _ = std::fs::remove_file(&part);
-        let target = part.to_str().ok_or_else(|| StoreError::Invalid(format!("{}: not a valid path", part.display())))?;
-        if let Err(e) = self.conn.execute("VACUUM INTO ?1", [target]) {
-            let _ = std::fs::remove_file(&part);
-            return Err(e.into());
-        }
-        std::fs::rename(&part, &path).map_err(|e| io(e, &path))?;
-        rotate(&db, BACKUPS_KEPT, spare);
-        let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        Ok(Some(BackupInfo { name, path, at, kind, schema, bytes }))
+        copy_of(&self.conn, &db, kind, now, spare).map(Some)
     }
 
     /// The copy of the day: made when none is newer than a day.

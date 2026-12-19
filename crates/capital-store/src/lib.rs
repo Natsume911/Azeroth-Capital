@@ -11,7 +11,7 @@
 mod backup;
 mod schema;
 
-pub use backup::{backup_dir, BackupInfo, BackupKind, BACKUPS_KEPT, BACKUP_DIR};
+pub use backup::{backup_dir, list as backups_of, peek_schema, restore_file, BackupInfo, BackupKind, BACKUPS_KEPT, BACKUP_DIR};
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -199,6 +199,13 @@ impl Store {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         Self::init(conn, Some(path.to_path_buf()), migrations)
+    }
+
+    /// Opens the database with only its first `n` migrations, as an older
+    /// version of the app does (tests of going back to one).
+    #[doc(hidden)]
+    pub fn open_at_schema(path: &Path, n: usize) -> Result<Store> {
+        Self::open_with(path, &schema::MIGRATIONS[..n.min(schema::MIGRATIONS.len())])
     }
 
     pub fn open_in_memory() -> Result<Store> {
