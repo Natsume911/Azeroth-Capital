@@ -93,14 +93,17 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
     let Some(snapshot) = db.latest_snapshot(market)? else { return Ok(None) };
     let items = db.items()?;
     // What each item sold for this past week here: no sale is expected far
-    // above it (a lone auction at ten times the price is no market).
-    let usual = db.usual_prices(market, snapshot.taken_at)?;
+    // above it (a lone auction at ten times the price is no market). An
+    // item a hotfix moved this week counts only its days since.
+    let regimes = crate::hotfix::regimes(&items, market);
+    let (usual, fresh) = crate::hotfix::usual_prices(db, market, snapshot.taken_at, &regimes)?;
     // Where the units on sale stand (the house's overview from
     // auctionhouse.tk.gg), for the batches' time to sell.
     let near = if settings.tk_sales { crate::tk::near_ask(db, market, snapshot.taken_at)? } else { HashMap::new() };
     let book = PriceBook::new(&snapshot, &items, settings.fees_for(market.house))
         .with_strategy(settings.sell_strategy)
-        .with_usual((*usual).clone())
+        .with_usual(usual)
+        .with_fresh(fresh)
         .with_near_ask(near);
     Ok(Some((snapshot, book)))
 }
@@ -231,14 +234,17 @@ pub(crate) fn known_in_market(characters: &[Character], market: &MarketKey) -> H
 /// history holds one point a day where it was imported and one an hour
 /// where the app ran, so counting points left a fresh install with no
 /// reference at all (15 daily points never reach 24) and made the "14-day
-/// median" of a running app the median of its last two days.
+/// median" of a running app the median of its last two days. An item a
+/// hotfix moved counts only its days since its new level started
+/// (`crate::hotfix`): none until it has five of them.
 pub(crate) fn references(db: &Store, market: &MarketKey, now: Timestamp) -> Result<HashMap<ItemId, Reference>> {
     let since = now - REFERENCE_WINDOW;
     let series = db.market_value_series(market, since)?;
+    let regimes = crate::hotfix::regimes_of(db, market)?;
     Ok(series
         .into_iter()
         .filter_map(|(item, pts)| {
-            let price = median_of_days(&pts, since, now + 1, REFERENCE_MIN_DAYS)?;
+            let price = median_of_days(&pts, regimes.since(item, since, now), now + 1, REFERENCE_MIN_DAYS)?;
             Some((item, Reference { price, kind: ReferenceKind::HistoryMedian }))
         })
         .collect())
@@ -1127,13 +1133,16 @@ impl Engine {
                 });
             }
         }
+        // An item a hotfix moved counts only its days since its new level
+        // (`crate::hotfix`): twice the herbs a node means more on sale too.
+        let regimes = crate::hotfix::regimes_of(&db, market)?;
         for item in units.keys().chain(watched.iter()).copied().collect::<HashSet<_>>() {
             let Some(q) = book.quote(item) else { continue };
             // The week's usual count: the median over its days of each day's
             // median, three days at least (days, not points, as the
             // references).
             let week: Vec<PricePoint> = db.history(market, item, now - 7 * DAY)?.iter().map(|h| PricePoint { at: h.at, price: h.quantity as i64 }).collect();
-            let Some(usual) = median_of_days(&week, now - 7 * DAY, now + 1, 3) else { continue };
+            let Some(usual) = median_of_days(&week, regimes.since(item, now - 7 * DAY, now), now + 1, 3) else { continue };
             // Few on sale sets the price only where buyers are: a sale a day
             // at least, and a price that is not sliding under its usual one
             // (fewer listings of something nobody buys, or that is losing
@@ -1185,7 +1194,7 @@ impl Engine {
         // went it 75 % (344 calls; a week of 60 busy items, hourly:
         // `capital backtest --hourly`). A thin sample: measure it again.
         for item in &watched {
-            let pts: Vec<PricePoint> = db.history(market, *item, now - 21 * DAY)?.iter().map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
+            let pts: Vec<PricePoint> = db.history(market, *item, regimes.since(*item, now - 21 * DAY, now))?.iter().map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
             if let Some(f) = forecast(&pts, ForecastSpec::HOURLY) {
                 if f.confidence != capital_core::forecast::Confidence::Low && f.expected_change_pct.abs() >= 10.0 {
                     out.push(Alert {

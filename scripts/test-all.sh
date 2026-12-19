@@ -33,6 +33,9 @@ rm -rf "$WORLD_TMP"
 echo "==> Contract: the addon's rank guide = the engine's"
 python3 scripts/gen-skill-data.py --check
 
+echo "==> Contract: the addon's calendar of hotfixes = data/hotfixes.json"
+python3 -I scripts/gen-hotfixes.py --check
+
 echo "==> Contract: addon output = golden file read by the engine tests"
 diff -u fixtures/addon_harness_output.lua addon/tests/out/AzerothCapital.lua
 diff -u fixtures/vendor_harness_output.lua addon/tests/out/Vendor.lua
@@ -68,6 +71,7 @@ python3 site/tests/test_slugs.py >/dev/null
 python3 site/tests/test_flips.py >/dev/null
 python3 site/tests/test_freshness.py >/dev/null
 python3 site/tests/test_scorecard.py >/dev/null
+python3 site/tests/test_hotfixes.py >/dev/null
 MARKET_DATA=site/tests/fixtures/market SITE_DIST="$TMP/site" python3 site/build.py >/dev/null
 SITE_DIST="$TMP/site" python3 site/check.py
 

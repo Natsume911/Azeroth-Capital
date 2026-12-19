@@ -124,6 +124,12 @@ pub struct ItemDetail {
     /// merchant or at auction (an estimate from the game's rules).
     #[serde(default)]
     pub disenchant: Option<DisenchantView>,
+    /// When a hotfix moved its price level within the two weeks its figures
+    /// look back at, in the app's language: "New price level since 17 Dec
+    /// (hotfix: twice the herbs per node)". Its usual price, its figures and
+    /// its forecasts count only the days since (`crate::hotfix`).
+    #[serde(default)]
+    pub price_level: Option<String>,
 }
 
 /// An item's three options and the best ([`capital_core::disenchant`]),
@@ -285,7 +291,14 @@ impl Engine {
             .iter()
             .map(|h| HistoryPoint { at: h.at, min_buyout: h.min_buyout, market_value: h.market_value, quantity: h.quantity })
             .collect();
-        let mv: Vec<PricePoint> = rows.iter().map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
+        // The chart shows every day; the figures and the forecasts count
+        // only the days of the item's price level, when a hotfix moved it.
+        let regimes = capital_core::hotfix::Regimes::resolve(crate::hotfix::calendar(), Some(market.region.as_str()), std::iter::once(&item));
+        let all: Vec<PricePoint> = rows.iter().map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
+        let mv = crate::hotfix::since_level(&regimes, item_id, now, &all);
+        let price_level = regimes
+            .recent(item_id, now, 14 * DAY)
+            .map(|c| capital_core::hotfix::note_text(if settings.language == "en" { "en" } else { "it" }, c));
         let book = book_for(&db, &settings, market)?;
         let quote = book.as_ref().and_then(|(_, b)| b.quote(item_id).cloned());
         let recipes = merged_recipes(&db)?;
@@ -365,6 +378,7 @@ impl Engine {
             watch,
             source_url,
             disenchant,
+            price_level,
         })
     }
 

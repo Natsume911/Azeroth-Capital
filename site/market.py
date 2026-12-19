@@ -12,6 +12,13 @@ It also reads the optional relations.json.gz (recipes, merchants, drops)
 and works out the daily reports (/reports/<day>/): each complete day
 against the one before.
 
+The price regime rule: the repository's calendar of the hotfixes that moved
+prices overnight (data/hotfixes.json, docs/MARKET-DATA.md) starts an
+affected item's price level again the day after the hotfix; the days before
+do not count toward its 30-day median, its 7-day change, the lists built on
+them or a new high or low, and until three days exist since it has no
+median (read_hotfixes, Market.level).
+
 The items' addresses are permanent: the slug registry (slugs.json.gz,
 SLUG_REGISTRY, kept on the market-data release) gives every item that ever
 had a page its slug for good, with the last price it was seen at, so its
@@ -20,6 +27,7 @@ page stays when it is no longer on sale. See assign_slugs().
 Without MARKET_DATA nothing here runs and the site has no market pages.
 Python's standard library only.
 """
+import bisect
 import datetime
 import gzip
 import heapq
@@ -102,6 +110,13 @@ DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ICON_RE = re.compile(r"^[a-z0-9_-]{1,96}$")
 # The living guides' files (capital market-data guides).
 GUIDES = ("leveling", "dungeons", "farming")
+# The calendar of the hotfixes that moved prices overnight, and how long an
+# item's page says one moved its price level: while its 30-day median still
+# looks back before it.
+HOTFIXES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "hotfixes.json")
+HOTFIX_REGIONS = ("us", "eu", "kr", "tw")
+LEVEL_NOTE_DAYS = 30
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 class DataError(Exception):
@@ -194,6 +209,47 @@ def load(folder, registry=None):
             except DataError as e:
                 print(f"{name}.json.gz left out: {e}", file=sys.stderr)
     return m
+
+
+def read_hotfixes(path=HOTFIXES):
+    """The hotfixes that moved prices overnight (data/hotfixes.json), oldest
+    first: [{"id", "date" (ISO), "from" (the new level's first day, the day
+    after), "regions", "title", "source", "groups": [{"items", "class",
+    "subclass", "except", "note"}]}]; [] without the file. A calendar that
+    does not read stops the build (scripts/gen-hotfixes.py --check says
+    why)."""
+    if not path or not os.path.isfile(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError) as e:
+        raise DataError(f"{path}: {e}") from e
+    if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("hotfixes"), list):
+        raise DataError(f"{path}: not a calendar of version 1")
+    out = []
+    for h in doc["hotfixes"]:
+        try:
+            date = h["date"]
+            if not DAY_RE.match(date):
+                raise ValueError(date)
+            groups = []
+            for g in h["affects"]:
+                ids = {int(i["id"]) for i in g.get("items") or []}
+                cls, sub = g.get("class"), g.get("subclass")
+                groups.append({"items": ids, "class": cls["name"].lower() if cls else None, "subclass": sub["name"].lower() if sub else None,
+                               "except": {int(i["id"]) for i in g.get("except") or []}, "note": clean_text(g["note"]["en"], 80)})
+            out.append({"id": str(h["id"]), "date": date, "from": _next_day(date), "regions": set(h["regions"]),
+                        "title": clean_text(h["title"], 200), "source": h["source"] if str(h["source"]).startswith("https://") else "", "groups": groups})
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            raise DataError(f"{path}: hotfix {h.get('id') if isinstance(h, dict) else h!r}: {e!r}") from e
+    return sorted(out, key=lambda h: h["date"])
+
+
+def short_date(iso):
+    """2026-12-17 as "17 Dec"."""
+    t = datetime.date.fromisoformat(iso)
+    return f"{t.day} {MONTHS[t.month - 1]}"
 
 
 def assign_slugs(held, candidates, names):
@@ -431,7 +487,7 @@ class Relations:
 
 
 class Market:
-    def __init__(self, index, current, history, registry=None):
+    def __init__(self, index, current, history, registry=None, hotfixes=None):
         if not isinstance(index, dict) or index.get("version") != 1:
             raise DataError("index.json: unknown version")
         self.updated = index.get("updated") if ISO_RE.match(str(index.get("updated", ""))) else ""
@@ -519,6 +575,10 @@ class Market:
             self.history[key] = out
 
         self._stats = {}
+        # The hotfixes that moved prices (the repository's calendar unless
+        # given), and each item's changes of level, by region.
+        self.hotfixes = read_hotfixes() if hotfixes is None else hotfixes
+        self._levels = {}
         self.relations = None
         # The living guides (leveling, dungeons, farming), when given.
         self.guides = {}
@@ -552,6 +612,59 @@ class Market:
         doc["houses"] = houses
         doc["updated"] = doc.get("updated") if ISO_RE.match(str(doc.get("updated", ""))) else ""
         self.guides[name] = doc
+
+    # ---------------------------------------------------------- price levels
+
+    def changes(self, item):
+        """The hotfixes that moved an item, oldest first: [(hotfix, group)],
+        the first group naming it (listed, or of its class and subclass and
+        not excepted)."""
+        if item not in self._levels:
+            meta = self.items.get(item) or {}
+            cls, sub = (meta.get("class") or "").lower(), (meta.get("subclass") or "").lower()
+            out = []
+            for h in self.hotfixes:
+                for g in h["groups"]:
+                    if item in g["items"] or (g["class"] and item not in g["except"] and cls == g["class"] and (g["subclass"] is None or sub == g["subclass"])):
+                        out.append((h, g))
+                        break
+            self._levels[item] = out
+        return self._levels[item]
+
+    def level(self, item, region, day=None):
+        """The latest hotfix that moved `item` in `region` by `day` (ISO, the
+        data's day when None): (hotfix, group) or None."""
+        day = day or self.today
+        for h, g in reversed(self.changes(item)):
+            if h["date"] <= day and (region is None or region in h["regions"]):
+                return h, g
+        return None
+
+    def level_index(self, item, region, d):
+        """The first day index whose prices count on day index `d`: that of
+        the item's new level when a hotfix moved it (past `d` on the hotfix's
+        own day: none count yet), else 0."""
+        lv = self.level(item, region, self.days[d] if 0 <= d < len(self.days) else None)
+        return bisect.bisect_left(self.days, lv[0]["from"]) if lv else 0
+
+    def level_note(self, item):
+        """The line an item's page shows while its 30-day median still looks
+        back before a hotfix that moved it: "New price level since 17 Dec
+        (hotfix: twice the herbs per node)", with the regions when the hotfix
+        is not in all of the data's; and Blizzard's notes. (text, source) or
+        None."""
+        regions = sorted({h["region"] for h in self.houses}, key=lambda r: (ORDER_REGION.index(r) if r in ORDER_REGION else 9, r))
+        found = [(lv, r) for r in regions for lv in [self.level(item, r)] if lv]
+        if not found:
+            return None
+        h, g = max((lv for lv, _r in found), key=lambda lv: lv[0]["date"])
+        if self.today >= (datetime.date.fromisoformat(h["from"]) + datetime.timedelta(days=LEVEL_NOTE_DAYS)).isoformat():
+            return None
+        text = f"New price level since {short_date(h['date'])} (hotfix: {g['note']})"
+        where = [r for _lv, r in found if _lv[0] is h]
+        if len(where) < len(regions):
+            text += " in " + " and ".join(REGIONS.get(r, r.upper()) for r in where)
+        return text + ".", h["source"]
 
     # ---------------------------------------------------------- items
 
@@ -667,9 +780,11 @@ class Market:
             listed = [p for p in series if p[3] > 0] or list(series)
             seen, market, low, qty = listed[-1]
             auctions, sales = 0, None
-        recent = [m for d, m, _l, _q in series if d >= self.last - 29]
+        # An item a hotfix moved counts only the days of its new level.
+        lo = self.level_index(item, self.house[key]["region"], self.last)
+        recent = [m for d, m, _l, _q in series if d >= max(self.last - 29, lo)]
         median = round(statistics.median(recent)) if len(recent) >= 3 else None
-        then = [m for d, m, _l, _q in series if self.last - 9 <= d <= self.last - 7]
+        then = [m for d, m, _l, _q in series if max(self.last - 9, lo) <= d <= self.last - 7]
         change7 = round((market / then[-1] - 1) * 100, 1) if cur and then and then[-1] else None
         out = {"market": market, "low": low, "qty": qty, "auctions": auctions, "sales": sales, "median": median, "change7": change7,
                "now": bool(cur), "seen": seen}
@@ -931,10 +1046,14 @@ class Market:
         days = set(self.report_days() if days is None else days)
         out = {d: {} for d in days}
         for key in self.report_houses():
+            region = self.house[key]["region"]
             per_day = {d: {"risers": [], "fallers": [], "listed": [], "highs": [], "lows": [], "changes": [], "count": 0, "count_before": 0} for d in days}
             for item, series in self.history.get(key, {}).items():
                 if item not in self.slugs:
                     continue
+                # A new high or low counts only the days of the item's price
+                # level, when a hotfix moved it (the day's move stays news).
+                moved = bool(self.changes(item))
                 markets = [m for _d, m, _l, _q in series]
                 lo = 0
                 for n, (d, market, _low, qty) in enumerate(series):
@@ -950,6 +1069,10 @@ class Market:
                         continue
                     while series[lo][0] < d - REPORT_WINDOW:
                         lo += 1
+                    if moved:
+                        first = self.level_index(item, region, d)
+                        while lo < n and series[lo][0] < first:
+                            lo += 1
                     if n >= 1 and series[n - 1][0] == d - 1:
                         _pd, before, _pl, pqty = series[n - 1]
                         if pqty >= REPORT_MIN_UNITS and before >= REPORT_FLOOR:

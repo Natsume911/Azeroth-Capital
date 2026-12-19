@@ -1136,6 +1136,7 @@ MARKET_TEXT = {
     "last_price": "last {price}, {date}",
     "vendor_no_auctions": "A merchant pays {v}; with no auctions on this house now there is nothing to compare it with.",
     "gone_note": "Not on sale at any auction house since {date}.",
+    "level_source": "Blizzard's notes",
     "retired_lead": "Not on sale at any WoW Forever auction house since {date}. The last market value seen was {price} on {house}, on {when}.",
     "retired_card": "Last price seen",
     "retired_house": "House",

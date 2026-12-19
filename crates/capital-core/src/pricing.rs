@@ -196,6 +196,10 @@ pub struct PriceBook {
     /// What each item usually sold for at this house lately (the engine's
     /// median of the last days), for the items with enough history.
     usual: HashMap<ItemId, Copper>,
+    /// The items whose price level a hotfix changed lately, and when the
+    /// new level started counting ([`crate::hotfix`]): their usual price is
+    /// their own history's since then, or none.
+    fresh: HashMap<ItemId, crate::Timestamp>,
     /// The rule of the crafts ([`PriceBook::craft_sale_price`]) and the rule
     /// of the trades, bargains and liquidation values
     /// ([`PriceBook::sell_price_within`]). Only the decision test changes
@@ -214,6 +218,7 @@ impl PriceBook {
             sell_strategy: SellStrategy::default(),
             taken_at: snapshot.taken_at,
             usual: HashMap::new(),
+            fresh: HashMap::new(),
             craft_rule: SaleRule::TodayHeld,
             trade_rule: SaleRule::ExpectedSale,
         }
@@ -233,14 +238,34 @@ impl PriceBook {
         self
     }
 
+    /// The items whose price level a hotfix changed within the usual
+    /// price's window, with when the new level started counting
+    /// ([`crate::hotfix::Regimes::fresh`]). The usual prices given
+    /// ([`PriceBook::with_usual`]) must count only the days since.
+    pub fn with_fresh(mut self, fresh: HashMap<ItemId, crate::Timestamp>) -> PriceBook {
+        self.fresh = fresh;
+        self
+    }
+
+    /// When the item's new price level started counting, for an item a
+    /// hotfix moved within the usual price's window.
+    pub fn fresh_since(&self, item: ItemId) -> Option<crate::Timestamp> {
+        self.fresh.get(&item).copied()
+    }
+
     /// What an item usually sells for here: its recent history's median;
     /// else the average price paid for it in the region lately (the feed's
     /// one price from sales, not asks); else, for an item whose price rose
     /// in the last day, the price it had a day ago (the feed's 24-hour
-    /// change says it). `None` when none is known.
+    /// change says it). `None` when none is known. An item a hotfix moved
+    /// lately ([`PriceBook::with_fresh`]) has only its history's since:
+    /// the feed's figures reach back before it.
     pub fn usual(&self, item: ItemId) -> Option<Copper> {
         if let Some(p) = self.usual.get(&item) {
             return Some(*p);
+        }
+        if self.fresh.contains_key(&item) {
+            return None;
         }
         let q = self.quotes.get(&item)?;
         if let Some(paid) = q.avg_sale.filter(|p| *p > 0) {
@@ -700,6 +725,12 @@ mod tests {
         let b = book(vec![q], vec![]);
         assert_eq!(b.usual(2), Some(100), "a price paid before a price asked a day ago");
         assert_eq!(b.sell_price(2), Some(150));
-        assert_eq!(b.with_usual(HashMap::from([(2, 280)])).usual(2), Some(280), "the house's own history first");
+        assert_eq!(b.clone().with_usual(HashMap::from([(2, 280)])).usual(2), Some(280), "the house's own history first");
+        // A hotfix moved it lately: its own days since, or nothing (the
+        // feed's figures reach back before the hotfix).
+        let moved = b.clone().with_fresh(HashMap::from([(2, 1_797_552_000)]));
+        assert_eq!(moved.usual(2), None);
+        assert_eq!(moved.fresh_since(2), Some(1_797_552_000));
+        assert_eq!(moved.with_usual(HashMap::from([(2, 90)])).usual(2), Some(90));
     }
 }

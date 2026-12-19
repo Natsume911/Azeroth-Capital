@@ -33,6 +33,7 @@ AuctionUI.lua
 Auctionator.lua
 Scan.lua
 Vendor.lua
+HotfixData.lua
 History.lua
 Guard.lua
 Crafting.lua

@@ -245,6 +245,10 @@
   padding-top: 8px;
   border-top: 1px solid var(--hairline);
 }
+/* A hotfix moved the price level lately. */
+.mv-level {
+  color: var(--caution);
+}
 
 /* The verdict, first under the item's name: what to do with it. */
 .mv-verdict {

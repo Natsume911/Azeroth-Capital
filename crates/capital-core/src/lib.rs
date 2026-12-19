@@ -28,6 +28,7 @@ pub mod duration;
 pub mod fees;
 pub mod goal;
 pub mod forecast;
+pub mod hotfix;
 pub mod item;
 pub mod ledger;
 pub mod leveling;

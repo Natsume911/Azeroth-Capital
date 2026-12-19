@@ -869,6 +869,10 @@ pub struct ItemDetail {
     /// For an item that can be disenchanted: its three options and the
     /// best (an estimate from the game's rules).
     pub disenchant: Option<DisenchantInfo>,
+    /// When a hotfix moved its price level lately, in the app's language:
+    /// "New price level since 17 Dec (hotfix: twice the herbs per node)".
+    /// Its usual price, figures and forecasts count only the days since.
+    pub price_level: Option<String>,
 }
 
 /// Disenchant an item, sell it to a merchant or at auction: the expected

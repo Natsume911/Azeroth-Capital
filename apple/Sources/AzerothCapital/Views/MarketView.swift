@@ -610,13 +610,14 @@ struct ItemDetailView: View {
     }
 
     /// The forecast of the chart's period, with the value expected in a day
-    /// and in three beside it; hidden when there is neither.
+    /// and in three beside it, and a hotfix that moved its price level
+    /// lately; hidden when there is none of them.
     @ViewBuilder
     private func forecastPanel(_ d: ItemDetail) -> some View {
         let f = horizon == "24h" ? d.forecast24h : d.forecast7d
         let expected = Self.expectedLine(d)
-        if f != nil || expected != nil {
-            forecastSummary(f, expected: expected)
+        if f != nil || expected != nil || d.priceLevel != nil {
+            forecastSummary(f, expected: expected, level: d.priceLevel)
         }
     }
 
@@ -637,8 +638,10 @@ struct ItemDetailView: View {
 
     /// The forecast in one line: change, direction, the price at the end of
     /// the period and its 80 % band; under it the value expected in a day
-    /// and in three. The model and its scores are behind "?".
-    private func forecastSummary(_ f: PriceForecast?, expected: Text?) -> some View {
+    /// and in three, and the hotfix that moved the price level lately (its
+    /// figures count only the days since). The model and its scores are
+    /// behind "?".
+    private func forecastSummary(_ f: PriceForecast?, expected: Text?, level: String?) -> some View {
         Panel(title: L("Previsione", "Forecast"), help: f.map { forecastHelp($0) }) {
             VStack(alignment: .leading, spacing: 4) {
                 if let f {
@@ -660,6 +663,9 @@ struct ItemDetailView: View {
                     expected
                         .font(f == nil ? Font.callout.monospacedDigit() : Font.caption.monospacedDigit())
                         .foregroundStyle(f == nil ? Color.primary : Color.secondary)
+                }
+                if let level {
+                    Text(verbatim: level).font(.caption).foregroundStyle(.orange)
                 }
             }
         }

@@ -558,6 +558,9 @@ impl TradeRanges {
 fn load(engine: &Engine, settings: &Settings, market: &MarketKey, now: Timestamp) -> Result<(Vec<HouseData>, Vec<House>)> {
     let db = engine.db();
     let (mut houses, mut missing) = (Vec::new(), Vec::new());
+    // An item a hotfix moved counts only its days since its new level
+    // (`crate::hotfix`): its week's change, its usual price, its spread.
+    let regimes = crate::hotfix::regimes_of(&db, market)?;
     for house in House::ALL {
         let key = market.with_house(house);
         let Some((snapshot, book)) = book_for(&db, settings, &key)? else {
@@ -574,7 +577,7 @@ fn load(engine: &Engine, settings: &Settings, market: &MarketKey, now: Timestamp
         let mut history: HashMap<ItemId, Vec<i64>> = HashMap::new();
         for (item, points) in db.market_value_series(&key, now - 31 * DAY)? {
             let mut days: Vec<(i64, i64)> = Vec::new();
-            for p in points {
+            for p in crate::hotfix::since_level(&regimes, item, now, &points) {
                 let day = p.at.div_euclid(DAY);
                 match days.last_mut() {
                     Some(last) if last.0 == day => last.1 = p.price,

@@ -741,4 +741,66 @@ Parity = {
 			plan = { n = 217, c = 19989, p = 32867, optimal = false, all = false, picks = { { 71001, nil, 90, 3495, 5055 }, { 71000, nil, 111, 1750, 2690 }, { 70008, nil, 1, 1556, 3179 }, { 70006, nil, 1, 1464, 3079 }, { 70005, nil, 1, 1626, 2967 }, { 70045, nil, 1, 1631, 2303 }, { 70001, nil, 1, 1003, 1849 }, { 70033, nil, 1, 1276, 1743 }, { 70032, nil, 1, 1205, 1625 }, { 70020, nil, 1, 846, 1609 }, { 70047, nil, 1, 695, 1324 }, { 70034, nil, 1, 480, 1073 }, { 70012, nil, 1, 536, 1045 }, { 70010, nil, 1, 602, 957 }, { 70011, nil, 1, 541, 903 }, { 70050, nil, 1, 695, 680 }, { 70007, nil, 1, 419, 594 }, { 70002, nil, 1, 169, 192 } } } },
 		},
 	},
+	-- The price level after a hotfix that moved prices overnight
+	-- (data/hotfixes.json; addon/AzerothCapital/HotfixData.lua): an item it
+	-- moved counts only its days from the day after the hotfix (the day itself
+	-- mixes the two levels), and has no usual price until three of them; the
+	-- player reads why while the week still reaches back before it.
+	-- capital-core hotfix.rs `Regimes` and `note_text` with stats.rs
+	-- `median_of_days`, History.lua `H.LevelFrom`, `H.Usual` and `H.LevelNote`.
+	-- `today` and the days: UTC days since 1970-01-01 (20804 is 17 December
+	-- 2026); `days`: { day, market value } within the last week; `class` and
+	-- `subclass`: the game's numbers, nil when unknown; `region` nil: unknown;
+	-- `from`: the first day counted, nil when no hotfix moved the item;
+	-- `usual` nil: none; `it`, `en` nil: no line.
+	regime = {
+		-- Dreamfoil two days after the herbs doubled: two days of the new level.
+		{ item = 13463, class = 7, subclass = 9, region = "eu", today = 20806,
+			days = { { 20800, 7600 }, { 20801, 7700 }, { 20802, 7750 }, { 20803, 7400 }, { 20804, 7400 }, { 20805, 5000 }, { 20806, 3800 } },
+			from = 20805, en = "New price level since 17 Dec (hotfix: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)" },
+		-- A day later: three days, their median.
+		{ item = 13463, class = 7, subclass = 9, region = "eu", today = 20807,
+			days = { { 20801, 7700 }, { 20802, 7750 }, { 20803, 7400 }, { 20804, 7400 }, { 20805, 5000 }, { 20806, 3800 }, { 20807, 3700 } },
+			from = 20805, usual = 3800, en = "New price level since 17 Dec (hotfix: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)" },
+		-- Between the two hotfixes: fewer needed per flask since the 11th.
+		{ item = 13463, class = 7, subclass = 9, region = "eu", today = 20803,
+			days = { { 20797, 7500 }, { 20798, 7550 }, { 20799, 7600 }, { 20800, 7700 }, { 20801, 7750 }, { 20802, 7400 }, { 20803, 7650 } },
+			from = 20799, usual = 7650, en = "New price level since 11 Dec (hotfix: fewer needed per flask)", it = "Nuovo livello di prezzo dall'11 dic (hotfix: ne servono meno per fiaschetta)" },
+		-- On the hotfix's day: nothing counts yet.
+		{ item = 13463, class = 7, subclass = 9, region = "us", today = 20804,
+			days = { { 20798, 7500 }, { 20799, 7600 }, { 20800, 7700 }, { 20801, 7750 }, { 20802, 7400 }, { 20803, 7650 }, { 20804, 7300 } },
+			from = 20805, en = "New price level since 17 Dec (hotfix: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)" },
+		-- A region unknown: every hotfix counts.
+		{ item = 13463, class = 7, subclass = 9, today = 20807,
+			days = { { 20801, 7700 }, { 20802, 7750 }, { 20803, 7400 }, { 20804, 7400 }, { 20805, 5000 }, { 20806, 3800 }, { 20807, 3700 } },
+			from = 20805, usual = 3800, en = "New price level since 17 Dec (hotfix: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)" },
+		-- Wildvine: a herb, but it comes from creatures, not nodes.
+		{ item = 8153, class = 7, subclass = 9, region = "eu", today = 20806,
+			days = { { 20800, 1000 }, { 20801, 1010 }, { 20802, 990 }, { 20803, 1005 }, { 20804, 1000 }, { 20805, 1240 }, { 20806, 1250 } },
+			usual = 1005 },
+		-- Black Lotus: scarce, not doubled, but now a bonus in the high-level herbs.
+		{ item = 13468, class = 7, subclass = 9, region = "eu", today = 20807,
+			days = { { 20801, 170000 }, { 20802, 175000 }, { 20803, 178000 }, { 20804, 176000 }, { 20805, 123000 }, { 20806, 98000 }, { 20807, 99000 } },
+			from = 20805, usual = 99000, en = "New price level since 17 Dec (hotfix: bonus Black Lotus in high-level herbs)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: Loto Nero in più dalle erbe di alto livello)" },
+		-- Flask of the Titans: listed on the 11th and on the 17th (made from the herbs); the latest counts.
+		{ item = 13510, class = 0, subclass = 3, region = "eu", today = 20806,
+			days = { { 20800, 340000 }, { 20801, 342000 }, { 20802, 349000 }, { 20803, 338000 }, { 20804, 337000 }, { 20805, 246000 }, { 20806, 199000 } },
+			from = 20805, en = "New price level since 17 Dec (hotfix: its herbs doubled per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: le sue erbe raddoppiate per nodo)" },
+		-- Malleable Essence of Nature: the 11th's, a week on (no line any more).
+		{ item = 274030, class = 7, subclass = 12, region = "eu", today = 20806,
+			days = { { 20800, 50000 }, { 20801, 52000 }, { 20802, 51000 }, { 20803, 49000 }, { 20804, 35000 }, { 20805, 36000 }, { 20806, 34000 } },
+			from = 20799, usual = 49000 },
+		-- A mana potion: creatures drop them twice as often.
+		{ item = 2455, class = 0, subclass = 1, region = "kr", today = 20807,
+			days = { { 20801, 30 }, { 20802, 31 }, { 20803, 29 }, { 20804, 30 }, { 20805, 31 }, { 20806, 29 }, { 20807, 28 } },
+			from = 20805, usual = 29, en = "New price level since 17 Dec (hotfix: mana potions drop twice as often)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: pozioni di mana lasciate il doppio)" },
+		-- A herb whose class is not known and that no hotfix lists: as before.
+		{ item = 785, region = "eu", today = 20806,
+			days = { { 20800, 40 }, { 20801, 41 }, { 20802, 39 }, { 20803, 42 }, { 20804, 40 }, { 20805, 22 }, { 20806, 21 } },
+			usual = 40 },
+		-- Thorium Bar: no hotfix moved it.
+		{ item = 12359, class = 7, subclass = 7, region = "eu", today = 20806,
+			days = { { 20800, 1446 }, { 20801, 1450 }, { 20802, 1440 }, { 20803, 1460 }, { 20804, 1455 }, { 20805, 1448 }, { 20806, 1452 } },
+			usual = 1450 },
+	},
 }

@@ -106,11 +106,24 @@ pub struct DailyHouse {
     /// Auctions on sale (the latest snapshot's), for the trades' data
     /// confidence.
     pub auctions: HashMap<ItemId, u32>,
+    /// The hotfixes that moved prices ([`crate::hotfix`]): each day, an
+    /// item they moved knows only its days since its new level started.
+    pub regimes: crate::hotfix::Regimes,
 }
 
 impl DailyHouse {
     pub fn new(house: House, days: Vec<i64>) -> DailyHouse {
-        DailyHouse { house, days, prices: HashMap::new(), sold_per_day: HashMap::new(), auctions: HashMap::new() }
+        DailyHouse { house, days, prices: HashMap::new(), sold_per_day: HashMap::new(), auctions: HashMap::new(), regimes: Default::default() }
+    }
+
+    /// The first index of an item's days that day `t` counts: its new price
+    /// level's first day, when a hotfix moved it (the regime rule).
+    fn level_from(&self, item: ItemId, t: usize) -> usize {
+        let Some(day) = self.days.get(t) else { return 0 };
+        match self.regimes.start(item, day * DAY + DAY - 1) {
+            Some(start) => self.days.partition_point(|d| d * DAY < start),
+            None => 0,
+        }
     }
 
     pub fn price(&self, item: ItemId, t: usize) -> Option<(Copper, u64)> {
@@ -119,12 +132,14 @@ impl DailyHouse {
 
     /// The usual price at day `t`, as the store works it out after that
     /// day's price: the median over the last seven days (`t` included) of
-    /// the items priced on three of them at least.
+    /// the items priced on three of them at least; for an item a hotfix
+    /// moved, of its days since.
     pub fn usual(&self, t: usize) -> HashMap<ItemId, Copper> {
-        let from = t.saturating_sub(6);
         let mut out = HashMap::new();
         for (item, v) in &self.prices {
-            let mut p: Vec<Copper> = v[from..=t.min(v.len().saturating_sub(1))].iter().flatten().map(|(p, _)| *p).filter(|p| *p > 0).collect();
+            let to = t.min(v.len().saturating_sub(1));
+            let from = t.saturating_sub(6).max(self.level_from(*item, t)).min(to + 1);
+            let mut p: Vec<Copper> = v[from..=to].iter().flatten().map(|(p, _)| *p).filter(|p| *p > 0).collect();
             if p.len() >= 3 {
                 p.sort_unstable();
                 let n = p.len();
@@ -168,9 +183,17 @@ impl DailyHouse {
         PriceBook::new(&snapshot, items, FeeSchedule::for_house(self.house)).with_usual(self.usual(t)).with_strategy(SellStrategy::MarketValue)
     }
 
-    /// Market values of days `t-n+1..=t`, oldest first.
+    /// Market values of days `t-n+1..=t`, oldest first; for an item a
+    /// hotfix moved, from its new level's first day.
     fn history(&self, t: usize) -> HashMap<ItemId, Vec<Copper>> {
-        self.prices.iter().map(|(item, v)| (*item, v[..=t.min(v.len().saturating_sub(1))].iter().flatten().map(|(p, _)| *p).filter(|p| *p > 0).collect())).collect()
+        self.prices
+            .iter()
+            .map(|(item, v)| {
+                let to = t.min(v.len().saturating_sub(1));
+                let from = self.level_from(*item, t).min(to + 1);
+                (*item, v[from..=to].iter().flatten().map(|(p, _)| *p).filter(|p| *p > 0).collect())
+            })
+            .collect()
     }
 }
 
@@ -1114,6 +1137,28 @@ pub fn resampled_mean(v: &[f64], resamples: usize) -> (f64, f64) {
 mod tests {
     use super::*;
     use crate::recipe::Reagent;
+
+    /// After a hotfix moved an item (on day 20 005, 9 October 2024 here),
+    /// its usual price counts only its days from the day after, three at
+    /// least, as the store's does under the regime rule.
+    #[test]
+    fn a_hotfix_starts_the_usual_price_again() {
+        let mut h = DailyHouse::new(House::Alliance, (20_000..20_010).collect());
+        h.prices.insert(1, (0..10).map(|d| Some((if d >= 6 { 50 } else { 100 }, 10))).collect());
+        h.prices.insert(2, (0..10).map(|_| Some((70, 10))).collect());
+        assert_eq!(h.usual(7).get(&1), Some(&100), "no calendar: the week as it is");
+        let cal: crate::hotfix::HotfixCalendar = serde_json::from_str(
+            r#"{"version":1,"hotfixes":[{"id":"x","date":"2024-10-09","regions":["eu"],"title":"t","source":"https://x","affects":[{"note":{"en":"a","it":"b"},"items":[{"id":1}]}]}]}"#,
+        )
+        .unwrap();
+        h.regimes = crate::hotfix::Regimes::resolve(&cal, None, &[]);
+        assert_eq!(h.usual(4).get(&1), Some(&100), "before the hotfix");
+        assert_eq!(h.usual(5).get(&1), None, "its day: nothing counts yet");
+        assert_eq!(h.usual(7).get(&1), None, "two days of the new level");
+        assert_eq!(h.usual(8).get(&1), Some(&50));
+        assert_eq!(h.usual(8).get(&2), Some(&70), "an item it did not move");
+        assert_eq!(h.history(8).get(&1).map(Vec::len), Some(3));
+    }
 
     fn recipe(spell: u32, product: ItemId, reagents: &[(ItemId, u32)]) -> Recipe {
         Recipe {

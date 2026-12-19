@@ -448,6 +448,9 @@ table.houses tr.current th { box-shadow: inset 3px 0 0 var(--gold); }
 .last { color: var(--dim); font-size: 13.5px; }
 .glance .no-auc { font-size: 15.5px; }
 .gone-note { display: inline-block; margin-top: 16px; padding: 9px 14px; border-radius: 10px; border: 1px solid rgba(236, 123, 106, .35); background: rgba(236, 123, 106, .08); font-size: 15px; }
+/* A hotfix moved the item's price level: its median counts only the days since. */
+.level-note { margin-top: 10px; color: var(--gold-hi); font-size: 15px; }
+.level-note a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .retired-card { max-width: 560px; }
 .table-note { margin-top: 10px; color: var(--dim); font-size: 14px; }
 abbr[title] { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }

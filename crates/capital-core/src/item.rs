@@ -165,6 +165,8 @@ pub fn class_names(class: Option<i64>, sub: Option<i64>) -> (Option<&'static str
         (Some(0), _) => (Some("Consumable"), None),
         // Arrows and bullets, as the official item API names the class.
         (Some(6), _) => (Some("Projectile"), None),
+        // Herbs, for the hotfixes that move every herb (`crate::hotfix`).
+        (Some(7), Some(9)) => (Some("Tradeskill"), Some("Herb")),
         (Some(7), _) => (Some("Tradeskill"), None),
         (Some(9), _) => (Some("Recipe"), None),
         _ => (None, None),
@@ -291,6 +293,7 @@ mod tests {
         assert_eq!(class_names(Some(6), Some(2)), (Some("Projectile"), None), "arrows");
         assert_eq!(class_names(Some(4), Some(2)), (Some("Armor"), Some("Leather")));
         assert_eq!(class_names(Some(12), None), (None, None));
+        assert_eq!(class_names(Some(7), Some(9)), (Some("Tradeskill"), Some("Herb")));
     }
 
     #[test]

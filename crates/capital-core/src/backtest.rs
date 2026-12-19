@@ -273,6 +273,14 @@ struct Tally {
 /// Runs the walk-forward test over every item of `series` (its raw price
 /// points, as stored). `sold_per_day` groups the items by liquidity.
 pub fn walk_forward(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_day: &HashMap<ItemId, f64>, spec: &BacktestSpec) -> BacktestReport {
+    walk_forward_with(series, sold_per_day, spec, &crate::hotfix::Regimes::default())
+}
+
+/// [`walk_forward`] under the price regime rule ([`crate::hotfix`]): at
+/// each origin, an item a hotfix moved knows only its prices since its new
+/// level started (its forecast, its week's median and its usual price), as
+/// the app would have then.
+pub fn walk_forward_with(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_day: &HashMap<ItemId, f64>, spec: &BacktestSpec, regimes: &crate::hotfix::Regimes) -> BacktestReport {
     let step = spec.forecast.step_secs.max(1);
     let horizons: Vec<usize> = spec.horizons.iter().copied().filter(|h| *h >= 1 && *h <= spec.forecast.horizon).collect();
     // Each item's price per period (the median of its points there), in
@@ -332,14 +340,18 @@ pub fn walk_forward(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_day: &H
                 continue;
             }
             let start = o * step;
-            let known: Vec<PricePoint> = raw.iter().copied().filter(|p| p.at < start).collect();
+            let level = regimes.start(*item, start);
+            let known: Vec<PricePoint> = raw.iter().copied().filter(|p| p.at < start && level.map_or(true, |l| p.at >= l)).collect();
             report.forecasts += 1;
             let Some(f) = forecast(&known, spec.forecast) else {
                 report.declined += 1;
                 continue;
             };
             report.first_origin = Some(report.first_origin.map_or(start, |s| s.min(start)));
-            let mut window: Vec<f64> = by.range(o - spec.median_window as i64..o).map(|(_, v)| *v).collect();
+            // The first period wholly at the item's new level, if a hotfix
+            // moved it.
+            let first = level.map_or(i64::MIN, |l| l.div_euclid(step) + i64::from(l.rem_euclid(step) > 0));
+            let mut window: Vec<f64> = by.range((o - spec.median_window as i64).max(first).min(o)..o).map(|(_, v)| *v).collect();
             let med = median(&mut window);
             let mix = 0.5 * last + 0.5 * med;
             // The usual price as the store has it at that moment: the median
@@ -767,6 +779,35 @@ mod tests {
                 (item, pts)
             })
             .collect()
+    }
+
+    /// At each origin, an item a hotfix moved knows only its prices since
+    /// its new level started: no forecast until eight days of them.
+    #[test]
+    fn an_origin_after_a_hotfix_knows_only_the_new_level() {
+        let series = market(4, 29, 7);
+        let without = walk_forward(&series, &HashMap::new(), &BacktestSpec::daily());
+        let day = T0 + 17 * DAY;
+        let date = {
+            // The civil date of `day` (T0 is a midnight UTC).
+            let z = day.div_euclid(DAY) + 719_468;
+            let era = z.div_euclid(146_097);
+            let doe = z - era * 146_097;
+            let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+            let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+            let mp = (5 * doy + 2) / 153;
+            let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+            format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
+        };
+        let cal: crate::hotfix::HotfixCalendar = serde_json::from_str(&format!(
+            r#"{{"version":1,"hotfixes":[{{"id":"x","date":"{date}","regions":["eu"],"title":"t","source":"https://x","affects":[{{"note":{{"en":"a","it":"b"}},"items":[{{"id":1}},{{"id":2}}]}}]}}]}}"#
+        ))
+        .unwrap();
+        let regimes = crate::hotfix::Regimes::resolve(&cal, None, &[]);
+        assert_eq!(regimes.start(1, day + 1), Some(day + DAY));
+        let with = walk_forward_with(&series, &HashMap::new(), &BacktestSpec::daily(), &regimes);
+        assert_eq!(with.forecasts, without.forecasts);
+        assert!(with.declined > without.declined, "{} declined, {} without the calendar", with.declined, without.declined);
     }
 
     #[test]

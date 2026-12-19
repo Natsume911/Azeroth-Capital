@@ -253,5 +253,54 @@ do
 	check(#H.Deals(ALLIANCE) == 0, "a scan over an hour old: no bargain")
 end
 
+-- ------------------------------------- a hotfix moved the price level
+-- On 17 December 2026 every herb node gave twice the herbs (HotfixData.lua,
+-- from data/hotfixes.json). Two days on, Dreamfoil has no usual price: it
+-- counts only the days from the 18th, and two are not three; so no bargain
+-- is said for it, while a bar with the same prices that no hotfix moved has
+-- one. The tooltip says why.
+do
+	AzerothCapitalDB.history, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
+	mock.position = nil
+	mock.player.money = 1000000
+	mock.itemInfo[13463], mock.cachedItems[13463] = { "Dreamfoil", 1, 52, 0, 20, 0, 7, 9, 0 }, true
+	mock.itemInfo[12359], mock.cachedItems[12359] = { "Thorium Bar", 1, 50, 0, 20, 0, 7, 7, 0 }, true
+	local start = 20800 * DAY + 6 * HOUR -- 14 December 2026
+	local last
+	for d = 0, 5 do
+		local price = d >= 5 and 3800 or 7500
+		local a = scanOf(ALLIANCE, start + d * DAY, { [13463] = item({ { price, 50 } }), [12359] = item({ { price, 50 } }) })
+		H.Record(a, last)
+		local b = scanOf(ALLIANCE, start + d * DAY + 2 * HOUR, { [13463] = item({ { price, 40 } }), [12359] = item({ { price, 40 } }) })
+		H.Record(b, a)
+		last = b
+	end
+	mock.now = start + 6 * DAY
+	local today = scanOf(ALLIANCE, mock.now, {
+		[13463] = item({ { 2800, 3 }, { 3700, 47 } }, 3700),
+		[12359] = item({ { 2800, 3 }, { 3700, 47 } }, 3700),
+	})
+	H.Record(today, last)
+	AzerothCapitalDB.scan = today
+	check(H.LevelFrom(13463, ALLIANCE) == 20805 and H.LevelFrom(12359, ALLIANCE) == nil, "the herb's level from the day after the hotfix")
+	check(H.Usual(13463, ALLIANCE) == nil and H.Usual(12359, ALLIANCE) == 7500, "two days of the new level: no usual price yet; the bar's week")
+	local deals = {}
+	for _, l in ipairs(H.Deals(ALLIANCE)) do deals[l.i] = l end
+	check(deals[13463] == nil, "no bargain said for the herb without its usual price")
+	check(deals[12359] ~= nil, "the same prices are one for the bar no hotfix moved")
+	local tip = mock.newTooltip()
+	ns.TooltipLines(tip, 13463)
+	check(has(table.concat(tip.lines, "\n"), "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)"), "the tooltip says why: " .. table.concat(tip.lines, " / "))
+	local bar = mock.newTooltip()
+	ns.TooltipLines(bar, 12359)
+	check(not has(table.concat(bar.lines, "\n"), "livello di prezzo"), "nothing of it for the bar")
+	local page = ns.Terminal.Item(13463)
+	check(page.change7 == nil and has(table.concat(page.notes, "\n"), "Nuovo livello di prezzo dal 17 dic"), "the terminal's page: no week's change across the two levels, and why")
+	check(ns.Terminal.Item(12359).change7 ~= nil, "the bar's week's change")
+	-- A week after the new level started, the line goes.
+	mock.now = 20812 * DAY + 6 * HOUR
+	check(H.LevelNote(13463, ALLIANCE) == nil and H.LevelFrom(13463, ALLIANCE) == 20805, "a week on: no line, the level still counted from the 18th")
+end
+
 io.write(string.format("history tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

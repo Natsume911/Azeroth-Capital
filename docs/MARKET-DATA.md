@@ -240,6 +240,93 @@ listed is by the day's median units; a new 30-day high or low needs 7
 earlier points in the 30 days before. The first report needs two complete
 days of history; the archive keeps the last 90.
 
+## Hotfixes that move prices
+
+Blizzard's hotfixes sometimes change the supply or the demand of goods at
+once. On 17 December 2026 every herb node gave twice the herbs, and herbs
+and what is made from them halved in a night (Dreamfoil 75s to 37s, Black
+Lotus 17g 70s to 9g 90s, Flask of the Titans 34g to 20g). Compared with its
+usual price (a median of past days), the new level reads as a bargain for
+days, and a forecast that pulls toward the old week calls for a rise that
+does not come.
+
+**The calendar** is `data/hotfixes.json` (English), the one source: the
+engine builds it in (`crates/capital-engine/src/hotfix.rs`), the website
+reads it (`site/market.py`), and the addon reads its copy
+`addon/AzerothCapital/HotfixData.lua`, written by
+`python3 -I scripts/gen-hotfixes.py`; `scripts/test-all.sh` runs it with
+`--check`, which fails when the copy differs or the calendar does not read.
+
+```json
+{"version": 1,
+ "hotfixes": [{"id": "2026-12-17-herbs", "date": "2026-12-17", "regions": ["us", "eu", "kr", "tw"],
+   "title": "Twice the herbs per node; …", "source": "https://news.blizzard.com/…",
+   "affects": [
+     {"why": "…", "direction": "down", "note": {"en": "bonus Black Lotus in high-level herbs", "it": "…"},
+      "items": [{"id": 13468, "name": "Black Lotus"}]},
+     {"why": "…", "direction": "down", "note": {"en": "twice the herbs per node", "it": "…"},
+      "class": {"id": 7, "name": "Trade Goods"}, "subclass": {"id": 9, "name": "Herb"},
+      "except": [{"id": 8153, "name": "Wildvine"}]}]}]}
+```
+
+- `date`: the day of the hotfix, UTC; `regions`: where it applies; `source`:
+  Blizzard's notes.
+- `affects`: groups of goods, each with why, the direction of the price
+  when known (`up`, `down`) and `note`, what the hotfix did in a few words
+  for the player, in English and Italian. A group lists `items` (ids, with
+  their names for the reader), or names a `class` and `subclass` by the
+  game's numbers and English names, less `except`. An item's group in a
+  hotfix is the first that names it; an item of no class known to a
+  catalogue is matched only where it is listed.
+- Ids are checked against the published market data's `index.json.gz` and
+  `relations.json.gz` (recipes) before they are written.
+
+**The price regime rule**, the same everywhere: for an item a hotfix moved,
+its price level starts again the day after the hotfix, 00:00 UTC (the day
+of the hotfix mixes the two levels: a hotfix lands at a different hour in
+each region, and on 17 December every region's daily value was still at the
+old level). The days before do not count toward its usual price, its
+history's references, its window's figures or its forecast's pull; until a
+place's own minimum of days exists since, the item has none of them, and
+what has none already says so. A later hotfix of the same item starts its
+level again.
+
+| Where | What counts only the new level | Minimum |
+|---|---|---|
+| Engine, usual price (`PriceBook::usual`, the bargains, sale prices, crafts) | the week's median of daily values; the feed's average paid and day-ago price are not used in the week after | 3 days |
+| Engine, references (`analysis::references`: bargains, alerts) | the two weeks' median of daily values | 5 days |
+| Engine, item page (forecasts, 14-day figures, price references), alerts (few on sale, forecast moves), trades between houses (history median, week's and month's change) | the item's points since | each its own |
+| Engine, backtests (`walk_forward_with`, the decision and allocation tests, the calibration) | each origin knows the item's prices since its level started | as live |
+| Website (`Market.stats`, the hub's lists, arbitrage, daily reports' highs and lows) | the 30-day median, the 7-day change, a new 30-day high or low | 3 days; a point 7 to 9 days back; 7 points |
+| Addon (`H.Usual`, bargains, trades to carry, the most traded, the terminal's week) | the week's median of daily values; the terminal's week's change is not given | 3 days |
+
+The cases both the engine and the addon answer alike are
+`fixtures/parity.lua`'s `regime`. A day's own move (the daily reports'
+risers and fallers, the 24-hour change, the charts) is shown as it is.
+
+**What the player reads**: while a place's figures still look back before
+the change (the week for the addon's tooltip, two weeks for the app's item
+page, 30 days for the website's item page), one short line: *New price
+level since 17 Dec (hotfix: twice the herbs per node)* (*Nuovo livello di
+prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)*), on the website
+with Blizzard's notes linked and the regions when not all.
+
+**Adding a hotfix**: a new entry in `data/hotfixes.json`, its ids checked
+against the market data, then `python3 -I scripts/gen-hotfixes.py`. The
+website takes it at its next build; the app and the addon with their next
+version.
+
+The December 2026 entries: 11 December (reagents of raid flasks, elixirs
+and potions cut, their herbs needed less, Winterfall Firewater lasting
+longer, Malleable Essence of Nature no longer from disenchanting crafted
+raid items, the Damaged Undermine Supply Crate's rewards changed) and 17
+December (herbs per node doubled less the scarce ones, the uncommon herbs
+and seeds, and Wildvine, which comes from creatures; a bonus Black Lotus;
+the flasks, elixirs and potions made from the nine high-level herbs; mana
+potions dropping twice as often). Not listed: the stat elixirs that went
+from 30 minutes to an hour (the notes do not name them, beyond those with
+fewer reagents) and the food creatures drop less often.
+
 ## For development
 
 `capital market-data synthetic --out <dir> [--items 300] [--days 30]` writes

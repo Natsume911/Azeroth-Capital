@@ -184,7 +184,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       <WhereToFind key={`where-${id}`} itemId={id} />
       {d.holdings.length > 0 && <Holdings d={d} />}
       <Watch d={d} />
-      {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null) && <ForecastSummary f={forecast} d={d} event={event} />}
+      {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null || d.price_level !== null) && <ForecastSummary f={forecast} d={d} event={event} />}
       <Stats d={d} />
     </div>
   );
@@ -450,12 +450,18 @@ function expectedLine(d: ItemDetail): ComponentChildren {
   );
 }
 
-/** The forecast in one line, and the market value expected in a day and in three; the model, its confidence and what it means behind "?". */
+/** The forecast in one line, and the market value expected in a day and in three; the model, its confidence and what it means behind "?". A hotfix that moved the price level lately is said under them (the figures count only the days since). */
 function ForecastSummary(p: { f: PriceForecast | null; d: ItemDetail; event: GameEventInfo | undefined }) {
   const f = p.f;
   const expected = expectedLine(p.d);
+  const level = p.d.price_level !== null ? <div class="mv-expected mv-level">{p.d.price_level}</div> : null;
   if (!f) {
-    return <Panel title={L("Previsione", "Forecast")}>{expected}</Panel>;
+    return (
+      <Panel title={L("Previsione", "Forecast")}>
+        {expected}
+        {level}
+      </Panel>
+    );
   }
   const last = f.points[f.points.length - 1];
   const confidence = f.confidence === "high" ? L("alta", "high") : f.confidence === "medium" ? L("media", "medium") : L("bassa", "low");
@@ -488,6 +494,7 @@ function ForecastSummary(p: { f: PriceForecast | null; d: ItemDetail; event: Gam
         )}
       </div>
       {expected}
+      {level}
     </Panel>
   );
 }

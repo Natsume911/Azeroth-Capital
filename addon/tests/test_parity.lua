@@ -315,5 +315,35 @@ for i, c in ipairs(Parity.vendor_flip or {}) do
 end
 check(#(Parity.vendor_flip or {}) >= 8, "vendor_flip cases")
 
+-- The price level after a hotfix: History.lua's rule on the calendar the
+-- addon ships (HotfixData.lua, from data/hotfixes.json).
+do
+	local H = ns.History
+	local savedNow, savedHistory, savedLang = mock.now, ns.db.history, ns.Language()
+	-- The classes first: the rule keeps an item's class once it is known.
+	for _, c in ipairs(Parity.regime) do
+		if c.class then mock.itemInfo[c.item] = { "Item " .. c.item, 1, 1, 0, 20, 0, c.class, c.subclass, 0 } end
+	end
+	for i, c in ipairs(Parity.regime) do
+		local market = c.region and (c.region .. "/normal/alliance") or "nowhere"
+		local parts = {}
+		for _, d in ipairs(c.days) do parts[#parts + 1] = string.format("%d:%d:%d:5:0", d[1], d[2], d[2]) end
+		ns.db.history = { [market] = { day = 0, hours = {}, items = { [c.item] = table.concat(parts, ";") } } }
+		mock.now = c.today * 86400 + 12 * 3600
+		local from = H.LevelFrom(c.item, market)
+		check(from == c.from, string.format("regime %d: from %s, not %s", i, tostring(from), tostring(c.from)))
+		local usual = H.Usual(c.item, market)
+		check(usual == c.usual, string.format("regime %d: usual %s, not %s", i, tostring(usual), tostring(c.usual)))
+		for _, lang in ipairs({ "it", "en" }) do
+			ns.SetLanguage(lang)
+			local note = H.LevelNote(c.item, market)
+			check(note == c[lang], string.format("regime %d (%s): %q, not %q", i, lang, tostring(note), tostring(c[lang])))
+		end
+	end
+	check(#Parity.regime >= 10, "regime cases")
+	mock.now, ns.db.history = savedNow, savedHistory
+	ns.SetLanguage(savedLang)
+end
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

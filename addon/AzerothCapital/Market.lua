@@ -440,7 +440,8 @@ end
 -- nets today, for a piece of gear whether to disenchant it (or for an
 -- essence whether to convert it), the price only when no verdict says what
 -- to do, then one line with the sales a day and, for a sale of the plan,
--- the least to take when it is not the price said. No title line: with no
+-- the least to take when it is not the price said, and a line when a
+-- hotfix moved its price level this week. No title line: with no
 -- verdict the price says it all. The rest (the price and what a product
 -- fetches beside a verdict, the gear's points, a disenchant's results, a
 -- recipe's figures, the plan's details, a coming event, where to find it,
@@ -552,6 +553,10 @@ local function build(tooltip, itemID, link, data, state, shift)
 		end
 		if line then first = true end
 	end
+	-- A hotfix moved its price level this week: its usual price counts only
+	-- the days since (History.lua H.LevelNote), one short line.
+	local level = (min or said) and ns.History and ns.History.LevelNote and ns.History.LevelNote(itemID)
+	if level then tooltip:AddLine(level, 1, 0.76, 0.3, true) first = true end
 	if shift then
 		if min and said then priceLine() end
 		-- Who sells it, from the scan of this house: how many, and the one

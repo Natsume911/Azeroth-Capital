@@ -347,7 +347,11 @@ impl Engine {
                 push("median_listed", Some(q.median));
             }
         }
-        let history = db.history(market, item_id, now - 7 * DAY)?;
+        // The medians count only the days of the item's price level, when a
+        // hotfix moved it (`crate::hotfix`).
+        let info = db.item(item_id)?;
+        let regimes = capital_core::hotfix::Regimes::resolve(crate::hotfix::calendar(), Some(market.region.as_str()), info.iter());
+        let history = db.history(market, item_id, regimes.since(item_id, now - 7 * DAY, now))?;
         push("median_24h", median(history.iter().filter(|h| h.at > now - DAY).map(|h| h.market_value).collect()));
         push("median_7d", median(history.iter().map(|h| h.market_value).collect()));
         for house in House::ALL.into_iter().filter(|h| *h != market.house) {
@@ -358,7 +362,7 @@ impl Engine {
                 .and_then(|s| s.quotes.into_iter().find(|q| q.item_id == item_id && q.is_base()));
             push(&format!("house_{}", house.as_str()), quote.map(|q| q.market_value));
         }
-        if let Some(item) = db.item(item_id)? {
+        if let Some(item) = info {
             push("vendor_sell", item.vendor_sell);
             push("vendor_buy", item.vendor_buy);
         }

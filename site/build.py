@@ -3246,6 +3246,10 @@ def item_page(item):
         return retired_page(p, item, entry)
     kicker = MT["item_kicker"].format(cls=meta["class"] or "Item", sub=meta["subclass"] or QUALITY_NAMES[meta["quality"]]) if meta["class"] else QUALITY_NAMES[meta["quality"]]
     vendor = f'<p class="vendor-line">{esc(MT["vendor_price"])}: {money(meta["vendor"])}</p>' if meta["vendor"] else ""
+    # A hotfix moved its price level lately: its median and its week count
+    # only the days since (market.Market.level_note).
+    lvl = m.level_note(item)
+    level = (f'<p class="level-note">{esc(lvl[0])}' + (f' <a href="{esc(lvl[1])}">{esc(MT["level_source"])}</a>' if lvl[1] else "") + "</p>") if lvl else ""
     rows = []
     for h in houses:
         s = m.stats(h["key"], item)
@@ -3267,7 +3271,7 @@ def item_page(item):
     body_head = f"""<section class="page-hero item-hero"><div class="wrap">{breadcrumbs(p)}
   <p class="kicker">{esc(kicker)}</p>
   <h1 class="q{meta['quality']}">{icon_img(item, 48)}{esc(meta['name'])}</h1>
-  <p class="lead" id="ip-summary">{esc(summary(item, m.default))}</p>{vendor}{f'<p class="gone-note">{esc(MT["gone_note"].format(date=day(gone, "en")))}</p>' if gone else ""}
+  <p class="lead" id="ip-summary">{esc(summary(item, m.default))}</p>{level}{vendor}{f'<p class="gone-note">{esc(MT["gone_note"].format(date=day(gone, "en")))}</p>' if gone else ""}
   <div class="house-line">{updated_html()}{picker_html()}</div>
 </div></section>
 <section class="section tight"><div class="wrap item-grid">

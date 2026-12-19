@@ -366,12 +366,118 @@ function H.Days(itemID, market)
 	return parse(h and itemID and h.items[itemID])
 end
 
+-- --------------------------------------------------------- price levels
+-- The hotfixes that moved prices overnight (HotfixData.lua, written from
+-- data/hotfixes.json): twice the herbs a node, and herbs and what is made
+-- of them at half the price in a night. The app's rule (capital-core
+-- hotfix.rs; fixtures/parity.lua `regime`): an item a hotfix moved starts
+-- a new price level the day after the hotfix (the day itself mixes the
+-- two levels); the days before do not count toward its usual price, and
+-- until three days exist since, it has none.
+
+-- The game's class and subclass of an item (GetItemInfoInstant); nil
+-- while the client does not know it.
+local function itemClass(id)
+	local info = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+	if not info then return nil end
+	local ok, _, _, _, _, _, class, subclass = pcall(info, id)
+	if ok and class then return class, subclass end
+	return nil
+end
+
+local function names(g, id, class, subclass)
+	if g.items and g.items[id] then return true end
+	if not g.class or (g.except and g.except[id]) or class ~= g.class then return false end
+	return g.subclass == nil or subclass == g.subclass
+end
+
+-- Each item's changes of level, oldest first, in every region (kept once
+-- its class is known; most items share the one empty list).
+local NONE = {}
+local levels = {}
+local function changesOf(id)
+	local list = levels[id]
+	if list then return list end
+	local data = ns.HotfixData
+	if type(data) ~= "table" or not id then return NONE end
+	local class, subclass = itemClass(id)
+	list = {}
+	for _, h in ipairs(data) do
+		for _, g in ipairs(h.groups or {}) do
+			if names(g, id, class, subclass) then
+				list[#list + 1] = { day = h.day, from = h.day + 1, note = g.note, regions = h.regions, source = h.source }
+				break
+			end
+		end
+	end
+	table.sort(list, function(a, b) return a.day < b.day end)
+	if #list == 0 then list = NONE end
+	if class then levels[id] = list end
+	return list
+end
+
+local function regionOf(market)
+	return type(market) == "string" and market:match("^(%a+)/") or nil
+end
+
+-- The first day counted at `region` on `day`, and the change.
+local function fromDay(id, region, day)
+	local list = changesOf(id)
+	for k = #list, 1, -1 do
+		local c = list[k]
+		if c.day <= day and (not region or not c.regions or c.regions[region]) then return c.from, c end
+	end
+	return nil
+end
+
+-- The first day of an item's price level at a house today (nil: no hotfix
+-- moved it), and the change: { day, from, note = { it, en }, source }.
+function H.LevelFrom(itemID, market)
+	if not itemID then return nil end
+	return fromDay(itemID, regionOf(marketOf(market)), today())
+end
+
+local MONTHS_IT = { "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic" }
+local MONTHS_EN = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+
+-- The day of the month and the month of a day number (days since
+-- 1970-01-01, UTC).
+local function civil(d)
+	local z = d + 719468
+	local era = math.floor(z / 146097)
+	local doe = z - era * 146097
+	local yoe = math.floor((doe - math.floor(doe / 1460) + math.floor(doe / 36524) - math.floor(doe / 146096)) / 365)
+	local doy = doe - (365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100))
+	local mp = math.floor((5 * doy + 2) / 153)
+	local day = doy - math.floor((153 * mp + 2) / 5) + 1
+	return day, mp < 10 and mp + 3 or mp - 9
+end
+
+-- What the player reads beside the item's price: "New price level since
+-- 17 Dec (hotfix: twice the herbs per node)" (the app's words, hotfix.rs
+-- `note_text`; in Italian "dall'11 dic").
+function H.NoteText(c)
+	local day, m = civil(c.day)
+	local since = ns.T((day == 8 or day == 11) and "dall'" or "dal ", "since ")
+	return string.format(ns.T("Nuovo livello di prezzo %s%d %s (hotfix: %s)", "New price level %s%d %s (hotfix: %s)"), since, day, ns.T(MONTHS_IT[m], MONTHS_EN[m]), ns.T(c.note[1], c.note[2]))
+end
+
+-- The line for an item whose level started within the week its usual
+-- price looks back at; nil otherwise.
+function H.LevelNote(itemID, market)
+	local from, c = H.LevelFrom(itemID, market)
+	if not from or today() >= from + 7 then return nil end
+	return H.NoteText(c)
+end
+
 -- What the item usually sold for at the house over the past week: the
--- median of its daily market values, once there are three days of them.
+-- median of its daily market values, once there are three days of them;
+-- for an item a hotfix moved, of its days since (H.LevelFrom).
 function H.Usual(itemID, market)
+	local from = H.LevelFrom(itemID, market)
 	local values = {}
 	for _, e in ipairs(H.Days(itemID, market)) do
-		if e[2] > 0 then values[#values + 1] = e[2] end
+		if e[2] > 0 and (not from or e[1] >= from) then values[#values + 1] = e[2] end
 	end
 	if #values < H.MIN_DAYS then return nil end
 	return median(values)
@@ -445,7 +551,8 @@ local function number(s, from, to)
 	return v
 end
 local values, valuesN = {}, 0
-local function read(s)
+-- `first`: the first day the usual price counts (H.LevelFrom), if any.
+local function read(s, first)
 	local days, n, gone, ordered = 0, 0, 0, true
 	local d1, m1, a1, b1, d0, m0, a0, b0
 	if type(s) == "string" then
@@ -455,7 +562,7 @@ local function read(s)
 			if d1 and d <= d1 then ordered = false end
 			d0, m0, a0, b0, d1, m1, a1, b1 = d1, m1, a1, b1, d, mv, qFrom, qTo
 			days = days + 1
-			if mv > 0 then n = n + 1 values[n] = mv end
+			if mv > 0 and (not first or d >= first) then n = n + 1 values[n] = mv end
 			gone = gone + tonumber(g)
 		end
 	end
@@ -551,8 +658,9 @@ local function marketFigures(market, size, pause)
 	local items, day, stamp = h.items, h.day, stamps[h]
 	local up, down, flat, changes, n = 0, 0, 0, {}, 0
 	local movers, best = ranking(size), ranking(size)
+	local region, on = regionOf(market), today()
 	for id, s in pairs(items) do
-		local days, usual, gone, ordered, d1, m1, q1, d0, m0, q0 = read(s)
+		local days, usual, gone, ordered, d1, m1, q1, d0, m0, q0 = read(s, fromDay(id, region, on))
 		if days > 0 then
 			if not ordered then
 				-- Days out of order (a scan dated before the last one): the
@@ -714,10 +822,11 @@ local function dealCandidates(market, scan, pause)
 	-- Below four hours of scan pairs no item has sales a day.
 	if not h or hours < H.MIN_HOURS then return out end
 	local items, cut, deal = h.items, cutAt(market), H.DEAL
+	local region, on = regionOf(marketOf(market)), today()
 	for id, p in pairs(scan.items) do
 		n = n + 1
 		if pause and n % 32 == 0 then pause() end
-		local _, usual, gone = read(items[id])
+		local _, usual, gone = read(items[id], fromDay(id, region, on))
 		local sold = usual and gone / hours * 24
 		if sold and sold >= deal.sold then
 			local base = math.min(usual, tonumber(p[4]) or usual)
@@ -820,10 +929,11 @@ local function carryCandidates(there, scan, dest, pause)
 	local hours = hoursOf(h)
 	if not h or hours < H.MIN_HOURS then return out end
 	local items, cut = h.items, cutAt(there)
+	local region, on = regionOf(marketOf(there)), today()
 	for id, p in pairs(scan.items) do
 		n = n + 1
 		if pause and n % 32 == 0 then pause() end
-		local _, usual, gone = read(items[id])
+		local _, usual, gone = read(items[id], fromDay(id, region, on))
 		local sold = usual and gone / hours * 24
 		if sold and sold >= H.CARRY.sold then
 			local q = dest.items[id]

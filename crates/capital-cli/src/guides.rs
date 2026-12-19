@@ -387,7 +387,9 @@ pub fn merchant_prices(world: &WorldCatalogue, zones: &HashMap<u32, String>, sid
 
 /// The house's prices as the engine reads them: each item's market value,
 /// lowest price, units and sales a day; what merchants sell; each item's
-/// usual price (the median of its last 7 days, with 3 of them or more).
+/// usual price (the median of its last 7 days, with 3 of them or more; for
+/// an item a hotfix moved, of its days since its new level,
+/// `capital_core::hotfix`).
 pub fn price_book(settings: &Settings, m: &Market, key: &str, vendors: &HashMap<ItemId, RecipeMerchant>, taken_at: i64) -> Option<PriceBook> {
     let market = market_key(key)?;
     let rows = m.current.houses.get(key)?;
@@ -426,10 +428,14 @@ pub fn price_book(settings: &Settings, m: &Market, key: &str, vendors: &HashMap<
         i.vendor_buy = Some(v.price);
     }
     let items: Vec<ItemInfo> = items.into_values().collect();
+    let regimes = capital_core::hotfix::Regimes::resolve(capital_engine::hotfix::calendar(), Some(market.region.as_str()), &items);
     let mut usual: HashMap<ItemId, i64> = HashMap::new();
-    if let Some(points) = m.history.and_then(|h| h.houses.get(key)) {
+    if let Some(h) = m.history {
+        let points = h.houses.get(key).into_iter().flatten();
+        let day = |p: &(u32, i64, i64, u64)| h.days.get(p.0 as usize).and_then(|d| capital_core::hotfix::day_start(d));
         for (id, pts) in points {
-            let mut last: Vec<i64> = pts.iter().rev().take(7).map(|p| p.1).filter(|v| *v > 0).collect();
+            let first = regimes.start(*id, taken_at);
+            let mut last: Vec<i64> = pts.iter().rev().take(7).filter(|p| first.map_or(true, |f| day(p).is_some_and(|t| t >= f))).map(|p| p.1).filter(|v| *v > 0).collect();
             if last.len() >= 3 {
                 last.sort_unstable();
                 usual.insert(*id, last[last.len() / 2]);

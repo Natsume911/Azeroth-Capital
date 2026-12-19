@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use capital_core::backtest::decisions::{self, AllocationReport, AllocationSpec, DailyHouse, DecisionKind, DecisionReport, DecisionSpec};
-use capital_core::backtest::{walk_forward, BacktestReport, BacktestSpec};
+use capital_core::backtest::{walk_forward_with, BacktestReport, BacktestSpec};
 use capital_core::market::{House, MarketKey};
 use capital_core::{ItemId, Timestamp, DAY};
 
@@ -30,8 +30,11 @@ impl Engine {
             .latest_snapshot(market)?
             .map(|s| s.quotes.iter().filter(|q| q.is_base()).filter_map(|q| Some((q.item_id, q.sold_per_day?))).collect())
             .unwrap_or_default();
+        // Each origin knows an item a hotfix moved from its new level on,
+        // as the app did then.
+        let regimes = crate::hotfix::regimes_of(&db, market)?;
         drop(db);
-        Ok(walk_forward(&series, &sold, spec))
+        Ok(walk_forward_with(&series, &sold, spec, &regimes))
     }
 
     /// The decision test over the last `days` days of history before
@@ -102,6 +105,7 @@ pub(crate) fn daily_house(db: &capital_store::Store, market: &MarketKey, since: 
     }
     let days: Vec<i64> = all_days.into_iter().collect();
     let mut house = DailyHouse::new(market.house, days.clone());
+    house.regimes = crate::hotfix::regimes_of(db, market)?;
     for (item, by_day) in per_item {
         let v = days
             .iter()

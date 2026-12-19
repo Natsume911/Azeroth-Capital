@@ -682,6 +682,10 @@ function T.Item(id)
 		if m.i == id then item.change24 = tonumber(m.pct) end
 	end
 	if not item.change24 and ns.History then item.change24 = ns.History.Change(id) end
+	-- A hotfix moved its price level this week: the week's change would
+	-- compare two levels; the page says why instead (History.lua).
+	local level = ns.History and ns.History.LevelNote and ns.History.LevelNote(id)
+	if level then item.change7, item.notes[#item.notes + 1] = nil, level .. "." end
 	item.soldOwn = ns.SalesSource and ns.SalesSource(id) == "scans"
 	local lists = ns.Lists()
 	-- The plan's purchase of it (a complete set: which craft it is for and
