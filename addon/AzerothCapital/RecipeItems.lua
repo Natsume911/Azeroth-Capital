@@ -65,6 +65,7 @@ local PROFESSIONS = {
 }
 
 local function professionName(slug)
+	if ns.ProfessionLabel then return ns.ProfessionLabel(slug) end
 	local p = PROFESSIONS[slug or ""]
 	if p then return ns.T(p[1], p[2]) end
 	return slug and slug ~= "" and slug or nil
@@ -79,7 +80,9 @@ local function ownSkill(slug)
 	local names = PROFESSIONS[slug or ""] or { slug or "", slug or "" }
 	for _, p in ipairs(list) do
 		local name = type(p.name) == "string" and p.name:lower() or ""
-		if name == names[1]:lower() or name == names[2]:lower() then return tonumber(p.rank) or 0, true end
+		if name == names[1]:lower() or name == names[2]:lower() or (slug and ns.ProfessionSlug and ns.ProfessionSlug(p.name) == slug) then
+			return tonumber(p.rank) or 0, true
+		end
 	end
 	return nil, true
 end

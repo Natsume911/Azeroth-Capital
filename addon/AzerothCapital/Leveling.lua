@@ -22,14 +22,65 @@ local PROFESSIONS = {
 	fishing = { "Pesca", "Fishing" }, herbalism = { "Erbalismo", "Herbalism" }, skinning = { "Scuoiatura", "Skinning" },
 }
 
--- The app's key of a profession from its name in the game (either language).
+-- The professions as a German, French or Spanish client names them: the
+-- game's own words, so that a character on those clients is read as on an
+-- Italian or English one.
+local CLIENT_NAMES = {
+	de = {
+		alchemy = "Alchemie", blacksmithing = "Schmiedekunst", cooking = "Kochkunst", enchanting = "Verzauberkunst", engineering = "Ingenieurskunst",
+		["first-aid"] = "Erste Hilfe", leatherworking = "Lederverarbeitung", tailoring = "Schneiderei", mining = "Bergbau", fishing = "Angeln",
+		herbalism = "Kräuterkunde", skinning = "Kürschnerei",
+	},
+	fr = {
+		alchemy = "Alchimie", blacksmithing = "Forge", cooking = "Cuisine", enchanting = "Enchantement", engineering = "Ingénierie",
+		["first-aid"] = "Secourisme", leatherworking = "Travail du cuir", tailoring = "Couture", mining = "Minage", fishing = "Pêche",
+		herbalism = "Herboristerie", skinning = "Dépeçage",
+	},
+	es = {
+		alchemy = "Alquimia", blacksmithing = "Herrería", cooking = "Cocina", enchanting = "Encantamiento", engineering = "Ingeniería",
+		["first-aid"] = "Primeros auxilios", leatherworking = "Peletería", tailoring = "Sastrería", mining = "Minería", fishing = "Pesca",
+		herbalism = "Herboristería", skinning = "Desuello",
+	},
+}
+-- The game's skill line of each profession (C_TradeSkillUI asks by it).
+local SKILL_LINE = {
+	alchemy = 171, blacksmithing = 164, cooking = 185, enchanting = 333, engineering = 202, ["first-aid"] = 129, leatherworking = 165,
+	tailoring = 197, mining = 186, fishing = 356, herbalism = 182, skinning = 393,
+}
+local BY_NAME = {}
+for slug, names in pairs(PROFESSIONS) do
+	BY_NAME[slug] = slug
+	BY_NAME[names[1]:lower()] = slug
+	BY_NAME[names[2]:lower()] = slug
+end
+for _, names in pairs(CLIENT_NAMES) do
+	for slug, name in pairs(names) do BY_NAME[name:lower()] = slug end
+end
+
+-- The app's key of a profession from its name in the game (Italian,
+-- English, German, French or Spanish).
 function ns.ProfessionSlug(name)
 	if type(name) ~= "string" then return nil end
-	local n = name:lower()
-	for slug, names in pairs(PROFESSIONS) do
-		if n == slug or n == names[1]:lower() or n == names[2]:lower() then return slug end
+	return BY_NAME[name:lower()]
+end
+
+-- A profession's name to show: in Italian and English the addon's own;
+-- in another language the client's own name when the client speaks it
+-- (C_TradeSkillUI, else the game's word above), else the catalogue's.
+function ns.ProfessionLabel(slug)
+	local p = PROFESSIONS[slug or ""]
+	if not p then return slug and slug ~= "" and slug or nil end
+	local lang = ns.Language and ns.Language() or "en"
+	if lang ~= "it" and lang ~= "en" and ns.ClientLanguage and lang == ns.ClientLanguage() then
+		local T = C_TradeSkillUI
+		if T and type(T.GetTradeSkillDisplayName) == "function" then
+			local ok, name = pcall(T.GetTradeSkillDisplayName, SKILL_LINE[slug])
+			if ok and type(name) == "string" and name ~= "" and not (ns.Secret and ns.Secret(name)) then return name end
+		end
+		local own = CLIENT_NAMES[lang] and CLIENT_NAMES[lang][slug]
+		if own then return own end
 	end
-	return nil
+	return ns.T(p[1], p[2])
 end
 
 local function num(v) return tonumber(v) or 0 end
