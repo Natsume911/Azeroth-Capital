@@ -34,7 +34,19 @@
 # different app and it asks again for the saved credentials. The script
 # re-signs each build with one certificate that exists only in this Mac's
 # login keychain, created on first use: from then on the Keychain
-# recognises every update. If that fails, the CI signature is kept.
+# recognises every update. If that fails, the CI signature is kept. A
+# release signed with the project's Developer ID (and notarized by Apple,
+# docs/SIGNING.md) keeps its own signature: Gatekeeper must accept it as it
+# is, or nothing is installed.
+#
+# Going back: --version X installs release X even when it is older than the
+# one installed, checked the same way; --previous installs the newest
+# release older than the one installed. For when a new version does not
+# start: the app's own way back (Settings › About, or the question it asks
+# at launch) also sets your data back to the copy taken before the update
+# when the older version cannot read it; this script cannot reach the
+# app's data, and the older app offers that copy itself when it opens
+# (0.15.0 and later).
 #
 # A release's disk image must also prove where it comes from, when GitHub
 # CLI is installed and signed in: the release workflow records a
@@ -43,13 +55,15 @@
 # workflow for that version's tag. Without GitHub CLI the checksum is the
 # only check, and the script says so.
 #
-# Options: --ci (the latest test build), --no-provenance (a release on its
-# checksum alone, e.g. one whose statement could not be made), --dmg FILE (a
-# release's disk image already on disk, for testing: no download, checksum
-# or provenance check), --zip FILE (a test build's archive, for testing: no
-# download or provenance check), --dest APP, --no-open, --force,
-# --verify-only (with --zip: check the file's provenance and stop). AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD:
-# keychain for the signing identity (default: the login keychain).
+# Options: --ci (the latest test build), --version X (release X, older or
+# not), --previous (the release before the installed one), --no-provenance
+# (a release on its checksum alone, e.g. one whose statement could not be
+# made), --dmg FILE (a release's disk image already on disk, for testing: no
+# download, checksum or provenance check), --zip FILE (a test build's
+# archive, for testing: no download or provenance check), --dest APP,
+# --no-open, --force, --verify-only (with --zip: check the file's provenance
+# and stop). AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD: keychain for the signing
+# identity (default: the login keychain).
 set -euo pipefail
 
 REPO="Natsume911/Azeroth-Capital"
@@ -84,8 +98,12 @@ DEST=""
 OPEN=1
 FORCE=0
 VERIFY_ONLY=0
+WANTED=""
+PREVIOUS=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --version) WANTED="${2#v}"; shift 2 ;;
+    --previous) PREVIOUS=1; shift ;;
     --zip) ZIP="$2"; CI=1; shift 2 ;;
     --dmg) DMG="$2"; shift 2 ;;
     --ci) CI=1; shift ;;
@@ -94,10 +112,14 @@ while [[ $# -gt 0 ]]; do
     --no-open) OPEN=0; shift ;;
     --force) FORCE=1; shift ;;
     --verify-only) VERIFY_ONLY=1; shift ;;
-    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,66p' "$0"; exit 0 ;;
     *) fail "unknown option: $1" ;;
   esac
 done
+
+if [[ $CI == 1 && ( -n "$WANTED" || $PREVIOUS == 1 ) ]]; then
+  fail "--version and --previous install releases; --ci and --zip install test builds."
+fi
 
 # Run from inside the app: update that copy of the app.
 if [[ -z "$DEST" ]]; then
@@ -171,24 +193,53 @@ if [[ $CI == 0 ]]; then
   BASE="https://github.com/$REPO/releases/latest/download"
   INSTALLED_VERSION=""
   if [[ -d "$DEST" ]]; then INSTALLED_VERSION="$(plist "$DEST" CFBundleShortVersionString)"; fi
+  # Going back: the release before the installed one, from the list of
+  # releases (published ones only: GitHub lists no drafts to anyone else).
+  if [[ $PREVIOUS == 1 ]]; then
+    [[ -n "$INSTALLED_VERSION" ]] || fail "no app at $DEST: --previous goes back from the version installed."
+    say "Looking for the version before $INSTALLED_VERSION…"
+    curl -fsSL --retry 2 "https://api.github.com/repos/$REPO/releases?per_page=50" -o "$TMP/releases.json" \
+      || fail "cannot reach GitHub's releases: check the connection and try again."
+    BEST=0
+    for tag in $(grep -oE '"tag_name": *"v[0-9]+\.[0-9]+\.[0-9]+"' "$TMP/releases.json" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+'); do
+      n="$(version_number "$tag")"
+      if (( n < $(version_number "$INSTALLED_VERSION") && n > BEST )); then BEST="$n"; WANTED="$tag"; fi
+    done
+    [[ -n "$WANTED" ]] || fail "no release older than $INSTALLED_VERSION was found."
+  fi
+  if [[ -n "$WANTED" ]]; then
+    [[ "$WANTED" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "not a version: $WANTED (for example --version 0.15.0)."
+    BASE="https://github.com/$REPO/releases/download/v$WANTED"
+    # Going back on purpose: an older version is what was asked for.
+    FORCE=1
+  fi
   if [[ -z "$DMG" ]]; then
-    say "Looking for the latest version…"
-    if ! curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"; then
-      # The latest release is out but its files are still being built (it
-      # takes about half an hour): wait for them, up to an hour. Or GitHub
-      # cannot be reached.
-      curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep -q '"tag_name"' \
-        || fail "cannot reach GitHub's releases: check the connection and try again."
-      say "The latest version has just been published and GitHub is still building its files (about half an hour): waiting for them. Ctrl+C stops."
-      WAITED=0
-      until curl -fsSL -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" 2>/dev/null; do
-        if [[ $WAITED -ge 60 ]]; then fail "the latest version's files are still not there after an hour: try again later."; fi
-        sleep 60
-        WAITED=$((WAITED + 1))
-        if [[ $((WAITED % 5)) -eq 0 ]]; then say "Still being built… ($WAITED minutes)"; fi
-      done
+    if [[ -n "$WANTED" ]]; then
+      say "Looking for version $WANTED…"
+      curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" \
+        || fail "version $WANTED has no release with disk images for the Mac (or GitHub cannot be reached)."
+    else
+      say "Looking for the latest version…"
+      if ! curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"; then
+        # The latest release is out but its files are still being built (it
+        # takes about half an hour): wait for them, up to an hour. Or GitHub
+        # cannot be reached.
+        curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep -q '"tag_name"' \
+          || fail "cannot reach GitHub's releases: check the connection and try again."
+        say "The latest version has just been published and GitHub is still building its files (about half an hour): waiting for them. Ctrl+C stops."
+        WAITED=0
+        until curl -fsSL -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" 2>/dev/null; do
+          if [[ $WAITED -ge 60 ]]; then fail "the latest version's files are still not there after an hour: try again later."; fi
+          sleep 60
+          WAITED=$((WAITED + 1))
+          if [[ $((WAITED % 5)) -eq 0 ]]; then say "Still being built… ($WAITED minutes)"; fi
+        done
+      fi
     fi
     LINE="$(grep -E "^[0-9a-f]{64}  AzerothCapital-[0-9]+\.[0-9]+\.[0-9]+${DMG_SUFFIX}\.dmg\$" "$TMP/SHA256SUMS.txt" | head -1)"
+    if [[ -n "$WANTED" && "$LINE" != *"AzerothCapital-${WANTED}${DMG_SUFFIX}.dmg" ]]; then
+      fail "the release of $WANTED lists no disk image of $WANTED for this Mac."
+    fi
     if [[ -z "$LINE" ]]; then
       [[ $INTEL == 1 ]] && fail "the latest release lists no disk image for Intel Macs (they have one from 0.14.3)."
       fail "the latest release lists no disk image for the Mac."
@@ -296,6 +347,19 @@ elif [[ $FORCE == 0 && -d "$DEST" ]]; then
 fi
 xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
 
+# A release signed with the project's Developer ID keeps that signature (the
+# same to the Keychain from one version to the next): Gatekeeper's own check
+# must accept it, which also says Apple notarized it.
+DEVELOPER_ID=0
+if codesign -dvv "$NEW" 2>&1 | grep -q "^Authority=Developer ID Application:"; then
+  DEVELOPER_ID=1
+  spctl --assess --type execute "$NEW" 2>"$TMP/spctl.log" || {
+    sed 's/^/  /' "$TMP/spctl.log" >&2 || true
+    fail "macOS's Gatekeeper refuses this build's signature. Nothing was installed."
+  }
+  say "Signature verified: Developer ID, notarized by Apple."
+fi
+
 # ------------------------------------------------- stable local signature
 KEYCHAIN="${AC_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
 
@@ -352,13 +416,15 @@ local_sign() {
   codesign -d --entitlements - --xml "$app" 2>> "$SIGN_LOG" | grep -q "com.apple.security.app-sandbox"
 }
 
-mkdir -p "$TMP/signed"
-ditto "$NEW" "$TMP/signed/$APP_NAME"
-if local_sign "$TMP/signed/$APP_NAME"; then
-  NEW="$TMP/signed/$APP_NAME"
-else
-  say "Note: local signing failed, keeping the build's own signature (the Keychain may ask for permission again)."
-  if [[ -s "$SIGN_LOG" ]]; then sed 's/^/  /' "$SIGN_LOG" | tail -5; fi
+if [[ $DEVELOPER_ID == 0 ]]; then
+  mkdir -p "$TMP/signed"
+  ditto "$NEW" "$TMP/signed/$APP_NAME"
+  if local_sign "$TMP/signed/$APP_NAME"; then
+    NEW="$TMP/signed/$APP_NAME"
+  else
+    say "Note: local signing failed, keeping the build's own signature (the Keychain may ask for permission again)."
+    if [[ -s "$SIGN_LOG" ]]; then sed 's/^/  /' "$SIGN_LOG" | tail -5; fi
+  fi
 fi
 
 # ----------------------------------------------------------------- replace
