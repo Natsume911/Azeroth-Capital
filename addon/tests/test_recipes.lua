@@ -166,7 +166,7 @@ end
 -- ------------------------------------------------------------ the tooltip
 local tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 13517 })
-check(has(tip.lines[1], "Comprala: si ripaga in 42 creazioni"), "the verdict is the tooltip's first line: " .. table.concat(tip.lines, " / "))
+check(tip.lines[1] == "Comprala | +1s 21c a creazione" and tip.lines[2] == "Si ripaga in 42 creazioni" and #tip.lines == 3, "the verdict is the tooltip's first line, the profit of a craft on its right, then when it pays for itself: " .. table.concat(tip.lines, " / "))
 IsShiftKeyDown = function() return true end
 tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 13517 })

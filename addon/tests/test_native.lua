@@ -199,12 +199,12 @@ local function tooltip(id, link)
 	return t
 end
 local tip = tooltip(2447)
-check(has(tip.lines[1], "Compra fino a 30, max 1s 10c"), "buy: the first line says how many and up to what: " .. joined(tip.lines))
-check(#tip.lines == 2 and tip.lines[2] == "Se ne vendono circa 250 al giorno",
-	"then one line, the sales a day in words (the price, and where the prices come from, wait for Shift: they are an hour old): " .. joined(tip.lines))
+check(tip.lines[1] == "Compra fino a 30, max 1s 10c", "buy: the first line says how many and up to what: " .. joined(tip.lines))
+check(#tip.lines == 2 and tip.lines[2] == "|cff666666Maiusc: dettagli|r",
+	"then the hint (the price, the sales a day and where the prices come from wait for Shift: they are an hour old): " .. joined(tip.lines))
 tip = tooltip(118)
-check(has(tip.lines[1], "Crea 5 · +60s"), "craft: the plan's crafts left and what they earn: " .. joined(tip.lines))
-check(tip.lines[2] == "si vende in ~2 giorni: 319 in vendita, 198 al giorno", "then, one short line, how long the batch takes to sell behind the units on sale: " .. joined(tip.lines))
+check(tip.lines[1] == "Crea 5 | +60s" and tip.colors[1].left[2] == 0.86 and tip.colors[1].right[2] == 0.86, "craft: the plan's crafts left and what they earn, green: " .. joined(tip.lines))
+check(tip.lines[2] == "Si vende in ~2 giorni: 319 in vendita, 198 al giorno" and #tip.lines == 3, "then, one short line, how long the batch takes to sell behind the units on sale: " .. joined(tip.lines))
 do
 	-- The days, the units ahead and the sales a day, in both languages; the
 	-- crafts already made leave only theirs after the queue.
@@ -224,22 +224,22 @@ do
 	ns.SetLanguage(was)
 end
 tip = tooltip(765)
-check(has(tip.lines[1], "Vendi a 60c (si vende in giornata)"), "sell: the price and how fast it sells: " .. joined(tip.lines))
+check(tip.lines[1] == "Vendine 7 a 60c | 3s 98c" and tip.lines[2] == "Si vende in giornata · non sotto 40c" and tip.colors[1].right[1] == 0.85, "sell: the units and the price, what they net in gold, how fast it sells and the least to take: " .. joined(tip.lines))
 tip = tooltip(4368)
-check(has(tip.lines[1], "Tienilo: il prezzo sale dopo il reset"), "keep: the app's word on the stock: " .. joined(tip.lines))
+check(tip.lines[1] == "Tienilo" and tip.lines[2] == "Il prezzo sale dopo il reset", "keep: the app's word on the stock: " .. joined(tip.lines))
 do
 	-- The app's word to craft with a material held: «Usalo: crea …», not
 	-- «Crealo: Crea …» (it is used, not made).
 	local stock = AzerothCapitalAppData.terminal.stock
 	AzerothCapitalAppData.terminal.stock = { { i = 4368, n = 15, action = "craft", value = 9000, name = "Flying Tiger Goggles", text = "Crea 5× Draught con Liraen: +90s rispetto a vendere." } }
 	tip = tooltip(4368)
-	check(tip.lines[1]:find("Usalo: crea 5× Draught con Liraen: +90s rispetto a vendere", 1, true) == 1, "craft with it: use it, then what it makes: " .. joined(tip.lines))
+	check(tip.lines[1] == "Usalo per creare" and tip.lines[2] == "Crea 5× Draught con Liraen: +90s rispetto a vendere.", "craft with it: use it, then what it makes: " .. joined(tip.lines))
 	AzerothCapitalAppData.terminal.stock = stock
 end
 tip = tooltip(12360)
-check(has(tip.lines[1], "Al mercante: 20s"), "a merchant pays more than the auction nets: " .. joined(tip.lines))
+check(tip.lines[1] == "Vendilo al mercante | 20s", "a merchant pays more than the auction nets: " .. joined(tip.lines))
 tip = tooltip(2449)
-check(not has(joined(tip.lines), "Azeroth Capital") and #tip.lines == 2 and has(tip.lines[1], "Prezzo") and has(tip.lines[2], "Maiusc: dettagli"), "nothing to do with it: no title line, the price, the sales with the hint: " .. joined(tip.lines))
+check(not has(joined(tip.lines), "Azeroth Capital") and #tip.lines == 3 and tip.lines[1] == "Prezzo | 300c" and tip.lines[2] == "Se ne vendono circa 5 al giorno" and tip.lines[3] == "|cff666666Maiusc: dettagli|r", "nothing to do with it: no title line, the price, the sales, the hint: " .. joined(tip.lines))
 check(not has(joined(tooltip(4368).lines), "Prezzo"), "beside a verdict the price waits for Shift")
 IsShiftKeyDown = function() return true end
 check(has(joined(tooltip(4368).lines), "Prezzo"), "with Shift it is there")
@@ -262,7 +262,7 @@ do
 end
 -- A reagent the plan needs, with nothing else to say about it.
 AzerothCapitalAppData.prices[3371] = { 20, 20, 900 }
-check(N.Verdict(3371) and N.Verdict(3371).text == "Tienilo: serve per Minor Healing Potion", "keep: a reagent the plan still needs: " .. tostring(N.Verdict(3371) and N.Verdict(3371).text))
+check(N.Verdict(3371) and N.Verdict(3371).text == "Tienilo" and N.Verdict(3371).context == "Serve per Minor Healing Potion", "keep: a reagent the plan still needs: " .. tostring(N.Verdict(3371) and N.Verdict(3371).text))
 check(N.Verdict(nil) == nil and N.Verdict(99999999) == nil, "no item, or an unknown one: nothing to say")
 
 -- ------------------------------------------------------------ the login
@@ -404,7 +404,7 @@ do
 	K.Forget()
 	check(has(K.Label(2330), "piano ×5|r|cff9e9e9e da disincantare|r") and has(K.Label(2330), ns.Signed(1200)), "the profession row: the plan's mark, the outlet, the plan's profit of one craft: " .. tostring(K.Label(2330)))
 	check(has(K.DetailText(2330), "Piano: 5 (da disincantare) · rende circa 60s"), "the recipe's pane: " .. tostring(K.DetailText(2330)))
-	check(has(N.Verdict(118).text, "Crea 5 (da disincantare) · +60s"), "the product's tooltip: " .. tostring(N.Verdict(118).text))
+	check(N.Verdict(118).text == "Crea 5 (da disincantare)" and N.Verdict(118).figure == 6000, "the product's tooltip: " .. tostring(N.Verdict(118).text))
 	check(has(S.LoginLine(), "crea 5 Minor Healing Potion (da disincantare)"), "the login line: " .. tostring(S.LoginLine()))
 	local task
 	for _, t in ipairs(S.Tasks()) do if t.key == "craft" and t.spell == 2330 then task = t end end

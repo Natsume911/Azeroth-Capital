@@ -261,20 +261,22 @@ check(min == 95 and market == 100 and sold == 250, "public API prices")
 check(select(3, AzerothCapitalAPI.GetPrice(118)) == nil, "unknown volume is nil")
 local tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 2447 })
-check(tip.shown and #tip.lines == 2, "tooltip block: two lines: " .. table.concat(tip.lines, " / "))
-check(tip.lines[1] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[2] == "Se ne vendono circa 250 al giorno | |cff666666Maiusc: dettagli|r",
-	"nothing to do with it: no title line, the price, the sales a day in words with the hint that Shift shows more: " .. table.concat(tip.lines, " / "))
+check(tip.shown and #tip.lines == 3, "tooltip block: three lines: " .. table.concat(tip.lines, " / "))
+check(tip.lines[1] == "Prezzo | 95c" and tip.lines[2] == "Se ne vendono circa 250 al giorno" and tip.lines[3] == "|cff666666Maiusc: dettagli|r",
+	"nothing to do with it: the price as its head, the sales a day as its context, then the hint that Shift shows more: " .. table.concat(tip.lines, " / "))
+check(tip.colors[1].right[1] == 0.85 and tip.colors[1].right[2] == 0.72, "the price in gold, on the right")
 check(not table.concat(tip.lines, "\n"):find("Umbral", 1, true), "prices two hours old: where they come from waits for Shift")
 IsShiftKeyDown = function() return true end
 tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 2447 })
 check(tip.lines[#tip.lines] == "|cff666666Data by Umbral Market · dall'app, 2 h fa|r" and not table.concat(tip.lines, "\n"):find("Maiusc", 1, true), "with Shift: the references, the attribution last: " .. table.concat(tip.lines, " / "))
+check(tip.lines[1] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[2] == "Se ne vendono circa 250 al giorno", "with Shift the same head, the value beside the price: " .. table.concat(tip.lines, " / "))
 IsShiftKeyDown = function() return false end
 -- Over two hours old: said without Shift, in amber, last.
 AzerothCapitalAppData.generated = mock.now - 7201
 tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 2447 })
-check(#tip.lines == 3 and tip.lines[3] == "|cffffc24dData by Umbral Market · dall'app, 2 h fa|r", "older prices: the source in amber without Shift: " .. table.concat(tip.lines, " / "))
+check(#tip.lines == 3 and tip.lines[3] == "|cff666666Maiusc: dettagli|r | prezzi di 2 h fa" and tip.colors[3].right[2] == 0.76, "older prices: how old, in amber, beside the hint: " .. table.concat(tip.lines, " / "))
 AzerothCapitalAppData.generated = mock.now - 7200
 ns.db.settings.tooltip = false
 local quiet = mock.newTooltip()
@@ -290,7 +292,7 @@ check(ns.NextEvent() == nil, "nothing beyond four days")
 AzerothCapitalAppData.events = { { at = mock.now + 2 * 86400 + 11 * 3600 + 60, title = "Raids open", items = { [2447] = 1 } } }
 local ev = mock.newTooltip()
 mock.tooltipHooks[1](ev, { id = 2447 })
-check(table.concat(ev.lines, "\n"):find("Evento", 1, true) == nil and #ev.lines == 2, "the event waits for Shift")
+check(table.concat(ev.lines, "\n"):find("Evento", 1, true) == nil and #ev.lines == 3, "the event waits for Shift")
 IsShiftKeyDown = function() return true end
 ev = mock.newTooltip()
 mock.tooltipHooks[1](ev, { id = 2447 })
@@ -322,7 +324,7 @@ table.remove(AzerothCapitalAppData.shopping)
 AzerothCapitalAppData.carry = { { i = 4368, n = 2, max = 3000, sell = 4400, at = "neutral", to = "alliance", p = 2000, d = 1.5, name = "Flying Tiger Goggles" } }
 local carried = mock.newTooltip()
 mock.tooltipHooks[1](carried, { id = 4368 })
-check(carried.lines[1]:find("Compra fino a 2, max 30s, rivendi a 44s", 1, true) == 1, "a trade between houses, the tooltip's first line: " .. table.concat(carried.lines, " / "))
+check(carried.lines[1] == "Compra fino a 2, max 30s | +20s" and carried.lines[2] == "Rivendi a 44s alla casa d'aste Alleanza", "a trade between houses: what to buy and what it earns, then where to sell it: " .. table.concat(carried.lines, " / "))
 IsShiftKeyDown = function() return true end
 carried = mock.newTooltip()
 mock.tooltipHooks[1](carried, { id = 4368 })
@@ -399,7 +401,8 @@ do
 	check(gain and math.abs(gain + 5.65) < 1e-6 and changes[1].k == "AGILITY" and changes[1].d == -4, "points against the worn piece: " .. tostring(gain))
 	local tt = mock.newTooltip(cap)
 	mock.tooltipHooks[1](tt, { id = 15211 })
-	check(tt.lines[1]:find("Per te: -6 punti", 1, true) == 1 and not table.concat(tt.lines, "\n"):find("Agilità -4", 1, true), "the gear's points, the first line; the breakdown waits for Shift: " .. table.concat(tt.lines, " / "))
+	check(tt.lines[1] == "Prezzo all'asta sconosciuto: apri la casa d'aste" and tt.lines[2] == "Per te: -6 punti" and not table.concat(tt.lines, "\n"):find("Agilità -4", 1, true),
+		"a piece no better for you: what to do with it first, its points as the context; the breakdown waits for Shift: " .. table.concat(tt.lines, " / "))
 	IsShiftKeyDown = function() return true end
 	tt = mock.newTooltip(cap)
 	mock.tooltipHooks[1](tt, { id = 15211 })

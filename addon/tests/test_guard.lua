@@ -321,7 +321,7 @@ do
 	-- (The auction's side by the one valuation: after the cut and the
 	-- deposits expected to be lost, as the verdict weighed it.)
 	local v = G.Outlet(3371)
-	check(has(tip.lines[1], "Al mercante: 1c") and v.outlet == "merchant" and has(text, "Rende di più al mercante | 1c") and has(text, "all'asta " .. ns.Money(v.auction) .. " netti") and has(text, "Auctionator, 1 g fa"),
+	check(tip.lines[1] == "Vendine 65 al mercante | 65c" and v.outlet == "merchant" and has(text, "Rende di più al mercante | 1c") and has(text, "all'asta " .. ns.Money(v.auction) .. " netti") and has(text, "Auctionator, 1 g fa"),
 		"a merchant pays more than the auction nets, said first: " .. text)
 	IsShiftKeyDown = function() return false end
 	-- A version of Auctionator without these functions, or one that fails, breaks nothing.

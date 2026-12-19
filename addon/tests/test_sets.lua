@@ -96,19 +96,25 @@ end
 W.state(mock, ns, { only = true })
 do
 	local v = N.Verdict(W.FIREBLOOM)
-	check(v and v.text == "Compra 60 · per 20 Elixir of Greater Firepower (servono anche 20 Crystal Vial dal mercante e 60 Fire Oil)", "the tooltip's first line: " .. tostring(v and v.text))
+	check(v and v.text == "Compra 60, max 1s 10c" and v.context == "Per 20 Elixir of Greater Firepower" and v.fig == "gain" and v.figure > 0, "the tooltip's head: how many, the most to pay, what the crafts it is for earn, what for: " .. tostring(v and v.text))
+	check(S.BuyText(S.LineFor(S.Current(), W.FIREBLOOM)) == "Compra 60 · per 20 Elixir of Greater Firepower (servono anche 20 Crystal Vial dal mercante e 60 Fire Oil)", "the whole sentence, for Shift and the terminal")
 	v = N.Verdict(W.VIAL)
-	check(v and v.text == "Compra 20 da un mercante · per 20 Elixir of Greater Firepower (servono anche 60 Firebloom e 60 Fire Oil)", "the merchant's reagent says it too: " .. tostring(v and v.text))
+	check(v and v.text == "Compra 20 da un mercante" and v.context == "Per 20 Elixir of Greater Firepower", "the merchant's reagent says it too: " .. tostring(v and v.text))
 	ns.SetLanguage("en")
 	v = N.Verdict(W.FIREBLOOM)
-	check(v and v.text == "Buy 60 · for 20 Elixir of Greater Firepower (also needs 20 Crystal Vial from a merchant and 60 Fire Oil)", "in English: " .. tostring(v and v.text))
+	check(v and v.text == "Buy 60, max 1s 10c" and v.context == "For 20 Elixir of Greater Firepower", "in English: " .. tostring(v and v.text))
 	ns.SetLanguage("it")
-	-- Shift: every craft and every reagent, the gold behind it.
-	IsShiftKeyDown = function() return true end
 	local t = mock.newTooltip()
 	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
+	check(#t.lines == 3 and t.lines[1]:find("Compra 60, max 1s 10c | +", 1, true) == 1 and t.lines[2] == "Per 20 Elixir of Greater Firepower" and t.lines[3] == "|cff666666Maiusc: dettagli|r",
+		"without Shift: the head, what for, the hint: " .. table.concat(t.lines, " / "))
+	-- Shift: every craft and every reagent, the gold behind it.
+	IsShiftKeyDown = function() return true end
+	t = mock.newTooltip()
+	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
 	local text = table.concat(t.lines, "\n")
-	check(has(t.lines[1], "Compra 60 · per 20 Elixir of Greater Firepower") and has(text, "Da comprare | 60") and has(text, "Oro 100g: 25g restano da parte (riserva), puoi spenderne 75g"), "with Shift, the ceiling and the gold: " .. text)
+	check(has(t.lines[1], "Compra 60, max 1s 10c") and has(text, "Compra 60 · per 20 Elixir of Greater Firepower (servono anche 20 Crystal Vial dal mercante e 60 Fire Oil)") and has(text, "Da comprare | 60")
+		and has(text, "Oro 100g: 25g restano da parte (riserva), puoi spenderne 75g"), "with Shift, the whole sentence, the ceiling and the gold: " .. text)
 	IsShiftKeyDown = function() return false end
 end
 
@@ -126,7 +132,8 @@ do
 		"the chips: one set, nothing of the other craft, no bargain beyond the gold")
 	check(A.bar.why:IsShown() and A.bar.why:GetText() == "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione", "the strip says why in one line: " .. tostring(A.bar.why:GetText()))
 	local v = N.Verdict(W.GROMSBLOOD)
-	check(v and v.kind == "wait" and v.text == "Non comprarlo ora: l'oro non basta per tutti i materiali di una creazione di Elixir of Brute Force", "the held-back reagent's tooltip says not to buy it now: " .. tostring(v and v.text))
+	check(v and v.kind == "wait" and v.text == "Non comprarlo ora" and v.context == "L'oro non basta per tutti i materiali di una creazione di Elixir of Brute Force", "the held-back reagent's tooltip says not to buy it now: " .. tostring(v and v.text))
+	check(S.ReagentText(S.Current(), W.GROMSBLOOD) == "Non comprarlo ora: l'oro non basta per tutti i materiali di una creazione di Elixir of Brute Force", "the whole sentence, as before")
 end
 
 -- ---------------------------------------------- gold for no complete set
@@ -152,7 +159,7 @@ do
 	check(n[W.FIREBLOOM] == 20 and n[W.FIRE_OIL] == nil and n[W.VIAL] == 10, "only the second craft's Firebloom and vials: not the first's 60 Firebloom")
 	check(r.why[1] == "Elixir of Greater Firepower: nessuno vende Fire Oil sotto il prezzo massimo — non comprare il resto", "and why: " .. tostring(r.why[1]))
 	local v = N.Verdict(W.FIRE_OIL)
-	check(v and v.text == "Non comprarlo ora: per Elixir of Greater Firepower nessuno vende Fire Oil sotto il prezzo massimo", "the missing reagent's tooltip: " .. tostring(v and v.text))
+	check(v and v.text == "Non comprarlo ora" and v.context == "Per Elixir of Greater Firepower nessuno vende Fire Oil sotto il prezzo massimo", "the missing reagent's tooltip: " .. tostring(v and v.text))
 	-- The game's own search, newer than the scan, finds Fire Oil after all.
 	mock.commodityResults[W.FIRE_OIL] = { { unitPrice = 280, quantity = 100, numOwnerItems = 0 } }
 	r = S.Compute()
@@ -202,16 +209,16 @@ end
 W.state(mock, ns, { bags = { [W.FIREBLOOM] = 80 } })
 do
 	local v = N.Verdict(W.FIREBLOOM)
-	check(v and v.text == "Hai 80 · per 20 Elixir of Greater Firepower: mancano 20 Crystal Vial dal mercante e 60 Fire Oil", "a held reagent says what it is for and what is missing: " .. tostring(v and v.text))
+	check(v and v.text == "Tienilo" and v.context == "Hai 80 · per 20 Elixir of Greater Firepower: mancano 20 Crystal Vial dal mercante e 60 Fire Oil", "a held reagent: keep it, what it is for and what is missing: " .. tostring(v and v.context))
 	ns.SetLanguage("en")
 	v = N.Verdict(W.FIREBLOOM)
-	check(v and v.text == "You have 80 · for 20 Elixir of Greater Firepower: still missing 20 Crystal Vial from a merchant and 60 Fire Oil", "in English: " .. tostring(v and v.text))
+	check(v and v.text == "Keep it" and v.context == "You have 80 · for 20 Elixir of Greater Firepower: still missing 20 Crystal Vial from a merchant and 60 Fire Oil", "in English: " .. tostring(v and v.context))
 	ns.SetLanguage("it")
 end
 W.state(mock, ns, { bags = { [W.FIREBLOOM] = 80, [W.FIRE_OIL] = 60, [W.VIAL] = 30, [W.GROMSBLOOD] = 20 } })
 do
 	local v = N.Verdict(W.FIRE_OIL)
-	check(v and v.text == "Hai 60 · per 20 Elixir of Greater Firepower: hai tutti i materiali", "everything held: the set is complete: " .. tostring(v and v.text))
+	check(v and v.text == "Tienilo" and v.context == "Hai 60 · per 20 Elixir of Greater Firepower: hai tutti i materiali", "everything held: the set is complete: " .. tostring(v and v.context))
 	check(#S.Compute().lines == 0, "and nothing to buy")
 end
 
@@ -291,7 +298,13 @@ do
 	-- The tooltip: the verdict first, the price paid second.
 	local t = mock.newTooltip()
 	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
-	check(t.lines[1]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and t.lines[2] == "|cffaaaaaaPagate 14s l'una · pareggio 14s 74c · oggi ne ricavi 13s 1c: -99s in tutto|r", "the tooltip: " .. table.concat(t.lines, " / "))
+	check(t.lines[1] == "Tienilo" and t.lines[2]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and #t.lines == 3, "the tooltip: the verdict, what it is for: " .. table.concat(t.lines, " / "))
+	local shift = IsShiftKeyDown
+	IsShiftKeyDown = function() return true end
+	t = mock.newTooltip()
+	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
+	IsShiftKeyDown = shift
+	check(t.lines[3] == "Pagate 14s l'una · pareggio 14s 74c · oggi ne ricavi 13s 1c: -99s in tutto", "the price paid, first under Shift: " .. table.concat(t.lines, " / "))
 	-- Bought since the export, by the addon (20 more, on their way by
 	-- mail): the newest units first (FIFO sells the oldest first), the
 	-- app's lots for the rest.

@@ -433,24 +433,37 @@ local function planLines(tooltip, itemID, posted)
 	return false
 end
 
--- The addon's block in an item tooltip, each thing said once and in
--- one to three lines: first what to do with the item, in plain words with
--- the number (Native.lua's verdict; under a planned craft, how long its
--- batch takes to sell; a bargain with where it sells again on the same
--- line), for an item held that was bought what it cost beside what it
--- nets today, for a piece of gear whether to disenchant it (or for an
--- essence whether to convert it), the price only when no verdict says what
--- to do, then one line with the sales a day and, for a sale of the plan,
--- the least to take when it is not the price said, a line when a
--- hotfix moved its price level this week and one when its market here
--- was reset (Anomaly.lua). No title line: with no
--- verdict the price says it all. The rest (the price and what a product
--- fetches beside a verdict, the gear's points, a disenchant's results, a
--- recipe's figures, the plan's details, a coming event, where to find it,
--- a merchant paying more, where the prices come from) only while Shift is
--- held; where the prices come from also without Shift, in amber, once
--- they are over two hours old.
-local function build(tooltip, itemID, link, data, state, shift)
+-- The addon's block in an item tooltip reads the same for every item:
+--
+--   1. the verdict: what to do with it, on the left in the colour code of
+--      the game's windows (green earns, amber is a caution, red loses, grey
+--      is information, gold your path's own), and on the right its one
+--      number (green a gain, red a loss, gold a net or a price): «Vendine
+--      5 a 54c | 2s 56c», «Crea 5 | +60s», «Disincantalo | ~1g 2s». No
+--      verdict: the price («Prezzo | 95c»).
+--   2. at most one short line of context: why, or what to mind first (a
+--      market reset or a new price level comes before the verdict's own:
+--      «Si vende in giornata · non sotto 50c»).
+--   3. «Maiusc: dettagli» in grey; on its right, in amber, how old the
+--      prices are once they are over two hours old.
+--
+-- Everything else only while Shift is held, after the same head: the
+-- context lines the head had no room for, the whole sentence of the plan
+-- (every craft and every reagent), what was paid, the raid night, a
+-- crate's hand-ins, the options side by side (a merchant, the auction
+-- house, disenchanting), the price and the sales a day, who sells it,
+-- what a product fetches, the gear's points, a disenchant's results, a
+-- recipe's figures, a coming event, where to find it, a merchant paying
+-- more, and where the prices come from, last.
+local INFO = { 0.82, 0.82, 0.82 }
+
+-- «prezzi di 6 h fa»: how old prices over STALE are, for the hint's right.
+local function staleText(age)
+	if age >= 86400 then return string.format(ns.T("prezzi di %d g fa", "prices %d d old"), math.floor(age / 86400)) end
+	return string.format(ns.T("prezzi di %d h fa", "prices %d h old"), math.floor(age / 3600))
+end
+
+local function build(tooltip, itemID, link, data, state, shift, where)
 	local min, market, sold = ns.GetPrice(itemID)
 	if link and ns.LearnStats then ns.LearnStats(link) end
 	local gain, changes, role, effects
@@ -464,8 +477,12 @@ local function build(tooltip, itemID, link, data, state, shift)
 	-- auction).
 	local De = ns.Disenchant
 	local de = De and De.Advice(itemID, link, data, state) or nil
-	local essence = De and De.EssenceLine(itemID) or nil
+	local essence = De and De.Essence and De.Essence(itemID) or nil
 	local verdict = ns.Verdict and ns.Verdict(itemID, link, { gain = gain, de = de or false, state = state })
+	-- An item of a merchant's page that pays to resell at auction
+	-- (Resale.lua): `where`, its index there.
+	local R = ns.Resale
+	local resale = where and R and R.At and R.At(where) or nil
 	local plain = not link or ns.VariantFromLink(link) == ""
 	-- What the units held were bought for, beside what they net today.
 	local paid = plain and ns.PaidLine and ns.PaidLine(itemID) or nil
@@ -481,57 +498,14 @@ local function build(tooltip, itemID, link, data, state, shift)
 	-- A sealed crate (CrateFavor.lua): the Merchant's Favor your last
 	-- hand-ins of it paid.
 	local crate = ns.CrateFavor and ns.CrateFavor.TooltipLine(itemID) or nil
-	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid and not crate then return end
+	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid and not crate and not resale then return end
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
-	-- A sale of the plan: the least to take, when it is not the price said.
-	local floor = verdict and verdict.kind == "sell" and tonumber(verdict.floor) or nil
-	if floor and floor == tonumber(verdict.price) then floor = nil end
-	-- The line that says what to do: the verdict, or for gear the
-	-- disenchant's line (both name a price).
-	local said = verdict ~= nil or de ~= nil
-	local more = gain ~= nil or teaches or event ~= nil or min ~= nil or worth ~= nil or de ~= nil or world ~= nil
-	local hint = (more and not shift) and ("|cff666666" .. ns.T("Maiusc: dettagli", "Shift: details") .. "|r") or nil
+	local N = ns.Native
+	local COLORS = N and N.COLORS or {}
 	-- A profession never read may need it: nothing about selling it.
 	local unread = verdict ~= nil and verdict.kind == "unread"
-	-- A merchant paying more than the auction house nets, by the one
-	-- valuation (Guard.lua G.Outlet, the verdict's own when it has one):
-	-- «Mercante 9s · asta ~5s 70c netti». The gear's disenchant line
-	-- already weighs both.
-	local versus
-	if min and not de and not unread and plain and ns.Guard and ns.Guard.Outlet and (shift or (verdict and verdict.kind == "buy")) then
-		local v = verdict and verdict.value or ns.Guard.Outlet(itemID, { bound = state == "bound" })
-		if v and v.outlet == "merchant" and v.merchant and v.auction then versus = v end
-	end
-	local function versusText(v)
-		return string.format(ns.T("Mercante %s · asta ~%s netti", "Merchant %s · auction ~%s net"), ns.Coins(v.merchant), ns.Coins(v.auction))
-	end
-	-- Whether anything shows without Shift, and whether the disenchant
-	-- line went on the verdict's.
-	local first, deMerged = false, false
-	if verdict then
-		local c = verdict.color or { 0.85, 0.72, 0.4 }
-		-- A bargain and where it sells again, one line: the disenchant
-		-- line's options for gear, else a merchant paying more.
-		local merged
-		if verdict.kind == "buy" and de then
-			merged, deMerged = select(2, De.Line(de)), true
-		elseif verdict.kind == "buy" and versus then
-			merged, versus = versusText(versus), nil
-		end
-		tooltip:AddDoubleLine(verdict.text, merged or hint or "", c[1], c[2], c[3], 1, 1, 1)
-		first = true
-		-- A planned craft: how long its batch takes to sell, one short line.
-		if verdict.sub then
-			local s = verdict.subColor or { 0.62, 0.62, 0.62 }
-			tooltip:AddLine(verdict.sub, s[1], s[2], s[3])
-		end
-	end
-	if paid then tooltip:AddLine("|cffaaaaaa" .. paid .. "|r") first = true end
-	if raid then tooltip:AddLine("|cffd9b866" .. raid .. "|r") first = true end
-	if crate then tooltip:AddLine("|cffd9b866" .. crate .. "|r") first = true end
-	if de and not deMerged then De.Tooltip(tooltip, de) first = true end
-	if essence then tooltip:AddLine("|cffd9b866" .. essence .. "|r", 1, 1, 1, true) first = true end
+
 	-- The value beside the cheapest listing: the scan's market value, or,
 	-- when the one valuation skipped a lone cheap listing of this scan as
 	-- bait (Guard.lua G.Ask), the price it reads past it, so that «Prezzo
@@ -541,75 +515,179 @@ local function build(tooltip, itemID, link, data, state, shift)
 		local ask = ns.Guard.Ask(itemID)
 		if ask and ask > min and ask > (market or 0) then value = ask end
 	end
-	local function priceLine()
-		tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), money(min) .. ((value and value ~= min) and ("  |cff888888" .. ns.T("valore ", "value ") .. money(value) .. "|r") or ""), 1, 1, 1, 1, 1, 1)
+	local function priceRight()
+		return money(min) .. ((value and value ~= min) and ("  |cff888888" .. ns.T("valore ", "value ") .. money(value) .. "|r") or "")
 	end
-	-- Nothing to do with it: the price is what there is to say.
-	if min and not said then priceLine() first = true end
-	if min then
-		local sales = sold and ns.SalesLine(itemID, sold)
-		local least = floor and (ns.T("non sotto ", "not below ") .. ns.Coins(floor)) or nil
-		local line = (sales and least) and (sales .. " · " .. least) or sales or (least and (least:sub(1, 1):upper() .. least:sub(2)))
-		if line and hint and not said then
-			-- No verdict to carry it: the sales line says there is more.
-			tooltip:AddDoubleLine(line, hint, 0.82, 0.82, 0.82, 1, 1, 1)
-			hint = nil
-		elseif line then
-			tooltip:AddLine(line, 0.82, 0.82, 0.82)
+	-- The sales a day, with where they come from.
+	local sales = min and sold and ns.SalesLine(itemID, sold) or nil
+
+	-- ------------------------------------------------------------ the head
+	local head, from
+	local gearLine
+	if resale then
+		head, from = R.Head(resale), "resale"
+	elseif verdict and verdict.kind == "gear" and de and not ((verdict.gain or 0) >= 0.5) then
+		-- Gear that is no better for you: what to do with it is the
+		-- disenchant line's; the points are its context.
+		gearLine = verdict
+	elseif verdict then
+		head, from = verdict, "verdict"
+	end
+	local deHead
+	if de then
+		local text, color, figure, fig = De.Head(de)
+		deHead = { text = text, color = color, figure = figure, fig = fig }
+	end
+	if not head and deHead then
+		head, from = deHead, "de"
+		if gearLine then
+			head.context = gearLine.figureText and (gearLine.text .. ": " .. gearLine.figureText) or gearLine.text
 		end
-		if line then first = true end
 	end
+	if not head and essence then
+		head, from = { text = essence.text, color = COLORS.green, figure = essence.gain, fig = "gain", context = essence.why }, "essence"
+	end
+	if not head and raid then
+		head, from = { text = ns.T("Tienilo per la serata di raid", "Keep it for your raid night"), color = COLORS.grey, kind = "keep", context = raid }, "raid"
+	end
+	if not head and min then
+		head, from = { text = ns.T("Prezzo", "Price"), color = INFO, figureText = shift and priceRight() or money(min), figureColor = COLORS.gold }, "price"
+	end
+	if not head and crate then head, from = { text = crate, color = COLORS.grey }, "crate" end
+	if not head and paid then head, from = { text = paid, color = COLORS.grey }, "paid" end
+
+	-- ------------------------------------------------- the context, one line
+	-- What to mind first, then the head's own why, then the rest; the first
+	-- one there is shows without Shift, the others under it.
+	local contexts = {}
+	local function add(key, text, color)
+		if text and text ~= "" then contexts[#contexts + 1] = { key = key, text = N.Capital(text), color = color or INFO } end
+	end
+	local reset = (min or verdict or de) and plain and ns.Anomaly and ns.Anomaly.TooltipLine(itemID) or nil
+	add("reset", reset, COLORS.amber)
 	-- A hotfix moved its price level this week: its usual price counts only
-	-- the days since (History.lua H.LevelNote), one short line.
-	local level = (min or said) and ns.History and ns.History.LevelNote and ns.History.LevelNote(itemID)
-	if level then tooltip:AddLine(level, 1, 0.76, 0.3, true) first = true end
-	-- Its whole offer here was bought out and listed again far above its
-	-- usual price (Anomaly.lua): the new level, whether it sells, what the
-	-- player's own sales of it realised.
-	local reset = (min or said) and plain and ns.Anomaly and ns.Anomaly.TooltipLine(itemID)
-	if reset then tooltip:AddLine(reset, 1, 0.76, 0.3, true) first = true end
-	if shift then
-		if min and said then priceLine() end
-		-- Who sells it, from the scan of this house: how many, and the one
-		-- holding at least half the units (the scan is part of the stamp,
-		-- so a new one redraws it).
-		local sellers = ns.Scan and ns.Scan.SellersText and ns.Scan.SellersText(itemID)
-		if sellers then tooltip:AddLine(sellers, 0.82, 0.82, 0.82) end
-		if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), worth, 1, 1, 1, 1, 1, 1) end
-		if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
-		-- Each result of a disenchant, its chance and value; the skill.
-		if de then De.TooltipDetails(tooltip, de) end
-		-- An item that teaches a recipe: whether the recipe is worth buying.
-		if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
-		planLines(tooltip, itemID, verdict ~= nil and (verdict.kind == "sell" or unread))
-		-- A coming event that moves this item.
-		if dir and event then
-			local what = dir > 0 and ns.T("domanda in salita", "demand rising") or ns.T("prezzo in calo", "price falling")
-			tooltip:AddDoubleLine(ns.T("Evento", "Event"), what .. " · " .. ns.Until(tonumber(event.at)), 1, 0.82, 0, dir > 0 and 0.3 or 1, dir > 0 and 1 or 0.35, dir > 0 and 0.3 or 0.35)
-			tooltip:AddLine("|cff888888" .. ns.Plain(event.title) .. "|r")
+	-- the days since (History.lua H.LevelNote).
+	local level = (min or verdict or de) and ns.History and ns.History.LevelNote and ns.History.LevelNote(itemID) or nil
+	add("level", level, COLORS.amber)
+	if head then add("head", head.context, head.contextColor) end
+	-- A better piece for you that could also be disenchanted: the other way.
+	if from == "verdict" and verdict.kind == "gear" and deHead then
+		local f = N.Figure(deHead.figure, deHead.fig)
+		add("de", f and (deHead.text .. ": " .. f) or deHead.text)
+	end
+	if essence and from ~= "essence" then add("essence", essence.text .. string.format(ns.T(": +%s a conversione", ": +%s a conversion"), ns.Coins(essence.gain))) end
+	if raid and from ~= "raid" then add("raid", raid) end
+	if paid and from ~= "paid" then add("paid", paid) end
+	if crate and from ~= "crate" then add("crate", crate) end
+	if sales and from == "price" then add("sales", sales) end
+	local context = contexts[1]
+
+	-- ------------------------------------------------------------- written
+	if head then
+		local right, rc = nil, nil
+		if head.figureText then
+			right, rc = head.figureText, head.figureColor or COLORS.gold
+		elseif head.figure then
+			right, rc = N.Figure(head.figure, head.fig)
 		end
-		-- The cheapest merchant and the best drop (at most 3 lines).
-		if type(world) == "table" then
-			for _, line in ipairs(world) do tooltip:AddLine(line, 0.82, 0.82, 0.82, true) end
-		end
-		-- A merchant pays at once what the auction house would net at best
-		-- (the same figures the verdict weighed).
-		if versus then
-			tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(versus.merchant) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(versus.auction) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
+		local c = head.color or COLORS.gold or { 0.85, 0.72, 0.4 }
+		if right then
+			rc = rc or { 1, 1, 1 }
+			tooltip:AddDoubleLine(head.text, right, c[1], c[2], c[3], rc[1], rc[2], rc[3])
+		else
+			-- No number: the verdict alone, wrapped to the tooltip's width.
+			tooltip:AddLine(head.text, c[1], c[2], c[3], true)
 		end
 	end
-	-- Where the prices come from and how old they are: under Shift, or in
-	-- amber once they are old.
-	if min then
-		local age = priceAge(itemID, source, d)
-		local stale = age ~= nil and age > STALE
-		if shift or stale then
-			tooltip:AddLine((stale and "|cffffc24d" or "|cff666666") .. sourceLine(itemID, source, d) .. "|r")
-			first = true
+	if context then
+		local c = context.color
+		tooltip:AddLine(context.text, c[1], c[2], c[3], true)
+	end
+
+	-- How old the prices are: under Shift, or in amber once they are old.
+	local age = min and priceAge(itemID, source, d) or nil
+	local stale = age ~= nil and age > STALE
+
+	if not shift then
+		local more = min ~= nil or gain ~= nil or teaches or event ~= nil or worth ~= nil or de ~= nil or world ~= nil or #contexts > 1
+			or (head and head.detail ~= nil) or (verdict ~= nil and from ~= "verdict")
+			or (verdict ~= nil and (verdict.kind == "buy" or verdict.kind == "keep" or verdict.kind == "wait"))
+		local hint = ns.T("Maiusc: dettagli", "Shift: details")
+		if stale then
+			tooltip:AddDoubleLine("|cff666666" .. hint .. "|r", staleText(age), 1, 1, 1, 1, 0.76, 0.3)
+		elseif more or not head then
+			tooltip:AddLine("|cff666666" .. hint .. "|r")
+		end
+		tooltip:Show()
+		return
+	end
+
+	-- ---------------------------------------------------- with Shift: all
+	for k = 2, #contexts do
+		local c = contexts[k].color
+		tooltip:AddLine(contexts[k].text, c[1], c[2], c[3], true)
+	end
+	-- A verdict that was not the head (beside a merchant's offer, or gear
+	-- no better for you: its points).
+	if verdict and from ~= "verdict" and not gearLine then
+		local c = verdict.color or COLORS.gold
+		local right, rc = nil, nil
+		if verdict.figureText then right, rc = verdict.figureText, verdict.figureColor elseif verdict.figure then right, rc = N.Figure(verdict.figure, verdict.fig) end
+		if right then
+			rc = rc or { 1, 1, 1 }
+			tooltip:AddDoubleLine(verdict.text, right, c[1], c[2], c[3], rc[1], rc[2], rc[3])
+		else
+			tooltip:AddLine(verdict.text, c[1], c[2], c[3], true)
+		end
+		if verdict.context then tooltip:AddLine(verdict.context, INFO[1], INFO[2], INFO[3], true) end
+	end
+	if head and head.detail then tooltip:AddLine(head.detail, INFO[1], INFO[2], INFO[3], true) end
+	-- The options side by side: the disenchant line (its head already said
+	-- what to do, the options are the rest of it).
+	if de then
+		if from == "de" then
+			tooltip:AddLine(select(2, De.Line(de)), 0.75, 0.75, 0.75, true)
+		else
+			De.Tooltip(tooltip, de)
 		end
 	end
-	-- Nothing to show without Shift but what Shift shows: the hint alone.
-	if not first and hint then tooltip:AddLine(hint) end
+	if essence and from ~= "essence" then tooltip:AddLine(De.EssenceLine(itemID), 0.85, 0.72, 0.4, true) end
+	if min and from ~= "price" then tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), priceRight(), 1, 1, 1, 1, 1, 1) end
+	if sales and from ~= "price" then tooltip:AddLine(sales, INFO[1], INFO[2], INFO[3]) end
+	-- Who sells it, from the scan of this house: how many, and the one
+	-- holding at least half the units (the scan is part of the stamp, so a
+	-- new one redraws it).
+	local sellers = ns.Scan and ns.Scan.SellersText and ns.Scan.SellersText(itemID)
+	if sellers then tooltip:AddLine(sellers, INFO[1], INFO[2], INFO[3]) end
+	if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), worth, 1, 1, 1, 1, 1, 1) end
+	if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
+	-- Each result of a disenchant, its chance and value; the skill.
+	if de then De.TooltipDetails(tooltip, de) end
+	-- An item that teaches a recipe: whether the recipe is worth buying.
+	if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
+	planLines(tooltip, itemID, verdict ~= nil and (verdict.kind == "sell" or unread))
+	-- A coming event that moves this item.
+	if dir and event then
+		local what = dir > 0 and ns.T("domanda in salita", "demand rising") or ns.T("prezzo in calo", "price falling")
+		tooltip:AddDoubleLine(ns.T("Evento", "Event"), what .. " · " .. ns.Until(tonumber(event.at)), 1, 0.82, 0, dir > 0 and 0.3 or 1, dir > 0 and 1 or 0.35, dir > 0 and 0.3 or 0.35)
+		tooltip:AddLine("|cff888888" .. ns.Plain(event.title) .. "|r")
+	end
+	-- The cheapest merchant and the best drop (at most 3 lines).
+	if type(world) == "table" then
+		for _, line in ipairs(world) do tooltip:AddLine(line, INFO[1], INFO[2], INFO[3], true) end
+	end
+	-- A merchant pays at once what the auction house would net at best (the
+	-- same figures the verdict weighed). The gear's disenchant line already
+	-- weighs both.
+	if min and not de and not unread and plain and ns.Guard and ns.Guard.Outlet then
+		local v = verdict and verdict.value or ns.Guard.Outlet(itemID, { bound = state == "bound" })
+		if v and v.outlet == "merchant" and v.merchant and v.auction then
+			tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(v.merchant) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(v.auction) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
+		end
+	end
+	-- Where the prices come from and how old they are, last (in amber once
+	-- they are old).
+	if min then tooltip:AddLine((stale and "|cffffc24d" or "|cff666666") .. sourceLine(itemID, source, d) .. "|r") end
 	tooltip:Show()
 end
 
@@ -646,10 +724,18 @@ local function addLines(tooltip, itemID, link, data)
 	if not (ns.db and ns.db.settings.tooltip) or not itemID then return end
 	local state = ns.ItemState and ns.ItemState(data) or nil
 	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
-	if not ns.Stamp then return build(tooltip, itemID, link, data, state, shift) end
+	-- An item of a merchant's page (the tooltip's owner is its button): its
+	-- index there, for the offer to resell it at auction.
+	local owner
+	if type(tooltip.GetOwner) == "function" then
+		local ok, o = pcall(tooltip.GetOwner, tooltip)
+		owner = ok and o or nil
+	end
+	local where = owner and ns.Resale and ns.Resale.TooltipIndex and ns.Resale.TooltipIndex(owner, itemID) or nil
+	if not ns.Stamp then return build(tooltip, itemID, link, data, state, shift, where) end
 	local De = ns.Disenchant
 	local flagged = De and De.Flagged and De.Flagged(data) or false
-	local key = string.format("%s|%s|%s|%s|%s", tostring(itemID), link or "", shift and "1" or "0", state or "", flagged and "1" or "0")
+	local key = string.format("%s|%s|%s|%s|%s|%s", tostring(itemID), link or "", shift and "1" or "0", state or "", flagged and "1" or "0", tostring(where or ""))
 	local e = said[tooltip]
 	if e and e.key == key and ns.Fresh(e.stamp, e.at) then
 		-- (The stats of a piece seen are noted as on any showing.)
@@ -660,7 +746,7 @@ local function addLines(tooltip, itemID, link, data)
 	said[tooltip] = nil
 	local s, t = ns.Stamp(), ns.Clock()
 	local calls = {}
-	build(recorder(tooltip, calls), itemID, link, data, state, shift)
+	build(recorder(tooltip, calls), itemID, link, data, state, shift, where)
 	if not calls.other then said[tooltip] = { key = key, stamp = s, at = t, calls = calls } end
 end
 ns.TooltipLines = addLines

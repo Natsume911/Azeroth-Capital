@@ -607,12 +607,22 @@ function UnitPowerMax() return 2100 end
 M.tooltipHooks = {}
 TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) M.tooltipHooks[#M.tooltipHooks + 1] = fn end }
 -- A tooltip, showing `link` when given (GetItem returns name and link).
+-- A tooltip: its lines as text («left | right» for a double line) and,
+-- beside them, the colours each was given (`colors[k]`: { r, g, b } of the
+-- left, and of the right for a double line).
 function M.newTooltip(link)
-	local t = { lines = {}, link = link }
+	local t = { lines = {}, colors = {}, link = link }
 	function t:GetItem() return self.link and "Item", self.link end
 	function t:SetOwner(owner) self.owner = owner end
-	function t:AddLine(l) self.lines[#self.lines + 1] = l end
-	function t:AddDoubleLine(a, b) self.lines[#self.lines + 1] = tostring(a) .. " | " .. tostring(b) end
+	function t:GetOwner() return self.owner end
+	function t:AddLine(l, r, g, b)
+		self.lines[#self.lines + 1] = l
+		self.colors[#self.lines] = { left = r and { r, g, b } or nil }
+	end
+	function t:AddDoubleLine(a, b, lr, lg, lb, rr, rg, rb)
+		self.lines[#self.lines + 1] = tostring(a) .. " | " .. tostring(b)
+		self.colors[#self.lines] = { left = lr and { lr, lg, lb } or nil, right = rr and { rr, rg, rb } or nil, double = true }
+	end
 	function t:Show() self.shown = true end
 	return t
 end
@@ -878,7 +888,7 @@ function M.installBlizzardFrames()
 	AuctionHouseUtil = {
 		SetAuctionHouseTooltip = function(owner, rowData)
 			local tt = GameTooltip
-			tt.lines, tt.link = {}, rowData.itemLink or M.link(rowData.itemKey.itemID)
+			tt.lines, tt.colors, tt.link = {}, {}, rowData.itemLink or M.link(rowData.itemKey.itemID)
 			tt:SetOwner(owner, "ANCHOR_RIGHT")
 			for _, hook in ipairs(M.tooltipHooks) do hook(tt, { id = rowData.itemKey.itemID }) end
 			if rowData.owners then tt:AddLine("Seller: " .. tostring(rowData.owners[1])) end
@@ -925,9 +935,16 @@ function M.installMerchantFrame()
 		end
 	end
 	GameTooltip = GameTooltip or M.newTooltip()
+	-- (The game's MerchantItemButton_OnEnter: the item's button owns the
+	-- tooltip, then it shows the item of its id.)
 	GameTooltip.SetMerchantItem = function(self, index)
 		local id = GetMerchantItemID(index)
-		self.lines, self.link, self.merchantIndex = {}, id and M.link(id), index
+		self.lines, self.colors, self.link, self.merchantIndex = {}, {}, id and M.link(id), index
+		self.owner = nil
+		for i = 1, MERCHANT_ITEMS_PER_PAGE do
+			local b = _G["MerchantItem" .. i .. "ItemButton"]
+			if b and b:GetID() == index then self.owner = b end
+		end
 		for _, hook in ipairs(M.tooltipHooks) do hook(self, { id = id }) end
 		self:Show()
 	end

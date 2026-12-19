@@ -433,7 +433,13 @@ function R.At(index)
 	return o
 end
 
-local GREEN = "|cff66db80"
+local GREEN = N.HEX and N.HEX.green or "|cff66db80"
+
+local function onMerchantTab()
+	local f = MerchantFrame
+	if type(f) ~= "table" or not (f.IsShown and f:IsShown()) then return false end
+	return f.selectedTab == nil or f.selectedTab == 1
+end
 
 -- «+12s all'asta».
 function R.Label(o)
@@ -454,6 +460,41 @@ function R.Line(o)
 	if tonumber(o.lim) then text = text .. string.format(T(", ne ha ancora %d", ", %d left"), o.lim) end
 	if positive(o.n) then text = text .. string.format(T(" · compra %d", " · buy %d"), o.n) end
 	return text
+end
+
+-- The same offer in the item's tooltip head (Market.lua): what to do
+-- («Compra 2, rivendili all'asta»), the profit of a unit, and its sales
+-- with what the merchant has left in a few words; the whole line (R.Line)
+-- under Shift.
+function R.Head(o)
+	local n = positive(o.n) and math.floor(o.n) or nil
+	local text = (n and n > 1) and string.format(T("Compra %d, rivendili all'asta", "Buy %d, resell them at auction"), n)
+		or (n and T("Compra 1, rivendilo all'asta", "Buy 1, resell it at auction")) or T("Compralo e rivendilo all'asta", "Buy it and resell it at auction")
+	local parts = {}
+	local sold = tonumber(o.sold)
+	if sold and sold > 0 then parts[#parts + 1] = string.format(T("se ne vendono circa %s al giorno", "about %s sell a day"), soldText(sold)) end
+	if tonumber(o.lim) then parts[#parts + 1] = string.format(T("ne ha ancora %d", "%d left"), o.lim) end
+	local colors = N.COLORS or {}
+	return { text = text, color = colors.green, kind = "resale",
+		figureText = string.format(T("+%s l'uno", "+%s each"), coins(o.profit)), figureColor = colors.green,
+		context = #parts > 0 and N.Capital(table.concat(parts, ", ")) or nil, detail = R.Line(o) }
+end
+
+-- The merchant's item under the tooltip: its index when the tooltip is the
+-- one of an item of the merchant's page (its owner is the item's button,
+-- whose id is the item's index, as the game's MerchantItemButton has it),
+-- on the merchant's own tab. nil anywhere else (the same item in the bags).
+function R.TooltipIndex(owner, itemID)
+	if type(owner) ~= "table" or not onMerchantTab() then return nil end
+	local slots = tonumber(MERCHANT_ITEMS_PER_PAGE) or 10
+	for i = 1, slots do
+		if _G["MerchantItem" .. i .. "ItemButton"] == owner then
+			local index = type(owner.GetID) == "function" and tonumber(owner:GetID()) or nil
+			if index and GetMerchantItemID and GetMerchantItemID(index) == itemID then return index end
+			return nil
+		end
+	end
+	return nil
 end
 
 -- Who sells it: «Mercante (demo)», or «Corina Steele (dal catalogo)» for
@@ -486,11 +527,6 @@ function R.Added(button)
 	return labels[button]
 end
 
-local function onMerchantTab()
-	local f = MerchantFrame
-	if type(f) ~= "table" or not (f.IsShown and f:IsShown()) then return false end
-	return f.selectedTab == nil or f.selectedTab == 1
-end
 
 -- Labels on the items of the merchant's page (none on the buyback tab or
 -- with the window closed). Returns how many are shown.
@@ -536,11 +572,15 @@ end
 
 -- The game's tooltip of a merchant's item (GameTooltip:SetMerchantItem):
 -- one line when reselling it pays.
+-- With the addon's block in item tooltips on, the block says it (its head,
+-- R.Head); off, this one line.
 function R.OnMerchantTooltip(tooltip, index)
 	if type(MerchantFrame) == "table" and MerchantFrame.selectedTab and MerchantFrame.selectedTab ~= 1 then return end
+	if ns.db and ns.db.settings and ns.db.settings.tooltip and ns.TooltipLines then return end
 	local o = R.At(index)
 	if not o then return end
-	tooltip:AddLine(R.Line(o), 0.4, 0.86, 0.5, true)
+	local c = N.COLORS and N.COLORS.green or { 0.4, 0.86, 0.5 }
+	tooltip:AddLine(R.Line(o), c[1], c[2], c[3], true)
 	tooltip:Show()
 end
 

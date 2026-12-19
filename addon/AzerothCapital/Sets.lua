@@ -502,6 +502,52 @@ function S.BuyText(e, long)
 	return head .. " (" .. S.Also(e, long) .. ")" .. (S.SureText(e) or "")
 end
 
+-- A purchase in the tooltip's head (the whole sentence is S.BuyText, under
+-- Shift): «Compra 60, max 15s» (from a merchant: «Compra 20 da un
+-- mercante»), what the crafts it is for earn by the plan (their share of
+-- each batch's profit: the crafts the sets fit, over the batch), and what
+-- it is for in a few words («Per 20 Elixir of Greater Firepower»), or, in
+-- amber, to search it first when nothing says how many are on sale.
+function S.BuyHead(e)
+	local n = tonumber(e.need) or 0
+	local colors = ns.Native and ns.Native.COLORS or {}
+	local out = { kind = "buy", color = colors.green, line = e }
+	if e.vendor then
+		out.text = string.format(T("Compra %d da un mercante", "Buy %d from a merchant"), n)
+		-- (The auction house's lines say the whole sentence under Shift with
+		-- the ceiling; a merchant's here.)
+		if e.set then out.detail = S.BuyText(e, true) end
+	elseif e.set then
+		out.text = string.format(T("Compra %d, max %s", "Buy %d, max %s"), n, ns.Coins(e.max))
+	else
+		out.text = string.format(T("Compra fino a %d, max %s", "Buy up to %d, max %s"), n, ns.Coins(e.max))
+	end
+	if not e.set then return out end
+	local lists = ns.Lists and ns.Lists() or {}
+	local gain, seen = 0, {}
+	for _, u in ipairs(e.uses or {}) do
+		local b = u.batch
+		if b and not seen[b.spell] then
+			seen[b.spell] = true
+			for _, l in ipairs(type(lists.crafts) == "table" and lists.crafts or {}) do
+				if tonumber(l.spell) == b.spell and tonumber(l.profit) and num(l.n) > 0 then
+					gain = gain + l.profit * num(b.fit) / num(l.n)
+				end
+			end
+		end
+	end
+	if gain >= 0.5 then out.figure, out.fig = math.floor(gain + 0.5), "gain" end
+	local sure = S.SureText(e)
+	if sure then
+		out.context, out.contextColor = (sure:gsub("^ · ", ""):gsub("^%l", string.upper)), colors.amber
+	else
+		local text = S.For(e)
+		if e.levelNeed and e.levelNeed > 0 then text = text .. string.format(T(", +%d per salire di professione", ", +%d to level the profession"), e.levelNeed) end
+		out.context = (text:gsub("^%l", string.upper))
+	end
+	return out
+end
+
 -- A reagent nothing says is on sale (no search now, no recent scan): to
 -- search before the rest of its set.
 function S.SureText(e)
@@ -537,22 +583,33 @@ end
 -- craft: «Hai 60 · per 20 Elixir of X: mancano 20 Crystal Vial e 60 Fire
 -- Oil», or «Non comprarlo ora: …». nil when the item is neither.
 function S.ReagentText(r, item, long)
-	local b, g = S.BatchOf(r, item)
+	local head, why, how = S.ReagentHead(r, item, long)
+	if not head then return nil end
+	if how == "held" then return why, how end
+	return head .. ": " .. why, how
+end
+
+-- The same in the tooltip's head: what to do («Tienilo», «Non comprarlo
+-- ora») and the rest of the sentence as its context. nil when the item is
+-- neither.
+function S.ReagentHead(r, item, long)
+	local b = S.BatchOf(r, item)
 	if not b then return nil end
 	local have = S.Holdings()(item)
 	if have > 0 then
 		local rest = S.Rest(b, item, long and 99 or 2, true)
 		local head = string.format(T("Hai %d · per %d %s", "You have %d · for %d %s"), have, b.left, b.name)
-		if rest then return head .. string.format(T(": mancano %s", ": still missing %s"), rest), "held" end
-		return head .. T(": hai tutti i materiali", ": you have all the materials"), "held"
+		if rest then return T("Tienilo", "Keep it"), head .. string.format(T(": mancano %s", ": still missing %s"), rest), "held" end
+		return T("Tienilo", "Keep it"), head .. T(": hai tutti i materiali", ": you have all the materials"), "held"
 	end
 	if b.fit == 0 then
+		local wait = T("Non comprarlo ora", "Do not buy it now")
 		if b.limit == "scan" then
-			return string.format(T("Non comprarlo ora: per %s nessuno vende %s sotto il prezzo massimo", "Do not buy it now: for %s, no %s within the most to pay"), b.name, b.short.name), "wait"
+			return wait, string.format(T("per %s nessuno vende %s sotto il prezzo massimo", "for %s, no %s within the most to pay"), b.name, b.short.name), "wait"
 		elseif b.limit == "gold" then
-			return string.format(T("Non comprarlo ora: l'oro non basta per tutti i materiali di una creazione di %s", "Do not buy it now: your gold does not pay all the materials of one craft of %s"), b.name), "wait"
+			return wait, string.format(T("l'oro non basta per tutti i materiali di una creazione di %s", "your gold does not pay all the materials of one craft of %s"), b.name), "wait"
 		end
-		return T("Non comprarlo ora: ", "Do not buy it now: ") .. S.WhyNot(b), "wait"
+		return wait, S.WhyNot(b), "wait"
 	end
 	return nil
 end

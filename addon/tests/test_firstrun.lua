@@ -364,12 +364,12 @@ check(ns.Scan.AgeText() == "scansione di adesso", "a scan of just now: " .. tost
 -- disenchant figure only under Shift.
 do
 	local t = tooltip(15210)
-	local line = lineWith(t, "netti")
-	check(line and line:find("Mettilo all'asta | Asta ~", 1, true) == 1 and has(line, "mercante 9s") and not lineWith(t, "isincant") and not lineWith(t, "Vendi a"),
-		"the gear: one verdict, the auction's net beside the merchant: " .. joined(t.lines))
-	check(t.lines[1] == line and #t.lines == 1, "the verdict is the first line, no title above it, and the only one: a scan of just now needs no word: " .. joined(t.lines))
+	check(t.lines[1] == "Vendilo all'asta | ~75s 87c" and not lineWith(t, "isincant") and not lineWith(t, "Vendi a") and not lineWith(t, "mercante"),
+		"the gear: one verdict, the auction's net on its right; the merchant waits for Shift: " .. joined(t.lines))
+	check(#t.lines == 2 and t.lines[2] == "|cff666666Maiusc: dettagli|r", "the verdict is the first line, no title above it, then the hint: a scan of just now needs no word: " .. joined(t.lines))
 	t = shifted(15210)
-	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"), "under Shift: what an enchanter would get, and the scan of just now on the last line: " .. joined(t.lines))
+	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil and lineWith(t, "Asta ~75s 87c netti · mercante 9s") ~= nil and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"),
+		"under Shift: the options, what an enchanter would get, and the scan of just now on the last line: " .. joined(t.lines))
 end
 
 -- ------------------------------------------- the profession window: the path
@@ -388,12 +388,12 @@ do
 	check(need[785] and need[785].kind == "path" and need[785].prof == "Alchimia" and need[785].n > 0, "Regalmagia goes into the path: " .. tostring(need[785] and need[785].n))
 	check(need[2555] and need[2555].kind == "learn" and need[2555].from == 90, "the recipe the path learns, from 90: " .. tostring(need[2555] and need[2555].from))
 	local t = tooltip(785)
-	check(t.lines[1]:find(string.format("Tienilo: serve per salire di Alchimia (%d)", need[785].n), 1, true) == 1, "the tooltip: keep it, the path needs it: " .. joined(t.lines))
+	check(t.lines[1] == "Tienilo per salire di Alchimia" and t.lines[2] == string.format("I passi che restano ne usano %d", need[785].n), "the tooltip: keep it, the path needs it, how many: " .. joined(t.lines))
 	t = tooltip(2555)
-	check(t.lines[1]:find("Imparala: il percorso di Alchimia la usa da 90", 1, true) == 1, "the recipe's tooltip: learn it, from when: " .. joined(t.lines))
+	check(t.lines[1] == "Imparala per salire di Alchimia" and t.lines[2] == "Il percorso la usa da abilità 90", "the recipe's tooltip: learn it, from when: " .. joined(t.lines))
 	-- A material of the path you do not hold: what the path uses, nothing to keep.
 	t = tooltip(2452)
-	check(need[2452] and t.lines[1]:find(string.format("Serve per salire di Alchimia (%d)", need[2452].n), 1, true) == 1, "a material not held: the path uses it: " .. joined(t.lines))
+	check(need[2452] and t.lines[1] == "Serve per salire di Alchimia" and t.lines[2] == string.format("I passi che restano ne usano %d", need[2452].n), "a material not held: the path uses it: " .. joined(t.lines))
 	-- A recipe of the profession not known and not on the path: never sold.
 	check(N.Needs(2556) and N.Needs(2556).kind == "recipe" and N.Needs(2556).prof == "Alchimia", "an unknown recipe of your profession")
 	t = tooltip(2556)
@@ -479,11 +479,11 @@ ns.SetLanguage("en")
 do
 	local need = N.Needed()
 	local t = tooltip(785)
-	check(t.lines[1]:find(string.format("Keep it: your Alchimia path uses it (%d)", need[785].n), 1, true) == 1, "in English, keep it: " .. t.lines[1])
+	check(t.lines[1] == "Keep it for your Alchimia path" and t.lines[2] == string.format("The steps ahead use %d", need[785].n), "in English, keep it: " .. joined(t.lines))
 	t = tooltip(2555)
-	check(t.lines[1]:find("Learn it: your Alchimia path uses it from 90", 1, true) == 1, "in English, learn it: " .. t.lines[1])
+	check(t.lines[1] == "Learn it for your Alchimia path" and t.lines[2] == "The path uses it from skill 90", "in English, learn it: " .. joined(t.lines))
 	t = shifted(15210)
-	check(lineWith(t, "Put it up for auction | Auction ~") and lineWith(t, "An enchanter would get ~"), "in English, the gear: " .. joined(t.lines))
+	check(lineWith(t, "Sell it at auction | ~") and lineWith(t, "Auction ~") and lineWith(t, "An enchanter would get ~"), "in English, the gear: " .. joined(t.lines))
 	check(ns.Signed(0) == "even" and S.UndercutWords(2) == "2 auctions of yours are undercut", "even; undercut")
 	mock.printed = {}
 	ns.Command("help")

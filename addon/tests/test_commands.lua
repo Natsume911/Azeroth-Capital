@@ -662,8 +662,12 @@ do
 	local line = stock[2589]
 	check(line and line.action == "vendor" and line.unit == 100 and line.value == 100 * 20, "the list: to a merchant, 1s each, 20s in all: " .. tostring(line and line.action))
 	local tip = mock.newTooltip(mock.link(2589))
+	-- (The client counts the 20 in the bags.)
+	local count = C_Item.GetItemCount
+	C_Item.GetItemCount = function(id, ...) if id == 2589 then return 20 end return count(id, ...) end
 	mock.tooltipHooks[1](tip, { id = 2589 })
-	check(has(tip.lines[1], "Al mercante: 1s"), "the tooltip says the same: " .. tostring(tip.lines[1]))
+	C_Item.GetItemCount = count
+	check(tip.lines[1] == "Vendine 20 al mercante | 20s", "the tooltip says the same, 20s in all: " .. tostring(tip.lines[1]))
 	-- An item the house pays well for: at auction, both ways, the same net.
 	local sword = G.Outlet(15210)
 	line = stock[15210]

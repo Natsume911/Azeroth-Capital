@@ -156,10 +156,10 @@ do
 	-- A herb not held: the same line, nothing to sell anyway.
 	check(has(tooltip(2452).lines[1], "Open Alchemy once"), "a herb not held says it too")
 	-- Gear, a potion, and a material Alchemy has no use for: as before.
-	check(has(tooltip(15210).lines[1], "Put it up for auction"), "the sword: its usual verdict: " .. joined(tooltip(15210).lines))
+	check(has(tooltip(15210).lines[1], "Sell it at auction"), "the sword: its usual verdict: " .. joined(tooltip(15210).lines))
 	check(not lineWith(tooltip(118), "Open Alchemy"), "a potion: no profession uses it: " .. joined(tooltip(118).lines))
 	check(not lineWith(tooltip(10940), "Open Alchemy"), "Strange Dust, an enchanting material: Alchemy has no use for it: " .. joined(tooltip(10940).lines))
-	check(has(tooltip(2589).lines[1], "To a merchant"), "linen, a cloth Alchemy has no use for: its usual verdict: " .. joined(tooltip(2589).lines))
+	check(tooltip(2589).lines[1] == "Sell 20 to a merchant | 20s", "linen, a cloth Alchemy has no use for: its usual verdict: " .. joined(tooltip(2589).lines))
 	-- The lists of things to sell leave them out: the terminal, the posts.
 	local stock = {}
 	for _, l in ipairs(T.LocalStock()) do stock[l.i] = l end
@@ -204,8 +204,9 @@ do
 	check(next(N.UnreadProfessions()) == nil, "read: no profession left unread")
 	local need = N.Needed()
 	check(need[785] and need[785].kind == "path", "Mageroyal goes into the path")
-	check(tooltip(785).lines[1]:find(string.format("Keep it: your Alchemy path uses it (%d)", need[785].n), 1, true) == 1, "Mageroyal: keep it, the path uses it: " .. joined(tooltip(785).lines))
-	check(tooltip(2555).lines[1]:find("Learn it: your Alchemy path uses it from 90", 1, true) == 1, "the recipe: learn it, from 90: " .. joined(tooltip(2555).lines))
+	check(tooltip(785).lines[1] == "Keep it for your Alchemy path" and tooltip(785).lines[2] == string.format("The steps ahead use %d", need[785].n), "Mageroyal: keep it, the path uses it: " .. joined(tooltip(785).lines))
+	check(tooltip(785).colors[1].left[1] == 0.85, "in the path's gold")
+	check(tooltip(2555).lines[1] == "Learn it for your Alchemy path" and tooltip(2555).lines[2] == "The path uses it from skill 90", "the recipe: learn it, from 90: " .. joined(tooltip(2555).lines))
 	check(not lineWith(tooltip(2447), "Open Alchemy"), "Peacebloom: the real advice now: " .. joined(tooltip(2447).lines))
 end
 
@@ -271,8 +272,9 @@ do
 	local de = ns.Disenchant.Advice(15210, mock.link(15210))
 	check(v.ask == 8000 and v.outlet == "auction" and v.auction == de.value.auction and v.merchant == 900, "the sword's valuation is the disenchant line's: " .. tostring(v.auction) .. " " .. tostring(de.value.auction))
 	local t = tooltip(15210)
-	check(t.lines[1] == "Put it up for auction | Auction ~" .. ns.Coins(v.auction) .. " net · merchant 9s", "the verdict line: " .. joined(t.lines))
+	check(t.lines[1] == "Sell it at auction | ~" .. ns.Coins(v.auction), "the verdict line: " .. joined(t.lines))
 	local s = tooltip(15210, true)
+	check(lineWith(s, "Auction ~" .. ns.Coins(v.auction) .. " net · merchant 9s"), "the options under Shift: " .. joined(s.lines))
 	check(not lineWith(s, "A merchant pays more") and not lineWith(s, "To a merchant"), "the Shift details say the same: " .. joined(s.lines))
 	check(lineWith(s, "Price | 600c  |cff888888value 8000c|r"), "the cheapest listing beside the value read past it: " .. joined(s.lines))
 	local stock
@@ -283,7 +285,7 @@ do
 	-- the verdict, under Shift (the same figures), and no corner or key.
 	local lin = G.Outlet(2589)
 	check(lin.outlet == "merchant" and lin.auction < lin.merchant, "linen: the merchant pays more by the one valuation")
-	check(tooltip(2589).lines[1]:find("To a merchant: 1s", 1, true) == 1, "its verdict: " .. joined(tooltip(2589).lines))
+	check(tooltip(2589).lines[1] == "Sell 20 to a merchant | 20s", "its verdict: " .. joined(tooltip(2589).lines))
 	check(lineWith(tooltip(2589, true), "A merchant pays more | 100c  |cff888888at auction " .. lin.auction .. "c net|r"), "its Shift line, the same figures: " .. joined(tooltip(2589, true).lines))
 	local posts = A.Posts()
 	check(#posts > 0 and posts[1].i == 15210, "the posts: the sword first: " .. tostring(posts[1] and NAMES[posts[1].i]))
@@ -357,7 +359,7 @@ mock.fire("AUCTION_HOUSE_CLOSED")
 do
 	-- No verdict: no title line, the price and the hint.
 	local t = tooltip(10940)
-	check(#t.lines == 1 and t.lines[1] == "Price | 800c" and not lineWith(t, "Azeroth Capital"), "nothing to do with it: the price, no title line: " .. joined(t.lines))
+	check(#t.lines == 2 and t.lines[1] == "Price | 800c" and t.lines[2] == "|cff666666Shift: details|r" and not lineWith(t, "Azeroth Capital"), "nothing to do with it: the price, no title line, the hint: " .. joined(t.lines))
 	-- Prices of just now: where they come from only with Shift.
 	check(not lineWith(t, "Data: "), "a scan of just now: no source line without Shift")
 	local s = tooltip(10940, true)
@@ -371,7 +373,7 @@ do
 	mock.now = mock.now + 3 * 3600
 	ns.Touch()
 	t = tooltip(10940)
-	check(t.lines[#t.lines] == "|cffffc24dData: your scan 3 h ago|r", "old prices: the source in amber, without Shift: " .. joined(t.lines))
+	check(t.lines[#t.lines] == "|cff666666Shift: details|r | prices 3 h old", "old prices: how old, in amber beside the hint, without Shift: " .. joined(t.lines))
 	mock.now = mock.now - 3 * 3600
 	ns.Touch()
 	-- (The key above put a post in the simulated sell window: its deposit
@@ -386,18 +388,18 @@ do
 	}
 	ns.Touch()
 	t = tooltip(4368)
-	check(t.lines[1]:find("Buy up to 1, max 8s 43c (a bargain) | Merchant 10s 12c · auction ~", 1, true) == 1, "the bargain with where it sells again, one line: " .. joined(t.lines))
-	check(not lineWith(t, "Sell it to a merchant"), "no second line for the merchant: " .. joined(t.lines))
+	check(t.lines[1] == "Buy up to 1, max 8s 43c | +1s 18c" and t.lines[2] == "A bargain: sell it again at 10s 12c" and #t.lines == 3, "the bargain: what it earns at its most, then where it sells again: " .. joined(t.lines))
+	check(not lineWith(t, "Sell it to a merchant") and not lineWith(t, "Merchant"), "no second line for the merchant: " .. joined(t.lines))
 	s = tooltip(4368, true)
-	check(not lineWith(s, "A merchant pays more") and not lineWith(s, "Sell it to a merchant"), "nor under Shift: " .. joined(s.lines))
+	check(lineWith(s, "Sell it to a merchant | Merchant 10s 12c · auction ~") and not lineWith(s, "A merchant pays more"), "under Shift the options, once: " .. joined(s.lines))
 	-- Without gear's disenchant line: a bargain whose resale a merchant
 	-- pays more for says so on the same line.
 	AzerothCapitalAppData.deals = { { i = 2589, n = 5, max = 90, sell = 100, name = "Linen Cloth" } }
 	ns.Touch()
 	t = tooltip(2589)
-	check(has(t.lines[1], "(a bargain) | Merchant 1s · auction ~"), "a bargain to sell to a merchant: one line: " .. joined(t.lines))
+	check(t.lines[1] == "Buy up to 5, max 90c | +25c" and t.lines[2] == "A bargain: sell it again at 1s", "a bargain to sell to a merchant: " .. joined(t.lines))
 	s = tooltip(2589, true)
-	check(not lineWith(s, "A merchant pays more"), "and not again under Shift: " .. joined(s.lines))
+	check(lineWith(s, "A merchant pays more | 100c"), "the merchant against the auction house under Shift: " .. joined(s.lines))
 	AzerothCapitalAppData = nil
 	ns.Touch()
 end

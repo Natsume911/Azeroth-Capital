@@ -447,7 +447,10 @@ end
 
 -- ---------------------------------------------------------- the words
 
-local GOLD, GREEN, ORANGE, GREY = { 0.85, 0.72, 0.4 }, { 0.4, 0.86, 0.5 }, { 1, 0.76, 0.3 }, { 0.62, 0.62, 0.62 }
+-- The colour code of the game's windows (Native.lua): green earns, amber
+-- is a caution, red loses, grey is information.
+local PALETTE = ns.Native and ns.Native.COLORS or {}
+local GREEN, ORANGE, RED, GREY = PALETTE.green or { 0.4, 0.86, 0.5 }, PALETTE.amber or { 1, 0.76, 0.3 }, PALETTE.red or { 1, 0.36, 0.33 }, PALETTE.grey or { 0.62, 0.62, 0.62 }
 
 local function coins(c) return ns.Coins(c) end
 
@@ -519,22 +522,30 @@ function D.Line(a)
 	for k, o in ipairs(options) do parts[k] = o[2] end
 	local right = table.concat(parts, " · ")
 	right = right:sub(1, 1):upper() .. right:sub(2)
-	local best = a.can and v.best or sale(v, a.bound)
-	local left, color
-	if best == "disenchant" then
-		left, color = T("Disincantalo", "Disenchant it"), GOLD
-	elseif best == "merchant" then
-		left, color = T("Vendilo al mercante", "Sell it to a merchant"), ORANGE
-	elseif best == "auction" then
-		left, color = T("Mettilo all'asta", "Put it up for auction"), GREEN
-	elseif best == "tie" then
-		left, color = T("Si equivalgono", "They are even"), GREY
-	elseif best == "none" then
-		left, color = T("Nessun prezzo noto", "No known price"), GREY
-	else
-		left, color = T("Prezzo all'asta sconosciuto: apri la casa d'aste", "Auction price unknown: open the auction house"), GREY
-	end
+	local left, color = D.Head(a)
 	return left, right, color
+end
+
+-- What to do with the piece, in the tooltip's head: the verb («Disincantalo»,
+-- «Vendilo al mercante», «Vendilo all'asta»), its colour, and what the
+-- better option gives (one unit: disenchanting it, an estimate; a
+-- merchant's price; what the auction house nets) with how to say it
+-- ("approx" or "net"). The options side by side wait for Shift (D.Line).
+function D.Head(a)
+	local v = a.value
+	local best = a.can and v.best or sale(v, a.bound)
+	if best == "disenchant" then
+		return T("Disincantalo", "Disenchant it"), GREEN, v.de, "approx"
+	elseif best == "merchant" then
+		return T("Vendilo al mercante", "Sell it to a merchant"), GREEN, v.merchant, "net"
+	elseif best == "auction" then
+		return T("Vendilo all'asta", "Sell it at auction"), GREEN, v.auction, "approx"
+	elseif best == "tie" then
+		return T("Si equivalgono", "They are even"), GREY, v.merchant or v.auction or v.de, "net"
+	elseif best == "none" then
+		return T("Nessun prezzo noto", "No known price"), GREY
+	end
+	return T("Prezzo all'asta sconosciuto: apri la casa d'aste", "Auction price unknown: open the auction house"), ORANGE
 end
 
 local function itemName(id)
@@ -601,7 +612,7 @@ function D.BuyLine(itemID, link, price)
 	else
 		local pct = math.floor(math.abs(roi) * 100 + 0.5)
 		if profit < 0 then
-			text, color = string.format(T("Comprarlo per disincantare: perde %s (-%d%%)", "Buying it to disenchant: loses %s (-%d%%)"), coins(-profit), pct), ORANGE
+			text, color = string.format(T("Comprarlo per disincantare: perde %s (-%d%%)", "Buying it to disenchant: loses %s (-%d%%)"), coins(-profit), pct), RED
 		else
 			text, color = string.format(T("Comprarlo per disincantare: rende +%s (+%d%%)", "Buying it to disenchant: earns +%s (+%d%%)"), coins(profit), pct), GREEN
 		end
@@ -614,6 +625,18 @@ end
 -- than selling it as it is (each at what it nets after the cut, or a
 -- merchant's price). nil otherwise.
 function D.EssenceLine(itemID)
+	local e = D.Essence(itemID)
+	if not e then return nil end
+	if e.greater then
+		return string.format(T("3 Inferiori valgono più di 1 Superiore: convertila prima di vendere (+%s a conversione)", "3 Lesser are worth more than 1 Greater: convert it before selling (+%s a conversion)"), coins(e.gain))
+	end
+	return string.format(T("1 Superiore vale più di 3 Inferiori: convertile prima di vendere (+%s a conversione)", "1 Greater is worth more than 3 Lesser: convert them before selling (+%s a conversion)"), coins(e.gain))
+end
+
+-- The same, in parts for the tooltip's head: { greater (the item is the
+-- greater essence), gain (a conversion), text (what to do), why }; nil
+-- when converting fetches nothing more.
+function D.Essence(itemID)
 	local other, greater = D.EssencePair(itemID)
 	if not other then return nil end
 	local bps = cutBps()
@@ -621,9 +644,9 @@ function D.EssenceLine(itemID)
 	if greater then lesser, big = unitHere(other, bps), unitHere(itemID, bps) else lesser, big = unitHere(itemID, bps), unitHere(other, bps) end
 	local way, gain = D.Conversion(lesser, big)
 	if greater and way == "split" then
-		return string.format(T("3 Inferiori valgono più di 1 Superiore: convertila prima di vendere (+%s a conversione)", "3 Lesser are worth more than 1 Greater: convert it before selling (+%s a conversion)"), coins(gain))
+		return { greater = true, gain = gain, text = T("Convertila prima di vendere", "Convert it before selling"), why = T("3 Inferiori valgono più di 1 Superiore", "3 Lesser are worth more than 1 Greater") }
 	elseif not greater and way == "join" then
-		return string.format(T("1 Superiore vale più di 3 Inferiori: convertile prima di vendere (+%s a conversione)", "1 Greater is worth more than 3 Lesser: convert them before selling (+%s a conversion)"), coins(gain))
+		return { greater = false, gain = gain, text = T("Convertile prima di vendere", "Convert them before selling"), why = T("1 Superiore vale più di 3 Inferiori", "1 Greater is worth more than 3 Lesser") }
 	end
 	return nil
 end

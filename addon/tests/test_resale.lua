@@ -122,15 +122,32 @@ do
 	check(R.At(5) == nil and R.Added(MerchantItem5ItemButton) == nil, "a Favor reward: no label")
 	check(R.shown == 2, "two labels on the first page: " .. tostring(R.shown))
 
-	-- The tooltip: one line.
+	-- The tooltip: its head says it (what to do, the profit of a unit, its
+	-- sales and what is left), the whole line under Shift.
 	GameTooltip:SetMerchantItem(1)
-	local last = GameTooltip.lines[#GameTooltip.lines]
-	check(last == "Rivendilo all'asta: +42s 61c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2", "the recipe's tooltip line: " .. joined(GameTooltip.lines))
+	local L = GameTooltip.lines
+	check(L[1] == "Compra 2, rivendili all'asta | +42s 61c l'uno" and L[2] == "Se ne vendono circa 8 al giorno, ne ha ancora 3" and L[3] == "|cff666666Maiusc: dettagli|r" and #L == 3,
+		"the recipe's tooltip, the same structure as any item's: " .. joined(L))
+	check(GameTooltip.colors[1].left[2] == 0.86 and GameTooltip.colors[1].right[2] == 0.86, "green: it earns")
+	IsShiftKeyDown = function() return true end
+	GameTooltip:SetMerchantItem(1)
+	IsShiftKeyDown = function() return false end
+	check(has(joined(GameTooltip.lines), "Rivendilo all'asta: +42s 61c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2"), "the whole line under Shift: " .. joined(GameTooltip.lines))
 	GameTooltip:SetMerchantItem(4)
-	check(not has(joined(GameTooltip.lines), "Rivendilo"), "none on the spice: " .. joined(GameTooltip.lines))
+	check(not has(joined(GameTooltip.lines), "Rivendilo") and not has(joined(GameTooltip.lines), "rivendili"), "none on the spice: " .. joined(GameTooltip.lines))
+	-- The same item in the bags, the merchant still open: no offer (its
+	-- owner is no button of the merchant's page).
+	local bagTip = mock.newTooltip(mock.link(RECIPE))
+	mock.tooltipHooks[1](bagTip, { id = RECIPE })
+	check(not has(joined(bagTip.lines), "rivendili"), "in the bags: no word to buy it from the merchant: " .. joined(bagTip.lines))
+	-- The block off: the merchant's one line, as before.
+	ns.db.settings.tooltip = false
+	GameTooltip:SetMerchantItem(1)
+	check(GameTooltip.lines[#GameTooltip.lines] == "Rivendilo all'asta: +42s 61c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2", "the item tooltips off: the line alone: " .. joined(GameTooltip.lines))
+	ns.db.settings.tooltip = true
 	ns.SetLanguage("en")
 	GameTooltip:SetMerchantItem(1)
-	check(GameTooltip.lines[#GameTooltip.lines] == "Resell it at auction: +42s 61c net each, about 8 sell a day, 3 left · buy 2", "in English: " .. joined(GameTooltip.lines))
+	check(GameTooltip.lines[1] == "Buy 2, resell them at auction | +42s 61c each" and GameTooltip.lines[2] == "About 8 sell a day, 3 left", "in English: " .. joined(GameTooltip.lines))
 	mock.merchantPage(1)
 	check(R.Added(MerchantItem1ItemButton):GetText() == "|cff66db80+42s 61c at auction|r", "the label in English")
 	ns.SetLanguage("it")
@@ -279,7 +296,7 @@ do
 	local label = R.Added(MerchantItem1ItemButton)
 	check(label:IsShown() and label:GetText() == "|cff66db80+43s all'asta|r", "the app's figures on the label: " .. tostring(label:GetText()))
 	GameTooltip:SetMerchantItem(1)
-	check(GameTooltip.lines[#GameTooltip.lines] == "Rivendilo all'asta: +43s netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 3", "the app's line: " .. joined(GameTooltip.lines))
+	check(GameTooltip.lines[1] == "Compra 3, rivendili all'asta | +43s l'uno" and GameTooltip.lines[2] == "Se ne vendono circa 8 al giorno, ne ha ancora 3", "the app's line: " .. joined(GameTooltip.lines))
 	-- The guide: its task, the merchant's place.
 	local task
 	for _, t in ipairs(S.Tasks()) do if t.key == "resale" then task = t end end
@@ -413,7 +430,7 @@ do
 	check(task and task.title == "Compra 3 oggetti da disincantare all'asta" and task.place == "auction", "the guide's purchase: " .. tostring(task and task.title))
 	-- The tooltip's word on the helm, away from the house: buy it to disenchant.
 	local v = ns.Verdict(HELM, mock.link(HELM))
-	check(v and v.text == "Compra fino a 3, max 75s 20c (da disincantare)", "the verdict: " .. tostring(v and v.text))
+	check(v and v.text == "Compra fino a 3, max 75s 20c" and v.context == "Da disincantare: in media 94s l'uno" and v.figure == 3 * (9400 - 7520), "the verdict: buy it, what it earns disenchanted at its most, why: " .. tostring(v and v.text) .. " " .. tostring(v and v.context) .. " " .. tostring(v and v.figure))
 
 	-- In the bags, before it was bought to disenchant: a helm to sell.
 	mock.containers[2] = { { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 } }
