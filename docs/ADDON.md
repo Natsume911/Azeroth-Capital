@@ -246,6 +246,7 @@ Shown in game as *Prezzo giusto quando vendi* / *Price check when you sell* (its
 | *Under your floor* | below the lowest price that covers your cost (from the app's plan) |
 | *N cheaper units are ahead of you* | with the sales a day, whether they can sell within the auction's time |
 | *A heavy deposit* | the deposit is over a fifth of what the sale would bring (Blackwater) |
+| *The wall is at 19s 11c but nobody has bought at that price yet: at 43c they go to whoever reset the market* | a [market reset](#market-resets) nobody was seen buying at: the price written keeps the usual price's ceiling; once it sells, the price is just under the wall for a capped quantity |
 | *Post for 24 h: sells in about 11 h; at 8 h it expires 4 times in 10, −3s* | the length of auction that nets most for your lot and your sessions (below), how soon it sells, and what the other length would do; a warning when the window's length is another |
 
 **The length of an auction.** The deposit an hour on sale is the same at every length (5, 20, 60 % of the merchant's price for 2, 8, 24 h): the length changes how much an expiry costs, the hours your goods are off the market until you come back, and the cost of cancelling. For each length the guard works out, per unit, the margin times the chance the lot sells within the three listings you would make, less the deposits of the listings expected to expire; each listing goes up at one of your sessions (once a day at 21:00 UTC, or as the app measured or you told it), sells in the hours it stays at the front of the queue (on a real week, half of them) at the sales of those hours of the day. The longest wins within 2 % of the margin. It is the app's rule (`capital-core` duration.rs), checked against the same cases (`fixtures/parity.lua`); when the app has sent a length for the item (its `sell` table, worked out on the house's own hourly prices) that one is used. The Sell tab's length button starts from it for each item and says *(advised)*; the Undercut tab says what cancelling costs (the auction's deposit), for how long a repost would stay at the front, and whether it pays.
@@ -255,6 +256,24 @@ On hover, every reason, the net per unit after the cut (5 %, or 15 % at Blackwat
 It compares with the search the sell window just made (the live book), else the price levels of your last scan of this house (up to two hours old), else the app's prices for this house, and says which under the advice. Materials need a 10 % gap to count as far below, gear 25 %; gear with a random suffix is not compared with other suffixes. Prices of another house are never a reference.
 
 It stands in the game's two sell frames (commodities and items) and, when Auctionator is installed, beside its selling tab as a small box with a *Use* button (drag it to move it). A post from any other window at a bait price or below the merchant's is said on screen right after. The optional Auction panel's Sell tab applies the same reading: it prices under the first real level and says which units it skipped. Nothing here needs the desktop app. `/ac guard` turns it, and the written price, off and on; `/ac selftest` lists the windows it found.
+
+## Market resets
+
+Someone buys every unit of an item at a house and lists the whole offer again far above its usual price: on 19 December 2026 Fire Oil, 21c to 69c a day all week, went from 237 units at 29c to 385 units from 18s 11c to 20s within the hour, while every other house kept it under 4s. The seller's guard holds a post to half again the usual price, about 44c, which is right while nobody buys at 19s (at 44c the units go to whoever reset the market), but nothing said why. `Anomaly.lua` finds such resets on your own scans of a house, with the app's rule (`capital-core` anomaly.rs, checked against the same cases in `fixtures/parity.lua`, Fire Oil among them). An item is reset when, on the latest scan:
+
+1. its usual price is known (the median of its days at the house, three at least, `H.Usual`; the app's for that house without them) and no hotfix moved its level lately;
+2. its cheapest price, bait skipped as the guard skips it (`G.Book`), is at least three times the usual price and at least 50c above it (a 2c item at 6c is no story);
+3. the whole offer moved: no unit under twice the usual price, and at least 20 units at three times it or more (one lonely listing is a seller's asking price);
+4. it is new: the scan before (within 48 hours) or yesterday's record of the house still had its market value (the cheapest 15 % of the units) under half again the usual price. When the wall was first seen is kept (`resets`); a wall older than a week is the new normal and is no longer said (by then the usual price has caught up).
+
+On the published market data of 19 December (36 houses) the rule finds about 1,100 such books of the 115,000 items with a usual price, and none of the 31,000 books of three units or fewer.
+
+**Asked only, or selling.** Until units are seen going from the wall's levels between two scans close together (six hours at most, as the sales a day), a reset is *asked only*: no margin is counted on the new price. Once some go (bought, or taken down and not listed again: no scan can tell), it is *selling*, with the units gone and the hours they were seen over.
+
+- **The tooltip** (with prices of this house from a scan of the last day): *Market reset: the whole offer from 19s 11c, usually 29c. No sale seen at the new price.* (*Mercato ripreso: tutta l'offerta da 19s 11c, di solito 29c. Nessuna vendita vista al nuovo prezzo.*), or *… 24 sold at the new price in 6 h.* (*… Venduti 24 al nuovo prezzo in 6 h.*), in amber; with what your own auctions of it realised, from the auction house's invoices of every character: *Your own sales: 87 at 42c net each.*
+- **The seller's guard**, while asked only, keeps the usual price's ceiling in the price it writes and says why as its line: *The wall is at 19s 11c but nobody has bought at that price yet: at 43c they go to whoever reset the market.* (*Il muro è a 19s 11c ma nessuno ha ancora comprato a quel prezzo: a 43c le compra chi ha ripreso il mercato.*); no bait or *looks low* warning pushes toward the wall, and a price typed near the wall gets the guard's own back with a click. While selling, it writes one copper under the wall (above the plan's maximum if need be) and, in the game's sell window, no more units than a quarter of what sold at the new level in a day (at least one; fewer hours seen are not stretched to a day), only with its first price: a smaller lot, or a number changed after, stays. Its line says how many sold and the most at a time, in amber when the window holds more. Never a typed number: the choice stays your click.
+
+Nothing is sent to anyone. The crafts, the profession labels and the lists keep the usual-price ceiling: a reset is never counted as profit. The app says the same on the item's page (*Market reset*), from its own scans of the official feed.
 
 ## Sellers and who undercuts you
 
@@ -701,6 +720,8 @@ AzerothCapitalDB = {
             -- how many sellers, the one with the most units (a number in `names`) and their share in %, then who sells at each cheapest level:
             -- a number in `names`, 0 only your own characters, ? listings without a name; it stops where the scan cannot tell. Each name once.
   scans = { [market] = { … the same … }, … },  -- the last scan of every other house, a week at most
+  resets = { [market] = { [itemID] = { since = <unix: the wall first seen>, sold = units gone from its levels, secs = seconds of scan pairs, at = <unix: the last scan that saw it> } } },
+            -- market resets (Anomaly.lua): dropped when the wall breaks or is a week old; nil without any
   history = { [market] = { day, hours = { [day] = hours of scan pairs }, weight = { [day] = those hours weighed by the rhythm of the day }, items = { [itemID] = "day:mv:min:qty:gone;…" } }, … },  -- 8 days; the app adds a day to its own history only where it has none (30 days)
   depositRate = { faction = 0.6, neutral = 3.0 },  -- the deposit the game asked for a 24 h post, over what a merchant pays for the units
   depositRates = { faction = { r2, r8, r24 }, neutral = { … } },  -- the same for each length
@@ -856,7 +877,7 @@ API for other addons: `AzerothCapitalAPI.GetPrice(itemID)` → `minBuyout, marke
 ## Tests
 
 ```bash
-cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_maps.lua && lua5.1 test_windows.lua && lua5.1 test_native.lua && lua5.1 test_sets.lua && lua5.1 test_never_half_recipe.lua && lua5.1 test_disenchant.lua && lua5.1 test_resale.lua && lua5.1 test_calendar.lua && lua5.1 test_firstrun.lua && lua5.1 test_world.lua && lua5.1 test_services.lua && lua5.1 test_rivals.lua && lua5.1 test_home.lua && lua5.1 test_commands.lua && lua5.1 test_raid.lua && lua5.1 test_facts.lua
+cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_maps.lua && lua5.1 test_windows.lua && lua5.1 test_native.lua && lua5.1 test_sets.lua && lua5.1 test_never_half_recipe.lua && lua5.1 test_disenchant.lua && lua5.1 test_resale.lua && lua5.1 test_calendar.lua && lua5.1 test_firstrun.lua && lua5.1 test_world.lua && lua5.1 test_services.lua && lua5.1 test_rivals.lua && lua5.1 test_home.lua && lua5.1 test_commands.lua && lua5.1 test_raid.lua && lua5.1 test_facts.lua && lua5.1 test_anomaly.lua
 python3 -I scripts/test_build_world_pack.py
 ```
 
