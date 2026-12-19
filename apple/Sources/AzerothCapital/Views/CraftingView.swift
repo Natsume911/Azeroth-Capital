@@ -4,14 +4,20 @@ import CapitalCore
 
 struct CraftingView: View {
     @EnvironmentObject var model: AppModel
-    @State private var view: CapitalCore.CraftingView?
+    /// Every recipe of the house, with the figures it sorts and filters by
+    /// (one engine call: sorted and filtered here).
+    @State private var ranking: RecipeRankingInfo?
     private var characterId: String? { model.craftingCharacter }
     @State private var profession = ""
-    @State private var knownOnly = true
     @State private var selection: UInt32?
     @State private var tab = UserDefaults.standard.string(forKey: "AzerothCapitalCraftingTab") ?? "planner"
-    /// Column-header sorting of every recipe; empty keeps the engine's order.
-    @State private var recipeOrder: [KeyPathComparator<Craft>] = []
+    /// What the list sorts by (`RecipeRank.sorts`), which recipes it shows
+    /// (`all`, `known`, `learn`) and its filters.
+    @State private var sortBy = "daily"
+    @State private var show = "all"
+    @State private var rareOnly = false
+    @State private var cooldownOnly = false
+    @State private var affordable = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -62,57 +68,97 @@ struct CraftingView: View {
         }
     }
 
-    private var filtered: [Craft] {
-        (view?.crafts ?? []).filter { c in
-            (!knownOnly || c.known) && (profession.isEmpty || c.profession == profession)
+    /// The recipes kept by the filters, in the order of the sort chosen.
+    private var rows: [RankedRecipeInfo] {
+        let budget = ranking?.budget
+        let kept = (ranking?.recipes ?? []).filter { r in
+            (profession.isEmpty || r.craft.profession == profession)
+                && (show == "all" || (show == "learn") == r.toLearn)
+                && (!rareOnly || r.rare == true)
+                && (!cooldownOnly || r.cooldown)
+                && (!affordable || RecipeRank.fits(r, budget: budget))
         }
-    }
-
-    private var recipeRows: [Craft] {
-        recipeOrder.isEmpty ? filtered : filtered.sorted(using: recipeOrder)
+        return RecipeRank.sorted(kept, by: sortBy)
     }
 
     private var lab: some View {
-        VStack(spacing: 0) {
-                HStack {
+        let shown = rows
+        return VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 14) {
+                    Picker(L("Ordina per", "Sort by"), selection: $sortBy) {
+                        ForEach(RecipeRank.sorts, id: \.self) { Text(RecipeRank.label($0)).tag($0) }
+                    }
+                    .frame(width: 260)
                     Picker(L("Professione", "Profession"), selection: $profession) {
                         Text(L("Tutte", "All")).tag("")
-                        ForEach(view?.professions ?? [], id: \.self) { Text(Fmt.profession($0)).tag($0) }
+                        ForEach(ranking?.professions ?? [], id: \.self) { Text(Fmt.profession($0)).tag($0) }
                     }
-                    .frame(width: 240)
-                    Toggle(L("Solo ricette note", "Known recipes only"), isOn: $knownOnly)
+                    .frame(width: 220)
+                    Picker(L("Ricette", "Recipes"), selection: $show) {
+                        Text(L("Note e da imparare", "Known and to learn")).tag("all")
+                        Text(L("Solo note", "Known only")).tag("known")
+                        Text(L("Da imparare", "Still to learn")).tag("learn")
+                    }
+                    .labelsHidden()
+                    .frame(width: 180)
+                    // Rarity is a filter only where it was measured.
+                    if ranking?.recipes.contains(where: { $0.rare != nil }) == true {
+                        Toggle(L("Rare", "Rare"), isOn: $rareOnly)
+                            .help(L("Ricette che nessun istruttore o mercante noto insegna, in vendita qui meno di un giorno su due.", "Recipes no known trainer or merchant teaches, on sale here fewer than one day in two."))
+                    }
+                    Toggle(L("Con ricarica", "Cooldowns"), isOn: $cooldownOnly)
+                    Toggle(ranking?.budget.map { L("Entro \(Fmt.coins($0))", "Within \(Fmt.coins($0))") } ?? L("Entro il mio oro", "Within my gold"), isOn: $affordable)
+                        .disabled(ranking?.budget == nil)
+                        .help(ranking?.budgetWhy ?? "")
                     Spacer()
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                if filtered.isEmpty {
-                    EmptyState(icon: "flask", title: L("Nessuna ricetta da mostrare", "No crafts to show"),
-                               message: L("Servono prezzi del mercato e ricette: aggiorna il mercato e apri le professioni in gioco (poi /reload e importa).", "Market prices and recipes are needed: refresh the market and open your professions in game (then /reload and import)."))
+                .padding(.top, 8)
+                .padding(.bottom, sortBy == "roi" || sortBy == "payback" ? 2 : 8)
+                if sortBy == "roi" || sortBy == "payback" {
+                    Text(L("Si ripaga prima non vuol dire che renda più oro: confronta anche il profitto al giorno.", "The fastest payback is not necessarily the one that earns the most gold: compare the daily profit too."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 8)
+                }
+                if shown.isEmpty {
+                    if ranking?.recipes.isEmpty ?? true {
+                        EmptyState(icon: "flask", title: L("Nessuna ricetta da mostrare", "No crafts to show"),
+                                   message: L("Servono prezzi del mercato e ricette: aggiorna il mercato e apri le professioni in gioco (poi /reload e importa).", "Market prices and recipes are needed: refresh the market and open your professions in game (then /reload and import)."))
+                    } else {
+                        EmptyState(icon: "line.3.horizontal.decrease.circle", title: L("Nessuna ricetta con questi filtri", "No recipe with these filters"),
+                                   message: L("Togli un filtro per vederne altre.", "Remove a filter to see more."))
+                    }
                 } else {
-                    Table(recipeRows, selection: $selection, sortOrder: $recipeOrder) {
-                        TableColumn(L("Ricetta", "Recipe"), value: \.name) { c in
-                            HStack(spacing: 6) {
-                                if c.known { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.profit).font(.caption) }
-                                Text(c.name).lineLimit(1)
-                            }
-                        }
-                        .width(min: 150, ideal: 220)
-                        TableColumn(L("Costo", "Cost"), value: \.recipeCostSortKey) { c in Text(coins: c.complete ? c.cost : nil).numeric() }
-                        // Where the output fetches the most (the profit counts that).
-                        TableColumn(L("Ricavo netto", "Net revenue"), value: \.recipeRevenueSortKey) { c in
-                            HStack(spacing: 4) {
-                                Text(coins: craftRevenue(c)).numeric()
-                                if c.outlet == "merchant" { Text(L("(mercante)", "(merchant)")).font(.caption).foregroundStyle(.secondary) }
-                                if c.outlet == "disenchant" {
-                                    Text(L("(da disincantare)", "(to disenchant)")).font(.caption).foregroundStyle(.secondary)
-                                        .help(disenchantTitle(c.disenchanter, c.disenchantObserved))
+                    Table(shown, selection: $selection) {
+                        TableColumn(L("Ricetta", "Recipe")) { r in
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 6) {
+                                    if r.craft.known { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.profit).font(.caption) }
+                                    Text(r.craft.name).lineLimit(1)
+                                    if r.toLearn { Chip(text: RecipeRank.learnChip(r), color: .gold).help(RecipeRank.learnHelp(r)) }
+                                    if r.cooldown { Chip(text: L("ricarica", "cooldown"), color: .secondary).help(L("Una creazione per tempo di ricarica.", "One craft per cooldown.")) }
+                                    if r.rare == true { Chip(text: L("rara", "rare"), color: .purple).help(r.rarityWhy) }
                                 }
+                                Text(verbatim: "\(Fmt.profession(r.craft.profession)) · \(r.craft.productName)")
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
-                        TableColumn(L("Profitto", "Profit"), value: \.profit) { c in MoneyText(copper: c.profit, signed: true) }
-                        TableColumn(L("Margine", "Margin"), value: \.margin) { c in Text(Fmt.ratio(c.margin)).numeric() }.width(70)
-                        TableColumn(L("Al giorno", "Per day"), value: \.recipeDailySortKey) { c in Text(coins: c.dailyPotential).numeric() }
-                        TableColumn(L("Note", "Notes"), value: \.recipeWarningsSortKey) { c in WarningChips(codes: c.warnings) }
+                        .width(min: 220, ideal: 340)
+                        // The figure sorted by, the row's largest.
+                        TableColumn(RecipeRank.title(sortBy)) { r in RankFigure(r: r, by: sortBy, strong: true) }
+                            .width(min: 90, ideal: 110)
+                        TableColumn(L("Profitto a creazione", "Profit a craft")) { r in
+                            if r.craft.complete {
+                                MoneyText(copper: r.craft.profit, signed: true)
+                            } else {
+                                Text(L("sconosciuto", "unknown")).italic().foregroundStyle(.tertiary).help(r.roiWhy)
+                            }
+                        }
+                        TableColumn(L("Al giorno", "A day")) { r in RankFigure(r: r, by: "daily") }
+                        TableColumn(L("Capitale", "Capital")) { r in RankFigure(r: r, by: "capital") }
+                        TableColumn(L("Note", "Notes")) { r in WarningChips(codes: r.craft.warnings.filter { $0 != "cooldown" }) }
                     }
                 }
             }
@@ -120,8 +166,8 @@ struct CraftingView: View {
         // The recipe's detail opens in the native inspector.
         .inspector(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
             Group {
-                if let id = selection, let c = filtered.first(where: { $0.spellId == id }) {
-                    CraftDetail(craft: c)
+                if let id = selection, let r = shown.first(where: { $0.craft.spellId == id }) {
+                    CraftDetail(craft: r.craft, rank: r)
                 } else {
                     EmptyState(icon: "list.bullet.clipboard", title: L("Dettaglio ricetta", "Recipe detail"),
                                message: L("Seleziona una ricetta per vedere il costo di ogni reagente e da dove conviene comprarlo.", "Select a recipe to see each reagent's cost and where to buy it."))
@@ -135,12 +181,219 @@ struct CraftingView: View {
     private func load() async {
         let market = model.market
         let character = characterId
-        view = await model.call { try $0.crafting(market: market, characterId: character) }
+        ranking = await model.call { try $0.recipeRanking(market: market, characterId: character) }
+    }
+}
+
+extension RankedRecipeInfo: Identifiable { public var id: UInt32 { craft.spellId } }
+
+/// The recipe list's sorts, as the engine's `recipe_rank::rank` orders
+/// them: the most gold, return, sales and move near events first; the
+/// fastest payback and the least capital first; an unknown figure last;
+/// ties by daily profit, then by name.
+enum RecipeRank {
+    static let sorts = ["daily", "weekly", "roi", "payback", "liquidity", "capital", "events"]
+
+    static func label(_ by: String) -> String {
+        switch by {
+        case "daily": return L("Profitto al giorno", "Daily profit")
+        case "weekly": return L("Profitto in una settimana", "Weekly profit")
+        case "roi": return L("ROI", "ROI")
+        case "payback": return L("Velocità di rientro", "Payback speed")
+        case "liquidity": return L("Liquidità", "Liquidity")
+        case "capital": return L("Capitale necessario", "Capital needed")
+        default: return L("Domanda vicino agli eventi", "Demand near events")
+        }
+    }
+
+    /// The sorted figure's column title.
+    static func title(_ by: String) -> String {
+        switch by {
+        case "daily": return L("Al giorno", "A day")
+        case "weekly": return L("In 7 giorni", "In 7 days")
+        case "roi": return L("ROI", "ROI")
+        case "payback": return L("Si ripaga in", "Pays back in")
+        case "liquidity": return L("Venduti/giorno", "Sold/day")
+        case "capital": return L("Capitale", "Capital")
+        default: return L("Vicino agli eventi", "Near events")
+        }
+    }
+
+    /// The figure a sort reads, the smaller first; `nil`: unknown.
+    static func key(_ r: RankedRecipeInfo, _ by: String) -> Double? {
+        let v: Double?
+        switch by {
+        case "daily": v = r.daily.map { -Double($0) }
+        case "weekly": v = r.weekly.map { -Double($0) }
+        case "roi": v = r.roi.map { -$0 }
+        case "payback": v = r.paybackDays
+        case "liquidity": v = r.soldPerDay.map { -$0 }
+        case "capital": v = r.capital.map { Double($0) }
+        default: v = r.eventChange.map { -$0 }
+        }
+        return v.flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    static func sorted(_ rows: [RankedRecipeInfo], by: String) -> [RankedRecipeInfo] {
+        // -1, 0, 1, the unknown last.
+        func cmp(_ a: Double?, _ b: Double?) -> Int {
+            switch (a, b) {
+            case let (x?, y?): return x < y ? -1 : (x > y ? 1 : 0)
+            case (.some, nil): return -1
+            case (nil, .some): return 1
+            default: return 0
+            }
+        }
+        return rows.sorted { a, b in
+            let first = cmp(key(a, by), key(b, by))
+            if first != 0 { return first < 0 }
+            let daily = cmp(key(a, "daily"), key(b, "daily"))
+            if daily != 0 { return daily < 0 }
+            if a.craft.name != b.craft.name { return a.craft.name < b.craft.name }
+            return a.craft.spellId < b.craft.spellId
+        }
+    }
+
+    /// Why a figure is what it is, or why it is unknown: the engine's sentence.
+    static func why(_ r: RankedRecipeInfo, _ by: String) -> String {
+        switch by {
+        case "daily": return r.dailyWhy
+        case "weekly": return r.weeklyWhy
+        case "roi": return r.roiWhy
+        case "payback": return r.paybackWhy
+        case "liquidity": return r.liquidityWhy
+        case "capital": return r.capitalWhy
+        default: return r.eventWhy
+        }
+    }
+
+    /// Whether starting it (its materials for a day, and its price when it is
+    /// still to learn) fits the gold the plan may spend.
+    static func fits(_ r: RankedRecipeInfo, budget: Int64?) -> Bool {
+        guard let budget, let need = r.startCost else { return false }
+        return need <= budget
+    }
+
+    /// `to learn · at auction 3g 80s`.
+    static func learnChip(_ r: RankedRecipeInfo) -> String {
+        let place: String
+        switch r.learnSource ?? "" {
+        case "auction": place = L("all'asta", "at auction")
+        case "merchant": place = L("dal mercante", "from a merchant")
+        case "trainer": place = L("dall'istruttore", "from the trainer")
+        case "favor": place = L("a Favor", "for Favor")
+        case "drop": place = L("cade nel mondo", "drops")
+        default: place = ""
+        }
+        let price = r.learnPrice.map { " " + Fmt.coins($0) } ?? ""
+        return L("da imparare", "to learn") + " · " + place + price
+    }
+
+    static func learnHelp(_ r: RankedRecipeInfo) -> String {
+        let skill = r.skillRequired.map { [L("Serve abilità \($0).", "Needs skill \($0).")] } ?? []
+        return (r.learnSources + skill).joined(separator: "\n")
+    }
+}
+
+/// A recipe's figure for a sort, in a row or in its detail; an unknown one
+/// in words (why on hover).
+struct RankFigure: View {
+    let r: RankedRecipeInfo
+    let by: String
+    var strong = false
+
+    var body: some View {
+        figure
+            .font(strong ? Font.body.weight(.semibold).monospacedDigit() : Font.body.monospacedDigit())
+            .help(RecipeRank.why(r, by))
+    }
+
+    @ViewBuilder
+    private var figure: some View {
+        switch by {
+        case "daily":
+            if let v = r.daily { Text(signedCoins: v).foregroundStyle(Color.signed(v)) } else { unknown }
+        case "weekly":
+            if let v = r.weekly { Text(signedCoins: v).foregroundStyle(Color.signed(v)) } else { unknown }
+        case "roi":
+            if let v = r.roi { Text(Fmt.ratio(v)).foregroundStyle(Color.signed(v)) } else { unknown }
+        case "payback":
+            if let v = r.paybackDays { Text(Fmt.days(v)) } else { unknown }
+        case "liquidity":
+            if let v = r.soldPerDay { Text(Fmt.sales(v)) } else { unknown }
+        case "capital":
+            if let v = r.capital { Text(coins: v) } else { unknown }
+        default:
+            if let v = r.eventChange { Text(Fmt.percent(v, signed: true, digits: 0)).foregroundStyle(Color.signed(v)) } else { unknown }
+        }
+    }
+
+    /// A recipe at a loss never pays back (a known one: the materials' gold
+    /// never all comes back).
+    private var never: Bool {
+        by == "payback" && r.craft.complete && (r.toLearn ? r.craft.profit <= 0 : r.craft.profit < 0)
+    }
+
+    private var unknown: some View {
+        Text(by == "events" ? L("non misurato", "not measured") : never ? L("mai", "never") : L("sconosciuto", "unknown"))
+            .italic()
+            .foregroundStyle(.tertiary)
+    }
+}
+
+/// Every figure of the ranking for one recipe, each with why.
+struct RankPanel: View {
+    let r: RankedRecipeInfo
+
+    var body: some View {
+        Panel(title: L("In classifica", "Ranking")) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(RecipeRank.sorts, id: \.self) { by in
+                    HStack {
+                        Text(RecipeRank.label(by)).foregroundStyle(.secondary)
+                        Spacer()
+                        if by == "liquidity", let sold = r.soldPerDay {
+                            Text(Fmt.salesLine(sold) + (r.sellDays.map { " · " + L("lotto in", "batch in") + " " + Fmt.days($0) } ?? "")).monospacedDigit()
+                        } else {
+                            RankFigure(r: r, by: by)
+                        }
+                    }
+                    .font(.callout)
+                    .help(RecipeRank.why(r, by))
+                }
+                HStack {
+                    Text(L("Rarità", "Rarity")).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(r.rare.map { $0 ? L("rara", "rare") : L("non rara", "not rare") } ?? L("non misurata", "not measured"))
+                }
+                .font(.callout)
+                .help(r.rarityWhy)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(RecipeRank.sorts, id: \.self) { by in
+                    why(RecipeRank.label(by), RecipeRank.why(r, by))
+                }
+                why(L("Rarità", "Rarity"), r.rarityWhy)
+                if r.toLearn && !r.learnSources.isEmpty {
+                    why(L("Dove impararla", "Where to learn it"), r.learnSources.joined(separator: " · "))
+                }
+            }
+        }
+    }
+
+    private func why(_ label: String, _ text: String) -> some View {
+        (Text(label + ": ").bold() + Text(text))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 struct CraftDetail: View {
     let craft: Craft
+    /// The recipe's figures in the list of every recipe, when it comes from it.
+    var rank: RankedRecipeInfo? = nil
 
     var body: some View {
         ScrollView {
@@ -187,6 +440,7 @@ struct CraftDetail: View {
                     }
                 }
                 WarningChips(codes: craft.warnings)
+                if let rank { RankPanel(r: rank) }
             }
             .padding(16)
         }
@@ -1109,15 +1363,6 @@ struct PathStepRow: View {
         default: return step.learn
         }
     }
-}
-
-/// What one craft's output fetches where it fetches the most (the profit
-/// counts that): at auction, from a merchant when it pays more, or
-/// disenchanted by a character of the account when that gives more still.
-private func craftRevenue(_ c: Craft) -> Int64 {
-    if c.outlet == "disenchant", let de = c.disenchantNet { return de }
-    if c.outlet == "merchant" { return c.merchantNet ?? c.revenueNet }
-    return c.outlet == "none" ? 0 : c.revenueNet
 }
 
 /// "Disenchanted by Liraen: on average, estimate" (or "observed over 34").
