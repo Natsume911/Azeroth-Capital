@@ -226,7 +226,9 @@ impl Store {
         // to lose).
         let copy = if version > 0 && version < supported {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-            self.backup(BackupKind::Migration, now)?
+            // No copy, no migration: the data stays as it is.
+            self.backup(BackupKind::Migration, now)
+                .map_err(|e| StoreError::Invalid(format!("Your data could not be copied before updating it for this version ({e}); nothing was changed. Free some disk space and open the app again.")))?
         } else {
             None
         };

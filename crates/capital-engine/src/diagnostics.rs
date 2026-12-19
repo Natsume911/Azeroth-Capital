@@ -530,6 +530,7 @@ impl Scrub {
         for home in &self.homes {
             s = s.replace(home.as_str(), "~");
         }
+        s = user_folders(&s);
         s = account_paths(&s, &self.accounts);
         for (i, a) in self.accounts.iter().enumerate() {
             s = replace_word(&s, a, &format!("Account {}", i + 1));
@@ -650,6 +651,34 @@ fn account_paths(text: &str, known: &[String]) -> String {
     out
 }
 
+/// A user's folder in any path left (`/Users/<name>/`, `C:\\Users\\<name>\\`,
+/// `/home/<name>/`): the name becomes `~`.
+fn user_folders(text: &str) -> String {
+    let mut s = text.to_string();
+    for (root, sep) in [("/Users/", '/'), ("\\Users\\", '\\'), ("/home/", '/')] {
+        let mut out = String::with_capacity(s.len());
+        let mut rest = s.as_str();
+        while let Some(i) = rest.find(root) {
+            let (head, tail) = rest.split_at(i + root.len());
+            out.push_str(head);
+            // A Windows user name may hold spaces: it ends at the next
+            // backslash (or the line's end, or a quote).
+            let end = tail
+                .find(|c: char| c == sep || c == '\n' || c == '"' || c == '\'' || (sep == '/' && c.is_whitespace()))
+                .unwrap_or(tail.len());
+            if end > 0 && tail[..end] != *"~" {
+                out.push('~');
+            } else {
+                out.push_str(&tail[..end]);
+            }
+            rest = &tail[end..];
+        }
+        out.push_str(rest);
+        s = out;
+    }
+    s
+}
+
 /// Character ids (`Player-1403-0A1B2C3D`) become `Player-…`.
 fn guids(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -689,6 +718,7 @@ mod tests {
         s.name("Liraen Ashwood", "Character 1");
         s.name("Bo", "Character 2");
         s.accounts = vec!["MYACCOUNT".into()];
+        assert_eq!(user_folders("at /Users/johnny/Library/x and C:\\Users\\Jo Ann\\AppData, /home/kim/.cfg"), "at /Users/~/Library/x and C:\\Users\\~\\AppData, /home/~/.cfg");
         let text = "Liraen sold to Liraenne; Liraen Ashwood (Player-1403-0A1B2C3D) at https://discord.com/api/webhooks/1/abc, \
                     mail me@example.org, key 0123456789abcdef0123456789abcdef, AUCTION_HOUSE_SHOW_ERROR, \
                     C:\\Games\\_forever_\\WTF\\Account\\MYACCOUNT\\SavedVariables and /WTF/Account/OTHER/x, MYACCOUNT, pw hunter2secret! Bob";
