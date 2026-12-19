@@ -273,14 +273,22 @@ const NOT_GEAR: [&str; 6] = ["", "INVTYPE_BODY", "INVTYPE_TABARD", "INVTYPE_BAG"
 /// Gear of a disenchantable quality that the game never lets be
 /// disenchanted (its tooltip says so): the Greater Magic Wand, an
 /// enchanter's own wand. The addon's `D.NEVER`, the same list; the addon
-/// also learns more from the client's tooltip data.
+/// also learns more from the client's tooltip data, and the app reads
+/// what it learned (the item's `disenchantable`, [`never_disenchanted`]).
 pub const NEVER_DISENCHANT: [ItemId; 1] = [11288];
+
+/// Whether the game never lets an item be disenchanted: the game client's
+/// own word when it said it (the item's `disenchantable`, from the addon),
+/// else this list ([`NEVER_DISENCHANT`]).
+pub fn never_disenchanted(info: &ItemInfo) -> bool {
+    info.disenchantable.map_or_else(|| NEVER_DISENCHANT.contains(&info.id), |can| !can)
+}
 
 /// An item that can be disenchanted: its quality, kind and item level.
 /// `None` for anything else (white or grey, no armor or weapon, worn
-/// nowhere, level unknown).
+/// nowhere, level unknown, one the game never lets be disenchanted).
 pub fn gear_of(info: &ItemInfo) -> Option<(Quality, Gear, u32)> {
-    if NEVER_DISENCHANT.contains(&info.id) {
+    if never_disenchanted(info) {
         return None;
     }
     let quality = info.quality.filter(|q| matches!(q, Quality::Uncommon | Quality::Rare | Quality::Epic))?;
@@ -889,6 +897,12 @@ mod tests {
         wand.id = 11288;
         wand.equip_slot = Some("INVTYPE_RANGEDRIGHT".into());
         assert_eq!(gear_of(&wand), None, "the Greater Magic Wand: green gear the game never lets be disenchanted");
+        // The game client's own word, read by the addon, wins over the list.
+        let mut said = sword.clone();
+        said.disenchantable = Some(false);
+        assert_eq!(gear_of(&said), None, "the client's tooltip says it cannot be disenchanted");
+        wand.disenchantable = Some(true);
+        assert_eq!(gear_of(&wand).map(|g| g.1), Some(Gear::Weapon), "a later client says it can be");
         let mut unknown = sword;
         unknown.item_level = None;
         assert_eq!(gear_of(&unknown), None);

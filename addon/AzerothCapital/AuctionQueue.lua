@@ -194,8 +194,10 @@ end
 
 -- The bargains for this character. With the app: its list (the
 -- character's own when the app sent one), the gear to disenchant only
--- when this character can disenchant it. Without: the addon's own from
--- its scans of this house, then the gear to disenchant (Disenchant.lua).
+-- when this character can disenchant it and the game has not said it
+-- cannot be (Disenchant.lua's D.Never: learned since the app's data was
+-- made). Without: the addon's own from its scans of this house, then the
+-- gear to disenchant (Disenchant.lua).
 function Q.AppDeals()
 	local d = ns.AppData()
 	if not d then return {} end
@@ -204,7 +206,7 @@ function Q.AppDeals()
 	local D = ns.Disenchant
 	local out = {}
 	for _, l in ipairs(list) do
-		if not l.de or (D and D.Can(l.i) ~= false) then out[#out + 1] = l end
+		if not l.de or (D and not D.Never(l.i) and D.Can(l.i) ~= false) then out[#out + 1] = l end
 	end
 	return out
 end

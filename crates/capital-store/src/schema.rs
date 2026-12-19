@@ -844,6 +844,24 @@ CREATE TABLE flip_event (
     PRIMARY KEY (character_id, at, kind, item_id, variant)
 ) WITHOUT ROWID;
 "#,
+    // 21 — what the game client itself said of an item, as the addon read
+    // it in game: one row a fact, `fact` 'binding' (`value` the client's
+    // bindType: 0 none, 1 when picked up, 2 when equipped, 3 when used,
+    // 4 a quest item), 'stack' (how many make a stack) or 'disenchant'
+    // (0: its tooltip says it cannot be disenchanted; 1: a later client's
+    // says it can be), with the client build number it was read under
+    // (NULL: not known) and when it came. Read over the catalogues' word
+    // (`Store::items`); a fact of an older build never replaces a newer one.
+    r#"
+CREATE TABLE game_fact (
+    item_id INTEGER NOT NULL,
+    fact    TEXT    NOT NULL,
+    value   INTEGER NOT NULL,
+    build   INTEGER,
+    seen_at INTEGER NOT NULL,
+    PRIMARY KEY (item_id, fact)
+) WITHOUT ROWID;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

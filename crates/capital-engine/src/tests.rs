@@ -3635,6 +3635,93 @@ fn todays_plan_names_the_resale_and_the_disenchant() {
     assert!(!t.lines.iter().any(|l| l.kind == "disenchant") && !t.left_out.iter().any(|l| l.kind == "disenchant"));
 }
 
+/// A SavedVariables file of the addon holding only `body` (the fictional
+/// demo account's), as the client writes it.
+fn addon_save(body: &str) -> String {
+    format!("AzerothCapitalDB = {{ schema = 2, addon = \"0.13.6\", client = {{ interface = 16001, locale = \"enUS\", region = \"eu\" }},\n  {body}\n}}\n")
+}
+
+/// Whether today's plan (its lines and those left out) has a line of
+/// `kind` for `item`.
+fn planned(e: &Engine, m: &MarketKey, kind: &str, item: u32) -> bool {
+    let t = e.today(m, Some("demo-liraen"), NOW).unwrap();
+    t.lines.iter().map(|l| (l.kind.as_str(), l.item_id)).chain(t.left_out.iter().map(|l| (l.kind.as_str(), l.item_id))).any(|l| l == (kind, item))
+}
+
+/// The game client's word that a piece of gear cannot be disenchanted,
+/// read by the addon in game and imported from its SavedVariables, takes
+/// it out of the gear to buy and disenchant everywhere: the trading page,
+/// today's plan, the addon's lists, the item's page. A catalogue writing
+/// the item again later does not bring it back.
+#[test]
+fn gear_the_game_says_cannot_be_disenchanted_is_never_offered() {
+    use capital_core::item::{ItemInfo, Quality};
+    let (e, m, _) = arbitrage_demo();
+    set_enchanting(&e, "demo-liraen", Some(300));
+    let helm = 990_500;
+    let offered = |e: &Engine| e.trading(&m, None, NOW).unwrap().disenchant_deals.iter().any(|d| d.item_id == helm);
+    let sent = |e: &Engine| e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap().deals.iter().any(|d| d.de && d.item_id == helm);
+    // By the engine's own tables, a blue helm to buy and disenchant.
+    assert!(offered(&e) && sent(&e) && planned(&e, &m, "disenchant", helm));
+    assert!(e.item_detail(&m, helm, NOW).unwrap().disenchant.is_some());
+    // In game, its tooltip says it cannot be disenchanted.
+    let save = addon_save(&format!("noDisenchant = {{ [{helm}] = \"1.60.1.71309\" }},"));
+    e.import_saved_variables(&save, NOW).unwrap();
+    assert!(!offered(&e), "not on the trading page");
+    assert!(!planned(&e, &m, "disenchant", helm), "not in today's plan");
+    assert!(!sent(&e), "not in the addon's lists");
+    assert!(e.item_detail(&m, helm, NOW).unwrap().disenchant.is_none(), "no disenchant part on its page");
+    // A catalogue writes it again, as gear: the game's word stays.
+    let mut again = ItemInfo::named(helm, "Demo Helm");
+    again.quality = Some(Quality::Rare);
+    again.class_name = Some("Armor".into());
+    again.item_level = Some(33);
+    e.db().upsert_items(&[again], NOW).unwrap();
+    assert!(!offered(&e) && !planned(&e, &m, "disenchant", helm));
+    // The other items are as before: the merchant's good is still resold.
+    assert!(!e.trading(&m, None, NOW).unwrap().merchant_resales.is_empty());
+}
+
+/// The game client's word that an item binds when picked up, read by the
+/// addon (its `items`, with the client build) and imported, takes it out of
+/// the merchant resales and the bargains, in the trading page, today's plan
+/// and the addon's lists, whatever a catalogue said or says later. Its
+/// stack size, read the same way, is the item's.
+#[test]
+fn an_item_the_game_says_binds_when_picked_up_is_never_resold_nor_a_bargain() {
+    use capital_core::item::{Binding, ItemInfo};
+    let (e, m, good) = arbitrage_demo();
+    let plan = e.today(&m, Some("demo-liraen"), NOW).unwrap();
+    let bargain = plan.lines.iter().map(|l| (l.kind.as_str(), l.item_id)).chain(plan.left_out.iter().map(|l| (l.kind.as_str(), l.item_id))).find(|l| l.0 == "flip" && l.1 != good).map(|l| l.1).expect("a bargain in today's plan");
+    let t = e.trading(&m, None, NOW).unwrap();
+    assert!(t.merchant_resales.iter().any(|r| r.item_id == good), "resold from the merchant");
+    assert!(t.flips.iter().any(|f| f.item_id == bargain), "a bargain on the trading page");
+    assert!(planned(&e, &m, "resale", good));
+    let p = e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap();
+    assert!(p.resales.iter().any(|r| r.item_id == good) && p.deals.iter().any(|d| d.item_id == bargain && !d.de));
+    // The catalogue says both trade freely.
+    let free = |id| ItemInfo { binding: Some(Binding::None), max_stack: Some(20), ..ItemInfo::named(id, "") };
+    e.db().upsert_items(&[free(good), free(bargain)], NOW).unwrap();
+    // In game, the client says both bind when picked up, the good stacks to 5.
+    let save = addon_save(&format!("items = {{ [{good}] = {{ v = 71309, b = 1, st = 5, t = {NOW} }}, [{bargain}] = {{ v = 71309, b = 1, st = 20, t = {NOW} }} }},"));
+    e.import_saved_variables(&save, NOW).unwrap();
+    let t = e.trading(&m, None, NOW).unwrap();
+    assert!(!t.merchant_resales.iter().any(|r| r.item_id == good), "never resold");
+    assert!(!t.flips.iter().any(|f| f.item_id == bargain), "never a bargain");
+    assert!(!planned(&e, &m, "resale", good) && !planned(&e, &m, "flip", bargain), "nor in today's plan");
+    let p = e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap();
+    assert!(!p.resales.iter().any(|r| r.item_id == good) && !p.deals.iter().any(|d| d.item_id == bargain), "nor in the addon's lists");
+    // A catalogue writes them again as free to trade: the game's word stays.
+    e.db().upsert_items(&[free(good), free(bargain)], NOW).unwrap();
+    assert!(e.trading(&m, None, NOW).unwrap().merchant_resales.iter().all(|r| r.item_id != good));
+    let info = e.db().item(good).unwrap().unwrap();
+    assert_eq!((info.binding, info.max_stack), (Some(Binding::OnPickup), Some(5)), "the client's stack size, one trip of {} units", capital_core::merchant::trip_units(info.max_stack));
+    // A later client says the good no longer binds: resold again.
+    let later = addon_save(&format!("items = {{ [{good}] = {{ v = 72000, b = 0, st = 5, t = {NOW} }} }},"));
+    e.import_saved_variables(&later, NOW).unwrap();
+    assert!(e.trading(&m, None, NOW).unwrap().merchant_resales.iter().any(|r| r.item_id == good), "a later client corrects it");
+}
+
 /// The demo's batch of Draught of Clarity made a recipe on a cooldown of
 /// `secs` (as a cooldown read from the table would be), for a character
 /// with 4g: one craft of it is no crumb for such a purse.

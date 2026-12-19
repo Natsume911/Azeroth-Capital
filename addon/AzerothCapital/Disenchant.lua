@@ -134,42 +134,74 @@ local NOT_GEAR = { [""] = true, INVTYPE_BODY = true, INVTYPE_TABARD = true, INVT
 -- disenchanted: its tooltip says so («Impossibile disincantare»). Known
 -- ones (the engine's NEVER_DISENCHANT, the same list): the Greater Magic
 -- Wand, an enchanter's own wand. The rest is learned from the client's own
--- tooltip data (D.Never, D.Checked), kept in db.noDisenchant.
+-- tooltip data (D.Never, D.Checked), kept in db.noDisenchant with the
+-- client build that said it (`true` in a save before builds were kept);
+-- the app reads them too, over its own list. A later client is asked
+-- again: when its tooltip says the piece can be disenchanted, the entry
+-- becomes `false` (the app lets it go too).
 D.NEVER = { [11288] = true }
 local NEVER_KEPT = 500
+
+local function kept(itemID)
+	local list = ns.db and ns.db.noDisenchant
+	if type(list) ~= "table" then return nil end
+	return list[itemID]
+end
 
 function D.Never(itemID)
 	itemID = tonumber(itemID)
 	if not itemID then return false end
 	if D.NEVER[itemID] then return true end
-	local kept = ns.db and ns.db.noDisenchant
-	return type(kept) == "table" and kept[itemID] == true or false
+	local v = kept(itemID)
+	return v == true or type(v) == "string"
 end
 
-function D.Learn(itemID)
+-- Keeps the game's word that an item cannot be disenchanted, with the
+-- client build that said it; `can`: a later client's tooltip says it can
+-- be, and the entry kept becomes false (nothing is added for it).
+function D.Learn(itemID, can)
 	itemID = tonumber(itemID)
 	if not (itemID and ns.db) or D.NEVER[itemID] then return end
 	if type(ns.db.noDisenchant) ~= "table" then ns.db.noDisenchant = {} end
-	local kept = ns.db.noDisenchant
-	if kept[itemID] then return end
-	local n = 0
-	for _ in pairs(kept) do n = n + 1 end
-	if n < NEVER_KEPT then kept[itemID] = true end
+	local list = ns.db.noDisenchant
+	local value = false
+	if not can then value = (ns.ClientBuild and ns.ClientBuild()) or true end
+	if list[itemID] == value or (can and list[itemID] == nil) then return end
+	if list[itemID] == nil then
+		local n = 0
+		for _ in pairs(list) do n = n + 1 end
+		if n >= NEVER_KEPT then return end
+	end
+	list[itemID] = value
 	if ns.Touch then ns.Touch() end
 end
 
 -- Whether the game says an item cannot be disenchanted, from its tooltip
--- data (C_TooltipInfo; asked of the few items a scan would offer, each
--- time: a yes is kept for good).
+-- data (C_TooltipInfo; asked of the few items a scan or the app's lists
+-- would offer). A yes is kept with the client build; under another build
+-- the client is asked again, and its word that the piece can be
+-- disenchanted (D.Said) lets it go.
 function D.Checked(itemID)
-	if D.Never(itemID) then return true end
-	local flagged = false
+	itemID = tonumber(itemID)
+	if not itemID then return false end
+	if D.NEVER[itemID] then return true end
+	local never = D.Never(itemID)
+	local client = ns.ClientBuild and ns.ClientBuild()
+	if never and (not client or kept(itemID) == client) then return true end
+	local said
 	if C_TooltipInfo and type(C_TooltipInfo.GetItemByID) == "function" then
 		local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
-		flagged = ok and D.Flagged(data) or false
+		if ok then said = D.Said(data) end
 	end
-	if flagged then D.Learn(itemID) end
-	return flagged
+	if said == "never" then
+		D.Learn(itemID)
+		return true
+	end
+	if said == "can" and never then
+		D.Learn(itemID, true)
+		return false
+	end
+	return never
 end
 
 -- An item that can be disenchanted, from what the client says of it:
@@ -191,15 +223,29 @@ function D.Facts(itemID, link)
 	return { quality = quality, gear = gear, level = tonumber(level), yields = r[4], skill = D.Skill(level), band = quality .. ":" .. (r[2] or "any") .. ":" .. tostring(r[3] or "top") }
 end
 
--- The game's word that an item cannot be disenchanted, when the client
--- writes it in the item's tooltip data (not every client does).
-function D.Flagged(data)
-	local word = ITEM_DISENCHANT_NOT_DISENCHANTABLE
-	if type(word) ~= "string" or type(data) ~= "table" or type(data.lines) ~= "table" then return false end
+-- What the game's tooltip data says of disenchanting an item, when the
+-- client writes it (not every client does): "never" (*Cannot be
+-- disenchanted*, ITEM_DISENCHANT_NOT_DISENCHANTABLE), "can"
+-- (*Disenchantable*, ITEM_DISENCHANT_ANY_SKILL, or the skill it needs,
+-- ITEM_DISENCHANT_MIN_SKILL), nil when it says nothing of it.
+function D.Said(data)
+	if type(data) ~= "table" or type(data.lines) ~= "table" then return nil end
+	local never, any = ITEM_DISENCHANT_NOT_DISENCHANTABLE, ITEM_DISENCHANT_ANY_SKILL
+	local min = type(ITEM_DISENCHANT_MIN_SKILL) == "string" and ITEM_DISENCHANT_MIN_SKILL:match("^([^%%]+)%%") or nil
+	local said
 	for _, line in ipairs(data.lines) do
-		if type(line) == "table" and line.leftText == word then return true end
+		local text = type(line) == "table" and line.leftText
+		if type(text) == "string" then
+			if type(never) == "string" and text == never then return "never" end
+			if (type(any) == "string" and text == any) or (min and #min > 3 and text:sub(1, #min) == min) then said = "can" end
+		end
 	end
-	return false
+	return said
+end
+
+-- The game's word that an item cannot be disenchanted.
+function D.Flagged(data)
+	return D.Said(data) == "never"
 end
 
 -- ---------------------------------------------------------- the valuation
@@ -362,11 +408,14 @@ end
 -- gets no advice; a bound one cannot go to the auction house.
 function D.Advice(itemID, link, data, state)
 	if state == "equipped" then return nil end
-	-- The tooltip says it cannot be: learned, never offered again.
-	if itemID and D.Flagged(data) then
+	-- The tooltip says it cannot be: learned, never offered again (and a
+	-- later client's word that it can be lets it go).
+	local said = itemID and D.Said(data)
+	if said == "never" then
 		D.Learn(itemID)
 		return nil
 	end
+	if said == "can" then D.Learn(itemID, true) end
 	local facts = itemID and D.Facts(itemID, link)
 	if not facts then return nil end
 	local G = ns.Guard

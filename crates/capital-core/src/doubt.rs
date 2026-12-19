@@ -6,7 +6,7 @@
 //! never the next move. The same signs check the advice of every house on
 //! the published market data (`capital market-data audit`).
 
-use crate::disenchant::NEVER_DISENCHANT;
+use crate::disenchant::{never_disenchanted, NEVER_DISENCHANT};
 use crate::merchant::trip_units;
 use crate::money::Copper;
 use crate::pricing::PriceBook;
@@ -27,7 +27,8 @@ pub const CHURN: &str = "churn";
 pub const RETURN: &str = "return";
 /// Under 1s a unit over more than 200 units.
 pub const CRUMBS: &str = "crumbs";
-/// Gear the game never lets be disenchanted, bought to disenchant.
+/// Gear the game never lets be disenchanted, bought to disenchant (the
+/// engine's list, or the game client's own word read by the addon).
 pub const NEVER: &str = "never";
 
 /// The signs of one line: its kind (`disenchant` for gear bought to
@@ -61,7 +62,7 @@ pub fn signs(book: &PriceBook, kind: &str, item: ItemId, quantity: u64, cost: Co
     if quantity > 200 && profit < 100 * quantity as Copper {
         out.push(CRUMBS);
     }
-    if kind == "disenchant" && NEVER_DISENCHANT.contains(&item) {
+    if kind == "disenchant" && info.map_or_else(|| NEVER_DISENCHANT.contains(&item), never_disenchanted) {
         out.push(NEVER);
     }
     out
@@ -105,6 +106,14 @@ mod tests {
         assert_eq!(signs(&book(10.0, 50, 2_500, 1_000, false), "flip", 1, 1, 100, 50), vec![SPIKE]);
         assert_eq!(signs(&book(1_000.0, 50, 1_000, 1_000, false), "flip", 1, 1, 100, 500), vec![CHURN, RETURN]);
         assert_eq!(signs(&book(10.0, 50, 1_000, 1_000, false), "disenchant", 11288, 1, 100, 50), vec![NEVER]);
+        // The game client's word, read by the addon: its tooltip says the
+        // item cannot be disenchanted.
+        let plain = book(10.0, 50, 1_000, 1_000, false);
+        let mut info = plain.item(1).unwrap().clone();
+        info.disenchantable = Some(false);
+        let snap = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 0, quotes: plain.quotes().cloned().collect() };
+        let said = PriceBook::new(&snap, &[info], FeeSchedule::FACTION);
+        assert_eq!(signs(&said, "disenchant", 1, 1, 100, 50), vec![NEVER], "the game client's word, read by the addon");
         assert!(signs(&book(10.0, 50, 1_000, 1_000, false), "sell", 1, 5, 0, 900).is_empty(), "no gold tied up: no return to judge");
     }
 }

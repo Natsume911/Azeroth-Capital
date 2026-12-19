@@ -541,6 +541,9 @@ AzerothCapitalDB = {
 			["text"] = "Istruttore di Cooking letto: 2 righe. Il percorso verso 300 ne tiene già conto.",
 		},
 	},
+	["noDisenchant"] = {
+		[990601] = "1.60.1.71309",
+	},
 	["noNames"] = true,
 	["places"] = {
 		["mail:1429:41:65"] = {

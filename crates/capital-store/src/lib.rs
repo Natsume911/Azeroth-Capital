@@ -15,7 +15,7 @@ use std::path::Path;
 
 use capital_core::auctions::{MarketSnapshot, PriceLevel, PriceQuote, SourceKind};
 use capital_core::character::Character;
-use capital_core::item::{Binding, ItemInfo, Quality};
+use capital_core::item::{Binding, GameFacts, ItemInfo, Quality};
 use capital_core::ledger::{EntryKind, LedgerEntry};
 use capital_core::market::MarketKey;
 use capital_core::recipe::{Reagent, Recipe};
@@ -278,17 +278,34 @@ impl Store {
         Ok(items.len())
     }
 
+    /// An item as the app knows it: the catalogues' record with the game
+    /// client's own word put over it ([`Store::game_facts`]).
     pub fn item(&self, id: ItemId) -> Result<Option<ItemInfo>> {
-        Ok(self
+        let item = self
             .conn
             .query_row(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE id = ?1"), [id], item_from_row)
-            .optional()?)
+            .optional()?;
+        let Some(mut item) = item else { return Ok(None) };
+        if let Some(facts) = self.game_facts_of(&[id])?.get(&id) {
+            item.apply_game(facts);
+        }
+        Ok(Some(item))
     }
 
+    /// Every item, as [`Store::item`] gives each.
     pub fn items(&self) -> Result<Vec<ItemInfo>> {
         let mut stmt = self.conn.prepare_cached(&format!("SELECT {ITEM_COLUMNS} FROM items ORDER BY id"))?;
         let rows = stmt.query_map([], item_from_row)?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let mut items: Vec<ItemInfo> = rows.collect::<std::result::Result<_, _>>()?;
+        let facts = self.game_facts()?;
+        if !facts.is_empty() {
+            for item in &mut items {
+                if let Some(f) = facts.get(&item.id) {
+                    item.apply_game(f);
+                }
+            }
+        }
+        Ok(items)
     }
 
     /// Case-insensitive search by name, or exact id when `query` is numeric.
@@ -302,7 +319,73 @@ impl Store {
             "SELECT {ITEM_COLUMNS} FROM items WHERE name LIKE ?1 ESCAPE '\\' COLLATE NOCASE ORDER BY length(name), name LIMIT ?2"
         ))?;
         let rows = stmt.query_map(params![pattern, limit], item_from_row)?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let mut items: Vec<ItemInfo> = rows.collect::<std::result::Result<_, _>>()?;
+        let ids: Vec<ItemId> = items.iter().map(|i| i.id).collect();
+        let facts = self.game_facts_of(&ids)?;
+        for item in &mut items {
+            if let Some(f) = facts.get(&item.id) {
+                item.apply_game(f);
+            }
+        }
+        Ok(items)
+    }
+
+    // -------------------------------------------------------------- game facts
+
+    /// Keeps what the game client said of items (the addon read it in
+    /// game): each fact replaces the one kept unless both builds are known
+    /// and it was read under an older one. Returns the facts given.
+    pub fn put_game_facts(&mut self, facts: &[GameFacts], now: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT INTO game_fact(item_id, fact, value, build, seen_at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(item_id, fact) DO UPDATE SET value = excluded.value, build = excluded.build, seen_at = excluded.seen_at
+                 WHERE game_fact.build IS NULL OR excluded.build IS NULL OR excluded.build >= game_fact.build",
+            )?;
+            for f in facts.iter().filter(|f| f.item_id > 0 && !f.is_empty()) {
+                let said = [
+                    ("binding", f.binding.map(binding_index)),
+                    ("stack", f.max_stack.filter(|s| *s > 0).map(i64::from)),
+                    ("disenchant", f.disenchantable.map(i64::from)),
+                ];
+                for (fact, value) in said {
+                    if let Some(value) = value {
+                        put.execute(params![f.item_id, fact, value, f.build, now])?;
+                    }
+                }
+                n += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// What the game client said of each item, by item.
+    pub fn game_facts(&self) -> Result<HashMap<ItemId, GameFacts>> {
+        let mut stmt = self.conn.prepare_cached("SELECT item_id, fact, value, build FROM game_fact")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<u32>>(3)?)))?;
+        let mut out: HashMap<ItemId, GameFacts> = HashMap::new();
+        for row in rows {
+            let (id, fact, value, build) = row?;
+            game_fact_into(out.entry(id).or_insert_with(|| GameFacts { item_id: id, ..Default::default() }), &fact, value, build);
+        }
+        Ok(out)
+    }
+
+    /// [`Store::game_facts`] of the items `ids` only.
+    fn game_facts_of(&self, ids: &[ItemId]) -> Result<HashMap<ItemId, GameFacts>> {
+        let mut stmt = self.conn.prepare_cached("SELECT fact, value, build FROM game_fact WHERE item_id = ?1")?;
+        let mut out: HashMap<ItemId, GameFacts> = HashMap::new();
+        for &id in ids {
+            let rows = stmt.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u32>>(2)?)))?;
+            for row in rows {
+                let (fact, value, build) = row?;
+                game_fact_into(out.entry(id).or_insert_with(|| GameFacts { item_id: id, ..Default::default() }), &fact, value, build);
+            }
+        }
+        Ok(out)
     }
 
     pub fn item_count(&self) -> Result<i64> {
@@ -3288,7 +3371,31 @@ fn item_from_row(r: &Row<'_>) -> rusqlite::Result<ItemInfo> {
         class_name: r.get(11)?,
         subclass_name: r.get(12)?,
         equip_slot: r.get(13)?,
+        disenchantable: None,
     })
+}
+
+/// One row of `game_fact` into the item's facts (the newest build of its
+/// facts is theirs).
+fn game_fact_into(f: &mut GameFacts, fact: &str, value: i64, build: Option<u32>) {
+    match fact {
+        "binding" => f.binding = Binding::from_client(value),
+        "stack" => f.max_stack = u32::try_from(value).ok().filter(|s| *s > 0),
+        "disenchant" => f.disenchantable = Some(value != 0),
+        _ => return,
+    }
+    f.build = f.build.max(build);
+}
+
+/// The client's bindType of a binding (`Binding::from_client`'s inverse).
+fn binding_index(b: Binding) -> i64 {
+    match b {
+        Binding::None => 0,
+        Binding::OnPickup => 1,
+        Binding::OnEquip => 2,
+        Binding::OnUse => 3,
+        Binding::Quest => 4,
+    }
 }
 
 fn binding_str(b: Binding) -> &'static str {

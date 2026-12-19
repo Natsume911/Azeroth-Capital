@@ -208,6 +208,13 @@ pub struct ItemInfo {
     /// Where it is worn, as the client names it (`INVTYPE_HEAD`, …).
     #[serde(default)]
     pub equip_slot: Option<String>,
+    /// Whether the game lets it be disenchanted, when the game client said
+    /// so ([`GameFacts`]): `Some(false)` its tooltip says *Cannot be
+    /// disenchanted*, `Some(true)` a later client's says it can be. `None`
+    /// when the client said nothing: the engine's own rules decide
+    /// ([`crate::disenchant::gear_of`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disenchantable: Option<bool>,
 }
 
 /// Longest name kept from a feed.
@@ -236,6 +243,7 @@ impl ItemInfo {
             class_name: None,
             subclass_name: None,
             equip_slot: None,
+            disenchantable: None,
         }
     }
 
@@ -248,8 +256,22 @@ impl ItemInfo {
         macro_rules! fill {
             ($($f:ident),*) => { $( if other.$f.is_some() { self.$f = other.$f.clone(); } )* };
         }
-        fill!(quality, icon, vendor_sell, vendor_buy, max_stack, binding, item_level, required_level, class_name, subclass_name, equip_slot);
+        fill!(quality, icon, vendor_sell, vendor_buy, max_stack, binding, item_level, required_level, class_name, subclass_name, equip_slot, disenchantable);
         self.sold_by_vendor |= other.sold_by_vendor;
+    }
+
+    /// What the game client said of the item put over what the catalogues
+    /// say: where the two differ, the game's word wins.
+    pub fn apply_game(&mut self, facts: &GameFacts) {
+        if facts.binding.is_some() {
+            self.binding = facts.binding;
+        }
+        if let Some(stack) = facts.max_stack.filter(|s| *s > 0) {
+            self.max_stack = Some(stack);
+        }
+        if facts.disenchantable.is_some() {
+            self.disenchantable = facts.disenchantable;
+        }
     }
 
     /// The cheapest way to obtain one unit from an NPC, if any.
@@ -262,9 +284,76 @@ impl ItemInfo {
     }
 }
 
+/// What the game client itself says of an item, as the addon read it in
+/// game (`AzerothCapitalDB.items`, `noDisenchant`): how it binds, how many
+/// make a stack, whether it can be disenchanted. The catalogues (the item
+/// API, the community's data) describe the game from outside; the client
+/// is the game. Its word wins over theirs where they differ
+/// ([`ItemInfo::apply_game`]), and the word of a later client wins over an
+/// earlier one's (`build`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameFacts {
+    pub item_id: ItemId,
+    /// The client's build number it was read under (`71309` of
+    /// `1.60.1.71309`), when known ([`build_number`]).
+    #[serde(default)]
+    pub build: Option<u32>,
+    #[serde(default)]
+    pub binding: Option<Binding>,
+    #[serde(default)]
+    pub max_stack: Option<u32>,
+    /// `Some(false)`: the client's tooltip says *Cannot be disenchanted*;
+    /// `Some(true)`: a later client's says it can be.
+    #[serde(default)]
+    pub disenchantable: Option<bool>,
+}
+
+impl GameFacts {
+    /// Whether the client said anything at all.
+    pub fn is_empty(&self) -> bool {
+        self.binding.is_none() && self.max_stack.is_none() && self.disenchantable.is_none()
+    }
+}
+
+/// The build number of a client build as the addon writes it: the last
+/// part of `1.60.1.71309` (the client's version and build), or the number
+/// alone (`71309`). `None` for a version without its build (`1.60.1`).
+pub fn build_number(build: &str) -> Option<u32> {
+    let parts: Vec<&str> = build.trim().split('.').collect();
+    let last = match parts.len() {
+        1 => parts[0],
+        n if n >= 4 => parts[n - 1],
+        _ => return None,
+    };
+    last.trim().parse::<u32>().ok().filter(|n| *n > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_games_word_wins_over_the_catalogue() {
+        let mut wand = ItemInfo::named(990_201, "Demo Wand");
+        wand.binding = Some(Binding::OnEquip);
+        wand.max_stack = Some(20);
+        let said = GameFacts { item_id: 990_201, build: Some(71_309), binding: Some(Binding::OnPickup), max_stack: Some(1), disenchantable: Some(false) };
+        wand.apply_game(&said);
+        assert_eq!((wand.binding, wand.max_stack, wand.disenchantable), (Some(Binding::OnPickup), Some(1), Some(false)));
+        // Nothing said: the catalogue's word stays.
+        let mut cap = ItemInfo::named(990_202, "Demo Cap");
+        cap.binding = Some(Binding::OnEquip);
+        cap.apply_game(&GameFacts { item_id: 990_202, max_stack: Some(0), ..Default::default() });
+        assert_eq!((cap.binding, cap.max_stack, cap.disenchantable), (Some(Binding::OnEquip), None, None));
+        assert!(GameFacts { item_id: 1, build: Some(1), ..Default::default() }.is_empty());
+    }
+
+    #[test]
+    fn a_builds_number() {
+        assert_eq!(build_number("1.60.1.71309"), Some(71_309));
+        assert_eq!(build_number("71309"), Some(71_309));
+        assert_eq!((build_number("1.60.1"), build_number(""), build_number("x"), build_number("0")), (None, None, None, None));
+    }
 
     #[test]
     fn merge_keeps_known_fields() {

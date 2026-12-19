@@ -323,6 +323,12 @@ impl Engine {
         if !items.is_empty() {
             report.items = db.upsert_items(&items, now)? as u32;
         }
+        // What the game client itself said of items (how they bind, their
+        // stack, that one cannot be disenchanted): kept apart, over the
+        // catalogues' word, whatever a catalogue writes later.
+        if !export.game_facts.is_empty() {
+            db.put_game_facts(&export.game_facts, now)?;
+        }
         if !export.merchant_offers.is_empty() {
             report.merchant_offers = db.upsert_merchant_offers(&export.merchant_offers)? as u32;
         }

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use capital_core::character::{
     Character, CurrencyAmount, Holding, Location, ProfessionSkill, ReputationStanding,
 };
-use capital_core::item::{class_names, Binding, ItemInfo, Quality};
+use capital_core::item::{build_number, class_names, Binding, GameFacts, ItemInfo, Quality};
 use capital_core::ledger::{invoice_id, invoice_id_from_key, EntryKind, LedgerEntry};
 use capital_core::merchant::{MerchantOffer, SeenOffer};
 use capital_core::market::{ruleset, Region};
@@ -105,6 +105,11 @@ pub struct AddonExport {
     /// Item facts from the client (vendor sell price, required level,
     /// class, binding). Names are left empty: they come from the catalogue.
     pub items: Vec<ItemInfo>,
+    /// What the game client itself said of items, each with the client
+    /// build it was read under: how they bind and how many make a stack
+    /// (`items`), that one cannot be disenchanted (`noDisenchant`). The
+    /// app puts them over its catalogues' word.
+    pub game_facts: Vec<GameFacts>,
     /// Merchant inventories the player opened: each offer with the client
     /// build it was seen under and the character who saw it (the other
     /// characters' own prices at that merchant too).
@@ -874,7 +879,28 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             info.binding = int(t, "b").and_then(Binding::from_client);
             info.item_level = int(t, "l").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0 && *v < 10_000);
             info.equip_slot = string(t, "e").filter(|e| valid_slot(e));
+            // How it binds and its stack, the client's word under build `v`.
+            let said = GameFacts { item_id: id, build: int(t, "v").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0), binding: info.binding, max_stack: info.max_stack.filter(|s| *s <= 10_000), disenchantable: None };
+            if !said.is_empty() {
+                out.game_facts.push(said);
+            }
             out.items.push(info);
+        }
+    }
+    // noDisenchant = { [item] = "1.60.1.71309" (the client build whose
+    // tooltip said it cannot be disenchanted; true in a save before builds
+    // were kept) | false (a later client's tooltip says it can be) }.
+    if let Some(never) = db.get("noDisenchant").and_then(LuaValue::as_table) {
+        for (key, value) in never.entries.iter().take(1_000) {
+            let crate::lua::LuaKey::Int(id) = key else { continue };
+            let Some(item_id) = u32::try_from(*id).ok().filter(|i| *i > 0) else { continue };
+            let (disenchantable, build) = match value {
+                LuaValue::String(b) => (false, build_number(b)),
+                LuaValue::Bool(true) => (false, None),
+                LuaValue::Bool(false) => (true, None),
+                _ => continue,
+            };
+            out.game_facts.push(GameFacts { item_id, build, disenchantable: Some(disenchantable), ..Default::default() });
         }
     }
     // { [item] = "INVTYPE_…" }: the slot of the items the app prices.
@@ -2245,6 +2271,13 @@ mod tests {
         let goggles = e.items.iter().find(|i| i.id == 4368).unwrap();
         assert_eq!((goggles.required_level, goggles.subclass_name.as_deref(), goggles.binding), (Some(23), Some("Leather"), Some(Binding::OnEquip)));
         assert_eq!(e.items.iter().find(|i| i.id == 6948).unwrap().binding, Some(Binding::OnPickup));
+        // What the game said of items, with the client build: how they bind
+        // and stack (`items`), a piece its tooltip says cannot be
+        // disenchanted (`noDisenchant`).
+        let said = |id: u32| e.game_facts.iter().find(|f| f.item_id == id && (f.binding.is_some() || f.disenchantable.is_some())).cloned();
+        assert_eq!(said(6948).map(|f| (f.binding, f.build)), Some((Some(Binding::OnPickup), Some(71_309))));
+        assert_eq!(said(2447).map(|f| (f.binding, f.max_stack)), Some((Some(Binding::None), Some(20))));
+        assert_eq!(said(990_601).map(|f| (f.disenchantable, f.build)), Some((Some(false), Some(71_309))));
         // A profession trainer's window: the skill and price of each line.
         assert_eq!(e.trainer_lines.len(), 2, "{:?}", e.trainer_lines);
         let sausage = e.trainer_lines.iter().find(|l| l.name == "Spider Sausage").unwrap();
@@ -2658,5 +2691,35 @@ mod own_observation_tests {
         assert_eq!(days, vec![(20_426, 150, 140, 30), (20_427, 155, 150, 28)]);
         assert!(e.history.iter().all(|h| h.market == "eu/normal/alliance" && h.item_id == 2447));
         assert!(e.warnings.is_empty(), "{:?}", e.warnings);
+    }
+
+    /// What the game client said of items, as the addon keeps it (Merchant.lua
+    /// `ns.NoteItem`, Disenchant.lua `D.Learn`), each with its build.
+    #[test]
+    fn the_games_facts_are_read_with_their_build() {
+        let e = decode_file(
+            r#"AzerothCapitalDB = { schema = 2,
+              items = { [990201] = { s = 500, v = 71309, b = 1, st = 1, t = 1765000000 },
+                        [990202] = { s = 20, b = 0, st = 20 },
+                        [990203] = { s = 7 } },
+              noDisenchant = { [990301] = "1.60.1.71309", [990302] = true, [990303] = false, [990304] = 7, ["x"] = "1.60.1.71309", [-2] = true },
+            }"#,
+        )
+        .unwrap();
+        let mut facts = e.game_facts.clone();
+        facts.sort_by_key(|f| f.item_id);
+        let said = |item_id, build, binding, max_stack, disenchantable| GameFacts { item_id, build, binding, max_stack, disenchantable };
+        assert_eq!(
+            facts,
+            vec![
+                said(990_201, Some(71_309), Some(Binding::OnPickup), Some(1), None),
+                said(990_202, None, Some(Binding::None), Some(20), None),
+                said(990_301, Some(71_309), None, None, Some(false)),
+                said(990_302, None, None, None, Some(false)),
+                said(990_303, None, None, None, Some(true)),
+            ],
+            "an item the client said nothing of, a value or a key that is none: skipped"
+        );
+        assert_eq!(e.items.len(), 3, "the items' other facts are read as before");
     }
 }

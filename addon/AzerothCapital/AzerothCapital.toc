@@ -52,6 +52,7 @@ Rivals.lua
 NativeCraft.lua
 Disenchant.lua
 Resale.lua
+Facts.lua
 World.lua
 Sessions.lua
 Services.lua

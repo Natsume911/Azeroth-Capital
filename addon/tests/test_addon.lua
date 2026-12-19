@@ -630,6 +630,19 @@ do
 	check(raid and #raid == 1 and raid[1].u[13444] == 2 and raid[1].r[409] == "Molten Core", "a raid night: two potions used, the traded one not")
 end
 
+-- What the game says of a piece of gear, for the app: its tooltip data
+-- says it cannot be disenchanted, kept with the client build.
+do
+	local WAND = 990601
+	mock.itemInfo[WAND] = { "Demo Recluse's Wand", 2, 20, 15, 1, 500, 2, 19, 2, "INVTYPE_RANGEDRIGHT" }
+	mock.cachedItems[WAND] = true
+	ITEM_DISENCHANT_NOT_DISENCHANTABLE = "Cannot be disenchanted"
+	local tooltipInfo = C_TooltipInfo
+	C_TooltipInfo = { GetItemByID = function(id) return { lines = { { leftText = "Demo Recluse's Wand" }, id == WAND and { leftText = "Cannot be disenchanted" } or nil } } end }
+	check(ns.Disenchant.Checked(WAND) and AzerothCapitalDB.noDisenchant[WAND] == "1.60.1.71309", "the game's word, with the client build it was read under")
+	C_TooltipInfo, ITEM_DISENCHANT_NOT_DISENCHANTABLE = tooltipInfo, nil
+end
+
 -- SavedVariables output for the cross-language contract test.
 os.execute("mkdir -p out")
 local f = assert(io.open("out/AzerothCapital.lua", "w"))

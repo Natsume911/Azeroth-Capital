@@ -854,7 +854,12 @@ impl Engine {
             max_share: deal_share(&settings),
             ..Default::default()
         };
+        // What can never be listed (bound when picked up, a quest item:
+        // the game client's word over the catalogues') is no bargain, nor
+        // a resale, nor a reward to sell.
+        let tradeable = |id: ItemId| book.item(id).and_then(|i| i.binding).map(|b| b.tradeable()).unwrap_or(true);
         let mut flips = find_flips(&book, &refs, &params);
+        flips.retain(|f| tradeable(f.item_id));
         flips.truncate(200);
         // Each bargain's range, from the house's price bands.
         drop(db);
@@ -870,7 +875,6 @@ impl Engine {
         let vendor_flips = capital_core::merchant::vendor_flips(&book, |id| book.item(id).and_then(|i| i.vendor_sell), 100);
         // Merchant's Favor rewards of this side's quartermasters.
         let house = market.house.as_str();
-        let tradeable = |id: ItemId| book.item(id).and_then(|i| i.binding).map(|b| b.tradeable()).unwrap_or(true);
         let offers: Vec<_> = all_offers
             .iter()
             .filter(|o| market.house == capital_core::market::House::Neutral || o.faction.as_deref().map(|f| f == house).unwrap_or(true))

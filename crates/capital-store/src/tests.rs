@@ -52,6 +52,42 @@ fn items_merge_and_search() {
     assert_eq!(s.item_count().unwrap(), 2);
 }
 
+/// What the game client said of an item (the addon read it) is put over
+/// the catalogues' record, and stays over it when a catalogue writes the
+/// item again; a later client's word replaces an earlier one's, never the
+/// reverse.
+#[test]
+fn the_games_word_wins_over_the_catalogues() {
+    let mut s = Store::open_in_memory().unwrap();
+    let mut wand = ItemInfo::named(990_201, "Demo Wand");
+    wand.binding = Some(Binding::OnEquip);
+    wand.max_stack = Some(20);
+    s.upsert_items(&[wand.clone(), ItemInfo::named(990_202, "Demo Cap")], 1).unwrap();
+    let said = GameFacts { item_id: 990_201, build: Some(71_309), binding: Some(Binding::OnPickup), max_stack: Some(1), disenchantable: Some(false) };
+    assert_eq!(s.put_game_facts(&[said.clone(), GameFacts { item_id: 990_203, ..Default::default() }], 2).unwrap(), 1, "nothing said, nothing kept");
+    // A catalogue writes the wand again, with its own word.
+    s.upsert_items(&[wand], 3).unwrap();
+    let got = s.item(990_201).unwrap().unwrap();
+    assert_eq!((got.binding, got.max_stack, got.disenchantable), (Some(Binding::OnPickup), Some(1), Some(false)));
+    let all = s.items().unwrap();
+    assert_eq!(all.iter().find(|i| i.id == 990_201), Some(&got));
+    assert_eq!(all.iter().find(|i| i.id == 990_202).unwrap().binding, None, "an item the game said nothing of");
+    assert_eq!(s.search_items("Wand", 5).unwrap(), vec![got.clone()]);
+    assert_eq!(s.game_facts().unwrap().get(&990_201), Some(&said));
+    // An earlier client's word does not replace it; a later one's does.
+    let earlier = GameFacts { item_id: 990_201, build: Some(71_000), binding: Some(Binding::OnEquip), ..Default::default() };
+    s.put_game_facts(&[earlier], 4).unwrap();
+    assert_eq!(s.item(990_201).unwrap().unwrap().binding, Some(Binding::OnPickup));
+    let later = GameFacts { item_id: 990_201, build: Some(72_000), binding: Some(Binding::OnEquip), disenchantable: Some(true), ..Default::default() };
+    s.put_game_facts(&[later], 5).unwrap();
+    let got = s.item(990_201).unwrap().unwrap();
+    assert_eq!((got.binding, got.max_stack, got.disenchantable), (Some(Binding::OnEquip), Some(1), Some(true)));
+    // A fact whose build is not known replaces one, and is replaced.
+    s.put_game_facts(&[GameFacts { item_id: 990_201, disenchantable: Some(false), ..Default::default() }], 6).unwrap();
+    assert_eq!(s.item(990_201).unwrap().unwrap().disenchantable, Some(false));
+    assert_eq!(s.game_facts().unwrap()[&990_201].build, Some(72_000), "the newest build of its facts");
+}
+
 #[test]
 fn recipes_round_trip() {
     let mut s = Store::open_in_memory().unwrap();
