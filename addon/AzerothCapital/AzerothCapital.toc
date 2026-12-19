@@ -23,6 +23,7 @@ Locales\fr.lua
 Core.lua
 News.lua
 Windows.lua
+Theme.lua
 Capture.lua
 Character.lua
 Merchant.lua
