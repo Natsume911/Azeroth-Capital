@@ -509,9 +509,50 @@ final class AppModel: ObservableObject {
         do {
             return try await client.run(work)
         } catch {
-            errorMessage = readableError(error)
+            let text = readableError(error)
+            errorMessage = text
+            // Kept in the engine's error log, for the diagnostics file.
+            _ = try? await client.run { try $0.logError(message: text) }
             return nil
         }
+    }
+
+    // ------------------------------------------------ diagnostics, backups
+
+    /// The diagnostics file: the engine writes it without the secrets this
+    /// Mac's Keychain holds (they are passed to be taken out, never
+    /// written) and without names; saved where the user chooses, and the
+    /// status says where it went.
+    func exportDiagnostics() async {
+        var secrets = ChannelStore.load()
+        if let c = CredentialStore.load() {
+            secrets.append(c.clientId)
+            secrets.append(c.clientSecret)
+        }
+        let context = DiagnosticsContextInfo(
+            appVersion: AppInfo.version,
+            appBuild: AppInfo.commit.map { "\(AppInfo.build) · \($0)" } ?? AppInfo.build,
+            platform: AppInfo.platformLine,
+            addonState: addonStatus,
+            lastGameSync: lastGameSync.map { Int64($0.timeIntervalSince1970) },
+            secrets: secrets
+        )
+        guard let text = await call({ try $0.diagnosticsReport(context: context) }) else { return }
+        let day = Date().formatted(.iso8601.year().month().day().dateSeparator(.omitted))
+        guard let url = GameFolder.saveText(text, suggestedName: "AzerothCapital-diagnostics-\(day).txt", type: .plainText) else { return }
+        status = L("Diagnostica salvata in \(url.path)", "Diagnostics saved to \(url.path)")
+    }
+
+    /// Puts a copy of the data back (Settings › Data, after a question):
+    /// the engine copies the data as it is first, writes the copy into the
+    /// database and opens it again; the app reloads everything from it.
+    func restoreBackup(_ name: String) async {
+        guard !demoMode else { return }
+        guard await call({ try $0.restoreBackup(name: name) }) != nil else { return }
+        await loadSettings()
+        await reload()
+        status = L("Dati ripristinati dalla copia scelta; quelli di prima sono in una copia a parte.",
+                   "Data restored from the copy chosen; the data from before is in a copy of its own.")
     }
 
     /// As `call`, without an alert: for pages that load in the background

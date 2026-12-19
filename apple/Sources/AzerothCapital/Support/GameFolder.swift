@@ -62,16 +62,23 @@ enum GameFolder {
     /// Saves text the user chose to export (sandbox: through a save panel).
     @MainActor
     static func saveText(_ text: String, suggestedName: String) -> Bool {
+        saveText(text, suggestedName: suggestedName, type: .commaSeparatedText) != nil
+    }
+
+    /// The same for any kind of text; where it went (nil: cancelled or not
+    /// written).
+    @MainActor
+    static func saveText(_ text: String, suggestedName: String, type: UTType) -> URL? {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedName
-        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.allowedContentTypes = [type]
         panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
         do {
             try Data(text.utf8).write(to: url, options: .atomic)
-            return true
+            return url
         } catch {
-            return false
+            return nil
         }
     }
 

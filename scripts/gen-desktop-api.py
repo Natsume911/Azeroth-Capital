@@ -48,6 +48,10 @@ HIDDEN = {
     "save_settings",
     "check_update",
     "download_update",
+    # The diagnostics take the secrets the app holds; a restore reloads
+    # the app's state.
+    "diagnostics_report",
+    "restore_backup",
     # Free functions on paths.
     "detect_wow_install",
     "looks_like_wow_install",

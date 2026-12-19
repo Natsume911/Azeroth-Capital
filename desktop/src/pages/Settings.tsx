@@ -13,7 +13,7 @@ import { call } from "../bridge";
 import { L, lang, languageChoices } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type AppState } from "../store";
-import { engine, type AddonDiagnosticsInfo, type AppSettings, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type LivesHorizonInfo, type MarketId, type UpdateInfo } from "../generated/engine";
+import { engine, type AddonDiagnosticsInfo, type AppSettings, type BackupEntryInfo, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type LivesHorizonInfo, type MarketId, type UpdateInfo } from "../generated/engine";
 import { Confirm, Disclosure, NumberField, Segmented, Select, SettingRow, SettingsGroup, SliderField, Spinner, StatusChip, Tabs, Toggle, ToneIcon, type Tone } from "../components/ui";
 
 type Tab = "generale" | "gioco" | "strategia" | "dati" | "battlenet" | "notifiche" | "info";
@@ -391,6 +391,7 @@ function AddonHealth(p: { d: AddonDiagnosticsInfo; built: string | null; version
     lines.push(...d.checks.map((c) => `${c.ok ? "OK" : "KO"} ${c.name}${c.detail ? ` — ${c.detail}` : ""}`));
     lines.push(...d.notes.map((n) => `note: ${n}`));
     lines.push(...d.errors.map((e) => `error ×${e.count}: ${e.message}`));
+    lines.push(...d.perf_lines.map((l) => `perf: ${l}`));
     return lines.join("\n");
   };
   return (
@@ -413,6 +414,18 @@ function AddonHealth(p: { d: AddonDiagnosticsInfo; built: string | null; version
           {Fmt.age(e.at)} ×{e.count}: {e.message}
         </code>
       ))}
+      {d.perf_lines.length > 0 && (
+        <>
+          <div class="caption" style={{ marginTop: "6px" }}>
+            {L(`Prestazioni dell'addon (/ac perf, ${Fmt.age(d.perf_at)}):`, `Addon performance (/ac perf, ${Fmt.age(d.perf_at)}):`)}
+          </div>
+          {d.perf_lines.map((l, i) => (
+            <code key={i} class="caption selectable">
+              · {l}
+            </code>
+          ))}
+        </>
+      )}
       <div style={{ marginTop: "6px" }}>
         <button class="btn small" onClick={() => void navigator.clipboard.writeText(report()).then(() => store.notice(L("Rapporto dell'addon copiato.", "Addon report copied.")))}>
           <Copy size={13} />
@@ -1170,7 +1183,102 @@ function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
           </button>
         </SettingRow>
       </SettingsGroup>
+
+      <BackupsGroup demo={app.demo} />
+
+      <SettingsGroup
+        title={L("Diagnostica", "Diagnostics")}
+        help={L(
+          "Un file di testo da allegare a una segnalazione: versioni, sistema, impostazioni, conteggi del database, ultimi aggiornamenti ed errori, freschezza dei prezzi, autodiagnosi e prestazioni dell'addon. Niente segreti (chiavi Battle.net, token, indirizzi delle notifiche e del modulo di feedback) e niente di personale: i nomi dei personaggi e la cartella dell'account diventano Personaggio 1, Account 1.",
+          "A text file to attach to a report: versions, system, settings, database counts, the last refreshes and errors, the prices' freshness, the addon's self-test and performance. No secrets (Battle.net keys, tokens, the addresses of notifications and of the feedback form) and nothing personal: character names and the account folder become Character 1, Account 1.",
+        )}
+      >
+        <SettingRow label={L("Esporta la diagnostica", "Export diagnostics")} helper={L("Scegli dove salvarla; l'app dice dove è andata.", "Choose where to save it; the app says where it went.")}>
+          <button
+            class="btn"
+            onClick={() =>
+              void act(async () => {
+                const path = await call<string | null>("app.save_diagnostics");
+                if (path) store.notice(L(`Diagnostica salvata in ${path}`, `Diagnostics saved to ${path}`));
+              })
+            }
+          >
+            {L("Esporta…", "Export…")}
+          </button>
+        </SettingRow>
+      </SettingsGroup>
     </>
+  );
+}
+
+/** What a copy of the data is, in words. */
+function backupKind(kind: string): string {
+  switch (kind) {
+    case "daily":
+      return L("del giorno", "daily");
+    case "migration":
+      return L("prima dell'aggiornamento dei dati", "before the data was updated");
+    case "restore":
+      return L("i dati prima di un ripristino", "the data before a restore");
+    default:
+      return L("fatta a mano", "made by hand");
+  }
+}
+
+function megabytesOf(bytes: number): string {
+  return `${(bytes / 1_048_576).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
+}
+
+/** The copies of the data kept beside it (the last seven): one before every update of the data, one a day, one before a restore. Restore asks first. */
+function BackupsGroup(p: { demo: boolean }) {
+  const list = useLoad(() => engine.backups(), [], { quiet: true });
+  const [chosen, setChosen] = useState<BackupEntryInfo | null>(null);
+  const copies = list.data ?? [];
+  return (
+    <SettingsGroup
+      title={L("Copie dei dati", "Backups")}
+      help={L(
+        "L'app copia i suoi dati una volta al giorno e prima di ogni aggiornamento dei dati a una nuova versione, nella cartella backups accanto al database; tiene le ultime sette. Se un aggiornamento dei dati non riesce, l'app rimette la copia fatta subito prima e lo dice. Ripristinare una copia sostituisce i dati di adesso, che restano in una copia a parte.",
+        "The app copies its data once a day and before every update of the data to a new version, into the backups folder beside the database; it keeps the last seven. If an update of the data fails, the app puts back the copy taken just before and says so. Restoring a copy replaces the data now, which stays in a copy of its own.",
+      )}
+      trailing={
+        <>
+          <button class="btn small" disabled={p.demo} title={p.demo ? NOT_IN_DEMO() : undefined} onClick={() => void act(async () => { await engine.backupNow(); list.reload(); store.notice(L("Copia fatta.", "Copy made.")); })}>
+            {L("Copia adesso", "Back up now")}
+          </button>
+          <button class="btn small" onClick={() => void act(() => call("app.show_backups_folder"))}>
+            <FolderOpen size={13} />
+            {L("Cartella", "Folder")}
+          </button>
+        </>
+      }
+    >
+      {copies.length === 0 && <SettingRow label={L("Nessuna copia ancora", "No copy yet")} helper={L("La prima si fa oggi, con la manutenzione.", "The first is made today, with the maintenance.")} />}
+      {copies.map((b) => (
+        <SettingRow key={b.name} label={Fmt.date(b.at)} helper={`${backupKind(b.kind)} · ${megabytesOf(b.bytes)}`}>
+          <button class="btn small" disabled={p.demo} title={p.demo ? NOT_IN_DEMO() : undefined} onClick={() => setChosen(b)}>
+            {L("Ripristina", "Restore")}
+          </button>
+        </SettingRow>
+      ))}
+      {chosen && (
+        <Confirm
+          title={L(`Ripristinare la copia del ${Fmt.date(chosen.at)}?`, `Restore the copy of ${Fmt.date(chosen.at)}?`)}
+          body={L(
+            "I dati di adesso vengono sostituiti da quelli della copia e l'app riapre il database. I dati di adesso restano in una copia a parte, da ripristinare se cambi idea.",
+            "The data now is replaced by the copy's and the app opens the database again. The data now stays in a copy of its own, to restore if you change your mind.",
+          )}
+          confirm={L("Ripristina", "Restore")}
+          onClose={() => setChosen(null)}
+          onConfirm={() =>
+            void act(async () => {
+              await call("app.restore_backup", { name: chosen.name });
+              list.reload();
+            })
+          }
+        />
+      )}
+    </SettingsGroup>
   );
 }
 

@@ -29,6 +29,7 @@ pub mod craft_results;
 pub mod cross_market;
 pub mod demand;
 mod demo;
+pub mod diagnostics;
 pub mod event_study;
 pub mod events;
 pub mod exports;
@@ -183,9 +184,16 @@ impl Engine {
         Ok(self.db().stats()?.into_iter().collect())
     }
 
-    /// Housekeeping: retention policy (30-day TTL on Blizzard data),
-    /// history thinning, vacuum. Call at launch and once a day.
+    /// Housekeeping: the copy of the day (the backups folder beside the
+    /// database, the last seven kept), retention policy (30-day TTL on
+    /// Blizzard data), history thinning, vacuum. Call at launch and once a
+    /// day.
     pub fn maintenance(&self, now: i64) -> Result<usize> {
+        // A copy that cannot be made (a full disk) stops nothing: it is
+        // logged for the diagnostics.
+        if let Err(e) = self.daily_backup(now) {
+            let _ = self.log_error(&format!("daily backup: {e}"), now);
+        }
         let keep = self.settings()?.history_days as i64 * capital_core::DAY;
         let mut db = self.db();
         let removed = db.enforce_retention(now, keep)? + db.compact_history(now)?;

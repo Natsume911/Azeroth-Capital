@@ -202,7 +202,17 @@ fn main() {
             let addon = app.path().resource_dir().ok().map(|d| d.join("Addon").join("AzerothCapital")).filter(|p| p.join("AzerothCapital.toc").is_file());
             let host = Arc::new(TauriHost { app: handle.clone(), data, addon });
             let retired = !demo && retire_companion();
-            let desktop = Desktop::open(host).map_err(|e| e.message)?;
+            // Data that cannot be opened (an update of it that failed is put
+            // back first, and the message says so): said in a window of its
+            // own, then the app ends, rather than starting on broken data.
+            let desktop = match Desktop::open(host) {
+                Ok(d) => d,
+                Err(e) => {
+                    let exit = handle.clone();
+                    app.dialog().message(e.message).title("Azeroth Capital").kind(tauri_plugin_dialog::MessageDialogKind::Error).show(move |_| exit.exit(1));
+                    return Ok(());
+                }
+            };
             desktop.start(demo);
             if retired {
                 let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);

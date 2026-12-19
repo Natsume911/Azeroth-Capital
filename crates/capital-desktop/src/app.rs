@@ -235,13 +235,19 @@ impl Desktop {
                 me.reload();
                 me.schedule_refresh();
                 me.check_game();
-                // A newer release is looked for a minute after start, then daily.
+                // A newer release is looked for a minute after start, then daily;
+                // the housekeeping (and the copy of the day) runs daily too.
                 let mut next_update_check = Instant::now() + Duration::from_secs(60);
+                let mut next_maintenance = Instant::now() + Duration::from_secs(24 * 3600);
                 while !me.stop.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_secs(10));
                     if Instant::now() >= next_update_check {
                         next_update_check = Instant::now() + Duration::from_secs(24 * 3600);
                         let _ = me.check_update();
+                    }
+                    if Instant::now() >= next_maintenance && !me.state().demo {
+                        next_maintenance = Instant::now() + Duration::from_secs(24 * 3600);
+                        let _ = me.engine().maintenance();
                     }
                     if me.state().demo {
                         continue;
@@ -309,6 +315,8 @@ impl Desktop {
 
     fn fail(&self, e: impl std::fmt::Display) {
         let text = e.to_string();
+        // Kept in the engine's error log, for the diagnostics file.
+        let _ = self.engine().log_error(text.clone());
         self.update(|s| s.error = Some(text));
     }
 
@@ -719,6 +727,57 @@ impl Desktop {
         }
     }
 
+    // ------------------------------------------------ diagnostics, backups
+
+    /// The diagnostics file (the engine writes it, without the secrets the
+    /// app holds and without names), saved where the user chooses. Returns
+    /// where it went (None: cancelled).
+    pub fn save_diagnostics(&self) -> Result<Option<String>, ApiError> {
+        let st = self.state();
+        let mut secrets: Vec<String> = self.host.channels();
+        if let Some(c) = self.host.credentials() {
+            secrets.push(c.client_id);
+            secrets.push(c.client_secret);
+        }
+        let context = DiagnosticsContextInfo {
+            app_version: st.app_version.clone(),
+            app_build: match &st.commit {
+                Some(c) => format!("{} · {c}", st.build),
+                None => st.build.clone(),
+            },
+            platform: platform_line(self.host.platform()),
+            addon_state: Some(st.addon_status.clone()),
+            last_game_sync: st.last_game_sync,
+            secrets,
+        };
+        let text = self.engine().diagnostics_report(context)?;
+        let (y, m, d) = civil(now().div_euclid(86_400));
+        let name = format!("AzerothCapital-diagnostics-{y:04}{m:02}{d:02}.txt");
+        match self.host.pick_save_file(&name) {
+            Some(path) => {
+                std::fs::write(&path, text).map_err(|e| ApiError::invalid(e.to_string()))?;
+                let shown = path.display().to_string();
+                self.status(self.t(&format!("Diagnostica salvata in {shown}"), &format!("Diagnostics saved to {shown}")));
+                Ok(Some(shown))
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// Puts a copy of the database back and opens it again: the settings,
+    /// the pages and the state follow the restored data.
+    pub fn restore_backup(&self, name: &str) -> Result<Option<BackupEntryInfo>, ApiError> {
+        if self.state().demo {
+            return Err(ApiError::invalid(self.t("Esci dalla demo per ripristinare i tuoi dati.", "Leave the demo to restore your data.")));
+        }
+        let before = self.engine().restore_backup(name.to_string())?;
+        self.load_settings();
+        self.schedule_refresh();
+        self.reload();
+        self.status(self.t("Dati ripristinati dalla copia scelta; quelli di prima sono in una copia a parte.", "Data restored from the copy chosen; the data from before is in a copy of its own."));
+        Ok(before)
+    }
+
     // ---------------------------------------------------------- settings
 
     pub fn save_settings(&self, new: AppSettings) -> Result<(), ApiError> {
@@ -1045,6 +1104,13 @@ impl Desktop {
                 let dir = self.host.data_dir();
                 ok(self.host.open_path(&dir).map_err(ApiError::invalid)?)
             }
+            "show_backups_folder" => {
+                let dir = self.host.data_dir().join("backups");
+                std::fs::create_dir_all(&dir).map_err(|e| ApiError::invalid(e.to_string()))?;
+                ok(self.host.open_path(&dir).map_err(ApiError::invalid)?)
+            }
+            "save_diagnostics" => ok(self.save_diagnostics()?),
+            "restore_backup" => ok(self.restore_backup(&arg::<String>(args, "name")?)?),
             "choose_game_folder" => {
                 // The folder picker opens on the game where it usually is.
                 let current = self.state().wow_folder.or_else(detect_wow_install);
@@ -1078,6 +1144,46 @@ impl Desktop {
             _ => Err(ApiError { kind: "unknown_call".into(), message: format!("unknown call `app.{name}`") }),
         }
     }
+}
+
+/// The system, for the diagnostics: "windows 10.0.22631 (x86_64)".
+fn platform_line(platform: &str) -> String {
+    let version = os_version();
+    let arch = std::env::consts::ARCH;
+    match version {
+        Some(v) => format!("{platform} {v} ({arch})"),
+        None => format!("{platform} ({arch})"),
+    }
+}
+
+/// The system's version, where it is cheap to read: on Windows, what `ver`
+/// says ("10.0.22631.4602"; 22000 and later is Windows 11).
+#[cfg(windows)]
+fn os_version() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new("cmd").args(["/C", "ver"]).creation_flags(0x0800_0000).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let start = text.find(|c: char| c.is_ascii_digit())?;
+    let version: String = text[start..].chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    (!version.is_empty()).then_some(version)
+}
+
+#[cfg(not(windows))]
+fn os_version() -> Option<String> {
+    None
+}
+
+/// (year, month, day) of a day number (H. Hinnant).
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 fn alert_key(a: &AlertItem) -> String {

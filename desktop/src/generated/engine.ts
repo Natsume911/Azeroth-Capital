@@ -1229,6 +1229,37 @@ export interface AddonDiagnosticsInfo {
   checks: AddonCheckInfo[];
   notes: string[];
   errors: AddonErrorInfo[];
+  /** When the addon's last `/ac perf` report was written, and its lines (technical, in English, as in the diagnostics file). */
+  perf_at: number | null;
+  perf_lines: string[];
+  /** The well-known addons running beside it (Auctionator, ElvUI…). */
+  coexist: string[];
+}
+
+/** What the app knows and the engine does not, for the diagnostics file. */
+export interface DiagnosticsContextInfo {
+  app_version: string;
+  /** "123 · abc1234", or "dev". */
+  app_build: string;
+  /** "macOS 14.5 (arm64)", "Windows 10.0.22631 (x86_64)". */
+  platform: string;
+  /** The addon installed against the app's: `current`, `outdated`… */
+  addon_state: string | null;
+  last_game_sync: number | null;
+  /** The credentials and notification addresses the app holds: taken out wherever they would show up, never written. */
+  secrets: string[];
+}
+
+/** A copy of the database kept beside it. */
+export interface BackupEntryInfo {
+  /** The file's name: what a restore asks for. */
+  name: string;
+  at: number;
+  /** `daily`, `migration` (before the data was updated for a new version), `restore` (the data as it was before a restore), `manual`. */
+  kind: string;
+  /** The schema version of the data in the copy. */
+  schema: number;
+  bytes: number;
 }
 
 export interface EventItemInfo {
@@ -2916,6 +2947,9 @@ export const engine = {
   stockAdvice: (market: MarketId) => call<StockAdviceInfo[]>("stock_advice", { market: market }),
   lastPlayedMarket: () => call<MarketId | null>("last_played_market", {}),
   addonDiagnostics: () => call<AddonDiagnosticsInfo | null>("addon_diagnostics", {}),
+  logError: (message: string) => call<null>("log_error", { message: message }),
+  backups: () => call<BackupEntryInfo[]>("backups", {}),
+  backupNow: () => call<BackupEntryInfo | null>("backup_now", {}),
   characterSheet: (market: MarketId, characterId: string | null, budget: number | null) => call<CharacterSheetInfo | null>("character_sheet", { market: market, character_id: characterId, budget: budget }),
   setCharacterRole: (characterId: string, role: string | null) => call<null>("set_character_role", { character_id: characterId, role: role }),
   goldHistory: (days: number) => call<MoneyPoint[]>("gold_history", { days: days }),

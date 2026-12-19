@@ -15,6 +15,9 @@ struct TestHost {
     addon: PathBuf,
     credentials: Mutex<Option<BattleNetCredentials>>,
     notified: Mutex<Vec<String>>,
+    /// Notification addresses saved, and where the save dialog answers.
+    channels: Vec<String>,
+    save_to: Option<PathBuf>,
 }
 
 impl Host for TestHost {
@@ -35,7 +38,7 @@ impl Host for TestHost {
         *self.credentials.lock().unwrap() = None;
     }
     fn channels(&self) -> Vec<String> {
-        Vec::new()
+        self.channels.clone()
     }
     fn save_channels(&self, _urls: &[String]) -> Result<(), String> {
         Ok(())
@@ -45,6 +48,9 @@ impl Host for TestHost {
     }
     fn open_url(&self, _url: &str) -> Result<(), String> {
         Ok(())
+    }
+    fn pick_save_file(&self, suggested: &str) -> Option<PathBuf> {
+        self.save_to.as_ref().map(|dir| dir.join(suggested))
     }
 }
 
@@ -72,6 +78,8 @@ fn choose_install_import_export_and_sync() {
         addon: root().join("addon/AzerothCapital"),
         credentials: Mutex::new(None),
         notified: Mutex::new(Vec::new()),
+        channels: Vec::new(),
+        save_to: None,
     });
     let d = Desktop::open(host.clone()).unwrap();
     let state = d.state();
@@ -144,7 +152,7 @@ fn choose_install_import_export_and_sync() {
 #[test]
 fn the_state_wakes_a_waiting_window() {
     let tmp = tempfile::tempdir().unwrap();
-    let host = Arc::new(TestHost { data: tmp.path().to_path_buf(), addon: root().join("addon/AzerothCapital"), credentials: Mutex::new(None), notified: Mutex::new(Vec::new()) });
+    let host = Arc::new(TestHost { data: tmp.path().to_path_buf(), addon: root().join("addon/AzerothCapital"), credentials: Mutex::new(None), notified: Mutex::new(Vec::new()), channels: Vec::new(), save_to: None });
     let d = Desktop::open(host).unwrap();
     let v = d.state().version;
     let waiter = {
@@ -159,4 +167,58 @@ fn the_state_wakes_a_waiting_window() {
     let started = std::time::Instant::now();
     assert_eq!(d.wait_state(v, Duration::from_millis(200)).version, v);
     assert!(started.elapsed() >= Duration::from_millis(190));
+}
+
+/// The diagnostics file: saved where the dialog says, with no secret the
+/// app holds and no name; the engine's own call is not the window's. A
+/// copy of the data restored: the settings follow it.
+#[test]
+fn diagnostics_are_saved_without_secrets_and_a_copy_restores() {
+    let tmp = tempfile::tempdir().unwrap();
+    let forever = game(tmp.path());
+    let out = tmp.path().join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let webhook = "https://discord.com/api/webhooks/42/SecretWebhookToken";
+    let host = Arc::new(TestHost {
+        data: tmp.path().join("data"),
+        addon: root().join("addon/AzerothCapital"),
+        credentials: Mutex::new(Some(BattleNetCredentials { client_id: "c".repeat(32), client_secret: "SuperSecretValue1234".into() })),
+        notified: Mutex::new(Vec::new()),
+        channels: vec![webhook.into()],
+        save_to: Some(out.clone()),
+    });
+    let d = Desktop::open(host).unwrap();
+    d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
+    if d.state().addon_status != "current" {
+        d.call("app.install_addon", &json!({})).unwrap();
+    }
+    d.call("app.import_game", &json!({})).unwrap();
+    // An error that carried the secrets and a name into the log.
+    d.call("log_error", &json!({ "message": format!("posting to {webhook} with SuperSecretValue1234 for Liraen failed") })).unwrap();
+
+    let refused = d.call("diagnostics_report", &json!({ "context": {} })).unwrap_err();
+    assert_eq!(refused.kind, "unknown_call");
+    let saved = d.call("app.save_diagnostics", &json!({})).unwrap();
+    let path = PathBuf::from(saved.as_str().expect("where it went"));
+    assert!(path.starts_with(&out) && path.file_name().unwrap().to_string_lossy().starts_with("AzerothCapital-diagnostics-"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    for gone in ["SecretWebhookToken", "discord.com", "SuperSecretValue1234", &"c".repeat(32), "Liraen", "ACC"] {
+        assert!(!text.contains(gone), "{gone} in the diagnostics:\n{text}");
+    }
+    assert!(text.contains("Character 1") && text.contains("== Addon performance") && text.contains("Addon: current"), "{text}");
+    assert!(d.state().status.contains(&path.display().to_string()), "the app says where it went");
+
+    // A copy now, a change, the copy back.
+    let copy = d.call("backup_now", &json!({})).unwrap();
+    let name = copy["name"].as_str().unwrap().to_string();
+    let mut s = d.state().settings.unwrap();
+    s.house = "horde".into();
+    d.call("app.save_settings", &json!({ "settings": s })).unwrap();
+    assert_eq!(d.state().market.house, "horde");
+    let back = d.call("app.restore_backup", &json!({ "name": name })).unwrap();
+    assert!(back["name"].as_str().is_some_and(|n| n.contains("-restore-")), "{back}");
+    assert_eq!(d.state().market.house, "alliance", "the settings follow the restored data");
+    let list = d.call("backups", &json!({})).unwrap();
+    assert!(list.as_array().unwrap().len() >= 2);
+    assert!(d.call("app.restore_backup", &json!({ "name": "../../capital.sqlite" })).is_err());
 }

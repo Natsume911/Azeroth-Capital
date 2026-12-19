@@ -4355,4 +4355,121 @@ fn the_market_search_matches_the_app_language_and_english() {
         assert!(find("starsilk").is_some());
     }
     assert_eq!(crate::views::fold("Étoffe Königsblut Größe Paño Œil"), "etoffe konigsblut grosse pano oeil");
+
+/// The diagnostics file: what helps a diagnosis is there; no secret and
+/// nothing personal is, on a store seeded with both.
+#[test]
+fn the_diagnostics_hold_no_secret_and_no_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = Engine::open_with_http(&dir.path().join("capital.sqlite"), Arc::new(MockClient::new())).unwrap();
+    e.seed_demo(NOW).unwrap();
+    // The game's folder, with an account folder named after its owner.
+    let forever = dir.path().join("Games").join("_forever_");
+    let sv = forever.join("WTF").join("Account").join("JOHNSMITH77").join("SavedVariables");
+    std::fs::create_dir_all(&sv).unwrap();
+    std::fs::create_dir_all(forever.join("Interface").join("AddOns")).unwrap();
+    let fixture = include_str!("../../../fixtures/addon_harness_output.lua");
+    std::fs::write(sv.join("AzerothCapital.lua"), fixture).unwrap();
+    let mut s = e.settings().unwrap();
+    s.wow_path = Some(forever.display().to_string());
+    s.notifications = true;
+    e.save_settings(&s).unwrap();
+    e.import_saved_variables(fixture, NOW).unwrap();
+    let names: Vec<String> = e.characters().unwrap().into_iter().map(|c| c.name).collect();
+    assert!(names.iter().any(|n| n == "Liraen Ashwood"), "{names:?}");
+
+    // Secrets the app holds, and errors that carried them (and names,
+    // paths, addresses) into the log.
+    let client_id = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+    let client_secret = "Zx9Yw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0F";
+    let webhook = "https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+    let ntfy = "https://ntfy.sh/my-private-topic-42";
+    let feedback = "https://azerothcapital.com/feedback/?v=0.14.3&p=windows";
+    let sv_path = sv.join("AzerothCapital.lua").display().to_string();
+    for msg in [
+        format!("Battle.net refused client {client_id} with secret {client_secret}"),
+        format!("notification failed: POST {webhook} answered 404"),
+        format!("ntfy: {ntfy} timed out"),
+        format!("could not open {feedback}"),
+        "token expired: Bearer eyJhbGciOiJIUzI1NiJ9abcdefghijklmnop1234".to_string(),
+        format!("cannot read {sv_path}: Liraen Ashwood's record is newer"),
+        "Liraen undercut by Player-1403-0A1B2C3D; write to liraen@example.com".to_string(),
+    ] {
+        e.log_error(&msg, NOW - 60).unwrap();
+    }
+    e.log_error("the same twice", NOW - 30).unwrap();
+    e.log_error("the same twice", NOW - 20).unwrap();
+
+    let ctx = diagnostics::DiagnosticsContext {
+        app_version: "0.14.3".into(),
+        app_build: "321 · abc1234".into(),
+        platform: "Windows 10.0.22631 (x86_64)".into(),
+        addon_state: Some("current".into()),
+        last_game_sync: Some(NOW - 600),
+        secrets: vec![client_id.into(), client_secret.into(), webhook.into(), ntfy.into()],
+    };
+    let text = e.diagnostics_report(&ctx, NOW).unwrap();
+    for secret in [client_id, client_secret, "discord.com", "AbCdEfGhIjKl", "ntfy.sh", "my-private-topic", "azerothcapital.com", "eyJhbGci", "example.com"] {
+        assert!(!text.contains(secret), "a secret is in the diagnostics: {secret}\n{text}");
+    }
+    for personal in ["Liraen", "Ashwood", "JOHNSMITH77", "0A1B2C3D", "Games/_forever_", dir.path().to_str().unwrap()] {
+        assert!(!text.contains(personal), "something personal is in the diagnostics: {personal}\n{text}");
+    }
+    // What helps a diagnosis is there.
+    for wanted in [
+        "Version: 0.14.3 (build 321 · abc1234)",
+        "System: Windows 10.0.22631 (x86_64)",
+        "Market: eu / normal / alliance",
+        "Level of detail: simple",
+        "Game folder: set",
+        "Addon: current",
+        "Characters: ",
+        "Character 1",
+        "== Market data's freshness",
+        "demo: prices of",
+        "== Errors the app logged",
+        "the same twice",
+        " ×2 ",
+        "Self-test: ",
+        "== Addon performance (/ac perf)",
+        "Memory: ",
+        "CPU: not measured (scriptProfile off)",
+        "files: 1 ×",
+        "Last game import: 10 min ago",
+    ] {
+        assert!(text.contains(wanted), "missing from the diagnostics: {wanted}\n{text}");
+    }
+    let sep = std::path::MAIN_SEPARATOR;
+    let account = format!("[game folder]{sep}WTF{sep}Account{sep}Account 1{sep}SavedVariables");
+    assert!(text.contains(&account), "the account folder in a path: {account}\n{text}");
+    // The same characters get the same numbers every time.
+    assert_eq!(text, e.diagnostics_report(&ctx, NOW).unwrap());
+}
+
+/// The copies of the database through the engine: one a day with the
+/// maintenance, by hand, and one restored, with its way back.
+#[test]
+fn the_engine_keeps_copies_and_restores_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = Engine::open_with_http(&dir.path().join("capital.sqlite"), Arc::new(MockClient::new())).unwrap();
+    let mut s = e.settings().unwrap();
+    s.house = House::Horde;
+    e.save_settings(&s).unwrap();
+    e.maintenance(NOW).unwrap();
+    assert_eq!(e.backups().len(), 1, "the copy of the day");
+    e.maintenance(NOW + 3_600).unwrap();
+    assert_eq!(e.backups().len(), 1, "one a day");
+    let copy = e.backups()[0].clone();
+    s.house = House::Neutral;
+    e.save_settings(&s).unwrap();
+    let back = e.restore_backup(&copy.name, NOW + 7_200).unwrap().expect("the way back");
+    assert_eq!(e.settings().unwrap().house, House::Horde);
+    e.restore_backup(&back.name, NOW + 7_300).unwrap();
+    assert_eq!(e.settings().unwrap().house, House::Neutral);
+    assert!(e.backup_now(NOW + 8_000).unwrap().is_some());
+    assert!(e.restore_backup("../capital.sqlite", NOW).is_err());
+    // In memory there is nothing to copy.
+    let m = engine_with(Arc::new(MockClient::new()));
+    assert!(m.backup_now(NOW).unwrap().is_none() && m.backups().is_empty());
+    m.maintenance(NOW).unwrap();
 }

@@ -48,6 +48,8 @@ struct SettingsView: View {
     @State private var channelsLoaded = false
     @State private var savedChannels = 0
     @State private var diagnostics: AddonDiagnosticsInfo?
+    /// The copies of the data kept beside the database (Data).
+    @State private var backups: [BackupEntryInfo] = []
     /// When the account's profiles were last synced (nil: never linked).
     @State private var profilesSyncedAt: Int64?
     @State private var checkingUpdate = false
@@ -65,6 +67,7 @@ struct SettingsView: View {
     /// What a destructive action asks before it runs (UX rule R11).
     private enum Confirmation {
         case removeKeys, removeChannels
+        case restore(BackupEntryInfo)
     }
 
     var body: some View {
@@ -94,7 +97,11 @@ struct SettingsView: View {
         .task(id: "\(model.revision)|\(tab)|\(model.market.region)/\(model.market.ruleset)/\(model.market.house)") { await loadTab() }
         .alert(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { c in
             Button(L("Annulla", "Cancel"), role: .cancel) {}
-            Button(L("Rimuovi", "Remove"), role: .destructive) { perform(c) }
+            if case .restore = c {
+                Button(L("Ripristina", "Restore"), role: .destructive) { perform(c) }
+            } else {
+                Button(L("Rimuovi", "Remove"), role: .destructive) { perform(c) }
+            }
         } message: { c in
             Text(confirmMessage(c))
         }
@@ -109,6 +116,7 @@ struct SettingsView: View {
             channelsLoaded = true
         }
         stats = await model.call { try $0.databaseStats() } ?? []
+        backups = await model.quietCall { $0.backups() } ?? []
         diagnostics = await model.call { try $0.addonDiagnostics() } ?? nil
         let characters = await model.quietCall { try $0.characters() } ?? []
         profilesSyncedAt = characters.compactMap(\.profileSyncedAt).max()
@@ -439,6 +447,11 @@ struct SettingsView: View {
             ForEach(Array(d.errors.enumerated()), id: \.offset) { _, e in
                 Text(verbatim: "\(Fmt.age(e.at)) ×\(e.count): \(e.message)").font(.acCaption.monospaced()).foregroundStyle(Color.loss).textSelection(.enabled)
             }
+            if !d.perfLines.isEmpty {
+                Text(L("Prestazioni dell'addon (/ac perf, \(Fmt.age(d.perfAt))):", "Addon performance (/ac perf, \(Fmt.age(d.perfAt))):"))
+                    .font(.acCaption).foregroundStyle(Color.muted).padding(.top, 4)
+                ForEach(d.perfLines, id: \.self) { Text(verbatim: "· " + $0).font(.acCaption.monospaced()).foregroundStyle(Color.muted).textSelection(.enabled) }
+            }
             Button {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(diagnosticsReport(d), forType: .string)
@@ -461,6 +474,7 @@ struct SettingsView: View {
         lines += d.checks.map { "\($0.ok ? "OK" : "KO") \($0.name)\($0.detail.map { " — \($0)" } ?? "")" }
         lines += d.notes.map { "note: \($0)" }
         lines += d.errors.map { "error ×\($0.count): \($0.message)" }
+        lines += d.perfLines.map { "perf: \($0)" }
         return lines.joined(separator: "\n")
     }
 
@@ -756,6 +770,61 @@ struct SettingsView: View {
             SettingRow(L("Manutenzione", "Maintenance"), helper: L("Toglie i dati oltre lo storico; fatta anche all'avvio.", "Removes data past the history; also done at launch.")) {
                 Button(L("Esegui ora", "Run now")) { Task { await runMaintenance() } }
             }
+        }
+        backupsGroup
+        SettingsGroup(L("Diagnostica", "Diagnostics"), help: L(
+            "Un file di testo da allegare a una segnalazione: versioni, sistema, impostazioni, conteggi del database, ultimi aggiornamenti ed errori, freschezza dei prezzi, autodiagnosi e prestazioni dell'addon. Niente segreti (chiavi Battle.net, token, indirizzi delle notifiche e del modulo di feedback) e niente di personale: i nomi dei personaggi e la cartella dell'account diventano Personaggio 1, Account 1.",
+            "A text file to attach to a report: versions, system, settings, database counts, the last refreshes and errors, the prices' freshness, the addon's self-test and performance. No secrets (Battle.net keys, tokens, the addresses of notifications and of the feedback form) and nothing personal: character names and the account folder become Character 1, Account 1."
+        )) {
+            SettingRow(L("Esporta la diagnostica", "Export diagnostics"), helper: L("Scegli dove salvarla; l'app dice dove è andata.", "Choose where to save it; the app says where it went.")) {
+                Button(L("Esporta…", "Export…")) { Task { await model.exportDiagnostics() } }
+            }
+        }
+    }
+
+    /// The copies of the data kept beside the database (the last seven):
+    /// one a day, one before every update of the data, one before a
+    /// restore. Restore asks first.
+    @ViewBuilder
+    private var backupsGroup: some View {
+        SettingsGroup(L("Copie dei dati", "Backups"), help: L(
+            "L'app copia i suoi dati una volta al giorno e prima di ogni aggiornamento dei dati a una nuova versione, nella cartella backups accanto al database; tiene le ultime sette. Se un aggiornamento dei dati non riesce, l'app rimette la copia fatta subito prima e lo dice. Ripristinare una copia sostituisce i dati di adesso, che restano in una copia a parte.",
+            "The app copies its data once a day and before every update of the data to a new version, into the backups folder beside the database; it keeps the last seven. If an update of the data fails, the app puts back the copy taken just before and says so. Restoring a copy replaces the data now, which stays in a copy of its own."
+        ), trailing: AnyView(HStack(spacing: 8) {
+            Button(L("Copia adesso", "Back up now")) {
+                Task {
+                    if await model.call({ try $0.backupNow() }) != nil { model.status = L("Copia fatta.", "Copy made.") }
+                    backups = await model.quietCall { $0.backups() } ?? []
+                }
+            }
+            .disabled(model.demoMode)
+            Button {
+                let folder = AppModel.databaseURL(demo: false).deletingLastPathComponent().appendingPathComponent("backups", isDirectory: true)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                NSWorkspace.shared.activateFileViewerSelecting([folder])
+            } label: {
+                Label(L("Cartella", "Folder"), systemImage: "folder")
+            }
+        }.controlSize(.small))) {
+            if backups.isEmpty {
+                SettingRow(L("Nessuna copia ancora", "No copy yet"), helper: L("La prima si fa oggi, con la manutenzione.", "The first is made today, with the maintenance.")) { EmptyView() }
+            }
+            ForEach(backups, id: \.name) { b in
+                SettingRow(Fmt.date(b.at), helper: Self.backupKind(b.kind) + " · " + ByteCountFormatter.string(fromByteCount: Int64(b.bytes), countStyle: .file)) {
+                    Button(L("Ripristina", "Restore")) { confirming = .restore(b) }
+                        .disabled(model.demoMode)
+                }
+            }
+        }
+    }
+
+    /// What a copy of the data is, in words.
+    private static func backupKind(_ kind: String) -> String {
+        switch kind {
+        case "daily": return L("del giorno", "daily")
+        case "migration": return L("prima dell'aggiornamento dei dati", "before the data was updated")
+        case "restore": return L("i dati prima di un ripristino", "the data before a restore")
+        default: return L("fatta a mano", "made by hand")
         }
     }
 
@@ -1383,6 +1452,10 @@ struct SettingsView: View {
         if case .some(.removeChannels) = confirming {
             return L("Rimuovere i canali di notifica?", "Remove the notification channels?")
         }
+        if case .some(.restore(let b)) = confirming {
+            let when = Fmt.date(b.at)
+            return L("Ripristinare la copia del \(when)?", "Restore the copy of \(when)?")
+        }
         return L("Rimuovere le chiavi Battle.net?", "Remove the Battle.net keys?")
     }
 
@@ -1393,6 +1466,9 @@ struct SettingsView: View {
                      "Blizzard prices, real sales and profiles stop refreshing. You can save them again at any time.")
         case .removeChannels:
             return L("Discord e ntfy non riceveranno più avvisi.", "Discord and ntfy will no longer receive alerts.")
+        case .restore:
+            return L("I dati di adesso vengono sostituiti da quelli della copia e l'app riapre il database. I dati di adesso restano in una copia a parte, da ripristinare se cambi idea.",
+                     "The data now is replaced by the copy's and the app opens the database again. The data now stays in a copy of its own, to restore if you change your mind.")
         }
     }
 
@@ -1406,6 +1482,11 @@ struct SettingsView: View {
                 ntfyURL = ""
                 savedChannels = 0
                 model.status = L("Canali rimossi.", "Channels removed.")
+            }
+        case .restore(let b):
+            Task {
+                await model.restoreBackup(b.name)
+                backups = await model.quietCall { $0.backups() } ?? []
             }
         }
     }

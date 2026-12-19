@@ -2376,6 +2376,50 @@ pub struct AddonDiagnosticsInfo {
     pub checks: Vec<AddonCheckInfo>,
     pub notes: Vec<String>,
     pub errors: Vec<AddonErrorInfo>,
+    /// When the addon's last `/ac perf` report was written, and its lines
+    /// (technical, in English, as in the diagnostics file).
+    pub perf_at: Option<i64>,
+    pub perf_lines: Vec<String>,
+    /// The well-known addons running beside it (Auctionator, ElvUI…).
+    pub coexist: Vec<String>,
+}
+
+// ----------------------------------------------------- diagnostics, backups
+
+/// What the app knows and the engine does not, for the diagnostics file.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct DiagnosticsContextInfo {
+    pub app_version: String,
+    /// "123 · abc1234", or "dev".
+    pub app_build: String,
+    /// "macOS 14.5 (arm64)", "Windows 10.0.22631 (x86_64)".
+    pub platform: String,
+    /// The addon installed against the app's: `current`, `outdated`…
+    pub addon_state: Option<String>,
+    pub last_game_sync: Option<i64>,
+    /// The credentials and notification addresses the app holds: taken out
+    /// wherever they would show up, never written.
+    pub secrets: Vec<String>,
+}
+
+/// A copy of the database kept beside it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct BackupEntryInfo {
+    /// The file's name: what a restore asks for.
+    pub name: String,
+    pub at: i64,
+    /// `daily`, `migration` (before the data was updated for a new
+    /// version), `restore` (the data as it was before a restore), `manual`.
+    pub kind: String,
+    /// The schema version of the data in the copy.
+    pub schema: i64,
+    pub bytes: u64,
+}
+
+impl From<capital_store::BackupInfo> for BackupEntryInfo {
+    fn from(b: capital_store::BackupInfo) -> Self {
+        BackupEntryInfo { name: b.name, at: b.at, kind: b.kind.as_str().to_string(), schema: b.schema, bytes: b.bytes }
+    }
 }
 
 // ------------------------------------------------------------- calendar

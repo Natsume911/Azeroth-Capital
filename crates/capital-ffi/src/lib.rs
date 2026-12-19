@@ -503,7 +503,50 @@ impl AzerothEngine {
             checks: d.checks.into_iter().map(|(name, ok, detail)| AddonCheckInfo { name, ok, detail }).collect(),
             notes: d.notes,
             errors: d.errors.into_iter().map(|e| AddonErrorInfo { at: e.at, message: e.message, count: e.count }).collect(),
+            perf_at: d.perf.as_ref().and_then(|p| p.at),
+            perf_lines: d.perf.as_ref().map(capital_engine::diagnostics::perf_lines).unwrap_or_default(),
+            coexist: d.coexist,
         }))
+    }
+
+    /// Logs an error the app met, for the diagnostics (the last 30 kept).
+    pub fn log_error(&self, message: String) -> Result<()> {
+        Ok(self.inner.log_error(&message, now())?)
+    }
+
+    /// The diagnostics to attach to a report, as text: versions, system,
+    /// settings, the store's counts, the last downloads and errors, the
+    /// market data's freshness, the addon's self-test and `/ac perf`. No
+    /// secret and nothing personal: `context.secrets` are taken out, never
+    /// written; names and folders become placeholders.
+    pub fn diagnostics_report(&self, context: DiagnosticsContextInfo) -> Result<String> {
+        let ctx = capital_engine::diagnostics::DiagnosticsContext {
+            app_version: context.app_version,
+            app_build: context.app_build,
+            platform: context.platform,
+            addon_state: context.addon_state,
+            last_game_sync: context.last_game_sync,
+            secrets: context.secrets,
+        };
+        Ok(self.inner.diagnostics_report(&ctx, now())?)
+    }
+
+    /// The copies of the database kept beside it (`backups/`, the last
+    /// seven), newest first.
+    pub fn backups(&self) -> Vec<BackupEntryInfo> {
+        self.inner.backups().into_iter().map(Into::into).collect()
+    }
+
+    /// Copies the database now.
+    pub fn backup_now(&self) -> Result<Option<BackupEntryInfo>> {
+        Ok(self.inner.backup_now(now())?.map(Into::into))
+    }
+
+    /// Puts the copy `name` back in place of the data and opens the
+    /// database again on it; the data as it was is copied first (returned:
+    /// the way back).
+    pub fn restore_backup(&self, name: String) -> Result<Option<BackupEntryInfo>> {
+        Ok(self.inner.restore_backup(&name, now())?.map(Into::into))
     }
 
     /// A character's gear, talents, stats and the auction house upgrades
