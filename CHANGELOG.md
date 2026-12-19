@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.16.1
 
 ### Fixed
 - **Today's one action no longer cut short.** A title too long for its line (*Sell 6× Waylaid Crate: Expert Parts · take it from the bank first*) keeps its first part and moves the rest to the line under it.
