@@ -12,8 +12,13 @@
 #
 # Requirements: macOS 14+, Xcode 15+ (full Xcode, for xcodebuild), Rust
 # (https://rustup.rs). Signing: ad-hoc by default (runs on this Mac). Set
-# CODESIGN_IDENTITY="Developer ID Application: …" to sign for distribution
-# and NOTARY_PROFILE=<notarytool keychain profile> to notarize the DMG.
+# CODESIGN_IDENTITY="Developer ID Application: …" (or its SHA-1) to sign
+# for distribution, CODESIGN_KEYCHAIN to look for it in one keychain, and
+# NOTARY_PROFILE=<notarytool keychain profile> (NOTARY_KEYCHAIN: the
+# keychain holding it) to notarize: the app is notarized and stapled first,
+# then the disk image made from it is, so Gatekeeper accepts both offline.
+# The Release workflow sets these from the repository's secrets
+# (scripts/ci-macos-signing.sh, docs/SIGNING.md).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,7 +30,7 @@ for arg in "$@"; do
   case "$arg" in
     --universal) UNIVERSAL=1 ;;
     --dmg) DMG=1 ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -130,10 +135,50 @@ echo "==> Code signing (hardened runtime, sandbox)"
 IDENTITY="${CODESIGN_IDENTITY:--}"
 TIMESTAMP=(--timestamp=none)
 [[ "$IDENTITY" != "-" ]] && TIMESTAMP=(--timestamp)
-codesign --force --options runtime "${TIMESTAMP[@]}" \
+KEYCHAIN=()
+[[ -n "${CODESIGN_KEYCHAIN:-}" ]] && KEYCHAIN=(--keychain "$CODESIGN_KEYCHAIN")
+codesign --force --options runtime "${TIMESTAMP[@]}" ${KEYCHAIN[@]+"${KEYCHAIN[@]}"} \
   --entitlements apple/Support/AzerothCapital.entitlements \
   --sign "$IDENTITY" "$APP"
 codesign --verify --strict --verbose=1 "$APP"
+
+# Notarization: Apple scans what was signed with the Developer ID and
+# issues a ticket, stapled to the file so Gatekeeper accepts it offline
+# too. Only with a Developer ID and a notarytool profile.
+NOTARIZE=0
+NOTARY=()
+if [[ "$IDENTITY" != "-" && -n "${NOTARY_PROFILE:-}" ]]; then
+  NOTARIZE=1
+  NOTARY=(--keychain-profile "$NOTARY_PROFILE")
+  [[ -n "${NOTARY_KEYCHAIN:-}" ]] && NOTARY+=(--keychain "$NOTARY_KEYCHAIN")
+fi
+
+# Submits FILE and waits for Apple's answer; anything but Accepted prints
+# Apple's log and stops the build.
+notarize() {
+  local file="$1" out status id
+  out="$WORK/notary-$(basename "$file").json"
+  xcrun notarytool submit "$file" "${NOTARY[@]}" --wait --timeout 2h --output-format json > "$out" || true
+  status="$(plutil -extract status raw -o - "$out" 2>/dev/null || echo unknown)"
+  id="$(plutil -extract id raw -o - "$out" 2>/dev/null || true)"
+  if [[ "$status" != "Accepted" ]]; then
+    echo "Notarization of $(basename "$file"): $status" >&2
+    cat "$out" >&2 || true
+    if [[ -n "$id" ]]; then xcrun notarytool log "$id" "${NOTARY[@]}" >&2 || true; fi
+    exit 1
+  fi
+  echo "Notarized: $(basename "$file") ($id)"
+}
+
+if [[ $NOTARIZE == 1 ]]; then
+  echo "==> Notarization of the app"
+  ditto -c -k --keepParent "$APP" "$WORK/notarize-app.zip"
+  notarize "$WORK/notarize-app.zip"
+  rm -f "$WORK/notarize-app.zip"
+  xcrun stapler staple "$APP"
+  xcrun stapler validate "$APP"
+  spctl --assess --type execute --verbose=2 "$APP"
+fi
 
 if [[ $DMG == 1 ]]; then
   echo "==> DMG"
@@ -147,10 +192,13 @@ if [[ $DMG == 1 ]]; then
   rm -f "$DMG_PATH"
   hdiutil create -volname "Azeroth Capital" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
   if [[ "$IDENTITY" != "-" ]]; then
-    codesign --force --timestamp --sign "$IDENTITY" "$DMG_PATH"
-    if [[ -n "${NOTARY_PROFILE:-}" ]]; then
-      xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
+    codesign --force --timestamp ${KEYCHAIN[@]+"${KEYCHAIN[@]}"} --sign "$IDENTITY" "$DMG_PATH"
+    if [[ $NOTARIZE == 1 ]]; then
+      echo "==> Notarization of the disk image"
+      notarize "$DMG_PATH"
       xcrun stapler staple "$DMG_PATH"
+      xcrun stapler validate "$DMG_PATH"
+      spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG_PATH"
     fi
   fi
   echo "DMG: $DMG_PATH"

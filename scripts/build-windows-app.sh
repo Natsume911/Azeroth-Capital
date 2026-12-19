@@ -8,6 +8,11 @@
 # The version is the workspace's (Cargo.toml); the build number and commit
 # are stamped into the app and into the bundled addon, whose self-test
 # reports them back, as the Mac build does.
+#
+# Signed when AC_WINDOWS_SIGN is set (the Release workflow sets it up from
+# the repository's secrets: scripts/sign-windows.ps1 -Setup, docs/SIGNING.md):
+# Tauri then signs the app, its uninstaller and the installer with
+# scripts/sign-windows.ps1 as it builds them. Without it nothing is signed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,12 +39,28 @@ grep -q "^ns.build = \"${ADDON_BUILD}\"\$" "$STAGE/AzerothCapital/Core.lua" || {
 # The engine's bridge for the window must match the engine.
 python3 scripts/gen-desktop-api.py --check
 
+CONFIG="{\"version\":\"${VERSION}\"}"
+if [[ -n "${AC_WINDOWS_SIGN:-}" ]]; then
+  SIGN_SCRIPT="$(cygpath -m "$PWD/scripts/sign-windows.ps1" 2>/dev/null || echo "$PWD/scripts/sign-windows.ps1")"
+  [[ "$SIGN_SCRIPT" =~ ^[A-Za-z0-9:/._-]+$ ]] || { echo "Error: unexpected characters in $SIGN_SCRIPT" >&2; exit 1; }
+  # "%1": the file Tauri signs (bundle > windows > signCommand).
+  CONFIG="{\"version\":\"${VERSION}\",\"bundle\":{\"windows\":{\"signCommand\":{\"cmd\":\"pwsh\",\"args\":[\"-NoProfile\",\"-NonInteractive\",\"-ExecutionPolicy\",\"Bypass\",\"-File\",\"${SIGN_SCRIPT}\",\"-Path\",\"%1\"]}}}}"
+  echo "Signing on: the app, its uninstaller and the installer."
+fi
+
 cd desktop
 npm ci --no-audit --no-fund
-npx tauri build --config "{\"version\":\"${VERSION}\"}" "$@"
+npx tauri build --config "$CONFIG" "$@"
 cd ..
 
 mkdir -p dist
 SETUP="$(ls desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)"
 cp "$SETUP" dist/AzerothCapital-Windows-Setup.exe
+if [[ -n "${AC_WINDOWS_SIGN:-}" ]]; then
+  # The installer's signature must hold; the app's (signed in place by
+  # Tauri before it is packed) is checked too.
+  pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/sign-windows.ps1 -Verify dist/AzerothCapital-Windows-Setup.exe
+  pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/sign-windows.ps1 -Verify desktop/src-tauri/target/release/azeroth-capital.exe \
+    || echo "::warning::The app's own file in target/release shows no valid signature: check the installed app (docs/SIGNING.md)."
+fi
 echo "dist/AzerothCapital-Windows-Setup.exe (Azeroth Capital ${VERSION}, build ${BUILD} ${COMMIT})"

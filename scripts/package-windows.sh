@@ -13,6 +13,11 @@ OUT="$ROOT/dist/AzerothCapital-Windows"
 rm -rf "$OUT" "$ROOT/dist/AzerothCapital-Windows.zip"
 mkdir -p "$OUT/Addon"
 cp target/release/capital.exe "$OUT/"
+# Signed when the Release workflow set signing up (scripts/sign-windows.ps1,
+# docs/SIGNING.md).
+if [[ -n "${AC_WINDOWS_SIGN:-}" ]]; then
+  pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/sign-windows.ps1 -Path "$OUT/capital.exe"
+fi
 cp -R addon/AzerothCapital "$OUT/Addon/"
 if [[ -f addon/AzerothCapital_World/WorldData.lua ]]; then
   cp -R addon/AzerothCapital_World "$OUT/Addon/"

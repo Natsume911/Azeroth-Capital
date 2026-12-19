@@ -9,6 +9,18 @@ name: Release
 # published together by one job once both Macs have built: one
 # SHA256SUMS.txt lists both disk images and the addon zip.
 # By hand: run it from the Actions tab with the release's tag as input.
+#
+# Signing (docs/SIGNING.md): with the repository secrets of a Developer ID
+# certificate (MACOS_CERTIFICATE_P12…) the Mac app and its disk images are
+# signed with it and, with an App Store Connect key (APPLE_API_KEY_P8…) or
+# an Apple ID (APPLE_ID…), notarized by Apple and stapled; with Azure
+# Trusted Signing (AZURE_CLIENT_SECRET…) or a certificate file
+# (WINDOWS_CERTIFICATE_PFX…) the Windows app, its installer and the
+# companion are signed. A file signed this way is uploaded with a label
+# saying so, which the website reads. Without the secrets every step of it
+# is skipped and the files are built and published unsigned, as before.
+# This workflow never runs on a pull request, so a fork's code never sees
+# the secrets.
 on:
   push:
     tags: ["v*"]
@@ -37,6 +49,10 @@ jobs:
   release:
     if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: macos-15
+    env:
+      MAC_SIGNING: ${{ github.event_name != 'pull_request' && secrets.MACOS_CERTIFICATE_P12 != '' }}
+    outputs:
+      notarized: ${{ steps.signed.outputs.notarized }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -57,13 +73,37 @@ jobs:
       # from Efficient Games' EG Link output data set (CC BY 4.0).
       - name: World catalogue
         run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      # The Developer ID certificate and the notarization credentials, in
+      # a keychain of this run (only with the secrets).
+      - name: Signing with the Developer ID
+        if: env.MAC_SIGNING == 'true'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: scripts/ci-macos-signing.sh
       # Apple silicon only here: Xcode's linker crashes on the universal
       # build (scripts/build-macos.sh --universal). Intel Macs get their own
-      # build on an Intel runner (the `intel` job).
+      # build on an Intel runner (the `intel` job). Signed and notarized
+      # when the step above set it up.
       - name: Build the app and DMG
         run: scripts/build-macos.sh --dmg
       - name: The app is for Apple silicon
         run: lipo -archs "dist/Azeroth Capital.app/Contents/MacOS/AzerothCapital" | grep -qx arm64
+      - name: Signed and notarized
+        id: signed
+        shell: bash
+        run: |
+          if [[ "$MAC_SIGNING" == true ]]; then scripts/ci-macos-signing.sh --check; fi
+          echo "notarized=$([[ "$MAC_SIGNING" == true && -n "${NOTARY_PROFILE:-}" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Signing keychain removed
+        if: always() && env.MAC_SIGNING == 'true'
+        run: scripts/ci-macos-signing.sh --cleanup
       - name: Addon zip
         run: |
           scripts/package-addon.sh dist/addon
@@ -84,6 +124,10 @@ jobs:
   intel:
     if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: macos-15-intel
+    env:
+      MAC_SIGNING: ${{ github.event_name != 'pull_request' && secrets.MACOS_CERTIFICATE_P12 != '' }}
+    outputs:
+      notarized: ${{ steps.signed.outputs.notarized }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -99,12 +143,33 @@ jobs:
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
       - name: World catalogue
         run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      - name: Signing with the Developer ID
+        if: env.MAC_SIGNING == 'true'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: scripts/ci-macos-signing.sh
       - name: Build the app and DMG (Intel)
         run: scripts/build-macos.sh --dmg
       - name: The app is for Intel
         run: |
           lipo -archs "dist/Azeroth Capital.app/Contents/MacOS/AzerothCapital" | grep -qx x86_64
           ls dist/AzerothCapital-*-intel.dmg
+      - name: Signed and notarized
+        id: signed
+        shell: bash
+        run: |
+          if [[ "$MAC_SIGNING" == true ]]; then scripts/ci-macos-signing.sh --check; fi
+          echo "notarized=$([[ "$MAC_SIGNING" == true && -n "${NOTARY_PROFILE:-}" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Signing keychain removed
+        if: always() && env.MAC_SIGNING == 'true'
+        run: scripts/ci-macos-signing.sh --cleanup
       - uses: actions/upload-artifact@v5
         with:
           name: release-mac-intel
@@ -148,15 +213,28 @@ jobs:
           subject-path: |
             dist/*.dmg
             dist/AzerothCapital-addon.zip
+      # A disk image Apple notarized is labelled so on the release (the
+      # website reads the label: no "Open Anyway" steps for it).
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/release-upload.sh dist/*.dmg dist/AzerothCapital-addon.zip dist/SHA256SUMS.txt
+          ARM_NOTARIZED: ${{ needs.release.outputs.notarized }}
+          INTEL_NOTARIZED: ${{ needs.intel.outputs.notarized }}
+        run: |
+          files=()
+          for f in dist/*.dmg; do
+            name="$(basename "$f")"
+            case "$name" in *-intel.dmg) done_="$INTEL_NOTARIZED" ;; *) done_="$ARM_NOTARIZED" ;; esac
+            if [[ "$done_" == true ]]; then files+=("$f#$name (signed and notarized)"); else files+=("$f"); fi
+          done
+          scripts/release-upload.sh "${files[@]}" dist/AzerothCapital-addon.zip dist/SHA256SUMS.txt
 
   # The Windows companion, attached to the same release.
   windows:
     if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: windows-latest
+    env:
+      WINDOWS_SIGNING: ${{ github.event_name != 'pull_request' && (secrets.AZURE_CLIENT_SECRET != '' || secrets.WINDOWS_CERTIFICATE_PFX != '') }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -180,12 +258,43 @@ jobs:
       - name: World catalogue
         shell: bash
         run: $(command -v python || command -v python3) -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      # Azure Trusted Signing's client, or the certificate file in this
+      # runner's store (only with the secrets).
+      - name: Signing
+        if: env.WINDOWS_SIGNING == 'true'
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+          AZURE_SIGNING_CLIENT_VERSION: ${{ vars.AZURE_SIGNING_CLIENT_VERSION }}
+        run: scripts/sign-windows.ps1 -Setup
+      # Signed as they are built when the step above set it up (Azure's
+      # client reads its credentials from these steps' environment).
       - name: Windows companion
         shell: bash
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: scripts/package-windows.sh
       - name: Windows app and installer
         shell: bash
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: scripts/build-windows-app.sh
+      - name: Signing certificate removed
+        if: always() && env.WINDOWS_SIGNING == 'true'
+        shell: pwsh
+        run: scripts/sign-windows.ps1 -Cleanup
       # The app's own updater checks the installer against this list.
       - name: Checksums
         shell: bash
@@ -197,8 +306,13 @@ jobs:
           subject-path: |
             dist/AzerothCapital-Windows-Setup.exe
             dist/AzerothCapital-Windows.zip
+      # A signed installer is labelled so on the release (the website reads
+      # the label: no "Run anyway" steps for it).
       - name: Attach to the release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/release-upload.sh dist/AzerothCapital-Windows-Setup.exe dist/AzerothCapital-Windows.zip dist/SHA256SUMS-windows.txt
+        run: |
+          setup=dist/AzerothCapital-Windows-Setup.exe
+          if [[ -n "${AC_WINDOWS_SIGN:-}" ]]; then setup="$setup#AzerothCapital-Windows-Setup.exe (signed)"; fi
+          scripts/release-upload.sh "$setup" dist/AzerothCapital-Windows.zip dist/SHA256SUMS-windows.txt
