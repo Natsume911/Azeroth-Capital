@@ -258,8 +258,7 @@ struct SettingsView: View {
             SettingsGroup(L("Lingua e aspetto", "Language & appearance")) {
                 SettingRow(L("Lingua", "Language")) {
                     Picker("", selection: binding(\.language, s.language)) {
-                        Text("Italiano").tag("it")
-                        Text("English").tag("en")
+                        ForEach(Lang.choices, id: \.self) { c in Text(Lang.name(c)).tag(c) }
                     }
                     .labelsHidden()
                     .frame(width: 220)

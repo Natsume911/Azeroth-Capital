@@ -10,7 +10,7 @@ import "./Settings.css";
 import { useEffect, useState } from "preact/hooks";
 import { CircleCheck, Copy, ExternalLink, FolderOpen, Lock, OctagonX } from "lucide-preact";
 import { call } from "../bridge";
-import { L, lang } from "../i18n";
+import { L, lang, languageChoices } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type AppState } from "../store";
 import { engine, type AddonDiagnosticsInfo, type AppSettings, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type LivesHorizonInfo, type MarketId, type UpdateInfo } from "../generated/engine";
@@ -204,10 +204,7 @@ function GeneralTab(p: { app: AppState; s: AppSettings; appearance: string }) {
           <Select
             value={s.language}
             width={220}
-            options={[
-              { value: "it", label: "Italiano" },
-              { value: "en", label: "English" },
-            ]}
+            options={languageChoices()}
             onChange={(language) => save({ language })}
           />
         </SettingRow>
