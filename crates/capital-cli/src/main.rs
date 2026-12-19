@@ -1199,9 +1199,15 @@ fn print_today(p: &capital_engine::TodayPlan) {
             _ => format!("{} ({})", gold(l.outcome.mean), l.outcome.evidence.as_str().replace('_', " ")),
         };
         println!("  {:<6} {:>4}x {:<36} {:<30} {}", l.kind, l.quantity, l.name, band, l.why);
+        println!("         {} · reliability {}: {}", l.advice, l.reliability, l.reliability_text);
     }
     for l in &p.left_out {
         println!("  left out: {} — {}", l.name, l.why);
+    }
+    let d = &p.data;
+    println!("  data: {} ({}) · {} · prices {} · sales measured {} of 7 days", d.word, d.reasons.join("; "), d.market, d.age_text, d.days_observed);
+    for s in &d.sources {
+        println!("    {s}");
     }
 }
 

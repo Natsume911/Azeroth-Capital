@@ -231,6 +231,7 @@ impl AzerothEngine {
             goal_gold: s.goal_gold,
             goal_deadline: s.goal_deadline,
             tk_sales: s.tk_sales,
+            detail_mode: s.detail_mode.clone(),
         })
     }
 
@@ -291,6 +292,9 @@ impl AzerothEngine {
         }
         if capital_engine::settings_choices::TIME_CHOICES.contains(&settings.time_choice.as_str()) {
             s.time_choice = settings.time_choice;
+        }
+        if capital_engine::settings_choices::DETAIL_MODES.contains(&settings.detail_mode.as_str()) {
+            s.detail_mode = settings.detail_mode;
         }
         // The goal: both or neither.
         match (settings.goal_gold.filter(|g| *g > 0), settings.goal_deadline.filter(|d| *d > 0)) {

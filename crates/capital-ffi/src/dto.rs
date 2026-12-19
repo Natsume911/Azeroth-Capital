@@ -95,10 +95,19 @@ pub struct AppSettings {
     /// turning it off forgets what it brought).
     #[serde(default = "yes")]
     pub tk_sales: bool,
+    /// How much the pages show: `simple` (the default, for new and
+    /// existing installs: Today as plain cards) or `advanced` (every
+    /// figure). Any page can read it; only Today and a few lists change.
+    #[serde(default = "simple")]
+    pub detail_mode: String,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn simple() -> String {
+    "simple".into()
 }
 
 /// What an action, or a plan, is expected to bring: the median and the
@@ -3924,6 +3933,120 @@ pub struct PlanLineInfo {
     /// December): expected +3g 10s, made +2g 40s; sold 18 of 20 in about 2
     /// days".
     pub last_time: Option<String>,
+    /// The action in a few words, for a simple card ("Craft 10", "Buy 12,
+    /// at most 1g 20s each, and resell at auction", "Sell 5"); a
+    /// purchase's most a unit may cost.
+    #[serde(default)]
+    pub advice: String,
+    #[serde(default)]
+    pub buy_max: Option<i64>,
+    /// When the gold is back, in words ("within the day", "in ~2 days",
+    /// "unknown").
+    #[serde(default)]
+    pub sell_when: String,
+    /// The advanced figures, each `None` with why (shown on hover) when
+    /// this house's data do not say it: the expected profit over the gold
+    /// tied up; units sold a day here and on sale now of what the line
+    /// sells; the chance a 24-hour listing sells its units out (0 to 1).
+    #[serde(default)]
+    pub roi: Option<f64>,
+    #[serde(default)]
+    pub roi_why: Option<String>,
+    #[serde(default)]
+    pub sold_per_day: Option<f64>,
+    #[serde(default)]
+    pub sold_per_day_why: Option<String>,
+    #[serde(default)]
+    pub on_sale: Option<u64>,
+    #[serde(default)]
+    pub on_sale_why: Option<String>,
+    #[serde(default)]
+    pub sell_24h: Option<f64>,
+    #[serde(default)]
+    pub sell_24h_why: Option<String>,
+    /// How far its figure can be trusted: `high`, `medium` or `low`, from
+    /// what it rests on (a measured range or a first estimate, the signs
+    /// of doubt, the chance of a loss), and why in words.
+    #[serde(default)]
+    pub reliability: String,
+    #[serde(default)]
+    pub reliability_text: String,
+    /// The panel behind the line's "Why?", in four parts.
+    pub explain: LineExplainInfo,
+}
+
+/// Why a line of today's plan is advised, what it can earn, how reliable
+/// the estimate is and how fresh the data are: sentences in the app's
+/// language, in that order.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LineExplainInfo {
+    pub why: Vec<String>,
+    pub earn: Vec<String>,
+    pub reliable: Vec<String>,
+    pub fresh: Vec<String>,
+}
+
+impl From<engine::LineExplain> for LineExplainInfo {
+    fn from(e: engine::LineExplain) -> Self {
+        LineExplainInfo { why: e.why, earn: e.earn, reliable: e.reliable, fresh: e.fresh }
+    }
+}
+
+/// How good the data under today's plan are: one word and why, the
+/// market, when its prices were taken, the days its sales were measured,
+/// what today's items sell a day, where each figure comes from.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct DataQualityInfo {
+    /// `good`, `fair` or `poor`; why, one clause each.
+    pub word: String,
+    pub reasons: Vec<String>,
+    /// "EU · Normal · Alliance".
+    pub market: String,
+    /// When this house's latest prices were taken (Unix time), and how
+    /// long ago in words ("18 minutes ago"); none without prices.
+    pub updated_at: Option<i64>,
+    pub age_text: String,
+    /// Days of the last seven with this house's sales measured, and days
+    /// of saved prices.
+    pub days_observed: u32,
+    pub history_days: f64,
+    /// Units sold a day here of today's items (their median), in a
+    /// sentence too.
+    pub sales_per_day: Option<f64>,
+    pub sales_text: Option<String>,
+    /// `umbral`, `blizzard`, `addon_scan`, `import`, `demo` (empty without
+    /// prices); `tk`, `scans` (the app's hourly scans), `region`, `demo`.
+    pub price_source: String,
+    pub sales_source: String,
+    /// Each source in words, the player's own data last.
+    pub sources: Vec<String>,
+    /// When the addon last read the character, and that in a sentence.
+    pub own_at: Option<i64>,
+    pub own_text: String,
+    /// The prices are the demo's.
+    pub demo: bool,
+}
+
+impl From<engine::DataQuality> for DataQualityInfo {
+    fn from(d: engine::DataQuality) -> Self {
+        DataQualityInfo {
+            word: d.word,
+            reasons: d.reasons,
+            market: d.market,
+            updated_at: d.updated_at,
+            age_text: d.age_text,
+            days_observed: d.days_observed,
+            history_days: d.history_days,
+            sales_per_day: d.sales_per_day,
+            sales_text: d.sales_text,
+            price_source: d.price_source,
+            sales_source: d.sales_source,
+            sources: d.sources,
+            own_at: d.own_at,
+            own_text: d.own_text,
+            demo: d.demo,
+        }
+    }
 }
 
 /// An action left out of today's plan.
@@ -4016,6 +4139,9 @@ pub struct TodayPlanInfo {
     /// The plan shown before was kept (the new one was not worth the
     /// change).
     pub kept_previous: bool,
+    /// How good the data under the plan are (both modes; compact in the
+    /// simple one).
+    pub data: DataQualityInfo,
 }
 
 impl From<engine::TodayPlan> for TodayPlanInfo {
@@ -4067,6 +4193,20 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     doubt: l.doubt,
                     doubt_text: l.doubt_text,
                     last_time: l.last_time,
+                    advice: l.advice,
+                    buy_max: l.buy_max,
+                    sell_when: l.sell_when,
+                    roi: l.roi,
+                    roi_why: l.roi_why,
+                    sold_per_day: l.sold_per_day,
+                    sold_per_day_why: l.sold_per_day_why,
+                    on_sale: l.on_sale,
+                    on_sale_why: l.on_sale_why,
+                    sell_24h: l.sell_24h,
+                    sell_24h_why: l.sell_24h_why,
+                    reliability: l.reliability,
+                    reliability_text: l.reliability_text,
+                    explain: l.explain.into(),
                 })
                 .collect(),
             left_out: p.left_out.into_iter().map(|l| LeftOutInfo { kind: l.kind, item_id: l.item_id, name: l.name, why_code: l.why_code, why: l.why }).collect(),
@@ -4089,6 +4229,7 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
             concentration: p.concentration,
             quantity_rule: p.quantity_rule,
             kept_previous: p.kept_previous,
+            data: p.data.into(),
         }
     }
 }

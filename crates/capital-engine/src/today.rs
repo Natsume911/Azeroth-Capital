@@ -49,6 +49,7 @@ use capital_core::{ItemId, Timestamp, DAY};
 
 use crate::analysis::{coins, tr};
 use crate::settings::Settings;
+use crate::today_detail::{advice_words, explain_line, reliability, reliability_words, DataQuality, LineExplain, Reliability};
 use crate::{Engine, Result};
 
 /// Actions of each type before the minutes of that type are measured.
@@ -141,6 +142,50 @@ pub struct TodayLine {
     /// player's own records ([`crate::advice_log::last_time_words`]).
     #[serde(default)]
     pub last_time: Option<String>,
+    /// The action in a few words, for a card ("Craft 10", "Buy 12, at most
+    /// 1g 20s each, and resell at auction", "Sell 5";
+    /// [`crate::today_detail::advice_words`]), and for a purchase the most
+    /// a unit may cost (a bargain's ceiling, a merchant's price).
+    #[serde(default)]
+    pub advice: String,
+    #[serde(default)]
+    pub buy_max: Option<Copper>,
+    /// When the gold is back, in words ("within the day", "in ~2 days";
+    /// "unknown").
+    #[serde(default)]
+    pub sell_when: String,
+    /// The figures an experienced player asks for, each `None` with why
+    /// when this house's data do not say it (never a figure made up): the
+    /// expected profit (its median, else its mean) over the gold it ties
+    /// up; the units of what it sells here sold a day and on sale now; the
+    /// chance a 24-hour listing of its units sells them out (the stock
+    /// advice's chance, [`crate::liquidity::SellAdvice::p24`]).
+    #[serde(default)]
+    pub roi: Option<f64>,
+    #[serde(default)]
+    pub roi_why: Option<String>,
+    #[serde(default)]
+    pub sold_per_day: Option<f64>,
+    #[serde(default)]
+    pub sold_per_day_why: Option<String>,
+    #[serde(default)]
+    pub on_sale: Option<u64>,
+    #[serde(default)]
+    pub on_sale_why: Option<String>,
+    #[serde(default)]
+    pub sell_24h: Option<f64>,
+    #[serde(default)]
+    pub sell_24h_why: Option<String>,
+    /// How far its figure can be trusted, in a word (`high`, `medium`,
+    /// `low`; [`crate::today_detail::reliability`]), and why in words.
+    #[serde(default)]
+    pub reliability: String,
+    #[serde(default)]
+    pub reliability_text: String,
+    /// Why it is advised, what it can earn, how reliable the estimate is,
+    /// how fresh the data are: the panel behind the line's "Why?".
+    #[serde(default)]
+    pub explain: LineExplain,
 }
 
 /// An item the player asked never to be offered.
@@ -242,6 +287,11 @@ pub struct TodayPlan {
     /// The plan shown before was kept: the new one was not worth the
     /// change.
     pub kept_previous: bool,
+    /// How good the data under the plan are: a word, the market, the age
+    /// of the prices, the days measured, the sources
+    /// ([`crate::today_detail::DataQuality`]).
+    #[serde(default)]
+    pub data: DataQuality,
 }
 
 /// Minutes an action takes, measured on the player's own days.
@@ -456,12 +506,19 @@ impl Engine {
             /// A cooldown: its length and whether that is the table's.
             cooldown: Option<Option<(u32, bool)>>,
             outlet: Option<String>,
+            /// A purchase: the most a unit may cost (the bargain's ceiling,
+            /// the merchant's price), for the advice in words.
+            buy_max: Option<Copper>,
+            /// Units the line sells for each of its units (a craft's
+            /// units a craft; 1 otherwise).
+            per: f64,
         }
         let mut extra: Vec<Extra> = Vec::new();
         // Minutes of `n` actions at the auction house (0 until measured).
         let at = |n: f64| minutes.map_or(0.0, |m| n * m.at_house);
         // Where the sales a day come from, as the batches say it.
-        let source = crate::analysis::origin_words(&settings, &self.sales_origin(market, now)?);
+        let origin = self.sales_origin(market, now)?;
+        let source = crate::analysis::origin_words(&settings, &origin);
         // The player's own units to sell (bags, bank, mail, on auction): a
         // listing waits behind them too, as a batch does in the plan.
         let own: BTreeMap<ItemId, u64> = character
@@ -556,6 +613,8 @@ impl Engine {
                     cash,
                     cooldown: cd.map(|(_, length, _)| length),
                     outlet: Some(c.outlet.as_str().to_string()),
+                    buy_max: None,
+                    per: per_craft,
                 });
             }
         }
@@ -580,7 +639,8 @@ impl Engine {
                     let step = Step { gold: f.total_cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: f.item_id, key: format!("flip:{}", f.item_id), name: f.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
                     let cash = Cash::Units { item: f.item_id, per: 1.0, price: f.sell_unit, bought: true };
-                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None });
+                    let buy_max = Some(if f.max_buy > 0 { f.max_buy } else { f.buy_unit });
+                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max, per: 1.0 });
                 }
                 // Goods from a merchant of the character's side, sold at
                 // auction: unit by unit as a bargain, the sale drawn the
@@ -614,7 +674,7 @@ impl Engine {
                     let step = Step { gold: r.cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: r.item_id, key: format!("resale:{}:{}", r.item_id, r.npc_id), name: r.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
                     let cash = Cash::Units { item: r.item_id, per: 1.0, price: r.sell_unit, bought: false };
-                    extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale"), untimed: Some(Untimed::Merchant), cash, cooldown: None, outlet: None });
+                    extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale"), untimed: Some(Untimed::Merchant), cash, cooldown: None, outlet: None, buy_max: Some(r.buy_unit), per: 1.0 });
                 }
                 // Gear to disenchant, for a character whose Enchanting can.
                 let skill = character.as_ref().and_then(crate::analysis::enchanting_skill);
@@ -635,7 +695,7 @@ impl Engine {
                     let step = Step { gold: d.cost / q as Copper, minutes: at(1.0 + f64::from(posts)) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: d.item_id, key: format!("disenchant:{}", d.item_id), name: d.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
                     let cash = Cash::Results(d.results.iter().map(|r| (r.item_id, r.units, r.unit)).collect());
-                    extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant"), untimed: Some(Untimed::Disenchanting), cash, cooldown: None, outlet: None });
+                    extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant"), untimed: Some(Untimed::Disenchanting), cash, cooldown: None, outlet: None, buy_max: Some(d.max_unit), per: 1.0 });
                 }
             }
         }
@@ -650,7 +710,8 @@ impl Engine {
             actions.push(Action { kind: ActionKind::Carry, item_id: o.item_id, key: format!("carry:{}:{}:{}", o.item_id, o.buy.as_str(), o.sell.as_str()), name: o.name.clone(), steps: vec![step], evidence: outcome.evidence, cases: outcome.cases });
             // The cross-market page's days, at the house it is sold at.
             let cash = Cash::Days(Some(o.days_to_sell), Borrowed::Trade);
-            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: Some(Untimed::Trip), cash, cooldown: None, outlet: None });
+            let buy_max = Some(if o.max_buy > 0 { o.max_buy } else { o.buy_unit });
+            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: Some(Untimed::Trip), cash, cooldown: None, outlet: None, buy_max, per: 1.0 });
         }
         // 4. The sales from stock: what each adds over a merchant's price.
         // The units the plan's crafts take from stock are the crafts': they
@@ -672,7 +733,7 @@ impl Engine {
                 actions.push(Action { kind: ActionKind::Sell, item_id: a.item_id, key: format!("sell:{}", a.item_id), name: a.name.clone(), steps: vec![step], evidence: o.evidence, cases: o.cases });
                 // The stock advice's own days.
                 let cash = Cash::Days(a.days_to_sell, Borrowed::Stock);
-                extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None });
+                extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max: None, per: 1.0 });
             }
         }
 
@@ -727,6 +788,9 @@ impl Engine {
         // How the last advice of each kind and item went.
         let last_times = self.last_times(&market.id(), settings.language != "en", now)?;
         let mut lines = Vec::new();
+        // Each line's word of trust, for its explanation once the next
+        // move is known.
+        let mut trusts: Vec<Reliability> = Vec::new();
         let (mut buys, mut crafts, mut posts) = (0u32, 0u32, 0u32);
         // The minutes of the lines that have them, and whether all do.
         let (mut timed_minutes, mut all_timed) = (0.0f64, true);
@@ -777,6 +841,59 @@ impl Engine {
                 .map(String::from)
                 .collect();
             let doubt_text = doubt_words(&settings, &doubt);
+            let sell_days = sell_days.filter(|d| d.is_finite());
+            // What the line sells at this house, and how many: a craft its
+            // units, anything else its own; or why it is not sold here.
+            let sold_here: std::result::Result<(ItemId, u64), String> = if kind_label == "carry" {
+                Err(t("si vende nell'altra casa d'aste: vedi «Tra mercati»", "sold at the other auction house: see «Cross-market»"))
+            } else if kind_label == "disenchant" || x.outlet.as_deref() == Some("disenchant") {
+                Err(t("si vendono polveri ed essenze, non l'oggetto", "the dust and essences are sold, not the item"))
+            } else {
+                Ok((act.item_id, (quantity as f64 * x.per).ceil().max(1.0) as u64))
+            };
+            let no_book = || t("mancano i prezzi di questa casa", "this house's prices are missing");
+            let (sold_per_day, sold_per_day_why) = match (&sold_here, book.as_ref()) {
+                (Err(why), _) => (None, Some(why.clone())),
+                (Ok(_), None) => (None, Some(no_book())),
+                (Ok((item, _)), Some(b)) => match b.sold_per_day(*item) {
+                    Some(v) => (Some(v), None),
+                    None => (None, Some(t("nessuna fonte dice le sue vendite al giorno in questa casa", "no source tells its sales a day at this house"))),
+                },
+            };
+            let (on_sale, on_sale_why) = match (&sold_here, book.as_ref()) {
+                (Err(why), _) => (None, Some(why.clone())),
+                (Ok(_), None) => (None, Some(no_book())),
+                // Not in the latest prices: nobody lists it now.
+                (Ok((item, _)), Some(b)) => (Some(b.quote(*item).map_or(0, |q| q.quantity)), None),
+            };
+            // The chance a day's listing sells the units out: the stock
+            // advice's, worked out for the plan shown only (it reads the
+            // house's auctions and the player's own).
+            let (sell_24h, sell_24h_why) = match (&sold_here, book.as_ref()) {
+                (Err(why), _) => (None, Some(why.clone())),
+                (Ok(_), None) => (None, Some(no_book())),
+                (Ok(_), Some(_)) if !shown => (None, Some(t("non calcolata", "not worked out"))),
+                (Ok((item, units)), Some(b)) => {
+                    let price = b.sell_price(*item).or_else(|| b.quote(*item).map(|q| q.market_value)).unwrap_or(0);
+                    let vendor = b.item(*item).and_then(|i| i.vendor_sell).unwrap_or(0);
+                    match self.sell_advice(market, b, *item, *units, 0.0, b.fees.net_of_cut(price) - vendor, now) {
+                        Ok(Some(a)) if a.p24.is_finite() => (Some(a.p24.clamp(0.0, 1.0)), None),
+                        Ok(_) => (None, Some(t("nessuno visto comprarlo in questa casa", "nobody seen buying it at this house"))),
+                        Err(_) => (None, Some(t("non calcolabile adesso", "cannot be worked out now"))),
+                    }
+                }
+            };
+            let value = line_outcome.p50.unwrap_or(line_outcome.mean);
+            let (roi, roi_why) = if l.gold > 0 {
+                (Some(value as f64 / l.gold as f64), None)
+            } else if kind_label == "sell" {
+                (None, Some(t("merce già tua: nessun oro impegnato", "goods already yours: no gold tied up")))
+            } else {
+                (None, Some(t("nessun oro impegnato: i materiali li hai già", "no gold tied up: you already have the materials")))
+            };
+            let (trust, reasons) = reliability(&line_outcome, &doubt, sell_days);
+            let reliability_text = reliability_words(&settings, &line_outcome, doubt_text.as_deref(), &reasons);
+            trusts.push(trust);
             lines.push(TodayLine {
                 kind: x.label.unwrap_or(act.kind.as_str()).into(),
                 key: act.key.clone(),
@@ -795,7 +912,11 @@ impl Engine {
                 limit: x.limit.map(|q| q.as_str().into()),
                 share_cap: x.share_cap,
                 next_sells: x.next_sells,
-                sell_days: sell_days.filter(|d| d.is_finite()),
+                sell_when: match sell_days {
+                    Some(d) => crate::analysis::sell_when(&settings, d),
+                    None => t("sconosciuto", "unknown"),
+                },
+                sell_days,
                 sell_text: Some(sell_text),
                 duration: x.duration,
                 speed: x.speed.clone(),
@@ -806,6 +927,19 @@ impl Engine {
                 doubt,
                 doubt_text,
                 last_time: last_times.get(&(advice_kind(kind_label).to_string(), act.item_id)).cloned(),
+                advice: advice_words(&settings, kind_label, quantity, l.gold, x.buy_max),
+                buy_max: x.buy_max,
+                roi,
+                roi_why,
+                sold_per_day,
+                sold_per_day_why,
+                on_sale,
+                on_sale_why,
+                sell_24h,
+                sell_24h_why,
+                reliability: trust.as_str().into(),
+                reliability_text,
+                explain: LineExplain::default(),
             });
         }
         let mut left_out: Vec<TodayLeftOut> = a
@@ -872,6 +1006,12 @@ impl Engine {
         let next = next_line_skipping(&lines, &skipped);
         let next_text = next.map(|i| move_words(&settings, &lines[i]));
         let next_facts = next.map(|i| move_facts(&settings, &lines[i]));
+        // How good the data are, and the panel behind every line.
+        let sold_items: Vec<ItemId> = lines.iter().filter(|l| l.sold_per_day.is_some()).map(|l| l.item_id).collect();
+        let data = self.data_quality(&settings, market, character.as_ref(), &origin, book.as_ref(), &sold_items, now)?;
+        for (i, l) in lines.iter_mut().enumerate() {
+            l.explain = explain_line(&settings, l, next == Some(i), trusts[i], &data);
+        }
         let headline = headline(&settings, &outcome, lines.len());
         let evidence_text = if lines.is_empty() {
             let prices = self.db().latest_snapshot_info(market)?.is_some_and(|i| i.quote_count > 0);
@@ -924,6 +1064,7 @@ impl Engine {
             quantity_rule: crate::analysis::QUANTITY_RULE.as_str().into(),
             kept_previous: a.kept_previous,
             outcome,
+            data,
         })
     }
 }
@@ -1493,6 +1634,20 @@ mod tests {
             doubt: Vec::new(),
             doubt_text: None,
             last_time: None,
+            advice: String::new(),
+            buy_max: None,
+            sell_when: String::new(),
+            roi: None,
+            roi_why: None,
+            sold_per_day: None,
+            sold_per_day_why: None,
+            on_sale: None,
+            on_sale_why: None,
+            sell_24h: None,
+            sell_24h_why: None,
+            reliability: String::new(),
+            reliability_text: String::new(),
+            explain: LineExplain::default(),
         }
     }
 

@@ -140,6 +140,10 @@ pub struct SellAdvice {
     pub net_per_unit: [Copper; 3],
     /// From the chance a 24-hour listing sells it out.
     pub speed: Speed,
+    /// That chance itself (corrected on the player's own auctions as
+    /// `p_first` is): Today's "sells within 24 h" figure.
+    #[serde(default)]
+    pub p24: f64,
     pub reason: DurationReason,
     /// Days of the item's own hourly prices behind the curve (0: the
     /// class's, a first estimate).
@@ -406,6 +410,7 @@ impl Engine {
             hours_p50: odds.hours_p50,
             net_per_unit: [a.per_duration[0].net_per_unit.round() as Copper, a.per_duration[1].net_per_unit.round() as Copper, a.per_duration[2].net_per_unit.round() as Copper],
             speed: Speed::of((p24 * 10.0).round() / 10.0),
+            p24,
             reason: a.reason,
             curve_days: curve.days,
             sessions,

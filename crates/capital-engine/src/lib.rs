@@ -58,6 +58,7 @@ pub mod terminal;
 pub mod tk;
 pub mod tk_check;
 pub mod today;
+pub mod today_detail;
 pub mod tuning;
 pub mod updates;
 pub mod vendor_flip;
@@ -91,12 +92,13 @@ pub use reset_stock::{LastTimePath, PathPoint, ResetDay, ResetLine, ResetStock, 
 pub use settings::{Settings, SourcePreference};
 /// The simple choices of the settings, as the front-ends offer them.
 pub mod settings_choices {
-    pub use crate::settings::{RISK_PROFILES, TIME_CHOICES};
+    pub use crate::settings::{DETAIL_MODES, RISK_PROFILES, TIME_CHOICES};
 }
 pub use sheet::{CharacterSheet, SheetSlot, StatValue, Upgrade};
 pub use stock::{CraftAdvice, StockAdvice, StockHolder};
 pub use terminal::{CooldownView, GoldToday, MarketTrend, PriceRef, TrendMover};
 pub use today::{TodayExcluded, TodayLeftOut, TodayLine, TodayPlan};
+pub use today_detail::{DataQuality, LineExplain};
 pub use views::*;
 
 #[derive(Debug, thiserror::Error)]

@@ -4218,3 +4218,58 @@ fn the_last_time_words_say_a_loss_the_time_and_nothing_when_nothing_is_known() {
     assert_eq!(last_time_words(&sell, &o, true).as_deref(), Some("L'ultima volta (21 dicembre): venduti 4 su 4 in circa un giorno"));
     assert_eq!(last_time_words(&sell, &AdviceOutcome::default(), false), None);
 }
+
+/// Every line of today's plan says, for both levels of detail, the action
+/// in a few words, how far to trust it (by the one rule) and why, the panel
+/// behind it in four parts, and each advanced figure or why it is not
+/// known: never a figure made up for what is sold elsewhere.
+#[test]
+fn todays_lines_answer_in_words_and_say_why_a_figure_is_unknown() {
+    use crate::today_detail::reliability;
+    let (e, m, _) = arbitrage_demo();
+    set_enchanting(&e, "demo-liraen", Some(300));
+    let t = e.today(&m, Some("demo-liraen"), NOW).unwrap();
+    assert!(t.lines.len() >= 3, "{:?}", t.lines.iter().map(|l| &l.kind).collect::<Vec<_>>());
+    for l in &t.lines {
+        let at = format!("{} {}", l.kind, l.name);
+        assert!(!l.advice.is_empty() && !l.sell_when.is_empty() && !l.reliability_text.is_empty(), "{at}");
+        assert_eq!(l.reliability, reliability(&l.outcome, &l.doubt, l.sell_days).0.as_str(), "{at}");
+        if !l.doubt.is_empty() {
+            assert_eq!(l.reliability, "low", "{at}: a line to check is never trusted");
+        }
+        let x = &l.explain;
+        assert!(!x.why.is_empty() && !x.earn.is_empty() && !x.reliable.is_empty() && !x.fresh.is_empty(), "{at}");
+        assert!(x.reliable[0].starts_with(&format!("Reliability {}: ", l.reliability)), "{at}: {}", x.reliable[0]);
+        assert!(x.fresh[0].starts_with("This house's prices: updated "), "{at}: {:?}", x.fresh);
+        // A figure, or why not: never both, never neither.
+        assert!(l.roi.is_some() != l.roi_why.is_some() && l.roi.is_some() == (l.gold > 0), "{at}");
+        assert!(l.sold_per_day.is_some() != l.sold_per_day_why.is_some(), "{at}");
+        assert!(l.on_sale.is_some() != l.on_sale_why.is_some(), "{at}");
+        assert!(l.sell_24h.is_some() != l.sell_24h_why.is_some(), "{at}");
+        assert!(l.sell_24h.map_or(true, |p| (0.0..=1.0).contains(&p)), "{at}");
+        // What is sold at the other house, or as dust, has no figure of this one.
+        if l.kind == "carry" || l.kind == "disenchant" {
+            assert!(l.sold_per_day.is_none() && l.on_sale.is_none() && l.sell_24h.is_none(), "{at}");
+        }
+        if l.kind == "flip" || l.kind == "resale" {
+            assert!(l.buy_max.is_some() && l.advice.contains(&crate::analysis::coins(l.buy_max.unwrap())), "{at}: {}", l.advice);
+        }
+    }
+    assert!(t.lines.iter().any(|l| l.sell_24h.is_some() && l.sold_per_day.is_some() && l.on_sale.is_some()), "a line sold here has its figures");
+    if let Some(i) = t.next {
+        assert!(t.lines[i].explain.why.iter().any(|w| w.starts_with("It is the next move")), "{:?}", t.lines[i].explain.why);
+    }
+    // The data under the plan: the demo's, said so.
+    let d = &t.data;
+    assert!(d.demo && d.price_source == "demo" && d.sales_source == "demo", "{d:?}");
+    assert_eq!(d.market, "EU · Normal · Alliance");
+    assert!(d.updated_at.is_some() && d.own_at.is_some() && d.word == "fair", "{d:?}");
+    assert!(d.sources.iter().any(|s| s.starts_with("Prices: demo data")) && d.own_text.starts_with("Liraen (demo): read by the addon"), "{:?}", d.sources);
+    // A fresh engine: no prices, no character, said so.
+    let fresh = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+    let m = fresh.settings().unwrap().market();
+    let d = fresh.today(&m, None, NOW).unwrap().data;
+    assert_eq!((d.word.as_str(), d.updated_at, d.age_text.as_str()), ("poor", None, "never"));
+    assert_eq!(d.reasons[0], "no prices of this house");
+    assert_eq!(d.own_text, "Your character: not read by the addon yet");
+}

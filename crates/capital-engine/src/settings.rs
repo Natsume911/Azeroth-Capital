@@ -88,12 +88,21 @@ pub struct Settings {
     /// Next moves skipped for the day ("Skip for today"): `<line key>@<UTC
     /// day number>`, only today's kept.
     pub skipped_moves: Vec<String>,
+    /// How much the pages show ([`DETAIL_MODES`]): `simple`, the default for
+    /// everyone (Today as plain cards: what to do, what it costs, what it
+    /// should bring, when it sells, how far to trust it), or `advanced`
+    /// (every figure: the range, the return, the sales a day, the units on
+    /// sale, the chance of selling within a day, the evidence). One engine,
+    /// two levels of detail; settings saved before it read as `simple`.
+    pub detail_mode: String,
 }
 
 /// The values of [`Settings::risk_profile`].
 pub const RISK_PROFILES: [&str; 4] = ["auto", "prudent", "balanced", "bold"];
 /// The values of [`Settings::time_choice`].
 pub const TIME_CHOICES: [&str; 3] = ["short", "usual", "long"];
+/// The values of [`Settings::detail_mode`], the default first.
+pub const DETAIL_MODES: [&str; 2] = ["simple", "advanced"];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -129,6 +138,7 @@ impl Default for Settings {
             tk_sales: true,
             excluded_items: Vec::new(),
             skipped_moves: Vec::new(),
+            detail_mode: DETAIL_MODES[0].into(),
         }
     }
 }
@@ -243,7 +253,16 @@ impl Settings {
         if self.goal_gold.is_some_and(|g| g <= 0) || self.goal_deadline.is_some_and(|d| d <= 0) {
             return Err(EngineError::Invalid("the gold goal and its deadline must be positive".into()));
         }
+        if !DETAIL_MODES.contains(&self.detail_mode.as_str()) {
+            return Err(EngineError::Invalid("the level of detail must be simple or advanced".into()));
+        }
         Ok(())
+    }
+
+    /// Whether the pages show every figure (`advanced`) or the plain
+    /// cards (`simple`, also for any value not known).
+    pub fn advanced(&self) -> bool {
+        self.detail_mode == "advanced"
     }
 
     /// The risk profile the plan uses, and whether it was chosen (`false`:
@@ -296,5 +315,29 @@ mod tests {
         let first = Settings::first_launch();
         assert_eq!(first, Settings { language: first.language.clone(), ..Settings::default() });
         assert!(!first.terms_acknowledged, "the welcome screen still shows");
+        assert_eq!(first.detail_mode, "simple", "a new install starts simple");
+    }
+
+    #[test]
+    fn settings_saved_before_the_level_of_detail_read_as_simple() {
+        // A settings document written by 0.14.0: every field but the level
+        // of detail, which came after it.
+        let mut old = serde_json::to_value(Settings { language: "it".into(), risk_profile: "prudent".into(), ..Settings::default() }).unwrap();
+        old.as_object_mut().unwrap().remove("detail_mode");
+        let read: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(read.detail_mode, "simple");
+        assert!(!read.advanced());
+        assert_eq!((read.language.as_str(), read.risk_profile.as_str()), ("it", "prudent"), "the rest is kept");
+        // Through the engine, as an existing install reads it.
+        let e = Engine::in_memory(std::sync::Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let mut stored = serde_json::to_value(Settings { terms_acknowledged: true, ..Settings::default() }).unwrap();
+        stored.as_object_mut().unwrap().remove("detail_mode");
+        e.db().set_setting(KEY, &stored.to_string()).unwrap();
+        let s = e.settings().unwrap();
+        assert!(s.terms_acknowledged && s.detail_mode == "simple");
+        // Advanced is kept; anything else is refused.
+        e.save_settings(&Settings { detail_mode: "advanced".into(), ..s.clone() }).unwrap();
+        assert!(e.settings().unwrap().advanced());
+        assert!(e.save_settings(&Settings { detail_mode: "expert".into(), ..s }).is_err());
     }
 }

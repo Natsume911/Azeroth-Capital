@@ -59,6 +59,8 @@ export interface AppSettings {
   goal_deadline: number | null;
   /** Sales measured per house by auctionhouse.tk.gg (on by default; turning it off forgets what it brought). */
   tk_sales: boolean;
+  /** How much the pages show: `simple` (the default, for new and existing installs: Today as plain cards) or `advanced` (every figure). Any page can read it; only Today and a few lists change. */
+  detail_mode: string;
 }
 
 /** What an action, or a plan, is expected to bring: the median and the band that holds eight cases in ten, the mean, the chance of a loss. Copper. The band is there only when the house's tables passed their test (`evidence` = `market`); otherwise only the mean, and the words for why: `first_estimate`, `cannot_estimate`, `not_measured`. */
@@ -1990,6 +1992,61 @@ export interface PlanLineInfo {
   doubt_text: string | null;
   /** How the last advice of this kind and item went: "Last time (12 December): expected +3g 10s, made +2g 40s; sold 18 of 20 in about 2 days". */
   last_time: string | null;
+  /** The action in a few words, for a simple card ("Craft 10", "Buy 12, at most 1g 20s each, and resell at auction", "Sell 5"); a purchase's most a unit may cost. */
+  advice: string;
+  buy_max: number | null;
+  /** When the gold is back, in words ("within the day", "in ~2 days", "unknown"). */
+  sell_when: string;
+  /** The advanced figures, each `None` with why (shown on hover) when this house's data do not say it: the expected profit over the gold tied up; units sold a day here and on sale now of what the line sells; the chance a 24-hour listing sells its units out (0 to 1). */
+  roi: number | null;
+  roi_why: string | null;
+  sold_per_day: number | null;
+  sold_per_day_why: string | null;
+  on_sale: number | null;
+  on_sale_why: string | null;
+  sell_24h: number | null;
+  sell_24h_why: string | null;
+  /** How far its figure can be trusted: `high`, `medium` or `low`, from what it rests on (a measured range or a first estimate, the signs of doubt, the chance of a loss), and why in words. */
+  reliability: string;
+  reliability_text: string;
+  /** The panel behind the line's "Why?", in four parts. */
+  explain: LineExplainInfo;
+}
+
+/** Why a line of today's plan is advised, what it can earn, how reliable the estimate is and how fresh the data are: sentences in the app's language, in that order. */
+export interface LineExplainInfo {
+  why: string[];
+  earn: string[];
+  reliable: string[];
+  fresh: string[];
+}
+
+/** How good the data under today's plan are: one word and why, the market, when its prices were taken, the days its sales were measured, what today's items sell a day, where each figure comes from. */
+export interface DataQualityInfo {
+  /** `good`, `fair` or `poor`; why, one clause each. */
+  word: string;
+  reasons: string[];
+  /** "EU · Normal · Alliance". */
+  market: string;
+  /** When this house's latest prices were taken (Unix time), and how long ago in words ("18 minutes ago"); none without prices. */
+  updated_at: number | null;
+  age_text: string;
+  /** Days of the last seven with this house's sales measured, and days of saved prices. */
+  days_observed: number;
+  history_days: number;
+  /** Units sold a day here of today's items (their median), in a sentence too. */
+  sales_per_day: number | null;
+  sales_text: string | null;
+  /** `umbral`, `blizzard`, `addon_scan`, `import`, `demo` (empty without prices); `tk`, `scans` (the app's hourly scans), `region`, `demo`. */
+  price_source: string;
+  sales_source: string;
+  /** Each source in words, the player's own data last. */
+  sources: string[];
+  /** When the addon last read the character, and that in a sentence. */
+  own_at: number | null;
+  own_text: string;
+  /** The prices are the demo's. */
+  demo: boolean;
 }
 
 /** An action left out of today's plan. */
@@ -2054,6 +2111,8 @@ export interface TodayPlanInfo {
   quantity_rule: string;
   /** The plan shown before was kept (the new one was not worth the change). */
   kept_previous: boolean;
+  /** How good the data under the plan are (both modes; compact in the simple one). */
+  data: DataQualityInfo;
 }
 
 /** A day of the raid week: day 0 is the 24 hours after the reset. */
