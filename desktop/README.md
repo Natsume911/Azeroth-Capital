@@ -18,7 +18,8 @@ npm ci && npx vite build
 ../target/debug/capital-desktop-dev --dist dist --data /tmp/ac-dev --demo
 ```
 
-Then open http://127.0.0.1:4173/ (`?page=market&item=900004` opens a page).
+Then open http://127.0.0.1:4173/ (`?page=market&item=900004` opens a page;
+a section's id, `?page=wealth`, opens its first tab).
 `--demo` starts in the fictional demo market.
 
 ## Conventions
@@ -26,6 +27,10 @@ Then open http://127.0.0.1:4173/ (`?page=market&item=900004` opens a page).
 - Strings in pairs, `L("Mercato", "Market")`, as in the Mac app.
 - Pages in `src/pages/`, one file each, ported from the Mac app's views in
   `apple/Sources/AzerothCapital/Views/` with the same data and actions.
+- Where a page sits: `src/nav.ts`, one table from every page id to its
+  section (the sidebar's six, Settings apart); the page is the section's
+  tab. Links name the page (`store.go("trading")`, `store.openItem(id)`),
+  never a section. The Mac app's `Navigation.swift` is the same.
 - Shared pieces in `src/components/ui.tsx` (tiles, panels, coins, tables)
   and `src/components/charts.tsx`; formatting in `src/format.ts`.
 - Page data with `useLoad(() => engine.x(...), [deps])`: reloaded when the

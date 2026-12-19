@@ -357,7 +357,7 @@ function WealthPanel(p: { points: MoneyPoint[]; days: number; onDays: (d: number
 function StockPanel(p: { stock: StockAdviceInfo[] }) {
   const stockScale = rangeScale(p.stock.slice(0, 4).map((a) => a.outcome));
   return (
-    <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.openProduction("stock")}>{L("Apri Produzione", "Open Production")}</GoldLink>}>
+    <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.openProduction("stock")}>{L("Apri Professioni", "Open Professions")}</GoldLink>}>
       {p.stock.length === 0 ? (
         <EmptyLine text={L("Nessuna scorta letta dall'addon.", "No stock read by the addon.")} action={{ title: L("Importa dal gioco", "Import from the game"), run: () => store.openSettings("gioco") }} />
       ) : (
@@ -484,7 +484,7 @@ function CooldownPanel(p: { cooldowns: CooldownInfo[] }) {
 
 function TopCrafts(p: { d: Dashboard }) {
   return (
-    <Panel title={L("Creazioni migliori", "Best crafts")} trailing={<GoldLink onClick={() => store.openProduction("lab")}>{L("Apri Produzione", "Open Production")}</GoldLink>}>
+    <Panel title={L("Creazioni migliori", "Best crafts")} trailing={<GoldLink onClick={() => store.openProduction("lab")}>{L("Apri Professioni", "Open Professions")}</GoldLink>}>
       {p.d.top_crafts.length === 0 ? (
         <div
           class="dx-callout muted dx-1line"
@@ -601,7 +601,7 @@ function CharactersPanel(p: { d: Dashboard }) {
 function CharacterRow(p: { c: CharacterSummary }) {
   const c = p.c;
   return (
-    <button class="dx-line" style={{ alignItems: "center" }} onClick={() => openCrafting(c)} title={L(`Apri Produzione per ${c.name}`, `Open Production for ${c.name}`)}>
+    <button class="dx-line" style={{ alignItems: "center" }} onClick={() => openCrafting(c)} title={L(`Apri Professioni per ${c.name}`, `Open Professions for ${c.name}`)}>
       <div class="lead">
         <span class="row" style={{ gap: "6px" }}>
           <span class="dx-callout dx-medium dx-1line">{c.name}</span>

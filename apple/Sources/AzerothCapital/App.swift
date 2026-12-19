@@ -58,14 +58,10 @@ struct RootView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $model.page) {
-                // What a player uses every session first (the bargains
-                // before the trades between houses); analysis below.
+            // Six sections, each on the tab used last; Settings apart.
+            List(selection: Binding(get: { model.page?.section }, set: { if let s = $0 { model.openSection(s) } })) {
                 Section {
-                    row(.today); row(.crafting); row(.market); row(.trading); row(.vendor); row(.markets); row(.character)
-                }
-                Section(L("Altro", "More")) {
-                    row(.dashboard); row(.demand); row(.portfolio); row(.accounting); row(.maps); row(.atlas); row(.services)
+                    ForEach(AppSection.main) { row($0) }
                 }
                 Section {
                     row(.settings)
@@ -83,6 +79,7 @@ struct RootView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 224)
         } detail: {
             VStack(spacing: 0) {
+                SectionTabs()
                 UpdateBanner()
                 DemoBanner()
                 EconomyBanner()
@@ -111,7 +108,7 @@ struct RootView: View {
                 StatusBar()
             }
             .background(Color.canvas)
-            .navigationTitle((model.page ?? .today).title)
+            .navigationTitle((model.page ?? .today).section.title)
             .navigationSubtitle(Fmt.market(model.market))
             .toolbar { toolbarContent }
         }
@@ -130,7 +127,7 @@ struct RootView: View {
         ToolbarItem(placement: .navigation) {
             if let previous = model.backStack.last {
                 Button { model.goBack() } label: {
-                    Label(L("Torna a \(previous.title)", "Back to \(previous.title)"), systemImage: "chevron.left")
+                    Label(L("Torna a \(previous.placeTitle)", "Back to \(previous.placeTitle)"), systemImage: "chevron.left")
                         .labelStyle(.titleAndIcon)
                 }
                 .keyboardShortcut("[", modifiers: .command)
@@ -166,8 +163,8 @@ struct RootView: View {
         }
     }
 
-    private func row(_ page: Page) -> some View {
-        Label(page.title, systemImage: page.icon).tag(page)
+    private func row(_ section: AppSection) -> some View {
+        Label(section.title, systemImage: section.icon).tag(section)
     }
 
     /// `-AzerothCapitalWindow 1024x740` sizes the window (screenshots).

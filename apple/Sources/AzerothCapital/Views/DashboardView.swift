@@ -315,7 +315,7 @@ struct DashboardView: View {
     private var stockPanel: some View {
         Panel(title: L("Le tue scorte", "Your stock"),
               help: L("Importa i personaggi con l'addon: qui vedrai cosa conviene usare nelle creazioni, vendere o tenere tra borse, banche e posta.", "Import your characters with the addon: here you will see what to craft, sell or keep across bags, banks and mail."),
-              trailing: AnyView(Button(L("Apri Produzione", "Open Production")) { model.openProduction("stock") }.buttonStyle(GoldLink()))) {
+              trailing: AnyView(Button(L("Apri Professioni", "Open Professions")) { model.openProduction("stock") }.buttonStyle(GoldLink()))) {
             if stock.isEmpty {
                 EmptyLine(text: L("Nessuna scorta letta dall'addon.", "No stock read by the addon."),
                           action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }))
@@ -423,7 +423,7 @@ struct DashboardView: View {
     private func topCrafts(_ d: Dashboard) -> some View {
         Panel(title: L("Creazioni migliori", "Best crafts"),
               help: d.topCrafts.isEmpty ? L("Nessuna creazione redditizia con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.") : nil,
-              trailing: AnyView(Button(L("Apri Produzione", "Open Production")) { model.openProduction("lab") }.buttonStyle(GoldLink()))) {
+              trailing: AnyView(Button(L("Apri Professioni", "Open Professions")) { model.openProduction("lab") }.buttonStyle(GoldLink()))) {
             if d.topCrafts.isEmpty {
                 EmptyLine(text: L("Nessuna creazione redditizia con le ricette note.", "No profitable craft with known recipes."))
             }
@@ -510,7 +510,7 @@ struct DashboardView: View {
             ForEach(d.characters) { c in
                 Button { model.openCrafting(characterId: c.id, faction: c.faction) } label: { characterRow(c) }
                     .buttonStyle(.plain)
-                    .help(L("Apri Produzione per \(c.name)", "Open Production for \(c.name)"))
+                    .help(L("Apri Professioni per \(c.name)", "Open Professions for \(c.name)"))
             }
         }
         .frame(maxWidth: .infinity)

@@ -5,7 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call } from "./bridge";
 import { setLang, systemLanguage } from "./i18n";
+import { SECTION_OF, placeNamed, section, type Page, type SectionId } from "./nav";
 import type { AppSettings, MarketId, RefreshResult } from "./generated/engine";
+
+export type { Page } from "./nav";
 
 /** The app layer's state (crates/capital-desktop/src/app.rs, AppState). */
 export interface AppState {
@@ -39,24 +42,8 @@ export interface AppState {
   updating: boolean;
 }
 
-export type Page =
-  | "today"
-  | "dashboard"
-  | "market"
-  | "markets"
-  | "demand"
-  | "crafting"
-  | "trading"
-  | "vendor"
-  | "character"
-  | "portfolio"
-  | "accounting"
-  | "maps"
-  | "atlas"
-  | "services"
-  | "settings";
-
 export interface Nav {
+  /** The place shown: a section's tab, or Settings (nav.ts). */
   page: Page;
   back: Page[];
   /** The item whose detail is open on the market page. */
@@ -81,10 +68,25 @@ type Listener = () => void;
 
 const params = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
 
+/** The tab used last in each section, remembered between launches. */
+function savedTabs(): Partial<Record<SectionId, Page>> {
+  try {
+    const saved = JSON.parse(localStorage.getItem("sectionTabs") ?? "{}") as Record<string, string>;
+    const tabs: Partial<Record<SectionId, Page>> = {};
+    for (const [id, name] of Object.entries(saved)) {
+      const page = placeNamed(name);
+      if (page && SECTION_OF[page] === id) tabs[id as SectionId] = page;
+    }
+    return tabs;
+  } catch {
+    return {};
+  }
+}
+
 class Store {
   app: AppState | null = null;
   nav: Nav = {
-    page: (params.get("page") as Page) || "today",
+    page: placeNamed(params.get("page")) ?? "today",
     back: [],
     item: params.get("item") ? Number(params.get("item")) : null,
     marketQuery: null,
@@ -120,26 +122,57 @@ class Store {
     this.emit();
   }
 
-  /** A page chosen in the sidebar starts afresh. */
-  open(page: Page) {
-    this.nav = { ...this.nav, page, back: [] };
+  /** The tab each section shows when chosen in the sidebar: the one used last. */
+  private sectionTabs = savedTabs();
+
+  constructor() {
+    this.remember(this.nav.page);
+  }
+
+  private remember(page: Page) {
+    const id = SECTION_OF[page];
+    if (!id || this.sectionTabs[id] === page) return;
+    this.sectionTabs = { ...this.sectionTabs, [id]: page };
+    localStorage.setItem("sectionTabs", JSON.stringify(this.sectionTabs));
+  }
+
+  /** Every move ends here: the place shown, and the tab its section remembers. */
+  private show(page: Page, back: Page[]) {
+    this.nav = { ...this.nav, page, back };
+    this.remember(page);
     this.emit();
+  }
+
+  /** A place chosen in the sidebar starts afresh. */
+  open(page: Page) {
+    this.show(page, []);
+  }
+
+  /** A section chosen in the sidebar: on the tab used last. */
+  openSection(id: SectionId) {
+    this.open(this.sectionTab(id));
+  }
+
+  sectionTab(id: SectionId): Page {
+    return this.sectionTabs[id] ?? section(id).tabs[0];
+  }
+
+  /** Another tab of the section shown: Back still returns where a link came from. */
+  showTab(page: Page) {
+    if (page !== this.nav.page) this.show(page, this.nav.back);
   }
 
   /** A link to another page: Back returns here. */
   go(page: Page) {
     if (page === this.nav.page) return;
-    const back = [...this.nav.back, this.nav.page].slice(-20);
-    this.nav = { ...this.nav, page, back };
-    this.emit();
+    this.show(page, [...this.nav.back, this.nav.page].slice(-20));
   }
 
   goBack() {
     const back = [...this.nav.back];
     const page = back.pop();
     if (!page) return;
-    this.nav = { ...this.nav, page, back };
-    this.emit();
+    this.show(page, back);
   }
 
   setNav(patch: Partial<Nav>) {

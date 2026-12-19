@@ -37,59 +37,16 @@ final class EngineClient: @unchecked Sendable {
     }
 }
 
-enum Page: String, CaseIterable, Identifiable, Hashable {
-    case today, dashboard, market, markets, demand, crafting, trading, vendor, character, portfolio, accounting, maps, atlas, services, settings
-    /// The page itself, so list rows are tagged with the same type as the
-    /// sidebar selection.
-    var id: Page { self }
-
-    var title: String {
-        switch self {
-        case .today: return L("Oggi", "Today")
-        case .dashboard: return L("Panoramica", "Overview")
-        case .market: return L("Mercato", "Market")
-        case .markets: return L("Tra mercati", "Cross-market")
-        case .demand: return L("Domanda", "Demand")
-        case .crafting: return L("Produzione", "Production")
-        case .trading: return L("Occasioni", "Bargains")
-        case .vendor: return L("Arbitraggio NPC", "Vendor flipping")
-        case .character: return L("Personaggio", "Character")
-        case .portfolio: return L("Patrimonio", "Portfolio")
-        case .accounting: return L("Contabilità", "Accounting")
-        case .maps: return L("Mappe", "Maps")
-        case .atlas: return L("Atlante", "Atlas")
-        case .services: return L("Servizi", "Services")
-        case .settings: return L("Impostazioni", "Settings")
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .today: return "checklist"
-        case .dashboard: return "gauge.with.dots.needle.67percent"
-        case .market: return "chart.line.uptrend.xyaxis"
-        case .markets: return "arrow.triangle.swap"
-        case .demand: return "chart.bar.xaxis"
-        case .crafting: return "flask"
-        case .trading: return "arrow.left.arrow.right"
-        case .vendor: return "storefront"
-        case .character: return "person.crop.rectangle"
-        case .portfolio: return "shippingbox"
-        case .accounting: return "list.bullet.rectangle"
-        case .maps: return "map"
-        case .atlas: return "globe.europe.africa"
-        case .services: return "wand.and.stars"
-        case .settings: return "gearshape"
-        }
-    }
-}
-
 @MainActor
 final class AppModel: ObservableObject {
-    /// The page shown. A page chosen in the sidebar starts afresh; one
-    /// reached through a link (`go(to:)`) can go back.
+    /// The page shown: a section's tab, or Settings (Navigation.swift). A
+    /// section chosen in the sidebar starts afresh; a page reached through a
+    /// link (`go(to:)`) can go back. Each section remembers its tab.
     @Published var page: Page? = .today {
-        didSet { if !following, oldValue != page { backStack.removeAll() } }
+        didSet {
+            if !following, oldValue != page { backStack.removeAll() }
+            if let page { rememberTab(page) }
+        }
     }
     /// Pages left through a link, the latest last: the toolbar's Back.
     @Published private(set) var backStack: [Page] = []
@@ -166,7 +123,7 @@ final class AppModel: ObservableObject {
         // demo market on the given page.
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: "AzerothCapitalDemo") {
-            if let raw = defaults.string(forKey: "AzerothCapitalPage"), let p = Page(rawValue: raw) { page = p }
+            if let raw = defaults.string(forKey: "AzerothCapitalPage"), let p = Page.named(raw) { page = p }
             let item = defaults.integer(forKey: "AzerothCapitalItem")
             // The item's detail is ready on the market page, whatever page
             // the demo opens on (no navigation, no filter).
@@ -435,6 +392,35 @@ final class AppModel: ObservableObject {
         following = true
         page = previous
         following = false
+    }
+
+    /// A section chosen in the sidebar: on the tab used last, afresh.
+    func openSection(_ section: AppSection) {
+        page = sectionTab(section)
+    }
+
+    /// Another tab of the section shown: Back still returns where a link
+    /// came from.
+    func showTab(_ tab: Page) {
+        guard tab != page else { return }
+        following = true
+        page = tab
+        following = false
+    }
+
+    /// The tab a section shows when chosen: the one used last, remembered
+    /// between launches, else its first.
+    func sectionTab(_ section: AppSection) -> Page {
+        let saved = UserDefaults.standard.dictionary(forKey: "sectionTabs") as? [String: String]
+        if let raw = saved?[section.rawValue], let page = Page(rawValue: raw), page.section == section { return page }
+        return section.tabs.first ?? .today
+    }
+
+    private func rememberTab(_ page: Page) {
+        var saved = UserDefaults.standard.dictionary(forKey: "sectionTabs") as? [String: String] ?? [:]
+        guard saved[page.section.rawValue] != page.rawValue else { return }
+        saved[page.section.rawValue] = page.rawValue
+        UserDefaults.standard.set(saved, forKey: "sectionTabs")
     }
 
     /// The Production page on one of its tabs (`planner`, `stock`, `lab`).

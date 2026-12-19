@@ -5,7 +5,8 @@
 //!
 //! Arguments: `--minimized` (started with Windows: no window, only the
 //! icon), `--demo` (the fictional demo market), `--page NAME` (open on a
-//! page), `--window WxH` (window size; screenshots).
+//! page, `trading`, or a section's first tab, `wealth`), `--window WxH`
+//! (window size; screenshots).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

@@ -1,15 +1,16 @@
-// The window: sidebar, toolbar, banners, the page, the status bar; as the
-// Mac app's RootView (App.swift).
+// The window: sidebar (six sections, Settings), toolbar, the
+// section's tabs, banners, the page, the status bar; as the Mac app's
+// RootView (App.swift). Where each page sits is in nav.ts.
 
 import { useEffect } from "preact/hooks";
-import type { LucideIcon } from "lucide-preact";
-import { ArrowLeftRight, ChartColumn, ChartLine, ChevronLeft, Download, Earth, FlaskConical, Gauge, ListChecks, Map as MapIcon, Package, Repeat, RotateCw, ScrollText, Settings, SquareUser, Store as StoreIcon, TriangleExclamationPoint, WandSparkles } from "lucide-preact";
+import { ChevronLeft, Download, RotateCw, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "./bridge";
 import { L } from "./i18n";
 import * as Fmt from "./format";
 import { act, store, useLoad, useStore, type Page } from "./store";
+import { SECTIONS, SETTINGS_ICON, placeTitle, sectionOf, tabTitle, type Section } from "./nav";
 import { engine, type Dashboard } from "./generated/engine";
-import { Coins, Dialog, Segmented, Spinner } from "./components/ui";
+import { Coins, Dialog, Segmented, Spinner, Tabs } from "./components/ui";
 import { TodayPage } from "./pages/Today";
 import { DashboardPage } from "./pages/Dashboard";
 import { MarketPage } from "./pages/Market";
@@ -27,22 +28,23 @@ import { ServicesPage } from "./pages/Services";
 import { SettingsPage } from "./pages/Settings";
 import { Onboarding } from "./pages/Onboarding";
 
-export const PAGES: Record<Page, { title: () => string; icon: LucideIcon; view: () => preact.JSX.Element }> = {
-  today: { title: () => L("Oggi", "Today"), icon: ListChecks, view: TodayPage },
-  dashboard: { title: () => L("Panoramica", "Overview"), icon: Gauge, view: DashboardPage },
-  market: { title: () => L("Mercato", "Market"), icon: ChartLine, view: MarketPage },
-  markets: { title: () => L("Tra mercati", "Cross-market"), icon: ArrowLeftRight, view: MarketsPage },
-  demand: { title: () => L("Domanda", "Demand"), icon: ChartColumn, view: DemandPage },
-  crafting: { title: () => L("Produzione", "Production"), icon: FlaskConical, view: CraftingPage },
-  trading: { title: () => L("Occasioni", "Bargains"), icon: Repeat, view: TradingPage },
-  vendor: { title: () => L("Arbitraggio NPC", "Vendor flipping"), icon: StoreIcon, view: VendorFlipPage },
-  character: { title: () => L("Personaggio", "Character"), icon: SquareUser, view: CharacterPage },
-  portfolio: { title: () => L("Patrimonio", "Portfolio"), icon: Package, view: PortfolioPage },
-  accounting: { title: () => L("Contabilità", "Accounting"), icon: ScrollText, view: AccountingPage },
-  maps: { title: () => L("Mappe", "Maps"), icon: MapIcon, view: MapsPage },
-  atlas: { title: () => L("Atlante", "Atlas"), icon: Earth, view: AtlasPage },
-  services: { title: () => L("Servizi", "Services"), icon: WandSparkles, view: ServicesPage },
-  settings: { title: () => L("Impostazioni", "Settings"), icon: Settings, view: SettingsPage },
+/** What each place shows; where it sits (section and tab) is in nav.ts. */
+const VIEWS: Record<Page, () => preact.JSX.Element> = {
+  today: TodayPage,
+  dashboard: DashboardPage,
+  market: MarketPage,
+  markets: MarketsPage,
+  demand: DemandPage,
+  crafting: CraftingPage,
+  trading: TradingPage,
+  vendor: VendorFlipPage,
+  character: CharacterPage,
+  portfolio: PortfolioPage,
+  accounting: AccountingPage,
+  maps: MapsPage,
+  atlas: AtlasPage,
+  services: ServicesPage,
+  settings: SettingsPage,
 };
 
 function useAppearance(appearance: string) {
@@ -58,22 +60,18 @@ function useAppearance(appearance: string) {
   }, [appearance]);
 }
 
-function NavItem(p: { page: Page; active: boolean }) {
-  const def = PAGES[p.page];
-  const Icon = def.icon;
+function NavItem(p: { title: string; icon: Section["icon"]; active: boolean; onClick: () => void }) {
+  const Icon = p.icon;
   return (
-    <button class={`nav-item ${p.active ? "active" : ""}`} onClick={() => store.open(p.page)}>
+    <button class={`nav-item ${p.active ? "active" : ""}`} aria-current={p.active ? "page" : undefined} onClick={p.onClick}>
       <Icon size={16} />
-      {def.title()}
+      {p.title}
     </button>
   );
 }
 
 function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
-  // What a player uses every session first (the bargains and the vendor
-  // flips before the trades between houses); analysis below.
-  const main: Page[] = ["today", "crafting", "market", "trading", "vendor", "markets", "character"];
-  const more: Page[] = ["dashboard", "demand", "portfolio", "accounting", "maps", "atlas", "services"];
+  const current = sectionOf(p.page)?.id;
   return (
     <aside class="sidebar">
       <div class="lockup" aria-label="Azeroth Capital">
@@ -84,15 +82,11 @@ function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
         </div>
       </div>
       <nav class="nav">
-        {main.map((pg) => (
-          <NavItem key={pg} page={pg} active={p.page === pg} />
+        {SECTIONS.map((s) => (
+          <NavItem key={s.id} title={s.title()} icon={s.icon} active={current === s.id} onClick={() => store.openSection(s.id)} />
         ))}
-        <div class="nav-section">{L("Altro", "More")}</div>
-        {more.map((pg) => (
-          <NavItem key={pg} page={pg} active={p.page === pg} />
-        ))}
-        <div style={{ height: "10px" }} />
-        <NavItem page="settings" active={p.page === "settings"} />
+        <div class="grow" />
+        <NavItem title={tabTitle("settings")} icon={SETTINGS_ICON} active={p.page === "settings"} onClick={() => store.open("settings")} />
       </nav>
       <div class="sidebar-footer">
         {p.dashboard && (
@@ -111,6 +105,13 @@ function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
       </div>
     </aside>
   );
+}
+
+/** The pages of the section shown, as tabs under the toolbar (none when it has one page). */
+function SectionTabs(p: { page: Page }) {
+  const s = sectionOf(p.page);
+  if (!s || s.tabs.length < 2) return null;
+  return <Tabs<Page> class="section-tabs" value={p.page} tabs={s.tabs.map((t) => ({ value: t, label: tabTitle(t) }))} onChange={(t) => store.showTab(t)} />;
 }
 
 function MarketPicker() {
@@ -141,11 +142,11 @@ function Toolbar(p: { page: Page; dashboard?: Dashboard }) {
       {previous && (
         <button class="btn" onClick={() => store.goBack()} title={L("Torna alla pagina di prima (Alt+←)", "Back to the previous page (Alt+←)")}>
           <ChevronLeft size={15} />
-          {L(`Torna a ${PAGES[previous].title()}`, `Back to ${PAGES[previous].title()}`)}
+          {L(`Torna a ${placeTitle(previous)}`, `Back to ${placeTitle(previous)}`)}
         </button>
       )}
       <div>
-        <div class="title">{PAGES[p.page].title()}</div>
+        <div class="title">{sectionOf(p.page)?.title() ?? tabTitle(p.page)}</div>
         <div class="subtitle">{Fmt.market(app?.market)}</div>
       </div>
       <div class="spacer" />
@@ -327,12 +328,13 @@ export function App() {
       </div>
     );
   }
-  const View = PAGES[nav.page]?.view ?? TodayPage;
+  const View = VIEWS[nav.page] ?? TodayPage;
   return (
     <div class="shell">
       <Sidebar page={nav.page} dashboard={dashboard.data} />
       <div class="main">
         <Toolbar page={nav.page} dashboard={dashboard.data} />
+        <SectionTabs page={nav.page} />
         <UpdateBanner />
         <Banners />
         <div class="content">
