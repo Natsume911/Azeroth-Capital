@@ -3,6 +3,12 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **No enchanter's wand is offered to buy and disenchant.** The Lesser Magic Wand was still listed under *To disenchant*, like the Greater Magic Wand before it: the game lets none of the wands enchanters make from essences be disenchanted (Lesser and Greater Magic Wand, Lesser and Greater Mystic Wand). All four are now known, in the app and in the addon.
+- The *To disenchant* column that says what the pieces give is now titled *In all they give*: its figures are for every piece in the quantity, not for one.
+
 ## 0.14.2
 
 ### Added

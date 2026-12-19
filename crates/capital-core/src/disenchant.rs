@@ -271,11 +271,12 @@ pub fn required_skill(item_level: u32) -> u32 {
 const NOT_GEAR: [&str; 6] = ["", "INVTYPE_BODY", "INVTYPE_TABARD", "INVTYPE_BAG", "INVTYPE_QUIVER", "INVTYPE_AMMO"];
 
 /// Gear of a disenchantable quality that the game never lets be
-/// disenchanted (its tooltip says so): the Greater Magic Wand, an
-/// enchanter's own wand. The addon's `D.NEVER`, the same list; the addon
-/// also learns more from the client's tooltip data, and the app reads
-/// what it learned (the item's `disenchantable`, [`never_disenchanted`]).
-pub const NEVER_DISENCHANT: [ItemId; 1] = [11288];
+/// disenchanted (its tooltip says so): the enchanters' own wands, made of
+/// essences (Lesser and Greater Magic Wand, Lesser and Greater Mystic
+/// Wand). The addon's `D.NEVER`, the same list; the addon also learns
+/// more from the client's tooltip data, and the app reads what it learned
+/// (the item's `disenchantable`, [`never_disenchanted`]).
+pub const NEVER_DISENCHANT: [ItemId; 4] = [11287, 11288, 11289, 11290];
 
 /// Whether the game never lets an item be disenchanted: the game client's
 /// own word when it said it (the item's `disenchantable`, from the addon),

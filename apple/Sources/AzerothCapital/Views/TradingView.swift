@@ -252,7 +252,7 @@ struct TradingView: View {
                                 .help(L("Nessun tuo personaggio arriva a questo livello di Incantamento.", "None of your characters reaches this Enchanting skill."))
                         }
                     }.width(90)
-                    TableColumn(L("Dà in media", "Gives on average"), value: \.dealResultsSortKey) { d in
+                    TableColumn(L("Danno in tutto", "In all they give"), value: \.dealResultsSortKey) { d in
                         Text(Self.resultsText(d)).foregroundStyle(Color.muted).lineLimit(1).help(Self.resultsText(d))
                     }.width(min: 120, ideal: 200)
                     TableColumn(L("Quantità", "Qty"), value: \.quantity) { d in Text(Fmt.int(d.quantity)).numeric().help(d.evidence) }.width(60)

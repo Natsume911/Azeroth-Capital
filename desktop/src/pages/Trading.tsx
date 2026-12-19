@@ -217,7 +217,11 @@ function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
     },
     {
       key: "results",
-      title: L("Dà in media", "Gives on average"),
+      title: L("Danno in tutto", "In all they give"),
+      help: L(
+        "In media, per tutti i pezzi della colonna Quantità, non per uno.",
+        "On average, for all the pieces in the Qty column, not for one.",
+      ),
       sort: byText(resultsText),
       render: (d) => (
         <span class="muted tr-name" title={resultsText(d)}>

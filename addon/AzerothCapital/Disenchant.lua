@@ -132,14 +132,15 @@ local NOT_GEAR = { [""] = true, INVTYPE_BODY = true, INVTYPE_TABARD = true, INVT
 
 -- Gear of a disenchantable quality that the game never lets be
 -- disenchanted: its tooltip says so («Impossibile disincantare»). Known
--- ones (the engine's NEVER_DISENCHANT, the same list): the Greater Magic
--- Wand, an enchanter's own wand. The rest is learned from the client's own
+-- ones (the engine's NEVER_DISENCHANT, the same list): the enchanters' own
+-- wands, made of essences (Lesser and Greater Magic Wand, Lesser and
+-- Greater Mystic Wand). The rest is learned from the client's own
 -- tooltip data (D.Never, D.Checked), kept in db.noDisenchant with the
 -- client build that said it (`true` in a save before builds were kept);
 -- the app reads them too, over its own list. A later client is asked
 -- again: when its tooltip says the piece can be disenchanted, the entry
 -- becomes `false` (the app lets it go too).
-D.NEVER = { [11288] = true }
+D.NEVER = { [11287] = true, [11288] = true, [11289] = true, [11290] = true }
 local NEVER_KEPT = 500
 
 local function kept(itemID)
