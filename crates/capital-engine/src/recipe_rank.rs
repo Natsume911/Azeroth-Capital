@@ -227,6 +227,15 @@ fn drop_words(settings: &Settings, sources: usize, best: f64) -> String {
     }
 }
 
+/// Why a recipe never pays back: "Never: every craft loses 19s 65c."
+fn never(settings: &Settings, profit: i64) -> String {
+    if profit < 0 {
+        tr(settings, &format!("Mai: ogni creazione perde {}.", coins(-profit)), &format!("Never: every craft loses {}.", coins(-profit)))
+    } else {
+        tr(settings, "Mai: una creazione non guadagna nulla.", "Never: a craft earns nothing.")
+    }
+}
+
 /// "+22 %", "−6 %".
 fn signed_pct(v: f64) -> String {
     format!("{}{:.0} %", if v >= 0.0 { "+" } else { "−" }, v.abs())
@@ -665,7 +674,7 @@ impl Engine {
             let profit = e.complete.then_some(e.profit);
             match (src.price, profit, crafts_a_day.filter(|c| *c > 0.0)) {
                 (_, None, _) => (None, unpriced.clone()),
-                (_, Some(p), _) if p <= 0 => (None, tr(s, &format!("Mai: ogni creazione perde {}.", coins(-p)), &format!("Never: every craft loses {}.", coins(-p)))),
+                (_, Some(p), _) if p <= 0 => (None, never(s, p)),
                 (None, _, _) => (
                     None,
                     match src.source {
@@ -691,6 +700,8 @@ impl Engine {
         } else {
             match (e.complete, sell_days) {
                 (false, _) => (None, unpriced.clone()),
+                // At a loss the materials' gold never all comes back.
+                (true, _) if e.profit < 0 => (None, never(s, e.profit)),
                 (true, Some(d)) => (Some(d), tr(s, &format!("L'oro dei materiali torna quando il lotto di un giorno si vende. {liquidity_why}"), &format!("The materials' gold comes back as a day's batch sells. {liquidity_why}"))),
                 (true, None) => (None, liquidity_why.clone()),
             }
@@ -911,13 +922,14 @@ mod tests {
         assert!(transmute.cooldown && transmute.batch_crafts == 1);
         assert!(transmute.daily.unwrap() < 0 && transmute.roi.unwrap() < 0.0);
         assert!(transmute.daily_why.contains("× −19s 65c a craft"), "{}", transmute.daily_why);
+        assert_eq!((transmute.payback_days, transmute.payback_why.as_str()), (None, "Never: every craft loses 19s 65c."), "at a loss the materials' gold never all comes back");
 
         // The faster payback earns less a day: the Draught's batch sells
         // sooner than the Elixir's, the Elixir earns more each day.
         let draught = find(&v, "Draught of Clarity (demo)");
         assert!(draught.payback_days < elixir.payback_days && draught.daily < elixir.daily);
         assert_eq!(order(&v, RankSort::Daily), ["Elixir of Fortitude (demo)", "Draught of Clarity (demo)", "Transmute: Emberstone (demo)"]);
-        assert_eq!(order(&v, RankSort::Payback)[..2], ["Draught of Clarity (demo)", "Elixir of Fortitude (demo)"]);
+        assert_eq!(order(&v, RankSort::Payback), ["Draught of Clarity (demo)", "Elixir of Fortitude (demo)", "Transmute: Emberstone (demo)"]);
         // The other sorts.
         assert_eq!(order(&v, RankSort::Roi)[0], "Draught of Clarity (demo)");
         assert_eq!(order(&v, RankSort::Liquidity)[0], "Elixir of Fortitude (demo)");

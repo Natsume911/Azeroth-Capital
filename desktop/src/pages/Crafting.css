@@ -81,8 +81,28 @@
 .cr-chips > .row {
   flex-wrap: wrap;
 }
-.cr-recipe svg {
+.cr-recipe svg,
+.cr-recipe .chip {
   flex: none;
+}
+/* The ranking: the name over its profession and product, the figure the
+   list is sorted by larger than the others, an unknown one in words (why
+   on hover). */
+.cr-rank-name {
+  gap: 2px;
+  min-width: 0;
+}
+.cr-figure {
+  font-size: 15px;
+  font-weight: 600;
+}
+.cr-unknown {
+  font-style: italic;
+  cursor: help;
+}
+.cr-hint {
+  flex: none;
+  margin-top: -4px;
 }
 .cr-detail {
   position: relative;

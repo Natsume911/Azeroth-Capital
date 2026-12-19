@@ -9,19 +9,10 @@ import { call } from "../bridge";
 import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
-import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
+import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RankedRecipeInfo, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
 import { BandFigure, byNum, byText, Chip, Coins, EmptyState, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column } from "../components/ui";
 import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
-
-/** Swift's `String.capitalized`: every word with a capital first letter. */
-/** What one craft's output fetches where it fetches the most (the profit
- * counts that): at auction, from a merchant when it pays more, or
- * disenchanted by a character of the account when that gives more still. */
-function craftRevenue(c: Craft): number {
-  if (c.outlet === "disenchant" && c.disenchant_net !== null) return c.disenchant_net;
-  return c.outlet === "merchant" && c.merchant_net !== null ? c.merchant_net : c.outlet === "none" ? 0 : c.revenue_net;
-}
 
 /** "Disenchanted by Liraen: on average, estimate" (or "observed over 34"). */
 function disenchantTitle(who: string | null, observed: number | null): string {
@@ -29,6 +20,7 @@ function disenchantTitle(who: string | null, observed: number | null): string {
   return who ? L(`Lo disincanta ${who}: ${basis}.`, `${who} disenchants it: ${basis}.`) : L(`Da disincantare: ${basis}.`, `To disenchant: ${basis}.`);
 }
 
+/** Swift's `String.capitalized`: every word with a capital first letter. */
 function capitalized(s: string): string {
   return s.toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
 }
@@ -108,58 +100,220 @@ export function CharacterPicker(p: { value: string | null; onChange: (id: string
 
 // ------------------------------------------------------------------ lab
 
-function Lab(p: { characterId: string | null }) {
-  const view = useLoad(() => engine.crafting(market(), p.characterId), [p.characterId]);
-  const [profession, setProfession] = useState("");
-  const [knownOnly, setKnownOnly] = useState(true);
-  const [selection, setSelection] = useState<number | null>(null);
+/** What the list of recipes sorts by: the engine's ranking (`recipe_rank`). */
+type RankSort = "daily" | "weekly" | "roi" | "payback" | "liquidity" | "capital" | "events";
+/** Which recipes it shows. */
+type RankShow = "all" | "known" | "learn";
 
-  const filtered = useMemo(
-    () => (view.data?.crafts ?? []).filter((c) => (!knownOnly || c.known) && (profession === "" || c.profession === profession)),
-    [view.data, knownOnly, profession],
+const RANK_SORTS: RankSort[] = ["daily", "weekly", "roi", "payback", "liquidity", "capital", "events"];
+
+function sortLabel(by: RankSort): string {
+  switch (by) {
+    case "daily":
+      return L("Profitto al giorno", "Daily profit");
+    case "weekly":
+      return L("Profitto in una settimana", "Weekly profit");
+    case "roi":
+      return L("ROI", "ROI");
+    case "payback":
+      return L("Velocità di rientro", "Payback speed");
+    case "liquidity":
+      return L("Liquidità", "Liquidity");
+    case "capital":
+      return L("Capitale necessario", "Capital needed");
+    case "events":
+      return L("Domanda vicino agli eventi", "Demand near events");
+  }
+}
+
+/** The sorted figure's column title. */
+function figureTitle(by: RankSort): string {
+  switch (by) {
+    case "daily":
+      return L("Al giorno", "A day");
+    case "weekly":
+      return L("In 7 giorni", "In 7 days");
+    case "roi":
+      return L("ROI", "ROI");
+    case "payback":
+      return L("Si ripaga in", "Pays back in");
+    case "liquidity":
+      return L("Venduti/giorno", "Sold/day");
+    case "capital":
+      return L("Capitale", "Capital");
+    case "events":
+      return L("Vicino agli eventi", "Near events");
+  }
+}
+
+/** The figure a sort reads, the smaller first (the engine's `recipe_rank::rank`): the most
+ *  gold, return, sales and move near events first; the fastest payback and the least capital
+ *  first. `null`: unknown, last. */
+function rankKey(r: RankedRecipeInfo, by: RankSort): number | null {
+  const neg = (v: number | null) => (v === null || !Number.isFinite(v) ? null : -v);
+  switch (by) {
+    case "daily":
+      return neg(r.daily);
+    case "weekly":
+      return neg(r.weekly);
+    case "roi":
+      return neg(r.roi);
+    case "payback":
+      return r.payback_days !== null && Number.isFinite(r.payback_days) ? r.payback_days : null;
+    case "liquidity":
+      return neg(r.sold_per_day);
+    case "capital":
+      return r.capital;
+    case "events":
+      return neg(r.event_change);
+  }
+}
+
+/** The rows in the sort's order, the unknown last; ties by daily profit, then by name. */
+function rankRows(rows: RankedRecipeInfo[], by: RankSort): RankedRecipeInfo[] {
+  const cmp = (a: number | null, b: number | null) => (a === null ? (b === null ? 0 : 1) : b === null ? -1 : a - b);
+  return [...rows].sort((a, b) => cmp(rankKey(a, by), rankKey(b, by)) || cmp(rankKey(a, "daily"), rankKey(b, "daily")) || a.craft.name.localeCompare(b.craft.name) || a.craft.spell_id - b.craft.spell_id);
+}
+
+/** Why a figure is what it is, or why it is unknown: the engine's sentence. */
+function rankWhy(r: RankedRecipeInfo, by: RankSort): string {
+  switch (by) {
+    case "daily":
+      return r.daily_why;
+    case "weekly":
+      return r.weekly_why;
+    case "roi":
+      return r.roi_why;
+    case "payback":
+      return r.payback_why;
+    case "liquidity":
+      return r.liquidity_why;
+    case "capital":
+      return r.capital_why;
+    case "events":
+      return r.event_why;
+  }
+}
+
+/** A row's figure for a sort, as the table shows it; unknown in words (why on hover). */
+function RankFigure(p: { r: RankedRecipeInfo; by: RankSort; strong?: boolean }) {
+  const { r, by } = p;
+  const why = rankWhy(r, by);
+  // A recipe at a loss never pays back (a known one: the materials' gold never all comes back).
+  const never = by === "payback" && r.craft.complete && (r.to_learn ? r.craft.profit <= 0 : r.craft.profit < 0);
+  const unknown = (
+    <span class="faint cr-unknown" title={why}>
+      {by === "events" ? L("non misurato", "not measured") : never ? L("mai", "never") : L("sconosciuto", "unknown")}
+    </span>
   );
-  const selected = selection === null ? undefined : filtered.find((c) => c.spell_id === selection);
+  let body: ComponentChildren;
+  switch (by) {
+    case "daily":
+      body = r.daily === null ? null : <Money copper={r.daily} signed />;
+      break;
+    case "weekly":
+      body = r.weekly === null ? null : <Money copper={r.weekly} signed />;
+      break;
+    case "roi":
+      body = r.roi === null ? null : <span style={{ color: Fmt.signedColor(r.roi) }}>{Fmt.ratio(r.roi)}</span>;
+      break;
+    case "payback":
+      body = r.payback_days === null ? null : <span>{Fmt.days(r.payback_days)}</span>;
+      break;
+    case "liquidity":
+      body = r.sold_per_day === null ? null : <span>{Fmt.sales(r.sold_per_day)}</span>;
+      break;
+    case "capital":
+      body = r.capital === null ? null : <Coins copper={r.capital} />;
+      break;
+    case "events":
+      body = r.event_change === null ? null : <span style={{ color: Fmt.signedColor(r.event_change) }}>{Fmt.percent(r.event_change, true, 0)}</span>;
+      break;
+  }
+  if (body === null) return unknown;
+  return (
+    <span class={`num ${p.strong ? "cr-figure" : ""}`} title={why}>
+      {body}
+    </span>
+  );
+}
 
-  const columns: Column<Craft>[] = [
+/** What learning a recipe takes, as its chip: where, and the price in gold when one is known. */
+function learnChip(r: RankedRecipeInfo): { text: string; title: string } {
+  const where: Record<string, string> = {
+    auction: L("all'asta", "at auction"),
+    merchant: L("dal mercante", "from a merchant"),
+    trainer: L("dall'istruttore", "from the trainer"),
+    favor: L("a Favor", "for Favor"),
+    drop: L("cade nel mondo", "drops"),
+  };
+  const price = r.learn_price !== null ? ` ${Fmt.coins(r.learn_price)}` : "";
+  const skill = r.skill_required !== null ? [L(`Serve abilità ${r.skill_required}.`, `Needs skill ${r.skill_required}.`)] : [];
+  return { text: `${L("da imparare", "to learn")} · ${where[r.learn_source ?? ""] ?? ""}${price}`, title: [...r.learn_sources, ...skill].join("\n") };
+}
+
+function Lab(p: { characterId: string | null }) {
+  const view = useLoad(() => engine.recipeRanking(market(), p.characterId), [p.characterId]);
+  const [profession, setProfession] = useState("");
+  const [show, setShow] = useState<RankShow>("all");
+  const [by, setBy] = useState<RankSort>("daily");
+  const [rare, setRare] = useState(false);
+  const [cooldown, setCooldown] = useState(false);
+  const [affordable, setAffordable] = useState(false);
+  const [selection, setSelection] = useState<number | null>(null);
+  const v = view.data;
+  const budget = v?.budget ?? null;
+  // Rarity is offered as a filter only where it was measured.
+  const rarityKnown = (v?.recipes ?? []).some((r) => r.rare !== null);
+
+  // One engine call; filtered and sorted here, so changing either is instant.
+  const rows = useMemo(
+    () =>
+      rankRows(
+        (v?.recipes ?? []).filter(
+          (r) =>
+            (profession === "" || r.craft.profession === profession) &&
+            (show === "all" || (show === "learn") === r.to_learn) &&
+            (!rare || r.rare === true) &&
+            (!cooldown || r.cooldown) &&
+            (!affordable || (budget !== null && r.start_cost !== null && r.start_cost <= budget)),
+        ),
+        by,
+      ),
+    [v, profession, show, rare, cooldown, affordable, budget, by],
+  );
+  const selected = selection === null ? undefined : rows.find((r) => r.craft.spell_id === selection);
+
+  const columns: Column<RankedRecipeInfo>[] = [
     {
       key: "name",
       title: L("Ricetta", "Recipe"),
-      sort: byText((c) => c.name),
-      render: (c) => (
-        <span class="row cr-recipe" title={c.name}>
-          {c.known && <BadgeCheck size={13} class="profit" aria-label={L("Ricetta nota", "Known recipe")} />}
-          <span class="cr-ellipsis">{c.name}</span>
-        </span>
-      ),
-    },
-    { key: "cost", title: L("Costo", "Cost"), num: true, sort: byNum((c) => (c.complete ? c.cost : null)), render: (c) => (c.complete ? <Coins copper={c.cost} /> : "—") },
-    {
-      key: "revenue",
-      title: L("Ricavo netto", "Net revenue"),
-      num: true,
-      sort: byNum((c) => craftRevenue(c)),
-      render: (c) => (
-        <span>
-          <Coins copper={craftRevenue(c)} />
-          {c.outlet === "merchant" && <span class="faint small"> {L("(mercante)", "(merchant)")}</span>}
-          {c.outlet === "disenchant" && (
-            <span class="faint small" title={disenchantTitle(c.disenchanter, c.disenchant_observed)}>
-              {" "}
-              {L("(da disincantare)", "(to disenchant)")}
+      render: (r) => {
+        const learn = r.to_learn ? learnChip(r) : null;
+        return (
+          <div class="col cr-rank-name">
+            <span class="row cr-recipe" title={r.craft.name}>
+              {r.craft.known && <BadgeCheck size={13} class="profit" aria-label={L("Ricetta nota", "Known recipe")} />}
+              <span class="cr-ellipsis">{r.craft.name}</span>
+              {learn && <Chip text={learn.text} color="var(--gold)" title={learn.title} />}
+              {r.cooldown && <Chip text={L("ricarica", "cooldown")} color="var(--secondary)" title={L("Una creazione per tempo di ricarica.", "One craft per cooldown.")} />}
+              {r.rare === true && <Chip text={L("rara", "rare")} color="var(--purpose-deal)" title={r.rarity_why} />}
             </span>
-          )}
-        </span>
-      ),
+            <span class="caption cr-ellipsis">{`${capitalized(r.craft.profession)} · ${r.craft.product_name}`}</span>
+          </div>
+        );
+      },
     },
-    { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((c) => c.profit), render: (c) => <Money copper={c.profit} signed /> },
-    { key: "margin", title: L("Margine", "Margin"), num: true, width: 70, sort: byNum((c) => c.margin), render: (c) => Fmt.ratio(c.margin) },
-    { key: "daily", title: L("Al giorno", "Per day"), num: true, sort: byNum((c) => c.daily_potential), render: (c) => <Coins copper={c.daily_potential} /> },
+    { key: "figure", title: figureTitle(by), num: true, help: sortLabel(by), render: (r) => <RankFigure r={r} by={by} strong /> },
+    { key: "profit", title: L("Profitto a creazione", "Profit a craft"), num: true, render: (r) => (r.craft.complete ? <Money copper={r.craft.profit} signed /> : <span class="faint" title={r.roi_why}>{L("sconosciuto", "unknown")}</span>) },
+    ...(by === "daily" ? [] : [{ key: "daily", title: L("Al giorno", "A day"), num: true, render: (r: RankedRecipeInfo) => <RankFigure r={r} by="daily" /> }]),
+    ...(by === "capital" ? [] : [{ key: "capital", title: L("Capitale", "Capital"), num: true, help: L("I materiali del lotto di un giorno.", "The materials of a day's batch."), render: (r: RankedRecipeInfo) => <RankFigure r={r} by="capital" /> }]),
     {
       key: "notes",
       title: L("Note", "Notes"),
-      render: (c) => (
+      render: (r) => (
         <span class="cr-chips">
-          <WarningChips codes={c.warnings} />
+          <WarningChips codes={r.craft.warnings.filter((w) => w !== "cooldown")} />
         </span>
       ),
     },
@@ -169,25 +323,57 @@ function Lab(p: { characterId: string | null }) {
     <div class="cr-lab">
       <div class="row wrap cr-filters">
         <label class="row cr-picker">
+          <span class="muted">{L("Ordina per", "Sort by")}</span>
+          <Select value={by} width={210} options={RANK_SORTS.map((x) => ({ value: x, label: sortLabel(x) }))} onChange={setBy} />
+        </label>
+        <label class="row cr-picker">
           <span class="muted">{L("Professione", "Profession")}</span>
           <Select
             value={profession}
-            width={170}
-            options={[{ value: "", label: L("Tutte", "All") }, ...(view.data?.professions ?? []).map((x) => ({ value: x, label: capitalized(x) }))]}
+            width={150}
+            options={[{ value: "", label: L("Tutte", "All") }, ...(v?.professions ?? []).map((x) => ({ value: x, label: capitalized(x) }))]}
             onChange={setProfession}
           />
         </label>
-        <Toggle checked={knownOnly} onChange={setKnownOnly} label={L("Solo ricette note", "Known recipes only")} />
+        <Select<RankShow>
+          value={show}
+          width={190}
+          options={[
+            { value: "all", label: L("Note e da imparare", "Known and to learn") },
+            { value: "known", label: L("Solo note", "Known only") },
+            { value: "learn", label: L("Da imparare", "Still to learn") },
+          ]}
+          onChange={setShow}
+        />
+        {rarityKnown && (
+          <span class="row" title={L("Ricette che nessun istruttore o mercante noto insegna, in vendita qui meno di un giorno su due.", "Recipes no known trainer or merchant teaches, on sale here fewer than one day in two.")}>
+            <Toggle checked={rare} onChange={setRare} label={L("Rare", "Rare")} />
+          </span>
+        )}
+        <Toggle checked={cooldown} onChange={setCooldown} label={L("Con ricarica", "Cooldowns")} />
+        <span class="row" title={v?.budget_why}>
+          <Toggle checked={affordable} onChange={setAffordable} disabled={budget === null} label={budget !== null ? L(`Entro ${Fmt.coins(budget)}`, `Within ${Fmt.coins(budget)}`) : L("Entro il mio oro", "Within my gold")} />
+        </span>
         <div class="grow" />
         {view.loading && <Spinner />}
       </div>
+      {(by === "roi" || by === "payback") && (
+        <div class="caption cr-hint">
+          {L(
+            "Si ripaga prima non vuol dire che renda più oro: confronta anche il profitto al giorno.",
+            "The fastest payback is not necessarily the one that earns the most gold: compare the daily profit too.",
+          )}
+        </div>
+      )}
       <div class={`cr-lab-body ${selection !== null ? "with-detail" : ""}`}>
         <div class="card cr-table-card">
-          {filtered.length === 0 ? (
-            view.loading && !view.data ? (
+          {rows.length === 0 ? (
+            view.loading && !v ? (
               <div class="empty">
                 <Spinner />
               </div>
+            ) : (v?.recipes.length ?? 0) > 0 ? (
+              <EmptyState icon={FlaskConical} title={L("Nessuna ricetta con questi filtri", "No recipe with these filters")} message={L("Togli un filtro per vederne altre.", "Remove a filter to see more.")} />
             ) : (
               <EmptyState
                 icon={FlaskConical}
@@ -199,7 +385,7 @@ function Lab(p: { characterId: string | null }) {
               />
             )
           ) : (
-            <Table rows={filtered} columns={columns} rowKey={(c) => c.spell_id} selected={selection} onRow={(c) => setSelection(selection === c.spell_id ? null : c.spell_id)} />
+            <Table rows={rows} columns={columns} rowKey={(r) => r.craft.spell_id} selected={selection} onRow={(r) => setSelection(selection === r.craft.spell_id ? null : r.craft.spell_id)} />
           )}
         </div>
         {/* The recipe's detail opens beside the table, as the Mac's inspector. */}
@@ -209,7 +395,10 @@ function Lab(p: { characterId: string | null }) {
               <X size={16} />
             </button>
             {selected ? (
-              <CraftDetail craft={selected} />
+              <div class="col cr-detail-body">
+                <CraftDetail craft={selected.craft} />
+                <RankDetail r={selected} />
+              </div>
             ) : (
               <EmptyState
                 icon={ClipboardList}
@@ -221,6 +410,48 @@ function Lab(p: { characterId: string | null }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** Every figure of the ranking for one recipe, each with why on hover. */
+function RankDetail(p: { r: RankedRecipeInfo }) {
+  const r = p.r;
+  const line = (by: RankSort) => (
+    <div class="row cr-kv" key={by} title={rankWhy(r, by)}>
+      <span class="muted grow">{sortLabel(by)}</span>
+      {by === "liquidity" && r.sold_per_day !== null ? (
+        <span class="num">{Fmt.salesLine(r.sold_per_day) + (r.sell_days !== null ? ` · ${L("lotto in", "batch in")} ${Fmt.days(r.sell_days)}` : "")}</span>
+      ) : (
+        <RankFigure r={r} by={by} />
+      )}
+    </div>
+  );
+  return (
+    <Panel title={L("In classifica", "Ranking")} class="cr-inner">
+      <div class="col cr-tight">
+        {RANK_SORTS.map(line)}
+        <div class="row cr-kv" title={r.rarity_why}>
+          <span class="muted grow">{L("Rarità", "Rarity")}</span>
+          <span>{r.rare === null ? <span class="faint">{L("non misurata", "not measured")}</span> : r.rare ? L("rara", "rare") : L("non rara", "not rare")}</span>
+        </div>
+      </div>
+      <div class="cr-divider" />
+      <div class="col cr-tight">
+        {RANK_SORTS.map((by) => (
+          <div class="caption" key={by}>
+            <span class="strong">{sortLabel(by)}:</span> {rankWhy(r, by)}
+          </div>
+        ))}
+        <div class="caption">
+          <span class="strong">{L("Rarità", "Rarity")}:</span> {r.rarity_why}
+        </div>
+        {r.to_learn && r.learn_sources.length > 0 && (
+          <div class="caption">
+            <span class="strong">{L("Dove impararla", "Where to learn it")}:</span> {r.learn_sources.join(" · ")}
+          </div>
+        )}
+      </div>
+    </Panel>
   );
 }
 
