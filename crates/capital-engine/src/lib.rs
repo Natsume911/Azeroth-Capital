@@ -47,6 +47,7 @@ mod own_auctions;
 pub mod paper;
 pub mod raid_night;
 pub mod recipe_offers;
+pub mod recipe_rank;
 mod refresh;
 pub mod reset_stock;
 pub mod services;

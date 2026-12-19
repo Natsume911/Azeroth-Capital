@@ -42,10 +42,7 @@ pub fn payback(price: Option<i64>, profit: Option<i64>, sold: Option<f64>, coold
 /// share, as the plan counts it) instead of a fixed tenth.
 pub fn payback_at(share: f64, price: Option<i64>, profit: Option<i64>, sold: Option<f64>, cooldown: bool) -> (Option<u32>, Option<f64>, &'static str) {
     let share = if share.is_finite() && share > 0.0 { share.min(1.0) } else { SHARE };
-    let crafts = match (price, profit) {
-        (Some(price), Some(p)) if p > 0 => Some(((price as f64) / p as f64).ceil() as u32),
-        _ => None,
-    };
+    let crafts = crafts_to_pay_back(price, profit);
     let per_day = if cooldown { 0.0 } else { sold.unwrap_or(0.0) * share };
     let days = crafts.filter(|_| per_day > 0.0).map(|c| c as f64 / per_day);
     let level = match profit {
@@ -61,6 +58,17 @@ pub fn payback_at(share: f64, price: Option<i64>, profit: Option<i64>, sold: Opt
         },
     };
     (crafts, days, level)
+}
+
+/// The crafts a recipe bought at `price` takes to pay for itself at
+/// `profit` a craft, in whole crafts; `None` without a price or when a
+/// craft earns nothing. The rule of [`payback`] and of the recipe ranking's
+/// payback (`crate::recipe_rank`).
+pub fn crafts_to_pay_back(price: Option<i64>, profit: Option<i64>) -> Option<u32> {
+    match (price, profit) {
+        (Some(price), Some(p)) if p > 0 => Some(((price as f64) / p as f64).ceil() as u32),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -155,17 +163,67 @@ const SOURCES_MAX: usize = 3_000;
 /// A merchant the addon saw selling a recipe item: for gold, the price of
 /// one; for Favor, its cost.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Seen {
-    price: Option<i64>,
-    favor: Option<u32>,
-    left: Option<u32>,
-    who: String,
+pub(crate) struct Seen {
+    pub price: Option<i64>,
+    pub favor: Option<u32>,
+    pub left: Option<u32>,
+    pub who: String,
+}
+
+/// The merchants the addon saw selling an item, for gold and for Favor,
+/// that the characters of `market`'s house can buy from: the cheapest of
+/// each kind by item, with where the addon noted them.
+pub(crate) fn seen_merchants(db: &capital_store::Store, market: &MarketKey) -> Result<(HashMap<u32, Seen>, HashMap<u32, Seen>)> {
+    let faction = match market.house {
+        House::Alliance => Some("alliance"),
+        House::Horde => Some("horde"),
+        House::Neutral => None,
+    };
+    let places = db.places(None)?;
+    let mut gold: HashMap<u32, Seen> = HashMap::new();
+    let mut favor: HashMap<u32, Seen> = HashMap::new();
+    for o in db.merchant_offers()? {
+        if o.available == Some(0) || faction.is_some_and(|f| o.faction.as_deref().is_some_and(|x| !x.is_empty() && !x.eq_ignore_ascii_case(f))) {
+            continue;
+        }
+        let who = match places.iter().find(|p| p.npc_id == Some(o.npc_id)).map(|p| p.zone.as_str()).filter(|z| !z.is_empty()) {
+            Some(zone) => format!("{} ({zone})", o.merchant),
+            None => o.merchant.clone(),
+        };
+        let left = o.available;
+        if let Some(cost) = o.favor.filter(|f| *f > 0) {
+            if favor.get(&o.item_id).and_then(|s| s.favor).map_or(true, |f| cost < f) {
+                favor.insert(o.item_id, Seen { favor: Some(cost), left, who, ..Default::default() });
+            }
+        } else if let Some(price) = o.price.filter(|p| *p > 0) {
+            let unit = price / i64::from(o.stack.max(1));
+            if gold.get(&o.item_id).and_then(|s| s.price).map_or(true, |p| unit < p) {
+                gold.insert(o.item_id, Seen { price: Some(unit), left, who, ..Default::default() });
+            }
+        }
+    }
+    Ok((gold, favor))
+}
+
+/// What trainers' windows read in game said of the recipes of each
+/// profession of `recipes`: the skill and the price, by spell.
+pub(crate) fn trained_facts(db: &capital_store::Store, recipes: &[capital_core::recipe::Recipe]) -> Result<HashMap<String, HashMap<u32, capital_core::leveling::TrainerFact>>> {
+    let mut trained: HashMap<String, HashMap<u32, capital_core::leveling::TrainerFact>> = HashMap::new();
+    for prof in recipes.iter().map(|r| r.profession.clone()).collect::<std::collections::BTreeSet<_>>() {
+        let lines = db.trainer_lines(&prof)?;
+        if lines.is_empty() {
+            continue;
+        }
+        let skill = db.skill_recipes(Some(&prof))?;
+        trained.insert(prof.clone(), capital_core::leveling::trainer_facts(&skill, &lines, &prof));
+    }
+    Ok(trained)
 }
 
 /// The source a price comes from, in order of preference on a tie: a
 /// trainer (nothing to buy), a merchant (the same price tomorrow), the
 /// auction house.
-fn cheapest(auction: Option<i64>, merchant: Option<i64>, trainer: Option<i64>) -> Option<(&'static str, i64)> {
+pub(crate) fn cheapest(auction: Option<i64>, merchant: Option<i64>, trainer: Option<i64>) -> Option<(&'static str, i64)> {
     [("trainer", trainer), ("merchant", merchant), ("auction", auction)].into_iter().filter_map(|(k, p)| p.filter(|p| *p > 0).map(|p| (k, p))).min_by_key(|(_, p)| *p)
 }
 
@@ -219,45 +277,10 @@ impl Engine {
         // The merchants the addon saw selling a recipe item, for gold or for
         // Favor, that this house's characters can buy from: the cheapest of
         // each kind, with where the addon noted them.
-        let faction = match market.house {
-            House::Alliance => Some("alliance"),
-            House::Horde => Some("horde"),
-            House::Neutral => None,
-        };
-        let places = db.places(None)?;
-        let mut gold: HashMap<u32, Seen> = HashMap::new();
-        let mut favor: HashMap<u32, Seen> = HashMap::new();
-        for o in db.merchant_offers()? {
-            if o.available == Some(0) || faction.is_some_and(|f| o.faction.as_deref().is_some_and(|x| !x.is_empty() && !x.eq_ignore_ascii_case(f))) {
-                continue;
-            }
-            let who = match places.iter().find(|p| p.npc_id == Some(o.npc_id)).map(|p| p.zone.as_str()).filter(|z| !z.is_empty()) {
-                Some(zone) => format!("{} ({zone})", o.merchant),
-                None => o.merchant.clone(),
-            };
-            let left = o.available;
-            if let Some(cost) = o.favor.filter(|f| *f > 0) {
-                if favor.get(&o.item_id).and_then(|s| s.favor).map_or(true, |f| cost < f) {
-                    favor.insert(o.item_id, Seen { favor: Some(cost), left, who, ..Default::default() });
-                }
-            } else if let Some(price) = o.price.filter(|p| *p > 0) {
-                let unit = price / i64::from(o.stack.max(1));
-                if gold.get(&o.item_id).and_then(|s| s.price).map_or(true, |p| unit < p) {
-                    gold.insert(o.item_id, Seen { price: Some(unit), left, who, ..Default::default() });
-                }
-            }
-        }
+        let (gold, favor) = seen_merchants(&db, market)?;
         // What trainers' windows read in game said of each profession's
         // recipes: the skill and the price, by spell.
-        let mut trained: HashMap<String, HashMap<u32, capital_core::leveling::TrainerFact>> = HashMap::new();
-        for prof in recipes.iter().map(|r| r.profession.clone()).collect::<std::collections::BTreeSet<_>>() {
-            let lines = db.trainer_lines(&prof)?;
-            if lines.is_empty() {
-                continue;
-            }
-            let skill = db.skill_recipes(Some(&prof))?;
-            trained.insert(prof.clone(), capital_core::leveling::trainer_facts(&skill, &lines, &prof));
-        }
+        let trained = trained_facts(&db, &recipes)?;
         drop(db);
         let texts = self.recipe_sources()?;
         let bands = self.bands(market)?;
