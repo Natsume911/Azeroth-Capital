@@ -298,7 +298,7 @@ function ns.UrlValue(value)
 end
 
 -- The feedback page in the player's language, told the addon's version
--- and the game client's: ".../feedback/?v=0.14.3&p=addon&c=1.60.1".
+-- and the game client's: ".../feedback/?v=0.15.0&p=addon&c=1.60.1".
 function ns.FeedbackURL()
 	local q = "?v=" .. ns.UrlValue(ns.version) .. "&p=addon"
 	local client
