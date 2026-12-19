@@ -13,18 +13,20 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use capital_desktop::engine::BattleNetCredentials;
+use capital_desktop::engine::{BattleNetCredentials, LaunchCheckInfo};
 use capital_desktop::{ApiError, Desktop, Host};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 /// Where credentials live in Windows' Credential Manager.
 const SERVICE: &str = "Azeroth Capital";
+/// The release file the app updates from (and goes back with).
+const INSTALLER: &str = "AzerothCapital-Windows-Setup.exe";
 
 struct TauriHost {
     app: AppHandle,
@@ -115,7 +117,7 @@ impl Host for TauriHost {
     }
 
     fn installer_name(&self) -> Option<&'static str> {
-        cfg!(windows).then_some("AzerothCapital-Windows-Setup.exe")
+        cfg!(windows).then_some(INSTALLER)
     }
 
     fn run_installer(&self, path: &Path) -> Result<(), String> {
@@ -165,6 +167,137 @@ fn retire_companion() -> bool {
     false
 }
 
+/// How the app was started (its arguments).
+#[derive(Clone)]
+struct Launch {
+    minimized: bool,
+    demo: bool,
+    page: Option<String>,
+    size: Option<(f64, f64)>,
+}
+
+/// Opens the data, starts the work and shows the window and the icon in
+/// the notification area: everything after the launch check.
+fn open_app(handle: &AppHandle, data: PathBuf, check: Option<LaunchCheckInfo>, launch: Launch) -> tauri::Result<()> {
+    let demo = launch.demo;
+    let addon = handle.path().resource_dir().ok().map(|d| d.join("Addon").join("AzerothCapital")).filter(|p| p.join("AzerothCapital.toc").is_file());
+    let host = Arc::new(TauriHost { app: handle.clone(), data, addon });
+    let retired = !demo && retire_companion();
+    // Data that cannot be opened (an update of it that failed is put
+    // back first, and the message says so): said in a window of its
+    // own, then the app ends, rather than starting on broken data.
+    let desktop = match Desktop::open(host) {
+        Ok(d) => d,
+        Err(e) => {
+            let exit = handle.clone();
+            handle.dialog().message(e.message).title("Azeroth Capital").kind(MessageDialogKind::Error).show(move |_| exit.exit(1));
+            return Ok(());
+        }
+    };
+    desktop.start(demo);
+    if let Some(check) = &check {
+        desktop.launched(check);
+    }
+    if retired {
+        let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);
+        let (title, body) = if it {
+            ("Il companion non serve più", "L'app fa lo stesso lavoro: il companion è stato fermato e non partirà più con Windows. I tuoi dati restano.")
+        } else {
+            ("The companion is no longer needed", "The app does the same work: the companion was stopped and will no longer start with Windows. Your data stays.")
+        };
+        let _ = handle.notification().builder().title(title).body(body).show();
+    }
+    handle.manage(Arc::clone(&desktop));
+
+    let url = match &launch.page {
+        Some(p) => format!("index.html?page={p}"),
+        None => "index.html".to_string(),
+    };
+    let (w, h) = launch.size.unwrap_or((1400.0, 880.0));
+    WebviewWindowBuilder::new(handle, "main", WebviewUrl::App(url.into()))
+        .title("Azeroth Capital")
+        .inner_size(w, h)
+        .min_inner_size(900.0, 600.0)
+        .center()
+        .visible(!launch.minimized)
+        .build()?;
+
+    // The icon in the notification area: open, refresh, quit.
+    let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);
+    let t = |i: &str, e: &str| if it { i.to_string() } else { e.to_string() };
+    let open = MenuItem::with_id(handle, "open", t("Apri Azeroth Capital", "Open Azeroth Capital"), true, None::<&str>)?;
+    let refresh = MenuItem::with_id(handle, "refresh", t("Aggiorna i prezzi", "Refresh prices"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(handle, "quit", t("Esci", "Quit"), true, None::<&str>)?;
+    let menu = Menu::with_items(handle, &[&open, &refresh, &PredefinedMenuItem::separator(handle)?, &quit])?;
+    let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+    let tray_desktop = Arc::clone(&desktop);
+    TrayIconBuilder::with_id("main")
+        .icon(icon)
+        .tooltip("Azeroth Capital")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "refresh" => {
+                let d = Arc::clone(&tray_desktop);
+                std::thread::spawn(move || d.refresh(true));
+            }
+            "quit" => {
+                tray_desktop.stop();
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                show_main(tray.app_handle());
+            }
+        })
+        .build(handle)?;
+    Ok(())
+}
+
+/// Two launches in a row of this version did not finish starting (see
+/// `capital_engine::rollback`): before anything opens, the question. Going
+/// back gets the previous version's installer (kept, or downloaded and
+/// checked against its release's list), sets the data back when that
+/// version cannot read it, starts the installer and ends; starting anyway
+/// opens the app as usual. A way back that fails is said, then the app
+/// opens.
+fn ask_to_go_back(handle: &AppHandle, offer: capital_desktop::LaunchOffer, data: PathBuf, check: Option<LaunchCheckInfo>, launch: Launch) {
+    let h = handle.clone();
+    handle
+        .dialog()
+        .message(offer.message)
+        .title(offer.title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(offer.go_back, offer.start_anyway))
+        .show(move |go_back| {
+            if !go_back {
+                let _ = open_app(&h, data, check, launch);
+                return;
+            }
+            // A download may take a while: off the dialog's thread.
+            std::thread::spawn(move || match capital_desktop::go_back_at_launch(&data, INSTALLER) {
+                Ok(installer) => match std::process::Command::new(&installer).spawn() {
+                    Ok(_) => h.exit(0),
+                    Err(e) => {
+                        let again = h.clone();
+                        h.dialog().message(e.to_string()).title("Azeroth Capital").kind(MessageDialogKind::Error).show(move |_| {
+                            let _ = open_app(&again, data, check, launch);
+                        });
+                    }
+                },
+                Err(message) => {
+                    let again = h.clone();
+                    h.dialog().message(message).title("Azeroth Capital").kind(MessageDialogKind::Error).show(move |_| {
+                        let _ = open_app(&again, data, check, launch);
+                    });
+                }
+            });
+        });
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -199,77 +332,15 @@ fn main() {
             // The same folder as the companion's, so its data carries over:
             // %APPDATA%\AzerothCapital.
             let data = app.path().data_dir()?.join("AzerothCapital");
-            let addon = app.path().resource_dir().ok().map(|d| d.join("Addon").join("AzerothCapital")).filter(|p| p.join("AzerothCapital.toc").is_file());
-            let host = Arc::new(TauriHost { app: handle.clone(), data, addon });
-            let retired = !demo && retire_companion();
-            // Data that cannot be opened (an update of it that failed is put
-            // back first, and the message says so): said in a window of its
-            // own, then the app ends, rather than starting on broken data.
-            let desktop = match Desktop::open(host) {
-                Ok(d) => d,
-                Err(e) => {
-                    let exit = handle.clone();
-                    app.dialog().message(e.message).title("Azeroth Capital").kind(tauri_plugin_dialog::MessageDialogKind::Error).show(move |_| exit.exit(1));
-                    return Ok(());
-                }
-            };
-            desktop.start(demo);
-            if retired {
-                let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);
-                let (title, body) = if it {
-                    ("Il companion non serve più", "L'app fa lo stesso lavoro: il companion è stato fermato e non partirà più con Windows. I tuoi dati restano.")
-                } else {
-                    ("The companion is no longer needed", "The app does the same work: the companion was stopped and will no longer start with Windows. Your data stays.")
-                };
-                let _ = handle.notification().builder().title(title).body(body).show();
+            let launch = Launch { minimized, demo, page: page.clone(), size };
+            // This launch is noted before anything opens: an update that
+            // fails to start twice in a row is offered the way back here.
+            let check = if demo { None } else { capital_desktop::launch_check(&data) };
+            let offer = if cfg!(windows) { check.as_ref().and_then(capital_desktop::launch_offer) } else { None };
+            match offer {
+                Some(offer) => ask_to_go_back(&handle, offer, data, check, launch),
+                None => open_app(&handle, data, check, launch)?,
             }
-            app.manage(Arc::clone(&desktop));
-
-            let url = match &page {
-                Some(p) => format!("index.html?page={p}"),
-                None => "index.html".to_string(),
-            };
-            let (w, h) = size.unwrap_or((1400.0, 880.0));
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
-                .title("Azeroth Capital")
-                .inner_size(w, h)
-                .min_inner_size(900.0, 600.0)
-                .center()
-                .visible(!minimized)
-                .build()?;
-
-            // The icon in the notification area: open, refresh, quit.
-            let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);
-            let t = |i: &str, e: &str| if it { i.to_string() } else { e.to_string() };
-            let open = MenuItem::with_id(app, "open", t("Apri Azeroth Capital", "Open Azeroth Capital"), true, None::<&str>)?;
-            let refresh = MenuItem::with_id(app, "refresh", t("Aggiorna i prezzi", "Refresh prices"), true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", t("Esci", "Quit"), true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &refresh, &PredefinedMenuItem::separator(app)?, &quit])?;
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
-            let tray_desktop = Arc::clone(&desktop);
-            TrayIconBuilder::with_id("main")
-                .icon(icon)
-                .tooltip("Azeroth Capital")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "open" => show_main(app),
-                    "refresh" => {
-                        let d = Arc::clone(&tray_desktop);
-                        std::thread::spawn(move || d.refresh(true));
-                    }
-                    "quit" => {
-                        tray_desktop.stop();
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                        show_main(tray.app_handle());
-                    }
-                })
-                .build(app)?;
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -1553,6 +1553,7 @@ function AboutTab(p: { app: AppState }) {
           </span>
         </SettingRow>
         <UpdateRow />
+        <RollbackRow app={app} />
       </SettingsGroup>
 
       <SettingsGroup title={L("Feedback e community", "Feedback and community")}>
@@ -1660,6 +1661,61 @@ function WorldSourceRow() {
         "Merchants and prices, trainers, creatures, nodes and fishing with what they drop: Efficient Games' EG Link data set (https://efficient.games), CC BY 4.0, gathered by the players who use their addon. The app selects it and merges it across the game's builds. Game content (names) belongs to Blizzard Entertainment. No personal data.",
       )}
     />
+  );
+}
+
+/** Going back to the version this one was updated from, while there is one to go back to. */
+function RollbackRow(p: { app: AppState }) {
+  const r = p.app.rollback;
+  const [asking, setAsking] = useState(false);
+  if (!r || p.app.platform !== "windows") return null;
+  const impossible = r.data === "impossible";
+  const data =
+    r.data === "restore"
+      ? Lf(
+          "I tuoi dati tornano alla copia del {date}, presa prima che questa versione li aggiornasse; quelli di adesso restano in una copia a parte.",
+          "Your data goes back to the copy of {date}, taken before this version updated it; the data now stays in a copy of its own.",
+          { date: Fmt.date(r.copy_at ?? 0) },
+        )
+      : impossible
+        ? Lf(
+            "La versione {previous} non sa leggere i tuoi dati come sono ora e non resta una copia che sappia leggere: non si può tornare indietro.",
+            "Version {previous} cannot read your data as it is now and no copy it can read is left: going back is not possible.",
+            { previous: r.previous },
+          )
+        : L("I tuoi dati restano come sono.", "Your data stays as it is.");
+  const source = r.kept
+    ? L("Il suo programma d'installazione è conservato su questo computer.", "Its installer is kept on this computer.")
+    : L("Il suo programma d'installazione viene scaricato da GitHub e verificato con l'elenco della sua versione.", "Its installer is downloaded from GitHub and checked against its release's list.");
+  return (
+    <SettingRow
+      label={L("Versione precedente", "Previous version")}
+      helper={data}
+      help={L(
+        "Se una versione nuova non ti convince o non funziona, puoi tornare a quella di prima finché non arriva l'aggiornamento successivo. Se la versione nuova non finisce di avviarsi due volte di fila, l'app te lo propone da sola all'avvio.",
+        "If a new version does not suit you or does not work, you can go back to the one before until the next update. If the new version does not finish starting twice in a row, the app offers it by itself at launch.",
+      )}
+    >
+      <button class="btn" disabled={impossible || p.app.updating || p.app.demo} title={p.app.demo ? NOT_IN_DEMO() : undefined} onClick={() => setAsking(true)}>
+        {p.app.updating ? <Spinner /> : null}
+        {Lf("Torna alla {previous}", "Go back to {previous}", { previous: r.previous })}
+      </button>
+      {asking && (
+        <Confirm
+          title={Lf("Tornare alla versione {previous}?", "Go back to version {previous}?", { previous: r.previous })}
+          body={
+            <>
+              <p>{L("L'app si chiude e avvia l'installazione della versione precedente.", "The app closes and starts the installation of the previous version.")}</p>
+              <p>{source}</p>
+              <p>{data}</p>
+            </>
+          }
+          confirm={Lf("Torna alla {previous}", "Go back to {previous}", { previous: r.previous })}
+          onClose={() => setAsking(false)}
+          onConfirm={() => void act(() => call("app.go_back"))}
+        />
+      )}
+    </SettingRow>
   );
 }
 

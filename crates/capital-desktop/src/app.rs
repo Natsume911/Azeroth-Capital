@@ -107,6 +107,9 @@ pub struct AppState {
     /// The latest release, when it is newer than this app.
     pub update: Option<UpdateInfo>,
     pub updating: bool,
+    /// The version this one was updated from, and what going back to it
+    /// does (Settings › About); None when there is none.
+    pub rollback: Option<RollbackInfo>,
 }
 
 /// Preferences kept beside the database (`desktop.json`).
@@ -156,13 +159,68 @@ fn source_name(slug: &str) -> String {
     }
 }
 
+/// The database in the host's data folder.
+fn database(data_dir: &Path) -> PathBuf {
+    data_dir.join("capital.sqlite")
+}
+
+/// Notes this launch first thing, before [`Desktop::open`] opens the data
+/// (see `capital_engine::rollback`): an update is seen here and the
+/// launches that did not finish starting are counted. None when the note
+/// could not be written (the app starts anyway).
+pub fn launch_check(data_dir: &Path) -> Option<LaunchCheckInfo> {
+    std::fs::create_dir_all(data_dir).ok()?;
+    capital_ffi::launch_check(database(data_dir).to_string_lossy().into_owned(), env!("CARGO_PKG_VERSION").to_string()).ok()
+}
+
+/// The question asked before anything opens, when two launches in a row of
+/// this version did not finish starting: go back to the version before, or
+/// start anyway. In the system's language (the settings are in the data,
+/// not open yet).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LaunchOffer {
+    pub title: String,
+    pub message: String,
+    pub go_back: String,
+    pub start_anyway: String,
+}
+
+pub fn launch_offer(check: &LaunchCheckInfo) -> Option<LaunchOffer> {
+    let previous = check.previous.clone().filter(|_| check.offer)?;
+    let lang = capital_ffi::i18n::system_language();
+    let current = env!("CARGO_PKG_VERSION");
+    Some(LaunchOffer {
+        title: capital_ffi::i18n::text(lang, "Azeroth Capital non si è avviato", "Azeroth Capital did not start"),
+        message: capital_ffi::i18n::text_with(
+            lang,
+            "La versione {current} non ha finito di avviarsi le ultime due volte. Puoi tornare alla {previous}, quella di prima dell'aggiornamento: i tuoi dati restano (se la {current} li ha aggiornati, tornano alla copia presa prima dell'aggiornamento e quelli di adesso restano in una copia a parte).",
+            "Version {current} did not finish starting the last two times. You can go back to {previous}, the one before the update: your data stays (if {current} updated it, it goes back to the copy taken before the update and the data now stays in a copy of its own).",
+            &[("current", &current), ("previous", &previous)],
+        ),
+        go_back: capital_ffi::i18n::text_with(lang, "Torna alla {previous}", "Go back to {previous}", &[("previous", &previous)]),
+        start_anyway: capital_ffi::i18n::text(lang, "Avvia comunque", "Start anyway"),
+    })
+}
+
+/// Going back from the launch offer, with the data not open: the previous
+/// version's installer `installer` (kept, or downloaded from its release
+/// and checked against its list) and the data set back when that version
+/// cannot read it. The installer to start, or what went wrong in the
+/// system's language.
+pub fn go_back_at_launch(data_dir: &Path, installer: &str) -> Result<PathBuf, String> {
+    capital_ffi::go_back_without_engine(database(data_dir).to_string_lossy().into_owned(), env!("CARGO_PKG_VERSION").to_string(), installer.to_string()).map(PathBuf::from).map_err(|e| {
+        let lang = capital_ffi::i18n::system_language();
+        capital_ffi::i18n::text_with(lang, "Ritorno alla versione precedente non riuscito: {error}", "Going back to the previous version failed: {error}", &[("error", &e)])
+    })
+}
+
 impl Desktop {
     /// Opens the database in the host's data folder. The work starts with
     /// [`Desktop::start`].
     pub fn open(host: Arc<dyn Host>) -> Result<Arc<Desktop>, ApiError> {
         let dir = host.data_dir();
         std::fs::create_dir_all(&dir).map_err(|e| ApiError::invalid(format!("{}: {e}", dir.display())))?;
-        let engine = AzerothEngine::open(dir.join("capital.sqlite").to_string_lossy().into_owned())?;
+        let engine = AzerothEngine::open(database(&dir).to_string_lossy().into_owned())?;
         let prefs: Prefs = std::fs::read_to_string(dir.join("desktop.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Prefs { auto_sync: true, ..Default::default() });
         let state = AppState {
             version: 1,
@@ -196,6 +254,7 @@ impl Desktop {
             autostart: host.autostart(),
             update: None,
             updating: false,
+            rollback: None,
         };
         let d = Arc::new(Desktop {
             host,
@@ -265,6 +324,20 @@ impl Desktop {
 
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+
+    /// What the launch found (see [`launch_check`]), said once the app is
+    /// open: going back was prepared but did not happen, and the data is
+    /// as this version left it again.
+    pub fn launched(&self, check: &LaunchCheckInfo) {
+        if check.data_put_back {
+            let previous = check.previous.clone().unwrap_or_default();
+            self.status(self.tf(
+                "Il ritorno alla {previous} non è stato completato: i tuoi dati sono di nuovo come li ha lasciati questa versione.",
+                "Going back to {previous} was not completed: your data is again as this version left it.",
+                &[("previous", &previous)],
+            ));
+        }
     }
 
     // ------------------------------------------------------------ state
@@ -912,6 +985,15 @@ impl Desktop {
             return Ok(());
         }
         self.update(|s| s.updating = true);
+        // The installer of this version first, kept for going back to it
+        // if the new one fails; an update goes on without it (a version
+        // whose release lacks it), and the error is logged.
+        if !self.state().demo {
+            self.status(self.t("Conservo questa versione per poterci tornare…", "Keeping this version to be able to go back to it…"));
+            if let Err(e) = self.engine().keep_for_rollback(env!("CARGO_PKG_VERSION").to_string(), name.to_string()) {
+                let _ = self.engine().log_error(format!("keeping {} for going back: {e}", env!("CARGO_PKG_VERSION")));
+            }
+        }
         self.status(self.t("Scarico l'aggiornamento e ne verifico l'impronta…", "Downloading the update and checking its fingerprint…"));
         let dir = self.host.data_dir().join("updates");
         let result = self
@@ -922,6 +1004,64 @@ impl Desktop {
         if let Err(e) = &result {
             self.update(|s| s.updating = false);
             self.status(self.t("Aggiornamento non riuscito.", "Update failed."));
+            self.fail(e);
+        }
+        result
+    }
+
+    /// The window has shown its first page: this version started fully.
+    /// Its failed launches are forgotten, and what going back to the
+    /// version before does is read for Settings › About.
+    pub fn started(&self) {
+        let engine = self.engine();
+        if let Err(e) = engine.launch_healthy(env!("CARGO_PKG_VERSION").to_string()) {
+            let _ = engine.log_error(format!("launch noted: {e}"));
+        }
+        self.load_rollback();
+    }
+
+    fn load_rollback(&self) {
+        // The demo's database is not the one going back would set back.
+        let plan = if self.state().demo { None } else { self.engine().rollback_plan(env!("CARGO_PKG_VERSION").to_string()).ok().flatten() };
+        self.update(|s| s.rollback = plan);
+    }
+
+    /// Goes back to the version this one was updated from: its installer
+    /// (kept, or downloaded and checked against its release's list), the
+    /// data set back when that version cannot read it as it is (the data
+    /// now stays in a copy); then the installer starts and the app closes.
+    pub fn go_back(&self) -> Result<(), ApiError> {
+        let name = self.host.installer_name().ok_or_else(|| ApiError::invalid(self.t("Aggiornamento automatico non disponibile qui.", "Automatic update not available here.")))?;
+        let st = self.state();
+        if st.demo {
+            return Err(ApiError::invalid(self.t("Esci dalla demo per tornare alla versione precedente.", "Leave the demo to go back to the previous version.")));
+        }
+        if st.updating {
+            return Ok(());
+        }
+        let plan = self.engine().rollback_plan(env!("CARGO_PKG_VERSION").to_string())?.ok_or_else(|| ApiError::invalid(self.t("Non c'è una versione precedente a cui tornare.", "There is no previous version to go back to.")))?;
+        if plan.data == "impossible" {
+            return Err(ApiError::invalid(self.tf(
+                "La versione {previous} non sa leggere i tuoi dati come sono ora e non resta una copia che sappia leggere: non si torna indietro.",
+                "Version {previous} cannot read your data as it is now and no copy it can read is left: going back is not possible.",
+                &[("previous", &plan.previous)],
+            )));
+        }
+        self.update(|s| s.updating = true);
+        self.status(self.tf("Preparo la versione {previous}…", "Preparing version {previous}…", &[("previous", &plan.previous)]));
+        let result = self
+            .engine()
+            .prepare_rollback(env!("CARGO_PKG_VERSION").to_string(), name.to_string())
+            .map_err(ApiError::from)
+            .and_then(|path| {
+                // The data may now be the older version's: nothing more
+                // runs on it here.
+                self.stop();
+                self.host.run_installer(Path::new(&path)).map_err(ApiError::invalid)
+            });
+        if let Err(e) = &result {
+            self.update(|s| s.updating = false);
+            self.status(self.t("Ritorno alla versione precedente non riuscito.", "Going back to the previous version failed."));
             self.fail(e);
         }
         result
@@ -1083,6 +1223,11 @@ impl Desktop {
             }
             "check_update" => ok(self.check_update()?),
             "install_update" => ok(self.install_update()?),
+            "started" => {
+                self.started();
+                ok(())
+            }
+            "go_back" => ok(self.go_back()?),
             "maintenance" => {
                 let removed = self.engine().maintenance()?;
                 self.reload();

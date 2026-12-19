@@ -222,3 +222,54 @@ fn diagnostics_are_saved_without_secrets_and_a_copy_restores() {
     assert!(list.as_array().unwrap().len() >= 2);
     assert!(d.call("app.restore_backup", &json!({ "name": "../../capital.sqlite" })).is_err());
 }
+
+#[test]
+fn an_update_that_does_not_start_offers_the_way_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let host = || {
+        Arc::new(TestHost {
+            data: data.clone(),
+            addon: root().join("addon/AzerothCapital"),
+            credentials: Mutex::new(None),
+            notified: Mutex::new(Vec::new()),
+            channels: Vec::new(),
+            save_to: None,
+        })
+    };
+    let version = env!("CARGO_PKG_VERSION");
+    // A fresh install: nothing to go back to.
+    let first = capital_desktop::launch_check(&data).expect("noted");
+    assert!(first.previous.is_none() && !first.offer);
+    let d = Desktop::open(host()).unwrap();
+    d.call("app.started", &json!({})).unwrap();
+    assert!(d.state().rollback.is_none());
+    drop(d);
+    // As if 0.1.0 ran last here: this launch is an update from it.
+    let state = data.join("update-state.json");
+    let mut st: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    st["current"] = json!("0.1.0");
+    std::fs::write(&state, st.to_string()).unwrap();
+    let c = capital_desktop::launch_check(&data).unwrap();
+    assert_eq!(c.previous.as_deref(), Some("0.1.0"));
+    assert!(capital_desktop::launch_offer(&c).is_none(), "the first launch of the update is not questioned");
+    // It crashes twice before its first page: the next launch asks.
+    capital_desktop::launch_check(&data).unwrap();
+    let c = capital_desktop::launch_check(&data).unwrap();
+    let offer = capital_desktop::launch_offer(&c).expect("going back offered");
+    assert!(offer.go_back.contains("0.1.0") && offer.message.contains(version), "{offer:?}");
+    // Started anyway: once its first page shows, Settings › About offers
+    // going back, and the launches are counted afresh.
+    let d = Desktop::open(host()).unwrap();
+    d.call("app.started", &json!({})).unwrap();
+    let plan = d.state().rollback.expect("a way back");
+    assert_eq!((plan.previous.as_str(), plan.data.as_str(), plan.kept), ("0.1.0", "unchanged", false));
+    assert!(capital_desktop::launch_offer(&capital_desktop::launch_check(&data).unwrap()).is_none());
+    // Not from the demo, and not where the app cannot install (this host
+    // has no installer).
+    assert!(d.call("app.go_back", &json!({})).is_err());
+    d.call("app.set_demo", &json!({ "on": true })).unwrap();
+    d.call("app.started", &json!({})).unwrap();
+    assert!(d.state().rollback.is_none(), "the demo's data is not the one going back sets back");
+}

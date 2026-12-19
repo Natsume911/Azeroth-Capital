@@ -134,6 +134,19 @@ struct RootView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        // Two launches in a row of this version did not finish starting:
+        // before anything opens, going back to the version before is
+        // offered.
+        .alert(L("Azeroth Capital non si è avviato", "Azeroth Capital did not start"),
+               isPresented: Binding(get: { model.launchOffer != nil }, set: { if !$0 { model.launchOffer = nil } }),
+               presenting: model.launchOffer) { offer in
+            Button(Lf("Torna alla {previous}", "Go back to {previous}", ["previous": offer.previous ?? ""])) { Task { await model.goBackAtLaunch() } }
+            Button(L("Avvia comunque", "Start anyway"), role: .cancel) { model.startAnyway() }
+        } message: { offer in
+            Text(Lf("La versione {current} non ha finito di avviarsi le ultime due volte. Puoi tornare alla {previous}, quella di prima dell'aggiornamento: i tuoi dati restano (se la {current} li ha aggiornati, tornano alla copia presa prima dell'aggiornamento e quelli di adesso restano in una copia a parte).",
+                    "Version {current} did not finish starting the last two times. You can go back to {previous}, the one before the update: your data stays (if {current} updated it, it goes back to the copy taken before the update and the data now stays in a copy of its own).",
+                    ["current": AppInfo.version, "previous": offer.previous ?? ""]))
+        }
         .onAppear(perform: applyWindowFrameArgument)
     }
 
@@ -289,15 +302,27 @@ struct UpdateBanner: View {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.gold)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Lf("Disponibile Azeroth Capital {latest} (hai la {current}).", "Azeroth Capital {latest} is available (you have {current}).", ["latest": "\(u.latest)", "current": "\(u.current)"])).font(.acCallout.weight(.medium))
-                    Text(L("Copia il comando e incollalo nel Terminale: scarica la nuova versione, la controlla, sostituisce l'app e la riapre. I tuoi dati restano.", "Copy the command and paste it into Terminal: it downloads the new version, checks it, replaces the app and opens it again. Your data stays.")).font(.acCaption).foregroundStyle(Color.muted)
+                    // Signed and notarized, the disk image opens without a
+                    // warning; otherwise the Terminal command is the way.
+                    Text(AppInfo.developerSigned
+                         ? L("L'app la scarica, la controlla e apre l'immagine disco: trascina l'app su Applicazioni per sostituire questa. I tuoi dati restano.", "The app downloads it, checks it and opens the disk image: drag the app onto Applications to replace this one. Your data stays.")
+                         : L("Copia il comando e incollalo nel Terminale: scarica la nuova versione, la controlla, sostituisce l'app e la riapre. I tuoi dati restano.", "Copy the command and paste it into Terminal: it downloads the new version, checks it, replaces the app and opens it again. Your data stays."))
+                        .font(.acCaption).foregroundStyle(Color.muted)
                 }
                 Spacer()
                 if let page = URL(string: u.page) { Link(L("Novità", "What's new"), destination: page).font(.acCallout) }
-                Button(L("Copia il comando", "Copy the command")) {
-                    AppInfo.copyUpdateCommand()
-                    model.status = L("Comando copiato: incollalo nel Terminale.", "Command copied: paste it into Terminal.")
+                if AppInfo.developerSigned {
+                    if model.updating { ProgressView().controlSize(.small) }
+                    Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
+                        .disabled(model.updating)
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button(L("Copia il comando", "Copy the command")) {
+                        AppInfo.copyUpdateCommand()
+                        model.status = L("Comando copiato: incollalo nel Terminale.", "Command copied: paste it into Terminal.")
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.borderedProminent)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

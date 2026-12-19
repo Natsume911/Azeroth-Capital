@@ -121,20 +121,35 @@ final class AppModel: ObservableObject {
 
     // ------------------------------------------------------------ startup
 
-    func start() {
-        guard client == nil else { return }
+    /// `anyway`: started after the launch offer was turned down.
+    func start(anyway: Bool = false) {
+        // Not again while the launch offer waits or going back runs (the
+        // window's task runs again when the window is reopened).
+        guard client == nil, launchOffer == nil, !updating else { return }
+        // Launch options for demos and screenshots (passed as
+        // `-AzerothCapitalDemo YES -AzerothCapitalPage market
+        // -AzerothCapitalItem 900004`): start straight into the fictional
+        // demo market on the given page.
+        let defaults = UserDefaults.standard
+        let demoLaunch = defaults.bool(forKey: "AzerothCapitalDemo")
+        // This launch is noted before the data is opened: an update that
+        // did not finish starting twice in a row is offered the way back
+        // here, before anything opens.
+        if !demoLaunch && !anyway && !launchNoted {
+            launchNoted = true
+            launch = try? launchCheck(databasePath: Self.databaseURL(demo: false).path, version: AppInfo.version)
+            if let l = launch, l.offer, l.previous != nil {
+                launchOffer = l
+                return
+            }
+        }
         do {
             client = try EngineClient(databaseURL: Self.databaseURL(demo: false))
         } catch {
             errorMessage = readableError(error)
             return
         }
-        // Launch options for demos and screenshots (passed as
-        // `-AzerothCapitalDemo YES -AzerothCapitalPage market
-        // -AzerothCapitalItem 900004`): start straight into the fictional
-        // demo market on the given page.
-        let defaults = UserDefaults.standard
-        if defaults.bool(forKey: "AzerothCapitalDemo") {
+        if demoLaunch {
             if let raw = defaults.string(forKey: "AzerothCapitalPage"), let p = Page.named(raw) { page = p }
             let item = defaults.integer(forKey: "AzerothCapitalItem")
             // The item's detail is ready on the market page, whatever page
@@ -150,6 +165,8 @@ final class AppModel: ObservableObject {
             await loadSettings()
             await migrateGoal()
             _ = try? await client?.run { try $0.maintenance() }
+            // The data open, the window on screen: this version started.
+            await markStarted()
             if settings?.termsAcknowledged == true {
                 await refresh(force: false)
             } else {
@@ -594,6 +611,20 @@ final class AppModel: ObservableObject {
         guard let u = update, let dmg = AppInfo.diskImage(in: u.files), !updating else { return }
         updating = true
         defer { updating = false }
+        // This version's disk image first, kept for going back to it if
+        // the new one fails; the update goes on without it (a release that
+        // lacks it), and the error is logged.
+        if !demoMode {
+            status = L("Conservo questa versione per poterci tornare…", "Keeping this version to be able to go back to it…")
+            let version = AppInfo.version
+            let own = AppInfo.diskImageName(version: version)
+            do {
+                _ = try await client?.run { try $0.keepForRollback(version: version, fileName: own) }
+            } catch {
+                let text = "keeping \(version) for going back: \(readableError(error))"
+                _ = await quietCall { try $0.logError(message: text) }
+            }
+        }
         status = Lf("Scarico la versione {latest} e ne verifico l'impronta…", "Downloading version {latest} and checking its fingerprint…", ["latest": "\(u.latest)"])
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AzerothCapitalUpdate", isDirectory: true).path
         guard let path = await call({ try $0.downloadUpdate(fileName: dmg, destDir: dir) }) else {
@@ -602,6 +633,103 @@ final class AppModel: ObservableObject {
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
         status = L("Trascina Azeroth Capital su Applicazioni per sostituire questa versione, poi riaprila.", "Drag Azeroth Capital onto Applications to replace this version, then open it again.")
+    }
+
+    // ---------------------------------------------------------- going back
+
+    /// What this launch found before the data was opened (the engine's
+    /// rollback module).
+    private var launch: LaunchCheckInfo?
+    private var launchNoted = false
+    /// Asked before anything opens: two launches in a row of this version
+    /// did not finish starting.
+    @Published var launchOffer: LaunchCheckInfo?
+    /// The version this one was updated from and what going back to it
+    /// does (Settings › About); nil when there is none.
+    @Published var rollback: RollbackInfo?
+
+    /// This version started fully: its failed launches are forgotten, and
+    /// going back is read for Settings.
+    private func markStarted() async {
+        let version = AppInfo.version
+        _ = await quietCall { try $0.launchHealthy(version: version) }
+        await loadRollback()
+        if launch?.dataPutBack == true, let previous = launch?.previous {
+            status = Lf("Il ritorno alla {previous} non è stato completato: i tuoi dati sono di nuovo come li ha lasciati questa versione.",
+                        "Going back to {previous} was not completed: your data is again as this version left it.", ["previous": previous])
+        }
+    }
+
+    func loadRollback() async {
+        // The demo's database is not the one going back would set back.
+        guard !demoMode else {
+            rollback = nil
+            return
+        }
+        let version = AppInfo.version
+        let plan = await quietCall { try $0.rollbackPlan(version: version) }
+        rollback = plan ?? nil
+    }
+
+    /// The launch offer turned down: the app opens as usual.
+    func startAnyway() {
+        launchOffer = nil
+        start(anyway: true)
+    }
+
+    /// Going back from the launch offer, the data not open yet: the
+    /// previous version's disk image (kept, or downloaded from its release
+    /// and checked against its list), the data set back when that version
+    /// cannot read it; then the disk image opens and this version quits.
+    func goBackAtLaunch() async {
+        guard let previous = launch?.previous, !updating else { return }
+        launchOffer = nil
+        updating = true
+        status = Lf("Preparo la versione {previous}…", "Preparing version {previous}…", ["previous": previous])
+        let db = Self.databaseURL(demo: false).path
+        let version = AppInfo.version
+        let file = AppInfo.diskImageName(version: previous)
+        do {
+            let path = try await Task.detached { try goBackWithoutEngine(databasePath: db, version: version, fileName: file) }.value
+            handOver(diskImage: path, previous: previous)
+        } catch {
+            updating = false
+            let reason = readableError(error)
+            start(anyway: true)
+            errorMessage = Lf("Ritorno alla versione precedente non riuscito: {error}", "Going back to the previous version failed: {error}", ["error": reason])
+        }
+    }
+
+    /// Settings › About: goes back to the version this one was updated
+    /// from (after a question). The data is set back when that version
+    /// cannot read it as it is (the data now stays in a copy).
+    func goBackToPrevious() async {
+        guard let plan = rollback, plan.data != "impossible", !demoMode, !updating else { return }
+        updating = true
+        status = Lf("Preparo la versione {previous}…", "Preparing version {previous}…", ["previous": plan.previous])
+        let version = AppInfo.version
+        let file = AppInfo.diskImageName(version: plan.previous)
+        guard let path = await call({ try $0.prepareRollback(version: version, fileName: file) }) else {
+            updating = false
+            status = L("Ritorno alla versione precedente non riuscito.", "Going back to the previous version failed.")
+            return
+        }
+        handOver(diskImage: path, previous: plan.previous)
+    }
+
+    /// The older version's disk image opens in the Finder and this version
+    /// quits: the data may now be the older version's, and the sandboxed
+    /// app cannot replace itself. If the older one is not installed after
+    /// all, this version puts the data back at its next launch.
+    private func handOver(diskImage path: String, previous: String) {
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        let alert = NSAlert()
+        alert.messageText = Lf("Installa la versione {previous}", "Install version {previous}", ["previous": previous])
+        alert.informativeText = L("Nella finestra che si è aperta, trascina Azeroth Capital su Applicazioni e scegli Sostituisci, poi aprila. Questa versione ora si chiude.",
+                                  "In the window that opened, drag Azeroth Capital onto Applications and choose Replace, then open it. This version now quits.")
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+        NSApp.terminate(nil)
     }
 
     // ------------------------------------------------------ forecast check
@@ -905,6 +1033,7 @@ final class AppModel: ObservableObject {
             // into the engine once the real data is back.
             if !on { await migrateGoal() }
             await reload()
+            await loadRollback()
             status = on ? L("Demo: mercato fittizio, oggetti inventati.", "Demo: fictional market, invented items.") : L("Dati reali.", "Real data.")
         } catch {
             errorMessage = readableError(error)

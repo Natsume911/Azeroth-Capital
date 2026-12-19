@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Security
 
 /// Version of this build and how to update it.
 enum AppInfo {
@@ -59,6 +60,12 @@ enum AppInfo {
         }
     }
 
+    /// The disk image of `version` for this Mac, as `diskImage(in:)` picks
+    /// it in a release: what going back to that version installs.
+    static func diskImageName(version: String) -> String {
+        "AzerothCapital-\(version)\(isIntelBuild && !translated ? "-intel" : "").dmg"
+    }
+
     /// The system, for the diagnostics: "macOS 14.5 (Build 23F79) (arm64)".
     static var platformLine: String {
         let arch = isIntelBuild ? (translated ? "x86_64 on Apple silicon" : "x86_64") : "arm64"
@@ -70,6 +77,21 @@ enum AppInfo {
         if let commit { line += " · \(commit)" }
         return line
     }
+
+    /// Signed with a Developer ID (a release built with the project's
+    /// certificate, notarized by Apple): macOS opens a disk image the app
+    /// downloads without "Open Anyway". Ad hoc and local signatures (test
+    /// builds, `update-mac.sh`'s own) have no team.
+    static let developerSigned: Bool = {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return false }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return false }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let dict = info as? [String: Any] else { return false }
+        return (dict[kSecCodeInfoTeamIdentifier as String] as? String)?.isEmpty == false
+    }()
 
     /// The bundled update script, run from Terminal: the sandboxed app
     /// cannot replace itself.

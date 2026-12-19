@@ -40,6 +40,8 @@ export interface AppState {
   addon_build: string | null;
   update: import("./generated/engine").UpdateInfo | null;
   updating: boolean;
+  /** The version this one was updated from and what going back to it does (null: none). */
+  rollback: import("./generated/engine").RollbackInfo | null;
 }
 
 export interface Nav {

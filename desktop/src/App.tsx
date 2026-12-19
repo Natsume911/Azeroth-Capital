@@ -341,6 +341,12 @@ export function App() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
+  // The first page is on screen: this version started fully (an update
+  // that never gets here twice in a row is offered the way back).
+  const ready = !!app;
+  useEffect(() => {
+    if (ready) void call("app.started").catch(() => undefined);
+  }, [ready]);
   if (!app) {
     return (
       <div class="empty" style={{ height: "100%" }}>

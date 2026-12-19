@@ -68,6 +68,7 @@ struct SettingsView: View {
     private enum Confirmation {
         case removeKeys, removeChannels
         case restore(BackupEntryInfo)
+        case goBack(RollbackInfo)
     }
 
     var body: some View {
@@ -99,6 +100,8 @@ struct SettingsView: View {
             Button(L("Annulla", "Cancel"), role: .cancel) {}
             if case .restore = c {
                 Button(L("Ripristina", "Restore"), role: .destructive) { perform(c) }
+            } else if case .goBack(let r) = c {
+                Button(Lf("Torna alla {previous}", "Go back to {previous}", ["previous": r.previous]), role: .destructive) { perform(c) }
             } else {
                 Button(L("Rimuovi", "Remove"), role: .destructive) { perform(c) }
             }
@@ -1326,12 +1329,27 @@ struct SettingsView: View {
                 Text(AppInfo.versionLine).foregroundStyle(Color.muted).textSelection(.enabled)
             }
             SettingRow(L("Aggiornamenti", "Updates"),
-                       help: L(
+                       help: AppInfo.developerSigned ? L(
+                           "L'app cerca una versione nuova all'avvio. «Scarica e apri» la scarica da GitHub, ne verifica l'impronta con l'elenco della versione e apre l'immagine disco: trascina l'app su Applicazioni per sostituire questa. L'app è firmata e autenticata da Apple, quindi macOS la apre senza altri passaggi. «Copia il comando» fa tutto dal Terminale. I tuoi dati restano.",
+                           "The app looks for a new version at launch. “Download and open” downloads it from GitHub, checks its fingerprint against the release's list and opens the disk image: drag the app onto Applications to replace this one. The app is signed and notarized by Apple, so macOS opens it with no further step. “Copy the command” does it all from Terminal. Your data stays."
+                       ) : L(
                            "L'app cerca una versione nuova all'avvio. «Copia il comando»: incollalo nel Terminale e il comando scarica la nuova versione da GitHub, ne verifica l'impronta con l'elenco della versione, sostituisce l'app e la riapre, senza avvisi di macOS. «Scarica e apri» apre invece l'immagine disco: trascina l'app su Applicazioni, ma macOS può rifiutarsi di aprirla perché l'app non è firmata da Apple. I tuoi dati restano.",
                            "The app looks for a new version at launch. “Copy the command”: paste it into Terminal and it downloads the new version from GitHub, checks its fingerprint against the release's list, replaces the app and opens it again, with no macOS warning. “Download and open” opens the disk image instead: drag the app onto Applications, but macOS may refuse to open it since the app is not signed by Apple. Your data stays."
                        ),
                        helper: L("Controllo automatico all'avvio.", "Checked automatically at launch.")) {
                 updateControl
+            }
+            if let r = model.rollback {
+                SettingRow(L("Versione precedente", "Previous version"),
+                           help: L(
+                               "Se una versione nuova non ti convince o non funziona, puoi tornare a quella di prima finché non arriva l'aggiornamento successivo. Se la versione nuova non finisce di avviarsi due volte di fila, l'app te lo propone da sola all'avvio.",
+                               "If a new version does not suit you or does not work, you can go back to the one before until the next update. If the new version does not finish starting twice in a row, the app offers it by itself at launch."
+                           ),
+                           helper: rollbackData(r), wrap: true) {
+                    if model.updating { ProgressView().controlSize(.small) }
+                    Button(Lf("Torna alla {previous}", "Go back to {previous}", ["previous": r.previous])) { confirming = .goBack(r) }
+                        .disabled(r.data == "impossible" || model.updating || model.demoMode)
+                }
             }
             Disclosure(L("Build di prova", "Test builds"), isOpen: $showTestBuilds)
             if showTestBuilds {
@@ -1421,13 +1439,19 @@ struct SettingsView: View {
             StatusChip(tone: .gold, text: Lf("Disponibile la {latest}", "Version {latest} available", ["latest": "\(u.latest)"]))
             if let page = URL(string: u.page) { Link(L("Novità", "What's new"), destination: page) }
             if model.updating { ProgressView().controlSize(.small) }
-            Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
-                .disabled(model.updating)
-            Button(L("Copia il comando", "Copy the command")) {
-                AppInfo.copyUpdateCommand()
-                model.status = L("Comando copiato: incollalo nel Terminale.", "Command copied: paste it into Terminal.")
+            // Signed and notarized, the disk image opens without a warning:
+            // it is the way; otherwise the Terminal command is.
+            if AppInfo.developerSigned {
+                Button(L("Copia il comando", "Copy the command")) { copyUpdateCommand() }
+                Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
+                    .disabled(model.updating)
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
+                    .disabled(model.updating)
+                Button(L("Copia il comando", "Copy the command")) { copyUpdateCommand() }
+                    .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
         } else if latestChecked {
             StatusChip(tone: .ok, text: L("Ultima versione", "Latest version"))
             Button(L("Ricontrolla", "Check again")) { Task { await checkForUpdate() } }
@@ -1437,6 +1461,25 @@ struct SettingsView: View {
             if checkingUpdate { ProgressView().controlSize(.small) }
             Button(L("Cerca aggiornamenti", "Check for updates")) { Task { await checkForUpdate() } }
                 .disabled(checkingUpdate)
+        }
+    }
+
+    private func copyUpdateCommand() {
+        AppInfo.copyUpdateCommand()
+        model.status = L("Comando copiato: incollalo nel Terminale.", "Command copied: paste it into Terminal.")
+    }
+
+    /// What going back does to the data, in a sentence.
+    private func rollbackData(_ r: RollbackInfo) -> String {
+        switch r.data {
+        case "restore":
+            return Lf("I tuoi dati tornano alla copia del {date}, presa prima che questa versione li aggiornasse; quelli di adesso restano in una copia a parte.",
+                      "Your data goes back to the copy of {date}, taken before this version updated it; the data now stays in a copy of its own.", ["date": Fmt.date(r.copyAt)])
+        case "impossible":
+            return Lf("La versione {previous} non sa leggere i tuoi dati come sono ora e non resta una copia che sappia leggere: non si può tornare indietro.",
+                      "Version {previous} cannot read your data as it is now and no copy it can read is left: going back is not possible.", ["previous": r.previous])
+        default:
+            return L("I tuoi dati restano come sono.", "Your data stays as it is.")
         }
     }
 
@@ -1457,6 +1500,9 @@ struct SettingsView: View {
             let when = Fmt.date(b.at)
             return Lf("Ripristinare la copia del {date}?", "Restore the copy of {date}?", ["date": when])
         }
+        if case .some(.goBack(let r)) = confirming {
+            return Lf("Tornare alla versione {previous}?", "Go back to version {previous}?", ["previous": r.previous])
+        }
         return L("Rimuovere le chiavi Battle.net?", "Remove the Battle.net keys?")
     }
 
@@ -1470,6 +1516,12 @@ struct SettingsView: View {
         case .restore:
             return L("I dati di adesso vengono sostituiti da quelli della copia e l'app riapre il database. I dati di adesso restano in una copia a parte, da ripristinare se cambi idea.",
                      "The data now is replaced by the copy's and the app opens the database again. The data now stays in a copy of its own, to restore if you change your mind.")
+        case .goBack(let r):
+            let source = r.kept
+                ? L("La sua immagine disco è conservata su questo Mac.", "Its disk image is kept on this Mac.")
+                : L("La sua immagine disco viene scaricata da GitHub e verificata con l'elenco della sua versione.", "Its disk image is downloaded from GitHub and checked against its release's list.")
+            return L("L'immagine disco della versione precedente si apre e questa versione si chiude: trascina l'app su Applicazioni e scegli Sostituisci.",
+                     "The previous version's disk image opens and this version quits: drag the app onto Applications and choose Replace.") + " " + source + " " + rollbackData(r)
         }
     }
 
@@ -1489,6 +1541,8 @@ struct SettingsView: View {
                 await model.restoreBackup(b.name)
                 backups = await model.quietCall { $0.backups() } ?? []
             }
+        case .goBack:
+            Task { await model.goBackToPrevious() }
         }
     }
 }
