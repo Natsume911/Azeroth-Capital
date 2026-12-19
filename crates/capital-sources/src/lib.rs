@@ -34,6 +34,7 @@ pub mod marketdata;
 pub mod notify;
 pub mod profile;
 pub mod recipes;
+pub mod sales_check;
 pub mod tk;
 pub mod umbral;
 pub mod updates;

@@ -134,6 +134,38 @@ pub enum MarketData {
         #[arg(long, value_delimiter = ',')]
         houses: Vec<String>,
     },
+    /// Check the sales a day against an outside count: the hours of sales
+    /// kept in the collection's state (state.json.gz in --from) against
+    /// auctionhouse.tk.gg's count of the same hours, house by house and by
+    /// kind of goods (in stacks, gear, other single goods). Prints the
+    /// comparison; with --alert, writes there one line per kind outside
+    /// the thresholds (nothing when all is well). One overview per house,
+    /// as the site asks.
+    SalesCheck {
+        /// The collection's folder (state and index .json.gz).
+        #[arg(long)]
+        from: PathBuf,
+        /// Houses compared (those of the first check, 18 December 2026).
+        #[arg(long, value_delimiter = ',', default_value = "eu-normal-alliance,eu-normal-horde,eu-normal-blackwater,eu-pvp-alliance")]
+        houses: Vec<String>,
+        /// Our units over the site's must stay within --low and --high.
+        #[arg(long, default_value_t = 0.75)]
+        low: f64,
+        #[arg(long, default_value_t = 1.25)]
+        high: f64,
+        /// A kind is judged only with at least this many of the site's
+        /// units.
+        #[arg(long, default_value_t = 100)]
+        min_units: u64,
+        /// File the problems are written to, one a line (created only
+        /// when there is one).
+        #[arg(long)]
+        alert: Option<PathBuf>,
+        /// The site's overviews saved in this folder (`<key>.json`, e.g.
+        /// eu-2-111.json) instead of downloaded: a check on saved data.
+        #[arg(long)]
+        overviews: Option<PathBuf>,
+    },
     /// Fictional data in the same files, to build the website without the
     /// API: invented items over six houses in two regions.
     #[command(hide = true)]
@@ -320,6 +352,57 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
                 }
             } else {
                 print!("{}", crate::audit::report(&findings, *top));
+            }
+        }
+        MarketData::SalesCheck { from, houses, low, high, min_units, alert, overviews } => {
+            use capital_sources::sales_check::{compare, report, Thresholds};
+            use capital_sources::tk::{self, Tk};
+            let state: capital_sources::marketdata::State = read_gz(&from.join(FILES[3])).ok_or_else(|| format!("{}: no readable {}", from.display(), FILES[3]))?;
+            let index: capital_sources::marketdata::Index = read_gz(&from.join(FILES[0])).ok_or_else(|| format!("{}: no readable {}", from.display(), FILES[0]))?;
+            // The site asks for a generic User-Agent.
+            let http = UreqClient::new(tk::USER_AGENT);
+            let site = Tk::new(&http);
+            let markets = match overviews {
+                Some(_) => Vec::new(),
+                None => site.fetch_markets().map_err(|e| format!("auctionhouse.tk.gg: {e}"))?,
+            };
+            let map = capital_sources::houses::HouseMap::default();
+            let mut checks = Vec::new();
+            let mut problems = Vec::new();
+            for house in houses {
+                let Some(hs) = state.houses.get(house) else {
+                    problems.push(format!("{house}: not in the collection's state"));
+                    continue;
+                };
+                let Some(key) = crate::guides::market_key(house).and_then(|m| tk::market_key(&m, &map)) else {
+                    problems.push(format!("{house}: no auctionhouse.tk.gg house"));
+                    continue;
+                };
+                let snapshot = markets.iter().find(|m| m.key == key).and_then(|m| m.snapshot);
+                let overview = match overviews {
+                    Some(dir) => std::fs::read(dir.join(format!("{key}.json"))).map_err(|e| e.to_string()).and_then(|b| tk::parse_overview(&b, &key).map_err(|e| e.to_string())),
+                    None => site.fetch_overview(&key, snapshot).map_err(|e| e.to_string()),
+                };
+                match overview {
+                    Ok(o) => checks.push(compare(house, hs, &index, &o)),
+                    Err(e) => problems.push(format!("{house} ({key}): auctionhouse.tk.gg could not be read ({e})")),
+                }
+            }
+            let th = Thresholds { low: *low, high: *high, min_units: *min_units };
+            let (lines, found) = report(&checks, &th);
+            for line in &lines {
+                println!("{line}");
+            }
+            problems.extend(found);
+            if problems.is_empty() {
+                println!("all kinds within {low:.2}-{high:.2}");
+            } else {
+                for p in &problems {
+                    println!("problem: {p}");
+                }
+                if let Some(path) = alert {
+                    std::fs::write(path, problems.join("\n") + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
+                }
             }
         }
         MarketData::Synthetic { out, items, days } => {

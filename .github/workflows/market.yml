@@ -6,7 +6,9 @@ name: Market data
 # client of its own, never a player's), aggregated with the engine's
 # statistics and kept as four files on the draft release `market-data`
 # (index, current, history and the private state the next run continues
-# from). The website reads the first three; see docs/MARKET-DATA.md.
+# from). The website reads the first three; see docs/MARKET-DATA.md. Once
+# a day the sales a day are also checked against auctionhouse.tk.gg's count
+# of the same hours (the step "Sales check (daily)").
 #
 # The release is a draft: drafts trigger no release event, are not public
 # and do not appear as the latest release. After a successful run the
@@ -108,6 +110,60 @@ jobs:
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             out/index.json.gz out/current.json.gz out/history.json.gz out/state.json.gz
           ls -l out
+      # The sales a day against an outside count, once a day (the first run
+      # from 05:00 UTC; the day checked is noted on the release as
+      # sales-check.txt): the hours of sales just kept in the state against
+      # auctionhouse.tk.gg's count of the same hours, on four houses of
+      # Europe, by kind of goods (docs/MARKET-DATA.md, "Checked every
+      # day"). One overview per house, with a generic User-Agent, as the
+      # site asks. A kind outside 0.75-1.25 of the site's units, or a check
+      # that cannot run, is told to the owner (next step); the prices are
+      # published either way.
+      - if: steps.ready.outputs.ok == 'true'
+        id: salescheck
+        name: Sales check (daily)
+        continue-on-error: true
+        run: |
+          if [ "$((10#$(date -u +%H)))" -lt 5 ]; then echo "Not due (once a day, from 05:00 UTC)."; exit 0; fi
+          day=$(date -u +%F)
+          mkdir -p check
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern sales-check.txt --dir check --clobber 2>/dev/null || true
+          if [ "$(cat check/sales-check.txt 2>/dev/null | tr -d '[:space:]')" = "$day" ]; then echo "Already checked today."; exit 0; fi
+          if ./target/release/capital market-data sales-check --from out --alert check/alert.txt > check/report.txt 2>&1; then
+            cat check/report.txt
+            if [ -s check/alert.txt ]; then echo "alert=problems" >> "$GITHUB_OUTPUT"; fi
+          else
+            cat check/report.txt
+            tail -n 3 check/report.txt > check/alert.txt
+            echo "alert=failed" >> "$GITHUB_OUTPUT"
+          fi
+          printf '%s\n' "$day" > check/sales-check.txt
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber check/sales-check.txt
+      # What the check found, to the optional DISCORD_WEBHOOK_ALERTS (the
+      # owner's private channel, as the alert job below): the kinds out of
+      # line, or why the check could not run, and this run's address.
+      - if: steps.ready.outputs.ok == 'true' && steps.salescheck.outputs.alert != ''
+        name: Tell the owner (sales check)
+        continue-on-error: true
+        env:
+          ALERTS: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
+          WHAT: ${{ steps.salescheck.outputs.alert }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          HOOK=$(printf '%s' "$ALERTS" | tr -d '[:space:]')
+          if [ -z "$HOOK" ]; then
+            echo "::notice::No alert sent: the secret DISCORD_WEBHOOK_ALERTS is not set."
+            exit 0
+          fi
+          if [ "$WHAT" = "failed" ]; then
+            lead="Azeroth Capital: the daily check of the sales a day against auctionhouse.tk.gg could not run:"
+          else
+            lead="Azeroth Capital: the daily check of the sales a day against auctionhouse.tk.gg found kinds of goods out of line:"
+          fi
+          msg=$(printf '%s\n%s\n%s' "$lead" "$(head -c 1500 check/alert.txt)" "$RUN_URL")
+          jq -n --arg c "$msg" '{content: $c, allowed_mentions: {parse: []}}' \
+            | curl -fsS --max-time 30 -o /dev/null -H "Content-Type: application/json" --data @- "$HOOK"
+          echo "Alert sent."
       # What links the items (recipes from the API, merchants, drops and
       # farming zones from Efficient Games' world data): once a day, on the
       # run after 04:00 UTC, or when the release has none yet. The world
