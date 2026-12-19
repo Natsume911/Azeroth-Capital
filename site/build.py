@@ -1125,9 +1125,39 @@ def guides_page(lang, guides):
     return p
 
 
+def guide_faq(body):
+    """A guide's questions as [(question, answer)]: the ### headings under its
+    "## Questions" ("## Domande") section, each answer as plain text."""
+    m = re.search(r"^## (?:Questions|Domande)[ \t]*\n(.*?)(?=^## |\Z)", body, re.M | re.S)
+    if not m:
+        return []
+    pairs = []
+    for block in re.split(r"^### ", m.group(1), flags=re.M)[1:]:
+        q, _, a = block.partition("\n")
+        a = re.sub(r"\[([^\]]+)\]\([^)\s]+\)", r"\1", " ".join(a.split()))
+        a = re.sub(r"\*\*(.+?)\*\*|\*(.+?)\*|`([^`]+)`", lambda x: next(g for g in x.groups() if g), a)
+        if q.strip() and a:
+            pairs.append((q.strip(), a))
+    return pairs
+
+
+# A guide's links to the market pages (prices, items, houses, professions,
+# reports, farming, dungeons, the live hubs) exist only in a build with the
+# market data: without it they read as plain text, never as broken links.
+MARKET_LINK = re.compile(r"\[([^\]]+)\]\(/(?:prices|items|markets|professions|reports|farming|dungeons)/[^)\s]*\)"
+                         r"|\[([^\]]+)\]\((/(?:it/)?guides/)#live\)")
+
+
+def market_links(body):
+    if MARKET:
+        return body
+    return MARKET_LINK.sub(lambda m: m.group(1) or f"[{m.group(2)}]({m.group(3)})", body)
+
+
 def guide_page(lang, guide, guides):
     t = T[lang]
     key = "guides/" + guide["slug"] + "/"
+    body = market_links(guide["body"])
     p = Page(lang, key, guide["title"] + " · Azeroth Capital", guide["description"], crumbs=[(t["nav_guides"], "guides/"), (guide["title"], key)],
              nav="guides/", og_type="article", lastmod=guide["updated"])
     p.ld = [{
@@ -1136,6 +1166,9 @@ def guide_page(lang, guide, guides):
         "image": og_image(p), "author": {"@id": SITE + "#organization"}, "publisher": {"@id": SITE + "#organization"},
         "about": "World of Warcraft: Forever",
     }]
+    faq = guide_faq(guide["body"])
+    if faq:
+        p.ld.append(faq_ld(faq))
     others = [g for g in guides[lang] if g["slug"] != guide["slug"]]
     updated = f'<p class="meta">{esc(t["updated"])} <time datetime="{esc(guide["updated"])}">{esc(day(guide["updated"], lang))}</time></p>' if guide["updated"] else ""
     related = (f'<section class="section alt"><div class="wrap">{section_head(t["related"])}{guide_cards(p, others, 3)}</div></section>') if others else ""
@@ -1145,12 +1178,12 @@ def guide_page(lang, guide, guides):
     <h1>{esc(guide['title'])}</h1>
     <p class="lead">{esc(guide['description'])}</p>
     {updated}
-    <div class="prose">{markdown(guide['body'], p.up)}</div>
+    <div class="prose">{markdown(body, p.up)}</div>
     <aside class="callout"><h2>{esc(t['guide_cta_title'])}</h2><p>{esc(t['guide_cta_text'])}</p>{ctas(("primary", p.href(lang, "download/"), t["cta"]), ("", p.href(lang, "addon/"), t["see_addon"]))}</aside>
   </div>
 </article>
 {related}"""
-    p.md = f"# {guide['title']}\n\n> {guide['description']}\n\n{guide['body'].strip()}\n"
+    p.md = f"# {guide['title']}\n\n> {guide['description']}\n\n{body.strip()}\n"
     return p
 
 
