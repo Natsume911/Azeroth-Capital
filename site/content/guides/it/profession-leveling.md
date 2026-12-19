@@ -65,10 +65,10 @@ Forever ha portato più di 600 nuove ricette tra professioni e fasce di livello:
 
 ## Con Azeroth Capital
 
-L'addon mostra la strada nella finestra della professione del gioco. La prossima ricetta da fare è segnata *per salire*, con il costo netto di un punto (*1s 16c a punto*), e la casella della quantità riceve le creazioni che servono per quel tratto. Il pannello Professione, facoltativo, mostra tutta la strada dalla tua abilità a 300:
+L'addon mostra la strada nella finestra della professione del gioco. La prossima ricetta da fare è segnata *per salire*, con il costo netto di un punto (*1s 16c a punto*), e la casella della quantità riceve le creazioni che servono per quel tratto. Il riquadro della ricetta dice il prossimo passo e, con Maiusc, il resto della strada fino a 300:
 
-- la ricetta e le creazioni di ogni tratto, da dove sei, nel colore che le dà il gioco;
-- i ranghi da imparare e dove (istruttore, libro o missione), e le ricette da imparare, con il loro prezzo;
+- le altre ricette che il percorso ha valutato per il tratto, e il resto del rango rispetto al tuo oro;
+- le ricette e i ranghi da imparare prima e dove (istruttore, libro o missione), con il loro prezzo;
 - la lista della spesa, che finisce sopra la ricerca della casa d'aste come pulsanti segnati *per salire*.
 
 Calcola la strada nel gioco, ai prezzi della tua casa, anche senza l'app per computer. Dove qualcosa non è nei dati del gioco, lo dice. Le creazioni tra giallo e grigio sono un'attesa, e l'addon conta le tue creazioni gialle e verdi per mostrarti come si confrontano. L'abilità a cui un istruttore insegna una ricetta resta *da confermare dall'istruttore* finché non hai aperto la sua finestra. La pagina Produzione dell'app per computer aggiunge la strada di ogni personaggio, con il costo netto probabile e il suo intervallo, e l'oro da tenere da parte.

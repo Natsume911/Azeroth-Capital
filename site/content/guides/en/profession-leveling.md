@@ -65,10 +65,10 @@ Forever brought more than 600 new recipes across professions and level ranges, s
 
 ## With Azeroth Capital
 
-The addon shows the path in the game's own profession window. The next recipe to make is marked *to level*, with the net cost of a skill point (*1s 16c a point*), and the count box gets the crafts its stretch takes. The optional Profession panel lays out the whole way from your skill to 300:
+The addon shows the path in the game's own profession window. The next recipe to make is marked *to level*, with the net cost of a skill point (*1s 16c a point*), and the count box gets the crafts its stretch takes. The recipe's pane says the next step, and with Shift the rest of the way to 300:
 
-- each stretch's recipe and its crafts, from where you stand, in the colour the game gives it;
-- the ranks to learn and where (trainer, book or quest), and the recipes to learn, with their price;
+- the other recipes the path weighed for the stretch, and the rest of the rank against your gold;
+- the recipes and ranks to learn first and where (trainer, book or quest), with their price;
 - the shopping list, which goes onto the auction house's search as chips marked *to level*.
 
 It works out the path in the game, at your house's prices, even without the desktop app. Where something is not in the game's data, it says so. The crafts between yellow and grey are an expectation, and the addon counts your own yellow and green crafts to show how they compare. The skill at which a trainer teaches a recipe is *to be confirmed at the trainer* until you have opened that trainer's window. The desktop app's Production page adds the path for every character, with the likely net cost and its range, and the gold to keep aside.
