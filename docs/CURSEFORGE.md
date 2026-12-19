@@ -18,6 +18,25 @@ summary field. Update it with every release that changes what the player sees.
 No new interface to learn: it adds what to do, and why, to the game's tooltip, profession window, auction
 house and bags.
 
+## New in 0.16
+
+- **Make me gold.** Click the minimap button: *Today* now opens on the single best thing to do right now (what,
+  about how much, how long, how sure) with one big button that does its first step: it opens your profession on
+  the recipe, searches the item at the auction house, puts it in the sell window, or takes you to the merchant,
+  the trainer or the farm spot. Under it, every way to make gold the addon finds, in one list ranked by the gold an
+  hour for *your* character: farm spots at your level (at the pace you measured farming them), crafts that pay,
+  vendor flips, resales, bargains, trades between the houses, enchanting requests. Each row has its gold an hour
+  in big figures, why, and its own button. Filter with *All · Farm · Craft · Trade*. Nothing is ever made up: a spot
+  you have not farmed yet says so instead of guessing.
+- **Your professions at a glance.** Each profession gets a card with a bar from 1 to 300, the stretch you are on,
+  what a skill point costs today, the rank or recipe to learn next and where, and a button that opens the
+  profession on the right recipe.
+- **The next step on screen (optional).** Turn on a small bar that keeps the best move and its button on screen,
+  with the gold you made this session. It hides in combat and in dungeons.
+- **Two styles.** *Obsidian* (dark and gold, like the app) or *Classic*, with the game's own frames: one switch in
+  Options, or `/ac theme`.
+- **Fewer tabs.** Sell and Vendor flip are now one *Trade* tab; what to craft and buy sits with your professions.
+
 ## New in 0.15
 
 - **To start, in four steps.** The first time you log in, a small card shows what the addon found (your
@@ -142,6 +161,20 @@ filled in, to copy, and the Discord invite. Or join the
 [azerothcapital.com/feedback](https://azerothcapital.com/feedback/).
 
 ## In italiano
+
+**Novità della 0.16: «Fammi fare oro».** Un clic sul pulsante della minimappa: *Oggi* si apre sulla cosa migliore da
+fare adesso (cosa, quanto rende circa, quanto tempo, quanto è sicura) con un grande pulsante che fa il primo passo:
+apre la professione sulla ricetta, cerca l'oggetto alla casa d'aste, lo mette nella finestra di vendita, o ti porta
+dal mercante, dall'istruttore o al posto dove farmare. Sotto, tutti i modi di fare oro che l'addon trova, in una sola
+lista ordinata per oro all'ora per il *tuo* personaggio: posti dove farmare al tuo livello (al ritmo che hai misurato
+farmando), creazioni che rendono, arbitraggio NPC, rivendite, occasioni, scambi tra le case d'aste, richieste di
+incantamento; ogni riga con l'oro all'ora in grande, il perché e il suo pulsante, filtrabile con *Tutto · Farm ·
+Creazioni · Compravendita*. Nessuna cifra inventata: un posto dove non hai ancora farmato lo dice. Le tue professioni
+hanno una scheda con la barra da 1 a 300, il tratto attuale, quanto costa un punto, cosa imparare dopo e dove, e il
+pulsante che apre la professione sulla ricetta giusta. Una piccola barra facoltativa tiene sullo schermo la mossa
+migliore e l'oro della sessione (si nasconde in combattimento e nelle istanze). Due stili: *Obsidian*, scuro e oro, o
+*Classico*, con le cornici del gioco (Opzioni o `/ac theme`). Meno schede: Vendi e Arbitraggio sono ora
+*Compravendita*.
 
 **Novità della 0.15.** Al primo accesso una piccola scheda, «Per cominciare», mostra cosa ha trovato l'addon (personaggio, mercato, professioni), ti chiede di aprire una volta la casa d'aste e poi ti dà la prima opportunità ai prezzi di oggi, con il pulsante per il primo passo; se usi già l'addon non si apre da sola (`/ac inizia` la mostra). I vecchi pannelli facoltativi (Prossimo passo, Pannello asta, Pannello professione) sono ritirati: compri, vendi e crei nelle finestre del gioco, con le liste, i prezzi e le quantità dell'addon dentro.
 
