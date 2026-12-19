@@ -127,15 +127,11 @@ struct TodayView: View {
 
     // ---------------------------------------------------- level of detail
 
-    /// The top of the page: "Demo data" when the demo is on, the data's
-    /// quality in one line on the simple page (its panel is on the advanced
-    /// one), and the switch between the two levels of detail.
+    /// The top of the page: the data's quality in one line on the simple
+    /// page (its panel is on the advanced one) and the switch between the
+    /// two levels of detail. The demo says itself in the app's banner.
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            if model.demoMode {
-                Chip(text: L("Dati dimostrativi", "Demo data"), color: .caution)
-                    .help(L("Mercato e personaggi fittizi: Impostazioni › Generale › Modalità demo.", "A fictional market and characters: Settings › General › Demo mode."))
-            }
             if model.simpleMode, let d = today?.data { dataQualityLine(d) }
             Spacer(minLength: 8)
             Text(L("Dettaglio", "Detail")).font(.caption).foregroundStyle(.secondary)

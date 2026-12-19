@@ -198,16 +198,15 @@ function dataHelp(d: DataQualityInfo | null): string[] {
 }
 
 /**
- * The top of the page: "Demo data" when the demo is on, the data's quality
- * in one line on the simple page (its panel is on the advanced one), and
- * the switch between the two levels of detail.
+ * The top of the page: the data's quality in one line on the simple page
+ * (its panel is on the advanced one) and the switch between the two levels
+ * of detail. The demo says itself in the app's banner and badge.
  */
 function TodayHeader(p: { plan: TodayPlanInfo | null; demo: boolean; simple: boolean }) {
   const d = p.plan?.data ?? null;
   return (
     <div class="td-head">
       <div class="td-head-left">
-        {p.demo && <Chip text={L("Dati dimostrativi", "Demo data")} color="var(--caution)" title={L("Mercato e personaggi fittizi: Impostazioni › Generale › Modalità demo.", "A fictional market and characters: Settings › General › Demo mode.")} />}
         {p.simple && d && <DataQualityLine d={d} />}
       </div>
       <div class="td-head-right">
