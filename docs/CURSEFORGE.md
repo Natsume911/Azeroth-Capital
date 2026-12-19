@@ -56,9 +56,10 @@ for you.
 
 ## What you see in game
 
-- **The first time**: open the auction house. The addon reads every price in a few seconds and says in chat
-  when it is done; then hover an item (its tooltip says what to do with it) and open your profession
-  (each recipe shows what it earns).
+- **The first time**: a card of four steps opens by itself, and each ticks as it happens: your character and
+  its market, your professions, the auction house (open it: the addon reads every price in a few seconds), and
+  your first opportunity: the single best thing to do at your market's prices, what it earns, how sure, and a
+  button that does its first step. No README, no command, no app needed; `/ac start` brings it back.
 - **Tooltips say what to do with an item**, in one line: *Craft 5 · +60s*, *Sell at 54c (sells within the
   day)*, *Buy 60 · for 20 Elixir of … (also needs 20 Crystal Vial from a merchant and 60 Fire Oil)*,
   *You have 57 · for …: still missing …*. For what you bought, a second line: *Paid 14s each · today they
