@@ -496,6 +496,18 @@ function K.Next()
 	return "recipe"
 end
 
+-- One recipe picked in the game's list, as the key picks the next planned
+-- one (the welcome's first opportunity: Welcome.lua); its quantity is
+-- written by the list's own hook. True when the window is open and took it.
+function K.Pick(spell)
+	local p = page()
+	if not (spell and p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() and type(p.SelectRecipe) == "function" and ns.WriteBoxes()) then return false end
+	local info = C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(spell)
+	if type(info) ~= "table" or not pcall(p.SelectRecipe, p, info) then return false end
+	K.Sync()
+	return true
+end
+
 -- ------------------------------------------------ the trainer's window
 --
 -- Each line of a profession trainer's window gets a short label (the

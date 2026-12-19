@@ -821,6 +821,20 @@ end
 
 -- --------------------------------------------------------------- the key
 
+-- One item of the bags put in the game's sell window, as the key does with
+-- the next thing to sell (the welcome's first opportunity: Welcome.lua).
+-- Its price is written by the sell window's own hook; posting stays the
+-- game's button. True when it went in.
+function A.PutToSell(itemID)
+	if not (itemID and ns.Items and ns.Items.AuctionOpen() and ns.WriteBoxes()) then return false end
+	local ah, Q = AuctionHouseFrame, ns.Queue
+	if not (Q and Q.FindInBags and type(ah.SetPostItem) == "function" and ItemLocation) then return false end
+	local slot = Q.FindInBags(itemID)
+	if not slot then return false end
+	A.lastSell = itemID
+	return pcall(ah.SetPostItem, ah, ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot)) and true or false
+end
+
 local function sellItem()
 	for _, f in ipairs(sellFrames()) do
 		local location = f:IsShown() and call(f, "GetItem")

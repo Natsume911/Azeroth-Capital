@@ -85,6 +85,7 @@ local function currentMap()
 	local ok, map = pcall(ns.PlayerPosition)
 	return ok and map or nil
 end
+H.CurrentMap = currentMap
 
 -- The way to a place of a kind: "here" with its window open, "near" when
 -- one is known on this map (or the given spot is on it), "far" otherwise.
@@ -167,7 +168,10 @@ end
 
 -- ------------------------------------------------------------ the sources
 -- Each adds { kind, key, what, where, why, gold, sale, conf, legs, item,
--- click } to `out`. A source that fails leaves the others alone.
+-- click } to `out`, and where it knows them what the welcome's first
+-- opportunity acts on (Welcome.lua): `spell` and `prof` (a craft), `spot`
+-- (a merchant's place), `cost` (the gold it spends first, in copper). A
+-- source that fails leaves the others alone.
 
 local A = H.ACTION
 
@@ -221,7 +225,7 @@ local function crafts(out)
 						or ns.T("nel piano dell'app · materiali da comprare", "in the app's plan · materials to buy"),
 					gold = profit * left / math.max(1, total),
 					sale = line.outlet == "vendor" and 1 or H.SaleChance(sold(sch and sch.out), left),
-					legs = legs, item = sch and sch.out, click = toTab("production"),
+					legs = legs, item = sch and sch.out, click = toTab("production"), spell = line.spell, prof = prof,
 				}
 			end
 		end
@@ -245,6 +249,7 @@ local function crafts(out)
 			where = tostring(sch and sch.prof or ns.T("professione", "profession")),
 			why = string.format(ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices"), ns.Coins(v.profit)),
 			gold = num(v.profit) * n, sale = H.SaleChance(s, n), legs = legs, item = v.out, click = toTab("production"),
+			spell = v.spell, prof = sch and sch.prof, cost = num(v.cost) * math.max(0, n - num(v.craftable)),
 		}
 	end
 end
@@ -285,7 +290,7 @@ local function resales(out)
 			why = #why > 0 and table.concat(why, " · ") or ns.T("costa meno di quanto rende all'asta", "costs less than it nets at auction"),
 			gold = num(o.profit) * n, sale = H.SaleChance(o.sold, n),
 			legs = { { at = "merchant", spot = spot, work = A.merchantBuy }, { at = "auction", work = A.post } },
-			item = o.i,
+			item = o.i, spot = spot, cost = tonumber(o.buy) and o.buy * n or nil,
 			click = function()
 				if spot and ns.Places and ns.Places.Go then ns.Places.Go(spot) elseif ns.Terminal then ns.Terminal.ShowItem(o.i) end
 			end,
@@ -329,7 +334,7 @@ local function bargains(out)
 				what = string.format(ns.T("%d× %s: occasione", "%d× %s: bargain"), n, ns.Plain(l.name or name(l.i))),
 				where = string.format(ns.T("casa d'aste · fino a %s l'uno", "auction house · up to %s each"), ns.Coins(max)),
 				why = own and (why .. ns.T(" · dalle tue scansioni", " · from your scans")) or why,
-				gold = (net - max) * n, sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name),
+				gold = (net - max) * n, sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n,
 			}
 		end
 	end
@@ -347,7 +352,7 @@ local function bargains(out)
 			why = days and string.format(ns.T("si vende in circa %d giorni", "sells in about %d days"), math.max(1, math.floor(days + 0.5))) or ns.T("tra le case d'asta", "between the auction houses"),
 			gold = num(l.p), sale = days and clamp(H.HORIZON / math.max(days, 0.01), 0, 1) or nil, conf = conf,
 			legs = { { at = "auction", work = A.buy }, { at = "house", work = A.post } },
-			item = l.i, click = showItem(l.i, l.name),
+			item = l.i, click = showItem(l.i, l.name), cost = tonumber(l.max) and l.max * n or nil,
 		}
 	end
 end
@@ -371,7 +376,7 @@ local function paths(out)
 				what = string.format(ns.T("Crea %d %s (verso 300)", "Craft %d %s (to 300)"), n, ns.Plain(step.name or "")),
 				where = tostring(p.name),
 				why = string.format(ns.T("%s da %d a %d", "%s from %d to %d"), tostring(p.name), num(row.from), num(row.to)),
-				gold = -num(row.net), sale = 1, legs = legs, click = toTab("production"),
+				gold = -num(row.net), sale = 1, legs = legs, click = toTab("production"), spell = step.spell, prof = p.name,
 			}
 		end
 	end
@@ -408,7 +413,7 @@ local function restocks(out, seen)
 						or ns.T("dovrebbe essere di nuovo disponibile", "should be back now"),
 					gold = v.profit * v.n, sale = H.SaleChance(v.sold, v.n), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
 					legs = { { at = "merchant", spot = type(spot) == "table" and spot or nil, work = A.merchantBuy, wait = wait }, { at = "auction", work = A.post } },
-					item = item, click = showItem(item),
+					item = item, click = showItem(item), spot = type(spot) == "table" and spot or nil, cost = tonumber(v.buy) and v.buy * v.n or nil,
 				}
 			end
 		end
