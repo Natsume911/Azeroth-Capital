@@ -120,8 +120,8 @@ struct CraftingView: View {
                 .padding(.bottom, sortBy == "roi" || sortBy == "payback" ? 2 : 8)
                 if sortBy == "roi" || sortBy == "payback" {
                     Text(L("Si ripaga prima non vuol dire che renda più oro: confronta anche il profitto al giorno.", "The fastest payback is not necessarily the one that earns the most gold: compare the daily profit too."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.acCaption)
+                        .foregroundStyle(Color.muted)
                         .padding(.horizontal, 10)
                         .padding(.bottom, 8)
                 }
@@ -138,14 +138,14 @@ struct CraftingView: View {
                         TableColumn(L("Ricetta", "Recipe")) { r in
                             VStack(alignment: .leading, spacing: 1) {
                                 HStack(spacing: 6) {
-                                    if r.craft.known { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.profit).font(.caption) }
+                                    if r.craft.known { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.profit).font(.acCaption) }
                                     Text(r.craft.name).lineLimit(1)
                                     if r.toLearn { Chip(text: RecipeRank.learnChip(r), color: .gold).help(RecipeRank.learnHelp(r)) }
-                                    if r.cooldown { Chip(text: L("ricarica", "cooldown"), color: .secondary).help(L("Una creazione per tempo di ricarica.", "One craft per cooldown.")) }
+                                    if r.cooldown { Chip(text: L("ricarica", "cooldown"), color: .muted).help(L("Una creazione per tempo di ricarica.", "One craft per cooldown.")) }
                                     if r.rare == true { Chip(text: L("rara", "rare"), color: .purple).help(r.rarityWhy) }
                                 }
                                 Text(verbatim: "\(Fmt.profession(r.craft.profession)) · \(r.craft.productName)")
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                             }
                         }
                         .width(min: 220, ideal: 340)
@@ -156,7 +156,7 @@ struct CraftingView: View {
                             if r.craft.complete {
                                 MoneyText(copper: r.craft.profit, signed: true)
                             } else {
-                                Text(L("sconosciuto", "unknown")).italic().foregroundStyle(.tertiary).help(r.roiWhy)
+                                Text(L("sconosciuto", "unknown")).italic().foregroundStyle(Color.faint).help(r.roiWhy)
                             }
                         }
                         TableColumn(L("Al giorno", "A day")) { r in RankFigure(r: r, by: "daily") }
@@ -307,7 +307,7 @@ struct RankFigure: View {
 
     var body: some View {
         figure
-            .font(strong ? Font.body.weight(.semibold).monospacedDigit() : Font.body.monospacedDigit())
+            .font(strong ? Font.acBody.weight(.semibold).monospacedDigit() : Font.acBody.monospacedDigit())
             .help(RecipeRank.why(r, by))
     }
 
@@ -319,7 +319,7 @@ struct RankFigure: View {
         case "weekly":
             if let v = r.weekly { Text(signedCoins: v).foregroundStyle(Color.signed(v)) } else { unknown }
         case "roi":
-            if let v = r.roi { Text(Fmt.ratio(v)).foregroundStyle(Color.signed(v)) } else { unknown }
+            if let v = r.roi { Text(Fmt.percent(v * 100, signed: true, digits: 0)).foregroundStyle(Color.signed(v)) } else { unknown }
         case "payback":
             if let v = r.paybackDays { Text(Fmt.days(v)) } else { unknown }
         case "liquidity":
@@ -340,7 +340,7 @@ struct RankFigure: View {
     private var unknown: some View {
         Text(by == "events" ? L("non misurato", "not measured") : never ? L("mai", "never") : L("sconosciuto", "unknown"))
             .italic()
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(Color.faint)
     }
 }
 
@@ -353,7 +353,7 @@ struct RankPanel: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(RecipeRank.sorts, id: \.self) { by in
                     HStack {
-                        Text(RecipeRank.label(by)).foregroundStyle(.secondary)
+                        Text(RecipeRank.label(by)).foregroundStyle(Color.muted)
                         Spacer()
                         if by == "liquidity", let sold = r.soldPerDay {
                             Text(Fmt.salesLine(sold) + (r.sellDays.map { " · " + L("lotto in", "batch in") + " " + Fmt.days($0) } ?? "")).monospacedDigit()
@@ -361,15 +361,15 @@ struct RankPanel: View {
                             RankFigure(r: r, by: by)
                         }
                     }
-                    .font(.callout)
+                    .font(.acCallout)
                     .help(RecipeRank.why(r, by))
                 }
                 HStack {
-                    Text(L("Rarità", "Rarity")).foregroundStyle(.secondary)
+                    Text(L("Rarità", "Rarity")).foregroundStyle(Color.muted)
                     Spacer()
                     Text(r.rare.map { $0 ? L("rara", "rare") : L("non rara", "not rare") } ?? L("non misurata", "not measured"))
                 }
-                .font(.callout)
+                .font(.acCallout)
                 .help(r.rarityWhy)
             }
             Divider()
@@ -387,8 +387,8 @@ struct RankPanel: View {
 
     private func why(_ label: String, _ text: String) -> some View {
         (Text(label + ": ").bold() + Text(text))
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.acCaption)
+            .foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -401,19 +401,19 @@ struct CraftDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(craft.name).font(.title3.weight(.semibold))
+                Text(craft.name).font(.acTitle3.weight(.semibold))
                 Text(verbatim: "\(Fmt.profession(craft.profession)) · \(L("produce", "makes")) \(Fmt.number(craft.expectedYield, digits: 1))× \(craft.productName)")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
                 Panel(title: L("Reagenti", "Reagents")) {
                     ForEach(craft.reagents) { r in
                         HStack {
                             Text("\(r.quantity)×")
                             Text(r.name)
-                            if r.source == "vendor" { Text(L("mercante", "vendor")).font(.caption2).foregroundStyle(.secondary) }
+                            if r.source == "vendor" { Text(L("mercante", "vendor")).font(.acCaption2).foregroundStyle(Color.muted) }
                             Spacer()
                             Text(coins: r.totalCost).monospacedDigit()
                         }
-                        .font(.callout)
+                        .font(.acCallout)
                     }
                     Divider()
                     HStack { Text(L("Costo totale", "Total cost")).bold(); Spacer(); Text(coins: craft.cost).monospacedDigit().bold() }
@@ -433,10 +433,10 @@ struct CraftDetail: View {
                     Divider()
                     HStack {
                         Text(L("Profitto per creazione", "Profit per craft")).bold()
-                        if craft.outlet == "merchant" { Text(L("· venduto al mercante", "· sold to a merchant")).font(.caption).foregroundStyle(.secondary) }
+                        if craft.outlet == "merchant" { Text(L("· venduto al mercante", "· sold to a merchant")).font(.acCaption).foregroundStyle(Color.muted) }
                         if craft.outlet == "disenchant" {
                             Text(craft.disenchanter.map { L("· da disincantare (\($0))", "· to disenchant (\($0))") } ?? L("· da disincantare", "· to disenchant"))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.acCaption).foregroundStyle(Color.muted)
                         }
                         Spacer()
                         MoneyText(copper: craft.profit, signed: true).bold()
@@ -450,7 +450,7 @@ struct CraftDetail: View {
     }
 
     private func row(_ label: String, _ value: String) -> some View {
-        HStack { Text(label).foregroundStyle(.secondary); Spacer(); Text(value).monospacedDigit() }.font(.callout)
+        HStack { Text(label).foregroundStyle(Color.muted); Spacer(); Text(value).monospacedDigit() }.font(.acCallout)
     }
 }
 
@@ -495,7 +495,7 @@ struct PlannerView: View {
                         }
                         if let at = computedAt {
                             Text(L("Piano calcolato alle \(at.formatted(date: .omitted, time: .shortened)).", "Plan built at \(at.formatted(date: .omitted, time: .shortened))."))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.acCaption).foregroundStyle(Color.muted)
                         }
                         if !p.crafts.isEmpty { cycle(p) }
                         Panel(title: L("Produzione", "Production"), help: L(
@@ -510,7 +510,7 @@ struct PlannerView: View {
                                     .background(model.craftingFocus == c.spellId ? Color.gold.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                                     .id(c.spellId)
                             }
-                            if p.crafts.isEmpty { Text(L("Niente da produrre con questi vincoli.", "Nothing to craft with these constraints.")).foregroundStyle(.secondary) }
+                            if p.crafts.isEmpty { Text(L("Niente da produrre con questi vincoli.", "Nothing to craft with these constraints.")).foregroundStyle(Color.muted) }
                         }
                         Panel(title: L("Lista della spesa", "Shopping list"), trailing: AnyView(HStack {
                             Button(L("Copia", "Copy")) { copy(p) }
@@ -523,24 +523,24 @@ struct PlannerView: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         HStack {
                                             Text(s.name)
-                                            if s.fromVendor { Text(L("mercante", "vendor")).font(.caption2).foregroundStyle(.secondary) }
+                                            if s.fromVendor { Text(L("mercante", "vendor")).font(.acCaption2).foregroundStyle(Color.muted) }
                                             RowTags(tags: [Fmt.purpose("earn")])
                                         }
                                         if !s.usedFor.isEmpty {
-                                            Text(L("per ", "for ") + s.usedFor.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                                            Text(L("per ", "for ") + s.usedFor.prefix(3).joined(separator: ", ")).font(.acCaption).foregroundStyle(Color.muted)
                                         }
                                         if let note = s.eventNote {
-                                            Label(note, systemImage: "flag.2.crossed").font(.caption).foregroundStyle(Color.gold)
+                                            Label(note, systemImage: "flag.2.crossed").font(.acCaption).foregroundStyle(Color.gold)
                                         }
                                     }
                                     Spacer()
                                     Text(coins: s.cost).monospacedDigit()
                                 }
                             }
-                            if p.shopping.isEmpty { Text(L("Hai già tutto quello che serve.", "You already have everything.")).foregroundStyle(.secondary) }
+                            if p.shopping.isEmpty { Text(L("Hai già tutto quello che serve.", "You already have everything.")).foregroundStyle(Color.muted) }
                         }
                         stockPanel(p)
-                        ForEach(p.notes, id: \.self) { Text("· " + $0).font(.caption).foregroundStyle(.secondary) }
+                        ForEach(p.notes, id: \.self) { Text("· " + $0).font(.acCaption).foregroundStyle(Color.muted) }
                     } else {
                         EmptyState(icon: "function", title: L("Pianificatore di produzione", "Production planner"),
                                    message: L("Indica il budget e calcola: il piano usa solo ricette che conosci.", "Set a budget and build: the plan only uses recipes you know."))
@@ -587,12 +587,12 @@ struct PlannerView: View {
             Text(verbatim: "\(c.crafts)×").monospacedDigit().frame(width: 44, alignment: .trailing)
             Text(c.name).lineLimit(1).truncationMode(.tail).help(c.name)
             if let note = c.eventNote {
-                Image(systemName: "flag.2.crossed").font(.caption).foregroundStyle(Color.gold).help(note)
+                Image(systemName: "flag.2.crossed").font(.acCaption).foregroundStyle(Color.gold).help(note)
                     .accessibilityLabel(note)
             }
             RowTags(tags: tags)
             Spacer(minLength: 8)
-            Text(L("spendi ", "spend ") + Fmt.compactCoins(c.cash)).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+            Text(L("spendi ", "spend ") + Fmt.compactCoins(c.cash)).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
                 .help(L("spendi ", "spend ") + Fmt.coins(c.cash))
             OutcomeText(outcome: c.outcome, fallback: c.expectedProfit, loss: true, scale: scale, tip: tip)
         }
@@ -646,10 +646,10 @@ struct PlannerView: View {
 
     private func step(_ n: Int, _ title: String, _ summary: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(Color.gold)
+            Text("\(n)").font(.acHeadline.monospacedDigit()).foregroundStyle(Color.gold)
                 .frame(width: 24, height: 24).background(Color.gold.opacity(0.14), in: Circle())
-            Text(title).font(.callout.weight(.semibold))
-            Text(summary).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(summary)
+            Text(title).font(.acCallout.weight(.semibold))
+            Text(summary).font(.acCallout).foregroundStyle(Color.muted).lineLimit(1).help(summary)
         }
     }
 
@@ -679,15 +679,15 @@ extension PlannerView {
         Panel(title: L("Dalle tue scorte", "From your stock"),
               help: L("Borse, banca e posta si aggiornano quando l'addon le vede: apri banca e posta in gioco, poi /reload.", "Bags, bank and mail update when the addon sees them: open the bank and the mailbox in game, then /reload.")) {
             HStack(spacing: 14) {
-                if let name = p.characterName { Text(name).font(.callout.weight(.medium)) }
+                if let name = p.characterName { Text(name).font(.acCallout.weight(.medium)) }
                 ForEach(p.stockSeen, id: \.section) { s in
                     Label(Fmt.location(s.section) + ": " + (s.at.map { Fmt.age($0) } ?? L("mai vista", "never seen")), systemImage: s.at == nil ? "exclamationmark.circle" : "clock")
-                        .font(.caption)
-                        .foregroundStyle(s.at == nil ? Color.caution : Color.secondary)
+                        .font(.acCaption)
+                        .foregroundStyle(s.at == nil ? Color.caution : Color.muted)
                 }
             }
             if p.fromStock.isEmpty {
-                Text(L("Il piano non usa nulla delle tue scorte.", "The plan uses nothing from your stock.")).font(.callout).foregroundStyle(.secondary)
+                Text(L("Il piano non usa nulla delle tue scorte.", "The plan uses nothing from your stock.")).font(.acCallout).foregroundStyle(Color.muted)
             }
             ForEach(p.fromStock, id: \.itemId) { s in
                 HStack {
@@ -758,9 +758,9 @@ struct StockAdviceView: View {
                     // net today, under the advice.
                     TableColumn(L("Cosa fare", "What to do"), value: \.adviceActionSortKey) { a in
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
+                            Text(StockAdviceView.short(a)).font(.acCallout).lineLimit(1)
                             if let paid = StockAdviceView.paid(a) {
-                                Text(verbatim: paid).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(verbatim: paid).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                             }
                         }
                         .help([StockAdviceView.detail(a), StockAdviceView.paid(a) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
@@ -773,7 +773,7 @@ struct StockAdviceView: View {
                         if a.action == "sell" {
                             StockAdviceView.figure(a, scale: scale).numeric()
                         } else {
-                            Text(coins: a.sellNet).numeric().foregroundStyle(.secondary)
+                            Text(coins: a.sellNet).numeric().foregroundStyle(Color.muted)
                         }
                     }
                     .width(min: 110, ideal: 140)
@@ -979,10 +979,10 @@ struct StockAdviceRow: View {
             HStack(spacing: 8) {
                 Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
                     .frame(width: 64, alignment: .leading)
-                Text(verbatim: craft ? StockAdviceView.useWords(a) : "\(Fmt.int(a.quantity))× \(a.name)").font(.callout.weight(.medium)).lineLimit(1)
+                Text(verbatim: craft ? StockAdviceView.useWords(a) : "\(Fmt.int(a.quantity))× \(a.name)").font(.acCallout.weight(.medium)).lineLimit(1)
                 RowTags(tags: purpose + StockAdviceView.tags(a))
                 Spacer(minLength: 8)
-                StockAdviceView.figure(a, scale: scale, tip: tip).font(.callout)
+                StockAdviceView.figure(a, scale: scale, tip: tip).font(.acCallout)
             }
             .contentShape(Rectangle())
         }
@@ -1040,7 +1040,7 @@ struct RecipesToBuyView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Button(o.recipe) { model.openItem(o.itemId) }.buttonStyle(GoldLink())
                                 Text(Fmt.profession(o.profession) + (o.skill.map { " · " + L("abilità", "skill") + " \($0)" } ?? "") + " · " + o.productName)
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                             }
                         }
                     }
@@ -1051,7 +1051,7 @@ struct RecipesToBuyView: View {
                             } else {
                                 Text(coins: o.price).numeric()
                             }
-                            Text(Self.priceSource(o)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Text(Self.priceSource(o)).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                         }
                         .help(o.sources.joined(separator: "\n"))
                     }
@@ -1067,7 +1067,7 @@ struct RecipesToBuyView: View {
                     .width(120)
                     TableColumn(L("Chi", "Who"), value: \.offerWhoSortKey) { o in
                         Text(!o.learners.isEmpty ? o.learners.joined(separator: ", ") : !o.later.isEmpty ? L("più avanti: ", "later: ") + o.later.joined(separator: ", ") : o.knownBy.joined(separator: ", "))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                     }
                     TableColumn(L("Giudizio", "Verdict"), value: \.offerVerdictSortKey) { o in
                         Chip(text: verdict(o.verdict), color: color(o.verdict)).help(([o.reason] + o.sources).joined(separator: "\n"))
@@ -1120,7 +1120,7 @@ struct RecipesToBuyView: View {
         case "good": return .profit
         case "slow": return .caution
         case "bad": return .loss
-        default: return .secondary
+        default: return .muted
         }
     }
 }
@@ -1165,7 +1165,7 @@ struct PathTo300View: View {
                             MetricTile(title: L("Creazioni", "Crafts"), value: "\(v.crafts)", detail: v.spareCrafts > 0 ? L("+\(v.spareCrafts) per stare tranquilli (19 su 20)", "+\(v.spareCrafts) to be safe (19 in 20)") : nil)
                         }
                         if !v.stop.isEmpty {
-                            Text(v.stop).font(.callout).foregroundStyle(Color.caution)
+                            Text(v.stop).font(.acCallout).foregroundStyle(Color.caution)
                         }
                         Panel(title: L("Le tappe", "The steps")) {
                             VStack(alignment: .leading, spacing: 8) {
@@ -1184,9 +1184,9 @@ struct PathTo300View: View {
                                             Spacer()
                                             Text(Fmt.int(b.quantity)).monospacedDigit()
                                             if b.short > 0 {
-                                                Text(L("\(b.short) non in vendita", "\(b.short) not on sale")).font(.caption).foregroundStyle(Color.caution)
+                                                Text(L("\(b.short) non in vendita", "\(b.short) not on sale")).font(.acCaption).foregroundStyle(Color.caution)
                                             }
-                                            Text(b.vendor ? L("mercante", "merchant") : L("asta", "auction")).font(.caption).foregroundStyle(.secondary).frame(width: 70)
+                                            Text(b.vendor ? L("mercante", "merchant") : L("asta", "auction")).font(.acCaption).foregroundStyle(Color.muted).frame(width: 70)
                                             Text(coins: b.total).monospacedDigit().frame(width: 100, alignment: .trailing)
                                         }
                                     }
@@ -1194,7 +1194,7 @@ struct PathTo300View: View {
                             }
                         }
                         ForEach(v.notes, id: \.self) { n in
-                            Text("· " + n).font(.caption).foregroundStyle(.secondary)
+                            Text("· " + n).font(.acCaption).foregroundStyle(Color.muted)
                         }
                     }
                     .padding(10)
@@ -1271,24 +1271,24 @@ struct PathStepRow: View {
         if step.kind == "rank" {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(step.title).font(.headline).foregroundStyle(Color.gold)
-                    Text(L("da abilità \(step.from)", "from skill \(step.from)")).font(.caption).foregroundStyle(.secondary)
+                    Text(step.title).font(.acHeadline).foregroundStyle(Color.gold)
+                    Text(L("da abilità \(step.from)", "from skill \(step.from)")).font(.acCaption).foregroundStyle(Color.muted)
                     Spacer()
                     if !step.feeKnown {
-                        Text(L("prezzo dell'istruttore non letto", "trainer's price not read")).font(.caption).foregroundStyle(Color.caution)
+                        Text(L("prezzo dell'istruttore non letto", "trainer's price not read")).font(.acCaption).foregroundStyle(Color.caution)
                     }
                     let fee = step.extraCost + (step.feeKnown ? step.fee : 0)
                     if fee > 0 { Text(coins: fee) }
                 }
-                ForEach(step.lines, id: \.self) { Text($0).font(.caption) }
+                ForEach(step.lines, id: \.self) { Text($0).font(.acCaption) }
             }
             .padding(10)
             .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
         } else {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text("\(step.from) → \(step.to)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 74, alignment: .leading)
-                    Text(step.title).font(.callout.weight(.semibold))
+                    Text("\(step.from) → \(step.to)").font(.acCaption.monospacedDigit()).foregroundStyle(Color.muted).frame(width: 74, alignment: .leading)
+                    Text(step.title).font(.acCallout.weight(.semibold))
                     Spacer()
                     Chip(text: learn, color: step.learn == "known" ? .profit : .gold)
                         .help(step.learnWhere)
@@ -1297,9 +1297,9 @@ struct PathStepRow: View {
                     MoneyText(copper: -step.net, signed: true).frame(width: 110, alignment: .trailing)
                 }
                 Text(step.reagents.map { "\($0.quantity)× \($0.name)" }.joined(separator: " · ") + (step.made > 0 ? " — " + L("ne fai \(step.made): \(step.toAuction) all'asta, \(step.toVendor) al mercante", "makes \(step.made): \(step.toAuction) to auction, \(step.toVendor) to the merchant") : ""))
-                    .font(.caption).foregroundStyle(.secondary).padding(.leading, 82)
+                    .font(.acCaption).foregroundStyle(Color.muted).padding(.leading, 82)
                 if open {
-                    ForEach(step.lines.filter { $0 != step.altLine }, id: \.self) { Text($0).font(.caption).padding(.leading, 82) }
+                    ForEach(step.lines.filter { $0 != step.altLine }, id: \.self) { Text($0).font(.acCaption).padding(.leading, 82) }
                 }
                 alternativesView.padding(.leading, 82)
             }
@@ -1317,29 +1317,29 @@ struct PathStepRow: View {
                 alternatives.toggle()
             } label: {
                 Text((alternatives ? "▾ " : "▸ ") + L("Alternative considerate", "Alternatives considered") + (count > 0 ? " (\(count))" : ""))
-                    .font(.caption)
+                    .font(.acCaption)
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.gold)
             if alternatives {
                 if step.alternatives.isEmpty {
-                    Text(L("Nessun'altra ricetta nota fa tutto questo tratto.", "No other known recipe takes all of this stretch.")).font(.caption).foregroundStyle(.secondary)
+                    Text(L("Nessun'altra ricetta nota fa tutto questo tratto.", "No other known recipe takes all of this stretch.")).font(.acCaption).foregroundStyle(Color.muted)
                 }
                 ForEach(step.alternatives, id: \.spellId) { a in
                     HStack {
-                        Text(a.name).font(.caption)
+                        Text(a.name).font(.acCaption)
                         Spacer()
-                        Text(Self.alternativeText(a)).font(.caption.monospacedDigit()).foregroundStyle(a.extra > 0 ? Color.loss : Color.primary)
+                        Text(Self.alternativeText(a)).font(.acCaption.monospacedDigit()).foregroundStyle(a.extra > 0 ? Color.loss : Color.primary)
                     }
                 }
                 if !step.excluded.isEmpty {
-                    Text(L("Non usabili qui", "Not usable here")).font(.caption.weight(.semibold))
+                    Text(L("Non usabili qui", "Not usable here")).font(.acCaption.weight(.semibold))
                 }
                 ForEach(step.excluded, id: \.spellId) { x in
                     HStack {
-                        Text(x.name).font(.caption)
+                        Text(x.name).font(.acCaption)
                         Spacer()
-                        Text(x.text).font(.caption).foregroundStyle(.secondary)
+                        Text(x.text).font(.acCaption).foregroundStyle(Color.muted)
                     }
                 }
             }

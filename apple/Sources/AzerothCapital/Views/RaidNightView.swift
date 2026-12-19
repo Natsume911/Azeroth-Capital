@@ -41,10 +41,10 @@ struct RaidNightPanel: View {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(L("Una serata tipica, ai prezzi di oggi", "A typical night, at today's prices"))
-                                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                            Text(r.headline).font(.title2.weight(.semibold)).textSelection(.enabled)
+                                .font(.acCaption.weight(.medium)).foregroundStyle(Color.muted)
+                            Text(r.headline).font(.acTitle2.weight(.semibold)).textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text(r.detail).font(.caption).foregroundStyle(.secondary)
+                            Text(r.detail).font(.acCaption).foregroundStyle(Color.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
@@ -57,7 +57,7 @@ struct RaidNightPanel: View {
                     if let s = r.stockUp {
                         Button { model.openItem(s.itemId, name: s.name) } label: {
                             Label(s.text, systemImage: "cart")
-                                .font(.callout.weight(.medium))
+                                .font(.acCallout.weight(.medium))
                                 .foregroundStyle(Color.profit)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -66,7 +66,7 @@ struct RaidNightPanel: View {
                     }
                     table(r.lines)
                     if let trend = r.trendText {
-                        Text(trend).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(trend).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -86,7 +86,7 @@ struct RaidNightPanel: View {
                 Text(L("Conviene", "Cheaper"))
                 Text(L("Una serata", "Its night")).gridColumnAlignment(.trailing)
             }
-            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
             ForEach(lines, id: \.itemId) { l in
                 GridRow {
                     Button { model.openItem(l.itemId, name: l.name) } label: {
@@ -96,10 +96,10 @@ struct RaidNightPanel: View {
                     Text(verbatim: Self.units(l.perNight)).monospacedDigit()
                     Text(coins: l.buyUnit).monospacedDigit()
                     Text(coins: l.craftUnit).monospacedDigit()
-                    Text(verbatim: Self.cheaper(l)).foregroundStyle(l.cheaper == "craft" ? Color.profit : Color.secondary)
+                    Text(verbatim: Self.cheaper(l)).foregroundStyle(l.cheaper == "craft" ? Color.profit : Color.muted)
                     Text(coins: l.nightBest).monospacedDigit()
                 }
-                .font(.callout)
+                .font(.acCallout)
                 .help(l.text)
             }
         }

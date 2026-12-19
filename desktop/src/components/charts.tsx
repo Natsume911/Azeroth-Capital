@@ -166,7 +166,7 @@ export function TimeChart(p: { series: Series[]; bands?: Band[]; rules?: Rule[];
         )}
       </svg>
       {hover !== null && (
-        <div class="card" style={{ position: "absolute", top: "6px", left: `${Math.min(width - 210, Math.max(pad.l, sx(hover) + 10))}px`, padding: "7px 10px", fontSize: "11.5px", pointerEvents: "none", minWidth: "150px" }}>
+        <div class="card" style={{ position: "absolute", top: "6px", left: `${Math.min(width - 210, Math.max(pad.l, sx(hover) + 10))}px`, padding: "7px 10px", fontSize: "0.71875rem", pointerEvents: "none", minWidth: "150px" }}>
           <div class="muted">{(spanDays <= 2 ? hourFmt() : dayFmt()).format(new Date(hover * 1000))}</div>
           {under(hover).map((s) => {
             const q = nearest(s.points, hover);

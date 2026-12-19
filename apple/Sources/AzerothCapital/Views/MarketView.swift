@@ -26,7 +26,7 @@ struct MarketView: View {
                         TableColumn(L("Oggetto", "Item"), value: \.name) { r in
                             HStack(spacing: 6) {
                                 ItemIcon(icon: r.icon, quality: r.quality, size: 20)
-                                if r.watched { Image(systemName: "star.fill").foregroundStyle(Color.gold).font(.caption2) }
+                                if r.watched { Image(systemName: "star.fill").foregroundStyle(Color.gold).font(.acCaption2) }
                                 ItemName(name: r.name, quality: r.quality)
                             }
                             .help(r.name)
@@ -40,7 +40,7 @@ struct MarketView: View {
                         TableColumn(L("Liquidità", "Liquidity"), value: \.supplySortKey) { r in
                             HStack(spacing: 4) {
                                 Chip(text: Fmt.liquidity(r.liquidity.grade), color: Color.liquidity(r.liquidity.grade))
-                                Text(Fmt.days(r.liquidity.daysOfSupply)).font(.caption).foregroundStyle(.secondary)
+                                Text(Fmt.days(r.liquidity.daysOfSupply)).font(.acCaption).foregroundStyle(Color.muted)
                             }
                             .help(L("Tempo per vendere tutto: quanto durerebbe quello in vendita al ritmo di vendita di oggi. ", "Time to sell it all: how long what is on sale lasts at today's pace of sales. ") + Fmt.glossary("liquidita"))
                         }
@@ -117,7 +117,7 @@ struct MarketView: View {
             // Which 500 rows load; the column headers sort what is shown.
             // Only worth showing when the market has more than 500 items.
             if (table?.totalItems ?? 0) > 500 {
-                Text(L("Primi 500 per", "Top 500 by")).foregroundStyle(.secondary)
+                Text(L("Primi 500 per", "Top 500 by")).foregroundStyle(Color.muted)
                 Picker(L("Primi 500 per", "Top 500 by"), selection: $sort) {
                     Text(L("Oro scambiato", "Turnover")).tag("turnover")
                     Text(L("Vendite al giorno", "Sold a day")).tag("velocity")
@@ -140,8 +140,8 @@ struct MarketView: View {
             Spacer()
             Text(Fmt.date(t.takenAt))
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .font(.acCaption)
+        .foregroundStyle(Color.muted)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
     }
@@ -207,7 +207,7 @@ struct ItemDetailView: View {
                     if !d.craftedBy.isEmpty { crafted(d) }
                     if !d.usedIn.isEmpty {
                         Panel(title: L("Usato in", "Used in")) {
-                            Text(d.usedIn.joined(separator: " · ")).font(.callout)
+                            Text(d.usedIn.joined(separator: " · ")).font(.acCallout)
                         }
                     }
                     WhereToFindPanel(itemId: d.item.id)
@@ -272,11 +272,11 @@ struct ItemDetailView: View {
         let supply = d.liquidity?.daysOfSupply
         if head != nil || supply != nil {
             VStack(alignment: .leading, spacing: 3) {
-                if let head { Text(head).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
-                if let more, more != head { Text(more).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let head { Text(head).font(.acCallout.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
+                if let more, more != head { Text(more).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true) }
                 if let supply {
                     Text(L("Tempo per vendere tutto quello in vendita, al ritmo di oggi: \(Fmt.days(supply))", "Time to sell everything on sale, at today's pace: \(Fmt.days(supply))"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.acCaption).foregroundStyle(Color.muted)
                         .help(Fmt.glossary("liquidita"))
                 }
             }
@@ -307,14 +307,14 @@ struct ItemDetailView: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    Text(L("Mercato ripreso", "Market reset")).font(.callout.weight(.semibold))
+                    Text(L("Mercato ripreso", "Market reset")).font(.acCallout.weight(.semibold))
                     Chip(text: selling ? L("si vende", "selling") : L("solo chiesto", "asked only"), color: selling ? Color.profit : Color.caution)
                         .help(selling ? L("Unità viste comprate al nuovo prezzo", "Units seen bought at the new price") : L("Nessuno visto comprare al nuovo prezzo", "Nobody seen buying at the new price"))
                 }
-                Text(r.text).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                Text(facts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(r.text).font(.acCallout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(facts.joined(separator: " · ")).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 if let own = r.ownSales {
-                    Text(own).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(own).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer()
@@ -327,9 +327,9 @@ struct ItemDetailView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "flag.2.crossed.fill").foregroundStyle(Color.gold)
             VStack(alignment: .leading, spacing: 2) {
-                Text(e.title + " · " + DashboardView.countdown(e.startsAt)).font(.callout.weight(.semibold))
+                Text(e.title + " · " + DashboardView.countdown(e.startsAt)).font(.acCallout.weight(.semibold))
                 Text((i.expect == "up" ? L("Domanda in salita", "Demand rising") : L("Prezzo in calo", "Price falling")) + ": " + i.why)
-                    .font(.caption).foregroundStyle(i.expect == "up" ? Color.profit : Color.loss)
+                    .font(.acCaption).foregroundStyle(i.expect == "up" ? Color.profit : Color.loss)
                 // What the market actually did since the run-up began: the
                 // expectation checked against this auction house.
                 if let c = i.changeRunUp {
@@ -340,7 +340,7 @@ struct ItemDetailView: View {
                     Text(L("Misurato qui dal \(since): ", "Measured here since \(since): ") + Fmt.percent(c)
                          + (e.marketChange.map { L(" (mercato \(Fmt.percent($0)))", " (market \(Fmt.percent($0)))") } ?? "")
                          + ((i.expect == "up") == ((relative ?? c) >= 0) ? "" : L(" · finora il contrario", " · the opposite so far")))
-                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .font(.acCaption.monospacedDigit()).foregroundStyle(Color.muted)
                 }
             }
             Spacer()
@@ -352,9 +352,9 @@ struct ItemDetailView: View {
     private func header(_ d: ItemDetail) -> some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                ItemName(name: d.item.name, quality: d.item.quality).font(.title3.weight(.semibold))
+                ItemName(name: d.item.name, quality: d.item.quality).font(.acTitle3.weight(.semibold))
                 Text("#\(d.item.id)" + (d.item.className.map { " · \(Fmt.category($0))" } ?? "") + (d.item.itemLevel.map { " · ilvl \($0)" } ?? ""))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             }
             Spacer()
             // Watch from the header: the same call as the panel below.
@@ -443,7 +443,7 @@ struct ItemDetailView: View {
         let firstSeen = window.first.map { Date(timeIntervalSince1970: TimeInterval($0.at)) }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
-                Text(L("Prezzo", "Price")).font(.headline)
+                Text(L("Prezzo", "Price")).font(.acHeadline)
                 HelpTip(L("A destra di \"ora\" la previsione, con la fascia all'80 %. L'app registra un punto a ogni aggiornamento del mercato: lo storico si allunga da solo.",
                           "Right of \"now\" is the forecast, with its 80 % band. The app records a point at every market refresh: the history grows by itself."))
                 Spacer()
@@ -485,7 +485,7 @@ struct ItemDetailView: View {
                         .symbolSize(28)
                         .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             Text(Self.pathPointText(h))
-                                .font(.caption2.monospacedDigit())
+                                .font(.acCaption2.monospacedDigit())
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Color.surface, in: RoundedRectangle(cornerRadius: 4))
@@ -500,14 +500,14 @@ struct ItemDetailView: View {
                 }
                 RuleMark(x: .value("t", Date(timeIntervalSince1970: TimeInterval(now))))
                     .foregroundStyle(Color.hairline)
-                    .annotation(position: .top, alignment: .leading) { Text(L("ora", "now")).font(.caption2).foregroundStyle(.secondary) }
+                    .annotation(position: .top, alignment: .leading) { Text(L("ora", "now")).font(.acCaption2).foregroundStyle(Color.muted) }
                 // The event this item moves, where it falls on the axis.
                 if let e = event, e.startsAt >= since, e.startsAt <= lastAt {
                     RuleMark(x: .value("t", Date(timeIntervalSince1970: TimeInterval(e.startsAt))))
                         .foregroundStyle(Color.gold.opacity(0.7))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
                         .annotation(position: .top, alignment: .trailing) {
-                            Image(systemName: "flag.2.crossed.fill").font(.caption2).foregroundStyle(Color.gold)
+                            Image(systemName: "flag.2.crossed.fill").font(.acCaption2).foregroundStyle(Color.gold)
                         }
                 }
             }
@@ -522,7 +522,7 @@ struct ItemDetailView: View {
             .chartYAxis {
                 AxisMarks(position: .trailing) { value in
                     AxisGridLine().foregroundStyle(Color.hairline)
-                    AxisValueLabel { Text(Fmt.coins(Int64(((value.as(Double.self) ?? 0) * 10_000).rounded()))).font(.caption2) }
+                    AxisValueLabel { Text(Fmt.coins(Int64(((value.as(Double.self) ?? 0) * 10_000).rounded()))).font(.acCaption2) }
                 }
             }
             .chartXAxis {
@@ -552,14 +552,14 @@ struct ItemDetailView: View {
             .frame(height: 240)
             if window.count < 2 {
                 Text(L("Pochi punti in questo periodo.", "Few points in this period."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             } else if let first = firstSeen, first.timeIntervalSince(start) > 86_400 {
                 Text(L("Storico disponibile dal \(first.formatted(date: .abbreviated, time: .omitted)).",
                        "History available since \(first.formatted(date: .abbreviated, time: .omitted))."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             } else if scale.clipped {
                 Text(L("Picchi isolati fuori scala: un singolo giorno anomalo non schiaccia il grafico.", "Isolated spikes off the scale: one odd day does not flatten the chart."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             }
         }
     }
@@ -567,7 +567,7 @@ struct ItemDetailView: View {
     /// The "like last time" path's series and colour: muted, not the
     /// forecast's gold.
     private static let pathSeries = "last-time"
-    private static let pathColor = Color.secondary
+    private static let pathColor = Color.muted
 
     /// The path's legend entry above the chart: a dashed stroke and its
     /// label, the note ("not a forecast: …") as its tooltip and behind the
@@ -580,7 +580,7 @@ struct ItemDetailView: View {
             }
             .stroke(Self.pathColor, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             .frame(width: 18, height: 2)
-            Text(p.label).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+            Text(p.label).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.tail)
             if !p.note.isEmpty { HelpTip(p.note, label: p.label) }
             Spacer(minLength: 0)
         }
@@ -686,24 +686,24 @@ struct ItemDetailView: View {
                     let last = f.points.last
                     let direction = f.direction == "up" ? L("in salita", "rising") : (f.direction == "down" ? L("in discesa", "falling") : L("stabile", "flat"))
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(Fmt.percent(f.expectedChangePct)).font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(f.expectedChangePct))
-                        Text(verbatim: "· " + direction).foregroundStyle(.secondary)
+                        Text(Fmt.percent(f.expectedChangePct)).font(.acCallout.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(f.expectedChangePct))
+                        Text(verbatim: "· " + direction).foregroundStyle(Color.muted)
                         if let last {
-                            Text(verbatim: "·").foregroundStyle(.secondary)
+                            Text(verbatim: "·").foregroundStyle(Color.muted)
                             Text(coins: last.mean).monospacedDigit()
-                            Text(verbatim: "(\(Fmt.coins(last.lo80)) – \(Fmt.coins(last.hi80)))").font(.caption).foregroundStyle(.secondary)
+                            Text(verbatim: "(\(Fmt.coins(last.lo80)) – \(Fmt.coins(last.hi80)))").font(.acCaption).foregroundStyle(Color.muted)
                         }
                         Spacer(minLength: 0)
                     }
-                    .font(.callout)
+                    .font(.acCallout)
                 }
                 if let expected {
                     expected
-                        .font(f == nil ? Font.callout.monospacedDigit() : Font.caption.monospacedDigit())
-                        .foregroundStyle(f == nil ? Color.primary : Color.secondary)
+                        .font(f == nil ? Font.acCallout.monospacedDigit() : Font.acCaption.monospacedDigit())
+                        .foregroundStyle(f == nil ? Color.primary : Color.muted)
                 }
                 if let level {
-                    Text(verbatim: level).font(.caption).foregroundStyle(.orange)
+                    Text(verbatim: level).font(.acCaption).foregroundStyle(.orange)
                 }
             }
         }
@@ -733,12 +733,12 @@ struct ItemDetailView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 10) {
                 ForEach(refs, id: \.kind) { r in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(Fmt.priceRef(r.kind)).font(.caption).foregroundStyle(.secondary)
-                        Text(coins: r.value).font(.callout.monospacedDigit())
+                        Text(Fmt.priceRef(r.kind)).font(.acCaption).foregroundStyle(Color.muted)
+                        Text(coins: r.value).font(.acCallout.monospacedDigit())
                         if let m = market, m > 0, r.kind != "market" {
                             let pct = (Double(r.value) / Double(m) - 1) * 100
-                            Text(Fmt.percent(pct, digits: 0)).font(.caption2.monospacedDigit())
-                                .foregroundStyle(abs(pct) < 3 ? Color.secondary : (pct > 0 ? Color.profit : Color.loss))
+                            Text(Fmt.percent(pct, digits: 0)).font(.acCaption2.monospacedDigit())
+                                .foregroundStyle(abs(pct) < 3 ? Color.muted : (pct > 0 ? Color.profit : Color.loss))
                         }
                     }
                 }
@@ -761,11 +761,11 @@ struct ItemDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let l, atPrice {
                     Text(Self.liquiditySentence(l))
-                        .font(.callout)
+                        .font(.acCallout)
                         .fixedSize(horizontal: false, vertical: true)
                         .opacity(askingLot ? 0.55 : 1)
                     HStack(spacing: 8) {
-                        Text(L("Quantità", "Quantity")).foregroundStyle(.secondary)
+                        Text(L("Quantità", "Quantity")).foregroundStyle(Color.muted)
                         NumberField(value: Double(chosenLot ?? base?.lot ?? 1), range: 1...100_000, step: 1, unit: L("unità", "units")) { v in
                             let quantity = UInt64(max(1, v.rounded()))
                             chosenLot = quantity
@@ -777,8 +777,8 @@ struct ItemDetailView: View {
                             Chip(text: Fmt.speed(a.speed), color: Color.speed(a.speed))
                         }
                     }
-                    .font(.callout)
-                    Text(Self.liquiditySources(l)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.acCallout)
+                    Text(Self.liquiditySources(l)).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 if let base {
                     HStack(spacing: 24) {
@@ -788,7 +788,7 @@ struct ItemDetailView: View {
                     }
                 }
                 if let region = Self.regionSales(d.quote) {
-                    region.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    region.font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -965,8 +965,8 @@ struct ItemDetailView: View {
 
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-            Text(value).font(.callout.monospacedDigit())
+            Text(label).font(.acCaption2).foregroundStyle(Color.muted)
+            Text(value).font(.acCallout.monospacedDigit())
         }
     }
 
@@ -1056,13 +1056,13 @@ struct ItemDetailView: View {
                         Text(o.label).fontWeight(o.key == d.best ? .semibold : .regular)
                         if o.key == d.best { Chip(text: L("meglio", "best"), color: .profit) }
                         Spacer()
-                        if let v = o.value { MoneyText(copper: v) } else { Text(o.none).foregroundStyle(.secondary) }
+                        if let v = o.value { MoneyText(copper: v) } else { Text(o.none).foregroundStyle(Color.muted) }
                     }
-                    .font(.callout)
+                    .font(.acCallout)
                 }
-                Text(disenchantVerdict(d)).font(.caption).foregroundStyle(.secondary)
-                if !results.isEmpty { Text(results).font(.caption).foregroundStyle(.secondary) }
-                if d.observedCount != nil { Text(observedLine(d)).font(.caption).foregroundStyle(.secondary) }
+                Text(disenchantVerdict(d)).font(.acCaption).foregroundStyle(Color.muted)
+                if !results.isEmpty { Text(results).font(.acCaption).foregroundStyle(Color.muted) }
+                if d.observedCount != nil { Text(observedLine(d)).font(.acCaption).foregroundStyle(Color.muted) }
             }
         }
     }
@@ -1072,13 +1072,13 @@ struct ItemDetailView: View {
             ForEach(d.craftedBy) { c in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(c.name).font(.callout.weight(.medium))
+                        Text(c.name).font(.acCallout.weight(.medium))
                         if c.known { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.profit).help(L("Ricetta nota", "Known recipe")) }
                         Spacer()
-                        Text(L("costo ", "cost ") + Fmt.coins(c.cost)).font(.caption).foregroundStyle(.secondary)
+                        Text(L("costo ", "cost ") + Fmt.coins(c.cost)).font(.acCaption).foregroundStyle(Color.muted)
                         MoneyText(copper: c.profit, signed: true)
                     }
-                    Text(c.reagents.map { "\($0.quantity)× \($0.name)" }.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                    Text(c.reagents.map { "\($0.quantity)× \($0.name)" }.joined(separator: ", ")).font(.acCaption).foregroundStyle(Color.muted)
                 }
             }
         }
@@ -1089,11 +1089,11 @@ struct ItemDetailView: View {
             ForEach(Array(d.holdings.enumerated()), id: \.offset) { _, h in
                 HStack {
                     Text(h.character)
-                    Text(Fmt.location(h.location)).foregroundStyle(.secondary)
+                    Text(Fmt.location(h.location)).foregroundStyle(Color.muted)
                     Spacer()
                     Text(Fmt.int(h.quantity)).monospacedDigit()
                 }
-                .font(.callout)
+                .font(.acCallout)
             }
         }
     }

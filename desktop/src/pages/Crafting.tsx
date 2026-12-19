@@ -220,7 +220,7 @@ function RankFigure(p: { r: RankedRecipeInfo; by: RankSort; strong?: boolean }) 
       body = r.weekly === null ? null : <Money copper={r.weekly} signed />;
       break;
     case "roi":
-      body = r.roi === null ? null : <span style={{ color: Fmt.signedColor(r.roi) }}>{Fmt.ratio(r.roi)}</span>;
+      body = r.roi === null ? null : <span style={{ color: Fmt.signedColor(r.roi) }}>{Fmt.percent(r.roi * 100, true, 0)}</span>;
       break;
     case "payback":
       body = r.payback_days === null ? null : <span>{Fmt.days(r.payback_days)}</span>;
@@ -1271,7 +1271,7 @@ function PathTo300(p: { characterId: string | null }) {
         <MetricTile title={L("Creazioni", "Crafts")} value={String(v.crafts)} detail={v.spare_crafts > 0 ? L(`+${v.spare_crafts} per stare tranquilli (19 su 20)`, `+${v.spare_crafts} to be safe (19 in 20)`) : undefined} />
       </TileGrid>
       {v.stop && (
-        <div class="well caution" style={{ fontSize: "13px" }}>
+        <div class="well caution" style={{ fontSize: "0.8125rem" }}>
           {v.stop}
         </div>
       )}

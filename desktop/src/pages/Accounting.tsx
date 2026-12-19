@@ -489,6 +489,23 @@ function TrackRecord() {
 
 /** Each recipe crafted in the period: what the app expected when you made
  *  it, beside what its units brought once sold. */
+/**
+ * What a unit brought against what was expected: the figure, and an arrow
+ * with its words (above or below what was expected), never the colour alone.
+ */
+function RealisedFigure(p: { realised: number | null; expected: number | null }) {
+  const { realised, expected } = p;
+  if (realised === null || expected === null || realised === expected) return <Money copper={realised} />;
+  const above = realised > expected;
+  const words = above ? L("sopra il previsto", "above expected") : L("sotto il previsto", "below expected");
+  return (
+    <span style={{ color: Fmt.signedColor(realised - expected) }} title={words}>
+      <span aria-label={words}>{above ? "▲ " : "▼ "}</span>
+      <Money copper={realised} />
+    </span>
+  );
+}
+
 function CraftResults(p: { days: number }) {
   const rows = useLoad(() => {
     const r = range(p.days);
@@ -518,9 +535,7 @@ function CraftResults(p: { days: number }) {
       num: true,
       sort: byNum((r) => r.realized_net_per_unit),
       render: (r) => (
-        <span style={{ color: r.realized_net_per_unit !== null && r.expected_net_per_unit !== null ? Fmt.signedColor(r.realized_net_per_unit - r.expected_net_per_unit) : undefined }}>
-          <Money copper={r.realized_net_per_unit} />
-        </span>
+        <RealisedFigure realised={r.realized_net_per_unit} expected={r.expected_net_per_unit} />
       ),
     },
     { key: "exp", title: L("Profitto previsto", "Expected profit"), num: true, sort: byNum((r) => r.expected_profit_of_sold), render: (r) => (r.expected_profit_of_sold === null ? "—" : <Money copper={r.expected_profit_of_sold} signed />), help: L("Sui pezzi venduti.", "On the units sold.") },

@@ -81,7 +81,7 @@ struct WorldPlaceLine: View {
     var body: some View {
         let text = WorldText.place(place)
         HStack(spacing: 4) {
-            Text(text.isEmpty ? L("posizione non nota", "place not known") : text).foregroundStyle(.secondary)
+            Text(text.isEmpty ? L("posizione non nota", "place not known") : text).foregroundStyle(Color.muted)
             if let way = place.waypoint {
                 Button {
                     NSPasteboard.general.clearContents()
@@ -94,7 +94,7 @@ struct WorldPlaceLine: View {
                 .help(L("Copia il comando /way per TomTom", "Copy the /way command for TomTom"))
             }
         }
-        .font(.caption)
+        .font(.acCaption)
     }
 }
 
@@ -112,7 +112,7 @@ struct WhereToFindPanel: View {
                               "Merchants, creatures, nodes and fishing of the world catalogue (what players recorded) and the merchants you saw: your price wins over theirs. A chance is a percentage only when the counts are enough; otherwise it says how often it dropped.")) {
                     if w.merchants.isEmpty && w.drops.isEmpty && w.recipes.isEmpty {
                         Text(w.emptyNote ?? L("Nessun luogo noto per questo oggetto.", "No place known for this item."))
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     } else {
                         VStack(alignment: .leading, spacing: 12) {
                             if !w.merchants.isEmpty { merchants(w.merchants) }
@@ -121,7 +121,7 @@ struct WhereToFindPanel: View {
                         }
                     }
                     if w.hasCatalogue {
-                        Text(WorldText.credit(w.credit, build: w.build, at: w.at)).font(.caption2).foregroundStyle(.secondary)
+                        Text(WorldText.credit(w.credit, build: w.build, at: w.at)).font(.acCaption2).foregroundStyle(Color.muted)
                     }
                 }
             }
@@ -135,26 +135,26 @@ struct WhereToFindPanel: View {
 
     private func merchants(_ list: [WorldMerchantDto]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L("Mercanti", "Merchants")).font(.caption.weight(.semibold))
+            Text(L("Mercanti", "Merchants")).font(.acCaption.weight(.semibold))
             ForEach(Array(list.enumerated()), id: \.offset) { _, m in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(m.name).font(.callout.weight(.medium))
-                        if let side = WorldText.side(m.side) { Text(side).font(.caption).foregroundStyle(.secondary) }
+                        Text(m.name).font(.acCallout.weight(.medium))
+                        if let side = WorldText.side(m.side) { Text(side).font(.acCaption).foregroundStyle(Color.muted) }
                         Chip(text: m.origin == "visited" ? L("visto da te", "seen by you") : L("dal catalogo", "from the catalogue"),
-                             color: m.origin == "visited" ? Color.profit : .secondary)
+                             color: m.origin == "visited" ? Color.profit : .muted)
                         if let stock = m.stock { Chip(text: L("limitato: \(stock)", "limited: \(stock)"), color: .gold) }
                         Spacer()
-                        Text(Fmt.coins(m.unitPrice) + L(" l'uno", " each")).font(.callout).monospacedDigit()
+                        Text(Fmt.coins(m.unitPrice) + L(" l'uno", " each")).font(.acCallout).monospacedDigit()
                     }
                     HStack(spacing: 6) {
                         WorldPlaceLine(place: m.place)
                         if let standing = m.standing {
-                            Text("· " + L("prezzo con reputazione \(standing)", "\(standing) price")).font(.caption).foregroundStyle(.secondary)
+                            Text("· " + L("prezzo con reputazione \(standing)", "\(standing) price")).font(.acCaption).foregroundStyle(Color.muted)
                         }
                         if m.olderBuild {
                             Text("· " + L("visto in una build precedente: il prezzo può essere cambiato", "seen in an earlier build: the price may have changed"))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.acCaption).foregroundStyle(Color.muted)
                         }
                     }
                 }
@@ -164,22 +164,22 @@ struct WhereToFindPanel: View {
 
     private func drops(_ list: [WorldDropDto]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L("Lo lasciano cadere", "Dropped by")).font(.caption.weight(.semibold))
+            Text(L("Lo lasciano cadere", "Dropped by")).font(.acCaption.weight(.semibold))
             ForEach(Array(list.enumerated()), id: \.offset) { _, d in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Image(systemName: WorldText.kindSymbol(d.kind)).foregroundStyle(Color.gold).font(.caption)
-                        Text(d.name).font(.callout.weight(.medium))
-                        Text(WorldText.kindName(d.kind)).font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: WorldText.kindSymbol(d.kind)).foregroundStyle(Color.gold).font(.acCaption)
+                        Text(d.name).font(.acCallout.weight(.medium))
+                        Text(WorldText.kindName(d.kind)).font(.acCaption).foregroundStyle(Color.muted)
                         if d.elite { Chip(text: L("élite o raro", "elite or rare"), color: .loss) }
-                        if d.quest { Chip(text: L("solo con la missione", "only on the quest"), color: .secondary) }
+                        if d.quest { Chip(text: L("solo con la missione", "only on the quest"), color: .muted) }
                         Spacer()
-                        Text(d.chanceText).font(.callout).monospacedDigit()
+                        Text(d.chanceText).font(.acCallout).monospacedDigit()
                             .help(L("\(d.drops) volte su \(d.windows) bottini", "\(d.drops) times in \(d.windows) loot windows"))
                     }
                     HStack(spacing: 6) {
                         WorldPlaceLine(place: d.place)
-                        if let lv = WorldText.levels(d.levelMin, d.levelMax) { Text("· " + lv).font(.caption).foregroundStyle(.secondary) }
+                        if let lv = WorldText.levels(d.levelMin, d.levelMax) { Text("· " + lv).font(.acCaption).foregroundStyle(Color.muted) }
                     }
                 }
             }
@@ -188,25 +188,25 @@ struct WhereToFindPanel: View {
 
     private func recipes(_ list: [WorldRecipeDto]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L("Dove si impara la ricetta", "Where the recipe is learned")).font(.caption.weight(.semibold))
+            Text(L("Dove si impara la ricetta", "Where the recipe is learned")).font(.acCaption.weight(.semibold))
             ForEach(Array(list.enumerated()), id: \.offset) { _, r in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(r.name).font(.callout.weight(.medium))
-                        Text(r.profession + (r.skill.map { " \($0)" } ?? "")).font(.caption).foregroundStyle(.secondary)
+                        Text(r.name).font(.acCallout.weight(.medium))
+                        Text(r.profession + (r.skill.map { " \($0)" } ?? "")).font(.acCaption).foregroundStyle(Color.muted)
                     }
                     ForEach(Array(r.trainers.enumerated()), id: \.offset) { _, t in
                         HStack(spacing: 6) {
-                            Text(L("Si impara da \(t.name)", "Taught by \(t.name)")).font(.caption)
-                            if let cost = t.cost { Text(Fmt.coins(cost)).font(.caption).monospacedDigit() }
+                            Text(L("Si impara da \(t.name)", "Taught by \(t.name)")).font(.acCaption)
+                            if let cost = t.cost { Text(Fmt.coins(cost)).font(.acCaption).monospacedDigit() }
                             WorldPlaceLine(place: t.place)
                         }
                     }
                     if let scroll = r.recipeItemName {
                         ForEach(Array(r.soldBy.enumerated()), id: \.offset) { _, m in
                             HStack(spacing: 6) {
-                                Text(L("\(scroll) da \(m.name)", "\(scroll) from \(m.name)")).font(.caption)
-                                Text(Fmt.coins(m.unitPrice)).font(.caption).monospacedDigit()
+                                Text(L("\(scroll) da \(m.name)", "\(scroll) from \(m.name)")).font(.acCaption)
+                                Text(Fmt.coins(m.unitPrice)).font(.acCaption).monospacedDigit()
                                 WorldPlaceLine(place: m.place)
                             }
                         }
@@ -214,7 +214,7 @@ struct WhereToFindPanel: View {
                     if r.trainers.isEmpty && r.soldBy.isEmpty {
                         Text(r.recipeItemName.map { L("Si impara da \($0): nessun mercante noto la vende.", "Learned from \($0): no merchant known sells it.") }
                              ?? L("Nessun istruttore noto la insegna.", "No trainer known teaches it."))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.acCaption).foregroundStyle(Color.muted)
                     }
                 }
             }
@@ -234,18 +234,18 @@ struct WhereToFarmPanel: View {
     var body: some View {
         Panel(title: L("Dove farmare", "Where to farm"), help: data?.rules, trailing: picker) {
             if let f = data {
-                Text(headline(f)).font(.caption).foregroundStyle(.secondary)
+                Text(headline(f)).font(.acCaption).foregroundStyle(Color.muted)
                 if f.spots.isEmpty {
                     Text(f.emptyNote ?? L("Nessun posto da proporre.", "No place to suggest."))
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(f.spots.enumerated()), id: \.offset) { _, s in row(s) }
                     }
                 }
-                Text(L("Esclusi élite e rari.", "Elites and rares left out.")).font(.caption).foregroundStyle(.secondary).help(f.rules)
+                Text(L("Esclusi élite e rari.", "Elites and rares left out.")).font(.acCaption).foregroundStyle(Color.muted).help(f.rules)
                 if !f.sessions.isEmpty { sessions(f) }
-                if f.hasCatalogue { Text(f.credit).font(.caption2).foregroundStyle(.secondary) }
+                if f.hasCatalogue { Text(f.credit).font(.acCaption2).foregroundStyle(Color.muted) }
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 60)
             }
@@ -285,17 +285,17 @@ struct WhereToFarmPanel: View {
         VStack(alignment: .leading, spacing: 3) {
             Divider()
             HStack(spacing: 6) {
-                Image(systemName: WorldText.kindSymbol(s.kind)).foregroundStyle(Color.gold).font(.caption)
-                Text(s.name).font(.callout.weight(.medium))
-                if let lv = WorldText.levels(s.levelMin, s.levelMax) { Text(lv).font(.caption).foregroundStyle(.secondary) }
+                Image(systemName: WorldText.kindSymbol(s.kind)).foregroundStyle(Color.gold).font(.acCaption)
+                Text(s.name).font(.acCallout.weight(.medium))
+                if let lv = WorldText.levels(s.levelMin, s.levelMax) { Text(lv).font(.acCaption).foregroundStyle(Color.muted) }
                 if s.skinning { Chip(text: L("con la scuoiatura", "with skinning"), color: .gold) }
-                if let note = s.skillNote { Chip(text: note, color: .secondary) }
+                if let note = s.skillNote { Chip(text: note, color: .muted) }
                 if s.rough {
                     Chip(text: L("stima grezza", "rough"), color: .caution)
                         .help(L("Conta molto su oggetti visti poche volte.", "Much of it from items seen only a few times."))
                 }
                 if let r = s.ratio {
-                    Chip(text: L("bottino reale \(Fmt.ratio(r)) dell'atteso", "loot \(Fmt.ratio(r)) of the expected"), color: .secondary)
+                    Chip(text: L("bottino reale \(Fmt.ratio(r)) dell'atteso", "loot \(Fmt.ratio(r)) of the expected"), color: .muted)
                         .help(L("Quanto ha reso il bottino delle tue sessioni qui rispetto a quanto il catalogo si aspettava dalle stesse uccisioni, agli stessi prezzi.",
                                 "What the loot of your sessions here made against what the catalogue expected of the same kills, at the same prices."))
                 }
@@ -303,35 +303,35 @@ struct WhereToFarmPanel: View {
                 // Gold an hour first where the character's own pace measured
                 // it; else what a kill is worth.
                 if let hour = s.perHour {
-                    Text(Fmt.coins(hour)).font(.callout.weight(.semibold)).monospacedDigit()
-                    Text(L("l'ora", "an hour")).font(.caption).foregroundStyle(.secondary)
+                    Text(Fmt.coins(hour)).font(.acCallout.weight(.semibold)).monospacedDigit()
+                    Text(L("l'ora", "an hour")).font(.acCaption).foregroundStyle(Color.muted)
                 } else {
-                    Text(Fmt.coins(s.perKill)).font(.callout.weight(.semibold)).monospacedDigit()
-                    Text(WorldText.unit(s.kind)).font(.caption).foregroundStyle(.secondary)
+                    Text(Fmt.coins(s.perKill)).font(.acCallout.weight(.semibold)).monospacedDigit()
+                    Text(WorldText.unit(s.kind)).font(.acCaption).foregroundStyle(Color.muted)
                 }
             }
             HStack(spacing: 6) {
                 WorldPlaceLine(place: s.place)
                 if s.perHour != nil {
                     Text("· " + measuredOver(s.paceSessions) + " · " + Fmt.coins(s.perKill) + " " + WorldText.unit(s.kind))
-                        .font(.caption).foregroundStyle(.secondary).help(s.paceWords)
+                        .font(.acCaption).foregroundStyle(Color.muted).help(s.paceWords)
                 } else {
-                    Text("· " + L("ritmo non misurato", "pace not measured") + " · " + L("su \(s.windows) bottini", "from \(s.windows) loot windows")).font(.caption).foregroundStyle(.secondary)
+                    Text("· " + L("ritmo non misurato", "pace not measured") + " · " + L("su \(s.windows) bottini", "from \(s.windows) loot windows")).font(.acCaption).foregroundStyle(Color.muted)
                 }
                 Spacer()
                 Button(open == s.key ? L("Meno", "Less") : L("Dettagli", "Details")) { open = open == s.key ? nil : s.key }
-                    .buttonStyle(.link).font(.caption)
+                    .buttonStyle(.link).font(.acCaption)
             }
             if open == s.key {
                 VStack(alignment: .leading, spacing: 2) {
-                    if s.perHour != nil { Text(s.paceWords).font(.caption).fixedSize(horizontal: false, vertical: true) }
-                    Text(s.words).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    if s.perHour != nil { Text(s.paceWords).font(.acCaption).fixedSize(horizontal: false, vertical: true) }
+                    Text(s.words).font(.acCaption).fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(s.top.enumerated()), id: \.offset) { _, t in
                         Text("\(Fmt.number(t.units, digits: 2)) × \(t.name)" + (t.unitValue.map { " · \(Fmt.coins($0)) " + L("l'uno", "each") } ?? " · " + L("senza prezzo", "no price")))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.acCaption).foregroundStyle(Color.muted)
                     }
                     if s.coins > 0 {
-                        Text(L("monete: \(Fmt.coins(s.coins)) \(WorldText.unit(s.kind))", "coins: \(Fmt.coins(s.coins)) \(WorldText.unit(s.kind))")).font(.caption).foregroundStyle(.secondary)
+                        Text(L("monete: \(Fmt.coins(s.coins)) \(WorldText.unit(s.kind))", "coins: \(Fmt.coins(s.coins)) \(WorldText.unit(s.kind))")).font(.acCaption).foregroundStyle(Color.muted)
                     }
                 }
                 .padding(.leading, 20)
@@ -350,16 +350,16 @@ struct WhereToFarmPanel: View {
     private func sessions(_ f: FarmIndexDto) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
-                Text(L("Le tue sessioni", "Your sessions")).font(.caption.weight(.semibold))
+                Text(L("Le tue sessioni", "Your sessions")).font(.acCaption.weight(.semibold))
                 if f.sessionCount > UInt32(f.sessions.count) {
-                    Text(L("(le ultime \(f.sessions.count) di \(f.sessionCount))", "(the last \(f.sessions.count) of \(f.sessionCount))")).font(.caption).foregroundStyle(.secondary)
+                    Text(L("(le ultime \(f.sessions.count) di \(f.sessionCount))", "(the last \(f.sessions.count) of \(f.sessionCount))")).font(.acCaption).foregroundStyle(Color.muted)
                 }
             }
             .help(L("L'addon le registra da solo: una sessione comincia con la prima uccisione, raccolta o pesca nel mondo aperto e finisce dopo 10 minuti senza, cambiando zona o uscendo. Il tempo attivo esclude le pause oltre 3 minuti e l'assenza (AFK).",
                     "The addon records them by itself: a session starts with the first kill, gathering or catch in the open world and ends after 10 minutes without one, on a change of zone or at logout. Active time leaves out breaks over 3 minutes and time away (AFK)."))
             ForEach(Array(f.sessions.enumerated()), id: \.offset) { _, s in sessionRow(s) }
             if let e = f.evidence {
-                Text(e).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(e).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.top, 6)
@@ -375,17 +375,17 @@ struct WhereToFarmPanel: View {
         if let r = s.repairs { tip.append(L("riparazioni \(Fmt.coins(r)) (tolte dall'oro all'ora)", "repairs \(Fmt.coins(r)) (taken off gold an hour)")) }
         if s.xp > 0 { tip.append(L("\(Fmt.int(s.xp)) PE", "\(Fmt.int(s.xp)) XP")) }
         return HStack(spacing: 6) {
-            Text(s.zone).font(.caption).lineLimit(1)
-            Text(Fmt.day(s.startedAt)).font(.caption).foregroundStyle(.secondary)
-            Text("\(s.minutes) min").font(.caption).foregroundStyle(.secondary)
-            if !did.isEmpty { Text(did.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-            if s.origin == "yield" { Chip(text: L("da Yield", "from Yield"), color: .secondary) }
+            Text(s.zone).font(.acCaption).lineLimit(1)
+            Text(Fmt.day(s.startedAt)).font(.acCaption).foregroundStyle(Color.muted)
+            Text("\(s.minutes) min").font(.acCaption).foregroundStyle(Color.muted)
+            if !did.isEmpty { Text(did.joined(separator: ", ")).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1) }
+            if s.origin == "yield" { Chip(text: L("da Yield", "from Yield"), color: .muted) }
             Spacer()
             if let r = s.ratio {
-                Text(L("reale/atteso \(Fmt.ratio(r))", "actual/expected \(Fmt.ratio(r))")).font(.caption).foregroundStyle(.secondary)
+                Text(L("reale/atteso \(Fmt.ratio(r))", "actual/expected \(Fmt.ratio(r))")).font(.acCaption).foregroundStyle(Color.muted)
             }
-            Text(s.perHour.map { Fmt.coins($0) } ?? "—").font(.caption.weight(.semibold)).monospacedDigit()
-            Text(L("l'ora", "an hour")).font(.caption).foregroundStyle(.secondary)
+            Text(s.perHour.map { Fmt.coins($0) } ?? "—").font(.acCaption.weight(.semibold)).monospacedDigit()
+            Text(L("l'ora", "an hour")).font(.acCaption).foregroundStyle(Color.muted)
         }
         .padding(.vertical, 1)
         .help(tip.joined(separator: " · "))
@@ -410,10 +410,10 @@ struct WorldSourceRow: View {
             Link(destination: URL(string: "https://github.com/JIVESCORP/eg-link-output-wowf")!) {
                 HStack(spacing: 3) {
                     Text(L("Dati del mondo: Efficient Games", "World data: Efficient Games"))
-                    Image(systemName: "arrow.up.right").font(.caption)
+                    Image(systemName: "arrow.up.right").font(.acCaption)
                 }
             }
-            Text(helper).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(helper).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 .help(L("Mercanti e prezzi, istruttori, creature, nodi e pesca con quello che lasciano cadere: il set di dati EG Link di Efficient Games (https://efficient.games), licenza CC BY 4.0, raccolto dai giocatori che usano il loro addon. L'app lo seleziona e lo unisce tra le build del gioco. I contenuti del gioco (i nomi) sono di Blizzard Entertainment. Nessun dato personale.",
                         "Merchants and prices, trainers, creatures, nodes and fishing with what they drop: Efficient Games' EG Link data set (https://efficient.games), CC BY 4.0, gathered by the players who use their addon. The app selects it and merges it across the game's builds. Game content (names) belongs to Blizzard Entertainment. No personal data."))
         }

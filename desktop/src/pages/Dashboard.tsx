@@ -468,8 +468,8 @@ function CooldownPanel(p: { cooldowns: CooldownInfo[] }) {
                     <span class="num">{Fmt.until(c.ready_at)}</span>
                   ) : null}
                   {c.profit !== null && (
-                    <span class="caption" style={{ color: Fmt.signedColor(c.profit) }}>
-                      <Coins copper={c.profit} />
+                    <span class="caption">
+                      <Money copper={c.profit} signed />
                     </span>
                   )}
                 </div>

@@ -39,6 +39,7 @@ struct SettingsView: View {
     @AppStorage("settingsTab") private var tab = SettingsTab.general
     @AppStorage("settingsAdvanced") private var advancedOpen = false
     @AppStorage("appearance") private var appearance = "system"
+    @AppStorage(TextScale.key) private var textSize = "normal"
     @State private var clientId = ""
     @State private var clientSecret = ""
     @State private var stats: [TableCount] = []
@@ -273,6 +274,15 @@ struct SettingsView: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                SettingRow(L("Dimensione del testo", "Text size"), helper: L("Grande ingrandisce tutto il testo dell'app di un ottavo.", "Large makes all the app's text an eighth bigger.")) {
+                    Picker("", selection: $textSize) {
+                        Text(L("Normale", "Normal")).tag("normal")
+                        Text(L("Grande", "Large")).tag("large")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
                 // How much the pages show; also switched at the top of Today.
                 SettingRow(L("Livello di dettaglio", "Level of detail"),
                            help: L("Semplice: Oggi mostra schede in parole semplici (consiglio, costo, profitto stimato, tempo di vendita, affidabilità) e il resto sotto «Altro per oggi»; niente fasce nelle liste. Avanzato: ogni cifra (fascia, resa, vendite al giorno, unità in vendita, probabilità di vendere in 24 ore, prove). Si cambia anche in cima a Oggi.",
@@ -320,7 +330,7 @@ struct SettingsView: View {
             }
             SettingRow(L("Ultima lettura", "Last read"), helper: model.lastGameSync == nil ? L("In gioco: logout o /reload.", "In game: log out or /reload.") : nil) {
                 if let last = model.lastGameSync {
-                    Text(Fmt.age(Int64(last.timeIntervalSince1970))).foregroundStyle(.secondary)
+                    Text(Fmt.age(Int64(last.timeIntervalSince1970))).foregroundStyle(Color.muted)
                 } else {
                     StatusChip(tone: .off, text: L("Mai", "Never"))
                 }
@@ -412,22 +422,22 @@ struct SettingsView: View {
     private func addonReport(_ d: AddonDiagnosticsInfo) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(L("Autodiagnosi \(Fmt.age(d.selftestAt)), addon \(d.addonBuild ?? "?").", "Self-test \(Fmt.age(d.selftestAt)), addon \(d.addonBuild ?? "?")."))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.acCaption).foregroundStyle(Color.muted)
             if let built = AppInfo.addonBuild, d.addonBuild != built {
                 Text(L("Rapporto di un addon precedente (questa app porta il \(built)): in gioco /reload, o chiudi e riapri il gioco se l'avviso in alto lo chiede.",
                        "Report from an earlier addon (this app ships \(built)): /reload in game, or restart the game if the banner above says so."))
-                    .font(.caption).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
+                    .font(.acCaption).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(d.checks.enumerated()), id: \.offset) { _, c in
                 Label {
-                    Text(c.name + (c.detail.map { " — \($0)" } ?? "")).font(.caption)
+                    Text(c.name + (c.detail.map { " — \($0)" } ?? "")).font(.acCaption)
                 } icon: {
                     Image(systemName: c.ok ? "checkmark.circle" : "xmark.circle").foregroundStyle(c.ok ? Color.profit : Color.loss)
                 }
             }
-            ForEach(d.notes, id: \.self) { Text("· " + $0).font(.caption.monospaced()).foregroundStyle(.secondary) }
+            ForEach(d.notes, id: \.self) { Text("· " + $0).font(.acCaption.monospaced()).foregroundStyle(Color.muted) }
             ForEach(Array(d.errors.enumerated()), id: \.offset) { _, e in
-                Text(verbatim: "\(Fmt.age(e.at)) ×\(e.count): \(e.message)").font(.caption.monospaced()).foregroundStyle(Color.loss).textSelection(.enabled)
+                Text(verbatim: "\(Fmt.age(e.at)) ×\(e.count): \(e.message)").font(.acCaption.monospaced()).foregroundStyle(Color.loss).textSelection(.enabled)
             }
             Button {
                 NSPasteboard.general.clearContents()
@@ -717,19 +727,19 @@ struct SettingsView: View {
         SettingsGroup(L("Dati locali", "Local data"), help: privacyText) {
             SettingRow("Database") {
                 let rows = stats.reduce(Int64(0)) { $0 + $1.rows }
-                Text(L("\(Fmt.int(rows)) righe", "\(Fmt.int(rows)) rows")).monospacedDigit().foregroundStyle(.secondary)
+                Text(L("\(Fmt.int(rows)) righe", "\(Fmt.int(rows)) rows")).monospacedDigit().foregroundStyle(Color.muted)
                 Disclosure(L("Tabelle", "Tables"), isOpen: $showTables, link: true)
             }
             if showTables {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 24), GridItem(.flexible())], alignment: .leading, spacing: 4) {
                     ForEach(stats, id: \.table) { t in
                         HStack(spacing: 0) {
-                            Text(t.table).font(.caption.monospaced())
+                            Text(t.table).font(.acCaption.monospaced())
                             if let name = Self.tableName(t.table) {
-                                Text(verbatim: " · " + name).font(.caption).foregroundStyle(.secondary)
+                                Text(verbatim: " · " + name).font(.acCaption).foregroundStyle(Color.muted)
                             }
                             Spacer()
-                            Text(Fmt.int(t.rows)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            Text(Fmt.int(t.rows)).font(.acCaption).monospacedDigit().foregroundStyle(Color.muted)
                         }
                     }
                 }
@@ -821,9 +831,9 @@ struct SettingsView: View {
     private func livesReport(_ info: AuctionLivesInfo) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             ForEach(Array(info.sentences.filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, sentence in
-                Text(sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(sentence).font(.acCallout).fixedSize(horizontal: false, vertical: true)
             }
-            Text(Self.livesSize(info)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            Text(Self.livesSize(info)).font(.acCaption).foregroundStyle(Color.muted).monospacedDigit()
         }
         .padding(.vertical, 2)
     }
@@ -838,7 +848,7 @@ struct SettingsView: View {
                     Text(verbatim: "\(h.hours) h").fontWeight(.medium).monospacedDigit()
                     VStack(alignment: .leading, spacing: 1) {
                         Text(Self.livesStateName(h.state)).foregroundStyle(h.state == "on" ? Color.profit : Color.primary)
-                        Text(Self.horizonFigures(h)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        Text(Self.horizonFigures(h)).font(.acCaption).foregroundStyle(Color.muted).monospacedDigit()
                     }
                 }
             }
@@ -903,27 +913,27 @@ struct SettingsView: View {
     /// used, the classes of price that cannot be estimated, whole plans.
     private func rangesReport(_ c: CalibrationInfo, at: Int64) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(rangesSentence(c, at: at)).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(rangesSentence(c, at: at)).font(.acCallout).fixedSize(horizontal: false, vertical: true)
             // The prices a week and two weeks ahead: a test of their own
             // each, used only by the stock for the reset; the sentence
             // above does not count them.
             Text(Self.aheadRangeLine(label: L("Prezzi a una settimana (solo scorte per il reset)", "Prices a week ahead (stock for the reset only)"),
-                                     cases: c.priceCases7d, cover: c.priceCover7d, dear: c.priceDear7d, state: c.priceState7d)).font(.callout)
+                                     cases: c.priceCases7d, cover: c.priceCover7d, dear: c.priceDear7d, state: c.priceState7d)).font(.acCallout)
                 .foregroundStyle(c.priceState7d == "failed" ? Color.caution : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
             Text(Self.aheadRangeLine(label: L("Prezzi a due settimane (solo scorte per il reset)", "Prices two weeks ahead (stock for the reset only)"),
-                                     cases: c.priceCases14d, cover: c.priceCover14d, dear: c.priceDear14d, state: c.priceState14d)).font(.callout)
+                                     cases: c.priceCases14d, cover: c.priceCover14d, dear: c.priceDear14d, state: c.priceState14d)).font(.acCallout)
                 .foregroundStyle(c.priceState14d == "failed" ? Color.caution : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
             if c.priceClassesFailed > 0 {
                 Text(c.priceClassesFailed == 1
                      ? L("1 classe di prezzo non stimabile", "1 class of price cannot be estimated")
                      : L("\(c.priceClassesFailed) classi di prezzo non stimabili", "\(c.priceClassesFailed) classes of price cannot be estimated"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             }
             if c.plansTested > 0 {
                 Text(L("Piani interi nella fascia: \(Fmt.int(c.plansInside)) su \(Fmt.int(c.plansTested))", "Whole plans inside their range: \(Fmt.int(c.plansInside)) of \(Fmt.int(c.plansTested))"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             }
         }
         .padding(.vertical, 2)
@@ -1005,12 +1015,12 @@ struct SettingsView: View {
                         .help(Self.interval(h) ?? "")
                     Text(L("dentro la banda dell'\(Fmt.percent(80, signed: false, digits: 0)): \(Fmt.ratio(h.coverage80))", "inside the 80% band: \(Fmt.ratio(h.coverage80))"))
                     Text(L("\(Fmt.int(h.cells)) previsioni", "\(Fmt.int(h.cells)) forecasts"))
-                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .font(.acCaption).foregroundStyle(Color.muted).monospacedDigit()
                         .gridColumnAlignment(.trailing)
                 }
             }
         }
-        .font(.callout)
+        .font(.acCallout)
         .padding(.vertical, 2)
     }
 
@@ -1109,7 +1119,7 @@ struct SettingsView: View {
                 }
                 HStack {
                     Label(L("Solo nel Portachiavi di questo Mac.", "Only in this Mac's Keychain."), systemImage: "lock")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.acCaption).foregroundStyle(Color.muted)
                     Spacer()
                     Button(L("Salva nel Portachiavi", "Save to Keychain")) { saveKeys() }
                         .buttonStyle(.borderedProminent)
@@ -1127,7 +1137,7 @@ struct SettingsView: View {
             SettingRow(L("Account Battle.net", "Battle.net account"), helper: linkReason ?? L("Tutti i personaggi, con livelli e ricette.", "All characters, with levels and recipes.")) {
                 if model.linkingBattleNet {
                     ProgressView().controlSize(.small)
-                    Text(L("In attesa del login nel browser…", "Waiting for the login in the browser…")).foregroundStyle(.secondary)
+                    Text(L("In attesa del login nel browser…", "Waiting for the login in the browser…")).foregroundStyle(Color.muted)
                     Button(L("Annulla", "Cancel")) { model.cancelBattleNetLink() }
                 } else {
                     if let at = profilesSyncedAt {
@@ -1151,7 +1161,7 @@ struct SettingsView: View {
                     .disabled(!canLink || model.linkingBattleNet)
             }
             SettingRow(L("URL di reindirizzamento", "Redirect URL"), helper: L("Da aggiungere una volta ai Redirect URLs del client.", "Add it once to the client's Redirect URLs.")) {
-                Text(battlenetRedirectUri()).font(.system(size: 12, weight: .regular, design: .monospaced)).textSelection(.enabled)
+                Text(battlenetRedirectUri()).font(.acSystem(size: 12, weight: .regular, design: .monospaced)).textSelection(.enabled)
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(battlenetRedirectUri(), forType: .string)
@@ -1243,7 +1253,7 @@ struct SettingsView: View {
     private var aboutTab: some View {
         SettingsGroup(L("Versione", "Version")) {
             SettingRow("Azeroth Capital") {
-                Text(AppInfo.versionLine).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(AppInfo.versionLine).foregroundStyle(Color.muted).textSelection(.enabled)
             }
             SettingRow(L("Aggiornamenti", "Updates"),
                        help: L(
@@ -1257,7 +1267,7 @@ struct SettingsView: View {
             if showTestBuilds {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .top) {
-                        Text(AppInfo.testBuildCommand).font(.caption.monospaced()).textSelection(.enabled).lineLimit(2)
+                        Text(AppInfo.testBuildCommand).font(.acCaption.monospaced()).textSelection(.enabled).lineLimit(2)
                         Spacer()
                         Button(L("Copia", "Copy")) {
                             NSPasteboard.general.clearContents()
@@ -1269,7 +1279,7 @@ struct SettingsView: View {
                         "Per avere subito l'ultima build di prova (prima che diventi una versione), incolla questo comando nel Terminale: scarica l'ultima build verificata, sostituisce l'app, la firma su questo Mac e la riapre. I tuoi dati restano. Serve una volta GitHub CLI (brew install gh, poi gh auth login).",
                         "For the latest test build at once (before it becomes a version), paste this command into Terminal: it downloads the latest verified build, replaces the app, signs it on this Mac and reopens it. Your data stays. It needs GitHub CLI once (brew install gh, then gh auth login)."
                     ))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1296,22 +1306,22 @@ struct SettingsView: View {
                 Link(destination: URL(string: "https://umbralmarket.com/forever")!) {
                     HStack(spacing: 3) {
                         Text(verbatim: "Data by Umbral Market")
-                        Image(systemName: "arrow.up.right").font(.caption)
+                        Image(systemName: "arrow.up.right").font(.acCaption)
                     }
                 }
                 Text(L("Volumi di vendita stimati: TradeSkillMaster (tramite Umbral Market).", "Estimated sales volumes: TradeSkillMaster (through Umbral Market)."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             }
             VStack(alignment: .leading, spacing: 1) {
                 Link(destination: URL(string: "https://auctionhouse.tk.gg")!) {
                     HStack(spacing: 3) {
                         Text(verbatim: "auctionhouse.tk.gg")
-                        Image(systemName: "arrow.up.right").font(.caption)
+                        Image(systemName: "arrow.up.right").font(.acCaption)
                     }
                 }
                 Text(L("Vendite e prezzi orari per casa: auctionhouse.tk.gg (dati derivati dall'API di Blizzard). Progetto amatoriale, non affiliato a Blizzard.",
                        "Sales and hourly prices per house: auctionhouse.tk.gg (data derived from Blizzard's API). A hobby project, not affiliated with Blizzard."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             }
             WorldSourceRow()
             SettingRow(L("Nessuna automazione", "No automation"),
@@ -1319,12 +1329,12 @@ struct SettingsView: View {
                 EmptyView()
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "Blizzard").font(.system(size: 13, weight: .medium))
+                Text(verbatim: "Blizzard").font(.acSystem(size: 13, weight: .medium))
                 Text(L(
                     "Azeroth Capital è un progetto indipendente, non affiliato né approvato da Blizzard Entertainment. World of Warcraft è un marchio di Blizzard Entertainment, Inc.",
                     "Azeroth Capital is an independent project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, Inc."
                 ))
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
             // The Mac app draws its icons with the system's symbols: only the
             // typeface needs a licence line.

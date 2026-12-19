@@ -33,14 +33,14 @@ struct PortfolioView: View {
                     }
                     if !p.staleSections.isEmpty {
                         Label(L("Dati non recenti: ", "Out-of-date data: ") + p.staleSections.joined(separator: ", "), systemImage: "clock.badge.exclamationmark")
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.acCaption).foregroundStyle(.orange)
                     }
                     Panel(title: L("Posizioni", "Positions")) {
                         let positions = positionOrder.isEmpty ? p.positions : p.positions.sorted(using: positionOrder)
                         Table(positions, sortOrder: $positionOrder) {
                             TableColumn(L("Oggetto", "Item"), value: \.name) { pos in Text(pos.name) }.width(min: 180, ideal: 240)
                             TableColumn(L("Quantità", "Qty"), value: \.quantity) { pos in Text(Fmt.int(pos.quantity)).numeric() }.width(70)
-                            TableColumn(L("Dove", "Where"), value: \.positionWhereSortKey) { pos in Text(pos.locations.map(Fmt.location).joined(separator: ", ")).foregroundStyle(.secondary) }
+                            TableColumn(L("Dove", "Where"), value: \.positionWhereSortKey) { pos in Text(pos.locations.map(Fmt.location).joined(separator: ", ")).foregroundStyle(Color.muted) }
                             TableColumn(L("Unitario", "Unit"), value: \.unitMarket) { pos in Text(coins: pos.unitMarket).numeric() }
                             TableColumn(L("Valore di mercato", "Market value"), value: \.marketValue) { pos in Text(coins: pos.marketValue).numeric() }
                             TableColumn(L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), value: \.liquidationValue) { pos in Text(coins: pos.liquidationValue).numeric() }
@@ -64,7 +64,7 @@ struct PortfolioView: View {
                                 Label(L("Alcune aste sono su \(Fmt.market(m)), di cui l'app non ha i prezzi: stato, coda e prezzo consigliato arrivano quando li scarichi.",
                                         "Some auctions are on \(Fmt.market(m)), whose prices the app does not have: state, queue and suggested price arrive once you download them."),
                                       systemImage: "info.circle")
-                                    .font(.callout)
+                                    .font(.acCallout)
                                 Spacer()
                                 Button(L("Passa a \(Fmt.market(m))", "Switch to \(Fmt.market(m))")) { Task { await model.switchMarket(to: m) } }
                             }
@@ -76,7 +76,7 @@ struct PortfolioView: View {
                                         ItemIcon(icon: a.icon, size: 20)
                                         VStack(alignment: .leading, spacing: 0) {
                                             Text(a.name).lineLimit(1)
-                                            Text(a.character).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                            Text(a.character).font(.acCaption2).foregroundStyle(Color.muted).lineLimit(1)
                                         }
                                     }
                                     .contentShape(Rectangle())
@@ -108,7 +108,7 @@ struct PortfolioView: View {
                                     .help(L("Probabilità di vendere prima della scadenza (modello di Poisson sul ritmo giornaliero).", "Chance of selling before expiry (Poisson model on the daily pace)."))
                             }.width(90)
                             TableColumn(L("Ripubblica a", "Repost at"), value: \.auctionRepostSortKey) { a in Text(coins: a.suggestedPrice).numeric() }
-                            TableColumn(L("Scade", "Expires"), value: \.auctionExpiresSortKey) { a in Text(a.hoursLeft.map { Fmt.number($0, digits: 0) + " h" } ?? "—").foregroundStyle(.secondary) }.width(60)
+                            TableColumn(L("Scade", "Expires"), value: \.auctionExpiresSortKey) { a in Text(a.hoursLeft.map { Fmt.number($0, digits: 0) + " h" } ?? "—").foregroundStyle(Color.muted) }.width(60)
                         }
                         .frame(minHeight: 160)
                     }
@@ -118,17 +118,17 @@ struct PortfolioView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
-                                    Text(c.name).font(.callout.weight(.medium))
+                                    Text(c.name).font(.acCallout.weight(.medium))
                                     if c.linked { Chip(text: "Battle.net", color: .blue) }
-                                    if c.knownRecipes > 0 { Chip(text: L("\(c.knownRecipes) ricette", "\(c.knownRecipes) recipes"), color: .secondary) }
+                                    if c.knownRecipes > 0 { Chip(text: L("\(c.knownRecipes) ricette", "\(c.knownRecipes) recipes"), color: .muted) }
                                 }
                                 Text(verbatim: "\(L("Livello", "Level")) \(c.level) · \(c.market.flatMap { MarketId(path: $0) }.map { Fmt.market($0) } ?? (c.market ?? "—")) · \(c.professions.joined(separator: ", "))")
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                                 if c.profileOnly {
                                     Text(L("Solo dal profilo Battle.net: entra in gioco con l'addon per oro, borse e aste.", "From the Battle.net profile only: log in with the addon for gold, bags and auctions."))
-                                        .font(.caption2).foregroundStyle(.orange)
+                                        .font(.acCaption2).foregroundStyle(.orange)
                                 } else {
-                                    Text("\(L("aggiornato", "updated")) \(Fmt.age(c.updatedAt))").font(.caption2).foregroundStyle(.secondary)
+                                    Text("\(L("aggiornato", "updated")) \(Fmt.age(c.updatedAt))").font(.acCaption2).foregroundStyle(Color.muted)
                                 }
                             }
                             Spacer()

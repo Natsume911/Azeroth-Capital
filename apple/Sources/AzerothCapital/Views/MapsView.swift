@@ -113,7 +113,7 @@ struct MapsView: View {
                 }
                 if (route?.points.isEmpty ?? true) && zone != nil {
                     Text(L("Nessun nodo in questa zona per ora: raccogli con l'addon attivo e si segnano da soli.", "No nodes in this zone yet: gather with the addon on and they are noted by themselves."))
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.acCallout).foregroundStyle(Color.muted)
                         .padding(10)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -130,22 +130,22 @@ struct MapsView: View {
         let place = zone ?? L("questa zona", "this zone")
         HStack(alignment: .center, spacing: 14) {
             Image(systemName: loadingMap ? "hourglass" : (hasGameRoot ? "exclamationmark.triangle.fill" : "map.fill"))
-                .font(.system(size: 26))
+                .font(.acSystem(size: 26))
                 .foregroundStyle(hasGameRoot && !loadingMap ? Color.caution : Color.gold)
             VStack(alignment: .leading, spacing: 4) {
                 if loadingMap {
-                    Text(Lf("Disegno la mappa di {place}…", "Drawing the map of {place}…", ["place": "\(place)"])).font(.headline)
+                    Text(Lf("Disegno la mappa di {place}…", "Drawing the map of {place}…", ["place": "\(place)"])).font(.acHeadline)
                     Text(L("La prima volta ci vuole qualche secondo: poi resta pronta.", "The first time takes a few seconds: then it stays ready."))
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.acCallout).foregroundStyle(Color.muted)
                 } else if !hasGameRoot {
-                    Text(Lf("Vedi la mappa vera di {place}", "See the real map of {place}", ["place": "\(place)"])).font(.headline)
+                    Text(Lf("Vedi la mappa vera di {place}", "See the real map of {place}", ["place": "\(place)"])).font(.acHeadline)
                     Text(L("Scegli una volta la cartella World of Warcraft: l'app ne legge le mappe sul tuo Mac, senza cambiare nulla.",
                            "Choose the World of Warcraft folder once: the app reads its maps on your Mac and changes nothing."))
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(Lf("La mappa di {place} non si può disegnare", "The map of {place} cannot be drawn", ["place": "\(place)"])).font(.headline)
+                    Text(Lf("La mappa di {place} non si può disegnare", "The map of {place} cannot be drawn", ["place": "\(place)"])).font(.acHeadline)
                     Text(verbatim: mapNote ?? L("Sincronizza dopo essere entrato in gioco con l'addon aggiornato.", "Sync after logging in with the updated addon."))
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
@@ -172,8 +172,8 @@ struct MapsView: View {
                           help: L("Il percorso collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
                                   "The loop joins the nodes by the shortest way as the crow flies: it knows nothing of mountains, water or enemies.")) {
                         Text(Lf("{n} nodi, in quest'ordine", "{n} nodes, in this order", ["n": "\(r.points.count)"]))
-                            .font(.title3.weight(.semibold))
-                        Text(verbatim: summary(r.points)).font(.callout).foregroundStyle(.secondary)
+                            .font(.acTitle3.weight(.semibold))
+                        Text(verbatim: summary(r.points)).font(.acCallout).foregroundStyle(Color.muted)
                         VStack(spacing: 2) {
                             ForEach(Array(r.points.enumerated()), id: \.offset) { i, p in
                                 Button { selected = selected == i ? nil : i } label: {
@@ -182,10 +182,10 @@ struct MapsView: View {
                                         Text(verbatim: p.name).foregroundStyle(.primary).lineLimit(1)
                                         // Where each node is: the names repeat, the places do not.
                                         Text(verbatim: String(format: "%.1f, %.1f", p.x, p.y))
-                                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                            .font(.acCaption.monospacedDigit()).foregroundStyle(Color.muted)
                                         Spacer()
                                         if i == 0 {
-                                            Text(L("partenza", "start")).font(.caption).foregroundStyle(Color.gold)
+                                            Text(L("partenza", "start")).font(.acCaption).foregroundStyle(Color.gold)
                                         }
                                     }
                                     .padding(.vertical, 4)
@@ -208,7 +208,7 @@ struct MapsView: View {
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         HStack(spacing: 4) {
-                            Text(L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route.")).font(.callout).foregroundStyle(.secondary)
+                            Text(L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route.")).font(.acCallout).foregroundStyle(Color.muted)
                             HelpTip(L("Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il percorso è già disegnato.",
                                       "Then in game type /reload and /ac route. With TomTom you see every node and the arrow takes you to the first; without TomTom the map's pin appears, and /ac route next moves to the next node. The loop is already drawn on the world map."))
                         }
@@ -440,7 +440,7 @@ struct MapCanvas: View {
                             .overlay(alignment: .top) {
                                 if i == 0 {
                                     Text(L("Partenza", "Start"))
-                                        .font(.caption2.weight(.bold))
+                                        .font(.acCaption2.weight(.bold))
                                         .padding(.horizontal, 5).padding(.vertical, 1)
                                         .background(Color.gold, in: Capsule())
                                         .foregroundStyle(.black)

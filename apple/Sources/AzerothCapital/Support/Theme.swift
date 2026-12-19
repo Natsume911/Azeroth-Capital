@@ -19,6 +19,38 @@ enum Theme {
     }
 }
 
+/// The text's size (Settings › General, `textSize`): Normal keeps macOS's
+/// own text styles exactly; Large draws every text an eighth bigger. macOS
+/// has no Dynamic Type, so the app's text styles go through these (the
+/// window is rebuilt when the choice changes).
+enum TextScale {
+    static let key = "textSize"
+    static var large: Bool { UserDefaults.standard.string(forKey: key) == "large" }
+    static var factor: CGFloat { large ? 1.125 : 1 }
+}
+
+extension Font {
+    // macOS's text styles in points (Human Interface Guidelines): body 13,
+    // callout 12, subheadline 11, caption and caption 2 10, headline 13
+    // bold, title 3 15, title 2 17, title 22.
+    private static func scaled(_ style: Font, _ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        TextScale.large ? .system(size: size * TextScale.factor, weight: weight) : style
+    }
+    static var acBody: Font { scaled(.body, 13) }
+    static var acCallout: Font { scaled(.callout, 12) }
+    static var acSubheadline: Font { scaled(.subheadline, 11) }
+    static var acCaption: Font { scaled(.caption, 10) }
+    static var acCaption2: Font { scaled(.caption2, 10) }
+    static var acHeadline: Font { scaled(.headline, 13, .bold) }
+    static var acTitle3: Font { scaled(.title3, 15) }
+    static var acTitle2: Font { scaled(.title2, 17) }
+    static var acTitle: Font { scaled(.title, 22) }
+    /// A size in points, scaled with the text.
+    static func acSystem(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .system(size: size * TextScale.factor, weight: weight, design: design)
+    }
+}
+
 extension NSColor {
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(
@@ -46,7 +78,18 @@ extension Color {
     // Meaning: profit and loss are never used for anything else.
     static let profit = emerald
     static let loss = adaptive(light: NSColor(hex: 0xB4232A), dark: NSColor(hex: 0xF2685F))
-    static let caution = adaptive(light: NSColor(hex: 0xB26A00), dark: NSColor(hex: 0xF0A64A))
+    /// (Light: darker than the desktop's first orange, for 4.5:1 as text.)
+    static let caution = adaptive(light: NSColor(hex: 0x955900), dark: NSColor(hex: 0xF0A64A))
+
+    // Text
+    /// Secondary text: the label colour at the opacity that keeps 4.5:1
+    /// (WCAG AA) on every surface below, in both appearances (5.4:1 at
+    /// worst in light, 6.5:1 in dark). macOS's own secondary label is
+    /// lighter (about 4:1 on white).
+    static let muted = adaptive(light: NSColor(hex: 0x1D1B17, alpha: 0.68), dark: NSColor(hex: 0xECE6D8, alpha: 0.66))
+    /// The faintest text (hints, empty values): still 4.5:1 at least (4.8:1
+    /// in light, 4.8:1 in dark).
+    static let faint = adaptive(light: NSColor(hex: 0x1D1B17, alpha: 0.64), dark: NSColor(hex: 0xECE6D8, alpha: 0.54))
 
     // Surfaces
     /// Page background: warm paper in light, obsidian in dark.

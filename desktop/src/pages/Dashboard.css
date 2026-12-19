@@ -16,14 +16,14 @@
   font-weight: 600;
 }
 .dx-callout {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .dx-caption2 {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--secondary);
 }
 .dx-faint {
-  color: var(--tertiary);
+  color: var(--faint-text);
 }
 .dx-1line {
   overflow: hidden;
@@ -171,7 +171,7 @@ button.dx-line:hover:not(:disabled) {
   min-width: 160px;
 }
 .dx-event-head .set-disclosure.inline {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .dx-event-items {
   display: grid;
@@ -204,7 +204,7 @@ button.dx-event-item:hover {
   flex-wrap: wrap;
 }
 .dx-wealth-head .big {
-  font-size: 22px;
+  font-size: 1.375rem;
   font-weight: 600;
   color: var(--gold);
   font-variant-numeric: tabular-nums;
@@ -227,7 +227,7 @@ button.dx-event-item:hover {
   text-align: right;
 }
 .dx-trend-index .value {
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.15;
@@ -239,7 +239,7 @@ button.dx-event-item:hover {
 }
 .dx-movers h4 {
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--secondary);
 }
@@ -248,7 +248,7 @@ button.dx-mover {
   gap: 8px;
   width: calc(100% + 8px);
   font: inherit;
-  font-size: 12px;
+  font-size: 0.75rem;
   border: 0;
   background: none;
   color: inherit;
@@ -266,7 +266,7 @@ button.dx-mover:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--secondary);
 }
 .dx-health span {
@@ -288,7 +288,7 @@ button.dx-mover:hover {
 /* ---------------------------------------------------------------- today */
 
 .dx-big {
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -364,7 +364,7 @@ button.dx-mover:hover {
   min-width: 0;
 }
 .dx-headline {
-  font-size: 24px;
+  font-size: 1.5rem;
   font-weight: 600;
   line-height: 1.2;
   color: var(--gold);
@@ -374,7 +374,7 @@ button.dx-mover:hover {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--caution);
 }
 .dx-concentration > svg {
@@ -397,7 +397,7 @@ button.dx-mover:hover {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   letter-spacing: 1.1px;
   text-transform: uppercase;
@@ -406,7 +406,7 @@ button.dx-mover:hover {
   border-bottom: 1px solid var(--hairline);
 }
 .dx-plan-total {
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   letter-spacing: normal;
   text-transform: none;
   /* The total's right edge on the medians' (the bar and its gap after it). */
@@ -426,7 +426,7 @@ button.dx-line.dx-plan-line {
   gap: 8px;
   margin: 0 -8px;
   padding: 5px 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .dx-rows {
   gap: 0;
@@ -467,7 +467,7 @@ button.dx-line.inert:hover {
   border: 0;
   background: none;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--secondary);
   padding: 5px 8px;
   margin: 0 -8px;
@@ -495,7 +495,7 @@ button.dx-line.inert:hover {
   color: var(--secondary);
 }
 .dx-reset-today {
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 .dx-plan-empty {
   display: flex;
@@ -506,7 +506,7 @@ button.dx-line.inert:hover {
 .dx-plan-left .set-disclosure {
   width: auto;
   padding: 2px 0;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 .dx-plan-left-list {
   display: flex;
@@ -528,7 +528,7 @@ button.dx-line.inert:hover {
   min-width: 0;
 }
 .dx-goal-head {
-  font-size: 24px;
+  font-size: 1.5rem;
   font-weight: 600;
   line-height: 1.2;
   color: var(--text);
@@ -590,7 +590,7 @@ button.dx-line.inert:hover {
   font-weight: 500;
   letter-spacing: normal;
   text-transform: none;
-  color: var(--tertiary);
+  color: var(--faint-text);
 }
 
 /* The next move: one action on the left, the time choice on the right. */
@@ -613,7 +613,7 @@ button.dx-line.inert:hover {
   flex-wrap: wrap;
 }
 .dx-move-what {
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 600;
   line-height: 1.25;
   color: var(--text);
@@ -656,12 +656,12 @@ button.dx-move-what:hover {
   color: var(--secondary);
 }
 .dx-plan-figure-label {
-  color: var(--tertiary);
+  color: var(--faint-text);
 }
 /* How the last advice of the line's item went, under its figures. */
 .dx-plan-last {
   padding: 0 0 4px 22px;
-  color: var(--tertiary);
+  color: var(--faint-text);
 }
 
 /* The next move's two buttons (skip for today, never this item) and the

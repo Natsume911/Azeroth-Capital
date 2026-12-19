@@ -39,6 +39,9 @@ python3 -I scripts/gen-hotfixes.py --check
 echo "==> Contract: the translation keys = the code's, the catalogues' placeholders = the keys'"
 python3 -I scripts/i18n.py --check
 
+echo "==> Accessibility: the apps' text colours meet WCAG AA (4.5:1) on both themes"
+python3 -I scripts/check-contrast.py >/dev/null
+
 echo "==> Contract: addon output = golden file read by the engine tests"
 diff -u fixtures/addon_harness_output.lua addon/tests/out/AzerothCapital.lua
 diff -u fixtures/vendor_harness_output.lua addon/tests/out/Vendor.lua

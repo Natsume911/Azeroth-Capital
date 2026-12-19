@@ -83,7 +83,7 @@ export function SettingsPage() {
       body = <AboutTab app={app} />;
       break;
     default:
-      body = <GeneralTab app={app} s={settings} appearance={nav.appearance} />;
+      body = <GeneralTab app={app} s={settings} appearance={nav.appearance} textSize={nav.textSize} />;
   }
 
   return (
@@ -175,7 +175,7 @@ function StatusStrip(p: { app: AppState; dashboard: Dashboard | undefined; diagn
 
 // ----------------------------------------------------------------- general
 
-function GeneralTab(p: { app: AppState; s: AppSettings; appearance: string }) {
+function GeneralTab(p: { app: AppState; s: AppSettings; appearance: string; textSize: string }) {
   const { app, s } = p;
   return (
     <>
@@ -217,6 +217,16 @@ function GeneralTab(p: { app: AppState; s: AppSettings; appearance: string }) {
               { value: "system", label: L("Sistema", "System") },
             ]}
             onChange={(appearance) => store.setNav({ appearance })}
+          />
+        </SettingRow>
+        <SettingRow label={L("Dimensione del testo", "Text size")} helper={L("Grande ingrandisce tutto il testo dell'app di un ottavo.", "Large makes all the app's text an eighth bigger.")}>
+          <Segmented
+            value={p.textSize}
+            options={[
+              { value: "normal", label: L("Normale", "Normal") },
+              { value: "large", label: L("Grande", "Large") },
+            ]}
+            onChange={(textSize) => store.setNav({ textSize })}
           />
         </SettingRow>
         <SettingRow

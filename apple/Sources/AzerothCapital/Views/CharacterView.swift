@@ -75,10 +75,10 @@ struct CharacterView: View {
             if !read {
                 // One empty state for the whole sheet, with the action that fills it.
                 HStack(spacing: 12) {
-                    Image(systemName: "info.circle").font(.title3).foregroundStyle(Color.gold)
+                    Image(systemName: "info.circle").font(.acTitle3).foregroundStyle(Color.gold)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(L("Questo personaggio non è ancora stato letto", "This character has not been read yet")).font(.callout.weight(.medium))
-                        Text(L("Entra in gioco con questo personaggio e fai /reload.", "Log in with this character and /reload.")).font(.caption).foregroundStyle(.secondary)
+                        Text(L("Questo personaggio non è ancora stato letto", "This character has not been read yet")).font(.acCallout.weight(.medium))
+                        Text(L("Entra in gioco con questo personaggio e fai /reload.", "Log in with this character and /reload.")).font(.acCaption).foregroundStyle(Color.muted)
                     }
                     Spacer()
                     Button(L("Importa dal gioco", "Import from the game")) { Task { await model.importFromGame() } }
@@ -89,7 +89,7 @@ struct CharacterView: View {
             } else if !s.wornStatsKnown {
                 Label(L("Mancano le statistiche dei pezzi: intanto il confronto è per livello oggetto.", "The pieces' stats are missing: meanwhile pieces are compared by item level."),
                       systemImage: "info.circle")
-                    .font(.callout).foregroundStyle(Color.caution).lineLimit(1)
+                    .font(.acCallout).foregroundStyle(Color.caution).lineLimit(1)
                     .help(L("Mancano le statistiche dei pezzi: le legge l'addon aggiornato. Entra in gioco e fai /reload (chiudi e riapri il gioco se l'avviso in alto lo chiede). Intanto il confronto è per livello oggetto.",
                             "The pieces' stats are missing: the updated addon reads them. Log in and /reload (restart the game if the banner above asks). Meanwhile pieces are compared by item level."))
             }
@@ -183,22 +183,22 @@ struct CharacterView: View {
                 ForEach(Array(s.marketBest.enumerated()), id: \.offset) { _, u in
                     Button { model.openItem(u.itemId, name: u.name) } label: {
                         HStack(spacing: 10) {
-                            Text(Fmt.slot(u.slot)).font(.caption).foregroundStyle(.secondary).frame(width: 84, alignment: .leading)
+                            Text(Fmt.slot(u.slot)).font(.acCaption).foregroundStyle(Color.muted).frame(width: 84, alignment: .leading)
                             ItemIcon(icon: u.icon, quality: u.quality, size: 26, fallback: Fmt.slotSymbol(u.slot))
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(u.name).foregroundStyle(u.quality.map { Color.quality($0) } ?? Color.primary).lineLimit(1)
                                 Text(Fmt.statLine(u.stats, weights: s.weights, max: 4) + (u.statsSource == "estimate" ? L(" · stima", " · estimate") : ""))
-                                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                    .font(.acCaption2).foregroundStyle(Color.muted).lineLimit(1)
                             }
                             Spacer(minLength: 8)
                             if let g = u.scoreGain {
                                 Text(g > 0.5 ? "\(Fmt.points(g)) " + L("punti", "pts") : L("hai già di meglio", "you have better"))
-                                    .font(.caption.monospacedDigit().weight(.semibold))
-                                    .foregroundStyle(g > 0.5 ? Color.profit : Color.secondary)
+                                    .font(.acCaption.monospacedDigit().weight(.semibold))
+                                    .foregroundStyle(g > 0.5 ? Color.profit : Color.muted)
                             }
                             VStack(alignment: .trailing, spacing: 1) {
                                 Text(coins: u.price)
-                                if !u.withinBudget { Text(L("oltre il budget", "over budget")).font(.caption2).foregroundStyle(Color.caution) }
+                                if !u.withinBudget { Text(L("oltre il budget", "over budget")).font(.acCaption2).foregroundStyle(Color.caution) }
                             }
                             .frame(minWidth: 86, alignment: .trailing)
                         }
@@ -217,7 +217,7 @@ struct CharacterView: View {
     private func gearPanel(_ s: CharacterSheetInfo) -> some View {
         Panel(title: L("Equipaggiamento", "Gear")) {
             if s.slots.isEmpty {
-                Text(L("Nessun pezzo registrato.", "No piece recorded.")).font(.callout).foregroundStyle(.secondary)
+                Text(L("Nessun pezzo registrato.", "No piece recorded.")).font(.acCallout).foregroundStyle(Color.muted)
             }
             VStack(spacing: 2) {
                 ForEach(s.slots, id: \.slot) { slot in
@@ -237,9 +237,9 @@ struct CharacterView: View {
                                     if let l = slot.itemLevel { Text("· ilvl \(l)") }
                                     if slot.enchantable && !slot.enchanted { Text("· " + L("senza incantamento", "no enchant")).foregroundStyle(Color.caution) }
                                 }
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                                 if !slot.stats.isEmpty {
-                                    Text(Fmt.statLine(slot.stats, weights: s.weights, max: 4)).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                                    Text(Fmt.statLine(slot.stats, weights: s.weights, max: 4)).font(.acCaption2).foregroundStyle(Color.faint).lineLimit(1)
                                 }
                             }
                             Spacer(minLength: 8)
@@ -252,7 +252,7 @@ struct CharacterView: View {
                                 Chip(text: Lf("{n} in vendita", "{n} on sale", ["n": "\(options.count)"]), color: .green)
                                     .help(L("Pezzi di livello oggetto più alto in vendita entro il budget. Clic per vederli.", "Pieces of a higher item level on sale within the budget. Click to see them."))
                             }
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").font(.acCaption).foregroundStyle(Color.faint)
                         }
                         .padding(.vertical, 5)
                         .padding(.horizontal, 6)
@@ -285,7 +285,7 @@ struct CharacterView: View {
                 Text(model.characterSlot == nil
                      ? L("Nessun pezzo migliore in vendita per la tua classe e il tuo livello.", "No better piece on sale for your class and level.")
                      : L("Nessun pezzo migliore in vendita per questo slot.", "No better piece on sale for this slot."))
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.acCallout).foregroundStyle(Color.muted)
             }
             VStack(spacing: 2) {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, u in upgradeRow(u, s, showSlot: model.characterSlot == nil) }
@@ -304,7 +304,7 @@ struct CharacterView: View {
                     }
                     Text([showSlot ? Fmt.slot(u.slot) : nil, u.kind.map(Fmt.category), u.requiredLevel.map { Lf("liv. {required_level}", "lvl {required_level}", ["required_level": "\($0)"]) }, "ilvl \(u.itemLevel)"]
                             .compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                     if !u.deltas.isEmpty {
                         HStack(spacing: 8) {
                             ForEach(Array(u.deltas.enumerated()), id: \.offset) { _, d in
@@ -312,25 +312,25 @@ struct CharacterView: View {
                             }
                             if u.statsSource == "estimate" { Text(L("stima", "estimate")).foregroundStyle(Color.caution) }
                         }
-                        .font(.caption2)
+                        .font(.acCaption2)
                     } else if u.scoreGain == nil {
                         Text(L("statistiche non ancora lette: confronto per livello oggetto", "stats not read yet: compared by item level"))
-                            .font(.caption2).foregroundStyle(.tertiary)
+                            .font(.acCaption2).foregroundStyle(Color.faint)
                     }
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 1) {
                     if let g = u.scoreGain {
-                        Text("\(Fmt.points(g)) " + L("punti", "pts")).font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(Color.profit)
+                        Text("\(Fmt.points(g)) " + L("punti", "pts")).font(.acCallout.monospacedDigit().weight(.semibold)).foregroundStyle(Color.profit)
                     } else {
-                        Text("ilvl +\(u.gain)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        Text("ilvl +\(u.gain)").font(.acCallout.monospacedDigit()).foregroundStyle(Color.muted)
                     }
                 }
                 .frame(minWidth: 70, alignment: .trailing)
                 VStack(alignment: .trailing, spacing: 1) {
                     Text(coins: u.price)
                     if !u.withinBudget {
-                        Text(L("oltre il budget", "over budget")).font(.caption2).foregroundStyle(Color.caution)
+                        Text(L("oltre il budget", "over budget")).font(.acCaption2).foregroundStyle(Color.caution)
                     }
                 }
                 .frame(minWidth: 86, alignment: .trailing)
@@ -348,18 +348,18 @@ struct CharacterView: View {
         HStack(alignment: .top, spacing: 12) {
             ItemIcon(icon: slot.icon, quality: slot.quality, size: 44, fallback: Fmt.slotSymbol(slot.slot))
             VStack(alignment: .leading, spacing: 3) {
-                Text(slot.name ?? "—").font(.headline).foregroundStyle(slot.quality.map { Color.quality($0) } ?? Color.primary)
+                Text(slot.name ?? "—").font(.acHeadline).foregroundStyle(slot.quality.map { Color.quality($0) } ?? Color.primary)
                 Text([L("Indossato", "Worn"), slot.itemLevel.map { "ilvl \($0)" }, slot.enchantable ? (slot.enchanted ? L("incantato", "enchanted") : L("senza incantamento", "no enchant")) : nil,
                       slot.score.map { Lf("{score} punti", "{score} points", ["score": "\(Fmt.points($0).replacingOccurrences(of: "+", with: ""))"]) }]
                         .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
                 if !slot.stats.isEmpty {
-                    Text(Fmt.statLine(slot.stats, weights: s.weights, max: 8)).font(.caption)
+                    Text(Fmt.statLine(slot.stats, weights: s.weights, max: 8)).font(.acCaption)
                 }
                 if let v = slot.value {
                     HStack(spacing: 4) {
-                        Text(L("Ricomprarlo costa", "Buying it again costs")).font(.caption).foregroundStyle(.secondary)
-                        Text(coins: v).font(.caption)
+                        Text(L("Ricomprarlo costa", "Buying it again costs")).font(.acCaption).foregroundStyle(Color.muted)
+                        Text(coins: v).font(.acCaption)
                     }
                 }
             }
@@ -375,14 +375,14 @@ struct CharacterView: View {
     private func talentsPanel(_ s: CharacterSheetInfo) -> some View {
         Panel(title: L("Talenti", "Talents"), trailing: s.unspentTalents.map { n in
             AnyView(Text(n > 0 ? Lf("{n} punti liberi", "{n} unspent points", ["n": "\(n)"]) : L("tutti spesi", "all spent"))
-                        .foregroundStyle(n > 0 ? Color.caution : Color.secondary))
+                        .foregroundStyle(n > 0 ? Color.caution : Color.muted))
         }) {
             ForEach(s.talents, id: \.name) { tree in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(tree.name).font(.callout.weight(.semibold))
+                        Text(tree.name).font(.acCallout.weight(.semibold))
                         Spacer()
-                        Text(Lf("{score} punti", "{score} points", ["score": "\(tree.points)"])).monospacedDigit().foregroundStyle(tree.name == s.spec ? Color.gold : .secondary)
+                        Text(Lf("{score} punti", "{score} points", ["score": "\(tree.points)"])).monospacedDigit().foregroundStyle(tree.name == s.spec ? Color.gold : .muted)
                     }
                     FlowChips(items: tree.talents.map { "\($0.name) \($0.rank)/\($0.maxRank)" })
                 }
@@ -397,8 +397,8 @@ struct CharacterView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], alignment: .leading, spacing: 8) {
                 ForEach(s.stats.sorted(by: { Fmt.statOrder($0.key) < Fmt.statOrder($1.key) }), id: \.key) { stat in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(Fmt.stat(stat.key)).font(.caption).foregroundStyle(.secondary)
-                        Text(Fmt.statValue(stat.key, stat.value)).font(.callout.monospacedDigit())
+                        Text(Fmt.stat(stat.key)).font(.acCaption).foregroundStyle(Color.muted)
+                        Text(Fmt.statValue(stat.key, stat.value)).font(.acCallout.monospacedDigit())
                     }
                 }
             }
@@ -414,7 +414,7 @@ struct FlowChips: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, text in
                 Text(text)
-                    .font(.caption)
+                    .font(.acCaption)
                     .lineLimit(1)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)

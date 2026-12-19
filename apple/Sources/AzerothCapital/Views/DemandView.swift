@@ -97,22 +97,22 @@ struct DemandView: View {
                 legend(L("oggi", "today"), .gold)
                 legend(L("tra \(Int(f.horizonDays)) giorni", "in \(Int(f.horizonDays)) days"), .blue)
             }
-            .font(.caption)
+            .font(.acCaption)
             let top = max(f.brackets.map { max($0.share, $0.projectedShare, $0.shareBefore ?? 0) }.max() ?? 0, 0.01)
             // Fixed columns: band, bars, share and change side by side.
             ForEach(f.brackets, id: \.label) { b in
                 HStack(alignment: .center, spacing: 10) {
-                    Text(b.label).font(.callout.monospacedDigit()).frame(width: 60, alignment: .trailing)
+                    Text(b.label).font(.acCallout.monospacedDigit()).frame(width: 60, alignment: .trailing)
                     VStack(alignment: .leading, spacing: 2) {
                         if let before = b.shareBefore { bar(before / top, .secondary.opacity(0.5)) }
                         bar(b.share / top, .gold)
                         bar(b.projectedShare / top, .blue)
                     }
                     .frame(maxWidth: 320)
-                    Text(Fmt.percent(b.share * 100, signed: false, digits: 0)).font(.caption.monospacedDigit()).frame(width: 48, alignment: .trailing)
+                    Text(Fmt.percent(b.share * 100, signed: false, digits: 0)).font(.acCaption.monospacedDigit()).frame(width: 48, alignment: .trailing)
                     let change = b.share > 0 ? (b.projectedShare / b.share * f.totalFactor - 1) * 100 : 0
-                    Text(Fmt.percent(change, digits: 0)).font(.caption.monospacedDigit()).frame(width: 52, alignment: .trailing)
-                        .foregroundStyle(abs(change) < 3 ? Color.secondary : (change > 0 ? Color.profit : Color.loss))
+                    Text(Fmt.percent(change, digits: 0)).font(.acCaption.monospacedDigit()).frame(width: 52, alignment: .trailing)
+                        .foregroundStyle(abs(change) < 3 ? Color.muted : (change > 0 ? Color.profit : Color.loss))
                     Spacer(minLength: 0)
                 }
             }
@@ -130,7 +130,7 @@ struct DemandView: View {
     private func legend(_ text: String, _ color: Color) -> some View {
         HStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 14, height: 6)
-            Text(text).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(Color.muted)
         }
     }
 
@@ -143,9 +143,9 @@ struct DemandView: View {
                     Spacer()
                     Text(Fmt.number(d.medianSeries.last?.level ?? 0))
                 }
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .font(.acCaption.monospacedDigit()).foregroundStyle(Color.muted)
             } else {
-                Text(L("Serve più storico.", "More history is needed.")).font(.callout).foregroundStyle(.secondary)
+                Text(L("Serve più storico.", "More history is needed.")).font(.acCallout).foregroundStyle(Color.muted)
             }
         }
     }
@@ -162,12 +162,12 @@ struct DemandView: View {
                     Text(Fmt.percent(a.share * 100, signed: false, digits: 0)).monospacedDigit()
                     if let before = a.shareBefore {
                         let delta = (a.share - before) * 100
-                        Text(Fmt.points(delta)).font(.caption.monospacedDigit())
-                            .foregroundStyle(abs(delta) < 0.5 ? Color.secondary : (delta > 0 ? Color.profit : Color.loss))
+                        Text(Fmt.points(delta)).font(.acCaption.monospacedDigit())
+                            .foregroundStyle(abs(delta) < 0.5 ? Color.muted : (delta > 0 ? Color.profit : Color.loss))
                             .frame(width: 40, alignment: .trailing)
                     }
                 }
-                .font(.callout)
+                .font(.acCallout)
             }
         }
     }
@@ -188,7 +188,7 @@ struct DemandView: View {
                     TableColumn(L("Oro al giorno", "Gold a day"), value: \.dailyFlow) { r in Text(coins: r.dailyFlow).numeric() }
                     TableColumn(L("Domanda attesa", "Expected demand"), value: \.outlook) { r in
                         Text(Fmt.percent(r.outlook * 100, digits: 0)).monospacedDigit()
-                            .foregroundStyle(abs(r.outlook) < 0.03 ? Color.secondary : (r.outlook > 0 ? Color.profit : Color.loss))
+                            .foregroundStyle(abs(r.outlook) < 0.03 ? Color.muted : (r.outlook > 0 ? Color.profit : Color.loss))
                     }
                     .width(110)
                 }

@@ -110,6 +110,7 @@ const SETTINGS_TABS: Record<SettingsTab, { name: [string, string]; words: string
 const SETTINGS: { tab: SettingsTab; name: [string, string]; words: string }[] = [
   { tab: "generale", name: ["Lingua", "Language"], words: "italiano english inglese language lingua" },
   { tab: "generale", name: ["Aspetto", "Appearance"], words: "tema theme scuro dark chiaro light" },
+  { tab: "generale", name: ["Dimensione del testo", "Text size"], words: "testo grande large font carattere accessibilità accessibility" },
   { tab: "generale", name: ["Regione e casa d'aste", "Region and auction house"], words: "regione region reame realm tipo di reame ruleset casa d'aste auction house fazione faction europa europe america" },
   { tab: "generale", name: ["Modalità demo", "Demo mode"], words: "demo prova fittizio fictional" },
   { tab: "gioco", name: ["Cartella del gioco", "Game folder"], words: "cartella folder gioco game wow world of warcraft forever percorso path installazione" },

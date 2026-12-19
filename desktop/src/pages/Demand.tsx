@@ -185,7 +185,7 @@ function MedianPanel(p: { series: LevelPoint[] }) {
           </div>
         </div>
       ) : (
-        <div class="muted" style={{ fontSize: "13px" }}>
+        <div class="muted" style={{ fontSize: "0.8125rem" }}>
           {L("Serve più storico.", "More history is needed.")}
         </div>
       )}
@@ -250,7 +250,7 @@ function ItemsPanel(p: { title: string; note: string; rows: DemandItemInfo[] }) 
   return (
     <Panel title={p.title} help={p.note}>
       {p.rows.length === 0 ? (
-        <div class="muted" style={{ fontSize: "13px" }}>
+        <div class="muted" style={{ fontSize: "0.8125rem" }}>
           {L("Niente da mostrare con i dati attuali.", "Nothing to show with the current data.")}
         </div>
       ) : (

@@ -45,9 +45,9 @@ struct GoalPlanBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(plan.headline).font(.title3.weight(.semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(plan.headline).font(.acTitle3.weight(.semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             if !plan.sentence.isEmpty {
-                Text(plan.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(plan.sentence).font(.acCallout).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(plan.phases.enumerated()), id: \.offset) { i, ph in
                 phase(ph, n: i + 1)
@@ -55,7 +55,7 @@ struct GoalPlanBody: View {
             if !plan.notes.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(plan.notes.enumerated()), id: \.offset) { _, note in
-                        Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(note).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -66,12 +66,12 @@ struct GoalPlanBody: View {
     /// done now, the earning phase's chance, and its detail.
     private func phase(_ ph: GoalPhaseInfo, n: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("\(n).").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(minWidth: 18, alignment: .trailing)
+            Text("\(n).").font(.acCaption.monospacedDigit()).foregroundStyle(Color.muted).frame(minWidth: 18, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(ph.title).font(.callout.weight(.medium)).textSelection(.enabled)
+                    Text(ph.title).font(.acCallout.weight(.medium)).textSelection(.enabled)
                     if ph.gold > 0 && ph.kind != "earn" && ph.kind != "sell" {
-                        MoneyText(copper: ph.gold).font(.callout)
+                        MoneyText(copper: ph.gold).font(.acCallout)
                     }
                     if ph.now {
                         Chip(text: L("si fa ora", "doable now"), color: .profit)
@@ -81,7 +81,7 @@ struct GoalPlanBody: View {
                     }
                 }
                 if !ph.detail.isEmpty {
-                    Text(ph.detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Text(ph.detail).font(.acCaption).foregroundStyle(Color.muted).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

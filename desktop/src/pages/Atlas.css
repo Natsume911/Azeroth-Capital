@@ -12,13 +12,13 @@
 }
 .atlas-title {
   margin: 0;
-  font-size: 24px;
+  font-size: 1.5rem;
   font-weight: 600;
   line-height: 1.2;
   color: var(--gold);
 }
 .atlas-title.small {
-  font-size: 20px;
+  font-size: 1.25rem;
 }
 .atlas-story {
   max-width: 900px;
@@ -130,13 +130,13 @@ button.atlas-card.still {
   flex: 1;
   min-width: 0;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 0.875rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .atlas-card-story {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--secondary);
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -148,7 +148,7 @@ button.atlas-card.still {
 }
 .atlas-level {
   flex: none;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   padding: 1px 7px;
@@ -158,12 +158,12 @@ button.atlas-card.still {
   white-space: nowrap;
 }
 .atlas-level.big {
-  font-size: 13px;
+  font-size: 0.8125rem;
   padding: 4px 10px;
 }
 .atlas-raid {
   flex: none;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
@@ -175,7 +175,7 @@ button.atlas-card.still {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--secondary);
 }
 .atlas-count {
@@ -215,7 +215,7 @@ button.atlas-card.still {
   padding: 12px;
 }
 .atlas-instance-name {
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
 }
 
@@ -248,13 +248,13 @@ button.atlas-card.still {
 }
 .atlas-detail-head h1 {
   margin: 0;
-  font-size: 30px;
+  font-size: 1.875rem;
   font-weight: 600;
   line-height: 1.15;
   color: var(--gold-bright);
 }
 .atlas-parent {
-  font-size: 17px;
+  font-size: 1.0625rem;
   color: var(--secondary);
 }
 .atlas-detail-top {
@@ -274,7 +274,7 @@ button.atlas-card.still {
   min-width: 0;
 }
 .atlas-story-body {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 .atlas-pinned {

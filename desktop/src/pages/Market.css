@@ -118,7 +118,7 @@
   gap: 12px;
 }
 .mv-title {
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
   line-height: 1.25;
   min-width: 0;
@@ -144,12 +144,12 @@
   background: color-mix(in srgb, var(--caution) 9%, transparent);
 }
 .mv-big {
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 600;
   line-height: 26px;
 }
 .mv-callout {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .mv-stats {
@@ -169,14 +169,14 @@
   min-width: 0;
 }
 .mv-stat-label {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mv-stat-value {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   text-align: left;
 }
 
@@ -204,7 +204,7 @@
 /* The forecast in one line. */
 .mv-forecast {
   gap: 6px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 /* "More statistics", folded. */
 .mv-more {
@@ -219,7 +219,7 @@
 
 /* Liquidity at the player's price: the sentence, the quantity, the sources. */
 .mv-liq-main {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
   transition: opacity 0.15s;
 }
@@ -243,7 +243,7 @@
 }
 .mv-region,
 .mv-expected {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .mv-region {
   padding-top: 8px;

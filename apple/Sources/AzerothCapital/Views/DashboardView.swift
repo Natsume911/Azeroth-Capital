@@ -74,15 +74,15 @@ struct DashboardView: View {
                         // One line per event; what it moves behind Details.
                         HStack(alignment: .firstTextBaseline) {
                             Image(systemName: Self.eventIcon(e.kind)).foregroundStyle(Color.gold)
-                            Text(e.title).font(.callout.weight(.semibold)).lineLimit(1)
+                            Text(e.title).font(.acCallout.weight(.semibold)).lineLimit(1)
                             if !e.announced {
                                 Chip(text: L("non annunciato", "not announced"), color: .caution)
                                     .help(L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + ".")
                             }
                             Spacer()
-                            Text(Self.countdown(e.startsAt)).font(.callout.monospacedDigit()).foregroundStyle(Color.gold)
+                            Text(Self.countdown(e.startsAt)).font(.acCallout.monospacedDigit()).foregroundStyle(Color.gold)
                             Text(Date(timeIntervalSince1970: TimeInterval(e.startsAt)).formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.acCaption).foregroundStyle(Color.muted)
                             Disclosure(L("Dettagli", "Details"), isOpen: eventOpen(e.id), link: true)
                         }
                         if openEvents.contains(e.id) { eventDetail(e) }
@@ -107,22 +107,22 @@ struct DashboardView: View {
     /// What the event is, what it moved, and the items it moves now.
     private func eventDetail(_ e: GameEventInfo) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(e.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(e.detail).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             if let end = e.endsAt {
                 Text(L("Fino al ", "Until ") + Date(timeIntervalSince1970: TimeInterval(end)).formatted(date: .abbreviated, time: .omitted) + ".")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             }
             // A date Blizzard did not announce is said to be one.
             if !e.announced {
                 Text(L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + ".")
-                    .font(.caption2).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
+                    .font(.acCaption2).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
             }
             if let m = Self.measured(e) {
-                Text(m).font(.caption.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                Text(m).font(.acCaption.weight(.medium)).fixedSize(horizontal: false, vertical: true)
             }
             // Day by day, by kind of item, and what the last one did.
             ForEach(e.study, id: \.self) { line in
-                Text(line).font(.caption).fixedSize(horizontal: false, vertical: true)
+                Text(line).font(.acCaption).fixedSize(horizontal: false, vertical: true)
             }
             let onSale = e.items.filter { $0.itemId != nil }
             let missing = e.items.filter { $0.itemId == nil }.map(\.name)
@@ -134,7 +134,7 @@ struct DashboardView: View {
             // Items not on sale here: one line, not a wall of empty rows.
             if !missing.isEmpty {
                 Text(L("Non in vendita su questa casa d'aste: ", "Not on sale on this auction house: ") + missing.joined(separator: ", ") + ".")
-                    .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                    .font(.acCaption2).foregroundStyle(Color.faint).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(10)
@@ -146,19 +146,19 @@ struct DashboardView: View {
         Button { if let id = i.itemId { model.openItem(id, name: i.name) } } label: {
             HStack(spacing: 6) {
                 Image(systemName: i.expect == "up" ? "arrow.up.right" : "arrow.down.right")
-                    .foregroundStyle(i.expect == "up" ? Color.profit : Color.loss).font(.caption)
+                    .foregroundStyle(i.expect == "up" ? Color.profit : Color.loss).font(.acCaption)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(i.name).lineLimit(1)
-                    Text(i.why).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(i.why).font(.acCaption2).foregroundStyle(Color.muted).lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                if let v = i.marketValue { Text(coins: v).font(.caption) }
+                if let v = i.marketValue { Text(coins: v).font(.acCaption) }
                 if let c = i.changeRunUp {
-                    Text(Fmt.percent(c)).font(.caption2.monospacedDigit()).foregroundStyle(Color.signed(c))
+                    Text(Fmt.percent(c)).font(.acCaption2.monospacedDigit()).foregroundStyle(Color.signed(c))
                         .help(L("dall'inizio della corsa (2 settimane prima dell'evento)", "since the run-up began (2 weeks before the event)")
                               + (i.changeSinceStart.map { " · " + L("dall'inizio: ", "since it started: ") + Fmt.percent($0) } ?? ""))
                 } else if let c = i.change7d {
-                    Text(Fmt.percent(c)).font(.caption2.monospacedDigit()).foregroundStyle(Color.signed(c)).help(L("ultimi 7 giorni", "last 7 days"))
+                    Text(Fmt.percent(c)).font(.acCaption2.monospacedDigit()).foregroundStyle(Color.signed(c)).help(L("ultimi 7 giorni", "last 7 days"))
                 }
             }
             .contentShape(Rectangle())
@@ -261,10 +261,10 @@ struct DashboardView: View {
             let first = wealth.first?.copper ?? 0
             let last = wealth.last?.copper ?? 0
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(coins: last).font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
-                Text(signedCoins: last - first).font(.callout.monospacedDigit()).foregroundStyle(Color.signed(last - first))
+                Text(coins: last).font(.acTitle2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
+                Text(signedCoins: last - first).font(.acCallout.monospacedDigit()).foregroundStyle(Color.signed(last - first))
                 if first > 0 {
-                    Text(Fmt.percent(Double(last - first) / Double(first) * 100)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(Fmt.percent(Double(last - first) / Double(first) * 100)).font(.acCallout.monospacedDigit()).foregroundStyle(Color.muted)
                 }
             }
             Chart(wealth, id: \.at) { p in
@@ -280,7 +280,7 @@ struct DashboardView: View {
             .chartYAxis {
                 AxisMarks(position: .trailing) { v in
                     AxisGridLine().foregroundStyle(Color.hairline)
-                    AxisValueLabel { Text("\(Int(v.as(Double.self) ?? 0))g").font(.caption2) }
+                    AxisValueLabel { Text("\(Int(v.as(Double.self) ?? 0))g").font(.acCaption2) }
                 }
             }
             .chartXAxis {
@@ -337,16 +337,16 @@ struct DashboardView: View {
                 HStack(spacing: 18) {
                     Label("\(t.rising)", systemImage: "arrow.up.right").foregroundStyle(Color.profit)
                     Label("\(t.falling)", systemImage: "arrow.down.right").foregroundStyle(Color.loss)
-                    Label("\(t.stable)", systemImage: "arrow.right").foregroundStyle(.secondary)
+                    Label("\(t.stable)", systemImage: "arrow.right").foregroundStyle(Color.muted)
                     Spacer()
                     if let idx = t.indexChange24h {
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text(Fmt.percent(idx)).font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(idx))
-                            Text(L("indice ponderato", "weighted index")).font(.caption2).foregroundStyle(.secondary)
+                            Text(Fmt.percent(idx)).font(.acTitle3.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(idx))
+                            Text(L("indice ponderato", "weighted index")).font(.acCaption2).foregroundStyle(Color.muted)
                         }
                     }
                 }
-                .font(.callout.monospacedDigit())
+                .font(.acCallout.monospacedDigit())
                 HStack(alignment: .top, spacing: 16) {
                     movers(L("In salita", "Rising"), t.gainers)
                     movers(L("In discesa", "Falling"), t.losers)
@@ -360,8 +360,8 @@ struct DashboardView: View {
 
     private func movers(_ title: String, _ list: [TrendMoverInfo]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            if list.isEmpty { Text("—").font(.caption).foregroundStyle(.secondary) }
+            Text(title).font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
+            if list.isEmpty { Text("—").font(.acCaption).foregroundStyle(Color.muted) }
             ForEach(list, id: \.itemId) { m in
                 Button {
                     model.openItem(m.itemId, name: m.name)
@@ -371,7 +371,7 @@ struct DashboardView: View {
                         Spacer()
                         Text(Fmt.percent(m.change24h, digits: 0)).monospacedDigit().foregroundStyle(m.change24h >= 0 ? Color.profit : Color.loss)
                     }
-                    .font(.caption)
+                    .font(.acCaption)
                 }
                 .buttonStyle(.plain)
             }
@@ -396,11 +396,11 @@ struct DashboardView: View {
                 let unknown = c.ready && c.readyAt == nil
                 HStack {
                     Image(systemName: unknown ? "questionmark.circle" : (c.ready ? "checkmark.circle.fill" : "hourglass"))
-                        .foregroundStyle(unknown ? Color.caution : (c.ready ? Color.profit : .secondary))
+                        .foregroundStyle(unknown ? Color.caution : (c.ready ? Color.profit : .muted))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(c.name).lineLimit(1)
                         Text(unknown ? c.character + " · " + L("apri la professione in gioco", "open the profession in game") : c.character)
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 1) {
@@ -411,10 +411,10 @@ struct DashboardView: View {
                         } else if let at = c.readyAt {
                             Text(Fmt.until(at)).monospacedDigit()
                         }
-                        if let p = c.profit { Text(coins: p).font(.caption).foregroundStyle(Color.signed(p)) }
+                        if let p = c.profit { Text(signedCoins: p).font(.acCaption).foregroundStyle(Color.signed(p)) }
                     }
                 }
-                .font(.callout)
+                .font(.acCallout)
             }
         }
         .frame(maxWidth: .infinity)
@@ -431,12 +431,12 @@ struct DashboardView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.name).lineLimit(1)
-                        Text(Fmt.profession(c.profession)).font(.caption).foregroundStyle(.secondary)
+                        Text(Fmt.profession(c.profession)).font(.acCaption).foregroundStyle(Color.muted)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         MoneyText(copper: c.profit, signed: true)
-                        Text(L("al giorno ", "per day ") + Fmt.coins(c.dailyPotential)).font(.caption).foregroundStyle(.secondary)
+                        Text(L("al giorno ", "per day ") + Fmt.coins(c.dailyPotential)).font(.acCaption).foregroundStyle(Color.muted)
                     }
                 }
                 Divider()
@@ -482,10 +482,10 @@ struct DashboardView: View {
             ForEach(d.alerts) { a in
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: a.kind == "undercut" ? "arrow.down.right.circle.fill" : (a.kind == "cooldown_ready" ? "hourglass.bottomhalf.filled" : (a.severity >= 3 ? "exclamationmark.triangle.fill" : (a.severity == 2 ? "bell.badge.fill" : "info.circle"))))
-                        .foregroundStyle(a.severity >= 3 ? .orange : (a.severity == 2 ? Color.gold : .secondary))
+                        .foregroundStyle(a.severity >= 3 ? .orange : (a.severity == 2 ? Color.gold : .muted))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(a.title).font(.callout.weight(.medium))
-                        Text(a.detail).font(.caption).foregroundStyle(.secondary)
+                        Text(a.title).font(.acCallout.weight(.medium))
+                        Text(a.detail).font(.acCaption).foregroundStyle(Color.muted)
                     }
                     Spacer()
                     if let id = a.itemId {
@@ -520,22 +520,22 @@ struct DashboardView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(c.name).font(.callout.weight(.medium))
+                    Text(c.name).font(.acCallout.weight(.medium))
                     if c.linked { Chip(text: "Battle.net", color: .blue) }
                 }
                 Text(verbatim: "\(L("Livello", "Level")) \(c.level) · \(Fmt.house(c.faction)) · \(c.professions.joined(separator: ", "))")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 if c.profileOnly {
-                    Text(L("oro con l'addon", "gold via addon")).font(.caption).foregroundStyle(.secondary)
+                    Text(L("oro con l'addon", "gold via addon")).font(.acCaption).foregroundStyle(Color.muted)
                 } else {
                     Text(coins: c.money).monospacedDigit()
                 }
-                Text(Fmt.age(c.updatedAt)).font(.caption2).foregroundStyle(.secondary)
+                Text(Fmt.age(c.updatedAt)).font(.acCaption2).foregroundStyle(Color.muted)
             }
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right").font(.acCaption).foregroundStyle(Color.faint)
         }
         .contentShape(Rectangle())
     }
@@ -546,8 +546,8 @@ struct DashboardView: View {
             Label(Fmt.number(d.historyDays, digits: 0) + L(" giorni di storico", " days of history"), systemImage: "clock.arrow.circlepath")
             Label(Fmt.source(d.source), systemImage: "antenna.radiowaves.left.and.right")
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .font(.acCaption)
+        .foregroundStyle(Color.muted)
     }
 }
 
@@ -562,10 +562,10 @@ struct SetupStep<Action: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(done ? Color.profit : Color.secondary)
+                .foregroundStyle(done ? Color.profit : Color.muted)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(done ? .regular : .medium)
-                if !done { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                if !done { Text(detail).font(.acCaption).foregroundStyle(Color.muted) }
             }
             Spacer()
             if !done { action }

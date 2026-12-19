@@ -60,13 +60,15 @@ enum Fmt {
     /// A sum as the end of a list says it: `circa 3 g` / `about 3g` from 1g
     /// (whole gold, as the engine's sentences), under it the compact coins
     /// (`circa 45s`).
-    static func aboutAmount(_ copper: Int64) -> String {
+    /// `signed`: a gain written with its +, as a loss with its − (a figure
+    /// is never told by its colour alone).
+    static func aboutAmount(_ copper: Int64, signed: Bool = false) -> String {
         let body: String
         if copper.magnitude >= 10_000 {
-            let n = goldNumber(copper, signed: false)
+            let n = goldNumber(copper, signed: signed)
             body = L("\(n) g", "\(n)g")
         } else {
-            body = compactCoins(copper)
+            body = compactCoins(copper, signed: signed)
         }
         return L("circa \(body)", "about \(body)")
     }
@@ -634,7 +636,7 @@ enum Fmt {
         case "craft": return .gold
         case "sell": return .profit
         case "vendor": return .caution
-        default: return .secondary
+        default: return .muted
         }
     }
 
@@ -770,7 +772,7 @@ enum Fmt {
     /// soon it sells, in the speed's colour.
     static func saleTags(hours: UInt32?, speed: String?) -> [RowTag] {
         var tags: [RowTag] = []
-        if let hours { tags.append(RowTag(text: "\(hours) h", color: .secondary)) }
+        if let hours { tags.append(RowTag(text: "\(hours) h", color: .muted)) }
         if let speed, let word = speedChip(speed) { tags.append(RowTag(text: word, color: Color.speed(speed))) }
         return tags
     }
@@ -781,7 +783,7 @@ enum Fmt {
     /// says why, in the tooltip.
     static func sellDaysTag(_ days: Double?) -> RowTag? {
         guard let days, days.isFinite else { return nil }
-        if days <= 1 { return RowTag(text: L("in giornata", "within the day"), color: .secondary) }
+        if days <= 1 { return RowTag(text: L("in giornata", "within the day"), color: .muted) }
         let n = max(1, Int(days.rounded()))
         return RowTag(text: n <= 1 ? L("oltre 1 giorno", "over 1 day") : L("~\(n) giorni", "~\(n) days"), color: .caution)
     }
@@ -795,9 +797,9 @@ enum Fmt {
         if stop == "cash" || limit == "cash" { return RowTag(text: L("poco oro", "low gold"), color: .caution) }
         if stop == "time" { return RowTag(text: L("poco tempo", "little time"), color: .caution) }
         if stop == "item_cap" { return RowTag(text: L("massimo per oggetto", "item cap"), color: .caution) }
-        if limit == "cooldown" { return RowTag(text: L("tempo di ricarica", "cooldown"), color: .secondary) }
+        if limit == "cooldown" { return RowTag(text: L("tempo di ricarica", "cooldown"), color: .muted) }
         // The engine's longest wait (SUPPLY_WAIT_DAYS): one more would wait longer.
-        if limit == "supply_ahead" { return RowTag(text: L("coda di 3 giorni", "3-day queue"), color: .secondary) }
+        if limit == "supply_ahead" { return RowTag(text: L("coda di 3 giorni", "3-day queue"), color: .muted) }
         return nil
     }
 
@@ -884,7 +886,7 @@ extension Color {
         case "high": return .profit
         case "medium": return .gold
         case "low": return .loss
-        default: return .secondary
+        default: return .muted
         }
     }
 
@@ -894,7 +896,7 @@ extension Color {
         switch key {
         case "within_day": return .profit
         case "slow": return .caution
-        default: return .secondary
+        default: return .muted
         }
     }
 
@@ -903,14 +905,14 @@ extension Color {
         case "leading": return .profit
         case "tied": return .gold
         case "undercut": return .loss
-        default: return .secondary
+        default: return .muted
         }
     }
 
-    static func signed(_ v: Int64) -> Color { v > 0 ? .profit : (v < 0 ? .loss : .secondary) }
+    static func signed(_ v: Int64) -> Color { v > 0 ? .profit : (v < 0 ? .loss : .muted) }
     static func signed(_ v: Double?) -> Color {
-        guard let v else { return .secondary }
-        return v > 0 ? .profit : (v < 0 ? .loss : .secondary)
+        guard let v else { return .muted }
+        return v > 0 ? .profit : (v < 0 ? .loss : .muted)
     }
 }
 

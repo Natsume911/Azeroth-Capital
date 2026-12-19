@@ -20,7 +20,7 @@ struct OnboardingView: View {
                 BrandMark().frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("AZEROTH CAPITAL").font(Theme.brand(28)).tracking(3).foregroundStyle(Color.goldBright)
-                    Text(L("Il terminale finanziario per l'economia di WoW Forever", "The financial terminal for the WoW Forever economy")).foregroundStyle(.secondary)
+                    Text(L("Il terminale finanziario per l'economia di WoW Forever", "The financial terminal for the WoW Forever economy")).foregroundStyle(Color.muted)
                 }
             }
             Form {
@@ -44,19 +44,19 @@ struct OnboardingView: View {
             .formStyle(.grouped)
             .frame(height: 200)
             VStack(alignment: .leading, spacing: 8) {
-                Text(L("Come funziona", "How it works")).font(.headline)
+                Text(L("Come funziona", "How it works")).font(.acHeadline)
                 Text(L(
                     "• I prezzi arrivano ogni ora da Umbral Market (nessuna chiave) o dall'API Blizzard con le tue credenziali.\n• L'addon registra oro, borse, banca, ricette e vendite; l'app li legge dopo /reload.\n• Tutto resta sul tuo Mac. Nessuna telemetria, nessuna automazione in gioco.",
                     "• Prices arrive hourly from Umbral Market (no key) or from the Blizzard API with your own credentials.\n• The addon records gold, bags, bank, recipes and sales; the app reads them after /reload.\n• Everything stays on your Mac. No telemetry, no in-game automation."
                 ))
-                .font(.callout)
+                .font(.acCallout)
                 // Consent is a checkbox, not an on/off switch.
                 Toggle(isOn: $accepted) {
                     Text(L(
                         "Ho capito: mostrerò l'attribuzione delle fonti dati, i dati Blizzard sono conservati al massimo 30 giorni e l'app non è affiliata a Blizzard.",
                         "I understand: data sources are attributed, Blizzard data is kept at most 30 days, and the app is not affiliated with Blizzard."
                     ))
-                    .font(.caption)
+                    .font(.acCaption)
                 }
                 .toggleStyle(.checkbox)
             }
@@ -105,27 +105,27 @@ struct MenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Azeroth Capital").font(.headline)
+                Text("Azeroth Capital").font(.acHeadline)
                 Spacer()
                 if model.busy { ProgressView().controlSize(.small) }
             }
-            Text(Fmt.market(model.market)).font(.caption.monospaced()).foregroundStyle(.secondary)
+            Text(Fmt.market(model.market)).font(.acCaption.monospaced()).foregroundStyle(Color.muted)
             if let d = model.dashboard {
                 HStack {
                     MetricTile(title: L("Patrimonio", "Net worth"), copper: d.gold + d.goodsMarketValue, tint: .gold)
                     MetricTile(title: L("Flusso 7 gg", "7-day flow"), copper: d.netFlow7d, signed: true, tint: Color.signed(d.netFlow7d))
                 }
                 if let c = d.topCrafts.first {
-                    Label("\(c.name): \(Fmt.signedCoins(c.profit))", systemImage: "flask").font(.caption).lineLimit(1)
+                    Label("\(c.name): \(Fmt.signedCoins(c.profit))", systemImage: "flask").font(.acCaption).lineLimit(1)
                 }
                 if let f = d.topFlips.first {
-                    Label("\(f.name): \(Fmt.compactCoins(Fmt.median(f.outcome, fallback: f.totalProfit), signed: true))", systemImage: "tag").font(.caption).lineLimit(1)
+                    Label("\(f.name): \(Fmt.compactCoins(Fmt.median(f.outcome, fallback: f.totalProfit), signed: true))", systemImage: "tag").font(.acCaption).lineLimit(1)
                         .help(Fmt.outcomeTip(f.outcome, fallback: f.totalProfit).joined(separator: "\n"))
                 }
                 ForEach(d.alerts.prefix(3)) { a in
-                    Label(a.title, systemImage: "bell").font(.caption).lineLimit(1)
+                    Label(a.title, systemImage: "bell").font(.acCaption).lineLimit(1)
                 }
-                Text(L("Prezzi ", "Prices ") + Fmt.age(d.snapshotAt)).font(.caption2).foregroundStyle(.secondary)
+                Text(L("Prezzi ", "Prices ") + Fmt.age(d.snapshotAt)).font(.acCaption2).foregroundStyle(Color.muted)
             }
             Divider()
             HStack {

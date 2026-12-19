@@ -25,14 +25,18 @@
   --emerald: #17704f;
   --profit: var(--emerald);
   --loss: #b4232a;
-  --caution: #b26a00;
+  --caution: #955900;
 
   --canvas: #f4f2ed;
   --surface: #ffffff;
   --well: #f7f5f0;
   --hairline: rgba(0, 0, 0, 0.08);
   --text: #1d1b17;
-  --secondary: rgba(29, 27, 23, 0.62);
+  /* Text tokens meet WCAG AA (4.5:1) on canvas, surface, well and sidebar:
+     secondary 5.4:1 at worst, faint 4.8:1 (light); 6.5:1 and 4.8:1 (dark).
+     --tertiary stays light for lines and marks that are not text. */
+  --secondary: rgba(29, 27, 23, 0.68);
+  --faint-text: rgba(29, 27, 23, 0.64);
   --tertiary: rgba(29, 27, 23, 0.4);
   --sidebar: #ebe8e1;
   --selection: rgba(138, 106, 46, 0.16);
@@ -58,6 +62,12 @@
   color-scheme: light;
 }
 
+/* The text's size (Settings › General): every font size is in rem, so the
+   root's size scales them all; Large is an eighth bigger. */
+:root[data-text="large"] {
+  font-size: 112.5%;
+}
+
 :root[data-theme="dark"] {
   --gold: #d9b866;
   --gold-bright: #f0d592;
@@ -69,7 +79,8 @@
   --well: #211e1a;
   --hairline: rgba(217, 184, 102, 0.12);
   --text: #ece6d8;
-  --secondary: rgba(236, 230, 216, 0.6);
+  --secondary: rgba(236, 230, 216, 0.66);
+  --faint-text: rgba(236, 230, 216, 0.54);
   --tertiary: rgba(236, 230, 216, 0.38);
   --sidebar: #141210;
   --selection: rgba(217, 184, 102, 0.16);
@@ -98,7 +109,7 @@ body,
 
 body {
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.4;
   color: var(--text);
   background: var(--canvas);
@@ -134,14 +145,14 @@ td,
   color: var(--secondary);
 }
 .faint {
-  color: var(--tertiary);
+  color: var(--faint-text);
 }
 .caption {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--secondary);
 }
 .small {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 }
 .strong {
   font-weight: 600;
@@ -192,7 +203,7 @@ td,
 .lockup .word1 {
   font-family: "Cinzel", serif;
   font-weight: 600;
-  font-size: 16px;
+  font-size: 1rem;
   letter-spacing: 2.6px;
   color: var(--gold-bright);
   line-height: 1;
@@ -200,7 +211,7 @@ td,
 .lockup .word2 {
   font-family: "Cinzel", serif;
   font-weight: 500;
-  font-size: 8.6px;
+  font-size: 0.5375rem;
   letter-spacing: 5.4px;
   color: var(--gold);
   margin-top: 3px;
@@ -240,7 +251,7 @@ td,
 
 kbd {
   font: inherit;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   line-height: 1;
   padding: 2px 5px;
   border: 1px solid var(--hairline);
@@ -281,14 +292,14 @@ kbd {
   padding: 12px 16px;
 }
 .sidebar-footer .label {
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 600;
   letter-spacing: 1px;
   text-transform: uppercase;
   color: var(--secondary);
 }
 .sidebar-footer .worth {
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
   color: var(--gold);
   font-variant-numeric: tabular-nums;
@@ -311,11 +322,11 @@ kbd {
   min-height: 54px;
 }
 .toolbar .title {
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
 }
 .toolbar .subtitle {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--secondary);
 }
 .toolbar .spacer {
@@ -331,7 +342,7 @@ kbd {
 
 .source-age {
   text-align: right;
-  font-size: 11px;
+  font-size: 0.6875rem;
   line-height: 1.25;
 }
 
@@ -356,7 +367,7 @@ kbd {
   gap: 10px;
   padding: 6px 16px;
   border-top: 1px solid var(--hairline);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--secondary);
   background: var(--surface);
 }
@@ -437,7 +448,7 @@ button {
 .btn.small {
   padding: 3px 9px;
   min-height: 24px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .btn.danger {
   color: var(--loss);
@@ -614,7 +625,7 @@ select {
   gap: 10px;
 }
 .panel-title {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 1.2px;
   text-transform: uppercase;
@@ -649,7 +660,7 @@ select {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   letter-spacing: 1.1px;
   text-transform: uppercase;
@@ -674,7 +685,7 @@ select {
   margin: -4px 0;
 }
 .tile .t-value {
-  font-size: 23px;
+  font-size: 1.4375rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -682,7 +693,7 @@ select {
   text-overflow: ellipsis;
 }
 .tile .t-detail {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--secondary);
 }
 
@@ -701,7 +712,7 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   padding: 1px 7px;
   border-radius: 999px;
@@ -790,12 +801,12 @@ select {
   gap: 6px;
 }
 .band-figure .band-range {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--secondary);
 }
 .tile .band-figure .band-range {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 /* An outcome in words, in a detail pane: the band, then its notes. */
 .outcome-words {
@@ -810,7 +821,7 @@ select {
   white-space: normal;
 }
 .band-figure .band-loss {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 400;
   color: var(--caution);
 }
@@ -821,7 +832,7 @@ select {
   z-index: 80;
   max-width: 340px;
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 400;
   line-height: 1.45;
   letter-spacing: normal;
@@ -849,7 +860,7 @@ select {
 }
 
 .outcome-tag {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 500;
   color: var(--secondary);
   padding: 0 6px;
@@ -873,7 +884,7 @@ select {
 }
 .empty .e-title {
   font-weight: 600;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 .empty .e-text {
   color: var(--secondary);
@@ -913,7 +924,7 @@ table.data {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 table.data th {
   position: sticky;
@@ -922,7 +933,7 @@ table.data th {
   background: var(--surface);
   text-align: left;
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--secondary);
   padding: 7px 10px;
   border-bottom: 1px solid var(--hairline);
@@ -1016,7 +1027,7 @@ table.data tr.selected td {
 }
 .dialog h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 
 .tabs {
@@ -1128,7 +1139,7 @@ table.data tr.selected td {
   border: 0;
   border-radius: 50%;
   background: none;
-  color: var(--tertiary);
+  color: var(--faint-text);
   cursor: pointer;
   flex: none;
   vertical-align: middle;
@@ -1145,7 +1156,7 @@ table.data tr.selected td {
   max-height: calc(100vh - 24px);
   overflow: auto;
   padding: 12px 14px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 400;
   line-height: 1.5;
   letter-spacing: normal;
@@ -1173,7 +1184,7 @@ table.data tr.selected td {
   color: var(--loss);
 }
 .tone-off {
-  color: var(--tertiary);
+  color: var(--faint-text);
 }
 .tone-gold {
   color: var(--gold);
@@ -1288,5 +1299,5 @@ table.data tr.selected td {
   gap: 8px;
   flex-wrap: wrap;
   color: var(--secondary);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }

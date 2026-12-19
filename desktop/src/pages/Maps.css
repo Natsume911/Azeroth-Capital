@@ -23,7 +23,7 @@
 }
 .map-banner-title {
   font-weight: 600;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
 }
 .map-banner-text {
   color: var(--secondary);
@@ -195,7 +195,7 @@
   bottom: calc(100% + 2px);
   left: 50%;
   transform: translateX(-50%);
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 700;
   padding: 0 5px;
   line-height: 15px;
@@ -242,7 +242,7 @@
 /* --------------------------------------------------------- side panel */
 
 .maps-loop-title {
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
   margin-top: -4px;
 }

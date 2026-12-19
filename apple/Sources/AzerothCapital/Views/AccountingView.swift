@@ -154,28 +154,28 @@ struct TrackRecordPanel: View {
 
     var body: some View {
         Panel(title: L("Il registro", "The record"), helpLabel: L("I numeri dietro", "The numbers behind"), helpContent: AnyView(numbers),
-              trailing: AnyView(Text(L("ultimi 30 giorni", "last 30 days")).font(.caption).foregroundStyle(.secondary))) {
+              trailing: AnyView(Text(L("ultimi 30 giorni", "last 30 days")).font(.acCaption).foregroundStyle(Color.muted))) {
             VStack(alignment: .leading, spacing: 14) {
                 said
                 let lengths = record.byDuration.filter { $0.posted > 0 }
                 if record.level != "few" && !lengths.isEmpty {
                     block(L("Per durata", "By length")) {
                         ForEach(lengths, id: \.hours) { d in
-                            Text(Self.lengthLine(d)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Text(Self.lengthLine(d)).font(.acCallout).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
                 if let paper = record.paper, !paper.text.isEmpty {
                     block(L("Sulla carta", "On paper"), help: Self.paperHelp(paper)) {
-                        Text(paper.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Text(paper.text).font(.acCallout).fixedSize(horizontal: false, vertical: true)
                         Text(L("Un confronto su prezzi chiesti, non una misura di quanto l'app ti ha fatto guadagnare.",
                                "A comparison on asked prices, not a measure of what the app earned you."))
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 if let open = record.openText, !open.isEmpty {
                     block(L("Ancora aperti", "Still open")) {
-                        Text(open).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Text(open).font(.acCallout).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 if !away.isEmpty {
@@ -201,12 +201,12 @@ struct TrackRecordPanel: View {
                     ItemIcon(icon: nil, size: 20)
                     ItemName(name: a.name, quality: nil)
                 }
-                .font(.callout.weight(.medium))
-                Self.quantityPrice(a).font(.callout).monospacedDigit()
+                .font(.acCallout.weight(.medium))
+                Self.quantityPrice(a).font(.acCallout).monospacedDigit()
                 Spacer(minLength: 0)
                 Chip(text: Self.awayStateName(a.state), color: Self.awayStateColor(a.state))
             }
-            Text(a.text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(a.text).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -229,7 +229,7 @@ struct TrackRecordPanel: View {
         switch state {
         case "confirmed": return .profit
         case "corrected": return .caution
-        default: return .secondary
+        default: return .muted
         }
     }
 
@@ -241,7 +241,7 @@ struct TrackRecordPanel: View {
             if !sentences.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(Array(sentences.enumerated()), id: \.offset) { _, sentence in
-                        Text(sentence).font(.callout)
+                        Text(sentence).font(.acCallout)
                             .foregroundStyle(Self.isAlarm(sentence) ? Color.caution : Color.primary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -251,9 +251,9 @@ struct TrackRecordPanel: View {
             if !tuning.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Taratura sui tuoi risultati", "Tuning on your results"))
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
                     ForEach(Array(tuning.enumerated()), id: \.offset) { _, line in
-                        Text(line.text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(line.text).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -264,7 +264,7 @@ struct TrackRecordPanel: View {
     private func block<Content: View>(_ title: String, help: String? = nil, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Text(title).font(.system(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
+                Text(title).font(.acSystem(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(Color.muted)
                 if let help { HelpTip(help) }
             }
             content()
@@ -370,7 +370,7 @@ struct TrackRecordPanel: View {
                 Text(L("Avverato", "Came true")).gridColumnAlignment(.trailing)
                 Text(L("Casi", "Cases")).gridColumnAlignment(.trailing)
             }
-            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            .font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
             ForEach(Array(record.sellTable.enumerated()), id: \.offset) { _, row in
                 GridRow {
                     Text(Fmt.ratio(row.said)).monospacedDigit()
@@ -478,6 +478,24 @@ private struct RowDeleteButton: View {
 struct CraftResultsPanel: View {
     let rows: [CraftResultInfo]
 
+    /// What a unit brought against what was expected: the figure, and an
+    /// arrow with its words (above or below what was expected), never the
+    /// colour alone.
+    @ViewBuilder
+    static func realised(_ realised: Int64?, expected: Int64?) -> some View {
+        if let real = realised, let exp = expected, real != exp {
+            let above = real > exp
+            let words = above ? L("sopra il previsto", "above expected") : L("sotto il previsto", "below expected")
+            (Text(verbatim: above ? "▲ " : "▼ ") + Text(coins: real))
+                .monospacedDigit()
+                .foregroundStyle(Color.signed(real - exp))
+                .help(words)
+                .accessibilityLabel(Fmt.coins(real) + ", " + words)
+        } else {
+            Text(coins: realised).monospacedDigit()
+        }
+    }
+
     var body: some View {
         Panel(title: L("Creazioni: previsto e realizzato", "Crafts: expected and realised"), help: L(
             "Previsto: ciò che l'app si aspettava quando hai creato, ai prezzi di quel momento. Realizzato: quanto hanno reso i pezzi venduti, al netto del taglio, meno i reagenti comprati per loro (FIFO). I pezzi non ancora venduti restano fuori finché non si vendono.",
@@ -493,17 +511,16 @@ struct CraftResultsPanel: View {
                         Text(L("Profitto previsto", "Expected profit")).gridColumnAlignment(.trailing)
                         Text(L("Profitto realizzato", "Realised profit")).gridColumnAlignment(.trailing)
                     }
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
                     ForEach(rows.prefix(12), id: \.spellId) { r in
                         GridRow {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(r.recipe).lineLimit(1)
-                                Text(r.productName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(r.productName).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                             }
                             Text("\(r.unitsSold) / \(r.unitsMade)").monospacedDigit()
                             Text(coins: r.expectedNetPerUnit).monospacedDigit()
-                            Text(coins: r.realizedNetPerUnit).monospacedDigit()
-                                .foregroundStyle(r.realizedNetPerUnit.flatMap { real in r.expectedNetPerUnit.map { Color.signed(real - $0) } } ?? Color.primary)
+                            Self.realised(r.realizedNetPerUnit, expected: r.expectedNetPerUnit)
                             Text(r.expectedProfitOfSold.map { Fmt.signedCoins($0) } ?? "—").monospacedDigit()
                             MoneyText(copper: r.realized, signed: true)
                         }

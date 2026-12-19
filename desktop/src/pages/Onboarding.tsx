@@ -40,7 +40,7 @@ export function Onboarding() {
       <div class="row" style={{ gap: "14px" }}>
         <img src="./mark.svg" width={64} height={64} alt="" />
         <div>
-          <div class="brand" style={{ fontSize: "28px", letterSpacing: "3px", color: "var(--gold-bright)", fontWeight: 600 }}>
+          <div class="brand" style={{ fontSize: "1.75rem", letterSpacing: "3px", color: "var(--gold-bright)", fontWeight: 600 }}>
             AZEROTH CAPITAL
           </div>
           <div class="muted">{L("Il terminale finanziario per l'economia di WoW Forever", "The financial terminal for the WoW Forever economy")}</div>

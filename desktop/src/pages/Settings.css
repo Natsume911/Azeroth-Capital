@@ -46,14 +46,14 @@
   flex: none;
 }
 .set-status .k {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   letter-spacing: 1.1px;
   text-transform: uppercase;
   color: var(--secondary);
 }
 .set-status .v {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -114,7 +114,7 @@
   font-weight: 500;
 }
 .set-helper {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -144,7 +144,7 @@
 }
 .set-path {
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--secondary);
   max-width: 300px;
   overflow: hidden;
@@ -154,7 +154,7 @@
 }
 .set-code {
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   user-select: text;
 }
 
@@ -180,7 +180,7 @@
 }
 .set-checks .row {
   gap: 6px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .set-checks .row > svg {
   flex: none;
@@ -190,7 +190,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2px 24px;
   margin: 0 16px 12px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .set-tables .row {
   gap: 8px;
@@ -211,7 +211,7 @@
   gap: 5px;
 }
 .set-legal {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--secondary);
   line-height: 1.45;
 }
@@ -221,7 +221,7 @@
   width: calc(100% - 32px);
   margin: 0 16px 12px;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 .set-check td {
   padding: 6px 12px 6px 0;
@@ -242,7 +242,7 @@
   flex-direction: column;
   gap: 3px;
   margin: -4px 16px 12px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 /* ---- the auction lives' test per length, in its "?" */

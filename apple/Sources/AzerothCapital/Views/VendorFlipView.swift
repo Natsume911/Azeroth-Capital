@@ -71,13 +71,13 @@ struct VendorFlipView: View {
             Label(L("Scansione fatta su \(Fmt.market(m)), non sul mercato che stai guardando: queste aste si comprano solo lì.",
                     "Scanned on \(Fmt.market(m)), not the market you are viewing: these auctions can only be bought there."),
                   systemImage: "info.circle")
-                .font(.callout)
+                .font(.acCallout)
         }
         if v.stale, let at = v.scannedAt {
             Label(L("Scansione di \(Fmt.age(at)): nel frattempo le inserzioni possono essere state vendute. Scansiona di nuovo in gioco prima di contarci.",
                     "Scanned \(Fmt.age(at)): the listings may have sold since. Scan again in game before counting on them."),
                   systemImage: "clock.badge.exclamationmark")
-                .font(.callout).foregroundStyle(Color.caution)
+                .font(.acCallout).foregroundStyle(Color.caution)
                 .help(Fmt.date(at))
         }
     }
@@ -246,7 +246,7 @@ struct VendorFlipView: View {
                 "Il profitto è teorico finché non vendi a un mercante. Ogni acquisto è un tuo clic in gioco, ricontrollato dal vivo alla casa d'aste prima di comprare.",
                 "Profit is theoretical until you sell to a merchant. Every purchase is your click in game, checked again live at the auction house before buying."
             ))
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.acCaption).foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)
             if v.opportunities.isEmpty {
                 EmptyLine(text: v.scannedAt == nil
@@ -286,7 +286,7 @@ struct VendorFlipView: View {
     private func scanStamp(_ at: Int64, _ v: VendorFlipDto) -> some View {
         let house = scanMarket(v).map { " · " + Fmt.house($0.house) } ?? ""
         return Text(L("Scansione di \(Fmt.age(at))", "Scanned \(Fmt.age(at))") + house)
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.acCaption).foregroundStyle(Color.muted)
             .help(Fmt.date(at))
     }
 
@@ -307,7 +307,7 @@ struct VendorFlipView: View {
                 .help(L("Il piano col tuo oro ne compra \(Fmt.int(f.plannedUnits)): investi \(Fmt.coins(f.plannedCost)), guadagni \(Fmt.signedCoins(f.plannedProfit)).",
                         "The plan with your gold buys \(Fmt.int(f.plannedUnits)): invest \(Fmt.coins(f.plannedCost)), earn \(Fmt.signedCoins(f.plannedProfit))."))
         } else {
-            Text("—").foregroundStyle(.secondary).numeric()
+            Text("—").foregroundStyle(Color.muted).numeric()
                 .help(L("Il piano col tuo oro non la compra.", "The plan with your gold does not buy it."))
         }
     }
@@ -339,7 +339,7 @@ struct VendorFlipView: View {
         switch state {
         case "checked": return .profit
         case "live": return .gold
-        default: return .secondary
+        default: return .muted
         }
     }
 
@@ -386,7 +386,7 @@ struct VendorFlipView: View {
             )
         ) {
             if v.stats.found > 0 || v.stats.bought > 0 || v.stats.unitsSold > 0 {
-                Text(summary(v.stats)).font(.caption).foregroundStyle(.secondary)
+                Text(summary(v.stats)).font(.acCaption).foregroundStyle(Color.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if v.history.isEmpty {
@@ -407,7 +407,7 @@ struct VendorFlipView: View {
                     TableColumn(L("Profitto", "Profit"), value: \.profit) { h in profitCell(h) }
                         .width(min: 120, ideal: 170)
                     TableColumn(L("Perché", "Why"), value: \.flipWhySortKey) { h in
-                        Text(Self.whyLabel(h.why)).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(Self.whyLabel(h.why))
+                        Text(Self.whyLabel(h.why)).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).help(Self.whyLabel(h.why))
                     }
                     .width(min: 90, ideal: 180)
                     TableColumn(L("Tempo per comprare", "Time to buy"), value: \.flipWaitSortKey) { h in
@@ -425,7 +425,7 @@ struct VendorFlipView: View {
         HStack(spacing: 4) {
             MoneyText(copper: h.profit, signed: true)
             Text(h.kind == "sold" ? L("realizzato", "realised") : L("teorico", "theoretical"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.acCaption).foregroundStyle(Color.muted)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .help(profitTip(h))
@@ -491,7 +491,7 @@ struct VendorFlipView: View {
         case "found": return .gold
         case "bought": return .purposeDeal
         case "sold": return .profit
-        default: return .secondary
+        default: return .muted
         }
     }
 
@@ -515,7 +515,7 @@ struct VendorFlipView: View {
         ]
         if let build = v.build { parts.append(L("versione del gioco \(build)", "game build \(build)")) }
         return Text(L("Ultima scansione: ", "Last scan: ") + parts.joined(separator: " · "))
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.acCaption).foregroundStyle(Color.muted)
             .fixedSize(horizontal: false, vertical: true)
             .help(L(
                 "«Senza prezzo»: oggetti di cui il client non ha ancora dato quanto paga un mercante; «richieste in sospeso»: quelle ancora senza risposta a fine scansione. «Prezzi cambiati da Blizzard»: prezzi dei mercanti diversi da quelli letti prima con la stessa versione del gioco.",

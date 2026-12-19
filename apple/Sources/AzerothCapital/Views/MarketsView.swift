@@ -75,13 +75,13 @@ struct MarketsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(L("La migliore operazione ora", "The best trade now"))
-                    .font(.system(size: 11, weight: .semibold)).tracking(1.2).textCase(.uppercase).foregroundStyle(Color.gold)
+                    .font(.acSystem(size: 11, weight: .semibold)).tracking(1.2).textCase(.uppercase).foregroundStyle(Color.gold)
                 Spacer()
-                Text(who(d)).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(who(d))
+                Text(who(d)).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).help(who(d))
             }
             if let o = d.plan.first {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(o.name).font(.title2.weight(.semibold)).lineLimit(1)
+                    Text(o.name).font(.acTitle2.weight(.semibold)).lineLimit(1)
                     Chip(text: Self.route(o), color: .gold)
                     Spacer(minLength: 8)
                     Button(L("Confronta le case", "Compare the houses")) { compareHouses(o) }
@@ -93,15 +93,15 @@ struct MarketsView: View {
                     profitFigure(o)
                     heroFigure(L("Tempo", "Time"), Text(verbatim: "~" + Fmt.days(o.daysToSell)))
                 }
-                Text(o.route).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(o.route)
+                Text(o.route).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).help(o.route)
             } else {
-                Text(d.best).font(.callout).fixedSize(horizontal: false, vertical: true).lineLimit(3)
+                Text(d.best).font(.acCallout).fixedSize(horizontal: false, vertical: true).lineLimit(3)
             }
             if !d.missing.isEmpty {
                 Label(L("Mancano prezzi recenti per: \(d.missing.joined(separator: ", ")). Aggiorna il mercato.",
                         "No recent prices for: \(d.missing.joined(separator: ", ")). Refresh the market."),
                       systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(Color.caution).lineLimit(1)
+                    .font(.acCaption).foregroundStyle(Color.caution).lineLimit(1)
             }
         }
         .padding(16)
@@ -121,19 +121,19 @@ struct MarketsView: View {
         let parts = Fmt.bandParts(o.outcome)
         let value = Fmt.median(o.outcome, fallback: o.netProfit)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(L("Profitto", "Profit")).font(.caption).foregroundStyle(.secondary)
+            Text(L("Profitto", "Profit")).font(.acCaption).foregroundStyle(Color.muted)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(verbatim: parts?.median ?? Fmt.compactCoins(value, signed: true)).foregroundStyle(Color.signed(value))
                 if let tag = Fmt.evidenceTag(o.outcome) { OutcomeTag(text: tag) }
                 if let own = Fmt.ownTag(o.outcome) { OutcomeTag(text: own) }
-                Text(verbatim: "(\(Fmt.ratio(o.roi)))").foregroundStyle(.secondary)
+                Text(verbatim: "(\(Fmt.ratio(o.roi)))").foregroundStyle(Color.muted)
             }
-            .font(.title3.monospacedDigit().weight(.semibold))
+            .font(.acTitle3.monospacedDigit().weight(.semibold))
             if let range = parts?.range {
-                Text(verbatim: range).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text(verbatim: range).font(.acCaption.monospacedDigit()).foregroundStyle(Color.muted)
             }
             if let odds = Fmt.lossLine(o.outcome) {
-                Text(odds).font(.caption).foregroundStyle(Color.caution)
+                Text(odds).font(.acCaption).foregroundStyle(Color.caution)
             }
         }
         .help(Fmt.outcomeTip(o.outcome, fallback: o.netProfit).joined(separator: "\n"))
@@ -141,8 +141,8 @@ struct MarketsView: View {
 
     private func heroFigure(_ label: String, _ value: Text) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            value.font(.title3.monospacedDigit().weight(.semibold))
+            Text(label).font(.acCaption).foregroundStyle(Color.muted)
+            value.font(.acTitle3.monospacedDigit().weight(.semibold))
         }
     }
 
@@ -172,7 +172,7 @@ struct MarketsView: View {
     private func houseTile(_ h: CrossHouse) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 4) {
-                Text(h.name).font(.headline).lineLimit(1).fixedSize()
+                Text(h.name).font(.acHeadline).lineLimit(1).fixedSize()
                 HelpTip(houseDetail(h), label: L("Altri dati della casa", "More about the house"))
                 Spacer(minLength: 4)
                 accessChip(h.access)
@@ -184,7 +184,7 @@ struct MarketsView: View {
             }
             if let factor = h.houseFactor, factor.isFinite, factor > 0 {
                 let line = Self.houseFactorText(factor)
-                Text(line).font(.caption2).foregroundStyle(.secondary).lineLimit(1).help(line)
+                Text(line).font(.acCaption2).foregroundStyle(Color.muted).lineLimit(1).help(line)
             }
         }
         .padding(14)
@@ -209,9 +209,9 @@ struct MarketsView: View {
 
     private func fact(_ label: String, _ value: Text, note: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            value.font(.callout.monospacedDigit().weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
-            if let note { Text(note).font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
+            Text(label).font(.acCaption2).foregroundStyle(Color.muted).lineLimit(1)
+            value.font(.acCallout.monospacedDigit().weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+            if let note { Text(note).font(.acCaption2).foregroundStyle(Color.faint).lineLimit(1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -220,7 +220,7 @@ struct MarketsView: View {
         switch access {
         case "direct": return Chip(text: L("ci arrivi", "in reach"), color: .profit)
         case "with_alt": return Chip(text: L("con un alt", "with an alt"), color: .caution)
-        default: return Chip(text: L("fuori portata", "out of reach"), color: .secondary)
+        default: return Chip(text: L("fuori portata", "out of reach"), color: .muted)
         }
     }
 
@@ -394,7 +394,7 @@ struct MarketsView: View {
         case "immediate_flip", "high_liquidity", "cross_market_arbitrage", "low_competition": return .profit
         case "speculative", "saturation_risk": return .caution
         case "capital_trap": return .loss
-        default: return .secondary
+        default: return .muted
         }
     }
 
@@ -414,33 +414,33 @@ struct MarketsView: View {
     private func tradeDetail(_ o: CrossTrade) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text(o.name).font(.headline)
+                Text(o.name).font(.acHeadline)
                 HStack(spacing: 6) {
                     Chip(text: o.kindName, color: Self.kindColor(o.kind))
-                    Text(Self.route(o)).font(.caption).foregroundStyle(.secondary)
+                    Text(Self.route(o)).font(.acCaption).foregroundStyle(Color.muted)
                 }
-                Text(o.route).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(o.route).font(.acCallout).fixedSize(horizontal: false, vertical: true)
                 // A detail pane: the band in full coins.
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(L("Profitto netto", "Net profit")).font(.callout).foregroundStyle(.secondary)
-                    OutcomeDetail(outcome: o.outcome, fallback: o.netProfit, loss: true).font(.callout)
+                    Text(L("Profitto netto", "Net profit")).font(.acCallout).foregroundStyle(Color.muted)
+                    OutcomeDetail(outcome: o.outcome, fallback: o.netProfit, loss: true).font(.acCallout)
                 }
                 ForEach(Array(o.lines.enumerated()), id: \.offset) { _, line in
-                    Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(line).font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
-                Text(L("Punteggio \(o.score) su 100", "Score \(o.score) of 100")).font(.subheadline.weight(.semibold))
+                Text(L("Punteggio \(o.score) su 100", "Score \(o.score) of 100")).font(.acSubheadline.weight(.semibold))
                 ForEach(o.reasons, id: \.factor) { r in
                     HStack(spacing: 8) {
-                        Text(Self.factorName(r.factor)).font(.caption).frame(width: 130, alignment: .leading)
+                        Text(Self.factorName(r.factor)).font(.acCaption).frame(width: 130, alignment: .leading)
                         ProgressView(value: min(max(r.value, 0), 1)).tint(Color.gold)
-                        Text("+" + Fmt.number(r.points, digits: 0)).font(.caption.monospacedDigit()).frame(width: 30, alignment: .trailing)
+                        Text("+" + Fmt.number(r.points, digits: 0)).font(.acCaption.monospacedDigit()).frame(width: 30, alignment: .trailing)
                     }
                 }
                 if o.access == "with_alt" {
                     Text(L("Con un secondo personaggio il punteggio è dimezzato: il passaggio a Blackwater può essere comprato da chiunque.",
                            "With a second character the score is halved: anyone can buy the hand-off at Blackwater."))
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     Button(L("Confronta le case", "Compare the houses")) { compareHouses(o) }
@@ -475,7 +475,7 @@ struct MarketsView: View {
                     TableColumn(L("A casa tua", "At home"), value: \.stockHomeSortKey) { l in Text(coins: l.homeNet).numeric() }.width(min: 76, ideal: 90)
                     TableColumn(L("In più", "Gain"), value: \.gain) { l in MoneyText(copper: l.gain, signed: true) }.width(min: 70, ideal: 84)
                     TableColumn(L("Consiglio", "Advice"), value: \.line) { l in
-                        Text(l.line).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(l.line)
+                        Text(l.line).font(.acCallout).foregroundStyle(Color.muted).lineLimit(1).help(l.line)
                     }.width(min: 260, ideal: 440)
                 }
             }
@@ -506,9 +506,9 @@ struct MarketsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     GridRow {
-                        Text(L("Categoria", "Category")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(L("Categoria", "Category")).font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
                         ForEach(d.houses) { h in
-                            Text(h.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(h.name).font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
                         }
                     }
                     ForEach(categoryNames(d), id: \.self) { name in
@@ -535,9 +535,9 @@ struct MarketsView: View {
             tint = Color.well
         }
         return VStack(alignment: .leading, spacing: 2) {
-            Text(index.map { Fmt.number($0, digits: 2) + "×" } ?? "—").font(.callout.monospacedDigit().weight(.medium))
+            Text(index.map { Fmt.number($0, digits: 2) + "×" } ?? "—").font(.acCallout.monospacedDigit().weight(.medium))
             Text(c.map { L("liquidità \($0.liquidity) · \($0.items) oggetti", "liquidity \($0.liquidity) · \($0.items) items") } ?? L("non in vendita", "not listed"))
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                .font(.acCaption2).foregroundStyle(Color.muted).lineLimit(1)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(minWidth: 190, alignment: .leading)
@@ -607,13 +607,13 @@ struct MarketsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.gap) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(c.name).font(.title3.weight(.semibold))
-                            Text("#\(c.itemId)").font(.caption).foregroundStyle(.secondary)
+                            Text(c.name).font(.acTitle3.weight(.semibold))
+                            Text("#\(c.itemId)").font(.acCaption).foregroundStyle(Color.muted)
                             Spacer()
                             Button(L("Apri nel mercato", "Open in Market")) { model.openItem(c.itemId, name: c.name) }
                         }
                         ForEach(Array(c.lines.enumerated()), id: \.offset) { _, line in
-                            Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Text(line).font(.acCallout).fixedSize(horizontal: false, vertical: true)
                         }
                         Panel(title: L("Le case a confronto", "The houses side by side")) {
                             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
@@ -621,7 +621,7 @@ struct MarketsView: View {
                                     Text("")
                                     ForEach(c.houses) { h in
                                         HStack(spacing: 6) {
-                                            Text(h.name).font(.callout.weight(.semibold))
+                                            Text(h.name).font(.acCallout.weight(.semibold))
                                             if h.house == c.buyAt { Chip(text: L("compra", "buy"), color: .profit) }
                                             if h.house == c.sellAt { Chip(text: L("vendi", "sell"), color: .gold) }
                                         }
@@ -629,12 +629,12 @@ struct MarketsView: View {
                                 }
                                 ForEach(metrics) { m in
                                     GridRow {
-                                        Text(m.id).font(.callout).foregroundStyle(.secondary)
+                                        Text(m.id).font(.acCallout).foregroundStyle(Color.muted)
                                         ForEach(c.houses) { h in
                                             VStack(alignment: .leading, spacing: 1) {
-                                                Text(m.value(h)).font(.callout.monospacedDigit()).lineLimit(1)
+                                                Text(m.value(h)).font(.acCallout.monospacedDigit()).lineLimit(1)
                                                 if let note = m.note?(h) {
-                                                    Text(note.text).font(.caption2).foregroundStyle(Color.caution).lineLimit(1).help(note.help)
+                                                    Text(note.text).font(.acCaption2).foregroundStyle(Color.caution).lineLimit(1).help(note.help)
                                                 }
                                             }
                                         }
@@ -655,9 +655,9 @@ struct MarketsView: View {
                                             Text(Self.route(o)).frame(width: 190, alignment: .leading)
                                             Chip(text: o.kindName, color: Self.kindColor(o.kind))
                                             Spacer()
-                                            Text(Fmt.int(o.quantity) + " ×").monospacedDigit().foregroundStyle(.secondary)
+                                            Text(Fmt.int(o.quantity) + " ×").monospacedDigit().foregroundStyle(Color.muted)
                                             OutcomeText(outcome: o.outcome, fallback: o.netProfit, loss: true, scale: scale)
-                                            Text(Fmt.days(o.daysToSell)).monospacedDigit().foregroundStyle(.secondary).frame(width: 60, alignment: .trailing)
+                                            Text(Fmt.days(o.daysToSell)).monospacedDigit().foregroundStyle(Color.muted).frame(width: 60, alignment: .trailing)
                                         }
                                     }
                                 }
@@ -689,7 +689,7 @@ struct MarketsView: View {
                                 ItemIcon(icon: r.icon, quality: r.quality, size: 22)
                                 ItemName(name: r.name, quality: r.quality)
                                 Spacer()
-                                Text(coins: r.marketValue).font(.callout.monospacedDigit())
+                                Text(coins: r.marketValue).font(.acCallout.monospacedDigit())
                             }
                             .padding(.vertical, 3)
                             .contentShape(Rectangle())
@@ -725,11 +725,11 @@ struct MarketsView: View {
                 .frame(height: 220)
                 if scale.clipped {
                     Text(L("Picchi isolati fuori scala: un singolo giorno anomalo non schiaccia il grafico.", "Isolated spikes off the scale: one odd day does not flatten the chart."))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.acCaption).foregroundStyle(Color.muted)
                 }
             } else {
                 Text(L("Lo storico arriva con i prossimi aggiornamenti.", "The history comes with the next refreshes."))
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.acCallout).foregroundStyle(Color.muted)
             }
         }
     }
@@ -741,8 +741,8 @@ struct ScoreBadge: View {
 
     var body: some View {
         Text("\(score)")
-            .font(.callout.monospacedDigit().weight(.semibold))
-            .foregroundStyle(score >= 75 ? Color.profit : (score >= 50 ? Color.gold : Color.secondary))
+            .font(.acCallout.monospacedDigit().weight(.semibold))
+            .foregroundStyle(score >= 75 ? Color.profit : (score >= 50 ? Color.gold : Color.muted))
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }

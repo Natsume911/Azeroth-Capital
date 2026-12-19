@@ -50,7 +50,7 @@ struct TradingView: View {
             if let d = data, !d.historyBacked {
                 Label(L("Storico locale ancora scarso: il riferimento è la mediana attuale, meno affidabile.", "Little local history yet: the reference is the current median, less reliable."),
                       systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(Color.caution).lineLimit(1)
+                    .font(.acCaption).foregroundStyle(Color.caution).lineLimit(1)
                     .help(L("Storico locale ancora scarso: il riferimento è la mediana attuale, meno affidabile. Lascia l'app aggiornare per qualche giorno.",
                             "Little local history yet: the reference is the current median, less reliable. Let the app refresh for a few days."))
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -59,7 +59,7 @@ struct TradingView: View {
             // evidence: one small line (not at the simple level of detail).
             if let origin = data?.historyOrigin, !model.simpleMode {
                 Label(origin, systemImage: "clock.arrow.circlepath")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                     .help(origin)
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
@@ -67,7 +67,7 @@ struct TradingView: View {
                 Label(L("Nessun tuo personaggio ha Incantamento: ogni riga dice il livello che serve per disincantarla.",
                         "None of your characters has Enchanting: each row says the skill it takes to disenchant it."),
                       systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(Color.caution).lineLimit(1)
+                    .font(.acCaption).foregroundStyle(Color.caution).lineLimit(1)
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
             switch tab {
@@ -190,7 +190,7 @@ struct TradingView: View {
                     TableColumn(L("Oggetto", "Item"), value: \.name) { r in itemLink(r.itemId, r.name) }.width(min: 150, ideal: 210)
                     TableColumn(L("Mercante", "Merchant"), value: \.merchant) { r in
                         Text(r.merchant + " · " + (r.origin == "catalogue" ? L("dal catalogo", "from the catalogue") + (r.place.isEmpty ? "" : " (\(r.place))") : L("visto da te", "seen by you")))
-                            .foregroundStyle(.secondary).lineLimit(1)
+                            .foregroundStyle(Color.muted).lineLimit(1)
                             .help(L("«Visto da te»: un mercante aperto dai tuoi personaggi, al prezzo che hai visto. «Dal catalogo»: un mercante del catalogo del mondo (Efficient Games, CC BY 4.0), con dove si trova; il tuo prezzo vale sul suo appena lo apri.",
                                     "«Seen by you»: a merchant your characters opened, at the price you saw. «From the catalogue»: a merchant of the world catalogue (Efficient Games, CC BY 4.0), with where it stands; your price wins over its own once you open it."))
                     }.width(min: 120, ideal: 220)
@@ -208,7 +208,7 @@ struct TradingView: View {
                             Text(Fmt.int(left)).numeric()
                                 .help(L("Quante ne aveva il mercante quando l'hai visto: ne rimette altre col tempo.", "How many the merchant had when you saw it: it restocks over time."))
                         } else {
-                            Text("—").foregroundStyle(.secondary).help(L("Il mercante non ha un limite.", "The merchant has no limit."))
+                            Text("—").foregroundStyle(Color.muted).help(L("Il mercante non ha un limite.", "The merchant has no limit."))
                         }
                     }.width(80)
                     TableColumn(L("Quantità", "Qty"), value: \.quantity) { r in Text(Fmt.int(r.quantity)).numeric().help(r.evidence) }.width(60)
@@ -254,7 +254,7 @@ struct TradingView: View {
                         }
                     }.width(90)
                     TableColumn(L("Dà in media", "Gives on average"), value: \.dealResultsSortKey) { d in
-                        Text(Self.resultsText(d)).foregroundStyle(.secondary).lineLimit(1).help(Self.resultsText(d))
+                        Text(Self.resultsText(d)).foregroundStyle(Color.muted).lineLimit(1).help(Self.resultsText(d))
                     }.width(min: 120, ideal: 200)
                     TableColumn(L("Quantità", "Qty"), value: \.quantity) { d in Text(Fmt.int(d.quantity)).numeric().help(d.evidence) }.width(60)
                     TableColumn(L("Profitto in media", "Profit on average"), value: \.profit) { d in MoneyText(copper: d.profit, signed: true) }
@@ -299,7 +299,7 @@ struct TradingView: View {
                     TableColumn(L("Si vende per (netto)", "Sells for (net)"), value: \.saleValue) { v in Text(coins: v.saleValue).numeric() }
                     TableColumn(L("Oro per Favore", "Gold per Favor"), value: \.goldPerFavor) { v in Text(coins: v.goldPerFavor).monospacedDigit().foregroundStyle(Color.gold) }
                     TableColumn(L("Venduti/gg", "Sold/day"), value: \.favorSoldSortKey) { v in Text(Fmt.sales(v.soldPerDay)).numeric() }.width(70)
-                    TableColumn(L("Da", "From"), value: \.merchant) { v in Text(v.merchant).foregroundStyle(.secondary).lineLimit(1) }
+                    TableColumn(L("Da", "From"), value: \.merchant) { v in Text(v.merchant).foregroundStyle(Color.muted).lineLimit(1) }
                 }
             } else {
                 EmptyState(icon: "seal", title: L("Valore del Favore sconosciuto", "Favor value unknown"),

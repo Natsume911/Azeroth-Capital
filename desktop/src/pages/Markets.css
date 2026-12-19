@@ -42,7 +42,7 @@
   gap: 12px;
 }
 .mk-best-title {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 1.2px;
   text-transform: uppercase;
@@ -66,7 +66,7 @@
   min-width: 0;
 }
 .mk-hero-name {
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -74,7 +74,7 @@
   min-width: 0;
 }
 .mk-hero .chip {
-  font-size: 12px;
+  font-size: 0.75rem;
   padding: 2px 9px;
 }
 .mk-hero-figs {
@@ -88,13 +88,13 @@
   gap: 1px;
 }
 .mk-hero-value {
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .mk-hero-roi {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 .mk-detail-profit {
@@ -108,7 +108,7 @@
   text-overflow: ellipsis;
 }
 .mk-best-text {
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 500;
   line-height: 1.4;
   display: -webkit-box;
@@ -120,7 +120,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .mk-missing svg {
   flex: none;
@@ -149,7 +149,7 @@
   gap: 8px;
 }
 .mk-house-name {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -166,14 +166,14 @@
 }
 .mk-fact-label,
 .mk-fact-note {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .mk-fact-note {
-  color: var(--tertiary);
+  color: var(--faint-text);
 }
 .mk-fact-value {
   text-align: left;
@@ -299,7 +299,7 @@
 }
 @container (max-width: 860px) {
   .mk-trades table.data {
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
   .mk-trades table.data th,
   .mk-trades table.data td {
@@ -344,7 +344,7 @@
 }
 .mk-detail-name {
   flex: 1;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 .mk-detail .btn.icon {
@@ -384,7 +384,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   min-width: 260px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 /* ------------------------------------------------------------ categories */
@@ -400,7 +400,7 @@
 }
 .mk-heat th {
   text-align: left;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--secondary);
   white-space: nowrap;
@@ -419,7 +419,7 @@
   font-weight: 500;
 }
 .mk-heat-note {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--secondary);
   white-space: nowrap;
 }
@@ -440,7 +440,7 @@
   gap: 10px;
 }
 .mk-compare-name {
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
 }
 .mk-side-wrap {
@@ -493,7 +493,7 @@ table.mk-side td.mk-side-value {
   position: absolute;
   top: 6px;
   padding: 7px 10px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   pointer-events: none;
   min-width: 170px;
 }
@@ -515,7 +515,7 @@ table.mk-side td.mk-side-value {
 
 /* A faction house's size: the factor the region's sales are sized by. */
 .mk-house-size {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -524,7 +524,7 @@ table.mk-side td.mk-side-value {
 }
 /* A market value far above what buyers paid: an ask, not the market. */
 .mk-side-note {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--caution);
   white-space: nowrap;
 }

@@ -77,8 +77,11 @@ export function compactCoins(copper: number | null | undefined, signed = false):
  * (whole gold, as the engine's sentences), under it the compact coins
  * (`circa 45s`).
  */
-export function aboutAmount(copper: number): string {
-  const body = Math.abs(copper) >= 10_000 ? gold(copper) : compactCoins(copper);
+export function aboutAmount(copper: number, signed = false): string {
+  // `signed`: a gain written with its +, as a loss with its − (never by
+  // colour alone).
+  const plus = signed && Math.trunc(copper) > 0 ? "+" : "";
+  const body = Math.abs(copper) >= 10_000 ? plus + gold(copper) : compactCoins(copper, signed);
   return L(`circa ${body}`, `about ${body}`);
 }
 

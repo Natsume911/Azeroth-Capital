@@ -1202,7 +1202,7 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
         <div class="dx-move-gold">
           <span class="caption">{top.kind === "sell" ? L("In più rispetto al mercante: ", "Over a merchant's price: ") : L("Guadagno previsto: ", "Expected gain: ")}</span>
           <span class="num" style={{ color: Fmt.signedColor(value), fontWeight: 600 }}>
-            {Fmt.aboutAmount(value)}
+            {Fmt.aboutAmount(value, true)}
           </span>
         </div>
         <div class="caption">

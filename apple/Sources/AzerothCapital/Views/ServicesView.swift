@@ -104,7 +104,7 @@ struct ServicesView: View {
     private func requests(_ v: ServicesDto) -> some View {
         let rows = requestOrder.isEmpty ? v.requests : v.requests.sorted(using: requestOrder)
         let totals = Text(Lf("Generiche: {generic} · non lette: {unread}", "Generic: {generic} · unread: {unread}", ["generic": "\(Fmt.int(v.generic))", "unread": "\(Fmt.int(v.unread))"]))
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.acCaption).foregroundStyle(Color.muted)
             .help(Lf("Negli ultimi 400 giorni: {generic_weeks} generiche, {unread_weeks} non lette", "In the last 400 days: {generic_weeks} generic, {unread_weeks} unread", ["generic_weeks": "\(Fmt.int(v.genericWeeks))", "unread_weeks": "\(Fmt.int(v.unreadWeeks))"]))
         return Panel(
             title: L("Richieste viste", "Requests seen"),
@@ -132,12 +132,12 @@ struct ServicesView: View {
                     .width(90)
                     TableColumn(L("Per ora di ascolto", "Per listening hour"), value: \.requestRateSortKey) { r in
                         Text(rateText(r, from: v.minRateRequests)).numeric()
-                            .foregroundStyle(r.perHour == nil ? Color.secondary : Color.primary)
+                            .foregroundStyle(r.perHour == nil ? Color.muted : Color.primary)
                             .help(Lf("Un minimo, con l'intervallo al 95 %: da {min_rate_requests} richieste.", "A floor, with its 95% interval: from {min_rate_requests} requests.", ["min_rate_requests": "\(v.minRateRequests)"]))
                     }
                     .width(140)
                     TableColumn(L("Chi lo sa fare", "Who can make it"), value: \.requestWhoSortKey) { r in
-                        Text(r.knownBy.isEmpty ? "—" : r.knownBy.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(r.knownBy.isEmpty ? "—" : r.knownBy.joined(separator: ", ")).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                     }
                     .width(min: 90, ideal: 130)
                     TableColumn(L("Formula", "Formula"), value: \.requestFormulaSortKey) { r in formula(r) }
@@ -146,7 +146,7 @@ struct ServicesView: View {
                         if let verdict = r.verdict {
                             Chip(text: Self.verdictLabel(verdict), color: Self.verdictColor(verdict))
                         } else {
-                            Text("—").foregroundStyle(.secondary)
+                            Text("—").foregroundStyle(Color.muted)
                         }
                     }
                     .width(min: 120, ideal: 190)
@@ -167,7 +167,7 @@ struct ServicesView: View {
             "Requests {requests} → replies sent {sent}{sent_share} → trades {opened}{opened_share} → services {completed}{completed_share}",
             ["requests": "\(Fmt.int(f.requests))", "sent": "\(Fmt.int(f.sent))", "sent_share": "\(share(f.sentShare))", "opened": "\(Fmt.int(f.opened))", "opened_share": "\(share(f.openedShare))", "completed": "\(Fmt.int(f.completed))", "completed_share": "\(share(f.completedShare))"]
         )
-        return Text(text).font(.caption)
+        return Text(text).font(.acCaption)
             .help(Lf(
                 "Ultimi 30 giorni. Risposte preparate (scritte nella chat, non per forza inviate): {prepared}. Le quote sulle richieste compaiono da {min_funnel_requests} richieste.",
                 "Last 30 days. Replies prepared (written in the chat box, not necessarily sent): {prepared}. The shares of the requests show from {min_funnel_requests} requests.",
@@ -187,7 +187,7 @@ struct ServicesView: View {
     @ViewBuilder
     private func formula(_ r: ServiceDemandDto) -> some View {
         if !r.knownBy.isEmpty {
-            Text(L("la sai già fare", "you can make it")).font(.caption).foregroundStyle(.secondary)
+            Text(L("la sai già fare", "you can make it")).font(.acCaption).foregroundStyle(Color.muted)
         } else if let f = r.formula {
             VStack(alignment: .trailing, spacing: 1) {
                 if let price = f.price {
@@ -195,11 +195,11 @@ struct ServicesView: View {
                 } else {
                     Text(f.source == "favor" ? L("a Favore", "for Favor") : "—").numeric()
                 }
-                Text(f.place).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(f.place).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
             }
             .help(([f.itemName].compactMap { $0 } + f.sources).joined(separator: "\n"))
         } else {
-            Text("—").foregroundStyle(.secondary)
+            Text("—").foregroundStyle(Color.muted)
         }
     }
 
@@ -214,7 +214,7 @@ struct ServicesView: View {
     static func verdictColor(_ v: String) -> Color {
         switch v {
         case "asked_unknown": return .profit
-        case "rarely": return .secondary
+        case "rarely": return .muted
         default: return .caution
         }
     }
@@ -230,7 +230,7 @@ struct ServicesView: View {
                 "The last 20 services logged at the trade window, newest first. A service gathers the trades with the same player: the materials in the 20 minutes before, the payment (money or an item) in the 10 after. Each is also in Accounting, as \"Service\", with the money received. A service corrected or removed in game (right click in the terminal's Services tab) is so here too at the next sync. The summary covers 400 days: the profit at value and the profit at cost count only the services where that value or cost is known."
             )
         ) {
-            if v.services > 0 { Text(summary(v)).font(.caption).foregroundStyle(.secondary) }
+            if v.services > 0 { Text(summary(v)).font(.acCaption).foregroundStyle(Color.muted) }
             if v.recent.isEmpty {
                 EmptyLine(text: L("Nessun servizio ancora: il registro si riempie man mano che vendi.", "No service yet: the record fills as you sell."))
             } else {
@@ -283,7 +283,7 @@ struct ServicesView: View {
         if let items = s.itemsValue {
             HStack(spacing: 4) {
                 Text(coins: s.money).numeric()
-                Text(Lf("+ oggetti {items}", "+ items {items}", ["items": "\(Fmt.coins(items))"])).font(.caption).foregroundStyle(.secondary)
+                Text(Lf("+ oggetti {items}", "+ items {items}", ["items": "\(Fmt.coins(items))"])).font(.acCaption).foregroundStyle(Color.muted)
             }
             .help(L("Il denaro, più il valore degli oggetti dati come mancia.", "The money, plus the value of the items given as a tip."))
         } else {

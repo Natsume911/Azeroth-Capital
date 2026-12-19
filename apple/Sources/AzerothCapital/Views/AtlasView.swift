@@ -134,7 +134,7 @@ struct AtlasView: View {
                     Image(systemName: "book.closed.fill").foregroundStyle(Color.gold)
                     Text(L("Immagini e descrizioni di ogni dungeon e incursione arrivano dall'API ufficiale di Blizzard, in italiano: servono le tue chiavi Battle.net.",
                            "Every dungeon's and raid's picture and description come from Blizzard's official API: it takes your Battle.net keys."))
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.acCallout).foregroundStyle(Color.muted).lineLimit(1)
                     Button(L("Impostazioni", "Settings")) { model.openSettings(SettingsTab.battleNet) }.buttonStyle(GoldLink())
                     Button(L("Scarica ora", "Download now")) { downloadJournal() }.buttonStyle(GoldLink())
                     Spacer(minLength: 0)
@@ -148,7 +148,7 @@ struct AtlasView: View {
                     }
                 }
                 Text(L("Immagini e descrizioni: © Blizzard Entertainment, dall'API ufficiale di Battle.net.", "Pictures and descriptions: © Blizzard Entertainment, from the official Battle.net API."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             }
         }
     }
@@ -178,10 +178,10 @@ struct AtlasView: View {
             : L("Le tavole ufficiali della Guida dell'avventuriero", "The Adventure Guide's official pictures")
         let text = maps ?? L("Immagini e descrizioni di dungeon e incursioni, dall'API ufficiale di Blizzard.", "Pictures and descriptions of dungeons and raids, from Blizzard's official API.")
         return HStack(spacing: 14) {
-            Image(systemName: "map.fill").font(.system(size: 22)).foregroundStyle(Color.gold)
+            Image(systemName: "map.fill").font(.acSystem(size: 22)).foregroundStyle(Color.gold)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.acHeadline)
+                Text(text).font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             if !hasGameRoot {
@@ -283,11 +283,11 @@ private struct ZoneCard: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(verbatim: zone.name).font(.headline).lineLimit(1)
+                    Text(verbatim: zone.name).font(.acHeadline).lineLimit(1)
                     Spacer(minLength: 4)
                     if let lo = zone.levelMin, let hi = zone.levelMax {
                         Text(verbatim: lo == hi ? "\(lo)" : "\(lo)–\(hi)")
-                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .font(.acCaption.weight(.semibold).monospacedDigit())
                             .padding(.horizontal, 7).padding(.vertical, 2)
                             .background(Color.gold.opacity(0.18), in: Capsule())
                             .foregroundStyle(Color.gold)
@@ -295,7 +295,7 @@ private struct ZoneCard: View {
                     }
                 }
                 if let story = zone.story {
-                    Text(verbatim: story).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    Text(verbatim: story).font(.acCaption).foregroundStyle(Color.muted).lineLimit(3)
                 }
                 HStack(spacing: 12) {
                     if zone.flights > 0 { Label("\(zone.flights)", systemImage: "bird.fill").help(L("Punti di volo", "Flight points")) }
@@ -304,7 +304,7 @@ private struct ZoneCard: View {
                     if zone.nodes > 0 { Label("\(zone.nodes)", systemImage: "leaf.fill").help(L("Nodi di raccolta", "Gathering nodes")) }
                     if zone.instances > 0 { Label("\(zone.instances)", systemImage: "book.closed.fill").help(L("Dungeon e incursioni della Guida", "Dungeons and raids of the Guide")) }
                 }
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.acCaption2).foregroundStyle(Color.muted)
             }
             .padding(12)
         }
@@ -337,7 +337,7 @@ private struct ZoneDetail: View {
                         VStack(alignment: .leading, spacing: Theme.gap) {
                             if let story = z.map.story {
                                 Panel(title: L("Storia", "Story")) {
-                                    Text(verbatim: story).font(.body).fixedSize(horizontal: false, vertical: true)
+                                    Text(verbatim: story).font(.acBody).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                             facts(z)
@@ -349,7 +349,7 @@ private struct ZoneDetail: View {
                             Text(L("Dungeon e incursioni", "Dungeons and raids")).font(Theme.brand(20)).foregroundStyle(Color.gold)
                             ForEach(z.instances, id: \.id) { i in InstanceRow(instance: i) }
                             Text(L("Immagini e descrizioni: © Blizzard Entertainment, dall'API ufficiale di Battle.net.", "Pictures and descriptions: © Blizzard Entertainment, from the official Battle.net API."))
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.acCaption).foregroundStyle(Color.muted)
                         }
                     }
                     if image == nil && z.map.hasArt && !hasGameRoot {
@@ -368,11 +368,11 @@ private struct ZoneDetail: View {
     private func header(_ z: AtlasZoneDto) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(verbatim: z.map.name).font(Theme.brand(30)).foregroundStyle(Color.goldBright)
-            if let parent = z.parentName { Text(verbatim: Fmt.continent(parent)).font(.title3).foregroundStyle(.secondary) }
+            if let parent = z.parentName { Text(verbatim: Fmt.continent(parent)).font(.acTitle3).foregroundStyle(Color.muted) }
             Spacer()
             if let lo = z.map.levelMin, let hi = z.map.levelMax {
                 Text(Lf("Livelli {lo}–{hi}", "Levels {lo}–{hi}", ["lo": "\(lo)", "hi": "\(hi)"]))
-                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .font(.acCallout.weight(.semibold).monospacedDigit())
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Color.gold.opacity(0.18), in: Capsule())
                     .foregroundStyle(Color.gold)
@@ -389,15 +389,15 @@ private struct ZoneDetail: View {
                         PinIcon(kind: kind, size: 18)
                         Text(PinKind.title(kind))
                         Spacer()
-                        Text("\(n)").monospacedDigit().foregroundStyle(.secondary)
+                        Text("\(n)").monospacedDigit().foregroundStyle(Color.muted)
                     }
-                    .font(.callout)
+                    .font(.acCallout)
                 }
             }
             if z.pins.isEmpty {
                 Text(L("Niente ancora: l'addon annota punti di volo e dungeon all'accesso, e i luoghi quando ne apri la finestra.",
                        "Nothing yet: the addon notes flight points and dungeons at login, and places when you open their window."))
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -415,12 +415,12 @@ private struct ZoneDetail: View {
                                 PinIcon(kind: kind, size: 16)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(verbatim: p.name.isEmpty ? PinKind.title(kind) : p.name)
-                                    if let d = PinKind.detail(p) { Text(verbatim: d).font(.caption).foregroundStyle(.secondary) }
+                                    if let d = PinKind.detail(p) { Text(verbatim: d).font(.acCaption).foregroundStyle(Color.muted) }
                                 }
                                 Spacer()
-                                Text(String(format: "%.1f, %.1f", p.x, p.y)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                Text(String(format: "%.1f, %.1f", p.x, p.y)).font(.acCaption.monospacedDigit()).foregroundStyle(Color.muted)
                             }
-                            .font(.callout)
+                            .font(.acCallout)
                         }
                     }
                 }
@@ -432,9 +432,9 @@ private struct ZoneDetail: View {
                             Image(systemName: NodeKind.symbol(n.kind)).foregroundStyle(NodeKind.colour(n.kind))
                             Text(verbatim: n.name)
                             Spacer()
-                            Text("\(n.count)").monospacedDigit().foregroundStyle(.secondary)
+                            Text("\(n.count)").monospacedDigit().foregroundStyle(Color.muted)
                         }
-                        .font(.callout)
+                        .font(.acCallout)
                     }
                 }
             }
@@ -604,10 +604,10 @@ private struct InstanceCard: View {
             OfficialPicture(url: instance.tile)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(verbatim: instance.name).font(.headline).lineLimit(1)
+                    Text(verbatim: instance.name).font(.acHeadline).lineLimit(1)
                     Spacer(minLength: 4)
                     if instance.raid {
-                        Text(L("Incursione", "Raid")).font(.caption2.weight(.bold))
+                        Text(L("Incursione", "Raid")).font(.acCaption2.weight(.bold))
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Color.loss.opacity(0.2), in: Capsule())
                             .foregroundStyle(Color.loss)
@@ -617,9 +617,9 @@ private struct InstanceCard: View {
                     if let z = instance.zoneName { Text(verbatim: z) }
                     if let lv = instance.minLevel { Text(Lf("· dal livello {min_level}", "· from level {min_level}", ["min_level": "\(lv)"])) }
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.acCaption).foregroundStyle(Color.muted)
                 if !instance.description.isEmpty {
-                    Text(verbatim: instance.description).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+                    Text(verbatim: instance.description).font(.acCaption).foregroundStyle(Color.muted).lineLimit(4)
                 }
             }
             .padding(12)
@@ -639,16 +639,16 @@ private struct InstanceRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: instance.name).font(.title3.weight(.semibold))
+                    Text(verbatim: instance.name).font(.acTitle3.weight(.semibold))
                     if instance.raid {
-                        Text(L("Incursione", "Raid")).font(.caption2.weight(.bold))
+                        Text(L("Incursione", "Raid")).font(.acCaption2.weight(.bold))
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Color.loss.opacity(0.2), in: Capsule())
                             .foregroundStyle(Color.loss)
                     }
-                    if let lv = instance.minLevel { Text(Lf("dal livello {min_level}", "from level {min_level}", ["min_level": "\(lv)"])).font(.callout).foregroundStyle(.secondary) }
+                    if let lv = instance.minLevel { Text(Lf("dal livello {min_level}", "from level {min_level}", ["min_level": "\(lv)"])).font(.acCallout).foregroundStyle(Color.muted) }
                 }
-                Text(verbatim: instance.description).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: instance.description).font(.acCallout).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(12)

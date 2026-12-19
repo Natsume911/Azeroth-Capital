@@ -140,15 +140,15 @@ struct SidebarSearchField: View {
     var body: some View {
         Button { model.showSearch = true } label: {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12))
+                Image(systemName: "magnifyingglass").font(.acSystem(size: 12))
                 Text(L("Cerca…", "Search…"))
                 Spacer(minLength: 4)
                 Text("⌘K")
-                    .font(.system(size: 10.5))
+                    .font(.acSystem(size: 10.5))
                     .padding(.horizontal, 5).padding(.vertical, 1)
                     .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.hairline))
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.muted)
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background(Color.well, in: RoundedRectangle(cornerRadius: 7, style: .continuous))

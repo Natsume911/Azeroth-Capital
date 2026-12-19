@@ -23,7 +23,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--profit);
 }
 
@@ -144,7 +144,7 @@ tr:hover .ac-delete,
   display: flex;
   align-items: center;
   gap: 2px;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   letter-spacing: 1.1px;
   text-transform: uppercase;
@@ -152,7 +152,7 @@ tr:hover .ac-delete,
   margin-bottom: 2px;
 }
 .ac-record-text {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .ac-sentences {
   margin: 0;
@@ -160,7 +160,7 @@ tr:hover .ac-delete,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 .ac-sentences li.ac-alarm {
   color: var(--caution);
@@ -173,7 +173,7 @@ tr:hover .ac-delete,
   margin-top: 8px;
 }
 .ac-tuning-title {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--secondary);
 }
@@ -196,7 +196,7 @@ tr:hover .ac-delete,
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .ac-length b {
   font-weight: 600;
@@ -221,7 +221,7 @@ tr:hover .ac-delete,
   align-items: center;
   gap: 10px;
   min-width: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .ac-away-qty {
   color: var(--secondary);
@@ -230,6 +230,6 @@ tr:hover .ac-delete,
 }
 .ac-away-text {
   padding-left: 28px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--secondary);
 }

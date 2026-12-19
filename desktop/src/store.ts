@@ -60,6 +60,8 @@ export interface Nav {
   sheetCharacter: string | null;
   characterSlot: number | null;
   appearance: string;
+  /** The text's size: `normal` or `large` (the page's root size). */
+  textSize: string;
   /** The Settings tab shown (remembered): generale, gioco, strategia, dati, battlenet, notifiche, info. */
   settingsTab: string;
 }
@@ -99,6 +101,7 @@ class Store {
     sheetCharacter: null,
     characterSlot: null,
     appearance: localStorage.getItem("appearance") || "system",
+    textSize: localStorage.getItem("textSize") === "large" ? "large" : "normal",
     settingsTab: localStorage.getItem("settingsTab") || "generale",
   };
   /** A message shown in the error dialog (window-side failures). */
@@ -182,6 +185,7 @@ class Store {
     this.nav = { ...this.nav, ...patch };
     if (patch.craftingTab) localStorage.setItem("craftingTab", patch.craftingTab);
     if (patch.appearance) localStorage.setItem("appearance", patch.appearance);
+    if (patch.textSize) localStorage.setItem("textSize", patch.textSize);
     if (patch.settingsTab) localStorage.setItem("settingsTab", patch.settingsTab);
     this.emit();
   }

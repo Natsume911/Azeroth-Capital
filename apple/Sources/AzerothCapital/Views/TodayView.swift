@@ -134,7 +134,7 @@ struct TodayView: View {
         HStack(alignment: .center, spacing: 10) {
             if model.simpleMode, let d = today?.data { dataQualityLine(d) }
             Spacer(minLength: 8)
-            Text(L("Dettaglio", "Detail")).font(.caption).foregroundStyle(.secondary)
+            Text(L("Dettaglio", "Detail")).font(.acCaption).foregroundStyle(Color.muted)
             Picker("", selection: Binding(get: { model.simpleMode ? "simple" : "advanced" }, set: { model.setDetailMode($0) })) {
                 Text(L("Semplice", "Simple")).tag("simple")
                 Text(L("Avanzato", "Advanced")).tag("advanced")
@@ -193,8 +193,8 @@ struct TodayView: View {
         return HStack(spacing: 6) {
             Circle().fill(w.color).frame(width: 8, height: 8)
             (Text(L("Dati: ", "Data: ")) + Text(w.text).fontWeight(.semibold).foregroundStyle(w.color) + Text(verbatim: " · " + updated + " · " + Self.salesShort(d)))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.acCaption)
+                .foregroundStyle(Color.muted)
                 .lineLimit(1)
             HelpTip(Self.dataHelp(d), label: L("Qualità dei dati", "Data quality"))
         }
@@ -226,24 +226,24 @@ struct TodayView: View {
         return Panel(title: L("Qualità dei dati", "Data quality"), help: Self.dataHelp(nil), helpLabel: L("Come si decide", "How it is decided")) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(w.text).font(.title3.weight(.semibold)).foregroundStyle(w.color)
-                    Text(d.reasons.joined(separator: "; ")).font(.caption).foregroundStyle(.secondary)
+                    Text(w.text).font(.acTitle3.weight(.semibold)).foregroundStyle(w.color)
+                    Text(d.reasons.joined(separator: "; ")).font(.acCaption).foregroundStyle(Color.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 WrapRow(spacing: 12) {
                     ForEach(Array(figures.enumerated()), id: \.offset) { _, f in
-                        (Text(f.label).foregroundStyle(.tertiary) + Text(verbatim: " " + f.value))
+                        (Text(f.label).foregroundStyle(Color.faint) + Text(verbatim: " " + f.value))
                             .lineLimit(1)
                             .help(f.help)
                     }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.acCaption)
+                .foregroundStyle(Color.muted)
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(d.sources, id: \.self) { source in Text(source) }
                 }
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+                .font(.acCaption)
+                .foregroundStyle(Color.faint)
                 .textSelection(.enabled)
             }
         }
@@ -291,13 +291,13 @@ struct TodayView: View {
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 3) {
                     if !missing {
-                        Text(L("Guadagno previsto oggi", "Expected gain today")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text(L("Guadagno previsto oggi", "Expected gain today")).font(.acCaption.weight(.medium)).foregroundStyle(Color.muted)
                     }
                     Text(missing ? L("Ancora nessun piano", "No plan yet") : empty ? t.headline : Fmt.aboutAmount(value))
-                        .font(.title2.weight(.semibold)).textSelection(.enabled)
+                        .font(.acTitle2.weight(.semibold)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if !meta.isEmpty {
-                        Text(meta).font(.caption).foregroundStyle(.secondary)
+                        Text(meta).font(.acCaption).foregroundStyle(Color.muted)
                     }
                 }
                 Spacer(minLength: 8)
@@ -305,7 +305,7 @@ struct TodayView: View {
             }
             if empty {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(emptyPlanText(t)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text(emptyPlanText(t)).font(.acCallout).fixedSize(horizontal: false, vertical: true)
                     if (model.dashboard?.quoteCount ?? 0) == 0 {
                         Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
                     }
@@ -320,12 +320,12 @@ struct TodayView: View {
                             withAnimation(.easeOut(duration: 0.15)) { allCards.toggle() }
                         }
                         .buttonStyle(GoldLink())
-                        .font(.callout)
+                        .font(.acCallout)
                     }
                 }
             }
             if let c = t.concentration {
-                Label(c, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.caution)
+                Label(c, systemImage: "exclamationmark.triangle").font(.acCaption).foregroundStyle(Color.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -342,8 +342,8 @@ struct TodayView: View {
     /// One answer of a card: its label small, its value under it.
     private func answer<V: View>(_ label: String, minWidth: CGFloat, help: String = "", @ViewBuilder value: () -> V) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.caption).foregroundStyle(.tertiary)
-            value().font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            Text(label).font(.acCaption).foregroundStyle(Color.faint)
+            value().font(.acCallout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
         }
         .frame(minWidth: minWidth, maxWidth: .infinity, alignment: .topLeading)
         .help(help)
@@ -363,13 +363,13 @@ struct TodayView: View {
         if !l.doubt.isEmpty { tags.append(RowTag(text: L("da controllare", "to check"), color: .caution)) }
         let fresh = updated.map { L(" · dati aggiornati \(Fmt.age($0))", " · data updated \(Fmt.age($0))") } ?? ""
         let over: String = l.kind == "sell" ? L(" sul mercante", " over a merchant") : ""
-        let profit: Text = Text(verbatim: Self.profitWords(l)).foregroundStyle(Color.signed(value)) + Text(verbatim: over).font(.caption).foregroundStyle(.secondary)
+        let profit: Text = Text(verbatim: Self.profitWords(l)).foregroundStyle(Color.signed(value)) + Text(verbatim: over).font(.acCaption).foregroundStyle(Color.muted)
         let trustLine: Text = Text(L("Affidabilità: ", "Reliability: ")) + Text(trust.text).fontWeight(.semibold).foregroundStyle(trust.color) + Text(verbatim: " — " + l.reliabilityText + fresh)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
                 Button { open(l) } label: {
-                    Text(verbatim: l.name).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.tail)
+                    Text(verbatim: l.name).font(.acCallout.weight(.semibold)).lineLimit(1).truncationMode(.tail)
                 }
                 .buttonStyle(.plain)
                 .disabled(l.itemId == 0)
@@ -388,12 +388,12 @@ struct TodayView: View {
                 answer(L("Tempo di vendita", "Selling time"), minWidth: 110, help: l.sellText ?? "") { Text(when) }
             }
             trustLine
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.acCaption)
+                .foregroundStyle(Color.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if let d = l.doubtText {
                 Label(L("Da controllare in gioco: \(d).", "To check in game: \(d)."), systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.acCaption)
                     .foregroundStyle(Color.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -421,7 +421,7 @@ struct TodayView: View {
             }
         }
         .buttonStyle(GoldLink())
-        .font(.caption)
+        .font(.acCaption)
         .accessibilityValue(isOpen ? L("aperto", "open") : L("chiuso", "closed"))
     }
 
@@ -449,9 +449,9 @@ struct TodayView: View {
 
     private func whyPart(_ title: String, _ lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.semibold))
+            Text(title).font(.acCaption.weight(.semibold))
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(line).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -603,21 +603,21 @@ struct TodayView: View {
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 5) {
                         if let m = setup {
-                            Text(m.what).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                            Text(m.why).font(.callout).fixedSize(horizontal: false, vertical: true)
-                            (Text(L("Dove: ", "Where: ")).fontWeight(.semibold) + Text(m.place)).font(.caption).foregroundStyle(.secondary)
+                            Text(m.what).font(.acTitle3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                            Text(m.why).font(.acCallout).fixedSize(horizontal: false, vertical: true)
+                            (Text(L("Dove: ", "Where: ")).fontWeight(.semibold) + Text(m.place)).font(.acCaption).foregroundStyle(Color.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                             if let title = m.buttonTitle, let run = m.run {
                                 Button(title) { run() }.buttonStyle(.borderedProminent)
                             }
                         } else if none {
-                            Text(L("Oggi nessuna mossa senza dubbi", "No move without doubts today")).font(.title3.weight(.semibold))
+                            Text(L("Oggi nessuna mossa senza dubbi", "No move without doubts today")).font(.acTitle3.weight(.semibold))
                             Text(L("Ogni riga del piano ha un segnale da controllare (scritto sulla riga): guardale qui sotto prima di comprare.", "Every line of the plan has a sign to check (written on the line): look at them below before you buy."))
-                                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                                .font(.acCallout).fixedSize(horizontal: false, vertical: true)
                         } else if let l = top, let t = today {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Button { open(l) } label: {
-                                    Text(what).font(.title3.weight(.semibold)).multilineTextAlignment(.leading)
+                                    Text(what).font(.acTitle3.weight(.semibold)).multilineTextAlignment(.leading)
                                 }
                                 .buttonStyle(.plain)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -626,20 +626,20 @@ struct TodayView: View {
                             let first = t.lines.count > 1
                                 ? L("Fra le righe senza dubbi, è quella che rende di più per minuto di gioco.", "Of the lines with no doubts, it brings the most gold for each minute of play.")
                                 : L("È l'unica riga del piano di oggi.", "It is the only line of today's plan.")
-                            Text(first).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Text(first).font(.acCallout).fixedSize(horizontal: false, vertical: true)
                             if let facts = t.nextFacts {
-                                Text(facts).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                Text(facts).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                             }
                             if let last = l.lastTime {
-                                Text(last).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                Text(last).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                             }
                             let value = Self.lineValue(l)
                             HStack(alignment: .firstTextBaseline, spacing: 4) {
                                 Text(l.kind == "sell" ? L("In più rispetto al mercante:", "Over a merchant's price:") : L("Guadagno previsto:", "Expected gain:"))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Text(Fmt.aboutAmount(value)).font(.callout.weight(.semibold).monospacedDigit()).foregroundStyle(Color.signed(value))
+                                    .font(.acCaption).foregroundStyle(Color.muted)
+                                Text(Fmt.aboutAmount(value, signed: true)).font(.acCallout.weight(.semibold).monospacedDigit()).foregroundStyle(Color.signed(value))
                             }
-                            (Text(L("Dove: ", "Where: ")).fontWeight(.semibold) + Text(Self.moveWhere(l))).font(.caption).foregroundStyle(.secondary)
+                            (Text(L("Dove: ", "Where: ")).fontWeight(.semibold) + Text(Self.moveWhere(l))).font(.acCaption).foregroundStyle(Color.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                             // A move the player does not want: skipped for
                             // today, or its item never offered again.
@@ -664,7 +664,7 @@ struct TodayView: View {
                 }
                 if let excluded = today?.excluded, !excluded.isEmpty {
                     HStack(spacing: 6) {
-                        Text(L("Mai proposti:", "Never offered:")).foregroundStyle(.secondary)
+                        Text(L("Mai proposti:", "Never offered:")).foregroundStyle(Color.muted)
                         ForEach(excluded, id: \.itemId) { x in
                             Text(x.name)
                             Button(L("consenti di nuovo", "allow again")) {
@@ -673,7 +673,7 @@ struct TodayView: View {
                             .buttonStyle(.link)
                         }
                     }
-                    .font(.caption)
+                    .font(.acCaption)
                     .padding(.top, 6)
                 }
             }
@@ -686,7 +686,7 @@ struct TodayView: View {
     private var timeChoice: some View {
         if let s = model.settings {
             VStack(alignment: .leading, spacing: 6) {
-                Text(L("Quanto tempo hai oggi?", "How much time do you have today?")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text(L("Quanto tempo hai oggi?", "How much time do you have today?")).font(.acCaption.weight(.medium)).foregroundStyle(Color.muted)
                 Picker("", selection: Binding(get: { s.timeChoice }, set: { v in model.updateSettings { $0.timeChoice = v } })) {
                     Text(L("Ho poco tempo", "Little time")).tag("short")
                     Text(L("Il solito", "The usual")).tag("usual")
@@ -700,7 +700,7 @@ struct TodayView: View {
                     Text(t.timeMeasured
                         ? L("Circa \(n) minuti, misurati sulle tue sessioni.", "About \(n) minutes, measured on your sessions.")
                         : L("Circa \(n) minuti: una stima, finché l'addon non ha misurato una settimana di gioco.", "About \(n) minutes: an estimate until the addon has measured a week of play."))
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: 340, alignment: .leading)
@@ -781,15 +781,15 @@ struct TodayView: View {
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 3) {
                     if !missing {
-                        Text(L("Guadagno previsto oggi", "Expected gain today")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text(L("Guadagno previsto oggi", "Expected gain today")).font(.acCaption.weight(.medium)).foregroundStyle(Color.muted)
                     }
-                    Text(missing ? L("Ancora nessun piano", "No plan yet") : t.headline).font(.title2.weight(.semibold)).textSelection(.enabled)
+                    Text(missing ? L("Ancora nessun piano", "No plan yet") : t.headline).font(.acTitle2.weight(.semibold)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if !empty, !t.evidenceText.isEmpty {
-                        Text(t.evidenceText).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(t.evidenceText).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     if !meta.isEmpty {
-                        Text(meta).font(.caption).foregroundStyle(.secondary)
+                        Text(meta).font(.acCaption).foregroundStyle(Color.muted)
                     }
                 }
                 Spacer(minLength: 8)
@@ -800,7 +800,7 @@ struct TodayView: View {
                 // What is missing and where to go (never "nothing to do"
                 // while data is missing).
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(emptyPlanText(t)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text(emptyPlanText(t)).font(.acCallout).fixedSize(horizontal: false, vertical: true)
                     if (model.dashboard?.quoteCount ?? 0) == 0 {
                         Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
                     }
@@ -809,14 +809,14 @@ struct TodayView: View {
                 planLines(t.lines)
             }
             if let c = t.concentration {
-                Label(c, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.caution)
+                Label(c, systemImage: "exclamationmark.triangle").font(.acCaption).foregroundStyle(Color.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let note = t.riskNote {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(note).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     Button(L("Impostazioni › Strategia", "Settings › Strategy")) { model.openSettings(SettingsTab.strategy) }
-                        .buttonStyle(GoldLink()).font(.caption).fixedSize()
+                        .buttonStyle(GoldLink()).font(.acCaption).fixedSize()
                 }
             }
             if !t.leftOut.isEmpty { leftOut(t.leftOut) }
@@ -900,16 +900,16 @@ struct TodayView: View {
         return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(Self.kindName(kind))
-                    .font(.system(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
+                    .font(.acSystem(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(Color.muted)
                 // A sale from stock counts what it adds over a merchant's
                 // price: said once, on the group.
                 if kind == "sell" {
-                    Text(L("in più rispetto al mercante", "over a merchant's price")).font(.caption).foregroundStyle(.tertiary)
+                    Text(L("in più rispetto al mercante", "over a merchant's price")).font(.acCaption).foregroundStyle(Color.faint)
                 }
                 Spacer(minLength: 8)
                 // Over the rows' figures, the bar's width to its right.
                 Text(verbatim: Fmt.compactCoins(total, signed: true))
-                    .font(.callout.weight(.semibold)).monospacedDigit()
+                    .font(.acCallout.weight(.semibold)).monospacedDigit()
                     .foregroundStyle(Color.signed(total))
                     .padding(.trailing, RangeBar.width + 8)
                     .help(L("Il gruppo in tutto: \(Fmt.signedCoins(total))", "The group in all: \(Fmt.signedCoins(total))"))
@@ -937,7 +937,7 @@ struct TodayView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.acSystem(size: 10, weight: .semibold))
                     .rotationEffect(.degrees(open ? 90 : 0))
                 Text(open
                      ? L("Mostra meno", "Show fewer")
@@ -945,7 +945,7 @@ struct TodayView: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .font(.callout)
+            .font(.acCallout)
             .foregroundStyle(Color.gold)
             .padding(.leading, 26)
             .contentShape(Rectangle())
@@ -1001,7 +1001,7 @@ struct TodayView: View {
         let tagsSayWhy = l.kind == "sell" && l.stop == "whole"
         // What the line is for first, then why it has that quantity.
         var tags: [RowTag] = [Self.purposeOf(l.kind)] + Fmt.saleTags(hours: l.durationHours, speed: l.speed)
-        if l.outlet == "disenchant" { tags.append(RowTag(text: L("da disincantare", "to disenchant"), color: .secondary)) }
+        if l.outlet == "disenchant" { tags.append(RowTag(text: L("da disincantare", "to disenchant"), color: .muted)) }
         if l.kind != "cooldown", let cut = Fmt.limitTag(stop: l.stop, limit: l.limit) { tags.append(cut) }
         // A sign that the line may be wrong in the game: never the next
         // move; its words in the tooltip.
@@ -1017,13 +1017,13 @@ struct TodayView: View {
                 HStack(spacing: 8) {
                     ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
                     Text(verbatim: "\(Fmt.int(l.quantity))× \(l.name)")
-                        .font(.callout.weight(.medium))
+                        .font(.acCallout.weight(.medium))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     RowTags(tags: tags)
                     Spacer(minLength: 8)
                     OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: true, scale: scale, tip: tip)
-                        .font(.callout)
+                        .font(.acCallout)
                 }
                 .contentShape(Rectangle())
             }
@@ -1032,19 +1032,19 @@ struct TodayView: View {
             .help(tip)
             WrapRow(spacing: 12) {
                 ForEach(Array(Self.lineFigures(l).enumerated()), id: \.offset) { _, f in
-                    (Text(f.label).foregroundStyle(.tertiary) + Text(verbatim: " " + f.value))
+                    (Text(f.label).foregroundStyle(Color.faint) + Text(verbatim: " " + f.value))
                         .lineLimit(1)
                         .help(f.help)
                 }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.acCaption)
+            .foregroundStyle(Color.muted)
             .padding(.leading, 26)
             // The figures an experienced player asks for, and the "Why?".
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 WrapRow(spacing: 12) {
                     ForEach(Array(Self.advancedFigures(l).enumerated()), id: \.offset) { _, f in
-                        (Text(f.label).foregroundStyle(.tertiary) + Text(verbatim: " ") + Text(verbatim: f.value).foregroundStyle(f.color ?? Color.secondary))
+                        (Text(f.label).foregroundStyle(Color.faint) + Text(verbatim: " ") + Text(verbatim: f.value).foregroundStyle(f.color ?? Color.muted))
                             .lineLimit(1)
                             .help(f.help)
                     }
@@ -1052,12 +1052,12 @@ struct TodayView: View {
                 Spacer(minLength: 8)
                 whyButton(l.key)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.acCaption)
+            .foregroundStyle(Color.muted)
             .padding(.leading, 26)
             // How the last advice of this item went, from the player's own records.
             if let last = l.lastTime {
-                Text(last).font(.caption).foregroundStyle(.tertiary)
+                Text(last).font(.acCaption).foregroundStyle(Color.faint)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 26)
@@ -1115,10 +1115,10 @@ struct TodayView: View {
     private func leftOut(_ items: [LeftOutInfo]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Disclosure(L("Lasciati fuori (\(items.count))", "Left out (\(items.count))"), isOpen: $leftOutOpen)
-                .font(.callout)
+                .font(.acCallout)
             if leftOutOpen {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, l in
-                    Text(verbatim: "\(l.name) — \(l.why)").font(.caption).foregroundStyle(.secondary)
+                    Text(verbatim: "\(l.name) — \(l.why)").font(.acCaption).foregroundStyle(Color.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1168,8 +1168,8 @@ struct TodayView: View {
 
     private func figure(_ title: String, _ value: Text, _ tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            value.font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(tint)
+            Text(title).font(.acCaption).foregroundStyle(Color.muted)
+            value.font(.acTitle3.monospacedDigit().weight(.semibold)).foregroundStyle(tint)
         }
     }
 
@@ -1177,12 +1177,12 @@ struct TodayView: View {
     /// to do it is behind "Come farlo in gioco".
     private func step(_ n: Int, _ title: String, _ text: String, _ place: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(Color.gold)
+            Text("\(n)").font(.acHeadline.monospacedDigit()).foregroundStyle(Color.gold)
                 .frame(width: 26, height: 26).background(Color.gold.opacity(0.14), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-                Text(place).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.acHeadline)
+                Text(text).font(.acCallout).fixedSize(horizontal: false, vertical: true)
+                Text(place).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -1253,24 +1253,24 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(L("Scorta per il reset (a parte, non si somma al guadagno di oggi)", "Stock for the reset (apart, not added to today's gain)"))
-                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .font(.acCaption.weight(.medium)).foregroundStyle(Color.muted)
                         .help(Fmt.glossary("reset"))
-                    Text(r.amount).font(.title2.weight(.semibold)).textSelection(.enabled)
+                    Text(r.amount).font(.acTitle2.weight(.semibold)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if !r.evidenceText.isEmpty {
-                        Text(r.evidenceText).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(r.evidenceText).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(spacing: 6) {
-                        Chip(text: Self.rhythmName(r.rhythm.state), color: r.rhythm.state == "on" ? Color.profit : Color.secondary)
+                        Chip(text: Self.rhythmName(r.rhythm.state), color: r.rhythm.state == "on" ? Color.profit : Color.muted)
                             .help(r.rhythm.text)
-                        Chip(text: Self.weekBandName(r.weekBand, days: r.bandDays), color: r.weekBand == "failed" ? Color.caution : Color.secondary)
+                        Chip(text: Self.weekBandName(r.weekBand, days: r.bandDays), color: r.weekBand == "failed" ? Color.caution : Color.muted)
                     }
                     .padding(.top, 3)
                 }
                 resetLines(r.lines)
                 if !r.riskText.isEmpty {
-                    Text(r.riskText).font(.caption)
-                        .foregroundStyle(Self.riskMatters(r) ? Color.caution : Color.secondary)
+                    Text(r.riskText).font(.acCaption)
+                        .foregroundStyle(Self.riskMatters(r) ? Color.caution : Color.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -1311,10 +1311,10 @@ struct TodayView: View {
     private func resetLine(_ l: ResetStockLineInfo, scale: RangeScale) -> some View {
         var tags: [RowTag] = [Fmt.purpose("reset")]
         if l.lots > 0 {
-            tags.append(RowTag(text: "\(Fmt.int(l.lots)) × \(Fmt.int(l.lotSize))", color: .secondary))
+            tags.append(RowTag(text: "\(Fmt.int(l.lots)) × \(Fmt.int(l.lotSize))", color: .muted))
         }
-        if let hours = l.durationHours { tags.append(RowTag(text: "\(hours) h", color: .secondary)) }
-        if let day = l.bestWeekday, !day.isEmpty { tags.append(RowTag(text: day, color: .secondary)) }
+        if let hours = l.durationHours { tags.append(RowTag(text: "\(hours) h", color: .muted)) }
+        if let day = l.bestWeekday, !day.isEmpty { tags.append(RowTag(text: day, color: .muted)) }
         let lots = l.lots > 0 ? L("\(Fmt.int(l.lots)) lotti da \(Fmt.int(l.lotSize)). ", "\(Fmt.int(l.lots)) batches of \(Fmt.int(l.lotSize)). ") + Fmt.glossary("lotto") : ""
         let tip = ([l.name] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean) + [l.why, l.riskText, lots])
             .filter { !$0.isEmpty }
@@ -1327,21 +1327,21 @@ struct TodayView: View {
             HStack(spacing: 8) {
                 ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
                 Text(verbatim: l.name)
-                    .font(.callout.weight(.medium))
+                    .font(.acCallout.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text(verbatim: quantity)
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.acCallout).foregroundStyle(Color.muted)
                     .lineLimit(1).fixedSize()
                 if craft, l.inToday > 0 {
                     Text(verbatim: L("+\(Fmt.int(l.inToday)) oggi", "+\(Fmt.int(l.inToday)) today"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.acCaption).foregroundStyle(Color.muted)
                         .lineLimit(1).fixedSize()
                 }
                 RowTags(tags: tags)
                 Spacer(minLength: 8)
                 OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: true, scale: scale, tip: tip, bar: !model.simpleMode)
-                    .font(.callout)
+                    .font(.acCallout)
             }
             .contentShape(Rectangle())
         }
@@ -1409,7 +1409,7 @@ struct TodayView: View {
                     EmptyLine(text: L("Nessuna occasione sicura adesso.", "No safe bargain right now."),
                               action: (title: L("Apri Occasioni", "Open Bargains"), run: { model.go(to: .trading) }))
                 } else {
-                    Text(verbatim: "…").font(.callout).foregroundStyle(.secondary)
+                    Text(verbatim: "…").font(.acCallout).foregroundStyle(Color.muted)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -1451,10 +1451,10 @@ struct TodayView: View {
         return Button { model.openItem(id, name: name) } label: {
             HStack(spacing: 8) {
                 ItemIcon(icon: nil, size: 18, fallback: symbol)
-                Text(verbatim: "\(Fmt.int(quantity))× \(name)").font(.callout.weight(.medium)).lineLimit(1)
+                Text(verbatim: "\(Fmt.int(quantity))× \(name)").font(.acCallout.weight(.medium)).lineLimit(1)
                 RowTags(tags: [Fmt.purpose("deal")])
                 Spacer(minLength: 8)
-                OutcomeText(outcome: outcome, fallback: profit, loss: true, scale: scale, tip: tip, bar: !model.simpleMode).font(.callout)
+                OutcomeText(outcome: outcome, fallback: profit, loss: true, scale: scale, tip: tip, bar: !model.simpleMode).font(.acCallout)
             }
             .contentShape(Rectangle())
         }
@@ -1475,7 +1475,7 @@ struct TodayView: View {
                     EmptyLine(text: L("Niente da fare con quello che hai in borsa, banca e posta.", "Nothing to do with what is in your bags, bank and mail."),
                               action: (title: L("Apri Professioni", "Open Professions"), run: { model.openProduction("stock") }))
                 } else {
-                    Text(verbatim: "…").font(.callout).foregroundStyle(.secondary)
+                    Text(verbatim: "…").font(.acCallout).foregroundStyle(Color.muted)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -1497,16 +1497,16 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
                     Image(systemName: "flag.2.crossed.fill").foregroundStyle(Color.gold)
-                    Text(e.title).font(.callout.weight(.semibold))
+                    Text(e.title).font(.acCallout.weight(.semibold))
                     Spacer()
-                    Text(DashboardView.countdown(e.startsAt)).font(.callout.monospacedDigit()).foregroundStyle(Color.gold)
+                    Text(DashboardView.countdown(e.startsAt)).font(.acCallout.monospacedDigit()).foregroundStyle(Color.gold)
                 }
                 let up = e.items.filter { $0.expect == "up" && $0.itemId != nil }.prefix(4).map(\.name)
                 if !up.isEmpty {
                     Text(L("Domanda in salita per: ", "Demand rising for: ") + up.joined(separator: ", ") + ".")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.acCaption).foregroundStyle(Color.muted)
                 }
-                if let m = DashboardView.measured(e) { Text(m).font(.caption).foregroundStyle(.secondary) }
+                if let m = DashboardView.measured(e) { Text(m).font(.acCaption).foregroundStyle(Color.muted) }
             }
         }
     }
@@ -1621,8 +1621,8 @@ struct GoalPanel: View {
                 } else if !hasGoal {
                     // No goal: one line, and the link that opens the form.
                     HStack(spacing: 8) {
-                        Text(L("Nessun obiettivo", "No goal")).font(.callout).foregroundStyle(.secondary)
-                        Button(L("Imposta", "Set")) { startEditing() }.buttonStyle(GoldLink()).font(.callout)
+                        Text(L("Nessun obiettivo", "No goal")).font(.acCallout).foregroundStyle(Color.muted)
+                        Button(L("Imposta", "Set")) { startEditing() }.buttonStyle(GoldLink()).font(.acCallout)
                         Spacer(minLength: 0)
                     }
                 } else if let d = info {
@@ -1719,7 +1719,7 @@ struct GoalPanel: View {
                     MoneyField(title: "1000g", copper: $amount)
                 } else if choices.isEmpty {
                     Text(L("Nessuna professione sotto 300 con un percorso: servono le professioni dei personaggi.", "No profession under 300 with a path: your characters' professions are needed."))
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.acCallout).foregroundStyle(Color.muted)
                 } else {
                     Text(L("Voglio portare a 300", "I want to take to 300"))
                     Picker("", selection: pickedKey) {
@@ -1746,7 +1746,7 @@ struct GoalPanel: View {
             if kind == "profession" {
                 Text(L("L'oro non si scrive: viene dal percorso a 300 ai prezzi di oggi, tratto per tratto.",
                        "The gold is not typed: it comes from the path to 300 at today's prices, one stretch at a time."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.acCaption).foregroundStyle(Color.muted)
             }
         }
     }
@@ -1758,25 +1758,25 @@ struct GoalPanel: View {
     private func odds(_ d: GoldGoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if !d.headline.isEmpty {
-                Text(d.headline).font(.title2.weight(.semibold)).foregroundStyle(Self.headlineColor(d.reachWord))
+                Text(d.headline).font(.acTitle2.weight(.semibold)).foregroundStyle(Self.headlineColor(d.reachWord))
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if !d.sentence.isEmpty {
-                Text(d.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(d.sentence).font(.acCallout).fixedSize(horizontal: false, vertical: true)
             }
             if !d.needText.isEmpty {
-                Text(d.needText).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(d.needText).font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
             if let lever = d.leverText, !lever.isEmpty {
-                Text(lever).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(lever).font(.acCallout).fixedSize(horizontal: false, vertical: true)
             }
             if let arrival = Self.arrival(d) {
-                Text(arrival).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(arrival).font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
             if !d.notes.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(d.notes.enumerated()), id: \.offset) { _, note in
-                        Text(note).font(.caption).foregroundStyle(Self.falling(note) ? Color.caution : Color.secondary)
+                        Text(note).font(.acCaption).foregroundStyle(Self.falling(note) ? Color.caution : Color.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -1827,13 +1827,13 @@ struct GoalPanel: View {
             if line.hasSuffix(link) {
                 let head = String(line.dropLast(link.count)).trimmingCharacters(in: .whitespaces)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(head).foregroundStyle(.secondary)
+                    Text(head).foregroundStyle(Color.muted)
                     Button(link) { model.go(to: .accounting) }.buttonStyle(GoldLink())
                 }
-                .font(.caption)
+                .font(.acCaption)
                 .padding(.horizontal, 4)
             } else {
-                Text(line).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+                Text(line).font(.acCaption).foregroundStyle(Color.muted).padding(.horizontal, 4)
             }
         }
     }

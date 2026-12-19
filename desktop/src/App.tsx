@@ -61,6 +61,13 @@ function useAppearance(appearance: string) {
   }, [appearance]);
 }
 
+/** The text's size: every font size is in rem, so the root's size scales them all. */
+function useTextSize(size: string) {
+  useEffect(() => {
+    document.documentElement.dataset.text = size === "large" ? "large" : "normal";
+  }, [size]);
+}
+
 function NavItem(p: { title: string; icon: Section["icon"]; active: boolean; onClick: () => void }) {
   const Icon = p.icon;
   return (
@@ -316,6 +323,7 @@ export function App() {
   const { app, nav } = useStore();
   const [searching, setSearching] = useState(false);
   useAppearance(nav.appearance);
+  useTextSize(nav.textSize);
   const dashboard = useLoad(() => engine.dashboard(store.app!.market), [], { quiet: true });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

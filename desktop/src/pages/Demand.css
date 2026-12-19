@@ -62,7 +62,7 @@
   column-gap: 10px;
 }
 .dm-label {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .dm-bars {
   min-width: 0;
@@ -90,10 +90,10 @@
   background: var(--dm-projected);
 }
 .dm-share {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .dm-change {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .dm-spark {
@@ -106,7 +106,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .dm-armor-row {
   display: flex;
@@ -115,7 +115,7 @@
 }
 .dm-delta {
   width: 40px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .dm-item {

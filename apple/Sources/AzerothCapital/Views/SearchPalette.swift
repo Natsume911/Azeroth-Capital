@@ -121,6 +121,7 @@ enum SearchIndex {
     private static let settings: [(tab: String, name: (String, String), words: String)] = [
         (SettingsTab.general, ("Lingua", "Language"), "italiano english inglese language lingua"),
         (SettingsTab.general, ("Aspetto", "Appearance"), "tema theme scuro dark chiaro light"),
+        (SettingsTab.general, ("Dimensione del testo", "Text size"), "testo grande large font carattere accessibilità accessibility"),
         (SettingsTab.general, ("Regione e casa d'aste", "Region and auction house"), "regione region reame realm tipo di reame ruleset casa d'aste auction house fazione faction europa europe america"),
         (SettingsTab.general, ("Modalità demo", "Demo mode"), "demo prova fittizio fictional"),
         (SettingsTab.game, ("Cartella del gioco", "Game folder"), "cartella folder gioco game wow world of warcraft forever percorso path installazione"),
@@ -310,10 +311,10 @@ struct SearchPalette: View {
         let rows = groups.flatMap(\.rows)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(Color.muted)
                 TextField(L("Cerca oggetti, ricette, pagine, impostazioni…", "Search items, recipes, pages, settings…"), text: $query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 15))
+                    .font(.acSystem(size: 15))
                     .focused($focused)
                     .onSubmit { open(rows.first(where: { $0.id == index })?.found) }
                     .onKeyPress(.downArrow) { move(1, of: rows.count); return .handled }
@@ -328,8 +329,8 @@ struct SearchPalette: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(groups) { g in
                             Text(g.id)
-                                .font(.system(size: 10.5, weight: .semibold)).tracking(1.1).textCase(.uppercase)
-                                .foregroundStyle(.tertiary)
+                                .font(.acSystem(size: 10.5, weight: .semibold)).tracking(1.1).textCase(.uppercase)
+                                .foregroundStyle(Color.faint)
                                 .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 4)
                             ForEach(g.rows) { r in
                                 row(r).id(r.id)
@@ -337,7 +338,7 @@ struct SearchPalette: View {
                         }
                         if !folded.isEmpty, rows.isEmpty, !waiting {
                             Text(L("Niente per «\(query.trimmingCharacters(in: .whitespaces))».", "Nothing for “\(query.trimmingCharacters(in: .whitespaces))”."))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.muted)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 22)
                         }
@@ -356,8 +357,8 @@ struct SearchPalette: View {
                     .keyboardShortcut(.cancelAction)
                     .buttonStyle(GoldLink())
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(.acCaption)
+            .foregroundStyle(Color.muted)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background(Color.well)
@@ -393,23 +394,23 @@ struct SearchPalette: View {
                     .foregroundStyle(Color.gold).frame(width: 22)
                 Text(d.title).fontWeight(on ? .semibold : .regular).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(d.place()).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(d.place()).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
             case .item(let item):
                 ItemIcon(icon: item.icon, quality: item.quality, size: 20).frame(width: 22)
                 ItemName(name: item.name, quality: item.quality).fontWeight(on ? .semibold : .regular)
                 Spacer(minLength: 8)
-                Text(coins: item.minBuyout).font(.callout).monospacedDigit()
-                Text(pricesPlace).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(coins: item.minBuyout).font(.acCallout).monospacedDigit()
+                Text(pricesPlace).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
             case .recipe(let c):
                 Image(systemName: "flask").foregroundStyle(Color.gold).frame(width: 22)
                 Text(c.name).fontWeight(on ? .semibold : .regular).lineLimit(1)
                 Text("· " + Fmt.profession(c.profession) + (c.known ? L(" · nota", " · known") : ""))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(pricesPlace).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(pricesPlace).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                     .help(L("Si apre l'oggetto che crea, con la ricetta e i suoi materiali.", "Opens the item it makes, with the recipe and its materials."))
             }
-            Image(systemName: "return").font(.caption).foregroundStyle(Color.gold).opacity(on ? 1 : 0)
+            Image(systemName: "return").font(.acCaption).foregroundStyle(Color.gold).opacity(on ? 1 : 0)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 7)

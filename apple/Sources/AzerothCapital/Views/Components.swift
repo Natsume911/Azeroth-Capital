@@ -21,18 +21,18 @@ struct MetricTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                if let icon { Image(systemName: icon).font(.caption).foregroundStyle(Color.gold) }
-                Text(title).font(.system(size: 10.5, weight: .semibold)).tracking(1.1).textCase(.uppercase).foregroundStyle(.secondary)
+                if let icon { Image(systemName: icon).font(.acCaption).foregroundStyle(Color.gold) }
+                Text(title).font(.acSystem(size: 10.5, weight: .semibold)).tracking(1.1).textCase(.uppercase).foregroundStyle(Color.muted)
                     .lineLimit(1).minimumScaleFactor(0.8).help(title)
                 if let help { HelpTip(help) }
             }
             valueText
-                .font(.system(size: 24, weight: .semibold).monospacedDigit())
+                .font(.acSystem(size: 24, weight: .semibold).monospacedDigit())
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
             if let badge { Chip(text: badge, color: .caution) }
-            if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
+            if let detail { Text(detail).font(.acCaption).foregroundStyle(Color.muted).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
         }
         .frame(maxWidth: .infinity, minHeight: 82, alignment: .topLeading)
         .padding(.horizontal, 16)
@@ -73,14 +73,14 @@ struct Panel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(title).font(.system(size: 11, weight: .semibold)).tracking(1.2).textCase(.uppercase).foregroundStyle(.secondary)
+                Text(title).font(.acSystem(size: 11, weight: .semibold)).tracking(1.2).textCase(.uppercase).foregroundStyle(Color.muted)
                 if let help {
                     HelpTip(help, label: helpLabel)
                 } else if let helpContent {
                     HelpPopover(label: helpLabel) { helpContent }
                 }
                 Spacer()
-                if let trailing { trailing.font(.callout) }
+                if let trailing { trailing.font(.acCallout) }
             }
             content
         }
@@ -151,10 +151,10 @@ struct MoneyText: View {
     var body: some View {
         if signed {
             Text(signedCoins: copper)
-                .font(.body.monospacedDigit())
+                .font(.acBody.monospacedDigit())
                 .foregroundStyle(Color.signed(copper))
         } else {
-            Text(coins: copper).font(.body.monospacedDigit())
+            Text(coins: copper).font(.acBody.monospacedDigit())
         }
     }
 }
@@ -230,7 +230,7 @@ struct OutcomeDetail: View {
                 if let own = Fmt.ownTag(outcome) { OutcomeTag(text: own) }
             }
             if loss, let odds = Fmt.lossLine(outcome) {
-                Text(odds).font(.caption).foregroundStyle(Color.caution)
+                Text(odds).font(.acCaption).foregroundStyle(Color.caution)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -310,7 +310,7 @@ struct RangeBar: View {
                         segment(xLo, xHi, hi <= 0 ? Color.loss.opacity(0.75) : gain, y: y)
                     }
                     if crosses {
-                        Rectangle().fill(Color.secondary)
+                        Rectangle().fill(Color.muted)
                             .frame(width: 1, height: geo.size.height - 1)
                             .position(x: x0, y: y)
                     }
@@ -325,7 +325,7 @@ struct RangeBar: View {
                     p.move(to: CGPoint(x: 2, y: y))
                     p.addLine(to: CGPoint(x: w - 2, y: y))
                 }
-                .stroke(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 3]))
+                .stroke(Color.muted.opacity(0.5), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 3]))
             }
         }
         .frame(width: Self.width, height: 10)
@@ -370,8 +370,8 @@ struct OutcomeTag: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(.secondary)
+            .font(.acSystem(size: 10.5, weight: .medium))
+            .foregroundStyle(Color.muted)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 6)
@@ -417,12 +417,12 @@ struct EmptyState: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 34)).foregroundStyle(.secondary)
+            Image(systemName: icon).font(.acSystem(size: 34)).foregroundStyle(Color.muted)
             HStack(spacing: 4) {
-                Text(title).font(.headline)
+                Text(title).font(.acHeadline)
                 if let help { HelpTip(help) }
             }
-            Text(message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
+            Text(message).font(.acCallout).foregroundStyle(Color.muted).multilineTextAlignment(.center).frame(maxWidth: 460)
             if let action {
                 if prominent {
                     Button(action.title, action: action.run).buttonStyle(.borderedProminent)
@@ -445,8 +445,8 @@ struct EmptyLine: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(text)
-            if let action { Button(action.title, action: action.run).buttonStyle(GoldLink()).font(.callout).fixedSize() }
+            Text(text).font(.acCallout).foregroundStyle(Color.muted).lineLimit(1).help(text)
+            if let action { Button(action.title, action: action.run).buttonStyle(GoldLink()).font(.acCallout).fixedSize() }
             Spacer(minLength: 0)
         }
     }
@@ -488,7 +488,7 @@ struct ItemIcon: View {
     }
 
     private var symbol: some View {
-        Image(systemName: fallback).font(.system(size: size * 0.42)).foregroundStyle(.secondary)
+        Image(systemName: fallback).font(.system(size: size * 0.42)).foregroundStyle(Color.muted)
     }
 
     /// Icon names are file names (`inv_misc_herb_16`): anything else is not
@@ -507,7 +507,7 @@ struct ItemName: View {
     var body: some View {
         HStack(spacing: 6) {
             if let q = quality, q != 1 {
-                Image(systemName: "diamond.fill").font(.system(size: 7)).foregroundStyle(Color.quality(q))
+                Image(systemName: "diamond.fill").font(.acSystem(size: 7)).foregroundStyle(Color.quality(q))
                     .accessibilityLabel(Fmt.quality(q))
             }
             Text(name).lineLimit(1)
@@ -522,7 +522,7 @@ struct WarningChips: View {
         HStack(spacing: 4) {
             ForEach(codes.filter { $0 != "estimated_prices" }, id: \.self) { code in
                 Text(Fmt.warning(code))
-                    .font(.caption2)
+                    .font(.acCaption2)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Color.orange.opacity(0.18), in: Capsule())
@@ -560,7 +560,7 @@ struct Chip: View {
 
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.semibold))
+            .font(.acCaption2.weight(.semibold))
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
@@ -614,7 +614,7 @@ struct HelpTip: View {
             shown.toggle()
         } label: {
             Image(systemName: "questionmark.circle")
-                .font(.system(size: 13))
+                .font(.acSystem(size: 13))
                 .foregroundStyle(shown ? AnyShapeStyle(Color.gold) : AnyShapeStyle(HierarchicalShapeStyle.tertiary))
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
@@ -624,7 +624,7 @@ struct HelpTip: View {
         .accessibilityLabel(label ?? L("Spiegazione", "Explanation"))
         .popover(isPresented: $shown, arrowEdge: .bottom) {
             Text(text)
-                .font(.callout)
+                .font(.acCallout)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .padding(12)
@@ -650,7 +650,7 @@ struct HelpPopover<Content: View>: View {
             shown.toggle()
         } label: {
             Image(systemName: "questionmark.circle")
-                .font(.system(size: 13))
+                .font(.acSystem(size: 13))
                 .foregroundStyle(shown ? AnyShapeStyle(Color.gold) : AnyShapeStyle(HierarchicalShapeStyle.tertiary))
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
@@ -660,7 +660,7 @@ struct HelpPopover<Content: View>: View {
         .accessibilityLabel(label ?? L("Spiegazione", "Explanation"))
         .popover(isPresented: $shown, arrowEdge: .bottom) {
             content
-                .font(.callout)
+                .font(.acCallout)
                 .textSelection(.enabled)
                 .padding(12)
                 .frame(width: 360, alignment: .leading)
@@ -677,7 +677,7 @@ enum StatusTone {
         case .ok: return .profit
         case .warn: return .caution
         case .err: return .loss
-        case .off: return .secondary
+        case .off: return .muted
         case .gold: return .gold
         }
     }
@@ -712,8 +712,8 @@ struct StatusChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: tone.symbol).font(.system(size: 10, weight: .semibold))
-            Text(text).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            Image(systemName: tone.symbol).font(.acSystem(size: 10, weight: .semibold))
+            Text(text).font(.acSystem(size: 11, weight: .semibold)).lineLimit(1)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 1)
@@ -747,11 +747,11 @@ struct SettingsStatus: View {
                         if item.busy {
                             ProgressView().controlSize(.small).frame(width: 18, height: 18)
                         } else {
-                            Image(systemName: item.tone.outline).font(.system(size: 18)).foregroundStyle(item.tone.color)
+                            Image(systemName: item.tone.outline).font(.acSystem(size: 18)).foregroundStyle(item.tone.color)
                         }
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(item.key).font(.system(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
-                            Text(item.value).font(.system(size: 13, weight: .medium)).lineLimit(1).help(item.value)
+                            Text(item.key).font(.acSystem(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(Color.muted)
+                            Text(item.value).font(.acSystem(size: 13, weight: .medium)).lineLimit(1).help(item.value)
                         }
                         Spacer(minLength: 0)
                     }
@@ -790,8 +790,8 @@ struct TabBar: View {
                 let on = selection == t.id
                 Button { selection = t.id } label: {
                     Text(t.title)
-                        .font(.system(size: 13.5, weight: on ? .semibold : .medium))
-                        .foregroundStyle(on ? Color.primary : Color.secondary)
+                        .font(.acSystem(size: 13.5, weight: on ? .semibold : .medium))
+                        .foregroundStyle(on ? Color.primary : Color.muted)
                         .lineLimit(1)
                         .fixedSize()
                         .padding(.horizontal, 12)
@@ -835,10 +835,10 @@ struct SettingsGroup<Content: View>: View {
         } header: {
             if let title {
                 HStack(spacing: 4) {
-                    Text(title).font(.system(size: 11, weight: .semibold)).tracking(1.2).textCase(.uppercase).foregroundStyle(.secondary)
+                    Text(title).font(.acSystem(size: 11, weight: .semibold)).tracking(1.2).textCase(.uppercase).foregroundStyle(Color.muted)
                     if let help { HelpTip(help) }
                     Spacer()
-                    if let trailing { trailing.font(.callout) }
+                    if let trailing { trailing.font(.acCallout) }
                 }
             }
         }
@@ -882,7 +882,7 @@ struct SettingRow<Control: View>: View {
         } label: {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 2) {
-                    Text(label).font(.system(size: 13, weight: .medium))
+                    Text(label).font(.acSystem(size: 13, weight: .medium))
                     if let help {
                         HelpTip(help)
                     } else if let helpContent {
@@ -893,8 +893,8 @@ struct SettingRow<Control: View>: View {
                     HStack(spacing: 4) {
                         if let helper {
                             Text(helper)
-                                .font(mono ? Font.system(size: 11.5, weight: .regular, design: .monospaced) : Font.caption)
-                                .foregroundStyle(caution ? Color.caution : Color.secondary)
+                                .font(mono ? Font.acSystem(size: 11.5, weight: .regular, design: .monospaced) : Font.acCaption)
+                                .foregroundStyle(caution ? Color.caution : Color.muted)
                                 .lineLimit(wrap ? nil : 1)
                                 .fixedSize(horizontal: false, vertical: wrap)
                                 .truncationMode(mono ? .middle : .tail)
@@ -908,7 +908,7 @@ struct SettingRow<Control: View>: View {
                                     Image(systemName: "arrow.up.right")
                                 }
                             }
-                            .font(.caption)
+                            .font(.acCaption)
                         }
                     }
                 }
@@ -946,7 +946,7 @@ struct NumberField: View {
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .multilineTextAlignment(.trailing)
-                .font(.body.monospacedDigit())
+                .font(.acBody.monospacedDigit())
                 .frame(width: 76)
                 .focused($focused)
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.loss, lineWidth: 1).opacity(invalid ? 1 : 0))
@@ -954,7 +954,7 @@ struct NumberField: View {
                 .onChange(of: focused) {
                     if !focused { commit(revert: true) }
                 }
-            Text(unit).foregroundStyle(.secondary).frame(minWidth: 34, alignment: .leading)
+            Text(unit).foregroundStyle(Color.muted).frame(minWidth: 34, alignment: .leading)
             Stepper("", value: Binding(get: { value }, set: { v in onCommit(clamp(v)) }), in: range, step: step)
                 .labelsHidden()
         }
@@ -1048,7 +1048,7 @@ struct Disclosure: View {
                     .fontWeight(link ? .regular : .medium)
                     .foregroundStyle(link ? Color.gold : Color.primary)
                 if let summary {
-                    Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(summary).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                 }
                 if link { chevron }
                 if !link { Spacer(minLength: 0) }
@@ -1061,8 +1061,8 @@ struct Disclosure: View {
 
     private var chevron: some View {
         Image(systemName: "chevron.right")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(link ? Color.gold : Color.secondary)
+            .font(.acSystem(size: 11, weight: .semibold))
+            .foregroundStyle(link ? Color.gold : Color.muted)
             .rotationEffect(.degrees(isOpen ? 90 : 0))
     }
 }
