@@ -643,6 +643,46 @@ Five to remember; `/ac help` lists only these:
 
 Alias: `/azerothcapital`.
 
+## Living with other addons
+
+Every hook the addon puts on the game is **additive**: it runs after the game's own code and after (or before) any other addon's hook on the same function or window, and never replaces it. It uses `hooksecurefunc` (a post-hook the game keeps secure), `HookScript` (adds a script beside the frame's own) and `TooltipDataProcessor.AddTooltipPostCall` (adds lines after the tooltip is built); `SetScript` only on frames it created. Secure buttons (the ones that open a profession) are its own, changed only out of combat. Its heavy work is spread over frames and waits out of combat.
+
+The hooks, checked in the code (0.14.3):
+
+| Where | Hook | What it does | Additive |
+|---|---|---|---|
+| Item tooltip (`Market.lua`, `Home.lua`) | `TooltipDataProcessor.AddTooltipPostCall(Item)`; `GameTooltip:HookScript("OnTooltipSetItem")` on a client without it | adds the advice and price lines; notes the first hover | yes |
+| Buying (`AuctionQueue.lua`) | `hooksecurefunc(C_AuctionHouse, "StartCommoditiesPurchase"/"ConfirmCommoditiesPurchase"/"PlaceBid")` | records a purchase made from any window | yes |
+| Posting (`Auctions.lua`, `Guard.lua`) | `hooksecurefunc(C_AuctionHouse, "PostCommodity"/"PostItem")` | records the post; the price check after a post from another addon's window | yes |
+| Auction house (`NativeAuction.lua`) | `hooksecurefunc` on `AuctionHouseFrame:SelectBrowseResult`, `CommoditiesBuyFrame.BuyDisplay:SetPrice`, the sell frames' `SetItem`; `HookScript("OnShow")` on the Auctions list; `ScrollUtil.AddInitializedFrameCallback` on its rows | the chips, the ceiling, the price written (when allowed), the undercut label | yes |
+| Bags (`NativeAuction.lua`) | `hooksecurefunc("ContainerFrame_GenerateFrame")`; a texture of its own on the game's bag buttons | the gold corner on items to sell | yes |
+| Sell windows (`Guard.lua`) | its own child frames of the game's two sell frames and of Auctionator's sale box (an `OnUpdate` on its own frame, only while the window shows) | the price check | yes |
+| Profession window (`NativeCraft.lua`) | `hooksecurefunc` on the crafting page's `SelectRecipe`, `SetupMultipleInputBox` and `ValidateControls` | profit and the plan's quantity | yes |
+| Trainer (`NativeCraft.lua`) | `hooksecurefunc(GameTooltip, "SetTrainerService")`, `hooksecurefunc("ClassTrainerFrame_InitServiceButton")` | the skill each line teaches at | yes |
+| Merchant (`Resale.lua`) | `hooksecurefunc("MerchantFrame_Update")`, `hooksecurefunc(GameTooltip, "SetMerchantItem")` | goods worth reselling | yes |
+| Auction tooltip (`Disenchant.lua`) | `hooksecurefunc(AuctionHouseUtil, "SetAuctionHouseTooltip")` | the disenchant line | yes |
+| World map (`MapPins.lua`) | `WorldMapFrame:HookScript("OnShow")`, `hooksecurefunc(WorldMapFrame, "OnMapChanged")`, the canvas's `HookScript("OnSizeChanged")`; pins are its own frames | points and routes | yes |
+| Deleting an item (`Raid.lua`) | `hooksecurefunc("DeleteCursorItem")` | a raid's consumables not counted as used | yes |
+| Escape key | its own windows' names added to `UISpecialFrames` (never removed or replaced) | Escape closes them | yes |
+| Next step key (`Session.lua`) | keyboard captured only while *Choose a key* waits (16 s at most, out of combat), then released | binds the key the player presses | yes |
+
+None needed fixing in this version. The test `addon/tests/test_coexist.lua` checks that another addon's `hooksecurefunc` on posting still runs beside the addon's, that the tooltip's hooks are post calls, and that no script is set on a frame the addon did not make.
+
+**At login** (put off to the next frames) the addon notes which well-known addons run beside it; `/ac selftest`'s notes and the app's diagnostics say so (`coexist` in the save). It adapts where it has a setting for it:
+
+| Addon | Checked in the code | Adapted | Only the game can confirm |
+|---|---|---|---|
+| Auctionator | its public API (`Auctionator.API.v1`) for the shopping lists; its sale box for the price check; its full scan read for free | the app's lists become its shopping lists (option); the Auction panel stays off; with Auctionator's own **autoscan** on (`Auctionator.Config`, read only), the addon's full scan at the auction house is left to it (the server allows one every 15 minutes) and Auctionator's is read instead | that Auctionator's settings keep that name in the version you run; that its scan reaches the addon on Forever |
+| TradeSkillMaster | posts from its window are checked after they are made (the hook on posting); prices from its tooltips are not read | nothing to change: the chips and written prices live in the game's auction window, which TSM's replaces while it shows | that TSM's auction window and the addon's tooltip lines sit well together |
+| Questie | map pins are separate frames; item tooltip lines are post calls on both sides | nothing to change | the order of the two addons' tooltip lines, and pins over each other on a crowded map |
+| ElvUI | bags, tooltips, minimap: the addon's hooks are on the game's own frames | nothing to change; the gold corner on items to sell shows in the game's bags only (ElvUI's bags are its own) | ElvUI's skin over the addon's windows; the minimap button with ElvUI's minimap |
+| Leatrix Plus | no shared hook in the code (tooltips are post calls) | nothing to change | its tooltip and interface options beside the addon's lines |
+| TomTom | its public functions (`AddWaypoint`, `RemoveWaypoint`, `SetClosestWaypoint`) | used when present for /ac go, routes and map points | — |
+| Bag addons (Bagnon, AdiBags, Baganator, ArkInventory, BetterBags) | the gold corner is drawn on the game's own bag buttons | nothing to change; the corner shows in the game's bags only | — |
+| Skillet | the profession integration hooks the game's profession window | nothing to change; `/ac craft` opens the addon's own profession panel | — |
+
+What only a real client can confirm is marked above; nothing in this table was run against those addons in the game for this version.
+
 ## SavedVariables (`AzerothCapitalDB`, schema 2)
 
 File: `_forever_/WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua` (one per game account; the app reads them all).
@@ -809,7 +849,7 @@ bucket = {
 - **Invoices**: the time is estimated from the days left before the mail expires (30 days) and rounded to the hour, so that the same invoice read again gets the same key (deduplicated both in the addon and in the database). The key is `kind|item|n|amount||hour#copy`: the empty slot once held the buyer's or seller's name. Versions before 0.7 kept it; the first start after the update removes it from every invoice and its id (copies of one key numbered again), and the app keys its own records the same way, so nothing is counted twice.
 - **Your auctions' outcomes**: an outcome that does not name its auction (an invoice, a letter, a message) goes to the auction of that item it fits: for a sale, one running when it sold (the same units and unit price first); for an expiry, the one whose time ran out last before the letter. The app does the same for what the addon could not place, and never counts the "probably sold" estimate from the prices as an outcome.
 
-One more key, for the app's diagnostics:
+Two more keys, for the app's diagnostics:
 
 ```lua
 perf = {                        -- the last /ac perf report (also written at logout)
@@ -818,6 +858,7 @@ perf = {                        -- the last /ac perf report (also written at log
   jobs = { { k = "scan", n = runs, sum = ms, max = ms, last = ms, f = frames, fmax = ms }, … },  -- only measures that ran
   events = { { k = "BAG_UPDATE_DELAYED", n = count, sum = ms, max = ms }, … },              -- the eight costliest
 }
+coexist = { at = <unix>, seen = { "Auctionator", "ElvUI", … }, adapted = nil|{ "full scan left to Auctionator's autoscan" } }
 ```
 
 ## Data from the app (`Data/AppData.lua`)

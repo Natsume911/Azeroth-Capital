@@ -37,6 +37,7 @@ AuctionQueue.lua
 Auctions.lua
 AuctionUI.lua
 Auctionator.lua
+Coexist.lua
 Scan.lua
 Vendor.lua
 HotfixData.lua

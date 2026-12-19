@@ -621,6 +621,8 @@ local AUTO_AFTER = 30 * 60
 function S.AutoScanDue()
 	S.Watchdog()
 	if not (ns.db and ns.db.settings.autoScan ~= false) or S.running or S.Wait() > 0 then return false end
+	-- Another addon scans by itself (Coexist.lua): its scan is read instead.
+	if ns.Coexist and ns.Coexist.ScanLeftTo() then return false end
 	local last = S.Last()
 	return not last or now() - (tonumber(last.at) or 0) >= AUTO_AFTER
 end
