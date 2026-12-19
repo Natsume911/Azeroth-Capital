@@ -10,23 +10,30 @@
 //!
 //! * [`Index`] (`index.json`): the houses and the items' names and kinds;
 //! * [`Current`] (`current.json`): each item at each house now, as
-//!   `[market, min, quantity, auctions, sales_per_day]`;
+//!   `[market, min, quantity, auctions, sales_per_day, sales]` ([`Row`]);
 //! * [`History`] (`history.json`): one point a day per item and house for
 //!   90 days, `[day_index, market, min, quantity]`: the day's median of the
 //!   hourly market values, its lowest price and its median quantity;
 //! * [`State`] (`state.json`): the last scan of each house (to infer the
-//!   hour's sales), the hours of sales of the last day and a half, the
-//!   day's hourly samples, the HTTP validators and the items whose name the
-//!   API does not know (asked again after a week).
+//!   hour's sales), the hours of sales of the last 25 hours, the
+//!   sales of each of the last seven days and today, the day's hourly
+//!   samples, the HTTP validators and the items whose name the API does
+//!   not know (asked again after a week).
 //!
 //! Sales a day come from consecutive scans with the engine's own inference
 //! ([`capital_core::velocity::infer_sales`]): an auction that disappears
 //! before it could expire was bought, unless the book shows it was
-//! withdrawn or posted again. They are `null` until 12 hours of
-//! comparable scans exist within the last 24, and scaled to a day from the
-//! hours observed. Scans that look partial or reset (weekly maintenance)
-//! are not compared. Random-suffix variants ("of the Bear") are left out:
-//! they are not priced as their base item.
+//! withdrawn or posted again. Two figures are published: the units of the
+//! last 24 hours (`null` until 12 hours of comparable scans exist within
+//! them) and, robust to one bulk purchase and to the day of the week, the
+//! median of the last seven days' totals with its low and high ends and
+//! the auctions sold ([`capital_core::velocity::daily_sales`]). Hours
+//! observed are scaled to a day by the hours' rhythm
+//! ([`capital_core::velocity::rhythm_share`]), not in proportion: twelve
+//! evening hours hold more than half a day's sales. Scans that look
+//! partial or reset (weekly maintenance) are not compared. Random-suffix
+//! variants ("of the Bear") are left out: they are not priced as their
+//! base item.
 //!
 //! The format is documented in `docs/MARKET-DATA.md`.
 
@@ -37,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use capital_core::auctions::PriceQuote;
 use capital_core::item::{clean_text, Quality, MAX_NAME};
 use capital_core::market::{House, MarketKey, Region};
-use capital_core::velocity::{infer_sales, scan_anomaly, RawAuction, TimeLeft};
+use capital_core::velocity::{daily_sales, rhythm_share, sale_counts, scan_anomaly, DailySales, RawAuction, SaleCount, TimeLeft, DAY_MIN_SHARE, SALES_DAYS};
 use capital_core::{ItemId, Timestamp};
 
 use crate::blizzard::{days_from_civil, AccessToken, Blizzard, Credentials};
@@ -53,8 +60,10 @@ pub const HISTORY_DAYS: i64 = 90;
 pub const SALES_WINDOW: i64 = 86_400;
 /// …from at least this many hours of comparable scans.
 pub const SALES_MIN_OBSERVED: i64 = 12 * 3_600;
-/// Hours of sales kept in the state.
-pub const SALES_KEEP: i64 = 36 * 3_600;
+/// Hours of sales kept in the state: the last day's, and the hour the
+/// day's window may straddle (the days' totals are kept apart, in
+/// [`HouseState::days`]).
+pub const SALES_KEEP: i64 = 25 * 3_600;
 /// Two scans further apart than this are not compared (no auction band
 /// guarantees more).
 pub const MAX_GAP: i64 = 12 * 3_600;
@@ -62,9 +71,82 @@ pub const MAX_GAP: i64 = 12 * 3_600;
 pub const META_RETRY: i64 = 7 * 86_400;
 const DAY: i64 = 86_400;
 
-/// An item at a house now: market value, lowest price, units listed,
-/// auctions, units sold a day (`None` until measured).
-pub type Row = (i64, i64, u64, u32, Option<f64>);
+/// An item at a house now, written as `[market, min, quantity, auctions,
+/// sales_per_day, sales]`. Files written before the sixth element have
+/// five and still read (`sales` `None`); elements after the sixth are
+/// skipped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Row {
+    /// Market value and lowest price a unit, copper.
+    pub market: i64,
+    pub min: i64,
+    /// Units listed, and auctions.
+    pub quantity: u64,
+    pub auctions: u32,
+    /// Units sold over the last 24 hours, scaled to a day by the hours'
+    /// rhythm; `None` until 12 hours of them are observed.
+    pub sold: Option<f64>,
+    /// Sales a day over the last seven days; `None` until a day is
+    /// observed.
+    pub sales: Option<Sales>,
+}
+
+/// An item's sales a day over the last seven days, as written:
+/// `[median, low, high, auctions, days]`: the median of the days' totals
+/// (units), its low and high ends (`null` under three days), the auctions
+/// sold in those days and how many days count
+/// ([`capital_core::velocity::daily_sales`]).
+pub type Sales = (f64, Option<f64>, Option<f64>, u32, u8);
+
+impl Row {
+    pub fn new(market: i64, min: i64, quantity: u64, auctions: u32, sold: Option<f64>) -> Row {
+        Row { market, min, quantity, auctions, sold, sales: None }
+    }
+
+    /// The sales a day the engine counts on: the median of the last days
+    /// when measured, else the last 24 hours'.
+    pub fn sold_per_day(&self) -> Option<f64> {
+        self.sales.map(|s| s.0).or(self.sold)
+    }
+}
+
+impl Serialize for Row {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeTuple;
+        let mut t = s.serialize_tuple(6)?;
+        t.serialize_element(&self.market)?;
+        t.serialize_element(&self.min)?;
+        t.serialize_element(&self.quantity)?;
+        t.serialize_element(&self.auctions)?;
+        t.serialize_element(&self.sold)?;
+        t.serialize_element(&self.sales)?;
+        t.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Row {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Row, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Row;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("[market, min, quantity, auctions, sales_per_day, sales?]")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Row, A::Error> {
+                use serde::de::Error;
+                let market = seq.next_element()?.ok_or_else(|| A::Error::invalid_length(0, &self))?;
+                let min = seq.next_element()?.ok_or_else(|| A::Error::invalid_length(1, &self))?;
+                let quantity = seq.next_element()?.ok_or_else(|| A::Error::invalid_length(2, &self))?;
+                let auctions = seq.next_element()?.ok_or_else(|| A::Error::invalid_length(3, &self))?;
+                let sold = seq.next_element()?.ok_or_else(|| A::Error::invalid_length(4, &self))?;
+                let sales = seq.next_element::<Option<Sales>>()?.flatten();
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(Row { market, min, quantity, auctions, sold, sales })
+            }
+        }
+        d.deserialize_seq(V)
+    }
+}
 /// One day of an item at a house: index into [`History::days`], the day's
 /// median market value, its lowest price and its median quantity.
 pub type Point = (u32, i64, i64, u64);
@@ -151,6 +233,9 @@ pub struct HouseState {
     /// Sales between scans: (end, seconds, units by item).
     #[serde(default)]
     pub sales: Vec<(Timestamp, i64, BTreeMap<ItemId, u64>)>,
+    /// Sales by UTC day, the last seven days and today: [`SalesDay`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub days: Vec<SalesDay>,
     /// The UTC day the samples belong to.
     #[serde(default)]
     pub day: String,
@@ -161,6 +246,12 @@ pub struct HouseState {
     #[serde(default)]
     pub day_min: BTreeMap<ItemId, i64>,
 }
+
+/// One UTC day of sales at a house: the day (days since 1970-01-01), the
+/// share of its sales the compared scans covered
+/// ([`capital_core::velocity::rhythm_share`], four decimals), and by item
+/// the units and the auctions sold.
+pub type SalesDay = (i64, f64, BTreeMap<ItemId, (u64, u32)>);
 
 /// The last run's files.
 #[derive(Clone, Debug, Default)]
@@ -305,7 +396,7 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
             Ok(MarketFetch::NotModified) => HouseResult::NotModified,
             Ok(MarketFetch::Fetched(f)) => {
                 let (rows, hs, note) = process_house(&f, before);
-                HouseResult::Read { rows, state: hs, note, secs }
+                HouseResult::Read { rows, state: Box::new(hs), note, secs }
             }
             Err(e) => HouseResult::Failed(e.to_string()),
         }
@@ -317,7 +408,7 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
                 report.push(format!("{key}: {} auctions, {} items in {secs:.1} s{note}", hs.auctions.len(), rows.len()));
                 update_history(&mut history_points, key, &hs);
                 current.houses.insert(key.clone(), rows);
-                state.houses.insert(key.clone(), hs);
+                state.houses.insert(key.clone(), *hs);
             }
             HouseResult::Failed(e) => report.push(format!("{key}: failed ({e}); its last data are kept")),
         }
@@ -473,7 +564,7 @@ fn auctions_listed(b: &Blizzard, token: &AccessToken, ruleset_id: u32, house: u3
 /// What reading one house gave.
 enum HouseResult {
     NotModified,
-    Read { rows: BTreeMap<ItemId, Row>, state: HouseState, note: String, secs: f64 },
+    Read { rows: BTreeMap<ItemId, Row>, state: Box<HouseState>, note: String, secs: f64 },
     Failed(String),
 }
 
@@ -661,6 +752,7 @@ fn process_house(f: &FetchedMarket, before: Option<&HouseState>) -> (BTreeMap<It
 
     let mut sales: Vec<(Timestamp, i64, BTreeMap<ItemId, u64>)> =
         before.map(|b| b.sales.iter().filter(|s| s.0 > taken_at - SALES_KEEP).cloned().collect()).unwrap_or_default();
+    let mut days: Vec<SalesDay> = before.map(|b| b.days.clone()).unwrap_or_default();
     let mut note = String::new();
     if let Some(b) = before.filter(|_| new_scan) {
         let elapsed = taken_at - b.taken_at;
@@ -671,14 +763,18 @@ fn process_house(f: &FetchedMarket, before: Option<&HouseState>) -> (BTreeMap<It
         } else if let Some(why) = scan_anomaly(&previous, &current) {
             note = format!(", scan {why}: no sales compared");
         } else {
-            let units: BTreeMap<ItemId, u64> = infer_sales(&previous, &current, elapsed).into_iter().map(|s| (s.item_id, s.units)).collect();
-            sales.push((taken_at, elapsed, units));
+            let counts = sale_counts(&previous, &current, elapsed);
+            sales.push((taken_at, elapsed, counts.iter().map(|s| (s.item_id, s.units)).collect()));
+            add_to_day(&mut days, taken_at - elapsed, taken_at, &counts);
         }
     }
+    let today = taken_at.div_euclid(DAY);
+    days.retain(|d| d.0 >= today - SALES_DAYS as i64 && d.0 <= today);
     let per_day = sales_per_day(&sales, taken_at);
     if per_day.is_none() {
         note.push_str(", sales not measured yet");
     }
+    let week = week_of(&days, today);
 
     let day = utc_day(taken_at);
     let same_day = before.is_some_and(|b| b.day == day);
@@ -695,29 +791,82 @@ fn process_house(f: &FetchedMarket, before: Option<&HouseState>) -> (BTreeMap<It
     let rows = quotes
         .iter()
         .map(|q| {
-            let sold = per_day.as_ref().map(|(units, observed)| round1(units.get(&q.item_id).copied().unwrap_or(0) as f64 * DAY as f64 / *observed as f64));
-            (q.item_id, (q.market_value, q.min_buyout, q.quantity, q.auctions, sold))
+            let sold = per_day.as_ref().map(|(units, share)| round1(units.get(&q.item_id).copied().unwrap_or(0) as f64 / share));
+            let sales = week.as_ref().and_then(|w| w.of(q.item_id)).map(|d| (round1(d.median), d.low.map(round1), d.high.map(round1), d.auctions, d.days));
+            (q.item_id, Row { market: q.market_value, min: q.min_buyout, quantity: q.quantity, auctions: q.auctions, sold, sales })
         })
         .collect();
-    let state = HouseState { taken_at, validators: f.validators.clone(), auctions: packed, sales, day, samples, day_min };
+    let state = HouseState { taken_at, validators: f.validators.clone(), auctions: packed, sales, days, day, samples, day_min };
     (rows, state, note)
 }
 
-/// Units sold by item over the last day and the seconds observed, when at
-/// least [`SALES_MIN_OBSERVED`] of comparable scans exist.
-fn sales_per_day(sales: &[(Timestamp, i64, BTreeMap<ItemId, u64>)], now: Timestamp) -> Option<(BTreeMap<ItemId, u64>, i64)> {
+/// The sales between two scans added to their day (the UTC day of the
+/// interval's middle): its share of the day by the hours' rhythm, its
+/// units and auctions by item. Days stay in order.
+fn add_to_day(days: &mut Vec<SalesDay>, from: Timestamp, to: Timestamp, counts: &[SaleCount]) {
+    let day = (from + (to - from) / 2).div_euclid(DAY);
+    let i = match days.iter().position(|d| d.0 >= day) {
+        Some(i) if days[i].0 == day => i,
+        Some(i) => {
+            days.insert(i, (day, 0.0, BTreeMap::new()));
+            i
+        }
+        None => {
+            days.push((day, 0.0, BTreeMap::new()));
+            days.len() - 1
+        }
+    };
+    let d = &mut days[i];
+    d.1 = ((d.1 + rhythm_share(from, to)) * 10_000.0).round() / 10_000.0;
+    for c in counts {
+        let e = d.2.entry(c.item_id).or_insert((0, 0));
+        e.0 += c.units;
+        e.1 += c.auctions;
+    }
+}
+
+/// The days the sales a day of a house rest on: the last
+/// [`SALES_DAYS`] of those whose scans covered half a day's sales (today
+/// among them once it has), oldest first.
+struct Week<'a> {
+    days: Vec<&'a SalesDay>,
+}
+
+impl Week<'_> {
+    /// An item's figure over the week (0 sold when it sold on none of its
+    /// days).
+    fn of(&self, item: ItemId) -> Option<DailySales> {
+        let per_day: Vec<(f64, u64, u32)> = self.days.iter().map(|d| d.2.get(&item).map_or((d.1, 0, 0), |&(units, auctions)| (d.1, units, auctions))).collect();
+        daily_sales(&per_day)
+    }
+}
+
+/// [`Week`] of a house's days on day `today`; `None` without a day that
+/// counts.
+fn week_of(days: &[SalesDay], today: i64) -> Option<Week<'_>> {
+    let mut kept: Vec<&SalesDay> = days.iter().filter(|d| d.0 <= today && d.1 >= DAY_MIN_SHARE).collect();
+    kept.sort_by_key(|d| d.0);
+    let kept = kept.split_off(kept.len().saturating_sub(SALES_DAYS));
+    (!kept.is_empty()).then_some(Week { days: kept })
+}
+
+/// Units sold by item over the last day and the share of a day's sales
+/// observed (by the hours' rhythm), when at least [`SALES_MIN_OBSERVED`]
+/// of comparable scans exist.
+fn sales_per_day(sales: &[(Timestamp, i64, BTreeMap<ItemId, u64>)], now: Timestamp) -> Option<(BTreeMap<ItemId, u64>, f64)> {
     let recent: Vec<_> = sales.iter().filter(|s| s.0 > now - SALES_WINDOW).collect();
     let observed: i64 = recent.iter().map(|s| s.1).sum();
     if observed < SALES_MIN_OBSERVED {
         return None;
     }
+    let share: f64 = recent.iter().map(|s| rhythm_share(s.0 - s.1, s.0)).sum();
     let mut units: BTreeMap<ItemId, u64> = BTreeMap::new();
     for s in recent {
         for (id, n) in &s.2 {
             *units.entry(*id).or_default() += n;
         }
     }
-    Some((units, observed))
+    Some((units, share))
 }
 
 fn round1(x: f64) -> f64 {
@@ -913,7 +1062,8 @@ pub fn synthetic(items: usize, days: usize, now: Timestamp) -> (Index, Current, 
             }
             if let Some(&(_, market, min, qty)) = points.last() {
                 let sold = (next() % 3 != 0).then(|| round1((next() % 2_000) as f64 / 10.0));
-                current.houses.entry(key.clone()).or_default().insert(id, (market, min, qty, 1 + (qty / 7) as u32, sold));
+                let sales = sold.map(|s: f64| (round1(s * 0.9), Some(round1(s * 0.6)), Some(round1(s * 1.4)), (s * 7.0) as u32, 7));
+                current.houses.entry(key.clone()).or_default().insert(id, Row { market, min, quantity: qty, auctions: 1 + (qty / 7) as u32, sold, sales });
             }
             if !points.is_empty() {
                 history.houses.entry(key.clone()).or_default().insert(id, points);

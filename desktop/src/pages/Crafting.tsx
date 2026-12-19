@@ -272,7 +272,7 @@ function CraftDetail(p: { craft: Craft }) {
             </span>
           )}
           {row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sell_through))}
-          {row(L("Venduti al giorno", "Sold per day"), Fmt.number(craft.sold_per_day))}
+          {row(L("Venduti al giorno", "Sold per day"), Fmt.salesLine(craft.sold_per_day))}
         </div>
         <div class="cr-divider" />
         <div class="row cr-kv strong">
@@ -788,7 +788,7 @@ function RecipesToBuy() {
       ),
     },
     { key: "profit", title: L("Profitto a creazione", "Profit a craft"), num: true, sort: byNum((o) => o.profit), render: (o) => (o.profit === null ? "—" : <Money copper={o.profit} signed />) },
-    { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, sort: byNum((o) => o.sold_per_day), render: (o) => Fmt.number(o.sold_per_day) },
+    { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, sort: byNum((o) => o.sold_per_day), render: (o) => Fmt.sales(o.sold_per_day) },
     { key: "back", title: L("Si ripaga in", "Pays back in"), num: true, sort: byNum((o) => o.days_to_pay_back), render: (o) => (o.crafts_to_pay_back === null ? "—" : `${o.crafts_to_pay_back} ${o.crafts_to_pay_back === 1 ? L("creazione", "craft") : L("creazioni", "crafts")}${o.days_to_pay_back !== null ? ` · ${Fmt.days(o.days_to_pay_back)}` : ""}`) },
     {
       key: "who",

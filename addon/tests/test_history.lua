@@ -71,7 +71,10 @@ do
 	check(H.Sold(2447, ALLIANCE) == nil, "two hours of scans: too little to say sales a day")
 	local c = rec(t0 + 4 * HOUR, { 200, 5 }, 4, b)
 	local sold, hours = H.Sold(2447, ALLIANCE)
-	check(near(sold, 96) and near(hours, 4), "16 units in 4 hours: 96 a day, on 4 hours")
+	-- 06:00 to 10:00 hold 3.023 hours of an average day's sales (the
+	-- hours' rhythm): 16 units in them are 127 a day (96 in proportion).
+	check(near(H.RhythmHours(t0, t0 + 4 * HOUR), 3.023), "the morning's hours weighed by the rhythm")
+	check(near(sold, 16 / 3.023 * 24) and near(hours, 4), "16 units in the 4 morning hours: 127 a day, on 4 hours")
 	check(H.Sold(765, ALLIANCE) == 0, "an item seen with nothing gone: none a day")
 	check(H.Sold(999, ALLIANCE) == nil, "an item never seen: unknown")
 	-- A scan far from the one before says nothing of sales.
@@ -93,6 +96,23 @@ do
 	local days = H.Days(765, ALLIANCE)
 	check(#days == 2 and days[1][1] == math.floor((t0 + 2 * DAY) / DAY), "a week kept: older days pruned")
 	check(H.Sold(2447, ALLIANCE) == nil, "the hours of old scan pairs go with them")
+end
+
+-- A record kept before the hours were weighed: its days count their hours
+-- as they are, today's earlier ones included.
+do
+	AzerothCapitalDB.history, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
+	local day = math.floor(t0 / DAY)
+	AzerothCapitalDB.history = { [ALLIANCE] = { day = day, hours = { [day - 1] = 10, [day] = 2 }, items = { [2447] = string.format("%d:100:90:20:30;%d:100:90:20:6", day - 1, day) } } }
+	local a = scanOf(ALLIANCE, t0 + 14 * HOUR, { [2447] = item({ { 100, 10 } }) })
+	local b = scanOf(ALLIANCE, t0 + 16 * HOUR, { [2447] = item({ { 100, 4 } }) })
+	H.Record(a)
+	H.Record(b, a)
+	local w = H.RhythmHours(t0 + 14 * HOUR, t0 + 16 * HOUR)
+	local h = AzerothCapitalDB.history[ALLIANCE]
+	check(near(h.weight[day], 2 + w) and h.weight[day - 1] == nil and near(h.hours[day], 4), "today's earlier hours as they are, the new pair weighed")
+	local sold, hours = H.Sold(2447, ALLIANCE)
+	check(near(sold, (30 + 6 + 6) / (10 + 2 + w) * 24) and near(hours, 14), "the old day by its hours, today by its weights")
 end
 
 -- ------------------------------------------------- one scan per house

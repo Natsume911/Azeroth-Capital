@@ -289,6 +289,43 @@ export function number(v: number | null | undefined, digits = 1): string {
   return v.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
+/** A count of two significant digits: 7, 43, 440, 1.200 (the website's `nice`). */
+function twoDigits(v: number): string {
+  if (v < 1) return v < 0.5 ? "0" : "1";
+  let n = Math.round(v);
+  if (n >= 100) {
+    const scale = 10 ** (String(n).length - 2);
+    n = Math.round(n / scale) * scale;
+  }
+  return n.toLocaleString(locale());
+}
+
+/**
+ * Sales a day said with the precision they have, never with a decimal (the
+ * website's `sales_words`, the Mac app's `Fmt.sales`): a table's cell under
+ * "Sold/day". Under ten sales a week, a word: "a few" from one a day,
+ * "rarely" below, "none" at zero.
+ */
+export function sales(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v) || v < 0) return "—";
+  if (v === 0) return L("nessuno", "none");
+  if (v * 7 < 10) return v >= 1 ? L("pochi", "a few") : L("di rado", "rarely");
+  return twoDigits(v);
+}
+
+/**
+ * The same in a sentence: `about 40 a day (25–60)`, with the range of the
+ * usual days of the last week when the house's sales are measured
+ * (`ItemDetail.sales_week`).
+ */
+export function salesLine(v: number | null | undefined, low?: number | null, high?: number | null): string {
+  if (v === null || v === undefined || !Number.isFinite(v) || v < 0) return "—";
+  if (v === 0) return L("nessuno visto", "none seen");
+  if (v * 7 < 10) return v >= 1 ? L("pochi al giorno", "a few a day") : L("di rado", "rarely");
+  const range = low !== null && low !== undefined && high !== null && high !== undefined && twoDigits(low) !== twoDigits(high) ? ` (${twoDigits(low)}–${twoDigits(high)})` : "";
+  return L(`circa ${twoDigits(v)} al giorno${range}`, `about ${twoDigits(v)} a day${range}`);
+}
+
 /** `+1,5`: a number with its sign always written (`−1,5` below zero). */
 export function signed(v: number | null | undefined, digits = 1): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";

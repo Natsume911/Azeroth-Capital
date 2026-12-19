@@ -235,7 +235,7 @@ function ItemsPanel(p: { title: string; note: string; rows: DemandItemInfo[] }) 
       ),
     },
     { key: "range", title: L("Fascia", "Range"), num: true, width: 80, sort: byText((r) => r.main_bracket), render: (r) => r.main_bracket },
-    { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, width: 110, sort: byNum((r) => r.sold_per_day), render: (r) => Fmt.number(r.sold_per_day) },
+    { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, width: 110, sort: byNum((r) => r.sold_per_day), render: (r) => Fmt.sales(r.sold_per_day) },
     { key: "price", title: L("Prezzo", "Price"), num: true, width: 120, sort: byNum((r) => r.market_value), render: (r) => <Coins copper={r.market_value} /> },
     { key: "flow", title: L("Oro al giorno", "Gold a day"), num: true, width: 130, sort: byNum((r) => r.daily_flow), render: (r) => <Coins copper={r.daily_flow} /> },
     {

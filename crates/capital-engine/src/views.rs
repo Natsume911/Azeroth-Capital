@@ -130,6 +130,12 @@ pub struct ItemDetail {
     /// its forecasts count only the days since (`crate::hotfix`).
     #[serde(default)]
     pub price_level: Option<String>,
+    /// Its sales a day over the last seven days of 24 hours measured at the
+    /// house (its own scans or auctionhouse.tk.gg; days observed for half
+    /// their hours or more): the median day and the range of the usual
+    /// ones, as the website says them. `None` without measured days.
+    #[serde(default)]
+    pub sales_week: Option<capital_core::velocity::DailySales>,
 }
 
 /// An item's three options and the best ([`capital_core::disenchant`]),
@@ -347,6 +353,7 @@ impl Engine {
                 .and_then(|band| Some((capital_core::disenchant::observed_value(band, |id| capital_core::disenchant::unit_here(b, id))?, band.n)));
             Some(DisenchantView { value, skill, names, observed: own, counted })
         });
+        let sales_week = item_sales_week(&db, market, item_id, now)?;
         // The house's check of the pull back toward the week, for the group
         // of its items by copper traded a day this one is in: where the pull
         // was significantly worse than the price staying on the last days
@@ -379,6 +386,7 @@ impl Engine {
             source_url,
             disenchant,
             price_level,
+            sales_week,
         })
     }
 
@@ -443,4 +451,21 @@ impl Engine {
             history_days: span.map(|(a, b, _)| (b - a) as f64 / DAY as f64).unwrap_or(0.0),
         })
     }
+}
+
+/// An item's sales a day over the last seven days of 24 hours measured at
+/// the house ([`capital_core::velocity::daily_sales`]: the median day, the
+/// range of the usual ones); each day's share is its hours observed (a
+/// window of 24 hours holds every hour of the day once, so the hours'
+/// rhythm weighs a whole one as 1). The auctions sold are not kept by the
+/// app: 0.
+fn item_sales_week(db: &capital_store::Store, market: &MarketKey, item_id: u32, now: Timestamp) -> Result<Option<capital_core::velocity::DailySales>> {
+    let since = now - 7 * DAY;
+    let scanned = db.scanned_by_day(market, since)?;
+    if scanned.is_empty() {
+        return Ok(None);
+    }
+    let units = db.item_sales_by_day(market, item_id, since)?;
+    let days: Vec<(f64, u64, u32)> = scanned.iter().map(|(d, secs)| (*secs as f64 / DAY as f64, units.get(d).copied().unwrap_or(0), 0)).collect();
+    Ok(capital_core::velocity::daily_sales(&days))
 }

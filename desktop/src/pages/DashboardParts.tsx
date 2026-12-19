@@ -203,10 +203,10 @@ export function stockDetail(a: StockAdviceInfo): string {
     case "craft": {
       const c = a.craft;
       if (!c) return "";
-      const sold = Fmt.number(c.product_sold_per_day);
+      const sold = Fmt.salesLine(c.product_sold_per_day);
       let s = L(
-        `Usa ${craftUseWords(a)} con ${c.crafter} (${Fmt.signedCoins(c.total_gain)} rispetto a venderli). Il mercato ne compra circa ${sold} al giorno: di più non conviene.`,
-        `Use ${craftUseWords(a)} with ${c.crafter} (${Fmt.signedCoins(c.total_gain)} over selling them). The market buys about ${sold} a day: more does not pay.`,
+        `Usa ${craftUseWords(a)} con ${c.crafter} (${Fmt.signedCoins(c.total_gain)} rispetto a venderli). Il mercato ne compra ${sold}: di più non conviene.`,
+        `Use ${craftUseWords(a)} with ${c.crafter} (${Fmt.signedCoins(c.total_gain)} over selling them). The market buys ${sold}: more does not pay.`,
       );
       if (c.material_used < a.quantity) {
         const rest = a.quantity - c.material_used;

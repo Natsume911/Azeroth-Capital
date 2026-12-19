@@ -26,6 +26,20 @@ Parity = {
 		{ ask = 2, usual = 1, held = 2 },
 		{ ask = 999999, usual = 123457, held = 185186 },
 	},
+	-- The hours between two moments weighed by the hours' rhythm of sales
+	-- (UTC; 24 for a whole day): the share of a day's sales they hold,
+	-- times 24. velocity.rs `rhythm_share` × 24, History.lua
+	-- `H.RhythmHours`. `from` and `to` in seconds (1797465600 is a midnight,
+	-- UTC).
+	rhythm_hours = {
+		{ from = 1797465600, to = 1797552000, hours = 24 },
+		{ from = 1797487200, to = 1797501600, hours = 3.023 },
+		{ from = 1797544800, to = 1797546600, hours = 0.6445 },
+		{ from = 1797463800, to = 1797471000, hours = 2.3215 }, -- over midnight
+		{ from = 1797508800, to = 1797552000, hours = 13.286 },
+		{ from = 1797469200, to = 1797469200, hours = 0 },
+		{ from = 1797472800, to = 1797469200, hours = 0 },
+	},
 	-- A recipe bought at `price`: in how many crafts and days (selling a
 	-- tenth of the product's sales) it pays for itself, and the verdict.
 	-- recipe_offers.rs `payback`, RecipeItems.lua `R.Payback`.

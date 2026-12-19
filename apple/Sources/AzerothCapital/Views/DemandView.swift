@@ -183,7 +183,7 @@ struct DemandView: View {
                     TableColumn(L("Oggetto", "Item"), value: \.name) { r in ItemName(name: r.name, quality: nil) }
                         .width(min: 160, ideal: 220)
                     TableColumn(L("Fascia", "Range"), value: \.demandRangeSortKey) { r in Text(r.mainBracket).numeric() }.width(60)
-                    TableColumn(L("Venduti/giorno", "Sold/day"), value: \.demandSoldSortKey) { r in Text(Fmt.number(r.soldPerDay)).numeric() }.width(90)
+                    TableColumn(L("Venduti/giorno", "Sold/day"), value: \.demandSoldSortKey) { r in Text(Fmt.sales(r.soldPerDay)).numeric() }.width(90)
                     TableColumn(L("Prezzo", "Price"), value: \.marketValue) { r in Text(coins: r.marketValue).numeric() }
                     TableColumn(L("Oro al giorno", "Gold a day"), value: \.dailyFlow) { r in Text(coins: r.dailyFlow).numeric() }
                     TableColumn(L("Domanda attesa", "Expected demand"), value: \.outlook) { r in

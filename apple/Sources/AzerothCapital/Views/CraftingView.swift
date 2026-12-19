@@ -173,7 +173,7 @@ struct CraftDetail: View {
                             .help(disenchantTitle(craft.disenchanter, craft.disenchantObserved))
                     }
                     row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sellThrough))
-                    row(L("Venduti al giorno", "Sold per day"), Fmt.number(craft.soldPerDay))
+                    row(L("Venduti al giorno", "Sold per day"), Fmt.salesLine(craft.soldPerDay))
                     Divider()
                     HStack {
                         Text(L("Profitto per creazione", "Profit per craft")).bold()
@@ -664,9 +664,9 @@ struct StockAdviceView: View {
         switch a.action {
         case "craft":
             guard let c = a.craft else { return "" }
-            let sold = Fmt.number(c.productSoldPerDay)
-            var s = L("Usa \(useWords(a)) con \(c.crafter) (\(Fmt.signedCoins(c.totalGain)) rispetto a venderli). Il mercato ne compra circa \(sold) al giorno: di più non conviene.",
-                      "Use \(useWords(a)) with \(c.crafter) (\(Fmt.signedCoins(c.totalGain)) over selling them). The market buys about \(sold) a day: more does not pay.")
+            let sold = Fmt.salesLine(c.productSoldPerDay)
+            var s = L("Usa \(useWords(a)) con \(c.crafter) (\(Fmt.signedCoins(c.totalGain)) rispetto a venderli). Il mercato ne compra \(sold): di più non conviene.",
+                      "Use \(useWords(a)) with \(c.crafter) (\(Fmt.signedCoins(c.totalGain)) over selling them). The market buys \(sold): more does not pay.")
             if c.materialUsed < a.quantity {
                 let rest = a.quantity - c.materialUsed
                 if let d = a.daysToSell, d <= 14 {
@@ -803,7 +803,7 @@ struct RecipesToBuyView: View {
                         if let p = o.profit { MoneyText(copper: p, signed: true).numeric() } else { Text("—").numeric() }
                     }
                     .width(110)
-                    TableColumn(L("Venduti/giorno", "Sold/day"), value: \.offerSoldSortKey) { o in Text(Fmt.number(o.soldPerDay)).numeric() }.width(90)
+                    TableColumn(L("Venduti/giorno", "Sold/day"), value: \.offerSoldSortKey) { o in Text(Fmt.sales(o.soldPerDay)).numeric() }.width(90)
                     TableColumn(L("Si ripaga in", "Pays back in"), value: \.offerPaybackSortKey) { o in
                         Text(o.craftsToPayBack.map { "\($0) " + ($0 == 1 ? L("creazione", "craft") : L("creazioni", "crafts")) + (o.daysToPayBack.map { " · " + Fmt.days($0) } ?? "") } ?? "—").numeric()
                     }

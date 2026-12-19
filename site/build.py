@@ -1519,10 +1519,10 @@ def market_cfg(p, page, extra=None):
     `extra`: more settings for the page (a guide's pages by house)."""
     names = {"regions": market.REGIONS, "rulesets": market.RULESETS, "factions": market.FACTIONS}
     texts = {
-        "noHistory": MT["no_history"], "chartLabel": MT["chart_label"], "perDay": MT["per_day"], "vsMerchant": MT["vs_merchant"],
+        "noHistory": MT["no_history"], "chartLabel": MT["chart_label"], "vsMerchant": MT["vs_merchant"],
         "merchantPays": MT["merchant_pays"], "usual": MT["usual"], "none": MT["none"], "notHere": MT["not_here"], "market": MT["market"],
         "lowest": MT["lowest"], "onSale": MT["on_sale"], "soldDay": MT["sold_day"], "change7": MT["change7"], "median30": MT["median30"],
-        "sellsFor": MT["sells_for"].replace("{price}", "{price}"), "salesUnknown": MT["sales_unknown"], "salesPerDay": MT["sales_per_day"],
+        "sellsFor": MT["sells_for"].replace("{price}", "{price}"), "salesUnknown": MT["sales_unknown"],
         "atMedian": MT["at_median"], "vsMedian": MT["vs_median"], "above": MT["above"], "below": MT["below"], "notNow": MT["not_now"],
         "vendorNone": MT["vendor_none"], "vendorAuction": MT["vendor_auction"], "vendorAuctionText": esc(MT["vendor_auction_text"]),
         "vendorMerchant": MT["vendor_merchant"], "vendorMerchantText": esc(MT["vendor_merchant_text"]), "spread": esc(MT["spread"]),
@@ -1787,7 +1787,7 @@ def list_rows(p, kind, rows, key=None):
     net = 1 - market.cut(MARKET.house[key or MARKET.default]["faction"])
     for item, a, b in rows:
         if kind == "traded":
-            v = f'{a:.1f} {esc(MT["per_day"])} · {money(b)}'
+            v = f'{esc(a)} · {money(b)}'
         elif kind == "listed":
             v = f'{a:,} {esc(MT["units_on_sale"])} · {money(b)}'
         elif kind in ("risers", "fallers"):
@@ -1934,7 +1934,7 @@ def summary(item, key):
     if not s["now"]:
         return MT["not_now"].format(house=label, price=money_text(s["market"]), date=day(MARKET.days[s["seen"]], "en"))
     text = MT["sells_for"].format(price=money_text(s["market"]), house=label)
-    text += MT["sales_unknown"] if s["sales"] is None else MT["sales_per_day"].format(n=f'{s["sales"]:.1f}')
+    text += MT["sales_unknown"] if not s["words"] else s["words"][2]
     if s["median"]:
         d = (s["market"] / s["median"] - 1) * 100
         text += MT["at_median"] if abs(d) < 0.5 else MT["vs_median"].format(pct=f"{abs(d):.0f}", dir=MT["above"] if d > 0 else MT["below"])
@@ -1950,7 +1950,7 @@ def glance(item, key):
     ch = (pending_or_dash(from_date(FROM_CHANGE7)) if s["change7"] is None
           else f'<b class="{"up" if s["change7"] >= 0 else "down"}">{pct(s["change7"])}</b>')
     if s["now"]:
-        sold = f'<span class="pending">{esc(MT["sales_pending"])}</span>' if s["sales"] is None else f'{s["sales"]:.1f}'
+        sold = f'<span class="pending">{esc(MT["sales_pending"])}</span>' if not s["words"] else esc(s["words"][0])
         cells = [(MT["market"], money(s["market"])), (MT["lowest"], money(s["low"])), (MT["on_sale"], f'{s["qty"]:,}'), (MT["sold_day"], sold)]
     else:
         cells = [(MT["market"], last_html(s).replace('"last"', '"pending"', 1)), (MT["lowest"], "—"), (MT["on_sale"], "—"), (MT["sold_day"], "—")]
@@ -2167,7 +2167,7 @@ def list_md(kind, a, b, key):
     """A list row as plain text (the Markdown twins)."""
     net = 1 - market.cut(MARKET.house[key]["faction"])
     if kind == "traded":
-        return f"{a:.1f} sold a day (est.), {money_text(b)}"
+        return f"sold {a} (estimated), {money_text(b)}"
     if kind == "listed":
         return f"{a:,} auctions, {money_text(b)}"
     if kind in ("risers", "fallers"):
@@ -3202,7 +3202,10 @@ def item_payload(item, days, lv=None):
         s = m.stats(h["key"], item)
         if not s:
             continue
-        rows[h["key"]] = [s["market"], s["low"], s["qty"], s["auctions"], s["sales"], s["median"], s["change7"], 1 if s["now"] else 0, s["seen"]]
+        # Sales a day as the pages say them: the table's cell, then (last)
+        # the line under the item's name (market.js).
+        words = s["words"] or (None, None, None)
+        rows[h["key"]] = [s["market"], s["low"], s["qty"], s["auctions"], words[0], s["median"], s["change7"], 1 if s["now"] else 0, s["seen"], words[2]]
         pts = m.series(h["key"], item, days if h["key"] != m.default else 90)
         if pts:
             series[h["key"]] = pack_series(pts)
@@ -3257,7 +3260,7 @@ def item_page(item):
         cur = ' class="current" aria-current="true"' if h["key"] == m.default else ""
         head = f'<tr data-house="{h["key"]}"{cur}><th scope="row">{house_link(p, h["key"])}</th>'
         if s["now"]:
-            sales = "—" if s["sales"] is None else f'{s["sales"]:.1f}'
+            sales = esc(s["words"][0]) if s["words"] else "—"
             rows.append(f'{head}<td>{money(s["market"])}</td><td>{money(s["low"])}</td><td>{s["qty"]:,}</td><td>{sales}</td><td>{ch}</td></tr>')
         else:
             rows.append(f'{head}<td colspan="2">{last_html(s)}</td><td>—</td><td>—</td><td>—</td></tr>')

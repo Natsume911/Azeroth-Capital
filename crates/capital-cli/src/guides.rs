@@ -386,25 +386,26 @@ pub fn merchant_prices(world: &WorldCatalogue, zones: &HashMap<u32, String>, sid
 }
 
 /// The house's prices as the engine reads them: each item's market value,
-/// lowest price, units and sales a day; what merchants sell; each item's
-/// usual price (the median of its last 7 days, with 3 of them or more; for
-/// an item a hotfix moved, of its days since its new level,
-/// `capital_core::hotfix`).
+/// lowest price, units and sales a day (the median of the last seven days
+/// when measured, else the last 24 hours': [`Row::sold_per_day`]); what
+/// merchants sell; each item's usual price (the median of its last 7 days,
+/// with 3 of them or more; for an item a hotfix moved, of its days since its
+/// new level, `capital_core::hotfix`).
 pub fn price_book(settings: &Settings, m: &Market, key: &str, vendors: &HashMap<ItemId, RecipeMerchant>, taken_at: i64) -> Option<PriceBook> {
     let market = market_key(key)?;
     let rows = m.current.houses.get(key)?;
     let quotes: Vec<PriceQuote> = rows
         .iter()
-        .filter(|(_, r)| r.0 > 0)
-        .map(|(id, (mv, min, qty, auctions, sales))| PriceQuote {
+        .filter(|(_, r)| r.market > 0)
+        .map(|(id, r)| PriceQuote {
             item_id: *id,
             variant: String::new(),
-            min_buyout: *min,
-            market_value: *mv,
-            median: *mv,
-            quantity: *qty,
-            auctions: *auctions,
-            sold_per_day: *sales,
+            min_buyout: r.min,
+            market_value: r.market,
+            median: r.market,
+            quantity: r.quantity,
+            auctions: r.auctions,
+            sold_per_day: r.sold_per_day(),
             change_24h: None,
             sale_rate: None,
             avg_sale: None,
@@ -806,7 +807,8 @@ mod tests {
         index.items.insert(5000, named("Fine Sword", 500));
         index.items.insert(6000, named("Soulbound Ring", 900));
         let mut current = Current::default();
-        current.houses.insert("eu-pvp-horde".into(), [(2589, (100, 90, 500, 20, Some(200.0))), (5000, (20_000, 19_000, 3, 3, None))].into_iter().collect());
+        use capital_sources::marketdata::Row;
+        current.houses.insert("eu-pvp-horde".into(), [(2589, Row::new(100, 90, 500, 20, Some(200.0))), (5000, Row::new(20_000, 19_000, 3, 3, None))].into_iter().collect());
         (index, current)
     }
 

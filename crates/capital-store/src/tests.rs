@@ -240,6 +240,10 @@ fn retention_and_sales() {
     assert_eq!(by_day[&2447], vec![(from, 12 * 2 + 3), (from + DAY, 1)]);
     assert_eq!(s.scanned_by_day(&market(), from).unwrap(), vec![(from, 13 * 3_600), (from + DAY, 3_600)]);
     assert!(s.sales_by_day(&market(), now + DAY).unwrap().is_empty());
+    // One item's days, the same.
+    let one = s.item_sales_by_day(&market(), 2447, from).unwrap();
+    assert_eq!(one, [(from, 12 * 2 + 3), (from + DAY, 1)].into_iter().collect());
+    assert!(s.item_sales_by_day(&market(), 1, from).unwrap().is_empty());
 }
 
 #[test]

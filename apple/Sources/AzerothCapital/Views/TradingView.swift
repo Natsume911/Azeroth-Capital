@@ -162,7 +162,7 @@ struct TradingView: View {
                     }
                     .width(min: 110, ideal: 180)
                     TableColumn(L("Resa", "Return"), value: \.roi) { f in Text(Fmt.ratio(f.roi)).numeric() }.width(60)
-                    TableColumn(L("Venduti/gg", "Sold/day"), value: \.soldPerDay) { f in Text(Fmt.number(f.soldPerDay)).numeric() }.width(70)
+                    TableColumn(L("Venduti/gg", "Sold/day"), value: \.soldPerDay) { f in Text(Fmt.sales(f.soldPerDay)).numeric() }.width(70)
                 }
             } else {
                 EmptyState(icon: "tag", title: L("Nessuna occasione all'asta adesso", "No bargain at auction right now"),
@@ -297,7 +297,7 @@ struct TradingView: View {
                     TableColumn(L("Favore", "Favor"), value: \.favor) { v in Text(Fmt.int(v.favor)).numeric() }.width(70)
                     TableColumn(L("Si vende per (netto)", "Sells for (net)"), value: \.saleValue) { v in Text(coins: v.saleValue).numeric() }
                     TableColumn(L("Oro per Favore", "Gold per Favor"), value: \.goldPerFavor) { v in Text(coins: v.goldPerFavor).monospacedDigit().foregroundStyle(Color.gold) }
-                    TableColumn(L("Venduti/gg", "Sold/day"), value: \.favorSoldSortKey) { v in Text(Fmt.number(v.soldPerDay)).numeric() }.width(70)
+                    TableColumn(L("Venduti/gg", "Sold/day"), value: \.favorSoldSortKey) { v in Text(Fmt.sales(v.soldPerDay)).numeric() }.width(70)
                     TableColumn(L("Da", "From"), value: \.merchant) { v in Text(v.merchant).foregroundStyle(.secondary).lineLimit(1) }
                 }
             } else {

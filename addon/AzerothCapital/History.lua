@@ -10,7 +10,13 @@
 -- show how many of the cheapest units went (bought, or taken down and
 -- not put back cheaper); units listed in between and bought before the
 -- second scan are not seen. The hours the pairs cover are kept, so a
--- figure always says how much it rests on.
+-- figure always says how much it rests on, and so is their share of a
+-- day's sales by the hours' rhythm (Guard.lua `G.RHYTHM`, the engine's
+-- `RHYTHM`): an evening sells more than a morning, so units seen in the
+-- evening are not a day's in proportion to the hours. The week is the
+-- website's (seven days and today); its rule, the median of the days, is
+-- not: a few scans a day never cover half a day's sales, so the addon
+-- adds every hour of the week together.
 
 local _, ns = ...
 local H = {}
@@ -38,6 +44,9 @@ local function today(at) return math.floor((at or now()) / DAY) end
 -- db.history[market] = {
 --   day = the last day pruned,
 --   hours = { [day] = hours covered by scan pairs },
+--   weight = { [day] = the same hours weighed by the rhythm of the day
+--     (H.RhythmHours: 24 for a whole day); a day without it counts its
+--     hours },
 --   items = { [itemID] = "day:mv:min:qty:gone;day:mv:min:qty:gone;…" },
 -- }
 -- One string per item keeps the saved file small; it is read on demand.
@@ -198,6 +207,22 @@ function H.Gone(before, after, pause)
 	return out
 end
 
+-- The hours between two moments weighed by the hours' rhythm (UTC): 24
+-- for a whole day, more for an evening than for as long a morning. The
+-- engine's `rhythm_share` times 24 (fixtures/parity.lua's `rhythm_hours`).
+function H.RhythmHours(from, to)
+	local rhythm = ns.Guard and ns.Guard.RHYTHM
+	from, to = tonumber(from), tonumber(to)
+	if not (rhythm and from and to) or to <= from then return 0 end
+	local sum, t = 0, from
+	while t < to do
+		local stop = math.min((math.floor(t / 3600) + 1) * 3600, to)
+		sum = sum + (stop - t) * rhythm[math.floor((t % DAY) / 3600)]
+		t = stop
+	end
+	return sum / 3600
+end
+
 -- ------------------------------------------------------------- recording
 
 -- How many times this session each house's record was written: what is
@@ -219,6 +244,7 @@ function H.Prepare(scan, previous, pause)
 	local oldest = day - H.KEEP_DAYS + 1
 	local gap = previous and previous.market == market and ((tonumber(scan.at) or 0) - (tonumber(previous.at) or 0)) / 3600
 	local pair = gap and gap > 0 and gap <= H.PAIR_HOURS or false
+	local weight = pair and H.RhythmHours(previous.at, scan.at) or 0
 	local gone = pair and H.Gone(previous.items, scan.items, pause) or {}
 	-- { [itemID] = its new string, or false when it goes }.
 	local out, n = {}, 0
@@ -249,7 +275,7 @@ function H.Prepare(scan, previous, pause)
 		end
 	end
 	return {
-		scan = scan, previous = previous, market = market, today = day, oldest = oldest, pair = pair, gap = gap, out = out,
+		scan = scan, previous = previous, market = market, today = day, oldest = oldest, pair = pair, gap = gap, weight = weight, out = out,
 		-- The record as it was read, to tell whether it changed since.
 		h = h, items = h and h.items, day = h and h.day, stamp = h and stamps[h],
 	}
@@ -265,13 +291,21 @@ function H.Commit(c)
 	h = h or house(c.market, true)
 	if not h then return end
 	local day, oldest = c.today, c.oldest
-	if c.pair then h.hours[day] = (h.hours[day] or 0) + c.gap end
+	if c.pair then
+		-- A day begun before the weights counts its earlier hours as they are.
+		if type(h.weight) ~= "table" then h.weight = {} end
+		h.weight[day] = (h.weight[day] or h.hours[day] or 0) + (c.weight or c.gap)
+		h.hours[day] = (h.hours[day] or 0) + c.gap
+	end
 	local items = h.items
 	for id, s in pairs(c.out) do items[id] = s or nil end
 	if h.day ~= day then
 		h.day = day
 		for d in pairs(h.hours) do
 			if d < oldest then h.hours[d] = nil end
+		end
+		for d in pairs(type(h.weight) == "table" and h.weight or {}) do
+			if d < oldest then h.weight[d] = nil end
 		end
 	end
 	-- A house not scanned for a week is forgotten.
@@ -501,8 +535,19 @@ function H.Change(itemID, market)
 	return (last[2] - before[2]) / before[2] * 100
 end
 
+-- The hours of scan pairs of a record weighed by the rhythm of the day
+-- (24 a whole day's sales), the days before the weights by their hours,
+-- added in the hours' order (H.Sold's figures stay the same to the last
+-- digit whichever pass asks).
+local function weightOf(h)
+	local w, sum = type(h) == "table" and type(h.weight) == "table" and h.weight or {}, 0
+	for d, v in pairs(h and h.hours or {}) do sum = sum + (w[d] or v) end
+	return sum
+end
+
 -- Estimated units sold a day at the house, and the hours of scans it
--- rests on (nil below four hours).
+-- rests on (nil below four hours): the units gone over the week's pairs
+-- of scans, over the share of a day's sales those hours hold.
 function H.Sold(itemID, market)
 	local h = house(marketOf(market))
 	if not h then return nil end
@@ -513,7 +558,7 @@ function H.Sold(itemID, market)
 	if #days == 0 then return nil end
 	local gone = 0
 	for _, e in ipairs(days) do gone = gone + e[5] end
-	return gone / hours * 24, hours
+	return gone / weightOf(h) * 24, hours
 end
 
 -- Hours of scan pairs at a house (how much the sales estimates rest on).
@@ -648,7 +693,7 @@ local figures = {}
 local function marketFigures(market, size, pause)
 	local h = house(market)
 	if not h then return nil end
-	local hours = hoursOf(h)
+	local hours, weight = hoursOf(h), weightOf(h)
 	local f = figures
 	size = math.max(size, 10)
 	if f.h == h and f.market == market and f.items == h.items and f.day == h.day and f.stamp == stamps[h] and f.hours == hours and f.size >= size then
@@ -676,7 +721,7 @@ local function marketFigures(market, size, pause)
 				changes[#changes + 1] = c
 				if c > H.FLAT then up = up + 1 elseif c < -H.FLAT then down = down + 1 else flat = flat + 1 end
 			end
-			local sold = hours >= H.MIN_HOURS and gone / hours * 24 or nil
+			local sold = hours >= H.MIN_HOURS and gone / weight * 24 or nil
 			if d0 and m1 > 0 and m0 > 0 and ((sold and sold >= 1) or q1 >= 20) then
 				local pct = (m1 - m0) / m0 * 100
 				rank(movers, math.abs(pct), id, pct, m1)
@@ -818,7 +863,7 @@ end
 local function dealCandidates(market, scan, pause)
 	local out, n = {}, 0
 	local h = house(marketOf(market))
-	local hours = hoursOf(h)
+	local hours, weight = hoursOf(h), weightOf(h)
 	-- Below four hours of scan pairs no item has sales a day.
 	if not h or hours < H.MIN_HOURS then return out end
 	local items, cut, deal = h.items, cutAt(market), H.DEAL
@@ -827,7 +872,7 @@ local function dealCandidates(market, scan, pause)
 		n = n + 1
 		if pause and n % 32 == 0 then pause() end
 		local _, usual, gone = read(items[id], fromDay(id, region, on))
-		local sold = usual and gone / hours * 24
+		local sold = usual and gone / weight * 24
 		if sold and sold >= deal.sold then
 			local base = math.min(usual, tonumber(p[4]) or usual)
 			local sell = math.floor(base * deal.keep)
@@ -926,7 +971,7 @@ end
 local function carryCandidates(there, scan, dest, pause)
 	local out, n = {}, 0
 	local h = house(marketOf(there))
-	local hours = hoursOf(h)
+	local hours, weight = hoursOf(h), weightOf(h)
 	if not h or hours < H.MIN_HOURS then return out end
 	local items, cut = h.items, cutAt(there)
 	local region, on = regionOf(marketOf(there)), today()
@@ -934,7 +979,7 @@ local function carryCandidates(there, scan, dest, pause)
 		n = n + 1
 		if pause and n % 32 == 0 then pause() end
 		local _, usual, gone = read(items[id], fromDay(id, region, on))
-		local sold = usual and gone / hours * 24
+		local sold = usual and gone / weight * 24
 		if sold and sold >= H.CARRY.sold then
 			local q = dest.items[id]
 			local base = math.min(usual, q and tonumber(q[4]) or usual)

@@ -76,12 +76,46 @@ Capital is not affiliated with Blizzard.
   0.95, other single goods 1.02 to 1.11 (before the rule for single goods:
   1.1 to 2.8 times). Scans that look partial
   or reset (weekly maintenance) are not compared, nor scans more than 12
-  hours apart. The figure is the units inferred over the last 24 hours,
-  scaled to a day from the hours actually compared, and stays `null` until
-  12 hours of comparable scans exist.
+  hours apart. Checked every day against the same outside count (below).
+  - **Hours to a day by the rhythm of the day.** Sales are not spread
+    evenly: the hour of 22:00 UTC sells about 1.3 times an average hour,
+    07:00 about 0.7 (`capital_core::liquidity::RHYTHM`). Hours observed are
+    turned into a day by the share of a day's sales they hold
+    (`capital_core::velocity::rhythm_share`), not in proportion to their
+    number: the twelve hours to midnight hold 55 % of a day, so 24 units
+    in them are 43 a day, not 48.
+  - **The week's figure** (`sales`, the sixth element of each row): for
+    each UTC day the collector adds up, item by item, the units and the
+    auctions bought from (events: a stack partly bought is one; a
+    purchase that took several auctions counts each) and the share of
+    the day's sales its compared hours cover. A day counts once that share
+    is half a day or more (today too, from about 14:00 UTC); the last 7
+    such days count. Each day's total is its units over its share; the
+    figure is the **median** of those totals (the lower middle one for an
+    even count): one buyer taking 2,000 units on one day, or the quiet day
+    after the weekly reset (11 % of a week's sales against 18 % on the
+    busiest, December 2026), does not move it. Its **low and high ends**
+    are the second-lowest and second-highest day of five or more (the
+    lowest and highest of three or four; none under three): about the
+    middle half of the days, the range a usual day falls in. With them,
+    the auctions sold over those days (how many sales the figure rests
+    on) and how many days count.
+  - **The last 24 hours** (`sales_per_day`, the fifth element) are kept
+    as before, now scaled by the rhythm: the units of the last 24 hours,
+    `null` until 12 hours of comparable scans exist. The website's
+    bargain scorecard follows them hour by hour.
+  - **What the pages and the advice use:** the week's median when there
+    is one, else the last 24 hours'. The pages say it as "about 40 a day
+    (25–60)" (two significant digits, the low and high ends), and with
+    a word under 10 auctions sold in the days counted: "a few a day" (at
+    least one a day), "rarely", "none seen"; never with a decimal. The
+    advice worked out on these files (`market-data audit`, the live
+    guides) sizes its quantities on the median, not on the low end: see
+    "Why the median" below.
   - **Limits:** a withdrawal that cannot be told from a sale counts as one;
     sales between the API's own refreshes add up in the next one; a house
-    the API did not refresh adds nothing that hour.
+    the API did not refresh adds nothing that hour. The median follows a
+    market that grows or shrinks a few days late.
 - **History:** one point a day per item and house: the median of the day's
   hourly market values, the day's lowest price and the median quantity
   listed. Today's point changes until the day ends (UTC). 90 days are kept.
@@ -119,9 +153,25 @@ House keys are `{region}-{ruleset}-{faction}`, e.g. `eu-normal-alliance`,
  "houses":{"eu-normal-alliance":{"2589":[104,100,30,2,48.0]}}}
 ```
 
-Per house and item: `[market, min, quantity, auctions, sales_per_day]`,
-copper and units; `sales_per_day` has one decimal, or `null` while not
-measured.
+Per house and item: `[market, min, quantity, auctions, sales_per_day,
+sales]`, copper and units:
+
+- `sales_per_day`: the units of the last 24 hours scaled to a day (one
+  decimal), or `null` while not measured;
+- `sales`: the week's figure `[median, low, high, auctions, days]`: the
+  median of the last days' totals and its low and high ends (units a day,
+  one decimal; `low` and `high` `null` under three days), the auctions
+  sold in those days and how many days count (1 to 7); `null` until a day
+  has half its sales observed.
+
+```json
+{"updated":"2026-12-20T09:23:00Z",
+ "houses":{"eu-normal-alliance":{"2589":[104,100,30,2,48.0,[41.0,25.4,60.2,210,7]]}}}
+```
+
+Files written before 20 December 2026 have five elements (no `sales`);
+readers take the week's median when it is there, else `sales_per_day`,
+and skip any element after the sixth.
 
 ### `history.json.gz`
 
@@ -231,8 +281,70 @@ guide's pages only when its file is there.
 
 What the next run continues from: each house's last scan (auction ids,
 items, quantities, prices, time-left bands), the sales inferred over the
-last 36 hours, the day's hourly samples, the HTTP validators, and the items
-the API does not know with when they were last asked.
+last 25 hours (each pair of scans compared: its end, its seconds and the
+units by item), the sales of each of the last 7 UTC days and today
+(`days`: `[day, share, {item: [units, auctions]}]`, `day` counted from 1
+January 1970, `share` the part of the day's sales its compared hours
+cover, four decimals; a few megabytes compressed for every house), the
+day's hourly samples, the HTTP validators, and the items the API does
+not know with when they were last asked. A state without `days` (before
+20 December 2026) starts them empty: the week's figure appears once a day
+has half its sales observed.
+
+## Checked every day
+
+Once a day (the first collection from 05:00 UTC; the day is noted on the
+release as `sales-check.txt`), `capital market-data sales-check --from out`
+compares the hours of sales just kept in the state with auctionhouse.tk.gg's
+count of the same hours on four houses of Europe (Normal Alliance, Horde
+and Blackwater, PvP Alliance: the site's `eu-2-111`, `eu-2-114`,
+`eu-2-117` and `eu-2-110`, the same Blizzard snapshots to the second). It
+needs no second scan of its own: the state keeps each hour the collector
+compared. An hour of ours (scans 50 to 70 minutes apart) counts when the
+site compared the hour it closes in and the one before (both counts start
+from the same snapshot); in it, every item the site lists with a figure.
+Our units over the site's, summed over those hours, per house and kind:
+goods in stacks (the site's commodities), gear (weapons and armour sold
+one by one) and other single goods. A kind with at least 100 of the
+site's units outside **0.75 to 1.25**, a house with no hour in common, or
+a check that cannot run sends one message to the owner's private Discord
+channel (`DISCORD_WEBHOOK_ALERTS`, optional, as the failed collections);
+the prices are published either way. One overview per house a day, at its
+versioned address, with a generic User-Agent, as the site asks.
+
+On the state and overviews of 18 December 2026 (before the rule for
+single goods, 23 hours of four houses) it reads goods in stacks 0.86 to
+0.95, gear 0.92 to 1.43 and other single goods 1.84 to 2.50: the two
+kinds the rule then fixed are flagged. With the rule, one hour of the same
+houses read 0.83 to 0.97, 0.88 to 0.95 and 1.02 to 1.11. The comparison
+runs on saved files too (`--overviews <folder of <key>.json>`).
+
+## Why the median, and sizing on it
+
+Measured on auctionhouse.tk.gg's hourly sales of two houses (EU Normal
+and Roleplay Alliance, 2,288 items, 15 November to 12 December 2026,
+39,141 item-days): for each day, each figure from the days before it
+against the units really sold that day and over the next three.
+
+| figure | error, next day | error, next 3 days | over the next 3 days |
+|---|---|---|---|
+| last 24 hours | 0.40 | 0.33 | 44 % |
+| mean of 7 days | 0.33 | 0.24 | 41 % |
+| median of 7 days | 0.34 | 0.26 | 35 % |
+| second-lowest of 7 | 0.51 | 0.50 | 10 % |
+
+(Median absolute log error; the share of item-days the figure stood above
+the next three days' sales.) The median is about as close as the mean and
+stands above the coming days less often; the last 24 hours are the worst.
+
+Sizing on the low end was tested too: the advice buys or makes a share of
+a day's sales (a quarter for bargains, resales and disenchanting, a tenth
+for crafts). Sized on the median, the market sold less than a quarter-share
+plan within three days on 0.13 % of item-days (0.47 % for items selling 5
+to 50 a day); on the second-lowest day, 0.03 % (0.13 %), for 18 % fewer
+units over all and half the units between 5 and 50 a day. The share already
+leaves the margin, so quantities are sized on the median and the low end
+is only shown.
 
 ## Daily reports
 

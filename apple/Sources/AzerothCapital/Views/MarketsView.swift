@@ -575,7 +575,7 @@ struct MarketsView: View {
             Metric(id: L("Valore di mercato", "Market value"), note: { Self.askNote($0) }) { Fmt.coins($0.market) + ($0.outlier ? " ⚠︎" : "") },
             Metric(id: L("Mediana del mese", "Month's median")) { h in Fmt.coins(h.historyMedian) },
             Metric(id: L("In vendita", "Listed")) { L("\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) aste", "\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) auctions") },
-            Metric(id: L("Venduti al giorno", "Sold a day")) { "\(Fmt.number($0.soldPerDay)) (\(Self.salesName($0.sales)))" },
+            Metric(id: L("Venduti al giorno", "Sold a day")) { "\(Fmt.sales($0.soldPerDay)) (\(Self.salesName($0.sales)))" },
             Metric(id: L("Quota che si vende", "Sell-through")) { h in h.sellThrough.map { Fmt.ratio($0) } ?? "—" },
             Metric(id: L("Tempo per vendere tutto", "Time to sell it all")) { Fmt.days($0.daysOfSupply) },
             Metric(id: L("Netto per unità venduta", "Net per unit sold")) { Fmt.coins($0.netUnit) },

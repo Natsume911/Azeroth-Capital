@@ -1630,6 +1630,14 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     let cases = |name: &str| parity.get(name).and_then(|v| v.as_table()).unwrap().entries.values().filter_map(|v| v.as_table()).cloned().collect::<Vec<_>>();
     let int = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64());
     let num = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_f64());
+    // The hours weighed by the rhythm of the day (the sales a day of a
+    // part of a day).
+    let rhythm = cases("rhythm_hours");
+    assert!(rhythm.len() >= 5);
+    for c in &rhythm {
+        let hours = capital_core::velocity::rhythm_share(int(c, "from").unwrap(), int(c, "to").unwrap()) * 24.0;
+        assert!((hours - num(c, "hours").unwrap()).abs() < 1e-9, "{c:?}: {hours}");
+    }
     let ceiling = cases("ceiling");
     assert!(ceiling.len() >= 5);
     for c in &ceiling {
@@ -3085,6 +3093,28 @@ fn a_day_is_named_only_when_it_sells_at_least_as_much_as_the_average_day() {
         assert_eq!((l.best_day, l.day_text.as_deref(), l.day_sales_share), (None, None, Some(0.0)), "{l:?}");
         assert!(!l.post_text.contains("Friday") && !l.why.contains("Usually"), "{}", l.why);
     }
+}
+
+#[test]
+fn an_items_page_gives_the_median_day_of_its_measured_week() {
+    // The demo measures no sales: no week.
+    let (e, m) = demo();
+    assert_eq!(e.item_detail(&m, 900_004, NOW).unwrap().sales_week, None);
+    // Seven days scanned hourly, the elixir selling 2 an hour (48 a day),
+    // except one hour of the third day when a buyer takes 1,000: the
+    // median day is a usual one, the bulk day only the top of the range
+    // past the second-highest.
+    {
+        use capital_core::velocity::SalesEstimate;
+        let mut db = e.db();
+        for h in 0..7 * 24 {
+            let units = if h == 2 * 24 + 20 { 1_000 } else { 2 };
+            db.record_sales(&m, NOW - 7 * 86_400 + (h + 1) * 3_600, 3_600, &[SalesEstimate { item_id: 900_004, units, value: units as i64 * 1_000 }]).unwrap();
+        }
+    }
+    let w = e.item_detail(&m, 900_004, NOW).unwrap().sales_week.expect("a measured week");
+    assert_eq!((w.median, w.low, w.high, w.days), (48.0, Some(48.0), Some(48.0), 7));
+    assert_eq!(e.item_detail(&m, 900_003, NOW).unwrap().sales_week.map(|w| (w.median, w.days)), Some((0.0, 7)), "measured, never seen selling");
 }
 
 #[test]

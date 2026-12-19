@@ -873,6 +873,28 @@ pub struct ItemDetail {
     /// "New price level since 17 Dec (hotfix: twice the herbs per node)".
     /// Its usual price, figures and forecasts count only the days since.
     pub price_level: Option<String>,
+    /// Its sales a day over the last seven days measured at the house: the
+    /// median day and the range of the usual ones; none without measured
+    /// days.
+    #[serde(default)]
+    pub sales_week: Option<SalesWeek>,
+}
+
+/// Sales a day over the last seven days: the median day's units, the
+/// second-lowest and second-highest day (the lowest and highest of three
+/// or four; none under three) and how many days count.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct SalesWeek {
+    pub median: f64,
+    pub low: Option<f64>,
+    pub high: Option<f64>,
+    pub days: u8,
+}
+
+impl From<&capital_core::velocity::DailySales> for SalesWeek {
+    fn from(d: &capital_core::velocity::DailySales) -> Self {
+        SalesWeek { median: d.median, low: d.low, high: d.high, days: d.days }
+    }
 }
 
 /// Disenchant an item, sell it to a merchant or at auction: the expected

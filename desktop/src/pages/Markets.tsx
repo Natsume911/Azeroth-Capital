@@ -728,7 +728,7 @@ function metrics(): { id: string; value: (h: CrossHouseItem) => ComponentChildre
     },
     { id: L("Mediana del mese", "Month's median"), value: (h) => (h.history_median !== null ? <Coins copper={h.history_median} /> : "—") },
     { id: L("In vendita", "Listed"), value: (h) => L(`${Fmt.int(h.quantity)} in ${Fmt.int(h.auctions)} aste`, `${Fmt.int(h.quantity)} in ${Fmt.int(h.auctions)} auctions`) },
-    { id: L("Venduti al giorno", "Sold a day"), value: (h) => `${Fmt.number(h.sold_per_day)} (${salesName(h.sales)})` },
+    { id: L("Venduti al giorno", "Sold a day"), value: (h) => `${Fmt.sales(h.sold_per_day)} (${salesName(h.sales)})` },
     { id: L("Quota che si vende", "Sell-through"), value: (h) => (h.sell_through !== null ? Fmt.ratio(h.sell_through) : "—") },
     { id: L("Tempo per vendere tutto", "Time to sell it all"), value: (h) => Fmt.days(h.days_of_supply) },
     { id: L("Netto per unità venduta", "Net per unit sold"), value: (h) => <Coins copper={h.net_unit} /> },

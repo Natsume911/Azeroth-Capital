@@ -272,7 +272,7 @@ function flipColumns(scale: RangeScale | null): Column<Flip>[] {
     { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, sort: byNum((f) => f.sell_unit), render: (f) => <Coins copper={f.sell_unit} /> },
     { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((f) => Fmt.median(f.outcome, f.total_profit)), render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} /> },
     { key: "roi", title: L("Resa", "Return"), num: true, width: 74, sort: byNum((f) => f.roi), render: (f) => Fmt.ratio(f.roi) },
-    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, sort: byNum((f) => f.sold_per_day), render: (f) => Fmt.number(f.sold_per_day) },
+    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, sort: byNum((f) => f.sold_per_day), render: (f) => Fmt.sales(f.sold_per_day) },
   ];
 }
 
@@ -303,7 +303,7 @@ function favorColumns(): Column<FavorValueInfo>[] {
         </span>
       ),
     },
-    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, sort: byNum((v) => v.sold_per_day), render: (v) => Fmt.number(v.sold_per_day) },
+    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, sort: byNum((v) => v.sold_per_day), render: (v) => Fmt.sales(v.sold_per_day) },
     { key: "from", title: L("Da", "From"), sort: byText((v) => v.merchant), render: (v) => <span class="muted tr-name">{v.merchant}</span> },
   ];
 }

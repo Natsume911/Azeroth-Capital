@@ -186,7 +186,7 @@
       var n = names[r[0]];
       if (!n) return "";
       var a = '<a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + ic(n[3]) + esc(n[0]) + "</a>", v;
-      if (kind === "traded") v = r[1].toFixed(1) + " " + esc(cfg.texts.perDay) + " · " + money(r[2]);
+      if (kind === "traded") v = esc(r[1]) + " · " + money(r[2]);
       else if (kind === "listed") v = r[1].toLocaleString("en-US") + " " + esc(cfg.texts.unitsOnSale) + " · " + money(r[2]);
       else if (kind === "risers" || kind === "fallers") v = '<b class="' + (r[1] >= 0 ? "up" : "down") + '">' + pct(r[1]) + "</b> · " + money(r[2]);
       else if (kind === "vendor") v = '<span class="vs">' + esc(cfg.texts.auction) + "</span> " + money(r[1]) + ' <span class="vs">' + esc(cfg.texts.vsMerchant) + "</span> " + money(r[2]) +
@@ -293,14 +293,14 @@
       }
       var market = r[0], low = r[1], qty = r[2], sales = r[4], median = r[5], ch = r[6], now = r[7], seen = shortDay(d.d0, r[8]);
       var cells = now ? [[T.market, money(market)], [T.lowest, money(low)], [T.onSale, qty.toLocaleString("en-US")],
-        [T.soldDay, sales === null ? '<span class="pending">' + esc(T.salesPending) + "</span>" : sales.toFixed(1)]]
+        [T.soldDay, sales === null ? '<span class="pending">' + esc(T.salesPending) + "</span>" : esc(sales)]]
         : [[T.market, '<span class="no-auc">' + esc(T.noAuctions) + '</span> <span class="pending">' + T.lastPrice.replace("{price}", money(market)).replace("{date}", esc(seen)) + "</span>"],
           [T.lowest, "—"], [T.onSale, "—"], [T.soldDay, "—"]];
       cells.push([T.change7, ch === null ? pendingOrDash(T.from7) : '<b class="' + (ch >= 0 ? "up" : "down") + '">' + pct(ch) + "</b>"],
         [T.median30, median === null ? pendingOrDash(T.fromMed) : money(median)]);
       glance.innerHTML = cells.map(function (c) { return "<div><dt>" + esc(c[0]) + "</dt><dd>" + c[1] + "</dd></div>"; }).join("");
       var s = T.sellsFor.replace("{price}", money(market).replace(/<[^>]+>/g, "")).replace("{house}", label(key));
-      s += sales === null ? T.salesUnknown : T.salesPerDay.replace("{n}", sales.toFixed(1));
+      s += r[9] == null ? T.salesUnknown : r[9];
       if (median) {
         var p = (market / median - 1) * 100;
         s += Math.abs(p) < 0.5 ? T.atMedian : T.vsMedian.replace("{pct}", Math.abs(p).toFixed(0)).replace("{dir}", p > 0 ? T.above : T.below);

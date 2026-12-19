@@ -1881,6 +1881,19 @@ impl Store {
         Ok(out)
     }
 
+    /// One item's units sold since `since` per day of 24 hours from `since`
+    /// (as [`Store::sales_by_day`] counts them, from the same source).
+    pub fn item_sales_by_day(&self, market: &MarketKey, item: ItemId, since: Timestamp) -> Result<HashMap<Timestamp, u64>> {
+        let Some((source, _)) = self.sales_source(market, since)? else { return Ok(HashMap::new()) };
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT (at - 1 - ?2) / 86400 AS d, SUM(units) FROM sales WHERE market = ?1 AND source = ?3 AND item_id = ?4 AND at > ?2
+               AND at IN (SELECT at FROM sales_intervals WHERE market = ?1 AND source = ?3 AND at > ?2)
+             GROUP BY d",
+        )?;
+        let rows = stmt.query_map(params![market.id(), since, source, item], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+        rows.map(|r| r.map(|(d, units)| (since + d * DAY, units.max(0) as u64)).map_err(Into::into)).collect()
+    }
+
     /// Seconds observed since `since`, per day of 24 hours from `since` (as
     /// [`Store::sales_by_day`] counts them, from the same source).
     pub fn scanned_by_day(&self, market: &MarketKey, since: Timestamp) -> Result<Vec<(Timestamp, i64)>> {

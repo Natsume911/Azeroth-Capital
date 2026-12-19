@@ -72,6 +72,7 @@ python3 site/tests/test_flips.py >/dev/null
 python3 site/tests/test_freshness.py >/dev/null
 python3 site/tests/test_scorecard.py >/dev/null
 python3 site/tests/test_hotfixes.py >/dev/null
+python3 site/tests/test_sales.py >/dev/null 2>&1
 MARKET_DATA=site/tests/fixtures/market SITE_DIST="$TMP/site" python3 site/build.py >/dev/null
 SITE_DIST="$TMP/site" python3 site/check.py
 

@@ -247,6 +247,41 @@ enum Fmt {
         return v.formatted(.number.precision(.fractionLength(max(0, digits))).locale(locale))
     }
 
+    /// A count of two significant digits: 7, 43, 440, 1.200 (the website's
+    /// `nice`, the Windows app's `twoDigits`).
+    private static func twoDigits(_ v: Double) -> String {
+        if v < 1 { return v < 0.5 ? "0" : "1" }
+        var n = v.rounded()
+        if n >= 100 {
+            let scale = pow(10.0, Double(String(Int64(n)).count - 2))
+            n = (n / scale).rounded() * scale
+        }
+        return int(Int64(n))
+    }
+
+    /// Sales a day said with the precision they have, never with a decimal
+    /// (the website's `sales_words`, the Windows app's `Fmt.sales`): a
+    /// table's cell under "Sold/day". Under ten sales a week, a word: "a
+    /// few" from one a day, "rarely" below, "none" at zero.
+    static func sales(_ value: Double?) -> String {
+        guard let v = value, v.isFinite, v >= 0 else { return "—" }
+        if v == 0 { return L("nessuno", "none") }
+        if v * 7 < 10 { return v >= 1 ? L("pochi", "a few") : L("di rado", "rarely") }
+        return twoDigits(v)
+    }
+
+    /// The same in a sentence: `about 40 a day (25–60)`, with the range of
+    /// the usual days of the last week when the house's sales are measured
+    /// (`ItemDetail.salesWeek`).
+    static func salesLine(_ value: Double?, low: Double? = nil, high: Double? = nil) -> String {
+        guard let v = value, v.isFinite, v >= 0 else { return "—" }
+        if v == 0 { return L("nessuno visto", "none seen") }
+        if v * 7 < 10 { return v >= 1 ? L("pochi al giorno", "a few a day") : L("di rado", "rarely") }
+        var range = ""
+        if let lo = low, let hi = high, twoDigits(lo) != twoDigits(hi) { range = " (\(twoDigits(lo))–\(twoDigits(hi)))" }
+        return L("circa \(twoDigits(v)) al giorno\(range)", "about \(twoDigits(v)) a day\(range)")
+    }
+
     /// A count with the language's grouping: `17.042` in Italian.
     static func int<T: BinaryInteger>(_ value: T) -> String {
         let f = NumberFormatter()

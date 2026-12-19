@@ -40,7 +40,7 @@ function columns(): Column<MarketRow>[] {
     { key: "min", title: L("Minimo", "Min"), num: true, width: 78, sort: byNum((r) => r.min_buyout), render: (r) => <Coins copper={r.min_buyout} /> },
     { key: "market", title: L("Mercato", "Market"), num: true, width: 78, sort: byNum((r) => r.market_value), render: (r) => <Coins copper={r.market_value} /> },
     { key: "qty", title: L("Quantità", "Qty"), num: true, width: 58, sort: byNum((r) => r.quantity), render: (r) => Fmt.int(r.quantity) },
-    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 76, sort: byNum(soldKey), help: L("Venduti al giorno", "Sold per day"), render: (r) => Fmt.number(r.sold_per_day) },
+    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 76, sort: byNum(soldKey), help: L("Venduti al giorno", "Sold per day"), render: (r) => Fmt.sales(r.sold_per_day) },
     {
       key: "change",
       title: "24 h",

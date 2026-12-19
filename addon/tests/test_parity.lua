@@ -29,6 +29,12 @@ local function near(a, b)
 	if a == nil or b == nil then return a == b end
 	return math.abs(a - b) < 1e-9
 end
+
+for i, c in ipairs(Parity.rhythm_hours) do
+	local hours = ns.History.RhythmHours(c.from, c.to)
+	check(near(hours, c.hours), string.format("rhythm hours %d: %s, not %s", i, tostring(hours), tostring(c.hours)))
+end
+check(#Parity.rhythm_hours >= 5, "rhythm hours cases")
 for i, c in ipairs(Parity.payback) do
 	local crafts, days, level = ns.RecipeItems.Payback(c.price, c.profit, c.sold, c.cd)
 	check(crafts == c.crafts, string.format("payback %d: crafts %s, not %s", i, tostring(crafts), tostring(c.crafts)))

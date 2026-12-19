@@ -104,13 +104,13 @@ fn a_run_reads_every_house_and_writes_the_three_files() {
     // The engine's own aggregation: Linen's market value is the weighted
     // mean of its cheap part, its minimum the cheapest unit.
     let row = out.current.houses["eu-normal-alliance"][&2589];
-    assert_eq!((row.1, row.2, row.3, row.4), (100, 30, 2, None));
-    assert!(row.0 >= 100 && row.0 <= 120, "{row:?}");
-    assert_eq!(out.current.houses["eu-normal-alliance"][&4500], (30_000, 30_000, 1, 1, None));
+    assert_eq!((row.min, row.quantity, row.auctions, row.sold, row.sales), (100, 30, 2, None, None));
+    assert!(row.market >= 100 && row.market <= 120, "{row:?}");
+    assert_eq!(out.current.houses["eu-normal-alliance"][&4500], Row::new(30_000, 30_000, 1, 1, None));
 
     // One point of history today per item and house.
     assert_eq!(out.history.days, vec!["2026-12-14".to_string()]);
-    assert_eq!(out.history.houses["eu-normal-alliance"][&2589], vec![(0, row.0, 100, 30)]);
+    assert_eq!(out.history.houses["eu-normal-alliance"][&2589], vec![(0, row.market, 100, 30)]);
 
     // Names: Linen named in both languages, item 4500 unknown to the API
     // (kept in the index without a name and remembered as a miss).
@@ -164,7 +164,7 @@ fn the_files_have_the_documented_shapes() {
     let out = collect(&mock("first", AT_9), &creds(), Previous::default(), &opts(), &clock).unwrap();
     let current = serde_json::to_value(&out.current).unwrap();
     let row = &current["houses"]["eu-normal-horde"]["2770"];
-    assert_eq!(row, &serde_json::json!([5000, 5000, 5, 1, null]));
+    assert_eq!(row, &serde_json::json!([5000, 5000, 5, 1, null, null]));
     let history = serde_json::to_value(&out.history).unwrap();
     assert_eq!(history["houses"]["eu-normal-horde"]["2770"], serde_json::json!([[0, 5000, 5000, 5]]));
     assert_eq!(history["days"], serde_json::json!(["2026-12-14"]));
@@ -194,7 +194,14 @@ fn the_next_run_continues_the_state_and_reuses_the_names() {
     assert_eq!(hs.sales[0].0, t10);
     assert_eq!(hs.sales[0].1, 3_600);
     assert_eq!(hs.sales[0].2.get(&2589), Some(&10));
-    assert_eq!(out.current.houses["eu-normal-alliance"][&2589].4, None);
+    assert_eq!(out.current.houses["eu-normal-alliance"][&2589].sold, None);
+    // The day of the hour (its middle, 09:30): its share of the day's
+    // sales by the hours' rhythm, the units and the one auction they
+    // came from; not half a day yet, so no figure of the week.
+    let day = &hs.days[..];
+    assert_eq!((day.len(), day[0].0, day[0].2.get(&2589)), (1, t10.div_euclid(DAY), Some(&(10, 1))));
+    assert!((day[0].1 - 0.788 / 24.0).abs() < 1e-4, "{}", day[0].1);
+    assert_eq!(out.current.houses["eu-normal-alliance"][&2589].sales, None);
     // Two samples today: the day's point is their median, the lowest min.
     assert_eq!(hs.samples[&2770].len(), 2);
     assert_eq!(out.history.houses["eu-normal-alliance"][&2770][0].2, 4_900);
@@ -278,13 +285,115 @@ fn sales_a_day_wait_for_twelve_hours_of_scans() {
     let eleven: Vec<_> = (0..11).map(|h| hour(h, 2)).collect();
     assert_eq!(sales_per_day(&eleven, now), None);
     let twelve: Vec<_> = (0..12).map(|h| hour(h, 2)).collect();
-    let (units, observed) = sales_per_day(&twelve, now).unwrap();
-    assert_eq!((units[&1], observed), (24, 12 * 3_600));
-    // Scaled to a day: 24 units in 12 hours is 48 a day.
-    assert_eq!(round1(units[&1] as f64 * DAY as f64 / observed as f64), 48.0);
+    let (units, share) = sales_per_day(&twelve, now).unwrap();
+    // Scaled to a day by the hours' rhythm: the twelve hours to midnight
+    // hold 55 % of a day's sales, so 24 units in them are 43 a day (48 in
+    // proportion to the hours).
+    assert_eq!(units[&1], 24);
+    assert!((share - 0.5536).abs() < 1e-3, "{share}");
+    assert_eq!(round1(units[&1] as f64 / share), 43.4);
+    // The twelve hours from midnight: 54 a day.
+    let morning: Vec<_> = (12..24).map(|h| (now + h * 3_600 - 12 * 3_600 + 3_600, 3_600, BTreeMap::from([(1, 2)]))).collect();
+    let (units, share) = sales_per_day(&morning, now + 12 * 3_600).unwrap();
+    assert_eq!(round1(units[&1] as f64 / share), 53.8);
     // Intervals older than a day do not count.
     let old: Vec<_> = (24..40).map(|h| hour(h, 5)).collect();
     assert_eq!(sales_per_day(&old, now), None);
+}
+
+/// A house's scan of one item, Linen: `stack` auctions of `qty` units
+/// (ids from `first`), taken at `at`.
+fn scan_of(at: Timestamp, first: u64, stacks: u64, qty: u64) -> FetchedMarket {
+    let raw: Vec<RawAuction> = (0..stacks)
+        .map(|i| RawAuction { id: first + i, item_id: 2589, variant: String::new(), quantity: qty, unit_price: 100, time_left: TimeLeft::VeryLong })
+        .collect();
+    let quote = PriceQuote {
+        item_id: 2589,
+        variant: String::new(),
+        min_buyout: 100,
+        market_value: 100,
+        median: 100,
+        quantity: stacks * qty,
+        auctions: stacks as u32,
+        sold_per_day: None,
+        change_24h: None,
+        sale_rate: None,
+        avg_sale: None,
+        depth: Vec::new(),
+    };
+    FetchedMarket {
+        snapshot: capital_core::auctions::MarketSnapshot {
+            market: capital_core::market::MarketKey::new(Region::Eu, "normal", House::Alliance),
+            source: capital_core::auctions::SourceKind::Blizzard,
+            taken_at: at,
+            quotes: vec![quote],
+        },
+        items: Vec::new(),
+        raw: Some(raw),
+        suffixes: Vec::new(),
+        validators: Vec::new(),
+    }
+}
+
+#[test]
+fn the_week_is_the_median_of_the_days() {
+    // Hourly scans over nine days: every hour 2 of 1,000 stacks of 5 go
+    // (10 units, 2 auctions), except one hour on day 3 when a buyer takes
+    // 200 stacks; new stacks are posted so the book never runs dry.
+    let start = 1_000 * DAY;
+    let mut next_id = 1;
+    let mut stacks: Vec<u64> = Vec::new();
+    let mut state: Option<HouseState> = None;
+    let mut last = None;
+    for h in 0..(9 * 24) {
+        let at = start + h * 3_600 + 600;
+        let bought = if h == 3 * 24 + 20 { 200 } else { 2 };
+        stacks.drain(..bought.min(stacks.len()));
+        while stacks.len() < 1_000 {
+            stacks.push(next_id);
+            next_id += 1;
+        }
+        let raw: Vec<RawAuction> = stacks
+            .iter()
+            .map(|id| RawAuction { id: *id, item_id: 2589, variant: String::new(), quantity: 5, unit_price: 100, time_left: TimeLeft::VeryLong })
+            .collect();
+        let mut f = scan_of(at, 0, 1, 5);
+        f.raw = Some(raw);
+        let (rows, hs, _) = process_house(&f, state.as_ref());
+        last = Some(rows[&2589]);
+        state = Some(hs);
+    }
+    let hs = state.unwrap();
+    let today = (start + 8 * DAY).div_euclid(DAY);
+    // The days kept: the last seven and today; each about a whole day.
+    assert_eq!(hs.days.iter().map(|d| d.0).collect::<Vec<_>>(), (today - 7..=today).collect::<Vec<_>>());
+    // Day 3 (the third kept): 23 usual hours and the bulk one; an hour is
+    // the day of its middle (the scan of 00:10 closes the day before).
+    assert_eq!(hs.days[2].2[&2589], (23 * 10 + 200 * 5, 23 * 2 + 200));
+    assert_eq!(hs.days[3].2[&2589], (240, 48), "a usual day");
+    assert!(hs.days[..7].iter().all(|d| (d.1 - 1.0).abs() < 1e-3), "whole days");
+    let row = last.unwrap();
+    // 240 units a usual day (24 hours of 10); the bulk day left out of the
+    // middle; today, 23 hours scanned by 23:10, counts too.
+    let (median, low, high, auctions, days) = row.sales.unwrap();
+    assert_eq!(days, 7);
+    assert!((median - 240.0).abs() < 12.0 && low.unwrap() <= median && high.unwrap() >= median && high.unwrap() < 300.0, "{:?}", row.sales);
+    assert!(auctions >= 6 * 48 - 2, "{auctions}");
+    // The last 24 hours, by the rhythm: about the same 240.
+    assert!((row.sold.unwrap() - 240.0).abs() < 12.0, "{row:?}");
+}
+
+#[test]
+fn old_rows_read_and_new_ones_have_six_elements() {
+    let old: BTreeMap<ItemId, Row> = serde_json::from_str(r#"{"2589":[104,100,30,2,48.0],"2770":[5000,5000,5,1,null]}"#).unwrap();
+    assert_eq!(old[&2589], Row::new(104, 100, 30, 2, Some(48.0)));
+    assert_eq!(old[&2589].sold_per_day(), Some(48.0));
+    let new: BTreeMap<ItemId, Row> = serde_json::from_str(r#"{"2589":[104,100,30,2,48.0,[40.0,25.0,60.0,210,7]],"2770":[5000,5000,5,1,null,[0.5,null,null,1,2],"later"]}"#).unwrap();
+    assert_eq!(new[&2589].sales, Some((40.0, Some(25.0), Some(60.0), 210, 7)));
+    assert_eq!(new[&2589].sold_per_day(), Some(40.0), "the week's median first");
+    assert_eq!(new[&2770].sales, Some((0.5, None, None, 1, 2)), "an element after the sixth is skipped");
+    assert_eq!(serde_json::to_string(&new[&2589]).unwrap(), "[104,100,30,2,48.0,[40.0,25.0,60.0,210,7]]");
+    assert!(serde_json::from_str::<Row>("[1,2,3]").is_err());
 }
 
 #[test]

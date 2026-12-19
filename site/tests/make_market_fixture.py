@@ -226,7 +226,14 @@ def main():
                 sales = None if rng.random() < 0.15 else round(rng.uniform(0.2, 1.0) * max(1.0, 600 / max(1, base) ** 0.5), 1)
                 if vendor and i == 2772 and key == "eu-normal-horde":
                     low = vendor - 20  # below what a merchant pays
-                current["houses"][key][str(i)] = [market, low, qty, auctions, sales]
+                row = [market, low, qty, auctions, sales]
+                # The European houses' files have the last seven days' sales a
+                # day (median, low, high, auctions sold, days); the American
+                # ones are as files written before it (five elements).
+                if key.startswith("eu-"):
+                    sold = round(sales * 7 * 0.6) if sales is not None else 0
+                    row.append([round((sales or 0) * 0.9, 1), round((sales or 0) * 0.6, 1), round((sales or 0) * 1.5, 1), sold, 7])
+                current["houses"][key][str(i)] = row
     os.makedirs(OUT, exist_ok=True)
     for name, data in (("index.json.gz", index), ("current.json.gz", current), ("history.json.gz", history), ("relations.json.gz", RELATIONS),
                        ("leveling.json.gz", LEVELING), ("dungeons.json.gz", DUNGEONS), ("farming.json.gz", FARMING)):

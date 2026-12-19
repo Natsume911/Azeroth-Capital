@@ -524,6 +524,16 @@ export interface ItemDetail {
   disenchant: DisenchantInfo | null;
   /** When a hotfix moved its price level lately, in the app's language: "New price level since 17 Dec (hotfix: twice the herbs per node)". Its usual price, figures and forecasts count only the days since. */
   price_level: string | null;
+  /** Its sales a day over the last seven days measured at the house: the median day and the range of the usual ones; none without measured days. */
+  sales_week: SalesWeek | null;
+}
+
+/** Sales a day over the last seven days: the median day's units, the second-lowest and second-highest day (the lowest and highest of three or four; none under three) and how many days count. */
+export interface SalesWeek {
+  median: number;
+  low: number | null;
+  high: number | null;
+  days: number;
 }
 
 /** Disenchant an item, sell it to a merchant or at auction: the expected value of disenchanting one (its results at the house's prices after the cut, or a merchant's; `None` when a result has no price), what a merchant pays (`None`: merchants do not buy it), what it nets at auction (`None` without a price, or when the house sells none), and the best. */

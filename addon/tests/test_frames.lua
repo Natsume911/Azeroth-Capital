@@ -140,6 +140,8 @@ do
 		local gap = previous and previous.market == scan.market and ((tonumber(scan.at) or 0) - (tonumber(previous.at) or 0)) / 3600
 		if gap and gap > 0 and gap <= H.PAIR_HOURS then
 			gone = H.Gone(previous.items, scan.items)
+			if type(h.weight) ~= "table" then h.weight = {} end
+			h.weight[day] = (h.weight[day] or h.hours[day] or 0) + H.RhythmHours(previous.at, scan.at)
 			h.hours[day] = (h.hours[day] or 0) + gap
 			H.CountUndercuts(scan.market, previous.items, scan.items)
 		end
@@ -174,6 +176,9 @@ do
 			end
 			for d in pairs(h.hours) do
 				if d < oldest then h.hours[d] = nil end
+			end
+			for d in pairs(type(h.weight) == "table" and h.weight or {}) do
+				if d < oldest then h.weight[d] = nil end
 			end
 		end
 		for m, other in pairs(ns.db.history) do

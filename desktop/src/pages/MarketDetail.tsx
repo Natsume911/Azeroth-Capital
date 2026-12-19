@@ -214,7 +214,8 @@ function Verdict(p: { d: ItemDetail }) {
     head = stockLine(a);
   } else if (d.liquidity) {
     const speed = Fmt.liquidity(d.liquidity.grade);
-    head = L(`Non ne hai. Liquidità ${speed}: circa ${Fmt.number(d.liquidity.sold_per_day)} venduti al giorno.`, `You hold none. Liquidity ${speed}: about ${Fmt.number(d.liquidity.sold_per_day)} sold a day.`);
+    const sold = soldWords(d);
+    head = L(`Non ne hai. Liquidità ${speed}, venduti: ${sold}.`, `You hold none. Liquidity ${speed}, sold: ${sold}.`);
   }
   const supply = d.liquidity?.days_of_supply ?? null;
   if (!head && supply === null) return null;
@@ -628,6 +629,16 @@ function liquidityHelp(l: LiquidityInfo): string[] {
 }
 
 /**
+ * The item's sales a day in words: the median day of the last week with the
+ * range of the usual days when the house's sales are measured, else the
+ * figure the plan counts on.
+ */
+function soldWords(d: ItemDetail): string {
+  const w = d.sales_week;
+  return w ? Fmt.salesLine(w.median, w.low, w.high) : Fmt.salesLine(d.liquidity?.sold_per_day);
+}
+
+/**
  * Liquidity at the player's price: the sentence (sales an hour, undercuts,
  * time at the front, the lot's hours, the length to post), the quantity
  * that asks again, where the figures come from, the turnover, the region's
@@ -699,7 +710,7 @@ function LiquidityPanel(p: { d: ItemDetail }) {
       )}
       {base && (
         <div class="mv-stats">
-          <Stat label={L("Venduti al giorno", "Sold per day")} value={Fmt.number(base.sold_per_day)} />
+          <Stat label={L("Venduti al giorno", "Sold per day")} value={soldWords(d)} />
           <Stat label={L("Oro scambiato al giorno", "Turnover per day")} value={<Coins copper={base.turnover_per_day} />} />
           <Stat
             label={L("Tempo per vendere tutto", "Time to sell it all")}
@@ -739,7 +750,7 @@ function Stats(p: { d: ItemDetail }) {
             <>
               <Stat label={L("Quantità", "Quantity")} value={Fmt.int(q.quantity)} />
               <Stat label={L("Aste", "Auctions")} value={Fmt.int(q.auctions)} />
-              <Stat label={L("Venduti al giorno", "Sold per day")} value={Fmt.number(q.sold_per_day)} />
+              <Stat label={L("Venduti al giorno", "Sold per day")} value={Fmt.salesLine(q.sold_per_day)} />
             </>
           )}
           {s && (

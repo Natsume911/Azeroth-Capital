@@ -189,6 +189,7 @@ jobs:
           python3 site/tests/test_flips.py
           python3 site/tests/test_freshness.py
           python3 site/tests/test_scorecard.py
+          python3 site/tests/test_sales.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
           # The daily report's Discord post on the same data (printed, not sent).

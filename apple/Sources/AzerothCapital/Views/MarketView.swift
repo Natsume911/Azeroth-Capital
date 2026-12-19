@@ -35,7 +35,7 @@ struct MarketView: View {
                         TableColumn(L("Minimo", "Min"), value: \.minBuyout) { r in Text(coins: r.minBuyout).numeric() }.width(min: 64, ideal: 76)
                         TableColumn(L("Mercato", "Market"), value: \.marketValue) { r in Text(coins: r.marketValue).numeric() }.width(min: 64, ideal: 76)
                         TableColumn(L("Quantità", "Qty"), value: \.quantity) { r in Text(Fmt.int(r.quantity)).numeric() }.width(min: 44, ideal: 50)
-                        TableColumn(L("Venduti/gg", "Sold/day"), value: \.soldSortKey) { r in Text(Fmt.number(r.soldPerDay)).numeric() }.width(min: 50, ideal: 64)
+                        TableColumn(L("Venduti/gg", "Sold/day"), value: \.soldSortKey) { r in Text(Fmt.sales(r.soldPerDay)).numeric() }.width(min: 50, ideal: 64)
                         TableColumn("24 h", value: \.changeSortKey) { r in Text(Fmt.percent(r.change24h)).foregroundStyle(Color.signed(r.change24h)).numeric() }.width(min: 46, ideal: 52)
                         TableColumn(L("Liquidità", "Liquidity"), value: \.supplySortKey) { r in
                             HStack(spacing: 4) {
@@ -255,8 +255,8 @@ struct ItemDetailView: View {
             if let de = d.disenchant, de.best != "unknown", de.best != "tie" { return disenchantVerdict(de) }
             if let a = advice { return StockAdviceView.short(a) }
             if let l = d.liquidity {
-                let sold = l.soldPerDay.map { Fmt.number($0) } ?? "—"
-                return L("Non ne hai. Liquidità \(Fmt.liquidity(l.grade)): circa \(sold) venduti al giorno.", "You hold none. Liquidity \(Fmt.liquidity(l.grade)): about \(sold) sold a day.")
+                let sold = Self.soldWords(d)
+                return L("Non ne hai. Liquidità \(Fmt.liquidity(l.grade)), venduti: \(sold).", "You hold none. Liquidity \(Fmt.liquidity(l.grade)), sold: \(sold).")
             }
             return nil
         }()
@@ -744,7 +744,7 @@ struct ItemDetailView: View {
                 }
                 if let base {
                     HStack(spacing: 24) {
-                        stat(L("Venduti al giorno", "Sold per day"), Fmt.number(base.soldPerDay))
+                        stat(L("Venduti al giorno", "Sold per day"), Self.soldWords(d))
                         stat(L("Oro scambiato al giorno", "Turnover per day"), Fmt.coins(base.turnoverPerDay))
                         stat(L("Tempo per vendere tutto", "Time to sell it all"), Fmt.days(base.daysOfSupply))
                     }
@@ -829,6 +829,14 @@ struct ItemDetailView: View {
         return t
     }
 
+    /// The item's sales a day in words: the median day of the last week
+    /// with the range of the usual days when the house's sales are
+    /// measured, else the figure the plan counts on.
+    static func soldWords(_ d: ItemDetail) -> String {
+        if let w = d.salesWeek { return Fmt.salesLine(w.median, low: w.low, high: w.high) }
+        return Fmt.salesLine(d.liquidity?.soldPerDay)
+    }
+
     /// Where the figures come from, small: the sales, the hours at the
     /// front, the player's own auctions the odds were tuned on, and where
     /// the chance comes from (the engine's words: this house's auctions
@@ -891,7 +899,7 @@ struct ItemDetailView: View {
                         GridRow {
                             stat(L("Quantità", "Quantity"), Fmt.int(q.quantity))
                             stat(L("Aste", "Auctions"), Fmt.int(q.auctions))
-                            stat(L("Venduti al giorno", "Sold a day"), Fmt.number(q.soldPerDay))
+                            stat(L("Venduti al giorno", "Sold a day"), Fmt.salesLine(q.soldPerDay))
                         }
                     }
                     if let s = d.stats14d {

@@ -128,6 +128,93 @@ pub fn infer_sales(previous: &[RawAuction], current: &[RawAuction], elapsed_secs
     out.into_iter().map(|(item_id, (units, value))| SalesEstimate { item_id, units, value }).collect()
 }
 
+/// Units bought of one item between two scans, and the auctions they were
+/// bought from: the sales as events, not units (a stack partly bought is
+/// one; a purchase that took several auctions counts each).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaleCount {
+    pub item_id: ItemId,
+    pub units: u64,
+    pub auctions: u32,
+}
+
+/// [`infer_sales`] with the auctions bought from: by item id, the items
+/// that sold.
+pub fn sale_counts(previous: &[RawAuction], current: &[RawAuction], elapsed_secs: i64) -> Vec<SaleCount> {
+    let mut out: BTreeMap<ItemId, (u64, u32)> = BTreeMap::new();
+    for (a, sold, _) in fates(previous, current, elapsed_secs) {
+        if sold > 0 {
+            let e = out.entry(a.item_id).or_insert((0, 0));
+            e.0 += sold;
+            e.1 += 1;
+        }
+    }
+    out.into_iter().map(|(item_id, (units, auctions))| SaleCount { item_id, units, auctions }).collect()
+}
+
+// ----------------------------------------------------------- sales a day
+
+/// Days of sales the figure of a day looks back on.
+pub const SALES_DAYS: usize = 7;
+/// The least share of a day's sales (by the hours' rhythm) its scans must
+/// cover for the day to count: twelve hours of an average day.
+pub const DAY_MIN_SHARE: f64 = 0.5;
+
+/// The share of a whole UTC day's sales that falls between two moments,
+/// by the hours' rhythm ([`crate::liquidity::RHYTHM`]): 1 for a whole day,
+/// 0.55 for its last twelve hours (the busy evening), 0.45 for the first
+/// twelve. Units seen over a part of a day divided by it give the day's.
+pub fn rhythm_share(from: crate::Timestamp, to: crate::Timestamp) -> f64 {
+    let mut share = 0.0;
+    let mut t = from;
+    while t < to {
+        let end = ((t.div_euclid(3_600) + 1) * 3_600).min(to);
+        share += (end - t) as f64 * crate::liquidity::RHYTHM[(t.rem_euclid(crate::DAY) / 3_600) as usize];
+        t = end;
+    }
+    share / crate::DAY as f64
+}
+
+/// An item's sales a day over its last days: the median of the days'
+/// totals (robust to one bulk purchase and to the day of the week), a low
+/// and a high end (the second-lowest and second-highest day of five or
+/// more, the lowest and highest of three or four; none under three: about
+/// the middle half of the days), the auctions bought from over those days
+/// and how many days count.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DailySales {
+    pub median: f64,
+    pub low: Option<f64>,
+    pub high: Option<f64>,
+    pub auctions: u32,
+    pub days: u8,
+}
+
+/// [`DailySales`] of one item from its days, oldest first: per day, the
+/// share of the day's sales its scans covered ([`rhythm_share`]), the
+/// units and the auctions sold. A day's total is its units over its share;
+/// days under [`DAY_MIN_SHARE`] are left out, and only the last
+/// [`SALES_DAYS`] count. `None` without a day that counts.
+pub fn daily_sales(days: &[(f64, u64, u32)]) -> Option<DailySales> {
+    let kept: Vec<&(f64, u64, u32)> = days.iter().filter(|d| d.0 >= DAY_MIN_SHARE).collect();
+    let kept = &kept[kept.len().saturating_sub(SALES_DAYS)..];
+    if kept.is_empty() {
+        return None;
+    }
+    let mut totals: Vec<f64> = kept.iter().map(|d| d.1 as f64 / d.0).collect();
+    totals.sort_by(f64::total_cmp);
+    let n = totals.len();
+    // The lower of the two middle days for an even count: one bulk day of
+    // two never makes the figure.
+    let median = totals[(n - 1) / 2];
+    let (low, high) = match n {
+        0..=2 => (None, None),
+        3 | 4 => (Some(totals[0]), Some(totals[n - 1])),
+        _ => (Some(totals[1]), Some(totals[n - 2])),
+    };
+    Some(DailySales { median, low, high, auctions: kept.iter().map(|d| d.2).sum(), days: n as u8 })
+}
+
 /// What left the book of one item between two scans.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Movement {
@@ -381,6 +468,59 @@ mod tests {
         let prev = vec![a(1, 40, 5, 1_000, TimeLeft::VeryLong), a(2, 40, 5, 900, TimeLeft::Short)];
         let curr = vec![a(2, 40, 5, 900, TimeLeft::Short)];
         assert_eq!(movements(&prev, &curr, 3_600), vec![Movement { item_id: 40, sold: 0, sold_value: 0, withdrawn: 5 }], "but a cheaper one that stayed still tells");
+    }
+
+    #[test]
+    fn sales_count_the_auctions_bought_from() {
+        let prev = vec![
+            a(1, 10, 5, 80, TimeLeft::VeryLong),  // bought whole: 5 units, one auction
+            a(2, 10, 20, 90, TimeLeft::Long),     // 20 → 15: 5 units, one auction
+            a(3, 11, 1, 500, TimeLeft::VeryLong), // a single piece bought
+            a(4, 12, 9, 70, TimeLeft::VeryLong),  // still there: nothing
+        ];
+        let curr = vec![a(2, 10, 15, 90, TimeLeft::Long), a(4, 12, 9, 70, TimeLeft::VeryLong)];
+        assert_eq!(
+            sale_counts(&prev, &curr, 3_600),
+            vec![SaleCount { item_id: 10, units: 10, auctions: 2 }, SaleCount { item_id: 11, units: 1, auctions: 1 }]
+        );
+        let units: Vec<(ItemId, u64)> = infer_sales(&prev, &curr, 3_600).iter().map(|s| (s.item_id, s.units)).collect();
+        assert_eq!(units, vec![(10, 10), (11, 1)], "the same units as infer_sales");
+        assert!(sale_counts(&prev, &curr, 13 * 3_600).is_empty());
+    }
+
+    #[test]
+    fn the_rhythm_weighs_the_hours_of_a_day() {
+        let day = 100 * crate::DAY;
+        assert!((rhythm_share(day, day + crate::DAY) - 1.0).abs() < 1e-9, "a whole day is the day");
+        let evening = rhythm_share(day + 12 * 3_600, day + crate::DAY);
+        let morning = rhythm_share(day, day + 12 * 3_600);
+        assert!((evening - 0.5536).abs() < 1e-3 && (morning - 0.4464).abs() < 1e-3, "{evening} {morning}");
+        // Part of an hour: its rhythm for the seconds it covers.
+        assert!((rhythm_share(day + 22 * 3_600, day + 22 * 3_600 + 1_800) - 1.289 * 1_800.0 / 86_400.0).abs() < 1e-12);
+        assert_eq!(rhythm_share(day, day), 0.0);
+        assert_eq!(rhythm_share(day + 10, day), 0.0);
+    }
+
+    #[test]
+    fn the_figure_of_a_day_is_the_median_of_the_days() {
+        // A week of about 40 a day, one buyer taking 2,000 on Sunday and a
+        // quiet Wednesday: the median is a usual day's, the ends the
+        // second-lowest and second-highest.
+        let week = [(1.0, 38, 30), (1.0, 2_040, 31), (1.0, 12, 10), (1.0, 41, 33), (1.0, 45, 36), (1.0, 39, 30), (1.0, 52, 40)];
+        let d = daily_sales(&week).unwrap();
+        assert_eq!((d.median, d.low, d.high, d.auctions, d.days), (41.0, Some(38.0), Some(52.0), 210, 7));
+        // A day half observed counts its units over its share; one under
+        // half a day does not count; only the last seven days do.
+        let d = daily_sales(&[(0.4, 100, 5), (1.0, 10, 1), (0.5, 20, 2), (1.0, 30, 3)]).unwrap();
+        assert_eq!((d.median, d.low, d.high, d.auctions, d.days), (30.0, Some(10.0), Some(40.0), 6, 3));
+        let nine: Vec<(f64, u64, u32)> = (1..=9).map(|u| (1.0, u, 1)).collect();
+        let d = daily_sales(&nine).unwrap();
+        assert_eq!((d.median, d.low, d.high, d.days), (6.0, Some(4.0), Some(8.0), 7));
+        // Two days: the lower one, and no ends.
+        let d = daily_sales(&[(1.0, 2_000, 1), (1.0, 0, 0)]).unwrap();
+        assert_eq!((d.median, d.low, d.high, d.auctions, d.days), (0.0, None, None, 1, 2));
+        assert_eq!(daily_sales(&[(0.3, 5, 1)]), None);
+        assert_eq!(daily_sales(&[]), None);
     }
 
     #[test]

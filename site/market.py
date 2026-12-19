@@ -173,6 +173,73 @@ def _int(v, lo=0):
     return v if v >= lo else None
 
 
+def _num(v):
+    """A finite number at or above zero, or None."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float("inf"), float("-inf")) or v < 0:
+        return None
+    return float(v)
+
+
+def _week(v):
+    """A row's sixth element, the sales a day over the last seven days
+    (docs/MARKET-DATA.md): (median, low, high, auctions, days) with low and
+    high None under three days, or None when absent (files written before
+    it) or not readable."""
+    if not isinstance(v, list) or len(v) < 5:
+        return None
+    median, low, high, auctions, days = _num(v[0]), _num(v[1]), _num(v[2]), _int(v[3]), _int(v[4], 1)
+    if median is None or auctions is None or days is None or days > 7:
+        return None
+    if low is None or high is None or not low <= median <= high:
+        low = high = None
+    return (median, low, high, auctions, days)
+
+
+# Sales a day are said with the precision they have: a number of two
+# significant digits with the week's range, and a word under SALES_FEW sales
+# (auctions bought from) in the days counted. Mirrored by the apps'
+# Fmt.sales (desktop/src/format.ts, apple/…/Support/Format.swift).
+SALES_FEW = 10
+
+
+def nice(x):
+    """A count of two significant digits: 7, 43, 440, 1,200."""
+    if x < 1:
+        return "0" if x < 0.5 else "1"
+    n = int(round(x))
+    if n >= 100:
+        digits = len(str(n)) - 2
+        n = int(round(n, -digits))
+    return f"{n:,}"
+
+
+def sales_words(sales, week):
+    """How the pages say an item's sales a day: (cell, inline, sentence)
+    for a table under "Sold a day", a list ("about 40 a day (25–60)") and
+    the line under the item's name (", about 40 sold a day (25–60)"); None
+    while not measured. `sales`: the last 24 hours' figure (files without
+    the week's); `week`: _week()'s tuple."""
+    if week:
+        median, low, high, auctions, days = week
+        if auctions == 0:
+            return ("none", "none seen", ", none seen sold today" if days == 1 else f", none seen sold in {days} days")
+        if auctions < SALES_FEW:
+            if auctions >= days:
+                return ("a few", "a few a day", ", a few sold a day")
+            return ("rarely", "rarely", ", sold rarely")
+        n = nice(max(median, 1))
+        rng = f" ({nice(low)}–{nice(high)})" if low is not None and nice(low) != nice(high) else ""
+        return (f"{n}{rng}", f"about {n} a day{rng}", f", about {n} sold a day{rng}")
+    if sales is None:
+        return None
+    if sales == 0:
+        return ("none", "none seen", ", none seen sold in the last day")
+    if sales < 1:
+        return ("under 1", "under one a day", ", under one sold a day")
+    n = nice(sales)
+    return (n, f"about {n} a day", f", about {n} sold a day")
+
+
 def _read(path):
     try:
         with gzip.open(path, "rt", encoding="utf-8") as f:
@@ -549,7 +616,10 @@ class Market:
                 sales = row[4] if isinstance(row[4], (int, float)) and not isinstance(row[4], bool) and row[4] >= 0 else None
                 if not market or not low or not qty:
                     continue
-                out[int(sid)] = (market, low, qty, auctions or 0, None if sales is None else round(float(sales), 1))
+                # (…, the last 24 hours' sales a day, the last seven days'):
+                # the sixth element only in files written since it exists.
+                out[int(sid)] = (market, low, qty, auctions or 0, None if sales is None else round(float(sales), 1),
+                                 _week(row[5]) if len(row) > 5 else None)
             self.current[key] = out
         self.history = {}
         for key, rows in (history.get("houses") or {}).items():
@@ -759,10 +829,13 @@ class Market:
         return f"{REGIONS.get(h['region'], h['region'].upper())} {RULESETS.get(h['ruleset'], h['ruleset'].title())} {FACTIONS[h['faction']]}"
 
     def stats(self, key, item):
-        """One item at one house: {market, low, qty, auctions, sales, median,
-        change7, now (on sale now), seen (the day of market and low)}, or
-        None. Not on sale there now: market and low are the last day's it
-        was, with no quantity, sales or 7-day change."""
+        """One item at one house: {market, low, qty, auctions, sales, week,
+        words, median, change7, now (on sale now), seen (the day of market
+        and low)}, or None. `sales`: the sales a day the pages count on (the
+        median of the last seven days, else the last 24 hours'); `week`:
+        the seven days' (median, low, high, auctions, days) or None;
+        `words`: sales_words(). Not on sale there now: market and low are
+        the last day's it was, with no quantity, sales or 7-day change."""
         cache = self._stats.get((key, item), False)
         if cache is not False:
             return cache
@@ -772,22 +845,24 @@ class Market:
             self._stats[(key, item)] = None
             return None
         if cur:
-            market, low, qty, auctions, sales = cur
+            market, low, qty, auctions, sales, week = cur
+            if week:
+                sales = week[0]
             seen = self.last
         else:
             # Not on sale there now: the last day it was (a past price, which
             # the pages say is one).
             listed = [p for p in series if p[3] > 0] or list(series)
             seen, market, low, qty = listed[-1]
-            auctions, sales = 0, None
+            auctions, sales, week = 0, None, None
         # An item a hotfix moved counts only the days of its new level.
         lo = self.level_index(item, self.house[key]["region"], self.last)
         recent = [m for d, m, _l, _q in series if d >= max(self.last - 29, lo)]
         median = round(statistics.median(recent)) if len(recent) >= 3 else None
         then = [m for d, m, _l, _q in series if max(self.last - 9, lo) <= d <= self.last - 7]
         change7 = round((market / then[-1] - 1) * 100, 1) if cur and then and then[-1] else None
-        out = {"market": market, "low": low, "qty": qty, "auctions": auctions, "sales": sales, "median": median, "change7": change7,
-               "now": bool(cur), "seen": seen}
+        out = {"market": market, "low": low, "qty": qty, "auctions": auctions, "sales": sales, "week": week,
+               "words": sales_words(sales, week) if cur else None, "median": median, "change7": change7, "now": bool(cur), "seen": seen}
         self._stats[(key, item)] = out
         return out
 
@@ -810,8 +885,8 @@ class Market:
 
     def lists(self, key):
         """The hub's lists for one house: {name: [(item, a, b), …]}; "traded"
-        (by sales a day) is empty while sales are not measured, and "listed"
-        (by units on sale) stands in for it."""
+        (by sales a day, `a` the words that say them) is empty while sales
+        are not measured, and "listed" (by units on sale) stands in for it."""
         house = self.house[key]
         rows = self._list_rows(key)
         net = 1 - cut(house["faction"])
@@ -849,7 +924,7 @@ class Market:
             (r for r in rows if r[1]["median"] and liquid(r[1]) and r[1]["low"] < r[1]["median"] * 0.85),
             key=lambda r: (r[1]["low"] / r[1]["median"], r[0]))
         return {
-            "traded": [(i, s["sales"], s["market"]) for i, s in traded[:LIST_SIZE]],
+            "traded": [(i, s["words"][1], s["market"]) for i, s in traded[:LIST_SIZE]],
             "listed": [(i, s["auctions"], s["market"]) for i, s in listed[:LIST_SIZE]],
             "risers": [(i, s["change7"], s["market"]) for i, s in risers[:LIST_SIZE]],
             "fallers": [(i, s["change7"], s["market"]) for i, s in fallers[:LIST_SIZE]],
