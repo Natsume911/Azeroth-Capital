@@ -471,9 +471,18 @@ function ns.WasBlocked()
 	return false
 end
 
+-- What each event's handlers cost (Perf.lua: /ac perf): a record per
+-- event, made when it is first registered; the dispatcher adds to it.
+local P = ns.Perf
+local clock = P and P.Clock
+local eventStats = {}
+-- Events whose handlers make a measure of their own.
+local MEASURED = { PLAYER_LOGIN = "login", AUCTION_HOUSE_SHOW = "ahopen" }
+
 function ns.On(event, fn)
 	if not handlers[event] then
 		handlers[event] = {}
+		if P then eventStats[event] = P.EventRecord(event) end
 		local valid = true
 		if C_EventUtils and C_EventUtils.IsEventValid then
 			valid = C_EventUtils.IsEventValid(event)
@@ -497,9 +506,25 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		local unit = ...
 		if not ns.Secret(unit) and unit ~= "player" then return end
 	end
+	if not clock then
+		for _, fn in ipairs(list) do ns.Safe(fn, event, ...) end
+		return
+	end
+	local t0 = clock()
+	-- The game read the saved data between the last file and this.
+	local mine = event == "ADDON_LOADED" and ... == ns.name
+	if mine and P.filesEnd then P.Add("savedvars", t0 - P.filesEnd) end
 	for _, fn in ipairs(list) do
 		ns.Safe(fn, event, ...)
 	end
+	local ms = clock() - t0
+	local r = eventStats[event]
+	if r and ms >= 0 then
+		r.n, r.sum, r.last = r.n + 1, r.sum + ms, ms
+		if ms > r.max then r.max = ms end
+	end
+	local key = MEASURED[event]
+	if key then P.Add(key, ms) elseif mine then P.Add("loaded", ms) end
 end)
 
 -- ------------------------------------------------------------ the stamp
@@ -653,6 +678,17 @@ ns.On("ADDON_LOADED", function(_, name)
 	ns.KeepSpokenCatalogue()
 	if ns.OnLoad then ns.OnLoad() end
 end)
+
+-- What the addon costs (Perf.lua): the session starts at login; the
+-- memory is read every ten minutes out of combat; the figures are saved
+-- for the app at logout, as /ac perf saves them.
+if P then
+	ns.On("PLAYER_LOGIN", function()
+		P.loginAt = ns.Now()
+		if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(600, function() P.Sample() end) end
+	end)
+	ns.On("PLAYER_LOGOUT", function() P.Save() end)
+end
 
 -- The namespace stays private; Market.lua publishes a small read-only API
 -- (AzerothCapitalAPI) for other addons.

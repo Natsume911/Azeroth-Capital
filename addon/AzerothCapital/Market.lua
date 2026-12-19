@@ -672,18 +672,28 @@ local function tooltipLink(tooltip)
 	return nil
 end
 
+-- Each call's time counts for /ac perf (Perf.lua): how often, the mean,
+-- the worst; two looks at the clock and three numbers added, nothing made.
+local P = ns.Perf
+local clock = P and P.Clock
+
 function ns.OnLoad()
 	local N = ns.Native
 	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
 		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
-			if data and data.id then ns.Safe(addLines, tooltip, data.id, tooltipLink(tooltip), data) end
+			if not (data and data.id) then return end
+			local t = clock and clock()
+			ns.Safe(addLines, tooltip, data.id, tooltipLink(tooltip), data)
+			if t then P.Add("tooltip", clock() - t) end
 		end)
 		if N then N.Set("tooltip", "attached") end
 	elseif GameTooltip and GameTooltip.HookScript then
 		GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
+			local t = clock and clock()
 			local _, link = tooltip:GetItem()
 			local id = link and tonumber(link:match("item:(%d+)"))
 			ns.Safe(addLines, tooltip, id, link)
+			if t then P.Add("tooltip", clock() - t) end
 		end)
 		if N then N.Set("tooltip", "attached") end
 	elseif N then

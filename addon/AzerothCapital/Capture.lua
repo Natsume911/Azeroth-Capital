@@ -549,11 +549,21 @@ end
 
 -- ---------------------------------------------------------------- wiring
 
+-- At login the game builds every addon's frames in one frame: what is
+-- read here is put off to the next frames (ns.Later, Perf.lua), a few
+-- milliseconds each. The saved record holds the last session's until then.
 ns.On("PLAYER_LOGIN", function()
-	ns.CaptureBags()
-	ns.CaptureEquipment()
-	ns.CaptureCurrencies()
-	ns.CaptureProfessionLevels()
+	local steps = { ns.CaptureBags, ns.CaptureEquipment, ns.CaptureCurrencies, ns.CaptureProfessionLevels }
+	if not ns.Later then
+		for _, f in ipairs(steps) do ns.Safe(f) end
+		return
+	end
+	ns.Later("capture", function(pause)
+		for _, f in ipairs(steps) do
+			ns.Safe(f)
+			pause()
+		end
+	end)
 end)
 ns.On("BAG_UPDATE_DELAYED", function() ns.Debounce("bags", 1, ns.CaptureBags) end)
 ns.On("PLAYER_MONEY", function() ns.Debounce("bags", 1, ns.CaptureBags) end)

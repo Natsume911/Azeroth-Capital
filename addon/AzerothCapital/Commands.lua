@@ -76,6 +76,7 @@ local function help(all)
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. T("il tipo di reame, se non riconosciuto", "the realm type, if not detected"))
 	print("  /ac status — " .. T("cosa è stato registrato", "what has been recorded"))
 	print("  /ac selftest — " .. T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "checks the addon and shows the errors recorded, in a window to copy"))
+	print("  /ac perf [reset] — " .. T("quanto costa l'addon: memoria, tempi del suo lavoro, processore; reset azzera i conteggi", "what the addon costs: memory, the time of its work, CPU; reset zeroes the counts"))
 	print("  /ac feedback — " .. T("un problema o un'idea: il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare", "a problem or an idea: the link of the page to tell us (with version and client) and the Discord, to copy"))
 	print("  /ac discord — " .. T("il link d'invito al Discord di Azeroth Capital, da copiare", "the invite to the Azeroth Capital Discord, to copy"))
 	print("  /ac about — " .. T("versione e da dove vengono i dati", "version and where the data comes from"))
@@ -309,6 +310,14 @@ local function handler(msg)
 		switch("nodes")
 	elseif cmd == "selftest" or cmd == "log" or cmd == "errors" then
 		ns.Selftest()
+	elseif cmd == "perf" or cmd == "prestazioni" then
+		-- What the addon costs (Perf.lua); reset: measured again from now.
+		if (rest or ""):lower() == "reset" or (rest or ""):lower() == "azzera" then
+			ns.Perf.Reset()
+			ns.Print(ns.T("Conteggi delle prestazioni azzerati: /ac perf più tardi dice quanto è costato da adesso.", "Performance counts reset: /ac perf later tells what it cost from now."))
+		else
+			ns.Perf.Show()
+		end
 	elseif cmd == "feedback" or cmd == "bug" or cmd == "segnala" then
 		ns.ShowFeedback()
 	elseif cmd == "discord" then
@@ -492,6 +501,8 @@ ns.COMMAND_GROUPS = {
 			tip = { "La versione e da dove vengono i dati.", "The version and where the data comes from." } },
 		{ cmd = "selftest", label = { "Autodiagnosi", "Self-test" },
 			tip = { "Verifica l'addon e mostra gli errori registrati, in una finestra da copiare.", "Checks the addon and shows the errors recorded, in a window to copy." } },
+		{ cmd = "perf", label = { "Prestazioni", "Performance" },
+			tip = { "Quanto costa l'addon: la sua memoria, il tempo del suo lavoro più pesante, il processore se lo misuri. Salvato anche per l'app.", "What the addon costs: its memory, the time of its heaviest work, the CPU if you measure it. Also saved for the app." } },
 		{ cmd = "feedback", label = { "Problema o idea", "Problem or idea" },
 			tip = { "Il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare.", "The link of the page to tell us (with version and client) and the Discord, to copy." } },
 		{ cmd = "discord", label = { "Discord", "Discord" }, tip = { "L'invito al Discord di Azeroth Capital, da copiare.", "The invite to the Azeroth Capital Discord, to copy." } },
@@ -543,7 +554,7 @@ local SAME = {
 	aiuto = "help", tutti = "all", rivali = "rivals", vai = "go", chiudi = "close", versione = "version", info = "about",
 	opzioni = "options", config = "options", pannelli = "panels", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
-	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errors = "selftest",
+	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errors = "selftest", prestazioni = "perf",
 	cerco = "buy", annuncio = "ad", tariffa = "fee",
 }
 
@@ -606,3 +617,6 @@ SlashCmdList.AZEROTHCAPITAL = function(msg) ns.Safe(typed, msg) end
 -- page's buttons, the Commands tab through Results.lua).
 ns.Command = handler
 ns.Typed = typed
+
+-- The last file of the addon: its files are loaded (Perf.lua).
+if ns.Perf then ns.Perf.FilesLoaded() end

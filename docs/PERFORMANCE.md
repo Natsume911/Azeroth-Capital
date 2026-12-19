@@ -1,0 +1,76 @@
+# Performance of the addon
+
+What the addon costs the game, and how to measure it yourself. No figure for frames per second is claimed here: none has been measured on a real client yet. When one is, it goes in the table at the end, with how it was measured.
+
+## In the game: `/ac perf`
+
+`/ac perf` (or the **Addon performance** button in Options › Advanced) shows a report and saves it for the app (Settings › Data › Diagnostics export includes it). `/ac perf reset` starts the counts again, to measure one activity alone (a scan, an hour of farming).
+
+What it measures, never estimates:
+
+- **Memory**: the addon's memory now and its peak since login, read with the game's own `UpdateAddOnMemoryUsage` and `GetAddOnMemoryUsage`. The game walks every addon to update it, so it is read only after the login's work, after each scan, every ten minutes out of combat and when you ask: the peak is the highest of those readings, not every moment's.
+- **Time of the heavy work**, on the game's profiling clock (`debugprofilestop`):
+  - at load: the addon's files, the app's data file (`Data/AppData.lua`), the saved data file, `ADDON_LOADED` and `PLAYER_LOGIN`;
+  - the work put off after login and at the auction house (below): the readings at login, the quiet self-test, the zone maps, what the game says of the app's items (the facts pass), the options page when first opened;
+  - the full scan's processing (every frame of it), the record of prices after it, the usual prices and bargains worked out ahead, the market reset detection;
+  - the item tooltip: how many calls, the mean and the worst;
+  - the auction house's opening;
+  - the five events whose handlers cost the most.
+  
+  A job spread over frames says its frames and its worst frame: the worst frame is what you could feel as a hitch.
+- **CPU**: the game counts each addon's processor time only while its `scriptProfile` setting is on. The report then shows the addon's; otherwise it says how to turn it on. Profiling costs frames per second while it is on, for every addon: turn it on only to measure, then off.
+
+  ```
+  /console scriptProfile 1
+  /reload
+  ... play as usual, then /ac perf ...
+  /console scriptProfile 0
+  /reload
+  ```
+
+The measuring itself is cheap: each measure is a fixed set of counters (count, total, worst, last, frames, worst frame) made once when the addon loads; a measured call adds numbers to it and never makes a table or a string. The report is written only when asked, and at logout for the app.
+
+## Frames per second with the addon on and off
+
+The only number that says what a player feels. Measure it like this:
+
+1. **The game's own display**: press `Ctrl+R` (the game's frame rate counter), or turn it on in the game's options. No other addon for it.
+2. **The same place and the same time**: stand in the same spot (a capital at a busy hour is the hardest case; an empty zone is the easiest), facing the same way, at the same hour of the day, with the same settings and window size. A capital at 21:00 and one at 09:00 are not comparable.
+3. **Three runs each**, alternating: with the addon, without it (disable it in the AddOns list at the character screen, nothing else changes), with it, without it, with it, without it. Wait 30 seconds after each login before reading, and read the counter for 30 seconds: note the lowest and the typical value.
+4. **What the addon adds at moments of work**: open the auction house (with and without a full scan running), hover over items in your bags, open a profession window. Note any hitch you see.
+5. Write the six readings down with the place, the time, the client version and your computer (processor, graphics card), and the median of each side.
+
+The difference between the two medians is the addon's cost there. Smaller than the spread between runs of the same side means no measurable cost.
+
+## The start, on the test harness
+
+`addon/tests/bench_start.lua` measures the login's frame, the frames of the first 30 seconds, the auction house's opening frame and the two seconds after it, on the harness with a large app export (15 000 prices, 300 items offered) and a week of record (6 000 items). The game's functions are the harness's, far cheaper than the client's, so these compare two versions of the addon's own Lua; they are not milliseconds on a player's computer.
+
+```
+cd addon/tests && lua5.1 bench_start.lua 9                       # this version
+lua5.1 bench_start.lua 9 /path/to/older/AzerothCapital            # another one
+```
+
+Median of 9 runs (Lua 5.1, the same machine), 0.14.1 → this version:
+
+| | 0.14.1 | this version |
+|---|---|---|
+| Login frame (`ADDON_LOADED`, `PLAYER_LOGIN`, `PLAYER_ENTERING_WORLD`) | 1.04 ms | 0.34 ms |
+| Worst frame of the first 30 s | 3.88 ms | 2.84 ms |
+| Work of the first 30 s, in all | 7.79 ms | 6.37 ms |
+| Frames of the first 30 s with work | 7 | 12 |
+| Auction house's opening frame | 0.79 ms | 0.19 ms |
+| The 2 s after it, in all / worst frame | 0.35 / 0.30 ms | 0.81 / 0.50 ms |
+
+The same work, in more frames and smaller pieces. What moved out of the login's frame and of the auction house's (each in the queue of work put off, `ns.Later`, at most 2 ms a frame, never in combat):
+
+- the bags, gear, currencies and professions read at login (`Capture.lua`, `Character.lua`): one reading a frame at most;
+- the quiet self-test at login and at the auction house (`Selftest.lua`): a part a frame at most;
+- the zone maps read at login (`MapArt.lua`): a few maps a frame;
+- the facts pass, what the game says of the app's items, at login and at the auction house (`Facts.lua`): eight items at a time;
+- the options page's contents (`Options.lua`): made when the page is first shown, not at login (the page is still registered in the game's options at login);
+- the other addons' check (`Coexist.lua`).
+
+## Measured on a real client
+
+None yet. A measurement goes here with the place, the time, the client, the computer and the six readings.

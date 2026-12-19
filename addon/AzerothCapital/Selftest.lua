@@ -54,7 +54,7 @@ local CHECKS = {
 -- the game did not load (it reads the .toc only when it starts, so a file
 -- added by an update needs a restart, not just /reload) leaves its value nil.
 local MODULES = {
-	{ "Locale.lua", "AddCatalogue" }, { "News.lua", "Notify" }, { "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
+	{ "Perf.lua", "Perf" }, { "PerfMark.lua", "PerfMark" }, { "Locale.lua", "AddCatalogue" }, { "News.lua", "Notify" }, { "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Vendor.lua", "Vendor" }, { "HotfixData.lua", "HotfixData" }, { "Guard.lua", "Guard" }, { "Anomaly.lua", "Anomaly" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
 	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Updates.lua", "Updates" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "Rivals.lua", "Rivals" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "Facts.lua", "Facts" }, { "CrateFavor.lua", "CrateFavor" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Calendar.lua", "Calendar" }, { "Raid.lua", "Raid" }, { "Home.lua", "Home" }, { "Terminal.lua", "Terminal" }, { "VendorUI.lua", "VendorUI" }, { "Results.lua", "Results" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
@@ -88,7 +88,10 @@ local function ownedAuctionReading()
 end
 
 -- `quiet`: saved for the app, nothing printed (the run at login).
-function ns.Selftest(quiet)
+-- `pause`, when given, is called between its parts: the run at login is
+-- spread over frames (ns.Later).
+function ns.Selftest(quiet, pause)
+	local function wait() if pause then pause() end end
 	local results, passed, failed = {}, 0, {}
 	local missingFiles = ns.MissingFiles()
 	local filesLabel = ns.T("File dell'addon", "Addon files")
@@ -105,6 +108,7 @@ function ns.Selftest(quiet)
 		results[#results + 1] = { n = label, ok = ok, x = (#missing > 0) and table.concat(missing, ", ") or nil }
 		if ok then passed = passed + 1 else failed[#failed + 1] = label end
 	end
+	wait()
 	-- Each hook into the game's own windows: attached, waiting for its
 	-- window to load, or off on this client (and why).
 	for _, r in ipairs(ns.Native and ns.Native.Results() or {}) do
@@ -133,6 +137,7 @@ function ns.Selftest(quiet)
 			if r.ok then passed = passed + 1 else failed[#failed + 1] = r.n end
 		end
 	end
+	wait()
 	local talents = talentSystem()
 	results[#results + 1] = { n = ns.T("Talenti", "Talents"), ok = talents ~= nil, x = talents }
 	if talents then passed = passed + 1 else failed[#failed + 1] = ns.T("Talenti", "Talents") end
@@ -166,6 +171,7 @@ function ns.Selftest(quiet)
 		local beside = ns.Guard.Status()
 		notes[#notes + 1] = "seller's guard: " .. (ns.Guard.Enabled() and "on" or "off") .. ", " .. (beside ~= "" and ("beside " .. beside) or "no sell window met yet (open the auction house)")
 	end
+	wait()
 	-- Which game windows this client has for the panels to follow, and how
 	-- it tells that a visit is over.
 	if ns.Windows then
@@ -184,6 +190,7 @@ function ns.Selftest(quiet)
 		notes[#notes + 1] = "game windows: " .. table.concat(names, ", ") .. "; visit state " .. ((C_PlayerInteractionManager and C_PlayerInteractionManager.IsInteractingWithNpcOfType) and "readable" or "not readable")
 		for _, line in ipairs(ns.Windows.Status()) do notes[#notes + 1] = "panel " .. line end
 	end
+	wait()
 	-- The game's calendar: what it listed for the app, or why not.
 	if ns.Calendar then notes[#notes + 1] = ns.Calendar.Status() end
 	-- The world catalogue and its credit (CC BY 4.0).
@@ -369,13 +376,21 @@ end
 -- At each login, quietly: the app always has the last session's report.
 -- Files the game did not load are said once in chat, with what to do.
 ns.On("PLAYER_LOGIN", function()
-	local run = function()
-		ns.Safe(ns.Selftest, true)
+	local run = function(pause)
 		local missing = ns.MissingFiles()
 		if #missing > 0 then
 			ns.Print(ns.T("aggiornato, ma il gioco non ha caricato i file nuovi (" .. table.concat(missing, ", ") .. "): chiudi e riapri il gioco (ricaricare l'interfaccia non basta).",
 				"updated, but the game did not load the new files (" .. table.concat(missing, ", ") .. "): quit and restart the game (reloading the interface is not enough)."))
 		end
+		-- (spread over frames, an error ends the job and is recorded)
+		if pause then ns.Selftest(true, pause) else ns.Safe(ns.Selftest, true) end
 	end
-	if C_Timer and C_Timer.After then C_Timer.After(8, run) else run() end
+	-- Eight seconds in, a part a frame at most (ns.Later, Perf.lua).
+	if C_Timer and C_Timer.After and ns.Later then
+		C_Timer.After(8, function() ns.Later("selftest", run) end)
+	elseif C_Timer and C_Timer.After then
+		C_Timer.After(8, run)
+	else
+		run()
+	end
 end)

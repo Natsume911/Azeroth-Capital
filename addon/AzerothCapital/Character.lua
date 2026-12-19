@@ -508,9 +508,19 @@ local function captureAll()
 	ns.ReadWantedStats()
 end
 
+-- Three seconds after login, one reading a frame at most (ns.Later).
+local function captureLater()
+	if not ns.Later then return ns.Safe(captureAll) end
+	ns.Later("capture", function(pause)
+		for _, f in ipairs({ ns.CaptureGear, ns.CaptureTalents, ns.CaptureStats, ns.ReadWantedStats }) do
+			ns.Safe(f)
+			pause()
+		end
+	end)
+end
 ns.On("PLAYER_LOGIN", function()
 	if C_Timer and C_Timer.After then
-		C_Timer.After(3, function() ns.Safe(captureAll) end)
+		C_Timer.After(3, captureLater)
 	else
 		ns.Safe(captureAll)
 	end

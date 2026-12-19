@@ -1,0 +1,293 @@
+-- Tests of what the addon measures of itself (Perf.lua, /ac perf) and of
+-- the work it puts off to the next frames (ns.Later), with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_perf.lua
+--
+-- The game's profiling clock is the test's: it moves only when a test
+-- moves it (by `perLook` each time it is read, by a frame's length between
+-- frames), so every figure is known. Checked: the load's measures (the
+-- files, the app's data, the saved data, the login); a call measured
+-- (count, mean, worst) and a job over frames (its frames, the worst one);
+-- the queue of work put off (one frame's share, in order, an error ends
+-- its job alone, nothing in combat); the memory and its peak; the CPU only
+-- with scriptProfile on, and how to turn it on said otherwise; the report
+-- and what is saved for the app (at /ac perf and at logout); the scan's
+-- measures; the facts pass and the options page put off; the options'
+-- button.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(s, part) return type(s) == "string" and s:find(part, 1, true) ~= nil end
+
+-- ------------------------------------------------------------ the clock
+local clock = { ms = 1000, perLook = 0 }
+function debugprofilestop()
+	clock.ms = clock.ms + clock.perLook
+	return clock.ms
+end
+
+-- Frames of 1/60 s: After(0) runs in the next frame, a delay once that
+-- many seconds of frames went by.
+local timers, frameTime = {}, 0
+C_Timer = {
+	After = function(delay, f) timers[#timers + 1] = { at = frameTime + math.max(0, delay or 0), f = f } end,
+	NewTicker = function(every, f) return { Cancel = function() end, every = every, f = f } end,
+}
+local FRAME = 1 / 60
+local function frame()
+	frameTime = frameTime + FRAME
+	clock.ms = clock.ms + FRAME * 1000
+	local due, keep = {}, {}
+	for _, t in ipairs(timers) do
+		if t.at <= frameTime + 1e-9 then due[#due + 1] = t else keep[#keep + 1] = t end
+	end
+	timers = keep
+	for _, t in ipairs(due) do t.f() end
+	return #due
+end
+local function frames(n) for _ = 1, n do frame() end end
+
+-- The memory the client reports, and the CPU while profiling.
+local memory, profile, cpu, updates = 2048, "0", 0, 0
+function UpdateAddOnMemoryUsage() updates = updates + 1 end
+function GetAddOnMemoryUsage(name) return name == "AzerothCapital" and memory or 0 end
+function UpdateAddOnCPUUsage() end
+function GetAddOnCPUUsage(name) return name == "AzerothCapital" and cpu or 0 end
+function GetCVar(name) if name == "scriptProfile" then return profile end return nil end
+local combat = false
+function InCombatLockdown() return combat end
+
+local ns = mock.loadAddon("../AzerothCapital")
+local P = ns.Perf
+
+-- ------------------------------------------------------------ the load
+do
+	check(P and P.stats.files.n == 1 and P.stats.appdata.n == 1, "the files and the app's data are timed as they load")
+	check(ns.PerfMark == true and #ns.MissingFiles() == 0, "the file after the app's data loads, and the self-test knows both new files")
+	check(P.stats.savedvars.n == 0 and P.stats.loaded.n == 0, "the saved data is not read yet")
+	mock.fire("ADDON_LOADED", "SomeOtherAddon")
+	check(P.stats.savedvars.n == 0 and P.stats.loaded.n == 0, "another addon's load is not ours")
+	mock.fire("ADDON_LOADED", "AzerothCapital")
+	check(P.stats.savedvars.n == 1 and P.stats.loaded.n == 1, "our saved data: read and set up, timed")
+	mock.fire("PLAYER_LOGIN")
+	check(P.stats.login.n == 1 and P.loginAt == mock.now, "the login is timed and starts the session")
+	AzerothCapitalDB.settings.autoScan = false
+	-- The login's readings wait for the next frames.
+	check(P.Busy(), "the login's readings are put off")
+	frames(1200)
+	check(not P.Busy(), "and done within twenty seconds")
+	check(P.stats.capture.n >= 1 and P.stats.later.n >= 1, "the readings at login count as work put off")
+	check(P.stats.selftest.n == 1 and P.stats.mapart.n == 1 and AzerothCapitalDB.selftest ~= nil, "the quiet self-test and the maps ran, put off")
+	check(updates >= 1 and P.memory == 2048 and P.peak == 2048, "the memory is read once the login's work is done")
+end
+
+-- --------------------------------------------- a call and a job, counted
+do
+	P.Add("tooltip", 2)
+	P.Add("tooltip", 4)
+	P.Add("tooltip", -50) -- the clock restarted by another addon: dropped
+	local s = P.stats.tooltip
+	check(s.n == 2 and s.sum == 6 and s.max == 4 and s.last == 4, "a call: count, total, worst, last")
+	P.Slice("history", 1)
+	P.Slice("history", 3)
+	P.Done("history")
+	P.Slice("history", 2)
+	P.Done("history")
+	s = P.stats.history
+	check(s.n == 2 and s.sum == 6 and s.max == 4 and s.last == 2 and s.f == 3 and s.fmax == 3, "a job: runs, frames, the worst frame")
+	P.Add("no such measure", 5)
+	check(P.stats["no such measure"] == nil, "an unknown measure makes nothing")
+	-- The tooltip, through the game's hook: each call counted.
+	local hooks = mock.tooltipHooks
+	local before = P.stats.tooltip.n
+	clock.perLook = 0.25
+	local tip = mock.newTooltip()
+	for _, h in ipairs(hooks) do h(tip, { id = 2589 }) end
+	clock.perLook = 0
+	check(P.stats.tooltip.n == before + 1 and P.stats.tooltip.last >= 0.25, "an item's tooltip is timed once a call: " .. P.stats.tooltip.n .. " " .. P.stats.tooltip.last)
+	P.Reset()
+	check(P.stats.tooltip.n == 0 and P.stats.history.n == 0 and P.stats.files.n == 1, "reset: the counts start again, the load's stay")
+end
+
+-- --------------------------------------------------- the work put off
+do
+	local done, framesSeen = {}, {}
+	local frameNo = 0
+	local function piece(label, cost)
+		return function()
+			clock.ms = clock.ms + cost
+			done[#done + 1] = label
+			framesSeen[#framesSeen + 1] = frameNo
+		end
+	end
+	-- Ten pieces of 1 ms: two fit a frame's 2 ms.
+	ns.Later("mapart", function(pause)
+		for k = 1, 10 do
+			piece("a" .. k, 1)()
+			if k < 10 then pause() end
+		end
+	end)
+	-- A broken job: its error is recorded, the next job still runs.
+	ns.Later("facts", function() error("broken job") end)
+	ns.Later("facts", function(pause) piece("b", 0.5)() pause() piece("c", 0.5)() end)
+	check(#done == 0, "nothing runs in the frame it is put off")
+	local errors = #(AzerothCapitalDB.errors or {})
+	for k = 1, 20 do
+		frameNo = k
+		frame()
+	end
+	local perFrame = {}
+	for _, f in ipairs(framesSeen) do perFrame[f] = (perFrame[f] or 0) + 1 end
+	check(#done == 12 and done[1] == "a1" and done[10] == "a10" and done[11] == "b" and done[12] == "c", "every piece, in order: " .. table.concat(done, ","))
+	check(perFrame[1] == 2 and perFrame[2] == 2 and perFrame[5] == 2, "a frame does its 2 ms share and waits for the next")
+	check(#(AzerothCapitalDB.errors or {}) == errors + 1 and has(AzerothCapitalDB.errors[#AzerothCapitalDB.errors].m, "broken job"), "a job's error is recorded")
+	check(P.stats.mapart.n == 1 and P.stats.mapart.f == 5 and P.stats.mapart.fmax >= 2, "the job's time over its frames: " .. P.stats.mapart.f)
+	-- In combat nothing heavy runs: the queue waits.
+	combat = true
+	done = {}
+	ns.Later("facts", piece("in combat", 0.1))
+	frames(120)
+	check(#done == 0 and P.Busy(), "in combat the queue waits")
+	combat = false
+	frames(120)
+	check(#done == 1 and not P.Busy(), "and runs out of combat")
+end
+
+-- --------------------------------------------------------- the memory
+do
+	memory = 4096
+	check(P.Sample() == 4096 and P.peak == 4096, "the memory now, a new peak")
+	memory = 3000
+	P.Sample()
+	check(P.memory == 3000 and P.peak == 4096, "the peak stays")
+	combat = true
+	memory = 9999
+	check(P.Sample() == nil and P.peak == 4096, "not read in combat")
+	combat = false
+	local update, get = UpdateAddOnMemoryUsage, GetAddOnMemoryUsage
+	UpdateAddOnMemoryUsage, GetAddOnMemoryUsage = nil, nil
+	check(P.Memory() == nil, "a client without the functions: nothing")
+	UpdateAddOnMemoryUsage, GetAddOnMemoryUsage = update, get
+	memory = 3000
+end
+
+-- --------------------------------------------- the report, the save
+do
+	ns.SetLanguage("en")
+	mock.fire("BAG_UPDATE_DELAYED")
+	P.Add("tooltip", 0.5)
+	P.Add("tooltip", 1.5)
+	local lines = P.Report()
+	local text = table.concat(lines, "\n")
+	check(has(lines[1], "Azeroth Capital performance"), "the report's title: " .. lines[1])
+	check(has(text, "Memory: 2.9 MB now · peak 4.0 MB"), "the memory, now and its peak: " .. text)
+	check(has(text, "CPU: not measured") and has(text, "/console scriptProfile 1") and has(text, "costs FPS"), "without profiling: how to turn it on, and its cost")
+	check(has(text, "Item tooltip: 2 calls · mean 1.0 ms · worst 1.5 ms"), "the tooltip: count, mean, worst: " .. text)
+	check(has(text, "App data file:") and has(text, "Login (PLAYER_LOGIN):"), "the load's measures")
+	check(has(text, "PERFORMANCE.md"), "where to read how to measure FPS")
+	profile, cpu = "1", 1234.5
+	text = table.concat(P.Report(), "\n")
+	check(has(text, "CPU: 1235 ms since login") and has(text, "scriptProfile 0"), "with profiling: the CPU, and how to turn it off: " .. text)
+	profile = "0"
+	-- /ac perf: the report in the terminal or the chat, saved for the app.
+	AzerothCapitalDB.perf = nil
+	mock.printed = {}
+	ns.Command("perf")
+	local saved = AzerothCapitalDB.perf
+	check(type(saved) == "table" and saved.v == ns.version and saved.mem == 3000 and saved.peak == 4096, "/ac perf saves the figures for the app")
+	local byKey = {}
+	for _, j in ipairs(saved.jobs) do byKey[j.k] = j end
+	check(byKey.tooltip and byKey.tooltip.n == 2 and byKey.tooltip.sum == 2 and byKey.tooltip.max == 1.5, "each measure that ran, as numbers")
+	check(byKey.files and byKey.appdata and byKey.login, "the load's too")
+	check(type(saved.events) == "table" and #saved.events >= 1 and #saved.events <= 8, "the costliest events, at most eight")
+	check(#mock.printed >= 5, "and says it")
+	-- At logout, the latest figures.
+	AzerothCapitalDB.perf = nil
+	mock.fire("PLAYER_LOGOUT")
+	check(type(AzerothCapitalDB.perf) == "table" and AzerothCapitalDB.perf.jobs ~= nil, "saved at logout too")
+	-- reset
+	mock.printed = {}
+	ns.Command("perf reset")
+	check(P.stats.tooltip.n == 0 and has(mock.printed[1], "reset"), "/ac perf reset: the counts start again")
+end
+
+-- ------------------------------------------------------- a scan, timed
+do
+	local list = {}
+	for k = 1, 400 do
+		for _ = 1, 3 do list[#list + 1] = { itemID = 5000 + k, count = 5, buyout = (100 + k) * 5 } end
+	end
+	mock.replicate = list
+	local S = ns.Scan
+	S.requested, S.atAuctionHouse = nil, true
+	assert(S.Start())
+	clock.perLook = 0.05
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	local n = 0
+	while S.running and n < 5000 do
+		frame()
+		n = n + 1
+	end
+	clock.perLook = 0
+	S.atAuctionHouse = false
+	local s = P.stats
+	check(not S.running and AzerothCapitalDB.scan.listings == #list, "the scan ends")
+	check(s.scan.n == 1 and s.scan.f >= 2 and s.scan.sum > 0, "the scan's processing: one run over its frames: " .. s.scan.f)
+	check(s.history.n >= 1 and s.usual.n == 1 and s.reset.n == 1, "the record after it, the usual prices worked out ahead, the reset detection")
+	check(s.scan.fmax <= ns.Scan.BUDGET + 2, "no frame of it past its share by much: " .. s.scan.fmax)
+end
+
+-- ------------------------------- the auction house: the facts put off
+do
+	local deals = {}
+	for k = 1, 40 do deals[k] = { i = 7000 + k, n = 1, max = 100, sell = 200, k = 50, name = "Deal " .. k } end
+	AzerothCapitalAppData = { version = 3, generated = mock.now, market = "eu/normal/alliance", prices = {}, deals = deals }
+	local noted = {}
+	local note = ns.NoteItem
+	ns.NoteItem = function(id) noted[#noted + 1] = id clock.ms = clock.ms + 0.3 end
+	local before = P.stats.facts.n
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(#noted == 0 and P.stats.ahopen.n >= 1, "the auction house's opening asks nothing in its own frame")
+	frames(60)
+	local all = {}
+	for _, id in ipairs(noted) do all[id] = true end
+	local every = true
+	for k = 1, 40 do every = every and all[7000 + k] == true end
+	check(every and P.stats.facts.n == before + 1, "the facts pass runs in the frames after: " .. #noted)
+	check(P.stats.facts.f > 1 and P.stats.facts.fmax <= P.BUDGET + 8 * 0.3, "a few items a frame: " .. P.stats.facts.f .. " frames")
+	ns.NoteItem = note
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	AzerothCapitalAppData = nil
+end
+
+-- ------------------------------------------ the options page, put off
+do
+	local O = ns.Options
+	check(AzerothCapitalOptions ~= nil and not O.filled and P.stats.options.n == 0, "at login the page is registered, its contents wait")
+	O.Refresh()
+	check(not O.filled, "a setting changed does not build it")
+	AzerothCapitalOptions.OnShow(AzerothCapitalOptions)
+	check(O.filled and P.stats.options.n == 1 and O.rows.tooltip ~= nil, "shown: built once, timed")
+	AzerothCapitalOptions.OnShow(AzerothCapitalOptions)
+	check(P.stats.options.n == 1, "and never again")
+	local f = AzerothCapitalOptions
+	check(f.perf:GetText() == "Addon performance", "Advanced has the performance button: " .. tostring(f.perf:GetText()))
+	AzerothCapitalDB.perf = nil
+	f.perf:Click()
+	check(type(AzerothCapitalDB.perf) == "table", "its click gives the report and saves it")
+	local L = O.Layout()
+	check(L.height <= 600, "the page still fits the game's options canvas: " .. L.height)
+end
+
+io.write(string.format("perf tests: %d passed, %d failed\n", passed, failures))
+os.exit(failures == 0 and 0 or 1)

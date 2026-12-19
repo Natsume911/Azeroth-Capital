@@ -13,7 +13,9 @@
 ## X-Curse-Project-ID: 1861498
 ## X-License: All rights reserved. Source visible as required by the UI Add-On Development Policy.
 
+Perf.lua
 Data\AppData.lua
+PerfMark.lua
 Locale.lua
 Locales\de.lua
 Locales\es.lua

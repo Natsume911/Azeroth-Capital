@@ -122,8 +122,9 @@ function A.Read(mapID)
 end
 
 -- The world, its continents and every zone, once a session: a few calls
--- each.
-function A.ReadAll()
+-- each. `pause`, when given, is called after each map: at login the work
+-- is spread over frames (ns.Later).
+function A.ReadAll(pause)
 	if not (C_Map and C_Map.GetMapChildrenInfo) then return 0 end
 	local world = (C_Map.GetFallbackWorldMapID and C_Map.GetFallbackWorldMapID()) or 947
 	local types = Enum and Enum.UIMapType or {}
@@ -131,9 +132,11 @@ function A.ReadAll()
 	if A.Read(world) then n = n + 1 end
 	for _, m in ipairs(C_Map.GetMapChildrenInfo(world, types.Continent or 2, false) or {}) do
 		if type(m) == "table" and A.Read(m.mapID) then n = n + 1 end
+		if pause then pause() end
 	end
 	for _, m in ipairs(C_Map.GetMapChildrenInfo(world, types.Zone or 3, true) or {}) do
 		if type(m) == "table" and A.Read(m.mapID) then n = n + 1 end
+		if pause then pause() end
 	end
 	A.read = n
 	return n
@@ -151,8 +154,8 @@ function A.Status()
 end
 
 ns.On("PLAYER_LOGIN", function()
-	if C_Timer and C_Timer.After then
-		C_Timer.After(8, function() ns.Safe(A.ReadAll) end)
+	if C_Timer and C_Timer.After and ns.Later then
+		C_Timer.After(8, function() ns.Later("mapart", A.ReadAll) end)
 	else
 		ns.Safe(A.ReadAll)
 	end

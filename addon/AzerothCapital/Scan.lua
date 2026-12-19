@@ -282,14 +282,21 @@ end
 
 -- Runs f(...) as a part of the job: an error in it is recorded and ends
 -- only that part, as ns.Safe does for a call made in one go, and it may
--- still wait for the next frame.
-local function part(f, ...)
+-- still wait for the next frame. Its time, frame by frame, counts under
+-- `key` (Perf.lua: /ac perf).
+local function part(key, f, ...)
+	local P = ns.Perf
 	local co = coroutine.create(f)
+	local t = clock()
 	local ok, res = coroutine.resume(co, ...)
+	if P then P.Slice(key, clock() - t) end
 	while ok and coroutine.status(co) ~= "dead" do
 		coroutine.yield()
+		t = clock()
 		ok, res = coroutine.resume(co)
+		if P then P.Slice(key, clock() - t) end
 	end
+	if P then P.Done(key) end
 	if not ok then ns.RecordError(res) end
 	return ok, res
 end
@@ -392,7 +399,7 @@ local function work()
 	-- The record of the house, worked out without being written yet.
 	local H, change = ns.History, nil
 	if H then
-		local ok, res = part(H.Prepare, scan, previous, pause)
+		local ok, res = part("history", H.Prepare, scan, previous, pause)
 		change = ok and res or nil
 	end
 	-- In a frame of its own, all at once: the new scan and its record.
@@ -407,11 +414,15 @@ local function work()
 		if type(o) ~= "table" or at - (tonumber(o.at) or 0) > HOUSE_KEEP then db.scans[m] = nil end
 	end
 	db.scan = scan
-	if H and change then ns.Safe(H.Commit, change) end
+	if H and change then
+		local t = clock()
+		ns.Safe(H.Commit, change)
+		if ns.Perf then ns.Perf.Add("history", clock() - t) end
+	end
 	-- The walls of a market reset (Anomaly.lua), on the record just written.
 	if ns.Anomaly then
 		coroutine.yield()
-		part(ns.Anomaly.OnScan, scan, previous, pause)
+		part("reset", ns.Anomaly.OnScan, scan, previous, pause)
 	end
 	-- The merchant's prices after the record, in the next frame.
 	coroutine.yield()
@@ -419,10 +430,12 @@ local function work()
 	coroutine.yield()
 	-- What the panels ask of the new prices first, worked out ahead.
 	if H and H.Warm then
-		part(H.Warm, pause)
+		part("usual", H.Warm, pause)
 		coroutine.yield()
 	end
 	S.running, S.acc = false, nil
+	-- The memory after a scan, when it is likeliest at its peak.
+	if ns.Perf then ns.Perf.Sample() end
 	say(string.format(ns.T("Prezzi aggiornati: %d inserzioni, %d oggetti.", "Prices updated: %d listings, %d items."), S.read, count))
 	firstEnd(count)
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
@@ -439,15 +452,25 @@ local function step(job)
 	-- No timers: all at once.
 	S.began = timers and clock() or -math.huge
 	S.deadline = timers and S.began + S.BUDGET or math.huge
+	-- The frame's work counts for /ac perf (Perf.lua): its share, then the
+	-- whole scan's at its end.
+	local P = ns.Perf
+	local t0 = timers and S.began or clock()
 	repeat
 		local ok, err = coroutine.resume(job)
 		if not ok then
 			S.job = nil
 			ns.RecordError(err)
+			if P then
+				P.Slice("scan", clock() - t0)
+				P.Done("scan")
+			end
 			return
 		end
 	until timers or coroutine.status(job) == "dead"
+	if P then P.Slice("scan", clock() - t0) end
 	if coroutine.status(job) == "dead" then
+		if P then P.Done("scan") end
 		if S.job == job then S.job = nil end
 		return
 	end
@@ -476,6 +499,8 @@ function S.OnReplicate()
 		return
 	end
 	S.saidAt = nil
+	-- A scan given up by the watchdog never ended its measure.
+	if ns.Perf then ns.Perf.stats.scan.cur = 0 end
 	S.job = coroutine.create(work)
 	step(S.job)
 end

@@ -982,7 +982,11 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	A.RefreshChips()
 	later(A.PaintBags, 0.3)
 	-- The self-test the app reads says how this visit attached.
-	if ns.Selftest then later(function() ns.Selftest(true) end, 1) end
+	if ns.Selftest then
+		later(function()
+			if ns.Later then ns.Later("selftest", function(pause) ns.Selftest(true, pause) end) else ns.Selftest(true) end
+		end, 1)
+	end
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
 	A.checking = nil

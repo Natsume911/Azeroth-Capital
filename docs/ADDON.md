@@ -635,6 +635,7 @@ Five to remember; `/ac help` lists only these:
 | `/ac ruleset auto\|normal\|pvp\|rp\|rp-pvp` | forces the ruleset if it is not detected |
 | `/ac status` | what has been recorded and when, data received from the app (*App: not connected (optional)* without it) |
 | `/ac selftest` (or `/ac log`) | checks the game functions the addon uses, which hooks into the game's windows attached (or why not), and what the errands did on this client, and opens a window with the report and the errors this version of the addon recorded, to read and copy (an older version's are counted in one line, *2 errors from earlier versions (not listed; «Clear the errors» removes them)* / *2 errori di versioni precedenti (non elencati; «Svuota gli errori» li cancella)*, and cleared with the rest); after the next sync both also appear in the app's Settings |
+| `/ac perf` (or `/ac prestazioni`) | what the addon costs, measured: its memory now and its peak since login, the time of its heaviest work on the game's profiling clock (the files and the app's data at load, the login, the work put off after it, the scan's processing, the record of prices after a scan, the reset detection, the facts pass, the item tooltip with its count, mean and worst call, the auction house's opening) and the events that cost the most; the CPU the game counts for it only while its `scriptProfile` setting is on (the report says how to turn it on and off: it costs frames per second while on). Saved for the app's diagnostics; `/ac perf reset` starts the counts again. Also a button in Options › Advanced. [docs/PERFORMANCE.md](PERFORMANCE.md) says how to measure the frames per second with the addon on and off |
 | `/ac discord` | the Azeroth Capital Discord invite, to copy |
 | `/ac about` | the addon's version and where its data comes from, the world catalogue's credit (CC BY 4.0) and build |
 | `/ac version` | this version, and whether a newer one is out: from the app, or heard from players using the addon in the guild and the group ([New versions](#new-versions)) |
@@ -807,6 +808,17 @@ bucket = {
 - **Variants**: key `b:<sorted bonus ids>` taken from the item link, the same key the engine uses for Blizzard auctions. Base market prices are never applied to variants.
 - **Invoices**: the time is estimated from the days left before the mail expires (30 days) and rounded to the hour, so that the same invoice read again gets the same key (deduplicated both in the addon and in the database). The key is `kind|item|n|amount||hour#copy`: the empty slot once held the buyer's or seller's name. Versions before 0.7 kept it; the first start after the update removes it from every invoice and its id (copies of one key numbered again), and the app keys its own records the same way, so nothing is counted twice.
 - **Your auctions' outcomes**: an outcome that does not name its auction (an invoice, a letter, a message) goes to the auction of that item it fits: for a sale, one running when it sold (the same units and unit price first); for an expiry, the one whose time ran out last before the letter. The app does the same for what the addon could not place, and never counts the "probably sold" estimate from the prices as an outcome.
+
+One more key, for the app's diagnostics:
+
+```lua
+perf = {                        -- the last /ac perf report (also written at logout)
+  at = <unix>, v = "0.14.3", since = <unix: login or reset>,
+  mem = <KB now>, peak = <KB, highest sample>, cpu = <ms, only with scriptProfile on>, profiling = nil|true,
+  jobs = { { k = "scan", n = runs, sum = ms, max = ms, last = ms, f = frames, fmax = ms }, … },  -- only measures that ran
+  events = { { k = "BAG_UPDATE_DELAYED", n = count, sum = ms, max = ms }, … },              -- the eight costliest
+}
+```
 
 ## Data from the app (`Data/AppData.lua`)
 

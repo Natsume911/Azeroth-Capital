@@ -503,6 +503,8 @@ local function layout(f)
 	place(f.windows, f.advanced, 16, y)
 	place(f.selftest, f.advanced, 312, y)
 	y = y - 28
+	place(f.perf, f.advanced, 312, y)
+	y = y - 28
 	out.advancedBottom = y
 	local footer = math.min(out.mainBottom, out.advancedBottom) - GAP
 	place(f.more, f, 16, footer)
@@ -515,8 +517,14 @@ local function layout(f)
 	return out
 end
 
+-- (the page's contents are made when it is first shown: fill, below)
+local fill
+
 function O.Layout()
-	return O.frame and layout(O.frame) or nil
+	local f = O.frame
+	if not f then return nil end
+	fill(f)
+	return layout(f)
 end
 
 -- Shows the first page or Advanced; the page stays as chosen while the
@@ -524,7 +532,7 @@ end
 function O.ShowPage(page)
 	O.page = page == "advanced" and "advanced" or "main"
 	local f = O.frame
-	if f then
+	if f and O.filled then
 		if O.page == "advanced" then
 			f.main:Hide()
 			f.advanced:Show()
@@ -539,7 +547,7 @@ end
 
 function O.Refresh()
 	local f = O.frame
-	if not f then return end
+	if not (f and O.filled) then return end
 	for key, box in pairs(O.boxes) do
 		if box.SetChecked then box:SetChecked(O.State(key)) end
 	end
@@ -562,10 +570,14 @@ local function hideTip()
 	if type(GameTooltip) == "table" and GameTooltip.Hide then GameTooltip:Hide() end
 end
 
-local function build()
-	local f = CreateFrame("Frame", "AzerothCapitalOptions", UIParent)
-	f:SetSize(O.WIDTH, 560)
-	f:Hide()
+-- The page's contents: every row and button, made the first time the page
+-- is shown (or laid out), not at login, when the game builds every
+-- addon's frames in one frame. Its time counts for /ac perf.
+function fill(f)
+	if O.filled then return f end
+	O.filled = true
+	local P = ns.Perf
+	local t0 = P and P.Clock()
 	f.texts = {}
 	local function text(parent, font, get)
 		local fs = parent:CreateFontString(nil, "OVERLAY", font)
@@ -580,15 +592,6 @@ local function build()
 		f.texts[#f.texts + 1] = { b, get }
 		return b
 	end
-	-- As a window of its own (no game options list) it needs a ground and
-	-- a close button; in the game's options the canvas has both.
-	f.bg = f:CreateTexture(nil, "BACKGROUND")
-	f.bg:SetAllPoints(f)
-	if f.bg.SetColorTexture then f.bg:SetColorTexture(0.06, 0.06, 0.07, 0.94) end
-	f.bg:Hide()
-	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
-	f.close:Hide()
 
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
@@ -656,15 +659,41 @@ local function build()
 	f.larger = button(f.advanced, 28, function() return "+" end, function() O.SetScale(O.Scale() + 0.1) end)
 	f.windows = button(f.advanced, 280, function() return ns.T("Rimetti le finestre al loro posto", "Put the windows back in their places") end, function() if ns.Command then ns.Command("windows") end end)
 	f.selftest = button(f.advanced, 214, function() return ns.T("Autodiagnosi ed errori", "Self-test and errors") end, function() ns.Selftest() end)
+	-- What the addon costs (Perf.lua): the report, as /ac perf gives it.
+	f.perf = button(f.advanced, 214, function() return ns.T("Prestazioni dell'addon", "Addon performance") end, function()
+		if ns.Typed then ns.Typed("perf") elseif ns.Perf then ns.Perf.Show() end
+	end)
 	-- Under both pages: the way to the other one, the terminal, feedback.
 	f.more = button(f, 180, function() return O.page == "advanced" and ns.T("‹ Principali", "‹ Main") or ns.T("Avanzate ›", "Advanced ›") end,
 		function() O.ShowPage(O.page == "advanced" and "main" or "advanced") end)
 	f.terminal = button(f, 180, function() return ns.T("Apri il terminale", "Open the terminal") end, function() if ns.Terminal then ns.Terminal.Show() end end)
 	f.feedback = button(f, 212, function() return ns.T("Feedback e Discord", "Feedback and Discord") end, function() ns.ShowFeedback() end)
 
-	f:SetScript("OnShow", function() ns.Safe(O.Refresh) end)
-	O.frame = f
 	O.ShowPage(O.page)
+	if P then P.Add("options", P.Clock() - t0) end
+	return f
+end
+
+-- The page itself, registered in the game's options at login so it is in
+-- their list before it is first opened; its contents wait (fill).
+local function build()
+	local f = CreateFrame("Frame", "AzerothCapitalOptions", UIParent)
+	f:SetSize(O.WIDTH, 560)
+	f:Hide()
+	-- As a window of its own (no game options list) it needs a ground and
+	-- a close button; in the game's options the canvas has both.
+	f.bg = f:CreateTexture(nil, "BACKGROUND")
+	f.bg:SetAllPoints(f)
+	if f.bg.SetColorTexture then f.bg:SetColorTexture(0.06, 0.06, 0.07, 0.94) end
+	f.bg:Hide()
+	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+	f.close:Hide()
+	f:SetScript("OnShow", function()
+		ns.Safe(fill, f)
+		ns.Safe(O.Refresh)
+	end)
+	O.frame = f
 	-- In the game's options, under AddOns.
 	if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
 		local ok, category = pcall(Settings.RegisterCanvasLayoutCategory, f, "Azeroth Capital")
@@ -683,6 +712,7 @@ end
 -- as a window of its own.
 function O.Open()
 	local f = O.frame or build()
+	fill(f)
 	local id = O.category and (O.category.GetID and O.category:GetID() or O.category.ID)
 	if id and Settings and Settings.OpenToCategory then
 		local ok = pcall(Settings.OpenToCategory, id)

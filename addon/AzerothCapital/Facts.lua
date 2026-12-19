@@ -63,9 +63,12 @@ end
 
 -- Asks the client about each item the app offers (F.Offered): once a load
 -- of the app's data and character, unless `again`. Returns how many were
--- asked about.
+-- asked about. `pause`, when given, is called every few items: the work
+-- is spread over frames (ns.Later), as at login and at the auction house,
+-- whose window the game builds in the frame it opens.
 local asked
-function F.Meet(again)
+F.EVERY = 8
+function F.Meet(again, pause)
 	local d = ns.AppData and ns.AppData()
 	if not (d and ns.db) then return 0 end
 	local key = tostring(d.generated) .. "|" .. tostring(UnitGUID and UnitGUID("player"))
@@ -73,18 +76,28 @@ function F.Meet(again)
 	asked = key
 	local D = ns.Disenchant
 	local list = F.Offered()
-	for _, o in ipairs(list) do
+	for n, o in ipairs(list) do
 		if ns.NoteItem then ns.NoteItem(o.i) end
 		if o.de and D and D.Checked then D.Checked(o.i) end
+		if pause and n % F.EVERY == 0 then pause() end
 	end
 	return #list
 end
 
+-- The pass, put off to the next frames a few items at a time.
+function F.Later(again)
+	if ns.Later then
+		ns.Later("facts", function(pause) F.Meet(again, pause) end)
+	else
+		ns.Safe(F.Meet, again)
+	end
+end
+
 ns.On("PLAYER_LOGIN", function()
 	if C_Timer and C_Timer.After then
-		C_Timer.After(10, function() ns.Safe(F.Meet) end)
+		C_Timer.After(10, function() ns.Safe(F.Later) end)
 	end
 end)
 -- At the auction house, where the purchases are made, the items are
 -- likelier loaded: the gear to disenchant is asked about again.
-ns.On("AUCTION_HOUSE_SHOW", function() ns.Safe(F.Meet, true) end)
+ns.On("AUCTION_HOUSE_SHOW", function() F.Later(true) end)
