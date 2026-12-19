@@ -9,7 +9,7 @@ import { useState } from "preact/hooks";
 import type { LucideIcon } from "lucide-preact";
 import { ChevronRight, CircleArrowUp, CircleDashed, CircleDot, Crosshair, Crown, Info, Shield, ShieldHalf, Shirt, Sparkle, Sparkles, SquareUser, Star, User, Wind, Zap } from "lucide-preact";
 import { call } from "../bridge";
-import { L, locale } from "../i18n";
+import { L, Lf, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type CharacterSheetInfo, type SheetSlotInfo, type UpgradeInfo } from "../generated/engine";
@@ -212,9 +212,10 @@ function RolePicker(p: { s: CharacterSheetInfo; reload: () => void }) {
   );
   if (s.stats_pending > 0) {
     help.push(
-      L(
-        `${s.stats_pending} pezzi in vendita non hanno ancora statistiche: l'addon le legge al prossimo login o /reload.`,
-        `${s.stats_pending} pieces on sale have no stats yet: the addon reads them at the next login or /reload.`,
+      Lf(
+        `{stats_pending} pezzi in vendita non hanno ancora statistiche: l'addon le legge al prossimo login o /reload.`,
+        `{stats_pending} pieces on sale have no stats yet: the addon reads them at the next login or /reload.`,
+        { stats_pending: s.stats_pending },
       ),
     );
   }
@@ -368,17 +369,18 @@ function GearPanel(p: { s: CharacterSheetInfo }) {
                 </span>
                 {bestGain !== null ? (
                   <Chip
-                    text={L(`fino a ${Fmt.points(bestGain)} punti`, `up to ${Fmt.points(bestGain)} points`)}
+                    text={Lf(`fino a {best_gain} punti`, `up to {best_gain} points`, { best_gain: Fmt.points(bestGain) })}
                     color="var(--profit)"
-                    title={L(
-                      `Il pezzo migliore in vendita entro il budget vale ${Fmt.points(bestGain)} punti più di questo. Clic per vederli.`,
-                      `The best piece on sale within the budget is worth ${Fmt.points(bestGain)} points more than this one. Click to see them.`,
+                    title={Lf(
+                      `Il pezzo migliore in vendita entro il budget vale {best_gain} punti più di questo. Clic per vederli.`,
+                      `The best piece on sale within the budget is worth {best_gain} points more than this one. Click to see them.`,
+                      { best_gain: Fmt.points(bestGain) },
                     )}
                   />
                 ) : (
                   options.length > 0 && (
                     <Chip
-                      text={L(`${options.length} in vendita`, `${options.length} on sale`)}
+                      text={Lf(`{n} in vendita`, `{n} on sale`, { n: options.length })}
                       color="var(--profit)"
                       title={L("Pezzi di livello oggetto più alto in vendita entro il budget. Clic per vederli.", "Pieces of a higher item level on sale within the budget. Click to see them.")}
                     />
@@ -444,7 +446,7 @@ function UpgradesPanel(p: { s: CharacterSheetInfo }) {
 
 function UpgradeRow(p: { u: UpgradeInfo; s: CharacterSheetInfo; showSlot: boolean }) {
   const u = p.u;
-  const facts = [p.showSlot ? Fmt.slot(u.slot) : null, u.kind ? Fmt.category(u.kind) : null, u.required_level !== null ? L(`liv. ${u.required_level}`, `lvl ${u.required_level}`) : null, `ilvl ${u.item_level}`]
+  const facts = [p.showSlot ? Fmt.slot(u.slot) : null, u.kind ? Fmt.category(u.kind) : null, u.required_level !== null ? Lf(`liv. {required_level}`, `lvl {required_level}`, { required_level: u.required_level }) : null, `ilvl ${u.item_level}`]
     .filter((x): x is string => x !== null)
     .join(" · ");
   return (
@@ -494,7 +496,7 @@ function CurrentPiece(p: { slot: SheetSlotInfo; s: CharacterSheetInfo }) {
     L("Indossato", "Worn"),
     slot.item_level !== null ? `ilvl ${slot.item_level}` : null,
     slot.enchantable ? (slot.enchanted ? L("incantato", "enchanted") : L("senza incantamento", "no enchant")) : null,
-    slot.score !== null ? L(`${Fmt.points(slot.score).replace("+", "")} punti`, `${Fmt.points(slot.score).replace("+", "")} points`) : null,
+    slot.score !== null ? Lf(`{score} punti`, `{score} points`, { score: Fmt.points(slot.score).replace("+", "") }) : null,
   ]
     .filter((x): x is string => x !== null)
     .join(" · ");
@@ -532,7 +534,7 @@ function TalentsPanel(p: { s: CharacterSheetInfo }) {
   const trailing =
     n === null ? undefined : (
       <span class="ch-unspent" style={{ color: n > 0 ? "var(--caution)" : "var(--secondary)" }}>
-        {n > 0 ? L(`${n} punti liberi`, `${n} unspent points`) : L("tutti spesi", "all spent")}
+        {n > 0 ? Lf(`{n} punti liberi`, `{n} unspent points`, { n }) : L("tutti spesi", "all spent")}
       </span>
     );
   return (
@@ -543,7 +545,7 @@ function TalentsPanel(p: { s: CharacterSheetInfo }) {
           <div class="row">
             <span class="grow strong">{tree.name}</span>
             <span class="num" style={{ color: tree.name === s.spec ? "var(--gold)" : "var(--secondary)" }}>
-              {L(`${tree.points} punti`, `${tree.points} points`)}
+              {Lf(`{score} punti`, `{score} points`, { score: tree.points })}
             </span>
           </div>
           <FlowChips items={tree.talents.map((t) => `${t.name} ${t.rank}/${t.max_rank}`)} />

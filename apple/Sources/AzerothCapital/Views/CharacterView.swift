@@ -147,7 +147,7 @@ struct CharacterView: View {
         parts.append(L("Ogni pezzo in vendita è confrontato con quello che indossi nello stesso slot: i punti in più sono la somma delle statistiche guadagnate (o perse) moltiplicate per questi pesi. Gli stessi punti compaiono nel tooltip in gioco.",
                        "Every piece on sale is compared with the one you wear in the same slot: the extra points are the stats gained (or lost) times these weights. The same points show in the in-game tooltip."))
         if s.statsPending > 0 {
-            parts.append(L("\(s.statsPending) pezzi in vendita non hanno ancora statistiche: l'addon le legge al prossimo login o /reload.", "\(s.statsPending) pieces on sale have no stats yet: the addon reads them at the next login or /reload."))
+            parts.append(Lf("{stats_pending} pezzi in vendita non hanno ancora statistiche: l'addon le legge al prossimo login o /reload.", "{stats_pending} pieces on sale have no stats yet: the addon reads them at the next login or /reload.", ["stats_pending": "\(s.statsPending)"]))
         }
         return parts.joined(separator: "\n\n")
     }
@@ -244,11 +244,12 @@ struct CharacterView: View {
                             }
                             Spacer(minLength: 8)
                             if let g = bestGain {
-                                Chip(text: L("fino a \(Fmt.points(g)) punti", "up to \(Fmt.points(g)) points"), color: .green)
-                                    .help(L("Il pezzo migliore in vendita entro il budget vale \(Fmt.points(g)) punti più di questo. Clic per vederli.",
-                                            "The best piece on sale within the budget is worth \(Fmt.points(g)) points more than this one. Click to see them."))
+                                Chip(text: Lf("fino a {best_gain} punti", "up to {best_gain} points", ["best_gain": "\(Fmt.points(g))"]), color: .green)
+                                    .help(Lf("Il pezzo migliore in vendita entro il budget vale {best_gain} punti più di questo. Clic per vederli.",
+                                            "The best piece on sale within the budget is worth {best_gain} points more than this one. Click to see them.",
+                                            ["best_gain": "\(Fmt.points(g))"]))
                             } else if !options.isEmpty {
-                                Chip(text: L("\(options.count) in vendita", "\(options.count) on sale"), color: .green)
+                                Chip(text: Lf("{n} in vendita", "{n} on sale", ["n": "\(options.count)"]), color: .green)
                                     .help(L("Pezzi di livello oggetto più alto in vendita entro il budget. Clic per vederli.", "Pieces of a higher item level on sale within the budget. Click to see them."))
                             }
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -301,7 +302,7 @@ struct CharacterView: View {
                         Text(u.name).foregroundStyle(u.quality.map { Color.quality($0) } ?? Color.primary).lineLimit(1)
                         if u.topPick { Chip(text: L("consigliato", "recommended"), color: Color.gold) }
                     }
-                    Text([showSlot ? Fmt.slot(u.slot) : nil, u.kind.map(Fmt.category), u.requiredLevel.map { L("liv. \($0)", "lvl \($0)") }, "ilvl \(u.itemLevel)"]
+                    Text([showSlot ? Fmt.slot(u.slot) : nil, u.kind.map(Fmt.category), u.requiredLevel.map { Lf("liv. {required_level}", "lvl {required_level}", ["required_level": "\($0)"]) }, "ilvl \(u.itemLevel)"]
                             .compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if !u.deltas.isEmpty {
@@ -349,7 +350,7 @@ struct CharacterView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(slot.name ?? "—").font(.headline).foregroundStyle(slot.quality.map { Color.quality($0) } ?? Color.primary)
                 Text([L("Indossato", "Worn"), slot.itemLevel.map { "ilvl \($0)" }, slot.enchantable ? (slot.enchanted ? L("incantato", "enchanted") : L("senza incantamento", "no enchant")) : nil,
-                      slot.score.map { L("\(Fmt.points($0).replacingOccurrences(of: "+", with: "")) punti", "\(Fmt.points($0).replacingOccurrences(of: "+", with: "")) points") }]
+                      slot.score.map { Lf("{score} punti", "{score} points", ["score": "\(Fmt.points($0).replacingOccurrences(of: "+", with: ""))"]) }]
                         .compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
                 if !slot.stats.isEmpty {
@@ -373,7 +374,7 @@ struct CharacterView: View {
 
     private func talentsPanel(_ s: CharacterSheetInfo) -> some View {
         Panel(title: L("Talenti", "Talents"), trailing: s.unspentTalents.map { n in
-            AnyView(Text(n > 0 ? L("\(n) punti liberi", "\(n) unspent points") : L("tutti spesi", "all spent"))
+            AnyView(Text(n > 0 ? Lf("{n} punti liberi", "{n} unspent points", ["n": "\(n)"]) : L("tutti spesi", "all spent"))
                         .foregroundStyle(n > 0 ? Color.caution : Color.secondary))
         }) {
             ForEach(s.talents, id: \.name) { tree in
@@ -381,7 +382,7 @@ struct CharacterView: View {
                     HStack {
                         Text(tree.name).font(.callout.weight(.semibold))
                         Spacer()
-                        Text(L("\(tree.points) punti", "\(tree.points) points")).monospacedDigit().foregroundStyle(tree.name == s.spec ? Color.gold : .secondary)
+                        Text(Lf("{score} punti", "{score} points", ["score": "\(tree.points)"])).monospacedDigit().foregroundStyle(tree.name == s.spec ? Color.gold : .secondary)
                     }
                     FlowChips(items: tree.talents.map { "\($0.name) \($0.rank)/\($0.maxRank)" })
                 }

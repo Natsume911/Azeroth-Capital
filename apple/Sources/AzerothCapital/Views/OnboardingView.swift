@@ -7,7 +7,8 @@ import CapitalCore
 struct OnboardingView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var language = Lang.current
+    // A language the pickers offer (never the pseudo-locale a test forces).
+    @State private var language = Lang.forced == nil ? Lang.current : Lang.system
     @State private var region = "eu"
     @State private var ruleset = "normal"
     @State private var house = "alliance"
@@ -23,11 +24,12 @@ struct OnboardingView: View {
                 }
             }
             Form {
+                // Automatic, Italiano, English and each language with a
+                // catalogue in the app's resources.
                 Picker(L("Lingua", "Language"), selection: $language) {
-                    Text("Italiano").tag("it")
-                    Text("English").tag("en")
+                    ForEach(Lang.choices, id: \.self) { c in Text(Lang.name(c)).tag(c) }
                 }
-                .onChange(of: language) { v in Lang.current = v }
+                .onChange(of: language) { v in Lang.current = Lang.forced ?? Lang.resolve(v) }
                 // The same lists as Settings.
                 Picker(L("Regione", "Region"), selection: $region) {
                     ForEach(Fmt.regions, id: \.self) { r in Text(Fmt.region(r)).tag(r) }

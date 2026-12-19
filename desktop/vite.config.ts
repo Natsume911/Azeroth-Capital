@@ -4,6 +4,10 @@ import { defineConfig } from "vite";
 export default defineConfig({
   base: "./",
   esbuild: { jsx: "automatic", jsxImportSource: "preact" },
+  // AZEROTH_CAPITAL_LANG=xx (the pseudo-locale, or a catalogue's code)
+  // reaches the window as it reaches the engine (docs/TRANSLATING.md).
+  envPrefix: ["VITE_", "AZEROTH_CAPITAL_LANG"],
   build: { outDir: "dist", target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1500 },
-  server: { port: 5173, strictPort: true, proxy: { "/api": "http://127.0.0.1:4173" } },
+  // The catalogues live beside the other surfaces' (../i18n/app).
+  server: { port: 5173, strictPort: true, proxy: { "/api": "http://127.0.0.1:4173" }, fs: { allow: [".", "../i18n"] } },
 });

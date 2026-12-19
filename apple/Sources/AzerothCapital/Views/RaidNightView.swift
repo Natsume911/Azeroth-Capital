@@ -109,7 +109,7 @@ struct RaidNightPanel: View {
     static func units(_ u: Double) -> String {
         if abs(u - u.rounded()) < 1e-9 { return String(Int64(u.rounded())) }
         let s = String(format: "%.1f", u)
-        return Lang.current == "it" ? s.replacingOccurrences(of: ".", with: ",") : s
+        return Lang.decimalSeparator == "." ? s : s.replacingOccurrences(of: ".", with: Lang.decimalSeparator)
     }
 
     /// The cheaper way and what it saves a unit: «creare −9s», «comprare».

@@ -134,16 +134,16 @@ struct MapsView: View {
                 .foregroundStyle(hasGameRoot && !loadingMap ? Color.caution : Color.gold)
             VStack(alignment: .leading, spacing: 4) {
                 if loadingMap {
-                    Text(L("Disegno la mappa di \(place)…", "Drawing the map of \(place)…")).font(.headline)
+                    Text(Lf("Disegno la mappa di {place}…", "Drawing the map of {place}…", ["place": "\(place)"])).font(.headline)
                     Text(L("La prima volta ci vuole qualche secondo: poi resta pronta.", "The first time takes a few seconds: then it stays ready."))
                         .font(.callout).foregroundStyle(.secondary)
                 } else if !hasGameRoot {
-                    Text(L("Vedi la mappa vera di \(place)", "See the real map of \(place)")).font(.headline)
+                    Text(Lf("Vedi la mappa vera di {place}", "See the real map of {place}", ["place": "\(place)"])).font(.headline)
                     Text(L("Scegli una volta la cartella World of Warcraft: l'app ne legge le mappe sul tuo Mac, senza cambiare nulla.",
                            "Choose the World of Warcraft folder once: the app reads its maps on your Mac and changes nothing."))
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(L("La mappa di \(place) non si può disegnare", "The map of \(place) cannot be drawn")).font(.headline)
+                    Text(Lf("La mappa di {place} non si può disegnare", "The map of {place} cannot be drawn", ["place": "\(place)"])).font(.headline)
                     Text(verbatim: mapNote ?? L("Sincronizza dopo essere entrato in gioco con l'addon aggiornato.", "Sync after logging in with the updated addon."))
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -171,7 +171,7 @@ struct MapsView: View {
                     Panel(title: L("Il tuo percorso di raccolta", "Your gathering loop"),
                           help: L("Il percorso collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
                                   "The loop joins the nodes by the shortest way as the crow flies: it knows nothing of mountains, water or enemies.")) {
-                        Text(L("\(r.points.count) nodi, in quest'ordine", "\(r.points.count) nodes, in this order"))
+                        Text(Lf("{n} nodi, in quest'ordine", "{n} nodes, in this order", ["n": "\(r.points.count)"]))
                             .font(.title3.weight(.semibold))
                         Text(verbatim: summary(r.points)).font(.callout).foregroundStyle(.secondary)
                         VStack(spacing: 2) {
@@ -286,7 +286,7 @@ struct MapsView: View {
               let json = String(data: data, encoding: .utf8) else { return }
         Task {
             if let n = await model.call({ try $0.importMapPointsJson(json: json) }) {
-                model.status = L("Importati \(n) punti.", "Imported \(n) points.")
+                model.status = Lf("Importati {n} punti.", "Imported {n} points.", ["n": "\(n)"])
                 await model.reload()
             }
         }

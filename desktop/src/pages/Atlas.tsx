@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { LucideIcon } from "lucide-preact";
 import { Banknote, Bird, Book, ChevronLeft, DoorOpen, GraduationCap, Landmark, Leaf, Mail, Map as MapIcon, MapPinned, Search, ShoppingCart, Star } from "lucide-preact";
 import { call } from "../bridge";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useLoad, useStore } from "../store";
 import { engine, type AtlasInstanceDto, type AtlasMapDto, type AtlasPin, type AtlasViewDto, type AtlasZoneDto } from "../generated/engine";
@@ -317,7 +317,7 @@ function InstanceCard(p: { instance: AtlasInstanceDto; open?: () => void }) {
           <div class="caption">
             {i.zone_name}
             {i.zone_name && i.min_level !== null ? " " : ""}
-            {i.min_level !== null && L(`· dal livello ${i.min_level}`, `· from level ${i.min_level}`)}
+            {i.min_level !== null && Lf(`· dal livello {min_level}`, `· from level {min_level}`, { min_level: i.min_level })}
           </div>
         )}
         {i.description && <div class="atlas-card-story four">{i.description}</div>}
@@ -335,7 +335,7 @@ function InstanceRow(p: { instance: AtlasInstanceDto }) {
         <div class="row wrap" style={{ gap: "8px", alignItems: "baseline" }}>
           <span class="atlas-instance-name">{i.name}</span>
           {i.raid && <RaidChip />}
-          {i.min_level !== null && <span class="muted">{L(`dal livello ${i.min_level}`, `from level ${i.min_level}`)}</span>}
+          {i.min_level !== null && <span class="muted">{Lf(`dal livello {min_level}`, `from level {min_level}`, { min_level: i.min_level })}</span>}
         </div>
         {i.description && <div class="selectable">{i.description}</div>}
       </div>
@@ -538,7 +538,7 @@ function Header(p: { zone: AtlasZoneDto }) {
       <h1 class="brand">{z.map.name}</h1>
       {z.parent_name && <span class="atlas-parent">{placeName(z.parent_name)}</span>}
       <div class="grow" />
-      {lo !== null && hi !== null && <span class="atlas-level big">{L(`Livelli ${lo}–${hi}`, `Levels ${lo}–${hi}`)}</span>}
+      {lo !== null && hi !== null && <span class="atlas-level big">{Lf(`Livelli {lo}–{hi}`, `Levels {lo}–{hi}`, { lo, hi })}</span>}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ChevronRight, CircleCheck, CircleDashed, CircleExclamationPoint, CircleQuestionMark, CircleX, Download, Ellipsis, Package } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
-import { L, locale } from "../i18n";
+import { L, coinLetters, locale } from "../i18n";
 import * as Fmt from "../format";
 import type { OutcomeInfo } from "../generated/engine";
 
@@ -63,24 +63,25 @@ export function Coins(p: { copper: number | null | undefined }) {
   const g = Math.floor(a / 10_000);
   const s = Math.floor(a / 100) % 100;
   const c = a % 100;
+  const k = coinLetters();
   let parts: ComponentChildren;
   if (g >= 1000) {
     parts = (
       <>
         {g.toLocaleString(locale())}
-        <span class="g">g</span>
+        <span class="g">{k.gold}</span>
       </>
     );
   } else if (g > 0) {
     parts = (
       <>
         {g}
-        <span class="g">g</span>
+        <span class="g">{k.gold}</span>
         {s > 0 && (
           <>
             {" "}
             {s}
-            <span class="s">s</span>
+            <span class="s">{k.silver}</span>
           </>
         )}
       </>
@@ -89,12 +90,12 @@ export function Coins(p: { copper: number | null | undefined }) {
     parts = (
       <>
         {s}
-        <span class="s">s</span>
+        <span class="s">{k.silver}</span>
         {c > 0 && (
           <>
             {" "}
             {c}
-            <span class="c">c</span>
+            <span class="c">{k.copper}</span>
           </>
         )}
       </>
@@ -103,7 +104,7 @@ export function Coins(p: { copper: number | null | undefined }) {
     parts = (
       <>
         {c}
-        <span class="c">c</span>
+        <span class="c">{k.copper}</span>
       </>
     );
   }

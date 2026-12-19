@@ -5,7 +5,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Check, Minus, Plus, Share, Trash } from "lucide-preact";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { call } from "../bridge";
 import { act, useLoad } from "../store";
@@ -175,9 +175,9 @@ export function AccountingPage() {
             detail={
               r.units_without_cost > 0 ? (
                 <Chip
-                  text={L(`${Fmt.int(r.units_without_cost)} pz senza costo`, `${Fmt.int(r.units_without_cost)} units without cost`)}
+                  text={Lf(`{units_without_cost} pz senza costo`, `{units_without_cost} units without cost`, { units_without_cost: Fmt.int(r.units_without_cost) })}
                   color="var(--caution)"
-                  title={L(`${r.units_without_cost} pezzi venduti senza costo noto`, `${r.units_without_cost} units sold with no known cost`)}
+                  title={Lf(`{units_without_cost} pezzi venduti senza costo noto`, `{units_without_cost} units sold with no known cost`, { units_without_cost: r.units_without_cost })}
                 />
               ) : (
                 L("acquisti e creazioni al loro costo", "purchases and crafts at their cost")
@@ -235,7 +235,7 @@ function LengthLine(p: { d: DurationRecordInfo }) {
   );
   return (
     <div class="ac-length">
-      <span class="ac-length-head">{L(`Le tue aste da ${d.hours} ore:`, `Your ${d.hours}-hour auctions:`)}</span>{" "}
+      <span class="ac-length-head">{Lf(`Le tue aste da {hours} ore:`, `Your {hours}-hour auctions:`, { hours: d.hours })}</span>{" "}
       {parts.map((x, i) => (
         <span key={i}>
           {i > 0 ? ", " : ""}
@@ -255,7 +255,7 @@ function alarm(s: string): boolean {
 /** A chance (0 to 1) in tenths, as every page says chances: `8 su 10`. */
 function tenths(v: number): string {
   const n = Math.round(v * 10);
-  return L(`${n} su 10`, `${n} in 10`);
+  return Lf(`{n} su 10`, `{n} in 10`, { n });
 }
 
 /** The numbers behind the record's sentences: the panel's "?". */
@@ -277,9 +277,10 @@ function recordHelp(t: TrackRecordInfo): ComponentChildren {
   if (t.batches > 0) {
     out.push(
       <p key="batches">
-        {L(
-          `Lotti chiusi con una fascia: ${Fmt.int(t.batches)} (${Fmt.int(t.batches_inside)} dentro, ${Fmt.int(t.batches_below)} sotto, ${Fmt.int(t.batches_above)} sopra; tra ${Fmt.int(t.batches_normal_low)} e ${Fmt.int(t.batches_normal_high)} è normale).`,
-          `Closed batches with a range: ${Fmt.int(t.batches)} (${Fmt.int(t.batches_inside)} inside, ${Fmt.int(t.batches_below)} below, ${Fmt.int(t.batches_above)} above; ${Fmt.int(t.batches_normal_low)} to ${Fmt.int(t.batches_normal_high)} is normal).`,
+        {Lf(
+          `Lotti chiusi con una fascia: {batches} ({batches_inside} dentro, {batches_below} sotto, {batches_above} sopra; tra {batches_normal_low} e {batches_normal_high} è normale).`,
+          `Closed batches with a range: {batches} ({batches_inside} inside, {batches_below} below, {batches_above} above; {batches_normal_low} to {batches_normal_high} is normal).`,
+          { batches: Fmt.int(t.batches), batches_inside: Fmt.int(t.batches_inside), batches_below: Fmt.int(t.batches_below), batches_above: Fmt.int(t.batches_above), batches_normal_low: Fmt.int(t.batches_normal_low), batches_normal_high: Fmt.int(t.batches_normal_high) },
         )}
       </p>,
     );
@@ -287,9 +288,10 @@ function recordHelp(t: TrackRecordInfo): ComponentChildren {
   if (t.profit_ratio !== null && t.profit_low !== null && t.profit_high !== null) {
     out.push(
       <p key="profit">
-        {L(
-          `Profitto realizzato: ${Fmt.ratio(t.profit_ratio)} dell'atteso (al 90 % tra ${Fmt.ratio(t.profit_low)} e ${Fmt.ratio(t.profit_high)}), su ${Fmt.int(t.profit_cases)} lotti.`,
-          `Profit realised: ${Fmt.ratio(t.profit_ratio)} of expected (90% between ${Fmt.ratio(t.profit_low)} and ${Fmt.ratio(t.profit_high)}), over ${Fmt.int(t.profit_cases)} batches.`,
+        {Lf(
+          `Profitto realizzato: {profit_ratio} dell'atteso (al 90 % tra {profit_low} e {profit_high}), su {profit_cases} lotti.`,
+          `Profit realised: {profit_ratio} of expected (90% between {profit_low} and {profit_high}), over {profit_cases} batches.`,
+          { profit_ratio: Fmt.ratio(t.profit_ratio), profit_low: Fmt.ratio(t.profit_low), profit_high: Fmt.ratio(t.profit_high), profit_cases: Fmt.int(t.profit_cases) },
         )}
       </p>,
     );
@@ -297,16 +299,18 @@ function recordHelp(t: TrackRecordInfo): ComponentChildren {
   if (t.sell_brier !== null) {
     const parts =
       t.sell_reliability !== null && t.sell_resolution !== null && t.sell_uncertainty !== null
-        ? L(
-            ` Affidabilità ${Fmt.number(t.sell_reliability, 3)} (più bassa è meglio), risoluzione ${Fmt.number(t.sell_resolution, 3)} (più alta è meglio), incertezza ${Fmt.number(t.sell_uncertainty, 3)}.`,
-            ` Reliability ${Fmt.number(t.sell_reliability, 3)} (lower is better), resolution ${Fmt.number(t.sell_resolution, 3)} (higher is better), uncertainty ${Fmt.number(t.sell_uncertainty, 3)}.`,
+        ? Lf(
+            ` Affidabilità {sell_reliability} (più bassa è meglio), risoluzione {sell_resolution} (più alta è meglio), incertezza {sell_uncertainty}.`,
+            ` Reliability {sell_reliability} (lower is better), resolution {sell_resolution} (higher is better), uncertainty {sell_uncertainty}.`,
+            { sell_reliability: Fmt.number(t.sell_reliability, 3), sell_resolution: Fmt.number(t.sell_resolution, 3), sell_uncertainty: Fmt.number(t.sell_uncertainty, 3) },
           )
         : "";
     out.push(
       <p key="brier">
-        {L(
-          `Errore delle probabilità di vendita (punteggio di Brier): ${Fmt.number(t.sell_brier, 2)} su ${Fmt.int(t.sell_cases)} lotti; 0 è perfetto, 0,25 è tirare a sorte.`,
-          `Error of the chances of selling (Brier score): ${Fmt.number(t.sell_brier, 2)} over ${Fmt.int(t.sell_cases)} batches; 0 is perfect, 0.25 is a coin toss.`,
+        {Lf(
+          `Errore delle probabilità di vendita (punteggio di Brier): {sell_brier} su {sell_cases} lotti; 0 è perfetto, 0,25 è tirare a sorte.`,
+          `Error of the chances of selling (Brier score): {sell_brier} over {sell_cases} batches; 0 is perfect, 0.25 is a coin toss.`,
+          { sell_brier: Fmt.number(t.sell_brier, 2), sell_cases: Fmt.int(t.sell_cases) },
         ) + parts}
       </p>,
     );
@@ -455,7 +459,7 @@ function TrackRecord() {
           <RecordBlock
             title={L("Sulla carta", "On paper")}
             help={paper.lines.map((l) =>
-              L(`${reading(l.reading)}: il piano dell'app rende di più in ${Fmt.int(l.app_better)} giorni su ${Fmt.int(l.days)}.`, `${reading(l.reading)}: the app's plan makes more on ${Fmt.int(l.app_better)} days of ${Fmt.int(l.days)}.`),
+              Lf(`{reading}: il piano dell'app rende di più in {app_better} giorni su {days}.`, `{reading}: the app's plan makes more on {app_better} days of {days}.`, { reading: reading(l.reading), app_better: Fmt.int(l.app_better), days: Fmt.int(l.days) }),
             )}
           >
             <div class="ac-record-text">{paper.text}</div>
@@ -505,7 +509,7 @@ function CraftResults(p: { days: number }) {
         </div>
       ),
     },
-    { key: "made", title: L("Creati", "Made"), num: true, sort: byNum((r) => r.units_made), render: (r) => <span title={L(`${r.crafts} creazioni in ${r.batches} lotti`, `${r.crafts} crafts in ${r.batches} batches`)}>{r.units_made}</span> },
+    { key: "made", title: L("Creati", "Made"), num: true, sort: byNum((r) => r.units_made), render: (r) => <span title={Lf(`{crafts} creazioni in {batches} lotti`, `{crafts} crafts in {batches} batches`, { crafts: r.crafts, batches: r.batches })}>{r.units_made}</span> },
     { key: "sold", title: L("Venduti", "Sold"), num: true, sort: byNum((r) => r.units_sold), render: (r) => `${r.units_sold} / ${r.units_made}` },
     { key: "exp_unit", title: L("Previsto al pezzo", "Expected a unit"), num: true, sort: byNum((r) => r.expected_net_per_unit), render: (r) => <Money copper={r.expected_net_per_unit} />, help: L("Netto al pezzo che l'app si aspettava quando hai creato.", "Net a unit the app expected when you crafted.") },
     {
@@ -606,7 +610,7 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
         </label>
         <input id="ac-item" ref={itemRef} type="text" value={item} onInput={(e) => setItem((e.target as HTMLInputElement).value)} />
 
-        <span class="ac-label">{L(`Quantità: ${quantity}`, `Quantity: ${quantity}`)}</span>
+        <span class="ac-label">{Lf(`Quantità: {quantity}`, `Quantity: {quantity}`, { quantity })}</span>
         <div class="ac-stepper">
           <button type="button" class="btn" disabled={quantity <= 1} onClick={() => setQty(quantity - 1)} aria-label="−1">
             <Minus size={14} />

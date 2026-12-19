@@ -8,7 +8,7 @@ import CapitalCore
 /// one helper for percentages.
 enum Fmt {
     /// The locale of the language chosen in Settings (not the system's).
-    static var locale: Locale { Locale(identifier: Lang.current == "it" ? "it_IT" : "en_US") }
+    static var locale: Locale { Lang.locale }
 
     /// `12g 04s 56c`, zero-padded as the engine writes it: for plain text
     /// that leaves the screen (CSV, clipboard). On screen use `coins`.
@@ -25,10 +25,11 @@ enum Fmt {
         let sign = copper < 0 ? "−" : ""
         let v = copper.magnitude
         let g = v / 10_000, s = (v / 100) % 100, c = v % 100
-        if g >= 1_000 { return sign + int(g) + "g" }
-        if g > 0 { return sign + "\(g)g" + (s > 0 ? " \(s)s" : "") }
-        if s > 0 { return sign + "\(s)s" + (c > 0 ? " \(c)c" : "") }
-        return sign + "\(c)c"
+        let k = Lang.coinLetters
+        if g >= 1_000 { return sign + int(g) + k.gold }
+        if g > 0 { return sign + "\(g)\(k.gold)" + (s > 0 ? " \(s)\(k.silver)" : "") }
+        if s > 0 { return sign + "\(s)\(k.silver)" + (c > 0 ? " \(c)\(k.copper)" : "") }
+        return sign + "\(c)\(k.copper)"
     }
 
     static func coins(_ copper: Int64?) -> String {
@@ -50,9 +51,10 @@ enum Fmt {
         let v = copper.magnitude
         let sign = copper < 0 ? "−" : (signed && copper > 0 ? "+" : "")
         let g = v / 10_000, s = (v / 100) % 100
-        if g > 0 { return sign + int(g) + "g" + (s > 0 ? " \(s)s" : "") }
-        if s > 0 { return sign + "\(s)s" }
-        return sign + "\(v)c"
+        let k = Lang.coinLetters
+        if g > 0 { return sign + int(g) + k.gold + (s > 0 ? " \(s)\(k.silver)" : "") }
+        if s > 0 { return sign + "\(s)\(k.silver)" }
+        return sign + "\(v)\(k.copper)"
     }
 
     /// A sum as the end of a list says it: `circa 3 g` / `about 3g` from 1g
@@ -90,7 +92,7 @@ enum Fmt {
     /// copper (`12g`), below it the coins (`40s`); `signed` writes the `+`
     /// of a gain.
     static func rangeCoins(_ copper: Int64, signed: Bool = false) -> String {
-        if copper.magnitude >= 10_000 { return goldNumber(copper, signed: signed) + "g" }
+        if copper.magnitude >= 10_000 { return goldNumber(copper, signed: signed) + Lang.coinLetters.gold }
         let sign = copper < 0 ? "−" : (signed && copper > 0 ? "+" : "")
         return sign + coins(Int64(clamping: copper.magnitude))
     }
@@ -231,7 +233,7 @@ enum Fmt {
         // The sign follows the value as shown: -0.04 at no decimals is "0 %".
         let scale = pow(10.0, Double(max(0, digits)))
         let shown = (v * scale).rounded() / scale
-        let body = number(abs(v), digits: digits) + (Lang.current == "it" ? "\u{00A0}%" : "%")
+        let body = number(abs(v), digits: digits) + Lang.percentGap + "%"
         if shown < 0 { return "−" + body }
         return signed && shown > 0 ? "+" + body : body
     }
@@ -344,7 +346,7 @@ enum Fmt {
         guard let u = unix else { return L("mai", "never") }
         let seconds = max(0, Date().timeIntervalSince1970 - TimeInterval(u))
         let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: Lang.current == "it" ? "it_IT" : "en_US")
+        f.locale = Lang.locale
         f.unitsStyle = .short
         return f.localizedString(fromTimeInterval: -seconds)
     }
@@ -354,7 +356,7 @@ enum Fmt {
         guard let u = unix else { return L("presto", "soon") }
         let seconds = max(60, TimeInterval(u) - Date().timeIntervalSince1970)
         let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: Lang.current == "it" ? "it_IT" : "en_US")
+        f.locale = Lang.locale
         f.unitsStyle = .short
         return f.localizedString(fromTimeInterval: seconds)
     }

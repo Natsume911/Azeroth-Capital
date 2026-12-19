@@ -101,6 +101,11 @@ install -m 0755 scripts/update-mac.sh "$APP/Contents/Resources/update-mac.sh"
 # Brand typeface (Cinzel, SIL OFL 1.1), registered via ATSApplicationFontsPath.
 mkdir -p "$APP/Contents/Resources/Fonts"
 cp apple/Support/Fonts/*.ttf apple/Support/Fonts/OFL.txt "$APP/Contents/Resources/Fonts/"
+# Translations: the app's catalogues, shared with the Windows app
+# (i18n/app/<lang>.json, docs/TRANSLATING.md); Italian and English are in
+# the code.
+mkdir -p "$APP/Contents/Resources/i18n"
+find i18n/app -maxdepth 1 -name '*.json' ! -name keys.json -exec cp {} "$APP/Contents/Resources/i18n/" \;
 
 # Accent colour (brand gold) for selection, focus and links: compiled asset
 # catalog, referenced by NSAccentColorName.

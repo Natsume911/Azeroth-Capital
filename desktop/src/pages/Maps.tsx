@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CircleEllipsis, Hourglass, Leaf, Map as MapIcon, Send, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "../bridge";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import { act, store, useLoad, useStore } from "../store";
 import { engine, type MapPointRecord, type Route } from "../generated/engine";
 import { EmptyState, HelpTip, Panel, Segmented, Select } from "../components/ui";
@@ -198,7 +198,7 @@ function MoreMenu(p: { setBackground: (b: MapPicture | null) => void }) {
     if (json === null) return;
     void act(async () => {
       const n = await engine.importMapPointsJson(json);
-      store.notice(L(`Importati ${n} punti.`, `Imported ${n} points.`));
+      store.notice(Lf(`Importati {n} punti.`, `Imported {n} points.`, { n }));
       await call("app.reload");
     });
   };
@@ -237,7 +237,7 @@ function Banner(p: { zone: string | null; hasGameRoot: boolean; loading: boolean
     return (
       <MapBanner
         icon={Hourglass}
-        title={L(`Disegno la mappa di ${place}…`, `Drawing the map of ${place}…`)}
+        title={Lf(`Disegno la mappa di {place}…`, `Drawing the map of {place}…`, { place })}
         text={L("La prima volta ci vuole qualche secondo: poi resta pronta.", "The first time takes a few seconds: then it stays ready.")}
       />
     );
@@ -246,7 +246,7 @@ function Banner(p: { zone: string | null; hasGameRoot: boolean; loading: boolean
     return (
       <MapBanner
         icon={MapIcon}
-        title={L(`Vedi la mappa vera di ${place}`, `See the real map of ${place}`)}
+        title={Lf(`Vedi la mappa vera di {place}`, `See the real map of {place}`, { place })}
         text={gameFolderText()}
         actions={[{ title: L("Scegli la cartella…", "Choose the folder…"), run: chooseGameFolder }]}
       />
@@ -256,7 +256,7 @@ function Banner(p: { zone: string | null; hasGameRoot: boolean; loading: boolean
     <MapBanner
       icon={TriangleExclamationPoint}
       tint="var(--caution)"
-      title={L(`La mappa di ${place} non si può disegnare`, `The map of ${place} cannot be drawn`)}
+      title={Lf(`La mappa di {place} non si può disegnare`, `The map of {place} cannot be drawn`, { place })}
       text={p.note ?? L("Sincronizza dopo essere entrato in gioco con l'addon aggiornato.", "Sync after logging in with the updated addon.")}
       actions={[{ title: L("Scegli di nuovo…", "Choose again…"), run: chooseGameFolder }]}
     />
@@ -336,7 +336,7 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
         )}
       >
         <div>
-          <div class="maps-loop-title">{L(`${n} nodi, in quest'ordine`, `${n} nodes, in this order`)}</div>
+          <div class="maps-loop-title">{Lf(`{n} nodi, in quest'ordine`, `{n} nodes, in this order`, { n })}</div>
           <div class="muted">{summary(r.points)}</div>
         </div>
         <div class="maps-loop-list">

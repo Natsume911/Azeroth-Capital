@@ -5,7 +5,7 @@
 import "./Services.css";
 import { useState } from "preact/hooks";
 import { Clock, Coins as CoinsIcon, HandCoins, WandSparkles } from "lucide-preact";
-import { L } from "../i18n";
+import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, useLoad } from "../store";
 import { engine, type FormulaSourceDto, type ServiceDemandDto, type ServiceLineDto, type ServicesDto } from "../generated/engine";
@@ -47,8 +47,8 @@ export function matsLabel(m: string): string {
 
 /** The rate a listening hour: «almeno 1,2 (0,8–1,6)», from 30 requests; else the count only. */
 function rateText(r: ServiceDemandDto, min: number): string {
-  if (r.per_hour === null) return L(`da ${min} richieste`, `from ${min} requests`);
-  return L(`almeno ${Fmt.number(r.per_hour, 2)} (${Fmt.number(r.rate_low, 2)}–${Fmt.number(r.rate_high, 2)})`, `at least ${Fmt.number(r.per_hour, 2)} (${Fmt.number(r.rate_low, 2)}–${Fmt.number(r.rate_high, 2)})`);
+  if (r.per_hour === null) return Lf(`da {min} richieste`, `from {min} requests`, { min });
+  return Lf(`almeno {per_hour} ({rate_low}–{rate_high})`, `at least {per_hour} ({rate_low}–{rate_high})`, { per_hour: Fmt.number(r.per_hour, 2), rate_low: Fmt.number(r.rate_low, 2), rate_high: Fmt.number(r.rate_high, 2) });
 }
 
 /** The formula's price and where: «4g 50s · Mercante (Stranglethorn Vale 27.0, 77.3)». */
@@ -114,7 +114,7 @@ function Tiles(p: { v: ServicesDto }) {
           title={L("Servizi fatti", "Services done")}
           value={Fmt.int(v.services)}
           icon={WandSparkles}
-          detail={v.client_share !== null ? L(`${Fmt.ratio(v.client_share)} con i materiali del cliente`, `${Fmt.ratio(v.client_share)} with the client's materials`) : L("ultimi 400 giorni", "last 400 days")}
+          detail={v.client_share !== null ? Lf(`{client_share} con i materiali del cliente`, `{client_share} with the client's materials`, { client_share: Fmt.ratio(v.client_share) }) : L("ultimi 400 giorni", "last 400 days")}
           help={L(
             "I servizi che l'addon ha registrato allo scambio negli ultimi 400 giorni: il tuo registro, mai il nome dell'altro giocatore.",
             "The services the addon logged at the trade window in the last 400 days: your own record, never the other player's name.",
@@ -123,12 +123,13 @@ function Tiles(p: { v: ServicesDto }) {
         <MetricTile title={L("Ricevuto", "Received")} value={<Coins copper={v.received} />} icon={CoinsIcon} detail={L("ultimi 400 giorni", "last 400 days")} />
         <MetricTile
           title={L("Mancia mediana", "Median tip")}
-          value={v.median_tip !== null ? <Money copper={v.median_tip} /> : L(`da ${v.min_tip_services} servizi`, `from ${v.min_tip_services} services`)}
+          value={v.median_tip !== null ? <Money copper={v.median_tip} /> : Lf(`da {min_tip_services} servizi`, `from {min_tip_services} services`, { min_tip_services: v.min_tip_services })}
           icon={HandCoins}
-          detail={L(`su ${v.tips_counted} servizi con la mancia`, `from ${v.tips_counted} services with a tip`)}
-          help={L(
-            `La mancia è quanto hai ricevuto, con il valore degli oggetti dati come mancia, meno quanto valevano i tuoi materiali. La mediana compare da ${v.min_tip_services} servizi: con meno non dice ancora nulla.`,
-            `The tip is what you received, with the value of the items given as a tip, less what your own materials were worth. The median shows from ${v.min_tip_services} services: with fewer it says nothing yet.`,
+          detail={Lf(`su {tips_counted} servizi con la mancia`, `from {tips_counted} services with a tip`, { tips_counted: v.tips_counted })}
+          help={Lf(
+            `La mancia è quanto hai ricevuto, con il valore degli oggetti dati come mancia, meno quanto valevano i tuoi materiali. La mediana compare da {min_tip_services} servizi: con meno non dice ancora nulla.`,
+            `The tip is what you received, with the value of the items given as a tip, less what your own materials were worth. The median shows from {min_tip_services} services: with fewer it says nothing yet.`,
+            { min_tip_services: v.min_tip_services },
           )}
         />
         <MetricTile
@@ -154,7 +155,7 @@ function Requests(p: { v: ServicesDto }) {
       title: L("Incantamento", "Enchant"),
       sort: byText((r) => r.name),
       render: (r) => (
-        <span class="sv-cut" title={r.resolved ? r.name : L(`${r.name}: nessun incantamento del catalogo corrisponde da solo`, `${r.name}: no single enchant of the catalogue matches`)}>
+        <span class="sv-cut" title={r.resolved ? r.name : Lf(`{name}: nessun incantamento del catalogo corrisponde da solo`, `{name}: no single enchant of the catalogue matches`, { name: r.name })}>
           {r.name}
         </span>
       ),
@@ -164,7 +165,7 @@ function Requests(p: { v: ServicesDto }) {
       title: L("Richieste (30 gg)", "Requests (30 d)"),
       num: true,
       sort: byNum((r) => r.requests),
-      render: (r) => <span title={L(`${r.requests_weeks} negli ultimi 400 giorni`, `${r.requests_weeks} in the last 400 days`)}>{Fmt.int(r.requests)}</span>,
+      render: (r) => <span title={Lf(`{requests_weeks} negli ultimi 400 giorni`, `{requests_weeks} in the last 400 days`, { requests_weeks: r.requests_weeks })}>{Fmt.int(r.requests)}</span>,
       help: L("Richieste viste negli ultimi 30 giorni (tra parentesi, al passaggio, quelle dei 400 giorni).", "Requests seen in the last 30 days (on hover, those of the last 400 days)."),
     },
     {
@@ -173,9 +174,10 @@ function Requests(p: { v: ServicesDto }) {
       num: true,
       sort: byNum((r) => r.per_hour),
       render: (r) => <span class={r.per_hour === null ? "caption muted" : "num"}>{rateText(r, v.min_rate_requests)}</span>,
-      help: L(
-        `Un minimo, con l'intervallo al 95 %: da ${v.min_rate_requests} richieste (con meno, l'incertezza supera il doppio).`,
-        `A floor, with its 95% interval: from ${v.min_rate_requests} requests (with fewer the uncertainty is over a factor of two).`,
+      help: Lf(
+        `Un minimo, con l'intervallo al 95 %: da {min_rate_requests} richieste (con meno, l'incertezza supera il doppio).`,
+        `A floor, with its 95% interval: from {min_rate_requests} requests (with fewer the uncertainty is over a factor of two).`,
+        { min_rate_requests: v.min_rate_requests },
       ),
     },
     {
@@ -205,13 +207,14 @@ function Requests(p: { v: ServicesDto }) {
   return (
     <Panel
       title={L("Richieste viste", "Requests seen")}
-      help={L(
-        `Le richieste di incantamento lette in chat mentre l'addon ascoltava, senza nomi né testo. Verdetto sulla formula: «chiesto e non lo sai fare» da ${v.asked_min} richieste in 30 giorni; «chiesto poco» con ${v.rarely_max} richieste o meno in almeno ${v.rarely_hours} ore di ascolto; altrimenti «ascolto insufficiente». Le richieste non si moltiplicano mai per una mancia: nessun incasso promesso.`,
-        `The requests for enchants read in chat while the addon listened, with no names and no text. Verdict on the formula: "asked for and you can't make it" from ${v.asked_min} requests in 30 days; "rarely asked for" with ${v.rarely_max} requests or fewer in at least ${v.rarely_hours} listening hours; otherwise "not enough listening". Requests are never multiplied by a tip: no income is promised.`,
+      help={Lf(
+        `Le richieste di incantamento lette in chat mentre l'addon ascoltava, senza nomi né testo. Verdetto sulla formula: «chiesto e non lo sai fare» da {asked_min} richieste in 30 giorni; «chiesto poco» con {rarely_max} richieste o meno in almeno {rarely_hours} ore di ascolto; altrimenti «ascolto insufficiente». Le richieste non si moltiplicano mai per una mancia: nessun incasso promesso.`,
+        `The requests for enchants read in chat while the addon listened, with no names and no text. Verdict on the formula: "asked for and you can't make it" from {asked_min} requests in 30 days; "rarely asked for" with {rarely_max} requests or fewer in at least {rarely_hours} listening hours; otherwise "not enough listening". Requests are never multiplied by a tip: no income is promised.`,
+        { asked_min: v.asked_min, rarely_max: v.rarely_max, rarely_hours: v.rarely_hours },
       )}
       trailing={
-        <span class="caption muted" title={L(`Negli ultimi 400 giorni: ${v.generic_weeks} generiche, ${v.unread_weeks} non lette`, `In the last 400 days: ${v.generic_weeks} generic, ${v.unread_weeks} unread`)}>
-          {L(`Generiche: ${Fmt.int(v.generic)} · non lette: ${Fmt.int(v.unread)}`, `Generic: ${Fmt.int(v.generic)} · unread: ${Fmt.int(v.unread)}`)}
+        <span class="caption muted" title={Lf(`Negli ultimi 400 giorni: {generic_weeks} generiche, {unread_weeks} non lette`, `In the last 400 days: {generic_weeks} generic, {unread_weeks} unread`, { generic_weeks: v.generic_weeks, unread_weeks: v.unread_weeks })}>
+          {Lf(`Generiche: {generic} · non lette: {unread}`, `Generic: {generic} · unread: {unread}`, { generic: Fmt.int(v.generic), unread: Fmt.int(v.unread) })}
         </span>
       }
     >
@@ -233,13 +236,15 @@ function Funnel(p: { v: ServicesDto }) {
   const f = p.v.funnel;
   if (f.requests === 0 && f.prepared === 0 && f.sent === 0) return null;
   const share = (x: number | null) => (x !== null ? ` (${Fmt.ratio(x)})` : "");
-  const text = L(
-    `Richieste ${Fmt.int(f.requests)} → risposte inviate ${Fmt.int(f.sent)}${share(f.sent_share)} → scambi ${Fmt.int(f.opened)}${share(f.opened_share)} → servizi ${Fmt.int(f.completed)}${share(f.completed_share)}`,
-    `Requests ${Fmt.int(f.requests)} → replies sent ${Fmt.int(f.sent)}${share(f.sent_share)} → trades ${Fmt.int(f.opened)}${share(f.opened_share)} → services ${Fmt.int(f.completed)}${share(f.completed_share)}`,
+  const text = Lf(
+    `Richieste {requests} → risposte inviate {sent}{sent_share} → scambi {opened}{opened_share} → servizi {completed}{completed_share}`,
+    `Requests {requests} → replies sent {sent}{sent_share} → trades {opened}{opened_share} → services {completed}{completed_share}`,
+    { requests: Fmt.int(f.requests), sent: Fmt.int(f.sent), sent_share: share(f.sent_share), opened: Fmt.int(f.opened), opened_share: share(f.opened_share), completed: Fmt.int(f.completed), completed_share: share(f.completed_share) },
   );
-  const tip = L(
-    `Ultimi 30 giorni. Risposte preparate (scritte nella chat, non per forza inviate): ${Fmt.int(f.prepared)}. Le quote sulle richieste compaiono da ${p.v.min_funnel_requests} richieste.`,
-    `Last 30 days. Replies prepared (written in the chat box, not necessarily sent): ${Fmt.int(f.prepared)}. The shares of the requests show from ${p.v.min_funnel_requests} requests.`,
+  const tip = Lf(
+    `Ultimi 30 giorni. Risposte preparate (scritte nella chat, non per forza inviate): {prepared}. Le quote sulle richieste compaiono da {min_funnel_requests} richieste.`,
+    `Last 30 days. Replies prepared (written in the chat box, not necessarily sent): {prepared}. The shares of the requests show from {min_funnel_requests} requests.`,
+    { prepared: Fmt.int(f.prepared), min_funnel_requests: p.v.min_funnel_requests },
   );
   return (
     <div class="caption sv-funnel" title={tip}>
@@ -334,24 +339,26 @@ function Record(p: { v: ServicesDto }) {
     },
   ];
   const summary = [
-    L(`Ricevuto ${Fmt.coins(v.received)}`, `Received ${Fmt.coins(v.received)}`),
+    Lf(`Ricevuto {received}`, `Received {received}`, { received: Fmt.coins(v.received) }),
     ...(v.items_services > 0
       ? [
           v.items_services === 1
-            ? L(`mancia in oggetti ${Fmt.coins(v.items_value)} (1 servizio)`, `tip in items ${Fmt.coins(v.items_value)} (1 service)`)
-            : L(`mancia in oggetti ${Fmt.coins(v.items_value)} (${v.items_services} servizi)`, `tip in items ${Fmt.coins(v.items_value)} (${v.items_services} services)`),
+            ? Lf(`mancia in oggetti {items_value} (1 servizio)`, `tip in items {items_value} (1 service)`, { items_value: Fmt.coins(v.items_value) })
+            : Lf(`mancia in oggetti {items_value} ({items_services} servizi)`, `tip in items {items_value} ({items_services} services)`, { items_value: Fmt.coins(v.items_value), items_services: v.items_services }),
         ]
       : []),
     v.profit_at_value !== null
-      ? L(
-          `valore dei tuoi materiali ${Fmt.coins(v.own_value)}, utile ${Fmt.signedCoins(v.profit_at_value)} (su ${v.own_value_services} servizi)`,
-          `value of your materials ${Fmt.coins(v.own_value)}, profit ${Fmt.signedCoins(v.profit_at_value)} (over ${v.own_value_services} services)`,
+      ? Lf(
+          `valore dei tuoi materiali {own_value}, utile {profit_at_value} (su {own_value_services} servizi)`,
+          `value of your materials {own_value}, profit {profit_at_value} (over {own_value_services} services)`,
+          { own_value: Fmt.coins(v.own_value), profit_at_value: Fmt.signedCoins(v.profit_at_value), own_value_services: v.own_value_services },
         )
       : L("valore dei tuoi materiali non noto", "value of your materials not known"),
     v.profit_at_cost !== null
-      ? L(
-          `costo dei tuoi materiali ${Fmt.coins(v.own_cost)}, utile ${Fmt.signedCoins(v.profit_at_cost)} (su ${v.own_cost_services} servizi)`,
-          `cost of your materials ${Fmt.coins(v.own_cost)}, profit ${Fmt.signedCoins(v.profit_at_cost)} (over ${v.own_cost_services} services)`,
+      ? Lf(
+          `costo dei tuoi materiali {own_cost}, utile {profit_at_cost} (su {own_cost_services} servizi)`,
+          `cost of your materials {own_cost}, profit {profit_at_cost} (over {own_cost_services} services)`,
+          { own_cost: Fmt.coins(v.own_cost), profit_at_cost: Fmt.signedCoins(v.profit_at_cost), own_cost_services: v.own_cost_services },
         )
       : L("costo dei tuoi materiali non noto", "cost of your materials not known"),
   ].join(" · ");

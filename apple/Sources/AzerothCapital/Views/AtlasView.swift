@@ -371,7 +371,7 @@ private struct ZoneDetail: View {
             if let parent = z.parentName { Text(verbatim: Fmt.continent(parent)).font(.title3).foregroundStyle(.secondary) }
             Spacer()
             if let lo = z.map.levelMin, let hi = z.map.levelMax {
-                Text(L("Livelli \(lo)–\(hi)", "Levels \(lo)–\(hi)"))
+                Text(Lf("Livelli {lo}–{hi}", "Levels {lo}–{hi}", ["lo": "\(lo)", "hi": "\(hi)"]))
                     .font(.callout.weight(.semibold).monospacedDigit())
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Color.gold.opacity(0.18), in: Capsule())
@@ -615,7 +615,7 @@ private struct InstanceCard: View {
                 }
                 HStack(spacing: 6) {
                     if let z = instance.zoneName { Text(verbatim: z) }
-                    if let lv = instance.minLevel { Text(L("· dal livello \(lv)", "· from level \(lv)")) }
+                    if let lv = instance.minLevel { Text(Lf("· dal livello {min_level}", "· from level {min_level}", ["min_level": "\(lv)"])) }
                 }
                 .font(.caption).foregroundStyle(.secondary)
                 if !instance.description.isEmpty {
@@ -646,7 +646,7 @@ private struct InstanceRow: View {
                             .background(Color.loss.opacity(0.2), in: Capsule())
                             .foregroundStyle(Color.loss)
                     }
-                    if let lv = instance.minLevel { Text(L("dal livello \(lv)", "from level \(lv)")).font(.callout).foregroundStyle(.secondary) }
+                    if let lv = instance.minLevel { Text(Lf("dal livello {min_level}", "from level {min_level}", ["min_level": "\(lv)"])).font(.callout).foregroundStyle(.secondary) }
                 }
                 Text(verbatim: instance.description).font(.callout).fixedSize(horizontal: false, vertical: true)
             }

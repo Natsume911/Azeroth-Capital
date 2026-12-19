@@ -114,20 +114,21 @@ extension Text {
         func part(_ n: UInt64, _ unit: String, _ color: Color) -> Text {
             Text(verbatim: String(n)) + Text(verbatim: unit).foregroundStyle(color)
         }
+        let k = Lang.coinLetters
         var t = Text(verbatim: sign)
         if g >= 1_000 {
             let f = NumberFormatter()
             f.numberStyle = .decimal
-            f.locale = Locale(identifier: Lang.current == "it" ? "it_IT" : "en_US")
-            t = t + Text(verbatim: f.string(from: NSNumber(value: g)) ?? String(g)) + Text(verbatim: "g").foregroundStyle(Color.coinGold)
+            f.locale = Lang.locale
+            t = t + Text(verbatim: f.string(from: NSNumber(value: g)) ?? String(g)) + Text(verbatim: k.gold).foregroundStyle(Color.coinGold)
         } else if g > 0 {
-            t = t + part(g, "g", .coinGold)
-            if s > 0 { t = t + Text(verbatim: " ") + part(s, "s", .coinSilver) }
+            t = t + part(g, k.gold, .coinGold)
+            if s > 0 { t = t + Text(verbatim: " ") + part(s, k.silver, .coinSilver) }
         } else if s > 0 {
-            t = t + part(s, "s", .coinSilver)
-            if c > 0 { t = t + Text(verbatim: " ") + part(c, "c", .coinCopper) }
+            t = t + part(s, k.silver, .coinSilver)
+            if c > 0 { t = t + Text(verbatim: " ") + part(c, k.copper, .coinCopper) }
         } else {
-            t = t + part(c, "c", .coinCopper)
+            t = t + part(c, k.copper, .coinCopper)
         }
         self = t
     }

@@ -62,7 +62,7 @@ struct AccountingView: View {
                                        tint: Color.signed(r.realizedProfit),
                                        help: L("Metodo FIFO: ogni pezzo venduto costa quanto i primi acquisti registrati non ancora venduti; un oggetto creato costa i reagenti che ha consumato. I pezzi venduti senza costo noto contano a costo zero.",
                                                "FIFO method: each unit sold costs what the earliest recorded purchases not yet sold cost; a crafted item costs the reagents it used up. Units sold with no known cost count at zero cost."),
-                                       badge: r.unitsWithoutCost > 0 ? L("\(Fmt.int(r.unitsWithoutCost)) pz senza costo", "\(Fmt.int(r.unitsWithoutCost)) units without cost") : nil)
+                                       badge: r.unitsWithoutCost > 0 ? Lf("{units_without_cost} pz senza costo", "{units_without_cost} units without cost", ["units_without_cost": "\(Fmt.int(r.unitsWithoutCost))"]) : nil)
                         }
                         .padding(.horizontal, 10)
                     }
@@ -291,9 +291,9 @@ struct TrackRecordPanel: View {
         if d.cancelled > 0 { parts.append(counted(d.cancelled, L("annullata", "cancelled"), L("annullate", "cancelled"))) }
         if d.open > 0 { parts.append(counted(d.open, L("in vendita", "on sale"), L("in vendita", "on sale"))) }
         parts.append(d.depositsLost > 0
-            ? L("\(Fmt.coins(d.depositsLost)) di depositi persi", "\(Fmt.coins(d.depositsLost)) of deposits lost")
+            ? Lf("{deposits_lost} di depositi persi", "{deposits_lost} of deposits lost", ["deposits_lost": "\(Fmt.coins(d.depositsLost))"])
             : L("nessun deposito perso", "no deposit lost"))
-        return L("Le tue aste da \(d.hours) ore: ", "Your \(d.hours)-hour auctions: ") + parts.joined(separator: ", ") + "."
+        return Lf("Le tue aste da {hours} ore: ", "Your {hours}-hour auctions: ", ["hours": "\(d.hours)"]) + parts.joined(separator: ", ") + "."
     }
 
     // ------------------------------------------------------------- behind
@@ -328,10 +328,11 @@ struct TrackRecordPanel: View {
         let n = Fmt.int(record.batches), inside = Fmt.int(record.batchesInside)
         let below = Fmt.int(record.batchesBelow), above = Fmt.int(record.batchesAbove)
         let low = Fmt.int(record.batchesNormalLow), high = Fmt.int(record.batchesNormalHigh)
-        var line = L("Lotti chiusi: \(n): \(inside) dentro la fascia, \(below) sotto, \(above) sopra; tra \(low) e \(high) dentro è normale.",
-                     "Closed batches: \(n): \(inside) inside the range, \(below) below, \(above) above; \(low) to \(high) inside is normal.")
+        var line = Lf("Lotti chiusi: {n}: {inside} dentro la fascia, {below} sotto, {above} sopra; tra {low} e {high} dentro è normale.",
+                     "Closed batches: {n}: {inside} inside the range, {below} below, {above} above; {low} to {high} inside is normal.",
+                     ["n": "\(n)", "inside": "\(inside)", "below": "\(below)", "above": "\(above)", "low": "\(low)", "high": "\(high)"])
         if let alarm = record.alarmAt {
-            line += " " + L("Fasce troppo strette con \(Fmt.int(alarm)) dentro o meno.", "Ranges too narrow at \(Fmt.int(alarm)) inside or fewer.")
+            line += " " + Lf("Fasce troppo strette con {alarm} dentro o meno.", "Ranges too narrow at {alarm} inside or fewer.", ["alarm": "\(Fmt.int(alarm))"])
         }
         return line
     }
@@ -341,19 +342,22 @@ struct TrackRecordPanel: View {
         guard let ratio = record.profitRatio, ratio.isFinite, record.profitCases > 0 else { return nil }
         let cases = Fmt.int(record.profitCases)
         if let low = record.profitLow, let high = record.profitHigh, low.isFinite, high.isFinite {
-            return L("Profitto realizzato su quello atteso: \(Fmt.ratio(ratio)) (tra \(Fmt.ratio(low)) e \(Fmt.ratio(high)) 9 volte su 10), su \(cases) lotti.",
-                     "Profit realised over expected: \(Fmt.ratio(ratio)) (\(Fmt.ratio(low)) to \(Fmt.ratio(high)) 9 times in 10), over \(cases) batches.")
+            return Lf("Profitto realizzato su quello atteso: {ratio} (tra {low} e {high} 9 volte su 10), su {cases} lotti.",
+                     "Profit realised over expected: {ratio} ({low} to {high} 9 times in 10), over {cases} batches.",
+                     ["ratio": "\(Fmt.ratio(ratio))", "low": "\(Fmt.ratio(low))", "high": "\(Fmt.ratio(high))", "cases": "\(cases)"])
         }
-        return L("Profitto realizzato su quello atteso: \(Fmt.ratio(ratio)), su \(cases) lotti.", "Profit realised over expected: \(Fmt.ratio(ratio)), over \(cases) batches.")
+        return Lf("Profitto realizzato su quello atteso: {ratio}, su {cases} lotti.", "Profit realised over expected: {ratio}, over {cases} batches.", ["ratio": "\(Fmt.ratio(ratio))", "cases": "\(cases)"])
     }
 
     /// The Brier score of the chances of selling and its parts.
     private func brierLine(_ brier: Double) -> String {
-        var line = L("Errore delle probabilità di vendita (punteggio di Brier): \(Fmt.number(brier, digits: 2)) su \(Fmt.int(record.sellCases)) lotti; 0 è perfetto, 0,25 è tirare a sorte.",
-                     "Error of the chances of selling (Brier score): \(Fmt.number(brier, digits: 2)) over \(Fmt.int(record.sellCases)) batches; 0 is perfect, 0.25 is a coin toss.")
+        var line = Lf("Errore delle probabilità di vendita (punteggio di Brier): {sell_brier} su {sell_cases} lotti; 0 è perfetto, 0,25 è tirare a sorte.",
+                     "Error of the chances of selling (Brier score): {sell_brier} over {sell_cases} batches; 0 is perfect, 0.25 is a coin toss.",
+                     ["sell_brier": "\(Fmt.number(brier, digits: 2))", "sell_cases": "\(Fmt.int(record.sellCases))"])
         if let rel = record.sellReliability, let res = record.sellResolution, let unc = record.sellUncertainty {
-            line += " " + L("Affidabilità \(Fmt.number(rel, digits: 3)) (più bassa è meglio), risoluzione \(Fmt.number(res, digits: 3)) (più alta è meglio), incertezza \(Fmt.number(unc, digits: 3)).",
-                            "Reliability \(Fmt.number(rel, digits: 3)) (lower is better), resolution \(Fmt.number(res, digits: 3)) (higher is better), uncertainty \(Fmt.number(unc, digits: 3)).")
+            line += " " + Lf("Affidabilità {rel} (più bassa è meglio), risoluzione {res} (più alta è meglio), incertezza {unc}.",
+                            "Reliability {rel} (lower is better), resolution {res} (higher is better), uncertainty {unc}.",
+                            ["rel": "\(Fmt.number(rel, digits: 3))", "res": "\(Fmt.number(res, digits: 3))", "unc": "\(Fmt.number(unc, digits: 3))"])
         }
         return line
     }
@@ -385,8 +389,9 @@ struct TrackRecordPanel: View {
               "On your market's saved prices, the app's plan against a naive plan fixed in advance (every recipe that pays at today's price, richest first, with no share of the sales and no liquidity), with the same gold on the same days, counted the day after. No real sale: only prices."),
         ]
         let lines = p.lines.filter { $0.days > 0 }.map { l in
-            L("\(readingName(l.reading)): il piano dell'app rende di più in \(Fmt.int(l.appBetter)) giorni su \(Fmt.int(l.days)).",
-              "\(readingName(l.reading)): the app's plan makes more on \(Fmt.int(l.appBetter)) days of \(Fmt.int(l.days)).")
+            Lf("{reading}: il piano dell'app rende di più in {app_better} giorni su {days}.",
+              "{reading}: the app's plan makes more on {app_better} days of {days}.",
+              ["reading": "\(readingName(l.reading))", "app_better": "\(Fmt.int(l.appBetter))", "days": "\(Fmt.int(l.days))"])
         }
         if !lines.isEmpty { parts.append(lines.joined(separator: "\n")) }
         return parts.joined(separator: "\n\n")
@@ -423,7 +428,7 @@ struct AddEntrySheet: View {
                 Text(L("Altro", "Other")).tag("manual")
             }
             TextField(L("Oggetto", "Item"), text: $item)
-            Stepper(L("Quantità: \(quantity)", "Quantity: \(quantity)"), value: $quantity, in: 1...10_000)
+            Stepper(Lf("Quantità: {quantity}", "Quantity: {quantity}", ["quantity": "\(quantity)"]), value: $quantity, in: 1...10_000)
             MoneyField(title: L("Importo (es. 12g 50s)", "Amount (e.g. 12g 50s)"), copper: $amount)
             TextField(L("Nota", "Note"), text: $note)
             HStack {

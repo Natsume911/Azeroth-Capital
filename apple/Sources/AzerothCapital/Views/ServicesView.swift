@@ -55,7 +55,7 @@ struct ServicesView: View {
             MetricTile(
                 title: L("Servizi fatti", "Services done"),
                 value: Fmt.int(v.services),
-                detail: v.clientShare.map { L("\(Fmt.ratio($0)) con i materiali del cliente", "\(Fmt.ratio($0)) with the client's materials") } ?? L("ultimi 400 giorni", "last 400 days"),
+                detail: v.clientShare.map { Lf("{client_share} con i materiali del cliente", "{client_share} with the client's materials", ["client_share": "\(Fmt.ratio($0))"]) } ?? L("ultimi 400 giorni", "last 400 days"),
                 icon: "wand.and.stars",
                 help: L(
                     "I servizi che l'addon ha registrato allo scambio negli ultimi 400 giorni: il tuo registro, mai il nome dell'altro giocatore.",
@@ -68,7 +68,7 @@ struct ServicesView: View {
             } else {
                 MetricTile(
                     title: L("Mancia mediana", "Median tip"),
-                    value: L("da \(v.minTipServices) servizi", "from \(v.minTipServices) services"),
+                    value: Lf("da {min_tip_services} servizi", "from {min_tip_services} services", ["min_tip_services": "\(v.minTipServices)"]),
                     detail: tipDetail(v),
                     icon: "banknote",
                     help: tipHelp(v)
@@ -88,13 +88,14 @@ struct ServicesView: View {
     }
 
     private func tipDetail(_ v: ServicesDto) -> String {
-        L("su \(v.tipsCounted) servizi con la mancia", "from \(v.tipsCounted) services with a tip")
+        Lf("su {tips_counted} servizi con la mancia", "from {tips_counted} services with a tip", ["tips_counted": "\(v.tipsCounted)"])
     }
 
     private func tipHelp(_ v: ServicesDto) -> String {
-        L(
-            "La mancia è quanto hai ricevuto, con il valore degli oggetti dati come mancia, meno quanto valevano i tuoi materiali. La mediana compare da \(v.minTipServices) servizi: con meno non dice ancora nulla.",
-            "The tip is what you received, with the value of the items given as a tip, less what your own materials were worth. The median shows from \(v.minTipServices) services: with fewer it says nothing yet."
+        Lf(
+            "La mancia è quanto hai ricevuto, con il valore degli oggetti dati come mancia, meno quanto valevano i tuoi materiali. La mediana compare da {min_tip_services} servizi: con meno non dice ancora nulla.",
+            "The tip is what you received, with the value of the items given as a tip, less what your own materials were worth. The median shows from {min_tip_services} services: with fewer it says nothing yet.",
+            ["min_tip_services": "\(v.minTipServices)"]
         )
     }
 
@@ -102,14 +103,15 @@ struct ServicesView: View {
 
     private func requests(_ v: ServicesDto) -> some View {
         let rows = requestOrder.isEmpty ? v.requests : v.requests.sorted(using: requestOrder)
-        let totals = Text(L("Generiche: \(Fmt.int(v.generic)) · non lette: \(Fmt.int(v.unread))", "Generic: \(Fmt.int(v.generic)) · unread: \(Fmt.int(v.unread))"))
+        let totals = Text(Lf("Generiche: {generic} · non lette: {unread}", "Generic: {generic} · unread: {unread}", ["generic": "\(Fmt.int(v.generic))", "unread": "\(Fmt.int(v.unread))"]))
             .font(.caption).foregroundStyle(.secondary)
-            .help(L("Negli ultimi 400 giorni: \(Fmt.int(v.genericWeeks)) generiche, \(Fmt.int(v.unreadWeeks)) non lette", "In the last 400 days: \(Fmt.int(v.genericWeeks)) generic, \(Fmt.int(v.unreadWeeks)) unread"))
+            .help(Lf("Negli ultimi 400 giorni: {generic_weeks} generiche, {unread_weeks} non lette", "In the last 400 days: {generic_weeks} generic, {unread_weeks} unread", ["generic_weeks": "\(Fmt.int(v.genericWeeks))", "unread_weeks": "\(Fmt.int(v.unreadWeeks))"]))
         return Panel(
             title: L("Richieste viste", "Requests seen"),
-            help: L(
-                "Le richieste di incantamento lette in chat mentre l'addon ascoltava, senza nomi né testo. Verdetto sulla formula: «chiesto e non lo sai fare» da \(v.askedMin) richieste in 30 giorni; «chiesto poco» con \(v.rarelyMax) richieste o meno in almeno \(v.rarelyHours) ore di ascolto; altrimenti «ascolto insufficiente». Le richieste non si moltiplicano mai per una mancia: nessun incasso promesso.",
-                "The requests for enchants read in chat while the addon listened, with no names and no text. Verdict on the formula: \"asked for and you can't make it\" from \(v.askedMin) requests in 30 days; \"rarely asked for\" with \(v.rarelyMax) requests or fewer in at least \(v.rarelyHours) listening hours; otherwise \"not enough listening\". Requests are never multiplied by a tip: no income is promised."
+            help: Lf(
+                "Le richieste di incantamento lette in chat mentre l'addon ascoltava, senza nomi né testo. Verdetto sulla formula: «chiesto e non lo sai fare» da {asked_min} richieste in 30 giorni; «chiesto poco» con {rarely_max} richieste o meno in almeno {rarely_hours} ore di ascolto; altrimenti «ascolto insufficiente». Le richieste non si moltiplicano mai per una mancia: nessun incasso promesso.",
+                "The requests for enchants read in chat while the addon listened, with no names and no text. Verdict on the formula: \"asked for and you can't make it\" from {asked_min} requests in 30 days; \"rarely asked for\" with {rarely_max} requests or fewer in at least {rarely_hours} listening hours; otherwise \"not enough listening\". Requests are never multiplied by a tip: no income is promised.",
+                ["asked_min": "\(v.askedMin)", "rarely_max": "\(v.rarelyMax)", "rarely_hours": "\(v.rarelyHours)"]
             ),
             trailing: AnyView(totals)
         ) {
@@ -120,18 +122,18 @@ struct ServicesView: View {
                 Table(rows, sortOrder: $requestOrder) {
                     TableColumn(L("Incantamento", "Enchant"), value: \.name) { r in
                         Text(r.name).lineLimit(1)
-                            .help(r.resolved ? r.name : L("\(r.name): nessun incantamento del catalogo corrisponde da solo", "\(r.name): no single enchant of the catalogue matches"))
+                            .help(r.resolved ? r.name : Lf("{name}: nessun incantamento del catalogo corrisponde da solo", "{name}: no single enchant of the catalogue matches", ["name": "\(r.name)"]))
                     }
                     .width(min: 160, ideal: 240)
                     TableColumn(L("Richieste (30 gg)", "Requests (30 d)"), value: \.requests) { r in
                         Text(Fmt.int(r.requests)).numeric()
-                            .help(L("\(Fmt.int(r.requestsWeeks)) negli ultimi 400 giorni", "\(Fmt.int(r.requestsWeeks)) in the last 400 days"))
+                            .help(Lf("{requests_weeks} negli ultimi 400 giorni", "{requests_weeks} in the last 400 days", ["requests_weeks": "\(Fmt.int(r.requestsWeeks))"]))
                     }
                     .width(90)
                     TableColumn(L("Per ora di ascolto", "Per listening hour"), value: \.requestRateSortKey) { r in
                         Text(rateText(r, from: v.minRateRequests)).numeric()
                             .foregroundStyle(r.perHour == nil ? Color.secondary : Color.primary)
-                            .help(L("Un minimo, con l'intervallo al 95 %: da \(v.minRateRequests) richieste.", "A floor, with its 95% interval: from \(v.minRateRequests) requests."))
+                            .help(Lf("Un minimo, con l'intervallo al 95 %: da {min_rate_requests} richieste.", "A floor, with its 95% interval: from {min_rate_requests} requests.", ["min_rate_requests": "\(v.minRateRequests)"]))
                     }
                     .width(140)
                     TableColumn(L("Chi lo sa fare", "Who can make it"), value: \.requestWhoSortKey) { r in
@@ -160,23 +162,25 @@ struct ServicesView: View {
     private func funnel(_ v: ServicesDto) -> some View {
         let f = v.funnel
         let share = { (x: Double?) -> String in x.map { " (\(Fmt.ratio($0)))" } ?? "" }
-        let text = L(
-            "Richieste \(Fmt.int(f.requests)) → risposte inviate \(Fmt.int(f.sent))\(share(f.sentShare)) → scambi \(Fmt.int(f.opened))\(share(f.openedShare)) → servizi \(Fmt.int(f.completed))\(share(f.completedShare))",
-            "Requests \(Fmt.int(f.requests)) → replies sent \(Fmt.int(f.sent))\(share(f.sentShare)) → trades \(Fmt.int(f.opened))\(share(f.openedShare)) → services \(Fmt.int(f.completed))\(share(f.completedShare))"
+        let text = Lf(
+            "Richieste {requests} → risposte inviate {sent}{sent_share} → scambi {opened}{opened_share} → servizi {completed}{completed_share}",
+            "Requests {requests} → replies sent {sent}{sent_share} → trades {opened}{opened_share} → services {completed}{completed_share}",
+            ["requests": "\(Fmt.int(f.requests))", "sent": "\(Fmt.int(f.sent))", "sent_share": "\(share(f.sentShare))", "opened": "\(Fmt.int(f.opened))", "opened_share": "\(share(f.openedShare))", "completed": "\(Fmt.int(f.completed))", "completed_share": "\(share(f.completedShare))"]
         )
         return Text(text).font(.caption)
-            .help(L(
-                "Ultimi 30 giorni. Risposte preparate (scritte nella chat, non per forza inviate): \(Fmt.int(f.prepared)). Le quote sulle richieste compaiono da \(v.minFunnelRequests) richieste.",
-                "Last 30 days. Replies prepared (written in the chat box, not necessarily sent): \(Fmt.int(f.prepared)). The shares of the requests show from \(v.minFunnelRequests) requests."
+            .help(Lf(
+                "Ultimi 30 giorni. Risposte preparate (scritte nella chat, non per forza inviate): {prepared}. Le quote sulle richieste compaiono da {min_funnel_requests} richieste.",
+                "Last 30 days. Replies prepared (written in the chat box, not necessarily sent): {prepared}. The shares of the requests show from {min_funnel_requests} requests.",
+                ["prepared": "\(Fmt.int(f.prepared))", "min_funnel_requests": "\(v.minFunnelRequests)"]
             ))
     }
 
     /// The rate a listening hour: «almeno 1,20 (0,80–1,60)», from 30
     /// requests; else the count is all there is.
     private func rateText(_ r: ServiceDemandDto, from threshold: UInt32) -> String {
-        guard let rate = r.perHour else { return L("da \(threshold) richieste", "from \(threshold) requests") }
+        guard let rate = r.perHour else { return Lf("da {min} richieste", "from {min} requests", ["min": "\(threshold)"]) }
         let range = "\(Fmt.number(r.rateLow, digits: 2))–\(Fmt.number(r.rateHigh, digits: 2))"
-        return L("almeno \(Fmt.number(rate, digits: 2)) (\(range))", "at least \(Fmt.number(rate, digits: 2)) (\(range))")
+        return Lf("almeno {rate} ({range})", "at least {rate} ({range})", ["rate": "\(Fmt.number(rate, digits: 2))", "range": "\(range)"])
     }
 
     /// The formula's price and where; every source on hover.
@@ -279,7 +283,7 @@ struct ServicesView: View {
         if let items = s.itemsValue {
             HStack(spacing: 4) {
                 Text(coins: s.money).numeric()
-                Text(L("+ oggetti \(Fmt.coins(items))", "+ items \(Fmt.coins(items))")).font(.caption).foregroundStyle(.secondary)
+                Text(Lf("+ oggetti {items}", "+ items {items}", ["items": "\(Fmt.coins(items))"])).font(.caption).foregroundStyle(.secondary)
             }
             .help(L("Il denaro, più il valore degli oggetti dati come mancia.", "The money, plus the value of the items given as a tip."))
         } else {
@@ -291,19 +295,21 @@ struct ServicesView: View {
     /// cost, and the profit at each (with the items' value), over the
     /// services where each is known.
     private func summary(_ v: ServicesDto) -> String {
-        var received = L("Ricevuto \(Fmt.coins(v.received))", "Received \(Fmt.coins(v.received))")
+        var received = Lf("Ricevuto {received}", "Received {received}", ["received": "\(Fmt.coins(v.received))"])
         if v.itemsServices == 1 {
-            received += L(" · mancia in oggetti \(Fmt.coins(v.itemsValue)) (1 servizio)", " · tip in items \(Fmt.coins(v.itemsValue)) (1 service)")
+            received += Lf(" · mancia in oggetti {items_value} (1 servizio)", " · tip in items {items_value} (1 service)", ["items_value": "\(Fmt.coins(v.itemsValue))"])
         } else if v.itemsServices > 1 {
-            received += L(" · mancia in oggetti \(Fmt.coins(v.itemsValue)) (\(v.itemsServices) servizi)", " · tip in items \(Fmt.coins(v.itemsValue)) (\(v.itemsServices) services)")
+            received += Lf(" · mancia in oggetti {items_value} ({items_services} servizi)", " · tip in items {items_value} ({items_services} services)", ["items_value": "\(Fmt.coins(v.itemsValue))", "items_services": "\(v.itemsServices)"])
         }
         let value = v.profitAtValue.map {
-            L("valore dei tuoi materiali \(Fmt.coins(v.ownValue)), utile \(Fmt.signedCoins($0)) (su \(v.ownValueServices) servizi)",
-              "value of your materials \(Fmt.coins(v.ownValue)), profit \(Fmt.signedCoins($0)) (over \(v.ownValueServices) services)")
+            Lf("valore dei tuoi materiali {own_value}, utile {profit_at_value} (su {own_value_services} servizi)",
+              "value of your materials {own_value}, profit {profit_at_value} (over {own_value_services} services)",
+              ["own_value": "\(Fmt.coins(v.ownValue))", "profit_at_value": "\(Fmt.signedCoins($0))", "own_value_services": "\(v.ownValueServices)"])
         } ?? L("valore dei tuoi materiali non noto", "value of your materials not known")
         let cost = v.profitAtCost.map {
-            L("costo dei tuoi materiali \(Fmt.coins(v.ownCost)), utile \(Fmt.signedCoins($0)) (su \(v.ownCostServices) servizi)",
-              "cost of your materials \(Fmt.coins(v.ownCost)), profit \(Fmt.signedCoins($0)) (over \(v.ownCostServices) services)")
+            Lf("costo dei tuoi materiali {own_cost}, utile {profit_at_cost} (su {own_cost_services} servizi)",
+              "cost of your materials {own_cost}, profit {profit_at_cost} (over {own_cost_services} services)",
+              ["own_cost": "\(Fmt.coins(v.ownCost))", "profit_at_cost": "\(Fmt.signedCoins($0))", "own_cost_services": "\(v.ownCostServices)"])
         } ?? L("costo dei tuoi materiali non noto", "cost of your materials not known")
         return [received, value, cost].joined(separator: " · ")
     }

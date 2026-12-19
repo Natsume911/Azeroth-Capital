@@ -19,6 +19,9 @@ final class EngineClient: @unchecked Sendable {
     init(databaseURL: URL) throws {
         self.databaseURL = databaseURL
         try FileManager.default.createDirectory(at: databaseURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // The engine's `auto` speaks the language the app reads from the
+        // system (it cannot read the preferred languages itself).
+        setSystemLanguage(code: Lang.system)
         engine = try AzerothEngine.open(databasePath: databaseURL.path)
     }
 

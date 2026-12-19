@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "preact/hooks";
 import { call } from "../bridge";
-import { L, setLang, systemLanguage } from "../i18n";
+import { L, languageChoices, setLang, systemLanguage } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useStore } from "../store";
 import { Dialog, Select } from "../components/ui";
@@ -52,10 +52,7 @@ export function Onboarding() {
           <Select
             value={language}
             width={200}
-            options={[
-              { value: "it", label: "Italiano" },
-              { value: "en", label: "English" },
-            ]}
+            options={languageChoices()}
             onChange={setLanguage}
           />
         </div>

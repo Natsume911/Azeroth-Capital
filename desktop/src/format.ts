@@ -1,7 +1,7 @@
 // Formatting, the same as the Mac app's `Fmt` (Support/Format.swift) and the
 // engine's own money format (capital-core money.rs).
 
-import { L, lang, locale } from "./i18n";
+import { L, coinLetters, lang, localeInfo, locale } from "./i18n";
 import type { MarketId } from "./generated/engine";
 
 const NNBSP = " ";
@@ -41,10 +41,11 @@ export function coins(copper: number | null | undefined): string {
   const g = Math.floor(a / 10_000);
   const s = Math.floor(a / 100) % 100;
   const c = a % 100;
-  if (g >= 1000) return `${sign}${g.toLocaleString(locale())}g`;
-  if (g > 0) return `${sign}${g}g${s > 0 ? ` ${s}s` : ""}`;
-  if (s > 0) return `${sign}${s}s${c > 0 ? ` ${c}c` : ""}`;
-  return `${sign}${c}c`;
+  const k = coinLetters();
+  if (g >= 1000) return `${sign}${g.toLocaleString(locale())}${k.gold}`;
+  if (g > 0) return `${sign}${g}${k.gold}${s > 0 ? ` ${s}${k.silver}` : ""}`;
+  if (s > 0) return `${sign}${s}${k.silver}${c > 0 ? ` ${c}${k.copper}` : ""}`;
+  return `${sign}${c}${k.copper}`;
 }
 
 /** `+5g 81s`: coins with the sign always written. */
@@ -65,9 +66,10 @@ export function compactCoins(copper: number | null | undefined, signed = false):
   const sign = copper < 0 && a > 0 ? "−" : signed && a > 0 ? "+" : "";
   const g = Math.floor(a / 10_000);
   const s = Math.floor(a / 100) % 100;
-  if (g > 0) return `${sign}${g.toLocaleString(locale())}g${s > 0 ? ` ${s}s` : ""}`;
-  if (s > 0) return `${sign}${s}s`;
-  return `${sign}${a}c`;
+  const k = coinLetters();
+  if (g > 0) return `${sign}${g.toLocaleString(locale())}${k.gold}${s > 0 ? ` ${s}${k.silver}` : ""}`;
+  if (s > 0) return `${sign}${s}${k.silver}`;
+  return `${sign}${a}${k.copper}`;
 }
 
 /**
@@ -115,7 +117,7 @@ function goldNumber(copper: number, signed: boolean): string {
  * (`12g`), below it the coins (`40s`); `signed` writes the `+` of a gain.
  */
 export function rangeCoins(copper: number, signed = false): string {
-  if (Math.abs(copper) >= 10_000) return goldNumber(copper, signed) + "g";
+  if (Math.abs(copper) >= 10_000) return goldNumber(copper, signed) + coinLetters().gold;
   const sign = copper < 0 ? "−" : signed && copper > 0 ? "+" : "";
   return sign + coins(Math.abs(copper));
 }
@@ -244,7 +246,7 @@ export function gold(copper: number): string {
   const digits = String(Math.abs(n));
   let out = "";
   for (let i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 === 0) out += lang() === "it" ? "." : ",";
+    if (i > 0 && (digits.length - i) % 3 === 0) out += localeInfo().group;
     out += digits[i];
   }
   const body = (n < 0 ? "−" : "") + out;
@@ -342,7 +344,7 @@ export function percent(v: number | null | undefined, signed = true, digits = 1)
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   const r = Number(v.toFixed(digits));
   const n = number(Math.abs(v), digits);
-  const body = lang() === "it" ? `${n}\u00a0%` : `${n}%`;
+  const body = `${n}${localeInfo().percentGap}%`;
   return r < 0 ? `−${body}` : signed && r > 0 ? `+${body}` : body;
 }
 

@@ -7,7 +7,7 @@
 // the Mac app's RaidNightView.swift.
 
 import { ShoppingCart } from "lucide-preact";
-import { L, lang } from "../i18n";
+import { L, decimalSeparator } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type RaidNightInfo, type RaidNightLineInfo } from "../generated/engine";
@@ -17,7 +17,7 @@ import { EmptyLine, Panel, Sparkline, Table, byNum, byText, type Column } from "
 function units(u: number): string {
   if (Math.abs(u - Math.round(u)) < 1e-9) return String(Math.round(u));
   const s = u.toFixed(1);
-  return lang() === "it" ? s.replace(".", ",") : s;
+  return s.replace(".", decimalSeparator());
 }
 
 /** The cheaper way and what it saves a unit: «creare −9s», «comprare». */
