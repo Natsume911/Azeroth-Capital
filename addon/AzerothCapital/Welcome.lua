@@ -451,8 +451,11 @@ local function build()
 	f:SetSize(WIDTH, 360)
 	f:SetFrameStrata("HIGH")
 	surface(f)
+	-- At first on the right, as the panels with no game window beside them:
+	-- the auction house's and the profession's windows (on the left) stay
+	-- clear when the first opportunity comes.
 	if ns.Windows then
-		ns.Windows.Attach(f, "welcome", nil, function(frame) frame:SetPoint("CENTER", UIParent, "CENTER", 0, 80) end)
+		ns.Windows.Attach(f, "welcome", nil, function(frame) frame:SetPoint("RIGHT", UIParent, "RIGHT", -40, 40) end)
 		ns.Windows.Escape("AzerothCapitalWelcome")
 	end
 	f.title = text(f, "GameFontNormal", WIDTH - 50)
