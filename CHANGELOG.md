@@ -3,17 +3,10 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.14.2
 
 ### Added
 - **How fast they undercut you.** `/ac rivals` now says how soon after your post each seller came under it: *Speedy — 3 times on Greater Magic Wand · under your post within 40 s (4 times within 10 min)*. It is measured on posts that were the cheapest when you made them, from the searches the auction house answers (yours, the addon's, another addon's), so the time is an upper bound. Someone back under you within a minute, time after time, gets a line saying it may be a program and where to report it.
-
-### Fixed
-- **Who undercuts you is remembered while you use another addon's cancel scan.** Any search of an item you posted in the last six hours now counts the seller under you, not only the game's Auctions tab and the addon's panel.
-- `/ac rivals` no longer shows an item as its number (*#11135*) when the game had not loaded its name yet: it asks for it and waits a second.
-
-
-### Added
 - **Invite from an enchanting request.** Beside *Reply*, an **Invite** button invites the player who asked to your group with one click: only on a request you can answer (an enchant you know, or someone looking for an enchanter), never by itself. When they join, a greeting for the group is written in the chat box for you to send with Enter: the enchant, its price, where you are and how the trade goes (*Hi, welcome! Enchant Boots - Greater Agility. … I'm at Trade District, Stormwind City. When you're close, open a trade and put the item in the bottom slot.*). It opens by itself only while you stand still out of combat; otherwise the button, now *Greet*, writes it.
 - **Deutsch, Français and Español, in beta.** The Mac and Windows apps, and every sentence the engine writes for them (Today's plan, the advice and its *Why?*, the reset, your goal, the path to 300), now speak German, French and Spanish, in the game's own words: *Auktionshaus*, *Hôtel des ventes*, *Casa de subastas*; the professions, factions, item qualities and reputations as each client names them; money with the client's letters (*1g 23s 45k*, *1po 23pa 45pc*, *1o 23p 45c*); numbers and dates as the language writes them (*16. Dezember*, *16 décembre*, *16 de diciembre*). Pick one in Settings › General › *Language* or on the welcome screen; *Automatic* takes the system's language when the app speaks it, and English otherwise. The pickers say *(beta)* beside the three until native speakers have read them: to correct a text, open an issue or send feedback from the app, as [docs/TRANSLATING.md](docs/TRANSLATING.md#review) explains.
 - **The addon in German, French and Spanish.** Every text of the addon now reads in German, French or Spanish on a game client in that language (or when the app speaks it), with the game's own words: *Auktionshaus*, *Hôtel des ventes*, *Casa de subastas*; *Anzahlung*, *Dépôt*, *Depósito*; the professions as the client names them. Coin symbols and profession names are the client's own when it speaks the language (*12po 34pa* in French). Only the language spoken is kept in memory, as before; `/ac lang` and the options offer the new languages on a client that speaks them. The words they use are listed in `docs/TRANSLATING.md`, *Addon glossary*.
@@ -32,6 +25,10 @@ The addon's section is also its release notes on CurseForge.
 - **A gain or a loss is never shown by colour alone.** The figures coloured as gain or loss without a sign (the next move's gain, a recipe's return, a cooldown's profit, what a craft's unit brought against what was expected) now carry their + or − or an arrow with words.
 - **Easier to read.** The grey secondary and faint text, and the caution orange in the light theme, now meet the WCAG AA contrast (4.5:1) on every background in both themes, in both apps.
 - **Longer languages fit the window.** In the Windows app a row of tabs or choices that no longer fits goes on to a second row instead of past the edge, a verdict in a table wraps inside its column, and a tile title cut short shows whole in its tooltip; in the Mac app a one-line text that may be cut does the same.
+
+### Fixed
+- **Who undercuts you is remembered while you use another addon's cancel scan.** Any search of an item you posted in the last six hours now counts the seller under you, not only the game's Auctions tab and the addon's panel.
+- `/ac rivals` no longer shows an item as its number (*#11135*) when the game had not loaded its name yet: it asks for it and waits a second.
 
 ## 0.14.1
 
