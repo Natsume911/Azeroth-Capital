@@ -21,6 +21,7 @@ use capital_core::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::{book_for, coins, tr};
+use crate::i18n::trf;
 use crate::settings::Settings;
 use crate::{Engine, Result};
 
@@ -501,7 +502,7 @@ impl Engine {
             };
             known_by.sort();
             let name = match &key {
-                DemandKey::Spell(id) => enchants.names.get(id).cloned().unwrap_or_else(|| tr(&settings, &format!("Incantamento {id}"), &format!("Enchant {id}"))),
+                DemandKey::Spell(id) => enchants.names.get(id).cloned().unwrap_or_else(|| trf(&settings, "Incantamento {id}", "Enchant {id}", &[("id", id)])),
                 DemandKey::Slot { slot, stat, number } => slot_text(&settings, slot, stat, *number),
                 DemandKey::Other => tr(&settings, "Altro incantamento", "Another enchant"),
             };
@@ -622,7 +623,7 @@ impl FormulaBook {
             }
         }
         if let Some(fact) = self.trained.get(&spell) {
-            let place = tr(settings, &format!("istruttore, da abilità {}", fact.skill), &format!("trainer, from skill {}", fact.skill));
+            let place = trf(settings, "istruttore, da abilità {skill}", "trainer, from skill {skill}", &[("skill", &fact.skill)]);
             gold.push(("trainer", fact.cost.unwrap_or(0), place));
         }
         let item = taught_by.or_else(|| items.first().copied());

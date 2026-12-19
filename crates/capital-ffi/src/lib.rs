@@ -23,6 +23,8 @@ use capital_sources::blizzard::Credentials;
 
 mod dto;
 pub use dto::*;
+// The engine's language, for the Windows app's own messages (Rust only).
+pub use capital_engine::i18n;
 
 uniffi::setup_scaffolding!();
 
@@ -104,6 +106,21 @@ pub fn format_gold_compact(copper: i64) -> String {
 #[uniffi::export]
 pub fn parse_money(text: String) -> Option<i64> {
     capital_core::money::parse_money(&text)
+}
+
+/// The system's language as the app reads it (the Mac app: the system's
+/// preferred languages), for the settings' `auto`: the engine cannot read
+/// it there. A language the engine does not speak is ignored.
+#[uniffi::export]
+pub fn set_system_language(code: String) {
+    capital_engine::i18n::set_system_language(&code);
+}
+
+/// The languages the engine speaks (`it`, `en`, then each catalogue's): the
+/// pickers offer these and `auto`.
+#[uniffi::export]
+pub fn engine_languages() -> Vec<String> {
+    capital_engine::i18n::languages().into_iter().map(String::from).collect()
 }
 
 #[uniffi::export]
@@ -223,7 +240,7 @@ impl AzerothEngine {
             refresh_interval_minutes: s.refresh_interval_minutes,
             history_days: s.history_days,
             notifications: s.notifications,
-            language: s.language.clone(),
+            language: s.language_choice().to_string(),
             terms_acknowledged: s.terms_acknowledged,
             sessions_per_day: s.sessions_per_day,
             risk_profile: s.risk_profile.clone(),
@@ -282,7 +299,8 @@ impl AzerothEngine {
         s.refresh_interval_minutes = settings.refresh_interval_minutes;
         s.history_days = settings.history_days;
         s.notifications = settings.notifications;
-        s.language = settings.language;
+        // `auto` follows the system's language.
+        s.set_language(&settings.language);
         s.terms_acknowledged = settings.terms_acknowledged;
         s.sessions_per_day = settings.sessions_per_day.min(3);
         s.tk_sales = settings.tk_sales;
@@ -1193,6 +1211,14 @@ mod tests {
         s.language = "en".into();
         e.save_settings(s.clone()).unwrap();
         assert_eq!(e.settings().unwrap().language, "en");
+        // `auto` is kept as the choice, the engine speaks the system's.
+        s.language = "auto".into();
+        e.save_settings(s.clone()).unwrap();
+        assert_eq!(e.settings().unwrap().language, "auto");
+        assert!(engine_languages().starts_with(&["it".to_string(), "en".to_string()]));
+        s.language = "xx".into();
+        assert!(matches!(e.save_settings(s.clone()), Err(CapitalError::Invalid { .. })));
+        s.language = "en".into();
         s.faction_deposit_bps = vec![1];
         assert!(matches!(e.save_settings(s), Err(CapitalError::Invalid { .. })));
         assert!(matches!(

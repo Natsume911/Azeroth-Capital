@@ -491,22 +491,16 @@ pub struct RoutePlan {
     pub way_commands: Vec<String>,
 }
 
-pub(crate) fn tr(settings: &Settings, it: &str, en: &str) -> String {
-    if settings.language == "en" { en.to_string() } else { it.to_string() }
-}
+// The pair of a message in the settings' language (crate::i18n).
+pub(crate) use crate::i18n::tr;
 
 /// The planner's exclusions in the user's language, one line per reason
 /// instead of one per recipe.
-/// `50s`, `1g 20s`, `35c`: as the game writes amounts.
+/// `50s`, `1g 20s`, `35c`: as the game writes amounts, with the letters
+/// Italian and English share (`crate::i18n::coins` writes another
+/// language's).
 pub(crate) fn coins(copper: i64) -> String {
-    let (g, s, c) = (copper / 10_000, (copper / 100) % 100, copper % 100);
-    match (g, s, c) {
-        (0, 0, c) => format!("{c}c"),
-        (0, s, 0) => format!("{s}s"),
-        (0, s, c) => format!("{s}s {c}c"),
-        (g, 0, _) => format!("{g}g"),
-        (g, s, _) => format!("{g}g {s}s"),
-    }
+    crate::i18n::coins("en", copper)
 }
 
 /// When a batch sells, in words: within the hour, within the day, a little

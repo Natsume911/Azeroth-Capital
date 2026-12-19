@@ -671,7 +671,9 @@ pub fn render(p: &AddonPayload) -> String {
     if let Some(b) = p.basis {
         let _ = writeln!(s, "\tbasis = {b},");
     }
-    if p.language == "it" || p.language == "en" {
+    // The app's language (with `auto`, the system's): the addon speaks it
+    // when it has its catalogue (Locale.lua), else its own choice.
+    if crate::i18n::is_language(&p.language) {
         let _ = writeln!(s, "\tlang = \"{}\",", p.language);
     }
     let _ = writeln!(s, "\tmarket = {},\n\tattribution = {},", lua_string(&p.market), lua_string(&p.attribution));

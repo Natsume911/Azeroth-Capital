@@ -1966,7 +1966,7 @@ fn run(cli: Cli) -> Result<(), String> {
             let folder = game_folder(&engine, game)?;
             s.wow_path = Some(folder.display().to_string());
             if let Some(l) = language {
-                s.language = l;
+                s.set_language(&l);
             }
             // Running the command is the user's acknowledgement of the data
             // sources' terms, shown here.

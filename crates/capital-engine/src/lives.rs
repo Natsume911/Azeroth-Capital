@@ -672,7 +672,7 @@ impl Engine {
     /// confirms or corrects it.
     pub fn away_auctions(&self, now: Timestamp) -> Result<Vec<AwayAuction>> {
         let settings = self.settings()?;
-        let it = settings.language != "en";
+        let it = settings.language == "it";
         let db = self.db();
         let rows = db.own_scans(None, now - AWAY_DAYS * DAY - OWN_WINDOW)?;
         let characters = db.characters()?;

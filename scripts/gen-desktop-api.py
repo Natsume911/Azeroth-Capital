@@ -54,6 +54,8 @@ HIDDEN = {
     "find_saved_variables",
     "install_addon",
     "addon_state",
+    # The process's own: the Mac app tells the engine its system's language.
+    "set_system_language",
 }
 
 PRIMITIVE_TS = {

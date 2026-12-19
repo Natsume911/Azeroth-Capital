@@ -10,6 +10,7 @@ use capital_core::Timestamp;
 use capital_sources::notify::{send, Channel, Message};
 
 use crate::analysis::{tr, Alert, AlertKind};
+use crate::i18n::trf;
 use crate::{Engine, EngineError, Result};
 
 const SENT_KEY: &str = "notify.sent";
@@ -70,12 +71,12 @@ impl Engine {
         let shown = &fresh[..fresh.len().min(MAX_PER_MESSAGE)];
         let mut body: String = shown.iter().map(|a| format!("• {} — {}", a.title, a.detail)).collect::<Vec<_>>().join("\n");
         if fresh.len() > shown.len() {
-            body.push_str(&tr(&settings, &format!("\n…e altri {}.", fresh.len() - shown.len()), &format!("\n…and {} more.", fresh.len() - shown.len())));
+            body.push_str(&trf(&settings, "\n…e altri {n}.", "\n…and {n} more.", &[("n", &(fresh.len() - shown.len()))]));
         }
         let title = if fresh.len() == 1 {
             fresh[0].title.clone()
         } else {
-            tr(&settings, &format!("{} avvisi da Azeroth Capital", fresh.len()), &format!("{} alerts from Azeroth Capital", fresh.len()))
+            trf(&settings, "{n} avvisi da Azeroth Capital", "{n} alerts from Azeroth Capital", &[("n", &fresh.len())])
         };
         let priority = if fresh.iter().any(|a| a.kind == AlertKind::Undercut || a.severity >= 3) { 4 } else { 3 };
         let msg = Message { title, body, priority };

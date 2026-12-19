@@ -237,16 +237,8 @@ impl Engine {
 /// 95 % interval, and whether the choice was kept for lack of evidence.
 pub fn pull_sentence(gate: Option<&PullGate>, settings: &crate::settings::Settings) -> String {
     let t = |it: &str, en: &str| crate::analysis::tr(settings, it, en);
-    let it = settings.language != "en";
     // Three decimals: an interval's end next to 1 must not read as 1.
-    let num = |v: f64| {
-        let s = format!("{v:.3}");
-        if it {
-            s.replace('.', ",")
-        } else {
-            s
-        }
-    };
+    let num = |v: f64| crate::i18n::decimal(&settings.language, &format!("{v:.3}"));
     let Some(gate) = gate.filter(|g| !g.groups.is_empty()) else {
         return t(
             "Previsioni a una settimana: ogni prezzo è riportato verso la mediana della sua settimana. Con due settimane di prezzi salvati l'app lo verifica ogni giorno contro “il prezzo resta com'è”, gruppo per gruppo di oggetti, e per un gruppo dove riportarlo fa chiaramente peggio tiene il prezzo com'è.",
@@ -274,22 +266,20 @@ pub fn pull_sentence(gate: Option<&PullGate>, settings: &crate::settings::Settin
             } else if g.ci.is_some() {
                 t(", scelta tenuta per mancanza di prove", ", kept for lack of evidence")
             } else {
-                t(
-                    &format!(", scelta tenuta per mancanza di prove ({} oggetti su {} giorni; la verifica ne vuole {PULL_MIN_ITEMS} su {PULL_MIN_DAYS})", g.items, g.days),
-                    &format!(", kept for lack of evidence ({} items over {} days; the check needs {PULL_MIN_ITEMS} over {PULL_MIN_DAYS})", g.items, g.days),
+                crate::i18n::trf(
+                    settings,
+                    ", scelta tenuta per mancanza di prove ({items} oggetti su {days} giorni; la verifica ne vuole {min_items} su {min_days})",
+                    ", kept for lack of evidence ({items} items over {days} days; the check needs {min_items} over {min_days})",
+                    &[("items", &g.items), ("days", &g.days), ("min_items", &PULL_MIN_ITEMS), ("min_days", &PULL_MIN_DAYS)],
                 )
             };
             format!("{name}: {verdict}{figures}{kept}")
         })
         .collect();
-    t(
-        &format!(
-            "Previsioni a una settimana, verificate ogni giorno sugli ultimi {PULL_DAYS} giorni contro “il prezzo resta com'è” (errore del richiamo verso la mediana diviso quello del prezzo che resta, con l'intervallo al 95 % ricampionando oggetti e giorni; la scelta cambia solo quando tutto l'intervallo è sopra 1 o sotto 1): {}.",
-            parts.join("; ")
-        ),
-        &format!(
-            "Forecasts a week ahead, checked every day on the last {PULL_DAYS} days against “the price stays” (error of the pull toward the median over that of the price staying, with its 95 % interval resampling items and days; the choice changes only when the whole interval is above 1 or below 1): {}.",
-            parts.join("; ")
-        ),
+    crate::i18n::trf(
+        settings,
+        "Previsioni a una settimana, verificate ogni giorno sugli ultimi {days} giorni contro “il prezzo resta com'è” (errore del richiamo verso la mediana diviso quello del prezzo che resta, con l'intervallo al 95 % ricampionando oggetti e giorni; la scelta cambia solo quando tutto l'intervallo è sopra 1 o sotto 1): {groups}.",
+        "Forecasts a week ahead, checked every day on the last {days} days against “the price stays” (error of the pull toward the median over that of the price staying, with its 95 % interval resampling items and days; the choice changes only when the whole interval is above 1 or below 1): {groups}.",
+        &[("days", &PULL_DAYS), ("groups", &parts.join("; "))],
     )
 }

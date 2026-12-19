@@ -231,7 +231,7 @@ pub(crate) fn cheapest(auction: Option<i64>, merchant: Option<i64>, trainer: Opt
 pub const PAYBACK_HORIZON: u32 = 30;
 
 fn tr(settings: &Settings, it: &str, en: &str) -> String {
-    if settings.language == "it" { it.to_string() } else { en.to_string() }
+    crate::i18n::tr(settings, it, en)
 }
 
 impl Engine {

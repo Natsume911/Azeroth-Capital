@@ -288,12 +288,19 @@ impl Desktop {
         guard.clone()
     }
 
+    /// The language spoken: the one chosen, or the system's for `auto`.
     fn lang(&self) -> String {
-        self.state.lock().unwrap().settings.as_ref().map(|s| s.language.clone()).unwrap_or_else(|| "en".into())
+        let chosen = self.state.lock().unwrap().settings.as_ref().map(|s| s.language.clone()).unwrap_or_else(|| "en".into());
+        if chosen == "auto" {
+            capital_ffi::i18n::system_language().to_string()
+        } else {
+            chosen
+        }
     }
 
+    /// A message in the app's language (the engine's catalogues).
     fn t(&self, it: &str, en: &str) -> String {
-        if self.lang() == "it" { it.to_string() } else { en.to_string() }
+        capital_ffi::i18n::text(&self.lang(), it, en)
     }
 
     fn status(&self, text: String) {
@@ -919,8 +926,9 @@ impl Desktop {
             return Err(ApiError::invalid(self.t("Indirizzo non valido.", "Invalid address.")));
         }
         self.engine().test_notification_channel(url)?;
+        let lang = self.lang();
         self.update(|s| {
-            s.status = if s.settings.as_ref().is_some_and(|x| x.language == "it") { "Messaggio di prova inviato.".into() } else { "Test message sent.".into() };
+            s.status = capital_ffi::i18n::text(&lang, "Messaggio di prova inviato.", "Test message sent.");
             s.error = None;
         });
         Ok(())

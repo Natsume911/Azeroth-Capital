@@ -55,8 +55,14 @@ pub struct Settings {
     /// terms cap retention at 30 days.
     pub history_days: u32,
     pub notifications: bool,
-    /// `it` or `en`.
+    /// The language spoken: `it`, `en` or a language with a catalogue
+    /// (`crate::i18n::languages`). With `language_auto`, the system's,
+    /// worked out again on every read (`Engine::settings`).
     pub language: String,
+    /// The language follows the system's (the pickers' `auto`). Settings
+    /// saved before it read as false: their language stays as chosen.
+    #[serde(default)]
+    pub language_auto: bool,
     /// Whether the user acknowledged the data-source terms (shown once).
     pub terms_acknowledged: bool,
     /// How many times a day the player comes back to the auction house (1,
@@ -129,6 +135,7 @@ impl Default for Settings {
             // A first launch takes the system's language (`Engine::settings`);
             // the welcome screen sets the one chosen.
             language: "en".into(),
+            language_auto: false,
             terms_acknowledged: false,
             sessions_per_day: 0,
             risk_profile: "auto".into(),
@@ -144,26 +151,26 @@ impl Default for Settings {
 }
 
 /// The language of a locale name as the systems write it (`it_IT.UTF-8`,
-/// `it-IT`, `it`, `en_US`, `C`): `it` for Italian, `en` for anything else.
+/// `it-IT`, `it`, `en_US`, `C`): the language when the engine speaks it
+/// (Italian, English, a catalogue's), else `en`.
 pub fn language_of_locale(name: &str) -> &'static str {
-    let lower = name.trim().to_ascii_lowercase();
-    let code = lower.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("");
-    if code == "it" {
-        "it"
-    } else {
-        "en"
-    }
+    crate::i18n::language_of_locale(name)
 }
 
-/// The system's language, for the settings of a first launch: `it` on an
-/// Italian system, else `en`. On Windows the user's interface language; on
-/// the other systems the first of `LC_ALL`, `LC_MESSAGES`, `LANG` and
+/// The system's language, for the settings of a first launch and for
+/// `auto`: the language when the engine speaks it, else `en`. The app's
+/// word first (`crate::i18n::set_system_language`: the Mac app reads the
+/// system's preferred languages); on Windows the user's interface language;
+/// on the other systems the first of `LC_ALL`, `LC_MESSAGES`, `LANG` and
 /// `LANGUAGE` that is set (a Mac app without them speaks English until the
 /// welcome screen, where the Mac app shows the system's own). Always `en`
 /// in this crate's tests, whose texts are English.
 pub fn system_language() -> &'static str {
     if cfg!(test) {
         return "en";
+    }
+    if let Some(l) = crate::i18n::system_language_set() {
+        return l;
     }
     #[cfg(windows)]
     {
@@ -174,9 +181,23 @@ pub fn system_language() -> &'static str {
         // SAFETY: the call takes no argument and only returns the user's
         // interface language (a LANGID).
         let id = unsafe { GetUserDefaultUILanguage() };
-        // The primary language is the low ten bits; LANG_ITALIAN is 0x10.
-        if id & 0x3ff == 0x10 {
-            return "it";
+        // The primary language is the low ten bits, the region the high six.
+        let code = match (id & 0x3ff, id >> 10) {
+            (0x10, _) => "it",
+            (0x07, _) => "de",
+            (0x0c, _) => "fr",
+            (0x0a, _) => "es",
+            (0x16, _) => "pt",
+            (0x19, _) => "ru",
+            (0x12, _) => "ko",
+            // Chinese: Taiwan, Hong Kong and Macao write it traditional.
+            (0x04, 0x01 | 0x03 | 0x05) => "zh-TW",
+            (0x04, _) => "zh-CN",
+            _ => "en",
+        };
+        let code = language_of_locale(code);
+        if code != "en" {
+            return code;
         }
     }
     for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
@@ -194,6 +215,21 @@ impl Settings {
     /// language (an Italian player does not land in English).
     pub fn first_launch() -> Settings {
         Settings { language: system_language().into(), ..Settings::default() }
+    }
+
+    /// The language as the pickers show it: `auto` or the language chosen.
+    pub fn language_choice(&self) -> &str {
+        if self.language_auto {
+            "auto"
+        } else {
+            &self.language
+        }
+    }
+
+    /// Chooses the language: `auto` follows the system's.
+    pub fn set_language(&mut self, choice: &str) {
+        self.language_auto = choice == "auto";
+        self.language = if self.language_auto { system_language().to_string() } else { choice.to_string() };
     }
 
     pub fn market(&self) -> MarketKey {
@@ -241,8 +277,8 @@ impl Settings {
         if self.sessions_per_day > 3 {
             return Err(EngineError::Invalid("sessions a day must be 1, 2 or 3 (or 0: not chosen)".into()));
         }
-        if !matches!(self.language.as_str(), "it" | "en") {
-            return Err(EngineError::Invalid("language must be `it` or `en`".into()));
+        if !crate::i18n::is_language(&self.language) {
+            return Err(EngineError::Invalid(format!("language must be one of {} (or auto)", crate::i18n::languages().join(", "))));
         }
         if !RISK_PROFILES.contains(&self.risk_profile.as_str()) {
             return Err(EngineError::Invalid("the risk profile must be auto, prudent, balanced or bold".into()));
@@ -279,10 +315,15 @@ impl Settings {
 
 impl Engine {
     pub fn settings(&self) -> Result<Settings> {
-        match self.db().setting(KEY)? {
-            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_else(|_| Settings::first_launch())),
-            None => Ok(Settings::first_launch()),
+        let mut s = match self.db().setting(KEY)? {
+            Some(json) => serde_json::from_str(&json).unwrap_or_else(|_| Settings::first_launch()),
+            None => Settings::first_launch(),
+        };
+        // `auto`: the system's language now (it may have changed).
+        if s.language_auto {
+            s.language = system_language().to_string();
         }
+        Ok(s)
     }
 
     pub fn save_settings(&self, settings: &Settings) -> Result<()> {
@@ -307,7 +348,9 @@ mod tests {
 
     #[test]
     fn a_first_launch_speaks_the_systems_language() {
-        for (name, lang) in [("it_IT.UTF-8", "it"), ("it-IT", "it"), ("it", "it"), ("IT_ch", "it"), ("en_US.UTF-8", "en"), ("de_DE", "en"), ("C", "en"), ("C.UTF-8", "en"), ("", "en")] {
+        // German is English until the engine has a German catalogue.
+        let de = if crate::i18n::is_language("de") { "de" } else { "en" };
+        for (name, lang) in [("it_IT.UTF-8", "it"), ("it-IT", "it"), ("it", "it"), ("IT_ch", "it"), ("en_US.UTF-8", "en"), ("de_DE", de), ("C", "en"), ("C.UTF-8", "en"), ("", "en")] {
             assert_eq!(language_of_locale(name), lang, "{name}");
         }
         // Tests read English texts whatever the machine's locale.
@@ -339,5 +382,28 @@ mod tests {
         e.save_settings(&Settings { detail_mode: "advanced".into(), ..s.clone() }).unwrap();
         assert!(e.settings().unwrap().advanced());
         assert!(e.save_settings(&Settings { detail_mode: "expert".into(), ..s }).is_err());
+    }
+
+    #[test]
+    fn languages_old_and_new() {
+        // Settings saved before `auto` existed read as they were.
+        let mut old = serde_json::to_value(Settings { language: "it".into(), ..Settings::default() }).unwrap();
+        old.as_object_mut().unwrap().remove("language_auto");
+        let s: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!((s.language.as_str(), s.language_auto, s.language_choice()), ("it", false, "it"));
+        assert!(s.validate().is_ok());
+        assert!(Settings { language: "en".into(), ..Settings::default() }.validate().is_ok());
+        // `auto`: the system's language, kept as a choice.
+        let mut a = s.clone();
+        a.set_language("auto");
+        assert_eq!((a.language.as_str(), a.language_auto, a.language_choice()), ("en", true, "auto"));
+        assert!(a.validate().is_ok());
+        a.set_language("it");
+        assert_eq!((a.language.as_str(), a.language_auto, a.language_choice()), ("it", false, "it"));
+        // A language the engine does not speak (no catalogue), the
+        // pseudo-locale and `auto` stored as a language are refused.
+        for bad in ["tlh", "xx", "auto", ""] {
+            assert!(Settings { language: bad.into(), ..Settings::default() }.validate().is_err(), "{bad}");
+        }
     }
 }

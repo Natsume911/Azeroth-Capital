@@ -103,6 +103,7 @@ pub fn free_call(method: &str, args: &Value) -> Option<Result<Value, ApiError>> 
         "format_money" => (|| -> Result<Value, ApiError> { let copper: i64 = arg(args, "copper")?; ok(format_money(copper)) })(),
         "format_gold_compact" => (|| -> Result<Value, ApiError> { let copper: i64 = arg(args, "copper")?; ok(format_gold_compact(copper)) })(),
         "parse_money" => (|| -> Result<Value, ApiError> { let text: String = arg(args, "text")?; ok(parse_money(text)) })(),
+        "engine_languages" => (|| -> Result<Value, ApiError> { ok(engine_languages()) })(),
         "engine_version" => (|| -> Result<Value, ApiError> { ok(engine_version()) })(),
         "battlenet_redirect_uri" => (|| -> Result<Value, ApiError> { ok(battlenet_redirect_uri()) })(),
         "notification_channel_valid" => (|| -> Result<Value, ApiError> { let url: String = arg(args, "url")?; ok(notification_channel_valid(url)) })(),

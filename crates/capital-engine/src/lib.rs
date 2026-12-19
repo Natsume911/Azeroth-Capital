@@ -35,6 +35,7 @@ pub mod exports;
 pub mod fit;
 pub mod goal;
 pub mod hotfix;
+pub mod i18n;
 mod import;
 pub mod leveling;
 pub mod liquidity;

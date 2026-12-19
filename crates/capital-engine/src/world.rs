@@ -48,6 +48,7 @@ use capital_sources::eglink::{self, CreatureDetailsFile, CreaturesFile, LootFile
 use capital_store::{FetchLog, Store, WorldFile};
 
 use crate::analysis::{book_for, coins, tr};
+use crate::i18n::trf;
 use crate::{Engine, Result, Settings};
 
 /// The fetch log's names of the download.
@@ -1098,19 +1099,20 @@ fn unit_words(settings: &Settings, kind: &str) -> (String, String) {
 
 fn spot_words(settings: &Settings, s: &FarmSpot) -> String {
     let (each, many) = unit_words(settings, &s.kind);
-    let mut w = tr(settings, &format!("circa {} {each} (su {} {many})", coins(s.per_kill), s.windows), &format!("about {} {each} (from {} {many})", coins(s.per_kill), s.windows));
+    let mut w = trf(settings, "circa {gold} {each} (su {n} {many})", "about {gold} {each} (from {n} {many})", &[("gold", &coins(s.per_kill)), ("each", &each), ("n", &s.windows), ("many", &many)]);
     if let (Some(k), Some(after)) = (s.cap_kills, s.after_cap) {
-        w += &tr(
+        w += &trf(
             settings,
-            &format!("; la casa d'aste assorbe il bottino di circa {k} {many} al giorno, oltre vale {} {each}", coins(after)),
-            &format!("; the auction house takes the loot of about {k} {many} a day, beyond that {} {each}", coins(after)),
+            "; la casa d'aste assorbe il bottino di circa {k} {many} al giorno, oltre vale {gold} {each}",
+            "; the auction house takes the loot of about {k} {many} a day, beyond that {gold} {each}",
+            &[("k", &k), ("many", &many), ("gold", &coins(after)), ("each", &each)],
         );
     }
     if s.rough {
         w += &tr(settings, "; stima grezza: conta molto su oggetti visti poche volte", "; rough: much of it from items seen only a few times");
     }
     if s.unpriced > 0 {
-        w += &tr(settings, &format!("; {} oggetti senza prezzo non contati", s.unpriced), &format!("; {} items without a price not counted", s.unpriced));
+        w += &trf(settings, "; {n} oggetti senza prezzo non contati", "; {n} items without a price not counted", &[("n", &s.unpriced)]);
     }
     w
 }
@@ -1350,10 +1352,11 @@ impl Engine {
                 let (_, many) = unit_words(&settings, &f.kind);
                 let pace = (p + 0.5).floor() as i64;
                 let gold = coins(f.per_hour.unwrap_or(0));
+                let values: [(&str, &dyn std::fmt::Display); 4] = [("pace", &pace), ("many", &many), ("k", &k), ("gold", &gold)];
                 f.pace_words = if k == 1 {
-                    tr(&settings, &format!("il tuo ritmo: {pace} {many} l'ora, su 1 sessione: circa {gold} l'ora"), &format!("your pace: {pace} {many} an hour, from 1 session: about {gold} an hour"))
+                    trf(&settings, "il tuo ritmo: {pace} {many} l'ora, su 1 sessione: circa {gold} l'ora", "your pace: {pace} {many} an hour, from 1 session: about {gold} an hour", &values)
                 } else {
-                    tr(&settings, &format!("il tuo ritmo: {pace} {many} l'ora, su {k} sessioni: circa {gold} l'ora"), &format!("your pace: {pace} {many} an hour, from {k} sessions: about {gold} an hour"))
+                    trf(&settings, "il tuo ritmo: {pace} {many} l'ora, su {k} sessioni: circa {gold} l'ora", "your pace: {pace} {many} an hour, from {k} sessions: about {gold} an hour", &values)
                 };
             }
             spots.push(f);
@@ -1374,10 +1377,11 @@ impl Engine {
                 "The world catalogue has not been downloaded yet: it comes with the next price refresh (it needs the connection).",
             ));
         } else if spots.is_empty() {
-            out.empty_note = Some(tr(
+            out.empty_note = Some(trf(
                 &settings,
-                &format!("Nessuna fonte del catalogo per il livello {level} con abbastanza bottini registrati: il catalogo cresce ogni giorno."),
-                &format!("No source of the catalogue for level {level} with enough loot recorded: the catalogue grows every day."),
+                "Nessuna fonte del catalogo per il livello {level} con abbastanza bottini registrati: il catalogo cresce ogni giorno.",
+                "No source of the catalogue for level {level} with enough loot recorded: the catalogue grows every day.",
+                &[("level", &level)],
             ));
         }
         out.spots = spots;
@@ -1545,10 +1549,11 @@ impl Engine {
         if compared >= session::MIN_EVIDENCE_SESSIONS {
             if let Some(r) = session::realised_ratio((real_all + 0.5).floor() as i64, expected_all) {
                 let pct = ratio_text(r);
-                out.evidence = Some(tr(
+                out.evidence = Some(trf(
                     settings,
-                    &format!("Nelle tue {compared} sessioni il bottino ha reso il {pct} di quanto il catalogo si aspettava dalle stesse uccisioni e raccolte, agli stessi prezzi."),
-                    &format!("In your {compared} sessions the loot made {pct} of what the catalogue expected of the same kills and gatherings, at the same prices."),
+                    "Nelle tue {compared} sessioni il bottino ha reso il {pct} di quanto il catalogo si aspettava dalle stesse uccisioni e raccolte, agli stessi prezzi.",
+                    "In your {compared} sessions the loot made {pct} of what the catalogue expected of the same kills and gatherings, at the same prices.",
+                    &[("compared", &compared), ("pct", &pct)],
                 ));
             }
         }
@@ -1558,7 +1563,7 @@ impl Engine {
                 if let Some(ratio) = session::realised_ratio((r + 0.5).floor() as i64, *e) {
                     spot.ratio = Some(ratio);
                     if spot.per_hour.is_some() {
-                        spot.pace_words += &tr(settings, &format!("; bottino reale {} dell'atteso", ratio_text(ratio)), &format!("; loot {} of the expected", ratio_text(ratio)));
+                        spot.pace_words += &trf(settings, "; bottino reale {ratio} dell'atteso", "; loot {ratio} of the expected", &[("ratio", &ratio_text(ratio))]);
                     }
                 }
             }

@@ -598,7 +598,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                 if !fee_known {
                     fees_unknown += 1;
                 }
-                if let Some(note) = g.rank_notes.get(&r.rank.key).and_then(|n| n.get(if settings.language == "en" { "en" } else { "it" })) {
+                if let Some(note) = g.rank_notes.get(&r.rank.key).and_then(|n| n.get(if settings.language == "it" { "it" } else { "en" })) {
                     lines.push(note.clone());
                 }
                 let basis = how.map(|h| h.basis.clone()).filter(|b| !b.is_empty()).unwrap_or_else(|| g.requirements_basis.clone());

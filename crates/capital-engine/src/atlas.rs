@@ -247,7 +247,7 @@ impl Engine {
             }
         }
         let token = self.app_token(region, creds, now)?;
-        let locale = if lang == "it" { "it_IT" } else { "en_US" };
+        let locale = crate::i18n::locale(&lang);
         let guide = Blizzard::new(self.http.as_ref(), region).journal(&token, locale)?;
         let db = self.db();
         // An empty answer keeps what was there; it is asked again next time.

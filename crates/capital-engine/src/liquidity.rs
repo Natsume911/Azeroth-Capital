@@ -29,6 +29,7 @@ use capital_core::money::Copper;
 use capital_core::pricing::PriceBook;
 use capital_core::{ItemId, Timestamp, DAY};
 
+use crate::i18n::{group, trf};
 use crate::{Engine, Result};
 
 /// Hourly prices looked at: the full-resolution window of the store.
@@ -175,19 +176,6 @@ pub struct SellAdvice {
     pub sale_hours: bool,
     #[serde(default)]
     pub odds_text: String,
-}
-
-/// A count with its thousands grouped as each language writes them.
-fn group(n: u64, it: bool) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(if it { '.' } else { ',' });
-        }
-        out.push(ch);
-    }
-    out
 }
 
 /// Own auctions with an outcome before the chance of selling is corrected
@@ -391,10 +379,11 @@ impl Engine {
             (None, Prior::Rule) => "first",
         };
         let mut odds_text = match (from_lives, prior_of) {
-            (Some(n), _) => crate::analysis::tr(
+            (Some(n), _) => trf(
                 &settings,
-                &format!("probabilità: da {} aste di questa casa seguite ora per ora (un'annullata conta come sparita)", group(n, true)),
-                &format!("chance: from {} auctions of this house followed hour by hour (a cancelled one counts as gone)", group(n, false)),
+                "probabilità: da {n} aste di questa casa seguite ora per ora (un'annullata conta come sparita)",
+                "chance: from {n} auctions of this house followed hour by hour (a cancelled one counts as gone)",
+                &[("n", &group(&settings.language, n))],
             ),
             (None, Prior::Sales(..)) => crate::analysis::tr(&settings, "probabilità: dalle vendite orarie di questa casa", "chance: from this house's hourly sales"),
             (None, Prior::Base(_)) => crate::analysis::tr(&settings, "probabilità: la media di questa casa per durata", "chance: this house's average by length"),
@@ -729,72 +718,63 @@ impl Engine {
 /// from the hourly sales against the rule and the base rate.
 pub(crate) fn odds_sentence(odds: Option<&SalesOdds>, settings: &crate::Settings) -> String {
     use capital_core::liquidity::sales::{CALIBRATION_DAYS, GAP_MAX, GATE_MIN_CASES, GATE_MIN_DAYS, WARM_DAYS};
-    let it = settings.language != "en";
-    let brier = |v: f64| {
-        let s = format!("{v:.3}");
-        if it {
-            s.replace('.', ",")
-        } else {
-            s
-        }
-    };
+    let lang = settings.language.as_str();
+    let brier = |v: f64| crate::i18n::decimal(lang, &format!("{v:.3}"));
     let points = |g: Option<f64>| g.map_or_else(|| "—".to_string(), |g| format!("{:.0}", g * 100.0));
     let limit = format!("{:.0}", GAP_MAX * 100.0);
-    let tr = |a: String, b: String| if it { a } else { b };
     let Some(o) = odds.filter(|o| o.measured) else {
         let days = WARM_DAYS + CALIBRATION_DAYS + 1;
-        return tr(
-            format!("Probabilità di vendita: dal prezzo minimo ora per ora; quella dalle vendite orarie si prova ogni giorno quando la casa ha {days} giorni di prezzi e vendite ora per ora."),
-            format!("Chance of selling: from the hourly lowest price; the one from the hourly sales is tested every day once the house has {days} days of prices and sales hour by hour."),
+        return trf(
+            settings,
+            "Probabilità di vendita: dal prezzo minimo ora per ora; quella dalle vendite orarie si prova ogni giorno quando la casa ha {days} giorni di prezzi e vendite ora per ora.",
+            "Chance of selling: from the hourly lowest price; the one from the hourly sales is tested every day once the house has {days} days of prices and sales hour by hour.",
+            &[("days", &days)],
         );
     };
     if !o.enough {
-        return tr(
-            format!(
-                "Probabilità di vendita: dal prezzo minimo ora per ora; per provare quella dalle vendite orarie servono {} inserzioni su {GATE_MIN_DAYS} giorni tenuti da parte (finora {} su {}).",
-                group(GATE_MIN_CASES as u64, true),
-                group(o.cases as u64, true),
-                o.days_scored
-            ),
-            format!(
-                "Chance of selling: from the hourly lowest price; testing the one from the hourly sales takes {} listings over {GATE_MIN_DAYS} held-out days ({} over {} so far).",
-                group(GATE_MIN_CASES as u64, false),
-                group(o.cases as u64, false),
-                o.days_scored
-            ),
+        return trf(
+            settings,
+            "Probabilità di vendita: dal prezzo minimo ora per ora; per provare quella dalle vendite orarie servono {needed} inserzioni su {days} giorni tenuti da parte (finora {cases} su {scored}).",
+            "Chance of selling: from the hourly lowest price; testing the one from the hourly sales takes {needed} listings over {days} held-out days ({cases} over {scored} so far).",
+            &[("needed", &group(lang, GATE_MIN_CASES as u64)), ("days", &GATE_MIN_DAYS), ("cases", &group(lang, o.cases as u64)), ("scored", &o.days_scored)],
         );
     }
-    let (s, r, b, n, g) = (brier(o.sales.brier), brier(o.rule.brier), brier(o.base.brier), group(o.cases as u64, it), points(o.sales.gap));
+    let (s, r, b, n, g) = (brier(o.sales.brier), brier(o.rule.brier), brier(o.base.brier), group(lang, o.cases as u64), points(o.sales.gap));
+    let values: [(&str, &dyn std::fmt::Display); 6] = [("s", &s), ("r", &r), ("b", &b), ("n", &n), ("g", &g), ("limit", &limit)];
     // Why the chance from the hourly sales is not used: the first test it
     // failed.
     let why = |against_base: bool| {
         if against_base && o.sales.brier >= o.base.brier {
-            tr(format!("non fa meglio della media (Brier {s} contro {b} su {n} inserzioni)"), format!("does not beat the average (Brier {s} against {b} on {n} listings)"))
+            trf(settings, "non fa meglio della media (Brier {s} contro {b} su {n} inserzioni)", "does not beat the average (Brier {s} against {b} on {n} listings)", &values)
         } else if !against_base && o.sales.brier >= o.rule.brier {
-            tr(format!("non fa meglio (Brier {s} contro {r} su {n} inserzioni)"), format!("does not beat it (Brier {s} against {r} on {n} listings)"))
+            trf(settings, "non fa meglio (Brier {s} contro {r} su {n} inserzioni)", "does not beat it (Brier {s} against {r} on {n} listings)", &values)
         } else {
-            tr(
-                format!("si scosta fino a {g} punti dalla quota che si è venduta, su {n} inserzioni (il limite è {limit})"),
-                format!("strays up to {g} points from the share that sold out, on {n} listings (the limit is {limit})"),
+            trf(
+                settings,
+                "si scosta fino a {g} punti dalla quota che si è venduta, su {n} inserzioni (il limite è {limit})",
+                "strays up to {g} points from the share that sold out, on {n} listings (the limit is {limit})",
+                &values,
             )
         }
     };
     match o.in_use {
-        OddsInUse::Sales => tr(
-            format!(
-                "Probabilità di vendita: dalle vendite orarie di questa casa, perché sui giorni tenuti da parte fa meglio della ricostruzione dal prezzo minimo e della media della casa (Brier {s} contro {r} e {b} su {n} inserzioni) e le sue probabilità si scostano al più di {g} punti dalla quota che si è venduta (il limite è {limit})."
-            ),
-            format!(
-                "Chance of selling: from this house's hourly sales, since on held-out days it beats the reconstruction from the lowest price and the house's average (Brier {s} against {r} and {b} on {n} listings) and its chances stray at most {g} points from the share that sold out (the limit is {limit})."
-            ),
+        OddsInUse::Sales => trf(
+            settings,
+            "Probabilità di vendita: dalle vendite orarie di questa casa, perché sui giorni tenuti da parte fa meglio della ricostruzione dal prezzo minimo e della media della casa (Brier {s} contro {r} e {b} su {n} inserzioni) e le sue probabilità si scostano al più di {g} punti dalla quota che si è venduta (il limite è {limit}).",
+            "Chance of selling: from this house's hourly sales, since on held-out days it beats the reconstruction from the lowest price and the house's average (Brier {s} against {r} and {b} on {n} listings) and its chances stray at most {g} points from the share that sold out (the limit is {limit}).",
+            &values,
         ),
-        OddsInUse::Rule => tr(
-            format!("Probabilità di vendita: dal prezzo minimo ora per ora, perché sui giorni tenuti da parte quella dalle vendite orarie {}.", why(false)),
-            format!("Chance of selling: from the hourly lowest price, since on held-out days the one from the hourly sales {}.", why(false)),
+        OddsInUse::Rule => trf(
+            settings,
+            "Probabilità di vendita: dal prezzo minimo ora per ora, perché sui giorni tenuti da parte quella dalle vendite orarie {why}.",
+            "Chance of selling: from the hourly lowest price, since on held-out days the one from the hourly sales {why}.",
+            &[("why", &why(false))],
         ),
-        OddsInUse::Base => tr(
-            format!("Probabilità di vendita: la media di questa casa per durata, perché sui giorni tenuti da parte la ricostruzione dal prezzo minimo fa peggio (Brier {r} contro {b}) e quella dalle vendite orarie {}.", why(true)),
-            format!("Chance of selling: this house's average by length, since on held-out days the reconstruction from the lowest price does worse (Brier {r} against {b}) and the one from the hourly sales {}.", why(true)),
+        OddsInUse::Base => trf(
+            settings,
+            "Probabilità di vendita: la media di questa casa per durata, perché sui giorni tenuti da parte la ricostruzione dal prezzo minimo fa peggio (Brier {r} contro {b}) e quella dalle vendite orarie {why}.",
+            "Chance of selling: this house's average by length, since on held-out days the reconstruction from the lowest price does worse (Brier {r} against {b}) and the one from the hourly sales {why}.",
+            &[("r", &r), ("b", &b), ("why", &why(true))],
         ),
     }
 }

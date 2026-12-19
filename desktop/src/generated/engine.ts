@@ -2891,6 +2891,7 @@ export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
   formatGoldCompact: (copper: number) => call<string>("format_gold_compact", { copper: copper }),
   parseMoney: (text: string) => call<number | null>("parse_money", { text: text }),
+  engineLanguages: () => call<string[]>("engine_languages", {}),
   engineVersion: () => call<string>("engine_version", {}),
   battlenetRedirectUri: () => call<string>("battlenet_redirect_uri", {}),
   notificationChannelValid: (url: string) => call<boolean>("notification_channel_valid", { url: url }),
