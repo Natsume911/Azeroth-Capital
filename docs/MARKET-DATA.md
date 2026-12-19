@@ -31,7 +31,13 @@ private Discord channel when the secret `DISCORD_WEBHOOK_ALERTS` is set
   engine's (`crates/capital-sources/src/houses.rs`). Four houses are read at
   a time; a run downloads several hundred megabytes (the largest European
   house is about 30 MB) and keeps only the aggregates and a compact copy of
-  each house's listings.
+  each house's listings. **A ruleset that opens** (Hardcore, on 4 February
+  2027): each run also asks the houses no ruleset of the map names (112, 115
+  and 118, empty since launch) and compares the rulesets served with the
+  map; a reserved house that lists auctions, or a ruleset the map does not
+  know, is a `NOTICE` line of the report and a warning on the workflow's
+  run, so its houses are mapped the day it starts. Nothing is collected for
+  it until then.
 - **Item names:** the API's item catalogue (`static-forever-{region}`, or
   `static-classic1x-{region}` for the ids Forever's own catalogue does not
   know), in English and Italian. An item neither knows keeps a `null` name

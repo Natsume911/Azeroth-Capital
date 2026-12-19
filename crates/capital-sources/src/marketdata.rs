@@ -226,6 +226,16 @@ pub fn faction(house: House) -> &'static str {
     }
 }
 
+/// Auction houses no ruleset of the map names: empty since launch, kept for
+/// a ruleset still to come (Hardcore opens on 4 February 2027). Asked each
+/// hour; the report says when one lists auctions.
+pub const RESERVED_HOUSES: [u32; 3] = [112, 115, 118];
+
+/// The report's lines that call for a change of the house map (`houses.rs`)
+/// start with this: a ruleset served that the map does not know, a reserved
+/// house that lists auctions. The workflow raises them as warnings.
+pub const NOTICE: &str = "NOTICE";
+
 /// Reads every house and writes the files. Fails only when no token can be
 /// had; a region or house that fails is reported and keeps its last data.
 pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, opts: &CollectOptions, clock: &dyn Clock) -> Result<Output> {
@@ -256,6 +266,20 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
                 served.push(region);
                 let known: Vec<_> = houses.rulesets.iter().filter(|rs| ids.contains(&rs.blizzard_ruleset_id)).collect();
                 report.push(format!("{region}: rulesets {}", known.iter().map(|rs| rs.ruleset.as_str()).collect::<Vec<_>>().join(", ")));
+                // A ruleset or a house that opened since the map was written.
+                let unknown: Vec<String> = ids.iter().filter(|id| !houses.rulesets.iter().any(|rs| rs.blizzard_ruleset_id == **id)).map(u32::to_string).collect();
+                if !unknown.is_empty() {
+                    report.push(format!("{NOTICE} {region}: ruleset {} served but not in the house map: a new ruleset (Hardcore?) to map", unknown.join(", ")));
+                }
+                if let Some(rs) = known.first() {
+                    for hid in RESERVED_HOUSES {
+                        if let Ok(Some(n)) = retry(opts, clock, || auctions_listed(&b, &token, rs.blizzard_ruleset_id, hid)) {
+                            if n > 0 {
+                                report.push(format!("{NOTICE} {region}: reserved house {hid} lists {n} auctions: a new ruleset (Hardcore?) to map"));
+                            }
+                        }
+                    }
+                }
                 for rs in known {
                     for house in House::ALL {
                         tasks.push((region, rs, house, house_key(region, &rs.ruleset, house)));
@@ -428,6 +452,22 @@ fn rulesets_served(b: &Blizzard, token: &AccessToken) -> Result<Option<Vec<u32>>
     }
     let idx: Index = serde_json::from_slice(&resp.body).map_err(|e| crate::blizzard::schema(format!("ruleset index: {e}")))?;
     Ok(Some(idx.rulesets.into_iter().map(|e| e.id).collect()))
+}
+
+/// How many auctions (not commodities) house `house` lists; `None` when the
+/// API does not serve it.
+fn auctions_listed(b: &Blizzard, token: &AccessToken, ruleset_id: u32, house: u32) -> Result<Option<usize>> {
+    let resp = b.get(token, &format!("/data/wow/ruleset/{ruleset_id}/auctions/{house}"), &b.dynamic_namespace(), &[], None)?;
+    if resp.status != 200 {
+        return Ok(None);
+    }
+    #[derive(Deserialize)]
+    struct Doc {
+        #[serde(default)]
+        auctions: Vec<serde::de::IgnoredAny>,
+    }
+    let doc: Doc = serde_json::from_slice(&resp.body).map_err(|e| crate::blizzard::schema(format!("house {house}: {e}")))?;
+    Ok(Some(doc.auctions.len()))
 }
 
 /// What reading one house gave.

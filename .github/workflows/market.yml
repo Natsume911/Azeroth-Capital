@@ -94,10 +94,14 @@ jobs:
       - if: steps.ready.outputs.ok == 'true'
         name: Collect
         run: |
+          set -o pipefail
           BLIZZARD_CLIENT_ID=$(printf '%s' "$MARKET_ID" | tr -d '[:space:]')
           BLIZZARD_CLIENT_SECRET=$(printf '%s' "$MARKET_SECRET" | tr -d '[:space:]')
           export BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET
-          ./target/release/capital market-data collect --out out --previous previous --time-budget 2400
+          ./target/release/capital market-data collect --out out --previous previous --time-budget 2400 | tee collect.log
+          # A ruleset or a reserved house that opened (Hardcore): a warning
+          # on the run, to map its houses (crates/capital-sources/src/houses.rs).
+          grep '^NOTICE ' collect.log | while IFS= read -r line; do echo "::warning::${line#NOTICE }"; done || true
       - if: steps.ready.outputs.ok == 'true'
         name: Publish the files
         run: |

@@ -242,6 +242,28 @@ fn a_region_is_read_for_the_rulesets_it_serves() {
 }
 
 #[test]
+fn a_ruleset_or_a_reserved_house_that_opens_is_said_in_the_report() {
+    let t9 = parse_http_date(AT_9).unwrap();
+    // Today: the four rulesets, the reserved houses empty or not served.
+    let quiet = mock("first", AT_9);
+    quiet.route(&format!("{EU}/data/wow/ruleset/1/auctions/112"), 200, r#"{"auctions":[]}"#);
+    quiet.route(&format!("{EU}/data/wow/ruleset/1/auctions/115"), 404, "{}");
+    let out = collect(&quiet, &creds(), Previous::default(), &opts(), &at(t9 + 600)).unwrap();
+    assert!(!out.report.iter().any(|l| l.starts_with(NOTICE)), "{:?}", out.report);
+    // A ruleset more, and a reserved house with auctions.
+    let opened = mock("first", AT_9);
+    opened.route(&format!("{EU}/data/wow/ruleset/index"), 200, r#"{"rulesets":[{"id":1},{"id":2},{"id":3},{"id":15},{"id":21}]}"#);
+    opened.route(&format!("{EU}/data/wow/ruleset/1/auctions/118"), 200, auctions(&[(1, 4500, 30_000, 1, "VERY_LONG"), (2, 4500, 31_000, 1, "LONG")]));
+    let out = collect(&opened, &creds(), Previous::default(), &opts(), &at(t9 + 600)).unwrap();
+    let notices: Vec<&String> = out.report.iter().filter(|l| l.starts_with(NOTICE)).collect();
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert!(notices.iter().any(|l| l.as_str() == "NOTICE eu: ruleset 21 served but not in the house map: a new ruleset (Hardcore?) to map"));
+    assert!(notices.iter().any(|l| l.as_str() == "NOTICE eu: reserved house 118 lists 2 auctions: a new ruleset (Hardcore?) to map"));
+    // The houses mapped are read as before.
+    assert_eq!(out.current.houses.len(), 11);
+}
+
+#[test]
 fn a_failed_token_fails_the_run() {
     let m = MockClient::new();
     m.route("https://oauth.battle.net/token", 401, "{}");
