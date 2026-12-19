@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-08",
+  "updated": "2026-12-19",
   "events": [
     {
       "id": "raids-2026-12",
@@ -66,6 +66,22 @@
       "detail": {
         "it": "A Forgiardente e Orgrimmar, dal 15 dicembre (ore 6 del server) al 2 gennaio. Coincide con le settimane 2–4 dei raid: di solito in questi giorni si gioca meno. Che cosa muova sul mercato di Forever non è ancora noto.",
         "en": "In Ironforge and Orgrimmar, from 15 December (06:00 server time) to 2 January. It overlaps raid weeks 2–4: play time usually dips over these days. What it moves on Forever's market is not known yet."
+      },
+      "watch": []
+    },
+    {
+      "id": "holiday-2027-02-04",
+      "kind": "holiday",
+      "at": "2027-02-04T23:00:00Z",
+      "announced": true,
+      "source": "Blizzard: WoW: Forever Hardcore Ruleset, Midnight Season 2, Eclipse Update, and More in WoW Weekly (https://news.blizzard.com/en-us/article/24319213)",
+      "title": {
+        "it": "Evento del gioco",
+        "en": "In-game event"
+      },
+      "detail": {
+        "it": "Annunciato da Blizzard il 18 dicembre 2026: «In this week's WoW Weekly, the WoW: Forever Hardcore Ruleset goes live February 4!» L'ora non è detta: si prendono le 15:00 del Pacifico, l'ora abituale dei lanci di Blizzard.",
+        "en": "Announced by Blizzard on 18 December 2026: “In this week's WoW Weekly, the WoW: Forever Hardcore Ruleset goes live February 4!” No time was given: 15:00 Pacific, Blizzard's usual launch time, is assumed."
       },
       "watch": []
     }
