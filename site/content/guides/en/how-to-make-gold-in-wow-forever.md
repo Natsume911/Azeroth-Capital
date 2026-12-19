@@ -125,7 +125,7 @@ The first riding training, at level 40, costs about 100 gold, and the faster one
 
 This site makes Azeroth Capital, a free addon for WoW Forever and a free desktop app for Mac and Windows, with no account. It makes the checks in this guide where you play:
 
-- an item's tooltip starts with what to do with it (*Sell at 54c*, *Craft 5 · +60s*, *To a merchant: 3s*), from your own scan of the house or the app's prices;
+- an item's tooltip starts with what to do with it (*Sell 7 at 60c — 3s 98c*, *Craft 5 — +60s*, *Sell it to a merchant*), from your own scan of the house or the app's prices;
 - the profession window shows each recipe's profit after the cut;
 - the game's sell window gets a price one copper under the first real price, bait skipped, with a warning when a merchant pays more or you are under your cost;
 - merchants' windows mark goods that resell at auction for more, and the terminal lists auctions below what a merchant pays;

@@ -61,7 +61,7 @@ You will find it under **Settings → World of Warcraft**, with the time of the 
 The addon works inside the game's own windows: no window of its own opens by itself, and you press the game's own buttons.
 
 1. After the sync, type `/reload`. At login one chat line says the day's plan: *Azeroth Capital: today buy 6 materials, craft 5 Elixir, sell 4 products: about 38g.* Hover the round button on the minimap for the same steps and where each is done.
-2. Hover over an item: the tooltip's first line says what to do with it (*Buy up to 20 at ≤ 12s*, *Craft 5 · +60s*, *Sell at 54c*), then its price and sales a day. Hold **Shift** for the rest.
+2. Hover over an item: the tooltip's first line says what to do with it, with its one number on the right (*Buy up to 20, max 12s — +1s 18c*, *Craft 5 — +60s*, *Sell 7 at 60c — 3s 98c*), then at most one line of context. Hold **Shift** for the rest: what you paid, the price and sales a day, where to find it.
 3. Open the auction house.
    - **Buy**: over the game's window, a strip lists what to buy as chips (*Earthroot ×20 ≤ 15s*). Click one: the game searches it and its buy page already holds the quantity left, with your price ceiling under the game's price. **First try: a single small purchase**: lower the quantity to 1 and press the game's **Buy**, then confirm. A bought line leaves the strip.
    - **With Auctionator**: in its *Shopping* tab you will also find the lists **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**, with quantity and maximum price already set. Buy from wherever you like: the addon records every purchase.
@@ -69,7 +69,7 @@ The addon works inside the game's own windows: no window of its own opens by its
    - **Undercut**: on the game's **Auctions** tab your undercut auctions have a red label; cancel with the game's button.
 4. Open a profession: a bar over the window shows your skill on its way to 300 and the next step (click it to pick its recipe); the game's recipe list shows each recipe's profit, *craft 5* on the plan's recipes and *to level* on the path's next one. Pick a planned recipe: its count is already in the game's box; press **Create**.
 5. The mailbox's auction mail is collected and the bank's reagents taken out by themselves.
-6. Optional: `/ac` opens the **terminal** (*Today*, *Market*, *Production*, *Sell*); a click on the minimap button opens it on **Today**, with the next step at the top and its button. To do the next step with a key on the game's windows, bind *Next step* in the game's Options › Keybindings › AddOns.
+6. Optional: `/ac` opens the **terminal** (*Today*, *Market*, *Professions*, *Trade*, *Services*, *Commands*); a click on the minimap button opens it on **Today**, with the next step at the top and its button. To do the next step with a key on the game's windows, bind *Next step* in the game's Options › Keybindings › AddOns.
 
 ## 7. Optional: Battle.net account
 

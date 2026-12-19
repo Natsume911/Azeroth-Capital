@@ -35,6 +35,10 @@ house and bags.
   with the gold you made this session. It hides in combat and in dungeons.
 - **Two styles.** *Obsidian* (dark and gold, like the app) or *Classic*, with the game's own frames: one switch in
   Options, or `/ac theme`.
+- **The game's windows, clearer.** Every item tooltip reads the same way: one verdict with its one number
+  (*Sell 7 at 60c — 3s 98c*, *Craft 5 — +60s*), at most one line of context, the rest under Shift. The
+  profession window gets a slim bar to 300 with the next step, a click away. One colour code everywhere: green
+  earns, amber is a caution, red loses, gold is your plan.
 - **Fewer tabs.** Sell and Vendor flip are now one *Trade* tab; what to craft and buy sits with your professions.
 
 ## New in 0.15
@@ -89,13 +93,17 @@ for you.
   its market, your professions, the auction house (open it: the addon reads every price in a few seconds), and
   your first opportunity: the single best thing to do at your market's prices, what it earns, how sure, and a
   button that does its first step. No README, no command, no app needed; `/ac start` brings it back.
-- **Tooltips say what to do with an item**, in one line: *Craft 5 · +60s*, *Sell at 54c (sells within the
-  day)*, *Buy 60 · for 20 Elixir of … (also needs 20 Crystal Vial from a merchant and 60 Fire Oil)*,
-  *You have 57 · for …: still missing …*. For what you bought, a second line: *Paid 14s each · today they
-  net 13s*. What your own path to 300 still needs is never offered for sale: *Keep it: your Alchemy path
-  uses it (42)*, *Learn it: your Alchemy path uses it from 90*. Hold Shift for the details.
-- **The profession window shows each recipe's profit** on its row, marks the recipes of your plan and the
-  next one of your path to 300, and writes the plan's quantity in the game's own box: you press Create.
+- **Tooltips say what to do with an item**, in one line with its one number on the right: *Sell 7 at 60c —
+  3s 98c*, *Craft 5 — +60s*, *Disenchant it — ~94s*, *Buy 60, max 1s 10c — +6g*. At most one short line of
+  context under it (*Sells within the day · not below 40c*, *For 20 Elixir of Greater Firepower*), then
+  *Shift: details* for the rest: what you paid, the options side by side, the price and sales a day, where to
+  find it. What your own path to 300 still needs is never offered for sale: *Keep it for your Alchemy path*,
+  *Learn it for your Alchemy path*. One colour code in every window: green earns, amber is a caution, red
+  loses, gold is your plan's own step.
+- **The profession window shows each recipe's profit** on its row, marks the recipes of your plan (*craft 5*)
+  and the next one of your path to 300, and writes the plan's quantity in the game's own box: you press Create.
+  A slim bar over the window shows your skill on its way to 300 and the next step (*Next: 20 × Minor Healing
+  Potion, 62 to 75 · about 1s 24c a point*); a click picks its recipe.
 - **The auction house shows your shopping list** over its search, as small buttons: one click runs the
   game's own search and writes the quantity. It never offers half a recipe: the reagents of a craft are
   offered only together, only when the gold you have now pays for all of them and all are on sale within
@@ -122,15 +130,15 @@ for you.
 - **Selling: the right price is already written** in the game's sell window, with the advised length and
   one line on why (*fair price, nets 3g 20s*; *careful: under your cost*; a warning when the lowest
   listing is a bait).
-- **Your bags** mark, while the auction house is open, what to sell today; **your auctions** that were
+- **Your bags** mark in green, while the auction house is open, what to sell today; **your auctions** that were
   undercut get a red label with who undercut you (`/ac rivals`: who, how often, how fast).
 - **Errands**: the auction house's mail is collected as the mailbox opens (players' letters are left
   alone); the bank hands over the reagents the plan still needs.
 - **At login**, one chat line with today's plan.
 
 Every purchase, post, cancel and craft is **your click on the game's own button**: no sniping, no
-automation of protected actions. One window of its own, the terminal (Today with the next step, Market,
-Production, Sell), opens with a click on the minimap button.
+automation of protected actions. One window of its own, the terminal (Today, Market, Professions, Trade,
+Services, Commands), opens with a click on the minimap button.
 
 ## On its own, or with the free desktop app
 
@@ -174,7 +182,10 @@ hanno una scheda con la barra da 1 a 300, il tratto attuale, quanto costa un pun
 pulsante che apre la professione sulla ricetta giusta. Una piccola barra facoltativa tiene sullo schermo la mossa
 migliore e l'oro della sessione (si nasconde in combattimento e nelle istanze). Due stili: *Obsidian*, scuro e oro, o
 *Classico*, con le cornici del gioco (Opzioni o `/ac theme`). Meno schede: Vendi e Arbitraggio sono ora
-*Compravendita*.
+*Compravendita*. Le finestre del gioco più chiare: ogni tooltip dice una cosa sola con il suo numero (*Vendine 7
+a 60c — 3s 98c*, *Crea 5 — +60s*), al massimo una riga di contesto, il resto con Maiusc; sopra la finestra della
+professione una barra sottile fino a 300 con il prossimo passo, a un clic; un solo codice di colori: verde
+guadagna, ambra è un'attenzione, rosso perde, oro il tuo piano.
 
 **Novità della 0.15.** Al primo accesso una piccola scheda, «Per cominciare», mostra cosa ha trovato l'addon (personaggio, mercato, professioni), ti chiede di aprire una volta la casa d'aste e poi ti dà la prima opportunità ai prezzi di oggi, con il pulsante per il primo passo; se usi già l'addon non si apre da sola (`/ac inizia` la mostra). I vecchi pannelli facoltativi (Prossimo passo, Pannello asta, Pannello professione) sono ritirati: compri, vendi e crei nelle finestre del gioco, con le liste, i prezzi e le quantità dell'addon dentro.
 
@@ -227,11 +238,12 @@ prices*.
 profession window of a character whose name you do not mind showing, or hide names first (Options ›
 Interface › Names: untick your own name) and crop the chat:
 
-1. An item's tooltip with the addon's first line (a reagent of your plan: *Buy … · for …*).
-2. The profession window with the profit on each row and the plan's quantity written.
+1. An item's tooltip with the addon's verdict (a reagent of your plan: *Buy 60, max … — +…* and *For …*).
+2. The profession window with the path's bar to 300 on top, the profit on each row and the plan's quantity
+   written.
 3. The auction house with the shopping list over the search, one item's buy page open.
 4. The sell window with the price written and the line under it.
-5. Bags open at the auction house, with the gold corners.
+5. Bags open at the auction house, with the green corners.
 6. An item's tooltip with Shift held: *Where to find it*.
 
 Never upload art taken from the game's files other than these screenshots of the game's own interface.

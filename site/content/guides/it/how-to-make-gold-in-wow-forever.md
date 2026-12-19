@@ -125,7 +125,7 @@ Il primo addestramento di cavalcatura, al livello 40, costa circa 100 oro, e que
 
 Questo sito fa Azeroth Capital, un addon gratuito per WoW Forever e un'app gratuita per Mac e Windows, senza account. Fa i controlli di questa guida mentre giochi:
 
-- il tooltip di un oggetto comincia con che cosa farne (*Vendi a 54c*, *Crea 5 · +60s*, *Al mercante: 3s*), dalla tua scansione della casa o dai prezzi dell'app;
+- il tooltip di un oggetto comincia con che cosa farne (*Vendine 7 a 60c — 3s 98c*, *Crea 5 — +60s*, *Vendilo al mercante*), dalla tua scansione della casa o dai prezzi dell'app;
 - la finestra della professione mostra il guadagno di ogni ricetta dopo il taglio;
 - nella finestra di vendita del gioco il prezzo è scritto un rame sotto il primo prezzo vero, saltando le esche, con un avviso se un mercante paga di più o se sei sotto il tuo costo;
 - la finestra del mercante segna le merci che all'asta rendono di più, e il terminale elenca le aste sotto il prezzo del mercante;
