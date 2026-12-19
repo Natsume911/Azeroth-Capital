@@ -18,17 +18,31 @@ summary field. Update it with every release that changes what the player sees.
 No new interface to learn: it adds what to do, and why, to the game's tooltip, profession window, auction
 house and bags.
 
-## New: sell your enchants without staring at the chat
+## New in 0.14
+
+- **In your language.** The addon now speaks English, Deutsch, Français, Español and Italiano, as your game
+  client does, and the enchanting radar reads requests in all five at once (players mix them on the same realm).
+- **Invite a customer with one click.** Beside *Reply*, *Invite* asks the player who wants your enchant into your
+  group; when they join, a greeting is written in the group chat for you to send with Enter: the enchant, its
+  price, where you are and how the trade goes. Only on requests you can make, never by itself.
+- **Who undercuts you, and how fast.** Your undercut auctions name the seller, and `/ac rivals` lists who sold
+  under you in the last 30 days and how soon after your post they came (*under your post within 40 s*). It keeps
+  counting while you use another addon's cancel scan.
+- **Light on your game.** `/ac perf` shows what the addon costs: its memory and the time of its heaviest work.
+  At login and when the auction house opens, its own reading is spread over several frames.
+
+## Sell your enchants without staring at the chat
 
 Watching a tiny Trade chat for hours, hoping someone needs *+7 agility on boots*? Azeroth Capital watches it
 for you.
 
 - **Never miss a customer.** When someone asks in Trade, General, a whisper, /say or /yell for an enchant
-  *you* can make (English or Italian, links included), an alert pops up in the middle of your screen with a
+  *you* can make (English, German, French, Spanish or Italian, links included), an alert pops up in the middle of your screen with a
   sound: *Crusader: Name is looking for it · you have the mats*. Other enchanters' adverts are left out.
 - **One click to answer.** The request shows the enchant, whether you hold the materials, and the price: your
   own fee if you set one, otherwise the materials at today's prices plus a tip. *Reply* writes the whisper and
-  you press Enter. Nothing is ever sent by itself, no auto-invites.
+  you press Enter; *Invite* asks them into your group, and the greeting for the group is written when they
+  join. Nothing is sent and nobody is invited by itself.
 - **Safe trades.** At the trade window one line reminds you what they asked and which materials they put in,
   and warns you when the gold offered is below what your own materials are worth.
 - **Know which formulas pay.** Every service is logged with what you earned. The terminal's new *Services* tab
@@ -79,7 +93,7 @@ for you.
   one line on why (*fair price, nets 3g 20s*; *careful: under your cost*; a warning when the lowest
   listing is a bait).
 - **Your bags** mark, while the auction house is open, what to sell today; **your auctions** that were
-  undercut get a red label.
+  undercut get a red label with who undercut you (`/ac rivals`: who, how often, how fast).
 - **Errands**: the auction house's mail is collected as the mailbox opens (players' letters are left
   alone); the bank hands over the reagents the plan still needs.
 - **At login**, one chat line with today's plan.
@@ -118,11 +132,18 @@ filled in, to copy, and the Discord invite. Or join the
 
 ## In italiano
 
-**Novità: vendi i tuoi incantamenti senza fissare la chat.** Quando qualcuno chiede in Trade, in un sussurro, in
+**Novità della 0.14.** L'addon parla italiano, inglese, tedesco, francese e spagnolo, come il tuo client, e il
+radar degli incantamenti legge le richieste in tutte e cinque le lingue. Accanto a *Rispondi* c'è *Invita*: un clic
+invita nel gruppo chi cerca il tuo incantamento e, quando entra, il saluto per il gruppo (incantamento, prezzo,
+dove sei) è già scritto: lo mandi tu con Invio. `/ac rivals` ti dice chi vende sotto le tue aste e quanto in
+fretta arriva dopo che le hai messe; `/ac perf` quanto costa l'addon al gioco.
+
+**Vendi i tuoi incantamenti senza fissare la chat.** Quando qualcuno chiede in Trade, in un sussurro, in
 /say o /yell un incantamento che *tu* sai fare, compare un avviso al centro dello schermo con un suono:
 *Crociato: Nome lo cerca · hai i materiali*. La richiesta ti dice se hai i materiali e il prezzo (la tua tariffa,
 o i materiali ai prezzi di oggi più la mancia); *Rispondi* scrive il sussurro e tu premi Invio. Nello scambio una
-riga ti ricorda cosa ha chiesto e ti avvisa se ti offre meno di quanto valgono i tuoi materiali. Ogni servizio
+riga ti ricorda cosa ha chiesto e ti avvisa se ti offre meno di quanto valgono i tuoi materiali. Non parte nulla da
+solo e nessuno viene invitato senza il tuo clic. Ogni servizio
 viene registrato: la nuova scheda *Servizi* del terminale (`/ac servizi`) mostra le richieste della settimana,
 anche quelle che non sai ancora fare, e l'app gratuita ti dice quali formule conviene imparare. Cerchi un
 incantamento? Lo scegli e vedi quanto costano i materiali e chi lo ha offerto in chat nell'ultima mezz'ora.
