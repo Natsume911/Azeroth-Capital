@@ -40,9 +40,13 @@ private Discord channel when the secret `DISCORD_WEBHOOK_ALERTS` is set
   it until then.
 - **Item names:** the API's item catalogue (`static-forever-{region}`, or
   `static-classic1x-{region}` for the ids Forever's own catalogue does not
-  know), in English and Italian. An item neither knows keeps a `null` name
-  and is asked again after a week. At most 3,000 new names are asked per
-  run.
+  know), in English, Italian, German, French and Spanish: the item
+  document asked without a locale carries every one, so one request names
+  an item in all five. An item neither knows keeps a `null` name and is
+  asked again after a week. At most 3,000 names are asked per run: first
+  the items not named yet, then the items named before the German, French
+  and Spanish names were kept (each once; one whose document has none of
+  them is asked again after a week).
 - **Item icons:** for each named item without one, the item's media
   document (`/data/wow/media/item/{id}`, the same two namespaces); only the
   icon's file name is kept (`inv_misc_herb_blacklotus`: lowercase letters,
@@ -134,14 +138,17 @@ House keys are `{region}-{ruleset}-{faction}`, e.g. `eu-normal-alliance`,
 ```json
 {"version":1,"updated":"2026-12-14T09:23:00Z",
  "houses":[{"key":"eu-normal-alliance","region":"eu","ruleset":"normal","faction":"alliance","updated":"2026-12-14T09:00:00Z"}],
- "items":{"2589":{"name":"Linen Cloth","name_it":"Stoffa di Lino","quality":1,"class":"Trade Goods","subclass":"Cloth","vendor":13,"stack":null,"icon":"inv_fabric_linen_01"}}}
+ "items":{"2589":{"name":"Linen Cloth","name_it":"Stoffa di Lino","name_de":"Leinenstoff","name_fr":"Étoffe de lin","name_es":"Paño de lino","quality":1,"class":"Trade Goods","subclass":"Cloth","vendor":13,"stack":null,"icon":"inv_fabric_linen_01"}}}
 ```
 
 - `houses[].updated`: when that house's listings were taken (Blizzard's
   `Last-Modified`). A house that failed keeps its last data and its old time.
 - `items`: every item listed now or in the history. `name` and the other
   fields are `null` when the API does not know them; `name_it` is `null`
-  when no Italian name was given; `quality` 0 poor, 1 common, 2 uncommon,
+  when no Italian name was given; `name_de`, `name_fr` and `name_es` (the
+  German, French and Spanish names: `es_ES`, else `es_MX`) are absent when
+  the document has none or it is the English one, and readers fall back
+  to `name`; `quality` 0 poor, 1 common, 2 uncommon,
   3 rare, 4 epic, 5 legendary; `vendor` what a merchant pays for one, in
   copper; `stack` is `1` for items that do not stack, otherwise `null`;
   `icon` the icon's file name, absent until known.

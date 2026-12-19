@@ -170,6 +170,15 @@ pub struct HouseInfo {
 pub struct ItemMeta {
     pub name: Option<String>,
     pub name_it: Option<String>,
+    /// The name in German, French and Spanish, from the same item document
+    /// (asked without a locale, it carries every one): absent when the
+    /// document has none, or the English one (the readers fall back to it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_de: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_fr: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_es: Option<String>,
     /// 0 poor … 5 legendary (6 artifact).
     pub quality: Option<u8>,
     pub class: Option<String>,
@@ -183,6 +192,26 @@ pub struct ItemMeta {
     /// website builds the image's address from it and shows it from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+}
+
+impl ItemMeta {
+    /// Whether it has a name in German, French or Spanish.
+    pub fn translated(&self) -> bool {
+        self.name_de.is_some() || self.name_fr.is_some() || self.name_es.is_some()
+    }
+
+    /// The name in `lang` (`en`, `it`, `de`, `fr`, `es`), else the English
+    /// one.
+    pub fn name_in(&self, lang: &str) -> Option<&str> {
+        let local = match lang {
+            "it" => &self.name_it,
+            "de" => &self.name_de,
+            "fr" => &self.name_fr,
+            "es" => &self.name_es,
+            _ => &None,
+        };
+        local.as_deref().or(self.name.as_deref())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -217,6 +246,10 @@ pub struct State {
     /// asked.
     #[serde(default)]
     pub icon_misses: BTreeMap<ItemId, Timestamp>,
+    /// Named items whose document gave no German, French or Spanish name,
+    /// with when they were last asked (asked again after a week).
+    #[serde(default)]
+    pub locale_misses: BTreeMap<ItemId, Timestamp>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -337,7 +370,13 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
     let houses = HouseMap::default();
 
     let prev_state = previous.state.unwrap_or_default();
-    let mut state = State { version: VERSION, houses: BTreeMap::new(), misses: prev_state.misses.clone(), icon_misses: prev_state.icon_misses.clone() };
+    let mut state = State {
+        version: VERSION,
+        houses: BTreeMap::new(),
+        misses: prev_state.misses.clone(),
+        icon_misses: prev_state.icon_misses.clone(),
+        locale_misses: prev_state.locale_misses.clone(),
+    };
     let mut current = previous.current.unwrap_or_default();
     let mut index = previous.index.unwrap_or_default();
     let mut history_points = history_map(previous.history.unwrap_or_default());
@@ -414,18 +453,27 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
         }
     }
 
-    // Item names: the ones not known yet, most widely listed first.
+    // Item names: the ones not known yet, most widely listed first; then
+    // the items named before their German, French and Spanish names were
+    // kept (the same document gives them, so one request each), each
+    // asked again a week after a document that had none.
     let listed = listed_items(&current);
-    let mut wanted: Vec<(usize, ItemId)> = listed
+    let mut wanted: Vec<(bool, usize, ItemId)> = listed
         .iter()
-        .filter(|(id, _)| index.items.get(id).map_or(true, |m| m.name.is_none()))
-        .filter(|(id, _)| state.misses.get(id).map_or(true, |t| start - t >= META_RETRY))
-        .map(|(id, n)| (*n, *id))
+        .filter_map(|(id, n)| {
+            let named = index.items.get(id).is_some_and(|m| m.name.is_some());
+            let due = if named {
+                !index.items[id].translated() && state.locale_misses.get(id).map_or(true, |t| start - t >= META_RETRY)
+            } else {
+                state.misses.get(id).map_or(true, |t| start - t >= META_RETRY)
+            };
+            due.then_some((named, *n, *id))
+        })
         .collect();
-    wanted.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let ids: Vec<ItemId> = wanted.iter().take(opts.max_lookups).map(|w| w.1).collect();
+    wanted.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let ids: Vec<ItemId> = wanted.iter().take(opts.max_lookups).map(|w| w.2).collect();
     let meta_region = served.iter().copied().find(|r| *r == Region::Eu).or_else(|| served.first().copied());
-    let (mut named, mut missing, mut asked) = (0, 0, 0);
+    let (mut named, mut missing, mut asked, mut translated) = (0, 0, 0, 0);
     if let Some(region) = meta_region {
         let stop = std::sync::atomic::AtomicBool::new(false);
         let found = parallel(&ids, opts.workers, |id| {
@@ -442,8 +490,18 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
         for (id, r) in ids.iter().zip(found) {
             match r {
                 None => {}
-                Some(Ok(Some(meta))) => {
+                Some(Ok(Some(mut meta))) => {
                     asked += 1;
+                    // An item asked again for its other names keeps its icon.
+                    if meta.icon.is_none() {
+                        meta.icon = index.items.get(id).and_then(|m| m.icon.clone());
+                    }
+                    if meta.translated() {
+                        translated += 1;
+                        state.locale_misses.remove(id);
+                    } else {
+                        state.locale_misses.insert(*id, start);
+                    }
                     index.items.insert(*id, meta);
                     state.misses.remove(id);
                     named += 1;
@@ -465,7 +523,10 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
             report.push("item names: out of time, the rest next run".into());
         }
     }
-    report.push(format!("item names: {asked} asked, {named} named, {missing} unknown to the API, {} still to ask", wanted.len().saturating_sub(named + missing)));
+    report.push(format!(
+        "item names: {asked} asked, {named} named ({translated} in German, French or Spanish too), {missing} unknown to the API, {} still to ask",
+        wanted.len().saturating_sub(named + missing)
+    ));
     if let Some(region) = meta_region {
         report.push(fetch_icons(http, region, &token, &listed, &mut index, &mut state, opts, clock, start));
     }
@@ -484,6 +545,7 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
     }
     state.misses.retain(|id, _| kept.contains(id));
     state.icon_misses.retain(|id, _| kept.contains(id));
+    state.locale_misses.retain(|id, _| kept.contains(id));
     index.version = VERSION;
     index.updated = rfc3339(now);
     index.houses = current
@@ -685,7 +747,9 @@ fn item_meta(b: &Blizzard, token: &AccessToken, id: ItemId) -> Result<Option<Ite
 }
 
 /// An item document asked without a locale: its texts are objects keyed by
-/// locale (`en_US`, `it_IT`…), or plain strings when a locale was asked.
+/// locale (`en_US`, `it_IT`, `de_DE`, `fr_FR`, `es_ES`, `es_MX`…), or plain
+/// strings when a locale was asked. A German, French or Spanish name the
+/// same as the English one is left out.
 pub fn parse_meta(body: &[u8]) -> Result<ItemMeta> {
     let v: serde_json::Value = serde_json::from_slice(body).map_err(|e| crate::blizzard::schema(format!("item: {e}")))?;
     if v["id"].as_u64().is_none() {
@@ -700,13 +764,20 @@ pub fn parse_meta(body: &[u8]) -> Result<ItemMeta> {
         let s = clean_text(s, max);
         (!s.is_empty()).then_some(s)
     };
-    let italian = match &v["name"] {
-        serde_json::Value::Object(m) => m.get("it_IT").and_then(|s| s.as_str()).map(|s| clean_text(s, MAX_NAME)).filter(|s| !s.is_empty()),
+    let local = |locales: &[&str]| match &v["name"] {
+        serde_json::Value::Object(m) => {
+            locales.iter().find_map(|l| m.get(*l).and_then(|s| s.as_str())).map(|s| clean_text(s, MAX_NAME)).filter(|s| !s.is_empty())
+        }
         _ => None,
     };
+    let name = english(&v["name"], MAX_NAME);
+    let other = |locales: &[&str]| local(locales).filter(|s| Some(s) != name.as_ref());
     Ok(ItemMeta {
-        name: english(&v["name"], MAX_NAME),
-        name_it: italian,
+        name_it: local(&["it_IT"]),
+        name_de: other(&["de_DE"]),
+        name_fr: other(&["fr_FR"]),
+        name_es: other(&["es_ES", "es_MX"]),
+        name,
         quality: v["quality"]["type"].as_str().and_then(Quality::parse).map(Quality::index),
         class: english(&v["item_class"]["name"], 64),
         subclass: english(&v["item_subclass"]["name"], 64),
@@ -1033,13 +1104,12 @@ pub fn synthetic(items: usize, days: usize, now: Timestamp) -> (Index, Current, 
             id,
             ItemMeta {
                 name: Some(name),
-                name_it: None,
                 quality: Some((next() % 4) as u8),
                 class: Some(class.into()),
                 subclass: Some(subclass.into()),
                 vendor: Some((next() % 2_000) as i64),
                 stack: Some([1, 5, 10, 20][(next() % 4) as usize]),
-                icon: None,
+                ..Default::default()
             },
         );
         let base = 50 + (next() % 50_000) as i64;

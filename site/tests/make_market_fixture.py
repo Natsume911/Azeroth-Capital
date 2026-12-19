@@ -68,6 +68,61 @@ ITEMS = [
     (2589000, "Linen Cloth", None, 0, "Quest", "Quest", None, 1, 10),  # a name collision, for the slugs
 ]
 
+# The German, French and Spanish names the collector keeps beside them
+# (name_de, name_fr, name_es: docs/MARKET-DATA.md).
+OTHER_NAMES = {
+    2589: ("Leinenstoff", "Étoffe de lin", "Paño de lino"),
+    2592: ("Wollstoff", "Étoffe de laine", "Paño de lana"),
+    4306: ("Seidenstoff", "Étoffe de soie", "Paño de seda"),
+    4338: ("Magiestoff", "Tisse-mage", "Paño de tejido mágico"),
+    14047: ("Runenstoff", "Étoffe runique", "Paño rúnico"),
+    2770: ("Kupfererz", "Minerai de cuivre", "Mena de cobre"),
+    2771: ("Zinnerz", "Minerai d'étain", "Mena de estaño"),
+    2772: ("Eisenerz", "Minerai de fer", "Mena de hierro"),
+    3858: ("Mithrilerz", "Minerai de mithril", "Mena de mitril"),
+    10620: ("Thoriumerz", "Minerai de thorium", "Mena de torio"),
+    2840: ("Kupferbarren", "Barre de cuivre", "Barra de cobre"),
+    3575: ("Eisenbarren", "Barre de fer", "Barra de hierro"),
+    12359: ("Thoriumbarren", "Barre de thorium", "Barra de torio"),
+    2447: ("Friedensblume", "Pacifique", "Flor de paz"),
+    765: ("Silberblatt", "Feuillargent", "Hojaplata"),
+    785: ("Maguskönigskraut", "Mage royal", "Marregal"),
+    3356: ("Königsblut", "Sang-royal", "Sangrerregia"),
+    8831: ("Lila Lotus", "Lotus pourpre", "Loto cárdeno"),
+    13463: ("Traumblatt", "Feuillerêve", "Hojasueño"),
+    10940: ("Seltsamer Staub", "Poussière étrange", "Polvo extraño"),
+    11083: ("Seelenstaub", "Poussière d'âme", "Polvo de alma"),
+    11137: ("Visionenstaub", "Poussière de vision", "Polvo de visión"),
+    11176: ("Traumstaub", "Poussière de rêve", "Polvo onírico"),
+    16204: ("Illusionsstaub", "Poussière d'illusion", "Polvo de ilusión"),
+    10938: ("Geringe Magieessenz", "Essence magique inférieure", "Esencia mágica inferior"),
+    16202: ("Geringe ewige Essenz", "Essence éternelle inférieure", "Esencia eterna inferior"),
+    14344: ("Großer glänzender Splitter", "Grand éclat brillant", "Fragmento brillante grande"),
+    20725: ("Nexuskristall", "Cristal de nexus", "Cristal de nexo"),
+    12363: ("Arkankristall", "Cristal arcanique", "Cristal arcano"),
+    7078: ("Essenz des Feuers", "Essence de feu", "Esencia de fuego"),
+    7080: ("Essenz des Wassers", "Essence d'eau", "Esencia de agua"),
+    12808: ("Essenz des Untods", "Essence de non-mort", "Esencia de no-muerte"),
+    13444: ("Erheblicher Manatrank", "Potion de mana majeure", "Poción de maná sublime"),
+    13446: ("Erheblicher Heiltrank", "Potion de soins majeure", "Poción de sanación sublime"),
+    3928: ("Überragender Heiltrank", "Potion de soins excellente", "Poción de sanación excelente"),
+    14530: ("Schwerer Runenstoffverband", "Bandage épais en étoffe runique", "Venda de paño rúnico grueso"),
+    8932: ("Alteracer Schweizer", "Gruyère d'Alterac", "Queso suizo de Alterac"),
+    2318: ("Leichtes Leder", "Cuir léger", "Cuero ligero"),
+    4234: ("Schweres Leder", "Cuir lourd", "Cuero pesado"),
+    8170: ("Unverwüstliches Leder", "Cuir robuste", "Cuero basto"),
+    15407: ("Gegerbter unverwüstlicher Balg", "Peau robuste traitée", "Pellejo basto curtido"),
+    11291: ("Sternenholz", "Bois étoilé", "Madera estelar"),
+    4500: ("Reiserucksack", "Sac à dos de voyageur", "Mochila de viajero"),
+    14046: ("Runenstofftasche", "Sac en étoffe runique", "Bolsa de paño rúnico"),
+}
+
+
+def other_names(i):
+    names = OTHER_NAMES.get(i)
+    return dict(zip(("name_de", "name_fr", "name_es"), names)) if names else {}
+
+
 HOUSES = [
     ("eu-normal-alliance", "eu", "normal", "alliance", 1.00),
     ("eu-normal-horde", "eu", "normal", "horde", 1.06),
@@ -192,7 +247,8 @@ def main():
         "updated": LAST + "T08:00:00Z",
         "houses": [{"key": k, "region": r, "ruleset": rs, "faction": f, "updated": LAST + "T08:00:00Z"} for k, r, rs, f, _ in HOUSES],
         "items": {
-            str(i): dict({"name": n, "name_it": it, "quality": q, "class": c, "subclass": s, "vendor": v, "stack": st}, **({"icon": ICONS[i]} if i in ICONS else {}))
+            str(i): dict({"name": n, "name_it": it}, **other_names(i), **{"quality": q, "class": c, "subclass": s, "vendor": v, "stack": st},
+                         **({"icon": ICONS[i]} if i in ICONS else {}))
             for i, n, it, q, c, s, v, st, _ in ITEMS
         },
     }

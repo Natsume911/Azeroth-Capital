@@ -475,3 +475,65 @@ fn synthetic_data_has_the_same_shape() {
     assert!(index.items.values().all(|m| m.name.is_some()));
     assert_eq!(synthetic(300, 30, now).1, current);
 }
+
+/// Linen Cloth's document with every locale, as the API answers without
+/// one (the Spanish name only in es_MX, the French one the English).
+const ITEM_ALL: &str = r#"{"id":2589,"name":{"en_US":"Linen Cloth","en_GB":"Linen Cloth","it_IT":"Stoffa di Lino","de_DE":"Leinenstoff",
+    "fr_FR":"Linen Cloth","es_MX":"Paño de lino","pt_BR":"Tecido de Linho"},
+    "quality":{"type":"COMMON"},"item_class":{"name":{"en_US":"Trade Goods"}},"item_subclass":{"name":{"en_US":"Cloth"}},"sell_price":13,"is_stackable":true}"#;
+
+#[test]
+fn german_french_and_spanish_names_from_the_same_document() {
+    let m = parse_meta(ITEM_ALL.as_bytes()).unwrap();
+    assert_eq!((m.name.as_deref(), m.name_it.as_deref(), m.name_de.as_deref()), (Some("Linen Cloth"), Some("Stoffa di Lino"), Some("Leinenstoff")));
+    // es_ES missing: es_MX; the French name is the English one: left out.
+    assert_eq!((m.name_es.as_deref(), m.name_fr.as_deref()), (Some("Paño de lino"), None));
+    assert!(m.translated());
+    assert_eq!((m.name_in("de"), m.name_in("fr"), m.name_in("es"), m.name_in("it"), m.name_in("en")), (Some("Leinenstoff"), Some("Linen Cloth"), Some("Paño de lino"), Some("Stoffa di Lino"), Some("Linen Cloth")));
+    // Written only when present.
+    let json = serde_json::to_value(&m).unwrap();
+    assert_eq!(json.as_object().unwrap().keys().filter(|k| k.starts_with("name")).cloned().collect::<Vec<_>>(), ["name", "name_de", "name_es", "name_it"]);
+    let old: ItemMeta = serde_json::from_str(r#"{"name":"Linen Cloth","name_it":"Stoffa di Lino","quality":1,"class":null,"subclass":null,"vendor":13,"stack":null}"#).unwrap();
+    assert!(!old.translated() && old.name_in("de") == Some("Linen Cloth"), "an index written before reads as untranslated");
+}
+
+#[test]
+fn items_named_before_are_asked_again_for_their_other_names_once() {
+    let t9 = parse_http_date(AT_9).unwrap();
+    // The index of an earlier version: Linen named, with its icon, but no
+    // German, French or Spanish name.
+    let first = collect(&mock("first", AT_9), &creds(), Previous::default(), &opts(), &at(t9)).unwrap();
+    assert!(!first.index.items[&2589].translated());
+    assert!(first.state.locale_misses.contains_key(&2589), "a document without them: not asked again for a week");
+    let mut index = first.index.clone();
+    index.items.get_mut(&2589).unwrap().icon = Some("inv_fabric_linen_01".into());
+    let mut state = first.state.clone();
+    state.locale_misses.clear();
+    let previous = Previous { index: Some(index), current: Some(first.current.clone()), history: Some(first.history.clone()), state: Some(state) };
+    let m = mock("second", AT_10);
+    m.route(&format!("{EU}/data/wow/item/2589"), 200, ITEM_ALL);
+    let t10 = parse_http_date(AT_10).unwrap();
+    let out = collect(&m, &creds(), previous, &opts(), &at(t10)).unwrap();
+    let linen = &out.index.items[&2589];
+    assert_eq!((linen.name_de.as_deref(), linen.name_es.as_deref(), linen.icon.as_deref()), (Some("Leinenstoff"), Some("Paño de lino"), Some("inv_fabric_linen_01")), "{linen:?}");
+    assert!(!out.state.locale_misses.contains_key(&2589));
+    assert!(out.report.iter().any(|l| l.contains("1 in German, French or Spanish too")), "{:?}", out.report);
+    // Translated: never asked again.
+    let previous = Previous { index: Some(out.index), current: Some(out.current), history: Some(out.history), state: Some(out.state) };
+    let m = mock("second", AT_10);
+    let again = collect(&m, &creds(), previous, &opts(), &at(t10 + 3_600)).unwrap();
+    let asked: Vec<String> = m.requests.lock().unwrap().iter().map(|r| r.url.clone()).filter(|u| u.contains("/data/wow/item/2589")).collect();
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(again.index.items[&2589].name_de.as_deref(), Some("Leinenstoff"));
+    // An untranslated one is asked again after a week, not before.
+    let mut state = first.state.clone();
+    state.locale_misses.insert(2589, t9);
+    let previous = Previous { index: Some(first.index.clone()), current: Some(first.current.clone()), history: Some(first.history.clone()), state: Some(state.clone()) };
+    let m = mock("second", AT_10);
+    collect(&m, &creds(), previous, &opts(), &at(t9 + META_RETRY - 60)).unwrap();
+    assert!(!m.requests.lock().unwrap().iter().any(|r| r.url.contains("/data/wow/item/2589")));
+    let previous = Previous { index: Some(first.index), current: Some(first.current), history: Some(first.history), state: Some(state) };
+    let m = mock("second", AT_10);
+    collect(&m, &creds(), previous, &opts(), &at(t9 + META_RETRY + 60)).unwrap();
+    assert!(m.requests.lock().unwrap().iter().any(|r| r.url.contains("/data/wow/item/2589")));
+}
