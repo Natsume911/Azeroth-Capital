@@ -893,7 +893,7 @@ fn the_recipe_catalogue_is_fetched_again_once_after_the_update() {
     e.db().put_fetch_log("umbral", "recipes", &capital_store::FetchLog { last_attempt: Some(NOW - 3_600), last_success: Some(NOW - 3_600), ..Default::default() }).unwrap();
     assert!(e.refresh_recipes(NOW, false).unwrap() > 0, "fetched again although a day has not passed");
     assert_eq!(e.refresh_recipes(NOW + 60, false).unwrap(), 0, "then once a day as before");
-    assert_eq!(mock.requests.lock().unwrap().len(), 1);
+    assert_eq!(mock.requests.lock().unwrap().iter().filter(|r| r.url.contains("umbralmarket.com")).count(), 1);
     let stored = e.db().recipes_with_source().unwrap();
     assert!(stored.iter().any(|(r, _)| r.recipe_item_id == Some(12958) && r.taught_by == vec![12958]), "the teaching items are stored");
 }
@@ -4272,4 +4272,87 @@ fn todays_lines_answer_in_words_and_say_why_a_figure_is_unknown() {
     assert_eq!((d.word.as_str(), d.updated_at, d.age_text.as_str()), ("poor", None, "never"));
     assert_eq!(d.reasons[0], "no prices of this house");
     assert_eq!(d.own_text, "Your character: not read by the addon yet");
+}
+
+/// A published market data index (plain JSON: the reader takes it gzipped
+/// or not) naming item `id` in English and the given languages.
+fn names_index(id: u32, english: &str, it: Option<&str>, de: Option<&str>) -> String {
+    let mut index = capital_sources::marketdata::Index { version: capital_sources::marketdata::VERSION, ..Default::default() };
+    index.items.insert(
+        id,
+        capital_sources::marketdata::ItemMeta {
+            name: Some(english.into()),
+            name_it: it.map(Into::into),
+            name_de: de.map(Into::into),
+            name_fr: Some("Étoffe de lin".into()),
+            ..Default::default()
+        },
+    );
+    serde_json::to_string(&index).unwrap()
+}
+
+#[test]
+fn item_names_in_other_languages_come_from_the_published_market_data_once_a_day() {
+    use capital_sources::marketdata::PUBLISHED_INDEX;
+    let mock = Arc::new(MockClient::new());
+    mock.route(PUBLISHED_INDEX, 200, names_index(2589, "Linen Cloth", Some("Stoffa di Lino"), Some("Leinenstoff")));
+    let e = engine_with(mock.clone());
+    assert_eq!(e.refresh_item_names(NOW, false).unwrap(), 3, "Italian, German and French; English stays the catalogue's");
+    assert_eq!(e.db().item_names("de").unwrap()[&2589], "Leinenstoff");
+    assert_eq!(e.db().item_names("fr").unwrap()[&2589], "Étoffe de lin");
+    assert!(e.db().item_names("es").unwrap().is_empty());
+    assert_eq!(e.refresh_item_names(NOW + 3_600, false).unwrap(), 0, "once a day");
+    assert_eq!(e.refresh_item_names(NOW + capital_core::DAY + 1, false).unwrap(), 3);
+    assert_eq!(mock.requests.lock().unwrap().len(), 2);
+    // A failure is tried again a few minutes later, not at once.
+    let down = Arc::new(MockClient::new());
+    down.route(PUBLISHED_INDEX, 500, "");
+    let e = engine_with(down.clone());
+    assert!(e.refresh_item_names(NOW, false).is_err());
+    assert_eq!(e.refresh_item_names(NOW + 60, false).unwrap(), 0);
+    assert!(e.refresh_item_names(NOW + 3_600, false).is_err());
+    assert_eq!(down.requests.lock().unwrap().len(), 2);
+    // The recipes' daily round brings them along.
+    let mock = Arc::new(MockClient::new());
+    mock.route("https://umbralmarket.com/api/forever/v1/recipes", 200, include_str!("../../../fixtures/umbral/recipes.json"));
+    mock.route(PUBLISHED_INDEX, 200, names_index(2589, "Linen Cloth", Some("Stoffa di Lino"), None));
+    let e = engine_with(mock);
+    assert!(e.refresh_recipes(NOW, false).unwrap() > 0);
+    assert_eq!(e.db().item_names("it").unwrap()[&2589], "Stoffa di Lino");
+}
+
+#[test]
+fn the_market_search_matches_the_app_language_and_english() {
+    let (e, m) = demo();
+    let rows = e.market_table(&m, "", MarketSort::Name, 50, NOW).unwrap().rows;
+    let item = rows.iter().find(|r| r.name.starts_with("Starsilk")).cloned().expect("a demo item");
+    let english = item.name.clone();
+    let index: capital_sources::marketdata::Index =
+        serde_json::from_str(&names_index(item.item_id, &english, Some("Seta più fine (prova)"), Some("Feinste Sternenseide (Probe)"))).unwrap();
+    assert_eq!(e.import_item_names(&index, NOW).unwrap(), 3);
+    let find = |q: &str| e.market_table(&m, q, MarketSort::Name, 50, NOW).unwrap().rows.into_iter().find(|r| r.item_id == item.item_id);
+    // English: as before, English names only.
+    let mut s = e.settings().unwrap();
+    s.language = "en".into();
+    s.language_auto = false;
+    e.save_settings(&s).unwrap();
+    assert_eq!(find("starsilk").map(|r| r.name), Some(english.clone()));
+    assert!(find("seta").is_none(), "an Italian name is not searched in English");
+    // Italian: the Italian name shown, both searched, accents folded.
+    s.language = "it".into();
+    e.save_settings(&s).unwrap();
+    assert_eq!(find("").map(|r| r.name).as_deref(), Some("Seta più fine (prova)"));
+    assert!(find("seta").is_some() && find("PIU FINE").is_some() && find("starsilk").is_some(), "the player's language and English");
+    assert!(find("sternenseide").is_none(), "not a third language");
+    assert_eq!(find(&item.item_id.to_string()).map(|r| r.item_id), Some(item.item_id), "an id as before");
+    // An item with no name in the language: its English one.
+    assert!(e.market_table(&m, "", MarketSort::Name, 50, NOW).unwrap().rows.iter().any(|r| r.item_id != item.item_id && r.name.ends_with("(demo)")));
+    // German, when the engine speaks it (its catalogue built in).
+    if crate::i18n::is_language("de") {
+        s.language = "de".into();
+        e.save_settings(&s).unwrap();
+        assert_eq!(find("feinste sternenseide").map(|r| r.name).as_deref(), Some("Feinste Sternenseide (Probe)"));
+        assert!(find("starsilk").is_some());
+    }
+    assert_eq!(crate::views::fold("Étoffe Königsblut Größe Paño Œil"), "etoffe konigsblut grosse pano oeil");
 }

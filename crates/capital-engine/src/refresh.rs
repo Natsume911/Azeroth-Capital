@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use capital_core::auctions::SourceKind;
 use capital_core::market::MarketKey;
+use capital_core::item::{clean_text, MAX_NAME};
 use capital_core::velocity::{infer_sales, scan_anomaly};
 use capital_core::{Timestamp, DAY};
 use capital_sources::blizzard::{AccessToken, Blizzard, Credentials};
@@ -102,6 +103,8 @@ pub(crate) fn scan_key_of(market: &str) -> String {
 
 /// Setting: what the stored recipe catalogue holds (raised when the parser
 /// reads more of it, so the catalogue is fetched again after an update).
+/// The fetch log of the items' names in other languages (source, key).
+const NAMES_LOG: (&str, &str) = ("market-data", "names");
 const RECIPES_FORMAT_KEY: &str = "recipes.format";
 const RECIPES_FORMAT: &str = "3";
 
@@ -548,8 +551,50 @@ impl Engine {
         Ok(self.db().upsert_items(&found, now)? as u32)
     }
 
-    /// Downloads the community recipe catalogue (at most once a day).
+    /// The items' names in Italian, German, French and Spanish, from the
+    /// index the hourly collector publishes (`marketdata::PUBLISHED_INDEX`,
+    /// docs/MARKET-DATA.md), at most once a day (after a failure, again in
+    /// a few minutes): the Market page and the item search show and match
+    /// them in the app's language. Returns the names kept.
+    pub fn refresh_item_names(&self, now: Timestamp, force: bool) -> Result<u32> {
+        let log = self.db().fetch_log(NAMES_LOG.0, NAMES_LOG.1)?;
+        let wait = if log.last_error.is_some() { FAILURE_BACKOFF } else { DAILY };
+        if !force && log.last_attempt.is_some_and(|t| t <= now && now - t < wait) {
+            return Ok(0);
+        }
+        match capital_sources::marketdata::published_index(self.http.as_ref()) {
+            Ok(index) => {
+                let n = self.import_item_names(&index, now)?;
+                self.db().put_fetch_log(NAMES_LOG.0, NAMES_LOG.1, &FetchLog { last_attempt: Some(now), last_success: Some(now), ..Default::default() })?;
+                Ok(n)
+            }
+            Err(e) => {
+                self.db().put_fetch_log(NAMES_LOG.0, NAMES_LOG.1, &FetchLog { last_attempt: Some(now), last_error: Some(e.to_string()), ..log })?;
+                Err(e.into())
+            }
+        }
+    }
+
+    /// Keeps the names an index of the market data gives in Italian,
+    /// German, French and Spanish (cleaned as every feed's names). Returns
+    /// the names kept.
+    pub fn import_item_names(&self, index: &capital_sources::marketdata::Index, now: Timestamp) -> Result<u32> {
+        let mut names = Vec::new();
+        for (id, m) in &index.items {
+            for (lang, name) in [("it", &m.name_it), ("de", &m.name_de), ("fr", &m.name_fr), ("es", &m.name_es)] {
+                if let Some(n) = name.as_deref().map(|n| clean_text(n, MAX_NAME)).filter(|n| !n.is_empty()) {
+                    names.push((*id, lang, n));
+                }
+            }
+        }
+        Ok(self.db().put_item_names(&names, now)? as u32)
+    }
+
+    /// Downloads the community recipe catalogue (at most once a day), and on
+    /// the same round the items' names in the other languages
+    /// ([`Engine::refresh_item_names`], its own failure left aside).
     pub fn refresh_recipes(&self, now: Timestamp, force: bool) -> Result<u32> {
+        let _ = self.refresh_item_names(now, force);
         let log = self.db().fetch_log("umbral", "recipes")?;
         // A catalogue stored by a version that read less of it (the items
         // that teach each recipe, then the skill thresholds) is fetched

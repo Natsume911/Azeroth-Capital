@@ -143,7 +143,9 @@ House keys are `{region}-{ruleset}-{faction}`, e.g. `eu-normal-alliance`,
 
 - `houses[].updated`: when that house's listings were taken (Blizzard's
   `Last-Modified`). A house that failed keeps its last data and its old time.
-- `items`: every item listed now or in the history. `name` and the other
+- `items`: every item listed now or in the history. The app reads this
+  file too, once a day, for the items' names in the player's language
+  (its Market page and item search: `Engine::refresh_item_names`). `name` and the other
   fields are `null` when the API does not know them; `name_it` is `null`
   when no Italian name was given; `name_de`, `name_fr` and `name_es` (the
   German, French and Spanish names: `es_ES`, else `es_MX`) are absent when

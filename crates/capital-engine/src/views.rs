@@ -1,6 +1,6 @@
 //! Ready-to-display views: market table, item detail, dashboard.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -216,8 +216,13 @@ impl Engine {
         let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
             return Ok(MarketTable { market: market.id(), source: None, attribution: String::new(), taken_at: None, total_items: 0, rows: vec![], categories: vec![] });
         };
-        let q = query.trim().to_lowercase();
+        let q = fold(query.trim());
         let id_query: Option<ItemId> = q.parse().ok();
+        // The items' names in the app's language, where the store has them
+        // (`Engine::refresh_item_names`; none in English): shown instead of
+        // the English one, and searched beside it, whatever the language.
+        let local: HashMap<ItemId, String> = db.item_names(&settings.language)?;
+        let name_of = |id: ItemId| local.get(&id).cloned().unwrap_or_else(|| book.name(id));
         let class_of = |id: ItemId| book.item(id).and_then(|i| i.class_name.clone());
         let mut categories: Vec<String> = book.quotes().filter_map(|quote| class_of(quote.item_id)).collect();
         categories.sort();
@@ -226,7 +231,10 @@ impl Engine {
         let mut rows: Vec<MarketRow> = book
             .quotes()
             .filter(|quote| {
-                q.is_empty() || id_query == Some(quote.item_id) || book.name(quote.item_id).to_lowercase().contains(&q)
+                q.is_empty()
+                    || id_query == Some(quote.item_id)
+                    || fold(&book.name(quote.item_id)).contains(&q)
+                    || local.get(&quote.item_id).is_some_and(|n| fold(n).contains(&q))
             })
             .filter(|quote| category.is_empty() || class_of(quote.item_id).is_some_and(|c| c.eq_ignore_ascii_case(category)))
             .filter(|quote| !filter.liquid_only || quote.sold_per_day.is_some_and(|s| s >= 1.0))
@@ -234,7 +242,7 @@ impl Engine {
                 let info = book.item(quote.item_id);
                 MarketRow {
                     item_id: quote.item_id,
-                    name: book.name(quote.item_id),
+                    name: name_of(quote.item_id),
                     quality: info.and_then(|i| i.quality).map(|q| q.index()),
                     icon: info.and_then(|i| i.icon.clone()),
                     min_buyout: quote.min_buyout,
@@ -466,6 +474,30 @@ impl Engine {
 /// window of 24 hours holds every hour of the day once, so the hours'
 /// rhythm weighs a whole one as 1). The auctions sold are not kept by the
 /// app: 0.
+/// A name or a query as the search compares them: lower case, the accents
+/// of Italian, German, French and Spanish off («Étoffe» matches «etoffe»,
+/// «Königsblut» «konigsblut»), `ß` as `ss`, `œ` and `æ` as two letters.
+pub(crate) fn fold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => out.push('a'),
+            'ç' => out.push('c'),
+            'è' | 'é' | 'ê' | 'ë' => out.push('e'),
+            'ì' | 'í' | 'î' | 'ï' => out.push('i'),
+            'ñ' => out.push('n'),
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => out.push('o'),
+            'ù' | 'ú' | 'û' | 'ü' => out.push('u'),
+            'ý' | 'ÿ' => out.push('y'),
+            'ß' => out.push_str("ss"),
+            'œ' => out.push_str("oe"),
+            'æ' => out.push_str("ae"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn item_sales_week(db: &capital_store::Store, market: &MarketKey, item_id: u32, now: Timestamp) -> Result<Option<capital_core::velocity::DailySales>> {
     let since = now - 7 * DAY;
     let scanned = db.scanned_by_day(market, since)?;
