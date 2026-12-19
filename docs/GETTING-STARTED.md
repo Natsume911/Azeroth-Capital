@@ -49,10 +49,12 @@ No buttons needed. Every time the game saves (`/reload`, logout or quitting), th
 You will find it under **Settings → World of Warcraft**, with the time of the last imported save. *Import now* and *Export now* are still available.
 
 1. After the `/reload` in step 4, "Synced with the game" appears in the bar at the bottom of the app.
-2. Check:
+2. Check, in the sidebar's sections (a section's pages are tabs at its top):
    - **Today**: your cycle (buy, craft, sell) and your stock;
-   - **Production**: the plan, your stock and every recipe you know or can learn, sorted by what matters to you (daily or weekly profit, ROI, payback, liquidity, capital, demand near events);
-   - under **More**: **Overview** (gold, characters, cooldowns, events), **Portfolio** (items and auctions), **Accounting** (auction sales from the mail).
+   - **Professions**: the plan, your stock and every recipe you know or can learn, sorted by what matters to you (daily or weekly profit, ROI, payback, liquidity, capital, demand near events);
+   - **Wealth**: **Overview** (gold, characters, cooldowns, events), **Portfolio** (items and auctions), **Accounting** (auction sales from the mail).
+
+   Looking for something? **Ctrl+K** on Windows, **⌘K** on the Mac (or the search field in the sidebar) finds items, recipes, every page and the settings.
 
 ## 6. From the app to the game
 

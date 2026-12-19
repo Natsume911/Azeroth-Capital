@@ -2,7 +2,8 @@
 
 Every region and ruleset of WoW Forever has three auction houses with their
 own listings: **Alliance**, **Horde** and **Blackwater** (the goblin towns:
-Booty Bay, Gadgetzan, Everlook). The *Cross-market* page of the app, the
+Booty Bay, Gadgetzan, Everlook). The app's *Cross-market* tab (in the
+Market section), the
 `capital markets` and `capital compare` commands and the addon's Buy tab
 answer one question for your character: *what is the best trade I can make
 now, where, with how much gold, and what does it rest on?*
@@ -195,7 +196,7 @@ The first that applies:
 ## Bargains within one house
 
 Items that sell often and today cost at least 20% less than their usual
-price (the *Bargains* page) stand among the trades between houses, with the
+price (the app's *Bargains*, in the Trade section) stand among the trades between houses, with the
 same score: the same gold can go to either. Without the order book, such a
 bargain is **one unit**, the listing at the lowest price: the only one the
 price summary vouches for. In game the price ceiling buys what is really

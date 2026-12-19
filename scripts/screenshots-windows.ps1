@@ -1,5 +1,7 @@
-# Starts the built Windows app on the fictional demo market, page by page,
-# and saves a picture of each (the CI runner's screen) in dist/screenshots.
+# Starts the built Windows app on the fictional demo market, tab by tab of
+# each section and Settings, and saves a picture of each (the CI runner's
+# screen) in dist/screenshots. A tab is named by its page's id (`--page
+# trading`: Trade › Bargains; a section's id opens its first tab).
 #
 #   pwsh scripts/screenshots-windows.ps1
 $ErrorActionPreference = "Stop"
@@ -7,7 +9,10 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $exe = "desktop/src-tauri/target/release/azeroth-capital.exe"
 if (-not (Test-Path $exe)) { throw "build the app first: scripts/build-windows-app.sh" }
 New-Item -ItemType Directory -Force dist/screenshots | Out-Null
-$pages = "today", "dashboard", "market", "markets", "demand", "crafting", "trading", "character", "portfolio", "accounting", "maps", "atlas", "settings"
+# Today; Market: Prices, Cross-market, Demand; Professions; Trade: Bargains,
+# Vendor flipping, Services; Explore: Atlas, Maps; Wealth: Overview,
+# Portfolio, Accounting, Character; Settings.
+$pages = "today", "market", "markets", "demand", "crafting", "trading", "vendor", "services", "atlas", "maps", "dashboard", "portfolio", "accounting", "character", "settings"
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Host "screen $($screen.Width)x$($screen.Height)"
 $w = [Math]::Min(1400, $screen.Width)

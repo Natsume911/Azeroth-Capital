@@ -21,12 +21,16 @@ const path = require("path");
 const BASE = process.env.WINDOW_URL || "http://127.0.0.1:4173";
 const lang = process.argv[2] === "it" ? "it" : "en";
 const out = path.resolve(process.argv[3] || "dist/window-shots");
+// [file, place (`?page=`: a tab by its page's id), scheme, Production's tab, crop height]
 const SHOTS = [
   ["today", "today", "dark"], ["today-light", "today", "light"],
+  // Market › Prices, an item's page open.
   ["market", "market&item=900004", "dark"], ["market-light", "market&item=900004", "light"],
+  // Professions, on Production's Plan and Path to 300.
   ["production", "crafting", "dark", "planner"],
   ["path-to-300", "crafting", "dark", "path"], ["path-to-300-light", "crafting", "light", "path"],
-  ["cross-market", "trading", "dark"], ["dashboard", "dashboard", "dark"],
+  // Market › Cross-market; Wealth › Overview; Explore › Atlas.
+  ["cross-market", "markets", "dark"], ["dashboard", "dashboard", "dark"],
   ["where-to-farm", "atlas", "dark", null, 805],
 ];
 

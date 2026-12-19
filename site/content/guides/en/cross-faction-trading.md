@@ -54,7 +54,7 @@ When you pass goods to your other faction's character through Blackwater, anyone
 
 ## With Azeroth Capital
 
-The desktop app's Cross-market page compares the three houses of your ruleset item by item, and lists the trades your character can make:
+The desktop app's Cross-market tab (Market section) compares the three houses of your ruleset item by item, and lists the trades your character can make:
 
 - the net profit after cuts, deposits and the hand-off, with the capital it takes and the days to sell;
 - only what your character can reach (a trade that needs a character of the other faction is marked, and out of reach without one);

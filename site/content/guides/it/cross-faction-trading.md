@@ -54,7 +54,7 @@ Quando passi la merce al tuo personaggio dell'altra fazione tramite Blackwater, 
 
 ## Con Azeroth Capital
 
-La pagina Tra mercati dell'app per computer confronta le tre case del tuo ruleset oggetto per oggetto, ed elenca gli affari che il tuo personaggio può fare:
+La scheda Tra mercati dell'app per computer (sezione Mercato) confronta le tre case del tuo ruleset oggetto per oggetto, ed elenca gli affari che il tuo personaggio può fare:
 
 - il guadagno netto dopo tagli, depositi e passaggio, con il capitale che serve e i giorni per vendere;
 - solo ciò che il tuo personaggio può raggiungere (un affare che richiede un personaggio dell'altra fazione è segnato, e fuori portata senza);

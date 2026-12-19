@@ -7,7 +7,8 @@ liquidity or a forecast: profit is what the merchant pays minus what the
 listing costs, in whole copper, on the units the listing really has.
 
 The section is called *Arbitraggio NPC* / *Vendor flip* in the terminal
-(`/ac vendor`), *Arbitraggio NPC* / *Vendor flipping* in the desktop apps.
+(`/ac vendor`), *Arbitraggio NPC* / *Vendor flipping* in the desktop apps
+(a tab of the *Commercio* / *Trade* section).
 
 ## How it works
 
@@ -133,7 +134,7 @@ The section is called *Arbitraggio NPC* / *Vendor flip* in the terminal
   tooltip.
 - **Options:** *Avvisi dell'arbitraggio NPC* / *Vendor flipping alerts*,
   *Suono…* / *…sound*. `/ac vendor alerts|sound|reserve|bags|diag`.
-- **Desktop apps** (*Arbitraggio NPC* / *Vendor flipping*, Mac and Windows):
+- **Desktop apps** (*Commercio › Arbitraggio NPC* / *Trade › Vendor flipping*, Mac and Windows):
   - **Opportunities:** the last scan's listings, worked out again with the
     shared Rust engine, and the plan with the gold of the character who
     scanned.

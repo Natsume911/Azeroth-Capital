@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Takes screenshots of every page of the built app, on the fictional demo
-# market (no network, no game data), in the dark and the light theme, at a
-# fixed 1280×800 window. Used by CI; also handy locally after
+# Takes screenshots of every tab of every section of the built app, and of
+# Settings, on the fictional demo market (no network, no game data), in the
+# dark and the light theme, at a fixed 1280×800 window. A tab is named by
+# its page's id (`-AzerothCapitalPage trading`: Trade › Bargains; a
+# section's id opens its first tab). Used by CI; also handy locally after
 # scripts/build-macos.sh.
 #   scripts/screenshots-macos.sh [output dir] [--log]
 # With --log, small JPEG copies are also printed base64-encoded between
@@ -40,7 +42,10 @@ capture() { # theme page [crafting tab]
   fi
 }
 
-for page in today dashboard market markets demand crafting trading portfolio accounting maps atlas settings; do
+# Today; Market: Prices, Cross-market, Demand; Professions; Trade: Bargains,
+# Vendor flipping, Services; Explore: Atlas, Maps; Wealth: Overview,
+# Portfolio, Accounting, Character; Settings.
+for page in today market markets demand crafting trading vendor services atlas maps dashboard portfolio accounting character settings; do
   capture dark "$page"
 done
 for page in today dashboard market markets trading settings; do
