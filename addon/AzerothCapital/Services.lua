@@ -46,7 +46,10 @@
 --            client's materials a tip, with the player's at least what they
 --            are worth plus the tip; the tip is the median of the player's
 --            own past tips from three services on; the player's own fee for
---            that enchant (`fees`) when one is set. One button, «Rispondi»,
+--            that enchant (`fees`) when one is set. «Invita» invites the
+--            player who asked to the group (one click, never by itself;
+--            when they join, a greeting for the group is written in the chat
+--            box, «Saluta» writes it again). «Rispondi»
 --            writes a short whisper in the chat box (the row is marked
 --            «risposta preparata»; «risposta inviata» once the game says the
 --            player whispered that player, then «scambio aperto» and
@@ -1434,14 +1437,14 @@ function S.Mark(row, step, now)
 end
 
 -- The furthest step of a row, as the row says it; nil before a reply.
-local STEP_TEXT = {
-	{ "served", "servizio fatto", "service done" }, { "traded", "scambio aperto", "trade opened" },
-	{ "sent", "risposta inviata", "reply sent" }, { "prepared", "risposta preparata", "reply prepared" },
-}
+-- (Each pair written out, so that it is a translation key.)
 function S.StepText(row)
-	for _, s in ipairs(STEP_TEXT) do
-		if row[s[1]] then return T(s[2], s[3]) end
-	end
+	if row.served then return T("servizio fatto", "service done") end
+	if row.traded then return T("scambio aperto", "trade opened") end
+	if row.joined then return T("nel gruppo", "in your group") end
+	if row.invited then return T("invitato", "invited") end
+	if row.sent then return T("risposta inviata", "reply sent") end
+	if row.prepared then return T("risposta preparata", "reply prepared") end
 	return nil
 end
 
@@ -2234,6 +2237,145 @@ function S.Reply(row)
 	return ok
 end
 
+-- ------------------------------------------------------------ the invite
+-- «Invita»: one click invites the player who asked into the group, never
+-- by itself, and only on a request the character can answer (an enchant
+-- it knows, or an ask for an enchanter: the only rows there are; not one
+-- marked as for an enchant it cannot make, not one served). When they
+-- join, the greeting for the group is written in the chat box and the
+-- player sends it with Enter: at once if the player stands still, out of
+-- combat and is not already typing (the chat box would take the keys of
+-- someone moving), otherwise the row's button, now «Saluta», writes it and
+-- a short message says they joined. Nothing is counted in the demand.
+
+-- Whether a row may be invited.
+function S.CanInvite(row)
+	if type(row) ~= "table" or row.served or row.unknownAsk then return false end
+	return row.spell ~= nil or row.generic == true
+end
+
+local function call(fn, ...)
+	if type(fn) ~= "function" then return nil end
+	local ok, v = pcall(fn, ...)
+	if ok then return v end
+	return nil
+end
+
+-- Whether the player who asked is in the player's group now (by the name
+-- with and without the realm; a name the game keeps secret is not).
+function S.InGroup(row)
+	if type(row) ~= "table" or not call(IsInGroup) then return false end
+	for _, who in ipairs({ row.who, row.name }) do
+		if type(who) == "string" and who ~= "" and not ns.Secret(who) then
+			if call(UnitInParty, who) or call(UnitInRaid, who) then return true end
+		end
+	end
+	return false
+end
+
+-- Whether the player can invite now: alone, or leading the group (or
+-- assisting a raid) with room in it. Returns ok, why.
+function S.InviteRoom()
+	if not call(IsInGroup) then return true end
+	local raid = call(IsInRaid) and true or false
+	if not (call(UnitIsGroupLeader, "player") or (raid and call(UnitIsGroupAssistant, "player"))) then
+		return false, T("Non guidi il gruppo: invita chi lo guida.", "You do not lead the group: the leader invites.")
+	end
+	if (tonumber(call(GetNumGroupMembers)) or 0) >= (raid and 40 or 5) then
+		return false, T("Il gruppo è pieno.", "The group is full.")
+	end
+	return true
+end
+
+-- Invites the player who asked (the game's C_PartyInfo.InviteUnit, the
+-- old InviteUnit on a client without it); the row says «invitato».
+function S.Invite(row)
+	if not S.CanInvite(row) then return false end
+	if S.InGroup(row) then return S.Greet(row) end
+	if not S.InviteRoom() then return false end
+	local P = C_PartyInfo
+	local fn = (type(P) == "table" and type(P.InviteUnit) == "function" and P.InviteUnit) or InviteUnit
+	if type(fn) ~= "function" or not pcall(fn, row.who) then return false end
+	row.invited = true
+	S.Refresh()
+	return true
+end
+
+-- Where the player is, as the game names it: «Trade District, Stormwind
+-- City»; nil when the game does not say.
+function S.Place()
+	local zone = call(GetRealZoneText) or call(GetZoneText)
+	if type(zone) ~= "string" or zone == "" then return nil end
+	local sub = call(GetSubZoneText)
+	if type(sub) == "string" and sub ~= "" and sub ~= zone then return sub .. ", " .. zone end
+	return zone
+end
+
+-- The greeting for the group once they joined, in the request's language
+-- (as the reply): the enchant and its price, where the player is and how
+-- the trade goes; for a generic ask, what they need and where.
+function S.GreetText(row, lang)
+	lang = OUT(lang or row.lang)
+	local r = row.spell and S.Recipe(row.spell)
+	local parts
+	if r then
+		parts = { string.format(TL(lang, "Ciao, benvenuto! %s.", "Hi, welcome! %s."), r.name) }
+		for _, l in ipairs(S.PriceLines(S.Materials(row.spell), lang, S.Fee(row.spell))) do parts[#parts + 1] = l .. "." end
+	else
+		parts = { TL(lang, "Ciao, benvenuto! Che incantamento ti serve?", "Hi, welcome! Which enchant do you need?") }
+	end
+	local place = S.Place()
+	if place then parts[#parts + 1] = string.format(TL(lang, "Sono a %s.", "I'm at %s."), place) end
+	if r then
+		parts[#parts + 1] = TL(lang, "Quando sei vicino aprimi lo scambio e metti l'oggetto nell'ultimo spazio in basso.",
+			"When you're close, open a trade and put the item in the bottom slot.")
+	end
+	return cut(clean(table.concat(parts, " ")), 240)
+end
+
+-- Writes the greeting in the chat box, to the group (to the raid in a
+-- raid); the player sends it with Enter.
+function S.Greet(row)
+	if type(row) ~= "table" then return false end
+	local ok = S.OpenChat((call(IsInRaid) and "/ra " or "/p ") .. S.GreetText(row))
+	if ok then row.greeted = true end
+	S.Refresh()
+	return ok
+end
+
+-- Whether the chat box may open by itself now: out of combat, standing
+-- still, no chat box already open.
+function S.MayOpenChat()
+	if ns.InCombat() then return false end
+	local speed = call(GetUnitSpeed, "player")
+	if type(speed) == "number" and speed > 0 then return false end
+	local U = ChatFrameUtil
+	local active = call(type(U) == "table" and U.GetActiveWindow or nil) or call(ChatEdit_GetActiveWindow)
+	return active == nil
+end
+
+-- The group changed (GROUP_ROSTER_UPDATE): a player invited from a row who
+-- joined gets the greeting written, or the row's «Saluta» and a message.
+-- Returns the rows that joined.
+function S.OnRoster()
+	local joined = {}
+	for _, r in ipairs(S.Active()) do
+		if r.invited and not r.joined and S.InGroup(r) then
+			r.joined = true
+			joined[#joined + 1] = r
+		end
+	end
+	if #joined == 0 then return joined end
+	local first = joined[1]
+	if S.MayOpenChat() then
+		S.Greet(first)
+	else
+		S.alertWay = S.ShowAlert(string.format(T("%s è nel gruppo: «Saluta» scrive il messaggio per il gruppo.", "%s joined your group: «Greet» writes the message for the group."), clean(first.name)))
+		S.Refresh()
+	end
+	return joined
+end
+
 -- «Enchant Boots - Greater Agility» → «Boots Greater Agility»; on a
 -- German, French or Spanish client «Stiefel verzaubern - Große
 -- Beweglichkeit» → «Stiefel Große Beweglichkeit», «Enchantement de bottes
@@ -2803,12 +2945,19 @@ function S.Lines(row, memo)
 		tip[#tip + 1] = T("Servizio fatto: lo scambio con l'incantamento è andato a buon fine.", "Service done: the trade with the enchant went through.")
 	elseif row.traded then
 		tip[#tip + 1] = T("Scambio aperto con questo giocatore.", "Trade opened with this player.")
+	elseif row.joined then
+		tip[#tip + 1] = T("Nel gruppo: «Saluta» scrive il messaggio per il gruppo, lo mandi tu con Invio.", "In your group: «Greet» writes the message for the group, you send it with Enter.")
+	elseif row.invited then
+		tip[#tip + 1] = T("Invitato nel gruppo: quando entra, il saluto per il gruppo si scrive nella chat.", "Invited to your group: when they join, the greeting for the group is written in the chat box.")
 	elseif row.sent then
 		tip[#tip + 1] = T("Risposta inviata: il gioco dice che gli hai scritto.", "Reply sent: the game says you whispered them.")
 	elseif row.prepared then
 		tip[#tip + 1] = T("Risposta preparata: è nella chat, la mandi tu con Invio.", "Reply prepared: it is in the chat box, you send it with Enter.")
 	end
 	tip[#tip + 1] = T("Rispondi: scrive la risposta nella chat; la mandi tu con Invio.", "Reply: writes the answer in the chat box; you send it with Enter.")
+	if S.CanInvite(row) then
+		tip[#tip + 1] = T("Invita: lo invita nel gruppo; quando entra, il saluto si scrive nella chat e lo mandi tu con Invio.", "Invite: invites them to your group; when they join, the greeting is written in the chat box and you send it with Enter.")
+	end
 	tip[#tip + 1] = (row.generic and not row.classified) and T("Clic destro: «Era per…» quando sai cosa voleva, o togli la richiesta.", "Right click: «It was for…» once you know what they wanted, or remove it.")
 		or (r and T("Clic destro: la tua tariffa per questo incantamento, o togli la richiesta.", "Right click: your fee for this enchant, or remove it."))
 		or T("Clic destro: togli la richiesta.", "Right click: remove it.")
@@ -3221,7 +3370,7 @@ function S.NewRow(parent, width, o)
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints(b)
 	hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.06)
-	b.head = label(b, "GameFontNormalSmall", width - (o.dismiss and 116 or 92))
+	b.head = label(b, "GameFontNormalSmall", width - (o.dismiss and 116 or 92) - 66)
 	b.head:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -2)
 	b.info = label(b, "GameFontHighlightSmall", width - 8)
 	b.info:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -18)
@@ -3233,6 +3382,27 @@ function S.NewRow(parent, width, o)
 			"Writes a whisper in the chat box with the enchant and the price. Nothing is sent: you send it with Enter.") })
 	end)
 	b.reply:SetScript("OnLeave", hide)
+	-- «Invita» beside it, on a request the character can answer; «Saluta»
+	-- once they joined.
+	b.invite = button(b, T("Invita", "Invite"), 64, 18)
+	b.invite:SetPoint("TOPRIGHT", b.reply, "TOPLEFT", -2, 0)
+	b.invite:SetScript("OnClick", function()
+		local row = b.row
+		if not row then return end
+		if row.joined or S.InGroup(row) then ns.Safe(S.Greet, row) else ns.Safe(S.Invite, row) end
+	end)
+	b.invite:SetScript("OnEnter", function(self)
+		local row = b.row
+		if row and (row.joined or S.InGroup(row)) then
+			tooltip(self, { T("Saluta", "Greet"), T("Scrive nella chat del gruppo il messaggio per chi è entrato: l'incantamento, il prezzo, dove sei e come fare lo scambio. Lo mandi tu con Invio.",
+				"Writes the message for the group in the chat box: the enchant, the price, where you are and how the trade goes. You send it with Enter.") })
+			return
+		end
+		local ok, why = S.InviteRoom()
+		tooltip(self, { T("Invita", "Invite"), T("Invita nel gruppo chi ha chiesto: mai da solo, solo con questo clic. Quando entra, il saluto per il gruppo si scrive nella chat e lo mandi tu con Invio.",
+			"Invites the player who asked to your group: never by itself, only with this click. When they join, the greeting for the group is written in the chat box and you send it with Enter."), (not ok and why) or nil })
+	end)
+	b.invite:SetScript("OnLeave", hide)
 	if o.dismiss then
 		b.dismiss = button(b, "×", 20, 18)
 		b.dismiss:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
@@ -3264,6 +3434,14 @@ function S.FillRow(b, row, memo)
 		b.info:SetText(l.info)
 	end
 	b.reply:Show()
+	if S.CanInvite(row) then
+		local joined = row.joined or (row.invited and S.InGroup(row))
+		b.invite:SetText(joined and T("Saluta", "Greet") or row.invited and T("Invitato", "Invited") or T("Invita", "Invite"))
+		if joined or S.InviteRoom() then b.invite:Enable() else b.invite:Disable() end
+		b.invite:Show()
+	else
+		b.invite:Hide()
+	end
 	if b.dismiss then b.dismiss:Show() end
 	b:Show()
 end
@@ -3476,6 +3654,7 @@ local function refreshRequests(f)
 			b.info:SetText(GREY .. (S.Enchanter() and T("Quando qualcuno in chat chiede un incantamento che sai fare, compare qui.", "When someone in chat asks for an enchant you can do, it shows here.")
 				or T("Serve Incantamento: apri una volta la sua finestra e i tuoi incantamenti si registrano.", "Needs Enchanting: open its window once and your enchants are recorded.")) .. "|r")
 			b.reply:Hide()
+			b.invite:Hide()
 			b.dismiss:Hide()
 			b:Show()
 		end
@@ -4601,6 +4780,7 @@ for _, event in ipairs(S.CHAT_EVENTS) do
 	ns.On(event, function(e, ...) S.OnChat(e, ...) end)
 end
 ns.On(S.SENT_EVENT, function(_, msg, target) S.OnWhisperSent(msg, target) end)
+ns.On("GROUP_ROSTER_UPDATE", function() S.OnRoster() end)
 ns.On("PLAYER_REGEN_ENABLED", function() S.AfterCombat() end)
 ns.On("SPELL_TEXT_UPDATE", function(_, spellID) S.SpellText(tonumber(spellID)) end)
 -- What the enchants known come from changes: a profession window read, a

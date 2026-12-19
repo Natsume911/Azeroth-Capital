@@ -2705,6 +2705,109 @@ do
 	reset()
 end
 
+-- ------------------------------------------------- «Invita» and «Saluta»
+-- One click invites the player who asked, only on a request the character
+-- can answer; when they join, the greeting for the group is written in
+-- the chat box (never sent): at once standing still out of combat with no
+-- chat box open, otherwise «Saluta» writes it and a message says they
+-- joined; not leading a group: the button is off and nothing is called.
+
+do
+	reset()
+	local invited, members, leader, speed, typing = {}, {}, true, 0, nil
+	C_PartyInfo = { InviteUnit = function(name) invited[#invited + 1] = name end }
+	function UnitInParty(name) return members[name] == true end
+	function UnitInRaid(name) if mock.group == "raid" and members[name] then return 1 end return nil end
+	function UnitIsGroupLeader(unit) return unit == "player" and leader end
+	function UnitIsGroupAssistant() return false end
+	function GetUnitSpeed() return speed end
+	function GetRealZoneText() return "Stormwind City" end
+	function GetSubZoneText() return "Trade District" end
+	ChatFrameUtil.GetActiveWindow = function() return typing end
+	mock.group = nil
+	local function buttonOf(name)
+		S.Refresh()
+		for _, b in ipairs(S.frame.rows) do
+			local r = rawget(b, "row")
+			if r and r.name == name then return b end
+		end
+	end
+	trade("LF +7 agi boots", "Inv-Realm")
+	local row, b = rowOf("Inv"), buttonOf("Inv")
+	check(S.CanInvite(row) and b and b.invite:IsShown() and b.invite:GetText() == "Invita" and b.invite:IsEnabled(), "an enchant the character knows: «Invita», on")
+	check(S.CanInvite({ generic = true }) and not S.CanInvite({ generic = true, unknownAsk = { slot = "boots" } }) and not S.CanInvite({ spell = 20023, served = true }),
+		"a generic ask may be invited; one marked for an enchant not known, or served, may not")
+	-- The click: the game's invite, nothing written, nothing sent.
+	mock.chatOpened = {}
+	check(b.invite:Click() and invited[1] == "Inv-Realm" and row.invited and #mock.chatOpened == 0, "one click invites the player who asked, by their name with the realm")
+	b = buttonOf("Inv")
+	check(b.invite:GetText() == "Invitato" and has(saw(b.head:GetText()), "invitato"), "the row says «invitato»: " .. tostring(b.head:GetText()))
+	-- Someone else joining changes nothing.
+	mock.group, members.Other = "party", true
+	mock.fire("GROUP_ROSTER_UPDATE")
+	check(not row.joined and #mock.chatOpened == 0, "another player joining: nothing")
+	-- They join, standing still out of combat: the greeting, written for the group.
+	members["Inv-Realm"] = true
+	mock.fire("GROUP_ROSTER_UPDATE")
+	local w = mock.chatOpened[1]
+	check(row.joined and w and saw(w.text) == "/p Hi, welcome! Enchant Boots - Greater Agility. With your materials: tip as you like. With mine: at least 2g 40s + tip. I'm at Trade District, Stormwind City. When you're close, open a trade and put the item in the bottom slot.",
+		"they joined: the greeting written in the group's chat box: " .. tostring(w and w.text))
+	check(#mock.chatSent == 0, "never sent")
+	b = buttonOf("Inv")
+	check(b.invite:GetText() == "Saluta" and b.invite:IsEnabled() and has(saw(b.head:GetText()), "nel gruppo"), "the row: «nel gruppo», «Saluta»")
+	mock.fire("GROUP_ROSTER_UPDATE")
+	check(#mock.chatOpened == 1, "once: the next change of the group writes nothing more")
+	check(b.invite:Click() and #mock.chatOpened == 2 and has(mock.chatOpened[2].text, "/p Hi, welcome!"), "«Saluta» writes it again")
+	-- Moving, typing or in combat when they join: no chat box, a message and «Saluta».
+	for _, case in ipairs({ { "Mover", function() speed = 7 end }, { "Typer", function() typing = {} end }, { "Fighter", function() combat = true end } }) do
+		trade("LF crusader", case[1])
+		check(S.Invite(rowOf(case[1])), case[1] .. ": invited")
+		case[2]()
+		local n, way = #mock.chatOpened, nil
+		S.alertWay = nil
+		members[case[1]] = true
+		mock.fire("GROUP_ROSTER_UPDATE")
+		way = S.alertWay
+		speed, typing, combat = 0, nil, false
+		check(rowOf(case[1]).joined and #mock.chatOpened == n and way ~= nil, case[1] .. ": no chat box opened by itself, a message instead")
+		local bb = buttonOf(case[1])
+		check(bb and bb.invite:GetText() == "Saluta" and bb.invite:Click() and #mock.chatOpened == n + 1, case[1] .. ": «Saluta» writes it")
+	end
+	-- In a raid: to the raid. A generic ask in Italian: what they need, in Italian.
+	mock.group = "raid"
+	trade("cerco incantatore", "Cliente")
+	check(S.Invite(rowOf("Cliente")), "a generic ask: invited")
+	members.Cliente = true
+	mock.fire("GROUP_ROSTER_UPDATE")
+	w = mock.chatOpened[#mock.chatOpened]
+	check(w and saw(w.text) == "/ra Ciao, benvenuto! Che incantamento ti serve? Sono a Trade District, Stormwind City.", "in a raid, to the raid; in the request's language: " .. tostring(w and w.text))
+	-- Not leading the group: off, and nothing is called.
+	leader = false
+	trade("LF +7 agi boots", "Late")
+	local n = #invited
+	b = buttonOf("Late")
+	check(b.invite:IsShown() and not b.invite:IsEnabled() and not b.invite:Click() and not S.Invite(rowOf("Late")) and #invited == n, "not leading the group: «Invita» off, no invite")
+	check(select(2, S.InviteRoom()) == "Non guidi il gruppo: invita chi lo guida.", "and why")
+	leader = true
+	mock.group, mock.groupSize = "party", 5
+	check(not S.InviteRoom() and select(2, S.InviteRoom()) == "Il gruppo è pieno.", "a full party: off")
+	mock.groupSize = nil
+	-- No place known: the greeting goes without it.
+	GetRealZoneText, GetSubZoneText = nil, nil
+	check(S.GreetText({ generic = true }, "en") == "Hi, welcome! Which enchant do you need?", "no place: the greeting without it")
+	-- The game without C_PartyInfo: the old InviteUnit.
+	C_PartyInfo = nil
+	local old
+	function InviteUnit(name) old = name end
+	mock.group = nil
+	trade("LF +7 agi boots", "Oldway")
+	check(S.Invite(rowOf("Oldway")) and old == "Oldway", "the old InviteUnit on a client without C_PartyInfo")
+	InviteUnit, UnitInParty, UnitInRaid, UnitIsGroupLeader, UnitIsGroupAssistant, GetUnitSpeed = nil, nil, nil, nil, nil, nil
+	ChatFrameUtil.GetActiveWindow = nil
+	mock.group = nil
+	reset()
+end
+
 -- --------------------------------------------- the game's own glyphs
 
 do
