@@ -18,6 +18,16 @@ summary field. Update it with every release that changes what the player sees.
 No new interface to learn: it adds what to do, and why, to the game's tooltip, profession window, auction
 house and bags.
 
+## New in 0.15
+
+- **To start, in four steps.** The first time you log in, a small card shows what the addon found (your
+  character, your market, your professions), asks you to open the auction house once, and then shows your first
+  opportunity at today's prices with a button for its first step. Already using the addon? It never opens by
+  itself for you; `/ac start` shows it.
+- **One way to do things: the game's own windows.** The addon's old optional panels (the Next step card, the
+  Auction and Profession panels) are retired: buying, selling and crafting happen in the game's auction house and
+  profession window, with the addon's lists, prices and counts in them, and the terminal keeps the rest.
+
 ## New in 0.14
 
 - **In your language.** The addon now speaks English, Deutsch, Français, Español and Italiano, as your game
@@ -132,6 +142,8 @@ filled in, to copy, and the Discord invite. Or join the
 [azerothcapital.com/feedback](https://azerothcapital.com/feedback/).
 
 ## In italiano
+
+**Novità della 0.15.** Al primo accesso una piccola scheda, «Per cominciare», mostra cosa ha trovato l'addon (personaggio, mercato, professioni), ti chiede di aprire una volta la casa d'aste e poi ti dà la prima opportunità ai prezzi di oggi, con il pulsante per il primo passo; se usi già l'addon non si apre da sola (`/ac inizia` la mostra). I vecchi pannelli facoltativi (Prossimo passo, Pannello asta, Pannello professione) sono ritirati: compri, vendi e crei nelle finestre del gioco, con le liste, i prezzi e le quantità dell'addon dentro.
 
 **Novità della 0.14.** L'addon parla italiano, inglese, tedesco, francese e spagnolo, come il tuo client, e il
 radar degli incantamenti legge le richieste in tutte e cinque le lingue. Accanto a *Rispondi* c'è *Invita*: un clic
