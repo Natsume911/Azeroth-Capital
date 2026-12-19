@@ -26,11 +26,11 @@ C.KNOWN = {
 	{ key = "TradeSkillMaster", names = { "TradeSkillMaster" },
 		note = "its auction window replaces the game's: chips and written prices show in the game's window only; a post from its window is checked after it" },
 	{ key = "Questie", names = { "Questie" }, note = "map pins and item tooltip lines side by side" },
-	{ key = "ElvUI", names = { "ElvUI" }, note = "with its bags on, the gold corner on items to sell shows in the game's own bags only" },
+	{ key = "ElvUI", names = { "ElvUI" }, note = "with its bags on, the green corner on items to sell shows in the game's own bags only" },
 	{ key = "Leatrix_Plus", names = { "Leatrix_Plus" }, note = "tooltip and interface changes side by side; no shared setting" },
 	{ key = "TomTom", names = { "TomTom" }, note = "waypoints and arrow for /ac go, routes and map points" },
 	{ key = "Bags", names = { "Bagnon", "AdiBags", "Baganator", "ArkInventory", "BetterBags" },
-		note = "bags replaced: the gold corner on items to sell shows in the game's own bags only" },
+		note = "bags replaced: the green corner on items to sell shows in the game's own bags only" },
 	{ key = "Skillet", names = { "Skillet", "Skillet-Classic" },
 		note = "profession window replaced: profits and quantities show in the game's window only" },
 }

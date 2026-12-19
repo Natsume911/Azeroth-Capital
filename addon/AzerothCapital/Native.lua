@@ -7,7 +7,7 @@
 --     its own box (NativeCraft.lua);
 --   * the auction house gets the shopping list as chips over its search,
 --     the quantity and price ceiling when buying, the right price written
---     when selling, a gold corner on what to sell and a red label on
+--     when selling, a green corner on what to sell and a red label on
 --     undercut auctions (NativeAuction.lua);
 --   * the login says the day's plan in one chat line, the minimap button's
 --     tooltip lists its steps (Session.lua, Minimap.lua).
@@ -328,7 +328,7 @@ end
 -- path from the app or of the addon's own) cannot say what it needs: before
 -- the first read, every material of an Alchemy path looked like something
 -- to sell. Until then its trade goods and recipe items get no word to sell
--- them, at auction or to a merchant, and no gold corner; the line says to
+-- them, at auction or to a merchant, and no green corner; the line says to
 -- open it once. Gathering professions (no recipes) are never unread.
 
 -- The professions that have recipes: the game's own table of them

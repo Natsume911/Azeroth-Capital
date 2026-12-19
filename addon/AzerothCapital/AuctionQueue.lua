@@ -6,7 +6,7 @@
 --            (or the addon's own scans) worked out and the gold the plan's
 --            reserve leaves: the list over the game's search;
 --   post   : goods in the bags to sell, within the plan's price band: the
---            gold corners, the key and the seller's guard;
+--            green corners, the key and the seller's guard;
 --   check  : your own auctions, searched one by one when the game's
 --            Auctions tab opens, so that its labels say what is undercut.
 --

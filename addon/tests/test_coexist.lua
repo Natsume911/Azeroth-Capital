@@ -57,7 +57,7 @@ local C = ns.Coexist
 do
 	local seen = AzerothCapitalDB.coexist and AzerothCapitalDB.coexist.seen or {}
 	check(table.concat(seen, ",") == "Auctionator,ElvUI,Bagnon", "the known addons loaded are noted: " .. table.concat(seen, ","))
-	check(has(C.Status(), "Auctionator (") and has(C.Status(), "ElvUI (") and has(C.Status(), "gold corner"), "the self-test's line says what living beside them means: " .. C.Status())
+	check(has(C.Status(), "Auctionator (") and has(C.Status(), "ElvUI (") and has(C.Status(), "green corner"), "the self-test's line says what living beside them means: " .. C.Status())
 	ns.Selftest(true)
 	local found = false
 	for _, n in ipairs(AzerothCapitalDB.selftest.notes) do if has(n, "other addons: Auctionator") then found = true end end

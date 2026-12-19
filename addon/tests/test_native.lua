@@ -570,11 +570,11 @@ do
 	check(#mock.calls == 2 + 2 and #mock.violations == 0, "nothing posted: the game's Post button does it")
 end
 
--- Bags: a gold corner on what to sell today.
+-- Bags: a green corner on what to sell today.
 do
 	local first, silverleaf = mock.bagFrames[1].buttons[1], mock.bagFrames[1].buttons[3]
 	A.PaintBags()
-	check(A.Added(silverleaf).corner and A.Added(silverleaf).corner:IsShown(), "the plan's product in the bags gets a gold corner")
+	check(A.Added(silverleaf).corner and A.Added(silverleaf).corner:IsShown(), "the plan's product in the bags gets a green corner")
 	check(not (A.Added(first).corner and A.Added(first).corner:IsShown()), "the rest does not")
 	check(A.marked == 1, "one slot marked")
 end

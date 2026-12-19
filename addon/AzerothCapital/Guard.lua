@@ -794,7 +794,10 @@ end
 local COLOR = {
 	bad = { 1, 0.36, 0.33 }, warn = { 1, 0.76, 0.3 }, ok = { 0.4, 0.86, 0.5 }, none = { 0.62, 0.62, 0.62 },
 }
-local HEX = { bad = "ffff5c54", warn = "ffffc24d", ok = "ffffffff", none = "ff9e9e9e" }
+-- The colour code of the game's windows (Native.lua): red loses, amber is a
+-- caution, green earns, grey is information; the box's lines as the line
+-- under the Post button has them.
+local HEX = { bad = "ffff5c54", warn = "ffffc24d", ok = "ff66db80", none = "ff9e9e9e" }
 
 function G.Enabled()
 	return ns.db ~= nil and ns.db.settings.guard ~= false

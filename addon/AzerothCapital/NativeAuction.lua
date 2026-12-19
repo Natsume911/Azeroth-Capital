@@ -19,9 +19,10 @@
 --          button posts.
 --   Bags   while the house is open, the bag slots holding the five items
 --          worth the most gold of what the plan or the stock for the reset
---          says to sell today get a gold corner (never a material or
---          recipe of a profession never read); the game's right-click puts
---          them in the sell window.
+--          says to sell today get a green corner (selling earns: the colour
+--          of the tooltip's «Vendi a»; never a material or recipe of a
+--          profession never read); the game's right-click puts them in the
+--          sell window.
 --   Undercut  on the game's Auctions tab, your undercut auctions get a red
 --          label with the price under yours and who asks it (the game's
 --          own window names every seller); your other characters are
@@ -37,7 +38,8 @@ ns.NativeAuction = A
 
 local function T(it, en) return ns.T(it, en) end
 local WHITE8 = "Interface\\Buttons\\WHITE8X8"
-local RED, GREEN = { 1, 0.36, 0.33 }, { 0.4, 0.86, 0.5 }
+-- The colour code of the game's windows (Native.lua).
+local RED, GREEN, AMBER = N.COLORS.red, N.COLORS.green, N.COLORS.amber
 
 -- What the addon adds to a game frame is kept beside it, never in it:
 -- weak tables keyed by the frame (the price written, the corner, a label).
@@ -48,7 +50,7 @@ local WAIT = { "si aggancia quando apri la casa d'aste", "attaches when the auct
 N.Define("auction:chips", { "Asta: lista della spesa sopra la ricerca", "Auction: the shopping list over the search" }, WAIT)
 N.Define("auction:buy", { "Asta: quantità e prezzo massimo quando compri", "Auction: quantity and most to pay when buying" }, WAIT)
 N.Define("auction:sell", { "Asta: prezzo scritto quando vendi", "Auction: the price written when selling" }, WAIT)
-N.Define("auction:bags", { "Asta: angolo d'oro su cosa vendere", "Auction: gold corner on what to sell" }, { "si aggancia al login", "attaches at login" })
+N.Define("auction:bags", { "Asta: angolo verde su cosa vendere", "Auction: green corner on what to sell" }, { "si aggancia al login", "attaches at login" })
 N.Define("auction:undercut", { "Asta: chi vende sotto di te, nella scheda Aste", "Auction: undercut auctions in the Auctions tab" }, WAIT)
 
 local function soon(key, f, delay)
@@ -431,8 +433,9 @@ function A.UpdateCeiling(unitPrice)
 	if not price and type(d.UnitPrice) == "table" and type(d.UnitPrice.GetAmount) == "function" then price = tonumber((d.UnitPrice:GetAmount())) end
 	local n = within(shownItem(f), e.max)
 	if n == 0 then
+		-- Nothing to buy now: wait (a caution, not a loss).
 		text:SetText(string.format(T("Nessuno vende sotto il tuo prezzo massimo di %s: non comprare ora.", "Nothing on sale within your most to pay of %s: do not buy now."), ns.Coins(e.max)))
-		text:SetTextColor(RED[1], RED[2], RED[3])
+		text:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
 	elseif price and price > e.max then
 		text:SetText(string.format(T("Sopra il tuo prezzo massimo di %s: comprane meno o aspetta.", "Over your most to pay of %s: buy fewer or wait."), ns.Coins(e.max)))
 		text:SetTextColor(RED[1], RED[2], RED[3])
@@ -606,7 +609,7 @@ function A.Posts()
 	return out
 end
 
--- The gold corners mark this many items at most: the ones worth selling
+-- The green corners mark this many items at most: the ones worth selling
 -- most. Marking all that could sell covered the bags (9 slots of 10).
 A.CORNERS = 5
 
@@ -625,7 +628,8 @@ local function corner(button, on)
 	local c = corners[button]
 	if on and not c then
 		c = button:CreateTexture(nil, "OVERLAY")
-		if c.SetColorTexture then c:SetColorTexture(0.85, 0.72, 0.4, 0.95) else c:SetTexture(WHITE8) c:SetVertexColor(0.85, 0.72, 0.4, 0.95) end
+		-- Green: selling earns (the tooltip's «Vendi a» is green too).
+		if c.SetColorTexture then c:SetColorTexture(GREEN[1], GREEN[2], GREEN[3], 0.95) else c:SetTexture(WHITE8) c:SetVertexColor(GREEN[1], GREEN[2], GREEN[3], 0.95) end
 		c:SetSize(8, 8)
 		c:SetPoint("TOPRIGHT", button, "TOPRIGHT", -2, -2)
 		corners[button] = c
@@ -635,7 +639,7 @@ local function corner(button, on)
 	end
 end
 
--- Paints the gold corners while the house is open, takes them away when
+-- Paints the green corners while the house is open, takes them away when
 -- it closes. Returns how many slots are marked.
 function A.PaintBags()
 	local enum = ContainerFrameUtil_EnumerateContainerFrames
@@ -875,7 +879,7 @@ function A.Next()
 		A.Search(pick)
 		return "search"
 	end
-	-- The posts as the gold corners have them: the most gold first, none a
+	-- The posts as the green corners have them: the most gold first, none a
 	-- profession never read may need.
 	local Q = ns.Queue
 	local posts = A.Posts()
