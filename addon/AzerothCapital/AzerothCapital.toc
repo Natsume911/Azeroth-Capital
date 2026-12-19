@@ -15,6 +15,9 @@
 
 Data\AppData.lua
 Locale.lua
+Locales\de.lua
+Locales\es.lua
+Locales\fr.lua
 Core.lua
 News.lua
 Windows.lua

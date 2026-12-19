@@ -12,13 +12,17 @@ local P = {}
 ns.Places = P
 
 local MAX_PLACES = 400
--- The words that ask for a kind of place (Italian and English).
+-- The words that ask for a kind of place (Italian and English; German,
+-- French and Spanish too, the words the catalogues' messages offer).
 local KIND_WORDS = {
-	trainer = { "istruttore", "istruttori", "trainer", "trainers" },
-	merchant = { "mercante", "mercanti", "venditore", "merchant", "merchants", "vendor" },
-	auction = { "asta", "aste", "casa d'aste", "banditore", "ah", "auction", "auction house", "auctioneer" },
-	bank = { "banca", "banchiere", "bank", "banker" },
-	mail = { "posta", "cassetta", "buca", "mail", "mailbox" },
+	trainer = { "istruttore", "istruttori", "trainer", "trainers", "lehrer", "maître", "maitre", "instructor" },
+	merchant = { "mercante", "mercanti", "venditore", "merchant", "merchants", "vendor", "händler", "haendler", "marchand", "marchands", "vendedor",
+		"mercader" },
+	auction = { "asta", "aste", "casa d'aste", "banditore", "ah", "auction", "auction house", "auctioneer", "auktionshaus", "auktion", "auktionator",
+		"hv", "hôtel des ventes", "hotel des ventes", "enchères", "commissaire-priseur", "subasta", "casa de subastas", "subastador" },
+	bank = { "banca", "banchiere", "bank", "banker", "bankier", "banque", "banquier", "banco", "banquero" },
+	mail = { "posta", "cassetta", "buca", "mail", "mailbox", "post", "briefkasten", "courrier", "boîte aux lettres", "boite aux lettres", "correo",
+		"buzón", "buzon" },
 }
 local KIND_NAMES = {
 	trainer = { "istruttore", "trainer" }, merchant = { "mercante", "merchant" }, auction = { "casa d'aste", "auction house" },

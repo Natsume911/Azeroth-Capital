@@ -211,3 +211,77 @@ term your language's game client uses (the client's own word wins).
 | vendor flip | arbitraggio | | | | | | | | |
 | gold (g) · silver (s) · copper (c) | oro (g) · argento (s) · rame (c) | | | | | | | | |
 | Blackwater (neutral house) | Blackwater | | | | | | | | |
+
+## Addon glossary
+
+The words the addon's German, French and Spanish catalogues
+(`i18n/addon/de.json`, `fr.json`, `es.json`) use, so that a new text says
+the same thing the same way. Where the game client already names a thing,
+its word is used; at run time the addon prefers the client's own value
+when the client speaks the language: profession names
+(`C_TradeSkillUI.GetTradeSkillDisplayName`, else the game's names in
+`Leveling.lua`), coin symbols (`GOLD_AMOUNT_SYMBOL`…), item and recipe
+names (always the client's). The tone is the Italian's: plain and informal
+(*du*, *tu*, *tú*).
+
+| English | Italiano | Deutsch | Français | Español |
+| --- | --- | --- | --- | --- |
+| auction house | casa d'aste | Auktionshaus | hôtel des ventes (HV) | casa de subastas |
+| auction (a listing) | asta | Auktion | enchère | subasta |
+| post (an auction) | mettere all'asta | einstellen | mettre en vente | subastar |
+| buyout | acquisto immediato | Sofortkauf | achat immédiat | compra inmediata |
+| deposit | deposito | Anzahlung | dépôt | depósito |
+| the auction house's cut | taglio | Gebühr | taxe | comisión |
+| undercut | qualcuno sotto di te | unterbieten | casser le prix, sous-coter | rebajar |
+| merchant (vendor) | mercante | Händler | marchand | vendedor |
+| trainer | istruttore | Lehrer | maître | instructor |
+| reagent / materials | reagente / materiali | Reagenz / Materialien, Mats | composant / composants, compos | componente / materiales |
+| craft | creazione | Herstellung, herstellen | fabrication, fabriquer | fabricación, fabricar |
+| disenchant | disincantare | entzaubern | désenchanter | desencantar |
+| enchanting service | servizio di incantamento | Verzauberungsdienst | service d'enchantement | servicio de encantamiento |
+| enchanter | incantatore | Verzauberer | enchanteur | encantador |
+| tip | mancia | Trinkgeld | pourboire | propina |
+| fee (the player's own) | tariffa | Gebühr | tarif | tarifa |
+| whisper | sussurro | Flüstern, anflüstern | chuchotement, chuchoter | susurro, susurrar |
+| Trade channel | Commercio | Handel(schannel) | Commerce | Comercio |
+| bags · bank · mail | borse · banca · posta | Taschen · Bank · Post | sacs · banque · courrier | bolsas · banco · correo |
+| skill (a profession's) | abilità | Fertigkeit | compétence | habilidad |
+| Apprentice · Journeyman · Expert · Artisan | Apprendista · Lavorante · Esperto · Artigiano | Lehrling · Geselle · Experte · Fachmann | Apprenti · Compagnon · Expert · Artisan | Aprendiz · Oficial · Experto · Artesano |
+| cooldown | tempo di ricarica | Abklingzeit | temps de recharge | tiempo de reutilización |
+| tooltip | tooltip | Tooltip | infobulle | descripción |
+| Today (page) | Oggi | Heute | Aujourd'hui | Hoy |
+| next step | prossimo passo | nächster Schritt | prochaine étape | siguiente paso |
+| sales a day | vendite al giorno | Verkäufe pro Tag | ventes par jour | ventas al día |
+| usual price | prezzo solito | üblicher Preis | prix habituel | precio habitual |
+| bargain | occasione | Schnäppchen | bonne affaire | ganga |
+| vendor flip | arbitraggio | Händler-Arbitrage | arbitrage marchand | arbitraje de vendedor |
+| reserve (gold kept aside) | riserva | Reserve | réserve | reserva |
+| floor (lowest price to post) | minimo | Mindestpreis | plancher | mínimo |
+| scan | scansione | Scan | scan | escaneo |
+| farming session | sessione di farming | Farmsitzung | session de farm | sesión de farmeo |
+| gathering node | nodo di raccolta | Sammelpunkt | point de récolte | nodo de recolección |
+| raid night | serata di raid | Raidabend | soirée de raid | noche de banda |
+| Merchant's Favor | Favore del Mercante | Gunst des Händlers | Faveur du marchand | Favor del mercader |
+| gold · silver · copper (symbols) | g · s · c | g · s · k | po · pa · pc | o · p · c |
+| Blackwater (neutral house) | Blackwater | Blackwater | Blackwater | Blackwater |
+
+Professions, as the game names them: Alchemy (Alchemie, Alchimie,
+Alquimia), Blacksmithing (Schmiedekunst, Forge, Herrería), Cooking
+(Kochkunst, Cuisine, Cocina), Enchanting (Verzauberkunst, Enchantement,
+Encantamiento), Engineering (Ingenieurskunst, Ingénierie, Ingeniería),
+First Aid (Erste Hilfe, Secourisme, Primeros auxilios), Leatherworking
+(Lederverarbeitung, Travail du cuir, Peletería), Tailoring (Schneiderei,
+Couture, Sastrería), Mining (Bergbau, Minage, Minería), Fishing (Angeln,
+Pêche, Pesca), Herbalism (Kräuterkunde, Herboristerie, Herboristería),
+Skinning (Kürschnerei, Dépeçage, Desuello).
+
+Stats, as the game names them: Agility (Beweglichkeit, Agilité,
+Agilidad), Strength (Stärke, Force, Fuerza), Stamina (Ausdauer,
+Endurance, Aguante), Intellect (Intelligenz, Intelligence, Intelecto),
+Spirit (Willenskraft, Esprit, Espíritu), Spell Power (Zaubermacht,
+Puissance des sorts, Poder con hechizos), Healing Power (Heilkraft,
+Puissance des soins, Poder de sanación).
+
+The words the requests in chat are read with (other players' messages,
+any language at once) are not translations: they are the lists in
+`Services.lua`, with the short forms players write.

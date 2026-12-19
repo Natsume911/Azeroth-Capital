@@ -187,7 +187,8 @@ do
 	check(tip.shown == false, "and goes away")
 	tip.lines = {}
 	O.rows.lang.button.OnEnter(O.rows.lang.button)
-	check(tip.lines[1] == "Language" and has(tip.lines[2], "Automatic") and has(tip.lines[2], "/ac lang it|en|auto"), "the language's hover: " .. joined(tip.lines))
+	-- The catalogues shipped (German, French, Spanish) are offered too.
+	check(tip.lines[1] == "Language" and has(tip.lines[2], "Automatic") and has(tip.lines[2], "/ac lang it|en|de|es|fr|auto"), "the language's hover: " .. joined(tip.lines))
 	GameTooltip = nil
 	-- A click on a box flips its switch.
 	local before = O.State("tooltip")
@@ -296,7 +297,7 @@ do
 	ns.Command("lang auto")
 	check(s.lang == nil and has(chat()[1], "Lingua: Automatica (italiano)"), "/ac lang auto")
 	ns.Command("lang xx")
-	check(s.lang == nil and chat()[1] == "/ac lang it|en|auto", "anything else: how to use it")
+	check(s.lang == nil and chat()[1] == "/ac lang it|en|de|es|fr|auto", "anything else: how to use it")
 end
 
 -- ----------------------------------------------------------- the short help
