@@ -3,6 +3,14 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **The addon in German, French and Spanish.** Every text of the addon now reads in German, French or Spanish on a game client in that language (or when the app speaks it), with the game's own words: *Auktionshaus*, *Hôtel des ventes*, *Casa de subastas*; *Anzahlung*, *Dépôt*, *Depósito*; the professions as the client names them. Coin symbols and profession names are the client's own when it speaks the language (*12po 34pa* in French). Only the language spoken is kept in memory, as before; `/ac lang` and the options offer the new languages on a client that speaks them. The words they use are listed in `docs/TRANSLATING.md`, *Addon glossary*.
+- **Enchanting requests read in German, French and Spanish.** The chat radar reads every language at once, whatever your client's, since players mix them on the same realm: *suche Verzauberer*, *VZ gesucht*, *cherche enchanteur*, *un enchanteur dispo ?*, *busco encantador*, *¿algún encantador?*, and slots and stats as players write them, short forms included (*Stiefel +7 Bewegl*, *Armschienen Ausdauer +9*, *bottes +7 agi*, *brassards endu*, *arme 2M*, *botas +7 agilidad*, *pecho estadísticas +4*). Other enchanters' adverts stay out (*biete*, *verkaufe*, *vends*, *propose*, *vos compos*, *ofrezco*, *vendo*), and so do a French bid (*enchère*) and *me encanta*. On a German, French or Spanish client the recipes you know are read in its words too (slot, stat, rank), and a reply to someone who asked in the addon's language is written in it; otherwise in English, as before.
+- **Item names in German, French and Spanish.** The hourly market data now keeps every item's German, French and Spanish names beside the English and Italian ones, from the same Blizzard document (no request more per item); the items named before get them over the next runs. The apps download those names once a day, and the Market page and the search show an item in the app's language when its name is known, and find it by that name or the English one, accents or not (*etoffe* finds *Étoffe de lin*). In English nothing changes.
+- On a German, French or Spanish client the addon recognises your professions by the names the game gives them, and `/ac go` understands *Bank*, *Post*, *Händler*, *banque*, *hv*, *marchand*, *banco*, *subasta*, *vendedor*.
+
 ## 0.14.1
 
 ### Added
