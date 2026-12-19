@@ -69,7 +69,7 @@ The addon works inside the game's own windows: no window of its own opens by its
    - **Undercut**: on the game's **Auctions** tab your undercut auctions have a red label; cancel with the game's button.
 4. Open a profession: the game's recipe list shows each recipe's profit, a gold mark on the plan's recipes and *to level* on the path's next one. Pick a planned recipe: its count is already in the game's box; press **Create**.
 5. The mailbox's auction mail is collected and the bank's reagents taken out by themselves.
-6. Optional: `/ac` opens the **terminal** (*Today*, *Market*, *Production*, *Sell*); a click on the minimap button opens the **Next step** card, whose *Choose a key* binds a key that does the next step on the game's windows. To have the card and the Auction and Profession panels open by themselves as before, turn on **Azeroth Capital panels** in the options (Esc → Options → AddOns → Azeroth Capital) or type `/ac panels`.
+6. Optional: `/ac` opens the **terminal** (*Today*, *Market*, *Production*, *Sell*); a click on the minimap button opens it on **Today**, with the next step at the top and its button. To do the next step with a key on the game's windows, bind *Next step* in the game's Options › Keybindings › AddOns.
 
 ## 7. Optional: Battle.net account
 

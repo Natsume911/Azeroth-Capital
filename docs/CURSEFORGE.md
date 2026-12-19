@@ -100,8 +100,8 @@ for you.
 - **At login**, one chat line with today's plan.
 
 Every purchase, post, cancel and craft is **your click on the game's own button**: no sniping, no
-automation of protected actions. The addon's own panels (a terminal with Today, Market, Production and
-Sell; a *Next step* card) are still there for who wants them: right-click the minimap button.
+automation of protected actions. One window of its own, the terminal (Today with the next step, Market,
+Production, Sell), opens with a click on the minimap button.
 
 ## On its own, or with the free desktop app
 
