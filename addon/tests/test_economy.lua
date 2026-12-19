@@ -109,7 +109,7 @@ do
 	C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Tailoring", skillLevel = 90, maxSkillLevel = 150 } end
 	local label = K.Label(WAND_SPELL)
 	C_TradeSkillUI.GetBaseProfessionInfo = info
-	check(has(label, "|cff9e9e9e-1s 16c|r") and has(label, "(mercante)") and not has(label, "per salire"), "the row: the loss in grey, and that a merchant pays more: " .. tostring(label))
+	check(has(label, "|cffff5c54-1s 16c|r") and has(label, "(mercante)") and not has(label, "per salire"), "the row: the loss in red, and that a merchant pays more: " .. tostring(label))
 	-- The pane: the three facts in one line.
 	local pane = K.DetailText(WAND_SPELL)
 	check(has(pane, "Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione"), "the pane's three facts: " .. tostring(pane))

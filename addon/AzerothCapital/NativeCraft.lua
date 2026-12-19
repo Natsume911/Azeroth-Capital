@@ -1,18 +1,26 @@
 -- Azeroth Capital — the profession window, inside the game's own window
 -- (Blizzard_Professions, read from the client's own UI source):
 --
+--   Path     a slim bar along the top of the window: the skill on its way
+--            to 300 with the rank's cap and each stretch's end as ticks, the
+--            next step («Prossimo: 3 × Elixir of Lion's Strength, da 110 a
+--            125 · circa 1s 16c a punto»; a click picks its recipe in the
+--            game's list), or what stands in front of it (the rank to
+--            learn, and where; the recipe to learn, and where); a small
+--            toggle shows the next three stretches. The app's path, else
+--            the addon's own (Leveling.lua).
 --   List     each row of the game's recipe list gets a short label on its
---            right: the profit of one craft (green when it pays, grey
---            otherwise, «(mercante)» when a merchant pays more, nothing
---            when a price is unknown), «piano ×5» on the plan's recipes,
+--            right: the profit of one craft (green when it pays, red when
+--            it loses, «(mercante)» when a merchant pays more, nothing
+--            when a price is unknown), «crea 5» on the plan's recipes,
 --            «per salire · 1s 16c a punto» on the path's next one («per
---            salire · impara» while it is still to learn), «Tool · made
---            once» on a tool's recipe, the tool a recipe lacks.
+--            salire · impara» while it is still to learn), «Strumento» on a
+--            tool's recipe, the tool a recipe lacks (amber).
 --   Quantity picking a planned recipe writes the plan's quantity (as many
 --            as the bags allow) in the game's own quantity box; the path's
 --            next recipe gets the crafts its stretch takes. The game's
 --            Create button crafts.
---   Details  the recipe's pane gets its lines: «Piano: 5 · rende circa
+--   Details  the recipe's pane gets its lines: «Crea 5 · rende circa
 --            60s», one craft's three facts («Costo 3s 21c · ricavo 2s 5c
 --            (mercante) · -1s 16c a creazione»), and on the path's recipe
 --            its next step alone, «Prossimo: 10 × Greater Magic Wand, da
@@ -37,15 +45,19 @@ local function T(it, en) return ns.T(it, en) end
 -- What the addon adds to a game frame is kept beside it, never in it.
 local labels = setmetatable({}, { __mode = "k" })
 local lines = setmetatable({}, { __mode = "k" })
-local GOLD = "|cffd9b866"
-local GREEN = "|cff66db80"
-local GREY = "|cff9e9e9e"
-local ORANGE = "|cffff9933"
+-- The colour code of the game's windows (Native.lua).
+local HEX = N.HEX or {}
+local GOLD = HEX.gold or "|cffd9b866"
+local GREEN = HEX.green or "|cff66db80"
+local GREY = HEX.grey or "|cff9e9e9e"
+local AMBER = HEX.amber or "|cffffc24d"
+local RED = HEX.red or "|cffff5c54"
 
 local WAIT = { "si aggancia quando apri una professione", "attaches when a profession window opens" }
 N.Define("craft:list", { "Professione: profitto nell'elenco delle ricette", "Profession: profit in the recipe list" }, WAIT)
 N.Define("craft:quantity", { "Professione: quantità del piano nel riquadro", "Profession: the plan's quantity in the box" }, WAIT)
 N.Define("craft:details", { "Professione: una riga nei dettagli", "Profession: one line in the details" }, WAIT)
+N.Define("craft:path", { "Professione: la barra del percorso verso 300", "Profession: the path's bar to 300" }, WAIT)
 N.Define("trainer:list", { "Istruttore: costo e profitto di ogni ricetta", "Trainer: cost and profit of each recipe" }, { "si aggancia quando apri un istruttore", "attaches when a trainer opens" })
 N.Define("trainer:tooltip", { "Istruttore: materiali e resa nel tooltip", "Trainer: materials and return in the tooltip" }, { "si aggancia al login", "attaches at login" })
 
@@ -142,18 +154,24 @@ function K.PathCost(step)
 	return ok and c or nil
 end
 
--- One craft's profit with where it sells: «+12s» green, «-1s 16c» grey,
--- «(mercante)» when a merchant pays more than the auction house nets,
--- «(disincanto ~1g 2s)» when disenchanting it gives more than selling it.
+-- One craft's profit with where it sells: «+12s» green, «-1s 16c» red
+-- (even: grey), «(mercante)» when a merchant pays more than the auction
+-- house nets, «(disincanto ~1g 2s)» when disenchanting it gives more than
+-- selling it.
+local function signedColor(v)
+	if math.floor(math.abs(v) + 0.5) == 0 then return GREY end
+	return v > 0 and GREEN or RED
+end
 function K.ProfitText(v)
 	if not (v and v.profit) then return nil end
-	local text = (v.profit > 0 and GREEN or GREY) .. ns.Signed(v.profit) .. "|r"
+	local text = signedColor(v.profit) .. ns.Signed(v.profit) .. "|r"
 	if v.outlet == "merchant" then text = text .. GREY .. T(" (mercante)", " (merchant)") .. "|r" end
 	if v.outlet == "disenchant" and v.disenchant then text = text .. GREY .. string.format(T(" (disincanto ~%s)", " (disenchant ~%s)"), ns.Coins(v.disenchant)) .. "|r" end
 	return text
 end
 
--- A row's label: the plan's gold mark, or «per salire · 1s 16c a punto»
+-- A row's label: the plan's gold mark («crea 5»: the same verb as the
+-- tooltip's «Crea 5»), or «per salire · 1s 16c a punto»
 -- (the net cost of a skill point on the path's next recipe, never a bare
 -- negative number), or the profit of one craft with where it sells; a
 -- tool's recipe says it is made once; a recipe that asks for a tool the
@@ -170,11 +188,11 @@ function K.Label(spell)
 		-- The plan disenchants the batch (maybe by another character, whose
 		-- Enchanting the game's own value here does not see): the plan's
 		-- profit of one craft.
-		parts[#parts + 1] = GOLD .. string.format(T("piano ×%d", "plan ×%d"), info.plan) .. "|r" .. GREY .. T(" da disincantare", " to disenchant") .. "|r"
+		parts[#parts + 1] = GOLD .. string.format(T("crea %d", "craft %d"), info.plan) .. "|r" .. GREY .. T(" da disincantare", " to disenchant") .. "|r"
 		local one = info.profit and math.floor(info.profit / info.plan + 0.5)
-		if one then parts[#parts + 1] = (one > 0 and GREEN or GREY) .. ns.Signed(one) .. "|r" end
+		if one then parts[#parts + 1] = signedColor(one) .. ns.Signed(one) .. "|r" end
 	elseif info.plan then
-		parts[#parts + 1] = GOLD .. string.format(T("piano ×%d", "plan ×%d"), info.plan) .. "|r"
+		parts[#parts + 1] = GOLD .. string.format(T("crea %d", "craft %d"), info.plan) .. "|r"
 		parts[#parts + 1] = K.ProfitText(v)
 	elseif info.learn then
 		-- The path's next recipe, still to learn: the pane says how.
@@ -191,7 +209,7 @@ function K.Label(spell)
 		parts[#parts + 1] = K.ProfitText(v)
 	end
 	local missing = C and C.MissingTool and C.MissingTool(spell)
-	if missing then parts[#parts + 1] = ORANGE .. string.format(T("serve %s", "needs %s"), C.ToolName(missing)) .. "|r" end
+	if missing then parts[#parts + 1] = AMBER .. string.format(T("serve %s", "needs %s"), C.ToolName(missing)) .. "|r" end
 	if #parts == 0 then return nil end
 	return table.concat(parts, " ")
 end
@@ -254,8 +272,8 @@ function K.DetailText(spell)
 	local out = {}
 	if info.plan then
 		local outlet = C and C.OutletText and C.OutletText(info) or ""
-		out[#out + 1] = info.profit and string.format(T("Piano: %d%s · rende circa %s", "Plan: %d%s · earns about %s"), info.plan, outlet, ns.Coins(info.profit))
-			or string.format(T("Piano: %d%s", "Plan: %d%s"), info.plan, outlet)
+		out[#out + 1] = info.profit and string.format(T("Crea %d%s · rende circa %s", "Craft %d%s · earns about %s"), info.plan, outlet, ns.Coins(info.profit))
+			or string.format(T("Crea %d%s", "Craft %d%s"), info.plan, outlet)
 	end
 	local tool = toolOf(spell)
 	if tool then
@@ -379,8 +397,9 @@ function K.PaintList()
 	return n
 end
 
+local refreshAll
 local function paintSoon()
-	if ns.Debounce then ns.Debounce("craftlabels", 0.2, K.PaintList) else ns.Safe(K.PaintList) end
+	if ns.Debounce then ns.Debounce("craftlabels", 0.2, refreshAll) else ns.Safe(refreshAll) end
 end
 
 -- ------------------------------------------------- the quantity and the line
@@ -746,6 +765,398 @@ ns.On("TRAINER_SHOW", function()
 	K.AttachTrainer()
 end)
 
+-- ------------------------------------------------------- the path's bar
+--
+-- A slim bar along the top of the profession window (a child of its
+-- crafting page, so it shows on the recipes' tab only, over the window's
+-- top edge as the auction house's chips are: nothing of the game's is
+-- covered): the skill on its way to 300, the part the rank lets you reach
+-- now, each stretch's end as a tick (the ranks' in gold); one line under
+-- it with the next step and what a skill point costs on it, or what
+-- stands in front of it (a rank to learn, a recipe to learn, a tool to
+-- have once), and where. A small toggle shows the next three stretches. A
+-- click on a step picks its recipe in the game's list. The path is the
+-- app's when it sent one, else the addon's own (Leveling.lua); nothing is
+-- worked out here that the path did not say.
+
+local BAR_H, LINE_H, ROOM = 8, 14, 3
+local NEXT_LINES = 3
+
+-- A rank step in a few words: «Impara Esperto (fino a 225) dall'istruttore»,
+-- from a book, with a quest; and where (the first place the path names).
+function K.RankText(row)
+	local s = type(row) == "table" and row.step or nil
+	if type(s) ~= "table" then return nil end
+	local name, cap = ns.Plain(tostring(s.n or "?")), tonumber(s.b) or 0
+	local how = tostring(s.how or "trainer")
+	local text
+	if how == "book" then
+		text = string.format(T("Impara %s (fino a %d) da un libro", "Learn %s (up to %d) from a book"), name, cap)
+	elseif how == "quest" then
+		text = string.format(T("Impara %s (fino a %d) con una missione", "Learn %s (up to %d) with a quest"), name, cap)
+	else
+		text = string.format(T("Impara %s (fino a %d) dall'istruttore", "Learn %s (up to %d) at the trainer"), name, cap)
+	end
+	local place = type(s.places) == "table" and s.places[1] or nil
+	if type(place) == "table" and type(place[2]) == "string" and place[2] ~= "" then
+		local where = ns.Plain(place[2]) .. ((type(place[3]) == "string" and place[3] ~= "") and (", " .. ns.Plain(place[3])) or "")
+		text = text .. " · " .. where
+	end
+	return text
+end
+
+-- What a skill point costs on a stretch, in its colour: «circa 1s 16c a
+-- punto» (gold: the path's), «si ripaga» (green). nil when unknown.
+local function pointText(row)
+	local c = K.PathCost({ row = row })
+	if not c then return nil, nil end
+	if c.point > 0 then return GOLD .. string.format(T("circa %s a punto", "about %s a point"), ns.Coins(c.point)) .. "|r", c.point end
+	return GREEN .. T("si ripaga", "it pays for itself") .. "|r", c.point
+end
+
+-- One stretch of the path as the bar says it: { text, kind ("craft",
+-- "learn", "tool", "rank"), spell (the recipe a click picks), point (a
+-- skill point's cost), row }. `first`: the next step (what stands in front
+-- of it said whole, where included).
+function K.StretchLine(row, slug, first)
+	local L = ns.Leveling
+	if type(row) ~= "table" or not L then return nil end
+	local lead = GOLD .. (first and T("Prossimo", "Next") or T("Poi", "Then")) .. ":|r "
+	if row.kind == "r" then
+		return { kind = "rank", row = row, text = lead .. ((first or row.due) and AMBER or "") .. tostring(K.RankText(row)) .. ((first or row.due) and "|r" or "") }
+	end
+	if row.kind == "t" then
+		local text = string.format(T("%s, una volta sola", "%s, once"), tostring(row.name))
+		if row.cost then text = text .. " · " .. GOLD .. ns.Coins(row.cost) .. "|r" end
+		return { kind = "tool", row = row, spell = row.known and row.spell or nil, text = lead .. text }
+	end
+	if row.kind ~= "c" then return nil end
+	local name = L.Name(row.step)
+	local spell = tonumber(row.step.id)
+	if first and row.learn then
+		-- The recipe is still to learn: how, from where, then the crafts and
+		-- what a point costs.
+		local how = L.LearnFirst and L.LearnFirst(row, slug)
+		if how then
+			local point, copper = pointText(row)
+			return { kind = "learn", row = row, spell = spell, point = copper, text = AMBER .. how:gsub("%.$", "") .. "|r" .. (point and (" · " .. point) or "") }
+		end
+	end
+	local span = string.format(T("da %d a %d", "%d to %d"), tonumber(row.from) or 0, tonumber(row.to) or 0)
+	local body = row.crafts and string.format("%d × %s, %s", row.crafts, name, span) or string.format("%s, %s", name, span)
+	if row.learn then body = body .. T(" (da imparare)", " (to learn)") end
+	local point, copper = pointText(row)
+	return { kind = row.learn and "learn" or "craft", row = row, spell = spell, point = copper, text = lead .. body .. (point and (" · " .. point) or "") }
+end
+
+-- What stands in front of the path once a stretch is done, in a few words
+-- for the end of the next step's line: «a 75: impara Lavorante
+-- dall'istruttore» (a book, a quest), «a 110: compra Recipe: … all'asta».
+-- nil for a stretch that is not in the way.
+function K.BlockerText(row)
+	local L = ns.Leveling
+	if type(row) ~= "table" or not L then return nil end
+	if row.kind == "r" then
+		local s = row.step
+		local how = tostring(s.how or "trainer")
+		local where = how == "book" and T("da un libro", "from a book") or (how == "quest" and T("con una missione", "with a quest")) or T("dall'istruttore", "at the trainer")
+		return string.format(T("a %d: impara %s %s", "at %d: learn %s %s"), tonumber(s.a) or 0, ns.Plain(tostring(s.n or "?")), where)
+	end
+	if row.kind == "c" and row.learn then
+		-- (As the Next step's title has it: Leveling.lua L.LearnTitle.)
+		local learn, at = row.learn, tonumber(row.from) or 0
+		local recipe = L.Name(row.step)
+		if learn.item and (tonumber(learn.have) or 0) > 0 then return string.format(T("a %d: usa %s", "at %d: use %s"), at, learn.name or recipe) end
+		if learn.how == "vendor" then return string.format(T("a %d: compra %s da un mercante", "at %d: buy %s from a merchant"), at, learn.name or recipe) end
+		if learn.how == "auction" then return string.format(T("a %d: compra %s all'asta", "at %d: buy %s at the auction house"), at, learn.name or recipe) end
+		return string.format(T("a %d: impara %s dall'istruttore", "at %d: learn %s at the trainer"), at, recipe)
+	end
+	return nil
+end
+
+-- What the bar shows at the open profession window: { prof, slug, skill,
+-- max (the rank's cap), target (300), ticks = { { at, rank } }, lines (the
+-- next step, then up to three more stretches), ended (what to say when the
+-- path has nothing left) }; nil without a path.
+function K.Progress()
+	local name, skill, max = openProfession()
+	local L = ns.Leveling
+	if not (name and skill and L and L.Path and L.Rows) then return nil end
+	local ok, path, slug = pcall(L.Path, name)
+	if not (ok and type(path) == "table" and type(path.steps) == "table") then return nil end
+	max = tonumber(max) or skill
+	local target = tonumber(path.target) or 300
+	if target <= 0 then target = 300 end
+	local okRows, rows = pcall(L.Rows, path, skill, max)
+	if not (okRows and type(rows) == "table") then return nil end
+	local out = { prof = name, slug = slug, skill = skill, max = max, target = target, own = path.own and true or nil, rows = rows, ticks = {}, lines = {} }
+	-- The ticks: each stretch's end, and where each rank is needed (the cap
+	-- before it), one a point; a rank's wins.
+	local at = {}
+	for _, r in ipairs(rows) do
+		local x, rank
+		if r.kind == "c" then x = tonumber(r.to) elseif r.kind == "r" then x, rank = tonumber(r.step.a) or max, true end
+		if x and (at[x] == nil or rank) then
+			if at[x] == nil then out.ticks[#out.ticks + 1] = { at = x } end
+			at[x] = rank or false
+		end
+	end
+	for _, t in ipairs(out.ticks) do t.rank = at[t.at] or nil end
+	-- The next step as the path's step has it (Crafting.lua C.PathStep): a
+	-- rank due, a tool, or a stretch; a rank not due yet is no step.
+	local start
+	for k, r in ipairs(rows) do
+		if (r.kind == "r" and r.due) or r.kind == "t" or r.kind == "c" then start = k break end
+	end
+	for k = start or (#rows + 1), #rows do
+		if #out.lines > NEXT_LINES then break end
+		local line = K.StretchLine(rows[k], slug, #out.lines == 0)
+		if line then out.lines[#out.lines + 1] = line end
+	end
+	-- The next step's line says what stands in front of the path right
+	-- after it: the rank to learn, the recipe to learn, and where.
+	local after = out.lines[2]
+	local blocker = after and out.lines[1].kind ~= "rank" and K.BlockerText(after.row)
+	if blocker then
+		out.blocker = after
+		out.lines[1].text = out.lines[1].text .. " · " .. AMBER .. blocker .. "|r"
+	end
+	if #out.lines == 0 then
+		if skill >= target then
+			out.ended = T("Sei arrivato.", "You are there.")
+		elseif type(path.stop) == "string" and path.stop ~= "" then
+			out.ended = ns.Plain(path.stop)
+		elseif path.own then
+			out.ended = T("Il percorso finisce qui.", "The path ends here.")
+		else
+			out.ended = T("Il percorso dell'app finisce qui: sincronizza per averne uno nuovo.", "The app's path ends here: sync for a new one.")
+		end
+	end
+	out.next = out.lines[1]
+	return out
+end
+
+-- A line's click: its recipe picked in the game's list (writing in the
+-- game's windows off: said); a rank says where it is learned.
+function K.PickLine(line)
+	if type(line) ~= "table" then return nil end
+	if line.kind == "rank" then
+		local s = line.row and line.row.step
+		local where = type(s) == "table" and type(s.t) == "table" and s.t[2]
+		ns.Flash(ns.Plain(tostring(where or K.RankText(line.row) or "")))
+		return "rank"
+	end
+	if not line.spell then return nil end
+	if line.kind == "learn" and ns.Leveling and ns.Leveling.LearnFirst then
+		local how = ns.Leveling.LearnFirst(line.row, K.progress and K.progress.slug)
+		if how then ns.Flash(how) end
+	end
+	if K.Pick(line.spell) then return "picked" end
+	if not ns.WriteBoxes() then
+		ns.Flash(string.format(T("Prossimo: %s.", "Next: %s."), ns.Plain(ns.Leveling and ns.Leveling.Name(line.row.step) or tostring(line.spell))))
+		return "said"
+	end
+	return nil
+end
+
+-- The hover of a line: what the path says of the stretch; on the next
+-- step also the longer horizons (the rest of the rank against the gold,
+-- the rest of the path to 300); what a click does.
+local function lineTooltip(owner)
+	local line = owner.line
+	local L = ns.Leveling
+	if not (line and GameTooltip and L) then return end
+	GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+	local c = N.COLORS.gold
+	GameTooltip:AddLine(line.text, c[1], c[2], c[3], true)
+	local P = K.progress
+	for _, l in ipairs(line.row and L.Explain and L.Explain(line.row, P and P.skill, P and P.slug) or {}) do GameTooltip:AddLine(l, 1, 1, 1, true) end
+	if line == (P and P.next) and L.HorizonLines and P.rows then
+		for _, l in ipairs(L.HorizonLines(P.rows, P.skill, prices())) do GameTooltip:AddLine(l, 0.62, 0.62, 0.62, true) end
+	end
+	if line.spell then
+		GameTooltip:AddLine(T("Clic: la scegli nell'elenco del gioco.", "Click: picks it in the game's list."), 0.62, 0.62, 0.62, true)
+	end
+	GameTooltip:Show()
+end
+
+-- The hover of the bar: where the skill stands, what the ticks are.
+local function barTooltip(owner)
+	local P = K.progress
+	if not (P and GameTooltip) then return end
+	GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+	local c = N.COLORS.gold
+	GameTooltip:AddLine(string.format(T("%s: abilità %d, al massimo %d con il tuo rango; il percorso va fino a %d.", "%s: skill %d, at most %d with your rank; the path goes to %d."),
+		ns.Plain(tostring(P.prof)), P.skill, P.max, P.target), c[1], c[2], c[3], true)
+	GameTooltip:AddLine(T("Le tacche: dove finisce ogni tratto del percorso; in oro, i ranghi.", "The ticks: where each stretch of the path ends; in gold, the ranks."), 0.62, 0.62, 0.62, true)
+	if ns.Leveling and ns.Leveling.HorizonLines and P.rows then
+		for _, l in ipairs(ns.Leveling.HorizonLines(P.rows, P.skill, prices())) do GameTooltip:AddLine(l, 1, 1, 1, true) end
+	end
+	GameTooltip:Show()
+end
+
+local function newLine(bar)
+	local b = CreateFrame("Button", nil, bar)
+	b:SetHeight(LINE_H)
+	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
+	b.text:SetPoint("RIGHT", b, "RIGHT", 0, 0)
+	b.text:SetJustifyH("LEFT")
+	if b.text.SetWordWrap then b.text:SetWordWrap(false) end
+	b:SetScript("OnClick", function(self) ns.Safe(K.PickLine, self.line) end)
+	b:SetScript("OnEnter", function(self) ns.Safe(lineTooltip, self) end)
+	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	return b
+end
+
+local function setToggle(button, open)
+	local face = open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up"
+	if button.SetNormalTexture then button:SetNormalTexture(face) end
+	if button.SetPushedTexture then button:SetPushedTexture(open and "Interface\\Buttons\\UI-MinusButton-Down" or "Interface\\Buttons\\UI-PlusButton-Down") end
+	button.open = open
+end
+
+local WHITE8 = "Interface\\Buttons\\WHITE8X8"
+
+-- The bar, made once.
+function K.BuildBar()
+	if K.bar then return K.bar end
+	local p, f = page(), ProfessionsFrame
+	if not p then return nil end
+	local bar = CreateFrame("Frame", "AzerothCapitalPathBar", p, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	bar:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 58, 4)
+	bar:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -6, 4)
+	bar:SetHeight(ROOM * 2 + BAR_H + 3 + LINE_H)
+	if bar.SetBackdrop then
+		bar:SetBackdrop({ bgFile = WHITE8, edgeFile = WHITE8, edgeSize = 1 })
+		bar:SetBackdropColor(0.06, 0.05, 0.04, 0.92)
+		bar:SetBackdropBorderColor(0.85, 0.72, 0.4, 0.6)
+	end
+	-- The track: hovered for what it shows.
+	local track = CreateFrame("Button", nil, bar)
+	track:SetPoint("TOPLEFT", bar, "TOPLEFT", 6, -ROOM - 1)
+	track:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -86, -ROOM - 1)
+	track:SetHeight(BAR_H)
+	track.bg = track:CreateTexture(nil, "BACKGROUND")
+	track.bg:SetAllPoints(track)
+	track.bg:SetColorTexture(0.15, 0.13, 0.1, 1)
+	-- What the rank lets you reach now, lighter; what you have, gold; the
+	-- stretch you are on, gold faded.
+	track.reach = track:CreateTexture(nil, "BORDER")
+	track.reach:SetColorTexture(0.3, 0.27, 0.21, 1)
+	track.ahead = track:CreateTexture(nil, "ARTWORK")
+	track.ahead:SetColorTexture(0.85, 0.72, 0.4, 0.35)
+	track.fill = track:CreateTexture(nil, "ARTWORK", nil, 1)
+	track.fill:SetColorTexture(0.85, 0.72, 0.4, 1)
+	track.ticks = {}
+	track:SetScript("OnEnter", function(self) ns.Safe(barTooltip, self) end)
+	track:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	bar.track = track
+	bar.count = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	bar.count:SetPoint("LEFT", track, "RIGHT", 6, 0)
+	-- The toggle: the next stretches shown or not, remembered.
+	local toggle = CreateFrame("Button", nil, bar)
+	toggle:SetSize(14, 14)
+	toggle:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -4, -ROOM + 2)
+	if toggle.SetHighlightTexture then toggle:SetHighlightTexture("Interface\\Buttons\\UI-PlusButton-Hilight", "ADD") end
+	toggle:SetScript("OnClick", function(self)
+		ns.db.settings.pathBarOpen = (not self.open) and true or nil
+		ns.Safe(K.RefreshBar)
+	end)
+	toggle:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(self.open and T("Nascondi i prossimi tratti", "Hide the next stretches") or T("Mostra i prossimi tratti", "Show the next stretches"), 1, 1, 1)
+		GameTooltip:Show()
+	end)
+	toggle:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	bar.toggle = toggle
+	bar.lines = {}
+	K.bar = bar
+	return bar
+end
+
+-- A texture from `from` to `to` along the track (skill points over
+-- `target`); hidden when it has no width.
+local function span(track, tex, from, to, target, width)
+	from, to = math.max(0, from), math.min(target, to)
+	if to <= from then tex:Hide() return end
+	tex:ClearAllPoints()
+	tex:SetPoint("TOPLEFT", track, "TOPLEFT", math.floor(from / target * width + 0.5), 0)
+	tex:SetPoint("BOTTOMLEFT", track, "BOTTOMLEFT", math.floor(from / target * width + 0.5), 0)
+	tex:SetWidth(math.max(1, math.floor((to - from) / target * width + 0.5)))
+	tex:Show()
+end
+
+-- The bar as the path stands now. Returns what it shows (K.Progress), or
+-- nil when it is hidden (no path, the window closed).
+function K.RefreshBar()
+	local bar = K.bar
+	if not bar then return nil end
+	local open = ProfessionsFrame and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()
+	local P = open and K.Progress() or nil
+	K.progress = P
+	if not P then bar:Hide() return nil end
+	local track = bar.track
+	local width = tonumber(track.GetWidth and track:GetWidth()) or 0
+	if width <= 0 then width = 600 end
+	local target = P.target
+	span(track, track.reach, 0, P.max, target, width)
+	span(track, track.fill, 0, P.skill, target, width)
+	local nextRow = P.next and P.next.row
+	local upTo = nextRow and nextRow.kind == "c" and tonumber(nextRow.to) or nil
+	if upTo then span(track, track.ahead, P.skill, upTo, target, width) else track.ahead:Hide() end
+	-- The ticks: each stretch's end, the ranks' in gold and taller.
+	local n = 0
+	for _, t in ipairs(P.ticks) do
+		if t.at > 0 and t.at < target then
+			n = n + 1
+			local tex = track.ticks[n]
+			if not tex then
+				tex = track:CreateTexture(nil, "OVERLAY")
+				track.ticks[n] = tex
+			end
+			tex:ClearAllPoints()
+			local x = math.floor(t.at / target * width + 0.5)
+			if t.rank then
+				tex:SetColorTexture(0.85, 0.72, 0.4, 1)
+				tex:SetSize(2, BAR_H + 4)
+			else
+				tex:SetColorTexture(0.62, 0.62, 0.62, 0.9)
+				tex:SetSize(1, BAR_H)
+			end
+			tex:SetPoint("CENTER", track, "LEFT", x, 0)
+			tex:Show()
+		end
+	end
+	for k = n + 1, #track.ticks do track.ticks[k]:Hide() end
+	bar.count:SetText(string.format("%d / %d", P.skill, target))
+	-- The lines: the next step, and with the toggle the next stretches.
+	local wanted = ns.db.settings.pathBarOpen and #P.lines or math.min(1, #P.lines)
+	local shownLines = 0
+	local texts = {}
+	if #P.lines == 0 then texts[1] = { text = GREY .. tostring(P.ended or "") .. "|r" } end
+	for k = 1, wanted do texts[#texts + 1] = P.lines[k] end
+	local above = track
+	for k, line in ipairs(texts) do
+		local b = bar.lines[k] or newLine(bar)
+		bar.lines[k] = b
+		b.line = line.kind and line or nil
+		b.text:SetText(line.text)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -(k == 1 and 3 or 0))
+		b:SetPoint("RIGHT", bar, "RIGHT", -6, 0)
+		b:Show()
+		above, shownLines = b, k
+	end
+	for k = shownLines + 1, #bar.lines do bar.lines[k].line = nil bar.lines[k]:Hide() end
+	bar:SetHeight(ROOM * 2 + BAR_H + 3 + LINE_H * math.max(1, shownLines))
+	setToggle(bar.toggle, ns.db.settings.pathBarOpen and true or false)
+	if #P.lines > 1 then bar.toggle:Show() else bar.toggle:Hide() end
+	bar:Show()
+	return P
+end
+
 -- ---------------------------------------------------------------- attach
 
 function K.Attach()
@@ -780,6 +1191,21 @@ function K.Attach()
 		N.Hook(page(), "SelectRecipe", function(self) K.Detail(self, current(self)) end)
 		return true
 	end)
+	N.Try("craft:path", function()
+		local wait = notLoaded()
+		if wait then return "wait", wait end
+		local missing = N.Missing({ { "ProfessionsFrame.CraftingPage", "table" }, { "ProfessionsFrame.IsShown", "function" } })
+		if missing then return false, missing end
+		return K.BuildBar() ~= nil, "ProfessionsFrame.CraftingPage"
+	end)
+end
+
+-- The labels and the bar follow the bags, the prices, the plan and the
+-- skill, a moment after they move (never more than once a fifth of a
+-- second).
+function refreshAll()
+	K.PaintList()
+	if K.bar then K.RefreshBar() end
 end
 
 ns.On("ADDON_LOADED", function(_, name)
@@ -801,8 +1227,9 @@ ns.On("MODIFIER_STATE_CHANGED", function(_, key)
 	if p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() then ns.Safe(function() K.Detail(p, current(p)) end) end
 end)
 
--- Bags, prices and the plan move the labels and the count.
-for _, event in ipairs({ "BAG_UPDATE_DELAYED", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
+-- Bags, prices, the plan and the skill move the labels, the count and the
+-- bar.
+for _, event in ipairs({ "BAG_UPDATE_DELAYED", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_ITEM_CRAFTED_RESULT", "SKILL_LINES_CHANGED", "NEW_RECIPE_LEARNED" }) do
 	ns.On(event, function()
 		local p = page()
 		if p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() then

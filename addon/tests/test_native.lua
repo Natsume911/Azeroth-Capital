@@ -328,9 +328,9 @@ do
 	local rows = page.RecipeList.ScrollBox.rows
 	local plan = K.Added(rows[1].frame).label
 	local potion = ns.CraftQueue.Value(2330)
-	check(plan and plan:IsShown() and has(plan:GetText(), "piano ×5") and has(plan:GetText(), "|cff66db80" .. ns.Signed(potion.profit) .. "|r") and potion.profit > 0, "a planned recipe: the gold mark and its profit in green: " .. tostring(plan and plan:GetText()))
+	check(plan and plan:IsShown() and has(plan:GetText(), "crea 5") and has(plan:GetText(), "|cff66db80" .. ns.Signed(potion.profit) .. "|r") and potion.profit > 0, "a planned recipe: the gold mark and its profit in green: " .. tostring(plan and plan:GetText()))
 	ns.SetLanguage("en")
-	check(has(K.Label(2330), "plan ×5"), "the plan's mark in English: " .. tostring(K.Label(2330)))
+	check(has(K.Label(2330), "craft 5"), "the plan's mark in English, the tooltip's verb: " .. tostring(K.Label(2330)))
 	ns.SetLanguage("it")
 	local path = K.Added(rows[2].frame).label
 	check(path and has(path:GetText(), "per salire") and not has(path:GetText(), "+"), "the path's next recipe: «per salire» (no price known, no profit): " .. tostring(path and path:GetText()))
@@ -353,12 +353,12 @@ do
 	check(not raised and #(AzerothCapitalDB.errors or {}) == 1, "an error setting a row up is recorded, never raised inside the game's list")
 	AzerothCapitalDB.errors = nil
 	listBox:SetRows({ mock.recipeNode(2330), mock.recipeNode(3170), mock.recipeNode(2332) })
-	check(K.Added(rows[1].frame).label:IsShown() and has(K.Added(rows[1].frame).label:GetText(), "piano ×5"), "its data back: the label again")
+	check(K.Added(rows[1].frame).label:IsShown() and has(K.Added(rows[1].frame).label:GetText(), "crea 5"), "its data back: the label again")
 	-- A recipe that loses money: grey.
 	AzerothCapitalAppData.prices[118] = { 100, 100, 400 }
 	K.Forget()
 	K.PaintList()
-	check(has(K.Added(rows[1].frame).label:GetText(), "|cff9e9e9e-"), "a recipe that does not pay: its profit in grey: " .. K.Added(rows[1].frame).label:GetText())
+	check(has(K.Added(rows[1].frame).label:GetText(), "|cffff5c54-"), "a recipe that does not pay: its loss in red: " .. K.Added(rows[1].frame).label:GetText())
 	AzerothCapitalAppData.prices[118] = { 900, 950, 400 }
 	K.Forget()
 	K.PaintList()
@@ -368,7 +368,7 @@ do
 	page:SelectRecipe({ recipeID = 2330 })
 	check(box.value == 3, "the plan's 5, capped to the 3 the bags allow, in the game's own box: " .. tostring(box.value))
 	local pane = K.Added(form).line and K.Added(form).line:GetText()
-	check(pane == "Piano: 5 · rende circa 60s\n" .. string.format("Costo %s · ricavo %s · %s a creazione", ns.Coins(potion.cost), ns.Coins(potion.revenue), ns.Signed(potion.profit)),
+	check(pane == "Crea 5 · rende circa 60s\n" .. string.format("Costo %s · ricavo %s · %s a creazione", ns.Coins(potion.cost), ns.Coins(potion.revenue), ns.Signed(potion.profit)),
 		"the recipe's pane says the plan, then one craft's three facts: " .. tostring(pane))
 	mock.craftable[2330] = 10
 	page:ValidateControls()
@@ -402,8 +402,8 @@ do
 	local line = AzerothCapitalAppData.crafts[1]
 	line.outlet = "disenchant"
 	K.Forget()
-	check(has(K.Label(2330), "piano ×5|r|cff9e9e9e da disincantare|r") and has(K.Label(2330), ns.Signed(1200)), "the profession row: the plan's mark, the outlet, the plan's profit of one craft: " .. tostring(K.Label(2330)))
-	check(has(K.DetailText(2330), "Piano: 5 (da disincantare) · rende circa 60s"), "the recipe's pane: " .. tostring(K.DetailText(2330)))
+	check(has(K.Label(2330), "crea 5|r|cff9e9e9e da disincantare|r") and has(K.Label(2330), ns.Signed(1200)), "the profession row: the plan's mark, the outlet, the plan's profit of one craft: " .. tostring(K.Label(2330)))
+	check(has(K.DetailText(2330), "Crea 5 (da disincantare) · rende circa 60s"), "the recipe's pane: " .. tostring(K.DetailText(2330)))
 	check(N.Verdict(118).text == "Crea 5 (da disincantare)" and N.Verdict(118).figure == 6000, "the product's tooltip: " .. tostring(N.Verdict(118).text))
 	check(has(S.LoginLine(), "crea 5 Minor Healing Potion (da disincantare)"), "the login line: " .. tostring(S.LoginLine()))
 	local task
@@ -415,7 +415,7 @@ do
 	check(row.left:GetText() == "5× Minor Healing Potion (da disincantare)", "the terminal's Production: " .. tostring(row.left:GetText()))
 	-- Another character of the account disenchants it: named.
 	line.by = "Liraen Ashwood"
-	check(has(K.DetailText(2330), "Piano: 5 (da disincantare: lo fa Liraen Ashwood) · rende circa 60s"), "who disenchants it, when another: " .. tostring(K.DetailText(2330)))
+	check(has(K.DetailText(2330), "Crea 5 (da disincantare: lo fa Liraen Ashwood) · rende circa 60s"), "who disenchants it, when another: " .. tostring(K.DetailText(2330)))
 	task = nil
 	for _, t in ipairs(S.Tasks()) do if t.key == "craft" and t.spell == 2330 then task = t end end
 	check(task and task.title == "Crea 5 Minor Healing Potion (da disincantare: lo fa Liraen Ashwood)", "and in the guide: " .. tostring(task and task.title))
@@ -427,7 +427,7 @@ do
 	task = nil
 	for _, t in ipairs(S.Tasks()) do if t.key == "craft" and t.spell == 2330 then task = t end end
 	check(task and task.title == "Craft 5 Minor Healing Potion (to disenchant)", "in English, by the crafter: " .. tostring(task and task.title))
-	check(has(K.Label(2330), "plan ×5|r|cff9e9e9e to disenchant|r"), "the row in English: " .. tostring(K.Label(2330)))
+	check(has(K.Label(2330), "craft 5|r|cff9e9e9e to disenchant|r"), "the row in English: " .. tostring(K.Label(2330)))
 	ns.SetLanguage("it")
 	-- A batch that is listed says nothing of it.
 	line.outlet = nil
