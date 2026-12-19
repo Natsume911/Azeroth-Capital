@@ -88,6 +88,8 @@ mock.position = { map = 1453, x = 0.6200, y = 0.7100, name = "Stormwind City" }
 local mail = P.Find("posta")
 check(#mail == 3 and mail[1].x == 62.3 and mail[2].x == 30.1 and mail[3].map == 1429, "the mailboxes, the nearest first, another zone's last")
 check(P.Find("banca")[1] == bank and P.Find("BANK")[1] == bank, "a kind in either language")
+check(P.Find("banque")[1] == bank and P.Find("banco")[1] == bank and P.Find("Post")[1] == mail[1] and P.Find("courrier")[1] == mail[1]
+	and P.Find("buzón")[1] == mail[1], "and in German, French and Spanish, the words their messages offer")
 check(P.Find("synthetic")[1] and #P.Find("synthetic") == 2 and #P.Find("stormwind") == 4, "by part of a name or a zone")
 check(#P.Find("") == 0 and #P.Find("nowhere at all") == 0, "nothing for nothing")
 
