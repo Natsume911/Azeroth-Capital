@@ -14,9 +14,12 @@ The addon's section is also its release notes on CurseForge.
 - `update-mac.sh --previous` installs the release before the one installed, and `--version 0.15.0` a given one, with the same checks as an update: the way back when the app does not open at all.
 
 ### Changed
-- The first-run guide on *Today* and the Next step card's first state are now the welcome's four steps: the three steps of before (open your profession, open the auction house, hover an item) and the app's link among them are gone.
+- The first-run guide on *Today* and the Next step's first state are now the welcome's four steps: the three steps of before (open your profession, open the auction house, hover an item) and the app's link among them are gone.
 - **The download page picks for you.** Your system's card is marked; on a Mac the Apple silicon disk image is the main button, the Intel one beside it, with one line on how to tell which Mac you have; Chrome, Edge and the other browsers built on Chromium say the processor, and there the right disk image becomes the main button. The *Open Anyway* and *Run anyway* steps appear only while the latest release's file is not signed.
 - On a Mac app signed with the Developer ID, the update banner and Settings offer *Download and open* first (the disk image opens without a warning); the Terminal command stays, and keeps Apple's signature instead of signing the app on your Mac.
+
+### Removed
+- **The addon's own Auction, Profession and Next step panels are retired.** Buying, selling and crafting now have one way, the game's own windows, as they have had by default since 0.13.0: the shopping list over the auction house's search with the quantity and the most to pay written, the right price written when you sell, your undercut auctions labelled on the Auctions tab, each recipe's profit, the plan's count and the path to 300 in the profession window. The next step is at the top of *Today* (a click on the minimap button, or `/ac hud`), with its button, and the *Next step* key works on the game's windows as before; bind it in the game's Options › Keybindings › AddOns. The *Azeroth Capital panels* option is gone, and `/ac ah`, `/ac craft` and `/ac panels` now say in one line that the panels are retired and where everything is. If you had the panels on, their settings are dropped and the first login says so once, in one chat line; the path's shopping you had taken off the list by hand goes on it by itself again. With the panels off, as by default, nothing changes. The terminal and the minimap button stay.
 
 ## 0.14.3
 
