@@ -228,10 +228,12 @@ pub fn launch(db: &Path, version: &str, now: Timestamp) -> Result<LaunchCheck> {
         st.going_back = None;
     } else if let Some(gb) = st.going_back.take() {
         // This version again, after going back was prepared: the older one
-        // was not installed. The data as this version left it, back.
+        // was not installed. The data as this version left it, back. (If
+        // that copy cannot be put back, the data stays the older one's,
+        // which this version brings up to date as it opens it; the copy,
+        // if any, stays in the backups folder.)
         if let Some(copy) = gb.set_aside {
-            capital_store::restore_file(db, &copy, now)?;
-            put_back = true;
+            put_back = capital_store::restore_file(db, &copy, now).is_ok();
         }
     }
     let check = LaunchCheck {
