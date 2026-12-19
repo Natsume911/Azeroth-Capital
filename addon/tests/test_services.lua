@@ -209,6 +209,112 @@ do
 	check(S.Read("hey can you enchant?", true).generic and not S.Read("hey can you enchant?").generic, "a whisper naming enchanting asks the player; in a channel it is no ask")
 end
 
+-- ------------------------------- reading German, French and Spanish
+-- Every language is read at once, whatever the client's (this one is
+-- Italian): players mix languages on the same realm. Real-looking
+-- messages, the asks and the adverts, and what must stay no request.
+
+do
+	local function ask(text, whisper)
+		local r = S.Read(text, whisper)
+		return r, r.asks[1]
+	end
+	local function is(a, slot, stat, n)
+		return a ~= nil and a.slot == slot and a.stat == stat and a.n == n
+	end
+	local function generic(text, lang)
+		local r = S.Read(text)
+		return r and not r.seller and r.generic and (lang == nil or r.lang == lang)
+	end
+	-- German.
+	check(generic("Suche Verzauberer", "de") and generic("VZ gesucht!") and generic("brauche einen VZ bitte") and generic("Jemand VZ da?")
+		and generic("gibts nen Verzauberer online?"), "generic asks in German")
+	local r, a = ask("Suche Verzauberer für Stiefel +7 Bewegl")
+	check(is(a, "boots", "agility", 7) and r.generic and r.lang == "de" and not r.seller, "German: Stiefel +7 Bewegl")
+	r, a = ask("Suche VZ: Armschienen Ausdauer +9, Mats habe ich")
+	check(is(a, "bracer", "stamina", 9) and r.lang == "de", "German: the number after the stat (Armschienen Ausdauer +9)")
+	r, a = ask("wer kann mir Kreuzfahrer auf die Waffe machen? TG gibts")
+	check(is(a, "weapon", "crusader", nil), "German: Kreuzfahrer auf die Waffe")
+	r, a = ask("brauche Brust +4 alle Werte")
+	check(is(a, "chest", "stats", 4), "German: Brust +4 alle Werte")
+	r, a = ask("suche jemand für Handschuhe Stärke +7")
+	check(is(a, "gloves", "strength", 7), "German: Stärke folds to starke")
+	r, a = ask("Halskette Zaubermacht?", true)
+	check(is(a, "necklace", "spellpower", nil), "German: the necklace's spell power, in a whisper")
+	r = S.Read("2H-Waffe Bewegl +25 gesucht")
+	check(is(r.asks[1], "twohand", "agility", 25), "German: a two-hander (2H-Waffe)")
+	-- French.
+	check(generic("Cherche enchanteur", "fr") and generic("besoin d'un enchant svp") and generic("Un enchanteur dispo ?")
+		and generic("qui peut m'enchanter ?"), "generic asks in French")
+	r, a = ask("Cherche enchanteur pour bottes +7 agi")
+	check(is(a, "boots", "agility", 7) and r.lang == "fr" and not r.seller, "French: bottes +7 agi")
+	r, a = ask("besoin d'un enchant cape +3 agilité svp, j'ai les compos")
+	check(is(a, "cloak", "agility", 3) and r.lang == "fr", "French: cape +3 agilité, accents off")
+	r, a = ask("qui peut m'enchanter l'arme croisé ?")
+	check(is(a, "weapon", "crusader", nil) and r.generic, "French: l'arme croisé")
+	r, a = ask("LF enchanteur plastron carac +4")
+	check(is(a, "chest", "stats", 4), "French: plastron carac +4")
+	r, a = ask("cherche ench brassards endu +9")
+	check(is(a, "bracer", "stamina", 9), "French: brassards endu +9")
+	r, a = ask("cherche ench arme 2M agilité +25")
+	check(is(a, "twohand", "agility", 25), "French: arme 2M")
+	-- Spanish.
+	check(generic("Busco encantador", "es") and generic("¿Algún encantador?") and generic("necesito un encantador porfa")
+		and generic("alguien que me encante?"), "generic asks in Spanish")
+	r, a = ask("Busco encantador para botas +7 agilidad")
+	check(is(a, "boots", "agility", 7) and r.lang == "es" and not r.seller, "Spanish: botas +7 agilidad")
+	r, a = ask("alguien que me encante el arma con cruzado? tengo mats")
+	check(is(a, "weapon", "crusader", nil) and r.generic and r.lang == "es", "Spanish: el arma con cruzado")
+	r, a = ask("necesito encantar capa con agilidad +3")
+	check(is(a, "cloak", "agility", 3), "Spanish: capa con agilidad +3")
+	r, a = ask("busco ench pecho estadísticas +4")
+	check(is(a, "chest", "stats", 4), "Spanish: pecho estadísticas +4")
+	r, a = ask("busco encantador para arma a dos manos agilidad +25")
+	check(is(a, "twohand", "agility", 25), "Spanish: arma a dos manos")
+	-- Languages mixed, as on an English realm.
+	r, a = ask("LF ench bottes agi +7")
+	check(is(a, "boots", "agility", 7), "English and French: LF ench bottes")
+	r = S.Read("LF enchanter für Stiefel")
+	check(r.generic and #r.asks == 0 and r.hint, "English and German: a slot with no stat is a generic ask, its enchant not read")
+	-- Other enchanters' adverts in each language.
+	for _, text in ipairs({ "Verkaufe Stiefel +7 Bewegl, eure Mats", "Biete alle Verzauberungen an, eure Mats + Trinkgeld", "VZ sucht Arbeit",
+		"Mache alle VZ, kostenlos", "Vends enchant bottes +7 agi, vos compos", "Enchanteur 300 propose ses services, pourboire apprécié",
+		"Enchanteur dispo, vos compos", "Ofrezco encantar botas +7 agilidad", "Vendo encantamientos, tus materiales + propina",
+		"¿Quién necesita encantamientos? cruzado, botas agi", "WTS ench Kreuzfahrer, Stiefel Bewegl", "LFW enchanteur, vos compos" }) do
+		check(S.Read(text).seller, "an advertisement: " .. text)
+	end
+	-- No request.
+	for _, text in ipairs({ "meine Stiefel haben +7 Bewegl", "Suche Gruppe für BRT, brauche noch Heiler", "mes bottes ont +7 agi",
+		"je cherche une guilde pour MC", "me encanta este juego", "busco grupo para MC, falta sanador", "tengo botas con +7 agilidad",
+		"ya tengo botas +7 agilidad", "hay botas +7 agilidad en la subasta" }) do
+		local x = S.Read(text)
+		check(#x.asks == 0 and not x.generic, "no request: " .. text)
+		check(S.Classify(x).kind == nil, "and nothing counted: " .. text)
+	end
+	-- A French bid is not enchanting; «me encanta» (I love it) neither.
+	check(not S.Read("tu as vu mes enchères ?", true).generic and not S.Read("tu as vu mes enchères ?", true).ench, "a French bid (enchère) names no enchanting")
+	check(not S.Read("me encanta, gracias!", true).generic, "«me encanta» names no enchanting, even whispered")
+	check(S.Read("hola, eres encantador?", true).generic, "a whisper naming the enchanter asks the player")
+	-- The language a reply goes in: English, unless the addon speaks the
+	-- asker's language (here it speaks Italian: an Italian ask is answered
+	-- in Italian, a German one in English).
+	S.list = {}
+	check(S.Read("Suche Verzauberer").lang == "de" and S.Read("cherche enchanteur svp").lang == "fr" and S.Read("busco encantador porfa").lang == "es",
+		"each language told apart")
+	check(has(S.ReplyText({ lang = "de" }), "Hi! I am an enchanter") and has(S.ReplyText({ lang = "it" }), "Ciao! Sono un incantatore"),
+		"a German ask on an Italian addon: the reply in English; an Italian one in Italian")
+	-- Rank labels and short names of recipes named by a German, French or
+	-- Spanish client.
+	check(S.ShortName("Stiefel verzaubern - Große Beweglichkeit") == "Stiefel Große Beweglichkeit"
+		and S.ShortName("Enchantement de bottes (agilité supérieure)") == "bottes agilité supérieure"
+		and S.ShortName("Enchantement d'arme 2M (Croisé)") == "arme 2M Croisé"
+		and S.ShortName("Encantar botas: agilidad superior") == "botas agilidad superior"
+		and S.ShortName("Enchant Boots - Greater Agility") == "Boots Greater Agility", "short names in each language, English as before")
+	check(S.RankLabel({ name = "Stiefel verzaubern - Geringe Beweglichkeit", bonus = 3 }) == "geringe +3"
+		and S.RankLabel({ name = "Enchantement de bottes (agilité mineure)" }) == "mineure"
+		and S.RankLabel({ name = "Encantar botas: agilidad menor" }) == "menor", "a rank's words in each language")
+end
+
 -- ------------------------------------------------------ matching a rank
 
 do

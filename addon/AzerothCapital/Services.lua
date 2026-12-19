@@ -3,13 +3,18 @@
 --
 --   Radar    the chat channels (Trade, General, LookingForGroup, any other),
 --            whispers, say and yell are read for a request for an enchant,
---            in English and Italian: a link to an enchant (its spell, its
---            enchant link, or the recipe item that teaches it), a generic
---            ask («LF enchanter», «cerco incantatore») or a slot and a stat
---            with an optional number («+7 agi boots», «tempra sui
---            bracciali»; Forever's necklace: «LF neck agi», «collana
---            potere magico»). Other enchanters' advertisements are no
---            request (LFW, WTS, «offro», «vendo», a list of enchants): they
+--            in English, Italian, German, French and Spanish at once,
+--            whatever the client's language (players mix them on the same
+--            realm): a link to an enchant (its spell, its enchant link, or
+--            the recipe item that teaches it), a generic ask («LF
+--            enchanter», «cerco incantatore», «suche Verzauberer», «cherche
+--            enchanteur», «busco encantador») or a slot and a stat with an
+--            optional number («+7 agi boots», «tempra sui bracciali»,
+--            «Stiefel +7 Bewegl», «bottes +7 agi», «botas +7 agilidad»;
+--            Forever's necklace: «LF neck agi», «collana potere magico»).
+--            Other enchanters' advertisements are no request (LFW, WTS,
+--            «offro», «vendo», «biete», «vends», «ofrezco», a list of
+--            enchants): they
 --            are kept in this file's memory only, for the buyer's tab (who
 --            offers what, the last 30 minutes, 50 sellers at most). The
 --            player's own messages are left out. A request is matched with
@@ -108,7 +113,8 @@ local S = { list = {}, offset = 0 }
 ns.Services = S
 
 local function T(it, en) return ns.T(it, en) end
--- A text in the language of the request ("it", "en"), else the addon's.
+-- A text in the language of the request ("it", "en", or the addon's own
+-- when the request is in it), else the addon's.
 local function TL(lang, it, en)
 	if lang == "it" then return it end
 	if lang == "en" then return en end
@@ -117,8 +123,14 @@ end
 -- What other players read (a reply, the Trade advert, a request, a
 -- whisper) is in English, the language of Forever's channels and item
 -- names, whatever the addon's own language; in Italian only to someone
--- who wrote in Italian.
-local function OUT(lang) return lang == "it" and "it" or "en" end
+-- who wrote in Italian, and in German, French or Spanish only to someone
+-- who wrote in it while the addon speaks it too (its catalogue is the one
+-- in memory).
+local function OUT(lang)
+	if lang == "it" then return "it" end
+	if lang and lang ~= "en" and lang == ns.Language() then return lang end
+	return "en"
+end
 local floor = math.floor
 -- The colours the panel and the trade line write with.
 local GREEN, ORANGE, GREY = "|cff3fbf7f", "|cffff9933", "|cff9d9d9d"
@@ -200,10 +212,15 @@ end
 
 -- Folded for matching: lower case, accents off, digits apart from the
 -- words they touch ("7agi"), punctuation as spaces, one space between
--- words and around the whole («c'è» reads " c e ").
+-- words and around the whole («c'è» reads " c e "). German, French and
+-- Spanish letters fold too («Stärke» reads " starke ", «ß» "ss», «ñ» "n").
 local FOLD = {
 	{ "à", "a" }, { "á", "a" }, { "è", "e" }, { "é", "e" }, { "ì", "i" }, { "í", "i" }, { "ò", "o" }, { "ó", "o" }, { "ù", "u" }, { "ú", "u" },
 	{ "À", "a" }, { "Á", "a" }, { "È", "e" }, { "É", "e" }, { "Ì", "i" }, { "Í", "i" }, { "Ò", "o" }, { "Ó", "o" }, { "Ù", "u" }, { "Ú", "u" },
+	{ "ä", "a" }, { "ö", "o" }, { "ü", "u" }, { "Ä", "a" }, { "Ö", "o" }, { "Ü", "u" }, { "ß", "ss" },
+	{ "â", "a" }, { "ê", "e" }, { "î", "i" }, { "ô", "o" }, { "û", "u" }, { "ë", "e" }, { "ï", "i" }, { "ÿ", "y" }, { "ç", "c" },
+	{ "Â", "a" }, { "Ê", "e" }, { "Î", "i" }, { "Ô", "o" }, { "Û", "u" }, { "Ë", "e" }, { "Ï", "i" }, { "Ç", "c" },
+	{ "œ", "oe" }, { "Œ", "oe" }, { "æ", "ae" }, { "Æ", "ae" }, { "ñ", "n" }, { "Ñ", "n" },
 }
 local function fold(s)
 	s = tostring(s or "")
@@ -217,37 +234,47 @@ S.Fold = fold
 
 -- ------------------------------------------------------- the vocabulary
 -- Words as fold() leaves them. A request says a slot and a stat; the
--- recipes' names and descriptions are read with the same words.
+-- recipes' names and descriptions are read with the same words, in the
+-- client's language. Each list holds English, Italian, German, French and
+-- Spanish, with the short forms players write (German «Bewegl», «Ausdi»,
+-- «VZ»; French «endu», «carac», «pds»; Spanish «agi»). The German,
+-- French and Spanish words of the recipes' names are the game's as far as
+-- known, not yet read on those clients.
 
 S.SLOTS = {
-	boots = { "boots", "boot", "feet", "stivali", "stivale" },
-	bracer = { "bracer", "bracers", "wrist", "wrists", "bracciali", "bracciale", "polsi", "polso" },
-	chest = { "chest", "petto", "torso", "pettorale" },
-	cloak = { "cloak", "back", "cape", "mantello", "mantella" },
-	gloves = { "gloves", "glove", "hands", "guanti", "guanto" },
-	weapon = { "weapon", "wep", "weap", "1h", "one hand", "arma", "armi" },
-	twohand = { "2h", "2 hand", "two hand", "twohand", "2 hander", "due mani" },
-	shield = { "shield", "scudo" },
+	boots = { "boots", "boot", "feet", "stivali", "stivale", "stiefel", "schuhe", "bottes", "botas", "bota" },
+	bracer = { "bracer", "bracers", "wrist", "wrists", "bracciali", "bracciale", "polsi", "polso", "armschiene", "armschienen", "handgelenk",
+		"handgelenke", "brassards", "brassard", "bracelets", "bracelet", "poignets", "brazales", "brazal", "munequeras", "munecas" },
+	chest = { "chest", "petto", "torso", "pettorale", "brust", "torse", "plastron", "pecho", "peto" },
+	cloak = { "cloak", "back", "cape", "mantello", "mantella", "umhang", "mantel", "rucken", "ruecken", "capa" },
+	gloves = { "gloves", "glove", "hands", "guanti", "guanto", "handschuhe", "handschuh", "hande", "haende", "gants", "gant", "guantes", "guante" },
+	weapon = { "weapon", "wep", "weap", "1h", "one hand", "arma", "armi", "waffe", "einhand", "einhandwaffe", "arme", "armes" },
+	twohand = { "2h", "2 hand", "two hand", "twohand", "2 hander", "due mani", "zweihand", "zweihander", "zweihandwaffe", "2m", "2 mains", "deux mains",
+		"2 manos", "dos manos" },
+	shield = { "shield", "scudo", "schild", "bouclier", "escudo" },
 	-- Forever's own slot: five enchants, learned at 210 from a vendor's
 	-- formula (per guides, to be confirmed on the client).
-	necklace = { "neck", "necklace", "amulet", "collana", "collanina", "ciondolo", "amuleto" },
+	necklace = { "neck", "necklace", "amulet", "collana", "collanina", "ciondolo", "amuleto", "hals", "halskette", "kette", "amulett", "collier",
+		"amulette", "collar", "colgante" },
 }
 -- A stat's words of two or more («spell power», «potere magico») read as one.
 S.STATS = {
-	agility = { "agi", "agility", "agilita" },
-	strength = { "str", "strength", "forza" },
-	stamina = { "stam", "stamina", "tempra", "vigore" },
-	intellect = { "int", "intellect", "intel", "intelletto" },
-	spirit = { "spi", "spirit", "spirito" },
-	stats = { "stats", "stat", "statistiche", "caratteristiche" },
-	health = { "health", "hp", "vita", "salute" },
+	agility = { "agi", "agility", "agilita", "beweglichkeit", "bewegl", "beweg", "agilite", "agilidad" },
+	strength = { "str", "strength", "forza", "starke", "staerke", "force", "fuerza" },
+	stamina = { "stam", "stamina", "tempra", "vigore", "ausdauer", "ausdi", "ausd", "endurance", "endu", "aguante" },
+	intellect = { "int", "intellect", "intel", "intelletto", "intelligenz", "intelli", "intelligence", "intelecto" },
+	spirit = { "spi", "spirit", "spirito", "willenskraft", "wille", "wk", "esprit", "espiritu" },
+	stats = { "stats", "stat", "statistiche", "caratteristiche", "werte", "alle werte", "carac", "caracs", "caracteristiques", "estadisticas" },
+	health = { "health", "hp", "vita", "salute", "gesundheit", "leben", "vie", "sante", "pv", "points de vie", "salud", "vida" },
 	mana = { "mana" },
-	defense = { "defense", "def", "difesa" },
-	crusader = { "crusader", "crociato" },
-	fiery = { "fiery", "infuocata", "infuocato" },
-	spellpower = { "spell power", "spellpower", "sp", "potere magico", "danno magico", "spell dmg" },
-	healing = { "healing", "healing power", "heal", "cure", "guarigione", "potere curativo" },
-	deflection = { "deflection", "deflect", "deviazione" },
+	defense = { "defense", "def", "difesa", "verteidigung", "defensa" },
+	crusader = { "crusader", "crociato", "kreuzfahrer", "croise", "cruzado" },
+	fiery = { "fiery", "infuocata", "infuocato", "feurig", "feurige", "flamboyante", "ignea" },
+	spellpower = { "spell power", "spellpower", "sp", "potere magico", "danno magico", "spell dmg", "zaubermacht", "zauberschaden", "zm",
+		"puissance des sorts", "pds", "degats des sorts", "poder con hechizos", "poder de hechizos", "dano con hechizos" },
+	healing = { "healing", "healing power", "heal", "cure", "guarigione", "potere curativo", "heilung", "heilkraft", "soins", "soin",
+		"puissance des soins", "sanacion", "curacion", "poder de sanacion" },
+	deflection = { "deflection", "deflect", "deviazione", "ablenkung", "deviation", "desvio", "desviacion" },
 }
 -- A stat that names its slot too.
 local IMPLIED = { crusader = "weapon", fiery = "weapon" }
@@ -255,10 +282,10 @@ local IMPLIED = { crusader = "weapon", fiery = "weapon" }
 -- is Enchant Necklace - Deflection, and a Deflection whose name the words
 -- miss (read as Defense from its description) fits «deflection».
 local GIVES = { deflection = "defense" }
--- Short words group chat uses too («need heal», «LF sp»): they ask for an
--- enchant only beside the necklace, a word of enchanting or in a whisper
--- (not «need heal, back in 5»).
-local WEAK = { heal = true, sp = true }
+-- Short words group chat uses too («need heal», «LF sp», «cherche soins
+-- pour BRD»): they ask for an enchant only beside the necklace, a word of
+-- enchanting or in a whisper (not «need heal, back in 5»).
+local WEAK = { heal = true, sp = true, zm = true, pds = true, soin = true, soins = true }
 local function sameStat(a, b)
 	return a ~= nil and (a == b or GIVES[a] == b or GIVES[b] == a)
 end
@@ -327,28 +354,66 @@ local GENERIC = {
 	" cerco incant", " cerco un incant", " cerco ench", " cerco un ench", " serve incant", " serve un incant", " serve ench", " serve un ench",
 	" servirebbe un incant", " servirebbe incant", " c e un incant", " ce un incant", " c e qualche incant", " qualche incant",
 	" qualcuno incant", " qualcuno che incant", " qualcuno mi incant", " qualcuno puo incant", " chi incant", " chi mi incant", " chi puo incant", " chi sa incant",
+	-- German («suche Verzauberer», «VZ gesucht», «jemand VZ da?»).
+	" suche verzaub", " suche einen verzaub", " suche nen verzaub", " suche ne verzaub", " suche eine verzaub", " suche vz", " suche einen vz",
+	" suche nen vz", " brauche verzaub", " brauche einen verzaub", " brauche nen verzaub", " brauche ne verzaub", " brauche eine verzaub",
+	" brauche vz", " brauche einen vz", " brauche nen vz", " brauch verzaub", " brauch vz", " benotige verzaub", " benotige einen verzaub",
+	" verzauberer gesucht", " vz gesucht", " verzauberer da", " vz da ", " verzauberer online", " vz online", " ist ein verzaub", " ist ein vz",
+	" gibt es einen verzaub", " gibts einen verzaub", " gibts nen verzaub", " gibt es einen vz", " gibts nen vz", " gibts einen vz",
+	" jemand verzaub", " jemand vz", " jemand der verzaub", " kann jemand verzaub", " kann mir jemand verzaub", " wer kann verzaub",
+	" wer kann mir verzaub", " lf vz", " lf verzaub",
+	-- French («cherche enchanteur», «besoin d'un enchant», «un enchanteur dispo ?»).
+	" cherche ench", " cherche un ench", " recherche ench", " recherche un ench", " besoin d un ench", " besoin dun ench", " besoin d ench",
+	" besoin ench", " besoin de ench", " un ench dispo", " un enchanteur dispo", " un enchanteur svp", " quelqu un pour ench", " quelqu un pour m ench",
+	" quelqu un peut ench", " quelqu un peut m ench", " qui peut ench", " qui peut m ench", " qui pourrait ench", " qui pourrait m ench",
+	" y a un ench", " ya un ench", " il y a un ench",
+	-- Spanish («busco encantador», «¿algún encantador?»).
+	" busco encant", " busco un encant", " busco algun encant", " busco ench", " busco un ench", " necesito encant", " necesito un encant",
+	" necesito algun encant", " necesito ench", " necesito un ench", " hay algun encant", " hay encant", " hay un encant", " algun encant",
+	" alguien encant", " alguien que encante", " alguien que me encante", " alguien puede encantar", " alguien me puede encantar",
+	" quien puede encantar", " quien me puede encantar", " se busca encant", " lf encant",
 }
 -- Words of a question or a request.
 local ASK = {
 	" lf ", " lfm ", " need ", " needs ", " needing ", " wtb ", " any ", " anyone ", " anybody ", " someone ", " somebody ", " who ", " can ",
 	" pls ", " plz ", " please ", " looking for ", " cerco ", " serve ", " servirebbe ", " qualcuno ", " qualche ", " chi ", " per favore ",
 	" mi fai ", " potresti ", " puoi ", " pst ", " pm ", " w me ", " whisper me ", " scrivimi ", " sussurrami ",
+	" suche ", " brauche ", " brauch ", " benotige ", " jemand ", " wer ", " bitte ", " gesucht ", " gibt es ", " gibts ", " kann mir ",
+	" cherche ", " recherche ", " besoin ", " quelqu un ", " qui peut ", " qui pourrait ", " svp ", " stp ", " s il vous plait ", " s il te plait ",
+	" pourrais ", " pouvez ", " peux ", " y a ",
+	" busco ", " necesito ", " alguien ", " algun ", " quien ", " puedes ", " podria ", " por favor ", " porfa ", " porfavor ",
+	" susurrame ", " me haces ",
 }
--- Enchanting named («enchanter», «enchant», «incantatore», «incantamento»).
-local ENCH = { " ench", " incant" }
+-- Enchanting named («enchanter», «enchant», «incantatore», «incantamento»,
+-- «Verzauberer», «VZ», «enchanteur», «encantador»). Not «me encanta» (I
+-- love it), not a French bid («enchère»: those words go first).
+local ENCH = { " ench", " incant", " verzaub", " vz ", " vzler", " encantador", " encantamiento", " encantar " }
+local NOT_ENCH = " encher%a*"
 -- Another enchanter offering, whatever else the message says.
 local SELLER = {
 	" lfw", " lf work", " lfm work", " looking for work", " lf job", " wts ", " selling ", " for sale", " who needs", " who need ",
 	" anyone need", " anybody need", " need any ench", " offro ", " vendo ", " in vendita", " cerco lavoro", " chi ha bisogno", " chi vuole", " chi necessita",
+	" biete ", " bietet ", " verkaufe ", " zu verkaufen", " vk ", " wer braucht", " wer will ", " wer mochte", " suche arbeit", " sucht arbeit",
+	" suche auftr", " mache verzaub", " mache vz", " mache alle",
+	" vends ", " propose ", " a vendre", " vds ", " qui a besoin", " fais tous", " fais les ench",
+	" fais vos ench", " cherche du travail", " cherche travail",
+	" ofrezco ", " se ofrece", " busco trabajo", " quien necesita", " alguien necesita", " quien quiere", " en venta", " a la venta",
+	" hago ench", " hago encant", " hago todos",
 }
 -- Offering, unless the message also asks.
 local SOFT_SELLER = {
 	" your mats", " ur mats", " your materials", " tuoi mat", " available", " disponibile", " services", " servizi",
 	" tips appreciated", " tip appreciated", " mancia gradita", " free ench", " gratis",
+	" eure mats", " euren mats", " deine mats", " deinen mats", " eure mat ", " mit euren", " verfugbar", " trinkgeld willkommen",
+	" trinkgeld gern", " kostenlos", " umsonst",
+	" vos compos", " tes compos", " vos mats", " tes mats", " vos composants", " dispo", " pourboire apprecie", " pourboire bienvenu", " gratuit",
+	" tus mats", " tus materiales", " vuestros mat", " sus materiales", " servicios", " propina bienvenida", " propinas bienvenidas",
+	" propina apreciada",
 }
--- Words only one of the two languages uses: the reply goes in the
--- language the request was written in.
-local ITALIAN, ENGLISH = {}, {}
+-- Words only one language uses: the reply goes in the language the
+-- request was written in (German, French and Spanish only when the addon
+-- speaks it too: OUT).
+local ITALIAN, ENGLISH, GERMAN, FRENCH, SPANISH = {}, {}, {}, {}, {}
 for _, w in ipairs({ "cerco", "serve", "servirebbe", "mi", "qualcuno", "qualche", "chi", "per", "favore", "ciao", "grazie", "incantatore", "incantamento",
 	"incantamenti", "incantare", "incanta", "stivali", "bracciali", "polsi", "petto", "torso", "mantello", "guanti", "arma", "scudo", "agilita", "forza",
 	"tempra", "vigore", "intelletto", "spirito", "statistiche", "vita", "salute", "difesa", "crociato", "sui", "sugli", "sul", "su", "un", "una", "il",
@@ -358,11 +423,34 @@ for _, w in ipairs({ "lf", "lfm", "need", "needs", "wtb", "any", "anyone", "anyb
 	"my", "the", "and", "on", "to", "enchanter", "enchant", "enchanting", "boots", "bracer", "bracers", "wrist", "chest", "cloak", "back", "gloves",
 	"hands", "weapon", "shield", "agility", "strength", "stamina", "intellect", "spirit", "stats", "health", "defense", "crusader", "fiery", "hi",
 	"hello", "thanks", "have", "mats", "i", "you", "is", "there", "neck", "necklace", "amulet", "healing", "deflection" }) do ENGLISH[w] = true end
+for _, w in ipairs({ "ich", "suche", "such", "brauche", "brauch", "benotige", "jemand", "wer", "bitte", "danke", "hallo", "moin", "gesucht",
+	"verzauberer", "verzauberung", "verzauberungen", "verzaubern", "vz", "stiefel", "armschienen", "brust", "umhang", "handschuhe", "waffe",
+	"zweihand", "schild", "halskette", "kette", "beweglichkeit", "bewegl", "starke", "ausdauer", "intelligenz", "willenskraft", "werte",
+	"gesundheit", "leben", "verteidigung", "kreuzfahrer", "zaubermacht", "heilung", "fur", "mit", "und", "auf", "meine", "meinen", "einen",
+	"nen", "der", "das", "gibt", "gibts", "kann", "habe", "trinkgeld" }) do GERMAN[w] = true end
+for _, w in ipairs({ "je", "cherche", "recherche", "besoin", "quelqu", "svp", "stp", "merci", "bonjour", "salut", "enchanteur", "enchantement",
+	"enchantements", "bottes", "brassards", "torse", "plastron", "gants", "arme", "bouclier", "collier", "agilite", "endu", "esprit",
+	"carac", "vie", "sante", "croise", "puissance", "sorts", "soins", "pour", "mes", "les", "des", "une", "sur", "avec", "compos",
+	"pourboire", "dispo", "peux", "pouvez" }) do FRENCH[w] = true end
+for _, w in ipairs({ "busco", "necesito", "alguien", "algun", "quien", "puede", "puedes", "hola", "gracias", "encantador", "encantamiento",
+	"encantar", "encante", "botas", "brazales", "pecho", "capa", "guantes", "escudo", "agilidad", "fuerza", "aguante", "intelecto",
+	"espiritu", "estadisticas", "salud", "vida", "defensa", "cruzado", "hechizos", "sanacion", "el", "los", "las", "mis", "tengo", "materiales",
+	"propina", "hay", "porfa" }) do SPANISH[w] = true end
 
 -- A recipe's rank in its name, where its description is not read yet:
 -- the game's order Minor < Lesser < (none) < Greater < Superior < Major.
 -- The Italian words are a guess, not read on the client.
 local RANKS = { minor = 1, minore = 1, lesser = 2, inferiore = 2, greater = 4, superiore = 4, superior = 5, eccellente = 5, major = 6, maggiore = 6 }
+-- On a German, French or Spanish client the names say it in its words
+-- (a guess as well): kept beside the English and Italian ones, the
+-- client's own winning (Spanish «superior» is Greater there).
+local CLIENT_RANKS = {
+	de = { schwache = 1, schwacher = 1, schwaches = 1, geringe = 2, geringer = 2, geringes = 2, grosse = 4, grosser = 4, grosses = 4,
+		uberragende = 5, uberragender = 5, uberragendes = 5, erhebliche = 6, erheblicher = 6, erhebliches = 6 },
+	fr = { mineure = 1, mineur = 1, inferieure = 2, inferieur = 2, superieure = 4, superieur = 4, excellente = 5, excellent = 5, majeure = 6, majeur = 6 },
+	es = { menor = 1, inferior = 2, superior = 4, excelente = 5, sublime = 6, suprema = 6, supremo = 6 },
+}
+for w, r in pairs(CLIENT_RANKS[ns.ClientLanguage and ns.ClientLanguage() or "en"] or {}) do RANKS[w] = r end
 
 -- The words of a recipe's name that are not its rank: the slots', the
 -- stats' and enchanting's.
@@ -375,7 +463,8 @@ end
 for w in pairs(STAT_OF) do
 	for part in w:gmatch("%S+") do VOCAB[part] = true end
 end
-for _, w in ipairs({ "enchant", "enchanting", "incanta", "incantare", "incantamento", "weapon", "2h" }) do VOCAB[w] = true end
+for _, w in ipairs({ "enchant", "enchanting", "incanta", "incantare", "incantamento", "weapon", "2h", "verzaubern", "enchantement", "d",
+	"encantar", "encantamiento" }) do VOCAB[w] = true end
 
 local function any(s, list)
 	for _, p in ipairs(list) do
@@ -481,7 +570,7 @@ local function pairsOf(ev)
 end
 
 -- What a chat message asks, read alone: { seller, generic, ask, ench,
--- lang ("it", "en" or nil), links = { { spell | item, name } }, asks = {
+-- lang ("it", "en", "de", "fr", "es" or nil), links = { { spell | item, name } }, asks = {
 -- { slot, stat, n } }, pairs (every slot and stat it names, asked or not:
 -- an advert's), hint (a slot, a stat or a number that made no ask),
 -- question, whisper }. `whisper`: it was written to the player. The
@@ -515,7 +604,7 @@ function S.Read(msg, whisper)
 	local s = fold(S.Readable((msg:gsub("|H.-|h.-|h", " "))))
 	out.generic = any(s, GENERIC)
 	out.ask = out.generic or any(s, ASK)
-	out.ench = any(s, ENCH)
+	out.ench = any((s:gsub(NOT_ENCH, " ")), ENCH)
 	local ev = events(s)
 	local asks, weak = pairsOf(ev)
 	out.pairs = asks
@@ -532,12 +621,25 @@ function S.Read(msg, whisper)
 			out.asks[#out.asks + 1] = a
 		end
 	end
-	local it, en = 0, 0
+	-- The language with the most of its own words, when one has more than
+	-- every other.
+	local count = { it = 0, en = 0, de = 0, fr = 0, es = 0 }
 	for w in s:gmatch("%S+") do
-		if ITALIAN[w] then it = it + 1 end
-		if ENGLISH[w] then en = en + 1 end
+		if ITALIAN[w] then count.it = count.it + 1 end
+		if ENGLISH[w] then count.en = count.en + 1 end
+		if GERMAN[w] then count.de = count.de + 1 end
+		if FRENCH[w] then count.fr = count.fr + 1 end
+		if SPANISH[w] then count.es = count.es + 1 end
 	end
-	out.lang = (it > en and "it") or (en > it and "en") or nil
+	local best, top, tie = nil, 0, false
+	for _, l in ipairs({ "it", "en", "de", "fr", "es" }) do
+		if count[l] > top then
+			best, top, tie = l, count[l], false
+		elseif count[l] == top and top > 0 then
+			tie = true
+		end
+	end
+	out.lang = (not tie) and best or nil
 	return out
 end
 
@@ -767,7 +869,10 @@ end
 -- or the stat's («Enchant Boots - Minor Agility»: «minor»; none: «base»),
 -- with the figure its description gives: «minor +1».
 function S.RankLabel(r)
-	local right = tostring(r.name or ""):match("%s%-%s(.+)$") or tostring(r.name or "")
+	local name = tostring(r.name or "")
+	-- After the dash; a French name says it in brackets («Enchantement de
+	-- bottes (agilité mineure)»), a Spanish one after a colon.
+	local right = name:match("%s%-%s(.+)$") or name:match("%((.-)%)%s*$") or name:match(":%s+(.+)$") or name
 	local words = {}
 	for w in right:gmatch("%S+") do
 		local keep = false
@@ -2129,11 +2234,19 @@ function S.Reply(row)
 	return ok
 end
 
--- «Enchant Boots - Greater Agility» → «Boots Greater Agility».
+-- «Enchant Boots - Greater Agility» → «Boots Greater Agility»; on a
+-- German, French or Spanish client «Stiefel verzaubern - Große
+-- Beweglichkeit» → «Stiefel Große Beweglichkeit», «Enchantement de bottes
+-- (agilité supérieure)» → «bottes agilité supérieure», «Encantar botas:
+-- agilidad superior» → «botas agilidad superior».
 function S.ShortName(name)
-	local left, right = tostring(name or ""):match("^%S+%s+(.-)%s+%-%s+(.+)$")
+	name = tostring(name or "")
+	local left, right = name:match("^(.-)%s+[Vv]erzaubern%s+%-%s+(.+)$")
+	if not left then left, right = name:match("^Enchantement%s+d['e]%s*(.-)%s*%((.-)%)%s*$") end
+	if not left then left, right = name:match("^Encantar%s+(.-)%s*[:%-]%s+(.+)$") end
+	if not left then left, right = name:match("^%S+%s+(.-)%s+%-%s+(.+)$") end
 	if left and right then return left .. " " .. right end
-	return tostring(name or "")
+	return name
 end
 
 -- The enchants for the ad: the highest rank of each slot and stat known,
