@@ -76,6 +76,13 @@ impl Engine {
         Ok(newer.then_some(known))
     }
 
+    /// The newer release the last check found, as it was kept (even once
+    /// this build is that release): going back reads from it which version
+    /// ran before.
+    pub(crate) fn raw_known_update(&self) -> Result<Option<KnownUpdate>> {
+        Ok(self.db().setting(KEY)?.and_then(|json| serde_json::from_str(&json).ok()))
+    }
+
     /// Downloads the file `name` of the latest release into `dir`, checked
     /// against the release's SHA256SUMS.txt; the path written.
     pub fn download_update(&self, name: &str, dir: &Path) -> Result<PathBuf> {

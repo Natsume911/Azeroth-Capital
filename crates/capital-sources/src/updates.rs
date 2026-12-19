@@ -15,6 +15,8 @@ use crate::{check_url, Result, SourceError};
 
 pub const REPO: &str = "Natsume911/Azeroth-Capital";
 const LATEST: &str = "https://api.github.com/repos/Natsume911/Azeroth-Capital/releases/latest";
+/// One release by its tag: the version an update came from, to go back to.
+const BY_TAG: &str = "https://api.github.com/repos/Natsume911/Azeroth-Capital/releases/tags/v";
 /// An installer or disk image: well under this.
 const MAX_FILE: usize = 200 * 1024 * 1024;
 
@@ -86,6 +88,18 @@ pub(crate) fn get(http: &dyn HttpClient, url: &str, max_body: usize, accept: &st
 pub fn latest(http: &dyn HttpClient) -> Result<Release> {
     let r = get(http, LATEST, 2 * 1024 * 1024, "application/vnd.github+json")?;
     parse_latest(&r.body)
+}
+
+/// The published release of `version` (`0.14.3`): going back to it.
+pub fn release(http: &dyn HttpClient, version: &str) -> Result<Release> {
+    let wanted = parse_version(version).ok_or_else(|| schema("not a version"))?;
+    let (a, b, c) = wanted;
+    let r = get(http, &format!("{BY_TAG}{a}.{b}.{c}"), 2 * 1024 * 1024, "application/vnd.github+json")?;
+    let release = parse_latest(&r.body)?;
+    if parse_version(&release.version) != Some(wanted) {
+        return Err(schema("the release found is another version"));
+    }
+    Ok(release)
 }
 
 pub fn parse_latest(body: &[u8]) -> Result<Release> {
@@ -219,6 +233,21 @@ mod tests {
         let mock = MockClient::new();
         mock.route_with_headers(sums_url, 302, "", &[("Location", "https://evil.test/sums")]);
         assert!(download(&mock, &release, "AzerothCapital-Windows-Setup.exe").is_err());
+    }
+
+    #[test]
+    fn a_release_is_found_by_its_version() {
+        let mock = MockClient::new();
+        mock.route("https://api.github.com/repos/Natsume911/Azeroth-Capital/releases/tags/v0.6.0", 200, release_json());
+        let r = release(&mock, "0.6.0").unwrap();
+        assert_eq!((r.tag.as_str(), r.assets.len()), ("v0.6.0", 2));
+        // The answer must be the version asked for; a name that is not a
+        // version is never sent.
+        let mock = MockClient::new();
+        mock.route("https://api.github.com/repos/Natsume911/Azeroth-Capital/releases/tags/v0.5.0", 200, release_json());
+        assert!(release(&mock, "0.5.0").is_err());
+        assert!(release(&mock, "../../evil").is_err());
+        assert!(release(&mock, "dev").is_err());
     }
 
     #[test]

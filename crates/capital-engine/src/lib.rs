@@ -52,6 +52,7 @@ pub mod recipe_offers;
 pub mod recipe_rank;
 mod refresh;
 pub mod reset_stock;
+pub mod rollback;
 pub mod services;
 mod settings;
 pub mod sheet;

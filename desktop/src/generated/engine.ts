@@ -1580,6 +1580,28 @@ export interface UpdateInfo {
   files: string[];
 }
 
+/** What a launch found before the data was opened (`launch_check`). */
+export interface LaunchCheckInfo {
+  /** The version this one was updated from, to go back to. */
+  previous: string | null;
+  /** The launches in a row before this one that did not finish starting. */
+  unfinished: number;
+  /** Offer going back now: two launches in a row did not finish starting. */
+  offer: boolean;
+  /** Going back had been prepared but this version started again: the data is as this version left it again. */
+  data_put_back: boolean;
+}
+
+/** What going back to the previous version does. */
+export interface RollbackInfo {
+  previous: string;
+  /** Its installer or disk image is kept on this computer: no download. */
+  kept: boolean;
+  /** `unchanged` (it reads the data as it is), `restore` (the data goes back to the copy taken at `copy_at`, before this version changed it; the data as it is now stays in a copy) or `impossible` (it cannot read the data and no copy it can read is left: going back is refused). */
+  data: string;
+  copy_at: number | null;
+}
+
 /** One recipe crafted in a period: what the app expected of its batches when they were made, beside what their units brought once sold. */
 export interface CraftResultInfo {
   spell_id: number;

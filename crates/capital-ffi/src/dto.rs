@@ -3084,6 +3084,53 @@ impl From<engine::updates::UpdateCheck> for UpdateInfo {
     }
 }
 
+/// What a launch found before the data was opened (`launch_check`).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LaunchCheckInfo {
+    /// The version this one was updated from, to go back to.
+    pub previous: Option<String>,
+    /// The launches in a row before this one that did not finish starting.
+    pub unfinished: u32,
+    /// Offer going back now: two launches in a row did not finish starting.
+    pub offer: bool,
+    /// Going back had been prepared but this version started again: the
+    /// data is as this version left it again.
+    pub data_put_back: bool,
+}
+
+impl From<engine::rollback::LaunchCheck> for LaunchCheckInfo {
+    fn from(c: engine::rollback::LaunchCheck) -> Self {
+        LaunchCheckInfo { previous: c.previous, unfinished: c.unfinished, offer: c.offer, data_put_back: c.data_put_back }
+    }
+}
+
+/// What going back to the previous version does.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct RollbackInfo {
+    pub previous: String,
+    /// Its installer or disk image is kept on this computer: no download.
+    pub kept: bool,
+    /// `unchanged` (it reads the data as it is), `restore` (the data goes
+    /// back to the copy taken at `copy_at`, before this version changed it;
+    /// the data as it is now stays in a copy) or `impossible` (it cannot
+    /// read the data and no copy it can read is left: going back is
+    /// refused).
+    pub data: String,
+    pub copy_at: Option<i64>,
+}
+
+impl From<engine::rollback::RollbackPlan> for RollbackInfo {
+    fn from(p: engine::rollback::RollbackPlan) -> Self {
+        use engine::rollback::DataPlan;
+        let (data, copy_at) = match &p.data {
+            DataPlan::Unchanged => ("unchanged", None),
+            DataPlan::Restore(c) => ("restore", Some(c.at)),
+            DataPlan::Impossible => ("impossible", None),
+        };
+        RollbackInfo { previous: p.previous, kept: p.kept, data: data.into(), copy_at }
+    }
+}
+
 // ------------------------------------------------- planned against realised
 
 /// One recipe crafted in a period: what the app expected of its batches

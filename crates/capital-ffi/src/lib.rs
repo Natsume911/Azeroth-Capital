@@ -128,6 +128,27 @@ pub fn engine_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// Notes this launch of `version` before the database at `database_path`
+/// is opened (call it first thing): an update is seen here, the launches
+/// that did not finish starting are counted, and whether to offer going
+/// back to the previous version now is said. See
+/// `capital_engine::rollback`.
+#[uniffi::export]
+pub fn launch_check(database_path: String, version: String) -> Result<LaunchCheckInfo> {
+    Ok(capital_engine::rollback::launch(Path::new(&database_path), &version, now())?.into())
+}
+
+/// Going back to the previous version from the launch offer, without the
+/// engine open: its installer or disk image `file_name` (kept, or
+/// downloaded from its release and checked against the release's
+/// SHA256SUMS) and the data set back when that version cannot read it as
+/// it is. Returns the file to hand to the system.
+#[uniffi::export]
+pub fn go_back_without_engine(database_path: String, version: String, file_name: String) -> Result<String> {
+    let http = capital_sources::http::UreqClient::new(capital_sources::USER_AGENT);
+    Ok(capital_engine::rollback::go_back(Path::new(&database_path), &version, &file_name, &http, now())?.to_string_lossy().into_owned())
+}
+
 /// The `_forever_` folder at its usual location, if present.
 #[uniffi::export]
 pub fn detect_wow_install() -> Option<String> {
@@ -1202,6 +1223,35 @@ impl AzerothEngine {
     /// checked against the release's SHA256SUMS.txt; the path written.
     pub fn download_update(&self, file_name: String, dest_dir: String) -> Result<String> {
         Ok(self.inner.download_update(&file_name, Path::new(&dest_dir))?.to_string_lossy().into_owned())
+    }
+
+    /// `version` has started fully (the data open, the first page shown):
+    /// its failed launches are forgotten and the data's schema noted.
+    pub fn launch_healthy(&self, version: String) -> Result<()> {
+        Ok(self.inner.launch_healthy(&version)?)
+    }
+
+    /// What going back to the previous version would do; `None` when there
+    /// is none to go back to.
+    pub fn rollback_plan(&self, version: String) -> Result<Option<RollbackInfo>> {
+        Ok(self.inner.rollback_plan(&version)?.map(Into::into))
+    }
+
+    /// Before an in-app update replaces `version`: keeps its installer or
+    /// disk image `file_name` beside the data (from its release, checked
+    /// against the release's SHA256SUMS), for going back to it. The path
+    /// kept.
+    pub fn keep_for_rollback(&self, version: String, file_name: String) -> Result<String> {
+        Ok(self.inner.keep_for_rollback(&version, &file_name)?.to_string_lossy().into_owned())
+    }
+
+    /// Prepares going back to the previous version: its installer or disk
+    /// image `file_name` (kept, or downloaded and checked), and the data set
+    /// back when that version cannot read it. Afterwards the engine no
+    /// longer writes to the database: the app quits and hands over to the
+    /// file returned.
+    pub fn prepare_rollback(&self, version: String, file_name: String) -> Result<String> {
+        Ok(self.inner.prepare_rollback(&version, &file_name, now())?.to_string_lossy().into_owned())
     }
 
     pub fn import_map_points_json(&self, json: String) -> Result<u32> {

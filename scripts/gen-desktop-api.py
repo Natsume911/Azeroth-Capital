@@ -48,6 +48,14 @@ HIDDEN = {
     "save_settings",
     "check_update",
     "download_update",
+    # Going back to the previous version: the app layer's, with its own
+    # version and installer name (it quits after).
+    "launch_healthy",
+    "rollback_plan",
+    "keep_for_rollback",
+    "prepare_rollback",
+    "launch_check",
+    "go_back_without_engine",
     # The diagnostics take the secrets the app holds; a restore reloads
     # the app's state.
     "diagnostics_report",
