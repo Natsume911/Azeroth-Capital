@@ -878,6 +878,56 @@ pub struct ItemDetail {
     /// days.
     #[serde(default)]
     pub sales_week: Option<SalesWeek>,
+    /// Its whole offer at the house was bought out and listed again far
+    /// above its usual price lately: the new level and whether it sells.
+    #[serde(default)]
+    pub market_reset: Option<MarketResetInfo>,
+}
+
+/// A market reset (capital_core::anomaly): the whole offer of an item
+/// bought out and listed again at three times its usual price or more.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct MarketResetInfo {
+    /// `asked` (nobody seen buying at the new level) or `selling`.
+    pub state: String,
+    /// The new level's cheapest real price and the usual price.
+    pub wall: i64,
+    pub usual: i64,
+    /// Units on sale at the new level.
+    pub units: u64,
+    /// When the wall was first seen.
+    pub since: i64,
+    /// Units seen bought at the new level, over these hours of scans.
+    pub sold: u64,
+    pub hours: f64,
+    /// Units bought at the new level a day, and the most to post at once
+    /// while it sells (a quarter of them, at least one).
+    pub per_day: f64,
+    pub cap: u64,
+    /// The line, in the app's language: «Market reset: the whole offer
+    /// from 19s 11c, usually 29c. No sale seen at the new price.»
+    pub text: String,
+    /// What the player's own sales of the item realised, when known.
+    pub own_sales: Option<String>,
+}
+
+impl From<&engine::MarketResetView> for MarketResetInfo {
+    fn from(v: &engine::MarketResetView) -> Self {
+        let r = &v.reset;
+        MarketResetInfo {
+            state: r.state.as_str().into(),
+            wall: r.wall,
+            usual: r.usual,
+            units: r.units,
+            since: r.since,
+            sold: r.sold,
+            hours: r.secs as f64 / 3_600.0,
+            per_day: r.per_day,
+            cap: r.cap,
+            text: v.text.clone(),
+            own_sales: v.own_sales.clone(),
+        }
+    }
 }
 
 /// Sales a day over the last seven days: the median day's units, the

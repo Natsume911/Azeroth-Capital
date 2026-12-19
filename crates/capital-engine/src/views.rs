@@ -136,6 +136,11 @@ pub struct ItemDetail {
     /// ones, as the website says them. `None` without measured days.
     #[serde(default)]
     pub sales_week: Option<capital_core::velocity::DailySales>,
+    /// Its whole offer at the house was bought out and listed again far
+    /// above its usual price lately ([`capital_core::anomaly`]): the new
+    /// level, whether anyone was seen buying at it, in the app's language.
+    #[serde(default)]
+    pub market_reset: Option<crate::MarketResetView>,
 }
 
 /// An item's three options and the best ([`capital_core::disenchant`]),
@@ -367,6 +372,7 @@ impl Engine {
             _ => false,
         };
         let forecast_7d = forecast(&mv, ForecastSpec::DAILY).map(|f| if held { f.held() } else { f });
+        let market_reset = self.market_reset(&settings, market, &item)?;
         Ok(ItemDetail {
             item,
             market: market.id(),
@@ -387,6 +393,7 @@ impl Engine {
             disenchant,
             price_level,
             sales_week,
+            market_reset,
         })
     }
 

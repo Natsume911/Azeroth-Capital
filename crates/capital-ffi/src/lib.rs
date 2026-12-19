@@ -692,6 +692,7 @@ impl AzerothEngine {
             disenchant: d.disenchant.as_ref().map(DisenchantInfo::from),
             price_level: d.price_level,
             sales_week: d.sales_week.as_ref().map(SalesWeek::from),
+            market_reset: d.market_reset.as_ref().map(MarketResetInfo::from),
         })
     }
 

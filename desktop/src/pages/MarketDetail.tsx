@@ -1,18 +1,20 @@
 // The item's detail beside the market table, as the Mac app's ItemDetailView
 // (MarketView.swift), in the order of the decision: the verdict first (what
-// to do with the units held, else how it sells here), the price and its chart,
+// to do with the units held, else how it sells here), a market reset when the
+// whole offer was bought out and listed again far above the usual price (and
+// whether anyone buys at it), the price and its chart,
 // the reference prices, liquidity, recipes, where to find it (merchants,
 // drops, recipes of the world catalogue), holdings, watch and alerts, the
 // forecast in one line, the other statistics folded away.
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BadgeCheck, ExternalLink, Flag, Star, X } from "lucide-preact";
+import { BadgeCheck, ExternalLink, Flag, Star, TriangleExclamationPoint, X } from "lucide-preact";
 import { call } from "../bridge";
 import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, useLoad } from "../store";
-import { engine, type DisenchantInfo, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
+import { engine, type DisenchantInfo, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type MarketResetInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
 import { stockDetail, stockLine } from "./DashboardParts";
 import { Chip, Coins, Disclosure, HelpTip, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart, type Band, type Rule, type Series } from "../components/charts";
@@ -170,6 +172,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
     <div class="mv-detail-body">
       <Header d={d} onClose={p.onClose} />
       <Verdict d={d} />
+      {d.market_reset && <ResetNote r={d.market_reset} />}
       {event && eventItem && <EventNote e={event} i={eventItem} />}
       <PriceChart d={d} horizon={horizon} setHorizon={setHorizon} event={event} lastTime={lastTime.data ?? null} />
       {refRows.length > 0 && <References refs={refRows} />}
@@ -303,6 +306,42 @@ function EventNote(p: { e: GameEventInfo; i: EventItemInfo }) {
           {(up ? L("Domanda in salita", "Demand rising") : L("Prezzo in calo", "Price falling")) + ": " + i.why}
         </div>
         {measured && <div class="small muted num" style={{ textAlign: "left", whiteSpace: "normal" }}>{measured}</div>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A market reset: the whole offer bought out and listed again at three times
+ * the usual price or more. Asked only until units are seen bought at the new
+ * level (no margin is counted on it); then how many sell a day and the most
+ * to post at once. The same note as the Mac's (MarketView.swift).
+ */
+function ResetNote(p: { r: MarketResetInfo }) {
+  const r = p.r;
+  const selling = r.state === "selling";
+  const facts = [
+    L(`${Fmt.int(r.units)} in vendita al nuovo prezzo`, `${Fmt.int(r.units)} on sale at the new price`),
+    L(`visto dal ${Fmt.date(r.since)}`, `seen since ${Fmt.date(r.since)}`),
+    ...(selling
+      ? [L(`circa ${Fmt.int(r.per_day)} al giorno, al massimo ${Fmt.int(r.cap)} alla volta`, `about ${Fmt.int(r.per_day)} a day, at most ${Fmt.int(r.cap)} at a time`)]
+      : [L("nessun margine contato sul nuovo prezzo", "no margin counted on the new price")]),
+  ];
+  return (
+    <div class="row top mv-event mv-reset">
+      <TriangleExclamationPoint size={16} color="var(--caution)" style={{ flex: "none", marginTop: "2px" }} />
+      <div class="col grow" style={{ gap: "2px" }}>
+        <div class="row" style={{ gap: "8px" }}>
+          <span class="strong">{L("Mercato ripreso", "Market reset")}</span>
+          <Chip
+            text={selling ? L("si vende", "selling") : L("solo chiesto", "asked only")}
+            color={selling ? "var(--profit)" : "var(--caution)"}
+            title={selling ? L("Unità viste comprate al nuovo prezzo", "Units seen bought at the new price") : L("Nessuno visto comprare al nuovo prezzo", "Nobody seen buying at the new price")}
+          />
+        </div>
+        <div class="selectable">{r.text}</div>
+        <div class="small muted">{facts.join(" · ")}</div>
+        {r.own_sales && <div class="small muted">{r.own_sales}</div>}
       </div>
     </div>
   );

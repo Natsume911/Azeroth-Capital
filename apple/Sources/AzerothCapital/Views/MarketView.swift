@@ -198,6 +198,7 @@ struct ItemDetailView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header(d)
                     verdict(d)
+                    if let r = d.marketReset { resetNote(r) }
                     if let e = event, let i = eventItem { eventNote(e, i) }
                     chart(d)
                     if !refs.isEmpty { referencesPanel }
@@ -283,6 +284,43 @@ struct ItemDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
         }
+    }
+
+    /// A market reset: the whole offer bought out and listed again at three
+    /// times the usual price or more. Asked only until units are seen
+    /// bought at the new level (no margin is counted on it); then how many
+    /// sell a day and the most to post at once. The same note as the
+    /// Windows app's (desktop/src/pages/MarketDetail.tsx).
+    private func resetNote(_ r: MarketResetInfo) -> some View {
+        let selling = r.state == "selling"
+        var facts = [
+            L("\(Fmt.int(r.units)) in vendita al nuovo prezzo", "\(Fmt.int(r.units)) on sale at the new price"),
+            L("visto dal \(Fmt.date(r.since))", "seen since \(Fmt.date(r.since))"),
+        ]
+        if selling {
+            let perDay = Fmt.int(Int64(r.perDay.rounded()))
+            facts.append(L("circa \(perDay) al giorno, al massimo \(Fmt.int(r.cap)) alla volta", "about \(perDay) a day, at most \(Fmt.int(r.cap)) at a time"))
+        } else {
+            facts.append(L("nessun margine contato sul nuovo prezzo", "no margin counted on the new price"))
+        }
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(L("Mercato ripreso", "Market reset")).font(.callout.weight(.semibold))
+                    Chip(text: selling ? L("si vende", "selling") : L("solo chiesto", "asked only"), color: selling ? Color.profit : Color.caution)
+                        .help(selling ? L("Unità viste comprate al nuovo prezzo", "Units seen bought at the new price") : L("Nessuno visto comprare al nuovo prezzo", "Nobody seen buying at the new price"))
+                }
+                Text(r.text).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(facts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let own = r.ownSales {
+                    Text(own).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+        }
+        .padding(10)
+        .background(Color.caution.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func eventNote(_ e: GameEventInfo, _ i: EventItemInfo) -> some View {

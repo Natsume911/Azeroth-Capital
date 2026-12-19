@@ -526,6 +526,31 @@ export interface ItemDetail {
   price_level: string | null;
   /** Its sales a day over the last seven days measured at the house: the median day and the range of the usual ones; none without measured days. */
   sales_week: SalesWeek | null;
+  /** Its whole offer at the house was bought out and listed again far above its usual price lately: the new level and whether it sells. */
+  market_reset: MarketResetInfo | null;
+}
+
+/** A market reset (capital_core::anomaly): the whole offer of an item bought out and listed again at three times its usual price or more. */
+export interface MarketResetInfo {
+  /** `asked` (nobody seen buying at the new level) or `selling`. */
+  state: string;
+  /** The new level's cheapest real price and the usual price. */
+  wall: number;
+  usual: number;
+  /** Units on sale at the new level. */
+  units: number;
+  /** When the wall was first seen. */
+  since: number;
+  /** Units seen bought at the new level, over these hours of scans. */
+  sold: number;
+  hours: number;
+  /** Units bought at the new level a day, and the most to post at once while it sells (a quarter of them, at least one). */
+  per_day: number;
+  cap: number;
+  /** The line, in the app's language: «Market reset: the whole offer from 19s 11c, usually 29c. No sale seen at the new price.» */
+  text: string;
+  /** What the player's own sales of the item realised, when known. */
+  own_sales: string | null;
 }
 
 /** Sales a day over the last seven days: the median day's units, the second-lowest and second-highest day (the lowest and highest of three or four; none under three) and how many days count. */

@@ -139,6 +139,10 @@
   border-radius: 8px;
   background: color-mix(in srgb, var(--gold) 8%, transparent);
 }
+/* A market reset: the same note, in the colour of a caution. */
+.mv-reset {
+  background: color-mix(in srgb, var(--caution) 9%, transparent);
+}
 .mv-big {
   font-size: 19px;
   font-weight: 600;

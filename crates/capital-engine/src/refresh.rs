@@ -329,6 +329,9 @@ impl Engine {
                     if elapsed < 12 * 3_600 {
                         sales_items = sales.len() as u32;
                         db.record_sales(market, snapshot.taken_at, elapsed, &sales)?;
+                        // What sold at the new level of a market reset
+                        // (best effort: the sales are in either way).
+                        let _ = crate::market_reset::note_wall_sales(&db, market, &prev_scan, raw, snapshot.taken_at, elapsed);
                     }
                 }
             }
@@ -407,6 +410,7 @@ impl Engine {
                     let sales = infer_sales(&prev_scan, raw, elapsed);
                     seen = sales.len() as u32;
                     db.record_sales(market, taken, elapsed, &sales)?;
+                    let _ = crate::market_reset::note_wall_sales(&db, market, &prev_scan, raw, taken, elapsed);
                 }
             }
             // The lives of the auctions, with the sales a day of the prices
