@@ -3,6 +3,18 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **Going back to the previous version, in both apps.** Each version now remembers the one it was updated from. If it does not finish starting twice in a row (it crashes, or cannot open your data), the next launch asks first, before opening anything: *Go back to 0.15.0* or *Start anyway*. Settings › About (Info on Windows) offers *Go back to <version>* too, after a question, until the next update. Before an in-app update the app keeps the installer (Windows) or disk image (Mac) of the version you have, checked against its release's fingerprints, so going back needs no download; otherwise it downloads that version's file from its GitHub release and checks it the same way. On Windows the older installer starts; on the Mac its disk image opens and the app quits, to drag it onto Applications. If the new version changed how your data is stored, going back puts back the copy taken just before that change and keeps your data as it is now in a copy of its own (the row says of what day); with no copy the older version can read, it is refused. If you do not finish installing the older version, the new one puts your data back as it was. The copy taken before the last data update is now kept beyond the usual seven.
+- **Data left by a newer version.** A version that finds its data stored by a newer one (after going back by hand) offers, before opening it, to put back the newest copy it can read, keeping the newer data in a copy; with none left, it says to install the newer version again.
+- **Signed and notarized releases, once the certificates are in place.** The Release workflow now signs the Mac app and its disk images with a Developer ID and has Apple notarize them (the ticket stapled to both, so macOS opens them offline without *Open Anyway*), and signs the Windows app, its installer and the companion with Authenticode (Azure Trusted Signing or a certificate file). Each step runs only when its repository secrets exist: until then releases are built exactly as before. Signed files are labelled so on the release page. [docs/SIGNING.md](docs/SIGNING.md) says what to buy, which secrets to create and how to check a signed build.
+- `update-mac.sh --previous` installs the release before the one installed, and `--version 0.15.0` a given one, with the same checks as an update: the way back when the app does not open at all.
+
+### Changed
+- **The download page picks for you.** Your system's card is marked; on a Mac the Apple silicon disk image is the main button, the Intel one beside it, with one line on how to tell which Mac you have; Chrome, Edge and the other browsers built on Chromium say the processor, and there the right disk image becomes the main button. The *Open Anyway* and *Run anyway* steps appear only while the latest release's file is not signed.
+- On a Mac app signed with the Developer ID, the update banner and Settings offer *Download and open* first (the disk image opens without a warning); the Terminal command stays, and keeps Apple's signature instead of signing the app on your Mac.
+
 ## 0.14.3
 
 ### Fixed

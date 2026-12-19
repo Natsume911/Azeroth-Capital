@@ -79,27 +79,38 @@ The addon works inside the game's own windows: no window of its own opens by its
 
 ## Updating the app
 
-From the second time on, you no longer need to download the zip.
+When a new version is out, the app says so: a banner at the top, and **Settings → About** (**Settings → Info** on Windows). Your data stays, whatever the way.
 
-1. Once only, install GitHub CLI and sign in:
-   ```bash
-   brew install gh
-   ```
-   ```bash
-   gh auth login
-   ```
-   Without Homebrew: download the package from [cli.github.com](https://cli.github.com).
-2. In **Settings → Version and updates**, press **Copy**, paste the command into Terminal and press Return.
+- **Windows.** **Update now**: the app keeps the installer of the version you have (to go back to it), downloads the new installer from GitHub, checks its fingerprint against the release's list, closes and starts the installation.
+- **Mac.** **Copy the command**, paste it into Terminal and press Return: it downloads the new version from the release, checks it against the release's checksums (with GitHub CLI installed and signed in, also that this project's release workflow built it), quits the app, replaces it and opens it again; nothing to install first. **Download and open** keeps the disk image of the version you have, downloads the new one, checks it the same way and opens it: drag **Azeroth Capital** onto **Applications** and choose **Replace**. Once releases are signed and notarized by Apple, the disk image opens straight away and the app offers **Download and open** first; until then macOS may refuse to open it before it is allowed again under **Privacy & Security**, and the command is the easier way.
 
-The command:
+**Keychain (Mac).** A release not yet signed by Apple, and every test build, is signed on this Mac by the command, with a certificate it creates the first time and keeps in your login keychain: macOS may ask for your password so `codesign` can use it: choose **Always Allow**. From then on the Keychain recognises every update as the same app. A release signed by Apple keeps Apple's signature (it asks once more for the saved Battle.net keys, then never again).
 
-- finds the latest verified build;
-- downloads it and checks that it was built by this project's own CI (GitHub keeps a signed statement for every build; an archive without one is refused) and that its signature is intact;
-- quits the app, replaces it and opens it again.
+### Going back to the previous version
 
-Your data stays where it is. If you already have the latest version, it tells you so and touches nothing.
+Each version remembers the one it was updated from (one only, until the next update).
 
-**Keychain.** The first time, the script creates a signing certificate that stays on this Mac only. macOS may ask for your password to let `codesign` use it: choose **Always Allow**. From then on, the Keychain recognises every update as the same app and no longer asks for permission to use the credentials.
+- **The new version does not start.** When it fails to finish starting twice in a row, the next launch asks first, before opening anything: **Go back to <version>** or **Start anyway**.
+- **You prefer the previous version.** **Settings → About** (Windows: **Settings → Info**) → **Previous version** → **Go back to <version>**, after a question.
+
+Going back uses the installer or disk image kept at the update, or downloads that version's from its GitHub release and checks it against that release's list. On Windows the app closes and the older version's installer starts; on the Mac the older disk image opens and the app quits: drag **Azeroth Capital** onto **Applications** and choose **Replace**.
+
+**Your data.** If the new version changed how your data is stored, going back puts back the copy the app took just before that change (it is in **Settings → Data** with the others), and keeps your data as it is now in a copy of its own; the row in Settings says which copy and of what day. If no copy the older version can read is left, going back is refused rather than leaving it unable to open your data. If you do not finish installing the older version and open the new one again, your data is put back as the new one left it.
+
+**When the app does not open at all** (and so cannot ask):
+
+- Windows: run the installer it kept, `%APPDATA%\AzerothCapital\previous\<version>\AzerothCapital-Windows-Setup.exe`, or that version's installer from its [release](https://github.com/Natsume911/Azeroth-Capital/releases).
+- Mac: in Terminal,
+  ```bash
+  bash "/Applications/Azeroth Capital.app/Contents/Resources/update-mac.sh" --previous
+  ```
+  installs the release before the one you have, checked like an update (`--version 0.15.0` installs a given one).
+
+An older version (0.15.0 or later) that finds your data was left by a newer one offers, when it opens, to put back the copy taken before the update; the data as it is stays in a copy the newer version can restore.
+
+### Test builds (Mac)
+
+To try the newest build before it becomes a version: **Settings → About → Test builds** gives the command (`update-mac.sh --ci`). It needs GitHub CLI once (`brew install gh`, then `gh auth login`). It downloads the latest green build of `main`, refuses it unless GitHub holds a signed statement that this project's CI built those exact bytes, signs it on this Mac (see *Keychain* above), then quits the app, replaces it and opens it again.
 
 ## If something goes wrong
 

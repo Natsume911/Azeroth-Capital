@@ -193,17 +193,17 @@ scripts/         app build, full test run, addon install
 
 **Azeroth Capital for Windows** is the full app, the same pages as the Mac app, from the same engine:
 
-1. Download `AzerothCapital-Windows-Setup.exe` from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) and run it. Windows may warn about an unknown publisher (the installer is not signed yet): choose *More info*, then *Run anyway*.
+1. Download `AzerothCapital-Windows-Setup.exe` from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) and run it. If the release does not label the installer *(signed)*, Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*.
 2. On first launch choose language and market; the app finds the game (or asks for its `_forever_` folder) and installs the addon.
 3. In game, enable **Azeroth Capital** under AddOns, log in and `/reload`.
 
-The app keeps running in the notification area (closing the window does not quit it) and can start with Windows: it downloads prices every hour, imports the game's saves and writes the addon's prices and lists back by itself. It updates itself from Settings or the banner that appears when a new version is out.
+The app keeps running in the notification area (closing the window does not quit it) and can start with Windows: it downloads prices every hour, imports the game's saves and writes the addon's prices and lists back by itself. It updates itself from Settings or the banner that appears when a new version is out, and keeps the version before: if a new one does not start, it offers to go back (see [Updating and going back](docs/GETTING-STARTED.md#updating-the-app)).
 
 The **companion** (`AzerothCapital-Windows.zip`, `capital.exe`) stays available for the command line and for running without a window; it shares the app's data (`%APPDATA%\AzerothCapital`). When the app starts and finds the companion set to start with Windows, it stops it and removes that start-up shortcut, so the two never sync the same game at once.
 
 ## Quick start (macOS)
 
-Download **AzerothCapital-<version>.dmg** (Apple silicon) or **AzerothCapital-<version>-intel.dmg** (Intel Macs) from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (macOS 14+), open it and drag the app into Applications. The first time, macOS asks you to confirm it in **System Settings → Privacy & Security → Open Anyway** (the app is not notarized yet). After that, when a new version is out the app shows **Copy the command**: paste it into Terminal and it downloads the new version, checks it against the release's checksums, replaces the app and opens it again, with no warning from macOS.
+Download **AzerothCapital-<version>.dmg** (Apple silicon) or **AzerothCapital-<version>-intel.dmg** (Intel Macs) from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (macOS 14+), open it and drag the app into Applications. A disk image the release labels *(signed and notarized)* opens like any app; otherwise macOS asks you to confirm it the first time in **System Settings → Privacy & Security → Open Anyway**. When a new version is out the app offers it (**Download and open**, or **Copy the command** for Terminal, which downloads it, checks it against the release's checksums, replaces the app and opens it again), and it can go back to the version before (see [Updating and going back](docs/GETTING-STARTED.md#updating-the-app)).
 
 To check that a download was built by this repository's own workflow, with [GitHub CLI](https://cli.github.com):
 
@@ -221,7 +221,7 @@ scripts/build-macos.sh
 open "dist/Azeroth Capital.app"
 ```
 
-`scripts/build-macos.sh --universal --dmg` builds an app for Apple Silicon and Intel, and a `.dmg`. The signature is ad hoc (it works on your Mac); to distribute the app, set `CODESIGN_IDENTITY` and `NOTARY_PROFILE` (see the script).
+`scripts/build-macos.sh --universal --dmg` builds an app for Apple Silicon and Intel, and a `.dmg`. The signature is ad hoc (it works on your Mac); to distribute the app, set `CODESIGN_IDENTITY` and `NOTARY_PROFILE` (see the script). Releases are signed and notarized by the Release workflow once the repository has the secrets: [docs/SIGNING.md](docs/SIGNING.md).
 
 For development: after the first build, open `apple/Package.swift` in Xcode.
 
