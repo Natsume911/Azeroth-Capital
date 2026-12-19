@@ -769,11 +769,17 @@ function H.FiguresText(o)
 	return string.format(ns.T("Circa %s in %s · %s", "About %s in %s · %s"), Th().gain .. ns.Signed(o.gold) .. "|r", H.MinutesText(o.minutes), H.SureText(o))
 end
 
--- Gold an hour at a glance: «12g/ora», whole gold from a gold up.
+-- Gold an hour at a glance, every row alike: «12g/ora» (whole gold from
+-- ten up), «1g 80s/ora», «99s/ora» (no coppers from a silver up).
 function H.RateText(rate)
 	rate = math.floor(num(rate) + 0.5)
-	if math.abs(rate) >= 10000 then rate = (rate < 0 and -1 or 1) * math.floor(math.abs(rate) / 10000) * 10000 end
-	return string.format(ns.T("%s/ora", "%s/h"), ns.Coins(rate))
+	local sign, a = rate < 0 and -1 or 1, math.abs(rate)
+	if a >= 100000 then
+		a = math.floor(a / 10000) * 10000
+	elseif a >= 100 then
+		a = math.floor(a / 100 + 0.5) * 100
+	end
+	return string.format(ns.T("%s/ora", "%s/h"), ns.Coins(sign * a))
 end
 
 -- The one action now, at the top of Today and in the next-step bar:

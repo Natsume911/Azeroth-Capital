@@ -57,7 +57,7 @@ O.ITEMS = {
 				ns.db.settings.guard = on and true or false
 			end
 		end },
-	{ key = "errands", members = { "autoMail", "autoBank" }, label = { "Commissioni da sole (posta e banca)", "Errands by themselves (mail and bank)" },
+	{ key = "errands", members = { "autoMail", "autoBank" }, label = { "Posta e banca da sole", "Errands by themselves (mail and bank)" },
 		line = { "Ritira la posta delle aste e prende dalla banca ciò che serve.", "Collects the auction mail and takes what you need from the bank." },
 		help = { "Alla cassetta: oro, acquisti e aste tornate, da sola; le lettere dei giocatori restano. In banca: i reagenti che servono ancora al piano e quello che è da vendere ora. Dal mercante non compra mai da sola: ogni acquisto resta un tuo clic. In Avanzate, una per una.",
 			"At the mailbox: gold, purchases and returned auctions, by itself; players' letters stay. At the bank: the reagents the plan still needs and what is to be sold now. At a merchant it never buys by itself: every purchase stays your click. Under Advanced, one by one." } },

@@ -76,6 +76,8 @@ end
 local function pct(v)
 	if type(v) ~= "number" or v ~= v then return "" end
 	local s = string.format("%+.1f%%", v)
+	local _, decimal = ns.NumberSeparators()
+	if decimal ~= "." then s = s:gsub("%.", decimal) end
 	return (v >= 0 and TX.gain or TX.loss) .. s .. "|r"
 end
 
@@ -151,10 +153,30 @@ local function knownNames()
 	return names
 end
 
-function T.Name(id, names)
+-- The name the game client gives an item (the one its auction house
+-- searches), nil while the client has not loaded it.
+local function clientName(id)
+	id = tonumber(id)
+	if not id then return nil end
 	local n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
 	if not n and C_Item and C_Item.GetItemInfo then n = C_Item.GetItemInfo(id) end
-	return n or (names or knownNames())[id] or ("#" .. tostring(id))
+	return n
+end
+T.ClientName = clientName
+
+function T.Name(id, names)
+	return clientName(id) or (names or knownNames())[id] or ("#" .. tostring(id))
+end
+
+-- A gold amount in a list of large ones: whole gold from 100 up, with the
+-- language's thousands' separator («2.596g»); below, as everywhere.
+local function bigMoney(v)
+	if type(v) ~= "number" then return "—" end
+	if math.abs(v) < 1000000 then return money(v) end
+	local sep = ns.NumberSeparators()
+	local g = tostring(math.floor(math.abs(v) / 10000 + 0.5)):reverse():gsub("(%d%d%d)", "%1" .. sep):reverse()
+	if g:sub(1, #sep) == sep then g = g:sub(#sep + 1) end
+	return (v < 0 and "-" or "") .. g .. ns.Symbol("coin.gold")
 end
 
 -- The item a search means: an ID, a name the app sent (whole word first,
@@ -1392,10 +1414,20 @@ function T.FillHero(p)
 	T.hero = hero
 	if not hero then return end
 	local opp = hero.source == "opportunity"
-	p.guideTitle:SetText((opp and TX.white or TX.accent) .. (hero.title or "") .. "|r")
+	-- A title too long for its line gives its last part (after « · ») to
+	-- the line under it: «Vendi 6× …» / «Prima prendilo dalla banca · …».
+	local title, tail = hero.title or "", nil
+	p.guideTitle:SetText(title)
+	if p.guideTitle.GetStringWidth and p.guideTitle.GetWidth and (tonumber((p.guideTitle:GetStringWidth())) or 0) > (tonumber((p.guideTitle:GetWidth())) or math.huge) then
+		local head, rest = title:match("^(.-) · (.+)$")
+		if head then title, tail = head, rest:sub(1, 1):upper() .. rest:sub(2) end
+	end
+	p.guideTitle:SetText((opp and TX.white or TX.accent) .. title .. "|r")
 	local figures = hero.figures and (hero.figures .. (tonumber(hero.rate) and ("  ·  " .. TX.accent .. H.RateText(hero.rate) .. "|r") or "")) or nil
 	p.heroFigures:SetText(figures or "")
-	p.guideLines[1]:SetText(opp and (TX.muted .. (hero.detail or "") .. "|r") or (hero.detail or ""))
+	local detail = hero.detail or ""
+	if tail then detail = tail .. (detail ~= "" and (" · " .. detail) or "") end
+	p.guideLines[1]:SetText(opp and (TX.muted .. detail .. "|r") or detail)
 	-- Without figures the line under the title moves up.
 	p.guideLines[1]:ClearAllPoints()
 	p.guideLines[1]:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, figures and -57 or -37)
@@ -1766,17 +1798,21 @@ local function fillMarket(p)
 		p.trend:SetText(TX.muted .. ns.T("Andamento del mercato: dopo due giorni di tue scansioni.", "Market trend: after two days of your scans.") .. "|r")
 	end
 	local movers = {}
-	for _, m in ipairs(t.movers or {}) do movers[#movers + 1] = { ns.Plain(m.name or ""), pct(tonumber(m.pct)), m.i } end
+	-- The client's names first: the ones its auction house searches (the
+	-- app may send another language's).
+	for _, m in ipairs(t.movers or {}) do movers[#movers + 1] = { clientName(m.i) or ns.Plain(m.name or ""), pct(tonumber(m.pct)), m.i } end
 	if #movers == 0 and own then
 		for _, m in ipairs(ns.History.Movers(nil, p.movers:Capacity())) do movers[#movers + 1] = { T.Name(m.i), pct(m.pct), m.i } end
 	end
 	p.movers:Fill(movers, ns.T("Nessun dato: serve qualche giorno di scansioni.", "No data: a few days of scans are needed."))
 	local best = {}
-	for _, b in ipairs(t.best or {}) do best[#best + 1] = { ns.Plain(b.name or ""), money(b.day), b.i } end
+	for _, b in ipairs(t.best or {}) do best[#best + 1] = { clientName(b.i) or ns.Plain(b.name or ""), bigMoney(b.day), b.i } end
 	if #best == 0 and own then
-		for _, b in ipairs(ns.History.Best(nil, p.best:Capacity())) do best[#best + 1] = { T.Name(b.i), money(b.day), b.i } end
+		for _, b in ipairs(ns.History.Best(nil, p.best:Capacity())) do best[#best + 1] = { T.Name(b.i), bigMoney(b.day), b.i } end
 	end
 	p.best:Fill(best, ns.T("Nessun dato: serve qualche ora di scansioni.", "No data: a few hours of scans are needed."))
+	-- The chart's box only with an item in it.
+	p.chart:SetShown(T.item ~= nil)
 	if T.item then T.FillItem(p, T.item) else
 		p.name:SetText(ns.T("Cerca un oggetto", "Search an item"))
 		if p.toAH then p.toAH:Hide() p.copy:Hide() end
@@ -1954,7 +1990,10 @@ function T.ProfessionLines(card)
 	elseif card.nextRank and card.nextRank.at then
 		two = TX.muted .. string.format(ns.T("Prossimo rango: %s, da abilità %d", "Next rank: %s, from skill %d"), card.nextRank.name, card.nextRank.at) .. "|r"
 	elseif card.there then
-		two = TX.gain .. ns.T("Sei arrivato.", "You are there.") .. "|r"
+		-- Said once, in green: the first line keeps the skill alone.
+		local done = ns.T("Sei arrivato.", "You are there.")
+		if type(one) == "string" and one:sub(-#done) == done then one = (one:sub(1, -#done - 1):gsub("%s+$", "")) end
+		two = TX.gain .. done .. "|r"
 	end
 	return one, two
 end

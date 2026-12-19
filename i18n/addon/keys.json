@@ -551,7 +551,7 @@
   "Enchanting requests: %d · /ac ench": {"it": ["Richieste di incantamento: %d · /ac ench"], "files": ["addon/AzerothCapital/Minimap.lua"]},
   "Enchanting requests: the chat": {"it": ["Richieste di incantamento: la chat"], "files": ["addon/AzerothCapital/Services.lua"]},
   "Engineering": {"it": ["Ingegneria"], "files": ["addon/AzerothCapital/Leveling.lua", "addon/AzerothCapital/RecipeItems.lua"]},
-  "Errands by themselves (mail and bank)": {"it": ["Commissioni da sole (posta e banca)"], "files": ["addon/AzerothCapital/Options.lua"]},
+  "Errands by themselves (mail and bank)": {"it": ["Posta e banca da sole"], "files": ["addon/AzerothCapital/Options.lua"]},
   "Error: ": {"it": ["Errore: "], "files": ["addon/AzerothCapital/Results.lua"]},
   "Errors recorded: %d": {"it": ["Errori registrati: %d"], "files": ["addon/AzerothCapital/Selftest.lua"]},
   "Errors recorded: none.": {"it": ["Errori registrati: nessuno."], "files": ["addon/AzerothCapital/Selftest.lua"]},

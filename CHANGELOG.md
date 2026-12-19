@@ -3,6 +3,16 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **Today's one action no longer cut short.** A title too long for its line (*Sell 6× Waylaid Crate: Expert Parts · take it from the bank first*) keeps its first part and moves the rest to the line under it.
+- **Gold an hour written the same way on every row**: *1g 80s/h* and *99s/h*, no more a lone *1g* beside *99s 74c*; whole gold from ten up.
+- **No zero units at the end of an amount**: *5g 76s*, not *5g 76s 00c*.
+- **A profession at 300 says *You are there* once**, not twice.
+- **Market tab**: the moving and most traded items carry the game client's own names (the ones its auction house searches), the largest amounts are whole gold (*2.596g*), percentages use your language's decimal sign (*+196,4%* in Italian), and the chart's empty box is hidden until an item is picked.
+- Options: the errands row reads *Posta e banca da sole* in Italian (*Commissioni* also means fees).
+
 ## 0.16.0
 
 ### Added

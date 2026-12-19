@@ -297,10 +297,15 @@ local function money(copper)
 	local g = math.floor(copper / 10000)
 	local s = math.floor(copper / 100) % 100
 	local c = copper % 100
-	-- No leading zero units: "90s 87c", not "0g 90s 87c".
+	-- No leading zero units ("90s 87c", not "0g 90s 87c") and no trailing
+	-- ones ("5g 76s", not "5g 76s 00c").
 	local G, S, C = ns.Symbol("coin.gold"), ns.Symbol("coin.silver"), ns.Symbol("coin.copper")
-	if g > 0 then return string.format("%d%s %02d%s %02d%s", g, G, s, S, c, C) end
-	if s > 0 then return string.format("%d%s %02d%s", s, S, c, C) end
+	if g > 0 then
+		if c > 0 then return string.format("%d%s %02d%s %02d%s", g, G, s, S, c, C) end
+		if s > 0 then return string.format("%d%s %02d%s", g, G, s, S) end
+		return string.format("%d%s", g, G)
+	end
+	if s > 0 then return c > 0 and string.format("%d%s %02d%s", s, S, c, C) or string.format("%d%s", s, S) end
 	return string.format("%d%s", c, C)
 end
 ns.Money = money

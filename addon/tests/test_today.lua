@@ -424,4 +424,34 @@ do
 	T.frame:Hide()
 end
 
+-- What the first in-game screenshots of 0.16 showed.
+do
+	local H, T = ns.Home, ns.Terminal
+	-- Gold an hour written alike on every row: no lone «1g» beside «99s 74c».
+	check(has(H.RateText(18000), "1g 80s") and not has(H.RateText(18000), "c/"), "1g 80s an hour: " .. H.RateText(18000))
+	check(has(H.RateText(9940), "99s") and not has(H.RateText(9940), "40c"), "under a gold, no coppers: " .. H.RateText(9940))
+	check(has(H.RateText(123456), "12g") and not has(H.RateText(123456), "s/"), "from ten gold up, whole gold: " .. H.RateText(123456))
+	-- No zero units at the end of an amount, when the client draws no coins.
+	local coins = GetCoinTextureString
+	GetCoinTextureString = nil
+	check(ns.Money(57600) == "5g 76s" and ns.Money(50000) == "5g" and ns.Money(5000) == "50s" and ns.Money(57601) == "5g 76s 01c",
+		"no «00c»: " .. ns.Money(57600) .. " / " .. ns.Money(50000) .. " / " .. ns.Money(5000) .. " / " .. ns.Money(57601))
+	GetCoinTextureString = coins
+	-- A profession at its end says it once.
+	local one, two = T.ProfessionLines({ there = true, status = "Abilità 300 di 300. Sei arrivato." })
+	check(one == "Abilità 300 di 300." and has(two, "Sei arrivato."), "«Sei arrivato» once: " .. tostring(one) .. " | " .. tostring(two))
+	-- A title too long for its line: its last part goes to the line under it.
+	T.ShowTab("today")
+	local p = T.panes.today
+	local hero, sw, w = H.Hero, p.guideTitle.GetStringWidth, p.guideTitle.GetWidth
+	H.Hero = function() return { source = "guide", title = "Vendi 6× Waylaid Crate · prima prendilo dalla banca", detail = "Dal piano dell'app", button = { kind = "none" } } end
+	p.guideTitle.GetStringWidth = function(self) return #(self:GetText() or "") > 30 and 900 or 200 end
+	p.guideTitle.GetWidth = function() return 400 end
+	T.FillHero(p)
+	check(has(p.guideTitle:GetText(), "Vendi 6× Waylaid Crate") and not has(p.guideTitle:GetText(), "banca"), "the title alone: " .. tostring(p.guideTitle:GetText()))
+	check(has(p.guideLines[1]:GetText(), "Prima prendilo dalla banca · Dal piano dell'app"), "the rest under it: " .. tostring(p.guideLines[1]:GetText()))
+	H.Hero, p.guideTitle.GetStringWidth, p.guideTitle.GetWidth = hero, sw, w
+	T.frame:Hide()
+end
+
 io.write(string.format("today tests: %d passed, %d failed\n", passed, failures))
