@@ -1554,9 +1554,9 @@ private struct WrapRow: Layout {
     }
 }
 
-/// How each step of the cycle is done in game, in the game's own windows
-/// (the addon's panels are off by default): the same explanation on Today
-/// and on Professions ("Come farlo in gioco").
+/// How each step of the cycle is done in game, in the game's own windows:
+/// the same explanation on Today and on Professions ("Come farlo in
+/// gioco").
 enum GameHowTo {
     static var title: String { L("Come farlo in gioco", "How to do it in game") }
 
@@ -1570,8 +1570,8 @@ enum GameHowTo {
               "Craft: purchases arrive by mail and the addon collects them by itself when you open the mailbox. Open the profession: the plan's recipes are marked in gold; pick one and the quantity is already written in the game's window. Press Create."),
             L("Vendi: alla casa d'aste, nelle borse, un angolo d'oro segna cosa vendere oggi. Clic destro sull'oggetto: si apre la finestra di vendita del gioco con il prezzo già scritto (mai sotto il tuo costo) e una riga che dice perché. Poi il pulsante del gioco per metterlo all'asta.",
               "Sell: at the auction house, a gold corner in the bags marks what to sell today. Right-click the item: the game's sell window opens with the price already written (never under your cost) and one line that says why. Then the game's button to post it."),
-            L("Il riquadro Prossimo passo e i pannelli dell'addon sono spenti di base: il riquadro si apre con un clic sul pulsante della minimappa; per averli sempre, Opzioni › Pannelli di Azeroth Capital.",
-              "The Next step card and the addon's panels are off by default: a click on the minimap button opens the card; to have them always, Options › Azeroth Capital panels."),
+            L("Il prossimo passo è in cima a Oggi, nel terminale dell'addon: si apre con un clic sul pulsante della minimappa, con il pulsante che lo fa. Un tasto (Opzioni del gioco › Tasti rapidi › AddOn, Prossimo passo) fa lo stesso nelle finestre del gioco.",
+              "The next step is at the top of Today, in the addon's terminal: a click on the minimap button opens it, with the button that does it. A key (the game's Options › Keybindings › AddOns, Next step) does the same in the game's windows."),
         ].joined(separator: "\n\n")
     }
 }
