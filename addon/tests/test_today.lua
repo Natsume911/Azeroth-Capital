@@ -1,0 +1,424 @@
+-- Tests of «Make me gold» (Home.lua's one action and ranking, the
+-- terminal's Today and Professions views, Hud.lua's next-step bar,
+-- Theme.lua's two styles) against the simulated client, with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_today.lua
+--
+-- The ranking with the farm spots of the world catalogue (a measured pace
+-- ranked in the same unit as every source, a spot not measured said so and
+-- never given a figure), the chips; the one action's choice (where the
+-- player stands, the app's plan, the best opportunity, the guide's step,
+-- all done) and its button; the next-step bar (off until asked, hidden in
+-- combat and in instances, its button, the key that closes every window);
+-- the styles switched live; the professions' cards from the path to 300;
+-- the tabs merged.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+local function joined(t) return table.concat(t or {}, " / ") end
+
+-- The world catalogue's pack, loadable on demand (as test_world.lua).
+local loads = 0
+C_AddOns.GetAddOnInfo = function(name)
+	if name ~= "AzerothCapital_World" then return nil, nil, nil, false, "MISSING" end
+	return name, "Azeroth Capital - World", "", true, "DEMAND_LOADED"
+end
+C_AddOns.LoadAddOn = function(name)
+	if name ~= "AzerothCapital_World" then return false, "MISSING" end
+	loads = loads + 1
+	dofile("world_fixture.lua")
+	return true
+end
+local inside, fighting = false, false
+function IsInInstance() return inside, inside and "party" or "none" end
+function InCombatLockdown() return fighting end
+local NAMES = { [1429] = "Elwynn Forest", [1436] = "Westfall" }
+C_Map.GetMapInfo = function(id) return { mapID = id, name = NAMES[id] or "?", parentMapID = 0 } end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+local db = AzerothCapitalDB
+db.settings.autoScan = false
+db.guide = { done = mock.now }
+AzerothCapitalAppData = nil
+local H, T, S, W, F, Th, U, O = ns.Home, ns.Terminal, ns.Session, ns.World, ns.Farming, ns.Theme, ns.Hud, ns.Options
+check(H and T and S and W and F and Th and U and #ns.MissingFiles() == 0, "the files load, Theme.lua and Hud.lua with them")
+mock.position = { map = 1429, x = 0.4125, y = 0.655, name = "Elwynn Forest" }
+local guid = UnitGUID("player")
+
+-- --------------------------------------------- the ranking: farm spots
+do
+	check(not W.Loaded() and #H.Ranking("farm") == 0, "the world catalogue not loaded yet: no farm row, none made up")
+	check(has(T.EmptyText("farm"), "si carica"), "the Farm chip says it is loading: " .. T.EmptyText("farm"))
+	-- Today asks for it once: loaded, out of combat, put off.
+	T.ShowTab("today")
+	check(W.Loaded() and loads == 1, "Today drawn: the catalogue loaded once")
+	T.Refresh()
+	check(loads == 1, "and only once")
+	-- No pace measured on any spot: the rows say so, without a figure.
+	ns.Touch()
+	local farm = H.Ranking("farm", 10)
+	check(#farm >= 3, "the spots of the character's level, here and nearby: " .. #farm)
+	local wolf
+	for _, o in ipairs(farm) do
+		check(o.kind == "farm" and o.rate == nil and o.gold == nil and has(o.why, "ritmo non misurato"), "no pace, no figure: " .. tostring(o.what) .. " · " .. tostring(o.why))
+		if o.farm == "c990701" then wolf = o end
+	end
+	check(wolf and has(wolf.what, "Farma Demo Wolf") and has(wolf.where, "Elwynn Forest 40.0, 60.0") and has(wolf.why, "a uccisione"), "the wolf's row: " .. tostring(wolf and wolf.what))
+	check(#H.Opportunities(20) == 0 or H.Opportunities(20)[1].kind ~= "farm", "a spot with no figure is never among the ranked opportunities")
+	local all = H.Ranking("all", 20)
+	local extras = 0
+	for _, o in ipairs(all) do if o.kind == "farm" then extras = extras + 1 end end
+	check(extras == 2, "under All, at most two rows without a figure: " .. extras)
+	check(#H.Ranking("craft", 20) == 0 or H.Ranking("craft", 20)[1].kind ~= "farm", "the Craft chip has no farm row")
+
+	-- The player's own pace on the wolf: 23 kills in 1,392 active seconds.
+	db.characters[guid].farm = { s = {}, t = { c990701 = "23;1392;1;0;" .. mock.now .. ";" } }
+	ns.Touch()
+	local v = W.KillValue("c990701")
+	local hour = F.PerHour({ { n = 23, seconds = 1392, per_kill = v.per_kill, cap_kills = v.cap_kills, after_cap = v.after_cap } })
+	check(hour and hour > 0, "the wolf's gold an hour at the player's pace: " .. tostring(hour))
+	local measured
+	for _, o in ipairs(H.Opportunities(20)) do if o.kind == "farm" then measured = o end end
+	check(measured and measured.farm == "c990701", "measured: ranked among the opportunities")
+	-- The same unit as every source: what H.FARM_MINUTES of farming make,
+	-- the way there counted (the spot on this map: a short way).
+	local minutes = H.FARM_MINUTES + H.TRAVEL.near
+	check(measured and math.abs(measured.gold - hour * H.FARM_MINUTES / 60) < 1e-6 and math.abs(measured.minutes - minutes) < 1e-6,
+		"its gold and minutes: " .. tostring(measured and measured.gold) .. " in " .. tostring(measured and measured.minutes))
+	check(measured and math.abs(measured.rate - measured.gold * 60 / minutes) < 1e-6 and measured.sale == 1, "ranked by H.Rate, like the others")
+	check(measured and has(measured.why, "il tuo ritmo: 59 uccisioni l'ora"), "why: the pace: " .. tostring(measured and measured.why))
+	check(H.SureText(measured) == "ritmo da 1 sessione", "how sure: the sessions its pace is from")
+	-- Its button: the way there.
+	local a = H.Action(measured)
+	check(a and a.kind == "action" and a.label == "Portami lì" and a.short == "Vai", "its button: Take me there")
+	mock.userWaypoint = nil
+	a.run()
+	check(mock.userWaypoint and mock.userWaypoint.map == 1429, "the way there: the game's pin on the spot")
+	-- The chips.
+	local function kinds(list)
+		local out = {}
+		for _, o in ipairs(list) do out[o.kind] = true end
+		return out
+	end
+	check(kinds(H.Ranking("farm", 20)).farm and not kinds(H.Ranking("trade", 20)).farm and not kinds(H.Ranking("craft", 20)).farm, "Farm only under Farm and All")
+	-- On Today: the rows, the gold an hour in big figures, the button.
+	T.Refresh()
+	local p = T.panes.today
+	local row
+	for _, b in ipairs(p.opps.rows) do if b:IsShown() and b.o and b.o.farm == "c990701" and b.o.rate then row = b end end
+	check(row and has(row.rate:GetText(), "/ora") and has(row.right:GetText(), "~") and row.go:IsShown() and row.go:GetText() == "Vai", "Today's row: " .. tostring(row and row.rate:GetText()))
+	check(row and has(joined(row.tip), "l'ora del tuo tempo"), "the sum on hover")
+	T.SetFilter("farm")
+	local shown = 0
+	for _, b in ipairs(p.opps.rows) do if b:IsShown() then shown = shown + 1 end end
+	check(T.filter == "farm" and shown >= 3 and p.chips[2].on:IsShown() and not p.chips[1].on:IsShown(), "the Farm chip: its rows, chosen in gold: " .. shown)
+	local unmeasured
+	for _, b in ipairs(p.opps.rows) do if b:IsShown() and b.o and not b.o.rate then unmeasured = b end end
+	check(unmeasured and has(unmeasured.rate:GetText(), "—") and unmeasured.right:GetText() == "" and has(joined(unmeasured.tip), "non ne inventa"), "a row with no figure: a dash, and why on hover")
+	T.SetFilter("all")
+end
+
+-- ----------------------------------------------------- the one action
+do
+	-- Away from the auction house.
+	AuctionHouseFrame:Hide()
+	local next, opps, placeFor = S.Next, H.Opportunities, S.PlaceFor
+	local said
+	local function guide(n) said = n S.Next = function() return said end end
+	local list = {}
+	H.Opportunities = function() return list end
+	S.PlaceFor = function(kind) return kind == "auction" and { k = "auction", map = 1453, x = 61, y = 70 } or nil end
+	local good = { kind = "deal", what = "5× Peacebloom: occasione", where = "casa d'aste · fino a 90c l'uno", why = "sotto il prezzo solito", gold = 5000, expected = 2500,
+		rate = 30000, sale = 0.5, minutes = 5, item = 2447, cost = 450, click = function() end }
+	list = {
+		{ kind = "path", what = "a stretch of a path", gold = 50000, expected = 50000, rate = 9e9 },
+		{ kind = "deal", what = "too dear", gold = 50000, expected = 25000, rate = 8e9, cost = 1e9 },
+		{ kind = "deal", what = "under a silver", gold = 60, expected = 60, rate = 7e9 },
+		good,
+	}
+	-- 1. Where the player stands: the guide's step there, the key's button.
+	guide({ title = "Metti all'asta 1 oggetto", button = { kind = "key", label = "Avanti alla casa d'aste" }, task = { key = "sell", place = "auction" } })
+	local hero = H.Hero()
+	check(hero.source == "guide" and hero.title == "Metti all'asta 1 oggetto" and hero.button.kind == "guide" and hero.button.key, "at the auction house: its step, the key's button")
+	-- 2. The app's plan: its first step.
+	guide({ title = "Crea 5 Elixir", button = { kind = "go", label = "Portami lì" }, task = { key = "plan", place = "auction" } })
+	check(H.Hero().source == "guide", "the app's plan: its first step")
+	-- 3. Elsewhere, without the app: the best of the list that qualifies.
+	guide({ title = "Prendi 1 oggetto dalla banca", button = { kind = "go", label = "Portami lì" }, task = { key = "bank", place = "bank" } })
+	hero = H.Hero()
+	check(hero.source == "opportunity" and hero.o == good and hero.title == good.what, "the best opportunity: never a path, what the gold cannot pay or under a silver: " .. tostring(hero.title))
+	check(has(hero.figures, "Circa ") and has(hero.figures, "~5 min") and has(hero.figures, "incerto"), "what, about how much, how long, how sure: " .. tostring(hero.figures))
+	check(hero.detail == "casa d'aste · fino a 90c l'uno · sotto il prezzo solito", "where and why: " .. tostring(hero.detail))
+	check(hero.button.kind == "action" and hero.button.label == "Portami lì", "its button: away from the auction house, the way there")
+	-- With the app's data fresh: the plan's order.
+	AzerothCapitalAppData = { version = 2, generated = mock.now - 600, market = ns.Scan.Market(), prices = {}, crafts = {}, shopping = {}, posts = {} }
+	check(H.Hero().source == "guide", "the app's data fresh: the guide's step of its plan")
+	AzerothCapitalAppData.generated = mock.now - 20 * 3600
+	check(H.Hero().source == "opportunity", "old: the best opportunity again")
+	AzerothCapitalAppData = nil
+	-- On Today: the card, its figures, its button; a press runs it.
+	T.ShowTab("today")
+	local p = T.panes.today
+	check(p.hero:IsShown() and has(p.guideTitle:GetText(), good.what) and has(p.heroFigures:GetText(), "/ora") and p.guideButton:IsShown() and p.guideButton:GetText() == "Portami lì",
+		"Today's card: " .. tostring(p.guideTitle:GetText()) .. " | " .. tostring(p.heroFigures:GetText()))
+	local went
+	local go = ns.Places.Go
+	ns.Places.Go = function(place) went = place return true end
+	p.guideButton:Click()
+	check(went and went.map == 1453, "its button: the way to the auction house")
+	ns.Places.Go = go
+	-- 4. Nothing qualifies: the guide's step.
+	list = { list[1] }
+	ns.Touch()
+	hero = H.Hero()
+	check(hero.source == "guide" and hero.title == "Prendi 1 oggetto dalla banca", "nothing qualifies: the guide's step")
+	-- 5. Nothing at all: all done.
+	guide({ title = "Tutto fatto per oggi", done = true, button = { kind = "none" } })
+	hero = H.Hero()
+	check(hero.source == "done" and hero.button.kind == "none", "nothing left: all done")
+	-- The guide's own button: the key's action at the auction house, else
+	-- the Next line's (S.Press), never a window of the addon's.
+	local nativeNext, presses = ns.Native.Next, 0
+	ns.Native.Next = function() presses = presses + 1 return "search" end
+	check(H.Press({ button = { kind = "guide", key = true } }) and presses == 1, "the key's own action")
+	local press, direct = S.Press, 0
+	S.Press = function() direct = direct + 1 end
+	check(H.Press({ button = { kind = "guide" } }) and direct == 1, "the Next line's action")
+	S.Press = press
+	ns.Native.Next = nativeNext
+	fighting = true
+	check(not H.Press({ button = { kind = "action", run = function() return true end } }), "nothing in combat")
+	fighting = false
+	-- A craft: the profession opened by a secure button, the recipe picked
+	-- once its window opens.
+	local craft = { kind = "craft", what = "Crea 3 Minor Healing Potion", where = "Alchimia", why = "nel piano", gold = 3000, expected = 3000, rate = 20000, minutes = 9, spell = 2330, prof = "Alchimia", sale = 1 }
+	list = { craft }
+	guide({ title = "Prendi 1 oggetto dalla banca", button = { kind = "go", label = "Portami lì" }, task = { key = "bank", place = "bank" } })
+	ns.Touch()
+	T.Refresh()
+	check(p.guideOpen:IsShown() and not p.guideButton:IsShown() and p.guideOpen:GetText() == "Apri Alchimia" and p.guideOpen.spell == 2330, "a craft: Open Alchemy, a secure button, with its recipe")
+	local picked
+	local pick = ns.NativeCraft.Pick
+	ns.NativeCraft.Pick = function(spell) picked = spell return true end
+	p.guideOpen.PostClick(p.guideOpen)
+	check(H.pick and H.pick.spell == 2330, "clicked: the recipe to pick once the window opens")
+	mock.fire("TRADE_SKILL_SHOW")
+	check(picked == 2330 and H.pick == nil, "the window opened: the recipe picked")
+	H.PickOnOpen(2330)
+	mock.now = mock.now + H.PICK_SECONDS + 1
+	picked = nil
+	mock.fire("TRADE_SKILL_SHOW")
+	check(picked == nil and H.pick == nil, "a window opened long after: nothing picked")
+	ns.NativeCraft.Pick = pick
+	mock.fire("TRADE_SKILL_CLOSE")
+	S.Next, H.Opportunities, S.PlaceFor = next, opps, placeFor
+	ns.Touch()
+	T.frame:Hide()
+end
+
+-- ------------------------------------------------------ the next-step bar
+do
+	check(not U.On() and _G.AzerothCapitalStepBar == nil, "off until the player asks: not even built")
+	local frames = #mock.frames
+	mock.fire("BAG_UPDATE_DELAYED")
+	mock.fire("PLAYER_REGEN_ENABLED")
+	check(_G.AzerothCapitalStepBar == nil and #mock.frames == frames, "events do not build it while it is off")
+	local next = S.Next
+	local ran = 0
+	S.Next = function() return { title = "Prendi 1 oggetto dalla banca", button = { kind = "go", label = "Portami lì" }, task = { key = "bank", place = "bank" } } end
+	local opps = H.Opportunities
+	local o = { kind = "farm", what = "Farma Demo Wolf", where = "Elwynn Forest", why = "il tuo ritmo", gold = 50000, expected = 50000, rate = 90000, minutes = 33, sale = 1,
+		spot = { map = 1429, x = 40, y = 60 } }
+	H.Opportunities = function() return { o } end
+	local go = ns.Places.Go
+	ns.Places.Go = function() ran = ran + 1 return true end
+	-- On: shown, the one action in one line, the session's gold.
+	O.Toggle("hud")
+	local f = _G.AzerothCapitalStepBar
+	check(U.On() and db.settings.stepBar == true and f and f:IsShown(), "the options' switch: on, shown")
+	check(f.title:GetText() == "Farma Demo Wolf" and has(f.sub:GetText(), "/ora") and has(f.sub:GetText(), "in questa sessione"), "one line, and the session's gold: " .. tostring(f.sub:GetText()))
+	check(f.button:IsShown() and f.button:GetText() == "Portami lì" and not f.open:IsShown(), "its button")
+	f.button:Click()
+	check(ran == 1, "pressed: the one action's first step")
+	check(rawget(f, "OnUpdate") == nil, "no work every frame")
+	-- Combat: hidden just before, back after.
+	mock.fire("PLAYER_REGEN_DISABLED")
+	fighting = true
+	check(not f:IsShown(), "combat: hidden")
+	mock.fire("BAG_UPDATE_DELAYED")
+	U.Update()
+	check(not f:IsShown(), "and stays hidden while it lasts")
+	fighting = false
+	mock.fire("PLAYER_REGEN_ENABLED")
+	check(f:IsShown(), "after the fight: back")
+	-- An instance: hidden, back outside.
+	inside = true
+	mock.fire("ZONE_CHANGED_NEW_AREA")
+	check(not f:IsShown(), "inside an instance: hidden")
+	inside = false
+	mock.fire("PLAYER_ENTERING_WORLD")
+	check(f:IsShown(), "outside: back")
+	-- The key that closes every window: closed, and stays so; again: back.
+	-- (The game runs a frame's OnHide and OnShow; the simulated one does
+	-- not by itself.)
+	ns.Windows.CloseAll()
+	f.OnHide(f)
+	check(not f:IsShown() and U.away, "the close key: closed")
+	mock.fire("PLAYER_REGEN_ENABLED")
+	check(not f:IsShown(), "and not back by itself")
+	ns.Windows.CloseAll()
+	f.OnShow(f)
+	U.Refresh()
+	check(f:IsShown() and not U.away, "the key again: back")
+	-- Its size follows the terminal's.
+	rawset(f, "SetScale", function(self, v) rawset(self, "scale", v) end)
+	O.SetScale(1.2)
+	check(rawget(f, "scale") == 1.2, "the terminal's size: the bar's too")
+	O.SetScale(1)
+	-- A profession to open: the secure twin.
+	o = { kind = "craft", what = "Crea 3 Minor Healing Potion", where = "Alchimia", gold = 3000, expected = 3000, rate = 20000, minutes = 9, spell = 2330, prof = "Alchimia", sale = 1 }
+	ns.Touch()
+	U.Refresh()
+	check(f.open:IsShown() and not f.button:IsShown() and f.open.spell == 2330 and f.open:GetText() == "Apri Alchimia", "a craft: the secure button, its recipe")
+	-- A click on its line: Today.
+	f.OnMouseDown(f)
+	f.OnMouseUp(f, "LeftButton")
+	check(T.frame:IsShown() and T.tab == "today", "a click on the line: Today")
+	T.frame:Hide()
+	-- /ac hud: off.
+	ns.Command("hud")
+	check(not U.On() and db.settings.stepBar == nil and not f:IsShown(), "/ac hud: off")
+	ns.Places.Go, S.Next, H.Opportunities = go, next, opps
+	ns.Touch()
+
+	-- The welcome card offers it, after the first opportunity.
+	local Wc = ns.Welcome
+	local first = Wc.First
+	Wc.First = function() return { kind = "deal", what = "5× Peacebloom: occasione", where = "casa d'aste", why = "sotto il solito", gold = 5000, expected = 2500, rate = 30000, sale = 0.5, minutes = 5, item = 2447 } end
+	local prices = Wc.Prices
+	Wc.Prices = function() return "scan" end
+	Wc.Show(true)
+	local card = _G.AzerothCapitalWelcome
+	check(card:IsShown() and card.hudAsk:IsShown() and has(card.hudAsk:GetText(), "prossimo passo sullo schermo") and card.hud:IsShown(), "the welcome: «Keep the next step on screen?»: " .. tostring(card.hudAsk:GetText()))
+	card.hud:Click()
+	check(U.On() and f:IsShown(), "yes: the bar on")
+	Wc.Refresh()
+	check(not card.hudAsk:IsShown() and not card.hud:IsShown(), "on: no longer offered")
+	card:Hide()
+	Wc.First, Wc.Prices = first, prices
+	U.SetOn(false)
+end
+
+-- ------------------------------------------------------------- the styles
+do
+	check(Th.Name() == "obsidian" and Th.C.accent[1] == 0.85 and Th.X.accent == "|cffd9b866" and T.W.GREEN == "|cff3fbf7f", "Obsidian by default, the app's gold")
+	local accent, gold = Th.C.accent, T.W.GOLD
+	T.ShowTab("today")
+	local f = T.frame
+	local seen
+	rawset(f, "SetBackdrop", function(self, b) seen = b end)
+	T.panes.today.header.text:SetText("x")
+	check(O.Toggle("classic") == true and db.settings.theme == "classic" and Th.Name() == "classic", "the options' switch: Classic")
+	check(accent[1] == 1 and accent[2] == 0.82 and gold == accent and Th.X.accent == "|cffffd100" and T.W.GREEN == "|cff19ff19", "the same colour tables, the game's yellow; the text colours too")
+	check(seen and seen.bgFile == "Interface\\DialogFrame\\UI-DialogBox-Background" and seen.edgeFile == "Interface\\DialogFrame\\UI-DialogBox-Border",
+		"the terminal drawn again in the game's dialog frame: " .. tostring(seen and seen.bgFile))
+	check(T.panes.today.header.text:GetText() ~= "x", "Today drawn again")
+	check(has(O.Said("classic"), "Stile classico: acceso"), "said as the page says it: " .. O.Said("classic"))
+	O.Toggle("classic")
+	check(db.settings.theme == nil and accent[1] == 0.85 and seen.bgFile == "Interface\\Buttons\\WHITE8X8", "and back to Obsidian, at once")
+	db.settings.theme = "pink"
+	check(Th.Name() == "obsidian", "a style it does not know: Obsidian")
+	db.settings.theme = nil
+	check(Th.Word("Classico") == "classic" and Th.Word("ossidiana") == "obsidian" and Th.Word("") == "toggle" and Th.Word("blue") == nil, "the words of /ac theme")
+	rawset(f, "SetBackdrop", nil)
+	f:Hide()
+end
+
+-- --------------------------------------------------------- professions
+do
+	local c = ns.Char()
+	local saved = c.professions
+	c.professions = { { name = "Alchimia", rank = 62, max = 75 }, { name = "Erbalismo", rank = 170, max = 225 } }
+	c.recipes = c.recipes or {}
+	c.recipes[2330], c.recipes[3170] = true, nil
+	AzerothCapitalAppData = { generated = mock.now - 600, market = ns.Scan.Market(), prices = {}, deals = {}, chars = { [guid] = { shopping = {}, posts = {}, crafts = {}, leveling = { alchemy = {
+		name = "Alchemy", from = 60, to = 150, target = 300, at = mock.now - 3600,
+		steps = {
+			{ k = "c", id = 2330, n = "Minor Healing Potion", a = 60, b = 75, y = 55, g = 95, x = 22, c = 2200, r = 0, v = 400, l = "known", ls = 0, li = 0, p = 118, m = {}, t = { "Da 60 a 75." } },
+			{ k = "r", rank = "journeyman", n = "Lavorante", a = 75, b = 150, lv = 10, fs = 50, how = "trainer", places = { { "alliance", "Trainer A", "Elwynn Forest", "Goldshire" } }, t = { "Lavorante (fino a 150)." } },
+			{ k = "c", id = 3170, n = "Elixir of Lion's Strength", a = 75, b = 110, y = 90, g = 130, x = 44, c = 5000, r = 250, v = 0, l = "trainer_estimated", ls = 85, li = 0, p = 2454, m = {}, t = {} },
+		},
+	} } } } }
+	ns.Touch()
+	local cards = T.ProfessionCards()
+	check(#cards == 2 and cards[1].slug == "alchemy" and cards[2].slug == "herbalism", "a card each, the crafting one first")
+	local a = cards[1]
+	check(a.skill == 62 and a.max == 75 and a.target == 300, "its skill, cap and the end of the bar: " .. a.skill .. "/" .. a.max)
+	check(a.stretch and a.stretch.from == 62 and a.stretch.to == 75 and a.stretch.recipe == "Minor Healing Potion" and a.stretch.spell == 2330 and a.stretch.crafts > 0,
+		"the stretch now: how many of which recipe to where")
+	check(type(a.stretch.point) == "number" and (has(T.PointText(a.stretch.point), "a punto") or T.PointText(a.stretch.point) == "si ripaga"), "what a point costs: " .. tostring(T.PointText(a.stretch.point)))
+	check(a.nextRank and a.nextRank.name == "Lavorante" and a.nextRank.at == 75, "the next rank, and from which skill")
+	check(a.button and a.button.kind == "open" and a.button.prof == "Alchimia" and a.button.spell == 2330, "its button: the profession opened on the recipe")
+	local one, two = T.ProfessionLines(a)
+	check(has(one, "Minor Healing Potion") and has(two, "Prossimo rango: Lavorante, da abilità 75"), "its lines: " .. tostring(one) .. " | " .. tostring(two))
+	local herb = cards[2]
+	check(herb.gather and herb.button and herb.button.label == "Dove farmare", "a gathering profession: where to farm")
+	herb.button.run()
+	check(T.frame:IsShown() and T.tab == "today" and T.filter == "farm", "Today's Farm chip")
+	T.SetFilter("all")
+	-- At the rank's cap: the rank first, with its trainer.
+	c.professions[1].rank, c.professions[1].max = 75, 75
+	ns.RankGuide.where = ns.RankGuide.where or {}
+	local where = ns.RankGuide.where["Trainer A"]
+	ns.RankGuide.where["Trainer A"] = { id = 92001, map = 1429, x = 40.0, y = 60.0, zone = "Elwynn Forest", area = "Goldshire" }
+	ns.Touch()
+	a = T.ProfessionCards()[1]
+	one, two = T.ProfessionLines(a)
+	check(a.rank and a.rank.name == "Lavorante" and has(two, "Impara Lavorante dall'istruttore") and has(two, "Trainer A"), "a rank due: learn it, and where: " .. tostring(two))
+	check(a.button and a.button.label == "Portami dall'istruttore", "its button: the way to the trainer")
+	ns.RankGuide.where["Trainer A"] = where
+	-- Past the rank: the recipe to learn first, said.
+	c.professions[1].rank, c.professions[1].max = 80, 150
+	ns.Touch()
+	a = T.ProfessionCards()[1]
+	one, two = T.ProfessionLines(a)
+	check(a.stretch and a.stretch.recipe == "Elixir of Lion's Strength" and has(two, "prima impara Elixir of Lion's Strength"), "a recipe to learn first: " .. tostring(two))
+	-- The view: a card each, its bar.
+	T.ShowTab("professions")
+	local p = T.panes.professions
+	local b = p.cards[1]
+	rawset(b.bar, "SetValue", function(self, v) rawset(self, "value", v) end)
+	T.Refresh()
+	check(T.tab == "professions" and b:IsShown() and b.name:GetText() == "Alchimia" and rawget(b.bar, "value") == 80 and has(b.skill:GetText(), "80 / 150"), "the view: its card and bar")
+	check(p.cards[2]:IsShown() and not p.cards[3]:IsShown(), "no more cards than professions")
+	check(T.frame.tabs.crafting.underline:IsShown() and T.frame.views.professions:IsShown() and T.frame.views.production:IsShown(), "the Professions tab, its two views")
+	c.professions = saved
+	AzerothCapitalAppData = nil
+	ns.Touch()
+	T.frame:Hide()
+end
+
+-- ---------------------------------------------------------- what it costs
+do
+	local P = ns.Perf
+	local before = P.stats.today.n
+	T.ShowTab("today")
+	T.Refresh()
+	check(P.stats.today.n >= before + 2, "Today's draw is measured (/ac perf): " .. P.stats.today.n)
+	T.frame:Hide()
+end
+
+io.write(string.format("today tests: %d passed, %d failed\n", passed, failures))

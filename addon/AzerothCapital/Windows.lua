@@ -234,10 +234,11 @@ end
 W.NAMED = {
 	"AzerothCapitalTerminal", "AzerothCapitalEnchanting", "AzerothCapitalEnchantingMenu", "AzerothCapitalEnchantingFee",
 	"AzerothCapitalSelftestWindow", "AzerothCapitalCopyBox", "AzerothCapitalEnchantingAlert",
-	"AzerothCapitalResults", "AzerothCapitalWelcome",
+	"AzerothCapitalResults", "AzerothCapitalWelcome", "AzerothCapitalStepBar",
 }
--- Opened again by the key: the windows that do not belong to a game window.
-local AGAIN = { AzerothCapitalTerminal = true, AzerothCapitalEnchanting = true, AzerothCapitalWelcome = true }
+-- Opened again by the key: the windows that do not belong to a game window
+-- (and the next-step bar).
+local AGAIN = { AzerothCapitalTerminal = true, AzerothCapitalEnchanting = true, AzerothCapitalWelcome = true, AzerothCapitalStepBar = true }
 local closedLast
 
 local function shownFrames()

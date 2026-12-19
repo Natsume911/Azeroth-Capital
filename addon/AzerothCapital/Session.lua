@@ -3,10 +3,11 @@
 -- the step happens, the errand itself (collect the mail, take from the
 -- bank, buy the merchant reagents) or the craft at the profession window;
 -- elsewhere, the way there (TomTom or the map pin to the nearest place
--- known), or a secure button that opens the profession. It is the Next
--- line at the top of the terminal's Today tab (Terminal.lua), which the
--- minimap button's click and /ac hud open; the minimap's tooltip says it
--- too.
+-- known), or a secure button that opens the profession. Where the player
+-- stands (or with the app's plan, or when nothing better is found) it is
+-- the one action at the top of the terminal's Today tab (Home.lua H.Hero,
+-- Terminal.lua), which the minimap button's click and /ac today open, and
+-- of the next-step bar (Hud.lua); the minimap's tooltip says it too.
 --
 -- The order: new data from the app > the first step of the app's plan of
 -- the day (while its data is fresh: one source for the next step, the
@@ -782,8 +783,8 @@ nextButton:SetScript("OnClick", function()
 end)
 nextButton:Hide()
 
--- /ac hud: the terminal on Today, whose Next line is the step, opened or
--- closed. Returns whether it is shown now.
+-- /ac today: the terminal on Today, whose top is the one action now,
+-- opened or closed. Returns whether it is shown now.
 function S.Toggle()
 	local T = ns.Terminal
 	if not T then return false end

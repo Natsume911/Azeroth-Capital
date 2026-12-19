@@ -67,8 +67,10 @@ local function help(all)
 		"the four steps to start, up to your first opportunity (also: Shift-click on the minimap button)"))
 	print("  /ac tooltip — " .. T("cosa fare nei tooltip on/off", "what to do in tooltips on/off") .. OPT)
 	print("  /ac minimap — " .. T("pulsante sulla minimappa on/off", "minimap button on/off") .. OPT)
-	print("  /ac hud — " .. T("apre o chiude Oggi, con il prossimo passo in cima (anche: clic sul pulsante della minimappa)",
-		"opens or closes Today, with the next step at the top (also: a click on the minimap button)"))
+	print("  /ac today — " .. T("apre o chiude Oggi, con la mossa migliore in cima (anche: /ac oggi, o un clic sul pulsante della minimappa)",
+		"opens or closes Today, with the best move at the top (also: a click on the minimap button)"))
+	print("  /ac hud — " .. T("la barra del prossimo passo sullo schermo on/off", "the next-step bar on screen on/off") .. OPT)
+	print("  /ac theme [classic|obsidian] — " .. T("lo stile delle finestre dell'addon: Obsidian (scuro e oro) o Classico (le cornici del gioco)", "the style of the addon's windows: Obsidian (dark and gold) or Classic (the game's own frames)") .. OPT)
 	print("  /ac windows — " .. T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
 	print("  /ac close — " .. T("chiude tutte le finestre dell'addon, di nuovo le riapre (anche un tasto: Opzioni del gioco › Tasti rapidi › AddOn)", "closes every window of the addon, again reopens them (a key too: the game's Options › Keybindings › AddOns)"))
 	print("  /ac lang <" .. ns.Options.LanguageUsage() .. "> — " .. T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)") .. OPT)
@@ -263,12 +265,30 @@ local function handler(msg)
 		-- The addon's own Auction and Profession panels (and the switch that
 		-- opened them) are retired: where everything is now.
 		ns.Print(ns.RetiredPanels())
-	elseif cmd == "hud" then
-		-- The home: the terminal on Today, whose Next line is the step;
+	elseif cmd == "today" or cmd == "oggi" then
+		-- The home: the terminal on Today, whose top is the one action now;
 		-- opened, it says itself what it is.
 		local on = ns.Session.Toggle()
 		if not on and not ns.InCombat() then
-			ns.Print(ns.T("Oggi chiuso: un clic sul pulsante della minimappa o /ac hud lo riapre.", "Today closed: a click on the minimap button or /ac hud opens it again."))
+			ns.Print(ns.T("Oggi chiuso: un clic sul pulsante della minimappa o /ac today lo riapre.", "Today closed: a click on the minimap button or /ac today opens it again."))
+		end
+	elseif cmd == "hud" then
+		-- The next-step bar (Hud.lua), on or off, as the options' switch.
+		switch("hud")
+	elseif cmd == "theme" or cmd == "tema" or cmd == "stile" then
+		-- The style of the addon's windows (Theme.lua).
+		local Th = ns.Theme
+		local word = Th and Th.Word(rest)
+		if not word then
+			ns.Print("/ac theme classic|obsidian")
+		elseif word == "toggle" then
+			Th.Toggle()
+		else
+			Th.Set(word)
+		end
+		if word and ns.Options then
+			ns.Options.Refresh()
+			ns.Print(string.format(ns.T("Stile delle finestre: %s", "Window style: %s"), Th.Label()))
 		end
 	elseif cmd == "level" then
 		-- How sure the path's shopping list is to be enough: the average
@@ -494,8 +514,13 @@ ns.COMMAND_GROUPS = {
 			tip = { "Il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare.", "The link of the page to tell us (with version and client) and the Discord, to copy." } },
 		{ cmd = "discord", label = { "Discord", "Discord" }, tip = { "L'invito al Discord di Azeroth Capital, da copiare.", "The invite to the Azeroth Capital Discord, to copy." } },
 		{ cmd = "options", label = { "Opzioni", "Options" }, tip = { "La pagina delle opzioni, ogni interruttore con la sua spiegazione.", "The options page, every switch with what it does." } },
-		{ cmd = "hud", label = { "Prossimo passo", "Next step" },
-			tip = { "Oggi, con il prossimo passo in cima (anche: clic sul pulsante della minimappa).", "Today, with the next step at the top (also: a click on the minimap button)." } },
+		{ cmd = "today", label = { "Oggi", "Today" },
+			tip = { "Oggi, con la mossa migliore in cima e tutte le opportunità (anche: clic sul pulsante della minimappa).", "Today, with the best move at the top and every opportunity (also: a click on the minimap button)." } },
+		{ cmd = "hud", option = "hud", label = { "Barra del prossimo passo", "Next-step bar" } },
+		{ cmd = "theme", label = { "Stile delle finestre", "Window style" },
+			picks = { { "obsidian", { "Obsidian", "Obsidian" } }, { "classic", { "Classico", "Classic" } } },
+			state = function() return ns.Theme and ns.Theme.Name() or "obsidian" end,
+			tip = { "Lo stile delle finestre dell'addon: Obsidian, scuro e oro come l'app, o Classico, con le cornici del gioco.", "The style of the addon's windows: Obsidian, dark and gold like the app, or Classic, with the game's own frames." } },
 		{ cmd = "windows", label = { "Rimetti le finestre", "Reset the windows" },
 			tip = { "Rimette al loro posto le finestre spostate, e il terminale alla sua misura.", "Puts the windows you moved back in their places, and the terminal at its size." } },
 		{ cmd = "close", label = { "Chiudi tutto", "Close everything" },
@@ -541,7 +566,7 @@ local SAME = {
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
 	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errors = "selftest", prestazioni = "perf",
-	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start",
+	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme",
 }
 
 -- The name of what a typed command answers, for its result's title: the

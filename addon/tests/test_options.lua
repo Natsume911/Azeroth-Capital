@@ -101,9 +101,9 @@ do
 	for _, k in ipairs(olds) do if not onPage[k] then missing[#missing + 1] = k end end
 	check(#missing == 0, "every switch of before is still on the page: " .. joined(missing))
 	check(onPage.panels == nil and O.rows.panels == nil, "but not the retired panels' switch")
-	check(#O.MAIN == 9 and O.MAIN[1] == "tooltip" and O.MAIN[9] == "lang", "nine rows on the first page, the language last")
-	local mainOnly = { tooltip = true, autoscan = true, guard = true, errands = true, sounds = true, enchOpen = true, mapPoints = true, newsLine = true, lang = true }
-	for _, k in ipairs(O.MAIN) do check(mainOnly[k], k .. " is one of the nine") end
+	check(#O.MAIN == 11 and O.MAIN[1] == "tooltip" and O.MAIN[11] == "lang", "eleven rows on the first page, the language last")
+	local mainOnly = { tooltip = true, autoscan = true, guard = true, errands = true, sounds = true, enchOpen = true, mapPoints = true, hud = true, classic = true, newsLine = true, lang = true }
+	for _, k in ipairs(O.MAIN) do check(mainOnly[k], k .. " is one of the eleven") end
 	for _, it in ipairs(O.ITEMS) do check(onPage[it.key] ~= nil, it.key .. " has a row") end
 	-- The renamed guard, and the main switches' names in both languages.
 	ns.SetLanguage("it")
@@ -363,10 +363,10 @@ do
 	local function line(cmd)
 		for _, x in ipairs(l) do if x:find("  " .. cmd .. " ", 1, true) == 1 then return x end end
 	end
-	for _, cmd in ipairs({ "/ac autoscan", "/ac guard", "/ac sound", "/ac tooltip", "/ac minimap", "/ac pins", "/ac nodes", "/ac lang", "/ac level", "/ac vendor" }) do
+	for _, cmd in ipairs({ "/ac autoscan", "/ac guard", "/ac sound", "/ac tooltip", "/ac minimap", "/ac pins", "/ac nodes", "/ac lang", "/ac level", "/ac vendor", "/ac hud", "/ac theme" }) do
 		check(has(line(cmd), "anche nelle Opzioni"), cmd .. " is also in the options: " .. tostring(line(cmd)))
 	end
-	for _, cmd in ipairs({ "/ac scan", "/ac price", "/ac close", "/ac feedback", "/ac rivals", "/ac hud", "/ac ench" }) do
+	for _, cmd in ipairs({ "/ac scan", "/ac price", "/ac close", "/ac feedback", "/ac rivals", "/ac today", "/ac ench" }) do
 		check(line(cmd) ~= nil and not has(line(cmd), "Opzioni)"), cmd .. " is not a switch of the page")
 	end
 	for _, cmd in ipairs({ "/ac ah", "/ac craft", "/ac panels" }) do
@@ -442,7 +442,7 @@ do
 	local words = {
 		"", "terminal", "help", "aiuto", "help all", "help tutti", "minimap", "recipes", "rivals", "rivali", "scan", "status",
 		"price 2447", "shop", "mark Peacebloom [herb]", "go bank", "vai banca", "farm", "about", "info", "close", "chiudi", "version", "versione",
-		"route", "route list", "route next", "route clear", "ruleset pvp", "ruleset auto", "ah", "hud", "level 99", "level media", "level 95",
+		"route", "route list", "route next", "route clear", "ruleset pvp", "ruleset auto", "ah", "hud", "hud", "today", "oggi", "theme", "theme", "level 99", "level media", "level 95",
 		"options", "opzioni", "config", "windows", "notices", "craft", "selftest", "log", "errors", "feedback", "bug", "segnala", "discord",
 		"ench", "enchant", "incanti", "richieste", "ench ad", "ench cerco", "ench buy", "ench fee", "ench tariffa", "vendor", "npc", "arbitraggio",
 		"vendor diag", "vendor reserve", "vendor riserva", "vendor bags", "vendor borse", "servizi", "services", "debug", "debug", "sync",

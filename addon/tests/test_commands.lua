@@ -563,25 +563,50 @@ do
 	check(#chat() > 40, "ns.Command itself prints as before")
 end
 
--- --------------------------------------------- /ac hud and the home
+-- ------------------------------- /ac today, /ac hud and /ac theme
 do
 	local term = T.frame
 	chat()
 	term:Hide()
-	SlashCmdList.AZEROTHCAPITAL("hud")
-	check(term:IsShown() and T.tab == "today" and #chat() == 0, "/ac hud: Today opens, no chat line")
-	SlashCmdList.AZEROTHCAPITAL("hud")
+	SlashCmdList.AZEROTHCAPITAL("today")
+	check(term:IsShown() and T.tab == "today" and #chat() == 0, "/ac today: Today opens, no chat line")
+	SlashCmdList.AZEROTHCAPITAL("oggi")
 	local l = chat()
-	check(not term:IsShown() and #l == 1 and has(l[1], "Oggi chiuso") and has(l[1], "minimappa"), "again: closed, and how to open it: " .. tostring(l[1]))
+	check(not term:IsShown() and #l == 1 and has(l[1], "Oggi chiuso") and has(l[1], "minimappa"), "/ac oggi again: closed, and how to open it: " .. tostring(l[1]))
 	check(_G.AzerothCapitalNextStep == nil, "and never a card of its own")
+	-- /ac hud: the next-step bar, the options' switch.
+	SlashCmdList.AZEROTHCAPITAL("hud")
+	l = chat()
+	check(s.stepBar == true and _G.AzerothCapitalStepBar and _G.AzerothCapitalStepBar:IsShown() and has(l[1], "Prossimo passo sullo schermo: acceso"), "/ac hud: the bar on: " .. tostring(l[1]))
+	SlashCmdList.AZEROTHCAPITAL("hud")
+	l = chat()
+	check(s.stepBar == nil and not _G.AzerothCapitalStepBar:IsShown() and has(l[1], "spento"), "again: off: " .. tostring(l[1]))
+	-- /ac theme: the style, both ways and by its name.
+	SlashCmdList.AZEROTHCAPITAL("theme")
+	l = chat()
+	check(s.theme == "classic" and has(l[1], "Stile delle finestre: Classico"), "/ac theme: Classic: " .. tostring(l[1]))
+	SlashCmdList.AZEROTHCAPITAL("theme obsidian")
+	check(s.theme == nil and ns.Theme.Name() == "obsidian", "/ac theme obsidian")
+	SlashCmdList.AZEROTHCAPITAL("tema classico")
+	check(s.theme == "classic", "/ac tema classico")
+	chat()
+	SlashCmdList.AZEROTHCAPITAL("theme purple")
+	l = chat()
+	check(s.theme == "classic" and has(l[1], "/ac theme classic|obsidian"), "a word it does not know: the usage: " .. tostring(l[1]))
+	SlashCmdList.AZEROTHCAPITAL("theme obsidian")
+	chat()
 	ns.Command("help all")
-	local hud
-	for _, x in ipairs(chat()) do if x:find("  /ac hud ", 1, true) == 1 then hud = x end end
-	check(has(hud, "Oggi") and not has(hud, "pannell"), "its help line, as the home: " .. tostring(hud))
+	local today, hud
+	for _, x in ipairs(chat()) do
+		if x:find("  /ac today ", 1, true) == 1 then today = x end
+		if x:find("  /ac hud ", 1, true) == 1 then hud = x end
+	end
+	check(has(today, "Oggi") and has(today, "/ac oggi") and not has(today, "pannell"), "/ac today's help line, the home: " .. tostring(today))
+	check(has(hud, "barra del prossimo passo") and has(hud, "(anche nelle Opzioni)"), "/ac hud's: the bar, also in Options: " .. tostring(hud))
 	ns.SetLanguage("en")
 	ns.Command("help all")
-	for _, x in ipairs(chat()) do if x:find("  /ac hud ", 1, true) == 1 then hud = x end end
-	check(has(hud, "Today, with the next step at the top"), "in English: " .. tostring(hud))
+	for _, x in ipairs(chat()) do if x:find("  /ac today ", 1, true) == 1 then today = x end end
+	check(has(today, "Today, with the best move at the top"), "in English: " .. tostring(today))
 	ns.SetLanguage("it")
 end
 

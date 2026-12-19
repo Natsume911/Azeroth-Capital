@@ -1,4 +1,4 @@
--- Azeroth Capital — the options page. Its first page holds the nine
+-- Azeroth Capital — the options page. Its first page holds the eleven
 -- choices a player makes once (one line each, the rest on hover); every
 -- switch the addon has, one by one, waits under Advanced, so the first page
 -- stays short enough to read. It opens from the game's own options (Esc →
@@ -75,6 +75,24 @@ O.ITEMS = {
 		line = { "Nodi di raccolta, percorsi e luoghi sulla mappa del mondo.", "Gathering nodes, routes and places on the world map." },
 		help = { "Segna le erbe e le vene che raccogli e mostra sulla mappa del gioco nodi, percorsi di raccolta e luoghi. In Avanzate: i punti e la registrazione dei nodi, uno per uno.",
 			"Notes the herbs and veins you gather and shows nodes, gathering routes and places on the game's map. Under Advanced: the points and the node recording, one by one." } },
+	-- The next-step bar (Hud.lua): off until the player turns it on.
+	{ key = "hud", cmd = "hud", label = { "Prossimo passo sullo schermo", "Next step on screen" },
+		line = { "Una piccola barra: la mossa migliore adesso e l'oro della sessione.", "A small bar: the best move now and the session's gold." },
+		help = { "Una piccola barra che puoi spostare: la cosa migliore da fare adesso, con il suo pulsante, e l'oro fatto in questa sessione. Si nasconde in combattimento e nelle istanze. Il tasto che chiude le finestre dell'addon chiude anche lei.",
+			"A small bar you can move: the best thing to do now, with its button, and the gold this session made. It hides in combat and in instances. The key that closes the addon's windows closes it too." },
+		state = function() return settings().stepBar == true end,
+		set = function(on)
+			if ns.Hud then ns.Hud.SetOn(on) else ns.db.settings.stepBar = on or nil end
+		end },
+	-- The look of the addon's windows (Theme.lua): Obsidian, or Classic.
+	{ key = "classic", cmd = "theme", label = { "Stile classico", "Classic style" },
+		line = { "Le cornici del gioco al posto del nero e oro di Obsidian.", "The game's own frames instead of Obsidian's black and gold." },
+		help = { "Il terminale, la scheda «Per cominciare» e la barra del prossimo passo con le cornici e i colori delle finestre del gioco. Spento: Obsidian, scuro e oro come l'app. Cambia subito, senza ricaricare.",
+			"The terminal, the «To start» card and the next-step bar with the frames and colours of the game's own windows. Off: Obsidian, dark and gold like the app. It changes at once, no reload." },
+		state = function() return ns.Theme ~= nil and ns.Theme.Name() == "classic" end,
+		set = function(on)
+			if ns.Theme then ns.Theme.Set(on and "classic" or "obsidian") else ns.db.settings.theme = on and "classic" or nil end
+		end },
 	-- Read by the login's news line: nil = on, false = off.
 	{ key = "newsLine", label = { "Riga di notizie all'accesso", "News line at login" },
 		line = { "Quando entri in gioco, una riga in chat con le novità per te.", "When you log in, one chat line with what is new for you." },
@@ -196,7 +214,7 @@ O.ITEMS = {
 
 -- The first page in its order ("lang" is the language's row), then
 -- Advanced, two columns read row by row.
-O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "newsLine", "lang" }
+O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "hud", "classic", "newsLine", "lang" }
 O.ADVANCED = { "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound",
 	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "rivals", "versionCheck", "writeBoxes" }
 
@@ -393,6 +411,8 @@ function O.SetScale(v)
 	v = math.floor((math.max(0.8, math.min(1.3, tonumber(v) or 1))) * 10 + 0.5) / 10
 	ns.db.settings.terminalScale = v
 	if ns.Terminal and ns.Terminal.ApplyScale then ns.Terminal.ApplyScale() end
+	-- The next-step bar follows the terminal's size.
+	if ns.Hud and ns.Hud.ApplyScale then ns.Hud.ApplyScale() end
 	O.Refresh()
 	return v
 end

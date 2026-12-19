@@ -432,6 +432,15 @@ local function build()
 		f:Hide()
 		if ns.Terminal and ns.Terminal.ShowTab then ns.Safe(ns.Terminal.ShowTab, "today") end
 	end)
+	-- After the first opportunity: the next-step bar offered (Hud.lua),
+	-- while it is off.
+	f.hudAsk = text(f, "GameFontHighlightSmall", WIDTH - 28, true)
+	f.hud = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.hud:SetSize(WIDTH - 28, 20)
+	f.hud:SetScript("OnClick", function()
+		if ns.Hud then ns.Safe(ns.Hud.SetOn, true) end
+		W.RefreshSoon()
+	end)
 	f.app = text(f, "GameFontDisableSmall", WIDTH - 28, true)
 	f.link = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 	f.link:SetSize(WIDTH - 28, 20)
@@ -526,6 +535,21 @@ function W.Refresh()
 	else
 		f.after:Hide()
 		f.today:Hide()
+	end
+	-- «Keep the next step on screen?»: the bar, opt-in, offered once there
+	-- is something to show in it.
+	if over and ns.Hud and not ns.Hud.On() then
+		f.hudAsk:SetText(T("Tenere il prossimo passo sullo schermo? Una piccola barra, fuori dal combattimento.", "Keep the next step on screen? A small bar, out of combat."))
+		put(f.hudAsk, f, 14, y)
+		f.hudAsk:Show()
+		y = y - textHeight(f.hudAsk, 24) - 4
+		f.hud:SetText(T("Sì, mostra la barra", "Yes, show the bar"))
+		put(f.hud, f, 14, y)
+		f.hud:Show()
+		y = y - 26
+	else
+		f.hudAsk:Hide()
+		f.hud:Hide()
 	end
 	if over and not ns.AppData() then
 		f.app:SetText(T("Per il piano di un giorno intero c'è l'app desktop gratuita (facoltativa).", "For a whole day's plan there is the free desktop app (optional)."))

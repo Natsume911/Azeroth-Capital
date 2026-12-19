@@ -1,0 +1,275 @@
+-- Azeroth Capital — the next-step bar («Prossimo passo sullo schermo» /
+-- «Next step on screen»): opt-in (off until the player turns it on: the
+-- options page, /ac hud, or the welcome card's offer after the first
+-- opportunity). A small bar that keeps on screen the one action of Today
+-- (Home.lua H.Hero) in one line, with its one button, and the gold the
+-- session has made:
+--
+--   [icon]  Craft 5 Minor Healing Potion            [ Open Alchemy ]
+--           +1g 20s · ~4 min · 18g/h · this session +4g 20s
+--
+-- Its button does what Today's does: the guide's own step where the
+-- player stands (Session.lua S.Press, the Next step key's action at the
+-- auction house), or the opportunity's first step (the way there, the
+-- item searched or put in the sell window, the recipe picked); a
+-- profession opens only by the secure button beside it, the player's own
+-- click. Every purchase, post and craft stays the player's click on the
+-- game's own button. A click on its line opens Today.
+--
+-- It is dragged anywhere (the place is remembered; /ac windows puts it
+-- back), its size follows the terminal's (the options' 80–130 %). It hides
+-- in combat and inside instances and comes back after; the key that closes
+-- every window of the addon closes it too (and brings it back), Escape
+-- leaves it, as the game's own bars. It covers only itself, and is drawn
+-- again on the events the terminal listens to, never every frame.
+
+local _, ns = ...
+local U = {}
+ns.Hud = U
+local Th = ns.Theme
+
+U.W, U.H, U.BUTTON_W = 440, 44, 160
+
+-- Whether the player turned it on.
+function U.On()
+	return (ns.db and ns.db.settings and ns.db.settings.stepBar == true) or false
+end
+
+-- Whether it may show now: on, not closed by the key, out of combat,
+-- outside instances.
+function U.Allowed()
+	if not U.On() or U.away then return false end
+	if ns.InCombat() then return false end
+	if IsInInstance then
+		local ok, inside = pcall(IsInInstance)
+		if ok and inside then return false end
+	end
+	return true
+end
+
+-- On or off (the options' switch, /ac hud). Returns whether it is on.
+function U.SetOn(on)
+	if not ns.db then return false end
+	ns.db.settings.stepBar = on and true or nil
+	U.away = nil
+	U.Update()
+	if ns.Options and ns.Options.Refresh then ns.Safe(ns.Options.Refresh) end
+	return U.On()
+end
+
+function U.Toggle() return U.SetOn(not U.On()) end
+
+-- The bar's two lines for the one action: its title; then, for an
+-- opportunity, what it brings, how long and the gold an hour, and always
+-- the gold this session made.
+function U.Lines(hero)
+	local X = Th.X
+	local H = ns.Home
+	local title = hero and hero.title or ns.T("Tutto fatto per oggi", "All done for today")
+	local parts = {}
+	local o = hero and hero.o
+	if o and tonumber(o.gold) and tonumber(o.rate) then
+		parts[#parts + 1] = X.gain .. ns.Signed(o.gold) .. "|r"
+		parts[#parts + 1] = H.MinutesText(o.minutes)
+		parts[#parts + 1] = X.accent .. H.RateText(o.rate) .. "|r"
+	end
+	local S = ns.Session
+	local gold = S and S.SessionGold and S.SessionGold()
+	parts[#parts + 1] = gold and string.format(ns.T("in questa sessione %s", "this session %s"), ((gold:sub(1, 1) == "-") and X.loss or X.gain) .. gold .. "|r")
+		or ns.T("in questa sessione: ancora niente", "this session: nothing yet")
+	return title, table.concat(parts, "  ·  ")
+end
+
+local function showTip(owner)
+	if not GameTooltip then return end
+	local hero = U.hero
+	local lines = (hero and hero.tip) or { hero and hero.title or "Azeroth Capital", hero and hero.detail or nil }
+	GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+	local c = Th.C.accent
+	for i, line in ipairs(lines) do
+		if line then
+			if i == 1 then GameTooltip:AddLine(tostring(line), c[1], c[2], c[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
+		end
+	end
+	GameTooltip:AddLine(ns.T("Clic: Oggi, con tutte le opportunità. Trascina: sposta la barra.", "Click: Today, with every opportunity. Drag: move the bar."), 0.6, 0.6, 0.6, true)
+	GameTooltip:Show()
+end
+
+local function build()
+	local f = CreateFrame("Frame", "AzerothCapitalStepBar", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	f:SetSize(U.W, U.H)
+	f:SetFrameStrata("MEDIUM")
+	f:SetClampedToScreen(true)
+	Th.Surface(f, "bar")
+	if ns.Windows then
+		ns.Windows.Attach(f, "stepBar", nil, function(frame) frame:SetPoint("TOP", UIParent, "TOP", 0, -120) end)
+		-- Dragged by any part of it: no title bar to keep free.
+		if f.dragHandle then f.dragHandle:Hide() end
+	end
+	f.icon = f:CreateTexture(nil, "ARTWORK")
+	f.icon:SetSize(28, 28)
+	f.icon:SetPoint("LEFT", f, "LEFT", 8, 0)
+	f.title = f:CreateFontString(nil, "OVERLAY", Th.Font("normal"))
+	f.title:SetJustifyH("LEFT")
+	if f.title.SetWordWrap then f.title:SetWordWrap(false) end
+	f.title:SetWidth(U.W - 44 - U.BUTTON_W - 14)
+	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -8)
+	f.sub = f:CreateFontString(nil, "OVERLAY", Th.Font("muted"))
+	f.sub:SetJustifyH("LEFT")
+	if f.sub.SetWordWrap then f.sub:SetWordWrap(false) end
+	f.sub:SetWidth(U.W - 44 - U.BUTTON_W - 14)
+	f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -25)
+	-- The button: the guide's step or the opportunity's first step.
+	f.button = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.button:SetSize(U.BUTTON_W, 24)
+	f.button:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+	f.button:SetScript("OnClick", function() ns.Safe(U.Press) end)
+	f.button:Hide()
+	-- Its secure twin: a profession opened by the player's own click, the
+	-- recipe picked once its window opens (Home.lua H.PickOnOpen).
+	f.open = CreateFrame("Button", "AzerothCapitalStepBarOpen", f, "SecureActionButtonTemplate,UIPanelButtonTemplate")
+	f.open:SetSize(U.BUTTON_W, 24)
+	f.open:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+	f.open:RegisterForClicks("AnyUp", "AnyDown")
+	f.open:SetAttribute("type", "spell")
+	f.open:SetScript("PostClick", function(self) if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell) end end)
+	f.open:Hide()
+	-- A click on the line (not a drag): Today.
+	f:SetScript("OnMouseDown", function(self) self.dragged = false end)
+	if f.HookScript then f:HookScript("OnDragStart", function(self) self.dragged = true end) end
+	f:SetScript("OnMouseUp", function(self, button)
+		if button == "LeftButton" and not self.dragged and ns.Terminal and ns.Terminal.ShowTab then ns.Safe(ns.Terminal.ShowTab, "today") end
+	end)
+	f:SetScript("OnEnter", function(self) ns.Safe(showTip, self) end)
+	f:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	-- Hidden by anything but the addon itself (the key that closes every
+	-- window): it stays away until shown again (the key again, the switch).
+	f:SetScript("OnHide", function() if not U.quiet then U.away = true end end)
+	f:SetScript("OnShow", function() U.away = nil end)
+	f:Hide()
+	U.frame = f
+	U.ApplyScale()
+	return f
+end
+
+-- The terminal's size (the options' 80–130 %) for the bar too.
+function U.ApplyScale()
+	local f = U.frame
+	if not (f and f.SetScale) or ns.InCombat() then return end
+	local scale = ns.Options and ns.Options.Scale and ns.Options.Scale() or 1
+	f:SetScale(scale)
+end
+
+-- Hidden by the addon (combat, an instance, the switch): not "closed".
+local function quietHide(f)
+	U.quiet = true
+	f:Hide()
+	U.quiet = nil
+end
+
+-- Shown or hidden as things are: on, allowed (U.Allowed); drawn when
+-- shown. Nothing in combat (it holds a secure button).
+function U.Update()
+	if ns.InCombat() then return end
+	if not U.Allowed() then
+		if U.frame and U.frame:IsShown() then quietHide(U.frame) end
+		return
+	end
+	local f = U.frame or build()
+	if not f:IsShown() then
+		if ns.Windows then ns.Windows.Place("stepBar") end
+		f:Show()
+	end
+	U.Refresh()
+end
+
+-- The one action, drawn: its icon, its line, its button (the secure one
+-- changes out of combat only).
+function U.Refresh()
+	local f = U.frame
+	if not (f and f:IsShown()) then return end
+	local P = ns.Perf
+	local t0 = P and P.Clock()
+	local H = ns.Home
+	local hero = H and H.Hero and H.Hero()
+	U.hero = hero
+	local title, sub = U.Lines(hero)
+	f.title:SetText(title or "")
+	f.sub:SetText(sub or "")
+	local T = ns.Terminal
+	local icon = T and T.KindIcon and T.KindIcon((hero and hero.o) or { item = hero and hero.item })
+	if icon then f.icon:SetTexture(icon) f.icon:Show() else f.icon:Hide() end
+	if not ns.InCombat() then
+		local b = hero and hero.button or { kind = "none" }
+		if b.kind == "open" then
+			f.button:Hide()
+			f.open:SetAttribute("spell", b.prof)
+			f.open.spell = b.spell or false
+			f.open:SetText(U.Label(b))
+			f.open:Show()
+		else
+			f.open:Hide()
+			if b.kind == "guide" or b.kind == "action" then
+				f.button:SetText(U.Label(b))
+				if b.enabled == false then f.button:Disable() else f.button:Enable() end
+				f.button:Show()
+			else
+				f.button:Hide()
+			end
+		end
+	end
+	if P then P.Add("today", P.Clock() - t0) end
+end
+
+-- A button's words: the whole label while it fits the bar's button, else
+-- its short word.
+function U.Label(b)
+	local label = b.label or ""
+	local chars = select(2, label:gsub("[^\128-\191]", ""))
+	if chars > 22 and b.short then return b.short end
+	return label
+end
+
+-- Its button pressed: the one action's (Home.lua H.Press), then drawn
+-- again.
+function U.Press()
+	if ns.InCombat() then return false end
+	local did = ns.Home and ns.Home.Press(U.hero)
+	if ns.Debounce then ns.Debounce("hud", 0.2, U.Refresh) else U.Refresh() end
+	return did
+end
+
+local function soon()
+	if U.frame and U.frame:IsShown() then
+		if ns.Debounce then ns.Debounce("hud", 0.5, U.Refresh) else ns.Safe(U.Refresh) end
+	end
+end
+U.Soon = soon
+
+-- ---------------------------------------------------------------- wiring
+
+-- After the login's work, put off to the frames after it.
+ns.On("PLAYER_LOGIN", function()
+	U.away = nil
+	if not U.On() then return end
+	if ns.Later then ns.Later("hud", function() U.Update() end) else ns.Safe(U.Update) end
+end)
+-- Combat: hidden just before the lockdown; back after it.
+ns.On("PLAYER_REGEN_DISABLED", function()
+	if U.frame and U.frame:IsShown() then quietHide(U.frame) end
+end)
+-- (Before the login's job has built it, nothing: the first showing is
+-- that job's.)
+ns.On("PLAYER_REGEN_ENABLED", function() if U.On() and U.frame then ns.Safe(U.Update) end end)
+-- An instance entered or left.
+for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
+	ns.On(event, function() if U.On() and U.frame then ns.Safe(U.Update) end end)
+end
+-- What moves the one action: the same events as the terminal's.
+for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED",
+	"MAIL_SHOW", "MAIL_CLOSED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
+	ns.On(event, soon)
+end
+if ns.News and ns.News.OnChange then ns.News.OnChange(soon) end
+if ns.Services and ns.Services.OnChange then ns.Services.OnChange(soon) end
+Th.OnChange(function() if U.frame and U.frame:IsShown() then ns.Safe(U.Refresh) end end)
