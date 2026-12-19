@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.14.0
 
 ### Added
 - **A public scorecard of the website's bargains.** Every bargain the price pages show (each house's *Cheaper than usual* list) is now recorded the hour it appears and scored three days later: it worked if its lowest price got back to the usual price it was shown against and enough units sold, from the site's own hourly data; with gaps in the data it is not scored. The new page *Bargain scorecard* gives the share that worked over the last 7 and 30 days, overall, house by house and by how many units a day the item sells, with the rule in plain words; one line under each list says it in tens (*N in 10 reached their resale price within 3 days*). Until the first bargains are scored it says when the first results come, never a number.
