@@ -51,3 +51,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The simple level of detail: the profit without its range bar, nor the
+   bar's empty place. */
+.tr-simple .range-bar-space {
+  display: none;
+}

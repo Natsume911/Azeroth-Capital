@@ -64,6 +64,9 @@ export interface Nav {
   settingsTab: string;
 }
 
+/** How much the pages show (the engine's `detail_mode`). */
+export type DetailMode = "simple" | "advanced";
+
 type Listener = () => void;
 
 const params = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
@@ -193,6 +196,24 @@ class Store {
   settings(): AppSettings | null {
     const s = this.app?.settings;
     return s ? { ...s, ...this.unsaved } : null;
+  }
+
+  /**
+   * The level of detail every page reads: `simple` (the default, for new
+   * and existing installs) or `advanced`. Set in Settings or with the
+   * switch at the top of Today; a change shows at once.
+   */
+  detailMode(): DetailMode {
+    return this.settings()?.detail_mode === "advanced" ? "advanced" : "simple";
+  }
+
+  /** Whether the pages show the simple level (plain cards, no ranges). */
+  simple(): boolean {
+    return this.detailMode() === "simple";
+  }
+
+  setDetailMode(mode: DetailMode) {
+    if (mode !== this.detailMode()) void this.saveSettings({ detail_mode: mode });
   }
 
   /** Changes made and not yet saved (shown at once, saved in order). */

@@ -1,0 +1,195 @@
+/* Today at its two levels of detail (Today.tsx): the top strip with the
+   switch, the simple page's cards, the panel behind "Why?", the data's
+   quality and the closed "More for today". */
+
+/* The top strip: "Demo data" and the data's quality on the left, the
+   switch between the two levels on the right. */
+.td-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  min-height: 30px;
+}
+.td-head-left,
+.td-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.td-head-right {
+  margin-left: auto;
+}
+
+/* The data's quality in one line, its dot in the word's colour. */
+.td-dq-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--secondary);
+}
+.td-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+/* The data's quality in full (advanced). */
+.td-dq-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+.td-dq-word {
+  font-size: 19px;
+  font-weight: 600;
+}
+.td-dq-figures {
+  padding: 6px 0 2px;
+}
+.td-dq-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--tertiary);
+}
+
+/* The simple page's cards: one per line of the plan. */
+.td-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.td-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--well);
+  min-width: 0;
+}
+.td-card.doubt {
+  border-color: color-mix(in srgb, var(--caution) 45%, transparent);
+}
+.td-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.btn.link.td-card-name {
+  min-width: 0;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: left;
+}
+.btn.link.td-card-name:hover:not(:disabled) {
+  color: var(--gold);
+}
+.btn.link.td-card-name.inert {
+  cursor: default;
+}
+/* The four answers, side by side while there is room. */
+.td-card-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(120px, 1fr));
+  gap: 6px 16px;
+}
+@media (max-width: 1100px) {
+  .td-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.td-q {
+  min-width: 0;
+}
+.td-q-label {
+  color: var(--tertiary);
+}
+.td-q-value {
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.td-card-note {
+  font-weight: 400;
+}
+.td-card-foot {
+  color: var(--secondary);
+}
+.td-card-doubt {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--caution);
+}
+.td-card-doubt > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* The advanced line's own figures, after the ones every line carries; its
+   "Why?" at the end. */
+.td-adv-figures {
+  align-items: baseline;
+}
+.td-why-btn {
+  font-size: 12.5px;
+}
+.td-adv-figures .td-why-btn {
+  margin-left: auto;
+}
+
+/* The panel behind "Why?": four questions, two by two while there is
+   room. */
+.td-why-wrap {
+  padding: 2px 0 8px 22px;
+}
+.td-why {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+@media (max-width: 900px) {
+  .td-why {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.td-why-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.td-why-line {
+  color: var(--secondary);
+}
+
+/* "More for today" (simple): one closed row; open, the rest of the day's
+   blocks under it. */
+.td-more > .set-disclosure {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 12px 16px;
+}
+.td-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  margin-top: var(--gap);
+}

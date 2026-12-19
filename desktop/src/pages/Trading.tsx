@@ -241,8 +241,8 @@ function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
   ];
 }
 
-/** The bargains to resell at auction; the profit's bars share `scale`, the table's. */
-function flipColumns(scale: RangeScale | null): Column<Flip>[] {
+/** The bargains to resell at auction; the profit's bars share `scale`, the table's (none at the simple level of detail). */
+function flipColumns(scale: RangeScale | null, simple: boolean): Column<Flip>[] {
   return [
     { key: "name", title: L("Oggetto", "Item"), sort: byText((f) => f.name), render: (f) => name(f.name) },
     { key: "buy", title: L("Prezzo l'uno", "Price each"), num: true, sort: byNum((f) => f.buy_unit), render: (f) => <Coins copper={f.buy_unit} />, help: L("Quanto paghi un'unità all'asta oggi.", "What one unit costs at auction today.") },
@@ -270,7 +270,7 @@ function flipColumns(scale: RangeScale | null): Column<Flip>[] {
     { key: "usual", title: L("Prezzo normale", "Usual price"), num: true, sort: byNum((f) => f.reference_price), render: (f) => <Coins copper={f.reference_price} /> },
     { key: "discount", title: L("Sconto", "Discount"), num: true, width: 84, sort: byNum((f) => f.discount), render: (f) => Fmt.ratio(f.discount) },
     { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, sort: byNum((f) => f.sell_unit), render: (f) => <Coins copper={f.sell_unit} /> },
-    { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((f) => Fmt.median(f.outcome, f.total_profit)), render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} /> },
+    { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((f) => Fmt.median(f.outcome, f.total_profit)), render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} point={simple} /> },
     { key: "roi", title: L("Resa", "Return"), num: true, width: 74, sort: byNum((f) => f.roi), render: (f) => Fmt.ratio(f.roi) },
     { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, sort: byNum((f) => f.sold_per_day), render: (f) => Fmt.sales(f.sold_per_day) },
   ];
@@ -329,6 +329,8 @@ function firstWithRows(d: TradingView | undefined): Tab {
 }
 
 export function TradingPage() {
+  // The simple level of detail: no range bars, no line of evidence.
+  const simple = store.simple();
   // Until a tab is chosen, the first one with rows.
   const [chosen, setTab] = useState<Tab | null>(null);
   const budget = useRef<number | null>(null);
@@ -348,7 +350,7 @@ export function TradingPage() {
       content = (
         <Sheet>
           {data && data.flips.length > 0 ? (
-            <Table rows={data.flips} columns={flipColumns(rangeScale(data.flips.map((f) => f.outcome)))} rowKey={(r) => data.flips.indexOf(r)} />
+            <Table rows={data.flips} columns={flipColumns(rangeScale(data.flips.map((f) => f.outcome)), simple)} rowKey={(r) => data.flips.indexOf(r)} />
           ) : (
             <EmptyState
               icon={Tag}
@@ -438,7 +440,7 @@ export function TradingPage() {
   }
 
   return (
-    <div class="page fill tr-page">
+    <div class={`page fill tr-page ${simple ? "tr-simple" : ""}`}>
       <Tabs<Tab>
         class="tr-bar"
         value={tab}
@@ -488,7 +490,7 @@ export function TradingPage() {
           </span>
         </div>
       )}
-      {data?.history_origin && (
+      {data?.history_origin && !simple && (
         // Where the usual prices come from, as the pages show their evidence: one small line.
         <div class="row muted small tr-warning" title={data.history_origin}>
           <History size={14} style={{ flex: "none" }} />

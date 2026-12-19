@@ -1,19 +1,25 @@
-// The home page: the next move first (one action, why, the gold, where in
-// the game, with the time the player has today beside it), then today's
-// plan as one number with its range, the stock for the reset apart, and the
+// The home page, at the level of detail chosen at its top (or in Settings):
+// the next move first (one action, why, the gold, where in the game, with
+// the time the player has today beside it). Simple: then "What to do today",
+// the plan's lines as plain cards (the advice, its cost, the profit it
+// should bring, when it sells, how far to trust it), the data's quality in
+// one line, and the rest of the day under one closed "More for today".
+// Advanced: today's plan as one number with its range and every figure of
+// each line, the data's quality in full, the stock for the reset apart, the
 // cycle (buy, craft, sell) built from the same lines, in plain words. Every
-// line says what it is for. Every block links to its detail page. Ported
-// from the Mac app's TodayView.swift.
+// line says what it is for and opens its "Why?". Every block links to its
+// detail page. Ported from the Mac app's TodayView.swift.
 
 import "./Dashboard.css";
+import "./Today.css";
 import type { ComponentChildren } from "preact";
 import { ArrowLeftRight, Hammer, Hourglass, Repeat2, Sparkles, Store as StoreIcon, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, store, useLoad, useStore } from "../store";
-import { engine, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
-import { Chip, Disclosure, EmptyLine, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale } from "../components/ui";
+import { act, market, store, useLoad, useStore, type DetailMode } from "../store";
+import { engine, type DataQualityInfo, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
+import { Chip, Disclosure, EmptyLine, HelpTip, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { GoldLink, SetupStep, StockRow, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
 import { GoalPlanBody, ProfessionPicker, choiceKey, goalPlanHelp, saveProfessionGoal, type GoalKind } from "./GoalPlan";
@@ -43,9 +49,34 @@ export function TodayPage() {
   const raid = events.data?.find((e) => e.kind === "raid");
   // The stock for the reset, when it has lines, takes the place of the raid's card (the event is on the Overview).
   const stockForReset = reset.data && reset.data.lines.length > 0 ? reset.data : null;
+  const simple = store.simple();
+  const plan = today.data ?? null;
+  const [more, setMore] = useState(false);
+
+  // The rest of the day: open on the advanced page, under one closed "More for today" on the simple one.
+  const rest = (
+    <>
+      {stockForReset && <ResetPanel r={stockForReset} />}
+
+      <RaidNightPanel character={character} />
+
+      <CyclePanel plan={plan} loaded={done(today)} />
+
+      <div class="dx-pair">
+        <DealsPanel deals={deals.data ?? null} loaded={done(deals)} />
+        <StockPanel stock={stock.data ?? []} loaded={done(stock)} />
+      </div>
+
+      <GoalPanel />
+
+      {raid && !stockForReset && <EventPanel e={raid} />}
+    </>
+  );
 
   return (
     <div class="page">
+      <TodayHeader plan={plan} demo={!!app?.demo} simple={simple} />
+
       {app && done(dashboard) && !ready && (
         <Panel title={L("Per iniziare", "To start")} trailing={<GoldLink onClick={() => store.openSettings("gioco")}>{L("Impostazioni", "Settings")}</GoldLink>}>
           <div class="dx-setup">
@@ -84,24 +115,387 @@ export function TodayPage() {
         </Panel>
       )}
 
-      <NextMovePanel plan={today.data ?? null} loaded={done(today)} ready={ready} quotes={quotes} reload={today.reload} />
+      <NextMovePanel plan={plan} loaded={done(today)} ready={ready} quotes={quotes} reload={today.reload} />
 
-      <PlanPanel plan={today.data ?? null} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} ready={ready} quotes={quotes} />
+      {simple ? (
+        <SimplePlanPanel plan={plan} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} ready={ready} quotes={quotes} />
+      ) : (
+        <>
+          <PlanPanel plan={plan} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} ready={ready} quotes={quotes} />
+          {plan && <DataQualityPanel d={plan.data} />}
+        </>
+      )}
 
-      {stockForReset && <ResetPanel r={stockForReset} />}
+      {simple ? (
+        <div class="td-more">
+          <Disclosure
+            title={L("Altro per oggi", "More for today")}
+            summary={L("scorta per il reset, serata di raid, il tuo giro, occasioni, scorte, obiettivo", "stock for the reset, raid night, your cycle, bargains, stock, goal")}
+            open={more}
+            onToggle={setMore}
+          >
+            <div class="td-more-body">{rest}</div>
+          </Disclosure>
+        </div>
+      ) : (
+        rest
+      )}
+    </div>
+  );
+}
 
-      <RaidNightPanel character={character} />
+// ------------------------------------------------------- level of detail
 
-      <CyclePanel plan={today.data ?? null} loaded={done(today)} />
+/** The data's word as the page says it, and its colour. */
+function dataWord(word: string): { text: string; color: string } {
+  switch (word) {
+    case "good":
+      return { text: L("Buona", "Good"), color: "var(--profit)" };
+    case "poor":
+      return { text: L("Scarsa", "Poor"), color: "var(--loss)" };
+    default:
+      return { text: L("Discreta", "Fair"), color: "var(--caution)" };
+  }
+}
 
-      <div class="dx-pair">
-        <DealsPanel deals={deals.data ?? null} loaded={done(deals)} />
-        <StockPanel stock={stock.data ?? []} loaded={done(stock)} />
+/** A line's word of trust as the page says it, and its colour. */
+function trustWord(word: string): { text: string; color: string } {
+  switch (word) {
+    case "high":
+      return { text: L("Alta", "High"), color: "var(--profit)" };
+    case "low":
+      return { text: L("Bassa", "Low"), color: "var(--loss)" };
+    default:
+      return { text: L("Media", "Medium"), color: "var(--caution)" };
+  }
+}
+
+/** Where the sales a day come from, in a few words, for the data's compact line. */
+function salesShort(d: DataQualityInfo): string {
+  switch (d.sales_source) {
+    case "demo":
+      return L("vendite dimostrative", "demo sales");
+    case "region":
+      return L("vendite: stima della regione", "sales: the region's estimate");
+    default:
+      return L(`vendite misurate ${d.days_observed}/7 giorni`, `sales measured ${d.days_observed}/7 days`);
+  }
+}
+
+/** How the data's word is decided, behind its "?". */
+function dataHelp(d: DataQualityInfo | null): string[] {
+  const out = [
+    L(
+      "Buona: prezzi di questa casa di al massimo 3 ore, vendite misurate qui in almeno 5 degli ultimi 7 giorni (un giorno conta con 12 ore osservate) e il tuo personaggio letto dall'addon negli ultimi 3 giorni. Scarsa: nessun prezzo, o prezzi di più di un giorno. Discreta: il resto.",
+      "Good: this house's prices at most 3 hours old, sales measured here on 5 of the last 7 days or more (a day counts with 12 hours observed) and your character read by the addon in the last 3 days. Poor: no prices, or prices over a day old. Fair: the rest.",
+    ),
+  ];
+  if (d) {
+    out.push(d.reasons.map((r) => r.charAt(0).toUpperCase() + r.slice(1)).join(". ") + ".");
+    out.push(...d.sources.map((x) => `${x}.`));
+  }
+  return out;
+}
+
+/**
+ * The top of the page: "Demo data" when the demo is on, the data's quality
+ * in one line on the simple page (its panel is on the advanced one), and
+ * the switch between the two levels of detail.
+ */
+function TodayHeader(p: { plan: TodayPlanInfo | null; demo: boolean; simple: boolean }) {
+  const d = p.plan?.data ?? null;
+  return (
+    <div class="td-head">
+      <div class="td-head-left">
+        {p.demo && <Chip text={L("Dati dimostrativi", "Demo data")} color="var(--caution)" title={L("Mercato e personaggi fittizi: Impostazioni › Generale › Modalità demo.", "A fictional market and characters: Settings › General › Demo mode.")} />}
+        {p.simple && d && <DataQualityLine d={d} />}
       </div>
+      <div class="td-head-right">
+        <span class="caption">{L("Dettaglio", "Detail")}</span>
+        <Segmented<DetailMode>
+          title={L("Quanto mostrare: le schede semplici o ogni cifra", "How much to show: the simple cards or every figure")}
+          value={store.detailMode()}
+          options={[
+            { value: "simple", label: L("Semplice", "Simple") },
+            { value: "advanced", label: L("Avanzato", "Advanced") },
+          ]}
+          onChange={(m) => store.setDetailMode(m)}
+        />
+      </div>
+    </div>
+  );
+}
 
-      <GoalPanel />
+/** The data's quality in one line: its word, the prices' age, where the sales come from; the rest behind its "?". */
+function DataQualityLine(p: { d: DataQualityInfo }) {
+  const w = dataWord(p.d.word);
+  return (
+    <span class="td-dq-line caption">
+      <span class="td-dot" style={{ background: w.color }} aria-hidden="true" />
+      <span>
+        {L("Dati: ", "Data: ")}
+        <span class="dx-semibold" style={{ color: w.color }}>
+          {w.text}
+        </span>
+        {" · "}
+        {p.d.updated_at !== null ? L(`aggiornati ${Fmt.age(p.d.updated_at)}`, `updated ${Fmt.age(p.d.updated_at)}`) : L("nessun prezzo", "no prices")}
+        {" · "}
+        {salesShort(p.d)}
+      </span>
+      <HelpTip label={L("Qualità dei dati", "Data quality")}>{dataHelp(p.d)}</HelpTip>
+    </span>
+  );
+}
 
-      {raid && !stockForReset && <EventPanel e={raid} />}
+/** The data under the plan in full (advanced): the word and why, the market, the prices' age, the days measured, the sales a day, every source. */
+function DataQualityPanel(p: { d: DataQualityInfo }) {
+  const d = p.d;
+  const w = dataWord(d.word);
+  const unknown = L("sconosciute", "unknown");
+  const figures: { label: string; value: string; title?: string }[] = [
+    { label: L("Mercato", "Market"), value: d.market },
+    { label: L("Ultimo aggiornamento", "Last update"), value: d.updated_at !== null ? Fmt.age(d.updated_at) : L("mai", "never"), title: d.updated_at !== null ? Fmt.date(d.updated_at) : undefined },
+    { label: L("Giorni osservati", "Days observed"), value: `${d.days_observed}/7`, title: L("Giorni degli ultimi 7 con le vendite di questa casa misurate (almeno 12 ore).", "Days of the last 7 with this house's sales measured (12 hours at least).") },
+    { label: L("Prezzi salvati", "Saved prices"), value: L(`${Fmt.int(Math.floor(d.history_days))} giorni`, `${Fmt.int(Math.floor(d.history_days))} days`) },
+    { label: L("Vendite al giorno", "Sales a day"), value: d.sales_per_day !== null ? Fmt.sales(d.sales_per_day) : unknown, title: d.sales_text ?? L("Nessuna riga del piano ha vendite al giorno note qui.", "No line of the plan has known sales a day here.") },
+  ];
+  return (
+    <Panel class="td-dq" title={L("Qualità dei dati", "Data quality")} help={dataHelp(null)} helpLabel={L("Come si decide", "How it is decided")}>
+      <div class="td-dq-head">
+        <span class="td-dq-word" style={{ color: w.color }}>
+          {w.text}
+        </span>
+        <span class="caption">{d.reasons.join("; ")}</span>
+      </div>
+      <div class="dx-plan-figures caption td-dq-figures">
+        {figures.map((f) => (
+          <span key={f.label} class="dx-plan-figure" title={f.title}>
+            <span class="dx-plan-figure-label">{f.label}</span> <span class="selectable">{f.value}</span>
+          </span>
+        ))}
+      </div>
+      <div class="caption td-dq-sources">
+        {d.sources.map((x) => (
+          <div key={x}>{x}</div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * The panel behind a line's "Why?" (both levels): why it is advised, what it
+ * can earn, how reliable the estimate is, how fresh the data are, in the
+ * engine's sentences.
+ */
+function WhyPanel(p: { l: PlanLineInfo }) {
+  const x = p.l.explain;
+  const parts: [string, string[]][] = [
+    [L("Perché te la consiglio?", "Why do you advise it?"), x.why],
+    [L("Quanto posso guadagnare?", "How much can I earn?"), x.earn],
+    [L("Quanto è affidabile la stima?", "How reliable is the estimate?"), x.reliable],
+    [L("Quanto sono freschi i dati?", "How fresh are the data?"), x.fresh],
+  ];
+  return (
+    <div class="td-why selectable">
+      {parts.map(([title, lines]) => (
+        <div key={title} class="td-why-part">
+          <div class="td-why-title">{title}</div>
+          {lines.map((t, i) => (
+            <div key={i} class="td-why-line">
+              {t}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The "Why?" button of a line or a card. */
+function WhyButton(p: { open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" class="btn link td-why-btn" aria-expanded={p.open} onClick={p.onToggle}>
+      {p.open ? L("Chiudi", "Close") : L("Perché?", "Why?")}
+    </button>
+  );
+}
+
+/** What a line adds without a range, said to be a first estimate when it is one: `+87s`, `circa +9g` / `about +9g`. */
+function profitWords(l: PlanLineInfo): string {
+  if (Fmt.hasBand(l.outcome)) return Fmt.compactCoins(l.outcome.p50, true);
+  return L(`circa ${Fmt.compactCoins(l.outcome.mean, true)}`, `about ${Fmt.compactCoins(l.outcome.mean, true)}`);
+}
+
+/**
+ * "What to do today" (simple): the day's gain without its range, then the
+ * plan's lines as plain cards, the best first: five, the rest behind "Show
+ * all". Each card answers the advice, its cost, the profit it should bring
+ * and when it sells, then how far to trust it and how fresh the data are;
+ * a line to check says so and why; "Why?" opens the explanation.
+ */
+function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldTodayInfo | null; ready: boolean; quotes: number }) {
+  const t = p.plan;
+  const [all, setAll] = useState(false);
+  let body;
+  if (t) {
+    const empty = t.lines.length === 0;
+    const missing = empty && dataMissing(t, p.quotes);
+    const value = Fmt.median(t.outcome, t.outcome.mean);
+    const meta = [t.character ? L(`per ${t.character}`, `for ${t.character}`) : null, empty ? null : pace(t)].filter((x): x is string => !!x).join(" · ");
+    const sorted = [...t.lines].sort((a, b) => lineValue(b) - lineValue(a));
+    const shown = all ? sorted : sorted.slice(0, FOLD);
+    body = (
+      <div class="dx-plan">
+        <div class="dx-plan-head">
+          <div class="dx-plan-number">
+            {!missing && <div class="caption dx-figure-label">{L("Guadagno previsto oggi", "Expected gain today")}</div>}
+            <div class="dx-headline selectable">{missing ? L("Ancora nessun piano", "No plan yet") : empty ? t.headline : Fmt.aboutAmount(value)}</div>
+            {meta && <div class="caption">{meta}</div>}
+          </div>
+          {p.gold && (
+            <Figure
+              title={L("Già guadagnati oggi", "Already made today")}
+              value={<Money copper={p.gold.change} signed />}
+              hint={L("Quanto è cambiato l'oro di tutti i tuoi personaggi da mezzanotte.", "How much the gold of all your characters changed since midnight.")}
+            />
+          )}
+        </div>
+        {empty ? (
+          <div class="dx-plan-empty">
+            <span class="dx-callout">{emptyPlanText(t, p.ready, p.quotes)}</span>
+            {p.quotes === 0 && (
+              <button class="btn" onClick={refreshNow}>
+                {L("Aggiorna", "Refresh")}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div class="td-cards">
+            {shown.map((l, i) => (
+              <PlanCard key={`${l.key}:${i}`} l={l} updated={t.data.updated_at} />
+            ))}
+            {sorted.length > FOLD && (
+              <button type="button" class="dx-plan-fold" aria-expanded={all} onClick={() => setAll(!all)}>
+                {all ? L("Mostra meno", "Show fewer") : L(`Mostra tutte (${sorted.length})`, `Show all (${sorted.length})`)}
+              </button>
+            )}
+          </div>
+        )}
+        {t.concentration && (
+          <div class="dx-concentration">
+            <TriangleExclamationPoint size={14} />
+            <span>{t.concentration}</span>
+          </div>
+        )}
+      </div>
+    );
+  } else if (p.loaded) {
+    body = (
+      <div class="dx-callout muted">
+        {p.ready
+          ? L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")
+          : L("Ancora nessun piano: segui i tre passi di «Per iniziare» qui sopra.", "No plan yet: follow the three steps of «To start» above.")}
+      </div>
+    );
+  } else {
+    body = <Spinner />;
+  }
+  return (
+    <Panel
+      class="dx-today-plan"
+      title={L("Cosa fare oggi", "What to do today")}
+      help={simpleHelp()}
+      helpLabel={L("Come leggere le schede", "How to read the cards")}
+      trailing={<GoldLink onClick={() => store.openProduction("planner")}>{L("Apri il piano", "Open the plan")}</GoldLink>}
+    >
+      {body}
+    </Panel>
+  );
+}
+
+/** What the simple cards say, behind the panel's "?". */
+function simpleHelp(): string[] {
+  return [
+    L(
+      "Ogni scheda è una riga del piano di oggi: il consiglio, quanto oro impegna, il profitto stimato (netto, dopo il taglio della casa d'aste) e in quanto tempo si vende. «circa» vuol dire una stima iniziale, ancora senza fascia.",
+      "Each card is a line of today's plan: the advice, the gold it ties up, the estimated profit (net, after the auction house cut) and how long it takes to sell. «about» means a first estimate, with no range yet.",
+    ),
+    L(
+      "Affidabilità: Alta quando la fascia è misurata sui prezzi di questa casa su almeno 30 casi, perde al massimo 1 volta su 10 e i giorni per vendere sono noti; Bassa con un segnale da controllare, una stima che qui non si può fare o una fascia che perde 3 volte su 10 o più; Media il resto (una stima iniziale, pochi casi, giorni sconosciuti).",
+      "Reliability: High when the range is measured on this house's prices on 30 cases or more, loses at most 1 time in 10 and the days to sell are known; Low with a sign to check, an estimate that cannot be made here or a range that loses 3 times in 10 or more; Medium the rest (a first estimate, few cases, days unknown).",
+    ),
+    L("Ogni cifra, la fascia e il resto: Dettaglio › Avanzato, in alto.", "Every figure, the range and the rest: Detail › Advanced, at the top."),
+  ];
+}
+
+/**
+ * A card of the simple page: the item (a click opens its page), the four
+ * answers, how far to trust it and how fresh the data are; a line to check
+ * with its reasons; the explanation behind "Why?".
+ */
+function PlanCard(p: { l: PlanLineInfo; updated: number | null }) {
+  const l = p.l;
+  const [why, setWhy] = useState(false);
+  const Icon = kindIcon(l.kind);
+  const trust = trustWord(l.reliability);
+  const inert = l.item_id === 0;
+  const cost = l.gold > 0 ? Fmt.coins(l.gold) : l.kind === "sell" ? L("niente: la merce è già tua", "nothing: the goods are yours") : L("niente: i materiali li hai già", "nothing: you have the materials");
+  const when = l.sell_when ? l.sell_when.charAt(0).toUpperCase() + l.sell_when.slice(1) : L("Sconosciuto", "Unknown");
+  const answers: { label: string; value: ComponentChildren; title?: string }[] = [
+    { label: L("Consiglio", "Advice"), value: l.advice },
+    { label: L("Costo", "Cost"), value: cost },
+    {
+      label: L("Profitto stimato", "Estimated profit"),
+      value: (
+        <span class="num" style={{ color: Fmt.signedColor(lineValue(l)) }}>
+          {profitWords(l)}
+          {l.kind === "sell" && <span class="caption td-card-note">{L(" sul mercante", " over a merchant")}</span>}
+        </span>
+      ),
+      title: l.kind === "sell" ? L("Quello che la vendita aggiunge al prezzo del mercante.", "What the sale adds over a merchant's price.") : undefined,
+    },
+    { label: L("Tempo di vendita", "Selling time"), value: when, title: l.sell_text ?? undefined },
+  ];
+  return (
+    <div class={`td-card ${l.doubt.length > 0 ? "doubt" : ""}`}>
+      <div class="td-card-head">
+        <span class="dx-plan-icon" aria-hidden="true">
+          <Icon size={14} />
+        </span>
+        <button type="button" class={`btn link td-card-name dx-1line ${inert ? "inert" : ""}`} disabled={inert} onClick={() => openLine(l)}>
+          {l.name}
+        </button>
+        <PurposeChip kind={l.kind} />
+        {l.doubt.length > 0 && <Chip text={L("da controllare", "to check")} color="var(--caution)" />}
+        <span class="grow" />
+        <WhyButton open={why} onToggle={() => setWhy(!why)} />
+      </div>
+      <div class="td-card-grid">
+        {answers.map((a) => (
+          <div key={a.label} class="td-q" title={a.title}>
+            <div class="caption td-q-label">{a.label}</div>
+            <div class="td-q-value">{a.value}</div>
+          </div>
+        ))}
+      </div>
+      <div class="caption td-card-foot">
+        <span title={l.reliability_text}>
+          {L("Affidabilità: ", "Reliability: ")}
+          <span class="dx-semibold" style={{ color: trust.color }}>
+            {trust.text}
+          </span>
+          {` — ${l.reliability_text}`}
+        </span>
+        {p.updated !== null && <span>{L(` · dati aggiornati ${Fmt.age(p.updated)}`, ` · data updated ${Fmt.age(p.updated)}`)}</span>}
+      </div>
+      {l.doubt_text && (
+        <div class="caption td-card-doubt">
+          <TriangleExclamationPoint size={13} />
+          <span>{L(`Da controllare in gioco: ${l.doubt_text}.`, `To check in game: ${l.doubt_text}.`)}</span>
+        </div>
+      )}
+      {why && <WhyPanel l={l} />}
     </div>
   );
 }
@@ -169,6 +563,10 @@ function planHelp(t: TodayPlanInfo | null): string[] {
     L(
       "Sotto ogni riga, per ogni tipo allo stesso modo: il capitale che impegna, i minuti (misurati sulle tue sessioni; prima, una stima con ~; o perché non ci sono: il viaggio, il mercante), in quanti giorni rientra l'oro (le stesse regole delle tue scorte), quante volte su 10 perde e su che cosa si basa; e, se l'hai già fatta, com'è andata l'ultima volta. Quando stringe il tempo misurato, ciò che non ha minuti resta fuori.",
       "Under each line, the same way for every kind: the gold it ties up, the minutes (measured on your sessions; before that, an estimate marked ~; or why there are none: the trip, the merchant), in how many days the gold is back (the same rule as your stock), how many times in 10 it loses and what it rests on; and, if you did it before, how it went last time. When measured time is short, what has no minutes is left out.",
+    ),
+    L(
+      "Sulla seconda riga: l'affidabilità, la fascia, la resa sull'oro impegnato, le vendite al giorno e le unità in vendita in questa casa, quante volte su 10 un'asta di 24 ore le vende tutte; «sconosciuto» quando i dati non lo dicono (il perché passandoci sopra). «Perché?» apre la spiegazione.",
+      "On the second row: the reliability, the range, the return on the gold tied up, the sales a day and the units on sale at this house, how many times in 10 a 24-hour listing sells them all; «unknown» when the data do not say it (why on hover). «Why?» opens the explanation.",
     ),
   ];
   if (!t) return out;
@@ -404,6 +802,42 @@ function lineFigures(l: PlanLineInfo): { label: string; value: string; title?: s
 }
 
 /**
+ * The figures an experienced player asks for (advanced), when the engine
+ * has them: how far to trust it, the range, the return on the gold tied
+ * up, the sales a day and the units on sale here, the chance a day's
+ * listing sells it out. Unknown is said so, why on hover; never a figure
+ * made up.
+ */
+function advancedFigures(l: PlanLineInfo): { label: string; value: string; title?: string; color?: string }[] {
+  const unknown = L("sconosciuto", "unknown");
+  const band = Fmt.hasBand(l.outcome);
+  const trust = trustWord(l.reliability);
+  const roi =
+    l.roi === null
+      ? L("n.d.", "n/a")
+      : band
+        ? Fmt.ratio(l.roi)
+        : // A first estimate: to the nearest ten, said to be one.
+          `~${Fmt.int(Math.round(l.roi * 10) * 10)}%`;
+  return [
+    { label: L("Affidabilità", "Reliability"), value: trust.text, title: l.reliability_text, color: trust.color },
+    {
+      label: L("Fascia", "Range"),
+      value: band ? `${Fmt.rangeCoins(l.outcome.p10!, true)} – ${Fmt.rangeCoins(l.outcome.p90!, true)}` : L("senza fascia", "no range"),
+      title: band ? L("Otto casi su dieci cadono qui (P10–P90).", "Eight cases in ten fall here (P10–P90).") : l.evidence_text,
+    },
+    { label: L("Resa", "ROI"), value: roi, title: l.roi_why ?? L("Profitto stimato sull'oro impegnato.", "Estimated profit over the gold tied up.") },
+    { label: L("Vendite/g", "Sales/day"), value: l.sold_per_day !== null ? Fmt.sales(l.sold_per_day) : unknown, title: l.sold_per_day_why ?? L("Unità vendute al giorno in questa casa.", "Units sold a day at this house.") },
+    { label: L("In vendita", "On sale"), value: l.on_sale !== null ? Fmt.int(l.on_sale) : unknown, title: l.on_sale_why ?? L("Unità in vendita adesso in questa casa.", "Units on sale now at this house.") },
+    {
+      label: L("Vende in 24 h", "Sells in 24 h"),
+      value: l.sell_24h !== null ? L(`${Math.round(l.sell_24h * 10)} su 10`, `${Math.round(l.sell_24h * 10)} in 10`) : unknown,
+      title: l.sell_24h_why ?? L("Quante volte su 10 un'asta di 24 ore le vende tutte.", "How many times in 10 a 24-hour listing sells them all."),
+    },
+  ];
+}
+
+/**
  * A line of the plan: on one row its symbol and `12× name`, what it is for,
  * the tags of why it has that quantity (a sale's length and speed, the
  * limit that cut it), the median and its band as a bar; under it the
@@ -414,6 +848,7 @@ function lineFigures(l: PlanLineInfo): { label: string; value: string; title?: s
 function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
   const l = p.l;
   const tip = useTip<HTMLButtonElement>();
+  const [why, setWhy] = useState(false);
   const Icon = kindIcon(l.kind);
   const name = `${Fmt.int(l.quantity)}× ${l.name}`;
   const speed = Fmt.speedChip(l.speed);
@@ -447,7 +882,23 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
           </span>
         ))}
       </div>
+      <div class="dx-plan-figures caption td-adv-figures">
+        {advancedFigures(l).map((f) => (
+          <span key={f.label} class="dx-plan-figure" title={f.title}>
+            <span class="dx-plan-figure-label">{f.label}</span>{" "}
+            <span class="selectable" style={f.color ? { color: f.color } : undefined}>
+              {f.value}
+            </span>
+          </span>
+        ))}
+        <WhyButton open={why} onToggle={() => setWhy(!why)} />
+      </div>
       {l.last_time && <div class="caption dx-plan-last selectable">{l.last_time}</div>}
+      {why && (
+        <div class="td-why-wrap">
+          <WhyPanel l={l} />
+        </div>
+      )}
     </div>
   );
 }
@@ -571,7 +1022,7 @@ function ResetLine(p: { l: ResetStockLineInfo; scale: RangeScale | null }) {
         {l.duration_hours !== null && <Chip text={`${l.duration_hours} h`} color="var(--secondary)" />}
         {l.best_weekday !== null && <Chip text={l.best_weekday} />}
       </span>
-      <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} point={!Fmt.hasBand(l.outcome)} />
+      <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} point={!Fmt.hasBand(l.outcome) || store.simple()} />
       {tip.pop(<TipLines title={l.name} lines={Fmt.outcomeTip(l.outcome, l.outcome.mean)} note={[l.why, l.risk_text]} />)}
     </button>
   );
@@ -699,6 +1150,7 @@ function TimeChoice(p: { plan: TodayPlanInfo | null }) {
  */
 function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: boolean; quotes: number; reload: () => void }) {
   const { app } = useStore();
+  const [why, setWhy] = useState(false);
   if (!app) return null;
   const t = p.plan;
   const setup = !p.ready ? setupMove(app, p.quotes) : null;
@@ -767,7 +1219,9 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
               {L("Mai questo oggetto", "Never this item")}
             </button>
           )}
+          <WhyButton open={why} onToggle={() => setWhy(!why)} />
         </div>
+        {why && <WhyPanel l={top} />}
       </div>
     );
   }
@@ -975,7 +1429,7 @@ function Line(p: { id: number; item: string; name: string; text: string; profit:
       <span class="dx-plan-tags">
         <PurposeChip kind="deal" />
       </span>
-      <OutcomeFigure o={p.outcome} fallback={p.profit} loss scale={p.scale} tip={false} point={p.outcome === undefined} />
+      <OutcomeFigure o={p.outcome} fallback={p.profit} loss scale={p.scale} tip={false} point={p.outcome === undefined || store.simple()} />
       {tip.pop(<TipLines title={p.name} lines={Fmt.outcomeTip(p.outcome, p.profit)} note={p.text} />)}
     </button>
   );

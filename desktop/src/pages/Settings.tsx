@@ -222,6 +222,23 @@ function GeneralTab(p: { app: AppState; s: AppSettings; appearance: string }) {
             onChange={(appearance) => store.setNav({ appearance })}
           />
         </SettingRow>
+        <SettingRow
+          label={L("Livello di dettaglio", "Level of detail")}
+          help={L(
+            "Semplice: Oggi mostra schede in parole semplici (consiglio, costo, profitto stimato, tempo di vendita, affidabilità) e il resto sotto «Altro per oggi»; niente fasce nelle liste. Avanzato: ogni cifra (fascia, resa, vendite al giorno, unità in vendita, probabilità di vendere in 24 ore, prove). Si cambia anche in cima a Oggi.",
+            "Simple: Today shows cards in plain words (advice, cost, estimated profit, selling time, reliability) and the rest under «More for today»; no ranges in the lists. Advanced: every figure (range, return, sales a day, units on sale, chance of selling within 24 hours, evidence). Also switched at the top of Today.",
+          )}
+          helper={s.detail_mode === "advanced" ? L("Ogni cifra, per chi conosce il mercato.", "Every figure, for those who know the market.") : L("Schede chiare per iniziare.", "Plain cards to start with.")}
+        >
+          <Segmented
+            value={s.detail_mode === "advanced" ? "advanced" : "simple"}
+            options={[
+              { value: "simple", label: L("Semplice", "Simple") },
+              { value: "advanced", label: L("Avanzato", "Advanced") },
+            ]}
+            onChange={(detail_mode) => save({ detail_mode })}
+          />
+        </SettingRow>
       </SettingsGroup>
 
       <SettingsGroup title="App">

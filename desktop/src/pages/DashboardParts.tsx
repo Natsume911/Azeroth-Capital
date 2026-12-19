@@ -172,7 +172,8 @@ export function StockRow(p: { a: StockAdviceInfo; scale: RangeScale | null }) {
   let figure: ComponentChildren;
   let label: string | null = null;
   if (sale) {
-    figure = <OutcomeFigure o={a.outcome} fallback={a.sell_net ?? a.value} signed={false} scale={p.scale} tip={false} />;
+    // No range bar at the simple level of detail.
+    figure = <OutcomeFigure o={a.outcome} fallback={a.sell_net ?? a.value} signed={false} scale={p.scale} tip={false} point={store.simple()} />;
     label = L("Incassi (dopo il taglio della casa d'aste)", "Takings (after the auction house cut)");
   } else if (craft && a.craft) {
     figure = <OutcomeFigure o={null} fallback={a.craft.total_gain} point tip={false} />;
