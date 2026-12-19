@@ -212,7 +212,8 @@ end
 function R.Units(u)
 	if math.abs(u - math.floor(u + 0.5)) < 1e-9 then return tostring(math.floor(u + 0.5)) end
 	local s = string.format("%.1f", u)
-	return ns.Language() == "it" and (s:gsub("%.", ",")) or s
+	local _, decimal = ns.NumberSeparators()
+	return decimal ~= "." and (s:gsub("%.", decimal)) or s
 end
 
 -- What buying a unit costs today: the cheaper of a merchant's price and

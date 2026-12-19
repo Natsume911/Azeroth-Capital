@@ -329,41 +329,53 @@ function O.Tip(key)
 	local it = key == "lang" and LANG or item(key)
 	if not it then return nil end
 	local body = tr(it.help)
-	local cmd = key == "lang" and "lang it|en|auto" or it.cmd
+	local cmd = key == "lang" and ("lang " .. O.LanguageUsage()) or it.cmd
 	if cmd then body = body .. "\n|cff9d9d9d/ac " .. cmd .. "|r" end
 	return tr(it.label), body
 end
 
 -- ------------------------------------------------------------- language
--- Stored as /ac lang stores it: "it", "en", or nil to follow the app, else
--- the game.
+-- Stored as /ac lang stores it: "it", "en", a catalogue's code, or nil to
+-- follow the app, else the game.
 
 function O.Language()
 	local l = settings().lang
-	return (l == "it" or l == "en") and l or "auto"
+	return (type(l) == "string" and ns.LanguageShipped(l)) and l or "auto"
 end
 
 function O.LanguageText()
 	local l = O.Language()
-	if l == "it" then return "Italiano" end
-	if l == "en" then return "English" end
+	if l ~= "auto" then return ns.LanguageName(l) end
 	return ns.T("Automatica (italiano)", "Automatic (English)")
 end
 
--- `lang`: "it", "en" or "auto". Returns the language spoken now.
+-- `lang`: "it", "en", a catalogue's code or "auto". Returns the language
+-- spoken now.
 function O.SetLanguage(lang)
-	if ns.db then ns.db.settings.lang = (lang == "it" or lang == "en") and lang or nil end
+	if ns.db then ns.db.settings.lang = (lang ~= "auto" and ns.LanguageShipped(lang)) and lang or nil end
 	local now = ns.SetLanguage(settings().lang)
 	O.Refresh()
 	return now
 end
 
--- Automatic → Italiano → English → Automatic. Returns the new choice.
+-- Automatic → Italiano → English → each catalogue the addon can load →
+-- Automatic. Returns the new choice.
 function O.CycleLanguage()
-	local now = O.Language()
-	local nextOne = (now == "auto" and "it") or (now == "it" and "en") or "auto"
+	local codes = { "auto" }
+	for _, code in ipairs(ns.LanguageCodes()) do
+		if ns.LanguageLoadable(code) then codes[#codes + 1] = code end
+	end
+	local now, nextOne = O.Language(), "auto"
+	for i, code in ipairs(codes) do
+		if code == now then nextOne = codes[i + 1] or "auto" end
+	end
 	O.SetLanguage(nextOne)
 	return O.Language()
+end
+
+-- "it|en|auto", with the catalogues the addon ships between.
+function O.LanguageUsage()
+	return table.concat(ns.LanguageCodes(), "|") .. "|auto"
 end
 
 -- ------------------------------------------------- path, terminal size

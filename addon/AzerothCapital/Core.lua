@@ -37,35 +37,8 @@ ns.SCHEMA = 2
 
 local L = {}
 ns.L = L
-local isItalian = (GetLocale and GetLocale() == "itIT")
-function ns.T(it, en)
-	if isItalian then return it end
-	return en
-end
-
--- "it" or "en": what the addon speaks now.
-function ns.Language()
-	return isItalian and "it" or "en"
-end
-
--- A translated client can still report enUS: the app's language wins over
--- the client's, and /ac lang wins over both ("it", "en", nil = automatic).
-function ns.SetLanguage(lang)
-	if lang == "it" then
-		isItalian = true
-	elseif lang == "en" then
-		isItalian = false
-	else
-		local d = AzerothCapitalAppData
-		if type(d) == "table" and (d.lang == "it" or d.lang == "en") then
-			isItalian = d.lang == "it"
-		else
-			isItalian = (GetLocale and GetLocale() == "itIT") or false
-		end
-	end
-	return isItalian and "it" or "en"
-end
-ns.SetLanguage(nil)
+-- The language (ns.T, ns.Language, ns.SetLanguage) is Locale.lua's, loaded
+-- with the catalogues before this file.
 
 -- ------------------------------------------------------------- utilities
 
@@ -281,13 +254,15 @@ function ns.PanelsOn()
 end
 
 -- Copper as short plain text for sentences and labels: "3g 20s", "12s
--- 50c", "54c" (copper dropped from a gold up).
+-- 50c", "54c" (copper dropped from a gold up). The coins' letters are the
+-- language's (ns.Symbol).
 function ns.Coins(copper)
 	local c = math.floor(math.abs(tonumber(copper) or 0) + 0.5)
 	local g, s, cp = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
-	if g > 0 then return g .. "g" .. (s > 0 and (" " .. s .. "s") or "") end
-	if s > 0 then return s .. "s" .. (cp > 0 and (" " .. cp .. "c") or "") end
-	return cp .. "c"
+	local G, S, C = ns.Symbol("coin.gold"), ns.Symbol("coin.silver"), ns.Symbol("coin.copper")
+	if g > 0 then return g .. G .. (s > 0 and (" " .. s .. S) or "") end
+	if s > 0 then return s .. S .. (cp > 0 and (" " .. cp .. C) or "") end
+	return cp .. C
 end
 
 -- A gain or a loss: "+60s", "-12s 30c"; neither: "pari" / "even".
@@ -592,7 +567,7 @@ local function look()
 	now[15], now[16], now[17] = c and c.bags, c and c.bank, c and c.professions
 	now[18], now[19] = db and db.settings, db and db.schematics
 	now[20] = ns.Session and ns.Session.startMoney
-	now[21] = isItalian
+	now[21] = ns.Language()
 	now[22], now[23], now[24], now[25] = d and d.generated, d and d.basis, d and d.market, d and d.chars
 	local lists = d and ns.Lists() or nil
 	local n = 25
@@ -675,6 +650,7 @@ ns.On("ADDON_LOADED", function(_, name)
 	if name ~= ns.name then return end
 	ns.InitDB()
 	ns.SetLanguage(ns.db.settings.lang)
+	ns.KeepSpokenCatalogue()
 	if ns.OnLoad then ns.OnLoad() end
 end)
 

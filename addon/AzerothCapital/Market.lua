@@ -116,7 +116,7 @@ function ns.Count(v)
 	else
 		n = math.floor(v / 50 + 0.5) * 50
 	end
-	local sep = ns.Language() == "it" and "." or ","
+	local sep = ns.NumberSeparators()
 	local text = tostring(n):reverse():gsub("(%d%d%d)", "%1" .. sep):reverse()
 	if text:sub(1, 1) == sep then text = text:sub(2) end
 	return text, n
@@ -298,9 +298,10 @@ local function money(copper)
 	local s = math.floor(copper / 100) % 100
 	local c = copper % 100
 	-- No leading zero units: "90s 87c", not "0g 90s 87c".
-	if g > 0 then return string.format("%dg %02ds %02dc", g, s, c) end
-	if s > 0 then return string.format("%ds %02dc", s, c) end
-	return string.format("%dc", c)
+	local G, S, C = ns.Symbol("coin.gold"), ns.Symbol("coin.silver"), ns.Symbol("coin.copper")
+	if g > 0 then return string.format("%d%s %02d%s %02d%s", g, G, s, S, c, C) end
+	if s > 0 then return string.format("%d%s %02d%s", s, S, c, C) end
+	return string.format("%d%s", c, C)
 end
 ns.Money = money
 

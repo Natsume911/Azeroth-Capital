@@ -72,7 +72,7 @@ local function help(all)
 		"opens or closes Today, with the next step at the top (also: a click on the minimap button); with the panels on, the Next step card"))
 	print("  /ac windows — " .. T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
 	print("  /ac close — " .. T("chiude tutte le finestre dell'addon, di nuovo le riapre (anche un tasto: Opzioni del gioco › Tasti rapidi › AddOn)", "closes every window of the addon, again reopens them (a key too: the game's Options › Keybindings › AddOns)"))
-	print("  /ac lang <it|en|auto> — " .. T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)") .. OPT)
+	print("  /ac lang <" .. ns.Options.LanguageUsage() .. "> — " .. T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)") .. OPT)
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. T("il tipo di reame, se non riconosciuto", "the realm type, if not detected"))
 	print("  /ac status — " .. T("cosa è stato registrato", "what has been recorded"))
 	print("  /ac selftest — " .. T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "checks the addon and shows the errors recorded, in a window to copy"))
@@ -315,12 +315,23 @@ local function handler(msg)
 		ns.ShowDiscord()
 	elseif cmd == "lang" then
 		-- The same choice as the options' Language row, stored the same way.
-		local want = (rest or ""):lower()
-		if want ~= "it" and want ~= "en" and want ~= "auto" then
-			ns.Print("/ac lang it|en|auto")
+		local want = (rest or ""):lower():gsub("^zh%-(%a%a)$", function(r) return "zh-" .. r:upper() end)
+		if want ~= "auto" and not ns.LanguageShipped(want) then
+			ns.Print("/ac lang " .. ns.Options.LanguageUsage())
+			return
+		end
+		-- A catalogue's table is kept only for the client's language or the
+		-- app's (Locale.lua): another is not chosen, it could not be spoken.
+		if want ~= "auto" and not ns.LanguageLoadable(want) then
+			ns.Print(string.format(ns.T("%s si carica con il client del gioco in questa lingua, o quando l'app la sceglie.", "%s loads with a game client in this language, or when the app chooses it."), ns.LanguageName(want)))
 			return
 		end
 		ns.Options.SetLanguage(want)
+		if want ~= "auto" and ns.Language() ~= want and not ns.pseudo then
+			-- Chosen, its table dropped after login: back at the next load.
+			ns.Print(string.format(ns.T("%s: dopo /reload.", "%s: after /reload."), ns.LanguageName(want)))
+			return
+		end
 		ns.Print(ns.Options.Said("lang") .. ". " .. ns.T("I pannelli già aperti cambiano al prossimo caricamento.", "Panels already open change at the next load."))
 	elseif cmd == "sound" then
 		switch("sound")
@@ -370,6 +381,12 @@ local function handler(msg)
 		-- The terminal on its Services tab: the requests now, the week, your
 		-- services (/ac ench keeps the panel).
 		ns.Terminal.ShowTab("services")
+	elseif cmd == "debug" and (rest or ""):lower() == "pseudo" then
+		-- The pseudo-locale for this session (docs/TRANSLATING.md): every
+		-- text that goes through a catalogue shows accented and longer.
+		ns.pseudo = not ns.pseudo
+		ns.SetPseudo(ns.pseudo)
+		ns.Print("pseudo-locale " .. tostring(ns.pseudo))
 	elseif cmd == "debug" then
 		ns.debug = not ns.debug
 		ns.Print("debug " .. tostring(ns.debug))
@@ -493,7 +510,15 @@ ns.COMMAND_GROUPS = {
 		{ cmd = "tooltip", option = "tooltip", label = { "Consigli nei tooltip", "Tooltip advice" } },
 		{ cmd = "minimap", option = "minimap", label = { "Pulsante minimappa", "Minimap button" } },
 		{ cmd = "lang", label = { "Lingua", "Language" },
-			picks = { { "it", { "Italiano", "Italiano" } }, { "en", { "English", "English" } }, { "auto", { "automatica", "automatic" } } },
+			-- Italiano, English, each catalogue the addon can load, automatic.
+			picks = (function()
+				local out = {}
+				for _, code in ipairs(ns.LanguageCodes()) do
+					if ns.LanguageLoadable(code) then out[#out + 1] = { code, { ns.LanguageName(code), ns.LanguageName(code) } } end
+				end
+				out[#out + 1] = { "auto", { "automatica", "automatic" } }
+				return out
+			end)(),
 			state = function() return ns.Options and ns.Options.Language() or "auto" end,
 			tip = { "La lingua dell'addon. Automatica: quella dell'app se c'è, se no quella del gioco. I pannelli già aperti cambiano al prossimo caricamento.",
 				"The addon's language. Automatic: the app's if there is one, else the game's. Panels already open change at the next load." } },
