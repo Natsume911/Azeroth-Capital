@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.14.2
 
 ### Added
 - **Deutsch, Français and Español, in beta.** The Mac and Windows apps, and every sentence the engine writes for them (Today's plan, the advice and its *Why?*, the reset, your goal, the path to 300), now speak German, French and Spanish, in the game's own words: *Auktionshaus*, *Hôtel des ventes*, *Casa de subastas*; the professions, factions, item qualities and reputations as each client names them; money with the client's letters (*1g 23s 45k*, *1po 23pa 45pc*, *1o 23p 45c*); numbers and dates as the language writes them (*16. Dezember*, *16 décembre*, *16 de diciembre*). Pick one in Settings › General › *Language* or on the welcome screen; *Automatic* takes the system's language when the app speaks it, and English otherwise. The pickers say *(beta)* beside the three until native speakers have read them: to correct a text, open an issue or send feedback from the app, as [docs/TRANSLATING.md](docs/TRANSLATING.md#review) explains.

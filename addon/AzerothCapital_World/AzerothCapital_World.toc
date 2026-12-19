@@ -3,7 +3,7 @@
 ## Notes: Where things are in WoW Forever for Azeroth Capital: merchants and their goods, trainers, what creatures, nodes and fishing spots drop. Loaded only when Azeroth Capital needs it. World data: Efficient Games (CC BY 4.0), selected and merged across game builds.
 ## Notes-itIT: Dove si trovano le cose in WoW Forever per Azeroth Capital: mercanti e merce, istruttori, cosa lasciano creature, nodi e zone di pesca. Si carica solo quando serve ad Azeroth Capital. Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco.
 ## Author: Natsume911
-## Version: 0.14.1
+## Version: 0.14.2
 ## LoadOnDemand: 1
 ## Dependencies: AzerothCapital
 ## IconTexture: Interface\AddOns\AzerothCapital\Media\Logo
