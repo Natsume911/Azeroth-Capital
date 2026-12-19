@@ -27,7 +27,7 @@ If macOS asks for access to the **Keychain**, choose **Always Allow**. With this
 
 1. On the welcome screen, choose language, region, ruleset and faction (your auction house), then accept the note on data sources.
 2. Press **Refresh** (⌘R). Prices come from Umbral Market, no keys needed.
-3. The app opens on **Today**: what to buy, craft and sell, today's bargains and your stock. **Market** has every item (select one: its detail opens on the right).
+3. The app opens on **Today**: what to buy, craft and sell, today's bargains and your stock. It starts **Simple**: the next move, then *What to do today* as plain cards (the advice, its cost, the estimated profit, the selling time, how reliable it is), each with a *Why?*; the rest is under *More for today*. **Advanced**, at the top of Today or in Settings › General, shows every figure. **Market** has every item (select one: its detail opens on the right).
 
 ## 4. Addon
 
