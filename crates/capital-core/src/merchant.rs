@@ -306,6 +306,20 @@ pub fn plain_gear(info: &ItemInfo) -> bool {
     gear && matches!(info.quality, Some(Quality::Poor | Quality::Common))
 }
 
+/// The units a resale may add behind those already on sale at or under its
+/// price (`ahead`): what sells within the crafts' wait
+/// ([`crate::planner::SUPPLY_WAIT_DAYS`], three days) at `sold_per_day`,
+/// less what stands ahead. Anyone can buy the good from the merchant and
+/// post it too: a book that already holds more than three days of sales at
+/// the price is no room for more (the shared cases are
+/// `fixtures/parity.lua`'s `resale_wait`).
+pub fn within_wait(sold_per_day: f64, ahead: u64) -> u64 {
+    if !(sold_per_day.is_finite() && sold_per_day > 0.0) {
+        return 0;
+    }
+    ((crate::planner::SUPPLY_WAIT_DAYS * sold_per_day).floor() as u64).saturating_sub(ahead)
+}
+
 /// A merchant line is one trip: what it buys fits in one bag, 16 slots.
 pub const TRIP_SLOTS: u64 = 16;
 
@@ -330,8 +344,9 @@ pub fn trip_units(max_stack: Option<u32>) -> u64 {
 /// the units are the player's share of a day's sales as the bargains count it
 /// ([`share_cap`] at `params.max_share`), never more than one trip
 /// carries ([`trip_units`]), the merchant's limited supply or the budget
-/// buys. An item whose sales a day are unknown is not listed. Best total
-/// profit first.
+/// buys, nor than sells within three days behind the units already on
+/// sale at its price ([`within_wait`]). An item whose sales a day are
+/// unknown is not listed. Best total profit first.
 pub fn merchant_resales(
     book: &PriceBook,
     references: &HashMap<ItemId, Reference>,
@@ -377,9 +392,11 @@ pub fn merchant_resales(
             continue;
         }
         // Whole purchases: as many as the share of the sales takes, one
-        // trip carries, the merchant has and the budget pays.
+        // trip carries, sells within three days behind the units already on
+        // sale at the price, the merchant has and the budget pays.
         let stack = u64::from(o.stack.max(1));
-        let mut purchases = cap / stack;
+        let ahead = book.supply_ahead(item, sell_unit).map_or(0, |(n, _)| n);
+        let mut purchases = cap.min(within_wait(sold, ahead)) / stack;
         if let Some(left) = o.available {
             purchases = purchases.min(u64::from(left));
         }
@@ -656,6 +673,22 @@ mod tests {
         green.quality = Some(crate::item::Quality::Uncommon);
         assert!(!plain_gear(&green), "a green piece is not plain");
         assert_eq!((resale_ceiling(900, 20), resale_ceiling(150, 20), resale_ceiling(50, 0)), (200, 150, 10));
+    }
+
+    #[test]
+    fn a_resale_waits_its_turn_behind_the_units_already_on_sale() {
+        use crate::crafting::fixtures::quote;
+        // 10 sold a day: three days is 30 units. With 40 listed at the
+        // price, no room; with 20, room for 10.
+        let book = |listed: u64| {
+            let snap = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 0, quotes: vec![quote(70, 900, 900, listed, Some(10.0))] };
+            PriceBook::new(&snap, &[ItemInfo::named(70, "Spice (demo)")], FeeSchedule::FACTION)
+        };
+        let offers = [offer(7, None, 70, 100, 1, None, 100)];
+        let units = |b: &PriceBook| merchant_resales(b, &HashMap::new(), &offers, &params(), None, |_| true, 0).first().map(|r| r.quantity);
+        assert_eq!(units(&book(40)), None, "more than three days of sales already on sale");
+        assert_eq!(units(&book(20)), Some(2), "a quarter of 10 a day binds first: 2");
+        assert_eq!((within_wait(10.0, 20), within_wait(10.0, 40), within_wait(0.0, 0), within_wait(2.5, 1)), (10, 0, 0, 6));
     }
 
     #[test]

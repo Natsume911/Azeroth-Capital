@@ -247,6 +247,16 @@ Parity = {
 		craft = 0.5, craftEach = 0.05, disenchantEach = 0.05, far = 6, house = 8,
 		unknown_sale = 0.5, horizon = 2,
 	},
+	-- The units a merchant resale may add behind those already on sale at
+	-- or under its price (merchant.rs `within_wait`, Resale.lua
+	-- `R.WithinWait`): three days of sales less what stands ahead.
+	resale_wait = {
+		{ sold = 10, ahead = 20, expect = 10 },
+		{ sold = 10, ahead = 40, expect = 0 },
+		{ sold = 0, ahead = 0, expect = 0 },
+		{ sold = 2.5, ahead = 1, expect = 6 },
+		{ sold = 1000, ahead = 0, expect = 3000 },
+	},
 	-- One trip to a merchant (merchant.rs `trip_units`, Resale.lua
 	-- `R.TripUnits`): a resale line never asks for more than one bag of 16
 	-- slots carries at the item's stack size (`stack`; 20 when unknown).

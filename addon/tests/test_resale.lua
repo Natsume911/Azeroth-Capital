@@ -84,7 +84,7 @@ local function sales(list)
 end
 local ITEMS = {
 	[RECIPE] = { 9000, 4, 4, 9000, { 9000, 4 } },
-	[THREAD] = { 100, 200, 10, 100, { 100, 200 } },
+	[THREAD] = { 100, 60, 10, 100, { 100, 60 } },
 	[FLUX] = { 4000, 30, 6, 4000, { 4000, 30 } },
 	[SPICE] = { 900, 40, 4, 900, { 900, 40 } },
 	[FAR] = { 300, 100, 5, 300, { 300, 100 } },
@@ -94,7 +94,7 @@ local ITEMS = {
 	[SMALL_GLOWING] = { 21052, 50, 10, 21052, { 21052, 50 } },
 }
 scan(ITEMS)
-sales({ [RECIPE] = { 9000, 4, 8 }, [THREAD] = { 100, 200, 40 }, [FLUX] = { 4000, 30, 10 }, [FAR] = { 300, 100, 20 }, [HELM] = { 5000, 4, 1 },
+sales({ [RECIPE] = { 9000, 4, 8 }, [THREAD] = { 100, 60, 40 }, [FLUX] = { 4000, 30, 10 }, [FAR] = { 300, 100, 20 }, [HELM] = { 5000, 4, 1 },
 	[SOUL] = { 2105, 900, 120 }, [LESSER_MYSTIC] = { 11052, 300, 30 }, [SMALL_GLOWING] = { 21052, 50, 4 } })
 
 -- ------------------------------------------------------ the merchant
@@ -633,6 +633,22 @@ do
 	AzerothCapitalDB.history = saved
 	o = R.Value(THREAD, 100, 5)
 	check(o and o.n == 10, "a quarter of 40 a day: the bag does not bind: " .. tostring(o and o.n))
+end
+
+-- A book that already holds more than three days of sales at the price:
+-- no room for more of a good anyone can buy from the merchant.
+do
+	local items = {}
+	for id, v in pairs(ITEMS) do items[id] = v end
+	items[THREAD] = { 100, 200, 10, 100, { 100, 200 } }
+	scan(items)
+	check(R.Value(THREAD, 100, 5) == nil, "200 on sale at 40 a day: five days ahead, none offered")
+	items[THREAD] = { 100, 100, 10, 100, { 100, 100 } }
+	scan(items)
+	local o = R.Value(THREAD, 100, 5)
+	check(o and o.n == 10, "100 ahead: room for 20, a quarter of 40 a day binds: " .. tostring(o and o.n))
+	check(R.WithinWait(40, 100) == 20 and R.WithinWait(40, 130) == 0, "three days of sales less what stands ahead")
+	scan(ITEMS)
 end
 
 -- Thin sales, plain gear and dear listings: a loaf an innkeeper sells at

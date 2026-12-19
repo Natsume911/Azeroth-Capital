@@ -73,6 +73,33 @@ function R.Ceiling(sell, buy)
 	return math.min(tonumber(sell) or 0, buy * R.MARKUP)
 end
 
+-- The units a resale may add behind those already on sale at or under its
+-- price: three days of sales less what stands ahead (the engine's
+-- `within_wait`, the crafts' own wait).
+R.WAIT_DAYS = 3
+
+function R.WithinWait(sold, ahead)
+	sold, ahead = tonumber(sold), tonumber(ahead) or 0
+	if not sold or sold <= 0 then return 0 end
+	return math.max(0, math.floor(R.WAIT_DAYS * sold) - math.max(0, ahead))
+end
+
+-- The units on sale at or under `price` (and within 5 % over it: the next
+-- undercut puts them under), from the house's last scan; all its units
+-- when the scan keeps no price levels for it.
+local function aheadOf(itemID, price)
+	local scan = ns.Scan and ns.Scan.Current and ns.Scan.Current()
+	local p = scan and scan.items and scan.items[itemID]
+	if type(p) ~= "table" then return 0 end
+	local flat, band = p[5], price * 1.05
+	if type(flat) ~= "table" or #flat < 2 then return tonumber(p[2]) or 0 end
+	local n = 0
+	for k = 1, #flat - 1, 2 do
+		if flat[k] <= band then n = n + (tonumber(flat[k + 1]) or 0) end
+	end
+	return n
+end
+
 -- White or grey armor and weapons: what every merchant of its kind sells,
 -- never resold (the engine's `plain_gear`).
 function R.PlainGear(itemID)
@@ -113,10 +140,11 @@ end
 -- unlimited), by the one valuation at this house: { i, buy, sell, net,
 -- profit, sold, n, lim }, sold at the bargains' price never above R.MARKUP
 -- times the merchant's (R.Ceiling). n: the player's share of a day's
--- sales, as a bargain's, no more than one trip carries (R.TripUnits) nor
--- the merchant has. nil when the price, or the sales a day, are unknown,
--- under the bargains' least sold a day, or for white or grey gear
--- (R.PlainGear).
+-- sales, as a bargain's, no more than one trip carries (R.TripUnits),
+-- sells within three days behind the units on sale at its price
+-- (R.WithinWait) nor the merchant has. nil when the price, or the sales a
+-- day, are unknown, under the bargains' least sold a day, for white or
+-- grey gear (R.PlainGear), or when none would sell in time.
 function R.Value(itemID, price, stack, available)
 	local G = ns.Guard
 	price, available = tonumber(price), tonumber(available)
@@ -137,7 +165,8 @@ function R.Value(itemID, price, stack, available)
 	local lost = G.ExpectedDepositLoss(G.VendorPrice(itemID), 1, G.SellThrough(sold, onSale), cut > 0.05)
 	local buy, net, profit = R.Figures(price, stack, ask, bps, lost)
 	local n = math.max(1, math.floor(sold * share()))
-	n = math.min(n, R.TripUnits(maxStack(itemID)))
+	n = math.min(n, R.TripUnits(maxStack(itemID)), R.WithinWait(sold, aheadOf(itemID, ask)))
+	if n <= 0 then return nil end
 	if available then n = math.min(n, available) end
 	return { i = itemID, buy = buy, sell = ask, net = net, profit = profit, sold = sold, n = n, lim = available }
 end

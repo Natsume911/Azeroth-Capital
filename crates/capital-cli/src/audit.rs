@@ -80,8 +80,32 @@ pub fn signs(book: &PriceBook, kind: &str, item: ItemId, quantity: u64, cost: Co
 /// for an app with a week of history (each item's reference is its usual
 /// price, as `references` gives the app).
 pub fn audit(settings: &Settings, m: &Market, world: &WorldCatalogue, now: i64) -> Vec<Finding> {
-    let offers = catalogue_offers(world, now);
-    let vendors_of = |side: &str| crate::guides::merchant_prices(world, &HashMap::new(), side);
+    audit_offers(settings, m, &catalogue_offers(world, now), now)
+}
+
+/// What merchants sell for gold, from `offers`: per item, the cheapest
+/// unit price of an unlimited offer of `side` (`alliance`, `horde`; a
+/// merchant of the other side left out; `""`: either), as
+/// [`crate::guides::merchant_prices`] gives it from the world catalogue.
+pub fn offer_prices(offers: &[MerchantOffer], side: &str) -> HashMap<ItemId, capital_engine::leveling::RecipeMerchant> {
+    let mut out: HashMap<ItemId, capital_engine::leveling::RecipeMerchant> = HashMap::new();
+    for o in offers.iter().filter(|o| o.available.is_none()) {
+        if !side.is_empty() && o.faction.as_deref().is_some_and(|f| !f.is_empty() && !f.eq_ignore_ascii_case(side)) {
+            continue;
+        }
+        let Some(price) = o.price.filter(|p| *p > 0) else { continue };
+        let unit = (price + i64::from(o.stack.max(1)) - 1) / i64::from(o.stack.max(1));
+        if out.get(&o.item_id).is_some_and(|e| e.price <= unit) {
+            continue;
+        }
+        out.insert(o.item_id, capital_engine::leveling::RecipeMerchant { price: unit, name: o.merchant.clone(), zone: None });
+    }
+    out
+}
+
+/// [`audit`] on a list of merchant offers rather than the world catalogue
+/// (the frozen houses of the advice check, `fixtures/advice`).
+pub fn audit_offers(settings: &Settings, m: &Market, offers: &[MerchantOffer], now: i64) -> Vec<Finding> {
     let mut out = Vec::new();
     for key in m.current.houses.keys() {
         let Some(market) = crate::guides::market_key(key) else { continue };
@@ -89,7 +113,7 @@ pub fn audit(settings: &Settings, m: &Market, world: &WorldCatalogue, now: i64) 
             capital_core::market::House::Neutral => None,
             h => Some(h.as_str()),
         };
-        let vendors = vendors_of(side.unwrap_or(""));
+        let vendors = offer_prices(offers, side.unwrap_or(""));
         let Some(book) = price_book(settings, m, key, &vendors, now) else { continue };
         let params = FlipParams { budget: BUDGET, min_discount: settings.flip_min_discount, min_sold_per_day: settings.flip_min_sold_per_day, ..Default::default() };
         let refs: HashMap<ItemId, Reference> = book.quotes().filter_map(|q| Some((q.item_id, Reference { price: book.usual(q.item_id)?, kind: ReferenceKind::HistoryMedian }))).collect();
@@ -102,7 +126,7 @@ pub fn audit(settings: &Settings, m: &Market, world: &WorldCatalogue, now: i64) 
         for f in vendor_flips(&book, |id| book.item(id).and_then(|i| i.vendor_sell), 100) {
             push("to merchant", f.item_id, f.quantity, f.cost, f.profit);
         }
-        for r in merchant_resales(&book, &refs, &offers, &params, side, |_| true, 0) {
+        for r in merchant_resales(&book, &refs, offers, &params, side, |_| true, 0) {
             push("resale", r.item_id, r.quantity, r.cost, r.profit);
         }
         for d in disenchant_deals(&book, &params, now, i64::MAX) {

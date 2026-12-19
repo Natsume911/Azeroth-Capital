@@ -144,6 +144,11 @@ for i, c in ipairs(Parity.resale_trip or {}) do
 	check(got == c.expect, string.format("resale trip %d: %s, not %s", i, tostring(got), tostring(c.expect)))
 end
 check(#(Parity.resale_trip or {}) >= 5, "resale trip cases")
+for i, c in ipairs(Parity.resale_wait or {}) do
+	local got = Rs.WithinWait(c.sold, c.ahead)
+	check(got == c.expect, string.format("resale wait %d: %s, not %s", i, tostring(got), tostring(c.expect)))
+end
+check(#(Parity.resale_wait or {}) >= 5, "resale wait cases")
 for i, c in ipairs(Parity.resale_markup or {}) do
 	local got = Rs.Ceiling(c.sell, c.buy_unit)
 	check(got == c.expect, string.format("resale markup %d: %s, not %s", i, tostring(got), tostring(c.expect)))

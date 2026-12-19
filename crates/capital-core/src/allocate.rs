@@ -442,9 +442,20 @@ pub fn item_cap(a: &Action, wealth: Copper, risk: Risk) -> Option<Copper> {
         return None;
     }
     let r: Vec<f64> = first.value.0.iter().map(|v| v / first.gold as f64).collect();
-    let f = kelly(&r);
+    // A first estimate (one value, no range) says nothing of how it can go
+    // wrong: on its one positive return Kelly would stake all the gold, the
+    // loosest cap of all. It gets a fixed stake instead, under any measured
+    // line's that loses now and then.
+    let flat = r.windows(2).all(|w| (w[0] - w[1]).abs() < 1e-12);
+    let f = if flat { FIRST_ESTIMATE_STAKE.min(kelly(&r)) } else { kelly(&r) };
     Some((risk.kelly_share() * f * wealth as f64).floor() as Copper)
 }
+
+/// The Kelly stake given to an action whose return is a first estimate (no
+/// range): a fifth of the gold, half of which the plan uses (a tenth of the
+/// player's gold on one item; a twentieth when prudent). A convention: what
+/// is not measured gets no premium over what is.
+pub const FIRST_ESTIMATE_STAKE: f64 = 0.2;
 
 /// The Kelly stake of returns `r` (a share of the gold, 0 to 1).
 pub fn kelly(r: &[f64]) -> f64 {
@@ -537,6 +548,12 @@ mod tests {
         let a = allocate(&[sword, potion], &Limits { cash: 10_000_000, minutes: None, wealth: 1_000_000_000 }, Risk::Bold, None);
         assert!(a.lines.iter().any(|l| l.action == 0), "{:?}", a.left_out);
         assert!((kelly(&[1.0, -0.5]) - 0.5).abs() < 1e-6);
+        // A first estimate (no range): a tenth of the gold, never the
+        // whole of it Kelly would stake on one sure-looking return.
+        let mut guess = action("guess", 1, 6_000_000, 0.0, 0.0, 0.0);
+        guess.steps[0].value = Sample::constant(400, 3_000_000.0);
+        assert_eq!(item_cap(&guess, 10_000_000, Risk::Bold), Some(1_000_000));
+        assert_eq!(item_cap(&guess, 10_000_000, Risk::Prudent), Some(500_000));
         assert_eq!(kelly(&[-0.1, -0.2]), 0.0);
     }
 

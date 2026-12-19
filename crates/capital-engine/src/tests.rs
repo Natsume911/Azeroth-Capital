@@ -1845,6 +1845,12 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &trips {
         assert_eq!(Some(capital_core::merchant::trip_units(int(c, "stack").map(|s| s as u32)) as i64), int(c, "expect"), "{c:?}");
     }
+    // The units a resale may add behind those on sale at its price.
+    let waits = cases("resale_wait");
+    assert!(waits.len() >= 5);
+    for c in &waits {
+        assert_eq!(Some(capital_core::merchant::within_wait(num(c, "sold").unwrap(), int(c, "ahead").unwrap() as u64) as i64), int(c, "expect"), "{c:?}");
+    }
     // The most a merchant good is counted on to fetch.
     let markups = cases("resale_markup");
     assert!(markups.len() >= 5);
