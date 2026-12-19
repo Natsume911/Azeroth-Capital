@@ -9,7 +9,8 @@
 --     (debugprofilestop): the files and the app's data at load, the login,
 --     the scan's processing, the record of prices after it, the reset
 --     detection, the facts pass, the item tooltip (count, mean, worst),
---     the auction house's opening, and the work put off at login;
+--     the auction house's opening, Today and the next-step bar drawn,
+--     and the work put off at login;
 --   * the processor time the game counts for it (GetAddOnCPUUsage), only
 --     while the scriptProfile setting is on: it costs frames per second,
 --     so the report says how to turn it on and off and the addon never
@@ -63,6 +64,7 @@ P.KEYS = {
 	{ "usual", "Prezzi abituali e affari calcolati in anticipo", "Usual prices and bargains worked out ahead", "job" },
 	{ "reset", "Rilevamento del reset del mercato", "Market reset detection", "job" },
 	{ "tooltip", "Tooltip degli oggetti", "Item tooltip", "call" },
+	{ "today", "Oggi e la barra del prossimo passo, disegnati", "Today and the next-step bar, drawn", "call" },
 }
 
 local stats = {}

@@ -183,11 +183,13 @@ do
 	T.Show()
 	T.Select("today")
 	local today = T.panes.today
-	-- Today starts with the Next step guide's step and its button: the best
-	-- recipe the bags allow, and the secure button that opens Alchemy.
-	check(has(today.guideTitle:GetText(), "Crea 3 Minor Healing Potion") and today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown(),
-		"Today starts with the guide's step and its button: " .. tostring(today.guideTitle:GetText()))
-	check(has(today.guideLines[1]:GetText(), "Metti all'asta"), "and what comes after: " .. tostring(today.guideLines[1]:GetText()))
+	-- Without the app Today starts with the one action: the best of the
+	-- list, the recipe that pays (as many as a day's sales take: unknown,
+	-- one), and the secure button that opens Alchemy on it.
+	check(has(today.guideTitle:GetText(), "Crea 1 Minor Healing Potion") and today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown()
+		and today.guideOpen.spell == 2330, "Today starts with the one action and its button: " .. tostring(today.guideTitle:GetText()))
+	check(has(today.heroFigures:GetText(), "Circa ") and has(today.heroFigures:GetText(), "/ora"), "what it brings, how long, how sure, the gold an hour: " .. tostring(today.heroFigures:GetText()))
+	check(has(today.guideLines[1]:GetText(), "ai prezzi della tua scansione"), "and where and why: " .. tostring(today.guideLines[1]:GetText()))
 	-- Then, ranked by gold an hour, the opportunities: the recipe that pays
 	-- at the scan's prices among them (what to sell is the Sell tab's).
 	local recipe

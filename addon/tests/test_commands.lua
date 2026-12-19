@@ -187,7 +187,9 @@ do
 	check(T.scale == 1 and T.size.w == 819, "back on the big screen")
 end
 
--- ---------------------------------------------------- the tabs, all seven
+-- ------------------------------------------------------ the tabs, all six
+-- Six tabs at most (Today, Market, Professions, Trade, Services,
+-- Commands); eight views, two of the tabs holding two each.
 do
 	local f = T.frame
 	local shown = T.SHOWN
@@ -195,19 +197,22 @@ do
 	for _, width in ipairs({ 1365, 900, T.MIN_W }) do
 		T.Resize(width, 500)
 		local last
-		for _, tab in ipairs(T.TABS) do
-			local b = f.tabs[tab.id]
-			check(b:IsShown(), tab.id .. "'s button shows")
+		for _, g in ipairs(T.GROUPS) do
+			local b = f.tabs[g.id]
+			check(b:IsShown(), g.id .. "'s button shows")
 			last = b
 		end
-		check(#T.TABS == 7 and T.TABS[7].id == "commands" and last == f.tabs.commands, "seven tabs, Commands the last")
-		check(14 + 6 * T.tabStep + T.tabW <= width - 14 - 96, width .. " wide: the seven before the Options button (" .. T.tabW .. " each)")
+		check(#T.GROUPS == 6 and T.GROUPS[6].id == "commands" and last == f.tabs.commands, "six tabs, Commands the last")
+		check(#T.TABS == 8, "eight views: " .. #T.TABS)
+		check(14 + 5 * T.tabStep + T.tabW <= width - 14 - 96, width .. " wide: the six before the Options button (" .. T.tabW .. " each)")
 		check((T.tabW < 84) == (f.tabs.commands.small == true), "under 84 wide, the small font")
 	end
 	T.SHOWN = shown
 	T.LayoutTabs()
 	check(not f.tabs.services:IsShown() and f.tabs.commands:IsShown(), "Services only for an enchanter; Commands for everyone")
-	check(ns.T(T.TABS[7].label[1], T.TABS[7].label[2]) == "Comandi", "Comandi / Commands")
+	check(ns.T(T.GROUPS[6].label[1], T.GROUPS[6].label[2]) == "Comandi", "Comandi / Commands")
+	-- Every view has its tab.
+	for _, tab in ipairs(T.TABS) do check(T.GroupOf(tab.id) ~= nil, tab.id .. " is in a tab") end
 end
 
 -- --------------------------------------------- narrow and wide layouts
@@ -242,12 +247,15 @@ do
 	-- The other tabs reflow with the width and the height.
 	T.Resize(1200, 760)
 	local H = T.HOME
-	check(H.leftW + H.rightW == 1180 - 60 and H.right == 16 + H.leftW + 28 and H.opps > 8, "Today: the two blocks share the width, more opportunities: " .. H.opps)
-	check(T.panes.production.crafts:Capacity() > 15 and T.panes.sell.posts:Capacity() > 18, "Production and Sell: more rows in a taller window")
+	check(H.width == 1180 - 24 and H.rows > 7, "Today: the one action and the list as wide as the pane, more rows: " .. H.rows)
+	check(T.panes.production.crafts:Capacity() > 15 and T.panes.sell.posts:Capacity() > 17, "Production and Sell: more rows in a taller window")
+	check(T.panes.professions.fits == 6, "Professions: every card in a tall window")
 	check(T.panes.production.shop.x == 16 + T.panes.production.crafts.width + 28, "the second list after the first")
 	check(T.panes.services.fit == 1 and T.panes.vendor.fit == 1, "Services and Vendor flip at their size")
 	T.Resize(T.MIN_W, T.MIN_H)
 	check(T.panes.production.crafts:Capacity() < 15 and T.panes.market.best:Capacity() >= 2, "a short window: fewer rows")
+	check(H.rows >= 4 and H.width == T.MIN_W - 20 - 24, "Today at the smallest: still four rows or more: " .. H.rows)
+	check(T.panes.professions.fits >= 4, "Professions at the smallest: four cards or more: " .. T.panes.professions.fits)
 	check(T.panes.services.fit < 1 and T.panes.vendor.fit < 1, "Services and Vendor flip scaled down to fit: " .. string.format("%.2f", T.panes.services.fit))
 	T.Resize(819, 522)
 end

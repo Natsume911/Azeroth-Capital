@@ -1283,7 +1283,7 @@ do
 			end
 		end
 		local carryOn = carryRow()
-		check(carryOn and carryOn.o.item == 8831 and type(carryOn.tip) == "table" and carryOn.click and pane.cycle.rows[1].tip ~= nil, "Today's opportunities: the trade, with its tooltip and click")
+		check(carryOn and carryOn.o.item == 8831 and type(carryOn.tip) == "table" and carryOn.click and #T.HeaderTip() > 1, "Today's opportunities: the trade, with its tooltip and click; the day's figures on the header's hover")
 		paths[1][5]()
 		check(T.tab == "production", "a click on a path leads to Production")
 		AzerothCapitalAppData.carry, AzerothCapitalAppData.leveling, char.professions = nil, nil, professions

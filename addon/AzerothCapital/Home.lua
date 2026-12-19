@@ -5,11 +5,16 @@
 --     list, ranked by the gold each is expected to bring for an hour of the
 --     player's time (H.Rate): the plan's crafts, vendor flips, merchant
 --     goods to resell at auction, bargains and trades with Blackwater, the
+--     farm spots of the character's level where its own pace was measured, the enchanting requests it can fulfil, the
 --     next stretch of a profession's path, a merchant's limited goods due
---     back.
--- The Next line over them and the feed beside them are Session.lua's and
--- News.lua's. Nothing here buys, posts or crafts: a row leads to where the
--- player does it.
+--     back (H.Ranking, with the chips' filter: H.FILTERS);
+--   * over them, the one action now (H.Hero): where the player stands the
+--     guide's step there (Session.lua), the app's plan while fresh, else
+--     the best of the list; with the button that does its first step
+--     (H.Action), the same in the next-step bar (Hud.lua).
+-- The feed is News.lua's. Nothing here buys, posts or crafts: a row leads
+-- to where the player does it, and every purchase, post and craft stays
+-- the player's click on the game's own button.
 
 local _, ns = ...
 local H = {}
@@ -47,6 +52,9 @@ H.ACTION = {
 	craft = 0.5,      -- the profession window, the recipe picked
 	craftEach = 0.05, -- each craft's cast (about three seconds)
 	disenchantEach = 0.05,
+	-- An enchanting request answered: the reply, meeting the customer, the
+	-- trade and the cast (coarse, as the others).
+	service = 3,
 }
 -- Minutes on the way to a place.
 H.TRAVEL = {
@@ -64,9 +72,26 @@ H.HORIZON = 2
 H.UNKNOWN_SALE = 0.5
 -- Rows the home shows.
 H.ROWS = 8
+-- Up to this many hours old, the app's data leads the one action (its
+-- plan's order), as the guide's (Session.lua STALE_HOURS).
+H.FRESH_HOURS = 12
+-- The minutes of farming a farm spot's row proposes: its gold is what the
+-- player's own pace makes in them.
+H.FARM_MINUTES = 30
+-- An opportunity that brings less than this (copper) is never the one
+-- action (H.Best; the welcome's first opportunity too).
+H.MIN_GOLD = 100
+-- The chips over the list: which kinds each shows (All: every kind).
+H.FILTERS = {
+	farm = { farm = true },
+	craft = { craft = true, path = true, service = true },
+	trade = { vendor = true, resale = true, deal = true, carry = true, restock = true },
+}
 
 local function num(v) return tonumber(v) or 0 end
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+-- The style's text colours (Theme.lua), read when drawn.
+local function Th() return ns.Theme and ns.Theme.X or { gain = "|cff3fbf7f" } end
 
 -- The chance that `units` sell within `days` (H.HORIZON), from the sales
 -- a day: all of them when a day's sales over the horizon cover them, else
@@ -419,14 +444,116 @@ local function restocks(out, seen)
 	end
 end
 
-local SOURCES = { crafts, flips, resales, bargains, paths }
+-- A farm spot's words: what a kill (an opening, a cast) is worth, the
+-- player's pace an hour (the same words as /ac farm, World.lua).
+local EACH = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a gathering" }, f = { "a lancio", "a cast" } }
+local AN_HOUR = { c = { "%d uccisioni l'ora", "%d kills an hour" }, o = { "%d raccolte l'ora", "%d gatherings an hour" }, f = { "%d lanci l'ora", "%d casts an hour" } }
+local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 raccolta l'ora", "1 gathering an hour" }, f = { "1 lancio l'ora", "1 cast an hour" } }
 
--- Every opportunity, ranked (H.Rank), at most `limit` (H.ROWS). Worked out
--- once per stamp (Core.lua's ns.Memo): the terminal draws Today often.
-function H.Opportunities(limit)
-	local list = ns.Memo("home.opportunities", function()
-		local out, seen = {}, {}
-		for _, source in ipairs(SOURCES) do ns.Safe(source, out) end
+-- The farm spots of the character's level, this zone's and the nearby
+-- ones' (World.lua W.FarmSpots: what a kill, an opening or a cast is worth
+-- at this house's prices), where the player's own pace was measured
+-- (Sessions.lua): the gold H.FARM_MINUTES of farming there make at that
+-- pace (W.SpotHour), sure as a merchant's price is (a kill's worth counts
+-- only what the market takes a day: past that, what a merchant pays). A
+-- spot without a measured pace has no figure: it goes to `extra`, after
+-- the ranked rows, saying so; no kill rate is ever guessed. Without the
+-- world catalogue loaded (H.WantWorld), no farm row.
+local function farms(out, extra)
+	local W = ns.World
+	if not (W and W.Loaded and W.Loaded() and W.FarmSpots) then return end
+	local level = (UnitLevel and UnitLevel("player")) or 1
+	for _, spot in ipairs(W.FarmSpots(level) or {}) do
+		local kind = spot.key:sub(1, 1)
+		local own = W.OwnPace and W.OwnPace(spot.key)
+		local hour = W.SpotHour and W.SpotHour(own, spot.v)
+		local place = spot.place
+		local label = W.SourceText(spot.key, true) or "?"
+		local zone = W.ZoneName and W.ZoneName(spot.map)
+		local what
+		if kind == "f" then
+			what = string.format(ns.T("Pesca a %s", "Fish in %s"), zone or label)
+		elseif kind == "o" then
+			what = string.format(ns.T("Raccogli %s", "Gather %s"), label)
+		else
+			what = string.format(ns.T("Farma %s", "Farm %s"), label)
+		end
+		local each = EACH[kind] or EACH.c
+		local worth = string.format(ns.T("circa %s %s", "about %s %s"), ns.Coins(spot.v.per_kill), ns.T(each[1], each[2]))
+		local o = {
+			kind = "farm", key = "farm:" .. spot.key, spot = place, farm = spot.key, perKill = spot.v.per_kill, sessions = own and own.k,
+			what = what, where = zone and string.format("%s %.1f, %.1f", zone, num(spot.x) / 10, num(spot.y) / 10) or "",
+			click = function() if place and ns.Places then ns.Places.Go(place) end end,
+		}
+		if hour and hour > 0 then
+			local pace = math.floor(own.pace + 0.5)
+			local words = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or AN_HOUR.c
+			o.why = string.format(ns.T("il tuo ritmo: %s · %s", "your pace: %s · %s"), string.format(ns.T(words[1], words[2]), pace), worth)
+			o.gold, o.sale, o.hour = hour * H.FARM_MINUTES / 60, 1, hour
+			o.legs = { { at = "farm", spot = place, work = H.FARM_MINUTES } }
+			out[#out + 1] = o
+		else
+			o.why = string.format(ns.T("%s · ritmo non misurato: farma qui 10 minuti", "%s · pace not measured: farm here 10 minutes"), worth)
+			extra[#extra + 1] = o
+		end
+	end
+end
+
+-- The enchanting requests this character can fulfil now (Services.lua),
+-- for an enchanter: what one brings is the player's own fee for that
+-- enchant, else the median of their own tips (from three services);
+-- whether the customer takes it nothing says: one in two. A request with
+-- neither has no figure and goes to `extra`, saying so.
+local function services(out, extra)
+	local S = ns.Services
+	if not (S and S.Enchanter and S.Enchanter() and S.ToFulfil) then return end
+	local median = S.TipMedian and S.TipMedian()
+	if median and median <= 0 then median = nil end
+	for _, r in ipairs(S.ToFulfil()) do
+		local text = S.AlertText and S.AlertText(r)
+		if text then
+			local fee = S.Fee and S.Fee(r.spell)
+			local o = {
+				kind = "service", key = "service:" .. tostring(r.who) .. ":" .. tostring(r.spell), what = text, row = r,
+				where = ns.T("richiesta di incantamento", "enchanting request"),
+				click = function() if ns.Terminal then ns.Terminal.ShowTab("services") end end,
+			}
+			if fee or median then
+				o.gold = fee or median
+				o.legs = { { at = "bags", work = A.service } }
+				o.why = fee and string.format(ns.T("la tua tariffa: %s", "your fee: %s"), ns.Coins(fee))
+					or string.format(ns.T("la tua mancia mediana: %s", "your median tip: %s"), ns.Coins(median))
+				out[#out + 1] = o
+			else
+				o.why = ns.T("nessuna cifra: imposta la tua tariffa, o dopo 3 servizi la mancia mediana", "no figure: set your fee, or after 3 services the median tip")
+				extra[#extra + 1] = o
+			end
+		end
+	end
+end
+
+local SOURCES = { crafts, flips, resales, bargains, farms, services, paths }
+
+-- The requests changed (Services.lua): the list is worked out again when
+-- their number did (the memo's stamp does not follow the chat).
+local requests = 0
+if ns.Services and ns.Services.OnChange then
+	ns.Services.OnChange(function()
+		local S = ns.Services
+		local n = (S.Enchanter and S.Enchanter() and S.ToFulfil) and #S.ToFulfil() or 0
+		if n ~= requests then
+			requests = n
+			ns.Touch()
+		end
+	end)
+end
+
+-- Every source's rows, once per stamp (Core.lua's ns.Memo: the terminal
+-- and the bar draw often): { ranked (H.Rank), extra (no figure yet) }.
+local function gather()
+	return ns.Memo("home.opportunities", function()
+		local out, extra, seen = {}, {}, {}
+		for _, source in ipairs(SOURCES) do ns.Safe(source, out, extra) end
 		for _, o in ipairs(out) do seen[o.key] = true end
 		ns.Safe(restocks, out, seen)
 		-- One row a thing: the first source that names it. What the player
@@ -440,12 +567,313 @@ function H.Opportunities(limit)
 				rows[#rows + 1] = o
 			end
 		end
-		return H.Rank(rows, ns.Session and ns.Session.at, currentMap())
+		local more = {}
+		for _, o in ipairs(extra) do
+			if o.key and not keys[o.key] then
+				keys[o.key] = true
+				more[#more + 1] = o
+			end
+		end
+		return { ranked = H.Rank(rows, ns.Session and ns.Session.at, currentMap()), extra = more }
 	end)
+end
+
+-- Every opportunity with a figure, ranked (H.Rank), at most `limit`
+-- (H.ROWS).
+function H.Opportunities(limit)
+	local list = gather().ranked
 	local out = {}
 	for k = 1, math.min(#list, limit or H.ROWS) do out[k] = list[k] end
 	return out
 end
+
+-- Today's list for a chip (`filter`: "all", "farm", "craft", "trade"):
+-- the ranked rows of its kinds, then the rows with no figure yet (a farm
+-- spot whose pace is not measured, a request with no fee: at most two of
+-- them under All), at most `limit`.
+function H.Ranking(filter, limit)
+	local g = gather()
+	local want = H.FILTERS[filter or "all"]
+	limit = limit or H.ROWS
+	local out = {}
+	for _, o in ipairs(g.ranked) do
+		if #out >= limit then break end
+		if not want or want[o.kind] then out[#out + 1] = o end
+	end
+	local extras = 0
+	for _, o in ipairs(g.extra) do
+		if #out >= limit or (not want and extras >= 2) then break end
+		if not want or want[o.kind] then
+			out[#out + 1] = o
+			extras = extras + 1
+		end
+	end
+	return out
+end
+
+-- The one opportunity worth doing now: the first of the list that brings
+-- at least H.MIN_GOLD, spends no more gold than the character has, and is
+-- no stretch of a path (it costs gold). nil when none qualifies.
+function H.Best()
+	local money = (GetMoney and GetMoney()) or 0
+	for _, o in ipairs(H.Opportunities(20)) do
+		if o.kind ~= "path" and num(o.gold) >= H.MIN_GOLD and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
+			return o
+		end
+	end
+	return nil
+end
+
+-- ------------------------------------------------------------ its action
+-- An opportunity's first step, where the player stands, through what the
+-- addon already has: the profession opened (a secure button) and its
+-- recipe picked, the item searched at the auction house or put in the
+-- game's sell window, the way to the auction house, a merchant or a farm
+-- spot (TomTom or the game's map pin), the vendor flips' tab, the reply to
+-- a request written in the chat box. { kind = "action", label, run } or
+-- { kind = "open", label, prof, spell }; nil when there is nothing to do
+-- from here (at a merchant, its goods' labels say what to buy).
+
+-- Whether the profession window open is this profession's.
+function H.Crafting(name)
+	local info = C_TradeSkillUI and C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
+	local open = type(info) == "table" and info.professionName
+	if not (open and name) then return false end
+	local a, b = ns.ProfessionSlug(open), ns.ProfessionSlug(name)
+	return open == name or (a ~= nil and a == b)
+end
+
+-- A profession's name in the addon's language.
+local function professionLabel(name)
+	local slug = ns.ProfessionSlug and ns.ProfessionSlug(name)
+	return ns.Plain((slug and ns.ProfessionLabel and ns.ProfessionLabel(slug)) or name)
+end
+
+-- A secure button that opens a profession (only those may), from any of
+-- its names: nil when the character has none such, or its window is open.
+-- `spell`: the recipe to pick once it opens.
+function H.OpenButton(name, spell)
+	local S = ns.Session
+	local game = S and S.ProfessionName and S.ProfessionName(name)
+	if not game or (S.at == "craft" and H.Crafting(name)) then return nil end
+	return { kind = "open", prof = game, spell = spell, label = string.format(ns.T("Apri %s", "Open %s"), professionLabel(name)), short = ns.T("Apri", "Open") }
+end
+
+-- The way to the auction house, when one is known.
+local function toAuction()
+	local S = ns.Session
+	local place = S and S.PlaceFor and S.PlaceFor("auction")
+	if not (place and num(place.map) > 0) then return nil end
+	return { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(place) end }
+end
+
+function H.Action(o)
+	if type(o) ~= "table" then return nil end
+	local S, I = ns.Session, ns.Items
+	local atAuction = I and I.AuctionOpen and I.AuctionOpen()
+	local function market()
+		if not (o.item and ns.Terminal) then return nil end
+		return { kind = "action", label = ns.T("Vedilo in Mercato", "See it in Market"), short = ns.T("Mercato", "Market"), run = function() ns.Terminal.ShowItem(o.item) return true end }
+	end
+	local function go(spot)
+		if type(spot) == "table" and num(spot.map) > 0 then
+			return { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(spot) end }
+		end
+		return nil
+	end
+	if o.kind == "sell" then
+		if atAuction then
+			return { kind = "action", label = ns.T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = ns.T("Vendi", "Sell"), run = function() return ns.NativeAuction.PutToSell(o.item) end }
+		end
+		return toAuction()
+	elseif o.kind == "craft" or o.kind == "path" then
+		if S and S.at == "craft" and H.Crafting(o.prof) and o.spell then
+			return { kind = "action", label = ns.T("Scegli la ricetta", "Pick the recipe"), short = ns.T("Scegli", "Pick"), run = function() return ns.NativeCraft.Pick(o.spell) end }
+		end
+		return o.prof and H.OpenButton(o.prof, o.spell) or nil
+	elseif o.kind == "deal" or o.kind == "carry" then
+		if atAuction then
+			return { kind = "action", label = ns.T("Cercalo alla casa d'aste", "Search it at the auction house"), short = ns.T("Cerca", "Search"), run = function() return I.ToAuction(o.item) end }
+		end
+		return toAuction() or market()
+	elseif o.kind == "vendor" then
+		return { kind = "action", label = ns.T("Mostra l'arbitraggio NPC", "Show the vendor flips"), short = ns.T("Mostra", "Show"), run = function() o.click() return true end }
+	elseif o.kind == "resale" or o.kind == "restock" then
+		-- At a merchant already: the labels on its goods say what to buy.
+		if S and S.at == "merchant" then return nil end
+		return go(o.spot) or market()
+	elseif o.kind == "farm" then
+		return go(o.spot)
+	elseif o.kind == "service" then
+		local Sv = ns.Services
+		if not (Sv and Sv.Reply and o.row) then return nil end
+		return { kind = "action", label = ns.T("Rispondi", "Reply"), run = function() return Sv.Reply(o.row) end }
+	end
+	return nil
+end
+
+-- A recipe to pick once its profession's window opens: the secure button
+-- that opens it was clicked (its PostClick asks), within H.PICK_SECONDS.
+-- The game's list fills a moment after the window shows: asked then, and
+-- again when the list says it is ready. Picking crafts nothing: the
+-- window's Create stays the player's.
+H.PICK_SECONDS = 10
+function H.PickOnOpen(spell)
+	H.pick = tonumber(spell) and { spell = tonumber(spell), at = ns.Now() } or nil
+end
+function H.PickNow()
+	local p = H.pick
+	if not p then return false end
+	if ns.Now() - p.at > H.PICK_SECONDS then
+		H.pick = nil
+		return false
+	end
+	local K = ns.NativeCraft
+	if K and K.Pick and K.Pick(p.spell) then
+		H.pick = nil
+		return true
+	end
+	return false
+end
+ns.On("TRADE_SKILL_SHOW", function()
+	if not H.pick then return end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(0.3, function() ns.Safe(H.PickNow) end)
+	else
+		ns.Safe(H.PickNow)
+	end
+end)
+ns.On("TRADE_SKILL_LIST_UPDATE", function() if H.pick then ns.Safe(H.PickNow) end end)
+
+-- ------------------------------------------------------------- the one action
+
+-- How sure, in a word: from the chance it sells in time times how far the
+-- data is trusted, H.SURE «very likely», H.LIKELY «likely», under it
+-- «uncertain» (a sale nothing says counts one in two: uncertain). A farm
+-- spot: how many of the player's own sessions its pace comes from.
+H.SURE, H.LIKELY = 0.85, 0.6
+function H.SureText(o)
+	if o.kind == "farm" and tonumber(o.sessions) then
+		if o.sessions == 1 then return ns.T("ritmo da 1 sessione", "pace from 1 session") end
+		return string.format(ns.T("ritmo da %d sessioni", "pace from %d sessions"), o.sessions)
+	end
+	local sale = tonumber(o.sale) or H.UNKNOWN_SALE
+	local p = clamp(sale, 0, 1) * clamp(tonumber(o.conf) or 1, 0, 1)
+	if p >= H.SURE then return ns.T("molto probabile", "very likely") end
+	if p >= H.LIKELY then return ns.T("probabile", "likely") end
+	return ns.T("incerto", "uncertain")
+end
+
+-- «Circa +7s 20c in ~3 min · probabile».
+function H.FiguresText(o)
+	return string.format(ns.T("Circa %s in %s · %s", "About %s in %s · %s"), Th().gain .. ns.Signed(o.gold) .. "|r", H.MinutesText(o.minutes), H.SureText(o))
+end
+
+-- Gold an hour at a glance: «12g/ora», whole gold from a gold up.
+function H.RateText(rate)
+	rate = math.floor(num(rate) + 0.5)
+	if math.abs(rate) >= 10000 then rate = (rate < 0 and -1 or 1) * math.floor(math.abs(rate) / 10000) * 10000 end
+	return string.format(ns.T("%s/ora", "%s/h"), ns.Coins(rate))
+end
+
+-- The one action now, at the top of Today and in the next-step bar:
+--   1. new data from the app, or a step where the player stands (the
+--      profession window, the mailbox, the bank, a merchant, the auction
+--      house): the guide's step there (Session.lua S.Next), whose button
+--      the Next step key presses too;
+--   2. the app's plan while its data is fresh: its first step (the line
+--      the app ranks first), the lists for another market, else the
+--      guide's next step of the plan (buy, craft, sell, in its order);
+--   3. the best opportunity of the list (H.Best), with its figures and
+--      the button that does its first step (H.Action);
+--   4. the guide's step otherwise (the auction house to open, a rank to
+--      learn, what to sell);
+--   5. nothing left: all done, with the session's gold.
+-- { source = "guide" | "opportunity" | "done", title, figures, detail,
+-- item, kind, rate, tip, o, next, button = { kind = "guide" (the guide's
+-- own: `key` at the auction house) | "action" | "open" | "none", label,
+-- enabled, run, prof, spell } }. Reads only.
+function H.Hero()
+	local S = ns.Session
+	local n = (S and S.Next and S.Next()) or {}
+	local b = n.button or { kind = "none" }
+	local task = type(n.task) == "table" and n.task or nil
+	local function guide(source)
+		local hero = { source = source or "guide", title = n.title, detail = n.detail, next = n, first = n.first, item = task and task.item, kind = task and task.key }
+		if b.kind == "open" then
+			hero.button = { kind = "open", label = b.label, prof = b.prof, spell = task and task.spell }
+		elseif b.kind == "none" or not b.kind then
+			hero.button = { kind = "none" }
+		else
+			hero.button = { kind = "guide", label = b.label, enabled = b.enabled, key = b.kind == "key" or nil }
+		end
+		return hero
+	end
+	if b.kind == "reload" or b.kind == "action" or b.kind == "key" then return guide() end
+	if task and (task.key == "plan" or task.key == "other" or task.key == "sync") then return guide() end
+	-- The app's plan, fresh: its order.
+	local age = S and S.DataAgeHours and S.DataAgeHours()
+	if age and age <= H.FRESH_HOURS and n.title and not n.done and not n.first then return guide() end
+	local o = (not n.first) and H.Best() or nil
+	if o then
+		local why = (o.why and o.why ~= "") and o.why or nil
+		return {
+			source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, rate = o.rate, figures = H.FiguresText(o),
+			detail = tostring(o.where or "") .. (why and ((o.where and o.where ~= "") and " · " or "") .. why or ""),
+			tip = H.Tip(o), button = H.Action(o) or { kind = "none" }, next = n,
+		}
+	end
+	if n.done then return guide("done") end
+	return guide()
+end
+
+-- The one action's button pressed (Today's, the bar's): the guide's own
+-- step (the key's action at the auction house, else the Next line's), or
+-- the opportunity's first step. A profession opens only by the secure
+-- button beside it. True when something was done.
+function H.Press(hero)
+	local b = hero and hero.button
+	if not b or ns.InCombat() then return false end
+	if b.kind == "guide" then
+		if b.key then
+			if AzerothCapital_Next then AzerothCapital_Next() end
+		elseif ns.Session and ns.Session.Press then
+			ns.Session.Press()
+		end
+		return true
+	elseif b.kind == "action" and type(b.run) == "function" then
+		local ok, did = pcall(b.run)
+		if not ok then ns.RecordError(did) end
+		return ok and did ~= false and did ~= nil
+	end
+	return false
+end
+
+-- The world catalogue, loaded once when the list first asks for it (out
+-- of combat, put off to the next frames; nothing when it is not
+-- installed): the farm spots come with it.
+function H.WantWorld()
+	local W = ns.World
+	if H.worldAsked or not (W and W.Ensure and W.Loaded) or W.Loaded() or ns.InCombat() then return end
+	H.worldAsked = true
+	local load = function()
+		if W.Ensure() then
+			ns.Touch()
+			if ns.Debounce then
+				ns.Debounce("home.world", 0.2, function()
+					if ns.Terminal and ns.Terminal.Refresh then ns.Terminal.Refresh() end
+					if ns.Hud and ns.Hud.Refresh then ns.Hud.Refresh() end
+				end)
+			end
+		end
+	end
+	if ns.Later then ns.Later("world", load) else ns.Safe(load) end
+end
+-- A load put off by combat is asked again after it.
+ns.On("PLAYER_REGEN_ENABLED", function()
+	local W = ns.World
+	if H.worldAsked and W and W.Loaded and not W.Loaded() and W.state == "combat" then H.worldAsked = nil end
+end)
 
 -- "~12 min", "~1 h 10".
 function H.MinutesText(m)

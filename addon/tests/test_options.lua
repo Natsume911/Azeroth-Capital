@@ -319,7 +319,7 @@ do
 	local l = chat()
 	local want = {
 		"i comandi da ricordare (il resto è nelle finestre del gioco e nelle opzioni):",
-		"  /ac — il terminale: Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi, Comandi",
+		"  /ac — il terminale: Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi",
 		"  /ac options — le opzioni, ognuna con la sua spiegazione",
 		"  /ac price <oggetto> — prezzo dalla tua scansione",
 		"  /ac close — chiude tutte le finestre dell'addon; di nuovo, le riapre",
@@ -333,7 +333,7 @@ do
 	l = chat()
 	want = {
 		"the commands to remember (the rest is in the game's own windows and the options):",
-		"  /ac — the terminal: Today, Market, Production, Sell, Vendor flip, Services, Commands",
+		"  /ac — the terminal: Today, Market, Professions, Trade, Services, Commands",
 		"  /ac options — the options, each with what it does",
 		"  /ac price <item> — price from your scan",
 		"  /ac close — closes every window of the addon; again, reopens them",

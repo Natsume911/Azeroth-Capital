@@ -1,23 +1,28 @@
 -- Azeroth Capital — the terminal: one window in the game with what the app
 -- and the addon worked out, so nothing needs the desktop while playing.
---   Today: the home, where the minimap button's click leads. At the top the
---          Next line: the one most useful step now, where the player stands
---          (the Next step guide's, Session.lua S.Next), with one button that
---          does it; under it today's figures, the news feed (News.lua) and
---          the opportunities of every source in one list, ranked by the gold
---          an hour of the player's time brings (Home.lua). The first time,
---          before any price, only the welcome's four steps (Welcome.lua).
---          Every row says why on hover and leads to where it is done on a
---          click;
+--   Today («Fammi fare oro» / «Make me gold»): the home, where the minimap
+--          button's click leads. One line with the gold, the session's
+--          gold and the prices' source and age; the one action now
+--          (Home.lua H.Hero: where the player stands the guide's step,
+--          Session.lua; else the best opportunity) with one big button that
+--          does its first step; then every opportunity of every source in
+--          one list ranked by the gold an hour of the player's time
+--          (Home.lua H.Ranking), farm spots included, filtered by chips
+--          (All · Farm · Craft · Trade), each row with its own button; the
+--          news feed (News.lua) a chip of its own. The first time, before
+--          any price, only the welcome's four steps (Welcome.lua);
 --   Market: any item (search by name or ID): prices, sales a day, a week of
 --          prices as a chart, and what your plan says about it; the market's
 --          move today and its most traded items;
---   Production: the planned crafts and the shopping list, with what is
---          done, then the stock for the next weekly reset;
---   Sell: what your bags can post and at what price, the app's advice on
---          your stock, undercut auctions and who sells under them (a click:
---          a whisper to them in the chat box, written and sent by you);
---   Vendor flip (VendorUI.lua): once a scan has found one;
+--   Professions, two views: each profession of the character as a card
+--          with its bar from 1 to 300, the stretch now, what a point costs,
+--          what to learn next and where, a button that opens its window on
+--          the recipe; then the planned crafts and the shopping list, with
+--          what is done, and the stock for the next weekly reset;
+--   Trade, two views: what your bags can post and at what price, the app's
+--          advice on your stock, undercut auctions and who sells under them
+--          (a click: a whisper to them in the chat box, written and sent by
+--          you); the vendor flips (VendorUI.lua), once a scan has found one;
 --   Services: for an enchanter, the enchanting requests now (the panel's
 --          rows, Reply and menu: Services.lua), this week's counts and your
 --          services;
@@ -26,25 +31,25 @@
 --          instead of the chat.
 -- Its corner drags its size (remembered); the first time it opens at a
 -- size suited to the screen, shrunk to fit where it would not (T.Room,
--- T.FirstSize, T.FitScale). The lists reflow with it.
+-- T.FirstSize, T.FitScale). The lists reflow with it. Its look is the style
+-- chosen (Theme.lua: Obsidian or Classic).
 -- It only shows: every action stays one click or key press of yours.
 
 local _, ns = ...
 local T = { tab = "today" }
 ns.Terminal = T
 
--- The app's look: warm near-black surfaces, gold accents.
-local GOLD = { 0.85, 0.72, 0.4 }
-local CANVAS = { 0.055, 0.047, 0.039, 0.96 }
-local SURFACE = { 0.09, 0.078, 0.063, 0.92 }
-local EDGE = { 0.85, 0.72, 0.4, 0.45 }
-local HAIRLINE = { 0.85, 0.72, 0.4, 0.18 }
-local WHITE8 = "Interface\\Buttons\\WHITE8X8"
+-- Its look: the style chosen (Theme.lua: Obsidian, the app's warm
+-- near-black and gold, or Classic, the game's own frames). The colours are
+-- live: the same tables and the same table of escapes whatever the style,
+-- their values changed when it changes; a text colour (TX.gain, TX.muted…)
+-- is read when a line is written.
+local Th = ns.Theme
+local GOLD, CANVAS, SURFACE, EDGE, HAIRLINE = Th.C.accent, Th.C.canvas, Th.C.surface, Th.C.edge, Th.C.hairline
+local TX = Th.X
 -- Frames with a backdrop, where the client has the template (it always
 -- does on the current engine; a plain frame with a texture otherwise).
 local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
-local GREEN, RED, GREY = "|cff3fbf7f", "|cffe0604a", "|cff9d9d9d"
-local GOLD_TEXT = "|cffd9b866"
 -- The size the tabs were drawn for: a tab with no layout of its own is
 -- drawn for its pane (760 × 388) and scaled down in a smaller one.
 local W, H = 780, 500
@@ -71,7 +76,7 @@ end
 local function pct(v)
 	if type(v) ~= "number" or v ~= v then return "" end
 	local s = string.format("%+.1f%%", v)
-	return (v >= 0 and GREEN or RED) .. s .. "|r"
+	return (v >= 0 and TX.gain or TX.loss) .. s .. "|r"
 end
 
 local function data() return ns.AppData() end
@@ -274,7 +279,7 @@ function T.RequestLine()
 		tip[#tip + 1] = S.AlertText(r) or ""
 	end
 	tip[#tip + 1] = ns.T("Clic: la scheda Servizi, con Rispondi su ogni richiesta.", "Click: the Services tab, with Reply on each request.")
-	return { ns.T("Richieste di incantamento", "Enchanting requests"), GREEN .. string.format(ns.T("%d adesso", "%d now"), #rows) .. "|r", nil, tip, toServices }
+	return { ns.T("Richieste di incantamento", "Enchanting requests"), TX.gain .. string.format(ns.T("%d adesso", "%d now"), #rows) .. "|r", nil, tip, toServices }
 end
 
 -- A planned craft at a glance, and in sentences: how many the bags allow,
@@ -283,7 +288,7 @@ end
 function T.CraftState(k, names)
 	local right, tip
 	if k.ready >= k.n then
-		right = GREEN .. string.format(ns.T("%d pronti", "%d ready"), k.ready) .. "|r"
+		right = TX.gain .. string.format(ns.T("%d pronti", "%d ready"), k.ready) .. "|r"
 		tip = { k.name, ns.T("Hai i materiali nelle borse per tutti. Apri la professione: un clic per infornata.", "Your bags hold the materials for all of them. Open the profession: one click per batch.") }
 	else
 		if names and not names.read then
@@ -292,7 +297,7 @@ function T.CraftState(k, names)
 		end
 		local missing = T.Missing(k.spell, k.n, names)
 		right = k.ready > 0 and string.format(ns.T("%d pronti", "%d ready"), k.ready)
-			or GREY .. (#missing > 0 and string.format(ns.T("mancano %d materiali", "%d materials short"), #missing) or ns.T("mancano materiali", "materials short")) .. "|r"
+			or TX.muted .. (#missing > 0 and string.format(ns.T("mancano %d materiali", "%d materials short"), #missing) or ns.T("mancano materiali", "materials short")) .. "|r"
 		tip = { string.format("%d× %s", k.n, k.name) }
 		for _, m in ipairs(missing) do
 			if #tip < 8 then
@@ -341,9 +346,9 @@ function T.CycleLines()
 				"No range: on this house the app has not measured one yet, or it failed its test. The number is the plan's mean.")
 		end
 		tip[#tip + 1] = ns.T("Netto di taglio e depositi.", "Net of the cut and deposits.")
-		lines[#lines + 1] = { GOLD_TEXT .. T.Headline(today) .. "|r", ranged and (GREY .. ns.T("stima iniziale", "first estimate") .. "|r") or "", nil, tip, toProduction }
+		lines[#lines + 1] = { TX.accent .. T.Headline(today) .. "|r", ranged and (TX.muted .. ns.T("stima iniziale", "first estimate") .. "|r") or "", nil, tip, toProduction }
 	elseif c.profit then
-		lines[#lines + 1] = { ns.T("Guadagno atteso del piano", "The plan's expected profit"), GREEN .. money(c.profit) .. "|r", nil, {
+		lines[#lines + 1] = { ns.T("Guadagno atteso del piano", "The plan's expected profit"), TX.gain .. money(c.profit) .. "|r", nil, {
 			ns.T("Guadagno atteso del piano", "The plan's expected profit"),
 			ns.T("Dalle creazioni del piano, dopo il taglio e i materiali. Solo ricette che questo personaggio conosce, in quantità che l'asta assorbe.",
 				"From the plan's crafts, after the cut and the materials. Only recipes this character knows, in quantities the house takes."),
@@ -380,7 +385,7 @@ function T.ResetLines()
 	for _, k in ipairs({ "note", "risk", "ctx" }) do
 		if type(r[k]) == "string" and r[k] ~= "" then tip[#tip + 1] = ns.Plain(r[k]) end
 	end
-	out[1] = { GOLD_TEXT .. ns.Plain(amount) .. "|r", "", nil, tip, toProduction }
+	out[1] = { TX.accent .. ns.Plain(amount) .. "|r", "", nil, tip, toProduction }
 	for _, l in ipairs(r.lines) do
 		local name = ns.Plain(l.name or "")
 		local make, held, n = tonumber(l.n) or 0, tonumber(l.h) or 0, tonumber(l.lots) or 0
@@ -427,7 +432,6 @@ end
 
 -- The kinds of bargains beside the plain ones, tagged at the start of
 -- their row: gear to disenchant, goods from a merchant to resell.
-local TEAL, VIOLET = "|cff4fd6c8", "|cffc79bff"
 
 -- The bargains with what each earns: bought within its ceiling and sold
 -- again at the auction house (after the cut) or to a merchant; gear to
@@ -451,7 +455,7 @@ function T.DealLines(limit)
 		if l.de then
 			-- What one gives disenchanted is already net, and an average.
 			local gain = (sell - max) * n
-			local right = "max " .. money(max) .. (gain > 0 and ("  " .. GREEN .. ns.T("in media +", "avg +") .. short(gain) .. "|r") or "")
+			local right = "max " .. money(max) .. (gain > 0 and ("  " .. TX.gain .. ns.T("in media +", "avg +") .. short(gain) .. "|r") or "")
 			local average, observed
 			if D then average, observed = D.AverageText(l) end
 			local tip = { name,
@@ -462,11 +466,11 @@ function T.DealLines(limit)
 				ns.T("Il Disincanto lo lanci tu, dalle borse.", "You cast Disenchant yourself, from your bags.") }
 			if own then tip[#tip + 1] = ns.T("Dalla tua scansione di questa casa d'aste.", "From your scan of this auction house.") end
 			tip[#tip + 1] = ns.T("Clic: prezzi e storico.", "Click: prices and history.")
-			rows[#rows + 1] = { gain, k, { TEAL .. ns.T("Da disincantare", "To disenchant") .. "|r " .. string.format("%d× %s", n, name), right, l.i, tip } }
+			rows[#rows + 1] = { gain, k, { TX.teal .. ns.T("Da disincantare", "To disenchant") .. "|r " .. string.format("%d× %s", n, name), right, l.i, tip } }
 		else
 			local net = l.vendor and sell or math.floor(sell * (1 - cut))
 			local gain = (net - max) * n
-			local right = "max " .. money(max) .. (gain > 0 and ("  " .. GREEN .. "+" .. short(gain) .. "|r") or "")
+			local right = "max " .. money(max) .. (gain > 0 and ("  " .. TX.gain .. "+" .. short(gain) .. "|r") or "")
 			local tip = { name, string.format(ns.T("Compra fino a %d, a non più di %s l'uno.", "Buy up to %d, at no more than %s each."), n, money(max)) }
 			if n < upTo then
 				tip[#tip + 1] = string.format(ns.T("Fino a %d: con l'oro che hai, tolta la riserva, la lista sopra la ricerca ne chiede %d.", "Up to %d: with your gold less the reserve, the list over the search asks %d."), upTo, n)
@@ -487,7 +491,7 @@ function T.DealLines(limit)
 	for k, o in ipairs(ns.Resale and ns.Resale.List(limit or 5) or {}) do
 		local n = tonumber(o.n) or 1
 		local where = (ns.Resale.Who and ns.Resale.Who(o)) or o.m or ns.T("un mercante", "a merchant")
-		local right = (o.m and (o.m:sub(1, 16) .. " · ") or "") .. GREEN .. "+" .. short(o.profit) .. "|r"
+		local right = (o.m and (o.m:sub(1, 16) .. " · ") or "") .. TX.gain .. "+" .. short(o.profit) .. "|r"
 		local tip = { o.name,
 			string.format(ns.T("Dal mercante all'asta: compra %d da %s a %s l'uno.", "Merchant to auction: buy %d from %s at %s each."), n, where, money(o.buy)),
 			string.format(ns.T("All'asta a %s: dopo il taglio e i depositi restano %s l'uno, %s in più.", "At auction at %s: after the cut and deposits %s each is left, %s more."), money(o.sell), money(o.net), money(o.profit)) }
@@ -496,7 +500,7 @@ function T.DealLines(limit)
 		end
 		if tonumber(o.lim) then tip[#tip + 1] = string.format(ns.T("Il mercante ne aveva %d.", "The merchant had %d."), o.lim) end
 		tip[#tip + 1] = ns.T("Il clic sulla merce è tuo: l'addon non compra.", "The click on the goods is yours: the addon does not buy.")
-		rows[#rows + 1] = { o.profit * n, 1000 + k, { VIOLET .. ns.T("Dal mercante all'asta", "Merchant to auction") .. "|r " .. string.format("%d× %s", n, o.name), right, o.i, tip } }
+		rows[#rows + 1] = { o.profit * n, 1000 + k, { TX.violet .. ns.T("Dal mercante all'asta", "Merchant to auction") .. "|r " .. string.format("%d× %s", n, o.name), right, o.i, tip } }
 	end
 	table.sort(rows, function(a, b) if a[1] ~= b[1] then return a[1] > b[1] end return a[2] < b[2] end)
 	local out = {}
@@ -541,7 +545,7 @@ function T.CarryLines(limit)
 		if own and tonumber(l.age) then
 			tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: i prezzi di %s sono di %d h fa.", "From your scans: the %s prices are %d h old."), house(l.to), math.floor(l.age / 3600))
 		end
-		out[#out + 1] = { string.format("%d× %s", n, name), house(l.at) .. "  " .. GREEN .. "+" .. short(gain) .. "|r", l.i, tip }
+		out[#out + 1] = { string.format("%d× %s", n, name), house(l.at) .. "  " .. TX.gain .. "+" .. short(gain) .. "|r", l.i, tip }
 	end
 	return out
 end
@@ -562,7 +566,7 @@ function T.PathLines(limit)
 			local tip = { string.format("%s %d → %d", tostring(p.name), skill, tonumber(path.to) or skill), L.Status(path, rows, skill, max, slug) }
 			if not first then
 				local there = skill >= (tonumber(path.target) or 300)
-				right = there and GREEN .. ns.T("arrivato", "there") .. "|r" or GREY .. (path.own and ns.T("fermo: vedi perché", "stuck: see why") or ns.T("sincronizza", "sync")) .. "|r"
+				right = there and TX.gain .. ns.T("arrivato", "there") .. "|r" or TX.muted .. (path.own and ns.T("fermo: vedi perché", "stuck: see why") or ns.T("sincronizza", "sync")) .. "|r"
 				-- The addon's own path says what it lacks to go on.
 				if path.own and not there then
 					for i, line in ipairs(type(path.notes) == "table" and path.notes or {}) do
@@ -572,10 +576,10 @@ function T.PathLines(limit)
 			else
 				local row = first
 				if first.kind == "r" and first.due then
-					left = left .. " · " .. GOLD_TEXT .. ns.T("impara ", "learn ") .. tostring(first.step.n) .. "|r"
+					left = left .. " · " .. TX.accent .. ns.T("impara ", "learn ") .. tostring(first.step.n) .. "|r"
 				else
 					if first.kind ~= "c" then row = rows[2] or first end
-					left = left .. " · " .. (row.learn and (GOLD_TEXT .. ns.T("impara ", "learn ") .. "|r") or "") .. (row.kind == "c" and L.Name(row.step) or tostring(row.step.n))
+					left = left .. " · " .. (row.learn and (TX.accent .. ns.T("impara ", "learn ") .. "|r") or "") .. (row.kind == "c" and L.Name(row.step) or tostring(row.step.n))
 				end
 				-- One horizon, the profession window's: the next step (the rank's
 				-- cost and the rest of the path to 300 on hover).
@@ -651,7 +655,7 @@ end
 local function recipeLines(limit)
 	local lines = {}
 	for _, v in ipairs(T.Recipes(limit)) do
-		lines[#lines + 1] = { v.name, GREEN .. "+" .. money(v.profit) .. "|r" .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
+		lines[#lines + 1] = { v.name, TX.gain .. "+" .. money(v.profit) .. "|r" .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
 	end
 	return lines
 end
@@ -772,25 +776,26 @@ local function text(parent, template, width, justify)
 	return fs
 end
 
--- A flat surface with a thin border, in the app's colours.
-local function surface(f, bg, border)
-	if f.SetBackdrop then
-		f:SetBackdrop({ bgFile = WHITE8, edgeFile = WHITE8, edgeSize = 1 })
-		f:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
-		f:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
-	else
-		local t = f:CreateTexture(nil, "BACKGROUND")
-		t:SetAllPoints(f)
-		t:SetColorTexture(bg[1], bg[2], bg[3], bg[4])
-	end
+-- A frame's ground and edge in the style chosen: the window's own
+-- (`bg` the canvas), else a block inside it (Theme.lua Th.Surface).
+local function surface(f, bg)
+	return Th.Surface(f, bg == CANVAS and "window" or "card")
 end
 
 local function hairline(parent, x, y, width)
 	local t = parent:CreateTexture(nil, "ARTWORK")
-	t:SetColorTexture(HAIRLINE[1], HAIRLINE[2], HAIRLINE[3], HAIRLINE[4])
+	Th.Tint(t, "hairline")
 	t:SetSize(width, 1)
 	t:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
 	return t
+end
+
+-- A row's glow under the mouse, in the style's colour.
+local function glow(b)
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints(b)
+	Th.Tint(hl, "hover")
+	return hl
 end
 
 -- An item's icon, when the client knows it.
@@ -810,15 +815,13 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 	col.title = text(parent, "GameFontNormalSmall", width)
 	col.title:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
 	col.title:SetText(ns.Upper(title))
-	col.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	Th.Ink(col.title, "accent")
 	col.hair = hairline(parent, x, y - 14, width)
 	for r = 1, rows do
 		local b = CreateFrame("Button", nil, parent)
 		b:SetSize(width, 19)
 		b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 20 - (r - 1) * 20)
-		local hl = b:CreateTexture(nil, "HIGHLIGHT")
-		hl:SetAllPoints(b)
-		hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.08)
+		glow(b)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
 		b.icon:SetSize(16, 16)
 		b.icon:SetPoint("LEFT", b, "LEFT", 2, 0)
@@ -912,7 +915,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 				if icon then b.icon:SetTexture(icon) b.icon:Show() else b.icon:Hide() end
 				b:Show()
 			elseif r == 1 and empty then
-				b.left:SetText(GREY .. empty .. "|r")
+				b.left:SetText(TX.muted .. empty .. "|r")
 				b.right:SetText("")
 				b.item, b.tip, b.click, b.menu = false, false, false, false
 				b.icon:Hide()
@@ -926,30 +929,75 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 end
 
 -- What another file's tab is drawn with (VendorUI.lua).
-T.W = { text = text, surface = surface, hairline = hairline, iconOf = iconOf, money = money, short = short,
-	GOLD = GOLD, GREEN = GREEN, RED = RED, GREY = GREY, GOLD_TEXT = GOLD_TEXT, SURFACE = SURFACE, HAIRLINE = HAIRLINE }
+-- The colours are the style's, read when asked (GREEN, RED, GREY,
+-- GOLD_TEXT: the text colours of the moment).
+local TEXT_NAMES = { GREEN = "gain", RED = "loss", GREY = "muted", GOLD_TEXT = "accent" }
+T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf = iconOf, money = money, short = short,
+	GOLD = GOLD, SURFACE = SURFACE, HAIRLINE = HAIRLINE, CANVAS = CANVAS, EDGE = EDGE }, {
+	__index = function(_, k) return TEXT_NAMES[k] and TX[TEXT_NAMES[k]] or nil end,
+})
 
 -- -------------------------------------------------------------------- tabs
 
 -- ---------------------------------------------------------------- the home
--- Today, top to bottom: the Next line (the guide's step and its one
--- button: a secure one when the step opens a profession, the terminal
--- being closed in combat), then on the left today's figures and the news
--- feed, on the right the opportunities. The first time, before any price,
--- only the welcome's four steps (Welcome.lua), with the button of the
--- first one that has one where the Next line's is. A block with nothing to
--- show is hidden.
+-- Today, «Fammi fare oro» / «Make me gold», the home, top to bottom:
+--   * one line: the gold the character has, the gold this session made,
+--     the day's number when the app sent one, where the prices come from
+--     and how old they are (today's figures on hover: T.FigureLines);
+--   * the one action now (Home.lua H.Hero): what, about how much, how
+--     long, how sure, with one big button that does its first step (a
+--     secure one when it opens a profession, the terminal being closed in
+--     combat);
+--   * the chips: Tutto · Farm · Creazioni · Compravendita / All · Farm ·
+--     Craft · Trade, and the news, secondary, a chip of its own with the
+--     count not read;
+--   * the list: every opportunity of the chip's kinds ranked by the gold
+--     an hour of the player's time (H.Ranking): each row its icon, what,
+--     what it brings and how long, where and why, the gold an hour in big
+--     figures and its action button; the rows with no figure yet (a farm
+--     spot whose pace is not measured, a request with no fee) after them,
+--     saying so. Never a figure made up.
+-- The first time, before any price, only the welcome's four steps
+-- (Welcome.lua), with the button of the first one that has one where the
+-- one action's goes.
 
--- Where its blocks sit at the terminal's first size; T.LayoutToday moves
--- and widens them with the window (`leftW`, `right`, `rightW`, `opps`,
--- `bottom`), up to `newsMax` news rows and `oppsMax` opportunities.
-local HOME = { top = -62, left = 16, leftW = 340, right = 384, rightW = 360, figures = 4, news = 14, opps = 8, oppH = 36, bottom = -380, newsMax = 30, oppsMax = 14 }
+-- Where its parts sit at the terminal's first size: the header line, the
+-- hero card (its height, its button's width), the chips, the list (its
+-- rows' height, the gold an hour's and the button's width). T.LayoutToday
+-- widens them with the window and gives the list the rows the height
+-- allows, up to `rowsMax` (the news up to `newsMax`).
+local HOME = { left = 12, width = 736, header = -6, hero = -24, heroH = 84, heroButton = 220, chips = -116, chipH = 20, list = -142,
+	rowH = 34, rateW = 96, buttonW = 88, rows = 7, rowsMax = 16, newsMax = 30, figures = 4 }
 T.HOME = HOME
 
--- Today's figures: with the app's data its number, the gold the plan
--- spends, this session's gold and the enchanting requests (T.CycleLines);
--- without it this session's gold and the requests; the next event the app
--- knows of. At most HOME.figures rows.
+-- The chips over the list (Home.lua H.FILTERS), and the news.
+T.CHIPS = { "all", "farm", "craft", "trade", "news" }
+T.filter = "all"
+
+local function chipLabel(id)
+	if id == "all" then return ns.T("Tutto", "All") end
+	if id == "farm" then return ns.T("Farm", "Farm") end
+	if id == "craft" then return ns.T("Creazioni", "Craft") end
+	if id == "trade" then return ns.T("Compravendita", "Trade") end
+	local unseen = ns.News and ns.News.Unseen() or 0
+	return unseen > 0 and string.format(ns.T("Novità · %d", "News · %d"), unseen) or ns.T("Novità", "News")
+end
+T.ChipLabel = chipLabel
+
+-- A chip chosen: the list shows its kinds (or the news).
+function T.SetFilter(id)
+	local known = false
+	for _, c in ipairs(T.CHIPS) do if c == id then known = true end end
+	T.filter = known and id or "all"
+	T.Refresh()
+	return T.filter
+end
+
+-- Today's figures, for the header line's hover: with the app's data its
+-- number, the gold the plan spends, this session's gold and the
+-- enchanting requests (T.CycleLines); without it this session's gold and
+-- the requests; the next event the app knows of. At most HOME.figures
+-- rows.
 function T.FigureLines()
 	local lines
 	if data() then
@@ -969,9 +1017,81 @@ function T.FigureLines()
 	return lines
 end
 
+-- Where the prices come from and how old they are: «prezzi dall'app, 3 h
+-- fa» (in red after 12 hours), «prezzi dalla tua scansione di 12 min fa»,
+-- or what to do for some.
+function T.PricesText()
+	local d = data()
+	if d then
+		local hours = math.max(0, (ns.Now() - (tonumber(d.generated) or ns.Now())) / 3600)
+		local age = hours < 1 and ns.T("meno di un'ora fa", "less than an hour ago") or string.format(ns.T("%d h fa", "%d h ago"), math.floor(hours))
+		local s = string.format(ns.T("prezzi dall'app, %s", "prices from the app, %s"), age)
+		return hours > 12 and (TX.loss .. s .. "|r") or s
+	end
+	local scan = ns.Scan and ns.Scan.AgeText and ns.Scan.AgeText()
+	if scan then return string.format(ns.T("prezzi dalla tua %s", "prices from your %s"), scan) end
+	return ns.T("ancora nessun prezzo: apri la casa d'aste", "no prices yet: open the auction house")
+end
+
+-- Today's one line: «Oro: 312g · in questa sessione +4g 20s · Oggi circa
+-- 38 g (tra 21 e 52) · prezzi dalla tua scansione di 12 min fa».
+function T.HeaderLine()
+	local parts = {}
+	if GetMoney then parts[1] = string.format(ns.T("Oro: %s", "Gold: %s"), short(GetMoney())) end
+	local S = ns.Session
+	local gold = S and S.SessionGold and S.SessionGold()
+	if gold then
+		local colour = gold:sub(1, 1) == "-" and TX.loss or TX.gain
+		parts[#parts + 1] = string.format(ns.T("in questa sessione %s", "this session %s"), colour .. gold .. "|r")
+	end
+	local today = type(ns.Lists().today) == "table" and ns.Lists().today or nil
+	if today then parts[#parts + 1] = TX.accent .. T.Headline(today) .. "|r" end
+	parts[#parts + 1] = T.PricesText()
+	return table.concat(parts, "  ·  ")
+end
+
+-- The header line's hover: today's figures, one a line.
+function T.HeaderTip()
+	local tip = { ns.T("Oggi", "Today") }
+	for _, l in ipairs(T.FigureLines()) do
+		local right = tostring(l[2] or "")
+		tip[#tip + 1] = tostring(l[1] or "") .. (right ~= "" and (": " .. right) or "")
+	end
+	tip[#tip + 1] = T.PricesText()
+	return tip
+end
+
+-- "+1g 20s" in green, a cost in red; whole gold from a gold up.
+local function signed(v)
+	v = tonumber(v) or 0
+	return (v < 0 and TX.loss or TX.gain) .. (v < 0 and "-" or "+") .. short(math.abs(math.floor(v + 0.5))) .. "|r"
+end
+
+-- An opportunity at a glance: { left (what), right (what it brings and
+-- how long), sub (where and why), rate (the gold an hour) }; a row with no
+-- figure yet: nothing on the right, a dash for the rate.
+function T.OpportunityText(o)
+	local sub = tostring(o.where or "") .. ((o.why and o.why ~= "") and (((o.where and o.where ~= "") and " · " or "") .. o.why) or "")
+	if not tonumber(o.rate) then return o.what, "", sub, TX.muted .. "—|r" end
+	local H = ns.Home
+	return o.what, signed(o.gold) .. "  " .. TX.muted .. H.MinutesText(o.minutes) .. "|r", sub,
+		(o.rate < 0 and TX.loss or TX.accent) .. H.RateText(o.rate) .. "|r"
+end
+
+-- A row's hover: the sum behind its place (Home.lua H.Tip); a row with no
+-- figure yet says what it lacks.
+function T.OpportunityTip(o)
+	if tonumber(o.rate) and tonumber(o.gold) then return ns.Home.Tip(o) end
+	local tip = { o.what }
+	if o.where and o.where ~= "" then tip[#tip + 1] = o.where end
+	if o.why and o.why ~= "" then tip[#tip + 1] = o.why end
+	tip[#tip + 1] = ns.T("Nessuna cifra di oro all'ora: l'addon non ne inventa. Il suo posto nella lista viene quando c'è.", "No gold an hour figure: the addon never makes one up. Its place in the list comes once there is one.")
+	return tip
+end
+
 -- The colour of a kind of news not read yet: what wants a look (an
 -- undercut, a warning) in orange, what earns (a flip, a sale) in green.
-local NEWS_COLOURS = { undercut = "|cffff9030", alert = "|cffff9030", vendor = GREEN, sold = GREEN }
+local NEWS_COLOURS = { undercut = "warn", alert = "warn", vendor = "gain", sold = "gain" }
 
 -- The news, as rows: newest first, those not read yet in white with a gold
 -- dot, the rest in grey; how long ago on the right; the whole line and
@@ -979,14 +1099,14 @@ local NEWS_COLOURS = { undercut = "|cffff9030", alert = "|cffff9030", vendor = G
 function T.NewsLines(limit)
 	local N = ns.News
 	local out = {}
-	for _, e in ipairs(N and N.Items(limit or HOME.news) or {}) do
-		local colour = NEWS_COLOURS[e.kind]
+	for _, e in ipairs(N and N.Items(limit or HOME.newsRows or 14) or {}) do
+		local colour = NEWS_COLOURS[e.kind] and TX[NEWS_COLOURS[e.kind]]
 		local words = N.Text(e)
-		local left = e.seen and (GREY .. words .. "|r") or (GOLD_TEXT .. "•|r " .. (colour and (colour .. words .. "|r") or words))
+		local left = e.seen and (TX.muted .. words .. "|r") or (TX.accent .. "•|r " .. (colour and (colour .. words .. "|r") or words))
 		local tip = { e.seen and ns.T("Novità", "News") or ns.T("Novità da leggere", "News, unread"), words }
 		local hint = N.ActionText(e.action)
 		tip[#tip + 1] = hint or ns.T("Clic: segna come letta.", "Click: mark it read.")
-		out[#out + 1] = { left, GREY .. N.Age(e.at) .. "|r", nil, tip, function()
+		out[#out + 1] = { left, TX.muted .. N.Age(e.at) .. "|r", nil, tip, function()
 			N.Open(e)
 			T.Refresh()
 		end, item = e }
@@ -994,105 +1114,180 @@ function T.NewsLines(limit)
 	return out
 end
 
--- An opportunity's row: what and its gold and minutes; under it, where and
--- why now, and the gold an hour; the sum on hover; a click leads to where
--- it is done.
-local function oppRow(parent, x, y, width)
+-- What an opportunity, or the one action, shows without an item: a coin,
+-- a sword for a kill, a flower for a herb, a fishing pole, the enchanter's
+-- quill.
+local KIND_ICONS = {
+	farm = "Interface\\Icons\\INV_Sword_04", service = "Interface\\Icons\\Trade_Engraving", vendor = "Interface\\Icons\\INV_Misc_Coin_02",
+	path = "Interface\\Icons\\INV_Misc_Note_01", default = "Interface\\Icons\\INV_Misc_Coin_01",
+}
+function T.KindIcon(o)
+	if type(o) ~= "table" then return KIND_ICONS.default end
+	local icon = iconOf(o.item)
+	if icon then return icon end
+	if o.kind == "farm" and type(o.farm) == "string" then
+		local k = o.farm:sub(1, 1)
+		if k == "o" then return "Interface\\Icons\\INV_Misc_Flower_02" end
+		if k == "f" then return "Interface\\Icons\\Trade_Fishing" end
+	end
+	return KIND_ICONS[o.kind] or KIND_ICONS.default
+end
+
+-- Sentences on hover, the first as the title.
+local function showLines(owner, lines)
+	if not (GameTooltip and type(lines) == "table" and lines[1]) then return end
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	for i, line in ipairs(lines) do
+		if i == 1 then GameTooltip:AddLine(tostring(line), GOLD[1], GOLD[2], GOLD[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
+	end
+	GameTooltip:Show()
+end
+
+-- A secure button that opens a profession (a click of the player's, as in
+-- the spellbook), with the recipe to pick once it opens (Home.lua
+-- H.PickOnOpen). Its spell changes only out of combat.
+local function openButton(parent, width, height)
+	local b = CreateFrame("Button", nil, parent, "SecureActionButtonTemplate,UIPanelButtonTemplate")
+	b:SetSize(width, height)
+	b:RegisterForClicks("AnyUp", "AnyDown")
+	b:SetAttribute("type", "spell")
+	b:SetScript("PostClick", function(self) if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell) end end)
+	b:Hide()
+	return b
+end
+
+-- The short word a row's button says (the one action's button has room
+-- for the whole label).
+local function shortLabel(a)
+	if not a then return "" end
+	return a.short or a.label or ""
+end
+
+-- A row of the list: its icon, what, what it brings and how long, where
+-- and why, the gold an hour in big figures, its button (and a secure twin
+-- for a profession to open); the sum on hover; a click on the row leads
+-- to where it is done.
+local function rankRow(parent)
 	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(width, HOME.oppH - 2)
-	b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-	local hl = b:CreateTexture(nil, "HIGHLIGHT")
-	hl:SetAllPoints(b)
-	hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.08)
+	b:SetSize(HOME.width, HOME.rowH - 2)
+	glow(b)
 	b.icon = b:CreateTexture(nil, "ARTWORK")
-	b.icon:SetSize(16, 16)
-	b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
-	b.left = text(b, "GameFontHighlightSmall", width - 24 - 116)
-	b.left:SetPoint("TOPLEFT", b, "TOPLEFT", 22, -3)
-	b.right = text(b, "GameFontHighlightSmall", 116, "RIGHT")
-	b.right:SetPoint("TOPRIGHT", b, "TOPRIGHT", -2, -3)
-	b.sub = text(b, "GameFontDisableSmall", width - 24 - 76)
-	b.sub:SetPoint("TOPLEFT", b, "TOPLEFT", 22, -18)
-	b.rate = text(b, "GameFontDisableSmall", 76, "RIGHT")
-	b.rate:SetPoint("TOPRIGHT", b, "TOPRIGHT", -2, -18)
-	b:SetScript("OnClick", function(self) if self.click then ns.Safe(self.click) end end)
-	b:SetScript("OnEnter", function(self)
-		if not (GameTooltip and type(self.tip) == "table" and self.tip[1]) then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		for i, line in ipairs(self.tip) do
-			if i == 1 then GameTooltip:AddLine(tostring(line), GOLD[1], GOLD[2], GOLD[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
+	b.icon:SetSize(26, 26)
+	b.icon:SetPoint("LEFT", b, "LEFT", 2, 0)
+	b.left = text(b, Th.Font("body"), 300)
+	b.left:SetPoint("TOPLEFT", b, "TOPLEFT", 34, -3)
+	b.right = text(b, Th.Font("body"), 124, "RIGHT")
+	b.sub = text(b, Th.Font("muted"), 400)
+	b.sub:SetPoint("TOPLEFT", b, "TOPLEFT", 34, -18)
+	b.rate = text(b, Th.Font("figure"), HOME.rateW, "RIGHT")
+	b.go = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
+	b.go:SetSize(HOME.buttonW, 20)
+	b.go:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+	b.go:SetScript("OnClick", function(self)
+		local a = self.action
+		if a and type(a.run) == "function" then
+			local ok, err = pcall(a.run)
+			if not ok then ns.RecordError(err) end
 		end
-		GameTooltip:Show()
+		T.Refresh()
 	end)
+	b.go:Hide()
+	b.open = openButton(b, HOME.buttonW, 20)
+	b.open:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+	b:SetScript("OnClick", function(self) if self.click then ns.Safe(self.click) end end)
+	b:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	b:Hide()
 	return b
 end
 
--- "+1g 20s" in green, a cost in red; whole gold from a gold up.
-local function signed(v)
-	v = tonumber(v) or 0
-	return (v < 0 and RED or GREEN) .. (v < 0 and "-" or "+") .. short(math.abs(math.floor(v + 0.5))) .. "|r"
-end
-
--- An opportunity at a glance: { left, right, sub, rate }.
-function T.OpportunityText(o)
-	return o.what, signed(o.gold) .. "  " .. GREY .. ns.Home.MinutesText(o.minutes) .. "|r",
-		tostring(o.where or "") .. ((o.why and o.why ~= "") and (" · " .. o.why) or ""),
-		string.format(ns.T("%s/ora", "%s/h"), short(math.floor((o.rate or 0) + 0.5)))
+-- A chip: a small switch over the list, gold when chosen.
+local function chipButton(parent, id)
+	local b = CreateFrame("Button", nil, parent, BACKDROP)
+	Th.Surface(b, "chip")
+	b:SetSize(80, HOME.chipH)
+	b.on = b:CreateTexture(nil, "BORDER")
+	b.on:SetAllPoints(b)
+	Th.Tint(b.on, "chosen")
+	glow(b)
+	b.label = text(b, Th.Font("body"), 80, "CENTER")
+	b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+	b.id = id
+	b:SetScript("OnClick", function(self) ns.Safe(T.SetFilter, self.id) end)
+	return b
 end
 
 local function buildToday(p)
-	-- The Next line: the step, a line under it, the button on the right.
-	p.guideTitle = text(p, "GameFontNormalLarge", 490)
-	p.guideTitle:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -10)
-	p.guideLines = { text(p, "GameFontHighlightSmall", 490) }
-	p.guideLines[1]:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -32)
+	-- The one line over everything.
+	p.header = CreateFrame("Button", nil, p)
+	p.header:SetSize(HOME.width, 16)
+	p.header:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.header)
+	p.header.text = text(p.header, Th.Font("body"), HOME.width)
+	p.header.text:SetPoint("LEFT", p.header, "LEFT", 2, 0)
+	p.header:SetScript("OnEnter", function(self) ns.Safe(function() showLines(self, T.HeaderTip()) end) end)
+	p.header:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	-- The one action: a card, its icon, what (large), the figures, where
+	-- and why, the big button on the right.
+	p.hero = CreateFrame("Button", nil, p, BACKDROP)
+	surface(p.hero, SURFACE)
+	p.hero:SetSize(HOME.width, HOME.heroH)
+	p.hero:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.hero)
+	p.hero.icon = p.hero:CreateTexture(nil, "ARTWORK")
+	p.hero.icon:SetSize(40, 40)
+	p.hero.icon:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 12, -12)
+	p.guideTitle = text(p.hero, Th.Font("hero"), 400)
+	p.guideTitle:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -11)
+	p.heroFigures = text(p.hero, Th.Font("normal"), 400)
+	p.heroFigures:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -35)
+	p.guideLines = { text(p.hero, Th.Font("body"), 400) }
+	p.guideLines[1]:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -57)
+	p.hero:SetScript("OnClick", function()
+		local o = T.hero and T.hero.o
+		if o and o.click then ns.Safe(o.click) end
+	end)
+	p.hero:SetScript("OnEnter", function(self) if T.hero and T.hero.tip then showLines(self, T.hero.tip) end end)
+	p.hero:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	-- Its button: the step's own, or the opportunity's first step (Home.lua
+	-- H.Press); the welcome's step's the first time. A profession opens by
+	-- the secure twin beside it.
 	p.guideButton = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-	p.guideButton:SetSize(220, 26)
-	p.guideButton:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -12)
+	p.guideButton:SetSize(HOME.heroButton, 30)
 	p.guideButton:SetScript("OnClick", function(self)
-		-- A step of the welcome: its own action. The key's own action where
-		-- the game's window is open; else the step's own button.
 		if self.step then
 			if ns.Welcome then ns.Safe(ns.Welcome.Press, self.step) end
-			T.Refresh()
-		elseif self.key then
-			if AzerothCapital_Next then AzerothCapital_Next() end
-			T.Refresh()
-		elseif ns.Session and ns.Session.Press then
-			ns.Session.Press()
+		elseif ns.Home and T.hero then
+			ns.Safe(ns.Home.Press, T.hero)
 		end
+		T.Refresh()
 	end)
-	p.guideOpen = CreateFrame("Button", nil, p, "SecureActionButtonTemplate,UIPanelButtonTemplate")
-	p.guideOpen:SetSize(220, 26)
-	p.guideOpen:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -12)
-	p.guideOpen:RegisterForClicks("AnyUp", "AnyDown")
-	p.guideOpen:SetAttribute("type", "spell")
-	p.guideOpen:Hide()
-	p.nextLine = hairline(p, 12, -54, W - 44)
-	-- Left: today's figures, then the news; right: the opportunities.
-	p.cycle = column(p, ns.T("Oggi", "Today"), HOME.left, HOME.top, HOME.leftW, HOME.figures, 120)
-	p.news = column(p, ns.T("Novità", "News"), HOME.left, HOME.top, HOME.leftW, HOME.newsMax, 52)
+	p.guideOpen = openButton(p, HOME.heroButton, 30)
+	local level = p.hero.GetFrameLevel and tonumber((p.hero:GetFrameLevel()))
+	if level then
+		if p.guideButton.SetFrameLevel then p.guideButton:SetFrameLevel(level + 3) end
+		if p.guideOpen.SetFrameLevel then p.guideOpen:SetFrameLevel(level + 3) end
+	end
+	-- The chips, the note on the right of them.
+	p.chips = {}
+	for i, id in ipairs(T.CHIPS) do
+		p.chips[i] = chipButton(p, id)
+	end
+	p.opps = { rows = {} }
+	p.opps.title = text(p, Th.Font("muted"), 220, "RIGHT")
+	p.opps.title:SetText(ns.T("oro per ora del tuo tempo", "gold per hour of your time"))
+	p.opps.empty = text(p, Th.Font("muted"), HOME.width)
+	if p.opps.empty.SetWordWrap then p.opps.empty:SetWordWrap(true) end
+	for r = 1, HOME.rowsMax do p.opps.rows[r] = rankRow(p) end
+	-- The news, where the list goes when its chip is chosen.
+	p.news = column(p, ns.T("Novità", "News"), HOME.left, HOME.list, HOME.width, HOME.newsMax, 64)
+	p.news:SetShown(false)
 	p.markRead = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-	p.markRead:SetSize(150, 16)
+	p.markRead:SetSize(150, 18)
 	p.markRead:SetText(ns.T("Segna tutto come letto", "Mark all read"))
 	p.markRead:SetScript("OnClick", function()
 		if ns.News then ns.News.MarkAllRead() end
 		T.Refresh()
 	end)
-	p.opps = { rows = {} }
-	p.opps.title = text(p, "GameFontNormalSmall", HOME.rightW)
-	p.opps.title:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.right, HOME.top)
-	p.opps.title:SetText(ns.Upper(ns.T("Opportunità", "Opportunities")))
-	p.opps.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-	p.opps.hair = hairline(p, HOME.right, HOME.top - 14, HOME.rightW)
-	p.opps.note = text(p, "GameFontDisableSmall", 200, "RIGHT")
-	p.opps.note:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.right + HOME.rightW, HOME.top)
-	p.opps.note:SetText(ns.T("oro per ora del tuo tempo", "gold per hour of your time"))
-	for r = 1, HOME.oppsMax do
-		p.opps.rows[r] = oppRow(p, HOME.right, HOME.top - 20 - (r - 1) * HOME.oppH, HOME.rightW)
-	end
+	p.markRead:Hide()
 	-- The first time: the welcome's four steps, each ticked when done.
 	p.steps = {}
 	for i = 1, 4 do
@@ -1114,15 +1309,15 @@ end
 
 -- The welcome's four steps on the tab, or hidden (`steps` nil).
 local function fillSteps(p, steps)
-	p.stepsTitle:SetText(steps and (GOLD_TEXT .. ns.T("Per cominciare, quattro passi:", "To start, four steps:") .. "|r") or "")
+	p.stepsTitle:SetText(steps and (TX.accent .. ns.T("Per cominciare, quattro passi:", "To start, four steps:") .. "|r") or "")
 	if steps then p.stepsTitle:Show() else p.stepsTitle:Hide() end
 	for i, st in ipairs(p.steps) do
 		local step = steps and steps[i]
 		if step then
 			st.tick:SetTexture(step.done and "Interface\\RaidFrame\\ReadyCheck-Ready" or "Interface\\RaidFrame\\ReadyCheck-Waiting")
 			st.tick:Show()
-			st.text:SetText((step.done and GREY or "|cffffffff") .. i .. ". " .. step.title .. "|r")
-			st.note:SetText(GREY .. (step.note or "") .. (step.more and (" · " .. step.more) or "") .. "|r")
+			st.text:SetText((step.done and TX.muted or "|cffffffff") .. i .. ". " .. step.title .. "|r")
+			st.note:SetText(TX.muted .. (step.note or "") .. (step.more and (" · " .. step.more) or "") .. "|r")
 			st.text:Show() st.note:Show()
 		else
 			st.tick:Hide() st.text:Hide() st.note:Hide()
@@ -1130,15 +1325,33 @@ local function fillSteps(p, steps)
 	end
 end
 
--- The button of the welcome's first step that has one, where the Next
--- line's goes: a secure one when it opens a profession.
+-- The one action's buttons where they go: on the hero card's right, or
+-- (the first time) at the top right of the tab, for the welcome's step.
+-- Secure: placed out of combat only.
+local function placeButtons(p, welcome)
+	if InCombatLockdown and InCombatLockdown() then return end
+	for _, b in ipairs({ p.guideButton, p.guideOpen }) do
+		b:ClearAllPoints()
+		if welcome then
+			b:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -12)
+		else
+			b:SetPoint("RIGHT", p.hero, "RIGHT", -14, 0)
+		end
+	end
+end
+
+-- The button of the welcome's first step that has one, where the one
+-- action's goes: a secure one when it opens a profession.
 local function fillStepButton(p, steps)
 	if InCombatLockdown and InCombatLockdown() then return end
+	placeButtons(p, true)
 	local b, step = ns.Welcome.MainButton(steps)
-	p.guideButton.key, p.guideButton.step = nil, nil
+	-- (false, not nil: a field left unset is never read as set)
+	p.guideButton.key, p.guideButton.step = false, false
 	if b and b.kind == "open" then
 		p.guideButton:Hide()
 		p.guideOpen:SetAttribute("spell", b.prof)
+		p.guideOpen.spell = false
 		p.guideOpen:SetText(b.label)
 		p.guideOpen:Show()
 	elseif b then
@@ -1153,29 +1366,51 @@ local function fillStepButton(p, steps)
 	end
 end
 
-local function showNext(p, on)
-	for _, w in ipairs({ p.guideTitle, p.guideLines[1], p.nextLine }) do if on then w:Show() else w:Hide() end end
+-- The parts of the home shown or hidden (the first time only the steps).
+local function showHome(p, on)
+	for _, w in ipairs({ p.header, p.hero, p.guideTitle, p.heroFigures, p.guideLines[1], p.opps.title, p.opps.empty }) do
+		if on then w:Show() else w:Hide() end
+	end
+	for _, c in ipairs(p.chips) do if on then c:Show() else c:Hide() end end
 	if not on then
+		for _, b in ipairs(p.opps.rows) do b:Hide() end
+		p.news:SetShown(false)
+		p.news:Fill({})
+		p.markRead:Hide()
 		p.guideButton:Hide()
 		if not (InCombatLockdown and InCombatLockdown()) then p.guideOpen:Hide() end
 	end
 end
 
--- The Next line: the step, the line under it, its one button.
-function T.FillGuide(p)
-	local S = ns.Session
-	local n = S and S.Next and S.Next()
-	if not n then return end
-	p.guideTitle:SetText(GOLD_TEXT .. (n.title or "") .. "|r")
-	p.guideLines[1]:SetText(n.detail or "")
-	local b = n.button or { kind = "none" }
-	p.guideButton.key = b.kind == "key" or nil
-	p.guideButton.step = nil
+-- The one action (Home.lua H.Hero) on the card: what, the figures (about
+-- how much, how long, how sure, the gold an hour), where and why or the
+-- guide's line, and its one button. Kept in T.hero for the button and the
+-- hover.
+function T.FillHero(p)
+	local H = ns.Home
+	local hero = H and H.Hero and H.Hero()
+	T.hero = hero
+	if not hero then return end
+	local opp = hero.source == "opportunity"
+	p.guideTitle:SetText((opp and TX.white or TX.accent) .. (hero.title or "") .. "|r")
+	local figures = hero.figures and (hero.figures .. (tonumber(hero.rate) and ("  ·  " .. TX.accent .. H.RateText(hero.rate) .. "|r") or "")) or nil
+	p.heroFigures:SetText(figures or "")
+	p.guideLines[1]:SetText(opp and (TX.muted .. (hero.detail or "") .. "|r") or (hero.detail or ""))
+	-- Without figures the line under the title moves up.
+	p.guideLines[1]:ClearAllPoints()
+	p.guideLines[1]:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, figures and -57 or -37)
+	p.hero.icon:SetTexture(T.KindIcon(hero.o or { item = hero.item }))
+	p.hero.icon:Show()
+	local b = hero.button or { kind = "none" }
+	p.guideButton.key = (b.kind == "guide" and b.key) or false
+	p.guideButton.step = false
 	-- Secure buttons change only out of combat.
 	if InCombatLockdown and InCombatLockdown() then return end
+	placeButtons(p, false)
 	if b.kind == "open" then
 		p.guideButton:Hide()
 		p.guideOpen:SetAttribute("spell", b.prof)
+		p.guideOpen.spell = b.spell or false
 		p.guideOpen:SetText(b.label)
 		p.guideOpen:Show()
 	else
@@ -1190,107 +1425,180 @@ function T.FillGuide(p)
 	end
 end
 
+-- The chips: the one chosen in gold.
+local function fillChips(p)
+	for _, c in ipairs(p.chips) do
+		c.label:SetText(chipLabel(c.id))
+		local on = c.id == T.filter
+		if on then c.on:Show() else c.on:Hide() end
+		local col = on and GOLD or Th.C.idle
+		c.label:SetTextColor(col[1], col[2], col[3])
+	end
+end
+
+-- What the list says when a chip has nothing to show: why, never a row
+-- made up.
+function T.EmptyText(filter)
+	if filter == "farm" then
+		local W = ns.World
+		if W and W.Loaded and not W.Loaded() then
+			return (W.state and W.state ~= "combat" and W.Why) and W.Why() or ns.T("Il catalogo del mondo si carica…", "The world catalogue is loading…")
+		end
+		return ns.T("Nessun posto noto con abbastanza dati qui per il tuo livello.", "No spot known with enough data here for your level.")
+	elseif filter == "craft" then
+		return ns.T("Nessuna creazione che renda ai prezzi di adesso: apri le tue professioni, e la casa d'aste per i prezzi.",
+			"No craft that pays at today's prices: open your professions, and the auction house for prices.")
+	elseif filter == "trade" then
+		return ns.T("Nessuno scambio che renda adesso: la prossima scansione della casa d'aste ne cerca di nuovi.",
+			"No trade that pays right now: the next auction house scan looks for new ones.")
+	end
+	return ns.T("Ancora nessuna opportunità ai prezzi di adesso: il prossimo passo qui sopra dice cosa fare.", "No opportunity at today's prices yet: the next step above says what to do.")
+end
+
+-- One row of the list from an opportunity (its button: Home.lua H.Action;
+-- a secure one out of combat only).
+local function fillRow(b, o)
+	local left, right, sub, rate = T.OpportunityText(o)
+	b.left:SetText(left or "")
+	b.right:SetText(right or "")
+	b.sub:SetText(sub or "")
+	b.rate:SetText(rate or "")
+	b.tip, b.click, b.o = T.OpportunityTip(o), o.click or false, o
+	b.icon:SetTexture(T.KindIcon(o))
+	b.icon:Show()
+	local a = ns.Home.Action(o)
+	b.go.action = a
+	if InCombatLockdown and InCombatLockdown() then return end
+	if a and a.kind == "open" then
+		b.go:Hide()
+		b.open:SetAttribute("spell", a.prof)
+		b.open.spell = a.spell or false
+		b.open:SetText(shortLabel(a))
+		b.open:Show()
+	else
+		b.open:Hide()
+		if a and a.kind == "action" then
+			b.go:SetText(shortLabel(a))
+			b.go:Show()
+		else
+			b.go:Hide()
+		end
+	end
+end
+
 local function fillToday(p)
 	local Wc = ns.Welcome
 	if Wc and Wc.TodayFirst() then
 		-- Only the welcome's steps: nothing else would have anything to say
 		-- yet.
 		local steps = Wc.Steps()
-		showNext(p, false)
-		p.cycle:SetShown(false) p.cycle:Fill({})
-		p.news:SetShown(false) p.news:Fill({})
-		p.markRead:Hide()
-		p.opps.title:Hide() p.opps.hair:Hide() p.opps.note:Hide()
-		for _, b in ipairs(p.opps.rows) do b:Hide() end
+		showHome(p, false)
 		fillSteps(p, steps)
 		fillStepButton(p, steps)
 		return
 	end
+	local P = ns.Perf
+	local t0 = P and P.Clock()
 	fillSteps(p, nil)
-	showNext(p, true)
-	T.FillGuide(p)
-	-- Left: the figures (when there are any), the news under them.
-	local figures = T.FigureLines()
-	local top = HOME.top
-	if #figures > 0 then
-		p.cycle:Place(top, #figures)
-		p.cycle:SetShown(true)
-		p.cycle:Fill(figures)
-		top = top - 20 - #figures * 20 - 8
-	else
-		p.cycle:SetShown(false)
-		p.cycle:Fill({})
-	end
-	local room = math.max(0, math.min(HOME.newsMax, math.floor((top - 20 - HOME.bottom) / 20)))
-	local news = T.NewsLines(room)
-	local unseen = ns.News and ns.News.Unseen() or 0
-	p.news:SetTitle(unseen > 0 and string.format(ns.T("Novità · %d da leggere", "News · %d unread"), unseen) or ns.T("Novità", "News"))
-	if #news > 0 and room > 0 then
-		p.news:Place(top, room)
+	showHome(p, true)
+	p.header.text:SetText(T.HeaderLine())
+	T.FillHero(p)
+	fillChips(p)
+	-- The farm spots come with the world catalogue: loaded once, put off.
+	if ns.Home and ns.Home.WantWorld then ns.Home.WantWorld() end
+	local S = ns.Services
+	T.todayRequests = (S and S.Enchanter and S.Enchanter() and S.ToFulfil) and #S.ToFulfil() or 0
+	if T.filter == "news" then
+		for _, b in ipairs(p.opps.rows) do b:Hide() end
+		p.opps.title:Hide()
+		local room = math.max(1, math.min(HOME.newsMax, HOME.newsRows or 10))
+		local news = T.NewsLines(room)
+		local unseen = ns.News and ns.News.Unseen() or 0
+		p.news:SetTitle(unseen > 0 and string.format(ns.T("Novità · %d da leggere", "News · %d unread"), unseen) or ns.T("Novità", "News"))
+		p.news:Place(HOME.list, room)
 		p.news:SetShown(true)
-		p.news:Fill(news)
-		p.markRead:ClearAllPoints()
-		p.markRead:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.left + HOME.leftW, top + 2)
-		p.markRead:Show()
-		if unseen > 0 then p.markRead:Enable() else p.markRead:Disable() end
+		p.news:Fill(news, ns.T("Nessuna novità per ora.", "No news for now."))
+		if #news > 0 then
+			p.markRead:Show()
+			if unseen > 0 then p.markRead:Enable() else p.markRead:Disable() end
+		else
+			p.markRead:Hide()
+		end
+		p.opps.empty:SetText("")
+		p.opps.empty:Hide()
 	else
 		p.news:SetShown(false)
 		p.news:Fill({})
 		p.markRead:Hide()
-	end
-	-- Right: the opportunities, the best gold an hour first.
-	local opps = ns.Home and ns.Home.Opportunities(HOME.opps) or {}
-	local on = #opps > 0
-	for _, w in ipairs({ p.opps.title, p.opps.hair, p.opps.note }) do if on then w:Show() else w:Hide() end end
-	for r, b in ipairs(p.opps.rows) do
-		local o = opps[r]
-		if o then
-			local left, right, sub, rate = T.OpportunityText(o)
-			b.left:SetText(left)
-			b.right:SetText(right)
-			b.sub:SetText(sub)
-			b.rate:SetText(rate)
-			b.tip, b.click, b.o = ns.Home.Tip(o), o.click or false, o
-			local icon = iconOf(o.item)
-			if icon then b.icon:SetTexture(icon) b.icon:Show() else b.icon:Hide() end
-			b:Show()
+		local list = ns.Home and ns.Home.Ranking(T.filter, HOME.rows) or {}
+		if #list > 0 then p.opps.title:Show() else p.opps.title:Hide() end
+		for r, b in ipairs(p.opps.rows) do
+			local o = r <= HOME.rows and list[r]
+			if o then
+				fillRow(b, o)
+				b:Show()
+			else
+				b:Hide()
+				if not (InCombatLockdown and InCombatLockdown()) then b.open:Hide() end
+			end
+		end
+		if #list == 0 then
+			p.opps.empty:SetText(TX.muted .. T.EmptyText(T.filter) .. "|r")
+			p.opps.empty:Show()
 		else
-			b:Hide()
+			p.opps.empty:SetText("")
+			p.opps.empty:Hide()
 		end
 	end
+	if P then P.Add("today", P.Clock() - t0) end
 end
 
--- Today at the pane's width and height (`w`, `h`): the left block keeps
--- its share of the width (340 of 700 at the first size), the right one the
--- rest; the news and the opportunities take the rows the height gives.
+-- Today at the pane's width and height (`w`, `h`): every part as wide as
+-- the pane; the list takes the rows the height gives (the news too).
 function T.LayoutToday(p, w, h)
-	local total = w - 60
-	HOME.leftW = math.floor(total * 340 / 700)
-	HOME.rightW = total - HOME.leftW
-	HOME.right = HOME.left + HOME.leftW + 28
-	HOME.bottom = -(h - 8)
-	HOME.opps = math.max(1, math.min(HOME.oppsMax, math.floor((h - 8 + HOME.top - 20) / HOME.oppH)))
-	local guideW = math.max(200, w - 32 - 236)
-	p.guideTitle:SetWidth(guideW)
-	p.guideLines[1]:SetWidth(guideW)
-	p.nextLine:SetWidth(w - 24)
-	p.cycle:Resize(HOME.left, HOME.leftW)
-	p.news:Resize(HOME.left, HOME.leftW)
-	p.opps.title:SetWidth(HOME.rightW)
-	p.opps.title:ClearAllPoints()
-	p.opps.title:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.right, HOME.top)
-	p.opps.hair:SetWidth(HOME.rightW)
-	p.opps.hair:ClearAllPoints()
-	p.opps.hair:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.right, HOME.top - 14)
-	p.opps.note:ClearAllPoints()
-	p.opps.note:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.right + HOME.rightW, HOME.top)
-	for r, b in ipairs(p.opps.rows) do
-		b:SetWidth(HOME.rightW)
-		b:ClearAllPoints()
-		b:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.right, HOME.top - 20 - (r - 1) * HOME.oppH)
-		b.left:SetWidth(HOME.rightW - 24 - 116)
-		b.sub:SetWidth(HOME.rightW - 24 - 76)
+	HOME.width = math.max(300, w - 2 * HOME.left)
+	HOME.rows = math.max(1, math.min(HOME.rowsMax, math.floor((h - 8 + HOME.list) / HOME.rowH)))
+	HOME.newsRows = math.max(1, math.min(HOME.newsMax, math.floor((h - 8 + HOME.list - 20) / 20)))
+	p.header:SetWidth(HOME.width)
+	p.header.text:SetWidth(HOME.width - 4)
+	p.hero:SetWidth(HOME.width)
+	local inner = math.max(160, HOME.width - 64 - HOME.heroButton - 28)
+	p.guideTitle:SetWidth(inner)
+	p.heroFigures:SetWidth(inner)
+	p.guideLines[1]:SetWidth(inner)
+	-- The chips from the left, as wide as their words (in a small font
+	-- under 64); the note at the right.
+	local x = HOME.left
+	for _, c in ipairs(p.chips) do
+		local width = math.max(56, math.min(120, (ns.Results and ns.Results.Chars and ns.Results.Chars(chipLabel(c.id)) or 8) * 7 + 18))
+		c:SetSize(width, HOME.chipH)
+		c.label:SetWidth(width - 4)
+		c:ClearAllPoints()
+		c:SetPoint("TOPLEFT", p, "TOPLEFT", x, HOME.chips)
+		x = x + width + 6
 	end
+	p.opps.title:ClearAllPoints()
+	p.opps.title:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.left + HOME.width, HOME.chips - 4)
+	p.opps.title:SetWidth(math.max(60, HOME.left + HOME.width - x - 8))
+	p.markRead:ClearAllPoints()
+	p.markRead:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.left + HOME.width, HOME.chips - 1)
+	p.opps.empty:ClearAllPoints()
+	p.opps.empty:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left + 4, HOME.list - 4)
+	p.opps.empty:SetWidth(HOME.width - 8)
+	local textW = HOME.width - 34 - HOME.rateW - HOME.buttonW - 14
+	for r, b in ipairs(p.opps.rows) do
+		b:SetWidth(HOME.width)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.list - (r - 1) * HOME.rowH)
+		b.left:SetWidth(math.max(60, textW - 128))
+		b.sub:SetWidth(math.max(60, textW))
+		b.right:ClearAllPoints()
+		b.right:SetPoint("TOPRIGHT", b, "TOPLEFT", 34 + textW, -3)
+		b.rate:ClearAllPoints()
+		b.rate:SetPoint("RIGHT", b, "RIGHT", -(HOME.buttonW + 8), 0)
+	end
+	p.news:Resize(HOME.left, HOME.width)
+	p.news:Place(HOME.list, HOME.newsRows)
 	for _, st in ipairs(p.steps) do
 		st.text:SetWidth(math.min(560, w - 120))
 		st.note:SetWidth(math.min(560, w - 120))
@@ -1306,7 +1614,7 @@ local function buildMarket(p)
 	p.search:SetScript("OnEnterPressed", function(self)
 		local id = T.Find(self:GetText())
 		if self.ClearFocus then self:ClearFocus() end
-		if id then ns.Safe(T.ShowItem, id) else T.panes.market.name:SetText(GREY .. ns.T("Oggetto non trovato: scrivi il nome esatto o l'ID.", "Item not found: type its exact name or ID.") .. "|r") end
+		if id then ns.Safe(T.ShowItem, id) else T.panes.market.name:SetText(TX.muted .. ns.T("Oggetto non trovato: scrivi il nome esatto o l'ID.", "Item not found: type its exact name or ID.") .. "|r") end
 	end)
 	p.search:SetScript("OnEscapePressed", function(self) if self.ClearFocus then self:ClearFocus() end end)
 	p.hint = text(p, "GameFontDisableSmall", 130)
@@ -1359,11 +1667,11 @@ local function buildMarket(p)
 	p.chart = CreateFrame("Frame", nil, p, BACKDROP)
 	p.chart:SetSize(346, 116)
 	p.chart:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -102)
-	surface(p.chart, SURFACE, HAIRLINE)
+	surface(p.chart, SURFACE)
 	p.bars, p.lines = {}, {}
 	for i = 1, BARS do
 		local bar = p.chart:CreateTexture(nil, "BORDER")
-		bar:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.14)
+		Th.Tint(bar, "accent", 0.14)
 		bar:SetWidth(10)
 		bar:SetPoint("BOTTOMLEFT", p.chart, "BOTTOMLEFT", 4 + (i - 1) * 12, 4)
 		bar:Hide()
@@ -1372,7 +1680,7 @@ local function buildMarket(p)
 		-- draw lines.
 		local line = i < BARS and p.chart.CreateLine and p.chart:CreateLine(nil, "ARTWORK")
 		if line then
-			line:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+			Th.Tint(line, "accent", 1)
 			if line.SetThickness then line:SetThickness(2) end
 			line:Hide()
 			p.lines[i] = line
@@ -1415,11 +1723,11 @@ function T.FillItem(p, id)
 	p.name:SetText(ns.Plain(tostring(item.name or "")))
 	if p.toAH then p.toAH:Show() p.copy:Show() end
 	p.prices:SetText(string.format(ns.T("Minimo %s · Mercato %s · Venduti al giorno %s", "Lowest %s · Market %s · Sold a day %s"),
-		money(item.min), money(item.market), item.sold and (string.format("%.1f", item.sold) .. (item.soldOwn and (" " .. GREY .. ns.T("(stima)", "(estimate)") .. "|r") or "")) or "—"))
+		money(item.min), money(item.market), item.sold and (string.format("%.1f", item.sold) .. (item.soldOwn and (" " .. TX.muted .. ns.T("(stima)", "(estimate)") .. "|r") or "")) or "—"))
 	local parts = {}
 	if item.change24 then parts[#parts + 1] = "24 h " .. pct(item.change24) end
 	if item.change7 then parts[#parts + 1] = ns.T("7 giorni ", "7 days ") .. pct(item.change7) end
-	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or GREY .. ns.T("Nessuno storico: serve qualche giorno di tue scansioni.", "No history yet: a few days of your scans are needed.") .. "|r")
+	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or TX.muted .. ns.T("Nessuno storico: serve qualche giorno di tue scansioni.", "No history yet: a few days of your scans are needed.") .. "|r")
 	local heights, lo, hi = T.Bars(item.week)
 	local top = 104
 	for i, bar in ipairs(p.bars) do
@@ -1437,7 +1745,7 @@ function T.FillItem(p, id)
 		end
 	end
 	p.range:SetText(lo and (string.format(ns.T("Ultimi 7 giorni: da %s a %s", "Last 7 days: from %s to %s"), money(lo), money(hi))
-		.. (item.ownWeek and (GREY .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r") or "")) or "")
+		.. (item.ownWeek and (TX.muted .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r") or "")) or "")
 	for r, n in ipairs(p.notes) do n:SetText(item.notes[r] or "") end
 end
 
@@ -1453,9 +1761,9 @@ local function fillMarket(p)
 	if trend then
 		p.trend:SetText(string.format(ns.T("Mercato oggi %s · in salita %d · in calo %d · stabili %d", "Market today %s · rising %d · falling %d · flat %d"),
 			pct(tonumber(trend.index)), tonumber(trend.up) or 0, tonumber(trend.down) or 0, tonumber(trend.flat) or 0)
-			.. (t.trend and "" or (GREY .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r")))
+			.. (t.trend and "" or (TX.muted .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r")))
 	else
-		p.trend:SetText(GREY .. ns.T("Andamento del mercato: dopo due giorni di tue scansioni.", "Market trend: after two days of your scans.") .. "|r")
+		p.trend:SetText(TX.muted .. ns.T("Andamento del mercato: dopo due giorni di tue scansioni.", "Market trend: after two days of your scans.") .. "|r")
 	end
 	local movers = {}
 	for _, m in ipairs(t.movers or {}) do movers[#movers + 1] = { ns.Plain(m.name or ""), pct(tonumber(m.pct)), m.i } end
@@ -1472,11 +1780,315 @@ local function fillMarket(p)
 	if T.item then T.FillItem(p, T.item) else
 		p.name:SetText(ns.T("Cerca un oggetto", "Search an item"))
 		if p.toAH then p.toAH:Hide() p.copy:Hide() end
-		p.prices:SetText(GREY .. ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.") .. "|r")
+		p.prices:SetText(TX.muted .. ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.") .. "|r")
 		p.change:SetText("")
 		for _, bar in ipairs(p.bars) do bar:Hide() end
 		p.range:SetText("")
 		for _, n in ipairs(p.notes) do n:SetText("") end
+	end
+end
+
+-- ------------------------------------------------------------ professions
+-- Professioni / Professions, the first view of its tab: each profession of
+-- the character as a card, from the path to 300 the addon already has
+-- (Leveling.lua: the app's path, else the addon's own, Planner.lua):
+--   * its name and skill, and a bar from 1 to 300 (the skill filled, the
+--     rank's cap lighter, a mark at each rank's cap: 75, 150, 225);
+--   * the stretch now: how many of which recipe to where, and what a skill
+--     point costs at today's prices (or that it pays for itself);
+--   * what comes next: the rank due to learn now and where its trainer
+--     is, the recipe to learn first (and how), or the next rank and from
+--     which skill;
+--   * one button: the profession's window opened on the stretch's recipe
+--     (a secure button; the recipe picked once it opens), the recipe
+--     picked when its window is open, the way to the trainer for a rank
+--     due; for a gathering profession, where to farm (Today's Farm chip).
+-- Nothing invented: a profession with no path says why, the path's own
+-- words on hover.
+
+-- A card's height and the gap between two; the button's width.
+local PROF = { cardH = 62, gap = 4, buttonW = 170, cards = 6 }
+T.PROF = PROF
+-- The professions that rise by gathering, not by a path of recipes.
+local GATHERING = { herbalism = true, mining = true, skinning = true, fishing = true }
+
+-- What a skill point of a stretch costs: «circa 4s a punto», or that it
+-- pays for itself.
+function T.PointText(point)
+	point = tonumber(point)
+	if not point then return nil end
+	if point <= 0 then return ns.T("si ripaga", "it pays for itself") end
+	return string.format(ns.T("circa %s a punto", "about %s a point"), ns.Coins(math.floor(point + 0.5)))
+end
+
+-- The button of a profession's card: { kind = "open", prof, spell, label }
+-- (a secure button), { kind = "action", label, run }, or nil.
+function T.ProfessionButton(card)
+	local H = ns.Home
+	if card.rank then
+		local place = card.rank.place
+		if place and (tonumber(place.map) or 0) > 0 then
+			return { kind = "action", label = ns.T("Portami dall'istruttore", "Take me to the trainer"), run = function() return ns.Places.Go(place) end }
+		end
+		return nil
+	end
+	if card.gather then
+		return { kind = "action", label = ns.T("Dove farmare", "Where to farm"), run = function()
+			T.ShowTab("today")
+			T.SetFilter("farm")
+			return true
+		end }
+	end
+	local spell = card.stretch and card.stretch.known and card.stretch.spell or nil
+	local S = ns.Session
+	if spell and S and S.at == "craft" and H and H.Crafting(card.name) then
+		return { kind = "action", label = ns.T("Scegli la ricetta", "Pick the recipe"), run = function() return ns.NativeCraft.Pick(spell) end }
+	end
+	return H and H.OpenButton(card.name, spell) or nil
+end
+
+-- Each profession of the character, as its card: { name (the game's),
+-- label, slug, skill, max, target (300), stretch = { from, to, crafts,
+-- recipe, spell, point (copper a skill point; 0 or less: it pays), known,
+-- tool }, next (the stretch in a line), rank = { name, place } (due now:
+-- learn it first), nextRank = { name, at }, learn (the recipe to learn
+-- first, in a sentence), status (the path's line when no step is left),
+-- there, gather (no path: it rises by gathering), tip, button }.
+function T.ProfessionCards()
+	local L, c = ns.Leveling, ns.Char and ns.Char()
+	local out = {}
+	if not (L and type(c) == "table" and type(c.professions) == "table") then return out end
+	for _, p in ipairs(c.professions) do
+		if type(p.name) == "string" and p.name ~= "" then
+			local slug = ns.ProfessionSlug(p.name)
+			local card = { name = p.name, slug = slug, label = ns.Plain((slug and ns.ProfessionLabel and ns.ProfessionLabel(slug)) or p.name),
+				skill = tonumber(p.rank) or 0, max = tonumber(p.max) or 0, target = 300 }
+			local path, rows, skill, max
+			if slug and L.Current then path, rows, skill, max = L.Current(slug) end
+			if skill then card.skill, card.max = skill, max end
+			if path and rows then
+				card.target = tonumber(path.target) or 300
+				local tip = { string.format("%s %d → %d", card.label, card.skill, tonumber(path.to) or card.target), L.Status(path, rows, card.skill, card.max, slug) }
+				local first = rows[1]
+				if first and first.kind == "r" and first.due then
+					card.rank = { name = tostring(first.step.n), place = ns.Places and ns.Places.ForRank and ns.Places.ForRank(first.step.places) or nil }
+				end
+				local row = L.NextRow(rows)
+				-- A rank due first: the stretch after it, all the same.
+				if not row and card.rank then
+					for _, r in ipairs(rows) do
+						if r.kind == "c" or r.kind == "t" then row = r break end
+					end
+				end
+				if row and row.kind == "c" then
+					local cost = L.RowCost(row)
+					card.stretch = { from = row.from, to = row.to, crafts = row.crafts, recipe = L.Name(row.step), spell = tonumber(row.step.id), known = row.known,
+						point = cost and cost.point }
+					card.learn = L.LearnFirst(row, slug)
+				elseif row and row.kind == "t" then
+					card.stretch = { tool = true, recipe = row.name, spell = row.spell, known = row.known, cost = row.cost }
+				end
+				card.next = row and L.NextText(row) or nil
+				for _, r in ipairs(rows) do
+					if r.kind == "r" and not r.due then
+						card.nextRank = { name = tostring(r.step.n), at = tonumber(r.step.a) }
+						break
+					end
+				end
+				if row then
+					for i, line in ipairs(L.Explain(row, card.skill, slug)) do
+						if i <= 4 then tip[#tip + 1] = line end
+					end
+				end
+				for _, line in ipairs(L.HorizonLines and L.HorizonLines(rows, card.skill) or {}) do tip[#tip + 1] = line end
+				card.there = not row and not card.rank and card.skill >= card.target
+				if not row and not card.rank then card.status = L.Status(path, rows, card.skill, card.max, slug) end
+				card.tip = tip
+			elseif GATHERING[slug or ""] then
+				card.gather = true
+				card.tip = { card.label, ns.T("Nessun percorso da creare: sale raccogliendo. Oggi, Farm: dove farmare al tuo livello.",
+					"No path to craft: it rises as you gather. Today, Farm: where to farm at your level.") }
+			else
+				-- A crafting profession with no path yet: said, never guessed.
+				card.nopath = true
+				card.tip = { card.label, ns.T("Nessun percorso ancora: apri la professione una volta, l'addon lo calcola dalle sue ricette.",
+					"No path yet: open the profession once, the addon works it out from its recipes.") }
+			end
+			card.button = T.ProfessionButton(card)
+			out[#out + 1] = card
+		end
+	end
+	-- The crafting professions first (a path to follow), the gathering ones
+	-- after; the character's own order otherwise.
+	local order = {}
+	for i, card in ipairs(out) do order[card] = i end
+	table.sort(out, function(a, b)
+		if (a.gather or false) ~= (b.gather or false) then return not a.gather end
+		return order[a] < order[b]
+	end)
+	return out
+end
+
+-- A card's two lines: the stretch now and what a point costs; what comes
+-- next.
+function T.ProfessionLines(card)
+	local one, two
+	if card.stretch then
+		local cost = card.stretch.tool and (card.stretch.cost and string.format(ns.T("una volta %s", "once %s"), ns.Coins(card.stretch.cost)))
+			or T.PointText(card.stretch.point)
+		one = (card.next or card.stretch.recipe or "") .. (cost and ("  ·  " .. cost) or "")
+	elseif card.gather then
+		one = ns.T("Sale raccogliendo: nessuna ricetta da creare.", "It rises as you gather: no recipe to craft.")
+	elseif card.nopath then
+		one = ns.T("Nessun percorso ancora: apri la professione una volta, l'addon lo calcola dalle sue ricette.",
+			"No path yet: open the profession once, the addon works it out from its recipes.")
+	else
+		one = card.status or ""
+	end
+	if card.rank then
+		local place = card.rank.place
+		local where = place and (place.n or place.z) and (" · " .. ns.Plain(tostring(place.n or "")) .. ((place.z and place.z ~= "") and (", " .. ns.Plain(tostring(place.z))) or "")) or ""
+		two = TX.accent .. string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), card.rank.name) .. "|r" .. where
+	elseif card.learn then
+		two = TX.accent .. card.learn .. "|r"
+	elseif card.nextRank and card.nextRank.at then
+		two = TX.muted .. string.format(ns.T("Prossimo rango: %s, da abilità %d", "Next rank: %s, from skill %d"), card.nextRank.name, card.nextRank.at) .. "|r"
+	elseif card.there then
+		two = TX.gain .. ns.T("Sei arrivato.", "You are there.") .. "|r"
+	end
+	return one, two
+end
+
+local function professionCard(parent)
+	local b = CreateFrame("Button", nil, parent, BACKDROP)
+	surface(b, SURFACE)
+	b:SetSize(700, PROF.cardH)
+	b.name = text(b, Th.Font("label"), 260)
+	b.name:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -7)
+	Th.Ink(b.name, "accent")
+	b.skill = text(b, Th.Font("body"), 200, "RIGHT")
+	-- The bar: its ground, the rank's cap, the skill, a mark at each cap.
+	b.back = b:CreateTexture(nil, "BORDER")
+	Th.Tint(b.back, "barBack")
+	b.cap = CreateFrame("StatusBar", nil, b)
+	b.cap:SetMinMaxValues(0, 300)
+	Th.Bar(b.cap, "barCap")
+	b.bar = CreateFrame("StatusBar", nil, b)
+	b.bar:SetMinMaxValues(0, 300)
+	Th.Bar(b.bar, "bar")
+	local level = b.cap.GetFrameLevel and tonumber((b.cap:GetFrameLevel()))
+	if level and b.bar.SetFrameLevel then b.bar:SetFrameLevel(level + 1) end
+	b.marks = {}
+	for i, at in ipairs({ 75, 150, 225 }) do
+		local m = b.bar:CreateTexture(nil, "OVERLAY")
+		Th.Tint(m, "hairline", 0.9)
+		m:SetSize(1, 10)
+		m.at = at
+		b.marks[i] = m
+	end
+	b.one = text(b, Th.Font("body"), 400)
+	b.one:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -36)
+	b.two = text(b, Th.Font("body"), 400)
+	b.two:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -48)
+	b.go = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
+	b.go:SetSize(PROF.buttonW, 22)
+	b.go:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+	b.go:SetScript("OnClick", function(self)
+		local a = self.action
+		if a and type(a.run) == "function" then
+			local ok, err = pcall(a.run)
+			if not ok then ns.RecordError(err) end
+		end
+		T.Refresh()
+	end)
+	b.go:Hide()
+	b.open = openButton(b, PROF.buttonW, 22)
+	b.open:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+	b:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
+	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	b:Hide()
+	return b
+end
+
+local function buildProfessions(p)
+	p.cards = {}
+	for i = 1, PROF.cards do p.cards[i] = professionCard(p) end
+	p.empty = text(p, Th.Font("muted"), 600)
+	if p.empty.SetWordWrap then p.empty:SetWordWrap(true) end
+	p.empty:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -12)
+end
+
+-- The cards one under the other, as wide as the pane; as many as fit.
+function T.LayoutProfessions(p, w, h)
+	local cardW = math.max(300, w - 24)
+	local barW = math.max(100, cardW - 24 - PROF.buttonW - 20)
+	p.fits = math.max(1, math.min(PROF.cards, math.floor((h - 4) / (PROF.cardH + PROF.gap))))
+	for i, b in ipairs(p.cards) do
+		b:SetWidth(cardW)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", 12, -4 - (i - 1) * (PROF.cardH + PROF.gap))
+		b.skill:ClearAllPoints()
+		b.skill:SetPoint("TOPRIGHT", b, "TOPLEFT", 12 + barW, -7)
+		for _, part in ipairs({ b.back, b.cap, b.bar }) do
+			part:ClearAllPoints()
+			part:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -23)
+			part:SetSize(barW, 10)
+		end
+		for _, m in ipairs(b.marks) do
+			m:ClearAllPoints()
+			m:SetPoint("TOPLEFT", b, "TOPLEFT", 12 + math.floor(barW * m.at / 300), -23)
+		end
+		b.one:SetWidth(barW)
+		b.two:SetWidth(barW)
+	end
+	p.empty:SetWidth(math.max(200, w - 32))
+end
+
+local function fillProfessions(p)
+	local cards = T.ProfessionCards()
+	local combat = InCombatLockdown and InCombatLockdown()
+	for i, b in ipairs(p.cards) do
+		local card = cards[i]
+		if card and i <= (p.fits or PROF.cards) then
+			b.name:SetText(card.label)
+			b.skill:SetText(string.format("%d / %d", card.skill, card.max) .. TX.muted .. "  ·  " .. string.format(ns.T("fino a %d", "to %d"), card.target) .. "|r")
+			b.cap:SetValue(math.min(300, math.max(card.skill, card.max)))
+			b.bar:SetValue(math.min(300, card.skill))
+			local one, two = T.ProfessionLines(card)
+			b.one:SetText(one or "")
+			b.two:SetText(two or "")
+			b.tip = card.tip
+			local a = card.button
+			b.go.action = a
+			if not combat then
+				if a and a.kind == "open" then
+					b.go:Hide()
+					b.open:SetAttribute("spell", a.prof)
+					b.open.spell = a.spell or false
+					b.open:SetText(a.label)
+					b.open:Show()
+				else
+					b.open:Hide()
+					if a and a.kind == "action" then
+						b.go:SetText(a.label)
+						b.go:Show()
+					else
+						b.go:Hide()
+					end
+				end
+			end
+			b:Show()
+		else
+			b:Hide()
+			if not combat then b.open:Hide() end
+		end
+	end
+	if #cards == 0 then
+		p.empty:SetText(TX.muted .. ns.T("Nessuna professione letta: le leggo all'accesso. Ne hai appena imparata una? Apri la sua finestra una volta.",
+			"No profession read: they are read at login. Just learned one? Open its window once.") .. "|r")
+		p.empty:Show()
+	else
+		p.empty:Hide()
 	end
 end
 
@@ -1590,7 +2202,7 @@ function T.WithRaid(lines, room, empty)
 	local left = room - #lines - ((#lines == 0 and empty) and 1 or 0)
 	local raid = R.TerminalLines(left)
 	if #raid == 0 then return lines end
-	if #lines == 0 and empty then lines[1] = { GREY .. empty .. "|r", "" } end
+	if #lines == 0 and empty then lines[1] = { TX.muted .. empty .. "|r", "" } end
 	for _, l in ipairs(raid) do lines[#lines + 1] = l end
 	return lines
 end
@@ -1605,7 +2217,7 @@ local function fillProduction(p)
 		tip[#tip] = string.format(ns.T("Profitto atteso del piano: +%s.", "The plan's expected profit: +%s."), money(k.profit))
 		-- Where the batch goes when it is not the auction house: «5× X (da disincantare)».
 		local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(k) or ""
-		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), GREEN .. "+" .. short(k.profit) .. "|r  " .. state, nil, tip }
+		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), TX.gain .. "+" .. short(k.profit) .. "|r  " .. state, nil, tip }
 	end
 	if data() then
 		-- The stock for the next weekly reset after the plan's crafts, under
@@ -1614,7 +2226,7 @@ local function fillProduction(p)
 		local reset = T.ResetLines()
 		if #reset > 0 and #crafts + #reset <= p.crafts:Capacity() then
 			local when = data().reset.when
-			reset[1][2] = GREY .. ns.T("scorte per il reset", "stock for the reset") .. (type(when) == "string" and when ~= "" and (" · " .. ns.Plain(when)) or "") .. "|r"
+			reset[1][2] = TX.muted .. ns.T("scorte per il reset", "stock for the reset") .. (type(when) == "string" and when ~= "" and (" · " .. ns.Plain(when)) or "") .. "|r"
 			for _, l in ipairs(reset) do crafts[#crafts + 1] = l end
 		end
 		p.crafts:SetTitle(ns.T("Da creare", "To craft"))
@@ -1634,7 +2246,7 @@ local function fillProduction(p)
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		local left = string.format("%d× %s", l.need, l.name or "")
 		local right = l.vendor and ns.T("mercante", "merchant") or ("max " .. money(l.max))
-		if l.set then right = GREY .. ns.Sets.For(l) .. "|r  " .. right end
+		if l.set then right = TX.muted .. ns.Sets.For(l) .. "|r  " .. right end
 		-- A click with the auction house open searches the material there,
 		-- as a shopping list should; else its page in the Market tab.
 		local item, name = l.i, l.name or ""
@@ -1645,7 +2257,7 @@ local function fillProduction(p)
 		end }
 	end
 	for _, why in ipairs(sets and sets.why or {}) do
-		shop[#shop + 1] = { RED .. why .. "|r", "", nil, { why, ns.Sets.GoldText(sets) } }
+		shop[#shop + 1] = { TX.loss .. why .. "|r", "", nil, { why, ns.Sets.GoldText(sets) } }
 	end
 	-- Without the app: what the auction house's list holds (the path to
 	-- 300, the bargains and trades from your scans), each with its purpose.
@@ -1696,7 +2308,7 @@ function T.UndercutLine(n, colour)
 	if not (who and R) then return { left, "", n.i } end
 	local tip = { text, string.format(ns.T("Sotto di te: %s.", "Under you: %s."), ns.Plain(who)),
 		string.format(ns.T("Clic: un sussurro a %s nella chat, da scrivere e mandare tu.", "Click: a whisper to %s in the chat box, for you to write and send."), ns.Plain(who)) }
-	return { left, GOLD_TEXT .. ns.Plain(who) .. "|r", n.i, tip, function() R.Whisper(who) end }
+	return { left, TX.accent .. ns.Plain(who) .. "|r", n.i, tip, function() R.Whisper(who) end }
 end
 
 local function buildSell(p)
@@ -1715,15 +2327,15 @@ local function fillSell(p)
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(l.i, false)) or 0
 		if n > 0 then
-			posts[#posts + 1] = { string.format("%d× %s", math.min(n, l.n or n), ns.Plain(l.name or "")), money(l.normal) .. GREY .. " min " .. money(l.min) .. "|r", l.i }
+			posts[#posts + 1] = { string.format("%d× %s", math.min(n, l.n or n), ns.Plain(l.name or "")), money(l.normal) .. TX.muted .. " min " .. money(l.min) .. "|r", l.i }
 		end
 	end
 	if data() then
 		-- Then the app's advice on the stock (it left Today, the home now).
 		local advice = T.StockAdvice(5)
 		if #advice > 0 and #posts + #advice + 2 <= p.posts:Capacity() then
-			if #posts == 0 then posts[1] = { GREY .. ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.") .. "|r", "" } end
-			posts[#posts + 1] = { GOLD_TEXT .. ns.T("Le tue scorte", "Your stock") .. "|r", "", nil, { ns.T("Le tue scorte", "Your stock"),
+			if #posts == 0 then posts[1] = { TX.muted .. ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.") .. "|r", "" } end
+			posts[#posts + 1] = { TX.accent .. ns.T("Le tue scorte", "Your stock") .. "|r", "", nil, { ns.T("Le tue scorte", "Your stock"),
 				ns.T("Cosa fare di quello che i tuoi personaggi tengono, secondo l'app.", "What to do with what your characters hold, according to the app.") } }
 			for _, l in ipairs(advice) do posts[#posts + 1] = l end
 		end
@@ -1735,10 +2347,10 @@ local function fillSell(p)
 	end
 	local notices, hold = {}, {}
 	for _, n in ipairs((data() or {}).notices or {}) do
-		if n.kind == "sold" then table.insert(notices, 1, { GREEN .. ns.Plain(n.text or "") .. "|r", "", n.i }) end
+		if n.kind == "sold" then table.insert(notices, 1, { TX.gain .. ns.Plain(n.text or "") .. "|r", "", n.i }) end
 		if n.kind == "undercut" then notices[#notices + 1] = T.UndercutLine(n) end
 		-- Undercut but not worth chasing: after the rest, in grey, with why.
-		if n.kind == "undercut_hold" then hold[#hold + 1] = T.UndercutLine(n, GREY) end
+		if n.kind == "undercut_hold" then hold[#hold + 1] = T.UndercutLine(n, TX.muted) end
 	end
 	for _, l in ipairs(hold) do notices[#notices + 1] = l end
 	p.notices:Fill(notices, data() and ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")
@@ -1753,7 +2365,6 @@ end
 -- (no verdict: the app gives one), then your last services, one summary
 -- line and the panel's «Cerco un incantamento».
 
-local ORANGE = "|cffff9933"
 
 -- Where it sits in the pane (T.SERVICES: the tests check it fits the pane
 -- at the terminal's size): the requests' column at x, w; the right one at
@@ -1821,7 +2432,7 @@ function T.WeekLines(w)
 	} }
 	for _, e in ipairs(w.top) do
 		local times = e.n == 1 and ns.T("1 volta", "once") or string.format(ns.T("%d volte", "%d times"), e.n)
-		lines[#lines + 1] = { e.label, "×" .. e.n .. (e.known and "" or (" · " .. ORANGE .. ns.T("non la sai fare", "you can't make it") .. "|r")), nil, {
+		lines[#lines + 1] = { e.label, "×" .. e.n .. (e.known and "" or (" · " .. TX.warn .. ns.T("non la sai fare", "you can't make it") .. "|r")), nil, {
 			e.label, string.format(ns.T("Chiesta %s %s.", "Asked %s %s."), times, when),
 			e.known and ns.T("La sai fare: chi la chiede compare tra le richieste, con Rispondi.", "You can make it: who asks for it shows among the requests, with Reply.")
 				or ns.T("Non la sai fare: chi la chiede non compare tra le richieste.", "You can't make it: who asks for it does not show among the requests."),
@@ -1843,7 +2454,7 @@ function T.ServiceLogLines(s)
 		local lead = S.Ago(e.at) .. " · "
 		local hover = { name, S.Ago(e.at), S.ServiceLine(e) }
 		if e.presumed then
-			lead = lead .. ORANGE .. ns.T("da confermare", "to confirm") .. "|r · "
+			lead = lead .. TX.warn .. ns.T("da confermare", "to confirm") .. "|r · "
 			hover[#hover + 1] = ns.T("Da confermare: entrambi avete accettato, ma lo scambio non ha mosso denaro e il gioco non ha detto che si è concluso. Non conta nei totali finché non lo confermi.",
 				"To confirm: you both accepted, but the trade moved no money and the game did not say it completed. It counts in no total until you confirm it.")
 			hover[#hover + 1] = ns.T("Clic destro: «Confermato», «I materiali erano del cliente» o «Togli dal registro».",
@@ -1894,7 +2505,7 @@ local function buildServices(p)
 	p.title = text(p, "GameFontNormalSmall", SV.w - 110)
 	p.title:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, -8)
 	p.title:SetText(ns.Upper(ns.T("Richieste adesso", "Requests now")))
-	p.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	Th.Ink(p.title, "accent")
 	p.more = text(p, "GameFontDisableSmall", 100, "RIGHT")
 	p.more:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + SV.w - 100, -8)
 	hairline(p, SV.x, -22, SV.w)
@@ -1966,7 +2577,7 @@ local function fillServices(p)
 	if foot then p.funnel:Show() else p.funnel:Hide() end
 	p.title:SetText(ns.Upper(ns.T("Richieste adesso", "Requests now")))
 	-- An empty block: a short grey line, the whole sentence on hover.
-	local function empty(short, tip) return { { GREY .. short .. "|r", "", nil, tip } } end
+	local function empty(short, tip) return { { TX.muted .. short .. "|r", "", nil, tip } } end
 	local week = S.Week()
 	local lines = T.WeekLines(week)
 	p.week:SetTitle(week.previous and ns.T("La settimana scorsa", "Last week") or ns.T("Questa settimana", "This week"))
@@ -2036,7 +2647,7 @@ function T.CommandTip(e)
 	elseif e.on then
 		lines[#lines + 1] = ns.T("Clic: acceso o spento, come le opzioni.", "Click: on or off, as in the options.")
 	end
-	lines[#lines + 1] = GREY .. "/ac " .. (e.usage and ns.T(e.usage[1], e.usage[2]) or e.cmd) .. "|r"
+	lines[#lines + 1] = TX.muted .. "/ac " .. (e.usage and ns.T(e.usage[1], e.usage[2]) or e.cmd) .. "|r"
 	return lines
 end
 
@@ -2068,14 +2679,12 @@ end
 
 local function commandCell(parent, e, n)
 	local b = CreateFrame("Button", nil, parent, BACKDROP)
-	surface(b, SURFACE, HAIRLINE)
+	surface(b, SURFACE)
 	b.e = e
 	b.kind = (e.arg and "arg") or (e.picks and "pick") or (e.on and "toggle") or "run"
 	-- (false, not nil: a part a button lacks is never read as there)
 	b.input, b.go, b.hint, b.chips = false, false, false, false
-	local hl = b:CreateTexture(nil, "HIGHLIGHT")
-	hl:SetAllPoints(b)
-	hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.08)
+	glow(b)
 	b.label = text(b, "GameFontHighlightSmall", 120)
 	b.label:SetPoint("TOPLEFT", b, "TOPLEFT", 8, -5)
 	b.label:SetText(ns.T(e.label[1], e.label[2]))
@@ -2171,9 +2780,9 @@ local function buildCommands(p)
 	for gi, g in ipairs(groups) do
 		local head = text(p.content, "GameFontNormalSmall", 200)
 		head:SetText(ns.Upper(ns.T(g.label[1], g.label[2])))
-		head:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+		Th.Ink(head, "accent")
 		local hair = p.content:CreateTexture(nil, "ARTWORK")
-		hair:SetColorTexture(HAIRLINE[1], HAIRLINE[2], HAIRLINE[3], HAIRLINE[4])
+		Th.Tint(hair, "hairline")
 		hair:SetHeight(1)
 		p.heads[gi] = { text = head, hair = hair, group = g }
 		for _, e in ipairs(g.items) do
@@ -2263,10 +2872,10 @@ local function fillCommands(p)
 		if e.on then
 			local ok, on = pcall(e.on)
 			b.on = ok and on == true
-			b.state:SetText(b.on and (GREEN .. ns.T("acceso", "on") .. "|r") or (GREY .. ns.T("spento", "off") .. "|r"))
+			b.state:SetText(b.on and (TX.gain .. ns.T("acceso", "on") .. "|r") or (TX.muted .. ns.T("spento", "off") .. "|r"))
 		elseif e.value then
 			local ok, v = pcall(e.value)
-			b.state:SetText(ok and v and (GOLD_TEXT .. tostring(v) .. "|r") or "")
+			b.state:SetText(ok and v and (TX.accent .. tostring(v) .. "|r") or "")
 		elseif e.state then
 			local ok, chosen = pcall(e.state)
 			chosen = ok and chosen or nil
@@ -2276,31 +2885,83 @@ local function fillCommands(p)
 				if c.chosen then said = ns.T(e.picks[i][2][1], e.picks[i][2][2]) end
 				if c.chosen and c.LockHighlight then c:LockHighlight() elseif c.UnlockHighlight then c:UnlockHighlight() end
 			end
-			b.state:SetText(said and (GOLD_TEXT .. said .. "|r") or "")
+			b.state:SetText(said and (TX.accent .. said .. "|r") or "")
 		end
 	end
 	p.viewer:Render()
 end
 
--- A tab's button shows only where it has something for this character:
--- Services for an enchanter, Vendor flip (VendorUI.lua) once a scan found
--- one. The commands open them all the same (/ac services, /ac vendor), and
--- the button of the tab open stays while it is.
+-- A view shows only where it has something for this character: Services
+-- for an enchanter, Vendor flip (VendorUI.lua) once a scan found one. The
+-- commands open them all the same (/ac services, /ac vendor), and the view
+-- open stays while it is.
 T.SHOWN = {
 	services = function() local S = ns.Services return S and S.Enchanter and S.Enchanter() and true or false end,
 }
 
--- `layout`: how a tab reflows at the pane's width and height (without
--- one, it is drawn at its first size and scaled down to fit: T.Layout).
+-- The views, each a pane: `layout` how it reflows at the pane's width and
+-- height (without one, it is drawn at its first size and scaled down to
+-- fit: T.Layout). VendorUI.lua adds the Vendor flip view.
 local TABS = {
 	{ id = "today", label = { "Oggi", "Today" }, build = buildToday, fill = fillToday, layout = T.LayoutToday },
 	{ id = "market", label = { "Mercato", "Market" }, build = buildMarket, fill = fillMarket, layout = T.LayoutMarket },
-	{ id = "production", label = { "Produzione", "Production" }, build = buildProduction, fill = fillProduction, layout = T.LayoutProduction },
+	{ id = "professions", label = { "Le tue professioni", "Your professions" }, build = buildProfessions, fill = fillProfessions, layout = T.LayoutProfessions },
+	{ id = "production", label = { "Da creare e comprare", "To craft and buy" }, build = buildProduction, fill = fillProduction, layout = T.LayoutProduction },
 	{ id = "sell", label = { "Vendi", "Sell" }, build = buildSell, fill = fillSell, layout = T.LayoutSell },
 	{ id = "services", label = { "Servizi", "Services" }, build = buildServices, fill = fillServices },
 	{ id = "commands", label = { "Comandi", "Commands" }, build = buildCommands, fill = fillCommands, layout = T.LayoutCommands },
 }
 T.TABS = TABS
+
+-- The tabs, one button each: a tab holds one view, or several chosen by
+-- the small buttons under the tabs (Professions: your professions, what to
+-- craft and buy; Trade: what to sell, the vendor flips). Fewer tabs, every
+-- view still there: a command that opens a view opens its tab on it.
+-- (A list of views ends with a comma: two words in braces would read as a
+-- text and its translation.)
+local GROUPS = {
+	{ id = "today", label = { "Oggi", "Today" }, views = { "today" } },
+	{ id = "market", label = { "Mercato", "Market" }, views = { "market" } },
+	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", } },
+	{ id = "trade", label = { "Compravendita", "Trade" }, views = { "sell", "vendor", } },
+	{ id = "services", label = { "Servizi", "Services" }, views = { "services" } },
+	{ id = "commands", label = { "Comandi", "Commands" }, views = { "commands" } },
+}
+T.GROUPS = GROUPS
+-- The height the views' small buttons take, under the tabs.
+local VIEWS_H = 24
+T.VIEWS_H = VIEWS_H
+
+-- The tab a view is in (a group's id: "crafting" for "production"), and
+-- whether the tab has more than one view.
+function T.GroupOf(id)
+	for _, g in ipairs(GROUPS) do
+		for _, v in ipairs(g.views) do
+			if v == id then return g, #g.views > 1 end
+		end
+	end
+	return nil, false
+end
+
+local function groupById(id)
+	for _, g in ipairs(GROUPS) do if g.id == id then return g end end
+	return nil
+end
+
+-- The view a name means: a view's own id, else a tab's (its view last
+-- chosen, or its first shown).
+function T.ViewFor(id)
+	local g = groupById(id)
+	if g and not (#g.views == 1 and g.views[1] == id) then
+		local last = T.lastView and T.lastView[g.id]
+		if last and T.TabShown(last) then return last end
+		for _, v in ipairs(g.views) do
+			if T.TabShown(v) then return v end
+		end
+		return g.views[1]
+	end
+	return id
+end
 
 -- ------------------------------------------------------------------ window
 
@@ -2327,18 +2988,17 @@ local function tabButton(f, label, x)
 	b.label:SetPoint("CENTER", b, "CENTER", 0, 1)
 	b.label:SetText(label)
 	b.underline = b:CreateTexture(nil, "ARTWORK")
-	b.underline:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+	Th.Tint(b.underline, "accent", 1)
 	b.underline:SetSize(TAB_W, 2)
 	b.underline:SetPoint("BOTTOM", b, "BOTTOM", 0, 0)
-	local hl = b:CreateTexture(nil, "HIGHLIGHT")
-	hl:SetAllPoints(b)
-	hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.07)
+	glow(b)
 	function b:SetChosen(on)
 		if on then
 			self.label:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
 			self.underline:Show()
 		else
-			self.label:SetTextColor(0.62, 0.6, 0.56)
+			local idle = Th.C.idle
+			self.label:SetTextColor(idle[1], idle[2], idle[3])
 			self.underline:Hide()
 		end
 	end
@@ -2503,13 +3163,15 @@ function T.EndSizing()
 end
 
 -- A pane at scale `s`, placed under the tabs and as big as the room left.
-local function fitPane(pane, pw, ph, s)
+-- (`top`: the room the views' small buttons take over it.)
+local function fitPane(pane, pw, ph, s, top)
+	top = top or 0
 	pane.fit = s
 	if pane.SetScale then pane:SetScale(s) end
 	pane:ClearAllPoints()
-	pane:SetPoint("TOPLEFT", T.frame, "TOPLEFT", 10 / s, -70 / s)
-	pane:SetSize(pw / s, ph / s)
-	pane.w, pane.h = pw / s, ph / s
+	pane:SetPoint("TOPLEFT", T.frame, "TOPLEFT", 10 / s, -(70 + top) / s)
+	pane:SetSize(pw / s, (ph - top) / s)
+	pane.w, pane.h = pw / s, (ph - top) / s
 end
 
 -- Everything placed again at the terminal's size: the header's rules, the
@@ -2535,11 +3197,14 @@ function T.Layout()
 	for _, tab in ipairs(TABS) do
 		local pane = T.panes[tab.id]
 		if pane then
+			-- A view that shares its tab: its small buttons over it.
+			local _, shared = T.GroupOf(tab.id)
+			local top = shared and VIEWS_H or 0
 			if tab.layout then
-				fitPane(pane, pw, ph, 1)
-				ns.Safe(tab.layout, pane, pw, ph)
+				fitPane(pane, pw, ph, 1, top)
+				ns.Safe(tab.layout, pane, pw, ph - top)
 			else
-				fitPane(pane, pw, ph, math.min(1, pw / SV.paneW, ph / SV.paneH))
+				fitPane(pane, pw, ph, math.min(1, pw / SV.paneW, (ph - top) / SV.paneH), top)
 			end
 		end
 	end
@@ -2569,7 +3234,7 @@ local function build()
 		self:StopMovingOrSizing()
 		ns.Safe(savePosition, self)
 	end)
-	surface(f, CANVAS, EDGE)
+	surface(f, CANVAS)
 	f:Hide()
 	-- The requests' menu opened from the Services tab goes with it.
 	f:SetScript("OnHide", function() ns.Safe(T.CloseMenu) end)
@@ -2579,7 +3244,7 @@ local function build()
 	local title = text(f, "GameFontNormalLarge", 260)
 	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -10)
 	title:SetText("AZEROTH CAPITAL")
-	title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	Th.Ink(title, "accent")
 	f.market = text(f, "GameFontDisableSmall", 300, "RIGHT")
 	f.market:SetPoint("TOPRIGHT", f, "TOPRIGHT", -62, -14)
 	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
@@ -2594,7 +3259,7 @@ local function build()
 	f.mini:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine(T.IsMini() and ns.T("Apri il terminale", "Open the terminal") or ns.T("Riduci a una barra", "Fold to a bar"), 0.85, 0.72, 0.4)
+		GameTooltip:AddLine(T.IsMini() and ns.T("Apri il terminale", "Open the terminal") or ns.T("Riduci a una barra", "Fold to a bar"), GOLD[1], GOLD[2], GOLD[3])
 		GameTooltip:Show()
 	end)
 	f.mini:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -2607,17 +3272,22 @@ local function build()
 	f.options:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -38)
 	f.options:SetText(ns.T("Opzioni", "Options"))
 	f.options:SetScript("OnClick", function() if ns.Options then ns.Safe(ns.Options.Open) end end)
-	f.tabs, T.panes = {}, {}
-	for i, tab in ipairs(TABS) do
-		local b = tabButton(f, ns.T(tab.label[1], tab.label[2]), 14 + (i - 1) * TAB_STEP)
-		b:SetScript("OnClick", function() ns.Safe(T.Select, tab.id) end)
-		f.tabs[tab.id] = b
+	-- One button a tab; one small button a view, for a tab with several.
+	f.tabs, f.views, T.panes = {}, {}, {}
+	for i, g in ipairs(GROUPS) do
+		local b = tabButton(f, ns.T(g.label[1], g.label[2]), 14 + (i - 1) * TAB_STEP)
+		b:SetScript("OnClick", function() ns.Safe(T.Select, g.id) end)
+		f.tabs[g.id] = b
+	end
+	for _, tab in ipairs(TABS) do
 		local pane = CreateFrame("Frame", nil, f)
 		pane:SetSize(w - 20, h - 112)
 		pane:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -70)
 		pane:Hide()
 		tab.build(pane)
 		T.panes[tab.id] = pane
+		local _, shared = T.GroupOf(tab.id)
+		if shared then f.views[tab.id] = T.ViewButton(f, tab) end
 	end
 	-- What the folded bar leaves out.
 	f.topRule, f.bottomRule = hairline(f, 12, -61, w - 24), hairline(f, 12, -(h - 32), w - 24)
@@ -2634,13 +3304,13 @@ local function build()
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		if T.SyncState() == "app" then
-			GameTooltip:AddLine(ns.T("App desktop gratuita (facoltativa)", "Free desktop app (optional)"), 0.85, 0.72, 0.4)
+			GameTooltip:AddLine(ns.T("App desktop gratuita (facoltativa)", "Free desktop app (optional)"), GOLD[1], GOLD[2], GOLD[3])
 			GameTooltip:AddLine(ns.T("Aggiunge il piano del giorno, i dati della regione e gli avvisi a gioco chiuso. Senza app l'addon funziona lo stesso. Clic: il link da copiare.", "It adds the day's plan, the region's data and alerts while the game is closed. Without it the addon works all the same. Click: the link to copy."), 1, 1, 1, true)
 		elseif T.SyncState() == "installed" then
-			GameTooltip:AddLine(ns.T("Ricarica il gioco", "Reload the game"), 0.85, 0.72, 0.4)
+			GameTooltip:AddLine(ns.T("Ricarica il gioco", "Reload the game"), GOLD[1], GOLD[2], GOLD[3])
 			GameTooltip:AddLine(ns.T("Con l'app installata e aperta: ricarico il gioco e leggo i suoi dati.", "With the app installed and open: I reload the game and read its data."), 1, 1, 1, true)
 		else
-			GameTooltip:AddLine(ns.T("Sincronizza con l'app", "Sync with the app"), 0.85, 0.72, 0.4)
+			GameTooltip:AddLine(ns.T("Sincronizza con l'app", "Sync with the app"), GOLD[1], GOLD[2], GOLD[3])
 			GameTooltip:AddLine(ns.T("Il gioco passa i dati all'app solo quando salva. Il primo clic salva e ricarica; quando l'app ha preparato i dati nuovi, «Carica» (qui o nel Prossimo passo) li carica.", "The game hands its data to the app only when it saves. The first click saves and reloads; once the app has prepared the new data, “Load” (here or in Next step) loads it."), 1, 1, 1, true)
 		end
 		GameTooltip:Show()
@@ -2662,7 +3332,7 @@ local function build()
 	f.grip:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine(ns.T("Misura del terminale", "The terminal's size"), 0.85, 0.72, 0.4)
+		GameTooltip:AddLine(ns.T("Misura del terminale", "The terminal's size"), GOLD[1], GOLD[2], GOLD[3])
 		GameTooltip:AddLine(ns.T("Trascina l'angolo: la misura resta per tutti i personaggi. /ac windows la rimette com'era.", "Drag the corner: the size stays for every character. /ac windows puts it back."), 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
@@ -2674,25 +3344,53 @@ local function build()
 	return f
 end
 
--- Whether a tab's button shows (T.SHOWN; the tab open always does).
+-- Whether a view shows (T.SHOWN; the view open always does); a tab's
+-- button shows while one of its views does.
 function T.TabShown(id)
 	if id == T.tab then return true end
+	local g = groupById(id)
+	if g and not (#g.views == 1 and g.views[1] == id) then
+		for _, v in ipairs(g.views) do
+			if T.TabShown(v) then return true end
+		end
+		return false
+	end
 	local rule = T.SHOWN[id]
 	if not rule then return true end
 	local ok, on = pcall(rule)
 	return ok and on == true
 end
 
+-- A view's small button, under the tabs: its name, gold and underlined
+-- when it is the one open.
+function T.ViewButton(f, tab)
+	local b = CreateFrame("Button", nil, f, BACKDROP)
+	Th.Surface(b, "chip")
+	b:SetSize(140, 18)
+	b.on = b:CreateTexture(nil, "BORDER")
+	b.on:SetAllPoints(b)
+	Th.Tint(b.on, "chosen")
+	glow(b)
+	b.label = text(b, "GameFontHighlightSmall", 140, "CENTER")
+	b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+	b.label:SetText(ns.T(tab.label[1], tab.label[2]))
+	b.id = tab.id
+	b:SetScript("OnClick", function(self) ns.Safe(T.Select, self.id) end)
+	b:Hide()
+	return b
+end
+
 -- The buttons of the tabs shown, one after the other from the left, as
--- wide as the room shared among them allows.
+-- wide as the room shared among them allows; under them, the views of the
+-- tab open when it has several.
 function T.LayoutTabs()
 	local f = T.frame
 	if not (f and f.tabs) then return end
 	local shown = {}
-	for _, tab in ipairs(TABS) do
-		local b = f.tabs[tab.id]
+	for _, g in ipairs(GROUPS) do
+		local b = f.tabs[g.id]
 		if b then
-			if T.TabShown(tab.id) then shown[#shown + 1] = b else b:Hide() end
+			if T.TabShown(g.id) then shown[#shown + 1] = b else b:Hide() end
 		end
 	end
 	local tabW, step = T.TabMetrics(T.size and T.size.w or W, #shown)
@@ -2702,6 +3400,30 @@ function T.LayoutTabs()
 		b:ClearAllPoints()
 		b:SetPoint("TOPLEFT", f, "TOPLEFT", 14 + (i - 1) * step, -34)
 		b:Show()
+	end
+	local open = T.GroupOf(T.tab)
+	local x = 14
+	for _, g in ipairs(GROUPS) do
+		for _, v in ipairs(g.views) do
+			local b = f.views and f.views[v]
+			if b then
+				if g == open and T.TabShown(v) and not T.IsMini() then
+					local width = math.max(90, math.min(200, (ns.Results and ns.Results.Chars and ns.Results.Chars(b.label:GetText() or "") or 12) * 6 + 24))
+					b:SetSize(width, 18)
+					b.label:SetWidth(width - 4)
+					b:ClearAllPoints()
+					b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -68)
+					x = x + width + 6
+					local on = v == T.tab
+					if on then b.on:Show() else b.on:Hide() end
+					local col = on and GOLD or Th.C.idle
+					b.label:SetTextColor(col[1], col[2], col[3])
+					b:Show()
+				else
+					b:Hide()
+				end
+			end
+		end
 	end
 end
 
@@ -2730,6 +3452,7 @@ function T.SetMini(on)
 	if on then
 		T.CloseMenu()
 		for _, p in pairs(T.panes) do p:Hide() end
+		for _, b in pairs(f.views or {}) do b:Hide() end
 		f.miniText:Show()
 	else
 		f.miniText:Hide()
@@ -2796,7 +3519,7 @@ function T.Footer()
 	local age = hours < 1 and ns.T("meno di un'ora fa", "less than an hour ago") or string.format(ns.T("%d h fa", "%d h ago"), math.floor(hours))
 	local s = ns.T("Dati dall'app: ", "Data from the app: ") .. age .. " · " .. tostring(d.market or "")
 	if type(d.attribution) == "string" and d.attribution ~= "" then s = s .. " · " .. ns.Plain(d.attribution) end
-	if hours > 12 then s = RED .. s .. "|r" end
+	if hours > 12 then s = TX.loss .. s .. "|r" end
 	local scan = ns.Scan and ns.Scan.AgeText()
 	if scan then s = s .. " · " .. scan end
 	return s
@@ -2808,19 +3531,19 @@ function T.Refresh()
 	-- Folded: only today's number beside the name.
 	if T.IsMini() then
 		local today = type(ns.Lists().today) == "table" and ns.Lists().today or nil
-		f.miniText:SetText(today and (GOLD_TEXT .. T.Headline(today) .. "|r") or (GREY .. ns.T("Apri per il piano di oggi", "Open for today's plan") .. "|r"))
+		f.miniText:SetText(today and (TX.accent .. T.Headline(today) .. "|r") or (TX.muted .. ns.T("Apri per il piano di oggi", "Open for today's plan") .. "|r"))
 		return
 	end
 	T.LayoutTabs()
+	local open = T.GroupOf(T.tab)
+	for _, g in ipairs(GROUPS) do f.tabs[g.id]:SetChosen(g == open) end
 	for _, tab in ipairs(TABS) do
 		local pane = T.panes[tab.id]
 		if tab.id == T.tab then
 			pane:Show()
-			f.tabs[tab.id]:SetChosen(true)
 			tab.fill(pane)
 		else
 			pane:Hide()
-			f.tabs[tab.id]:SetChosen(false)
 		end
 	end
 	local d = data()
@@ -2831,8 +3554,20 @@ function T.Refresh()
 	f.footer:SetText(T.Footer())
 end
 
-function T.Select(id)
+-- A view chosen, or a tab (its view last chosen). Remembered for the tab.
+local function choose(id)
+	id = T.ViewFor(id)
 	T.tab = id
+	local g = T.GroupOf(id)
+	if g then
+		T.lastView = T.lastView or {}
+		T.lastView[g.id] = id
+	end
+	return id
+end
+
+function T.Select(id)
+	id = choose(id)
 	if id ~= "services" then T.CloseMenu() end
 	T.Refresh()
 end
@@ -2842,7 +3577,7 @@ end
 function T.ShowTab(id)
 	T.Show()
 	if not (T.frame and T.frame:IsShown()) then return false end
-	T.tab = id
+	choose(id)
 	if T.IsMini() then T.SetMini(false) else T.Refresh() end
 	return true
 end
@@ -2912,6 +3647,9 @@ for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "MERCHANT_SHOW", "MERCHANT_CLOSED
 	"TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE" }) do
 	ns.On(event, refreshToday)
 end
+
+-- The style changed (Theme.lua): drawn again.
+Th.OnChange(function() if T.frame and T.frame:IsShown() then T.Layout() T.Refresh() end end)
 
 -- The enchanting requests changed (Services.lua): the Services tab, and
 -- Today's line.

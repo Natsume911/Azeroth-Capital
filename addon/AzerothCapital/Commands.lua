@@ -20,7 +20,7 @@ local function help(all)
 	lastHelp = all and "all" or "short"
 	if not all then
 		ns.Print(T("i comandi da ricordare (il resto è nelle finestre del gioco e nelle opzioni):", "the commands to remember (the rest is in the game's own windows and the options):"))
-		print("  /ac — " .. T("il terminale: Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi, Comandi", "the terminal: Today, Market, Production, Sell, Vendor flip, Services, Commands"))
+		print("  /ac — " .. T("il terminale: Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi", "the terminal: Today, Market, Professions, Trade, Services, Commands"))
 		print("  /ac options — " .. T("le opzioni, ognuna con la sua spiegazione", "the options, each with what it does"))
 		print("  /ac price <" .. T("oggetto", "item") .. "> — " .. T("prezzo dalla tua scansione", "price from your scan"))
 		print("  /ac close — " .. T("chiude tutte le finestre dell'addon; di nuovo, le riapre", "closes every window of the addon; again, reopens them"))
@@ -32,8 +32,8 @@ local function help(all)
 	local OPT = " " .. T("(anche nelle Opzioni)", "(also in Options)")
 	local function heading(it, en) print("|cffd9b866" .. T(it, en) .. "|r") end
 	ns.Print(T("tutti i comandi; (app): serve l'app desktop gratuita, ", "every command; (app): needs the free desktop app, ") .. ns.APP_URL)
-	print("  /ac — " .. T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi, Comandi: ogni comando come pulsante, la risposta lì e non in chat)",
-		"opens or closes the terminal (Today, Market, Production, Sell, Vendor flip, Services, Commands: every command as a button, its answer there and not in the chat)"))
+	print("  /ac — " .. T("apre o chiude il terminale (Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi: ogni comando come pulsante, la risposta lì e non in chat)",
+		"opens or closes the terminal (Today, Market, Professions, Trade, Services, Commands: every command as a button, its answer there and not in the chat)"))
 	print("  /ac help — " .. T("i comandi da ricordare; /ac help all: questo elenco", "the commands to remember; /ac help all: this list"))
 	print("  /ac options — " .. T("la pagina delle opzioni: ogni interruttore con la sua spiegazione", "the options page: every switch with what it does"))
 	heading("Asta", "Auction house")

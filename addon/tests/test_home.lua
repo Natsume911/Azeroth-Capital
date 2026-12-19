@@ -333,7 +333,8 @@ do
 	check(p.steps[1].text:IsShown() and has(p.steps[1].text:GetText(), "1. Personaggio riconosciuto") and has(p.steps[4].text:GetText(), "4. La tua prima opportunità")
 		and has(p.stepsTitle:GetText(), "quattro passi"), "Today shows the four steps: " .. tostring(p.steps[1].text:GetText()))
 	check(has(p.steps[1].text:GetText(), "|cff9d9d9d") and has(p.steps[3].text:GetText(), "|cffffffff"), "a step done is greyed, the next in white")
-	check(not p.guideTitle:IsShown() and not p.opps.title:IsShown() and not p.news.title:IsShown() and not p.cycle.title:IsShown(), "and only them")
+	check(not p.guideTitle:IsShown() and not p.opps.title:IsShown() and not p.news.title:IsShown() and not p.header:IsShown() and not p.hero:IsShown()
+		and not p.chips[1]:IsShown(), "and only them")
 	check(p.guideOpen:IsShown() and p.guideOpen:GetText() == "Apri Alchimia" and not p.guideButton:IsShown(),
 		"the button of the first step that has one: Alchemy opened by a secure button")
 	-- Alchemy read: the next button is the way to the auction house, when one is known.
@@ -367,20 +368,29 @@ do
 	check(Wc.Active() and not Wc.TodayFirst(), "begun: still under way, Today the home")
 	T.Refresh()
 	check(not p.steps[1].text:IsShown() and p.guideTitle:IsShown(), "Today is the home now")
-	-- Empty blocks are hidden, not a "not yet".
+	-- The header line, the one action, the chips; the news is a chip of
+	-- its own, secondary.
+	check(p.header:IsShown() and has(p.header.text:GetText(), "Oro: ") and has(p.header.text:GetText(), "prezzi dalla tua scansione"), "one line: the gold, the prices' source and age: " .. tostring(p.header.text:GetText()))
+	check(p.hero:IsShown() and p.chips[1]:IsShown() and p.chips[1].label:GetText() == "Tutto" and has(p.chips[5].label:GetText(), "Novità"), "the one action, then the chips: " .. tostring(p.chips[5].label:GetText()))
 	db.news = {}
 	T.Refresh()
-	check(not p.news.title:IsShown() and not p.markRead:IsShown(), "no news: no block")
-	local opps = ns.Home.Opportunities
-	ns.Home.Opportunities = function() return {} end
+	check(not p.news.title:IsShown() and not p.markRead:IsShown(), "the list, not the news, until its chip is chosen")
+	-- A chip with nothing to show says why, never a row made up.
+	local ranking = ns.Home.Ranking
+	ns.Home.Ranking = function() return {} end
 	T.Refresh()
-	check(not p.opps.title:IsShown() and not p.opps.rows[1]:IsShown(), "no opportunity: no block")
-	ns.Home.Opportunities = opps
+	check(not p.opps.title:IsShown() and not p.opps.rows[1]:IsShown() and p.opps.empty:IsShown() and has(p.opps.empty:GetText(), "il prossimo passo qui sopra"), "no opportunity: no row, why: " .. tostring(p.opps.empty:GetText()))
+	ns.Home.Ranking = ranking
 	ns.Notify("info", "una novità")
 	T.Refresh()
-	check(p.news.title:IsShown() and p.news.rows[1]:IsShown() and has(p.news.rows[1].left:GetText(), "una novità") and p.markRead:IsShown(), "a news item: the block, with Mark all read")
+	check(p.chips[5].label:GetText() == "Novità · 1", "the news chip counts what is not read: " .. tostring(p.chips[5].label:GetText()))
+	p.chips[5]:Click()
+	check(T.filter == "news" and p.news.title:IsShown() and p.news.rows[1]:IsShown() and has(p.news.rows[1].left:GetText(), "una novità") and p.markRead:IsShown() and not p.opps.rows[1]:IsShown(),
+		"its chip: the news, with Mark all read")
 	p.markRead:Click()
 	check(N.Unseen() == 0 and has(p.news.rows[1].left:GetText(), "|cff9d9d9d"), "marked read: greyed")
+	p.chips[1]:Click()
+	check(T.filter == "all" and not p.news.title:IsShown(), "back to All")
 	-- No profession: the market works all the same.
 	db.scan = nil
 	c.professions = {}
@@ -417,23 +427,35 @@ do
 	Svc.Enchanter = function() return false end
 	T.ShowTab("today")
 	local tabs = T.frame.tabs
-	check(tabs.today:IsShown() and tabs.market:IsShown() and tabs.production:IsShown() and tabs.sell:IsShown(), "the four tabs for everyone")
+	local views = T.frame.views
+	check(tabs.today:IsShown() and tabs.market:IsShown() and tabs.crafting:IsShown() and tabs.trade:IsShown() and tabs.commands:IsShown(), "five tabs for everyone")
+	check(tabs.sell == nil and tabs.vendor == nil and tabs.production == nil, "Sell and Vendor flip are views of Trade, Production one of Professions")
 	check(not tabs.services:IsShown(), "no Enchanting: no Services tab")
-	check(not tabs.vendor:IsShown(), "no vendor flip found yet: no Vendor flip tab")
+	T.Select("trade")
+	check(T.tab == "sell" and views.sell:IsShown() and not views.vendor:IsShown() and not views.professions:IsShown(), "Trade: Sell, no vendor flip found yet: no Vendor flip view")
+	T.Select("crafting")
+	check(T.tab == "professions" and views.professions:IsShown() and views.production:IsShown(), "Professions: the cards first, then what to craft and buy")
+	views.production:Click()
+	check(T.tab == "production" and T.panes.production:IsShown(), "its second view")
+	T.Select("today")
+	T.Select("crafting")
+	check(T.tab == "production", "a tab opens on its view chosen last")
 	-- The commands open them all the same, and their button shows while open.
 	ns.Command("services")
 	check(T.tab == "services" and T.panes.services:IsShown() and tabs.services:IsShown(), "/ac services opens it anyway")
 	ns.Command("vendor")
-	check(T.tab == "vendor" and T.panes.vendor:IsShown() and tabs.vendor:IsShown() and not tabs.services:IsShown(), "/ac vendor too")
+	check(T.tab == "vendor" and T.panes.vendor:IsShown() and tabs.trade.underline:IsShown() and views.vendor:IsShown() and not tabs.services:IsShown(), "/ac vendor too, on Trade")
 	T.Select("today")
-	check(not tabs.vendor:IsShown() and not tabs.services:IsShown(), "back on Today: hidden again")
+	check(not views.vendor:IsShown() and not tabs.services:IsShown(), "back on Today: hidden again")
 	-- An enchanter: Services; a scan that found a flip: Vendor flip.
 	Svc.Enchanter = function() return true end
 	ns.Vendor.state = ns.Vendor.state or {}
 	local groups = ns.Vendor.state.groups
 	ns.Vendor.state.groups = { { i = 2447, k = "", n = 1, c = 10, p = 5, roi = 5000 } }
 	T.Refresh()
-	check(tabs.services:IsShown() and tabs.vendor:IsShown(), "an enchanter, a flip found: both tabs")
+	T.Select("trade")
+	check(tabs.services:IsShown() and views.vendor:IsShown(), "an enchanter, a flip found: Services, and the Vendor flip view")
+	T.Select("today")
 	ns.Vendor.state.groups = groups
 	AzerothCapitalDB.flips = { open = {}, log = { { at = mock.now, e = "d", i = 2447 } } }
 	check(ns.VendorUI.Found(), "a flip found before, in the record: the tab stays")

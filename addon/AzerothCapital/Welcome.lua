@@ -45,23 +45,18 @@ ns.Welcome = W
 
 local function T(it, en) return ns.T(it, en) end
 
-local GOLD = { 0.85, 0.72, 0.4 }
-local CANVAS = { 0.055, 0.047, 0.039, 0.96 }
-local EDGE = { 0.85, 0.72, 0.4, 0.45 }
-local HAIRLINE = { 0.85, 0.72, 0.4, 0.18 }
-local GREY, GREEN, WHITE = "|cff9d9d9d", "|cff3fbf7f", "|cffffffff"
-local WHITE8 = "Interface\\Buttons\\WHITE8X8"
+-- Its colours, fonts and frame: the style chosen (Theme.lua); the text
+-- colours read when drawn.
+local Th = ns.Theme
+local X = Th.X
 local TICK = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local WAITING = "Interface\\RaidFrame\\ReadyCheck-Waiting"
 local WIDTH = 380
 local INNER = WIDTH - 54
 
--- An opportunity that brings less than this (copper) is no first one.
-W.MIN_GOLD = 100
--- How sure, from the chance it sells in time times how far the data is
--- trusted: from W.SURE «very likely», from W.LIKELY «likely», under it
--- «uncertain» (a sale nothing says counts one in two: uncertain).
-W.SURE, W.LIKELY = 0.85, 0.6
+-- An opportunity that brings less than this (copper) is no first one
+-- (Home.lua's: the one action of Today has the same floor).
+W.MIN_GOLD = ns.Home and ns.Home.MIN_GOLD or 100
 
 -- ------------------------------------------------------------ the record
 -- db.guide, for the account: { at = when the card first showed by itself,
@@ -155,22 +150,12 @@ local function readHint(names)
 	return string.format(T("apri %s una volta: ogni ricetta mostra quanto rende", "open %s once: each recipe shows what it earns"), either(names))
 end
 
--- How sure an opportunity is, in a word.
-function W.SureText(o)
-	local H = ns.Home
-	local sale = tonumber(o.sale) or (H and H.UNKNOWN_SALE) or 0.5
-	local p = math.max(0, math.min(1, sale)) * math.max(0, math.min(1, tonumber(o.conf) or 1))
-	if p >= W.SURE then return T("molto probabile", "very likely") end
-	if p >= W.LIKELY then return T("probabile", "likely") end
-	return T("incerto", "uncertain")
-end
+-- How sure an opportunity is, in a word (Home.lua H.SureText: very
+-- likely, likely, uncertain; a farm spot, the sessions its pace is from).
+function W.SureText(o) return ns.Home.SureText(o) end
 
 -- «Circa +7s 20c in ~3 min · probabile».
-function W.FiguresText(o)
-	local H = ns.Home
-	return string.format(T("Circa %s in %s · %s", "About %s in %s · %s"), GREEN .. ns.Signed(o.gold) .. "|r",
-		H and H.MinutesText(o.minutes) or "", W.SureText(o))
-end
+function W.FiguresText(o) return ns.Home.FiguresText(o) end
 
 -- Where and why, as the home's rows say it.
 function W.SourceText(o)
@@ -241,61 +226,17 @@ local function toAuction()
 	return { kind = "action", label = T("Portami lì", "Take me there"), run = function() return ns.Places.Go(place) end }
 end
 
--- A secure button that opens a profession (only those may), from any of
--- its names: nil when the character has none such, or its window is open.
-local function openButton(name)
-	local S = ns.Session
-	local spell = S and S.ProfessionName and S.ProfessionName(name)
-	if not spell or (S.at == "craft" and W.Crafting(name)) then return nil end
-	return { kind = "open", prof = spell, label = string.format(T("Apri %s", "Open %s"), label(name)) }
-end
+-- A secure button that opens a profession (Home.lua H.OpenButton): nil
+-- when the character has none such, or its window is open.
+local function openButton(name) return ns.Home.OpenButton(name) end
 
 -- Whether the profession window open is this profession's.
-function W.Crafting(name)
-	local info = C_TradeSkillUI and C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
-	local open = type(info) == "table" and info.professionName
-	if not (open and name) then return false end
-	local a, b = ns.ProfessionSlug(open), ns.ProfessionSlug(name)
-	return open == name or (a ~= nil and a == b)
-end
+function W.Crafting(name) return ns.Home.Crafting(name) end
 
 -- The first opportunity's button: its first step, where the player
--- stands. { kind = "action", label, run } or { kind = "open", label, prof }.
-function W.ActionFor(o)
-	local S, I = ns.Session, ns.Items
-	local atAuction = I and I.AuctionOpen and I.AuctionOpen()
-	local function market()
-		if not (o.item and ns.Terminal) then return nil end
-		return { kind = "action", label = T("Vedilo in Mercato", "See it in Market"), run = function() ns.Terminal.ShowItem(o.item) return true end }
-	end
-	if o.kind == "sell" then
-		if atAuction then
-			return { kind = "action", label = T("Mettilo nella finestra di vendita", "Put it in the sell window"), run = function() return ns.NativeAuction.PutToSell(o.item) end }
-		end
-		return toAuction()
-	elseif o.kind == "craft" then
-		if S and S.at == "craft" and W.Crafting(o.prof) and o.spell then
-			return { kind = "action", label = T("Scegli la ricetta", "Pick the recipe"), run = function() return ns.NativeCraft.Pick(o.spell) end }
-		end
-		return o.prof and openButton(o.prof) or nil
-	elseif o.kind == "deal" or o.kind == "carry" then
-		if atAuction then
-			return { kind = "action", label = T("Cercalo alla casa d'aste", "Search it at the auction house"), run = function() return I.ToAuction(o.item) end }
-		end
-		return toAuction() or market()
-	elseif o.kind == "vendor" then
-		return { kind = "action", label = T("Mostra l'arbitraggio NPC", "Show the vendor flips"), run = function() o.click() return true end }
-	elseif o.kind == "resale" or o.kind == "restock" then
-		-- At a merchant already: the labels on its goods say what to buy.
-		if S and S.at == "merchant" then return nil end
-		local spot = o.spot
-		if type(spot) == "table" and (tonumber(spot.map) or 0) > 0 then
-			return { kind = "action", label = T("Portami lì", "Take me there"), run = function() return ns.Places.Go(spot) end }
-		end
-		return market()
-	end
-	return nil
-end
+-- stands (Home.lua H.Action, the one action of Today's too).
+-- { kind = "action", label, run } or { kind = "open", label, prof }.
+function W.ActionFor(o) return ns.Home.Action(o) end
 
 -- ------------------------------------------------------------ the steps
 
@@ -366,7 +307,7 @@ function W.Steps()
 		if o then
 			four.opportunity = o
 			four.note = o.what
-			four.lines = { WHITE .. o.what .. "|r", W.FiguresText(o), GREY .. W.SourceText(o) .. "|r" }
+			four.lines = { X.white .. o.what .. "|r", W.FiguresText(o), X.muted .. W.SourceText(o) .. "|r" }
 			four.button = W.ActionFor(o)
 		else
 			four.note = T("ancora nessuna opportunità sicura ai prezzi del tuo mercato", "no sure opportunity at your market's prices yet")
@@ -436,15 +377,7 @@ local function textHeight(fs, fallback)
 	return (type(h) == "number" and h > 0) and h or fallback
 end
 
-local function surface(f)
-	local TW = ns.Terminal and ns.Terminal.W
-	if TW and TW.surface then return TW.surface(f, CANVAS, EDGE) end
-	if f.SetBackdrop then
-		f:SetBackdrop({ bgFile = WHITE8, edgeFile = WHITE8, edgeSize = 1 })
-		f:SetBackdropColor(CANVAS[1], CANVAS[2], CANVAS[3], CANVAS[4])
-		f:SetBackdropBorderColor(EDGE[1], EDGE[2], EDGE[3], EDGE[4])
-	end
-end
+local function surface(f) return Th.Surface(f, "window") end
 
 local function build()
 	local f = CreateFrame("Frame", "AzerothCapitalWelcome", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -460,7 +393,7 @@ local function build()
 	end
 	f.title = text(f, "GameFontNormal", WIDTH - 50)
 	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -10)
-	f.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	Th.Ink(f.title, "accent")
 	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
 	f.close:SetScript("OnClick", function() f:Hide() end)
@@ -489,7 +422,7 @@ local function build()
 		f.rows[i] = r
 	end
 	f.rule = f:CreateTexture(nil, "ARTWORK")
-	f.rule:SetColorTexture(HAIRLINE[1], HAIRLINE[2], HAIRLINE[3], HAIRLINE[4])
+	Th.Tint(f.rule, "hairline")
 	f.rule:SetSize(WIDTH - 28, 1)
 	-- Once the first opportunity is shown: what comes next, and the app.
 	f.after = text(f, "GameFontHighlightSmall", WIDTH - 28, true)
@@ -536,7 +469,7 @@ function W.Refresh()
 	f.link:SetText(T("Copia il link dell'app gratuita", "Copy the free app's link"))
 	f.rules:SetText(T("Ogni acquisto, vendita e creazione resta un tuo clic sul pulsante del gioco.", "Every purchase, post and craft stays your click on the game's button."))
 	local y = -32
-	f.intro:SetText(GREY .. T("Quattro passi fino alla tua prima opportunità.", "Four steps to your first opportunity.") .. "|r")
+	f.intro:SetText(X.muted .. T("Quattro passi fino alla tua prima opportunità.", "Four steps to your first opportunity.") .. "|r")
 	put(f.intro, f, 14, y)
 	y = y - textHeight(f.intro, 12) - 10
 	for i, r in ipairs(f.rows) do
@@ -544,10 +477,10 @@ function W.Refresh()
 		r.done = s.done and true or false
 		r.tick:SetTexture(s.done and TICK or WAITING)
 		put(r.tick, f, 12, y + 2)
-		r.title:SetText((s.done and GREY or WHITE) .. i .. ". " .. s.title .. "|r")
+		r.title:SetText((s.done and X.muted or X.white) .. i .. ". " .. s.title .. "|r")
 		put(r.title, f, 40, y)
 		y = y - textHeight(r.title, 14) - 3
-		local lines = s.lines or { s.note, s.more and (GREY .. s.more .. "|r") or nil }
+		local lines = s.lines or { s.note, s.more and (X.muted .. s.more .. "|r") or nil }
 		for k, l in ipairs(r.lines) do
 			if lines[k] then
 				l:SetText(lines[k])

@@ -2148,15 +2148,15 @@ do
 	-- A tab «Servizi» / «Services», before «Comandi» / «Commands», and the
 	-- room for it.
 	local tab
-	for _, t in ipairs(T.TABS) do if t.id == "services" then tab = t end end
-	check(#T.TABS == 7 and T.TABS[#T.TABS - 1] == tab and T.TABS[#T.TABS].id == "commands" and tab.label[1] == "Servizi" and tab.label[2] == "Services", "Servizi / Services, then Commands last")
+	for _, t in ipairs(T.GROUPS) do if t.id == "services" then tab = t end end
+	check(#T.GROUPS == 6 and T.GROUPS[#T.GROUPS - 1] == tab and T.GROUPS[#T.GROUPS].id == "commands" and tab.label[1] == "Servizi" and tab.label[2] == "Services", "Servizi / Services, then Commands last")
 	ns.SetLanguage("en")
 	check(ns.T(tab.label[1], tab.label[2]) == "Services", "in English: Services")
 	ns.SetLanguage("it")
 	local SV = T.SERVICES
-	-- All seven tab buttons before Options even at the terminal's smallest.
-	local tabW, step = T.TabMetrics(T.MIN_W, #T.TABS)
-	check(SV.bottom >= -SV.paneH and SV.x + SV.w < SV.rx and SV.rx + SV.rw <= SV.paneW - 16 and 14 + (#T.TABS - 1) * step + tabW <= T.MIN_W - 14 - 96,
+	-- All six tab buttons before Options even at the terminal's smallest.
+	local tabW, step = T.TabMetrics(T.MIN_W, #T.GROUPS)
+	check(SV.bottom >= -SV.paneH and SV.x + SV.w < SV.rx and SV.rx + SV.rw <= SV.paneW - 16 and 14 + (#T.GROUPS - 1) * step + tabW <= T.MIN_W - 14 - 96,
 		"the tab fits the terminal at its size: the pane, the columns, the tab buttons before Options: " .. SV.bottom)
 
 	-- /ac servizi: the terminal on the tab.
@@ -2253,23 +2253,42 @@ do
 	T.frame.OnHide(T.frame)
 	check(not S.pickFrame:IsShown(), "and it goes with the terminal")
 
-	-- Today: one line while there are requests the character can fulfil
-	-- (among today's figures, past the first-run guide: test_home.lua's).
+	-- Today: the requests the character can fulfil are rows of its list
+	-- (past the first-run guide: test_home.lua's). With no fee and fewer
+	-- than three services they have no figure, and say so: never a made
+	-- up one; with a fee, ranked by the gold an hour.
 	AzerothCapitalDB.guide = { done = mock.now }
 	T.Select("today")
-	local today = T.panes.today.cycle
-	check(columnRow(today, "Richieste di incantamento") == nil, "the request served: no line on Today")
+	local today = T.panes.today
+	local function requestRow(who)
+		for _, b in ipairs(today.opps.rows) do
+			if b:IsShown() and b.o and b.o.kind == "service" and has(b.left:GetText(), who) then return b end
+		end
+	end
+	check(requestRow("Crux") == nil, "the request served: no row on Today")
 	trade("LF crusader", "Crux")
 	S.frame:Hide()
 	T.Select("today")
-	local line = columnRow(today, "Richieste di incantamento")
-	check(line and saw(line.right:GetText()) == "|cff3fbf7f1 adesso|r", "Today's line: " .. tostring(line and line.right:GetText()))
+	local line = requestRow("Crux")
+	check(line and saw(line.left:GetText()) == "Crociato: Crux lo cerca · ti mancano materiali" and has(line.sub:GetText(), "nessuna cifra") and has(line.rate:GetText(), "—"),
+		"Today's row, no figure yet: " .. tostring(line and line.sub:GetText()))
+	check(line and line.go:IsShown() and line.go:GetText() == "Rispondi", "its button: Reply")
 	trade("need +4 stats chest", "Petto")
 	S.frame:Hide()
-	line = columnRow(today, "Richieste di incantamento")
-	check(line and line.right:GetText() == "|cff3fbf7f2 adesso|r", "a request more, while Today is shown: " .. tostring(line and line.right:GetText()))
+	check(requestRow("Crux") and requestRow("Petto"), "a request more, while Today is shown")
+	line = requestRow("Crux")
 	local tip = saw(table.concat(line.tip, "\n"))
-	check(has(tip, "Crociato: Crux lo cerca · ti mancano materiali") and has(tip, "Clic: la scheda Servizi"), "each one at a glance on hover: " .. tip)
+	check(has(tip, "Crociato: Crux lo cerca · ti mancano materiali") and has(tip, "non ne inventa"), "on hover, what it lacks: " .. tip)
+	-- The player's fee for it: a figure, ranked.
+	c.fees = { [20034] = 30000 }
+	ns.Touch()
+	T.Refresh()
+	line = requestRow("Crux")
+	check(line and has(line.sub:GetText(), "la tua tariffa: 3g") and has(line.rate:GetText(), "/ora") and line.o.gold == 30000 and line.o.minutes == ns.Home.ACTION.service,
+		"with your fee: ranked by the gold an hour: " .. tostring(line and line.rate:GetText()))
+	c.fees = nil
+	ns.Touch()
+	line = requestRow("Crux")
 	check(line:Click() and T.tab == "services" and p:IsShown(), "a click: the Services tab")
 	-- With the app's data, among the plan's figures.
 	AzerothCapitalAppData = { prices = {} }
@@ -2362,7 +2381,7 @@ do
 	local helpLine
 	for _, l in ipairs(mock.printed) do if has(l, "/ac servizi") then helpLine = saw(l) end end
 	check(helpLine == "  /ac servizi — il terminale sulla scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi", "/ac help all lists it: " .. tostring(helpLine))
-	check(has(mock.printed[2], "Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi"), "and the terminal's tabs: " .. tostring(mock.printed[2]))
+	check(has(mock.printed[2], "Oggi, Mercato, Professioni, Compravendita, Servizi"), "and the terminal's tabs: " .. tostring(mock.printed[2]))
 	T.frame:Hide()
 	combat = true
 	mock.printed = {}

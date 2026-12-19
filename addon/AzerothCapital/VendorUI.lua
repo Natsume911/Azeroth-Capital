@@ -242,10 +242,10 @@ local function rowButton(p, r)
 	if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints(b)
-	hl:SetColorTexture(w.GOLD[1], w.GOLD[2], w.GOLD[3], 0.08)
+	ns.Theme.Tint(hl, "hover")
 	b.sel = b:CreateTexture(nil, "BACKGROUND")
 	b.sel:SetAllPoints(b)
-	b.sel:SetColorTexture(w.GOLD[1], w.GOLD[2], w.GOLD[3], 0.14)
+	ns.Theme.Tint(b.sel, "accent", 0.14)
 	b.sel:Hide()
 	b.icon = b:CreateTexture(nil, "ARTWORK")
 	b.icon:SetSize(16, 16)
@@ -311,7 +311,7 @@ function U.Build(p)
 	U.pane = p
 	p.title = w.text(p, "GameFontNormal", 740)
 	p.title:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -6)
-	p.title:SetTextColor(w.GOLD[1], w.GOLD[2], w.GOLD[3])
+	ns.Theme.Ink(p.title, "accent")
 	p.sub = w.text(p, "GameFontHighlightSmall", 740)
 	p.sub:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -22)
 	-- The controls: scan, reserve, bags, alerts, the name search.
@@ -503,7 +503,8 @@ end
 -- The tab, after Sell (before Services); its button once a scan found
 -- something (/ac vendor opens it anyway).
 if T and T.TABS then
-	table.insert(T.TABS, 5, { id = "vendor", label = { "Arbitraggio", "Vendor flip" }, build = U.Build, fill = U.Fill })
+	-- A view of the Trade tab (Terminal.lua T.GROUPS), beside Sell.
+	table.insert(T.TABS, 6, { id = "vendor", label = { "Arbitraggio", "Vendor flip" }, build = U.Build, fill = U.Fill })
 	if T.SHOWN then T.SHOWN.vendor = U.Found end
 end
 V.OnChange(function() ns.Debounce("vendorui", 0.2, U.Refresh) end)
