@@ -3732,6 +3732,10 @@ pub struct PlanLineInfo {
     pub doubt: Vec<String>,
     #[serde(default)]
     pub doubt_text: Option<String>,
+    /// How the last advice of this kind and item went: "Last time (12
+    /// December): expected +3g 10s, made +2g 40s; sold 18 of 20 in about 2
+    /// days".
+    pub last_time: Option<String>,
 }
 
 /// An action left out of today's plan.
@@ -3874,6 +3878,7 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     why: l.why,
                     doubt: l.doubt,
                     doubt_text: l.doubt_text,
+                    last_time: l.last_time,
                 })
                 .collect(),
             left_out: p.left_out.into_iter().map(|l| LeftOutInfo { kind: l.kind, item_id: l.item_id, name: l.name, why_code: l.why_code, why: l.why }).collect(),

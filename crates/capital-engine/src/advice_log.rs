@@ -303,6 +303,32 @@ impl Engine {
         Ok(())
     }
 
+    /// How the last closed advice of each kind and item at `market` went,
+    /// in words, keyed by the advice's kind (`craft`, `sell`, `flip`…) and
+    /// item: [`last_time_words`]. Advice of the last 60 days, the newest
+    /// closed one of each.
+    pub fn last_times(&self, market: &str, it: bool, now: Timestamp) -> Result<HashMap<(String, ItemId), String>> {
+        let since = now - 2 * TRACK_DAYS * DAY;
+        let db = self.db();
+        let advice = db.advice_records(since)?;
+        let outcomes: HashMap<i64, AdviceOutcome> = db.advice_outcomes(since)?.into_iter().map(|o| (o.advice_id, o)).collect();
+        drop(db);
+        let mut out = HashMap::new();
+        for a in advice.iter().rev() {
+            if a.market != market || a.state != "closed" || a.item_id == 0 {
+                continue;
+            }
+            let key = (a.kind.clone(), a.item_id);
+            if out.contains_key(&key) {
+                continue;
+            }
+            if let Some(words) = outcomes.get(&a.id).and_then(|o| last_time_words(a, o, it)) {
+                out.insert(key, words);
+            }
+        }
+        Ok(out)
+    }
+
     /// The record of the player's own results over the last 30 days.
     pub fn track_record(&self, now: Timestamp) -> Result<TrackRecord> {
         let settings = self.settings()?;
@@ -485,6 +511,47 @@ impl Engine {
 /// that name it (or, without the game's id, by the oldest auction of the
 /// same item still open when it ended), and by the auctions the house
 /// listed as sold.
+/// "Last time (12 December): expected +3g 10s, made +2g 40s; sold 18 of 20
+/// in about 2 days": what a closed advice forecast against what came of
+/// it, from the player's own records (the profit when the advice said what
+/// it would spend, scaled to the crafts done; the units sold of those
+/// posted, and the median time they took). `None` when nothing was posted
+/// and no profit is known.
+pub fn last_time_words(a: &AdviceRecord, o: &AdviceOutcome, it: bool) -> Option<String> {
+    let signed = |v: Copper| if v < 0 { format!("−{}", crate::analysis::coins(-v)) } else { format!("+{}", crate::analysis::coins(v)) };
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(made) = o.realised {
+        let share = if a.quantity > 0.0 { (o.done / a.quantity).clamp(0.0, 2.0) } else { 1.0 };
+        let expected = a.forecast.p50.or(a.forecast.profit).map(|e| (e as f64 * share).round() as Copper);
+        parts.push(match (expected, it) {
+            (Some(e), true) => format!("previsti {}, fatti {}", signed(e), signed(made)),
+            (Some(e), false) => format!("expected {}, made {}", signed(e), signed(made)),
+            (None, true) => format!("fatti {}", signed(made)),
+            (None, false) => format!("made {}", signed(made)),
+        });
+    }
+    if o.posted > 0 {
+        let when = o.hours_to_sell.filter(|h| h.is_finite() && *h > 0.0 && o.sold > 0).map(|h| {
+            let days = (h / 24.0).round() as i64;
+            match (h < 20.0, days, it) {
+                (true, _, true) => format!(" in circa {} h", h.round().max(1.0) as i64),
+                (true, _, false) => format!(" in about {} h", h.round().max(1.0) as i64),
+                (false, d, true) if d <= 1 => " in circa un giorno".to_string(),
+                (false, d, false) if d <= 1 => " in about a day".to_string(),
+                (false, d, true) => format!(" in circa {d} giorni"),
+                (false, d, false) => format!(" in about {d} days"),
+            }
+        });
+        let when = when.unwrap_or_default();
+        parts.push(if it { format!("venduti {} su {}{when}", o.sold, o.posted) } else { format!("sold {} of {}{when}", o.sold, o.posted) });
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let date = crate::reset_stock::date_words(a.made_at, it);
+    Some(if it { format!("L'ultima volta ({date}): {}", parts.join("; ")) } else { format!("Last time ({date}): {}", parts.join("; ")) })
+}
+
 pub(crate) fn merge_auctions(export: &capital_savedvars::export::AddonExport, now: Timestamp) -> Vec<OwnAuctionRecord> {
     let id_of = |character: &str, auction: Option<i64>, at: Timestamp, item: ItemId| match auction {
         Some(a) => format!("{character}:{a}"),

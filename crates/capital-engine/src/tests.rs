@@ -2476,6 +2476,7 @@ fn the_prudent_profile_is_used_when_chosen_and_time_limits_once_measured() {
         assert!(t.risk_note.as_deref().is_some_and(|n| n.contains("not in use yet")), "{:?}", t.risk_note);
     }
     assert_eq!((t.time_limit, t.time_measured), (Some(45.0), false), "no sessions measured: the usual's stated minutes");
+    assert!(!t.left_out.iter().any(|o| o.why_code == "untimed"), "an estimated time leaves no trip out");
     assert!(t.lines.iter().filter(|l| l.minutes.is_some()).all(|l| l.minutes_why.as_deref().is_some_and(|w| w.starts_with("estimate"))), "the addon's minutes, said an estimate");
     // The time choice moves the stated minutes.
     for (choice, stated) in crate::today::DECLARED_MINUTES {
@@ -3999,4 +4000,60 @@ fn vendor_flipping_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!(picks, want, "case {n}: purchases");
         assert!(plan.cost <= budget.max(0) && plan.profit >= 0);
     }
+}
+
+#[test]
+fn a_plan_line_says_how_the_last_advice_of_its_item_went() {
+    let (e, m) = demo();
+    let t = e.today(&m, None, NOW).unwrap();
+    // The demo's batch of Draught of Clarity closed on 30 November: its
+    // line says what it forecast and what it made.
+    let craft = t.lines.iter().find(|l| l.kind == "craft" && l.item_id == 900_005).expect("the demo's batch");
+    assert_eq!(craft.last_time.as_deref(), Some("Last time (30 November): expected +1g 22s, made +1g 49s; sold 8 of 8"));
+    // Only from the player's own closed advice of the same kind and item.
+    let last = e.last_times(&m.id(), false, NOW).unwrap();
+    for l in &t.lines {
+        let kind = if l.kind == "cooldown" { "craft" } else { l.kind.as_str() };
+        assert_eq!(l.last_time.as_ref(), last.get(&(kind.to_string(), l.item_id)), "{} {}", l.kind, l.name);
+    }
+    assert!(t.lines.iter().any(|l| l.last_time.is_none()), "a line with no past says nothing");
+    // Another market has no past.
+    let other = m.with_house(capital_core::market::House::ALL.into_iter().find(|h| *h != m.house).unwrap());
+    assert!(e.last_times(&other.id(), false, NOW).unwrap().is_empty());
+    // In Italian.
+    let it = e.last_times(&m.id(), true, NOW).unwrap();
+    assert_eq!(it.get(&("craft".to_string(), 900_005)).map(String::as_str), Some("L'ultima volta (30 novembre): previsti +1g 22s, fatti +1g 49s; venduti 8 su 8"));
+}
+
+#[test]
+fn the_last_time_words_say_a_loss_the_time_and_nothing_when_nothing_is_known() {
+    use capital_core::record::{AdviceForecast, AdviceOutcome, AdviceRecord};
+    use crate::advice_log::last_time_words;
+    let at = 20_808 * capital_core::DAY; // 21 December 2026
+    let a = AdviceRecord {
+        id: 1,
+        made_at: at,
+        market: String::new(),
+        character_id: String::new(),
+        kind: "craft".into(),
+        item_id: 1,
+        spell_id: 0,
+        quantity: 10.0,
+        price: None,
+        duration: None,
+        gold: None,
+        forecast: AdviceForecast { p50: Some(30_000), ..Default::default() },
+        state: "closed".into(),
+    };
+    // Half the crafts done: half the forecast; a loss written with its sign.
+    let o = AdviceOutcome { done: 5.0, posted: 10, sold: 6, hours_to_sell: Some(9.4), realised: Some(-4_520), ..Default::default() };
+    assert_eq!(last_time_words(&a, &o, false).as_deref(), Some("Last time (21 December): expected +1g 50s, made −45s 20c; sold 6 of 10 in about 9 h"));
+    assert_eq!(last_time_words(&a, &o, true).as_deref(), Some("L'ultima volta (21 dicembre): previsti +1g 50s, fatti −45s 20c; venduti 6 su 10 in circa 9 h"));
+    // Days, a sale with no profit known, nothing at all.
+    let sell = AdviceRecord { kind: "sell".into(), forecast: AdviceForecast::default(), ..a.clone() };
+    let o = AdviceOutcome { posted: 4, sold: 4, hours_to_sell: Some(50.0), ..Default::default() };
+    assert_eq!(last_time_words(&sell, &o, false).as_deref(), Some("Last time (21 December): sold 4 of 4 in about 2 days"));
+    let o = AdviceOutcome { posted: 4, sold: 4, hours_to_sell: Some(30.0), ..Default::default() };
+    assert_eq!(last_time_words(&sell, &o, true).as_deref(), Some("L'ultima volta (21 dicembre): venduti 4 su 4 in circa un giorno"));
+    assert_eq!(last_time_words(&sell, &AdviceOutcome::default(), false), None);
 }

@@ -137,6 +137,10 @@ pub struct TodayLine {
     pub doubt: Vec<String>,
     #[serde(default)]
     pub doubt_text: Option<String>,
+    /// How the last closed advice of this kind and item went, from the
+    /// player's own records ([`crate::advice_log::last_time_words`]).
+    #[serde(default)]
+    pub last_time: Option<String>,
 }
 
 /// An item the player asked never to be offered.
@@ -697,9 +701,11 @@ impl Engine {
         let limits = Limits { cash, minutes: time_limit, wealth };
         let mut a = allocate(&actions, &limits, risk, previous.as_deref());
         // Time is what the plan runs into: a line whose minutes are not
-        // measured cannot be weighed in gold a minute, it is left out.
+        // measured cannot be weighed in gold a minute, it is left out. Not
+        // while the time itself is only the choice's estimate: such lines
+        // stay, as they did before any time was counted.
         let mut untimed_out: Vec<usize> = Vec::new();
-        if matches!(a.binding, Binding::Time | Binding::Both) && extra.iter().any(|x| x.untimed.is_some()) {
+        if time_measured && matches!(a.binding, Binding::Time | Binding::Both) && extra.iter().any(|x| x.untimed.is_some()) {
             let keep: Vec<usize> = (0..actions.len()).filter(|i| extra[*i].untimed.is_none()).collect();
             let sub: Vec<Action> = keep.iter().map(|i| actions[*i].clone()).collect();
             a = remap(allocate(&sub, &limits, risk, previous.as_deref()), &keep);
@@ -718,6 +724,8 @@ impl Engine {
             outcome.own = self.tuning(now)?.own_evidence();
         }
         let total_mean = outcome.mean as f64;
+        // How the last advice of each kind and item went.
+        let last_times = self.last_times(&market.id(), settings.language != "en", now)?;
         let mut lines = Vec::new();
         let (mut buys, mut crafts, mut posts) = (0u32, 0u32, 0u32);
         // The minutes of the lines that have them, and whether all do.
@@ -797,6 +805,7 @@ impl Engine {
                 outlet: x.outlet.clone(),
                 doubt,
                 doubt_text,
+                last_time: last_times.get(&(advice_kind(kind_label).to_string(), act.item_id)).cloned(),
             });
         }
         let mut left_out: Vec<TodayLeftOut> = a
@@ -1028,6 +1037,12 @@ pub fn next_line_skipping(lines: &[TodayLine], skipped: &[String]) -> Option<usi
         }
     }
     best.map(|(i, _)| i)
+}
+
+/// The advice log's kind for a plan line's kind: a cooldown's craft is a
+/// craft; the others are logged under their own.
+fn advice_kind(line_kind: &str) -> &str {
+    if line_kind == "cooldown" { "craft" } else { line_kind }
 }
 
 /// The words of a line's signs of doubt, one clause each.
@@ -1477,6 +1492,7 @@ mod tests {
             outlet: None,
             doubt: Vec::new(),
             doubt_text: None,
+            last_time: None,
         }
     }
 

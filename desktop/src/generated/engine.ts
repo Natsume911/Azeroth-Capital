@@ -1897,6 +1897,8 @@ export interface PlanLineInfo {
   /** Signs that the line may be wrong in the game (`bag`, `fell`, `spike`, `holiday`, `churn`, `return`, `crumbs`, `never`), and their words: it is never the next move. */
   doubt: string[];
   doubt_text: string | null;
+  /** How the last advice of this kind and item went: "Last time (12 December): expected +3g 10s, made +2g 40s; sold 18 of 20 in about 2 days". */
+  last_time: string | null;
 }
 
 /** An action left out of today's plan. */

@@ -167,8 +167,8 @@ function planHelp(t: TodayPlanInfo | null): string[] {
       "Today's expected gain, net: after the auction house cut and the deposits of listings that expire. Crafts, ready cooldowns, bargains, trades between houses and sales from stock together; a sale from stock counts what it adds over a merchant's price. The stock for the reset is apart and not added.",
     ),
     L(
-      "Sotto ogni riga, per ogni tipo allo stesso modo: il capitale che impegna, i minuti misurati sulle tue sessioni (o perché non lo sono: il viaggio, il mercante), in quanti giorni rientra l'oro (le stesse regole delle tue scorte), quante volte su 10 perde e su che cosa si basa. Quando stringe il tempo, ciò che non ha minuti misurati resta fuori.",
-      "Under each line, the same way for every kind: the gold it ties up, the minutes measured on your sessions (or why they are not: the trip, the merchant), in how many days the gold is back (the same rule as your stock), how many times in 10 it loses and what it rests on. When time is short, what has no measured minutes is left out.",
+      "Sotto ogni riga, per ogni tipo allo stesso modo: il capitale che impegna, i minuti (misurati sulle tue sessioni; prima, una stima con ~; o perché non ci sono: il viaggio, il mercante), in quanti giorni rientra l'oro (le stesse regole delle tue scorte), quante volte su 10 perde e su che cosa si basa; e, se l'hai già fatta, com'è andata l'ultima volta. Quando stringe il tempo misurato, ciò che non ha minuti resta fuori.",
+      "Under each line, the same way for every kind: the gold it ties up, the minutes (measured on your sessions; before that, an estimate marked ~; or why there are none: the trip, the merchant), in how many days the gold is back (the same rule as your stock), how many times in 10 it loses and what it rests on; and, if you did it before, how it went last time. When measured time is short, what has no minutes is left out.",
     ),
   ];
   if (!t) return out;
@@ -447,6 +447,7 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
           </span>
         ))}
       </div>
+      {l.last_time && <div class="caption dx-plan-last selectable">{l.last_time}</div>}
     </div>
   );
 }
@@ -746,6 +747,7 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
         </div>
         <div class="dx-callout">{moveWhy(t)}</div>
         {t.next_facts && <div class="caption dx-move-facts">{t.next_facts}</div>}
+        {top.last_time && <div class="caption dx-move-facts">{top.last_time}</div>}
         <div class="dx-move-gold">
           <span class="caption">{top.kind === "sell" ? L("In più rispetto al mercante: ", "Over a merchant's price: ") : L("Guadagno previsto: ", "Expected gain: ")}</span>
           <span class="num" style={{ color: Fmt.signedColor(value), fontWeight: 600 }}>

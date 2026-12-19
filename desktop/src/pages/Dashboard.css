@@ -658,6 +658,11 @@ button.dx-move-what:hover {
 .dx-plan-figure-label {
   color: var(--tertiary);
 }
+/* How the last advice of the line's item went, under its figures. */
+.dx-plan-last {
+  padding: 0 0 4px 22px;
+  color: var(--tertiary);
+}
 
 /* The next move's two buttons (skip for today, never this item) and the
    items never offered, each with a way to allow it again. */
