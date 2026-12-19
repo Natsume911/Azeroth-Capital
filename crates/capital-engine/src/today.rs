@@ -845,7 +845,7 @@ impl Engine {
             // What the line sells at this house, and how many: a craft its
             // units, anything else its own; or why it is not sold here.
             let sold_here: std::result::Result<(ItemId, u64), String> = if kind_label == "carry" {
-                Err(t("si vende nell'altra casa d'aste: vedi «Tra mercati»", "sold at the other auction house: see «Cross-market»"))
+                Err(t("si vende nell'altra casa d'aste: vedi Mercato › Tra mercati", "sold at the other auction house: see Market › Cross-market"))
             } else if kind_label == "disenchant" || x.outlet.as_deref() == Some("disenchant") {
                 Err(t("si vendono polveri ed essenze, non l'oggetto", "the dust and essences are sold, not the item"))
             } else {

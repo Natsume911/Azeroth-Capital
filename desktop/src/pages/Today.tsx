@@ -47,7 +47,7 @@ export function TodayPage() {
   const ready = (quotes > 0 && addonCurrent && gameRead) || !!app?.demo;
   const gold = goldToday.data;
   const raid = events.data?.find((e) => e.kind === "raid");
-  // The stock for the reset, when it has lines, takes the place of the raid's card (the event is on the Overview).
+  // The stock for the reset, when it has lines, takes the place of the raid's card (the event is on Wealth › Overview).
   const stockForReset = reset.data && reset.data.lines.length > 0 ? reset.data : null;
   const simple = store.simple();
   const plan = today.data ?? null;
@@ -743,7 +743,7 @@ function FoldedRows<T>(p: { rows: T[]; value: (r: T) => number; row: (r: T, i: n
   );
 }
 
-/** A plan line's own page: a craft its recipe in Production › Plan, anything else its item. */
+/** A plan line's own page: a craft its recipe in Professions › Plan, anything else its item. */
 function openLine(l: { kind: string; item_id: number; spell_id: number; name: string }) {
   if ((l.kind === "craft" || l.kind === "cooldown") && l.spell_id > 0) store.openRecipe(l.spell_id);
   else if (l.item_id > 0) store.openItem(l.item_id, l.name);
@@ -761,7 +761,7 @@ function PurposeChip(p: { kind: string }) {
 }
 
 /**
- * Days to cash in words, as Production's chip says the same batch's days
+ * Days to cash in words, as the Professions page's chip says the same batch's days
  * (`in giornata`, `oltre 1 giorno`, `~2 giorni`); unknown, said so.
  */
 function cashWords(days: number | null): string {
@@ -1063,11 +1063,11 @@ function moveWhere(l: PlanLineInfo): string {
     case "flip":
       return `${strip}; ${L("poi rimettili all'asta col prezzo già scritto", "then post them again, price written")}`;
     case "resale":
-      return L("il mercante (pagina Occasioni › Dal mercante all'asta); poi la casa d'aste, prezzo già scritto", "the merchant (Bargains page › Merchant to auction); then the auction house, price written");
+      return L("il mercante (Commercio › Occasioni › Dal mercante all'asta); poi la casa d'aste, prezzo già scritto", "the merchant (Trade › Bargains › Merchant to auction); then the auction house, price written");
     case "disenchant":
       return `${strip}; ${L("poi Disincanta dalle borse e metti all'asta polveri, essenze e frammenti", "then Disenchant from the bags and post the dust, essences and shards")}`;
     case "carry":
-      return `${strip}; ${L("poi l'altra casa d'aste (pagina Tra mercati)", "then the other auction house (Cross-market page)")}`;
+      return `${strip}; ${L("poi l'altra casa d'aste (Mercato › Tra mercati)", "then the other auction house (Market › Cross-market)")}`;
     default:
       return L("casa d'aste: angolo d'oro nelle borse, clic destro, prezzo già scritto", "auction house: gold corner in the bags, right-click, price written");
   }

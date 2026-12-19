@@ -73,7 +73,7 @@ struct TodayView: View {
         }
         GoalPanel()
         // With the stock for the reset on the page the raid's card stays
-        // off: its information is on the Overview. Until the stock is in,
+        // off: its information is on Wealth › Overview. Until the stock is in,
         // neither shows.
         if resetLoaded, !showsReset, let e = events.first(where: { $0.kind == "raid" }) { eventPanel(e) }
     }
@@ -570,14 +570,14 @@ struct TodayView: View {
                 ? strip + "; " + L("poi la finestra della professione, quantità già scritta", "then the profession window, quantity written")
                 : L("finestra della professione: la ricetta è segnata in oro, la quantità già scritta", "the profession window: the recipe is marked in gold, the quantity written")
         case "flip": return strip + "; " + L("poi rimettili all'asta col prezzo già scritto", "then post them again, price written")
-        case "resale": return L("il mercante (pagina Occasioni › Dal mercante all'asta); poi la casa d'aste, prezzo già scritto", "the merchant (Bargains page › Merchant to auction); then the auction house, price written")
+        case "resale": return L("il mercante (Commercio › Occasioni › Dal mercante all'asta); poi la casa d'aste, prezzo già scritto", "the merchant (Trade › Bargains › Merchant to auction); then the auction house, price written")
         case "disenchant": return strip + "; " + L("poi Disincanta dalle borse e metti all'asta polveri, essenze e frammenti", "then Disenchant from the bags and post the dust, essences and shards")
-        case "carry": return strip + "; " + L("poi l'altra casa d'aste (pagina Tra mercati)", "then the other auction house (Cross-market page)")
+        case "carry": return strip + "; " + L("poi l'altra casa d'aste (Mercato › Tra mercati)", "then the other auction house (Market › Cross-market)")
         default: return L("casa d'aste: angolo d'oro nelle borse, clic destro, prezzo già scritto", "auction house: gold corner in the bags, right-click, price written")
         }
     }
 
-    /// A plan line's own page: a craft its recipe in Production › Plan,
+    /// A plan line's own page: a craft its recipe in Professions › Plan,
     /// anything else its item.
     private func open(_ l: PlanLineInfo) {
         if l.kind == "craft" || l.kind == "cooldown", l.spellId > 0 {
@@ -958,7 +958,7 @@ struct TodayView: View {
         .accessibilityValue(open ? L("aperto", "open") : L("chiuso", "closed"))
     }
 
-    /// Days to cash in words, as Production's tag says the same batch's
+    /// Days to cash in words, as the Professions page's tag says the same batch's
     /// days (`in giornata`, `oltre 1 giorno`, `~2 giorni`); unknown, said so.
     private static func cashWords(_ days: Double?) -> String {
         Fmt.sellDaysTag(days)?.text ?? L("sconosciuto", "unknown")
@@ -1477,7 +1477,7 @@ struct TodayView: View {
             if useful.isEmpty {
                 if loaded {
                     EmptyLine(text: L("Niente da fare con quello che hai in borsa, banca e posta.", "Nothing to do with what is in your bags, bank and mail."),
-                              action: (title: L("Apri Produzione", "Open Production"), run: { model.openProduction("stock") }))
+                              action: (title: L("Apri Professioni", "Open Professions"), run: { model.openProduction("stock") }))
                 } else {
                     Text(verbatim: "…").font(.callout).foregroundStyle(.secondary)
                 }
@@ -1562,7 +1562,7 @@ private struct WrapRow: Layout {
 
 /// How each step of the cycle is done in game, in the game's own windows
 /// (the addon's panels are off by default): the same explanation on Today
-/// and on Production ("Come farlo in gioco").
+/// and on Professions ("Come farlo in gioco").
 enum GameHowTo {
     static var title: String { L("Come farlo in gioco", "How to do it in game") }
 
