@@ -17,6 +17,7 @@ import { Chip, Disclosure, EmptyLine, Money, MoneyField, OutcomeFigure, Panel, S
 import { useEffect, useRef, useState } from "preact/hooks";
 import { GoldLink, SetupStep, StockRow, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
 import { GoalPlanBody, ProfessionPicker, choiceKey, goalPlanHelp, saveProfessionGoal, type GoalKind } from "./GoalPlan";
+import { RaidNightPanel } from "./RaidNight";
 
 export function TodayPage() {
   const { app, nav } = useStore();
@@ -88,6 +89,8 @@ export function TodayPage() {
       <PlanPanel plan={today.data ?? null} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} ready={ready} quotes={quotes} />
 
       {stockForReset && <ResetPanel r={stockForReset} />}
+
+      <RaidNightPanel character={character} />
 
       <CyclePanel plan={today.data ?? null} loaded={done(today)} />
 

@@ -578,6 +578,24 @@ impl Engine {
         // The demo character's enchanting services and the requests it
         // heard (after the catalogue: a trainer and a formula are there).
         self.seed_demo_services(&character.id, now)?;
+        // Five raid nights of the demo character, the consumables its bags
+        // used up in two invented raids.
+        let nights: Vec<capital_savedvars::export::RaidNight> = [(18, 3, 1), (15, 2, 1), (11, 3, 0), (8, 4, 2), (4, 3, 1)]
+            .iter()
+            .map(|(days, elixirs, draughts)| {
+                let at = (now - days * DAY).div_euclid(DAY) * DAY + 19 * 3_600;
+                let mut used = vec![(900_004, *elixirs)];
+                if *draughts > 0 {
+                    used.push((900_005, *draughts));
+                }
+                let mut raids = vec![(990_901, "Emberdeep Halls (demo)".to_string())];
+                if *days % 2 == 0 {
+                    raids.push((990_902, "Wyrmrest Hollow (demo)".to_string()));
+                }
+                capital_savedvars::export::RaidNight { character_id: character.id.clone(), started_at: at, ended_at: at + 3 * 3_600, raids, used }
+            })
+            .collect();
+        self.keep_raid_nights(&nights)?;
 
         let mut s = settings;
         s.house = House::Alliance;

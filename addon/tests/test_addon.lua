@@ -601,6 +601,35 @@ end
 for _, e in ipairs(AzerothCapitalDB.errors) do if e ~= boom then io.stderr:write("recorded error: " .. e.m .. "\n") end end
 AzerothCapitalDB.errors = nil
 
+-- A raid night, for the app: two potions drunk inside a raid instance and
+-- one handed over in a trade (a move, not a use); the stack goes after.
+do
+	-- (A minute on: the windows the tests above closed are well shut.)
+	local before = mock.now
+	mock.now = mock.now + 60
+	mock.itemInfo[13444] = { "Major Mana Potion", 1, 59, 49, 5, 1000, 0, 1, 0 }
+	mock.cachedItems[13444] = true
+	local bag = mock.containers[0]
+	local stack = { itemID = 13444, stackCount = 5 }
+	bag[#bag + 1] = stack
+	mock.fire("BAG_UPDATE_DELAYED")
+	mock.instance = { "Molten Core", "raid", 409 }
+	mock.fire("PLAYER_ENTERING_WORLD")
+	stack.stackCount = 3
+	mock.fire("BAG_UPDATE_DELAYED")
+	mock.fire("TRADE_SHOW")
+	stack.stackCount = 2
+	mock.fire("BAG_UPDATE_DELAYED")
+	mock.fire("TRADE_CLOSED")
+	mock.instance = nil
+	mock.fire("PLAYER_ENTERING_WORLD")
+	table.remove(bag)
+	mock.now = before
+	mock.fire("BAG_UPDATE_DELAYED")
+	local raid = AzerothCapitalDB.characters[mock.player.guid].raid
+	check(raid and #raid == 1 and raid[1].u[13444] == 2 and raid[1].r[409] == "Molten Core", "a raid night: two potions used, the traded one not")
+end
+
 -- SavedVariables output for the cross-language contract test.
 os.execute("mkdir -p out")
 local f = assert(io.open("out/AzerothCapital.lua", "w"))

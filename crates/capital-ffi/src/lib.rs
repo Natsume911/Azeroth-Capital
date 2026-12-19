@@ -791,6 +791,15 @@ impl AzerothEngine {
         Ok(self.inner.reset_stock(&market_key(&market)?, now())?.into())
     }
 
+    /// What a character's raid nights cost (the one asked when it has
+    /// nights; else the market's planning character when it has nights,
+    /// else the one with the latest night): the consumables its bags used up inside raids, a
+    /// typical night at today's prices, craft or buy for each, the trend of
+    /// two weeks and the one line that says when to stock up.
+    pub fn raid_night(&self, market: MarketId, character_id: Option<String>) -> Result<RaidNightInfo> {
+        Ok(self.inner.raid_night(&market_key(&market)?, character_id.as_deref(), now())?.into())
+    }
+
     /// The "like last time" path of an item's price chart: what the
     /// previous event of the same kind did, applied to today's price, while
     /// an event is under way or within two weeks. `None` when any piece is
@@ -1135,6 +1144,7 @@ fn import_result(r: capital_engine::ImportReport) -> ImportResult {
         yield_sessions: r.yield_sessions,
         services: r.services,
         flips: r.flips,
+        raid_nights: r.raid_nights,
         warnings: r.warnings,
         addon_version: r.addon_version,
         client_build: r.client_build,
@@ -1181,6 +1191,9 @@ mod tests {
         if let Some(path) = e.last_time_path(m.clone(), 900_004).unwrap() {
             assert!(path.points.len() >= 2 && !path.label.is_empty());
         }
+        // The demo character's raid nights: a typical night with its items.
+        let raid = e.raid_night(m.clone(), None).unwrap();
+        assert!(raid.nights > 0 && raid.total.is_some() && !raid.lines.is_empty() && !raid.headline.is_empty());
         // The Services page of the demo: a record, requests and verdicts.
         let services = e.services_view(m.clone(), None).unwrap();
         assert!(services.has_data && services.services > 0 && !services.requests.is_empty() && services.median_tip.is_some());

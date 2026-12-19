@@ -1544,6 +1544,20 @@ function T.Professions()
 	return out
 end
 
+-- The raid night's block (Raid.lua) after a list's rows, in the room left:
+-- a night's cost, the stock-up line, the items; before any night, the one
+-- row that says when it fills in. A list with no row keeps its own line.
+function T.WithRaid(lines, room, empty)
+	local R = ns.Raid
+	if not (R and R.TerminalLines) then return lines end
+	local left = room - #lines - ((#lines == 0 and empty) and 1 or 0)
+	local raid = R.TerminalLines(left)
+	if #raid == 0 then return lines end
+	if #lines == 0 and empty then lines[1] = { GREY .. empty .. "|r", "" } end
+	for _, l in ipairs(raid) do lines[#lines + 1] = l end
+	return lines
+end
+
 local function fillProduction(p)
 	local c = T.Cycle()
 	local crafts = {}
@@ -1567,11 +1581,13 @@ local function fillProduction(p)
 			for _, l in ipairs(reset) do crafts[#crafts + 1] = l end
 		end
 		p.crafts:SetTitle(ns.T("Da creare", "To craft"))
-		p.crafts:Fill(crafts, ns.T("Niente da creare: il piano è fatto.", "Nothing to craft: the plan is done."))
+		local empty = ns.T("Niente da creare: il piano è fatto.", "Nothing to craft: the plan is done.")
+		p.crafts:Fill(T.WithRaid(crafts, p.crafts:Capacity(), empty), empty)
 	else
 		-- No plan without the app: the recipes that pay, per craft.
 		p.crafts:SetTitle(ns.T("Ricette che rendono (a creazione · pronte)", "Recipes that pay (per craft · ready)"))
-		p.crafts:Fill(recipeLines(p.crafts:Capacity()), ns.T("Apri una professione, e la casa d'aste per i prezzi.", "Open a profession, and the auction house for prices."))
+		local empty = ns.T("Apri una professione, e la casa d'aste per i prezzi.", "Open a profession, and the auction house for prices.")
+		p.crafts:Fill(T.WithRaid(recipeLines(p.crafts:Capacity()), p.crafts:Capacity(), empty), empty)
 	end
 	-- What to buy now: the plan's complete sets, a craft's reagents
 	-- together, each saying which craft it is for; then a line for each

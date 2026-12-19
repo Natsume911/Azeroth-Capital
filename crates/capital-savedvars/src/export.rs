@@ -184,7 +184,34 @@ pub struct AddonExport {
     pub flip_snapshot: Option<FlipSnapshot>,
     pub flip_events: Vec<capital_core::vendor_flip::FlipEvent>,
     pub flip_hold: Vec<(u32, u64, i64)>,
+    /// Each character's raid nights (`raid`, the last [`RAID_NIGHTS`]):
+    /// the consumables its bags used up inside raid instances, an evening
+    /// at a time.
+    pub raid_nights: Vec<RaidNight>,
     pub warnings: Vec<String>,
+}
+
+/// Raid nights kept per character (the addon keeps as many).
+pub const RAID_NIGHTS: usize = 8;
+
+/// One raid night of a character, as the addon measured it: the raids of
+/// one evening (a night that passes midnight stays one; a new one starts
+/// after six hours outside any raid) and the units of each consumable its
+/// bags used up there. Moves are not use: what was traded, mailed, banked,
+/// sold or destroyed is not counted. Only nights that used something are
+/// kept.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RaidNight {
+    pub character_id: String,
+    /// When the night began (the first raid entered) and the last moment
+    /// seen inside a raid.
+    pub started_at: Timestamp,
+    pub ended_at: Timestamp,
+    /// The raids of the night: the game's instance id and its name, in the
+    /// client's language.
+    pub raids: Vec<(u32, String)>,
+    /// Units used, by item id.
+    pub used: Vec<(u32, u64)>,
 }
 
 /// One of the player's own disenchants, as the addon logged it.
@@ -630,6 +657,9 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             }
             if let Some(farm) = t.get("farm").and_then(LuaValue::as_table) {
                 farm_record(&id, farm, &mut out);
+            }
+            if let Some(raid) = t.get("raid").and_then(LuaValue::as_table) {
+                raid_record(&id, raid, &mut out);
             }
             let removed = t.get("servicesRemoved").and_then(LuaValue::as_table).map(|r| services_removed(&id, r)).unwrap_or_default();
             if let Some(services) = t.get("services").and_then(LuaValue::as_table) {
@@ -1489,6 +1519,68 @@ fn farm_record(character_id: &str, farm: &LuaTable, out: &mut AddonExport) {
     }
 }
 
+/// Units of one item a raid night may have used: more is no raid night.
+const MAX_NIGHT_UNITS: i64 = 1_000;
+/// The longest a raid night may last (the addon starts a new one after six
+/// hours outside any raid).
+const MAX_NIGHT_SECS: i64 = 2 * 86_400;
+
+/// `raid = { { at, e, r = { [instance] = name }, u = { [item] = units } }, … }`:
+/// a character's raid nights, oldest first. A night that used nothing is
+/// left out (the one in progress before its first use, a raid only passed
+/// through), as is an odd entry; the last [`RAID_NIGHTS`] are kept.
+fn raid_record(character_id: &str, list: &LuaTable, out: &mut AddonExport) {
+    use crate::lua::LuaKey;
+    let mut nights: Vec<RaidNight> = list
+        .entries
+        .values()
+        .filter_map(LuaValue::as_table)
+        .take(4 * RAID_NIGHTS)
+        .filter_map(|t| {
+            let started_at = int(t, "at").filter(|a| *a > 0)?;
+            let ended_at = int(t, "e").filter(|e| *e >= started_at && *e - started_at <= MAX_NIGHT_SECS).unwrap_or(started_at);
+            let mut used: Vec<(u32, u64)> = t
+                .get("u")
+                .and_then(LuaValue::as_table)
+                .map(|u| {
+                    u.entries
+                        .iter()
+                        .take(200)
+                        .filter_map(|(k, v)| match k {
+                            LuaKey::Int(item) => Some((u32::try_from(*item).ok().filter(|i| *i > 0)?, v.as_i64().filter(|n| (1..=MAX_NIGHT_UNITS).contains(n))? as u64)),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if used.is_empty() {
+                return None;
+            }
+            used.sort_unstable();
+            let raids: Vec<(u32, String)> = t
+                .get("r")
+                .and_then(LuaValue::as_table)
+                .map(|r| {
+                    r.entries
+                        .iter()
+                        .take(8)
+                        .filter_map(|(k, v)| match (k, v.as_str()) {
+                            (LuaKey::Int(id), Some(name)) => Some((u32::try_from(*id).ok()?, clean(name).chars().take(60).collect::<String>())),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(RaidNight { character_id: character_id.to_string(), started_at, ended_at, raids, used })
+        })
+        .collect();
+    nights.sort_by_key(|n| n.started_at);
+    nights.dedup_by_key(|n| n.started_at);
+    let excess = nights.len().saturating_sub(RAID_NIGHTS);
+    nights.drain(..excess);
+    out.raid_nights.extend(nights);
+}
+
 /// The longest service id kept (the addon writes `<at>-<spell>` and a
 /// short suffix).
 const MAX_SERVICE_ID: usize = 40;
@@ -2138,6 +2230,11 @@ mod tests {
         assert_eq!(c.talents.iter().map(|t| (t.name.as_str(), t.points)).collect::<Vec<_>>(), vec![("Discipline", 5), ("Holy", 21), ("Shadow", 0)]);
         assert_eq!(c.talents[1].talents[1].name, "Spiritual Healing");
         assert_eq!(c.unspent_talents, Some(3));
+        // A raid night: two potions used inside Molten Core (a third was
+        // traded: no use).
+        assert_eq!(e.raid_nights.len(), 1);
+        assert_eq!((e.raid_nights[0].character_id.as_str(), e.raid_nights[0].used.clone()), (c.id.as_str(), vec![(13_444, 2)]));
+        assert_eq!(e.raid_nights[0].raids, vec![(409, "Molten Core".to_string())]);
         assert!(e.diagnostics.total >= 10 && e.diagnostics.passed >= 1 && e.diagnostics.checks.len() as u32 == e.diagnostics.total);
         assert_eq!(e.diagnostics.addon_build.as_deref(), Some("dev"), "the unpackaged addon says so");
         assert_eq!(c.stats.get("int"), Some(&54.0));
@@ -2214,6 +2311,33 @@ mod tests {
         assert_eq!((kept.kills, kept.sources.len(), kept.sources[0].coins, kept.sources[0].items.clone()), (3, 1, 0, vec![(5, 2)]));
         assert_eq!(bad.farm_sessions[0].ended_at, 100, "an end before the start is the start");
         assert_eq!(bad.farm_totals.len(), 1);
+    }
+
+    /// Raid nights as the addon saves them (synthetic text written for this
+    /// test): the units each night used, its raids; nights that used
+    /// nothing and odd entries left out, the last eight kept.
+    #[test]
+    fn raid_nights_are_read_as_the_addon_saves_them() {
+        let e = decode_file(
+            r#"AzerothCapitalDB = { schema = 2, characters = { ["Player-1-0000000A"] = { guid = "Player-1-0000000A", name = "Liraen", raid = {
+                { at = 1765000000, e = 1765012000, r = { [409] = "Molten Core", [249] = "Onyxia's Lair" }, u = { [13512] = 2, [13444] = 5 } },
+                { at = 1765090000, e = 1765090100, r = { [409] = "Molten Core" }, u = {} },
+                { at = 1765200000, e = 1765100000, u = { [13444] = 3, [0] = 4, [13931] = -1, [14530] = 5000, [13452] = 1.5 } },
+                { e = 1765300000, u = { [13444] = 1 } },
+            } } } }"#,
+        )
+        .unwrap();
+        assert_eq!(e.raid_nights.len(), 2, "{:?}", e.raid_nights);
+        let n = &e.raid_nights[0];
+        assert_eq!((n.character_id.as_str(), n.started_at, n.ended_at), ("Player-1-0000000A", 1_765_000_000, 1_765_012_000));
+        assert_eq!(n.raids, vec![(249, "Onyxia's Lair".to_string()), (409, "Molten Core".to_string())]);
+        assert_eq!(n.used, vec![(13_444, 5), (13_512, 2)]);
+        let odd = &e.raid_nights[1];
+        assert_eq!((odd.ended_at, odd.used.clone(), odd.raids.len()), (1_765_200_000, vec![(13_444, 3)], 0), "an end before the start is the start; odd units left out");
+        let many: String = (0..12).map(|k| format!("{{ at = {}, e = {}, u = {{ [13444] = {} }} }},", 1_765_000_000 + k * 86_400, 1_765_003_600 + k * 86_400, k + 1)).collect();
+        let e = decode_file(&format!(r#"AzerothCapitalDB = {{ schema = 2, characters = {{ ["Player-1-0000000A"] = {{ guid = "Player-1-0000000A", name = "Liraen", raid = {{ {many} }} }} }} }}"#)).unwrap();
+        assert_eq!(e.raid_nights.len(), RAID_NIGHTS);
+        assert_eq!(e.raid_nights[0].used, vec![(13_444, 5)], "the oldest go first");
     }
 
     /// Enchanting services and the listening for requests, as the addon

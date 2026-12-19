@@ -34,6 +34,8 @@ struct TodayView: View {
                 nextMovePanel
                 planPanel
                 if let r = reset, !r.lines.isEmpty { resetPanel(r) }
+                // What the character's own raid nights cost (RaidNightView.swift).
+                RaidNightPanel()
                 cyclePanel
                 HStack(alignment: .top, spacing: Theme.gap) {
                     dealsPanel

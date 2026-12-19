@@ -472,7 +472,10 @@ local function build(tooltip, itemID, link, data, state, shift)
 	-- time Shift asks for it.
 	local W = ns.World
 	local world = W and ((shift and W.ItemLines(itemID)) or (not shift and W.Has(itemID))) or nil
-	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world then return end
+	-- A consumable of your raid nights (Raid.lua): how many a night uses,
+	-- what crafting and buying one cost.
+	local raid = plain and ns.Raid and ns.Raid.TooltipLine(itemID) or nil
+	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid then return end
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
 	-- A sale of the plan: the least to take, when it is not the price said.
@@ -519,6 +522,7 @@ local function build(tooltip, itemID, link, data, state, shift)
 		end
 	end
 	if paid then tooltip:AddLine("|cffaaaaaa" .. paid .. "|r") first = true end
+	if raid then tooltip:AddLine("|cffd9b866" .. raid .. "|r") first = true end
 	if de and not deMerged then De.Tooltip(tooltip, de) first = true end
 	if essence then tooltip:AddLine("|cffd9b866" .. essence .. "|r", 1, 1, 1, true) first = true end
 	-- The value beside the cheapest listing: the scan's market value, or,

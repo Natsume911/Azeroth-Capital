@@ -186,6 +186,8 @@ pub struct ImportResult {
     /// Lines of the vendor flipping record new to the app (each sale to a
     /// merchant also a ledger entry).
     pub flips: u32,
+    /// Raid nights the addon measured, new or grown since the last import.
+    pub raid_nights: u32,
     pub warnings: Vec<String>,
     pub addon_version: Option<String>,
     pub client_build: Option<String>,
@@ -4110,6 +4112,155 @@ impl From<engine::ResetStock> for ResetStockInfo {
                 min_weeks: r.min_weeks,
                 text: r.text,
             },
+        }
+    }
+}
+
+/// A consumable of the typical raid night (copper).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct RaidNightLineInfo {
+    pub item_id: u32,
+    pub name: String,
+    /// The median units used a night over the nights recorded (a half when
+    /// the two middle nights differ), and in how many nights it was used.
+    pub per_night: f64,
+    pub nights_used: u32,
+    /// What buying a unit costs today, and where: `auction`, `merchant`,
+    /// or `value` (none on sale: the market value).
+    pub buy_unit: Option<i64>,
+    pub buy_at: Option<String>,
+    /// What crafting a unit costs at today's material prices, by the
+    /// cheapest recipe one of your characters knows; the recipe and who
+    /// knows it.
+    pub craft_unit: Option<i64>,
+    pub spell_id: Option<u32>,
+    pub recipe: Option<String>,
+    pub crafter: Option<String>,
+    /// `craft` or `buy`, when both are known, and what it saves a unit.
+    pub cheaper: Option<String>,
+    pub saving_unit: Option<i64>,
+    /// A night of it bought, and the cheaper way.
+    pub night_buy: Option<i64>,
+    pub night_best: Option<i64>,
+    /// Units held (bags, bank, mailbox); what it usually sells for here.
+    pub held: u64,
+    pub usual: Option<i64>,
+    /// The line in a sentence (its tooltip).
+    pub text: String,
+}
+
+/// The one line that says to stock up now: an item of the night clearly
+/// under its usual price, and fewer held than the next two nights need.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct RaidStockUpInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub under_pct: u32,
+    /// Units to buy: the next nights' need less what is held.
+    pub units: u64,
+    pub need: u64,
+    pub held: u64,
+    pub unit: i64,
+    pub usual: i64,
+    /// What buying them now saves against the usual price.
+    pub saving: i64,
+    pub text: String,
+}
+
+/// The typical raid night at one day's market values (copper).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct RaidTrendPointInfo {
+    pub at: i64,
+    pub total: i64,
+}
+
+/// What a character's own raid nights cost: the consumables its bags used
+/// up inside raids (the addon's record, the last 8 nights), a typical
+/// night at today's prices, craft or buy for each, the trend of two weeks
+/// of prices and the one line that says when to stock up. Before any night
+/// is recorded, `nights` is 0 and `headline` the one sentence to show.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct RaidNightInfo {
+    pub market: String,
+    pub character_id: Option<String>,
+    pub character: Option<String>,
+    pub nights: u32,
+    pub first_at: Option<i64>,
+    pub last_at: Option<i64>,
+    /// The raids of those nights, the most frequent first.
+    pub raids: Vec<String>,
+    /// A typical night, every item bought; and the cheaper way for each.
+    pub total: Option<i64>,
+    pub total_best: Option<i64>,
+    /// Items with no price today (out of the totals).
+    pub unpriced: u32,
+    pub lines: Vec<RaidNightLineInfo>,
+    /// The night at each day's market values over two weeks (a week at
+    /// least), its change in percent and in a sentence.
+    pub trend: Vec<RaidTrendPointInfo>,
+    pub trend_pct: Option<f64>,
+    pub trend_text: Option<String>,
+    pub stock_up: Option<RaidStockUpInfo>,
+    /// Ready to show: the head line, what it rests on, how it is measured.
+    pub headline: String,
+    pub detail: String,
+    pub note: String,
+}
+
+impl From<engine::RaidNightView> for RaidNightInfo {
+    fn from(v: engine::RaidNightView) -> Self {
+        RaidNightInfo {
+            market: v.market,
+            character_id: v.character_id,
+            character: v.character,
+            nights: v.nights,
+            first_at: v.first_at,
+            last_at: v.last_at,
+            raids: v.raids,
+            total: v.total,
+            total_best: v.total_best,
+            unpriced: v.unpriced,
+            lines: v
+                .lines
+                .into_iter()
+                .map(|l| RaidNightLineInfo {
+                    item_id: l.item_id,
+                    name: l.name,
+                    per_night: l.per_night,
+                    nights_used: l.nights_used,
+                    buy_unit: l.buy_unit,
+                    buy_at: l.buy_at,
+                    craft_unit: l.craft_unit,
+                    spell_id: l.spell_id,
+                    recipe: l.recipe,
+                    crafter: l.crafter,
+                    cheaper: l.cheaper,
+                    saving_unit: l.saving_unit,
+                    night_buy: l.night_buy,
+                    night_best: l.night_best,
+                    held: l.held,
+                    usual: l.usual,
+                    text: l.text,
+                })
+                .collect(),
+            trend: v.trend.into_iter().map(|p| RaidTrendPointInfo { at: p.at, total: p.total }).collect(),
+            trend_pct: v.trend_pct,
+            trend_text: v.trend_text,
+            stock_up: v.stock_up.map(|s| RaidStockUpInfo {
+                item_id: s.item_id,
+                name: s.name,
+                under_pct: s.under_pct,
+                units: s.units,
+                need: s.need,
+                held: s.held,
+                unit: s.unit,
+                usual: s.usual,
+                saving: s.saving,
+                text: s.text,
+            }),
+            headline: v.headline,
+            detail: v.detail,
+            note: v.note,
         }
     }
 }

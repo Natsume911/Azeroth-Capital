@@ -502,7 +502,7 @@ impl Desktop {
         // Farming sessions: the addon's new ones, and the Yield addon's
         // imported the first time; the enchanting services new to the app.
         let mut text = text;
-        if r.farm_sessions > 0 || r.yield_sessions > 0 || r.services > 0 {
+        if r.farm_sessions > 0 || r.yield_sessions > 0 || r.services > 0 || r.raid_nights > 0 {
             let mut parts = Vec::new();
             if r.farm_sessions > 0 {
                 parts.push(self.t(&format!("{} sessioni di farming", r.farm_sessions), &format!("{} farming sessions", r.farm_sessions)));
@@ -512,6 +512,9 @@ impl Desktop {
             }
             if r.services > 0 {
                 parts.push(self.t(&format!("{} servizi di incantamento", r.services), &format!("{} enchanting services", r.services)));
+            }
+            if r.raid_nights > 0 {
+                parts.push(self.t(&format!("{} serate di raid", r.raid_nights), &format!("{} raid nights", r.raid_nights)));
             }
             text = format!("{}, {}.", text.trim_end_matches('.'), parts.join(", "));
         }

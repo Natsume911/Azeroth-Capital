@@ -698,6 +698,7 @@ final class AppModel: ObservableObject {
         if r.farmSessions > 0 { farm.append(L("\(r.farmSessions) sessioni di farming", "\(r.farmSessions) farming sessions")) }
         if r.yieldSessions > 0 { farm.append(L("\(r.yieldSessions) sessioni da Yield", "\(r.yieldSessions) sessions from Yield")) }
         if r.services > 0 { farm.append(L("\(r.services) servizi di incantamento", "\(r.services) enchanting services")) }
+        if r.raidNights > 0 { farm.append(L("\(r.raidNights) serate di raid", "\(r.raidNights) raid nights")) }
         if !farm.isEmpty { status = String(status.dropLast()) + ", " + farm.joined(separator: ", ") + "." }
         if !r.warnings.isEmpty { errorMessage = r.warnings.joined(separator: "\n") }
         if gameRestartNeeded, let d = await call({ try $0.addonDiagnostics() }) ?? nil,

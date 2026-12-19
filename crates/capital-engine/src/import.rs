@@ -60,6 +60,9 @@ pub struct ImportReport {
     /// merchant also in the ledger).
     #[serde(default)]
     pub flips: u32,
+    /// Raid nights the addon measured, new or grown since the last import.
+    #[serde(default)]
+    pub raid_nights: u32,
 }
 
 /// The in-game scan as a market snapshot of its house. One scan cannot tell
@@ -148,6 +151,9 @@ fn within_clock(export: &mut capital_savedvars::export::AddonExport, now: i64) {
     // A farming session from the future would never leave the list.
     export.farm_sessions.retain(|s| s.started_at <= ahead);
     export.farm_totals.iter_mut().for_each(|t| clamp(&mut t.seen_at));
+    // Nor would a raid night.
+    export.raid_nights.retain(|n| n.started_at <= ahead);
+    export.raid_nights.iter_mut().for_each(|n| clamp(&mut n.ended_at));
     // Nor would a service or an hour of listening from the future.
     export.services.retain(|s| s.at <= ahead);
     export.demand.retain(|b| b.start <= ahead);
@@ -384,6 +390,9 @@ impl Engine {
         if !export.farm_totals.is_empty() {
             self.db().upsert_farm_totals(&export.farm_totals)?;
         }
+        // The raid nights the addon measured: what each character's bags
+        // used up inside raids, night by night.
+        report.raid_nights = self.keep_raid_nights(&export.raid_nights)?;
         // The enchanting services (each in the ledger as income of its own
         // kind, once, updated when a later save says more of it; those the
         // player took off the log go), and the listening for requests: the
@@ -546,6 +555,7 @@ impl Engine {
             total.farm_sessions += r.farm_sessions;
             total.yield_sessions += r.yield_sessions;
             total.services += r.services;
+            total.raid_nights += r.raid_nights;
             total.warnings.extend(r.warnings);
             total.addon_version = total.addon_version.or(r.addon_version);
             total.client_build = total.client_build.or(r.client_build);

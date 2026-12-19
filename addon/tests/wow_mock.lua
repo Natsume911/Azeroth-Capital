@@ -551,6 +551,27 @@ C_Item = {
 	GetItemNameByID = function(id) return ({ [118] = "Minor Healing Potion", [2447] = "Peacebloom" })[id] end,
 }
 
+-- ------------------------------------------------------------- instances
+
+-- Where the player is: M.instance = { name, kind ("raid", "party"…),
+-- instanceID }, nil outside any instance.
+function IsInInstance()
+	local i = M.instance
+	if not i then return false, "none" end
+	return true, i[2]
+end
+function GetInstanceInfo()
+	local i = M.instance
+	if not i then return "Elwynn Forest", "none", 0, "", 0, 0, false, 0 end
+	return i[1], i[2], 9, "40 Player", 40, 0, false, i[3]
+end
+-- The item on the cursor (M.cursor: its id), picked up to move or destroy.
+function GetCursorInfo()
+	if M.cursor then return "item", M.cursor end
+	return nil
+end
+function DeleteCursorItem() M.cursor = nil end
+
 -- -------------------------------------------------------------- character
 
 local TALENTS = {

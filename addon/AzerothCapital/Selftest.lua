@@ -45,6 +45,9 @@ local CHECKS = {
 	-- The game's own calendar (holidays, the Darkmoon Faire, other world
 	-- events), read quietly for the app's calendar (Calendar.lua).
 	{ { "Calendario del gioco", "Game calendar" }, { "C_Calendar.OpenCalendar", "C_Calendar.SetAbsMonth", "C_Calendar.GetMonthInfo", "C_Calendar.GetNumDayEvents", "C_Calendar.GetDayEvent", "C_DateAndTime.GetCurrentCalendarTime" } },
+	-- The raid night (Raid.lua): the raid instance the player is in, and
+	-- the consumables in the bags.
+	{ { "Serata di raid", "Raid night" }, { "IsInInstance", "GetInstanceInfo", "C_Container.GetContainerItemInfo", "C_Item.GetItemInfoInstant" } },
 }
 
 -- One value each file of the addon defines: a file listed in the .toc that
@@ -54,7 +57,7 @@ local MODULES = {
 	{ "News.lua", "Notify" }, { "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Vendor.lua", "Vendor" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
-	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Updates.lua", "Updates" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "Rivals.lua", "Rivals" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Calendar.lua", "Calendar" }, { "Home.lua", "Home" }, { "Terminal.lua", "Terminal" }, { "VendorUI.lua", "VendorUI" }, { "Results.lua", "Results" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Updates.lua", "Updates" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "Rivals.lua", "Rivals" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Calendar.lua", "Calendar" }, { "Raid.lua", "Raid" }, { "Home.lua", "Home" }, { "Terminal.lua", "Terminal" }, { "VendorUI.lua", "VendorUI" }, { "Results.lua", "Results" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()

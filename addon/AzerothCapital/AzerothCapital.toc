@@ -55,6 +55,7 @@ World.lua
 Sessions.lua
 Services.lua
 Calendar.lua
+Raid.lua
 Home.lua
 Terminal.lua
 VendorUI.lua

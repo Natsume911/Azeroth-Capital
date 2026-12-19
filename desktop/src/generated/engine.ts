@@ -105,6 +105,8 @@ export interface ImportResult {
   services: number;
   /** Lines of the vendor flipping record new to the app (each sale to a merchant also a ledger entry). */
   flips: number;
+  /** Raid nights the addon measured, new or grown since the last import. */
+  raid_nights: number;
   warnings: string[];
   addon_version: string | null;
   client_build: string | null;
@@ -2072,6 +2074,83 @@ export interface ResetStockInfo {
   rhythm: WeeklyRhythmInfo;
 }
 
+/** A consumable of the typical raid night (copper). */
+export interface RaidNightLineInfo {
+  item_id: number;
+  name: string;
+  /** The median units used a night over the nights recorded (a half when the two middle nights differ), and in how many nights it was used. */
+  per_night: number;
+  nights_used: number;
+  /** What buying a unit costs today, and where: `auction`, `merchant`, or `value` (none on sale: the market value). */
+  buy_unit: number | null;
+  buy_at: string | null;
+  /** What crafting a unit costs at today's material prices, by the cheapest recipe one of your characters knows; the recipe and who knows it. */
+  craft_unit: number | null;
+  spell_id: number | null;
+  recipe: string | null;
+  crafter: string | null;
+  /** `craft` or `buy`, when both are known, and what it saves a unit. */
+  cheaper: string | null;
+  saving_unit: number | null;
+  /** A night of it bought, and the cheaper way. */
+  night_buy: number | null;
+  night_best: number | null;
+  /** Units held (bags, bank, mailbox); what it usually sells for here. */
+  held: number;
+  usual: number | null;
+  /** The line in a sentence (its tooltip). */
+  text: string;
+}
+
+/** The one line that says to stock up now: an item of the night clearly under its usual price, and fewer held than the next two nights need. */
+export interface RaidStockUpInfo {
+  item_id: number;
+  name: string;
+  under_pct: number;
+  /** Units to buy: the next nights' need less what is held. */
+  units: number;
+  need: number;
+  held: number;
+  unit: number;
+  usual: number;
+  /** What buying them now saves against the usual price. */
+  saving: number;
+  text: string;
+}
+
+/** The typical raid night at one day's market values (copper). */
+export interface RaidTrendPointInfo {
+  at: number;
+  total: number;
+}
+
+/** What a character's own raid nights cost: the consumables its bags used up inside raids (the addon's record, the last 8 nights), a typical night at today's prices, craft or buy for each, the trend of two weeks of prices and the one line that says when to stock up. Before any night is recorded, `nights` is 0 and `headline` the one sentence to show. */
+export interface RaidNightInfo {
+  market: string;
+  character_id: string | null;
+  character: string | null;
+  nights: number;
+  first_at: number | null;
+  last_at: number | null;
+  /** The raids of those nights, the most frequent first. */
+  raids: string[];
+  /** A typical night, every item bought; and the cheaper way for each. */
+  total: number | null;
+  total_best: number | null;
+  /** Items with no price today (out of the totals). */
+  unpriced: number;
+  lines: RaidNightLineInfo[];
+  /** The night at each day's market values over two weeks (a week at least), its change in percent and in a sentence. */
+  trend: RaidTrendPointInfo[];
+  trend_pct: number | null;
+  trend_text: string | null;
+  stock_up: RaidStockUpInfo | null;
+  /** Ready to show: the head line, what it rests on, how it is measured. */
+  headline: string;
+  detail: string;
+  note: string;
+}
+
 /** A point of the "like last time" path (copper). */
 export interface PathPointInfo {
   at: number;
@@ -2699,6 +2778,7 @@ export const engine = {
   productionPlan: (market: MarketId, characterId: string | null, budget: number | null, includeBank: boolean) => call<Plan>("production_plan", { market: market, character_id: characterId, budget: budget, include_bank: includeBank }),
   todayPlan: (market: MarketId, characterId: string | null) => call<TodayPlanInfo>("today_plan", { market: market, character_id: characterId }),
   resetStock: (market: MarketId) => call<ResetStockInfo>("reset_stock", { market: market }),
+  raidNight: (market: MarketId, characterId: string | null) => call<RaidNightInfo>("raid_night", { market: market, character_id: characterId }),
   lastTimePath: (market: MarketId, itemId: number) => call<LastTimePathInfo | null>("last_time_path", { market: market, item_id: itemId }),
   calibration: (market: MarketId) => call<CalibrationInfo>("calibration", { market: market }),
   calibrate: (market: MarketId) => call<CalibrationInfo>("calibrate", { market: market }),
