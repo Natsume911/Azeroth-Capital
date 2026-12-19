@@ -1423,7 +1423,7 @@ function NotificationsTab(p: { s: AppSettings }) {
 const DISCORD_URL = "https://discord.gg/Mbw7CKqhy";
 
 /** The feedback page in the app's language, told this version:
- *  ".../feedback/?v=0.14.0&p=windows". */
+ *  ".../feedback/?v=0.14.1&p=windows". */
 function feedbackUrl(version: string): string {
   const base = lang() === "it" ? "https://azerothcapital.com/it/feedback/" : "https://azerothcapital.com/feedback/";
   return `${base}?v=${encodeURIComponent(version || "")}&p=windows`;
