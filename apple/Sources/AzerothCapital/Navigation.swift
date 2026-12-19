@@ -131,3 +131,32 @@ struct SectionTabs: View {
         }
     }
 }
+
+/// The search's field in the sidebar: a button that looks like a field and
+/// opens the search (⌘K).
+struct SidebarSearchField: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Button { model.showSearch = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.system(size: 12))
+                Text(L("Cerca…", "Search…"))
+                Spacer(minLength: 4)
+                Text("⌘K")
+                    .font(.system(size: 10.5))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.hairline))
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(Color.well, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.hairline))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L("Cerca oggetti, ricette, pagine e impostazioni (⌘K)", "Search items, recipes, pages and settings (⌘K)"))
+        .disabled(model.showOnboarding)
+    }
+}

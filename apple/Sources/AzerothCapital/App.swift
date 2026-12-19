@@ -24,6 +24,12 @@ struct AzerothCapitalApp: App {
         .defaultSize(width: 1400, height: 880)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            // The search, from anywhere.
+            CommandGroup(after: .textEditing) {
+                Button(L("Cerca…", "Search…")) { model.showSearch = true }
+                    .keyboardShortcut("k", modifiers: .command)
+                    .disabled(model.showOnboarding)
+            }
             CommandMenu(L("Mercato", "Market")) {
                 Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
                     .keyboardShortcut("r", modifiers: .command)
@@ -69,11 +75,14 @@ struct RootView: View {
             }
             .listStyle(.sidebar)
             .safeAreaInset(edge: .top) {
-                BrandLockup(markSize: 30)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                    .padding(.bottom, 10)
+                VStack(alignment: .leading, spacing: 10) {
+                    BrandLockup(markSize: 30)
+                    SidebarSearchField()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
             }
             .safeAreaInset(edge: .bottom) { SidebarFooter() }
             .navigationSplitViewColumnWidth(min: 200, ideal: 224)
@@ -103,6 +112,7 @@ struct RootView: View {
                     case .settings: SettingsView()
                     }
                 }
+                .id(model.visit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 Divider()
                 StatusBar()
@@ -111,6 +121,7 @@ struct RootView: View {
             .navigationTitle((model.page ?? .today).section.title)
             .navigationSubtitle(Fmt.market(model.market))
             .toolbar { toolbarContent }
+            .sheet(isPresented: $model.showSearch) { SearchPalette().environmentObject(model) }
         }
         .sheet(isPresented: $model.showOnboarding) { OnboardingView().environmentObject(model) }
         .alert(L("Attenzione", "Attention"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {

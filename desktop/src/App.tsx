@@ -1,9 +1,9 @@
-// The window: sidebar (six sections, Settings), toolbar, the
+// The window: sidebar (six sections, Settings, the search), toolbar, the
 // section's tabs, banners, the page, the status bar; as the Mac app's
 // RootView (App.swift). Where each page sits is in nav.ts.
 
-import { useEffect } from "preact/hooks";
-import { ChevronLeft, Download, RotateCw, TriangleExclamationPoint } from "lucide-preact";
+import { useEffect, useState } from "preact/hooks";
+import { ChevronLeft, Download, RotateCw, Search, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "./bridge";
 import { L } from "./i18n";
 import * as Fmt from "./format";
@@ -11,6 +11,7 @@ import { act, store, useLoad, useStore, type Page } from "./store";
 import { SECTIONS, SETTINGS_ICON, placeTitle, sectionOf, tabTitle, type Section } from "./nav";
 import { engine, type Dashboard } from "./generated/engine";
 import { Coins, Dialog, Segmented, Spinner, Tabs } from "./components/ui";
+import { SearchPalette, searchShortcut } from "./components/SearchPalette";
 import { TodayPage } from "./pages/Today";
 import { DashboardPage } from "./pages/Dashboard";
 import { MarketPage } from "./pages/Market";
@@ -70,7 +71,7 @@ function NavItem(p: { title: string; icon: Section["icon"]; active: boolean; onC
   );
 }
 
-function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
+function Sidebar(p: { page: Page; dashboard?: Dashboard; onSearch: () => void }) {
   const current = sectionOf(p.page)?.id;
   return (
     <aside class="sidebar">
@@ -81,6 +82,11 @@ function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
           <div class="word2">CAPITAL</div>
         </div>
       </div>
+      <button class="nav-search" onClick={p.onSearch} title={L("Cerca oggetti, ricette, pagine e impostazioni", "Search items, recipes, pages and settings")}>
+        <Search size={14} />
+        <span class="grow">{L("Cerca…", "Search…")}</span>
+        <kbd>{searchShortcut()}</kbd>
+      </button>
       <nav class="nav">
         {SECTIONS.map((s) => (
           <NavItem key={s.id} title={s.title()} icon={s.icon} active={current === s.id} onClick={() => store.openSection(s.id)} />
@@ -308,6 +314,7 @@ function ErrorDialog() {
 
 export function App() {
   const { app, nav } = useStore();
+  const [searching, setSearching] = useState(false);
   useAppearance(nav.appearance);
   const dashboard = useLoad(() => engine.dashboard(store.app!.market), [], { quiet: true });
   useEffect(() => {
@@ -315,6 +322,11 @@ export function App() {
       if (e.ctrlKey && e.key.toLowerCase() === "r") {
         e.preventDefault();
         void act(() => call("app.refresh", { force: true }));
+      }
+      // The search, from anywhere (Ctrl+K; ⌘K in a browser on a Mac).
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (!store.app?.show_onboarding) setSearching((open) => !open);
       }
       if (e.altKey && e.key === "ArrowLeft") store.goBack();
     };
@@ -331,7 +343,7 @@ export function App() {
   const View = VIEWS[nav.page] ?? TodayPage;
   return (
     <div class="shell">
-      <Sidebar page={nav.page} dashboard={dashboard.data} />
+      <Sidebar page={nav.page} dashboard={dashboard.data} onSearch={() => setSearching(true)} />
       <div class="main">
         <Toolbar page={nav.page} dashboard={dashboard.data} />
         <SectionTabs page={nav.page} />
@@ -343,6 +355,7 @@ export function App() {
         <StatusBar dashboard={dashboard.data} />
       </div>
       {app.show_onboarding && <Onboarding />}
+      {searching && <SearchPalette onClose={() => setSearching(false)} />}
       <ErrorDialog />
       {store.toast && <div class="toast card">{store.toast}</div>}
     </div>

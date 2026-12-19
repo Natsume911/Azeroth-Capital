@@ -30,7 +30,9 @@ a section's id, `?page=wealth`, opens its first tab).
 - Where a page sits: `src/nav.ts`, one table from every page id to its
   section (the sidebar's six, Settings apart); the page is the section's
   tab. Links name the page (`store.go("trading")`, `store.openItem(id)`),
-  never a section. The Mac app's `Navigation.swift` is the same.
+  never a section. The search (Ctrl+K) is `src/search.ts` (sections, tabs,
+  settings, by name and synonyms) and `src/components/SearchPalette.tsx`;
+  the Mac app's `Navigation.swift` and `SearchPalette.swift` are the same.
 - Shared pieces in `src/components/ui.tsx` (tiles, panels, coins, tables)
   and `src/components/charts.tsx`; formatting in `src/format.ts`.
 - Page data with `useLoad(() => engine.x(...), [deps])`: reloaded when the

@@ -51,6 +51,14 @@ final class AppModel: ObservableObject {
     /// Pages left through a link, the latest last: the toolbar's Back.
     @Published private(set) var backStack: [Page] = []
     private var following = false
+    /// Bumped when the search opens the page already shown, so it is drawn
+    /// again on the tab it asked for (a page reads its tab when it appears).
+    @Published private(set) var visit = 0
+    /// The search (⌘K, or the field in the sidebar).
+    @Published var showSearch = false
+    /// The recipes the search looks in, the production data's, kept until
+    /// the data or the market change.
+    var searchRecipes: (key: String, crafts: [Craft])?
     @Published var settings: AppSettings?
     @Published var market = MarketId(region: "eu", ruleset: "normal", house: "alliance")
     @Published var dashboard: Dashboard?
@@ -392,6 +400,11 @@ final class AppModel: ObservableObject {
         following = true
         page = previous
         following = false
+    }
+
+    /// Draws the page shown again (`visit`).
+    func redraw() {
+        visit += 1
     }
 
     /// A section chosen in the sidebar: on the tab used last, afresh.

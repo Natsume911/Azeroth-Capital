@@ -215,6 +215,41 @@ td,
   gap: 1px;
 }
 
+/* The search's field in the sidebar: a button that looks like a field. */
+.nav-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px 8px;
+  padding: 5px 9px;
+  min-height: 30px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.nav-search:hover {
+  border-color: var(--gold);
+}
+.nav-search svg {
+  flex: none;
+}
+
+kbd {
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 2px 5px;
+  border: 1px solid var(--hairline);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--secondary);
+  white-space: nowrap;
+}
 .nav-item {
   display: flex;
   align-items: center;
