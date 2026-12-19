@@ -551,11 +551,10 @@ fn the_published_index_is_downloaded_and_read() {
     assert_eq!(parse_published_index(&json).unwrap(), index, "plain JSON too");
     assert!(parse_published_index(b"\x1f\x8b not gzip").is_err());
     assert!(parse_published_index(br#"{"version":2,"updated":"","houses":[],"items":{}}"#).is_err(), "another format version");
-    // GitHub sends the download to its file host: each hop is checked.
+    // The website's file, plain JSON; a redirect's every hop is checked.
+    assert!(PUBLISHED_INDEX.starts_with("https://azerothcapital.com/"));
     let m = MockClient::new();
-    let asset = "https://release-assets.githubusercontent.com/github-production-release-asset/1/index.json.gz";
-    m.route_with_headers(PUBLISHED_INDEX, 302, "", &[("location", asset)]);
-    m.route(asset, 200, gz.clone());
+    m.route(PUBLISHED_INDEX, 200, json.clone());
     assert_eq!(published_index(&m).unwrap().items[&2589].name_de.as_deref(), Some("Leinenstoff"));
     let m = MockClient::new();
     m.route_with_headers(PUBLISHED_INDEX, 302, "", &[("location", "https://evil.test/index.json.gz")]);

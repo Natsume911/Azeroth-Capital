@@ -587,6 +587,11 @@ class Market:
             self.items[int(sid)] = {
                 "name": name,
                 "name_it": clean_text(meta.get("name_it")) or None,
+                # German, French and Spanish: only published for the app's
+                # item names (/prices/names.json), never shown on the pages.
+                "name_de": clean_text(meta.get("name_de")) or None,
+                "name_fr": clean_text(meta.get("name_fr")) or None,
+                "name_es": clean_text(meta.get("name_es")) or None,
                 "quality": min(max(quality or 0, 0), 5),
                 "class": clean_text(meta.get("class"), 60),
                 "subclass": clean_text(meta.get("subclass"), 60),

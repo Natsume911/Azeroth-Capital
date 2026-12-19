@@ -54,9 +54,11 @@ use crate::{FetchedMarket, MarketFetch, Result, SourceError};
 
 /// The files' format version.
 pub const VERSION: u32 = 1;
-/// Where the hourly collector publishes the index: this repository's
-/// `market-data` release (`.github/workflows/market.yml`).
-pub const PUBLISHED_INDEX: &str = "https://github.com/Natsume911/Azeroth-Capital/releases/download/market-data/index.json.gz";
+/// The items' names in the other languages, as the website publishes them
+/// every hour from the collector's index (`site/build.py`, the index's
+/// format with only the names): the collector's own release is a draft,
+/// which only the repository can download.
+pub const PUBLISHED_INDEX: &str = "https://azerothcapital.com/prices/names.json";
 /// The published index, gzipped or read, is well under this.
 const PUBLISHED_MAX: usize = 16 * 1024 * 1024;
 /// Days of history kept.

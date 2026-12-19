@@ -753,13 +753,20 @@ pub fn yield_sessions(text: &str) -> Result<Vec<FarmSession>> {
 /// Gathering professions, by their names in the languages the app reads:
 /// with the crafting ones (`leveling::PROFESSIONS`), every profession a
 /// character can have, so an unknown name means an unknown language.
-const GATHERING: [&str; 6] = ["herbalism", "erbalismo", "skinning", "scuoiatura", "fishing", "pesca"];
+/// The professions with no recipes, as English, Italian, German, French
+/// and Spanish clients name them (Leveling.lua's `CLIENT_NAMES`).
+const GATHERING: [&str; 14] = [
+    "herbalism", "erbalismo", "kräuterkunde", "herboristerie", "herboristería",
+    "skinning", "scuoiatura", "kürschnerei", "dépeçage", "desuello",
+    "fishing", "pesca", "angeln", "pêche",
+];
 
 /// Takes out of what a character knows the recipes of the professions it no
 /// longer has (leatherworking left for herbalism): the game's list of
 /// recipes the addon keeps only grows, and the plan would go on listing
 /// them. Only when the character's professions are known and every name is
-/// one the app can read (a client in another language changes nothing), and
+/// one the app can read (a client in a language it does not know changes
+/// nothing), and
 /// only recipes of a profession the catalogue names.
 pub(crate) fn drop_left_professions(c: &mut capital_core::character::Character, recipes: &[capital_core::recipe::Recipe]) {
     if c.professions.is_empty() {
@@ -840,9 +847,15 @@ mod scan_tests {
         let mut c: capital_core::character::Character = serde_json::from_value(base.clone()).unwrap();
         drop_left_professions(&mut c, &catalogue);
         assert_eq!(c.known_recipes, vec![1, 4], "leatherworking left for herbalism; a profession the catalogue does not name stays");
-        // A name the app cannot read (another language): nothing changes.
+        // A French client's name is read too: the same as in English.
+        let mut french = base.clone();
+        french["professions"] = serde_json::json!([{"name": "Alchimie", "rank": 288, "max_rank": 300}, {"name": "Herboristerie", "rank": 120, "max_rank": 150}]);
+        let mut c: capital_core::character::Character = serde_json::from_value(french).unwrap();
+        drop_left_professions(&mut c, &catalogue);
+        assert_eq!(c.known_recipes, vec![1, 4]);
+        // A name the app cannot read (a language it does not know): nothing changes.
         let mut other = base.clone();
-        other["professions"] = serde_json::json!([{"name": "Alchimie", "rank": 288, "max_rank": 300}]);
+        other["professions"] = serde_json::json!([{"name": "연금술", "rank": 288, "max_rank": 300}]);
         let mut c: capital_core::character::Character = serde_json::from_value(other).unwrap();
         drop_left_professions(&mut c, &catalogue);
         assert_eq!(c.known_recipes, vec![1, 2, 3, 4]);

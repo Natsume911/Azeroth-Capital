@@ -3434,6 +3434,14 @@ def market_files():
             names[b[0]] = [m.items[b[0]]["name"], m.slugs[b[0]], m.items[b[0]]["quality"], m.items[b[0]].get("icon") or ""]
     write("prices/search.json", json.dumps(m.search_index(), ensure_ascii=False, separators=(",", ":")))
     write("prices/data.json", json.dumps({"updated": m.updated, "names": names, "lists": lists}, ensure_ascii=False, separators=(",", ":")))
+    # The items' names in Italian, German, French and Spanish, in the market
+    # data index's format: the desktop app reads them once a day for its
+    # item names and search (capital_sources::marketdata::PUBLISHED_INDEX).
+    # The release that holds the index is a draft, which nobody else can
+    # download.
+    langs = ("name_it", "name_de", "name_fr", "name_es")
+    named = {str(i): {"name": it["name"], **{k: it[k] for k in langs if it.get(k) and it[k] != it["name"]}} for i, it in sorted(m.items.items()) if any(it.get(k) and it[k] != it["name"] for k in langs)}
+    write("prices/names.json", json.dumps({"version": 1, "updated": m.updated, "houses": [], "items": named}, ensure_ascii=False, separators=(",", ":")))
     # The slug registry as published with these pages: if the release ever
     # loses its copy, the next build takes this one (site.yml).
     write("prices/slugs.json", json.dumps(m.registry_doc(), ensure_ascii=False, separators=(",", ":")))

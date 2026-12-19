@@ -33,10 +33,30 @@ pub const PROFESSIONS: [(&str, &str, &str); 9] = [
     ("tailoring", "Sartoria", "Tailoring"),
 ];
 
-/// The slug of a profession from its name in either language or the slug.
+/// The same professions as German, French and Spanish game clients name
+/// them (the addon's `CLIENT_NAMES`, Leveling.lua): a character read from
+/// such a client's saved data is the same as on an English one.
+const CLIENT_NAMES: [(&str, [&str; 3]); 9] = [
+    ("alchemy", ["Alchemie", "Alchimie", "Alquimia"]),
+    ("blacksmithing", ["Schmiedekunst", "Forge", "Herrería"]),
+    ("cooking", ["Kochkunst", "Cuisine", "Cocina"]),
+    ("enchanting", ["Verzauberkunst", "Enchantement", "Encantamiento"]),
+    ("engineering", ["Ingenieurskunst", "Ingénierie", "Ingeniería"]),
+    ("first-aid", ["Erste Hilfe", "Secourisme", "Primeros auxilios"]),
+    ("leatherworking", ["Lederverarbeitung", "Travail du cuir", "Peletería"]),
+    ("mining", ["Bergbau", "Minage", "Minería"]),
+    ("tailoring", ["Schneiderei", "Couture", "Sastrería"]),
+];
+
+/// The slug of a profession from its name in Italian, English, German,
+/// French or Spanish, or the slug.
 pub fn profession_slug(name: &str) -> Option<&'static str> {
     let n = name.trim().to_lowercase();
-    PROFESSIONS.iter().find(|(slug, it, en)| n == *slug || n == it.to_lowercase() || n == en.to_lowercase() || n == slug.replace('-', " ")).map(|p| p.0)
+    PROFESSIONS
+        .iter()
+        .find(|(slug, it, en)| n == *slug || n == it.to_lowercase() || n == en.to_lowercase() || n == slug.replace('-', " "))
+        .map(|p| p.0)
+        .or_else(|| CLIENT_NAMES.iter().find(|(_, names)| names.iter().any(|x| x.to_lowercase() == n)).map(|p| p.0))
 }
 
 pub(crate) fn profession_name(settings: &Settings, slug: &str) -> String {
@@ -1462,6 +1482,11 @@ mod tests {
         assert_eq!(profession_slug("first aid"), Some("first-aid"));
         assert_eq!(profession_slug("Primo Soccorso"), Some("first-aid"));
         assert_eq!(profession_slug("tailoring"), Some("tailoring"));
+        // As German, French and Spanish clients name them.
+        assert_eq!(profession_slug("Verzauberkunst"), Some("enchanting"));
+        assert_eq!(profession_slug("travail du cuir"), Some("leatherworking"));
+        assert_eq!(profession_slug("Ingeniería"), Some("engineering"));
+        assert_eq!(profession_slug("Erste Hilfe"), Some("first-aid"));
         assert_eq!(profession_slug("Herbalism"), None, "no recipes to level it with");
     }
 }

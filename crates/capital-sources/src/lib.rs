@@ -58,6 +58,9 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     // The event calendar file of this project, and Efficient Games' world
     // data set (GETs of public files; nothing about the player is sent).
     "raw.githubusercontent.com",
+    // This project's website: the items' names in the other languages, a
+    // GET of a public file once a day (nothing about the player is sent).
+    "azerothcapital.com",
     // Notifications the player sets up (webhook URLs stay in the keychain).
     "discord.com",
     "ntfy.sh",
