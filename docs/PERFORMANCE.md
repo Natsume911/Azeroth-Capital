@@ -51,18 +51,16 @@ cd addon/tests && lua5.1 bench_start.lua 9                       # this version
 lua5.1 bench_start.lua 9 /path/to/older/AzerothCapital            # another one
 ```
 
-Median of 9 runs (Lua 5.1, the same machine), 0.14.1 → this version:
+Median of 11 runs (Lua 5.1, the same machine), 0.14.1 → this version:
 
 | | 0.14.1 | this version |
 |---|---|---|
-| Login frame (`ADDON_LOADED`, `PLAYER_LOGIN`, `PLAYER_ENTERING_WORLD`) | 1.04 ms | 0.34 ms |
-| Worst frame of the first 30 s | 3.88 ms | 2.84 ms |
-| Work of the first 30 s, in all | 7.79 ms | 6.37 ms |
+| Login's frame (`ADDON_LOADED`, `PLAYER_LOGIN`, `PLAYER_ENTERING_WORLD`) | 1.06 ms | 0.32 ms |
+| Auction house's opening frame | 0.64 ms | 0.24 ms |
 | Frames of the first 30 s with work | 7 | 12 |
-| Auction house's opening frame | 0.79 ms | 0.19 ms |
-| The 2 s after it, in all / worst frame | 0.35 / 0.30 ms | 0.81 / 0.50 ms |
+| The 2 s after the auction house opens, in all | 0.34 ms | 1.04 ms |
 
-The same work, in more frames and smaller pieces. What moved out of the login's frame and of the auction house's (each in the queue of work put off, `ns.Later`, at most 2 ms a frame, never in combat):
+The same work, in more frames and smaller pieces: what left the login's frame and the auction house's runs in the frames after them. The heaviest frame of the first 30 seconds stays about the same on the harness (2.2 to 2.5 ms before, 2.2 to 2.3 ms after, 8 seconds in: the quiet self-test's first part, which a frame's share cannot split); a single frame's maximum over 30 seconds also catches the machine's own noise, so it is not in the table. What moved (each in the queue of work put off, `ns.Later`, at most 2 ms a frame, never in combat):
 
 - the bags, gear, currencies and professions read at login (`Capture.lua`, `Character.lua`): one reading a frame at most;
 - the quiet self-test at login and at the auction house (`Selftest.lua`): a part a frame at most;
@@ -70,6 +68,8 @@ The same work, in more frames and smaller pieces. What moved out of the login's 
 - the facts pass, what the game says of the app's items, at login and at the auction house (`Facts.lua`): eight items at a time;
 - the options page's contents (`Options.lua`): made when the page is first shown, not at login (the page is still registered in the game's options at login);
 - the other addons' check (`Coexist.lua`).
+
+In the game these pieces call the client's own functions (item data, tooltips, maps), far slower than the harness's: `/ac perf` shows what each costs there (*Work put off to the next frames* and each job's worst frame).
 
 ## Measured on a real client
 
