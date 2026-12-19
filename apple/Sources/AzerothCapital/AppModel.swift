@@ -746,8 +746,18 @@ final class AppModel: ObservableObject {
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
         let alert = NSAlert()
         alert.messageText = Lf("Installa la versione {previous}", "Install version {previous}", ["previous": previous])
-        alert.informativeText = L("Nella finestra che si è aperta, trascina Azeroth Capital su Applicazioni e scegli Sostituisci, poi aprila. Questa versione ora si chiude.",
-                                  "In the window that opened, drag Azeroth Capital onto Applications and choose Replace, then open it. This version now quits.")
+        if AppInfo.developerSigned {
+            alert.informativeText = L("Nella finestra che si è aperta, trascina Azeroth Capital su Applicazioni e scegli Sostituisci, poi aprila. Questa versione ora si chiude.",
+                                      "In the window that opened, drag Azeroth Capital onto Applications and choose Replace, then open it. This version now quits.")
+        } else {
+            // A version not notarized opens from the disk image only after
+            // Open Anyway: the update script installs it without that.
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(AppInfo.updateCommand + " --version " + previous, forType: .string)
+            alert.informativeText = Lf("Nella finestra che si è aperta, trascina Azeroth Capital su Applicazioni e scegli Sostituisci, poi aprila; oppure incolla nel Terminale il comando appena copiato: installa la {previous} senza l'avviso di macOS. Questa versione ora si chiude.",
+                                       "In the window that opened, drag Azeroth Capital onto Applications and choose Replace, then open it; or paste into Terminal the command just copied: it installs {previous} without macOS's warning. This version now quits.",
+                                       ["previous": previous])
+        }
         alert.addButton(withTitle: "OK")
         alert.runModal()
         NSApp.terminate(nil)

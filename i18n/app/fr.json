@@ -651,6 +651,7 @@
  "In the region about {tenths} listings in 10 sell": "Dans la région, environ {tenths} offres sur 10 se vendent",
  "In the region paid on average ": "Dans la région, payé en moyenne ",
  "In the window that opened, drag Azeroth Capital onto Applications and choose Replace, then open it. This version now quits.": "Dans la fenêtre qui s'est ouverte, glisse Azeroth Capital sur Applications et choisis Remplacer, puis ouvre-la. Cette version se ferme maintenant.",
+ "In the window that opened, drag Azeroth Capital onto Applications and choose Replace, then open it; or paste into Terminal the command just copied: it installs {previous} without macOS's warning. This version now quits.": "Dans la fenêtre qui s'est ouverte, glisse Azeroth Capital sur Applications et choisis Remplacer, puis ouvre-la ; ou colle dans le Terminal la commande qui vient d'être copiée : elle installe la {previous} sans l'avertissement de macOS. Cette version se ferme maintenant.",
  "In your holdings": "Dans tes avoirs",
  "In {steps} days": "Dans {steps} jours",
  "In {steps} hours": "Dans {steps} heures",
