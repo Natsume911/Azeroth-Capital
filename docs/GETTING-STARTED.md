@@ -51,7 +51,7 @@ You will find it under **Settings → World of Warcraft**, with the time of the 
 1. After the `/reload` in step 4, "Synced with the game" appears in the bar at the bottom of the app.
 2. Check:
    - **Today**: your cycle (buy, craft, sell) and your stock;
-   - **Production**: the plan, your stock and every recipe you know;
+   - **Production**: the plan, your stock and every recipe you know or can learn, sorted by what matters to you (daily or weekly profit, ROI, payback, liquidity, capital, demand near events);
    - under **More**: **Overview** (gold, characters, cooldowns, events), **Portfolio** (items and auctions), **Accounting** (auction sales from the mail).
 
 ## 6. From the app to the game
