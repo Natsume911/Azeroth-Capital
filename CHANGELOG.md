@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.15.0
 
 ### Added
 - **To start: a first useful opportunity, without reading anything.** At the first login of a new account (no scan yet, no data from the app) a card of four steps opens by itself, a few seconds after the login's work, and each step ticks itself as it happens: **Character detected** (*Liraen, level 38 · EU · Normal · Alliance*, Blackwater in a goblin town), **Professions detected** (*Alchemy 165, Herbalism 170*, or none: the market works all the same; a profession whose window was never opened gets a button that opens it), **Open the auction house** (its prices read by themselves in a few seconds; the way there once one is known) and **Your first opportunity**: the single best thing to do at the prices just read, in one line what to do, about how much it earns and how sure (*Post 1× Raider Shortsword · About +71s 27c in ~1 min · uncertain*), with a button that does its first step: the item put in the game's sell window or searched at the auction house, the profession opened or its recipe picked, the way to a merchant, the vendor flips' tab. It is chosen among what the addon already finds (the recipes that pay, the vendor flips, the bargains, a merchant's goods to resell, the trades with Blackwater) and what your bags hold to post, by the same gold an hour of your time as the home; never a loss, nothing under a silver, nothing your gold cannot pay. When nothing qualifies it says so, and what helps next. Every purchase, post and craft stays your click on the game's button.
