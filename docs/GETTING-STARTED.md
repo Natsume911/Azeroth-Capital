@@ -9,7 +9,7 @@ A complete run on your Mac, from installation to the auction house in game. It t
 
 Builds newer than the latest release are on GitHub under **Actions** → the latest green run of **CI** on `main` → **Artifacts** → **AzerothCapital-macOS** (a GitHub login is needed; the file is a zip inside a zip). Once installed, the app updates itself from there (see [Updating the app](#updating-the-app)).
 
-> This build is for **Macs with Apple Silicon** (M1 or later). On a Mac with an Intel processor, build the app from source: `scripts/build-macos.sh --universal` produces an app for both Apple Silicon and Intel.
+> Each release has two disk images: **AzerothCapital-<version>.dmg** for Macs with Apple Silicon (M1 or later) and **AzerothCapital-<version>-intel.dmg** for Macs with an Intel processor. The app's update (and `update-mac.sh`) picks the one for your Mac. To build from source, `scripts/build-macos.sh` builds for the Mac it runs on.
 
 ## 2. First launch
 

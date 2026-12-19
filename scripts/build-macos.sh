@@ -5,6 +5,11 @@
 #   scripts/build-macos.sh --universal   # Apple Silicon + Intel
 #   scripts/build-macos.sh --dmg         # also create a .dmg in dist/
 #
+# The disk image is AzerothCapital-<version>.dmg (Apple silicon, or
+# universal), or AzerothCapital-<version>-intel.dmg when built on an Intel
+# Mac for Intel alone: the release carries both, the update picks this
+# Mac's.
+#
 # Requirements: macOS 14+, Xcode 15+ (full Xcode, for xcodebuild), Rust
 # (https://rustup.rs). Signing: ad-hoc by default (runs on this Mac). Set
 # CODESIGN_IDENTITY="Developer ID Application: …" to sign for distribution
@@ -136,7 +141,9 @@ if [[ $DMG == 1 ]]; then
   rm -rf "$STAGE" && mkdir -p "$STAGE"
   cp -R "$APP" "$STAGE/"
   ln -s /Applications "$STAGE/Applications"
-  DMG_PATH="$ROOT/dist/AzerothCapital-${VERSION}.dmg"
+  DMG_SUFFIX=""
+  [[ "${TARGETS[*]}" == "x86_64-apple-darwin" ]] && DMG_SUFFIX="-intel"
+  DMG_PATH="$ROOT/dist/AzerothCapital-${VERSION}${DMG_SUFFIX}.dmg"
   rm -f "$DMG_PATH"
   hdiutil create -volname "Azeroth Capital" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
   if [[ "$IDENTITY" != "-" ]]; then

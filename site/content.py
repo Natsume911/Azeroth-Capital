@@ -82,7 +82,7 @@ T = {
             ("Apri la casa d'aste", "L'addon legge tutti i prezzi in pochi secondi. Poi passa sopra un oggetto, apri la professione e segui il piano."),
         ],
         "dl_items": [
-            ("mac", "macOS", "App per Mac", "Apple silicon, macOS 14 o successivo", "Apri il .dmg e trascina l'app in Applicazioni. Al primo avvio macOS chiede conferma: Impostazioni di Sistema → Privacy e sicurezza → Apri comunque (l'app non è ancora autenticata da Apple). L'addon lo installa l'app."),
+            ("mac", "macOS", "App per Mac", "Apple silicon o Intel, macOS 14 o successivo", "Il pulsante principale è per i Mac con Apple silicon (M1 e successivi), l'altro per i Mac con Intel. Apri il .dmg e trascina l'app in Applicazioni. Al primo avvio macOS chiede conferma: Impostazioni di Sistema → Privacy e sicurezza → Apri comunque (l'app non è ancora autenticata da Apple). L'addon lo installa l'app."),
             ("win", "Windows", "App per Windows", "Windows 10 o 11", "Avvia il programma d'installazione (Windows può chiedere conferma: Ulteriori informazioni → Esegui comunque, il programma non è ancora firmato). Le stesse pagine dell'app per Mac; installa e aggiorna l'addon, resta nell'area di notifica e si aggiorna da sola."),
             ("addon", "Addon", "Solo l'addon", "Per chi non vuole installare altro", "È anche su CurseForge. A mano: copia le cartelle AzerothCapital e AzerothCapital_World in World of Warcraft/_forever_/Interface/AddOns. Funziona da solo: prezzi dalla scansione in gioco."),
         ],
@@ -104,6 +104,8 @@ T = {
         "dl_title": "Scarica",
         "dl_text": "Gratis, senza account.",
         "dl_button": "Scarica",
+        "dl_mac_intel": "Mac con Intel",
+        "dl_mac_arm": "Scarica per Apple silicon",
         "dl_all": "Tutte le versioni, le impronte dei file e il codice sono su GitHub",
         "cf_button": "Su CurseForge",
         "trust_title": "I tuoi dati restano tuoi",
@@ -267,7 +269,7 @@ T = {
             ("Open the auction house", "The addon reads every price in a few seconds. Then hover an item, open your profession and follow the plan."),
         ],
         "dl_items": [
-            ("mac", "macOS", "Mac app", "Apple silicon, macOS 14 or later", "Open the .dmg and drag the app into Applications. On first launch macOS asks to confirm: System Settings → Privacy & Security → Open Anyway (the app is not notarized by Apple yet). The app installs the addon for you."),
+            ("mac", "macOS", "Mac app", "Apple silicon or Intel, macOS 14 or later", "The main button is for Macs with Apple silicon (M1 and later), the other for Intel Macs. Open the .dmg and drag the app into Applications. On first launch macOS asks to confirm: System Settings → Privacy & Security → Open Anyway (the app is not notarized by Apple yet). The app installs the addon for you."),
             ("win", "Windows", "Windows app", "Windows 10 or 11", "Run the installer (Windows may ask to confirm: More info → Run anyway, it is not signed yet). The same pages as the Mac app; it installs and updates the addon, stays in the notification area and updates itself."),
             ("addon", "Addon", "Addon only", "If you want nothing else installed", "It is on CurseForge too. By hand: copy the AzerothCapital and AzerothCapital_World folders into World of Warcraft/_forever_/Interface/AddOns. It works on its own: prices from the in-game scan."),
         ],
@@ -289,6 +291,8 @@ T = {
         "dl_title": "Download",
         "dl_text": "Free, no account.",
         "dl_button": "Download",
+        "dl_mac_intel": "Intel Mac",
+        "dl_mac_arm": "Download for Apple silicon",
         "dl_all": "All versions, file checksums and the source are on GitHub",
         "cf_button": "On CurseForge",
         "trust_title": "Your data stays yours",
@@ -462,7 +466,7 @@ PAGES = {
         "app_more": ("ledger", "goal", "demand", "bell", "map", "compass"),
         "platforms_title": "Same app, Mac and Windows",
         "platforms": (
-            ("macOS", "Apple silicon, macOS 14 or later. Runs in the macOS sandbox; secrets live in the Keychain. Light and dark, English and Italian."),
+            ("macOS", "Apple silicon or Intel, macOS 14 or later. Runs in the macOS sandbox; secrets live in the Keychain. Light and dark, English and Italian."),
             ("Windows", "Windows 10 and 11. The same pages from the same engine; it stays in the notification area, can start with Windows and updates itself. Secrets live in the Credential Manager."),
         ),
         "ench_h1": "Sell your enchants without staring at the chat",
@@ -528,7 +532,7 @@ PAGES = {
         "dl_for_you": "For your system",
         "dl_req_title": "Requirements",
         "dl_req": (
-            ("Mac app", "Apple silicon, macOS 14 or later"),
+            ("Mac app", "Apple silicon or Intel, macOS 14 or later"),
             ("Windows app", "Windows 10 or 11"),
             ("Addon", "World of Warcraft: Forever, client 1.60 (interface 16001)"),
             ("Languages", "English and Italian"),
@@ -652,7 +656,7 @@ PAGES = {
         "press_facts": (
             ("Price", "Free. No account, no ads, no paid features."),
             ("Game", "World of Warcraft: Forever, client 1.60 (interface 16001)."),
-            ("Platforms", "In-game addon; desktop app for macOS 14 or later (Apple silicon) and Windows 10 and 11."),
+            ("Platforms", "In-game addon; desktop app for macOS 14 or later (Apple silicon or Intel) and Windows 10 and 11."),
             ("Languages", "English and Italian."),
             ("Automation", "None: every action is the player's click on the game's button."),
             ("Data", "Stays on the player's computer. No servers, no telemetry."),
@@ -722,7 +726,7 @@ PAGES = {
         "app_more": ("ledger", "goal", "demand", "bell", "map", "compass"),
         "platforms_title": "La stessa app, su Mac e Windows",
         "platforms": (
-            ("macOS", "Apple silicon, macOS 14 o successivo. Gira nella sandbox di macOS; i segreti stanno nel Portachiavi. Tema chiaro e scuro, italiano e inglese."),
+            ("macOS", "Apple silicon o Intel, macOS 14 o successivo. Gira nella sandbox di macOS; i segreti stanno nel Portachiavi. Tema chiaro e scuro, italiano e inglese."),
             ("Windows", "Windows 10 e 11. Le stesse pagine dallo stesso motore; resta nell'area di notifica, può partire con Windows e si aggiorna da sola. I segreti stanno in Gestione credenziali."),
         ),
         "ench_h1": "Vendi i tuoi incantamenti senza fissare la chat",
@@ -788,7 +792,7 @@ PAGES = {
         "dl_for_you": "Per il tuo sistema",
         "dl_req_title": "Requisiti",
         "dl_req": (
-            ("App per Mac", "Apple silicon, macOS 14 o successivo"),
+            ("App per Mac", "Apple silicon o Intel, macOS 14 o successivo"),
             ("App per Windows", "Windows 10 o 11"),
             ("Addon", "World of Warcraft: Forever, client 1.60 (interfaccia 16001)"),
             ("Lingue", "Italiano e inglese"),
@@ -907,7 +911,7 @@ PAGES = {
         "press_facts": (
             ("Prezzo", "Gratis. Senza account, senza pubblicità, senza funzioni a pagamento."),
             ("Gioco", "World of Warcraft: Forever, client 1.60 (interfaccia 16001)."),
-            ("Piattaforme", "Addon in gioco; app per macOS 14 o successivo (Apple silicon) e Windows 10 e 11."),
+            ("Piattaforme", "Addon in gioco; app per macOS 14 o successivo (Apple silicon o Intel) e Windows 10 e 11."),
             ("Lingue", "Inglese e italiano."),
             ("Automazione", "Nessuna: ogni azione è un clic del giocatore sul pulsante del gioco."),
             ("Dati", "Restano sul computer del giocatore. Niente server, niente telemetria."),

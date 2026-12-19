@@ -539,7 +539,9 @@ final class AppModel: ObservableObject {
         } else {
             found = await call { try $0.checkUpdate(currentVersion: version) }
         }
-        update = (found?.newer == true && found?.files.contains(where: { $0.hasSuffix(".dmg") }) == true) ? found : nil
+        // Offered only when the release has this Mac's disk image (Apple
+        // silicon or Intel).
+        update = (found?.newer == true && found.flatMap { AppInfo.diskImage(in: $0.files) } != nil) ? found : nil
         return found
     }
 
@@ -547,7 +549,7 @@ final class AppModel: ObservableObject {
     /// release's fingerprints, and opens it: drag the app onto Applications
     /// to replace this one (your data stays).
     func installUpdate() async {
-        guard let u = update, let dmg = u.files.first(where: { $0.hasSuffix(".dmg") }), !updating else { return }
+        guard let u = update, let dmg = AppInfo.diskImage(in: u.files), !updating else { return }
         updating = true
         defer { updating = false }
         status = L("Scarico la versione \(u.latest) e ne verifico l'impronta…", "Downloading version \(u.latest) and checking its fingerprint…")

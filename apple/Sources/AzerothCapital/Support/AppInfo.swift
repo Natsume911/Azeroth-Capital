@@ -29,6 +29,41 @@ enum AppInfo {
         return c.url ?? URL(string: base)!
     }
 
+    /// This build's processor: the Mac app is built for Apple silicon and,
+    /// separately, for Intel.
+    static var isIntelBuild: Bool {
+        #if arch(x86_64)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// An Intel build running on Apple silicon (Rosetta): the Apple silicon
+    /// build is the one to install.
+    static var translated: Bool {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("sysctl.proc_translated", &value, &size, nil, 0) == 0 && value == 1
+    }
+
+    /// The release's disk image for this Mac: `AzerothCapital-<v>-intel.dmg`
+    /// on an Intel Mac, `AzerothCapital-<v>.dmg` on Apple silicon. Nil when
+    /// the release has none for it (releases before 0.14.3 had no Intel
+    /// build).
+    static func diskImage(in files: [String]) -> String? {
+        let intel = isIntelBuild && !translated
+        return files.first { name in
+            name.hasSuffix(".dmg") && name.hasSuffix("-intel.dmg") == intel
+        }
+    }
+
+    /// The system, for the diagnostics: "macOS 14.5 (Build 23F79) (arm64)".
+    static var platformLine: String {
+        let arch = isIntelBuild ? (translated ? "x86_64 on Apple silicon" : "x86_64") : "arm64"
+        return "macOS \(ProcessInfo.processInfo.operatingSystemVersionString) (\(arch))"
+    }
+
     static var versionLine: String {
         var line = "\(version) (build \(build))"
         if let commit { line += " · \(commit)" }

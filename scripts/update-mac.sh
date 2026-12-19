@@ -10,7 +10,9 @@
 # opens at once.
 #
 # By default it installs the latest published release: it reads the
-# release's SHA256SUMS.txt, downloads the disk image named there, checks its
+# release's SHA256SUMS.txt, downloads the disk image named there for this
+# Mac (AzerothCapital-<version>.dmg on Apple silicon,
+# AzerothCapital-<version>-intel.dmg on an Intel Mac), checks its
 # SHA-256 against that list (as the app's own update check does), copies
 # the app out of it, quits the app, replaces it and opens it again. Your
 # data lives outside the app
@@ -18,7 +20,8 @@
 #
 # --ci installs instead the macOS build of the newest green CI run on main
 # (a test build) with GitHub CLI (GitHub asks for a sign-in to download
-# build artifacts: `gh auth login` once).
+# build artifacts: `gh auth login` once). On an Intel Mac that is the
+# newest Intel build, made when the CI workflow is run by hand.
 #
 # Before a test build is installed, the archive must prove where it comes from:
 # for every build of main, GitHub keeps a signed statement (build
@@ -52,6 +55,18 @@ set -euo pipefail
 REPO="Natsume911/Azeroth-Capital"
 WORKFLOW="ci.yml"
 ARTIFACT="AzerothCapital-macOS"
+# This Mac's processor: an Intel Mac takes the Intel build. A shell under
+# Rosetta on Apple silicon reports x86_64 but is translated: Apple silicon.
+INTEL=0
+if [[ "$(uname -m)" == "x86_64" && "$(sysctl -in sysctl.proc_translated 2>/dev/null || echo 0)" != "1" ]]; then INTEL=1; fi
+DMG_SUFFIX=""
+CI_EVENT="push"
+if [[ $INTEL == 1 ]]; then
+  DMG_SUFFIX="-intel"
+  ARTIFACT="AzerothCapital-macOS-intel"
+  # Intel test builds are made when the CI workflow is run by hand.
+  CI_EVENT="workflow_dispatch"
+fi
 BUNDLE_ID="com.natsume911.AzerothCapital"
 APP_NAME="Azeroth Capital.app"
 IDENTITY_NAME="Azeroth Capital Local Signing"
@@ -173,12 +188,16 @@ if [[ $CI == 0 ]]; then
         if [[ $((WAITED % 5)) -eq 0 ]]; then say "Still being built… ($WAITED minutes)"; fi
       done
     fi
-    LINE="$(grep -E '^[0-9a-f]{64}  AzerothCapital-[0-9]+\.[0-9]+\.[0-9]+\.dmg$' "$TMP/SHA256SUMS.txt" | head -1)"
-    [[ -n "$LINE" ]] || fail "the latest release lists no disk image for the Mac."
+    LINE="$(grep -E "^[0-9a-f]{64}  AzerothCapital-[0-9]+\.[0-9]+\.[0-9]+${DMG_SUFFIX}\.dmg\$" "$TMP/SHA256SUMS.txt" | head -1)"
+    if [[ -z "$LINE" ]]; then
+      [[ $INTEL == 1 ]] && fail "the latest release lists no disk image for Intel Macs (they have one from 0.14.3)."
+      fail "the latest release lists no disk image for the Mac."
+    fi
     SUM="${LINE%% *}"
     NAME="${LINE##* }"
     RELEASE_VERSION="${NAME#AzerothCapital-}"
     RELEASE_VERSION="${RELEASE_VERSION%.dmg}"
+    RELEASE_VERSION="${RELEASE_VERSION%-intel}"
     if [[ -n "$INSTALLED_VERSION" && $FORCE == 0 ]] \
         && (( $(version_number "$INSTALLED_VERSION") >= $(version_number "$RELEASE_VERSION") )); then
       say "You already have the latest version ($INSTALLED_VERSION)."
@@ -225,8 +244,8 @@ if [[ $CI == 1 && -z "$ZIP" ]]; then
     if [[ -n "$has" ]]; then RUN="$id"; RUN_NUMBER="$number"; RUN_SHA="$sha"; break; fi
   # Only pushes to this repository's own main: a pull request from a fork
   # whose branch is also called "main" is not a build of main.
-  done < <(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?branch=main&event=push&status=success&per_page=10" \
-             --jq ".workflow_runs[] | select(.head_repository.full_name == \"$REPO\" and .event == \"push\") | \"\(.id) \(.run_number) \(.head_sha[0:7])\"")
+  done < <(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?branch=main&event=$CI_EVENT&status=success&per_page=10" \
+             --jq ".workflow_runs[] | select(.head_repository.full_name == \"$REPO\" and .event == \"$CI_EVENT\") | \"\(.id) \(.run_number) \(.head_sha[0:7])\"")
   [[ -n "$RUN" ]] || fail "no build available on GitHub (builds are kept for 14 days)."
 
   INSTALLED=""

@@ -1,10 +1,13 @@
 name: Release
 
 # Publish a release (`gh release create v0.4.0 --target main …`) or push a
-# tag like v0.4.0: this builds the macOS app (Apple silicon) and its DMG, the
-# addon zip (with its world catalogue, generated here), the Windows app with
-# its installer and the Windows companion, and attaches them to the release
-# (the download links of the README and the website point to the latest one).
+# tag like v0.4.0: this builds the macOS app for Apple silicon and, on an
+# Intel runner, for Intel (two DMGs), the addon zip (with its world
+# catalogue, generated here), the Windows app with its installer and the
+# Windows companion, and attaches them to the release (the download links of
+# the README and the website point to the latest one). The Mac files are
+# published together by one job once both Macs have built: one
+# SHA256SUMS.txt lists both disk images and the addon zip.
 # By hand: run it from the Actions tab with the release's tag as input.
 on:
   push:
@@ -30,6 +33,7 @@ env:
 jobs:
   # Only version tags (v0.13.0) are built: other tags, such as the market
   # data's draft release, never start a build.
+  # Apple silicon: the app's DMG and the addon zip, handed to `publish`.
   release:
     if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: macos-15
@@ -53,16 +57,89 @@ jobs:
       # from Efficient Games' EG Link output data set (CC BY 4.0).
       - name: World catalogue
         run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
-      # Apple silicon only: Xcode's linker crashes on the universal build
-      # (Intel Macs can build from source with --universal).
+      # Apple silicon only here: Xcode's linker crashes on the universal
+      # build (scripts/build-macos.sh --universal). Intel Macs get their own
+      # build on an Intel runner (the `intel` job).
       - name: Build the app and DMG
         run: scripts/build-macos.sh --dmg
+      - name: The app is for Apple silicon
+        run: lipo -archs "dist/Azeroth Capital.app/Contents/MacOS/AzerothCapital" | grep -qx arm64
       - name: Addon zip
         run: |
           scripts/package-addon.sh dist/addon
           mv dist/addon/AzerothCapital-*.zip dist/AzerothCapital-addon.zip
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-mac
+          path: |
+            dist/AzerothCapital-*.dmg
+            dist/AzerothCapital-addon.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  # Intel Macs: the same app built on an Intel runner for x86_64 alone
+  # (scripts/build-macos.sh without --universal), AzerothCapital-<v>-intel.dmg.
+  # (macos-13, the older Intel label, is retired on GitHub's runners;
+  # macos-15-intel is their Intel image.)
+  intel:
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main
+        shell: bash
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "The tag $TAG is not on main, so nothing is built." >&2; exit 1; }
+      - name: Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - name: World catalogue
+        run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      - name: Build the app and DMG (Intel)
+        run: scripts/build-macos.sh --dmg
+      - name: The app is for Intel
+        run: |
+          lipo -archs "dist/Azeroth Capital.app/Contents/MacOS/AzerothCapital" | grep -qx x86_64
+          ls dist/AzerothCapital-*-intel.dmg
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-mac-intel
+          path: dist/AzerothCapital-*-intel.dmg
+          if-no-files-found: error
+          retention-days: 3
+
+  # The Mac files, attached together: both disk images and the addon zip in
+  # one SHA256SUMS.txt, with their build-provenance statement. An Intel build
+  # that failed does not hold back the Apple silicon release: it is published
+  # without it and the run says so (re-running the failed job publishes the
+  # Intel DMG and the full list).
+  publish:
+    needs: [release, intel]
+    if: always() && needs.release.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: release-mac
+          path: dist
+      - uses: actions/download-artifact@v5
+        if: needs.intel.result == 'success'
+        with:
+          name: release-mac-intel
+          path: dist
+      - name: Without the Intel build
+        if: needs.intel.result != 'success'
+        run: echo "::warning::The Intel build did not succeed; the release is published without AzerothCapital-<version>-intel.dmg. Re-run the failed job to add it."
       - name: Checksums
-        run: cd dist && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt
+        run: cd dist && sha256sum *.dmg AzerothCapital-addon.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
       # The provenance statement first: if it cannot be made (the signing
       # service failed), nothing is attached and the job is run again,
       # rather than a release whose files cannot prove where they come from.

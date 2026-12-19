@@ -71,8 +71,10 @@ OLD = {"": "", "addon.html": "addon/", "bait-listings.html": "guides/bait-listin
 
 
 def release():
-    """The latest release's files, by kind: {"tag", "mac", "win", "addon"},
-    each file a (url, megabytes) pair.
+    """The latest release's files, by kind: {"tag", "mac", "mac_intel",
+    "win", "addon"}, each file a (url, megabytes) pair; "mac" is the Apple
+    silicon disk image, "mac_intel" the Intel one (None for a release that
+    has none: 0.14.3 was the first).
 
     The site workflow writes site/release.json from GitHub's API before the
     build, so every button points at a file that exists. Without it (a local
@@ -83,6 +85,7 @@ def release():
         "tag": "",
         "published": "",
         "mac": (DOWNLOAD, 0),
+        "mac_intel": (DOWNLOAD, 0),
         "win": (DOWNLOAD + "/download/AzerothCapital-Windows-Setup.exe", 0),
         "addon": (DOWNLOAD + "/download/AzerothCapital-addon.zip", 0),
     }
@@ -98,7 +101,7 @@ def release():
         name, url = str(a.get("name", "")), str(a.get("url", ""))
         if not url.startswith(REPO + "/releases/download/"):
             continue
-        kind = "mac" if name.endswith(".dmg") else {
+        kind = ("mac_intel" if name.endswith("-intel.dmg") else "mac") if name.endswith(".dmg") else {
             "AzerothCapital-Windows-Setup.exe": "win",
             "AzerothCapital-addon.zip": "addon",
         }.get(name)
@@ -107,14 +110,15 @@ def release():
     # A release still being built has some files and not others: until it
     # has them all, every button goes to the releases page, where what
     # exists is listed.
-    if len(found) == 3:
+    if all(k in found for k in ("mac", "win", "addon")):
+        out["mac_intel"] = None
         out.update(found)
         out["tag"] = str(data.get("tag") or "")
         published = str(data.get("published") or "")[:10]
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", published):
             out["published"] = published
     elif found:
-        out.update({k: (DOWNLOAD, 0) for k in ("mac", "win", "addon")})
+        out.update({k: (DOWNLOAD, 0) for k in ("mac", "mac_intel", "win", "addon")})
     return out
 
 
@@ -741,8 +745,15 @@ def download_cards(p, compact=False):
         file = link.rsplit("/", 1)[-1] if "/download/" in link else ""
         meta = " · ".join(x for x in (file, f"{size} MB" if size else "") if x)
         extra = f'<a class="btn" href="{CURSEFORGE}">CurseForge</a>' if kind == "addon" else ""
+        # The Mac: Apple silicon (the main button) and Intel beside it.
+        intel = rel.get("mac_intel") if kind == "mac" else None
+        if intel:
+            extra = f'<a class="btn" href="{esc(intel[0])}">{esc(t["dl_mac_intel"])}</a>'
+            ifile = intel[0].rsplit("/", 1)[-1] if "/download/" in intel[0] else ""
+            if ifile:
+                meta = " · ".join(x for x in (meta, ifile, f"{intel[1]} MB" if intel[1] else "") if x)
         cards += (f'<article class="dl" id="dl-{kind}" data-reveal style="--d:{i}"><p class="badge">{esc(t["dl_for_you"])}</p><p class="kicker">{esc(system)}</p><h2>{esc(name)}</h2>'
-                  f'<p class="needs">{esc(needs)}</p><div class="btns"><a class="btn primary" href="{esc(link)}">{esc(t["dl_button"])}</a>{extra}</div>'
+                  f'<p class="needs">{esc(needs)}</p><div class="btns"><a class="btn primary" href="{esc(link)}">{esc(t["dl_mac_arm"] if intel else t["dl_button"])}</a>{extra}</div>'
                   + (f'<p class="file">{esc(meta)}</p>' if meta else "")
                   + ("" if compact else f'<p class="how">{esc(how)}</p>') + "</article>")
     return f'<div class="dl-grid">{cards}</div>'
@@ -1097,7 +1108,8 @@ Get-FileHash .\\AzerothCapital-Windows-Setup.exe -Algorithm SHA256</code></pre>
     {ctas(("", DOWNLOAD, "GitHub"), ("", CURSEFORGE, t["cf_button"]))}
   </div>
 </section>"""
-    cards_md = "\n\n".join(f"### {name} ({system})\n\n{needs}. {how}\n\n- {rel[kind][0]}" for kind, system, name, needs, how in t["dl_items"])
+    cards_md = "\n\n".join(f"### {name} ({system})\n\n{needs}. {how}\n\n- {rel[kind][0]}" + (f"\n- {t['dl_mac_intel']}: {rel['mac_intel'][0]}" if kind == "mac" and rel.get("mac_intel") else "")
+                             for kind, system, name, needs, how in t["dl_items"])
     p.md = "\n\n".join([
         f"# {t['dl_h1']}", lead, cards_md, f"- CurseForge: {CURSEFORGE}\n- {t['dl_all']}: {DOWNLOAD}",
         f"## {t['dl_after_title']}\n\n" + "\n".join(f"{i + 1}. **{a}**: {b}" for i, (a, b) in enumerate(t["steps"])) + f"\n\n{t['dl_help']} Discord: {DISCORD} · {t['nav_feedback']}: {url(lang, 'feedback/')}",
@@ -3489,7 +3501,7 @@ def robots():
 
 FACTS = [
     "Game: World of Warcraft: Forever (the classic-era World of Warcraft that launched in November 2026), client 1.60, interface 16001. Languages: English and Italian.",
-    "Platforms: the addon runs in the game on any computer; the app on macOS 14 or later (Apple silicon) and on Windows 10 and 11.",
+    "Platforms: the addon runs in the game on any computer; the app on macOS 14 or later (Apple silicon and Intel) and on Windows 10 and 11.",
     "Price: free. No paid features, no subscription, no account, no ads. The addon's source is visible (all rights reserved), as Blizzard's add-on policy requires.",
     "It does not automate: every purchase, post, cancel and craft is the player's click on the game's own button, as Blizzard's add-on policy requires. By itself it only searches and scans, writes a quantity or a price in the game's boxes, collects the auction house's mail and takes the plan's reagents from the bank. No sniper, no fast buying.",
     "Enchanting services (0.12): an alert when someone in chat asks for an enchant the player can make, the materials and price, a whisper prepared for the player to send, and every service logged without names. It never sends messages or invites anyone.",

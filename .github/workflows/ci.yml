@@ -246,3 +246,49 @@ jobs:
           codesign -d --entitlements - --xml "$DEST2" | grep -q com.apple.security.app-sandbox
           test -z "$(xattr -p com.apple.quarantine "$DEST2" 2>/dev/null)"
           security delete-keychain "$KC"
+
+  # The Mac app for Intel, built on an Intel runner (x86_64 alone): only
+  # when the workflow is run by hand from the Actions tab (every release
+  # builds it too, release.yml). `update-mac.sh --ci` on an Intel Mac
+  # installs the newest of these builds of main.
+  macos-intel:
+    name: macOS app (Intel)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15-intel
+    needs: linux
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - name: Xcode version
+        run: xcodebuild -version && swift --version && uname -m
+      - name: World catalogue
+        run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      - name: Build Azeroth Capital.app (Intel) and its DMG
+        run: scripts/build-macos.sh --dmg
+      - name: Smoke test (Intel binary, bundle, signature, entitlements, DMG name)
+        run: |
+          APP="dist/Azeroth Capital.app"
+          lipo -archs "$APP/Contents/MacOS/AzerothCapital" | grep -qx x86_64
+          test -f "$APP/Contents/Resources/Addon/AzerothCapital/AzerothCapital.toc"
+          test -x "$APP/Contents/Resources/update-mac.sh"
+          codesign --display --entitlements - "$APP" | grep -q app-sandbox
+          ls dist/AzerothCapital-*-intel.dmg
+      - name: Package
+        run: ditto -c -k --keepParent "dist/Azeroth Capital.app" dist/AzerothCapital-macOS-intel.zip
+      - uses: actions/upload-artifact@v5
+        with:
+          name: AzerothCapital-macOS-intel
+          path: dist/AzerothCapital-macOS-intel.zip
+          retention-days: 14
+      - uses: actions/attest-build-provenance@v2
+        if: github.ref == 'refs/heads/main'
+        with:
+          subject-path: dist/AzerothCapital-macOS-intel.zip
