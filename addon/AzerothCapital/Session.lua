@@ -558,18 +558,16 @@ function S.Card()
 	local tasks = S.Tasks()
 	local d = ns.AppData()
 	local current
-	-- The first time: no prices and no app yet.
+	-- The first time: no prices and no app yet. The welcome's four steps
+	-- (Welcome.lua), each ticked when done; the free app is no step.
 	if not d and not (ns.Scan and ns.Scan.Last()) and not S.syncReady then
 		card.first = true
 		card.title = ns.T("Per cominciare", "To start")
-		local key = S.Key()
-		card.after = {
-			"|cff9d9d9d•|r " .. ns.T("Apri la casa d'aste: leggo tutti i prezzi in pochi secondi", "Open the auction house: I read all its prices in a few seconds"),
-			(key and (ns.TICK .. " ") or "|cff9d9d9d•|r ") .. ns.T("Scegli un tasto per il Prossimo passo (facoltativo)", "Choose a key for the Next step (optional)"),
-			"|cff9d9d9d•|r " .. ns.T("App desktop gratuita (facoltativa): ", "Free desktop app (optional): ") .. ns.APP_URL,
-		}
-		-- The app's link, to copy (the game cannot open it).
-		card.link = true
+		for i, step in ipairs(ns.Welcome and ns.Welcome.Steps() or {}) do
+			local line = string.format("%d. %s", i, step.title)
+			card.after[#card.after + 1] = (step.done and ns.TICK or "|cff9d9d9d•|r") .. " " .. line
+			if not step.done and not card.todo then card.todo = line .. ((step.note and step.note ~= "") and (" · " .. step.note) or "") end
+		end
 		-- At the auction house already, the scan is on its way: no button.
 		current = S.at == "auction" and { key = "other" } or { key = "prices", place = "auction" }
 	end
@@ -722,7 +720,9 @@ function S.Next()
 		out.detail = card.note
 	elseif card.detail then
 		out.detail = GREY .. card.detail .. "|r"
-	elseif card.done or card.first then
+	elseif card.first then
+		out.detail = card.todo and (GREY .. card.todo .. "|r") or nil
+	elseif card.done then
 		out.detail = card.after[1]
 	elseif card.after[1] then
 		out.detail = GREY .. ns.T("Poi: ", "Then: ") .. "|r" .. card.after[1]

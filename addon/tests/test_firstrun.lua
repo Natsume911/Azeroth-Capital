@@ -157,28 +157,47 @@ do
 	local tt = mock.newTooltip()
 	ns.MinimapButton.Tooltip(tt)
 	saw(tt.lines)
-	check(has(joined(tt.lines), "Per cominciare (1 di 3): Apri la tua professione una volta") and has(joined(tt.lines), "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi.")
-		and has(joined(tt.lines), "Clic: Oggi"), "the minimap button: the guide's first step and the news: " .. joined(tt.lines))
+	check(has(joined(tt.lines), "Per cominciare (3 di 4): Apri la casa d'aste") and has(joined(tt.lines), "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi.")
+		and has(joined(tt.lines), "Clic: Oggi") and has(joined(tt.lines), "Maiusc+clic: Per cominciare"), "the minimap button: the welcome's step and the news: " .. joined(tt.lines))
 end
 
--- The first card: three steps, the key explained, the app's link to copy.
+-- The welcome: at the first login, by itself, its four steps; the
+-- character and its professions already ticked.
+do
+	local w = AzerothCapitalWelcome
+	check(w and w:IsShown() and AzerothCapitalDB.guide and AzerothCapitalDB.guide.at, "the welcome card opens by itself at the first login")
+	local rows = w.rows
+	saw({ rows[1].lines[1]:GetText(), rows[2].lines[1]:GetText(), rows[2].lines[2]:GetText(), rows[3].lines[1]:GetText(), rows[4].lines[1]:GetText() })
+	check(rows[1].done and has(rows[1].title:GetText(), "1. Personaggio riconosciuto") and rows[1].lines[1]:GetText() == "Liraen, livello 38 · EU · Normale · Alleanza",
+		"1. the character, its level and its market: " .. tostring(rows[1].lines[1]:GetText()))
+	check(rows[2].done and rows[2].lines[1]:GetText() == "Alchimia 62, Erbalismo 110" and has(rows[2].lines[2]:GetText(), "apri Alchimia una volta: ogni ricetta mostra quanto rende")
+		and rows[2].open:IsShown() and rows[2].open:GetText() == "Apri Alchimia", "2. the professions, and Alchemy's window to open: " .. tostring(rows[2].lines[2]:GetText()))
+	check(not rows[3].done and has(rows[3].lines[1]:GetText(), "per analizzare il tuo mercato") and not rows[4].done, "3. the auction house to open; 4. waiting")
+	check(not has(joined({ rows[1].lines[1]:GetText(), rows[2].lines[1]:GetText(), rows[3].lines[1]:GetText(), rows[4].lines[1]:GetText() }), "github")
+		and not w.link:IsShown(), "the free app is no step")
+end
+
+-- The first card: the welcome's four steps, ticked; no app.
 do
 	local card = S.Card()
 	saw(card.after)
-	check(card.first and card.title == "Per cominciare" and has(card.after[1], "Apri la casa d'aste: leggo tutti i prezzi in pochi secondi")
-		and has(card.after[2], "Scegli un tasto per il Prossimo passo (facoltativo)") and has(card.after[3], "App desktop gratuita (facoltativa): github.com/Natsume911/Azeroth-Capital"),
-		"the first card: three steps, the third the free app with its link: " .. joined(card.after))
-	-- The panels off: no card, the terminal on Today, its guide.
+	check(card.first and card.title == "Per cominciare" and #card.after == 4 and has(card.after[1], ns.TICK .. " 1. Personaggio riconosciuto")
+		and has(card.after[3], "3. Apri la casa d'aste") and not has(joined(card.after), "github") and not card.link,
+		"the first card: the welcome's four steps, no app: " .. joined(card.after))
+	-- The panels off: no card, the terminal on Today, its four steps.
 	S.Show()
-	check(not AzerothCapitalNextStep and T.frame:IsShown() and T.tab == "today" and T.panes.today.steps[1].text:IsShown(), "no card with the panels off: Today and its three steps")
+	local today = T.panes.today
+	check(not AzerothCapitalNextStep and T.frame:IsShown() and T.tab == "today" and today.steps[4].text:IsShown() and has(today.steps[1].text:GetText(), "1. Personaggio riconosciuto")
+		and has(today.stepsTitle:GetText(), "Per cominciare, quattro passi:"), "no card with the panels off: Today and the welcome's four steps")
+	check(today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown(), "Today's button: the first step that has one (Alchemy to open)")
 	T.frame:Hide()
-	-- The card is the panels': with them on, it has the app's link to copy.
+	-- The card is the panels': its first state has no app's link.
 	AzerothCapitalDB.settings.panels = true
 	S.Show()
 	AzerothCapitalDB.settings.panels = nil
 	local f = AzerothCapitalNextStep
-	check(card.link and f.link:IsShown() and f.link:GetText() == "Copia il link dell'app gratuita", "a button to copy the app's link")
-	f.link:Click()
+	check(f:IsShown() and not f.link:IsShown(), "the Next step card's first state: no app's link")
+	ns.CopyAppLink()
 	local box = ns.Items.Box()
 	check(box and box:IsShown() and box.edit:GetText() == "github.com/Natsume911/Azeroth-Capital/releases" and has(box.title:GetText(), "App desktop gratuita"), "it shows the link, selected, ready to copy")
 	box:Hide()
@@ -304,6 +323,36 @@ mock.fire("REPLICATE_ITEM_LIST_UPDATE")
 l = chat()
 check(#l == 0 and has(feed()[1], "Prezzi letti: 18 oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.")
 	and #ns.News.Items() == before and mock.onScreen[2] == "Prezzi letti: passa il mouse su un oggetto", "and when it is done, with what to do next, in the same item: " .. joined(feed()))
+-- The welcome after the first scan: the prices read, and the first
+-- opportunity in one line, with how much and how sure, and its button.
+do
+	local w = AzerothCapitalWelcome
+	local r3, r4 = w.rows[3], w.rows[4]
+	local lines = { r3.lines[1]:GetText(), r4.lines[1]:GetText(), r4.lines[2]:GetText(), r4.lines[3]:GetText(), r4.button:GetText(), w.after:GetText(), w.app:GetText() }
+	saw(lines)
+	check(w:IsShown() and r3.done and has(lines[1], "prezzi letti (scansione di adesso): passa il mouse su un oggetto, il tooltip dice cosa farne"), "3. ticked, the prices read: " .. tostring(lines[1]))
+	-- Alchemy is not read: its herbs, vials and recipes are not offered;
+	-- the sword is, and one scan cannot say how fast it sells.
+	check(r4.done and has(lines[2], "Metti all'asta 1× Spadino del Predone") and has(lines[3], "Circa ") and has(lines[3], " in ~1 min · incerto")
+		and has(lines[4], "dalle tue borse, a 80s l'uno · vendite al giorno non note"), "4. the first opportunity, what it earns and how sure: " .. joined({ lines[2], lines[3], lines[4] }))
+	check(r4.button:IsShown() and lines[5] == "Mettilo nella finestra di vendita", "its button at the auction house: the sell window")
+	check(AzerothCapitalDB.guide.done and not ns.Welcome.Active(), "an opportunity shown: the welcome is over for the account")
+	-- Then, and only then, Today and the free app.
+	check(w.after:IsShown() and has(lines[6], "il pulsante della minimappa apre Oggi") and w.today:IsShown() and w.app:IsShown() and has(lines[7], "app desktop gratuita (facoltativa)")
+		and w.link:IsShown(), "after the first opportunity: Today, then the free app")
+	-- The button: the sword in the game's sell window; posting is the game's button.
+	r4.button:Click()
+	local loc = rawget(ah.ItemSellFrame, "location") or rawget(ah.CommoditiesSellFrame, "location")
+	local info = loc and C_Container.GetContainerItemInfo(loc.bag, loc.slot)
+	check(info and info.itemID == 15210 and AzerothCapitalDB.guide.acted and #mock.violations == 0, "the button put the sword in the sell window, nothing posted: " .. tostring(info and info.itemID))
+	ah.ItemSellFrame.location, ah.CommoditiesSellFrame.location = nil, nil
+	-- Closed: nothing comes back by itself.
+	w:Hide()
+	check(not AzerothCapitalDB.guide.closed, "closed once over: nothing to note")
+	local tt = mock.newTooltip()
+	ns.MinimapButton.Tooltip(tt)
+	check(not has(joined(tt.lines), "Per cominciare ("), "the minimap's tooltip: the next step again, not the welcome: " .. joined(tt.lines))
+end
 ah:Hide()
 mock.fire("AUCTION_HOUSE_CLOSED")
 -- A later scan is silent.
@@ -470,7 +519,8 @@ do
 	check(#l == 7 and has(l[4], "/ac price <item> — price from your scan") and has(l[6], "/ac feedback — a problem or an idea?"), "/ac help in English: " .. joined(l))
 	AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil
 	local card = S.Card()
-	check(card.first and has(card.after[2], "Choose a key for the Next step (optional)") and has(card.after[3], "Free desktop app (optional): github.com/Natsume911/Azeroth-Capital"), "the first card in English: " .. joined(card.after))
+	check(card.first and has(card.after[1], "1. Character detected") and has(card.after[2], "2. Professions detected") and has(card.after[3], "3. Open the auction house")
+		and has(card.after[4], "4. Your first opportunity"), "the first card in English: " .. joined(card.after))
 	check(S.LoginLine() == "first time? Open the auction house: I read all its prices in a few seconds. Then every item's tooltip tells you what to do with it.", "the first login in English")
 end
 ns.SetLanguage("it")

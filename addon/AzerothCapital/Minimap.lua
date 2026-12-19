@@ -1,10 +1,12 @@
 -- Azeroth Capital — the button on the minimap's edge, with the logo: the
 -- way home. A click opens the terminal on Today (the Next line, the news,
 -- the opportunities) and a second click closes it; a right click opens or
--- closes the terminal on the tab last used. Its badge counts the news not
--- read yet and the vendor flips found; its tooltip says the next step and
--- the three latest news. Drag it along the edge to move it (the place is
--- remembered). /ac minimap hides or shows it.
+-- closes the terminal on the tab last used; a Shift-click opens or closes
+-- the welcome's four steps (Welcome.lua). Its badge counts the news not
+-- read yet and the vendor flips found; its tooltip says the next step (or,
+-- while the welcome is under way, its step) and the three latest news.
+-- Drag it along the edge to move it (the place is remembered). /ac minimap
+-- hides or shows it.
 
 local _, ns = ...
 local B = {}
@@ -37,21 +39,23 @@ local function cursorAngle()
 	return math.deg(math.atan2(cy / scale - my, cx / scale - mx))
 end
 
--- The tooltip: the next step (or, the first time, the guide's), the day's
--- number, the three latest news (not read yet in white), the vendor flips
--- and enchanting requests now, then what the clicks do.
+-- The tooltip: the next step (or, while the welcome is under way, its
+-- step), the day's number, the three latest news (not read yet in white),
+-- the vendor flips and enchanting requests now, then what the clicks do.
 function B.Tooltip(tt)
 	tt:AddLine("Azeroth Capital", 0.85, 0.72, 0.4)
-	local S, H, N = ns.Session, ns.Home, ns.News
-	local steps, guide
-	if H and H.Guide then steps, guide = H.Guide() end
-	if guide then
-		for i, step in ipairs(steps) do
+	local S, Wc, N = ns.Session, ns.Welcome, ns.News
+	local starting
+	if Wc and Wc.Active() then
+		for i, step in ipairs(Wc.Steps()) do
 			if not step.done then
-				tt:AddLine(string.format(ns.T("Per cominciare (%d di 3): %s", "To start (%d of 3): %s"), i, step.text), 1, 1, 1, true)
+				starting = string.format(ns.T("Per cominciare (%d di 4): %s", "To start (%d of 4): %s"), i, step.title)
 				break
 			end
 		end
+	end
+	if starting then
+		tt:AddLine(starting, 1, 1, 1, true)
 	elseif S and S.Next then
 		local n = S.Next()
 		if n.title then tt:AddLine(ns.T("Prossimo: ", "Next: ") .. n.title, 1, 1, 1, true) end
@@ -80,11 +84,17 @@ function B.Tooltip(tt)
 	if asks > 0 then tt:AddLine(string.format(ns.T("Richieste di incantamento: %d · /ac ench", "Enchanting requests: %d · /ac ench"), asks), 0.25, 0.75, 0.5) end
 	tt:AddLine(" ")
 	tt:AddLine(ns.T("Clic: Oggi (prossimo passo, novità, opportunità) · Clic destro: terminale", "Click: Today (next step, news, opportunities) · Right click: terminal"), 0.6, 0.6, 0.6)
-	tt:AddLine(ns.T("Trascina: sposta il pulsante", "Drag: move the button"), 0.6, 0.6, 0.6)
+	tt:AddLine(ns.T("Maiusc+clic: Per cominciare · Trascina: sposta il pulsante", "Shift-click: To start · Drag: move the button"), 0.6, 0.6, 0.6)
 end
 
 -- A click: the terminal on Today, the home; on Today already, it closes.
+-- A Shift-click: the welcome.
 function B.Click(button)
+	-- Shift-click: the welcome's four steps (Welcome.lua).
+	if button ~= "RightButton" and IsShiftKeyDown and IsShiftKeyDown() and ns.Welcome then
+		ns.Welcome.Toggle()
+		return
+	end
 	local T = ns.Terminal
 	if not T then return end
 	if button == "RightButton" then

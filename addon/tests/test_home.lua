@@ -5,8 +5,8 @@
 --
 -- The news feed (storing, caps, the login's one line, the badge, urgent
 -- items), the ranking of the opportunities on hand-made cases, the
--- first-run guide, the tabs shown and hidden, and one count of what to
--- sell for the guide, the minimap and the app's first step.
+-- welcome's steps on Today, the tabs shown and hidden, and one count of
+-- what to sell for the guide, the minimap and the app's first step.
 
 package.path = "./?.lua;" .. package.path
 local mock = dofile("wow_mock.lua")
@@ -310,40 +310,61 @@ do
 	AzerothCapitalDB.stock, AzerothCapitalDB.merchants[4321] = nil, nil
 end
 
--- ------------------------------------------------------------ the guide
+-- ---------------------------------------------- the welcome on Today
 do
 	-- A new account: no app, no scan, no profession window read.
 	local db = AzerothCapitalDB
-	local saved = { db.schematics, db.scan, db.guide }
-	db.schematics, db.scan, db.guide = {}, nil, nil
+	local Wc = ns.Welcome
+	local saved = { db.schematics, db.scan, db.guide, db.scans }
+	db.schematics, db.scan, db.guide, db.scans = {}, nil, nil, nil
 	local c = ns.Char()
-	local savedSeen, savedProfs = c.seen.recipes, c.professions
-	c.seen.recipes = nil
+	local savedRecipes, savedProfs = c.recipes, c.professions
+	c.recipes = nil
 	c.professions = { { name = "Alchimia", rank = 1, max = 75 }, { name = "Erbalismo", rank = 1, max = 75 } }
-	local steps, active = H.Guide()
-	check(active and #steps == 3 and steps[1].key == "profession" and steps[2].key == "auction" and steps[3].key == "hover", "the guide: three steps, in order")
-	check(not steps[1].done and not steps[2].done and not steps[3].done, "none done yet")
+	c.seen.professions = mock.now
+	ns.Touch()
+	local steps = Wc.Steps()
+	check(Wc.Active() and Wc.TodayFirst() and #steps == 4 and steps[1].key == "character" and steps[2].key == "professions" and steps[3].key == "auction" and steps[4].key == "first",
+		"the welcome: four steps, in order")
+	check(steps[1].done and steps[2].done and not steps[3].done and not steps[4].done, "the character and the professions known at login; the auction house and the opportunity to come")
+	check(steps[2].note == "Alchimia 1, Erbalismo 1" and has(steps[2].more, "apri Alchimia una volta"), "the professions with their skill, and the one never read: " .. tostring(steps[2].more))
 	T.ShowTab("today")
 	local p = T.panes.today
-	check(p.steps[1].text:IsShown() and has(p.steps[1].text:GetText(), "Apri la tua professione una volta") and has(p.steps[3].text:GetText(), "Maiusc per i dettagli"),
-		"Today shows the three steps: " .. tostring(p.steps[1].text:GetText()))
-	check(not p.guideTitle:IsShown() and not p.guideButton:IsShown() and not p.opps.title:IsShown() and not p.news.title:IsShown() and not p.cycle.title:IsShown(),
-		"and only them")
-	-- A hover before any price: not yet.
-	for _, hook in ipairs(mock.tooltipHooks) do hook(mock.newTooltip(mock.link(2447)), { id = 2447 }) end
-	check(not H.Guide()[3].done, "a hover with no price to show is not the step")
-	-- 1. the profession.
-	db.schematics[2330] = { name = "Minor Healing Potion", r = { { 2447, 1 } }, prof = "Alchimia" }
-	check(H.Guide()[1].done and not H.Guide()[2].done, "the profession read: ticked")
-	-- 2. the auction house (a scan).
-	db.scan = { at = mock.now, market = ns.Scan.Market(), listings = 10, items = { [2447] = { 95, 20, 1, 100 } } }
-	check(H.Guide()[2].done, "a scan: ticked")
+	check(p.steps[1].text:IsShown() and has(p.steps[1].text:GetText(), "1. Personaggio riconosciuto") and has(p.steps[4].text:GetText(), "4. La tua prima opportunità")
+		and has(p.stepsTitle:GetText(), "quattro passi"), "Today shows the four steps: " .. tostring(p.steps[1].text:GetText()))
+	check(has(p.steps[1].text:GetText(), "|cff9d9d9d") and has(p.steps[3].text:GetText(), "|cffffffff"), "a step done is greyed, the next in white")
+	check(not p.guideTitle:IsShown() and not p.opps.title:IsShown() and not p.news.title:IsShown() and not p.cycle.title:IsShown(), "and only them")
+	check(p.guideOpen:IsShown() and p.guideOpen:GetText() == "Apri Alchimia" and not p.guideButton:IsShown(),
+		"the button of the first step that has one: Alchemy opened by a secure button")
+	-- Alchemy read: the next button is the way to the auction house, when one is known.
+	local unreadNow, placeFor = ns.Native.UnreadProfessions, S.PlaceFor
+	ns.Native.UnreadProfessions = function() return {} end
+	S.PlaceFor = function(kind) return kind == "auction" and { k = "auction", n = "Auctioneer", map = 1453, x = 61.2, y = 70.1 } or nil end
 	T.Refresh()
-	check(p.steps[2].text:IsShown() and has(p.steps[2].text:GetText(), "|cff9d9d9d"), "a step done is greyed, with its tick")
-	-- 3. the hover, with prices there.
-	for _, hook in ipairs(mock.tooltipHooks) do hook(mock.newTooltip(mock.link(2447)), { id = 2447 }) end
-	steps, active = H.Guide()
-	check(steps[3].done and not active and db.guide.done, "the hover: the guide is done, for good")
+	check(not p.guideOpen:IsShown() and p.guideButton:IsShown() and p.guideButton:GetText() == "Portami lì" and p.guideButton.step == 3, "then the way to the auction house: " .. tostring(p.guideButton:GetText()))
+	local went
+	local go = ns.Places.Go
+	ns.Places.Go = function(place) went = place return true end
+	p.guideButton:Click()
+	check(went and went.map == 1453, "its click: the way there")
+	ns.Places.Go = go
+	S.PlaceFor = function() return nil end
+	T.Refresh()
+	check(not p.guideButton:IsShown() and not p.guideOpen:IsShown(), "no place known: no button, the step says what to do")
+	S.PlaceFor = placeFor
+	ns.Native.UnreadProfessions = unreadNow
+	-- The minimap: the welcome's step while it is under way.
+	local tt = mock.newTooltip()
+	B.Tooltip(tt)
+	check(has(joined(tt.lines), "Per cominciare (3 di 4): Apri la casa d'aste"), "the minimap's tooltip: " .. joined(tt.lines))
+	-- A scan: the prices are there, Today is the home. The welcome goes on
+	-- only where it began (the card shown by itself): a scan with none
+	-- begun is a player from before.
+	db.scan = { at = mock.now, market = ns.Scan.Market(), listings = 10, items = { [2447] = { 95, 20, 1, 100 } } }
+	ns.Touch()
+	check(Wc.Steps()[3].done and not Wc.TodayFirst() and not Wc.Active(), "a scan, no welcome begun: past it")
+	db.guide = { at = mock.now }
+	check(Wc.Active() and not Wc.TodayFirst(), "begun: still under way, Today the home")
 	T.Refresh()
 	check(not p.steps[1].text:IsShown() and p.guideTitle:IsShown(), "Today is the home now")
 	-- Empty blocks are hidden, not a "not yet".
@@ -360,24 +381,32 @@ do
 	check(p.news.title:IsShown() and p.news.rows[1]:IsShown() and has(p.news.rows[1].left:GetText(), "una novità") and p.markRead:IsShown(), "a news item: the block, with Mark all read")
 	p.markRead:Click()
 	check(N.Unseen() == 0 and has(p.news.rows[1].left:GetText(), "|cff9d9d9d"), "marked read: greyed")
-	-- No profession with recipes: the first step has nothing to do.
-	db.schematics, db.guide = {}, nil
+	-- No profession: the market works all the same.
+	db.scan = nil
+	c.professions = {}
+	ns.Touch()
+	check(Wc.Steps()[2].done and Wc.Steps()[2].note == "nessuna: il mercato funziona lo stesso", "no profession: said, and ticked")
 	c.professions = { { name = "Erbalismo", rank = 1, max = 75 } }
-	steps = H.Guide()
-	check(steps[1].done and has(steps[1].note, "nessuna professione"), "only gathering: the first step is ticked, and says why")
-	-- With the app's data there are prices: no guide.
-	db.scan, db.guide = nil, nil
+	ns.Touch()
+	check(not Wc.Steps()[2].button and not Wc.Steps()[2].more, "only gathering: nothing to open")
+	-- With the app's data there are prices: no welcome.
 	AzerothCapitalAppData = { version = 2, generated = mock.now, prices = {}, crafts = {}, shopping = {}, posts = {} }
-	check(select(2, H.Guide()) == false, "the app's data: no guide")
+	check(not Wc.Active() and not Wc.TodayFirst(), "the app's data: no welcome")
 	AzerothCapitalAppData = nil
-	-- A player from before the guide is past it.
+	-- A player from before the welcome (scans already read) is past it.
 	db.guide = nil
 	db.scan = { at = mock.now - 86400, market = ns.Scan.Market(), listings = 1, items = {} }
 	mock.fire("ADDON_LOADED", "AzerothCapital")
-	check(type(AzerothCapitalDB.guide) == "table" and AzerothCapitalDB.guide.done ~= nil and select(2, H.Guide()) == false, "scans from before: no guide")
-	c.seen.recipes, c.professions = savedSeen, savedProfs
+	check(type(AzerothCapitalDB.guide) == "table" and AzerothCapitalDB.guide.done ~= nil and not Wc.Active(), "scans from before: past the welcome")
+	-- And the guide of before forgets what it kept.
+	db = AzerothCapitalDB
+	db.guide = { hover = mock.now, done = mock.now }
+	mock.fire("ADDON_LOADED", "AzerothCapital")
+	check(AzerothCapitalDB.guide.hover == nil and AzerothCapitalDB.guide.done == mock.now, "the old guide's hover is dropped, its end kept")
+	c.recipes, c.professions = savedRecipes, savedProfs
 	db = AzerothCapitalDB
 	db.schematics = saved[1] or db.schematics
+	ns.Touch()
 	T.frame:Hide()
 end
 

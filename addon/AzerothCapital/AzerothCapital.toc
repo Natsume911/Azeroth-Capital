@@ -71,6 +71,7 @@ Home.lua
 Terminal.lua
 VendorUI.lua
 Results.lua
+Welcome.lua
 Minimap.lua
 Options.lua
 Selftest.lua

@@ -6,8 +6,9 @@
 --          does it; under it today's figures, the news feed (News.lua) and
 --          the opportunities of every source in one list, ranked by the gold
 --          an hour of the player's time brings (Home.lua). The first time,
---          before any price, only a guide of three steps. Every row says why
---          on hover and leads to where it is done on a click;
+--          before any price, only the welcome's four steps (Welcome.lua).
+--          Every row says why on hover and leads to where it is done on a
+--          click;
 --   Market: any item (search by name or ID): prices, sales a day, a week of
 --          prices as a chart, and what your plan says about it; the market's
 --          move today and its most traded items;
@@ -935,7 +936,9 @@ T.W = { text = text, surface = surface, hairline = hairline, iconOf = iconOf, mo
 -- button: a secure one when the step opens a profession, the terminal
 -- being closed in combat), then on the left today's figures and the news
 -- feed, on the right the opportunities. The first time, before any price,
--- only the guide's three steps. A block with nothing to show is hidden.
+-- only the welcome's four steps (Welcome.lua), with the button of the
+-- first one that has one where the Next line's is. A block with nothing to
+-- show is hidden.
 
 -- Where its blocks sit at the terminal's first size; T.LayoutToday moves
 -- and widens them with the window (`leftW`, `right`, `rightW`, `opps`,
@@ -1049,9 +1052,12 @@ local function buildToday(p)
 	p.guideButton:SetSize(220, 26)
 	p.guideButton:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -12)
 	p.guideButton:SetScript("OnClick", function(self)
-		-- The key's own action where the game's window is open; else the
-		-- card's button, the same step.
-		if self.key then
+		-- A step of the welcome: its own action. The key's own action where
+		-- the game's window is open; else the card's button, the same step.
+		if self.step then
+			if ns.Welcome then ns.Safe(ns.Welcome.Press, self.step) end
+			T.Refresh()
+		elseif self.key then
 			if AzerothCapital_Next then AzerothCapital_Next() end
 			T.Refresh()
 		elseif ns.Session and ns.Session.Press then
@@ -1087,10 +1093,10 @@ local function buildToday(p)
 	for r = 1, HOME.oppsMax do
 		p.opps.rows[r] = oppRow(p, HOME.right, HOME.top - 20 - (r - 1) * HOME.oppH, HOME.rightW)
 	end
-	-- The first time: three steps, each ticked when done.
+	-- The first time: the welcome's four steps, each ticked when done.
 	p.steps = {}
-	for i = 1, 3 do
-		local y = -40 - (i - 1) * 64
+	for i = 1, 4 do
+		local y = -40 - (i - 1) * 58
 		local st = {}
 		st.tick = p:CreateTexture(nil, "ARTWORK")
 		st.tick:SetSize(24, 24)
@@ -1098,6 +1104,7 @@ local function buildToday(p)
 		st.text = text(p, "GameFontNormalLarge", 560)
 		st.text:SetPoint("TOPLEFT", p, "TOPLEFT", 100, y)
 		st.note = text(p, "GameFontHighlightSmall", 560)
+		if st.note.SetWordWrap then st.note:SetWordWrap(true) end
 		st.note:SetPoint("TOPLEFT", p, "TOPLEFT", 100, y - 24)
 		p.steps[i] = st
 	end
@@ -1105,21 +1112,44 @@ local function buildToday(p)
 	p.stepsTitle:SetPoint("TOPLEFT", p, "TOPLEFT", 60, -12)
 end
 
--- The guide's three steps on the tab, or hidden (`steps` nil).
+-- The welcome's four steps on the tab, or hidden (`steps` nil).
 local function fillSteps(p, steps)
-	p.stepsTitle:SetText(steps and (GOLD_TEXT .. ns.T("Per cominciare, tre passi:", "To start, three steps:") .. "|r") or "")
+	p.stepsTitle:SetText(steps and (GOLD_TEXT .. ns.T("Per cominciare, quattro passi:", "To start, four steps:") .. "|r") or "")
 	if steps then p.stepsTitle:Show() else p.stepsTitle:Hide() end
 	for i, st in ipairs(p.steps) do
 		local step = steps and steps[i]
 		if step then
 			st.tick:SetTexture(step.done and "Interface\\RaidFrame\\ReadyCheck-Ready" or "Interface\\RaidFrame\\ReadyCheck-Waiting")
 			st.tick:Show()
-			st.text:SetText((step.done and GREY or "|cffffffff") .. i .. ". " .. step.text .. "|r")
-			st.note:SetText(GREY .. (step.note or "") .. "|r")
+			st.text:SetText((step.done and GREY or "|cffffffff") .. i .. ". " .. step.title .. "|r")
+			st.note:SetText(GREY .. (step.note or "") .. (step.more and (" · " .. step.more) or "") .. "|r")
 			st.text:Show() st.note:Show()
 		else
 			st.tick:Hide() st.text:Hide() st.note:Hide()
 		end
+	end
+end
+
+-- The button of the welcome's first step that has one, where the Next
+-- line's goes: a secure one when it opens a profession.
+local function fillStepButton(p, steps)
+	if InCombatLockdown and InCombatLockdown() then return end
+	local b, step = ns.Welcome.MainButton(steps)
+	p.guideButton.key, p.guideButton.step = nil, nil
+	if b and b.kind == "open" then
+		p.guideButton:Hide()
+		p.guideOpen:SetAttribute("spell", b.prof)
+		p.guideOpen:SetText(b.label)
+		p.guideOpen:Show()
+	elseif b then
+		p.guideOpen:Hide()
+		for i, s in ipairs(steps) do if s == step then p.guideButton.step = i end end
+		p.guideButton:SetText(b.label)
+		p.guideButton:Enable()
+		p.guideButton:Show()
+	else
+		p.guideOpen:Hide()
+		p.guideButton:Hide()
 	end
 end
 
@@ -1140,6 +1170,7 @@ function T.FillGuide(p)
 	p.guideLines[1]:SetText(n.detail or "")
 	local b = n.button or { kind = "none" }
 	p.guideButton.key = b.kind == "key" or nil
+	p.guideButton.step = nil
 	-- Secure buttons change only out of combat.
 	if InCombatLockdown and InCombatLockdown() then return end
 	if b.kind == "open" then
@@ -1160,10 +1191,11 @@ function T.FillGuide(p)
 end
 
 local function fillToday(p)
-	local steps, first
-	if ns.Home and ns.Home.Guide then steps, first = ns.Home.Guide() end
-	if first then
-		-- Only the guide: nothing else would have anything to say yet.
+	local Wc = ns.Welcome
+	if Wc and Wc.TodayFirst() then
+		-- Only the welcome's steps: nothing else would have anything to say
+		-- yet.
+		local steps = Wc.Steps()
 		showNext(p, false)
 		p.cycle:SetShown(false) p.cycle:Fill({})
 		p.news:SetShown(false) p.news:Fill({})
@@ -1171,6 +1203,7 @@ local function fillToday(p)
 		p.opps.title:Hide() p.opps.hair:Hide() p.opps.note:Hide()
 		for _, b in ipairs(p.opps.rows) do b:Hide() end
 		fillSteps(p, steps)
+		fillStepButton(p, steps)
 		return
 	end
 	fillSteps(p, nil)

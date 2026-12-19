@@ -65,6 +65,8 @@ local function help(all)
 	print("  /ac " .. T("servizi", "services") .. " — " .. T("il terminale sulla scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi",
 		"the terminal on its Services tab: the enchanting requests now, the week counted, your services"))
 	heading("Addon", "Addon")
+	print("  /ac start — " .. T("i quattro passi per cominciare, fino alla tua prima opportunità (anche: Maiusc+clic sul pulsante della minimappa)",
+		"the four steps to start, up to your first opportunity (also: Shift-click on the minimap button)"))
 	print("  /ac panels — " .. T("i pannelli dell'addon si aprono da soli on/off (spenti di base)", "the addon's panels open by themselves on/off (off by default)") .. OPT)
 	print("  /ac tooltip — " .. T("cosa fare nei tooltip on/off", "what to do in tooltips on/off") .. OPT)
 	print("  /ac minimap — " .. T("pulsante sulla minimappa on/off", "minimap button on/off") .. OPT)
@@ -199,6 +201,9 @@ local function handler(msg)
 		ns.Terminal.Toggle()
 	elseif cmd == "help" or cmd == "aiuto" then
 		help((rest or ""):lower() == "all" or (rest or ""):lower() == "tutti")
+	elseif cmd == "start" or cmd == "inizia" then
+		-- The welcome's four steps (Welcome.lua), whatever its state.
+		if ns.Welcome then ns.Welcome.Show(true) end
 	elseif cmd == "sync" then
 		ns.Sync()
 	elseif cmd == "minimap" then
@@ -493,6 +498,9 @@ ns.COMMAND_GROUPS = {
 			tip = { "La tua tariffa per un incantamento che sai fare, per nome, parte del nome o link (crusader 3g). Senza importo, o 0, la togli.", "Your fee for an enchant you know, by its name, part of it or its link (crusader 3g). No amount, or 0, clears it." } },
 	} },
 	{ key = "addon", label = { "Addon", "Addon" }, items = {
+		{ cmd = "start", label = { "Per cominciare", "To start" },
+			tip = { "I quattro passi per cominciare: il personaggio, le professioni, la casa d'aste e la tua prima opportunità, con il pulsante che la avvia.",
+				"The four steps to start: your character, your professions, the auction house and your first opportunity, with the button that starts it." } },
 		{ cmd = "status", label = { "Cosa è registrato", "What is recorded" },
 			tip = { "Borse, banca, posta, aste e ricette registrate, e quando; i dati dall'app.", "Bags, bank, mail, auctions and recipes recorded, and when; the app's data." } },
 		{ cmd = "version", label = { "Versione", "Version" },
@@ -555,7 +563,7 @@ local SAME = {
 	opzioni = "options", config = "options", pannelli = "panels", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
 	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errors = "selftest", prestazioni = "perf",
-	cerco = "buy", annuncio = "ad", tariffa = "fee",
+	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start",
 }
 
 -- The name of what a typed command answers, for its result's title: the

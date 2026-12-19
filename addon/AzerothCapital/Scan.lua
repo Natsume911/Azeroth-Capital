@@ -64,6 +64,7 @@ local function panelShown()
 end
 local function firstStart()
 	S.first = S.Last() == nil
+	if S.first and ns.Welcome and ns.Welcome.RefreshSoon then ns.Safe(ns.Welcome.RefreshSoon) end
 	if S.first and not panelShown() then
 		ns.Notify("scan", ns.T("Leggo i prezzi della casa d'aste (pochi secondi, tieni aperta la finestra)…", "Reading the auction house's prices (a few seconds, keep the window open)…"),
 			{ key = "scan", urgent = true })
@@ -437,8 +438,11 @@ local function work()
 	-- The memory after a scan, when it is likeliest at its peak.
 	if ns.Perf then ns.Perf.Sample() end
 	say(string.format(ns.T("Prezzi aggiornati: %d inserzioni, %d oggetti.", "Prices updated: %d listings, %d items."), S.read, count))
+	local first = S.first
 	firstEnd(count)
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
+	-- The account's very first scan: the welcome's first opportunity.
+	if first and ns.Welcome and ns.Welcome.FirstScan then ns.Safe(ns.Welcome.FirstScan) end
 	-- What is on sale decides which of the plan's sets can be completed.
 	if ns.NativeAuction and ns.NativeAuction.RefreshChips then ns.Safe(ns.NativeAuction.RefreshChips) end
 end
