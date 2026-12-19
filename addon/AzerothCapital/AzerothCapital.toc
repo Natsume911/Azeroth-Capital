@@ -53,6 +53,7 @@ NativeCraft.lua
 Disenchant.lua
 Resale.lua
 Facts.lua
+CrateFavor.lua
 World.lua
 Sessions.lua
 Services.lua

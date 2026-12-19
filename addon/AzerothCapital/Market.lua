@@ -476,7 +476,10 @@ local function build(tooltip, itemID, link, data, state, shift)
 	-- A consumable of your raid nights (Raid.lua): how many a night uses,
 	-- what crafting and buying one cost.
 	local raid = plain and ns.Raid and ns.Raid.TooltipLine(itemID) or nil
-	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid then return end
+	-- A sealed crate (CrateFavor.lua): the Merchant's Favor your last
+	-- hand-ins of it paid.
+	local crate = ns.CrateFavor and ns.CrateFavor.TooltipLine(itemID) or nil
+	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid and not crate then return end
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
 	-- A sale of the plan: the least to take, when it is not the price said.
@@ -524,6 +527,7 @@ local function build(tooltip, itemID, link, data, state, shift)
 	end
 	if paid then tooltip:AddLine("|cffaaaaaa" .. paid .. "|r") first = true end
 	if raid then tooltip:AddLine("|cffd9b866" .. raid .. "|r") first = true end
+	if crate then tooltip:AddLine("|cffd9b866" .. crate .. "|r") first = true end
 	if de and not deMerged then De.Tooltip(tooltip, de) first = true end
 	if essence then tooltip:AddLine("|cffd9b866" .. essence .. "|r", 1, 1, 1, true) first = true end
 	-- The value beside the cheapest listing: the scan's market value, or,
