@@ -824,6 +824,8 @@ function G.Remember(itemID, rows, commodity)
 	local levels, total = G.Levels(rows)
 	G.live[itemID] = { at = ns.Now(), levels = levels, total = total, commodity = commodity }
 	G.stamp = (G.stamp or 0) + 1
+	-- Who came under a post of yours, and how fast (Rivals.lua).
+	if ns.Rivals then ns.Safe(ns.Rivals.OnBook, itemID, levels) end
 end
 
 -- ---------------------------------------------------------------- window

@@ -1085,7 +1085,7 @@ local function analyse(e, rows)
 		end
 		e.undercut = competitor ~= nil and competitor < e.mine
 		-- Who sells under you, when the search names them (Rivals.lua).
-		if e.undercut and seller and ns.Rivals then ns.Rivals.Saw(seller, e.i) end
+		if e.undercut and seller and ns.Rivals then ns.Rivals.Saw(seller, e.i, competitor) end
 		-- Cancelling loses the deposit: worth it only when the repost stays
 		-- above the floor and the cheaper units are not about to sell anyway.
 		e.hold, e.ahead = nil, 0

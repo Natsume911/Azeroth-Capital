@@ -11,7 +11,18 @@
 -- (`characters`, with their realm). Their listings are left out of the
 -- undercut, the guard's price and this record.
 --
---   rivals = { [name] = { n = times, last = <unix>, items = { [itemID] = times } } }
+--   rivals = { [name] = { n = times, last = <unix>, items = { [itemID] = times },
+--                         fast = seconds, q = times } }
+--
+-- Your posts this session are followed for six hours: a seller seen
+-- under one in any search (the game's, the addon's, another addon's: its
+-- cheapest other seller) is counted as above. How fast: for a post that
+-- was the cheapest when you made it (no other seller under its price in a
+-- search of the last two minutes), the first time a seller is seen under
+-- it, the time from your post to that moment is how fast they came, at
+-- most: `fast` keeps the quickest, `q` counts those within ten minutes.
+-- The addon sees an auction only when a search shows it, so the time is
+-- an upper bound («entro»), never a guess below it.
 --
 -- Kept 30 days (older ones go at login), 200 names at most (the oldest
 -- go). /ac rivals lists them; /ac rivals <name> opens the chat box with a
@@ -20,10 +31,13 @@
 -- clears it.
 
 local _, ns = ...
-local R = { seen = {} }
+local R = { seen = {}, posts = {} }
 ns.Rivals = R
 
 R.DAYS, R.MAX, R.EVERY, R.TOP = 30, 200, 3600, 10
+-- A post is followed for WATCH seconds; FRESH: how old the search that
+-- says it was the cheapest may be; QUICK: within it, a seller came fast.
+R.WATCH, R.FRESH, R.QUICK = 6 * 3600, 120, 600
 
 local function T(it, en) return ns.T(it, en) end
 
@@ -187,14 +201,17 @@ end
 -- `name` sells `itemID` under one of your auctions: counted once per item
 -- and hour (the Auctions tab is painted again and again). Returns true
 -- when counted.
-function R.Saw(name, itemID)
+-- `price`, when known: theirs, which says whether they came under a post
+-- of yours followed for how fast (R.Posted).
+function R.Saw(name, itemID, price)
 	name, itemID = R.Clean(name), tonumber(itemID)
-	if not (name and itemID and R.On()) then return false end
+	if not (name and itemID and R.On()) or R.Mine(name) then return false end
 	local now = ns.Now()
+	local d = R.Delay(name, itemID, price, now)
 	local key = name .. "\n" .. itemID
 	local at = R.seen[key]
-	if (at and now - at < R.EVERY) or R.Mine(name) then return false end
-	R.seen[key] = now
+	local count = not (at and now - at < R.EVERY)
+	if not (count or d) then return false end
 	local db = ns.db
 	if type(db.rivals) ~= "table" then db.rivals = {} end
 	local r = db.rivals[name]
@@ -203,11 +220,74 @@ function R.Saw(name, itemID)
 		db.rivals[name] = r
 	end
 	if type(r.items) ~= "table" then r.items = {} end
-	r.n = (tonumber(r.n) or 0) + 1
+	if count then
+		R.seen[key] = now
+		r.n = (tonumber(r.n) or 0) + 1
+		r.items[itemID] = (tonumber(r.items[itemID]) or 0) + 1
+	end
 	r.last = now
-	r.items[itemID] = (tonumber(r.items[itemID]) or 0) + 1
+	if d then
+		if not tonumber(r.fast) or d < tonumber(r.fast) then r.fast = d end
+		if d <= R.QUICK then r.q = (tonumber(r.q) or 0) + 1 end
+	end
 	R.Trim()
-	return true
+	return count
+end
+
+-- ------------------------------------------------------- how fast
+
+-- A post of yours (any: the game's window, the addon's, another addon's):
+-- followed when it was the cheapest at that moment, as the item's search
+-- of the last two minutes says (Guard.lua keeps every search's levels,
+-- without your own and your characters' units). Another post of the item
+-- at the same price or above keeps the first one's time (the series
+-- started then); one below starts again (a repost under who came). Returns
+-- true when followed.
+function R.Posted(itemID, unit, now)
+	itemID, unit = tonumber(itemID), tonumber(unit)
+	if not (itemID and unit and unit > 0 and R.On()) then return false end
+	now = now or ns.Now()
+	local live = ns.Guard and ns.Guard.live and ns.Guard.live[itemID]
+	local fresh = type(live) == "table" and now - (tonumber(live.at) or 0) <= R.FRESH
+	local l = fresh and type(live.levels) == "table" and live.levels[1] or nil
+	local timed = fresh and not (l and tonumber(l[1]) and l[1] < unit)
+	local p = R.posts[itemID]
+	if timed and p and p.timed and now - p.at <= R.WATCH and unit >= p.unit then return true end
+	-- Not the cheapest, or no recent search: who is seen under it is
+	-- counted, never timed.
+	R.posts[itemID] = { at = now, unit = unit, came = {}, timed = timed or nil }
+	return timed and true or false
+end
+
+-- How long after your followed post of `itemID` a seller asking `price`,
+-- under it, was first seen (seconds); nil when there is no such post, the
+-- price is not under it, or that seller was measured on it already.
+function R.Delay(name, itemID, price, now)
+	local p = R.posts[itemID]
+	price = tonumber(price)
+	if not (p and p.timed and price and price < p.unit and not p.came[name]) then return nil end
+	now = now or ns.Now()
+	if now - p.at > R.WATCH then
+		R.posts[itemID] = nil
+		return nil
+	end
+	p.came[name] = true
+	return math.max(0, now - p.at)
+end
+
+-- A search's levels for `itemID` (Guard.lua, every search the client
+-- receives): the cheapest other seller under a followed post of yours is
+-- seen under it. Returns R.Saw's answer, false when nothing to see.
+function R.OnBook(itemID, levels)
+	itemID = tonumber(itemID)
+	local p = itemID and R.posts[itemID]
+	if p and ns.Now() - p.at > R.WATCH then
+		R.posts[itemID] = nil
+		return false
+	end
+	local l = p and type(levels) == "table" and levels[1]
+	if not (l and l[3] and tonumber(l[1]) and l[1] < p.unit) then return false end
+	return R.Saw(l[3], itemID, l[1])
 end
 
 -- The sellers of the last 30 days, the most times first (then the latest).
@@ -217,7 +297,8 @@ function R.Top(limit)
 	local out = {}
 	for name, r in pairs(list) do
 		if type(r) == "table" and (tonumber(r.last) or 0) >= oldest then
-			out[#out + 1] = { name = name, n = tonumber(r.n) or 0, last = tonumber(r.last) or 0, items = type(r.items) == "table" and r.items or {} }
+			out[#out + 1] = { name = name, n = tonumber(r.n) or 0, last = tonumber(r.last) or 0, items = type(r.items) == "table" and r.items or {},
+				fast = tonumber(r.fast), q = tonumber(r.q) or 0 }
 		end
 	end
 	table.sort(out, function(a, b)
@@ -265,6 +346,22 @@ local function itemsText(items)
 	return text
 end
 
+-- How fast a seller came under your posts: «sotto la tua asta entro 40 s»,
+-- with «(4 volte entro 10 min)» when more than once; nil when never
+-- measured, or only later than an hour (it says nothing of speed then).
+local function span(sec)
+	if sec < 60 then return string.format(T("%d s", "%d s"), sec) end
+	return string.format(T("%d min", "%d min"), math.floor(sec / 60))
+end
+function R.SpeedText(r)
+	local fast = tonumber(r and r.fast)
+	if not fast or fast > 3600 then return nil end
+	local text = string.format(T("sotto la tua asta entro %s", "under your post within %s"), span(math.floor(fast)))
+	local q = tonumber(r.q) or 0
+	if q > 1 then text = text .. string.format(T(" (%d volte entro 10 min)", " (%d times within 10 min)"), q) end
+	return text
+end
+
 -- The lines /ac rivals prints: a title, one line a seller, how to whisper.
 function R.Lines()
 	if not R.On() then
@@ -276,9 +373,18 @@ function R.Lines()
 			"Nobody sold under your auctions in the last 30 days (the Auctions tab's red label says so, at the auction house).") }
 	end
 	local lines = { T("chi ha venduto sotto le tue aste negli ultimi 30 giorni:", "who sold under your auctions in the last 30 days:") }
+	local quick = false
 	for _, r in ipairs(top) do
 		local times = r.n == 1 and T("1 volta", "1 time") or string.format(T("%d volte", "%d times"), r.n)
-		lines[#lines + 1] = string.format(T("  %s — %s su %s · l'ultima %s", "  %s — %s on %s · last %s"), ns.Plain(r.name), times, itemsText(r.items), ago(r.last))
+		local line = string.format(T("  %s — %s su %s · l'ultima %s", "  %s — %s on %s · last %s"), ns.Plain(r.name), times, itemsText(r.items), ago(r.last))
+		local speed = R.SpeedText(r)
+		if speed then line = line .. " · " .. speed end
+		lines[#lines + 1] = line
+		if r.q >= 3 and r.fast and r.fast <= 60 then quick = true end
+	end
+	if quick then
+		lines[#lines + 1] = "  " .. T("Chi torna sotto entro un minuto, volta dopo volta e a ogni ora, può usare un programma: si segnala a Blizzard dal sito di assistenza.",
+			"Someone who comes back under you within a minute, time after time and at any hour, may be using a program: report it to Blizzard from the support site.")
 	end
 	lines[#lines + 1] = "  " .. T("/ac rivals <nome>: un sussurro a quel giocatore nella chat, lo scrivi e lo mandi tu.", "/ac rivals <name>: a whisper to that player in the chat box, for you to write and send.")
 	return lines
@@ -322,9 +428,26 @@ function R.Command(arg)
 		ns.Print(string.format(T("Questo client non apre la chat da un addon: scrivi /w %s", "This client does not open the chat box for an addon: type /w %s"), name))
 		return false
 	end
-	local lines = R.Lines()
-	ns.Print(lines[1])
-	for i = 2, #lines do print(lines[i]) end
+	-- An item name the client has not loaded yet is asked for (Items.Name
+	-- asks), and the list waits a second for it instead of saying «#11135».
+	local missing = false
+	if R.On() then
+		for _, r in ipairs(R.Top(R.TOP)) do
+			for id in pairs(r.items) do
+				if tonumber(id) and not (ns.Items and ns.Items.Name(tonumber(id))) then missing = true end
+			end
+		end
+	end
+	local function show()
+		local lines = R.Lines()
+		ns.Print(lines[1])
+		for i = 2, #lines do print(lines[i]) end
+	end
+	if missing and C_Timer and C_Timer.After then
+		C_Timer.After(1, function() ns.Safe(show) end)
+	else
+		show()
+	end
 	return true
 end
 
@@ -339,3 +462,21 @@ ns.On("PLAYER_LOGIN", function()
 		end
 	end
 end)
+
+-- Every post, whoever makes it (the game's window, the addon's queue,
+-- another addon): followed for how fast others come under it.
+if hooksecurefunc and C_AuctionHouse then
+	local function posted(location, unit)
+		local itemID = location and C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+		if itemID then R.Posted(itemID, unit) end
+	end
+	if type(C_AuctionHouse.PostCommodity) == "function" then
+		hooksecurefunc(C_AuctionHouse, "PostCommodity", function(location, _, _, unit) ns.Safe(posted, location, unit) end)
+	end
+	if type(C_AuctionHouse.PostItem) == "function" then
+		hooksecurefunc(C_AuctionHouse, "PostItem", function(location, _, qty, bid, buyout)
+			local total = tonumber(buyout or bid)
+			if total then ns.Safe(posted, location, ns.OwnUnitPrice(total, tonumber(qty) or 1)) end
+		end)
+	end
+end

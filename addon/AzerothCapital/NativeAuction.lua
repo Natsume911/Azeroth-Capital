@@ -693,7 +693,7 @@ function A.Undercut(info)
 	if not (cheapest and cheapest < mine) then return nil end
 	if seller then
 		A.under[id] = { name = seller, at = ns.Now() }
-		if ns.Rivals then ns.Rivals.Saw(seller, id) end
+		if ns.Rivals then ns.Rivals.Saw(seller, id, cheapest) end
 	end
 	return cheapest, seller
 end

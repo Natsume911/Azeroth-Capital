@@ -3,7 +3,15 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## 0.14.2
+## Unreleased
+
+### Added
+- **How fast they undercut you.** `/ac rivals` now says how soon after your post each seller came under it: *Speedy — 3 times on Greater Magic Wand · under your post within 40 s (4 times within 10 min)*. It is measured on posts that were the cheapest when you made them, from the searches the auction house answers (yours, the addon's, another addon's), so the time is an upper bound. Someone back under you within a minute, time after time, gets a line saying it may be a program and where to report it.
+
+### Fixed
+- **Who undercuts you is remembered while you use another addon's cancel scan.** Any search of an item you posted in the last six hours now counts the seller under you, not only the game's Auctions tab and the addon's panel.
+- `/ac rivals` no longer shows an item as its number (*#11135*) when the game had not loaded its name yet: it asks for it and waits a second.
+
 
 ### Added
 - **Invite from an enchanting request.** Beside *Reply*, an **Invite** button invites the player who asked to your group with one click: only on a request you can answer (an enchant you know, or someone looking for an enchanter), never by itself. When they join, a greeting for the group is written in the chat box for you to send with Enter: the enchant, its price, where you are and how the trade goes (*Hi, welcome! Enchant Boots - Greater Agility. … I'm at Trade District, Stormwind City. When you're close, open a trade and put the item in the bottom slot.*). It opens by itself only while you stand still out of combat; otherwise the button, now *Greet*, writes it.

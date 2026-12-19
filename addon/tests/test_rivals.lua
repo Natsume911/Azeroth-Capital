@@ -211,6 +211,113 @@ do
 		"the options page holds its rows and the buttons under them, within the game's options canvas: " .. tostring(options.height) .. " for " .. tostring(-options.lowest))
 end
 
+-- --------------------------------------------------------- how fast
+-- A post that was the cheapest when made is followed: the first time a
+-- seller is seen under it, the time since the post says how fast they
+-- came (at most); the quickest kept, those within ten minutes counted. A
+-- post under someone, or with no recent search, is not followed.
+do
+	local function search(rows)
+		mock.commodityResults[2447] = rows
+		mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	end
+	local function post(unit)
+		local b = mock.widget()
+		b:Enable()
+		b:SetScript("OnClick", function() C_AuctionHouse.PostCommodity({ bag = 0, slot = 1 }, 3, 20, unit) end)
+		b:Click()
+	end
+	local function seller(name, unit, qty) return { unitPrice = unit, quantity = qty or 5, numOwnerItems = 0, owners = { name }, totalNumberOfOwners = 1 } end
+	local start = mock.now
+	R.posts, R.seen = {}, {}
+	if db.rivals then db.rivals.Speedy, db.rivals.Slowpoke = nil, nil end
+	-- The cheapest when posted: followed.
+	search({ seller("Varek", 26, 10) })
+	post(25)
+	local p = R.posts[2447]
+	check(p and p.at == mock.now and p.unit == 25 and p.timed, "a post at 25c with nobody under it, as a search a moment ago says: timed")
+	-- 40 s later a search (any: here the game's) shows Speedy under it.
+	mock.now = mock.now + 40
+	search({ seller("Speedy", 24), seller("Varek", 26, 10) })
+	local r = db.rivals.Speedy
+	check(r and r.n == 1 and r.fast == 40 and r.q == 1 and r.items[2447] == 1, "seen under it 40 s later: counted, and how fast: " .. tostring(r and r.fast))
+	-- Seen again: nothing more.
+	mock.now = mock.now + 30
+	search({ seller("Speedy", 24), seller("Varek", 26, 10) })
+	check(r.n == 1 and r.fast == 40 and r.q == 1, "the same seller under the same post: measured once")
+	-- More posts at the same price: the series keeps its start (Speedy is
+	-- under it now, so a search of nobody under it first).
+	search({ seller("Varek", 26, 10) })
+	post(25)
+	check(R.posts[2447] and R.posts[2447].at == start, "a second post at the same price keeps the first one's time")
+	-- A repost under Speedy: followed again; Speedy back under it in 25 s.
+	search({ seller("Speedy", 24), seller("Varek", 26, 10) })
+	post(23)
+	check(R.posts[2447].at == mock.now and R.posts[2447].unit == 23, "a repost under who came: followed from now")
+	mock.now = mock.now + 25
+	search({ seller("Speedy", 22), seller("Varek", 26, 10) })
+	check(r.fast == 25 and r.q == 2 and r.n == 1, "back under it in 25 s: the quickest kept, twice within ten minutes, counted once in the hour")
+	-- Slowpoke, two hours later: its time says nothing of speed.
+	search({ seller("Speedy", 22), seller("Varek", 26, 10) })
+	post(21)
+	mock.now = mock.now + 7200
+	search({ seller("Slowpoke", 20), seller("Speedy", 22) })
+	local slow = db.rivals.Slowpoke
+	check(slow and slow.fast == 7200 and (slow.q or 0) == 0 and R.SpeedText(slow) == nil, "two hours later: kept, never said as speed")
+	-- Not the cheapest when posted: not followed, nobody measured.
+	search({ seller("Undercutter", 18) })
+	post(19)
+	check(R.posts[2447] and not R.posts[2447].timed, "a post over someone: followed, not timed")
+	mock.now = mock.now + 10
+	search({ seller("Late", 17), seller("Undercutter", 18) })
+	check(db.rivals.Late and db.rivals.Late.n == 1 and db.rivals.Late.fast == nil, "who comes under it: counted, no speed")
+	-- No search of the last two minutes: not timed.
+	search({ seller("Varek", 26, 10) })
+	mock.now = mock.now + 121
+	post(25)
+	check(R.posts[2447] and not R.posts[2447].timed, "no search of the last two minutes: not timed")
+	-- Past six hours a post is no longer followed.
+	search({ seller("Varek", 26, 10) })
+	post(25)
+	mock.now = mock.now + R.WATCH + 1
+	search({ seller("Ghost", 20), seller("Varek", 26, 10) })
+	check(db.rivals.Ghost == nil and R.posts[2447] == nil, "after six hours a post is no longer followed")
+	-- The list says it.
+	mock.printed = {}
+	ns.Command("rivals")
+	local out = joined(printed())
+	check(has(out, "Speedy — 1 volta su Peacebloom · l'ultima ") and has(out, "· sotto la tua asta entro 25 s (2 volte entro 10 min)"), "/ac rivals says how fast: " .. out)
+	check(not has(out, "programma"), "no word of a program for twice")
+	r.q = 3
+	mock.printed = {}
+	ns.Command("rivals")
+	out = joined(printed())
+	check(has(out, "può usare un programma") and has(out, "sito di assistenza"), "back under you within a minute three times: the line on programs")
+	check(R.SpeedText({ fast = 125, q = 1 }) == "sotto la tua asta entro 2 min" and R.SpeedText({ fast = 4000 }) == nil, "minutes; past an hour nothing")
+	ns.SetLanguage("en")
+	check(R.SpeedText(r) == "under your post within 25 s (3 times within 10 min)", "in English: " .. tostring(R.SpeedText(r)))
+	ns.SetLanguage(nil)
+	-- PostItem: the unit price as the owned auctions say it.
+	search({ seller("Varek", 26, 10) })
+	local b = mock.widget()
+	b:Enable()
+	b:SetScript("OnClick", function() C_AuctionHouse.PostItem({ bag = 0, slot = 1 }, 3, 1, nil, 24) end)
+	b:Click()
+	check(R.posts[2447] and R.posts[2447].unit == 24, "an item posted: followed at its price")
+	-- The option off: nothing followed.
+	ns.Options.Toggle("rivals")
+	R.posts = {}
+	search({ seller("Varek", 26, 10) })
+	post(25)
+	check(R.posts[2447] == nil, "the record off: no post followed")
+	ns.Options.Toggle("rivals")
+	-- Clean up for what follows.
+	for _, k in ipairs({ "Speedy", "Slowpoke", "Undercutter", "Late", "Ghost" }) do if db.rivals then db.rivals[k] = nil end end
+	R.posts = {}
+	mock.commodityResults[2447] = VAREK
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+end
+
 -- ---------------------------------------- /ac rivals and the whisper box
 do
 	mock.printed = {}
