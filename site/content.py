@@ -82,8 +82,8 @@ T = {
             ("Apri la casa d'aste", "L'addon legge tutti i prezzi in pochi secondi. Poi passa sopra un oggetto, apri la professione e segui il piano."),
         ],
         "dl_items": [
-            ("mac", "macOS", "App per Mac", "Apple silicon o Intel, macOS 14 o successivo", "Il pulsante principale è per i Mac con Apple silicon (M1 e successivi), l'altro per i Mac con Intel. Apri il .dmg e trascina l'app in Applicazioni. Al primo avvio macOS chiede conferma: Impostazioni di Sistema → Privacy e sicurezza → Apri comunque (l'app non è ancora autenticata da Apple). L'addon lo installa l'app."),
-            ("win", "Windows", "App per Windows", "Windows 10 o 11", "Avvia il programma d'installazione (Windows può chiedere conferma: Ulteriori informazioni → Esegui comunque, il programma non è ancora firmato). Le stesse pagine dell'app per Mac; installa e aggiorna l'addon, resta nell'area di notifica e si aggiorna da sola."),
+            ("mac", "macOS", "App per Mac", "Apple silicon o Intel, macOS 14 o successivo", "Apri il .dmg e trascina l'app in Applicazioni. L'addon lo installa l'app."),
+            ("win", "Windows", "App per Windows", "Windows 10 o 11", "Avvia il programma d'installazione. Le stesse pagine dell'app per Mac; installa e aggiorna l'addon, resta nell'area di notifica e si aggiorna da sola."),
             ("addon", "Addon", "Solo l'addon", "Per chi non vuole installare altro", "È anche su CurseForge. A mano: copia le cartelle AzerothCapital e AzerothCapital_World in World of Warcraft/_forever_/Interface/AddOns. Funziona da solo: prezzi dalla scansione in gioco."),
         ],
         "addon_intro": "Azeroth Capital è un addon gratuito per World of Warcraft: Forever (client 1.60, interfaccia 16001) che lavora dentro le finestre che conosci già: il tooltip, la finestra di professione, la casa d'aste, il mercante e le borse. Nessuna interfaccia nuova da imparare: aggiunge cosa fare, e perché, dove guardi già, e ogni acquisto, vendita, annullamento e creazione resta un tuo clic sul pulsante del gioco. Funziona da solo; l'app gratuita per macOS e Windows aggiunge un piano fatto per il tuo personaggio e i dati sulle vendite.",
@@ -106,6 +106,19 @@ T = {
         "dl_button": "Scarica",
         "dl_mac_intel": "Mac con Intel",
         "dl_mac_arm": "Scarica per Apple silicon",
+        "dl_mac_intel_main": "Scarica per Mac con Intel",
+        "dl_mac_arm_alt": "Mac con Apple silicon",
+        "dl_which_mac": "Quale Mac ho? Menu Apple → Informazioni su questo Mac: «Chip Apple M1» (o successivo) è Apple silicon, «Processore … Intel» è un Mac con Intel.",
+        # Said only while the latest release's file is not signed: the
+        # release workflow labels the files it signed (docs/SIGNING.md).
+        "dl_unsigned": {
+            "mac": "Al primo avvio macOS chiede conferma: Impostazioni di Sistema → Privacy e sicurezza → Apri comunque (questa versione non è ancora autenticata da Apple).",
+            "win": "Windows può chiedere conferma: Ulteriori informazioni → Esegui comunque (questa versione non è ancora firmata).",
+        },
+        "dl_signed": {
+            "mac": "Firmata e autenticata da Apple: si apre come ogni altra app.",
+            "win": "Firmato digitalmente: Windows mostra chi lo pubblica.",
+        },
         "dl_all": "Tutte le versioni, le impronte dei file e il codice sono su GitHub",
         "cf_button": "Su CurseForge",
         "trust_title": "I tuoi dati restano tuoi",
@@ -269,8 +282,8 @@ T = {
             ("Open the auction house", "The addon reads every price in a few seconds. Then hover an item, open your profession and follow the plan."),
         ],
         "dl_items": [
-            ("mac", "macOS", "Mac app", "Apple silicon or Intel, macOS 14 or later", "The main button is for Macs with Apple silicon (M1 and later), the other for Intel Macs. Open the .dmg and drag the app into Applications. On first launch macOS asks to confirm: System Settings → Privacy & Security → Open Anyway (the app is not notarized by Apple yet). The app installs the addon for you."),
-            ("win", "Windows", "Windows app", "Windows 10 or 11", "Run the installer (Windows may ask to confirm: More info → Run anyway, it is not signed yet). The same pages as the Mac app; it installs and updates the addon, stays in the notification area and updates itself."),
+            ("mac", "macOS", "Mac app", "Apple silicon or Intel, macOS 14 or later", "Open the .dmg and drag the app into Applications. The app installs the addon for you."),
+            ("win", "Windows", "Windows app", "Windows 10 or 11", "Run the installer. The same pages as the Mac app; it installs and updates the addon, stays in the notification area and updates itself."),
             ("addon", "Addon", "Addon only", "If you want nothing else installed", "It is on CurseForge too. By hand: copy the AzerothCapital and AzerothCapital_World folders into World of Warcraft/_forever_/Interface/AddOns. It works on its own: prices from the in-game scan."),
         ],
         "addon_intro": "Azeroth Capital is a free addon for World of Warcraft: Forever (client 1.60, interface 16001) that works inside the windows you already know: the tooltip, the profession window, the auction house, the merchant and your bags. No new interface to learn: it adds what to do, and why, where you already look, and every purchase, post, cancel and craft stays your click on the game's own button. It works on its own; the free desktop app for macOS and Windows adds a plan made for your character and sales data.",
@@ -293,6 +306,19 @@ T = {
         "dl_button": "Download",
         "dl_mac_intel": "Intel Mac",
         "dl_mac_arm": "Download for Apple silicon",
+        "dl_mac_intel_main": "Download for Intel Mac",
+        "dl_mac_arm_alt": "Apple silicon Mac",
+        "dl_which_mac": "Which Mac do I have? Apple menu → About This Mac: “Chip Apple M1” (or later) is Apple silicon, “Processor … Intel” is an Intel Mac.",
+        # Said only while the latest release's file is not signed: the
+        # release workflow labels the files it signed (docs/SIGNING.md).
+        "dl_unsigned": {
+            "mac": "On first launch macOS asks to confirm: System Settings → Privacy & Security → Open Anyway (this version is not notarized by Apple yet).",
+            "win": "Windows may ask to confirm: More info → Run anyway (this version is not signed yet).",
+        },
+        "dl_signed": {
+            "mac": "Signed and notarized by Apple: it opens like any other app.",
+            "win": "Digitally signed: Windows shows who publishes it.",
+        },
         "dl_all": "All versions, file checksums and the source are on GitHub",
         "cf_button": "On CurseForge",
         "trust_title": "Your data stays yours",

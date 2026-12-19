@@ -80,7 +80,12 @@ def release():
     build, so every button points at a file that exists. Without it (a local
     build) the two fixed names are linked through /releases/latest/download
     and the macOS button, whose file name carries the version, goes to the
-    releases page."""
+    releases page.
+
+    "mac_signed" and "win_signed" say whether the release's own files are
+    signed: the Release workflow labels each file it signed and notarized
+    (docs/SIGNING.md), and the download page tells how to get past macOS's
+    or Windows' warning only for a file that is not."""
     out = {
         "tag": "",
         "published": "",
@@ -88,6 +93,8 @@ def release():
         "mac_intel": (DOWNLOAD, 0),
         "win": (DOWNLOAD + "/download/AzerothCapital-Windows-Setup.exe", 0),
         "addon": (DOWNLOAD + "/download/AzerothCapital-addon.zip", 0),
+        "mac_signed": False,
+        "win_signed": False,
     }
     try:
         with open(os.path.join(HERE, "release.json"), encoding="utf-8") as f:
@@ -96,7 +103,7 @@ def release():
         return out
     if not isinstance(data, dict):
         return out
-    found = {}
+    found, signed = {}, {}
     for a in data.get("assets") or []:
         name, url = str(a.get("name", "")), str(a.get("url", ""))
         if not url.startswith(REPO + "/releases/download/"):
@@ -107,12 +114,15 @@ def release():
         }.get(name)
         if kind:
             found[kind] = (url, round(float(a.get("size") or 0) / 1_048_576))
+            signed[kind] = signed_label(str(a.get("label") or ""), kind)
     # A release still being built has some files and not others: until it
     # has them all, every button goes to the releases page, where what
     # exists is listed.
     if all(k in found for k in ("mac", "win", "addon")):
         out["mac_intel"] = None
         out.update(found)
+        out["mac_signed"] = all(signed.get(k, True) for k in ("mac", "mac_intel") if k in found)
+        out["win_signed"] = signed.get("win", False)
         out["tag"] = str(data.get("tag") or "")
         published = str(data.get("published") or "")[:10]
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", published):
@@ -120,6 +130,16 @@ def release():
     elif found:
         out.update({k: (DOWNLOAD, 0) for k in ("mac", "mac_intel", "win", "addon")})
     return out
+
+
+def signed_label(label, kind):
+    """Whether a release file's label says it was signed: the Release
+    workflow uploads a Mac disk image Apple notarized as "<name> (signed
+    and notarized)" and a signed Windows installer as "<name> (signed)"
+    (a disk image only signed would still be stopped by macOS)."""
+    if kind in ("mac", "mac_intel"):
+        return label.endswith("(signed and notarized)")
+    return label.endswith("(signed)")
 
 
 def version():
@@ -735,8 +755,20 @@ def render(p):
 
 # ------------------------------------------------------------ pages
 
+def signing_note(t, rel, kind):
+    """What to expect when the file opens: macOS's or Windows' warning and
+    how to get past it while the latest release's file is not signed, or
+    that it is signed."""
+    if kind not in ("mac", "win"):
+        return ""
+    return t["dl_signed" if rel[kind + "_signed"] else "dl_unsigned"][kind]
+
+
 def download_cards(p, compact=False):
-    """One card per system, each with a direct link to the latest file."""
+    """One card per system, each with a direct link to the latest file. The
+    Mac card offers Apple silicon first and Intel beside it, with how to
+    tell them apart; the page's script picks the system, and the Mac's
+    processor where the browser says it (OS_SCRIPT)."""
     t = T[p.lang]
     rel = release()
     cards = ""
@@ -745,17 +777,23 @@ def download_cards(p, compact=False):
         file = link.rsplit("/", 1)[-1] if "/download/" in link else ""
         meta = " · ".join(x for x in (file, f"{size} MB" if size else "") if x)
         extra = f'<a class="btn" href="{CURSEFORGE}">CurseForge</a>' if kind == "addon" else ""
-        # The Mac: Apple silicon (the main button) and Intel beside it.
+        which = ""
+        # The Mac: Apple silicon (the main button) and Intel beside it; the
+        # script swaps them on an Intel Mac whose browser says so.
         intel = rel.get("mac_intel") if kind == "mac" else None
         if intel:
-            extra = f'<a class="btn" href="{esc(intel[0])}">{esc(t["dl_mac_intel"])}</a>'
+            extra = (f'<a class="btn" href="{esc(intel[0])}" data-mac="intel" data-main="{esc(t["dl_mac_intel_main"])}" data-alt="{esc(t["dl_mac_intel"])}">{esc(t["dl_mac_intel"])}</a>')
             ifile = intel[0].rsplit("/", 1)[-1] if "/download/" in intel[0] else ""
             if ifile:
                 meta = " · ".join(x for x in (meta, ifile, f"{intel[1]} MB" if intel[1] else "") if x)
+            which = f'<p class="which">{esc(t["dl_which_mac"])}</p>'
+        main = (f'<a class="btn primary" href="{esc(link)}" data-mac="arm" data-main="{esc(t["dl_mac_arm"])}" data-alt="{esc(t["dl_mac_arm_alt"])}">{esc(t["dl_mac_arm"])}</a>'
+                if intel else f'<a class="btn primary" href="{esc(link)}">{esc(t["dl_button"])}</a>')
+        note = signing_note(t, rel, kind)
         cards += (f'<article class="dl" id="dl-{kind}" data-reveal style="--d:{i}"><p class="badge">{esc(t["dl_for_you"])}</p><p class="kicker">{esc(system)}</p><h2>{esc(name)}</h2>'
-                  f'<p class="needs">{esc(needs)}</p><div class="btns"><a class="btn primary" href="{esc(link)}">{esc(t["dl_mac_arm"] if intel else t["dl_button"])}</a>{extra}</div>'
+                  f'<p class="needs">{esc(needs)}</p><div class="btns">{main}{extra}</div>{which}'
                   + (f'<p class="file">{esc(meta)}</p>' if meta else "")
-                  + ("" if compact else f'<p class="how">{esc(how)}</p>') + "</article>")
+                  + ("" if compact else f'<p class="how">{esc(how + (" " + note if note else ""))}</p>') + "</article>")
     return f'<div class="dl-grid">{cards}</div>'
 
 
@@ -1070,7 +1108,17 @@ def enchanting_page(lang):
     return p
 
 
-OS_SCRIPT = "(function(){var u=navigator.userAgent,k=/Windows/.test(u)?'win':/Macintosh|Mac OS X/.test(u)?'mac':'';var c=k&&document.getElementById('dl-'+k);if(c){c.classList.add('recommended');}})();"
+# The system's card is marked. On a Mac, the browsers built on Chromium say
+# the processor (Safari and Firefox do not: there the two buttons stay, with
+# how to tell): an Intel Mac gets the Intel disk image as the main button,
+# and either way the hint goes.
+OS_SCRIPT = ("(function(){var u=navigator.userAgent,k=/Windows/.test(u)?'win':/Macintosh|Mac OS X/.test(u)?'mac':'';"
+             "var c=k&&document.getElementById('dl-'+k);if(c){c.classList.add('recommended');}"
+             "var d=navigator.userAgentData;if(k!=='mac'||!c||!d||!d.getHighEntropyValues)return;"
+             "d.getHighEntropyValues(['architecture']).then(function(v){var a=v.architecture==='x86'?'intel':v.architecture==='arm'?'arm':'';if(!a)return;"
+             "var b=c.querySelectorAll('[data-mac]');if(b.length<2)return;c.classList.add('known');"
+             "for(var i=0;i<b.length;i++){var m=b[i].getAttribute('data-mac')===a;b[i].classList.toggle('primary',m);b[i].textContent=b[i].getAttribute(m?'data-main':'data-alt');if(m)b[i].parentNode.insertBefore(b[i],b[i].parentNode.firstChild);}"
+             "}).catch(function(){});})();")
 
 
 def download_page(lang):
@@ -1108,7 +1156,8 @@ Get-FileHash .\\AzerothCapital-Windows-Setup.exe -Algorithm SHA256</code></pre>
     {ctas(("", DOWNLOAD, "GitHub"), ("", CURSEFORGE, t["cf_button"]))}
   </div>
 </section>"""
-    cards_md = "\n\n".join(f"### {name} ({system})\n\n{needs}. {how}\n\n- {rel[kind][0]}" + (f"\n- {t['dl_mac_intel']}: {rel['mac_intel'][0]}" if kind == "mac" and rel.get("mac_intel") else "")
+    cards_md = "\n\n".join(f"### {name} ({system})\n\n{needs}. {how}" + (f" {signing_note(t, rel, kind)}" if signing_note(t, rel, kind) else "")
+                             + f"\n\n- {rel[kind][0]}" + (f"\n- {t['dl_mac_intel']}: {rel['mac_intel'][0]}\n\n{t['dl_which_mac']}" if kind == "mac" and rel.get("mac_intel") else "")
                              for kind, system, name, needs, how in t["dl_items"])
     p.md = "\n\n".join([
         f"# {t['dl_h1']}", lead, cards_md, f"- CurseForge: {CURSEFORGE}\n- {t['dl_all']}: {DOWNLOAD}",
