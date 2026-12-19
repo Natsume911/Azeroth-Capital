@@ -862,6 +862,19 @@ CREATE TABLE game_fact (
     PRIMARY KEY (item_id, fact)
 ) WITHOUT ROWID;
 "#,
+    // 22 — the items' names in the player's language: Italian, German,
+    // French and Spanish (`lang` it, de, fr, es), from the published market
+    // data's index (docs/MARKET-DATA.md). English stays in `items.name`;
+    // an item with no row in a language is shown and searched in English.
+    r#"
+CREATE TABLE item_name (
+    item_id    INTEGER NOT NULL,
+    lang       TEXT    NOT NULL,
+    name       TEXT    NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (item_id, lang)
+) WITHOUT ROWID;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

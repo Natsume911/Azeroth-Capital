@@ -297,6 +297,7 @@ name = "capital-sources"
 version = "0.14.1"
 dependencies = [
  "capital-core",
+ "flate2",
  "serde",
  "serde_json",
  "sha2",

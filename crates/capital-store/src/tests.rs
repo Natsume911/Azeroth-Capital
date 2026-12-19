@@ -34,6 +34,22 @@ fn migrates_and_reopens() {
 }
 
 #[test]
+fn item_names_in_other_languages() {
+    let mut s = Store::open_in_memory().unwrap();
+    assert!(s.item_names("de").unwrap().is_empty());
+    let names = [(2589, "de", "Leinenstoff".to_string()), (2589, "it", "Stoffa di Lino".to_string()), (2592, "de", "Wollstoff".to_string()),
+        (2589, "en", "Linen Cloth".to_string()), (765, "fr", "  ".to_string()), (0, "es", "Nada".to_string())];
+    assert_eq!(s.put_item_names(&names, 1).unwrap(), 3, "English, empty names and item 0 left out");
+    let de = s.item_names("de").unwrap();
+    assert_eq!((de.len(), de[&2589].as_str(), de[&2592].as_str()), (2, "Leinenstoff", "Wollstoff"));
+    assert_eq!(s.item_names("it").unwrap()[&2589], "Stoffa di Lino");
+    assert!(s.item_names("en").unwrap().is_empty() && s.item_names("fr").unwrap().is_empty());
+    // A newer name replaces the one kept.
+    s.put_item_names(&[(2589, "de", "Leinenstoff (neu)".to_string())], 2).unwrap();
+    assert_eq!(s.item_names("de").unwrap()[&2589], "Leinenstoff (neu)");
+}
+
+#[test]
 fn items_merge_and_search() {
     let mut s = Store::open_in_memory().unwrap();
     let mut a = ItemInfo::named(2447, "Peacebloom");

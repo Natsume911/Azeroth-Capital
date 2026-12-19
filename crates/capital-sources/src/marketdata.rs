@@ -54,6 +54,11 @@ use crate::{FetchedMarket, MarketFetch, Result, SourceError};
 
 /// The files' format version.
 pub const VERSION: u32 = 1;
+/// Where the hourly collector publishes the index: this repository's
+/// `market-data` release (`.github/workflows/market.yml`).
+pub const PUBLISHED_INDEX: &str = "https://github.com/Natsume911/Azeroth-Capital/releases/download/market-data/index.json.gz";
+/// The published index, gzipped or read, is well under this.
+const PUBLISHED_MAX: usize = 16 * 1024 * 1024;
 /// Days of history kept.
 pub const HISTORY_DAYS: i64 = 90;
 /// Sales a day are measured over the last day…
@@ -744,6 +749,37 @@ fn item_meta(b: &Blizzard, token: &AccessToken, id: ItemId) -> Result<Option<Ite
         return parse_meta(&resp.body).map(Some);
     }
     Ok(None)
+}
+
+/// The published index ([`PUBLISHED_INDEX`]), downloaded and read: the
+/// items' names in English, Italian, German, French and Spanish, for the
+/// app's store. Every hop of GitHub's download redirect is checked against
+/// the allowlist ([`crate::check_url`]); nothing about the player is sent.
+pub fn published_index(http: &dyn HttpClient) -> Result<Index> {
+    let resp = crate::updates::get(http, PUBLISHED_INDEX, PUBLISHED_MAX, "application/octet-stream")?;
+    parse_published_index(&resp.body)
+}
+
+/// An `index.json`, gzipped (as published) or not, read up to
+/// [`PUBLISHED_MAX`] bytes.
+pub fn parse_published_index(body: &[u8]) -> Result<Index> {
+    use std::io::Read;
+    let bad = |detail: String| SourceError::Schema { service: "market data", detail };
+    let json = if body.starts_with(&[0x1f, 0x8b]) {
+        let mut out = Vec::new();
+        flate2::read::GzDecoder::new(body).take(PUBLISHED_MAX as u64 + 1).read_to_end(&mut out).map_err(|e| bad(format!("index.json.gz: {e}")))?;
+        if out.len() > PUBLISHED_MAX {
+            return Err(bad("index.json.gz: too large".into()));
+        }
+        out
+    } else {
+        body.to_vec()
+    };
+    let index: Index = serde_json::from_slice(&json).map_err(|e| bad(format!("index.json: {e}")))?;
+    if index.version != VERSION {
+        return Err(bad(format!("index.json: version {}", index.version)));
+    }
+    Ok(index)
 }
 
 /// An item document asked without a locale: its texts are objects keyed by

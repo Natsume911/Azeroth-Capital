@@ -64,7 +64,7 @@ fn schema(what: &str) -> SourceError {
 
 /// A GET that follows GitHub's download redirects, every hop checked
 /// against the allowlist.
-fn get(http: &dyn HttpClient, url: &str, max_body: usize, accept: &str) -> Result<HttpResponse> {
+pub(crate) fn get(http: &dyn HttpClient, url: &str, max_body: usize, accept: &str) -> Result<HttpResponse> {
     let mut url = url.to_string();
     for _ in 0..3 {
         check_url(&url)?;

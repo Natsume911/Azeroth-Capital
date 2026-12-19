@@ -537,3 +537,27 @@ fn items_named_before_are_asked_again_for_their_other_names_once() {
     collect(&m, &creds(), previous, &opts(), &at(t9 + META_RETRY + 60)).unwrap();
     assert!(m.requests.lock().unwrap().iter().any(|r| r.url.contains("/data/wow/item/2589")));
 }
+
+#[test]
+fn the_published_index_is_downloaded_and_read() {
+    use std::io::Write;
+    let mut index = Index { version: VERSION, updated: "2026-12-14T09:23:00Z".into(), ..Default::default() };
+    index.items.insert(2589, parse_meta(ITEM_ALL.as_bytes()).unwrap());
+    let json = serde_json::to_vec(&index).unwrap();
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&json).unwrap();
+    let gz = gz.finish().unwrap();
+    assert_eq!(parse_published_index(&gz).unwrap(), index);
+    assert_eq!(parse_published_index(&json).unwrap(), index, "plain JSON too");
+    assert!(parse_published_index(b"\x1f\x8b not gzip").is_err());
+    assert!(parse_published_index(br#"{"version":2,"updated":"","houses":[],"items":{}}"#).is_err(), "another format version");
+    // GitHub sends the download to its file host: each hop is checked.
+    let m = MockClient::new();
+    let asset = "https://release-assets.githubusercontent.com/github-production-release-asset/1/index.json.gz";
+    m.route_with_headers(PUBLISHED_INDEX, 302, "", &[("location", asset)]);
+    m.route(asset, 200, gz.clone());
+    assert_eq!(published_index(&m).unwrap().items[&2589].name_de.as_deref(), Some("Leinenstoff"));
+    let m = MockClient::new();
+    m.route_with_headers(PUBLISHED_INDEX, 302, "", &[("location", "https://evil.test/index.json.gz")]);
+    assert!(published_index(&m).is_err(), "a redirect off the allowlist");
+}

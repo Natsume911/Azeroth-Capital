@@ -19,4 +19,6 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 sha2.workspace = true
+# The published market data's index is gzip-compressed.
+flate2 = "1"
 ureq = { workspace = true, optional = true }

@@ -308,6 +308,40 @@ impl Store {
         Ok(items)
     }
 
+    // ------------------------------------------------------------ item names
+
+    /// Keeps the items' names in other languages (`lang` it, de, fr, es):
+    /// each replaces the one kept for its item and language; an empty name
+    /// is left out. Returns the names kept.
+    pub fn put_item_names(&mut self, names: &[(ItemId, &str, String)], now: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT INTO item_name(item_id, lang, name, updated_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(item_id, lang) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at",
+            )?;
+            for (id, lang, name) in names {
+                let name = name.trim();
+                if *id == 0 || name.is_empty() || lang.is_empty() || *lang == "en" {
+                    continue;
+                }
+                put.execute(params![id, lang, name, now])?;
+                n += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The items' names in `lang` (it, de, fr, es), by item: empty for
+    /// English (the catalogue's own names) or a language with none.
+    pub fn item_names(&self, lang: &str) -> Result<HashMap<ItemId, String>> {
+        let mut stmt = self.conn.prepare_cached("SELECT item_id, name FROM item_name WHERE lang = ?1")?;
+        let rows = stmt.query_map([lang], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Case-insensitive search by name, or exact id when `query` is numeric.
     pub fn search_items(&self, query: &str, limit: u32) -> Result<Vec<ItemInfo>> {
         let q = query.trim();
