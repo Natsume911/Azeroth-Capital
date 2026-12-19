@@ -1833,6 +1833,12 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let want = c.get("expect").and_then(|v| v.as_table()).unwrap();
         assert_eq!((Some(u.buy_unit), Some(u.net_unit), Some(u.profit_unit)), (int(want, "buy_unit"), int(want, "net_unit"), int(want, "profit_unit")), "{c:?}");
     }
+    // The minutes of an action and the chance of an unknown sale: the addon's.
+    let minutes = parity.get("action_minutes").and_then(|v| v.as_table()).unwrap();
+    for (k, m) in crate::today::ACTION_MINUTES {
+        assert_eq!(num(minutes, k), Some(m), "action minutes {k}");
+    }
+    assert_eq!((num(minutes, "unknown_sale"), num(minutes, "horizon")), (Some(crate::today::UNKNOWN_SALE), Some(crate::today::SALE_HORIZON_DAYS)));
     // One trip to a merchant: the units a resale line may ask for.
     let trips = cases("resale_trip");
     assert!(trips.len() >= 5);
@@ -3782,10 +3788,14 @@ fn the_next_step_is_the_line_that_earns_most_and_the_game_gets_its_words() {
     let (e, m) = demo();
     let t = e.today(&m, Some("demo-liraen"), NOW).unwrap();
     let i = t.next.unwrap();
-    let value = |l: &crate::TodayLine| l.outcome.p50.unwrap_or(l.outcome.mean);
-    assert!(t.lines.iter().all(|l| value(l) <= value(&t.lines[i])));
-    assert!(t.lines[..i].iter().all(|l| value(l) < value(&t.lines[i])), "the first of equals");
+    // Of the lines with no sign of doubt, the most gold for each minute.
+    let rate = |l: &crate::TodayLine| crate::today::move_rate(l).filter(|_| l.doubt.is_empty()).unwrap_or(f64::MIN);
+    assert!(t.lines[i].doubt.is_empty());
+    assert!(t.lines.iter().all(|l| rate(l) <= rate(&t.lines[i])));
+    assert!(t.lines[..i].iter().all(|l| rate(l) < rate(&t.lines[i])), "the first of equals");
     let l = &t.lines[i];
+    let facts = t.next_facts.as_deref().unwrap();
+    assert!(facts.contains("loses") || facts.contains("first estimate"), "{facts}");
     let en = e.settings().unwrap();
     assert_eq!(t.next_text.as_deref(), Some(crate::today::move_words(&en, l).as_str()));
     if l.kind == "sell" {

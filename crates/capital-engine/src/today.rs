@@ -128,6 +128,14 @@ pub struct TodayLine {
     pub outlet: Option<String>,
     /// The reason in a sentence, in the app's language.
     pub why: String,
+    /// Signs that the line may be wrong in the game
+    /// ([`capital_core::doubt`]: `bag`, `fell`, `spike`, `holiday`, `churn`,
+    /// `return`, `crumbs`, `never`): it stays in the plan, with them in
+    /// words (`doubt_text`), but is never the next move.
+    #[serde(default)]
+    pub doubt: Vec<String>,
+    #[serde(default)]
+    pub doubt_text: Option<String>,
 }
 
 /// An action left out of the plan, and why.
@@ -174,13 +182,19 @@ pub struct TodayPlan {
     pub gold: Copper,
     pub lines: Vec<TodayLine>,
     pub left_out: Vec<TodayLeftOut>,
-    /// The next step: the line that earns most (its median, else its
-    /// mean; the first of equals), the one every page and the game's guide
-    /// show first, and what to do, in words ("Craft 5× Elixir of …").
+    /// The next step ([`next_line`]): of the lines with no sign of doubt,
+    /// the one that brings most gold for each minute of play, counting the
+    /// chance its goods sell and how far its figure is measured; the one
+    /// every page and the game's guide show first, and what to do, in
+    /// words ("Craft 5× Elixir of …").
     #[serde(default)]
     pub next: Option<usize>,
     #[serde(default)]
     pub next_text: Option<String>,
+    /// The next move's gold, wait and risk in one line ("Spendi 12g ·
+    /// rientra in circa 2 giorni · perde 1 volta su 10").
+    #[serde(default)]
+    pub next_facts: Option<String>,
     /// What 100 g more and an hour more would be worth today (copper),
     /// when that limit binds.
     pub gold_worth: Option<Copper>,
@@ -670,6 +684,17 @@ impl Engine {
                 None => all_timed = false,
             }
             let (sell_days, sell_text) = cash_of(&settings, book.as_ref(), &own, &source, &x.cash, quantity);
+            let kind_label: &str = x.label.unwrap_or(act.kind.as_str());
+            let doubt: Vec<String> = book
+                .as_ref()
+                .map(|b| capital_core::doubt::signs(b, kind_label, act.item_id, quantity, l.gold, line_outcome.mean))
+                .unwrap_or_default()
+                .into_iter()
+                // Selling what one has while its price stands high is no doubt.
+                .filter(|sign| !(kind_label == "sell" && *sign == capital_core::doubt::SPIKE))
+                .map(String::from)
+                .collect();
+            let doubt_text = doubt_words(&settings, &doubt);
             lines.push(TodayLine {
                 kind: x.label.unwrap_or(act.kind.as_str()).into(),
                 key: act.key.clone(),
@@ -696,6 +721,8 @@ impl Engine {
                 cooldown_secs: x.cooldown.flatten().map(|l| l.0),
                 cooldown_estimated: x.cooldown.flatten().is_some_and(|l| l.1),
                 outlet: x.outlet.clone(),
+                doubt,
+                doubt_text,
             });
         }
         let mut left_out: Vec<TodayLeftOut> = a
@@ -757,6 +784,7 @@ impl Engine {
         };
         let next = next_line(&lines);
         let next_text = next.map(|i| move_words(&settings, &lines[i]));
+        let next_facts = next.map(|i| move_facts(&settings, &lines[i]));
         let headline = headline(&settings, &outcome, lines.len());
         let evidence_text = if lines.is_empty() {
             let prices = self.db().latest_snapshot_info(market)?.is_some_and(|i| i.quote_count > 0);
@@ -785,6 +813,7 @@ impl Engine {
             left_out,
             next,
             next_text,
+            next_facts,
             gold_worth,
             hour_worth,
             shadow_gold: a.shadow_gold,
@@ -822,17 +851,151 @@ fn remap(mut a: Allocation, keep: &[usize]) -> Allocation {
     a
 }
 
-/// The line that earns most (its median, else its mean), the first of
-/// equals: the next step every page and the game's guide show.
+/// The trust given to a line whose figure is a first estimate (no measured
+/// range) when the next move is chosen: half. A convention: what is not
+/// measured gets no premium over what is.
+pub const FIRST_ESTIMATE_TRUST: f64 = 0.5;
+/// Days a sale is looked at when the next move is chosen: the goods are
+/// expected to sell within them (the addon's `H.HORIZON`).
+pub const SALE_HORIZON_DAYS: f64 = 2.0;
+/// The chance of selling counted for a line whose days to sell are not
+/// known: not a sure sale (the addon's `H.UNKNOWN_SALE`).
+pub const UNKNOWN_SALE: f64 = 0.5;
+/// Minutes an action takes once there, and the way to a place, measured by
+/// hand in game: the addon's `H.ACTION` and `H.TRAVEL`, the same figures
+/// (`fixtures/parity.lua`'s `action_minutes`). The next move counts them
+/// for a line whose minutes are not measured on the player.
+pub const ACTION_MINUTES: [(&str, f64); 10] = [
+    ("buy", 1.5),
+    ("buyEach", 0.25),
+    ("post", 1.0),
+    ("merchantBuy", 1.0),
+    ("merchantSell", 0.5),
+    ("craft", 0.5),
+    ("craftEach", 0.05),
+    ("disenchantEach", 0.05),
+    ("far", 6.0),
+    ("house", 8.0),
+];
+
+fn action(key: &str) -> f64 {
+    ACTION_MINUTES.iter().find(|(k, _)| *k == key).map_or(0.0, |(_, m)| *m)
+}
+
+/// A line's minutes: the player's own when measured, else the hand-measured
+/// time of what it asks (a purchase, the crafts, a post, the way to a
+/// merchant or to the other house); never under one minute.
+pub fn move_minutes(l: &TodayLine) -> f64 {
+    if let Some(m) = l.minutes.filter(|m| m.is_finite() && *m > 0.0) {
+        return m.max(1.0);
+    }
+    let n = l.quantity as f64;
+    let buy = if l.gold > 0 { action("buy") } else { 0.0 };
+    let m = match l.kind.as_str() {
+        "craft" | "cooldown" => buy + action("craft") + action("craftEach") * n + action("post"),
+        "flip" => action("buy") + action("post"),
+        "resale" => action("merchantBuy") + action("far") + action("post"),
+        "disenchant" => action("buy") + action("disenchantEach") * n + action("post"),
+        "carry" => action("house") + action("buy") + action("post"),
+        _ => action("post"),
+    };
+    m.max(1.0)
+}
+
+/// The chance a line's goods sell within [`SALE_HORIZON_DAYS`], from its
+/// days to sell: all of them when those days are within the horizon, else
+/// the share the horizon covers; [`UNKNOWN_SALE`] when they are not known.
+pub fn move_sale(l: &TodayLine) -> f64 {
+    match l.sell_days {
+        Some(d) if d.is_finite() && d <= SALE_HORIZON_DAYS => 1.0,
+        Some(d) if d.is_finite() => (SALE_HORIZON_DAYS / d).clamp(0.0, 1.0),
+        _ => UNKNOWN_SALE,
+    }
+}
+
+/// Copper an hour of play a line is expected to bring, as the addon ranks
+/// its opportunities (`H.Rate`): its median (else its mean) × the chance it
+/// sells × how far it is measured × 60 / its minutes. `None` for a line
+/// that brings nothing.
+pub fn move_rate(l: &TodayLine) -> Option<f64> {
+    let gold = l.outcome.p50.unwrap_or(l.outcome.mean) as f64;
+    if gold <= 0.0 {
+        return None;
+    }
+    let trust = if l.outcome.p50.is_some() { 1.0 } else { FIRST_ESTIMATE_TRUST };
+    Some(gold * move_sale(l) * trust * 60.0 / move_minutes(l))
+}
+
+/// The next step every page and the game's guide show: of the lines with no
+/// sign of doubt ([`capital_core::doubt`]), the one that brings most gold
+/// for each minute ([`move_rate`]); the first of equals. `None` when no
+/// line qualifies.
 pub fn next_line(lines: &[TodayLine]) -> Option<usize> {
-    let mut best: Option<(usize, Copper)> = None;
+    let mut best: Option<(usize, f64)> = None;
     for (i, l) in lines.iter().enumerate() {
-        let v = l.outcome.p50.unwrap_or(l.outcome.mean);
+        if !l.doubt.is_empty() {
+            continue;
+        }
+        let Some(v) = move_rate(l) else { continue };
         if best.map_or(true, |(_, b)| v > b) {
             best = Some((i, v));
         }
     }
     best.map(|(i, _)| i)
+}
+
+/// The words of a line's signs of doubt, one clause each.
+pub fn doubt_words(settings: &Settings, found: &[String]) -> Option<String> {
+    use capital_core::doubt::{BAG, CHURN, CRUMBS, FELL, HOLIDAY, NEVER, RETURN, SPIKE};
+    let t = |it: &str, en: &str| tr(settings, it, en);
+    let words: Vec<String> = found
+        .iter()
+        .map(|s| match s.as_str() {
+            BAG => t("più di quanto sta in una borsa", "more than one bag holds"),
+            FELL => t("prezzo crollato rispetto al solito", "price far below its usual today"),
+            SPIKE => t("prezzo insolitamente alto oggi", "price unusually high today"),
+            HOLIDAY => t("merce di una festa: il prezzo cala quando finisce", "a holiday good: its price falls when the holiday ends"),
+            CHURN => t("vendite gonfiate da lotti rivenduti", "sales swollen by lots bought and posted again"),
+            RETURN => t("rendimento da controllare", "a return to check"),
+            CRUMBS => t("molte unità per pochi spiccioli", "many units for crumbs"),
+            NEVER => t("il gioco non lo disincanta", "the game cannot disenchant it"),
+            other => other.to_string(),
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join("; "))
+}
+
+/// The next move's gold, wait and risk in one line: what it costs, when
+/// the gold is back and how often it loses ("Spendi 12g · rientra in circa
+/// 2 giorni · perde 1 volta su 10"), or that its figure is a first
+/// estimate.
+pub fn move_facts(settings: &Settings, l: &TodayLine) -> String {
+    let t = |it: &str, en: &str| tr(settings, it, en);
+    let mut parts: Vec<String> = Vec::new();
+    if l.gold > 0 {
+        let g = capital_core::money::format_money(l.gold);
+        parts.push(t(&format!("Spendi {g}"), &format!("You spend {g}")));
+    }
+    if let Some(d) = l.sell_days.filter(|d| d.is_finite() && *d >= 0.0) {
+        let days = d.ceil().max(1.0) as u32;
+        parts.push(if days == 1 {
+            t("rientra entro un giorno", "back within a day")
+        } else {
+            t(&format!("rientra in circa {days} giorni"), &format!("back in about {days} days"))
+        });
+    }
+    match l.outcome.loss_tenths() {
+        Some(n) => {
+            let times = times_in_ten(settings, n);
+            parts.push(t(&format!("perde {times}"), &format!("loses {times}")));
+        }
+        None => parts.push(t("prima stima, senza fascia", "a first estimate, no range")),
+    }
+    let mut out = parts.join(" · ");
+    if let Some(first) = out.get(..1) {
+        out = first.to_uppercase() + &out[1..];
+    }
+    out
 }
 
 /// What a line asks to do, in one sentence ("Compra i materiali e crea 5×
@@ -1198,6 +1361,74 @@ pub(crate) fn plan_value_of(o: &Outcome) -> (Copper, Option<Copper>, Option<Copp
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    fn line(kind: &str, gold: Copper, p50: Option<Copper>, mean: Copper, sell_days: Option<f64>, minutes: Option<f64>) -> TodayLine {
+        TodayLine {
+            kind: kind.into(),
+            key: format!("{kind}:1"),
+            item_id: 1,
+            spell_id: 0,
+            name: "Demo".into(),
+            quantity: 5,
+            wanted: 5,
+            gold,
+            minutes,
+            minutes_why: None,
+            outcome: Outcome { p10: p50.map(|m| m / 2), p50, p90: p50.map(|m| m * 2), mean, p_loss: p50.map(|_| 0.1), ..Outcome::point(mean, capital_core::outcome::Evidence::Market) },
+            why: String::new(),
+            evidence_text: String::new(),
+            stop: "whole".into(),
+            limit: None,
+            share_cap: 0,
+            next_sells: None,
+            sell_days,
+            sell_text: None,
+            duration: None,
+            speed: None,
+            per_day: None,
+            cooldown_secs: None,
+            cooldown_estimated: false,
+            outlet: None,
+            doubt: Vec::new(),
+            doubt_text: None,
+        }
+    }
+
+    #[test]
+    fn the_next_move_weighs_gold_by_the_minute_the_sale_and_the_measure() {
+        // A flip of 10g measured, sold within the day, in 2.5 minutes: 240g
+        // an hour.
+        let flip = line("flip", 50_000, Some(100_000), 100_000, Some(1.0), None);
+        assert!((move_minutes(&flip) - 2.5).abs() < 1e-9);
+        assert!((move_rate(&flip).unwrap() - 100_000.0 * 60.0 / 2.5).abs() < 1e-6);
+        // The same gold as a first estimate counts half; unknown days to
+        // sell, half again; four days to sell, half.
+        let first = line("flip", 50_000, None, 100_000, Some(1.0), None);
+        assert!((move_rate(&first).unwrap() - move_rate(&flip).unwrap() / 2.0).abs() < 1e-6);
+        let unknown = line("flip", 50_000, Some(100_000), 100_000, None, None);
+        assert!((move_sale(&unknown) - UNKNOWN_SALE).abs() < 1e-9);
+        let slow = line("flip", 50_000, Some(100_000), 100_000, Some(4.0), None);
+        assert!((move_sale(&slow) - 0.5).abs() < 1e-9);
+        // A resale counts the way to the merchant: 8 minutes.
+        assert!((move_minutes(&line("resale", 1_000, Some(10_000), 10_000, Some(1.0), None)) - 8.0).abs() < 1e-9);
+        // The player's own minutes win.
+        assert!((move_minutes(&line("resale", 1_000, Some(10_000), 10_000, Some(1.0), Some(3.0))) - 3.0).abs() < 1e-9);
+        // A line with a sign of doubt is never the next move, whatever it
+        // earns; one that earns nothing neither.
+        let mut big = line("resale", 50_000, Some(900_000), 900_000, Some(1.0), None);
+        big.doubt = vec!["bag".into()];
+        let nothing = line("craft", 0, Some(0), 0, Some(1.0), None);
+        assert_eq!(next_line(&[big.clone(), flip.clone(), nothing.clone()]), Some(1));
+        assert_eq!(next_line(&[big, nothing]), None);
+        // Facts: gold, wait, risk.
+        let en = Settings::default();
+        assert_eq!(move_facts(&en, &flip), "You spend 5g 0s 0c · back within a day · loses 1 time in 10".replace("5g 0s 0c", &capital_core::money::format_money(50_000)));
+        assert_eq!(move_facts(&en, &first), format!("You spend {} · back within a day · a first estimate, no range", capital_core::money::format_money(50_000)));
+        let it = Settings { language: "it".into(), ..Settings::default() };
+        assert!(move_facts(&it, &slow).starts_with("Spendi ") && move_facts(&it, &slow).contains("rientra in circa 4 giorni"), "{}", move_facts(&it, &slow));
+        assert_eq!(doubt_words(&en, &["bag".into(), "holiday".into()]).as_deref(), Some("more than one bag holds; a holiday good: its price falls when the holiday ends"));
+        assert_eq!(doubt_words(&en, &[]), None);
+    }
 
     #[test]
     fn what_the_crafts_take_from_stock_is_not_sold_as_well() {

@@ -211,18 +211,21 @@ struct TodayView: View {
     }
 
     /// The next move, at the top of the page: one action (the setup step
-    /// still to do, else the plan's line that earns most), why, the gold,
-    /// where in the game; the time the player has today beside it.
+    /// still to do, else the engine's next step: of the lines with no sign
+    /// of doubt, the most gold for each minute), why, its gold, wait and
+    /// risk, where in the game; the time the player has today beside it.
     @ViewBuilder
     private var nextMovePanel: some View {
         let setup = ready ? nil : setupMove
-        // The engine's next step (the one the game's guide shows first),
-        // else the line that earns most.
+        // The engine's next step (the one the game's guide shows first).
+        // When every line carries a sign of doubt there is none: the card
+        // says so, and the plan below stays as it is.
         let lines = today?.lines ?? []
         let ranked = today?.next.map { Int($0) }.flatMap { $0 < lines.count ? $0 : nil }
-        let top = ranked.map { lines[$0] } ?? lines.max { Self.lineValue($0) < Self.lineValue($1) }
-        let what = ranked != nil ? (today?.nextText ?? top.map(Self.moveWhat) ?? "") : (top.map(Self.moveWhat) ?? "")
-        if setup != nil || top != nil {
+        let top = ranked.map { lines[$0] }
+        let what = today?.nextText ?? top.map(Self.moveWhat) ?? ""
+        let none = setup == nil && top == nil && !lines.isEmpty
+        if setup != nil || top != nil || none {
             Panel(title: L("Prossima mossa", "Next move"), help: GameHowTo.text, helpLabel: GameHowTo.title) {
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 5) {
@@ -234,6 +237,10 @@ struct TodayView: View {
                             if let title = m.buttonTitle, let run = m.run {
                                 Button(title) { run() }.buttonStyle(.borderedProminent)
                             }
+                        } else if none {
+                            Text(L("Oggi nessuna mossa senza dubbi", "No move without doubts today")).font(.title3.weight(.semibold))
+                            Text(L("Ogni riga del piano ha un segnale da controllare (scritto sulla riga): guardale qui sotto prima di comprare.", "Every line of the plan has a sign to check (written on the line): look at them below before you buy."))
+                                .font(.callout).fixedSize(horizontal: false, vertical: true)
                         } else if let l = top, let t = today {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Button { open(l) } label: {
@@ -244,10 +251,12 @@ struct TodayView: View {
                                 RowTags(tags: [Self.purposeOf(l.kind)])
                             }
                             let first = t.lines.count > 1
-                                ? L("È la riga del piano che rende di più oggi.", "It is the plan's line that earns most today.")
+                                ? L("Fra le righe senza dubbi, è quella che rende di più per minuto di gioco.", "Of the lines with no doubts, it brings the most gold for each minute of play.")
                                 : L("È l'unica riga del piano di oggi.", "It is the only line of today's plan.")
-                            let spend = l.gold > 0 ? " " + L("Spendi \(Fmt.coins(l.gold)).", "You spend \(Fmt.coins(l.gold)).") : ""
-                            Text(first + spend).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Text(first).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            if let facts = t.nextFacts {
+                                Text(facts).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            }
                             let value = Self.lineValue(l)
                             HStack(alignment: .firstTextBaseline, spacing: 4) {
                                 Text(l.kind == "sell" ? L("In più rispetto al mercante:", "Over a merchant's price:") : L("Guadagno previsto:", "Expected gain:"))
@@ -587,8 +596,12 @@ struct TodayView: View {
         var tags: [RowTag] = [Self.purposeOf(l.kind)] + Fmt.saleTags(hours: l.durationHours, speed: l.speed)
         if l.outlet == "disenchant" { tags.append(RowTag(text: L("da disincantare", "to disenchant"), color: .secondary)) }
         if l.kind != "cooldown", let cut = Fmt.limitTag(stop: l.stop, limit: l.limit) { tags.append(cut) }
+        // A sign that the line may be wrong in the game: never the next
+        // move; its words in the tooltip.
+        if !l.doubt.isEmpty { tags.append(RowTag(text: L("da controllare", "to check"), color: .caution)) }
+        let doubt = l.doubtText.map { L("Da controllare: \($0).", "To check: \($0).") } ?? ""
         let over = l.kind == "sell" ? L("In più rispetto al mercante.", "Over a merchant's price.") : ""
-        let tip = ([l.name, over] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean, loss: !flipWhole) + [tagsSayWhy ? "" : l.why, l.sellText ?? ""])
+        let tip = ([l.name, over, doubt] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean, loss: !flipWhole) + [tagsSayWhy ? "" : l.why, l.sellText ?? ""])
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         // A craft opens its recipe in the plan, anything else its item.

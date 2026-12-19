@@ -225,16 +225,20 @@ do
 	check(H.Minutes({}, nil) == H.MIN_MINUTES, "never less than a minute")
 
 	-- The formula: gold × sale × confidence × 60 / minutes.
-	local rate, expected, minutes = H.Rate({ gold = 10000, minutes = 10 })
+	local rate, expected, minutes = H.Rate({ gold = 10000, minutes = 10, sale = 1 })
 	check(rate == 60000 and expected == 10000 and minutes == 10, "a gold in ten minutes: six gold an hour")
+	rate, expected = H.Rate({ gold = 10000, minutes = 10 })
+	check(rate == 30000 and expected == 5000, "a sale nothing says: one in two, not a sure sale")
 	check(H.Rate({ gold = 10000, minutes = 10, sale = 0.5 }) == 30000, "half the chance to sell: half")
 	check(H.Rate({ gold = 10000, minutes = 10, sale = 0.5, conf = 0.5 }) == 15000, "and half as sure: a quarter")
-	check(H.Rate({ gold = 10000, minutes = 0 }) == 600000, "no time at all counts as a minute")
+	check(H.Rate({ gold = 10000, minutes = 0, sale = 1 }) == 600000, "no time at all counts as a minute")
 	check(H.Rate({ gold = -5000, minutes = 30 }) < 0, "what costs gold ranks below what earns")
 	check(H.Rate({ gold = 10000, minutes = 10, sale = 3 }) == 60000, "a chance over one is one")
 
 	-- Hand-made cases: a quick small flip beats a big slow craft; a sure
-	-- merchant beats a slow sale; the most gold breaks a tie.
+	-- merchant beats a slow sale; the big craft, whose sale nothing says,
+	-- counts one in two and falls behind the slow bargain; the most gold
+	-- breaks a tie.
 	local list = {
 		{ what = "big craft", gold = 50000, legs = { { at = "auction", work = A.buy }, { at = "craft", work = A.craft + A.craftEach * 1000 }, { at = "auction", work = A.post } } },
 		{ what = "flip", gold = 8000, sale = 1, legs = { { at = "auction", work = A.buy }, { at = "merchant", work = A.merchantSell } } },
@@ -246,7 +250,7 @@ do
 	H.Rank(list, "auction", nil, function(kind) return kind == "auction" and "here" or "far" end)
 	local order = {}
 	for _, o in ipairs(list) do order[#order + 1] = o.what end
-	check(joined(order) == "flip / carry / big craft / slow bargain / path", "ranked by gold an hour: " .. joined(order))
+	check(joined(order) == "flip / carry / slow bargain / big craft / path", "ranked by gold an hour: " .. joined(order))
 	check(list[1].minutes == A.buy + W.between + A.merchantSell and math.abs(list[1].rate - 8000 * 60 / list[1].minutes) < 1e-6, "the flip's minutes and rate")
 	local tie = { { what = "b", gold = 2000, minutes = 2 }, { what = "a", gold = 1000, minutes = 1 }, { what = "c", gold = 1000, minutes = 1 } }
 	H.Rank(tie)

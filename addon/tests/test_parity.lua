@@ -130,6 +130,15 @@ for i, c in ipairs(Parity.resale or {}) do
 		string.format("resale %d: %s %s %s, not %s %s %s", i, tostring(buy), tostring(net), tostring(profit), tostring(e.buy_unit), tostring(e.net_unit), tostring(e.profit_unit)))
 end
 check(#(Parity.resale or {}) >= 5, "resale cases")
+-- The minutes of an action and the chance of an unknown sale: the engine's.
+do
+	local A, Hm = Parity.action_minutes or {}, ns.Home
+	for _, k in ipairs({ "buy", "buyEach", "post", "merchantBuy", "merchantSell", "craft", "craftEach", "disenchantEach" }) do
+		check(Hm.ACTION[k] == A[k], "action minutes " .. k .. ": " .. tostring(Hm.ACTION[k]) .. ", not " .. tostring(A[k]))
+	end
+	check(Hm.TRAVEL.far == A.far and Hm.TRAVEL.house == A.house, "travel minutes")
+	check(Hm.UNKNOWN_SALE == A.unknown_sale and Hm.HORIZON == A.horizon, "unknown sale and horizon")
+end
 for i, c in ipairs(Parity.resale_trip or {}) do
 	local got = Rs.TripUnits(c.stack)
 	check(got == c.expect, string.format("resale trip %d: %s, not %s", i, tostring(got), tostring(c.expect)))

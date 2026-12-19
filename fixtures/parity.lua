@@ -236,6 +236,17 @@ Parity = {
 		{ price = 1001, stack = 20, sell_unit = 60, cut_bps = 500, deposit_loss = 0, expect = { buy_unit = 51, net_unit = 57, profit_unit = 6 } },
 		{ price = 100, stack = 1, sell_unit = 110, cut_bps = 500, deposit_loss = 20, expect = { buy_unit = 100, net_unit = 85, profit_unit = -15 } }, -- the deposits eat the margin
 	},
+	-- Minutes an action takes once there and the way to a place, measured by
+	-- hand in game (today.rs `ACTION_MINUTES`, Home.lua `H.ACTION` and
+	-- `H.TRAVEL`), and the chance of selling counted when nothing says it
+	-- (`UNKNOWN_SALE`, `H.UNKNOWN_SALE`) with the days a sale is looked at
+	-- (`SALE_HORIZON_DAYS`, `H.HORIZON`): the next move and the addon's
+	-- ranking weigh lines alike.
+	action_minutes = {
+		buy = 1.5, buyEach = 0.25, post = 1, merchantBuy = 1, merchantSell = 0.5,
+		craft = 0.5, craftEach = 0.05, disenchantEach = 0.05, far = 6, house = 8,
+		unknown_sale = 0.5, horizon = 2,
+	},
 	-- One trip to a merchant (merchant.rs `trip_units`, Resale.lua
 	-- `R.TripUnits`): a resale line never asks for more than one bag of 16
 	-- slots carries at the item's stack size (`stack`; 20 when unknown).

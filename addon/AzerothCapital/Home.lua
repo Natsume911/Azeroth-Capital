@@ -26,8 +26,9 @@ ns.Home = H
 --               the auction house's cut, the deposits and what is paid);
 --               negative for what costs gold (a stretch of a path);
 --   sale        the chance the goods sell in time: H.SaleChance from the
---               source's sales a day; 1 when the source says none, or when
---               a merchant buys them (a merchant's price is sure);
+--               source's sales a day; 1 when a merchant buys them (a
+--               merchant's price is sure); H.UNKNOWN_SALE (one in two) when
+--               the source cannot say: what is not known is no sure sale;
 --   confidence  how far the data is trusted, where the source says (an
 --               old scan of the other house, a restock seen once or twice);
 --               1 otherwise;
@@ -59,6 +60,9 @@ H.TRAVEL = {
 H.MIN_MINUTES = 1
 -- Days a sale is looked at: the goods are expected to sell within them.
 H.HORIZON = 2
+-- The chance of selling counted when nothing says it (the engine's
+-- UNKNOWN_SALE, the same figure).
+H.UNKNOWN_SALE = 0.5
 -- Rows the home shows.
 H.ROWS = 8
 
@@ -138,7 +142,7 @@ end
 -- conf, minutes }.
 function H.Rate(o)
 	local minutes = math.max(H.MIN_MINUTES, num(o.minutes))
-	local sale = clamp(tonumber(o.sale) or 1, 0, 1)
+	local sale = clamp(tonumber(o.sale) or H.UNKNOWN_SALE, 0, 1)
 	local conf = clamp(tonumber(o.conf) or 1, 0, 1)
 	local expected = num(o.gold) * sale * conf
 	return expected * 60 / minutes, expected, minutes

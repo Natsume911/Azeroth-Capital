@@ -19,8 +19,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use capital_core::disenchant::{disenchant_deals, NEVER_DISENCHANT};
-use capital_core::merchant::{merchant_resales, trip_units, vendor_flips, MerchantOffer};
+use capital_core::disenchant::disenchant_deals;
+use capital_core::merchant::{merchant_resales, vendor_flips, MerchantOffer};
 use capital_core::money::{format_money, Copper};
 use capital_core::pricing::PriceBook;
 use capital_core::trading::{find_flips, FlipParams, Reference, ReferenceKind};
@@ -71,39 +71,9 @@ pub fn catalogue_offers(world: &WorldCatalogue, now: i64) -> Vec<MerchantOffer> 
         .collect()
 }
 
-/// The signs of one line (see the module's notes).
+/// The signs of one line: the engine's own ([`capital_core::doubt::signs`]).
 pub fn signs(book: &PriceBook, kind: &str, item: ItemId, quantity: u64, cost: Copper, profit: Copper) -> Vec<&'static str> {
-    let mut out = Vec::new();
-    let info = book.item(item);
-    if quantity > trip_units(info.and_then(|i| i.max_stack)) {
-        out.push("bag");
-    }
-    if let (Some(q), Some(usual)) = (book.quote(item), book.usual(item)) {
-        let now = q.market_value.max(1);
-        if now * 2 < usual {
-            out.push("fell");
-        } else if usual * 2 < now {
-            out.push("spike");
-        }
-    }
-    if info.and_then(|i| i.subclass_name.as_deref()).is_some_and(|s| s.eq_ignore_ascii_case("holiday")) {
-        out.push("holiday");
-    }
-    if let Some(q) = book.quote(item) {
-        if q.sold_per_day.is_some_and(|s| s > 5.0 * q.quantity.max(1) as f64) {
-            out.push("churn");
-        }
-    }
-    if cost > 0 && profit > cost {
-        out.push("return");
-    }
-    if quantity > 200 && profit < 100 * quantity as Copper {
-        out.push("crumbs");
-    }
-    if kind == "disenchant" && NEVER_DISENCHANT.contains(&item) {
-        out.push("never");
-    }
-    out
+    capital_core::doubt::signs(book, kind, item, quantity, cost, profit)
 }
 
 /// Every line of advice of every house in the market data, with its signs,

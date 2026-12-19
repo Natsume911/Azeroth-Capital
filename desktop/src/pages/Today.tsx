@@ -428,9 +428,10 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
           {l.duration_hours !== null && <Chip text={`${l.duration_hours} h`} color="var(--secondary)" />}
           {speed && <Chip text={speed} color={Fmt.sellSpeedColor(l.speed)} />}
           {limit && <Chip text={limit.text} color={limit.color} />}
+          {l.doubt.length > 0 && <Chip text={L("da controllare", "to check")} color="var(--caution)" />}
         </span>
         <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} />
-        {tip.pop(<TipLines title={name} lines={[over, ...Fmt.outcomeTip(l.outcome, l.outcome.mean)]} note={[chipsSayWhy ? null : l.why || null, l.sell_text]} />)}
+        {tip.pop(<TipLines title={name} lines={[over, ...Fmt.outcomeTip(l.outcome, l.outcome.mean)]} note={[l.doubt_text ? L(`Da controllare: ${l.doubt_text}.`, `To check: ${l.doubt_text}.`) : null, chipsSayWhy ? null : l.why || null, l.sell_text]} />)}
       </button>
       <div class="dx-plan-figures caption">
         {lineFigures(l).map((f) => (
@@ -614,10 +615,11 @@ function moveWhere(l: PlanLineInfo): string {
 }
 
 /** Why this line first. */
-function moveWhy(l: PlanLineInfo, t: TodayPlanInfo): string {
-  const first = t.lines.length > 1 ? L("È la riga del piano che rende di più oggi.", "It is the plan's line that earns most today.") : L("È l'unica riga del piano di oggi.", "It is the only line of today's plan.");
-  const spend = l.gold > 0 ? " " + L(`Spendi ${Fmt.coins(l.gold)}.`, `You spend ${Fmt.coins(l.gold)}.`) : "";
-  return first + spend;
+function moveWhy(t: TodayPlanInfo): string {
+  // The engine's rule: of the lines with no sign of doubt, the most gold
+  // for each minute of play; its gold, wait and risk follow in one line.
+  if (t.lines.length <= 1) return L("È l'unica riga del piano di oggi.", "It is the only line of today's plan.");
+  return L("Fra le righe senza dubbi, è quella che rende di più per minuto di gioco.", "Of the lines with no doubts, it brings the most gold for each minute of play.");
 }
 
 /** The setup step still to do, as the next move: what, why, where, its button. */
@@ -687,11 +689,13 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
   if (!app) return null;
   const t = p.plan;
   const setup = !p.ready ? setupMove(app, p.quotes) : null;
-  // The engine's next step (the one the game's guide shows first), else
-  // the line that earns most.
-  const top = t && t.lines.length > 0 ? ((t.next !== null ? t.lines[t.next] : undefined) ?? [...t.lines].sort((a, b) => lineValue(b) - lineValue(a))[0]) : null;
-  const what = top && t && t.next !== null && t.lines[t.next] === top && t.next_text ? t.next_text : top ? moveWhat(top) : "";
-  if (!setup && !top) return null;
+  // The engine's next step (the one the game's guide shows first). When
+  // every line carries a sign of doubt there is none: the card says so,
+  // and the plan below stays as it is.
+  const top = t && t.next !== null ? (t.lines[t.next] ?? null) : null;
+  const what = top && t && t.next_text ? t.next_text : top ? moveWhat(top) : "";
+  const none = !setup && !top && t && t.lines.length > 0;
+  if (!setup && !top && !none) return null;
   let body: ComponentChildren;
   if (setup) {
     body = (
@@ -711,6 +715,13 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
         )}
       </div>
     );
+  } else if (none) {
+    body = (
+      <div class="dx-move-main">
+        <div class="dx-move-what">{L("Oggi nessuna mossa senza dubbi", "No move without doubts today")}</div>
+        <div class="dx-callout">{L("Ogni riga del piano ha un segnale da controllare (scritto sulla riga): guardale qui sotto prima di comprare.", "Every line of the plan has a sign to check (written on the line): look at them below before you buy.")}</div>
+      </div>
+    );
   } else if (top && t) {
     const value = lineValue(top);
     body = (
@@ -721,7 +732,8 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
           </button>
           <PurposeChip kind={top.kind} />
         </div>
-        <div class="dx-callout">{moveWhy(top, t)}</div>
+        <div class="dx-callout">{moveWhy(t)}</div>
+        {t.next_facts && <div class="caption dx-move-facts">{t.next_facts}</div>}
         <div class="dx-move-gold">
           <span class="caption">{top.kind === "sell" ? L("In più rispetto al mercante: ", "Over a merchant's price: ") : L("Guadagno previsto: ", "Expected gain: ")}</span>
           <span class="num" style={{ color: Fmt.signedColor(value), fontWeight: 600 }}>

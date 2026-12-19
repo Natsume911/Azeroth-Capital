@@ -3709,6 +3709,13 @@ pub struct PlanLineInfo {
     #[serde(default)]
     pub outlet: Option<String>,
     pub why: String,
+    /// Signs that the line may be wrong in the game (`bag`, `fell`,
+    /// `spike`, `holiday`, `churn`, `return`, `crumbs`, `never`), and their
+    /// words: it is never the next move.
+    #[serde(default)]
+    pub doubt: Vec<String>,
+    #[serde(default)]
+    pub doubt_text: Option<String>,
 }
 
 /// An action left out of today's plan.
@@ -3757,12 +3764,17 @@ pub struct TodayPlanInfo {
     pub gold: i64,
     pub lines: Vec<PlanLineInfo>,
     pub left_out: Vec<LeftOutInfo>,
-    /// The next step: the index of the line that earns most (the one the
-    /// game's guide shows first), and what to do, in words.
+    /// The next step: the index of the line with no sign of doubt that
+    /// brings most gold for each minute of play (the one the game's guide
+    /// shows first), what to do, in words, and its gold, wait and risk in
+    /// one line ("You spend 12g · back in about 2 days · loses 1 time in
+    /// 10").
     #[serde(default)]
     pub next: Option<u32>,
     #[serde(default)]
     pub next_text: Option<String>,
+    #[serde(default)]
+    pub next_facts: Option<String>,
     /// What 100g more, and an hour more, would be worth today (copper),
     /// when that limit binds; behind the "?".
     pub gold_worth: Option<i64>,
@@ -3837,11 +3849,14 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     cooldown_estimated: l.cooldown_estimated,
                     outlet: l.outlet,
                     why: l.why,
+                    doubt: l.doubt,
+                    doubt_text: l.doubt_text,
                 })
                 .collect(),
             left_out: p.left_out.into_iter().map(|l| LeftOutInfo { kind: l.kind, item_id: l.item_id, name: l.name, why_code: l.why_code, why: l.why }).collect(),
             next: p.next.map(|i| i as u32),
             next_text: p.next_text,
+            next_facts: p.next_facts,
             gold_worth: p.gold_worth,
             hour_worth: p.hour_worth,
             shadow_gold: p.shadow_gold,

@@ -1883,6 +1883,9 @@ export interface PlanLineInfo {
   /** A batch: where its units go (`auction`, `disenchant`, …). */
   outlet: string | null;
   why: string;
+  /** Signs that the line may be wrong in the game (`bag`, `fell`, `spike`, `holiday`, `churn`, `return`, `crumbs`, `never`), and their words: it is never the next move. */
+  doubt: string[];
+  doubt_text: string | null;
 }
 
 /** An action left out of today's plan. */
@@ -1919,9 +1922,10 @@ export interface TodayPlanInfo {
   gold: number;
   lines: PlanLineInfo[];
   left_out: LeftOutInfo[];
-  /** The next step: the index of the line that earns most (the one the game's guide shows first), and what to do, in words. */
+  /** The next step: the index of the line with no sign of doubt that brings most gold for each minute of play (the one the game's guide shows first), what to do, in words, and its gold, wait and risk in one line ("You spend 12g · back in about 2 days · loses 1 time in 10"). */
   next: number | null;
   next_text: string | null;
+  next_facts: string | null;
   /** What 100g more, and an hour more, would be worth today (copper), when that limit binds; behind the "?". */
   gold_worth: number | null;
   hour_worth: number | null;

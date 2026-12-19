@@ -23,6 +23,7 @@ pub mod crafting;
 pub mod cross;
 pub mod demand;
 pub mod disenchant;
+pub mod doubt;
 pub mod duration;
 pub mod fees;
 pub mod goal;
