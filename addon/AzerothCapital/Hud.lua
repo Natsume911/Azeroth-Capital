@@ -131,7 +131,11 @@ local function build()
 	f.open:SetPoint("RIGHT", f, "RIGHT", -8, 0)
 	f.open:RegisterForClicks("AnyUp", "AnyDown")
 	f.open:SetAttribute("type", "spell")
-	f.open:SetScript("PostClick", function(self) if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell) end end)
+	f.open:SetScript("PostClick", function(self)
+		if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell) end
+		-- A step taken on the addon's advice (the session's summary).
+		if ns.Recap then ns.Safe(ns.Recap.Acted, U.hero and (U.hero.o or U.hero)) end
+	end)
 	f.open:Hide()
 	-- A click on the line (not a drag): Today.
 	f:SetScript("OnMouseDown", function(self) self.dragged = false end)

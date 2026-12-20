@@ -70,6 +70,7 @@ Raid.lua
 Home.lua
 Terminal.lua
 Hud.lua
+Recap.lua
 VendorUI.lua
 Results.lua
 Welcome.lua

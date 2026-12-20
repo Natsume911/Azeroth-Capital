@@ -1,0 +1,336 @@
+-- Azeroth Capital — the session's summary. When a play session ends and it
+-- made gold with the addon's advice followed, one small card, once, in the
+-- addon's style: «Oggi: +12g 40s · 11g 20s all'ora · la mossa migliore:
+-- Vendi 6× Vision Dust» / «Today: +12g 40s · 11g 20s an hour · best: Sell
+-- 6× Vision Dust». Closable; never in chat, never in combat or an
+-- instance; the options' Advanced page turns it off.
+--
+-- What it says is what the addon measures, never a figure made up (one
+-- not known is left out):
+--   today's gold  what each session of the day made on this character (its
+--                 gold now against the gold at login, Session.lua's
+--                 S.startMoney), summed;
+--   an hour       that gold over the time the character played today
+--                 (Session.lua's ns.Play: a pause over 10 minutes is no
+--                 play), from 10 minutes of play up;
+--   best          of the steps the player took on the addon's advice (the
+--                 one action's button, a row's button, the next-step bar,
+--                 the Next step key), the one with the highest figure.
+-- A session counts when its own gold reached R.MIN and at least one such
+-- step was taken in it.
+--
+-- When: as the logout or the exit starts (the game's countdown). An
+-- instant logout (in a city or an inn) leaves no time to show it: it waits
+-- for the next login, «Oggi» / «Today» the same day, «Ieri» / «Yesterday»
+-- the next, and is dropped after that.
+--
+-- Once per account, from the third such session, one quiet line under it:
+-- «Ti è utile? Una recensione su CurseForge aiuta altri giocatori a
+-- trovarlo.», with a button that shows the page's link to copy (the game
+-- opens no link). Nothing is ever sent by itself.
+--
+-- A reload of the interface (the app's sync makes one) is no end: the
+-- game says logout and login around it, and the session goes on.
+--
+-- Saved: the day's figures on the character (`recap` = { d, g, best, bg,
+-- pending, carry = the session at the last logout, read back by a
+-- reload }), the sessions that had a card and whether the line was shown
+-- on the account (`recapCount`, `recapInvited`), the switch
+-- (`settings.recap = false` off).
+
+local _, ns = ...
+local R = {}
+ns.Recap = R
+
+-- The least gold (copper) a session makes to count; the least play
+-- (seconds) for a figure an hour; the sessions with a card before the
+-- review's line; the seconds after login before a card left by an instant
+-- logout shows.
+R.MIN, R.MIN_PLAY, R.INVITE_AFTER, R.LOGIN_DELAY = 10000, 600, 3, 10
+-- A login this soon after the logout, on a client that does not say
+-- whether it was a reload, is taken for one (seconds).
+R.RELOAD = 30
+R.CURSEFORGE = "https://www.curseforge.com/wow/addons/azeroth-capital"
+
+-- This session, in memory: the steps taken on the addon's advice, the best
+-- of them (its words and its figure), whether its card was shown, the
+-- gold it made before a reload of the interface (a reload goes on with the
+-- same session: the game says logout and login around it).
+R.steps, R.best, R.bestGold, R.shown, R.carried = 0, nil, nil, false, 0
+
+local function settings() return ns.db and ns.db.settings or {} end
+function R.On() return settings().recap ~= false end
+
+local function today() return math.floor(ns.Now() / 86400) end
+
+-- A step taken on the addon's advice (`o`: the opportunity or the one
+-- action, with its words and its figure when it has them).
+function R.Acted(o)
+	R.steps = R.steps + 1
+	if type(o) ~= "table" then return end
+	local gold = tonumber(o.gold)
+	local what = o.what or o.title
+	if gold and gold > 0 and type(what) == "string" and what ~= "" and gold > (R.bestGold or 0) then
+		R.best, R.bestGold = ns.Plain(what), gold
+	end
+end
+
+-- What the character made since the last login or reload (copper), nil
+-- before it started.
+local function sinceLogin()
+	local S = ns.Session
+	if not (S and S.startMoney and GetMoney) then return nil end
+	return GetMoney() - S.startMoney
+end
+
+-- What this session made so far (copper), nil before it started.
+function R.SessionGold()
+	local g = sinceLogin()
+	if g == nil then return nil end
+	return (tonumber(R.carried) or 0) + g
+end
+
+-- Whether this session made gold with the addon's advice followed.
+function R.Qualifies()
+	local gold = R.SessionGold()
+	return R.On() and R.steps > 0 and gold ~= nil and gold >= R.MIN
+end
+
+-- The character's day as saved, for `day` (a day of its own once another
+-- one starts).
+local function record(c, day)
+	local r = type(c.recap) == "table" and c.recap or nil
+	if not r or r.d ~= day then return { d = day, g = 0 } end
+	return r
+end
+
+-- The seconds the character played on `day` (ns.Play), nil unknown.
+local function played(c, day)
+	local P = ns.Play
+	local d = P and P.Day and P.Day(c, day)
+	local s = d and tonumber(d.seconds)
+	return (s and s > 0) and s or nil
+end
+
+-- The card's figures: { when = "today" | "yesterday", gold, hour, best }.
+-- `live`: the day so far with this session in it; else the day saved at
+-- the last logout. nil when there is nothing to show.
+function R.Summary(live)
+	local c = ns.Char and ns.Char()
+	if not c then return nil end
+	local now = today()
+	local sum
+	if live then
+		local r = record(c, now)
+		local gold = (tonumber(r.g) or 0) + (sinceLogin() or 0)
+		local best = r.best
+		if R.best and (R.bestGold or 0) > (tonumber(r.bg) or 0) then best = R.best end
+		sum = { when = "today", day = now, gold = gold, best = best }
+	else
+		local r = type(c.recap) == "table" and c.recap or nil
+		if not (r and r.pending and tonumber(r.d)) then return nil end
+		local when = (r.d == now and "today") or (r.d == now - 1 and "yesterday") or nil
+		if not when then return nil end
+		sum = { when = when, day = r.d, gold = tonumber(r.g) or 0, best = r.best }
+	end
+	if sum.gold <= 0 then return nil end
+	local seconds = played(c, sum.day)
+	if seconds and seconds >= R.MIN_PLAY then sum.hour = math.floor(sum.gold * 3600 / seconds) end
+	return sum
+end
+
+-- The card's line: «Oggi: +12g 40s · 11g 20s all'ora · la mossa migliore:
+-- Vendi 6× …»; what is not known left out.
+function R.Text(sum)
+	local gain = ns.Theme and ns.Theme.X.gain or "|cff3fbf7f"
+	local gold = gain .. ns.Signed(sum.gold) .. "|r"
+	local parts = { string.format(sum.when == "yesterday" and ns.T("Ieri: %s", "Yesterday: %s") or ns.T("Oggi: %s", "Today: %s"), gold) }
+	if sum.hour and sum.hour > 0 then parts[#parts + 1] = string.format(ns.T("%s all'ora", "%s an hour"), ns.Coins(sum.hour)) end
+	if sum.best and sum.best ~= "" then parts[#parts + 1] = string.format(ns.T("la mossa migliore: %s", "best: %s"), sum.best) end
+	return table.concat(parts, "  ·  ")
+end
+
+-- Whether a card may show now: on, out of combat, outside instances.
+function R.Allowed()
+	if not R.On() or ns.InCombat() then return false end
+	if IsInInstance then
+		local inside = IsInInstance()
+		if inside then return false end
+	end
+	return true
+end
+
+-- ------------------------------------------------------------- the card
+
+local W, H, INNER = 460, 66, 432
+
+local function build()
+	local Th = ns.Theme
+	local f = CreateFrame("Frame", "AzerothCapitalRecap", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	f:SetSize(W, H)
+	f:SetFrameStrata("HIGH")
+	if Th then Th.Surface(f, "window") end
+	if ns.Windows then
+		ns.Windows.Attach(f, "recap", nil, function(frame) frame:SetPoint("TOP", UIParent, "TOP", 0, -190) end)
+		ns.Windows.Escape("AzerothCapitalRecap")
+	end
+	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -10)
+	f.title:SetText("AZEROTH CAPITAL")
+	if Th then Th.Ink(f.title, "accent") end
+	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
+	f.close:SetScript("OnClick", function() f:Hide() end)
+	f.line = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	f.line:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -30)
+	f.line:SetWidth(INNER)
+	f.line:SetJustifyH("LEFT")
+	if f.line.SetWordWrap then f.line:SetWordWrap(true) end
+	if f.line.SetMaxLines then f.line:SetMaxLines(2) end
+	-- Once per account: the review's line and its link to copy.
+	f.ask = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.ask:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -68)
+	f.ask:SetWidth(INNER - 150)
+	f.ask:SetJustifyH("LEFT")
+	if f.ask.SetWordWrap then f.ask:SetWordWrap(true) end
+	f.link = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	if Th then Th.Button(f.link) end
+	f.link:SetSize(140, 20)
+	f.link:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -66)
+	f.link:SetScript("OnClick", function() ns.Safe(R.CopyLink) end)
+	f:Hide()
+	R.frame = f
+	return f
+end
+
+-- The CurseForge page in the copy box.
+function R.CopyLink()
+	if not (ns.Items and ns.Items.Copy) then return false end
+	return ns.Items.Copy(R.CURSEFORGE, ns.T("Azeroth Capital su CurseForge: copia il link", "Azeroth Capital on CurseForge: copy the link"))
+end
+
+-- Shows the card for `sum` (R.Summary), with the review's line when its
+-- time has come. Returns true when it showed.
+function R.Show(sum)
+	if not (sum and R.Allowed()) then return false end
+	local f = R.frame or build()
+	f.line:SetText(R.Text(sum))
+	local db = ns.db
+	db.recapCount = (tonumber(db.recapCount) or 0) + 1
+	local invite = not db.recapInvited and db.recapCount >= R.INVITE_AFTER
+	if invite then
+		db.recapInvited = true
+		f.ask:SetText(ns.T("Ti è utile? Una recensione su CurseForge aiuta altri giocatori a trovarlo.", "Useful? A review on CurseForge helps other players find it."))
+		f.link:SetText(ns.T("Link di CurseForge", "CurseForge link"))
+		f.ask:Show()
+		f.link:Show()
+		f:SetHeight(H + 34)
+	else
+		f.ask:Hide()
+		f.link:Hide()
+		f:SetHeight(H)
+	end
+	f.invite = invite
+	if ns.Windows then ns.Windows.Place("recap") end
+	f:Show()
+	return true
+end
+
+-- The logout or the exit started (the game's countdown): this session's
+-- card, the day so far, once.
+function R.OnEnd()
+	if R.shown or not R.Qualifies() then return false end
+	if R.Show(R.Summary(true)) then
+		R.shown = true
+		return true
+	end
+	return false
+end
+
+-- The logout (or a reload: the game says the same): what was made since
+-- the login folded into the character's day; a session that counts and
+-- had no card leaves it for the next login. What the session was is kept
+-- (`carry`) for a reload, which goes on with it (R.Entered).
+function R.Fold()
+	local c = ns.Char and ns.Char()
+	if not c then return end
+	local day = today()
+	local gold = sinceLogin() or 0
+	local saved = type(c.recap) == "table" and c.recap.d == day
+	-- A session that changed nothing keeps nothing.
+	if gold == 0 and R.steps == 0 and not saved then return end
+	local r = record(c, day)
+	local was = r.pending
+	r.g = (tonumber(r.g) or 0) + gold
+	if R.best and (R.bestGold or 0) > (tonumber(r.bg) or 0) then r.best, r.bg = R.best, R.bestGold end
+	-- (a card still waiting from earlier the same day keeps waiting)
+	r.pending = (((R.Qualifies() and not R.shown) or was) and r.g > 0) or nil
+	r.carry = { at = ns.Now(), n = R.steps, shown = R.shown or nil, g = R.SessionGold(), best = R.best, bg = R.bestGold, wait = was or nil }
+	c.recap = r
+end
+
+-- The world entered after a login: a reload of the interface goes on with
+-- the session it ended (nothing shown); a login shows the card an instant
+-- logout left, a moment later. `initial`, `reload`: the game's words, when
+-- it gives them; else a login within R.RELOAD seconds of the logout is
+-- taken for a reload.
+function R.Entered(initial, reload)
+	local c = ns.Char and ns.Char()
+	local r = c and type(c.recap) == "table" and c.recap or nil
+	local carry = r and type(r.carry) == "table" and r.carry or nil
+	if r then r.carry = nil end
+	local again = reload == true
+		or (reload == nil and initial == nil and carry ~= nil and ns.Now() - (tonumber(carry.at) or 0) < R.RELOAD)
+	if again then
+		if carry then
+			R.steps, R.shown, R.carried = tonumber(carry.n) or 0, carry.shown == true, tonumber(carry.g) or 0
+			R.best, R.bestGold = carry.best, tonumber(carry.bg)
+			r.pending = carry.wait or nil
+		end
+		return "reload"
+	end
+	local later = function() ns.Safe(R.Pending) end
+	if C_Timer and C_Timer.After then C_Timer.After(R.LOGIN_DELAY, later) else later() end
+	return "login"
+end
+
+-- The card an instant logout left, at the next login, out of combat and
+-- instances (tried again as they end). Once.
+function R.Pending()
+	local c = ns.Char and ns.Char()
+	local r = c and type(c.recap) == "table" and c.recap or nil
+	if not (r and r.pending) then return false end
+	local sum = R.Summary(false)
+	-- Turned off, or too old: dropped.
+	if not (sum and R.On()) then
+		r.pending = nil
+		return false
+	end
+	if R.Show(sum) then
+		r.pending = nil
+		return true
+	end
+	return false
+end
+
+ns.On("PLAYER_LOGIN", function()
+	R.steps, R.best, R.bestGold, R.shown, R.carried = 0, nil, nil, false, 0
+	R.entered = false
+end)
+-- The first time after the login only (it comes again at every loading
+-- screen).
+ns.On("PLAYER_ENTERING_WORLD", function(_, initial, reload)
+	if R.entered then return end
+	R.entered = true
+	ns.Safe(R.Entered, initial, reload)
+end)
+ns.On("PLAYER_CAMPING", function() ns.Safe(R.OnEnd) end)
+ns.On("PLAYER_QUITING", function() ns.Safe(R.OnEnd) end)
+ns.On("PLAYER_LOGOUT", function() ns.Safe(R.Fold) end)
+-- A card waiting: out of a fight, out of an instance.
+ns.On("PLAYER_REGEN_ENABLED", function() ns.Safe(R.Pending) end)
+ns.On("ZONE_CHANGED_NEW_AREA", function() ns.Safe(R.Pending) end)
+-- Never over a fight.
+ns.On("PLAYER_REGEN_DISABLED", function()
+	if R.frame and R.frame:IsShown() then R.frame:Hide() end
+end)

@@ -203,6 +203,17 @@ The path's own sentences, the rank's cost and the rest of the path to 300 are on
 
 Saved: `settings.stepBar = true` (on; nil off).
 
+### The session's summary
+
+**A moment worth showing (0.17, `Recap.lua`).** When a play session ends having made gold with the addon's advice followed, one small card in the addon's style, once, closable (its ×, Esc, the key that closes every window; draggable, its place remembered as `windows.recap`): *Oggi: +12g 50s · 12g 50s all'ora · la mossa migliore: Vendi 6× Vision Dust* / *Today: +12g 50s · 12g 50s an hour · best: Sell 6× Vision Dust*. Never in the chat, never in combat (a fight starting hides it) or inside an instance; off with the options' Advanced *Riepilogo di fine sessione* / *End-of-session summary* (`settings.recap = false`).
+
+- **What it says** is what the addon measures, a figure not known left out: *today's gold*, what each session of the day made on this character (its gold against the gold at login, the session line's) summed; *an hour*, that gold over the time the character played today (`play`'s seconds: a pause over 10 minutes is no play), from 10 minutes of play up; *best*, of the steps taken on the addon's advice the one with the highest figure (none with a figure: no *best*).
+- **A session counts** when it made a gold or more (`R.MIN`) and at least one step was taken on the advice: the one action's button (*Today*'s, the next-step bar's), a row's button, a secure *Open* of a profession, or the Next step key when it did something (not *nothing to do here*).
+- **When**: as the logout or the exit starts (the game's countdown, `PLAYER_CAMPING`, `PLAYER_QUITING`). An instant logout (in a city or an inn) leaves no time: the card waits for the next login (10 seconds after it, out of a fight and an instance, tried again as they end), *Oggi* / *Today* the same day, *Ieri* / *Yesterday* the next, dropped after that. A reload of the interface (the app's sync makes one) is no end: the game says logout and login around it, and the session goes on with its steps and its gold (the game's word for a reload where it gives one, else a login within 30 seconds of the logout).
+- **The review's line**, once per account, on the third card (`recapCount`, `recapInvited`): *Ti è utile? Una recensione su CurseForge aiuta altri giocatori a trovarlo.* / *Useful? A review on CurseForge helps other players find it.*, with **Link di CurseForge** / **CurseForge link**, which shows the page's link in the copy box (the game opens no link). Nothing is posted anywhere by itself.
+
+Saved: the day's figures on the character (`recap`), the cards counted and the line shown on the account; a session that changed nothing keeps nothing.
+
 ### Styles: Obsidian and Classic
 
 The terminal, the welcome card and the next-step bar take their look from `Theme.lua` (`ns.Theme`): named colours, the fonts of each part and the frames' backdrops, in two styles:
@@ -608,7 +619,7 @@ One page in two parts: **Esc → Options → AddOns → Azeroth Capital**, the t
 
 A row that stands for several (errands, sounds, map points) is ticked while any of them is on. Turned off, it notes what each was (`settings.restore`) and turns them all off; turned back on, it puts each back as it was. Setting one of them by hand under Advanced forgets the note.
 
-**Advanced** (*Avanzate ›* / *Advanced ›* at the bottom; *‹ Principali* / *‹ Main* goes back): every switch on its own, in two columns: *Buy with Auctionator's list* (shown only with Auctionator installed), the minimap button, *Collect the auction mail*, *Take from the bank*, the world map's points, node recording, the alert sound, the [vendor flipping](#vendor-flipping) alerts and their sound, the [enchanting requests](#enchanting-requests)' visual alert and sound (each on by default for a character with Enchanting, off otherwise), the line at the end of a [farming session](#farming-sessions), *Remember who undercuts you* ([who sells under your auctions](#sellers-and-who-undercuts-you): off, nothing is kept and the record is cleared), [new versions](#new-versions) and *Write in the game's windows* (off: prices, quantities and searches are said, not written; it turns itself off when the game blocks an action of the addon with the auction house or a profession open). Its buttons choose how sure the path's shopping list is (the average, 95 or 99 times in 100), set the terminal's size (80 % to 130 %), put the windows back in their places, run the self-test and show the addon's performance (`/ac perf`, [docs/PERFORMANCE.md](PERFORMANCE.md)). The page's rows and buttons are made the first time it is shown, not at login (the page itself is registered in the game's options at login). Under both parts: *Open the terminal* and *Feedback and Discord*.
+**Advanced** (*Avanzate ›* / *Advanced ›* at the bottom; *‹ Principali* / *‹ Main* goes back): every switch on its own, in two columns: *Buy with Auctionator's list* (shown only with Auctionator installed), the minimap button, *Collect the auction mail*, *Take from the bank*, the world map's points, node recording, the alert sound, the [vendor flipping](#vendor-flipping) alerts and their sound, the [enchanting requests](#enchanting-requests)' visual alert and sound (each on by default for a character with Enchanting, off otherwise), the line at the end of a [farming session](#farming-sessions), the [session's summary](#the-sessions-summary) (*Riepilogo di fine sessione* / *End-of-session summary*, `recap`), *Remember who undercuts you* ([who sells under your auctions](#sellers-and-who-undercuts-you): off, nothing is kept and the record is cleared), [new versions](#new-versions) and *Write in the game's windows* (off: prices, quantities and searches are said, not written; it turns itself off when the game blocks an action of the addon with the auction house or a profession open). Its buttons choose how sure the path's shopping list is (the average, 95 or 99 times in 100), set the terminal's size (80 % to 130 %), put the windows back in their places, run the self-test and show the addon's performance (`/ac perf`, [docs/PERFORMANCE.md](PERFORMANCE.md)). The page's rows and buttons are made the first time it is shown, not at login (the page itself is registered in the game's options at login). Under both parts: *Open the terminal* and *Feedback and Discord*.
 
 A checkbox and its `/ac` command are the same switch, and the command answers in the page's words: `/ac tooltip` says *Cosa fare nei tooltip: acceso* / *What to do in tooltips: on*. Nothing a player set before changes value: every key keeps its meaning.
 
@@ -759,6 +770,7 @@ AzerothCapitalDB = {
                theme = nil|"classic" (the windows' style; nil: Obsidian),
                allCommands = nil|true (the Commands tab shows every command; nil: the main ones),
                todayAll = nil|true (Today shows the rows that bring almost nothing too),
+               recap = nil|false (the session's summary card: off with false),
                resultSize = nil|9–20 (the commands' results' text size; nil: 12),
                pathBarOpen = nil|true (the profession window's path bar shows the next three stretches),
                restore = { errands|sounds|mapPoints = { <key> = { v = value } } } (what a main switch of the options turned off, to put back) },
@@ -766,6 +778,7 @@ AzerothCapitalDB = {
   news = { { at = <unix>, kind = "plan"|"undercut"|"sold"|"update"|"scan"|"vendor"|"trainer"|"farm"|"alert"|"info", text = "…",
              action = nil|"today"|"sell"|"production"|"market:<item>"|"vendor:<item>"|"services"|"options"|"app",
              seen = nil|true, urgent = nil|true, key = nil|"plan"|"undercut"|"scan"|… (a later item with it replaces this one) }, … },  -- oldest first; the last 50, 3 days
+  recapCount = n, recapInvited = nil|true,  -- the session's summary: the cards shown on the account; its review's line shown (once)
   guide = { at = <unix: the welcome first opened by itself>, closed = <unix: closed by the player while under way: no longer opens by itself at login>,
             done = <unix: over: the first opportunity shown, or a save that had scans already>, acted = <unix: the first opportunity's button pressed> },  -- the welcome, for the account
   stock = { ["<npc>:<item>"] = { L = { ["<server>-<zone>"] = { t = <unix>, n = <count> (the last visit on that layer), s, sh = <unix> (a sale from a full stock not yet followed by a restock), r = { earliest, latest, … } (the restocks seen there, at most 8) } } (3 layers at most), m = <most units seen>, d = { shortest, longest, … } (how long after a sale from a full stock the goods came back, at most 8), told = <unix> (the restock already in the news), at = <unix> } },  -- 30 days
@@ -791,6 +804,8 @@ AzerothCapitalDB = {
       shopRecipe = { s = recipeID, n = crafts, from = "plan"|"path"|"box", c = { [itemID] = the path's most to pay }, v = { [itemID] = true (a merchant's) }, at },  -- the recipe *Buy the materials* remembered with the auction house closed (a day at most)
       -- (levelAuto and resetLots, set only by the retired panels, are dropped at load)
       moneyLog = { { <unix>, copper }, … },  -- max 300
+      recap = { d = UTC day, g = copper the day's sessions made, best = the best step taken on the addon's advice, bg = its figure, pending = true,
+                carry = { at, n = steps, shown, g = the session's gold, best, bg, wait } },  -- the session's summary; pending: a card left for the next login; carry: the session at the last logout, read back by a reload
       currencies  = { { id = 3402, name, n }, … },
       reputations = { { id = 2586|2587, name, reaction, value, max }, … },
       invoices = { { kind = "sale"|"purchase", item, n, amount, cut, dep = deposit back (sales), at, id }, … },  -- max 1000; no other player's name

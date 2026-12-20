@@ -785,8 +785,13 @@ end
 -- Key bindings (Options → Keybindings → AddOns) and macros.
 BINDING_HEADER_AZEROTHCAPITAL = "Azeroth Capital"
 BINDING_NAME_AZEROTHCAPITAL_NEXT = ns.T("Prossimo passo", "Next step")
+-- What the key did that was a step of the addon's advice (not a word
+-- said, Today opened, nothing to do), for the session's summary.
+local NOTHING = { idle = true, combat = true, busy = true, said = true, open = true }
 function AzerothCapital_Next()
-	ns.Safe(ns.NextAction)
+	local did
+	ns.Safe(function() did = ns.NextAction() end)
+	if did and not NOTHING[did] and ns.Recap then ns.Recap.Acted() end
 end
 -- The Next line's button on Today: the same step, on screen.
 function S.Press()

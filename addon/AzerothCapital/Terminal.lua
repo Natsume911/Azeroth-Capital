@@ -1198,7 +1198,11 @@ local function openButton(parent, width, height, kind)
 	b:SetSize(width, height)
 	b:RegisterForClicks("AnyUp", "AnyDown")
 	b:SetAttribute("type", "spell")
-	b:SetScript("PostClick", function(self) if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell) end end)
+	b:SetScript("PostClick", function(self)
+		if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell) end
+		-- A step taken on the addon's advice (the session's summary).
+		if ns.Recap then ns.Safe(ns.Recap.Acted, self.o) end
+	end)
 	b:Hide()
 	return b
 end
@@ -1235,6 +1239,7 @@ local function rankRow(parent)
 		if a and type(a.run) == "function" then
 			local ok, err = pcall(a.run)
 			if not ok then ns.RecordError(err) end
+			if ok and err ~= false and ns.Recap then ns.Safe(ns.Recap.Acted, b.o) end
 		end
 		T.Refresh()
 	end)
@@ -1484,6 +1489,7 @@ function T.FillHero(p)
 		p.guideButton:Hide()
 		p.guideOpen:SetAttribute("spell", b.prof)
 		p.guideOpen.spell = b.spell or false
+		p.guideOpen.o = hero.o or hero
 		p.guideOpen:SetText(b.label)
 		p.guideOpen:Show()
 	else
@@ -1546,6 +1552,7 @@ local function fillRow(b, o)
 		b.go:Hide()
 		b.open:SetAttribute("spell", a.prof)
 		b.open.spell = a.spell or false
+		b.open.o = o
 		b.open:SetText(shortLabel(a))
 		b.open:Show()
 	else

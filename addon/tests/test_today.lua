@@ -679,4 +679,142 @@ do
 	T.frame:Hide()
 end
 
+-- ------------------------------------ 0.17: the session's summary card
+-- When a session ends having made gold with the addon's advice followed:
+-- one card, once, never in a fight, an instance or the chat; the review's
+-- line once per account from the third.
+do
+	local R, S, H, O = ns.Recap, ns.Session, ns.Home, ns.Options
+	local db, c = AzerothCapitalDB, ns.Char()
+	local day = math.floor(mock.now / 86400)
+	local function newSession(gain)
+		R.steps, R.best, R.bestGold, R.shown, R.carried = 0, nil, nil, false, 0
+		S.startMoney = mock.player.money
+		mock.player.money = mock.player.money + (gain or 0)
+		if R.frame then R.frame:Hide() end
+	end
+	c.recap, db.recapCount, db.recapInvited = nil, nil, nil
+	c.play = c.play or {}
+	c.play[day] = "3600:0:0:0:0:0:0:0:0"
+	local copied
+	local copy = ns.Items.Copy
+	ns.Items.Copy = function(text, title) copied = { text = text, title = title } return true end
+	local printed = 0
+	local p0 = ns.Print
+	ns.Print = function(...) printed = printed + 1 return p0(...) end
+	newSession(125000)
+	-- Gold made, but no step taken on the addon's advice: nothing.
+	check(not R.Qualifies() and not R.OnEnd() and not (R.frame and R.frame:IsShown()), "gold with no advice followed: no card")
+	-- Today's big button (H.Press): a step on the advice, with its words and figure.
+	local hero = { title = "Vendi 6× Vision Dust", gold = 5765, button = { kind = "action", run = function() return true end } }
+	check(H.Press(hero) and R.steps == 1 and R.best == "Vendi 6× Vision Dust", "the one action pressed: counted, its words kept")
+	H.Press({ title = "Crea 33 Wizard Oil", gold = -33100, button = { kind = "action", run = function() return true end } })
+	check(R.steps == 2 and R.best == "Vendi 6× Vision Dust", "a step that costs (to level) is never the best")
+	H.Press({ title = "Nothing", button = { kind = "action", run = function() return false end } })
+	check(R.steps == 2, "a press that did nothing: not counted")
+	-- The Next step key: counted when it did something.
+	local nextAction = ns.NextAction
+	ns.NextAction = function() return "idle" end
+	AzerothCapital_Next()
+	check(R.steps == 2, "the key with nothing to do: not counted")
+	ns.NextAction = function() return "craft" end
+	AzerothCapital_Next()
+	check(R.steps == 3, "the key that crafted: counted")
+	ns.NextAction = nextAction
+	-- Under a gold: not a session that counts.
+	mock.player.money = S.startMoney + 5000
+	check(not R.Qualifies(), "under a gold: no card")
+	mock.player.money = S.startMoney + 125000
+	check(R.Qualifies(), "12g 50s with the advice followed: a session that counts")
+	-- Never in a fight or an instance.
+	fighting = true
+	check(not R.OnEnd() and not (R.frame and R.frame:IsShown()), "in a fight: no card")
+	fighting = false
+	inside = true
+	check(not R.OnEnd() and not (R.frame and R.frame:IsShown()), "in an instance: no card")
+	inside = false
+	-- The logout's countdown: the card, once.
+	mock.fire("PLAYER_CAMPING")
+	local f = R.frame
+	check(f and f:IsShown() and f.line:GetText() == "Oggi: |cff3fbf7f+12g 50s|r  ·  12g 50s all'ora  ·  la mossa migliore: Vendi 6× Vision Dust",
+		"the card: today's gold, an hour, the best move: " .. tostring(f and f.line:GetText()))
+	check(f.title:GetText() == "AZEROTH CAPITAL" and not f.ask:IsShown() and not f.link:IsShown() and db.recapCount == 1, "no review's line on the first")
+	f:Hide()
+	mock.fire("PLAYER_CAMPING")
+	check(not f:IsShown(), "once a session")
+	check(printed == 0 and #(mock.chatSent or {}) == 0, "nothing in the chat")
+	-- The logout: the day saved, nothing left waiting (it was shown).
+	mock.fire("PLAYER_LOGOUT")
+	check(c.recap and c.recap.d == day and c.recap.g == 125000 and c.recap.best == "Vendi 6× Vision Dust" and not c.recap.pending, "the logout: the day's figures saved, no card waiting")
+	-- The next session, logged out at once (an inn): the card waits for the
+	-- next login, the day's figures summed, the best of the day.
+	newSession(30000)
+	R.Acted({ what = "Crea 3 Minor Healing Potion", gold = 9000 })
+	mock.fire("PLAYER_LOGOUT")
+	check(c.recap.g == 155000 and c.recap.best == "Crea 3 Minor Healing Potion" and c.recap.pending, "an instant logout: the card waits: " .. tostring(c.recap.g))
+	newSession(0)
+	check(R.Pending() and f:IsShown() and has(f.line:GetText(), "Oggi: |cff3fbf7f+15g 50s|r") and has(f.line:GetText(), "Crea 3 Minor Healing Potion") and not c.recap.pending and db.recapCount == 2,
+		"at the next login: shown, once: " .. tostring(f.line:GetText()))
+	check(not R.Pending(), "and not again")
+	-- The third: the review's line, with the link to copy; once per account.
+	f:Hide()
+	c.recap.pending, c.recap.d = true, day - 1
+	check(R.Pending() and has(f.line:GetText(), "Ieri: ") and f.ask:IsShown() and f.link:IsShown() and db.recapInvited == true and db.recapCount == 3,
+		"the third card: yesterday's, the review's line: " .. tostring(f.ask:GetText()))
+	check(f.ask:GetText() == "Ti è utile? Una recensione su CurseForge aiuta altri giocatori a trovarlo." and f.link:GetText() == "Link di CurseForge", "its words: " .. tostring(f.link:GetText()))
+	f.link:Click()
+	check(copied and copied.text == "https://www.curseforge.com/wow/addons/azeroth-capital", "its button: the page's link to copy, nothing opened")
+	f:Hide()
+	c.recap.pending, c.recap.d = true, day
+	check(R.Pending() and not f.ask:IsShown() and not f.link:IsShown(), "the fourth: no review's line again")
+	-- A reload of the interface (the app's sync makes one) is no end: the
+	-- game says logout and login around it; the session goes on, no card.
+	f:Hide()
+	newSession(20000)
+	R.Acted({ what = "Vendi 2× Elixir", gold = 4000 })
+	local steps = R.steps
+	mock.fire("PLAYER_LOGOUT")
+	check(c.recap.pending and c.recap.carry and c.recap.carry.g == 20000, "the logout before a reload: the session kept for it")
+	newSession(0)
+	check(R.Entered(false, true) == "reload" and R.steps == steps and R.carried == 20000 and R.best == "Vendi 2× Elixir" and not c.recap.pending and c.recap.carry == nil and not f:IsShown(),
+		"the reload: the same session goes on, nothing shown")
+	check(R.SessionGold() == 20000 and R.Qualifies(), "its gold before the reload still counts")
+	-- A client that does not say: a login right after the logout is a reload.
+	mock.fire("PLAYER_LOGOUT")
+	newSession(0)
+	check(R.Entered(nil, nil) == "reload" and R.carried == 20000, "no word from the game, within 30 seconds: a reload")
+	mock.fire("PLAYER_LOGOUT")
+	newSession(0)
+	c.recap.carry.at = mock.now - 120
+	local count = db.recapCount
+	check(R.Entered(nil, nil) == "login" and R.steps == 0 and f:IsShown() and db.recapCount == count + 1, "later: a login, the card it left shown")
+	-- Too old: dropped. Off: none.
+	f:Hide()
+	c.recap.pending, c.recap.d = true, day - 2
+	check(not R.Pending() and not c.recap.pending and not f:IsShown(), "two days old: dropped")
+	O.Toggle("recap")
+	check(db.settings.recap == false and not R.On(), "Options, Advanced: the card off")
+	newSession(125000)
+	R.Acted(hero)
+	mock.fire("PLAYER_CAMPING")
+	check(not f:IsShown(), "off: no card")
+	O.Toggle("recap")
+	check(db.settings.recap == nil and R.On(), "on again")
+	-- A number not known is left out: no hour under 10 minutes of play.
+	c.play[day] = "300:0:0:0:0:0:0:0:0"
+	local sum = R.Summary(true)
+	check(sum and sum.hour == nil and not has(R.Text(sum), "all'ora"), "under 10 minutes of play: no figure an hour: " .. R.Text(sum))
+	R.best, R.bestGold, c.recap = nil, nil, nil
+	check(not has(R.Text(R.Summary(true)), "migliore"), "no step with a figure: no best move")
+	-- A fight hides it.
+	mock.fire("PLAYER_CAMPING")
+	check(f:IsShown(), "shown")
+	mock.fire("PLAYER_REGEN_DISABLED")
+	check(not f:IsShown(), "a fight starts: hidden")
+	ns.SetLanguage("en")
+	check(R.Text({ when = "today", gold = 125000, hour = 125000, best = "Sell 6× Vision Dust" }) == "Today: |cff3fbf7f+12g 50s|r  ·  12g 50s an hour  ·  best: Sell 6× Vision Dust", "in English")
+	ns.SetLanguage("it")
+	ns.Items.Copy, ns.Print = copy, p0
+end
+
 io.write(string.format("today tests: %d passed, %d failed\n", passed, failures))

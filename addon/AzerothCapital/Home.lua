@@ -950,11 +950,15 @@ function H.Press(hero)
 		elseif ns.Session and ns.Session.Press then
 			ns.Session.Press()
 		end
+		-- A step taken on the addon's advice (the session's summary).
+		if ns.Recap then ns.Recap.Acted(hero.o or hero) end
 		return true
 	elseif b.kind == "action" and type(b.run) == "function" then
 		local ok, did = pcall(b.run)
 		if not ok then ns.RecordError(did) end
-		return ok and did ~= false and did ~= nil
+		local done = ok and did ~= false and did ~= nil
+		if done and ns.Recap then ns.Recap.Acted(hero.o or hero) end
+		return done
 	end
 	return false
 end

@@ -192,6 +192,13 @@ O.ITEMS = {
 			"When a farming session ends, one chat line: minutes, kills, loot at today's prices and gold an hour. Sessions are recorded either way." },
 		state = function() return settings().farmLine ~= false end,
 		set = function(on) ns.db.settings.farmLine = unlessOff(on) end },
+	-- Read by Recap.lua: nil = on, false = off.
+	{ key = "recap", label = { "Riepilogo di fine sessione", "End-of-session summary" },
+		line = { "Oro di oggi e mossa migliore, a fine gioco.", "Today's gold and best move, at the end." },
+		help = { "Quando smetti di giocare, se la sessione ha fatto oro seguendo i consigli dell'addon: una piccola scheda, una volta, con l'oro di oggi, quanto all'ora e la mossa migliore. Mai in chat, mai in combattimento o nelle istanze. Se esci subito (in città o in una locanda) compare al prossimo accesso.",
+			"When you stop playing, if the session made gold following the addon's advice: a small card, once, with today's gold, how much an hour and the best move. Never in the chat, never in combat or instances. If you log out at once (in a city or an inn) it shows at the next login." },
+		state = function() return settings().recap ~= false end,
+		set = function(on) ns.db.settings.recap = unlessOff(on) end },
 	{ key = "rivals", label = { "Ricorda chi ti batte", "Remember who undercuts you" },
 		line = { "Chi vende sotto le tue aste, per 30 giorni.", "Who sells under your auctions, 30 days." },
 		help = { "Quando qualcuno vende sotto una tua asta, ricorda il suo nome, quante volte e su cosa, per 30 giorni (/ac rivals). Spento, non ricorda nessuno e dimentica chi ricordava.",
@@ -216,7 +223,7 @@ O.ITEMS = {
 -- Advanced, two columns read row by row.
 O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "hud", "classic", "newsLine", "lang" }
 O.ADVANCED = { "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound",
-	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "rivals", "versionCheck", "writeBoxes" }
+	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "recap", "rivals", "versionCheck", "writeBoxes" }
 
 -- The language is a choice of three, not a switch.
 local LANG = { key = "lang", label = { "Lingua", "Language" },
