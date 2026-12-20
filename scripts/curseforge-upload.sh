@@ -55,6 +55,11 @@ for v in json.loads(sys.stdin.read()):
 fi
 
 changelog="$(awk -v v="## $VERSION" '$0 ~ "^## " { if (found) exit; if (index($0, v) == 1) { found = 1; next } } found' "$ROOT/CHANGELOG.md" 2>/dev/null || true)"
+# A beta is built before its version's heading exists: its notes are the
+# "## Unreleased" section (the site leaves that section out until release).
+if [[ -z "$changelog" && -n "${DISPLAY_VERSION:-}" ]]; then
+  changelog="$(awk '$0 ~ "^## " { if (found) exit; if ($0 == "## Unreleased") { found = 1; next } } found' "$ROOT/CHANGELOG.md" 2>/dev/null || true)"
+fi
 metadata="$(python3 -c '
 import json, sys
 log, version, ids, kind = sys.argv[1:5]

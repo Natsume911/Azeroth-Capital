@@ -65,6 +65,8 @@ jobs:
             refs/tags/addon-v*) want="${GITHUB_REF#refs/tags/addon-v}" ;;
             refs/tags/v*) want="${GITHUB_REF#refs/tags/v}" ;;
           esac
+          # A beta's tag (v0.17.0-beta.1) names the version it is a beta of.
+          want="${want%%-beta.*}"
           if [[ -n "$want" && "$want" != "$version" ]]; then
             echo "The tag ${GITHUB_REF#refs/tags/} does not match the TOC version $version" >&2
             exit 1

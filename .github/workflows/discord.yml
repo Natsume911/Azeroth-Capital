@@ -60,8 +60,11 @@ jobs:
           case "$TAG" in v[0-9]*) ;; *) echo "Not a version tag ($TAG): nothing announced."; exit 0 ;; esac
           # A pre-release (a beta for testers) is never announced: only the
           # releases players get by default are.
-          if [ "$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.prerelease' 2>/dev/null || echo false)" = "true" ]; then
-            echo "$TAG is a pre-release: nothing announced."; exit 0
+          # When GitHub cannot say, nothing is announced (a beta must never be).
+          pre="$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.prerelease' 2>/dev/null || echo unknown)"
+          case "$TAG" in *-beta.*) pre=true ;; esac
+          if [ "$pre" != "false" ]; then
+            echo "$TAG is a pre-release (or GitHub could not say): nothing announced."; exit 0
           fi
           VERSION="${TAG#v}"
           # The bold title of each bullet of this version's CHANGELOG section.
