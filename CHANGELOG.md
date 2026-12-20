@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.16.3
 
 ### Fixed
 - **Today's one action in your language.** A step of the app's plan is titled by the addon from its parts (*Sell 6× Vision Dust*, *Craft 1 Transmute: Iron to Gold*), so an English game no longer shows the app's Italian (*Vendi …*); the app's own words stay when the item's name is not known yet.
