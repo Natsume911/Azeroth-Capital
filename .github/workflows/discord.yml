@@ -58,6 +58,11 @@ jobs:
           set -euo pipefail
           # Only version tags are announced (never the market data's release).
           case "$TAG" in v[0-9]*) ;; *) echo "Not a version tag ($TAG): nothing announced."; exit 0 ;; esac
+          # A pre-release (a beta for testers) is never announced: only the
+          # releases players get by default are.
+          if [ "$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.prerelease' 2>/dev/null || echo false)" = "true" ]; then
+            echo "$TAG is a pre-release: nothing announced."; exit 0
+          fi
           VERSION="${TAG#v}"
           # The bold title of each bullet of this version's CHANGELOG section.
           POINTS=$(awk -v v="## $VERSION" '

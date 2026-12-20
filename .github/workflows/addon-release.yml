@@ -10,7 +10,9 @@ name: Addon release
 #
 # It runs when a release is published (`gh release create v<version> …`, the
 # same command that builds the desktop app), so one release puts the addon
-# on CurseForge too. An addon-only update: raise "## Version" in
+# on CurseForge too. A pre-release (`gh release create … --prerelease`) goes
+# to CurseForge as a beta file, which only players who chose beta files get;
+# the apps' update check reads the latest release and never offers it. An addon-only update: raise "## Version" in
 # addon/AzerothCapital/AzerothCapital.toc and
 # addon/AzerothCapital_World/AzerothCapital_World.toc, add its section to
 # CHANGELOG.md, push, then push the tag addon-v<version> (or run this
@@ -80,6 +82,10 @@ jobs:
           CF_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
           GAME_VERSIONS: ${{ vars.CURSEFORGE_GAME_VERSION_IDS }}
           VERSION: ${{ steps.pkg.outputs.version }}
+          # A GitHub pre-release is a beta on CurseForge too: only players who
+          # chose beta files get it, and the apps (which read the latest
+          # release) never offer it. A normal release is a release.
+          RELEASE_TYPE: ${{ github.event_name == 'release' && github.event.release.prerelease && 'beta' || 'release' }}
         run: |
           git merge-base --is-ancestor HEAD origin/main || { echo "This commit is not on main: nothing is published." >&2; exit 1; }
           scripts/curseforge-upload.sh "dist/AzerothCapital-$VERSION.zip"
