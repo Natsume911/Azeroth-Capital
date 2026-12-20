@@ -1162,14 +1162,46 @@ end
 
 V.check = nil   -- { i, k, at, rows, vs, units, cost, profit, commodity, status }
 V.pending = nil -- a purchase sent, waiting for the server
-
-function V.Busy() return V.pending ~= nil end
+V.lost = nil    -- the last purchase given up waiting: { i, vs, auctionID, row, at }
+V.WAIT = 15     -- seconds a purchase sent waits for the server's answer
+V.LATE = 300    -- seconds a purchase given up is still known for a late answer
 
 local function say(text)
 	V.status = text
 	V.Changed()
 end
 V.Say = say
+
+-- A purchase no longer waited for (no answer in time, or the window
+-- closed before it came): kept as V.lost, so that a late answer is still
+-- known for ours (V.TagPurchase; the ledger records the purchase by
+-- itself, AuctionQueue.lua).
+local function giveUp(p)
+	if V.pending == p then V.pending = nil end
+	V.lost = { i = p.i, vs = p.vs, auctionID = p.auctionID, row = p.row, at = ns.Now() }
+end
+
+-- Whether a purchase waits for the server. One it has not answered in
+-- V.WAIT seconds is taken as gone (a request the server's limit dropped
+-- gets no answer), and said: Check and Buy are free again. A commodity's
+-- final price waiting for the player's Confirm waits for the player.
+function V.Busy()
+	local p = V.pending
+	if p and not p.awaiting and ns.Now() - (tonumber(p.sent or p.started) or 0) >= V.WAIT then
+		if not p.auctionID and not p.confirmed and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then C_AuctionHouse.CancelCommoditiesPurchase() end
+		giveUp(p)
+		say(ns.T("Il server non ha risposto all'acquisto: controlla di nuovo la riga.", "The server did not answer the purchase: check the line again."))
+		return false
+	end
+	return p ~= nil
+end
+
+-- Asks again once the wait is over, so the buttons come back by themselves.
+local function waitAnswer(p)
+	if C_Timer and C_Timer.After then
+		C_Timer.After(V.WAIT, function() if V.pending == p then ns.Safe(V.Busy) end end)
+	end
+end
 
 function V.GroupOf(itemID, variant)
 	for _, g in ipairs((V.state and V.state.groups) or {}) do
@@ -1186,7 +1218,7 @@ function V.Verify(itemID)
 		say(ns.T("Apri la casa d'aste per controllare e comprare.", "Open the auction house to check and buy."))
 		return false
 	end
-	if V.pending then return false end
+	if V.Busy() then return false end
 	local g = V.GroupOf(itemID)
 	local st = V.state
 	if st and st.market ~= V.Here() then
@@ -1351,7 +1383,7 @@ end
 -- The Buy button's click: one game action.
 function V.Buy()
 	local c = V.check
-	if V.pending then return false end
+	if V.Busy() then return false end
 	local b, why = V.NextBuy()
 	if not b then
 		say(why == "gold" and ns.T("Non hai abbastanza oro (al netto della riserva).", "Not enough gold (after the reserve).")
@@ -1374,6 +1406,7 @@ function V.Buy()
 		C_AuctionHouse.PlaceBid(b.auctionID, b.cost)
 		say(string.format(ns.T("Compro %s ×%d a %s…", "Buying %s ×%d at %s…"), V.Name(c.i), b.qty, ns.Coins(b.cost)))
 	end
+	waitAnswer(V.pending)
 	V.Changed()
 	return true
 end
@@ -1418,14 +1451,26 @@ function V.Confirm()
 		return false
 	end
 	C_AuctionHouse.ConfirmCommoditiesPurchase(p.i, p.qty)
+	p.confirmed, p.sent = true, ns.Now()
 	say(ns.T("Confermato: attendo il server…", "Confirmed: waiting for the server…"))
+	waitAnswer(p)
 	return true
 end
 
--- The server's answer to our purchase.
+-- The server's answer to our purchase. The late answer to an auction's
+-- purchase given up waiting: its row is bought (the ledger recorded it).
 function V.OnPurchased(ok, auctionID)
 	local p = V.pending
-	if not p then return end
+	if not p then
+		local l = V.lost
+		if ok and l and l.auctionID and l.auctionID == auctionID and ns.Now() - l.at <= V.LATE then
+			V.lost = nil
+			if l.row then l.row.bought = true end
+			say(string.format(ns.T("Comprati %d. Arrivano per posta: vendili a un mercante qualsiasi.", "Bought %d. They arrive by mail: sell them to any merchant."), l.row and l.row.qty or 1))
+			V.Stale()
+		end
+		return
+	end
 	if p.auctionID and auctionID and auctionID ~= p.auctionID then return end
 	V.pending = nil
 	if ok then
@@ -1450,7 +1495,10 @@ function V.TagPurchase(itemID, quantity, copper)
 	local p = V.pending
 	local ours = p and p.i == itemID
 	local g = V.GroupOf(itemID)
-	local vs = (p and p.i == itemID and p.vs) or (g and g.vs) or nil
+	-- A purchase given up waiting, answered late: its merchant's price.
+	local l = V.lost
+	local late = l and l.i == itemID and ns.Now() - (tonumber(l.at) or 0) <= V.LATE
+	local vs = (p and p.i == itemID and p.vs) or (g and g.vs) or (late and l.vs) or nil
 	if not ours and not (vs and copper and copper > 0 and copper < vs * quantity) then return false end
 	vs = vs or V.PriceOf(itemID)
 	if not vs then return false end
@@ -1488,12 +1536,14 @@ ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
 end)
 
 -- Closing the auction house drops a commodity purchase not confirmed (the
--- game does too) and the check: its rows go with the window.
+-- game does too) and the check: its rows go with the window. A purchase
+-- still waiting for the server is no longer waited for (V.lost: a late
+-- answer is still known).
 function V.CancelPending()
 	local p = V.pending
-	if p and not p.auctionID then
-		if C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then C_AuctionHouse.CancelCommoditiesPurchase() end
-		V.pending = nil
+	if p then
+		if not p.auctionID and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then C_AuctionHouse.CancelCommoditiesPurchase() end
+		giveUp(p)
 	end
 	if V.check then V.check = nil end
 	V.status = nil

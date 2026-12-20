@@ -1243,6 +1243,7 @@ ns.AddCatalogue("es", {
 	["The scan stalled: the server did not answer. Try again in a few minutes."] = "El escaneo se ha atascado: el servidor no ha respondido. Vuelve a intentarlo en unos minutos.",
 	["The scan's numbers"] = "Los números del escaneo",
 	["The server allows a scan every 15 minutes: try again in %d min."] = "El servidor permite un escaneo cada 15 minutos: vuelve a intentarlo en %d min.",
+	["The server did not answer the purchase: check the line again."] = "El servidor no respondió a la compra: vuelve a comprobar la fila.",
 	["The steps ahead use %d"] = "Los pasos que quedan usan %d",
 	["The stock for the reset"] = "Las existencias para el reinicio",
 	["The style of the addon's windows: Obsidian, dark and gold like the app, or Classic, with the game's own frames."] = "El estilo de las ventanas del addon: Obsidian, oscuro y dorado como la app, o Clásico, con los marcos del juego.",

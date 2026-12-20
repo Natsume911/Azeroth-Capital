@@ -308,6 +308,47 @@ mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 77)
 run(0.5)
 check(#AzerothCapitalDB.purchases.log == before + 1 and AzerothCapitalDB.purchases.log[before + 1].vf, "bought once, even if the server says it twice")
 
+-- A bid the server never answers (a request its limit dropped): after
+-- V.WAIT seconds it is taken as gone, said, and Check and Buy come back;
+-- a bid still waiting when the window closes is forgotten too. A late
+-- answer is still recorded, as a flip.
+do
+	local function bid(id)
+		mock.calls = {}
+		mock.itemResults[4368] = { { auctionID = id, buyoutAmount = 900, quantity = 1, itemLink = mock.link(4368) } }
+		V.Verify(4368)
+		mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
+		run(0.5)
+		ns.Terminal.Refresh()
+		pane.buy:Click()
+		return mock.calls[1] and mock.calls[1][1] == "PlaceBid" and mock.calls[1][2] == id and V.pending ~= nil
+	end
+	check(bid(81), "a bid sent")
+	ns.Terminal.Refresh()
+	check(not pane.check.enabled and not pane.buy.enabled and V.Verify(4368) == false, "while it waits: no Check, no Buy")
+	run(5)
+	check(V.pending ~= nil and V.Busy(), "five seconds on: still waiting")
+	run(V.WAIT)
+	ns.Terminal.Refresh()
+	check(V.pending == nil and not V.Busy() and has(V.status, "Il server non ha risposto all'acquisto") and pane.check.enabled, "no answer: given up, said, Check back: " .. tostring(V.status))
+	before = #AzerothCapitalDB.purchases.log
+	mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 81)
+	run(0.5)
+	local e = AzerothCapitalDB.purchases.log[before + 1]
+	check(#AzerothCapitalDB.purchases.log == before + 1 and e.i == 4368 and e.vf and has(V.status, "Comprati 1"), "its late answer: recorded as a flip, said: " .. tostring(V.status))
+	-- The window closes while a bid waits.
+	check(bid(82), "another bid sent")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(V.pending == nil and not V.Busy(), "the window closed: no longer waited for")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	before = #AzerothCapitalDB.purchases.log
+	mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 82)
+	run(0.5)
+	e = AzerothCapitalDB.purchases.log[before + 1]
+	check(#AzerothCapitalDB.purchases.log == before + 1 and e.i == 4368 and e.vf, "its answer after the window closed: recorded as a flip")
+	check(#mock.violations == 0, "every bid the player's click")
+end
+
 -- Gone by the time it is checked: withdrawn, nothing bought.
 mock.calls = {}
 mock.itemResults[15210] = { { auctionID = 90, buyoutAmount = 950, quantity = 1, itemLink = mock.link(15210, { 12743 }) } }

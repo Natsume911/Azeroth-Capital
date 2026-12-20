@@ -1238,6 +1238,7 @@
  "The scan stalled: the server did not answer. Try again in a few minutes.": "Der Scan ist hängen geblieben: der Server hat nicht geantwortet. Versuch es in ein paar Minuten noch mal.",
  "The scan's numbers": "Die Zahlen des Scans",
  "The server allows a scan every 15 minutes: try again in %d min.": "Der Server erlaubt einen Scan alle 15 Minuten: versuch es in %d Min. noch mal.",
+ "The server did not answer the purchase: check the line again.": "Der Server hat auf den Kauf nicht geantwortet: prüf die Zeile noch mal.",
  "The steps ahead use %d": "Die nächsten Schritte brauchen %d",
  "The stock for the reset": "Der Vorrat für den Reset",
  "The style of the addon's windows: Obsidian, dark and gold like the app, or Classic, with the game's own frames.": "Der Stil der Fenster des Addons: Obsidian, dunkel und golden wie die App, oder Klassisch, mit den Rahmen des Spiels.",
