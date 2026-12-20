@@ -15,6 +15,12 @@ The mark is generated from code: `scripts/brand/build.sh` produces the icon, the
 | `logo-dark.svg/.png` | Horizontal logotype on a dark background |
 | `logo-light.svg/.png` | Horizontal logotype on a light background |
 
+## Illustrations
+
+Empty pages of the apps carry a small line drawing: thin gold lines, one stroke width, no fill, on a 120-unit square (a coin scale, a flask, an anvil, a satchel, a map, a ledger, a moon, a shield, a lens). They are drawn from numbers by `scripts/gen-illustrations.py`, which writes the Windows app's SVG files (`desktop/src/assets/illustrations/`) and the Mac app's copy of the same paths; `--check` (run by `scripts/test-all.sh`) fails when a copy is out of date. They take the app's gold of the theme: `#D9B866` on obsidian, `#8A6A2E`, quieter, on paper.
+
+The Mac disk image's background (`apple/Support/dmg-background.png` and `@2x`, 660 × 400 points) is drawn by `scripts/brand/dmg-background.js`: obsidian, the line *Drag Azeroth Capital to Applications* in Cinzel, and a bronze plate under each icon's name (the Finder writes the names in black or white by the system's appearance: the plate reads with both). `scripts/build-macos.sh --dmg` lays the window out on it.
+
 ## Colours
 
 | Name | Dark | Light | Use |
