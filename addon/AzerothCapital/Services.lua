@@ -3250,11 +3250,13 @@ local function buildFee()
 	f.edit:SetScript("OnEnterPressed", function() ns.Safe(S.SaveFee) end)
 	f.edit:SetScript("OnEscapePressed", function() f:Hide() end)
 	f.save = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	if ns.Theme then ns.Theme.Button(f.save) end
 	f.save:SetSize(70, 20)
 	f.save:SetPoint("LEFT", f.edit, "RIGHT", 8, 0)
 	f.save:SetText(T("Salva", "Save"))
 	f.save:SetScript("OnClick", function() ns.Safe(S.SaveFee) end)
 	f.cancel = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	if ns.Theme then ns.Theme.Button(f.cancel) end
 	f.cancel:SetSize(70, 20)
 	f.cancel:SetPoint("LEFT", f.save, "RIGHT", 4, 0)
 	f.cancel:SetText(T("Annulla", "Cancel"))
@@ -3353,6 +3355,7 @@ end
 
 local function button(parent, text, width, height)
 	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	if ns.Theme then ns.Theme.Button(b) end
 	b:SetSize(width, height or 20)
 	b:SetText(text)
 	return b

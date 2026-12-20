@@ -12,6 +12,7 @@ The addon's section is also its release notes on CurseForge.
 ### Changed
 - **The Next step key serves the side you are on.** On the game's sell tab it puts the next thing to sell in the sell window first; on the buy pages it buys first, as before. Before, it served the purchases first while any was left.
 - **The undercut labels say what to do.** On the Auctions tab an undercut auction reads red *Cancel* (*Annulla*) when cancelling and posting again pays, amber *Wait* (*Aspetta*) when it does not (going under would pass your minimum, or the cheaper units sell soon anyway), with the reason on the row's hover.
+- **Buttons in the chosen style.** In Obsidian the addon's own buttons are drawn dark with a thin gold edge and gold text, brighter under the mouse, darker when pressed, and the one action of *Today* and of the next-step bar stands out filled in gold with dark text. Classic keeps the game's red buttons. The style switches live; the buttons that open a profession keep the game's secure template and change only out of combat.
 
 ### Fixed
 - **With Auctionator's autoscan on, our scan ran no more.** The full scan was left to Auctionator whenever its autoscan was on, but its default scan pages through searches and gives nothing the addon can read: the addon's prices went stale. It is now left to Auctionator only when Auctionator reads the whole house at once (its advanced option); otherwise ours runs as set.

@@ -541,4 +541,64 @@ do
 	T.frame:Hide()
 end
 
+-- ------------------------------------ 0.17: the buttons in the style
+-- Our own buttons drawn in Obsidian (dark, a thin gold edge, gold text;
+-- the one action filled in muted gold), the game's red ones in Classic;
+-- changed live, the secure ones only out of a fight.
+do
+	local H, T, Th, U = ns.Home, ns.Terminal, ns.Theme, ns.Hud
+	Th.Set("obsidian")
+	T.ShowTab("today")
+	local p, f = T.panes.today, T.frame
+	U.SetOn(true)
+	local bar = U.frame
+	check(p.guideButton.themeKind == "primary" and p.guideOpen.themeKind == "primary" and bar.button.themeKind == "primary" and bar.open.themeKind == "primary",
+		"the one action's button, on Today and on the bar: the primary one")
+	check(f.options.themeKind == "ghost" and f.sync.themeKind == "ghost" and f.mini.themeKind == "ghost" and p.opps.rows[1].go.themeKind == "ghost" and p.markRead.themeKind == "ghost",
+		"every other button of the window: the quiet one")
+	local all = { p.guideButton, p.guideOpen, bar.button, bar.open, f.options, f.sync, f.mini, p.opps.rows[1].go, p.opps.rows[1].open, p.markRead,
+		T.panes.services.buyer, T.panes.market.scan, T.panes.commands.viewer.copy }
+	for _, b in ipairs(T.panes.commands.cells) do
+		if b.go then all[#all + 1] = b.go end
+		for _, c in ipairs(b.chips or {}) do all[#all + 1] = c end
+	end
+	local function looks(look)
+		local bad = {}
+		for _, b in ipairs(all) do if b.themeLook ~= look then bad[#bad + 1] = tostring(b:GetText()) end end
+		return bad
+	end
+	check(#looks("obsidian") == 0, "Obsidian: every button drawn by the addon: " .. joined(looks("obsidian")))
+	local parts = rawget(p.guideButton, "themeParts")
+	check(parts and parts.ground and parts.top and parts.glow and parts.ground:IsShown(), "drawn with colour textures: a ground, its edges, a glow under the mouse")
+	check(rawget(p.guideOpen, "themeSecure") and rawget(bar.open, "themeSecure") and not rawget(p.guideButton, "themeSecure"), "the secure ones known as such (their template kept)")
+	-- Disabled: dim; enabled again: as before.
+	p.markRead:Disable()
+	check(p.markRead.themeTone == "off", "a disabled button dims")
+	p.markRead:Enable()
+	check(p.markRead.themeTone == "up", "and comes back")
+	-- Classic, live: the game's red buttons, the addon's drawing hidden.
+	Th.Set("classic")
+	check(#looks("classic") == 0, "Classic: the game's own buttons, at once: " .. joined(looks("classic")))
+	check(not parts.ground:IsShown() and not parts.glow:IsShown(), "the addon's drawing hidden")
+	-- A change in a fight: the plain buttons follow, the secure ones after it.
+	fighting = true
+	Th.Set("obsidian")
+	check(p.guideButton.themeLook == "obsidian" and f.options.themeLook == "obsidian", "in a fight: the plain buttons follow")
+	check(p.guideOpen.themeLook == "classic" and bar.open.themeLook == "classic", "the secure ones are not touched in a fight")
+	fighting = false
+	mock.fire("PLAYER_REGEN_ENABLED")
+	check(#looks("obsidian") == 0, "after the fight, every one: " .. joined(looks("obsidian")))
+	-- A button built in a fight waits too.
+	fighting = true
+	local late = Th.Button(CreateFrame("Button"), "primary", true)
+	check(rawget(late, "themeLook") == nil, "a secure button made in a fight: left as the game made it")
+	fighting = false
+	mock.fire("PLAYER_REGEN_ENABLED")
+	check(late.themeLook == "obsidian", "drawn after it")
+	-- The game's own buttons: never ours to draw.
+	check(_G.AzerothCapitalVendorButton == nil or rawget(_G.AzerothCapitalVendorButton, "themeKind") == nil, "the button on the game's auction house window keeps the game's look")
+	U.SetOn(false)
+	T.frame:Hide()
+end
+
 io.write(string.format("today tests: %d passed, %d failed\n", passed, failures))

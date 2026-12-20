@@ -395,6 +395,7 @@ function R.NewViewer(parent, name)
 	v.sub = w.text(parent, "GameFontDisableSmall", 200)
 	local function small(label, width, run, title, line)
 		local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+		if ns.Theme then ns.Theme.Button(b) end
 		b:SetSize(width, 20)
 		b:SetText(label)
 		b:SetScript("OnClick", function() ns.Safe(run) end)

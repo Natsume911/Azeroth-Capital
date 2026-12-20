@@ -119,14 +119,14 @@ local function build()
 	f.sub:SetWidth(U.W - 44 - U.BUTTON_W - 14)
 	f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -25)
 	-- The button: the guide's step or the opportunity's first step.
-	f.button = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.button = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"), "primary")
 	f.button:SetSize(U.BUTTON_W, 24)
 	f.button:SetPoint("RIGHT", f, "RIGHT", -8, 0)
 	f.button:SetScript("OnClick", function() ns.Safe(U.Press) end)
 	f.button:Hide()
 	-- Its secure twin: a profession opened by the player's own click, the
 	-- recipe picked once its window opens (Home.lua H.PickOnOpen).
-	f.open = CreateFrame("Button", "AzerothCapitalStepBarOpen", f, "SecureActionButtonTemplate,UIPanelButtonTemplate")
+	f.open = Th.Button(CreateFrame("Button", "AzerothCapitalStepBarOpen", f, "SecureActionButtonTemplate,UIPanelButtonTemplate"), "primary", true)
 	f.open:SetSize(U.BUTTON_W, 24)
 	f.open:SetPoint("RIGHT", f, "RIGHT", -8, 0)
 	f.open:RegisterForClicks("AnyUp", "AnyDown")

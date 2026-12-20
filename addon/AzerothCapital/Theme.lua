@@ -13,7 +13,9 @@
 -- Th.C.accent` reads the style of the moment. What was drawn with a style
 -- (a frame's backdrop, a texture's colour, a title's colour) is noted when
 -- drawn, and drawn again when the style changes; the windows open then
--- draw themselves again (Th.OnChange).
+-- draw themselves again (Th.OnChange). The addon's own buttons too
+-- (Th.Button): drawn by the addon in Obsidian, the game's red ones in
+-- Classic.
 
 local _, ns = ...
 local Th = {}
@@ -219,6 +221,224 @@ function Th.Bar(bar, name)
 	return bar
 end
 
+-- -------------------------------------------------------------- buttons
+-- The addon's own buttons (made with the game's UIPanelButtonTemplate,
+-- secure or not; never one of the game's), in the style's look:
+--
+--   Obsidian  drawn with colour textures, no file: a dark ground, a thin
+--             gold edge and gold text ("ghost"); the one action of Today
+--             and of the next-step bar filled in muted gold with dark text
+--             ("primary"). Brighter under the mouse, darker while pressed,
+--             dim when disabled.
+--   Classic   the game's own red button, as it was made.
+--
+-- The template stays: its own textures are made transparent, never taken
+-- away, so a secure button (a profession opened by the player's click)
+-- keeps working as it is. A secure button is never touched in combat: a
+-- change of style then reaches it after the fight.
+Th.BUTTONS = {
+	ghost = {
+		ground = { 0.11, 0.094, 0.075, 0.96 }, pressed = { 0.05, 0.043, 0.035, 1 }, groundOff = { 0.08, 0.07, 0.06, 0.9 },
+		edge = { 0.85, 0.72, 0.4, 0.55 }, edgeOff = { 0.85, 0.72, 0.4, 0.18 }, hover = { 0.85, 0.72, 0.4, 0.14 },
+		text = { 0.85, 0.72, 0.4 }, textHover = { 1, 0.88, 0.58 }, textOff = { 0.45, 0.43, 0.39 },
+	},
+	primary = {
+		ground = { 0.72, 0.6, 0.34, 1 }, pressed = { 0.58, 0.48, 0.27, 1 }, groundOff = { 0.32, 0.28, 0.2, 1 },
+		edge = { 0.92, 0.8, 0.5, 1 }, edgeOff = { 0.4, 0.35, 0.24, 1 }, hover = { 1, 0.95, 0.8, 0.18 },
+		text = { 0.09, 0.07, 0.05 }, textHover = { 0.03, 0.02, 0.01 }, textOff = { 0.2, 0.18, 0.14 }, flat = true,
+	},
+}
+
+local buttons = setmetatable({}, { __mode = "k" })
+local afterFight = setmetatable({}, { __mode = "k" })
+
+-- The template's own drawing: its three textures (Left, Middle, Right, by
+-- key or by name) or its normal, pushed and disabled textures, and its
+-- highlight.
+local function gameParts(b)
+	local out = {}
+	local name = b.GetName and b:GetName()
+	for _, k in ipairs({ "Left", "Middle", "Right" }) do
+		local t = rawget(b, k)
+		if type(t) ~= "table" and type(name) == "string" then t = _G[name .. k] end
+		if type(t) == "table" and t.SetAlpha then out[#out + 1] = t end
+	end
+	for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+		local fn = b[get]
+		local ok, t = false, nil
+		if type(fn) == "function" then ok, t = pcall(fn, b) end
+		if ok and type(t) == "table" and t.SetAlpha then out[#out + 1] = t end
+	end
+	return out
+end
+
+-- The text's font in one kind's colour for one state, made once: the
+-- game's button font (GameFontNormal), recoloured.
+local fonts = {}
+local function fontFor(kind, state)
+	local key = kind .. state
+	if fonts[key] ~= nil then return fonts[key] or nil end
+	local f = false
+	if CreateFont and GameFontNormal then
+		local ok, made = pcall(CreateFont, "AzerothCapitalButton" .. key)
+		if ok and made then
+			f = made
+			if f.CopyFontObject then f:CopyFontObject(GameFontNormal) end
+			local c = Th.BUTTONS[kind][state == "up" and "text" or state == "hover" and "textHover" or "textOff"]
+			if f.SetTextColor then f:SetTextColor(c[1], c[2], c[3]) end
+			-- Dark text on gold: no black shadow under it.
+			if Th.BUTTONS[kind].flat and f.SetShadowColor then f:SetShadowColor(0, 0, 0, 0) end
+		end
+	end
+	fonts[key] = f
+	return f or nil
+end
+
+-- Its ground, edges and glow (the glow in the highlight layer: shown by
+-- the game under the mouse), made once, on first being drawn.
+local function ownParts(b)
+	local p = rawget(b, "themeParts")
+	if p then return p end
+	p = {}
+	p.ground = b:CreateTexture(nil, "BACKGROUND", nil, 1)
+	p.ground:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
+	p.ground:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+	p.top = b:CreateTexture(nil, "BORDER")
+	p.top:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+	p.top:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
+	p.top:SetHeight(1)
+	p.bottom = b:CreateTexture(nil, "BORDER")
+	p.bottom:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+	p.bottom:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+	p.bottom:SetHeight(1)
+	p.left = b:CreateTexture(nil, "BORDER")
+	p.left:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+	p.left:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
+	p.left:SetWidth(1)
+	p.right = b:CreateTexture(nil, "BORDER")
+	p.right:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
+	p.right:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+	p.right:SetWidth(1)
+	p.glow = b:CreateTexture(nil, "HIGHLIGHT")
+	p.glow:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
+	p.glow:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+	b.themeParts = p
+	return p
+end
+
+local function colour(t, c) t:SetColorTexture(c[1], c[2], c[3], c[4] or 1) end
+
+-- Whether a button is enabled (true, or 1 on an older client).
+local function enabled(b)
+	if not b.IsEnabled then return true end
+	local on = b:IsEnabled()
+	return on ~= nil and on ~= false and on ~= 0
+end
+
+-- The ground and edge as the button is now: up, pressed or off.
+local function tone(b)
+	if rawget(b, "themeLook") ~= "obsidian" then return end
+	local p, c = rawget(b, "themeParts"), Th.BUTTONS[buttons[b] or "ghost"]
+	if not (p and c) then return end
+	local on = enabled(b)
+	local state = (not on and "off") or (rawget(b, "themePressed") and "pressed") or "up"
+	colour(p.ground, (state == "off" and c.groundOff) or (state == "pressed" and c.pressed) or c.ground)
+	for _, k in ipairs({ "top", "bottom", "left", "right" }) do colour(p[k], on and c.edge or c.edgeOff) end
+	b.themeTone = state
+end
+
+local function secure(b)
+	if rawget(b, "themeSecure") then return true end
+	local ok, protected = false, nil
+	if b.IsProtected then ok, protected = pcall(b.IsProtected, b) end
+	return ok and protected == true
+end
+
+local function inFight() return InCombatLockdown and InCombatLockdown() and true or false end
+
+-- One button drawn in the style of the moment.
+local function paintButton(b)
+	local kind = buttons[b]
+	if not kind then return end
+	if secure(b) and inFight() then
+		afterFight[b] = true
+		return
+	end
+	afterFight[b] = nil
+	-- The fonts it was made with, to give back in Classic.
+	if not rawget(b, "themeFonts") then
+		local function get(fn)
+			local ok, v = false, nil
+			if type(b[fn]) == "function" then ok, v = pcall(b[fn], b) end
+			return ok and v or false
+		end
+		b.themeFonts = { get("GetNormalFontObject"), get("GetHighlightFontObject"), get("GetDisabledFontObject") }
+	end
+	if Th.Name() == "classic" then
+		for _, t in ipairs(gameParts(b)) do t:SetAlpha(1) end
+		local p = rawget(b, "themeParts")
+		if p then for _, t in pairs(p) do t:Hide() end end
+		local f = b.themeFonts
+		if f[1] and b.SetNormalFontObject then b:SetNormalFontObject(f[1]) end
+		if f[2] and b.SetHighlightFontObject then b:SetHighlightFontObject(f[2]) end
+		if f[3] and b.SetDisabledFontObject then b:SetDisabledFontObject(f[3]) end
+		b.themeLook, b.themeTone = "classic", nil
+		return
+	end
+	local p = ownParts(b)
+	for _, t in ipairs(gameParts(b)) do t:SetAlpha(0) end
+	for _, t in pairs(p) do t:Show() end
+	colour(p.glow, Th.BUTTONS[kind].hover)
+	local up, hover, off = fontFor(kind, "up"), fontFor(kind, "hover"), fontFor(kind, "off")
+	if up and b.SetNormalFontObject then b:SetNormalFontObject(up) end
+	if hover and b.SetHighlightFontObject then b:SetHighlightFontObject(hover) end
+	if off and b.SetDisabledFontObject then b:SetDisabledFontObject(off) end
+	b.themeLook = "obsidian"
+	tone(b)
+end
+
+-- A button of the addon's in the style's look: `kind` "primary" (the one
+-- action) or nil (every other); `isSecure` for a secure one (a profession
+-- opened by the player's click), also known by the game's own flag. Drawn
+-- again when the style changes. Returns the button.
+function Th.Button(b, kind, isSecure)
+	if not b then return b end
+	kind = Th.BUTTONS[kind] and kind or "ghost"
+	if isSecure then b.themeSecure = true end
+	local first = buttons[b] == nil
+	buttons[b] = kind
+	b.themeKind = kind
+	if first then
+		-- Pressed and released, enabled and disabled: its ground follows.
+		if b.HookScript then
+			pcall(b.HookScript, b, "OnMouseDown", function(self)
+				if enabled(self) then
+					self.themePressed = true
+					tone(self)
+				end
+			end)
+			local release = function(self)
+				self.themePressed = nil
+				tone(self)
+			end
+			pcall(b.HookScript, b, "OnMouseUp", release)
+			pcall(b.HookScript, b, "OnHide", release)
+		end
+		if hooksecurefunc then
+			for _, m in ipairs({ "Enable", "Disable", "SetEnabled" }) do
+				if type(b[m]) == "function" then pcall(hooksecurefunc, b, m, function(self) ns.Safe(tone, self) end) end
+			end
+		end
+	end
+	ns.Safe(paintButton, b)
+	return b
+end
+
+-- The buttons left as they were by a fight, drawn now.
+function Th.AfterFight()
+	for b in pairs(afterFight) do ns.Safe(paintButton, b) end
+end
+
 -- ------------------------------------------------------------- changing
 
 local listeners = {}
@@ -232,6 +452,7 @@ function Th.Repaint()
 	for tex, t in pairs(tints) do ns.Safe(Th.Tint, tex, t[1], t[2]) end
 	for fs, name in pairs(inks) do ns.Safe(Th.Ink, fs, name) end
 	for bar, name in pairs(bars) do ns.Safe(Th.Bar, bar, name) end
+	for b in pairs(buttons) do ns.Safe(paintButton, b) end
 end
 
 -- The style chosen: "obsidian" or "classic" (anything else: Obsidian).
@@ -262,3 +483,5 @@ end
 ns.On("ADDON_LOADED", function(_, name)
 	if name == ns.name then Th.Repaint() end
 end)
+-- A style changed in a fight reaches the secure buttons after it.
+ns.On("PLAYER_REGEN_ENABLED", function() Th.AfterFight() end)

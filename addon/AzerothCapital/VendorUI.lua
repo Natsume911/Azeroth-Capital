@@ -300,6 +300,7 @@ end
 
 local function smallButton(p, width, x, y, onClick)
 	local b = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+	ns.Theme.Button(b)
 	b:SetSize(width, 20)
 	b:SetPoint("TOPLEFT", p, "TOPLEFT", x, y)
 	if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end

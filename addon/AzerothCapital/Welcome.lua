@@ -396,13 +396,13 @@ local function build()
 		r.title = text(f, "GameFontNormal", INNER, true)
 		r.lines = {}
 		for k = 1, 3 do r.lines[k] = text(f, "GameFontHighlightSmall", INNER, true) end
-		r.button = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+		r.button = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
 		r.button:SetSize(INNER, 22)
 		r.button:SetScript("OnClick", function() ns.Safe(W.Press, i, W.steps) end)
 		r.button:Hide()
 		-- A profession opens only by a secure button (steps 2 and 4).
 		if i == 2 or i == 4 then
-			r.open = CreateFrame("Button", "AzerothCapitalWelcomeOpen" .. i, f, "SecureActionButtonTemplate,UIPanelButtonTemplate")
+			r.open = Th.Button(CreateFrame("Button", "AzerothCapitalWelcomeOpen" .. i, f, "SecureActionButtonTemplate,UIPanelButtonTemplate"), nil, true)
 			r.open:RegisterForClicks("AnyUp", "AnyDown")
 			r.open:SetAttribute("type", "spell")
 			r.open:SetSize(INNER, 22)
@@ -416,7 +416,7 @@ local function build()
 	f.rule:SetSize(WIDTH - 28, 1)
 	-- Once the first opportunity is shown: what comes next, and the app.
 	f.after = text(f, "GameFontHighlightSmall", WIDTH - 28, true)
-	f.today = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.today = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
 	f.today:SetSize(WIDTH - 28, 20)
 	f.today:SetScript("OnClick", function()
 		f:Hide()
@@ -425,14 +425,14 @@ local function build()
 	-- After the first opportunity: the next-step bar offered (Hud.lua),
 	-- while it is off.
 	f.hudAsk = text(f, "GameFontHighlightSmall", WIDTH - 28, true)
-	f.hud = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.hud = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
 	f.hud:SetSize(WIDTH - 28, 20)
 	f.hud:SetScript("OnClick", function()
 		if ns.Hud then ns.Safe(ns.Hud.SetOn, true) end
 		W.RefreshSoon()
 	end)
 	f.app = text(f, "GameFontDisableSmall", WIDTH - 28, true)
-	f.link = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.link = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
 	f.link:SetSize(WIDTH - 28, 20)
 	f.link:SetScript("OnClick", function() ns.CopyAppLink() end)
 	f.rules = text(f, "GameFontDisableSmall", WIDTH - 28, true)
