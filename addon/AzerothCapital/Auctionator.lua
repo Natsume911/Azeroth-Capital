@@ -98,7 +98,6 @@ local function listName(itemID, given)
 	if given == "" or given:match("^#%d+$") or given:find("[;%^\"]") then return nil end
 	return given
 end
-A.ListName = listName
 
 -- What is still to buy: the plan's complete sets, a craft's reagents
 -- together and only crafts the gold (less the plan's reserve) and the
