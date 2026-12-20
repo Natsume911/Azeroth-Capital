@@ -757,19 +757,23 @@ def render(p):
 # ------------------------------------------------------------ pages
 
 def signing_note(t, rel, kind):
-    """What to expect when the file opens: macOS's or Windows' warning and
-    how to get past it while the latest release's file is not signed, or
-    that it is signed."""
+    """What to expect when the file opens, as lines: while the latest
+    release's file is not signed, why macOS or Windows asks to confirm and
+    what to click; else that it is signed."""
     if kind not in ("mac", "win"):
-        return ""
-    return t["dl_signed" if rel[kind + "_signed"] else "dl_unsigned"][kind]
+        return ()
+    if rel[kind + "_signed"]:
+        return (t["dl_signed"][kind],)
+    return t["dl_unsigned"][kind]
 
 
 def download_cards(p, compact=False):
-    """One card per system, each with a direct link to the latest file. The
-    Mac card offers Apple silicon first and Intel beside it, with how to
-    tell them apart; the page's script picks the system, and the Mac's
-    processor where the browser says it (OS_SCRIPT)."""
+    """One card per download: the addon first (CurseForge its main button,
+    the .zip beside it), then the optional apps, each with a direct link to
+    the latest file. The Mac card offers Apple silicon first and Intel
+    beside it, with how to tell them apart; the page's script marks the
+    app of the visitor's system, and picks the Mac's processor where the
+    browser says it (OS_SCRIPT)."""
     t = T[p.lang]
     rel = release()
     cards = ""
@@ -777,7 +781,7 @@ def download_cards(p, compact=False):
         link, size = rel[kind]
         file = link.rsplit("/", 1)[-1] if "/download/" in link else ""
         meta = " · ".join(x for x in (file, f"{size} MB" if size else "") if x)
-        extra = f'<a class="btn" href="{CURSEFORGE}">CurseForge</a>' if kind == "addon" else ""
+        extra = f'<a class="btn" href="{esc(link)}">{esc(t["dl_zip"])}</a>' if kind == "addon" else ""
         which = ""
         # The Mac: Apple silicon (the main button) and Intel beside it; the
         # script swaps them on an Intel Mac whose browser says so.
@@ -790,11 +794,14 @@ def download_cards(p, compact=False):
             which = f'<p class="which">{esc(t["dl_which_mac"])}</p>'
         main = (f'<a class="btn primary" href="{esc(link)}" data-mac="arm" data-main="{esc(t["dl_mac_arm"])}" data-alt="{esc(t["dl_mac_arm_alt"])}">{esc(t["dl_mac_arm"])}</a>'
                 if intel else f'<a class="btn primary" href="{esc(link)}">{esc(t["dl_button"])}</a>')
-        note = signing_note(t, rel, kind)
-        cards += (f'<article class="dl" id="dl-{kind}" data-reveal style="--d:{i}"><p class="badge">{esc(t["dl_for_you"])}</p><p class="kicker">{esc(system)}</p><h2>{esc(name)}</h2>'
+        if kind == "addon":
+            main = f'<a class="btn primary" href="{CURSEFORGE}">{esc(t["dl_cf"])}</a>'
+        note = "<br>".join(esc(x) for x in signing_note(t, rel, kind))
+        badge = t["dl_start"] if kind == "addon" else t["dl_for_you"]
+        cards += (f'<article class="dl{" main" if kind == "addon" else ""}" id="dl-{kind}" data-reveal style="--d:{i}"><p class="badge">{esc(badge)}</p><p class="kicker">{esc(system)}</p><h2>{esc(name)}</h2>'
                   f'<p class="needs">{esc(needs)}</p><div class="btns">{main}{extra}</div>{which}'
                   + (f'<p class="file">{esc(meta)}</p>' if meta else "")
-                  + ("" if compact else f'<p class="how">{esc(how + (" " + note if note else ""))}</p>') + "</article>")
+                  + ("" if compact else f'<p class="how">{esc(how)}</p>' + (f'<p class="sign">{note}</p>' if note else "")) + "</article>")
     return f'<div class="dl-grid">{cards}</div>'
 
 
@@ -1164,8 +1171,9 @@ Get-FileHash .\\AzerothCapital-Windows-Setup.exe -Algorithm SHA256</code></pre>
     {ctas(("", DOWNLOAD, "GitHub"), ("", CURSEFORGE, t["cf_button"]))}
   </div>
 </section>"""
-    cards_md = "\n\n".join(f"### {name} ({system})\n\n{needs}. {how}" + (f" {signing_note(t, rel, kind)}" if signing_note(t, rel, kind) else "")
-                             + f"\n\n- {rel[kind][0]}" + (f"\n- {t['dl_mac_intel']}: {rel['mac_intel'][0]}\n\n{t['dl_which_mac']}" if kind == "mac" and rel.get("mac_intel") else "")
+    cards_md = "\n\n".join(f"### {name} ({system})\n\n{needs}. {how}" + "".join(f" {x}" for x in signing_note(t, rel, kind))
+                             + (f"\n\n- CurseForge: {CURSEFORGE}\n- .zip: {rel[kind][0]}" if kind == "addon" else f"\n\n- {rel[kind][0]}")
+                             + (f"\n- {t['dl_mac_intel']}: {rel['mac_intel'][0]}\n\n{t['dl_which_mac']}" if kind == "mac" and rel.get("mac_intel") else "")
                              for kind, system, name, needs, how in t["dl_items"])
     p.md = "\n\n".join([
         f"# {t['dl_h1']}", lead, cards_md, f"- CurseForge: {CURSEFORGE}\n- {t['dl_all']}: {DOWNLOAD}",
