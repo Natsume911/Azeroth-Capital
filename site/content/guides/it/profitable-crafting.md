@@ -1,5 +1,6 @@
 ---
 title: Crafting che rende in WoW Forever: come valutare una ricetta
+seo_title: Crafting che rende in WoW Forever: come valutare una ricetta
 description: Materiali ai prezzi di oggi, taglio e deposito, vendite al giorno e coda davanti a te, tempi di ricarica: quali creazioni di WoW Forever rendono.
 date: 2026-12-19
 updated: 2026-12-19
@@ -89,4 +90,8 @@ A volte. Se i materiali si vendono bene e il prodotto, tolto il taglio, rende ap
 
 ## Come teniamo aggiornata questa guida
 
-Scritta il 19 dicembre 2026; ogni cifra qui sopra è di quella mattina, nella casa indicata, non di oggi. Per i margini di oggi guarda le pagine delle professioni (in inglese), che ordinano ogni ricetta dopo il taglio nella casa che scegli: tra queste [Alchimia](/professions/alchemy/) e [Sartoria](/professions/tailoring/). Il [pianificatore delle professioni](/professions/leveling/) calcola la strada più economica fino a 300 con gli stessi prezzi, e la [guida per salire spendendo meno](/it/guides/profession-leveling/) spiega come; la [guida all'Alchimia](/it/guides/alchemy-gold-making/) tratta tonici e trasmutazioni. La guida viene rivista quando un cambiamento del gioco modifica quanto rende il crafting.
+Scritta il 19 dicembre 2026; ogni cifra qui sopra è di quella mattina, nella casa indicata, non di oggi. Per i margini di oggi guarda le [professioni che rendono di più](/it/professions/), in fila ogni ora sulle case principali, e le pagine delle professioni (in inglese), che ordinano ogni ricetta dopo il taglio nella casa che scegli: tra queste [Alchimia](/professions/alchemy/) e [Sartoria](/professions/tailoring/). Il [pianificatore delle professioni](/professions/leveling/) calcola la strada più economica fino a 300 con gli stessi prezzi, e la [guida per salire spendendo meno](/it/guides/profession-leveling/) spiega come; la [guida all'Alchimia](/it/guides/alchemy-gold-making/) tratta tonici e trasmutazioni. La guida viene rivista quando un cambiamento del gioco modifica quanto rende il crafting.
+
+## Fonti
+
+- Prezzi: la raccolta oraria di questo sito da ogni casa d'aste tramite l'[API ufficiale di World of Warcraft](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis) di Blizzard, sulla casa e all'ora indicate nel testo; quelli di oggi sono nelle [pagine dei prezzi](/prices/) (in inglese).

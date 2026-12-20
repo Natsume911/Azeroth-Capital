@@ -1,13 +1,16 @@
 ---
-title: Professioni da 1 a 300 in WoW Forever spendendo meno
-description: Ogni professione da 1 a 300 in WoW Forever: prima le arancioni, i tentativi attesi su gialle e verdi, ogni rango prima del limite, la via più economica.
+title: Come funzionano le professioni in WoW Forever: ranghi, punti e costi
+seo_title: Professioni in WoW Forever: ranghi, colori e consigli
+description: Come salgono le professioni di WoW Forever da 1 a 300: i quattro ranghi e dove impararli, i colori delle ricette, quanto costa un punto, la strada più economica.
 date: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-20
 order: 3
 ---
-La strada più economica per arrivare a 300 in WoW Forever è scegliere, a ogni abilità, la ricetta il cui punto costa meno una volta tolto quello che rende il prodotto, imparare ogni rango prima di toccarne il limite e rivendere ciò che crei senza inondare il mercato. Le ricette arancioni danno un punto a ogni creazione; le gialle e le verdi solo a volte, quindi conta le creazioni che ti aspetti, non quelle che speri. I prezzi cambiano da una casa d'aste all'altra: la strada più economica sulla tua casa non è quella di una lista fatta altrove.
+Una professione di WoW Forever sale da 1 a 300 attraverso quattro ranghi, Apprendista, Lavorante, Esperto e Artigiano, ognuno da imparare prima di toccarne il limite, creando ricette che il gioco colora di arancione, giallo, verde o grigio secondo la probabilità di un punto. La strada più economica è scegliere, a ogni abilità, la ricetta il cui punto costa meno una volta tolto quello che rende il prodotto, e rivendere ciò che crei senza inondare il mercato.
 
-Per i numeri di oggi, le [guide aggiornate di ogni professione](/professions/leveling/) (in inglese) calcolano la strada più economica da 1 a 300 per ogni professione ai prezzi di quest'ora, sulle case d'aste principali, con i passi, i materiali e il totale.
+<!-- live:leveling-links -->
+
+Questa guida spiega come funziona la salita, così puoi giudicare qualsiasi strada, compresa quella che hai davanti.
 
 ## I colori delle ricette
 
@@ -22,12 +25,16 @@ Ogni ricetta diventa gialla e poi grigia a valori di abilità suoi, scritti nei 
 
 ## I ranghi e dove impararli
 
-Una professione ha quattro ranghi, ognuno con il suo limite. Secondo le guide per Forever:
+Una professione ha quattro ranghi, ognuno con il suo limite. I ranghi dell'era classica:
 
-- **Apprendista**: fino a 75.
-- **Lavorante**: fino a 150, da abilità 50 e livello 10.
-- **Esperto**: fino a 225, da abilità 125 e livello 20.
-- **Artigiano**: fino a 300, da abilità 200 e livello 35.
+| Rango | Limite | Si impara da abilità | Livello del personaggio |
+|---|---|---|---|
+| Apprendista | 75 | 1 | Qualsiasi |
+| Lavorante | 150 | 50 | 10 |
+| Esperto | 225 | 125 | 20 |
+| Artigiano | 300 | 200 | 35 |
+
+La finestra dell'istruttore mostra abilità, livello e prezzo di un rango prima che tu paghi: controllali lì.
 
 Gli istruttori delle zone iniziali si fermano ad Apprendista. In città, un istruttore insegna fino al rango sotto quello del suo titolo: chi insegna Esperto ha il titolo di Artigiano. Alcuni ranghi Artigiano si imparano da un istruttore particolare, da un libro o con una missione; Primo soccorso e Cucina, per esempio, finiscono con una missione.
 
@@ -63,7 +70,7 @@ Una strada che crea duecento pezzi di qualcosa deve venderli da qualche parte:
 
 ## Le novità di Forever
 
-Forever ha portato più di 600 nuove ricette tra professioni e fasce di livello: le vecchie liste per salire di abilità sono incomplete. Anche il sistema Legacy tocca le professioni: il vantaggio Working Overtime migliora la probabilità di guadagnare abilità, e Dedicated Study dà un tempo di recupero giornaliero che alza la tua professione più bassa. Arrivare a 150, 225 e 300 in ogni professione primaria che non sia di raccolta conta per le sfide Legacy.
+Blizzard ha annunciato più di 600 nuove ricette per Forever tra professioni e fasce di livello: le vecchie liste per salire di abilità sono incomplete. Anche il sistema Legacy tocca le professioni: il vantaggio Working Overtime migliora la probabilità di guadagnare abilità, e Dedicated Study dà un tempo di recupero giornaliero che alza la tua professione più bassa. Arrivare a 150, 225 e 300 in ogni professione primaria che non sia di raccolta conta per le sfide Legacy.
 
 ## Con Azeroth Capital
 

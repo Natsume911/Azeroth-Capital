@@ -214,3 +214,10 @@ FARMING_BLOCK = {
     "it": {"col_levels": "Livelli", "col_where": "Creatura", "col_zone": "Zona", "col_kill": "A uccisione",
            "caption": "Su {house}, calcolato alle {time} UTC del {date} con i prezzi di quell'ora: quanto lascia in media un'uccisione della creatura comune migliore di ogni fascia, dopo la commissione. [Tutte le fasce, raccolta compresa]({href}) (in inglese)."},
 }
+
+# The live block <!-- live:leveling-links -->: each profession's cheapest
+# path 1-300 at the hour's prices (the live pages are in English).
+LEVELING_BLOCK = {
+    "en": {"text": "The cheapest path from 1 to 300 at this hour's prices, step by step with the shopping list:", "all": "every profession's total on one page"},
+    "it": {"text": "La strada più economica da 1 a 300 ai prezzi di quest'ora, passo per passo con la lista della spesa (in inglese):", "all": "il totale di ogni professione in una pagina"},
+}

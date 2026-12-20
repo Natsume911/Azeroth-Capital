@@ -1,5 +1,6 @@
 ---
 title: Bait listings at the WoW Forever auction house: how to avoid them
+seo_title: WoW Forever Bait Listings: How to Spot and Avoid Them
 description: One unit at half price and you post your whole stack at that price. How auction house bait works in WoW Forever and how to check before you post.
 date: 2026-12-14
 updated: 2026-12-14

@@ -1,5 +1,6 @@
 ---
 title: How to sell enchants in WoW Forever without watching the chat
+seo_title: How to Sell Enchants in WoW Forever: Price, Trade, Log
 description: Buyers ask in Trade or by whisper; you price materials plus a tip, take their materials in a trade, cast in the slot not traded, and log every service.
 date: 2026-12-14
 updated: 2026-12-19

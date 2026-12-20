@@ -1,5 +1,6 @@
 ---
 title: Flipping alla casa d'aste di WoW Forever: cosa rende davvero
+seo_title: Flipping alla casa d'aste di WoW Forever: cosa rende
 description: Comprare sotto valore e rivendere in WoW Forever: margine dopo taglio e deposito, esche, mercati ripresi, mercanti e differenze con Blackwater.
 date: 2026-12-19
 updated: 2026-12-19
@@ -94,3 +95,8 @@ No. Il gioco richiede un tuo clic per ogni acquisto. Gli addon possono cercare, 
 ## Come teniamo aggiornata questa guida
 
 Scritta il 19 dicembre 2026; gli esempi sono di quella mattina, nelle case indicate, non i prezzi di oggi. Per quelli di oggi guarda la pagina di ogni casa (la [pagina di EU Normal Alliance](/markets/eu-normal-alliance/) elenca gli oggetti più economici del solito, quelli che all'asta valgono più che al mercante e quelli sotto il prezzo del mercante), le [pagine dei prezzi](/prices/) e i [rapporti giornalieri del mercato](/reports/), tutte in inglese. La percentuale della pagella cambia ogni giorno. La guida viene rivista quando un cambiamento del gioco modifica quanto rende il flipping.
+
+## Fonti
+
+- Blizzard, [note degli hotfix di WoW Forever](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-18-2026) (in inglese): gli hotfix dell'11 dicembre 2026 (meno reagenti per tonici, elisir e pozioni da raid) e del 17 dicembre 2026 (erbe raddoppiate per nodo).
+- Prezzi: la raccolta oraria di questo sito da ogni casa d'aste tramite l'[API ufficiale di World of Warcraft](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis) di Blizzard, sulla casa e all'ora indicate nel testo; quelli di oggi sono nelle [pagine dei prezzi](/prices/) (in inglese).

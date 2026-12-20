@@ -1,5 +1,6 @@
 ---
 title: Incantamento in WoW Forever: fare oro con disincanto e servizi
+seo_title: Incantamento in WoW Forever: oro con disincanto e servizi
 description: Il disincanto in WoW Forever: cosa si può disincantare e cosa no, quanto valgono polveri ed essenze, i pezzi da comprare e la vendita di incantamenti.
 date: 2026-12-19
 updated: 2026-12-19
@@ -92,4 +93,9 @@ Guarda le vendite al giorno oltre al prezzo. Il 19 dicembre su EU Normal Allianc
 
 ## Come teniamo aggiornata questa guida
 
-Scritta il 19 dicembre 2026; i prezzi qui sopra sono di quella mattina su EU Normal Alliance, non di oggi. Per quelli di oggi guarda le pagine dei prezzi (in inglese) di [Polvere Illusoria](/items/illusion-dust/), [Essenza Eterna Inferiore](/items/lesser-eternal-essence/), [Frammento Splendente Grosso](/items/large-brilliant-shard/) e [Cristallo del Nexus](/items/nexus-crystal/), ognuna con tutte le case. La guida viene rivista quando un hotfix cambia quello che dà il disincanto o quello che si può disincantare.
+Scritta il 19 dicembre 2026; i prezzi qui sopra sono di quella mattina su EU Normal Alliance, non di oggi. Per quelli di oggi guarda i [prezzi di tutti i materiali da incantamento](/it/prices/enchanting-materials/) sulle case principali e le pagine dei prezzi (in inglese) di [Polvere Illusoria](/items/illusion-dust/), [Essenza Eterna Inferiore](/items/lesser-eternal-essence/), [Frammento Splendente Grosso](/items/large-brilliant-shard/) e [Cristallo del Nexus](/items/nexus-crystal/), ognuna con tutte le case. La guida viene rivista quando un hotfix cambia quello che dà il disincanto o quello che si può disincantare.
+
+## Fonti
+
+- Blizzard, [note degli hotfix di WoW Forever](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-18-2026) (in inglese): gli hotfix dell'11 dicembre 2026 (meno reagenti per tonici, elisir e pozioni da raid) e del 17 dicembre 2026 (erbe raddoppiate per nodo).
+- Prezzi: la raccolta oraria di questo sito da ogni casa d'aste tramite l'[API ufficiale di World of Warcraft](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis) di Blizzard, sulla casa e all'ora indicate nel testo; quelli di oggi sono nelle [pagine dei prezzi](/prices/) (in inglese).

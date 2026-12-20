@@ -1,5 +1,6 @@
 ---
 title: Il miglior addon per fare oro in WoW Forever: come sceglierlo
+seo_title: I migliori addon per fare oro in WoW Forever, a confronto
 description: Cosa deve fare un addon per l'oro in WoW Forever, cosa fanno Auctionator, TradeSkillMaster e gli altri a dicembre 2026, e una lista per scegliere il tuo.
 date: 2026-12-19
 updated: 2026-12-19
@@ -50,11 +51,11 @@ Ogni descrizione riporta solo quello che le pagine pubbliche dell'addon dicono c
 
 ### Auctionator
 
-Un addon gratuito per la casa d'aste, con una lunga storia e una versione per Forever. Mostra i prezzi nei tooltip dalle tue scansioni complete, tiene liste della spesa (ricerche salvate da lanciare insieme), ha una scheda di vendita che carica gli oggetti dalle borse, una scheda che trova le tue aste battute da prezzi più bassi per annullarle, e mostra il costo dei reagenti nella finestra delle professioni. I prezzi vengono solo dalle tue scansioni: niente dati orari delle altre case, se non vai a scansionarle tu.
+Un addon gratuito per la casa d'aste, con una lunga storia e una versione per Forever. Mostra i prezzi nei tooltip dalle tue scansioni complete, tiene liste della spesa (ricerche salvate da lanciare insieme), ha una scheda di vendita che carica gli oggetti dalle borse, una scheda che trova le tue aste battute da prezzi più bassi per annullarle, e mostra il costo dei reagenti nella finestra delle professioni. I prezzi vengono solo dalle tue scansioni: niente dati orari delle altre case, se non vai a scansionarle tu. Di più in [Auctionator in WoW Forever](/it/guides/auctionator-wow-forever/).
 
 ### TradeSkillMaster (TSM)
 
-Un addon storico: la versione 4.15 ha portato il supporto a Forever e una nuova app per computer per Windows, Mac e Linux. Dividi gli oggetti in gruppi e dai a ogni gruppo delle operazioni, cioè regole su come mettere all'asta, annullare e comprare. L'app tiene aggiornati i prezzi dell'addon e richiede un account TSM gratuito; piani premium a pagamento aggiungono funzioni del sito. È fatto per chi ama impostare le regole una volta e applicarle a molti oggetti.
+Un addon storico: la versione 4.15 ha portato il supporto a Forever e una nuova app per computer per Windows, Mac e Linux. Dividi gli oggetti in gruppi e dai a ogni gruppo delle operazioni, cioè regole su come mettere all'asta, annullare e comprare. L'app tiene aggiornati i prezzi dell'addon e richiede un account TSM gratuito; piani premium a pagamento aggiungono funzioni del sito. È fatto per chi ama impostare le regole una volta e applicarle a molti oggetti. Di più in [TSM funziona in WoW Forever?](/it/guides/tsm-wow-forever/)
 
 ### Forever Profiteer
 
@@ -72,6 +73,23 @@ Un addon gratuito e un'app gratuita per Mac (Apple silicon o Intel) e Windows, s
 L'app aggiunge i prezzi di tutte le case del tuo ruleset senza chiavi (o dall'API di Blizzard con le tue credenziali), le vendite al giorno misurate nella tua casa e un piano per la giornata, con il perché di ogni riga e quanto è affidabile. L'addon parla italiano, inglese, tedesco, francese e spagnolo; anche l'app, con tedesco, francese e spagnolo in beta.
 
 Non sostituisce Auctionator, ci lavora insieme: riempie le sue liste della spesa (*Azeroth Capital · Spesa* e *Azeroth Capital · Occasioni*) con quantità e prezzi massimi, mette il suo controllo del prezzo accanto alla scheda di vendita di Auctionator e usa i prezzi di Auctionator quando non ne ha di più recenti. Cosa non fa: comprare o mettere all'asta da solo (nessun addon può), né darti gruppi e operazioni da configurare come TSM. È più nuovo e più piccolo degli altri, l'app per Mac non ha ancora la notarizzazione di Apple e l'installer per Windows non è ancora firmato, quindi entrambi i sistemi ti avvisano la prima volta.
+
+## I quattro a confronto
+
+Quello che dicono le pagine di ciascuno, al 19 dicembre 2026; l'ultimo è fatto da questo sito.
+
+| | Auctionator | TradeSkillMaster | Forever Profiteer | Azeroth Capital |
+|---|---|---|---|---|
+| Prezzo | Gratis | Gratis; piani Premium a pagamento | Gratis | Gratis |
+| Prezzi delle case dove non sei | No: le tue scansioni | Sì, con la sua app per computer | Sì, con la sua app per computer: tutte le case, ogni ora | Sì, con la sua app gratuita: tutte le case del tuo ruleset |
+| Senza app per computer | Lavora con le tue scansioni | È l'app a tenere aggiornati i prezzi | Lavora con le tue scansioni | Lavora con le tue scansioni |
+| Account | Nessuno | Un account TSM gratuito per l'app | Non descritto | Nessuno |
+| Vendite al giorno | Non descritto | Non descritto | Stimate, nella sua app | Stimate dalle tue scansioni; misurate nella tua casa dall'app |
+| Regole impostate una volta per molti oggetti | No: liste della spesa, schede di vendita e di annullamento | Sì: gruppi e operazioni | Non descritto | No |
+| Dove agisci | Le sue schede alla casa d'aste | Le sue finestre | Non descritto | Le finestre del gioco: tooltip, finestra di vendita, finestra della professione |
+| Ricette | Costo dei reagenti nella finestra delle professioni | Non descritto | Non descritto | Il guadagno di ogni ricetta dopo il taglio |
+
+*Non descritto*: le pagine dell'addon non lo dicevano quando la guida è stata verificata.
 
 ## Una lista per scegliere
 
@@ -112,3 +130,8 @@ Per cominciare no. Auctionator e Azeroth Capital lavorano con le tue scansioni. 
 ## Come teniamo aggiornata questa guida
 
 Questo confronto è stato verificato il 19 dicembre 2026 sulle pagine pubbliche di ciascun addon. Gli addon per Forever cambiano ogni settimana, quindi una funzione che qui manca può essere arrivata nel frattempo: controlla la pagina di ciascuno. Quando uno aggiunge o toglie qualcosa che questa guida cita, la guida viene corretta e la data cambia. Per l'economia in sé vedi [come fare gold in WoW Forever](/it/guides/how-to-make-gold-in-wow-forever/), [cosa fa l'addon Azeroth Capital](/it/addon/), [l'app per computer](/it/app/) e le [domande frequenti](/it/faq/); la [pagina di download](/it/download/) ha entrambi.
+
+## Fonti
+
+- Le pagine pubbliche di ciascun addon, verificate il 19 dicembre 2026: la [pagina CurseForge](https://www.curseforge.com/wow/addons/auctionator) di Auctionator, il [sito di TradeSkillMaster](https://tradeskillmaster.com/) con l'annuncio di TSM 4.15 e la pagina Premium, le pagine di Forever Profiteer e, per Azeroth Capital, la [pagina dell'addon](/it/addon/) e le [novità](/it/changelog/) di questo sito.
+- La [UI Add-On Development Policy](https://us.forums.blizzard.com/en/wow/t/ui-add-on-development-policy/24534) di Blizzard (in inglese): gli addon devono essere gratuiti.

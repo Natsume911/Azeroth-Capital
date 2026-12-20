@@ -1,11 +1,22 @@
 ---
 title: WoW Forever auction house: cut, deposits, undercutting and getting paid
+seo_title: WoW Forever Auction House Fees: 5% Cut, 15% Blackwater
 description: Faction houses take a 5% cut and Blackwater 15%; the deposit comes back only on a sale. How fees, auction lengths and undercuts work in WoW Forever.
 date: 2026-12-14
 updated: 2026-12-19
 order: 1
 ---
 In World of Warcraft: Forever every ruleset of a region has three auction houses: the Alliance's, the Horde's and the neutral Blackwater house in the goblin towns. A sale costs a cut of 5% at a faction house and 15% at Blackwater, and every listing costs a deposit worked out from what a merchant pays for the item, which you get back only if it sells. Price your goods just under the first price at which a real quantity is on sale, and check that the result still beats what a merchant pays.
+
+## What does the WoW Forever auction house charge?
+
+| | Alliance and Horde houses | Blackwater |
+|---|---|---|
+| Who trades there | Your own faction | Both factions, in Booty Bay, Gadgetzan and Everlook |
+| Cut on a sale | 5% | 15% |
+| An item sold for 1 gold nets | 95 silver | 85 silver |
+| Deposit for 2, 8 or 24 hours | 5%, 20% or 60% of what a merchant pays | Higher: Azeroth Capital assumes 25%, 100% or 300% until it measures yours |
+| Deposit back | Only if the auction sells | Only if the auction sells |
 
 ## Three houses for each ruleset
 

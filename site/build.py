@@ -42,7 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from content import DUNGEON_LORE, ICONS, MARKET_TEXT, T  # noqa: E402
-from content_pages import CATEGORIES, CATEGORY_MIN, CATEGORY_TEXT, FARMING_BLOCK, PROF_HUB, PROFESSION_IT, SITE_TEXT  # noqa: E402
+from content_pages import CATEGORIES, CATEGORY_MIN, CATEGORY_TEXT, FARMING_BLOCK, LEVELING_BLOCK, PROF_HUB, PROFESSION_IT, SITE_TEXT  # noqa: E402
 import freshness  # noqa: E402
 import market  # noqa: E402
 import scorecard  # noqa: E402
@@ -3568,8 +3568,27 @@ def item_link_lang(p, item):
 
 def live_blocks(p):
     """The live data a guide can hold ({name: HTML}, {name: Markdown}):
-    `farming-levels`, the best creature of each level band up to 40."""
+    `farming-levels`, the best creature of each level band up to 40, and
+    `leveling-links`, each profession's cheapest path 1-300."""
     html_out, md_out = {}, {}
+    if not MARKET:
+        return html_out, md_out
+    lv = guide_doc("leveling")
+    if LEVELING_PAGES:
+        tx = LEVELING_BLOCK[p.lang]
+        hl = "" if p.lang == "en" else ' hreflang="en"'
+        profs = sorted(LEVELING_PAGES.items(), key=lambda kv: PROFESSION_IT.get(lv["professions"][kv[0]]["name"], lv["professions"][kv[0]]["name"])
+                       if p.lang == "it" else lv["professions"][kv[0]]["name"])
+
+        def pname(slug):
+            name = lv["professions"][slug]["name"]
+            return PROFESSION_IT.get(name, name) if p.lang == "it" else name
+
+        links = " · ".join(f'<a href="{p.href("en", k)}"{hl}>{esc(pname(s_))} 1-300</a>' for s_, k in profs)
+        html_out["leveling-links"] = (f'<p class="live-link">{esc(tx["text"])} {links} '
+                                      f'(<a href="{p.href("en", LEVELING_HUB)}"{hl}>{esc(tx["all"])}</a>).</p>')
+        md_out["leveling-links"] = (tx["text"] + " " + " · ".join(f"[{pname(s_)} 1-300]({url('en', k)})" for s_, k in profs)
+                                    + f" ([{tx['all']}]({url('en', LEVELING_HUB)})).")
     doc = guide_doc("farming")
     if not (doc and isinstance(doc.get("houses_bands"), dict)):
         return html_out, md_out

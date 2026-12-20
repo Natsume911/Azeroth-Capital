@@ -1,5 +1,6 @@
 ---
 title: Alchemy gold making in WoW Forever: flasks and transmutes
+seo_title: WoW Forever Alchemy Gold Guide: Flasks and Transmutes
 description: Raid flasks, elixirs and transmutes in WoW Forever: what the December 2026 hotfixes did to herb and flask prices, cooldowns, and what a raid night costs.
 date: 2026-12-19
 updated: 2026-12-19
@@ -98,4 +99,9 @@ Count what you use over a few nights and price it at today's market, choosing fo
 
 ## How this guide is kept current
 
-Written on 19 December 2026; the prices above are from that day at EU Normal Alliance, not today's. For today's, see the [alchemy profession page](/professions/alchemy/), which ranks every recipe after the cut on the house you choose, the [Dreamfoil price page](/items/dreamfoil/), which marks the hotfix on its history, and the [Arcane Crystal price page](/items/arcane-crystal/) for the transmute's material. When a hotfix moves alchemy, the price pages mark it on the items it moved, and this guide is revised.
+Written on 19 December 2026; the prices above are from that day at EU Normal Alliance, not today's. For today's, see the [herb prices](/prices/herbs/) and [potion, elixir and flask prices](/prices/potions-and-flasks/) at the main houses, the [alchemy profession page](/professions/alchemy/), which ranks every recipe after the cut on the house you choose, the [Dreamfoil price page](/items/dreamfoil/), which marks the hotfix on its history, and the [Arcane Crystal price page](/items/arcane-crystal/) for the transmute's material. When a hotfix moves alchemy, the price pages mark it on the items it moved, and this guide is revised.
+
+## Sources
+
+- Blizzard, [WoW Forever hotfix notes](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-18-2026): the hotfixes of 11 December 2026 (fewer reagents for raid flasks, elixirs and potions) and 17 December 2026 (twice the herbs per node).
+- Prices: this site's hourly collection of every auction house through Blizzard's official [World of Warcraft API](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis), at the house and time named in the text; today's are on the [price pages](/prices/).

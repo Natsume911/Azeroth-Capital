@@ -1,5 +1,6 @@
 ---
 title: Trading between auction houses in WoW Forever: Alliance, Horde and Blackwater
+seo_title: Blackwater Auction House in WoW Forever: Trading Guide
 description: One character trades at its faction's house and at Blackwater; the other faction's house only through a second character. When a trade between houses pays.
 date: 2026-12-14
 updated: 2026-12-19
@@ -26,6 +27,8 @@ Before you carry anything, work out what you would really net. For a quantity bo
 5. **Net profit**: what is left after the purchase price.
 
 For example, 20 units bought at 1 gold each at your faction's house and sold at 1 gold 40 silver at Blackwater bring 28 gold gross. The cut takes 4 gold 20 silver, the purchase 20 gold: about 3 gold 80 silver is left before the deposit and any expiries. A gap that looks like 40% is closer to a fifth once the house has taken its share. As a rule, a Blackwater buyer must pay about 12% more than at your faction's house before you net the same.
+
+The [Blackwater arbitrage page](/markets/blackwater-arbitrage/) does this arithmetic every hour for each region and ruleset, both ways, after the cuts, and lists only gaps with auctions on both sides.
 
 ## Will it sell?
 

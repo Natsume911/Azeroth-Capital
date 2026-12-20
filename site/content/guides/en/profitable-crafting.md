@@ -1,5 +1,6 @@
 ---
 title: Profitable crafting in WoW Forever: how to judge a craft
+seo_title: Most Profitable Crafts in WoW Forever: How to Judge Them
 description: Materials at today's prices, the cut and the deposit, sales a day and the queue ahead of you, cooldowns: how to tell which WoW Forever crafts really pay.
 date: 2026-12-19
 updated: 2026-12-19
@@ -89,4 +90,8 @@ Sometimes. If the materials sell well and the product barely nets more after the
 
 ## How this guide is kept current
 
-Written on 19 December 2026; every figure above is from that morning at the house named, not today's. For today's margins see the profession pages, which rank every recipe after the cut on the house you choose: [Alchemy](/professions/alchemy/) and [Tailoring](/professions/tailoring/) among them. The [profession leveling planner](/professions/leveling/) works out the cheapest path to 300 from the same prices, with the [guide to leveling for the least gold](/guides/profession-leveling/) behind it, and the [alchemy guide](/guides/alchemy-gold-making/) covers flasks and transmutes. This guide is revised when a game change alters how crafting pays.
+Written on 19 December 2026; every figure above is from that morning at the house named, not today's. For today's margins see the [best professions for gold](/professions/), ranked every hour on the main houses, and the profession pages, which rank every recipe after the cut on the house you choose: [Alchemy](/professions/alchemy/) and [Tailoring](/professions/tailoring/) among them. The [profession leveling planner](/professions/leveling/) works out the cheapest path to 300 from the same prices, with the [guide to leveling for the least gold](/guides/profession-leveling/) behind it, and the [alchemy guide](/guides/alchemy-gold-making/) covers flasks and transmutes. This guide is revised when a game change alters how crafting pays.
+
+## Sources
+
+- Prices: this site's hourly collection of every auction house through Blizzard's official [World of Warcraft API](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis), at the house and time named in the text; today's are on the [price pages](/prices/).

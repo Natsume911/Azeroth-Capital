@@ -1,5 +1,6 @@
 ---
 title: Auction house flipping in WoW Forever: what really pays
+seo_title: Auction House Flipping in WoW Forever: What Pays
 description: Buy under value and resell in WoW Forever: the margin after cut and deposit, the sales floor, bait, market resets, merchant resales and Blackwater gaps.
 date: 2026-12-19
 updated: 2026-12-19
@@ -94,3 +95,8 @@ No. The game requires your click for each purchase. Addons can search, show the 
 ## How this guide is kept current
 
 Written on 19 December 2026; the examples are from that morning at the houses named, not today's prices. For today's, see each house's page (the [EU Normal Alliance page](/markets/eu-normal-alliance/) lists its items cheaper than usual, those worth more at auction than at a merchant, and those below what a merchant pays), the [price pages](/prices/) and the [daily market reports](/reports/). The scorecard's share changes every day. This guide is revised when a game change alters how flipping pays.
+
+## Sources
+
+- Blizzard, [WoW Forever hotfix notes](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-18-2026): the hotfixes of 11 December 2026 (fewer reagents for raid flasks, elixirs and potions) and 17 December 2026 (twice the herbs per node).
+- Prices: this site's hourly collection of every auction house through Blizzard's official [World of Warcraft API](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis), at the house and time named in the text; today's are on the [price pages](/prices/).

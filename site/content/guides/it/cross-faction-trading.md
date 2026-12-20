@@ -1,5 +1,6 @@
 ---
 title: Commerciare tra case d'aste in WoW Forever: Alleanza, Orda e Blackwater
+seo_title: Blackwater in WoW Forever: commerciare tra case d'aste
 description: Un personaggio commercia nella casa della sua fazione e a Blackwater; nell'altra fazione solo con un secondo personaggio. Quando un affare tra case rende.
 date: 2026-12-14
 updated: 2026-12-19
@@ -26,6 +27,8 @@ Prima di trasportare qualcosa, calcola quanto incasseresti davvero. Per una quan
 5. **Guadagno netto**: quello che resta dopo il prezzo d'acquisto.
 
 Per esempio, 20 unità comprate a 1 oro l'una nella casa della tua fazione e vendute a 1 oro e 40 argento a Blackwater fanno 28 oro lordi. Il taglio prende 4 oro e 20 argento, l'acquisto 20 oro: restano circa 3 oro e 80 argento prima del deposito e delle scadenze. Una differenza che sembra del 40% vale più o meno un quinto quando la casa ha preso la sua parte. In generale, a Blackwater il compratore deve pagare circa il 12% in più che nella tua casa perché tu incassi lo stesso.
+
+La pagina dell'[arbitraggio con Blackwater](/markets/blackwater-arbitrage/) (in inglese) fa questi conti ogni ora per ogni regione e ruleset, nei due sensi, dopo i tagli, e mostra solo le differenze con aste da entrambe le parti.
 
 ## Si venderà?
 

@@ -1,13 +1,16 @@
 ---
-title: WoW Forever profession leveling 1-300 for the least gold
-description: Any profession 1-300 in WoW Forever for less: orange recipes first, expected crafts on yellow and green, each rank before its cap, today's cheapest path.
+title: How profession leveling works in WoW Forever: ranks, skill-ups and cost
+seo_title: How Profession Leveling Works in WoW Forever: Ranks and Tips
+description: How WoW Forever professions level from 1 to 300: the four ranks and where to learn them, skill-up colours, what a point really costs, and the live cheapest path.
 date: 2026-12-14
-updated: 2026-12-14
+updated: 2026-12-20
 order: 3
 ---
-The cheapest way to 300 in WoW Forever is to pick, at each skill, the recipe whose skill point costs least once you subtract what its product sells for, to learn each rank before you reach its cap, and to sell back what you craft without flooding the market. Orange recipes give a point every craft; yellow and green ones give points only some of the time, so count the crafts you expect, not the crafts you hope for. Prices change from one house to the next, so the cheapest path on your house is not the one in a list made elsewhere.
+A WoW Forever profession goes from 1 to 300 through four ranks, Apprentice, Journeyman, Expert and Artisan, each learned before you reach its cap, by crafting recipes the game colours orange, yellow, green or grey by their chance of a skill point. The cheapest way up is to pick, at each skill, the recipe whose point costs least once you subtract what its product sells for, and to sell back what you craft without flooding the market.
 
-For today's numbers, the [live leveling guides](/professions/leveling/) work out the cheapest path from 1 to 300 for each profession at this hour's prices, on the main auction houses, with the steps, the materials and the total.
+<!-- live:leveling-links -->
+
+This guide explains how leveling works, so you can judge any path, including the one in front of you.
 
 ## Skill-up colours
 
@@ -22,12 +25,16 @@ Each recipe turns yellow and later grey at skills of its own, written in the gam
 
 ## Ranks and where to learn them
 
-A profession has four ranks, each with its own cap. As guides report for Forever:
+A profession has four ranks, each with its own cap. The classic-era ranks:
 
-- **Apprentice**: up to 75.
-- **Journeyman**: up to 150, from skill 50 and character level 10.
-- **Expert**: up to 225, from skill 125 and level 20.
-- **Artisan**: up to 300, from skill 200 and level 35.
+| Rank | Skill cap | Learned from skill | Character level |
+|---|---|---|---|
+| Apprentice | 75 | 1 | Any |
+| Journeyman | 150 | 50 | 10 |
+| Expert | 225 | 125 | 20 |
+| Artisan | 300 | 200 | 35 |
+
+The trainer's window shows a rank's skill, level and price before you pay: check them there.
 
 Trainers in the starting areas stop at Apprentice. In a city, a trainer teaches up to the rank below the one in their title: whoever teaches Expert is titled Artisan. Some Artisan ranks are learned from a special trainer, a book or a quest; First Aid and Cooking, for example, end with a quest.
 
@@ -63,7 +70,7 @@ A path that crafts two hundred of something has to sell them somewhere:
 
 ## What is new in Forever
 
-Forever brought more than 600 new recipes across professions and level ranges, so older leveling lists are incomplete. The Legacy system also touches professions: the Working Overtime perk improves the skill-up chance, and Dedicated Study gives a daily cooldown that raises your lowest tradeskill. Reaching 150, 225 and 300 in each primary profession that is not a gathering one counts towards Legacy challenges.
+Blizzard announced more than 600 new recipes for Forever across professions and level ranges, so older leveling lists are incomplete. The Legacy system also touches professions: the Working Overtime perk improves the skill-up chance, and Dedicated Study gives a daily cooldown that raises your lowest tradeskill. Reaching 150, 225 and 300 in each primary profession that is not a gathering one counts towards Legacy challenges.
 
 ## With Azeroth Capital
 

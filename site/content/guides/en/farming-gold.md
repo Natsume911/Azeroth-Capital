@@ -1,5 +1,6 @@
 ---
 title: Where to farm gold in WoW Forever at your level, and how to measure it
+seo_title: Where to Farm Gold in WoW Forever, Level by Level
 description: Pick ordinary creatures near your level whose drops sell, measure your own kills an hour, and stop before you farm more than your auction house buys.
 date: 2026-12-14
 updated: 2026-12-14
@@ -31,6 +32,8 @@ Look for spots where:
 - the creatures are close together and respawn while you are there;
 - their drops include something that sells at your house, not only grey items;
 - other players are not already clearing the same area.
+
+The [live farming guide](/farming/) ranks, every hour, the ordinary creatures and the herb and ore nodes worth the most in each level band on the main houses, from the loot players recorded and that hour's prices: a place to start before you measure your own pace.
 
 ## Gathering
 

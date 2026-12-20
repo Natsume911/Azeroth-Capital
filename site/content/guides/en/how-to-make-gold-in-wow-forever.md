@@ -1,5 +1,6 @@
 ---
 title: How to make gold in WoW Forever (December 2026 guide)
+seo_title: How to Make Gold in WoW Forever: Every Method (Dec 2026)
 description: Every way to make gold in WoW Forever, from zero to a raid-night budget: what each method takes, what it earns, its main risk and where to start.
 date: 2026-12-19
 updated: 2026-12-19
@@ -18,17 +19,21 @@ Whatever you sell, four numbers decide whether it pays:
 
 The [auction house basics](/guides/auction-house-basics/) explain the cut, the deposit and the auction lengths. Every method below assumes them.
 
-## Every method at a glance
+## What is the best way to make gold in WoW Forever?
 
-- **Gathering**: no gold needed; pays at every level; a hotfix or a crowd can halve the price overnight.
-- **Farming creatures**: no gold needed; pays what your own pace pays; the risk is farming more of a drop than the market buys.
-- **Crafting for profit**: a profession and a day's materials; pays a margin per craft on the units that sell; margins are often thin.
-- **Raid consumables**: Alchemy at high skill and tens of gold per batch; steady demand; recipes and reagents change with hotfixes.
-- **Auction house flipping**: gold to buy with; pays the gap after the cut; the risk is buying a price nobody pays.
-- **Merchants, both ways**: little capital; small, reliable gaps; anyone can buy the same goods.
-- **Blackwater and the other faction's house**: capital and a trip; pays price gaps between houses; few buyers at Blackwater.
-- **Enchanting services**: Enchanting and the formulas players ask for; pays a tip per enchant; costs your time.
-- **Disenchanting**: Enchanting skill and gear to break; pays the dust, essences and shards; Forever may not match the estimate.
+None for everyone: the right method depends on your level, the gold you have and the time you play. Each one at a glance:
+
+| Method | What you need | What it pays | Main risk |
+|---|---|---|---|
+| Gathering | No gold, a gathering profession | What you pick, from the first zone | A hotfix or a crowd can halve the price overnight |
+| Farming creatures | No gold, a spot to yourself | What your own pace pays | Farming more of a drop than the market buys |
+| Crafting for profit | A profession and a day's materials | A margin a craft on the units that sell | Margins are often thin |
+| Raid consumables | High Alchemy, tens of gold a batch | A margin on steady weekly demand | Recipes and reagents change with hotfixes |
+| Auction house flipping | Gold to buy with | The gap after the cut | Buying a price nobody pays |
+| Merchants, both ways | Little capital | Small, reliable gaps | Anyone can buy the same goods |
+| Blackwater and the other faction's house | Capital and a trip | Price gaps between houses | Few buyers at Blackwater |
+| Enchanting services | Enchanting and the formulas players ask for | A tip an enchant | Your time in the city |
+| Disenchanting | Enchanting skill and gear to break | Dust, essences and shards | Forever may not match the estimate |
 
 ## Gathering
 
@@ -38,7 +43,7 @@ Herbalism, Mining and Skinning pay from the first zone, and Fishing works wherev
 - **What it earns**: what you pick times its price. On 19 December 2026 on EU Normal Alliance, Dreamfoil, a high-level herb, sold for about 37 silver a unit.
 - **Main risk**: supply can change overnight. On 17 December Blizzard doubled the herbs each node gives, and Dreamfoil's daily market value at that house fell from about 74 silver on the 17th to about 37 silver on the morning of the 19th. Twice the herbs at half the price is roughly the same gold per node for a gatherer; for anyone who bought herbs the day before, it was a loss.
 
-The guide to [farming and gathering at your level](/guides/farming-gold/) shows how to measure what a route really pays you.
+The guide to [farming and gathering at your level](/guides/farming-gold/) shows how to measure what a route really pays you, and the price pages list every [herb](/prices/herbs/), [ore and bar](/prices/ore-and-bars/), [leather](/prices/leather/) and [cloth](/prices/cloth/) at the main houses.
 
 ## Farming creatures
 
@@ -145,7 +150,7 @@ It depends on your pace, your class, your house and the hour's prices, so a sing
 
 ### Which profession makes the most gold in WoW Forever?
 
-None in general. The one that pays is the one whose products your house buys every day at a margin after the cut, and that changes with hotfixes and prices. Alchemy carries raid flasks and transmutes; Enchanting sells services and disenchants; gathering pays from the start.
+None in general. The one that pays is the one whose products your house buys every day at a margin after the cut, and that changes with hotfixes and prices. Alchemy carries raid flasks and transmutes; Enchanting sells services and disenchants; gathering pays from the start. The [best professions page](/professions/) ranks them every hour on the main houses, by what each one's best recipe earns in a day.
 
 ### Is it better to sell at my faction's house or at Blackwater?
 
@@ -172,3 +177,8 @@ This guide was written on 19 December 2026. Every price in it is a dated example
 - [the live guides](/guides/#live): professions to 300, dungeons and farming spots, worked out again from each collection.
 
 When a hotfix or a game change moves one of these methods, this guide is revised and the date at the top changes.
+
+## Sources
+
+- Blizzard, [WoW Forever hotfix notes](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-18-2026): the hotfixes of 11 December 2026 (fewer reagents for raid flasks, elixirs and potions) and 17 December 2026 (twice the herbs per node).
+- Prices: this site's hourly collection of every auction house through Blizzard's official [World of Warcraft API](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis), at the house and time named in the text; today's are on the [price pages](/prices/).

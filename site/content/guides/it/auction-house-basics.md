@@ -1,11 +1,22 @@
 ---
 title: Casa d'aste di WoW Forever: taglio, depositi, prezzi sotto il tuo e incassi
+seo_title: Casa d'aste di WoW Forever: commissioni 5% e 15% Blackwater
 description: Le case delle fazioni trattengono il 5%, Blackwater il 15%; il deposito torna solo se l'asta vende. Come funzionano costi, durate e concorrenza.
 date: 2026-12-14
 updated: 2026-12-19
 order: 1
 ---
 In World of Warcraft: Forever ogni ruleset di una regione ha tre case d'aste: quella dell'Alleanza, quella dell'Orda e la casa neutrale di Blackwater nelle città dei goblin. Su ogni vendita la casa trattiene un taglio del 5% (casa di fazione) o del 15% (Blackwater), e ogni asta costa un deposito calcolato su quanto paga un mercante per l'oggetto, che torna solo se l'asta vende. Il prezzo giusto è appena sotto il primo prezzo a cui è in vendita una quantità vera, e deve comunque battere quello che paga un mercante.
+
+## Quanto costa la casa d'aste di WoW Forever?
+
+| | Case di Alleanza e Orda | Blackwater |
+|---|---|---|
+| Chi ci commercia | La tua fazione | Entrambe le fazioni, a Booty Bay, Gadgetzan ed Everlook |
+| Taglio su una vendita | 5% | 15% |
+| Un oggetto venduto a 1 oro ti lascia | 95 argento | 85 argento |
+| Deposito per 2, 8 o 24 ore | 5%, 20% o 60% di quanto paga un mercante | Più alto: Azeroth Capital conta 25%, 100% o 300% finché non misura il tuo |
+| Il deposito torna | Solo se l'asta vende | Solo se l'asta vende |
 
 ## Tre case per ogni ruleset
 

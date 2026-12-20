@@ -1,5 +1,6 @@
 ---
 title: Esche alla casa d'aste di WoW Forever: come funzionano e come evitarle
+seo_title: Esche all'asta in WoW Forever: come riconoscerle ed evitarle
 description: Un pezzo a metà prezzo e pubblichi tutto a quel prezzo. Come funziona l'esca alla casa d'aste di WoW Forever e come controllare prima di pubblicare.
 date: 2026-12-14
 updated: 2026-12-14

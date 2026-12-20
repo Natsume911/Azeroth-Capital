@@ -1,5 +1,6 @@
 ---
 title: Come vendere incantamenti in WoW Forever senza fissare la chat
+seo_title: Vendere incantamenti in WoW Forever: prezzo e scambio
 description: Chi cerca scrive in Commercio o sussurra: materiali più mancia, materiali in uno scambio, incanto nello slot non scambiato, ogni servizio registrato.
 date: 2026-12-14
 updated: 2026-12-19

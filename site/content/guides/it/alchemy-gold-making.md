@@ -1,5 +1,6 @@
 ---
 title: Alchimia in WoW Forever: fare oro con tonici e trasmutazioni
+seo_title: Alchimia in WoW Forever: oro con tonici e trasmutazioni
 description: Tonici, elisir e trasmutazioni in WoW Forever: cosa hanno fatto gli hotfix di dicembre 2026 a erbe e tonici, ricariche e costo della serata di raid.
 date: 2026-12-19
 updated: 2026-12-19
@@ -98,4 +99,9 @@ Conta quello che usi in qualche serata e dagli un prezzo al mercato di oggi, sce
 
 ## Come teniamo aggiornata questa guida
 
-Scritta il 19 dicembre 2026; i prezzi qui sopra sono di quel giorno su EU Normal Alliance, non di oggi. Per quelli di oggi guarda (in inglese) la [pagina della professione Alchimia](/professions/alchemy/), che ordina ogni ricetta dopo il taglio nella casa che scegli, la [pagina dei prezzi della Foglia Onirica](/items/dreamfoil/), che segna l'hotfix sul suo storico, e quella del [Cristallo Arcano](/items/arcane-crystal/) per il materiale della trasmutazione. Quando un hotfix sposta l'Alchimia, le pagine dei prezzi lo segnano sugli oggetti che ha spostato, e la guida viene rivista.
+Scritta il 19 dicembre 2026; i prezzi qui sopra sono di quel giorno su EU Normal Alliance, non di oggi. Per quelli di oggi guarda i [prezzi delle erbe](/it/prices/herbs/) e di [pozioni, elisir e tonici](/it/prices/potions-and-flasks/) sulle case principali e (in inglese) la [pagina della professione Alchimia](/professions/alchemy/), che ordina ogni ricetta dopo il taglio nella casa che scegli, la [pagina dei prezzi della Foglia Onirica](/items/dreamfoil/), che segna l'hotfix sul suo storico, e quella del [Cristallo Arcano](/items/arcane-crystal/) per il materiale della trasmutazione. Quando un hotfix sposta l'Alchimia, le pagine dei prezzi lo segnano sugli oggetti che ha spostato, e la guida viene rivista.
+
+## Fonti
+
+- Blizzard, [note degli hotfix di WoW Forever](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-18-2026) (in inglese): gli hotfix dell'11 dicembre 2026 (meno reagenti per tonici, elisir e pozioni da raid) e del 17 dicembre 2026 (erbe raddoppiate per nodo).
+- Prezzi: la raccolta oraria di questo sito da ogni casa d'aste tramite l'[API ufficiale di World of Warcraft](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis) di Blizzard, sulla casa e all'ora indicate nel testo; quelli di oggi sono nelle [pagine dei prezzi](/prices/) (in inglese).

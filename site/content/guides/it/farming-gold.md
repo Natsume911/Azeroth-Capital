@@ -1,5 +1,6 @@
 ---
 title: Dove farmare oro in WoW Forever al tuo livello, e come misurarlo
+seo_title: Dove farmare oro in WoW Forever, livello per livello
 description: Creature normali vicine al tuo livello con bottino che si vende, le tue uccisioni l'ora misurate, e mai più di quanto compra la tua casa d'aste.
 date: 2026-12-14
 updated: 2026-12-14
@@ -31,6 +32,8 @@ Cerca posti dove:
 - le creature sono vicine tra loro e riappaiono mentre sei lì;
 - il bottino comprende qualcosa che si vende nella tua casa, non solo oggetti grigi;
 - altri giocatori non stanno già ripulendo la stessa zona.
+
+La [guida al farming coi prezzi dell'ora](/farming/) (in inglese) mette in fila, ogni ora, le creature normali e i nodi di erbe e minerali che valgono di più in ogni fascia di livello sulle case principali, dal bottino registrato dai giocatori: un punto di partenza prima di misurare il tuo ritmo.
 
 ## Raccolta
 

@@ -1,5 +1,6 @@
 ---
 title: Come fare gold in WoW Forever: guida di dicembre 2026
+seo_title: Come fare gold in WoW Forever: tutti i metodi, dicembre 2026
 description: Tutti i modi per fare oro in WoW Forever, da zero al budget della serata di raid: cosa serve, quanto rende, il rischio principale e da dove partire.
 date: 2026-12-19
 updated: 2026-12-19
@@ -18,17 +19,21 @@ Qualunque cosa tu venda, quattro numeri decidono se conviene:
 
 Le [basi della casa d'aste](/it/guides/auction-house-basics/) spiegano taglio, deposito e durate. Tutti i metodi qui sotto le danno per scontate.
 
-## Tutti i metodi in breve
+## Qual è il modo migliore per fare oro in WoW Forever?
 
-- **Raccolta**: nessun oro da investire; rende a ogni livello; un hotfix o la troppa concorrenza possono dimezzare il prezzo da un giorno all'altro.
-- **Farming di creature**: nessun oro da investire; rende quanto rende il tuo ritmo; il rischio è raccogliere più bottino di quanto il mercato compri.
-- **Crafting per guadagnare**: una professione e i materiali di un giorno; rende un margine a creazione sulle unità che si vendono; i margini sono spesso sottili.
-- **Consumabili da raid**: Alchimia ad abilità alta e decine d'oro per lotto; domanda costante; ricette e reagenti cambiano con gli hotfix.
-- **Flipping alla casa d'aste**: oro per comprare; rende la differenza dopo il taglio; il rischio è comprare un prezzo che nessuno paga.
-- **Mercanti, nei due sensi**: poco capitale; differenze piccole ma sicure; chiunque può comprare la stessa merce.
-- **Blackwater e la casa dell'altra fazione**: capitale e un viaggio; rende le differenze di prezzo tra case; a Blackwater i compratori sono pochi.
-- **Servizi di incantamento**: Incantamento e le formule che i giocatori chiedono; rende una mancia a incantamento; costa il tuo tempo.
-- **Disincanto**: abilità di Incantamento ed equipaggiamento da disincantare; rende polveri, essenze e frammenti; Forever può non seguire la stima.
+Non ce n'è uno per tutti: dipende dal tuo livello, dall'oro che hai e dal tempo che giochi. Tutti i metodi in breve:
+
+| Metodo | Cosa serve | Cosa rende | Rischio principale |
+|---|---|---|---|
+| Raccolta | Nessun oro, una professione di raccolta | Quello che raccogli, dalla prima zona | Un hotfix o la concorrenza possono dimezzare il prezzo da un giorno all'altro |
+| Farming di creature | Nessun oro, un posto libero | Quanto rende il tuo ritmo | Raccogliere più bottino di quanto compra il mercato |
+| Crafting per guadagnare | Una professione e i materiali di un giorno | Un margine a creazione sulle unità che vendi | I margini sono spesso sottili |
+| Consumabili da raid | Alchimia alta, decine d'oro a lotto | Un margine su una domanda settimanale costante | Ricette e reagenti cambiano con gli hotfix |
+| Flipping alla casa d'aste | Oro per comprare | La differenza dopo il taglio | Comprare un prezzo che nessuno paga |
+| Mercanti, nei due sensi | Poco capitale | Differenze piccole ma sicure | Chiunque può comprare la stessa merce |
+| Blackwater e la casa dell'altra fazione | Capitale e un viaggio | Le differenze di prezzo tra case | A Blackwater i compratori sono pochi |
+| Servizi di incantamento | Incantamento e le formule che chiedono | Una mancia a incantamento | Il tuo tempo in città |
+| Disincanto | Abilità di Incantamento ed equipaggiamento da rompere | Polveri, essenze e frammenti | Forever può non seguire la stima |
 
 ## Raccolta
 
@@ -145,7 +150,7 @@ Dipende dal tuo ritmo, dalla classe, dalla tua casa e dai prezzi del momento: un
 
 ### Quale professione fa fare più oro in WoW Forever?
 
-Nessuna in assoluto. Rende quella i cui prodotti la tua casa compra ogni giorno con un margine dopo il taglio, e cambia con hotfix e prezzi. L'Alchimia ha tonici da raid e trasmutazioni; Incantamento vende servizi e disincanta; la raccolta rende fin dall'inizio.
+Nessuna in assoluto. Rende quella i cui prodotti la tua casa compra ogni giorno con un margine dopo il taglio, e cambia con hotfix e prezzi. L'Alchimia ha tonici da raid e trasmutazioni; Incantamento vende servizi e disincanta; la raccolta rende fin dall'inizio. La pagina delle [professioni che rendono di più](/it/professions/) le mette in fila ogni ora sulle case principali, per quanto rende in un giorno la ricetta migliore di ognuna.
 
 ### Conviene vendere nella casa della mia fazione o a Blackwater?
 
@@ -172,3 +177,8 @@ Questa guida è stata scritta il 19 dicembre 2026. Ogni prezzo che contiene è u
 - [le guide aggiornate](/it/guides/#live): professioni fino a 300, spedizioni e posti dove farmare, ricalcolati a ogni raccolta.
 
 Quando un hotfix o un cambiamento del gioco sposta uno di questi metodi, la guida viene rivista e la data in alto cambia.
+
+## Fonti
+
+- Blizzard, [note degli hotfix di WoW Forever](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-18-2026) (in inglese): gli hotfix dell'11 dicembre 2026 (meno reagenti per tonici, elisir e pozioni da raid) e del 17 dicembre 2026 (erbe raddoppiate per nodo).
+- Prezzi: la raccolta oraria di questo sito da ogni casa d'aste tramite l'[API ufficiale di World of Warcraft](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis) di Blizzard, sulla casa e all'ora indicate nel testo; quelli di oggi sono nelle [pagine dei prezzi](/prices/) (in inglese).

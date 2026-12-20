@@ -1,5 +1,6 @@
 ---
 title: Enchanting gold making in WoW Forever: disenchant and sell
+seo_title: WoW Forever Enchanting Gold Guide: Disenchant and Sell
 description: Disenchanting in WoW Forever: what can and cannot be broken, what dust, essences and shards are worth, buying gear to disenchant, and selling enchants.
 date: 2026-12-19
 updated: 2026-12-19
@@ -92,4 +93,9 @@ Look at sales a day as well as price. On 19 December at EU Normal Alliance, Drea
 
 ## How this guide is kept current
 
-Written on 19 December 2026; the prices above are from that morning at EU Normal Alliance, not today's. For today's, see the price pages of [Illusion Dust](/items/illusion-dust/), [Lesser Eternal Essence](/items/lesser-eternal-essence/), [Large Brilliant Shard](/items/large-brilliant-shard/) and [Nexus Crystal](/items/nexus-crystal/), each with every house. This guide is revised when a hotfix changes what disenchanting gives or what can be broken.
+Written on 19 December 2026; the prices above are from that morning at EU Normal Alliance, not today's. For today's, see [every enchanting material's price](/prices/enchanting-materials/) at the main houses, and the price pages of [Illusion Dust](/items/illusion-dust/), [Lesser Eternal Essence](/items/lesser-eternal-essence/), [Large Brilliant Shard](/items/large-brilliant-shard/) and [Nexus Crystal](/items/nexus-crystal/), each with every house. This guide is revised when a hotfix changes what disenchanting gives or what can be broken.
+
+## Sources
+
+- Blizzard, [WoW Forever hotfix notes](https://news.blizzard.com/en-us/article/24315281/wow-forever-hotfixes-december-18-2026): the hotfixes of 11 December 2026 (fewer reagents for raid flasks, elixirs and potions) and 17 December 2026 (twice the herbs per node).
+- Prices: this site's hourly collection of every auction house through Blizzard's official [World of Warcraft API](https://develop.battle.net/documentation/world-of-warcraft-classic/game-data-apis), at the house and time named in the text; today's are on the [price pages](/prices/).
