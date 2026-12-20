@@ -5,9 +5,18 @@ The addon's section is also its release notes on CurseForge.
 
 ## Unreleased
 
+### Added
+- **Works best with Auctionator: Azeroth Capital says what to buy and sell, Auctionator does it in a few clicks.** At the auction house, with Auctionator installed, the chips over the search give way to one button, *Buy today's list with Auctionator* (*Compra la lista di oggi con Auctionator*): Auctionator's Shopping tab opens with the same complete sets, each line an exact search of the game's own name for the item, with the quantity still missing and the most to pay. You buy with Auctionator's buttons. The Next step key's buy step does the same once a visit, then moves on to selling; *Today*'s bargains at the auction house (*Search it with Auctionator*) go there too. A name the game has not loaded yet, or one Auctionator refuses, is left out and said. Without Auctionator everything works as before.
+- **Buy the materials, from the profession window.** A button beside the recipe's line (*Compra i materiali*): for the plan's crafts left, else the path's stretch, else the number in the game's count box, what the recipe still lacks once your bags, bank and mail are counted, only in complete sets your gold (less the reserve) and the listings allow; merchant reagents are said, never searched at auction. With Auctionator one click opens its Shopping tab on them; without it the list over the auction house's search switches to that recipe (*For 20 × Elixir of …*, with *Whole list* to go back) and the first reagent's page opens with the quantity written. With the auction house closed the button waits and the recipe is offered first when it opens; a set that cannot close says why. Its tooltip is the set's overview: what you have, what to buy, the most to pay and where it comes from, the total.
+
+### Changed
+- **The Next step key serves the side you are on.** On the game's sell tab it puts the next thing to sell in the sell window first; on the buy pages it buys first, as before. Before, it served the purchases first while any was left.
+- **The undercut labels say what to do.** On the Auctions tab an undercut auction reads red *Cancel* (*Annulla*) when cancelling and posting again pays, amber *Wait* (*Aspetta*) when it does not (going under would pass your minimum, or the cheaper units sell soon anyway), with the reason on the row's hover.
+
 ### Fixed
 - **With Auctionator's autoscan on, our scan ran no more.** The full scan was left to Auctionator whenever its autoscan was on, but its default scan pages through searches and gives nothing the addon can read: the addon's prices went stale. It is now left to Auctionator only when Auctionator reads the whole house at once (its advanced option); otherwise ours runs as set.
 - **An Auctionator price with no age is not taken for today's.** Auctionator gives no age to a price over three weeks old or never seen; such a price is now left out instead of shown as *Auctionator, today*.
+- **What Auctionator's lists filter, said right.** The guide said Auctionator shows only the listings within the most to pay; it hides an item only when its cheapest listing is above it.
 
 ## 0.16.3
 
