@@ -799,7 +799,8 @@ function G.Evaluate(itemID, price, qty, o)
 		-- "of the Bear" and "of the Eagle" share an item and little else:
 		-- the variant's own book (the search just made, its listings of
 		-- that variant; else its levels in this house's scan), else none.
-		book, source = G.VariantBook(itemID, variantKey, sold)
+		-- (The item's sales a day are every variant's: not its wall.)
+		book, source = G.VariantBook(itemID, variantKey)
 		source = source or "variant"
 	else
 		book, source = G.BookFor(itemID, sold, o.commodity)

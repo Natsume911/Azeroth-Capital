@@ -521,6 +521,17 @@ do
 	check(has(t.lines[1], "Auction price unknown"), "and its disenchant line knows no price at auction for it: " .. tostring(t.lines[1]))
 	t = tooltip(15210, false, mock.link(15210, BEAR, "of the Bear"))
 	check(not lineWith(t, "No price for this variant"), "not without Shift")
+	-- A link the client no longer gives (the window closed half-way): the
+	-- scan keeps no variants rather than half of them.
+	local linkOf = C_AuctionHouse.GetReplicateItemLink
+	C_AuctionHouse.GetReplicateItemLink = function(i) if i == 1 then return nil end return linkOf(i) end
+	mock.now = mock.now + 60
+	S.requested, S.running, S.job, S.acc = nil, false, nil, nil
+	AzerothCapitalDB.scan = nil
+	S.Start()
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	check(AzerothCapitalDB.scan and AzerothCapitalDB.scan.items[15210] and AzerothCapitalDB.scan.variants == nil and S.vlost == nil, "a link missing: the item's row, no variants")
+	C_AuctionHouse.GetReplicateItemLink = linkOf
 	mock.replicate = {}
 end
 

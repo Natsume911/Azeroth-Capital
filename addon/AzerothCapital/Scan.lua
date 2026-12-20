@@ -477,16 +477,22 @@ local function read()
 				else
 					keepCheap(byPrice, unit, "")
 				end
-				-- Gear: its variant, from its link (none once the window
-				-- closed: the item's row only).
+				-- Gear: its variant, from its link. A link the client no
+				-- longer gives (the window closed half-way) leaves the
+				-- variants of this scan out: half of them would be wrong.
 				local g = gear[itemID]
 				if g == nil then
 					g = gearOf(itemID)
 					gear[itemID] = g
 				end
 				if g and linkOf then
-					local v = variantOf(linkOf(i))
-					if v ~= "" then keepVariant(vacc, itemID, v, unit, count) end
+					local link = linkOf(i)
+					if link then
+						local v = variantOf(link)
+						if v ~= "" then keepVariant(vacc, itemID, v, unit, count) end
+					else
+						S.vlost = true
+					end
 				end
 				S.read = S.read + 1
 				-- The same listing, for the merchant's price (Vendor.lua).
@@ -515,8 +521,8 @@ local function work()
 	say(ns.T("Scansione: preparo i prezzi…", "Scan: working out the prices…"))
 	local items, count, names = summarise(S.acc)
 	S.who = nil
-	local variants = S.vacc and next(S.vacc) and summariseVariants(S.vacc) or nil
-	S.vacc, S.gear = nil, nil
+	local variants = not S.vlost and S.vacc and next(S.vacc) and summariseVariants(S.vacc) or nil
+	S.vacc, S.gear, S.vlost = nil, nil, nil
 	local scan = { at = at, market = market, listings = S.read, items = items, names = names, variants = variants }
 	-- The record of the house, worked out without being written yet.
 	local H, change = ns.History, nil
@@ -617,7 +623,7 @@ function S.OnReplicate()
 		firstStart()
 	end
 	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
-	S.index, S.read, S.acc, S.who, S.vacc, S.gear = 0, 0, {}, {}, {}, {}
+	S.index, S.read, S.acc, S.who, S.vacc, S.gear, S.vlost = 0, 0, {}, {}, {}, {}, nil
 	if ns.Vendor then ns.Vendor.BeginScan(S.market) end
 	watch()
 	if S.total == 0 then
