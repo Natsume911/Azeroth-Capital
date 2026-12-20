@@ -87,6 +87,7 @@ AzerothCapitalAppData = {
 	},
 }
 ns.Touch()
+local saved0 = AzerothCapitalAppData
 
 -- ------------------------------------------------- the green corners, numbered
 do
@@ -175,6 +176,19 @@ do
 	check(#mock.calls == 3 and #mock.violations == 0, "three posts, all three the player's clicks")
 end
 
+-- What was posted is not offered again, this visit or the next: the
+-- record of your posts (Auctions.lua) says it is on sale.
+do
+	check(#A.Posts() == 0 and next(A.SellNow()) == nil, "all three posted: nothing left to offer, no corner")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	ah.displayMode = "CommoditiesSell"
+	check(#A.Posts() == 0 and A.Next() ~= "sell", "nor at the next visit: the key puts none of them in again")
+	ns.Char().posts = {}
+end
+
 -- When it stays still: no confirmation, a confirmation with no post of the
 -- player's, another view, a window that holds an item, writing off.
 do
@@ -214,6 +228,63 @@ do
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	mock.fire("AUCTION_HOUSE_SHOW")
 	check(next(A.posted) == nil and A.lastPost == nil, "a new visit starts the order again")
+end
+
+-- ----------------------------------- the plan's posts, less what is on sale
+-- Each line of the plan's posts is what it says less the units posted of
+-- it since the plan was made, at this house, on sale or sold (an auction
+-- that expired or was cancelled gave its units back): the list, the key
+-- and the corners. Without the app: a day's sales less what is on sale.
+do
+	local c = ns.Char()
+	c.posts, c.ends = {}, {}
+	local function need(id)
+		for _, e in ipairs(Q.PostList()) do if e.i == id then return e.need end end
+		return 0
+	end
+	check(need(118) == 10, "the plan: 10 Minor Healing Potions")
+	mock.now = mock.now + 10
+	ah.ItemSellFrame.location, ah.CommoditiesSellFrame.location = nil, nil
+	click(function() C_AuctionHouse.PostCommodity({ bag = 0, slot = 1 }, 3, 4, 400) end)
+	check(need(118) == 10, "a post the game has not confirmed yet: not counted")
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9201)
+	ah.ItemSellFrame.location, ah.CommoditiesSellFrame.location = nil, nil
+	check(need(118) == 6, "four posted: six left to offer: " .. need(118))
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(need(118) == 6, "the next visit too")
+	c.posts[#c.posts + 1] = "9200:118:3:400:" .. (AzerothCapitalAppData.generated - 60) .. ":24:0::::f"
+	check(need(118) == 6, "a post from before the plan: the plan knew it")
+	c.posts[#c.posts + 1] = "9202:118:2:400:" .. mock.now .. ":24:0::::n"
+	check(need(118) == 6, "a post at Blackwater: not this house's")
+	c.ends = { "9201:118:4:e:" .. mock.now .. ":m" }
+	check(need(118) == 10, "the auction expired: its units to post again")
+	c.ends = { "9201:118:4:s:" .. mock.now .. ":l" }
+	check(need(118) == 6, "sold: they count")
+	c.posts[#c.posts + 1] = "9203:118:6:400:" .. mock.now .. ":24:0::::f"
+	check(need(118) == 0 and A.SellNow()[118] == nil, "all ten posted: off the list and the corners")
+	local generated = AzerothCapitalAppData.generated
+	AzerothCapitalAppData.generated = mock.now + 1
+	mock.now = mock.now + 10
+	check(need(118) == 10, "a plan made after them: its own count")
+	AzerothCapitalAppData.generated = generated
+	-- Without the app: no more than a day's sales on sale.
+	AzerothCapitalAppData = nil
+	ns.Touch()
+	local ask = G.Ask
+	G.Ask = function(id, ctx) if id == 858 then return 900, 900, 5, "scan" end return ask(id, ctx) end
+	c.posts, c.ends = {}, {}
+	local own = need(858)
+	c.posts = { "9301:858:3:900:" .. mock.now .. ":24:0::::f" }
+	check(own == 5 and need(858) == 2, "without the app: five a day, three on sale, two to post: " .. own .. " " .. need(858))
+	c.ends = { "9301:858:3:s:" .. mock.now .. ":l" }
+	check(need(858) == 5, "sold: a day's sales again")
+	G.Ask = ask
+	AzerothCapitalAppData = saved0
+	c.posts, c.ends = {}, {}
+	ns.Touch()
 end
 
 -- ----------------------------------------- the quiet check of your auctions

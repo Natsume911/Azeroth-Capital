@@ -395,13 +395,15 @@ Q.FindInBags = findInBags
 -- merchant, at today's price for this house, never below a floor (what a
 -- merchant pays, after the cut, and four fifths of the usual price) nor
 -- above a ceiling (one and a half times the usual price), and no more
--- than a day's sales when the addon knows them.
+-- than a day's sales when the addon knows them, what is on sale of it
+-- already (Auctions.lua) counted in.
 Q.FLOOR = 0.8
 function Q.OwnPosts()
 	local G, T = ns.Guard, ns.Terminal
 	local out = {}
 	if not (G and T and T.LocalStock) then return out end
 	local cut = G.Cut()
+	local onSale = ns.Auctions and ns.Auctions.OnSale and ns.Auctions.OnSale() or {}
 	for _, l in ipairs(T.LocalStock()) do
 		if l.action == "sell" then
 			local ask, _, sold = G.Ask(l.i)
@@ -412,8 +414,8 @@ function Q.OwnPosts()
 				if vendor and vendor > 0 then min = math.max(min, math.ceil(vendor / (1 - cut)) + 1) end
 				local max = usual and math.floor(usual * ns.USUAL_CEILING + 0.5) or math.floor(ask * ns.USUAL_CEILING + 0.5)
 				local n = l.n
-				if sold and sold > 0 then n = math.min(n, math.max(1, math.floor(sold))) end
-				if min <= ask and ask <= max then
+				if sold and sold > 0 then n = math.min(n, math.max(1, math.floor(sold)) - (onSale[l.i] or 0)) end
+				if n > 0 and min <= ask and ask <= max then
 					out[#out + 1] = { i = l.i, n = n, min = min, normal = ask, max = max, name = l.name }
 				end
 			end
@@ -466,10 +468,25 @@ function Q.BandFor(itemID)
 	return nil
 end
 
+-- Units of each item posted since the app's plan was made (the newest
+-- save of this addon it had read, else when it made the data), at this
+-- house, still on sale or sold (Auctions.lua): the plan's posts less them
+-- are what is left to post, whatever visit they were posted in. `day`:
+-- only the last day's (today's lot of the stock for the reset).
+local function postedSince(day)
+	local A, d = ns.Auctions, ns.AppData()
+	if not (A and A.PostedSince and d) then return {} end
+	local since = tonumber(d.basis) or tonumber(d.generated) or 0
+	if day then since = math.max(since, ns.Now() - 86400) end
+	return A.PostedSince(since)
+end
+Q.PostedSince = postedSince
+
 -- What there is to post from the bags, without touching the queue: the
--- plan's posts, today's lot of the stock for the reset; without the app,
--- what the addon's own prices say to post. What was bought to disenchant
--- is never offered (Disenchant.lua D.Held).
+-- plan's posts, today's lot of the stock for the reset, each less what
+-- was posted of it since; without the app, what the addon's own prices
+-- say to post. What was bought to disenchant is never offered
+-- (Disenchant.lua D.Held).
 function Q.PostList()
 	local list = {}
 	local held = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
@@ -485,21 +502,24 @@ function Q.PostList()
 	-- The app's lists are for another house: nothing of them is posted here.
 	if not Q.HouseMatches() then return list end
 	local seen = {}
+	local posted = postedSince()
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local slot, count = findInBags(l.i)
-		local qty = math.min(positive(l.n) and l.n or count, count)
+		local qty = math.min(positive(l.n) and (l.n - (posted[l.i] or 0)) or count, count)
 		-- A malformed band is never posted.
 		local band = positive(l.min) and positive(l.normal) and positive(l.max) and l.min <= l.normal and l.normal <= l.max
+		-- (Posted whole since the plan: nothing left of it, and no reset lot.)
+		if band then seen[l.i] = true end
 		if slot and qty > 0 and band and not held[l.i] then
-			seen[l.i] = true
 			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = qty, min = l.min, normal = l.normal, max = l.max, k = tonumber(l.k) }
 		end
 	end
 	-- Today's lot of the stock for the reset.
+	local today = postedSince(true)
 	for _, l in ipairs(Q.ResetLots()) do
 		local slot, count = findInBags(l.i)
-		if slot and count > 0 and not seen[l.i] and not held[l.i] then
-			local qty = math.min(l.n, count)
+		local qty = math.min(l.n - (today[l.i] or 0), count)
+		if slot and qty > 0 and not seen[l.i] and not held[l.i] then
 			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name) .. ns.T(" (lotto del reset)", " (reset lot)"), need = qty, min = l.min, normal = l.normal, max = l.max, reset = true }
 		end
 	end

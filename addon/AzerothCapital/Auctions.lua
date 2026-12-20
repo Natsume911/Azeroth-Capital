@@ -91,6 +91,50 @@ function A.Open(c, item)
 	return out
 end
 
+-- The house a post was made at is the one the player is at ("n" for
+-- Blackwater, "f" for a faction's).
+local function here()
+	return ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "n" or "f"
+end
+
+-- Units of each item this character posted at the house the player is at
+-- after `since` (a time), that are still on sale or sold: an auction that
+-- expired or was cancelled gave its units back, to be posted again.
+-- { [itemID] = units }.
+function A.PostedSince(since)
+	local c = ns.Char()
+	local out = {}
+	if not c then return out end
+	local back = {}
+	for _, e in ipairs(A.Ends(c)) do
+		if e.id ~= 0 and (e.outcome == "e" or e.outcome == "c") then back[e.id] = true end
+	end
+	local house = here()
+	since = tonumber(since) or 0
+	for _, p in ipairs(A.Posts(c)) do
+		if p.item and p.at > since and (p.house == "n" and "n" or "f") == house and not (p.id ~= 0 and back[p.id]) then
+			out[p.item] = (out[p.item] or 0) + p.qty
+		end
+	end
+	return out
+end
+
+-- Units of each item this character has on sale at the house the player
+-- is at, as far as the record knows (A.Open, their time not run out).
+-- { [itemID] = units }.
+function A.OnSale()
+	local c = ns.Char()
+	local out = {}
+	if not c then return out end
+	local house, now = here(), ns.Now()
+	for _, p in ipairs(A.Open(c)) do
+		if p.item and (p.house == "n" and "n" or "f") == house and p.at + p.hours * 3600 > now then
+			out[p.item] = (out[p.item] or 0) + p.qty
+		end
+	end
+	return out
+end
+
 -- ------------------------------------------------------------ posting
 
 -- Posts sent that the game has not confirmed yet, oldest first: { c, f
