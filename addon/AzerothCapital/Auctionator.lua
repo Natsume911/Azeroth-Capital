@@ -85,6 +85,21 @@ function A.UnderCeiling(scan, itemID, ceiling)
 	return units
 end
 
+-- The name a list's term searches: the client's (Auctionator's search and
+-- its exact match are in the client's language: an Italian client finds
+-- «Sanguesacro», never «Kingsblood»); the line's own name only while the
+-- client has not loaded the item (asked for, so the next push has it).
+-- nil for a name Auctionator refuses (; ^ or a double quote) or none.
+local function listName(itemID, given)
+	local name, why = A.ClientName(itemID)
+	if name then return name end
+	if why ~= "loading" or type(given) ~= "string" then return nil end
+	given = ns.Plain(given)
+	if given == "" or given:match("^#%d+$") or given:find("[;%^\"]") then return nil end
+	return given
+end
+A.ListName = listName
+
 -- What is still to buy: the plan's complete sets, a craft's reagents
 -- together and only crafts the gold (less the plan's reserve) and the
 -- listings can complete (Sets.lua), and the bargains within the gold the
@@ -93,7 +108,8 @@ end
 -- of this house saw on sale within its ceiling (Auctionator hides an item
 -- only when its cheapest listing is over the ceiling; the quantity we give
 -- it may go up the book past it): the sets are worked out on that scan,
--- however old, so they stay whole, and each bargain is cut to it.
+-- however old, so they stay whole, and each bargain is cut to it. Each
+-- term names the item as the client does (listName).
 function A.Lists(api)
 	local shop, deals = {}, {}
 	if ns.Queue.OtherEconomy() then return shop, deals end
@@ -103,14 +119,15 @@ function A.Lists(api)
 	local scan = Sc and Sc.ForHouse and Sc.Market and Sc.ForHouse(Sc.Market()) or nil
 	local sets = ns.Sets and ns.Sets.Compute({ scan = scan })
 	for _, e in ipairs(sets and ns.Sets.All(sets) or {}) do
-		if not e.vendor and e.need > 0 and type(e.name) == "string" then
+		local name = not e.vendor and e.need > 0 and listName(e.i, e.name)
+		if name then
 			local n = e.need
 			-- A line outside a set (an older app's, one by one): cut to it too.
 			if not e.set then
 				local under = A.UnderCeiling(scan, e.i, e.max)
 				if under then n = math.min(n, under) end
 			end
-			if n > 0 then shop[#shop + 1] = A.Term(api, e.name, tonumber(e.max), n) end
+			if n > 0 then shop[#shop + 1] = A.Term(api, name, tonumber(e.max), n) end
 		end
 	end
 	-- Without the app: the bargains from the addon's own scans. The gear
@@ -118,7 +135,8 @@ function A.Lists(api)
 	local list = ns.Queue.Deals()
 	local left = sets and sets.left or 0
 	for _, l in ipairs(list) do
-		if type(l.name) == "string" and not bought[l.i] then
+		local name = not bought[l.i] and listName(l.i, l.name)
+		if name then
 			local n, max = tonumber(l.n), tonumber(l.max)
 			-- No more than the last scan saw on sale within the ceiling.
 			local under = n and A.UnderCeiling(scan, l.i, max)
@@ -128,7 +146,7 @@ function A.Lists(api)
 				n = math.min(n, math.floor(math.max(0, left) / max))
 				left = left - n * max
 			end
-			if (not d and not (under and n and n <= 0)) or (n and n > 0) then deals[#deals + 1] = A.Term(api, ns.Plain(l.name), max, n) end
+			if (not d and not (under and n and n <= 0)) or (n and n > 0) then deals[#deals + 1] = A.Term(api, name, max, n) end
 		end
 	end
 	return shop, deals

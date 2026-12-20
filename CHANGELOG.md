@@ -39,6 +39,7 @@ The addon's section is also its release notes on CurseForge.
 - **With Auctionator's autoscan on, our scan ran no more.** The full scan was left to Auctionator whenever its autoscan was on, but its default scan pages through searches and gives nothing the addon can read: the addon's prices went stale. It is now left to Auctionator only when Auctionator reads the whole house at once (its advanced option); otherwise ours runs as set.
 - **An Auctionator price with no age is not taken for today's.** Auctionator gives no age to a price over three weeks old or never seen; such a price is now left out instead of shown as *Auctionator, today*.
 - **What Auctionator's lists filter, said right.** The guide said Auctionator shows only the listings within the most to pay; it hides an item only when its cheapest listing is above it.
+- **Auctionator's lists in your game's language.** The lists *Azeroth Capital · Shopping* and *· Bargains* named the items as the app does, in English, while Auctionator searches the game's own names: on an Italian game they found nothing. Each line now names the item as the game does; the app's name only while the game has not loaded the item, and a name Auctionator refuses is left out.
 
 ## 0.16.3
 

@@ -743,6 +743,40 @@ do
 	mock.fire("AUCTION_HOUSE_CLOSED")
 end
 
+-- =====================================================================
+-- Auctionator's lists, made while the house is closed: each term names
+-- the item as the client does (its search and its exact match are in the
+-- client's language), the app's name only while the client has not loaded
+-- the item; a name Auctionator refuses is left out.
+-- =====================================================================
+W.state(mock, ns, {})
+do
+	local lists = {}
+	Auctionator = { API = { v1 = {
+		ConvertToSearchString = function(_, t) return '"' .. t.searchString .. '"' end,
+		CreateShoppingList = function(_, name, terms) lists[name] = terms end,
+	} } }
+	mock.addons.Auctionator = true
+	local function names(which)
+		local out = {}
+		for _, t in ipairs(lists[which[1]] or lists[which[2]] or {}) do out[#out + 1] = t:match('^"(.-)"$') or t end
+		table.sort(out)
+		return table.concat(out, ", ")
+	end
+	check(Au.Push() and names(Au.SHOP) == "Fiordifuoco, Olio di fuoco, Sanguegrom" and names(Au.DEALS) == "Occhiali della tigre",
+		"the lists in the client's names: " .. names(Au.SHOP) .. " / " .. names(Au.DEALS))
+	local grom, oil = CLIENT[W.GROMSBLOOD], CLIENT[W.FIRE_OIL]
+	CLIENT[W.GROMSBLOOD], CLIENT[W.FIRE_OIL] = nil, 'Olio "di" fuoco'
+	mock.loadRequests = {}
+	Au.Push()
+	check(names(Au.SHOP) == "Fiordifuoco, Gromsblood", "a name not loaded yet: the app's meanwhile; one Auctionator refuses: left out: " .. names(Au.SHOP))
+	local asked = false
+	for _, id in ipairs(mock.loadRequests) do if id == W.GROMSBLOOD then asked = true end end
+	check(asked, "and the name not loaded is asked for, for the next push")
+	CLIENT[W.GROMSBLOOD], CLIENT[W.FIRE_OIL] = grom, oil
+	noAuctionator()
+end
+
 check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. ((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].m or ""))
 
 io.write(string.format("shop tests: %d passed, %d failed\n", passed, failures))
