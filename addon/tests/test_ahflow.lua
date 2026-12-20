@@ -578,6 +578,41 @@ do
 	mock.fire("AUCTION_HOUSE_SHOW")
 end
 
+-- ------------------------------------------------------- your last sales
+-- With Shift, an item's tooltip says your last three sales of it from the
+-- sale invoices every character kept: what a unit brought after the cut,
+-- and when. No other player's name is in them.
+do
+	AzerothCapitalAppData = nil
+	AzerothCapitalDB.scan = { at = mock.now - 600, market = S.Market(), listings = 1, items = { [929] = { 3000, 30, 3, 3100, { 3000, 30 } } } }
+	local c = ns.Char()
+	c.invoices = {
+		{ kind = "sale", item = "Healing Potion", itemId = 929, n = 5, amount = 14250, cut = 750, at = mock.now - 9 * 86400, id = "a" },
+		{ kind = "sale", item = "Healing Potion", itemId = 929, n = 2, amount = 5700, cut = 300, at = mock.now - 3 * 86400, id = "b" },
+		{ kind = "purchase", item = "Healing Potion", itemId = 929, n = 20, amount = 50000, at = mock.now - 3600, id = "c" },
+		{ kind = "sale", item = "Healing Potion", n = 1, amount = 2900, cut = 150, at = mock.now - 5 * 3600, id = "d" },
+		{ kind = "sale", item = "Lesser Healing Potion", itemId = 858, n = 4, amount = 3600, cut = 200, at = mock.now - 600, id = "e" },
+		{ kind = "sale", item = "Healing Potion", itemId = 929, n = 10, amount = 27000, cut = 1500, at = mock.now - 86400 * 2 - 7200, id = "f" },
+	}
+	-- Another character's sale counts too.
+	AzerothCapitalDB.characters["Player-1403-0B0B0B0B"] = { name = "Alt", invoices = {
+		{ kind = "sale", item = "Healing Potion", itemId = 929, n = 3, amount = 8400, cut = 450, at = mock.now - 20 * 86400, id = "g" },
+	} }
+	ns.Touch()
+	local sales = ns.Auctions.LastSales(929)
+	check(#sales == 3 and sales[1].n == 1 and sales[1].unit == 2900 and sales[2].n == 10 and sales[2].unit == 2700 and sales[3].n == 2 and sales[3].unit == 2850,
+		"the last three sales, newest first, a unit's net (the one with only a name too); never a purchase")
+	local t = tooltip(929, true)
+	local line = lineWith(t, "Your last sales: ")
+	check(line == "Your last sales: 1 at 29s net, 5 h ago · 10 at 27s net, 2 d ago · 2 at 28s 50c net, 3 d ago", "under Shift: " .. tostring(line))
+	check(not lineWith(tooltip(929), "Your last sales"), "not without Shift")
+	check(not lineWith(tooltip(118, true), "Your last sales"), "an item never sold: no line")
+	AzerothCapitalDB.characters["Player-1403-0B0B0B0B"] = nil
+	c.invoices = {}
+	AzerothCapitalAppData = saved
+	ns.Touch()
+end
+
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))
 
 io.write(string.format("auction flow tests: %d passed, %d failed\n", passed, failures))

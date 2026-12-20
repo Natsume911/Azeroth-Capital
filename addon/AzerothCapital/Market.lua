@@ -475,9 +475,9 @@ end
 -- (every craft and every reagent), what was paid, the raid night, a
 -- crate's hand-ins, the options side by side (a merchant, the auction
 -- house, disenchanting), the price and the sales a day, who sells it,
--- what a product fetches, the gear's points, a disenchant's results, a
--- recipe's figures, a coming event, where to find it, a merchant paying
--- more, and where the prices come from, last.
+-- your last sales, what a product fetches, the gear's points, a
+-- disenchant's results, a recipe's figures, a coming event, where to find
+-- it, a merchant paying more, and where the prices come from, last.
 local INFO = { 0.82, 0.82, 0.82 }
 
 -- «prezzi di 6 h fa»: how old prices over STALE are, for the hint's right.
@@ -696,6 +696,10 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	-- new one redraws it).
 	local sellers = ns.Scan and ns.Scan.SellersText and ns.Scan.SellersText(itemID)
 	if sellers then tooltip:AddLine(sellers, INFO[1], INFO[2], INFO[3]) end
+	-- Your own last sales of it, from the sale invoices: what a unit
+	-- brought after the cut, and when.
+	local mine = ns.Auctions and ns.Auctions.LastSalesText and ns.Auctions.LastSalesText(itemID)
+	if mine then tooltip:AddLine(mine, INFO[1], INFO[2], INFO[3], true) end
 	if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), worth, 1, 1, 1, 1, 1, 1) end
 	if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
 	-- Each result of a disenchant, its chance and value; the skill.

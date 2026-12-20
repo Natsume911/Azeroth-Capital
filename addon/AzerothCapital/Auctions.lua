@@ -256,6 +256,68 @@ function A.OnSystemMessage(text)
 	if type(id) == "number" then A.RecordEnd(0, id, 0, outcome, "y") end
 end
 
+-- ------------------------------------------------------------ your sales
+
+-- The sale invoices every character kept (Capture.lua: no other player's
+-- name in them), by item: { [itemID or name] = { { n, unit, at }, … } },
+-- an invoice the client gave no item id for under its name. Kept under
+-- the stamp (ns.Memo): a tooltip asks again and again.
+local function salesByItem()
+	local out = {}
+	for _, c in pairs(ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
+		for _, e in ipairs(type(c) == "table" and type(c.invoices) == "table" and c.invoices or {}) do
+			local units, amount, at = type(e) == "table" and tonumber(e.n) or 0, type(e) == "table" and tonumber(e.amount) or 0, type(e) == "table" and tonumber(e.at)
+			local key = type(e) == "table" and e.kind == "sale" and (tonumber(e.itemId) or (type(e.item) == "string" and e.item)) or nil
+			if key and units > 0 and amount > 0 and at then
+				local list = out[key]
+				if not list then
+					list = {}
+					out[key] = list
+				end
+				list[#list + 1] = { n = units, unit = math.floor(amount / units + 0.5), at = at }
+			end
+		end
+	end
+	return out
+end
+
+-- Your last sales of an item at auction, the newest first, `limit` of them
+-- (3 by default): { n = units, unit = what a unit brought after the cut,
+-- at }, from every character's sale invoices.
+function A.LastSales(itemID, limit)
+	if not itemID then return {} end
+	local index = ns.Memo and ns.Memo("auctions:sales", salesByItem) or salesByItem()
+	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	local name = info and (info(itemID)) or nil
+	local out = {}
+	for _, list in ipairs({ index[itemID] or {}, type(name) == "string" and index[name] or {} }) do
+		for _, x in ipairs(list) do out[#out + 1] = x end
+	end
+	table.sort(out, function(a, b) return a.at > b.at end)
+	for k = #out, (limit or 3) + 1, -1 do out[k] = nil end
+	return out
+end
+
+local function ago(at)
+	local m = math.floor((ns.Now() - at) / 60)
+	if m < 1 then return ns.T("adesso", "just now") end
+	if m < 60 then return string.format(ns.T("%d min fa", "%d min ago"), m) end
+	if m < 48 * 60 then return string.format(ns.T("%d h fa", "%d h ago"), math.floor(m / 60)) end
+	return string.format(ns.T("%d g fa", "%d d ago"), math.floor(m / 1440))
+end
+
+-- The tooltip's line (with Shift): «Le tue ultime vendite: 5 a 28s 50c
+-- netti, 3 g fa · …». nil when there is none.
+function A.LastSalesText(itemID)
+	local sales = A.LastSales(itemID, 3)
+	if #sales == 0 then return nil end
+	local parts = {}
+	for k, x in ipairs(sales) do
+		parts[k] = string.format(ns.T("%d a %s netti, %s", "%d at %s net, %s"), x.n, ns.Coins(x.unit), ago(x.at))
+	end
+	return ns.T("Le tue ultime vendite: ", "Your last sales: ") .. table.concat(parts, " · ")
+end
+
 -- ------------------------------------------------------------ the record
 
 -- How many posts have an end, of those whose time is up: what the record
