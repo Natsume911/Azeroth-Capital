@@ -3501,6 +3501,7 @@ def market_prepare(guides):
     and the guides' titles."""
     global SALES_MEASURED
     m = MARKET
+    MAIN_HOUSES.clear()
     SALES_MEASURED = any((m.stats(m.default, i) or {}).get("sales") is not None for i in m.published)
     SLUG_SET.clear()
     SLUG_SET.update(m.slugs.values())
@@ -3520,9 +3521,14 @@ def market_prepare(guides):
         GUIDE_TITLES[lang] = {g["slug"]: g["title"] for g in guides[lang]}
 
 
+MAIN_HOUSES = []  # main_houses(), worked out once a build (market_prepare)
+
+
 def main_houses():
     """The main house of each of the two big regions (EU, then US): the one
     with the most units on sale; the default house leads when it is one."""
+    if MAIN_HOUSES:
+        return MAIN_HOUSES
     m = MARKET
     out = []
     for region in ("eu", "us"):
@@ -3532,6 +3538,7 @@ def main_houses():
     if not out:
         out.append(m.default)
     out.sort(key=lambda k: k != m.default)
+    MAIN_HOUSES[:] = out
     return out
 
 
