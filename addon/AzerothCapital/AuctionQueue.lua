@@ -677,20 +677,30 @@ local function analyse(e, rows)
 		for _, r in ipairs(rows) do
 			if not r.own and not r.alt and r.unit < e.mine then e.ahead = e.ahead + r.qty end
 		end
-		local market, _, sold = ns.GetPrice(e.i)
-		local floor = market and math.floor(market * 0.75) or nil
-		for _, l in ipairs(ns.Lists().posts or {}) do
-			if l.i == e.i and positive(l.min) then floor = l.min end
-		end
-		if floor and competitor - 1 < floor then
-			e.hold = "floor"
-		elseif sold and sold > 0 and e.ahead <= sold / 4 then
-			e.hold = "soon"
-		end
+		e.hold = Q.Hold(e.i, competitor, e.ahead)
 	end
 	continueScan()
 end
 Q.Analyse = analyse
+
+-- Whether cancelling an undercut auction to post it again is worth it
+-- (cancelling loses the deposit): nil when it is, else why not: "floor"
+-- (going under `competitor`, the cheapest price others ask, would take the
+-- price under the floor: the plan's minimum, else three quarters of the
+-- market value) or "soon" (the units others sell under yours, `ahead`,
+-- are no more than a quarter of a day's sales: they sell soon anyway).
+-- Also the floor and the sales a day. The Auctions tab's labels say the
+-- same (NativeAuction.lua).
+function Q.Hold(itemID, competitor, ahead)
+	local market, _, sold = ns.GetPrice(itemID)
+	local floor = market and math.floor(market * 0.75) or nil
+	for _, l in ipairs(ns.Lists().posts or {}) do
+		if l.i == itemID and positive(l.min) then floor = l.min end
+	end
+	if floor and competitor and competitor - 1 < floor then return "floor", floor, sold end
+	if sold and sold > 0 and (tonumber(ahead) or 0) <= sold / 4 then return "soon", floor, sold end
+	return nil, floor, sold
+end
 
 -- The sellers of a search result that is not all this character's: the
 -- first name it lists that is not one of the player's characters

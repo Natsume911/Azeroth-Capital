@@ -130,22 +130,22 @@ do
 	-- The label on the game's Auctions tab.
 	local row = mock.widget()
 	row.rowData = mock.owned[1]
-	check(A.PaintRow(row) and A.Added(row).label:GetText() == "sotto: 24c · Varek", "the label names the seller: " .. tostring(A.Added(row).label:GetText()))
+	check(A.PaintRow(row) and A.Added(row).label:GetText() == "Annulla · sotto: 24c · Varek", "the label names the seller: " .. tostring(A.Added(row).label:GetText()))
 	ns.SetLanguage("en")
 	A.PaintRow(row)
-	check(A.Added(row).label:GetText() == "undercut: 24c · Varek", "in English: " .. tostring(A.Added(row).label:GetText()))
+	check(A.Added(row).label:GetText() == "Cancel · undercut: 24c · Varek", "in English: " .. tostring(A.Added(row).label:GetText()))
 	ns.SetLanguage(nil)
 	-- A seller of a connected realm: the name alone, the column is narrow.
 	mock.commodityResults[2447] = { { unitPrice = 25, quantity = 4, numOwnerItems = 0, owners = { "Thalia-Stormrage" }, totalNumberOfOwners = 1 } }
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 	A.PaintRow(row)
-	check(A.Added(row).label:GetText() == "sotto: 25c · Thalia", "a seller of another realm, without the realm: " .. tostring(A.Added(row).label:GetText()))
+	check(A.Added(row).label:GetText() == "Annulla · sotto: 25c · Thalia", "a seller of another realm, without the realm: " .. tostring(A.Added(row).label:GetText()))
 	check(db.rivals["Thalia-Stormrage"] and db.rivals["Thalia-Stormrage"].n == 1, "remembered with the realm, so a whisper reaches them")
 	-- No name in the search: the label as before.
 	mock.commodityResults[2447] = { { unitPrice = 25, quantity = 4, numOwnerItems = 0 } }
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 	A.PaintRow(row)
-	check(A.Added(row).label:GetText() == "sotto: 25c", "no name: the price alone")
+	check(A.Added(row).label:GetText() == "Annulla · sotto: 25c", "no name: the price alone")
 	-- Only the player's own characters under the auction: no undercut.
 	mock.commodityResults[2447] = { VAREK[1], VAREK[2], VAREK[5] }
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)

@@ -467,7 +467,7 @@ do
 	box:SetRows({ 1 }, function(frame, data) frame.rowData = mock.owned[data] end)
 	A.PaintAuctions()
 	local label = A.Added(box.rows[1].frame).label
-	check(label and label:GetText() == "sotto: 18c", "the undercut label: " .. tostring(label and label:GetText()))
+	check(label and label:GetText() == "Annulla · sotto: 18c", "the undercut label, with what to do: " .. tostring(label and label:GetText()))
 	mock.owned = {}
 end
 ah:Hide()

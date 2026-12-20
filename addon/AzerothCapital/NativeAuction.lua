@@ -23,9 +23,12 @@
 --          of the tooltip's «Vendi a»; never a material or recipe of a
 --          profession never read); the game's right-click puts them in the
 --          sell window.
---   Undercut  on the game's Auctions tab, your undercut auctions get a red
---          label with the price under yours and who asks it (the game's
---          own window names every seller); your other characters are
+--   Undercut  on the game's Auctions tab, your undercut auctions get a
+--          label that says what to do: red «Annulla» when a cancel and a
+--          new post pay, amber «Aspetta» when they do not (AuctionQueue.lua
+--          Q.Hold: the floor, the units about to sell), with the price
+--          under yours and who asks it (the game's own window names every
+--          seller), and why on the row's hover; your other characters are
 --          never counted as undercutting you. Cancelling is the game's
 --          button.
 --
@@ -44,7 +47,7 @@ local RED, GREEN, AMBER = N.COLORS.red, N.COLORS.green, N.COLORS.amber
 -- What the addon adds to a game frame is kept beside it, never in it:
 -- weak tables keyed by the frame (the price written, the corner, a label).
 local function weak() return setmetatable({}, { __mode = "k" }) end
-local written, setAt, corners, labels, ceilings = weak(), weak(), weak(), weak(), weak()
+local written, setAt, corners, labels, ceilings, reasons, hovered = weak(), weak(), weak(), weak(), weak(), weak(), weak()
 
 local WAIT = { "si aggancia quando apri la casa d'aste", "attaches when the auction house opens" }
 N.Define("auction:chips", { "Asta: lista della spesa sopra la ricerca", "Auction: the shopping list over the search" }, WAIT)
@@ -679,27 +682,112 @@ A.under = {}
 -- (the search's rows and the scan both tell them). nil when it is not
 -- undercut or nothing tells. An undercut with a name is remembered
 -- (Rivals.lua).
+-- Third value: how many units others sell under yours (what is ahead of
+-- your auction), as far as the search or the scan tells.
 function A.Undercut(info)
 	if type(info) ~= "table" or info.status == 1 or not info.buyoutAmount or not info.itemKey then return nil end
 	local id = info.itemKey.itemID
 	local mine = ns.OwnUnitPrice(info.buyoutAmount, info.quantity or 1)
 	local cheapest, seller
+	local ahead = 0
 	local live = ns.Guard and ns.Guard.live and ns.Guard.live[id]
 	if live and ns.Now() - (tonumber(live.at) or 0) <= 180 then
 		local l = live.levels and live.levels[1]
 		if l then cheapest, seller = l[1], l[3] end
+		-- (The search's levels leave your characters' units out.)
+		for _, x in ipairs(live.levels or {}) do
+			if tonumber(x[1]) and x[1] < mine then ahead = ahead + (tonumber(x[2]) or 0) end
+		end
 	else
 		local S = ns.Scan
 		local s = S and S.Last()
 		local p = s and s.items and s.items[id]
-		if type(p) == "table" and s.market == S.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600 then cheapest, seller = S.Under(s, id, mine) end
+		if type(p) == "table" and s.market == S.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600 then
+			cheapest, seller = S.Under(s, id, mine)
+			-- The scan's cheapest levels, less those only your characters sell.
+			local who = S.Sellers(s, id)
+			local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
+			for k = 1, #flat - 1, 2 do
+				local unit, units = tonumber(flat[k]), tonumber(flat[k + 1]) or 0
+				local own = who and who.levels[(k + 1) / 2] == false
+				if unit and unit < mine and not own then ahead = ahead + units end
+			end
+		end
 	end
 	if not (cheapest and cheapest < mine) then return nil end
 	if seller then
 		A.under[id] = { name = seller, at = ns.Now() }
 		if ns.Rivals then ns.Rivals.Saw(seller, id, cheapest) end
 	end
-	return cheapest, seller
+	return cheapest, seller, ahead
+end
+
+-- What to do with one of your auctions that is undercut: { cheapest,
+-- seller, ahead, mine, hold (AuctionQueue.lua Q.Hold: nil when a cancel and
+-- a new post pay, else "floor" or "soon"), floor, sold }. nil when it is
+-- not undercut or nothing tells.
+function A.Verdict(info)
+	local cheapest, seller, ahead = A.Undercut(info)
+	if not cheapest then return nil end
+	local id = info.itemKey.itemID
+	local v = { cheapest = cheapest, seller = seller, ahead = ahead or 0, mine = ns.OwnUnitPrice(info.buyoutAmount, info.quantity or 1) }
+	local Q = ns.Queue
+	if Q and Q.Hold then v.hold, v.floor, v.sold = Q.Hold(id, cheapest, v.ahead) end
+	return v
+end
+
+-- Why, for the row's hover: what to do and the reason, in a few lines.
+function A.VerdictLines(v)
+	local who = v.seller and (ns.Rivals and ns.Rivals.Short(v.seller) or v.seller) or nil
+	local out = {}
+	local under = string.format(T("%d in vendita sotto il tuo prezzo di %s, il più basso a %s", "%d on sale under your price of %s, the cheapest at %s"), v.ahead, ns.Coins(v.mine), ns.Coins(v.cheapest))
+		.. (who and (" (" .. who .. ")") or "") .. "."
+	if v.hold == "floor" then
+		out[1] = { T("Aspetta: annullarla non conviene", "Wait: a cancel does not pay"), AMBER }
+		out[2] = { under }
+		out[3] = { string.format(T("Per passarle davanti scenderesti a %s, sotto il tuo minimo di %s.", "Getting ahead would take you to %s, under your minimum of %s."), ns.Coins(math.max(1, v.cheapest - 1)), ns.Coins(v.floor or 0)) }
+	elseif v.hold == "soon" then
+		out[1] = { T("Aspetta: annullarla non conviene", "Wait: a cancel does not pay"), AMBER }
+		out[2] = { under }
+		out[3] = { string.format(T("Sono meno di un quarto di quanti se ne vendono in un giorno (%s): si vendono presto, poi tocca alla tua.", "They are under a quarter of a day's sales (%s): they sell soon, then yours does."), ns.Count and ns.Count(v.sold or 0) or tostring(v.sold)) }
+	else
+		out[1] = { T("Annullala e rimettila", "Cancel it and post again"), RED }
+		out[2] = { under }
+		out[3] = { v.floor and string.format(T("Rimetterla a %s resta sopra il tuo minimo di %s; annullando perdi il deposito.", "Posting again at %s stays above your minimum of %s; cancelling loses the deposit."), ns.Coins(math.max(1, v.cheapest - 1)), ns.Coins(v.floor))
+			or T("Nessun minimo noto per questo oggetto; annullando perdi il deposito.", "No minimum known for this item; cancelling loses the deposit.") }
+	end
+	out[#out + 1] = { T("Annulli col pulsante Annulla del gioco.", "You cancel with the game's Cancel button."), { 0.6, 0.6, 0.6 } }
+	return out
+end
+
+-- The hover of a row with a label: the game's tooltip, if it shows one for
+-- the row, gets the reason under it; else the reason alone.
+function A.RowTooltip(row)
+	local lines = reasons[row]
+	local label = labels[row]
+	local tt = GameTooltip
+	if not (lines and label and label:IsShown() and tt and tt.AddLine) then return false end
+	if not (type(tt.IsShown) == "function" and tt:IsShown()) then
+		tt:SetOwner(row, "ANCHOR_RIGHT")
+		A.tipOwner = row
+	end
+	for k, l in ipairs(lines) do
+		local c = l[2] or { 1, 1, 1 }
+		tt:AddLine(l[1], c[1], c[2], c[3], k > 1)
+	end
+	tt:Show()
+	return true
+end
+
+local function hookHover(frame)
+	if hovered[frame] or type(frame.HookScript) ~= "function" then return end
+	hovered[frame] = true
+	-- Added after the game's own hover script, never in place of it.
+	frame:HookScript("OnEnter", function(self) ns.Safe(A.RowTooltip, self) end)
+	frame:HookScript("OnLeave", function(self)
+		if A.tipOwner == self and GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+		A.tipOwner = nil
+	end)
 end
 
 -- Whether the auction house's own answers about an item are at hand: a
@@ -754,9 +842,9 @@ end
 
 function A.PaintRow(frame, elementData)
 	if type(frame) ~= "table" then return false end
-	local c, seller = A.Undercut(rowInfo(frame, elementData))
+	local v = A.Verdict(rowInfo(frame, elementData))
 	local label = labels[frame]
-	if c and not label then
+	if v and not label then
 		-- In the bid column, which buyout-only auctions leave empty: as
 		-- wide as the column and on one line, so a long price is cut short
 		-- inside it rather than written over the item's name (0.10.0 ran
@@ -772,14 +860,21 @@ function A.PaintRow(frame, elementData)
 		labels[frame] = label
 	end
 	if not label then return false end
-	if c then
-		-- «sotto: 24s 75c · Nome»: the name without its realm, cut short
-		-- by the column as a long price is.
-		local who = ns.Rivals and ns.Rivals.Short(seller) or seller
-		label:SetText(string.format(T("sotto: %s", "undercut: %s"), ns.Coins(c)) .. (who and (" · " .. who) or ""))
+	if v then
+		-- «Annulla · sotto: 24s 75c · Nome» in red when a cancel and a new
+		-- post pay, «Aspetta · …» in amber when they do not: what to do
+		-- first, so the column cuts the name short rather than the verb.
+		local who = v.seller and (ns.Rivals and ns.Rivals.Short(v.seller) or v.seller) or nil
+		local verb = v.hold and T("Aspetta", "Wait") or T("Annulla", "Cancel")
+		local color = v.hold and AMBER or RED
+		label:SetText(verb .. " · " .. string.format(T("sotto: %s", "undercut: %s"), ns.Coins(v.cheapest)) .. (who and (" · " .. who) or ""))
+		label:SetTextColor(color[1], color[2], color[3])
 		label:Show()
+		reasons[frame] = A.VerdictLines(v)
+		hookHover(frame)
 		return true
 	end
+	reasons[frame] = nil
 	label:Hide()
 	return false
 end

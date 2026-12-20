@@ -589,7 +589,10 @@ do
 	local box = ah.AuctionsFrame.AllAuctionsList.ScrollBox
 	box:SetRows({ 1, 2 }, function(frame, data) frame.rowData = mock.owned[data] end)
 	local label = A.Added(box.rows[1].frame).label
-	check(label and label:IsShown() and label:GetText() == "sotto: 40s", "the undercut auction gets a red label with the price under it: " .. tostring(label and label:GetText()))
+	-- 3 units under yours, a day's sales 400: they sell soon, a cancel
+	-- does not pay (AuctionQueue.lua Q.Hold): amber, «Aspetta».
+	check(label and label:IsShown() and label:GetText() == "Aspetta · sotto: 40s",
+		"the undercut auction gets a label with what to do (wait, amber) and the price under it: " .. tostring(label and label:GetText()))
 	check(A.Added(box.rows[2].frame).label == nil, "a sold one does not")
 	-- A row the game has not filled yet (no row data, no element data), or
 	-- whose auction the list has just dropped (an index with nothing behind
@@ -609,7 +612,7 @@ do
 	C_AuctionHouse.GetOwnedAuctionInfo = function(i) return mock.owned[i] end
 	first.data = 1
 	A.PaintAuctions()
-	check(label:IsShown() and label:GetText() == "sotto: 40s", "its data back (an index into your auctions): the label again")
+	check(label:IsShown() and label:GetText() == "Aspetta · sotto: 40s", "its data back (an index into your auctions): the label again")
 	-- The label keeps to the bid column: its width, on one line, to the
 	-- right (a long price is cut short there, never over the item's name).
 	local row = mock.widget()
@@ -622,7 +625,7 @@ do
 		return made
 	end)
 	row.rowData = mock.owned[1]
-	check(A.PaintRow(row) and made and made:GetText() == "sotto: 40s", "a new row's label: " .. tostring(made and made:GetText()))
+	check(A.PaintRow(row) and made and made:GetText() == "Aspetta · sotto: 40s", "a new row's label: " .. tostring(made and made:GetText()))
 	check(made and made.SetWidth == (PRICE_DISPLAY_WIDTH or 120) and made.SetWordWrap == false and made.SetMaxLines == 1 and made.SetJustifyH == "RIGHT",
 		"as wide as the bid column, one line, to the right")
 	C_AuctionHouse.GetOwnedAuctionInfo = nil
