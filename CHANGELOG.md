@@ -3,6 +3,20 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **No more empty boxes where the game's fonts have no sign.** The vendor flips' row on *Today* says *from the auction house to a merchant*, a trade between the houses *Blackwater, then Alliance*, the path's hover *Alchemy from 62 to 150*; the vendor flip list's filters say *max 12s*, *min 50s*, *within your gold* and its sort *v* (biggest first) or *^* (smallest first). A test now fails if any text of the addon uses a sign the game cannot draw.
+- **Today's one action from the app's plan shows its figures**, like any other: about how much it brings (the app's own figure), in about how long (the same minutes the list counts for that work) and its gold an hour, on *Today* and on the next-step bar. A step the app gives no figure for shows none. Its title is white, as an opportunity's.
+- **The market in words**: *EU · RP · Alliance* at the top of the window and in `/ac status`, no more *eu/rp/alliance*.
+- **Professions in your language on Today**: a craft's row says *Cooking* or *Cucina* as the Professions tab does, not the game's English name.
+
+### Changed
+- **The prices' age said once**, in the footer of every tab (*Prices from the app, 2 h ago · …*), no longer also in Today's top line (it stays on its hover).
+- **The free app offered once, quietly.** Without the app, the footer no longer shows a link; one small *Daily plan: free app* button sits where *Sync* goes, and its click shows the link to copy. The link now leads to the site's download page (azerothcapital.com/download), not to GitHub.
+- **Professions tab**: professions at their end (300 of 300) come after the ones still on their way; the cards no longer repeat *to 300* (the bar shows it; a path that stops earlier still says where); the line under the stretch is the first step alone, short enough to read whole (*First buy “Formula: Wizard Oil” at the auction house (about 5g 76s)*), the rest on hover.
+- **Plainer words.** In Italian the vendor flips are *Affari col mercante* (they were *Arbitraggio NPC*); the addon's window is called by its name, *Azeroth Capital*, not *the terminal* (*Open Azeroth Capital*, *Window at 120%*, *then Sync (/ac sync)*); a farm spot never farmed says *farm here 10 minutes and I'll tell you what it pays*; a trainer's skill or price not seen yet is called an *estimate*. Every command keeps working as before (`/ac vendor`, `/ac npc`, `/ac arbitraggio`, `/ac terminal`).
+
 ## 0.16.1
 
 ### Fixed
