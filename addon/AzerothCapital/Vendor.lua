@@ -1196,10 +1196,11 @@ function V.Busy()
 	return p ~= nil
 end
 
--- Asks again once the wait is over, so the buttons come back by themselves.
+-- Asks again once the wait is over (a second past it: the clock counts
+-- whole seconds), so the buttons come back by themselves.
 local function waitAnswer(p)
 	if C_Timer and C_Timer.After then
-		C_Timer.After(V.WAIT, function() if V.pending == p then ns.Safe(V.Busy) end end)
+		C_Timer.After(V.WAIT + 1, function() if V.pending == p then ns.Safe(V.Busy) end end)
 	end
 end
 
