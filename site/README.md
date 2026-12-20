@@ -15,9 +15,9 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 
 | Address | What |
 | --- | --- |
-| `/` | home, the addon first: what it is beside a table of what known materials sell for this hour (with `MARKET_DATA`), where the addon shows up in the game, the week's movers and the price search, the optional app in one block, five questions, the closing band |
+| `/` | home, the addon first: what it is beside a table of what known materials sell for this hour (with `MARKET_DATA`); one pinned scene on *Today* (the app's screenshot, from its first row to the whole page); where the addon shows up in the game, as a row of cards; the week's movers and the price search; the optional app in four steps; the film; six tiles; five questions; the closing band (see "Motion" below) |
 | `/addon/` | what the addon does in game: what is new, buy, craft and sell in three steps, the features in six groups (the details to open), what it will and won't do, commands, installation |
-| `/app/` | the optional desktop app for Mac and Windows: each of its pages with its screenshot (live prices, the character made up: "App screenshots" below), the 45-second video |
+| `/app/` | the optional desktop app for Mac and Windows: each of its pages with its screenshot (live prices, the character made up: "App screenshots" below), the 45-second film |
 | `/enchanting/` | the enchanting services (0.12) |
 | `/download/` | the addon first (CurseForge or the .zip), then the optional Mac and Windows apps; requirements, install steps, checksums |
 | `/guides/`, `/guides/<slug>/` | the guides, from `content/guides/<lang>/<slug>.md` |
@@ -45,25 +45,36 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 - **Feedback function:** `functions/api/feedback.js`, a Cloudflare Pages Function at `/api/feedback` (deployed from a `functions/` folder beside the built site). It forwards the form to the Discord webhook in the secret `DISCORD_WEBHOOK_FEEDBACK` as a new post of the #feedback forum (its title `[Bug] …`), and stores nothing. It refuses a body over 8 KB, a message outside 10 to 2000 characters, a contact over 100, and a form sent less than 3 seconds after its page loaded; a filled honeypot gets an "ok" and nothing is sent; mentions cannot ping and links show no preview. The form fills the version, platform and client from the link that opened it (`/feedback/?v=0.12.1&p=addon&c=1.60`; `p` is `addon`, `mac`, `windows` or `site`). Its tests are `test_feedback.mjs`, outside `functions/`, which Pages would turn into routes.
 - **Screenshots:** `assets/shot-<name>[-it]-<2000|1000>.webp`, the app's window on live prices in the dark theme (see "App screenshots" below), made with `scripts/screenshots-window.cjs` and converted with `python3 site/webp.py <file> <name>` (Pillow). The README's and CurseForge's English screenshots are in `docs/screenshots/`.
 - **Pictures of the game:** `assets/game-<name>[-it]-<1000|2000>.webp`; see "Pictures of the game" below.
-- **The promotional video** (`assets/video/`, on `/app/` and in the press kit): one 45-second cut per language and a vertical one, a tour of the desktop app. Its poster, `promo-<lang>-poster.webp` (1920×1080), is drawn by `node site/og.js video/` with the home page's promise (`hero_title`, and `poster_sub` under it) and needs Pillow for the WebP. The video's own opening card (its first four seconds) still says an older line; changing it means cutting the video again.
+- **The promotional video** (`assets/video/`, on the home, `/app/` and in the press kit; nothing of it is downloaded before the visitor presses play): one 45-second cut per language and a vertical one, a tour of the desktop app. Its poster, `promo-<lang>-poster.webp` (1920×1080), is drawn by `node site/og.js video/` with the home page's promise (`hero_title`, and `poster_sub` under it) and needs Pillow for the WebP. The video's own opening card (its first four seconds) still says an older line; changing it means cutting the video again.
 
 ## Pictures of the game
 
-The app's screenshots show the desktop app, so they appear on `/app/` and in the press kit only, captioned as "App screenshots" below says. The addon's pages show the game itself, from files that are added when they exist: a block whose file is missing shows the lines the addon writes instead, never a stand-in picture, and the build never needs the file. Adding a file to `site/assets/` is enough: the next build uses it and sizes it from the file.
+The app's screenshots show the desktop app: on the home, `/app/` and in the press kit, always captioned as "App screenshots" below says, and never in the place of the game. The addon's blocks show the game itself, from files that are added when they exist: a block whose file is missing shows the lines the addon writes instead, never a stand-in picture, and the build never needs the file. Adding a file to `site/assets/` is enough: the next build uses it and sizes it from the file.
 
 | File | Where | What it must show |
 | --- | --- | --- |
-| `game-today-1000.webp`, `game-today-2000.webp` | home, across the page under the hero; `/addon/`, group *Today* | the terminal on *Today*, Obsidian style: the one action on top with its button and at least five rows of the ranking, an auction house hall beside it |
+| `game-today-1000.webp`, `game-today-2000.webp` | home, the first card of the row; `/addon/`, group *Today* | the terminal on *Today*, Obsidian style: the one action on top with its button and at least five rows of the ranking, an auction house hall beside it |
 | `game-tooltip-1000.webp` | home and `/addon/`, *Tooltip* | an item's tooltip without Shift: the verdict line and its number, the bag slot with its green corner in the frame |
 | `game-sell-1000.webp` | home, *Sell window*; `/addon/`, *Auction house* | the sell window with the price typed and the line under Post (the bait case if it comes up) |
 | `game-profession-1000.webp` | home and `/addon/`, *Profession window* | Alchemy: the bar to 300 with its ticks, the profit on each row |
 | `game-enchant-1000.webp`, `game-enchant-2000.webp` | home, *Trade chat*; `/addon/`, *Enchanting*; `/enchanting/`, across the page under the hero | the request alert in a capital city with *Reply* and *Invite*, names covered |
-| `game-farm-1000.webp` | `/addon/`, *Out in the world* | a merchant's window with the *+…s at auction* label on a real item |
+| `game-farm-1000.webp` | home, *Merchant window*; `/addon/`, *Out in the world* | a merchant's window with the *+…s at auction* label on a real item |
 
 - **Sizes:** 16:10. The `-1000` file is 1000 × 625 and is enough beside a text; the `-2000` file (up to 2000 × 1250; a 1920 × 1080 screenshot gives 1728 × 1080) is for the two places across the page. Either may be there alone.
 - **Italian:** `game-<name>-it-1000.webp` (and `-it-2000`) for the Italian pages, with the game in Italian; without it, the Italian pages show the English picture.
 - **Making them:** take the screenshot in game (1920 × 1080 or larger) with names hidden (Options › Interface › Names) and the chat cropped, no player's name anywhere, then `python3 site/webp.py ~/Desktop/today.png game-today`: it cuts to 16:10 from the centre and writes both files, never enlarging. For the pictures beside a text, crop around the subject first, at least 1000 pixels wide.
 - Their descriptions and captions are `game_pics` in `content.py`; the lines shown until then are in `places` and `addon_groups`.
+
+## Motion
+
+`assets/motion.js` (plain JavaScript, no library, on the home, `/addon/` and `/app/`) and the last block of `site.css`. Little moves, and only `transform`, `opacity` and `clip-path`:
+
+- blocks marked `data-reveal` rise 30 px and fade in once, when their top passes 85% of the screen (`--d` staggers them by 0.15 s); the home's first words do the same with CSS alone;
+- one pinned scene on the home (`.scene`, 220vh tall, 170svh on a phone): the script writes `--p` (0 to 1) while it is pinned, the stylesheet fades the title and pulls the screenshot back from `--z` times its size to the whole page;
+- `data-p="enter"` (the market band, which widens from a rounded card to the page, and the film's card, which grows from 0.9 to 1): `--p` from the screen's foot to 30% from its top. The scroll listener runs only while one of these is on screen;
+- the cards' row gets its dots and arrows; the app's screenshot follows the step read (wide screens); the film starts on a click (`preload="none"`) and stops when scrolled away.
+
+Every hidden or moved state sits under `html.js` and `prefers-reduced-motion: no-preference`: without the script, or with reduced motion, each page is whole and still. The price tables are never hidden, moved or delayed.
 
 ## App screenshots
 
