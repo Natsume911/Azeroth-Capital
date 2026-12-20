@@ -2357,6 +2357,33 @@ function T.WithRaid(lines, room, empty)
 	return lines
 end
 
+-- A list cut to the `room` rows its column shows: the `rows`, then the
+-- `keep` lines after them (why a craft cannot be bought: what the gold
+-- lacks), which stay whatever is cut. When not all fit, the row before
+-- them says how many more there are, and a click on it shows the whole
+-- shopping list (/ac shop, its answer in the Commands tab). A new list.
+function T.FitList(rows, keep, room)
+	keep = keep or {}
+	room = math.max(1, math.floor(tonumber(room) or (#rows + #keep)))
+	local out = {}
+	if #rows + #keep <= room then
+		for _, l in ipairs(rows) do out[#out + 1] = l end
+		for _, l in ipairs(keep) do out[#out + 1] = l end
+		return out
+	end
+	-- One row says what is left out; the lines to keep first, then the
+	-- rows in the room left.
+	local kept = math.min(#keep, room - 1)
+	local shown = math.max(0, room - 1 - kept)
+	for k = 1, shown do out[#out + 1] = rows[k] end
+	local more = (#rows - shown) + (#keep - kept)
+	out[#out + 1] = { TX.muted .. string.format(ns.T("+%d altre: clic per la lista intera", "+%d more: click for the whole list"), more) .. "|r", TX.muted .. "/ac shop|r", nil,
+		{ string.format(ns.T("+%d altre", "+%d more"), more), ns.T("La lista intera: /ac shop, o un clic qui. La finestra più alta ne mostra di più.", "The whole list: /ac shop, or a click here. A taller window shows more of it.") },
+		function() if ns.Typed then ns.Typed("shop") end end }
+	for k = 1, kept do out[#out + 1] = keep[k] end
+	return out
+end
+
 local function fillProduction(p)
 	local c = T.Cycle()
 	local crafts = {}
@@ -2390,8 +2417,9 @@ local function fillProduction(p)
 	end
 	-- What to buy now: the plan's complete sets, a craft's reagents
 	-- together, each saying which craft it is for; then a line for each
-	-- craft whose set cannot be completed, and why.
-	local shop = {}
+	-- craft whose set cannot be completed, and why (kept when the rows do
+	-- not all fit: T.FitList).
+	local shop, whys = {}, {}
 	local sets = c.sets
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		local left = string.format("%d× %s", l.need, l.name or "")
@@ -2407,7 +2435,7 @@ local function fillProduction(p)
 		end }
 	end
 	for _, why in ipairs(sets and sets.why or {}) do
-		shop[#shop + 1] = { TX.loss .. why .. "|r", "", nil, { why, ns.Sets.GoldText(sets) } }
+		whys[#whys + 1] = { TX.loss .. why .. "|r", "", nil, { why, ns.Sets.GoldText(sets) } }
 	end
 	-- Without the app: what the auction house's list holds (the path to
 	-- 300, the bargains and trades from your scans), each with its purpose.
@@ -2422,7 +2450,7 @@ local function fillProduction(p)
 				function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end }
 		end
 	end
-	p.shop:Fill(shop, ns.T("Niente da comprare adesso.", "Nothing to buy right now."))
+	p.shop:Fill(T.FitList(shop, whys, p.shop:Capacity()), ns.T("Niente da comprare adesso.", "Nothing to buy right now."))
 	-- Secure buttons change only out of combat.
 	if not (InCombatLockdown and InCombatLockdown()) then
 		local profs = T.Professions()

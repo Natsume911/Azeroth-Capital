@@ -1,0 +1,88 @@
+-- Tests of the terminal's «Da comprare» / «To buy» list when its rows do
+-- not all fit (Terminal.lua T.FitList): the lines that say why a craft
+-- cannot be bought (what the gold lacks) stay, and one row says how many
+-- more there are, a click showing the whole list (/ac shop). Against the
+-- simulated client, with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_terminal_tobuy.lua
+--
+-- The world: sets_world.lua, with the gold for one craft of the first
+-- elixir only (three lines to buy) and the second held back (one line
+-- saying why).
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+local W = dofile("sets_world.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(s, part) return type(s) == "string" and s:find(part, 1, true) ~= nil end
+local function strip(t) return ((tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", "")):gsub("|r", "")) end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.autoScan = false
+local T = ns.Terminal
+
+-- ----------------------------------------------------------- the cut
+do
+	local function rows(n, tag)
+		local out = {}
+		for k = 1, n do out[k] = { tag .. k, "" } end
+		return out
+	end
+	local all = T.FitList(rows(3, "r"), rows(1, "w"), 10)
+	check(#all == 4 and all[1][1] == "r1" and all[4][1] == "w1", "room for all: the rows, then why")
+	local cut = T.FitList(rows(5, "r"), rows(2, "w"), 5)
+	check(#cut == 5 and cut[1][1] == "r1" and cut[2][1] == "r2" and has(strip(cut[3][1]), "+3 altre: clic per la lista intera") and cut[4][1] == "w1" and cut[5][1] == "w2",
+		"five rows of room: two rows, how many more, both reasons: " .. strip(cut[3][1]))
+	check(strip(cut[3][2]) == "/ac shop" and type(cut[3][5]) == "function" and type(cut[3][4]) == "table" and has(cut[3][4][2], "/ac shop"), "the row names the whole list, and a click shows it")
+	local whys = T.FitList(rows(2, "r"), rows(4, "w"), 3)
+	check(#whys == 3 and has(strip(whys[1][1]), "+4 altre") and whys[2][1] == "w1" and whys[3][1] == "w2", "more reasons than room: as many as fit, the rest counted")
+	check(#T.FitList({}, {}, 5) == 0, "nothing: nothing")
+	ns.SetLanguage("en")
+	check(has(strip(T.FitList(rows(4, "r"), {}, 2)[2][1]), "+3 more: click for the whole list"), "in English")
+	ns.SetLanguage("it")
+end
+
+-- ---------------------------------------------------- in the terminal
+W.state(mock, ns, { money = W.KEPT + 1500 })
+do
+	T.ShowTab("production")
+	local p = T.panes.production
+	local function shown()
+		local out = {}
+		for _, b in ipairs(p.shop.rows) do if b:IsShown() then out[#out + 1] = b end end
+		return out
+	end
+	local list = shown()
+	check(#list == 4 and has(list[1].left:GetText(), "Firebloom") and has(strip(list[4].left:GetText()), "Elixir of Brute Force: l'oro non basta"), "a tall window: three lines to buy, then why the other waits")
+	-- A short window: three rows.
+	p.shop:Place(-8, 3)
+	T.Refresh()
+	list = shown()
+	check(#list == 3 and has(list[1].left:GetText(), "Firebloom"), "three rows: the first line to buy")
+	check(has(strip(list[2].left:GetText()), "+2 altre: clic per la lista intera") and strip(list[2].right:GetText()) == "/ac shop", "then how many more: " .. strip(list[2].left:GetText()))
+	check(has(strip(list[3].left:GetText()), "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione"), "and why the other waits, never cut: " .. strip(list[3].left:GetText()))
+	-- A click on it: the whole list, in the Commands tab.
+	list[2].click()
+	local r = ns.Results.Current()
+	check(r and r.cmd == "shop" and T.tab == "commands", "a click: /ac shop, its answer in the Commands tab")
+	local text = {}
+	for _, l in ipairs(r and r.lines or {}) do text[#text + 1] = strip(l.text) end
+	text = table.concat(text, "\n")
+	check(has(text, "Fire Oil") and has(text, "Crystal Vial") and has(text, "l'oro non basta"), "the whole list there: " .. text)
+end
+
+check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. ((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].m or ""))
+
+io.write(string.format("terminal to buy tests: %d passed, %d failed\n", passed, failures))
+os.exit(failures == 0 and 0 or 1)
