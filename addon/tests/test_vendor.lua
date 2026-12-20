@@ -552,6 +552,51 @@ if out then
 	out:close()
 end
 
+-- A row of the game's item search groups copies of an item that does not
+-- stack, at one price each: ten at 900 are one row of 10 at 900, and a
+-- purchase buys one of them (seen in game: ten copies of a formula at the
+-- merchant's price read as a tenth of it, a flip that was none).
+do
+	AuctionHouseFrame:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(V.Verify(4368), "the auction house open again: a check starts: " .. tostring(V.status))
+	mock.calls = {}
+	mock.itemResults[4368] = { { auctionID = 79, buyoutAmount = 900, quantity = 10, itemLink = mock.link(4368) } }
+	V.Verify(4368)
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
+	run(0.5)
+	check(V.check.status == "ok" and V.check.units == 10 and V.check.cost == 9000 and V.check.profit == 1120,
+		"ten copies at 900 each: 9000 to spend, 112 earned on each: " .. tostring(V.check.units) .. " " .. tostring(V.check.cost) .. " " .. tostring(V.check.profit))
+	ns.Terminal.Refresh()
+	pane.buy:Click()
+	check(mock.calls[1] and mock.calls[1][1] == "PlaceBid" and mock.calls[1][2] == 79 and mock.calls[1][3] == 900 and V.pending and V.pending.qty == 1,
+		"one copy bought, at its own price")
+	local was = #AzerothCapitalDB.purchases.log
+	mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 79)
+	run(0.5)
+	local e = AzerothCapitalDB.purchases.log[was + 1]
+	check(e and e.i == 4368 and e.n == 1 and e.s == 900, "the ledger: one copy for 900: " .. tostring(e and e.n) .. " " .. tostring(e and e.s))
+	-- Ten copies at the merchant's price: nothing to earn, no line.
+	mock.itemResults[4368] = { { auctionID = 84, buyoutAmount = 1012, quantity = 10, itemLink = mock.link(4368) } }
+	V.Verify(4368)
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
+	run(0.5)
+	check(V.check.status ~= "ok" and (V.check.units or 0) == 0, "copies at the merchant's price: no flip: " .. tostring(V.check.status))
+	-- An item that stacks keeps the old reading: the row's units for its price.
+	local Q = ns.Queue
+	local stack = C_Item.GetItemMaxStackSizeByID
+	C_Item.GetItemMaxStackSizeByID = function(id) return id == 4368 and 20 or 1 end
+	mock.itemResults[4368] = { { auctionID = 85, buyoutAmount = 900, quantity = 10, itemLink = mock.link(4368) } }
+	local rows = Q.ItemRows({ itemID = 4368 })
+	check(rows[1].unit == 90 and not rows[1].each, "a stack of 10 for 900: 90 each")
+	C_Item.GetItemMaxStackSizeByID = stack
+	rows = Q.ItemRows({ itemID = 4368 })
+	check(rows[1].unit == 900 and rows[1].each, "copies of an item that does not stack: 900 each")
+	V.Rebuild(nil)
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	AuctionHouseFrame:Hide()
+end
+
 -- Older saved variables: no `flips`, item facts without build or name.
 AzerothCapitalDB.flips = nil
 AzerothCapitalDB.items[2447] = { s = 5, t = mock.now }

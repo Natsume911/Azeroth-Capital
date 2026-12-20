@@ -956,7 +956,9 @@ function Q.ItemRows(itemKey)
 			local own = r.containsOwnerItem == true
 			local seller, alt
 			if not own then seller, alt = sellers(r) end
-			rows[#rows + 1] = { unit = math.floor(r.buyoutAmount / qty), qty = qty, own = own, alt = alt, seller = seller, auctionID = r.auctionID, buyout = r.buyoutAmount, link = r.itemLink }
+			-- (`each`: the row is `qty` auctions of one copy at `buyout`.)
+			local unit, each = ns.ItemRowUnit(itemKey.itemID, r.buyoutAmount, qty)
+			rows[#rows + 1] = { unit = unit, qty = qty, each = each or nil, own = own, alt = alt, seller = seller, auctionID = r.auctionID, buyout = r.buyoutAmount, link = r.itemLink }
 		end
 	end
 	return rows
@@ -1047,7 +1049,10 @@ function Q.RememberAuctions(itemKey)
 	for idx = 1, (C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0) do
 		local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, idx)
 		if r and r.auctionID then
-			watch.auctions[r.auctionID] = { i = itemKey.itemID, n = r.quantity or 1, buyout = r.buyoutAmount }
+			-- A row of copies of an item that does not stack: a purchase
+			-- buys one of them (ns.ItemRowUnit).
+			local _, each = ns.ItemRowUnit(itemKey.itemID, r.buyoutAmount or 0, r.quantity or 1)
+			watch.auctions[r.auctionID] = { i = itemKey.itemID, n = each and 1 or (r.quantity or 1), buyout = r.buyoutAmount }
 		end
 		-- Gear on sale, suffix and all: its stats for the app's comparisons.
 		if r and r.itemLink and ns.LearnStats then ns.LearnStats(r.itemLink) end

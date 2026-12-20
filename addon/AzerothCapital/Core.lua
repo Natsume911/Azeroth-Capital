@@ -103,6 +103,38 @@ function ns.OwnUnitPrice(buyout, quantity)
 	return math.floor(buyout / quantity)
 end
 
+-- How many of an item make one stack (nil while the client has not loaded
+-- it).
+function ns.MaxStack(itemID)
+	if not itemID then return nil end
+	if C_Item and type(C_Item.GetItemMaxStackSizeByID) == "function" then
+		local ok, n = pcall(C_Item.GetItemMaxStackSizeByID, itemID)
+		if ok and tonumber(n) then return tonumber(n) end
+	end
+	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	if type(info) == "function" then
+		local ok, _, _, _, _, _, _, _, stack = pcall(info, itemID)
+		if ok and tonumber(stack) then return tonumber(stack) end
+	end
+	return nil
+end
+
+-- The unit price of a row of the game's item search (ItemSearchResultInfo):
+-- a row groups identical auctions (one price, one or more sellers: its
+-- `owners`), `quantity` of them at `buyoutAmount` each, and a purchase
+-- (PlaceBid on the row's auctionID, at buyoutAmount) buys one of them.
+-- Seen in game: ten copies of a formula posted at 75s each (the
+-- merchant's price) showed as one row of 10 at 75s, which read as 7s 50c
+-- each. An item that stacks keeps the old reading (the row's units for
+-- buyoutAmount). Second value: true when one purchase buys one copy.
+function ns.ItemRowUnit(itemID, buyout, quantity)
+	quantity = tonumber(quantity) or 1
+	if quantity <= 1 then return buyout, true end
+	local stack = ns.MaxStack(itemID)
+	if stack and stack > 1 then return math.floor(buyout / quantity), false end
+	return buyout, true
+end
+
 function ns.Safe(f, ...)
 	local ok, err = pcall(f, ...)
 	if not ok then ns.RecordError(err) end

@@ -1172,7 +1172,7 @@ function D.OnListingTooltip(_, rowData)
 	local id = type(key) == "table" and tonumber(key.itemID)
 	local qty = math.max(1, tonumber(rowData.quantity) or 1)
 	local price = tonumber(rowData.buyoutAmount)
-	price = price and math.floor(price / qty) or tonumber(rowData.minPrice)
+	price = price and ns.ItemRowUnit(id, price, qty) or tonumber(rowData.minPrice)
 	if not (id and price and price > 0) then return end
 	local text, c = D.BuyLine(id, type(rowData.itemLink) == "string" and rowData.itemLink or nil, price)
 	if not text then return end

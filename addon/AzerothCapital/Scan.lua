@@ -853,7 +853,7 @@ function S.OnItemSearch(itemKey)
 		local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, k)
 		local buyout, qty = type(r) == "table" and tonumber(r.buyoutAmount), type(r) == "table" and (tonumber(r.quantity) or 1)
 		if buyout and buyout > 0 and qty > 0 then
-			local unit = math.floor(buyout / qty)
+			local unit = ns.ItemRowUnit(id, buyout, qty)
 			local v = type(r.itemLink) == "string" and ns.VariantFromLink(r.itemLink) or ""
 			if v ~= "" and not ownListing(r) then
 				if not vmin[v] or unit < vmin[v] then vmin[v] = unit end

@@ -1274,7 +1274,12 @@ function V.OnResults(itemID, rows, commodity)
 					good[#good + 1] = { unit = r.unit, qty = r.qty, k = "" }
 					units, cost, profit = units + r.qty, cost + r.unit * r.qty, profit + (vs - r.unit) * r.qty
 				end
-			elseif price and r.buyout and price * r.qty > r.buyout and r.auctionID then
+			elseif r.each and price and r.buyout and price > r.buyout and r.auctionID then
+				-- Copies of an item that does not stack, at `buyout` each: one
+				-- purchase buys one (AuctionQueue.lua Q.ItemRows).
+				good[#good + 1] = { unit = r.buyout, qty = r.qty, each = true, auctionID = r.auctionID, buyout = r.buyout, vs = price, k = variant, p = price - r.buyout }
+				units, cost, profit = units + r.qty, cost + r.buyout * r.qty, profit + (price - r.buyout) * r.qty
+			elseif not r.each and price and r.buyout and price * r.qty > r.buyout and r.auctionID then
 				good[#good + 1] = { unit = r.unit, qty = r.qty, auctionID = r.auctionID, buyout = r.buyout, vs = price, k = variant, p = price * r.qty - r.buyout }
 				units, cost, profit = units + r.qty, cost + r.buyout, profit + price * r.qty - r.buyout
 			end
@@ -1378,7 +1383,7 @@ function V.NextBuy()
 		if not r.bought and r.buyout <= budget and (not best or r.p > best.p or (r.p == best.p and r.buyout < best.buyout)) then best = r end
 	end
 	if not best then return nil, "gold" end
-	return { auctionID = best.auctionID, qty = best.qty, cost = best.buyout, profit = best.p, row = best }
+	return { auctionID = best.auctionID, qty = best.each and 1 or best.qty, cost = best.buyout, profit = best.p, row = best }
 end
 
 -- The Buy button's click: one game action.
