@@ -827,11 +827,22 @@ function S.OnCommoditySearch(itemID)
 	return saw
 end
 
+-- A listing of the player's own characters: this character's (the game
+-- marks it) or another one's (Rivals.lua tells them by name).
+local function ownListing(r)
+	if r.containsOwnerItem == true then return true end
+	local R = ns.Rivals
+	if not (R and R.Sellers) then return false end
+	local _, alt = R.Sellers(r)
+	return alt == true
+end
+
 -- An item's search (one key: an item, a level, a suffix): the lowest
 -- unit price and the units of each variant it shows (a piece of gear with
--- a random suffix: its own key), and of the item itself from the plain
--- copies (from all of them when the key names no suffix: the scan's
--- item price is every copy's too).
+-- a random suffix: its own key, the player's own characters' listings
+-- left out, as the scan's variants leave them out: no competition), and
+-- of the item itself from the plain copies (from all of them when the key
+-- names no suffix: the scan's item price is every copy's too).
 function S.OnItemSearch(itemKey)
 	local id = S.atAuctionHouse and type(itemKey) == "table" and tonumber(itemKey.itemID)
 	local count = id and C_AuctionHouse and C_AuctionHouse.GetNumItemSearchResults and C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0
@@ -844,7 +855,7 @@ function S.OnItemSearch(itemKey)
 		if buyout and buyout > 0 and qty > 0 then
 			local unit = math.floor(buyout / qty)
 			local v = type(r.itemLink) == "string" and ns.VariantFromLink(r.itemLink) or ""
-			if v ~= "" then
+			if v ~= "" and not ownListing(r) then
 				if not vmin[v] or unit < vmin[v] then vmin[v] = unit end
 				vunits[v] = (vunits[v] or 0) + qty
 			end

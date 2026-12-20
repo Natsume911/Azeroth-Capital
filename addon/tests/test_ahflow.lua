@@ -541,13 +541,33 @@ do
 	a = G.Evaluate(15210, 7999, 1, { link = monkey, commodity = false })
 	check(a and a.source == "live", "the guard: the search right now")
 	local smin, _, sq, _, sfrom = S.VariantPrice(15210, "b:1019")
-	check(smin == 7000 and sq == 3 and sfrom == "search", "the search's lowest of the Monkey kept too (every copy on sale): " .. tostring(smin))
+	check(smin == 8000 and sq == 2 and sfrom == "search", "the search's lowest of the Monkey kept too, your own left out as the scan leaves it out: " .. tostring(smin))
 	-- In the sell window: the Monkey goes in, its price is written.
 	ah.displayMode = "ItemSell"
 	ah:SetPostItem({ bag = 1, slot = 1 })
 	local f = ah.ItemSellFrame
 	check(f.location and f.PriceInput.amount == 7999, "the sell window: the Monkey's own price written: " .. tostring(f.PriceInput.amount))
 	f.location = nil
+	-- Ten minutes on, the search is no longer the window's book of right
+	-- now, and it is newer than the scan: it still counts, as the scan's
+	-- levels would (up to two hours), for the price written, the guard and
+	-- the disenchant line, never the older scan's.
+	mock.now = mock.now + 600
+	check(G.VariantAsk(15210, "b:1019") == 8000 and select(2, G.VariantAsk(15210, "b:1019")) == "search", "a variant's search ten minutes old: its price still counts")
+	s = G.SellPrice(15210, 1, monkey)
+	check(s and s.price == 7999, "the price written: under the search's 80s, not the older scan's 90s: " .. tostring(s and s.price))
+	a = G.Evaluate(15210, 7999, 1, { link = monkey, commodity = false })
+	check(a and a.source == "search" and has(G.SourceText(a.source), "your last search of this variant"), "the guard: against that search, said so: " .. tostring(a and a.source))
+	local t = tooltip(15210, true, monkey)
+	check(lineWith(t, "Price | 8000c") and has(t.lines[1], "Sell it at auction"), "the tooltip and its disenchant line agree on it: " .. joined(t.lines))
+	-- After a reload (the search's own levels gone), its lowest price and
+	-- units as one level.
+	G.liveVariants = {}
+	check(G.VariantAsk(15210, "b:1019") == 8000 and G.SellPrice(15210, 1, monkey).price == 7999, "its lowest price alone, after a reload")
+	-- Two hours after the search: nothing, as for a scan.
+	mock.now = mock.now + 2 * 3600
+	check(G.VariantAsk(15210, "b:1019") == nil and G.SellPrice(15210, 1, monkey) == nil, "over two hours old: no price written")
+	mock.now = mock.now - 2 * 3600 - 600
 	-- The tooltip: the variant's price; the item's only when the variant
 	-- has none, said under Shift.
 	G.live, G.liveVariants, AzerothCapitalDB.seen = {}, {}, nil

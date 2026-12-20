@@ -248,9 +248,12 @@ end
 -- ------------------------------------------------------------------ data
 
 -- The book of a variant of a piece of gear (ns.VariantFromLink's): the
--- search the client just received, its listings of that variant, else
--- the variant's levels in the last scan of this house. Other variants are
--- no reference: nil when neither saw it.
+-- search the client just received, its listings of that variant; else
+-- what Scan.lua S.VariantPrice has of it at this house, up to two hours
+-- old: the variant's levels in the last scan, or the last search that saw
+-- the variant when it is newer ("search": that search's own levels while
+-- they are still at hand, else its lowest price and units as one level).
+-- Other variants are no reference: nil when none saw it.
 function G.VariantBook(itemID, variant, sold)
 	local live = G.liveVariants[itemID] and G.liveVariants[itemID][variant]
 	if live and ns.Now() - live.at <= LIVE then
@@ -259,9 +262,20 @@ function G.VariantBook(itemID, variant, sold)
 	local S = ns.Scan
 	if not (S and S.VariantPrice) then return nil, nil end
 	local min, mv, qty, flat, from, at = S.VariantPrice(itemID, variant)
-	if not (min and from == "scan" and ns.Now() - (tonumber(at) or 0) <= SCAN_MAX_AGE) then return nil, nil end
+	at = tonumber(at)
+	if not (min and at and ns.Now() - at <= SCAN_MAX_AGE) then return nil, nil end
+	-- (The scan S.VariantPrice reads, and the searches of its house: this
+	-- house's only.)
 	local s = S.Current() or S.ForHouse(S.Market())
-	if not (s and s.market == S.Market()) then return nil, nil end
+	if ((s and s.market) or S.Market()) ~= S.Market() then return nil, nil end
+	if from == "search" then
+		if live and live.at >= at and #live.levels > 0 then
+			return G.Book(live.levels, live.total, { commodity = false, sold = sold }), "search"
+		end
+		qty = math.max(1, math.floor(tonumber(qty) or 1))
+		return G.Book({ { min, qty } }, qty, { commodity = false, sold = sold }), "search"
+	end
+	if from ~= "scan" or not s then return nil, nil end
 	local levels = {}
 	for i = 1, #(flat or {}) - 1, 2 do levels[#levels + 1] = { flat[i], flat[i + 1] } end
 	if #levels == 0 then levels[1] = { min, 1 } end
@@ -587,7 +601,9 @@ end
 
 -- Today's value of an item at the house the player stands at, and the
 -- sales a day: from an older scan of this house, else from the app when
--- its prices are for this house. Prices of another house are no reference.
+-- its prices are for this house, else from Auctionator at a faction house
+-- (its prices mix Blackwater's with the faction's: no word on Blackwater
+-- alone). Prices of another house are no reference.
 -- `ctx`: a table kept by a caller that asks for many items at once, so the
 -- house is checked once for all of them.
 local function valueHere(itemID, ctx)
@@ -598,7 +614,10 @@ local function valueHere(itemID, ctx)
 		if s and s.market == ns.Scan.Market() then return market or min, sold, "scan" end
 		return nil, sold, nil
 	end
-	if source == "auctionator" then return market or min, sold, "auctionator" end
+	if source == "auctionator" then
+		if ns.CurrentHouse and ns.CurrentHouse() == "neutral" then return nil, sold, nil end
+		return market or min, sold, "auctionator"
+	end
 	if (market or min) and ns.Queue and ns.Queue.HouseMatches then
 		local here = ctx and ctx.house
 		if here == nil then
@@ -844,14 +863,20 @@ function G.SourceText(source)
 		return T("confronto con i prezzi dell'app", "compared with the app's prices")
 	end
 	if source == "auctionator" then return T("confronto con i prezzi di Auctionator", "compared with Auctionator's prices") end
+	if source == "search" then return T("confronto con la tua ultima ricerca di questa variante", "compared with your last search of this variant") end
 	if source == "variant" then return T("oggetto con variante: le altre varianti non fanno testo", "an item with a variant: other variants are no reference") end
 	return T("nessun prezzo di confronto: cerca l'oggetto (all'apertura della casa d'aste la scansione parte da sola)", "no price to compare with: search the item (opening the auction house scans it by itself)")
 end
 
 -- Every search result the client receives, whoever asked: the book of the
--- item being posted is usually the one the sell window just fetched.
-function G.Remember(itemID, rows, commodity)
+-- item being posted is usually the one the sell window just fetched. An
+-- answer that came back empty while the client says it is not whole
+-- (`full` false: it had not loaded the item yet) tells nothing: the books
+-- of the item and its variants stay as they were (the check of your
+-- auctions asks it again, AuctionQueue.lua; Scan.lua leaves it too).
+function G.Remember(itemID, rows, commodity, full)
 	if not itemID then return end
+	if full == false and #(rows or {}) == 0 then return end
 	local levels, total = G.Levels(rows)
 	G.live[itemID] = { at = ns.Now(), levels = levels, total = total, commodity = commodity }
 	-- A piece of gear's variants, each its own book (the rows carry links).
@@ -1267,8 +1292,10 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	if C_Timer and C_Timer.After then C_Timer.After(1, function() ns.Safe(G.Attach) end) end
 end)
 ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
-	if ns.Queue and ns.Queue.CommodityRows then G.Remember(itemID, ns.Queue.CommodityRows(itemID), true) end
+	local Q = ns.Queue
+	if Q and Q.CommodityRows then G.Remember(itemID, Q.CommodityRows(itemID), true, Q.Says and Q.Says("HasFullCommoditySearchResults", itemID)) end
 end)
 ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
-	if type(itemKey) == "table" and ns.Queue and ns.Queue.ItemRows then G.Remember(itemKey.itemID, ns.Queue.ItemRows(itemKey), false) end
+	local Q = ns.Queue
+	if type(itemKey) == "table" and Q and Q.ItemRows then G.Remember(itemKey.itemID, Q.ItemRows(itemKey), false, Q.Says and Q.Says("HasFullItemSearchResults", itemKey)) end
 end)

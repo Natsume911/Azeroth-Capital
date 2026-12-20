@@ -765,6 +765,7 @@ local function says(name, arg)
 	if not ok then return nil end
 	return v
 end
+Q.Says = says
 
 -- An answer that came back empty while the client says it is not whole:
 -- the client had not loaded the item yet, and asking again gets it. The

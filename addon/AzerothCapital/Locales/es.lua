@@ -1552,6 +1552,7 @@ ns.AddCatalogue("es", {
 	["compared with the app's prices of %d h ago"] = "comparado con los precios de la app de hace %d h",
 	["compared with the auction house right now"] = "comparado con la subasta en este momento",
 	["compared with your %s"] = "comparado con tu %s",
+	["compared with your last search of this variant"] = "comparado con tu última búsqueda de esta variante",
 	["corrected by you"] = "corregido por ti",
 	["costs"] = "cuesta",
 	["costs less than it nets at auction"] = "cuesta menos de lo que deja neto en la subasta",

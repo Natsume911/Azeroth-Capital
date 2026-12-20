@@ -118,6 +118,37 @@ do
 	local a = G.Evaluate(2447, 49, 20, { commodity = true, duration = 3 })
 	check(a.level == "bad" and a.source == "live" and a.suggest == 99, "without the app: the live book finds the bait")
 	check(has(G.SourceText(a.source), "in questo momento"), "and says where the comparison comes from")
+	-- The same search answered empty while the client says the answer is
+	-- not whole (it had not loaded the item): it tells nothing, the book
+	-- stays; empty and whole: nothing on sale now.
+	local full = false
+	C_AuctionHouse.HasFullCommoditySearchResults = function() return full end
+	local results = mock.commodityResults[2447]
+	mock.commodityResults[2447] = {}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	a = G.Evaluate(2447, 49, 20, { commodity = true, duration = 3 })
+	check(a.source == "live" and a.suggest == 99 and #G.live[2447].levels == 3, "an empty answer the client says is not whole: the book stays")
+	full = true
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	check(#G.live[2447].levels == 0 and G.BookFor(2447) == nil, "an empty answer the client says is whole: nothing on sale now")
+	C_AuctionHouse.HasFullCommoditySearchResults = nil
+	mock.commodityResults[2447] = results
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	-- An item's search: its book and its variants' stay the same way.
+	local sword = { itemID = 7909, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+	local suffixed = mock.link(7909, { 12743 })
+	local v = ns.VariantFromLink(suffixed)
+	mock.itemResults[7909] = { { auctionID = 5, buyoutAmount = 900, quantity = 1, itemLink = suffixed } }
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", sword)
+	check(#G.live[7909].levels == 1 and G.liveVariants[7909] and #G.liveVariants[7909][v].levels == 1, "an item's search: its book and its variant's")
+	C_AuctionHouse.HasFullItemSearchResults = function() return false end
+	mock.itemResults[7909] = {}
+	mock.now = mock.now + 5
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", sword)
+	check(#G.live[7909].levels == 1 and #G.liveVariants[7909][v].levels == 1 and G.liveVariants[7909][v].at == mock.now - 5, "empty and not whole: both stay as they were")
+	C_AuctionHouse.HasFullItemSearchResults = nil
+	G.live[7909], G.liveVariants[7909] = nil, nil
+	mock.now = mock.now - 5
 
 	-- The live book goes stale; the last scan of this house takes over.
 	mock.now = mock.now + 600
@@ -310,6 +341,13 @@ do
 	Auctionator.API.v1.GetAuctionPriceByItemID = priced
 	local a = G.Evaluate(2447, 70, 20, { commodity = true })
 	check(a.source == "auctionator" and a.level == "warn" and has(a.lines[1].text, "30%") and has(G.SourceText(a.source), "Auctionator"), "the guard compares with it, and says so")
+	-- At Blackwater it is no price of this house: Auctionator keeps the
+	-- neutral house's prices with the faction's.
+	mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
+	a = G.Evaluate(2447, 70, 20, { commodity = true })
+	check(a.source == "none" and G.Ask(2447) == nil and G.SellPrice(2447, 20) == nil, "at Blackwater the guard does not take it for this house's price: " .. tostring(a.source))
+	mock.position = nil
+	check(G.Ask(2447) == 100, "back at a faction house: it stands in again: " .. tostring(G.Ask(2447)))
 	-- The tooltip says where the price comes from, and when a merchant pays
 	-- more (the references with Shift held).
 	local tip = mock.newTooltip()
