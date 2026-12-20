@@ -513,4 +513,32 @@ do
 	T.frame:Hide()
 end
 
+-- What the 0.16.2 screenshots showed.
+do
+	local H, T, S, Th = ns.Home, ns.Terminal, ns.Session, ns.Theme
+	-- A stretch of the path is spent to level: its cost, no red gold an hour.
+	local left, right, sub, rate = T.OpportunityText({ kind = "path", what = "Crea 33 Wizard Oil (verso 300)", where = "Incantamento",
+		why = "da 279 a 300 · circa 14s a punto", gold = -33100, minutes = 5, rate = -397200 })
+	check(has(rate, "per salire") and not has(rate, "/ora") and has(right, "-33100c") and has(right, "~5 min"), "the path's row: its cost, to level: " .. tostring(right) .. " | " .. tostring(rate))
+	-- The plan's step titled in the addon's language from its parts.
+	local name = ns.Items.Name
+	ns.Items.Name = function() return "Vision Dust" end
+	local task = S.PlanTask({ k = "sell", n = 6, i = 11176, t = "Sell 6× Vision Dust", v = 5765 })
+	check(task.title == "Vendi 6× Vision Dust" or has(task.title, "Vision Dust · "), "the plan's title in the addon's language: " .. tostring(task.title))
+	ns.Items.Name = function() return nil end
+	task = S.PlanTask({ k = "sell", n = 6, i = 11176, t = "Vendi 6× Polvere", v = 5765 })
+	check(has(task.title, "Vendi 6× Polvere"), "no name known: the app's own title: " .. tostring(task.title))
+	ns.Items.Name = name
+	-- The Classic window: a dark ground under the game's marble, so the world
+	-- never shows through; Obsidian's canvas opaque.
+	T.ShowTab("today")
+	Th.Set("classic")
+	local under = rawget(T.frame, "themeUnder")
+	check(under and under:IsShown(), "Classic: a dark ground under the window")
+	Th.Set("obsidian")
+	check(not under or not under:IsShown(), "Obsidian: no extra ground (its canvas is opaque)")
+	check(Th.STYLES.obsidian.colors.canvas[4] == 1, "Obsidian's canvas opaque")
+	T.frame:Hide()
+end
+
 io.write(string.format("today tests: %d passed, %d failed\n", passed, failures))

@@ -30,7 +30,7 @@ Th.STYLES = {
 		label = { "Obsidian", "Obsidian" },
 		colors = {
 			accent = { 0.85, 0.72, 0.4, 1 },
-			canvas = { 0.055, 0.047, 0.039, 0.96 },
+			canvas = { 0.055, 0.047, 0.039, 1 },
 			surface = { 0.09, 0.078, 0.063, 0.92 },
 			edge = { 0.85, 0.72, 0.4, 0.45 },
 			hairline = { 0.85, 0.72, 0.4, 0.18 },
@@ -75,7 +75,7 @@ Th.STYLES = {
 		-- The game's dialog frame (the marble ground, the silver border), a
 		-- tooltip's frame for the blocks inside it.
 		window = { bg = "Interface\\DialogFrame\\UI-DialogBox-Background", edge = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = 32, edgeSize = 24, inset = 6,
-			color = "canvas", border = "edge" },
+			color = "canvas", border = "edge", under = { 0.03, 0.03, 0.04, 0.94 } },
 		card = { bg = "Interface\\Tooltips\\UI-Tooltip-Background", edge = "Interface\\Tooltips\\UI-Tooltip-Border", tile = 16, edgeSize = 12, inset = 3,
 			color = "surface", border = "cardEdge" },
 		chip = { bg = "Interface\\Tooltips\\UI-Tooltip-Background", edge = "Interface\\Tooltips\\UI-Tooltip-Border", tile = 16, edgeSize = 10, inset = 2,
@@ -150,6 +150,21 @@ local function backdrop(f, role)
 			insets = { left = inset, right = inset, top = inset, bottom = inset } })
 		f:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
 		f:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
+		-- The game's dialog ground lets the world show through: a dark
+		-- ground under it, so names behind the window never cross its text.
+		local u = rawget(f, "themeUnder")
+		if b.under then
+			if not u then
+				u = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+				u:SetPoint("TOPLEFT", f, "TOPLEFT", inset, -inset)
+				u:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -inset, inset)
+				f.themeUnder = u
+			end
+			u:SetColorTexture(b.under[1], b.under[2], b.under[3], b.under[4])
+			u:Show()
+		elseif u then
+			u:Hide()
+		end
 	else
 		-- Without the backdrop template: a plain ground of the style's colour.
 		local t = rawget(f, "themeGround")

@@ -406,7 +406,9 @@ local function paths(out)
 				kind = "path", key = "path:" .. tostring(p.name),
 				what = string.format(ns.T("Crea %d %s (verso 300)", "Craft %d %s (to 300)"), n, ns.Plain(step.name or "")),
 				where = professionLabel(p.name),
-				why = string.format(ns.T("%s da %d a %d", "%s from %d to %d"), professionLabel(p.name), num(row.from), num(row.to)),
+				why = string.format(ns.T("da %d a %d", "%d to %d"), num(row.from), num(row.to))
+					.. ((num(row.to) > num(row.from)) and (" · " .. (num(row.net) <= 0 and ns.T("si ripaga", "it pays for itself")
+						or string.format(ns.T("circa %s a punto", "about %s a point"), ns.Coins(math.floor(num(row.net) / (num(row.to) - num(row.from)) + 0.5))))) or ""),
 				gold = -num(row.net), sale = 1, legs = legs, click = toTab("production"), spell = step.spell, prof = p.name,
 			}
 		end

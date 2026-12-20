@@ -1822,6 +1822,11 @@ end
 local function spellLabel(spell)
 	local rec = ns.db and type(ns.db.effects) == "table" and ns.db.effects[spell]
 	local name = type(rec) == "table" and type(rec.name) == "string" and rec.name ~= "" and rec.name or nil
+	if not name and tonumber(spell) then
+		local n = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(tonumber(spell)))
+			or (GetSpellInfo and (GetSpellInfo(tonumber(spell))))
+		if type(n) == "string" and n ~= "" then name = n end
+	end
 	return name and cut(S.ShortName(clean(name)), 40) or ("#" .. tostring(spell))
 end
 

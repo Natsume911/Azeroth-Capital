@@ -3,6 +3,14 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **Today's one action in your language.** A step of the app's plan is titled by the addon from its parts (*Sell 6× Vision Dust*, *Craft 1 Transmute: Iron to Gold*), so an English game no longer shows the app's Italian (*Vendi …*); the app's own words stay when the item's name is not known yet.
+- **A stretch of the path to 300 is not a loss an hour.** Its row on *Today* shows what it costs, the skill it covers and what a point costs (*279 to 300 · about 14s a point*), with *to level* where the gold an hour goes; no more a red *38g/h* with no sign.
+- **The window is opaque.** Player and creature names behind it no longer show through its text: Obsidian's ground is solid, and the Classic style lays a dark ground under the game's dialog background.
+- **Services**: an enchant the account has never recorded shows the game's name for it, not a number (*#17187*); a service that brought nothing reads *free*, without *0c · tip even*.
+
 ## 0.16.2
 
 ### Added

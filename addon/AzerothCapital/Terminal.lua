@@ -1096,6 +1096,11 @@ function T.OpportunityText(o)
 	local sub = tostring(o.where or "") .. ((o.why and o.why ~= "") and (((o.where and o.where ~= "") and " · " or "") .. o.why) or "")
 	if not tonumber(o.rate) then return o.what, "", sub, TX.muted .. "—|r" end
 	local H = ns.Home
+	-- A stretch of the path to 300 is spent to level, not to earn: its cost
+	-- on the left, no gold an hour.
+	if o.kind == "path" then
+		return o.what, signed(o.gold) .. "  " .. TX.muted .. H.MinutesText(o.minutes) .. "|r", sub, TX.muted .. ns.T("per salire", "to level") .. "|r"
+	end
 	return o.what, signed(o.gold) .. "  " .. TX.muted .. H.MinutesText(o.minutes) .. "|r", sub,
 		(o.rate < 0 and TX.loss or TX.accent) .. H.RateText(o.rate) .. "|r"
 end
@@ -2505,7 +2510,7 @@ function T.ServiceLogLines(s)
 	local lines = {}
 	for _, e in ipairs(s.last) do
 		local name = S.Readable(e.e or "?")
-		local tip = tonumber(e.t) and (" · " .. ns.T("mancia ", "tip ") .. ns.Signed(e.t)) or ""
+		local tip = (tonumber(e.t) and tonumber(e.t) ~= 0) and (" · " .. ns.T("mancia ", "tip ") .. ns.Signed(e.t)) or ""
 		local lead = S.Ago(e.at) .. " · "
 		local hover = { name, S.Ago(e.at), S.ServiceLine(e) }
 		if e.presumed then
@@ -2518,7 +2523,8 @@ function T.ServiceLogLines(s)
 			hover[#hover + 1] = ns.T("Clic destro: «I materiali erano del cliente» o «Togli dal registro».",
 				"Right click: «The materials were the client's» or «Remove from the log».")
 		end
-		lines[#lines + 1] = { lead .. S.ShortName(name), ns.Coins(tonumber(e.m) or 0) .. tip, nil, hover,
+		local paid = tonumber(e.m) or 0
+		lines[#lines + 1] = { lead .. S.ShortName(name), ((paid == 0 and tip == "") and (TX.muted .. ns.T("gratis", "free") .. "|r") or ns.Coins(paid)) .. tip, nil, hover,
 			nil, function(b) S.OpenServiceMenu(e, b) end }
 	end
 	return lines

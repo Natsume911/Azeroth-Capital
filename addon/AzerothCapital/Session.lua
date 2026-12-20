@@ -328,7 +328,22 @@ function S.PlanTask(f)
 		detail = ns.T("Dal piano dell'app", "From the app's plan")
 		gain = nil
 	end
-	local title = ns.Plain(f.t)
+	-- The title in the addon's language when its parts are known (the app
+	-- writes it in its own, which may not be the game's): «Sell 6× Vision
+	-- Dust», «Craft 1 Transmute: Iron to Gold»; the app's text otherwise.
+	local title
+	local count = tonumber(f.n)
+	if count and count > 0 then
+		if f.k == "sell" and item then
+			local name = ns.Items and ns.Items.Name and ns.Items.Name(item)
+			if name then title = string.format(ns.T("Vendi %d× %s", "Sell %d× %s"), count, name) end
+		elseif (f.k == "craft" or f.k == "cooldown") and tonumber(f.s) then
+			local spellName = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(tonumber(f.s)))
+				or (GetSpellInfo and (GetSpellInfo(tonumber(f.s))))
+			if type(spellName) == "string" and spellName ~= "" then title = string.format(ns.T("Crea %d %s", "Craft %d %s"), count, spellName) end
+		end
+	end
+	title = title or ns.Plain(f.t)
 	if fromBank then title = title .. ns.T(" · prima prendilo dalla banca", " · take it from the bank first") end
 	-- `gain`: what the app expects the step to add (its median, else its
 	-- mean), nil when it says none.
