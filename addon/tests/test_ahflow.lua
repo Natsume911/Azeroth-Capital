@@ -521,8 +521,9 @@ do
 	check(has(t.lines[1], "Auction price unknown"), "and its disenchant line knows no price at auction for it: " .. tostring(t.lines[1]))
 	t = tooltip(15210, false, mock.link(15210, BEAR, "of the Bear"))
 	check(not lineWith(t, "No price for this variant"), "not without Shift")
-	-- A link the client no longer gives (the window closed half-way): the
-	-- scan keeps no variants rather than half of them.
+	-- One link the client does not give yet (an item it has not loaded),
+	-- the house open: that listing is left out of its variant, the other
+	-- variants stay.
 	local linkOf = C_AuctionHouse.GetReplicateItemLink
 	C_AuctionHouse.GetReplicateItemLink = function(i) if i == 1 then return nil end return linkOf(i) end
 	mock.now = mock.now + 60
@@ -530,8 +531,46 @@ do
 	AzerothCapitalDB.scan = nil
 	S.Start()
 	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
-	check(AzerothCapitalDB.scan and AzerothCapitalDB.scan.items[15210] and AzerothCapitalDB.scan.variants == nil and S.vlost == nil, "a link missing: the item's row, no variants")
+	v = AzerothCapitalDB.scan and AzerothCapitalDB.scan.variants and AzerothCapitalDB.scan.variants[15210]
+	check(v and v["b:1019"] == "9000 1 1 9000 9000 1" and v["b:1020"] == "3000 1 1 3000 3000 1" and S.vlost == nil,
+		"one link not given, the house open: only that listing left out, every variant kept: " .. tostring(v and v["b:1019"]))
+	-- The window closed half-way (the links go with it): the scan keeps no
+	-- variants rather than half of them.
+	C_AuctionHouse.GetReplicateItemLink = function(i)
+		if i >= 1 then
+			S.atAuctionHouse = false
+			return nil
+		end
+		return linkOf(i)
+	end
+	mock.now = mock.now + 60
+	S.requested, S.running, S.job, S.acc = nil, false, nil, nil
+	AzerothCapitalDB.scan = nil
+	S.Start()
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	S.atAuctionHouse = true
+	check(AzerothCapitalDB.scan and AzerothCapitalDB.scan.items[15210] and AzerothCapitalDB.scan.variants == nil and S.vlost == nil, "the house closed half-way: the item's row, no variants")
 	C_AuctionHouse.GetReplicateItemLink = linkOf
+	-- Your own characters' listings of a variant are no competition: the
+	-- scan's variant price leaves them out, so the sell window never writes
+	-- a copper under your own auction (a second copy of a suffix only you
+	-- sell gets no price: nobody else's to follow).
+	mock.replicate = {
+		{ itemID = 15210, count = 1, buyout = 8000, bonus = MONKEY, suffix = "of the Monkey", owner = mock.player.name },
+		{ itemID = 15210, count = 1, buyout = 9000, bonus = MONKEY, suffix = "of the Monkey", owner = "Varek" },
+		{ itemID = 15210, count = 1, buyout = 7000, bonus = BEAR, suffix = "of the Bear", owner = mock.player.name },
+	}
+	G.live, G.liveVariants, AzerothCapitalDB.seen = {}, {}, nil
+	mock.now = mock.now + 60
+	S.requested, S.running, S.job, S.acc = nil, false, nil, nil
+	AzerothCapitalDB.scan, AzerothCapitalDB.history = nil, nil
+	S.Start()
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	v = AzerothCapitalDB.scan and AzerothCapitalDB.scan.variants and AzerothCapitalDB.scan.variants[15210]
+	check(v and v["b:1019"] == "9000 1 1 9000 9000 1" and v["b:1021"] == nil, "your own listings left out of the variants' prices: " .. tostring(v and v["b:1019"]))
+	s = G.SellPrice(15210, 1, monkey)
+	check(s and s.price == 8999, "the Monkey written under Varek's 90s, not under your own 80s: " .. tostring(s and s.price))
+	check(G.SellPrice(15210, 1, mock.link(15210, BEAR, "of the Bear")) == nil, "a Bear only you sell: nothing written, never a copper under yourself")
 	mock.replicate = {}
 end
 

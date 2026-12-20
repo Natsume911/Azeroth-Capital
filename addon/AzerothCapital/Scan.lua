@@ -466,8 +466,9 @@ local function read()
 				if not byPrice then byPrice = { auctions = 0 } acc[itemID] = byPrice end
 				byPrice[unit] = (byPrice[unit] or 0) + count
 				byPrice.auctions = byPrice.auctions + 1
+				local kind = NONE
 				if owner ~= nil and not (secret and secret(owner)) then
-					local kind = who[owner]
+					kind = who[owner]
 					if not kind then
 						kind = ownerKind(owner)
 						who[owner] = kind
@@ -477,20 +478,24 @@ local function read()
 				else
 					keepCheap(byPrice, unit, "")
 				end
-				-- Gear: its variant, from its link. A link the client no
-				-- longer gives (the window closed half-way) leaves the
+				-- Gear: its variant, from its link, without the player's
+				-- own characters' listings (no competition: the sell window
+				-- writes the variant's price one copper under it). A
+				-- listing whose link the client does not give (an item it
+				-- has not loaded yet) is left out of its variant alone;
+				-- links gone because the window closed half-way leave the
 				-- variants of this scan out: half of them would be wrong.
 				local g = gear[itemID]
 				if g == nil then
 					g = gearOf(itemID)
 					gear[itemID] = g
 				end
-				if g and linkOf then
+				if g and linkOf and kind ~= MINE then
 					local link = linkOf(i)
 					if link then
 						local v = variantOf(link)
 						if v ~= "" then keepVariant(vacc, itemID, v, unit, count) end
-					else
+					elseif not S.atAuctionHouse then
 						S.vlost = true
 					end
 				end

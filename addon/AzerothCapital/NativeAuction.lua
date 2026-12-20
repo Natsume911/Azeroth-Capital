@@ -40,7 +40,8 @@
 --          Q.Hold: the floor, the units about to sell), with the price
 --          under yours and who asks it (the game's own window names every
 --          seller), and why on the row's hover; your other characters are
---          never counted as undercutting you. Cancelling is the game's
+--          never counted as undercutting you, and gear with a random suffix
+--          is compared with its own suffix only. Cancelling is the game's
 --          button.
 --   Key    the Next step key serves the side of the window you are on:
 --          the sell views sell first, the buy views buy first.
@@ -925,12 +926,51 @@ local function paintBagsSoon() soon("bagcorners", A.PaintBags, 0.1) end
 -- [itemID] = { name, at }, for the terminal's lines.
 A.under = {}
 
+-- What an auction of yours is judged on: the search a moment ago (the
+-- game's or the addon's), else your scan of this house under two hours
+-- old when it is newer than that search (one older than the last search
+-- says less than it). A piece of gear with a random suffix: its own
+-- variant's book only (Guard.lua G.liveVariants; the scan's variant
+-- levels, Scan.lua S.VariantPrice), no other suffix. Returns "live" and
+-- the search's book ({ levels, at }), "scan" and the scan (the item's
+-- row in it), "variant" and the scan's variant levels ({ flat }), or nil
+-- when nothing tells.
+local function judgedOn(info)
+	local id = info.itemKey.itemID
+	local G, S = ns.Guard, ns.Scan
+	local variant = ns.VariantFromLink and ns.VariantFromLink(info.itemLink) or ""
+	local live
+	if variant ~= "" then
+		live = G and G.liveVariants and G.liveVariants[id] and G.liveVariants[id][variant]
+	else
+		live = G and G.live and G.live[id]
+	end
+	local liveAt = live and tonumber(live.at) or nil
+	if liveAt and ns.Now() - liveAt <= 180 then return "live", live end
+	if not S then return nil end
+	if variant ~= "" then
+		if not S.VariantPrice then return nil end
+		local min, _, _, flat, from, at = S.VariantPrice(id, variant)
+		at = tonumber(at)
+		if not (min and from == "scan" and at and ns.Now() - at <= 2 * 3600) then return nil end
+		if liveAt and at <= liveAt then return nil end
+		-- (The scan that price comes from, of this house.)
+		local s = S.Current() or S.ForHouse(S.Market())
+		if not (s and s.market == S.Market()) then return nil end
+		return "variant", { flat = (type(flat) == "table" and #flat > 0) and flat or { min, 1 } }
+	end
+	local s = S.Last()
+	local p = s and s.items and s.items[id]
+	if not (type(p) == "table" and s.market == S.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600) then return nil end
+	if liveAt and (tonumber(s.at) or 0) <= liveAt then return nil end
+	return "scan", s
+end
+
 -- The cheapest price others ask for the item of one of your auctions, when
--- it is under yours, and who asks it (nil when nothing names them): from a
--- search a moment ago (the game's or the addon's), else your scan of this
--- house under two hours old. Your other characters' listings are left out
--- (the search's rows and the scan both tell them). nil when it is not
--- undercut or nothing tells. An undercut with a name is remembered
+-- it is under yours, and who asks it (nil when nothing names them), from
+-- what it is judged on (judgedOn). Your other characters' listings are
+-- left out (the search's rows and the scan both tell them). nil when it
+-- is not undercut or nothing tells. An undercut with a name is remembered
 -- (Rivals.lua).
 -- Third value: how many units others sell under yours (what is ahead of
 -- your auction), as far as the search or the scan tells.
@@ -940,28 +980,34 @@ function A.Undercut(info)
 	local mine = ns.OwnUnitPrice(info.buyoutAmount, info.quantity or 1)
 	local cheapest, seller
 	local ahead = 0
-	local live = ns.Guard and ns.Guard.live and ns.Guard.live[id]
-	if live and ns.Now() - (tonumber(live.at) or 0) <= 180 then
-		local l = live.levels and live.levels[1]
+	local kind, from = judgedOn(info)
+	if kind == "live" then
+		local l = from.levels and from.levels[1]
 		if l then cheapest, seller = l[1], l[3] end
 		-- (The search's levels leave your characters' units out.)
-		for _, x in ipairs(live.levels or {}) do
+		for _, x in ipairs(from.levels or {}) do
 			if tonumber(x[1]) and x[1] < mine then ahead = ahead + (tonumber(x[2]) or 0) end
 		end
-	else
-		local S = ns.Scan
-		local s = S and S.Last()
-		local p = s and s.items and s.items[id]
-		if type(p) == "table" and s.market == S.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600 then
-			cheapest, seller = S.Under(s, id, mine)
-			-- The scan's cheapest levels, less those only your characters sell.
-			local who = S.Sellers(s, id)
-			local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
-			for k = 1, #flat - 1, 2 do
-				local unit, units = tonumber(flat[k]), tonumber(flat[k + 1]) or 0
-				local own = who and who.levels[(k + 1) / 2] == false
-				if unit and unit < mine and not own then ahead = ahead + units end
-			end
+	elseif kind == "variant" then
+		-- (The scan's variant levels leave your characters' units out; they
+		-- name no seller.)
+		local flat = from.flat
+		cheapest = tonumber(flat[1])
+		for k = 1, #flat - 1, 2 do
+			local unit, units = tonumber(flat[k]), tonumber(flat[k + 1]) or 0
+			if unit and unit < mine then ahead = ahead + units end
+		end
+	elseif kind == "scan" then
+		local S, s = ns.Scan, from
+		local p = s.items[id]
+		cheapest, seller = S.Under(s, id, mine)
+		-- The scan's cheapest levels, less those only your characters sell.
+		local who = S.Sellers(s, id)
+		local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
+		for k = 1, #flat - 1, 2 do
+			local unit, units = tonumber(flat[k]), tonumber(flat[k + 1]) or 0
+			local own = who and who.levels[(k + 1) / 2] == false
+			if unit and unit < mine and not own then ahead = ahead + units end
 		end
 	end
 	if not (cheapest and cheapest < mine) then return nil end
@@ -1010,22 +1056,59 @@ function A.VerdictLines(v)
 	return out
 end
 
+-- The game builds a row's tooltip again every moment it stays under the
+-- mouse (its UpdateTooltip: Blizzard_AuctionHouseUtil.lua
+-- LineOnEnterCallback), without the reasons: each build of an item's
+-- tooltip passes through TooltipDataProcessor's post call, where they are
+-- put back (A.OnItemTooltip). Once a build: `tipFor[tooltip]` is the row
+-- whose reasons it holds, forgotten with its lines (OnTooltipCleared); a
+-- tooltip whose clearing cannot be watched gets them on the hover only.
+local tipFor, clearWatched = weak(), weak()
+local function watchClear(tt)
+	local known = clearWatched[tt]
+	if known ~= nil then return known end
+	local ok = type(tt.HookScript) == "function" and pcall(tt.HookScript, tt, "OnTooltipCleared", function(self) tipFor[self] = nil end)
+	clearWatched[tt] = ok and true or false
+	return clearWatched[tt]
+end
+
+local function addReasons(tt, row)
+	for k, l in ipairs(reasons[row]) do
+		local c = l[2] or { 1, 1, 1 }
+		tt:AddLine(l[1], c[1], c[2], c[3], k > 1)
+	end
+	if watchClear(tt) then tipFor[tt] = row end
+end
+
+local function labelled(row)
+	local label = row and labels[row]
+	return reasons[row] ~= nil and label ~= nil and label:IsShown() and true or false
+end
+
 -- The hover of a row with a label: the game's tooltip, if it shows one for
 -- the row, gets the reason under it; else the reason alone.
 function A.RowTooltip(row)
-	local lines = reasons[row]
-	local label = labels[row]
 	local tt = GameTooltip
-	if not (lines and label and label:IsShown() and tt and tt.AddLine) then return false end
+	if not (labelled(row) and tt and tt.AddLine) then return false end
 	if not (type(tt.IsShown) == "function" and tt:IsShown()) then
 		tt:SetOwner(row, "ANCHOR_RIGHT")
 		A.tipOwner = row
 	end
-	for k, l in ipairs(lines) do
-		local c = l[2] or { 1, 1, 1 }
-		tt:AddLine(l[1], c[1], c[2], c[3], k > 1)
-	end
+	-- (Already under the game's own lines: its build put them there.)
+	if tipFor[tt] ~= row then addReasons(tt, row) end
 	tt:Show()
+	return true
+end
+
+-- An item's tooltip built (TooltipDataProcessor's post call): when it is
+-- the game's tooltip of a labelled row, at its first showing or one of its
+-- refreshes, the reasons go under it again.
+function A.OnItemTooltip(tt)
+	if tt ~= GameTooltip or type(tt.GetOwner) ~= "function" or not tt.AddLine then return false end
+	local ok, owner = pcall(tt.GetOwner, tt)
+	if not (ok and labelled(owner)) then return false end
+	if not watchClear(tt) or tipFor[tt] == owner then return false end
+	addReasons(tt, owner)
 	return true
 end
 
@@ -1040,15 +1123,14 @@ local function hookHover(frame)
 	end)
 end
 
--- Whether the auction house's own answers about an item are at hand: a
--- search a moment ago, or your scan of this house under two hours old
--- that noted who sells it.
-local function knows(id)
-	local live = ns.Guard and ns.Guard.live and ns.Guard.live[id]
-	if live and ns.Now() - (tonumber(live.at) or 0) <= 180 then return true end
-	local S = ns.Scan
-	local s = S and S.Last()
-	return s ~= nil and s.market == S.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600 and S.Sellers(s, id) ~= nil
+-- Whether the auction house's own answers about an auction of yours are
+-- at hand (judgedOn): a search a moment ago, your scan of this house
+-- that noted who sells the item, or its variant's levels in it (your own
+-- listings left out there).
+local function knows(info)
+	local kind, from = judgedOn(info)
+	if kind == "scan" then return ns.Scan.Sellers(from, info.itemKey.itemID) ~= nil end
+	return kind ~= nil
 end
 
 -- Who sells under your auctions of an item, for the app's undercut
@@ -1059,15 +1141,16 @@ end
 -- characters (the app, which knows no names, counts them as undercut).
 function A.UndercutBy(itemID)
 	if not itemID then return nil end
-	local listed = false
+	local listed, known = false, true
 	for _, a in ipairs(C_AuctionHouse and C_AuctionHouse.GetOwnedAuctions and C_AuctionHouse.GetOwnedAuctions() or {}) do
 		if type(a) == "table" and a.itemKey and a.itemKey.itemID == itemID and a.status ~= 1 then
 			listed = true
 			local c, who = A.Undercut(a)
 			if c then return who end
+			if not knows(a) then known = false end
 		end
 	end
-	if listed and knows(itemID) then return false end
+	if listed and known then return false end
 	local seen = A.under[itemID]
 	if seen and ns.Now() - seen.at <= 6 * 3600 then return seen.name end
 	return ns.Rivals and ns.Rivals.LastOn(itemID, 86400) or nil
@@ -1442,6 +1525,11 @@ function A.Attach()
 		local f, _, box = auctionsList()
 		if ScrollUtil and type(ScrollUtil.AddInitializedFrameCallback) == "function" then
 			ScrollUtil.AddInitializedFrameCallback(box, function() paintAuctionsSoon() end, A)
+		end
+		-- The rows' reasons back on each build of their tooltip.
+		if not A.tipHooked and TooltipDataProcessor and type(TooltipDataProcessor.AddTooltipPostCall) == "function" and Enum and Enum.TooltipDataType then
+			A.tipHooked = true
+			TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt) ns.Safe(A.OnItemTooltip, tt) end)
 		end
 		if type(f.HookScript) == "function" then
 			f:HookScript("OnShow", function()

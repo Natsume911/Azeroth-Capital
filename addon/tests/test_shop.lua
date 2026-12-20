@@ -494,6 +494,39 @@ do
 	GameTooltip:Show()
 	r1.scripts.OnEnter(r1)
 	check(GameTooltip.lines[1] == "Silverleaf" and has(GameTooltip.lines[2], "Annullala"), "under the game's own lines, never in place of them")
+	-- The game builds the row's tooltip again every moment it stays under
+	-- the mouse (its UpdateTooltip), clearing it: the reasons come back
+	-- with each build, once.
+	local function gameTooltip()
+		local tt = mock.newTooltip()
+		tt.IsShown = function(self) return self.shown == true end
+		tt.HookScript = function(self, name, fn) if name == "OnTooltipCleared" then self.cleared = fn end end
+		local setOwner = tt.SetOwner
+		tt.SetOwner = function(self, owner)
+			self.lines, self.colors = {}, {}
+			if self.cleared then self.cleared(self) end
+			return setOwner(self, owner)
+		end
+		return tt
+	end
+	local function times(part)
+		local n = 0
+		for _, l in ipairs(GameTooltip.lines) do if has(l, part) then n = n + 1 end end
+		return n
+	end
+	GameTooltip = gameTooltip()
+	r1.rowData = auction
+	AuctionHouseUtil.SetAuctionHouseTooltip(r1, auction)
+	r1.scripts.OnEnter(r1)
+	check(times("Annullala e rimettila") == 1 and times("Annulli col pulsante") == 1, "the game's build and the hover: the reasons once: " .. joined(GameTooltip.lines))
+	AuctionHouseUtil.SetAuctionHouseTooltip(r1, auction)
+	check(times("Annullala e rimettila") == 1 and times("100 in vendita sotto il tuo prezzo") == 1, "the game's refresh a moment later: the reasons back, once: " .. joined(GameTooltip.lines))
+	AuctionHouseUtil.SetAuctionHouseTooltip(r1, auction)
+	check(times("Annullala e rimettila") == 1, "and at every refresh")
+	-- Another row's tooltip, not labelled: nothing of ours.
+	local plain = row()
+	AuctionHouseUtil.SetAuctionHouseTooltip(plain, auction)
+	check(times("Annullala") == 0, "a row without a label: nothing added to its tooltip")
 	-- Few units ahead: they sell soon. Wait, amber.
 	live({ { 50, 60, "Varek" } })
 	local r2 = row()
@@ -534,6 +567,60 @@ do
 	check(A.Added(r1).label:GetText() == "Wait · undercut: 50c · Varek", "Wait, in English")
 	ns.SetLanguage("it")
 	check(#mock.violations == 0 and #mock.calls == 0, "nothing cancelled: the game's Cancel button does")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
+-- A piece of gear with a random suffix is judged on its own variant only:
+-- the Auctions tab's check searches each key of the item, and the item's
+-- book is whichever came last (a Bear's price is no reason to cancel an
+-- Eagle). The scan stands in for the search only when it is newer.
+W.state(mock, ns, {})
+do
+	local G, Sc = ns.Guard, ns.Scan
+	local GEAR = 15210
+	local EAGLE, BEAR = mock.link(GEAR, { 1020 }, "of the Eagle"), mock.link(GEAR, { 1021 }, "of the Bear")
+	local eagle = { auctionID = 61, itemKey = { itemID = GEAR }, itemLink = EAGLE, quantity = 1, buyoutAmount = 9000, status = 0 }
+	G.live, G.liveVariants = {}, {}
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	-- The Eagle's key searched first (only yours), then the Bear's.
+	G.Remember(GEAR, { { unit = 9000, qty = 1, own = true, link = EAGLE } }, false)
+	G.Remember(GEAR, { { unit = 5000, qty = 1, seller = "Varek", link = BEAR } }, false)
+	check(G.live[GEAR].levels[1][1] == 5000 and A.Undercut(eagle) == nil, "the Eagle is never «undercut» by a Bear: " .. tostring(A.Undercut(eagle)))
+	-- Its own variant under it: labelled.
+	G.Remember(GEAR, { { unit = 8000, qty = 2, seller = "Mira", link = EAGLE } }, false)
+	local c, who, ahead = A.Undercut(eagle)
+	check(c == 8000 and who == "Mira" and ahead == 2, "another Eagle under it: undercut, by its seller: " .. tostring(c))
+	-- Neither its search nor a scan of its variant: no label.
+	G.live, G.liveVariants = {}, {}
+	G.Remember(GEAR, { { unit = 5000, qty = 1, seller = "Varek", link = BEAR } }, false)
+	check(A.Undercut(eagle) == nil, "nothing seen of its variant: no label")
+	-- The scan's levels of its variant (your own listings out of them),
+	-- newer than any search of it.
+	mock.now = mock.now + 400
+	ns.db.scan.at = mock.now - 60
+	ns.db.scan.variants = { [GEAR] = { ["b:1020"] = "7000 3 3 7000 7000 3", ["b:1021"] = "4000 1 1 4000 4000 1" } }
+	c, who, ahead = A.Undercut(eagle)
+	check(c == 7000 and who == nil and ahead == 3, "the scan of its variant: undercut at 70s, no name: " .. tostring(c))
+	ns.db.scan.variants[GEAR]["b:1020"] = nil
+	check(A.Undercut(eagle) == nil, "the scan saw no other Eagle: no label (never the Bear's 40s)")
+	ns.db.scan.variants = nil
+
+	-- A plain item: a search 3 minutes ago that saw nothing under yours,
+	-- and a scan from before it that did. The search is the newer word:
+	-- no label from the older scan once the search is 180 s old.
+	local herb = { auctionID = 62, itemKey = { itemID = 765 }, quantity = 7, buyoutAmount = 60 * 7, status = 0 }
+	ns.db.scan.at = mock.now - 1200
+	ns.db.scan.items[765] = { 50, 100, 1, 50, { 50, 100 } }
+	G.live[765] = { at = mock.now - 200, levels = { { 70, 100, "Varek" } }, total = 100 }
+	check(A.Undercut(herb) == nil, "the scan older than the last search: no «Annulla» from it")
+	ns.db.scan.at = mock.now - 60
+	check(A.Undercut(herb) == 50, "a scan newer than the search: it tells")
+	G.live[765] = nil
+	ns.db.scan.at = mock.now - 1200
+	check(A.Undercut(herb) == 50, "no search at all: the scan under two hours old, as before")
+	G.live, G.liveVariants = {}, {}
 	ah:Hide()
 	mock.fire("AUCTION_HOUSE_CLOSED")
 end
