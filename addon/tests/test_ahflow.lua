@@ -278,6 +278,146 @@ do
 	Q.BuildCancel()
 end
 
+-- ------------------------------------------------ a check that always ends
+-- Never a search forced while the client says it is busy: the check waits
+-- for it to be ready, asks again every two seconds and gives up after
+-- ten, said incomplete. A query dropped is ours only while our search is
+-- out: sent again once, then that auction is left. An answer that never
+-- comes: asked once more, then left; the check goes on and ends. The
+-- window closing stops all of it. After a check, the list built again
+-- (a post, a sale, a cancel) keeps what it found and checks nothing again.
+do
+	local timers = {}
+	local timer = C_Timer.After
+	C_Timer.After = function(delay, f) timers[#timers + 1] = { at = mock.now + math.ceil(delay or 0), f = f } end
+	local function run(seconds)
+		local stop = mock.now + math.ceil(seconds or 0)
+		for _ = 1, 10000 do
+			local best
+			for j, t in ipairs(timers) do
+				if t.at <= stop and (not best or t.at < timers[best].at) then best = j end
+			end
+			if not best then break end
+			local t = table.remove(timers, best)
+			if t.at > mock.now then mock.now = t.at end
+			t.f()
+		end
+		if stop > mock.now then mock.now = stop end
+	end
+	local idle = 0
+	local onIdle = S.OnQueueIdle
+	S.OnQueueIdle = function() idle = idle + 1 end
+	local errors = #(AzerothCapitalDB.errors or {})
+	local mine = {
+		{ auctionID = 41, itemKey = { itemID = 118 }, quantity = 5, buyoutAmount = 450, status = 0 },
+		{ auctionID = 42, itemKey = { itemID = 858 }, quantity = 4, buyoutAmount = 950, status = 0 },
+		{ auctionID = 43, itemKey = { itemID = 929 }, quantity = 2, buyoutAmount = 3000, status = 0 },
+	}
+	local function answer(id, others)
+		mock.commodityResults[id] = { { itemID = id, unitPrice = others, quantity = 10, numOwnerItems = 0 } }
+		mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", id)
+		run(0.25)
+	end
+	local function start()
+		mock.owned = { mine[1], mine[2], mine[3] }
+		mock.searches, idle = {}, 0
+		Q.checkedAt = nil
+		return A.CheckOwned()
+	end
+
+	-- Busy: nothing sent, however long, until the client says it is ready.
+	mock.throttled = true
+	check(start() and #mock.searches == 0 and Q.waiting and Q.Searching(), "busy: the check waits, nothing sent")
+	run(5)
+	check(#mock.searches == 0 and Q.Searching(), "five seconds on: still nothing forced")
+	mock.throttled = false
+	mock.fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+	check(#mock.searches == 1 and mock.searches[1] == 118 and not Q.waiting, "the client ready: sent")
+	-- Busy for good: given up after ten seconds, said incomplete, never forced.
+	mock.throttled = true
+	answer(118, 500)
+	check(#mock.searches == 1 and Q.waiting, "the next one waits for the client")
+	run(9)
+	check(Q.Searching() and idle == 0, "nine seconds: still waiting")
+	run(2)
+	check(not Q.Searching() and Q.incomplete and Q.checkedAt == nil and #mock.searches == 1 and idle == 1, "ten seconds busy: the check ends, incomplete, nothing forced; a scan waiting for it may start")
+	mock.throttled = false
+	run(30)
+	check(#mock.searches == 1, "and nothing sent later")
+
+	-- A query dropped while none of ours is out: none of the check's.
+	mock.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+	check(not Q.waiting and not Q.Searching(), "another addon's query dropped after the check: nothing waits")
+	check(start() and #mock.searches == 1, "a new check: the first search out")
+	-- Ours dropped: sent again once.
+	mock.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+	check(#mock.searches == 2 and mock.searches[2] == 118, "our search dropped: sent again")
+	mock.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+	run(0.25)
+	check(#mock.searches == 3 and mock.searches[3] == 858 and Q.entries[1].unanswered, "dropped again: that auction is left, on to the next")
+	-- No answer at all: asked once more after ten seconds, then left.
+	run(11)
+	check(#mock.searches == 4 and mock.searches[4] == 858, "no answer in ten seconds: asked once more")
+	run(11.25)
+	check(#mock.searches == 5 and mock.searches[5] == 929, "still none: left, on to the next")
+	answer(929, 3500)
+	check(not Q.Searching() and Q.incomplete and Q.checkedAt == nil and idle == 1, "the check always ends: incomplete, said so")
+
+	-- The window closes while the check waits for the client: nothing of
+	-- it is still searching at the next visit.
+	mock.throttled = true
+	check(start() and Q.waiting, "busy: waiting")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(not Q.waiting and not Q.Searching(), "the window closed: no longer waiting")
+	mock.throttled = false
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	run(12)
+	check(not Q.Searching() and #mock.searches == 0, "the next visit: no search of the old check")
+
+	-- A check that finds nothing undercut: the list built again after a
+	-- post, a sale or a cancel keeps what it found and checks nothing again.
+	check(start(), "a check")
+	answer(118, 500)
+	answer(858, 1000)
+	answer(929, 3500)
+	check(not Q.Searching() and #Q.entries == 0 and Q.CheckedThisVisit() and Q.checkedAt ~= nil and not Q.incomplete, "nothing undercut: the check is over, complete")
+	local sent = #mock.searches
+	mock.fire("OWNED_AUCTIONS_UPDATED")
+	run(1)
+	check(#mock.searches == sent and not Q.Searching() and #Q.entries == 0, "your auctions listed again: nothing checked again")
+	mock.owned[4] = { auctionID = 44, itemKey = { itemID = 118 }, quantity = 5, buyoutAmount = 460, status = 0 }
+	mock.fire("OWNED_AUCTIONS_UPDATED")
+	run(1)
+	check(#mock.searches == sent and #Q.entries == 0, "a new auction posted: not undercut, nothing checked")
+	-- One undercut: it stays through the rebuilds, judged as it was.
+	check(start(), "another check")
+	answer(118, 400)
+	answer(858, 1000)
+	answer(929, 3500)
+	check(#Q.entries == 1 and Q.entries[1].auctionID == 41 and Q.entries[1].competitor == 400, "one undercut")
+	sent = #mock.searches
+	mock.owned[4] = { auctionID = 45, itemKey = { itemID = 929 }, quantity = 1, buyoutAmount = 3100, status = 0 }
+	mock.fire("OWNED_AUCTIONS_UPDATED")
+	run(1)
+	local e = Q.entries[1]
+	check(#mock.searches == sent and #Q.entries == 1 and e.auctionID == 41 and e.undercut and e.competitor == 400 and e.results, "listed again: the undercut one kept with what was found, nothing searched")
+	-- A new visit: checked again when the tab opens.
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(not Q.CheckedThisVisit(), "a new visit: no check of it yet")
+	check(#(AzerothCapitalDB.errors or {}) == errors and #mock.violations == 0, "no error, nothing restricted")
+	run(60)
+	C_Timer.After = timer
+	S.OnQueueIdle = onIdle
+	mock.owned = {}
+	Q.BuildCancel()
+	A.checking = nil
+end
+
 -- ------------------------------------------------- an item's page, by its key
 -- The page opens on the item's key; a key the client has not loaded yet is
 -- asked for and the page opens when it comes, never a search by name

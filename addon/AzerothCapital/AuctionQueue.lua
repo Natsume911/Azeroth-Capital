@@ -544,31 +544,73 @@ function Q.CancelList()
 	return list
 end
 
+-- What the check of this visit holds besides the list: each auction's
+-- judgement by its id (Q.judged: results, competitor, seller, mine,
+-- undercut, hold, ahead, commodity), kept when the list is built again
+-- from the client's; whether a check ended this visit (Q.checkedVisit);
+-- whether the last one ended without every answer (Q.incomplete: the
+-- client stayed busy, or a search was never answered).
+Q.judged, Q.checkedVisit, Q.incomplete = {}, nil, nil
+Q.waiting = false -- waiting for the client to be ready to send
+Q.sent = nil      -- our search sent, waiting for its answer: { e, at }
+Q.wait = nil      -- the wait for the client: { at }
+
+-- Seconds: the client is asked again every WAIT_STEP whether it can send,
+-- up to WAIT_MAX; an answer not come in ANSWER_WAIT is asked once more.
+Q.WAIT_STEP, Q.WAIT_MAX, Q.ANSWER_WAIT = 2, 10, 10
+
+local function stopWaiting()
+	Q.waiting, Q.wait = false, nil
+end
+
+-- A check under way stops: no search goes out for it any more.
+local function stopCheck()
+	Q.scanAll, Q.sent = false, nil
+	stopWaiting()
+end
+
+-- The biggest gap first.
+local function byGap(list)
+	table.sort(list, function(a, b) return (a.mine - a.competitor) > (b.mine - b.competitor) end)
+	return list
+end
+
 -- The list of your auctions to check, built again: a search under way on
--- the old one stops (no search starts here).
+-- the old one stops (no search starts here), and what the last check
+-- found goes with it.
 function Q.BuildCancel()
-	Q.mode, Q.scanAll, Q.waiting = "cancel", false, false
+	stopCheck()
+	Q.mode = "cancel"
+	Q.judged, Q.checkedVisit = {}, nil
 	Q.entries, Q.index = Q.CancelList(), 1
 end
 
--- Your auctions arrived or changed (the client answers a query, a sale, a
--- cancellation): the list follows, keeping what was checked.
+-- Whether a check of your auctions ended this visit.
+function Q.CheckedThisVisit()
+	return Q.checkedVisit == true
+end
+
+-- Your auctions arrived or changed (the client answers a query, a post, a
+-- sale, a cancellation): the list follows, each auction keeping what the
+-- check found of it. Once a check ended this visit, only the undercut
+-- ones worth a cancel stay, as at its end (an auction just posted is not
+-- undercut), and nothing is checked again.
 function Q.OnOwnedAuctions()
 	if Q.mode ~= "cancel" or Q.scanAll then return end
-	local checked = {}
-	for _, e in ipairs(Q.entries) do
-		if e.auctionID then checked[e.auctionID] = e end
-	end
 	local index = Q.index
-	Q.BuildCancel()
-	for _, e in ipairs(Q.entries) do
-		local old = checked[e.auctionID]
-		if old then e.results, e.competitor, e.undercut, e.hold = old.results, old.competitor, old.undercut, old.hold end
+	local list = {}
+	for _, e in ipairs(Q.CancelList()) do
+		local old = e.auctionID and Q.judged[e.auctionID]
+		if old then
+			for k, v in pairs(old) do e[k] = v end
+		end
+		if not Q.checkedVisit or (e.undercut and not e.hold) then list[#list + 1] = e end
 	end
+	Q.entries = Q.checkedVisit and byGap(list) or list
 	Q.index = math.max(1, math.min(index, #Q.entries))
 	-- The Auctions tab opened before your auctions arrived: they are
 	-- checked now (NativeAuction.lua).
-	if ns.OnOwnedArrived then ns.Safe(ns.OnOwnedArrived) end
+	if not Q.checkedVisit and ns.OnOwnedArrived then ns.Safe(ns.OnOwnedArrived) end
 end
 
 -- ------------------------------------------------------------- searching
@@ -580,35 +622,90 @@ local function sorts()
 	return {}
 end
 
--- `force`: send even if the client still reports its message system busy
--- (it is asked again after the wait, and a dropped query is retried).
-function Q.SearchCurrent(force)
-	local e = Q.Current()
-	if not e or not C_AuctionHouse then return false end
-	if not force and C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
-		-- Busy (another addon's scan, the game's own queries): wait for the
-		-- client to say it is ready, or two seconds, then go on by itself.
-		Q.waiting = true
-		if C_Timer and C_Timer.After then C_Timer.After(2, function() ns.Safe(Q.Resume) end) end
-		return true
+-- Two item keys of the same item, level, suffix and pet (a missing field
+-- reads as 0): the auctions one search answers.
+local function sameKey(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then return false end
+	for _, f in ipairs({ "itemID", "itemLevel", "itemSuffix", "battlePetSpeciesID" }) do
+		if (tonumber(a[f]) or 0) ~= (tonumber(b[f]) or 0) then return false end
 	end
-	Q.waiting = false
-	e.key = e.itemKey or (C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(e.i)) or { itemID = e.i }
-	e.results = nil
-	C_AuctionHouse.SendSearchQuery(e.key, sorts(), true)
 	return true
 end
 
--- The next auction not searched yet, after a moment; once all are, only
--- the undercut ones worth cancelling stay, the biggest gap first.
+-- Whether the client can send a query now.
+local function ready()
+	local f = C_AuctionHouse and C_AuctionHouse.IsThrottledMessageSystemReady
+	return not (type(f) == "function" and not f())
+end
+
+-- The client is busy (another addon's search, the game's own): the check
+-- waits for it to say it is ready (AUCTION_HOUSE_THROTTLED_SYSTEM_READY),
+-- asking it again every WAIT_STEP seconds meanwhile (Q.Resume).
+local function waitReady()
+	if Q.waiting then return end
+	local w = { at = ns.Now() }
+	Q.waiting, Q.wait = true, w
+	if not (C_Timer and C_Timer.After) then return end
+	for k = 1, math.ceil(Q.WAIT_MAX / Q.WAIT_STEP) do
+		-- (The last a second past WAIT_MAX: the clock counts whole seconds.)
+		local delay = k * Q.WAIT_STEP
+		if delay >= Q.WAIT_MAX then delay = Q.WAIT_MAX + 1 end
+		C_Timer.After(delay, function() if Q.wait == w then ns.Safe(Q.Resume) end end)
+	end
+end
+
+-- Sends the search of the auction being checked, never while the client
+-- says it is busy: a query forced then can make the server drop another
+-- one (another addon's, which may never send it again); the check waits
+-- instead (waitReady). An answer that has not come in ANSWER_WAIT seconds
+-- is asked once more, then left (Q.NoAnswer): the check always ends.
+-- True when sent or waiting.
+function Q.SearchCurrent()
+	local e = Q.Current()
+	if not (e and Q.scanAll and C_AuctionHouse) then return false end
+	if not ready() then
+		waitReady()
+		return true
+	end
+	stopWaiting()
+	e.key = e.itemKey or (C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(e.i)) or { itemID = e.i }
+	e.results = nil
+	local sent = { e = e, at = ns.Now() }
+	Q.sent = sent
+	C_AuctionHouse.SendSearchQuery(e.key, sorts(), true)
+	if C_Timer and C_Timer.After then
+		C_Timer.After(Q.ANSWER_WAIT + 1, function() if Q.sent == sent then ns.Safe(Q.NoAnswer, sent) end end)
+	end
+	return true
+end
+
+-- The check is over: only the undercut ones worth cancelling stay, the
+-- biggest gap first; a full scan that waited for it starts.
+local function finish()
+	stopCheck()
+	local undercut = {}
+	for _, e in ipairs(Q.entries) do
+		if e.undercut and not e.hold then undercut[#undercut + 1] = e end
+	end
+	Q.entries, Q.index = byGap(undercut), 1
+	Q.checkedVisit = true
+	-- The app's undercut notices are answered for this session, by a
+	-- check that had every answer.
+	if not Q.incomplete then Q.checkedAt = ns.Now() end
+	Q.Idle()
+end
+
+-- The next auction not searched yet, after a moment; once all are, the
+-- check is over.
 local function continueScan()
 	if not Q.scanAll then return end
 	for idx = Q.index + 1, #Q.entries do
-		if Q.entries[idx].results == nil then
+		local e = Q.entries[idx]
+		if e.results == nil and not e.unanswered then
 			Q.index = idx
 			if C_Timer and C_Timer.After then
 				C_Timer.After(0.25, function()
-					if not Q.SearchCurrent() then Q.scanAll = false end
+					if Q.scanAll and Q.Current() == e and not Q.SearchCurrent() then Q.scanAll = false end
 				end)
 			else
 				Q.SearchCurrent()
@@ -616,16 +713,53 @@ local function continueScan()
 			return
 		end
 	end
-	Q.scanAll = false
-	local undercut = {}
-	for _, e in ipairs(Q.entries) do
-		if e.undercut and not e.hold then undercut[#undercut + 1] = e end
+	finish()
+end
+
+-- The auction searched (`e`) gets no answer: it and the others the same
+-- search would answer stay unjudged, the check said incomplete.
+local function unanswered(e)
+	local key = e.itemKey or { itemID = e.i }
+	for _, o in ipairs(Q.entries) do
+		if o.results == nil and (o == e or sameKey(o.itemKey or { itemID = o.i }, key)) then o.unanswered = true end
 	end
-	table.sort(undercut, function(a, b) return (a.mine - a.competitor) > (b.mine - b.competitor) end)
-	Q.entries, Q.index = undercut, 1
-	-- The app's undercut notices are answered for this session.
-	Q.checkedAt = ns.Now()
-	Q.Idle()
+	Q.incomplete = true
+end
+
+-- The answer to our search has not come: asked once more (once an
+-- auction, whatever the reason: a query the server dropped too), then
+-- left, and the check goes on to the next auction.
+function Q.NoAnswer(sent)
+	if not (Q.scanAll and Q.sent == sent) or ns.Now() - sent.at < Q.ANSWER_WAIT then return end
+	Q.sent = nil
+	local e = sent.e
+	if Q.Current() ~= e or e.results ~= nil then return end
+	if not e.resent then
+		e.resent = true
+		Q.SearchCurrent()
+		return
+	end
+	unanswered(e)
+	continueScan()
+end
+
+-- The client says it dropped a query for being too fast. Ours only while
+-- our search waits for its answer: sent again once the client is ready
+-- (once an auction), else that auction is left. Another addon's or the
+-- game's query dropped while ours is not out is none of the check's.
+function Q.OnDropped()
+	local sent = Q.sent
+	if not (Q.scanAll and sent and sent.e == Q.Current()) then return end
+	Q.sent = nil
+	local e = sent.e
+	if e.results ~= nil then return end
+	if e.resent then
+		unanswered(e)
+		continueScan()
+		return
+	end
+	e.resent = true
+	Q.SearchCurrent()
 end
 
 -- Searches every auction of the list in a row, one search an item: the
@@ -634,9 +768,11 @@ end
 -- them by itself when it opens.
 function Q.CheckAll()
 	if #Q.entries == 0 then return false end
+	stopCheck()
 	Q.scanAll = true
 	Q.index = 1
-	for _, e in ipairs(Q.entries) do e.results, e.retried = nil, nil end
+	Q.judged, Q.incomplete = {}, nil
+	for _, e in ipairs(Q.entries) do e.results, e.retried, e.resent, e.unanswered = nil, nil, nil, nil end
 	local ok = Q.SearchCurrent()
 	if not ok then Q.scanAll = false end
 	return ok
@@ -683,6 +819,12 @@ local function judge(e, rows)
 			if not r.own and not r.alt and r.unit < e.mine then e.ahead = e.ahead + r.qty end
 		end
 		e.hold = Q.Hold(e.i, competitor, e.ahead)
+	end
+	e.unanswered = nil
+	-- Kept by the auction's id: the list built again keeps it.
+	if e.auctionID then
+		Q.judged[e.auctionID] = { results = e.results, competitor = e.competitor, seller = e.seller, mine = e.mine,
+			undercut = e.undercut, hold = e.hold, ahead = e.ahead, commodity = e.commodity }
 	end
 end
 
@@ -781,16 +923,6 @@ function Q.RetryEmpty(e, count, full)
 	return true
 end
 
--- Two item keys of the same item, level, suffix and pet (a missing field
--- reads as 0): the auctions one search answers.
-local function sameKey(a, b)
-	if type(a) ~= "table" or type(b) ~= "table" then return false end
-	for _, f in ipairs({ "itemID", "itemLevel", "itemSuffix", "battlePetSpeciesID" }) do
-		if (tonumber(a[f]) or 0) ~= (tonumber(b[f]) or 0) then return false end
-	end
-	return true
-end
-
 -- The answer for the auction being searched also answers, while every
 -- auction is checked, the others of the same item not answered yet.
 local function others(e, match, rows, commodity)
@@ -803,9 +935,18 @@ local function others(e, match, rows, commodity)
 	end
 end
 
+-- An answer for the auction being searched came (ours, or a search of
+-- the same item made by another window: it serves as well): no longer
+-- waited for, nor sent.
+local function answered(e)
+	if Q.sent and Q.sent.e == e then Q.sent = nil end
+	if Q.waiting then stopWaiting() end
+end
+
 function Q.OnCommodityResults(itemID)
 	local e = Q.Current()
 	if not e or e.i ~= itemID then return end
+	answered(e)
 	local count = C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0
 	if Q.RetryEmpty(e, count, says("HasFullCommoditySearchResults", itemID)) then return end
 	local rows = Q.CommodityRows(itemID)
@@ -818,6 +959,7 @@ function Q.OnItemResults(itemKey)
 	if type(itemKey) ~= "table" then return end
 	local e = Q.Current()
 	if not e or itemKey.itemID ~= e.i then return end
+	answered(e)
 	local count = C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0
 	if Q.RetryEmpty(e, count, says("HasFullItemSearchResults", itemKey)) then return end
 	local rows = Q.ItemRows(itemKey)
@@ -897,11 +1039,23 @@ end
 
 -- --------------------------------------------------------------- state
 
--- The client is ready again (or the wait is over): repeat the search.
+-- The client may be ready (it said so, or a moment of the wait passed):
+-- the search goes. Still busy WAIT_MAX seconds after the wait began: the
+-- check ends, said incomplete, rather than forcing a search.
 function Q.Resume()
-	if not Q.waiting then return end
-	Q.waiting = false
-	Q.SearchCurrent(true)
+	local w = Q.wait
+	if not (Q.waiting and w) then return end
+	if not Q.scanAll then
+		stopWaiting()
+		return
+	end
+	if ready() then
+		stopWaiting()
+		Q.SearchCurrent()
+	elseif ns.Now() - w.at >= Q.WAIT_MAX then
+		Q.incomplete = true
+		finish()
+	end
 end
 
 -- True while your auctions are being searched.
@@ -929,13 +1083,15 @@ ns.On("COMMODITY_PURCHASE_SUCCEEDED", function() Q.TrackCommodity(true) end)
 ns.On("COMMODITY_PURCHASE_FAILED", function() Q.TrackCommodity(false) end)
 ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID) Q.TrackAuction(auctionID) end)
 ns.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function() ns.Safe(Q.Resume) end)
--- A query the client dropped for being too fast: wait and send it again.
-ns.On("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", function()
-	if Q.Current() and Q.Current().results == nil then Q.waiting = true end
-end)
+ns.On("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", function() ns.Safe(Q.OnDropped) end)
 ns.On("COMMODITY_PRICE_UNAVAILABLE", function() watch.commodity = nil end)
+-- A new visit: no check of it yet.
+ns.On("AUCTION_HOUSE_SHOW", function() Q.checkedVisit = nil end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
-	Q.scanAll = false
+	-- A check under way stops with the window, its wait for the client
+	-- too: nothing of it is still searching at the next visit.
+	stopCheck()
+	Q.judged, Q.checkedVisit = {}, nil
 	-- Search results go with the window; bids sent stay until answered.
 	watch.auctions, watch.commodity = {}, nil
 end)
