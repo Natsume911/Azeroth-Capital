@@ -5,6 +5,11 @@
 #   scripts/build-macos.sh --universal   # Apple Silicon + Intel
 #   scripts/build-macos.sh --dmg         # also create a .dmg in dist/
 #
+# The disk image's window has a background (apple/Support/dmg-background.png,
+# drawn by scripts/brand/dmg-background.js) and the two icons in place, when
+# the Finder can lay it out; else it is the plain image. DMG_PLAIN=1 makes
+# the plain one without trying.
+#
 # The disk image is AzerothCapital-<version>.dmg (Apple silicon, or
 # universal), or AzerothCapital-<version>-intel.dmg when built on an Intel
 # Mac for Intel alone: the release carries both, the update picks this
@@ -30,7 +35,7 @@ for arg in "$@"; do
   case "$arg" in
     --universal) UNIVERSAL=1 ;;
     --dmg) DMG=1 ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -180,6 +185,83 @@ if [[ $NOTARIZE == 1 ]]; then
   spctl --assess --type execute --verbose=2 "$APP"
 fi
 
+# The disk image with its window laid out: the background picture and the two
+# icons in place. hdiutil alone makes a plain image: the layout is the
+# Finder's own (a .DS_Store in the volume), so the image is made writable,
+# mounted, laid out by the Finder and then compressed. The window is 660 ×
+# 400 points, the icons 112, at the places the picture is drawn for
+# (scripts/brand/dmg-background.js). Best effort: any step that fails, a
+# Finder that does not answer within 90 seconds (a machine with no desktop
+# session) or an app whose signature no longer checks returns 1, and the
+# caller makes the plain image. Uses STAGE, WORK, DMG_PATH.
+styled_dmg() {
+  local rw="$WORK/layout.dmg" script="$WORK/dmg-layout.applescript" attached dev="" mount="" megabytes i
+  mkdir -p "$STAGE/.background" || return 1
+  # Both sizes in one picture, so a Retina screen gets the sharp one.
+  tiffutil -cathidpicheck apple/Support/dmg-background.png "apple/Support/dmg-background@2x.png" \
+    -out "$STAGE/.background/background.tiff" >/dev/null 2>&1 || return 1
+  rm -f "$rw"
+  # Room for the Finder's layout file beside the app.
+  megabytes="$(du -sm "$STAGE" | awk '{ print $1 + 20 }')"
+  [[ "$megabytes" =~ ^[0-9]+$ ]] || return 1
+  hdiutil create -volname "Azeroth Capital" -srcfolder "$STAGE" -ov -format UDRW -fs HFS+ -size "${megabytes}m" "$rw" >/dev/null || return 1
+  attached="$(hdiutil attach -readwrite -noverify -noautoopen "$rw")" || return 1
+  dev="$(printf '%s\n' "$attached" | awk '/^\/dev\// { print $1; exit }')"
+  mount="$(printf '%s\n' "$attached" | sed -n 's|^/dev/.*\(/Volumes/.*\)$|\1|p' | head -1)"
+  if [[ -z "$dev" || -z "$mount" || ! -d "$mount/Azeroth Capital.app" ]]; then
+    [[ -n "$dev" ]] && { hdiutil detach "$dev" -quiet || hdiutil detach "$dev" -force -quiet || true; }
+    return 1
+  fi
+  cat > "$script" <<'APPLESCRIPT'
+on run argv
+  set volumeName to item 1 of argv
+  tell application "Finder"
+    tell disk volumeName
+      open
+      set current view of container window to icon view
+      set toolbar visible of container window to false
+      set statusbar visible of container window to false
+      -- 660 by 400 points of content under the title bar.
+      set the bounds of container window to {200, 120, 860, 548}
+      set viewOptions to the icon view options of container window
+      set arrangement of viewOptions to not arranged
+      set icon size of viewOptions to 112
+      set text size of viewOptions to 13
+      set background picture of viewOptions to file ".background:background.tiff"
+      set position of item "Azeroth Capital.app" of container window to {170, 190}
+      set position of item "Applications" of container window to {490, 190}
+      close
+      open
+      update without registering applications
+      delay 2
+      close
+    end tell
+  end tell
+end run
+APPLESCRIPT
+  local ok=1
+  # perl's alarm ends osascript if the Finder never answers.
+  perl -e 'alarm shift; exec @ARGV or exit 127' 90 osascript "$script" "$(basename "$mount")" >/dev/null 2>&1 || ok=0
+  if [[ $ok == 1 ]]; then
+    # The Finder writes the layout a moment after the window closes.
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      [[ -s "$mount/.DS_Store" ]] && break
+      sleep 1
+    done
+    [[ -s "$mount/.DS_Store" ]] || ok=0
+  fi
+  # The app in the image is the one that was signed.
+  if [[ $ok == 1 ]]; then codesign --verify --strict "$mount/Azeroth Capital.app" >/dev/null 2>&1 || ok=0; fi
+  rm -rf "$mount/.fseventsd" "$mount/.Trashes" 2>/dev/null || true
+  sync
+  hdiutil detach "$dev" -quiet || hdiutil detach "$dev" -force -quiet || ok=0
+  [[ $ok == 1 ]] || return 1
+  rm -f "$DMG_PATH"
+  hdiutil convert "$rw" -format UDZO -imagekey zlib-level=9 -o "$DMG_PATH" >/dev/null || return 1
+  rm -f "$rw"
+  [[ -s "$DMG_PATH" ]]
+}
+
 if [[ $DMG == 1 ]]; then
   echo "==> DMG"
   STAGE="$WORK/dmg"
@@ -190,7 +272,17 @@ if [[ $DMG == 1 ]]; then
   [[ "${TARGETS[*]}" == "x86_64-apple-darwin" ]] && DMG_SUFFIX="-intel"
   DMG_PATH="$ROOT/dist/AzerothCapital-${VERSION}${DMG_SUFFIX}.dmg"
   rm -f "$DMG_PATH"
-  hdiutil create -volname "Azeroth Capital" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
+  if [[ "${DMG_PLAIN:-0}" != 1 ]] && styled_dmg; then
+    echo "The disk image's window has its background and the icons in place."
+  else
+    if [[ "${DMG_PLAIN:-0}" != 1 ]]; then
+      echo "The disk image's window could not be laid out (no Finder to ask, or it did not answer): the plain image is made, as before." >&2
+      [[ -z "${GITHUB_ACTIONS:-}" ]] || echo "::warning::The disk image has no background: the Finder could not lay its window out. The image itself is as before."
+    fi
+    rm -rf "$STAGE/.background"
+    rm -f "$DMG_PATH"
+    hdiutil create -volname "Azeroth Capital" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
+  fi
   if [[ "$IDENTITY" != "-" ]]; then
     codesign --force --timestamp ${KEYCHAIN[@]+"${KEYCHAIN[@]}"} --sign "$IDENTITY" "$DMG_PATH"
     if [[ $NOTARIZE == 1 ]]; then
