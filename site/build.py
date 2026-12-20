@@ -503,7 +503,7 @@ def ctas(*buttons):
 def cta_band(p):
     t = T[p.lang]
     return (f'<section class="band cta-band"><div class="wrap center"><h2>{esc(t["cta_band_title"])}</h2><p class="sub">{esc(t["cta_band_text"])}</p>'
-            + ctas(("primary big", p.href(p.lang, "download/"), t["cta"]), ("big", CURSEFORGE, t["cf_button"])) + "</div></section>")
+            + ctas(("primary big", CURSEFORGE, t["cta_addon"]), ("big", p.href(p.lang, "download/"), t["cta_app"])) + "</div></section>")
 
 
 def community_band(p):
@@ -960,7 +960,7 @@ def addon_page(lang, guides):
     commands = "".join(f"<tr><td><code>{esc(c)}</code></td><td>{esc(d)}</td></tr>" for c, d in t["addon_commands"])
     compare = "".join(f'<div class="col" data-reveal style="--d:{i}"><h3>{esc(a)}</h3>{checklist(items)}</div>' for i, (a, items) in enumerate(t["alone"]))
     bait = any(g["slug"] == "bait-listings" for g in guides[lang])
-    buttons = [("primary big", p.href(lang, "download/"), t["cta"]), ("big", p.href(lang, "enchanting/"), t["nav_enchanting"])]
+    buttons = [("primary big", CURSEFORGE, t["cta_addon"]), ("big", p.href(lang, "enchanting/"), t["nav_enchanting"])]
     if bait:
         buttons[1] = ("big", p.href(lang, "guides/bait-listings/"), t["addon_bait"])
     p.body = page_hero(p, "WoW: Forever · 1.60", t["addon_h1"], t["addon_intro"], buttons) + f"""
@@ -990,7 +990,7 @@ def addon_page(lang, guides):
     <div class="table-wrap"><table class="commands">{commands}</table></div>
     <h2>{esc(t['addon_install_title'])}</h2>
     <p>{esc(t['addon_install'])}</p>
-    {ctas(("primary", p.href(lang, "download/"), t["nav_download"]), ("", CURSEFORGE, t["cf_button"]))}
+    {ctas(("primary", CURSEFORGE, t["cta_addon"]), ("", p.href(lang, "download/"), t["nav_download"]))}
   </div>
 </section>
 {cta_band(p)}"""
