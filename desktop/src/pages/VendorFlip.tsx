@@ -406,7 +406,7 @@ function Opportunities(p: { v: VendorFlipDto }) {
     <Panel
       title={L("Opportunità", "Opportunities")}
       help={L(
-        "Le inserzioni sotto il prezzo del mercante all'ultima scansione, le più redditizie prima. Una commodity si compra a unità, dalla più economica; un oggetto asta per asta, ognuna intera. Si comprano solo in gioco, dalla scheda Arbitraggio del terminale (/ac vendor), poi si vendono a un mercante qualsiasi.",
+        "Le inserzioni sotto il prezzo del mercante all'ultima scansione, le più redditizie prima. Una commodity si compra a unità, dalla più economica; un oggetto asta per asta, ognuna intera. Si comprano solo in gioco, dalla scheda «Affari col mercante» del terminale (/ac vendor), poi si vendono a un mercante qualsiasi.",
         "The listings under the merchant's price at the last scan, the most profitable first. A commodity is bought by the unit, the cheapest first; an item auction by auction, each one whole. They are bought only in game, from the terminal's Vendor flip tab (/ac vendor), then sold to any merchant.",
       )}
       trailing={
