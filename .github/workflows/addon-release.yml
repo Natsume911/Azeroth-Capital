@@ -86,6 +86,10 @@ jobs:
           # chose beta files get it, and the apps (which read the latest
           # release) never offer it. A normal release is a release.
           RELEASE_TYPE: ${{ github.event_name == 'release' && github.event.release.prerelease && 'beta' || 'release' }}
+          # A beta is shown under its tag (v0.17.0-beta.1 → 0.17.0-beta.1),
+          # so it never looks like the release of the same version.
+          BETA_TAG: ${{ github.event_name == 'release' && github.event.release.prerelease && github.event.release.tag_name || '' }}
         run: |
           git merge-base --is-ancestor HEAD origin/main || { echo "This commit is not on main: nothing is published." >&2; exit 1; }
+          if [ -n "$BETA_TAG" ]; then export DISPLAY_VERSION="${BETA_TAG#v}"; fi
           scripts/curseforge-upload.sh "dist/AzerothCapital-$VERSION.zip"

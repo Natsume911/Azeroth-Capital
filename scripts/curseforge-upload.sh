@@ -10,6 +10,9 @@
 #                  without it, the version named after the TOC's interface
 #                  (16001 → 1.60.1) is looked up
 #   RELEASE_TYPE   optional: release (default), beta or alpha
+#   DISPLAY_VERSION optional: the version the file is shown as (a beta's tag,
+#                  0.17.0-beta.1); the changelog is still this version's
+#                  section of CHANGELOG.md
 #
 # The changelog is the section of CHANGELOG.md for this version.
 set -euo pipefail
@@ -62,7 +65,7 @@ print(json.dumps({
     "gameVersions": [int(x) for x in ids.split(",") if x.strip()],
     "releaseType": kind,
 }))
-' "$changelog" "$VERSION" "$ids" "${RELEASE_TYPE:-release}")"
+' "$changelog" "${DISPLAY_VERSION:-$VERSION}" "$ids" "${RELEASE_TYPE:-release}")"
 
 curl -fsS -H @- --form-string "metadata=$metadata" -F "file=@$ZIP" "$API/projects/$PROJECT/upload-file" <<<"X-Api-Token: $CF_TOKEN"
 echo
