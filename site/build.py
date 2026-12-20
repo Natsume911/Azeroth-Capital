@@ -1209,6 +1209,13 @@ def home(lang, guides):
     <p class="also">{esc(t['also'])} <a href="{p.href(lang, "addon/")}">{esc(t['see_addon'])}</a></p>
   </div>
 </section>
+<section class="section alt">
+  <div class="wrap col">
+    {section_head(t['ator_title'], t['ator_sub'])}
+    {facts_list(t['ator_cols'])}
+    <p class="note">{esc(t['ator_note'])}</p>
+  </div>
+</section>
 {home_market(p, guides[lang])}
 <section class="act app-act">
   <div class="wrap">
@@ -1238,6 +1245,7 @@ def home(lang, guides):
         f"## {t['how_title']}\n\n{t['how_sub']}\n\n" + "\n".join(
             f"- **{label}: {title}**. {text}" + ("".join(f"\n  - `{x}`" for x in lines)) for _k, label, title, text, lines in t["places"])
         + f"\n\n{t['also']} {url(lang, 'addon/')}",
+        f"## {t['ator_title']}\n\n{t['ator_sub']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["ator_cols"]) + f"\n\n{t['ator_note']}",
         f"## {t['home_app_title']}\n\n{t['home_app_text']}\n\n{md_list(t['home_app_points'])}\n\nMore: {url(lang, 'app/')}",
         f"## {t['video_title']}\n\n{t['video_sub']}\n\n{SITE}assets/video/promo-{lang}.mp4",
         f"## {t['faq_home_title']}\n\n{faq_md(home_faq)}\n\nMore: {url(lang, 'faq/')}",
