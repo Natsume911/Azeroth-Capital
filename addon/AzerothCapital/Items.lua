@@ -40,12 +40,56 @@ end
 -- only once it has loaded it: asking for it (GetItemKeyInfo) loads it,
 -- and the page opens when the client says it came (ITEM_KEY_ITEM_INFO_RECEIVED),
 -- never a search by name meanwhile (a name search matches any item whose
--- name holds it, and only in the client's language). A client that cannot
--- open an item's page: its name in the house's search bar, searched.
--- Returns "page", "wait" (the page opens when the key comes), "search" or
--- nil (the house is closed).
+-- name holds it, and only in the client's language). The page opens only
+-- while the window still shows the view it showed when asked, a buy view:
+-- a player who moved on (the sell window, the Auctions tab, another item's
+-- page, another addon's tab) is never pulled back. A key that has not
+-- come in I.KEY_WAIT seconds: the item's exact name searched once
+-- instead. A client that cannot open an item's page: the exact name
+-- searched. Returns "page", "wait" (the page opens when the key comes),
+-- "search" or nil (the house is closed).
 I.KEY_WAIT = 5 -- seconds the page waits for its key
-I.waiting = nil -- { id, fallback, at }: the item whose page waits for its key
+I.waiting = nil -- { id, fallback, at, view }: the item whose page waits for its key
+
+local function viewOf(ah)
+	if type(ah.GetDisplayMode) ~= "function" then return nil end
+	local ok, mode = pcall(ah.GetDisplayMode, ah)
+	return ok and mode or nil
+end
+
+-- Whether the page that waits (`w`) may still open: still the item
+-- wanted, the house open, its window on the same buy view as when asked.
+local function stillWanted(w)
+	if not (w and I.waiting == w and I.AuctionOpen()) then return false end
+	local ah = AuctionHouseFrame
+	if viewOf(ah) ~= w.view then return false end
+	local A = ns.NativeAuction
+	return not (A and A.Side) or A.Side() == "buy"
+end
+
+-- `name` in the house's search bar, searched exactly: the game's own
+-- search with its exact-match filter (Enum.AuctionHouseFilter.ExactMatch)
+-- beside the player's filters; a client without it, the search bar's own
+-- search. True when it went.
+local function searchName(ah, name)
+	if not (name and type(ah.SetSearchText) == "function" and ah.SearchBar and type(ah.SearchBar.StartSearch) == "function") then return false end
+	if AuctionHouseFrameDisplayMode and type(ah.SetDisplayMode) == "function" then pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Buy) end
+	local ok, set = pcall(ah.SetSearchText, ah, name)
+	if not (ok and set ~= false) then return false end
+	local exact = Enum and Enum.AuctionHouseFilter and Enum.AuctionHouseFilter.ExactMatch
+	local bar, fb = ah.SearchBar, ah.SearchBar.FilterButton
+	if exact and type(ah.SendBrowseQuery) == "function" and type(fb) == "table" and type(fb.CalculateFiltersArray) == "function" and type(fb.GetLevelRange) == "function" then
+		local okF, filters = pcall(fb.CalculateFiltersArray, fb)
+		local okL, minLevel, maxLevel = pcall(fb.GetLevelRange, fb)
+		if okF and type(filters) == "table" and okL then
+			local has = false
+			for _, f in ipairs(filters) do if f == exact then has = true end end
+			if not has then filters[#filters + 1] = exact end
+			if pcall(ah.SendBrowseQuery, ah, name, minLevel, maxLevel, filters) then return true end
+		end
+	end
+	return pcall(bar.StartSearch, bar) and true or false
+end
 
 function I.ToAuction(itemID, fallback)
 	if not I.AuctionOpen() or not ns.WriteBoxes() then return nil end
@@ -59,35 +103,35 @@ function I.ToAuction(itemID, fallback)
 			if pcall(ah.SelectBrowseResult, ah, { itemKey = key, minPrice = tonumber(min) or 0 }) then return "page" end
 		elseif ok then
 			-- Asked for: the page opens when the client has it.
-			local w = { id = itemID, fallback = fallback, at = ns.Now() }
+			local w = { id = itemID, fallback = fallback, at = ns.Now(), view = viewOf(ah) }
 			I.waiting = w
 			if C_Timer and C_Timer.After then
 				C_Timer.After(I.KEY_WAIT, function()
-					if I.waiting == w then
-						I.waiting = nil
-						if I.AuctionOpen() then ns.Flash(ns.T("Il gioco non ha ancora caricato questo oggetto: riprova tra un attimo.", "The game has not loaded this item yet: try again in a moment.")) end
-					end
+					if I.waiting ~= w then return end
+					local still = stillWanted(w)
+					I.waiting = nil
+					if not still then return end
+					-- The key never came: its exact name, once.
+					if searchName(ah, I.Name(itemID, fallback)) then return end
+					ns.Flash(ns.T("Il gioco non ha ancora caricato questo oggetto: riprova tra un attimo.", "The game has not loaded this item yet: try again in a moment."))
 				end)
 			end
 			return "wait"
 		end
 	end
-	local name = I.Name(itemID, fallback)
-	if name and type(ah.SetSearchText) == "function" and ah.SearchBar and type(ah.SearchBar.StartSearch) == "function" then
-		if AuctionHouseFrameDisplayMode and type(ah.SetDisplayMode) == "function" then pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Buy) end
-		local ok, set = pcall(ah.SetSearchText, ah, name)
-		if ok and set ~= false and pcall(ah.SearchBar.StartSearch, ah.SearchBar) then return "search" end
-	end
+	if searchName(ah, I.Name(itemID, fallback)) then return "search" end
 	return nil
 end
 
 -- The key of the item whose page waits came: its page opens (the buy
--- page's quantity is written by the page's own hook, NativeAuction.lua).
+-- page's quantity is written by the page's own hook, NativeAuction.lua),
+-- unless the player moved on meanwhile.
 function I.OnItemKey(itemID)
 	local w = I.waiting
 	if not (w and w.id == itemID) then return end
+	local still = stillWanted(w)
 	I.waiting = nil
-	if ns.Now() - w.at > I.KEY_WAIT then return end
+	if not still or ns.Now() - w.at > I.KEY_WAIT then return end
 	I.ToAuction(itemID, w.fallback)
 end
 ns.On("ITEM_KEY_ITEM_INFO_RECEIVED", function(_, itemID) ns.Safe(I.OnItemKey, itemID) end)

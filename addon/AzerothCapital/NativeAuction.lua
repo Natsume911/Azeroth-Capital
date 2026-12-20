@@ -112,14 +112,22 @@ A.recipe = nil
 
 -- A recipe's complete sets as they stand (Sets.lua S.ForRecipe), each line
 -- tagged with what it is for: the plan's, the path's, none for a count of
--- the player's own.
+-- the player's own. Worked out once while nothing it reads moves (ns.Memo:
+-- the bags, the gold, the scan, a search's answer, the purchases), for
+-- that recipe and count: the strip, the buy page and the key ask for it
+-- many times a search. The value is shared: read it, never change it.
 function A.RecipeSet(rec)
 	local S = ns.Sets
 	if not (type(rec) == "table" and S and S.ForRecipe) then return nil end
-	local r = S.ForRecipe(rec.spell, rec.crafts, rec.opts)
-	local purpose = (rec.from == "plan" and "plan") or (rec.from == "path" and "path") or "own"
-	for _, e in ipairs(r and r.lines or {}) do e.purpose = purpose end
-	return r
+	local opts = type(rec.opts) == "table" and rec.opts or {}
+	local key = string.format("auction.recipe:%s:%s:%s:%s:%s", tostring(rec.spell), tostring(rec.crafts), tostring(rec.from),
+		tostring(opts.ceilings), tostring(opts.vendor))
+	return ns.Memo(key, function()
+		local r = S.ForRecipe(rec.spell, rec.crafts, rec.opts)
+		local purpose = (rec.from == "plan" and "plan") or (rec.from == "path" and "path") or "own"
+		for _, e in ipairs(r and r.lines or {}) do e.purpose = purpose end
+		return r
+	end)
 end
 
 -- The lines the strip, the buy page and the key serve: the recipe's set
@@ -425,8 +433,9 @@ function A.OpenRecipe(rec)
 	if Au and Au.CanShop() then
 		local r = A.RecipeSet(rec)
 		if not (r and #r.lines > 0) then return nil end
-		Au.Shop(r.lines, A.RecipeFor(r))
-		return "auctionator"
+		local out = Au.Shop(r.lines, A.RecipeFor(r))
+		-- (Refused: the strip on the recipe instead, to buy from.)
+		if (out and out.ok) or Au.CanShop() then return "auctionator" end
 	end
 	return A.ShowRecipe(rec)
 end
@@ -448,13 +457,18 @@ end
 
 -- Today's list searched in Auctionator's Shopping tab (the strip's button,
 -- the key's buy step once a visit, Today's step at the auction house).
+-- The key's step counts as done once the search went through whole: a
+-- line left out because the game had not loaded its name yet is searched
+-- again at the next press; a search Auctionator refused brings the list
+-- over the game's search back instead (Auctionator.lua A.CanShop).
 function A.ShopToday(lines)
 	local Au = ns.Auctionator
 	if not (Au and Au.CanShop()) then return nil end
 	lines = lines or A.AllLines()
 	if #lines == 0 then return nil end
-	A.shopped = true
-	return Au.Shop(lines, T("della lista di oggi", "of today's list"))
+	local out = Au.Shop(lines, T("della lista di oggi", "of today's list"))
+	A.shopped = (type(out) == "table" and out.ok and #(out.skipped or {}) == 0) or nil
+	return out
 end
 
 -- Puts the lines on the strip, as many as fit, the rest behind "+N". With
@@ -1601,8 +1615,10 @@ ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function() later(A.RefreshChips, 0.2) 
 ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
 	later(function()
 		A.OnSellResults(itemID)
-		-- What the search found decides which sets can be completed.
-		if A.bar and ns.Items and ns.Items.AuctionOpen() then A.RefreshChips() end
+		-- What the search found decides which sets can be completed (once
+		-- for answers that come together: the quiet check of your
+		-- auctions, a page's own updates).
+		if A.bar and ns.Items and ns.Items.AuctionOpen() then soon("chips", A.RefreshChips, 0.2) end
 		A.WriteBuyQuantity(itemID)
 		paintAuctionsSoon()
 	end, 0.05)

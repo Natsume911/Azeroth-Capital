@@ -111,6 +111,18 @@ do
 	check(has(lastFlash(), "Auctionator cerca 2 righe per 20 × Elixir of Greater Firepower: compri coi suoi pulsanti.") and has(said, "Non cercati: Mystery (il gioco non ha ancora caricato il nome")
 		and has(said, "Semicolon (Auctionator non accetta il nome"), "said where the player looks: " .. said)
 	check(AzerothCapitalDB.auctionatorShop and AzerothCapitalDB.auctionatorShop.searched == 2 and AzerothCapitalDB.auctionatorShop.skipped == 2, "kept for the self-test")
+	-- A name Auctionator refuses: what was said points at the list over
+	-- the game's search, so it is back for the rest of the visit (the
+	-- chips, not the one button) and every search goes there.
+	local function visit()
+		ah:Hide()
+		mock.fire("AUCTION_HOUSE_CLOSED")
+		ah:Show()
+		mock.fire("AUCTION_HOUSE_SHOW")
+	end
+	check(not Au.CanShop() and A.bar.chips[1]:IsShown() and not (A.special.auctionator and A.special.auctionator:IsShown()), "a name refused: the chips back for this visit")
+	visit()
+	check(Au.CanShop() and A.special.auctionator:IsShown() and not A.bar.chips[1]:IsShown(), "a new visit: Auctionator's button again")
 	-- Auctionator refuses: its error is caught, the game goes on.
 	local saved = Auctionator.API.v1.MultiSearchAdvanced
 	Auctionator.API.v1.MultiSearchAdvanced = function() error("Auction house is not open") end
@@ -118,8 +130,10 @@ do
 	local ok, res = pcall(Au.Shop, { { i = W.FIREBLOOM, need = 1, max = 110 } })
 	check(ok and res and not res.ok and has(res.err, "Auction house is not open") and has(AzerothCapitalDB.auctionatorShop.err, "not open"), "an error inside Auctionator is caught, never raised: " .. tostring(res and res.err))
 	check(#(AzerothCapitalDB.errors or {}) == errors and has(lastFlash(), "Auctionator non ha accettato la ricerca"), "and said, not recorded as ours")
+	check(not Au.CanShop() and A.bar.chips[1]:IsShown() and not A.special.auctionator:IsShown(), "and the list it points at is there: the chips back for the visit")
 	Auctionator.API.v1.MultiSearchAdvanced = saved
 	-- An Auctionator without the search (an older release): not offered.
+	visit()
 	auctionator(false)
 	check(not Au.CanShop(), "an Auctionator without MultiSearchAdvanced: the game's own window, as before")
 	-- In English.
@@ -210,13 +224,20 @@ do
 	for _, e in ipairs(r.lines) do need[e.i] = e.need end
 	check(r.crafts == 20 and r.fit == 20 and need[W.FIREBLOOM] == 30 and need[W.FIRE_OIL] == 60, "20 crafts: 60 Firebloom less the 30 held, 60 Fire Oil")
 	check(need[W.VIAL] == nil and #r.merchant == 1 and r.merchant[1].i == W.VIAL and r.merchant[1].need == 20, "the merchant's vials are not on the auction house's list")
-	check(button:IsShown() and not button:IsEnabled() and st.level == "closed" and st.why == "Apri la casa d'aste: te la proporrà per prima.", "the auction house closed: off, and says to open it: " .. tostring(st.why))
-	check(K.Remembered() and K.Remembered().spell == W.ELIXIR and K.Remembered().crafts == 20 and K.Remembered().from == "plan", "and the recipe is remembered for it")
+	check(button:IsShown() and button:IsEnabled() and st.level == "closed" and st.mode == "remember" and st.why == "Apri la casa d'aste: te la proporrà per prima.", "the auction house closed: on, to remember it, and says to open it: " .. tostring(st.why))
+	-- Looked at (the window picks a recipe by itself as it opens, the bags
+	-- and the gold redraw it): never remembered without a click.
+	check(K.Remembered() == nil, "looked at only: not remembered")
+	mock.onScreen = {}
+	button:Click()
+	check(K.Remembered() and K.Remembered().spell == W.ELIXIR and K.Remembered().crafts == 20 and K.Remembered().from == "plan", "a click: the recipe is remembered for it")
+	check(lastFlash() == "Elixir of Greater Firepower: ricordata. Apri la casa d'aste: te la proporrà per prima.", "and said: " .. lastFlash())
+	check(#mock.violations == 0 and #mock.calls == 0, "nothing bought")
 	-- Its hover: the set's overview.
 	GameTooltip = mock.newTooltip()
 	rawget(button, "OnEnter")(button)
 	local tip = joined(GameTooltip.lines)
-	check(has(tip, "Compra i materiali") and has(tip, "Apri la casa d'aste") and has(tip, "20 creazioni: quelle rimaste nel piano"), "the hover: what it does, how many crafts and why: " .. tip)
+	check(has(tip, "Compra i materiali") and has(tip, "Clic: ricorda questa ricetta per la casa d'aste.") and has(tip, "Apri la casa d'aste") and has(tip, "20 creazioni: quelle rimaste nel piano"), "the hover: what it does, how many crafts and why: " .. tip)
 	check(has(tip, "Firebloom: ne hai 30 · da comprare 30 · al massimo 1s 10c (prezzo massimo del piano), dalla scansione"), "per reagent: held, to buy, the most to pay and where it comes from: " .. tip)
 	check(has(tip, "Crystal Vial: ne hai 0 · 20 dal mercante, 20c l'uno") and has(tip, "Totale: ") and has(tip, "per 20 × Elixir of Greater Firepower"), "the merchant's named as such, then the total: " .. tip)
 	check(has(tip, "Puoi spendere 75g: la riserva di 25g resta da parte."), "and the gold behind it")
@@ -326,8 +347,13 @@ end
 -- Remembered with the auction house closed: offered first when it opens.
 W.state(mock, ns, { bags = { [W.FIREBLOOM] = 30 } })
 do
+	K.ForgetRemembered()
 	pick(W.ELIXIR)
-	check(K.Remembered() and K.Remembered().spell == W.ELIXIR, "remembered")
+	-- Another recipe looked at after it (the window's own pick, the bags
+	-- redrawing it) never takes its place.
+	button:Click()
+	pick(GIANTS)
+	check(K.Remembered() and K.Remembered().spell == W.ELIXIR, "remembered by the click, not by the recipe looked at after")
 	ah:Show()
 	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
 	mock.fire("AUCTION_HOUSE_SHOW")
@@ -344,6 +370,7 @@ do
 	check(A.recipe == nil, "closing the auction house ends it")
 	-- With Auctionator, the remembered recipe's chip searches its set there.
 	pick(W.ELIXIR)
+	button:Click()
 	auctionator(true)
 	asked = {}
 	ah:Show()
@@ -351,7 +378,12 @@ do
 	A.special.remembered:Click()
 	check(#asked == 1 and termOf(asked[1], "Fiordifuoco") and termOf(asked[1], "Fiordifuoco").quantity == 30, "with Auctionator: the remembered recipe's set in its Shopping tab")
 	-- Kept a day at most.
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
 	pick(W.ELIXIR)
+	button:Click()
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
 	mock.now = mock.now + 25 * 3600
 	check(K.Remembered() == nil, "a day later it is forgotten")
 	mock.now = mock.now - 25 * 3600
@@ -567,6 +599,92 @@ do
 	check(A.Added(r1).label:GetText() == "Wait · undercut: 50c · Varek", "Wait, in English")
 	ns.SetLanguage("it")
 	check(#mock.violations == 0 and #mock.calls == 0, "nothing cancelled: the game's Cancel button does")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
+-- With Auctionator, the key's step is done only once the search went
+-- through whole: a first visit whose names the game has not loaded yet
+-- searches nothing, and the next press searches again (never «the list is
+-- in Auctionator's tab» for a list that is not). A search Auctionator
+-- refuses: the chips back, and the key searches in the game's window.
+W.state(mock, ns, {})
+do
+	auctionator(true)
+	ah:Show()
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	mock.fire("AUCTION_HOUSE_SHOW")
+	AzerothCapitalAppData.posts = {}
+	local byID, info = C_Item.GetItemNameByID, C_Item.GetItemInfo
+	C_Item.GetItemNameByID, C_Item.GetItemInfo = function() return nil end, function() return nil end
+	asked, mock.onScreen = {}, {}
+	check(ns.NextAction() == "auctionator" and #asked == 0 and has(lastFlash(), "non ha ancora caricato il nome"), "the names not loaded yet: nothing searched, said: " .. lastFlash())
+	C_Item.GetItemNameByID, C_Item.GetItemInfo = byID, info
+	check(ns.NextAction() == "auctionator" and #asked == 1 and #asked[1].terms == 4, "the next press searches again, whole now")
+	check(ns.NextAction() == "idle" and #asked == 1 and has(lastFlash(), "La lista di oggi è nella scheda Shopping di Auctionator"), "then the key moves on: " .. lastFlash())
+	-- A new visit; Auctionator fails (its Shopping tab renamed, say).
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local saved = Auctionator.API.v1.MultiSearchAdvanced
+	Auctionator.API.v1.MultiSearchAdvanced = function() error("attempt to index global 'AuctionatorTabs_Shopping' (a nil value)") end
+	check(ns.NextAction() == "auctionator" and has(lastFlash(), "Auctionator non ha accettato la ricerca: usa la lista sopra la ricerca del gioco."), "a failed search: said")
+	check(A.bar.chips[1]:IsShown() and not A.special.auctionator:IsShown(), "and the list it points at is there")
+	asked = {}
+	local did = ns.NextAction()
+	check(did == "search" and #asked == 0 and A.Line(ah.selected) ~= nil, "the key now searches the list in the game's window: " .. tostring(did) .. " " .. tostring(ah.selected))
+	Auctionator.API.v1.MultiSearchAdvanced = saved
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	noAuctionator()
+end
+
+-- One recipe on the strip: its sets worked out once while the bags, the
+-- gold, the scan and the searches stay as they are (the strip, the buy page
+-- and the key ask for them many times a search), again when one moves; a
+-- run of search answers redraws the strip once.
+W.state(mock, ns, { bags = { [W.FIREBLOOM] = 30 } })
+do
+	ah:Show()
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local forRecipe = ns.Sets.ForRecipe
+	local calls = 0
+	ns.Sets.ForRecipe = function(...) calls = calls + 1 return forRecipe(...) end
+	A.ShowRecipe({ spell = W.ELIXIR, crafts = 20, from = "plan" })
+	calls = 0
+	for _ = 1, 5 do A.Lines() end
+	A.WriteBuyQuantity(W.FIREBLOOM)
+	A.UpdateCeiling()
+	A.RefreshChips()
+	check(calls == 0 and A.Line(W.FIREBLOOM) and A.Line(W.FIREBLOOM).need == 30, "asked many times, worked out once: " .. calls)
+	mock.fire("BAG_UPDATE_DELAYED")
+	A.Lines()
+	A.Lines()
+	check(calls == 1, "the bags moved: once more: " .. calls)
+	mock.player.money = mock.player.money - 100
+	A.Lines()
+	check(calls == 2, "the gold moved: once more: " .. calls)
+	A.ShowRecipe({ spell = W.ELIXIR, crafts = 5, from = "box" })
+	check(calls == 3, "another count: its own sets: " .. calls)
+	ns.Sets.ForRecipe = forRecipe
+	-- Search answers in a row: the strip redrawn once.
+	local queue = {}
+	local timer = C_Timer.After
+	C_Timer.After = function(_, fn) queue[#queue + 1] = fn end
+	local refresh, redraws = A.RefreshChips, 0
+	A.RefreshChips = function(...) redraws = redraws + 1 return refresh(...) end
+	for _ = 1, 3 do mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", W.FIREBLOOM) end
+	local guard = 0
+	while #queue > 0 and guard < 50 do
+		local fn = table.remove(queue, 1)
+		fn()
+		guard = guard + 1
+	end
+	C_Timer.After, A.RefreshChips = timer, refresh
+	check(redraws == 1, "three answers: the strip redrawn once: " .. redraws)
+	A.ShowRecipe(nil)
 	ah:Hide()
 	mock.fire("AUCTION_HOUSE_CLOSED")
 end

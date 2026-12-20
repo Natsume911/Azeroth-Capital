@@ -167,10 +167,14 @@ end
 -- ------------------------------------------------ the Shopping tab, now
 
 -- Whether Auctionator's Shopping tab can search for us now: its API offers
--- the search and the auction house is open.
+-- the search, the auction house is open, and Auctionator has not refused
+-- one of our searches this visit (an error, or a name it does not take:
+-- then the list over the game's search is back, NativeAuction.lua, and
+-- every button searches in the game's window until the house closes).
+A.refused = nil
 function A.CanShop()
 	local api = Auctionator and Auctionator.API and Auctionator.API.v1
-	if type(api) ~= "table" or type(api.MultiSearchAdvanced) ~= "function" then return false end
+	if type(api) ~= "table" or type(api.MultiSearchAdvanced) ~= "function" or A.refused then return false end
 	return (ns.Items and ns.Items.AuctionOpen and ns.Items.AuctionOpen()) and true or false
 end
 
@@ -247,6 +251,13 @@ function A.Shop(lines, why)
 	if #loading > 0 then parts[#parts + 1] = string.format(T("Non cercati: %s (il gioco non ha ancora caricato il nome: riprova tra un attimo).", "Not searched: %s (the game has not loaded the name yet: try again in a moment)."), table.concat(loading, ", ")) end
 	if #refused > 0 then parts[#parts + 1] = string.format(T("Non cercati: %s (Auctionator non accetta il nome: usa la lista sopra la ricerca del gioco).", "Not searched: %s (Auctionator does not take the name: use the list over the game's search)."), table.concat(refused, ", ")) end
 	local left = #parts > 0 and table.concat(parts, " ") or nil
+	-- Refused (its error, or a name it does not take): the list over the
+	-- game's search comes back for this visit, to buy from.
+	if (#terms > 0 and not out.ok) or #refused > 0 then
+		A.refused = true
+		local N = ns.NativeAuction
+		if N and N.RefreshChips then ns.Safe(N.RefreshChips) end
+	end
 	if out.ok then
 		local what = (type(why) == "string" and why ~= "") and (" " .. why) or ""
 		local head = #terms == 1 and string.format(T("Auctionator cerca 1 riga%s: compri coi suoi pulsanti.", "Auctionator searches 1 line%s: you buy with its buttons."), what)
@@ -289,9 +300,11 @@ end
 ns.On("PLAYER_LOGIN", function()
 	if C_Timer and C_Timer.After then C_Timer.After(5, push) else push() end
 end)
-ns.On("AUCTION_HOUSE_SHOW", function() ahOpen = true end)
+ns.On("AUCTION_HOUSE_SHOW", function()
+	ahOpen, A.refused = true, nil
+end)
 -- What was bought leaves the lists for the next visit.
 ns.On("AUCTION_HOUSE_CLOSED", function()
-	ahOpen = false
+	ahOpen, A.refused = false, nil
 	if C_Timer and C_Timer.After then C_Timer.After(1, push) else push() end
 end)

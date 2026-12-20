@@ -441,8 +441,9 @@ end
 -- ------------------------------------------------------ the auction house
 mock.commodityResults = {}
 -- (The path's recipe looked at above, with the auction house closed, is
--- remembered for it: test_shop.lua follows that; here the whole list.)
-check(K.Remembered() and K.Remembered().spell == 3170, "the path's recipe looked at with the auction house closed is remembered for it")
+-- not remembered for it: the window picks recipes by itself, and only the
+-- button's click remembers one, test_shop.lua; here the whole list.)
+check(K.Remembered() == nil, "the path's recipe only looked at with the auction house closed: not remembered")
 K.ForgetRemembered()
 ah:Show()
 mock.fire("AUCTION_HOUSE_SHOW")

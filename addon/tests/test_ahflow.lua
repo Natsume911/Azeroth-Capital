@@ -281,7 +281,9 @@ end
 -- ------------------------------------------------- an item's page, by its key
 -- The page opens on the item's key; a key the client has not loaded yet is
 -- asked for and the page opens when it comes, never a search by name
--- meanwhile (it matches any name holding it, in the client's language).
+-- meanwhile (it matches any name holding it, in the client's language),
+-- and never once the player moved on; a key that does not come: the
+-- item's exact name searched once.
 do
 	local I = ns.Items
 	local loaded = {}
@@ -290,6 +292,9 @@ do
 	local later = {}
 	local timer = C_Timer.After
 	C_Timer.After = function(_, fn) later[#later + 1] = fn end
+	local function wait() local fns = later later = {} for _, fn in ipairs(fns) do fn() end end
+	ah.CommoditiesSellFrame.shown, ah.ItemSellFrame.shown = false, false
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
 	ah.browsed, ah.selected = {}, nil
 	check(I.ToAuction(929, "Healing Potion") == "wait" and #ah.browsed == 0 and rawget(ah, "selected") == nil, "the key not loaded yet: no search by name, the page waits")
 	loaded[929] = true
@@ -298,14 +303,49 @@ do
 	mock.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 929)
 	check(rawget(ah, "selected") == 929 and #ah.browsed == 0 and I.waiting == nil, "the key came: the item's own page opens")
 	check(I.ToAuction(929) == "page" and rawget(ah, "selected") == 929, "a key loaded: the page at once")
-	-- A key that never comes: said once the wait is over, no search by name.
+	wait()
+	-- The player moved on (the sell window) before the key came: the buy
+	-- page never pulls them back.
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
 	ah.selected, mock.onScreen = nil, {}
+	check(I.ToAuction(858, "Lesser Healing Potion") == "wait", "a page waits for its key")
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.ItemSell)
+	loaded[858] = true
+	mock.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 858)
+	check(rawget(ah, "selected") == nil and ah.displayMode == "ItemSell" and I.waiting == nil, "moved on to sell: no page, the sell window stays")
+	wait()
+	check(#ah.browsed == 0 and #mock.onScreen == 0, "and nothing searched or said after the wait")
+	-- Another item's page picked meanwhile (the game's list): the same.
+	loaded[858] = nil
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	check(I.ToAuction(858, "Lesser Healing Potion") == "wait", "waits again")
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.CommoditiesBuy)
+	loaded[858] = true
+	mock.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 858)
+	check(rawget(ah, "selected") == nil and ah.displayMode == "CommoditiesBuy", "another item's page open: left as it is")
+	wait()
+	-- A key that never comes: the item's exact name searched once, the
+	-- game's exact-match filter beside the player's own.
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	ah.selected, mock.onScreen, ah.browsed = nil, {}, {}
+	local queries = {}
+	ah.SendBrowseQuery = function(self, text, minLevel, maxLevel, filters) queries[#queries + 1] = { text = text, min = minLevel, max = maxLevel, filters = filters } end
+	ah.SearchBar.FilterButton = { CalculateFiltersArray = function() return { 8 } end, GetLevelRange = function() return 10, 30 end }
+	Enum.AuctionHouseFilter = { ExactMatch = 5 }
 	check(I.ToAuction(118) == "wait", "another item waits")
-	for _, fn in ipairs(later) do fn() end
-	check(I.waiting == nil and has(mock.onScreen[#mock.onScreen], "has not loaded this item yet") and #ah.browsed == 0, "the wait over: it says so, and searches no name: " .. joined(mock.onScreen))
+	wait()
+	local q = queries[1]
+	check(I.waiting == nil and #queries == 1 and q.text == "Minor Healing Potion" and ah.searchText == "Minor Healing Potion" and q.min == 10 and q.max == 30
+		and q.filters[1] == 8 and q.filters[2] == 5 and #mock.onScreen == 0, "the wait over: its exact name in the search bar, searched once with the exact-match filter: " .. tostring(q and q.text))
 	loaded[118] = true
 	mock.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 118)
-	check(rawget(ah, "selected") == nil, "a key that comes after the wait opens nothing")
+	check(rawget(ah, "selected") == nil and #queries == 1, "a key that comes after the wait opens nothing")
+	-- A client without the filter: the search bar's own search, once.
+	ah.SendBrowseQuery, ah.SearchBar.FilterButton, Enum.AuctionHouseFilter = nil, nil, nil
+	loaded[118] = nil
+	check(I.ToAuction(118) == "wait", "waits")
+	wait()
+	check(#ah.browsed == 1 and ah.browsed[1] == "Minor Healing Potion", "without the filter: the name in the search bar, searched")
 	C_Timer.After = timer
 	C_AuctionHouse.GetItemKeyInfo = real
 end

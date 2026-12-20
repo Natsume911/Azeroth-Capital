@@ -580,9 +580,11 @@ function K.Overview(r)
 end
 
 -- What the button can do for a recipe now: { set, mode ("auctionator",
--- "chips"), enabled, why (a disabled button's reason), level ("cannot",
--- "merchant", "held", "closed") }; nil when the recipe's reagents are not
--- known (no button).
+-- "chips", "remember"), enabled, why (a disabled button's reason, or what
+-- the auction house closed means), level ("cannot", "merchant", "held",
+-- "closed") }; nil when the recipe's reagents are not known (no button).
+-- With the auction house closed the button is on: its click remembers the
+-- recipe for it.
 function K.BuyState(spell)
 	local r = spell and K.Set(spell)
 	if not r then return nil end
@@ -600,6 +602,7 @@ function K.BuyState(spell)
 		end
 	elseif not open then
 		st.why, st.level = T("Apri la casa d'aste: te la proporrà per prima.", "Open the auction house: it will offer this recipe first."), "closed"
+		st.enabled, st.mode = true, "remember"
 	else
 		st.enabled = true
 		local Au = ns.Auctionator
@@ -608,8 +611,10 @@ function K.BuyState(spell)
 	return st
 end
 
--- The recipe remembered while the auction house was closed: offered first
--- on the strip when it opens (NativeAuction.lua), for a day at most.
+-- The recipe whose button was clicked while the auction house was closed:
+-- offered first on the strip when it opens (NativeAuction.lua), for a day
+-- at most. Only a click remembers it: the profession window picks a
+-- recipe by itself as it opens, and the bags and the gold redraw it.
 K.REMEMBER_HOURS = 24
 function K.Remember(r)
 	local c = ns.Char and ns.Char()
@@ -646,9 +651,10 @@ function K.Remembered()
 		opts = { ceilings = type(m.c) == "table" and m.c or nil, vendor = type(m.v) == "table" and m.v or nil } }
 end
 
--- The button's click: with Auctionator the set searched in its Shopping
--- tab, else the strip on this recipe and its first reagent's buy page.
--- Nothing is bought here. Returns what it did.
+-- The button's click: with the auction house closed the recipe
+-- remembered for it; with Auctionator the set searched in its Shopping
+-- tab (refused: the strip instead), else the strip on this recipe and its
+-- first reagent's buy page. Nothing is bought here. Returns what it did.
 function K.BuyMaterials(spell)
 	local st = K.BuyState(spell)
 	if not st then return nil end
@@ -658,9 +664,15 @@ function K.BuyMaterials(spell)
 	end
 	local r = st.set
 	local A = ns.NativeAuction
+	if st.mode == "remember" then
+		K.Remember(r)
+		ns.Flash(string.format(T("%s: ricordata. Apri la casa d'aste: te la proporrà per prima.", "%s: remembered. Open the auction house: it will offer this recipe first."), ns.Plain(r.name or "")))
+		return "remembered"
+	end
 	if st.mode == "auctionator" then
-		ns.Auctionator.Shop(r.lines, A and A.RecipeFor and A.RecipeFor(r) or nil)
-		return "auctionator"
+		local Au = ns.Auctionator
+		local out = Au.Shop(r.lines, A and A.RecipeFor and A.RecipeFor(r) or nil)
+		if (out and out.ok) or Au.CanShop() then return "auctionator" end
 	end
 	if not (A and A.ShowRecipe) then return nil end
 	A.ShowRecipe({ spell = spell, crafts = r.crafts, from = r.from, opts = r.opts })
@@ -678,7 +690,10 @@ local function buyTooltip(owner)
 	tt:SetOwner(owner, "ANCHOR_RIGHT")
 	local gold, amber, grey = N.COLORS.gold, N.COLORS.amber, { 0.62, 0.62, 0.62 }
 	tt:AddLine(T("Compra i materiali", "Buy the materials"), gold[1], gold[2], gold[3])
-	if st.enabled and st.mode == "auctionator" then
+	if st.mode == "remember" then
+		tt:AddLine(T("Clic: ricorda questa ricetta per la casa d'aste.", "Click: remembers this recipe for the auction house."), 1, 1, 1, true)
+		tt:AddLine(st.why, amber[1], amber[2], amber[3], true)
+	elseif st.enabled and st.mode == "auctionator" then
 		tt:AddLine(T("Clic: la scheda Shopping di Auctionator cerca questi materiali, con la quantità e il prezzo massimo. Compri coi suoi pulsanti.", "Click: Auctionator's Shopping tab searches these materials, with the quantity and the most to pay. You buy with its buttons."), 1, 1, 1, true)
 	elseif st.enabled then
 		tt:AddLine(T("Clic: la lista sopra la ricerca passa a questa ricetta e si apre la pagina del primo materiale, con la quantità scritta. Compri col pulsante Compra del gioco.", "Click: the list over the search switches to this recipe and the first material's page opens, the quantity written. You buy with the game's Buy button."), 1, 1, 1, true)
@@ -713,8 +728,8 @@ function K.BuyButton(form)
 end
 
 -- The button for the recipe picked: shown when its reagents are known, on
--- when there is something to buy at the open auction house; with the
--- auction house closed, the recipe remembered for it. Returns the button.
+-- when there is something to buy (with the auction house closed, its click
+-- remembers the recipe for it). Returns the button.
 function K.RefreshBuy(spell)
 	local b = K.buy and K.buy.button
 	if not b then return nil end
@@ -728,7 +743,6 @@ function K.RefreshBuy(spell)
 	b:SetText(T("Compra i materiali", "Buy the materials"))
 	if st.enabled then b:Enable() else b:Disable() end
 	b:Show()
-	if st.level == "closed" then K.Remember(st.set) end
 	return b
 end
 
