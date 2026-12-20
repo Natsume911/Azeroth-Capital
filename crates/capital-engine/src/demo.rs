@@ -666,7 +666,8 @@ impl Engine {
         // heard (after the catalogue: a trainer and a formula are there).
         self.seed_demo_services(&character.id, now)?;
         // What the addon's last full scan found under a merchant's price,
-        // and the short record before it (the Vendor flipping page).
+        // and the short record before it (the Vendor flipping page): on
+        // the Alliance house, the one the demo shows (its settings below).
         self.seed_demo_flips(&alliance, &character.id, now)?;
         // Five raid nights of the demo character, the consumables its bags
         // used up in two invented raids.
@@ -697,16 +698,17 @@ impl Engine {
     }
 
     /// Vendor flipping in the demo: three of the demo's goods on sale for
-    /// less than a merchant pays, as a scan a few minutes old found them,
-    /// and a few lines of record (found, bought, sold to a merchant, one
-    /// gone before it was bought). The record's sale is not in the ledger:
-    /// the demo's accounts stay the ones of its crafts.
+    /// less than a merchant pays, as a scan of the house the demo shows
+    /// found them as the demo opened (no "scan again" caution, no other
+    /// house's note), and a few lines of record (found, bought, sold to a
+    /// merchant, one gone before it was bought). The record's sale is not
+    /// in the ledger: the demo's accounts stay the ones of its crafts.
     fn seed_demo_flips(&self, market: &MarketKey, character_id: &str, now: Timestamp) -> Result<()> {
         use capital_core::vendor_flip::{EventKind, FlipEvent, Listing as Flip};
         use capital_savedvars::export::{FlipDiag, FlipSnapshot};
         // (item, what a merchant pays for one, the stack, the auctions: units and unit price)
         let found: [(u32, i64, u64, &[(u64, i64)]); 3] = [(900_011, 2_000, 5, &[(2, 1_480)]), (900_010, 800, 10, &[(5, 560), (3, 640)]), (900_009, 150, 20, &[(12, 96)])];
-        let at = now - 8 * 60;
+        let at = now;
         let mut snap = FlipSnapshot {
             at,
             market: market.id(),
@@ -963,5 +965,27 @@ mod tests {
         assert_eq!((v.stats.found, v.stats.bought, v.stats.withdrawn), (5, 1, 1), "{:?}", v.stats);
         assert!(v.held.is_empty(), "what was bought was sold: {:?}", v.held);
         assert!(!v.history.is_empty());
+    }
+
+    /// Entered from a player on another house (the apps copy the player's
+    /// settings in first), the demo's scan is on the house the demo shows
+    /// and made as the demo opens: no other house's note, no "scan again"
+    /// caution for the first half hour, then the caution as for any scan.
+    #[test]
+    fn the_demo_scan_is_of_the_house_shown_and_made_on_entering() {
+        use capital_core::market::House;
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let mut s = e.settings().unwrap();
+        s.house = House::Horde;
+        e.save_settings(&s).unwrap();
+        let entered = NOW + 3 * capital_core::DAY + 1_234;
+        e.seed_demo(entered).unwrap();
+        let shown = e.active_market().unwrap();
+        let v = e.vendor_flip_view(entered).unwrap();
+        assert_eq!(v.market.as_deref(), Some(shown.id().as_str()), "{v:?}");
+        assert_eq!((v.scanned_at, v.stale), (Some(entered), false));
+        let fresh = crate::vendor_flip::FRESH_SECS;
+        assert!(!e.vendor_flip_view(entered + fresh).unwrap().stale);
+        assert!(e.vendor_flip_view(entered + fresh + 1).unwrap().stale);
     }
 }
