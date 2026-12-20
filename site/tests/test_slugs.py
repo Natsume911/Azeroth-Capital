@@ -170,7 +170,7 @@ class Slugs(unittest.TestCase):
 class Build(unittest.TestCase):
     """The fixture built with a registry that has an item no longer on sale."""
 
-    def test_a_retired_item_is_built_checked_and_in_the_sitemap(self):
+    def test_a_retired_item_is_built_and_checked_but_not_indexed_with_nothing_linking_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             reg = os.path.join(tmp, "slugs.json.gz")
             doc = {"version": 1, "items": {"13452": {
@@ -184,12 +184,16 @@ class Build(unittest.TestCase):
             subprocess.run([sys.executable, os.path.join(SITE, "check.py")], env=env, check=True, capture_output=True)
             with open(os.path.join(dist, "items", "elixir-of-the-mongoose", "index.html"), encoding="utf-8") as f:
                 page = f.read()
-            self.assertIn("Not on sale at any WoW Forever auction house since 20 October 2026", page)
-            self.assertIn('<link rel="canonical" href="https://azerothcapital.com/items/elixir-of-the-mongoose/">', page)
-            self.assertIn("<title>Elixir of the Mongoose Price &amp; History · WoW Forever Auction House</title>", page)
+            self.assertIn("Elixir of the Mongoose has not been on sale at any WoW Forever auction house since 20 October 2026", page)
+            self.assertIn("<title>Elixir of the Mongoose Price · WoW Forever Auction House</title>", page)
+            # No recipe, drop or merchant links it and it is not on sale:
+            # the page stays at its address for visitors, out of the index.
+            self.assertIn('<meta name="robots" content="noindex, follow">', page)
+            self.assertNotIn('rel="canonical"', page)
             with open(os.path.join(dist, "sitemap-items.xml"), encoding="utf-8") as f:
                 sitemap = f.read()
-            self.assertRegex(sitemap, re.compile(r"<loc>https://azerothcapital.com/items/elixir-of-the-mongoose/</loc>\s*<lastmod>2026-10-20</lastmod>"))
+            self.assertNotIn("items/elixir-of-the-mongoose/", sitemap)
+            self.assertIn("<loc>https://azerothcapital.com/items/linen-cloth/</loc>", sitemap)
             # The registry written back: the retired item kept, the fixture's
             # items added with the slugs of the old rule.
             out = market.read_registry(reg)
