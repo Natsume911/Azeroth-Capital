@@ -297,7 +297,8 @@ def front_matter(text):
 
 def load_guides():
     """{lang: [guide, …]} by their order; a guide is a dict with slug,
-    title, description, date, updated, order and body."""
+    title, description, date, updated, order, cta ("none": no line about
+    the addon after its opening) and body."""
     out = {lang: [] for lang in LANGS}
     for lang in LANGS:
         folder = os.path.join(GUIDES_DIR, lang)
@@ -318,7 +319,7 @@ def load_guides():
                 order = 99
             out[lang].append({
                 "slug": slug, "title": fields["title"], "description": fields.get("description", ""),
-                "date": date, "updated": fields.get("updated") or date, "order": order, "body": body,
+                "date": date, "updated": fields.get("updated") or date, "order": order, "cta": fields.get("cta", ""), "body": body,
             })
         out[lang].sort(key=lambda g: (g["order"], g["slug"]))
     return out
@@ -1232,9 +1233,13 @@ MARKET_LINK = re.compile(r"\[([^\]]+)\]\(/(?:prices|items|markets|professions|re
                          r"|\[([^\]]+)\]\((/(?:it/)?guides/)#live\)")
 
 
+# The live leveling guides exist only with their own file (leveling.json).
+LEVELING_LINK = re.compile(r"\[([^\]]+)\]\(/professions/(?:[a-z0-9-]+/)?leveling/[^)\s]*\)")
+
+
 def market_links(body):
     if MARKET:
-        return body
+        return body if LEVELING_PAGES else LEVELING_LINK.sub(r"\1", body)
     return MARKET_LINK.sub(lambda m: m.group(1) or f"[{m.group(2)}]({m.group(3)})", body)
 
 
@@ -1256,14 +1261,23 @@ def guide_page(lang, guide, guides):
     others = [g for g in guides[lang] if g["slug"] != guide["slug"]]
     updated = f'<p class="meta">{esc(t["updated"])} <time datetime="{esc(guide["updated"])}">{esc(day(guide["updated"], lang))}</time></p>' if guide["updated"] else ""
     related = (f'<section class="section alt"><div class="wrap">{section_head(t["related"])}{guide_cards(p, others, 3)}</div></section>') if others else ""
+    # One quiet line after the opening paragraphs (before the first ##),
+    # unless the guide says `cta: none` (a comparison that weighs the addon
+    # among others).
+    intro, rest = body, ""
+    m = re.search(r"^## ", body, re.M)
+    if m and guide.get("cta") != "none":
+        intro, rest = body[:m.start()], body[m.start():]
+    nudge = (f'<p class="guide-nudge">{esc(t["guide_top_text"])} <a href="{CURSEFORGE}">{esc(t["cta_addon"])}</a>'
+             f' · <a href="{p.href(lang, "addon/")}">{esc(t["guide_top_what"])}</a></p>') if rest else ""
     p.body = f"""<article class="article">
   <div class="wrap narrow">
     {breadcrumbs(p)}
     <h1>{esc(guide['title'])}</h1>
     <p class="lead">{esc(guide['description'])}</p>
     {updated}
-    <div class="prose">{markdown(body, p.up)}</div>
-    <aside class="callout"><h2>{esc(t['guide_cta_title'])}</h2><p>{esc(t['guide_cta_text'])}</p>{ctas(("primary", p.href(lang, "download/"), t["cta"]), ("", p.href(lang, "addon/"), t["see_addon"]))}</aside>
+    <div class="prose">{markdown(intro, p.up)}{nudge}{markdown(rest, p.up)}</div>
+    <aside class="callout"><h2>{esc(t['guide_cta_title'])}</h2><p>{esc(t['guide_cta_text'])}</p>{ctas(("primary", CURSEFORGE, t["cta_addon"]), ("", p.href(lang, "download/"), t["cta_app"]))}</aside>
   </div>
 </article>
 {related}"""
@@ -2102,8 +2116,9 @@ def attribution():
 
 
 def market_cta(p):
+    """The addon from CurseForge first, the free app second."""
     return (f'<aside class="callout"><h2>{esc(MT["cta_title"])}</h2><p>{esc(MT["cta_text"])}</p>'
-            + ctas(("primary", p.href("en", "download/"), MT["cta_button"]), ("", p.href("en", "addon/"), T["en"]["see_addon"])) + "</aside>")
+            + ctas(("primary", CURSEFORGE, MT["cta_button"]), ("", p.href("en", "download/"), MT["cta_app"])) + "</aside>")
 
 
 LIST_KINDS = ("traded", "risers", "fallers", "cheap", "vendor", "under")

@@ -1,11 +1,13 @@
 ---
-title: Portare una professione a 300 in WoW Forever spendendo meno
-description: Crea le ricette arancioni, conta i tentativi attesi su gialle e verdi, impara ogni rango prima del limite e rivendi ciò che crei. La strada più economica.
+title: Professioni da 1 a 300 in WoW Forever spendendo meno
+description: Ogni professione da 1 a 300 in WoW Forever: prima le arancioni, i tentativi attesi su gialle e verdi, ogni rango prima del limite, la via più economica.
 date: 2026-12-14
 updated: 2026-12-14
 order: 3
 ---
 La strada più economica per arrivare a 300 in WoW Forever è scegliere, a ogni abilità, la ricetta il cui punto costa meno una volta tolto quello che rende il prodotto, imparare ogni rango prima di toccarne il limite e rivendere ciò che crei senza inondare il mercato. Le ricette arancioni danno un punto a ogni creazione; le gialle e le verdi solo a volte, quindi conta le creazioni che ti aspetti, non quelle che speri. I prezzi cambiano da una casa d'aste all'altra: la strada più economica sulla tua casa non è quella di una lista fatta altrove.
+
+Per i numeri di oggi, le [guide aggiornate di ogni professione](/professions/leveling/) (in inglese) calcolano la strada più economica da 1 a 300 per ogni professione ai prezzi di quest'ora, sulle case d'aste principali, con i passi, i materiali e il totale.
 
 ## I colori delle ricette
 

@@ -1,11 +1,13 @@
 ---
-title: Leveling a profession to 300 in WoW Forever for the least gold
-description: Craft orange recipes, count expected crafts on yellow and green, learn each rank before its cap, and sell back what you make. Cheapest path to 300.
+title: WoW Forever profession leveling 1-300 for the least gold
+description: Any profession 1-300 in WoW Forever for less: orange recipes first, expected crafts on yellow and green, each rank before its cap, today's cheapest path.
 date: 2026-12-14
 updated: 2026-12-14
 order: 3
 ---
 The cheapest way to 300 in WoW Forever is to pick, at each skill, the recipe whose skill point costs least once you subtract what its product sells for, to learn each rank before you reach its cap, and to sell back what you craft without flooding the market. Orange recipes give a point every craft; yellow and green ones give points only some of the time, so count the crafts you expect, not the crafts you hope for. Prices change from one house to the next, so the cheapest path on your house is not the one in a list made elsewhere.
+
+For today's numbers, the [live leveling guides](/professions/leveling/) work out the cheapest path from 1 to 300 for each profession at this hour's prices, on the main auction houses, with the steps, the materials and the total.
 
 ## Skill-up colours
 

@@ -4,6 +4,7 @@ description: Cosa deve fare un addon per l'oro in WoW Forever, cosa fanno Auctio
 date: 2026-12-19
 updated: 2026-12-19
 order: 1
+cta: none
 ---
 Il miglior addon per fare oro in WoW Forever è quello che fa i controlli che altrimenti salteresti: legge tutta la casa d'aste, mette il prezzo delle tue aste sopra le esche e sopra quanto paga il mercante, ti mostra quanto rende davvero una creazione dopo il taglio e ti dice quante unità compra la tua casa in un giorno. Auctionator, TradeSkillMaster, Forever Profiteer e Azeroth Capital funzionano tutti su Forever e coprono parti di questo lavoro in modi diversi. Azeroth Capital lo fa questo sito, quindi qui non lo mettiamo in classifica: diciamo cosa fa ciascun addon noto, a dicembre 2026, e ti diamo una lista di domande per scegliere.
 

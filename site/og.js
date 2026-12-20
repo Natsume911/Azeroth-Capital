@@ -44,6 +44,7 @@ html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; backgrou
 .kicker { margin-top: 44px; font: 650 15px/1.4 inherit; letter-spacing: .18em; text-transform: uppercase; color: #D9B866; }
 h1 { margin: 14px 0 0; font: 600 ${item.shot ? 54 : 64}px/1.12 Cinzel; letter-spacing: .005em;
      background: linear-gradient(180deg, #FFF6DD, #F0D592 55%, #D9B866); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.nb { white-space: nowrap; }
 .sub { margin: 22px 0 0; font-size: ${item.shot ? 23 : 26}px; line-height: 1.45; color: #ABA498; }
 .foot { margin-top: auto; padding-top: 28px; display: flex; gap: 16px; align-items: center; font-size: 18px; color: #8A8377; }
 .foot b { color: #D9B866; font-weight: 650; letter-spacing: .02em; }
@@ -57,7 +58,7 @@ ${shot}
 <div class="text">
   <div class="brand"><img src="${file("mark.svg")}" alt=""><span>AZEROTH <em>CAPITAL</em></span></div>
   <div class="kicker">${esc(item.kicker)}</div>
-  <h1 id="t">${esc(item.title)}</h1>
+  <h1 id="t">${esc(item.title).replace(/(\d+)-(\d+)/g, '<span class="nb">$1-$2</span>')}</h1>
   <p class="sub" id="s">${esc(item.sub)}</p>
   <div class="foot"><b>azerothcapital.com</b><i></i><span>${esc(item.foot)}</span></div>
 </div></div>

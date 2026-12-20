@@ -4,6 +4,7 @@ description: What a gold-making addon should do in WoW Forever, what Auctionator
 date: 2026-12-19
 updated: 2026-12-19
 order: 1
+cta: none
 ---
 The best addon to make gold in WoW Forever is the one that makes the checks you would otherwise skip: it reads the whole auction house, prices your posts above bait and the merchant's floor, shows what a craft really earns after the cut, and tells you how many units your house buys in a day. Auctionator, TradeSkillMaster, Forever Profiteer and Azeroth Capital all run on Forever and cover parts of that in different ways. This site makes Azeroth Capital, so this guide does not rank it: it says what each well-known addon does, as of December 2026, and gives you a checklist to choose by.
 
