@@ -4621,10 +4621,10 @@ def headers(pages):
     for the fonts and the hashed stylesheet, the Markdown and text files'
     types, and no indexing of the pages.dev copies.
 
-    A page's Markdown twin is a copy for language models, never a page of
-    its own in a search: its canonical address is the page's (a Link
-    header, one rule a folder depth: Pages takes 100 rules), and
-    llms-full.txt, the whole site in one file, is not indexed."""
+    A page's Markdown twin is a plain copy of it, never a page of its own in
+    a search: its canonical address is the page's (a Link header, one rule a
+    folder depth: Pages takes 100 rules), and llms-full.txt, the whole site
+    in one file, is not indexed."""
     lines = [
         "/*",
         "  X-Content-Type-Options: nosniff",
