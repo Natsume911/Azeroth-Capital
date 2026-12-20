@@ -155,10 +155,10 @@ end
 
 -- ------------------------------------------------- the first opportunity
 
--- What the bags hold that pays most at auction (the gold corners' first,
--- NativeAuction's A.Posts), as an opportunity of the home: what it nets
--- after the cut and the deposits expected to be lost, against how fast it
--- sells.
+-- What the bags hold that pays most at auction (the first of the green
+-- corners, NativeAuction's A.Posts), as an opportunity of the home: what
+-- it nets after the cut and the deposits expected to be lost, against how
+-- fast it sells.
 local function bagSale()
 	local A, H = ns.NativeAuction, ns.Home
 	local e = A and A.Posts and A.Posts()[1]

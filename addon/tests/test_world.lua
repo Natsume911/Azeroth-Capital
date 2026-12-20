@@ -306,7 +306,7 @@ do
 	check(has(text, "2. Demo Wolf (liv. 36–38) · Elwynn Forest 40.0, 60.0 · circa 8s 15c a uccisione (su 50 uccisioni)"), "then the wolf: " .. text)
 	check(has(text, "3. Demo Spider (liv. 37–38)") and has(text, "4. Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)"), "a herb for a herbalist: " .. text)
 	check(not has(text, "Demo Elite") and not has(text, "Demo Kobold") and not has(text, "Pesca"), "no elite, no creature far under the level, no fishing without Fishing")
-	check(has(text, "ritmo non misurato") and has(text, "élite e rari esclusi (1)") and has(text, "nodi: l'abilità richiesta non è nota"), "the notes: " .. text)
+	check(has(text, "farma qui 10 minuti e ti dico quanto rende") and not has(text, "ritmo non misurato") and has(text, "élite e rari esclusi (1)") and has(text, "nodi: l'abilità richiesta non è nota"), "the notes: " .. text)
 	check(has(text, "Nessun prezzo di questa casa d'aste"), "without prices, said: " .. text)
 	check(has(text, "Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco"), "the credit line")
 	check(has(text, "(/ac farm 1: portami lì)"), "without addon links, the command: " .. text)

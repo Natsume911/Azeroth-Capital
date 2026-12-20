@@ -125,7 +125,7 @@ do
 	mock.printed = {}
 	ns.Command("farm")
 	local text = table.concat(mock.printed, "\n")
-	check(has(text, "Demo Wolf (liv. 36–38)") and has(text, "· ritmo non misurato"), "/ac farm without a pace: " .. text)
+	check(has(text, "Demo Wolf (liv. 36–38)") and has(text, "· farma qui 10 minuti e ti dico quanto rende") and not has(text, "ritmo non misurato"), "/ac farm without a pace: what to do for one, in plain words: " .. text)
 	check(has(text, "l'oro all'ora si dirà quando il tuo ritmo sarà misurato: uccidi, raccogli o pesca qui almeno 10 minuti e la sessione si registra da sola"), "and how it comes: " .. text)
 	check(not has(text, "il tuo ritmo qui"), "no pace said")
 end
@@ -256,8 +256,8 @@ do
 	check(hour == math.floor(23 * 3600 / 1392 * 815 + 0.5), "gold an hour")
 	check(has(text, "Demo Wolf (liv. 36–38) · Elwynn Forest 40.0, 60.0 · circa 8s 15c a uccisione (su 50 uccisioni)|cffd9b866 · il tuo ritmo qui: 59 uccisioni l'ora, su 1 sessione: circa " .. ns.Coins(hour) .. " l'ora|r"), "/ac farm says the pace and gold an hour: " .. text)
 	-- The herb node: the Peacebloom gathered counts on it.
-	check(has(text, "Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)|cff888888 · ritmo non misurato|r") or has(text, "Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)|cffd9b866 · il tuo ritmo qui: 3 raccolte l'ora"), "the node by its herb: " .. text)
-	check(has(text, "Demo Ogre (liv. 39–40)") and has(text, "su 20 uccisioni)|cff888888 · ritmo non misurato|r"), "a spot never farmed: not measured")
+	check(has(text, "Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)|cff888888 · raccogli qui 10 minuti e ti dico quanto rende|r") or has(text, "Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)|cffd9b866 · il tuo ritmo qui: 3 raccolte l'ora"), "the node by its herb: " .. text)
+	check(has(text, "Demo Ogre (liv. 39–40)") and has(text, "su 20 uccisioni)|cff888888 · farma qui 10 minuti e ti dico quanto rende|r"), "a spot never farmed: what to do for a figure")
 	check(has(text, "l'oro all'ora viene dal tuo ritmo, misurato da solo nelle tue sessioni (almeno 10 minuti attivi)"), "the note: " .. text)
 	local own = W.OwnPace("o990801")
 	check(own and own.n == 1 and own.t == 1392, "the node's own count, from its herb")

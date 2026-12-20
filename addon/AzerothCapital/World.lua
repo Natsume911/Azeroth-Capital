@@ -823,12 +823,22 @@ local AN_HOUR = { c = { "%d uccisioni l'ora", "%d kills an hour" }, o = { "%d ra
 local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 raccolta l'ora", "1 gathering an hour" }, f = { "1 lancio l'ora", "1 cast an hour" } }
 
 -- «il tuo ritmo qui: 46 uccisioni l'ora, su 2 sessioni: circa 6g 38s
--- l'ora», or «ritmo non misurato».
+-- l'ora», or, in the words of Today's rows, what to do for one: «farma
+-- qui 10 minuti e ti dico quanto rende» (a node or a fishing spot: gather,
+-- fish).
+local MEASURE = {
+	c = { "farma qui 10 minuti e ti dico quanto rende", "farm here 10 minutes and I'll tell you what it pays" },
+	o = { "raccogli qui 10 minuti e ti dico quanto rende", "gather here 10 minutes and I'll tell you what it pays" },
+	f = { "pesca qui 10 minuti e ti dico quanto rende", "fish here 10 minutes and I'll tell you what it pays" },
+}
 function W.PaceText(spot)
 	local kind = spot.key:sub(1, 1)
 	local own = W.OwnPace(spot.key)
 	local hour = W.SpotHour(own, spot.v)
-	if not hour then return T("ritmo non misurato", "pace not measured"), false end
+	if not hour then
+		local words = MEASURE[kind] or MEASURE.c
+		return T(words[1], words[2]), false
+	end
 	local pace = floor(own.pace + 0.5)
 	local each = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or AN_HOUR.c
 	local sessions = own.k == 1 and T("1 sessione", "1 session") or string.format(T("%d sessioni", "%d sessions"), own.k)
