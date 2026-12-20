@@ -1,8 +1,9 @@
 -- Azeroth Capital — the session's summary. When a play session ends and it
 -- made gold with the addon's advice followed, one small card, once, in the
--- addon's style: «Oggi: +12g 40s · 11g 20s all'ora · la mossa migliore:
--- Vendi 6× Vision Dust» / «Today: +12g 40s · 11g 20s an hour · best: Sell
--- 6× Vision Dust». Closable; never in chat, never in combat or an
+-- addon's style: «Il tuo oro oggi: +12g 40s · 11g 20s all'ora · consiglio
+-- seguito: Vendi 6× Vision Dust» / «Your gold today: +12g 40s · 11g 20s an
+-- hour · advice you followed: Sell 6× Vision Dust». The gold is the
+-- character's own change, whatever made it: never called the addon's. Closable; never in chat, never in combat or an
 -- instance; the options' Advanced page turns it off.
 --
 -- What it says is what the addon measures, never a figure made up (one
@@ -174,9 +175,9 @@ end
 function R.Text(sum)
 	local gain = ns.Theme and ns.Theme.X.gain or "|cff3fbf7f"
 	local gold = gain .. ns.Signed(sum.gold) .. "|r"
-	local parts = { string.format(sum.when == "yesterday" and ns.T("Ieri: %s", "Yesterday: %s") or ns.T("Oggi: %s", "Today: %s"), gold) }
+	local parts = { string.format(sum.when == "yesterday" and ns.T("Il tuo oro ieri: %s", "Your gold yesterday: %s") or ns.T("Il tuo oro oggi: %s", "Your gold today: %s"), gold) }
 	if sum.hour and sum.hour > 0 then parts[#parts + 1] = string.format(ns.T("%s all'ora", "%s an hour"), ns.Coins(sum.hour)) end
-	if sum.best and sum.best ~= "" then parts[#parts + 1] = string.format(ns.T("la mossa migliore: %s", "best: %s"), sum.best) end
+	if sum.best and sum.best ~= "" then parts[#parts + 1] = string.format(ns.T("consiglio seguito: %s", "advice you followed: %s"), sum.best) end
 	return table.concat(parts, "  ·  ")
 end
 

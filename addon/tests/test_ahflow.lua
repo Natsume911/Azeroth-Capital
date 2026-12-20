@@ -908,12 +908,12 @@ do
 	local strip = 0
 	for _, e in ipairs(ns.Sets.Compute().lines) do if e.i == W.FIRE_OIL then strip = e.need end end
 	check(strip == 60, "the strip over the game's search, which sees what is on sale live, is not cut by an old scan: " .. strip)
-	-- The pieces: units within the ceiling, every unit when the scan's five
-	-- levels are all under it, none for an item it did not see, nil without
-	-- a scan.
+	-- The pieces: units within the ceiling, only those of the scan's five
+	-- levels (past them the price is unknown: never counted), none for an
+	-- item it did not see, nil without a scan.
 	local A2 = ns.Auctionator
 	local scan = { items = { [1] = { 10, 100, 9, 12, { 10, 5, 11, 5, 12, 5, 13, 5, 14, 5 } }, [2] = { 50, 4, 1, 50, { 50, 4 } } } }
-	check(A2.UnderCeiling(scan, 1, 12) == 15 and A2.UnderCeiling(scan, 1, 20) == 100 and A2.UnderCeiling(scan, 2, 40) == 0
+	check(A2.UnderCeiling(scan, 1, 12) == 15 and A2.UnderCeiling(scan, 1, 20) == 25 and A2.UnderCeiling(scan, 2, 40) == 0
 		and A2.UnderCeiling(scan, 3, 99) == 0 and A2.UnderCeiling(nil, 1, 12) == nil, "units within a ceiling, as the scan tells them")
 	Auctionator, mock.addons.Auctionator = nil, nil
 	ah:Show()

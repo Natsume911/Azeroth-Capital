@@ -3,6 +3,15 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **Auctionator's lists never count units of unknown price under the most to pay.** When the five cheapest price levels the last scan kept were all within an item's most to pay and more were on sale, the shopping and bargain lists handed to Auctionator asked for every unit on sale, though the price of those past the fifth level was unknown: Auctionator could go up the book over the most to pay. A line now asks for no more than the units the scan saw at or under it.
+
+### Changed
+- **The session card says what it measures.** The card when you stop playing reads *Your gold today: +12g 40s · 11g 20s an hour · advice you followed: Sell 6× Vision Dust* (*Il tuo oro oggi … consiglio seguito …*): the gold is your character's own change over the session, whatever made it, and is no longer shown as if the addon had made it all.
+- **A licence file.** LICENSE states what the README and the add-on's table of contents already said: all rights reserved, the code visible as Blizzard's add-on policy asks, the add-on and the apps free to download and use from the official channels.
+
 ## 0.17.0
 
 ### Added

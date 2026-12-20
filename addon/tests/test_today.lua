@@ -767,7 +767,7 @@ do
 	-- The logout's countdown: the card, once.
 	mock.fire("PLAYER_CAMPING")
 	local f = R.frame
-	check(f and f:IsShown() and f.line:GetText() == "Oggi: |cff3fbf7f+12g 50s|r  ·  12g 50s all'ora  ·  la mossa migliore: Vendi 6× Vision Dust",
+	check(f and f:IsShown() and f.line:GetText() == "Il tuo oro oggi: |cff3fbf7f+12g 50s|r  ·  12g 50s all'ora  ·  consiglio seguito: Vendi 6× Vision Dust",
 		"the card: today's gold, an hour, the best move: " .. tostring(f and f.line:GetText()))
 	check(f.title:GetText() == "AZEROTH CAPITAL" and not f.ask:IsShown() and not f.link:IsShown() and db.recapCount == 1, "no review's line on the first")
 	f:Hide()
@@ -784,13 +784,13 @@ do
 	mock.fire("PLAYER_LOGOUT")
 	check(c.recap.g == 155000 and c.recap.best == "Crea 3 Minor Healing Potion" and c.recap.pending, "an instant logout: the card waits: " .. tostring(c.recap.g))
 	newSession(0)
-	check(R.Pending() and f:IsShown() and has(f.line:GetText(), "Oggi: |cff3fbf7f+15g 50s|r") and has(f.line:GetText(), "Crea 3 Minor Healing Potion") and not c.recap.pending and db.recapCount == 2,
+	check(R.Pending() and f:IsShown() and has(f.line:GetText(), "Il tuo oro oggi: |cff3fbf7f+15g 50s|r") and has(f.line:GetText(), "Crea 3 Minor Healing Potion") and not c.recap.pending and db.recapCount == 2,
 		"at the next login: shown, once: " .. tostring(f.line:GetText()))
 	check(not R.Pending(), "and not again")
 	-- The third: the review's line, with the link to copy; once per account.
 	f:Hide()
 	c.recap.pending, c.recap.d, c.recap.at = true, day - 1, mock.now - 86400
-	check(R.Pending() and has(f.line:GetText(), "Ieri: ") and f.ask:IsShown() and f.link:IsShown() and db.recapInvited == true and db.recapCount == 3,
+	check(R.Pending() and has(f.line:GetText(), "Il tuo oro ieri: ") and f.ask:IsShown() and f.link:IsShown() and db.recapInvited == true and db.recapCount == 3,
 		"the third card: yesterday's, the review's line: " .. tostring(f.ask:GetText()))
 	check(f.ask:GetText() == "Ti è utile? Una recensione su CurseForge aiuta altri giocatori a trovarlo." and f.link:GetText() == "Link di CurseForge", "its words: " .. tostring(f.link:GetText()))
 	f.link:Click()
@@ -843,7 +843,7 @@ do
 	mock.fire("PLAYER_REGEN_DISABLED")
 	check(not f:IsShown(), "a fight starts: hidden")
 	ns.SetLanguage("en")
-	check(R.Text({ when = "today", gold = 125000, hour = 125000, best = "Sell 6× Vision Dust" }) == "Today: |cff3fbf7f+12g 50s|r  ·  12g 50s an hour  ·  best: Sell 6× Vision Dust", "in English")
+	check(R.Text({ when = "today", gold = 125000, hour = 125000, best = "Sell 6× Vision Dust" }) == "Your gold today: |cff3fbf7f+12g 50s|r  ·  12g 50s an hour  ·  advice you followed: Sell 6× Vision Dust", "in English")
 	ns.SetLanguage("it")
 	-- A logout cancelled (the countdown's Cancel, a move, Escape: the game
 	-- says LOGOUT_CANCEL): the card goes, the session goes on, and its end
@@ -859,7 +859,7 @@ do
 	check(not f:IsShown() and not R.shown and db.recapCount == 6, "cancelled after a look: the card goes, its count stays")
 	mock.player.money = mock.player.money + 500000
 	mock.fire("PLAYER_CAMPING")
-	check(f:IsShown() and has(f.line:GetText(), "Oggi: |cff3fbf7f+62g 50s|r") and db.recapCount == 6, "the real logout: the day summed again with what came after, not counted twice: " .. tostring(f.line:GetText()))
+	check(f:IsShown() and has(f.line:GetText(), "Il tuo oro oggi: |cff3fbf7f+62g 50s|r") and db.recapCount == 6, "the real logout: the day summed again with what came after, not counted twice: " .. tostring(f.line:GetText()))
 	mock.now = mock.now + 20
 	mock.fire("PLAYER_LOGOUT")
 	check(c.recap.g == 625000 and not c.recap.pending, "and saved, nothing left waiting")
@@ -933,7 +933,7 @@ do
 	newSession(0)
 	check(c.recap.pending and R.Summary(false) and R.Summary(false).when == "today", "ten minutes later, the same evening: «Oggi»")
 	mock.now = base + 23 * 3600 + 30 * 60
-	check(math.floor(mock.now / 86400) == c.recap.d and R.Pending() and has(f.line:GetText(), "Ieri: "), "after midnight on the player's clock, the server's day the same: «Ieri»: " .. tostring(f.line:GetText()))
+	check(math.floor(mock.now / 86400) == c.recap.d and R.Pending() and has(f.line:GetText(), "Il tuo oro ieri: "), "after midnight on the player's clock, the server's day the same: «Ieri»: " .. tostring(f.line:GetText()))
 	date, mock.now = realDate, realNow
 	f:Hide()
 	ns.Items.Copy, ns.Print = copy, p0

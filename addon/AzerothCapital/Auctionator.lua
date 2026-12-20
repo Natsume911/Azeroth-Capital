@@ -63,25 +63,22 @@ function A.Term(api, name, ceiling, quantity)
 	return '"' .. name .. '"'
 end
 
--- Units of an item on sale at `ceiling` or under in a scan: its cheapest
--- levels up to the ceiling; every unit of it when the levels the scan kept
--- (five) are all under it and more are on sale (how many of those are
--- under, the scan does not say). 0 for an item the scan did not see on
--- sale; nil without a scan.
+-- Units of an item on sale at `ceiling` or under in a scan: the units of
+-- its cheapest levels the scan kept (five) up to the ceiling, never more.
+-- Units past those levels have no known price: counting them could send
+-- Auctionator up the book over the most to pay. 0 for an item the scan did
+-- not see on sale; nil without a scan.
 function A.UnderCeiling(scan, itemID, ceiling)
 	if type(scan) ~= "table" or type(scan.items) ~= "table" then return nil end
 	ceiling = tonumber(ceiling)
 	local p = scan.items[itemID]
 	if type(p) ~= "table" or not ceiling then return 0 end
 	local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
-	local units, kept, top = 0, 0, 0
+	local units = 0
 	for k = 1, #flat - 1, 2 do
 		local unit, n = tonumber(flat[k]) or 0, tonumber(flat[k + 1]) or 0
-		kept, top = kept + n, math.max(top, unit)
 		if unit > 0 and unit <= ceiling then units = units + n end
 	end
-	local total = tonumber(p[2]) or kept
-	if top <= ceiling and total > kept then return total end
 	return units
 end
 
