@@ -34,8 +34,10 @@ local function ownSold(itemID)
 end
 
 -- minBuyout, marketValue, soldPerDay (nil when unknown) in copper. A full
--- scan of this house newer than the app's data gives the prices; sales a
--- day are the app's, else the estimate from the addon's own scans.
+-- scan of this house newer than the app's data gives the prices, and a
+-- search newer than both the lowest price (Scan.lua S.Price: the market
+-- value stays the scan's, else the app's); sales a day are the app's,
+-- else the estimate from the addon's own scans.
 function ns.GetPrice(itemID)
 	local d = appData()
 	local p = d and itemID and d.prices[itemID]
@@ -43,8 +45,11 @@ function ns.GetPrice(itemID)
 	local sold = appSold(p)
 	if sold == nil then sold = ownSold(itemID) end
 	if ns.Scan then
-		local min, market = ns.Scan.Price(itemID)
-		if min then return min, market, sold end
+		local min, market, _, from = ns.Scan.Price(itemID)
+		if min then
+			if from == "search" and p and tonumber(p[2]) and not (ns.Scan.Current and ns.Scan.Current()) then market = tonumber(p[2]) end
+			return min, market, sold
+		end
 	end
 	if not p then
 		-- Neither a scan nor the app: what Auctionator knows, if it is there.
@@ -315,6 +320,9 @@ ns.Money = money
 -- or the app's source as it asks to be credited and when the app sent
 -- the figures («Data by Umbral Market · dall'app, 6 h fa»).
 local function sourceLine(itemID, source, d)
+	-- The lowest price from a search newer than the scan.
+	local seen = source == "scan" and ns.Scan.SeenAt and ns.Scan.SeenAt(itemID)
+	if seen then return ns.T("Dati: ", "Data: ") .. ns.Scan.SeenText(seen) end
 	if source == "scan" then
 		local age = ns.Scan.AgeText()
 		return age and string.format(ns.T("Dati: la tua %s", "Data: your %s"), age) or ns.T("Dati: la tua scansione in gioco", "Data: your in-game scan")
@@ -335,6 +343,8 @@ end
 -- in amber: an old price is worth a look before acting on it.
 local STALE = 2 * 3600
 local function priceAge(itemID, source, d)
+	local seen = source == "scan" and ns.Scan.SeenAt and ns.Scan.SeenAt(itemID)
+	if seen then return math.max(0, ns.Now() - seen) end
 	if source == "scan" then
 		local s = ns.Scan.Current and ns.Scan.Current()
 		local at = s and tonumber(s.at)

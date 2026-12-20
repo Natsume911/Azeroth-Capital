@@ -283,9 +283,9 @@ end
 do
 	local saved = AzerothCapitalAppData
 	AzerothCapitalAppData = nil
-	AzerothCapitalDB.scan = nil
+	AzerothCapitalDB.scan, AzerothCapitalDB.seen = nil, nil
 	G.live = {}
-	check(ns.GetPrice(2447) == nil and ns.PriceSource(2447) == nil, "no scan, no app, no Auctionator: no price")
+	check(ns.GetPrice(2447) == nil and ns.PriceSource(2447) == nil, "no scan, no search, no app, no Auctionator: no price")
 	-- The character's Alchemy has been read (a recipe of it known): its
 	-- herbs and vials get the usual advice, not «open Alchemy once».
 	local recipes = ns.Char().recipes

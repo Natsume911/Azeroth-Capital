@@ -408,6 +408,8 @@ local function work()
 		if type(o) ~= "table" or at - (tonumber(o.at) or 0) > HOUSE_KEEP then db.scans[m] = nil end
 	end
 	db.scan = scan
+	-- The searches of this house the scan outdates are forgotten.
+	S.PruneSeen(scan.market, scan.at)
 	if H and change then
 		local t = clock()
 		ns.Safe(H.Commit, change)
@@ -515,12 +517,236 @@ function S.Current()
 	return S.ForHouse(S.Market()) or S.Last()
 end
 
--- The scan's prices for an item: lowest, market value, units on sale.
+-- ------------------------------------------------ prices seen in searches
+-- Between two full scans the game's own searches (the player's, the sell
+-- window's, another addon's) bring the lowest price of what they show and
+-- the units on sale: kept beside the scans, by the house the scan names
+-- (Blackwater apart from the faction's), with the time, as seen in a
+-- search. A full scan of the house newer than a search wins over it: the
+-- prices read a search only when it is newer than the scan, and a scan
+-- forgets the searches it outdates. Only what an event carries is read,
+-- when it comes; nothing runs between events.
+--
+--   db.seen[market] = { at = { [key] = time }, min = { [key] = copper },
+--                       qty = { [key] = units } }
+--   key: the item ID; a piece of gear with a random suffix also under
+--   S.VariantKey (its own price).
+S.SEEN_KEEP = 7 * 86400 -- a search older than a week is forgotten
+S.BROWSE_BATCH = 500    -- a browse's whole list larger than this was read page by page
+
+local function seenOf(market, create)
+	local db = ns.db
+	if not db or type(market) ~= "string" then return nil end
+	local all = db.seen
+	if type(all) ~= "table" then
+		if not create then return nil end
+		all = {}
+		db.seen = all
+	end
+	local h = all[market]
+	if type(h) ~= "table" or type(h.at) ~= "table" or type(h.min) ~= "table" or type(h.qty) ~= "table" then
+		if not create then return nil end
+		h = { at = {}, min = {}, qty = {} }
+		all[market] = h
+	end
+	return h
+end
+
+-- The key of a variant of an item (ns.VariantFromLink: "b:…", "s:…").
+function S.VariantKey(itemID, variant)
+	return tostring(itemID) .. " " .. tostring(variant)
+end
+
+-- Notes the lowest unit price and the units on sale of `key`, seen in a
+-- search now at the house the player is at. `merge`: one of several
+-- answers of the same moment (a browse's pages, an item's keys): the
+-- lowest price of them and the most units. True when noted.
+function S.Saw(key, min, qty, merge)
+	min, qty = tonumber(min), tonumber(qty) or 0
+	if not (key ~= nil and S.atAuctionHouse and min and min > 0 and min < 1e13) then return false end
+	local market, at = S.Market(), now()
+	-- (A scan of this second is as new: it stands.)
+	local scan = S.ForHouse(market)
+	if scan and (tonumber(scan.at) or 0) >= at then return false end
+	local h = seenOf(market, true)
+	if not h then return false end
+	if merge and h.at[key] == at then
+		min = math.min(min, h.min[key] or min)
+		qty = math.max(qty, h.qty[key] or 0)
+	end
+	h.at[key], h.min[key], h.qty[key] = at, math.floor(min), math.max(0, math.floor(qty))
+	return true
+end
+
+-- What a search saw of `key` at `market` after `since`: the lowest price,
+-- the units on sale and when. nil when no search is newer.
+function S.Seen(key, market, since)
+	local h = seenOf(market or S.Market())
+	local at = h and key ~= nil and h.at[key]
+	if not at or at <= (tonumber(since) or 0) then return nil end
+	return h.min[key], h.qty[key], at
+end
+
+-- The house and the moment a search must be newer than to count for the
+-- prices: the scan they come from; without one in use, the app's data
+-- (when newer than every scan of its house), else the house the player is
+-- at with no scan at all.
+local function pricedSince(s)
+	if s then return s.market, tonumber(s.at) or 0 end
+	local d = ns.AppData and ns.AppData()
+	if d and type(d.market) == "string" then return d.market, tonumber(d.generated) or 0 end
+	return S.Market(), 0
+end
+
+-- Forgets the searches a scan of `market` made at `at` outdates, and every
+-- search older than a week.
+function S.PruneSeen(market, at)
+	local all = ns.db and ns.db.seen
+	if type(all) ~= "table" then return end
+	local oldest = now() - S.SEEN_KEEP
+	for m, h in pairs(all) do
+		if type(h) ~= "table" or type(h.at) ~= "table" or type(h.min) ~= "table" or type(h.qty) ~= "table" then
+			all[m] = nil
+		else
+			local upTo = (m == market and tonumber(at)) or 0
+			local left = false
+			for key, t in pairs(h.at) do
+				if type(t) ~= "number" or t < oldest or t <= upTo then
+					h.at[key], h.min[key], h.qty[key] = nil, nil, nil
+				else
+					left = true
+				end
+			end
+			if not left then all[m] = nil end
+		end
+	end
+end
+
+-- A browse's results (the game's search bar, Auctionator's, any addon's):
+-- each item's lowest price and units, its keys together (a sword's
+-- suffixes). The number of items noted.
+function S.OnBrowse(results)
+	if not (S.atAuctionHouse and type(results) == "table") then return 0 end
+	local low, units = {}, {}
+	for _, r in ipairs(results) do
+		local key = type(r) == "table" and r.itemKey
+		local id = type(key) == "table" and tonumber(key.itemID)
+		local min, qty = type(r) == "table" and tonumber(r.minPrice), type(r) == "table" and tonumber(r.totalQuantity)
+		if id and min and min > 0 and qty and qty > 0 then
+			if not low[id] or min < low[id] then low[id] = min end
+			units[id] = (units[id] or 0) + qty
+		end
+	end
+	local n = 0
+	for id, min in pairs(low) do
+		if S.Saw(id, min, units[id], true) then n = n + 1 end
+	end
+	if n > 0 and ns.Touch then ns.Touch() end
+	return n
+end
+
+-- The browse's whole list once more (the client says it changed: a new
+-- browse, or an item's price after its own search): read when it is one
+-- page; a longer one came page by page through S.OnBrowse already.
+function S.OnBrowseUpdated()
+	local get = C_AuctionHouse and C_AuctionHouse.GetBrowseResults
+	if not (S.atAuctionHouse and type(get) == "function") then return 0 end
+	local ok, results = pcall(get)
+	if not (ok and type(results) == "table") or #results > S.BROWSE_BATCH then return 0 end
+	return S.OnBrowse(results)
+end
+
+-- What the client tells of an answer, when this client says it.
+local function told(name, arg)
+	local f = C_AuctionHouse and C_AuctionHouse[name]
+	if type(f) ~= "function" then return nil end
+	local ok, v = pcall(f, arg)
+	return ok and v or nil
+end
+
+-- A commodity's search: its lowest unit price and the units on sale (all
+-- of them, when the client says how many its answer holds in all).
+function S.OnCommoditySearch(itemID)
+	local count = S.atAuctionHouse and itemID and C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults
+		and C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0
+	if count == 0 then return false end
+	local min, units = nil, 0
+	for k = 1, count do
+		local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, k)
+		local unit = type(r) == "table" and tonumber(r.unitPrice)
+		if unit and unit > 0 then
+			if not min or unit < min then min = unit end
+			units = units + (tonumber(r.quantity) or 0)
+		end
+	end
+	local all = tonumber(told("GetCommoditySearchResultsQuantity", itemID))
+	if all and all > units then units = all end
+	local saw = min ~= nil and S.Saw(itemID, min, units)
+	if saw and ns.Touch then ns.Touch() end
+	return saw
+end
+
+-- An item's search (one key: an item, a level, a suffix): the lowest
+-- unit price and the units of each variant it shows (a piece of gear with
+-- a random suffix: its own key), and of the item itself from the plain
+-- copies (from all of them when the key names no suffix: the scan's
+-- item price is every copy's too).
+function S.OnItemSearch(itemKey)
+	local id = S.atAuctionHouse and type(itemKey) == "table" and tonumber(itemKey.itemID)
+	local count = id and C_AuctionHouse and C_AuctionHouse.GetNumItemSearchResults and C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0
+	if count == 0 then return false end
+	local whole = (tonumber(itemKey.itemSuffix) or 0) == 0
+	local min, units, vmin, vunits = nil, 0, {}, {}
+	for k = 1, count do
+		local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, k)
+		local buyout, qty = type(r) == "table" and tonumber(r.buyoutAmount), type(r) == "table" and (tonumber(r.quantity) or 1)
+		if buyout and buyout > 0 and qty > 0 then
+			local unit = math.floor(buyout / qty)
+			local v = type(r.itemLink) == "string" and ns.VariantFromLink(r.itemLink) or ""
+			if v ~= "" then
+				if not vmin[v] or unit < vmin[v] then vmin[v] = unit end
+				vunits[v] = (vunits[v] or 0) + qty
+			end
+			if v == "" or whole then
+				if not min or unit < min then min = unit end
+				units = units + qty
+			end
+		end
+	end
+	local saw = min ~= nil and S.Saw(id, min, units, true) or false
+	for v, m in pairs(vmin) do
+		if S.Saw(S.VariantKey(id, v), m, vunits[v], true) then saw = true end
+	end
+	if saw and ns.Touch then ns.Touch() end
+	return saw
+end
+
+-- The scan's prices for an item: lowest, market value, units on sale; a
+-- search of the same house newer than the scan gives the lowest price and
+-- the units (the scan's market value stays), and "search" fourth.
 function S.Price(itemID)
 	local s = S.Current()
 	local p = s and itemID and s.items[itemID]
-	if type(p) ~= "table" then return nil end
+	if type(p) ~= "table" then p = nil end
+	local min, qty = S.Seen(itemID, pricedSince(s))
+	if min then return min, p and (p[4] or p[1]) or min, qty, "search" end
+	if not p then return nil end
 	return p[1], p[4] or p[1], p[2]
+end
+
+-- When the lowest price of an item was seen in a search, if that is where
+-- it comes from (S.Price's fourth value): the time.
+function S.SeenAt(itemID)
+	local _, _, at = S.Seen(itemID, pricedSince(S.Current()))
+	return at
+end
+
+-- «la tua ricerca di 5 min fa» / "your search 5 min ago".
+function S.SeenText(at)
+	local minutes = math.floor((now() - (tonumber(at) or now())) / 60)
+	if minutes < 1 then return ns.T("la tua ricerca di adesso", "your search just now") end
+	if minutes < 60 then return string.format(ns.T("la tua ricerca di %d min fa", "your search %d min ago"), minutes) end
+	return string.format(ns.T("la tua ricerca di %d h fa", "your search %d h ago"), math.floor(minutes / 60))
 end
 
 -- Who sells an item, as a scan noted it (its sixth field, summarise):
@@ -671,3 +897,10 @@ ns.On("AUCTION_HOUSE_CLOSED", function()
 	if S.running and not S.acc then S.running = false end
 end)
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function() ns.Safe(S.OnReplicate) end)
+-- The game's own searches, whoever made them: their lowest prices.
+ns.On("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", function(_, added) ns.Safe(S.OnBrowse, added) end)
+ns.On("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", function() ns.Safe(S.OnBrowseUpdated) end)
+ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID) ns.Safe(S.OnCommoditySearch, itemID) end)
+ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey) ns.Safe(S.OnItemSearch, itemKey) end)
+-- What is over a week old goes at login.
+ns.On("PLAYER_LOGIN", function() ns.Safe(S.PruneSeen) end)

@@ -39,6 +39,20 @@ local function click(f)
 	b:Click()
 end
 
+-- An item's tooltip as the game draws it (Shift held or not).
+local function tooltip(id, shift, link)
+	local before = IsShiftKeyDown
+	IsShiftKeyDown = function() return shift == true end
+	local t = mock.newTooltip(link or mock.link(id))
+	mock.tooltipHooks[1](t, { id = id })
+	IsShiftKeyDown = before
+	return t
+end
+local function lineWith(t, part)
+	for _, l in ipairs(t.lines) do if has(l, part) then return l end end
+	return nil
+end
+
 -- Potions and a sword: nothing a profession not read yet may need.
 mock.itemInfo[118] = { "Minor Healing Potion", 1, 5, 0, 1, 5, 0, 1, 0 }
 mock.itemInfo[858] = { "Lesser Healing Potion", 1, 15, 0, 3, 25, 0, 1, 0 }
@@ -294,6 +308,117 @@ do
 	check(rawget(ah, "selected") == nil, "a key that comes after the wait opens nothing")
 	C_Timer.After = timer
 	C_AuctionHouse.GetItemKeyInfo = real
+end
+
+-- ---------------------------------------------------- prices seen in searches
+-- The game's own searches leave the lowest price and the units of what
+-- they show, beside the scans of the same house, with the time; a full
+-- scan newer than a search wins over it.
+local saved = AzerothCapitalAppData
+do
+	AzerothCapitalAppData = nil
+	AzerothCapitalDB.seen, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
+	ns.Touch()
+	local market = S.Market()
+	check(ns.GetPrice(929) == nil, "no scan, no search: no price")
+	-- A browse (the game's search bar, or another addon's): each item's
+	-- lowest and its units, the keys of one item together.
+	mock.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {
+		{ itemKey = { itemID = 929 }, minPrice = 2900, totalQuantity = 40 },
+		{ itemKey = { itemID = 15210, itemSuffix = 1019 }, minPrice = 9000, totalQuantity = 2 },
+		{ itemKey = { itemID = 15210, itemSuffix = 1020 }, minPrice = 7000, totalQuantity = 3 },
+		{ itemKey = { itemID = 858 }, minPrice = 0, totalQuantity = 0 },
+	})
+	local min, mv, qty, from = S.Price(929)
+	check(min == 2900 and mv == 2900 and qty == 40 and from == "search", "a browse: the lowest price and the units, as seen in a search: " .. tostring(min) .. " " .. tostring(qty))
+	local smin, _, sq = S.Price(15210)
+	check(smin == 7000 and sq == 5, "a sword's suffixes together: the lowest, every unit: " .. tostring(smin) .. " " .. tostring(sq))
+	check(S.Price(858) == nil, "nothing on sale: nothing noted")
+	local seen = AzerothCapitalDB.seen[market]
+	check(seen and seen.at[929] == mock.now and seen.min[929] == 2900 and seen.qty[929] == 40, "kept for the house the scan names, with the time")
+	-- The tooltip says where the price comes from.
+	local t = tooltip(929, true)
+	check(lineWith(t, "Data: your search just now"), "the tooltip: a search, just now: " .. joined(t.lines))
+	-- A browse's whole list again (the client says it changed): read when
+	-- it is one page, left when it was read page by page.
+	local list = {}
+	C_AuctionHouse.GetBrowseResults = function() return list end
+	list[1] = { itemKey = { itemID = 929 }, minPrice = 2800, totalQuantity = 41 }
+	mock.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	check(S.Price(929) == 2800, "the browse's list changed: its new lowest")
+	for k = 2, S.BROWSE_BATCH + 1 do list[k] = { itemKey = { itemID = 100000 + k }, minPrice = 50, totalQuantity = 1 } end
+	list[1].minPrice = 2700
+	mock.fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	check(S.Price(929) == 2800 and S.Price(100002) == nil, "a list longer than a page is not read again (its pages were)")
+	C_AuctionHouse.GetBrowseResults = nil
+	-- A commodity's search: the lowest unit price and every unit on sale,
+	-- the client's count when its answer holds only the first ones.
+	mock.commodityResults[858] = {
+		{ itemID = 858, unitPrice = 880, quantity = 6, numOwnerItems = 0 },
+		{ itemID = 858, unitPrice = 900, quantity = 10, numOwnerItems = 4 },
+	}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 858)
+	min, _, qty = S.Price(858)
+	check(min == 880 and qty == 16, "a commodity's search: lowest 8s 80c, 16 units: " .. tostring(min) .. " " .. tostring(qty))
+	C_AuctionHouse.GetCommoditySearchResultsQuantity = function() return 250 end
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 858)
+	check(select(3, S.Price(858)) == 250, "the client's count of all the units on sale")
+	C_AuctionHouse.GetCommoditySearchResultsQuantity = nil
+	-- A scan older than the searches: their lowest prices, its market value.
+	AzerothCapitalDB.scan = { at = mock.now - 3600, market = market, listings = 3, items = {
+		[929] = { 3000, 30, 3, 3100, { 3000, 30 } }, [118] = { 400, 50, 5, 420, { 400, 50 } } } }
+	ns.Touch()
+	min, mv, qty, from = S.Price(929)
+	check(min == 2800 and mv == 3100 and qty == 41 and from == "search", "a search newer than the scan: its lowest, the scan's value: " .. tostring(min) .. " " .. tostring(mv))
+	check(S.Price(118) == 400 and select(4, S.Price(118)) == nil, "an item no search saw: the scan's")
+	t = tooltip(929, true)
+	check(lineWith(t, "Data: your search just now"), "the tooltip says the search, not the scan: " .. joined(t.lines))
+	-- Away from the auction house nothing is noted.
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	mock.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = { itemID = 118 }, minPrice = 1, totalQuantity = 1 } })
+	check(S.Price(118) == 400, "a search's answer with the house closed: nothing noted")
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	-- A full scan newer than the searches wins, and forgets them.
+	mock.now = mock.now + 120
+	S.requested, S.running, S.job, S.acc = nil, false, nil, nil
+	AzerothCapitalDB.scan = nil
+	mock.replicate = { { itemID = 929, count = 10, buyout = 31000 }, { itemID = 858, count = 5, buyout = 4750 } }
+	check(S.Start(), "a scan starts")
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	check(not S.running and AzerothCapitalDB.scan and AzerothCapitalDB.scan.at == mock.now, "and ends")
+	min, _, _, from = S.Price(929)
+	check(min == 3100 and from == nil, "the newer scan's price, not the older search's: " .. tostring(min))
+	check(AzerothCapitalDB.seen == nil or AzerothCapitalDB.seen[market] == nil or AzerothCapitalDB.seen[market].at[929] == nil, "the searches it outdates are forgotten")
+	-- A search a minute after the scan: its lowest again.
+	mock.now = mock.now + 60
+	mock.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = { itemID = 929 }, minPrice = 2950, totalQuantity = 12 } })
+	check(S.Price(929) == 2950 and select(2, S.Price(929)) == 3100, "a search after the scan: its lowest, the scan's value")
+	-- A week later it is forgotten at login.
+	mock.now = mock.now + 8 * 86400
+	S.PruneSeen()
+	check(AzerothCapitalDB.seen == nil or AzerothCapitalDB.seen[market] == nil, "a search over a week old: forgotten")
+	mock.now = mock.now - 8 * 86400
+	mock.replicate = {}
+end
+
+-- With the app's data newer than every scan: a search newer still gives
+-- the lowest price, the app's market value stays.
+do
+	AzerothCapitalAppData = saved
+	AzerothCapitalAppData.generated = mock.now - 60
+	ns.Touch()
+	check(ns.GetPrice(929) == 3000 and select(2, ns.GetPrice(929)) == 3100, "the app's prices, newer than the scan")
+	mock.fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = { itemID = 929 }, minPrice = 2600, totalQuantity = 9 } })
+	local min, mv = ns.GetPrice(929)
+	check(min == 2600 and mv == 3100, "a search newer than the app's data: its lowest, the app's value: " .. tostring(min) .. " " .. tostring(mv))
+	AzerothCapitalAppData.generated = mock.now + 1
+	ns.Touch()
+	check(ns.GetPrice(929) == 3000, "app data newer than the search: the app's")
+	AzerothCapitalAppData.generated = mock.now - 600
+	AzerothCapitalDB.seen = nil
+	ns.Touch()
 end
 
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))
