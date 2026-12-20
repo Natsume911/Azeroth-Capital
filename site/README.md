@@ -17,7 +17,7 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 | --- | --- |
 | `/` | home, the addon first: what it is beside a table of what known materials sell for this hour (with `MARKET_DATA`), where the addon shows up in the game, the week's movers and the price search, the optional app in one block, five questions, the closing band |
 | `/addon/` | what the addon does in game: what is new, buy, craft and sell in three steps, the features in six groups (the details to open), what it will and won't do, commands, installation |
-| `/app/` | the optional desktop app for Mac and Windows: each of its pages with its screenshot (the demo market, said so), the 45-second video |
+| `/app/` | the optional desktop app for Mac and Windows: each of its pages with its screenshot (live prices, the character made up: "App screenshots" below), the 45-second video |
 | `/enchanting/` | the enchanting services (0.12) |
 | `/download/` | the addon first (CurseForge or the .zip), then the optional Mac and Windows apps; requirements, install steps, checksums |
 | `/guides/`, `/guides/<slug>/` | the guides, from `content/guides/<lang>/<slug>.md` |
@@ -43,13 +43,13 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 - **Share images:** `assets/og/<lang>-<page>.png` (1200×630, `en-home.png`, `it-guides-sell-enchants.png`), drawn by `node site/og.js` from the list `python3 site/build.py --og-manifest` prints: the page's title in Cinzel, a line from its description, and a screenshot beside them on the home, app, enchanting and download pages. A page without its own image uses `assets/og.png`. Run it after adding or renaming a page or a guide and commit the images (it needs Playwright; Pillow, when present, brings each image down to 256 colours, 70 to 115 KB).
 - **Press kit files:** `assets/press/`: the logos for dark and light backgrounds (PNG and SVG) and the icon's SVG from `docs/brand/`, and four English screenshots (JPEG) from `docs/screenshots/`.
 - **Feedback function:** `functions/api/feedback.js`, a Cloudflare Pages Function at `/api/feedback` (deployed from a `functions/` folder beside the built site). It forwards the form to the Discord webhook in the secret `DISCORD_WEBHOOK_FEEDBACK` as a new post of the #feedback forum (its title `[Bug] …`), and stores nothing. It refuses a body over 8 KB, a message outside 10 to 2000 characters, a contact over 100, and a form sent less than 3 seconds after its page loaded; a filled honeypot gets an "ok" and nothing is sent; mentions cannot ping and links show no preview. The form fills the version, platform and client from the link that opened it (`/feedback/?v=0.12.1&p=addon&c=1.60`; `p` is `addon`, `mac`, `windows` or `site`). Its tests are `test_feedback.mjs`, outside `functions/`, which Pages would turn into routes.
-- **Screenshots:** `assets/shot-<name>[-it]-<2000|1000>.webp`, the app's window on the fictional demo market in the dark theme, made with `scripts/screenshots-window.cjs` and converted with `python3 site/webp.py <file> <name>` (Pillow). The README's and CurseForge's English screenshots are in `docs/screenshots/`.
+- **Screenshots:** `assets/shot-<name>[-it]-<2000|1000>.webp`, the app's window on live prices in the dark theme (see "App screenshots" below), made with `scripts/screenshots-window.cjs` and converted with `python3 site/webp.py <file> <name>` (Pillow). The README's and CurseForge's English screenshots are in `docs/screenshots/`.
 - **Pictures of the game:** `assets/game-<name>[-it]-<1000|2000>.webp`; see "Pictures of the game" below.
 - **The promotional video** (`assets/video/`, on `/app/` and in the press kit): one 45-second cut per language and a vertical one, a tour of the desktop app. Its poster, `promo-<lang>-poster.webp` (1920×1080), is drawn by `node site/og.js video/` with the home page's promise (`hero_title`, and `poster_sub` under it) and needs Pillow for the WebP. The video's own opening card (its first four seconds) still says an older line; changing it means cutting the video again.
 
 ## Pictures of the game
 
-The app's screenshots show a demo market with made-up items, so they appear on `/app/` and in the press kit only, said as what they are. The addon's pages show the game itself, from files that are added when they exist: a block whose file is missing shows the lines the addon writes instead, never a stand-in picture, and the build never needs the file. Adding a file to `site/assets/` is enough: the next build uses it and sizes it from the file.
+The app's screenshots show the desktop app, so they appear on `/app/` and in the press kit only, captioned as "App screenshots" below says. The addon's pages show the game itself, from files that are added when they exist: a block whose file is missing shows the lines the addon writes instead, never a stand-in picture, and the build never needs the file. Adding a file to `site/assets/` is enough: the next build uses it and sizes it from the file.
 
 | File | Where | What it must show |
 | --- | --- | --- |
@@ -64,6 +64,16 @@ The app's screenshots show a demo market with made-up items, so they appear on `
 - **Italian:** `game-<name>-it-1000.webp` (and `-it-2000`) for the Italian pages, with the game in Italian; without it, the Italian pages show the English picture.
 - **Making them:** take the screenshot in game (1920 × 1080 or larger) with names hidden (Options › Interface › Names) and the chat cropped, no player's name anywhere, then `python3 site/webp.py ~/Desktop/today.png game-today`: it cuts to 16:10 from the centre and writes both files, never enlarging. For the pictures beside a text, crop around the subject first, at least 1000 pixels wide.
 - Their descriptions and captions are `game_pics` in `content.py`; the lines shown until then are in `places` and `addon_groups`.
+
+## App screenshots
+
+`assets/shot-*.webp`, `assets/press/*.jpg` and `docs/screenshots/` show the Windows app's window on real data: every item, recipe, enchant, creature and price is the game's, at live prices; only the character is made up. The caption they can carry:
+
+> Live prices of the EU Normal Alliance auction house, 20 December 2026, 19:00 UTC (Umbral Market, with sales from auctionhouse.tk.gg). The character, Liraen Ashwood, and what it holds and did (gold, bags, auctions, sales, enchanting services) are fictional.
+
+> Prezzi reali della casa d'aste EU Normale Alleanza, 20 dicembre 2026, 19:00 UTC (Umbral Market, con le vendite da auctionhouse.tk.gg). Il personaggio, Liraen Ashwood, e ciò che possiede e ha fatto (oro, borse, aste, vendite, servizi di incantamento) sono inventati.
+
+How they were made: the development server (`desktop/README.md`) without `--demo`, on an empty data folder, with a game folder holding the addon's own test save (`fixtures/addon_harness_output.lua`: Liraen Ashwood, level 38, Alliance, EU Normal) given the recipes and enchants its trainers teach up to its skill (Alchemy 165, Enchanting 175), three weeks of gold and an enchanting record of real enchants; one refresh downloaded the three EU Normal houses, the recipes, the world catalogue and the hourly histories, and the Italian item names came from the published names file (its copy in `fixtures/advice/index.json.gz`). Then `SHOT_ITEM=10940 KEEP_PNG=1 node scripts/screenshots-window.cjs <en|it> <folder> live` (Strange Dust on the Market pictures) and `site/webp.py` on the PNGs. In the Italian pictures the item names are Italian where the app shows them so (the Market's list); recipes, enchants and the other pages keep the English names the sources give.
 
 ## For search engines and language models
 

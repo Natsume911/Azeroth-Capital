@@ -156,9 +156,9 @@ benefit, not a feature name (*The best move right now, one click*).
 A short clip (10–20 s: minimap button, the big button, the game window opening) works well as an animated image at
 the top of the description.
 
-**The app** (the gallery's second half): `docs/screenshots/` holds them in English, on the demo market:
+**The app** (the gallery's second half): `docs/screenshots/` holds them in English, on live prices:
 `services-dark.jpg`, `today-dark.jpg`, `market-dark.jpg`, `path-to-300-dark.jpg`, `where-to-farm-dark.jpg`,
-`production-dark.jpg`, `cross-market-dark.jpg` (2000 × 1250). Caption each with what it shows and *demo market,
-made-up items and prices*.
+`production-dark.jpg`, `cross-market-dark.jpg` (2000 × 1250). Caption each with what it shows and *live prices of
+EU Normal Alliance, 20 December 2026; the character is fictional* (`site/README.md`, "App screenshots").
 
 Never upload art taken from the game's files other than these screenshots of the game's own interface.

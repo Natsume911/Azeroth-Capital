@@ -6,8 +6,9 @@ The app's window (shot-<name>-<width>.webp):
     python3 site/webp.py ~/Desktop/services.png services       # English pages
     python3 site/webp.py ~/Desktop/servizi.png services-it     # Italian pages
 
-Screenshots show the app on the fictional demo market, made with
-scripts/screenshots-window.cjs, dark theme.
+Screenshots show the app on live prices, made with
+scripts/screenshots-window.cjs (`live`), dark theme; site/README.md, "App
+screenshots", says how and gives their caption.
 
 A picture of the game for the home page (a name that starts with game-,
 written as it is: game-<name>[-it]-<width>.webp; site/README.md, "Pictures

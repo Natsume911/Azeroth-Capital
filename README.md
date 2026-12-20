@@ -22,7 +22,7 @@
   </picture>
 </p>
 
-> Independent project, not affiliated with or endorsed by Blizzard Entertainment. No automation: the addon prepares purchases, posts and cancellations, but each one starts only from a click of yours (one game action per click, as the game requires). The screenshots show the demo market, with made-up items and prices, in the Windows app (the Mac app has the same pages).
+> Independent project, not affiliated with or endorsed by Blizzard Entertainment. No automation: the addon prepares purchases, posts and cancellations, but each one starts only from a click of yours (one game action per click, as the game requires). The screenshots show the Windows app (the Mac app has the same pages) on live prices of the EU Normal Alliance auction house, 20 December 2026; the character, Liraen Ashwood, and what it holds and did are fictional.
 
 ---
 
