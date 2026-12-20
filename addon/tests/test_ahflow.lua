@@ -215,7 +215,10 @@ do
 	r, why = A.AfterPost()
 	check(r == nil and why == "off" and inWindow() == nil, "writing in the game's windows off: nothing put in")
 	AzerothCapitalDB.settings.writeBoxes = nil
-	-- A multisell under way: once the last one is created.
+	-- A multisell under way (the player posts the five as several): once
+	-- the last one is created, the five are in the record and the next
+	-- goes in.
+	click(function() C_AuctionHouse.PostItem({ bag = 0, slot = 3 }, 3, 5, nil, 15000) end)
 	AuctionHouseMultisellProgressFrame = mock.widget()
 	r, why = A.AfterPost()
 	check(r == nil and why == "busy", "the game still posts several: wait")

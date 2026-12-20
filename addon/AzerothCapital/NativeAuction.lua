@@ -782,24 +782,36 @@ local function multisell()
 	return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() and true or false
 end
 
--- What this visit posted of the sell list, item by item: the units the
--- list still had when the item went in the sell window (`planned`), and
--- what is left after the posts made of it (`left`; A.OnAuctionCreated).
--- A plan of 60 in three stacks of 20 is three posts, not one.
-A.planned, A.left = {}, {}
+-- Units of each item sent to post that the game has not confirmed yet
+-- (Auctions.lua A.Sending): the record of your auctions has them once it
+-- does.
+local function sending()
+	local R = ns.Auctions
+	return R and R.Sending and R.Sending() or {}
+end
 
--- How many units of an item the sell list still posts at this visit: its
--- line's (AuctionQueue.lua Q.PostList: the plan's quantity, no more than
--- the bags hold), less what was posted of it since the house opened. nil
--- when it is not on the list, or kept (A.Kept).
+-- What is left to post of a line of the sell list: its units
+-- (AuctionQueue.lua Q.PostList, the one count: the plan's quantity less
+-- what was posted of it since the plan and confirmed, no more than the
+-- bags hold), less the units sent and not confirmed yet (`away`,
+-- sending()), taken off what the plan has left (`left`), never off the
+-- bags, which may have given them up already.
+local function leftOf(e, away)
+	local n = math.floor(tonumber(e.need) or 0)
+	local s = away[e.i]
+	if s and tonumber(e.left) then n = math.min(n, math.floor(e.left - s)) end
+	return n
+end
+
+-- How many units of an item the sell list still posts (leftOf). A plan of
+-- 60 in three stacks of 20 is three posts, not one. nil when it is not on
+-- the list, or kept (A.Kept).
 function A.PlanQuantity(itemID)
 	local Q = ns.Queue
 	if not (itemID and Q and Q.PostList) or A.Kept(itemID) then return nil end
 	for _, e in ipairs((Q.PostList())) do
 		if e.i == itemID then
-			local n = math.floor(tonumber(e.need) or 0)
-			local left = A.left[itemID]
-			if left then n = math.min(n, left) end
+			local n = leftOf(e, sending())
 			return n >= 1 and n or nil
 		end
 	end
@@ -829,7 +841,6 @@ function A.WritePrice(frame, s, itemID, withDuration, plan)
 	if withDuration then
 		-- (`plan`: A.PlanQuantity already asked, false for none.)
 		if plan == nil then plan = A.PlanQuantity(itemID) end
-		A.planned[itemID] = plan or nil
 		if plan and not (qty and qty <= plan) then qty = plan end
 	end
 	if withDuration and qty and qty >= 1 and type(input) == "table" and type(input.SetQuantity) == "function" then
@@ -1101,20 +1112,23 @@ end
 
 -- What there is to post from the bags, the most gold first: the plan's
 -- posts and today's lot of the stock for the reset (AuctionQueue.lua's
--- list), each with `net`, what its units are expected to bring after the
--- cut and the deposits expected to be lost (Guard.lua G.Outlet, at the
--- price the list posts at). Never a material or recipe a profession
--- never read may need (Native.lua N.UnreadFor), nor what the player keeps
--- (A.Kept); without the app, only what the one valuation sends to the
--- auction house, as the tooltip says.
+-- list, less what was sent and not confirmed yet: leftOf), each with
+-- `net`, what its units are expected to bring after the cut and the
+-- deposits expected to be lost (Guard.lua G.Outlet, at the price the list
+-- posts at). Never a material or recipe a profession never read may need
+-- (Native.lua N.UnreadFor), nor what the player keeps (A.Kept); without
+-- the app, only what the one valuation sends to the auction house, as the
+-- tooltip says.
 function A.Posts()
 	local Q, G, N2 = ns.Queue, ns.Guard, ns.Native
 	local out = {}
 	local alone = not ns.AppData()
 	local kept = keptOf(false) or {}
+	local away = sending()
 	for _, e in ipairs(Q and Q.PostList and (Q.PostList()) or {}) do
-		if not (kept[e.i] or (N2 and N2.UnreadFor and N2.UnreadFor(e.i))) then
-			local n = math.max(1, tonumber(e.need) or 1)
+		e.need = leftOf(e, away)
+		if e.need >= 1 and not (kept[e.i] or (N2 and N2.UnreadFor and N2.UnreadFor(e.i))) then
+			local n = e.need
 			local v = G and G.Outlet and G.Outlet(e.i, { qty = n, ask = tonumber(e.normal) })
 			if not (alone and v and v.outlet ~= "auction") then
 				e.net = (v and v.auction) or 0
@@ -1708,11 +1722,11 @@ local function sellStep()
 end
 
 -- The key on Auctionator's Selling or Cancelling tab: it stays there and
--- says the next item to sell (the corners' order, the one after what
--- Auctionator's sale box holds, none posted this visit), how many and at
--- what price, and how it goes in Auctionator's sale box: an Alt-click in
--- the bags, its own shortcut (the Selling tab also takes a click in its
--- bag list, or a drag). Auctionator's Post button posts. Always "said".
+-- says the next item to sell (the corners' order: what is left to post,
+-- the one after what Auctionator's sale box holds), how many and at what
+-- price, and how it goes in Auctionator's sale box: an Alt-click in the
+-- bags, its own shortcut (the Selling tab also takes a click in its bag
+-- list, or a drag). Auctionator's Post button posts. Always "said".
 local function auctionatorSellStep()
 	local posts = {}
 	for _, e in ipairs(A.Posts()) do
@@ -1802,15 +1816,15 @@ end
 -- ever block it, the writing in its windows turns itself off (ns.Blocked)
 -- and this step with it.
 
--- The items posted this visit (never put in again by this step: all the
--- sell list had of them is up), the post the player just made, as the
--- game's post functions were called (the item, the units), and whether one
--- of them was put in by the addon (`served`).
+-- The items a post of this visit left nothing of on the sell list (never
+-- put in again by this step), the post the player just made, as the
+-- game's post functions were called, and whether one of them was put in
+-- by the addon (`served`).
 A.posted = {}
 A.lastPost, A.served = nil, nil
 
 -- The next item to put in after a post: the first of the sell order
--- (A.Posts, the corners' order) not posted this visit that the bags hold.
+-- (A.Posts, the corners' order: what is left to post) that the bags hold.
 function A.NextPost()
 	local Q = ns.Queue
 	if not (Q and Q.FindInBags) then return nil end
@@ -1845,42 +1859,40 @@ function A.AfterPost()
 	return "next", e
 end
 
--- The game confirmed a post: the item is marked posted for this visit and
--- the next one follows a moment later (the game empties its sell window
--- first). A post of fewer units than the sell list had of it when it went
--- in the sell window (A.planned: one stack of a plan of 60 in three)
--- leaves the rest to post: the next stack goes in, for what is left.
--- Several auctions of one post (the game's multisell) count it once.
+-- A moment after the game confirmed a post (it empties its sell window
+-- first): the post is in the record of your auctions by then, whichever
+-- handler of the event ran first (Auctions.lua), so the sell list counts
+-- it. The item is done for this visit when nothing of it is left to post;
+-- a post of fewer units than that (one stack of a plan of 60 in three)
+-- leaves the rest, and the next stack goes in for it. Counted by the sell
+-- list alone: the same post confirmed twice, or several auctions of one
+-- post (the game's multisell), take nothing more off.
+local function afterCreated()
+	local p = A.lastPost
+	if p and not A.PlanQuantity(p.i) then A.posted[p.i] = true end
+	A.AfterPost()
+end
+
+-- The game confirmed a post: the step after it follows a moment later.
 function A.OnAuctionCreated()
 	local p = A.lastPost
 	if not (p and ns.Now() - p.at <= 30) then return end
-	if not p.counted then
-		p.counted = true
-		local planned, qty = A.planned[p.i], tonumber(p.qty)
-		local left = planned and qty and planned - qty
-		if left and left > 0 then
-			A.left[p.i] = left
-		else
-			A.posted[p.i] = true
-		end
-		A.planned[p.i] = nil
-	end
 	-- An item the addon put in the sell window (this step or the key).
 	if p.i == A.lastSell then A.served = true end
-	soon("afterpost", A.AfterPost, 0.3)
+	soon("afterpost", afterCreated, 0.3)
 end
 
 -- Which item the player posts, from the game's post functions (watched
 -- after they run: hooksecurefunc taints nothing), whichever window called
 -- them.
 if hooksecurefunc and C_AuctionHouse then
-	local function posting(location, qty)
+	local function posting(location)
 		local id = location and C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
-		if id then A.lastPost = { i = id, at = ns.Now(), qty = tonumber(qty) } end
+		if id then A.lastPost = { i = id, at = ns.Now() } end
 	end
 	for _, name in ipairs({ "PostCommodity", "PostItem" }) do
 		if type(C_AuctionHouse[name]) == "function" then
-			hooksecurefunc(C_AuctionHouse, name, function(location, _, qty) ns.Safe(posting, location, qty) end)
+			hooksecurefunc(C_AuctionHouse, name, function(location) ns.Safe(posting, location) end)
 		end
 	end
 end
@@ -1978,8 +1990,7 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	-- A new visit: the whole list, and the key's search in Auctionator's
 	-- Shopping tab still to do; nothing posted yet.
 	A.recipe, A.shopped = nil, nil
-	A.posted, A.lastPost, A.served = {}, nil, nil
-	A.planned, A.left, A.lastSaid = {}, {}, nil
+	A.posted, A.lastPost, A.served, A.lastSaid = {}, nil, nil, nil
 	-- The path's next step joins the buy list (Leveling.lua), so the strip
 	-- has its shopping too.
 	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end
@@ -2038,7 +2049,7 @@ ns.On("OWNED_AUCTIONS_UPDATED", function() paintAuctionsSoon() end)
 -- posted at once (the game's multisell): once the last is created.
 ns.On("AUCTION_HOUSE_AUCTION_CREATED", function() A.OnAuctionCreated() end)
 ns.On("AUCTION_MULTISELL_UPDATE", function(_, created, total)
-	if tonumber(created) and created == total then soon("afterpost", A.AfterPost, 0.3) end
+	if tonumber(created) and created == total then soon("afterpost", afterCreated, 0.3) end
 end)
 -- Your auctions arrived after the Auctions tab opened: they are searched now.
 ns.OnOwnedArrived = function()

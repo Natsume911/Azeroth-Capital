@@ -120,8 +120,15 @@ local function post()
 	return id
 end
 -- A new visit, the bags full again, the sell window empty, on the game's
--- sell view.
-local function newVisit()
+-- sell view. `keep`: the record of your posts kept; else emptied, so each
+-- case starts from the whole plan (what was posted since the plan counts
+-- at every visit: AuctionQueue.lua Q.PostList).
+local function newVisit(keep)
+	if not keep then
+		local c = ns.Char()
+		c.posts, c.ends = {}, {}
+		ns.Auctions.sent = {}
+	end
 	fillBags()
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	mock.fire("AUCTION_HOUSE_SHOW")
@@ -174,16 +181,20 @@ do
 	post()
 	check(#mock.calls == 1 and mock.calls[1][1] == "PostCommodity" and mock.calls[1][4] == 20 and #mock.violations == 0, "the player's click posted a stack of 20")
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9101)
-	check(not A.posted[HEALING] and A.left[HEALING] == 40 and inWindow() == HEALING, "20 of 60 up: not done, the next stack goes in: " .. tostring(A.left[HEALING]))
-	check(A.PlanQuantity(HEALING) == 40, "40 left to post")
+	check(not A.posted[HEALING] and A.PlanQuantity(HEALING) == 40 and inWindow() == HEALING, "20 of 60 up: not done, the next stack goes in: " .. tostring(A.PlanQuantity(HEALING)))
+	check(ah.CommoditiesSellFrame.qty == 20, "the stack of 20, under the 40 left")
 	post()
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9102)
-	check(A.left[HEALING] == 20 and inWindow() == HEALING, "40 up: the last stack goes in")
+	check(A.PlanQuantity(HEALING) == 20 and inWindow() == HEALING, "40 up: the last stack goes in")
 	post()
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9103)
 	local id = inWindow()
 	check(A.posted[HEALING] and id ~= nil and id ~= HEALING, "the 60 up: on to the next item: " .. tostring(id))
 	check(#mock.calls == 3 and #mock.violations == 0, "three posts, each the player's click")
+	-- The next visit: the 60 posted since the plan stay up, never offered
+	-- again.
+	newVisit(true)
+	check(A.PlanQuantity(HEALING) == nil and A.SellNow()[HEALING] == nil, "the next visit: the 60 posted, not offered again")
 	-- The same post confirmed twice (the game's multisell): counted once.
 	newVisit()
 	A.PutToSell(HEALING)
@@ -191,7 +202,16 @@ do
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9111)
 	ah.CommoditiesSellFrame.location = nil
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9112)
-	check(A.left[HEALING] == 40, "one post confirmed twice is counted once: " .. tostring(A.left[HEALING]))
+	check(A.PlanQuantity(HEALING) == 40 and not A.posted[HEALING], "one post confirmed twice is counted once: " .. tostring(A.PlanQuantity(HEALING)))
+	-- Posted, not confirmed yet: the sell list counts it already (the plan's
+	-- 10 of a stack of 20: the other 10 stay in the bags); refused, it is
+	-- back on the list.
+	newVisit()
+	A.PutToSell(MINOR)
+	post()
+	check(A.PlanQuantity(MINOR) == nil and #ns.Auctions.sent == 1, "sent, waiting for the game: nothing left of the 10: " .. tostring(A.PlanQuantity(MINOR)))
+	mock.fire("AUCTION_HOUSE_SHOW_ERROR")
+	check(A.PlanQuantity(MINOR) == 10 and #ns.Auctions.sent == 0, "refused: the 10 to post again: " .. tostring(A.PlanQuantity(MINOR)))
 	-- The player posts fewer than the plan's from a single stack: the rest
 	-- stays on the list.
 	newVisit()
@@ -199,7 +219,7 @@ do
 	ah.CommoditiesSellFrame.qty = 4
 	post()
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9121)
-	check(not A.posted[MINOR] and A.left[MINOR] == 6, "4 of the plan's 10 posted: 6 left")
+	check(not A.posted[MINOR] and A.PlanQuantity(MINOR) == 6, "4 of the plan's 10 posted: 6 left")
 end
 
 -- ------------------------------------------------------ an item refused
@@ -305,8 +325,9 @@ do
 	A.Next()
 	check(has(lastFlash(), "Lesser Mana Potion"), "the box holds the Healing potions: the one after them: " .. lastFlash())
 	AuctionatorSellingFrame.SaleItemFrame = nil
-	-- A post made in Auctionator's tab is never offered again this visit.
-	A.lastPost = { i = HEALING, at = mock.now, qty = 60 }
+	-- A post made in Auctionator's tab (the game's post function, called
+	-- inside the player's click) is never offered again.
+	click(function() C_AuctionHouse.PostCommodity({ bag = 0, slot = 2 }, 3, 60, price) end)
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9201)
 	A.lastSaid = nil
 	A.Next()
@@ -354,6 +375,7 @@ do
 	check(A.Kept(MINOR) and c.keep and c.keep[MINOR] == true and not link:IsShown(), "a click: kept, for this character, the link gone")
 	check(has(lastFlash(), "«Minor Healing Potion» resta nelle borse: non te lo propongo più. /ac unkeep lo ripropone."), "and said: " .. lastFlash())
 	for _, e in ipairs(A.Posts()) do check(e.i ~= MINOR, "never on the sell list again") end
+	for _, e in ipairs(ns.Queue.PostList()) do check(e.i ~= MINOR, "nor on the queue's own sell list (AuctionQueue.lua Q.PostList)") end
 	check(A.SellNow()[MINOR] == nil and A.PlanQuantity(MINOR) == nil, "no green corner, no quantity of the list")
 	A.PaintBags()
 	for _, fr in ipairs(mock.bagFrames) do

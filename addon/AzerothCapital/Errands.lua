@@ -493,8 +493,10 @@ end
 -- What the bags lack that the plan or the stock for the reset needs now:
 -- the reagents of the crafts still to make (counted from what is left of
 -- each line, not its whole quantity), the products to post (the plan's
--- post list and today's lot of the stock for the reset). `n`: how many the
--- bags lack.
+-- post list and today's lot of the stock for the reset, each less what was
+-- posted of it since, as the sell list counts them: AuctionQueue.lua
+-- Q.PostedSince; none of what the player keeps). `n`: how many the bags
+-- lack.
 function E.BankNeeds()
 	local d = ns.AppData()
 	if not (d and ns.db) then return {} end
@@ -507,13 +509,23 @@ function E.BankNeeds()
 			need[r[1]] = (need[r[1]] or 0) + left * math.max(1, r[2] or 1)
 		end
 	end
-	local sell = {}
+	local Q = ns.Queue
+	local posted, today = {}, {}
+	if Q and Q.PostedSince then posted, today = Q.PostedSince() end
+	local function kept(i) return Q and Q.Kept and Q.Kept(i) end
+	local sell, planned = {}, {}
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local n = tonumber(l.n) or 0
-		if n > 0 and l.i then sell[l.i] = math.max(sell[l.i] or 0, n) end
+		if n > 0 and l.i then
+			planned[l.i] = true
+			local left = n - (posted[l.i] or 0)
+			if left > 0 and not kept(l.i) then sell[l.i] = math.max(sell[l.i] or 0, left) end
+		end
 	end
-	for _, l in ipairs(ns.Queue and ns.Queue.ResetLots and ns.Queue.ResetLots() or {}) do
-		if not sell[l.i] then sell[l.i] = l.n end
+	-- (A line of the plan posted whole: no reset lot of it either.)
+	for _, l in ipairs(Q and Q.ResetLots and Q.ResetLots() or {}) do
+		local left = l.n - (today[l.i] or 0)
+		if not planned[l.i] and not sell[l.i] and left > 0 and not kept(l.i) then sell[l.i] = left end
 	end
 	for id, n in pairs(sell) do need[id] = (need[id] or 0) + n end
 	local out = {}

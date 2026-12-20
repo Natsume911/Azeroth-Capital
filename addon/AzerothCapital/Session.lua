@@ -353,10 +353,13 @@ end
 
 -- What there is to sell, by one rule for the guide, the minimap, the login
 -- and the home: with the app's data, each product of its post list and
--- today's lot of the stock for the reset, held in the bags or the bank
--- (what was bought to disenchant is never for sale); without it, what the
--- bags hold that the addon's own prices say to post. { n = items, bags =
--- of them in the bags, bank = of them in the bank only }.
+-- today's lot of the stock for the reset with units left to post (less
+-- what was posted of it since the plan, as the sell list counts them:
+-- AuctionQueue.lua Q.PostedSince), held in the bags or the bank (what was
+-- bought to disenchant, and what the player keeps, is never for sale);
+-- without it, what the bags hold that the addon's own prices say to post.
+-- { n = items, bags = of them in the bags, bank = of them in the bank
+-- only }.
 function S.ToSell()
 	local out = { n = 0, bags = 0, bank = 0 }
 	local Q = ns.Queue
@@ -367,12 +370,19 @@ function S.ToSell()
 	end
 	local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
 	local N2 = ns.Native
+	local posted, today = {}, {}
+	if Q and Q.PostedSince then posted, today = Q.PostedSince() end
 	local seen = {}
-	local function add(i)
+	-- `left`: the units the line still has to post (nil: whatever is held).
+	local function add(i, left)
+		if not i or seen[i] then return end
+		-- (A line posted whole since the plan: nothing of it, and no reset
+		-- lot either.)
+		seen[i] = true
+		if left and left <= 0 then return end
 		-- (A trade good of a profession not read yet gets no sell advice:
 		-- the count says what the key and the corners say.)
-		if not i or seen[i] or keep[i] or (N2 and N2.UnreadFor and N2.UnreadFor(i)) then return end
-		seen[i] = true
+		if keep[i] or (Q and Q.Kept and Q.Kept(i)) or (N2 and N2.UnreadFor and N2.UnreadFor(i)) then return end
 		if bagCount(i) > 0 then
 			out.bags = out.bags + 1
 		elseif heldCount(i) > 0 then
@@ -382,8 +392,11 @@ function S.ToSell()
 		end
 		out.n = out.n + 1
 	end
-	for _, l in ipairs(ns.Lists().posts or {}) do add(l.i) end
-	for _, l in ipairs(Q and Q.ResetLots and Q.ResetLots() or {}) do add(l.i) end
+	for _, l in ipairs(ns.Lists().posts or {}) do
+		local n = tonumber(l.n)
+		add(l.i, n and n > 0 and n - (posted[l.i] or 0) or nil)
+	end
+	for _, l in ipairs(Q and Q.ResetLots and Q.ResetLots() or {}) do add(l.i, l.n - (today[l.i] or 0)) end
 	return out
 end
 

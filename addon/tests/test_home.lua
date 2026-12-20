@@ -502,6 +502,33 @@ do
 	check(task and task.count == 2 and has(task.title, "Metti all'asta 2 oggetti (1 da prendere in banca)"), "the guide: the same two, the bank said: " .. tostring(task and task.title))
 	check(S.Today().sell and S.Today().sell.count == 2, "the minimap and the login: the same two")
 	check(has(S.DayLine(false), "vendi 2 oggetti"), "the login's plan: " .. tostring(S.DayLine(false)))
+	-- Less what was posted since the plan at its house (the sell list's
+	-- count: AuctionQueue.lua Q.PostedSince), and never what you keep: the
+	-- Silverleaf posted whole, then the Peacebloom kept.
+	local c = ns.Char()
+	local posts, ends = c.posts, c.ends
+	c.posts, c.ends = { "9401:765:7:60:" .. mock.now .. ":24:0::::f" }, {}
+	sell = S.ToSell()
+	check(sell.n == 1 and sell.bags == 0 and sell.bank == 1, "the Silverleaf posted whole since the plan: one left, in the bank: " .. sell.n)
+	task = nil
+	for _, t in ipairs(S.Tasks()) do if t.key == "sell" then task = t end end
+	check(task and has(task.title, "Metti all'asta 1 oggetto (1 da prendere in banca)"), "the guide counts the same: " .. tostring(task and task.title))
+	-- Posted at Blackwater: not this plan's house.
+	c.posts = { "9402:765:7:60:" .. mock.now .. ":24:0::::n" }
+	check(S.ToSell().n == 2, "posted at Blackwater: the Alliance plan's Silverleaf still to post")
+	-- The bank errand takes only what is left to post: 15 of the 20
+	-- Peacebloom posted, five to take.
+	c.posts = { "9403:2447:15:100:" .. mock.now .. ":24:0::::f" }
+	local bank
+	for _, e in ipairs(ns.Errands.BankNeeds()) do if e.i == 2447 then bank = e.n end end
+	check(bank == 5, "the bank errand: the five left to post: " .. tostring(bank))
+	ns.NativeAuction.Keep(2447, true)
+	bank = nil
+	for _, e in ipairs(ns.Errands.BankNeeds()) do if e.i == 2447 then bank = e.n end end
+	check(S.ToSell().n == 1 and bank == nil, "the Peacebloom kept: not counted, not taken from the bank")
+	ns.NativeAuction.Keep(2447, false)
+	c.posts, c.ends = posts, ends
+	check(S.ToSell().n == 2, "as before: two")
 	-- The app's first step sells the Peacebloom of the bank: kept, from the bank.
 	AzerothCapitalAppData.today = { mean = 1000, n = 1, lines = 1, first = { k = "sell", i = 2447, s = 0, n = 20, g = 0, v = 500, t = "Vendi 20× Peacebloom" } }
 	local f = S.PlanStep()

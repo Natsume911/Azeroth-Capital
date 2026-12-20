@@ -98,24 +98,25 @@ local function here()
 end
 
 -- Units of each item this character posted at the house the player is at
--- after `since` (a time), that are still on sale or sold: an auction that
--- expired or was cancelled gave its units back, to be posted again.
--- { [itemID] = units }; the second, the same after `later` (a second
--- time, read in the same pass).
-function A.PostedSince(since, later)
+-- (`house`, "n" or "f", for another) after `since` (a time), that are
+-- still on sale or sold: an auction that expired or was cancelled gave its
+-- units back, to be posted again. { [itemID] = units }; the second, the
+-- same after `later` (a second time, read in the same pass).
+function A.PostedSince(since, later, house)
 	local c = ns.Char()
 	local out, out2 = {}, {}
 	if not c then return out, out2 end
 	-- (Read with one pattern a record, not field by field: the sell list
-	-- asks on every change of the bags.)
+	-- asks on every change of the bags. Only read: a character with no
+	-- record gets none saved.)
 	local back = {}
-	for _, e in ipairs(list(c, "ends")) do
+	for _, e in ipairs(type(c.ends) == "table" and c.ends or {}) do
 		local id, outcome = tostring(e):match("^(%d+):[^:]*:[^:]*:(%a)")
 		if id and id ~= "0" and (outcome == "e" or outcome == "c") then back[id] = true end
 	end
-	local neutral = here() == "n"
+	local neutral = (house or here()) == "n"
 	since, later = tonumber(since) or 0, tonumber(later)
-	for _, p in ipairs(list(c, "posts")) do
+	for _, p in ipairs(type(c.posts) == "table" and c.posts or {}) do
 		p = tostring(p)
 		local id, item, qty, at = p:match("^(%d+):(%d+):(%d+):[^:]*:(%d+):")
 		at = tonumber(at)
@@ -174,6 +175,24 @@ local function unsend(p)
 			return
 		end
 	end
+end
+
+-- Units of each item sent to post at the house the player is at (`house`,
+-- "n" or "f", for another) that the game has not confirmed yet: the
+-- record has them once it does. Only a post sent less than PENDING_WAIT
+-- seconds ago, or one the game is posting as several (one waiting for a
+-- confirmation the player may turn down is not counted past that).
+-- { [itemID] = units }.
+function A.Sending(house)
+	local out = {}
+	house = house or here()
+	for _, p in ipairs(A.sent) do
+		local f = p.f
+		if (p.multi or ns.Now() - p.at <= PENDING_WAIT) and f[11] == house then
+			out[f[2]] = (out[f[2]] or 0) + f[3]
+		end
+	end
+	return out
 end
 
 -- A post the game confirmed: in the record, with the game's id (0 when it

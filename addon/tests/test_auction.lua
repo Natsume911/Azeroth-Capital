@@ -849,6 +849,13 @@ do
 	check(#posts == 1 and posts[1].reset and posts[1].need == 4 and posts[1].name:find("lotto del reset", 1, true), "today's lot among what there is to post, named as such")
 	local band = Q.BandFor(765)
 	check(band and band.reset and band.min == lots[1].min and band.max == lots[1].max, "the guard's band for it in the sell window")
+	-- Kept (/ac keep): its lot is not on the sell list, nor in the guide.
+	ns.NativeAuction.Keep(765, true)
+	sell = nil
+	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "sell" then sell = t end end
+	check(#Q.PostList() == 0 and sell == nil, "kept: its lot is not to post, the guide does not count it")
+	ns.NativeAuction.Keep(765, false)
+	check(#Q.PostList() == 1, "offered again: back on the list")
 	AzerothCapitalAppData, C_Item.GetItemCount, mock.position = saved, count, position
 end
 
