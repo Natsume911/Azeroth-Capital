@@ -10,7 +10,7 @@ Alchemy makes gold in WoW Forever in two ways: raid consumables (flasks, elixirs
 
 ## What alchemists sell
 
-- **Raid flasks.** The classic four (Flask of the Titans, of Distilled Wisdom, of Supreme Power and of Chromatic Resistance) and Forever's own Natural flasks, made from its new herbs. Expensive to make, sold by the hundred on the big houses.
+- **Raid flasks.** The classic four ([Flask of the Titans](/items/flask-of-the-titans/), of Distilled Wisdom, of Supreme Power and of Chromatic Resistance) and Forever's own Natural flasks, made from its new herbs. Expensive to make, sold by the hundred on the big houses.
 - **Elixirs and potions.** Cheaper, larger volumes, thinner margins: Elixir of the Mongoose, Greater Arcane Elixir, Major Mana and Major Healing Potions and many more.
 - **Transmutes.** Arcanite, Forever's Legionite, and the elemental transmutes. High margins, limited by a cooldown.
 
@@ -29,11 +29,11 @@ Raid flasks, elixirs and potions now need fewer reagents, and some use a Crystal
 Herb nodes now give twice the herbs on average (not the scarce herbs, nor the seeds), the nine high-level herbs have a small chance of a bonus Black Lotus, and creatures drop mana potions twice as often. On EU Normal Alliance, from the daily market value of 17 December to that of the morning of 19 December:
 
 - Dreamfoil went from about 74 silver to 37 silver, Gromsblood from 66 silver to 34 silver, Mountain Silversage from 12 silver to 4 silver;
-- Black Lotus from about 17g 60s to 9g 96s;
+- [Black Lotus](/items/black-lotus/) from about 17g 60s to 9g 96s;
 - Flask of the Titans from about 33g 79s to 19g 42s, Flask of Supreme Power from 35g 73s to 20g 2s, Flask of Distilled Wisdom from 36g 33s to 20g 36s;
 - Major Mana Potion from about 1g 73s to 93 silver.
 
-Arcanite Bar, which needs no herb, barely moved: about 23g 88s on the 17th, 23g 77s on the 19th.
+[Arcanite Bar](/items/arcanite-bar/), which needs no herb, barely moved: about 23g 88s on the 17th, 23g 77s on the 19th.
 
 ### What it changed for an alchemist
 

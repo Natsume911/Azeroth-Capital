@@ -40,7 +40,7 @@ Non ce n'è uno per tutti: dipende dal tuo livello, dall'oro che hai e dal tempo
 Erbalismo, Estrazione e Scuoiatura rendono dalla prima zona, e la Pesca funziona ovunque ci sia acqua. Due professioni di raccolta sullo stesso giro fanno rendere ogni viaggio due volte.
 
 - **Cosa serve**: la professione (per Estrazione e Scuoiatura anche il piccone o il coltello da scuoiare) e del tempo.
-- **Quanto rende**: quello che raccogli per il suo prezzo. Il 19 dicembre 2026 su EU Normal Alliance la Foglia Onirica (Dreamfoil), un'erba di alto livello, si vendeva a circa 37 argento l'una.
+- **Quanto rende**: quello che raccogli per il suo prezzo. Il 19 dicembre 2026 su EU Normal Alliance la [Foglia Onirica](/items/dreamfoil/) (Dreamfoil), un'erba di alto livello, si vendeva a circa 37 argento l'una.
 - **Rischio principale**: l'offerta può cambiare in una notte. Il 17 dicembre Blizzard ha raddoppiato le erbe di ogni nodo, e il valore di mercato giornaliero della Foglia Onirica in quella casa è passato da circa 74 argento del 17 a circa 37 argento la mattina del 19. Il doppio delle erbe a metà prezzo, per chi raccoglie, vale più o meno lo stesso oro a nodo; per chi aveva comprato erbe il giorno prima è stata una perdita.
 
 La guida su [dove farmare e raccogliere al tuo livello](/it/guides/farming-gold/) spiega come misurare quanto ti rende davvero un giro.
@@ -58,7 +58,7 @@ Creature normali vicine al tuo livello, che muoiono in fretta e lasciano bottino
 Una creazione rende quando il prodotto, tolto il taglio, vale più dei materiali ai prezzi di oggi, e quando la tua casa ne compra quanti ne fai.
 
 - **Cosa serve**: una professione di creazione all'abilità di una ricetta che si vende, e l'oro per i materiali di un giorno.
-- **Quanto rende**: alle 09:25 UTC del 19 dicembre 2026 su EU Normal Alliance i materiali di un Tonico dei Titani (Flask of the Titans) costavano circa 17g 18s e il tonico si vendeva a circa 19g 42s, cioè 18g 45s dopo il taglio: circa 1g 26s a creazione prima dei depositi, con circa 330 tonici venduti in quella casa nelle 24 ore precedenti.
+- **Quanto rende**: alle 09:25 UTC del 19 dicembre 2026 su EU Normal Alliance i materiali di un [Tonico dei Titani](/items/flask-of-the-titans/) (Flask of the Titans) costavano circa 17g 18s e il tonico si vendeva a circa 19g 42s, cioè 18g 45s dopo il taglio: circa 1g 26s a creazione prima dei depositi, con circa 330 tonici venduti in quella casa nelle 24 ore precedenti.
 - **Rischio principale**: margini sottili, che cambiano a ogni ora di prezzi, e mercati che si riempiono quando la stessa ricetta la fanno in tanti. Mettere all'asta un tonico per 24 ore costa 30 argento di deposito in una casa di fazione, persi se non vende.
 
 Come valutare una creazione prima di cominciare: [crafting che rende](/it/guides/profitable-crafting/).

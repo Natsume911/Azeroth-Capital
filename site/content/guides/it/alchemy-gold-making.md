@@ -10,7 +10,7 @@ L'Alchimia fa fare oro in WoW Forever in due modi: i consumabili da raid (tonici
 
 ## Cosa vende un alchimista
 
-- **Tonici da raid** (flask). I quattro classici (Tonico dei Titani, della Saggezza Distillata, della Potenza Suprema e della Resistenza Cromatica) e i tonici Natural propri di Forever, fatti con le sue erbe nuove. Costosi da fare, si vendono a centinaia nelle case più grandi.
+- **Tonici da raid** (flask). I quattro classici ([Tonico dei Titani](/items/flask-of-the-titans/), della Saggezza Distillata, della Potenza Suprema e della Resistenza Cromatica) e i tonici Natural propri di Forever, fatti con le sue erbe nuove. Costosi da fare, si vendono a centinaia nelle case più grandi.
 - **Elisir e pozioni.** Costano meno, volumi più alti, margini più sottili: Elisir della Mangusta, Elisir Arcano Superiore, Pozioni di Mana e di Cura Maggiori e molti altri.
 - **Trasmutazioni.** Arcanite, la Legionite di Forever e le trasmutazioni elementali. Margini alti, limitati da un tempo di ricarica.
 
@@ -29,11 +29,11 @@ Tonici, elisir e pozioni da raid ora richiedono meno reagenti, e alcuni usano un
 I nodi di erbe ora danno in media il doppio delle erbe (non le erbe rare né i semi), le nove erbe di alto livello hanno una piccola probabilità di un Fiore di Loto Nero in più, e le creature lasciano pozioni di mana il doppio delle volte. Su EU Normal Alliance, dal valore di mercato giornaliero del 17 dicembre a quello della mattina del 19:
 
 - la Foglia Onirica è passata da circa 74 a 37 argento, il Sangue di Groom da 66 a 34 argento, il Ramargento Montano da 12 a 4 argento;
-- il Fiore di Loto Nero da circa 17g 60s a 9g 96s;
+- il Fiore di [Loto Nero](/items/black-lotus/) da circa 17g 60s a 9g 96s;
 - il Tonico dei Titani da circa 33g 79s a 19g 42s, il Tonico della Potenza Suprema da 35g 73s a 20g 2s, il Tonico della Saggezza Distillata da 36g 33s a 20g 36s;
 - la Pozione di Mana Maggiore da circa 1g 73s a 93 argento.
 
-La Barra d'Arcanite, che non richiede erbe, si è mossa appena: circa 23g 88s il 17, 23g 77s il 19.
+La [Barra d'Arcanite](/items/arcanite-bar/), che non richiede erbe, si è mossa appena: circa 23g 88s il 17, 23g 77s il 19.
 
 ### Che cosa è cambiato per un alchimista
 

@@ -40,7 +40,7 @@ None for everyone: the right method depends on your level, the gold you have and
 Herbalism, Mining and Skinning pay from the first zone, and Fishing works wherever there is water. Two gathering professions on one route let every trip pay twice.
 
 - **What it takes**: the profession (for Mining and Skinning, a pick or a skinning knife too), and time.
-- **What it earns**: what you pick times its price. On 19 December 2026 on EU Normal Alliance, Dreamfoil, a high-level herb, sold for about 37 silver a unit.
+- **What it earns**: what you pick times its price. On 19 December 2026 on EU Normal Alliance, [Dreamfoil](/items/dreamfoil/), a high-level herb, sold for about 37 silver a unit.
 - **Main risk**: supply can change overnight. On 17 December Blizzard doubled the herbs each node gives, and Dreamfoil's daily market value at that house fell from about 74 silver on the 17th to about 37 silver on the morning of the 19th. Twice the herbs at half the price is roughly the same gold per node for a gatherer; for anyone who bought herbs the day before, it was a loss.
 
 The guide to [farming and gathering at your level](/guides/farming-gold/) shows how to measure what a route really pays you, and the price pages list every [herb](/prices/herbs/), [ore and bar](/prices/ore-and-bars/), [leather](/prices/leather/) and [cloth](/prices/cloth/) at the main houses.
@@ -58,7 +58,7 @@ Ordinary creatures near your level, killed quickly, with drops that sell at your
 A craft pays when what the product nets after the cut beats its materials at today's prices, and when your house buys the product in the quantity you make.
 
 - **What it takes**: a crafting profession at the skill of a recipe that sells, and the gold for a day's materials.
-- **What it earns**: at 09:25 UTC on 19 December 2026 on EU Normal Alliance, a Flask of the Titans' materials cost about 17g 18s and the flask sold for about 19g 42s, or 18g 45s after the cut: about 1g 26s a craft before deposits, with roughly 330 sold at that house in the previous 24 hours.
+- **What it earns**: at 09:25 UTC on 19 December 2026 on EU Normal Alliance, a [Flask of the Titans](/items/flask-of-the-titans/)' materials cost about 17g 18s and the flask sold for about 19g 42s, or 18g 45s after the cut: about 1g 26s a craft before deposits, with roughly 330 sold at that house in the previous 24 hours.
 - **Main risk**: thin margins move with every hour of prices, and a craft many players make fills the market. Listing a flask for 24 hours costs a 30 silver deposit at a faction house, lost if it does not sell.
 
 How to judge a craft before you start is in [profitable crafting](/guides/profitable-crafting/).
