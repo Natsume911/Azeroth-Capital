@@ -6,6 +6,7 @@
 //! that touches files, credentials or addresses is done here, with values
 //! this layer holds itself.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -76,7 +77,9 @@ pub struct AppState {
     pub version: u64,
     pub status: String,
     pub busy: bool,
-    pub error: Option<String>,
+    /// The failure the dialog shows, in plain words (only the player's own
+    /// actions open it: see `Desktop::fail`).
+    pub error: Option<PlainErrorInfo>,
     /// Bumped after every data change: pages reload.
     pub revision: u64,
     pub demo: bool,
@@ -92,6 +95,11 @@ pub struct AppState {
     pub game_restart_needed: bool,
     pub auto_sync: bool,
     pub last_game_sync: Option<i64>,
+    /// When fresh prices and the plan were written for the addon and the
+    /// game has not loaded them yet: Today says that /reload (or logging
+    /// in) loads them. None once the game saved after them (it has read
+    /// them, or reads them at the next login) or the notice was hidden.
+    pub addon_ready_at: Option<i64>,
     pub linking_battlenet: bool,
     pub show_onboarding: bool,
     pub last_refresh: Option<RefreshResult>,
@@ -139,6 +147,42 @@ pub struct Desktop {
     addon_checked: AtomicBool,
     stop: AtomicBool,
     next_refresh: Mutex<Option<Instant>>,
+}
+
+thread_local! {
+    /// Set while the app does its own work (the timers' thread, the
+    /// automatic sync with the game), not what a click asked for: what fails
+    /// there is said in the status line and never opens a dialog. The Mac
+    /// app's `EngineClient.background`.
+    static BY_ITSELF: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the work running is the app's own (see [`BY_ITSELF`]).
+fn by_itself() -> bool {
+    BY_ITSELF.with(Cell::get)
+}
+
+/// Runs `work` as the app's own work (see [`BY_ITSELF`]).
+fn as_own_work<R>(work: impl FnOnce() -> R) -> R {
+    let before = BY_ITSELF.with(|b| b.replace(true));
+    let r = work();
+    BY_ITSELF.with(|b| b.set(before));
+    r
+}
+
+/// What a call from the window was doing, for its failure in plain words
+/// (`plain_error`).
+fn doing_of(method: &str) -> &'static str {
+    match method {
+        "app.refresh" => "refresh",
+        "app.import_game" => "import",
+        "app.export_addon_data" => "export",
+        "app.install_addon" => "install",
+        "app.save_settings" | "app.switch_market" | "set_goal" | "set_profession_goal" => "settings",
+        "app.check_update" | "app.install_update" | "app.go_back" => "update",
+        "app.link_battlenet" | "app.sync_profiles" | "app.refresh_journal" => "battlenet",
+        _ => "",
+    }
 }
 
 fn now() -> i64 {
@@ -290,6 +334,7 @@ impl Desktop {
             game_restart_needed: prefs.game_restart_needed,
             auto_sync: prefs.auto_sync,
             last_game_sync: prefs.last_game_sync,
+            addon_ready_at: None,
             linking_battlenet: false,
             show_onboarding: false,
             last_refresh: None,
@@ -332,6 +377,7 @@ impl Desktop {
             .name("azeroth-capital".into())
             .spawn(move || {
                 lower_priority();
+                BY_ITSELF.with(|b| b.set(true));
                 if demo {
                     me.set_demo(true);
                     return;
@@ -443,11 +489,29 @@ impl Desktop {
         self.update(|s| s.status = text);
     }
 
-    fn fail(&self, e: impl std::fmt::Display) {
-        let text = e.to_string();
-        // Kept in the engine's error log, for the diagnostics file.
-        let _ = self.engine().log_error(text.clone());
-        self.update(|s| s.error = Some(text));
+    /// A failure, in plain words (`plain_error`, with what was being done)
+    /// and kept in the engine's error log with its technical text, for the
+    /// diagnostics file. What the player's own action started opens the
+    /// dialog; the app's own work (the timers, the automatic sync) says it
+    /// in the status line and never interrupts.
+    fn fail(&self, e: &ApiError, doing: &str) {
+        let _ = self.engine().log_error(e.message.clone());
+        let plain = capital_ffi::plain_error(e.kind.clone(), e.message.clone(), doing.to_string(), self.lang());
+        if by_itself() {
+            self.status(plain.message);
+        } else {
+            self.update(|s| s.error = Some(plain));
+        }
+    }
+
+    /// The error of a call, as the window shows it: in plain words, its
+    /// technical text in `detail` (the dialog's Details).
+    fn explain(&self, e: ApiError, doing: &str) -> ApiError {
+        if e.kind == "unknown_call" || e.detail.is_some() {
+            return e;
+        }
+        let plain = capital_ffi::plain_error(e.kind.clone(), e.message, doing.to_string(), self.lang());
+        ApiError { kind: e.kind, message: plain.message, detail: plain.detail }
     }
 
     fn save_prefs(&self) {
@@ -468,7 +532,7 @@ impl Desktop {
                     st.settings = Some(s);
                 });
             }
-            Err(e) => self.fail(e),
+            Err(e) => self.fail(&e.into(), ""),
         }
     }
 
@@ -534,8 +598,12 @@ impl Desktop {
                 self.push_alerts();
             }
             Err(e) => {
-                self.fail(&e);
-                self.status(self.t("Aggiornamento non riuscito.", "Refresh failed."));
+                // The player's refresh: the dialog says why. The app's own:
+                // the status line does, and the timer tries again.
+                if !by_itself() {
+                    self.status(self.t("Aggiornamento non riuscito.", "Refresh failed."));
+                }
+                self.fail(&e.into(), "refresh");
             }
         }
         self.update(|s| s.busy = false);
@@ -543,7 +611,11 @@ impl Desktop {
         let st = self.state();
         if export && st.auto_sync && self.addon_installed() && self.export_addon_data(None, true).is_ok() {
             let text = format!("{} {}", st.status, self.t("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game."));
-            self.status(text);
+            let at = now();
+            self.update(|s| {
+                s.status = text;
+                s.addon_ready_at = Some(at);
+            });
         }
     }
 
@@ -553,7 +625,7 @@ impl Desktop {
         let market = self.state().market;
         match engine.dashboard(market) {
             Ok(d) => self.notify_alerts(&d.alerts),
-            Err(e) => self.fail(e),
+            Err(e) => self.fail(&e.into(), ""),
         }
         let played = engine.last_played_market().ok().flatten();
         self.update(|s| {
@@ -586,7 +658,7 @@ impl Desktop {
         if let Ok(r) = self.engine().push_alerts(market, urls) {
             if !r.errors.is_empty() {
                 let text = format!("{}{}", self.t("Notifiche non inviate: ", "Notifications not sent: "), r.errors.join("; "));
-                self.fail(text);
+                self.fail(&ApiError::invalid(text), "");
             }
         }
     }
@@ -655,7 +727,7 @@ impl Desktop {
         }
         self.status(text);
         if !r.warnings.is_empty() {
-            self.fail(r.warnings.join("\n"));
+            self.fail(&ApiError::invalid(r.warnings.join("\n")), "import");
         }
         // A restart was needed for an addon with new files: the first
         // report from that addon with every file loaded clears it.
@@ -728,15 +800,24 @@ impl Desktop {
                 "Exported {prices} prices, {lines} shopping lines, {routes} routes. /reload in game.",
                 &[("prices", &r.priced_items), ("lines", &r.shopping_lines), ("routes", &r.routes)],
             );
-            self.status(text);
+            let at = now();
+            self.update(|s| {
+                s.status = text;
+                s.addon_ready_at = Some(at);
+            });
         }
         Ok(r)
     }
 
     /// Keeps app and game in step: the addon updated once per launch when
     /// older than the app's; each new save imported, and the addon's data
-    /// written back.
+    /// written back. The app's own work, wherever it is started from: what
+    /// fails is said in the status line.
     pub fn check_game(&self) {
+        as_own_work(|| self.sync_with_game());
+    }
+
+    fn sync_with_game(&self) {
         let st = self.state();
         let Some(folder) = st.wow_folder.clone() else { return };
         if st.demo || self.syncing.swap(true, Ordering::Acquire) {
@@ -757,16 +838,30 @@ impl Desktop {
                 self.update(|s| s.addon_status = if there { "current".into() } else { "missing".into() });
             }
         }
-        if st.auto_sync {
+        let ready = st.addon_ready_at;
+        if st.auto_sync || ready.is_some() {
             let saved = find_saved_variables(folder).iter().filter_map(|p| mtime(Path::new(p))).max();
+            // The game saved after the addon's data was written: it has
+            // loaded it (/reload), or loads it at the next login.
+            if let Some(t) = saved.filter(|t| ready.is_some_and(|r| *t > r)) {
+                self.update(|s| {
+                    if s.addon_ready_at.is_some_and(|r| t > r) {
+                        s.addon_ready_at = None;
+                    }
+                });
+            }
             let last = self.prefs.lock().unwrap().last_game_sync;
-            if let Some(saved) = saved.filter(|t| last.map_or(true, |l| *t > l) && now() - *t > 3) {
+            if let Some(saved) = saved.filter(|t| st.auto_sync && last.map_or(true, |l| *t > l) && now() - *t > 3) {
                 // The same file is never retried: a broken one says so once.
                 self.prefs.lock().unwrap().last_game_sync = Some(saved);
                 self.save_prefs();
                 self.update(|s| s.last_game_sync = Some(saved));
-                if self.import_game(true).is_ok() && self.addon_installed() {
-                    let _ = self.export_addon_data(None, true);
+                match self.import_game(true) {
+                    Ok(_) if self.addon_installed() => {
+                        let _ = self.export_addon_data(None, true);
+                    }
+                    Ok(_) => {}
+                    Err(e) => self.fail(&e, "import"),
                 }
             }
         }
@@ -843,7 +938,7 @@ impl Desktop {
                 };
                 self.status(text);
             }
-            Err(e) => self.fail(e),
+            Err(e) => self.fail(&e, ""),
         }
     }
 
@@ -1055,7 +1150,7 @@ impl Desktop {
         if let Err(e) = &result {
             self.update(|s| s.updating = false);
             self.status(self.t("Aggiornamento non riuscito.", "Update failed."));
-            self.fail(e);
+            self.fail(e, "update");
         }
         result
     }
@@ -1113,7 +1208,7 @@ impl Desktop {
         if let Err(e) = &result {
             self.update(|s| s.updating = false);
             self.status(self.t("Ritorno alla versione precedente non riuscito.", "Going back to the previous version failed."));
-            self.fail(e);
+            self.fail(e, "update");
         }
         result
     }
@@ -1175,7 +1270,12 @@ impl Desktop {
     // -------------------------------------------------------------- calls
 
     /// A call from the window: the app's own (`app.…`) or the engine's.
+    /// What fails comes back in plain words, its technical text apart.
     pub fn call(&self, method: &str, args: &Value) -> Result<Value, ApiError> {
+        self.answer(method, args).map_err(|e| self.explain(e, doing_of(method)))
+    }
+
+    fn answer(&self, method: &str, args: &Value) -> Result<Value, ApiError> {
         if let Some(name) = method.strip_prefix("app.") {
             return self.app_call(name, args);
         }
@@ -1191,7 +1291,7 @@ impl Desktop {
         if let Some(r) = crate::generated::free_call(method, args) {
             return r;
         }
-        Err(ApiError { kind: "unknown_call".into(), message: format!("unknown call `{method}`") })
+        Err(ApiError { kind: "unknown_call".into(), message: format!("unknown call `{method}`"), detail: None })
     }
 
     fn app_call(&self, name: &str, args: &Value) -> Result<Value, ApiError> {
@@ -1212,6 +1312,10 @@ impl Desktop {
             }
             "clear_error" => {
                 self.update(|s| s.error = None);
+                ok(())
+            }
+            "dismiss_addon_ready" => {
+                self.update(|s| s.addon_ready_at = None);
                 ok(())
             }
             "dismiss_restart" => {
@@ -1325,7 +1429,7 @@ impl Desktop {
                     None => ok(false),
                 }
             }
-            _ => Err(ApiError { kind: "unknown_call".into(), message: format!("unknown call `app.{name}`") }),
+            _ => Err(ApiError { kind: "unknown_call".into(), message: format!("unknown call `app.{name}`"), detail: None }),
         }
     }
 }

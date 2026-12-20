@@ -19,7 +19,7 @@ extension AppModel {
         do {
             try await client.run { try $0.setProfessionGoal(characterId: choice.characterId, profession: choice.profession, deadline: deadline) }
         } catch {
-            errorMessage = readableError(error)
+            report(error, doing: "settings")
             return false
         }
         revision += 1

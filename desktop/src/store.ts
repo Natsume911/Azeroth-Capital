@@ -3,10 +3,10 @@
 // shown), as the Mac app's AppModel keeps them.
 
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { call } from "./bridge";
+import { ApiError, call } from "./bridge";
 import { setLang, systemLanguage } from "./i18n";
 import { SECTION_OF, placeNamed, section, type Page, type SectionId } from "./nav";
-import type { AppSettings, MarketId, RefreshResult } from "./generated/engine";
+import type { AppSettings, MarketId, PlainErrorInfo, RefreshResult } from "./generated/engine";
 
 export type { Page } from "./nav";
 
@@ -15,7 +15,8 @@ export interface AppState {
   version: number;
   status: string;
   busy: boolean;
-  error: string | null;
+  /** The failure the dialog shows, in plain words (only the player's own actions open it). */
+  error: PlainErrorInfo | null;
   revision: number;
   demo: boolean;
   market: MarketId;
@@ -28,6 +29,8 @@ export interface AppState {
   game_restart_needed: boolean;
   auto_sync: boolean;
   last_game_sync: number | null;
+  /** When fresh prices and the plan were written for the addon and the game has not loaded them yet (null: none waiting, or the notice was hidden). */
+  addon_ready_at: number | null;
   linking_battlenet: boolean;
   show_onboarding: boolean;
   last_refresh: RefreshResult | null;
@@ -106,8 +109,8 @@ class Store {
     textSize: localStorage.getItem("textSize") === "large" ? "large" : "normal",
     settingsTab: localStorage.getItem("settingsTab") || "generale",
   };
-  /** A message shown in the error dialog (window-side failures). */
-  localError: string | null = null;
+  /** A failure shown in the error dialog (the window's own calls): plain words, the technical text behind them. */
+  localError: PlainErrorInfo | null = null;
   /** A short confirmation shown for a few seconds ("Copied."): store.notice(text). */
   toast: string | null = null;
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -274,9 +277,15 @@ class Store {
     this.go("crafting");
   }
 
-  fail(message: string) {
-    this.localError = message;
+  /** A failure for the dialog: `message` in plain words, `detail` the technical text behind its Details (null: none). */
+  fail(message: string, detail: string | null = null) {
+    this.localError = { message, detail };
     this.emit();
+  }
+
+  /** A caught failure for the dialog: a call's comes in plain words, its technical text apart. */
+  failWith(e: unknown) {
+    this.fail(e instanceof Error ? e.message : String(e), e instanceof ApiError ? e.detail : null);
   }
 
   notice(text: string) {
@@ -354,7 +363,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?
       .catch((e: Error) => {
         if (mine !== seq.current) return;
         setError(e.message);
-        if (!opts.quiet) store.fail(e.message);
+        if (!opts.quiet) store.failWith(e);
       })
       .finally(() => {
         if (mine === seq.current) setLoading(false);
@@ -370,7 +379,7 @@ export async function act(fn: () => Promise<unknown>): Promise<boolean> {
     await fn();
     return true;
   } catch (e) {
-    store.fail((e as Error).message);
+    store.failWith(e);
     return false;
   }
 }

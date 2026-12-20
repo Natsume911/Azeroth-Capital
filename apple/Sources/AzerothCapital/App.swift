@@ -129,11 +129,8 @@ struct RootView: View {
             .sheet(isPresented: $model.showSearch) { SearchPalette().environmentObject(model) }
         }
         .sheet(isPresented: $model.showOnboarding) { OnboardingView().environmentObject(model) }
-        .alert(L("Attenzione", "Attention"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("OK") { model.errorMessage = nil }
-        } message: {
-            Text(model.errorMessage ?? "")
-        }
+        // A failure of the player's own action, in plain words.
+        .sheet(item: $model.shownError) { failure in ErrorSheet(failure: failure).environmentObject(model) }
         // Two launches in a row of this version did not finish starting:
         // before anything opens, going back to the version before is
         // offered.
@@ -378,6 +375,61 @@ struct RestartBanner: View {
     }
 }
 
+/// A failure of the player's own action, in plain words: what happened and
+/// what to do; the technical text behind Details, with Copy for a bug
+/// report. The app's own work never opens it: it says its failures in the
+/// status line (`AppModel.report`). The Windows app's ErrorDialog.
+struct ErrorSheet: View {
+    @EnvironmentObject var model: AppModel
+    let failure: PlainErrorInfo
+    @State private var detailsOpen = false
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(L("Qualcosa non ha funzionato", "Something went wrong"))
+                .font(.acTitle3.weight(.semibold))
+            Text(failure.message)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            if let detail = failure.detail {
+                DisclosureGroup(L("Dettagli", "Details"), isExpanded: $detailsOpen) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(detail)
+                            .font(.acCaption.monospaced())
+                            .foregroundStyle(Color.muted)
+                            .lineLimit(12)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(Color.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(detail, forType: .string)
+                            copied = true
+                        } label: {
+                            Label(copied ? L("Copiato.", "Copied.") : L("Copia", "Copy"), systemImage: "doc.on.doc")
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(.top, 6)
+                }
+            }
+            HStack {
+                Spacer()
+                Button("OK") { model.shownError = nil }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 460)
+    }
+}
+
+/// The sheet shows one failure at a time; a new one takes its place.
+extension PlainErrorInfo: Identifiable { public var id: String { message + "|" + (detail ?? "") } }
+
 struct StatusBar: View {
     @EnvironmentObject var model: AppModel
 
@@ -388,6 +440,9 @@ struct StatusBar: View {
                 .font(.acCaption)
                 .foregroundStyle(Color.muted)
                 .lineLimit(1)
+                // A long line (a failure of the app's own work says itself
+                // here) is whole on hover.
+                .help(model.status)
             Spacer()
             AttributionLink(source: model.dashboard?.source)
         }

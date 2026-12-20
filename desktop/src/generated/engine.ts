@@ -1580,6 +1580,12 @@ export interface UpdateInfo {
   files: string[];
 }
 
+/** A failure as the player reads it (`plain_error`): what happened and what to do, in the app's language, and the technical text for a bug report (None when the message is all there is). */
+export interface PlainErrorInfo {
+  message: string;
+  detail: string | null;
+}
+
 /** What a launch found before the data was opened (`launch_check`). */
 export interface LaunchCheckInfo {
   /** The version this one was updated from, to go back to. */

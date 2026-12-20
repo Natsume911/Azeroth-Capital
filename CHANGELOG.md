@@ -5,6 +5,9 @@ The addon's section is also its release notes on CurseForge.
 
 ## Unreleased
 
+### Added
+- **App: Today says when the game has your new plan.** After the app writes fresh prices and today's plan for the addon, one line at the top of Today says so: *Today's plan and fresh prices are ready for the game: type /reload in game (or log in) to load them.* It goes away once the game has saved after them, or with *Got it*, and comes back with the next new data.
+
 ### Fixed
 - **No more empty boxes where the game's fonts have no sign.** The vendor flips' row on *Today* says *from the auction house to a merchant*, a trade between the houses *Blackwater, then Alliance*, the path's hover *Alchemy from 62 to 150*; the vendor flip list's filters say *max 12s*, *min 50s*, *within your gold* and its sort *v* (biggest first) or *^* (smallest first). A test now fails if any text of the addon uses a sign the game cannot draw.
 - **Today's one action from the app's plan shows its figures**, like any other: about how much it brings (the app's own figure), in about how long (the same minutes the list counts for that work) and its gold an hour, on *Today* and on the next-step bar. A step the app gives no figure for shows none. Its title is white, as an opportunity's.
@@ -16,6 +19,8 @@ The addon's section is also its release notes on CurseForge.
 - **The free app offered once, quietly.** Without the app, the footer no longer shows a link; one small *Daily plan: free app* button sits where *Sync* goes, and its click shows the link to copy. The link now leads to the site's download page (azerothcapital.com/download), not to GitHub.
 - **Professions tab**: professions at their end (300 of 300) come after the ones still on their way; the cards no longer repeat *to 300* (the bar shows it; a path that stops earlier still says where); the line under the stretch is the first step alone, short enough to read whole (*First buy “Formula: Wizard Oil” at the auction house (about 5g 76s)*), the rest on hover.
 - **Plainer words.** In Italian the vendor flips are *Affari col mercante* (they were *Arbitraggio NPC*); the addon's window is called by its name, *Azeroth Capital*, not *the terminal* (*Open Azeroth Capital*, *Window at 120%*, *then Sync (/ac sync)*); a farm spot never farmed says *farm here 10 minutes and I'll tell you what it pays*; a trainer's skill or price not seen yet is called an *estimate*. Every command keeps working as before (`/ac vendor`, `/ac npc`, `/ac arbitraggio`, `/ac terminal`).
+- **App: problems in plain words.** A failure now says what happened and what to do, in your language: no connection (*Couldn't reach the price service. Check your connection; the app tries again by itself.*), a service too slow to answer, a game folder that moved or that the app may no longer open, an addon save the game has not written yet or that cannot be read, a full disk, a folder the app may not use. The technical text waits behind *Details*, with a *Copy* button for a bug report, and the window is titled *Something went wrong*.
+- **App: its own work never interrupts you.** When the hourly price refresh, the one at start or the automatic sync with the game fails, the status line at the bottom says why and the app tries again by itself; only what you start yourself opens a window.
 
 ## 0.16.1
 

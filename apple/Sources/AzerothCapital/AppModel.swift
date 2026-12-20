@@ -11,9 +11,11 @@ final class EngineClient: @unchecked Sendable {
     let engine: AzerothEngine
     let databaseURL: URL
     /// Work the app starts by itself (its timers: the game every ten
-    /// seconds, prices on their interval) runs at utility priority, so an
-    /// import after a logout or a price refresh never competes with the
-    /// game; work a click starts stays user-initiated.
+    /// seconds, prices on their interval; the refresh at launch and the
+    /// first look at the game) runs at utility priority, so an import after
+    /// a logout or a price refresh never competes with the game; work a
+    /// click starts stays user-initiated. What fails in the app's own work
+    /// is said in the status line, never in a dialog (`AppModel.report`).
     @TaskLocal static var background: Bool = false
     private let queue = DispatchQueue(label: "com.natsume911.AzerothCapital.engine", qos: .utility, attributes: .concurrent)
 
@@ -68,7 +70,16 @@ final class AppModel: ObservableObject {
     @Published var dashboard: Dashboard?
     @Published var status: String = ""
     @Published var busy = false
-    @Published var errorMessage: String?
+    /// The failure the dialog shows (ErrorSheet): what happened and what to
+    /// do in plain words (`plainError`), the technical text behind its
+    /// Details. Only what a click started opens it (`report`).
+    @Published var shownError: PlainErrorInfo?
+    /// A message of the app's own for the dialog (a choice refused, a step
+    /// missing): plain words already, nothing behind them.
+    var errorMessage: String? {
+        get { shownError?.message }
+        set { shownError = newValue.map { PlainErrorInfo(message: $0, detail: nil) } }
+    }
     @Published var demoMode = false
     @Published var hasCredentials = CredentialStore.hasCredentials
     @Published var wowFolder: URL? = GameFolder.resolve()
@@ -102,6 +113,11 @@ final class AppModel: ObservableObject {
     }
     /// Modification time of the last SavedVariables file imported.
     @Published var lastGameSync: Date? = UserDefaults.standard.object(forKey: "lastGameSync") as? Date
+    /// When fresh prices and the plan were written for the addon and the
+    /// game has not loaded them yet: Today says that /reload (or logging
+    /// in) loads them. Nil once the game saved after them (it has read
+    /// them, or reads them at the next login) or the notice was hidden.
+    @Published var addonReadyAt: Date?
     /// The installed addon against the bundled one: missing, outdated, current.
     @Published var addonStatus = "unknown"
     /// The addon was updated with files added or removed: the game reads its
@@ -152,7 +168,7 @@ final class AppModel: ObservableObject {
         do {
             client = try EngineClient(databaseURL: Self.databaseURL(demo: false))
         } catch {
-            errorMessage = readableError(error)
+            report(error)
             return
         }
         if demoLaunch {
@@ -174,7 +190,9 @@ final class AppModel: ObservableObject {
             // The data open, the window on screen: this version started.
             await markStarted()
             if settings?.termsAcknowledged == true {
-                await refresh(force: false)
+                // The app's own work: what fails says itself in the status
+                // line, and the timer tries again.
+                await EngineClient.$background.withValue(true) { await self.refresh(force: false) }
             } else {
                 showOnboarding = true
             }
@@ -201,7 +219,7 @@ final class AppModel: ObservableObject {
             Lang.current = Lang.of(s)
             market = MarketId(region: s.region, ruleset: s.ruleset, house: s.house)
         } catch {
-            errorMessage = readableError(error)
+            report(error)
         }
     }
 
@@ -213,7 +231,7 @@ final class AppModel: ObservableObject {
             revision += 1
             scheduleTimer()
         } catch {
-            errorMessage = readableError(error)
+            report(error, doing: "settings")
         }
     }
 
@@ -264,7 +282,7 @@ final class AppModel: ObservableObject {
         do {
             try await client.run { try $0.saveSettings(settings: s) }
         } catch {
-            errorMessage = readableError(error)
+            report(error, doing: "settings")
             await loadSettings()
             return
         }
@@ -302,7 +320,7 @@ final class AppModel: ObservableObject {
         do {
             try await client.run { try $0.setGoal(goal: goal, deadline: deadline) }
         } catch {
-            errorMessage = readableError(error)
+            report(error, doing: "settings")
             return false
         }
         // The engine keeps both or neither.
@@ -398,16 +416,22 @@ final class AppModel: ObservableObject {
                 _ = try? await client.run { try $0.refreshJournal(region: market.region, credentials: credentials, force: false) }
             }
             await pushAlerts()
-            errorMessage = nil
+            shownError = nil
         } catch {
-            errorMessage = readableError(error)
-            status = L("Aggiornamento non riuscito.", "Refresh failed.")
+            // The player's refresh: the dialog says why. The app's own: the
+            // status line does, and the timer tries again.
+            if !EngineClient.background { status = L("Aggiornamento non riuscito.", "Refresh failed.") }
+            report(error, doing: "refresh")
         }
         await reload()
-        // Fresh prices reach the addon at its next /reload.
+        // Fresh prices reach the addon at its next /reload: Today says so
+        // until the game has read them.
         if exportAfterRefresh, autoSync, addonInstalled {
             let before = status
-            if await exportAddonData(quiet: true) { status = before + " " + L("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game.") }
+            if await exportAddonData(quiet: true) {
+                status = before + " " + L("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game.")
+                addonReadyAt = Date()
+            }
         }
     }
 
@@ -419,7 +443,7 @@ final class AppModel: ObservableObject {
             dashboard = d
             notify(d.alerts)
         } catch {
-            errorMessage = readableError(error)
+            report(error)
         }
         playedMarket = (try? await client.run { try $0.lastPlayedMarket() }) ?? nil
         revision += 1
@@ -520,7 +544,7 @@ final class AppModel: ObservableObject {
         busy = true
         defer { busy = false }
         status = L("Scarico dungeon e incursioni da Battle.net…", "Downloading dungeons and raids from Battle.net…")
-        let n = await call { try $0.refreshJournal(region: region, credentials: credentials, force: true) }
+        let n = await call(doing: "battlenet") { try $0.refreshJournal(region: region, credentials: credentials, force: true) }
         if let n, let count = n {
             status = Lf("{count} dungeon e incursioni ufficiali scaricati.", "{count} official dungeons and raids downloaded.", ["count": "\(count)"])
         }
@@ -528,16 +552,43 @@ final class AppModel: ObservableObject {
         return true
     }
 
-    func call<T>(_ work: @escaping (AzerothEngine) throws -> T) async -> T? {
+    /// An engine call whose failure is said (`report`, with what was being
+    /// done); nil when it failed.
+    func call<T>(doing: String = "", _ work: @escaping (AzerothEngine) throws -> T) async -> T? {
         guard let client else { return nil }
         do {
             return try await client.run(work)
         } catch {
-            let text = readableError(error)
-            errorMessage = text
-            // Kept in the engine's error log, for the diagnostics file.
-            _ = try? await client.run { try $0.logError(message: text) }
+            report(error, doing: doing)
             return nil
+        }
+    }
+
+    // ------------------------------------------------------------- failures
+
+    /// A failure in plain words (`plainError`, with what was being done:
+    /// `refresh`, `import`, `export`, `install`, `settings`, `update`,
+    /// `battlenet`, or empty), kept in the engine's error log with its
+    /// technical text, for the diagnostics file. What a click started opens
+    /// the dialog (ErrorSheet, with the technical text behind Details); the
+    /// app's own work (`EngineClient.background`: the timers, the refresh at
+    /// launch, the automatic sync) says it in the status line and never
+    /// interrupts. The Windows app's `fail`.
+    func report(_ error: Error, doing: String = "") {
+        let raw = readableError(error)
+        show(plainError(kind: errorKind(error), message: raw, doing: doing, language: Lang.current), log: raw)
+    }
+
+    /// Says a failure already in plain words: in the dialog, or in the
+    /// status line for the app's own work.
+    private func show(_ failure: PlainErrorInfo, log: String) {
+        if let client {
+            Task { _ = try? await client.run { try $0.logError(message: log) } }
+        }
+        if EngineClient.background {
+            status = failure.message
+        } else {
+            shownError = failure
         }
     }
 
@@ -602,7 +653,7 @@ final class AppModel: ObservableObject {
         if quiet {
             found = await quietCall { try $0.checkUpdate(currentVersion: version) }
         } else {
-            found = await call { try $0.checkUpdate(currentVersion: version) }
+            found = await call(doing: "update") { try $0.checkUpdate(currentVersion: version) }
         }
         // Offered only when the release has this Mac's disk image (Apple
         // silicon or Intel).
@@ -633,7 +684,7 @@ final class AppModel: ObservableObject {
         }
         status = Lf("Scarico la versione {latest} e ne verifico l'impronta…", "Downloading version {latest} and checking its fingerprint…", ["latest": "\(u.latest)"])
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AzerothCapitalUpdate", isDirectory: true).path
-        guard let path = await call({ try $0.downloadUpdate(fileName: dmg, destDir: dir) }) else {
+        guard let path = await call(doing: "update", { try $0.downloadUpdate(fileName: dmg, destDir: dir) }) else {
             status = L("Aggiornamento non riuscito.", "Update failed.")
             return
         }
@@ -694,7 +745,7 @@ final class AppModel: ObservableObject {
             _ = try CapitalCore.putBackReadableCopy(databasePath: Self.databaseURL(demo: false).path, name: copy.name)
             start()
         } catch {
-            errorMessage = readableError(error)
+            report(error)
         }
     }
 
@@ -730,7 +781,7 @@ final class AppModel: ObservableObject {
         status = Lf("Preparo la versione {previous}…", "Preparing version {previous}…", ["previous": plan.previous])
         let version = AppInfo.version
         let file = AppInfo.diskImageName(version: plan.previous)
-        guard let path = await call({ try $0.prepareRollback(version: version, fileName: file) }) else {
+        guard let path = await call(doing: "update", { try $0.prepareRollback(version: version, fileName: file) }) else {
             updating = false
             status = L("Ritorno alla versione precedente non riuscito.", "Going back to the previous version failed.")
             return
@@ -903,7 +954,7 @@ final class AppModel: ObservableObject {
         let granted = folder.startAccessingSecurityScopedResource()
         defer { if granted { folder.stopAccessingSecurityScopedResource() } }
         let path = folder.path
-        guard let r = await call({ try $0.importFromGameFolder(foreverRoot: path) }) else { return false }
+        guard let r = await call(doing: "import", { try $0.importFromGameFolder(foreverRoot: path) }) else { return false }
         status = quiet
             ? Lf("Sincronizzato col gioco: {characters_updated} personaggi, {ledger_new} movimenti.", "Synced with the game: {characters_updated} characters, {ledger_new} ledger entries.", ["characters_updated": "\(r.charactersUpdated)", "ledger_new": "\(r.ledgerNew)"])
             : Lf("Importati {characters_updated} personaggi, {ledger_new} movimenti, {recipes} ricette.", "Imported {characters_updated} characters, {ledger_new} ledger entries, {recipes} recipes.", ["characters_updated": "\(r.charactersUpdated)", "ledger_new": "\(r.ledgerNew)", "recipes": "\(r.recipes)"])
@@ -915,7 +966,10 @@ final class AppModel: ObservableObject {
         if r.services > 0 { farm.append(Lf("{services} servizi di incantamento", "{services} enchanting services", ["services": "\(r.services)"])) }
         if r.raidNights > 0 { farm.append(Lf("{raid_nights} serate di raid", "{raid_nights} raid nights", ["raid_nights": "\(r.raidNights)"])) }
         if !farm.isEmpty { status = String(status.dropLast()) + ", " + farm.joined(separator: ", ") + "." }
-        if !r.warnings.isEmpty { errorMessage = r.warnings.joined(separator: "\n") }
+        if !r.warnings.isEmpty {
+            let text = r.warnings.joined(separator: "\n")
+            show(PlainErrorInfo(message: text, detail: nil), log: text)
+        }
         if gameRestartNeeded, let d = await call({ try $0.addonDiagnostics() }) ?? nil,
            d.addonBuild == AppInfo.addonBuild, !d.checks.contains(where: { !$0.ok && ($0.detail ?? "").contains(".lua") }) {
             gameRestartNeeded = false
@@ -943,7 +997,7 @@ final class AppModel: ObservableObject {
                 : L("Addon aggiornato alla versione dell'app. Fai /reload in gioco.", "Addon updated to the app's version. /reload in game.")
             if !quiet { await exportAddonData(quiet: true) }
         } catch {
-            errorMessage = readableError(error)
+            report(error, doing: "install")
         }
     }
 
@@ -963,9 +1017,10 @@ final class AppModel: ObservableObject {
         }
         let path = folder.path
         let zones = await call { try $0.zones() } ?? []
-        guard let r = await call({ try $0.exportAddonData(foreverRoot: path, market: market, characterId: characterId, zones: zones) }) else { return false }
+        guard let r = await call(doing: "export", { try $0.exportAddonData(foreverRoot: path, market: market, characterId: characterId, zones: zones) }) else { return false }
         if !quiet {
             status = Lf("Esportati {priced_items} prezzi, {shopping_lines} righe di spesa, {routes} percorsi. Fai /reload in gioco.", "Exported {priced_items} prices, {shopping_lines} shopping lines, {routes} routes. /reload in game.", ["priced_items": "\(r.pricedItems)", "shopping_lines": "\(r.shoppingLines)", "routes": "\(r.routes)"])
+            addonReadyAt = Date()
         }
         return true
     }
@@ -986,7 +1041,9 @@ final class AppModel: ObservableObject {
                 }
             }
         }
-        Task { await checkGame() }
+        // The first look is the app's own work too: what fails says itself
+        // in the status line.
+        Task { await EngineClient.$background.withValue(true) { await self.checkGame() } }
     }
 
     /// Newest modification time of the addon's SavedVariables files.
@@ -1013,6 +1070,11 @@ final class AppModel: ObservableObject {
                 await installAddon(quiet: true)
                 await exportAddonData(quiet: true)
             }
+        }
+        // The game saved after the addon's data was written: it has loaded
+        // it (/reload), or loads it at the next login.
+        if let ready = addonReadyAt, let saved = savedVariablesDate(folder), saved > ready {
+            addonReadyAt = nil
         }
         guard autoSync, let saved = savedVariablesDate(folder), saved > (lastGameSync ?? .distantPast),
               Date().timeIntervalSince(saved) > 3 else { return }
@@ -1067,7 +1129,7 @@ final class AppModel: ObservableObject {
             await loadRollback()
             status = on ? L("Demo: mercato fittizio, oggetti inventati.", "Demo: fictional market, invented items.") : L("Dati reali.", "Real data.")
         } catch {
-            errorMessage = readableError(error)
+            report(error)
         }
     }
 
@@ -1104,7 +1166,8 @@ final class AppModel: ObservableObject {
         guard !urls.isEmpty else { return }
         let market = self.market
         if let r = try? await client.run({ try $0.pushAlerts(market: market, channelUrls: urls) }), !r.errors.isEmpty {
-            errorMessage = L("Notifiche non inviate: ", "Notifications not sent: ") + r.errors.joined(separator: "; ")
+            let text = L("Notifiche non inviate: ", "Notifications not sent: ") + r.errors.joined(separator: "; ")
+            show(PlainErrorInfo(message: text, detail: nil), log: text)
         }
     }
 
@@ -1128,9 +1191,9 @@ final class AppModel: ObservableObject {
         do {
             try await client.run { try $0.testNotificationChannel(url: u) }
             status = L("Messaggio di prova inviato.", "Test message sent.")
-            errorMessage = nil
+            shownError = nil
         } catch {
-            errorMessage = readableError(error)
+            report(error)
         }
     }
 
@@ -1158,9 +1221,9 @@ final class AppModel: ObservableObject {
             let r = try await client.run { try $0.completeBattlenetLink(timeoutSecs: 300) }
             NSApp.activate(ignoringOtherApps: true)
             status = Lf("Account collegato: {account_characters} personaggi ({added} nuovi), {known_recipes} ricette note.", "Account linked: {account_characters} characters ({added} new), {known_recipes} known recipes.", ["account_characters": "\(r.accountCharacters)", "added": "\(r.added)", "known_recipes": "\(r.knownRecipes)"])
-            errorMessage = nil
+            shownError = nil
         } catch {
-            errorMessage = readableError(error)
+            report(error, doing: "battlenet")
             status = L("Collegamento non completato.", "Link not completed.")
         }
         await reload()
@@ -1202,9 +1265,9 @@ final class AppModel: ObservableObject {
                     status += " " + Lf("{hidden} senza profilo pubblico (sotto il livello 10 o nascosti).", "{hidden} without a public profile (below level 10 or hidden).", ["hidden": "\(r.hidden)"])
                 }
             }
-            errorMessage = nil
+            shownError = nil
         } catch {
-            errorMessage = readableError(error)
+            report(error, doing: "battlenet")
         }
         await reload()
     }
@@ -1273,4 +1336,16 @@ func readableError(_ error: Error) -> String {
         return inner.replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\n", with: "\n")
     }
     return text
+}
+
+/// The kind of an engine error (`invalid`, `authentication`, `network`,
+/// `storage`) from how it describes itself
+/// (`CapitalCore.CapitalError.Network(message: "…")`); empty for any other
+/// error. `plainError` reads it.
+func errorKind(_ error: Error) -> String {
+    let text = error.localizedDescription
+    guard let start = text.range(of: "CapitalError."),
+          let end = text.range(of: "(message:", range: start.upperBound..<text.endIndex)
+    else { return "" }
+    return String(text[start.upperBound..<end.lowerBound]).lowercased()
 }

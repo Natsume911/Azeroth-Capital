@@ -2,11 +2,14 @@
 // In the app (Tauri) it goes through the `api` command; in a browser
 // (development, tests) to the local server's POST /api.
 
+/** A call's failure: its kind, what happened in plain words, and the technical text behind it (the dialog's Details), when there is one. */
 export class ApiError extends Error {
   kind: string;
-  constructor(kind: string, message: string) {
+  detail: string | null;
+  constructor(kind: string, message: string, detail: string | null = null) {
     super(message);
     this.kind = kind;
+    this.detail = detail;
   }
 }
 
@@ -20,8 +23,8 @@ declare global {
 function toError(e: unknown): ApiError {
   if (e instanceof ApiError) return e;
   if (e && typeof e === "object" && "message" in e) {
-    const o = e as { kind?: string; message?: string };
-    return new ApiError(o.kind ?? "invalid", String(o.message ?? ""));
+    const o = e as { kind?: string; message?: string; detail?: string | null };
+    return new ApiError(o.kind ?? "invalid", String(o.message ?? ""), o.detail ?? null);
   }
   return new ApiError("invalid", String(e));
 }
@@ -37,7 +40,7 @@ export async function call<T>(method: string, args: Record<string, unknown> = {}
     }
   }
   const r = await fetch("/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method, args }) });
-  const j = (await r.json()) as { ok?: T; error?: { kind: string; message: string } };
-  if (j.error) throw new ApiError(j.error.kind, j.error.message);
+  const j = (await r.json()) as { ok?: T; error?: { kind: string; message: string; detail?: string | null } };
+  if (j.error) throw new ApiError(j.error.kind, j.error.message, j.error.detail ?? null);
   return j.ok as T;
 }

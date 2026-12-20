@@ -1728,7 +1728,7 @@ function UpdateRow() {
     setChecking(true);
     void call<UpdateInfo>("app.check_update")
       .then(setInfo)
-      .catch((e: Error) => store.fail(e.message))
+      .catch((e: unknown) => store.failWith(e))
       .finally(() => setChecking(false));
   };
   const installable = app?.platform === "windows";

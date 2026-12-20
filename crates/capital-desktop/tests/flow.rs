@@ -273,3 +273,63 @@ fn an_update_that_does_not_start_offers_the_way_back() {
     d.call("app.started", &json!({})).unwrap();
     assert!(d.state().rollback.is_none(), "the demo's data is not the one going back sets back");
 }
+
+/// A failure in plain words: the player's own import opens the dialog
+/// (through the call's error, its technical text apart); the automatic
+/// sync never does, it says it in the status line. The addon's data
+/// written: Today's notice waits for the game's next save, or for "Got it".
+#[test]
+fn failures_in_plain_words_and_the_addon_notice() {
+    let tmp = tempfile::tempdir().unwrap();
+    let forever = game(tmp.path());
+    let host = Arc::new(TestHost {
+        data: tmp.path().join("data"),
+        addon: root().join("addon/AzerothCapital"),
+        credentials: Mutex::new(None),
+        notified: Mutex::new(Vec::new()),
+        channels: Vec::new(),
+        save_to: None,
+    });
+    let d = Desktop::open(host).unwrap();
+    let mut s = d.state().settings.unwrap();
+    s.language = "en".into();
+    d.call("app.save_settings", &json!({ "settings": s })).unwrap();
+    // The app's own words come as they are, with nothing behind them.
+    let e = d.call("app.import_game", &json!({})).unwrap_err();
+    assert_eq!((e.message.as_str(), e.detail.as_deref()), ("Choose the game folder first.", None));
+
+    d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
+    if d.state().addon_status != "current" {
+        d.call("app.install_addon", &json!({})).unwrap();
+    }
+    d.call("app.import_game", &json!({})).unwrap();
+
+    // The plan written for the addon: the notice shows until hidden.
+    assert!(d.state().addon_ready_at.is_none());
+    d.call("app.export_addon_data", &json!({ "character_id": null })).unwrap();
+    assert!(d.state().addon_ready_at.is_some());
+    d.call("app.dismiss_addon_ready", &json!({})).unwrap();
+    assert!(d.state().addon_ready_at.is_none());
+    // Written again: it shows again, and the game's next save takes it away.
+    d.call("app.export_addon_data", &json!({ "character_id": null })).unwrap();
+    d.check_game();
+    assert!(d.state().addon_ready_at.is_some(), "no save since: the game has not read it");
+    let sv = forever.join("WTF/Account/ACC/SavedVariables/AzerothCapital.lua");
+    std::thread::sleep(Duration::from_millis(1_100));
+    std::fs::write(&sv, "AzerothCapitalDB = {").unwrap();
+    d.check_game();
+    assert!(d.state().addon_ready_at.is_none(), "a save after it: the game has read it");
+
+    // That save cannot be read. The automatic sync says so in the status
+    // line, never in the dialog (a save of the last 3 seconds waits; file
+    // times count in whole seconds)...
+    std::thread::sleep(Duration::from_millis(4_200));
+    d.check_game();
+    let st = d.state();
+    assert!(st.error.is_none(), "{:?}", st.error);
+    assert!(st.status.starts_with("Couldn't read the addon's saved data."), "{}", st.status);
+    // ...the player's own import answers with it, the technical text behind.
+    let e = d.call("app.import_game", &json!({})).unwrap_err();
+    assert!(e.message.starts_with("Couldn't read the addon's saved data."), "{}", e.message);
+    assert!(e.detail.as_deref().is_some_and(|t| t.contains("parse error")), "{:?}", e.detail);
+}

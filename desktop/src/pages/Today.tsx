@@ -13,8 +13,9 @@
 import "./Dashboard.css";
 import "./Today.css";
 import type { ComponentChildren } from "preact";
-import { ArrowLeftRight, Hammer, Hourglass, Repeat2, Sparkles, Store as StoreIcon, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
+import { ArrowLeftRight, Hammer, Hourglass, Repeat2, Send, Sparkles, Store as StoreIcon, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
+import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type DetailMode } from "../store";
@@ -76,6 +77,8 @@ export function TodayPage() {
   return (
     <div class="page">
       <TodayHeader plan={plan} demo={!!app?.demo} simple={simple} />
+
+      <AddonReadyNotice />
 
       {app && done(dashboard) && !ready && (
         <Panel title={L("Per iniziare", "To start")} trailing={<GoldLink onClick={() => store.openSettings("gioco")}>{L("Impostazioni", "Settings")}</GoldLink>}>
@@ -221,6 +224,30 @@ function TodayHeader(p: { plan: TodayPlanInfo | null; demo: boolean; simple: boo
           onChange={(m) => store.setDetailMode(m)}
         />
       </div>
+    </div>
+  );
+}
+
+/**
+ * Fresh prices and today's plan written for the addon: one calm line on
+ * what loads them in game, until the game has read them (its next save) or
+ * the player hides it. As the Mac app's TodayView.addonReadyNotice.
+ */
+function AddonReadyNotice() {
+  const { app } = useStore();
+  if (!app || app.demo || app.addon_ready_at === null) return null;
+  return (
+    <div class="td-ready" role="status">
+      <Send size={16} aria-hidden="true" />
+      <span class="grow">
+        {L(
+          "Il piano di oggi e i prezzi nuovi sono pronti per il gioco: scrivi /reload in gioco (o entra con un personaggio) per caricarli.",
+          "Today's plan and fresh prices are ready for the game: type /reload in game (or log in) to load them.",
+        )}
+      </span>
+      <button type="button" class="btn small" onClick={() => void act(() => call("app.dismiss_addon_ready"))}>
+        {L("Capito", "Got it")}
+      </button>
     </div>
   );
 }

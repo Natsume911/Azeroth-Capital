@@ -5,17 +5,23 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 
-/// An error as the window shows it: what kind, and the engine's own words.
+/// An error as the window shows it: what kind, and its words. A call's
+/// error reaches the window in plain words (`Desktop::call`), its technical
+/// text in `detail`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ApiError {
     /// `invalid`, `authentication`, `network`, `storage` or `unknown_call`.
     pub kind: String,
     pub message: String,
+    /// The technical text behind a plain message (the dialog's Details),
+    /// when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl ApiError {
     pub fn invalid(message: impl Into<String>) -> Self {
-        ApiError { kind: "invalid".into(), message: message.into() }
+        ApiError { kind: "invalid".into(), message: message.into(), detail: None }
     }
 }
 
@@ -27,7 +33,7 @@ impl From<CapitalError> for ApiError {
             CapitalError::Network { .. } => "network",
             CapitalError::Storage { .. } => "storage",
         };
-        ApiError { kind: kind.into(), message: e.to_string() }
+        ApiError { kind: kind.into(), message: e.to_string(), detail: None }
     }
 }
 

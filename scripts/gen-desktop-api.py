@@ -70,6 +70,9 @@ HIDDEN = {
     "addon_state",
     # The process's own: the Mac app tells the engine its system's language.
     "set_system_language",
+    # The app layer says its failures in plain words itself, and every
+    # error of a call comes to the window already said that way.
+    "plain_error",
 }
 
 PRIMITIVE_TS = {

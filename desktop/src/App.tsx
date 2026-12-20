@@ -3,14 +3,14 @@
 // RootView (App.swift). Where each page sits is in nav.ts.
 
 import { useEffect, useState } from "preact/hooks";
-import { ChevronLeft, Download, RotateCw, Search, TriangleExclamationPoint } from "lucide-preact";
+import { ChevronLeft, Copy, Download, RotateCw, Search, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "./bridge";
 import { L, Lf } from "./i18n";
 import * as Fmt from "./format";
 import { act, store, useLoad, useStore, type Page } from "./store";
 import { SECTIONS, SETTINGS_ICON, placeTitle, sectionOf, tabTitle, type Section } from "./nav";
-import { engine, type Dashboard } from "./generated/engine";
-import { Coins, Dialog, Segmented, Spinner, Tabs } from "./components/ui";
+import { engine, type Dashboard, type PlainErrorInfo } from "./generated/engine";
+import { Coins, Dialog, Disclosure, Segmented, Spinner, Tabs } from "./components/ui";
 import { SearchPalette, searchShortcut } from "./components/SearchPalette";
 import { TodayPage } from "./pages/Today";
 import { DashboardPage } from "./pages/Dashboard";
@@ -294,22 +294,54 @@ function StatusBar(p: { dashboard?: Dashboard }) {
   return (
     <footer class="statusbar">
       {app?.busy && <Spinner />}
-      <span class="text">{app?.status || L("Pronto.", "Ready.")}</span>
+      {/* A long line (a failure of the app's own work says itself here) is whole on hover. */}
+      <span class="text" title={app?.status || undefined}>
+        {app?.status || L("Pronto.", "Ready.")}
+      </span>
       <Attribution source={p.dashboard?.source} />
     </footer>
   );
 }
 
+/**
+ * A failure of the player's own action, in plain words: what happened and
+ * what to do; the technical text behind Details, with Copy for a bug
+ * report. The app's own work (the timers, the automatic sync) never opens
+ * it: it says its failures in the status line. As the Mac app's ErrorSheet.
+ */
 function ErrorDialog() {
   const { app } = useStore();
-  const message = store.localError ?? app?.error;
-  if (!message) return null;
+  const shown = store.localError ?? app?.error;
+  if (!shown) return null;
+  // Each failure opens with its Details closed.
+  return <ErrorBody key={`${shown.message}|${shown.detail ?? ""}`} e={shown} />;
+}
+
+function ErrorBody(p: { e: PlainErrorInfo }) {
+  const [open, setOpen] = useState(false);
+  const detail = p.e.detail;
   return (
     <Dialog onClose={() => store.clearError()}>
-      <h2>{L("Attenzione", "Attention")}</h2>
+      <h2>{L("Qualcosa non ha funzionato", "Something went wrong")}</h2>
       <div class="selectable" style={{ whiteSpace: "pre-wrap" }}>
-        {message}
+        {p.e.message}
       </div>
+      {detail && (
+        <div class="error-detail">
+          <Disclosure inline title={L("Dettagli", "Details")} open={open} onToggle={setOpen} />
+          {open && (
+            <>
+              <pre class="selectable error-detail-text">{detail}</pre>
+              <div>
+                <button class="btn small" onClick={() => void navigator.clipboard.writeText(detail).then(() => store.notice(L("Copiato.", "Copied.")))}>
+                  <Copy size={14} />
+                  {L("Copia", "Copy")}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
       <div class="row" style={{ justifyContent: "flex-end" }}>
         <button class="btn primary" onClick={() => store.clearError()}>
           OK

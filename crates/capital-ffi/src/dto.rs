@@ -3084,6 +3084,15 @@ impl From<engine::updates::UpdateCheck> for UpdateInfo {
     }
 }
 
+/// A failure as the player reads it (`plain_error`): what happened and
+/// what to do, in the app's language, and the technical text for a bug
+/// report (None when the message is all there is).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct PlainErrorInfo {
+    pub message: String,
+    pub detail: Option<String>,
+}
+
 /// What a launch found before the data was opened (`launch_check`).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct LaunchCheckInfo {

@@ -41,6 +41,7 @@ struct TodayView: View {
             // or every figure), then the rest of the day.
             VStack(alignment: .leading, spacing: Theme.gap) {
                 header
+                if model.addonReadyAt != nil, !model.demoMode { addonReadyNotice }
                 if !ready { setup }
                 nextMovePanel
                 if model.simpleMode {
@@ -144,6 +145,27 @@ struct TodayView: View {
             .fixedSize()
             .help(L("Quanto mostrare: le schede semplici o ogni cifra", "How much to show: the simple cards or every figure"))
         }
+    }
+
+    /// Fresh prices and today's plan written for the addon: one calm line
+    /// on what loads them in game, until the game has read them (its next
+    /// save) or the player hides it. The Windows app's AddonReadyNotice.
+    private var addonReadyNotice: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "paperplane.fill").foregroundStyle(Color.gold)
+            Text(L("Il piano di oggi e i prezzi nuovi sono pronti per il gioco: scrivi /reload in gioco (o entra con un personaggio) per caricarli.",
+                   "Today's plan and fresh prices are ready for the game: type /reload in game (or log in) to load them."))
+                .font(.acCallout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button(L("Capito", "Got it")) { model.addonReadyAt = nil }
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1))
     }
 
     /// The data's word as the page says it, and its colour.

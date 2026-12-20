@@ -22,6 +22,7 @@ use capital_engine::{Engine, EngineError, MarketSort, RefreshOutcome, SourcePref
 use capital_sources::blizzard::Credentials;
 
 mod dto;
+mod plain;
 pub use dto::*;
 // The engine's language, for the Windows app's own messages (Rust only).
 pub use capital_engine::i18n;
@@ -162,6 +163,20 @@ pub fn newer_data(database_path: String) -> Result<Option<NewerDataInfo>> {
 #[uniffi::export]
 pub fn put_back_readable_copy(database_path: String, name: String) -> Result<BackupEntryInfo> {
     Ok(capital_engine::rollback::put_back_readable_copy(Path::new(&database_path), &name, now())?.into())
+}
+
+/// A failure in plain words in `language` (`it`, `en`, a catalogue's code;
+/// `auto` the system's): what happened and what to do, with the technical
+/// text kept apart for the dialog's Details and bug reports (none when the
+/// message is the app's own words already). `kind` is the error's
+/// (`invalid`, `authentication`, `network`, `storage`; empty when it is
+/// not the engine's), `message` its text, `doing` what was being done:
+/// `refresh`, `import`, `export`, `install`, `settings`, `update`,
+/// `battlenet`, or empty. Both apps say their failures through it.
+#[uniffi::export]
+pub fn plain_error(kind: String, message: String, doing: String, language: String) -> PlainErrorInfo {
+    let language = if language == "auto" { capital_engine::i18n::system_language().to_string() } else { language };
+    plain::plain(&kind, &message, &doing, &language)
 }
 
 /// The `_forever_` folder at its usual location, if present.
