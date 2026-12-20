@@ -292,6 +292,9 @@ end
 
 -- Everything there is to buy for the plan now. `opts.skip`: { [spell] =
 -- reason } for batches not to serve (a craft at a loss right now).
+-- `opts.scan`: the scan that says what is on sale (Auctionator's lists:
+-- this house's last, however old); by default this house's last while
+-- a day old at most.
 --   lines    the plan's purchases, a line per item, grouped by craft in
 --            the plan's order: { kind = "shop", set = true, i, name, need,
 --            max (the ceiling; a merchant's price for `vendor`), vendor,
@@ -349,7 +352,7 @@ function S.Compute(opts)
 	end
 
 	-- The crafts that fit, one at a time, batch after batch.
-	local st = newPool(out.left, held, houseScan())
+	local st = newPool(out.left, held, opts.scan or houseScan())
 	for _, b in ipairs(out.batches) do
 		for _, g in ipairs(b.reagents) do g.held, g.buy, g.cost = 0, 0, 0 end
 		if foreign then

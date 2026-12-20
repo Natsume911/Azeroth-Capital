@@ -524,6 +524,60 @@ do
 	mock.replicate = {}
 end
 
+-- ------------------------------------------------- Auctionator's lists, honest
+-- Auctionator hides an item only when its cheapest listing is over the
+-- ceiling; the quantity it is given may go up the book past it. No line of
+-- its lists asks for more than the last scan of this house saw on sale
+-- within the ceiling: the sets worked out on that scan (whole, however
+-- old), each bargain cut to it.
+do
+	local W = dofile("sets_world.lua")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	W.state(mock, ns, {})
+	G.live, G.liveVariants = {}, {}
+	-- Two days old: the strip's sets do not read it (a day at most), the
+	-- lists do; it saw 30 Fire Oil and one pair of goggles within the
+	-- ceilings.
+	ns.db.scan.at = mock.now - 2 * 86400
+	ns.db.scan.items[W.FIRE_OIL] = { 250, 30, 1, 250, { 250, 30 } }
+	ns.db.scan.items[W.GOGGLES] = { 900, 6, 2, 900, { 900, 1, 1200, 5 } }
+	ns.Touch()
+	local lists = {}
+	Auctionator = { API = { v1 = {
+		ConvertToSearchString = function(_, t)
+			return table.concat({ '"' .. t.searchString .. '"', tostring(t.maxPrice or ""), tostring(t.quantity or "") }, ";")
+		end,
+		CreateShoppingList = function(_, name, terms) lists[name] = terms end,
+	} } }
+	mock.addons.Auctionator = true
+	check(ns.Auctionator.Push(), "the lists pushed")
+	local function qty(list, name)
+		for _, t in ipairs(list or {}) do
+			local n, q = t:match('^"(.-)";[^;]*;(%d*)$')
+			if n == name then return tonumber(q) end
+		end
+		return nil
+	end
+	local shop, deals = lists["Azeroth Capital · Shopping"], lists["Azeroth Capital · Bargains"]
+	check(qty(shop, "Fire Oil") == 30 and qty(shop, "Firebloom") == 50 and qty(shop, "Gromsblood") == 20,
+		"the sets on the 30 Fire Oil the scan saw: 10 elixirs whole, not 20 (Fire Oil 30, Firebloom 30 + 20, Gromsblood 20): " .. table.concat(shop or {}, " | "))
+	check(qty(deals, "Flying Tiger Goggles") == 1, "the bargain cut to the one pair on sale within its most to pay: " .. table.concat(deals or {}, " | "))
+	local strip = 0
+	for _, e in ipairs(ns.Sets.Compute().lines) do if e.i == W.FIRE_OIL then strip = e.need end end
+	check(strip == 60, "the strip over the game's search, which sees what is on sale live, is not cut by an old scan: " .. strip)
+	-- The pieces: units within the ceiling, every unit when the scan's five
+	-- levels are all under it, none for an item it did not see, nil without
+	-- a scan.
+	local A2 = ns.Auctionator
+	local scan = { items = { [1] = { 10, 100, 9, 12, { 10, 5, 11, 5, 12, 5, 13, 5, 14, 5 } }, [2] = { 50, 4, 1, 50, { 50, 4 } } } }
+	check(A2.UnderCeiling(scan, 1, 12) == 15 and A2.UnderCeiling(scan, 1, 20) == 100 and A2.UnderCeiling(scan, 2, 40) == 0
+		and A2.UnderCeiling(scan, 3, 99) == 0 and A2.UnderCeiling(nil, 1, 12) == nil, "units within a ceiling, as the scan tells them")
+	Auctionator, mock.addons.Auctionator = nil, nil
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+end
+
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))
 
 io.write(string.format("auction flow tests: %d passed, %d failed\n", passed, failures))
