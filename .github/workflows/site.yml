@@ -192,6 +192,7 @@ jobs:
           python3 site/tests/test_freshness.py
           python3 site/tests/test_scorecard.py
           python3 site/tests/test_sales.py
+          python3 site/tests/test_search.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
           # The daily report's Discord post on the same data (printed, not sent).
@@ -387,11 +388,37 @@ jobs:
           if [ -n "$SPAM_WEBHOOK" ]; then
             printf '%s' "$SPAM_WEBHOOK" | npx --yes "$WRANGLER" pages secret put DISCORD_WEBHOOK_SPAM --project-name "$PROJECT"
           fi
+      # IndexNow (Bing, Yandex and the other engines that use it, through
+      # api.indexnow.org): the addresses of the sitemaps that are new or
+      # whose lastmod changed since the live site are told after the
+      # deploy. The key is public (build.py writes /<key>.txt). Optional:
+      # the repository variable INDEXNOW set to "off" skips it, and it never
+      # fails the run (site/indexnow.py ends with 0 whatever happens).
+      - name: IndexNow script
+        if: steps.ready.outputs.ok == 'true' && vars.INDEXNOW != 'off'
+        uses: actions/checkout@v5
+        with:
+          path: repo
+          sparse-checkout: |
+            site/indexnow.py
+            site/build.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Sitemaps before publishing
+        if: steps.ready.outputs.ok == 'true' && vars.INDEXNOW != 'off'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: python3 repo/site/indexnow.py snapshot --site "$SITE_URL" --out indexnow-before.json
       - name: Publish
         if: steps.ready.outputs.ok == 'true'
         run: |
           npx --yes "$WRANGLER" pages deploy site --project-name "$PROJECT" --branch main \
             --commit-hash "$GITHUB_SHA" --commit-message "Website ${GITHUB_SHA::7}" --commit-dirty=true
+      - name: Tell IndexNow what changed
+        if: steps.ready.outputs.ok == 'true' && vars.INDEXNOW != 'off' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python3 repo/site/indexnow.py ping --before indexnow-before.json --dist site --site "$SITE_URL"
 
   deploy:
     if: vars.PAGES_ENABLED == 'true'
