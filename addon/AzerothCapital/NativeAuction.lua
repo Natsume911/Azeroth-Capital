@@ -112,22 +112,30 @@ A.recipe = nil
 
 -- A recipe's complete sets as they stand (Sets.lua S.ForRecipe), each line
 -- tagged with what it is for: the plan's, the path's, none for a count of
--- the player's own. Worked out once while nothing it reads moves (ns.Memo:
--- the bags, the gold, the scan, a search's answer, the purchases), for
--- that recipe and count: the strip, the buy page and the key ask for it
--- many times a search. The value is shared: read it, never change it.
+-- the player's own. Worked out once while nothing it reads moves (the
+-- stamp, ns.Fresh: the bags, the gold, the scan, a search's answer, the
+-- purchases), for that recipe, count and ceilings: the strip, the buy page
+-- and the key ask for it many times a search. A few kept at most (the
+-- strip's recipe and the one remembered). The value is shared: read it,
+-- never change it.
+local recipeSets, recipeKept = {}, 0
 function A.RecipeSet(rec)
 	local S = ns.Sets
 	if not (type(rec) == "table" and S and S.ForRecipe) then return nil end
 	local opts = type(rec.opts) == "table" and rec.opts or {}
-	local key = string.format("auction.recipe:%s:%s:%s:%s:%s", tostring(rec.spell), tostring(rec.crafts), tostring(rec.from),
-		tostring(opts.ceilings), tostring(opts.vendor))
-	return ns.Memo(key, function()
-		local r = S.ForRecipe(rec.spell, rec.crafts, rec.opts)
-		local purpose = (rec.from == "plan" and "plan") or (rec.from == "path" and "path") or "own"
-		for _, e in ipairs(r and r.lines or {}) do e.purpose = purpose end
-		return r
-	end)
+	local key = string.format("%s:%s:%s:%s:%s", tostring(rec.spell), tostring(rec.crafts), tostring(rec.from), tostring(opts.ceilings), tostring(opts.vendor))
+	local m = recipeSets[key]
+	if m and ns.Fresh(m.stamp, m.at) then return m.value end
+	local stamp, at = ns.Stamp(), ns.Clock()
+	local r = S.ForRecipe(rec.spell, rec.crafts, rec.opts)
+	local purpose = (rec.from == "plan" and "plan") or (rec.from == "path" and "path") or "own"
+	for _, e in ipairs(r and r.lines or {}) do e.purpose = purpose end
+	if not m then
+		recipeKept = recipeKept + 1
+		if recipeKept > 4 then recipeSets, recipeKept = {}, 1 end
+	end
+	recipeSets[key] = { stamp = stamp, at = at, value = r }
+	return r
 end
 
 -- The lines the strip, the buy page and the key serve: the recipe's set
