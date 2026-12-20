@@ -39,6 +39,9 @@ you: it opens the recipe, searches the item, writes the price or takes you to th
   post for and a warning when the lowest listing is bait or below what the item cost you.
 - **Professions 1 to 300 for less.** The cheapest path at today's prices, a bar to 300 on the profession window
   with the next step one click away, and the addon never tells you to sell what your path still needs.
+- **A recipe's materials in one click.** *Buy the materials* in the profession window counts what the crafts need
+  minus what you already have, keeps only the whole sets your gold covers, and opens the auction house search for
+  them, Auctionator's Shopping tab if you use it.
 - **Enchanters: the customers come to you.** Someone asks in chat for an enchant you can make (in any of five
   languages): an alert pops up with the price and whether you hold the materials. *Reply* writes the whisper,
   *Invite* asks them into your group. You press Enter.
@@ -80,7 +83,9 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 
 ## Plays well with your other addons
 
-- **Auctionator**: Azeroth Capital reads its prices and turns its lists into Auctionator shopping lists. Keep both.
+- **Works best with Auctionator.** Azeroth Capital says what to buy, how many and up to what price; one click opens
+  Auctionator's Shopping tab already filtered with exactly that (today's list, or a recipe's materials), and you
+  buy with its buttons. It also reads Auctionator's prices. Keep both.
 - **TomTom**: *Take me there* sets a waypoint to the farm spot, the trainer or the merchant (or the game's own map
   pin without TomTom).
 - **Light on your game**: `/ac perf` shows its memory and the time of its heaviest work.
