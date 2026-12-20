@@ -28,8 +28,12 @@
 --          worth the most gold of what the plan or the stock for the reset
 --          says to sell today get a green corner (selling earns: the colour
 --          of the tooltip's «Vendi a»; never a material or recipe of a
---          profession never read); the game's right-click puts them in the
---          sell window.
+--          profession never read), numbered 1 to 5 in the order the key
+--          puts them in the sell window; the game's right-click puts them
+--          in the sell window.
+--   After a post  once the game confirms it, the next of those goes in
+--          the game's sell window, its price written: only the game's
+--          Post click is left.
 --   Undercut  on the game's Auctions tab, your undercut auctions get a
 --          label that says what to do: red «Annulla» when a cancel and a
 --          new post pay, amber «Aspetta» when they do not (AuctionQueue.lua
@@ -57,6 +61,8 @@ local RED, GREEN, AMBER = N.COLORS.red, N.COLORS.green, N.COLORS.amber
 -- weak tables keyed by the frame (the price written, the corner, a label).
 local function weak() return setmetatable({}, { __mode = "k" }) end
 local written, setAt, corners, labels, ceilings, reasons, hovered = weak(), weak(), weak(), weak(), weak(), weak(), weak()
+-- The place in the sell order written on a green corner.
+local numbers = weak()
 -- A chip of the strip's own: what its click does and what its hover says.
 local actions, tips = weak(), weak()
 
@@ -151,7 +157,7 @@ end
 
 -- What was added to a frame (for the self-test and the tests).
 function A.Added(frame)
-	return { written = written[frame], corner = corners[frame], label = labels[frame], ceiling = ceilings[frame] }
+	return { written = written[frame], corner = corners[frame], number = numbers[frame], label = labels[frame], ceiling = ceilings[frame] }
 end
 
 function A.Line(itemID)
@@ -846,29 +852,43 @@ end
 -- most. Marking all that could sell covered the bags (9 slots of 10).
 A.CORNERS = 5
 
--- The items to mark in the bags: the first A.CORNERS of A.Posts, as a set
--- of item ids.
+-- The items to mark in the bags: the first A.CORNERS of A.Posts, each
+-- with its place in that order (1 to A.CORNERS), the order the Next step
+-- key and the step after a post put them in the sell window:
+-- { [itemID] = place }.
 function A.SellNow()
 	local set = {}
 	for k, e in ipairs(A.Posts()) do
 		if k > A.CORNERS then break end
-		set[e.i] = true
+		set[e.i] = set[e.i] or k
 	end
 	return set
 end
 
-local function corner(button, on)
+-- A green corner with its place in the order written on it, small, in
+-- the game's font (dark on the green); `place` nil hides it.
+local function corner(button, place)
 	local c = corners[button]
-	if on and not c then
+	if place and not c then
 		c = button:CreateTexture(nil, "OVERLAY")
 		-- Green: selling earns (the tooltip's «Vendi a» is green too).
 		if c.SetColorTexture then c:SetColorTexture(GREEN[1], GREEN[2], GREEN[3], 0.95) else c:SetTexture(WHITE8) c:SetVertexColor(GREEN[1], GREEN[2], GREEN[3], 0.95) end
-		c:SetSize(8, 8)
-		c:SetPoint("TOPRIGHT", button, "TOPRIGHT", -2, -2)
+		c:SetSize(12, 12)
+		c:SetPoint("TOPRIGHT", button, "TOPRIGHT", -1, -1)
 		corners[button] = c
+		local n = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		n:SetPoint("CENTER", c, "CENTER", 0, 0)
+		n:SetTextColor(0.05, 0.05, 0.05)
+		if n.SetDrawLayer then n:SetDrawLayer("OVERLAY", 7) end
+		numbers[button] = n
 	end
+	local n = numbers[button]
 	if c then
-		if on then c:Show() else c:Hide() end
+		if place then c:Show() else c:Hide() end
+	end
+	if n then
+		n:SetText(place and tostring(place) or "")
+		if place then n:Show() else n:Hide() end
 	end
 end
 
@@ -883,13 +903,13 @@ function A.PaintBags()
 	for _, frame in enum() do
 		if type(frame) == "table" and type(frame.EnumerateValidItems) == "function" then
 			for _, button in frame:EnumerateValidItems() do
-				local on = false
+				local place
 				if open and type(button) == "table" and type(button.GetBagID) == "function" then
 					local info = C_Container.GetContainerItemInfo(button:GetBagID(), button:GetID())
-					on = (info and sell[info.itemID] and not info.isBound and ns.VariantFromLink(info.hyperlink) == "") and true or false
+					place = (info and not info.isBound and ns.VariantFromLink(info.hyperlink) == "") and sell[info.itemID] or nil
 				end
-				if type(button) == "table" then corner(button, on) end
-				if on then marked = marked + 1 end
+				if type(button) == "table" then corner(button, place) end
+				if place then marked = marked + 1 end
 			end
 		end
 	end
@@ -1281,6 +1301,94 @@ function A.Next()
 	return "idle"
 end
 
+-- ----------------------------------------------------------- after a post
+
+-- When the game says an auction was created (AUCTION_HOUSE_AUCTION_CREATED:
+-- the server took the post), the next item of the sell order, the green
+-- corners' order, goes in the game's sell window with its price written
+-- (the sell window's own hook writes it): only the game's Post click is
+-- left. It never posts. The game's SetPostItem is its own Lua
+-- (Blizzard_AuctionHouseFrame.lua); the client's API marks none of the
+-- functions it calls as wanting a click (only posting, buying and
+-- cancelling do), and the Next step key already calls it. Should the game
+-- ever block it, the writing in its windows turns itself off (ns.Blocked)
+-- and this step with it.
+
+-- The items posted this visit (never put in again by this step), the
+-- post the player just made, as the game's post functions were called,
+-- and whether one of them was put in by the addon (`served`).
+A.posted = {}
+A.lastPost, A.served = nil, nil
+
+-- The next item to put in after a post: the first of the sell order
+-- (A.Posts, the corners' order) not posted this visit that the bags hold.
+function A.NextPost()
+	local Q = ns.Queue
+	if not (Q and Q.FindInBags) then return nil end
+	for _, e in ipairs(A.Posts()) do
+		if not A.posted[e.i] and Q.FindInBags(e.i) then return e end
+	end
+	return nil
+end
+
+local function multisell()
+	local f = AuctionHouseMultisellProgressFrame
+	return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() and true or false
+end
+
+-- The step after a post. Returns "next" and the line put in, or nil and
+-- why not: "off" (writing in the game's windows off), "closed", "side"
+-- (the window is not on a sell view: the player moved on, or another
+-- addon's tab), "busy" (the game still posts several), "held" (the sell
+-- window holds an item: units left to post, or the player's own pick),
+-- "done" (nothing left to post this visit), "refused".
+function A.AfterPost()
+	if not ns.WriteBoxes() then return nil, "off" end
+	if not (ns.Items and ns.Items.AuctionOpen()) then return nil, "closed" end
+	if A.Side() ~= "sell" then return nil, "side" end
+	if multisell() then return nil, "busy" end
+	if sellItem() then return nil, "held" end
+	local e = A.NextPost()
+	if not e then
+		-- The last of the order the addon put in is posted: said once.
+		if A.served then
+			A.served = nil
+			ns.Flash(T("Tutto quello da vendere oggi è in vendita.", "Everything to sell today is up for sale."))
+		end
+		return nil, "done"
+	end
+	A.PutToSell(e.i)
+	if sellItem() ~= e.i then return nil, "refused" end
+	return "next", e
+end
+
+-- The game confirmed a post: the item is marked posted for this visit and
+-- the next one follows a moment later (the game empties its sell window
+-- first).
+function A.OnAuctionCreated()
+	local p = A.lastPost
+	if not (p and ns.Now() - p.at <= 30) then return end
+	A.posted[p.i] = true
+	-- An item the addon put in the sell window (this step or the key).
+	if p.i == A.lastSell then A.served = true end
+	soon("afterpost", A.AfterPost, 0.3)
+end
+
+-- Which item the player posts, from the game's post functions (watched
+-- after they run: hooksecurefunc taints nothing), whichever window called
+-- them.
+if hooksecurefunc and C_AuctionHouse then
+	local function posting(location)
+		local id = location and C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+		if id then A.lastPost = { i = id, at = ns.Now() } end
+	end
+	for _, name in ipairs({ "PostCommodity", "PostItem" }) do
+		if type(C_AuctionHouse[name]) == "function" then
+			hooksecurefunc(C_AuctionHouse, name, function(location) ns.Safe(posting, location) end)
+		end
+	end
+end
+
 -- ---------------------------------------------------------------- attach
 
 function A.Attach()
@@ -1367,8 +1475,9 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	attachBags()
 	A.lastChip, A.written, A.writtenItem = nil, nil, nil
 	-- A new visit: the whole list, and the key's search in Auctionator's
-	-- Shopping tab still to do.
+	-- Shopping tab still to do; nothing posted yet.
 	A.recipe, A.shopped = nil, nil
+	A.posted, A.lastPost, A.served = {}, nil, nil
 	-- The path's next step joins the buy list (Leveling.lua), so the strip
 	-- has its shopping too.
 	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end
@@ -1421,6 +1530,12 @@ ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
 	end, 0.05)
 end)
 ns.On("OWNED_AUCTIONS_UPDATED", function() paintAuctionsSoon() end)
+-- A post confirmed: the next item to sell goes in the sell window. Several
+-- posted at once (the game's multisell): once the last is created.
+ns.On("AUCTION_HOUSE_AUCTION_CREATED", function() A.OnAuctionCreated() end)
+ns.On("AUCTION_MULTISELL_UPDATE", function(_, created, total)
+	if tonumber(created) and created == total then soon("afterpost", A.AfterPost, 0.3) end
+end)
 -- Your auctions arrived after the Auctions tab opened: they are searched now.
 ns.OnOwnedArrived = function()
 	local Q = ns.Queue

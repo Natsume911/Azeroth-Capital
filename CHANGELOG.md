@@ -13,6 +13,8 @@ The addon's section is also its release notes on CurseForge.
 - **App: Today links to the path to 300.** A *Level a profession* block under the day's plan lists each profession still under 300 (*Alchemy 210 → 300 · next stretch 18s*) with *Open the path*; a profession goal has the same link.
 - **App: the demo has no empty page.** The demo character was read (gear, talents, stats, three better pieces on sale within its gold on *Wealth → Character*) and *Trade → Vendor flipping* shows a last scan with three finds and a short record. Invented names, as everything in the demo.
 - **Mac: a background for the disk image's window.** It says *Drag Azeroth Capital to Applications*, with the app and the Applications folder in place. (Laid out by the Finder of the machine that builds the release; where it cannot, the image is the plain one, as before.)
+- **After a post, the next one is ready.** When the game confirms an auction, the next item to sell (the green corners' order, the one worth the most gold first) goes in the game's sell window with its price written: only the game's *Post* click is left, item after item. It never posts; it waits while the game posts several at once, leaves the window alone when it already holds an item or you moved to another tab, and says *Everything to sell today is up for sale.* after the last one.
+- **The green corners are numbered** 1 to 5 in the bags, in the order the Next step key and the step after a post put them in the sell window.
 
 ### Changed
 - **The Next step key serves the side you are on.** On the game's sell tab it puts the next thing to sell in the sell window first; on the buy pages it buys first, as before. Before, it served the purchases first while any was left.

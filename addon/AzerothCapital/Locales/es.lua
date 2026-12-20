@@ -598,6 +598,7 @@ ns.AddCatalogue("es", {
 	["Every purchase, post and cancel stays your click: here you choose what the addon does by itself."] = "Cada compra, publicación y cancelación sigue siendo un clic tuyo: aquí eliges lo que hace el addon solo.",
 	["Every purchase, post and craft stays your click on the game's button."] = "Cada compra, publicación y fabricación sigue siendo un clic tuyo en el botón del juego.",
 	["Every sound of the addon: alerts, vendor flips, enchanting."] = "Todos los sonidos del addon: avisos, arbitraje de vendedor, encantamiento.",
+	["Everything to sell today is up for sale."] = "Todo lo que hay que vender hoy está a la venta.",
 	["Expected profit +%s after the cut and deposits%s."] = "Beneficio esperado +%s tras la comisión y los depósitos%s.",
 	["Expected profit about %s"] = "Beneficio previsto unos %s",
 	["Expert"] = "Experto",
