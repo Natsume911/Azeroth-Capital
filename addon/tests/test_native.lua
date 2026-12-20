@@ -440,6 +440,10 @@ end
 
 -- ------------------------------------------------------ the auction house
 mock.commodityResults = {}
+-- (The path's recipe looked at above, with the auction house closed, is
+-- remembered for it: test_shop.lua follows that; here the whole list.)
+check(K.Remembered() and K.Remembered().spell == 3170, "the path's recipe looked at with the auction house closed is remembered for it")
+K.ForgetRemembered()
 ah:Show()
 mock.fire("AUCTION_HOUSE_SHOW")
 for _, key in ipairs({ "auction:chips", "auction:buy", "auction:sell", "auction:bags", "auction:undercut" }) do
@@ -639,6 +643,8 @@ do
 	AzerothCapitalAppData.shopping = { { i = 2447, n = 50, cost = 5000, max = 110, vendor = false, name = "Peacebloom" } }
 	A.RefreshChips()
 	ah.CommoditiesBuyFrame.shown = false
+	-- On the game's Buy tab: buying first.
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
 	AzerothCapital_Next()
 	check(ah.selected == 2447 and ah.CommoditiesBuyFrame.BuyDisplay.QuantityInput.value == 20, "the Next step key searches the next chip; its page gets the quantity")
 	AzerothCapitalAppData.shopping = {}

@@ -366,6 +366,7 @@ local function bargains(out)
 				where = string.format(ns.T("casa d'aste · fino a %s l'uno", "auction house · up to %s each"), ns.Coins(max)),
 				why = own and (why .. ns.T(" · dalle tue scansioni", " · from your scans")) or why,
 				gold = (net - max) * n, sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n,
+				n = n, max = max,
 			}
 		end
 	end
@@ -384,6 +385,7 @@ local function bargains(out)
 			gold = num(l.p), sale = days and clamp(H.HORIZON / math.max(days, 0.01), 0, 1) or nil, conf = conf,
 			legs = { { at = "auction", work = A.buy }, { at = "house", work = A.post } },
 			item = l.i, click = showItem(l.i, l.name), cost = tonumber(l.max) and l.max * n or nil,
+			n = n, max = tonumber(l.max),
 		}
 	end
 end
@@ -695,6 +697,15 @@ function H.Action(o)
 		end
 		return o.prof and H.OpenButton(o.prof, o.spell) or nil
 	elseif o.kind == "deal" or o.kind == "carry" then
+		-- With Auctionator: its Shopping tab, with the quantity and the most
+		-- to pay; its buttons buy.
+		local Au = ns.Auctionator
+		if atAuction and o.item and Au and Au.CanShop() then
+			return { kind = "action", label = ns.T("Cercalo con Auctionator", "Search it with Auctionator"), short = ns.T("Cerca", "Search"), run = function()
+				local r = Au.Shop({ { i = o.item, need = num(o.n) > 0 and o.n or 1, max = o.max, name = name(o.item) } })
+				return r and r.ok or false
+			end }
+		end
 		if atAuction then
 			return { kind = "action", label = ns.T("Cercalo alla casa d'aste", "Search it at the auction house"), short = ns.T("Cerca", "Search"), run = function() return I.ToAuction(o.item) end }
 		end

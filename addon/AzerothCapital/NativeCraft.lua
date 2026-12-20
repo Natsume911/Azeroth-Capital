@@ -33,8 +33,18 @@
 --            still to learn: «Per salire: prima impara … dall'istruttore
 --            (…), poi 10 creazioni fino a 100.», on whatever recipe is
 --            picked.
+--   Buy      «Compra i materiali» beside the pane's line: the recipe's
+--            complete sets (Sets.lua S.ForRecipe: the plan's crafts left,
+--            else the path's stretch, else the game's count box; less what
+--            you hold; only whole crafts the gold less the reserve and the
+--            listings allow). At the auction house with Auctionator, one
+--            click searches them in its Shopping tab; without it, the
+--            strip over the search serves this recipe alone and its first
+--            reagent's buy page opens. With the auction house closed it
+--            waits, and the recipe is offered first when it opens. Its
+--            hover is the set's overview.
 --
--- Nothing here crafts: the count is written, the click is yours.
+-- Nothing here crafts or buys: the count is written, the clicks are yours.
 
 local _, ns = ...
 local N = ns.Native
@@ -58,6 +68,7 @@ N.Define("craft:list", { "Professione: profitto nell'elenco delle ricette", "Pro
 N.Define("craft:quantity", { "Professione: quantità del piano nel riquadro", "Profession: the plan's quantity in the box" }, WAIT)
 N.Define("craft:details", { "Professione: una riga nei dettagli", "Profession: one line in the details" }, WAIT)
 N.Define("craft:path", { "Professione: la barra del percorso verso 300", "Profession: the path's bar to 300" }, WAIT)
+N.Define("craft:buy", { "Professione: Compra i materiali", "Profession: Buy the materials" }, WAIT)
 N.Define("trainer:list", { "Istruttore: costo e profitto di ogni ricetta", "Trainer: cost and profit of each recipe" }, { "si aggancia quando apri un istruttore", "attaches when a trainer opens" })
 N.Define("trainer:tooltip", { "Istruttore: materiali e resa nel tooltip", "Trainer: materials and return in the tooltip" }, { "si aggancia al login", "attaches at login" })
 
@@ -445,6 +456,8 @@ function K.Detail(p, spell)
 	local form = p.SchematicForm
 	if type(form) ~= "table" or type(form.CreateFontString) ~= "function" then return nil end
 	local text = spell and K.DetailText(spell)
+	-- «Buy the materials» at the line's right, the line beside it.
+	local button = K.RefreshBuy(spell)
 	local line = lines[form]
 	if text and not line then
 		-- At the foot of the pane, above the game's "track recipe" box: the
@@ -459,6 +472,13 @@ function K.Detail(p, spell)
 		lines[form] = line
 	end
 	if not line then return nil end
+	line:ClearAllPoints()
+	line:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 22, 46)
+	if button and button:IsShown() then
+		line:SetPoint("BOTTOMRIGHT", button, "BOTTOMLEFT", -8, 2)
+	else
+		line:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -22, 46)
+	end
 	if text then
 		line:SetText(text)
 		line:Show()
@@ -466,6 +486,250 @@ function K.Detail(p, spell)
 		line:Hide()
 	end
 	return text
+end
+
+-- ------------------------------------------------- «Buy the materials»
+
+-- How many crafts to buy for: the plan's crafts left, else the path's
+-- stretch, else the number in the game's own count box (at least one).
+-- Second value: where it comes from ("plan", "path", "box"); third: K.Info.
+function K.Crafts(spell)
+	local info = K.Info(spell)
+	if info.plan then return info.plan, "plan", info end
+	if info.path then return info.path, "path", info end
+	local p = page()
+	local box = p and p.CreateMultipleInputBox
+	local n = (type(box) == "table" and type(box.GetValue) == "function") and tonumber((box:GetValue())) or 0
+	return math.max(1, math.floor(n or 0)), "box", info
+end
+
+-- The path's ceilings and merchant reagents for its stretch (Leveling.lua
+-- L.Shopping): what S.ForRecipe takes as `opts`.
+function K.PathOpts(step)
+	local L = ns.Leveling
+	if not (type(step) == "table" and step.path and step.row and L and L.Shopping) then return nil end
+	local ok, auction, vendor = pcall(L.Shopping, step.path, { step.row }, L.Sure and L.Sure() or 0)
+	if not ok then return nil end
+	local opts = { ceilings = {}, vendor = {} }
+	for _, e in ipairs(auction or {}) do
+		if tonumber(e.i) and tonumber(e.max) then opts.ceilings[tonumber(e.i)] = tonumber(e.max) end
+	end
+	for _, e in ipairs(vendor or {}) do
+		if tonumber(e.i) then opts.vendor[tonumber(e.i)] = true end
+	end
+	return opts
+end
+
+-- The recipe's complete sets now (Sets.lua S.ForRecipe), with `from` and
+-- `opts`; nil when its reagents are not known.
+function K.Set(spell)
+	local S = ns.Sets
+	if not (spell and S and S.ForRecipe) then return nil end
+	local crafts, from, info = K.Crafts(spell)
+	local opts = from == "path" and K.PathOpts(info.step) or nil
+	local r = S.ForRecipe(spell, crafts, opts)
+	if r then r.from, r.opts = from, opts end
+	return r
+end
+
+-- The set's overview, for the button's hover and the remembered recipe's
+-- chip at the auction house: per reagent what you have, what to buy, the
+-- most to pay and where it comes from (or the merchant), then the total
+-- and the gold. { { text, r, g, b } }.
+function K.Overview(r)
+	local out = {}
+	if type(r) ~= "table" then return out end
+	local function add(text, c)
+		c = c or { 1, 1, 1 }
+		out[#out + 1] = { text, c[1], c[2], c[3] }
+	end
+	local amber, grey = N.COLORS.amber, { 0.62, 0.62, 0.62 }
+	local FROM = {
+		plan = T("prezzo massimo del piano", "the plan's most to pay"),
+		path = T("prezzo massimo del percorso", "the path's most to pay"),
+		price = T("il prezzo di oggi più un decimo", "today's price plus a tenth"),
+	}
+	local ON = { now = T("in vendita ora", "on sale now"), scan = T("dalla scansione", "from the scan") }
+	for _, g in ipairs(r.reagents or {}) do
+		local have = tonumber(g.have) or 0
+		if g.vendor then
+			if (g.buy or 0) > 0 then
+				add(string.format(T("%s: ne hai %d · %d dal mercante, %s l'uno", "%s: you have %d · %d from a merchant, %s each"), g.name, have, g.buy, ns.Coins(g.price or 0)))
+			else
+				add(string.format(T("%s: ne hai %d · basta", "%s: you have %d · enough"), g.name, have), grey)
+			end
+		elseif (g.buy or 0) > 0 then
+			local text = string.format(T("%s: ne hai %d · da comprare %d · al massimo %s (%s)", "%s: you have %d · to buy %d · at most %s (%s)"), g.name, have, g.buy, ns.Coins(g.max or 0), FROM[g.from] or FROM.plan)
+			if ON[g.avail] then text = text .. ", " .. ON[g.avail] end
+			add(text)
+			if g.avail == "unknown" then add("  " .. T("cercalo per primo: nessuna scansione recente dice quanti ce ne sono", "search it first: no recent scan says how many there are"), amber) end
+		elseif g.noPrice then
+			add(string.format(T("%s: ne hai %d · nessun prezzo", "%s: you have %d · no price"), g.name, have), amber)
+		else
+			add(string.format(T("%s: ne hai %d · basta", "%s: you have %d · enough"), g.name, have), grey)
+		end
+	end
+	if (r.fit or 0) > 0 then
+		add(string.format(T("Totale: %s per %d × %s", "Total: %s for %d × %s"), ns.Coins(r.cost or 0), r.fit, r.name), N.COLORS.gold)
+	end
+	local S = ns.Sets
+	local short = (r.fit or 0) == 0 and r.why and r.why[1] or (S and S.FitText(r.batch))
+	if short then add(short, amber) end
+	add(string.format(T("Puoi spendere %s: la riserva di %s resta da parte.", "You can spend %s: the reserve of %s stays aside."), ns.Coins(r.spendable or 0), ns.Coins(r.reserve or 0)), grey)
+	return out
+end
+
+-- What the button can do for a recipe now: { set, mode ("auctionator",
+-- "chips"), enabled, why (a disabled button's reason), level ("cannot",
+-- "merchant", "held", "closed") }; nil when the recipe's reagents are not
+-- known (no button).
+function K.BuyState(spell)
+	local r = spell and K.Set(spell)
+	if not r then return nil end
+	local st = { set = r, spell = spell }
+	local open = ns.Items and ns.Items.AuctionOpen and ns.Items.AuctionOpen()
+	if r.fit == 0 then
+		st.why, st.level = r.why[1] or (ns.Sets and ns.Sets.WhyNot(r.batch)), "cannot"
+	elseif #r.lines == 0 then
+		if #r.merchant > 0 then
+			local parts = {}
+			for _, e in ipairs(r.merchant) do parts[#parts + 1] = string.format("%d %s", e.need, e.name) end
+			st.why, st.level = string.format(T("Solo dal mercante: %s.", "Only from a merchant: %s."), table.concat(parts, ", ")), "merchant"
+		else
+			st.why, st.level = T("Hai tutti i materiali.", "You have all the materials."), "held"
+		end
+	elseif not open then
+		st.why, st.level = T("Apri la casa d'aste: te la proporrà per prima.", "Open the auction house: it will offer this recipe first."), "closed"
+	else
+		st.enabled = true
+		local Au = ns.Auctionator
+		st.mode = (Au and Au.CanShop()) and "auctionator" or "chips"
+	end
+	return st
+end
+
+-- The recipe remembered while the auction house was closed: offered first
+-- on the strip when it opens (NativeAuction.lua), for a day at most.
+K.REMEMBER_HOURS = 24
+function K.Remember(r)
+	local c = ns.Char and ns.Char()
+	if type(c) ~= "table" or type(r) ~= "table" then return end
+	local opts = r.opts or {}
+	c.shopRecipe = { s = r.spell, n = r.crafts, from = r.from, c = opts.ceilings, v = opts.vendor, at = ns.Now() }
+end
+
+function K.ForgetRemembered()
+	local c = ns.Char and ns.Char()
+	if type(c) == "table" then c.shopRecipe = nil end
+end
+
+-- { spell, crafts, from, opts } of the recipe remembered, nil when none
+-- (or older than a day, or a plan's recipe whose crafts are all made).
+function K.Remembered()
+	local c = ns.Char and ns.Char()
+	local m = type(c) == "table" and c.shopRecipe
+	if type(m) ~= "table" or not tonumber(m.s) then return nil end
+	if ns.Now() - (tonumber(m.at) or 0) > K.REMEMBER_HOURS * 3600 then
+		c.shopRecipe = nil
+		return nil
+	end
+	local crafts = tonumber(m.n) or 0
+	if m.from == "plan" then
+		local left = K.Info(tonumber(m.s)).plan
+		if not left then
+			c.shopRecipe = nil
+			return nil
+		end
+		crafts = left
+	end
+	return { spell = tonumber(m.s), crafts = crafts, from = m.from,
+		opts = { ceilings = type(m.c) == "table" and m.c or nil, vendor = type(m.v) == "table" and m.v or nil } }
+end
+
+-- The button's click: with Auctionator the set searched in its Shopping
+-- tab, else the strip on this recipe and its first reagent's buy page.
+-- Nothing is bought here. Returns what it did.
+function K.BuyMaterials(spell)
+	local st = K.BuyState(spell)
+	if not st then return nil end
+	if not st.enabled then
+		if st.why then ns.Flash(st.why) end
+		return "disabled"
+	end
+	local r = st.set
+	local A = ns.NativeAuction
+	if st.mode == "auctionator" then
+		ns.Auctionator.Shop(r.lines, A and A.RecipeFor and A.RecipeFor(r) or nil)
+		return "auctionator"
+	end
+	if not (A and A.ShowRecipe) then return nil end
+	A.ShowRecipe({ spell = spell, crafts = r.crafts, from = r.from, opts = r.opts })
+	return "chips"
+end
+
+-- The hover: what the click does (or why it cannot), how many crafts and
+-- why that many, the set's overview.
+local function buyTooltip(owner)
+	-- (Worked out again: the game's count box may have moved since.)
+	if K.buy then K.buy.state = K.BuyState(K.buy.spell) end
+	local st = K.buy and K.buy.state
+	if not (st and GameTooltip) then return end
+	local tt = GameTooltip
+	tt:SetOwner(owner, "ANCHOR_RIGHT")
+	local gold, amber, grey = N.COLORS.gold, N.COLORS.amber, { 0.62, 0.62, 0.62 }
+	tt:AddLine(T("Compra i materiali", "Buy the materials"), gold[1], gold[2], gold[3])
+	if st.enabled and st.mode == "auctionator" then
+		tt:AddLine(T("Clic: la scheda Shopping di Auctionator cerca questi materiali, con la quantità e il prezzo massimo. Compri coi suoi pulsanti.", "Click: Auctionator's Shopping tab searches these materials, with the quantity and the most to pay. You buy with its buttons."), 1, 1, 1, true)
+	elseif st.enabled then
+		tt:AddLine(T("Clic: la lista sopra la ricerca passa a questa ricetta e si apre la pagina del primo materiale, con la quantità scritta. Compri col pulsante Compra del gioco.", "Click: the list over the search switches to this recipe and the first material's page opens, the quantity written. You buy with the game's Buy button."), 1, 1, 1, true)
+	elseif st.why then
+		tt:AddLine(st.why, amber[1], amber[2], amber[3], true)
+	end
+	local r = st.set
+	local source = (r.from == "plan" and T("quelle rimaste nel piano", "those left in the plan"))
+		or (r.from == "path" and T("il tratto del percorso", "the path's stretch"))
+		or T("il numero nel riquadro del gioco", "the number in the game's box")
+	tt:AddLine(string.format(T("%d creazioni: %s", "%d crafts: %s"), r.crafts, source), grey[1], grey[2], grey[3], true)
+	for _, l in ipairs(K.Overview(r)) do tt:AddLine(l[1], l[2], l[3], l[4], true) end
+	tt:Show()
+end
+
+-- The button, made once on the recipe's pane.
+function K.BuyButton(form)
+	if K.buy and K.buy.button then return K.buy.button end
+	if type(form) ~= "table" or type(CreateFrame) ~= "function" then return nil end
+	local b = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
+	b.ignoreInLayout = true
+	b:SetSize(150, 22)
+	b:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -22, 44)
+	b:SetText(T("Compra i materiali", "Buy the materials"))
+	-- Its hover says why when it is off.
+	if type(b.SetMotionScriptsWhileDisabled) == "function" then b:SetMotionScriptsWhileDisabled(true) end
+	b:SetScript("OnClick", function() if K.buy then ns.Safe(K.BuyMaterials, K.buy.spell) end end)
+	b:SetScript("OnEnter", function(self) ns.Safe(buyTooltip, self) end)
+	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	K.buy = { button = b }
+	return b
+end
+
+-- The button for the recipe picked: shown when its reagents are known, on
+-- when there is something to buy at the open auction house; with the
+-- auction house closed, the recipe remembered for it. Returns the button.
+function K.RefreshBuy(spell)
+	local b = K.buy and K.buy.button
+	if not b then return nil end
+	if not (ProfessionsFrame and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()) then return b end
+	local st = spell and K.BuyState(spell)
+	K.buy.spell, K.buy.state = spell, st
+	if not st then
+		b:Hide()
+		return b
+	end
+	b:SetText(T("Compra i materiali", "Buy the materials"))
+	if st.enabled then b:Enable() else b:Disable() end
+	b:Show()
+	if st.level == "closed" then K.Remember(st.set) end
+	return b
 end
 
 -- --------------------------------------------------------------- the key
@@ -1194,6 +1458,13 @@ function K.Attach()
 		N.Hook(page(), "SelectRecipe", function(self) K.Detail(self, current(self)) end)
 		return true
 	end)
+	N.Try("craft:buy", function()
+		local wait = notLoaded()
+		if wait then return "wait", wait end
+		local missing = N.Missing({ { "ProfessionsFrame.CraftingPage.SchematicForm", "table" }, { "ProfessionsFrame.CraftingPage.SchematicForm.GetRecipeInfo", "function" } })
+		if missing then return false, missing end
+		return K.BuyButton(page().SchematicForm) ~= nil, "CreateFrame"
+	end)
 	N.Try("craft:path", function()
 		local wait = notLoaded()
 		if wait then return "wait", wait end
@@ -1230,6 +1501,18 @@ ns.On("MODIFIER_STATE_CHANGED", function(_, key)
 	if p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() then ns.Safe(function() K.Detail(p, current(p)) end) end
 end)
 
+-- The auction house opening or closing, the gold and a purchase move the
+-- button: what it can do, and its set.
+local function refreshBuySoon()
+	local p = page()
+	if not (p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()) then return end
+	local refresh = function() K.Detail(p, current(p)) end
+	if ns.Debounce then ns.Debounce("craftbuy", 0.2, refresh) else ns.Safe(refresh) end
+end
+for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "PLAYER_MONEY", "COMMODITY_PURCHASE_SUCCEEDED", "AUCTION_HOUSE_PURCHASE_COMPLETED", "COMMODITY_SEARCH_RESULTS_UPDATED" }) do
+	ns.On(event, refreshBuySoon)
+end
+
 -- Bags, prices, the plan and the skill move the labels, the count and the
 -- bar.
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_ITEM_CRAFTED_RESULT", "SKILL_LINES_CHANGED", "NEW_RECIPE_LEARNED" }) do
@@ -1238,6 +1521,7 @@ for _, event in ipairs({ "BAG_UPDATE_DELAYED", "TRADE_SKILL_LIST_UPDATE", "TRADE
 		if p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() then
 			K.Forget()
 			paintSoon()
+			refreshBuySoon()
 		end
 	end)
 end

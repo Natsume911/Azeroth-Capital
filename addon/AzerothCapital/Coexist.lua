@@ -6,8 +6,9 @@
 -- next frames, it notes which well-known addons run beside it, keeps the
 -- list for the self-test and the app's diagnostics, and adapts where it
 -- has a setting for it:
---   * Auctionator: its buy lists get the app's lists, the price check
---     stands beside its sale box;
+--   * Auctionator: at the auction house its Shopping tab searches what
+--     the addon says to buy (Auctionator.lua A.Shop), its buy lists get
+--     the app's lists, the price check stands beside its sale box;
 --     with Auctionator's own autoscan on, the full scan at the auction
 --     house is left to it (the server allows one every 15 minutes) and its
 --     scan is read for free.
@@ -22,7 +23,7 @@ ns.Coexist = C
 -- bug report).
 C.KNOWN = {
 	{ key = "Auctionator", names = { "Auctionator" },
-		note = "lists sent to Auctionator's shopping lists, price check beside its sale box" },
+		note = "what to buy searched in Auctionator's Shopping tab, lists sent to its shopping lists, price check beside its sale box" },
 	{ key = "TradeSkillMaster", names = { "TradeSkillMaster" },
 		note = "its auction window replaces the game's: chips and written prices show in the game's window only; a post from its window is checked after it" },
 	{ key = "Questie", names = { "Questie" }, note = "map pins and item tooltip lines side by side" },

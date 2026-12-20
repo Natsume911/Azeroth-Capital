@@ -17,8 +17,9 @@
 --
 -- The places: the chips over the auction house's search, the quantity the
 -- buy page gets, the tooltip's first line, the Next step key, the Buy list
--- they read (AuctionQueue.lua), Auctionator's shopping list, the
--- merchant's errand, and the plan's list the terminal and /ac shop print.
+-- they read (AuctionQueue.lua), Auctionator's shopping list and its
+-- Shopping tab (the strip's one button with Auctionator), the merchant's
+-- errand, and the plan's list the terminal and /ac shop print.
 -- They must also agree on every quantity.
 --
 --   cd addon/tests && lua5.1 test_never_half_recipe.lua
@@ -132,6 +133,27 @@ SOURCES[#SOURCES + 1] = { name = "Auctionator's shopping list", read = function(
 			add(got, NAMES[name], tonumber(quantity))
 		end
 	end
+	return got
+end }
+
+-- Auctionator's Shopping tab at the auction house: the strip's one button
+-- (and the key's buy step) search the same list there.
+SOURCES[#SOURCES + 1] = { name = "Auctionator's Shopping tab (the strip's button)", read = function()
+	local got, byName = {}, {}
+	for name, item in pairs(NAMES) do byName[item] = name end
+	local savedName = C_Item.GetItemNameByID
+	C_Item.GetItemNameByID = function(id) return byName[id] end
+	Auctionator.API.v1.MultiSearchAdvanced = function(_, terms)
+		for _, t in ipairs(terms) do add(got, NAMES[t.searchString], t.quantity) end
+	end
+	A.shopped = nil
+	A.RefreshChips()
+	local b = A.special.auctionator
+	if b and b:IsShown() then b:Click() end
+	Auctionator.API.v1.MultiSearchAdvanced = nil
+	C_Item.GetItemNameByID = savedName
+	A.shopped = nil
+	A.RefreshChips()
 	return got
 end }
 

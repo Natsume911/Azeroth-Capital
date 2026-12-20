@@ -1,18 +1,31 @@
--- Azeroth Capital — with Auctionator installed, the app's lists become
--- Auctionator shopping lists: buy with Auctionator's window, from the
--- lists the app worked out, each line with its quantity and price ceiling.
+-- Azeroth Capital — with Auctionator installed, the addon is the brain and
+-- Auctionator the hands: the addon says what to buy (complete sets, the
+-- quantity, the most to pay), Auctionator's Shopping tab searches it and
+-- its buttons buy, on the player's clicks. Two ways:
 --
--- Auctionator.API.v1 (Source/API/v1/ShoppingLists.lua, release 358):
+--   at the auction house  A.Shop: the lines worked out now (the strip's
+--                         list, one recipe's set, a bargain) searched in
+--                         Auctionator's Shopping tab, filtered;
+--   away from it          the app's lists become Auctionator shopping
+--                         lists, updated when the auction house closes.
+--
+-- Auctionator.API.v1 (its public API, release 358 and 360):
 --   ConvertToSearchString(callerID, { searchString, isExact, maxPrice, quantity })
 --   CreateShoppingList(callerID, name, searchStrings) -- replaces a list of that name
--- Every call is guarded: a change on Auctionator's side can never break it
--- or the game, and the outcome is kept for /ac selftest.
+--   MultiSearchAdvanced(callerID, { { searchString, isExact, maxPrice, quantity }, … })
+--     -- the auction house open: opens its Shopping tab and searches the
+--     -- terms as a temporary list named after the caller; it refuses (an
+--     -- error) a value wrapped in double quotes or holding ; or ^
+-- maxPrice is in copper. Every call is guarded: a change on Auctionator's
+-- side can never break it or the game, and the outcome is kept for /ac
+-- selftest.
 
 local _, ns = ...
 local A = {}
 ns.Auctionator = A
 
 local CALLER = "AzerothCapital"
+local function T(it, en) return ns.T(it, en) end
 
 function A.API()
 	local api = Auctionator and Auctionator.API and Auctionator.API.v1
@@ -34,8 +47,9 @@ function A.BuyPlan()
 	return (s and s.auctionatorBuy == true and A.Present()) and true or false
 end
 
--- An exact search for `name`: Auctionator shows only listings at or under
--- `ceiling` (copper per unit) and offers `quantity` in its buy window.
+-- An exact search for `name`: Auctionator hides the item when its cheapest
+-- listing is over `ceiling` (copper per unit; the units it offers may go
+-- over it further down the list) and offers `quantity` in its buy window.
 function A.Term(api, name, ceiling, quantity)
 	if type(api.ConvertToSearchString) == "function" then
 		local ok, s = pcall(api.ConvertToSearchString, CALLER, {
@@ -111,6 +125,102 @@ end
 function A.AgeText(age)
 	if not age or age < 1 then return ns.T("Auctionator, oggi", "Auctionator, today") end
 	return string.format(ns.T("Auctionator, %d g fa", "Auctionator, %d d ago"), math.floor(age))
+end
+
+-- ------------------------------------------------ the Shopping tab, now
+
+-- Whether Auctionator's Shopping tab can search for us now: its API offers
+-- the search and the auction house is open.
+function A.CanShop()
+	local api = Auctionator and Auctionator.API and Auctionator.API.v1
+	if type(api) ~= "table" or type(api.MultiSearchAdvanced) ~= "function" then return false end
+	return (ns.Items and ns.Items.AuctionOpen and ns.Items.AuctionOpen()) and true or false
+end
+
+-- The item's name as the game client says it (the one its auction house
+-- searches: an Italian client finds «Sanguesacro», not «Kingsblood»), or
+-- nil and why not: "loading" (the client has not loaded it yet: asked
+-- for, try again in a moment), "characters" (it holds ; ^ or a double
+-- quote, which Auctionator's search refuses).
+function A.ClientName(itemID)
+	local name = itemID and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+	if type(name) ~= "string" or name == "" then
+		local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+		name = itemID and info and (info(itemID)) or nil
+	end
+	if type(name) ~= "string" or name == "" then
+		if itemID and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+		return nil, "loading"
+	end
+	if name:find("[;%^\"]") then return nil, "characters" end
+	return name
+end
+
+-- Our lines ({ i (or item), need (or quantity), max (or ceiling), name })
+-- as Auctionator's terms: an exact search of the client's name, the
+-- quantity and the most to pay (copper). Second value: what was left out,
+-- { i, name, why }.
+function A.Terms(lines)
+	local terms, skipped, seen = {}, {}, {}
+	for _, l in ipairs(type(lines) == "table" and lines or {}) do
+		local id = type(l) == "table" and tonumber(l.item or l.i)
+		local n = id and math.floor(tonumber(l.quantity or l.need) or 0)
+		local max = id and tonumber(l.ceiling or l.max)
+		if id and n > 0 and not seen[id] then
+			seen[id] = true
+			local name, why = A.ClientName(id)
+			if name then
+				terms[#terms + 1] = { searchString = name, isExact = true, quantity = n, maxPrice = (max and max > 0) and math.floor(max) or nil }
+			else
+				skipped[#skipped + 1] = { i = id, name = ns.Plain(l.name or ("#" .. id)), why = why }
+			end
+		end
+	end
+	return terms, skipped
+end
+
+-- Searches `lines` in Auctionator's Shopping tab: it opens, filtered, with
+-- each line's quantity and most to pay; the player buys with its buttons.
+-- Never a purchase here. `why`: what the lines are for, said with the
+-- outcome («Auctionator searches 3 lines for 5 × Elixir of …»). Returns
+-- { ok, searched = the terms, skipped = { { i, name, why } }, err }.
+function A.Shop(lines, why)
+	local out = { ok = false, searched = {}, skipped = {} }
+	local api = Auctionator and Auctionator.API and Auctionator.API.v1
+	if not A.CanShop() then
+		out.err = "closed"
+		return out
+	end
+	local terms, skipped = A.Terms(lines)
+	out.searched, out.skipped = terms, skipped
+	if #terms > 0 then
+		local ok, err = pcall(api.MultiSearchAdvanced, CALLER, terms)
+		out.ok = ok and true or false
+		if not ok then out.err = tostring(err):sub(1, 200) end
+	else
+		out.err = "nothing"
+	end
+	if ns.db then ns.db.auctionatorShop = { at = ns.Now(), searched = #terms, skipped = #skipped, err = out.err } end
+	-- What happened, where the player looks.
+	local loading, refused = {}, {}
+	for _, x in ipairs(skipped) do
+		if x.why == "loading" then loading[#loading + 1] = x.name else refused[#refused + 1] = x.name end
+	end
+	local parts = {}
+	if #loading > 0 then parts[#parts + 1] = string.format(T("Non cercati: %s (il gioco non ha ancora caricato il nome: riprova tra un attimo).", "Not searched: %s (the game has not loaded the name yet: try again in a moment)."), table.concat(loading, ", ")) end
+	if #refused > 0 then parts[#parts + 1] = string.format(T("Non cercati: %s (Auctionator non accetta il nome: usa la lista sopra la ricerca del gioco).", "Not searched: %s (Auctionator does not take the name: use the list over the game's search)."), table.concat(refused, ", ")) end
+	local left = #parts > 0 and table.concat(parts, " ") or nil
+	if out.ok then
+		local what = (type(why) == "string" and why ~= "") and (" " .. why) or ""
+		local head = #terms == 1 and string.format(T("Auctionator cerca 1 riga%s: compri coi suoi pulsanti.", "Auctionator searches 1 line%s: you buy with its buttons."), what)
+			or string.format(T("Auctionator cerca %d righe%s: compri coi suoi pulsanti.", "Auctionator searches %d lines%s: you buy with its buttons."), #terms, what)
+		ns.Flash(head .. (left and (" " .. left) or ""))
+	elseif #terms > 0 then
+		ns.Flash(T("Auctionator non ha accettato la ricerca: usa la lista sopra la ricerca del gioco.", "Auctionator did not take the search: use the list over the game's search."))
+	elseif left then
+		ns.Flash(left)
+	end
+	return out
 end
 
 A.SHOP = { "Azeroth Capital · Spesa", "Azeroth Capital · Shopping" }

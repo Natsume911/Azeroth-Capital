@@ -154,6 +154,12 @@ function ns.Selftest(quiet, pause)
 		notes[#notes + 1] = string.format("auctionator: api %s, lists %s (%s shopping, %s bargains)%s",
 			ns.Auctionator.API() and "v1" or "missing", r and string.format("%dm ago", math.floor((ns.Now() - (tonumber(r.at) or 0)) / 60)) or "never", r and tostring(r.shop) or "-",
 			r and tostring(r.deals) or "-", r and r.err and (", error " .. r.err) or "")
+		-- Its Shopping tab, searched for us at the auction house.
+		local shop = ns.db.auctionatorShop
+		notes[#notes + 1] = string.format("auctionator shopping tab: %s, last %s",
+			(type(v1) == "table" and type(v1.MultiSearchAdvanced) == "function") and "offered" or "not offered by this version",
+			shop and string.format("%dm ago (%s searched, %s skipped%s)", math.floor((ns.Now() - (tonumber(shop.at) or 0)) / 60), tostring(shop.searched), tostring(shop.skipped),
+				shop.err and (", " .. tostring(shop.err)) or "") or "never")
 	end
 	-- The well-known addons beside this one, and what was adapted.
 	if ns.Coexist then notes[#notes + 1] = ns.Coexist.Status() end

@@ -10,7 +10,14 @@
 --          buy and the price ceiling, the craft and the rest of its set
 --          show under the game's price. The game's Buy button buys; a
 --          bought line leaves the strip (the ledger counts purchases from
---          any window).
+--          any window). One recipe alone: the profession window's «Buy the
+--          materials» (NativeCraft.lua) puts the strip on that recipe's
+--          set («Per 5 × Elixir of …:», a chip back to the whole list), the
+--          first reagent's buy page open.
+--   Auctionator  with it installed, the chips give way to one button that
+--          searches today's list in Auctionator's Shopping tab, filtered,
+--          with the quantities and the most to pay (Auctionator.lua A.Shop):
+--          the addon says what to buy, Auctionator's buttons buy it.
 --   Sell   an item put in the game's sell window gets the seller's guard's
 --          price and the length the duration advice picks, with one line
 --          under the Post button saying why (Guard.lua); under a market
@@ -31,6 +38,8 @@
 --          seller), and why on the row's hover; your other characters are
 --          never counted as undercutting you. Cancelling is the game's
 --          button.
+--   Key    the Next step key serves the side of the window you are on:
+--          the sell views sell first, the buy views buy first.
 --
 -- Searching is a normal query; nothing here buys, posts or cancels.
 
@@ -48,6 +57,8 @@ local RED, GREEN, AMBER = N.COLORS.red, N.COLORS.green, N.COLORS.amber
 -- weak tables keyed by the frame (the price written, the corner, a label).
 local function weak() return setmetatable({}, { __mode = "k" }) end
 local written, setAt, corners, labels, ceilings, reasons, hovered = weak(), weak(), weak(), weak(), weak(), weak(), weak()
+-- A chip of the strip's own: what its click does and what its hover says.
+local actions, tips = weak(), weak()
 
 local WAIT = { "si aggancia quando apri la casa d'aste", "attaches when the auction house opens" }
 N.Define("auction:chips", { "Asta: lista della spesa sopra la ricerca", "Auction: the shopping list over the search" }, WAIT)
@@ -76,7 +87,7 @@ end
 -- The lines still to buy at this house: the plan's complete sets
 -- (Auctionator's list or not), the path's, the bargains, the trades to
 -- carry. { i, name, need, max, kind }; second value: the sets (Sets.lua).
-function A.Lines()
+function A.AllLines()
 	local Q = ns.Queue
 	local out = {}
 	if not (Q and Q.BuyList) then return out end
@@ -87,12 +98,44 @@ function A.Lines()
 	return out, sets
 end
 
+-- The recipe the strip serves alone, from the profession window's «Buy the
+-- materials» (NativeCraft.lua): { spell, crafts, opts (the path's
+-- ceilings), from ("plan", "path", "box") }; nil: the whole list.
+A.recipe = nil
+
+-- A recipe's complete sets as they stand (Sets.lua S.ForRecipe), each line
+-- tagged with what it is for: the plan's, the path's, none for a count of
+-- the player's own.
+function A.RecipeSet(rec)
+	local S = ns.Sets
+	if not (type(rec) == "table" and S and S.ForRecipe) then return nil end
+	local r = S.ForRecipe(rec.spell, rec.crafts, rec.opts)
+	local purpose = (rec.from == "plan" and "plan") or (rec.from == "path" and "path") or "own"
+	for _, e in ipairs(r and r.lines or {}) do e.purpose = purpose end
+	return r
+end
+
+-- The lines the strip, the buy page and the key serve: the recipe's set
+-- when the strip is on one recipe, else the whole list (A.AllLines).
+-- Second value: the sets they come from.
+function A.Lines()
+	if A.recipe then
+		local r = A.RecipeSet(A.recipe)
+		local out = {}
+		for _, e in ipairs(r and r.lines or {}) do
+			if (tonumber(e.need) or 0) > 0 and (tonumber(e.max) or 0) > 0 then out[#out + 1] = e end
+		end
+		return out, r
+	end
+	return A.AllLines()
+end
+
 -- The lines to buy as the list over the search has them; away from the
 -- auction house, before the path's next step has put its shopping there
 -- (it does when the house opens), what it will put: the same count as the
 -- Next step's.
 function A.ToBuy()
-	local lines = A.Lines()
+	local lines = A.AllLines()
 	local L = ns.Leveling
 	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.Shopping and L.Sure) then return lines end
 	if (L.ShoppingLeft()) <= 0 then return lines end
@@ -125,6 +168,8 @@ end
 -- (the stock for the reset).
 function A.Purpose(e)
 	if type(e) ~= "table" then return nil end
+	-- A line of one recipe's set (A.RecipeSet) says it.
+	if e.purpose then return e.purpose end
 	if e.kind == "deal" and e.de then return "disenchant" end
 	if e.kind == "deal" then return "deal" end
 	if e.kind == "carry" then return "carry" end
@@ -180,6 +225,14 @@ end
 
 local function chipTooltip(self)
 	local e = self.entry
+	-- A chip of its own (the way back, the remembered recipe, Auctionator's
+	-- button) writes its own.
+	if GameTooltip and tips[self] then
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		tips[self](GameTooltip)
+		GameTooltip:Show()
+		return
+	end
 	if not (GameTooltip and (e or self.rest)) then return end
 	GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 	if self.rest then
@@ -230,7 +283,13 @@ local function newChip(bar)
 	end
 	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	b.text:SetPoint("CENTER", b, "CENTER", 0, 0)
-	b:SetScript("OnClick", function(self) if self.entry then ns.Safe(A.Search, self.entry) end end)
+	b:SetScript("OnClick", function(self)
+		if self.entry then
+			ns.Safe(A.Search, self.entry)
+		elseif actions[self] then
+			ns.Safe(actions[self])
+		end
+	end)
 	b:SetScript("OnEnter", function(self) ns.Safe(chipTooltip, self) end)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	return b
@@ -302,34 +361,180 @@ local function width(fs, text)
 	return #(tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) * 6
 end
 
--- Puts the lines on the strip, as many as fit, the rest behind "+N".
+-- The strip's chips of its own (the way back, the remembered recipe,
+-- Auctionator's button), by key, each made once.
+A.special = {}
+local function special(bar, key)
+	local b = A.special[key]
+	if not b then
+		b = newChip(bar)
+		A.special[key] = b
+	end
+	b.entry, b.rest = false, false
+	return b
+end
+local function hideSpecial(key)
+	local b = A.special[key]
+	if b then b:Hide() end
+end
+
+-- A chip with `text` laid at `x` on the strip. Returns where the next
+-- one goes.
+local function place(bar, b, text, x)
+	b.text:SetText(text)
+	local w = width(b.text, text) + 14
+	b:SetWidth(w)
+	b:ClearAllPoints()
+	b:SetPoint("LEFT", bar, "LEFT", x, 0)
+	b:Show()
+	return x + w + 4
+end
+
+local GOLD = "|cffd9b866"
+
+-- What a recipe's set is for, in a few words: «per 5 × Elixir of X».
+function A.RecipeFor(r)
+	return string.format(T("per %d × %s", "for %d × %s"), r.fit, r.name)
+end
+
+-- The hover of a recipe's chip: the set's overview (NativeCraft.lua).
+local function recipeTip(r, head)
+	return function(tt)
+		tt:AddLine(head, 0.85, 0.72, 0.4, true)
+		local K = ns.NativeCraft
+		for _, l in ipairs(K and K.Overview and K.Overview(r) or {}) do tt:AddLine(l[1], l[2], l[3], l[4], true) end
+	end
+end
+
+-- The recipe the profession window's «Buy the materials» put on the strip,
+-- or the one it remembered while the auction house was closed: with
+-- Auctionator, its set searched in Auctionator's Shopping tab; without, the
+-- strip on that recipe alone and its first reagent's buy page open.
+function A.OpenRecipe(rec)
+	if type(rec) ~= "table" then return nil end
+	local K = ns.NativeCraft
+	if K and K.ForgetRemembered then K.ForgetRemembered() end
+	local Au = ns.Auctionator
+	if Au and Au.CanShop() then
+		local r = A.RecipeSet(rec)
+		if not (r and #r.lines > 0) then return nil end
+		Au.Shop(r.lines, A.RecipeFor(r))
+		return "auctionator"
+	end
+	return A.ShowRecipe(rec)
+end
+
+-- The strip on one recipe's set (nil: back to the whole list); its first
+-- reagent's buy page opens with the quantity written.
+function A.ShowRecipe(rec)
+	A.recipe = type(rec) == "table" and rec or nil
+	A.lastChip = nil
+	A.RefreshChips()
+	if not A.recipe then return "list" end
+	local lines = A.Lines()
+	if lines[1] then
+		A.Search(lines[1])
+		return "search"
+	end
+	return "recipe"
+end
+
+-- Today's list searched in Auctionator's Shopping tab (the strip's button,
+-- the key's buy step once a visit, Today's step at the auction house).
+function A.ShopToday(lines)
+	local Au = ns.Auctionator
+	if not (Au and Au.CanShop()) then return nil end
+	lines = lines or A.AllLines()
+	if #lines == 0 then return nil end
+	A.shopped = true
+	return Au.Shop(lines, T("della lista di oggi", "of today's list"))
+end
+
+-- Puts the lines on the strip, as many as fit, the rest behind "+N". With
+-- Auctionator, one button instead of the chips; on one recipe, its set's
+-- lines and a chip back to the whole list; the recipe remembered at the
+-- profession window, first.
 function A.RefreshChips()
 	local bar = A.bar
 	if not bar then return 0 end
 	local lines, sets = A.Lines()
+	local rec = A.recipe
+	-- The recipe's set bought in full (what is left comes from a merchant),
+	-- or no longer known: back to the whole list. One that cannot close
+	-- stays, saying why.
+	if rec and #lines == 0 and not (sets and sets.fit == 0) then
+		A.recipe = nil
+		if sets then
+			local left = {}
+			for _, e in ipairs(sets.merchant or {}) do left[#left + 1] = string.format("%d %s", e.need, e.name) end
+			ns.Flash(#left > 0 and string.format(T("%d × %s: dal mercante restano %s.", "%d × %s: left to buy from a merchant: %s."), sets.fit, sets.name, table.concat(left, ", "))
+				or string.format(T("Hai i materiali di %d × %s.", "You have the materials of %d × %s."), sets.fit, sets.name))
+		end
+		rec = nil
+		lines, sets = A.AllLines()
+	end
 	A.shown, A.sets = lines, sets
 	local room = tonumber(bar.GetWidth and bar:GetWidth()) or 0
 	if room <= 0 then room = 700 end
+	local Au = ns.Auctionator
+	local auctionator = not rec and Au and Au.CanShop() or false
+	bar.label:SetText(rec and sets and string.format(T("Per %d × %s:", "For %d × %s:"), sets.fit, sets.name) or T("Da comprare:", "To buy:"))
 	local x = width(bar.label, bar.label:GetText()) + 8
-	local used = 0
-	for i, e in ipairs(lines) do
-		local b = bar.chips[i] or newChip(bar)
-		bar.chips[i] = b
-		local text = A.ChipLabel(e)
-		b.text:SetText(text)
-		local w = width(b.text, text) + 14
-		local last = i == #lines
-		if x + w > room - (last and 0 or 44) then break end
-		b.entry, b.rest = e, false
-		b:SetWidth(w)
-		b:ClearAllPoints()
-		b:SetPoint("LEFT", bar, "LEFT", x, 0)
-		b:Show()
-		x, used = x + w + 4, i
+	local shownChips = 0
+	-- The recipe remembered at the profession window, first.
+	local K = ns.NativeCraft
+	local mem = not rec and K and K.Remembered and K.Remembered() or nil
+	local memSet = mem and A.RecipeSet(mem) or nil
+	if memSet and memSet.fit > 0 and #memSet.lines > 0 then
+		local b = special(bar, "remembered")
+		actions[b] = function() A.OpenRecipe(mem) end
+		tips[b] = recipeTip(memSet, string.format(T("Per %d × %s: la ricetta che hai guardato nella finestra della professione", "For %d × %s: the recipe you looked at in the profession window"), memSet.fit, memSet.name))
+		x = place(bar, b, GOLD .. string.format(T("Per %d × %s", "For %d × %s"), memSet.fit, memSet.name) .. "|r", x)
+		shownChips = shownChips + 1
+	else
+		hideSpecial("remembered")
 	end
+	-- The way back to the whole list, at the strip's end: its room kept.
+	local backText = T("Tutta la lista", "Whole list")
+	local reserve = rec and (width(nil, backText) + 18) or 0
+	-- With Auctionator: one button for the whole list.
+	if auctionator and #lines > 0 then
+		local b = special(bar, "auctionator")
+		actions[b] = function() A.ShopToday() end
+		tips[b] = function(tt)
+			tt:AddLine(T("Compra la lista di oggi con Auctionator", "Buy today's list with Auctionator"), 0.85, 0.72, 0.4)
+			for _, e in ipairs(lines) do tt:AddLine(A.ChipText(e), 1, 1, 1) end
+			tt:AddLine(T("Clic: la scheda Shopping di Auctionator cerca queste righe, con la quantità e il prezzo massimo. Compri coi suoi pulsanti.", "Click: Auctionator's Shopping tab searches these lines, with the quantity and the most to pay. You buy with its buttons."), 0.6, 0.6, 0.6, true)
+		end
+		x = place(bar, b, T("Compra la lista di oggi con Auctionator", "Buy today's list with Auctionator"), x)
+		shownChips = shownChips + 1
+	else
+		hideSpecial("auctionator")
+	end
+	local used = 0
+	if not (auctionator and #lines > 0) then
+		for i, e in ipairs(lines) do
+			local b = bar.chips[i] or newChip(bar)
+			bar.chips[i] = b
+			local text = A.ChipLabel(e)
+			b.text:SetText(text)
+			local w = width(b.text, text) + 14
+			local last = i == #lines
+			if x + w > room - reserve - (last and 0 or 44) then break end
+			b.entry, b.rest = e, false
+			b:SetWidth(w)
+			b:ClearAllPoints()
+			b:SetPoint("LEFT", bar, "LEFT", x, 0)
+			b:Show()
+			x, used = x + w + 4, i
+		end
+	end
+	shownChips = shownChips + used
 	-- The lines that do not fit: one chip that lists them.
 	local rest = {}
-	for i = used + 1, #lines do rest[#rest + 1] = lines[i] end
+	if not (auctionator and #lines > 0) then
+		for i = used + 1, #lines do rest[#rest + 1] = lines[i] end
+	end
 	local more = bar.more
 	if #rest > 0 then
 		more = more or newChip(bar)
@@ -340,6 +545,8 @@ function A.RefreshChips()
 		more:ClearAllPoints()
 		more:SetPoint("LEFT", bar, "LEFT", x, 0)
 		more:Show()
+		x = x + 34
+		shownChips = shownChips + 1
 	elseif more then
 		more:Hide()
 	end
@@ -347,17 +554,40 @@ function A.RefreshChips()
 		bar.chips[i].entry = false
 		bar.chips[i]:Hide()
 	end
+	if rec then
+		local b = special(bar, "back")
+		actions[b] = function() A.ShowRecipe(nil) end
+		tips[b] = function(tt)
+			tt:AddLine(T("Tutta la lista", "Whole list"), 0.85, 0.72, 0.4)
+			tt:AddLine(T("Clic: torna a tutto quello che c'è da comprare oggi.", "Click: back to everything there is to buy today."), 1, 1, 1, true)
+		end
+		place(bar, b, backText, x)
+		shownChips = shownChips + 1
+	else
+		hideSpecial("back")
+	end
 	local Q = ns.Queue
-	local why = sets and ns.Sets and Q and Q.HouseMatches and Q.HouseMatches() and ns.Sets.WhyLine(sets) or nil
-	-- The path's line: the next step alone (the rank's cost and the path to
-	-- 300 on its hover), or what to sell first when the gold does not pay
-	-- a step.
-	local horizon
-	if not why and sets and sets.pathNote then why, horizon = A.PathLine(sets) end
+	local why, horizon
+	if rec then
+		-- One recipe: why its set does not close (or closes for fewer
+		-- crafts), else what is bought from a merchant.
+		why = sets and ((sets.fit == 0 and sets.why[1]) or (ns.Sets and ns.Sets.FitText(sets.batch))) or nil
+		if not why and sets and #sets.merchant > 0 then
+			local parts = {}
+			for _, e in ipairs(sets.merchant) do parts[#parts + 1] = string.format("%d %s", e.need, e.name) end
+			why = string.format(T("Dal mercante: %s", "From a merchant: %s"), table.concat(parts, ", "))
+		end
+	else
+		why = sets and ns.Sets and Q and Q.HouseMatches and Q.HouseMatches() and ns.Sets.WhyLine(sets) or nil
+		-- The path's line: the next step alone (the rank's cost and the
+		-- path to 300 on its hover), or what to sell first when the gold
+		-- does not pay a step.
+		if not why and sets and sets.pathNote then why, horizon = A.PathLine(sets) end
+	end
 	A.why, A.horizon = why, horizon
 	if bar.why then
 		bar.why:ClearAllPoints()
-		if why and #lines == 0 then
+		if why and shownChips == 0 then
 			bar.why:SetPoint("LEFT", bar.label, "RIGHT", 6, 0)
 		elseif why then
 			bar.why:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 2)
@@ -368,7 +598,7 @@ function A.RefreshChips()
 	if bar.whyHover then
 		if horizon and #horizon > 0 then bar.whyHover:Show() else bar.whyHover:Hide() end
 	end
-	if #lines == 0 and not why then bar:Hide() else bar:Show() end
+	if shownChips == 0 and not why then bar:Hide() else bar:Show() end
 	A.used = used
 	return #lines
 end
@@ -941,18 +1171,87 @@ local function sellItem()
 	return nil
 end
 
+-- Which side of the game's window shows: "sell" (a sell view), "auctions"
+-- (your auctions), "buy" (the search, its results, a buy page, or a
+-- window of another addon over it). The game's display mode where the
+-- client tells it, else the sell views shown.
+function A.Side()
+	local ah = AuctionHouseFrame
+	if type(ah) ~= "table" then return nil end
+	local M = AuctionHouseFrameDisplayMode
+	if type(ah.GetDisplayMode) == "function" and type(M) == "table" then
+		local ok, mode = pcall(ah.GetDisplayMode, ah)
+		if ok and mode ~= nil then
+			if mode == M.CommoditiesSell or mode == M.ItemSell or (M.WoWTokenSell ~= nil and mode == M.WoWTokenSell) then return "sell" end
+			if mode == M.Auctions then return "auctions" end
+			if mode == M.Buy or mode == M.CommoditiesBuy or mode == M.ItemBuy then return "buy" end
+		end
+	end
+	for _, f in ipairs(sellFrames()) do
+		if type(f.IsShown) == "function" and f:IsShown() then return "sell" end
+	end
+	local auctions = ah.AuctionsFrame
+	if type(auctions) == "table" and type(auctions.IsShown) == "function" and auctions:IsShown() then return "auctions" end
+	return "buy"
+end
+
+-- The key's buy step: with Auctionator, the whole list searched in its
+-- Shopping tab once a visit (then the key moves on); without, the next
+-- line of the strip searched in the game's window.
+local function buyStep(lines)
+	if #lines == 0 then return nil end
+	local Au = ns.Auctionator
+	if not A.recipe and Au and Au.CanShop() then
+		if A.shopped then return nil end
+		A.ShopToday(lines)
+		return "auctionator"
+	end
+	local f = buyPage()
+	local onPage = shownItem(f)
+	local current = (onPage and A.Line(onPage)) and onPage or A.lastChip
+	local pick = lines[1]
+	for i, e in ipairs(lines) do
+		if e.i == current then pick = lines[i % #lines + 1] end
+	end
+	A.Search(pick)
+	return "search"
+end
+
+-- The key's sell step: the posts as the green corners rank them (the most
+-- gold first, none a profession never read may need), the next one put in
+-- the game's sell window.
+local function sellStep()
+	local ah, Q = AuctionHouseFrame, ns.Queue
+	local posts = A.Posts()
+	if not (#posts > 0 and Q and type(ah.SetPostItem) == "function" and ItemLocation) then return nil end
+	local now = sellItem()
+	local pick = posts[1]
+	for i, e in ipairs(posts) do
+		if e.i == (now or A.lastSell) then pick = posts[i % #posts + 1] end
+	end
+	local slot = Q.FindInBags(pick.i)
+	if not slot then return nil end
+	A.lastSell = pick.i
+	pcall(ah.SetPostItem, ah, ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot))
+	return "sell"
+end
+
 -- The Next step key at the auction house, on the game's window: the buy
--- page's quantity, else the next line of the list searched, else the next
--- thing to sell put in the game's sell window, else the Auctions tab for
--- undercuts. nil away from the auction house.
+-- page's quantity, then the side you are on first (the sell views: the
+-- next thing to sell put in the game's sell window; else the next line of
+-- the list searched, or with Auctionator today's list in its Shopping tab
+-- once), then the other side, else the Auctions tab for undercuts. nil
+-- away from the auction house.
 function A.Next()
 	if not (ns.Items and ns.Items.AuctionOpen()) then return nil end
+	local side = A.Side()
 	-- Writing in the game's windows off: the step is said, not done.
 	if not ns.WriteBoxes() then
 		local lines = A.Lines()
-		local posts = #lines == 0 and A.Posts() or {}
-		local name = (lines[1] and lines[1].name) or (posts[1] and posts[1].name)
-		ns.Flash(name and string.format(lines[1] and T("Prossimo: cerca «%s».", "Next: search “%s”.") or T("Prossimo: metti in vendita «%s».", "Next: sell “%s”."), ns.Plain(name))
+		local posts = (side == "sell" or #lines == 0) and A.Posts() or {}
+		local sell = posts[1] and (side == "sell" or #lines == 0)
+		local name = sell and posts[1].name or (lines[1] and lines[1].name)
+		ns.Flash(name and string.format(sell and T("Prossimo: metti in vendita «%s».", "Next: sell “%s”.") or T("Prossimo: cerca «%s».", "Next: search “%s”."), ns.Plain(name))
 			or T("La scrittura nelle finestre del gioco è spenta: lo riaccendi in Opzioni › Avanzate.", "Writing in the game's windows is off: turn it back on in Options › Advanced."))
 		return "off"
 	end
@@ -965,39 +1264,19 @@ function A.Next()
 		if d.QuantityInput:GetQuantity() ~= before then return "quantity" end
 	end
 	local lines, sets = A.Lines()
-	if #lines > 0 then
-		local current = (onPage and A.Line(onPage)) and onPage or A.lastChip
-		local pick = lines[1]
-		for i, e in ipairs(lines) do
-			if e.i == current then pick = lines[i % #lines + 1] end
-		end
-		A.Search(pick)
-		return "search"
-	end
-	-- The posts as the green corners have them: the most gold first, none a
-	-- profession never read may need.
-	local Q = ns.Queue
-	local posts = A.Posts()
-	if #posts > 0 and Q and type(ah.SetPostItem) == "function" and ItemLocation then
-		local now = sellItem()
-		local pick = posts[1]
-		for i, e in ipairs(posts) do
-			if e.i == (now or A.lastSell) then pick = posts[i % #posts + 1] end
-		end
-		local slot = Q.FindInBags(pick.i)
-		if slot then
-			A.lastSell = pick.i
-			pcall(ah.SetPostItem, ah, ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot))
-			return "sell"
-		end
-	end
+	local first, second = function() return buyStep(lines) end, sellStep
+	if side == "sell" then first, second = sellStep, function() return buyStep(lines) end end
+	local did = first() or second()
+	if did then return did end
 	if A.HasUndercut() and type(ah.SetDisplayMode) == "function" and AuctionHouseFrameDisplayMode then
 		pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Auctions)
 		return "auctions"
 	end
-	-- A planned craft held back (no complete set) says why; the path, its
+	-- Today's list already in Auctionator's Shopping tab: bought there. A
+	-- planned craft held back (no complete set) says why; the path, its
 	-- next step or what the gold lacks.
-	local why = sets and ((ns.Sets and ns.Sets.WhyLine(sets)) or (A.PathLine(sets)))
+	local why = (A.shopped and #lines > 0 and not A.recipe) and T("La lista di oggi è nella scheda Shopping di Auctionator: compri coi suoi pulsanti.", "Today's list is in Auctionator's Shopping tab: you buy with its buttons.") or nil
+	why = why or (sets and ((ns.Sets and ns.Sets.WhyLine(sets)) or (not A.recipe and A.PathLine(sets))))
 	ns.Flash(why or T("Niente da comprare, vendere o annullare qui.", "Nothing to buy, sell or cancel here."))
 	return "idle"
 end
@@ -1087,6 +1366,9 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	A.Attach()
 	attachBags()
 	A.lastChip, A.written, A.writtenItem = nil, nil, nil
+	-- A new visit: the whole list, and the key's search in Auctionator's
+	-- Shopping tab still to do.
+	A.recipe, A.shopped = nil, nil
 	-- The path's next step joins the buy list (Leveling.lua), so the strip
 	-- has its shopping too.
 	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end
@@ -1100,7 +1382,7 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	end
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
-	A.checking = nil
+	A.checking, A.recipe, A.shopped = nil, nil, nil
 	A.PaintBags()
 end)
 ns.On("BAG_UPDATE_DELAYED", function()

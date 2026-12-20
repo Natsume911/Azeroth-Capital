@@ -860,7 +860,7 @@ AzerothCapitalDB = {
 			[17] = "client 1.60.1 (71309), interface 16001",
 			[18] = "locale itIT",
 		},
-		["ok"] = 35,
+		["ok"] = 36,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -985,67 +985,72 @@ AzerothCapitalDB = {
 				["x"] = "in attesa: si aggancia quando apri una professione",
 			},
 			[29] = {
+				["n"] = "Nel gioco: Professione: Compra i materiali",
+				["ok"] = true,
+				["x"] = "in attesa: si aggancia quando apri una professione",
+			},
+			[30] = {
 				["n"] = "Nel gioco: Istruttore: costo e profitto di ogni ricetta",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri un istruttore",
 			},
-			[30] = {
+			[31] = {
 				["n"] = "Nel gioco: Istruttore: materiali e resa nel tooltip",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[31] = {
+			[32] = {
 				["n"] = "Nel gioco: Disincanto: i tuoi risultati",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[32] = {
+			[33] = {
 				["n"] = "Nel gioco: Asta: comprarlo per disincantare",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri la casa d'aste",
 			},
-			[33] = {
+			[34] = {
 				["n"] = "Nel gioco: Mercante: guadagno all'asta sulla merce",
 				["ok"] = false,
 				["x"] = "spento: manca MerchantFrame",
 			},
-			[34] = {
+			[35] = {
 				["n"] = "Nel gioco: Mercante: una riga nel tooltip della merce",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[35] = {
+			[36] = {
 				["n"] = "Nel gioco: Tooltip delle creature: quanto vale un'uccisione",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[36] = {
+			[37] = {
 				["n"] = "Catalogo del mondo (Efficient Games)",
 				["ok"] = false,
 				["x"] = "spento: manca C_AddOns.LoadAddOn",
 			},
-			[37] = {
+			[38] = {
 				["n"] = "Sessioni di farming: il tuo ritmo",
 				["ok"] = true,
 				["x"] = "registra da sé: nessuna sessione ancora (uccidi, raccogli o pesca nel mondo aperto)",
 			},
-			[38] = {
+			[39] = {
 				["n"] = "Richieste di incantamento: la chat",
 				["ok"] = true,
 				["x"] = "pronto: legge la chat per chi ha Incantamento",
 			},
-			[39] = {
+			[40] = {
 				["n"] = "Scambio: servizi di incantamento",
 				["ok"] = true,
 				["x"] = "0 servizi registrati",
 			},
-			[40] = {
+			[41] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 40,
+		["total"] = 41,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

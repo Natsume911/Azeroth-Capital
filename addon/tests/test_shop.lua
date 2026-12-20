@@ -1,0 +1,544 @@
+-- Tests of "we say what to buy, Auctionator does it": the bridge to
+-- Auctionator's Shopping tab (Auctionator.lua A.Shop), the profession
+-- window's «Buy the materials» (NativeCraft.lua, Sets.lua S.ForRecipe),
+-- the strip over the auction house's search on one recipe or as one
+-- Auctionator button (NativeAuction.lua), the Next step key serving the
+-- side you are on, and the undercut labels that say what to do. Against
+-- the simulated client, with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_shop.lua
+--
+-- The world: sets_world.lua (Elixir of Greater Firepower ×20: 3 Firebloom,
+-- 1 Crystal Vial from a merchant, 3 Fire Oil; Elixir of Brute Force ×10).
+-- Auctionator's API is a stand-in that records what it is asked and checks
+-- what its public API checks (MultiSearch.lua's contract). The mock fails
+-- any purchase, post or cancel the addon would make by itself.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+local W = dofile("sets_world.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(s, part) return type(s) == "string" and s:find(part, 1, true) ~= nil end
+local function joined(t) return table.concat(t or {}, "\n") end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.autoScan = false
+local A, K, S, Au, N = ns.NativeAuction, ns.NativeCraft, ns.Sets, ns.Auctionator, ns.Native
+local ah, prof = mock.installBlizzardFrames()
+
+-- The names the game client gives (an Italian client's own: what its
+-- auction house searches), not the app's.
+local CLIENT = { [W.FIREBLOOM] = "Fiordifuoco", [W.FIRE_OIL] = "Olio di fuoco", [W.GROMSBLOOD] = "Sanguegrom", [W.VIAL] = "Fiala di cristallo", [W.GOGGLES] = "Occhiali della tigre" }
+C_Item.GetItemNameByID = function(id) return CLIENT[id] end
+
+-- ------------------------------------------------ Auctionator's API, a stand-in
+-- MultiSearchAdvanced(callerID, terms) as its public API documents it:
+-- string keys, number/string/boolean values; a value wrapped in double
+-- quotes or holding ; or ^ is refused with an error.
+local asked = {}
+local function auctionator(withSearch)
+	local v1 = {
+		ConvertToSearchString = function(_, t) return '"' .. t.searchString .. '"' end,
+		CreateShoppingList = function() end,
+	}
+	if withSearch then
+		v1.MultiSearchAdvanced = function(caller, terms)
+			for i, t in ipairs(terms) do
+				if type(t.searchString) ~= "string" then error("search term " .. i .. " must have searchString key") end
+				for k, v in pairs(t) do
+					if type(k) ~= "string" or not (type(v) == "number" or type(v) == "string" or type(v) == "boolean") then error("Bad search term " .. i) end
+					if type(v) == "string" and (v:match('^".*"$') or v:match("[;^]")) then error("Search term " .. i .. " key " .. k .. " contains ; or ^ or is wrapped in \"") end
+				end
+			end
+			asked[#asked + 1] = { caller = caller, terms = terms }
+		end
+	end
+	Auctionator = { API = { v1 = v1 } }
+	mock.addons.Auctionator = true
+end
+local function noAuctionator() Auctionator, mock.addons.Auctionator = nil, nil end
+local function termOf(call, name)
+	for _, t in ipairs(call and call.terms or {}) do if t.searchString == name then return t end end
+	return nil
+end
+local function lastFlash() return mock.onScreen[#mock.onScreen] or "" end
+
+-- =====================================================================
+-- 1. The bridge
+-- =====================================================================
+W.state(mock, ns, {})
+do
+	auctionator(true)
+	check(not Au.CanShop(), "the auction house closed: Auctionator's Shopping tab cannot search")
+	local r = Au.Shop({ { i = W.FIREBLOOM, need = 10, max = 110 } })
+	check(not r.ok and r.err == "closed" and #asked == 0, "closed: nothing asked of Auctionator")
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(Au.CanShop(), "open, with an Auctionator that offers the search: it can")
+	-- Our lines in either shape; one name not loaded yet, one Auctionator
+	-- refuses.
+	CLIENT[777001], CLIENT[777002] = nil, "Pozione; forte"
+	mock.loadRequests = {}
+	mock.onScreen = {}
+	r = Au.Shop({
+		{ i = W.FIREBLOOM, need = 80, max = 110, name = "Firebloom" },
+		{ item = W.FIRE_OIL, quantity = 60, ceiling = 300 },
+		{ i = 777001, need = 2, max = 500, name = "Mystery" },
+		{ i = 777002, need = 1, max = 100, name = "Semicolon" },
+		{ i = W.GROMSBLOOD, need = 0, max = 400 },
+	}, "per 20 × Elixir of Greater Firepower")
+	local call = asked[#asked]
+	check(r.ok and #asked == 1 and call.caller == "AzerothCapital", "one search, under our caller name")
+	local fb, oil = termOf(call, "Fiordifuoco"), termOf(call, "Olio di fuoco")
+	check(fb and fb.isExact == true and fb.quantity == 80 and fb.maxPrice == 110, "the client's own name, exact, the quantity and the most to pay in copper: " .. tostring(fb and fb.quantity))
+	check(oil and oil.quantity == 60 and oil.maxPrice == 300 and #call.terms == 2, "the other shape too; a line with nothing to buy is left out: " .. #call.terms)
+	check(not termOf(call, "Firebloom"), "never the app's name: the client's searches its own language")
+	check(#r.skipped == 2 and r.skipped[1].i == 777001 and r.skipped[1].why == "loading" and r.skipped[2].why == "characters", "what was not searched, and why")
+	check(mock.loadRequests[1] == 777001, "the name not loaded yet is asked for")
+	-- (Too long for the middle of the screen: whole in the chat too.)
+	local said = mock.printed[#mock.printed] or ""
+	check(has(lastFlash(), "Auctionator cerca 2 righe per 20 × Elixir of Greater Firepower: compri coi suoi pulsanti.") and has(said, "Non cercati: Mystery (il gioco non ha ancora caricato il nome")
+		and has(said, "Semicolon (Auctionator non accetta il nome"), "said where the player looks: " .. said)
+	check(AzerothCapitalDB.auctionatorShop and AzerothCapitalDB.auctionatorShop.searched == 2 and AzerothCapitalDB.auctionatorShop.skipped == 2, "kept for the self-test")
+	-- Auctionator refuses: its error is caught, the game goes on.
+	local saved = Auctionator.API.v1.MultiSearchAdvanced
+	Auctionator.API.v1.MultiSearchAdvanced = function() error("Auction house is not open") end
+	local errors = #(AzerothCapitalDB.errors or {})
+	local ok, res = pcall(Au.Shop, { { i = W.FIREBLOOM, need = 1, max = 110 } })
+	check(ok and res and not res.ok and has(res.err, "Auction house is not open") and has(AzerothCapitalDB.auctionatorShop.err, "not open"), "an error inside Auctionator is caught, never raised: " .. tostring(res and res.err))
+	check(#(AzerothCapitalDB.errors or {}) == errors and has(lastFlash(), "Auctionator non ha accettato la ricerca"), "and said, not recorded as ours")
+	Auctionator.API.v1.MultiSearchAdvanced = saved
+	-- An Auctionator without the search (an older release): not offered.
+	auctionator(false)
+	check(not Au.CanShop(), "an Auctionator without MultiSearchAdvanced: the game's own window, as before")
+	-- In English.
+	auctionator(true)
+	ns.SetLanguage("en")
+	Au.Shop({ { i = W.FIREBLOOM, need = 3, max = 110 } }, "for 1 × Elixir")
+	check(has(lastFlash(), "Auctionator searches 1 line for 1 × Elixir: you buy with its buttons."), "in English: " .. lastFlash())
+	ns.SetLanguage("it")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	asked = {}
+	noAuctionator()
+end
+
+-- =====================================================================
+-- 2. «Buy the materials» in the profession window
+-- =====================================================================
+local page, form, box = prof.CraftingPage, prof.CraftingPage.SchematicForm, prof.CraftingPage.CreateMultipleInputBox
+prof:Show()
+mock.fire("TRADE_SKILL_SHOW")
+check(N.by["craft:buy"].state == "attached", "the button attaches to the game's recipe pane: " .. tostring(N.by["craft:buy"].why))
+local button = K.buy and K.buy.button
+local function pick(spell)
+	page:SelectRecipe({ recipeID = spell })
+	return K.buy.state
+end
+-- A recipe outside the plan, as the profession window read it.
+local GIANTS, OGRE = 50001, 50002
+ns.db.schematics[GIANTS] = { name = "Elixir of Giants", prof = "Alchemy", out = 9206, min = 1, max = 1, r = { { W.GROMSBLOOD, 2 }, { W.FIREBLOOM, 1 } } }
+ns.db.schematics[OGRE] = { name = "Ogre's Strength", prof = "Alchemy", out = 9207, min = 1, max = 1, r = { { W.GROMSBLOOD, 1 }, { 777003, 2 } } }
+
+-- How many crafts: the plan's, the path's stretch, the game's count box.
+W.state(mock, ns, {})
+do
+	local n, from = K.Crafts(W.ELIXIR)
+	check(n == 20 and from == "plan", "a planned recipe: the plan's crafts left: " .. n .. " " .. from)
+	box.value = 4
+	n, from = K.Crafts(GIANTS)
+	check(n == 4 and from == "box", "any other recipe: the number in the game's own count box: " .. n .. " " .. from)
+	box.value = 0
+	check(K.Crafts(GIANTS) == 1, "an empty box: one craft")
+	-- The path's stretch: its crafts, and its ceilings (a tenth over the
+	-- path's price, Leveling.lua L.Shopping).
+	local C = ns.CraftQueue
+	local savedStep, savedInfo = C.PathStep, C_TradeSkillUI.GetBaseProfessionInfo
+	C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Alchemy", skillLevel = 200, maxSkillLevel = 225 } end
+	local row = { kind = "c", share = 1, crafts = 7, from = 200, to = 210,
+		step = { id = GIANTS, x = 7, m = { { W.GROMSBLOOD, 14, 0, 14, 0, 0, "auction", 0, "Gromsblood" }, { W.FIREBLOOM, 7, 0, 7, 0, 0, "auction", 0, "Firebloom" } } } }
+	local path = { buy = { { W.GROMSBLOOD, 10, 0, 3500 }, { W.FIREBLOOM, 10, 0, 1000 } } }
+	C.PathStep = function() return { spell = GIANTS, name = "Elixir of Giants", crafts = 7, n = 0, ready = 0, known = true, row = row, path = path } end
+	n, from = K.Crafts(GIANTS)
+	check(n == 7 and from == "path", "the path's recipe: its stretch: " .. n .. " " .. from)
+	local r = K.Set(GIANTS)
+	local grom
+	for _, g in ipairs(r.reagents) do if g.i == W.GROMSBLOOD then grom = g end end
+	-- Firebloom has a line in the plan: the plan's ceiling stands.
+	check(grom and grom.from == "plan" and grom.max == 400, "a reagent the plan buys: the plan's most to pay")
+	local saveShop = AzerothCapitalAppData.shopping
+	AzerothCapitalAppData.shopping = {}
+	r = K.Set(GIANTS)
+	for _, g in ipairs(r.reagents) do if g.i == W.GROMSBLOOD then grom = g end end
+	check(grom.from == "path" and grom.max == 386 and r.fit == 7, "one the plan does not buy: the path's (350 a tenth over, 386): " .. tostring(grom.max) .. " " .. tostring(grom.from) .. " " .. r.fit)
+	C.PathStep, C_TradeSkillUI.GetBaseProfessionInfo = savedStep, savedInfo
+	-- Neither the plan nor the path: a tenth over its price at this house
+	-- (the path's own rule), and a merchant's reagent by the merchants
+	-- visited.
+	box.value = 4
+	r = K.Set(GIANTS)
+	for _, g in ipairs(r.reagents) do if g.i == W.GROMSBLOOD then grom = g end end
+	local value = select(2, ns.Guard.Ask(W.GROMSBLOOD))
+	check(grom.from == "price" and grom.max == ns.Leveling.Ceiling(value) and r.crafts == 4 and r.from == "box", "the count box's recipe: today's price plus a tenth: " .. tostring(grom.max))
+	local savedVendor = ns.VendorBuyPrice
+	ns.VendorBuyPrice = function(id) if id == W.VIAL then return 20 end return savedVendor(id) end
+	ns.db.schematics[50003] = { name = "Mixture", prof = "Alchemy", out = 9208, min = 1, max = 1, r = { { W.VIAL, 1 }, { W.GROMSBLOOD, 1 } } }
+	r = K.Set(50003)
+	check(#r.merchant == 1 and r.merchant[1].i == W.VIAL and r.merchant[1].max == 20 and #r.lines == 1 and r.lines[1].i == W.GROMSBLOOD, "a merchant sells the vial: from the merchant, not at auction")
+	ns.VendorBuyPrice = savedVendor
+	AzerothCapitalAppData.shopping = saveShop
+end
+
+-- What to buy: the need less what is held, complete sets only, the
+-- merchant's apart.
+W.state(mock, ns, { bags = { [W.FIREBLOOM] = 30 } })
+do
+	local st = pick(W.ELIXIR)
+	local r = st.set
+	local need = {}
+	for _, e in ipairs(r.lines) do need[e.i] = e.need end
+	check(r.crafts == 20 and r.fit == 20 and need[W.FIREBLOOM] == 30 and need[W.FIRE_OIL] == 60, "20 crafts: 60 Firebloom less the 30 held, 60 Fire Oil")
+	check(need[W.VIAL] == nil and #r.merchant == 1 and r.merchant[1].i == W.VIAL and r.merchant[1].need == 20, "the merchant's vials are not on the auction house's list")
+	check(button:IsShown() and not button:IsEnabled() and st.level == "closed" and st.why == "Apri la casa d'aste: te la proporrà per prima.", "the auction house closed: off, and says to open it: " .. tostring(st.why))
+	check(K.Remembered() and K.Remembered().spell == W.ELIXIR and K.Remembered().crafts == 20 and K.Remembered().from == "plan", "and the recipe is remembered for it")
+	-- Its hover: the set's overview.
+	GameTooltip = mock.newTooltip()
+	rawget(button, "OnEnter")(button)
+	local tip = joined(GameTooltip.lines)
+	check(has(tip, "Compra i materiali") and has(tip, "Apri la casa d'aste") and has(tip, "20 creazioni: quelle rimaste nel piano"), "the hover: what it does, how many crafts and why: " .. tip)
+	check(has(tip, "Firebloom: ne hai 30 · da comprare 30 · al massimo 1s 10c (prezzo massimo del piano), dalla scansione"), "per reagent: held, to buy, the most to pay and where it comes from: " .. tip)
+	check(has(tip, "Crystal Vial: ne hai 0 · 20 dal mercante, 20c l'uno") and has(tip, "Totale: ") and has(tip, "per 20 × Elixir of Greater Firepower"), "the merchant's named as such, then the total: " .. tip)
+	check(has(tip, "Puoi spendere 75g: la riserva di 25g resta da parte."), "and the gold behind it")
+	ns.SetLanguage("en")
+	st = pick(W.ELIXIR)
+	check(st.why == "Open the auction house: it will offer this recipe first." and has(button:GetText() or "Buy the materials", "Buy the materials"), "in English: " .. tostring(st.why))
+	ns.SetLanguage("it")
+end
+
+-- Only complete sets: the gold for five crafts buys five crafts' worth.
+W.state(mock, ns, { money = W.KEPT + 5 * 1070 + 500 })
+do
+	local r = pick(W.ELIXIR).set
+	local need = {}
+	for _, e in ipairs(r.lines) do need[e.i] = e.need end
+	check(r.fit == 5 and need[W.FIREBLOOM] == 15 and need[W.FIRE_OIL] == 15 and r.merchant[1].need == 5, "gold for 5 of 20 crafts: 5 whole sets, never 6 Firebloom without their Fire Oil")
+	check(S.FitText(r.batch) == "5 di 20 creazioni: l'oro non basta per le altre", "and says why only 5: " .. tostring(S.FitText(r.batch)))
+end
+
+-- A set that cannot close: off, and why.
+W.state(mock, ns, { money = W.KEPT + 500 })
+do
+	local st = pick(W.ELIXIR)
+	check(not button:IsEnabled() and st.level == "cannot" and st.why == "Elixir of Greater Firepower: l'oro non basta per tutti i materiali di una creazione", "the gold for no craft: " .. tostring(st.why))
+end
+W.state(mock, ns, { gone = { W.FIRE_OIL } })
+do
+	local st = pick(W.ELIXIR)
+	check(st.level == "cannot" and has(st.why, "nessuno vende Fire Oil sotto il prezzo massimo"), "nothing on sale within the most to pay: " .. tostring(st.why))
+end
+W.state(mock, ns, {})
+do
+	box.value = 2
+	local st = pick(OGRE)
+	check(st.level == "cannot" and st.why == "Ogre's Strength: nessun prezzo per #777003 — cercalo alla casa d'aste", "a reagent with no price anywhere: " .. tostring(st.why))
+	-- Everything held: nothing to buy.
+	W.state(mock, ns, { bags = { [W.FIREBLOOM] = 60, [W.FIRE_OIL] = 60, [W.VIAL] = 20 } })
+	st = pick(W.ELIXIR)
+	check(st.level == "held" and st.why == "Hai tutti i materiali." and not button:IsEnabled(), "all held: " .. tostring(st.why))
+	W.state(mock, ns, { bags = { [W.FIREBLOOM] = 60, [W.FIRE_OIL] = 60 } })
+	st = pick(W.ELIXIR)
+	check(st.level == "merchant" and st.why == "Solo dal mercante: 20 Crystal Vial.", "only the merchant's left: " .. tostring(st.why))
+	-- A recipe nothing knows the reagents of: no button.
+	page:SelectRecipe({ recipeID = 99998 })
+	check(not button:IsShown(), "a recipe whose reagents are not known: no button")
+end
+
+-- The auction house open, without Auctionator: the strip on this recipe.
+W.state(mock, ns, { bags = { [W.FIREBLOOM] = 30 } })
+do
+	K.ForgetRemembered()
+	ah:Show()
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local bar = A.bar
+	check(bar.chips[1]:IsShown() and not (A.special.auctionator and A.special.auctionator:IsShown()), "without Auctionator: the chips, as before")
+	local st = pick(W.ELIXIR)
+	check(st.enabled and st.mode == "chips" and button:IsEnabled(), "open: on, the strip's way")
+	button:Click()
+	check(A.recipe and A.recipe.spell == W.ELIXIR and bar.label:GetText() == "Per 20 × Elixir of Greater Firepower:", "the strip serves this recipe alone, titled: " .. tostring(bar.label:GetText()))
+	local shown = {}
+	for _, b in ipairs(bar.chips) do if b:IsShown() and b.entry then shown[#shown + 1] = b.entry.i end end
+	check(#shown == 2 and shown[1] == W.FIREBLOOM and shown[2] == W.FIRE_OIL, "only its reagents to buy at auction (no vial, no Gromsblood of the other craft): " .. table.concat(shown, ","))
+	check(A.special.back:IsShown() and A.special.back.text:GetText() == "Tutta la lista", "a way back to the whole list")
+	check(has(bar.why:GetText(), "Dal mercante: 20 Crystal Vial") and bar.why:IsShown(), "the merchant's said in its line: " .. tostring(bar.why:GetText()))
+	local d = ah.CommoditiesBuyFrame.BuyDisplay
+	check(ah.selected == W.FIREBLOOM and ah.CommoditiesBuyFrame:IsShown() and d.QuantityInput.value == 30, "the first reagent's buy page opens, the quantity written: " .. tostring(d.QuantityInput.value))
+	-- The key goes through the recipe's lines.
+	check(ns.NextAction() == "search" and ah.selected == W.FIRE_OIL and d.QuantityInput.value == 60, "the key: the next reagent of the recipe")
+	-- Back.
+	A.special.back:Click()
+	check(A.recipe == nil and bar.label:GetText() == "Da comprare:" and not A.special.back:IsShown(), "back to the whole list")
+	-- The recipe bought in full: back by itself, said.
+	button:Click()
+	W.state(mock, ns, { bags = { [W.FIREBLOOM] = 60, [W.FIRE_OIL] = 60 } })
+	A.RefreshChips()
+	check(A.recipe == nil and has(lastFlash(), "Elixir of Greater Firepower: dal mercante restano 20 Crystal Vial."), "its set bought: the whole list is back, and what is left is said: " .. lastFlash())
+	check(#mock.violations == 0 and #mock.calls == 0, "nothing bought: the game's Buy button buys")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
+-- With Auctionator: one click, its Shopping tab, filtered.
+W.state(mock, ns, { bags = { [W.FIREBLOOM] = 30 } })
+do
+	auctionator(true)
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local st = pick(W.ELIXIR)
+	check(st.enabled and st.mode == "auctionator", "with Auctionator: its way")
+	GameTooltip = mock.newTooltip()
+	rawget(button, "OnEnter")(button)
+	check(has(joined(GameTooltip.lines), "Clic: la scheda Shopping di Auctionator cerca questi materiali"), "its hover says so")
+	asked = {}
+	button:Click()
+	local call = asked[1]
+	local fb, oil = termOf(call, "Fiordifuoco"), termOf(call, "Olio di fuoco")
+	check(#asked == 1 and fb and fb.quantity == 30 and fb.maxPrice == 110 and oil and oil.quantity == 60 and oil.maxPrice == 300, "the set's lines: client names, quantities, ceilings")
+	check(not termOf(call, "Fiala di cristallo") and #call.terms == 2, "the merchant's vial is not searched")
+	check(has(lastFlash(), "Auctionator cerca 2 righe per 20 × Elixir of Greater Firepower"), "and said: " .. lastFlash())
+	check(A.recipe == nil, "the strip stays on the whole list")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	noAuctionator()
+end
+
+-- Remembered with the auction house closed: offered first when it opens.
+W.state(mock, ns, { bags = { [W.FIREBLOOM] = 30 } })
+do
+	pick(W.ELIXIR)
+	check(K.Remembered() and K.Remembered().spell == W.ELIXIR, "remembered")
+	ah:Show()
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local chip = A.special.remembered
+	check(chip and chip:IsShown() and chip.text:GetText() == "|cffd9b866Per 20 × Elixir of Greater Firepower|r", "the strip's first entry: the recipe: " .. tostring(chip and chip.text:GetText()))
+	GameTooltip = mock.newTooltip()
+	GameTooltip.SetOwner = function() end
+	rawget(chip, "OnEnter")(chip)
+	check(has(joined(GameTooltip.lines), "la ricetta che hai guardato nella finestra della professione") and has(joined(GameTooltip.lines), "Fire Oil: ne hai 0 · da comprare 60"), "its hover: the set's overview")
+	chip:Click()
+	check(A.recipe and A.recipe.spell == W.ELIXIR and ah.selected == W.FIREBLOOM and K.Remembered() == nil, "a click: the strip on that recipe, its first page open; no longer remembered")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(A.recipe == nil, "closing the auction house ends it")
+	-- With Auctionator, the remembered recipe's chip searches its set there.
+	pick(W.ELIXIR)
+	auctionator(true)
+	asked = {}
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	A.special.remembered:Click()
+	check(#asked == 1 and termOf(asked[1], "Fiordifuoco") and termOf(asked[1], "Fiordifuoco").quantity == 30, "with Auctionator: the remembered recipe's set in its Shopping tab")
+	-- Kept a day at most.
+	pick(W.ELIXIR)
+	mock.now = mock.now + 25 * 3600
+	check(K.Remembered() == nil, "a day later it is forgotten")
+	mock.now = mock.now - 25 * 3600
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	noAuctionator()
+end
+prof:Hide()
+mock.fire("TRADE_SKILL_CLOSE")
+K.ForgetRemembered()
+
+-- =====================================================================
+-- 3. The auction house with Auctionator: one button instead of the chips
+-- =====================================================================
+W.state(mock, ns, {})
+do
+	auctionator(true)
+	ah:Show()
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local bar = A.bar
+	local b = A.special.auctionator
+	local chips = 0
+	for _, c in ipairs(bar.chips) do if c:IsShown() then chips = chips + 1 end end
+	check(b and b:IsShown() and b.text:GetText() == "Compra la lista di oggi con Auctionator" and chips == 0 and not (bar.more and bar.more:IsShown()), "the chips give way to one button: " .. tostring(b and b.text:GetText()))
+	GameTooltip = mock.newTooltip()
+	GameTooltip.SetOwner = function() end
+	rawget(b, "OnEnter")(b)
+	check(has(joined(GameTooltip.lines), "Firebloom ×80 max 1s 10c") and has(joined(GameTooltip.lines), "Compri coi suoi pulsanti"), "its hover lists the lines: " .. joined(GameTooltip.lines))
+	asked = {}
+	b:Click()
+	local call = asked[1]
+	check(#asked == 1 and #call.terms == 4 and termOf(call, "Fiordifuoco").quantity == 80 and termOf(call, "Olio di fuoco").quantity == 60
+		and termOf(call, "Sanguegrom").quantity == 20 and termOf(call, "Occhiali della tigre").quantity == 2 and termOf(call, "Occhiali della tigre").maxPrice == 1000,
+		"the whole list, the same complete sets and the bargain: " .. (call and #call.terms or 0))
+	check(not termOf(call, "Fiala di cristallo"), "the merchant's never")
+	-- Today's buy action for a bargain at the auction house goes there too.
+	local act = ns.Home.Action({ kind = "deal", item = W.GOGGLES, n = 2, max = 1000, what = "2× Flying Tiger Goggles: occasione" })
+	check(act and act.label == "Cercalo con Auctionator", "Today's bargain at the auction house: with Auctionator: " .. tostring(act and act.label))
+	asked = {}
+	check(act.run() == true and #asked == 1 and #asked[1].terms == 1 and asked[1].terms[1].searchString == "Occhiali della tigre" and asked[1].terms[1].quantity == 2, "its button searches it in the Shopping tab")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	noAuctionator()
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	act = ns.Home.Action({ kind = "deal", item = W.GOGGLES, n = 2, max = 1000 })
+	check(act and act.label == "Cercalo alla casa d'aste" and A.bar.chips[1]:IsShown() and not A.special.auctionator:IsShown(), "without Auctionator: as before")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
+-- =====================================================================
+-- 4. The Next step key serves the side you are on
+-- =====================================================================
+W.state(mock, ns, {})
+do
+	AzerothCapitalAppData.posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } }
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	ah.CommoditiesSellFrame.shown, ah.ItemSellFrame.shown, ah.CommoditiesBuyFrame.shown = false, false, false
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	check(A.Side() == "buy" and ns.NextAction() == "search" and ah.selected == W.FIREBLOOM, "on the buy views: buying first")
+	-- The sell tab: selling first, while there is still something to buy.
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.ItemSell)
+	check(A.Side() == "sell" and #A.Lines() > 0, "on the sell views, with lines still to buy")
+	check(ns.NextAction() == "sell" and ah.CommoditiesSellFrame.location and ah.CommoditiesSellFrame.location.slot == 3, "the key sells first: the next post in the game's sell window")
+	-- A client without the display mode: the sell window shown says it.
+	local get = ah.GetDisplayMode
+	ah.GetDisplayMode = nil
+	check(A.Side() == "sell", "without the mode: the sell window shown")
+	ah.CommoditiesSellFrame.shown = false
+	check(A.Side() == "buy", "none shown: the buy side")
+	ah.GetDisplayMode = get
+	-- With Auctionator: the buy step once (its Shopping tab), then selling.
+	auctionator(true)
+	asked = {}
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	check(ns.NextAction() == "auctionator" and #asked == 1 and #asked[1].terms == 4, "with Auctionator, the buy step: today's list in its Shopping tab")
+	check(ns.NextAction() == "sell" and #asked == 1, "then the key moves on to selling")
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	check(ns.NextAction() == "sell" and #asked == 1, "once a visit")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	check(ns.NextAction() == "auctionator" and #asked == 2, "a new visit: again")
+	-- Nothing left to sell: on the sell side the key buys.
+	noAuctionator()
+	AzerothCapitalAppData.posts = {}
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.CommoditiesSell)
+	check(ns.NextAction() == "search", "nothing to sell: the sell side searches what to buy")
+	check(#mock.violations == 0 and #mock.calls == 0, "the key never buys, posts or cancels")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
+-- =====================================================================
+-- 5. The undercut labels say what to do
+-- =====================================================================
+W.state(mock, ns, {})
+do
+	AzerothCapitalAppData.prices[765] = { 60, 60, 3000 } -- 300 sold a day
+	AzerothCapitalAppData.posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } }
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local auction = { auctionID = 41, itemKey = { itemID = 765 }, quantity = 7, buyoutAmount = 60, status = 0, timeLeftSeconds = 43200 }
+	local function row()
+		local r = mock.widget()
+		r.rowData = auction
+		r.scripts = {}
+		rawset(r, "HookScript", function(self, name, fn) self.scripts[name] = fn end)
+		rawset(r, "CreateFontString", function()
+			local fs = mock.widget()
+			rawset(fs, "SetTextColor", function(self, cr, cg, cb) rawset(self, "color", { cr, cg, cb }) end)
+			return fs
+		end)
+		return r
+	end
+	local function live(levels) ns.Guard.live[765] = { at = ns.Now(), levels = levels, total = 0 } end
+	-- 100 units under yours, more than a quarter of the 300 sold a day, and
+	-- going under them stays above the plan's 40c: cancel.
+	live({ { 50, 100, "Varek" } })
+	local r1 = row()
+	check(A.PaintRow(r1), "an undercut auction is labelled")
+	local label = A.Added(r1).label
+	check(label:GetText() == "Annulla · sotto: 50c · Varek" and label.color[1] == 1 and label.color[2] < 0.5, "red «Annulla» when a cancel and a new post pay: " .. tostring(label:GetText()))
+	GameTooltip = mock.newTooltip()
+	GameTooltip.IsShown = function(self) return self.shown == true end
+	r1.scripts.OnEnter(r1)
+	local tip = joined(GameTooltip.lines)
+	check(has(tip, "Annullala e rimettila") and has(tip, "100 in vendita sotto il tuo prezzo di 60c, il più basso a 50c (Varek).") and has(tip, "Rimetterla a 49c resta sopra il tuo minimo di 40c; annullando perdi il deposito."),
+		"its hover says why: " .. tip)
+	check(has(tip, "Annulli col pulsante Annulla del gioco."), "and that the game's button cancels")
+	-- The game's own tooltip of the row comes first: ours is added under it.
+	GameTooltip = mock.newTooltip()
+	GameTooltip.IsShown = function(self) return self.shown == true end
+	GameTooltip:AddLine("Silverleaf")
+	GameTooltip:Show()
+	r1.scripts.OnEnter(r1)
+	check(GameTooltip.lines[1] == "Silverleaf" and has(GameTooltip.lines[2], "Annullala"), "under the game's own lines, never in place of them")
+	-- Few units ahead: they sell soon. Wait, amber.
+	live({ { 50, 60, "Varek" } })
+	local r2 = row()
+	A.PaintRow(r2)
+	label = A.Added(r2).label
+	check(label:GetText() == "Aspetta · sotto: 50c · Varek" and label.color[1] == 1 and label.color[2] > 0.7, "amber «Aspetta» when the units ahead sell soon: " .. tostring(label:GetText()))
+	GameTooltip = mock.newTooltip()
+	GameTooltip.IsShown = function(self) return self.shown == true end
+	r2.scripts.OnEnter(r2)
+	tip = joined(GameTooltip.lines)
+	check(has(tip, "Aspetta: annullarla non conviene") and has(tip, "Sono meno di un quarto di quanti se ne vendono in un giorno (300)"), "and why: " .. tip)
+	-- Under the floor: wait.
+	live({ { 40, 500, "Varek" } })
+	local r3 = row()
+	A.PaintRow(r3)
+	label = A.Added(r3).label
+	GameTooltip = mock.newTooltip()
+	GameTooltip.IsShown = function(self) return self.shown == true end
+	r3.scripts.OnEnter(r3)
+	check(label:GetText() == "Aspetta · sotto: 40c · Varek" and has(joined(GameTooltip.lines), "Per passarle davanti scenderesti a 39c, sotto il tuo minimo di 40c."), "amber when going under would pass the floor: " .. joined(GameTooltip.lines))
+	-- The same judgement as the quiet check of your auctions.
+	check(ns.Queue.Hold(765, 50, 100) == nil and ns.Queue.Hold(765, 50, 60) == "soon" and ns.Queue.Hold(765, 40, 500) == "floor", "one rule (AuctionQueue.lua Q.Hold)")
+	-- No longer undercut: the label and its reason go.
+	live({ { 70, 100, "Varek" } })
+	A.PaintRow(r1)
+	check(not A.Added(r1).label:IsShown(), "no longer undercut: no label")
+	GameTooltip = mock.newTooltip()
+	GameTooltip.IsShown = function(self) return self.shown == true end
+	r1.scripts.OnEnter(r1)
+	check(#GameTooltip.lines == 0, "and no reason on its hover")
+	-- In English.
+	ns.SetLanguage("en")
+	live({ { 50, 100, "Varek" } })
+	A.PaintRow(r1)
+	check(A.Added(r1).label:GetText() == "Cancel · undercut: 50c · Varek", "in English: " .. tostring(A.Added(r1).label:GetText()))
+	live({ { 50, 60, "Varek" } })
+	A.PaintRow(r1)
+	check(A.Added(r1).label:GetText() == "Wait · undercut: 50c · Varek", "Wait, in English")
+	ns.SetLanguage("it")
+	check(#mock.violations == 0 and #mock.calls == 0, "nothing cancelled: the game's Cancel button does")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
+check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. ((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].m or ""))
+
+io.write(string.format("shop tests: %d passed, %d failed\n", passed, failures))
+os.exit(failures == 0 and 0 or 1)
