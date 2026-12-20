@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.17.0
 
 ### Added
 - **Works best with Auctionator: Azeroth Capital says what to buy and sell, Auctionator does it in a few clicks.** At the auction house, with Auctionator installed, the chips over the search give way to one button, *Buy today's list with Auctionator* (*Compra la lista di oggi con Auctionator*): Auctionator's Shopping tab opens with the same complete sets, each line an exact search of the game's own name for the item, with the quantity still missing and the most to pay. You buy with Auctionator's buttons. The Next step key's buy step does the same once a visit (once the search went through whole: a line whose name the game had not loaded yet is searched again at the next press), then moves on to selling; *Today*'s bargains at the auction house (*Search it with Auctionator*) go there too. A name the game has not loaded yet, or one Auctionator refuses, is left out and said; if Auctionator refuses a search, the chips come back for the rest of the visit, so there is always a list to buy from. Without Auctionator everything works as before.
