@@ -439,7 +439,7 @@ def twin(lang, key=""):
 
 # The motion's hidden starting states apply only when the script runs.
 MOTION_HEAD = '<script>document.documentElement.classList.add("js")</script>\n'
-MOTION_KEYS = {"app/"}  # the video stops when it is scrolled away
+MOTION_KEYS = {"", "app/", "addon/"}  # the pages with motion.js: the home's scenes, blocks that rise once, the film
 
 
 class Page:
@@ -531,12 +531,13 @@ def icon(name):
 SHOT_H = {"farm": 1118}
 
 
-def shot(p, key, alt, eager=False, sizes="(max-width: 980px) 94vw, 1100px"):
+def shot(p, key, alt, eager=False, sizes="(max-width: 980px) 94vw, 1100px", load=None):
     """A screenshot of the app (WebP, two widths); the Italian pages show
-    the app in Italian."""
+    the app in Italian. `load`: the loading attributes, when neither the
+    page's first picture nor a lazy one."""
     name = f"shot-{key}{'-it' if p.lang == 'it' else ''}"
     h = SHOT_H.get(key, 1250)
-    load = 'fetchpriority="high"' if eager else 'loading="lazy"'
+    load = load if load is not None else 'fetchpriority="high"' if eager else 'loading="lazy"'
     return (f'<img src="{p.asset(name + "-2000.webp")}" srcset="{p.asset(name + "-1000.webp")} 1000w, {p.asset(name + "-2000.webp")} 2000w" '
             f'sizes="{sizes}" width="2000" height="{h}" alt="{esc(alt)}" {load} decoding="async">')
 
@@ -686,12 +687,17 @@ def video_src(p, name):
         return p.asset("video/" + name) + "?v=" + hashlib.sha256(f.read()).hexdigest()[:10]
 
 
-def video_html(p, lang):
+def video_html(p, lang, cls="", kicker=""):
+    """The film: its poster, and nothing of the video itself until the
+    visitor presses play (motion.js puts one large button over it; without
+    the script the browser's own controls do the same)."""
     t = T[lang]
-    return (f'<section class="section video-band"><div class="wrap">{section_head(t["video_title"], t["video_sub"])}'
-            f'<div class="frame promo"><video controls playsinline preload="metadata" width="1920" height="1080" '
+    return (f'<section class="section film{(" " + cls) if cls else ""}"><div class="wrap">{section_head(t["video_title"], t["video_sub"], kicker)}'
+            f'<div class="frame promo" data-p="enter"><video controls playsinline preload="none" width="1920" height="1080" '
             f'poster="{video_src(p, f"promo-{lang}-poster.webp")}" aria-label="{esc(t["video_title"])}">'
-            f'<source src="{video_src(p, f"promo-{lang}.mp4")}" type="video/mp4"></video></div></div></section>')
+            f'<source src="{video_src(p, f"promo-{lang}.mp4")}" type="video/mp4"></video>'
+            f'<button class="play" type="button" hidden aria-label="{esc(t["film_play"])}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>'
+            f'</div></div></section>')
 
 
 def faq_ld(pairs):
@@ -814,7 +820,8 @@ def footer(p):
     )
     script = f"<script>{p.script}</script>\n" if p.script else ""
     if p.motion:
-        script += f'<script src="{p.asset(HJS)}" defer></script>\n'
+        # Without its script the page is whole and still: nothing waits for it.
+        script += f'<script src="{p.asset(HJS)}" defer onerror="document.documentElement.classList.remove(\'js\')"></script>\n'
     if 'class="dg-' in p.body:
         # A dungeon picture Blizzard's image service does not serve is taken
         # away, leaving the card or banner plain, never a broken image.
@@ -930,7 +937,7 @@ def facts_list(pairs):
 # A picture of the addon in the game is a file the owner adds:
 # assets/game-<name>[-it]-1000.webp (and -2000), listed in site/README.md.
 # While a file is missing its block has no picture: the app's screenshots
-# (a demo market, made-up items) never stand in for the game.
+# (the desktop app) never stand in for the game.
 WIDE = "(max-width: 980px) 94vw, 1100px"  # a picture across the page
 HALF = "(max-width: 900px) 94vw, 540px"  # a picture beside its text
 
@@ -1067,7 +1074,7 @@ def home_market(p, guides):
     links.append(f'<a href="{p.href(p.lang, "guides/")}">{esc(t["see_guides"])}</a>')
     more = f'<div class="read-more"><h3>{esc(t["market_links_title"])}</h3><ul>{"".join(f"<li>{x}</li>" for x in links)}</ul></div>'
     if not MARKET:
-        return f'<section class="section alt"><div class="wrap">{more}</div></section>'
+        return f'<section class="act alt"><div class="wrap">{more}</div></section>'
     m = MARKET
     lists = m.lists(m.default)
     house = m.label(m.default)
@@ -1078,7 +1085,7 @@ def home_market(p, guides):
         kind = "traded" if lists["traded"] else "listed"
         cols = f'<div class="plist"><h3>{esc(t["prices_band_" + kind].format(house=house))}</h3><ol>{list_rows(p, kind, lists[kind][:6])}</ol></div>'
     since = t["market_text"].format(date=day(m.days[0], p.lang))
-    return f"""<section class="section alt market-band"><div class="wrap">
+    return f"""<section class="act alt market-band" data-p="enter"><div class="wrap">
   {section_head(t['market_title'], since)}
   <div class="movers">{cols}</div>
   {score_line(p) if p.lang == 'en' else ''}
@@ -1088,26 +1095,97 @@ def home_market(p, guides):
 {market_cfg(p, "home")}"""
 
 
+def home_scene(p):
+    """The one pinned scene: the app's Today page from a close-up of its
+    first row to the whole page, as the visitor scrolls; under it, what
+    Today does and what the picture shows. Without the script, or with
+    reduced motion, the title and the whole picture, one under the other."""
+    t = T[p.lang]
+    full = p.asset(f"shot-today{'-it' if p.lang == 'it' else ''}-2000.webp")
+    say = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", esc(t["scene_say"]))
+    return f"""<section class="scene" id="today" data-p="pin">
+  <div class="scene-pin">
+    <div class="scene-title"><p class="kicker">{esc(t['scene_kicker'])}</p><h2>{t['scene_title']}</h2></div>
+    <a class="scene-shot frame" href="{full}">{shot(p, "today", t["app_shot_alt"], sizes="2000px", load='decoding="async"')}</a>
+  </div>
+</section>
+<section class="act alt scene-after">
+  <div class="wrap">
+    <p class="say" data-reveal>{say}</p>
+    <p class="fine" data-reveal style="--d:1">{esc(t['scene_note'])} {esc(t['app_shot_caption'])}</p>
+  </div>
+</section>"""
+
+
+def home_rail(p):
+    """Where the addon shows up in the game, one card a window: its picture
+    once the file is there (game_pic), the lines the addon writes until
+    then. A row to scroll sideways; motion.js adds the dots and arrows."""
+    t = T[p.lang]
+    cards = ""
+    for key, label, title, text, lines in t["places"]:
+        more = (f' <a href="{p.href(p.lang, "enchanting/")}">{esc(t["see_enchanting"])}</a>' if key == "enchant" else "")
+        cards += (f'<article class="gcard"><p class="kicker">{esc(label)}</p><h3>{esc(title)}</h3><p>{esc(text)}{more}</p>'
+                  f'{game_pic(p, key, sizes="(max-width: 640px) 84vw, 500px") or says(t, lines)}</article>')
+    arrow = icon("arrow")
+    return (f'<div class="rail-box"><div class="rail" data-rail tabindex="0" role="group" aria-label="{esc(t["how_title"])}">{cards}</div>'
+            f'<div class="pill" hidden><button type="button" aria-label="{esc(t["rail_prev"])}">{arrow}</button><span class="dots"></span>'
+            f'<button type="button" aria-label="{esc(t["rail_next"])}">{arrow}</button></div></div>')
+
+
+VIEWER = ("market", "production", "path", "services")
+
+
+def home_viewer(p):
+    """The desktop app in four steps: on a wide screen the text scrolls
+    past one screenshot that stays and changes with the step read; on a
+    phone, and without the script, each step carries its own screenshot."""
+    t = T[p.lang]
+    items = sorted((x for x in t["showcase"] if x[0] in VIEWER), key=lambda x: VIEWER.index(x[0]))
+    steps = stage = ""
+    for i, (key, kicker, title, text, _points) in enumerate(items):
+        full = p.asset(f"shot-{key}{'-it' if p.lang == 'it' else ''}-2000.webp")
+        steps += (f'<article class="step{"" if i else " on"}"><div class="step-text"><p class="kicker">{esc(kicker)}</p><h3>{esc(title)}</h3><p>{esc(text)}</p></div>'
+                  f'<a class="frame step-pic" href="{full}">{shot(p, key, title, sizes=HALF)}</a></article>')
+        stage += shot(p, key, "", sizes="(max-width: 1240px) 56vw, 690px").replace("<img ", f'<img{"" if i else " class=\"on\""} ', 1)
+    return (f'<div class="viewer"><div class="steps">{steps}</div>'
+            f'<div class="stage" aria-hidden="true"><div class="frame">{stage}</div></div></div>')
+
+
+def home_tiles(p):
+    """Six tiles, one fact each, the numbers still: what the last collection
+    read (with MARKET_DATA), what it costs, two of the app's pages, the
+    languages."""
+    t = T[p.lang]
+    sep = "." if p.lang == "it" else ","
+    tiles = []
+    if MARKET:
+        m = MARKET
+        auctions = sum(r[3] for h in m.current.values() for r in h.values())
+        tiles.append(f'<b>{f"{auctions:,}".replace(",", sep)}</b><p>{esc(t["tile_auctions"])}</p>')
+        tiles.append(f'<b>{len(m.houses)}</b><p>{esc(t["tile_houses"])}</p>')
+    tiles.append(f'<b>{esc(t["tile_free"][0])}</b><p>{esc(t["tile_free"][1])}</p>')
+    for key in ("cross", "farm"):
+        _k, kicker, title, _text, _points = next(x for x in t["showcase"] if x[0] == key)
+        tiles.append(f'<p class="kicker">{esc(kicker)}</p><h3>{esc(title)}</h3>'
+                     f'<a class="tile-pic" href="{p.href(p.lang, "app/")}">{shot(p, key, title, sizes="(max-width: 640px) 94vw, 520px")}</a>')
+    tiles.append(f'<b>{esc(t["tile_langs"][0])}</b><p>{esc(t["tile_langs"][1])}</p>')
+    cells = "".join(f'<li class="tile{" pic" if "tile-pic" in x else ""}" data-reveal style="--d:{i % 3}">{x}</li>' for i, x in enumerate(tiles))
+    return (f'<section class="act"><div class="wrap"><h2 class="sr">{esc(t["tiles_title"])}</h2>'
+            f'<ul class="tiles">{cells}</ul><p class="fine">{esc(t["app_shot_note"])}</p></div></section>')
+
+
 def home(lang, guides):
     """The addon first: what it is, beside what the auction house sells for
-    this hour; where it shows up in the game; the week's market; the
-    optional desktop app; the questions before installing; the closing
-    band. The rest lives on the addon, app, guides and FAQ pages."""
+    this hour (never animated); one pinned scene on Today; where the addon
+    shows up in the game, as a row of cards; the week's market, in a band
+    that widens to the page; the optional desktop app in four steps; the
+    film; six tiles; the questions before installing; the closing band.
+    The rest lives on the addon, app, guides and FAQ pages."""
     t = T[lang]
     p = Page(lang, "", t["title"], t["description"], ld=[addon_ld(lang)], nav="", page_ld={"about": {"@id": ADDON_ID}})
-    places = ""
-    for key, label, title, text, lines in t["places"]:
-        pic = game_pic(p, key)
-        more = (f' <a href="{p.href(lang, "enchanting/")}">{esc(t["see_enchanting"])}</a>' if key == "enchant" else "")
-        places += (f'<article class="place{" with-pic" if pic else ""}"><p class="place-where">{esc(label)}</p>'
-                   f'<div class="place-text"><h3>{esc(title)}</h3><p>{esc(text)}{more}</p></div>{pic or says(t, lines)}</article>')
-    hero_pic = game_pic(p, "today", WIDE, eager=True)
-    if hero_pic:
-        files = game_files(lang, "today")
-        p.preload = (f'<link rel="preload" as="image" href="{p.asset(files[-1][1])}" imagesrcset="{", ".join(f"{p.asset(f)} {w}w" for w, f in files)}" '
-                     f'imagesizes="{WIDE}" fetchpriority="high">\n')
     home_faq = [t["faq"][i] for i in t["faq_home"]]
-    p.body = f"""<section class="hero">
+    p.body = f"""<section class="hero home-hero">
   <div class="wrap">
     <p class="kicker">{esc(t['hero_kicker'])}</p>
     <h1>{t['hero_title'].replace('<br>', ' <br>')}</h1>
@@ -1120,24 +1198,32 @@ def home(lang, guides):
     </div>
     {home_ledger(p) if MARKET else ""}
   </div>
-  {f'<div class="wrap hero-pic">{hero_pic}</div>' if hero_pic else ""}
 </section>
-<section id="how" class="section">
+{home_scene(p)}
+<section id="how" class="act">
   <div class="wrap">
     {section_head(t['how_title'], t['how_sub'])}
-    <div class="places">{places}</div>
+  </div>
+  {home_rail(p)}
+  <div class="wrap">
     <p class="also">{esc(t['also'])} <a href="{p.href(lang, "addon/")}">{esc(t['see_addon'])}</a></p>
   </div>
 </section>
 {home_market(p, guides[lang])}
-<section class="section">
-  <div class="wrap split">
-    <div class="split-text"><p class="kicker">{esc(t['home_app_kicker'])}</p><h2>{esc(t['home_app_title'])}</h2><p>{esc(t['home_app_text'])}</p>
-      <div class="ctas"><a class="btn" href="{p.href(lang, "app/")}">{esc(t["see_app"])}</a><a class="quiet" href="{p.href(lang, "download/")}">{esc(t["nav_download"])}</a></div></div>
-    {plain_list(t['home_app_points'])}
+<section class="act app-act">
+  <div class="wrap">
+    <div class="split">
+      <div class="split-text" data-reveal><p class="kicker">{esc(t['home_app_kicker'])}</p><h2>{esc(t['home_app_title'])}</h2><p>{esc(t['home_app_text'])}</p>
+        <div class="ctas"><a class="btn" href="{p.href(lang, "app/")}">{esc(t["see_app"])}</a><a class="quiet" href="{p.href(lang, "download/")}">{esc(t["nav_download"])}</a></div></div>
+      <div data-reveal style="--d:1">{plain_list(t['home_app_points'])}</div>
+    </div>
+    {home_viewer(p)}
+    <p class="fine">{esc(t['app_shot_note'])}</p>
   </div>
 </section>
-<section class="section alt">
+{video_html(p, lang, "act alt", t["film_kicker"])}
+{home_tiles(p)}
+<section class="act alt">
   <div class="wrap col">
     {section_head(t['faq_home_title'])}
     {faq_html(home_faq)}
@@ -1148,10 +1234,12 @@ def home(lang, guides):
     p.md = "\n\n".join([
         f"# Azeroth Capital\n\n> {t['description']}",
         re.sub(r"<br>", " ", t["hero_title"]) + "\n\n" + t["definition"] + "\n\n" + t["hero_note"],
+        f"## {t['scene_kicker']}: {re.sub(r'<br>', ' ', t['scene_title'])}\n\n{t['scene_say'].replace('**', '')}",
         f"## {t['how_title']}\n\n{t['how_sub']}\n\n" + "\n".join(
             f"- **{label}: {title}**. {text}" + ("".join(f"\n  - `{x}`" for x in lines)) for _k, label, title, text, lines in t["places"])
         + f"\n\n{t['also']} {url(lang, 'addon/')}",
         f"## {t['home_app_title']}\n\n{t['home_app_text']}\n\n{md_list(t['home_app_points'])}\n\nMore: {url(lang, 'app/')}",
+        f"## {t['video_title']}\n\n{t['video_sub']}\n\n{SITE}assets/video/promo-{lang}.mp4",
         f"## {t['faq_home_title']}\n\n{faq_md(home_faq)}\n\nMore: {url(lang, 'faq/')}",
         f"## {t['dl_title']}\n\n{t['cta_band_text']}\n\n- {t['cta_addon']}: {CURSEFORGE}\n- {t['cta_app']}: {url(lang, 'download/')}",
         f"{t['cta_band_ask']}\n\n- Discord: {DISCORD}\n- {t['nav_feedback']}: {url(lang, 'feedback/')}",
@@ -1239,8 +1327,8 @@ def app_page(lang):
     items = sorted(t["showcase"], key=lambda x: order.index(x[0]))
     plats = "".join(f'<tr><th scope="row">{esc(a)}</th><td>{esc(b)}</td></tr>' for a, b in t["platforms"])
     rows = app_rows(p, items, {"services": (p.href(lang, "enchanting/"), t["see_enchanting"])})
-    # The app's own screenshots, on its page only and said as what they
-    # are: the demo market, with made-up items and prices.
+    # The app's own screenshots, said as what they are: live prices, a
+    # fictional character.
     stage = (f'<figure class="app-shot"><div class="frame">{shot(p, "today", t["app_shot_alt"], eager=True)}</div>'
              f'<figcaption>{esc(t["app_shot_caption"])}</figcaption></figure>')
     p.preload = (f'<link rel="preload" as="image" href="{p.asset("shot-today" + ("-it" if lang == "it" else "") + "-2000.webp")}" '
@@ -1253,7 +1341,7 @@ def app_page(lang):
     {ctas(("primary", p.href(lang, "download/"), t["cta"]))}
   </div>
 </section>
-{video_html(p, lang)}
+{video_html(p, lang, "video-band")}
 <section class="section alt">
   <div class="wrap col">
     {section_head(t['app_more_title'])}
@@ -4768,6 +4856,9 @@ def copy_assets():
     global HJS
     with open(os.path.join(src, "motion.js"), "rb") as f:
         js = f.read()
+    # Published without its comments and indentation (it has no string or
+    # expression that holds "/*" or starts a line with "//").
+    js = b"\n".join(x for x in (line.strip() for line in re.sub(rb"/\*.*?\*/", b"", js, flags=re.S).split(b"\n")) if x and not x.startswith(b"//")) + b"\n"
     HJS = "build/motion-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
     with open(os.path.join(dst, HJS), "wb") as f:
         f.write(js)

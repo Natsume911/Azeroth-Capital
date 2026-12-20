@@ -579,16 +579,20 @@ table.houses.live-farm td:nth-child(5) { min-width: 200px; }
 .dg-banner-img { width: 100%; height: 100%; object-fit: cover; filter: saturate(.9) brightness(.55) blur(1px); transform: scale(1.04); }
 .dg-banner .dg-shade { background: linear-gradient(180deg, rgba(10, 9, 8, .35) 0%, rgba(10, 9, 8, .92) 100%); z-index: auto; }
 
-/* The promotional video (the app's page). */
+/* The film: its poster and one button; the video itself only after a click. */
 .video-band { padding-top: 24px; }
 .promo { max-width: 1100px; background: #0b0a09; }
 .promo video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #0b0a09; }
+.promo .play { position: absolute; left: 28px; bottom: 28px; display: inline-flex; align-items: center; gap: 10px; padding: 14px 24px 14px 18px; border: 0; border-radius: 999px; background: var(--gold); color: #1A1406; font: 600 16.5px/1 var(--sans); cursor: pointer; transition: background .15s; }
+.promo .play::after { content: attr(aria-label); }
+.promo .play[hidden] { display: none; }
+.promo .play:hover { background: var(--gold-hi); }
+.promo .play svg { width: 22px; height: 22px; fill: currentColor; }
 
 /* Home: what it is, beside what the auction house sells for this hour. */
 .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 548px); gap: 40px; align-items: start; }
 .hero-grid.alone { grid-template-columns: minmax(0, 780px); }
 .hero-note { margin-top: 20px; color: var(--dim); font-size: 15px; }
-.hero-pic { margin-top: 56px; }
 .ledger { border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--surface); min-width: 0; }
 .ledger header { padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
 .ledger h2 { font: 600 16px/1.3 var(--sans); letter-spacing: 0; color: var(--text); }
@@ -608,13 +612,6 @@ table.houses.live-farm td:nth-child(5) { min-width: 200px; }
 .ledger-foot { padding: 12px 18px 14px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13.5px; line-height: 1.5; }
 .ledger-foot a { white-space: nowrap; font-weight: 600; }
 
-/* Where the addon shows up: one row a window of the game. */
-.places { border-top: 1px solid var(--line-2); }
-.place { display: grid; grid-template-columns: 170px minmax(0, 1fr) minmax(0, 400px); gap: 14px 40px; align-items: start; padding: 30px 0; border-bottom: 1px solid var(--line); }
-.place-where { font: 600 12px/1.5 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--gold); padding-top: 4px; }
-.place-text h3 { font-size: 20px; }
-.place-text p { margin-top: 8px; color: var(--muted); }
-.also { margin-top: 26px; color: var(--muted); max-width: 860px; }
 /* Lines the addon writes in the game, as it writes them. */
 .says { padding: 2px 0 2px 16px; border-left: 2px solid var(--gold-lo); min-width: 0; }
 .says-h { font: 600 11px/1.4 var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
@@ -666,15 +663,11 @@ dl.facts dd { margin: 0; color: var(--muted); font-size: 16px; }
 
 @media (max-width: 1080px) {
   .hero-grid { grid-template-columns: 1fr; gap: 40px; }
-  .place { grid-template-columns: 150px minmax(0, 1fr); }
-  .place > .says, .place > .game-pic { grid-column: 2; }
 }
 @media (max-width: 980px) {
   .feat { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .place { grid-template-columns: 1fr; gap: 10px; padding: 24px 0; }
-  .place > .says, .place > .game-pic { grid-column: 1; margin-top: 6px; }
   .movers { grid-template-columns: 1fr; }
   dl.facts > div { grid-template-columns: 1fr; }
   .ledger-table .sp { display: none; }
@@ -717,3 +710,162 @@ table.houses.prof-hub td, table.houses.cat-prices td { white-space: nowrap; }
 table.houses.prof-hub td.dim { white-space: normal; }
 .cat-chips { margin-bottom: 40px; }
 h3.cat-title { margin: 30px 0 14px; text-align: center; font-size: 17.5px; }
+
+/* ------------------------------------------------------------------ Home
+   One idea a screen, two backgrounds in turn, and little that moves: blocks
+   rise 30 px once as they come into view, one scene is pinned (Today, from
+   its first row to the whole page), one band widens to the page, the film's
+   card grows into place. Every hidden or moved state sits under `html.js`
+   and `prefers-reduced-motion: no-preference`: without the script, or with
+   reduced motion, the page is whole and still. The price tables never move. */
+:root { --top: 61px; }
+.act { padding: 120px 0; }
+.act.alt { background: var(--bg-2); }
+.act h2 { font-size: clamp(28px, 3.7vw, 46px); line-height: 1.08; letter-spacing: -.02em; }
+.act .section-head { margin-bottom: 48px; }
+.act .section-head .sub { font-size: clamp(17.5px, 1.6vw, 20px); line-height: 1.5; margin-top: 16px; }
+.act .section-head .kicker { margin-bottom: 16px; }
+.fine { color: var(--dim); font-size: 13.5px; line-height: 1.55; max-width: 860px; margin-top: 28px; }
+.also { margin-top: 20px; color: var(--muted); max-width: 860px; }
+
+.home-hero { padding: 44px 0 40px; border-bottom: 0; }
+.home-hero .hero-grid { margin-top: 24px; }
+.home-hero h1 { font-size: clamp(32px, 4.7vw, 60px); line-height: 1.06; }
+@keyframes rise { from { opacity: 0; transform: translateY(30px); } }
+
+/* Today, pinned. Still: the title, then the whole picture. */
+.scene { background: var(--bg-2); padding-top: 96px; }
+.scene-pin { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
+.scene-title { margin-bottom: 40px; }
+.scene-title .kicker { font-size: 14px; margin-bottom: 18px; }
+.scene-title h2 { font: 650 clamp(38px, 6.6vw, 88px)/1.02 var(--sans); letter-spacing: -.03em; }
+.scene-shot { display: block; }
+.scene-after { padding-top: 72px; }
+.say { max-width: 900px; font: 600 clamp(22px, 2.7vw, 34px)/1.28 var(--sans); letter-spacing: -.015em; color: var(--dim); }
+.say b { color: var(--text); font-weight: inherit; }
+
+/* Where the addon shows up: a row of cards to scroll sideways, the next
+   one showing at the edge. */
+.rail-box { position: relative; }
+.rail { --pad: max(24px, calc((100% - var(--max)) / 2 + 24px)); display: flex; gap: 20px; overflow-x: auto; padding: 4px var(--pad) 28px; scroll-padding-inline: var(--pad);
+        scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+.gcard { flex: 0 0 min(500px, 84%); scroll-snap-align: start; display: flex; flex-direction: column; padding: 30px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); }
+.gcard h3 { font-size: clamp(21px, 2vw, 26px); line-height: 1.2; letter-spacing: -.012em; }
+.gcard > p { margin: 12px 0 26px; color: var(--muted); font-size: 16px; }
+.gcard > .kicker { margin: 0 0 14px; color: var(--gold); font-size: 12px; }
+.gcard .says, .gcard .game-pic { margin-top: auto; }
+.gcard .says { padding: 16px 18px; border: 1px solid var(--line); border-left: 2px solid var(--gold-lo); border-radius: 10px; background: #0C0B09; }
+.gcard .says li { font: 14px/1.55 var(--mono); }
+.pill { position: sticky; bottom: 18px; z-index: 5; width: max-content; margin: 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 999px; background: var(--well); border: 1px solid var(--line-2); }
+.pill[hidden] { display: none; }
+.pill button { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--text); cursor: pointer; }
+.pill button:hover { background: rgba(217, 184, 102, .14); }
+.pill button:disabled { color: var(--dim); opacity: .5; cursor: default; background: none; }
+.pill button svg { width: 18px; height: 18px; }
+.pill button:first-child svg { transform: scaleX(-1); }
+.dots { display: flex; align-items: center; gap: 7px; padding: 0 8px; }
+.dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--dim); opacity: .55; transition: width .3s, background .3s, opacity .3s; }
+.dots i.on { width: 20px; background: var(--gold); opacity: 1; }
+
+/* The week's market: the band is a rounded card that widens to the page
+   as it comes up; what it holds is still. */
+.act.market-band { background: var(--surface); }
+.market-band .plist { background: var(--bg-2); }
+
+/* The desktop app in four steps. Still: each step with its screenshot. */
+.app-act .split { align-items: end; margin-bottom: 72px; }
+.app-act .split-text > p { font-size: 17.5px; }
+.viewer .stage { display: none; }
+.step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px 48px; align-items: center; padding: 34px 0; border-top: 1px solid var(--line); }
+.step h3 { font-size: clamp(21px, 2vw, 26px); line-height: 1.2; letter-spacing: -.012em; }
+.step-text > p:last-child { margin-top: 12px; color: var(--muted); }
+.step .kicker { margin-bottom: 12px; }
+.step-pic { display: block; }
+.step-pic:hover { border-color: var(--gold); }
+
+/* Six tiles, one fact each. */
+.tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.tile { position: relative; min-height: 300px; display: flex; flex-direction: column; justify-content: flex-end; padding: 30px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
+.tile > b { font: 650 clamp(44px, 5.4vw, 72px)/1 var(--sans); letter-spacing: -.03em; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.tile > b + p { margin-top: 12px; color: var(--muted); font-size: 17px; line-height: 1.4; max-width: 15em; }
+.tile.pic { justify-content: flex-start; padding-bottom: 0; }
+.tile.pic .kicker { margin-bottom: 10px; }
+.tile.pic h3 { font-size: 21px; line-height: 1.25; }
+.tile-pic { display: block; margin: 24px -30px 0 0; flex: 1; min-height: 150px; border: 1px solid var(--line-2); border-width: 1px 0 0 1px; border-radius: 10px 0 0 0; overflow: hidden; }
+.tile-pic img { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+
+.film .promo { margin: 0 auto; }
+
+@media (min-width: 901px) {
+  /* With the script, on a wide screen: the steps' text scrolls past one
+     screenshot that stays and changes with the step read. */
+  html.js .viewer { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 64px; margin-right: max(-130px, calc((var(--max) - 100vw) / 2 + 24px)); }
+  html.js .viewer .stage { display: grid; align-items: center; position: sticky; top: var(--top); height: calc(100vh - var(--top)); }
+  html.js .stage .frame { aspect-ratio: 16 / 10; }
+  html.js .stage img { position: absolute; inset: 0; height: 100%; object-fit: cover; object-position: 0 0; opacity: 0; transition: opacity .4s; }
+  html.js .stage img.on { opacity: 1; }
+  html.js .step { display: flex; align-items: center; min-height: 56vh; padding: 0; border: 0; transition: opacity .4s; }
+  html.js .step-pic { display: none; }
+}
+@media (max-width: 900px) {
+  .act { padding: 84px 0; }
+  .app-act .split { margin-bottom: 44px; }
+  /* A phone: the steps side by side, to scroll like the cards. */
+  .steps { --pad: 24px; display: flex; gap: 16px; overflow-x: auto; margin: 0 -24px; padding: 4px var(--pad) 20px; scroll-padding-inline: var(--pad); scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+  .step { flex: 0 0 min(440px, 86%); scroll-snap-align: start; display: flex; flex-direction: column-reverse; justify-content: flex-end; align-items: stretch; gap: 22px; padding: 14px 14px 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
+  .step-text { padding: 0 8px; }
+  .tiles { grid-template-columns: 1fr 1fr; }
+  .tile { min-height: 240px; }
+}
+@media (max-width: 640px) {
+  .act { padding: 68px 0; }
+  .act .section-head { margin-bottom: 32px; }
+  .scene { padding-top: 64px; }
+  .scene-pin { padding: 0 18px; }
+  .scene-after { padding-top: 44px; }
+  .rail { --pad: 18px; gap: 14px; }
+  .gcard { padding: 24px; border-radius: 18px; }
+  .steps { --pad: 18px; margin: 0 -18px; }
+  .tiles { grid-template-columns: 1fr; gap: 14px; }
+  .tile { min-height: 0; padding: 26px; border-radius: 18px; }
+  .tile > b { margin-top: 40px; }
+  .tile-pic { margin-right: -26px; aspect-ratio: 16 / 9; }
+  .promo .play { left: 14px; bottom: 14px; padding: 11px 18px 11px 14px; font-size: 15px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The first screen: the words rise one after the other (the table beside
+     them is there from the first frame). */
+  .home-hero .kicker, .home-hero h1, .home-hero .hero-text > * { animation: rise .8s cubic-bezier(.45, 0, .55, 1) both; }
+  .home-hero h1 { animation-delay: .1s; }
+  .home-hero .hero-text > :nth-child(1) { animation-delay: .2s; }
+  .home-hero .hero-text > :nth-child(2) { animation-delay: .3s; }
+  .home-hero .hero-text > :nth-child(3) { animation-delay: .4s; }
+
+  /* Blocks that rise once, when their top passes 85% of the screen. */
+  html.js [data-reveal] { opacity: 0; transform: translateY(30px); transition: transform .7s cubic-bezier(.45, 0, .55, 1) calc(var(--d, 0) * .15s), opacity .9s cubic-bezier(.45, 0, .55, 1) calc(var(--d, 0) * .15s); }
+  html.js [data-reveal].in { opacity: 1; transform: none; }
+
+  /* Today, pinned for 1.2 screens (0.7 on a phone): --p goes 0 to 1 while
+     it is. The title fades over the first sixth, then the picture pulls
+     back from --z times its size, about its first row, to the whole page. */
+  html.js .scene { --z: 1.8; --ox: 50%; --oy: 38%; height: 220vh; padding: 0; }
+  html.js .scene-pin { position: sticky; top: 0; height: 100vh; height: 100svh; max-width: none; padding: 0; overflow: hidden; display: grid; place-items: center; }
+  html.js .scene-shot { grid-area: 1 / 1; margin-top: var(--top); width: min(1180px, 92vw, calc((100svh - var(--top) - 64px) * 1.6)); transform-origin: var(--ox) var(--oy);
+                        transform: scale(calc(1 + (var(--z) - 1) * (1 - clamp(0, (var(--p, 0) - .12) / .76, 1)))); will-change: transform; }
+  html.js .scene-title { grid-area: 1 / 1; z-index: 1; place-self: stretch; margin: 0; padding: var(--top) 24px 0; display: grid; place-content: center; text-align: center; background: rgba(9, 8, 7, .62);
+                         opacity: calc(1 - var(--p, 0) * 6); pointer-events: none; }
+  html.js .market-band { clip-path: inset(0 calc(6% * (1 - var(--p, 0))) round calc(32px * (1 - var(--p, 0)))); }
+  html.js .film .promo { transform: scale(calc(.9 + .1 * var(--p, 0))); }
+  @media (min-width: 901px) {
+    html.js .step { opacity: .4; }
+    html.js .step.on { opacity: 1; }
+  }
+  html.js .rail { scrollbar-width: none; }
+  html.js .rail::-webkit-scrollbar { display: none; }
+  @media (max-width: 640px) {
+    html.js .scene { --z: 3.4; --ox: 26%; --oy: 52%; height: 170vh; height: 170svh; }
+    html.js .scene-after { margin-top: -24vh; position: relative; background: none; }
+    html.js .market-band { clip-path: inset(0 calc(4% * (1 - var(--p, 0))) round calc(24px * (1 - var(--p, 0)))); }
+  }
+}
