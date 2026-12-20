@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.17.1
 
 ### Fixed
 - **Auctionator's lists never count units of unknown price under the most to pay.** When the five cheapest price levels the last scan kept were all within an item's most to pay and more were on sale, the shopping and bargain lists handed to Auctionator asked for every unit on sale, though the price of those past the fifth level was unknown: Auctionator could go up the book over the most to pay. A line now asks for no more than the units the scan saw at or under it.
