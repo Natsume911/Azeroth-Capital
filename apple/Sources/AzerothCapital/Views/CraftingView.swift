@@ -1133,13 +1133,26 @@ struct PathTo300View: View {
     let characterId: String?
     @State private var paths: [LevelingViewInfo] = []
     @State private var pick: String?
+    /// The profession a link opened the page on (Today's "Level a
+    /// profession", a profession goal), taken from the model once: the
+    /// next visit opens on the page's own choice.
+    @State private var linked: String?
     @State private var loaded = false
 
-    /// The profession picked here, else a link's (Today's "Level a
-    /// profession"), else the first.
+    /// The profession picked here, else a link's (none when it has no
+    /// path here: the page says so), else the first.
     private var current: LevelingViewInfo? {
-        let wanted = pick ?? model.pathProfession
-        return paths.first(where: { $0.profession == wanted }) ?? paths.first
+        if let pick, let v = paths.first(where: { $0.profession == pick }) { return v }
+        if let linked { return paths.first(where: { $0.profession == linked }) }
+        return paths.first
+    }
+
+    /// A link's profession, taken once: the model forgets it.
+    private func takeLink() {
+        guard let p = model.pathProfession else { return }
+        linked = p
+        pick = nil
+        model.pathProfession = nil
     }
 
     var body: some View {
@@ -1206,20 +1219,40 @@ struct PathTo300View: View {
             } else {
                 EmptyState(
                     icon: "chart.line.uptrend.xyaxis", art: .flask,
-                    title: loaded ? L("Nessun percorso da mostrare", "No path to show") : L("Calcolo il percorso…", "Working out the path…"),
+                    title: emptyTitle,
                     message: L(
                         "Il percorso compare per ogni professione di un tuo personaggio non ancora al massimo: servono il personaggio (dall'addon o da Battle.net), il catalogo delle ricette e i prezzi di questa casa. In gioco lo stesso percorso è nel pannello accanto alla finestra della professione.",
                         "The path appears for every profession of a character of yours not at its top yet: it needs the character (from the addon or Battle.net), the recipe catalogue and this house's prices. In game the same path is in the panel beside the profession window."
-                    )
+                    ),
+                    link: otherPaths
                 )
             }
         }
+        .onAppear(perform: takeLink)
+        .onChange(of: model.pathProfession) { takeLink() }
         .task(id: "\(model.revision)|\(characterId ?? "")|\(model.market.house)") {
             let market = model.market
             let character = characterId
             paths = await model.quietCall { try $0.levelingPaths(market: market, characterId: character) } ?? []
             loaded = true
         }
+    }
+
+    /// The empty page's title: still working, the linked profession with
+    /// no path here, or no path at all.
+    private var emptyTitle: String {
+        if !loaded { return L("Calcolo il percorso…", "Working out the path…") }
+        if let linked {
+            return Lf("Nessun percorso per {profession}", "No path for {profession}", ["profession": Fmt.profession(linked)])
+        }
+        return L("Nessun percorso da mostrare", "No path to show")
+    }
+
+    /// The way to the page's own choice when the linked profession has no
+    /// path here and others have one.
+    private var otherPaths: (title: String, run: () -> Void)? {
+        guard loaded, linked != nil, !paths.isEmpty else { return nil }
+        return (title: L("Mostra gli altri percorsi", "Show the other paths"), run: { linked = nil })
     }
 
     /// Whether a path's products pay for it (its median, or mean, below

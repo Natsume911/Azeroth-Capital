@@ -97,7 +97,8 @@ final class AppModel: ObservableObject {
     @Published var craftingFocus: UInt32?
     /// The character the Production page shows (nil: every character).
     @Published var craftingCharacter: String?
-    /// The profession Path to 300 opens on, from a link (nil: the first).
+    /// The profession Path to 300 opens on, from a link, until the page
+    /// has taken it (nil: the page's own choice).
     @Published var pathProfession: String?
     /// The character the Character page shows (nil: the one played last).
     @Published var sheetCharacter: String?

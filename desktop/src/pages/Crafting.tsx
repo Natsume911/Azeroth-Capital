@@ -1243,18 +1243,31 @@ function PathTo300(p: { characterId: string | null }) {
   const list = paths.data ?? [];
   const { nav } = useStore();
   const [pick, setPick] = useState<string | null>(null);
-  // A link's profession (Today's "Level a profession") until one is picked here.
-  const v: LevelingViewInfo | undefined = list.find((x) => x.profession === (pick ?? nav.pathProfession)) ?? list[0];
+  // A link's profession (Today's "Level a profession", a profession goal),
+  // taken from the store once: the next visit opens on the page's own choice.
+  const [linked, setLinked] = useState<string | null>(() => store.nav.pathProfession);
+  useEffect(() => {
+    const p = nav.pathProfession;
+    if (p === null) return;
+    setLinked(p);
+    setPick(null);
+    store.setNav({ pathProfession: null });
+  }, [nav.pathProfession]);
+  // The profession picked here, else the link's (none when it has no path
+  // here: the page says so), else the first.
+  const v: LevelingViewInfo | undefined = list.find((x) => pick !== null && x.profession === pick) ?? (linked !== null ? list.find((x) => x.profession === linked) : list[0]);
   if (!v) {
+    const title = paths.loading ? L("Calcolo il percorso…", "Working out the path…") : linked !== null ? Lf("Nessun percorso per {profession}", "No path for {profession}", { profession: Fmt.profession(linked) }) : L("Nessun percorso da mostrare", "No path to show");
     return (
       <div class="card" style={{ flex: 1, display: "flex" }}>
         <EmptyState art="flask"
           icon={FlaskConical}
-          title={paths.loading ? L("Calcolo il percorso…", "Working out the path…") : L("Nessun percorso da mostrare", "No path to show")}
+          title={title}
           message={L(
             "Il percorso compare per ogni professione di un tuo personaggio non ancora al massimo: servono il personaggio (dall'addon o da Battle.net), il catalogo delle ricette e i prezzi di questa casa. In gioco lo stesso percorso è nel pannello accanto alla finestra della professione.",
             "The path appears for every profession of a character of yours not at its top yet: it needs the character (from the addon or Battle.net), the recipe catalogue and this house's prices. In game the same path is in the panel beside the profession window.",
           )}
+          link={!paths.loading && linked !== null && list.length > 0 ? { title: L("Mostra gli altri percorsi", "Show the other paths"), run: () => setLinked(null) } : undefined}
         />
       </div>
     );

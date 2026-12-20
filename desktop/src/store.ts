@@ -61,7 +61,7 @@ export interface Nav {
   craftingCharacter: string | null;
   /** Production page tab: path (the first), planner, stock, lab, recipes. */
   craftingTab: string;
-  /** The profession Path to 300 opens on, from a link (null: the first). */
+  /** The profession Path to 300 opens on, from a link, until the page has taken it (null: the page's own choice). */
   pathProfession: string | null;
   /** The character the Character page shows (null: the one played last). */
   sheetCharacter: string | null;
