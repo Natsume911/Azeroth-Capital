@@ -1,7 +1,7 @@
 AzerothCapitalDB = {
 	["addon"] = "0.7.0",
 	["calendar"] = {
-		["at"] = 1765000979,
+		["at"] = 1765000035,
 		["ev"] = {
 			[1] = {
 				["d"] = "La Fiera di Lunacupa è arrivata a Mulgore.",
@@ -111,7 +111,7 @@ AzerothCapitalDB = {
 			},
 			["name"] = "Liraen",
 			["play"] = {
-				[20428] = "17:0:0:0:0:2:0:0:32",
+				[20428] = "641:3865:0:0:0:4:0:0:96",
 			},
 			["professions"] = {
 				[1] = {
@@ -138,11 +138,11 @@ AzerothCapitalDB = {
 			},
 			["ruleset"] = "normal",
 			["seen"] = {
-				["bags"] = 1765000018,
+				["bags"] = 1765000042,
 				["currencies"] = 1765000000,
 				["equipped"] = 1765000000,
 				["gear"] = 1765000003,
-				["money"] = 1765000018,
+				["money"] = 1765000042,
 				["professions"] = 1765000000,
 				["stats"] = 1765000003,
 				["talents"] = 1765000003,
@@ -204,7 +204,7 @@ AzerothCapitalDB = {
 					},
 				},
 			},
-			["updated"] = 1765003881,
+			["updated"] = 1765003905,
 		},
 		["Player-1403-0B0B0B0B"] = {
 			["bags"] = {
@@ -242,7 +242,7 @@ AzerothCapitalDB = {
 			["money"] = 313169,
 			["moneyLog"] = {
 				[1] = {
-					[1] = 1765000019,
+					[1] = 1765000043,
 					[2] = 313169,
 				},
 			},
@@ -254,11 +254,11 @@ AzerothCapitalDB = {
 			["region"] = "eu",
 			["ruleset"] = "normal",
 			["seen"] = {
-				["bags"] = 1765000019,
-				["money"] = 1765000019,
+				["bags"] = 1765000043,
+				["money"] = 1765000043,
 			},
 			["surname"] = "Ashwood",
-			["updated"] = 1765000019,
+			["updated"] = 1765000043,
 		},
 	},
 	["client"] = {
@@ -268,7 +268,7 @@ AzerothCapitalDB = {
 		["region"] = "eu",
 	},
 	["coexist"] = {
-		["at"] = 1765000000,
+		["at"] = 1765000035,
 		["seen"] = {
 		},
 	},
@@ -276,21 +276,21 @@ AzerothCapitalDB = {
 		["hold"] = {
 			["Player-1403-0A1B2C3D"] = {
 				[2447] = {
-					["at"] = 1765000017,
+					["at"] = 1765000041,
 					["c"] = 23,
 					["n"] = 5,
 				},
 				[4368] = {
-					["at"] = 1765000011,
-					["c"] = 900,
-					["n"] = 1,
+					["at"] = 1765000035,
+					["c"] = 2700,
+					["n"] = 3,
 				},
 			},
 			["Player-1403-0B0B0B0B"] = {
 			},
 		},
 		["last"] = {
-			["at"] = 1765003876,
+			["at"] = 1765003900,
 			["b"] = 71309,
 			["cm"] = {
 				[4368] = 0,
@@ -427,7 +427,27 @@ AzerothCapitalDB = {
 				["p"] = 112,
 			},
 			[9] = {
-				["at"] = 1765000012,
+				["at"] = 1765000033,
+				["c"] = 900,
+				["e"] = "b",
+				["g"] = "Player-1403-0A1B2C3D",
+				["i"] = 4368,
+				["m"] = "eu/normal/alliance",
+				["n"] = 1,
+				["p"] = 112,
+			},
+			[10] = {
+				["at"] = 1765000035,
+				["c"] = 900,
+				["e"] = "b",
+				["g"] = "Player-1403-0A1B2C3D",
+				["i"] = 4368,
+				["m"] = "eu/normal/alliance",
+				["n"] = 1,
+				["p"] = 112,
+			},
+			[11] = {
+				["at"] = 1765000036,
 				["c"] = 800,
 				["d"] = 1765000000,
 				["e"] = "x",
@@ -439,8 +459,8 @@ AzerothCapitalDB = {
 				["p"] = 100,
 				["why"] = "changed",
 			},
-			[10] = {
-				["at"] = 1765000016,
+			[12] = {
+				["at"] = 1765000040,
 				["c"] = 67,
 				["e"] = "s",
 				["g"] = "Player-1403-0A1B2C3D",
@@ -449,8 +469,8 @@ AzerothCapitalDB = {
 				["p"] = 8,
 				["r"] = 75,
 			},
-			[11] = {
-				["at"] = 1765000979,
+			[13] = {
+				["at"] = 1765001003,
 				["c"] = 8,
 				["e"] = "d",
 				["g"] = "Player-1403-0A1B2C3D",
@@ -459,10 +479,10 @@ AzerothCapitalDB = {
 				["n"] = 4,
 				["p"] = 8,
 			},
-			[12] = {
-				["at"] = 1765001946,
+			[14] = {
+				["at"] = 1765001970,
 				["c"] = 8,
-				["d"] = 1765000979,
+				["d"] = 1765001003,
 				["e"] = "x",
 				["g"] = "Player-1403-0A1B2C3D",
 				["i"] = 765,
@@ -471,8 +491,8 @@ AzerothCapitalDB = {
 				["p"] = 8,
 				["why"] = "gone",
 			},
-			[13] = {
-				["at"] = 1765002911,
+			[15] = {
+				["at"] = 1765002935,
 				["c"] = 4,
 				["e"] = "d",
 				["g"] = "Player-1403-0A1B2C3D",
@@ -481,8 +501,8 @@ AzerothCapitalDB = {
 				["n"] = 4,
 				["p"] = 12,
 			},
-			[14] = {
-				["at"] = 1765002911,
+			[16] = {
+				["at"] = 1765002935,
 				["c"] = 2000,
 				["d"] = 1765000000,
 				["e"] = "x",
@@ -493,8 +513,8 @@ AzerothCapitalDB = {
 				["p"] = 1000,
 				["why"] = "gone",
 			},
-			[15] = {
-				["at"] = 1765003877,
+			[17] = {
+				["at"] = 1765003901,
 				["c"] = 100,
 				["e"] = "d",
 				["g"] = "Player-1403-0A1B2C3D",
@@ -503,8 +523,8 @@ AzerothCapitalDB = {
 				["n"] = 1,
 				["p"] = 912,
 			},
-			[16] = {
-				["at"] = 1765003877,
+			[18] = {
+				["at"] = 1765003901,
 				["c"] = 10,
 				["e"] = "d",
 				["g"] = "Player-1403-0A1B2C3D",
@@ -513,10 +533,10 @@ AzerothCapitalDB = {
 				["n"] = 1,
 				["p"] = 110,
 			},
-			[17] = {
-				["at"] = 1765003877,
+			[19] = {
+				["at"] = 1765003901,
 				["c"] = 4,
-				["d"] = 1765002911,
+				["d"] = 1765002935,
 				["e"] = "x",
 				["g"] = "Player-1403-0A1B2C3D",
 				["i"] = 765,
@@ -529,7 +549,7 @@ AzerothCapitalDB = {
 		["open"] = {
 			["4368||100|1"] = {
 				["c"] = 100,
-				["d"] = 1765003876,
+				["d"] = 1765003900,
 				["i"] = 4368,
 				["k"] = "",
 				["m"] = "eu/normal/alliance",
@@ -538,7 +558,7 @@ AzerothCapitalDB = {
 			},
 			["90004||10|1"] = {
 				["c"] = 10,
-				["d"] = 1765003876,
+				["d"] = 1765003900,
 				["i"] = 90004,
 				["k"] = "",
 				["m"] = "eu/normal/alliance",
@@ -547,7 +567,7 @@ AzerothCapitalDB = {
 			},
 		},
 		["seen"] = {
-			["765||2|4"] = 1765000979,
+			["765||2|4"] = 1765001003,
 			["90001||200|10"] = 1765000003,
 		},
 	},
@@ -555,7 +575,7 @@ AzerothCapitalDB = {
 		["eu/normal/alliance"] = {
 			["day"] = 20428,
 			["hours"] = {
-				[20428] = 1.0766666666667,
+				[20428] = 1.0833333333333,
 			},
 			["items"] = {
 				[765] = "20428:1:1:4:8",
@@ -574,19 +594,19 @@ AzerothCapitalDB = {
 				},
 			},
 			["weight"] = {
-				[20428] = 0.84863888888889,
+				[20428] = 0.85380555555556,
 			},
 		},
 	},
 	["itemStats"] = {
 		["15210"] = {
-			["at"] = 1765000012,
+			["at"] = 1765000036,
 			["s"] = {
 				["DAMAGE_PER_SECOND"] = 9.5,
 			},
 		},
 		["15211"] = {
-			["at"] = 1765000013,
+			["at"] = 1765000037,
 			["s"] = {
 				["ARMOR"] = 45,
 			},
@@ -691,7 +711,7 @@ AzerothCapitalDB = {
 			["r"] = 28,
 			["s"] = 700,
 			["st"] = 1,
-			["t"] = 1765000013,
+			["t"] = 1765000037,
 			["u"] = 1,
 			["v"] = 71309,
 		},
@@ -730,7 +750,7 @@ AzerothCapitalDB = {
 			["r"] = 0,
 			["s"] = 120,
 			["st"] = 20,
-			["t"] = 1765003877,
+			["t"] = 1765003901,
 			["u"] = 4,
 			["v"] = 71309,
 		},
@@ -744,7 +764,7 @@ AzerothCapitalDB = {
 			["r"] = 20,
 			["s"] = 500,
 			["st"] = 1,
-			["t"] = 1765003877,
+			["t"] = 1765003901,
 			["u"] = 7,
 			["v"] = 71309,
 		},
@@ -768,7 +788,7 @@ AzerothCapitalDB = {
 		},
 		[3] = {
 			["action"] = "vendor:765",
-			["at"] = 1765000979,
+			["at"] = 1765001003,
 			["kind"] = "vendor",
 			["text"] = "Vendor flip: Silverleaf ×4, investi 8c, guadagni 8c dal mercante",
 		},
@@ -798,10 +818,28 @@ AzerothCapitalDB = {
 				["s"] = 900,
 				["vf"] = true,
 			},
+			[3] = {
+				["at"] = 1765000033,
+				["c"] = "Player-1403-0A1B2C3D",
+				["h"] = "f",
+				["i"] = 4368,
+				["n"] = 1,
+				["s"] = 900,
+				["vf"] = true,
+			},
+			[4] = {
+				["at"] = 1765000035,
+				["c"] = "Player-1403-0A1B2C3D",
+				["h"] = "f",
+				["i"] = 4368,
+				["n"] = 1,
+				["s"] = 900,
+				["vf"] = true,
+			},
 		},
 	},
 	["scan"] = {
-		["at"] = 1765003876,
+		["at"] = 1765003900,
 		["items"] = {
 			[4368] = {
 				[1] = 100,
@@ -843,7 +881,7 @@ AzerothCapitalDB = {
 	["schematics"] = {
 	},
 	["selftest"] = {
-		["at"] = 1765000008,
+		["at"] = 1765000036,
 		["b"] = "dev",
 		["notes"] = {
 			[1] = "owned #118: quantity 5, buyoutAmount 4500",
@@ -856,7 +894,7 @@ AzerothCapitalDB = {
 			[8] = "map art of 0 maps, 0 explored areas; API missing; world map pins not drawn yet",
 			[9] = "trainer windows read: none read yet; API missing, no item links",
 			[10] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
-			[11] = "game calendar: not read yet (a while after login, out of combat)",
+			[11] = "game calendar: 4 events in 3 months (faire 1, holiday 1, other 1, raid 1), read 0 min ago",
 			[12] = "world pack: unreadable",
 			[13] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
 			[14] = "farm sessions: on; 0 kept, 0 sources; now none; loot source GUIDs not read yet; slot taken event present; kills with secret GUIDs 0; loot windows under restrictions 0",
@@ -865,7 +903,7 @@ AzerothCapitalDB = {
 			[17] = "client 1.60.1 (71309), interface 16001",
 			[18] = "locale itIT",
 		},
-		["ok"] = 36,
+		["ok"] = 31,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -946,18 +984,18 @@ AzerothCapitalDB = {
 			},
 			[20] = {
 				["n"] = "Nel gioco: Asta: lista della spesa sopra la ricerca",
-				["ok"] = true,
-				["x"] = "in attesa: si aggancia quando apri la casa d'aste",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.SearchBar",
 			},
 			[21] = {
 				["n"] = "Nel gioco: Asta: quantità e prezzo massimo quando compri",
-				["ok"] = true,
-				["x"] = "in attesa: si aggancia quando apri la casa d'aste",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.CommoditiesBuyFrame",
 			},
 			[22] = {
 				["n"] = "Nel gioco: Asta: prezzo scritto quando vendi",
-				["ok"] = true,
-				["x"] = "in attesa: si aggancia quando apri la casa d'aste",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.CommoditiesSellFrame.PriceInput",
 			},
 			[23] = {
 				["n"] = "Nel gioco: Asta: angolo verde su cosa vendere",
@@ -966,8 +1004,8 @@ AzerothCapitalDB = {
 			},
 			[24] = {
 				["n"] = "Nel gioco: Asta: chi vende sotto di te, nella scheda Aste",
-				["ok"] = true,
-				["x"] = "in attesa: si aggancia quando apri la casa d'aste",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.AuctionsFrame",
 			},
 			[25] = {
 				["n"] = "Nel gioco: Professione: profitto nell'elenco delle ricette",
@@ -1011,8 +1049,8 @@ AzerothCapitalDB = {
 			},
 			[33] = {
 				["n"] = "Nel gioco: Asta: comprarlo per disincantare",
-				["ok"] = true,
-				["x"] = "in attesa: si aggancia quando apri la casa d'aste",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseUtil",
 			},
 			[34] = {
 				["n"] = "Nel gioco: Mercante: guadagno all'asta sulla merce",
