@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.16.2
 
 ### Added
 - **App: Today says when the game has your new plan.** After the app writes fresh prices and today's plan for the addon, one line at the top of Today says so: *Today's plan and fresh prices are ready for the game: type /reload in game (or log in) to load them.* It goes away once the game has saved after them, or with *Got it*, and comes back with the next new data.
