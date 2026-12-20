@@ -93,16 +93,59 @@ end
 
 -- ------------------------------------------------------------ posting
 
-A.pending = nil -- { c, index, at, confirm }
+-- Posts sent that the game has not confirmed yet, oldest first: { c, f
+-- (the record's fields, its id 0 for now), at, confirm (the game asks the
+-- player to confirm it), multi (the game posts several, one by one) }. A
+-- post goes in the record only once the game says its auction exists: one
+-- the server refused, or never answered, is never an open auction of the
+-- record (it would take a later sale). The server answers posts in turn:
+-- an answer is the oldest one's.
+A.sent = {}
 
--- A post the game just accepted (from any window: the hooks below). The
--- game's id comes with the event that the auction was created.
+-- The oldest post still waiting; one the server has not answered in
+-- PENDING_WAIT seconds is dropped (a dialog waiting for the player's
+-- confirmation, or the game posting several, keeps it).
+local function oldest()
+	while A.sent[1] do
+		local p = A.sent[1]
+		if p.confirm or p.multi or ns.Now() - p.at <= PENDING_WAIT then return p end
+		table.remove(A.sent, 1)
+	end
+	return nil
+end
+
+local function unsend(p)
+	for k, x in ipairs(A.sent) do
+		if x == p then
+			table.remove(A.sent, k)
+			return
+		end
+	end
+end
+
+-- A post the game confirmed: in the record, with the game's id (0 when it
+-- does not say), and the units created when fewer than posted.
+local function keep(p, auctionID, made)
+	unsend(p)
+	local f = p.f
+	f[1] = math.floor(tonumber(auctionID) or 0)
+	if made then f[3] = math.floor(made) end
+	local posts = list(p.c, "posts")
+	posts[#posts + 1] = table.concat(f, ":")
+	p.c.posts = trim(posts)
+	if ns.Play then ns.Play.Count("posts") end
+end
+
+-- A post the game just accepted (from any window: the hooks below), kept
+-- until the game says its auction was created.
 function A.RecordPost(location, duration, qty, price, commodity)
 	local c = ns.Char()
 	if not (c and location and tonumber(price) and tonumber(qty)) then return end
 	-- A post still waiting for a confirmation the player turned down never
 	-- became an auction.
-	if A.pending and A.pending.confirm then A.Drop() end
+	for k = #A.sent, 1, -1 do
+		if A.sent[k].confirm then table.remove(A.sent, k) end
+	end
 	local item = C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
 	if not item then return end
 	local hours = A.HOURS[tonumber(duration) or 3] or 24
@@ -126,30 +169,45 @@ function A.RecordPost(location, duration, qty, price, commodity)
 		if l.i == item and tonumber(l.k) then advice = l.k end
 	end
 	local house = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "n" or "f"
-	local posts = list(c, "posts")
-	posts[#posts + 1] = table.concat({ 0, item, math.floor(qty), math.floor(price), ns.Now(), hours, math.floor(tonumber(deposit) or 0),
-		ahead or "", lowest or "", advice or "", house }, ":")
-	A.pending = { c = c, index = #posts, at = ns.Now() }
-	c.posts = trim(posts)
-	if A.pending and #c.posts < #posts then A.pending.index = #c.posts end
-	if ns.Play then ns.Play.Count("posts") end
+	A.sent[#A.sent + 1] = { c = c, at = ns.Now(), f = { 0, item, math.floor(qty), math.floor(price), ns.Now(), hours, math.floor(tonumber(deposit) or 0),
+		ahead or "", lowest or "", advice or "", house } }
 end
 
--- The game created it: its id goes on the post just recorded.
+-- The game created it: the oldest post waiting goes in the record, with
+-- the auction's id.
 function A.OnCreated(auctionID)
-	local p = A.pending
-	A.pending = nil
-	if not (p and tonumber(auctionID) and ns.Now() - p.at <= PENDING_WAIT) then return end
-	local s = p.c.posts and p.c.posts[p.index]
-	if s and s:match("^0:") then p.c.posts[p.index] = tostring(math.floor(auctionID)) .. s:sub(2) end
+	local p = oldest()
+	if p and tonumber(auctionID) then keep(p, auctionID) end
 end
 
 -- The game refused it (an error before the auction existed), or the
 -- window closed while it waited for a confirmation that never came.
 function A.Drop()
-	local p = A.pending
-	A.pending = nil
-	if p and p.c.posts and p.c.posts[p.index] and p.c.posts[p.index]:match("^0:") then table.remove(p.c.posts, p.index) end
+	local p = oldest()
+	if p then unsend(p) end
+end
+
+-- The game asks the player to confirm the post just made (its dialog).
+function A.OnWarning()
+	local p = A.sent[#A.sent]
+	if p then p.confirm = true end
+end
+
+-- The game posts several auctions of one post, one by one: the post is
+-- kept once the last is created (without the game's id, which it gives
+-- for each auction); stopped half-way, with the units created.
+function A.OnMultisell(created, total)
+	local p = oldest()
+	if not p then return end
+	p.multi, p.at = true, ns.Now()
+	created, total = tonumber(created), tonumber(total)
+	if created and total and created >= total then keep(p, 0) end
+end
+
+function A.OnMultisellFailed(created)
+	local p = oldest()
+	if not (p and p.multi) then return end
+	if (tonumber(created) or 0) > 0 then keep(p, 0, created) else unsend(p) end
 end
 
 -- ------------------------------------------------------------ endings
@@ -354,6 +412,20 @@ end
 
 ns.On("AUCTION_HOUSE_AUCTION_CREATED", function(_, auctionID) ns.Safe(A.OnCreated, auctionID) end)
 ns.On("AUCTION_HOUSE_SHOW_ERROR", function() ns.Safe(A.Drop) end)
-ns.On("AUCTION_HOUSE_POST_WARNING", function() if A.pending then A.pending.confirm = true end end)
-ns.On("AUCTION_HOUSE_CLOSED", function() if A.pending and A.pending.confirm then ns.Safe(A.Drop) end end)
+ns.On("AUCTION_HOUSE_POST_WARNING", function() ns.Safe(A.OnWarning) end)
+-- (The game's multisell gives the count created only as it goes.)
+local made = 0
+ns.On("AUCTION_MULTISELL_START", function() made = 0 end)
+ns.On("AUCTION_MULTISELL_UPDATE", function(_, created, total)
+	made = tonumber(created) or made
+	ns.Safe(A.OnMultisell, created, total)
+end)
+ns.On("AUCTION_MULTISELL_FAILURE", function() ns.Safe(A.OnMultisellFailed, made) end)
+-- The window closed: a post waiting for the player's confirmation never
+-- will be.
+ns.On("AUCTION_HOUSE_CLOSED", function()
+	for k = #A.sent, 1, -1 do
+		if A.sent[k].confirm then table.remove(A.sent, k) end
+	end
+end)
 ns.On("CHAT_MSG_SYSTEM", function(_, text) ns.Safe(A.OnSystemMessage, text) end)

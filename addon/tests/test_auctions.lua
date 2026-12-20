@@ -82,6 +82,63 @@ do
 	check(P.Day(c).posts >= 1, "posts counted in the day's play")
 end
 
+-- ------------------------------------- a post the game never confirms
+-- Only a post the game says it created goes in the record: one the server
+-- never answered is no open auction (it would take a later sale). The
+-- server answers posts in turn; a post waiting for the player's
+-- confirmation waits for it; several posted at once are kept when the
+-- last is created.
+do
+	local before = #A.Posts(c)
+	mock.now = mock.now + 60
+	post(765, 5, 140, 2)
+	check(#A.Posts(c) == before, "a post not confirmed yet: not in the record")
+	mock.now = mock.now + 40
+	post(765, 7, 130, 2, 9100)
+	local p = A.Posts(c)
+	check(#p == before + 1 and p[#p].id == 9100 and p[#p].qty == 7 and p[#p].price == 130, "the server never answered the first: the next answer is the next post's own: " .. tostring(c.posts[#c.posts]))
+	local open = A.Open(c, 765)
+	check(#open == 1 and open[1].id == 9100, "only the auction that exists is open")
+	check(A.Resolve(c, 765, 5, "s", mock.now + 600, 140) == 9100, "a sale goes to the auction that exists, never to a post that is none")
+	-- Two posts before either answer: each answer in turn.
+	post(765, 3, 120, 3)
+	post(765, 4, 125, 3)
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9101)
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9102)
+	p = A.Posts(c)
+	check(p[#p - 1].id == 9101 and p[#p - 1].qty == 3 and p[#p].id == 9102 and p[#p].qty == 4, "two posts, two answers, in turn")
+	-- The game asks the player to confirm: the post waits for it.
+	post(765, 2, 110, 3)
+	mock.fire("AUCTION_HOUSE_POST_WARNING")
+	mock.now = mock.now + 45
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9103)
+	p = A.Posts(c)
+	check(p[#p].id == 9103 and p[#p].qty == 2, "confirmed by the player 45 s later: kept")
+	post(765, 2, 110, 3)
+	mock.fire("AUCTION_HOUSE_POST_WARNING")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9104)
+	p = A.Posts(c)
+	check(p[#p].id == 9103, "the window closed before the player confirmed: never an auction")
+	-- Several at once (the game's multisell): kept when the last is created.
+	local n = #p
+	post(765, 3, 100, 3)
+	mock.fire("AUCTION_MULTISELL_START", 3)
+	mock.fire("AUCTION_MULTISELL_UPDATE", 1, 3)
+	check(#A.Posts(c) == n, "the game still posts them: not yet")
+	mock.now = mock.now + 40
+	mock.fire("AUCTION_MULTISELL_UPDATE", 3, 3)
+	p = A.Posts(c)
+	check(#p == n + 1 and p[#p].qty == 3 and p[#p].price == 100, "the last created: kept")
+	post(765, 4, 100, 3)
+	mock.fire("AUCTION_MULTISELL_START", 4)
+	mock.fire("AUCTION_MULTISELL_UPDATE", 2, 4)
+	mock.fire("AUCTION_MULTISELL_FAILURE")
+	p = A.Posts(c)
+	check(#p == n + 2 and p[#p].qty == 2, "stopped half-way: the two created")
+	check(#A.sent == 0 and #mock.violations == 0, "nothing left waiting; every post the player's click")
+end
+
 -- ------------------------------------------------- the length of a post
 do
 	-- 10 s a unit on sale, 40 a day sold, a merchant price of 5 s.
