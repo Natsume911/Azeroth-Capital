@@ -587,8 +587,10 @@ end
 -- undercut, hold, ahead, commodity), kept when the list is built again
 -- from the client's; whether a check ended this visit (Q.checkedVisit);
 -- whether the last one ended without every answer (Q.incomplete: the
--- client stayed busy, or a search was never answered).
+-- client stayed busy, or a search was never answered); when the last one
+-- began and ended (Q.startedAt, Q.endedAt).
 Q.judged, Q.checkedVisit, Q.incomplete = {}, nil, nil
+Q.startedAt, Q.endedAt = nil, nil
 Q.waiting = false -- waiting for the client to be ready to send
 Q.sent = nil      -- our search sent, waiting for its answer: { e, at }
 Q.wait = nil      -- the wait for the client: { at }
@@ -626,6 +628,24 @@ end
 -- Whether a check of your auctions ended this visit.
 function Q.CheckedThisVisit()
 	return Q.checkedVisit == true
+end
+
+-- Seconds a whole check stands: the Auctions tab opened again within them
+-- shows what it found instead of searching again (NativeAuction.lua).
+Q.FRESH = 300
+
+-- Whether the last check ended this visit with every answer, less than
+-- Q.FRESH seconds ago; second value, when it began (its searches are no
+-- older).
+function Q.CheckFresh()
+	if not (Q.checkedVisit and not Q.incomplete and Q.endedAt) then return false end
+	if ns.Now() - Q.endedAt >= Q.FRESH then return false end
+	return true, Q.startedAt or Q.endedAt
+end
+
+-- Whether the last check of this visit ended without every answer.
+function Q.CheckIncomplete()
+	return Q.checkedVisit == true and Q.incomplete == true
 end
 
 -- Your auctions arrived or changed (the client answers a query, a post, a
@@ -726,10 +746,12 @@ local function finish()
 		if e.undercut and not e.hold then undercut[#undercut + 1] = e end
 	end
 	Q.entries, Q.index = byGap(undercut), 1
-	Q.checkedVisit = true
+	Q.checkedVisit, Q.endedAt = true, ns.Now()
 	-- The app's undercut notices are answered for this session, by a
 	-- check that had every answer.
 	if not Q.incomplete then Q.checkedAt = ns.Now() end
+	-- The Auctions tab says what it found (NativeAuction.lua).
+	if ns.OnCheckEnded then ns.Safe(ns.OnCheckEnded) end
 	Q.Idle()
 end
 
@@ -810,6 +832,7 @@ function Q.CheckAll()
 	Q.scanAll = true
 	Q.index = 1
 	Q.judged, Q.incomplete = {}, nil
+	Q.startedAt, Q.endedAt = ns.Now(), nil
 	for _, e in ipairs(Q.entries) do e.results, e.retried, e.resent, e.unanswered = nil, nil, nil, nil end
 	local ok = Q.SearchCurrent()
 	if not ok then Q.scanAll = false end

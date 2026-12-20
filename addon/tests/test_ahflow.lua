@@ -345,6 +345,7 @@ do
 	-- A client that does not say whether an answer is whole: as before.
 	C_AuctionHouse.HasFullCommoditySearchResults, C_AuctionHouse.HasFullItemSearchResults = nil, nil
 	mock.searches = {}
+	Q.BuildCancel()
 	A.CheckOwned()
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 929)
 	check(#mock.searches == 1 and not Q.Searching(), "no word on it from the client: no second search")
@@ -415,6 +416,8 @@ do
 	check(Q.Searching() and idle == 0, "nine seconds: still waiting")
 	run(2)
 	check(not Q.Searching() and Q.incomplete and Q.checkedAt == nil and #mock.searches == 1 and idle == 1, "ten seconds busy: the check ends, incomplete, nothing forced; a scan waiting for it may start")
+	check(A.checkLine and A.checkLine:IsShown() and A.checkLine:GetText() == "Check incomplete: the server was busy or did not answer. Open the Auctions tab again to check again.",
+		"and the Auctions tab says so, in one line: " .. tostring(A.checkLine and A.checkLine:GetText()))
 	mock.throttled = false
 	run(30)
 	check(#mock.searches == 1, "and nothing sent later")
@@ -423,6 +426,7 @@ do
 	mock.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
 	check(not Q.waiting and not Q.Searching(), "another addon's query dropped after the check: nothing waits")
 	check(start() and #mock.searches == 1, "a new check: the first search out")
+	check(not A.checkLine:IsShown(), "the tab opened again after an incomplete check: checked again, the line gone while it runs")
 	-- Ours dropped: sent again once.
 	mock.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
 	check(#mock.searches == 2 and mock.searches[2] == 118, "our search dropped: sent again")
@@ -435,7 +439,7 @@ do
 	run(11.25)
 	check(#mock.searches == 5 and mock.searches[5] == 929, "still none: left, on to the next")
 	answer(929, 3500)
-	check(not Q.Searching() and Q.incomplete and Q.checkedAt == nil and idle == 1, "the check always ends: incomplete, said so")
+	check(not Q.Searching() and Q.incomplete and Q.checkedAt == nil and idle == 1 and A.checkLine:IsShown(), "the check always ends: incomplete, said so")
 
 	-- The window closes while the check waits for the client: nothing of
 	-- it is still searching at the next visit.
@@ -465,12 +469,26 @@ do
 	mock.fire("OWNED_AUCTIONS_UPDATED")
 	run(1)
 	check(#mock.searches == sent and #Q.entries == 0, "a new auction posted: not undercut, nothing checked")
+	-- The Auctions tab opened again within five minutes of a whole check:
+	-- its result stands, nothing searched again; no line.
+	run(200)
+	mock.searches = {}
+	check(not A.CheckOwned() and #mock.searches == 0 and not Q.Searching() and Q.CheckedThisVisit() and not A.checkLine:IsShown(), "the tab again, three minutes on: no search, the check stands")
+	-- Five minutes on: the tab opened again checks again.
+	run(Q.FRESH)
 	-- One undercut: it stays through the rebuilds, judged as it was.
 	check(start(), "another check")
 	answer(118, 400)
 	answer(858, 1000)
 	answer(929, 3500)
 	check(#Q.entries == 1 and Q.entries[1].auctionID == 41 and Q.entries[1].competitor == 400, "one undercut")
+	-- Its label stands with the check: four minutes on (its search over
+	-- three minutes old), still labelled; once the check is five minutes
+	-- old, it no longer stands (the tab checks again when opened).
+	run(240)
+	check(A.Undercut(mine[1]) == 400, "four minutes on: the check's label stands: " .. tostring(A.Undercut(mine[1])))
+	run(Q.FRESH - 240 + 1)
+	check(A.Undercut(mine[1]) == nil, "five minutes on: no longer: " .. tostring(A.Undercut(mine[1])))
 	sent = #mock.searches
 	mock.owned[4] = { auctionID = 45, itemKey = { itemID = 929 }, quantity = 1, buyoutAmount = 3100, status = 0 }
 	mock.fire("OWNED_AUCTIONS_UPDATED")

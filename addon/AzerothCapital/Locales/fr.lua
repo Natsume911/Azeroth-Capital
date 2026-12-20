@@ -469,6 +469,7 @@ ns.AddCatalogue("fr", {
 	["Character detected"] = "Personnage reconnu",
 	["Check"] = "Vérifier",
 	["Check again"] = "Revérifier",
+	["Check incomplete: the server was busy or did not answer. Open the Auctions tab again to check again."] = "Vérification incomplète : le serveur était occupé ou n'a pas répondu. Rouvre l'onglet Enchères pour revérifier.",
 	["Check the line again before buying."] = "Revérifie la ligne avant d'acheter.",
 	["Check your auctions: %s"] = "Revérifie tes enchères : %s",
 	["Checked just now at the auction house."] = "Vérifié à l'instant à l'hôtel des ventes.",

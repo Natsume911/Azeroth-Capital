@@ -106,6 +106,8 @@ do
 	mock.commodityResults[118] = {}
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
 	check(not Q.Searching() and Q.checkedAt == mock.now, "the check over")
+	-- A new visit, the tab opened before your auctions arrived.
+	mock.fire("AUCTION_HOUSE_SHOW")
 	local owned = mock.owned
 	mock.owned = {}
 	check(not A.CheckOwned() and #Q.entries == 0 and not Q.Searching(), "no auctions yet: nothing to check")

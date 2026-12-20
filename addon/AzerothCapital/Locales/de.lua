@@ -469,6 +469,7 @@ ns.AddCatalogue("de", {
 	["Character detected"] = "Charakter erkannt",
 	["Check"] = "Prüfen",
 	["Check again"] = "Noch mal prüfen",
+	["Check incomplete: the server was busy or did not answer. Open the Auctions tab again to check again."] = "Prüfung unvollständig: der Server war beschäftigt oder hat nicht geantwortet. Öffne den Reiter Auktionen erneut, um noch mal zu prüfen.",
 	["Check the line again before buying."] = "Prüf die Zeile noch mal vor dem Kauf.",
 	["Check your auctions: %s"] = "Prüf deine Auktionen: %s",
 	["Checked just now at the auction house."] = "Gerade im Auktionshaus geprüft.",

@@ -723,6 +723,28 @@ do
 	check(c == 7000 and who == nil and ahead == 3, "the scan of its variant: undercut at 70s, no name: " .. tostring(c))
 	ns.db.scan.variants[GEAR]["b:1020"] = nil
 	check(A.Undercut(eagle) == nil, "the scan saw no other Eagle: no label (never the Bear's 40s)")
+	-- A search of the Eagle newer than the scan (two others at 65s) stands
+	-- as long as a scan does, two hours, as the seller's guard takes it
+	-- (Guard.lua G.VariantBook): not only for its first three minutes.
+	mock.now = mock.now + 10
+	G.Remember(GEAR, { { unit = 6500, qty = 2, seller = "Mira", link = EAGLE }, { unit = 9000, qty = 1, own = true, link = EAGLE } }, false)
+	Sc.Saw(Sc.VariantKey(GEAR, ns.VariantFromLink(EAGLE)), 6500, 2)
+	mock.now = mock.now + 600
+	c, who, ahead = A.Undercut(eagle)
+	check(c == 6500 and who == "Mira" and ahead == 2, "ten minutes after a search of its variant, newer than the scan: still labelled, its seller named: " .. tostring(c))
+	-- That search's levels no longer at hand (a reload): its lowest price
+	-- and units.
+	G.liveVariants = {}
+	c, who, ahead = A.Undercut(eagle)
+	check(c == 6500 and who == nil and ahead == 2, "the search's lowest price and units: " .. tostring(c))
+	-- A newer search that saw no other Eagle: no label from the older one.
+	mock.now = mock.now + 10
+	G.Remember(GEAR, { { unit = 9000, qty = 1, own = true, link = EAGLE } }, false)
+	mock.now = mock.now + 600
+	check(A.Undercut(eagle) == nil, "a newer search saw no other Eagle: no label")
+	G.liveVariants = {}
+	mock.now = mock.now + 2 * 3600
+	check(A.Undercut(eagle) == nil, "two hours on: no label")
 	ns.db.scan.variants = nil
 
 	-- A plain item: a search 3 minutes ago that saw nothing under yours,

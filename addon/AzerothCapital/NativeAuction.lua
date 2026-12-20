@@ -1241,15 +1241,28 @@ end
 -- [itemID] = { name, at }, for the terminal's lines.
 A.under = {}
 
+-- A search a whole check of your auctions made this visit, a few minutes
+-- ago (AuctionQueue.lua Q.CheckFresh): it stands as long as the check
+-- does, so the Auctions tab opened again shows what it found without
+-- searching again (A.CheckOwned).
+local function checkStands(at)
+	local Q = ns.Queue
+	if not (at and Q and Q.CheckFresh) then return false end
+	local fresh, since = Q.CheckFresh()
+	return fresh and at >= since or false
+end
+
 -- What an auction of yours is judged on: the search a moment ago (the
--- game's or the addon's), else your scan of this house under two hours
--- old when it is newer than that search (one older than the last search
--- says less than it). A piece of gear with a random suffix: its own
--- variant's book only (Guard.lua G.liveVariants; the scan's variant
--- levels, Scan.lua S.VariantPrice), no other suffix. Returns "live" and
--- the search's book ({ levels, at }), "scan" and the scan (the item's
--- row in it), "variant" and the scan's variant levels ({ flat }), or nil
--- when nothing tells.
+-- game's or the addon's; one the last whole check made, while it stands:
+-- checkStands), else your scan of this house under two hours old when it
+-- is newer than that search (one older than the last search says less
+-- than it). A piece of gear with a random suffix: its own
+-- variant's book only (Guard.lua G.liveVariants; Scan.lua S.VariantPrice:
+-- the scan's variant levels, or the last search of the variant when it is
+-- newer, up to two hours old, as Guard.lua G.VariantBook takes it), no
+-- other suffix. Returns "live" and the search's book ({ levels, at }),
+-- "scan" and the scan (the item's row in it), "variant" and the variant's
+-- levels ({ flat }), or nil when nothing tells.
 local function judgedOn(info)
 	local id = info.itemKey.itemID
 	local G, S = ns.Guard, ns.Scan
@@ -1261,16 +1274,25 @@ local function judgedOn(info)
 		live = G and G.live and G.live[id]
 	end
 	local liveAt = live and tonumber(live.at) or nil
-	if liveAt and ns.Now() - liveAt <= 180 then return "live", live end
+	if liveAt and (ns.Now() - liveAt <= 180 or checkStands(liveAt)) then return "live", live end
 	if not S then return nil end
 	if variant ~= "" then
 		if not S.VariantPrice then return nil end
-		local min, _, _, flat, from, at = S.VariantPrice(id, variant)
+		local min, _, qty, flat, from, at = S.VariantPrice(id, variant)
 		at = tonumber(at)
-		if not (min and from == "scan" and at and ns.Now() - at <= 2 * 3600) then return nil end
-		if liveAt and at <= liveAt then return nil end
-		-- (The scan that price comes from, of this house.)
+		if not (min and at and ns.Now() - at <= 2 * 3600) then return nil end
+		-- (The scan that price comes from, and the searches of its house:
+		-- this house's only.)
 		local s = S.Current() or S.ForHouse(S.Market())
+		if from == "search" then
+			if ((s and s.market) or S.Market()) ~= S.Market() then return nil end
+			-- That search's own levels while they are at hand (or a newer
+			-- search's, that may have seen none under yours), else its
+			-- lowest price and units as one level.
+			if liveAt and liveAt >= at then return "live", live end
+			return "variant", { flat = { min, math.max(1, math.floor(tonumber(qty) or 1)) } }
+		end
+		if from ~= "scan" or (liveAt and at <= liveAt) then return nil end
 		if not (s and s.market == S.Market()) then return nil end
 		return "variant", { flat = (type(flat) == "table" and #flat > 0) and flat or { min, 1 } }
 	end
@@ -1546,15 +1568,63 @@ end
 
 local function paintAuctionsSoon() soon("undercutlabels", A.PaintAuctions, 0.1) end
 
+-- One plain line on the Auctions tab, beside the game's Cancel button,
+-- while the last check of this visit ended without every answer (the
+-- server stayed busy, or a search got none: AuctionQueue.lua
+-- Q.CheckIncomplete): the labels may miss an undercut. True when shown.
+function A.ShowCheckLine()
+	local f = auctionsList()
+	local Q = ns.Queue
+	local on = Q and Q.CheckIncomplete and Q.CheckIncomplete() and not Q.Searching()
+	local line = A.checkLine
+	if not on or type(f) ~= "table" then
+		if line then line:Hide() end
+		return false
+	end
+	if not line then
+		if type(f.CreateFontString) ~= "function" then return false end
+		line = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		local cancel = f.CancelAuctionButton
+		if type(cancel) == "table" then
+			line:SetPoint("RIGHT", cancel, "LEFT", -12, 0)
+		else
+			line:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -190, 10)
+		end
+		line:SetWidth(440)
+		line:SetJustifyH("RIGHT")
+		if line.SetMaxLines then line:SetMaxLines(2) end
+		line:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
+		A.checkLine = line
+	end
+	line:SetText(T("Controllo incompleto: il server era occupato o non ha risposto. Riapri la scheda Aste per ripeterlo.",
+		"Check incomplete: the server was busy or did not answer. Open the Auctions tab again to check again."))
+	line:Show()
+	return true
+end
+
 -- The Auctions tab opened: your auctions are searched quietly (searching
--- needs no click), so the labels say what is undercut now.
+-- needs no click), so the labels say what is undercut now. A whole check
+-- of this visit that ended less than five minutes ago (AuctionQueue.lua
+-- Q.CheckFresh) stands: its result is shown, nothing searched again; one
+-- that ended incomplete is made again.
 function A.CheckOwned()
 	local Q = ns.Queue
 	if not Q or Q.Searching() then return false end
+	if Q.CheckFresh and Q.CheckFresh() then
+		A.ShowCheckLine()
+		return false
+	end
 	Q.BuildCancel()
 	A.checking = true
-	if #Q.entries > 0 then return Q.CheckAll() end
-	return false
+	local ok = #Q.entries > 0 and Q.CheckAll() or false
+	A.ShowCheckLine()
+	return ok
+end
+
+-- A check ended: the labels and the line say what it found.
+ns.OnCheckEnded = function()
+	A.PaintAuctions()
+	A.ShowCheckLine()
 end
 
 function A.HasUndercut()
