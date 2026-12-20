@@ -58,7 +58,7 @@ const PAGE_NAMES: Record<Exclude<Page, "settings">, [string, string]> = {
   demand: ["Domanda", "Demand"],
   crafting: ["Produzione", "Production"],
   trading: ["Occasioni", "Bargains"],
-  vendor: ["Arbitraggio NPC", "Vendor flipping"],
+  vendor: ["Affari col mercante", "Vendor flipping"],
   services: ["Servizi", "Services"],
   atlas: ["Atlante", "Atlas"],
   maps: ["Mappe", "Maps"],

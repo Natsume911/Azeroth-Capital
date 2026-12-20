@@ -65,7 +65,7 @@ enum SearchIndex {
         case .demand: return ("Domanda", "Demand")
         case .crafting: return ("Produzione", "Production")
         case .trading: return ("Occasioni", "Bargains")
-        case .vendor: return ("Arbitraggio NPC", "Vendor flipping")
+        case .vendor: return ("Affari col mercante", "Vendor flipping")
         case .services: return ("Servizi", "Services")
         case .atlas: return ("Atlante", "Atlas")
         case .maps: return ("Mappe", "Maps")

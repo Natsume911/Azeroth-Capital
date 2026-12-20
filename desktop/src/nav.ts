@@ -99,7 +99,7 @@ export function tabTitle(page: Page): string {
     case "trading":
       return L("Occasioni", "Bargains");
     case "vendor":
-      return L("Arbitraggio NPC", "Vendor flipping");
+      return L("Affari col mercante", "Vendor flipping");
     case "services":
       return L("Servizi", "Services");
     case "atlas":

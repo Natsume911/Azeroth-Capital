@@ -43,7 +43,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .demand: return L("Domanda", "Demand")
         case .crafting: return L("Produzione", "Production")
         case .trading: return L("Occasioni", "Bargains")
-        case .vendor: return L("Arbitraggio NPC", "Vendor flipping")
+        case .vendor: return L("Affari col mercante", "Vendor flipping")
         case .services: return L("Servizi", "Services")
         case .atlas: return L("Atlante", "Atlas")
         case .maps: return L("Mappe", "Maps")
