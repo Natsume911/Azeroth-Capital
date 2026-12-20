@@ -202,6 +202,100 @@ do
 	check(next(A.posted) == nil and A.lastPost == nil, "a new visit starts the order again")
 end
 
+-- ----------------------------------------- the quiet check of your auctions
+-- One search an item, however many auctions of it: six auctions of three
+-- items, three searches. An answer that came back empty while the client
+-- says it is not whole is asked once more, never twice.
+do
+	mock.owned = {
+		{ auctionID = 11, itemKey = { itemID = 118 }, quantity = 5, buyoutAmount = 450, status = 0 },
+		{ auctionID = 12, itemKey = { itemID = 118 }, quantity = 5, buyoutAmount = 460, status = 0 },
+		{ auctionID = 13, itemKey = { itemID = 118 }, quantity = 5, buyoutAmount = 470, status = 0 },
+		{ auctionID = 14, itemKey = { itemID = 858 }, quantity = 4, buyoutAmount = 950, status = 0 },
+		{ auctionID = 15, itemKey = { itemID = 15210, itemLevel = 20 }, quantity = 1, buyoutAmount = 9000, status = 0 },
+		{ auctionID = 16, itemKey = { itemID = 15210, itemLevel = 20 }, quantity = 1, buyoutAmount = 9500, status = 0 },
+	}
+	local partial = {}
+	C_AuctionHouse.HasFullCommoditySearchResults = function(id) return not partial[id] end
+	C_AuctionHouse.HasFullItemSearchResults = function(key) return not partial[key.itemID] end
+	mock.searches = {}
+	check(A.CheckOwned() and #Q.entries == 6 and #mock.searches == 1 and mock.searches[1] == 118, "the check starts with the first item")
+	mock.commodityResults[118] = {
+		{ itemID = 118, unitPrice = 400, quantity = 10, numOwnerItems = 0 },
+		{ itemID = 118, unitPrice = 450, quantity = 15, numOwnerItems = 15 },
+	}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+	check(Q.entries[1].results and Q.entries[2].results and Q.entries[3].results, "one answer serves the three auctions of the item")
+	check(Q.entries[2].undercut and Q.entries[3].undercut and Q.entries[3].competitor == 400, "each judged on it: undercut at 4s")
+	check(#mock.searches == 2 and mock.searches[2] == 858, "the next search is the next item, not the same one again: " .. table.concat(mock.searches, ","))
+	-- Empty and not whole: once more.
+	partial[858] = true
+	mock.commodityResults[858] = {}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 858)
+	check(#mock.searches == 3 and mock.searches[3] == 858 and Q.entries[4].results == nil and Q.Searching(), "an empty answer the client says is not whole: asked once more")
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 858)
+	check(Q.entries[4].results ~= nil and #mock.searches == 4 and mock.searches[4] == 15210, "empty again: taken as it is, never a third time; on to the next item")
+	partial[858] = nil
+	mock.itemResults[15210] = {
+		{ auctionID = 15, buyoutAmount = 9000, quantity = 1, containsOwnerItem = true },
+		{ auctionID = 16, buyoutAmount = 9500, quantity = 1, containsOwnerItem = true },
+		{ auctionID = 99, buyoutAmount = 8000, quantity = 1, containsOwnerItem = false },
+	}
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 15210, itemLevel = 20, itemSuffix = 0, battlePetSpeciesID = 0 })
+	check(#mock.searches == 4 and not Q.Searching() and Q.checkedAt == mock.now, "six auctions, three items, four searches with the one asked again: the check is over")
+	local swords = 0
+	for _, e in ipairs(Q.entries) do if e.i == 15210 and e.undercut and e.competitor == 8000 then swords = swords + 1 end end
+	check(swords == 2, "both swords judged on the one answer: " .. swords)
+	-- A whole answer that is empty is not asked again: nothing on sale.
+	Q.BuildCancel()
+	mock.owned = { { auctionID = 21, itemKey = { itemID = 929 }, quantity = 2, buyoutAmount = 3000, status = 0 } }
+	mock.searches = {}
+	A.CheckOwned()
+	mock.commodityResults[929] = {}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 929)
+	check(#mock.searches == 1 and not Q.Searching(), "an empty answer the client says is whole: nothing asked again")
+	-- A client that does not say whether an answer is whole: as before.
+	C_AuctionHouse.HasFullCommoditySearchResults, C_AuctionHouse.HasFullItemSearchResults = nil, nil
+	mock.searches = {}
+	A.CheckOwned()
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 929)
+	check(#mock.searches == 1 and not Q.Searching(), "no word on it from the client: no second search")
+	mock.owned = {}
+	Q.BuildCancel()
+end
+
+-- ------------------------------------------------- an item's page, by its key
+-- The page opens on the item's key; a key the client has not loaded yet is
+-- asked for and the page opens when it comes, never a search by name
+-- meanwhile (it matches any name holding it, in the client's language).
+do
+	local I = ns.Items
+	local loaded = {}
+	local real = C_AuctionHouse.GetItemKeyInfo
+	C_AuctionHouse.GetItemKeyInfo = function(key) if loaded[key.itemID] then return real(key) end return nil end
+	local later = {}
+	local timer = C_Timer.After
+	C_Timer.After = function(_, fn) later[#later + 1] = fn end
+	ah.browsed, ah.selected = {}, nil
+	check(I.ToAuction(929, "Healing Potion") == "wait" and #ah.browsed == 0 and rawget(ah, "selected") == nil, "the key not loaded yet: no search by name, the page waits")
+	loaded[929] = true
+	mock.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 858)
+	check(rawget(ah, "selected") == nil and I.waiting ~= nil, "another item's key: still waiting")
+	mock.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 929)
+	check(rawget(ah, "selected") == 929 and #ah.browsed == 0 and I.waiting == nil, "the key came: the item's own page opens")
+	check(I.ToAuction(929) == "page" and rawget(ah, "selected") == 929, "a key loaded: the page at once")
+	-- A key that never comes: said once the wait is over, no search by name.
+	ah.selected, mock.onScreen = nil, {}
+	check(I.ToAuction(118) == "wait", "another item waits")
+	for _, fn in ipairs(later) do fn() end
+	check(I.waiting == nil and has(mock.onScreen[#mock.onScreen], "has not loaded this item yet") and #ah.browsed == 0, "the wait over: it says so, and searches no name: " .. joined(mock.onScreen))
+	loaded[118] = true
+	mock.fire("ITEM_KEY_ITEM_INFO_RECEIVED", 118)
+	check(rawget(ah, "selected") == nil, "a key that comes after the wait opens nothing")
+	C_Timer.After = timer
+	C_AuctionHouse.GetItemKeyInfo = real
+end
+
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))
 
 io.write(string.format("auction flow tests: %d passed, %d failed\n", passed, failures))

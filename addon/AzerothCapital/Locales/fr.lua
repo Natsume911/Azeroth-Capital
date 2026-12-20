@@ -1196,6 +1196,7 @@ ns.AddCatalogue("fr", {
 	["The game blocked an action of the addon: to find its cause type /console taintLog 2, do again what happened, quit the game and attach the file _forever_/Logs/taint.log (then /console taintLog 0)."] = "Le jeu a bloqué une action de l'addon : pour en trouver la cause, tape /console taintLog 2, refais ce qui s'est passé, quitte le jeu et joins le fichier _forever_/Logs/taint.log (puis /console taintLog 0).",
 	["The game does not tell me the skill it asks: I count it from %d, where it turns yellow (it is usually learned earlier)."] = "Le jeu ne me dit pas quelle compétence il demande : je compte à partir de %d, où elle devient jaune (on l'apprend d'habitude avant).",
 	["The game hands its data to the app only when it saves. The first click saves and reloads; once the app has prepared the new data, “Load” (here or in Next step) loads it."] = "Le jeu ne passe ses données à l'appli que quand il enregistre. Le premier clic enregistre et recharge ; une fois que l'appli a préparé les nouvelles données, « Charger » (ici ou dans la Prochaine étape) les charge.",
+	["The game has not loaded this item yet: try again in a moment."] = "Le jeu n'a pas encore chargé cet objet : réessaie dans un instant.",
 	["The game says: %s"] = "Le jeu dit : %s",
 	["The game's own frames instead of Obsidian's black and gold."] = "Les cadres du jeu au lieu du noir et or d'Obsidian.",
 	["The group is full."] = "Le groupe est plein.",

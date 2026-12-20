@@ -36,16 +36,41 @@ function I.AuctionOpen()
 end
 
 -- The item's page at the open auction house: its listings, the game's buy
--- button. Else its name in the house's search bar, searched. Returns
--- "page", "search" or nil (the house is closed).
+-- button. The page opens on the item's key, and the client knows a key
+-- only once it has loaded it: asking for it (GetItemKeyInfo) loads it,
+-- and the page opens when the client says it came (ITEM_KEY_ITEM_INFO_RECEIVED),
+-- never a search by name meanwhile (a name search matches any item whose
+-- name holds it, and only in the client's language). A client that cannot
+-- open an item's page: its name in the house's search bar, searched.
+-- Returns "page", "wait" (the page opens when the key comes), "search" or
+-- nil (the house is closed).
+I.KEY_WAIT = 5 -- seconds the page waits for its key
+I.waiting = nil -- { id, fallback, at }: the item whose page waits for its key
+
 function I.ToAuction(itemID, fallback)
 	if not I.AuctionOpen() or not ns.WriteBoxes() then return nil end
 	local ah = AuctionHouseFrame
 	local key = itemID and C_AuctionHouse and C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(itemID)
-	local info = key and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(key)
-	if info and type(ah.SelectBrowseResult) == "function" then
-		local min = ns.GetPrice and ns.GetPrice(itemID)
-		if pcall(ah.SelectBrowseResult, ah, { itemKey = key, minPrice = tonumber(min) or 0 }) then return "page" end
+	if key and type(C_AuctionHouse.GetItemKeyInfo) == "function" and type(ah.SelectBrowseResult) == "function" then
+		local ok, info = pcall(C_AuctionHouse.GetItemKeyInfo, key)
+		if ok and info then
+			I.waiting = nil
+			local min = ns.GetPrice and ns.GetPrice(itemID)
+			if pcall(ah.SelectBrowseResult, ah, { itemKey = key, minPrice = tonumber(min) or 0 }) then return "page" end
+		elseif ok then
+			-- Asked for: the page opens when the client has it.
+			local w = { id = itemID, fallback = fallback, at = ns.Now() }
+			I.waiting = w
+			if C_Timer and C_Timer.After then
+				C_Timer.After(I.KEY_WAIT, function()
+					if I.waiting == w then
+						I.waiting = nil
+						if I.AuctionOpen() then ns.Flash(ns.T("Il gioco non ha ancora caricato questo oggetto: riprova tra un attimo.", "The game has not loaded this item yet: try again in a moment.")) end
+					end
+				end)
+			end
+			return "wait"
+		end
 	end
 	local name = I.Name(itemID, fallback)
 	if name and type(ah.SetSearchText) == "function" and ah.SearchBar and type(ah.SearchBar.StartSearch) == "function" then
@@ -55,6 +80,18 @@ function I.ToAuction(itemID, fallback)
 	end
 	return nil
 end
+
+-- The key of the item whose page waits came: its page opens (the buy
+-- page's quantity is written by the page's own hook, NativeAuction.lua).
+function I.OnItemKey(itemID)
+	local w = I.waiting
+	if not (w and w.id == itemID) then return end
+	I.waiting = nil
+	if ns.Now() - w.at > I.KEY_WAIT then return end
+	I.ToAuction(itemID, w.fallback)
+end
+ns.On("ITEM_KEY_ITEM_INFO_RECEIVED", function(_, itemID) ns.Safe(I.OnItemKey, itemID) end)
+ns.On("AUCTION_HOUSE_CLOSED", function() I.waiting = nil end)
 
 -- --------------------------------------------------------------- copy box
 

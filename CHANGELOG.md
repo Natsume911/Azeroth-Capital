@@ -26,6 +26,8 @@ The addon's section is also its release notes on CurseForge.
 - **Plain words in `/ac farm`.** A spot with no pace measured says *farm here 10 minutes and I'll tell you what it pays* (*gather*, *fish* for nodes and fishing spots), as Today's rows do, instead of *pace not measured*.
 - **App: Professions opens on Path to 300.** It is the first tab (then *Plan*, *Your stock*, *All recipes*, *Recipes to buy*) and the one shown the first time; the tab you used last is still remembered. Its tiles fit one row: the crafts it takes are said under *Skill*.
 - **App: the demo's banner is a quiet badge.** One low row, *Demo market: made-up items and prices*, with *Use my data*; no warning triangle, no amber band.
+- **A lighter check of your auctions.** When the Auctions tab opens, your auctions are searched once an item, however many of them you have (ten auctions of one potion: one search, not ten), and an answer that came back empty while the game says it is not whole is asked once more instead of read as nothing on sale.
+- **An item's page opens on the item itself.** A chip, the key or a right-click on an item the game had not loaded yet waits a moment for it and opens its own page, instead of typing its name in the search bar (which finds every item whose name holds it, and only in the game's language).
 
 ### Fixed
 - **With Auctionator's autoscan on, our scan ran no more.** The full scan was left to Auctionator whenever its autoscan was on, but its default scan pages through searches and gives nothing the addon can read: the addon's prices went stale. It is now left to Auctionator only when Auctionator reads the whole house at once (its advanced option); otherwise ours runs as set.

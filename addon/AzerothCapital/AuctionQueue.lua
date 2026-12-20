@@ -7,8 +7,9 @@
 --            reserve leaves: the list over the game's search;
 --   post   : goods in the bags to sell, within the plan's price band: the
 --            green corners, the key and the seller's guard;
---   check  : your own auctions, searched one by one when the game's
---            Auctions tab opens, so that its labels say what is undercut.
+--   check  : your own auctions, searched when the game's Auctions tab
+--            opens, one search an item however many auctions of it, so
+--            that its labels say what is undercut.
 --
 -- It also keeps the ledger of purchases, whichever window made them, and
 -- reads the search results the client holds. Searching is a normal query;
@@ -627,21 +628,25 @@ local function continueScan()
 	Q.Idle()
 end
 
--- Searches every auction of the list in a row. Searches are not
--- restricted: the Auctions tab starts them by itself when it opens.
+-- Searches every auction of the list in a row, one search an item: the
+-- answer serves every auction of that item (continueScan skips those it
+-- already answered). Searches are not restricted: the Auctions tab starts
+-- them by itself when it opens.
 function Q.CheckAll()
 	if #Q.entries == 0 then return false end
 	Q.scanAll = true
 	Q.index = 1
-	for _, e in ipairs(Q.entries) do e.results = nil end
+	for _, e in ipairs(Q.entries) do e.results, e.retried = nil, nil end
 	local ok = Q.SearchCurrent()
 	if not ok then Q.scanAll = false end
 	return ok
 end
 
 -- One of your auctions against the search's rows: { unit, qty, own, alt,
--- seller, auctionID, buyout }.
-local function analyse(e, rows)
+-- seller, auctionID, buyout }. The rows of one answer may serve several
+-- auctions of the item: they are only read (sorting them again changes
+-- nothing).
+local function judge(e, rows)
 	table.sort(rows, function(a, b) return a.unit < b.unit end)
 	e.results = rows
 	-- The cheapest listing that is not yours. Your other characters'
@@ -679,6 +684,11 @@ local function analyse(e, rows)
 		end
 		e.hold = Q.Hold(e.i, competitor, e.ahead)
 	end
+end
+
+-- The auction searched, then the next one not answered yet.
+local function analyse(e, rows)
+	judge(e, rows)
 	continueScan()
 end
 Q.Analyse = analyse
@@ -746,19 +756,73 @@ function Q.ItemRows(itemKey)
 	return rows
 end
 
+-- What the client says of an answer: whether it holds every result
+-- (nil when this client does not say).
+local function says(name, arg)
+	local f = C_AuctionHouse and C_AuctionHouse[name]
+	if type(f) ~= "function" then return nil end
+	local ok, v = pcall(f, arg)
+	if not ok then return nil end
+	return v
+end
+
+-- An answer that came back empty while the client says it is not whole:
+-- the client had not loaded the item yet, and asking again gets it. The
+-- check asks once more, half a second later (once per auction a check);
+-- true when it did.
+function Q.RetryEmpty(e, count, full)
+	if not (Q.scanAll and e and not e.retried and count == 0 and full == false) then return false end
+	e.retried = true
+	local again = function()
+		if Q.scanAll and Q.Current() == e and e.results == nil then Q.SearchCurrent() end
+	end
+	if C_Timer and C_Timer.After then C_Timer.After(0.5, function() ns.Safe(again) end) else again() end
+	return true
+end
+
+-- Two item keys of the same item, level, suffix and pet (a missing field
+-- reads as 0): the auctions one search answers.
+local function sameKey(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then return false end
+	for _, f in ipairs({ "itemID", "itemLevel", "itemSuffix", "battlePetSpeciesID" }) do
+		if (tonumber(a[f]) or 0) ~= (tonumber(b[f]) or 0) then return false end
+	end
+	return true
+end
+
+-- The answer for the auction being searched also answers, while every
+-- auction is checked, the others of the same item not answered yet.
+local function others(e, match, rows, commodity)
+	if not Q.scanAll then return end
+	for _, o in ipairs(Q.entries) do
+		if o ~= e and o.results == nil and match(o) then
+			o.commodity = commodity
+			judge(o, rows)
+		end
+	end
+end
+
 function Q.OnCommodityResults(itemID)
 	local e = Q.Current()
 	if not e or e.i ~= itemID then return end
+	local count = C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0
+	if Q.RetryEmpty(e, count, says("HasFullCommoditySearchResults", itemID)) then return end
+	local rows = Q.CommodityRows(itemID)
 	e.commodity = true
-	analyse(e, Q.CommodityRows(itemID))
+	others(e, function(o) return o.i == itemID end, rows, true)
+	analyse(e, rows)
 end
 
 function Q.OnItemResults(itemKey)
 	if type(itemKey) ~= "table" then return end
 	local e = Q.Current()
 	if not e or itemKey.itemID ~= e.i then return end
+	local count = C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0
+	if Q.RetryEmpty(e, count, says("HasFullItemSearchResults", itemKey)) then return end
+	local rows = Q.ItemRows(itemKey)
 	e.commodity = false
-	analyse(e, Q.ItemRows(itemKey))
+	others(e, function(o) return o.i == itemKey.itemID and sameKey(o.itemKey or { itemID = o.i }, itemKey) end, rows, false)
+	analyse(e, rows)
 end
 
 -- ------------------------------------------------------ purchase tracker
