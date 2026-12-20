@@ -754,6 +754,8 @@ function S.PruneSeen(market, at)
 			if not left then all[m] = nil end
 		end
 	end
+	-- Nothing left: nothing in the saved file either.
+	if next(all) == nil then ns.db.seen = nil end
 end
 
 -- A browse's results (the game's search bar, Auctionator's, any addon's):
