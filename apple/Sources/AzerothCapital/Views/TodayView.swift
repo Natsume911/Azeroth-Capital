@@ -29,6 +29,10 @@ struct TodayView: View {
     /// own beside today's plan.
     @State private var reset: ResetStockInfo?
     @State private var resetLoaded = false
+    /// The professions still under 300 (`goal_choices`), loaded on their
+    /// own: their panel shows only when there is one, with no gap left
+    /// where it is not.
+    @State private var professions: [GoalChoiceInfo] = []
     /// "More for today" opened (simple), the lines whose "Why?" is open (by
     /// key; the next move's with `next:` before it), every card shown.
     @State private var moreOpen = false
@@ -46,12 +50,12 @@ struct TodayView: View {
                 nextMovePanel
                 if model.simpleMode {
                     simplePlanPanel
-                    LevelProfessionPanel()
+                    if !professions.isEmpty { LevelProfessionPanel(choices: professions) }
                     moreForToday
                 } else {
                     planPanel
                     if let t = today { dataQualityPanel(t.data) }
-                    LevelProfessionPanel()
+                    if !professions.isEmpty { LevelProfessionPanel(choices: professions) }
                     restOfDay
                 }
             }
@@ -60,6 +64,7 @@ struct TodayView: View {
         .task(id: "\(model.revision)|\(model.market.house)") { await load() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadToday() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadReset() }
+        .task(id: "\(model.revision)|\(model.market.house)") { await loadProfessions() }
     }
 
     /// The rest of the day: open on the advanced page, under one closed
@@ -101,6 +106,12 @@ struct TodayView: View {
         let market = model.market
         reset = await model.quietCall { try $0.resetStock(market: market) }
         resetLoaded = true
+    }
+
+    /// The professions still under 300, the first four, for their panel.
+    private func loadProfessions() async {
+        let all = await model.quietCall { try $0.goalChoices() } ?? []
+        professions = Array(all.filter { $0.kind == "profession" }.prefix(4))
     }
 
     /// Whether the stock for the reset has lines, so its panel shows.
@@ -1600,38 +1611,14 @@ enum GameHowTo {
     }
 }
 
-/// The goal. Gold, kept in the engine's settings, as odds: the chance of
-/// reaching it by the deadline in tenths with its word, what it takes a
-/// day beside what was made so far and what today's plan is worth, what
-/// moves the odds most, when it is reached. Or a profession of a character
-/// at 300, a choice whose gold the path derives, funded in stages
-/// (GoalPlanView.swift). Under the panel, one line of the record with its
-/// link. Behind the "?", what the odds rest on and what the app said of
-/// the goals of the last days.
 /// The professions still under 300, each with what its next stretch asks
 /// at today's prices and the way into its path (Professions › Path to
-/// 300). Nothing when no character has one.
+/// 300). Today loads them and shows the panel only when there is one.
 struct LevelProfessionPanel: View {
     @EnvironmentObject var model: AppModel
-    @State private var choices: [GoalChoiceInfo] = []
+    let choices: [GoalChoiceInfo]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if choices.isEmpty {
-                Color.clear.frame(height: 0)
-            } else {
-                panel
-            }
-        }
-        .task(id: "\(model.revision)|\(model.market.house)") { await load() }
-    }
-
-    private func load() async {
-        let all = await model.quietCall { try $0.goalChoices() } ?? []
-        choices = Array(all.filter { $0.kind == "profession" }.prefix(4))
-    }
-
-    private var panel: some View {
         Panel(title: L("Sali di professione", "Level a profession"),
               trailing: AnyView(Button(L("Percorso a 300", "Path to 300")) { model.openPath() }.buttonStyle(GoldLink()))) {
             VStack(alignment: .leading, spacing: 8) {
@@ -1653,6 +1640,14 @@ struct LevelProfessionPanel: View {
     }
 }
 
+/// The goal. Gold, kept in the engine's settings, as odds: the chance of
+/// reaching it by the deadline in tenths with its word, what it takes a
+/// day beside what was made so far and what today's plan is worth, what
+/// moves the odds most, when it is reached. Or a profession of a character
+/// at 300, a choice whose gold the path derives, funded in stages
+/// (GoalPlanView.swift). Under the panel, one line of the record with its
+/// link. Behind the "?", what the odds rest on and what the app said of
+/// the goals of the last days.
 struct GoalPanel: View {
     @EnvironmentObject var model: AppModel
     @State private var editing = false
