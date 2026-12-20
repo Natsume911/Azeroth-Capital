@@ -644,6 +644,19 @@ do
 	fake = { ranked = { row("deal", "A", 90000), row("deal", "B", 3000), row("deal", "C", 2500), row("deal", "D", 2100) }, extra = {} }
 	list, hidden = H.Ranking("all", 10, true)
 	check(hidden == 0, "under a tenth of the best but over 20s an hour: kept")
+	-- The count says only what showing every row would bring into the rows
+	-- shown: nine good rows and three small ones in seven rows, a click
+	-- would show the same seven: no «(+3)».
+	local nine = {}
+	for i = 1, 9 do nine[#nine + 1] = row("deal", "Good " .. i, 30000 - i * 100) end
+	for i = 1, 3 do nine[#nine + 1] = row("vendor", "Small " .. i, 400 - i) end
+	fake = { ranked = nine, extra = {} }
+	list, hidden = H.Ranking("all", 7, true)
+	check(#list == 7 and hidden == 0, "9 good rows and 3 small in 7 rows: none of them would show, none counted: " .. hidden)
+	list, hidden = H.Ranking("all", 10, true)
+	check(#list == 9 and hidden == 1, "in 10 rows: the one a click would bring in: " .. hidden)
+	list, hidden = H.Ranking("all", 20, true)
+	check(hidden == 3, "in 20 rows: all three")
 	-- On Today: the chip, its count, the rows.
 	fake = screenshot
 	AzerothCapitalDB.settings.todayAll = nil
@@ -666,6 +679,24 @@ do
 	T.Refresh()
 	check(p.allRows.label:GetText() == "Show all (+1)", "in English: " .. tostring(p.allRows.label:GetText()))
 	ns.SetLanguage("it")
+	-- The note on the right («oro per ora del tuo tempo») shows only when
+	-- it fits whole beside the chips: at the narrowest window, in German
+	-- with unread news and «Alle anzeigen (+1)», it gives way.
+	-- (The client's measure of the note: 150 px, its German words'.)
+	local note = p.opps.title
+	local measure = note.GetStringWidth
+	note.GetStringWidth = function() return 150 end
+	local size = { T.size.w, T.size.h }
+	T.Resize(1000, T.MIN_H)
+	T.Refresh()
+	check(p.allRows:IsShown() and note:IsShown() and p.opps.fits, "a wide window: the chip and the note, side by side")
+	T.Resize(T.MIN_W, T.MIN_H)
+	T.Refresh()
+	check(p.allRows:IsShown() and not note:IsShown() and p.opps.fits == false, "the narrowest window, the chip shown: no room for the note, it gives way rather than run under the chip")
+	check(not T.FitNote(p, 140) and T.FitNote(p, 160), "140 px for its 150: hidden; 160: shown")
+	T.Resize(size[1], size[2])
+	note.GetStringWidth = measure
+	T.Refresh()
 	-- Nothing to leave out: no chip; the news: no chip.
 	fake = { ranked = { row("deal", "A", 24300), row("deal", "B", 6500) }, extra = {} }
 	T.Refresh()
@@ -758,14 +789,14 @@ do
 	check(not R.Pending(), "and not again")
 	-- The third: the review's line, with the link to copy; once per account.
 	f:Hide()
-	c.recap.pending, c.recap.d = true, day - 1
+	c.recap.pending, c.recap.d, c.recap.at = true, day - 1, mock.now - 86400
 	check(R.Pending() and has(f.line:GetText(), "Ieri: ") and f.ask:IsShown() and f.link:IsShown() and db.recapInvited == true and db.recapCount == 3,
 		"the third card: yesterday's, the review's line: " .. tostring(f.ask:GetText()))
 	check(f.ask:GetText() == "Ti è utile? Una recensione su CurseForge aiuta altri giocatori a trovarlo." and f.link:GetText() == "Link di CurseForge", "its words: " .. tostring(f.link:GetText()))
 	f.link:Click()
 	check(copied and copied.text == "https://www.curseforge.com/wow/addons/azeroth-capital", "its button: the page's link to copy, nothing opened")
 	f:Hide()
-	c.recap.pending, c.recap.d = true, day
+	c.recap.pending, c.recap.d, c.recap.at = true, day, mock.now
 	check(R.Pending() and not f.ask:IsShown() and not f.link:IsShown(), "the fourth: no review's line again")
 	-- A reload of the interface (the app's sync makes one) is no end: the
 	-- game says logout and login around it; the session goes on, no card.
@@ -790,7 +821,7 @@ do
 	check(R.Entered(nil, nil) == "login" and R.steps == 0 and f:IsShown() and db.recapCount == count + 1, "later: a login, the card it left shown")
 	-- Too old: dropped. Off: none.
 	f:Hide()
-	c.recap.pending, c.recap.d = true, day - 2
+	c.recap.pending, c.recap.d, c.recap.at = true, day - 2, mock.now - 2 * 86400
 	check(not R.Pending() and not c.recap.pending and not f:IsShown(), "two days old: dropped")
 	O.Toggle("recap")
 	check(db.settings.recap == false and not R.On(), "Options, Advanced: the card off")
@@ -814,6 +845,97 @@ do
 	ns.SetLanguage("en")
 	check(R.Text({ when = "today", gold = 125000, hour = 125000, best = "Sell 6× Vision Dust" }) == "Today: |cff3fbf7f+12g 50s|r  ·  12g 50s an hour  ·  best: Sell 6× Vision Dust", "in English")
 	ns.SetLanguage("it")
+	-- A logout cancelled (the countdown's Cancel, a move, Escape: the game
+	-- says LOGOUT_CANCEL): the card goes, the session goes on, and its end
+	-- sums the day again; the card seen is not counted twice.
+	c.recap, db.recapCount, db.recapInvited = nil, 5, true
+	newSession(125000)
+	R.counted, R.up = nil, nil
+	R.Acted(hero)
+	mock.fire("PLAYER_CAMPING")
+	check(f:IsShown() and R.shown and db.recapCount == 6, "the countdown: the card")
+	mock.now = mock.now + 10
+	mock.fire("LOGOUT_CANCEL")
+	check(not f:IsShown() and not R.shown and db.recapCount == 6, "cancelled after a look: the card goes, its count stays")
+	mock.player.money = mock.player.money + 500000
+	mock.fire("PLAYER_CAMPING")
+	check(f:IsShown() and has(f.line:GetText(), "Oggi: |cff3fbf7f+62g 50s|r") and db.recapCount == 6, "the real logout: the day summed again with what came after, not counted twice: " .. tostring(f.line:GetText()))
+	mock.now = mock.now + 20
+	mock.fire("PLAYER_LOGOUT")
+	check(c.recap.g == 625000 and not c.recap.pending, "and saved, nothing left waiting")
+	-- Cancelled at once (the card had no time to be read): as if not shown.
+	c.recap, db.recapCount = nil, 5
+	newSession(125000)
+	R.counted, R.up = nil, nil
+	R.Acted(hero)
+	mock.fire("PLAYER_CAMPING")
+	mock.fire("LOGOUT_CANCEL")
+	check(not f:IsShown() and not R.shown and db.recapCount == 5, "cancelled at once: gone, its count given back")
+	-- An instant logout (an inn, a city) that still raised the countdown's
+	-- event: the card was up for a moment, unseen. It waits for the next
+	-- login, and neither the count nor the review's line is spent on it.
+	c.recap, db.recapCount, db.recapInvited = nil, 2, nil
+	newSession(125000)
+	R.counted, R.up = nil, nil
+	R.Acted(hero)
+	mock.fire("PLAYER_CAMPING")
+	check(f:IsShown() and db.recapCount == 3 and db.recapInvited == true and f.ask:IsShown(), "the third card, with the review's line")
+	mock.fire("PLAYER_LOGOUT")
+	check(c.recap.pending and db.recapCount == 2 and db.recapInvited == nil, "logged out at once: not seen; it waits, the line not spent")
+	newSession(0)
+	R.counted, R.up = nil, nil
+	check(R.Pending() and f:IsShown() and db.recapCount == 3 and f.ask:IsShown() and db.recapInvited == true, "the next login: the card, with its line")
+	-- Where it shows: under the game's countdown window (StaticPopup1, its
+	-- Cancel and Exit buttons), a layer under it; dragged over it, still
+	-- under its buttons; with no popup, clear of where they show.
+	local anchor, strata
+	rawset(f, "SetPoint", function(_, ...) anchor = { ... } end)
+	rawset(f, "SetFrameStrata", function(_, layer) strata = layer end)
+	StaticPopup1 = mock.widget()
+	rawset(StaticPopup1, "GetFrameStrata", function() return "DIALOG" end)
+	db.settings.windows = db.settings.windows or {}
+	db.settings.windows.recap = nil
+	c.recap = nil
+	f:Hide()
+	newSession(125000)
+	R.counted, R.up = nil, nil
+	R.Acted(hero)
+	mock.fire("PLAYER_CAMPING")
+	check(f:IsShown() and anchor and anchor[1] == "TOP" and anchor[2] == StaticPopup1 and anchor[3] == "BOTTOM" and (anchor[5] or 0) < 0 and strata == "HIGH",
+		"under the countdown window, never on it: " .. tostring(anchor and anchor[3]) .. " " .. tostring(strata))
+	rawset(StaticPopup1, "GetFrameStrata", function() return "MEDIUM" end)
+	R.Place()
+	check(strata == "LOW", "a popup in the middle layer: the card one under it: " .. tostring(strata))
+	db.settings.windows.recap = { "TOP", "TOP", 0, -150 }
+	R.Place()
+	check(anchor[2] == UIParent and anchor[5] == -150 and strata == "LOW", "dragged over it: its place kept, its layer still under the popup's")
+	db.settings.windows.recap = nil
+	StaticPopup1:Hide()
+	R.Place()
+	check(anchor[2] == UIParent and anchor[1] == "TOP" and anchor[3] == "TOP" and anchor[5] == -260 and strata == "HIGH", "no popup: lower than where they show: " .. tostring(anchor[5]))
+	StaticPopup1 = nil
+	rawset(f, "SetPoint", nil)
+	rawset(f, "SetFrameStrata", nil)
+	-- «Oggi» / «Ieri» by the player's own calendar: a card left at 23:45
+	-- reads «Ieri» at a login at 00:30, though the server's day (UTC) has
+	-- not turned yet (a player an hour east of it).
+	local realDate, realNow = date, mock.now
+	date = function(fmt, t) return os.date("!" .. fmt, (t or mock.now) + 3600) end
+	local base = math.floor(mock.now / 86400) * 86400
+	mock.now = base + 22 * 3600 + 45 * 60
+	c.recap = nil
+	f:Hide()
+	newSession(125000)
+	R.counted, R.up = nil, nil
+	R.Acted(hero)
+	mock.fire("PLAYER_LOGOUT")
+	mock.now = base + 22 * 3600 + 55 * 60
+	newSession(0)
+	check(c.recap.pending and R.Summary(false) and R.Summary(false).when == "today", "ten minutes later, the same evening: «Oggi»")
+	mock.now = base + 23 * 3600 + 30 * 60
+	check(math.floor(mock.now / 86400) == c.recap.d and R.Pending() and has(f.line:GetText(), "Ieri: "), "after midnight on the player's clock, the server's day the same: «Ieri»: " .. tostring(f.line:GetText()))
+	date, mock.now = realDate, realNow
+	f:Hide()
 	ns.Items.Copy, ns.Print = copy, p0
 end
 

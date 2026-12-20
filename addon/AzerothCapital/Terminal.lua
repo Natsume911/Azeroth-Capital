@@ -1566,6 +1566,23 @@ local function fillRow(b, o)
 	end
 end
 
+-- The note on the right of the chips («oro per ora del tuo tempo»), in
+-- the room the chips leave it (`room`, pixels): shown only when it fits
+-- whole there, in any language at any width. True when it fits.
+function T.FitNote(p, room)
+	local t = p.opps.title
+	room = math.max(0, tonumber(room) or 0)
+	t:SetWidth(math.max(1, room))
+	local need
+	for _, m in ipairs({ "GetUnboundedStringWidth", "GetStringWidth" }) do
+		if not (need and need > 0) and type(t[m]) == "function" then need = tonumber((t[m](t))) end
+	end
+	-- (No measure from the client: about the small font's width a letter.)
+	if not (need and need > 0) then need = (ns.Results and ns.Results.Chars and ns.Results.Chars(t:GetText() or "") or 0) * 5.5 end
+	p.opps.fits = need <= room
+	return p.opps.fits
+end
+
 -- The «Mostra tutto» chip after the others, while the list has rows that
 -- bring almost nothing (`small` of them): gold once chosen (they show);
 -- the note on the right keeps the room left.
@@ -1585,10 +1602,10 @@ function T.FillAllRows(p, small)
 		local ink = all and GOLD or Th.C.idle
 		c.label:SetTextColor(ink[1], ink[2], ink[3])
 		c:Show()
-		p.opps.title:SetWidth(math.max(60, right - (HOME.chipsEnd or HOME.left) - width - 14))
+		T.FitNote(p, right - (HOME.chipsEnd or HOME.left) - width - 14)
 	else
 		c:Hide()
-		p.opps.title:SetWidth(math.max(60, right - (HOME.chipsEnd or HOME.left) - 8))
+		T.FitNote(p, right - (HOME.chipsEnd or HOME.left) - 8)
 	end
 end
 
@@ -1644,7 +1661,7 @@ local function fillToday(p)
 			if T.AllRows() then list = ns.Home.Ranking(T.filter, HOME.rows) end
 		end
 		T.FillAllRows(p, small)
-		if #list > 0 then p.opps.title:Show() else p.opps.title:Hide() end
+		if #list > 0 and p.opps.fits ~= false then p.opps.title:Show() else p.opps.title:Hide() end
 		for r, b in ipairs(p.opps.rows) do
 			local o = r <= HOME.rows and list[r]
 			if o then
@@ -2712,6 +2729,10 @@ local function buildServices(p)
 	p.idle.example:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + 12, SV.idleTop - 48)
 	p.idle.example2 = text(p, "GameFontDisableSmall", SV.w - 12)
 	p.idle.example2:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + 12, SV.idleTop - 62)
+	-- (Two lines where a language's words are longer, German and French:
+	-- the room down to the enchants asked most holds them.)
+	if p.idle.example2.SetWordWrap then p.idle.example2:SetWordWrap(true) end
+	if p.idle.example2.SetMaxLines then p.idle.example2:SetMaxLines(2) end
 	p.idle.asked = column(p, "", SV.x, SV.askedTop, SV.w, SV.askedRows, 150)
 	p.idle.ad = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
 	p.idle.ad:SetSize(200, 22)

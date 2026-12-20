@@ -3474,6 +3474,12 @@ local function buildBuyer(f)
 		b:SetNormalFontObject("GameFontNormalSmall")
 		b:SetHighlightFontObject("GameFontHighlightSmall")
 		b:SetDisabledFontObject("GameFontDisableSmall")
+		-- The style's fonts made from these small ones, kept through a
+		-- change of style (Theme.lua).
+		if ns.Theme then
+			b.themeFonts = nil
+			ns.Theme.Button(b)
+		end
 		b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * step, -TOP)
 		b:SetScript("OnClick", function(self) if self.slot then ns.Safe(S.BuyerSlot, self.slot) end end)
 		w.slots[i] = b

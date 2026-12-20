@@ -19,10 +19,13 @@
 -- A session counts when its own gold reached R.MIN and at least one such
 -- step was taken in it.
 --
--- When: as the logout or the exit starts (the game's countdown). An
--- instant logout (in a city or an inn) leaves no time to show it: it waits
--- for the next login, «Oggi» / «Today» the same day, «Ieri» / «Yesterday»
--- the next, and is dropped after that.
+-- When: as the logout or the exit starts (the game's countdown), under the
+-- game's countdown window, never over its buttons. An instant logout (in a
+-- city or an inn) leaves no time to show it (a card on screen under
+-- R.SEEN seconds counts as not shown): it waits for the next login,
+-- «Oggi» / «Today» the same day, «Ieri» / «Yesterday» the next, by the
+-- player's own calendar, and is dropped after that. A logout cancelled
+-- takes the card away: the session goes on and is summed again.
 --
 -- Once per account, from the third such session, one quiet line under it:
 -- «Ti è utile? Una recensione su CurseForge aiuta altri giocatori a
@@ -32,11 +35,13 @@
 -- A reload of the interface (the app's sync makes one) is no end: the
 -- game says logout and login around it, and the session goes on.
 --
--- Saved: the day's figures on the character (`recap` = { d, g, best, bg,
--- pending, carry = the session at the last logout, read back by a
--- reload }), the sessions that had a card and whether the line was shown
--- on the account (`recapCount`, `recapInvited`), the switch
--- (`settings.recap = false` off).
+-- Saved: the day's figures on the character (`recap` = { d (the day, by
+-- the server's clock: ns.Play's), g, best, bg, pending, at (the last
+-- logout's time, for «Oggi» / «Ieri» by the player's calendar), carry =
+-- the session at the last logout, read back by a reload }), the sessions
+-- that had a card and whether the line was shown on the account
+-- (`recapCount`, `recapInvited`), the switch (`settings.recap = false`
+-- off).
 
 local _, ns = ...
 local R = {}
@@ -47,6 +52,11 @@ ns.Recap = R
 -- review's line; the seconds after login before a card left by an instant
 -- logout shows.
 R.MIN, R.MIN_PLAY, R.INVITE_AFTER, R.LOGIN_DELAY = 10000, 600, 3, 10
+-- A card on screen this long (seconds) has been seen: one taken away
+-- sooner by the logout itself (an instant one: the countdown is all the
+-- time it had) counts as not shown, and spends neither a count nor the
+-- review's line.
+R.SEEN = 3
 -- A login this soon after the logout, on a client that does not say
 -- whether it was a reload, is taken for one (seconds).
 R.RELOAD = 30
@@ -55,13 +65,25 @@ R.CURSEFORGE = "https://www.curseforge.com/wow/addons/azeroth-capital"
 -- This session, in memory: the steps taken on the addon's advice, the best
 -- of them (its words and its figure), whether its card was shown, the
 -- gold it made before a reload of the interface (a reload goes on with the
--- same session: the game says logout and login around it).
+-- same session: the game says logout and login around it), whether its
+-- card was counted already (seen, then a logout cancelled), and the card
+-- on screen now (`up`: when it showed, what it spent).
 R.steps, R.best, R.bestGold, R.shown, R.carried = 0, nil, nil, false, 0
+R.counted, R.up = nil, nil
 
 local function settings() return ns.db and ns.db.settings or {} end
 function R.On() return settings().recap ~= false end
 
 local function today() return math.floor(ns.Now() / 86400) end
+
+-- The day of `t` by the player's own calendar (the computer's clock):
+-- «20261220». nil where the client gives no date.
+local function localDay(t)
+	local fmt = date or (os and os.date)
+	if not (fmt and tonumber(t)) then return nil end
+	local ok, s = pcall(fmt, "%Y%m%d", t)
+	return ok and s or nil
+end
 
 -- A step taken on the addon's advice (`o`: the opportunity or the one
 -- action, with its words and its figure when it has them).
@@ -129,7 +151,15 @@ function R.Summary(live)
 	else
 		local r = type(c.recap) == "table" and c.recap or nil
 		if not (r and r.pending and tonumber(r.d)) then return nil end
-		local when = (r.d == now and "today") or (r.d == now - 1 and "yesterday") or nil
+		-- «Oggi» / «Ieri» by the player's calendar, from the logout's time
+		-- (the day's key is the server's: it turns at another hour).
+		local at, here = tonumber(r.at), localDay(ns.Now())
+		local when
+		if at and here and localDay(at) then
+			when = (localDay(at) == here and "today") or (localDay(at) == localDay(ns.Now() - 86400) and "yesterday") or nil
+		else
+			when = (r.d == now and "today") or (r.d == now - 1 and "yesterday") or nil
+		end
 		if not when then return nil end
 		sum = { when = when, day = r.d, gold = tonumber(r.g) or 0, best = r.best }
 	end
@@ -164,6 +194,51 @@ end
 
 local W, H, INNER = 460, 66, 432
 
+-- The game's popup windows shown now (StaticPopup1 to 4, stacked one under
+-- the other: the logout's and the exit's countdown among them): the
+-- lowest. nil when none is.
+local function popup()
+	local last
+	for i = 1, 4 do
+		local p = _G["StaticPopup" .. i]
+		if type(p) == "table" and type(p.IsShown) == "function" and p:IsShown() then last = p end
+	end
+	return last
+end
+
+-- The layers of the screen, lowest first: the card sits one under the
+-- popup's (never over its Cancel and Exit buttons, wherever it was
+-- dragged), HIGH at most.
+local STRATA = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }
+local function strataUnder(p)
+	local ok, mine = pcall(p.GetFrameStrata, p)
+	for i, s in ipairs(STRATA) do
+		if ok and s == mine then return STRATA[math.max(1, math.min(i - 1, 4))] end
+	end
+	return "HIGH"
+end
+
+-- Where the card goes when the player has not dragged it: under the
+-- game's popups while one is shown (the countdown is, at a logout), else
+-- clear of where they show.
+local function defaultPlace(frame)
+	local p = popup()
+	if p then
+		frame:SetPoint("TOP", p, "BOTTOM", 0, -12)
+	else
+		frame:SetPoint("TOP", UIParent, "TOP", 0, -260)
+	end
+end
+
+-- The card placed as the screen is now, and in its layer.
+function R.Place()
+	local f = R.frame
+	if not f then return end
+	local p = popup()
+	f:SetFrameStrata(p and type(p.GetFrameStrata) == "function" and strataUnder(p) or "HIGH")
+	if ns.Windows then ns.Windows.Place("recap") end
+end
+
 local function build()
 	local Th = ns.Theme
 	local f = CreateFrame("Frame", "AzerothCapitalRecap", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -171,7 +246,7 @@ local function build()
 	f:SetFrameStrata("HIGH")
 	if Th then Th.Surface(f, "window") end
 	if ns.Windows then
-		ns.Windows.Attach(f, "recap", nil, function(frame) frame:SetPoint("TOP", UIParent, "TOP", 0, -190) end)
+		ns.Windows.Attach(f, "recap", nil, defaultPlace)
 		ns.Windows.Escape("AzerothCapitalRecap")
 	end
 	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -210,14 +285,16 @@ function R.CopyLink()
 end
 
 -- Shows the card for `sum` (R.Summary), with the review's line when its
--- time has come. Returns true when it showed.
-function R.Show(sum)
+-- time has come. `own`: this session's card (once seen, not counted
+-- twice). Returns true when it showed.
+function R.Show(sum, own)
 	if not (sum and R.Allowed()) then return false end
 	local f = R.frame or build()
 	f.line:SetText(R.Text(sum))
 	local db = ns.db
-	db.recapCount = (tonumber(db.recapCount) or 0) + 1
-	local invite = not db.recapInvited and db.recapCount >= R.INVITE_AFTER
+	local counted = not (own and R.counted)
+	if counted then db.recapCount = (tonumber(db.recapCount) or 0) + 1 end
+	local invite = not db.recapInvited and (tonumber(db.recapCount) or 0) >= R.INVITE_AFTER
 	if invite then
 		db.recapInvited = true
 		f.ask:SetText(ns.T("Ti è utile? Una recensione su CurseForge aiuta altri giocatori a trovarlo.", "Useful? A review on CurseForge helps other players find it."))
@@ -231,20 +308,51 @@ function R.Show(sum)
 		f:SetHeight(H)
 	end
 	f.invite = invite
-	if ns.Windows then ns.Windows.Place("recap") end
+	R.up = { at = ns.Clock(), counted = counted, invite = invite, own = own or nil }
+	R.Place()
 	f:Show()
+	-- (The game's countdown may come a moment after: under it then.)
+	if C_Timer and C_Timer.After then C_Timer.After(0, function() if f:IsShown() then ns.Safe(R.Place) end end) end
 	return true
+end
+
+-- The card on screen taken away by the logout itself or a cancelled one:
+-- shown under R.SEEN seconds and still there, it was not seen (an instant
+-- logout's), so what it spent is given back. True when it counts as seen.
+local function takenAway()
+	local up, f = R.up, R.frame
+	R.up = nil
+	if not up then return true end
+	if not (f and f:IsShown()) or ns.Clock() - (tonumber(up.at) or 0) >= R.SEEN then return true end
+	local db = ns.db
+	if up.counted then db.recapCount = math.max(0, (tonumber(db.recapCount) or 1) - 1) end
+	if up.invite then db.recapInvited = nil end
+	return false
 end
 
 -- The logout or the exit started (the game's countdown): this session's
 -- card, the day so far, once.
 function R.OnEnd()
 	if R.shown or not R.Qualifies() then return false end
-	if R.Show(R.Summary(true)) then
+	if R.Show(R.Summary(true), true) then
 		R.shown = true
 		return true
 	end
 	return false
+end
+
+-- The logout or the exit cancelled (LOGOUT_CANCEL: the countdown's
+-- Cancel, a move, Escape): the card goes, and the session goes on, to be
+-- summed again at its end. A card seen is not counted again then.
+function R.Cancelled()
+	local seen = true
+	if R.shown then
+		seen = takenAway()
+		R.shown = false
+		if seen then R.counted = true end
+	end
+	if R.frame and R.frame:IsShown() then R.frame:Hide() end
+	return seen
 end
 
 -- The logout (or a reload: the game says the same): what was made since
@@ -259,13 +367,16 @@ function R.Fold()
 	local saved = type(c.recap) == "table" and c.recap.d == day
 	-- A session that changed nothing keeps nothing.
 	if gold == 0 and R.steps == 0 and not saved then return end
+	-- The card of an instant logout, on screen for a moment: not seen.
+	if R.shown and R.up and R.up.own and not takenAway() then R.shown = false end
 	local r = record(c, day)
 	local was = r.pending
+	r.at = ns.Now()
 	r.g = (tonumber(r.g) or 0) + gold
 	if R.best and (R.bestGold or 0) > (tonumber(r.bg) or 0) then r.best, r.bg = R.best, R.bestGold end
 	-- (a card still waiting from earlier the same day keeps waiting)
 	r.pending = (((R.Qualifies() and not R.shown) or was) and r.g > 0) or nil
-	r.carry = { at = ns.Now(), n = R.steps, shown = R.shown or nil, g = R.SessionGold(), best = R.best, bg = R.bestGold, wait = was or nil }
+	r.carry = { at = ns.Now(), n = R.steps, shown = R.shown or nil, g = R.SessionGold(), best = R.best, bg = R.bestGold, wait = was or nil, counted = R.counted or nil }
 	c.recap = r
 end
 
@@ -284,7 +395,7 @@ function R.Entered(initial, reload)
 	if again then
 		if carry then
 			R.steps, R.shown, R.carried = tonumber(carry.n) or 0, carry.shown == true, tonumber(carry.g) or 0
-			R.best, R.bestGold = carry.best, tonumber(carry.bg)
+			R.best, R.bestGold, R.counted = carry.best, tonumber(carry.bg), carry.counted == true or nil
 			r.pending = carry.wait or nil
 		end
 		return "reload"
@@ -315,6 +426,7 @@ end
 
 ns.On("PLAYER_LOGIN", function()
 	R.steps, R.best, R.bestGold, R.shown, R.carried = 0, nil, nil, false, 0
+	R.counted, R.up = nil, nil
 	R.entered = false
 end)
 -- The first time after the login only (it comes again at every loading
@@ -326,6 +438,7 @@ ns.On("PLAYER_ENTERING_WORLD", function(_, initial, reload)
 end)
 ns.On("PLAYER_CAMPING", function() ns.Safe(R.OnEnd) end)
 ns.On("PLAYER_QUITING", function() ns.Safe(R.OnEnd) end)
+ns.On("LOGOUT_CANCEL", function() ns.Safe(R.Cancelled) end)
 ns.On("PLAYER_LOGOUT", function() ns.Safe(R.Fold) end)
 -- A card waiting: out of a fight, out of an instance.
 ns.On("PLAYER_REGEN_ENABLED", function() ns.Safe(R.Pending) end)

@@ -103,6 +103,52 @@ Enum.AddOnRestrictionType = { Combat = 0, Encounter = 1, Map = 4 }
 C_RestrictedActions = { IsAddOnRestrictionActive = function(kind) return restrictions[kind] == true end }
 local combat = false
 function InCombatLockdown() return combat end
+-- The client's font objects and a button's three fonts, as far as the
+-- style's drawing reads and writes them (Theme.lua): a font object has a
+-- name and copies another's; a button of the game's template starts with
+-- GameFontNormal, GameFontHighlight and GameFontDisable.
+local function fontObject(name)
+	local o = { name = name, size = 12 }
+	function o:GetName() return self.name end
+	function o:CopyFontObject(other) self.from = type(other) == "string" and _G[other] or other end
+	function o:GetFont() return "Fonts\\ARIALN.TTF", self.size, "" end
+	function o:SetFont(_, size) self.size = size end
+	function o:SetTextColor() end
+	function o:SetShadowColor() end
+	_G[name] = o
+	return o
+end
+for _, n in ipairs({ "GameFontNormal", "GameFontHighlight", "GameFontDisable", "GameFontNormalSmall", "GameFontHighlightSmall", "GameFontDisableSmall" }) do fontObject(n) end
+-- A line's wrapping, as set (the layout's other calls stay no-ops).
+do
+	local meta = getmetatable(mock.widget())
+	local index = meta.__index
+	meta.__index = function(t, k)
+		if k == "SetWordWrap" then return function(self, on) rawset(self, "wraps", on) end end
+		if k == "SetMaxLines" then return function(self, n) rawset(self, "maxLines", n) end end
+		return index(t, k)
+	end
+end
+function CreateFont(name) return fontObject(name) end
+do
+	local createFrame = CreateFrame
+	CreateFrame = function(kind, name, parent, template)
+		local f = createFrame(kind, name, parent, template)
+		if kind == "Button" then
+			local function obj(o) return type(o) == "string" and _G[o] or o end
+			if template == "UIPanelButtonTemplate" then
+				rawset(f, "fontNormal", GameFontNormal)
+				rawset(f, "fontHighlight", GameFontHighlight)
+				rawset(f, "fontDisabled", GameFontDisable)
+			end
+			for _, k in ipairs({ "Normal", "Highlight", "Disabled" }) do
+				rawset(f, "Set" .. k .. "FontObject", function(self, o) rawset(self, "font" .. k, obj(o)) end)
+				rawset(f, "Get" .. k .. "FontObject", function(self) return rawget(self, "font" .. k) end)
+			end
+		end
+		return f
+	end
+end
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
@@ -1472,6 +1518,26 @@ do
 	local w = f.buyer
 	check(w.slots[1]:GetText() == "Stivali" and not w.slots[1]:IsEnabled() and w.slots[2]:GetText() == "Bracciali" and w.slots[3]:GetText() == "Petto"
 		and w.slots[4]:GetText() == "Arma" and w.slots[5]:GetText() == "Scudo" and w.slots[5]:IsShown() and not w.slots[6]:IsShown(), "a button for each slot with an enchant")
+	-- Ten in a row, in the small font (the game's normal one cuts
+	-- «Bracciali»): kept through a change of style either way.
+	local function fonts(b)
+		local out = {}
+		for _, k in ipairs({ "Normal", "Highlight", "Disabled" }) do
+			local o = rawget(b, "font" .. k)
+			out[#out + 1] = o and (o.from or o) or false
+		end
+		return out
+	end
+	local slot = w.slots[2]
+	local f0 = fonts(slot)
+	check(f0[1] == GameFontNormalSmall and f0[2] == GameFontNormalSmall and f0[3] == GameFontNormalSmall, "the slot buttons in the small font, in the style's colours")
+	ns.Theme.Set("classic")
+	check(rawget(slot, "fontNormal") == GameFontNormalSmall and rawget(slot, "fontHighlight") == GameFontHighlightSmall and rawget(slot, "fontDisabled") == GameFontDisableSmall, "Classic: the small fonts, not the template's")
+	ns.Theme.Set("obsidian")
+	local f1 = fonts(slot)
+	check(f1[1] == GameFontNormalSmall and f1[2] == GameFontNormalSmall and f1[3] == GameFontNormalSmall and rawget(slot, "fontNormal") ~= GameFontNormalSmall,
+		"Obsidian again: its own small font, recoloured, never the big one")
+	check(fonts(f.tabs.buyer)[1] == GameFontNormal, "a button of the game's template keeps its own size")
 	check(saw(w.list[1].text:GetText()) == "Enchant Boots - Greater Agility" and w.list[5].text:GetText() == "Enchant Boots - Greater Stamina" and not w.list[6]:IsShown(),
 		"the slot's enchants: " .. tostring(w.list[1].text:GetText()))
 	check(w.list[1].cost:GetText() == "2g 40s" and w.list[1].sel:IsShown() and not w.list[2].sel:IsShown(), "each with its materials' value; the first picked")
@@ -2365,6 +2431,15 @@ do
 	local atip = saw(table.concat(crusader and crusader.tip or {}, "\n"))
 	check(has(atip, "Chiesta 2 volte questa settimana.") and has(atip, "La mia tariffa: 3g"), "on hover, how often and the price: " .. atip)
 	check(has(saw(p.idle.example:GetText()), "Un giocatore · Boots Greater Agility"), "the example: the enchant asked most that you make: " .. tostring(p.idle.example:GetText()))
+	-- Its second line, longer in German (72 letters) and French (70) than
+	-- the column holds on one line in the small font: it wraps on two, the
+	-- room down to the enchants asked most holds them.
+	check(rawget(p.idle.example2, "wraps") == true and rawget(p.idle.example2, "maxLines") == 2, "the example's second line wraps, on two lines at most")
+	ns.SetLanguage("de")
+	T.Refresh()
+	local de = ns.Results.Chars(ns.Results.Plain(p.idle.example2:GetText() or ""))
+	check(de > 66 and de <= 2 * 66 and T.SERVICES.askedTop < T.SERVICES.idleTop - 62 - 2 * 12, "German: " .. de .. " letters, two lines' room before the next block")
+	ns.SetLanguage("it")
 	S.Active = active
 	c.fees = nil
 	T.Refresh()

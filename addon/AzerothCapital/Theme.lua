@@ -273,17 +273,25 @@ local function gameParts(b)
 end
 
 -- The text's font in one kind's colour for one state, made once: the
--- game's button font (GameFontNormal), recoloured.
+-- button's own font (`base`: the one it was made with, GameFontNormal for
+-- the game's template, a small one for a narrow button), recoloured, so a
+-- style change never makes a small button's words bigger.
 local fonts = {}
-local function fontFor(kind, state)
-	local key = kind .. state
+local function fontFor(kind, state, base)
+	local name
+	if type(base) == "table" and type(base.GetName) == "function" then
+		local ok, n = pcall(base.GetName, base)
+		name = ok and type(n) == "string" and n or nil
+	end
+	if not name or name == "GameFontNormal" then base, name = GameFontNormal, nil end
+	local key = kind .. state .. (name or "")
 	if fonts[key] ~= nil then return fonts[key] or nil end
 	local f = false
-	if CreateFont and GameFontNormal then
+	if CreateFont and base then
 		local ok, made = pcall(CreateFont, "AzerothCapitalButton" .. key)
 		if ok and made then
 			f = made
-			if f.CopyFontObject then f:CopyFontObject(GameFontNormal) end
+			if f.CopyFontObject then f:CopyFontObject(base) end
 			local c = Th.BUTTONS[kind][state == "up" and "text" or state == "hover" and "textHover" or "textOff"]
 			if f.SetTextColor then f:SetTextColor(c[1], c[2], c[3]) end
 			-- Dark text on gold: no black shadow under it.
@@ -393,7 +401,8 @@ local function paintButton(b)
 	for _, t in ipairs(gameParts(b)) do t:SetAlpha(0) end
 	for _, t in pairs(p) do t:Show() end
 	colour(p.glow, Th.BUTTONS[kind].hover)
-	local up, hover, off = fontFor(kind, "up"), fontFor(kind, "hover"), fontFor(kind, "off")
+	local base = b.themeFonts[1] or nil
+	local up, hover, off = fontFor(kind, "up", base), fontFor(kind, "hover", base), fontFor(kind, "off", base)
 	if up and b.SetNormalFontObject then b:SetNormalFontObject(up) end
 	if hover and b.SetHighlightFontObject then b:SetHighlightFontObject(hover) end
 	if off and b.SetDisabledFontObject then b:SetDisabledFontObject(off) end

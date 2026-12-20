@@ -611,7 +611,9 @@ H.PENNIES, H.PENNY_SHARE, H.MIN_ROWS = 2000, 0.1, 3
 -- the ranked rows of its kinds, then the rows with no figure yet (a farm
 -- spot whose pace is not measured, a request with no fee: at most two of
 -- them under All), at most `limit`. `trim`: the rows that bring almost
--- nothing left out (above). Second value: how many were left out.
+-- nothing left out (above). Second value: how many of those left out
+-- showing every row would bring into the `limit` rows (a row past them
+-- would not show either way: no reason to ask for it).
 function H.Ranking(filter, limit, trim)
 	local g = gather()
 	local want = H.FILTERS[filter or "all"]
@@ -638,13 +640,13 @@ function H.Ranking(filter, limit, trim)
 		-- As many of them kept as the list needs to have H.MIN_ROWS rows.
 		local room = math.max(0, H.MIN_ROWS - (#ranked - smalls) - #extra)
 		local kept = {}
-		for _, o in ipairs(ranked) do
+		for i, o in ipairs(ranked) do
 			if not small(o) then
 				kept[#kept + 1] = o
 			elseif room > 0 then
 				kept[#kept + 1] = o
 				room = room - 1
-			else
+			elseif i <= limit then
 				hidden = hidden + 1
 			end
 		end
