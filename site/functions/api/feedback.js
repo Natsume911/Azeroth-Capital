@@ -10,6 +10,12 @@
 // field guards the form). A filled honeypot gets an "ok" and nothing is sent.
 // Mentions are broken and none is allowed, links show no preview, and the
 // answer never repeats the webhook's address or Discord's reply.
+//
+// Advertising (the contact-form campaigns that offer SEO, ads, followers or
+// "indexing") never reaches the public forum: spamScore() counts its signs
+// and, from SPAM_SCORE up, the sender gets the usual "ok" while the message
+// goes only to the optional private webhook DISCORD_WEBHOOK_SPAM (so a real
+// report caught by mistake can still be read), or nowhere without it.
 
 const MAX_BODY = 8 * 1024;
 const MIN_MESSAGE = 10;
@@ -19,6 +25,7 @@ const MIN_ELAPSED_MS = 3000;
 const MAX_ELAPSED_MS = 24 * 60 * 60 * 1000;
 const TYPES = { bug: "Bug", idea: "Idea", question: "Question" };
 const PLATFORMS = ["addon", "mac", "windows", "site"];
+const SPAM_SCORE = 3;
 const WEBHOOK = /^https:\/\/(?:canary\.|ptb\.)?(?:discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 
 const TEXTS = {
@@ -71,6 +78,61 @@ export function neutralise(text) {
     .replace(/@(everyone|here)/gi, "@​$1")
     .replace(/<([@#][!&]?)(\d+)>/g, "<$1​$2>")
     .replace(/\]\(/g, "]​(");
+}
+
+// Sites a player may link in a real report: screenshots, the game, the
+// addon's pages and the usual WoW sites.
+const TRUSTED_HOSTS = [
+  "azerothcapital.com", "curseforge.com", "forgecdn.net", "github.com", "githubusercontent.com",
+  "discord.gg", "discord.com", "discordapp.com", "discordapp.net", "blizzard.com", "battle.net",
+  "wowhead.com", "imgur.com", "gyazo.com", "prnt.sc", "prntscr.com", "youtube.com", "youtu.be",
+  "twitch.tv", "reddit.com", "redd.it", "wago.io", "umbralmarket.com", "forevertavern.net", "google.com",
+  "streamable.com", "medal.tv",
+];
+// Endings that make a bare word.word a web address (a file such as Core.lua
+// or a call such as C_Spell.GetSpellName is not one).
+const TLDS = new Set(("com net org info biz io co live business online site top xyz store shop agency pro ai app " +
+  "me us uk ca au in de fr es it nl eu ru cn click link space website tech digital marketing media services " +
+  "solutions world today email club life news blog page cloud design studio tools work host zone fun icu vip").split(" "));
+const ADDRESS = /\b(https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24}))\b/gi;
+const EMAIL = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/i;
+const OWN_SITE = /azerothcapital\.com/i;
+// What advertising says and a report about a gold-making addon does not.
+const PITCH = [
+  /\bseo\b/, /search engine/, /search (?:index|results)/, /\bindex(?:ed|ing)? (?:your|in google)/, /google (?:ads|index|ranking|search)/,
+  /first page of google/, /rank (?:higher|on google)/, /backlinks?/, /guest post/, /domain authority/, /(?:website|organic) traffic/,
+  /(?:online|digital|internet) marketing/, /marketing (?:agency|services|manager)/, /social media/, /instagram/, /tiktok/,
+  /(?:facebook|meta|social) ads/, /followers/, /influencer/, /web(?:site)? (?:design|development)/, /app development/,
+  /\bwordpress\b/, /(?:a|free|your) quote\b/, /free trial/, /no (?:credit )?card/, /unsubscribe/, /opt[ -]out/,
+  /reach(?:ed)? out/, /our (?:team|agency|services|company)/, /businesses/, /lead generation/, /\bcrypto|bitcoin/,
+  /\bcasino\b/, /virtual assistant/, /\bai search\b/, /indicizzazione|posizionamento|preventivo|consulenza|agenzia/,
+];
+
+function trustedHost(host) {
+  const h = host.toLowerCase().replace(/^www\./, "");
+  return TRUSTED_HOSTS.some((d) => h === d || h.endsWith("." + d));
+}
+
+// How much a message looks like advertising: 2 for a link to a site a
+// player would not send, 1 for an e-mail address in the text, 1 for naming
+// this site's address (campaigns greet the domain), 1 for each sales phrase.
+export function spamScore(message, contact = "") {
+  const text = `${message}\n${contact}`;
+  const lower = text.toLowerCase();
+  let score = 0;
+  for (const m of text.matchAll(ADDRESS)) {
+    const [, scheme, host, tld] = m;
+    const before = text[m.index - 1] || "";
+    if (before === "@" || before === "/") continue; // part of an e-mail or a path
+    if (!scheme && !TLDS.has(tld.toLowerCase())) continue;
+    if (OWN_SITE.test(host) || trustedHost(host)) continue;
+    score += 2;
+    break;
+  }
+  if (EMAIL.test(message)) score += 1;
+  if (OWN_SITE.test(text)) score += 1;
+  for (const p of PITCH) if (p.test(lower)) score += 1;
+  return score;
 }
 
 function short(text, max) {
@@ -171,6 +233,26 @@ export async function handle(request, env, now = Date.now()) {
 
   const hook = (env && env.DISCORD_WEBHOOK_FEEDBACK) || "";
   if (!WEBHOOK.test(hook)) return answer(request, lang, 503, "off");
+
+  // Advertising: the usual "ok", and at most a copy in the private channel.
+  const score = spamScore(message, contact);
+  if (score >= SPAM_SCORE) {
+    const quarantine = (env && env.DISCORD_WEBHOOK_SPAM) || "";
+    if (WEBHOOK.test(quarantine)) {
+      const top = `**Held back as advertising** (score ${score})\n`;
+      const body = discordPayload({ type: (f.type || "").toLowerCase(), message, contact, platform: "site" }).content;
+      try {
+        await fetch(quarantine, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content: short(top + body, 2000), allowed_mentions: { parse: [] }, flags: 4 }),
+        });
+      } catch {
+        // Nothing to tell the sender: the copy is only for the owner.
+      }
+    }
+    return answer(request, lang, 200, "ok");
+  }
 
   const platform = PLATFORMS.includes((f.p || "").toLowerCase()) ? f.p.toLowerCase() : "site";
   const payload = discordPayload({

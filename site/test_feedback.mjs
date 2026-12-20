@@ -2,7 +2,7 @@
 // network. Run: node site/test_feedback.mjs (outside functions/, which
 // Cloudflare Pages would turn into routes)
 import assert from "node:assert/strict";
-import { handle, onRequest, discordPayload, neutralise, clean } from "./functions/api/feedback.js";
+import { handle, onRequest, discordPayload, neutralise, clean, spamScore } from "./functions/api/feedback.js";
 
 const HOOK = "https://discord.com/api/webhooks/123456789012345678/abcDEF_ghi-JKL";
 const ENV = { DISCORD_WEBHOOK_FEEDBACK: HOOK };
@@ -142,6 +142,64 @@ await test("other methods get 405", async () => {
   const res = await onRequest({ request: new Request("https://azerothcapital.com/api/feedback"), env: ENV });
   assert.equal(res.status, 405);
   assert.equal(res.headers.get("Allow"), "POST");
+});
+
+// Advertising sent through the form, in the shape of the campaigns seen in
+// the forum (addresses and names invented).
+const ADS = [
+  "Hi\n\nInclude azerothcapital.com in Google's Search Index to be displayed in Google search results!\n\nList azerothcapital.com now: seo-listing.live",
+  "Hi,\n\nI took a quick look at azerothcapital.com and thought I'd reach out. Our team helps businesses grow their Instagram with real followers, free trial, no card needed: https://grow.example/\nEmail anna@grow.example\nNot for you? Unsubscribe here.",
+  "Hi azerothcapital.com ,\n\nI came across your website: are you looking for help with online marketing? We can help with SEO, Google Ads, Social Media Ads and AI search. May I send you a quote?",
+];
+const REPORTS = [
+  "The tooltip shows no price for Dream Dust.",
+  "Lua error: Interface/AddOns/AzerothCapital/Core.lua:123: attempt to index nil; C_Spell.GetSpellName returned nil",
+  "The download page on azerothcapital.com still shows the old version",
+  "Screenshot: https://i.imgur.com/abc.png the price list in the terminal is wrong, see also docs.google.com/spreadsheets/x",
+  "Prices differ from wowhead.com and umbralmarket.com for Arcane Dust, see https://prnt.sc/xyz",
+  "Ciao, la lista della spesa non apre Auctionator, versione 0.16.3 su EU",
+];
+const SPAM_HOOK = "https://discord.com/api/webhooks/223456789012345678/spamTOKEN";
+
+await test("advertising scores high, real reports low", () => {
+  for (const ad of ADS) assert.ok(spamScore(ad) >= 3, ad);
+  for (const r of REPORTS) assert.ok(spamScore(r) < 3, r);
+  assert.equal(spamScore("hello", "visit https://cheap.example"), 2); // a link in the contact counts too
+  return Promise.resolve();
+});
+
+await test("advertising never reaches the public forum: the sender gets ok", async () => {
+  for (const ad of ADS) {
+    const res = await handle(form({ ...good, message: ad, p: "site", v: "", c: "" }), ENV, NOW);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true });
+  }
+  assert.equal(calls.length, 0);
+});
+
+await test("with the private webhook, advertising is copied there as a plain message", async () => {
+  const res = await handle(form({ ...good, message: ADS[2], p: "site" }), { ...ENV, DISCORD_WEBHOOK_SPAM: SPAM_HOOK }, NOW);
+  assert.equal(res.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, SPAM_HOOK);
+  const payload = JSON.parse(calls[0].init.body);
+  assert.ok(payload.content.startsWith("**Held back as advertising**"));
+  assert.equal(payload.thread_name, undefined);
+  assert.deepEqual(payload.allowed_mentions, { parse: [] });
+  assert.ok(payload.content.length <= 2000);
+  // A failing private webhook changes nothing for the sender.
+  reply = () => { throw new Error("network down"); };
+  assert.equal((await handle(form({ ...good, message: ADS[0] }), { ...ENV, DISCORD_WEBHOOK_SPAM: SPAM_HOOK }, NOW)).status, 200);
+  // A strange private webhook is never called.
+  calls = [];
+  await handle(form({ ...good, message: ADS[1] }), { ...ENV, DISCORD_WEBHOOK_SPAM: "https://evil.example/api/webhooks/1/x" }, NOW);
+  assert.equal(calls.length, 0);
+});
+
+await test("real reports with links still reach the forum", async () => {
+  for (const r of REPORTS) await handle(form({ ...good, message: r }), { ...ENV, DISCORD_WEBHOOK_SPAM: SPAM_HOOK }, NOW);
+  assert.equal(calls.length, REPORTS.length);
+  assert.ok(calls.every((c) => c.url === HOOK + "?wait=true"));
 });
 
 console.log(`feedback function tests: ${passed} passed`);

@@ -335,6 +335,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       FEEDBACK_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_FEEDBACK }}
+      SPAM_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_SPAM }}
       PROJECT: ${{ vars.CLOUDFLARE_PROJECT || 'azeroth-capital' }}
       WRANGLER: wrangler@4.173.1
     steps:
@@ -379,6 +380,12 @@ jobs:
             printf '%s' "$FEEDBACK_WEBHOOK" | npx --yes "$WRANGLER" pages secret put DISCORD_WEBHOOK_FEEDBACK --project-name "$PROJECT"
           else
             echo "::notice::DISCORD_WEBHOOK_FEEDBACK is missing: the feedback form answers that it is not available."
+          fi
+          # Optional: a private channel that keeps a copy of what the form
+          # held back as advertising, so a real report caught by mistake
+          # can still be read. Without it, advertising is dropped.
+          if [ -n "$SPAM_WEBHOOK" ]; then
+            printf '%s' "$SPAM_WEBHOOK" | npx --yes "$WRANGLER" pages secret put DISCORD_WEBHOOK_SPAM --project-name "$PROJECT"
           fi
       - name: Publish
         if: steps.ready.outputs.ok == 'true'
