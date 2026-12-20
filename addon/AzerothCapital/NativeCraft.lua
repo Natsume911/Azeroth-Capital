@@ -22,7 +22,11 @@
 --            Create button crafts.
 --   Details  the recipe's pane gets its lines: «Crea 5 · rende circa
 --            60s», one craft's three facts («Costo 3s 21c · ricavo 2s 5c
---            (mercante) · -1s 16c a creazione»), and on the path's recipe
+--            (mercante) · -1s 16c a creazione», then «prezzi di 9 h fa» in
+--            amber when the oldest price they rest on is over two hours
+--            old; the labels and the pane are drawn again when a scan ends
+--            or a search answers for one of the items shown, while the
+--            window is open), and on the path's recipe
 --            its next step alone, «Prossimo: 10 × Greater Magic Wand, da
 --            90 a 100 · circa 1s 16c a punto, 11s 60c in tutto», and what
 --            the gold cannot pay; with Shift, the other recipes the path
@@ -254,6 +258,63 @@ function K.Facts(v)
 	return text
 end
 
+-- How old an item's price is, in seconds (nil when unknown), as the
+-- tooltip tells it (Market.lua): a search newer than your scan, else the
+-- scan; the app's export; Auctionator's by the day (today counts as
+-- fresh).
+function K.PriceAge(itemID)
+	local source = itemID and ns.PriceSource and ns.PriceSource(itemID)
+	local S, now = ns.Scan, ns.Now()
+	if source == "scan" and S then
+		local seen = S.SeenAt and S.SeenAt(itemID)
+		if seen then return math.max(0, now - seen) end
+		local s = S.Current and S.Current()
+		local at = s and tonumber(s.at)
+		return at and math.max(0, now - at) or nil
+	elseif source == "auctionator" then
+		local Au = ns.Auctionator
+		local days = Au and Au.Price and select(2, Au.Price(itemID))
+		days = tonumber(days)
+		if not days then return nil end
+		return days >= 1 and math.floor(days) * 86400 or 0
+	elseif source == "app" then
+		local d = ns.AppData()
+		local generated = d and tonumber(d.generated)
+		return generated and math.max(0, now - generated) or nil
+	end
+	return nil
+end
+
+-- Past this the pane says how old a craft's prices are, in amber (the
+-- tooltip's own mark of an old price).
+K.STALE = 2 * 3600
+
+-- The oldest price a craft's figures rest on (the product's at auction,
+-- the reagents bought there), in seconds; nil when none is known.
+function K.OldestPrice(v)
+	if type(v) ~= "table" then return nil end
+	local oldest
+	local function take(id)
+		local age = K.PriceAge(id)
+		if age and (not oldest or age > oldest) then oldest = age end
+	end
+	if v.ask and v.out then take(v.out) end
+	for _, x in ipairs(v.reagents or {}) do
+		if x.i and x.basis ~= "merchant" and not x.vendor and x.unit then take(x.i) end
+	end
+	return oldest
+end
+
+-- «prezzi di 9 h fa» when a craft's oldest price is past K.STALE, in
+-- amber; nil when they are fresh or unknown.
+function K.AgeText(v)
+	local age = K.OldestPrice(v)
+	if not (age and age > K.STALE) then return nil end
+	local text = age >= 86400 and string.format(T("prezzi di %d g fa", "prices %d d old"), math.floor(age / 86400))
+		or string.format(T("prezzi di %d h fa", "prices %d h old"), math.floor(age / 3600))
+	return AMBER .. text .. "|r"
+end
+
 -- A tool's recipe: what it is for and what it costs once, or that the
 -- character holds it already.
 function K.ToolText(item, v)
@@ -290,7 +351,10 @@ function K.DetailText(spell)
 	if tool then
 		out[#out + 1] = K.ToolText(tool, v)
 	else
-		out[#out + 1] = K.Facts(v)
+		-- How old its prices are, when they are old.
+		local facts, age = K.Facts(v), K.AgeText(v)
+		if facts and age then facts = facts .. " · " .. age end
+		out[#out + 1] = facts
 	end
 	local missing = C and C.MissingTool and C.MissingTool(spell)
 	if missing then out[#out + 1] = string.format(T("Serve %s: non ce l'hai.", "Needs %s: you do not have it."), C.ToolName(missing)) end
@@ -1449,6 +1513,8 @@ function K.Attach()
 		-- Called from inside the game's list as each row is set up: an
 		-- error here must never reach the game's code.
 		ScrollUtil.AddInitializedFrameCallback(listBox(), function(_, frame, elementData) ns.Safe(K.PaintRow, frame, elementData) end, K)
+		-- A scan ending while the window is open draws the labels again.
+		K.BuildWatch()
 		return true
 	end)
 	N.Try("craft:quantity", function()
@@ -1538,4 +1604,84 @@ for _, event in ipairs({ "BAG_UPDATE_DELAYED", "TRADE_SKILL_LIST_UPDATE", "TRADE
 			refreshBuySoon()
 		end
 	end)
+end
+
+-- --------------------------------------------------- new prices, drawn again
+
+local function windowShown()
+	return page() ~= nil and type(ProfessionsFrame.IsShown) == "function" and ProfessionsFrame:IsShown() and true or false
+end
+
+-- Whether the window shows an item now: the product or a reagent of the
+-- recipe picked, or of a row of the list in sight.
+function K.Shows(itemID)
+	itemID = tonumber(itemID)
+	if not (itemID and windowShown()) then return false end
+	local db = ns.db
+	local function uses(spell)
+		local s = spell and db and ((db.schematics and db.schematics[spell]) or (db.unlearned and db.unlearned[spell]))
+		if type(s) ~= "table" then return false end
+		if tonumber(s.out) == itemID then return true end
+		for _, r in ipairs(type(s.r) == "table" and s.r or {}) do
+			if type(r) == "table" and tonumber(r[1]) == itemID then return true end
+		end
+		return false
+	end
+	if uses(current(page())) then return true end
+	local found = false
+	N.EachRow(listBox(), function(frame, elementData)
+		if not found and uses(rowSpell(frame, elementData)) then found = true end
+	end)
+	return found
+end
+
+-- New prices for what the window shows: the labels and the pane worked
+-- out again a moment after (once for answers that come together), only
+-- while the window is open. True when they will be.
+function K.PricesMoved()
+	if not windowShown() then return false end
+	K.Forget()
+	paintSoon()
+	refreshBuySoon()
+	return true
+end
+
+-- A search's answer (the game's, the sell window's, Auctionator's, the
+-- addon's own) for an item the window shows.
+ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
+	if K.Shows(itemID) then K.PricesMoved() end
+end)
+ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
+	if type(itemKey) == "table" and K.Shows(itemKey.itemID) then K.PricesMoved() end
+end)
+
+-- A scan that ended while the window is open (Scan.lua writes it whole,
+-- its time with it): looked at once a second, by a frame of the window's
+-- own, so only while it shows.
+K.WATCH = 1
+local function scanAt()
+	local s = ns.Scan and ns.Scan.Last and ns.Scan.Last()
+	return s and tonumber(s.at) or 0
+end
+function K.WatchScan(elapsed)
+	K.waited = (K.waited or 0) + (tonumber(elapsed) or 0)
+	if K.waited < K.WATCH then return false end
+	K.waited = 0
+	local at = scanAt()
+	if K.scanAt == nil then K.scanAt = at return false end
+	if at == K.scanAt then return false end
+	K.scanAt = at
+	return K.PricesMoved()
+end
+
+function K.BuildWatch()
+	if K.watch then return K.watch end
+	local f = type(ProfessionsFrame) == "table" and ProfessionsFrame or nil
+	if not f then return nil end
+	K.watch = CreateFrame("Frame", nil, f)
+	K.watch:SetScript("OnUpdate", function(_, elapsed) ns.Safe(K.WatchScan, elapsed) end)
+	-- (The scan seen as the window opens is the one its labels are drawn
+	-- with.)
+	K.watch:SetScript("OnShow", function() K.scanAt, K.waited = scanAt(), 0 end)
+	return K.watch
 end
