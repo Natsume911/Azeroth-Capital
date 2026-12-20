@@ -959,6 +959,23 @@ end
 
 -- ------------------------------------------------------------ materials
 
+-- The most to pay for a unit bought for the path: a tenth over its price
+-- (and a copper), so a small move of the market does not stop it.
+function L.Ceiling(price)
+	return math.ceil(num(price) * 1.10 - 1e-6) + 1
+end
+
+-- Whether an item is bought from a merchant rather than at auction: a
+-- merchant visited sells it, for no more than its price at this house
+-- (or it has none there). Second value: that price (the one valuation).
+function L.FromMerchant(item)
+	local G = ns.Guard
+	local merchant = ns.VendorBuyPrice and ns.VendorBuyPrice(item)
+	local value
+	if G and G.Ask then value = select(2, G.Ask(item)) end
+	return merchant ~= nil and (not value or merchant <= value), value
+end
+
 -- What the rest of the path still has to buy, by item: at the auction
 -- house (with the most to pay for a unit: a tenth over the app's price) and
 -- from merchants. With `sure` (0.95), the materials of the crafts that make
@@ -988,16 +1005,14 @@ function L.Shopping(path, rows, sure)
 		elseif r.kind == "t" then
 			-- A tool made once: what one craft of its recipe lacks (the
 			-- recipe's set, whole); a tool no recipe makes, bought.
-			local C, G = ns.CraftQueue, ns.Guard
+			local C = ns.CraftQueue
 			local v = r.spell and C and C.Value(r.spell, L.PathMemo())
 			local list = v and v.reagents or { { i = r.tool, n = 1, held = 0 } }
 			for _, x in ipairs(list) do
 				local n = math.max(0, num(x.n) - num(x.held))
 				if n > 0 then
-					local merchant = ns.VendorBuyPrice and ns.VendorBuyPrice(x.i)
-					local value
-					if G then value = select(2, G.Ask(x.i)) end
-					local e = need[x.i] or { i = x.i, n = 0, name = C.ToolName(x.i), vendor = merchant ~= nil and (not value or merchant <= value) }
+					local vendor, value = L.FromMerchant(x.i)
+					local e = need[x.i] or { i = x.i, n = 0, name = C.ToolName(x.i), vendor = vendor }
 					e.n, e.value = e.n + n, value
 					need[x.i] = e
 				end
@@ -1014,7 +1029,7 @@ function L.Shopping(path, rows, sure)
 		if e.vendor then
 			vendor[#vendor + 1] = e
 		elseif price > 0 then
-			e.max = math.ceil(price * 1.10 - 1e-6) + 1
+			e.max = L.Ceiling(price)
 			auction[#auction + 1] = e
 		end
 	end
@@ -1033,7 +1048,7 @@ function L.Shopping(path, rows, sure)
 				table.insert(vendor, 1, e)
 			elseif l.cost then
 				recipes = recipes + 1
-				e.max = math.ceil(l.cost * 1.10 - 1e-6) + 1
+				e.max = L.Ceiling(l.cost)
 				table.insert(auction, recipes, e)
 			end
 		end

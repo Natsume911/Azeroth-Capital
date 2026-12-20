@@ -224,6 +224,72 @@ local function take(levels, n)
 	end
 end
 
+-- What the batches served so far leave: the gold (`left`), what is held
+-- (each item read once, then less what a craft took) and what is on sale
+-- within each reagent's ceiling (each item read once, then less what a
+-- craft bought).
+local function newPool(left, held, scan)
+	local st = { left = left, pool = {}, sale = {} }
+	function st.held(i)
+		if st.pool[i] == nil then st.pool[i] = held(i) end
+		return st.pool[i]
+	end
+	function st.onSale(g)
+		local s = st.sale[g.i]
+		if s == nil then
+			local levels, how = S.OnSale(g.i, g.max, scan)
+			s = { levels = levels, how = how }
+			st.sale[g.i] = s
+		end
+		return s.levels, s.how
+	end
+	return st
+end
+
+-- Fits a batch, one craft at a time, while a whole craft is held, on sale
+-- within the ceilings and paid by the gold left (`st`: newPool, shared by
+-- the batches in the plan's order). Sets b.fit, b.cost, b.limit and
+-- b.short, and each reagent's held, buy, cost and avail.
+local function fit(b, st)
+	for _, g in ipairs(b.reagents) do g.held, g.buy, g.cost = 0, 0, 0 end
+	while not b.limit and b.fit < b.left do
+		local step, cost = {}, 0
+		for _, g in ipairs(b.reagents) do
+			local h = math.min(st.held(g.i), g.per)
+			local n, c = g.per - h, 0
+			if n > 0 then
+				if g.vendor then
+					c = n * (g.price or 0)
+					g.avail = "merchant"
+				elseif not g.max then
+					-- (A reagent no price says anything of: "price".)
+					b.limit, b.short = g.noPrice and "price" or "list", g
+					break
+				else
+					local levels, how = st.onSale(g)
+					g.avail = how == "search" and "now" or (how == "scan" and "scan" or "unknown")
+					local got
+					c, got = price(levels, n, g.max)
+					if got < n then
+						b.limit, b.short = "scan", g
+						break
+					end
+				end
+			end
+			step[#step + 1] = { g = g, h = h, n = n, c = c }
+			cost = cost + c
+		end
+		if not b.limit and cost > st.left then b.limit = "gold" end
+		if b.limit then break end
+		for _, t in ipairs(step) do
+			st.pool[t.g.i] = st.pool[t.g.i] - t.h
+			t.g.held, t.g.buy, t.g.cost = t.g.held + t.h, t.g.buy + t.n, t.g.cost + t.c
+			if t.n > 0 and not t.g.vendor then take(st.onSale(t.g), t.n) end
+		end
+		b.fit, b.cost, st.left = b.fit + 1, b.cost + cost, st.left - cost
+	end
+end
+
 -- Everything there is to buy for the plan now. `opts.skip`: { [spell] =
 -- reason } for batches not to serve (a craft at a loss right now).
 --   lines    the plan's purchases, a line per item, grouped by craft in
@@ -283,21 +349,7 @@ function S.Compute(opts)
 	end
 
 	-- The crafts that fit, one at a time, batch after batch.
-	local scan = houseScan()
-	local pool, sale = {}, {}
-	local function heldLeft(i)
-		if pool[i] == nil then pool[i] = held(i) end
-		return pool[i]
-	end
-	local function onSale(g)
-		local s = sale[g.i]
-		if s == nil then
-			local levels, how = S.OnSale(g.i, g.max, scan)
-			s = { levels = levels, how = how }
-			sale[g.i] = s
-		end
-		return s.levels, s.how
-	end
+	local st = newPool(out.left, held, houseScan())
 	for _, b in ipairs(out.batches) do
 		for _, g in ipairs(b.reagents) do g.held, g.buy, g.cost = 0, 0, 0 end
 		if foreign then
@@ -307,41 +359,8 @@ function S.Compute(opts)
 		elseif #b.reagents == 0 then
 			b.limit = "unknown"
 		end
-		while not b.limit and b.fit < b.left do
-			local step, cost = {}, 0
-			for _, g in ipairs(b.reagents) do
-				local h = math.min(heldLeft(g.i), g.per)
-				local n, c = g.per - h, 0
-				if n > 0 then
-					if g.vendor then
-						c = n * (g.price or 0)
-						g.avail = "merchant"
-					elseif not g.max then
-						b.limit, b.short = "list", g
-						break
-					else
-						local levels, how = onSale(g)
-						g.avail = how == "search" and "now" or (how == "scan" and "scan" or "unknown")
-						local got
-						c, got = price(levels, n, g.max)
-						if got < n then
-							b.limit, b.short = "scan", g
-							break
-						end
-					end
-				end
-				step[#step + 1] = { g = g, h = h, n = n, c = c }
-				cost = cost + c
-			end
-			if not b.limit and cost > out.left then b.limit = "gold" end
-			if b.limit then break end
-			for _, t in ipairs(step) do
-				pool[t.g.i] = pool[t.g.i] - t.h
-				t.g.held, t.g.buy, t.g.cost = t.g.held + t.h, t.g.buy + t.n, t.g.cost + t.c
-				if t.n > 0 and not t.g.vendor then take(onSale(t.g), t.n) end
-			end
-			b.fit, b.cost, out.left = b.fit + 1, b.cost + cost, out.left - cost
-		end
+		fit(b, st)
+		out.left = st.left
 		if b.left > 0 and b.fit == 0 then
 			local why = S.WhyNot(b)
 			local dup = false
@@ -431,6 +450,102 @@ function S.BatchOf(r, item)
 		end
 	end
 	return nil
+end
+
+-- One recipe's complete sets, for the profession window's «Buy the
+-- materials» (NativeCraft.lua) and the auction house's strip when it serves
+-- that recipe alone (NativeAuction.lua): `crafts` of `spell` by the rules
+-- above (what one craft takes, less what is held, each missing unit at the
+-- cheapest on sale within its ceiling, only whole crafts the gold less the
+-- plan's reserve and the listings allow), the recipe alone with all the
+-- gold there is to spend. Its reagents: the plan's craft line's, else the
+-- recipe as the profession window showed it. Each reagent's ceiling, with
+-- where it comes from (`from`): the plan's line ("plan"), else
+-- `opts.ceilings` ("path": the path's, Leveling.lua L.Shopping), else a
+-- tenth over its price at this house ("price": the path's own rule,
+-- L.Ceiling); none ("price" missing): the set cannot be closed. A merchant's
+-- reagent: the plan's word, `opts.vendor` (the path's), else one a merchant
+-- visited sells for no more than its price here (L.FromMerchant).
+-- Returns { spell, name, crafts, fit, limit, short, cost, batch, reagents,
+-- lines (to buy at auction, S.Compute's lines' shape), merchant (to buy
+-- from a merchant), why (a line when no craft fits), spendable, reserve,
+-- money }; nil when the recipe's reagents are not known.
+function S.ForRecipe(spell, crafts, opts)
+	opts = opts or {}
+	spell, crafts = tonumber(spell), math.floor(num(crafts))
+	if not spell or crafts <= 0 then return nil end
+	local lists = ns.Lists()
+	local app = ns.AppData and ns.AppData()
+	local shop = {}
+	for _, l in ipairs(app and type(lists.shopping) == "table" and lists.shopping or {}) do
+		local i = type(l) == "table" and tonumber(l.i)
+		if i then shop[i] = shop[i] or l end
+	end
+	local k, name
+	for _, line in ipairs(app and type(lists.crafts) == "table" and lists.crafts or {}) do
+		if type(line) == "table" and tonumber(line.spell) == spell and type(line.r) == "table" and #line.r > 0 then
+			k, name = line, ns.Plain(line.name or "")
+			break
+		end
+	end
+	if not k then
+		local C = ns.CraftQueue
+		local rec = C and C.Record and C.Record(spell)
+		if type(rec) ~= "table" or type(rec.r) ~= "table" then return nil end
+		k, name = { r = {} }, ns.Plain(rec.name or "")
+		for _, r in ipairs(rec.r) do
+			if type(r) == "table" and tonumber(r[1]) then k.r[#k.r + 1] = { i = tonumber(r[1]), n = r[2] } end
+		end
+	end
+	local reagents = reagentsOf(k, spell, shop, false) or {}
+	local L, ceilings, vendor = ns.Leveling, opts.ceilings or {}, opts.vendor or {}
+	for _, g in ipairs(reagents) do
+		if g.line and not g.line.vendor then
+			g.from = "plan"
+		elseif not g.vendor then
+			if vendor[g.i] then
+				g.vendor = true
+			elseif tonumber(ceilings[g.i]) then
+				g.max, g.from = tonumber(ceilings[g.i]), "path"
+			elseif not g.line then
+				local merchant, value
+				if L and L.FromMerchant then merchant, value = L.FromMerchant(g.i) end
+				if merchant then
+					g.vendor = true
+				elseif positive(value) and L and L.Ceiling then
+					g.max, g.from = L.Ceiling(value), "price"
+				else
+					g.noPrice = true
+				end
+			end
+			if g.vendor then g.price, g.max = merchantPrice(g.i, nil, g.line), nil end
+		end
+	end
+	local spendable, reserve, money = S.Budget(lists)
+	local b = { spell = spell, name = name ~= "" and name or ("#" .. spell), left = crafts, fit = 0, cost = 0, reagents = reagents }
+	if #reagents == 0 then b.limit = "unknown" end
+	local held = S.Holdings()
+	for _, g in ipairs(reagents) do
+		local need = g.per * crafts
+		g.have = held(g.i)
+		g.missing = need - math.min(g.have, need)
+	end
+	fit(b, newPool(spendable, held, houseScan()))
+	local out = { spell = spell, name = b.name, crafts = crafts, fit = b.fit, limit = b.limit, short = b.short, cost = b.cost, batch = b,
+		reagents = reagents, lines = {}, merchant = {}, why = {}, spendable = spendable, reserve = reserve, money = money }
+	-- A reagent nothing says is on sale first, as in the plan's lines.
+	local ordered = {}
+	for _, g in ipairs(reagents) do if g.avail == "unknown" then ordered[#ordered + 1] = g end end
+	for _, g in ipairs(reagents) do if g.avail ~= "unknown" then ordered[#ordered + 1] = g end end
+	for _, g in ipairs(ordered) do
+		if g.buy > 0 then
+			local e = { kind = "shop", set = true, i = g.i, name = g.name, need = g.buy, cost = g.cost, vendor = g.vendor, avail = g.avail,
+				max = g.vendor and (g.price or 0) or g.max, from = g.from, uses = { { batch = b, n = g.buy } } }
+			if g.vendor then out.merchant[#out.merchant + 1] = e else out.lines[#out.lines + 1] = e end
+		end
+	end
+	if b.fit == 0 then out.why[1] = S.WhyNot(b) end
+	return out
 end
 
 -- ---------------------------------------------------------------- words
@@ -563,6 +678,8 @@ function S.WhyNot(b)
 		return string.format(T("%s: l'oro non basta per tutti i materiali di una creazione", "%s: your gold does not pay all the materials of one craft"), b.name)
 	elseif b.limit == "list" then
 		return string.format(T("%s: manca %s e il piano non lo compra — sincronizza", "%s: %s is missing and the plan does not buy it — sync"), b.name, b.short.name)
+	elseif b.limit == "price" then
+		return string.format(T("%s: nessun prezzo per %s — cercalo alla casa d'aste", "%s: no price for %s — search it at the auction house"), b.name, b.short.name)
 	elseif b.limit == "unknown" then
 		return string.format(T("%s: reagenti sconosciuti — apri la professione", "%s: reagents unknown — open the profession"), b.name)
 	elseif b.limit == "foreign" then
@@ -571,6 +688,22 @@ function S.WhyNot(b)
 		return string.format("%s: %s", b.name, b.skipWhy or "")
 	end
 	return b.name
+end
+
+-- Why a batch fits fewer crafts than asked, in a few words: «3 di 5
+-- creazioni: l'oro non basta per le altre». nil when all fit.
+function S.FitText(b)
+	if not b or b.fit >= b.left then return nil end
+	if b.fit == 0 then return S.WhyNot(b) end
+	local why
+	if b.limit == "gold" then
+		why = T("l'oro non basta per le altre", "your gold does not pay the rest")
+	elseif b.limit == "scan" then
+		why = string.format(T("non ci sono abbastanza %s sotto il prezzo massimo", "not enough %s on sale within the most to pay"), b.short.name)
+	else
+		why = S.WhyNot(b)
+	end
+	return string.format(T("%d di %d creazioni: %s", "%d of %d crafts: %s"), b.fit, b.left, why)
 end
 
 -- The strip's one line: the first reason, and how many more.
