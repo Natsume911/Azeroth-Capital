@@ -61,14 +61,14 @@ Un addon pensato per Forever, con un'app per computer gratuita. L'app aggiunge p
 
 ### Azeroth Capital (fatto da questo sito)
 
-Un addon gratuito e un'app gratuita per Mac (Apple silicon) e Windows, senza account. L'addon lavora dentro le finestre del gioco e non ha bisogno dell'app:
+Un addon gratuito e un'app gratuita per Mac (Apple silicon o Intel) e Windows, senza account. L'addon lavora dentro le finestre del gioco e non ha bisogno dell'app:
 
-- scansiona la casa quando la apri, e il tooltip di un oggetto comincia con che cosa farne (*Vendi a 54c*, *Crea 5 · +60s*, *Al mercante: 3s*);
+- scansiona la casa quando la apri, e il tooltip di un oggetto comincia con che cosa farne (*Vendine 7 a 60c — 3s 98c*, *Crea 5 — +60s*, *Disincantalo — ~94s*);
 - nella finestra di vendita del gioco scrive il prezzo un rame sotto il primo prezzo vero, saltando le esche, con una riga che spiega perché o ti avvisa;
 - la finestra della professione mostra il guadagno di ogni ricetta dopo il taglio, e la strada fino a 300 ai prezzi della tua casa;
 - le liste della spesa stanno sopra la ricerca della casa d'aste, con quantità e prezzo massimo; elenca anche le aste sotto il prezzo del mercante.
 
-L'app aggiunge i prezzi di tutte le case del tuo ruleset senza chiavi (o dall'API di Blizzard con le tue credenziali), le vendite al giorno misurate nella tua casa e un piano per la giornata, con il perché di ogni riga e quanto è affidabile. Parla italiano e inglese.
+L'app aggiunge i prezzi di tutte le case del tuo ruleset senza chiavi (o dall'API di Blizzard con le tue credenziali), le vendite al giorno misurate nella tua casa e un piano per la giornata, con il perché di ogni riga e quanto è affidabile. L'addon parla italiano, inglese, tedesco, francese e spagnolo; anche l'app, con tedesco, francese e spagnolo in beta.
 
 Non sostituisce Auctionator, ci lavora insieme: riempie le sue liste della spesa (*Azeroth Capital · Spesa* e *Azeroth Capital · Occasioni*) con quantità e prezzi massimi, mette il suo controllo del prezzo accanto alla scheda di vendita di Auctionator e usa i prezzi di Auctionator quando non ne ha di più recenti. Cosa non fa: comprare o mettere all'asta da solo (nessun addon può), né darti gruppi e operazioni da configurare come TSM. È più nuovo e più piccolo degli altri, l'app per Mac non ha ancora la notarizzazione di Apple e l'installer per Windows non è ancora firmato, quindi entrambi i sistemi ti avvisano la prima volta.
 
@@ -82,7 +82,7 @@ Rispondi a queste domande, poi scegli l'addon, o la coppia, che fa per te:
 4. **Vuoi impostare regole una volta per centinaia di oggetti?** Gruppi e operazioni di TSM sono fatti per questo.
 5. **Vuoi il consiglio nel momento in cui agisci, nelle finestre del gioco?** È l'approccio di Azeroth Capital; Auctionator ti dà le sue schede in cui lavorare.
 6. **Vendi creazioni o incantamenti?** Controlla che il guadagno delle ricette sia mostrato dopo il taglio, e se l'addon sa quanti prodotti si vendono al giorno.
-7. **In che lingua giochi?** Azeroth Capital parla italiano e inglese; per gli altri controlla le loro pagine.
+7. **In che lingua giochi?** Azeroth Capital parla italiano, inglese, tedesco, francese e spagnolo; per gli altri controlla le loro pagine.
 
 Puoi anche usarne due insieme: uno per scansionare e vendere che conosci già, più uno che fa i conti e il piano.
 

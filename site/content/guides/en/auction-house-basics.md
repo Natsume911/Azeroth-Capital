@@ -86,7 +86,7 @@ The addon works inside the game's own sell window. When you put an item in, its 
 - cheaper units are ahead of you, with whether they can sell in time;
 - the deposit is heavy (Blackwater).
 
-Hover the line for the net per unit after the cut and the deposit. The terminal's Sell tab lists your undercut auctions and says, for each, whether a repost pays or waiting is better. Posting, cancelling and buying stay your own clicks on the game's buttons.
+Hover the line for the net per unit after the cut and the deposit. The *Sell* view of the terminal's *Trade* tab lists your undercut auctions and says, for each, whether a repost pays or waiting is better. Posting, cancelling and buying stay your own clicks on the game's buttons.
 
 The desktop app adds the sales a day measured at your own house, forecasts with their ranges, and the expected loss of deposits on listings that may expire, in every profit it shows.
 

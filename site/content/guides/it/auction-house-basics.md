@@ -86,7 +86,7 @@ L'addon lavora dentro la finestra di vendita del gioco. Quando ci metti un ogget
 - hai davanti unità più economiche, e se faranno in tempo a vendersi;
 - il deposito è pesante (Blackwater).
 
-Passando il mouse sulla riga vedi il netto per unità dopo il taglio e il deposito. La scheda Vendi del terminale elenca le tue aste con qualcuno sotto e dice, per ognuna, se conviene ripubblicare o aspettare. Pubblicare, annullare e comprare restano clic tuoi sui pulsanti del gioco.
+Passando il mouse sulla riga vedi il netto per unità dopo il taglio e il deposito. La vista *Vendi* della scheda *Compravendita* del terminale elenca le tue aste con qualcuno sotto e dice, per ognuna, se conviene ripubblicare o aspettare. Pubblicare, annullare e comprare restano clic tuoi sui pulsanti del gioco.
 
 L'app per computer aggiunge le vendite al giorno misurate nella tua casa, le previsioni con il loro intervallo e la perdita attesa di depositi sulle aste che possono scadere, in ogni guadagno che mostra.
 

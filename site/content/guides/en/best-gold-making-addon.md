@@ -61,14 +61,14 @@ An addon made for Forever, with a free desktop app. The app adds hourly prices f
 
 ### Azeroth Capital (made by this site)
 
-A free addon and a free desktop app for Mac (Apple silicon) and Windows, with no account. The addon works inside the game's own windows and needs no app:
+A free addon and a free desktop app for Mac (Apple silicon or Intel) and Windows, with no account. The addon works inside the game's own windows and needs no app:
 
-- it scans the house when you open it, and an item's tooltip starts with what to do with it (*Sell at 54c*, *Craft 5 · +60s*, *To a merchant: 3s*);
+- it scans the house when you open it, and an item's tooltip starts with what to do with it (*Sell 7 at 60c — 3s 98c*, *Craft 5 — +60s*, *Disenchant it — ~94s*);
 - the game's sell window gets the price written one copper under the first real price, bait skipped, with a line saying why or warning you;
 - the profession window shows each recipe's profit after the cut, and the path to 300 at your house's prices;
 - shopping lists sit over the auction house's search with a quantity and a most-to-pay; it also lists auctions below what a merchant pays.
 
-The app adds prices for every house of your ruleset with no keys (or from Blizzard's API with your own credentials), sales a day measured at your house, and a plan for the day with why each line is there and how reliable it is. It speaks English and Italian.
+The app adds prices for every house of your ruleset with no keys (or from Blizzard's API with your own credentials), sales a day measured at your house, and a plan for the day with why each line is there and how reliable it is. The addon speaks English, German, French, Spanish and Italian; the app too, with German, French and Spanish in beta.
 
 It works alongside Auctionator rather than replacing it: it fills Auctionator's shopping lists (*Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*) with quantities and price ceilings, puts its price check beside Auctionator's selling tab, and uses Auctionator's prices when it has none fresher. What it does not do: buy or post by itself (no addon may), or give you groups and operations to configure as TSM does. It is newer and smaller than the others, its Mac app is not yet notarized by Apple and its Windows installer is not yet signed, so both systems warn you the first time.
 
@@ -82,7 +82,7 @@ Answer these for yourself, then pick the addon, or the pair, that fits:
 4. **Do you want to set rules once for hundreds of items?** TSM's groups and operations are built for that.
 5. **Do you want advice at the moment you act, in the game's own windows?** That is Azeroth Capital's approach; Auctionator gives you its own tabs to work in.
 6. **Do you sell crafts or enchants?** Check that recipe profit is shown after the cut, and whether the addon knows how many of the product sell a day.
-7. **Which language do you play in?** Azeroth Capital speaks English and Italian; check the others' pages for yours.
+7. **Which language do you play in?** Azeroth Capital speaks English, German, French, Spanish and Italian; check the others' pages for yours.
 
 You can also run two together: a scanner and poster you already know, plus one that does the arithmetic and the plan.
 

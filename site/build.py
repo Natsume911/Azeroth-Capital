@@ -961,8 +961,14 @@ def addon_page(lang, guides):
     bait = any(g["slug"] == "bait-listings" for g in guides[lang])
     buttons = [("primary big", p.href(lang, "download/"), t["cta"]), ("big", p.href(lang, "enchanting/"), t["nav_enchanting"])]
     if bait:
-        buttons[1] = ("big", p.href(lang, "guides/bait-listings/"), next(g["title"] for g in guides[lang] if g["slug"] == "bait-listings"))
+        buttons[1] = ("big", p.href(lang, "guides/bait-listings/"), t["addon_bait"])
     p.body = page_hero(p, "WoW: Forever · 1.60", t["addon_h1"], t["addon_intro"], buttons) + f"""
+<section class="section tight">
+  <div class="wrap narrow">
+    {section_head(t['addon_new_title'])}
+    {checklist(t['addon_new'])}
+  </div>
+</section>
 <section class="section">
   <div class="wrap">
     {section_head(t['addon_features_title'])}
@@ -989,6 +995,7 @@ def addon_page(lang, guides):
 {cta_band(p)}"""
     p.md = "\n\n".join([
         f"# {t['addon_h1']}", t["addon_intro"],
+        f"## {t['addon_new_title']}\n\n{md_list(t['addon_new'])}",
         f"## {t['addon_features_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["addon_features"]),
         f"## {t['alone_title']}\n\n" + "\n\n".join(f"### {a}\n\n{md_list(items)}" for a, items in t["alone"]),
         f"## {t['addon_rules_title']}\n\n{md_list(t['addon_rules'])}",
