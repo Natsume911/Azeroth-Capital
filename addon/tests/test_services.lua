@@ -2195,11 +2195,42 @@ do
 	ns.SetLanguage("it")
 	resting = true
 
+	-- No request now: the left column is no empty box. What will show
+	-- there and how, an example in grey, the enchants asked most that you
+	-- make (none counted yet: said), the ad for Trade; «Cerco un
+	-- incantamento» stays on the right only.
+	T.Refresh()
+	local I = p.idle
+	check(I.head:IsShown() and saw(I.head:GetText()) == "COSA COMPARIRÀ QUI" and has(saw(I.how:GetText()), "Invita e Rispondi (la risposta la mandi tu)"),
+		"no request: what will show here, and how: " .. tostring(I.how:GetText()))
+	check(I.example:IsShown() and has(saw(I.example:GetText()), "|cff9d9d9dUn giocatore · ") and has(saw(I.example2:GetText()), "chiede in Commercio"),
+		"an example of a request, in grey: " .. tostring(I.example:GetText()))
+	check(I.asked.title:IsShown() and has(saw(I.asked.title:GetText()), "LE PIÙ CHIESTE QUESTA SETTIMANA CHE SAI FARE")
+		and saw(I.asked.rows[1].left:GetText()) == "|cff9d9d9dAncora nessuna richiesta contata per i tuoi incantamenti.|r", "the enchants asked most: none counted yet, said")
+	check(I.ad:IsShown() and saw(I.ad:GetText()) == "Annuncio per Commercio" and p.buyer:IsShown(), "one button, the ad; the buyer's stays on the right")
+	mock.chatOpened = {}
+	local sentBefore = #mock.chatSent
+	I.ad:Click()
+	check(mock.chatOpened[1] and has(mock.chatOpened[1].text, "Enchanter available") and #mock.chatSent == sentBefore, "the ad written in the chat box, never sent: " .. tostring(mock.chatOpened[1] and mock.chatOpened[1].text))
+	check(p.funnel:IsShown() == (S.FooterText() ~= nil), "the footer line still under it")
+	ns.SetLanguage("en")
+	T.Refresh()
+	check(saw(I.head:GetText()) == "WHAT WILL SHOW UP HERE" and has(saw(I.example2:GetText()), "asks in Trade · your materials and the price · Invite · Reply") and saw(I.ad:GetText()) == "Ad for Trade",
+		"in English: " .. tostring(I.head:GetText()) .. " / " .. tostring(I.example2:GetText()) .. " / " .. tostring(I.ad:GetText()))
+	ns.SetLanguage("it")
+	-- A character that does not enchant: no example, no ad.
+	GetProfessions, c.recipes = function() return nil end, {}
+	T.Refresh()
+	check(not I.head:IsShown() and not I.ad:IsShown() and not I.asked.title:IsShown(), "no Enchanting: no example, no ad")
+	GetProfessions, c.recipes = profs, known
+	T.Refresh()
+
 	-- A request arrives: the tab shows it by itself, the panel's data.
 	trade("LF +7 agi boots", "Tabby-Realm")
 	S.frame:Hide()
 	local b = p.rows[1]
 	check(b:IsShown() and rawget(b, "row") == rowOf("Tabby") and not p.rows[2]:IsShown(), "the request on the tab, as it arrives")
+	check(not p.idle.head:IsShown() and not p.idle.ad:IsShown() and not p.idle.asked.title:IsShown(), "and the column's empty state gives way")
 	check(saw(p.status:GetText()) == "1 richiesta negli ultimi 15 minuti · clic destro: il resto", "the status: " .. tostring(p.status:GetText()))
 	check(saw(b.head:GetText()) == "Tabby · |cff3fbf7fEnchant Boots - Greater Agility|r", "who · what: " .. tostring(b.head:GetText()))
 	check(saw(b.info:GetText()) == "|cff3fbf7fhai i materiali (2g 40s)|r · Con i tuoi materiali: mancia libera · Con i miei: almeno 2g 40s + mancia",
@@ -2321,6 +2352,22 @@ do
 	check(has(wtip, "Per incantamenti che non sai fare: 8") and has(wtip, "Non lette (un incantamento senza nome, una domanda): 1"), "the counts in full on hover: " .. wtip)
 	check(not has(columnText(p.week), "other") and not has(columnText(p.week), "chiesto e non"), "no overflow key, no verdict")
 	check(S.Week().start == weekStart and AzerothCapitalDB.characters[ME].demand.w[weekStart].l == 6 * 3600 + 20 * 60, "read, not written")
+	-- With no request now, the enchants asked most that you make, each with
+	-- its price: your fee, else what your own materials are worth today.
+	c.fees = { [20034] = 30000 }
+	local active = S.Active
+	S.Active = function() return {} end
+	T.Refresh()
+	local asked = columnText(p.idle.asked)
+	check(asked == "Boots Greater Agility  |cff9d9d9d×4|r | materiali 2g 40s\nWeapon Crusader  |cff9d9d9d×2|r | la tua tariffa: 3g",
+		"only those you make, the most asked first, with their price:\n" .. asked)
+	local crusader = columnRow(p.idle.asked, "Weapon Crusader  |cff9d9d9d×2|r")
+	local atip = saw(table.concat(crusader and crusader.tip or {}, "\n"))
+	check(has(atip, "Chiesta 2 volte questa settimana.") and has(atip, "La mia tariffa: 3g"), "on hover, how often and the price: " .. atip)
+	check(has(saw(p.idle.example:GetText()), "Un giocatore · Boots Greater Agility"), "the example: the enchant asked most that you make: " .. tostring(p.idle.example:GetText()))
+	S.Active = active
+	c.fees = nil
+	T.Refresh()
 	ns.SetLanguage("en")
 	T.Refresh()
 	check(has(columnText(p.week), "Requests counted: 18 | you can make 6 · generic 3") and has(columnText(p.week), "Boots: Agility +9 | ×2 · |cffff9933you can't make it|r")

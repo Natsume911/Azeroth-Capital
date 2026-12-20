@@ -1015,6 +1015,25 @@ function T.SetFilter(id)
 	return T.filter
 end
 
+-- The rows that bring almost nothing (Home.lua H.PENNIES) shown again:
+-- the «Mostra tutto» / «Show all» chip, remembered for the account
+-- (settings.todayAll).
+function T.AllRows()
+	return (ns.db and ns.db.settings and ns.db.settings.todayAll == true) or false
+end
+
+function T.SetAllRows(on)
+	if ns.db then ns.db.settings.todayAll = on and true or nil end
+	T.Refresh()
+	return T.AllRows()
+end
+
+-- The chip's words: how many rows it would show, while they are left out.
+function T.AllRowsLabel(hidden)
+	if T.AllRows() or (tonumber(hidden) or 0) <= 0 then return ns.T("Mostra tutto", "Show all") end
+	return string.format(ns.T("Mostra tutto (+%d)", "Show all (+%d)"), hidden)
+end
+
 -- Today's figures, for the header line's hover: with the app's data its
 -- number, the gold the plan spends, this session's gold and the
 -- enchanting requests (T.CycleLines); without it this session's gold and
@@ -1299,6 +1318,17 @@ local function buildToday(p)
 	for i, id in ipairs(T.CHIPS) do
 		p.chips[i] = chipButton(p, id)
 	end
+	-- After them, while the list leaves rows out: «Mostra tutto».
+	p.allRows = chipButton(p, "allRows")
+	p.allRows:SetScript("OnClick", function() ns.Safe(T.SetAllRows, not T.AllRows()) end)
+	p.allRows:SetScript("OnEnter", function(self)
+		showLines(self, { ns.T("Mostra tutto", "Show all"),
+			string.format(ns.T("Le righe che rendono quasi niente accanto alle altre (meno di un decimo della migliore e meno di %s) restano fuori dalla lista finché non le chiedi. Un clic le mostra, e resta così.",
+				"Rows that bring almost nothing beside the others (under a tenth of the best one and under %s) stay out of the list until you ask. A click shows them, and stays so."),
+				ns.Home and ns.Home.RateText(ns.Home.PENNIES) or "") })
+	end)
+	p.allRows:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	p.allRows:Hide()
 	p.opps = { rows = {} }
 	p.opps.title = text(p, Th.Font("muted"), 220, "RIGHT")
 	p.opps.title:SetText(ns.T("oro per ora del tuo tempo", "gold per hour of your time"))
@@ -1401,6 +1431,7 @@ local function showHome(p, on)
 	end
 	for _, c in ipairs(p.chips) do if on then c:Show() else c:Hide() end end
 	if not on then
+		p.allRows:Hide()
 		for _, b in ipairs(p.opps.rows) do b:Hide() end
 		p.news:SetShown(false)
 		p.news:Fill({})
@@ -1528,6 +1559,32 @@ local function fillRow(b, o)
 	end
 end
 
+-- The «Mostra tutto» chip after the others, while the list has rows that
+-- bring almost nothing (`small` of them): gold once chosen (they show);
+-- the note on the right keeps the room left.
+function T.FillAllRows(p, small)
+	local c = p.allRows
+	small = tonumber(small) or 0
+	local all = T.AllRows()
+	local right = HOME.left + HOME.width
+	if small > 0 then
+		c.label:SetText(T.AllRowsLabel(small))
+		local width = math.max(56, math.min(160, (ns.Results and ns.Results.Chars and ns.Results.Chars(c.label:GetText() or "") or 10) * 7 + 18))
+		c:SetSize(width, HOME.chipH)
+		c.label:SetWidth(width - 4)
+		c:ClearAllPoints()
+		c:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.chipsEnd or HOME.left, HOME.chips)
+		if all then c.on:Show() else c.on:Hide() end
+		local ink = all and GOLD or Th.C.idle
+		c.label:SetTextColor(ink[1], ink[2], ink[3])
+		c:Show()
+		p.opps.title:SetWidth(math.max(60, right - (HOME.chipsEnd or HOME.left) - width - 14))
+	else
+		c:Hide()
+		p.opps.title:SetWidth(math.max(60, right - (HOME.chipsEnd or HOME.left) - 8))
+	end
+end
+
 local function fillToday(p)
 	local Wc = ns.Welcome
 	if Wc and Wc.TodayFirst() then
@@ -1553,6 +1610,7 @@ local function fillToday(p)
 	if T.filter == "news" then
 		for _, b in ipairs(p.opps.rows) do b:Hide() end
 		p.opps.title:Hide()
+		T.FillAllRows(p, 0)
 		local room = math.max(1, math.min(HOME.newsMax, HOME.newsRows or 10))
 		local news = T.NewsLines(room)
 		local unseen = ns.News and ns.News.Unseen() or 0
@@ -1572,7 +1630,13 @@ local function fillToday(p)
 		p.news:SetShown(false)
 		p.news:Fill({})
 		p.markRead:Hide()
-		local list = ns.Home and ns.Home.Ranking(T.filter, HOME.rows) or {}
+		-- The rows that bring almost nothing left out, unless asked.
+		local list, small = {}, 0
+		if ns.Home then
+			list, small = ns.Home.Ranking(T.filter, HOME.rows, true)
+			if T.AllRows() then list = ns.Home.Ranking(T.filter, HOME.rows) end
+		end
+		T.FillAllRows(p, small)
 		if #list > 0 then p.opps.title:Show() else p.opps.title:Hide() end
 		for r, b in ipairs(p.opps.rows) do
 			local o = r <= HOME.rows and list[r]
@@ -1619,6 +1683,7 @@ function T.LayoutToday(p, w, h)
 		c:SetPoint("TOPLEFT", p, "TOPLEFT", x, HOME.chips)
 		x = x + width + 6
 	end
+	HOME.chipsEnd = x + 6
 	p.opps.title:ClearAllPoints()
 	p.opps.title:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.left + HOME.width, HOME.chips - 4)
 	p.opps.title:SetWidth(math.max(60, HOME.left + HOME.width - x - 8))
@@ -2433,6 +2498,11 @@ end
 -- five, the summary (two lines at most) and the buyer's button.
 local SV = { x = 16, w = 392, rx = 424, rw = 320, rowTop = -44, rowH = 36, rows = 8, weekTop = -8, weekRows = 7, logTop = -176, logRows = 5 }
 SV.funnelTop = SV.rowTop - SV.rows * SV.rowH - 2
+-- With no request now, where the rows go: what will show there (from
+-- idleTop: a heading, how, an example in grey), the enchants asked most
+-- that the character makes (askedRows), the ad for Trade.
+SV.idleTop, SV.askedTop, SV.askedRows = -64, -152, 4
+SV.adTop = SV.askedTop - 20 - SV.askedRows * 20 - 10
 SV.summaryTop = SV.logTop - 20 - SV.logRows * 20 - 4
 SV.buyerTop = SV.summaryTop - 30
 SV.bottom = math.min(SV.funnelTop - 14, SV.buyerTop - 22)
@@ -2500,6 +2570,40 @@ function T.WeekLines(w)
 		} }
 	end
 	return lines
+end
+
+-- With no request now: an example of what shows on the left (an enchant
+-- the character makes, the one asked most first), and the enchants it
+-- makes that were asked most this week (S.Week's top), each with its
+-- price: the player's fee, else what its own materials are worth today;
+-- none when not known. `w`: S.Week. { example = enchant's name, asked =
+-- rows, title }.
+function T.ServicesIdle(w)
+	local S = ns.Services
+	w = w or S.Week()
+	local when = w.previous and ns.T("la settimana scorsa", "last week") or ns.T("questa settimana", "this week")
+	local out = { asked = {}, title = w.previous and ns.T("Le più chieste la settimana scorsa che sai fare", "Asked most last week that you can make")
+		or ns.T("Le più chieste questa settimana che sai fare", "Asked most this week that you can make") }
+	local memo = {}
+	for _, e in ipairs(w.top or {}) do
+		if e.known and tonumber(e.spell) then
+			out.example = out.example or e.label
+			local fee = S.Fee and S.Fee(e.spell)
+			local m = S.Materials and S.Materials(e.spell, memo) or nil
+			local price = (fee and string.format(ns.T("la tua tariffa: %s", "your fee: %s"), ns.Coins(fee)))
+				or (m and m.cost and string.format(ns.T("materiali %s", "materials %s"), ns.Coins(m.cost))) or ""
+			local times = e.n == 1 and ns.T("1 volta", "once") or string.format(ns.T("%d volte", "%d times"), e.n)
+			local tip = { e.label, string.format(ns.T("Chiesta %s %s.", "Asked %s %s."), times, when) }
+			for _, l in ipairs(S.PriceLines and S.PriceLines(m, nil, fee) or {}) do tip[#tip + 1] = l end
+			out.asked[#out.asked + 1] = { e.label .. "  " .. TX.muted .. "×" .. e.n .. "|r", price, nil, tip }
+		end
+	end
+	-- No such ask counted yet: the enchant whose materials are worth most.
+	if not out.example and S.AdEntries then
+		local first = S.AdEntries()[1]
+		if first and first.r and first.r.name then out.example = S.ShortName(first.r.name) end
+	end
+	return out
 end
 
 -- «I tuoi servizi»: the last ones, when, the enchant, what came in and the
@@ -2585,6 +2689,36 @@ local function buildServices(p)
 		b:Hide()
 		p.rows[i] = b
 	end
+	-- No request now: what will show here and how, an example in grey,
+	-- the enchants asked most that you make with their price, and the ad
+	-- for Trade (written in the chat box: you send it). «Cerco un
+	-- incantamento» stays on the right.
+	p.idle = {}
+	p.idle.head = text(p, "GameFontNormalSmall", SV.w)
+	p.idle.head:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, SV.idleTop)
+	Th.Ink(p.idle.head, "accent")
+	p.idle.how = text(p, "GameFontHighlightSmall", SV.w)
+	p.idle.how:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, SV.idleTop - 16)
+	if p.idle.how.SetWordWrap then p.idle.how:SetWordWrap(true) end
+	if p.idle.how.SetMaxLines then p.idle.how:SetMaxLines(2) end
+	p.idle.example = text(p, "GameFontDisableSmall", SV.w - 12)
+	p.idle.example:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + 12, SV.idleTop - 48)
+	p.idle.example2 = text(p, "GameFontDisableSmall", SV.w - 12)
+	p.idle.example2:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + 12, SV.idleTop - 62)
+	p.idle.asked = column(p, "", SV.x, SV.askedTop, SV.w, SV.askedRows, 150)
+	p.idle.ad = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
+	p.idle.ad:SetSize(200, 22)
+	p.idle.ad:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, SV.adTop)
+	p.idle.ad:SetText(ns.T("Annuncio per Commercio", "Ad for Trade"))
+	p.idle.ad:SetScript("OnClick", function() ns.Safe(S.PrepareAd) end)
+	p.idle.ad:SetScript("OnEnter", function(self)
+		ns.Safe(function()
+			showTip(self, { ns.T("Annuncio per Commercio", "Ad for Trade"),
+				ns.T("Scrive l'annuncio dei tuoi incantamenti nella chat: lo mandi tu, con Invio.", "Writes the ad of your enchants in the chat box: you send it, with Enter."),
+				TX.muted .. "«" .. S.AdText() .. "»|r" })
+		end)
+	end)
+	p.idle.ad:SetScript("OnLeave", hideTip)
 	-- The session's path, as under the panel's rows.
 	p.funnel = CreateFrame("Button", nil, p)
 	p.funnel:SetSize(SV.w, 14)
@@ -2625,6 +2759,37 @@ local function buildServices(p)
 	p.buyer:SetScript("OnLeave", hideTip)
 end
 
+-- The left column with no request now (`on`), else hidden.
+function T.FillServicesIdle(p, on)
+	local I = p.idle
+	if not I then return end
+	local parts = { I.head, I.how, I.example, I.example2, I.ad }
+	if not on then
+		for _, w in ipairs(parts) do w:Hide() end
+		I.asked:SetShown(false)
+		I.asked:Fill({})
+		return
+	end
+	local S = ns.Services
+	local idle = T.ServicesIdle()
+	I.head:SetText(ns.Upper(ns.T("Cosa comparirà qui", "What will show up here")))
+	I.how:SetText(ns.T("Ogni richiesta, con chi chiede, i materiali e il prezzo, Invita e Rispondi (la risposta la mandi tu). Per esempio:",
+		"Each request, with who asks, the materials and the price, Invite and Reply (you send the reply). For example:"))
+	I.example:SetText(TX.muted .. string.format(ns.T("Un giocatore · %s", "A player · %s"), idle.example or ns.T("un incantamento", "an enchant")) .. "|r")
+	I.example2:SetText(TX.muted .. ns.T("chiede in Commercio · i tuoi materiali e il prezzo · Invita · Rispondi", "asks in Trade · your materials and the price · Invite · Reply") .. "|r")
+	I.ad:SetText(ns.T("Annuncio per Commercio", "Ad for Trade"))
+	for _, w in ipairs(parts) do w:Show() end
+	I.asked:SetTitle(idle.title)
+	I.asked:SetShown(true)
+	I.asked:Fill(idle.asked, ns.T("Ancora nessuna richiesta contata per i tuoi incantamenti.", "No request counted yet for your enchants."))
+	if #idle.asked == 0 and I.asked.rows[1] then
+		I.asked.rows[1].tip = { ns.T("Niente contato ancora", "Nothing counted yet"),
+			ns.T("Le richieste si contano mentre questo personaggio è in città o in una locanda con la chat leggibile.",
+				"Requests are counted while this character rests in a city or an inn with chat readable.") }
+	end
+	if S.Known and #S.Known() > 0 then I.ad:Enable() else I.ad:Disable() end
+end
+
 local function fillServices(p)
 	local S = ns.Services
 	if not (S and p.rows) then return end
@@ -2638,6 +2803,7 @@ local function fillServices(p)
 	p.funnel.text:SetText(foot or "")
 	if foot then p.funnel:Show() else p.funnel:Hide() end
 	p.title:SetText(ns.Upper(ns.T("Richieste adesso", "Requests now")))
+	T.FillServicesIdle(p, #rows == 0 and S.Enchanter())
 	-- An empty block: a short grey line, the whole sentence on hover.
 	local function empty(short, tip) return { { TX.muted .. short .. "|r", "", nil, tip } } end
 	local week = S.Week()
@@ -2694,7 +2860,7 @@ end
 -- narrowest a button gets before the row holds one fewer, a heading's
 -- height, and the pane's width from which the results go beside the
 -- buttons rather than under them.
-local CMD = { cellH = 34, argH = 54, gap = 6, minCell = 148, head = 22, wide = 700 }
+local CMD = { cellH = 34, argH = 54, gap = 6, minCell = 148, head = 22, wide = 700, chip = 20 }
 T.COMMANDS = CMD
 
 -- What a button says on hover: its name, what it does, how a click works
@@ -2831,12 +2997,52 @@ local function placeCell(b, width)
 	return h
 end
 
+-- The main commands first (Commands.lua's `main`), every one behind one
+-- switch over the list, «Tutti i comandi» / «All commands», remembered for
+-- the account (settings.allCommands). What is typed works either way.
+function T.AllCommands()
+	return (ns.db and ns.db.settings and ns.db.settings.allCommands == true) or false
+end
+
+function T.SetAllCommands(on)
+	if ns.db then ns.db.settings.allCommands = on and true or nil end
+	local p = T.panes and T.panes.commands
+	if p and p.cells and T.frame and T.frame:IsShown() then
+		T.Layout()
+		T.Refresh()
+	end
+	return T.AllCommands()
+end
+
+-- The switch's words: how many more it shows, while they are hidden.
+function T.AllCommandsLabel(hidden)
+	if T.AllCommands() or (tonumber(hidden) or 0) <= 0 then return ns.T("Tutti i comandi", "All commands") end
+	return string.format(ns.T("Tutti i comandi (+%d)", "All commands (+%d)"), hidden)
+end
+
 local function buildCommands(p)
 	local groups = ns.COMMAND_GROUPS or {}
 	p.list = CreateFrame("ScrollFrame", "AzerothCapitalCommandList", p, "UIPanelScrollFrameTemplate")
 	p.content = CreateFrame("Frame", nil, p.list)
 	p.content:SetSize(300, 200)
 	p.list:SetScrollChild(p.content)
+	-- The switch: a chip, gold while every command shows.
+	p.all = CreateFrame("Button", nil, p.content, BACKDROP)
+	Th.Surface(p.all, "chip")
+	p.all:SetSize(160, 20)
+	p.all.on = p.all:CreateTexture(nil, "BORDER")
+	p.all.on:SetAllPoints(p.all)
+	Th.Tint(p.all.on, "chosen")
+	glow(p.all)
+	p.all.label = text(p.all, Th.Font("body"), 156, "CENTER")
+	p.all.label:SetPoint("CENTER", p.all, "CENTER", 0, 0)
+	p.all:SetScript("OnClick", function() ns.Safe(T.SetAllCommands, not T.AllCommands()) end)
+	p.all:SetScript("OnEnter", function(self)
+		showTip(self, { ns.T("Tutti i comandi", "All commands"),
+			ns.T("Prima i comandi principali, quelli che servono a chi comincia; un clic li mostra tutti, e resta così. Ogni comando scritto in chat funziona comunque.",
+				"The main commands first, the ones a new player needs; a click shows every one, and stays so. Every command typed in the chat works either way.") })
+	end)
+	p.all:SetScript("OnLeave", hideTip)
 	p.heads, p.cells = {}, {}
 	local n = 0
 	for gi, g in ipairs(groups) do
@@ -2886,20 +3092,47 @@ function T.LayoutCommands(p, w, h)
 	local cols = math.max(1, math.floor((cw + CMD.gap) / (CMD.minCell + CMD.gap)))
 	local cellW = math.floor((cw - (cols - 1) * CMD.gap) / cols)
 	p.cols, p.cellW = cols, cellW
-	local y = 0
+	-- The main commands, or every one: the others hidden, their heading
+	-- too when none of its own shows.
+	local all, hidden = T.AllCommands(), 0
+	local listed = {}
+	for _, b in ipairs(p.cells) do
+		b.listed = all or b.e.main == true
+		if b.listed then
+			listed[b.group] = true
+			b:Show()
+		else
+			hidden = hidden + 1
+			b:Hide()
+		end
+	end
+	p.hidden = hidden
+	p.all.label:SetText(T.AllCommandsLabel(hidden))
+	local chipW = math.max(120, math.min(cw, (ns.Results and ns.Results.Chars and ns.Results.Chars(p.all.label:GetText() or "") or 16) * 7 + 24))
+	p.all:SetSize(chipW, CMD.chip)
+	p.all.label:SetWidth(chipW - 4)
+	p.all:ClearAllPoints()
+	p.all:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, -2)
+	if all then p.all.on:Show() else p.all.on:Hide() end
+	local ink = all and GOLD or Th.C.idle
+	p.all.label:SetTextColor(ink[1], ink[2], ink[3])
+	local y = -(CMD.chip + 8)
 	for gi, head in ipairs(p.heads) do
+		local shown = listed[gi] == true
+		if shown then head.text:Show() head.hair:Show() else head.text:Hide() head.hair:Hide() end
+		head.shown = shown
 		head.text:ClearAllPoints()
 		head.text:SetPoint("TOPLEFT", p.content, "TOPLEFT", 2, y - 4)
 		head.text:SetWidth(cw - 4)
 		head.hair:ClearAllPoints()
 		head.hair:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, y - 18)
 		head.hair:SetWidth(cw)
-		y = y - CMD.head
+		if shown then y = y - CMD.head end
 		local col = 0
 		for pass = 1, 2 do
 			for _, b in ipairs(p.cells) do
 				local small = b.kind == "run" or b.kind == "toggle"
-				if b.group == gi and ((pass == 1) == small) then
+				if b.group == gi and b.listed and ((pass == 1) == small) then
 					if small then
 						placeCell(b, cellW)
 						b:ClearAllPoints()
@@ -2919,7 +3152,7 @@ function T.LayoutCommands(p, w, h)
 			end
 		end
 		if col > 0 then y = y - CMD.cellH - CMD.gap end
-		y = y - 6
+		if shown then y = y - 6 end
 	end
 	p.content:SetSize(cw, -y)
 	p.contentH = -y

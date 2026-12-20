@@ -230,20 +230,26 @@ do
 	T.Resize(T.MIN_W, T.MIN_H)
 	check(p.layout == "narrow" and v.box.x == 8 and v.box.y < -p.listBox.h and v.box.w == 620 - 16, "narrow: the buttons above, the results below")
 	check(v.box.y - v.box.h >= -(T.MIN_H - 112), "the results inside the pane: " .. v.box.y .. " " .. v.box.h)
-	-- Every button inside the list's width, none overlapping the next.
-	for _, layout in ipairs({ { 1100, 700 }, { T.MIN_W, T.MIN_H }, { 820, 520 } }) do
-		T.Resize(layout[1], layout[2])
-		local cw = p.listBox.w - 26
-		local bad
-		for i, b in ipairs(p.cells) do
-			local width = (b.kind == "run" or b.kind == "toggle") and p.cellW or cw
-			if b.x < 0 or b.x + width > cw + 0.5 then bad = b.e.cmd end
-			local nextOne = p.cells[i + 1]
-			if nextOne and nextOne.group == b.group and nextOne.y == b.y and nextOne.x <= b.x then bad = b.e.cmd end
+	-- Every button shown inside the list's width, none overlapping the
+	-- next: the main ones, then every one.
+	for _, every in ipairs({ false, true }) do
+		T.SetAllCommands(every)
+		for _, layout in ipairs({ { 1100, 700 }, { T.MIN_W, T.MIN_H }, { 820, 520 } }) do
+			T.Resize(layout[1], layout[2])
+			local cw = p.listBox.w - 26
+			local bad, shownCells = nil, {}
+			for _, b in ipairs(p.cells) do if b.listed then shownCells[#shownCells + 1] = b end end
+			for i, b in ipairs(shownCells) do
+				local width = (b.kind == "run" or b.kind == "toggle") and p.cellW or cw
+				if b.x < 0 or b.x + width > cw + 0.5 or b.y > -(T.COMMANDS.chip + 8) then bad = b.e.cmd end
+				local nextOne = shownCells[i + 1]
+				if nextOne and nextOne.group == b.group and nextOne.y == b.y and nextOne.x <= b.x then bad = b.e.cmd end
+			end
+			check(not bad, layout[1] .. "x" .. layout[2] .. (every and ", every command" or ", the main ones") .. ": every button inside the list, under the switch: " .. tostring(bad))
+			check(p.contentH > 0, "the list's height: " .. p.contentH)
 		end
-		check(not bad, layout[1] .. "x" .. layout[2] .. ": every button inside the list: " .. tostring(bad))
-		check(p.contentH > 0, "the list's height: " .. p.contentH)
 	end
+	T.SetAllCommands(false)
 	-- The other tabs reflow with the width and the height.
 	T.Resize(1200, 760)
 	local H = T.HOME
@@ -258,6 +264,54 @@ do
 	check(T.panes.professions.fits >= 4, "Professions at the smallest: four cards or more: " .. T.panes.professions.fits)
 	check(T.panes.services.fit < 1 and T.panes.vendor.fit < 1, "Services and Vendor flip scaled down to fit: " .. string.format("%.2f", T.panes.services.fit))
 	T.Resize(819, 522)
+end
+
+-- ------------------------------------------- the main ones, then all
+do
+	local p = T.panes.commands
+	T.ShowTab("commands")
+	T.SetAllCommands(false)
+	-- At first, the main commands only: the ones a new player needs.
+	local listed, words = 0, {}
+	for _, b in ipairs(p.cells) do
+		if b.listed then
+			listed = listed + 1
+			words[#words + 1] = b.e.cmd
+			check(b:IsShown() and b.e.main, b.e.cmd .. ": a main command, shown")
+		else
+			check(not b:IsShown() and not b.e.main, b.e.cmd .. ": behind the switch")
+		end
+	end
+	check(listed == 11 and table.concat(words, " ") == "scan guard price shop farm go start feedback hud theme sync",
+		"the main commands, in the help's order: " .. table.concat(words, " "))
+	check(p.hidden == #p.cells - 11 and #p.cells == 48, "the rest hidden: " .. tostring(p.hidden) .. " of " .. #p.cells)
+	check(strip(p.all.label:GetText()) == "Tutti i comandi (+37)" and not p.all.on:IsShown(), "the switch says how many more: " .. tostring(p.all.label:GetText()))
+	local heads = {}
+	for _, h in ipairs(p.heads) do if h.shown then heads[#heads + 1] = h.text:GetText() end end
+	check(table.concat(heads, " / ") == "ASTA / PROFESSIONI / MONDO / ADDON", "a heading with none of its own shown is hidden: " .. table.concat(heads, " / "))
+	-- A command behind the switch still works when typed.
+	chat()
+	ns.Typed("status")
+	check(R.Current() and R.Current().cmd == "status", "/ac status typed: its answer, the switch off")
+	-- The switch: every command, remembered.
+	p.all:Click()
+	check(T.AllCommands() and AzerothCapitalDB.settings.allCommands == true, "a click: every command, remembered for the account")
+	local all = 0
+	for _, b in ipairs(p.cells) do if b.listed and b:IsShown() then all = all + 1 end end
+	check(all == 48 and p.hidden == 0 and strip(p.all.label:GetText()) == "Tutti i comandi" and p.all.on:IsShown(), "every command shown, the switch in gold: " .. all)
+	heads = {}
+	for _, h in ipairs(p.heads) do if h.shown then heads[#heads + 1] = h.text:GetText() end end
+	check(#heads == 5, "every heading back")
+	-- Remembered: the next build opens on every command.
+	T.LayoutCommands(p, 800, 500)
+	check(p.hidden == 0, "still every command when drawn again")
+	p.all:Click()
+	check(not T.AllCommands() and AzerothCapitalDB.settings.allCommands == nil and p.hidden == 37, "a click again: the main ones")
+	ns.SetLanguage("en")
+	T.Layout()
+	check(p.all.label:GetText() == "All commands (+37)", "in English: " .. tostring(p.all.label:GetText()))
+	ns.SetLanguage("it")
+	T.Layout()
 end
 
 -- ------------------------------------------------------------ the buttons

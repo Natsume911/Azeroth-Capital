@@ -425,17 +425,22 @@ end
 -- its name (a setting's value). `arg`: an input box, { hint, optional (a
 -- click runs it without one) }. `picks`: a short list, each { word, { it,
 -- en } }, `state` the word chosen now, `bare` a click on the row runs the
--- command alone. None buys, posts, cancels or sends a chat line: a click
--- here may not (a whisper or an ad is written in the chat box, never sent).
+-- command alone. `main`: one of the commands the tab shows first (a new
+-- player's: scan, the price check, an item's price, the shopping list,
+-- where to farm, the way to a place, the four steps, the next-step bar,
+-- the style, the app's sync, a problem or an idea); the rest wait behind
+-- its «Tutti i comandi» / «All commands» switch. None buys, posts,
+-- cancels or sends a chat line: a click here may not (a whisper or an ad
+-- is written in the chat box, never sent).
 
 local function option(key) return function() return ns.Options ~= nil and ns.Options.State(key) end end
 
 ns.COMMAND_GROUPS = {
 	{ key = "auction", label = { "Asta", "Auction house" }, items = {
-		{ cmd = "scan", label = { "Scansiona l'asta", "Scan the auction house" },
+		{ cmd = "scan", main = true, label = { "Scansiona l'asta", "Scan the auction house" },
 			tip = { "Scansione completa della casa d'aste dove sei: legge tutti i prezzi, una ogni 15 minuti circa.", "A full scan of the auction house you stand at: reads every price, one about every 15 minutes." } },
 		{ cmd = "autoscan", option = "autoscan", label = { "Scansione da sola", "Scan by itself" } },
-		{ cmd = "guard", option = "guard", label = { "Prezzo giusto", "Price check" } },
+		{ cmd = "guard", main = true, option = "guard", label = { "Prezzo giusto", "Price check" } },
 		{ cmd = "sound", option = "sound", label = { "Suono degli avvisi", "Alert sound" } },
 		{ cmd = "notices", label = { "Avvisi dell'app", "The app's notices" },
 			tip = { "Gli avvisi dell'app sulle tue aste, dalla sua ultima esportazione (serve l'app).", "The app's notices on your auctions, from its last export (needs the app)." } },
@@ -449,14 +454,14 @@ ns.COMMAND_GROUPS = {
 			tip = { "Il piano degli affari col mercante sta nelle borse libere; spento, gli acquisti arrivano per posta.", "The vendor flip plan fits in the free bag slots; off, purchases arrive by mail." } },
 		{ cmd = "vendor reserve", label = { "Riserva di oro", "Gold reserve" }, value = function() return ns.Vendor and (ns.Vendor.ReservePct() .. " %") or "" end,
 			tip = { "Affari col mercante: l'oro che resta da parte (0, 10, 25, 50 %). Un clic passa al successivo.", "Vendor flipping: the gold kept aside (0, 10, 25, 50 %). A click moves to the next." } },
-		{ cmd = "price", usage = { "price <oggetto>", "price <item>" }, label = { "Prezzo di un oggetto", "Price of an item" }, arg = { hint = { "nome, link o ID", "name, link or ID" } },
+		{ cmd = "price", main = true, usage = { "price <oggetto>", "price <item>" }, label = { "Prezzo di un oggetto", "Price of an item" }, arg = { hint = { "nome, link o ID", "name, link or ID" } },
 			tip = { "Il prezzo più basso, il valore di mercato e le vendite al giorno, e da dove vengono (la tua scansione, l'app, Auctionator).", "The lowest price, the market value and sales a day, and where they come from (your scan, the app, Auctionator)." } },
 		{ cmd = "rivals", usage = { "rivals [nome]", "rivals [name]" }, label = { "Chi ti batte", "Who undercuts you" }, arg = { hint = { "un nome (facoltativo)", "a name (optional)" }, optional = true },
 			tip = { "Chi ha venduto sotto le tue aste negli ultimi 30 giorni: quante volte, su cosa, quando. Con un nome, un sussurro a quel giocatore nella chat: lo scrivi e lo mandi tu.",
 				"Who sold under your auctions in the last 30 days: how often, on what, when. With a name, a whisper to that player in the chat box: you write and send it." } },
 	} },
 	{ key = "professions", label = { "Professioni", "Professions" }, items = {
-		{ cmd = "shop", label = { "Lista della spesa", "Shopping list" },
+		{ cmd = "shop", main = true, label = { "Lista della spesa", "Shopping list" },
 			tip = { "La spesa del piano per set completi, con la creazione di ogni riga; senza l'app, la lista sopra la ricerca della casa d'aste.", "The plan's shopping by complete sets, each line with its craft; without the app, the list over the auction house's search." } },
 		{ cmd = "recipes", label = { "Ricette che rendono", "Recipes that pay" },
 			tip = { "Le ricette in vendita che si ripagano prima, per le tue professioni (serve l'app).", "Recipes on sale that pay for themselves soonest, for your professions (needs the app)." } },
@@ -473,11 +478,11 @@ ns.COMMAND_GROUPS = {
 	{ key = "world", label = { "Mondo", "World" }, items = {
 		{ cmd = "pins", option = "pins", label = { "Punti sulla mappa", "Map points" } },
 		{ cmd = "nodes", option = "nodes", label = { "Registra i nodi", "Record nodes" } },
-		{ cmd = "farm", usage = { "farm [n]", "farm [n]" }, label = { "Dove farmare", "Where to farm" }, bare = true,
+		{ cmd = "farm", main = true, usage = { "farm [n]", "farm [n]" }, label = { "Dove farmare", "Where to farm" }, bare = true,
 			picks = { { "1", { "1", "1" } }, { "2", { "2", "2" } }, { "3", { "3", "3" } }, { "4", { "4", "4" } }, { "5", { "5", "5" } } },
 			tip = { "Un clic: i 5 posti migliori dove farmare al tuo livello, qui e nelle zone vicine, ai prezzi di questa casa d'aste. Un numero: ti porta a quel posto.",
 				"A click: the 5 best spots to farm at your level, here and in the nearby zones, at this auction house's prices. A number: takes you to that spot." } },
-		{ cmd = "go", usage = { "go <luogo>", "go <place>" }, label = { "Portami a…", "Take me to…" }, arg = { hint = { "nome o zona", "name or zone" } },
+		{ cmd = "go", main = true, usage = { "go <luogo>", "go <place>" }, label = { "Portami a…", "Take me to…" }, arg = { hint = { "nome o zona", "name or zone" } },
 			picks = { { "bank", { "banca", "bank" } }, { "mail", { "posta", "mail" } }, { "auction", { "asta", "auction" } }, { "merchant", { "mercante", "merchant" } }, { "trainer", { "istruttore", "trainer" } } },
 			tip = { "Il luogo più vicino con TomTom (o il segnalino della mappa). I luoghi si segnano da soli quando ne apri la finestra.", "The nearest place with TomTom (or the map pin). Places are noted by themselves when you open their window." } },
 		{ cmd = "mark", usage = { "mark <nome> [tipo]", "mark <name> [type]" }, label = { "Segna qui", "Mark this spot" }, arg = { hint = { "nome [tipo]", "name [type]" } },
@@ -499,7 +504,7 @@ ns.COMMAND_GROUPS = {
 			tip = { "La tua tariffa per un incantamento che sai fare, per nome, parte del nome o link (crusader 3g). Senza importo, o 0, la togli.", "Your fee for an enchant you know, by its name, part of it or its link (crusader 3g). No amount, or 0, clears it." } },
 	} },
 	{ key = "addon", label = { "Addon", "Addon" }, items = {
-		{ cmd = "start", label = { "Per cominciare", "To start" },
+		{ cmd = "start", main = true, label = { "Per cominciare", "To start" },
 			tip = { "I quattro passi per cominciare: il personaggio, le professioni, la casa d'aste e la tua prima opportunità, con il pulsante che la avvia.",
 				"The four steps to start: your character, your professions, the auction house and your first opportunity, with the button that starts it." } },
 		{ cmd = "status", label = { "Cosa è registrato", "What is recorded" },
@@ -512,14 +517,14 @@ ns.COMMAND_GROUPS = {
 			tip = { "Verifica l'addon e mostra gli errori registrati, in una finestra da copiare.", "Checks the addon and shows the errors recorded, in a window to copy." } },
 		{ cmd = "perf", label = { "Prestazioni", "Performance" },
 			tip = { "Quanto costa l'addon: la sua memoria, il tempo del suo lavoro più pesante, il processore se lo misuri. Salvato anche per l'app.", "What the addon costs: its memory, the time of its heaviest work, the CPU if you measure it. Also saved for the app." } },
-		{ cmd = "feedback", label = { "Problema o idea", "Problem or idea" },
+		{ cmd = "feedback", main = true, label = { "Problema o idea", "Problem or idea" },
 			tip = { "Il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare.", "The link of the page to tell us (with version and client) and the Discord, to copy." } },
 		{ cmd = "discord", label = { "Discord", "Discord" }, tip = { "L'invito al Discord di Azeroth Capital, da copiare.", "The invite to the Azeroth Capital Discord, to copy." } },
 		{ cmd = "options", label = { "Opzioni", "Options" }, tip = { "La pagina delle opzioni, ogni interruttore con la sua spiegazione.", "The options page, every switch with what it does." } },
 		{ cmd = "today", label = { "Oggi", "Today" },
 			tip = { "Oggi, con la mossa migliore in cima e tutte le opportunità (anche: clic sul pulsante della minimappa).", "Today, with the best move at the top and every opportunity (also: a click on the minimap button)." } },
-		{ cmd = "hud", option = "hud", label = { "Barra del prossimo passo", "Next-step bar" } },
-		{ cmd = "theme", label = { "Stile delle finestre", "Window style" },
+		{ cmd = "hud", main = true, option = "hud", label = { "Barra del prossimo passo", "Next-step bar" } },
+		{ cmd = "theme", main = true, label = { "Stile delle finestre", "Window style" },
 			picks = { { "obsidian", { "Obsidian", "Obsidian" } }, { "classic", { "Classico", "Classic" } } },
 			state = function() return ns.Theme and ns.Theme.Name() or "obsidian" end,
 			tip = { "Lo stile delle finestre dell'addon: Obsidian, scuro e oro come l'app, o Classico, con le cornici del gioco.", "The style of the addon's windows: Obsidian, dark and gold like the app, or Classic, with the game's own frames." } },
@@ -527,7 +532,7 @@ ns.COMMAND_GROUPS = {
 			tip = { "Rimette al loro posto le finestre spostate, e la finestra di Azeroth Capital alla sua misura.", "Puts the windows you moved back in their places, and the Azeroth Capital window at its size." } },
 		{ cmd = "close", label = { "Chiudi tutto", "Close everything" },
 			tip = { "Chiude tutte le finestre dell'addon; di nuovo, le riapre.", "Closes every window of the addon; again, reopens them." } },
-		{ cmd = "sync", label = { "Sincronizza con l'app", "Sync with the app" },
+		{ cmd = "sync", main = true, label = { "Sincronizza con l'app", "Sync with the app" },
 			tip = { "Salva e ricarica il gioco per scambiare i dati con l'app desktop (facoltativa).", "Saves and reloads the game to exchange data with the desktop app (optional)." } },
 		{ cmd = "help", label = { "Comandi da ricordare", "Commands to remember" }, tip = { "I cinque comandi da ricordare.", "The five commands to remember." } },
 		{ cmd = "help all", label = { "Tutti i comandi", "Every command" }, tip = { "Ogni comando, sotto i suoi titoli.", "Every command, under its headings." } },

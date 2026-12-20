@@ -1850,9 +1850,10 @@ end
 
 -- One week: { start, l (seconds listened), n (asks counted), k (for
 -- enchants the character knows), x (for those it does not), g (generic), u
--- (not read), top = { { label, n, known } } the TOP enchants asked most:
--- `known` is whether the character knows it now (a link's spell among its
--- enchants, words by the rank they name, as a request is matched) }.
+-- (not read), top = { { label, n, known, spell } } the TOP enchants asked
+-- most: `known` is whether the character knows it now (a link's spell
+-- among its enchants, words by the rank they name, as a request is
+-- matched), `spell` the enchant it knows for it }.
 local function weekAt(d, start, known)
 	local b = readBucket(d and d.w[start])
 	local w = { start = start, l = b.l, g = b.g, u = b.u, k = 0, x = 0, top = {} }
@@ -1861,17 +1862,18 @@ local function weekAt(d, start, known)
 	local list = {}
 	for spell, n in pairs(b.k) do
 		w.k = w.k + n
-		if tonumber(spell) then list[#list + 1] = { key = "k:" .. spell, label = spellLabel(tonumber(spell)), n = n, known = true } end
+		if tonumber(spell) then list[#list + 1] = { key = "k:" .. spell, label = spellLabel(tonumber(spell)), n = n, known = true, spell = tonumber(spell) } end
 	end
 	for key, n in pairs(b.x) do
 		w.x = w.x + n
 		local id = tonumber(tostring(key):match("^spell:(%d+)$"))
 		local a = not id and S.KeyAsk(key)
 		if id then
-			list[#list + 1] = { key = "x:" .. key, label = spellLabel(id), n = n, known = mine[id] == true }
+			list[#list + 1] = { key = "x:" .. key, label = spellLabel(id), n = n, known = mine[id] == true, spell = mine[id] and id or nil }
 		elseif a then
 			local r, unsure = S.Match(a, known)
-			list[#list + 1] = { key = "x:" .. key, label = S.AskLabel(a), n = n, known = r ~= nil and not unsure }
+			local sure = r ~= nil and not unsure
+			list[#list + 1] = { key = "x:" .. key, label = S.AskLabel(a), n = n, known = sure, spell = sure and r.spell or nil }
 		end
 	end
 	w.n = w.k + w.x + w.g + w.u

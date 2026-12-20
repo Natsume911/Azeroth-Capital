@@ -598,28 +598,68 @@ function H.Opportunities(limit)
 	return out
 end
 
+-- Rows that bring almost nothing beside the others (a vendor flip at 5s
+-- an hour under rows at 2g): a row whose gold an hour is under
+-- H.PENNY_SHARE of the best row's and under H.PENNIES (copper an hour).
+-- Today leaves them out until asked («Mostra tutto» / «Show all»), unless
+-- fewer than H.MIN_ROWS rows would be left: the best of them stay then. A
+-- stretch of a path (spent to level, not to earn) and a row with no figure
+-- yet are never one of them.
+H.PENNIES, H.PENNY_SHARE, H.MIN_ROWS = 2000, 0.1, 3
+
 -- Today's list for a chip (`filter`: "all", "farm", "craft", "trade"):
 -- the ranked rows of its kinds, then the rows with no figure yet (a farm
 -- spot whose pace is not measured, a request with no fee: at most two of
--- them under All), at most `limit`.
-function H.Ranking(filter, limit)
+-- them under All), at most `limit`. `trim`: the rows that bring almost
+-- nothing left out (above). Second value: how many were left out.
+function H.Ranking(filter, limit, trim)
 	local g = gather()
 	local want = H.FILTERS[filter or "all"]
 	limit = limit or H.ROWS
-	local out = {}
+	local ranked, extra = {}, {}
 	for _, o in ipairs(g.ranked) do
-		if #out >= limit then break end
-		if not want or want[o.kind] then out[#out + 1] = o end
+		if not want or want[o.kind] then ranked[#ranked + 1] = o end
 	end
-	local extras = 0
 	for _, o in ipairs(g.extra) do
-		if #out >= limit or (not want and extras >= 2) then break end
-		if not want or want[o.kind] then
-			out[#out + 1] = o
-			extras = extras + 1
-		end
+		if (not want or want[o.kind]) and (want or #extra < 2) then extra[#extra + 1] = o end
 	end
-	return out
+	local hidden = 0
+	if trim then
+		local best = 0
+		for _, o in ipairs(ranked) do
+			if o.kind ~= "path" and num(o.rate) > best then best = num(o.rate) end
+		end
+		local function small(o)
+			local rate = num(o.rate)
+			return o.kind ~= "path" and rate < best * H.PENNY_SHARE and rate < H.PENNIES
+		end
+		local smalls = 0
+		for _, o in ipairs(ranked) do if small(o) then smalls = smalls + 1 end end
+		-- As many of them kept as the list needs to have H.MIN_ROWS rows.
+		local room = math.max(0, H.MIN_ROWS - (#ranked - smalls) - #extra)
+		local kept = {}
+		for _, o in ipairs(ranked) do
+			if not small(o) then
+				kept[#kept + 1] = o
+			elseif room > 0 then
+				kept[#kept + 1] = o
+				room = room - 1
+			else
+				hidden = hidden + 1
+			end
+		end
+		ranked = kept
+	end
+	local out = {}
+	for _, o in ipairs(ranked) do
+		if #out >= limit then break end
+		out[#out + 1] = o
+	end
+	for _, o in ipairs(extra) do
+		if #out >= limit then break end
+		out[#out + 1] = o
+	end
+	return out, hidden
 end
 
 -- The one opportunity worth doing now: the first of the list that brings

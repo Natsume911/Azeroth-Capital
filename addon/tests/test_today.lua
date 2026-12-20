@@ -601,4 +601,82 @@ do
 	T.frame:Hide()
 end
 
+-- ------------------------------------------- 0.17: Today without pennies
+-- A row under a tenth of the best row's gold an hour and under 20s an
+-- hour is left out of Today, unless fewer than three rows would be left;
+-- «Mostra tutto» shows them again; rows with no figure stay, after.
+do
+	local H, T = ns.Home, ns.Terminal
+	local memo, fake = ns.Memo, nil
+	ns.Memo = function(key, fn)
+		if key == "home.opportunities" and fake then return fake end
+		return memo(key, fn)
+	end
+	local function row(kind, what, rate, gold)
+		return { kind = kind, key = kind .. ":" .. what, what = what, where = "", why = "", rate = rate, gold = gold or math.floor(rate / 10), minutes = 6, sale = 1, expected = 1 }
+	end
+	local function names(list)
+		local out = {}
+		for _, o in ipairs(list) do out[#out + 1] = o.what end
+		return table.concat(out, ", ")
+	end
+	local screenshot = { ranked = { row("deal", "Transmute Iron", 24300), row("deal", "Transmute Mithril", 6500), row("vendor", "Vendor flips", 500),
+		row("path", "Wizard Oil (to 300)", -397200, -33100) },
+		extra = { { kind = "farm", key = "farm:a", what = "Farm Glassweb Spider", where = "", why = "" }, { kind = "farm", key = "farm:b", what = "Fish in Elwynn", where = "", why = "" } } }
+	fake = screenshot
+	local list, hidden = H.Ranking("all", 10, true)
+	check(names(list) == "Transmute Iron, Transmute Mithril, Wizard Oil (to 300), Farm Glassweb Spider, Fish in Elwynn" and hidden == 1,
+		"the vendor flips at 5s an hour beside 2g 43s: left out; the path and the rows with no figure stay: " .. names(list))
+	check(H.PENNIES == 2000 and H.PENNY_SHARE == 0.1 and H.MIN_ROWS == 3, "the rule: a tenth of the best, and 20s an hour")
+	list, hidden = H.Ranking("all", 10)
+	check(hidden == 0 and names(list) == "Transmute Iron, Transmute Mithril, Vendor flips, Wizard Oil (to 300), Farm Glassweb Spider, Fish in Elwynn", "asked for all: every row")
+	-- Never fewer than three rows: the best of the small ones stay.
+	fake = { ranked = { row("deal", "A", 24300), row("vendor", "B", 500), row("resale", "C", 300) }, extra = {} }
+	list, hidden = H.Ranking("all", 10, true)
+	check(hidden == 0 and names(list) == "A, B, C", "three rows at most would be left: none left out")
+	fake = { ranked = { row("deal", "A", 24300), row("vendor", "B", 500), row("resale", "C", 300), row("resale", "D", 200) }, extra = {} }
+	list, hidden = H.Ranking("all", 10, true)
+	check(hidden == 1 and names(list) == "A, B, C", "four: the smallest left out, three kept: " .. names(list))
+	-- Both conditions: under a tenth of the best and under 20s an hour.
+	fake = { ranked = { row("deal", "A", 3000), row("deal", "B", 1500), row("deal", "C", 1400), row("deal", "D", 1300) }, extra = {} }
+	list, hidden = H.Ranking("all", 10, true)
+	check(hidden == 0, "under 20s but over a tenth of the best: kept")
+	fake = { ranked = { row("deal", "A", 90000), row("deal", "B", 3000), row("deal", "C", 2500), row("deal", "D", 2100) }, extra = {} }
+	list, hidden = H.Ranking("all", 10, true)
+	check(hidden == 0, "under a tenth of the best but over 20s an hour: kept")
+	-- On Today: the chip, its count, the rows.
+	fake = screenshot
+	AzerothCapitalDB.settings.todayAll = nil
+	T.ShowTab("today")
+	T.SetFilter("all")
+	local p = T.panes.today
+	local function shown()
+		local out = {}
+		for _, b in ipairs(p.opps.rows) do if b:IsShown() and b.o then out[#out + 1] = b.o.what end end
+		return table.concat(out, ", ")
+	end
+	check(p.allRows:IsShown() and p.allRows.label:GetText() == "Mostra tutto (+1)" and not p.allRows.on:IsShown(), "the chip: «Mostra tutto (+1)»: " .. tostring(p.allRows.label:GetText()))
+	check(not has(shown(), "Vendor flips") and has(shown(), "Transmute Mithril") and has(shown(), "Farm Glassweb Spider"), "the row left out: " .. shown())
+	p.allRows:Click()
+	check(T.AllRows() and AzerothCapitalDB.settings.todayAll == true and has(shown(), "Vendor flips") and p.allRows.on:IsShown() and p.allRows.label:GetText() == "Mostra tutto",
+		"a click: every row, the chip in gold, remembered: " .. shown())
+	p.allRows:Click()
+	check(not T.AllRows() and AzerothCapitalDB.settings.todayAll == nil and not has(shown(), "Vendor flips"), "again: left out")
+	ns.SetLanguage("en")
+	T.Refresh()
+	check(p.allRows.label:GetText() == "Show all (+1)", "in English: " .. tostring(p.allRows.label:GetText()))
+	ns.SetLanguage("it")
+	-- Nothing to leave out: no chip; the news: no chip.
+	fake = { ranked = { row("deal", "A", 24300), row("deal", "B", 6500) }, extra = {} }
+	T.Refresh()
+	check(not p.allRows:IsShown(), "nothing left out: no chip")
+	fake = screenshot
+	T.SetFilter("news")
+	check(not p.allRows:IsShown(), "on the news: no chip")
+	T.SetFilter("all")
+	ns.Memo = memo
+	ns.Touch()
+	T.frame:Hide()
+end
+
 io.write(string.format("today tests: %d passed, %d failed\n", passed, failures))
