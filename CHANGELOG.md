@@ -3,6 +3,12 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **With Auctionator's autoscan on, our scan ran no more.** The full scan was left to Auctionator whenever its autoscan was on, but its default scan pages through searches and gives nothing the addon can read: the addon's prices went stale. It is now left to Auctionator only when Auctionator reads the whole house at once (its advanced option); otherwise ours runs as set.
+- **An Auctionator price with no age is not taken for today's.** Auctionator gives no age to a price over three weeks old or never seen; such a price is now left out instead of shown as *Auctionator, today*.
+
 ## 0.16.3
 
 ### Fixed

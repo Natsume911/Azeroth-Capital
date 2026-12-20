@@ -301,6 +301,13 @@ do
 	check(asked[1] == "AzerothCapital", "asked under the addon's name")
 	check(ns.GetPrice(765) == nil and ns.PriceSource(765) == nil, "a price over two days old is not used")
 	check(ns.GetPrice(9999999) == nil, "nor an item it does not know")
+	-- A price without an age (Auctionator says none past three weeks, or
+	-- for an item never seen): not «today», not used.
+	ages[2449] = nil
+	local priced = Auctionator.API.v1.GetAuctionPriceByItemID
+	Auctionator.API.v1.GetAuctionPriceByItemID = function(caller, id) if id == 2449 then return 80 end return priced(caller, id) end
+	check(ns.Auctionator.Price(2449) == nil, "a price with no age is not taken for today's")
+	Auctionator.API.v1.GetAuctionPriceByItemID = priced
 	local a = G.Evaluate(2447, 70, 20, { commodity = true })
 	check(a.source == "auctionator" and a.level == "warn" and has(a.lines[1].text, "30%") and has(G.SourceText(a.source), "Auctionator"), "the guard compares with it, and says so")
 	-- The tooltip says where the price comes from, and when a merchant pays

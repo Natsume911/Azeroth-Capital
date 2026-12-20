@@ -51,10 +51,22 @@ function C.AuctionatorAutoscan()
 	return ok and on == true
 end
 
+-- Whether Auctionator's scan reads the whole house at once (its advanced
+-- option, off by default): only that scan gives the listings ours reads
+-- (REPLICATE_ITEM_LIST_UPDATE); its default scan pages through searches.
+function C.AuctionatorReplicates()
+	local cfg = type(Auctionator) == "table" and Auctionator.Config
+	if type(cfg) ~= "table" or type(cfg.Get) ~= "function" or type(cfg.Options) ~= "table" or cfg.Options.REPLICATE_SCAN == nil then return false end
+	local ok, on = pcall(cfg.Get, cfg.Options.REPLICATE_SCAN)
+	return ok and on == true
+end
+
 -- The addon the full scan at the auction house is left to (nil: ours
--- runs as set). Scan.lua asks it before scanning by itself.
+-- runs as set). Scan.lua asks it before scanning by itself. Left to
+-- Auctionator only when its own scan reads the whole house at once: its
+-- default scan gives nothing ours can read, and ours then runs.
 function C.ScanLeftTo()
-	if C.seen.Auctionator and C.AuctionatorAutoscan() then return "Auctionator" end
+	if C.seen.Auctionator and C.AuctionatorAutoscan() and C.AuctionatorReplicates() then return "Auctionator" end
 	return nil
 end
 

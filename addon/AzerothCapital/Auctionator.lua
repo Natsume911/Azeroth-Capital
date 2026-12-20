@@ -98,7 +98,10 @@ function A.Price(itemID)
 	local age
 	if type(api.GetAuctionAgeByItemID) == "function" then
 		local okAge, days = pcall(api.GetAuctionAgeByItemID, CALLER, itemID)
-		if okAge and type(days) == "number" then age = days end
+		-- No age from a version that tells ages: over three weeks old, or
+		-- never seen (its own documentation); never «today».
+		if not (okAge and type(days) == "number") then return nil end
+		age = days
 	end
 	if age and age > MAX_AGE_DAYS then return nil end
 	return price, age

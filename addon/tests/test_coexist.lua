@@ -73,10 +73,14 @@ do
 	AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil
 	check(S.AutoScanDue(), "without Auctionator our scan runs as set")
 	mock.addons.Auctionator = true
-	local auto = true
-	Auctionator = { Config = { Options = { AUTOSCAN = "autoscan" }, Get = function(key) return key == "autoscan" and auto end } }
+	local auto, replicate = true, false
+	Auctionator = { Config = { Options = { AUTOSCAN = "autoscan", REPLICATE_SCAN = "replicate_scan_3" },
+		Get = function(key) if key == "autoscan" then return auto end if key == "replicate_scan_3" then return replicate end end } }
 	C.Check()
-	check(C.ScanLeftTo() == "Auctionator" and not S.AutoScanDue(), "Auctionator's autoscan on: the full scan is left to it")
+	check(C.ScanLeftTo() == nil and S.AutoScanDue(), "Auctionator's autoscan on, its default scan (pages of searches): nothing ours can read, ours runs")
+	replicate = true
+	C.Check()
+	check(C.ScanLeftTo() == "Auctionator" and not S.AutoScanDue(), "Auctionator's autoscan on and reading the whole house: the full scan is left to it")
 	check(AzerothCapitalDB.coexist.adapted and has(AzerothCapitalDB.coexist.adapted[1], "Auctionator's autoscan"), "and the adaptation is kept for the app")
 	auto = false
 	check(C.ScanLeftTo() == nil and S.AutoScanDue(), "its autoscan off: ours runs")
