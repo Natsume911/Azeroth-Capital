@@ -41,6 +41,8 @@ local function help(all)
 	print("  /ac autoscan — " .. T("scansione da sola quando apri la casa d'aste on/off", "scan by itself when the auction house opens on/off") .. OPT)
 	print("  /ac price <" .. T("oggetto", "item") .. "> — " .. T("prezzo dalla tua scansione", "price from your scan"))
 	print("  /ac guard — " .. T("il prezzo giusto quando vendi on/off", "the right price when you post on/off") .. OPT)
+	print("  /ac keep [" .. T("oggetto", "item") .. "] — " .. T("lo tieni: la lista di vendita, gli angoli verdi e il tasto Prossimo passo non lo propongono più; senza oggetto, quelli che tieni; /ac unkeep <oggetto> lo ripropone",
+		"you keep it: the sell list, the green corners and the Next step key no longer offer it; with no item, what you keep; /ac unkeep <item> offers it again"))
 	print("  /ac sound — " .. T("suono degli avvisi on/off", "alert sound on/off") .. OPT)
 	print("  /ac rivals [" .. T("nome", "name") .. "] — " .. T("chi vende sotto le tue aste: quante volte, su cosa, quando; con un nome, un sussurro pronto nella chat (lo mandi tu)", "who sells under your auctions: how often, on what, when; with a name, a whisper ready in the chat box (you send it)"))
 	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. T("affari col mercante: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse (avvisi e suono anche nelle Opzioni)",
@@ -154,6 +156,44 @@ local function price(arg)
 		sold and string.format(" · %.1f %s", sold, ns.T("venduti al giorno", "sold a day")) or "", from and (" (" .. from .. ")") or ""))
 end
 
+-- /ac keep [item], /ac unkeep <item>: what the player keeps, never offered
+-- for sale (NativeAuction.lua A.Keep); with no item, the list.
+local function keep(arg, on)
+	local A = ns.NativeAuction
+	if not (A and A.Keep) then return end
+	local T = ns.T
+	local id = arg and arg ~= "" and ns.Terminal and ns.Terminal.Find and ns.Terminal.Find(arg) or nil
+	if not (arg and arg ~= "") then
+		if not on then
+			ns.Print(T("Uso: /ac unkeep <oggetto, link o ID>", "Usage: /ac unkeep <item, link or ID>"))
+			return
+		end
+		local items = A.KeptItems()
+		if #items == 0 then
+			ns.Print(T("Non tieni niente: tutto quello che rende può esserti proposto. /ac keep <oggetto> per tenerne uno.", "You keep nothing: whatever pays can be offered. /ac keep <item> keeps one."))
+			return
+		end
+		local names = {}
+		for _, i in ipairs(items) do names[#names + 1] = A.ItemName(i) end
+		ns.Print(T("Tieni, mai proposti per la vendita: ", "You keep, never offered for sale: ") .. table.concat(names, ", ") .. ". " .. T("/ac unkeep <oggetto> lo ripropone.", "/ac unkeep <item> offers it again."))
+		return
+	end
+	if not id then
+		ns.Print(string.format(T("Non trovo «%s»: scrivi il nome come nel gioco, il suo link o il suo ID.", "“%s” not found: type its name as the game writes it, its link or its ID."), ns.Plain(arg)))
+		return
+	end
+	local name = A.ItemName(id)
+	if on then
+		A.Keep(id, true)
+		ns.Print(string.format(T("«%s»: lo tieni, non te lo propongo più per la vendita. /ac unkeep lo ripropone.", "“%s”: you keep it, no longer offered for sale. /ac unkeep offers it again."), name))
+	elseif A.Kept(id) then
+		A.Keep(id, false)
+		ns.Print(string.format(T("«%s»: di nuovo proposto per la vendita, quando rende.", "“%s”: offered for sale again, when it pays."), name))
+	else
+		ns.Print(string.format(T("«%s» non è tra quelli che tieni.", "“%s” is not among what you keep."), name))
+	end
+end
+
 local function shop()
 	local d = ns.AppData()
 	local shopping = ns.Lists().shopping
@@ -226,6 +266,10 @@ local function handler(msg)
 		status()
 	elseif cmd == "price" then
 		price(rest)
+	elseif cmd == "keep" or cmd == "tieni" then
+		keep(rest, true)
+	elseif cmd == "unkeep" then
+		keep(rest, false)
 	elseif cmd == "shop" then
 		shop()
 	elseif cmd == "mark" then
@@ -456,6 +500,9 @@ ns.COMMAND_GROUPS = {
 			tip = { "Affari col mercante: l'oro che resta da parte (0, 10, 25, 50 %). Un clic passa al successivo.", "Vendor flipping: the gold kept aside (0, 10, 25, 50 %). A click moves to the next." } },
 		{ cmd = "price", main = true, usage = { "price <oggetto>", "price <item>" }, label = { "Prezzo di un oggetto", "Price of an item" }, arg = { hint = { "nome, link o ID", "name, link or ID" } },
 			tip = { "Il prezzo più basso, il valore di mercato e le vendite al giorno, e da dove vengono (la tua scansione, l'app, Auctionator).", "The lowest price, the market value and sales a day, and where they come from (your scan, the app, Auctionator)." } },
+		{ cmd = "keep", usage = { "keep [oggetto]", "keep [item]" }, label = { "Tieni, non vendere", "Keep, don't sell" }, arg = { hint = { "nome, link o ID", "name, link or ID" }, optional = true },
+			tip = { "Un oggetto che tieni: la lista di vendita, gli angoli verdi e il tasto Prossimo passo non lo propongono più. Senza oggetto, quelli che tieni; /ac unkeep lo ripropone.",
+				"An item you keep: the sell list, the green corners and the Next step key no longer offer it. With no item, what you keep; /ac unkeep offers it again." } },
 		{ cmd = "rivals", usage = { "rivals [nome]", "rivals [name]" }, label = { "Chi ti batte", "Who undercuts you" }, arg = { hint = { "un nome (facoltativo)", "a name (optional)" }, optional = true },
 			tip = { "Chi ha venduto sotto le tue aste negli ultimi 30 giorni: quante volte, su cosa, quando. Con un nome, un sussurro a quel giocatore nella chat: lo scrivi e lo mandi tu.",
 				"Who sold under your auctions in the last 30 days: how often, on what, when. With a name, a whisper to that player in the chat box: you write and send it." } },
@@ -573,7 +620,7 @@ local SAME = {
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
 	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errors = "selftest", prestazioni = "perf",
-	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme",
+	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep",
 }
 
 -- The name of what a typed command answers, for its result's title: the

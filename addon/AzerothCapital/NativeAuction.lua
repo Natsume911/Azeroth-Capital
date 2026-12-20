@@ -20,10 +20,15 @@
 --          the addon says what to buy, Auctionator's buttons buy it.
 --   Sell   an item put in the game's sell window gets the seller's guard's
 --          price and the length the duration advice picks, with one line
---          under the Post button saying why (Guard.lua); under a market
---          reset that sells (Anomaly.lua), a quantity no larger than a
---          quarter of a day's sales at the new price. The game's Post
---          button posts.
+--          under the Post button saying why (Guard.lua), your last posts
+--          of it on that line's hover; the quantity of the sell list
+--          when the game's (the slot's stack) is larger, and under a
+--          market reset that sells (Anomaly.lua) no more than a quarter
+--          of a day's sales at the new price. The game's Post button
+--          posts.
+--   Keep   «Non proporlo più» under that line, or /ac keep: an item the
+--          player keeps, never offered for sale again (the sell list, the
+--          corners, the key) until /ac unkeep.
 --   Bags   while the house is open, the bag slots holding the five items
 --          worth the most gold of what the plan or the stock for the reset
 --          says to sell today get a green corner (selling earns: the colour
@@ -44,7 +49,10 @@
 --          is compared with its own suffix only. Cancelling is the game's
 --          button.
 --   Key    the Next step key serves the side of the window you are on:
---          the sell views sell first, the buy views buy first.
+--          the sell views sell first, the buy views buy first; on
+--          Auctionator's Selling or Cancelling tab it stays there and says
+--          the next item to sell, how many and at what price, for
+--          Auctionator's own sale box.
 --
 -- Searching is a normal query; nothing here buys, posts or cancels.
 
@@ -768,9 +776,39 @@ local function call(f, method, ...)
 	return nil
 end
 
--- Writes a price (and, when `withDuration`, the length) in a game sell
--- window, as the player would type it.
-function A.WritePrice(frame, s, itemID, withDuration)
+-- The game still posting several at once (its multisell).
+local function multisell()
+	local f = AuctionHouseMultisellProgressFrame
+	return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() and true or false
+end
+
+-- What this visit posted of the sell list, item by item: the units the
+-- list still had when the item went in the sell window (`planned`), and
+-- what is left after the posts made of it (`left`; A.OnAuctionCreated).
+-- A plan of 60 in three stacks of 20 is three posts, not one.
+A.planned, A.left = {}, {}
+
+-- How many units of an item the sell list still posts at this visit: its
+-- line's (AuctionQueue.lua Q.PostList: the plan's quantity, no more than
+-- the bags hold), less what was posted of it since the house opened. nil
+-- when it is not on the list, or kept (A.Kept).
+function A.PlanQuantity(itemID)
+	local Q = ns.Queue
+	if not (itemID and Q and Q.PostList) or A.Kept(itemID) then return nil end
+	for _, e in ipairs((Q.PostList())) do
+		if e.i == itemID then
+			local n = math.floor(tonumber(e.need) or 0)
+			local left = A.left[itemID]
+			if left then n = math.min(n, left) end
+			return n >= 1 and n or nil
+		end
+	end
+	return nil
+end
+
+-- Writes a price (and, when `withDuration`, the length and the quantity)
+-- in a game sell window, as the player would type it.
+function A.WritePrice(frame, s, itemID, withDuration, plan)
 	if not ns.WriteBoxes() then return false end
 	frame.PriceInput:SetAmount(s.price)
 	if withDuration and s.duration and type(frame.Duration) == "table" and type(frame.Duration.SetDuration) == "function" then
@@ -780,11 +818,20 @@ function A.WritePrice(frame, s, itemID, withDuration)
 		local menu = frame.Duration.Dropdown
 		if type(menu) == "table" and type(menu.GenerateMenu) == "function" then pcall(menu.GenerateMenu, menu) end
 	end
-	-- A market reset that sells at its new level (Anomaly.lua): no more
-	-- units than a quarter of a day's sales at it, written with the first
-	-- price only. A smaller number stays, and so does one changed after.
+	-- The quantity, written with the first price only: the sell list's
+	-- (the game puts the slot's whole stack: a plan of 10 from a stack of
+	-- 20 would post 20), and under a market reset that sells at its new
+	-- level (Anomaly.lua) no more units than a quarter of a day's sales at
+	-- it. Only ever lowered: a smaller number stays, and so does one
+	-- changed after.
 	local input = frame.QuantityInput
 	local qty = tonumber(s.qty)
+	if withDuration then
+		-- (`plan`: A.PlanQuantity already asked, false for none.)
+		if plan == nil then plan = A.PlanQuantity(itemID) end
+		A.planned[itemID] = plan or nil
+		if plan and not (qty and qty <= plan) then qty = plan end
+	end
 	if withDuration and qty and qty >= 1 and type(input) == "table" and type(input.SetQuantity) == "function" then
 		local current = tonumber(call(frame, "GetQuantity"))
 		if current and current > qty then
@@ -804,10 +851,12 @@ function A.WritePrice(frame, s, itemID, withDuration)
 end
 
 -- An item went in the game's sell window (by the bags' right-click, a drag
--- or the key): the guard's price and length are written.
+-- or the key): the guard's price, length and quantity are written, and
+-- an item of the sell list gets «Non proporlo più» under the guard's line.
 function A.OnSellItem(frame, location)
 	local G = ns.Guard
 	written[frame], setAt[frame] = nil, ns.Now()
+	A.ShowKeep(frame, nil)
 	local adapter = G and G.AdapterFor and G.AdapterFor(frame)
 	if adapter then adapter.written = nil end
 	if not (G and G.Enabled() and location) then return end
@@ -816,9 +865,186 @@ function A.OnSellItem(frame, location)
 	if call(frame, "GetItem") ~= location then return end
 	local itemID = C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
 	if not itemID then return end
+	A.HookGuardLine(frame)
 	local link = C_Item.GetItemLink and C_Item.GetItemLink(location)
-	local s = G.SellPrice(itemID, tonumber(call(frame, "GetQuantity")) or 1, link)
-	if s then A.WritePrice(frame, s, itemID, true) end
+	local qty = tonumber(call(frame, "GetQuantity")) or 1
+	-- (The length is advised for the units that will be posted.)
+	local plan = A.PlanQuantity(itemID)
+	if plan and plan < qty then qty = plan end
+	local s = G.SellPrice(itemID, qty, link)
+	if s then A.WritePrice(frame, s, itemID, true, plan or false) end
+	if plan then A.ShowKeep(frame, itemID) end
+end
+
+-- «Non proporlo più» / «Don't offer it again», under the guard's line
+-- (Guard.lua) of a game sell window holding an item of the sell list: a
+-- click keeps it (A.Keep). The window lays its rows out by itself: the
+-- link stays out of it. `itemID` nil hides it. True when shown.
+local keepLinks = weak()
+local function keepTooltip(self)
+	if not GameTooltip then return end
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	GameTooltip:AddLine(T("Non proporlo più", "Don't offer it again"), 0.85, 0.72, 0.4)
+	GameTooltip:AddLine(T("Lo tieni: la lista di vendita, gli angoli verdi e il tasto Prossimo passo non lo propongono più. /ac keep elenca quelli che tieni, /ac unkeep lo ripropone.",
+		"You keep it: the sell list, the green corners and the Next step key no longer offer it. /ac keep lists what you keep, /ac unkeep offers it again."), 1, 1, 1, true)
+	GameTooltip:Show()
+end
+function A.ShowKeep(frame, itemID)
+	local b = keepLinks[frame]
+	if not itemID then
+		if b then b:Hide() end
+		return false
+	end
+	if not b then
+		b = CreateFrame("Button", nil, frame)
+		b.ignoreInLayout = true
+		b:SetSize(330, 14)
+		-- Right under the guard's line (46 high, its top 108 above the
+		-- window's foot).
+		b:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 14, 60)
+		b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
+		b.text:SetTextColor(0.62, 0.62, 0.62)
+		b:SetScript("OnClick", function(self) ns.Safe(A.KeepFromLink, self) end)
+		b:SetScript("OnEnter", function(self) ns.Safe(keepTooltip, self) end)
+		b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		keepLinks[frame] = b
+	end
+	b.item = itemID
+	b.text:SetText(T("Non proporlo più", "Don't offer it again"))
+	b:Show()
+	return true
+end
+
+-- The link's click: the item kept, said once.
+function A.KeepFromLink(b)
+	local id = b and b.item
+	if not (id and A.Keep(id, true)) then return false end
+	b:Hide()
+	ns.Flash(string.format(T("«%s» resta nelle borse: non te lo propongo più. /ac unkeep lo ripropone.", "“%s” stays in your bags: no longer offered. /ac unkeep offers it again."), A.ItemName(id)))
+	return true
+end
+
+-- What a link of the sell window shows (for the tests).
+function A.KeepLink(frame) return keepLinks[frame] end
+
+-- An item's name as the client has it, else its number.
+function A.ItemName(itemID)
+	return (ns.Items and ns.Items.Name(itemID)) or ("#" .. tostring(itemID))
+end
+
+-- --------------------------------------------- your last posts, on hover
+
+-- Your last posts of an item at this house and how they ended, from the
+-- record of your auctions (Auctions.lua, only read), the newest first:
+-- { qty, price, at, outcome, sold }; outcome "sold", "expired",
+-- "cancelled", "open" (on sale still, as far as the record knows) or
+-- "unknown"; `sold`, the units the record saw sold of a post not sold
+-- whole. `limit`: 3 by default.
+function A.PastPosts(itemID, limit)
+	local R = ns.Auctions
+	local c = ns.Char and ns.Char()
+	local out = {}
+	if not (itemID and R and R.Posts and R.Ends and type(c) == "table") then return out end
+	local house = (ns.CurrentHouse and ns.CurrentHouse() == "neutral") and "n" or "f"
+	local ends = {}
+	for _, e in ipairs(R.Ends(c)) do
+		if e.id ~= 0 and e.item == itemID then
+			local x = ends[e.id] or { sold = 0 }
+			ends[e.id] = x
+			if e.outcome == "s" then
+				x.sold = x.sold + math.max(0, tonumber(e.qty) or 0)
+				-- (Your auctions at the house mark an auction sold whole.)
+				if e.source == "l" then x.whole = true end
+			elseif e.outcome == "e" or e.outcome == "c" then
+				x.over = e.outcome
+			end
+		end
+	end
+	local posts = {}
+	for _, p in ipairs(R.Posts(c)) do
+		if p.item == itemID and (p.house == nil or p.house == "" or p.house == house) then posts[#posts + 1] = p end
+	end
+	table.sort(posts, function(a, b) return a.at > b.at end)
+	for _, p in ipairs(posts) do
+		if #out >= (limit or 3) then break end
+		local x = p.id ~= 0 and ends[p.id] or nil
+		local sold = x and x.sold or 0
+		local outcome
+		if x and (x.whole or (p.qty > 0 and sold >= p.qty)) then
+			outcome, sold = "sold", 0
+		elseif x and x.over == "c" then
+			outcome = "cancelled"
+		elseif x and x.over == "e" then
+			outcome = "expired"
+		elseif p.at + (tonumber(p.hours) or 24) * 3600 > ns.Now() then
+			outcome = "open"
+		else
+			outcome = "unknown"
+		end
+		out[#out + 1] = { qty = p.qty, price = p.price, at = p.at, outcome = outcome, sold = sold }
+	end
+	return out
+end
+
+local function ago(at)
+	local m = math.floor((ns.Now() - (tonumber(at) or ns.Now())) / 60)
+	if m < 1 then return T("adesso", "just now") end
+	if m < 60 then return string.format(T("%d min fa", "%d min ago"), m) end
+	if m < 48 * 60 then return string.format(T("%d h fa", "%d h ago"), math.floor(m / 60)) end
+	return string.format(T("%d g fa", "%d d ago"), math.floor(m / 1440))
+end
+
+-- Those posts in a few lines, for the guard line's hover: «20 a 42s, 3 g
+-- fa: venduto». None when the record has none.
+function A.PastPostLines(itemID)
+	local posts = A.PastPosts(itemID, 3)
+	if #posts == 0 then return {} end
+	local WORDS = {
+		sold = T("venduto", "sold"), expired = T("scaduto", "expired"), cancelled = T("annullato", "cancelled"),
+		open = T("in vendita", "on sale"), unknown = T("esito non noto", "outcome not known"),
+	}
+	local out = { T("I tuoi ultimi post qui:", "Your last posts here:") }
+	for _, p in ipairs(posts) do
+		local word = WORDS[p.outcome] or WORDS.unknown
+		if p.sold > 0 then word = string.format(T("%s (venduti %d)", "%s (%d sold)"), word, p.sold) end
+		out[#out + 1] = string.format(T("%d a %s, %s: %s", "%d at %s, %s: %s"), p.qty, ns.Coins(p.price or 0), ago(p.at), word)
+	end
+	return out
+end
+
+-- Under the guard line's own hover (Guard.lua), when the game's tooltip
+-- is the line's: your last posts of the item in the sell window.
+function A.PastPostsTooltip(owner, frame)
+	local tt = GameTooltip
+	if not (tt and tt.AddLine) then return false end
+	if type(tt.IsShown) == "function" and not tt:IsShown() then return false end
+	if type(tt.GetOwner) == "function" then
+		local ok, o = pcall(tt.GetOwner, tt)
+		if not ok or o ~= owner then return false end
+	end
+	local location = call(frame, "GetItem")
+	local itemID = location and C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+	local lines = A.PastPostLines(itemID)
+	if #lines == 0 then return false end
+	for k, l in ipairs(lines) do
+		if k == 1 then tt:AddLine(l, 0.85, 0.72, 0.4) else tt:AddLine(l, 0.75, 0.75, 0.75, true) end
+	end
+	tt:Show()
+	return true
+end
+
+-- The guard's line of a sell window, hooked once: after its own hover
+-- script, never in place of it.
+local hookedLines = weak()
+function A.HookGuardLine(frame)
+	local G = ns.Guard
+	local adapter = G and G.AdapterFor and G.AdapterFor(frame)
+	local line = adapter and adapter.line
+	if not (type(line) == "table" and not hookedLines[line] and type(line.HookScript) == "function") then return false end
+	hookedLines[line] = true
+	line:HookScript("OnEnter", function(self) ns.Safe(A.PastPostsTooltip, self, frame) end)
+	return true
 end
 
 -- The window's own search came back: the price follows it, unless the
@@ -843,19 +1069,51 @@ end
 
 -- ------------------------------------------------------------------- bags
 
+-- What the player keeps: never offered for sale (the sell list, the green
+-- corners, the Next step key, the step after a post, Today's sale from the
+-- bags, the terminal's stock). Kept per character, `keep` = { [itemID] =
+-- true }: «Non proporlo più» under the guard's line, /ac keep, /ac unkeep.
+local function keptOf(create)
+	local c = ns.Char and ns.Char()
+	if type(c) ~= "table" then return nil end
+	if type(c.keep) ~= "table" then
+		if not create then return nil end
+		c.keep = {}
+	end
+	return c.keep
+end
+
+function A.Kept(itemID)
+	local k = keptOf(false)
+	itemID = tonumber(itemID)
+	return (k and itemID and k[itemID]) and true or false
+end
+
+-- The items kept, by number.
+function A.KeptItems()
+	local out = {}
+	for id, on in pairs(keptOf(false) or {}) do
+		if on and tonumber(id) then out[#out + 1] = tonumber(id) end
+	end
+	table.sort(out)
+	return out
+end
+
 -- What there is to post from the bags, the most gold first: the plan's
 -- posts and today's lot of the stock for the reset (AuctionQueue.lua's
 -- list), each with `net`, what its units are expected to bring after the
 -- cut and the deposits expected to be lost (Guard.lua G.Outlet, at the
 -- price the list posts at). Never a material or recipe a profession
--- never read may need (Native.lua N.UnreadFor); without the app, only
--- what the one valuation sends to the auction house, as the tooltip says.
+-- never read may need (Native.lua N.UnreadFor), nor what the player keeps
+-- (A.Kept); without the app, only what the one valuation sends to the
+-- auction house, as the tooltip says.
 function A.Posts()
 	local Q, G, N2 = ns.Queue, ns.Guard, ns.Native
 	local out = {}
 	local alone = not ns.AppData()
+	local kept = keptOf(false) or {}
 	for _, e in ipairs(Q and Q.PostList and (Q.PostList()) or {}) do
-		if not (N2 and N2.UnreadFor and N2.UnreadFor(e.i)) then
+		if not (kept[e.i] or (N2 and N2.UnreadFor and N2.UnreadFor(e.i))) then
 			local n = math.max(1, tonumber(e.need) or 1)
 			local v = G and G.Outlet and G.Outlet(e.i, { qty = n, ask = tonumber(e.normal) })
 			if not (alone and v and v.outlet ~= "auction") then
@@ -941,6 +1199,27 @@ function A.PaintBags()
 end
 
 local function paintBagsSoon() soon("bagcorners", A.PaintBags, 0.1) end
+
+-- Keeps an item (`on`), or offers it again: the corners follow at once.
+-- False for no item (or no character yet).
+function A.Keep(itemID, on)
+	itemID = tonumber(itemID)
+	if not itemID then return false end
+	local k = keptOf(on and true or false)
+	if on then
+		if not k then return false end
+		k[itemID] = true
+	elseif k then
+		k[itemID] = nil
+		if next(k) == nil then
+			local c = ns.Char and ns.Char()
+			if type(c) == "table" then c.keep = nil end
+		end
+	end
+	if ns.Touch then ns.Touch() end
+	if ns.Items and ns.Items.AuctionOpen() then paintBagsSoon() end
+	return true
+end
 
 -- --------------------------------------------------------------- undercut
 
@@ -1273,20 +1552,6 @@ end
 
 -- --------------------------------------------------------------- the key
 
--- One item of the bags put in the game's sell window, as the key does with
--- the next thing to sell (the welcome's first opportunity: Welcome.lua).
--- Its price is written by the sell window's own hook; posting stays the
--- game's button. True when it went in.
-function A.PutToSell(itemID)
-	if not (itemID and ns.Items and ns.Items.AuctionOpen() and ns.WriteBoxes()) then return false end
-	local ah, Q = AuctionHouseFrame, ns.Queue
-	if not (Q and Q.FindInBags and type(ah.SetPostItem) == "function" and ItemLocation) then return false end
-	local slot = Q.FindInBags(itemID)
-	if not slot then return false end
-	A.lastSell = itemID
-	return pcall(ah.SetPostItem, ah, ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot)) and true or false
-end
-
 local function sellItem()
 	for _, f in ipairs(sellFrames()) do
 		local location = f:IsShown() and call(f, "GetItem")
@@ -1294,6 +1559,57 @@ local function sellItem()
 		if id then return id end
 	end
 	return nil
+end
+
+-- Why the game would not take an item of the bags in its sell window, in
+-- one plain line; nil when it would. The checks of the game's own
+-- SetPostItem (Blizzard_AuctionHouseFrame.lua): a sale of several still
+-- under way, an item whose data the client has not loaded yet, one the
+-- auction house does not take (C_AuctionHouse.IsSellItemValid, asked
+-- without the game's own error message).
+function A.SellRefusal(location, itemID)
+	local CA = C_AuctionHouse
+	if multisell() then
+		return T("Il gioco sta ancora mettendo in vendita gli altri: aspetta che finisca.", "The game is still posting the others: wait for it to finish.")
+	end
+	if not (type(CA) == "table" and location) then return nil end
+	local Status = Enum and Enum.ItemCommodityStatus
+	if type(CA.GetItemCommodityStatus) == "function" and type(Status) == "table" and Status.Unknown ~= nil then
+		local ok, status = pcall(CA.GetItemCommodityStatus, location)
+		if ok and status == Status.Unknown then
+			return string.format(T("Il gioco non ha ancora caricato «%s»: riprova tra un attimo.", "The game has not loaded “%s” yet: try again in a moment."), A.ItemName(itemID))
+		end
+	end
+	if type(CA.IsSellItemValid) == "function" then
+		local ok, valid = pcall(CA.IsSellItemValid, location, false)
+		if ok and valid == false then
+			return string.format(T("La casa d'aste non accetta «%s»: resta nelle borse.", "The auction house does not take “%s”: it stays in your bags."), A.ItemName(itemID))
+		end
+	end
+	return nil
+end
+
+-- One item of the bags put in the game's sell window, as the key does with
+-- the next thing to sell (the welcome's first opportunity: Welcome.lua).
+-- Its price is written by the sell window's own hook; posting stays the
+-- game's button. True when the sell window holds it; else false and why,
+-- said in one line (A.SellRefusal, or the window left empty).
+function A.PutToSell(itemID)
+	if not (itemID and ns.Items and ns.Items.AuctionOpen() and ns.WriteBoxes()) then return false end
+	local ah, Q = AuctionHouseFrame, ns.Queue
+	if not (Q and Q.FindInBags and type(ah.SetPostItem) == "function" and ItemLocation) then return false end
+	local slot = Q.FindInBags(itemID)
+	if not slot then return false end
+	A.lastSell = itemID
+	local location = ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot)
+	local why = A.SellRefusal(location, itemID)
+	if not why then
+		pcall(ah.SetPostItem, ah, location)
+		if sellItem() == itemID then return true end
+		why = string.format(T("Il gioco non ha messo «%s» nella finestra di vendita: mettilo tu, col clic destro nella borsa.", "The game did not put “%s” in the sell window: put it there yourself, with a right-click in your bags."), A.ItemName(itemID))
+	end
+	ns.Flash(why)
+	return false, why
 end
 
 -- Which side of the game's window shows: "sell" (a sell view), "auctions"
@@ -1320,6 +1636,36 @@ function A.Side()
 	return "buy"
 end
 
+-- Which of Auctionator's tabs shows over the game's window: "selling",
+-- "cancelling", "shopping", or nil (none of them, or no Auctionator).
+-- Auctionator names the frame of each tab (AuctionatorSellingFrame,
+-- AuctionatorCancellingFrame, AuctionatorShoppingFrame, in its tab list
+-- for this client); a release that names them otherwise reads as nil, and
+-- the key serves the game's window as before. Its tabs leave the game
+-- without a display mode, which A.Side reads as the buy side.
+local AUCTIONATOR_TABS = { { "selling", "AuctionatorSellingFrame" }, { "cancelling", "AuctionatorCancellingFrame" }, { "shopping", "AuctionatorShoppingFrame" } }
+function A.AuctionatorTab()
+	for _, t in ipairs(AUCTIONATOR_TABS) do
+		local f = _G[t[2]]
+		if type(f) == "table" and type(f.IsVisible) == "function" then
+			local ok, on = pcall(f.IsVisible, f)
+			if ok and on then return t[1] end
+		end
+	end
+	return nil
+end
+
+-- The item in Auctionator's sale box, when its Selling tab holds one of
+-- the bags (the same fields the guard reads beside it: Guard.lua).
+local function auctionatorSaleItem()
+	local tab = AuctionatorSellingFrame
+	local box = type(tab) == "table" and tab.SaleItemFrame
+	local info = type(box) == "table" and box.itemInfo
+	if type(info) ~= "table" then return nil end
+	if type(info.itemKey) == "table" and tonumber(info.itemKey.itemID) then return tonumber(info.itemKey.itemID) end
+	return type(info.itemLink) == "string" and tonumber(info.itemLink:match("item:(%d+)")) or nil
+end
+
 -- The key's buy step: with Auctionator, the whole list searched in its
 -- Shopping tab once a visit (then the key moves on); without, the next
 -- line of the strip searched in the game's window.
@@ -1344,7 +1690,8 @@ end
 
 -- The key's sell step: the posts as the green corners rank them (the most
 -- gold first, none a profession never read may need), the next one put in
--- the game's sell window.
+-- the game's sell window. One the game does not take is said, not
+-- counted ("said"): the next press goes on to the one after it.
 local function sellStep()
 	local ah, Q = AuctionHouseFrame, ns.Queue
 	local posts = A.Posts()
@@ -1354,21 +1701,57 @@ local function sellStep()
 	for i, e in ipairs(posts) do
 		if e.i == (now or A.lastSell) then pick = posts[i % #posts + 1] end
 	end
-	local slot = Q.FindInBags(pick.i)
-	if not slot then return nil end
-	A.lastSell = pick.i
-	pcall(ah.SetPostItem, ah, ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot))
-	return "sell"
+	if not Q.FindInBags(pick.i) then return nil end
+	local ok, why = A.PutToSell(pick.i)
+	if ok then return "sell" end
+	return why and "said" or nil
+end
+
+-- The key on Auctionator's Selling or Cancelling tab: it stays there and
+-- says the next item to sell (the corners' order, the one after what
+-- Auctionator's sale box holds, none posted this visit), how many and at
+-- what price, and how it goes in Auctionator's sale box: an Alt-click in
+-- the bags, its own shortcut (the Selling tab also takes a click in its
+-- bag list, or a drag). Auctionator's Post button posts. Always "said".
+local function auctionatorSellStep()
+	local posts = {}
+	for _, e in ipairs(A.Posts()) do
+		if not A.posted[e.i] then posts[#posts + 1] = e end
+	end
+	if #posts == 0 then
+		ns.Flash(T("Niente da vendere dalle borse oggi: in Auctionator scegli tu cosa mettere in vendita.", "Nothing to sell from your bags today: in Auctionator you pick what to post."))
+		return "said"
+	end
+	local held = auctionatorSaleItem()
+	local pick = posts[1]
+	for i, e in ipairs(posts) do
+		if e.i == (held or A.lastSaid) then pick = posts[i % #posts + 1] end
+	end
+	A.lastSaid = pick.i
+	local n = A.PlanQuantity(pick.i) or math.max(1, math.floor(tonumber(pick.need) or 1))
+	local G = ns.Guard
+	local s = G and G.SellPrice and G.SellPrice(pick.i, n)
+	local place = A.SellNow()[pick.i]
+	-- (The client's own name: the one the bags show.)
+	local name = (ns.Items and ns.Items.Name(pick.i, pick.name)) or ("#" .. tostring(pick.i))
+	local what = (s and s.price) and string.format(T("%d × %s a %s l'uno", "%d × %s at %s each"), n, ns.Plain(name), ns.Coins(s.price))
+		or string.format("%d × %s", n, ns.Plain(name))
+	local corner = place and string.format(T(" (angolo verde %d)", " (green corner %d)"), place) or ""
+	ns.Flash(string.format(T("Prossimo: %s. Alt+clic nella borsa%s e lo metti in vendita con Auctionator.", "Next: %s. Alt+click it in your bags%s and post it with Auctionator."), what, corner))
+	return "said"
 end
 
 -- The Next step key at the auction house, on the game's window: the buy
 -- page's quantity, then the side you are on first (the sell views: the
 -- next thing to sell put in the game's sell window; else the next line of
 -- the list searched, or with Auctionator today's list in its Shopping tab
--- once), then the other side, else the Auctions tab for undercuts. nil
--- away from the auction house.
+-- once), then the other side, else the Auctions tab for undercuts. On
+-- Auctionator's Selling or Cancelling tab it switches nothing: it says
+-- the next thing to sell. nil away from the auction house.
 function A.Next()
 	if not (ns.Items and ns.Items.AuctionOpen()) then return nil end
+	local tab = A.AuctionatorTab()
+	if tab == "selling" or tab == "cancelling" then return auctionatorSellStep() end
 	local side = A.Side()
 	-- Writing in the game's windows off: the step is said, not done.
 	if not ns.WriteBoxes() then
@@ -1419,9 +1802,10 @@ end
 -- ever block it, the writing in its windows turns itself off (ns.Blocked)
 -- and this step with it.
 
--- The items posted this visit (never put in again by this step), the
--- post the player just made, as the game's post functions were called,
--- and whether one of them was put in by the addon (`served`).
+-- The items posted this visit (never put in again by this step: all the
+-- sell list had of them is up), the post the player just made, as the
+-- game's post functions were called (the item, the units), and whether one
+-- of them was put in by the addon (`served`).
 A.posted = {}
 A.lastPost, A.served = nil, nil
 
@@ -1434,11 +1818,6 @@ function A.NextPost()
 		if not A.posted[e.i] and Q.FindInBags(e.i) then return e end
 	end
 	return nil
-end
-
-local function multisell()
-	local f = AuctionHouseMultisellProgressFrame
-	return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() and true or false
 end
 
 -- The step after a post. Returns "next" and the line put in, or nil and
@@ -1462,18 +1841,30 @@ function A.AfterPost()
 		end
 		return nil, "done"
 	end
-	A.PutToSell(e.i)
-	if sellItem() ~= e.i then return nil, "refused" end
+	if not A.PutToSell(e.i) then return nil, "refused" end
 	return "next", e
 end
 
 -- The game confirmed a post: the item is marked posted for this visit and
 -- the next one follows a moment later (the game empties its sell window
--- first).
+-- first). A post of fewer units than the sell list had of it when it went
+-- in the sell window (A.planned: one stack of a plan of 60 in three)
+-- leaves the rest to post: the next stack goes in, for what is left.
+-- Several auctions of one post (the game's multisell) count it once.
 function A.OnAuctionCreated()
 	local p = A.lastPost
 	if not (p and ns.Now() - p.at <= 30) then return end
-	A.posted[p.i] = true
+	if not p.counted then
+		p.counted = true
+		local planned, qty = A.planned[p.i], tonumber(p.qty)
+		local left = planned and qty and planned - qty
+		if left and left > 0 then
+			A.left[p.i] = left
+		else
+			A.posted[p.i] = true
+		end
+		A.planned[p.i] = nil
+	end
 	-- An item the addon put in the sell window (this step or the key).
 	if p.i == A.lastSell then A.served = true end
 	soon("afterpost", A.AfterPost, 0.3)
@@ -1483,13 +1874,13 @@ end
 -- after they run: hooksecurefunc taints nothing), whichever window called
 -- them.
 if hooksecurefunc and C_AuctionHouse then
-	local function posting(location)
+	local function posting(location, qty)
 		local id = location and C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
-		if id then A.lastPost = { i = id, at = ns.Now() } end
+		if id then A.lastPost = { i = id, at = ns.Now(), qty = tonumber(qty) } end
 	end
 	for _, name in ipairs({ "PostCommodity", "PostItem" }) do
 		if type(C_AuctionHouse[name]) == "function" then
-			hooksecurefunc(C_AuctionHouse, name, function(location) ns.Safe(posting, location) end)
+			hooksecurefunc(C_AuctionHouse, name, function(location, _, qty) ns.Safe(posting, location, qty) end)
 		end
 	end
 end
@@ -1588,6 +1979,7 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	-- Shopping tab still to do; nothing posted yet.
 	A.recipe, A.shopped = nil, nil
 	A.posted, A.lastPost, A.served = {}, nil, nil
+	A.planned, A.left, A.lastSaid = {}, {}, nil
 	-- The path's next step joins the buy list (Leveling.lua), so the strip
 	-- has its shopping too.
 	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end

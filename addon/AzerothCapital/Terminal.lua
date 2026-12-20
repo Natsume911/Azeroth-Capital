@@ -629,12 +629,16 @@ end
 -- against a merchant's), so this list and the tooltip never send an item
 -- two ways. The most valuable first. Only items with a price here; never
 -- what your professions still need (a material of the path to 300, the
--- recipe it learns, a recipe of yours not known yet: Native.lua).
+-- recipe it learns, a recipe of yours not known yet: Native.lua), nor what
+-- you keep (/ac keep: NativeAuction.lua A.Kept).
 function T.LocalStock(limit)
 	local G = ns.Guard
 	if not (C_Container and G) then return {} end
 	local N = ns.Native
 	local needed = N and N.Needed and N.Needed() or {}
+	local A = ns.NativeAuction
+	local kept = {}
+	for _, id in ipairs(A and A.KeptItems and A.KeptItems() or {}) do kept[id] = true end
 	local count, order = {}, {}
 	for bag = 0, 5 do
 		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
@@ -649,7 +653,7 @@ function T.LocalStock(limit)
 	local held = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
 	local out = {}
 	for _, id in ipairs(order) do
-		local v = not held[id] and not (N and N.Needs and N.Needs(id, needed)) and G.Outlet and G.Outlet(id)
+		local v = not held[id] and not kept[id] and not (N and N.Needs and N.Needs(id, needed)) and G.Outlet and G.Outlet(id)
 		-- What the house sells and has a price for here, or what a merchant
 		-- pays more for; nothing on a guess ("unknown") or where nothing pays.
 		local toVendor = v and v.outlet == "merchant" and tonumber(v.merchant)
@@ -2502,9 +2506,11 @@ end
 
 local function fillSell(p)
 	local posts = {}
+	local A = ns.NativeAuction
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(l.i, false)) or 0
-		if n > 0 then
+		-- (Never what you keep: /ac keep.)
+		if n > 0 and not (A and A.Kept and A.Kept(l.i)) then
 			posts[#posts + 1] = { string.format("%d× %s", math.min(n, l.n or n), ns.Plain(l.name or "")), money(l.normal) .. TX.muted .. " min " .. money(l.min) .. "|r", l.i }
 		end
 	end
