@@ -319,7 +319,14 @@ ns.Money = money
 -- line: «Dati: la tua scansione di 6 h fa», «Dati: Auctionator, oggi»,
 -- or the app's source as it asks to be credited and when the app sent
 -- the figures («Data by Umbral Market · dall'app, 6 h fa»).
-local function sourceLine(itemID, source, d)
+local function sourceLine(itemID, source, d, variant)
+	-- A variant's own price: its scan's, or a search of it.
+	if variant then
+		if variant.from == "search" then return ns.T("Dati: ", "Data: ") .. ns.Scan.SeenText(variant.at) end
+		local s = ns.Scan.Current() or ns.Scan.ForHouse(ns.Scan.Market())
+		local age = s and ns.Scan.AgeText(s)
+		return age and string.format(ns.T("Dati: la tua %s", "Data: your %s"), age) or ns.T("Dati: la tua scansione in gioco", "Data: your in-game scan")
+	end
 	-- The lowest price from a search newer than the scan.
 	local seen = source == "scan" and ns.Scan.SeenAt and ns.Scan.SeenAt(itemID)
 	if seen then return ns.T("Dati: ", "Data: ") .. ns.Scan.SeenText(seen) end
@@ -342,7 +349,8 @@ end
 -- fresh). Past STALE the tooltip says where they come from without Shift,
 -- in amber: an old price is worth a look before acting on it.
 local STALE = 2 * 3600
-local function priceAge(itemID, source, d)
+local function priceAge(itemID, source, d, variant)
+	if variant then return variant.at and math.max(0, ns.Now() - variant.at) or nil end
 	local seen = source == "scan" and ns.Scan.SeenAt and ns.Scan.SeenAt(itemID)
 	if seen then return math.max(0, ns.Now() - seen) end
 	if source == "scan" then
@@ -480,6 +488,19 @@ end
 
 local function build(tooltip, itemID, link, data, state, shift, where)
 	local min, market, sold = ns.GetPrice(itemID)
+	-- A piece of gear with a random suffix: its own variant's price (the
+	-- scan's or a search's); the item's, every variant's, only when the
+	-- variant has none, and the Shift details say so.
+	local variantKey = link and ns.VariantFromLink(link) or ""
+	local variant, anyVariant
+	if variantKey ~= "" and ns.Scan and ns.Scan.VariantPrice then
+		local vmin, vmv, _, _, from, at = ns.Scan.VariantPrice(itemID, variantKey)
+		if vmin then
+			min, market, variant = vmin, vmv, { from = from, at = at }
+		elseif min then
+			anyVariant = true
+		end
+	end
 	if link and ns.LearnStats then ns.LearnStats(link) end
 	local gain, changes, role, effects
 	if link and ns.Fit then gain, changes, role, effects = ns.Fit(link) end
@@ -526,7 +547,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	-- bait (Guard.lua G.Ask), the price it reads past it, so that «Prezzo
 	-- 6s» never stands alone beside a verdict that counted 80s.
 	local value = market
-	if min and source == "scan" and ns.Guard and ns.Guard.Ask then
+	if min and source == "scan" and not variant and not anyVariant and ns.Guard and ns.Guard.Ask then
 		local ask = ns.Guard.Ask(itemID)
 		if ask and ask > min and ask > (market or 0) then value = ask end
 	end
@@ -620,7 +641,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	end
 
 	-- How old the prices are: under Shift, or in amber once they are old.
-	local age = min and priceAge(itemID, source, d) or nil
+	local age = min and priceAge(itemID, source, d, variant) or nil
 	local stale = age ~= nil and age > STALE
 
 	if not shift then
@@ -668,6 +689,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	end
 	if essence and from ~= "essence" then tooltip:AddLine(De.EssenceLine(itemID), 0.85, 0.72, 0.4, true) end
 	if min and from ~= "price" then tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), priceRight(), 1, 1, 1, 1, 1, 1) end
+	if anyVariant then tooltip:AddLine(ns.T("Nessun prezzo per questa variante: è il prezzo dell'oggetto, di ogni variante.", "No price for this variant: this is the item's price, any variant."), 1, 0.76, 0.3, true) end
 	if sales and from ~= "price" then tooltip:AddLine(sales, INFO[1], INFO[2], INFO[3]) end
 	-- Who sells it, from the scan of this house: how many, and the one
 	-- holding at least half the units (the scan is part of the stamp, so a
@@ -702,7 +724,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	end
 	-- Where the prices come from and how old they are, last (in amber once
 	-- they are old).
-	if min then tooltip:AddLine((stale and "|cffffc24d" or "|cff666666") .. sourceLine(itemID, source, d) .. "|r") end
+	if min then tooltip:AddLine((stale and "|cffffc24d" or "|cff666666") .. sourceLine(itemID, source, d, variant) .. "|r") end
 	tooltip:Show()
 end
 

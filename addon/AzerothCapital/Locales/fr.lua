@@ -876,6 +876,7 @@ ns.AddCatalogue("fr", {
 	["No path to craft: it rises as you gather. Today, Farm: where to farm at your level."] = "Pas de parcours de fabrication : il monte en récoltant. Aujourd'hui, Farm : où farmer à ton niveau.",
 	["No path yet: open the profession once, the addon works it out from its recipes."] = "Pas encore de parcours : ouvre le métier une fois, l'addon le calcule à partir de ses recettes.",
 	["No place for “%s”. Try a name, a zone or: bank, mail, auction, merchant, trainer. Places are noted by themselves when you open their window."] = "Aucun lieu pour « %s ». Essaie un nom, une zone ou : banque, courrier, hv, marchand, maître. Les lieux se notent tout seuls quand tu ouvres leur fenêtre.",
+	["No price for this variant: this is the item's price, any variant."] = "Aucun prix pour cette variante : c'est le prix de l'objet, toutes variantes confondues.",
 	["No price for: %s"] = "Pas de prix pour : %s",
 	["No prices of this auction house: only coins and merchants count. Open the auction house to scan it."] = "Pas de prix de cet hôtel des ventes : seuls les pièces et les marchands comptent. Ouvre l'hôtel des ventes pour le scanner.",
 	["No profession read: they are read at login. Just learned one? Open its window once."] = "Aucun métier lu : ils sont lus à la connexion. Tu viens d'en apprendre un ? Ouvre sa fenêtre une fois.",

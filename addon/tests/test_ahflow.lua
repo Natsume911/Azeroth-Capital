@@ -421,6 +421,109 @@ do
 	ns.Touch()
 end
 
+-- --------------------------------------------------------- prices per variant
+-- "of the Monkey" and "of the Eagle" share an item and little else: the
+-- scan and the record keep each variant's own price, and the tooltip, the
+-- price written and the guard use the variant's; the item's (every
+-- variant's) only in the tooltip, said under Shift, when the variant has
+-- none.
+do
+	local H = ns.History
+	-- The scan's reading of a link: the same variant as ns.VariantFromLink.
+	local links = {
+		mock.link(15210), mock.link(15210, { 1019 }), mock.link(15210, { 30, 10 }), mock.link(15210, { 300, 20, 1 }),
+		"|Hitem:15210::::::1019::38::::::|h", "|Hitem:15210::::::-50::38::::::|h", "|Hitem:15210::::::::38:::2:7:|h",
+		"|Hitem:15210::::::::38:::3:5::9:|h", "garbage", "|Hitem:15210|h", "|Hitem:15210::::::12:::::::1:44:2:5:6|h",
+	}
+	local same = 0
+	for _, l in ipairs(links) do if S.VariantOf(l) == ns.VariantFromLink(l) then same = same + 1 end end
+	check(same == #links, "the scan reads a link's variant as the rest of the addon: " .. same .. " of " .. #links)
+
+	AzerothCapitalAppData = nil
+	AzerothCapitalDB.seen, AzerothCapitalDB.scan, AzerothCapitalDB.scans, AzerothCapitalDB.history = nil, nil, nil, nil
+	G.live, G.liveVariants = {}, {}
+	S.requested, S.running, S.job, S.acc = nil, false, nil, nil
+	local market = S.Market()
+	local MONKEY, EAGLE, BEAR = { 1019 }, { 1020 }, { 1021 }
+	mock.replicate = {
+		{ itemID = 15210, count = 1, buyout = 9000, bonus = MONKEY, suffix = "of the Monkey" },
+		{ itemID = 15210, count = 1, buyout = 9500, bonus = MONKEY, suffix = "of the Monkey" },
+		{ itemID = 15210, count = 1, buyout = 3000, bonus = EAGLE, suffix = "of the Eagle" },
+		{ itemID = 15210, count = 1, buyout = 5000 },
+		{ itemID = 929, count = 5, buyout = 15000 },
+	}
+	check(S.Start(), "a scan starts")
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	local scan = AzerothCapitalDB.scan
+	check(scan and not S.running and S.vacc == nil, "the scan ends, its working tables gone")
+	local item = scan.items[15210]
+	check(item and item[1] == 3000 and item[2] == 4, "the item's row stays every copy's: " .. tostring(item and item[1]))
+	local v = scan.variants and scan.variants[15210]
+	check(v and v["b:1019"] == "9000 2 2 9000 9000 1 9500 1" and v["b:1020"] == "3000 1 1 3000 3000 1", "each variant summed up apart: " .. tostring(v and v["b:1019"]))
+	check(scan.variants[929] == nil, "a potion has no variants")
+	local min, mv, qty, flat, from = S.VariantPrice(15210, "b:1019")
+	check(min == 9000 and mv == 9000 and qty == 2 and flat and flat[3] == 9500 and from == "scan", "the Monkey's own price: 90s, not the Eagle's 30s")
+	check(S.VariantPrice(15210, "b:1021") == nil, "a variant nobody sells: no price, never another's")
+	-- The record keeps each variant's days.
+	local hv = AzerothCapitalDB.history[market].variants
+	local day = math.floor(mock.now / 86400)
+	check(hv and hv[15210] and hv[15210]["b:1019"] == string.format("%d:9000:9000:2:0", day), "the record: the Monkey's day: " .. tostring(hv and hv[15210] and hv[15210]["b:1019"]))
+	check(H.VariantUsual(15210, "b:1019") == nil, "one day: no usual price yet")
+	hv[15210]["b:1019"] = string.format("%d:5000:5000:2:0;%d:5200:5100:2:0;%d:9000:9000:2:0", day - 2, day - 1, day)
+	check(H.VariantUsual(15210, "b:1019") == 5200, "three days: the Monkey's usual price, its own median")
+	-- The price written for the Monkey: under its own first price, held to
+	-- its usual price; for a Bear, none.
+	local monkey = mock.link(15210, MONKEY, "of the Monkey")
+	local s = G.SellPrice(15210, 1, monkey)
+	check(s and s.price == math.floor(5200 * 1.5 + 0.5) - 1 and s.variant == "b:1019", "the Monkey's price: its book's 90s held to 1.5 times its usual 52s, a copper under: " .. tostring(s and s.price))
+	hv[15210]["b:1019"] = string.format("%d:9000:9000:2:0", day)
+	s = G.SellPrice(15210, 1, monkey)
+	check(s and s.price == 8999, "no usual price: one copper under its first price: " .. tostring(s and s.price))
+	check(G.SellPrice(15210, 1, mock.link(15210, BEAR, "of the Bear")) == nil, "a Bear: nothing written (never another variant's price)")
+	check(G.SellPrice(15210, 1, mock.link(15210)) ~= nil, "a plain copy: the item's price as before")
+	-- The guard compares a variant with its own book.
+	local a = G.Evaluate(15210, 8999, 1, { link = monkey, commodity = false })
+	check(a and a.source == "scan", "the guard: the Monkey against its own levels in the scan: " .. tostring(a and a.source))
+	a = G.Evaluate(15210, 8999, 1, { link = mock.link(15210, BEAR, "of the Bear"), commodity = false })
+	check(a and a.source == "variant", "a Bear: no reference, said so: " .. tostring(a and a.source))
+	-- The search the sell window makes, a moment after the scan: the
+	-- variant's own listings, the player's own left out.
+	mock.now = mock.now + 30
+	mock.itemResults[15210] = {
+		{ auctionID = 31, buyoutAmount = 8000, quantity = 1, itemLink = monkey },
+		{ auctionID = 32, buyoutAmount = 8200, quantity = 1, itemLink = monkey },
+		{ auctionID = 33, buyoutAmount = 2500, quantity = 1, itemLink = mock.link(15210, EAGLE, "of the Eagle") },
+		{ auctionID = 34, buyoutAmount = 7000, quantity = 1, itemLink = monkey, containsOwnerItem = true },
+	}
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 15210 })
+	s = G.SellPrice(15210, 1, monkey)
+	check(s and s.price == 7999, "the search just made: under the Monkeys others sell, not the Eagle, not your own: " .. tostring(s and s.price))
+	a = G.Evaluate(15210, 7999, 1, { link = monkey, commodity = false })
+	check(a and a.source == "live", "the guard: the search right now")
+	local smin, _, sq, _, sfrom = S.VariantPrice(15210, "b:1019")
+	check(smin == 7000 and sq == 3 and sfrom == "search", "the search's lowest of the Monkey kept too (every copy on sale): " .. tostring(smin))
+	-- In the sell window: the Monkey goes in, its price is written.
+	ah.displayMode = "ItemSell"
+	ah:SetPostItem({ bag = 1, slot = 1 })
+	local f = ah.ItemSellFrame
+	check(f.location and f.PriceInput.amount == 7999, "the sell window: the Monkey's own price written: " .. tostring(f.PriceInput.amount))
+	f.location = nil
+	-- The tooltip: the variant's price; the item's only when the variant
+	-- has none, said under Shift.
+	G.live, G.liveVariants, AzerothCapitalDB.seen = {}, {}, nil
+	ns.Touch()
+	local t = tooltip(15210, true, monkey)
+	check(lineWith(t, "Price | 9000c") and not lineWith(t, "No price for this variant"), "the Monkey's tooltip: its own 90s: " .. joined(t.lines))
+	check(not lineWith(t, "3000c"), "not the Eagle's 30s")
+	check(has(t.lines[1], "Sell it at auction"), "its disenchant line weighs the Monkey's own price at auction: " .. tostring(t.lines[1]))
+	t = tooltip(15210, true, mock.link(15210, BEAR, "of the Bear"))
+	check(lineWith(t, "No price for this variant") and lineWith(t, "Price | 3000c"), "a Bear: the item's price, said under Shift: " .. joined(t.lines))
+	check(has(t.lines[1], "Auction price unknown"), "and its disenchant line knows no price at auction for it: " .. tostring(t.lines[1]))
+	t = tooltip(15210, false, mock.link(15210, BEAR, "of the Bear"))
+	check(not lineWith(t, "No price for this variant"), "not without Shift")
+	mock.replicate = {}
+end
+
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))
 
 io.write(string.format("auction flow tests: %d passed, %d failed\n", passed, failures))

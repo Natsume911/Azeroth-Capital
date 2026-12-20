@@ -8,6 +8,11 @@
 -- app's data; the app imports it at the next save as a price source of its
 -- own (it reads the prices, not the names).
 --
+-- Gear with a random suffix ("of the Bear", "of the Eagle") is one item
+-- for the game and as many prices as suffixes: each variant (its link's,
+-- ns.VariantFromLink) is summed up apart too, so it has a price of its
+-- own (S.VariantPrice); the item's row stays every copy's.
+--
 -- Reading 80 000 listings at once would freeze the game for a moment, and
 -- so would summing them up and adding them to the record of the house:
 -- the whole scan is a job done a few milliseconds a frame, and what it
@@ -77,7 +82,7 @@ end
 -- Checked every minute while a scan runs, and again before any new one.
 function S.Watchdog()
 	if S.running and now() - (S.progressAt or 0) > STALL then
-		S.running, S.acc, S.job, S.who = false, nil, nil, nil
+		S.running, S.acc, S.job, S.who, S.vacc, S.gear = false, nil, nil, nil, nil, nil
 		say(ns.T("La scansione si è fermata: il server non ha risposto. Riprova tra qualche minuto.", "The scan stalled: the server did not answer. Try again in a few minutes."))
 		return true
 	end
@@ -274,6 +279,46 @@ local function summarise(acc)
 	return items, count, #names > 0 and names or nil
 end
 
+-- Each variant summed up as one short string, "min qty auctions mv p1 q1
+-- … p5 q5" (S.ParseVariant): { [itemID] = { [variant] = text } }, nil when
+-- the scan saw none. A string, not two tables, for each of thousands.
+local function summariseVariants(vacc)
+	local out, n = nil, 0
+	local prices, size, parts = {}, 0, {}
+	for id, byVariant in pairs(vacc) do
+		local row = {}
+		for variant, byPrice in pairs(byVariant) do
+			local k, total = 0, 0
+			for key, units in pairs(byPrice) do
+				if type(key) == "number" then
+					k = k + 1
+					prices[k] = key
+					total = total + units
+				end
+			end
+			for j = k + 1, size do prices[j] = nil end
+			size = k
+			if k > 0 then
+				table.sort(prices)
+				parts[1], parts[2], parts[3], parts[4] = prices[1], total, byPrice.auctions, S.MarketValue(prices, byPrice, total) or prices[1]
+				local m = 4
+				for j = 1, math.min(LEVELS, k) do
+					parts[m + 1], parts[m + 2] = prices[j], byPrice[prices[j]]
+					m = m + 2
+				end
+				row[variant] = table.concat(parts, " ", 1, m)
+			end
+			n = n + 1
+			if n % 16 == 0 then pause() end
+		end
+		if next(row) then
+			out = out or {}
+			out[id] = row
+		end
+	end
+	return out
+end
+
 -- Runs f(...) as a part of the job: an error in it is recorded and ends
 -- only that part, as ns.Safe does for a call made in one go, and it may
 -- still wait for the next frame. Its time, frame by frame, counts under
@@ -327,11 +372,75 @@ local function keepCheap(byPrice, unit, seller)
 	end
 end
 
+-- The variant of a listing's link as ns.VariantFromLink gives it ("" for
+-- a plain copy, "s:<suffix>", "b:<sorted bonus ids>"), read without a
+-- table a link: the scan reads thousands. The suffix is the 7th field of
+-- the item string, the count of bonus ids the 13th, the ids after it.
+local bonus = {}
+local function variantOf(link)
+	if type(link) ~= "string" then return "" end
+	local data = link:match("item:([%-%d:]+)")
+	if not data then return "" end
+	local len, pos, field = #data, 1, 1
+	local suffix, count, n = 0, 0, 0
+	while pos <= len + 1 do
+		local stop = data:find(":", pos, true) or (len + 1)
+		if field == 7 then
+			suffix = tonumber(data:sub(pos, stop - 1)) or 0
+		elseif field == 13 then
+			count = tonumber(data:sub(pos, stop - 1)) or 0
+			if count <= 0 then break end
+		elseif field > 13 then
+			local b = tonumber(data:sub(pos, stop - 1))
+			if b then
+				n = n + 1
+				bonus[n] = b
+			end
+			if field - 13 >= count then break end
+		end
+		if stop > len then break end
+		field, pos = field + 1, stop + 1
+	end
+	if count <= 0 then return suffix ~= 0 and ("s:" .. suffix) or "" end
+	if n == 0 then return "" end
+	if n == 1 then return "b:" .. bonus[1] end
+	for k = #bonus, n + 1, -1 do bonus[k] = nil end
+	table.sort(bonus)
+	return "b:" .. table.concat(bonus, ",", 1, n)
+end
+S.VariantOf = variantOf
+
+-- Whether an item is gear (a weapon or armour), whose copies may be
+-- variants: asked once an item a scan.
+local function gearOf(itemID)
+	local info = C_Item and C_Item.GetItemInfoInstant
+	if not info then return false end
+	local ok, _, _, _, _, _, class = pcall(info, itemID)
+	return ok and (class == 2 or class == 4) or false
+end
+
+-- A listing of a variant: its units by price and its auctions, apart.
+local function keepVariant(vacc, itemID, variant, unit, count)
+	local byVariant = vacc[itemID]
+	if not byVariant then
+		byVariant = {}
+		vacc[itemID] = byVariant
+	end
+	local v = byVariant[variant]
+	if not v then
+		v = { auctions = 0 }
+		byVariant[variant] = v
+	end
+	v[unit] = (v[unit] or 0) + count
+	v.auctions = v.auctions + 1
+end
+
 -- The listings, read until the frame's share of work is used (the
 -- clock is looked at every 32 listings). The auctions of an item are
 -- counted in its own table: a second table as large as the house grew
 -- (and was rebuilt) in the same frames. So are its sellers' units, under
--- their names, and its cheapest listings of other players (keepCheap).
+-- their names, and its cheapest listings of other players (keepCheap);
+-- a piece of gear's variant, from its link, apart too (keepVariant).
 local function read()
 	local V = ns.Vendor
 	local acc, total, who = S.acc, S.total, S.who
@@ -339,6 +448,12 @@ local function read()
 		who = {}
 		S.who = who
 	end
+	local vacc, gear = S.vacc, S.gear
+	if not vacc then
+		vacc, gear = {}, {}
+		S.vacc, S.gear = vacc, gear
+	end
+	local linkOf = C_AuctionHouse.GetReplicateItemLink
 	local secret = issecretvalue
 	while S.index < total do
 		local first = S.index
@@ -361,6 +476,17 @@ local function read()
 					if kind ~= MINE then keepCheap(byPrice, unit, kind == OTHER and owner or "") end
 				else
 					keepCheap(byPrice, unit, "")
+				end
+				-- Gear: its variant, from its link (none once the window
+				-- closed: the item's row only).
+				local g = gear[itemID]
+				if g == nil then
+					g = gearOf(itemID)
+					gear[itemID] = g
+				end
+				if g and linkOf then
+					local v = variantOf(linkOf(i))
+					if v ~= "" then keepVariant(vacc, itemID, v, unit, count) end
 				end
 				S.read = S.read + 1
 				-- The same listing, for the merchant's price (Vendor.lua).
@@ -389,7 +515,9 @@ local function work()
 	say(ns.T("Scansione: preparo i prezzi…", "Scan: working out the prices…"))
 	local items, count, names = summarise(S.acc)
 	S.who = nil
-	local scan = { at = at, market = market, listings = S.read, items = items, names = names }
+	local variants = S.vacc and next(S.vacc) and summariseVariants(S.vacc) or nil
+	S.vacc, S.gear = nil, nil
+	local scan = { at = at, market = market, listings = S.read, items = items, names = names, variants = variants }
 	-- The record of the house, worked out without being written yet.
 	local H, change = ns.History, nil
 	if H then
@@ -489,11 +617,11 @@ function S.OnReplicate()
 		firstStart()
 	end
 	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
-	S.index, S.read, S.acc, S.who = 0, 0, {}, {}
+	S.index, S.read, S.acc, S.who, S.vacc, S.gear = 0, 0, {}, {}, {}, {}
 	if ns.Vendor then ns.Vendor.BeginScan(S.market) end
 	watch()
 	if S.total == 0 then
-		S.running, S.acc = false, nil
+		S.running, S.acc, S.vacc, S.gear = false, nil, nil, nil
 		say(ns.T("La casa d'aste non ha risposto: riprova tra qualche minuto.", "The auction house did not answer: try again in a few minutes."))
 		return
 	end
@@ -734,6 +862,40 @@ function S.Price(itemID)
 	return p[1], p[4] or p[1], p[2]
 end
 
+-- A variant's string of a scan (summariseVariants) read: min, qty,
+-- auctions, market value and its cheapest levels { p1, q1, … }. nil for
+-- anything else.
+function S.ParseVariant(text)
+	if type(text) ~= "string" then return nil end
+	local min, qty, auctions, mv, rest = text:match("^(%d+) (%d+) (%d+) (%d+)(.*)$")
+	if not min then return nil end
+	local flat = {}
+	for v in rest:gmatch("%d+") do flat[#flat + 1] = tonumber(v) end
+	return tonumber(min), tonumber(qty), tonumber(auctions), tonumber(mv), flat
+end
+
+-- The scan a variant's price comes from: the one the item's prices come
+-- from, else this house's last (the app's data knows no variants).
+local function variantScan()
+	return S.Current() or S.ForHouse(S.Market())
+end
+
+-- A variant's own prices (`variant`: ns.VariantFromLink's): lowest,
+-- market value, units on sale, its cheapest levels ({ p1, q1, … }, nil
+-- from a search), where they come from ("scan" or "search": a search of
+-- the variant newer than the scan) and when. nil when neither saw it:
+-- other variants are no reference.
+function S.VariantPrice(itemID, variant)
+	if not (itemID and type(variant) == "string" and variant ~= "") then return nil end
+	local s = variantScan()
+	local row = s and type(s.variants) == "table" and type(s.variants[itemID]) == "table" and s.variants[itemID][variant]
+	local min, qty, _, mv, flat = S.ParseVariant(row)
+	local smin, sqty, sat = S.Seen(S.VariantKey(itemID, variant), s and s.market or S.Market(), s and s.at or 0)
+	if smin then return smin, mv or smin, sqty, nil, "search", sat end
+	if not min then return nil end
+	return min, mv or min, qty, flat, "scan", tonumber(s.at)
+end
+
 -- When the lowest price of an item was seen in a search, if that is where
 -- it comes from (S.Price's fourth value): the time.
 function S.SeenAt(itemID)
@@ -840,9 +1002,10 @@ function S.MarketText(market)
 end
 
 -- "scan 5 min ago" / "scansione di 5 min fa" (nil without a scan); the
--- house is named when it is not the one the player is at.
-function S.AgeText()
-	local s = S.Current()
+-- house is named when it is not the one the player is at. `s`: a scan
+-- (the one prices come from by default).
+function S.AgeText(s)
+	s = s or S.Current()
 	if not s then return nil end
 	local minutes = math.floor((now() - (tonumber(s.at) or now())) / 60)
 	local text = (minutes < 1 and ns.T("scansione di adesso", "scan just now"))

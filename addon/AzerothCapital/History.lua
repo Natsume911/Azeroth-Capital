@@ -48,8 +48,12 @@ local function today(at) return math.floor((at or now()) / DAY) end
 --     (H.RhythmHours: 24 for a whole day); a day without it counts its
 --     hours },
 --   items = { [itemID] = "day:mv:min:qty:gone;day:mv:min:qty:gone;…" },
+--   variants = { [itemID] = { [variant] = "day:mv:min:qty:0;…" } },
 -- }
 -- One string per item keeps the saved file small; it is read on demand.
+-- A piece of gear with a random suffix also has each variant's days (the
+-- scan's `variants`), so it has a usual price of its own; what went
+-- between two scans is the item's only (0 for a variant).
 
 local function house(market, create)
 	local db = ns.db
@@ -274,8 +278,41 @@ function H.Prepare(scan, previous, pause)
 			if pause and n % 32 == 0 then pause() end
 		end
 	end
+	-- Each variant of gear the scan saw: today's figures; the others, once
+	-- a day, without the days older than a week.
+	-- { [itemID] = { [variant] = its new string, or false when it goes } }.
+	local vout = {}
+	local had = h and type(h.variants) == "table" and h.variants or {}
+	local parseVariant = ns.Scan and ns.Scan.ParseVariant
+	for id, row in pairs(parseVariant and type(scan.variants) == "table" and scan.variants or {}) do
+		local before = type(had[id]) == "table" and had[id] or nil
+		for variant, text in pairs(type(row) == "table" and row or {}) do
+			local min, qty, _, mv = parseVariant(text)
+			if min then
+				vout[id] = vout[id] or {}
+				vout[id][variant] = withDay(before and before[variant], day, oldest, math.floor(mv or min), math.floor(min), math.floor(qty or 0), 0)
+			end
+			n = n + 1
+			if pause and n % 16 == 0 then pause() end
+		end
+	end
+	if h and h.day ~= day then
+		for id, row in pairs(had) do
+			for variant, s in pairs(type(row) == "table" and row or {}) do
+				if not (vout[id] and vout[id][variant] ~= nil) then
+					local kept = pruned(s, oldest)
+					if kept ~= s then
+						vout[id] = vout[id] or {}
+						vout[id][variant] = kept
+					end
+				end
+				n = n + 1
+				if pause and n % 32 == 0 then pause() end
+			end
+		end
+	end
 	return {
-		scan = scan, previous = previous, market = market, today = day, oldest = oldest, pair = pair, gap = gap, weight = weight, out = out,
+		scan = scan, previous = previous, market = market, today = day, oldest = oldest, pair = pair, gap = gap, weight = weight, out = out, vout = vout,
 		-- The record as it was read, to tell whether it changed since.
 		h = h, items = h and h.items, day = h and h.day, stamp = h and stamps[h],
 	}
@@ -299,6 +336,14 @@ function H.Commit(c)
 	end
 	local items = h.items
 	for id, s in pairs(c.out) do items[id] = s or nil end
+	if next(c.vout or {}) then
+		if type(h.variants) ~= "table" then h.variants = {} end
+		for id, row in pairs(c.vout) do
+			local t = type(h.variants[id]) == "table" and h.variants[id] or {}
+			for variant, s in pairs(row) do t[variant] = s or nil end
+			h.variants[id] = next(t) and t or nil
+		end
+	end
 	if h.day ~= day then
 		h.day = day
 		for d in pairs(h.hours) do
@@ -498,6 +543,23 @@ function H.Usual(itemID, market)
 	local from = H.LevelFrom(itemID, market)
 	local values = {}
 	for _, e in ipairs(H.Days(itemID, market)) do
+		if e[2] > 0 and (not from or e[1] >= from) then values[#values + 1] = e[2] end
+	end
+	if #values < H.MIN_DAYS then return nil end
+	return median(values)
+end
+
+-- What a variant of a piece of gear (ns.VariantFromLink's) usually sold
+-- for at the house over the past week: the median of its own daily
+-- market values, once there are three days of them. Other variants are
+-- no reference.
+function H.VariantUsual(itemID, variant, market)
+	local h = house(marketOf(market))
+	local row = h and type(h.variants) == "table" and h.variants[itemID]
+	local days = parse(type(row) == "table" and row[variant] or nil)
+	local from = H.LevelFrom(itemID, market)
+	local values = {}
+	for _, e in ipairs(days) do
 		if e[2] > 0 and (not from or e[1] >= from) then values[#values + 1] = e[2] end
 	end
 	if #values < H.MIN_DAYS then return nil end

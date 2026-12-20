@@ -32,6 +32,9 @@ local THIN = 20               -- fewer units than this on sale: a thin market
 local RANK = { none = 0, ok = 1, warn = 2, bad = 3 }
 
 G.live = {} -- [itemID] = { at, levels, total, commodity }
+-- A piece of gear's variants in the same searches, each its own book:
+-- [itemID] = { [variant] = { at, levels, total } }.
+G.liveVariants = {}
 
 local function T(it, en) return ns.T(it, en) end
 local function money(c) return ns.Money(c) end
@@ -243,6 +246,27 @@ function G.Assess(a)
 end
 
 -- ------------------------------------------------------------------ data
+
+-- The book of a variant of a piece of gear (ns.VariantFromLink's): the
+-- search the client just received, its listings of that variant, else
+-- the variant's levels in the last scan of this house. Other variants are
+-- no reference: nil when neither saw it.
+function G.VariantBook(itemID, variant, sold)
+	local live = G.liveVariants[itemID] and G.liveVariants[itemID][variant]
+	if live and ns.Now() - live.at <= LIVE then
+		return G.Book(live.levels, live.total, { commodity = false, sold = sold }), "live"
+	end
+	local S = ns.Scan
+	if not (S and S.VariantPrice) then return nil, nil end
+	local min, mv, qty, flat, from, at = S.VariantPrice(itemID, variant)
+	if not (min and from == "scan" and ns.Now() - (tonumber(at) or 0) <= SCAN_MAX_AGE) then return nil, nil end
+	local s = S.Current() or S.ForHouse(S.Market())
+	if not (s and s.market == S.Market()) then return nil, nil end
+	local levels = {}
+	for i = 1, #(flat or {}) - 1, 2 do levels[#levels + 1] = { flat[i], flat[i + 1] } end
+	if #levels == 0 then levels[1] = { min, 1 } end
+	return G.Book(levels, qty, { commodity = false, sold = sold, mv = mv }), "scan"
+end
 
 -- The book of an item: the search the client just received, else the last
 -- scan of this house. Second value: where it comes from.
@@ -671,16 +695,63 @@ function G.Outlet(itemID, o)
 	return { ask = ask, sold = sold, auction = w.auction, merchant = w.merchant, outlet = outlet or "none", revenue = w.revenue, sells = sells }
 end
 
+-- A price as the client takes it: whole silver where it takes no copper.
+local function asClientTakes(price, least)
+	if C_AuctionHouse and type(C_AuctionHouse.SupportsCopperValues) == "function" then
+		local ok, copper = pcall(C_AuctionHouse.SupportsCopperValues)
+		if ok and copper == false then
+			price = math.max(100, math.floor(price / 100) * 100)
+			if least and price < least then price = math.ceil(least / 100) * 100 end
+		end
+	end
+	return price
+end
+
+-- What a new post of one variant of a piece of gear can ask at this house:
+-- the first real price of that variant on sale (bait skipped; with too
+-- few copies to tell bait, the cheapest), held to what that variant
+-- usually sells for here. Second value: where the book comes from. nil
+-- when nothing of that variant is known: other variants are no reference.
+function G.VariantAsk(itemID, variant)
+	if not (itemID and type(variant) == "string" and variant ~= "") then return nil end
+	local book, source = G.VariantBook(itemID, variant)
+	local ask = book and (book.first or book.lowest)
+	if not ask then return nil end
+	local usual = ns.History and ns.History.VariantUsual and ns.History.VariantUsual(itemID, variant)
+	if usual then ask = G.CeilToUsual(ask, usual) end
+	return ask, source
+end
+
+-- The price to write for `qty` of one variant of a piece of gear: one
+-- copper under G.VariantAsk, never under what a merchant pays once the
+-- house's cut is taken. nil when nothing of that variant is known: another
+-- variant's price is never written.
+function G.VariantSellPrice(itemID, qty, variant)
+	local ask = G.VariantAsk(itemID, variant)
+	if not ask then return nil end
+	local price = ask - 1
+	local vendor = G.VendorPrice(itemID)
+	local least = vendor and (math.ceil(vendor / (1 - G.Cut())) + 1) or 1
+	if price < least then price = least end
+	price = asClientTakes(price, least)
+	local Q = ns.Queue
+	local duration = Q and Q.AdvisedDuration and Q.AdvisedDuration(itemID, qty, price)
+	return { price = price, duration = duration, variant = variant }
+end
+
 -- The price to write in the game's sell window for `qty` of an item: the
 -- guard's price (the first real price on sale, bait skipped, held to what
 -- the item usually sells for) one copper under it, inside the plan's band
 -- when the item has one (never above its maximum; at its floor when the
 -- competition is under it: `under`), whole silver where the client takes
 -- no copper, and the length the duration advice picks (an id of
--- Queue.DURATIONS, or nil). nil when nothing tells a price, or for an item
--- with a random suffix (other suffixes are no reference).
+-- Queue.DURATIONS, or nil). nil when nothing tells a price. An item with
+-- a random suffix: its own variant's price (G.VariantSellPrice); other
+-- suffixes are no reference.
 function G.SellPrice(itemID, qty, link)
-	if not itemID or (link and ns.VariantFromLink and ns.VariantFromLink(link) ~= "") then return nil end
+	if not itemID then return nil end
+	local variant = link and ns.VariantFromLink and ns.VariantFromLink(link) or ""
+	if variant ~= "" then return G.VariantSellPrice(itemID, qty, variant) end
 	local Q = ns.Queue
 	local band = Q and Q.BandFor and Q.BandFor(itemID)
 	local ask, _, _, source = G.Ask(itemID)
@@ -699,13 +770,7 @@ function G.SellPrice(itemID, qty, link)
 		if price > band.max and not selling then price = band.max end
 		if price < band.min then price, under = band.min, true end
 	end
-	if C_AuctionHouse and type(C_AuctionHouse.SupportsCopperValues) == "function" then
-		local ok, copper = pcall(C_AuctionHouse.SupportsCopperValues)
-		if ok and copper == false then
-			price = math.max(100, math.floor(price / 100) * 100)
-			if band and price < band.min then price = math.ceil(band.min / 100) * 100 end
-		end
-	end
+	price = asClientTakes(price, band and band.min)
 	local duration = Q and Q.AdvisedDuration and Q.AdvisedDuration(itemID, qty, price)
 	return { price = price, duration = duration, under = under, floor = band and band.min or nil, plan = band and band.plan or nil,
 		reset = reset or nil, qty = selling and reset.cap or nil }
@@ -727,11 +792,15 @@ end
 function G.Evaluate(itemID, price, qty, o)
 	o = o or {}
 	local value, sold, valueSource = valueHere(itemID)
-	local variant = o.link and ns.VariantFromLink and ns.VariantFromLink(o.link) ~= ""
+	local variantKey = o.link and ns.VariantFromLink and ns.VariantFromLink(o.link) or ""
+	local variant = variantKey ~= ""
 	local book, source, floor
 	if variant then
-		-- "of the Bear" and "of the Eagle" share an item and little else.
-		source = "variant"
+		-- "of the Bear" and "of the Eagle" share an item and little else:
+		-- the variant's own book (the search just made, its listings of
+		-- that variant; else its levels in this house's scan), else none.
+		book, source = G.VariantBook(itemID, variantKey, sold)
+		source = source or "variant"
 	else
 		book, source = G.BookFor(itemID, sold, o.commodity)
 		if not book then source = valueSource end
@@ -784,6 +853,32 @@ function G.Remember(itemID, rows, commodity)
 	if not itemID then return end
 	local levels, total = G.Levels(rows)
 	G.live[itemID] = { at = ns.Now(), levels = levels, total = total, commodity = commodity }
+	-- A piece of gear's variants, each its own book (the rows carry links).
+	local byVariant
+	if not commodity then
+		for _, r in ipairs(rows or {}) do
+			local v = type(r.link) == "string" and ns.VariantFromLink(r.link) or ""
+			if v ~= "" then
+				byVariant = byVariant or {}
+				local list = byVariant[v]
+				if not list then
+					list = {}
+					byVariant[v] = list
+				end
+				list[#list + 1] = r
+			end
+		end
+	end
+	-- (A search of one key of the item leaves the others' books as they
+	-- were: each lasts as long as a search does.)
+	if byVariant then
+		local out = G.liveVariants[itemID] or {}
+		for v, list in pairs(byVariant) do
+			local vl, vt = G.Levels(list)
+			out[v] = { at = ns.Now(), levels = vl, total = vt }
+		end
+		G.liveVariants[itemID] = out
+	end
 	G.stamp = (G.stamp or 0) + 1
 	-- Who came under a post of yours, and how fast (Rivals.lua).
 	if ns.Rivals then ns.Safe(ns.Rivals.OnBook, itemID, levels) end

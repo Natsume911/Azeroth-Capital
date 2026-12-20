@@ -28,6 +28,8 @@ What it measures, never estimates:
   /reload
   ```
 
+**Gear variants in the full scan** (`Scan.lua`): for a listing of a weapon or armour (its kind asked once an item a scan) the scan reads its link and the variant in it without making a table, inside the same slices and the same time budget a frame as every listing; each variant is then summed up as one short string, not two tables, and the record of the house keeps one string a variant a day. Plain goods cost nothing more.
+
 **Prices seen in searches** (`Scan.lua` `S.OnBrowse`, `S.OnCommoditySearch`, `S.OnItemSearch`) cost one pass over the results an answer of the game carries, when it comes, and nothing between answers: no timer and no work a frame. A browse's whole list, which the client says changed after each search of one of its items, is read again only while it is one page (500 results at most); a longer list was read page by page as its pages came. What they cost shows among the events in `/ac perf`.
 
 The measuring itself is cheap: each measure is a fixed set of counters (count, total, worst, last, frames, worst frame) made once when the addon loads; a measured call adds numbers to it and never makes a table or a string. The report is written only when asked, and at logout for the app.

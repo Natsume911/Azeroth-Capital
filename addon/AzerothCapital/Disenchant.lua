@@ -422,12 +422,16 @@ function D.Advice(itemID, link, data, state)
 	local G = ns.Guard
 	if not (G and ns.CraftQueue) then return nil end
 	local bps = cutBps()
-	-- The item at auction: today's price here, never another suffix's.
+	-- The item at auction: today's price here, never another suffix's (a
+	-- variant's own, when known: Guard.lua G.VariantAsk).
 	local ask, sold
+	local variant = link and ns.VariantFromLink(link) or ""
 	if state == "bound" then
 		sold = 0
-	elseif not link or ns.VariantFromLink(link) == "" then
+	elseif variant == "" then
 		ask, _, sold = G.Ask(itemID)
+	elseif G.VariantAsk then
+		ask = G.VariantAsk(itemID, variant)
 	end
 	local vendor = G.VendorPrice(itemID)
 	local lost = 0
