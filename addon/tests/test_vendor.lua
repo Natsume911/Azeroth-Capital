@@ -187,7 +187,18 @@ U.Sort("c")
 check(pane.rows[1].g.i == 2447, "and the other way: the smallest first")
 U.CycleFilter("p")
 U.CycleFilter("p")
-check(U.filter.p == 5000 and not pane.rows[3].shown, "a filter on the profit (≥ 50s): " .. tostring(U.filter.p))
+check(U.filter.p == 5000 and not pane.rows[3].shown, "a filter on the profit (min 50s): " .. tostring(U.filter.p))
+-- The headers say their filter and sort in what the game's fonts draw:
+-- «min 50s», «max 5 min», «v» the biggest first, «^» the smallest first.
+local head = pane.heads.p.label:GetText()
+check(U.FilterText("p") == "min " .. ns.Coins(5000) and has(head, "min " .. ns.Coins(5000)) and not has(head, "≥"), "the profit's header: " .. tostring(head))
+U.filter.age, U.filter.c = 1, -1
+check(U.FilterText("age") == "max 5 min" and U.FilterText("c") == "entro il tuo oro", "the age's and the gold's: " .. tostring(U.FilterText("c")))
+U.Sort("c")
+local sorted = pane.heads.c.label:GetText()
+check(sorted:find(" v", 1, true) ~= nil and not has(sorted, "▼"), "the sort's mark, the biggest first: " .. tostring(sorted))
+U.Sort("c")
+check(pane.heads.c.label:GetText():find(" ^", 1, true) ~= nil, "and the smallest first: " .. tostring(pane.heads.c.label:GetText()))
 U.filter = {}
 U.Sort("p")
 U.Refresh()

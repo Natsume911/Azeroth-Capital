@@ -281,10 +281,11 @@ function ns.Signed(copper)
 	return (v < 0 and "-" or "+") .. ns.Coins(v)
 end
 
--- Where the free desktop app is (it is optional: the addon works alone).
+-- Where the free desktop app is (it is optional: the addon works alone):
+-- the site's download page, for Mac and Windows, with how to install it.
 -- The game cannot open a link: it is shown to copy (ns.Items.Copy).
-ns.APP_URL = "github.com/Natsume911/Azeroth-Capital"
-ns.APP_DOWNLOAD = ns.APP_URL .. "/releases"
+ns.APP_URL = "https://azerothcapital.com/download/"
+ns.APP_DOWNLOAD = ns.APP_URL
 
 -- The app's link in the copy box, with a title saying what it is.
 function ns.CopyAppLink()

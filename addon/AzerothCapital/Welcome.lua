@@ -101,22 +101,12 @@ end
 
 -- ------------------------------------------------------------ the words
 
--- Realm rulesets as the game's clients call them.
-local RULESETS = {
-	normal = { "Normale", "Normal" }, pvp = { "PvP", "PvP" }, rp = { "GdR", "RP" }, ["rp-pvp"] = { "GdR-PvP", "RP-PvP" },
-	hardcore = { "Hardcore", "Hardcore" },
-}
-
 -- The market the character trades in: «EU · Normale · Alleanza»; in a
--- goblin town, its house: «EU · Normale · Blackwater».
+-- goblin town, its house: «EU · Normale · Blackwater» (Scan.lua
+-- S.MarketText, the words every window uses for a market).
 function W.MarketText()
 	local S = ns.Scan
-	local market = S and S.Market and S.Market() or ""
-	local region, ruleset, house = market:match("^([^/]+)/([^/]+)/([^/]+)$")
-	if not region then return nil end
-	local r = RULESETS[ruleset]
-	local side = S.HouseLabel and S.HouseLabel(market) or house
-	return string.format("%s · %s · %s", region:upper(), r and T(r[1], r[2]) or ruleset, side)
+	return S and S.MarketText and S.MarketText() or nil
 end
 
 -- A profession's name in the addon's language.

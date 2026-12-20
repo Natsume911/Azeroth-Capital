@@ -304,7 +304,7 @@ do
 	local text = joined(tt.lines)
 	check(has(text, "Prossimo: Compra 1 materiale alla casa d'aste") and has(text, "Guadagno previsto circa 38 g")
 		and has(text, "Oggi compra 1 materiale, crea 5 Minor Healing Potion, vendi 1 oggetto."), "the minimap tooltip: the next step and the news: " .. text)
-	check(has(text, "Clic: Oggi (prossimo passo, novità, opportunità) · Clic destro: terminale"), "and what its clicks do")
+	check(has(text, "Clic: Oggi (prossimo passo, novità, opportunità) · Clic destro: apri o chiudi la finestra"), "and what its clicks do: " .. text)
 end
 
 -- ------------------------------------------------------- the game's frames

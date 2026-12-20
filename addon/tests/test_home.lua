@@ -277,15 +277,15 @@ do
 	local by = {}
 	for _, o in ipairs(opps) do by[o.kind] = o end
 	check(by.deal and by.deal.gold == 710 and by.deal.item == 4368 and has(by.deal.where, "casa d'aste"), "a bargain: its gold after the cut: " .. tostring(by.deal and by.deal.gold))
-	check(by.carry and by.carry.gold == 1500 and by.carry.sale == 0.5 and has(by.carry.where, "Blackwater → Alleanza"), "a trade to carry: four days to sell, half counted")
+	check(by.carry and by.carry.gold == 1500 and by.carry.sale == 0.5 and by.carry.where == "Blackwater, poi Alleanza", "a trade to carry: four days to sell, half counted, from a house to the other in words: " .. tostring(by.carry and by.carry.where))
 	check(by.vendor and by.vendor.gold == 6000 and by.vendor.sale == 1, "the vendor flips, the merchant's price sure")
 	check(opps[1].kind == "vendor", "the flips first: sure and quick: " .. tostring(opps[1].kind))
 	for i = 2, #opps do check(opps[i - 1].rate >= opps[i].rate, "ranked by gold an hour (" .. i .. ")") end
 	-- On the tab: what, the gold and minutes, where and why, the rate.
 	T.ShowTab("today")
 	local row = T.panes.today.opps.rows[1]
-	check(row:IsShown() and has(row.left:GetText(), "Arbitraggio NPC: 3") and has(strip(row.right:GetText()), "+" .. ns.Money(6000)) and has(row.right:GetText(), "min")
-		and has(row.sub:GetText(), "casa d'aste → mercante") and has(row.rate:GetText(), "/ora"), "the row: " .. strip(row.left:GetText()) .. " | " .. strip(row.right:GetText()) .. " | " .. strip(row.sub:GetText()))
+	check(row:IsShown() and has(row.left:GetText(), "Affari col mercante: 3 sotto il suo prezzo") and has(strip(row.right:GetText()), "+" .. ns.Money(6000)) and has(row.right:GetText(), "min")
+		and has(row.sub:GetText(), "dalla casa d'aste al mercante") and has(row.rate:GetText(), "/ora"), "the row: " .. strip(row.left:GetText()) .. " | " .. strip(row.right:GetText()) .. " | " .. strip(row.sub:GetText()))
 	check(type(row.tip) == "table" and has(joined(row.tip), "l'ora del tuo tempo"), "the sum on hover")
 	ns.Vendor.FreshCount = fresh
 	T.frame:Hide()
@@ -370,7 +370,11 @@ do
 	check(not p.steps[1].text:IsShown() and p.guideTitle:IsShown(), "Today is the home now")
 	-- The header line, the one action, the chips; the news is a chip of
 	-- its own, secondary.
-	check(p.header:IsShown() and has(p.header.text:GetText(), "Oro: ") and has(p.header.text:GetText(), "prezzi dalla tua scansione"), "one line: the gold, the prices' source and age: " .. tostring(p.header.text:GetText()))
+	-- (Where the prices come from, and how old: the footer's, once for
+	-- every tab; the line's hover says it too.)
+	check(p.header:IsShown() and has(p.header.text:GetText(), "Oro: ") and not has(p.header.text:GetText(), "prezzi dalla tua scansione")
+		and has(ns.Terminal.Footer(), "Prezzi dalla tua scansione") and has(joined(ns.Terminal.HeaderTip()), "prezzi dalla tua scansione"),
+		"one line: the gold; the prices' source and age in the footer and on hover: " .. tostring(p.header.text:GetText()))
 	check(p.hero:IsShown() and p.chips[1]:IsShown() and p.chips[1].label:GetText() == "Tutto" and has(p.chips[5].label:GetText(), "Novità"), "the one action, then the chips: " .. tostring(p.chips[5].label:GetText()))
 	db.news = {}
 	T.Refresh()
@@ -504,6 +508,12 @@ do
 	check(f and f.i == 2447, "the app's sell step, its goods in the bank: still to do")
 	local planTask = S.PlanTask(f)
 	check(planTask.place == "bank" and has(planTask.title, "Vendi 20× Peacebloom · prima prendilo dalla banca"), "said to come from the bank: " .. planTask.title)
+	-- What the app expects it to add, for the one action's figures, and its
+	-- line without the figure; the bank first in its work.
+	check(planTask.gain == 500 and planTask.brief == "Dal piano dell'app · in più rispetto al mercante" and has(planTask.detail, "circa"), "the step's figure and its line: " .. tostring(planTask.brief))
+	local legs = H.PlanLegs(planTask)
+	check(legs and legs[1].at == "bank" and legs[2].at == "auction", "its work: the bank, then the auction house")
+	check(S.PlanTask({ k = "craft", s = 2330, n = 5, g = 0, v = 0, t = "Crea 5× Minor Healing Potion" }).gain == nil, "no figure from the app: none")
 	ns.Native.UnreadFor = unreadFor
 	C_Item.GetItemCount = function() return 0 end
 	check(S.PlanStep() == nil, "sold everywhere: done")

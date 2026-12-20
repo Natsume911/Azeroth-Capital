@@ -182,9 +182,9 @@ do
 	check(O.page == "main" and f.main:IsShown() and not f.advanced:IsShown() and f.more:GetText() == "Advanced ›", "the first page shows, Advanced behind its button")
 	f.more:Click()
 	check(O.page == "advanced" and f.advanced:IsShown() and not f.main:IsShown() and f.more:GetText() == "‹ Main" and has(f.section:GetText(), "Advanced"), "a click: Advanced")
-	check(f.sure:GetText() == "Path shopping: 99 times in 100" and f.scale:GetText() == "Terminal at 120%" and f.windows:GetText() ~= nil and f.selftest:GetText() ~= nil,
-		"Advanced keeps the path's shopping, the terminal's size, the windows and the self-test: " .. tostring(f.sure:GetText()))
-	check(f.feedback:GetText() == "Feedback and Discord" and f.terminal:GetText() == "Open the terminal", "feedback and the terminal under both pages")
+	check(f.sure:GetText() == "Path shopping: 99 times in 100" and f.scale:GetText() == "Window at 120%" and f.windows:GetText() ~= nil and f.selftest:GetText() ~= nil,
+		"Advanced keeps the path's shopping, the window's size, the windows and the self-test: " .. tostring(f.sure:GetText()))
+	check(f.feedback:GetText() == "Feedback and Discord" and f.terminal:GetText() == "Open Azeroth Capital", "feedback and the window under both pages")
 	f.more:Click()
 	check(O.page == "main" and f.main:IsShown(), "and back")
 	-- The hover: the name, everything it does, its command.
@@ -319,7 +319,7 @@ do
 	local l = chat()
 	local want = {
 		"i comandi da ricordare (il resto è nelle finestre del gioco e nelle opzioni):",
-		"  /ac — il terminale: Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi",
+		"  /ac — la finestra di Azeroth Capital: Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi",
 		"  /ac options — le opzioni, ognuna con la sua spiegazione",
 		"  /ac price <oggetto> — prezzo dalla tua scansione",
 		"  /ac close — chiude tutte le finestre dell'addon; di nuovo, le riapre",
@@ -333,7 +333,7 @@ do
 	l = chat()
 	want = {
 		"the commands to remember (the rest is in the game's own windows and the options):",
-		"  /ac — the terminal: Today, Market, Professions, Trade, Services, Commands",
+		"  /ac — the Azeroth Capital window: Today, Market, Professions, Trade, Services, Commands",
 		"  /ac options — the options, each with what it does",
 		"  /ac price <item> — price from your scan",
 		"  /ac close — closes every window of the addon; again, reopens them",
@@ -395,10 +395,11 @@ do
 		{ "minimap", "minimap", "Pulsante sulla minimappa" },
 		{ "pins", "pins", "Punti sulla mappa del mondo" },
 		{ "nodes", "nodes", "Registra i nodi di raccolta" },
-		{ "vendor alerts", "vendorAlerts", "Avvisi dell'arbitraggio NPC" },
-		{ "vendor avvisi", "vendorAlerts", "Avvisi dell'arbitraggio NPC" },
-		{ "vendor sound", "vendorSound", "Suono dell'arbitraggio NPC" },
-		{ "npc suono", "vendorSound", "Suono dell'arbitraggio NPC" },
+		{ "vendor alerts", "vendorAlerts", "Avvisi degli affari col mercante" },
+		{ "vendor avvisi", "vendorAlerts", "Avvisi degli affari col mercante" },
+		{ "vendor sound", "vendorSound", "Suono degli affari col mercante" },
+		{ "npc suono", "vendorSound", "Suono degli affari col mercante" },
+		{ "arbitraggio suono", "vendorSound", "Suono degli affari col mercante" },
 	}
 	chat()
 	for _, t in ipairs(toggles) do

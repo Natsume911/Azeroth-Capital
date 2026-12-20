@@ -585,7 +585,7 @@ function T.PathLines(limit)
 			local rows = L.Rows(path, skill, max)
 			local first = rows[1]
 			local left, right = string.format("%s %d", tostring(p.name), skill), ""
-			local tip = { string.format("%s %d → %d", tostring(p.name), skill, tonumber(path.to) or skill), L.Status(path, rows, skill, max, slug) }
+			local tip = { string.format(ns.T("%s da %d a %d", "%s from %d to %d"), tostring(p.name), skill, tonumber(path.to) or skill), L.Status(path, rows, skill, max, slug) }
 			if not first then
 				local there = skill >= (tonumber(path.target) or 300)
 				right = there and TX.gain .. ns.T("arrivato", "there") .. "|r" or TX.muted .. (path.own and ns.T("fermo: vedi perché", "stuck: see why") or ns.T("sincronizza", "sync")) .. "|r"
@@ -1056,7 +1056,8 @@ function T.PricesText()
 end
 
 -- Today's one line: «Oro: 312g · in questa sessione +4g 20s · Oggi circa
--- 38 g (tra 21 e 52) · prezzi dalla tua scansione di 12 min fa».
+-- 38 g (tra 21 e 52)». Where the prices come from and how old they are is
+-- the footer's, said once for every tab (T.Footer); here on hover.
 function T.HeaderLine()
 	local parts = {}
 	if GetMoney then parts[1] = string.format(ns.T("Oro: %s", "Gold: %s"), short(GetMoney())) end
@@ -1068,7 +1069,6 @@ function T.HeaderLine()
 	end
 	local today = type(ns.Lists().today) == "table" and ns.Lists().today or nil
 	if today then parts[#parts + 1] = TX.accent .. T.Headline(today) .. "|r" end
-	parts[#parts + 1] = T.PricesText()
 	return table.concat(parts, "  ·  ")
 end
 
@@ -1422,7 +1422,11 @@ function T.FillHero(p)
 		local head, rest = title:match("^(.-) · (.+)$")
 		if head then title, tail = head, rest:sub(1, 1):upper() .. rest:sub(2) end
 	end
-	p.guideTitle:SetText((opp and TX.white or TX.accent) .. title .. "|r")
+	-- One colour for the title whatever its source (the app's plan, the
+	-- guide, an opportunity): white, what to do. Gold stays for the figure
+	-- to compare (the gold an hour) and the chip chosen, so the eye reads
+	-- what, then how much, the same way on every card.
+	p.guideTitle:SetText(TX.white .. title .. "|r")
 	local figures = hero.figures and (hero.figures .. (tonumber(hero.rate) and ("  ·  " .. TX.accent .. H.RateText(hero.rate) .. "|r") or "")) or nil
 	p.heroFigures:SetText(figures or "")
 	local detail = hero.detail or ""
@@ -1887,9 +1891,10 @@ end
 -- label, slug, skill, max, target (300), stretch = { from, to, crafts,
 -- recipe, spell, point (copper a skill point; 0 or less: it pays), known,
 -- tool }, next (the stretch in a line), rank = { name, place } (due now:
--- learn it first), nextRank = { name, at }, learn (the recipe to learn
--- first, in a sentence), status (the path's line when no step is left),
--- there, gather (no path: it rises by gathering), tip, button }.
+-- learn it first), nextRank = { name, at }, learn (what to do first about
+-- the recipe to learn, short; the whole of it in `tip`), status (the
+-- path's line when no step is left), there, done (at its end: after the
+-- others), gather (no path: it rises by gathering), tip, button }.
 function T.ProfessionCards()
 	local L, c = ns.Leveling, ns.Char and ns.Char()
 	local out = {}
@@ -1920,7 +1925,9 @@ function T.ProfessionCards()
 					local cost = L.RowCost(row)
 					card.stretch = { from = row.from, to = row.to, crafts = row.crafts, recipe = L.Name(row.step), spell = tonumber(row.step.id), known = row.known,
 						point = cost and cost.point }
-					card.learn = L.LearnFirst(row, slug)
+					-- The card's line: what to do first, short (the stretch is the
+					-- line above it); the whole of it on hover (L.Explain).
+					card.learn = L.LearnStep(row, slug)
 				elseif row and row.kind == "t" then
 					card.stretch = { tool = true, recipe = row.name, spell = row.spell, known = row.known, cost = row.cost }
 				end
@@ -1954,11 +1961,17 @@ function T.ProfessionCards()
 			out[#out + 1] = card
 		end
 	end
-	-- The crafting professions first (a path to follow), the gathering ones
-	-- after; the character's own order otherwise.
+	-- The professions still on their way first, those at their end (the
+	-- path's end reached, or 300) after them; among each, the crafting ones
+	-- (a path to follow) before the gathering ones; the character's own
+	-- order otherwise.
 	local order = {}
-	for i, card in ipairs(out) do order[card] = i end
+	for i, card in ipairs(out) do
+		order[card] = i
+		card.done = card.there or card.skill >= 300 or nil
+	end
 	table.sort(out, function(a, b)
+		if (a.done or false) ~= (b.done or false) then return not a.done end
 		if (a.gather or false) ~= (b.gather or false) then return not a.gather end
 		return order[a] < order[b]
 	end)
@@ -2090,7 +2103,10 @@ local function fillProfessions(p)
 		local card = cards[i]
 		if card and i <= (p.fits or PROF.cards) then
 			b.name:SetText(card.label)
-			b.skill:SetText(string.format("%d / %d", card.skill, card.max) .. TX.muted .. "  ·  " .. string.format(ns.T("fino a %d", "to %d"), card.target) .. "|r")
+			-- The skill and the rank's cap; the bar runs to 300, the path's end
+			-- is said only when it stops before.
+			local target = (tonumber(card.target) or 300) < 300 and (TX.muted .. "  ·  " .. string.format(ns.T("fino a %d", "to %d"), card.target) .. "|r") or ""
+			b.skill:SetText(string.format("%d / %d", card.skill, card.max) .. target)
 			b.cap:SetValue(math.min(300, math.max(card.skill, card.max)))
 			b.bar:SetValue(math.min(300, card.skill))
 			local one, two = T.ProfessionLines(card)
@@ -3298,7 +3314,7 @@ local function build()
 	f.mini:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine(T.IsMini() and ns.T("Apri il terminale", "Open the terminal") or ns.T("Riduci a una barra", "Fold to a bar"), GOLD[1], GOLD[2], GOLD[3])
+		GameTooltip:AddLine(T.IsMini() and ns.T("Apri la finestra intera", "Open the whole window") or ns.T("Riduci a una barra", "Fold to a bar"), GOLD[1], GOLD[2], GOLD[3])
 		GameTooltip:Show()
 	end)
 	f.mini:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -3335,11 +3351,7 @@ local function build()
 	f.footer = text(f, "GameFontDisableSmall", w - 240)
 	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
 	-- Sync with the app: save and reload, then load what it prepared.
-	f.sync = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-	f.sync:SetSize(180, 22)
-	f.sync:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -22, 6)
-	f.sync:SetScript("OnClick", function() ns.Safe(ns.Sync) end)
-	f.sync:SetScript("OnEnter", function(self)
+	local function syncTip(self)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		if T.SyncState() == "app" then
@@ -3353,10 +3365,32 @@ local function build()
 			GameTooltip:AddLine(ns.T("Il gioco passa i dati all'app solo quando salva. Il primo clic salva e ricarica; quando l'app ha preparato i dati nuovi, «Carica» (qui o nel Prossimo passo) li carica.", "The game hands its data to the app only when it saves. The first click saves and reloads; once the app has prepared the new data, “Load” (here or in Next step) loads it."), 1, 1, 1, true)
 		end
 		GameTooltip:Show()
-	end)
+	end
+	f.sync = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.sync:SetSize(180, 22)
+	f.sync:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -22, 6)
+	f.sync:SetScript("OnClick", function() ns.Safe(ns.Sync) end)
+	f.sync:SetScript("OnEnter", syncTip)
 	f.sync:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	-- Without the app: its offer, said once, one short line in a quiet chip
+	-- where the sync button goes. A click shows its link to copy (the game
+	-- cannot open one); a second press, for an app just installed,
+	-- reloads (ns.Sync).
+	f.app = CreateFrame("Button", nil, f, BACKDROP)
+	Th.Surface(f.app, "chip")
+	f.app:SetSize(180, 18)
+	f.app:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -22, 8)
+	glow(f.app)
+	f.app.label = text(f.app, Th.Font("muted"), 172, "CENTER")
+	f.app.label:SetPoint("CENTER", f.app, "CENTER", 0, 0)
+	f.app.label:SetText(ns.T("Piano del giorno: app gratuita", "Daily plan: free app"))
+	f.app:SetScript("OnClick", function() ns.Safe(ns.Sync) end)
+	f.app:SetScript("OnEnter", syncTip)
+	f.app:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	f.app:Hide()
 	f.full[#f.full + 1] = f.footer
 	f.full[#f.full + 1] = f.sync
+	f.full[#f.full + 1] = f.app
 	-- The corner that drags the terminal's size.
 	f.grip = CreateFrame("Button", nil, f)
 	f.grip:SetSize(16, 16)
@@ -3371,7 +3405,7 @@ local function build()
 	f.grip:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine(ns.T("Misura del terminale", "The terminal's size"), GOLD[1], GOLD[2], GOLD[3])
+		GameTooltip:AddLine(ns.T("Misura della finestra", "The window's size"), GOLD[1], GOLD[2], GOLD[3])
 		GameTooltip:AddLine(ns.T("Trascina l'angolo: la misura resta per tutti i personaggi. /ac windows la rimette com'era.", "Drag the corner: the size stays for every character. /ac windows puts it back."), 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
@@ -3545,23 +3579,32 @@ function T.SyncState()
 	return "app"
 end
 
--- "Data from the app: 3 h ago · eu/normal/alliance · Data by Umbral Market"
+-- The footer, one line on every tab: where the prices come from and how
+-- old they are (T.PricesText, in red after 12 hours), the app's source and
+-- this house's scan: «Prezzi dall'app, 3 h fa · Data by Umbral Market ·
+-- scansione di 5 min fa»; «Prezzi dalla tua scansione di 5 min fa». The
+-- market is the header's (top right), the free app's offer the chip
+-- beside it.
 function T.Footer()
+	local s = T.PricesText()
+	-- Its first letter in capitals, after a colour.
+	local colour, rest = s:match("^(|c%x%x%x%x%x%x%x%x)(.*)$")
+	if not colour then colour, rest = "", s end
+	s = colour .. rest:sub(1, 1):upper() .. rest:sub(2)
 	local d = data()
-	if not d then
-		local scan = ns.Scan and ns.Scan.AgeText()
-		local app = ns.T("App gratuita (facoltativa): ", "Free app (optional): ") .. ns.APP_URL
-		if scan then return string.format(ns.T("Senza app: prezzi dalla tua %s · %s", "Without the app: prices from your %s · %s"), scan, app) end
-		return string.format(ns.T("Ancora nessun prezzo: apri la casa d'aste, li leggo in pochi secondi · %s", "No prices yet: open the auction house, I read them in a few seconds · %s"), app)
-	end
-	local hours = math.max(0, (ns.Now() - (tonumber(d.generated) or ns.Now())) / 3600)
-	local age = hours < 1 and ns.T("meno di un'ora fa", "less than an hour ago") or string.format(ns.T("%d h fa", "%d h ago"), math.floor(hours))
-	local s = ns.T("Dati dall'app: ", "Data from the app: ") .. age .. " · " .. tostring(d.market or "")
+	if not d then return s end
 	if type(d.attribution) == "string" and d.attribution ~= "" then s = s .. " · " .. ns.Plain(d.attribution) end
-	if hours > 12 then s = TX.loss .. s .. "|r" end
 	local scan = ns.Scan and ns.Scan.AgeText()
 	if scan then s = s .. " · " .. scan end
 	return s
+end
+
+-- The market of the app's data in the player's words (Scan.lua
+-- S.MarketText: «EU · GdR · Alleanza»), for the header; "" without.
+function T.MarketText()
+	local d = data()
+	local S = ns.Scan
+	return d and S and S.MarketText and S.MarketText(d.market) or ""
 end
 
 function T.Refresh()
@@ -3585,11 +3628,18 @@ function T.Refresh()
 			pane:Hide()
 		end
 	end
-	local d = data()
+	-- Without the app, its offer alone (a quiet chip); else the sync button.
 	local state = T.SyncState()
-	f.sync:SetText((state == "load" and ns.T("Carica i dati nuovi", "Load the new data")) or (state == "app" and ns.T("App desktop gratuita", "Free desktop app"))
-		or (state == "installed" and ns.T("Ricarica: app installata", "Reload: app installed")) or ns.T("Sincronizza con l'app", "Sync with the app"))
-	f.market:SetText(d and tostring(d.market or "") or "")
+	if state == "app" then
+		f.sync:Hide()
+		f.app:Show()
+	else
+		f.app:Hide()
+		f.sync:Show()
+		f.sync:SetText((state == "load" and ns.T("Carica i dati nuovi", "Load the new data"))
+			or (state == "installed" and ns.T("Ricarica: app installata", "Reload: app installed")) or ns.T("Sincronizza con l'app", "Sync with the app"))
+	end
+	f.market:SetText(T.MarketText())
 	f.footer:SetText(T.Footer())
 end
 
@@ -3631,7 +3681,7 @@ end
 function T.Show()
 	-- It holds secure buttons (open a profession): it opens out of combat.
 	if InCombatLockdown and InCombatLockdown() then
-		ns.Print(ns.T("Il terminale si apre fuori dal combattimento.", "The terminal opens out of combat."))
+		ns.Print(ns.T("La finestra di Azeroth Capital si apre fuori dal combattimento.", "The Azeroth Capital window opens out of combat."))
 		return
 	end
 	local fresh = not T.frame
@@ -3647,7 +3697,7 @@ function T.Toggle()
 end
 
 -- Key binding (Options → Keybindings → AddOns) and /click macros.
-BINDING_NAME_AZEROTHCAPITAL_TERMINAL = ns.T("Apri o chiudi il terminale", "Open or close the terminal")
+BINDING_NAME_AZEROTHCAPITAL_TERMINAL = ns.T("Apri o chiudi Azeroth Capital", "Open or close Azeroth Capital")
 function AzerothCapital_Terminal() ns.Safe(T.Toggle) end
 
 -- The screen changed (the UI scale, the game's window): the terminal

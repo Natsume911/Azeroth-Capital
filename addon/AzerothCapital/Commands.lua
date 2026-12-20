@@ -20,7 +20,7 @@ local function help(all)
 	lastHelp = all and "all" or "short"
 	if not all then
 		ns.Print(T("i comandi da ricordare (il resto è nelle finestre del gioco e nelle opzioni):", "the commands to remember (the rest is in the game's own windows and the options):"))
-		print("  /ac — " .. T("il terminale: Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi", "the terminal: Today, Market, Professions, Trade, Services, Commands"))
+		print("  /ac — " .. T("la finestra di Azeroth Capital: Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi", "the Azeroth Capital window: Today, Market, Professions, Trade, Services, Commands"))
 		print("  /ac options — " .. T("le opzioni, ognuna con la sua spiegazione", "the options, each with what it does"))
 		print("  /ac price <" .. T("oggetto", "item") .. "> — " .. T("prezzo dalla tua scansione", "price from your scan"))
 		print("  /ac close — " .. T("chiude tutte le finestre dell'addon; di nuovo, le riapre", "closes every window of the addon; again, reopens them"))
@@ -32,8 +32,8 @@ local function help(all)
 	local OPT = " " .. T("(anche nelle Opzioni)", "(also in Options)")
 	local function heading(it, en) print("|cffd9b866" .. T(it, en) .. "|r") end
 	ns.Print(T("tutti i comandi; (app): serve l'app desktop gratuita, ", "every command; (app): needs the free desktop app, ") .. ns.APP_URL)
-	print("  /ac — " .. T("apre o chiude il terminale (Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi: ogni comando come pulsante, la risposta lì e non in chat)",
-		"opens or closes the terminal (Today, Market, Professions, Trade, Services, Commands: every command as a button, its answer there and not in the chat)"))
+	print("  /ac — " .. T("apre o chiude la finestra di Azeroth Capital (Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi: ogni comando come pulsante, la risposta lì e non in chat)",
+		"opens or closes the Azeroth Capital window (Today, Market, Professions, Trade, Services, Commands: every command as a button, its answer there and not in the chat)"))
 	print("  /ac help — " .. T("i comandi da ricordare; /ac help all: questo elenco", "the commands to remember; /ac help all: this list"))
 	print("  /ac options — " .. T("la pagina delle opzioni: ogni interruttore con la sua spiegazione", "the options page: every switch with what it does"))
 	heading("Asta", "Auction house")
@@ -43,7 +43,7 @@ local function help(all)
 	print("  /ac guard — " .. T("il prezzo giusto quando vendi on/off", "the right price when you post on/off") .. OPT)
 	print("  /ac sound — " .. T("suono degli avvisi on/off", "alert sound on/off") .. OPT)
 	print("  /ac rivals [" .. T("nome", "name") .. "] — " .. T("chi vende sotto le tue aste: quante volte, su cosa, quando; con un nome, un sussurro pronto nella chat (lo mandi tu)", "who sells under your auctions: how often, on what, when; with a name, a whisper ready in the chat box (you send it)"))
-	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. T("arbitraggio NPC: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse (avvisi e suono anche nelle Opzioni)",
+	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. T("affari col mercante: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse (avvisi e suono anche nelle Opzioni)",
 		"vendor flipping: the list, the last scan's numbers, alerts on/off, sound on/off, gold reserve, bag limit (alerts and sound also in Options)"))
 	print("  /ac notices — " .. T("avvisi dell'app sulle tue aste", "the app's notices on your auctions") .. APP)
 	heading("Professioni", "Professions")
@@ -60,8 +60,8 @@ local function help(all)
 	heading("Incantamenti", "Enchanting")
 	print("  /ac ench — " .. T("le richieste di incantamento dalla chat: chi chiede, materiali, prezzo e risposta pronta; /ac ench ad: l'annuncio per Commercio; /ac ench cerco: cerchi un incantamento, il costo, chi lo offre e la richiesta pronta; /ac ench tariffa <incantamento> <importo>: la tua tariffa (vuoto o 0 la toglie)",
 		"enchanting requests from chat: who asks, materials, price and a reply ready; /ac ench ad: the ad for Trade; /ac ench buy: looking for an enchant, its cost, who offers it and a request ready; /ac ench fee <enchant> <amount>: your fee (empty or 0 clears it)"))
-	print("  /ac " .. T("servizi", "services") .. " — " .. T("il terminale sulla scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi",
-		"the terminal on its Services tab: the enchanting requests now, the week counted, your services"))
+	print("  /ac " .. T("servizi", "services") .. " — " .. T("la scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi",
+		"the Services tab: the enchanting requests now, the week counted, your services"))
 	heading("Addon", "Addon")
 	print("  /ac start — " .. T("i quattro passi per cominciare, fino alla tua prima opportunità (anche: Maiusc+clic sul pulsante della minimappa)",
 		"the four steps to start, up to your first opportunity (also: Shift-click on the minimap button)"))
@@ -122,7 +122,9 @@ local function status()
 	if d then
 		local n = 0
 		for _ in pairs(d.prices) do n = n + 1 end
-		print(string.format("  %s: %d %s, %s %s", ns.T("Dati dall'app", "App data"), n, ns.T("prezzi", "prices"), tostring(d.market), age(d.generated)))
+		-- The market in the player's words (Scan.lua S.MarketText).
+		local market = ns.Scan and ns.Scan.MarketText and ns.Scan.MarketText(d.market) or tostring(d.market)
+		print(string.format("  %s: %d %s, %s %s", ns.T("Dati dall'app", "App data"), n, ns.T("prezzi", "prices"), market, age(d.generated)))
 	else
 		print("  " .. ns.T("App: non collegata (facoltativa)", "App: not connected (optional)"))
 	end
@@ -388,7 +390,7 @@ local function handler(msg)
 		elseif arg == "sound" or arg == "suono" then
 			switch("vendorSound")
 		elseif arg == "reserve" or arg == "riserva" then
-			ns.Print(string.format(ns.T("Riserva di oro: %d%% (non si spende per l'arbitraggio).", "Gold reserve: %d%% (not spent on vendor flips)."), V.CycleReserve()))
+			ns.Print(string.format(ns.T("Riserva di oro: %d%% (non si spende negli affari col mercante).", "Gold reserve: %d%% (not spent on vendor flips)."), V.CycleReserve()))
 		elseif arg == "bags" or arg == "borse" then
 			ns.Print(V.ToggleBags() and ns.T("Il piano sta nelle borse libere.", "The plan fits in the free bag slots.") or ns.T("Il piano non guarda le borse (gli acquisti arrivano per posta).", "The plan ignores the bags (purchases arrive by mail)."))
 		elseif not ns.Terminal.ShowTab("vendor") then
@@ -437,16 +439,16 @@ ns.COMMAND_GROUPS = {
 		{ cmd = "sound", option = "sound", label = { "Suono degli avvisi", "Alert sound" } },
 		{ cmd = "notices", label = { "Avvisi dell'app", "The app's notices" },
 			tip = { "Gli avvisi dell'app sulle tue aste, dalla sua ultima esportazione (serve l'app).", "The app's notices on your auctions, from its last export (needs the app)." } },
-		{ cmd = "vendor", label = { "Arbitraggio NPC", "Vendor flip" },
-			tip = { "Il terminale sulla scheda Arbitraggio: le inserzioni sotto il prezzo del mercante.", "The terminal on its Vendor flip tab: listings under the merchant's price." } },
+		{ cmd = "vendor", label = { "Affari col mercante", "Vendor flip" },
+			tip = { "Compravendita, Affari col mercante: le inserzioni sotto il prezzo del mercante.", "Trade, Vendor flip: listings under the merchant's price." } },
 		{ cmd = "vendor diag", label = { "Numeri della scansione", "The scan's numbers" },
-			tip = { "Arbitraggio NPC, l'ultima scansione: inserzioni lette, prezzi del mercante noti e mancanti, copertura, richieste ed errori.", "Vendor flipping, the last scan: listings read, merchant prices known and missing, coverage, requests and errors." } },
-		{ cmd = "vendor alerts", option = "vendorAlerts", label = { "Avvisi arbitraggio", "Flip alerts" } },
-		{ cmd = "vendor sound", option = "vendorSound", label = { "Suono arbitraggio", "Flip sound" } },
-		{ cmd = "vendor bags", label = { "Arbitraggio nelle borse", "Flips fit the bags" }, on = function() return ns.Vendor ~= nil and ns.Vendor.BagsOn() end,
-			tip = { "Il piano dell'arbitraggio sta nelle borse libere; spento, gli acquisti arrivano per posta.", "The vendor flip plan fits in the free bag slots; off, purchases arrive by mail." } },
+			tip = { "Affari col mercante, l'ultima scansione: inserzioni lette, prezzi del mercante noti e mancanti, copertura, richieste ed errori.", "Vendor flipping, the last scan: listings read, merchant prices known and missing, coverage, requests and errors." } },
+		{ cmd = "vendor alerts", option = "vendorAlerts", label = { "Avvisi degli affari", "Flip alerts" } },
+		{ cmd = "vendor sound", option = "vendorSound", label = { "Suono degli affari", "Flip sound" } },
+		{ cmd = "vendor bags", label = { "Affari nelle borse", "Flips fit the bags" }, on = function() return ns.Vendor ~= nil and ns.Vendor.BagsOn() end,
+			tip = { "Il piano degli affari col mercante sta nelle borse libere; spento, gli acquisti arrivano per posta.", "The vendor flip plan fits in the free bag slots; off, purchases arrive by mail." } },
 		{ cmd = "vendor reserve", label = { "Riserva di oro", "Gold reserve" }, value = function() return ns.Vendor and (ns.Vendor.ReservePct() .. " %") or "" end,
-			tip = { "Arbitraggio NPC: l'oro che resta da parte (0, 10, 25, 50 %). Un clic passa al successivo.", "Vendor flipping: the gold kept aside (0, 10, 25, 50 %). A click moves to the next." } },
+			tip = { "Affari col mercante: l'oro che resta da parte (0, 10, 25, 50 %). Un clic passa al successivo.", "Vendor flipping: the gold kept aside (0, 10, 25, 50 %). A click moves to the next." } },
 		{ cmd = "price", usage = { "price <oggetto>", "price <item>" }, label = { "Prezzo di un oggetto", "Price of an item" }, arg = { hint = { "nome, link o ID", "name, link or ID" } },
 			tip = { "Il prezzo più basso, il valore di mercato e le vendite al giorno, e da dove vengono (la tua scansione, l'app, Auctionator).", "The lowest price, the market value and sales a day, and where they come from (your scan, the app, Auctionator)." } },
 		{ cmd = "rivals", usage = { "rivals [nome]", "rivals [name]" }, label = { "Chi ti batte", "Who undercuts you" }, arg = { hint = { "un nome (facoltativo)", "a name (optional)" }, optional = true },
@@ -492,7 +494,7 @@ ns.COMMAND_GROUPS = {
 		{ cmd = "ench buy", label = { "Cerco un incantamento", "Looking for an enchant" },
 			tip = { "Cosa costa un incantamento oggi, chi lo offre e la richiesta pronta per Commercio.", "What an enchant costs today, who offers it and a request ready for Trade." } },
 		{ cmd = "servizi", label = { "Scheda Servizi", "Services tab" },
-			tip = { "Il terminale sulla scheda Servizi: le richieste adesso, la settimana contata, i tuoi servizi.", "The terminal on its Services tab: the requests now, the week counted, your services." } },
+			tip = { "La scheda Servizi: le richieste adesso, la settimana contata, i tuoi servizi.", "The Services tab: the requests now, the week counted, your services." } },
 		{ cmd = "ench fee", usage = { "ench fee <incantamento> <importo>", "ench fee <enchant> <amount>" }, label = { "La tua tariffa", "Your fee" }, arg = { hint = { "incantamento importo", "enchant amount" } },
 			tip = { "La tua tariffa per un incantamento che sai fare, per nome, parte del nome o link (crusader 3g). Senza importo, o 0, la togli.", "Your fee for an enchant you know, by its name, part of it or its link (crusader 3g). No amount, or 0, clears it." } },
 	} },
@@ -522,7 +524,7 @@ ns.COMMAND_GROUPS = {
 			state = function() return ns.Theme and ns.Theme.Name() or "obsidian" end,
 			tip = { "Lo stile delle finestre dell'addon: Obsidian, scuro e oro come l'app, o Classico, con le cornici del gioco.", "The style of the addon's windows: Obsidian, dark and gold like the app, or Classic, with the game's own frames." } },
 		{ cmd = "windows", label = { "Rimetti le finestre", "Reset the windows" },
-			tip = { "Rimette al loro posto le finestre spostate, e il terminale alla sua misura.", "Puts the windows you moved back in their places, and the terminal at its size." } },
+			tip = { "Rimette al loro posto le finestre spostate, e la finestra di Azeroth Capital alla sua misura.", "Puts the windows you moved back in their places, and the Azeroth Capital window at its size." } },
 		{ cmd = "close", label = { "Chiudi tutto", "Close everything" },
 			tip = { "Chiude tutte le finestre dell'addon; di nuovo, le riapre.", "Closes every window of the addon; again, reopens them." } },
 		{ cmd = "sync", label = { "Sincronizza con l'app", "Sync with the app" },

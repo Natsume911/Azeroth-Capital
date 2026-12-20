@@ -78,12 +78,12 @@ function B.Tooltip(tt)
 	-- Listings under the merchant's price at this house, from a fresh scan.
 	local flips, flipProfit = 0, 0
 	if ns.Vendor then flips, flipProfit = ns.Vendor.FreshCount() end
-	if flips > 0 then tt:AddLine(string.format(ns.T("Arbitraggio NPC: %d, +%s · /ac vendor", "Vendor flips: %d, +%s · /ac vendor"), flips, ns.Coins(flipProfit)), 0.25, 0.75, 0.5) end
+	if flips > 0 then tt:AddLine(string.format(ns.T("Affari col mercante: %d, +%s · /ac vendor", "Vendor flips: %d, +%s · /ac vendor"), flips, ns.Coins(flipProfit)), 0.25, 0.75, 0.5) end
 	-- Requests for an enchant this character can do, in the last 15 minutes.
 	local asks = ns.Services and ns.Services.Count and ns.Services.Count() or 0
 	if asks > 0 then tt:AddLine(string.format(ns.T("Richieste di incantamento: %d · /ac ench", "Enchanting requests: %d · /ac ench"), asks), 0.25, 0.75, 0.5) end
 	tt:AddLine(" ")
-	tt:AddLine(ns.T("Clic: Oggi (prossimo passo, novità, opportunità) · Clic destro: terminale", "Click: Today (next step, news, opportunities) · Right click: terminal"), 0.6, 0.6, 0.6)
+	tt:AddLine(ns.T("Clic: Oggi (prossimo passo, novità, opportunità) · Clic destro: apri o chiudi la finestra", "Click: Today (next step, news, opportunities) · Right click: open or close the window"), 0.6, 0.6, 0.6)
 	tt:AddLine(ns.T("Maiusc+clic: Per cominciare · Trascina: sposta il pulsante", "Shift-click: To start · Drag: move the button"), 0.6, 0.6, 0.6)
 end
 

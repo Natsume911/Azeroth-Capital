@@ -197,7 +197,16 @@ do
 		if b:IsShown() and has(b.left:GetText(), "Minor Healing Potion") and b.o.kind == "craft" then recipe = b end
 	end
 	check(today.opps.title:IsShown() and recipe and has(recipe.right:GetText(), "+") and has(recipe.sub:GetText(), "ai prezzi della tua scansione"), "what is worth crafting, among the opportunities")
-	check(has(T.Footer(), "Senza app: prezzi dalla tua scansione di 5 min fa"), "the footer says where the prices come from")
+	-- The profession in the addon's language, as the Professions tab's
+	-- cards say it, not the game's English name.
+	check(recipe and AzerothCapitalDB.schematics[2330].prof == "Alchemy" and recipe.o.where == "Alchimia" and has(recipe.sub:GetText(), "Alchimia") and not has(recipe.sub:GetText(), "Alchemy"),
+		"the row's profession in Italian: " .. tostring(recipe and recipe.sub:GetText()))
+	check(has(T.Footer(), "Prezzi dalla tua scansione di 5 min fa"), "the footer says where the prices come from: " .. T.Footer())
+	-- Without the app: its offer once, a quiet chip where the sync button
+	-- goes, no link in the footer; no market of the app's in the header.
+	check(T.frame.app:IsShown() and not T.frame.sync:IsShown() and T.frame.app.label:GetText() == "Piano del giorno: app gratuita",
+		"the free app offered once, in a chip: " .. tostring(T.frame.app.label:GetText()))
+	check(not has(T.Footer(), "github") and not has(T.Footer(), "http") and T.frame.market:GetText() == "", "no link in the footer, no market of the app's: " .. T.Footer())
 
 	-- The search finds what the bags hold; the item says what is on sale.
 	check(T.Find("peace") == 2447 and T.Find("Silverleaf") == 765, "search by name without the app")
@@ -228,12 +237,25 @@ do
 	AzerothCapitalDB.scan = nil
 	T.Select("today")
 	check(has(today.guideTitle:GetText(), "Per cominciare") and has(today.guideLines[1]:GetText(), "Apri la casa d'aste"), "with no prices it says what to do")
-	check(has(T.Footer(), "Ancora nessun prezzo: apri la casa d'aste") and has(T.Footer(), "App gratuita (facoltativa): github.com/Natsume911/Azeroth-Capital"), "and so does the footer, with the free app's link: " .. T.Footer())
+	check(T.Footer() == "Ancora nessun prezzo: apri la casa d'aste" and T.frame.app:IsShown(), "and so does the footer, the free app's offer beside it: " .. T.Footer())
 
 	-- With the app back, the lists are the plan's again.
 	AzerothCapitalAppData = saved
 	T.Select("today")
-	check(not has(today.guideTitle:GetText(), "Per cominciare") and has(T.Footer(), "Dati dall'app"), "with the app, Today is the plan again: " .. tostring(today.guideTitle:GetText()))
+	check(not has(today.guideTitle:GetText(), "Per cominciare") and has(T.Footer(), "Prezzi dall'app, 1 h fa"), "with the app, Today is the plan again: " .. tostring(today.guideTitle:GetText()))
+	-- The app's market in the player's words, in the header only; the
+	-- prices' age once, in the footer, not in Today's line.
+	check(T.frame.market:GetText() == "EU · Normale · Alleanza", "the market in words: " .. tostring(T.frame.market:GetText()))
+	mock.printed = {}
+	ns.Command("status")
+	local status = table.concat(mock.printed, "\n")
+	check(has(status, "Dati dall'app: ") and has(status, "EU · Normale · Alleanza") and not has(status, "eu/normal"), "and in /ac status: " .. status)
+	check(not has(T.Footer(), "eu/") and not has(T.Footer(), "Normale") and has(T.Footer(), "Data by Umbral Market"), "the footer: the age and the source, no market: " .. T.Footer())
+	check(not has(today.header.text:GetText(), "prezzi") and not has(today.header.text:GetText(), "fa"), "Today's line leaves the age to the footer: " .. tostring(today.header.text:GetText()))
+	check(T.frame.sync:IsShown() and not T.frame.app:IsShown() and T.frame.sync:GetText() == "Sincronizza con l'app", "with the app, the sync button and no offer")
+	local planned
+	for _, o in ipairs(ns.Home.Opportunities(20)) do if o.key == "craft:2330" then planned = o end end
+	check(planned and has(planned.where, "Alchimia") and not has(planned.where, "Alchemy"), "the plan's craft on Today: its profession in Italian: " .. tostring(planned and planned.where))
 	T.Toggle()
 end
 

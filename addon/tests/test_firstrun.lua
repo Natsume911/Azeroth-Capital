@@ -194,7 +194,7 @@ do
 	-- The free app's link, to copy, when asked for.
 	ns.CopyAppLink()
 	local box = ns.Items.Box()
-	check(box and box:IsShown() and box.edit:GetText() == "github.com/Natsume911/Azeroth-Capital/releases" and has(box.title:GetText(), "App desktop gratuita"), "it shows the link, selected, ready to copy")
+	check(box and box:IsShown() and box.edit:GetText() == "https://azerothcapital.com/download/" and has(box.title:GetText(), "App desktop gratuita"), "it shows the link to the site's download page, selected, ready to copy: " .. tostring(box.edit:GetText()))
 	box:Hide()
 end
 
@@ -210,7 +210,7 @@ do
 	lines = chat()
 	local all = joined(lines)
 	check(#lines > 20 and has(all, "/ac sync — scambia i dati con l'app (salva e ricarica) (app)") and has(all, "/ac recipes") and has(all, "/ac notices — avvisi dell'app sulle tue aste (app)")
-		and has(lines[1], "github.com/Natsume911/Azeroth-Capital"), "help all: every command, the app's tagged (app), its link once: " .. all)
+		and has(lines[1], "https://azerothcapital.com/download/") and not has(all, "github"), "help all: every command, the app's tagged (app), its link once: " .. all)
 	local tagged = 0
 	for _, l in ipairs(lines) do if l:sub(-6) == " (app)" then tagged = tagged + 1 end end
 	check(tagged == 5, "five commands need the app: sync, shop, recipes, notices, route: " .. tagged)
@@ -224,16 +224,16 @@ do
 	check(has(joined(chat()), "App: non collegata (facoltativa)"), "/ac status: the app is optional")
 	ns.Command("notices")
 	local l = chat()
-	check(#l == 1 and has(l[1], "github.com/Natsume911/Azeroth-Capital") and has(l[1], "In gioco: alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te."), "/ac notices: the link and the game's own way: " .. joined(l))
+	check(#l == 1 and has(l[1], "https://azerothcapital.com/download/") and has(l[1], "In gioco: alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te."), "/ac notices: the link and the game's own way: " .. joined(l))
 	ns.Command("recipes")
 	l = chat()
-	check(#l == 1 and has(l[1], "serve l'app desktop gratuita (facoltativa), github.com/Natsume911/Azeroth-Capital") and has(l[1], "In gioco: passa il mouse su una ricetta"), "/ac recipes: the link and the tooltip instead: " .. joined(l))
+	check(#l == 1 and has(l[1], "serve l'app desktop gratuita (facoltativa), https://azerothcapital.com/download/") and has(l[1], "In gioco: passa il mouse su una ricetta"), "/ac recipes: the link and the tooltip instead: " .. joined(l))
 	ns.Command("route")
 	l = chat()
 	check(#l == 1 and has(l[1], "I percorsi di raccolta: serve l'app desktop gratuita"), "/ac route: the link once: " .. joined(l))
 	ns.Command("shop")
 	l = chat()
-	check(#l == 1 and has(l[1], "github.com/Natsume911/Azeroth-Capital") and has(l[1], "In gioco: apri la tua professione"), "/ac shop with nothing to buy: where the plan comes from, and the path instead: " .. joined(l))
+	check(#l == 1 and has(l[1], "https://azerothcapital.com/download/") and has(l[1], "In gioco: apri la tua professione"), "/ac shop with nothing to buy: where the plan comes from, and the path instead: " .. joined(l))
 end
 
 -- /ac feedback and /ac discord: the links to copy (the game opens none).
@@ -279,13 +279,20 @@ end
 do
 	mock.reloads, mock.printed = 0, {}
 	ns.Command("")
-	check(T.frame:IsShown() and T.frame.sync:GetText() == "App desktop gratuita", "the terminal's button: the free app, not a sync: " .. tostring(T.frame.sync:GetText()))
-	check(has(T.frame.footer:GetText(), "Ancora nessun prezzo: apri la casa d'aste, li leggo in pochi secondi") and has(T.frame.footer:GetText(), "github.com/Natsume911/Azeroth-Capital"), "the footer: how to get prices, and the app's link: " .. T.frame.footer:GetText())
-	check(select(2, T.Footer():gsub("github", "")) == 1, "the link said once")
-	T.frame.sync:Click()
+	-- The free app's offer once, one short line in a quiet chip where the
+	-- sync button goes; the footer says how to get prices, no link.
+	check(T.frame:IsShown() and T.frame.app:IsShown() and not T.frame.sync:IsShown() and T.frame.app.label:GetText() == "Piano del giorno: app gratuita",
+		"the terminal's offer: the free app, not a sync: " .. tostring(T.frame.app.label:GetText()))
+	check(T.frame.footer:GetText() == "Ancora nessun prezzo: apri la casa d'aste", "the footer: how to get prices, and no link: " .. T.frame.footer:GetText())
+	for _, tab in ipairs({ "market", "professions", "sell", "commands", "today" }) do
+		T.Select(tab)
+		check(T.frame.app:IsShown() and not has(T.frame.footer:GetText(), "app") and not has(T.frame.footer:GetText(), "http"), "the offer once on " .. tab .. ": " .. T.frame.footer:GetText())
+	end
+	T.frame.app:Click()
 	local l = chat()
-	check(mock.reloads == 0 and #l == 1 and has(l[1], "github.com/Natsume911/Azeroth-Capital/releases") and has(l[1], "Premi di nuovo"), "the first press: no reload, the link and what a second press does: " .. joined(l))
-	check(ns.Items.Box():IsShown() and ns.Items.Box().edit:GetText() == "github.com/Natsume911/Azeroth-Capital/releases", "the link in the copy box")
+	check(mock.reloads == 0 and #l == 1 and has(l[1], "https://azerothcapital.com/download/") and has(l[1], "Premi di nuovo"), "the first press: no reload, the link and what a second press does: " .. joined(l))
+	check(ns.Items.Box():IsShown() and ns.Items.Box().edit:GetText() == "https://azerothcapital.com/download/", "the link in the copy box")
+	check(T.frame.sync:IsShown() and not T.frame.app:IsShown(), "the sync button in its place")
 	check(T.frame.sync:GetText() == "Ricarica: app installata", "the button now reloads, for an app just installed: " .. tostring(T.frame.sync:GetText()))
 	T.frame.sync:Click()
 	check(mock.reloads == 1 and S.SyncPending(), "the second press reloads")

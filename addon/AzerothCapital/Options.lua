@@ -41,8 +41,8 @@ O.ITEMS = {
 		set = function(on) ns.db.settings.tooltip = on and true or false end },
 	{ key = "autoscan", cmd = "autoscan", label = { "Scansione quando apri l'asta", "Scan when the auction house opens" },
 		line = { "Legge tutti i prezzi se l'ultima scansione ha più di mezz'ora.", "Reads every price when the last scan is over half an hour old." },
-		help = { "Quando apri la casa d'aste legge da sola tutti i prezzi della casa, se l'ultima scansione ha più di mezz'ora. Spenta, la scansione si fa a mano: scheda Mercato del terminale o /ac scan.",
-			"When you open the auction house, reads every price of the house by itself, if the last scan is over half an hour old. Off, you scan by hand: the terminal's Market tab or /ac scan." },
+		help = { "Quando apri la casa d'aste legge da sola tutti i prezzi della casa, se l'ultima scansione ha più di mezz'ora. Spenta, la scansione si fa a mano: scheda Mercato o /ac scan.",
+			"When you open the auction house, reads every price of the house by itself, if the last scan is over half an hour old. Off, you scan by hand: the Market tab or /ac scan." },
 		state = function() return settings().autoScan ~= false end,
 		set = function(on) ns.db.settings.autoScan = on and true or false end },
 	{ key = "guard", cmd = "guard", label = { "Prezzo giusto quando vendi", "Price check when you sell" },
@@ -62,8 +62,8 @@ O.ITEMS = {
 		help = { "Alla cassetta: oro, acquisti e aste tornate, da sola; le lettere dei giocatori restano. In banca: i reagenti che servono ancora al piano e quello che è da vendere ora. Dal mercante non compra mai da sola: ogni acquisto resta un tuo clic. In Avanzate, una per una.",
 			"At the mailbox: gold, purchases and returned auctions, by itself; players' letters stay. At the bank: the reagents the plan still needs and what is to be sold now. At a merchant it never buys by itself: every purchase stays your click. Under Advanced, one by one." } },
 	{ key = "sounds", members = { "sound", "vendorSound", "enchSound" }, label = { "Suoni", "Sounds" },
-		line = { "Tutti i suoni dell'addon: avvisi, arbitraggio NPC, incantamenti.", "Every sound of the addon: alerts, vendor flips, enchanting." },
-		help = { "Spento, l'addon non fa nessun suono, con ogni personaggio: né gli avvisi delle aste, né l'arbitraggio NPC, né le richieste di incantamento. Riacceso, ogni suono torna com'era. In Avanzate, uno per uno.",
+		line = { "Tutti i suoni dell'addon: avvisi, affari col mercante, incantamenti.", "Every sound of the addon: alerts, vendor flips, enchanting." },
+		help = { "Spento, l'addon non fa nessun suono, con ogni personaggio: né gli avvisi delle aste, né gli affari col mercante, né le richieste di incantamento. Riacceso, ogni suono torna com'era. In Avanzate, uno per uno.",
 			"Off, the addon makes no sound at all, on every character: not the auction alerts, the vendor flips or the enchanting requests. On again, each sound comes back as it was. Under Advanced, one by one." } },
 	{ key = "enchOpen", label = { "Richieste di incantamento", "Enchanting requests" },
 		line = { "Se in chat chiedono un tuo incantamento, apre la risposta pronta.", "When chat asks for an enchant you can do, opens a reply ready." },
@@ -87,8 +87,8 @@ O.ITEMS = {
 	-- The look of the addon's windows (Theme.lua): Obsidian, or Classic.
 	{ key = "classic", cmd = "theme", label = { "Stile classico", "Classic style" },
 		line = { "Le cornici del gioco al posto del nero e oro di Obsidian.", "The game's own frames instead of Obsidian's black and gold." },
-		help = { "Il terminale, la scheda «Per cominciare» e la barra del prossimo passo con le cornici e i colori delle finestre del gioco. Spento: Obsidian, scuro e oro come l'app. Cambia subito, senza ricaricare.",
-			"The terminal, the «To start» card and the next-step bar with the frames and colours of the game's own windows. Off: Obsidian, dark and gold like the app. It changes at once, no reload." },
+		help = { "La finestra di Azeroth Capital, la scheda «Per cominciare» e la barra del prossimo passo con le cornici e i colori delle finestre del gioco. Spento: Obsidian, scuro e oro come l'app. Cambia subito, senza ricaricare.",
+			"The Azeroth Capital window, the «To start» card and the next-step bar with the frames and colours of the game's own windows. Off: Obsidian, dark and gold like the app. It changes at once, no reload." },
 		state = function() return ns.Theme ~= nil and ns.Theme.Name() == "classic" end,
 		set = function(on)
 			if ns.Theme then ns.Theme.Set(on and "classic" or "obsidian") else ns.db.settings.theme = on and "classic" or nil end
@@ -109,8 +109,8 @@ O.ITEMS = {
 		state = function() return settings().auctionatorBuy == true end,
 		set = function(on) ns.db.settings.auctionatorBuy = on or nil end },
 	{ key = "minimap", cmd = "minimap", label = { "Pulsante sulla minimappa", "Minimap button" },
-		line = { "Clic: prossimo passo; destro: terminale.", "Click: next step; right click: terminal." },
-		help = { "Il tooltip dice il piano di oggi. Clic: il prossimo passo. Clic destro: il terminale.", "Its tooltip says today's plan. Click: the next step. Right click: the terminal." },
+		line = { "Clic: prossimo passo; destro: la finestra.", "Click: next step; right click: the window." },
+		help = { "Il tooltip dice il piano di oggi. Clic: il prossimo passo. Clic destro: apre o chiude la finestra di Azeroth Capital.", "Its tooltip says today's plan. Click: the next step. Right click: opens or closes the Azeroth Capital window." },
 		state = function() return settings().minimap ~= false end,
 		set = function(on)
 			if ns.MinimapButton then
@@ -158,15 +158,15 @@ O.ITEMS = {
 		keys = { "alertSound" },
 		state = function() return settings().alertSound ~= false end,
 		set = function(on) ns.db.settings.alertSound = on and true or false end },
-	{ key = "vendorAlerts", cmd = "vendor alerts", label = { "Avvisi dell'arbitraggio NPC", "Vendor flipping alerts" },
+	{ key = "vendorAlerts", cmd = "vendor alerts", label = { "Avvisi degli affari col mercante", "Vendor flipping alerts" },
 		line = { "Inserzioni sotto il prezzo del mercante.", "Listings under the merchant's price." },
-		help = { "Dopo una scansione, una riga e un avviso in alto per le inserzioni nuove sotto il prezzo del mercante (soglie nella scheda Arbitraggio del terminale).",
-			"After a scan, a line and a notice at the top for new listings under the merchant's price (thresholds in the terminal's Vendor flip tab)." },
+		help = { "Dopo una scansione, una riga e un avviso in alto per le inserzioni nuove sotto il prezzo del mercante (soglie in Compravendita, Affari col mercante).",
+			"After a scan, a line and a notice at the top for new listings under the merchant's price (thresholds in Trade, Vendor flip)." },
 		state = function() return ns.Vendor ~= nil and ns.Vendor.AlertsOn() end,
 		set = function(on) if ns.Vendor and ns.Vendor.AlertsOn() ~= on then ns.Vendor.ToggleAlerts() end end },
-	{ key = "vendorSound", cmd = "vendor sound", label = { "Suono dell'arbitraggio NPC", "Vendor flipping sound" },
+	{ key = "vendorSound", cmd = "vendor sound", label = { "Suono degli affari col mercante", "Vendor flipping sound" },
 		line = { "Con il suo avviso. Spento di base.", "With its alert. Off by default." },
-		help = { "Un suono con l'avviso di una nuova opportunità di arbitraggio NPC. Spento di base.", "A sound with the alert of a new vendor flip. Off by default." },
+		help = { "Un suono con l'avviso di un nuovo affare col mercante. Spento di base.", "A sound with the alert of a new vendor flip. Off by default." },
 		keys = { "flipSound" },
 		state = function() return ns.Vendor ~= nil and ns.Vendor.SoundOn() end,
 		set = function(on) if ns.Vendor and ns.Vendor.SoundOn() ~= on then ns.Vendor.ToggleSound() end end },
@@ -656,7 +656,7 @@ function fill(f)
 	-- next choice), the terminal's size, the windows, the self-test.
 	f.sure = button(f.advanced, 280, function() return ns.T("Spesa del percorso: ", "Path shopping: ") .. O.SureText() end, O.CycleSure)
 	f.smaller = button(f.advanced, 28, function() return "-" end, function() O.SetScale(O.Scale() - 0.1) end)
-	f.scale = button(f.advanced, 150, function() return string.format(ns.T("Terminale al %d%%", "Terminal at %d%%"), math.floor(O.Scale() * 100 + 0.5)) end, function() O.SetScale(1) end)
+	f.scale = button(f.advanced, 150, function() return string.format(ns.T("Finestra al %d%%", "Window at %d%%"), math.floor(O.Scale() * 100 + 0.5)) end, function() O.SetScale(1) end)
 	f.larger = button(f.advanced, 28, function() return "+" end, function() O.SetScale(O.Scale() + 0.1) end)
 	f.windows = button(f.advanced, 280, function() return ns.T("Rimetti le finestre al loro posto", "Put the windows back in their places") end, function() if ns.Command then ns.Command("windows") end end)
 	f.selftest = button(f.advanced, 214, function() return ns.T("Autodiagnosi ed errori", "Self-test and errors") end, function() ns.Selftest() end)
@@ -667,7 +667,7 @@ function fill(f)
 	-- Under both pages: the way to the other one, the terminal, feedback.
 	f.more = button(f, 180, function() return O.page == "advanced" and ns.T("‹ Principali", "‹ Main") or ns.T("Avanzate ›", "Advanced ›") end,
 		function() O.ShowPage(O.page == "advanced" and "main" or "advanced") end)
-	f.terminal = button(f, 180, function() return ns.T("Apri il terminale", "Open the terminal") end, function() if ns.Terminal then ns.Terminal.Show() end end)
+	f.terminal = button(f, 180, function() return ns.T("Apri Azeroth Capital", "Open Azeroth Capital") end, function() if ns.Terminal then ns.Terminal.Show() end end)
 	f.feedback = button(f, 212, function() return ns.T("Feedback e Discord", "Feedback and Discord") end, function() ns.ShowFeedback() end)
 
 	O.ShowPage(O.page)

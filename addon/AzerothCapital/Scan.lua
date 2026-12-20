@@ -595,6 +595,24 @@ local function houseLabel(market)
 end
 S.HouseLabel = houseLabel
 
+-- Realm rulesets as the game's clients call them.
+local RULESETS = {
+	normal = { "Normale", "Normal" }, pvp = { "PvP", "PvP" }, rp = { "GdR", "RP" }, ["rp-pvp"] = { "GdR-PvP", "RP-PvP" },
+	hardcore = { "Hardcore", "Hardcore" },
+}
+
+-- A market's key in the player's words: "eu/rp/alliance" → «EU · GdR ·
+-- Alleanza»; a goblin town's house «EU · Normale · Blackwater». The
+-- character's own market without `market`; nil for a key that is none.
+function S.MarketText(market)
+	if market == nil then market = S.Market and S.Market() end
+	if type(market) ~= "string" then return nil end
+	local region, ruleset, house = market:match("^([^/]+)/([^/]+)/([^/]+)$")
+	if not region then return nil end
+	local r = RULESETS[ruleset]
+	return string.format("%s · %s · %s", region:upper(), r and ns.T(r[1], r[2]) or ruleset, houseLabel(market) or house)
+end
+
 -- "scan 5 min ago" / "scansione di 5 min fa" (nil without a scan); the
 -- house is named when it is not the one the player is at.
 function S.AgeText()

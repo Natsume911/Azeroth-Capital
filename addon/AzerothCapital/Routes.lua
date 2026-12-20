@@ -143,7 +143,7 @@ function ns.ShowRoute(zone)
 		if not ns.AppData() then
 			ns.Print(ns.NeedsApp({ "I percorsi di raccolta", "Gathering routes" }, { "/ac mark segna un punto sulla mappa dove sei.", "/ac mark marks a point on the map where you stand." }))
 		else
-			ns.Print(ns.T("Nessun percorso: crealo nell'app (Mappe) ed esportalo, poi Sincronizza nel terminale.", "No route: plan one in the app (Maps), export it, then Sync in the terminal."))
+			ns.Print(ns.T("Nessun percorso: crealo nell'app (Mappe) ed esportalo, poi Sincronizza (/ac sync).", "No route: plan one in the app (Maps), export it, then Sync (/ac sync)."))
 		end
 		return false
 	end

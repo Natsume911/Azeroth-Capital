@@ -221,6 +221,13 @@ local function toTab(tab)
 	return function() if ns.Terminal then ns.Terminal.Select(tab) end end
 end
 
+-- A profession's name in the addon's language, as the Professions tab's
+-- cards say it («Cucina», not the game's «Cooking»).
+local function professionLabel(name)
+	local slug = ns.ProfessionSlug and ns.ProfessionSlug(name)
+	return ns.Plain((slug and ns.ProfessionLabel and ns.ProfessionLabel(slug)) or name)
+end
+
 -- The plan's crafts still to make (the app's), else the recipes that pay
 -- most at this house's prices: the materials bought first when the bags
 -- lack them, the products posted (or sold to a merchant) after.
@@ -244,7 +251,7 @@ local function crafts(out)
 				out[#out + 1] = {
 					kind = "craft", key = "craft:" .. tostring(line.spell),
 					what = string.format(ns.T("Crea %d %s", "Craft %d %s"), left, ns.Plain(line.name or (sch and sch.name) or "")),
-					where = tostring(prof or ns.T("professione", "profession")) .. (ready < left and (" · " .. ns.T("prima la casa d'aste", "auction house first")) or ""),
+					where = (prof and professionLabel(prof) or ns.T("professione", "profession")) .. (ready < left and (" · " .. ns.T("prima la casa d'aste", "auction house first")) or ""),
 					why = ready >= left and ns.T("nel piano dell'app · materiali pronti", "in the app's plan · materials ready")
 						or ns.T("nel piano dell'app · materiali da comprare", "in the app's plan · materials to buy"),
 					gold = profit * left / math.max(1, total),
@@ -270,7 +277,7 @@ local function crafts(out)
 		out[#out + 1] = {
 			kind = "craft", key = "recipe:" .. tostring(v.spell or k),
 			what = string.format(ns.T("Crea %d %s", "Craft %d %s"), n, ns.Plain(v.name or "")),
-			where = tostring(sch and sch.prof or ns.T("professione", "profession")),
+			where = sch and sch.prof and professionLabel(sch.prof) or ns.T("professione", "profession"),
 			why = string.format(ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices"), ns.Coins(v.profit)),
 			gold = num(v.profit) * n, sale = H.SaleChance(s, n), legs = legs, item = v.out, click = toTab("production"),
 			spell = v.spell, prof = sch and sch.prof, cost = num(v.cost) * math.max(0, n - num(v.craftable)),
@@ -288,8 +295,8 @@ local function flips(out)
 	local age = V.Age and V.Age() or 0
 	out[#out + 1] = {
 		kind = "vendor", key = "vendor",
-		what = string.format(ns.T("Arbitraggio NPC: %d sotto il prezzo del mercante", "Vendor flips: %d under a merchant's price"), n),
-		where = ns.T("casa d'aste → mercante", "auction house → merchant"),
+		what = string.format(ns.T("Affari col mercante: %d sotto il suo prezzo", "Vendor flips: %d under a merchant's price"), n),
+		where = ns.T("dalla casa d'aste al mercante", "from the auction house to a merchant"),
 		why = age < 60 and ns.T("dalla scansione appena fatta", "from the scan just done")
 			or string.format(ns.T("dalla scansione di %s fa", "from the scan %s ago"), ns.News.Age(ns.Now() - age)),
 		gold = profit, sale = 1,
@@ -372,7 +379,7 @@ local function bargains(out)
 		out[#out + 1] = {
 			kind = "carry", key = "carry:" .. tostring(l.i),
 			what = string.format(ns.T("%d× %s: da portare", "%d× %s: to carry"), n, ns.Plain(l.name or name(l.i))),
-			where = house(l.at) .. " → " .. house(l.to),
+			where = string.format(ns.T("%s, poi %s", "%s, then %s"), house(l.at), house(l.to)),
 			why = days and string.format(ns.T("si vende in circa %d giorni", "sells in about %d days"), math.max(1, math.floor(days + 0.5))) or ns.T("tra le case d'asta", "between the auction houses"),
 			gold = num(l.p), sale = days and clamp(H.HORIZON / math.max(days, 0.01), 0, 1) or nil, conf = conf,
 			legs = { { at = "auction", work = A.buy }, { at = "house", work = A.post } },
@@ -398,8 +405,8 @@ local function paths(out)
 			out[#out + 1] = {
 				kind = "path", key = "path:" .. tostring(p.name),
 				what = string.format(ns.T("Crea %d %s (verso 300)", "Craft %d %s (to 300)"), n, ns.Plain(step.name or "")),
-				where = tostring(p.name),
-				why = string.format(ns.T("%s da %d a %d", "%s from %d to %d"), tostring(p.name), num(row.from), num(row.to)),
+				where = professionLabel(p.name),
+				why = string.format(ns.T("%s da %d a %d", "%s from %d to %d"), professionLabel(p.name), num(row.from), num(row.to)),
 				gold = -num(row.net), sale = 1, legs = legs, click = toTab("production"), spell = step.spell, prof = p.name,
 			}
 		end
@@ -493,7 +500,7 @@ local function farms(out, extra)
 			o.legs = { { at = "farm", spot = place, work = H.FARM_MINUTES } }
 			out[#out + 1] = o
 		else
-			o.why = string.format(ns.T("%s · ritmo non misurato: farma qui 10 minuti", "%s · pace not measured: farm here 10 minutes"), worth)
+			o.why = string.format(ns.T("%s · farma qui 10 minuti e ti dico quanto rende", "%s · farm here 10 minutes and I'll tell you what it pays"), worth)
 			extra[#extra + 1] = o
 		end
 	end
@@ -643,12 +650,6 @@ function H.Crafting(name)
 	return open == name or (a ~= nil and a == b)
 end
 
--- A profession's name in the addon's language.
-local function professionLabel(name)
-	local slug = ns.ProfessionSlug and ns.ProfessionSlug(name)
-	return ns.Plain((slug and ns.ProfessionLabel and ns.ProfessionLabel(slug)) or name)
-end
-
 -- A secure button that opens a profession (only those may), from any of
 -- its names: nil when the character has none such, or its window is open.
 -- `spell`: the recipe to pick once it opens.
@@ -697,7 +698,7 @@ function H.Action(o)
 		end
 		return toAuction() or market()
 	elseif o.kind == "vendor" then
-		return { kind = "action", label = ns.T("Mostra l'arbitraggio NPC", "Show the vendor flips"), short = ns.T("Mostra", "Show"), run = function() o.click() return true end }
+		return { kind = "action", label = ns.T("Mostra gli affari col mercante", "Show the vendor flips"), short = ns.T("Mostra", "Show"), run = function() o.click() return true end }
 	elseif o.kind == "resale" or o.kind == "restock" then
 		-- At a merchant already: the labels on its goods say what to buy.
 		if S and S.at == "merchant" then return nil end
@@ -764,9 +765,42 @@ function H.SureText(o)
 	return ns.T("incerto", "uncertain")
 end
 
--- «Circa +7s 20c in ~3 min · probabile».
-function H.FiguresText(o)
-	return string.format(ns.T("Circa %s in %s · %s", "About %s in %s · %s"), Th().gain .. ns.Signed(o.gold) .. "|r", H.MinutesText(o.minutes), H.SureText(o))
+-- «Circa +7s 20c in ~3 min · probabile». `unsure`: no word on how sure
+-- (the app's plan: its figure is already what it expects).
+function H.FiguresText(o, unsure)
+	local gold = Th().gain .. ns.Signed(o.gold) .. "|r"
+	if unsure then return string.format(ns.T("Circa %s in %s", "About %s in %s"), gold, H.MinutesText(o.minutes)) end
+	return string.format(ns.T("Circa %s in %s · %s", "About %s in %s · %s"), gold, H.MinutesText(o.minutes), H.SureText(o))
+end
+
+-- The work of the app's plan's step (Session.lua S.PlanTask), as the list
+-- counts the same work (the sources above): its minutes are the list's
+-- for a row of that kind (H.Minutes), never a figure the app did not give
+-- turned into one. nil for a kind the list has no row like.
+function H.PlanLegs(task)
+	if type(task) ~= "table" then return nil end
+	local n = math.max(1, num(task.n))
+	local k = task.kind
+	if k == "craft" or k == "cooldown" then
+		local legs = {}
+		-- Its materials bought first, when the plan ties gold in them.
+		if task.place == "auction" then legs[#legs + 1] = { at = "auction", work = A.buy } end
+		legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * n }
+		legs[#legs + 1] = { at = "auction", work = A.post }
+		return legs
+	elseif k == "flip" then
+		return { { at = "auction", work = A.buy }, { at = "merchant", work = A.merchantSell } }
+	elseif k == "disenchant" then
+		return { { at = "auction", work = A.buy }, { at = "bags", work = A.disenchantEach * n } }
+	elseif k == "carry" then
+		return { { at = "auction", work = A.buy }, { at = "house", work = A.post } }
+	elseif k == "resale" then
+		return { { at = "merchant", work = A.merchantBuy }, { at = "auction", work = A.post } }
+	elseif k == "sell" then
+		if task.bank then return { { at = "bank", work = 0 }, { at = "auction", work = A.post } } end
+		return { { at = "auction", work = A.post } }
+	end
+	return nil
 end
 
 -- Gold an hour at a glance, every row alike: «12g/ora» (whole gold from
@@ -796,9 +830,11 @@ end
 --      learn, what to sell);
 --   5. nothing left: all done, with the session's gold.
 -- { source = "guide" | "opportunity" | "done", title, figures, detail,
--- item, kind, rate, tip, o, next, button = { kind = "guide" (the guide's
--- own: `key` at the auction house) | "action" | "open" | "none", label,
--- enabled, run, prof, spell } }. Reads only.
+-- item, kind, gold, minutes, rate, tip, o, next, button = { kind = "guide"
+-- (the guide's own: `key` at the auction house) | "action" | "open" |
+-- "none", label, enabled, run, prof, spell } }. Every one action with a
+-- figure says it alike: about how much, in how long, the gold an hour.
+-- Reads only.
 function H.Hero()
 	local S = ns.Session
 	local n = (S and S.Next and S.Next()) or {}
@@ -806,6 +842,21 @@ function H.Hero()
 	local task = type(n.task) == "table" and n.task or nil
 	local function guide(source)
 		local hero = { source = source or "guide", title = n.title, detail = n.detail, next = n, first = n.first, item = task and task.item, kind = task and task.key }
+		-- The app's plan's step with what the app expects it to add: that
+		-- figure, the list's minutes for the same work and so the gold an
+		-- hour, as an opportunity's (its sale already counted by the app's
+		-- figure). With no figure from the app, none.
+		local legs = task and task.key == "plan" and tonumber(task.gain) and H.PlanLegs(task)
+		if legs then
+			local minutes = H.Minutes(legs, S and S.at, currentMap())
+			hero.gold, hero.minutes = task.gain, minutes
+			hero.rate = H.Rate({ gold = task.gain, sale = 1, minutes = minutes })
+			hero.figures = H.FiguresText(hero, true)
+			-- The figure said once: the line under it keeps where it comes from.
+			if n.brief then hero.detail = n.brief end
+			hero.tip = { n.title, task.brief, string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
+				ns.Signed(hero.rate), ns.Signed(hero.gold), H.MinutesText(minutes)) }
+		end
 		if b.kind == "open" then
 			hero.button = { kind = "open", label = b.label, prof = b.prof, spell = task and task.spell }
 		elseif b.kind == "none" or not b.kind then
@@ -824,7 +875,7 @@ function H.Hero()
 	if o then
 		local why = (o.why and o.why ~= "") and o.why or nil
 		return {
-			source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, rate = o.rate, figures = H.FiguresText(o),
+			source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, gold = o.gold, minutes = o.minutes, rate = o.rate, figures = H.FiguresText(o),
 			detail = tostring(o.where or "") .. (why and ((o.where and o.where ~= "") and " · " or "") .. why or ""),
 			tip = H.Tip(o), button = H.Action(o) or { kind = "none" }, next = n,
 		}

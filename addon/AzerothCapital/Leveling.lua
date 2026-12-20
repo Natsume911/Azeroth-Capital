@@ -420,7 +420,7 @@ function L.LearnText(step, learn, slug, short)
 	end
 	-- A guess: from where it turns yellow, the latest it can be; say so,
 	-- and what the trainer's window said when one was read.
-	local text = string.format(ns.T("Prima impara %s dall'istruttore%s (da confermare dall'istruttore).", "First learn %s from the trainer%s (to be confirmed at the trainer)."), recipe,
+	local text = string.format(ns.T("Prima impara %s dall'istruttore%s (una stima: l'istruttore te lo dice quando gli parli).", "First learn %s from the trainer%s (an estimate: the trainer tells you when you talk to them)."), recipe,
 		learn.skill and string.format(ns.T(", al più tardi da abilità %d", ", at the latest from skill %d"), learn.skill) or "")
 	if slug and ns.Trainer and ns.Trainer.Fact and ns.Trainer.Seen then
 		local at, cost = ns.Trainer.Fact(slug, num(step.p), step.n)
@@ -570,11 +570,11 @@ function L.ToNextText(rows, skill, memo)
 	return string.format(ns.T("da %d a %d si ripaga%s; hai %s", "%d to %d pays for itself%s; you have %s"), t.from, t.to, tools, ns.Coins(money))
 end
 
--- «Per salire: prima impara Enchanted Thorium Bar dall'istruttore (da
--- abilità 250, da confermare), poi 10 creazioni fino a 260.»: the step a
--- recipe still to learn stands in front of, in one sentence (the
--- profession window's pane and its key). nil for a recipe known.
-function L.LearnFirst(row, slug)
+-- What to do first about a recipe still to learn, as a clause: «prima
+-- compra «Formula: Wizard Oil» all'asta (circa 5g 76s)», «prima impara
+-- Enchanted Thorium Bar dall'istruttore (da abilità 250, stima)». nil for
+-- a recipe known.
+local function learnClause(row, slug)
 	if not (row and row.kind == "c" and row.learn) then return nil end
 	local s, learn = row.step, row.learn
 	local recipe = L.Name(s)
@@ -596,11 +596,31 @@ function L.LearnFirst(row, slug)
 		local detail = {}
 		if at then detail[#detail + 1] = string.format(ns.T("da abilità %d", "from skill %d"), at) end
 		if cost then detail[#detail + 1] = ns.Money(cost) end
-		if not sure then detail[#detail + 1] = ns.T("da confermare", "to be confirmed") end
+		-- The path's estimate until a trainer's window says: called one.
+		if not sure then detail[#detail + 1] = ns.T("stima", "estimate") end
 		first = string.format(ns.T("prima impara %s dall'istruttore%s", "first learn %s at the trainer%s"), recipe, #detail > 0 and (" (" .. table.concat(detail, ", ") .. ")") or "")
 	end
+	return first
+end
+
+-- «Per salire: prima impara Enchanted Thorium Bar dall'istruttore (da
+-- abilità 250, stima), poi 10 creazioni fino a 260.»: the step a recipe
+-- still to learn stands in front of, in one sentence (the profession
+-- window's pane and its key, a card's hover). nil for a recipe known.
+function L.LearnFirst(row, slug)
+	local first = learnClause(row, slug)
+	if not first then return nil end
 	local crafts = row.crafts and string.format(ns.T(", poi %d creazioni fino a %d", ", then %d crafts to %d"), row.crafts, num(row.to)) or ""
 	return ns.T("Per salire: ", "To level: ") .. first .. crafts .. "."
+end
+
+-- The same first step alone, short enough for a line that has the
+-- stretch above it (a profession's card): «Prima compra «Formula: Wizard
+-- Oil» all'asta (circa 5g 76s)». nil for a recipe known.
+function L.LearnStep(row, slug)
+	local first = learnClause(row, slug)
+	if not first then return nil end
+	return first:sub(1, 1):upper() .. first:sub(2)
 end
 
 -- What the next task asks when the path's next recipe is still to learn

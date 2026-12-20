@@ -119,18 +119,19 @@ function U.CycleFilter(key)
 	U.Refresh()
 end
 
--- What a header says of its filter: "Profit ≥ 50s".
+-- What a header says of its filter: "Profit min 50s", "Buy max 12s"
+-- (words the game's fonts draw: they have no ≤ or ≥).
 function U.FilterText(key)
 	local f = U.filter[key]
 	if not f then return nil end
 	local c = ns.Coins
-	if key == "buy" then return "≤ " .. c(f) end
-	if key == "vs" then return "≥ " .. c(f) end
-	if key == "n" then return "≥ " .. f end
-	if key == "c" then return f == -1 and ns.T("≤ il tuo oro", "≤ your gold") or ("≤ " .. c(f)) end
-	if key == "p" then return "≥ " .. c(f) end
-	if key == "roi" then return "≥ " .. math.floor(f / 100) .. "%" end
-	if key == "age" then return "≤ 5 min" end
+	if key == "buy" then return "max " .. c(f) end
+	if key == "vs" then return "min " .. c(f) end
+	if key == "n" then return "min " .. f end
+	if key == "c" then return f == -1 and ns.T("entro il tuo oro", "within your gold") or ("max " .. c(f)) end
+	if key == "p" then return "min " .. c(f) end
+	if key == "roi" then return "min " .. math.floor(f / 100) .. "%" end
+	if key == "age" then return "max 5 min" end
 	if key == "state" then return f == 1 and ns.T("verificati", "verified") or ns.T("controllati", "checked") end
 	if key == "name" then return f == 1 and ns.T("commodity", "commodities") or ns.T("oggetti", "items") end
 	return nil
@@ -424,7 +425,9 @@ function U.Fill(p)
 	for key, h in pairs(p.heads) do
 		local col = h.col
 		local label = ns.T(col.label[1], col.label[2])
-		if U.sortKey == key then label = label .. (U.sortDesc and " ▼" or " ▲") end
+		-- The sort's direction in letters the game's fonts have: "v" the
+		-- biggest first, "^" the smallest first.
+		if U.sortKey == key then label = label .. (U.sortDesc and " v" or " ^") end
 		local f = U.FilterText(key)
 		if f then label = label .. " |cff66db80" .. f .. "|r" end
 		h.label:SetText(label)
@@ -504,7 +507,7 @@ end
 -- something (/ac vendor opens it anyway).
 if T and T.TABS then
 	-- A view of the Trade tab (Terminal.lua T.GROUPS), beside Sell.
-	table.insert(T.TABS, 6, { id = "vendor", label = { "Arbitraggio", "Vendor flip" }, build = U.Build, fill = U.Fill })
+	table.insert(T.TABS, 6, { id = "vendor", label = { "Affari col mercante", "Vendor flip" }, build = U.Build, fill = U.Fill })
 	if T.SHOWN then T.SHOWN.vendor = U.Found end
 end
 V.OnChange(function() ns.Debounce("vendorui", 0.2, U.Refresh) end)

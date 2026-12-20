@@ -915,7 +915,7 @@ AzerothCapitalDB = {
 				["ok"] = true,
 			},
 			[14] = {
-				["n"] = "Arbitraggio NPC",
+				["n"] = "Affari col mercante",
 				["ok"] = true,
 			},
 			[15] = {

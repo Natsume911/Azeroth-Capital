@@ -225,11 +225,11 @@ end
 function N.ActionText(action)
 	local name = type(action) == "string" and action:match("^(%a+)")
 	local words = {
-		today = { "Clic: Oggi nel terminale.", "Click: Today in the terminal." },
+		today = { "Clic: apre Oggi.", "Click: opens Today." },
 		sell = { "Clic: la scheda Vendi.", "Click: the Sell tab." },
 		production = { "Clic: la scheda Produzione.", "Click: the Production tab." },
 		market = { "Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history." },
-		vendor = { "Clic: la scheda Arbitraggio sulla riga.", "Click: the Vendor flip tab on the line." },
+		vendor = { "Clic: Affari col mercante, sulla riga.", "Click: Vendor flip, on the line." },
 		services = { "Clic: la scheda Servizi.", "Click: the Services tab." },
 		options = { "Clic: le opzioni.", "Click: the options." },
 		app = { "Clic: il link dell'app da copiare.", "Click: the app's link to copy." },
@@ -293,7 +293,7 @@ function ns.ShowNotices(limit)
 		print("  " .. dot .. ns.Plain(list[k].text))
 	end
 	if limit and #list > limit then
-		print("  " .. string.format(ns.T("…e altri %d (terminale, scheda Vendi).", "…and %d more (terminal, Sell tab)."), #list - limit))
+		print("  " .. string.format(ns.T("…e altri %d in Compravendita (/ac).", "…and %d more under Trade (/ac)."), #list - limit))
 	end
 	return #list
 end

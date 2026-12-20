@@ -73,7 +73,8 @@ do
 	check(#farm >= 3, "the spots of the character's level, here and nearby: " .. #farm)
 	local wolf
 	for _, o in ipairs(farm) do
-		check(o.kind == "farm" and o.rate == nil and o.gold == nil and has(o.why, "ritmo non misurato"), "no pace, no figure: " .. tostring(o.what) .. " · " .. tostring(o.why))
+		check(o.kind == "farm" and o.rate == nil and o.gold == nil and has(o.why, "farma qui 10 minuti e ti dico quanto rende") and not has(o.why, "ritmo non misurato"),
+			"no pace, no figure, and what to do for one in plain words: " .. tostring(o.what) .. " · " .. tostring(o.why))
 		if o.farm == "c990701" then wolf = o end
 	end
 	check(wolf and has(wolf.what, "Farma Demo Wolf") and has(wolf.where, "Elwynn Forest 40.0, 60.0") and has(wolf.why, "a uccisione"), "the wolf's row: " .. tostring(wolf and wolf.what))
@@ -156,10 +157,41 @@ do
 	-- 2. The app's plan: its first step.
 	guide({ title = "Crea 5 Elixir", button = { kind = "go", label = "Portami lì" }, task = { key = "plan", place = "auction" } })
 	check(H.Hero().source == "guide", "the app's plan: its first step")
+	check(H.Hero().figures == nil and H.Hero().rate == nil, "no figure from the app: none made up")
+	-- With what the app expects it to add: that figure, the list's minutes
+	-- for the same work and the gold an hour, as an opportunity's (no word
+	-- on how sure: the app's figure is its expectation already); the line
+	-- under it says where it comes from, the figure once.
+	guide({ title = "Crea 5× Minor Healing Potion", detail = "|cff9d9d9dDal piano dell'app · guadagno previsto circa 60s|r", brief = "|cff9d9d9dDal piano dell'app|r",
+		button = { kind = "open", label = "Apri Alchimia", prof = "Alchimia" },
+		task = { key = "plan", kind = "craft", place = "craft", spell = 2330, n = 5, gain = 6000, brief = "Dal piano dell'app", title = "Crea 5× Minor Healing Potion" } })
+	local plan = H.Hero()
+	local minutes = H.Minutes(H.PlanLegs(said.task), S.at, H.CurrentMap())
+	check(plan.source == "guide" and plan.gold == 6000 and plan.minutes == minutes and math.abs(plan.rate - 6000 * 60 / minutes) < 0.001,
+		"the plan's step: the app's figure, the list's minutes for a craft, the gold an hour: " .. tostring(plan.minutes) .. " " .. tostring(plan.rate))
+	check(has(plan.figures, "Circa ") and has(plan.figures, ns.Signed(6000)) and has(plan.figures, H.MinutesText(minutes)) and not has(plan.figures, "probabil") and not has(plan.figures, "incerto"),
+		"its figures line: " .. tostring(plan.figures))
+	check(plan.detail == said.brief and has(joined(plan.tip), "l'ora del tuo tempo"), "the line under it without the figure, the sum on hover: " .. tostring(plan.detail))
+	-- The same on the card and on the bar; one colour for the title.
+	T.ShowTab("today")
+	local card = T.panes.today
+	check(has(card.heroFigures:GetText(), ns.Signed(6000)) and has(card.heroFigures:GetText(), "/ora") and card.guideTitle:GetText():sub(1, 10) == "|cffffffff",
+		"Today's card: the figures, the title in white: " .. tostring(card.heroFigures:GetText()) .. " | " .. tostring(card.guideTitle:GetText()))
+	local _, barLine = U.Lines(plan)
+	check(has(barLine, ns.Signed(6000)) and has(barLine, H.MinutesText(minutes)) and has(barLine, "/ora"), "the bar: the same figures: " .. tostring(barLine))
+	T.frame:Hide()
+	-- Each kind of step, the work the list counts for it; a kind it has no
+	-- row like, no minutes and so no figure.
+	for _, k in ipairs({ "craft", "cooldown", "flip", "disenchant", "carry", "resale", "sell" }) do
+		check(type(H.PlanLegs({ kind = k, n = 3, place = "auction" })) == "table", "the work of a " .. k .. " step")
+	end
+	said.task = { key = "plan", kind = "mystery", gain = 6000, brief = "Dal piano dell'app" }
+	check(H.PlanLegs(said.task) == nil and H.Hero().figures == nil and H.Hero().rate == nil, "a kind of step the list does not know: no figure")
 	-- 3. Elsewhere, without the app: the best of the list that qualifies.
 	guide({ title = "Prendi 1 oggetto dalla banca", button = { kind = "go", label = "Portami lì" }, task = { key = "bank", place = "bank" } })
 	hero = H.Hero()
 	check(hero.source == "opportunity" and hero.o == good and hero.title == good.what, "the best opportunity: never a path, what the gold cannot pay or under a silver: " .. tostring(hero.title))
+	check(hero.gold == good.gold and hero.minutes == good.minutes and hero.rate == good.rate, "its figures on the one action, as the plan's")
 	check(has(hero.figures, "Circa ") and has(hero.figures, "~5 min") and has(hero.figures, "incerto"), "what, about how much, how long, how sure: " .. tostring(hero.figures))
 	check(hero.detail == "casa d'aste · fino a 90c l'uno · sotto il prezzo solito", "where and why: " .. tostring(hero.detail))
 	check(hero.button.kind == "action" and hero.button.label == "Portami lì", "its button: away from the auction house, the way there")
@@ -172,7 +204,7 @@ do
 	-- On Today: the card, its figures, its button; a press runs it.
 	T.ShowTab("today")
 	local p = T.panes.today
-	check(p.hero:IsShown() and has(p.guideTitle:GetText(), good.what) and has(p.heroFigures:GetText(), "/ora") and p.guideButton:IsShown() and p.guideButton:GetText() == "Portami lì",
+	check(p.hero:IsShown() and has(p.guideTitle:GetText(), good.what) and p.guideTitle:GetText():sub(1, 10) == "|cffffffff" and has(p.heroFigures:GetText(), "/ora") and p.guideButton:IsShown() and p.guideButton:GetText() == "Portami lì",
 		"Today's card: " .. tostring(p.guideTitle:GetText()) .. " | " .. tostring(p.heroFigures:GetText()))
 	local went
 	local go = ns.Places.Go
@@ -398,7 +430,11 @@ do
 	ns.Touch()
 	a = T.ProfessionCards()[1]
 	one, two = T.ProfessionLines(a)
-	check(a.stretch and a.stretch.recipe == "Elixir of Lion's Strength" and has(two, "prima impara Elixir of Lion's Strength"), "a recipe to learn first: " .. tostring(two))
+	-- The line under the stretch: the first step alone, short (the crafts
+	-- are the line above), an estimate called one; the whole on hover.
+	check(a.stretch and a.stretch.recipe == "Elixir of Lion's Strength" and has(two, "Prima impara Elixir of Lion's Strength dall'istruttore (da abilità 85, ")
+		and has(two, "stima)") and not has(two, "Per salire") and not has(two, "creazioni") and not has(two, "da confermare"), "a recipe to learn first, in a short line: " .. tostring(two))
+	check(has(one, "Elixir of Lion's Strength") and has(joined(a.tip), "Prima impara Elixir of Lion's Strength dall'istruttore") and has(joined(a.tip), "una stima"), "the stretch above it, the whole on hover: " .. joined(a.tip))
 	-- The view: a card each, its bar.
 	T.ShowTab("professions")
 	local p = T.panes.professions
@@ -408,6 +444,29 @@ do
 	check(T.tab == "professions" and b:IsShown() and b.name:GetText() == "Alchimia" and rawget(b.bar, "value") == 80 and has(b.skill:GetText(), "80 / 150"), "the view: its card and bar")
 	check(p.cards[2]:IsShown() and not p.cards[3]:IsShown(), "no more cards than professions")
 	check(T.frame.tabs.crafting.underline:IsShown() and T.frame.views.professions:IsShown() and T.frame.views.production:IsShown(), "the Professions tab, its two views")
+	-- The bar runs to 300: not said again on every card; the second line
+	-- short enough for its room.
+	check(b.skill:GetText() == "80 / 150" and not has(b.skill:GetText(), "fino a"), "the skill and the rank's cap alone: " .. tostring(b.skill:GetText()))
+	check(has(b.two:GetText(), "Prima impara Elixir of Lion's Strength") and not has(b.two:GetText(), "poi "), "the second line: the first step alone: " .. tostring(b.two:GetText()))
+	-- A path that stops before 300 says where.
+	local cards300 = T.ProfessionCards
+	T.ProfessionCards = function()
+		local list = cards300()
+		list[1].target = 225
+		return list
+	end
+	T.Refresh()
+	check(has(b.skill:GetText(), "80 / 150") and has(b.skill:GetText(), "fino a 225"), "a path to 225: said: " .. tostring(b.skill:GetText()))
+	T.ProfessionCards = cards300
+	-- The professions at their end after the ones on their way: 300 of 300
+	-- (crafting or gathering) last, the crafting ones first among each.
+	c.professions = { { name = "Cucina", rank = 300, max = 300 }, { name = "Erbalismo", rank = 300, max = 300 }, { name = "Alchimia", rank = 80, max = 150 }, { name = "Primo soccorso", rank = 120, max = 150 } }
+	ns.Touch()
+	local order = {}
+	for i, card in ipairs(T.ProfessionCards()) do order[i] = card.slug .. (card.done and "!" or "") end
+	check(table.concat(order, " ") == "alchemy first-aid cooking! herbalism!", "on their way first, those at 300 after: " .. table.concat(order, " "))
+	T.Refresh()
+	check(p.cards[1].name:GetText() == "Alchimia" and p.cards[3].name:GetText() == "Cucina" and p.cards[4].name:GetText() == "Erbalismo", "and so on the view: " .. tostring(p.cards[1].name:GetText()))
 	c.professions = saved
 	AzerothCapitalAppData = nil
 	ns.Touch()

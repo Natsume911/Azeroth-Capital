@@ -1261,7 +1261,7 @@ do
 		local tipped = false
 		for _, line in ipairs(paths[1][4] or {}) do if tostring(line):find("Fino a 300: ", 1, true) then tipped = true end end
 		check(tipped, "the rest of the path to 300 on hover")
-		check(tip(paths[1]):find("Alchimia 62 → 150", 1, true) ~= nil and tip(paths[1]):find("Abilità 62 di 75", 1, true) ~= nil and type(paths[1][5]) == "function", "with the path's status in its tooltip: " .. tip(paths[1]))
+		check(tip(paths[1]):find("Alchimia da 62 a 150", 1, true) ~= nil and tip(paths[1]):find("Abilità 62 di 75", 1, true) ~= nil and type(paths[1][5]) == "function", "with the path's status in its tooltip: " .. tip(paths[1]))
 		char.professions[1].rank = 75
 		check(T.PathLines(3)[1][1]:find("impara Lavorante", 1, true) ~= nil, "at the cap the rank to learn comes first: " .. tostring(T.PathLines(3)[1][1]))
 		-- A profession with a path and nothing planned still gets its button.
@@ -1294,7 +1294,8 @@ do
 	end
 	AzerothCapitalAppData = nil
 	T.Select("today")
-	check(T.Footer():find("Nessun dato", 1, true) ~= nil or T.Footer():find("Senza app: prezzi dalla tua scansione", 1, true) ~= nil, "without the app: how to get data, or where the prices come from")
+	check(T.Footer():find("Ancora nessun prezzo", 1, true) ~= nil or T.Footer():find("Prezzi dalla tua scansione", 1, true) ~= nil, "without the app: how to get prices, or where the prices come from: " .. T.Footer())
+	check(not T.Footer():find("http", 1, true) and not T.Footer():find("github", 1, true), "and no link in it: the free app's offer is the chip beside it")
 	AzerothCapitalAppData = saved
 	check(not T.Toggle() and not AzerothCapitalTerminal:IsShown(), "toggled closed")
 	check(#ns.MissingFiles() == 0, "every file loaded, the terminal's included")

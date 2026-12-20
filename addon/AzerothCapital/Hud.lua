@@ -59,19 +59,18 @@ end
 
 function U.Toggle() return U.SetOn(not U.On()) end
 
--- The bar's two lines for the one action: its title; then, for an
--- opportunity, what it brings, how long and the gold an hour, and always
--- the gold this session made.
+-- The bar's two lines for the one action: its title; then, for one with
+-- a figure (an opportunity, the app's plan's step), what it brings, how
+-- long and the gold an hour, and always the gold this session made.
 function U.Lines(hero)
 	local X = Th.X
 	local H = ns.Home
 	local title = hero and hero.title or ns.T("Tutto fatto per oggi", "All done for today")
 	local parts = {}
-	local o = hero and hero.o
-	if o and tonumber(o.gold) and tonumber(o.rate) then
-		parts[#parts + 1] = X.gain .. ns.Signed(o.gold) .. "|r"
-		parts[#parts + 1] = H.MinutesText(o.minutes)
-		parts[#parts + 1] = X.accent .. H.RateText(o.rate) .. "|r"
+	if hero and tonumber(hero.gold) and tonumber(hero.rate) then
+		parts[#parts + 1] = X.gain .. ns.Signed(hero.gold) .. "|r"
+		parts[#parts + 1] = H.MinutesText(hero.minutes)
+		parts[#parts + 1] = X.accent .. H.RateText(hero.rate) .. "|r"
 	end
 	local S = ns.Session
 	local gold = S and S.SessionGold and S.SessionGold()

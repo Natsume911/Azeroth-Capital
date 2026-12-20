@@ -315,6 +315,10 @@ function S.PlanTask(f)
 	end
 	local gain = tonumber(f.v)
 	local detail
+	-- Where the figure comes from, without it: the line under the one
+	-- action when its figures are said beside it (Home.lua H.Hero).
+	local brief = f.k == "sell" and ns.T("Dal piano dell'app · in più rispetto al mercante", "From the app's plan · over a merchant's price")
+		or ns.T("Dal piano dell'app", "From the app's plan")
 	if gain and gain ~= 0 then
 		-- Under a gold in silver and copper, else in whole gold.
 		local amount = math.abs(gain) < 10000 and ns.Coins(gain) or S.GoldText(gain)
@@ -322,11 +326,14 @@ function S.PlanTask(f)
 			or string.format(ns.T("Dal piano dell'app · guadagno previsto circa %s", "From the app's plan · expected gain about %s"), amount)
 	else
 		detail = ns.T("Dal piano dell'app", "From the app's plan")
+		gain = nil
 	end
 	local title = ns.Plain(f.t)
 	if fromBank then title = title .. ns.T(" · prima prendilo dalla banca", " · take it from the bank first") end
+	-- `gain`: what the app expects the step to add (its median, else its
+	-- mean), nil when it says none.
 	return { key = "plan", kind = f.k, place = place, item = item, spell = tonumber(f.s), n = tonumber(f.n), prof = place == "craft" and sch and sch.prof or nil,
-		title = title, detail = detail, bank = fromBank or nil }
+		title = title, detail = detail, brief = brief, gain = gain, bank = fromBank or nil }
 end
 
 -- What there is to sell, by one rule for the guide, the minimap, the login
@@ -381,7 +388,7 @@ function S.Tasks()
 	local other = d and Q and Q.OtherEconomy and Q.OtherEconomy()
 	if other then
 		add({ key = "other", title = string.format(ns.T("Le liste dell'app sono per %s", "The app's lists are for %s"), other),
-			detail = ns.T("Nell'app passa al mercato di questo personaggio, poi Sincronizza nel terminale.", "In the app switch to this character's market, then Sync in the terminal.") })
+			detail = ns.T("Nell'app passa al mercato di questo personaggio, poi Sincronizza (/ac sync).", "In the app switch to this character's market, then Sync (/ac sync).") })
 		return tasks
 	end
 	-- One source for the next step: the app's plan first, while fresh.
@@ -613,12 +620,12 @@ function S.Card()
 	elseif S.syncDone and ns.Now() - S.syncDone < 600 then
 		card.note = GREEN .. ns.T("Dati dell'app aggiornati.", "The app's data is up to date.") .. "|r"
 	elseif S.syncNothing then
-		card.note = ORANGE .. (d and ns.T("L'app non ha scritto dati nuovi: è aperta? Poi Sincronizza nel terminale.", "The app wrote no new data: is it open? Then Sync in the terminal.")
+		card.note = ORANGE .. (d and ns.T("L'app non ha scritto dati nuovi: è aperta? Poi Sincronizza (/ac sync).", "The app wrote no new data: is it open? Then Sync (/ac sync).")
 			or string.format(ns.T("L'app non ha scritto dati: è installata e aperta? Si scarica da %s.", "The app wrote no data: is it installed and open? It downloads from %s."), ns.APP_DOWNLOAD)) .. "|r"
 	else
 		local age = S.DataAgeHours()
 		if age and age > STALE_HOURS then
-			card.note = ORANGE .. string.format(ns.T("Dati dell'app di %d ore fa: aprila, poi Sincronizza nel terminale.", "The app's data is %d hours old: open it, then Sync in the terminal."), math.floor(age)) .. "|r"
+			card.note = ORANGE .. string.format(ns.T("Dati dell'app di %d ore fa: aprila, poi Sincronizza (/ac sync).", "The app's data is %d hours old: open it, then Sync (/ac sync)."), math.floor(age)) .. "|r"
 		end
 	end
 	return card
@@ -674,8 +681,9 @@ end
 -- game's sell window); elsewhere the errand where the player stands
 -- (mail, bank, merchant), the craft at the profession window, the way
 -- there, the profession opened (a secure button), the app's new data.
--- { title, detail, button = { kind, label, enabled, prof, place }, first,
--- done, task }; `kind` "key" for the key's own action.
+-- { title, detail, brief (the app's plan: its line without the figure),
+-- button = { kind, label, enabled, prof, place }, first, done, task };
+-- `kind` "key" for the key's own action.
 function S.Next()
 	local card = S.Card()
 	local out = { title = card.title, first = card.first, done = card.done, task = card.task, button = card.button or { kind = "none" } }
@@ -683,6 +691,8 @@ function S.Next()
 		out.detail = card.note
 	elseif card.detail then
 		out.detail = GREY .. card.detail .. "|r"
+		-- The plan's step without its figure, for a line that shows it apart.
+		if type(card.task) == "table" and card.task.brief then out.brief = GREY .. card.task.brief .. "|r" end
 	elseif card.first then
 		out.detail = card.todo and (GREY .. card.todo .. "|r") or nil
 	elseif card.done then

@@ -195,7 +195,7 @@ do
 	AzerothCapitalAppData.chars[guid].leveling.enchanting = p
 	K.Forget()
 	check(has(K.Label(BOOTS), "per salire · impara"), "the recipe's row: to level, learn it: " .. tostring(K.Label(BOOTS)))
-	local first = "Per salire: prima impara Enchant Boots - Minor Agility dall'istruttore (da abilità 100, da confermare), poi 10 creazioni fino a 100."
+	local first = "Per salire: prima impara Enchant Boots - Minor Agility dall'istruttore (da abilità 100, stima), poi 10 creazioni fino a 100."
 	check(has(K.DetailText(BOOTS), first), "its pane: " .. tostring(K.DetailText(BOOTS)))
 	check(has(K.DetailText(WAND_SPELL), first) and not has(K.DetailText(WAND_SPELL), "Da 90 a 150 servono circa"), "and any recipe's pane, the rank's cost waiting for Shift: " .. tostring(K.DetailText(WAND_SPELL)))
 	IsShiftKeyDown = function() return true end
@@ -209,7 +209,7 @@ do
 	check(K.Next() == "learn" and picked == BOOTS, "the key: to learn, the recipe picked in the list")
 	check(has(mock.printed[#mock.printed], first), "and said in the chat: " .. tostring(mock.printed[#mock.printed]))
 	ns.SetLanguage("en")
-	check(has(K.DetailText(BOOTS), "To level: first learn Enchant Boots - Minor Agility at the trainer (from skill 100, to be confirmed), then 10 crafts to 100.") and has(K.Label(BOOTS), "to level · learn"),
+	check(has(K.DetailText(BOOTS), "To level: first learn Enchant Boots - Minor Agility at the trainer (from skill 100, estimate), then 10 crafts to 100.") and has(K.Label(BOOTS), "to level · learn"),
 		"in English: " .. tostring(K.DetailText(BOOTS)))
 	ns.SetLanguage("it")
 	ProfessionsFrame = nil

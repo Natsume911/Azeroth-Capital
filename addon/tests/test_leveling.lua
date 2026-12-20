@@ -112,7 +112,7 @@ check(has(lines, "Da dove sei (62): circa " .. rows[1].crafts .. " creazioni fin
 -- what to do about it.
 check(rows[1].learn == nil and rows[3].learn and rows[3].learn.how == "trainer_estimated" and rows[3].learn.skill == 85, "what a recipe not known takes to learn")
 check(rows[4].learn and rows[4].learn.how == "auction" and rows[4].learn.item == 4567 and rows[4].learn.cost == 500, "an item that teaches it, and its price")
-check(L.Explain(rows[3], skill)[1] == "Prima impara Elixir of Lion's Strength dall'istruttore, al più tardi da abilità 85 (da confermare dall'istruttore).", "an estimate is called one, to be confirmed at the trainer: " .. L.Explain(rows[3], skill)[1])
+check(L.Explain(rows[3], skill)[1] == "Prima impara Elixir of Lion's Strength dall'istruttore, al più tardi da abilità 85 (una stima: l'istruttore te lo dice quando gli parli).", "an estimate is called one, the trainer says: " .. L.Explain(rows[3], skill)[1])
 -- Once a trainer's window listed it, the tooltip gives the real skill at once.
 check(not has(table.concat(L.Explain(rows[3], skill, "alchemy"), "\n"), "letto nella sua finestra"), "nothing read at a trainer yet: nothing claimed")
 AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Elisir di forza leonina"] = { s = 50, c = 100, i = 2454, t = mock.now } } } }
@@ -122,7 +122,7 @@ check(L.Explain(rows[3], skill, "alchemy")[1] == "Prima impara Elixir of Lion's 
 AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Altro"] = { s = 80, c = 100, i = 999, t = mock.now } } } }
 check(not has(L.Explain(rows[3], skill, "alchemy")[1], "non c'era"), "another character's window says nothing about this one")
 ns.Char().trainers = { alchemy = { r = 80, t = mock.now } }
-check(has(L.Explain(rows[3], skill, "alchemy")[1], "(da confermare dall'istruttore). Nella finestra dell'istruttore che hai aperto non c'era"), "a trainer that does not list it: said, not hidden: " .. L.Explain(rows[3], skill, "alchemy")[1])
+check(has(L.Explain(rows[3], skill, "alchemy")[1], "(una stima: l'istruttore te lo dice quando gli parli). Nella finestra dell'istruttore che hai aperto non c'era"), "a trainer that does not list it: said, not hidden: " .. L.Explain(rows[3], skill, "alchemy")[1])
 ns.Char().trainers = { alchemy = { r = 20, t = mock.now } }
 check(not has(L.Explain(rows[3], skill, "alchemy")[1], "non c'era"), "a trainer of the first recipes says nothing about the later ones")
 ns.Char().trainers = nil
@@ -138,7 +138,7 @@ check(L.Status(p, { L.Rows(p, 110, 150)[1] }, 110, 150, "alchemy") == "Abilità 
 counts[4567] = nil
 -- The step a recipe still to learn stands in front of, in one sentence
 -- (the profession window's pane and key), and the task it makes.
-check(L.LearnFirst(rows[3]) == "Per salire: prima impara Elixir of Lion's Strength dall'istruttore (da abilità 85, " .. ns.Money(rows[3].learn.cost) .. ", da confermare), poi " .. rows[3].crafts .. " creazioni fino a 110.",
+check(L.LearnFirst(rows[3]) == "Per salire: prima impara Elixir of Lion's Strength dall'istruttore (da abilità 85, " .. ns.Money(rows[3].learn.cost) .. ", stima), poi " .. rows[3].crafts .. " creazioni fino a 110.",
 	"to level, first learn it: " .. tostring(L.LearnFirst(rows[3])))
 check(L.LearnTitle(rows[3]) == "Impara Elixir of Lion's Strength dall'istruttore" and L.LearnFirst(rows[1]) == nil and L.LearnTitle(rows[1]) == nil, "the task, and nothing for a recipe known")
 AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Elisir di forza leonina"] = { s = 50, c = 100, i = 2454, t = mock.now } } } }
@@ -149,9 +149,17 @@ check(L.LearnFirst(rows[3], "alchemy") == "To level: first learn Elixir of Lion'
 	"in English: " .. tostring(L.LearnFirst(rows[3], "alchemy")))
 check(L.LearnTitle(rows[3]) == "Learn Elixir of Lion's Strength at the trainer", "the task in English")
 AzerothCapitalDB.trainers = nil
-check(L.LearnFirst(rows[3]) == "To level: first learn Elixir of Lion's Strength at the trainer (from skill 85, " .. ns.Money(rows[3].learn.cost) .. ", to be confirmed), then " .. rows[3].crafts .. " crafts to 110.", "an estimate in English: " .. tostring(L.LearnFirst(rows[3])))
+check(L.LearnFirst(rows[3]) == "To level: first learn Elixir of Lion's Strength at the trainer (from skill 85, " .. ns.Money(rows[3].learn.cost) .. ", estimate), then " .. rows[3].crafts .. " crafts to 110.", "an estimate in English: " .. tostring(L.LearnFirst(rows[3])))
 ns.SetLanguage("it")
 check(has(L.LearnFirst(rows[4]), "Per salire: prima compra l'oggetto che insegna Elixir of Wisdom all'asta (circa " .. ns.Money(500) .. "), poi"), "an item to buy first: " .. tostring(L.LearnFirst(rows[4])))
+-- The same first step alone, for a profession's card (the stretch is the
+-- line above it): short, no crafts, an estimate called one.
+check(L.LearnStep(rows[4]) == "Prima compra l'oggetto che insegna Elixir of Wisdom all'asta (circa " .. ns.Money(500) .. ")", "the card's line: the first step alone: " .. tostring(L.LearnStep(rows[4])))
+check(L.LearnStep(rows[3]) == "Prima impara Elixir of Lion's Strength dall'istruttore (da abilità 85, " .. ns.Money(rows[3].learn.cost) .. ", stima)" and L.LearnStep(rows[1]) == nil,
+	"a trainer's estimate, and nothing for a recipe known: " .. tostring(L.LearnStep(rows[3])))
+ns.SetLanguage("en")
+check(L.LearnStep(rows[4]) == "First buy the item that teaches Elixir of Wisdom at the auction house (about " .. ns.Money(500) .. ")", "in English: " .. tostring(L.LearnStep(rows[4])))
+ns.SetLanguage("it")
 -- A merchant the addon saw sells the item: who and where.
 AzerothCapitalDB.merchants = { [7001] = { name = "Mercante (demo)", b = ns.ClientBuild(), items = { { i = 4567, p = 100, n = 1, a = 1 } } } }
 AzerothCapitalDB.places = { ["npc:7001"] = { k = "merchant", n = "Mercante (demo)", id = 7001, map = 1440, x = 30, y = 40, z = "Ashenvale" } }
