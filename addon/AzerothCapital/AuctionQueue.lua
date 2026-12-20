@@ -403,7 +403,7 @@ function Q.OwnPosts()
 	local out = {}
 	if not (G and T and T.LocalStock) then return out end
 	local cut = G.Cut()
-	local onSale = ns.Auctions and ns.Auctions.OnSale and ns.Auctions.OnSale() or {}
+	local onSale
 	for _, l in ipairs(T.LocalStock()) do
 		if l.action == "sell" then
 			local ask, _, sold = G.Ask(l.i)
@@ -414,7 +414,10 @@ function Q.OwnPosts()
 				if vendor and vendor > 0 then min = math.max(min, math.ceil(vendor / (1 - cut)) + 1) end
 				local max = usual and math.floor(usual * ns.USUAL_CEILING + 0.5) or math.floor(ask * ns.USUAL_CEILING + 0.5)
 				local n = l.n
-				if sold and sold > 0 then n = math.min(n, math.max(1, math.floor(sold)) - (onSale[l.i] or 0)) end
+				if sold and sold > 0 then
+					onSale = onSale or (ns.Auctions and ns.Auctions.OnSale and ns.Auctions.OnSale()) or {}
+					n = math.min(n, math.max(1, math.floor(sold)) - (onSale[l.i] or 0))
+				end
 				if n > 0 and min <= ask and ask <= max then
 					out[#out + 1] = { i = l.i, n = n, min = min, normal = ask, max = max, name = l.name }
 				end
@@ -471,14 +474,14 @@ end
 -- Units of each item posted since the app's plan was made (the newest
 -- save of this addon it had read, else when it made the data), at this
 -- house, still on sale or sold (Auctions.lua): the plan's posts less them
--- are what is left to post, whatever visit they were posted in. `day`:
--- only the last day's (today's lot of the stock for the reset).
-local function postedSince(day)
+-- are what is left to post, whatever visit they were posted in. Second
+-- value: of those, the last day's (today's lot of the stock for the
+-- reset).
+local function postedSince()
 	local A, d = ns.Auctions, ns.AppData()
-	if not (A and A.PostedSince and d) then return {} end
+	if not (A and A.PostedSince and d) then return {}, {} end
 	local since = tonumber(d.basis) or tonumber(d.generated) or 0
-	if day then since = math.max(since, ns.Now() - 86400) end
-	return A.PostedSince(since)
+	return A.PostedSince(since, math.max(since, ns.Now() - 86400))
 end
 Q.PostedSince = postedSince
 
@@ -502,7 +505,7 @@ function Q.PostList()
 	-- The app's lists are for another house: nothing of them is posted here.
 	if not Q.HouseMatches() then return list end
 	local seen = {}
-	local posted = postedSince()
+	local posted, today = postedSince()
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local slot, count = findInBags(l.i)
 		local qty = math.min(positive(l.n) and (l.n - (posted[l.i] or 0)) or count, count)
@@ -515,7 +518,6 @@ function Q.PostList()
 		end
 	end
 	-- Today's lot of the stock for the reset.
-	local today = postedSince(true)
 	for _, l in ipairs(Q.ResetLots()) do
 		local slot, count = findInBags(l.i)
 		local qty = math.min(l.n - (today[l.i] or 0), count)

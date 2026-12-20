@@ -100,23 +100,32 @@ end
 -- Units of each item this character posted at the house the player is at
 -- after `since` (a time), that are still on sale or sold: an auction that
 -- expired or was cancelled gave its units back, to be posted again.
--- { [itemID] = units }.
-function A.PostedSince(since)
+-- { [itemID] = units }; the second, the same after `later` (a second
+-- time, read in the same pass).
+function A.PostedSince(since, later)
 	local c = ns.Char()
-	local out = {}
-	if not c then return out end
+	local out, out2 = {}, {}
+	if not c then return out, out2 end
+	-- (Read with one pattern a record, not field by field: the sell list
+	-- asks on every change of the bags.)
 	local back = {}
-	for _, e in ipairs(A.Ends(c)) do
-		if e.id ~= 0 and (e.outcome == "e" or e.outcome == "c") then back[e.id] = true end
+	for _, e in ipairs(list(c, "ends")) do
+		local id, outcome = tostring(e):match("^(%d+):[^:]*:[^:]*:(%a)")
+		if id and id ~= "0" and (outcome == "e" or outcome == "c") then back[id] = true end
 	end
-	local house = here()
-	since = tonumber(since) or 0
-	for _, p in ipairs(A.Posts(c)) do
-		if p.item and p.at > since and (p.house == "n" and "n" or "f") == house and not (p.id ~= 0 and back[p.id]) then
-			out[p.item] = (out[p.item] or 0) + p.qty
+	local neutral = here() == "n"
+	since, later = tonumber(since) or 0, tonumber(later)
+	for _, p in ipairs(list(c, "posts")) do
+		p = tostring(p)
+		local id, item, qty, at = p:match("^(%d+):(%d+):(%d+):[^:]*:(%d+):")
+		at = tonumber(at)
+		if at and (p:sub(-2) == ":n") == neutral and not (id ~= "0" and back[id]) then
+			item, qty = tonumber(item), tonumber(qty)
+			if at > since then out[item] = (out[item] or 0) + qty end
+			if later and at > later then out2[item] = (out2[item] or 0) + qty end
 		end
 	end
-	return out
+	return out, out2
 end
 
 -- Units of each item this character has on sale at the house the player
