@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ArrowLeftRight, Columns2, Package, Search, TriangleExclamationPoint, X } from "lucide-preact";
 import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { market, store, useLoad, useStore } from "../store";
+import { importFromGame, market, store, useLoad, useStore } from "../store";
 import { engine, type CrossCategory, type CrossHouse, type CrossHouseItem, type CrossItem, type CrossMarket, type CrossStock, type CrossTrade, type MarketRow } from "../generated/engine";
 import { BandFigure, Chip, Coins, EmptyState, HelpTip, ItemIcon, Money, OutcomeFigure, OutcomeWords, Panel, Select, Spinner, Table, Tabs, Toggle, byNum, byText, rangeScale, type Column } from "../components/ui";
 import "./Markets.css";
@@ -121,7 +121,7 @@ export function MarketsPage() {
     }
     return (
       <div class="page fill">
-        <EmptyState
+        <EmptyState art="scale"
           icon={ArrowLeftRight}
           title={L("Nessun confronto disponibile", "No comparison available")}
           message={L(
@@ -462,7 +462,7 @@ function Trades(p: { rows: CrossTrade[]; selected: string | null; onSelect: (id:
   if (p.rows.length === 0) {
     return (
       <div class="card mk-fill">
-        <EmptyState icon={ArrowLeftRight} title={p.emptyTitle} message={p.emptyMessage} />
+        <EmptyState art="scale" icon={ArrowLeftRight} title={p.emptyTitle} message={p.emptyMessage} />
       </div>
     );
   }
@@ -612,13 +612,15 @@ function Stock(p: { d: CrossMarket }) {
   return (
     <div class="card mk-fill mk-stock">
       {rows.length === 0 ? (
-        <EmptyState
+        <EmptyState art="satchel"
           icon={Package}
           title={L("Niente da vendere in borse, banca e posta", "Nothing to sell in bags, bank and mail")}
           message={L(
             "Qui compare dove conviene vendere ciò che hai: la tua casa, Blackwater o un mercante. Serve l'addon, che legge borse, banca e posta.",
             "Where to sell what you hold appears here: your own house, Blackwater or a merchant. It takes the addon, which reads bags, bank and mail.",
           )}
+          action={{ title: L("Importa dal gioco", "Import from the game"), run: importFromGame }}
+          prominent={false}
         />
       ) : (
         <Table rows={rows} columns={columns} rowKey={(l) => l.item_id} />
@@ -754,7 +756,7 @@ function Comparison(p: { item: CrossItem | null; loading: boolean }) {
     }
     return (
       <div class="card mk-fill">
-        <EmptyState
+        <EmptyState art="lens"
           icon={Columns2}
           title={L("Un oggetto nelle tre case", "One item in the three houses")}
           message={L(

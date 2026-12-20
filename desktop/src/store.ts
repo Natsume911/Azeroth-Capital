@@ -59,8 +59,10 @@ export interface Nav {
   craftingFocus: number | null;
   /** The character the Production page shows (null: everyone). */
   craftingCharacter: string | null;
-  /** Production page tab: planner, stock, lab. */
+  /** Production page tab: path (the first), planner, stock, lab, recipes. */
   craftingTab: string;
+  /** The profession Path to 300 opens on, from a link (null: the first). */
+  pathProfession: string | null;
   /** The character the Character page shows (null: the one played last). */
   sheetCharacter: string | null;
   characterSlot: number | null;
@@ -102,7 +104,8 @@ class Store {
     marketQuery: null,
     craftingFocus: null,
     craftingCharacter: null,
-    craftingTab: localStorage.getItem("craftingTab") || "planner",
+    craftingTab: localStorage.getItem("craftingTab") || "path",
+    pathProfession: null,
     sheetCharacter: null,
     characterSlot: null,
     appearance: localStorage.getItem("appearance") || "system",
@@ -277,6 +280,12 @@ class Store {
     this.go("crafting");
   }
 
+  /** Professions › Path to 300, on one character's profession when the link names it. */
+  openPath(characterId: string | null = null, profession: string | null = null) {
+    this.setNav({ craftingTab: "path", pathProfession: profession, ...(characterId ? { craftingCharacter: characterId } : {}) });
+    this.go("crafting");
+  }
+
   /** A failure for the dialog: `message` in plain words, `detail` the technical text behind its Details (null: none). */
   fail(message: string, detail: string | null = null) {
     this.localError = { message, detail };
@@ -382,6 +391,12 @@ export async function act(fn: () => Promise<unknown>): Promise<boolean> {
     store.failWith(e);
     return false;
   }
+}
+
+/** Reads the game's latest save now; without a game folder, Settings › Game & addon, where it is chosen. */
+export function importFromGame() {
+  if (store.app?.wow_folder) void act(() => call("app.import_game"));
+  else store.openSettings("gioco");
 }
 
 export function market(): MarketId {

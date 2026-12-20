@@ -213,17 +213,16 @@ async function startWithOwnData() {
   await call("app.refresh", { force: true });
 }
 
-/** In the demo, always in sight: what it is, and the way out. */
+/** In the demo, always in sight and quiet (a trial, not a warning): what it is in one badge, and the way out. */
 function DemoBanner() {
   return (
-    <div class="banner" style={{ background: "color-mix(in srgb, var(--caution) 10%, transparent)" }}>
-      <TriangleExclamationPoint size={18} color="var(--caution)" />
-      <div class="grow">
-        <div class="strong">{L("Stai guardando la demo: mercato e personaggi inventati.", "You are looking at the demo: an invented market and characters.")}</div>
-        <div class="caption">{L("Quando vuoi, passa ai prezzi veri e ai tuoi personaggi.", "Whenever you like, move to the real prices and your own characters.")}</div>
-      </div>
-      <button class="btn primary" onClick={() => void act(startWithOwnData)}>
-        {L("Inizia con i tuoi dati", "Start with your own data")}
+    <div class="banner demo-strip">
+      <span class="demo-badge" title={L("Quando vuoi, passa ai prezzi veri e ai tuoi personaggi.", "Whenever you like, move to the real prices and your own characters.")}>
+        {L("Mercato demo: oggetti e prezzi inventati", "Demo market: made-up items and prices")}
+      </span>
+      <div class="grow" />
+      <button class="btn small" onClick={() => void act(startWithOwnData)}>
+        {L("Usa i miei dati", "Use my data")}
       </button>
     </div>
   );

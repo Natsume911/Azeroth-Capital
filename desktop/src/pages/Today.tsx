@@ -129,6 +129,8 @@ export function TodayPage() {
         </>
       )}
 
+      <LevelPanel />
+
       {simple ? (
         <div class="td-more">
           <Disclosure
@@ -1468,6 +1470,38 @@ function StockPanel(p: { stock: StockAdviceInfo[]; loaded: boolean }) {
           ))}
         </div>
       )}
+    </Panel>
+  );
+}
+
+// ------------------------------------------------------ level a profession
+
+/**
+ * The professions still under 300, each with what its next stretch asks at
+ * today's prices and the way into its path (Professions › Path to 300).
+ * Nothing when no character has one.
+ */
+function LevelPanel() {
+  const choices = useLoad(() => engine.goalChoices(), [], { quiet: true });
+  const list = (choices.data ?? []).filter((c) => c.kind === "profession").slice(0, 4);
+  if (list.length === 0) return null;
+  return (
+    <Panel title={L("Sali di professione", "Level a profession")} trailing={<GoldLink onClick={() => store.openPath()}>{L("Percorso a 300", "Path to 300")}</GoldLink>}>
+      <div class="dx-list divided">
+        {list.map((c) => (
+          <div key={choiceKey(c)} class="row wrap td-level">
+            <span class="dx-medium">{`${c.profession_name} ${c.skill} → ${c.target}`}</span>
+            <span class="caption">{c.character}</span>
+            <span class="grow" />
+            {c.next_gold !== null && (
+              <span class="caption">
+                {L("prossimo tratto", "next stretch")} <Money copper={c.next_gold} />
+              </span>
+            )}
+            <GoldLink onClick={() => store.openPath(c.character_id, c.profession)}>{L("Apri il percorso", "Open the path")}</GoldLink>
+          </div>
+        ))}
+      </div>
     </Panel>
   );
 }

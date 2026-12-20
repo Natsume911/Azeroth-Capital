@@ -115,6 +115,11 @@ export function GoalPlanBody(p: { plan: GoalPlanInfo }) {
           ))}
         </div>
       )}
+      <div>
+        <button class="btn link dx-link" onClick={() => store.openPath(plan.character_id, plan.profession)}>
+          {L("Apri il percorso", "Open the path")}
+        </button>
+      </div>
     </div>
   );
 }

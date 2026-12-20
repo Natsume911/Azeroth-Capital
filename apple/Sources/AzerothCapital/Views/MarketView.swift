@@ -49,7 +49,7 @@ struct MarketView: View {
                     }
                     footer(table)
                 } else {
-                    EmptyState(icon: "magnifyingglass", title: L("Nessun prezzo", "No prices"),
+                    EmptyState(icon: "magnifyingglass", art: .lens, title: L("Nessun prezzo", "No prices"),
                                message: L("Aggiorna il mercato o cambia ricerca.", "Refresh the market or change the search."))
                 }
             }
@@ -60,7 +60,7 @@ struct MarketView: View {
                 if let id = selection {
                     ItemDetailView(itemId: id).id(id)
                 } else {
-                    EmptyState(icon: "cursorarrow.click", title: L("Seleziona un oggetto", "Select an item"),
+                    EmptyState(icon: "cursorarrow.click", art: .scale, title: L("Seleziona un oggetto", "Select an item"),
                                message: L("Grafico, statistiche, previsioni a 24 ore e 7 giorni, ricette e scorte.", "Chart, statistics, 24-hour and 7-day forecasts, recipes and holdings."))
                 }
             }

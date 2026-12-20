@@ -46,10 +46,12 @@ struct TodayView: View {
                 nextMovePanel
                 if model.simpleMode {
                     simplePlanPanel
+                    LevelProfessionPanel()
                     moreForToday
                 } else {
                     planPanel
                     if let t = today { dataQualityPanel(t.data) }
+                    LevelProfessionPanel()
                     restOfDay
                 }
             }
@@ -1606,6 +1608,51 @@ enum GameHowTo {
 /// (GoalPlanView.swift). Under the panel, one line of the record with its
 /// link. Behind the "?", what the odds rest on and what the app said of
 /// the goals of the last days.
+/// The professions still under 300, each with what its next stretch asks
+/// at today's prices and the way into its path (Professions › Path to
+/// 300). Nothing when no character has one.
+struct LevelProfessionPanel: View {
+    @EnvironmentObject var model: AppModel
+    @State private var choices: [GoalChoiceInfo] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if choices.isEmpty {
+                Color.clear.frame(height: 0)
+            } else {
+                panel
+            }
+        }
+        .task(id: "\(model.revision)|\(model.market.house)") { await load() }
+    }
+
+    private func load() async {
+        let all = await model.quietCall { try $0.goalChoices() } ?? []
+        choices = Array(all.filter { $0.kind == "profession" }.prefix(4))
+    }
+
+    private var panel: some View {
+        Panel(title: L("Sali di professione", "Level a profession"),
+              trailing: AnyView(Button(L("Percorso a 300", "Path to 300")) { model.openPath() }.buttonStyle(GoldLink()))) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(choices, id: \.key) { c in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: "\(c.professionName) \(c.skill) → \(c.target)").font(.acCallout.weight(.medium))
+                        Text(c.character).font(.acCaption).foregroundStyle(Color.muted)
+                        Spacer(minLength: 8)
+                        if let next = c.nextGold {
+                            Text(L("prossimo tratto", "next stretch") + " " + Fmt.coins(next)).font(.acCaption).foregroundStyle(Color.muted)
+                        }
+                        Button(L("Apri il percorso", "Open the path")) { model.openPath(characterId: c.characterId, profession: c.profession) }
+                            .buttonStyle(GoldLink())
+                            .font(.acCallout)
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct GoalPanel: View {
     @EnvironmentObject var model: AppModel
     @State private var editing = false

@@ -165,7 +165,7 @@ struct TradingView: View {
                     TableColumn(L("Venduti/gg", "Sold/day"), value: \.soldPerDay) { f in Text(Fmt.sales(f.soldPerDay)).numeric() }.width(70)
                 }
             } else {
-                EmptyState(icon: "tag", title: L("Nessuna occasione all'asta adesso", "No bargain at auction right now"),
+                EmptyState(icon: "tag", art: .moon, title: L("Nessuna occasione all'asta adesso", "No bargain at auction right now"),
                            message: L("Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo normale. Le occasioni cambiano a ogni aggiornamento dei prezzi: riguarda più tardi.",
                                       "Nothing that sells often is far enough below its usual price today. Bargains change with every price update: look again later."))
             }
@@ -214,11 +214,11 @@ struct TradingView: View {
                     TableColumn(L("Profitto", "Profit"), value: \.profit) { r in MoneyText(copper: r.profit, signed: true) }
                 }
             } else if (data?.merchantsSeen ?? 0) == 0 {
-                EmptyState(icon: "storefront", title: L("Nessun mercante da rivendere finora", "No merchant to resell from yet"),
+                EmptyState(icon: "storefront", art: .satchel, title: L("Nessun mercante da rivendere finora", "No merchant to resell from yet"),
                            message: L("Apri un mercante in gioco (l'addon ne legge la merce) o aspetta il catalogo del mondo, che arriva con l'aggiornamento dei prezzi: nessuno dei suoi mercanti vende ora qualcosa che all'asta renda di più.",
                                       "Open a merchant in game (the addon reads what it sells) or wait for the world catalogue, which comes with the price refresh: none of its merchants sells anything that nets more at auction now."))
             } else {
-                EmptyState(icon: "storefront", title: L("Niente da rivendere dai mercanti adesso", "Nothing from a merchant to resell right now"),
+                EmptyState(icon: "storefront", art: .satchel, title: L("Niente da rivendere dai mercanti adesso", "Nothing from a merchant to resell right now"),
                            message: L("Né i mercanti visti né quelli del catalogo del mondo vendono qualcosa che all'asta renda di più, tolti taglio e depositi, tra le merci di cui si conoscono le vendite al giorno. Riguarda dopo il prossimo aggiornamento dei prezzi.",
                                       "Neither the merchants seen nor those of the world catalogue sell anything that nets more at auction after the cut and deposits, among the goods whose daily sales are known. Look again after the next price update."))
             }
@@ -259,7 +259,7 @@ struct TradingView: View {
                     TableColumn(L("Profitto in media", "Profit on average"), value: \.profit) { d in MoneyText(copper: d.profit, signed: true) }
                 }
             } else {
-                EmptyState(icon: "sparkles", title: L("Niente da disincantare adesso", "Nothing to disenchant right now"),
+                EmptyState(icon: "sparkles", art: .moon, title: L("Niente da disincantare adesso", "Nothing to disenchant right now"),
                            message: L("Nessun pezzo all'asta costa abbastanza meno di quanto dà disincantarlo, in media. Servono prezzi di polveri, essenze e frammenti di meno di due giorni, e le loro vendite al giorno.",
                                       "No piece on sale costs far enough below what disenchanting it gives, on average. It takes prices of the dust, essences and shards under two days old, and their daily sales."))
             }
@@ -279,7 +279,7 @@ struct TradingView: View {
                     TableColumn(L("Profitto", "Profit"), value: \.profit) { f in MoneyText(copper: f.profit, signed: true) }
                 }
             } else {
-                EmptyState(icon: "cart", title: L("Nessuna asta sotto il prezzo del mercante adesso", "No auction below a merchant's price right now"),
+                EmptyState(icon: "cart", art: .scale, title: L("Nessuna asta sotto il prezzo del mercante adesso", "No auction below a merchant's price right now"),
                            message: L("Capita di rado: compare quando qualcuno mette all'asta un oggetto a meno di quanto lo paga un mercante. Guarda la scheda All'asta, o riguarda dopo il prossimo aggiornamento dei prezzi.",
                                       "It is rare: it shows when someone lists an item for less than a merchant pays. Look at the At auction tab, or again after the next price update."),
                            help: L("Qui compaiono gli oggetti all'asta a meno di quanto li paga un mercante: comprali e vendili subito, senza il taglio della casa d'aste. I prezzi del mercante arrivano dall'addon (oggetti visti nelle borse) e dall'API Blizzard.",
@@ -301,7 +301,7 @@ struct TradingView: View {
                     TableColumn(L("Da", "From"), value: \.merchant) { v in Text(v.merchant).foregroundStyle(Color.muted).lineLimit(1) }
                 }
             } else {
-                EmptyState(icon: "seal", title: L("Valore del Favore sconosciuto", "Favor value unknown"),
+                EmptyState(icon: "seal", art: .lens, title: L("Valore del Favore sconosciuto", "Favor value unknown"),
                            message: L("Apri in gioco il quartiermastro, con l'addon attivo.", "Open the quartermaster in game, with the addon enabled."),
                            help: L("Apri in gioco il quartiermastro dell'Azeroth Commerce Authority o della Durotar Supply and Logistics con l'addon attivo: l'app legge le ricompense e calcola quanto oro vale ogni punto di Merchant's Favor.",
                                    "Open the Azeroth Commerce Authority or Durotar Supply and Logistics quartermaster in game with the addon enabled: the app reads the rewards and works out how much gold each Merchant's Favor point is worth."))

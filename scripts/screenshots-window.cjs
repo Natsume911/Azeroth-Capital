@@ -74,7 +74,7 @@ async function api(page, method, args) {
     }
     await tabPage.waitForTimeout(1500);
     await tabPage.evaluate(() => {
-      for (const b of document.querySelectorAll(".banner")) if (/(own data|tuoi dati)/i.test(b.textContent)) b.remove();
+      for (const b of document.querySelectorAll(".banner")) if (/(my data|miei dati)/i.test(b.textContent)) b.remove();
     });
     const png = path.join(out, `${name}${suffix}.png`);
     await tabPage.screenshot({ path: png });

@@ -41,6 +41,7 @@ extension GoalChoiceInfo {
 /// The body of a profession goal: the derived gold, the capital rule's
 /// sentence, the phases in order, the notes.
 struct GoalPlanBody: View {
+    @EnvironmentObject var model: AppModel
     let plan: GoalPlanInfo
 
     var body: some View {
@@ -59,6 +60,9 @@ struct GoalPlanBody: View {
                     }
                 }
             }
+            Button(L("Apri il percorso", "Open the path")) { model.openPath(characterId: plan.characterId, profession: plan.profession) }
+                .buttonStyle(GoldLink())
+                .font(.acCallout)
         }
     }
 

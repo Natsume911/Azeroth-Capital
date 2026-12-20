@@ -314,7 +314,7 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
   if (!r || r.points.length === 0) {
     return (
       <aside class="maps-side">
-        <EmptyState
+        <EmptyState art="atlas"
           icon={Leaf}
           title={L("Nessun nodo", "No nodes")}
           message={L(

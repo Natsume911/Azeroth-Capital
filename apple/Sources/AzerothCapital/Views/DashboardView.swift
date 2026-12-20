@@ -50,7 +50,7 @@ struct DashboardView: View {
             .onChange(of: wealthDays) { Task { await loadWealth() } }
         } else {
             EmptyState(
-                icon: "chart.xyaxis.line",
+                icon: "chart.xyaxis.line", art: .scale,
                 title: L("Benvenuto in Azeroth Capital", "Welcome to Azeroth Capital"),
                 message: L(
                     "Scarica i prezzi del tuo mercato con Aggiorna, poi installa l'addon e importa i tuoi personaggi da Impostazioni. Puoi anche esplorare la demo.",

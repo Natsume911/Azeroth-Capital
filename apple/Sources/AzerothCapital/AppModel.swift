@@ -97,6 +97,8 @@ final class AppModel: ObservableObject {
     @Published var craftingFocus: UInt32?
     /// The character the Production page shows (nil: every character).
     @Published var craftingCharacter: String?
+    /// The profession Path to 300 opens on, from a link (nil: the first).
+    @Published var pathProfession: String?
     /// The character the Character page shows (nil: the one played last).
     @Published var sheetCharacter: String?
     /// The slot open on the character page, kept while visiting other pages.
@@ -500,10 +502,19 @@ final class AppModel: ObservableObject {
         UserDefaults.standard.set(saved, forKey: "sectionTabs")
     }
 
-    /// The Production page on one of its tabs (`planner`, `stock`, `lab`).
+    /// The Production page on one of its tabs (`path`, `planner`, `stock`,
+    /// `lab`, `recipes`).
     func openProduction(_ tab: String) {
         UserDefaults.standard.set(tab, forKey: "AzerothCapitalCraftingTab")
         go(to: .crafting)
+    }
+
+    /// Professions › Path to 300, on one character's profession when the
+    /// link names it.
+    func openPath(characterId: String? = nil, profession: String? = nil) {
+        if let characterId { craftingCharacter = characterId }
+        pathProfession = profession
+        openProduction("path")
     }
 
     /// The Settings tab shown, remembered between launches (the page reads

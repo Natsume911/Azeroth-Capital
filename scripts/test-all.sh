@@ -36,6 +36,9 @@ python3 scripts/gen-skill-data.py --check
 echo "==> Contract: the addon's calendar of hotfixes = data/hotfixes.json"
 python3 -I scripts/gen-hotfixes.py --check
 
+echo "==> Contract: the apps' illustrations = the drawings (the window's SVG files, the Mac app's paths)"
+python3 -I scripts/gen-illustrations.py --check
+
 echo "==> Contract: the translation keys = the code's, the catalogues' placeholders = the keys'"
 python3 -I scripts/i18n.py --check
 

@@ -44,7 +44,7 @@ export function DemandPage() {
           </div>
         </>
       ) : d ? (
-        <EmptyState
+        <EmptyState art="moon"
           icon={Users}
           title={L("Serve qualche aggiornamento del mercato", "A few market refreshes are needed")}
           message={L(

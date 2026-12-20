@@ -216,7 +216,7 @@ struct MapsView: View {
                             .buttonStyle(.link)
                     }
                 } else {
-                    EmptyState(icon: "leaf", title: L("Nessun nodo", "No nodes"),
+                    EmptyState(icon: "leaf", art: .atlas, title: L("Nessun nodo", "No nodes"),
                                message: L("Raccogli con l'addon attivo, poi /reload.", "Gather with the addon on, then /reload."),
                                help: L("Raccogli erbe, minerali o pesca con l'addon attivo: ogni nodo si segna da solo, con zona e posizione. Dopo /reload compare qui, con il percorso di raccolta più breve tra i nodi.",
                                        "Gather herbs, ore or fish with the addon on: every node is noted by itself, with zone and position. After /reload it shows here, with the shortest loop between the nodes."))

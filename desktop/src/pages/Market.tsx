@@ -158,7 +158,7 @@ export function MarketPage() {
               </div>
             </>
           ) : t ? (
-            <EmptyState icon={Search} title={L("Nessun prezzo", "No prices")} message={L("Aggiorna il mercato o cambia ricerca.", "Refresh the market or change the search.")} />
+            <EmptyState art="lens" icon={Search} title={L("Nessun prezzo", "No prices")} message={L("Aggiorna il mercato o cambia ricerca.", "Refresh the market or change the search.")} />
           ) : (
             <div class="empty">{table.loading && <Spinner />}</div>
           )}

@@ -402,10 +402,13 @@ struct Sparkline: View {
     }
 }
 
-/// An empty page: one title, one line of why, one action (UX rule R10).
-/// A longer explanation goes behind the "?" beside the title.
+/// An empty page: an illustration (or an icon), one title, one line of why,
+/// one action (UX rule R10). A longer explanation goes behind the "?"
+/// beside the title.
 struct EmptyState: View {
     let icon: String
+    /// The illustration drawn in place of the icon (Illustrations.swift).
+    var art: Illustration? = nil
     let title: String
     let message: String
     var action: (title: String, run: () -> Void)? = nil
@@ -417,7 +420,11 @@ struct EmptyState: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: icon).font(.acSystem(size: 34)).foregroundStyle(Color.muted)
+            if let art {
+                IllustrationView(art: art)
+            } else {
+                Image(systemName: icon).font(.acSystem(size: 34)).foregroundStyle(Color.muted)
+            }
             HStack(spacing: 4) {
                 Text(title).font(.acHeadline)
                 if let help { HelpTip(help) }

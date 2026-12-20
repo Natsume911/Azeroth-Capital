@@ -42,7 +42,7 @@ struct MarketsView: View {
                 Divider()
                 content(d)
             } else if loaded {
-                EmptyState(icon: "arrow.triangle.swap", title: L("Nessun confronto disponibile", "No comparison available"),
+                EmptyState(icon: "arrow.triangle.swap", art: .scale, title: L("Nessun confronto disponibile", "No comparison available"),
                            message: L("Aggiorna i prezzi: il confronto usa le tre case d'aste della stessa regione e dello stesso tipo di reame.",
                                       "Refresh the prices: the comparison uses the three auction houses of the same region and ruleset."))
             } else {
@@ -352,7 +352,7 @@ struct MarketsView: View {
     private func trades(_ rows: [CrossTrade], emptyTitle: String, emptyMessage: String) -> some View {
         HStack(spacing: 0) {
             if rows.isEmpty {
-                EmptyState(icon: "arrow.triangle.swap", title: emptyTitle, message: emptyMessage)
+                EmptyState(icon: "arrow.triangle.swap", art: .scale, title: emptyTitle, message: emptyMessage)
             } else {
                 let scale = RangeScale(rows.map { $0.outcome })
                 let shown = tradeOrder.isEmpty ? rows : rows.sorted(using: tradeOrder)
@@ -459,7 +459,7 @@ struct MarketsView: View {
     private func stock(_ d: CrossMarket) -> some View {
         Group {
             if d.stock.isEmpty {
-                EmptyState(icon: "shippingbox", title: L("Niente da vendere in borse, banca e posta", "Nothing to sell in bags, bank and mail"),
+                EmptyState(icon: "shippingbox", art: .satchel, title: L("Niente da vendere in borse, banca e posta", "Nothing to sell in bags, bank and mail"),
                            message: L("Serve l'addon, che legge borse, banca e posta.", "It takes the addon, which reads bags, bank and mail."),
                            action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }),
                            help: L("Qui compare dove conviene vendere ciò che hai: la tua casa, Blackwater o un mercante. Serve l'addon, che legge borse, banca e posta.",
@@ -667,7 +667,7 @@ struct MarketsView: View {
                     .padding(Theme.page)
                 }
             } else {
-                EmptyState(icon: "square.split.2x1", title: L("Un oggetto nelle tre case", "One item in the three houses"),
+                EmptyState(icon: "square.split.2x1", art: .lens, title: L("Un oggetto nelle tre case", "One item in the three houses"),
                            message: L("Scrivi qui sopra il nome o il numero dell'oggetto, o premi «Confronta le case» su un'operazione.",
                                       "Type the item's name or number above, or press “Compare the houses” on a trade."))
             }

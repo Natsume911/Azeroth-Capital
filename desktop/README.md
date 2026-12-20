@@ -37,6 +37,11 @@ a section's id, `?page=wealth`, opens its first tab).
   and `src/components/charts.tsx`; formatting in `src/format.ts`.
 - Page data with `useLoad(() => engine.x(...), [deps])`: reloaded when the
   app's data or the market change.
+- An empty page is `EmptyState` with an illustration (`art`), one line of
+  why and one action. The illustrations are in `src/assets/illustrations/`,
+  drawn by `scripts/gen-illustrations.py`, which also writes the Mac app's
+  copy of the same paths (`IllustrationData.swift`): change a drawing
+  there, never in the files.
 
 ## App calls (`call("app.…", args)`)
 

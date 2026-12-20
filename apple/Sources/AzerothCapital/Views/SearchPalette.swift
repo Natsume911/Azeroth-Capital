@@ -99,10 +99,10 @@ enum SearchIndex {
 
     /// Production's own tabs (CraftingView), the ones `openProduction` opens.
     private static let productionTabs: [(tab: String, name: (String, String), words: String)] = [
+        ("path", ("Percorso a 300", "Path to 300"), "percorso 1-300 path 1-300 1 300 livellare level up leveling salire skill abilita addestratore trainer rango rank"),
         ("planner", ("Piano", "Plan"), "piano di produzione production plan lista della spesa shopping list cosa creare what to craft"),
         ("stock", ("Le tue scorte", "Your stock"), "scorte stock materiali materials borse bags banca bank cosa fare dei materiali"),
         ("lab", ("Tutte le ricette", "All recipes"), "ricette recipes ricette note known recipes profitto profit margine margin"),
-        ("path", ("Percorso a 300", "Path to 300"), "percorso 1-300 path 1-300 1 300 livellare level up leveling salire skill abilita addestratore trainer rango rank"),
         ("recipes", ("Ricette da comprare", "Recipes to buy"), "ricette da comprare recipes to buy formule formulas schemi patterns plans manuali comprare ricette"),
     ]
 

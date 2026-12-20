@@ -22,7 +22,7 @@ struct VendorFlipView: View {
                 if let v = data {
                     if !v.hasData {
                         EmptyState(
-                            icon: "arrow.left.arrow.right.circle",
+                            icon: "arrow.left.arrow.right.circle", art: .scale,
                             title: L("Ancora nessuna scansione", "No scan yet"),
                             message: L(
                                 "L'addon trova queste occasioni alla casa d'aste, durante la sua scansione completa. Apri la casa d'aste in gioco, poi sincronizza.",

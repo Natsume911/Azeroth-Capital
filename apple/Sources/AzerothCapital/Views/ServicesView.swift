@@ -19,7 +19,7 @@ struct ServicesView: View {
                 if let v = data {
                     if !v.hasData && v.characters.isEmpty {
                         EmptyState(
-                            icon: "wand.and.stars",
+                            icon: "wand.and.stars", art: .ledger,
                             title: L("Ancora nessun servizio né richiesta", "No service or request yet"),
                             message: L(
                                 "L'addon conta le richieste di incantamento mentre sei in città, senza nomi, e registra da solo ogni servizio che fai allo scambio. Il registro si riempie man mano che vendi: poi sincronizza col gioco.",

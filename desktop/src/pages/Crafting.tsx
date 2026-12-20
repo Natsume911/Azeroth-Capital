@@ -1,6 +1,7 @@
 // The Production page, as the Mac app's CraftingView (Views/CraftingView.swift):
-// the plan first (what to buy, craft and sell), then what to do with what you
-// own, every recipe last.
+// the path to 300 first (what a profession costs to level at today's prices),
+// then the plan (what to buy, craft and sell), what to do with what you own,
+// every recipe last.
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
@@ -8,9 +9,9 @@ import { BadgeCheck, CircleExclamationPoint, ClipboardList, Clock, FlagTriangleR
 import { call } from "../bridge";
 import { L, isOne, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, store, useLoad, useStore } from "../store";
+import { act, importFromGame, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RankedRecipeInfo, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
-import { BandFigure, byNum, byText, Chip, Coins, EmptyState, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column } from "../components/ui";
+import { BandFigure, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column } from "../components/ui";
 import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
@@ -57,20 +58,21 @@ function tabHelp(tab: CraftTab): ComponentChildren {
 
 export function CraftingPage() {
   const { nav } = useStore();
-  const tab: CraftTab = (["lab", "stock", "recipes", "path"] as string[]).includes(nav.craftingTab) ? (nav.craftingTab as CraftTab) : "planner";
+  const tab: CraftTab = (["lab", "stock", "recipes", "planner"] as string[]).includes(nav.craftingTab) ? (nav.craftingTab as CraftTab) : "path";
   const characterId = nav.craftingCharacter;
   return (
     <div class={`page cr-page ${tab === "planner" ? "" : "fill"}`}>
-      {/* The plan first: what to buy, craft and sell; then what to do with
-          what you own; every recipe last. */}
+      {/* The path to 300 first, the first view of Professions; then the
+          plan (what to buy, craft and sell), what to do with what you own,
+          every recipe last. */}
       <Tabs<CraftTab>
         class="cr-tabs"
         value={tab}
         tabs={[
+          { value: "path", label: L("Percorso a 300", "Path to 300") },
           { value: "planner", label: L("Piano", "Plan") },
           { value: "stock", label: L("Le tue scorte", "Your stock") },
           { value: "lab", label: L("Tutte le ricette", "All recipes") },
-          { value: "path", label: L("Percorso a 300", "Path to 300") },
           { value: "recipes", label: L("Ricette da comprare", "Recipes to buy") },
         ]}
         onChange={(v) => store.setNav({ craftingTab: v })}
@@ -378,9 +380,9 @@ function Lab(p: { characterId: string | null }) {
                 <Spinner />
               </div>
             ) : (v?.recipes.length ?? 0) > 0 ? (
-              <EmptyState icon={FlaskConical} title={L("Nessuna ricetta con questi filtri", "No recipe with these filters")} message={L("Togli un filtro per vederne altre.", "Remove a filter to see more.")} />
+              <EmptyState art="lens" icon={FlaskConical} title={L("Nessuna ricetta con questi filtri", "No recipe with these filters")} message={L("Togli un filtro per vederne altre.", "Remove a filter to see more.")} />
             ) : (
-              <EmptyState
+              <EmptyState art="flask"
                 icon={FlaskConical}
                 title={L("Nessuna ricetta da mostrare", "No crafts to show")}
                 message={L(
@@ -405,7 +407,7 @@ function Lab(p: { characterId: string | null }) {
                 <RankDetail r={selected} />
               </div>
             ) : (
-              <EmptyState
+              <EmptyState art="flask"
                 icon={ClipboardList}
                 title={L("Dettaglio ricetta", "Recipe detail")}
                 message={L("Seleziona una ricetta per vedere il costo di ogni reagente e da dove conviene comprarlo.", "Select a recipe to see each reagent's cost and where to buy it.")}
@@ -697,7 +699,7 @@ function Planner(p: { characterId: string | null }) {
           <StockPanel plan={pl} />
         </>
       ) : (
-        <EmptyState
+        <EmptyState art="anvil"
           icon={SquareFunction}
           title={L("Pianificatore di produzione", "Production planner")}
           message={L("Indica il budget e calcola: il piano usa solo ricette che conosci.", "Set a budget and build: the plan only uses recipes you know.")}
@@ -926,13 +928,15 @@ function StockAdvice() {
     );
   } else {
     body = (
-      <EmptyState
+      <EmptyState art="satchel"
         icon={Package}
         title={L("Nessuna scorta da valutare", "No stock to assess")}
         message={L(
           "Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene usarlo in una creazione, venderlo o tenerlo.",
           "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it.",
         )}
+        action={{ title: L("Importa dal gioco", "Import from the game"), run: importFromGame }}
+        prominent={false}
       />
     );
   }
@@ -1065,7 +1069,7 @@ function RecipesToBuy() {
               "Here appear the recipes, patterns and formulas on sale in this house, or at the merchants the addon saw, that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net).",
             )}
           >
-            <FlaskConical size={34} strokeWidth={1.5} />
+            <Illustration art="ledger" />
             <div class="e-title">{L("Nessuna ricetta da comprare", "No recipe to buy")}</div>
             <div class="e-text">{L("Servono le professioni dei personaggi.", "Your characters' professions are needed.")}</div>
             {app?.wow_folder ? (
@@ -1237,12 +1241,14 @@ function PathHeadline(p: { v: LevelingViewInfo }) {
 function PathTo300(p: { characterId: string | null }) {
   const paths = useLoad(() => engine.levelingPaths(market(), p.characterId), [p.characterId]);
   const list = paths.data ?? [];
+  const { nav } = useStore();
   const [pick, setPick] = useState<string | null>(null);
-  const v: LevelingViewInfo | undefined = list.find((x) => x.profession === pick) ?? list[0];
+  // A link's profession (Today's "Level a profession") until one is picked here.
+  const v: LevelingViewInfo | undefined = list.find((x) => x.profession === (pick ?? nav.pathProfession)) ?? list[0];
   if (!v) {
     return (
       <div class="card" style={{ flex: 1, display: "flex" }}>
-        <EmptyState
+        <EmptyState art="flask"
           icon={FlaskConical}
           title={paths.loading ? L("Calcolo il percorso…", "Working out the path…") : L("Nessun percorso da mostrare", "No path to show")}
           message={L(
@@ -1257,7 +1263,12 @@ function PathTo300(p: { characterId: string | null }) {
     <div class="col" style={{ gap: "var(--gap)" }}>
       {list.length > 1 && <Segmented value={v.profession} options={list.map((x) => ({ value: x.profession, label: `${x.profession_name} ${x.skill}` }))} onChange={setPick} />}
       <TileGrid>
-        <MetricTile title={L("Abilità", "Skill")} value={`${v.skill} → ${v.to}`} detail={`${v.character} · ${v.profession_name}${v.to < v.target ? Lf(" · obiettivo {target}", " · target {target}", { target: v.target }) : ""}`} />
+        {/* Six tiles, one row: the crafts it takes are said with the skill. */}
+        <MetricTile
+          title={L("Abilità", "Skill")}
+          value={`${v.skill} → ${v.to}`}
+          detail={`${v.character} · ${v.profession_name}${v.to < v.target ? Lf(" · obiettivo {target}", " · target {target}", { target: v.target }) : ""} · ${isOne(v.crafts) ? Lf("{n} creazione", "{n} craft", { n: v.crafts }) : Lf("{n} creazioni", "{n} crafts", { n: v.crafts })}`}
+        />
         <PathHeadline v={v} />
         <MetricTile
           title={L("Da tenere da parte", "To keep aside")}
@@ -1271,7 +1282,6 @@ function PathTo300(p: { characterId: string | null }) {
         <MetricTile title={L("Ricette e ranghi", "Recipes and ranks")} value={<Coins copper={v.cost_recipes + v.rank_costs + v.rank_fees} />} detail={L("compresi nel costo netto", "included in the net cost")} />
         <MetricTile title={L("Materiali", "Materials")} value={<Coins copper={v.cost_materials} />} />
         <MetricTile title={L("Rivendendo", "Selling back")} value={<Coins copper={v.recovered} />} tint="var(--profit)" />
-        <MetricTile title={L("Creazioni", "Crafts")} value={String(v.crafts)} detail={v.spare_crafts > 0 ? Lf("+{spare_crafts} per stare tranquilli (19 su 20)", "+{spare_crafts} to be safe (19 in 20)", { spare_crafts: v.spare_crafts }) : undefined} />
       </TileGrid>
       {v.stop && (
         <div class="well caution" style={{ fontSize: "0.8125rem" }}>

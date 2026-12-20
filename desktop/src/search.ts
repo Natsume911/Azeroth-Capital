@@ -87,10 +87,10 @@ const PAGE_WORDS: Record<Exclude<Page, "settings">, string> = {
 
 /** Production's own tabs (Crafting.tsx), the ones a link opens with `openProduction`. */
 const PRODUCTION_TABS: { tab: string; name: [string, string]; words: string }[] = [
+  { tab: "path", name: ["Percorso a 300", "Path to 300"], words: "percorso 1-300 path 1-300 1 300 livellare level up leveling salire skill abilita addestratore trainer rango rank" },
   { tab: "planner", name: ["Piano", "Plan"], words: "piano di produzione production plan lista della spesa shopping list cosa creare what to craft" },
   { tab: "stock", name: ["Le tue scorte", "Your stock"], words: "scorte stock materiali materials borse bags banca bank cosa fare dei materiali" },
   { tab: "lab", name: ["Tutte le ricette", "All recipes"], words: "ricette recipes ricette note known recipes profitto profit margine margin" },
-  { tab: "path", name: ["Percorso a 300", "Path to 300"], words: "percorso 1-300 path 1-300 1 300 livellare level up leveling salire skill abilita addestratore trainer rango rank" },
   { tab: "recipes", name: ["Ricette da comprare", "Recipes to buy"], words: "ricette da comprare recipes to buy formule formulas schemi patterns plans manuali comprare ricette" },
 ];
 

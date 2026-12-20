@@ -10,7 +10,7 @@ struct CraftingView: View {
     private var characterId: String? { model.craftingCharacter }
     @State private var profession = ""
     @State private var selection: UInt32?
-    @State private var tab = UserDefaults.standard.string(forKey: "AzerothCapitalCraftingTab") ?? "planner"
+    @State private var tab = UserDefaults.standard.string(forKey: "AzerothCapitalCraftingTab") ?? "path"
     /// What the list sorts by (`RecipeRank.sorts`), which recipes it shows
     /// (`all`, `known`, `learn`) and its filters.
     @State private var sortBy = "daily"
@@ -22,8 +22,9 @@ struct CraftingView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                // The plan first: what to buy, craft and sell; then what to do
-                // with what you own; every recipe last.
+                // The path to 300 first, the first view of Professions; then
+                // the plan (what to buy, craft and sell), what to do with
+                // what you own, every recipe last.
                 TabBar(tabs: Self.tabs, selection: $tab)
                     .onChange(of: tab) { UserDefaults.standard.set(tab, forKey: "AzerothCapitalCraftingTab") }
                 if let help = tabHelp { HelpTip(help) }
@@ -46,10 +47,10 @@ struct CraftingView: View {
 
     private static var tabs: [PageTab] {
         [
+            PageTab(id: "path", title: L("Percorso a 300", "Path to 300")),
             PageTab(id: "planner", title: L("Piano", "Plan")),
             PageTab(id: "stock", title: L("Le tue scorte", "Your stock")),
             PageTab(id: "lab", title: L("Tutte le ricette", "All recipes")),
-            PageTab(id: "path", title: L("Percorso a 300", "Path to 300")),
             PageTab(id: "recipes", title: L("Ricette da comprare", "Recipes to buy")),
         ]
     }
@@ -127,10 +128,10 @@ struct CraftingView: View {
                 }
                 if shown.isEmpty {
                     if ranking?.recipes.isEmpty ?? true {
-                        EmptyState(icon: "flask", title: L("Nessuna ricetta da mostrare", "No crafts to show"),
+                        EmptyState(icon: "flask", art: .flask, title: L("Nessuna ricetta da mostrare", "No crafts to show"),
                                    message: L("Servono prezzi del mercato e ricette: aggiorna il mercato e apri le professioni in gioco (poi /reload e importa).", "Market prices and recipes are needed: refresh the market and open your professions in game (then /reload and import)."))
                     } else {
-                        EmptyState(icon: "line.3.horizontal.decrease.circle", title: L("Nessuna ricetta con questi filtri", "No recipe with these filters"),
+                        EmptyState(icon: "line.3.horizontal.decrease.circle", art: .lens, title: L("Nessuna ricetta con questi filtri", "No recipe with these filters"),
                                    message: L("Togli un filtro per vederne altre.", "Remove a filter to see more."))
                     }
                 } else {
@@ -172,7 +173,7 @@ struct CraftingView: View {
                 if let id = selection, let r = shown.first(where: { $0.craft.spellId == id }) {
                     CraftDetail(craft: r.craft, rank: r)
                 } else {
-                    EmptyState(icon: "list.bullet.clipboard", title: L("Dettaglio ricetta", "Recipe detail"),
+                    EmptyState(icon: "list.bullet.clipboard", art: .flask, title: L("Dettaglio ricetta", "Recipe detail"),
                                message: L("Seleziona una ricetta per vedere il costo di ogni reagente e da dove conviene comprarlo.", "Select a recipe to see each reagent's cost and where to buy it."))
                 }
             }
@@ -542,7 +543,7 @@ struct PlannerView: View {
                         stockPanel(p)
                         ForEach(p.notes, id: \.self) { Text("· " + $0).font(.acCaption).foregroundStyle(Color.muted) }
                     } else {
-                        EmptyState(icon: "function", title: L("Pianificatore di produzione", "Production planner"),
+                        EmptyState(icon: "function", art: .anvil, title: L("Pianificatore di produzione", "Production planner"),
                                    message: L("Indica il budget e calcola: il piano usa solo ricette che conosci.", "Set a budget and build: the plan only uses recipes you know."))
                     }
                 }
@@ -780,7 +781,7 @@ struct StockAdviceView: View {
                     .width(min: 110, ideal: 140)
                 }
             } else if loaded {
-                EmptyState(icon: "shippingbox", title: L("Nessuna scorta da valutare", "No stock to assess"),
+                EmptyState(icon: "shippingbox", art: .satchel, title: L("Nessuna scorta da valutare", "No stock to assess"),
                            message: L("Servono borse, banca e posta lette dall'addon.", "It needs bags, bank and mail read by the addon."),
                            action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }),
                            help: L("Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene usarlo in una creazione, venderlo o tenerlo.",
@@ -1017,7 +1018,7 @@ struct RecipesToBuyView: View {
             if rows.isEmpty {
                 if loaded {
                     EmptyState(
-                        icon: "book.closed",
+                        icon: "book.closed", art: .ledger,
                         title: L("Nessuna ricetta da comprare", "No recipe to buy"),
                         message: L("Servono le professioni dei personaggi.", "Your characters' professions are needed."),
                         action: fixAction,
@@ -1134,7 +1135,12 @@ struct PathTo300View: View {
     @State private var pick: String?
     @State private var loaded = false
 
-    private var current: LevelingViewInfo? { paths.first(where: { $0.profession == pick }) ?? paths.first }
+    /// The profession picked here, else a link's (Today's "Level a
+    /// profession"), else the first.
+    private var current: LevelingViewInfo? {
+        let wanted = pick ?? model.pathProfession
+        return paths.first(where: { $0.profession == wanted }) ?? paths.first
+    }
 
     var body: some View {
         Group {
@@ -1149,7 +1155,8 @@ struct PathTo300View: View {
                             .fixedSize()
                         }
                         TileGrid {
-                            MetricTile(title: L("Abilità", "Skill"), value: "\(v.skill) → \(v.to)", detail: "\(v.character) · \(v.professionName)")
+                            // Six tiles, one row: the crafts it takes are said with the skill.
+                            MetricTile(title: L("Abilità", "Skill"), value: "\(v.skill) → \(v.to)", detail: "\(v.character) · \(v.professionName) · \(Fmt.crafts(Int(v.crafts)))")
                             headline(v)
                             MetricTile(
                                 title: L("Da tenere da parte", "To keep aside"), copper: v.keepAside,
@@ -1160,7 +1167,6 @@ struct PathTo300View: View {
                             MetricTile(title: L("Ricette e ranghi", "Recipes and ranks"), copper: v.costRecipes + v.rankCosts + v.rankFees, detail: L("compresi nel costo netto", "included in the net cost"))
                             MetricTile(title: L("Materiali", "Materials"), copper: v.costMaterials)
                             MetricTile(title: L("Rivendendo", "Selling back"), copper: v.recovered, tint: .profit)
-                            MetricTile(title: L("Creazioni", "Crafts"), value: "\(v.crafts)", detail: v.spareCrafts > 0 ? Lf("+{spare_crafts} per stare tranquilli (19 su 20)", "+{spare_crafts} to be safe (19 in 20)", ["spare_crafts": "\(v.spareCrafts)"]) : nil)
                         }
                         if !v.stop.isEmpty {
                             Text(v.stop).font(.acCallout).foregroundStyle(Color.caution)
@@ -1199,7 +1205,7 @@ struct PathTo300View: View {
                 }
             } else {
                 EmptyState(
-                    icon: "chart.line.uptrend.xyaxis",
+                    icon: "chart.line.uptrend.xyaxis", art: .flask,
                     title: loaded ? L("Nessun percorso da mostrare", "No path to show") : L("Calcolo il percorso…", "Working out the path…"),
                     message: L(
                         "Il percorso compare per ogni professione di un tuo personaggio non ancora al massimo: servono il personaggio (dall'addon o da Battle.net), il catalogo delle ricette e i prezzi di questa casa. In gioco lo stesso percorso è nel pannello accanto alla finestra della professione.",

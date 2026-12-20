@@ -8,7 +8,7 @@ import "./VendorFlip.css";
 import { BadgeCheck, CircleSlash, ScanSearch, Store as StoreIcon, Timer, TrendingUp, TriangleExclamationPoint, Wallet } from "lucide-preact";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { store, useLoad } from "../store";
+import { importFromGame, store, useLoad } from "../store";
 import { engine, type FlipHeldDto, type FlipHistoryDto, type FlipLineDto, type VendorFlipDto } from "../generated/engine";
 import { Chip, Coins, EmptyLine, EmptyState, MetricTile, Money, Panel, Spinner, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 
@@ -164,13 +164,14 @@ export function VendorFlipPage() {
   if (!v.has_data) {
     return (
       <div class="page fill">
-        <EmptyState
+        <EmptyState art="scale"
           icon={StoreIcon}
           title={L("Ancora nessuna opportunità", "No opportunity yet")}
           message={L(
             "L'addon le trova alla casa d'aste durante la sua scansione completa: inserzioni che costano meno di quanto paga un mercante per le stesse unità. Apri la casa d'aste in gioco (la scansione parte da sola), poi sincronizza col gioco.",
             "The addon finds them at the auction house during its full scan: listings that cost less than what a merchant pays for the same units. Open the auction house in game (the scan starts by itself), then sync with the game.",
           )}
+          action={{ title: L("Importa dal gioco", "Import from the game"), run: importFromGame }}
         />
       </div>
     );

@@ -37,7 +37,7 @@ struct DemandView: View {
                     }
                 } else if demand != nil {
                     EmptyState(
-                        icon: "person.3.sequence",
+                        icon: "person.3.sequence", art: .moon,
                         title: L("Serve qualche aggiornamento del mercato", "A few market refreshes are needed"),
                         message: L("Dopo un giorno compare la distribuzione, dopo una settimana la tendenza.", "After a day the distribution appears, after a week the trend."),
                         help: L(

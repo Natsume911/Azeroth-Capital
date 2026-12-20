@@ -8,6 +8,7 @@ import type { LucideIcon } from "lucide-preact";
 import { L, coinLetters, locale } from "../i18n";
 import * as Fmt from "../format";
 import type { OutcomeInfo } from "../generated/engine";
+import { ILLUSTRATIONS, type Art } from "../assets/illustrations";
 
 /** A KPI tile: label in small caps, large value, optional detail and "?". */
 export function MetricTile(p: { title: string; value: ComponentChildren; detail?: ComponentChildren; tint?: string; icon?: LucideIcon; onClick?: () => void; help?: ComponentChildren }) {
@@ -397,16 +398,31 @@ export function Sparkline(p: { values: number[]; width?: number; height?: number
   );
 }
 
-export function EmptyState(p: { icon?: LucideIcon; title: string; message?: ComponentChildren; action?: { title: string; run: () => void } }) {
+/** One of the illustrations of empty pages (assets/illustrations), in the theme's gold. */
+export function Illustration(p: { art: Art; size?: number }) {
+  const side = p.size ? `${p.size}px` : undefined;
+  return <span class="illo" aria-hidden="true" style={side ? { width: side, height: side } : undefined} dangerouslySetInnerHTML={{ __html: ILLUSTRATIONS[p.art] }} />;
+}
+
+/**
+ * An empty page: an illustration (or an icon), one title, one line of why,
+ * one action (UX rule R10). `link`: a second way out, under the action.
+ */
+export function EmptyState(p: { icon?: LucideIcon; art?: Art; title: string; message?: ComponentChildren; action?: { title: string; run: () => void }; link?: { title: string; run: () => void }; prominent?: boolean }) {
   const Icon = p.icon ?? Package;
   return (
     <div class="empty">
-      <Icon size={34} strokeWidth={1.5} />
+      {p.art ? <Illustration art={p.art} /> : <Icon size={34} strokeWidth={1.5} />}
       <div class="e-title">{p.title}</div>
       {p.message && <div class="e-text">{p.message}</div>}
       {p.action && (
-        <button class="btn primary" onClick={p.action.run}>
+        <button class={p.prominent === false ? "btn" : "btn primary"} onClick={p.action.run}>
           {p.action.title}
+        </button>
+      )}
+      {p.link && (
+        <button class="btn link" onClick={p.link.run}>
+          {p.link.title}
         </button>
       )}
     </div>

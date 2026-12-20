@@ -49,7 +49,7 @@ export function DashboardPage() {
   if (d && (d.quote_count > 0 || d.characters.length > 0)) return <Overview d={d} />;
   return (
     <div class="page fill">
-      <EmptyState
+      <EmptyState art="scale"
         icon={ChartLine}
         title={L("Benvenuto in Azeroth Capital", "Welcome to Azeroth Capital")}
         message={

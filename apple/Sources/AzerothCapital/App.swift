@@ -276,34 +276,36 @@ struct EconomyBanner: View {
     }
 }
 
-/// In the demo, always in sight: what it is, and the way out to the
-/// player's own data (the real database, fresh prices).
+/// In the demo, always in sight and quiet (a trial, not a warning): what
+/// it is in one badge, and the way out to the player's own data (the real
+/// database, fresh prices).
 struct DemoBanner: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
         if model.demoMode {
             HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L("Stai guardando la demo: mercato e personaggi inventati.", "You are looking at the demo: an invented market and characters."))
-                        .font(.acCallout.weight(.medium))
-                    Text(L("Quando vuoi, passa ai prezzi veri e ai tuoi personaggi.", "Whenever you like, move to the real prices and your own characters."))
-                        .font(.acCaption).foregroundStyle(Color.muted)
-                }
+                Text(L("Mercato demo: oggetti e prezzi inventati", "Demo market: made-up items and prices"))
+                    .font(.acCaption.weight(.medium))
+                    .foregroundStyle(Color.muted)
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 2)
+                    .overlay(Capsule().strokeBorder(Color.gold.opacity(0.45)))
+                    .help(L("Quando vuoi, passa ai prezzi veri e ai tuoi personaggi.", "Whenever you like, move to the real prices and your own characters."))
                 Spacer()
-                Button(L("Inizia con i tuoi dati", "Start with your own data")) {
+                Button(L("Usa i miei dati", "Use my data")) {
                     Task {
                         await model.setDemo(false)
                         model.page = .today
                         await model.refresh(force: true)
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(Color.caution.opacity(0.10))
+            .padding(.vertical, 5)
+            .background(Color.well)
             Divider()
         }
     }

@@ -79,7 +79,7 @@ export function ServicesPage() {
   if (!v.has_data && v.characters.length === 0) {
     return (
       <div class="page fill">
-        <EmptyState
+        <EmptyState art="ledger"
           icon={WandSparkles}
           title={L("Ancora nessun servizio né richiesta", "No service or request yet")}
           message={L(

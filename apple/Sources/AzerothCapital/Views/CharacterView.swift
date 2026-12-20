@@ -31,8 +31,9 @@ struct CharacterView: View {
             if let s = sheet {
                 ScrollView { content(s).padding(Theme.page) }
             } else if loaded {
-                EmptyState(icon: "person.crop.rectangle", title: L("Nessun personaggio", "No character"),
-                           message: L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats."))
+                EmptyState(icon: "person.crop.rectangle", art: .shield, title: L("Nessun personaggio", "No character"),
+                           message: L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats."),
+                           action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }))
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }

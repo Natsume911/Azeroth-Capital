@@ -353,7 +353,7 @@ export function TradingPage() {
           {data && data.flips.length > 0 ? (
             <Table rows={data.flips} columns={flipColumns(rangeScale(data.flips.map((f) => f.outcome)), simple)} rowKey={(r) => data.flips.indexOf(r)} />
           ) : (
-            <EmptyState
+            <EmptyState art="moon"
               icon={Tag}
               title={L("Nessuna occasione all'asta adesso", "No bargain at auction right now")}
               message={L(
@@ -371,7 +371,7 @@ export function TradingPage() {
           {data && data.merchant_resales.length > 0 ? (
             <Table rows={data.merchant_resales} columns={resaleColumns()} rowKey={(r) => data.merchant_resales.indexOf(r)} />
           ) : data && data.merchants_seen === 0 ? (
-            <EmptyState
+            <EmptyState art="satchel"
               icon={StoreIcon}
               title={L("Nessun mercante da rivendere finora", "No merchant to resell from yet")}
               message={L(
@@ -380,7 +380,7 @@ export function TradingPage() {
               )}
             />
           ) : (
-            <EmptyState
+            <EmptyState art="satchel"
               icon={StoreIcon}
               title={L("Niente da rivendere dai mercanti adesso", "Nothing from a merchant to resell right now")}
               message={L(
@@ -398,7 +398,7 @@ export function TradingPage() {
           {data && data.disenchant_deals.length > 0 ? (
             <Table rows={data.disenchant_deals} columns={disenchantColumns(data.enchanting)} rowKey={(r) => data.disenchant_deals.indexOf(r)} />
           ) : (
-            <EmptyState
+            <EmptyState art="moon"
               icon={Sparkles}
               title={L("Niente da disincantare adesso", "Nothing to disenchant right now")}
               message={L(
@@ -416,7 +416,7 @@ export function TradingPage() {
           {data && data.vendor_flips.length > 0 ? (
             <Table rows={data.vendor_flips} columns={vendorColumns()} rowKey={(r) => data.vendor_flips.indexOf(r)} />
           ) : (
-            <EmptyState
+            <EmptyState art="scale"
               icon={ShoppingCart}
               title={L("Nessuna asta sotto il prezzo del mercante adesso", "No auction below a merchant's price right now")}
               message={L(
@@ -434,7 +434,7 @@ export function TradingPage() {
           {data && data.favor_values.length > 0 ? (
             <Table rows={data.favor_values} columns={favorColumns()} rowKey={(r) => data.favor_values.indexOf(r)} />
           ) : (
-            <EmptyState icon={Badge} title={L("Valore del Favore sconosciuto", "Favor value unknown")} message={L("Apri in gioco il quartiermastro, con l'addon attivo.", "Open the quartermaster in game, with the addon enabled.")} />
+            <EmptyState art="lens" icon={Badge} title={L("Valore del Favore sconosciuto", "Favor value unknown")} message={L("Apri in gioco il quartiermastro, con l'addon attivo.", "Open the quartermaster in game, with the addon enabled.")} />
           )}
         </Sheet>
       );

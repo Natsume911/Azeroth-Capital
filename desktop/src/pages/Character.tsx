@@ -11,7 +11,7 @@ import { ChevronRight, CircleArrowUp, CircleDashed, CircleDot, Crosshair, Crown,
 import { call } from "../bridge";
 import { L, Lf, locale } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, store, useLoad, useStore } from "../store";
+import { act, importFromGame, market, store, useLoad, useStore } from "../store";
 import { engine, type CharacterSheetInfo, type SheetSlotInfo, type UpgradeInfo } from "../generated/engine";
 import { Chip, Coins, EmptyState, HelpTip, ItemIcon, MetricTile, MoneyField, Panel, Select, Spinner, TileGrid, iconUrl } from "../components/ui";
 import { CharacterPicker } from "./Crafting";
@@ -36,10 +36,11 @@ export function CharacterPage() {
       {s ? (
         <Sheet s={s} />
       ) : sheet.data === null || (sheet.error && !sheet.loading) ? (
-        <EmptyState
+        <EmptyState art="shield"
           icon={SquareUser}
           title={L("Nessun personaggio", "No character")}
           message={L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats.")}
+          action={{ title: L("Importa dal gioco", "Import from the game"), run: importFromGame }}
         />
       ) : (
         <div class="empty">
@@ -52,7 +53,6 @@ export function CharacterPage() {
 
 /** Gear, talents and stats arrive with the addon: until it has read the character, one banner says so. */
 function NotReadBanner() {
-  const { app } = useStore();
   return (
     <div class="row well ch-unread">
       <Info size={16} color="var(--gold)" style={{ flex: "none" }} />
@@ -60,7 +60,7 @@ function NotReadBanner() {
         <span class="strong">{L("Questo personaggio non è ancora stato letto", "This character has not been read yet")}</span>
         <span class="caption">{L("Entra in gioco con questo personaggio e fai /reload.", "Log in with this character and /reload.")}</span>
       </div>
-      <button class="btn" onClick={() => (app?.wow_folder ? void act(() => call("app.import_game")) : store.openSettings("gioco"))}>
+      <button class="btn" onClick={importFromGame}>
         {L("Importa dal gioco", "Import from the game")}
       </button>
     </div>
