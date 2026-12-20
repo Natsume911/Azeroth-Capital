@@ -335,9 +335,13 @@ local function enabled(b)
 	return on ~= nil and on ~= false and on ~= 0
 end
 
--- The ground and edge as the button is now: up, pressed or off.
+local secure, inFight
+
+-- The ground and edge as the button is now: up, pressed or off (a secure
+-- one left as it is in a fight).
 local function tone(b)
 	if rawget(b, "themeLook") ~= "obsidian" then return end
+	if secure(b) and inFight() then return end
 	local p, c = rawget(b, "themeParts"), Th.BUTTONS[buttons[b] or "ghost"]
 	if not (p and c) then return end
 	local on = enabled(b)
@@ -347,14 +351,14 @@ local function tone(b)
 	b.themeTone = state
 end
 
-local function secure(b)
+function secure(b)
 	if rawget(b, "themeSecure") then return true end
 	local ok, protected = false, nil
 	if b.IsProtected then ok, protected = pcall(b.IsProtected, b) end
 	return ok and protected == true
 end
 
-local function inFight() return InCombatLockdown and InCombatLockdown() and true or false end
+function inFight() return InCombatLockdown and InCombatLockdown() and true or false end
 
 -- One button drawn in the style of the moment.
 local function paintButton(b)
