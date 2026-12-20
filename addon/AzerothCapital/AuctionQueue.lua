@@ -900,12 +900,15 @@ Q.Analyse = analyse
 -- (cancelling loses the deposit): nil when it is, else why not: "floor"
 -- (going under `competitor`, the cheapest price others ask, would take the
 -- price under the floor: the plan's minimum, else three quarters of the
--- market value) or "soon" (the units others sell under yours, `ahead`,
--- are no more than a quarter of a day's sales: they sell soon anyway).
--- Also the floor and the sales a day. The Auctions tab's labels say the
--- same (NativeAuction.lua).
+-- market value; at Blackwater never Auctionator's, which mixes the
+-- neutral house's prices with the faction's, as Guard.lua valueHere) or
+-- "soon" (the units others sell under yours, `ahead`, are no more than a
+-- quarter of a day's sales: they sell soon anyway). Also the floor and
+-- the sales a day. The Auctions tab's labels say the same
+-- (NativeAuction.lua).
 function Q.Hold(itemID, competitor, ahead)
 	local market, _, sold = ns.GetPrice(itemID)
+	if market and ns.CurrentHouse and ns.CurrentHouse() == "neutral" and ns.PriceSource and ns.PriceSource(itemID) == "auctionator" then market = nil end
 	local floor = market and math.floor(market * 0.75) or nil
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		if l.i == itemID and positive(l.min) then floor = l.min end

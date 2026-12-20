@@ -343,9 +343,17 @@ do
 	check(a.source == "auctionator" and a.level == "warn" and has(a.lines[1].text, "30%") and has(G.SourceText(a.source), "Auctionator"), "the guard compares with it, and says so")
 	-- At Blackwater it is no price of this house: Auctionator keeps the
 	-- neutral house's prices with the faction's.
+	-- Nor the minimum an undercut auction is kept above rather than
+	-- cancelled (AuctionQueue.lua Q.Hold): three quarters of Auctionator's
+	-- price at a faction house, none of it at Blackwater.
+	local Q = ns.Queue
+	local hold, floor = Q.Hold(2447, 60, 0)
+	check(hold == "floor" and floor == 75, "at a faction house: Auctionator's price sets the minimum: " .. tostring(floor))
 	mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
 	a = G.Evaluate(2447, 70, 20, { commodity = true })
 	check(a.source == "none" and G.Ask(2447) == nil and G.SellPrice(2447, 20) == nil, "at Blackwater the guard does not take it for this house's price: " .. tostring(a.source))
+	hold, floor = Q.Hold(2447, 60, 0)
+	check(hold == nil and floor == nil, "nor the minimum under an undercut auction: " .. tostring(floor))
 	mock.position = nil
 	check(G.Ask(2447) == 100, "back at a faction house: it stands in again: " .. tostring(G.Ask(2447)))
 	-- The tooltip says where the price comes from, and when a merchant pays
