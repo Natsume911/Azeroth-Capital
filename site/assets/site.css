@@ -63,6 +63,8 @@ code { font: .88em/1.5 var(--mono); background: var(--well); border: 1px solid v
 .btn.big { padding: 14px 26px; font-size: 16.5px; border-radius: 13px; }
 .btn.small { padding: 8px 15px; font-size: 14.5px; border-radius: 10px; }
 .ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.ctas .quiet { align-self: center; padding: 8px 6px; color: var(--muted); font-weight: 600; font-size: 15.5px; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 4px; }
+.ctas .quiet:hover { color: var(--gold-hi); text-decoration-color: var(--gold); }
 .center .ctas { justify-content: center; }
 .section .wrap > .ctas:last-child { justify-content: center; margin-top: 40px; }
 
@@ -595,7 +597,7 @@ table.houses.live-farm td:nth-child(5) { min-width: 200px; }
 @keyframes aura-a { to { transform: translate3d(9vw, 5vw, 0) scale(1.12); } }
 @keyframes aura-b { to { transform: translate3d(-8vw, 7vw, 0) scale(.92); } }
 @keyframes aura-c { to { transform: translate3d(-6vw, -6vw, 0) scale(1.15); } }
-.hero .hero-h1 { background: none; color: var(--gold-hi); }
+.hero .hero-h1 { background: none; color: var(--gold-hi); font-size: clamp(38px, 5.8vw, 72px); }
 .hero-h1 .hw { display: inline-block; padding: 0 .02em .12em; margin-bottom: -.12em; background: linear-gradient(180deg, #FFF6DD, var(--gold-hi) 55%, var(--gold)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .js .hero-h1 .hw, .js .hero .rise { opacity: 0; animation: rise 1s cubic-bezier(.2, .7, .2, 1) forwards; animation-delay: calc(.1s + var(--i, 0) * 70ms); }
 .js .hero-h1 .hw { transform: translateY(.5em) rotate(2deg); filter: blur(10px); }

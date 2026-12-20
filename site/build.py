@@ -573,6 +573,7 @@ def app_ld(lang):
         "@type": "SoftwareApplication", "@id": url(lang) + "#app", "name": "Azeroth Capital", "alternateName": "AzerothCapital",
         "description": t["description"], "applicationCategory": "GameApplication", "applicationSubCategory": "World of Warcraft addon",
         "operatingSystem": "macOS 14, Windows 10, Windows 11", "softwareVersion": version(), "url": url(lang), "downloadUrl": url(lang, "download/"),
+        "installUrl": CURSEFORGE,
         "image": SITE + "assets/og.png", "screenshot": SITE + "assets/shot-today-2000.webp", "inLanguage": list(LANGS),
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "publisher": {"@id": SITE + "#organization"},
     }
@@ -866,14 +867,21 @@ def home(lang, guides):
     g = guides[lang]
     guides_html = (f'<section class="section"><div class="wrap">{section_head(t["guides_home_title"], t["guides_home_sub"])}{guide_cards(p, g, 3)}'
                    f'{ctas(("", p.href(lang, "guides/"), t["see_guides"]))}</div></section>') if g else ""
+    # The lines under the title rise after its last word.
+    n = len(t["hero_title"].replace("<br>", " ").split())
+    # The addon from CurseForge first (what players install), the free app
+    # second, and a quiet link down to how it works.
+    hero_ctas = (f'<div class="ctas"><a class="btn primary big" href="{CURSEFORGE}">{esc(t["cta_addon"])}</a>'
+                 f'<a class="btn big" href="{p.href(lang, "download/")}">{esc(t["cta_app"])}</a>'
+                 f'<a class="quiet" href="#how">{esc(t["cta2"])}</a></div>')
     p.body = f"""<section class="hero hero-x">
   <div class="hero-aura" aria-hidden="true"><span></span><span></span><span></span></div>
   <div class="wrap center">
     <p class="kicker pill rise" style="--i:0">{esc(t['hero_kicker'])}</p>
     <h1 class="hero-h1">{words_html(t['hero_title'], "hw", 1)}</h1>
-    <p class="lead rise" style="--i:8">{esc(t['hero_text'])}</p>
-    <div class="rise" style="--i:9">{ctas(("primary big", p.href(lang, "download/"), t["cta"]), ("big", "#how", t["cta2"]))}</div>
-    <ul class="proof rise" style="--i:10">{proof}</ul>
+    <p class="lead rise" style="--i:{n + 1}">{esc(t['hero_text'])}</p>
+    <div class="rise" style="--i:{n + 2}">{hero_ctas}</div>
+    <ul class="proof rise" style="--i:{n + 3}">{proof}</ul>
   </div>
   <div class="hero-stage" data-scroll="hero"><div class="hero-tilt"><div class="frame glow">{shot(p, "today", shot_alt, eager=True)}</div><div class="hero-floor" aria-hidden="true"></div></div></div>
 </section>
@@ -928,7 +936,7 @@ def home(lang, guides):
         f"## {t['features_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for _k, a, b in t["features"]),
         f"## {t['alone_title']}\n\n" + "\n\n".join(f"### {a}\n\n{md_list(items)}" for a, items in t["alone"]),
         f"## {t['trust_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["trust"]),
-        f"## {t['dl_title']}\n\n{url(lang, 'download/')}",
+        f"## {t['dl_title']}\n\n- {t['cta_addon']}: {CURSEFORGE}\n- {t['cta_app']}: {url(lang, 'download/')}",
         f"## {t['community_title']}\n\n{t['community_text']}\n\n- Discord: {DISCORD}\n- {t['nav_feedback']}: {url(lang, 'feedback/')}",
     ])
     return p
