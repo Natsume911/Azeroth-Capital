@@ -15,9 +15,9 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 
 | Address | What |
 | --- | --- |
-| `/` | home: what it is, how it works, enchanting services, the app, features, guides, questions |
-| `/addon/` | what the addon does in game, how it plays, commands, installation |
-| `/app/` | the desktop app for Mac and Windows |
+| `/` | home, the addon first: what it is beside a table of what known materials sell for this hour (with `MARKET_DATA`), where the addon shows up in the game, the week's movers and the price search, the optional app in one block, five questions, the closing band |
+| `/addon/` | what the addon does in game: what is new, buy, craft and sell in three steps, the features in six groups (the details to open), what it will and won't do, commands, installation |
+| `/app/` | the optional desktop app for Mac and Windows: each of its pages with its screenshot (the demo market, said so), the 45-second video |
 | `/enchanting/` | the enchanting services (0.12) |
 | `/download/` | the addon first (CurseForge or the .zip), then the optional Mac and Windows apps; requirements, install steps, checksums |
 | `/guides/`, `/guides/<slug>/` | the guides, from `content/guides/<lang>/<slug>.md` |
@@ -34,11 +34,31 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 
 - **Texts:** `content.py`, in English and Italian (`T`, with the pages' own texts in `PAGES`). Every text says what the product does today; no testimonials, no made-up numbers.
 - **Guides:** `content/guides/en/<slug>.md` and `content/guides/it/<slug>.md`, the same slug in both languages. Each opens with `title`, `description`, `date`, `updated` and `order` between `---` lines (one `key: value` per line, the value is everything after the first colon), and `cta: none` for a guide that should not have the one quiet line about the addon after its opening paragraphs (the comparison of addons). The body uses `##`/`###` headings, paragraphs, `-` and `1.` lists (one level of sub-items), `**bold**`, `*italic*`, `` `code` ``, `[links](/guides/…/)` and `>` quotes. A guide missing in one language is left out of that language.
-- **Styles and fonts:** `assets/site.css` (dark only, the app's Obsidian and gold), published under a name that changes with its content (`assets/build/site-<hash>.css`); Cinzel in `assets/fonts` (SIL OFL 1.1).
+- **Styles and fonts:** `assets/site.css` (dark only, the app's Obsidian and gold: flat surfaces, thin gold rules, tables for numbers; Cinzel for the name and a page's title only), published under a name that changes with its content (`assets/build/site-<hash>.css`); Cinzel in `assets/fonts` (SIL OFL 1.1).
 - **Share images:** `assets/og/<lang>-<page>.png` (1200×630, `en-home.png`, `it-guides-sell-enchants.png`), drawn by `node site/og.js` from the list `python3 site/build.py --og-manifest` prints: the page's title in Cinzel, a line from its description, and a screenshot beside them on the home, app, enchanting and download pages. A page without its own image uses `assets/og.png`. Run it after adding or renaming a page or a guide and commit the images (it needs Playwright; Pillow, when present, brings each image down to 256 colours, 70 to 115 KB).
 - **Press kit files:** `assets/press/`: the logos for dark and light backgrounds (PNG and SVG) and the icon's SVG from `docs/brand/`, and four English screenshots (JPEG) from `docs/screenshots/`.
 - **Feedback function:** `functions/api/feedback.js`, a Cloudflare Pages Function at `/api/feedback` (deployed from a `functions/` folder beside the built site). It forwards the form to the Discord webhook in the secret `DISCORD_WEBHOOK_FEEDBACK` as a new post of the #feedback forum (its title `[Bug] …`), and stores nothing. It refuses a body over 8 KB, a message outside 10 to 2000 characters, a contact over 100, and a form sent less than 3 seconds after its page loaded; a filled honeypot gets an "ok" and nothing is sent; mentions cannot ping and links show no preview. The form fills the version, platform and client from the link that opened it (`/feedback/?v=0.12.1&p=addon&c=1.60`; `p` is `addon`, `mac`, `windows` or `site`). Its tests are `test_feedback.mjs`, outside `functions/`, which Pages would turn into routes.
 - **Screenshots:** `assets/shot-<name>[-it]-<2000|1000>.webp`, the app's window on the fictional demo market in the dark theme, made with `scripts/screenshots-window.cjs` and converted with `python3 site/webp.py <file> <name>` (Pillow). The README's and CurseForge's English screenshots are in `docs/screenshots/`.
+- **Pictures of the game:** `assets/game-<name>[-it]-<1000|2000>.webp`; see "Pictures of the game" below.
+- **The promotional video** (`assets/video/`, on `/app/` and in the press kit): one 45-second cut per language and a vertical one, a tour of the desktop app. Its poster, `promo-<lang>-poster.webp` (1920×1080), is drawn by `node site/og.js video/` with the home page's promise (`hero_title`, and `poster_sub` under it) and needs Pillow for the WebP. The video's own opening card (its first four seconds) still says an older line; changing it means cutting the video again.
+
+## Pictures of the game
+
+The app's screenshots show a demo market with made-up items, so they appear on `/app/` and in the press kit only, said as what they are. The addon's pages show the game itself, from files that are added when they exist: a block whose file is missing shows the lines the addon writes instead, never a stand-in picture, and the build never needs the file. Adding a file to `site/assets/` is enough: the next build uses it and sizes it from the file.
+
+| File | Where | What it must show |
+| --- | --- | --- |
+| `game-today-1000.webp`, `game-today-2000.webp` | home, across the page under the hero; `/addon/`, group *Today* | the terminal on *Today*, Obsidian style: the one action on top with its button and at least five rows of the ranking, an auction house hall beside it |
+| `game-tooltip-1000.webp` | home and `/addon/`, *Tooltip* | an item's tooltip without Shift: the verdict line and its number, the bag slot with its green corner in the frame |
+| `game-sell-1000.webp` | home, *Sell window*; `/addon/`, *Auction house* | the sell window with the price typed and the line under Post (the bait case if it comes up) |
+| `game-profession-1000.webp` | home and `/addon/`, *Profession window* | Alchemy: the bar to 300 with its ticks, the profit on each row |
+| `game-enchant-1000.webp`, `game-enchant-2000.webp` | home, *Trade chat*; `/addon/`, *Enchanting*; `/enchanting/`, across the page under the hero | the request alert in a capital city with *Reply* and *Invite*, names covered |
+| `game-farm-1000.webp` | `/addon/`, *Out in the world* | a merchant's window with the *+…s at auction* label on a real item |
+
+- **Sizes:** 16:10. The `-1000` file is 1000 × 625 and is enough beside a text; the `-2000` file (up to 2000 × 1250; a 1920 × 1080 screenshot gives 1728 × 1080) is for the two places across the page. Either may be there alone.
+- **Italian:** `game-<name>-it-1000.webp` (and `-it-2000`) for the Italian pages, with the game in Italian; without it, the Italian pages show the English picture.
+- **Making them:** take the screenshot in game (1920 × 1080 or larger) with names hidden (Options › Interface › Names) and the chat cropped, no player's name anywhere, then `python3 site/webp.py ~/Desktop/today.png game-today`: it cuts to 16:10 from the centre and writes both files, never enlarging. For the pictures beside a text, crop around the subject first, at least 1000 pixels wide.
+- Their descriptions and captions are `game_pics` in `content.py`; the lines shown until then are in `places` and `addon_groups`.
 
 ## For search engines and language models
 
@@ -92,7 +112,7 @@ python3 site/tests/test_scorecard.py   # the scoring, the counts, the file, and 
 
 The collector (`.github/workflows/market.yml`) runs every hour and each run starts the next, so a run cancelled or a start that fails stops it, and the prices then only grow older. `freshness.py` holds the limits, and two things watch them:
 
-- **The pages.** Every line that says when the prices were collected (the hub, the houses, the arbitrage page, the items, the professions, the home page's price band in both languages) carries the collection's time in `data-collected`; `market.js` rewrites it in the visitor's own time with its age ("Prices collected at 20:25 (your time), 12 min ago"), kept current while the page is open, and adds an amber note past 2 hours ("The hourly collection is late: prices may be old.") and a stronger one past 6. Without the script the line keeps the time in UTC. No request is made for it.
+- **The pages.** Every line that says when the prices were collected (the hub, the houses, the arbitrage page, the items, the professions, the home page's price table in both languages) carries the collection's time in `data-collected`; `market.js` rewrites it in the visitor's own time with its age ("Prices collected at 20:25 (your time), 12 min ago"), kept current while the page is open, and adds an amber note past 2 hours ("The hourly collection is late: prices may be old.") and a stronger one past 6. Without the script the line keeps the time in UTC. No request is made for it.
 - **The website's workflow** (`site.yml`). After downloading the market data, `python3 site/freshness.py market/current.json.gz --github` compares its "updated" time with now. Past 3 hours: a warning on the run, then the `watchdog` job starts `market.yml` again on main unless one of its runs is queued or in progress (it needs `actions: write`, like `market.yml`), and posts an alert to Discord. The site is built and published either way. The watchdog runs whenever the site is built: after each collection, on a push to main and on the 6-hourly schedule (when GitHub fires it).
 
 `market.yml` also posts one alert for each run whose collection fails (nothing on success, nothing for a run cancelled).
