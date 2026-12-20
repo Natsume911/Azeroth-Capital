@@ -1530,8 +1530,9 @@ def guide_page(lang, guide, guides):
     t = T[lang]
     key = "guides/" + guide["slug"] + "/"
     body = market_links(guide["body"])
+    # The share image keeps the guide's own title (site/og.js draws it).
     p = Page(lang, key, guide["seo_title"], guide["description"], crumbs=[(t["nav_guides"], "guides/"), (guide["title"], key)],
-             nav="guides/", og_type="article", lastmod=guide["updated"])
+             nav="guides/", og_type="article", lastmod=guide["updated"], og_title=guide["title"])
     article = url(lang, key) + "#article"
     p.ld = [{
         "@type": "Article", "@id": article, "headline": guide["title"][:110], "description": guide["description"], "inLanguage": lang,
