@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use capital_core::auctions::{aggregate, Listing, MarketSnapshot, SourceKind};
-use capital_core::character::{Character, CurrencyAmount, Holding, Location, ProfessionSkill};
+use capital_core::character::{Character, CurrencyAmount, GearPiece, Holding, Location, ProfessionSkill, TalentTree};
 use capital_core::duration::FACTION_RATES;
 use capital_core::item::{ItemInfo, Quality};
 use capital_core::ledger::{EntryKind, LedgerEntry};
@@ -44,6 +44,47 @@ const ITEMS: &[(u32, &str, Quality, f64, f64, i64)] = &[
     (900_010, "Ember Essence (demo)", Quality::Uncommon, 9_800.0, 25.0, 800),
     (900_011, "Transmuted Emberstone (demo)", Quality::Rare, 41_000.0, 8.0, 2_000),
 ];
+
+/// A stat's name and its points, of a piece of gear.
+type GearStats = &'static [(&'static str, f64)];
+
+/// What the demo character wears, as the addon would have read it: slot,
+/// id, name, item level, quality, enchanted, how it is worn, its type, its
+/// stats. None of it is on sale (worn gear is soulbound).
+const WORN: &[(u8, u32, &str, u32, Quality, bool, &str, &str, GearStats)] = &[
+    (1, 900_071, "Starsilk Cowl (demo)", 34, Quality::Uncommon, false, "INVTYPE_HEAD", "Cloth", &[("INTELLECT", 5.0), ("STAMINA", 4.0), ("ARMOR", 38.0)]),
+    (5, 900_072, "Moonweave Robe (demo)", 38, Quality::Rare, true, "INVTYPE_ROBE", "Cloth", &[("INTELLECT", 9.0), ("SPIRIT", 8.0), ("STAMINA", 5.0), ("ARMOR", 60.0)]),
+    (7, 900_073, "Starsilk Leggings (demo)", 36, Quality::Uncommon, false, "INVTYPE_LEGS", "Cloth", &[("INTELLECT", 6.0), ("SPIRIT", 6.0), ("ARMOR", 48.0)]),
+    (8, 900_074, "Vale Walker Slippers (demo)", 33, Quality::Uncommon, false, "INVTYPE_FEET", "Cloth", &[("STAMINA", 4.0), ("SPIRIT", 4.0), ("ARMOR", 34.0)]),
+    (11, 900_075, "Band of the Quiet Vale (demo)", 35, Quality::Uncommon, false, "INVTYPE_FINGER", "Miscellaneous", &[("INTELLECT", 4.0), ("SPIRIT", 3.0)]),
+    (15, 900_076, "Dusk Mantle (demo)", 32, Quality::Common, false, "INVTYPE_CLOAK", "Cloth", &[("STAMINA", 3.0), ("ARMOR", 20.0)]),
+    (16, 900_077, "Whisperwind Staff (demo)", 37, Quality::Uncommon, true, "INVTYPE_2HWEAPON", "Staff", &[("INTELLECT", 10.0), ("SPIRIT", 7.0), ("STAMINA", 6.0), ("DAMAGE_PER_SECOND", 28.4)]),
+];
+
+/// Gear on sale in the demo's houses, better than what the demo character
+/// wears for a healer: id, name, item level, level required, how it is
+/// worn, its type, base price, sold a day, its stats as the game shows them.
+const GEAR_ON_SALE: &[(u32, &str, u32, u32, &str, &str, f64, f64, GearStats)] = &[
+    (900_081, "Emberthread Circlet (demo)", 40, 38, "INVTYPE_HEAD", "Cloth", 38_000.0, 3.0, &[("INTELLECT", 10.0), ("SPIRIT", 7.0), ("STAMINA", 4.0), ("ARMOR", 44.0)]),
+    (900_082, "Signet of Still Waters (demo)", 41, 38, "INVTYPE_FINGER", "Miscellaneous", 52_000.0, 2.0, &[("INTELLECT", 6.0), ("SPIRIT", 6.0), ("STAMINA", 3.0)]),
+    (900_083, "Moonpetal Treads (demo)", 39, 36, "INVTYPE_FEET", "Cloth", 29_000.0, 4.0, &[("INTELLECT", 5.0), ("SPIRIT", 6.0), ("STAMINA", 4.0), ("ARMOR", 38.0)]),
+];
+
+fn gear_stats(stats: GearStats) -> BTreeMap<String, f64> {
+    stats.iter().map(|(k, v)| (k.to_string(), *v)).collect()
+}
+
+/// The catalogue's line of a demo piece of gear.
+fn gear_item(id: u32, name: &str, quality: Quality, item_level: u32, required_level: Option<u32>, equip: &str, kind: &str) -> ItemInfo {
+    let mut i = ItemInfo::named(id, name);
+    i.quality = Some(quality);
+    i.item_level = Some(item_level);
+    i.required_level = required_level;
+    i.class_name = Some(if kind == "Staff" { "Weapon" } else { "Armor" }.into());
+    i.subclass_name = Some(kind.into());
+    i.equip_slot = Some(equip.into());
+    i
+}
 
 /// The demo recipes as the leveling path sees them: thresholds, and a
 /// philter the trainer teaches later.
@@ -366,11 +407,14 @@ impl Engine {
 
     /// Fills the (empty) database with three weeks of fictional hourly
     /// market history for the Alliance, Horde and Blackwater houses of the
-    /// active ruleset, a demo character, ledger and farming points, the
+    /// active ruleset, a demo character as the addon would have read it
+    /// (gold, bags, professions, gear, talents, stats), a few pieces of
+    /// gear on sale that improve it, ledger and farming points, the
     /// character's own auctions with the advice they answered, its batches
-    /// of crafts, its enchanting services and the requests it heard, a gold
-    /// goal and the study of a previous raid opening. No tables for the
-    /// ranges: every page says "first estimate".
+    /// of crafts, its enchanting services and the requests it heard, the
+    /// last scan's auctions under a merchant's price, a gold goal and the
+    /// study of a previous raid opening. No tables for the ranges: every
+    /// page says "first estimate".
     pub(crate) fn seed_demo_data(&self, now: Timestamp) -> Result<()> {
         let settings = self.settings()?;
         let alliance = MarketKey::new(settings.region, &settings.ruleset, House::Alliance);
@@ -394,8 +438,20 @@ impl Engine {
                 i
             })
             .collect();
+        // The demo character's gear and the pieces on sale that improve it
+        // (the Character page): in the catalogue, the ones on sale with the
+        // stats the addon would have read.
+        let gear: Vec<ItemInfo> = WORN
+            .iter()
+            .map(|(_, id, name, ilvl, q, _, equip, kind, _)| gear_item(*id, name, *q, *ilvl, None, equip, kind))
+            .chain(GEAR_ON_SALE.iter().map(|(id, name, ilvl, req, equip, kind, _, _, _)| gear_item(*id, name, Quality::Uncommon, *ilvl, Some(*req), equip, kind)))
+            .collect();
         let mut db = self.db();
         db.upsert_items(&items, now)?;
+        db.upsert_items(&gear, now)?;
+        let mut read = crate::import::item_stats(&db)?;
+        read.extend(GEAR_ON_SALE.iter().map(|g| (g.0.to_string(), gear_stats(g.8))));
+        db.set_setting(crate::import::ITEM_STATS_KEY, &serde_json::to_string(&read).unwrap_or_default())?;
         db.replace_recipes("demo", &recipes(), now)?;
         db.replace_skill_recipes(&skill_recipes(), now)?;
 
@@ -405,6 +461,9 @@ impl Engine {
         // so the two faction houses stay as they were).
         let neutral = alliance.with_house(House::Neutral);
         let mut rng_neutral = Rng(0x00B1_AC4A);
+        // The gear on sale has its own random sequence, so the goods' prices
+        // stay as they were before it was added.
+        let mut rng_gear = Rng(0x006E_A251);
         for (market, level, supply) in [(&alliance, 1.0, 1.0), (&horde, 1.18, 1.0), (&neutral, 0.80, 0.3)] {
             let rng: &mut Rng = if market.house == House::Neutral { &mut rng_neutral } else { &mut rng };
             let mut drift: BTreeMap<u32, f64> = BTreeMap::new();
@@ -436,10 +495,21 @@ impl Engine {
                         listings.push(Listing { item_id: *id, variant: String::new(), quantity: 6, unit_buyout: (price * 0.6) as i64 });
                     }
                 }
+                // A few pieces of gear, a handful of auctions each, at steady
+                // prices, the same in every house (nothing to carry from
+                // one to another: the day's plan stays the goods').
+                for (id, _, _, _, _, _, base, _, _) in GEAR_ON_SALE {
+                    let price = base * (1.0 + 0.02 * (rng_gear.f() - 0.5));
+                    for k in 0..4 {
+                        listings.push(Listing { item_id: *id, variant: String::new(), quantity: 1, unit_buyout: (price * (1.0 + 0.06 * k as f64)).round() as i64 });
+                    }
+                }
                 let mut quotes = aggregate(&listings);
                 for q in &mut quotes {
                     if let Some((_, _, _, _, v, _)) = ITEMS.iter().find(|x| x.0 == q.item_id) {
                         q.sold_per_day = Some(v * (0.9 + 0.2 * rng.f()));
+                    } else if let Some(g) = GEAR_ON_SALE.iter().find(|x| x.0 == q.item_id) {
+                        q.sold_per_day = Some(g.7);
                     }
                 }
                 db.insert_snapshot(&MarketSnapshot { market: market.clone(), source: SourceKind::Demo, taken_at: at, quotes }, at)?;
@@ -484,12 +554,29 @@ impl Engine {
                 .collect(),
             currencies: vec![CurrencyAmount { id: 3402, name: "Merchant's Favor".into(), quantity: 120 }],
             reputations: vec![],
-            observed: [("bags".to_string(), now - 3_600), ("bank".to_string(), now - 2 * DAY)].into_iter().collect(),
-            gear: Vec::new(),
-            talents: Vec::new(),
-            unspent_talents: None,
+            observed: [("bags", now - 3_600), ("bank", now - 2 * DAY), ("gear", now - 3_600), ("talents", now - 3_600)].into_iter().map(|(k, at)| (k.to_string(), at)).collect(),
+            // What the addon reads at a login: the pieces worn with their
+            // stats, the talent trees with their points, the sheet's stats.
+            gear: WORN
+                .iter()
+                .map(|(slot, id, name, ilvl, q, enchanted, _, _, stats)| GearPiece {
+                    slot: *slot,
+                    item_id: *id,
+                    name: Some(name.to_string()),
+                    item_level: Some(*ilvl),
+                    enchant: enchanted.then_some(990_950),
+                    gems: Vec::new(),
+                    quality: Some(q.index()),
+                    stats: gear_stats(stats),
+                })
+                .collect(),
+            talents: [("Discipline", 12), ("Holy", 21), ("Shadow", 0)].into_iter().map(|(name, points)| TalentTree { name: name.into(), points, talents: Vec::new() }).collect(),
+            unspent_talents: Some(0),
             spec: None,
-            stats: Default::default(),
+            stats: [("str", 34.0), ("agi", 41.0), ("sta", 112.0), ("int", 148.0), ("spi", 131.0), ("armor", 720.0), ("health", 2_140.0), ("mana", 3_320.0), ("healing", 86.0), ("spellCrit", 6.2)]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
             purchases: Vec::new(),
             updated_at: now - 3_600,
         };
@@ -578,6 +665,9 @@ impl Engine {
         // The demo character's enchanting services and the requests it
         // heard (after the catalogue: a trainer and a formula are there).
         self.seed_demo_services(&character.id, now)?;
+        // What the addon's last full scan found under a merchant's price,
+        // and the short record before it (the Vendor flipping page).
+        self.seed_demo_flips(&alliance, &character.id, now)?;
         // Five raid nights of the demo character, the consumables its bags
         // used up in two invented raids.
         let nights: Vec<capital_savedvars::export::RaidNight> = [(18, 3, 1), (15, 2, 1), (11, 3, 0), (8, 4, 2), (4, 3, 1)]
@@ -603,6 +693,69 @@ impl Engine {
         self.watch(&alliance, 900_010, Some(9_000), None, now)?;
         // A fictional goal, kept in the demo's own settings.
         self.set_goal(Some(GOAL_GOLD), Some((now.div_euclid(DAY) + GOAL_DAYS) * DAY + 20 * 3_600))?;
+        Ok(())
+    }
+
+    /// Vendor flipping in the demo: three of the demo's goods on sale for
+    /// less than a merchant pays, as a scan a few minutes old found them,
+    /// and a few lines of record (found, bought, sold to a merchant, one
+    /// gone before it was bought). The record's sale is not in the ledger:
+    /// the demo's accounts stay the ones of its crafts.
+    fn seed_demo_flips(&self, market: &MarketKey, character_id: &str, now: Timestamp) -> Result<()> {
+        use capital_core::vendor_flip::{EventKind, FlipEvent, Listing as Flip};
+        use capital_savedvars::export::{FlipDiag, FlipSnapshot};
+        // (item, what a merchant pays for one, the stack, the auctions: units and unit price)
+        let found: [(u32, i64, u64, &[(u64, i64)]); 3] = [(900_011, 2_000, 5, &[(2, 1_480)]), (900_010, 800, 10, &[(5, 560), (3, 640)]), (900_009, 150, 20, &[(12, 96)])];
+        let at = now - 8 * 60;
+        let mut snap = FlipSnapshot {
+            at,
+            market: market.id(),
+            build: None,
+            gold: 1_250_000,
+            reserve: 250_000,
+            reserve_pct: 20,
+            slots: Some(24),
+            diag: FlipDiag { listings: (ITEMS.len() * 12 + GEAR_ON_SALE.len() * 4 + 4) as i64, items: (ITEMS.len() + GEAR_ON_SALE.len()) as i64, priced: ITEMS.len() as i64, unsellable: 0, missing: GEAR_ON_SALE.len() as i64, pending: 0, errors: 0, changed: 0, found: found.len() as i64, withdrawn: 0, seconds: 4 },
+            ..FlipSnapshot::default()
+        };
+        let event = |at: Timestamp, kind: EventKind, item_id: u32, units: u64, cost: i64, profit: i64, revenue: Option<i64>, found_at: Option<Timestamp>, why: Option<&str>| FlipEvent {
+            at,
+            character_id: Some(character_id.to_string()),
+            kind,
+            item_id,
+            variant: String::new(),
+            units,
+            cost,
+            profit,
+            revenue,
+            found_at,
+            market: Some(market.id()),
+            why: why.map(str::to_string),
+        };
+        // Two days ago: bars bought under the merchant's price and sold to
+        // one; yesterday: elixirs found, gone before they were bought.
+        let (bars, elixirs) = (now - 2 * DAY - 5_400, now - DAY - 9_000);
+        let mut events = vec![
+            event(bars, EventKind::Found, 900_007, 20, 760, 440, None, None, None),
+            event(bars + 40, EventKind::Bought, 900_007, 20, 760, 440, None, Some(bars), None),
+            event(bars + 600, EventKind::Sold, 900_007, 20, 760, 440, Some(1_200), None, None),
+            event(elixirs, EventKind::Found, 900_004, 8, 560, 240, None, None, None),
+            event(elixirs + 1_800, EventKind::Withdrawn, 900_004, 8, 560, 240, None, Some(elixirs), Some("gone")),
+        ];
+        for (item, vendor, stack, auctions) in found {
+            let (units, cost) = auctions.iter().fold((0, 0), |(n, c), (u, p)| (n + u, c + *u as i64 * p));
+            for (u, p) in auctions {
+                snap.listings.push(Flip { item_id: item, variant: String::new(), units: *u, buyout: *u as i64 * p });
+            }
+            snap.prices.insert(format!("{item}|"), vendor);
+            snap.states.insert(format!("{item}|"), "live".to_string());
+            snap.stacks.insert(item, stack);
+            snap.commodities.insert(item, true);
+            events.push(event(at, EventKind::Found, item, units, cost, units as i64 * vendor - cost, None, None, None));
+        }
+        let mut db = self.db();
+        db.set_setting(crate::vendor_flip::SNAPSHOT_KEY, &serde_json::to_string(&snap).unwrap_or_default())?;
+        db.upsert_flip_events(&events)?;
         Ok(())
     }
 
@@ -780,5 +933,35 @@ mod tests {
         let plan = e.production_plan(&m, None, None, true).unwrap();
         let own = &plan.outcome.as_ref().expect("the plan's range").own;
         assert_eq!(own.words(false), "checked: 25 of 32 inside the range");
+    }
+
+    /// The demo has no empty page: the character was read (gear, talents,
+    /// stats, pieces on sale that improve it within its gold) and the last
+    /// scan found auctions under a merchant's price.
+    #[test]
+    fn the_demo_has_a_character_read_and_vendor_flips() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        let m = e.active_market().unwrap();
+        let sheet = e.character_sheet(&m, None, None, None, NOW).unwrap().expect("the demo character's sheet");
+        assert_eq!((sheet.name.as_str(), sheet.gear_seen_at.is_some(), sheet.worn_stats_known), ("Liraen (demo)", true, true));
+        assert_eq!((sheet.role.as_deref(), sheet.spec.as_deref()), (Some("healer"), Some("Holy")), "{:?}", sheet.role_source);
+        assert_eq!(sheet.slots.len(), 7);
+        assert!(sheet.slots.iter().all(|s| s.name.as_deref().is_some_and(|n| n.ends_with("(demo)")) && s.score.is_some()), "{:?}", sheet.slots);
+        let ids: Vec<u32> = sheet.upgrades.iter().map(|u| u.item_id).collect();
+        assert_eq!(ids.len(), 3, "{:?}", sheet.upgrades);
+        assert!([900_081, 900_082, 900_083].iter().all(|id| ids.contains(id)), "{ids:?}");
+        assert!(sheet.upgrades.iter().all(|u| u.within_budget && u.stats_source == "game" && u.score_gain.is_some_and(|g| g > 2.0)), "{:?}", sheet.upgrades);
+        assert_eq!(sheet.picks.len(), 3);
+        assert!(sheet.wanted.is_empty(), "nothing left to read: {:?}", sheet.wanted);
+
+        let v = e.vendor_flip_view(NOW).unwrap();
+        assert!(v.has_data && !v.stale && v.market.as_deref() == Some(m.id().as_str()), "{v:?}");
+        assert_eq!(v.opportunities.len(), 3);
+        assert!(v.opportunities.iter().all(|o| o.name.ends_with("(demo)") && o.profit > 0 && o.planned_units == o.units), "{:?}", v.opportunities);
+        assert!(v.plan_all && v.plan_profit == v.potential_profit && v.plan_profit > 0);
+        assert_eq!((v.stats.found, v.stats.bought, v.stats.withdrawn), (5, 1, 1), "{:?}", v.stats);
+        assert!(v.held.is_empty(), "what was bought was sold: {:?}", v.held);
+        assert!(!v.history.is_empty());
     }
 }

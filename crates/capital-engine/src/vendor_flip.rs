@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Engine, Result};
 
 /// Where the last scan's listings are kept.
-const SNAPSHOT_KEY: &str = "flip_snapshot";
+pub(crate) const SNAPSHOT_KEY: &str = "flip_snapshot";
 /// The record is the player's own: kept as long as the rest of it.
 pub const RECORD_DAYS: i64 = 400;
 /// Lines of the record listed one by one, the newest first.

@@ -101,7 +101,7 @@ fn demo_drives_every_view() {
     assert!(!d.characters.is_empty());
 
     let table = e.market_table(&m, "", MarketSort::Turnover, 50, NOW).unwrap();
-    assert_eq!(table.rows.len(), 11);
+    assert_eq!(table.rows.len(), 14, "eleven goods and three pieces of gear");
     assert!(table.rows[0].watched, "watched items first");
     assert!(table.rows.iter().all(|r| r.sparkline.len() >= 20));
     assert_eq!(e.market_table(&m, "starsilk", MarketSort::Name, 50, NOW).unwrap().rows.len(), 2);
@@ -544,6 +544,19 @@ fn own_sales_replace_the_estimate_gradually() {
     assert_eq!(quotes[1].sold_per_day, Some(0.0), "never seen selling in 36 hours");
 }
 
+/// Puts the demo's own gear on sale out of every character's reach (a level
+/// nobody has): the tests of the sheet count the pieces they add.
+fn without_demo_gear(e: &Engine, now: i64) {
+    let out_of_reach: Vec<_> = (900_081..=900_083)
+        .map(|id| {
+            let mut i = capital_core::item::ItemInfo::named(id, "");
+            i.required_level = Some(200);
+            i
+        })
+        .collect();
+    e.db().upsert_items(&out_of_reach, now).unwrap();
+}
+
 #[test]
 fn character_sheet_finds_upgrades_on_the_market() {
     let e = engine_with(Arc::new(MockClient::new()));
@@ -551,7 +564,8 @@ fn character_sheet_finds_upgrades_on_the_market() {
     e.seed_demo(now).unwrap();
     let market = e.active_market().unwrap();
     e.import_saved_variables(include_str!("../../../fixtures/addon_harness_output.lua"), now).unwrap();
-    let priest = e.characters().unwrap().into_iter().find(|c| !c.gear.is_empty()).expect("the harness character has gear");
+    without_demo_gear(&e, now);
+    let priest = e.characters().unwrap().into_iter().find(|c| !c.gear.is_empty() && c.id != "demo-liraen").expect("the harness character has gear");
     assert!(priest.trades_in(&market), "{market:?}");
 
     // Two demo items become heads: cloth (a priest wears it) and plate (not).
@@ -566,8 +580,8 @@ fn character_sheet_finds_upgrades_on_the_market() {
     plate.subclass_name = Some("Plate".into());
     e.db().upsert_items(&[cloth, plate], now).unwrap();
 
-    let sheet = e.character_sheet(&market, None, Some(100_000_000), None, now).unwrap().unwrap();
-    assert_eq!(sheet.character_id, priest.id, "the character with gear");
+    let sheet = e.character_sheet(&market, Some(&priest.id), Some(100_000_000), None, now).unwrap().unwrap();
+    assert_eq!(sheet.character_id, priest.id);
     assert_eq!(sheet.spec.as_deref(), Some("Holy"));
     assert_eq!(sheet.unspent_talents, Some(3));
     assert_eq!(sheet.slots.len(), 1);
@@ -608,7 +622,8 @@ fn character_sheet_weighs_stats_for_the_role() {
     e.seed_demo(now).unwrap();
     let market = e.active_market().unwrap();
     e.import_saved_variables(include_str!("../../../fixtures/addon_harness_output.lua"), now).unwrap();
-    let priest = e.characters().unwrap().into_iter().find(|c| !c.gear.is_empty()).unwrap();
+    without_demo_gear(&e, now);
+    let priest = e.characters().unwrap().into_iter().find(|c| !c.gear.is_empty() && c.id != "demo-liraen").unwrap();
     // The worn head, as the game computed it: Agility 4, Stamina 3, Armor 40.
     assert_eq!(priest.gear[0].stats.get("AGILITY"), Some(&4.0), "{:?}", priest.gear[0].stats);
 
@@ -964,7 +979,7 @@ fn houses_are_compared_for_the_character_that_trades() {
     assert!(v.missing.is_empty(), "{:?}", v.missing);
     assert_eq!(v.houses.iter().map(|h| (h.house.as_str(), h.access.as_str())).collect::<Vec<_>>(), vec![("alliance", "direct"), ("horde", "none"), ("neutral", "direct")]);
     for h in &v.houses {
-        assert!(h.items == 11 && h.units > 0 && h.listed_value > 0 && h.confidence > 50, "{h:?}");
+        assert!(h.items == 14 && h.units > 0 && h.listed_value > 0 && h.confidence > 50, "{h:?}");
         assert_eq!(h.cut_percent, if h.house == "neutral" { 15.0 } else { 5.0 });
         assert_eq!(h.sales, if h.house == "neutral" { "scaled" } else { "regional" }, "nobody has been watched buying in the demo");
     }
