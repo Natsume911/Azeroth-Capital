@@ -101,6 +101,7 @@ What you see, where, and what you do:
 | A trade that put an enchant on the other player's item | **Enchanting services**: when, the enchant, the money and the materials received (with that player's trades of the 20 minutes before and the 10 after), whose materials, what your own were worth and what you paid for them, the items given as a tip and their value, the tip; never the other player's name. The services you take off the log, by id, for the app. The requests, the sellers read in chat and the trades with each player stay in memory only ([Enchanting requests](#enchanting-requests)) |
 | `/ac ench fee` or a row's right click | **Your fee** for an enchant you know, if you set one (`fees`): your own price, never market data ([Enchanting requests](#enchanting-requests)) |
 | Resting in a city or an inn, with Enchanting | **The demand for enchants**, counts only, by hour and by week: the minutes the addon could read chat, the asks for enchants the character knows (by spell) and does not know (by link or slot, stat and number), the generic asks and those it could not read, and how many of them got a reply prepared, a reply sent, a trade and a service; never a name, a GUID or a message's text ([Enchanting requests](#enchanting-requests)) |
+| An auction of yours ends, a vendor flip sold to a merchant, a farming session, an enchanting service, a disenchant | **What came of each kind of advice** (`learn`, per character): what you were told to expect (gold, time to sell) and what happened (sold, expired or cancelled, at what price, after how long; the gold a session made over its active minutes), the advice's number when there is one. The personal rates rest on it: your own chance of selling, price reached and gold an hour, shrunk toward the market's estimate, each with its reason («your last 3 auctions of this item expired») ([SavedVariables](#savedvariables-azerothcapitaldb-schema-2)) |
 
 Data reaches the app **after a reload or logout**: the game decides when to write the files, and reads the app's only when it loads. *Sync with the app* in the terminal (or `/ac sync`) makes it two clicks: the first saves and reloads; once the app has had time to write the new data, *Today*'s **Next** line shows *New data from the app* with a **Load** button, the second click. The time of the first click is kept until the sync is over, so the data the app wrote after it counts as new (before, the second click moved that time on and the addon kept asking). A terminal that was open opens again after each reload. If two loads bring nothing new, the Next line stops offering it and says the app has not written (is it open?).
 
@@ -881,6 +882,17 @@ raid = { {
   r = { [instanceID] = "Molten Core" },  -- the raids of the night: the game's instance id and its name in the client's language (60 bytes at most)
   u = { [itemID] = units },              -- the units each consumable used up (moves not counted); empty until the first use
 }, … },  -- oldest first; a night that used nothing makes way for the next; the last 8 that used something
+-- in each character, created at the first case (Learn.lua, personal rates):
+learn = {
+  o = { "kind:key:at:end:exp:got:mins:emins:adv", … },  -- what came of each kind of advice, oldest first; 400 days, the newest 500
+      -- kind sell (goods from the bags) | craft | deal (a bargain bought at auction) | resale (a merchant's goods) | vendor (a vendor flip)
+      --      | farm | gather | service (enchanting) | disenchant; key the item, a farm source (c1234, h2447) or the enchant's spell;
+      -- end s sold | e expired | c cancelled (auctions) | d done | k skipped; exp the gold you were told to expect, got the gold it brought
+      -- (an auction: the lot at the price expected, at the price it sold for); mins from the post to the end (a session: its active
+      -- minutes), emins the minutes it was expected to take to sell; adv the app's advice number. An unknown field is empty.
+  p = { ["<posted at>:<item>"] = "kind:unit price expected:minutes expected", … },  -- an auction on sale, until it ends (30 days)
+  a = { { at, k = kind, i = item, key, g = gold, h = gold an hour }, … },  -- the rows you acted on (7 days, the last 20): what follows answers them
+}
 -- in each character, created at the first enchanting service (Enchanting requests):
 services = { {
   id = "<at>-<spell or 0>",  -- the service's id ("-2", "-3" when taken, in the log or among servicesRemoved); the app updates a service by it.
@@ -1015,7 +1027,7 @@ API for other addons: `AzerothCapitalAPI.GetPrice(itemID)` → `minBuyout, marke
 ## Tests
 
 ```bash
-cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_maps.lua && lua5.1 test_windows.lua && lua5.1 test_native.lua && lua5.1 test_sets.lua && lua5.1 test_never_half_recipe.lua && lua5.1 test_shop.lua && lua5.1 test_disenchant.lua && lua5.1 test_resale.lua && lua5.1 test_calendar.lua && lua5.1 test_firstrun.lua && lua5.1 test_welcome.lua && lua5.1 test_world.lua && lua5.1 test_services.lua && lua5.1 test_rivals.lua && lua5.1 test_home.lua && lua5.1 test_commands.lua && lua5.1 test_raid.lua && lua5.1 test_facts.lua && lua5.1 test_anomaly.lua && lua5.1 test_tooltip.lua && lua5.1 test_pathbar.lua
+cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_maps.lua && lua5.1 test_windows.lua && lua5.1 test_native.lua && lua5.1 test_sets.lua && lua5.1 test_never_half_recipe.lua && lua5.1 test_shop.lua && lua5.1 test_disenchant.lua && lua5.1 test_resale.lua && lua5.1 test_calendar.lua && lua5.1 test_firstrun.lua && lua5.1 test_welcome.lua && lua5.1 test_world.lua && lua5.1 test_services.lua && lua5.1 test_rivals.lua && lua5.1 test_home.lua && lua5.1 test_commands.lua && lua5.1 test_raid.lua && lua5.1 test_facts.lua && lua5.1 test_anomaly.lua && lua5.1 test_tooltip.lua && lua5.1 test_pathbar.lua && lua5.1 test_learn.lua
 python3 -I scripts/test_build_world_pack.py
 ```
 
