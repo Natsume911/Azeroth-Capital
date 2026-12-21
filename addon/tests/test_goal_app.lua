@@ -65,6 +65,14 @@ check(g and g.target == 100 * GOLD and g.days == 14 and g.chip == "long" and g.a
 check(type(c.goal.open) == "table", "a session opened for it")
 check(G.FromApp() == nil, "the same goal again: nothing changes")
 
+-- The play time changed here: the deadline stays (the same `at`), and the
+-- app's copy with the old play time does not take it back (the app takes
+-- the game's at the import: zero.rs keep_addon_goal).
+check(G.Set(100 * GOLD, 14, "short") and c.goal.at == set, "the play time changed here, the deadline kept")
+login()
+check(G.Get().chip == "short" and G.Get().at == set, "the app's copy with the old play time does not undo it")
+check(G.Set(100 * GOLD, 14, "long") and c.goal.at == set, "the app's play time again")
+
 -- A goal set here later wins over the app's older one.
 mock.now = mock.now + 60
 check(G.Set(50 * GOLD, 7, "short"), "set here")

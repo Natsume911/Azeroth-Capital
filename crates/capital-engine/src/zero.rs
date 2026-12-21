@@ -415,9 +415,13 @@ impl Engine {
     }
 
     /// The addon's goal of a character, when it was set after the one kept
-    /// here and after the goal was last cleared here (the import).
+    /// here and after the goal was last cleared here (the import). The same
+    /// goal from the same start with another play time is the game's newer
+    /// one: the addon keeps the deadline when only the play time changes
+    /// (Goal.lua `G.Set`), while a goal changed here always starts now.
     pub(crate) fn keep_addon_goal(&self, spec: &ZeroGoalSpec) -> Result<bool> {
-        let newer = self.zero_goal_spec(&spec.character_id)?.map_or(true, |s| s.set_at < spec.set_at) && self.zero_goal_cleared(&spec.character_id)?.map_or(true, |off| off < spec.set_at);
+        let replay = |s: &ZeroGoalSpec| s.set_at == spec.set_at && s.target == spec.target && s.days == spec.days && s.chip != spec.chip;
+        let newer = self.zero_goal_spec(&spec.character_id)?.map_or(true, |s| s.set_at < spec.set_at || replay(&s)) && self.zero_goal_cleared(&spec.character_id)?.map_or(true, |off| off < spec.set_at);
         if newer && spec.target > 0 && l::DEADLINE_DAYS.contains(&spec.days) && Chip::parse(&spec.chip).is_some() {
             self.db().set_setting(&format!("{GOAL_KEY}{}", spec.character_id), &serde_json::to_string(spec).map_err(|e| crate::EngineError::Invalid(e.to_string()))?)?;
             return Ok(true);
@@ -1176,5 +1180,32 @@ mod tests {
         assert!(matches!(e.goal_export(&id).unwrap(), Some(GoalExport::Set(s)) if s.target == 250 * G && s.set_at == NOW + 300));
         // A character with neither: nothing written.
         assert_eq!(e.goal_export("Player-0-none").unwrap(), None);
+    }
+
+    #[test]
+    fn the_play_time_changed_in_game_reaches_the_app() {
+        let (e, _m, _) = demo();
+        let id = "Player-1403-0A1B2C3D";
+        let at = 1_796_390_000;
+        // The goal set here, taken by the game with the same start.
+        e.set_zero_goal(id, 100 * G, 14, "usual", at).unwrap();
+        // Its play time changed in game: Goal.lua keeps the deadline (the
+        // same `at`) when only the play time changes.
+        let text = include_str!("../../../fixtures/farm_sessions.lua").replacen(
+            "\t\t\t[\"faction\"] = \"Alliance\",",
+            &format!("\t\t\t[\"faction\"] = \"Alliance\",\n\t\t\t[\"goal\"] = {{ [\"t\"] = {}, [\"d\"] = 14, [\"chip\"] = \"long\", [\"at\"] = {at} }},", 100 * G),
+            1,
+        );
+        e.import_saved_variables(&text, NOW).unwrap();
+        assert_eq!(e.zero_goal_spec(id).unwrap().map(|s| (s.target, s.days, s.chip, s.set_at)), Some((100 * G, 14, "long".to_string(), at)), "the game's play time, the deadline where it was");
+        assert!(matches!(e.goal_export(id).unwrap(), Some(GoalExport::Set(s)) if s.chip == "long"), "written back as the game has it");
+        // The same goal again: nothing changes; another target or deadline
+        // with the same start is not the game's play time.
+        assert!(!e.keep_addon_goal(&ZeroGoalSpec { character_id: id.into(), target: 100 * G, days: 14, chip: "long".into(), set_at: at }).unwrap());
+        assert!(!e.keep_addon_goal(&ZeroGoalSpec { character_id: id.into(), target: 250 * G, days: 14, chip: "short".into(), set_at: at }).unwrap());
+        // A goal changed here since: the game's older one does not come back.
+        e.set_zero_goal(id, 100 * G, 14, "short", at + 60).unwrap();
+        e.import_saved_variables(&text, NOW).unwrap();
+        assert_eq!(e.zero_goal_spec(id).unwrap().map(|s| (s.chip, s.set_at)), Some(("short".to_string(), at + 60)));
     }
 }

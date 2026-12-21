@@ -162,12 +162,14 @@ estimate. The odds are worked out again with it.
   `clear_zero_goal`, with every block's and rung's what, where, minutes,
   gold and the source of its numbers.
 - **Between the two**: the app writes the character's goal in the addon's
-  data (`AppData.lua`, `chars[guid].goal = { t, d, chip, at }`, or `{ off
-  = when }` once removed there); at each login and `/reload` the addon
-  takes it when it was set after its own goal and after its own last
-  removal (`goalOff` on the character), and the import does the same the
-  other way: the newest wins on both sides, and a goal removed on one side
-  never comes back from the other's older copy.
+  data as soon as it is set or removed there (`AppData.lua`,
+  `chars[guid].goal = { t, d, chip, at }`, or `{ off = when }` once
+  removed there); at each login and `/reload` the addon takes it when it
+  was set after its own goal and after its own last removal (`goalOff` on
+  the character), and the import does the same the other way: the newest
+  wins on both sides, and a goal removed on one side never comes back from
+  the other's older copy. The game keeps the deadline when only the play
+  time changes (the same `at`): the import takes that play time too.
 
 ## Its limits
 
