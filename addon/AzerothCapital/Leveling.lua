@@ -1037,8 +1037,16 @@ function L.Shopping(path, rows, sure)
 		if num(b[2]) > 0 then unit[b[1]] = num(b[4]) / num(b[2]) end
 	end
 	local auction, vendor = {}, {}
+	local D, G = ns.Disenchant, ns.Guard
 	for id, e in pairs(need) do
 		local price = (unit[id] and unit[id] > 0) and unit[id] or num(e.value)
+		-- An essence the path priced as the other one of its tier split or
+		-- combined: never under its own price here, for the line stays
+		-- this essence where nothing at the house says the other one is
+		-- on sale (L.Converted).
+		if price > 0 and D and D.EssencePair and D.EssencePair(id) and G and G.Ask then
+			price = math.max(price, num(select(2, G.Ask(id))))
+		end
 		if e.vendor then
 			vendor[#vendor + 1] = e
 		elseif price > 0 then

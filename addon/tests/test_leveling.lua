@@ -507,6 +507,24 @@ do
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	mock.player.money, ns.Session.startMoney = money, start
 	L.Shopping = shopping
+	-- The path priced six Lesser as two Greater split (7g 20s, 1g 20s each).
+	-- With no recent scan nothing at the house says the Greater are there:
+	-- the line is for the Lesser, and its most to pay is a tenth over its
+	-- own price here (1g 50s), never under it, or nobody would sell one.
+	AzerothCapitalDB.scan.at = mock.now - 2 * 86400
+	AzerothCapitalAppData.prices[LESSER] = { 15000, 15000, 3000 }
+	local p = { buy = { { LESSER, 6, 0, 72000, false, "Lesser Eternal Essence" } } }
+	local stepRows = { { kind = "c", share = 1, step = { x = 3, m = { { LESSER, 6, 0, 6, 0, 72000, "auction", 0, "Lesser Eternal Essence" } } } } }
+	local ask = select(2, ns.Guard.Ask(LESSER))
+	local auction = L.Shopping(p, stepRows, 0)
+	local lesserLine = auction[1] and L.Converted(auction[1])
+	check(ask == 15000 and lesserLine and lesserLine.i == LESSER and lesserLine.max == L.Ceiling(15000),
+		"no scan to split by: the Lesser at a tenth over its own price: " .. tostring(ask) .. " " .. tostring(lesserLine and lesserLine.max))
+	-- With the scan, the Greater split as the path priced them.
+	AzerothCapitalDB.scan.at = mock.now - 60
+	lesserLine = L.Converted(L.Shopping(p, stepRows, 0)[1])
+	check(lesserLine.i == GREATER and lesserLine.n == 2, "with the scan: two Greater to split")
+	AzerothCapitalAppData.prices[LESSER] = nil
 	c.levelBuy = sentBefore
 	AzerothCapitalDB.scan = scan
 	C_Item.GetItemNameByID = nameByID
