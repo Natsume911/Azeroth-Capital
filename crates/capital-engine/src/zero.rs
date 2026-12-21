@@ -331,6 +331,7 @@ fn rung_name(settings: &Settings, r: Rung) -> String {
 
 fn basis_words(settings: &Settings, a: &Activity) -> String {
     match a.basis {
+        Basis::MeasuredHere if a.evidence == 1 => tr(settings, "il tuo ritmo qui (1 sessione)", "your pace here (1 session)"),
         Basis::MeasuredHere => trf(settings, "il tuo ritmo qui ({n} sessioni)", "your pace here ({n} sessions)", &[("n", &a.evidence)]),
         Basis::MeasuredElsewhere => tr(settings, "il tuo ritmo in altri posti", "your pace on other spots"),
         Basis::Sessions => trf(settings, "le tue sessioni: {gold} l'ora", "your sessions: {gold} an hour", &[("gold", &coins(&settings.language, a.per_hour.unwrap_or(0.0).round() as Copper))]),
@@ -805,6 +806,7 @@ impl Engine {
             time_ratio: r.time_ratio,
             minutes: r.minutes,
             text: match r.observed {
+                Some(o) if r.sessions == 1 => trf(&settings, "Fai il {pct}% del piano, su 1 sessione.", "You make {pct}% of the plan, over 1 session.", &[("pct", &((o * 100.0).round() as i64))]),
                 Some(o) => trf(&settings, "Fai il {pct}% del piano, su {n} sessioni.", "You make {pct}% of the plan, over {n} sessions.", &[("pct", &((o * 100.0).round() as i64)), ("n", &r.sessions)]),
                 None => t("Nessuna sessione controllata ancora: i numeri sono quelli del piano.", "No session checked yet: the figures are the plan's."),
             },
@@ -1117,6 +1119,25 @@ mod tests {
         assert!((v.realisation.factor - (2.0 / 9.0 * 0.5 + 7.0 / 9.0)).abs() < 1e-12);
         assert_eq!(v.realisation.text, "You make 50% of the plan, over 2 sessions.");
         assert_eq!(v.checkpoints.len(), 2);
+    }
+
+    #[test]
+    fn one_session_is_said_in_the_singular() {
+        let s = Settings { language: "en".into(), ..Default::default() };
+        let mut a = l::farm_activity("farm:x", "farm", Some(60.0), 100, None, None, Basis::MeasuredHere);
+        a.evidence = 1;
+        assert_eq!(basis_words(&s, &a), "your pace here (1 session)", "as the addon says it");
+        a.evidence = 2;
+        assert_eq!(basis_words(&s, &a), "your pace here (2 sessions)");
+        let it = Settings { language: "it".into(), ..Default::default() };
+        a.evidence = 1;
+        assert_eq!(basis_words(&it, &a), "il tuo ritmo qui (1 sessione)");
+        let (e, m, id) = demo();
+        let cp = l::checkpoint(NOW - 3_600, 60.0, 5 * G, Some(10.0 * G as f64), 45.0).unwrap();
+        e.add_goal_checkpoints(&id, &[cp], NOW).unwrap();
+        e.set_zero_goal(&id, 500 * G, 30, "usual", NOW).unwrap();
+        let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert_eq!(v.realisation.text, "You make 50% of the plan, over 1 session.");
     }
 
     #[test]
