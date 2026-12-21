@@ -828,9 +828,30 @@ end
 
 local function today() return floor(ns.Now() / 86400) end
 
+-- The character's goal; one whose target, days or start is not a number
+-- (a save edited by hand) is no goal.
 local function record()
 	local c = ns.Char and ns.Char()
-	return c and type(c.goal) == "table" and c.goal or nil, c
+	local g = c and type(c.goal) == "table" and c.goal or nil
+	if g and not (finite(g.t) and finite(g.d) and finite(g.at)) then g = nil end
+	return g, c
+end
+
+-- The session going on (G.Open); one with a field that is not a number is
+-- dropped.
+local OPEN_FIELDS = { g = true, d = true, s = true, at = false, r = false, seen = false, g1 = false, sec = false }
+local function openOf(g)
+	local o = type(g) == "table" and g.open or nil
+	if o == nil then return nil end
+	local ok = type(o) == "table"
+	for k, needed in pairs(OPEN_FIELDS) do
+		if ok and (needed or o[k] ~= nil) and not finite(o[k]) then ok = false end
+	end
+	if not ok then
+		g.open = nil
+		return nil
+	end
+	return o
 end
 
 -- The days the character played (minutes each) and how many days are
@@ -877,7 +898,7 @@ function G.Set(target, days, chip)
 	-- stays where it was (one that passed starts again).
 	local same = tonumber(old.t) == floor(target) and tonumber(old.d) == days and tonumber(old.at)
 	if same and same + days * 86400 <= ns.Now() then same = nil end
-	c.goal = { t = floor(target), d = days, chip = chip or "usual", at = same or ns.Now(), cp = old.cp, open = old.open }
+	c.goal = { t = floor(target), d = days, chip = chip or "usual", at = same or ns.Now(), cp = old.cp, open = openOf(old) }
 	if not c.goal.open then G.Open(c) end
 	if ns.Touch then ns.Touch() end
 	return true
@@ -916,7 +937,7 @@ function G.FromApp()
 	for _, x in ipairs(G.DEADLINES) do if x == d then okDays = true end end
 	if not (t and t > 0 and okDays and at and G.CHIPS[a.chip]) then return nil end
 	if at <= math.max(num(own and own.at), num(c.goalOff)) then return nil end
-	c.goal = { t = floor(t), d = d, chip = a.chip, at = at, cp = own and own.cp, open = own and own.open }
+	c.goal = { t = floor(t), d = d, chip = a.chip, at = at, cp = own and own.cp, open = openOf(own) }
 	if ns.Touch then ns.Touch() end
 	return "set"
 end
@@ -1170,8 +1191,7 @@ function G.Plan()
 		local p = G.Ladder(input)
 		-- The session's planned gold an hour: the first plan worked out in
 		-- it (nothing is worked out at login).
-		local g = record()
-		local o = g and type(g.open) == "table" and g.open
+		local o = openOf((record()))
 		if o and o.r == nil then
 			local rate = rateOf(p)
 			o.r = rate and floor(rate + 0.5) or nil
@@ -1443,7 +1463,7 @@ end
 -- The session so far as a checkpoint (not saved).
 function G.Checkpoint()
 	local g, c = record()
-	local o = g and type(g.open) == "table" and g.open
+	local o = openOf(g)
 	if not o then return nil end
 	local minutes = playedSince(c, o.d, o.s) / 60
 	local gold = ((GetMoney and GetMoney()) or 0) - num(o.g)
@@ -1454,7 +1474,7 @@ end
 
 -- The session that ended (its last save at logout) kept as a checkpoint.
 local function close(_, g)
-	local o = type(g.open) == "table" and g.open
+	local o = openOf(g)
 	g.open = nil
 	if not (o and o.seen and o.g1) then return nil end
 	local info = G.Get()
@@ -1472,7 +1492,7 @@ G.Close = close
 -- Logout: the session's figures saved for the next login.
 function G.OnLogout()
 	local g, c = record()
-	local o = g and type(g.open) == "table" and g.open
+	local o = openOf(g)
 	if not o then return end
 	o.seen, o.g1, o.sec = ns.Now(), (GetMoney and GetMoney()) or 0, playedSince(c, o.d, o.s)
 end
@@ -1482,7 +1502,7 @@ end
 function G.OnEnter(initial, reload)
 	local g, c = record()
 	if not g then return end
-	local o = type(g.open) == "table" and g.open or nil
+	local o = openOf(g)
 	local again = reload == true or (reload == nil and initial == nil and o and o.seen and ns.Now() - num(o.seen) < 30)
 	if again and o then
 		o.seen, o.g1, o.sec = nil, nil, nil
@@ -1739,16 +1759,17 @@ function G.SessionText(s, lang)
 	if type(s) ~= "table" then return nil end
 	local real = ns.Signed(num(s.real))
 	local parts = {}
-	if tonumber(s.planned) then
+	-- (Only numbers are read: what is not one is left out.)
+	if finite(s.planned) then
 		parts[1] = string.format(TL(lang, "Sessione: previsto %s, reale %s", "This session: planned %s, real %s"), ns.Signed(s.planned), real)
 	else
 		parts[1] = string.format(TL(lang, "Sessione: reale %s, ancora nessuna previsione", "This session: real %s, no forecast yet"), real)
 	end
 	if s.reached then
 		parts[2] = string.format(TL(lang, "Obiettivo raggiunto: %s", "Goal reached: %s"), ns.Coins(num(s.target)))
-	elseif tonumber(s.p) and tonumber(s.deadline) and s.deadline > ns.Now() then
+	elseif finite(s.p) and finite(s.deadline) and s.deadline > ns.Now() then
 		parts[2] = string.format(TL(lang, "%s entro %s", "%s by %s"), ns.Coins(num(s.target)), G.WhenText(s.deadline, lang)) .. ": " .. G.PercentText(s.p, lang)
-		if tonumber(s.likely) then parts[3] = string.format(TL(lang, "probabile entro %s", "likely by %s"), G.WhenText(s.likely, lang)) end
+		if finite(s.likely) then parts[3] = string.format(TL(lang, "probabile entro %s", "likely by %s"), G.WhenText(s.likely, lang)) end
 	end
 	return table.concat(parts, " · ")
 end

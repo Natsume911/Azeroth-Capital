@@ -452,5 +452,68 @@ do
 	G.Clear()
 end
 
+-- A save edited by hand: a field of the goal that is not a number. The
+-- goal is then no goal, a session going on that is not one is dropped,
+-- the session card's goal line leaves out what it cannot read; never an
+-- error, raised or caught.
+do
+	local c = db.characters[guid]
+	mock.player.money = 1
+	local day = math.floor(mock.now / 86400)
+	local before = ns.ErrorCounts()
+	local raised = {}
+	local function each(label)
+		local calls = {
+			Get = function() return G.Get() end, Card = function() return G.Card() end, BarText = function() return G.BarText() end,
+			Checkpoint = function() return G.Checkpoint() end, SessionSummary = function() return G.SessionSummary() end,
+			Lines = function() return G.Lines() end, Steps = function() return G.Steps() end, Plan = function() return G.Plan() end,
+			Command = function() return G.Command("") end, Hud = function() return ns.Hud.GoalLine() end, Recap = function() return ns.Recap.Goal() end,
+		}
+		for name, f in pairs(calls) do
+			local ok, err = pcall(f)
+			if not ok then raised[#raised + 1] = label .. " " .. name .. ": " .. tostring(err) end
+		end
+		-- The logout and the next login (G.OnLogout, R.Fold, G.OnEnter).
+		mock.fire("PLAYER_LOGOUT")
+		mock.now = mock.now + 60
+		mock.fire("PLAYER_LOGIN")
+		mock.fire("PLAYER_ENTERING_WORLD", true, false)
+	end
+	local function set(goal)
+		c.goal = goal
+		G.Forget()
+		ns.Touch()
+	end
+	for i, goal in ipairs({
+		{ t = "1000000", d = 7, at = mock.now }, { t = 1000000, d = "7", at = mock.now }, { t = 1000000, d = 7, at = "x" },
+		{ t = 1000000, d = 7 }, { t = {}, d = 7, at = mock.now, open = { g = 1, d = day, s = 0 } },
+	}) do
+		set(goal)
+		check(G.Get() == nil and G.Card().state == "none" and G.BarText() == nil and G.Checkpoint() == nil and G.Steps() == nil, "a goal of the wrong type " .. i .. ": no goal")
+		each("goal " .. i)
+	end
+	for i, open in ipairs({
+		{ g = 1, d = "x", s = 0 }, { g = 1, d = day, s = "y" }, { g = "z", d = day, s = 0 }, { g = 1, d = day, s = 0, r = "fast" },
+		{ g = 1, d = day, s = 0, seen = "x", g1 = 5, sec = 60 }, { d = day, s = 0 }, "y",
+	}) do
+		set({ t = 1000000, d = 7, at = mock.now, chip = "usual", open = open, cp = { "garbage", 5, {} } })
+		check(G.Get() ~= nil and G.Checkpoint() == nil and c.goal.open == nil, "a session going on of the wrong type " .. i .. ": dropped, the goal kept")
+		each("open " .. i)
+		check(type(c.goal) == "table" and type(c.goal.open) == "table" and type(c.goal.open.d) == "number", "and a new one opened at the next login " .. i)
+	end
+	-- The session card's goal line kept at a logout, edited.
+	G.Clear()
+	c.recap = { d = day, g = 0, pending = true, at = mock.now, goal = { real = "x", planned = "y", deadline = tostring(mock.now + 86400), p = 0.5, target = {}, likely = "z" } }
+	local ok, err = pcall(ns.Recap.Pending)
+	if not ok then raised[#raised + 1] = "recap: " .. tostring(err) end
+	ok, err = pcall(G.SessionText, c.recap.goal or {}, "en")
+	if not ok then raised[#raised + 1] = "session text: " .. tostring(err) end
+	if ns.Recap.frame then ns.Recap.frame:Hide() end
+	c.recap = nil
+	check(#raised == 0, "nothing raised: " .. table.concat(raised, " | "))
+	check(ns.ErrorCounts() == before, "nothing caught either: " .. (ns.ErrorCounts() - before) .. " errors recorded")
+	G.Clear()
+end
+
 io.write(string.format("goal tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end
