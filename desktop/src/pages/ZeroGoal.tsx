@@ -285,16 +285,18 @@ export function ZeroGoalPanel(p: { character: string | null }) {
     setSaved((n) => n + 1);
   };
   const ps = presets.data ?? null;
-  const loaded = (goal.data !== undefined || !!goal.error) && !goal.loading;
+  // Loaded once: a reload (each refresh of the data) keeps the card on
+  // screen, the choices being made in its form included.
+  const loaded = goal.data !== undefined || !!goal.error;
 
   let body;
   if (editing && ps) {
     body = <GoalForm presets={ps} current={g} onDone={done} onCancel={() => setEditing(false)} />;
   } else if (g) {
     body = <GoalBody g={g} steps={steps.data && steps.data.length > 0 ? steps.data : g.steps} />;
-  } else if (!loaded || presets.loading) {
+  } else if (!loaded || (!ps && presets.loading)) {
     body = <Spinner />;
-  } else if (goal.error) {
+  } else if (goal.error || (!ps && presets.error)) {
     body = <EmptyLine text={L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now.")} />;
   } else if (!ps || !ps.character_id) {
     body = <EmptyLine text={L("Serve un personaggio di questo mercato: entra in gioco una volta con l'addon.", "A character of this market is needed: log in once with the addon.")} />;
@@ -345,6 +347,9 @@ function OddsChart(p: { g: ZeroGoalInfo }) {
     return <div class="caption">{o.sentence || o.headline}</div>;
   }
   const today = Math.floor(Date.now() / 1000 / DAY);
+  // Each point at the end of its day (UTC, as the engine counts them); its
+  // date is said from the middle of that day, or east of UTC it would be
+  // the next day's.
   const points = o.by_day.map((v, i) => ({ x: (today + i + 1) * DAY, y: v * 100 }));
   const rules = [{ x: p.g.deadline, label: L("Scadenza", "Deadline"), color: "var(--gold)" }];
   if (o.likely_date !== null) rules.push({ x: o.likely_date, label: L("Probabile", "Likely"), color: "var(--profit)" });
@@ -354,7 +359,7 @@ function OddsChart(p: { g: ZeroGoalInfo }) {
         height={190}
         legend={false}
         yZero
-        series={[{ name: L("Probabilità", "Chance"), points, color: "var(--gold)", area: true, width: 2, tip: (i) => Lf("{date}: {pct}", "{date}: {pct}", { date: Fmt.day(points[i].x), pct: Fmt.percent(points[i].y, false, 0) }) }]}
+        series={[{ name: L("Probabilità", "Chance"), points, color: "var(--gold)", area: true, width: 2, tip: (i) => Lf("{date}: {pct}", "{date}: {pct}", { date: Fmt.day(points[i].x - DAY / 2), pct: Fmt.percent(points[i].y, false, 0) }) }]}
         rules={rules}
         yFormat={(v) => Fmt.percent(v, false, 0)}
       />
