@@ -376,9 +376,10 @@ do
 	local fighting = InCombatLockdown
 	InCombatLockdown = function() return true end
 	G.Card("en")
+	G.Lines("en")
 	InCombatLockdown = fighting
 	G.Simulate = simulate
-	check(sims == 0, "in combat: no simulation for the card (" .. sims .. ")")
+	check(sims == 0, "in combat: no simulation for the card nor /ac goal (" .. sims .. ")")
 end
 
 -- ------------------------------------------- the sweep

@@ -1978,7 +1978,8 @@ function G.Lines(lang)
 				b.likely_day and string.format(TL(lang, ", probabile entro %d giorni", ", likely within %d days"), b.likely_day) or "")
 		end
 		-- Not likely by the deadline: the goal that is, and its link.
-		local longer = G.LongerNow()
+		local longer
+		if fight then longer = shown and shown.longer else longer = G.LongerNow() end
 		if longer and longer.alt then
 			local line = G.LongerText(longer.alt, g, cache.longer and cache.longer.at, lang)
 			if goalLinks() then line = line .. " |cff4fa3ff|Haddon:AzerothCapital:goal:switch|h[" .. G.SwitchText(longer.alt, g, lang) .. "]|h|r" end
