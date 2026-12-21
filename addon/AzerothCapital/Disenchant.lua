@@ -24,7 +24,11 @@
 --
 -- The engine has the same rules and the same valuation (capital-core
 -- disenchant.rs); the shared cases are fixtures/parity.lua's
--- `disenchant_rules`, `disenchant`, `essence` and `de_deal`. Buying and
+-- `disenchant_rules`, `disenchant`, `essence`, `essence_value`,
+-- `essence_buy` and `de_deal`. An essence is worth the better of selling it
+-- as it is and converted (D.EssenceValue); one is bought as the other one
+-- of its tier when that costs less (D.EssenceBuy: Crafting.lua, Sets.lua,
+-- Planner.lua and Leveling.lua use it). Buying and
 -- disenchanting stay the player's own click and cast: nothing here does
 -- either.
 

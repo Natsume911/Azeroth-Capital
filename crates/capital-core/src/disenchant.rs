@@ -19,7 +19,15 @@
 //!
 //! The same rules and the same valuation are written once in the addon
 //! (Disenchant.lua); the shared cases are `fixtures/parity.lua`'s
-//! `disenchant_rules`, `disenchant`, `essence` and `de_deal`.
+//! `disenchant_rules`, `disenchant`, `essence`, `essence_value`,
+//! `essence_buy` and `de_deal`.
+//!
+//! Essences: one greater splits into three lesser and three lesser make
+//! one greater, in the bags, at no cost. An essence is worth the better of
+//! selling it as it is and converted ([`essence_value`]); one is bought as
+//! the other one of its tier when that costs less ([`essence_buy`],
+//! [`essence_buy_here`]), and held ones are sold converted when that nets
+//! more ([`essence_sale`]).
 //!
 //! [`disenchant_deals`] looks over a whole house for gear on sale below
 //! what disenchanting it is expected to give, on average.

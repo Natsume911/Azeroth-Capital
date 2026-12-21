@@ -1093,7 +1093,7 @@ struct TodayView: View {
             .font(.acCaption)
             .foregroundStyle(Color.muted)
             .padding(.leading, 26)
-            // Essences bought as the other one of their tier: what to do.
+            // Essences split or combined in the bags: what to do.
             if let note = l.essenceNote {
                 Text(note).font(.acCaption).foregroundStyle(Color.faint)
                     .textSelection(.enabled)

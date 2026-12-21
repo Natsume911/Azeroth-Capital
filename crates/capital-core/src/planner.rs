@@ -801,11 +801,20 @@ fn plan_once(
                 let held = stock.get(&other).copied().unwrap_or(0);
                 if !reagents.iter().any(|g| g.item_id == other) && held > 0 {
                     let v = book.craft_material_value(other)?;
-                    let (taken, covered) = if greater { (to_buy.min(held / 3) * 3, to_buy.min(held / 3)) } else { (held.min(to_buy.div_ceil(3)), to_buy.min(held.min(to_buy.div_ceil(3)) * 3)) };
+                    // Greater made of three lesser each, or lesser split
+                    // from greater: the units of the other one taken and
+                    // those of this one they cover.
+                    let (taken, covered) = if greater {
+                        let k = to_buy.min(held / 3);
+                        (k * 3, k)
+                    } else {
+                        let k = held.min(to_buy.div_ceil(3));
+                        (k, to_buy.min(k * 3))
+                    };
                     if taken > 0 {
-                        // The other one's value, for the units it covers.
-                        let made = if greater { covered } else { taken * 3 };
-                        let value = (v as f64 * taken as f64 * covered as f64 / made.max(1) as f64).ceil() as Copper;
+                        // The other one's value, for the units it covers
+                        // (a lesser a third of a greater, rounded up).
+                        let value = if greater { v.saturating_mul(taken as Copper) } else { (v as f64 * covered as f64 / 3.0).ceil() as Copper };
                         opportunity = opportunity.saturating_add(value);
                         if !greater {
                             back = taken * 3 - covered;

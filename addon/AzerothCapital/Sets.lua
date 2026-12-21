@@ -479,6 +479,9 @@ function S.Compute(opts)
 						max = g.vendor and (g.price or 0) or g.max, k = g.line and tonumber(g.line.k) or nil }
 					byItem[g.i] = e
 					out.lines[#out.lines + 1] = e
+				elseif e.cv and g.max then
+					-- (A line bought as the other essence too: the lower ceiling.)
+					e.max = math.min(e.max or g.max, g.max)
 				end
 				e.need, e.cost = e.need + g.buy, e.cost + g.cost
 				e.uses[#e.uses + 1] = { batch = b, n = g.buy }
