@@ -44,6 +44,7 @@ pub mod merchant;
 pub mod money;
 pub mod outcome;
 pub mod planner;
+pub mod pool;
 pub mod portfolio;
 pub mod pricing;
 pub mod recipe;

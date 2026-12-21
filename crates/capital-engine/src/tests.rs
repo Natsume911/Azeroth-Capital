@@ -2654,6 +2654,25 @@ fn calibrating_the_demo_keeps_the_tables_and_only_what_passes_is_used() {
     assert!(e.calibrate_if_due(&m, NOW + 2 * capital_core::DAY).unwrap());
 }
 
+#[test]
+fn the_seven_day_spread_is_drawn_toward_its_category_once_measured() {
+    let (e, m) = demo();
+    let item = e.db().market_value_series(&m, NOW - 30 * capital_core::DAY).unwrap().into_iter().find(|(_, v)| v.len() > 20).map(|(i, _)| i).expect("a demo item with history");
+    let info = e.db().item(item).unwrap().unwrap();
+    // Not measured yet: the item's own spread.
+    assert!(e.spread_prior(&m, &info).unwrap().is_none());
+    let own = e.item_detail(&m, item, NOW).unwrap().forecast_7d.expect("a forecast");
+    e.calibrate(&m, NOW).unwrap();
+    let prior = e.spread_prior(&m, &info).unwrap().expect("a level for the demo's items");
+    assert!(prior.mean.is_finite() && prior.tau2 >= 0.0, "{prior:?}");
+    let pooled = e.item_detail(&m, item, NOW).unwrap().forecast_7d.unwrap();
+    let want = capital_core::forecast::pooled_spread(own.spread, own.observations, &prior);
+    assert!((pooled.spread - want).abs() < 1e-12, "{} {want}", pooled.spread);
+    // The path is the item's own: only the bands move.
+    assert_eq!(pooled.points.iter().map(|p| p.mean).collect::<Vec<_>>(), own.points.iter().map(|p| p.mean).collect::<Vec<_>>());
+    assert!(pooled.points.iter().all(|p| p.lo95 <= p.lo80 && p.lo80 <= p.mean && p.mean <= p.hi80 && p.hi80 <= p.hi95));
+}
+
 // ------------------------------------------------- the goal as odds
 
 #[test]

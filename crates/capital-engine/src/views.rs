@@ -379,7 +379,14 @@ impl Engine {
             }),
             _ => false,
         };
-        let forecast_7d = forecast(&mv, ForecastSpec::DAILY).map(|f| if held { f.held() } else { f });
+        // The spread drawn toward its category's ([`capital_core::pool`]),
+        // as the house's last measure has it.
+        let prior = self.spread_prior(market, &item)?;
+        let forecast_7d = forecast(&mv, ForecastSpec::DAILY).map(|f| match &prior {
+            Some(p) => f.pooled(p),
+            None => f,
+        });
+        let forecast_7d = forecast_7d.map(|f| if held { f.held() } else { f });
         let market_reset = self.market_reset(&settings, market, &item)?;
         Ok(ItemDetail {
             item,

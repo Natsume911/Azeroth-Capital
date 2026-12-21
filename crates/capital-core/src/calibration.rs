@@ -33,6 +33,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 pub mod own;
+pub mod reliability;
 
 use serde::{Deserialize, Serialize};
 

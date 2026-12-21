@@ -18,6 +18,18 @@
 //! stays" only when the pull's error is significantly worse (its whole 95 %
 //! interval over 1), and back only when significantly better; otherwise it
 //! keeps the last check's choice, kept in the same table.
+//!
+//! And the levels the 7-day forecast's spread is drawn toward
+//! ([`capital_core::pool`], [`Engine::spread_prior`]): each item's spread
+//! on the house's last 30 days, by category (class and subclass), over
+//! the houses of the same region and ruleset stored here. The walk-forward
+//! check that let it in (`capital backtest --source tk --pooling`): on the
+//! 300 most traded items of EU Normal Alliance (auctionhouse.tk.gg's
+//! hourly asks, to 21 December 2026), the 80 % interval score of the bands
+//! 1, 3 and 7 days ahead, out of sample, was 0.981 of the item's own spread
+//! (95 % interval 0.976 to 0.987) with all their days, 0.981 with the last
+//! 14 days and 0.955 (0.947 to 0.965) with the last 10, the coverage of
+//! the bands within a point of the own ones'.
 
 use serde::{Deserialize, Serialize};
 
@@ -101,6 +113,44 @@ pub struct CalibrationReport {
     /// group of the house's items by copper traded a day.
     #[serde(default)]
     pub pull: PullGate,
+    /// What the 7-day forecast's spread is drawn toward, by category (with
+    /// [`capital_core::pool::ALL`] for every item of the house).
+    #[serde(default)]
+    pub spread_priors: Vec<(String, capital_core::pool::Prior)>,
+}
+
+/// The table of the spread's levels.
+const SPREAD: &str = "spread";
+
+fn spread_rows(priors: &[(String, capital_core::pool::Prior)], prefix: &str) -> Vec<CalRow> {
+    priors
+        .iter()
+        .flat_map(|(c, p)| {
+            [
+                CalRow { key: format!("{prefix}mean:{c}"), value: p.mean, cases: p.items as i64 },
+                CalRow { key: format!("{prefix}tau2:{c}"), value: p.tau2, cases: p.items as i64 },
+            ]
+        })
+        .collect()
+}
+
+fn spread_priors_from(rows: &[CalRow], prefix: &str) -> std::collections::HashMap<String, capital_core::pool::Prior> {
+    let mut out: std::collections::HashMap<String, capital_core::pool::Prior> = std::collections::HashMap::new();
+    for r in rows {
+        let Some(rest) = r.key.strip_prefix(prefix) else { continue };
+        let (field, cat) = match rest.split_once(':') {
+            Some(x) => x,
+            None => continue,
+        };
+        let e = out.entry(cat.to_string()).or_insert(capital_core::pool::Prior { mean: f64::NAN, tau2: f64::NAN, items: r.cases.max(0) as usize });
+        match field {
+            "mean" => e.mean = r.value,
+            "tau2" => e.tau2 = r.value,
+            _ => {}
+        }
+    }
+    out.retain(|_, p| p.mean.is_finite() && p.tau2.is_finite());
+    out
 }
 
 pub(crate) fn prefix(market: &MarketKey, table: &str) -> String {
@@ -177,6 +227,8 @@ impl Engine {
         rows.extend(shipped.to_rows(&prefix(market, "pick")));
         rows.extend(report.persistence.to_rows(&prefix(market, "persist")));
         rows.extend(report.pull.to_rows(&key));
+        report.spread_priors = self.measure_spread_priors(market, now)?;
+        rows.extend(spread_rows(&report.spread_priors, &prefix(market, SPREAD)));
         let mut db = self.db();
         db.put_calibrations(&as_tuples(rows), now, Some("ranges measured on the house's stored prices"))?;
         db.set_setting(&format!("{STAMP}:{}", market.id()), &now.to_string())?;
@@ -222,6 +274,47 @@ impl Engine {
         drop(db);
         out.pull = self.pull_gate(market)?;
         Ok(out)
+    }
+
+    /// The levels each item's 7-day spread is drawn toward ([module
+    /// docs](self)): every house of `market`'s region and ruleset stored
+    /// here, each item's spread from its last 30 days' forecast.
+    fn measure_spread_priors(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<(String, capital_core::pool::Prior)>> {
+        use capital_core::forecast::{forecast, spread_df, ForecastSpec};
+        use capital_core::pool::{category, log_var_variance, Hierarchy, Row};
+        let db = self.db();
+        let cats: std::collections::HashMap<capital_core::ItemId, String> = db.items()?.into_iter().map(|i| (i.id, category(i.class_name.as_deref(), i.subclass_name.as_deref()))).collect();
+        let mut rows = Vec::new();
+        for h in capital_core::market::House::ALL {
+            let m = market.with_house(h);
+            let regimes = crate::hotfix::regimes_of(&db, &m)?;
+            for (item, pts) in db.market_value_series(&m, now - CALIBRATION_DAYS * DAY)? {
+                let known: Vec<capital_core::stats::PricePoint> = match regimes.start(item, now) {
+                    Some(l) => pts.into_iter().filter(|p| p.at >= l).collect(),
+                    None => pts,
+                };
+                let Some(f) = forecast(&known, ForecastSpec::DAILY) else { continue };
+                if f.spread.is_finite() && f.spread > 0.0 {
+                    let c = cats.get(&item).cloned().unwrap_or_else(|| capital_core::pool::OTHER.to_string());
+                    rows.push(Row { house: m.id(), category: c, item, y: (f.spread * f.spread).ln(), v: log_var_variance(spread_df(f.observations)) });
+                }
+            }
+        }
+        drop(db);
+        let levels = Hierarchy::fit(&rows);
+        let house = market.id();
+        Ok(levels.priors.into_iter().filter(|((h, _), _)| *h == house).map(|((_, c), p)| (c, p)).collect())
+    }
+
+    /// What `item`'s 7-day spread is drawn toward at `market`, as last
+    /// measured: its category's, else every item's of the house; none
+    /// before the first measure.
+    pub fn spread_prior(&self, market: &MarketKey, item: &capital_core::item::ItemInfo) -> Result<Option<capital_core::pool::Prior>> {
+        let key = prefix(market, SPREAD);
+        let Some((_, rows)) = self.db().calibration_run(&key)? else { return Ok(None) };
+        let priors = spread_priors_from(&as_rows(rows), &key);
+        let c = capital_core::pool::category(item.class_name.as_deref(), item.subclass_name.as_deref());
+        Ok(priors.get(&c).or_else(|| priors.get(capital_core::pool::ALL)).copied())
     }
 
     /// The check of the forecast's pull as last measured (none: never).

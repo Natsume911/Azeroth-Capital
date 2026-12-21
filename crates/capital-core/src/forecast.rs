@@ -176,6 +176,54 @@ impl Forecast {
     }
 }
 
+impl Forecast {
+    /// The same path with its bands built from another one-step spread
+    /// (`spread`, in log price) and the widths of `widths`.
+    pub fn with_spread(&self, spread: f64, widths: &[(f64, f64, f64)]) -> Forecast {
+        let mut f = self.clone();
+        if !(spread.is_finite() && spread > 0.0) {
+            return f;
+        }
+        for (h, p) in f.points.iter_mut().enumerate() {
+            let (k80, k95) = widths_at(widths, h + 1, self.step_secs);
+            let m = (p.mean.max(1) as f64).ln();
+            let c = |k: f64| (m + k * spread).exp().round() as Copper;
+            *p = ForecastPoint { at: p.at, mean: p.mean, lo80: c(-k80), hi80: c(k80), lo95: c(-k95), hi95: c(k95) };
+        }
+        f.spread = spread;
+        f
+    }
+
+    /// The forecast with its spread drawn toward its category's
+    /// ([`pooled_spread`]) and the widths measured for spreads drawn so
+    /// ([`POOLED_DAILY_BANDS`]): daily forecasts only (the hourly ones are
+    /// not measured so).
+    pub fn pooled(&self, prior: &crate::pool::Prior) -> Forecast {
+        if self.step_secs < crate::DAY {
+            return self.clone();
+        }
+        self.with_spread(pooled_spread(self.spread, self.observations, prior), &POOLED_DAILY_BANDS)
+    }
+}
+
+/// The degrees of freedom of a forecast's spread: its grid points less the
+/// two its level and pull take.
+pub fn spread_df(observations: usize) -> f64 {
+    observations.saturating_sub(2).max(1) as f64
+}
+
+/// A one-step spread measured on `observations` grid points drawn toward
+/// its category's ([`crate::pool`]): on the log of its square, the
+/// sampling variance `2 / df`.
+pub fn pooled_spread(spread: f64, observations: usize, prior: &crate::pool::Prior) -> f64 {
+    if !(spread.is_finite() && spread > 0.0) {
+        return (prior.mean / 2.0).exp();
+    }
+    let y = (spread * spread).ln();
+    let v = crate::pool::log_var_variance(spread_df(observations));
+    (crate::pool::shrink(y, v, prior.mean, prior.tau2) / 2.0).exp()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ForecastSpec {
     /// Grid step in seconds (3 600 for hourly, 86 400 for daily).
@@ -647,14 +695,24 @@ fn damped_sum(phi: f64, h: usize) -> f64 {
 /// come back to their week spread far less than a random walk; and the 95 %
 /// band is wider than the normal's 1.53 times the 80 % one (the tails are
 /// heavy: it held 89 % of prices a day ahead).
-const DAILY_BANDS: [(f64, f64, f64); 7] = [(1.0, 1.19, 2.85), (2.0, 1.42, 3.23), (3.0, 1.43, 3.36), (4.0, 1.47, 3.47), (5.0, 1.52, 3.64), (6.0, 1.60, 3.92), (7.0, 1.70, 4.17)];
+pub const DAILY_BANDS: [(f64, f64, f64); 7] = [(1.0, 1.19, 2.85), (2.0, 1.42, 3.23), (3.0, 1.43, 3.36), (4.0, 1.47, 3.47), (5.0, 1.52, 3.64), (6.0, 1.60, 3.92), (7.0, 1.70, 4.17)];
 const HOURLY_BANDS: [(f64, f64, f64); 4] = [(1.0, 0.81, 2.03), (6.0, 1.85, 4.15), (12.0, 2.27, 4.64), (24.0, 2.61, 5.06)];
 
-/// [`DAILY_BANDS`] or [`HOURLY_BANDS`] `h` steps ahead, between their
-/// horizons in proportion of the log of the time ahead, beyond the last as
-/// its fifth root of the time.
+/// The widths for spreads drawn toward their category's ([`Forecast::pooled`]):
+/// those that held 80 % and 95 % of the actual prices with pooled spreads in
+/// the walk-forward check ([`crate::backtest::pool`]).
+pub const POOLED_DAILY_BANDS: [(f64, f64, f64); 7] = DAILY_BANDS;
+
+/// [`DAILY_BANDS`] or [`HOURLY_BANDS`] `h` steps ahead,
+/// between their horizons in proportion of the log of the time ahead,
+/// beyond the last as its fifth root of the time.
 fn band_widths(h: usize, step: i64) -> (f64, f64) {
-    let (table, unit): (&[(f64, f64, f64)], f64) = if step >= crate::DAY { (&DAILY_BANDS, crate::DAY as f64) } else { (&HOURLY_BANDS, 3_600.0) };
+    widths_at(if step >= crate::DAY { &DAILY_BANDS } else { &HOURLY_BANDS }, h, step)
+}
+
+/// A table of widths (days or hours ahead, 80 %, 95 %) `h` steps ahead.
+pub fn widths_at(table: &[(f64, f64, f64)], h: usize, step: i64) -> (f64, f64) {
+    let unit = if step >= crate::DAY { crate::DAY as f64 } else { 3_600.0 };
     let t = (h as f64 * step as f64 / unit).max(table[0].0);
     let last = table[table.len() - 1];
     if t >= last.0 {

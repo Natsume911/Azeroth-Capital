@@ -10,6 +10,7 @@ use std::process::ExitCode;
 mod audit;
 mod guides;
 mod market_data;
+mod reliability;
 mod relations;
 
 use capital_core::market::MarketKey;
@@ -265,6 +266,12 @@ enum Command {
         /// With --source tk: a folder for the downloaded data.
         #[arg(long)]
         cache: Option<PathBuf>,
+        /// With --source tk: the check of the partial pooling instead (the
+        /// 7-day forecast's spread drawn toward its category's, and the
+        /// sales a day of items seen briefly), on the sample's real prices
+        /// and hourly sales. Only auctionhouse.tk.gg is asked.
+        #[arg(long)]
+        pooling: bool,
     },
     /// Your gold goal with the odds of reaching it: set it with --gold and
     /// --by, remove it with --clear. "7 in 10. You reach 1,000g by 24
@@ -671,6 +678,67 @@ fn print_decisions(market: &MarketKey, r: &capital_core::backtest::decisions::De
 }
 
 /// The tables of `capital backtest --liquidity`.
+fn print_pooling(market: &MarketKey, r: &capital_engine::tk_check::PoolingCheck) {
+    let pct = |x: f64| format!("{:.1}%", x * 100.0);
+    for (history, g) in &r.spread {
+        let given = history.map_or("all their days".to_string(), |d| format!("their last {d} days"));
+        println!("\nThe 7-day forecast's spread pooled toward its category ({}), forecasts given {given}:", market.id());
+        println!("  h  class  cells items MAE   | cover80 own pooled | cover95 own pooled | score80 own pooled | score95 own pooled || out of sample: cover80 | cover95 | score80 | score95 || needed80 | needed95");
+        for row in &g.rows {
+            println!(
+                "  {:<2} {:<6} {:>5} {:>5} {:.3} | {:>6} {:>6} | {:>6} {:>6} | {:.3} {:.3} | {:.3} {:.3} || {:>6} {:>6} | {:>6} {:>6} | {:.3} {:.3} | {:.3} {:.3} || {:.2} {:.2} | {:.2} {:.2}",
+                row.h,
+                row.class,
+                row.cells,
+                row.items,
+                row.mae,
+                pct(row.cover80[0]),
+                pct(row.cover80[1]),
+                pct(row.cover95[0]),
+                pct(row.cover95[1]),
+                row.score80[0],
+                row.score80[1],
+                row.score95[0],
+                row.score95[1],
+                pct(row.oos_cover80[0]),
+                pct(row.oos_cover80[1]),
+                pct(row.oos_cover95[0]),
+                pct(row.oos_cover95[1]),
+                row.oos_score80[0],
+                row.oos_score80[1],
+                row.oos_score95[0],
+                row.oos_score95[1],
+                row.needed80[0],
+                row.needed80[1],
+                row.needed95[0],
+                row.needed95[1],
+            );
+        }
+        match (g.ratio, g.ratio_ci) {
+            (Some(x), Some((lo, hi))) => println!("  80 % interval score, 1+3+7 days out of sample, pooled over own: {x:.3} (95 % interval {lo:.3} to {hi:.3}); passes: {}", g.passes),
+            (Some(x), None) => println!("  80 % interval score pooled over own: {x:.3} (too few items for an interval); passes: {}", g.passes),
+            _ => println!("  too few forecasts to judge"),
+        }
+    }
+    println!("\nSales a day of an item seen for a few hours, pooled toward its category (the week after scored, ln(1 + units a day)):");
+    for row in &r.sales.rows {
+        let ci = row.ratio_ci.map_or("-".to_string(), |(lo, hi)| format!("{lo:.3} to {hi:.3}"));
+        println!(
+            "  {:>2} hours: {} items, {} cases; error own {:.3}, pooled {:.3}, ratio {:.3} ({ci}); with no sale seen ({} cases): own {:.3}, pooled {:.3}",
+            row.hours,
+            row.items,
+            row.cases,
+            row.mae[0],
+            row.mae[1],
+            row.ratio.unwrap_or(f64::NAN),
+            row.zero_items,
+            row.zero_mae[0],
+            row.zero_mae[1]
+        );
+    }
+    println!("  passes: {}", r.sales.passes);
+}
+
 fn print_liquidity_backtest(market: &MarketKey, r: &capital_core::liquidity::LiquidityBacktest) {
     println!("Liquidity test of {}: {} items with hourly prices, {} hours ({} to {}).", market.id(), r.items, r.hours, r.first.map(show_day).unwrap_or_default(), r.last.map(show_day).unwrap_or_default());
     if r.items == 0 {
@@ -2009,6 +2077,23 @@ fn run(cli: Cli) -> Result<(), String> {
                 }
                 std::thread::sleep(std::time::Duration::from_secs(10));
             }
+        }
+        Command::Backtest { source: Some(source), items, cache, pooling: true, .. } => {
+            if source != "tk" {
+                return Err(format!("unknown source `{source}` (expected tk)"));
+            }
+            // A database of its own, and a client that names no one: only
+            // auctionhouse.tk.gg is asked (no price feed).
+            let check = Engine::in_memory(std::sync::Arc::new(capital_sources::http::UreqClient::new(capital_sources::tk::USER_AGENT))).map_err(e)?;
+            println!("Reading the sample of {} from auctionhouse.tk.gg (one item at a time, about 3 s apart)…", market.id());
+            let sample = check.tk_sample(&market, items, cache.as_deref(), &[]).map_err(e)?;
+            println!(
+                "Sample {}: {} items asked, {} read from the cache, {} downloaded, {} without a history.",
+                sample.key, sample.asked, sample.cached, sample.downloaded, sample.missing
+            );
+            let at = check.import_tk_sample(&sample).map_err(e)?;
+            let r = check.pooling_check(&sample, at).map_err(e)?;
+            print_pooling(&market, &r);
         }
         Command::Backtest { source: Some(source), items, cache, supply: true, budget, .. } => {
             if source != "tk" {

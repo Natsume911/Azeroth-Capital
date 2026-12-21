@@ -166,6 +166,23 @@ pub enum MarketData {
         #[arg(long)]
         overviews: Option<PathBuf>,
     },
+    /// The reliability tables of the website's scorecard page (when the
+    /// app says 80 %, how often it happens), worked out on the collection
+    /// in --from by the engine's own tests: the 7-day forecast's bands on
+    /// the history (walk-forward), the usual day of sales on the state's
+    /// days, the gold goal's odds on simulated players; written to --out as
+    /// reliability.json.gz. Also prints the check of the sales a day of
+    /// items seen for a few hours drawn toward their category's, on the
+    /// state's last hours of every house.
+    Reliability {
+        #[arg(long)]
+        from: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        /// Simulated players of the goal's odds (0: none).
+        #[arg(long, default_value_t = 3_000)]
+        goal_players: usize,
+    },
     /// Fictional data in the same files, to build the website without the
     /// API: invented items over six houses in two regions.
     #[command(hide = true)]
@@ -404,6 +421,38 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
                     std::fs::write(path, problems.join("\n") + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
                 }
             }
+        }
+        MarketData::Reliability { from, out, goal_players } => {
+            let index: capital_sources::marketdata::Index = read_gz(&from.join(FILES[0])).ok_or_else(|| format!("{}: no readable {}", from.display(), FILES[0]))?;
+            let current: Option<capital_sources::marketdata::Current> = read_gz(&from.join(FILES[1]));
+            let history: Option<capital_sources::marketdata::History> = read_gz(&from.join(FILES[2]));
+            let state: Option<capital_sources::marketdata::State> = read_gz(&from.join(FILES[3]));
+            let report = crate::reliability::measure(&index, history.as_ref(), state.as_ref(), *goal_players, capital_sources::marketdata::rfc3339(super::now()));
+            for line in crate::reliability::lines(&report) {
+                println!("{line}");
+            }
+            if let (Some(current), Some(state)) = (&current, &state) {
+                println!("Sales a day of items seen for a few hours, own against pooled toward the category (the state's last hours):");
+                for (house, g) in crate::reliability::sales_pooling(&index, current, state) {
+                    for r in &g.rows {
+                        let ci = r.ratio_ci.map_or("-".to_string(), |(a, b)| format!("{a:.3}-{b:.3}"));
+                        println!(
+                            "  {house} {:>2} h: {} items, error own {:.3}, pooled {:.3}, ratio {:.3} ({ci}); no sale seen ({}): own {:.3}, pooled {:.3}",
+                            r.hours,
+                            r.items,
+                            r.mae[0],
+                            r.mae[1],
+                            r.ratio.unwrap_or(f64::NAN),
+                            r.zero_items,
+                            r.zero_mae[0],
+                            r.zero_mae[1]
+                        );
+                    }
+                }
+            }
+            std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+            let size = write_gz(&out.join(crate::reliability::FILE), &report)?;
+            println!("{}: {}", crate::reliability::FILE, kib(size));
         }
         MarketData::Synthetic { out, items, days } => {
             let (index, current, history) = synthetic(*items, *days, super::now());

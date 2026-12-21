@@ -38,6 +38,20 @@ use crate::{Engine, EngineError, Result};
 /// give no craft.
 pub const SUPPLY_MIN_SOLD: u64 = 10;
 
+/// The check of the partial pooling on a sample ([`Engine::pooling_check`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PoolingCheck {
+    /// The 7-day forecast's spread pooled toward its category's, with the
+    /// days of prices each forecast is given (`None`: all it has).
+    pub spread: Vec<(Option<i64>, capital_core::backtest::pool::SpreadGate)>,
+    /// The sales a day of an item seen for a few hours, pooled.
+    pub sales: capital_core::backtest::pool::SalesGate,
+}
+
+/// The days of prices the check gives the forecasts: all they have, then
+/// two weeks and ten days, as items new at the house would have.
+pub const POOLING_HISTORIES: [Option<i64>; 3] = [None, Some(14), Some(10)];
+
 /// A house's sample: its overview and the histories of its items.
 #[derive(Clone, Debug)]
 pub struct TkSample {
@@ -336,6 +350,40 @@ impl Engine {
             db.put_tk_daily(market, h.item_id, &h.daily)?;
         }
         Ok(now)
+    }
+
+    /// The check of the partial pooling ([`capital_core::backtest::pool`])
+    /// on a sample put in this database ([`Engine::import_tk_sample`]): its
+    /// items' categories are the site's (class and subclass), their prices
+    /// the hourly asks, their sales the measured hours (from the house's
+    /// current way of counting them).
+    pub fn pooling_check(&self, sample: &TkSample, now: Timestamp) -> Result<PoolingCheck> {
+        use capital_core::backtest::pool::{hourly_slots, sales_gate, spread_cells, spread_gate};
+        let market = &sample.market;
+        let series = self.db().market_value_series(market, now - 400 * DAY)?;
+        let categories: HashMap<ItemId, String> = sample
+            .overview
+            .items
+            .iter()
+            .filter_map(|i| i.info.as_ref().map(|f| (i.id, capital_core::pool::category(f.class_name.as_deref(), f.subclass_name.as_deref()))))
+            .collect();
+        let category = |id: ItemId| categories.get(&id).cloned().unwrap_or_else(|| capital_core::pool::OTHER.to_string());
+        let houses = vec![(market.id(), series)];
+        let spec = BacktestSpec::daily();
+        let spread = POOLING_HISTORIES.iter().map(|h| (*h, spread_gate(&spread_cells(&houses, &category, &spec, *h)))).collect();
+        let from = sample.histories.iter().filter_map(|h| h.hours.first().map(|p| hour_of(p.at))).min().unwrap_or(0);
+        let to = sample.histories.iter().filter_map(|h| h.hours.last().map(|p| hour_of(p.at))).max().unwrap_or(from);
+        let hours = ((to - from) / 3_600 + 1).max(0) as usize;
+        let sales: BTreeMap<ItemId, Vec<Option<u64>>> = sample
+            .histories
+            .iter()
+            .map(|h| {
+                let since = h.method_since.unwrap_or(i64::MIN);
+                let points: Vec<(Timestamp, Option<u64>)> = h.hours.iter().filter(|p| p.at >= since).map(|p| (hour_of(p.at), p.sold)).collect();
+                (h.item_id, hourly_slots(&points, from, hours))
+            })
+            .collect();
+        Ok(PoolingCheck { spread, sales: sales_gate(&sales, &category) })
     }
 
     /// Runs the app's tests on a sample put in this database
