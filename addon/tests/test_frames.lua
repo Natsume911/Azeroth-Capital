@@ -53,6 +53,8 @@ local function frame()
 end
 
 local ns = mock.loadAddon("../AzerothCapital")
+-- (Jobs that fail, on purpose, below.)
+mock.expectErrors("broken record", "broken sum")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 for _ = 1, 600 do frame() end

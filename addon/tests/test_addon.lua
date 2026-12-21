@@ -23,6 +23,9 @@ local function count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end ret
 
 -- Load like the client: files in .toc order, then ADDON_LOADED, login.
 local ns = mock.loadAddon("../AzerothCapital")
+-- (Raised on purpose below: a row painter, the game's list mid-change, a
+-- function that fails twice. Each is checked where it is raised.)
+mock.expectErrors("row painter", "ScrollBox.lua:612", "ScrollBox.lua:595", ": boom")
 check(AzerothCapitalAppData == nil, "placeholder AppData is nil")
 check(type(SlashCmdList.AZEROTHCAPITAL) == "function", "slash command registered")
 mock.fire("ADDON_LOADED", "SomeOtherAddon")

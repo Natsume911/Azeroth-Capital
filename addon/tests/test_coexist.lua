@@ -39,6 +39,8 @@ local function blizzard(name)
 	return f
 end
 WorldMapFrame = blizzard("WorldMapFrame")
+-- (The map's canvas, as the game has it: the pins go on it.)
+rawset(WorldMapFrame, "ScrollContainer", { Child = mock.widget() })
 GameTooltip = blizzard("GameTooltip")
 
 -- Another addon hooked these before us: its hook must still run.

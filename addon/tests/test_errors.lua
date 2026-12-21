@@ -20,6 +20,8 @@ end
 local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
 
 local ns = mock.loadAddon("../AzerothCapital")
+-- (Every error here is raised on purpose and checked where it is.)
+mock.expectErrors("")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 AzerothCapitalDB.settings.autoScan = false

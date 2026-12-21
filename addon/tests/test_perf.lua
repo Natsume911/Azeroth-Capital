@@ -68,6 +68,8 @@ local combat = false
 function InCombatLockdown() return combat end
 
 local ns = mock.loadAddon("../AzerothCapital")
+-- (A job that fails, on purpose, below.)
+mock.expectErrors("broken job")
 local P = ns.Perf
 
 -- ------------------------------------------------------------ the load

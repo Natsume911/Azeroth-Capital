@@ -47,6 +47,8 @@ end
 ChatFontNormal = CreateFont("ChatFontNormal")
 
 local ns = mock.loadAddon("../AzerothCapital")
+-- (A command that fails, on purpose, below.)
+mock.expectErrors(": rotto")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 ns.SetLanguage("it")
@@ -394,6 +396,7 @@ do
 	check(price.kind == "arg" and price.input and price.go and has(price.cmd:GetText(), "/ac price <oggetto>"), "price: a box and Go")
 	local count, current = #R.history, R.Current()
 	price.input.SetFocus = function(self) self.focused = true end
+	price.input:SetText("")
 	price:Click()
 	check(R.Current() == current and price.input.focused, "empty, a click asks for the words, runs nothing")
 	price.input:SetText("2447")

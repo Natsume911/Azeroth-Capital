@@ -27,6 +27,8 @@ local function joined(t) return table.concat(t or {}, " / ") end
 AzerothCapitalDB = nil
 AzerothCapitalAppData = nil
 local ns = mock.loadAddon("../AzerothCapital")
+-- (The tie-break failing, on purpose, below.)
+mock.expectErrors(": broken")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 local N, H, S, T, B = ns.News, ns.Home, ns.Session, ns.Terminal, ns.MinimapButton

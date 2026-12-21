@@ -1172,6 +1172,43 @@ function GetPlayerTradeMoney() return M.trade.playerMoney end
 
 -- ------------------------------------------------------- addon loading
 
+-- The errors the addon catches (ns.Safe, ns.SafeLoop, a handler's pcall)
+-- are recorded, never raised: in a test they would pass unseen. Each one
+-- is written to stderr as it is recorded, and a run that recorded one the
+-- test did not say it expects (M.expectErrors: a plain part of the
+-- message) fails at its end, whatever its checks said.
+M.recorded, M.expected = {}, {}
+function M.expectErrors(...)
+	for i = 1, select("#", ...) do M.expected[#M.expected + 1] = (select(i, ...)) end
+end
+local function unexpected()
+	local out = {}
+	for _, msg in ipairs(M.recorded) do
+		local known = false
+		for _, part in ipairs(M.expected) do
+			if msg:find(part, 1, true) then known = true break end
+		end
+		if not known then out[#out + 1] = msg end
+	end
+	return out
+end
+local function failOnErrors()
+	local left = unexpected()
+	if #left == 0 then return false end
+	for _, msg in ipairs(left) do io.stderr:write("FAIL: an error was recorded and never raised: " .. msg .. "\n") end
+	return true
+end
+-- (At the end of a run that calls os.exit, and of one that just ends.)
+local exit = os.exit
+os.exit = function(code, ...)
+	if (code == nil or code == 0 or code == true) and failOnErrors() then code = 1 end
+	return exit(code, ...)
+end
+M.atClose = newproxy(true)
+getmetatable(M.atClose).__gc = function()
+	if failOnErrors() then exit(1) end
+end
+
 -- Loads the addon files listed in the .toc, in order, like the client.
 function M.loadAddon(dir)
 	local ns = {}
@@ -1181,6 +1218,14 @@ function M.loadAddon(dir)
 			local path = dir .. "/" .. line:gsub("\\", "/"):gsub("%s+$", "")
 			local chunk = assert(loadfile(path))
 			chunk("AzerothCapital", ns)
+		end
+	end
+	local record = ns.RecordError
+	if record then
+		ns.RecordError = function(err, ...)
+			M.recorded[#M.recorded + 1] = tostring(err)
+			if M.traceErrors then io.stderr:write("recorded error: " .. tostring(err) .. "\n" .. debug.traceback() .. "\n") end
+			return record(err, ...)
 		end
 	end
 	return ns

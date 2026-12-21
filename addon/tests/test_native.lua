@@ -25,6 +25,8 @@ local function has(s, part) return type(s) == "string" and s:find(part, 1, true)
 local function joined(t) return table.concat(t or {}, "\n") end
 
 local ns = mock.loadAddon("../AzerothCapital")
+-- (A row the game cannot set up, on purpose, below.)
+mock.expectErrors(": font")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 local N, A, K, S, Q, G = ns.Native, ns.NativeAuction, ns.NativeCraft, ns.Session, ns.Queue, ns.Guard
 

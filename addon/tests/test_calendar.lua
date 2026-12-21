@@ -43,6 +43,8 @@ local function delays()
 end
 
 local ns = mock.loadAddon("../AzerothCapital")
+-- (The calendar failing, on purpose, below.)
+mock.expectErrors("calendar boom")
 local C = ns.Calendar
 mock.fire("ADDON_LOADED", "AzerothCapital")
 AzerothCapitalDB.settings.autoScan = false
