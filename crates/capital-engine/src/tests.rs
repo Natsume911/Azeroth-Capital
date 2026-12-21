@@ -3526,6 +3526,74 @@ fn the_busiest_items_keep_their_price_where_the_pull_lost_on_the_last_days() {
     assert!(said.ends_with(", scelta tenuta per mancanza di prove (20 oggetti su 7 giorni; la verifica ne vuole 30 su 5)."), "{said}");
 }
 
+/// The house's own scans measured its sales hour by hour for three weeks
+/// and auctionhouse.tk.gg for the last day only: observed first makes
+/// tk.gg's day the figure of the sales a day, but the hourly curves of
+/// the sales that reached the front and the daily test of the chance of
+/// selling, which ask for 72 hours, still read the house's own weeks.
+#[test]
+fn the_hourly_curves_keep_the_houses_own_weeks_beside_a_day_of_tk() {
+    use capital_core::auctions::{MarketSnapshot, PriceQuote};
+    use capital_store::HistoryRow;
+    let e = engine_with(Arc::new(MockClient::new()));
+    let m = e.active_market().unwrap();
+    let days = 21i64;
+    let now = (NOW / 3_600) * 3_600;
+    let start = now - days * capital_core::DAY;
+    let mut seed = 7u64;
+    let mut unit = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 11) as f64) / ((1u64 << 53) as f64)
+    };
+    let hours: Vec<i64> = (0..days * 24).map(|h| start + h * 3_600).collect();
+    let (mut history, mut sales, mut quotes) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..40u32 {
+        let item = 710_000 + i;
+        let per_day = 3.0 * (20f64.ln() * unit()).exp();
+        let mut price = 10_000i64;
+        for at in &hours {
+            if unit() < (per_day / 24.0).min(1.0) {
+                sales.push((item, *at, 1 + (unit() * 3.0) as u64, 0));
+            }
+            if unit() < 0.3 {
+                price -= 1 + (unit() * 50.0) as i64;
+            } else if price < 10_000 && unit() < 0.4 {
+                price = 10_000;
+            }
+            history.push((item, HistoryRow { at: *at, min_buyout: price, market_value: price, quantity: 50 }));
+        }
+        quotes.push(PriceQuote {
+            item_id: item,
+            variant: String::new(),
+            min_buyout: price,
+            market_value: price,
+            median: price,
+            quantity: 50,
+            auctions: 5,
+            sold_per_day: Some(per_day),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: Vec::new(),
+        });
+    }
+    let last_day: Vec<i64> = hours[hours.len() - 23..].to_vec();
+    let tk_sales: Vec<_> = sales.iter().filter(|s| s.1 >= last_day[0]).copied().collect();
+    {
+        let mut db = e.db();
+        db.fill_history(&m, capital_store::SCAN_SALES, &history, 3_600).unwrap();
+        db.record_hourly_sales(&m, capital_store::SCAN_SALES, &hours, &sales).unwrap();
+        db.record_hourly_sales(&m, capital_store::TK_SOURCE, &last_day, &tk_sales).unwrap();
+        db.insert_snapshot(&MarketSnapshot { market: m.clone(), source: SourceKind::Import, taken_at: now - 3_600, quotes }, now).unwrap();
+    }
+    // Observed first: the sales a day rest on tk.gg's day.
+    assert_eq!(e.db().sales_source(&m, now - 7 * capital_core::DAY).unwrap().map(|s| s.0), Some(capital_store::TK_SOURCE.to_string()));
+    // The hours: the house's own weeks.
+    assert!(e.update_front_stats(&m, now).unwrap() >= 30);
+    assert!(e.sales_curve(&m, 710_003, 10.0, 8.0).unwrap().is_some(), "the curve of the sales that reached the front");
+    assert!(e.sales_odds_check(&m, crate::liquidity::ODDS_DAYS, now, false).unwrap().is_some(), "the daily test has its hours");
+}
+
 /// A house whose sales are measured hour by hour and come in bursts: the
 /// daily test puts the chance from the hourly sales in use, the liquidity
 /// card and the duration advice take it, and Settings › Data says which

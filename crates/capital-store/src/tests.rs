@@ -697,6 +697,9 @@ fn sales_of_two_sources_are_never_added_together() {
     assert_eq!((o.source.as_str(), o.seconds), (TK_SOURCE, 24 * 3_600), "observed, not inferred");
     // Under 20 measured hours, the longest still: here the scans.
     assert_eq!(s.sales_source(&market(), h0 - 10 * 3_600).unwrap().map(|x| x.0), Some(SCAN_SALES.to_string()), "10 hours measured: the scans' week");
+    // A reader that needs 72 hours hour by hour: the scans' week beside a
+    // day measured.
+    assert_eq!(s.sales_source_from(&market(), 0, 72 * 3_600).unwrap().map(|x| x.0), Some(SCAN_SALES.to_string()), "72 hours wanted: the scans' week");
     let by_day = s.sales_by_day(&market(), h0 - 22 * 3_600).unwrap();
     assert_eq!(by_day[&2447].iter().map(|d| d.1).sum::<u64>(), 24);
     assert_eq!(s.scanned_by_day(&market(), h0 - 22 * 3_600).unwrap().iter().map(|d| d.1).sum::<i64>(), 24 * 3_600);

@@ -1924,12 +1924,20 @@ impl Store {
     /// house's own scans, sales inferred from two scans, on a tie), with
     /// its seconds.
     pub fn sales_source(&self, market: &MarketKey, since: Timestamp) -> Result<Option<(String, i64)>> {
+        self.sales_source_from(market, since, OBSERVED_MIN_SECONDS)
+    }
+
+    /// [`Store::sales_source`] for a reader that needs `observed` seconds of
+    /// sales hour by hour (the hourly curves ask for 72 hours):
+    /// auctionhouse.tk.gg's once it has them, else the source that observed
+    /// the house longest.
+    pub fn sales_source_from(&self, market: &MarketKey, since: Timestamp, observed: i64) -> Result<Option<(String, i64)>> {
         Ok(self
             .conn
             .query_row(
                 "SELECT source, SUM(seconds) AS s FROM sales_intervals WHERE market = ?1 AND at >= ?2 GROUP BY source
                  HAVING s > 0 ORDER BY (source = ?3 AND s >= ?4) DESC, s DESC, source = 'blizzard' DESC LIMIT 1",
-                params![market.id(), since, TK_SOURCE, OBSERVED_MIN_SECONDS],
+                params![market.id(), since, TK_SOURCE, observed],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
             )
             .optional()?)

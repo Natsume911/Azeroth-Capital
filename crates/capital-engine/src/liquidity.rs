@@ -543,7 +543,8 @@ impl Engine {
         // The house's sales hour by hour, when measured (the week before the
         // window too: the sales a day known at each hour).
         let sales_since = now - HOURS_WINDOW - TRAIL_HOURS as i64 * 3_600;
-        let measured = match db.sales_source(market, sales_since)? {
+        // (tk.gg's hours once they are 72, else the house's own longer ones.)
+        let measured = match db.sales_source_from(market, sales_since, 72 * 3_600)? {
             Some((source, seconds)) if seconds >= 72 * 3_600 => Some(db.hourly_sales(market, &source, sales_since)?),
             _ => None,
         };
@@ -696,8 +697,9 @@ impl Engine {
 
     /// The lowest price hour by hour from `since` to `until` of the house's
     /// items (or of `items`), and the units each sold in the hours the
-    /// house's sales were observed (its own scans or auctionhouse.tk.gg,
-    /// whichever observed it longer; `None` where not observed), aligned:
+    /// house's sales were observed (auctionhouse.tk.gg's once it has 72
+    /// hours, else its own scans or tk.gg, whichever observed it longer;
+    /// `None` where not observed), aligned:
     /// the series, the hour of the day of their first slot, its time, the
     /// sales. `None` with fewer than 72 hours observed in the period.
     #[allow(clippy::type_complexity)]
@@ -710,7 +712,7 @@ impl Engine {
     ) -> Result<Option<(BTreeMap<ItemId, Vec<Option<Copper>>>, u32, Timestamp, BTreeMap<ItemId, Vec<Option<f64>>>)>> {
         let db = self.db();
         let (series, hour0, first_at) = hourly_series(&db, market, items, since, until)?;
-        let Some((source, _)) = db.sales_source(market, since)? else { return Ok(None) };
+        let Some((source, _)) = db.sales_source_from(market, since, 72 * 3_600)? else { return Ok(None) };
         let (hours, sold) = db.hourly_sales(market, &source, since)?;
         drop(db);
         let first = first_at.div_euclid(3_600);
