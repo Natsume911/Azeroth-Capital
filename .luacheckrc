@@ -5,6 +5,10 @@
 -- the addon reads goes in `read_globals`; nothing else is silenced.
 
 std = "lua51"
+-- Lua 5.1's own globals the game does not give an addon (no files, no
+-- modules): reading one is an error in game, so luacheck says so. (`os`
+-- stays: the tests' clock falls back on it where the game's is missing.)
+not_globals = { "io", "package", "require", "module", "dofile", "loadfile" }
 -- Long lines are the house style (sentences in code and strings).
 max_line_length = false
 codes = true
