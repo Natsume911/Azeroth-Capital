@@ -301,13 +301,23 @@ function Q.BuyList()
 	for _, l in ipairs(level) do
 		local n = fits(l.n, l.max)
 		if n > 0 then
+			-- (An essence bought as the other one of its tier: what of it
+			-- the units offered hold.)
+			local cv = ns.Leveling.ConvertPart and ns.Leveling.ConvertPart(l.cv, n) or nil
 			local same
 			for _, e in ipairs(list) do if e.kind == "shop" and e.i == l.i then same = e end end
 			if same then
 				same.setNeed = same.setNeed or same.need
 				same.need, same.max, same.levelNeed = same.need + n, math.min(same.max, l.max), (same.levelNeed or 0) + n
+				if cv and same.cv then
+					local x = same.cv
+					same.cv = { i = x.i, name = x.name, way = x.way, n = x.n + cv.n, cost = x.cost + cv.cost, wanted = x.wanted + cv.wanted,
+						direct = (x.direct and cv.direct) and (x.direct + cv.direct) or nil }
+				elseif cv then
+					same.cv = cv
+				end
 			else
-				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = n, max = l.max, level = true, recipe = l.recipe or nil, cv = l.cv }
+				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = n, max = l.max, level = true, recipe = l.recipe or nil, cv = cv }
 			end
 		end
 	end

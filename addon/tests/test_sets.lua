@@ -455,6 +455,31 @@ do
 	world(nil, 36000)
 	local one = S.ForRecipe(ENCHANT, 3)
 	check(one and one.fit == 3 and #one.lines == 1 and one.lines[1].i == GREATER and one.lines[1].need == 2 and one.lines[1].cv, "one recipe's set: the Greater too")
+	-- Two crafts: one takes a Greater as it is (two of them), the other three
+	-- Lesser, a Greater split. One line of three Greater: the sentence says
+	-- the three, and that one of them is to split.
+	world(nil, 36000)
+	local d = AzerothCapitalAppData
+	d.crafts = { { spell = ENCHANT, n = 2, profit = 30000, name = "Enchant Big", r = { { i = GREATER, n = 1 } } },
+		{ spell = ENCHANT + 1, n = 1, profit = 30000, name = "Enchant Small", r = { { i = LESSER, n = 3 } } } }
+	d.shopping = { { i = GREATER, n = 2, cost = 72000, max = 40000, vendor = false, u = { { s = ENCHANT, n = 2 } }, name = "Greater Eternal Essence" },
+		{ i = LESSER, n = 3, cost = 45000, max = 16000, vendor = false, u = { { s = ENCHANT + 1, n = 3 } }, name = "Lesser Eternal Essence" } }
+	r = S.Compute()
+	e = lineOf(r, GREATER)
+	check(e and e.need == 3 and e.cv and e.cv.n == 1 and #r.lines == 1, "one line: two Greater as they are, one to split: " .. tostring(e and e.need))
+	check(S.BuyText(e) == "Compra 3 · per 2 Enchant Big e un'altra ricetta · Compra 1 Greater Eternal Essence da dividere (clic destro): 3 Lesser Eternal Essence a 1g 20s l'una invece di 1g 50s (il resto ce l'hai)",
+		"the sentence says the three to buy, then the one to split: " .. tostring(e and S.BuyText(e)))
+	-- A Greater held covers the first craft's three Lesser; the two left
+	-- over are held for the next craft, whose two Lesser nothing is missing of.
+	world({ [GREATER] = 1 }, 36000)
+	d = AzerothCapitalAppData
+	d.crafts = { { spell = ENCHANT, n = 1, profit = 30000, name = "Enchant A", r = { { i = LESSER, n = 1 } } },
+		{ spell = ENCHANT + 1, n = 1, profit = 30000, name = "Enchant B", r = { { i = LESSER, n = 2 } } } }
+	d.shopping = {}
+	r = S.Compute()
+	check(#r.lines == 0 and batch(r, ENCHANT).fit == 1 and batch(r, ENCHANT + 1).fit == 1, "one Greater held: both crafts, nothing to buy")
+	check(batch(r, ENCHANT + 1).reagents[1].missing == 0 and S.Rest(batch(r, ENCHANT + 1), nil, 9, true) == nil,
+		"and nothing said missing for the second: " .. tostring(batch(r, ENCHANT + 1).reagents[1].missing))
 	C_Item.GetItemNameByID = nameByID
 	W.state(mock, ns, {})
 end

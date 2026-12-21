@@ -1070,6 +1070,22 @@ function L.Converted(e)
 		cv = { i = e.i, name = e.name, way = cv.way, n = cv.n, cost = cv.cost, wanted = cv.wanted, direct = cv.direct } }
 end
 
+-- What of a line's purchase by way of the other essence of its tier
+-- (`cv`, as L.Converted's) is left in `n` units of the essence bought: a
+-- line can buy that essence as it is too (one line for both), and the
+-- units already bought or not offered count against those first; the
+-- purchase's gold, units wanted and their price as they are pro rata. nil
+-- when none of it is left.
+function L.ConvertPart(cv, n)
+	if not (type(cv) == "table" and num(cv.n) > 0) then return nil end
+	local part = math.min(num(cv.n), math.max(0, math.floor(num(n))))
+	if part <= 0 then return nil end
+	if part == num(cv.n) then return cv end
+	local f = part / num(cv.n)
+	return { i = cv.i, name = cv.name, way = cv.way, n = part, cost = math.floor(num(cv.cost) * f + 0.5), wanted = math.max(1, math.floor(num(cv.wanted) * f + 0.5)),
+		direct = tonumber(cv.direct) and math.floor(cv.direct * f + 0.5) or nil }
+end
+
 -- The materials sent to the list over the auction house's search (kept
 -- per character).
 local function sent()
@@ -1156,14 +1172,8 @@ function L.BuyLines(boughtSince, matches)
 		local need = num(e.n) - num(bought[id])
 		if need > 0 and num(e.max) > 0 then
 			-- An essence bought as the other one of its tier: what is left
-			-- of it, pro rata.
-			local cv = type(e.cv) == "table" and num(e.cv.n) > 0 and e.cv or nil
-			if cv and need ~= num(cv.n) then
-				local f = need / num(cv.n)
-				cv = { i = cv.i, name = cv.name, way = cv.way, n = need, cost = math.floor(num(cv.cost) * f + 0.5), wanted = math.max(1, math.floor(num(cv.wanted) * f + 0.5)),
-					direct = tonumber(cv.direct) and math.floor(cv.direct * f + 0.5) or nil }
-			end
-			out[#out + 1] = { i = id, n = need, max = num(e.max), name = e.name, recipe = e.recipe or nil, cv = cv }
+			-- of it (L.ConvertPart).
+			out[#out + 1] = { i = id, n = need, max = num(e.max), name = e.name, recipe = e.recipe or nil, cv = L.ConvertPart(e.cv, need) }
 		end
 	end
 	-- The recipes first: without them the materials are of no use.

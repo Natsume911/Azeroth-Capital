@@ -473,6 +473,30 @@ do
 	check(#lines == 1 and lines[1].i == GREATER and lines[1].n == 1 and lines[1].cv and lines[1].cv.n == 1 and lines[1].cv.cost == 36000 and lines[1].cv.wanted == 3, "one Greater left to buy")
 	local line = { i = GREATER, name = "Greater Eternal Essence", need = 1, max = 49500, cv = lines[1].cv }
 	check(ns.Sets.ConvertText(line) == "Compra 1 Greater Eternal Essence da dividere (clic destro): 3 Lesser Eternal Essence a 1g 20s l'una invece di 1g 50s", "said: " .. tostring(ns.Sets.ConvertText(line)))
+	-- The path takes two Greater as they are and three Lesser, a Greater
+	-- split: one line of three Greater, one of them to split, never three.
+	local shopping = L.Shopping
+	L.Shopping = function() return { { i = GREATER, n = 2, max = 40000, name = "Greater Eternal Essence" }, { i = LESSER, n = 3, max = 16500, name = "Lesser Eternal Essence" } }, {}, 0, 0 end
+	L.SendToBuy({ own = true, market = ns.Scan.Market() }, "enchanting", {})
+	lines = L.BuyLines(function() return {} end)
+	check(#lines == 1 and lines[1].i == GREATER and lines[1].n == 3 and lines[1].cv and lines[1].cv.n == 1 and lines[1].cv.wanted == 3,
+		"the line: three Greater, one to split: " .. tostring(lines[1] and lines[1].cv and lines[1].cv.n))
+	-- Two of them bought since: the one left is the one to split.
+	lines = L.BuyLines(function() return { [GREATER] = 2 } end)
+	check(#lines == 1 and lines[1].n == 1 and lines[1].cv and lines[1].cv.n == 1, "one left, to split")
+	-- Gold for one Greater: the Buy list offers one, and says one to split.
+	L.Shopping = function() return { { i = LESSER, n = 9, max = 16500, name = "Lesser Eternal Essence" } }, {}, 0, 0 end
+	L.SendToBuy({ own = true, market = ns.Scan.Market() }, "enchanting", {})
+	local money, start = mock.player.money, ns.Session.startMoney
+	mock.player.money, ns.Session.startMoney = 120000, 120000
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local offered
+	for _, x in ipairs(Q.BuyList()) do if x.i == GREATER then offered = x end end
+	check(offered and offered.need == 1 and offered.cv and offered.cv.n == 1 and has(ns.Sets.ConvertText(offered), "Compra 1 Greater Eternal Essence da dividere (clic destro): 3 Lesser"),
+		"the gold pays one: one to split, not three: " .. tostring(offered and ns.Sets.ConvertText(offered)))
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	mock.player.money, ns.Session.startMoney = money, start
+	L.Shopping = shopping
 	c.levelBuy = sentBefore
 	AzerothCapitalDB.scan = scan
 	C_Item.GetItemNameByID = nameByID

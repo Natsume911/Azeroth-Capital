@@ -438,8 +438,10 @@ function S.Compute(opts)
 					local k = math.min(g.missing, math.floor(whole[other] / 3))
 					whole[other], g.missing = whole[other] - k * 3, g.missing - k
 				else
+					-- (A lesser left over by the split is held for the next batch.)
 					local k = math.min(whole[other], math.ceil(g.missing / 3))
-					whole[other], g.missing = whole[other] - k, math.max(0, g.missing - k * 3)
+					whole[other], whole[g.i] = whole[other] - k, whole[g.i] + math.max(0, k * 3 - g.missing)
+					g.missing = math.max(0, g.missing - k * 3)
 				end
 			end
 		end
@@ -788,10 +790,14 @@ function S.BuyText(e, long)
 		if e.vendor then return string.format(T("Compra %d da un mercante", "Buy %d from a merchant"), e.need) end
 		return string.format(T("Compra fino a %d, max %s", "Buy up to %d, max %s"), e.need, ns.Coins(e.max))
 	end
+	-- (A line bought as the other essence alone says so in place of how
+	-- many; one bought both ways, as it is too, says how many first.)
+	local both = e.cv and (tonumber(e.need) or 0) > (tonumber(e.cv.n) or 0)
 	local head = e.vendor and string.format(T("Compra %d da un mercante · %s", "Buy %d from a merchant · %s"), e.setNeed or e.need, S.For(e, long))
-		or (e.cv and (S.ConvertText(e) .. " · " .. S.For(e, long)))
+		or (e.cv and not both and (S.ConvertText(e) .. " · " .. S.For(e, long)))
 		or string.format(T("Compra %d · %s", "Buy %d · %s"), e.setNeed or e.need, S.For(e, long))
 	if e.levelNeed and e.levelNeed > 0 then head = head .. string.format(T(", +%d per salire di professione", ", +%d to level the profession"), e.levelNeed) end
+	if both then head = head .. " · " .. S.ConvertText(e) end
 	return head .. " (" .. S.Also(e, long) .. ")" .. (S.SureText(e) or "")
 end
 
