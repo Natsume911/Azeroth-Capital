@@ -45,6 +45,7 @@ from content import DUNGEON_LORE, ICONS, MARKET_TEXT, T  # noqa: E402
 from content_pages import CATEGORIES, CATEGORY_MIN, CATEGORY_TEXT, FARMING_BLOCK, LEVELING_BLOCK, PROF_HUB, PROFESSION_IT, SITE_TEXT  # noqa: E402
 import freshness  # noqa: E402
 import market  # noqa: E402
+import reliability  # noqa: E402
 import scorecard  # noqa: E402
 
 DIST = os.environ.get("SITE_DIST") or os.path.join(HERE, "dist")
@@ -515,6 +516,7 @@ HJS = ""  # the app page's script (motion.js), the same way
 MARKET = None  # the market data (market.Market) when MARKET_DATA is set
 SCORE = None  # the bargain scorecard's numbers (scorecard.summary), with MARKET
 SCORE_DOC = None  # and its record (scorecard.json.gz), brought up to date
+RELIABILITY = None  # the reliability tables (reliability.json.gz), with MARKET
 
 
 
@@ -2861,6 +2863,66 @@ def score_table(first_col, rows, periods):
             f"<tr>{cols}</tr></thead><tbody>{body}</tbody></table></div>")
 
 
+def reliability_rows(table, kind):
+    """The rows of a reliability table as (claim, said, happened, interval,
+    cases, items), a row under the file's minimum saying too few."""
+    out = []
+    for r in table["rows"]:
+        if kind == "forecast":
+            one, many = MT["rel_ahead"]
+            claim = (one if r["group"] == 1 else many).format(days=r["group"], said=reliability.pct(r["said"]))
+        elif kind == "sales_range":
+            claim = MT["rel_days"].format(days=r["group"])
+        else:
+            claim = r["label"]
+        if reliability.enough(r, RELIABILITY):
+            came, ci = reliability.pct(r["came"]), reliability.interval(r)
+        else:
+            came, ci = MT["rel_too_few"], ""
+        out.append((claim, reliability.pct(r["said"]), came, ci, f'{r["cases"]:,}', f'{r["items"]:,}'))
+    return out
+
+
+def reliability_section():
+    """The reliability tables' section of the scorecard page, and its
+    Markdown: "" without the file."""
+    rel = RELIABILITY
+    if not rel:
+        return "", []
+    html_parts, md = [], [f"## {MT['rel_title']}", MT["rel_lead"].format(min=rel["min_cases"])]
+    if rel.get("updated"):
+        when = scorecard.epoch(rel["updated"])
+        if when:
+            md.append(MT["rel_updated"].format(date=score_day(when, hour=True)))
+    blocks = (
+        ("forecast", MT["rel_forecast_title"], MT["rel_forecast_note"].format(houses=rel["forecast"]["houses"]),
+         MT["rel_forecast_empty"].format(days=rel["forecast"]["days"]), "rel_col_items"),
+        ("sales_range", MT["rel_sales_title"], MT["rel_sales_note"].format(houses=rel["sales_range"]["houses"]),
+         MT["rel_sales_empty"].format(days=rel["sales_range"]["days"]), "rel_col_items"),
+        ("goal_odds", MT["rel_goal_title"], MT["rel_goal_note"].format(players=f'{rel["goal_players"]:,}'), MT["rel_goal_empty"], "rel_col_players"),
+    )
+    for kind, title, note, empty, last in blocks:
+        rows = reliability_rows(rel[kind], kind)
+        md.append(f"### {title}")
+        if not any(r["cases"] for r in rel[kind]["rows"]):
+            html_parts.append(f'<h3 class="lists-title">{esc(title)}</h3><p class="list-note">{esc(empty)}</p>')
+            md.append(empty)
+            continue
+        cols = "".join(f'<th scope="col">{esc(MT[k])}</th>' for k in ("rel_col_said", "rel_col_came", "rel_col_interval", "rel_col_cases", last))
+        body = "".join(f'<tr><th scope="row">{esc(c)}</th>' + "".join(f"<td>{esc(x)}</td>" for x in rest) + "</tr>" for c, *rest in rows)
+        html_parts.append(f'<h3 class="lists-title">{esc(title)}</h3><div class="table-wrap"><table class="houses scorecard"><thead><tr>'
+                          f'<th scope="col">{esc(MT["rel_col_claim"])}</th>{cols}</tr></thead><tbody>{body}</tbody></table></div>'
+                          f'<p class="list-note">{esc(note)}</p>')
+        md.append("\n".join(f"- {c}: said {said}, happened {came}" + (f" ({ci})" if ci else "") + f", {cases} cases" for c, said, came, ci, cases, _i in rows))
+        md.append(note)
+    updated = ""
+    if rel.get("updated") and scorecard.epoch(rel["updated"]):
+        updated = f'<p class="hint">{esc(MT["rel_updated"].format(date=score_day(scorecard.epoch(rel["updated"]), hour=True)))}</p>'
+    section = (f'<section class="section tight" id="reliability"><div class="wrap">{section_head(MT["rel_title"])}'
+               f'<p class="lead">{esc(MT["rel_lead"].format(min=rel["min_cases"]))}</p>{updated}{"".join(html_parts)}</div></section>')
+    return section, md
+
+
 def scorecard_page():
     """/markets/bargain-scorecard/: how many of the bargains the pages show
     (the "Cheaper than usual" lists) reached their resale price within three
@@ -2907,15 +2969,17 @@ def scorecard_page():
                 f"- {m.label(where)}: {score_md(scorecard.counts(s, d, where))}" for _x, where, _b in house_rows))
         md += [MT["sc_split_note"], MT["sc_table_note"].format(min=scorecard.MIN_SCORED)]
     how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["sc_how"])
+    rel_html, rel_md = reliability_section()
     p.body = f"""<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['sc_kicker'])}</p>
   <h1>{esc(MT['sc_h1'])}</h1><p class="lead">{esc(MT['sc_lead'])}</p>{updated_html()}
   <p class="score-big">{esc(big)}</p>{f'<p class="hint">{esc(following)}</p>' if following else ""}
 </div></section>
 {tables}
 <section class="section alt"><div class="wrap">{section_head(MT['sc_how_title'])}<div class="trust-grid two">{how}</div></div></section>
+{rel_html}
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
 {market_cfg(p, "scorecard")}"""
-    md += [f"## {MT['sc_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["sc_how"]), MT["attribution"]]
+    md += [f"## {MT['sc_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["sc_how"])] + rel_md + [MT["attribution"]]
     p.md = "\n\n".join(md)
     return p
 
@@ -4497,7 +4561,8 @@ def retired_page(p, item, entry):
 def market_files():
     """/prices/search.json (the search's index), /prices/data.json (the
     hub's lists for every house), /prices/slugs.json (the slug registry)
-    and /prices/scorecard.json (the bargain scorecard's numbers)."""
+    and /prices/scorecard.json (the bargain scorecard's numbers) and
+    /prices/reliability.json (the reliability tables as read)."""
     m = MARKET
     names = {}
     lists = {}
@@ -4527,6 +4592,9 @@ def market_files():
     # The bargain scorecard's numbers (its page's), the same way.
     if SCORE:
         write("prices/scorecard.json", json.dumps(scorecard.summary_json(SCORE), separators=(",", ":")))
+    # The reliability tables as read (its page's), the same way.
+    if RELIABILITY:
+        write("prices/reliability.json", json.dumps(RELIABILITY, separators=(",", ":")))
 
 
 # ------------------------------------------------------------ files for crawlers
@@ -4953,9 +5021,12 @@ def main():
     if REDIRECT_TO:
         build_redirects(REDIRECT_TO, guides)
         return
-    global MARKET, SCORE, SCORE_DOC
+    global MARKET, SCORE, SCORE_DOC, RELIABILITY
     MARKET = market.load(os.environ.get("MARKET_DATA"), os.environ.get("SLUG_REGISTRY"))
     if MARKET:
+        # The reliability tables, worked out by the engine once a day
+        # (optional: without the file the scorecard page has no section).
+        RELIABILITY = reliability.read(os.path.join(os.environ.get("MARKET_DATA") or "", "reliability.json.gz"))
         # When each flip was first seen standing still (FLIP_MEMORY, kept on
         # the market-data release between builds).
         MARKET.use_flip_memory(market.read_flip_memory(os.environ.get("FLIP_MEMORY")))

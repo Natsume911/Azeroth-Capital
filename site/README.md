@@ -131,8 +131,11 @@ While a house has fewer than two days of history, an item page shows the item's 
 
 `scorecard.py` keeps the record of every bargain the pages show (each house's "Cheaper than usual" list) in `scorecard.json.gz` on the `market-data` release, follows each one with the hourly collections the builds read, and scores it after 72 hours: it **worked** when its lowest price stood at or above the 30-day median it was shown against in an hour seen and the units sold over those hours (from the published sales a day) cover a quarter of a day's sales; it is **not scored** with gaps in the data. The page `/markets/bargain-scorecard/` gives the counts over 7 and 30 days, overall, by sales a day and house by house, and one line under each "Cheaper than usual" list says the 7-day share; before 7 days of results, and before any, they say when instead of a number. The numbers are published as `/prices/scorecard.json`. The format and the rule in full: docs/MARKET-DATA.md.
 
+**How often our ranges hold** (the same page, `reliability.py`): the reliability tables the engine works out once a day on the collection (`capital market-data reliability`, `reliability.json.gz` on the release): the app's 7-day forecast's 80 % and 95 % bands 1, 3 and 7 days ahead on the walk-forward test of the history, the usual day of sales the price pages give on the day after its days, and the app's odds of a gold goal on simulated players. The build only reads the file: a row with fewer cases than the file's minimum says "too few cases", a table with no case says why in words, and without the file the page has no such section. Published as `/prices/reliability.json`.
+
 ```bash
 python3 site/tests/test_scorecard.py   # the scoring, the counts, the file, and the pages with and without results
+python3 site/tests/test_reliability.py # the reliability file checked, and the section with and without it
 python3 site/tests/test_search.py      # guides' Markdown, structured data, titles, the answer pages, llms.txt, headers, IndexNow
 ```
 

@@ -290,6 +290,30 @@ guide's pages only when its file is there.
   a few times), `windows`, and the 3 items worth most `[item, units, unit
   value]`.
 
+### `reliability.json.gz` (daily; optional)
+
+The reliability tables of the website's scorecard page, worked out once a
+day (with the relations) by `capital market-data reliability --from out
+--out out` on the files above with the engine's own tests: nothing else is
+read or asked. Each table has `rows`, the houses and the days it rests on;
+each row `{"label", "group", "said", "came", "cases", "items", "ci"}`: the
+share said, the share that came out as said, the cases and items, and the
+95 % interval of `came` resampling the items (`null` under 20 items). A row
+with fewer than `min_cases` (200) cases is shown as too few.
+
+- `forecast`: the app's 7-day forecast's 80 % and 95 % bands, 1, 3 and 7
+  days ahead (`group`), on the walk-forward test of `history.json.gz` (each
+  forecast knows only the days before it, from two weeks of them), the
+  spread drawn toward its category's as the app does;
+- `sales_range`: the usual day of sales ("about 40 a day (25-60)", the
+  range of the week's figure) of every item with 10 auctions sold over the
+  days counted, scored on the day after them, by days counted (`group`, 3
+  to 7); `said` is the share such a range holds on days that vary at
+  random (50 %, 60 %, 33 %, 43 %, 50 %);
+- `goal_odds`: the app's odds of a gold goal by word, on simulated players
+  whose outcome is known (`goal_players`): no record of real players'
+  goals is public.
+
 ### `state.json.gz` (not published on the site)
 
 What the next run continues from: each house's last scan (auction ids,

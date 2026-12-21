@@ -94,6 +94,10 @@ jobs:
             # it when it is missing.
             gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
               --pattern relations.json.gz 2>/dev/null || echo "::notice::No relations yet: item pages without recipes and sources."
+            # The reliability tables of the scorecard page (made daily):
+            # the page has no such section without them.
+            gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+              --pattern reliability.json.gz 2>/dev/null || echo "::notice::No reliability tables yet: the scorecard page without them."
             # The live guides (professions 1-300, dungeons, farming), each
             # optional: a guide whose file is missing has no pages.
             for g in leveling dungeons farming; do
@@ -191,6 +195,7 @@ jobs:
           python3 site/tests/test_flips.py
           python3 site/tests/test_freshness.py
           python3 site/tests/test_scorecard.py
+          python3 site/tests/test_reliability.py
           python3 site/tests/test_sales.py
           python3 site/tests/test_search.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py

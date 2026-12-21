@@ -234,6 +234,18 @@ jobs:
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber $files
           fi
           ls -l guides
+      # The reliability tables of the scorecard page (when the app says
+      # 80 %, how often it happens), once a day with the relations: the
+      # 7-day forecast's bands on the history, the usual day of sales on
+      # the state's days, the goal's odds on simulated players
+      # (crates/capital-cli/src/reliability.rs). Nothing is asked of any
+      # site. A failure leaves the last file in place.
+      - if: steps.ready.outputs.ok == 'true' && steps.relations.outputs.due == 'true'
+        name: Reliability tables (daily)
+        continue-on-error: true
+        run: |
+          ./target/release/capital market-data reliability --from out --out out
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/reliability.json.gz
       - if: steps.ready.outputs.ok == 'true' && steps.relations.outputs.due == 'true'
         uses: actions/cache/save@v4
         with:
