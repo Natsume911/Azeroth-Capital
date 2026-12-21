@@ -1,6 +1,7 @@
 // The home page, at the level of detail chosen at its top (or in Settings):
 // the next move first (one action, why, the gold, where in the game, with
-// the time the player has today beside it). Simple: then "What to do today",
+// the time the player has today beside it), then the goal from nothing
+// (ZeroGoal.tsx: the goal, its odds, its rungs and next steps). Simple: then "What to do today",
 // the plan's lines as plain cards (the advice, its cost, the profit it
 // should bring, when it sells, how far to trust it), the data's quality in
 // one line, and the rest of the day under one closed "More for today".
@@ -25,6 +26,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { GoldLink, SetupStep, StockRow, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
 import { GoalPlanBody, ProfessionPicker, choiceKey, goalPlanHelp, saveProfessionGoal, type GoalKind } from "./GoalPlan";
 import { RaidNightPanel } from "./RaidNight";
+import { ZeroGoalPanel } from "./ZeroGoal";
 
 export function TodayPage() {
   const { app, nav } = useStore();
@@ -119,6 +121,8 @@ export function TodayPage() {
       )}
 
       <NextMovePanel plan={plan} loaded={done(today)} ready={ready} quotes={quotes} reload={today.reload} />
+
+      <ZeroGoalPanel character={character} />
 
       {simple ? (
         <SimplePlanPanel plan={plan} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} ready={ready} quotes={quotes} />

@@ -333,3 +333,59 @@ fn failures_in_plain_words_and_the_addon_notice() {
     assert!(e.message.starts_with("Couldn't read the addon's saved data."), "{}", e.message);
     assert!(e.detail.as_deref().is_some_and(|t| t.contains("parse error")), "{:?}", e.detail);
 }
+
+/// Today's goal card (desktop/src/pages/ZeroGoal.tsx) through the calls
+/// the window makes, as JSON: the presets with the character they are for,
+/// the goal set from them, its odds, rungs and steps in the fields the card
+/// reads, the steps alone, the goal cleared.
+#[test]
+fn the_goal_cards_calls_answer_as_the_window_reads_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let host = Arc::new(TestHost {
+        data: tmp.path().join("data"),
+        addon: root().join("addon/AzerothCapital"),
+        credentials: Mutex::new(None),
+        notified: Mutex::new(Vec::new()),
+        channels: Vec::new(),
+        save_to: None,
+    });
+    let d = Desktop::open(host).unwrap();
+    d.call("app.set_demo", &json!({ "on": true })).unwrap();
+    let market = json!(d.state().market);
+    // Without a goal: nothing, and the presets the invitation offers.
+    assert_eq!(d.call("zero_goal", &json!({ "market": market, "character_id": null })).unwrap(), json!(null));
+    let p = d.call("goal_presets", &json!({ "market": market, "character_id": null })).unwrap();
+    let who = p["character_id"].as_str().expect("the character the goal is for").to_string();
+    assert!(p["character"].is_string() && p["gold"].is_i64());
+    assert_eq!(p["targets"], json!([500_000, 1_000_000, 2_500_000, 5_000_000]));
+    assert_eq!(p["deadlines"], json!([7, 14, 30]));
+    let chips: Vec<&str> = p["chips"].as_array().unwrap().iter().map(|c| c["chip"].as_str().unwrap()).collect();
+    assert_eq!(chips, vec!["short", "usual", "long"]);
+    assert!(p["chips"].as_array().unwrap().iter().all(|c| c["minutes"].is_f64() && c["measured"].is_boolean()));
+    // A goal only from the presets.
+    assert!(d.call("set_zero_goal", &json!({ "character_id": who, "target": 2_500_000, "days": 10, "chip": "usual" })).is_err());
+    d.call("set_zero_goal", &json!({ "character_id": who, "target": 2_500_000, "days": 14, "chip": "usual" })).unwrap();
+    // The card's fields.
+    let g = d.call("zero_goal", &json!({ "market": market, "character_id": null })).unwrap();
+    assert_eq!((g["character_id"].as_str(), g["target"].as_i64(), g["days"].as_u64(), g["chip"].as_str()), (Some(who.as_str()), Some(2_500_000), Some(14), Some("usual")));
+    for key in ["gold", "level", "deadline", "minutes", "stages", "steps", "levers", "checkpoints", "notes", "realisation", "best_lever"] {
+        assert!(g.get(key).is_some(), "{key}");
+    }
+    let o = &g["odds"];
+    assert!(o["headline"].as_str().is_some_and(|h| h.starts_with("250")), "{o}");
+    assert!(o["by_day"].is_array() && o["paths"].is_u64() && o["sentence"].is_string() && o["percent"].is_string());
+    let stage = &g["stages"][0];
+    for key in ["rung", "name", "day", "date", "what", "location", "source", "minutes", "gold_day", "per_hour"] {
+        assert!(stage.get(key).is_some(), "stage {key}: {stage}");
+    }
+    let steps = g["steps"].as_array().unwrap();
+    assert!(!steps.is_empty() && steps.len() <= 3 && steps.iter().all(|s| s["text"].as_str().is_some_and(|t| !t.is_empty())));
+    assert!(g["realisation"]["text"].as_str().is_some_and(|t| !t.is_empty()));
+    // The steps alone: the same three as the goal's.
+    let alone = d.call("zero_goal_steps", &json!({ "market": market, "character_id": null, "n": 3 })).unwrap();
+    assert_eq!(&alone, &g["steps"]);
+    // Cleared: nothing again.
+    d.call("clear_zero_goal", &json!({ "character_id": who })).unwrap();
+    assert_eq!(d.call("zero_goal", &json!({ "market": market, "character_id": null })).unwrap(), json!(null));
+    assert_eq!(d.call("zero_goal_steps", &json!({ "market": market, "character_id": null, "n": 3 })).unwrap(), json!([]));
+}

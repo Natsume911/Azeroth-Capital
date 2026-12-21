@@ -139,6 +139,34 @@ estimate. The odds are worked out again with it.
   and `clear_zero_goal` in the engine's interface (`crates/capital-ffi`),
   with every block's what, where, minutes, gold and the source of its
   numbers.
+  change, and at most every five minutes as the gold moves, never in combat.
+- **App**: the card under *Today*'s next move (Mac `ZeroGoalView.swift`,
+  Windows `ZeroGoal.tsx`, the same words): without a goal, the presets;
+  with one, the gold against the target, the goal in one line (*250g by
+  4 January: 35% · likely by 19 January*; *With this plan it is not
+  likely even in 120 days.* when it is not; *farm 10 minutes and I'll
+  tell you the odds* before a pace is measured), the lever (*Helps most:
+  more time a day (90 min) (60%, likely by Friday)*), the rungs and the
+  next three steps; *Details* opens the chance day by day as a chart,
+  each rung with what, where, how long a day, the gold and the source of
+  each figure, the levers and the sessions checked (planned beside real).
+  The chance is said to the nearest 5 % ("under 5%", "over 95%" at the
+  ends): 500 paths support no finer figure. Days are said as *today*,
+  *tomorrow*, a weekday up to six days ahead, else the date. The Monte
+  Carlo runs when the page opens and when the data are refreshed
+  (`zero_goal`); the steps alone (`zero_goal_steps`) after each refresh
+  and every five minutes while the page is open. In the engine's
+  interface (`crates/capital-ffi`): `zero_goal`, `zero_goal_steps`,
+  `goal_presets` (with the character it is for), `set_zero_goal` and
+  `clear_zero_goal`, with every block's and rung's what, where, minutes,
+  gold and the source of its numbers.
+- **Between the two**: the app writes the character's goal in the addon's
+  data (`AppData.lua`, `chars[guid].goal = { t, d, chip, at }`, or `{ off
+  = when }` once removed there); at each login and `/reload` the addon
+  takes it when it was set after its own goal and after its own last
+  removal (`goalOff` on the character), and the import does the same the
+  other way: the newest wins on both sides, and a goal removed on one side
+  never comes back from the other's older copy.
 
 ## Its limits
 

@@ -242,6 +242,9 @@ Saved: the day's figures on the character (`recap`, with `goal`, the checkpoint 
 **Your own results in the plan (0.18).** An activity's figure is the player's own where their results moved it (`L.Rate`): a farm spot's gold an hour from the sessions farmed there, shrunk toward the estimate (one hour's weight); a ranked row's gold with the player's own sell-through and price reached for its kind and item. The step says why (*because your last 5 sessions made 2g 10s an hour*). An activity the market says makes nothing is never moved.
 
 Saved on the character only while a goal is set (`goal`): the target, the days, the chip and when it was set; the session going on (its start, gold, the seconds played then, the plan's gold an hour); the sessions checked, the last 60 within 400 days, one short line each (`"at:minutes×10:gold:planned:planned minutes"`). A reload goes on with the session; a login after a logout checks the last one.
+Saved on the character only while a goal is set (`goal`): the target, the days, the chip and when it was set; the session going on (its start, gold, the seconds played then, the plan's gold an hour); the sessions checked, the last 60 within 400 days, one short line each (`"at:minutes×10:gold:planned:planned minutes"`). A reload goes on with the session; a login after a logout checks the last one. When the goal is removed, when (`goalOff`).
+
+A goal set in the app reaches the game through the app's data (`chars[guid].goal = { t, d, chip, at }`, or `{ off = when }` once removed in the app): at each login and `/reload` (`G.FromApp`) the addon takes it when it was set after its own goal and after `goalOff`, keeping the sessions checked; a removal in the app after its own goal removes it. The app does the same with the game's goal at the import: the newest wins on both sides.
 
 ### Styles: Obsidian and Classic
 
@@ -1019,6 +1022,9 @@ AzerothCapitalAppData = {
                -- back and the character it is for: in game the purchases are weighed
                -- against the gold of the moment less that reserve
                plan = { profit, cash, gold, reserve = 0.25, who = guid },
+               -- the goal from nothing set in the app (Goal.lua takes it when newer
+               -- than its own), or when it was removed there
+               goal = { t = 1000000, d = 7, chip = "usual", at = 1796400000 } | { off = 1796400000 },
                carry = { { i, n, max, sell, at = house to buy at, to = house to sell at, p = profit, d = days, name }, … },
                -- goods to buy from a merchant (npc id, m = its name) at buy a unit
                -- and sell at auction at sell, net a unit after the cut and the

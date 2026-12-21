@@ -6109,6 +6109,10 @@ pub struct GoalOddsInfo {
     pub median_day: Option<u32>,
     pub median_date: Option<i64>,
     pub paths: u32,
+    /// The chance by the deadline to the nearest 5 % ("35%", "under 5%").
+    pub percent: String,
+    /// "100g by 13 December: 35% · likely by 19 December", and the
+    /// sentence beside it when there is more to say.
     pub headline: String,
     pub sentence: String,
 }
@@ -6127,6 +6131,7 @@ impl From<engine::zero::GoalOddsView> for GoalOddsInfo {
             median_day: o.median_day,
             median_date: o.median_date,
             paths: o.paths,
+            percent: o.percent,
             headline: o.headline,
             sentence: o.sentence,
         }
@@ -6219,6 +6224,11 @@ pub struct GoalChipInfo {
 /// What a goal from nothing can be set to.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct GoalPresetsInfo {
+    /// The character the goal is for (`None`: none of the market yet), its
+    /// name and its gold now.
+    pub character_id: Option<String>,
+    pub character: Option<String>,
+    pub gold: i64,
     pub targets: Vec<i64>,
     pub next: i64,
     pub deadlines: Vec<u32>,
@@ -6227,7 +6237,15 @@ pub struct GoalPresetsInfo {
 
 impl From<engine::zero::GoalPresets> for GoalPresetsInfo {
     fn from(p: engine::zero::GoalPresets) -> Self {
-        GoalPresetsInfo { targets: p.targets, next: p.next, deadlines: p.deadlines, chips: p.chips.into_iter().map(|c| GoalChipInfo { chip: c.chip, minutes: c.minutes, measured: c.measured }).collect() }
+        GoalPresetsInfo {
+            character_id: p.character_id,
+            character: p.character,
+            gold: p.gold,
+            targets: p.targets,
+            next: p.next,
+            deadlines: p.deadlines,
+            chips: p.chips.into_iter().map(|c| GoalChipInfo { chip: c.chip, minutes: c.minutes, measured: c.measured }).collect(),
+        }
     }
 }
 

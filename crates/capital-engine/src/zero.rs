@@ -46,7 +46,7 @@ use capital_core::session;
 use capital_core::{Timestamp, DAY};
 
 use crate::analysis::{coins, tr};
-use crate::goal::{cases_words, day_in, goal_word_text, gold_words, tenths_words};
+use crate::goal::{day_in, gold_words};
 use crate::i18n::trf;
 use crate::settings::Settings;
 use crate::{Engine, Result};
@@ -184,8 +184,14 @@ pub struct GoalOddsView {
     pub median_day: Option<u32>,
     pub median_date: Option<Timestamp>,
     pub paths: u32,
-    /// "2 in 10 · hard", and the sentence: by the deadline, and the date
-    /// that is likely when the deadline is not.
+    /// The chance by the deadline in words, to the nearest 5 % ("35%",
+    /// "under 5%", "over 95%": 500 paths say no finer figure).
+    pub percent: String,
+    /// The goal in one line: "100g by 13 December: 35% · likely by 19
+    /// December" ("farm 10 minutes and I'll tell you the odds" before a
+    /// pace is measured); the sentence beside it when there is more to say
+    /// ("With this plan it is not likely even in 120 days.", there
+    /// already, the deadline passed).
     pub headline: String,
     pub sentence: String,
 }
@@ -256,6 +262,11 @@ pub struct GoalChipView {
 /// What the goal can be set to.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct GoalPresets {
+    /// The character it is for (`None`: no character of the market yet)
+    /// and its gold now.
+    pub character_id: Option<String>,
+    pub character: Option<String>,
+    pub gold: Copper,
     pub targets: Vec<Copper>,
     /// The next round amount above the character's gold.
     pub next: Copper,
@@ -332,6 +343,31 @@ fn basis_words(settings: &Settings, a: &Activity) -> String {
 /// (1: today) as the dates are said.
 fn end_of_day(now: Timestamp, d: u32) -> Timestamp {
     (now.div_euclid(DAY) + i64::from(d)) * DAY
+}
+
+/// A chance in words to the nearest 5 %: "35%", "under 5%", "over 95%"
+/// (500 simulated paths support no finer figure).
+pub(crate) fn percent_words(p: f64, lang: &str) -> String {
+    let r = if p.is_finite() { (p.clamp(0.0, 1.0) * 20.0).round() as i64 * 5 } else { 0 };
+    match r {
+        ..=0 => crate::i18n::text(lang, "meno del 5%", "under 5%"),
+        100.. => crate::i18n::text(lang, "più del 95%", "over 95%"),
+        r => crate::i18n::text_with(lang, "{pct}%", "{pct}%", &[("pct", &r)]),
+    }
+}
+
+/// "By" a day of the goal as the card says it, from `now`: by today, by
+/// tomorrow, by its weekday two to six days ahead, else by its date ("entro
+/// il 2 gennaio", "by 2 January"). `at` is a deadline or the end of a day,
+/// as [`day_in`] reads it.
+pub(crate) fn by_words(settings: &Settings, now: Timestamp, at: Timestamp) -> String {
+    let day = (at - DAY / 2).div_euclid(DAY);
+    match day - now.div_euclid(DAY) {
+        ..=0 => tr(settings, "entro oggi", "by today"),
+        1 => tr(settings, "entro domani", "by tomorrow"),
+        2..=6 => trf(settings, "entro {day}", "by {day}", &[("day", &crate::reset_stock::weekday_name(crate::reset_stock::weekday(day * DAY), &settings.language))]),
+        _ => trf(settings, &format!("entro {}", crate::goal::day_with_article(at, "il")), "by {date}", &[("date", &crate::goal::day_words(at, &settings.language))]),
+    }
 }
 
 fn copper(x: f64) -> Copper {
@@ -446,6 +482,9 @@ impl Engine {
             None => (Vec::new(), 0, 0, 0.0),
         };
         Ok(GoalPresets {
+            character_id: c.as_ref().map(|c| c.id.clone()),
+            character: c.as_ref().map(|c| c.name.clone()),
+            gold: c.as_ref().map_or(0, |c| c.money),
             targets: l::TARGETS_GOLD.iter().map(|g| g * 10_000).collect(),
             next: l::next_round(c.as_ref().map_or(0, |c| c.money)),
             deadlines: l::DEADLINE_DAYS.to_vec(),
@@ -653,10 +692,10 @@ impl Engine {
                 "profession" => trf(&settings, "prendere {profession}", "taking up {profession}", &[("profession", &crate::leveling::profession_name(&settings, e.profession.as_deref().unwrap_or("")))]),
                 _ => t("non tenere da parte la riserva", "not keeping the reserve aside"),
             };
-            let odds_words = tenths_words(e.odds.tenths, lang);
+            let pct = percent_words(e.odds.p, lang);
             let text = match e.odds.likely_day {
-                Some(d) => trf(&settings, "Conta di più: {lever} ({odds}, probabile entro {date}).", "What counts most: {lever} ({odds}, likely by {date}).", &[("lever", &label), ("odds", &odds_words), ("date", &day_in(&settings, end_of_day(now, d), "il"))]),
-                None => trf(&settings, "Conta di più: {lever} ({odds}).", "What counts most: {lever} ({odds}).", &[("lever", &label), ("odds", &odds_words)]),
+                Some(d) => trf(&settings, "Aiuta di più: {lever} ({pct}, probabile {by})", "Helps most: {lever} ({pct}, likely {by})", &[("lever", &label), ("pct", &pct), ("by", &by_words(&settings, now, end_of_day(now, d)))]),
+                None => trf(&settings, "Aiuta di più: {lever} ({pct})", "Helps most: {lever} ({pct})", &[("lever", &label), ("pct", &pct)]),
             };
             GoalLeverView {
                 lever: e.lever.clone(),
@@ -674,6 +713,7 @@ impl Engine {
         let odds_view = {
             let word = GoalWord::of(odds.tenths);
             let goal = gold_words(spec.target, lang);
+            let by = by_words(&settings, now, deadline);
             let (headline, sentence) = if c.money >= spec.target {
                 (t("Ci sei già", "You are there already"), trf(&settings, "Ci sei già: hai {gold}.", "You are there already: you have {gold}.", &[("gold", &gold_words(c.money, lang))]))
             } else if days_left == 0 {
@@ -687,26 +727,22 @@ impl Engine {
                     ),
                 )
             } else if !odds.measurable {
-                (t("Non ancora misurabile", "Not measurable yet"), t("Non ancora misurabile: farma 10 minuti e te lo dico.", "Not measurable yet: farm 10 minutes and I'll tell you."))
+                (trf(&settings, "{goal} {by}: farma 10 minuti e ti dico le probabilità", "{goal} {by}: farm 10 minutes and I'll tell you the odds", &[("goal", &goal), ("by", &by)]), String::new())
             } else {
-                let headline = format!("{} · {}", tenths_words(odds.tenths, lang), goal_word_text(&settings, word));
-                let by = day_in(&settings, deadline, "il");
-                let sentence = match odds.likely_day {
-                    _ if odds.tenths >= 8 => trf(
-                        &settings,
-                        "Arrivi a {goal} entro {date} {cases}, se non fai spese straordinarie.",
-                        "You reach {goal} by {date} {cases}, if you make no extraordinary purchase.",
-                        &[("goal", &goal), ("date", &by), ("cases", &cases_words(odds.tenths, lang))],
+                // "100g by 13 December: 35% · likely by 19 December": the
+                // chance by the deadline and the day by which it is likely
+                // (8 paths in 10), or that it is not likely at all.
+                let pct = percent_words(odds.p, lang);
+                match odds.likely_day {
+                    Some(d) => (
+                        trf(&settings, "{goal} {by}: {pct} · probabile {likely}", "{goal} {by}: {pct} · likely {likely}", &[("goal", &goal), ("by", &by), ("pct", &pct), ("likely", &by_words(&settings, now, end_of_day(now, d)))]),
+                        String::new(),
                     ),
-                    Some(d) => trf(
-                        &settings,
-                        "Entro {date} è {word}: è probabile (8 su 10) entro {likely}.",
-                        "By {date} it is {word}: it is likely (8 in 10) by {likely}.",
-                        &[("date", &by), ("word", &goal_word_text(&settings, word)), ("likely", &day_in(&settings, end_of_day(now, d), "il"))],
+                    None => (
+                        trf(&settings, "{goal} {by}: {pct}", "{goal} {by}: {pct}", &[("goal", &goal), ("by", &by), ("pct", &pct)]),
+                        trf(&settings, "Con questo piano non è probabile nemmeno in {days} giorni.", "With this plan it is not likely even in {days} days.", &[("days", &l::HORIZON)]),
                     ),
-                    None => trf(&settings, "Con questo piano non è probabile nemmeno entro {days} giorni.", "With this plan it is not likely even within {days} days.", &[("days", &l::HORIZON)]),
-                };
-                (headline, sentence)
+                }
             };
             GoalOddsView {
                 measurable: odds.measurable,
@@ -720,6 +756,7 @@ impl Engine {
                 median_day: odds.median_day,
                 median_date: odds.median_day.map(|d| end_of_day(now, d)),
                 paths: odds.paths as u32,
+                percent: if odds.measurable { percent_words(odds.p, lang) } else { String::new() },
                 headline,
                 sentence,
             }
@@ -897,6 +934,7 @@ fn step_view(settings: &Settings, s: &l::Step, acts: &[Activity], shown: &[&Show
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::goal::day_words;
 
     const NOW: i64 = 1_796_400_000;
     const G: Copper = 10_000;
@@ -920,10 +958,35 @@ mod tests {
     }
 
     #[test]
+    fn the_odds_to_five_percent_and_the_days_as_the_card_says_them() {
+        assert_eq!(percent_words(0.35, "en"), "35%");
+        assert_eq!(percent_words(0.337, "it"), "35%");
+        assert_eq!(percent_words(0.02, "en"), "under 5%");
+        assert_eq!(percent_words(0.02, "it"), "meno del 5%");
+        assert_eq!(percent_words(0.03, "en"), "5%");
+        assert_eq!(percent_words(0.98, "en"), "over 95%");
+        assert_eq!(percent_words(0.97, "it"), "95%");
+        assert_eq!(percent_words(0.99, "it"), "più del 95%");
+        assert_eq!(percent_words(f64::NAN, "en"), "under 5%");
+        let mut s = Settings { language: "en".into(), ..Default::default() };
+        // The end of today, of tomorrow, then weekdays, then the date.
+        let today = NOW.div_euclid(DAY);
+        assert_eq!(by_words(&s, NOW, end_of_day(NOW, 1)), "by today");
+        assert_eq!(by_words(&s, NOW, end_of_day(NOW, 2)), "by tomorrow");
+        assert_eq!(by_words(&s, NOW, end_of_day(NOW, 3)), format!("by {}", crate::reset_stock::weekday_name(crate::reset_stock::weekday((today + 2) * DAY), "en")));
+        assert_eq!(by_words(&s, NOW, end_of_day(NOW, 8)), format!("by {}", day_words(end_of_day(NOW, 8), "en")));
+        s.language = "it".into();
+        assert_eq!(by_words(&s, NOW, end_of_day(NOW, 2)), "entro domani");
+        let far = by_words(&s, NOW, end_of_day(NOW, 9));
+        assert!(far.starts_with("entro il ") || far.starts_with("entro l'"), "{far}");
+    }
+
+    #[test]
     fn a_goal_is_set_from_the_presets_only() {
         let (e, m, id) = demo();
         let p = e.goal_presets(&m, Some(&id), NOW).unwrap();
         assert_eq!(p.targets, vec![50 * G, 100 * G, 250 * G, 500 * G]);
+        assert_eq!(p.character_id.as_deref(), Some(id.as_str()), "whom it is for");
         assert_eq!(p.deadlines, vec![7, 14, 30]);
         assert!(p.next > e.planning_character(&m, Some(&id)).unwrap().unwrap().money);
         assert!(p.chips.windows(2).all(|w| w[0].minutes <= w[1].minutes), "{:?}", p.chips);
@@ -966,19 +1029,19 @@ mod tests {
         assert!(first.minutes > 0.0 && (first.minutes - block).abs() < 1e-9, "{first:?}");
         assert!(!first.what.is_empty() && !first.source.is_empty(), "{first:?}");
         assert!(v.stages.iter().all(|s| s.gold_day.map_or(true, |g| g >= 0) && s.minutes >= 0.0));
-        // The odds by day, the date by which it is likely, the sentence.
+        // The odds by day, the date by which it is likely, in one line:
+        // "100g by 28 December: 35% · likely by 2 January".
         assert!(v.odds.measurable && v.odds.by_day.windows(2).all(|w| w[1] >= w[0]));
-        assert!(!v.odds.headline.is_empty() && !v.odds.sentence.is_empty());
-        if v.odds.tenths < 8 {
-            match v.odds.likely_date {
-                Some(d) => assert!(d > NOW && v.odds.sentence.contains("it is likely (8 in 10) by"), "{}", v.odds.sentence),
-                None => assert!(v.odds.sentence.contains("not likely even within 120 days")),
-            }
+        assert!(v.odds.headline.starts_with(&format!("100g by {}: {}", day_words(v.deadline, "en"), v.odds.percent)), "{}", v.odds.headline);
+        assert_eq!(v.odds.percent, percent_words(v.odds.p, "en"));
+        match v.odds.likely_date {
+            Some(d) => assert!(d > NOW && v.odds.headline.ends_with(&format!(" · likely {}", by_words(&e.settings().unwrap(), NOW, d))) && v.odds.sentence.is_empty(), "{}", v.odds.headline),
+            None => assert_eq!(v.odds.sentence, "With this plan it is not likely even in 120 days."),
         }
         // The levers, and the best when one helps.
         assert!(v.levers.iter().any(|l| l.lever == "more_time" && l.minutes == Some(90.0)), "{:?}", v.levers);
         if let Some(b) = &v.best_lever {
-            assert!(b.text.starts_with("What counts most: "), "{}", b.text);
+            assert!(b.text.starts_with("Helps most: ") && b.text.contains(&percent_words(b.p, "en")), "{}", b.text);
         }
         // The next steps: trips, at most three, the first a farm block of the usual chip.
         // What the bags hold is sold first (it is gold now), then farming.
@@ -1025,7 +1088,8 @@ mod tests {
         e.set_zero_goal("demo-twin", 100 * G, 7, "usual", NOW).unwrap();
         let v = e.zero_goal(&m, Some("demo-twin"), NOW).unwrap().unwrap();
         assert!(!v.odds.measurable, "{:?}", v.odds);
-        assert_eq!(v.odds.sentence, "Not measurable yet: farm 10 minutes and I'll tell you.");
+        assert_eq!(v.odds.headline, format!("100g by {}: farm 10 minutes and I'll tell you the odds", day_words(v.deadline, "en")));
+        assert!(v.odds.sentence.is_empty() && v.odds.percent.is_empty());
         assert_eq!((v.today[0].gold, v.today[0].minutes), (None, l::MEASURE_MINUTES));
         assert!(v.steps[0].measure && v.steps[0].text.starts_with("Measure: "), "{}", v.steps[0].text);
         // A herb node it lacks the skill for: offered for the lever only.

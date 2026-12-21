@@ -3,7 +3,9 @@ import CapitalCore
 
 /// The home page, at the level of detail chosen at its top (or in
 /// Settings): the next move first (one action, why, the gold, where in the
-/// game, with the time the player has today beside it). Simple: then "What
+/// game, with the time the player has today beside it), then the goal from
+/// nothing (ZeroGoalView.swift: the goal, its odds, its rungs and next
+/// steps). Simple: then "What
 /// to do today", the plan's lines as plain cards (the advice, its cost, the
 /// profit it should bring, when it sells, how far to trust it), the data's
 /// quality in one line, and the rest of the day under one closed "More for
@@ -48,6 +50,8 @@ struct TodayView: View {
                 if model.addonReadyAt != nil, !model.demoMode { addonReadyNotice }
                 if !ready { setup }
                 nextMovePanel
+                // The goal from nothing (ZeroGoalView.swift).
+                ZeroGoalPanel()
                 if model.simpleMode {
                     simplePlanPanel
                     if !professions.isEmpty { LevelProfessionPanel(choices: professions) }

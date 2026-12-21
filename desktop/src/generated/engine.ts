@@ -3086,6 +3086,9 @@ export interface GoalOddsInfo {
   median_day: number | null;
   median_date: number | null;
   paths: number;
+  /** The chance by the deadline to the nearest 5 % ("35%", "under 5%"). */
+  percent: string;
+  /** "100g by 13 December: 35% · likely by 19 December", and the sentence beside it when there is more to say. */
   headline: string;
   sentence: string;
 }
@@ -3146,6 +3149,10 @@ export interface GoalChipInfo {
 
 /** What a goal from nothing can be set to. */
 export interface GoalPresetsInfo {
+  /** The character the goal is for (`None`: none of the market yet), its name and its gold now. */
+  character_id: string | null;
+  character: string | null;
+  gold: number;
   targets: number[];
   next: number;
   deadlines: number[];

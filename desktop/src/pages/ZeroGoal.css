@@ -1,0 +1,83 @@
+/* «Obiettivo da zero» / "Goal from nothing" on Today (ZeroGoal.tsx): the
+   goal and its progress, the odds in one line, the lever, the rungs and the
+   next steps; the choices of the form; the detail's sections. The odds'
+   head line and the notes are the gold goal's (Dashboard.css dx-goal-*). */
+
+.zg-body {
+  gap: 8px;
+}
+
+/* The gold now against the target, and the bar. */
+.zg-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.zg-progress-head {
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.zg-gold {
+  font-weight: 600;
+}
+
+/* A block of the card or the detail: its small label, then its lines. */
+.zg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+.zg-label {
+  color: var(--secondary);
+  font-weight: 600;
+}
+
+/* The rungs, one line each: the rung, from when, what, its gold an hour. */
+.zg-rungs {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.zg-rung {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.zg-rung-name {
+  min-width: 9em;
+}
+.zg-rung-what {
+  min-width: 0;
+}
+
+/* The next steps, numbered: one trip each. */
+.zg-steps {
+  margin: 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* The form: each choice its label and its chips. */
+.zg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.zg-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.zg-choice .zg-label {
+  min-width: 9em;
+}
+
+/* The detail's tables keep their text on few lines. */
+.zg-table td {
+  vertical-align: top;
+}

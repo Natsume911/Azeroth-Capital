@@ -35,9 +35,13 @@ const out = path.resolve(process.argv[3] || "dist/window-shots");
 const live = process.argv[4] === "live";
 const item = process.env.SHOT_ITEM || (live ? "" : "900004");
 if (!/^\d+$/.test(item)) throw new Error("live: SHOT_ITEM=<item id> (an item of the house shown)");
-// [file, place (`?page=`: a tab by its page's id), scheme, Production's tab, crop height]
+// [file, place (`?page=`: a tab by its page's id), scheme, Production's tab,
+// crop height, the button to press first (its English and Italian names)]
 const SHOTS = [
   ["today", "today", "dark"], ["today-light", "today", "light"],
+  // Today's goal from nothing (the demo's goal, set below): the card, and
+  // its detail opened from it.
+  ["goal-detail", "today", "dark", null, 0, ["Details", "Dettagli"]],
   // Market › Prices, an item's page open.
   ["market", `market&item=${item}`, "dark"], ["market-light", `market&item=${item}`, "light"],
   // Professions, on All recipes and Path to 300.
@@ -74,12 +78,17 @@ async function api(page, method, args) {
     await api(setup, "app.refresh", { force: false });
   } else {
     await api(setup, "app.set_demo", { on: true });
+    // A goal from nothing for the demo's character: 250 g in two weeks,
+    // the usual time (the presets the card offers).
+    const market = (await api(setup, "app.state", {})).ok?.market;
+    const presets = market && (await api(setup, "goal_presets", { market, character_id: null })).ok;
+    if (presets?.character_id) await api(setup, "set_zero_goal", { character_id: presets.character_id, target: 2_500_000, days: 14, chip: "usual" });
   }
   await setup.waitForTimeout(3000);
   await setup.close();
   const suffix = lang === "it" ? "-it" : "";
   // SHOT_ONLY=name: that picture alone (one that caught a page loading).
-  for (const [name, page, scheme, tab, cropHeight] of SHOTS.filter(([n]) => !process.env.SHOT_ONLY || n === process.env.SHOT_ONLY)) {
+  for (const [name, page, scheme, tab, cropHeight, press] of SHOTS.filter(([n]) => !process.env.SHOT_ONLY || n === process.env.SHOT_ONLY)) {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme, locale });
     await ctx.addInitScript((t) => { localStorage.setItem("appearance", "system"); if (t) localStorage.setItem("craftingTab", t); }, tab || null);
     const tabPage = await ctx.newPage();
@@ -99,6 +108,10 @@ async function api(page, method, args) {
       if (quiet >= 6) break;
     }
     await tabPage.waitForTimeout(1500);
+    if (press) {
+      await tabPage.getByRole("button", { name: press[lang === "it" ? 1 : 0], exact: true }).first().click();
+      await tabPage.waitForTimeout(1500);
+    }
     await tabPage.evaluate(() => {
       for (const b of document.querySelectorAll(".banner")) if (/(my data|miei dati)/i.test(b.textContent)) b.remove();
     });
