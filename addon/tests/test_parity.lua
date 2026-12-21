@@ -298,6 +298,13 @@ for i, c in ipairs(Parity.node_skill or {}) do
 end
 check(#(Parity.node_skill or {}) >= 10, "node_skill cases")
 
+-- A zone within a character's reach.
+for i, c in ipairs(Parity.zone_reach or {}) do
+	local f = Wo.ZoneFloor(c.game, c.mins)
+	check(f == c.floor and Wo.InReach(c.level, f) == c.reach, string.format("zone_reach %d: %s %s", i, tostring(f), tostring(Wo.InReach(c.level, f))))
+end
+check(#(Parity.zone_reach or {}) >= 8, "zone_reach cases")
+
 -- Gold an hour: a measured pace, and a session's loot.
 local Fa = ns.Farming
 for i, c in ipairs(Parity.farm_hour or {}) do
@@ -538,6 +545,20 @@ do
 		end
 	end
 	check(#Parity.goal_odds >= 6, "goal_odds cases")
+	for i, c in ipairs(Parity.goal_longer) do
+		local s = input(c)
+		local alt = Gl.Longer(s, Gl.Simulate(s), c.preset, c.salt or 0)
+		local w = c.expect
+		local amounts = Gl.SmallerAmounts(c.cash, c.target)
+		check(table.concat(amounts, ",") == table.concat(w.amounts, ","), string.format("goal_longer %d: amounts %s", i, table.concat(amounts, ",")))
+		if w.none then
+			check(alt == nil, string.format("goal_longer %d: none, not %s", i, tostring(alt and alt.days)))
+		else
+			check(alt and alt.days == w.days and alt.target == w.target and close(alt.odds.p, w.p) and alt.odds.likely_day == w.likely,
+				string.format("goal_longer %d: %s %s %s %s", i, tostring(alt and alt.days), tostring(alt and alt.target), tostring(alt and alt.odds.p), tostring(alt and alt.odds.likely_day)))
+		end
+	end
+	check(#Parity.goal_longer >= 8, "goal_longer cases")
 	for i, c in ipairs(Parity.goal_steps) do
 		local a = acts(c.set)
 		local blocks = c.ladder and Gl.Ladder(input(c)).today or Gl.PlanDay(a, c.cash, c.reserve or 0, c.minutes, true, nil, nil)

@@ -48,7 +48,7 @@ struct ZeroGoalPanel: View {
         if editing, let p = presets {
             ZeroGoalForm(presets: p, current: goal, onDone: done, onCancel: { editing = false })
         } else if let g = goal {
-            ZeroGoalBody(goal: g, steps: steps.isEmpty ? g.steps : steps)
+            ZeroGoalBody(goal: g, steps: steps.isEmpty ? g.steps : steps, onSwitch: switchTo)
         } else if !loaded {
             ProgressView().controlSize(.small)
         } else if failed {
@@ -83,6 +83,16 @@ struct ZeroGoalPanel: View {
     private func done() {
         editing = false
         saved += 1
+    }
+
+    /// The goal that is likely, in one click: its deadline (or amount), the
+    /// time chip kept.
+    private func switchTo(_ l: GoalLongerInfo) {
+        guard let g = goal else { return }
+        let who = g.characterId, t = l.target, d = l.days, c = g.chip
+        Task {
+            if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setZeroGoal(characterId: who, target: t, days: d, chip: c) }) != nil { done() }
+        }
     }
 
     /// The goal with its odds (the Monte Carlo) and what it can be set to.
@@ -138,6 +148,14 @@ enum ZeroGoalWords {
         case 30: return L("1 mese", "1 month")
         default: return Lf("{days} giorni", "{days} days", ["days": String(days)])
         }
+    }
+
+    /// The button of the goal that is likely: the longer deadline, or the
+    /// smaller amount within it.
+    static func switchTo(_ l: GoalLongerInfo, _ g: ZeroGoalInfo) -> String {
+        l.target == g.target
+            ? Lf("Passa a {span}", "Switch to {span}", ["span": deadline(l.days)])
+            : Lf("Passa a {gold} in {span}", "Switch to {gold} in {span}", ["gold": Fmt.gold(l.target), "span": deadline(l.days)])
     }
 
     /// A time chip in words, as the game's goal card says it.
@@ -276,6 +294,7 @@ struct ZeroGoalForm: View {
 struct ZeroGoalBody: View {
     let goal: ZeroGoalInfo
     let steps: [GoalStepInfo]
+    var onSwitch: ((GoalLongerInfo) -> Void)? = nil
 
     private var progress: Double {
         goal.target > 0 ? min(max(Double(goal.gold) / Double(goal.target), 0), 1) : 0
@@ -301,6 +320,14 @@ struct ZeroGoalBody: View {
             }
             if let lever = goal.bestLever {
                 Text(lever.text).font(.acCallout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            if let longer = goal.longer {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(longer.text).font(.acCallout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    if let onSwitch {
+                        Button(ZeroGoalWords.switchTo(longer, goal)) { onSwitch(longer) }.buttonStyle(GoldLink())
+                    }
+                }
             }
             if !goal.stages.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {

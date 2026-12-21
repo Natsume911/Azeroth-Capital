@@ -1317,12 +1317,20 @@ function T.SetGoalHidden(on)
 	return T.GoalHidden()
 end
 
--- A chip of the goal's card clicked: `group` "amount" | "span" | "chip".
--- The goal is set as soon as an amount and a deadline are chosen. True
--- when it was set.
+-- A chip of the goal's card clicked: `group` "amount" | "span" | "chip",
+-- or "longer" (the goal that is likely: Goal.lua G.Switch). The goal is
+-- set as soon as an amount and a deadline are chosen. True when it was
+-- set.
 function T.PickGoal(group, value)
 	local G = ns.Goal
 	if not G then return false end
+	if group == "longer" then
+		T.goalPick = nil
+		local done = G.Switch()
+		T.Refresh()
+		if ns.Hud and ns.Hud.Soon then ns.Hud.Soon() end
+		return done
+	end
 	local pick = T.goalPick or {}
 	T.goalPick = pick
 	if group == "amount" then pick.target = value elseif group == "span" then pick.days = value elseif group == "chip" then pick.chip = value end
@@ -1423,6 +1431,9 @@ function T.BuildGoal(p)
 	g.have = text(g, Th.Font("muted"), 240, "RIGHT")
 	g.lever = text(g, Th.Font("body"), 500)
 	g.note = text(g, Th.Font("body"), 500)
+	-- The goal that is likely when this one is not, and its chip.
+	g.longer = text(g, Th.Font("body"), 500)
+	g.switch = goalChip(g, "longer")
 	-- The sentence's words between the chips.
 	g.words = { goal = text(g, Th.Font("label")), by = text(g, Th.Font("body")), play = text(g, Th.Font("body")) }
 	Th.Ink(g.words.goal, "accent")
@@ -1557,7 +1568,7 @@ function T.FillGoal(p, top)
 	local wasGoal, wasSteps = HOME.goalH, HOME.stepsH
 	local pick = T.goalPick
 	local picking = card and (card.state == "none" or card.state == "achieved" or card.state == "expired" or (pick and pick.changing))
-	for _, w in ipairs({ g.change, g.clear, g.cancel, g.hide, g.have, g.lever, g.note, g.bar, g.back }) do w:Hide() end
+	for _, w in ipairs({ g.change, g.clear, g.cancel, g.hide, g.have, g.lever, g.note, g.bar, g.back, g.longer, g.switch }) do w:Hide() end
 	if not card or (card.state == "none" and T.GoalHidden() and not pick) then
 		g:Hide()
 		HOME.goalH = 0
@@ -1642,6 +1653,23 @@ function T.FillGoal(p, top)
 				g.lever:SetText(TX.muted .. card.lever .. "|r")
 				g.lever:Show()
 				y = y - 16
+			end
+			if card.longer then
+				local wide = chipWidth(card.switch)
+				g.switch:ClearAllPoints()
+				g.switch:SetPoint("TOPRIGHT", g, "TOPRIGHT", -8, y + 2)
+				g.switch:SetSize(wide, HOME.chipH)
+				g.switch.label:SetWidth(wide - 4)
+				g.switch.label:SetText(card.switch)
+				g.switch.on:Hide()
+				g.switch.tip = { card.switch, card.longer }
+				g.switch:Show()
+				g.longer:ClearAllPoints()
+				g.longer:SetPoint("TOPLEFT", g, "TOPLEFT", 12, y - 2)
+				g.longer:SetWidth(HOME.width - 32 - wide)
+				g.longer:SetText(card.longer)
+				g.longer:Show()
+				y = y - HOME.chipH - 2
 			end
 		end
 		g:SetHeight(-y)

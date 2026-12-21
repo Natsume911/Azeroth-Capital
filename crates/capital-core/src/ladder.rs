@@ -39,6 +39,10 @@
 //!   one more day a week, a gathering profession, the reserve put to
 //!   work), on the same draws, with what each does to the odds and the
 //!   date.
+//! * **The longer deadline** ([`longer`]): when the goal is not likely by
+//!   its deadline, the next longer preset that makes it likely, else the
+//!   largest smaller amount likely within a month, on the draws it would
+//!   have once switched to.
 //! * **The next steps** ([`next_steps`]): the day's plan as single trips
 //!   (sell what is held, the purchases and crafts while in town, then farm
 //!   blocks sized by the time chip, each followed by the trip that sells
@@ -1009,6 +1013,71 @@ pub fn best_lever(base: &LadderOdds, effects: &[LeverEffect]) -> Option<LeverEff
         .iter()
         .find(|e| e.odds.tenths > base.tenths || matches!((e.odds.likely_day, base.likely_day), (Some(a), Some(b)) if a < b) || (e.odds.likely_day.is_some() && base.likely_day.is_none()))
         .cloned()
+}
+
+/// The goal that is likely when the one chosen is not: a longer deadline
+/// of the presets, else a smaller amount within the longest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Longer {
+    /// Its deadline (one of [`DEADLINE_DAYS`]) and target (copper).
+    pub days: u32,
+    pub target: f64,
+    /// Its odds, as the goal would show them once switched to (set today).
+    pub odds: LadderOdds,
+}
+
+/// The amounts a smaller goal is looked for among: the presets
+/// ([`TARGETS_GOLD`]) and the round amounts above `cash`
+/// ([`next_round`]), over `cash` and under `target`, the largest first.
+pub fn smaller_amounts(cash: f64, target: f64) -> Vec<f64> {
+    let mut out: Vec<f64> = TARGETS_GOLD.iter().map(|g| (*g * 10_000) as f64).collect();
+    let mut r = next_round(cash.max(0.0).floor() as Copper);
+    for _ in 0..64 {
+        if r as f64 >= target {
+            break;
+        }
+        out.push(r as f64);
+        r = next_round(r);
+    }
+    out.retain(|a| *a > cash && *a < target);
+    out.sort_by(|a, b| b.total_cmp(a));
+    out.dedup();
+    out
+}
+
+/// When the goal is not likely by its deadline (its likely day later, or
+/// none: the chance by the deadline under [`LIKELY`], as the card's
+/// "likely by" date says), the goal that is: the next longer deadline of
+/// the presets than `preset_days` that makes it likely, the same amount;
+/// else the largest smaller amount ([`smaller_amounts`]) likely within the
+/// longest deadline. Each worked out as the goal would be once switched to
+/// (set today: its seed with `salt`, today's day). `None`: none is, or the
+/// goal is likely already.
+pub fn longer(input: &LadderInput, base: &LadderOdds, preset_days: u32, salt: u64) -> Option<Longer> {
+    if !base.measurable || base.p >= LIKELY || input.cash >= input.target {
+        return None;
+    }
+    let at = |target: f64, days: u32| {
+        let mut s = input.clone();
+        s.target = target;
+        s.days = days;
+        s.seed = seed_of(target, days, salt);
+        odds(&s)
+    };
+    for days in DEADLINE_DAYS.into_iter().filter(|d| *d > preset_days) {
+        let o = at(input.target, days);
+        if o.p >= LIKELY {
+            return Some(Longer { days, target: input.target, odds: o });
+        }
+    }
+    let month = DEADLINE_DAYS[DEADLINE_DAYS.len() - 1];
+    for target in smaller_amounts(input.cash, input.target) {
+        let o = at(target, month);
+        if o.p >= LIKELY {
+            return Some(Longer { days: month, target, odds: o });
+        }
+    }
+    None
 }
 
 /// A step: one trip (a farm block, a visit to a merchant, an auction house

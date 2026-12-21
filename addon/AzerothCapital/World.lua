@@ -778,6 +778,43 @@ function W.NodeSkill(name)
 	return W.NODE_SKILL[name:lower():match("^%s*(.-)%s*$")]
 end
 
+-- The lowest level a zone is for (world.rs `zone_floor`): the game's own
+-- (`game` = { lo, hi }, C_Map.GetMapLevels) when it gives one, else the
+-- lowest of `mins`, its creatures' in the catalogue; nil: neither.
+function W.ZoneFloor(game, mins)
+	local lo = type(game) == "table" and tonumber(game[1])
+	if lo and lo > 0 then return lo end
+	local floor_
+	for _, m in ipairs(mins or {}) do
+		m = tonumber(m)
+		if m and m > 0 and (not floor_ or m < floor_) then floor_ = m end
+	end
+	return floor_
+end
+
+-- Whether a zone is within reach of a character of `level` (world.rs
+-- `zone_in_reach`): its lowest level at most W.ABOVE over it, as for its
+-- creatures.
+function W.InReach(level, floor_)
+	return floor_ == nil or floor_ <= num(level) + W.ABOVE
+end
+
+-- A zone's lowest level here: the game's levels of the map, else its
+-- creatures' in the catalogue (elites left out).
+local function zoneFloor(d, m)
+	local game
+	if C_Map and C_Map.GetMapLevels then
+		local ok, lo, hi = pcall(C_Map.GetMapLevels, m)
+		if ok and tonumber(lo) then game = { tonumber(lo), tonumber(hi) } end
+	end
+	local mins, rows = {}, d.F[m] or {}
+	for k = 1, #rows - 2, 3 do
+		local s = d.W[rows[k]]
+		if rows[k]:sub(1, 1) == "c" and type(s) == "table" and num(s[14]) == 0 then mins[#mins + 1] = num(s[5]) end
+	end
+	return W.ZoneFloor(game, mins)
+end
+
 -- The map the player is on, walked up to one the catalogue knows.
 local function hereMap(d)
 	local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
@@ -794,8 +831,9 @@ end
 -- The best spots to farm for the character's level: this zone's and the
 -- nearby ones', by what a kill (an opening, a cast) is worth here, at
 -- most W.TOP; a herb or a vein only when the character's skill gathers it
--- (W.NodeSkill). Returns the list ({ key, map, x, y, v, place }) and what
--- was left out ({ elite, level, skill }). `lacking`: the herbs and veins
+-- (W.NodeSkill); nothing in a zone out of reach of its level (W.InReach).
+-- Returns the list ({ key, map, x, y, v, place }) and what was left out
+-- ({ elite, level, skill, zone }). `lacking`: the herbs and veins
 -- of a skill the character does not have that a new gatherer gathers
 -- (W.NEW_SKILL) are listed too, each with `needs` (the profession's key),
 -- for Goal.lua's lever; a fishing spot's skill is not known: none.
@@ -807,16 +845,22 @@ function W.FarmSpots(level, map, lacking)
 	local maps = { map }
 	for _, m in ipairs(map and d.Z[map] or {}) do maps[#maps + 1] = m end
 	local have = professions()
-	local left = { elite = 0, level = 0, skill = 0, nodes = 0 }
+	local left = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
 	local seen, out = {}, {}
 	for _, m in ipairs(maps) do
 		local rows = d.F[m] or {}
+		local reach = W.InReach(level, zoneFloor(d, m))
 		for k = 1, #rows - 2, 3 do
 			local key, x, y = rows[k], rows[k + 1], rows[k + 2]
 			local s = d.W[key]
 			local kind = key:sub(1, 1)
 			local ok = type(s) == "table" and not seen[key]
-			if ok then seen[key] = true end
+			-- (A source of two zones: listed where it is within reach.)
+			if ok and not reach then
+				left.zone, ok = left.zone + 1, false
+			elseif ok then
+				seen[key] = true
+			end
 			if ok and kind == "c" then
 				if num(s[14]) > 0 then
 					left.elite, ok = left.elite + 1, false

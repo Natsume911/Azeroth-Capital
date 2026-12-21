@@ -102,6 +102,9 @@ local function bags(list)
 end
 local LEVEL_SPOT = { [1] = "c991001", [10] = "c991010", [20] = "c991020", [40] = "c991040", [60] = "c991060" }
 local NODE_SKILL = { o991101 = 1, o991102 = 125, o991103 = 270 }
+-- Where each source is, and each zone's lowest creature.
+local ZONE_OF = { c991001 = 1429, c991010 = 1429, o991101 = 1429, c991020 = 1436, c991040 = 1436, c991060 = 1436, o991102 = 1436, o991103 = 1436 }
+local ZONE_FLOOR = { [1429] = 1, [1436] = 19 }
 local CREATURE = { c991001 = { 1, 3 }, c991010 = { 9, 11 }, c991020 = { 19, 21 }, c991040 = { 39, 41 }, c991060 = { 58, 60 } }
 
 -- The character of a scenario: its level, gold, professions, the minutes
@@ -208,6 +211,40 @@ do
 		"the skill a node needs, by its name")
 end
 
+-- ------------------------------------------- a zone within reach
+-- Never a creature or a node in a zone well above the character: a zone
+-- whose lowest level is more than W.ABOVE over the character's, the
+-- game's levels of the zone (C_Map.GetMapLevels) where it gives them,
+-- else the lowest of its creatures in the catalogue.
+do
+	-- Without the game's levels: Westfall's creatures start at 19.
+	character({ level = 1, money = 1, profs = { { "Erbalismo", 150 } } })
+	goal(100 * GOLD, 7, "usual")
+	local a = byKey(G.Activities())
+	check(a["farm:o991102"] == nil, "a level-1 herbalist is not sent to Westfall's Kingsblood (its creatures from level 19)")
+	check(a["farm:o991101"] ~= nil, "Elwynn's Peacebloom (its creatures from level 1) stays")
+	character({ level = 17, money = 1, profs = { { "Erbalismo", 150 } } })
+	goal(100 * GOLD, 7, "usual")
+	check(byKey(G.Activities())["farm:o991102"] ~= nil, "level 17: Westfall is within reach (19 is two levels over)")
+	-- The game's levels of the zone, where it gives them.
+	local levels = C_Map.GetMapLevels
+	C_Map.GetMapLevels = function(map) if map == 1436 then return 10, 20, 0, 0 end end
+	character({ level = 7, money = 1, profs = { { "Erbalismo", 150 } } })
+	goal(100 * GOLD, 7, "usual")
+	check(byKey(G.Activities())["farm:o991102"] == nil, "level 7, Westfall for levels 10 to 20: not sent there")
+	character({ level = 8, money = 1, profs = { { "Erbalismo", 150 } } })
+	goal(100 * GOLD, 7, "usual")
+	check(byKey(G.Activities())["farm:o991102"] ~= nil, "level 8: within reach of a zone from level 10")
+	C_Map.GetMapLevels = function() return nil end
+	character({ level = 1, money = 1, profs = { { "Erbalismo", 150 } } })
+	goal(100 * GOLD, 7, "usual")
+	check(byKey(G.Activities())["farm:o991102"] == nil, "the game says nothing of the zone: its creatures bound it")
+	C_Map.GetMapLevels = levels
+	check(W.ZoneFloor(nil, { 19, 39, 58 }) == 19 and W.ZoneFloor({ 10, 20 }, { 19 }) == 10 and W.ZoneFloor({ 0, 0 }, { 19 }) == 19 and W.ZoneFloor(nil, {}) == nil,
+		"a zone's lowest level: the game's, else its creatures'")
+	check(W.InReach(17, 19) and not W.InReach(16, 19) and W.InReach(1, nil), "within reach: at most two levels under it")
+end
+
 -- ------------------------------------------- the deposit of a post
 -- With 1 copper the bags' goods cannot be posted (the deposit): the first
 -- step is one the character can take.
@@ -218,6 +255,14 @@ do
 	check(a.sell and a.sell.unit > 0, "posting the bags' goods needs their deposit")
 	local steps = G.Next(3)
 	check(steps[1] and steps[1].place ~= "auction", "1 copper: the first step is no post (" .. tostring(steps[1] and steps[1].text) .. ")")
+	-- What the guard cannot time (no sales a day known) is posted for the
+	-- longest, the largest deposit: 2 Arcanite Bars at 20s each, 24 s.
+	character({ level = 20, money = 1000, bags = { { itemID = 12360, stackCount = 2 } } })
+	goal(100 * GOLD, 7, "usual")
+	a = byKey(G.Activities())
+	check(a.sell and a.sell.unit == math.floor(2000 * 2 * ns.Guard.DepositRates(false)[3]), "the deposit of the length the guard advises (the longest when it cannot say): " .. tostring(a.sell and a.sell.unit))
+	steps = G.Next(3)
+	check(not (steps[1] and steps[1].place == "auction"), "10 silver pays no 24 s deposit: no post first (" .. tostring(steps[1] and steps[1].text) .. ")")
 	-- With the gold for it, the post comes first.
 	character({ level = 20, money = 1 * GOLD, bags = { { itemID = 12360, stackCount = 2 } } })
 	goal(100 * GOLD, 7, "usual")
@@ -279,6 +324,63 @@ do
 	db.schematics = {}
 end
 
+-- ------------------------------------------- the longer deadline
+-- A goal not likely by its deadline (the chance by it under 8 in 10: the
+-- card's «likely by» day later) offers the next longer preset that makes
+-- it likely, with its odds as the goal shows them once switched to (the
+-- same draws), and a chip that switches in one click, the amount and the
+-- time chip kept; when no deadline does, the largest smaller amount
+-- likely within a month; when it is likely already, nothing.
+do
+	character({ level = 20, money = 1 })
+	goal(100 * GOLD, 7, "usual")
+	local base = G.Odds(true)
+	check(base.measurable and base.p < G.LIKELY, "100g in a week at level 20: not likely (" .. base.p .. ")")
+	local card = G.Card("en")
+	check(card.alt and card.alt.target == 100 * GOLD and (card.alt.days == 14 or card.alt.days == 30) and card.alt.odds.p >= G.LIKELY,
+		"the card offers a longer deadline that makes it likely: " .. tostring(card.longer))
+	check(card.longer and card.longer:find("^With more time: 100g by ") and card.longer:find(" · likely by ", 1, true), "in one line: " .. tostring(card.longer))
+	check(card.switch == (card.alt and card.alt.days == 14 and "Switch to 2 weeks" or "Switch to 1 month"), "its chip: " .. tostring(card.switch))
+	local en = table.concat(G.Lines("en"), "\n")
+	check(en:find("With more time: 100g by ", 1, true) ~= nil, "/ac goal says it too: " .. en)
+	-- One click: the deadline switched, the amount and the time chip kept,
+	-- and the odds then shown are the ones offered.
+	local alt = card.alt
+	check(ns.Terminal.PickGoal("longer", nil), "the chip switches the goal")
+	local g = G.Get()
+	check(g.target == 100 * GOLD and g.days == alt.days and g.chip == "usual" and g.daysLeft == alt.days, "to " .. g.days .. " days, the same 100g and the usual time")
+	local now = G.Odds(true)
+	check(now.p == alt.odds.p and now.likely_day == alt.odds.likely_day, "the odds offered are the odds shown after: " .. now.p .. " and " .. alt.odds.p)
+	check(G.Card("en").longer == nil, "likely now: nothing more offered")
+	-- No deadline makes it likely: the largest smaller amount within a month.
+	character({ level = 10, money = 1 })
+	goal(250 * GOLD, 7, "short")
+	card = G.Card("en")
+	check(card.alt and card.alt.days == 30 and card.alt.target < 250 * GOLD and card.alt.odds.p >= G.LIKELY and card.longer:find("^A smaller goal: ") ~= nil,
+		"250g at level 10 with little time: a smaller goal within a month: " .. tostring(card.longer))
+	if card.alt then
+		check(card.switch == string.format("Switch to %s in 1 month", ns.Coins(card.alt.target)), "its chip: " .. tostring(card.switch))
+		local target = card.alt.target
+		check(G.Switch() and G.Get().target == target and G.Get().days == 30 and G.Get().chip == "short", "switched: the smaller amount in a month, the time chip kept")
+	end
+	-- Likely already: nothing offered.
+	character({ level = 60, money = 1 })
+	goal(100 * GOLD, 7, "usual")
+	check(G.Odds(true).p >= G.LIKELY and G.Card("en").longer == nil and not G.Switch(), "likely by the deadline: nothing offered")
+	-- In combat the card works nothing out.
+	character({ level = 20, money = 1 })
+	goal(100 * GOLD, 14, "short")
+	local sims = 0
+	local simulate = G.Simulate
+	G.Simulate = function(input) sims = sims + 1 return simulate(input) end
+	local fighting = InCombatLockdown
+	InCombatLockdown = function() return true end
+	G.Card("en")
+	InCombatLockdown = fighting
+	G.Simulate = simulate
+	check(sims == 0, "in combat: no simulation for the card (" .. sims .. ")")
+end
+
 -- ------------------------------------------- the sweep
 -- Every scenario: the steps are ones the character can take, and the odds
 -- and the likely day are said.
@@ -321,6 +423,7 @@ for _, level in ipairs({ 1, 10, 20, 40, 60 }) do
 										local rank = PROFS[pname][1] and PROFS[pname][1][1] == "Erbalismo" and PROFS[pname][1][2] or -1
 										if NODE_SKILL[src] > rank then problems[#problems + 1] = "a node its skill cannot gather: " .. k end
 									end
+									if src and ZONE_OF[src] and ZONE_FLOOR[ZONE_OF[src]] > level + 2 then problems[#problems + 1] = "a zone well above its level: " .. k end
 								end
 							end
 							-- The first step brings gold within the chip's block,
@@ -339,7 +442,7 @@ for _, level in ipairs({ 1, 10, 20, 40, 60 }) do
 								bad = bad + 1
 								check(false, string.format("level %d %s %s %s, %dg in %d days, %s: %s", level, pname, ns.Coins(money), measured and "measured" or "unmeasured", gl[1], gl[2], chip, table.concat(problems, "; ")))
 							end
-							local card = G.Card("en")
+							local card = PRINT and G.Card("en") or {}
 							say("L%-2d %-12s %-8s %-10s %3dg/%2dd %-5s | %-60s | %s", level, pname, ns.Coins(money), measured and "measured" or "unmeasured", gl[1], gl[2], chip,
 								tostring(card.title):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""), first and first.text or "-")
 						end

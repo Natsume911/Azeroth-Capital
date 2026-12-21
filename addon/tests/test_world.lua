@@ -333,7 +333,9 @@ do
 	local keys = {}
 	for _, s in ipairs(spots) do keys[#keys + 1] = s.key end
 	check(table.concat(keys, ",") == "c990703,o990801", "at level 13: " .. table.concat(keys, ","))
-	check(left.level == 3 and left.elite == 1, "left out by level and as elite")
+	-- (Westfall, whose creatures start at 39, is out of reach: its ogre
+	-- goes out with the zone.)
+	check(left.level == 2 and left.elite == 1 and left.zone == 1, "left out by level, as elite and by the zone")
 	mock.player.level = 38
 end
 

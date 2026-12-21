@@ -3107,6 +3107,18 @@ export interface GoalLeverInfo {
   text: string;
 }
 
+/** The goal that is likely when the one chosen is not: its deadline and target (what its button sets, the time chip kept) and its odds. */
+export interface GoalLongerInfo {
+  days: number;
+  target: number;
+  p: number;
+  tenths: number;
+  percent: string;
+  likely_day: number | null;
+  likely_date: number | null;
+  text: string;
+}
+
 /** A next step of a goal: one trip. */
 export interface GoalStepInfo {
   place: string;
@@ -3185,6 +3197,7 @@ export interface ZeroGoalInfo {
   odds: GoalOddsInfo;
   levers: GoalLeverInfo[];
   best_lever: GoalLeverInfo | null;
+  longer: GoalLongerInfo | null;
   steps: GoalStepInfo[];
   realisation: GoalRealisationInfo;
   checkpoints: GoalCheckpointInfo[];

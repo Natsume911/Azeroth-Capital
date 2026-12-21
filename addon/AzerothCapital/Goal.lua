@@ -681,6 +681,55 @@ function G.BestLever(base, effects)
 	return nil
 end
 
+-- The amounts a smaller goal is looked for among (ladder.rs
+-- `smaller_amounts`): the presets and the round amounts above `cash`,
+-- over `cash` and under `target`, the largest first.
+function G.SmallerAmounts(cash, target)
+	cash = math.max(num(cash), 0)
+	local list = {}
+	for _, t in ipairs(G.TARGETS) do list[#list + 1] = t * 10000 end
+	local r = G.NextRound(floor(cash))
+	for _ = 1, 64 do
+		if r >= target then break end
+		list[#list + 1] = r
+		r = G.NextRound(r)
+	end
+	table.sort(list, function(a, b) return a > b end)
+	local out = {}
+	for _, a in ipairs(list) do
+		if a > cash and a < target and a ~= out[#out] then out[#out + 1] = a end
+	end
+	return out
+end
+
+-- When the goal is not likely by its deadline (the chance by it under
+-- G.LIKELY: the card's «likely by» day later, or none), the goal that is
+-- (ladder.rs `longer`): the next longer deadline of the presets than
+-- `presetDays` that makes it likely, the same amount; else the largest
+-- smaller amount likely within the longest deadline. Each worked out as
+-- the goal would be once switched to (set today: its seed with `salt`).
+-- { days, target, odds } or nil.
+function G.Longer(input, base, presetDays, salt)
+	if not (base and base.measurable) or base.p >= G.LIKELY or num(input.cash) >= input.target then return nil end
+	local function at(target, days)
+		local s = copy(input)
+		s.target, s.days, s.seed = target, days, G.SeedOf(target, days, salt)
+		return G.Simulate(s)
+	end
+	for _, days in ipairs(G.DEADLINES) do
+		if days > num(presetDays) then
+			local o = at(input.target, days)
+			if o.p >= G.LIKELY then return { days = days, target = input.target, odds = o } end
+		end
+	end
+	local month = G.DEADLINES[#G.DEADLINES]
+	for _, target in ipairs(G.SmallerAmounts(input.cash, input.target)) do
+		local o = at(target, month)
+		if o.p >= G.LIKELY then return { days = month, target = target, odds = o } end
+	end
+	return nil
+end
+
 -- The next steps (ladder.rs `next_steps`): `blocks` today's plan, `progress`
 -- the minutes of the first farm block done, at most `n`.
 function G.NextSteps(blist, acts, chip, progress, n)
@@ -1092,13 +1141,17 @@ local function bagActivities(out)
 	end
 	local G2 = ns.Guard
 	local cut = G2 and G2.Cut and G2.Cut() or 0.05
-	-- The posts' deposits (the shortest's, the least the game asks): the
-	-- gold to start with, back on the sale.
-	local rate = G2 and G2.DepositRates and G2.DepositRates(cut > 0.05)[1] or 0.05
+	-- The posts' deposits, at the length the seller's guard advises (the
+	-- longest, the largest deposit, when it cannot say): the gold to start
+	-- with, back on the sale.
+	local rates = G2 and G2.DepositRates and G2.DepositRates(cut > 0.05) or { 0.05, 0.20, 0.60 }
+	local slot = { [2] = 1, [8] = 2, [24] = 3 }
 	local sell, lines, first, deposit = 0, 0, nil, 0
 	for _, l in ipairs(Q and Q.OwnPosts and Q.OwnPosts() or {}) do
 		sell, lines = sell + floor(num(l.normal) * (1 - cut)) * num(l.n), lines + 1
 		first = first or l.i
+		local d = G2 and G2.Duration and G2.Duration(l.i, l.n, l.normal)
+		local rate = rates[slot[d and d.best] or 3] or rates[#rates]
 		deposit = deposit + floor(num(G2 and G2.VendorPrice and G2.VendorPrice(l.i)) * num(l.n) * rate)
 	end
 	if sell > 0 then
@@ -1293,6 +1346,12 @@ local function leversOf(input, g, base)
 	return { levers = levers, best = G.BestLever(base, levers) }
 end
 
+-- The goal that is likely when this one is not (G.Longer: `base` its
+-- odds), as it would be once switched to: set today.
+local function longerOf(input, g, base)
+	return { alt = G.Longer(input, base, g.days, today()) }
+end
+
 -- The odds by day of the goal now (`force`: worked out again now). Worked
 -- out in the call when they are due: for a command or a session's end,
 -- never for a page drawn (G.Shown).
@@ -1304,6 +1363,23 @@ end
 -- worked out on demand (four simulations more).
 function G.Lever(force)
 	return cached("lever", force, function(input, g) return leversOf(input, g, G.Odds()) end)
+end
+
+-- The goal that is likely when this one is not ({ alt = { days, target,
+-- odds } or nil }): worked out on demand (a few simulations more).
+function G.LongerNow(force)
+	return cached("longer", force, function(input, g) return longerOf(input, g, G.Odds()) end)
+end
+
+-- That goal set (its deadline, or its smaller amount within a month; the
+-- time chip kept): the card's chip, the /ac goal line's link. False
+-- without one worked out for this goal.
+function G.Switch()
+	local g = G.Get()
+	local c = cache.longer
+	local alt = g and c and c.id == goalId(g) and c.value and c.value.alt
+	if not alt then return false end
+	return G.Set(alt.target, alt.days, g.chip)
 end
 
 -- ------------------------------------------------------- for the pages
@@ -1339,6 +1415,7 @@ function G.Work()
 			input.pause = pause
 			local odds = keep("odds", input, g, G.Simulate(input))
 			keep("lever", input, g, leversOf(input, g, odds))
+			keep("longer", input, g, longerOf(input, g, odds))
 			G.Plan()
 		end
 		working = nil
@@ -1355,21 +1432,24 @@ function G.Shown()
 	local input, g = G.State()
 	if not input then return nil end
 	local coarse, fine = signatures(input, g)
-	local due = not (holds(cache.odds, coarse, fine) and holds(cache.lever, coarse, fine))
+	local function kept() return holds(cache.odds, coarse, fine) and holds(cache.lever, coarse, fine) and holds(cache.longer, coarse, fine) end
+	local due = not kept()
 	if due then
 		local was = drawing
 		drawing = true
 		G.Work()
 		drawing = was
-		due = not (holds(cache.odds, coarse, fine) and holds(cache.lever, coarse, fine))
+		due = not kept()
 	end
 	-- While new ones are on their way, the goal's last ones stay on show;
 	-- not a «farm first» the player has answered since.
 	local id = goalId(g)
-	local o, l = cache.odds, cache.lever
+	local o, l, x = cache.odds, cache.lever, cache.longer
 	if o and (o.id ~= id or (due and not o.value.measurable)) then o = nil end
 	if l and (l.id ~= id or not o) then l = nil end
-	return { odds = o and o.value or nil, lever = l and l.value or nil, at = o and o.at or nil, pending = due }
+	if x and (x.id ~= id or not o) then x = nil end
+	return { odds = o and o.value or nil, lever = l and l.value or nil, longer = x and x.value or nil, longerAt = x and x.at or nil,
+		at = o and o.at or nil, pending = due }
 end
 
 -- Nothing kept (the tests; a character changed).
@@ -1640,6 +1720,26 @@ local SPAN_WORDS = { [7] = { "1 settimana", "1 week" }, [14] = { "2 settimane", 
 local CHIP_WORDS = { short = { "Poco tempo", "Little time" }, usual = { "Il solito", "The usual" }, long = { "Tanto tempo", "Plenty of time" } }
 local CHIP_ORDER = { "short", "usual", "long" }
 
+-- The goal that is likely when this one is not, worked out at `at`, in a
+-- line: «Con più tempo: 100g entro il 20 dicembre: 85% · probabile entro
+-- venerdì», «Un obiettivo più piccolo: 50g entro …».
+function G.LongerText(alt, g, at, lang)
+	at = num(at)
+	local line = string.format(TL(lang, "%s entro %s", "%s by %s"), ns.Coins(alt.target), G.WhenText(at + alt.days * 86400, lang)) .. ": " .. G.PercentText(alt.odds.p, lang)
+	local when = G.LikelyText(alt.odds, at, lang)
+	if when then line = line .. " · " .. when end
+	if alt.target == g.target then return string.format(TL(lang, "Con più tempo: %s", "With more time: %s"), line) end
+	return string.format(TL(lang, "Un obiettivo più piccolo: %s", "A smaller goal: %s"), line)
+end
+
+-- Its chip: «Passa a 2 settimane», «Passa a 50g in 1 mese».
+function G.SwitchText(alt, g, lang)
+	local w = SPAN_WORDS[alt.days]
+	local span = w and TL(lang, w[1], w[2]) or string.format(TL(lang, "%d giorni", "%d days"), alt.days)
+	if alt.target == g.target then return string.format(TL(lang, "Passa a %s", "Switch to %s"), span) end
+	return string.format(TL(lang, "Passa a %s in %s", "Switch to %s in %s"), ns.Coins(alt.target), span)
+end
+
 function G.Amounts()
 	local cash = (GetMoney and GetMoney()) or 0
 	local list, seen, out = { G.NextRound(cash) }, {}, {}
@@ -1737,6 +1837,11 @@ function G.Card(lang)
 			if when then effect = effect .. ", " .. when end
 			card.lever = string.format(TL(lang, "Aiuta di più: %s (%s)", "Helps most: %s (%s)"), G.LeverText(best, lang), effect)
 		end
+		-- Not likely by the deadline: the goal that is, with its chip.
+		local alt = shown.longer and shown.longer.alt
+		if alt then
+			card.alt, card.longer, card.switch = alt, G.LongerText(alt, g, shown.longerAt or shown.at, lang), G.SwitchText(alt, g, lang)
+		end
 	end
 	local s = G.Steps()
 	card.steps, card.over, card.acts = s and s.steps or {}, s and s.over or false, s and s.acts or {}
@@ -1810,6 +1915,25 @@ function G.SessionText(s, lang)
 	return table.concat(parts, " · ")
 end
 
+-- The link of /ac goal's line (a click in the chat, where the client
+-- passes addon links on): the goal that is likely set (G.Switch).
+local linksOn = false
+local function goalLinks()
+	if linksOn or not (EventRegistry and EventRegistry.RegisterCallback) then return linksOn end
+	local ok = pcall(EventRegistry.RegisterCallback, EventRegistry, "SetItemRef", function(_, link)
+		if link == "addon:AzerothCapital:goal:switch" then
+			ns.Safe(function()
+				if G.Switch() then
+					G.Changed()
+					G.Command("")
+				end
+			end)
+		end
+	end, G)
+	linksOn = ok
+	return linksOn
+end
+
 -- The goal in a few lines (/ac goal).
 function G.Lines(lang)
 	local g = G.Get()
@@ -1853,6 +1977,13 @@ function G.Lines(lang)
 			out[#out + 1] = string.format(TL(lang, "Cosa la cambia: %s (%d su 10%s).", "What changes it: %s (%d in 10%s)."), G.LeverText(lever.best, lang), b.tenths,
 				b.likely_day and string.format(TL(lang, ", probabile entro %d giorni", ", likely within %d days"), b.likely_day) or "")
 		end
+		-- Not likely by the deadline: the goal that is, and its link.
+		local longer = G.LongerNow()
+		if longer and longer.alt then
+			local line = G.LongerText(longer.alt, g, cache.longer and cache.longer.at, lang)
+			if goalLinks() then line = line .. " |cff4fa3ff|Haddon:AzerothCapital:goal:switch|h[" .. G.SwitchText(longer.alt, g, lang) .. "]|h|r" end
+			out[#out + 1] = line
+		end
 	end
 	local p = G.Plan()
 	if p and #p.stages > 0 then
@@ -1877,6 +2008,7 @@ function G.Lines(lang)
 end
 
 local AMOUNTS = { ["50"] = 50, ["100"] = 100, ["250"] = 250, ["500"] = 500 }
+
 local SPANS = { week = 7, settimana = 7, ["2weeks"] = 14, ["2settimane"] = 14, month = 30, mese = 30 }
 
 -- /ac goal [amount] [span] [chip], /ac goal clear: presets only.

@@ -39,7 +39,7 @@ use capital_core::item::Binding;
 use capital_core::market::MarketKey;
 use capital_core::merchant::{compare_builds, SeenOffer};
 use capital_core::world::{
-    chance_text, drop_chance, farm_value, gathering_of_spell, level_fits, node_skill, skinning_skill, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant, CatalogueOffer, CatalogueSource, CatalogueTrainer,
+    chance_text, drop_chance, farm_value, gathering_of_spell, level_fits, node_skill, skinning_skill, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant, CatalogueOffer, CatalogueSource, CatalogueTrainer,
     CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS,
 };
 use capital_core::session::{self as session, FarmSession, PacedSource, SourceKey};
@@ -1163,8 +1163,8 @@ impl Engine {
             level: character.map(|c| c.level).filter(|l| *l > 0),
             rules: tr(
                 &settings,
-                "Creature fino a 2 livelli sopra il personaggio e 5 sotto; esclusi élite e rari (i dati del personaggio non dicono ancora se li regge). Erbe e vene secondo l'abilità che ha, pesca se pesca. Solo fonti con almeno 10 bottini registrati.",
-                "Creatures up to 2 levels above the character and 5 below; elites and rares left out (the character's data does not say yet whether it handles them). Herbs and veins by the skill it has, fishing if it fishes. Only sources with at least 10 loot windows recorded.",
+                "Creature fino a 2 livelli sopra il personaggio e 5 sotto; esclusi élite e rari (i dati del personaggio non dicono ancora se li regge). Erbe e vene secondo l'abilità che ha, pesca se pesca. Nessuna zona che parte da più di 2 livelli sopra il suo. Solo fonti con almeno 10 bottini registrati.",
+                "Creatures up to 2 levels above the character and 5 below; elites and rares left out (the character's data does not say yet whether it handles them). Herbs and veins by the skill it has, fishing if it fishes. No zone that starts more than 2 levels above its own. Only sources with at least 10 loot windows recorded.",
             ),
             pace: tr(&settings, "ritmo non misurato", "pace not measured"),
             credit: credit(&settings),
@@ -1255,10 +1255,41 @@ impl Engine {
             (n, t, k)
         };
         let keys_of = |src: &CatalogueSource| own_keys(src, main_item(drops.get(&src.key)));
+        // The map a source is on most (the one its spot is on).
+        let main_map = |src: &CatalogueSource| -> Option<u32> {
+            let mut by: std::collections::BTreeMap<u32, usize> = Default::default();
+            for (m, _, _) in &src.positions {
+                *by.entry(*m).or_default() += 1;
+            }
+            by.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(m, _)| m)
+        };
+        // A zone's lowest level (zone_floor): the game's levels the addon
+        // noted (the Atlas's), else its creatures' in the catalogue.
+        let mut creature_mins: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (s, _) in &sources {
+            if s.windows < MIN_FARM_WINDOWS || drop_kind(s) != "creature" || s.spell.is_some() {
+                continue;
+            }
+            let Some(cr) = creatures.get(&s.id) else { continue };
+            if let (Some(lo), Some(m), false) = (cr.level_min.or(s.level_min), main_map(s), cr.tough()) {
+                creature_mins.entry(m).or_default().push(lo);
+            }
+        }
+        let mut floors: HashMap<u32, Option<u32>> = HashMap::new();
         let mut spots: Vec<FarmSpot> = Vec::new();
         for (s, _) in &sources {
             if s.windows < MIN_FARM_WINDOWS {
                 continue;
+            }
+            // Nothing in a zone out of reach of the character's level.
+            if let Some(m) = main_map(s) {
+                if let std::collections::hash_map::Entry::Vacant(e) = floors.entry(m) {
+                    let game = self.db().map_art(m)?.and_then(|a| a.levels);
+                    e.insert(zone_floor(game, creature_mins.get(&m).map_or(&[][..], |v| v.as_slice())));
+                }
+                if !zone_in_reach(level, floors[&m]) {
+                    continue;
+                }
             }
             let kind = drop_kind(s);
             let mut skill_note = None;

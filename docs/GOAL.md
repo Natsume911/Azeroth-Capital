@@ -31,7 +31,7 @@ numbers comes from:
 
 | Activity | Gold an hour from | Its limit a day |
 |---|---|---|
-| A farm spot (creatures, herbs, veins, fishing) of the character's level, a herb or a vein only when its skill gathers it | the player's own pace on that spot (10 active minutes or more), else their pace on other spots of the same kind, times what a kill is worth at this house's prices | the house's demand for the loot (past it, the loot counts at merchants' prices) |
+| A farm spot (creatures, herbs, veins, fishing) of the character's level, a herb or a vein only when its skill gathers it, in a zone within reach (its lowest level, the game's or else its creatures', at most 2 over the character's) | the player's own pace on that spot (10 active minutes or more), else their pace on other spots of the same kind, times what a kill is worth at this house's prices | the house's demand for the loot (past it, the loot counts at merchants' prices) |
 | What the bags hold | merchants' prices (junk) and the house's prices (what sells at auction; posting needs the deposit first) | once |
 | Merchant goods resold at auction, vendor flips | the house's prices and the minutes of an action | a day's sales |
 | Crafts | Today's plan (the app) or the recipes that pay (the addon alone) | the share of the product's sales a day |
@@ -89,6 +89,17 @@ deadline is not likely, the answer says so and gives the day that is ("100g
 by 28 December: 35% · likely by 14 January", the chance to the nearest 5 %:
 500 paths support no finer figure). A goal not likely within 120 days says
 that too ("With this plan it is not likely even in 120 days.").
+
+When the deadline is not likely (the chance by it under 8 in 10: the
+likely day after it, or none), the goal offers the one that is, with a
+button that switches to it in one click (the time chip kept): the next
+longer deadline of the presets that makes the same amount likely ("With
+more time: 100g by 4 January: 85% · likely by 1 January", *Switch to 1
+month*); when none does, the largest smaller amount likely within a month
+(the presets and the round amounts above the gold: "A smaller goal: 50g by
+4 January: 90% · likely by 24 December"); when that neither, the likely
+day alone, as before. Its odds are worked out as the goal would be once
+switched to (set today, its own draws), so they are the odds then shown.
 
 The **lever** is the one change that moves the odds most, worked out on the
 same draws: more time a day (the next chip), one more day a week, a
@@ -180,6 +191,13 @@ estimate. The odds are worked out again with it.
   purchase".
 - A pace measured at one level stays as it is when the character levels
   up; a new spot comes in only once the catalogue lists it for the level.
+- It does not count the room in the bags: with full bags a farm block
+  loots nothing, though the plan counts its loot.
+- A pace of gathering measured on another character of the account counts
+  as soon as it is there, so a creature spot of the character's own, not
+  measured yet, is not asked to be measured first.
+- A zone's level comes from the game where the addon noted it, else from
+  its creatures in the catalogue; a fishing spot's skill is not known.
 - The market regime drifts both ways alike: a market that keeps falling for
   weeks makes the odds optimistic.
 - A bargain found today is counted today only, though new ones will appear.

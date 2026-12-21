@@ -6159,6 +6159,26 @@ impl From<engine::zero::GoalLeverView> for GoalLeverInfo {
     }
 }
 
+/// The goal that is likely when the one chosen is not: its deadline and
+/// target (what its button sets, the time chip kept) and its odds.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalLongerInfo {
+    pub days: u32,
+    pub target: i64,
+    pub p: f64,
+    pub tenths: u8,
+    pub percent: String,
+    pub likely_day: Option<u32>,
+    pub likely_date: Option<i64>,
+    pub text: String,
+}
+
+impl From<engine::zero::GoalLongerView> for GoalLongerInfo {
+    fn from(l: engine::zero::GoalLongerView) -> Self {
+        GoalLongerInfo { days: l.days, target: l.target, p: l.p, tenths: l.tenths, percent: l.percent, likely_day: l.likely_day, likely_date: l.likely_date, text: l.text }
+    }
+}
+
 /// A next step of a goal: one trip.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct GoalStepInfo {
@@ -6278,6 +6298,7 @@ pub struct ZeroGoalInfo {
     pub odds: GoalOddsInfo,
     pub levers: Vec<GoalLeverInfo>,
     pub best_lever: Option<GoalLeverInfo>,
+    pub longer: Option<GoalLongerInfo>,
     pub steps: Vec<GoalStepInfo>,
     pub realisation: GoalRealisationInfo,
     pub checkpoints: Vec<GoalCheckpointInfo>,
@@ -6311,6 +6332,7 @@ impl From<engine::zero::ZeroGoalView> for ZeroGoalInfo {
             odds: v.odds.into(),
             levers: v.levers.into_iter().map(GoalLeverInfo::from).collect(),
             best_lever: v.best_lever.map(GoalLeverInfo::from),
+            longer: v.longer.map(GoalLongerInfo::from),
             steps: v.steps.into_iter().map(GoalStepInfo::from).collect(),
             realisation: v.realisation.into(),
             checkpoints: v.checkpoints.into_iter().map(GoalCheckpointInfo::from).collect(),

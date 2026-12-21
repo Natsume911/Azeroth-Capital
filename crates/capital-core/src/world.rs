@@ -246,6 +246,25 @@ pub fn level_fits(level: u32, max_level: u32) -> bool {
     max_level <= level + LEVELS_ABOVE && max_level + LEVELS_BELOW >= level
 }
 
+/// The lowest level a zone is for: the game's own (`game`, the levels the
+/// addon reads with `C_Map.GetMapLevels`) when it gives one, else the
+/// lowest of `creature_mins`, the minimum levels of its creatures in the
+/// catalogue (elites left out); `None`: neither. The addon's World.lua
+/// `W.ZoneFloor` is the same rule (`fixtures/parity.lua`'s `zone_reach`).
+pub fn zone_floor(game: Option<(u32, u32)>, creature_mins: &[u32]) -> Option<u32> {
+    match game {
+        Some((lo, _)) if lo > 0 => Some(lo),
+        _ => creature_mins.iter().copied().filter(|l| *l > 0).min(),
+    }
+}
+
+/// Whether a zone is within reach of a character of `level`: its lowest
+/// level at most [`LEVELS_ABOVE`] over it, as for its creatures. A zone
+/// whose levels are not known is.
+pub fn zone_in_reach(level: u32, floor: Option<u32>) -> bool {
+    floor.map_or(true, |f| f <= level + LEVELS_ABOVE)
+}
+
 /// The gathering profession a loot spell is cast with (`herbalism`,
 /// `mining`, `skinning`), by the game's spell ids of each rank.
 pub fn gathering_of_spell(spell: u32) -> Option<&'static str> {

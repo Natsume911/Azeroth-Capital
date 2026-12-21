@@ -735,6 +735,22 @@ Parity = {
 		{ name = "Heavy Thorium Vein" },
 		{ name = "Demo Herb Node" },
 	},
+	-- A zone within a character's reach (capital-core world.rs `zone_floor`
+	-- and `zone_in_reach`, World.lua W.ZoneFloor and W.InReach): its lowest
+	-- level the game's (`game` = { lo, hi }) when it gives one, else the
+	-- lowest of its creatures' minimum levels (`mins`); within reach when
+	-- that is at most two levels over the character's (`level`).
+	zone_reach = {
+		{ level = 1, mins = { 19, 39, 58 }, floor = 19, reach = false }, -- Westfall's creatures, a level-1 character
+		{ level = 17, mins = { 19, 39, 58 }, floor = 19, reach = true },
+		{ level = 16, mins = { 19, 39, 58 }, floor = 19, reach = false },
+		{ level = 7, game = { 10, 20 }, mins = { 19 }, floor = 10, reach = false }, -- the game's levels first
+		{ level = 8, game = { 10, 20 }, mins = { 19 }, floor = 10, reach = true },
+		{ level = 1, game = { 0, 0 }, mins = { 1, 9 }, floor = 1, reach = true }, -- the game says nothing: the creatures
+		{ level = 60, game = { 55, 60 }, mins = {}, floor = 55, reach = true },
+		{ level = 1, mins = {}, reach = true }, -- nothing known: within reach
+		{ level = 30, mins = { 0, 33 }, floor = 33, reach = false },
+	},
 	-- Gold an hour (capital-core session.rs `pace`, `gold_per_hour`,
 	-- `loot_value`, `per_hour`; the addon's Sessions.lua F.Pace, F.PerHour
 	-- and World.lua W.SessionLoot). A source's pace: `n` kills (openings,
@@ -1189,6 +1205,27 @@ Parity = {
 		{ set = "slow25", cash = 1, target = 1000000, days = 14, minutes = 45, paths = 200, expect = { measurable = true, p = 0.47, tenths = 5, likely = 23, median = 17, n = 23, mean_day = 17, today = 516666.6666666667, stages = { { 0, 0 }, { 1, 1 } } } }, -- a sale's gold back after the days followed: never
 		{ set = "l25", cash = 1, target = 1000000, days = 7, minutes = 45, played = 45, paths = 200, expect = { measurable = true, p = 0.0, tenths = 0, likely = 25, median = 17, n = 25, mean_day = 18, today = 18750.0, stages = { { 0, 1 }, { 1, 2 } } } }, -- today's time played: a day later
 		{ set = "l45", cash = 50000, target = 5000000, days = 30, minutes = 90, played = 60, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.945, tenths = 9, likely = 28, median = 20, n = 30, mean_day = 19, today = 147500.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 2 } } } }, -- half an hour left today
+	},
+	-- The goal that is likely when the one chosen is not (`longer`,
+	-- `G.Longer`; `smaller_amounts`, `G.SmallerAmounts`): the goal of
+	-- `goal_odds`' fields, its odds worked out first; `preset` its deadline
+	-- preset, `salt` today's day (the seed of a goal set today). `none`: no
+	-- goal is offered; else its `days`, `target`, the chance `p` by its
+	-- deadline and its `likely` day. `amounts`: the smaller amounts looked
+	-- at, the largest first.
+	goal_longer = {
+		{ set = "l25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 1000000, p = 0.94, likely = 22, amounts = { 500000, 250000, 100000 } } }, -- a week out of reach: a month
+		{ set = "l25", cash = 1, target = 1000000, days = 14, preset = 14, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 1000000, p = 0.94, likely = 22, amounts = { 500000, 250000, 100000 } } },
+		{ set = "l10", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 20, paths = 100, expect = { days = 30, target = 250000, p = 0.84, likely = 30, amounts = { 500000, 250000, 100000 } } }, -- no deadline does: 25 g in a month
+		{ set = "l25", cash = 1, target = 2500000, days = 30, preset = 30, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 1000000, p = 0.94, likely = 22, amounts = { 1000000, 500000, 250000, 100000 } } }, -- a month already
+		{ set = "l25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 45, played = 45, share = 0.7, reserve = 0.25, paths = 200, expect = { days = 30, target = 500000, p = 0.96, likely = 19, amounts = { 500000, 250000, 100000 } } },
+		{ set = "l45", cash = 50000, target = 5000000, days = 30, preset = 30, salt = 20441, minutes = 90, paths = 200, reserve = 0.25, expect = { none = true, amounts = { 2500000, 1000000, 500000, 250000, 100000 } } }, -- likely already
+		{ set = "u25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { none = true, amounts = { 500000, 250000, 100000 } } }, -- nothing measured
+		{ set = "l10", cash = 3000000, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 20, paths = 100, expect = { none = true, amounts = {} } }, -- there already
+		{ set = "l10", cash = 1, target = 1000000, days = 3, preset = 7, salt = 20441, minutes = 90, paths = 100, expect = { days = 30, target = 500000, p = 0.89, likely = 30, amounts = { 500000, 250000, 100000 } } }, -- three days left of a week
+		{ set = "l25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 90, paths = 200, expect = { days = 30, target = 1000000, p = 0.98, likely = 17, amounts = { 500000, 250000, 100000 } } },
+		{ set = "l45", cash = 1, target = 2500000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 14, target = 2500000, p = 0.805, likely = 14, amounts = { 1000000, 500000, 250000, 100000 } } },
+		{ set = "l45", cash = 1, target = 5000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 5000000, p = 0.885, likely = 29, amounts = { 2500000, 1000000, 500000, 250000, 100000 } } },
 	},
 	-- The next steps (`next_steps`, `G.NextSteps`) of a day's plan (or of the
 	-- mean path's today when `ladder`), with the chip and the minutes done.

@@ -2197,6 +2197,15 @@ fn world_chances_and_farm_values_answer_as_in_the_addon() {
         assert_eq!(v.after_cap, int(expect, "after_cap"), "{c:?}");
         assert_eq!(i64::from(v.unpriced), int(expect, "unpriced").unwrap(), "{c:?}");
     }
+    let zones = cases("zone_reach");
+    assert!(zones.len() >= 8);
+    for c in &zones {
+        let ints = |k: &str| -> Vec<u32> { c.get(k).and_then(|v| v.as_table()).map(|t| (1..=t.len() as i64).filter_map(|i| t.get_index(i).and_then(|v| v.as_i64())).map(|v| v as u32).collect()).unwrap_or_default() };
+        let game = ints("game");
+        let floor = capital_core::world::zone_floor((game.len() == 2).then(|| (game[0], game[1])), &ints("mins"));
+        assert_eq!(floor.map(i64::from), int(c, "floor"), "{c:?}");
+        assert_eq!(capital_core::world::zone_in_reach(int(c, "level").unwrap() as u32, floor), c.get("reach").and_then(|v| v.as_bool()).unwrap(), "{c:?}");
+    }
     let nodes = cases("node_skill");
     assert!(nodes.len() >= 10);
     for c in &nodes {
@@ -4857,6 +4866,36 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
                 (Some(a), Some(b)) => assert!(near(a, b), "goal_steps {}: {s:?}", i + 1),
                 (a, b) => assert_eq!(a, b, "goal_steps {}", i + 1),
             }
+        }
+    }
+
+    // The goal that is likely when the one chosen is not.
+    for (i, c) in cases("goal_longer").iter().enumerate() {
+        let s = input_of(c);
+        let base = l::odds(&s);
+        let alt = l::longer(&s, &base, num(c, "preset").unwrap() as u32, num(c, "salt").unwrap_or(0.0) as u64);
+        let amounts = l::smaller_amounts(num(c, "cash").unwrap(), num(c, "target").unwrap());
+        let shown = |v: &[f64]| v.iter().map(|a| format!("{a:?}")).collect::<Vec<_>>().join(", ");
+        if print {
+            let e = match &alt {
+                Some(a) => format!("days = {}, target = {:?}, p = {:?}, likely = {}", a.days, a.target, a.odds.p, a.odds.likely_day.map_or("nil".into(), |d| d.to_string())),
+                None => "none = true".into(),
+            };
+            out.push(format!("goal_longer {} base p = {:?} expect = {{ {e}, amounts = {{ {} }} }}", i + 1, base.p, shown(&amounts)));
+            continue;
+        }
+        let w = c.get("expect").and_then(|v| v.as_table()).expect("expect");
+        let t = w.get("amounts").and_then(|v| v.as_table()).unwrap();
+        let want: Vec<f64> = (1..=t.len() as i64).filter_map(|k| t.get_index(k).and_then(LuaValue::as_f64)).collect();
+        assert_eq!(amounts, want, "goal_longer {}: amounts", i + 1);
+        match &alt {
+            Some(a) => {
+                assert!(!flag(w, "none"), "goal_longer {}: {a:?}", i + 1);
+                assert_eq!((f64::from(a.days), a.target), (num(w, "days").unwrap(), num(w, "target").unwrap()), "goal_longer {}", i + 1);
+                assert!(near(a.odds.p, num(w, "p").unwrap()), "goal_longer {}: p {}", i + 1, a.odds.p);
+                assert_eq!(a.odds.likely_day.map(f64::from), num(w, "likely"), "goal_longer {}", i + 1);
+            }
+            None => assert!(flag(w, "none"), "goal_longer {}: none", i + 1),
         }
     }
 

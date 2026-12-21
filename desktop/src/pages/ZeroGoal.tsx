@@ -17,7 +17,7 @@ import { useEffect, useState } from "preact/hooks";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, useLoad, useStore } from "../store";
-import { engine, type GoalPresetsInfo, type GoalStageInfo, type GoalStepInfo, type ZeroGoalInfo } from "../generated/engine";
+import { engine, type GoalLongerInfo, type GoalPresetsInfo, type GoalStageInfo, type GoalStepInfo, type ZeroGoalInfo } from "../generated/engine";
 import { Bar, Dialog, EmptyLine, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart } from "../components/charts";
 import { GoldLink } from "./DashboardParts";
@@ -209,8 +209,15 @@ function Rungs(p: { stages: GoalStageInfo[] }) {
   );
 }
 
+/** The button of the goal that is likely: the longer deadline, or the smaller amount within it. */
+function switchWords(l: GoalLongerInfo, g: ZeroGoalInfo): string {
+  return l.target === g.target
+    ? Lf("Passa a {span}", "Switch to {span}", { span: deadlineWords(l.days) })
+    : Lf("Passa a {gold} in {span}", "Switch to {gold} in {span}", { gold: Fmt.gold(l.target), span: deadlineWords(l.days) });
+}
+
 /** The card's body with a goal: in this order, so the answer comes first. */
-function GoalBody(p: { g: ZeroGoalInfo; steps: GoalStepInfo[] }) {
+function GoalBody(p: { g: ZeroGoalInfo; steps: GoalStepInfo[]; onSwitch: (l: GoalLongerInfo) => void }) {
   const g = p.g;
   const o = g.odds;
   return (
@@ -229,6 +236,14 @@ function GoalBody(p: { g: ZeroGoalInfo; steps: GoalStepInfo[] }) {
       )}
       {o.sentence && <div class="dx-callout selectable">{o.sentence}</div>}
       {g.best_lever && <div class="dx-callout selectable">{g.best_lever.text}</div>}
+      {g.longer && (
+        <div class="dx-callout row wrap">
+          <span class="selectable">{g.longer.text}</span>
+          <button class="btn" onClick={() => g.longer && p.onSwitch(g.longer)}>
+            {switchWords(g.longer, g)}
+          </button>
+        </div>
+      )}
       <Rungs stages={g.stages} />
       <Steps steps={p.steps} />
       {g.notes.length > 0 && (
@@ -288,12 +303,16 @@ export function ZeroGoalPanel(p: { character: string | null }) {
   // Loaded once: a reload (each refresh of the data) keeps the card on
   // screen, the choices being made in its form included.
   const loaded = goal.data !== undefined || !!goal.error;
+  // The goal that is likely, in one click: its deadline (or amount), the time chip kept.
+  const switchTo = async (l: GoalLongerInfo) => {
+    if (g && (await act(() => engine.setZeroGoal(g.character_id, l.target, l.days, g.chip)))) done();
+  };
 
   let body;
   if (editing && ps) {
     body = <GoalForm presets={ps} current={g} onDone={done} onCancel={() => setEditing(false)} />;
   } else if (g) {
-    body = <GoalBody g={g} steps={steps.data && steps.data.length > 0 ? steps.data : g.steps} />;
+    body = <GoalBody g={g} steps={steps.data && steps.data.length > 0 ? steps.data : g.steps} onSwitch={(l) => void switchTo(l)} />;
   } else if (!loaded || (!ps && presets.loading)) {
     body = <Spinner />;
   } else if (goal.error || (!ps && presets.error)) {

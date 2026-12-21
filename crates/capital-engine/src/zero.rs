@@ -213,6 +213,25 @@ pub struct GoalLeverView {
     pub text: String,
 }
 
+/// The goal that is likely when the one chosen is not ([`l::longer`]):
+/// what its button sets (the time chip kept) and its odds, as the goal
+/// would show them once switched to.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalLongerView {
+    /// Its deadline preset and its target (the same amount, or a smaller
+    /// one within a month).
+    pub days: u32,
+    pub target: Copper,
+    pub p: f64,
+    pub tenths: u8,
+    pub percent: String,
+    pub likely_day: Option<u32>,
+    pub likely_date: Option<Timestamp>,
+    /// "With more time: 100g by 18 December: 85% · likely by Friday", "A
+    /// smaller goal: 50g by 3 January: 90% · likely by 20 December".
+    pub text: String,
+}
+
 /// A next step: one trip.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct GoalStepView {
@@ -305,6 +324,9 @@ pub struct ZeroGoalView {
     pub odds: GoalOddsView,
     pub levers: Vec<GoalLeverView>,
     pub best_lever: Option<GoalLeverView>,
+    /// When the deadline is not likely: the longer one that is, else a
+    /// smaller amount within a month (`None`: neither, or it is likely).
+    pub longer: Option<GoalLongerView>,
     pub steps: Vec<GoalStepView>,
     pub realisation: GoalRealisationView,
     pub checkpoints: Vec<GoalCheckpointView>,
@@ -581,7 +603,7 @@ impl Engine {
                 let capital = line.gold.max(0) as f64;
                 // A sale from stock: the units in the bags (those in the
                 // bank or the mail are not at hand, as in the addon), their
-                // deposits the gold to start with (back on the sale).
+                // deposit the gold to start with (back on the sale).
                 let mut deposit = 0.0;
                 if line.kind == "sell" {
                     let held = bags.get(&line.item_id).copied().unwrap_or(0).min(line.quantity);
@@ -590,7 +612,14 @@ impl Engine {
                     }
                     value *= held as f64 / q;
                     q = held as f64;
-                    deposit = fees.deposit(items.get(&line.item_id).and_then(|i| i.vendor_sell), held, capital_core::fees::AuctionDuration::Short) as f64;
+                    // At the length the stock advice lists it for (the
+                    // longest, the largest deposit, when it does not say).
+                    let length = match line.duration {
+                        Some(2) => capital_core::fees::AuctionDuration::Short,
+                        Some(8) => capital_core::fees::AuctionDuration::Medium,
+                        _ => capital_core::fees::AuctionDuration::Long,
+                    };
+                    deposit = fees.deposit(items.get(&line.item_id).and_then(|i| i.vendor_sell), held, length) as f64;
                 }
                 let (rep, minutes) = match line.kind.as_str() {
                     // A craft of materials already held: once (the next
@@ -672,6 +701,8 @@ impl Engine {
             Vec::new()
         };
         let best = l::best_lever(&odds, &levers);
+        // The goal that is likely, as it would be once switched to (set now).
+        let longer = if days_left > 0 { l::longer(&input, &odds, spec.days, now.div_euclid(DAY) as u64) } else { None };
 
         let activity = |a: &Activity, s: &Shown| GoalActivity {
             key: a.key.clone(),
@@ -787,6 +818,21 @@ impl Engine {
                 sentence,
             }
         };
+        let longer_view = longer.map(|a| {
+            let pct = percent_words(a.odds.p, lang);
+            let goal = gold_words(a.target as Copper, lang);
+            let by = by_words(&settings, now, now + i64::from(a.days) * DAY);
+            let line = match a.odds.likely_day {
+                Some(d) => trf(&settings, "{goal} {by}: {pct} · probabile {likely}", "{goal} {by}: {pct} · likely {likely}", &[("goal", &goal), ("by", &by), ("pct", &pct), ("likely", &by_words(&settings, now, end_of_day(now, d)))]),
+                None => trf(&settings, "{goal} {by}: {pct}", "{goal} {by}: {pct}", &[("goal", &goal), ("by", &by), ("pct", &pct)]),
+            };
+            let text = if a.target as Copper == spec.target {
+                trf(&settings, "Con più tempo: {line}", "With more time: {line}", &[("line", &line)])
+            } else {
+                trf(&settings, "Un obiettivo più piccolo: {line}", "A smaller goal: {line}", &[("line", &line)])
+            };
+            GoalLongerView { days: a.days, target: a.target as Copper, p: a.odds.p, tenths: a.odds.tenths, percent: pct, likely_day: a.odds.likely_day, likely_date: a.odds.likely_day.map(|d| end_of_day(now, d)), text }
+        });
         let realised_acts = input.realised_acts();
         let stages = ladder
             .stages
@@ -861,6 +907,7 @@ impl Engine {
             odds: odds_view,
             best_lever: best.as_ref().map(lever_view),
             levers: levers.iter().map(lever_view).collect(),
+            longer: longer_view,
             steps,
             realisation,
             checkpoints: cps.iter().map(|x| GoalCheckpointView { at: x.at, minutes: x.minutes, gold: x.gold, planned: x.planned, planned_minutes: x.planned_minutes }).collect(),
@@ -1124,11 +1171,66 @@ mod tests {
         e.db().upsert_character(&withbags).unwrap();
         let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
         let sale = v.activities.iter().find(|a| a.key == "sell:900010").expect("the essences in the bags: their sale");
-        assert!(sale.unit_cost >= 6 * 800 * 5 / 100, "their deposit first: {sale:?}");
+        let plan = e.today_at(&e.settings().unwrap(), &m, Some(&id), NOW, false, Some(100 * G)).unwrap();
+        let length = match plan.lines.iter().find(|l| l.key == "sell:900010").and_then(|l| l.duration) {
+            Some(2) => capital_core::fees::AuctionDuration::Short,
+            Some(8) => capital_core::fees::AuctionDuration::Medium,
+            _ => capital_core::fees::AuctionDuration::Long,
+        };
+        assert_eq!(sale.unit_cost, e.settings().unwrap().fees_for(m.house).deposit(Some(800), 6, length), "their deposit first, at the length advised: {sale:?}");
         assert!(!v.steps.iter().any(|s| s.keys.contains(&sale.key)), "1 copper pays no deposit: {:?}", v.steps);
         set_money(&e, &id, 20 * G);
         let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
         assert!(v.steps.iter().any(|s| s.keys.contains(&"sell:900010".to_string())), "20 gold do: {:?}", v.steps);
+    }
+
+    /// A goal not likely by its deadline offers the longer preset that
+    /// makes it likely (else a smaller amount within a month), with the
+    /// odds it shows once switched to: the same draws.
+    #[test]
+    fn a_goal_out_of_reach_offers_the_deadline_that_is_likely() {
+        let (e, m, id) = demo();
+        set_money(&e, &id, 1);
+        e.set_zero_goal(&id, 100 * G, 7, "usual", NOW).unwrap();
+        let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert!(v.odds.p < l::LIKELY, "{}", v.odds.p);
+        let alt = v.longer.clone().expect("a goal that is likely");
+        assert!(alt.p >= l::LIKELY && alt.likely_day.is_some_and(|d| d <= alt.days), "{alt:?}");
+        if alt.target == 100 * G {
+            assert!(alt.days > 7 && alt.text.starts_with(&format!("With more time: 100g by {}: {}", day_words(NOW + i64::from(alt.days) * DAY, "en"), alt.percent)), "{}", alt.text);
+        } else {
+            assert!(alt.days == 30 && alt.target < 100 * G && alt.text.starts_with("A smaller goal: "), "{}", alt.text);
+        }
+        // Switched (the time chip kept): the odds offered are the odds shown.
+        e.set_zero_goal(&id, alt.target, alt.days, &v.chip, NOW).unwrap();
+        let w = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert_eq!((w.target, w.days, w.chip.as_str()), (alt.target, alt.days, "usual"));
+        assert_eq!((w.odds.p, w.odds.likely_day), (alt.p, alt.likely_day), "the same draws");
+        assert!(w.longer.is_none(), "likely now: nothing more offered");
+        // Likely already: nothing offered.
+        set_money(&e, &id, 49 * G);
+        e.set_zero_goal(&id, 50 * G, 30, "usual", NOW).unwrap();
+        let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert!(v.odds.p >= l::LIKELY && v.longer.is_none(), "{} {:?}", v.odds.p, v.longer);
+    }
+
+    /// Never a spot in a zone well above the character: the game's levels
+    /// of the zone (noted by the addon) bound it, else its creatures'.
+    #[test]
+    fn no_spot_in_a_zone_well_above_the_character() {
+        let (e, m, id) = demo();
+        let mut low = e.db().characters().unwrap().into_iter().find(|c| c.id == id).unwrap();
+        low.id = "demo-low".into();
+        low.level = 10;
+        e.db().upsert_character(&low).unwrap();
+        let moonpetal = |who: &str| e.farm_index_with(&m, Some(who), NOW, true).unwrap().spots.iter().any(|s| s.name == "Moonpetal Bush (demo)");
+        assert!(moonpetal("demo-low"), "Feralas's levels not known, no creature there: within reach");
+        e.db().upsert_map_art(&[capital_core::routes::MapArt { map_id: 1444, name: "Feralas".into(), levels: Some((40, 50)), ..Default::default() }], NOW).unwrap();
+        assert!(!moonpetal("demo-low"), "a level-10 herbalist is not sent to Feralas (levels 40 to 50)");
+        assert!(moonpetal(&id), "the level-42 one is");
+        // The creatures of Stranglethorn (40 to 43) bound it without the game's levels.
+        let f = e.farm_index_with(&m, Some("demo-low"), NOW, true).unwrap();
+        assert!(f.spots.iter().all(|s| s.place.zone.as_deref() != Some("Stranglethorn Vale")), "{:?}", f.spots.iter().map(|s| &s.name).collect::<Vec<_>>());
     }
 
     /// The minutes already played today are not counted again: a day
