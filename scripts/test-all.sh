@@ -32,6 +32,8 @@ echo "==> Addon tests"
 
 echo "==> Addon invariants on generated cases (seeded: the same cases each run)"
 (cd addon/tests && "$LUA" test_invariants.lua)
+echo "==> Replay suite: the fixtures' saves and fixtures/replay/ played through the addon"
+(cd addon/tests && "$LUA" test_replay.lua)
 
 echo "==> Addon work spread over frames, the figures it keeps, and what it costs (/ac perf)"
 (cd addon/tests && "$LUA" test_frames.lua && "$LUA" test_perf.lua)
