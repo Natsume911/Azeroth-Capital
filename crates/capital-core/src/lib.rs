@@ -28,6 +28,7 @@ pub mod doubt;
 pub mod duration;
 pub mod fees;
 pub mod goal;
+pub mod ladder;
 pub mod forecast;
 pub mod hotfix;
 #[cfg(test)]
