@@ -167,6 +167,12 @@ do
 	local text = G.WhenText(now + 20 * 86400, "it", now)
 	check(text:match("^il " .. far.day .. " %a+$") ~= nil, "further: the date: " .. text)
 	check(G.WhenText(now + 20 * 86400, "en", now):match("^" .. far.day .. " %u%a+$") ~= nil, "and in English: " .. G.WhenText(now + 20 * 86400, "en", now))
+	-- The article elided before 8 and 11, as the app says it (goal.rs).
+	local later = os.date("*t", now + 40 * 86400)
+	local function on(day) return os.time({ year = later.year, month = later.month, day = day, hour = 12 }) end
+	local eighth, eleventh, twelfth = G.WhenText(on(8), "it", now), G.WhenText(on(11), "it", now), G.WhenText(on(12), "it", now)
+	check(eighth:match("^l'8 %a+$") and eleventh:match("^l'11 %a+$") and twelfth:match("^il 12 %a+$"), "«l'8», «l'11», «il 12»: " .. eighth .. ", " .. eleventh .. ", " .. twelfth)
+	check(G.WhenText(on(8), "en", now):match("^8 %u%a+$") ~= nil, "in English the date alone: " .. G.WhenText(on(8), "en", now))
 	check(G.PercentText(0.352) == "35%" and G.PercentText(0.01) == "meno del 5%" and G.PercentText(0.99, "en") == "over 95%" and G.PercentText(0.5) == "50%",
 		"a chance to the nearest 5%, and its ends in words")
 end

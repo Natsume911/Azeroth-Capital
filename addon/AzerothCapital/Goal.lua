@@ -1522,8 +1522,9 @@ function G.LeverText(e, lang)
 end
 
 -- A day as a sentence says it after «entro» / "by": «oggi», «domani»,
--- «domenica» within a week, else «il 2 gennaio» / "2 January", by the
--- player's own calendar. `now`: the day it is said on.
+-- «domenica» within a week, else «il 2 gennaio» (or «l'8 gennaio») /
+-- "2 January", by the player's own calendar. `now`: the day it is said
+-- on.
 local WEEKDAYS = {
 	{ "domenica", "Sunday" }, { "lunedì", "Monday" }, { "martedì", "Tuesday" }, { "mercoledì", "Wednesday" },
 	{ "giovedì", "Thursday" }, { "venerdì", "Friday" }, { "sabato", "Saturday" },
@@ -1546,7 +1547,10 @@ function G.WhenText(t, lang, now)
 	if days == 1 then return TL(lang, "domani", "tomorrow") end
 	if days > 1 and days < 7 and WEEKDAYS[a.wday] then return TL(lang, WEEKDAYS[a.wday][1], WEEKDAYS[a.wday][2]) end
 	local m = MONTHS[a.month] or MONTHS[1]
-	return string.format(TL(lang, "il %d %s", "%d %s"), a.day, TL(lang, m[1], m[2]))
+	-- (The article elided before 8 and 11, «l'8 gennaio», as the app says
+	-- it: goal.rs `day_with_article`.)
+	local article = (a.day == 8 or a.day == 11) and TL(lang, "l'%d %s", "%d %s") or TL(lang, "il %d %s", "%d %s")
+	return string.format(article, a.day, TL(lang, m[1], m[2]))
 end
 
 -- A chance as the pages say it: to the nearest 5 % (500 paths tell no
