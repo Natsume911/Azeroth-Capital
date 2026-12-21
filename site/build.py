@@ -4486,7 +4486,10 @@ def item_page(item):
   <tbody>{"".join(rows)}</tbody></table></div><p class="table-note">{esc(MT['sales_note'])}</p>{attribution()}
 </div></section>
 """
-    body_tail = f"""{item_questions(p, item, meta["name"])}{related_html}
+    questions = item_questions(p, item, meta["name"])
+
+    def body_tail(with_related):
+        return f"""{questions}{related_html if with_related else ""}
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
 """
     # The chart card: the line over time once the default house has two
@@ -4510,12 +4513,14 @@ def item_page(item):
 
     # The bars replace an empty chart before any other part gives way; under
     # a line they come only with everything else whole.
-    plain = [(False, lv, w) for lv in RELATION_LEVELS for w in (90, 60, 30, 14, 0)]
-    attempts = ([(True, lv, w) for lv in RELATION_LEVELS for w in (90, 0)] if bars_mode else [(True, RELATION_LEVELS[0], 90)]) + plain
-    for with_bars, lv, window in attempts:
+    # Last, at a house count where even the leanest page is over its budget
+    # (the table of every house grows with them), the related items go too.
+    plain = [(False, lv, w, True) for lv in RELATION_LEVELS for w in (90, 60, 30, 14, 0)]
+    attempts = ([(True, lv, w, True) for lv in RELATION_LEVELS for w in (90, 0)] if bars_mode else [(True, RELATION_LEVELS[0], 90, True)]) + plain + [(False, None, 0, False)]
+    for with_bars, lv, window, with_related in attempts:
         links = f"{craft_block(p, item, lv)}{used_block(p, item, lv)}{get_block(p, item, lv)}\n" if lv else ""
         payload = item_payload(item, window, lv)
-        p.body = (body_head.replace("__CHART_CARD__", chart_card(with_bars)) + links + body_tail
+        p.body = (body_head.replace("__CHART_CARD__", chart_card(with_bars)) + links + body_tail(with_related)
                   + f'<script type="application/json" id="item-data">{payload}</script>\n' + market_cfg(p, "item"))
         if len(render(p).encode("utf-8")) <= ITEM_PAGE_BUDGET:
             return p
