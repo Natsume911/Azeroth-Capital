@@ -8,11 +8,29 @@
 //! store (`learn.v1`), merged without twins, [`learn::KEEP_DAYS`] days and
 //! the newest [`learn::KEEP_PER_CHARACTER`] a character, as the addon
 //! keeps them.
+//!
+//! **In the plan** the personal rates take the place of the account's
+//! tuning ([`crate::tuning`]), never on top of it: the price a batch of
+//! crafts reaches in place of `ψ` ([`plan_price_rate`]), the chance a
+//! listing from stock sells in place of the correction learnt on the
+//! player's auctions ([`plan_sale_rate`]); each only where the player's
+//! own results moved the market's figure ([`learn::MOVED`] or more), and
+//! only while its guard ([`plan_guards`]) says it predicted the player's
+//! results better than the tuning in use, each scored before it entered
+//! either fit, as the tuning's own guard does. Wherever a personal rate
+//! exists, without the guard, it lost to the tuning on simulated players
+//! whose effect is the same on every item (`capital backtest --personal`,
+//! [`capital_core::learn::sim`]). The reason is the row's: the measure
+//! moved, said as its fact.
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::HashMap;
+
+use capital_core::calibration::own::{guard, psi_ladder, sell_item_record, sell_ladder, Guard, PriceCase, Scored, SellCase, WINDOW_DAYS};
 use capital_core::learn::{self, Adjusted, Code, End, Market, OwnCase, Personal, Reason, Strategy};
-use capital_core::{Timestamp, DAY};
+use capital_core::money::Copper;
+use capital_core::{ItemId, Timestamp, DAY};
 
 use crate::i18n::{coins, text, text_with};
 use crate::{Engine, Result};
@@ -121,6 +139,118 @@ pub fn rate(cases: &[OwnCase], strategy: Strategy, key: Option<&str>, market: &M
     PersonalRate { text: reason_text(lang, &reason), personal, adjusted, reason }
 }
 
+// ------------------------------------------------------------ in the plan
+
+/// The results the price reached rests on, alone (their times left out):
+/// [`learn::personal`] on them moves the price only, so its reason is the
+/// price's.
+fn price_cases(cases: &[OwnCase]) -> Vec<OwnCase> {
+    cases.iter().filter(|c| matches!(c.end, End::Sold | End::Done) && c.expected.is_some_and(|e| e > 0) && c.realised.is_some()).map(|c| OwnCase { minutes: None, expected_minutes: None, ..c.clone() }).collect()
+}
+
+/// The auctions the chance of selling rests on, alone (their gold and
+/// expected times left out): the chance's reason only.
+fn sale_cases(cases: &[OwnCase]) -> Vec<OwnCase> {
+    cases.iter().filter(|c| matches!(c.end, End::Sold | End::Expired)).map(|c| OwnCase { expected: None, realised: None, expected_minutes: None, ..c.clone() }).collect()
+}
+
+/// Whether a figure moved the market's by [`learn::MOVED`] or more.
+fn moved(value: f64, market: f64) -> bool {
+    market > 0.0 && value.is_finite() && (value / market - 1.0).abs() >= learn::MOVED
+}
+
+fn open(g: &Guard) -> bool {
+    g.beats && !g.reverted
+}
+
+/// The price `cases` (crafts, the newest first as learn.rs reads them)
+/// say a batch of `product` reaches, when it takes `ψ`'s place in the plan:
+/// the guard lets it and it moved the market's figure. `gold` the batch's
+/// expected profit, `revenue` what its units fetch at the price expected.
+pub fn plan_price_rate(g: &Guard, cases: &[OwnCase], product: ItemId, gold: Copper, revenue: Copper, now: Timestamp, lang: &str) -> Option<PersonalRate> {
+    if !open(g) || revenue <= 0 {
+        return None;
+    }
+    let key = product.to_string();
+    let r = rate(&price_cases(cases), Strategy::Craft, Some(&key), &Market { sale: Some(1.0), gold: Some(gold), revenue: Some(revenue), ..Default::default() }, now, lang);
+    let v = r.personal.price.filter(|m| m.used).and_then(|m| m.value)?;
+    (moved(v, 1.0) && r.adjusted.moved && v > 0.0).then_some(r)
+}
+
+/// The chance `cases` (goods sold from the bags) say a listing of `item`
+/// sells, against the market's `prior`, when it takes the correction's
+/// place: the guard lets it and it moved the market's figure.
+pub fn plan_sale_rate(g: &Guard, cases: &[OwnCase], item: ItemId, prior: f64, now: Timestamp, lang: &str) -> Option<PersonalRate> {
+    if !open(g) || !(0.0..=1.0).contains(&prior) {
+        return None;
+    }
+    let key = item.to_string();
+    let r = rate(&sale_cases(cases), Strategy::Sell, Some(&key), &Market { sale: Some(prior), ..Default::default() }, now, lang);
+    let v = r.personal.sale.filter(|m| m.used).and_then(|m| m.value)?;
+    (moved(v, prior) && r.adjusted.moved).then_some(r)
+}
+
+/// The guards of the personal rates in the plan: each of the player's
+/// results of the last [`WINDOW_DAYS`] days predicted, with what was known
+/// at the start of its day, by the tuning as the app used it (`ψ` and the
+/// correction of the chance while their own guards let them, else the
+/// market's figures) and by the personal rate where its measure exists;
+/// [`guard`] on those scores. The price: the crafts sold with the gold
+/// expected and brought (`ψ` from `prices`, the tuning's sales); the
+/// chance: the auctions the tuning knows (`sells`), their share sold.
+pub fn plan_guards(cases: &[OwnCase], prices: &[PriceCase], sells: &[SellCase], now: Timestamp) -> (Guard, Guard) {
+    let from = now - WINDOW_DAYS * DAY;
+    let day_of = |at: Timestamp| at.div_euclid(DAY) * DAY;
+    // The price.
+    let crafts = price_cases(cases);
+    let mut psi_at: HashMap<Timestamp, f64> = HashMap::new();
+    let mut scored = Vec::new();
+    for c in crafts.iter().filter(|c| c.strategy == Strategy::Craft && c.at >= from && c.at <= now) {
+        let (Some(e), Some(got)) = (c.expected, c.realised) else { continue };
+        if got <= 0 {
+            continue;
+        }
+        let start = day_of(c.at);
+        let psi = *psi_at.entry(start).or_insert_with(|| {
+            let before: Vec<PriceCase> = prices.iter().filter(|p| p.at < start).copied().collect();
+            let l = psi_ladder(&before, start);
+            if l.in_use { l.value } else { 0.0 }
+        });
+        let known: Vec<OwnCase> = crafts.iter().filter(|x| x.at < start).cloned().collect();
+        let p = learn::personal(&known, Strategy::Craft, Some(&c.key), &Market { sale: Some(1.0), gold: Some(e), revenue: Some(e), ..Default::default() }, start);
+        if let Some(v) = p.price.filter(|m| m.used).and_then(|m| m.value).filter(|v| *v > 0.0) {
+            let x = (got as f64 / e as f64).ln().clamp(-2.0, 2.0);
+            scored.push(Scored { at: c.at, prior: (x - psi).powi(2), tuned: (x - v.ln()).powi(2) });
+        }
+    }
+    let price = guard(&scored, now);
+    // The chance of selling.
+    let sold = sale_cases(cases);
+    let mut ladder_at: HashMap<Timestamp, (capital_core::liquidity::SellCalibration, bool, Vec<SellCase>)> = HashMap::new();
+    let mut scored = Vec::new();
+    for s in sells.iter().filter(|s| s.at >= from && s.at <= now && s.posted > 0) {
+        let start = day_of(s.at);
+        let (cal, in_use, before) = ladder_at.entry(start).or_insert_with(|| {
+            let before: Vec<SellCase> = sells.iter().filter(|x| x.at < start).copied().collect();
+            let (cal, l) = sell_ladder(&before, start);
+            (cal, l.in_use, before)
+        });
+        let ladder = if *in_use {
+            let rec = sell_item_record(before, s.item_id, start);
+            cal.apply(s.prior, rec.0, rec.1)
+        } else {
+            s.prior
+        };
+        let known: Vec<OwnCase> = sold.iter().filter(|x| x.at < start).cloned().collect();
+        let p = learn::personal(&known, Strategy::Sell, Some(&s.item_id.to_string()), &Market { sale: Some(s.prior), ..Default::default() }, start);
+        if let Some(v) = p.sale.filter(|m| m.used).and_then(|m| m.value) {
+            let y = s.sold.min(s.posted) as f64 / s.posted as f64;
+            scored.push(Scored { at: s.at, prior: (ladder - y).powi(2), tuned: (v - y).powi(2) });
+        }
+    }
+    (price, guard(&scored, now))
+}
+
 /// Whose auctions a reason speaks of: the item's, else the kind's.
 fn subject(lang: &str, r: &Reason) -> String {
     if r.item {
@@ -183,6 +313,7 @@ pub fn reason_text(lang: &str, r: &Reason) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use capital_core::calibration::own::{Guard, PriceCase};
 
     const NOW: Timestamp = 1_797_465_600;
 
@@ -299,6 +430,104 @@ mod tests {
         e.note_skip("flip:8846", NOW + DAY).unwrap();
         let r = e.personal_rate(None, Strategy::Deal, Some("8846"), &Market::default(), NOW + DAY).unwrap();
         assert_eq!((r.personal.skipped, r.personal.cases), (2, 0));
+    }
+
+    fn sold(key: &str, at: Timestamp, expected: i64, got: i64) -> OwnCase {
+        OwnCase { character_id: String::new(), strategy: Strategy::Craft, key: key.into(), at, end: End::Sold, expected: Some(expected), realised: Some(got), minutes: Some(600), expected_minutes: Some(720), advice: None }
+    }
+
+    #[test]
+    fn in_the_plan_a_personal_price_takes_psi_place_only_where_it_moved_and_its_guard_lets_it() {
+        let open = Guard { cases: 20, prior: 0.02, tuned: 0.01, beats: true, ..Default::default() };
+        // The item's own five sales fetched 30 % less than expected.
+        let cases: Vec<OwnCase> = (1..=5).map(|h| sold("7076", NOW - h * 3_600, 10_000, 7_000)).collect();
+        let r = plan_price_rate(&open, &cases, 7076, 5_000, 20_000, NOW, "en").expect("moved, its guard open");
+        assert_eq!(r.text, "because your last 5 sales of this item fetched 30% less than expected", "the price's reason, not the chance's");
+        let f = r.personal.price.unwrap().value.unwrap();
+        assert!((f - (10.0 + 5.0 * 0.7) / 15.0).abs() < 1e-12, "{f}");
+        // Its guard closed, or reverted: the tuning stays.
+        assert!(plan_price_rate(&Guard::default(), &cases, 7076, 5_000, 20_000, NOW, "en").is_none());
+        assert!(plan_price_rate(&Guard { reverted: true, ..open.clone() }, &cases, 7076, 5_000, 20_000, NOW, "en").is_none());
+        // In line with the market's figure: nothing moved, nothing taken.
+        let fine: Vec<OwnCase> = (1..=5).map(|h| sold("7076", NOW - h * 3_600, 10_000, 9_900)).collect();
+        assert!(plan_price_rate(&open, &fine, 7076, 5_000, 20_000, NOW, "en").is_none());
+        // Never a loser promoted.
+        assert!(plan_price_rate(&open, &cases, 7076, -10, 20_000, NOW, "en").is_none());
+        // The chance of selling: the item's own auctions, against the market's.
+        let sells: Vec<OwnCase> = (1..=6).map(|h| OwnCase { strategy: Strategy::Sell, end: if h <= 5 { End::Expired } else { End::Sold }, ..sold("2447", NOW - h * 3_600, 1_000, 1_000) }).collect();
+        let r = plan_sale_rate(&open, &sells, 2447, 0.8, NOW, "en").expect("the chance moved");
+        assert!(r.adjusted.sale.unwrap() < 0.8);
+        assert_eq!(r.text, "because your last 5 auctions of this item expired");
+        assert!(plan_sale_rate(&Guard::default(), &sells, 2447, 0.8, NOW, "en").is_none());
+    }
+
+    #[test]
+    fn the_guards_open_where_the_items_differ_and_stay_shut_where_the_market_is_right() {
+        // Three weeks of crafts sold, two products: one fetches 40 % less,
+        // the other 40 % more, so the account's ψ (none) is wrong for both.
+        let mut cases = Vec::new();
+        let mut prices = Vec::new();
+        for d in 0..21i64 {
+            for (k, ratio) in [("100", 0.6), ("200", 1.4)] {
+                let at = NOW - (21 - d) * DAY + 3_600;
+                cases.push(sold(k, at, 10_000, (10_000.0 * ratio) as i64));
+                prices.push(PriceCase { at, log_ratio: 0.0 });
+            }
+        }
+        let (price, sale) = plan_guards(&cases, &prices, &[], NOW);
+        assert!(price.beats && !price.reverted && price.cases >= 10, "{price:?}");
+        assert_eq!(sale.cases, 0, "no auctions known: shut");
+        assert!(!sale.beats);
+        // Where the market is right, the personal rates add only noise.
+        let right: Vec<OwnCase> = cases.iter().enumerate().map(|(i, c)| OwnCase { realised: Some([9_000, 10_000, 11_000][(i / 2) % 3]), ..c.clone() }).collect();
+        let (price, _) = plan_guards(&right, &prices, &[], NOW);
+        assert!(!price.beats, "{price:?}");
+    }
+
+    #[test]
+    fn todays_batches_take_the_players_own_price_in_place_of_psi_with_the_reason() {
+        let e = engine();
+        e.seed_demo(NOW).unwrap();
+        let m = e.active_market().unwrap();
+        let mut st = e.settings().unwrap();
+        st.language = "en".into();
+        e.save_settings(&st).unwrap();
+        let base = e.today(&m, None, NOW).unwrap();
+        let line = base.lines.iter().find(|l| l.kind == "craft" && l.outcome.evidence.ranged()).expect("a batch with a range").clone();
+        let key = line.item_id.to_string();
+        // The player's own sales of that product fetched 30 % less.
+        let who = e.planning_character(&m, None).unwrap().unwrap().id;
+        let own: Vec<OwnCase> = (1..=6).map(|h| OwnCase { character_id: who.clone(), ..sold(&key, NOW - h * 3_600, 10_000, 7_000) }).collect();
+        e.keep_outcomes(&own, NOW).unwrap();
+        let with = |psi: bool, guard: bool| {
+            let mut t = e.tuning(NOW).unwrap();
+            t.psi.in_use = psi;
+            t.psi.value = if psi { 0.2 } else { 0.0 };
+            t.personal_price = if guard { Guard { cases: 20, prior: 0.02, tuned: 0.01, beats: true, ..Default::default() } } else { Guard::default() };
+            e.db().set_setting("tuning.v1", &serde_json::to_string(&t).unwrap()).unwrap();
+            e.db().delete_setting(&format!("today.prev:{}:", m.id())).ok();
+            let plan = e.addon_plan_at(&m, None, NOW).unwrap();
+            let c = plan.crafts.iter().find(|c| c.product_id == line.item_id).cloned().unwrap();
+            let today = e.today(&m, None, NOW).unwrap();
+            (c, today.lines.into_iter().find(|l| l.item_id == line.item_id && l.kind == "craft"))
+        };
+        let (paper, l0) = with(false, false);
+        let (own_only, l1) = with(false, true);
+        let (own_and_psi, l2) = with(true, true);
+        // The batch's figure moves down by its own price, from the house's tables.
+        let o0 = paper.outcome.clone().unwrap();
+        let o1 = own_only.outcome.clone().unwrap();
+        assert!(o1.mean < o0.mean, "{} {}", o1.mean, o0.mean);
+        let figures = |o: &capital_core::outcome::Outcome| (o.p10, o.p50, o.p90, o.mean);
+        assert_eq!(own_only.paper.as_ref().map(figures), Some(figures(&o0)), "what the tuning is scored against: the tables alone");
+        // In place of ψ, never on top: the same figure with ψ in use.
+        assert_eq!(own_and_psi.sample, own_only.sample);
+        assert_eq!(own_and_psi.outcome, own_only.outcome);
+        // The line says why.
+        let reason = "Because your last 6 sales of this item fetched 30% less than expected.";
+        assert!(l1.as_ref().is_some_and(|l| l.why.ends_with(reason)), "{:?}", l1.map(|l| l.why));
+        assert!(l2.as_ref().is_some_and(|l| l.why.ends_with(reason)));
+        assert!(l0.is_some_and(|l| !l.why.contains("Because your last")));
     }
 
     #[test]

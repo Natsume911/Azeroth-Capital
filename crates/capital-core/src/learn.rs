@@ -718,6 +718,8 @@ pub fn adjust(p: &Personal, market: &Market) -> (Adjusted, Reason) {
     (a, p.reason)
 }
 
+pub mod sim;
+
 // ---------------------------------------------------------------- tie-break
 
 /// A ranked row as the tie-break reads it: its rate (copper an hour), the

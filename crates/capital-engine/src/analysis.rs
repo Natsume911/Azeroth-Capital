@@ -853,6 +853,8 @@ impl Engine {
         };
         let mut p = plan_with(&book, &recipes, &evaluations, &stock, &params, &ctx);
         p.character_id = character.map(|c| c.id.clone());
+        // The batches' samples from the house's tables alone, before ψ.
+        let paper: Vec<Vec<f64>> = p.crafts.iter().map(|c| c.sample.clone()).collect();
         if let Some(tb) = tuned.as_ref().filter(|_| QUANTITY_RULE == capital_core::planner::QuantityRule::Share) {
             let t = plan_with(&book, &recipes, &evaluations, &stock, &params, &PlanContext { bands: Some(tb), ..ctx });
             if t.crafts.len() == p.crafts.len() && t.crafts.iter().zip(&p.crafts).all(|(a, b)| a.spell_id == b.spell_id && a.crafts == b.crafts) {
@@ -864,6 +866,10 @@ impl Engine {
                 p.outcome = t.outcome;
             }
         }
+        // The price the player's own sales of a batch's product reached, in
+        // place of ψ where its guard lets it and it moved the market's
+        // figure (crate::learn): from the house's tables, never on top.
+        self.personal_prices(&mut p, &paper, &book, &tuning, &settings.language, now)?;
         // The player's own results behind the ranges.
         let own = tuning.own_evidence();
         if own.level != capital_core::outcome::OwnLevel::None {
@@ -873,6 +879,49 @@ impl Engine {
         }
         p.notes = plan_notes(&settings, &p);
         Ok(p)
+    }
+
+    /// [`crate::learn::plan_price_rate`] on a plan's batches: each moved
+    /// batch's sample is its paper one (`paper`, the house's tables alone)
+    /// less what its units fetch at the price expected times one less the
+    /// player's own share of it; the plan's range summed again.
+    fn personal_prices(&self, p: &mut ProductionPlan, paper: &[Vec<f64>], book: &PriceBook, tuning: &crate::tuning::Tuning, lang: &str, now: Timestamp) -> Result<()> {
+        if !(tuning.personal_price.beats && !tuning.personal_price.reverted) || p.crafts.is_empty() {
+            return Ok(());
+        }
+        let cases = self.learned_cases(p.character_id.as_deref(), now)?;
+        let mut moved = false;
+        for (c, paper) in p.crafts.iter_mut().zip(paper) {
+            let revenue = (c.units * book.sell_price(c.product_id).unwrap_or(0) as f64).round() as capital_core::money::Copper;
+            let Some(r) = crate::learn::plan_price_rate(&tuning.personal_price, &cases, c.product_id, c.expected_profit, revenue, now, lang) else { continue };
+            let (Some(f), Some(o)) = (r.personal.price.and_then(|m| m.value), c.outcome.clone()) else { continue };
+            if paper.len() != capital_core::outcome::SCENARIOS {
+                continue;
+            }
+            let shift = revenue as f64 * (1.0 - f);
+            let sample = capital_core::outcome::Sample(paper.iter().map(|v| v - shift).collect());
+            let mut out = sample.outcome(o.evidence, o.cases);
+            out.own = o.own.clone();
+            // What the tuning is scored against: the house's tables alone.
+            if c.paper.is_none() {
+                c.paper = Some(o);
+            }
+            c.outcome = Some(out);
+            c.sample = sample.0;
+            moved = true;
+        }
+        if moved && p.crafts.iter().all(|c| c.sample.len() == capital_core::outcome::SCENARIOS) {
+            if let Some(o) = p.outcome.clone().filter(|o| o.evidence.ranged()) {
+                let mut total = capital_core::outcome::Sample::zeros(capital_core::outcome::SCENARIOS);
+                for c in &p.crafts {
+                    total.add(&capital_core::outcome::Sample(c.sample.clone()));
+                }
+                let mut out = total.outcome(o.evidence, o.cases);
+                out.own = o.own;
+                p.outcome = Some(out);
+            }
+        }
+        Ok(())
     }
 
     /// Bargains to buy and relist in one house, resale to a merchant, goods

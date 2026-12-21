@@ -122,6 +122,10 @@ pub struct StockAdvice {
     /// they are nets; how, in words.
     #[serde(default)]
     pub convert_text: Option<String>,
+    /// Why its chance of selling is the player's own (the sell advice's
+    /// `personal`), when it is.
+    #[serde(default)]
+    pub personal: Option<String>,
 }
 
 impl Engine {
@@ -359,6 +363,7 @@ impl Engine {
                 net_unit,
                 paid_diff,
                 convert_text,
+                personal: None,
             });
         }
         // What each sale brings, as a range, and whether waiting pays.
@@ -378,6 +383,7 @@ impl Engine {
                 line.duration = Some(a.duration_hours);
                 line.sell_hours = a.hours_p50;
                 line.speed = Some(a.speed.as_str().into());
+                line.personal = a.personal;
             }
         }
         out.sort_by_key(|a| std::cmp::Reverse(a.value));

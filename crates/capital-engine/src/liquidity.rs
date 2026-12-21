@@ -176,6 +176,10 @@ pub struct SellAdvice {
     pub sale_hours: bool,
     #[serde(default)]
     pub odds_text: String,
+    /// The player's own auctions in place of the correction above, and why
+    /// ([`crate::learn::plan_sale_rate`]): the reason in the app's language.
+    #[serde(default)]
+    pub personal: Option<String>,
 }
 
 /// Own auctions with an outcome before the chance of selling is corrected
@@ -352,11 +356,23 @@ impl Engine {
         let a: DurationAdvice = pick_duration_with(&lot, &|d, at| chance(d, at).0);
         let chosen = a.outcome(a.best).copied().unwrap_or(a.per_duration[2]);
         // Corrected on the player's own auctions once the ladder uses it
-        // (enough auctions, and better than the prior on them).
-        let tuning = self.sell_tuning(item, now)?.filter(|(cal, _)| cal.cases >= TUNED_FROM);
+        // (enough auctions, and better than the prior on them); in its
+        // place, the player's own auctions of this kind of goods where they
+        // moved the market's figure and their guard lets them
+        // (crate::learn::plan_sale_rate), never both.
+        let settings = self.settings()?;
+        let guard = self.tuning(now)?.personal_sale;
+        let cases = if guard.beats && !guard.reverted { self.learned_cases(None, now)? } else { Vec::new() };
+        let own_rate = |prior: f64| crate::learn::plan_sale_rate(&guard, &cases, item, prior, now, &settings.language);
+        let own = own_rate(chosen.p_first);
+        let tuning = self.sell_tuning(item, now)?.filter(|(cal, _)| cal.cases >= TUNED_FROM && own.is_none());
         let tuned = tuning.is_some();
         let (cal, item_record) = tuning.unwrap_or_default();
-        let p_first = if tuned { cal.apply(chosen.p_first, item_record.0, item_record.1) } else { chosen.p_first };
+        let p_first = match &own {
+            Some(r) => r.adjusted.sale.unwrap_or(chosen.p_first),
+            None if tuned => cal.apply(chosen.p_first, item_record.0, item_record.1),
+            None => chosen.p_first,
+        };
         // The speed says in words what the chance says in tenths: for a
         // 24-hour listing it is that chance, else the chance of selling
         // within a day, corrected the same way; both rounded to tenths as
@@ -365,11 +381,14 @@ impl Engine {
             p_first
         } else {
             let raw = chance(24, lot.now_hour).0;
-            if tuned { cal.apply(raw, item_record.0, item_record.1) } else { raw }
+            match own.as_ref().and_then(|_| own_rate(raw)) {
+                Some(r) => r.adjusted.sale.unwrap_or(raw),
+                None if tuned => cal.apply(raw, item_record.0, item_record.1),
+                None => raw,
+            }
         };
         let odds = sell_odds(quantity.max(1), ahead, sold / 24.0, &curve, f64::from(a.best), 1.0);
         // Where the chance comes from, in a line for the liquidity card.
-        let settings = self.settings()?;
         let from_lives = chance(a.best, lot.now_hour).1;
         let sale_hours = lives.as_ref().is_some_and(|l| l.rhythm.is_some());
         let odds_source = match (from_lives, prior_of) {
@@ -411,6 +430,7 @@ impl Engine {
             odds_cases: from_lives.unwrap_or(0).min(u64::from(u32::MAX)) as u32,
             sale_hours,
             odds_text,
+            personal: own.map(|r| r.text),
         }))
     }
 

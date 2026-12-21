@@ -525,6 +525,9 @@ impl Engine {
             /// Units the line sells for each of its units (a craft's
             /// units a craft; 1 otherwise).
             per: f64,
+            /// Why its figure is the player's own, in place of the
+            /// account's tuning ([`crate::learn`]), when it is.
+            personal: Option<String>,
         }
         let mut extra: Vec<Extra> = Vec::new();
         // Minutes of `n` actions at the auction house (0 until measured).
@@ -566,6 +569,13 @@ impl Engine {
                 }
             }
         }
+        // The player's own price of a batch's product, where it took ψ's
+        // place in the plan (its reason beside the line's).
+        let tuning = self.tuning(now)?;
+        let own_cases = match &plan {
+            Some(p) if tuning.personal_price.beats && !tuning.personal_price.reverted => self.learned_cases(p.character_id.as_deref(), now)?,
+            _ => Vec::new(),
+        };
         if let Some(p) = &plan {
             slow = p.slow.clone();
             behind = p.behind.clone();
@@ -638,6 +648,17 @@ impl Engine {
                     outlet: Some(c.outlet.as_str().to_string()),
                     buy_max: None,
                     per: per_craft,
+                    personal: crate::learn::plan_price_rate(
+                        &tuning.personal_price,
+                        &own_cases,
+                        c.product_id,
+                        c.expected_profit,
+                        (c.units * book.as_ref().and_then(|b| b.sell_price(c.product_id)).unwrap_or(0) as f64).round() as Copper,
+                        now,
+                        &settings.language,
+                    )
+                    .filter(|_| c.paper.is_some())
+                    .map(|r| r.text),
                 });
             }
         }
@@ -663,7 +684,7 @@ impl Engine {
                     actions.push(Action { kind: ActionKind::Flip, item_id: f.item_id, key: format!("flip:{}", f.item_id), name: f.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
                     let cash = Cash::Units { item: f.item_id, per: 1.0, price: f.sell_unit, bought: true };
                     let buy_max = Some(if f.max_buy > 0 { f.max_buy } else { f.buy_unit });
-                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max, per: 1.0 });
+                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max, per: 1.0, personal: None });
                 }
                 // Goods from a merchant of the character's side, sold at
                 // auction: unit by unit as a bargain, the sale drawn the
@@ -697,7 +718,7 @@ impl Engine {
                     let step = Step { gold: r.cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: r.item_id, key: format!("resale:{}:{}", r.item_id, r.npc_id), name: r.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
                     let cash = Cash::Units { item: r.item_id, per: 1.0, price: r.sell_unit, bought: false };
-                    extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale"), untimed: Some(Untimed::Merchant), cash, cooldown: None, outlet: None, buy_max: Some(r.buy_unit), per: 1.0 });
+                    extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale"), untimed: Some(Untimed::Merchant), cash, cooldown: None, outlet: None, buy_max: Some(r.buy_unit), per: 1.0, personal: None });
                 }
                 // Gear to disenchant, for a character whose Enchanting can.
                 let skill = character.as_ref().and_then(crate::analysis::enchanting_skill);
@@ -718,7 +739,7 @@ impl Engine {
                     let step = Step { gold: d.cost / q as Copper, minutes: at(1.0 + f64::from(posts)) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: d.item_id, key: format!("disenchant:{}", d.item_id), name: d.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
                     let cash = Cash::Results(d.results.iter().map(|r| (r.item_id, r.units, r.unit)).collect());
-                    extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant"), untimed: Some(Untimed::Disenchanting), cash, cooldown: None, outlet: None, buy_max: Some(d.max_unit), per: 1.0 });
+                    extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant"), untimed: Some(Untimed::Disenchanting), cash, cooldown: None, outlet: None, buy_max: Some(d.max_unit), per: 1.0, personal: None });
                 }
             }
         }
@@ -734,7 +755,7 @@ impl Engine {
             // The cross-market page's days, at the house it is sold at.
             let cash = Cash::Days(Some(o.days_to_sell), Borrowed::Trade);
             let buy_max = Some(if o.max_buy > 0 { o.max_buy } else { o.buy_unit });
-            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: Some(Untimed::Trip), cash, cooldown: None, outlet: None, buy_max, per: 1.0 });
+            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: Some(Untimed::Trip), cash, cooldown: None, outlet: None, buy_max, per: 1.0, personal: None });
         }
         // 4. The sales from stock: what each adds over a merchant's price.
         // The units the plan's crafts take from stock are the crafts': they
@@ -758,7 +779,7 @@ impl Engine {
                 actions.push(Action { kind: ActionKind::Sell, item_id: a.item_id, key: format!("sell:{}", a.item_id), name: a.name.clone(), steps: vec![step], evidence: o.evidence, cases: o.cases });
                 // The stock advice's own days.
                 let cash = Cash::Days(a.days_to_sell, Borrowed::Stock);
-                extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max: None, per: 1.0 });
+                extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max: None, per: 1.0, personal: a.personal.clone() });
             }
         }
 
@@ -837,11 +858,15 @@ impl Engine {
             // mean) over the cooldown's length.
             let per_craft = line_outcome.p50.unwrap_or(line_outcome.mean) / quantity.max(1) as Copper;
             let per_day = x.cooldown.and_then(|length| length.map(|(secs, _)| crate::terminal::per_day(per_craft, secs)));
-            let why_text = match (x.label, stop) {
+            let mut why_text = match (x.label, stop) {
                 (Some("cooldown"), _) => cooldown_why(&settings, x.cooldown.flatten(), per_day),
                 (Some(label), Stop::Whole) => deal_why(&settings, label, &line_outcome),
                 _ => why(&settings, act.kind, stop, x.limit, quantity, x.wanted, x.share_cap, x.next_sells, x.sell.as_ref().map(|s| &s.0), &line_outcome, x.speed.as_deref(), x.duration),
             };
+            // The player's own figure in place of the tuning: its reason.
+            if let Some(reason) = x.personal.as_deref().filter(|r| !r.is_empty()) {
+                why_text = own_reason(&why_text, reason);
+            }
             // The player's measured minutes; until then the addon's own,
             // said an estimate (`minutes_why` beside them).
             let (line_minutes, minutes_why) = match (minutes, x.untimed) {
@@ -1330,6 +1355,19 @@ fn queue_of(settings: &Settings, book: Option<&PriceBook>, own: &BTreeMap<ItemId
 /// "Incassi in ~2 giorni, come in «Le tue scorte»: alla tua quota delle
 /// vendite (10%) o più." — the days of a line another page works out
 /// ([`capital_core::liquidity::days_to_sell`]), said as that page's.
+/// A line's reason with the player's own beside it: `because your last 5
+/// auctions of this item sold within a day` as a sentence of its own.
+pub(crate) fn own_reason(why: &str, reason: &str) -> String {
+    let mut c = reason.chars();
+    let first = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+    let why = why.trim_end();
+    if why.is_empty() {
+        return format!("{first}.");
+    }
+    let sep = if why.ends_with(['.', '!', '?']) { " " } else { ". " };
+    format!("{why}{sep}{first}.")
+}
+
 fn borrowed_words(settings: &Settings, days: f64, from: Borrowed) -> String {
     let when = crate::analysis::sell_when(settings, days);
     let share = (settings.market_share * 100.0).round();

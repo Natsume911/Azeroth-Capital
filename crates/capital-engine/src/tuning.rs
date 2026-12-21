@@ -14,12 +14,16 @@
 //! Each is used only while it beats the prior on the player's results,
 //! scored before they entered its fit; two worse weeks in a row send it
 //! back to the prior, and the record says so.
+//!
+//! Where the player's personal rates ([`crate::learn`]) know an item better
+//! (their guards, kept here too: `personal_price`, `personal_sale`), they
+//! take the place of `ψ` and of the correction of the chance, never on top.
 
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::calibration::own::{psi_ladder, sell_ladder, week_of, width_ladder, BandCase, Ladder, PriceCase, SellCase, WINDOW_DAYS};
+use capital_core::calibration::own::{psi_ladder, sell_ladder, week_of, width_ladder, BandCase, Guard, Ladder, PriceCase, SellCase, WINDOW_DAYS};
 use capital_core::liquidity::SellCalibration;
 use capital_core::outcome::{OwnEvidence, OwnLevel};
 use capital_core::record::Outcome as AuctionOutcome;
@@ -63,6 +67,13 @@ pub struct Tuning {
     /// Minutes an action at the house and a craft take, once measured.
     pub minutes_house: Option<f64>,
     pub minutes_craft: Option<f64>,
+    /// The guards of the personal rates in the plan
+    /// ([`crate::learn::plan_guards`]): the price a batch reaches in place
+    /// of `ψ`, the chance a listing sells in place of the correction above.
+    #[serde(default)]
+    pub personal_price: Guard,
+    #[serde(default)]
+    pub personal_sale: Guard,
 }
 
 impl Tuning {
@@ -181,6 +192,7 @@ impl Engine {
         let (cal, sell) = sell_ladder(&cases.sells, now);
         let inside = cases.said.iter().filter(|c| now - c.at <= WINDOW_DAYS * DAY && c.stretch() <= 1.0).count() as u32;
         let minutes = self.action_minutes(now)?;
+        let (personal_price, personal_sale) = crate::learn::plan_guards(&self.learned_cases(None, now)?, &cases.prices, &cases.sells, now);
         Ok(Tuning {
             at: now,
             psi: psi_ladder(&cases.prices, now),
@@ -191,6 +203,8 @@ impl Engine {
             batches_inside: inside,
             minutes_house: minutes.map(|m| m.at_house),
             minutes_craft: minutes.map(|m| m.craft),
+            personal_price,
+            personal_sale,
         })
     }
 
