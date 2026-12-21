@@ -688,6 +688,7 @@ function Planner(p: { characterId: string | null }) {
                       <Chip text={Fmt.purpose("earn").text} color={Fmt.purpose("earn").color} title={Fmt.purpose("earn").title} />
                     </div>
                     {s.used_for.length > 0 && <div class="caption">{L("per ", "for ") + s.used_for.slice(0, 3).join(", ")}</div>}
+                    {s.convert_text && <div class="caption selectable">{s.convert_text}</div>}
                     {s.event_note && <EventNote text={s.event_note} />}
                   </div>
                   <Coins copper={s.cost} />
@@ -886,9 +887,11 @@ function StockAdvice() {
       // What the units held were bought for, beside what they net today, under it.
       render: (a) => {
         const paid = paidLine(a);
+        const title = [stockDetail(a), a.convert_text, paid].filter((t) => t).join("\n");
         return (
-          <div class="cr-advice" title={paid ? `${stockDetail(a)}\n${paid}` : stockDetail(a)}>
+          <div class="cr-advice" title={title}>
             {stockLine(a, true)}
+            {a.convert_text && <div class="caption muted">{a.convert_text}</div>}
             {paid && <div class="caption muted">{paid}</div>}
           </div>
         );
@@ -1314,7 +1317,17 @@ function PathTo300(p: { characterId: string | null }) {
             rows={v.shopping}
             rowKey={(b) => b.item_id}
             columns={[
-              { key: "name", title: L("Oggetto", "Item"), sort: byText((b) => b.name), render: (b) => <a onClick={() => store.openItem(b.item_id, b.name)}>{b.name}</a> },
+              {
+                key: "name",
+                title: L("Oggetto", "Item"),
+                sort: byText((b) => b.name),
+                render: (b) => (
+                  <>
+                    <a onClick={() => store.openItem(b.item_id, b.name)}>{b.name}</a>
+                    {b.convert_text && <div class="caption selectable">{b.convert_text}</div>}
+                  </>
+                ),
+              },
               { key: "qty", title: L("Quantità", "Quantity"), num: true, sort: byNum((b) => b.quantity), render: (b) => b.quantity },
               { key: "short", title: L("Non in vendita", "Not on sale"), num: true, sort: byNum((b) => b.short), render: (b) => (b.short > 0 ? <span class="caution">{b.short}</span> : "") },
               { key: "where", title: L("Dove", "Where"), render: (b) => (b.vendor ? L("mercante", "merchant") : L("asta", "auction")) },

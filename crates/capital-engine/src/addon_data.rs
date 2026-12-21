@@ -1648,7 +1648,12 @@ fn stock_text(settings: &crate::Settings, a: &crate::stock::StockAdvice) -> Stri
         },
         "sell" => {
             let days = a.days_to_sell.map(|d| if d < 1.0 { tr(settings, "meno di un giorno", "under a day") } else { trf(settings, "{d} giorni", "{d} days", &[("d", &format!("{d:.0}"))]) }).unwrap_or_default();
-            trf(settings, "Vendila all'asta: se ne va in {days}.", "Sell it at auction: it goes in {days}.", &[("days", &days)])
+            let sell = trf(settings, "Vendila all'asta: se ne va in {days}.", "Sell it at auction: it goes in {days}.", &[("days", &days)]);
+            // (Essences converted first: how.)
+            match &a.convert_text {
+                Some(c) => format!("{c}. {sell}"),
+                None => sell,
+            }
         }
         "vendor" => trf(settings, "Il mercante paga di più: {value}.", "A vendor pays more: {value}.", &[("value", &crate::i18n::money(&settings.language, a.value))]),
         _ => tr(settings, "Tienila.", "Keep it."),

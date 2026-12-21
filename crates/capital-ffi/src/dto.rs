@@ -1612,6 +1612,10 @@ pub struct StockAdviceInfo {
     pub paid_units: u64,
     pub net_unit: Option<i64>,
     pub paid_diff: Option<i64>,
+    /// Essences sold converted first (lesser combined three by three, or a
+    /// greater split), when that nets more, in words: "Combine them before
+    /// selling (right-click): 2 Greater Eternal Essence fetch 1g more".
+    pub convert_text: Option<String>,
 }
 
 impl From<engine::StockAdvice> for StockAdviceInfo {
@@ -1647,6 +1651,7 @@ impl From<engine::StockAdvice> for StockAdviceInfo {
             paid_units: a.paid_units,
             net_unit: a.net_unit,
             paid_diff: a.paid_diff,
+            convert_text: a.convert_text,
         }
     }
 }
@@ -4060,10 +4065,11 @@ pub struct PlanLineInfo {
     /// December): expected +3g 10s, made +2g 40s; sold 18 of 20 in about 2
     /// days".
     pub last_time: Option<String>,
-    /// A batch whose essences are bought as the other essence of their tier
-    /// (split or combined in the bags), the purchase in words.
+    /// Essences split or combined in the bags, in words: a batch's bought
+    /// as the other essence of their tier, or a sale from stock converted
+    /// first.
     #[serde(default)]
-    pub buy_note: Option<String>,
+    pub essence_note: Option<String>,
     /// The action in a few words, for a simple card ("Craft 10", "Buy 12,
     /// at most 1g 20s each, and resell at auction", "Sell 5"); a
     /// purchase's most a unit may cost.
@@ -4324,7 +4330,7 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     doubt: l.doubt,
                     doubt_text: l.doubt_text,
                     last_time: l.last_time,
-                    buy_note: l.buy_note,
+                    essence_note: l.essence_note,
                     advice: l.advice,
                     buy_max: l.buy_max,
                     sell_when: l.sell_when,

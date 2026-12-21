@@ -116,6 +116,12 @@ pub struct StockAdvice {
     pub net_unit: Option<Copper>,
     #[serde(default)]
     pub paid_diff: Option<Copper>,
+    /// Essences sold converted first, when that nets more (lesser combined
+    /// three by three, or a greater split: [`capital_core::disenchant::essence_sale`]):
+    /// the sale's `value` counts it, `sell_net` stays what selling them as
+    /// they are nets; how, in words.
+    #[serde(default)]
+    pub convert_text: Option<String>,
 }
 
 impl Engine {
@@ -302,6 +308,16 @@ impl Engine {
             if value <= 0 && best.is_none() {
                 continue;
             }
+            // Essences sold converted first, when that nets more: the
+            // sale is worth that, and says how.
+            let mut value = value;
+            let mut convert_text = None;
+            if action == "sell" {
+                if let Some(es) = capital_core::disenchant::essence_sale(item, quantity, |id, n| book.net_sale_value(id, n)) {
+                    value = value.max(es.net);
+                    convert_text = Some(crate::analysis::essence_sale_words(&settings, &book.name(es.item_id), &es));
+                }
+            }
             // Sold at auction: the length of the auction and how soon it
             // sells, the margin being what the sale brings over a merchant.
             if action == "sell" {
@@ -342,6 +358,7 @@ impl Engine {
                 paid_units,
                 net_unit,
                 paid_diff,
+                convert_text,
             });
         }
         // What each sale brings, as a range, and whether waiting pays.
@@ -408,6 +425,54 @@ mod tests {
         let (_, cost, units) = payload.paid.iter().find(|(i, _, _)| *i == 900_010).copied().unwrap();
         assert_eq!(cost, 1_000);
         assert!(units >= a.paid_units && units <= 20);
+    }
+
+    #[test]
+    fn essences_held_are_sold_combined_when_that_nets_more() {
+        use capital_core::auctions::{PriceQuote, SourceKind};
+        use capital_core::disenchant::{GREATER_ETERNAL, LESSER_ETERNAL};
+        use capital_core::item::ItemInfo;
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        let quote = |item: u32, price: i64| PriceQuote {
+            item_id: item,
+            variant: String::new(),
+            min_buyout: price,
+            market_value: price,
+            median: price,
+            quantity: 20,
+            auctions: 5,
+            sold_per_day: Some(40.0),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: vec![],
+        };
+        {
+            let mut db = e.db();
+            db.upsert_items(&[ItemInfo::named(LESSER_ETERNAL, "Lesser Eternal Essence"), ItemInfo::named(GREATER_ETERNAL, "Greater Eternal Essence")], now).unwrap();
+            let mut snapshot = db.latest_snapshot(&market).unwrap().unwrap();
+            // A Lesser at 1g, a Greater at 4g: three combined fetch more.
+            snapshot.quotes.extend([quote(LESSER_ETERNAL, 10_000), quote(GREATER_ETERNAL, 40_000)]);
+            snapshot.taken_at = now + 60;
+            snapshot.source = SourceKind::Demo;
+            db.insert_snapshot(&snapshot, now + 60).unwrap();
+            let mut c = db.characters().unwrap().remove(0);
+            c.holdings.push(Holding { item_id: LESSER_ETERNAL, variant: String::new(), quantity: 7, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None });
+            db.upsert_character(&c).unwrap();
+        }
+        let advice = e.stock_advice(&market, now + 120).unwrap();
+        let a = advice.iter().find(|a| a.item_id == LESSER_ETERNAL).expect("the Lesser held");
+        assert_eq!(a.action, "sell");
+        let settings = e.settings().unwrap();
+        let (_, book) = crate::analysis::book_for(&e.db(), &settings, &market).unwrap().unwrap();
+        let combined = book.net_sale_value(GREATER_ETERNAL, 2).unwrap() + book.net_sale_value(LESSER_ETERNAL, 1).unwrap();
+        assert!(combined > a.sell_net.unwrap());
+        assert_eq!(a.value, combined, "two Greater and one Lesser");
+        let text = a.convert_text.as_deref().expect("said");
+        assert!(text.starts_with("Combine them before selling (right-click): 2 Greater Eternal Essence fetch "), "{text}");
     }
 
     #[test]

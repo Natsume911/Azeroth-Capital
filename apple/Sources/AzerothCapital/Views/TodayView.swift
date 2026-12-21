@@ -665,6 +665,9 @@ struct TodayView: View {
                             if let facts = t.nextFacts {
                                 Text(facts).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                             }
+                            if let note = l.essenceNote {
+                                Text(note).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                            }
                             if let last = l.lastTime {
                                 Text(last).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                             }
@@ -1090,6 +1093,13 @@ struct TodayView: View {
             .font(.acCaption)
             .foregroundStyle(Color.muted)
             .padding(.leading, 26)
+            // Essences bought as the other one of their tier: what to do.
+            if let note = l.essenceNote {
+                Text(note).font(.acCaption).foregroundStyle(Color.faint)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 26)
+            }
             // How the last advice of this item went, from the player's own records.
             if let last = l.lastTime {
                 Text(last).font(.acCaption).foregroundStyle(Color.faint)

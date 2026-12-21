@@ -3,6 +3,15 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **Essences bought in whichever form costs less.** One Greater essence splits into three Lesser and three Lesser make one Greater (a right-click in the bags, at no cost), so a Lesser the plan needs may cost less bought as Greater and split, and the other way round. Wherever Azeroth Capital buys or prices an essence, it now takes the cheaper of the two: a recipe's materials and its profit (the profession window's labels, the app's crafting pages), an enchanting service's materials and its suggested price, the plan's shopping lines and complete sets, the path to 300 and the lists handed to Auctionator. Only units on sale count: the other form's within its own most to pay (three times a Lesser's, a third of a Greater's), so a conversion is offered only when it is really there, and never without a price for both. A Lesser left over by a split stays yours, for the next craft; in the comparison it counts at what selling it nets after the house's cut, never above what it cost through the split. The line says what to do: *Buy 2 Greater Eternal Essence to split (right-click): 6 Lesser Eternal Essence at 1g 20s each instead of 1g 50s* (*Compra 2 Greater Eternal Essence da dividere (clic destro): …*), in the game's shopping list, the chips, the buy page and the terminal, Auctionator searches the form to buy with its quantity and most to pay, and the app says it on the shopping list, on *Path to 300*'s *To buy* and under the batch on *Today*. An essence of the other form you already hold covers the need first, so what was bought is never bought again before you split it.
+- **Essences you hold, sold converted when that pays.** The app's stock advice counts what Lesser combined three by three, or a Greater split, fetch when that is more than selling them as they are, and says it: *Combine them before selling (right-click): 2 Greater Eternal Essence fetch 12s more*.
+
+### Fixed
+- **A disenchant counts each essence at the better of its two forms.** The value of disenchanting, the verdict of the tooltip, the gear to buy and disenchant, a craft's disenchant outlet and the item page counted a Lesser essence at its own price even when a third of a Greater fetched more, while the essence's own tooltip already said to convert it (a green weapon giving Lesser Magic Essence at 10s, the Greater at 45s: about 6s less a disenchant than it is worth). A Lesser now counts the better of its own value and a third of a Greater's, a Greater the better of its own and three Lesser's, each after the house's cut; with a price missing, as before.
+
 ## 0.17.1
 
 ### Fixed

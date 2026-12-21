@@ -921,6 +921,7 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
         ))}
         <WhyButton open={why} onToggle={() => setWhy(!why)} />
       </div>
+      {l.essence_note && <div class="caption dx-plan-last selectable">{l.essence_note}</div>}
       {l.last_time && <div class="caption dx-plan-last selectable">{l.last_time}</div>}
       {why && (
         <div class="td-why-wrap">
@@ -1224,6 +1225,7 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
         </div>
         <div class="dx-callout">{moveWhy(t)}</div>
         {t.next_facts && <div class="caption dx-move-facts">{t.next_facts}</div>}
+        {top.essence_note && <div class="caption dx-move-facts">{top.essence_note}</div>}
         {top.last_time && <div class="caption dx-move-facts">{top.last_time}</div>}
         <div class="dx-move-gold">
           <span class="caption">{top.kind === "sell" ? L("In più rispetto al mercante: ", "Over a merchant's price: ") : L("Guadagno previsto: ", "Expected gain: ")}</span>

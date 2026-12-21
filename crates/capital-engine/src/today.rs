@@ -143,11 +143,12 @@ pub struct TodayLine {
     /// player's own records ([`crate::advice_log::last_time_words`]).
     #[serde(default)]
     pub last_time: Option<String>,
-    /// A batch whose essences are bought as the other essence of their
-    /// tier (split or combined in the bags), the purchase in words
-    /// ([`crate::analysis::essence_words`]).
+    /// Essences split or combined in the bags: a batch's bought as the
+    /// other essence of their tier, the purchase in words
+    /// ([`crate::analysis::essence_words`]); a sale from stock converted
+    /// first, how ([`crate::analysis::essence_sale_words`]).
     #[serde(default)]
-    pub buy_note: Option<String>,
+    pub essence_note: Option<String>,
     /// The action in a few words, for a card ("Craft 10", "Buy 12, at most
     /// 1g 20s each, and resell at auction", "Sell 5";
     /// [`crate::today_detail::advice_words`]), and for a purchase the most
@@ -550,12 +551,12 @@ impl Engine {
         let mut slow = Vec::new();
         let mut behind = Vec::new();
         // Essences bought as the other one of their tier, in words, by craft.
-        let mut buy_notes: HashMap<u32, String> = HashMap::new();
+        let mut essence_notes: HashMap<u32, String> = HashMap::new();
         if let Some(p) = &plan {
             for (s, words) in p.shopping.iter().zip(self.plan_buy_words(p)?) {
                 let Some(words) = words else { continue };
                 for (spell, _) in &s.for_crafts {
-                    buy_notes.entry(*spell).and_modify(|n| n.push_str(&format!("; {words}"))).or_insert_with(|| words.clone());
+                    essence_notes.entry(*spell).and_modify(|n| n.push_str(&format!("; {words}"))).or_insert_with(|| words.clone());
                 }
             }
         }
@@ -734,6 +735,8 @@ impl Engine {
         // are not sold as well.
         let taken: std::collections::HashMap<u32, u64> = plan.as_ref().map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
         let stock = self.stock_advice_except(market, now, &taken).unwrap_or_default();
+        // (Essences sold converted first: how, by item.)
+        let sell_notes: HashMap<u32, String> = stock.iter().filter(|a| a.action == "sell").filter_map(|a| a.convert_text.clone().map(|t| (a.item_id, t))).collect();
         if let Some(book) = &book {
             for a in stock.iter().filter(|a| a.action == "sell") {
                 // (The units the crafts take are left out of the advice.)
@@ -943,7 +946,7 @@ impl Engine {
                 doubt,
                 doubt_text,
                 last_time: last_times.get(&(advice_kind(kind_label).to_string(), act.item_id)).cloned(),
-                buy_note: buy_notes.get(&x.spell_id).filter(|_| x.spell_id != 0).cloned(),
+                essence_note: if act.kind == ActionKind::Sell { sell_notes.get(&act.item_id).cloned() } else { essence_notes.get(&x.spell_id).filter(|_| x.spell_id != 0).cloned() },
                 advice: advice_words(&settings, kind_label, quantity, l.gold, x.buy_max),
                 buy_max: x.buy_max,
                 roi,
@@ -1638,7 +1641,7 @@ mod tests {
             doubt: Vec::new(),
             doubt_text: None,
             last_time: None,
-            buy_note: None,
+            essence_note: None,
             advice: String::new(),
             buy_max: None,
             sell_when: String::new(),

@@ -545,6 +545,22 @@ pub fn essence_words(settings: &Settings, name: &str, wanted: &str, b: &capital_
     }
 }
 
+/// Essences held sold converted first, in a sentence (`name`: the essence
+/// made): "Combine them before selling (right-click): 2 Greater Eternal
+/// Essence fetch 1g more".
+pub fn essence_sale_words(settings: &Settings, name: &str, s: &capital_core::disenchant::EssenceSale) -> String {
+    let (made, gain) = (s.made.to_string(), crate::i18n::coins(&settings.language, s.gain));
+    let values: [(&str, &dyn std::fmt::Display); 3] = [("made", &made), ("name", &name), ("gain", &gain)];
+    match s.way {
+        capital_core::disenchant::Conversion::Join => {
+            trf(settings, "Uniscile prima di vendere (clic destro): {made} {name} rendono {gain} in più", "Combine them before selling (right-click): {made} {name} fetch {gain} more", &values)
+        }
+        capital_core::disenchant::Conversion::Split => {
+            trf(settings, "Dividile prima di vendere (clic destro): {made} {name} rendono {gain} in più", "Split them before selling (right-click): {made} {name} fetch {gain} more", &values)
+        }
+    }
+}
+
 /// How long a batch of `units` takes to sell behind the units on sale (the
 /// player's own among them) at the sales a day the plan counts, and the
 /// sentence that says it with where the sales come from: "Sells in ~2
@@ -1420,6 +1436,67 @@ mod tests {
         }
         drop(db);
         (e, m, characters.remove(0))
+    }
+
+    #[test]
+    fn an_essence_bought_as_the_other_one_of_its_tier_is_said_in_words() {
+        use capital_core::disenchant::{Conversion, EssenceBuy, GREATER_ETERNAL, LESSER_ETERNAL};
+        let en = Settings::default();
+        let it = Settings { language: "it".into(), ..Settings::default() };
+        let de = Settings { language: "de".into(), ..Settings::default() };
+        let split = EssenceBuy { way: Conversion::Split, item_id: GREATER_ETERNAL, units: 2, wanted: 6, extra: 0, cost: 72_000, worth: 72_000, direct: Some(90_000) };
+        assert_eq!(essence_words(&en, "Greater Eternal Essence", "Lesser Eternal Essence", &split), "Buy 2 Greater Eternal Essence to split (right-click): 6 Lesser Eternal Essence at 1g 20s each instead of 1g 50s");
+        assert_eq!(essence_words(&it, "Greater Eternal Essence", "Lesser Eternal Essence", &split), "Compra 2 Greater Eternal Essence da dividere (clic destro): 6 Lesser Eternal Essence a 1g 20s l'una invece di 1g 50s");
+        assert!(essence_words(&de, "Greater Eternal Essence", "Lesser Eternal Essence", &split).contains("Rechtsklick"), "from the catalogue");
+        let join = EssenceBuy { way: Conversion::Join, item_id: LESSER_ETERNAL, units: 9, wanted: 3, extra: 0, cost: 96_000, worth: 96_000, direct: None };
+        assert_eq!(essence_words(&en, "Lesser Eternal Essence", "Greater Eternal Essence", &join), "Buy 9 Lesser Eternal Essence to combine (right-click): 3 Greater Eternal Essence at 3g 20s each");
+        // A plan: an enchant of three Lesser, the Greater cheaper split.
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        let m = e.active_market().unwrap();
+        let mut db = e.db();
+        const ROD: ItemId = 990_503;
+        const ROD_SPELL: u32 = 990_602;
+        db.upsert_items(&[ItemInfo::named(LESSER_ETERNAL, "Lesser Eternal Essence"), ItemInfo::named(GREATER_ETERNAL, "Greater Eternal Essence"), ItemInfo::named(ROD, "Demo Rod")], NOW).unwrap();
+        let mut snapshot = db.latest_snapshot(&m).unwrap().unwrap();
+        snapshot.quotes.retain(|q| ![LESSER_ETERNAL, GREATER_ETERNAL, ROD].contains(&q.item_id));
+        snapshot.quotes.extend([quote(LESSER_ETERNAL, 15_000, 40, Some(30.0)), quote(GREATER_ETERNAL, 36_000, 10, Some(10.0)), quote(ROD, 90_000, 2, Some(10.0))]);
+        snapshot.taken_at = NOW + 60;
+        snapshot.source = SourceKind::Demo;
+        db.insert_snapshot(&snapshot, NOW + 60).unwrap();
+        let recipe = Recipe {
+            spell_id: ROD_SPELL,
+            name: "Demo Rod".into(),
+            profession: "enchanting".into(),
+            product_id: ROD,
+            yield_min: 1,
+            yield_max: 1,
+            reagents: vec![Reagent { item_id: LESSER_ETERNAL, quantity: 3 }],
+            recipe_item_id: None,
+            taught_by: vec![],
+            skill_required: None,
+            cooldown_secs: None,
+            aliases: Vec::new(),
+        };
+        db.upsert_recipes("addon", &[recipe], NOW).unwrap();
+        let mut crafter = db.characters().unwrap().into_iter().find(|c| c.trades_in(&m)).unwrap();
+        crafter.known_recipes.push(ROD_SPELL);
+        crafter.money = 50_000_000;
+        crafter.holdings.retain(|h| ![LESSER_ETERNAL, GREATER_ETERNAL].contains(&h.item_id));
+        db.upsert_character(&crafter).unwrap();
+        drop(db);
+        let p = e.production_plan_at(&m, Some(&crafter.id), Some(50_000_000), false, NOW + 120).unwrap();
+        let k = p.shopping.iter().position(|s| s.item_id == LESSER_ETERNAL).expect("the Lesser are bought");
+        let line = &p.shopping[k];
+        let c = line.convert.expect("as Greater split");
+        assert_eq!((c.item_id, c.units * 3, line.cost), (GREATER_ETERNAL, line.quantity, c.units as i64 * 36_000));
+        let words = e.plan_buy_words(&p).unwrap();
+        assert_eq!(words[k].as_deref(), Some(format!("Buy {} Greater Eternal Essence to split (right-click): {} Lesser Eternal Essence at 1g 20s each instead of 1g 50s", c.units, line.quantity).as_str()));
+        assert!(words.iter().enumerate().all(|(i, w)| i == k || w.is_none()), "only the essence's line");
+        // Today's batch says it too.
+        let today = e.today(&m, Some(&crafter.id), NOW + 120).unwrap();
+        let rod = today.lines.iter().find(|l| l.spell_id == ROD_SPELL).expect("the batch is in today's plan");
+        assert_eq!(rod.essence_note.as_deref(), words[k].as_deref());
     }
 
     fn helm_line(p: &ProductionPlan) -> Option<&capital_core::planner::PlannedCraft> {

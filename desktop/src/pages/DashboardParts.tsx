@@ -190,7 +190,7 @@ export function StockRow(p: { a: StockAdviceInfo; scale: RangeScale | null }) {
         {sale && <SaleChips duration={a.duration_hours} speed={a.speed} />}
       </span>
       <span title={label ?? undefined}>{figure}</span>
-      {tip.pop(<TipLines title={name} lines={[label ? `${label}.` : null, stockDetail(a), paidLine(a)]} note={holdersText(a) || null} />)}
+      {tip.pop(<TipLines title={name} lines={[label ? `${label}.` : null, stockDetail(a), a.convert_text, paidLine(a)]} note={holdersText(a) || null} />)}
     </button>
   );
 }

@@ -635,6 +635,8 @@ export interface ShoppingLine {
   used_for: string[];
   /** A coming game event moves this reagent. */
   event_note: string | null;
+  /** An essence bought by way of the other essence of its tier (split or combined in the bags), in words: "Buy 2 Greater Eternal Essence to split (right-click): 6 Lesser Eternal Essence at 1g 20s each instead of 1g 50s". */
+  convert_text: string | null;
 }
 
 export interface StockUse {
@@ -1036,6 +1038,8 @@ export interface StockAdviceInfo {
   paid_units: number;
   net_unit: number | null;
   paid_diff: number | null;
+  /** Essences sold converted first (lesser combined three by three, or a greater split), when that nets more, in words: "Combine them before selling (right-click): 2 Greater Eternal Essence fetch 1g more". */
+  convert_text: string | null;
 }
 
 /** Outcome of a Battle.net account link or profile refresh. */
@@ -1830,6 +1834,8 @@ export interface LevelingBuyInfo {
   short: number;
   total: number;
   vendor: boolean;
+  /** An essence bought by way of the other essence of its tier (split or combined in the bags), in words: "Buy 2 Greater Eternal Essence to split (right-click): 6 Lesser Eternal Essence at 1g 20s each instead of 1g 50s". */
+  convert_text: string | null;
 }
 
 /** The cheapest way from a character's skill to the target, at today's prices of one house. */
@@ -2060,6 +2066,8 @@ export interface PlanLineInfo {
   doubt_text: string | null;
   /** How the last advice of this kind and item went: "Last time (12 December): expected +3g 10s, made +2g 40s; sold 18 of 20 in about 2 days". */
   last_time: string | null;
+  /** Essences split or combined in the bags, in words: a batch's bought as the other essence of their tier, or a sale from stock converted first. */
+  essence_note: string | null;
   /** The action in a few words, for a simple card ("Craft 10", "Buy 12, at most 1g 20s each, and resell at auction", "Sell 5"); a purchase's most a unit may cost. */
   advice: string;
   buy_max: number | null;

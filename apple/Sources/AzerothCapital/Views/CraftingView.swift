@@ -530,6 +530,9 @@ struct PlannerView: View {
                                         if !s.usedFor.isEmpty {
                                             Text(L("per ", "for ") + s.usedFor.prefix(3).joined(separator: ", ")).font(.acCaption).foregroundStyle(Color.muted)
                                         }
+                                        if let convert = s.convertText {
+                                            Text(convert).font(.acCaption).foregroundStyle(Color.muted).textSelection(.enabled)
+                                        }
                                         if let note = s.eventNote {
                                             Label(note, systemImage: "flag.2.crossed").font(.acCaption).foregroundStyle(Color.gold)
                                         }
@@ -761,11 +764,14 @@ struct StockAdviceView: View {
                     TableColumn(L("Cosa fare", "What to do"), value: \.adviceActionSortKey) { a in
                         VStack(alignment: .leading, spacing: 1) {
                             Text(StockAdviceView.short(a)).font(.acCallout).lineLimit(1)
+                            if let convert = a.convertText {
+                                Text(verbatim: convert).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
+                            }
                             if let paid = StockAdviceView.paid(a) {
                                 Text(verbatim: paid).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                             }
                         }
-                        .help([StockAdviceView.detail(a), StockAdviceView.paid(a) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
+                        .help([StockAdviceView.detail(a), a.convertText ?? "", StockAdviceView.paid(a) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
                     }
                     .width(min: 180, ideal: 240)
                     // One figure per stack: what a sale takes in after the
@@ -972,7 +978,7 @@ struct StockAdviceRow: View {
         let craft = a.action == "craft" && a.craft != nil
         let label = a.action == "sell" ? L("Incassi (dopo il taglio della casa d'aste).", "Takings (after the auction house cut).")
             : craft ? L("In più rispetto a venderli.", "Over selling them.") : ""
-        let tip = [a.name, label, StockAdviceView.detail(a), StockAdviceView.paid(a) ?? "", StockAdviceView.holders(a)].filter { !$0.isEmpty }.joined(separator: "\n")
+        let tip = [a.name, label, StockAdviceView.detail(a), a.convertText ?? "", StockAdviceView.paid(a) ?? "", StockAdviceView.holders(a)].filter { !$0.isEmpty }.joined(separator: "\n")
         let purpose: [RowTag] = a.action == "sell" || craft ? [Fmt.purpose("earn")] : []
         Button { model.openItem(a.itemId, name: a.name) } label: {
             HStack(spacing: 8) {
@@ -1197,7 +1203,12 @@ struct PathTo300View: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     ForEach(v.shopping, id: \.itemId) { b in
                                         HStack {
-                                            Button(b.name) { model.openItem(b.itemId, name: b.name) }.buttonStyle(GoldLink())
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                Button(b.name) { model.openItem(b.itemId, name: b.name) }.buttonStyle(GoldLink())
+                                                if let convert = b.convertText {
+                                                    Text(convert).font(.acCaption).foregroundStyle(Color.muted).textSelection(.enabled)
+                                                }
+                                            }
                                             Spacer()
                                             Text(Fmt.int(b.quantity)).monospacedDigit()
                                             if b.short > 0 {

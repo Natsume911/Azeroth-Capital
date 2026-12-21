@@ -588,6 +588,38 @@ pub fn essence_each(b: &EssenceBuy) -> (Copper, Option<Copper>) {
     (per(b.cost, made), b.direct.map(|d| per(d, (b.wanted.max(1)) as Copper)))
 }
 
+/// Selling essences held converted first: the other essence of the tier
+/// made, how many, what selling them nets and how much more than selling
+/// the held ones as they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EssenceSale {
+    pub way: Conversion,
+    pub item_id: ItemId,
+    pub made: u64,
+    pub net: Copper,
+    pub gain: Copper,
+}
+
+/// Selling `quantity` held units of the essence `item` converted first,
+/// when that nets more than selling them as they are (`net(item, units)`:
+/// what selling them nets, `None` without a price): lesser combined three
+/// by three into greater (the ones over a multiple of three sold as they
+/// are), a greater split into three lesser. `None` for an item that is no
+/// essence, a price missing (never guessed) or nothing more.
+pub fn essence_sale(item: ItemId, quantity: u64, net: impl Fn(ItemId, u64) -> Option<Copper>) -> Option<EssenceSale> {
+    let (other, greater) = essence_pair(item)?;
+    let as_is = net(item, quantity)?;
+    let (way, made, converted) = if greater {
+        (Conversion::Split, quantity.saturating_mul(3), net(other, quantity.saturating_mul(3))?)
+    } else {
+        let made = quantity / 3;
+        let rest = quantity - made * 3;
+        let rest_net = if rest > 0 { net(item, rest)? } else { 0 };
+        (Conversion::Join, made, if made > 0 { net(other, made)?.saturating_add(rest_net) } else { return None })
+    };
+    (made > 0 && converted > as_is).then_some(EssenceSale { way, item_id: other, made, net: converted, gain: converted - as_is })
+}
+
 /// Buying `n` units of `item` at this house by way of the other essence
 /// of its tier, when that costs less than `own` (what the `n` cost bought
 /// as they are; `None`: fewer are on sale) by [`essence_buy`]: the other
@@ -1174,6 +1206,28 @@ mod tests {
         }
         let s = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 1_000, quotes };
         PriceBook::new(&s, &[ItemInfo::named(LESSER_ETERNAL, "Lesser Eternal Essence"), ItemInfo::named(GREATER_ETERNAL, "Greater Eternal Essence")], FeeSchedule::FACTION)
+    }
+
+    #[test]
+    fn essences_held_are_sold_converted_when_that_nets_more() {
+        // A Lesser nets 1g, a Greater 3g 50s.
+        let net = |item: ItemId, n: u64| match item {
+            LESSER_ETERNAL => Some(10_000 * n as Copper),
+            GREATER_ETERNAL => Some(35_000 * n as Copper),
+            _ => None,
+        };
+        // Seven Lesser: two Greater (7g) and one Lesser (1g), against 7g.
+        assert_eq!(essence_sale(LESSER_ETERNAL, 7, net), Some(EssenceSale { way: Conversion::Join, item_id: GREATER_ETERNAL, made: 2, net: 80_000, gain: 10_000 }));
+        assert_eq!(essence_sale(LESSER_ETERNAL, 2, net), None, "fewer than three: nothing to combine");
+        assert_eq!(essence_sale(GREATER_ETERNAL, 2, net), None, "three Lesser fetch less than a Greater");
+        let cheap = |item: ItemId, n: u64| match item {
+            LESSER_ETERNAL => Some(15_000 * n as Copper),
+            GREATER_ETERNAL => Some(36_000 * n as Copper),
+            _ => None,
+        };
+        assert_eq!(essence_sale(GREATER_ETERNAL, 2, cheap).map(|s| (s.way, s.made, s.gain)), Some((Conversion::Split, 6, 18_000)));
+        assert_eq!(essence_sale(GREATER_ETERNAL, 2, |item, n| (item == GREATER_ETERNAL).then_some(36_000 * n as Copper)), None, "no price for the Lesser");
+        assert_eq!(essence_sale(STRANGE_DUST, 9, cheap), None);
     }
 
     #[test]

@@ -1388,6 +1388,51 @@ mod tests {
     }
 
     #[test]
+    fn an_essence_the_path_buys_as_the_other_one_of_its_tier_is_said() {
+        use capital_core::auctions::{MarketSnapshot, PriceLevel, PriceQuote, SourceKind};
+        use capital_core::disenchant::{GREATER_ETERNAL, LESSER_ETERNAL};
+        use capital_core::item::ItemInfo;
+        use capital_core::recipe::Reagent;
+        let (_, m) = demo();
+        let q = |item: u32, price: i64, units: u64| PriceQuote {
+            item_id: item,
+            variant: String::new(),
+            min_buyout: price,
+            market_value: price,
+            median: price,
+            quantity: units,
+            auctions: 1,
+            sold_per_day: Some(50.0),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: vec![PriceLevel { price, quantity: units }],
+        };
+        let snapshot = MarketSnapshot { market: m.clone(), source: SourceKind::Demo, taken_at: NOW, quotes: vec![q(LESSER_ETERNAL, 15_000, 100_000), q(GREATER_ETERNAL, 36_000, 50_000)] };
+        let book = PriceBook::new(&snapshot, &[ItemInfo::named(LESSER_ETERNAL, "Lesser Eternal Essence"), ItemInfo::named(GREATER_ETERNAL, "Greater Eternal Essence")], capital_core::fees::FeeSchedule::FACTION);
+        let rod = SkillRecipe {
+            spell_id: 990_700,
+            recipe_id: None,
+            name: "Demo Rod".into(),
+            profession: "enchanting".into(),
+            product_id: 0,
+            yield_min: 1,
+            yield_max: 1,
+            reagents: vec![Reagent { item_id: LESSER_ETERNAL, quantity: 1 }],
+            taught_by: vec![],
+            learn: None,
+            yellow: 1,
+            grey: 600,
+            cooldown_secs: None,
+        };
+        let v = path_for_anyone(&Settings::default(), &book, &m, &[rod], "enchanting", "horde", &HashMap::new()).unwrap();
+        let line = v.shopping.iter().find(|b| b.item_id == LESSER_ETERNAL).expect("the Lesser are bought");
+        let text = line.convert_text.as_deref().expect("as Greater split");
+        assert!(text.starts_with("Buy ") && text.contains(" Greater Eternal Essence to split (right-click): ") && text.ends_with("Lesser Eternal Essence at 1g 20s each instead of 1g 50s"), "{text}");
+        assert_eq!(line.total, (line.quantity.div_ceil(3) * 36_000) as i64, "the Greater's gold");
+    }
+
+    #[test]
     fn the_total_holds_ranks_and_the_trainers_fee_once_read() {
         let (e, m) = demo();
         // The demo character: Alchemy 210 of 225, level 42; the artisan
