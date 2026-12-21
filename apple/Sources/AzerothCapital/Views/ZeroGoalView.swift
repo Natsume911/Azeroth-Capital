@@ -105,10 +105,10 @@ struct ZeroGoalPanel: View {
         }
     }
 
-    static let help = L(
+    static var help: String { L(
         "L'obiettivo si sceglie dalle preimpostazioni, mai un numero scritto. Il piano dà tempo di gioco e oro: prima ciò che non chiede oro (farmare, raccogliere, vendere ciò che hai nelle borse), poi i gradini che chiedono oro man mano che l'oro cresce. La probabilità viene da 500 percorsi simulati dei giorni che restano, con il tuo ritmo misurato e i prezzi di questa casa; il giorno probabile è quello in cui 8 percorsi su 10 sono arrivati. A ogni sessione il piano si confronta con ciò che hai fatto davvero, e si corregge.",
         "The goal is chosen from the presets, never a typed number. The plan gives out play time and gold: first what needs no gold (farming, gathering, selling what the bags hold), then the rungs that need gold as the gold grows. The chance comes from 500 simulated paths of the days left, with your measured pace and this house's prices; the likely day is the one by which 8 paths in 10 have arrived. At each session the plan is set against what you really did, and corrects itself."
-    )
+    ) }
 }
 
 // MARK: - Words

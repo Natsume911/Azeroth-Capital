@@ -85,9 +85,10 @@ goal's odds do:
 
 They say **the chance by the deadline**, the chance by every day after, and
 **the day by which it is likely**: 8 paths in 10 have arrived. When the
-deadline is not likely, the answer says so and gives the day that is ("By 28
-December it is hard: it is likely (8 in 10) by 14 January"). A goal not
-likely within 120 days says that too.
+deadline is not likely, the answer says so and gives the day that is ("100g
+by 28 December: 35% · likely by 14 January", the chance to the nearest 5 %:
+500 paths support no finer figure). A goal not likely within 120 days says
+that too ("With this plan it is not likely even in 120 days.").
 
 The **lever** is the one change that moves the odds most, worked out on the
 same draws: more time a day (the next chip), one more day a week, a
