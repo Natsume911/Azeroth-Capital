@@ -1145,11 +1145,24 @@ local function rowActivities(out)
 				-- A craft of reagents the bags hold: once (the next one's
 				-- reagents are to buy), its gold when the products sell.
 				local held = o.kind == "craft" and cost <= 0
+				-- Made every day without the app (its plan's batches are
+				-- the planner's): at most the share of its product's sales
+				-- a day (History.lua H.DEAL, the resales' share).
+				local deal = ns.History and ns.History.DEAL
+				local sold = not held and o.kind == "craft" and tostring(o.key):sub(1, 7) == "recipe:" and o.item and select(3, ns.GetPrice(o.item))
+				local most = tonumber(sold) and math.max(1, floor(sold * (deal and deal.share or 0.25)))
+				local what = o.what
+				if most and most < n then
+					local f = most / n
+					gold, minutes, cost = gold * f, minutes * f, cost * f
+					-- «Crea 2 …»: the count is the first number in every language.
+					what = tostring(o.what):gsub("%d+", tostring(most), 1)
+				end
 				local a = G.Batch(o.key, o.kind, held and "once" or rep, gold, minutes, cost, unit)
 				local last = type(o.legs) == "table" and o.legs[#o.legs]
 				if held and type(last) == "table" and last.at == "auction" then a.cashDays = 1 end
 				if o.kind == "vendor" or o.kind == "service" then a.market, a.cashDays = 0, 0 end
-				a.what, a.where, a.item, a.row, a.learn = o.what, o.where, o.item, o, learn
+				a.what, a.where, a.item, a.row, a.learn = what, o.where, o.item, o, learn
 				out[#out + 1] = a
 			end
 		end

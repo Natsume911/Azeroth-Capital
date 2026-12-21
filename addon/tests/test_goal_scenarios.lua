@@ -246,7 +246,37 @@ do
 			"made today; with 1 copper, none on the days after: nothing to make it from")
 	end
 	c.recipes = nil
-	db.schematics = nil
+	db.schematics = {}
+end
+
+-- ------------------------------------------- a craft's daily batch
+-- Without the app, a recipe whose reagents are to buy is made every day:
+-- at most the share of its product's sales a day (History.lua H.DEAL's
+-- share, the one the resales and the farm spots' loot take), not the
+-- whole day's sales every day.
+do
+	character({ level = 20, money = 20 * GOLD, profs = { { "Alchimia", 60 } }, bags = { { itemID = 3371, stackCount = 65 } }, counts = { [3371] = 65 } })
+	c.recipes = { [2330] = true }
+	mock.fire("TRADE_SKILL_SHOW")
+	mock.fire("TRADE_SKILL_CLOSE")
+	local Sold = ns.History.Sold
+	ns.History.Sold = function(id, ...) if id == 118 then return 8 end return Sold(id, ...) end
+	ns.Touch()
+	goal(100 * GOLD, 30, "usual")
+	local craft
+	for _, a in ipairs(G.Activities()) do if a.kind == "craft" then craft = a end end
+	local v = ns.CraftQueue.Value(2330)
+	check(craft and craft.rep == "daily" and v and v.profit and v.profit > 0, "a recipe that pays, its reagents to buy: every day")
+	if craft and v and v.profit then
+		local most = math.max(1, math.floor(8 * ns.History.DEAL.share))
+		local day = craft.perHour * craft.cap / 60
+		check(day <= most * v.profit + 1, string.format("8 potions sell a day: %d made a day at most, %s counted (%s each)", most, ns.Coins(day), ns.Coins(v.profit)))
+		check(craft.capHour * craft.cap / 60 <= most * math.max(v.cost, 1) + 1, "and only their reagents bought")
+		check(craft.what == string.format("Craft %d Minor Healing Potion", most), "the step says as many: " .. tostring(craft.what))
+	end
+	ns.History.Sold = Sold
+	c.recipes = nil
+	db.schematics = {}
 end
 
 -- ------------------------------------------- the sweep
