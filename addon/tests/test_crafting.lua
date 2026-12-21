@@ -353,6 +353,35 @@ do
 	c.recipes[7002], c.recipes[7003], c.recipes[7004] = nil, nil, nil
 end
 
+-- An essence among the reagents: bought as the other one of its tier when
+-- that costs less (Disenchant.lua D.BuyHere), the cost with it.
+do
+	local LESSER, GREATER, ROD = 16202, 16203, 990900
+	local saved, scan = AzerothCapitalAppData, AzerothCapitalDB.scan
+	AzerothCapitalDB.scan = nil
+	AzerothCapitalAppData = { generated = mock.now - 600, market = ns.Scan.Market(), deals = {}, chars = {},
+		prices = { [LESSER] = { 15000, 15000, 30 }, [GREATER] = { 36000, 36000, 10 }, [ROD] = { 90000, 90000, 5 } } }
+	AzerothCapitalDB.schematics[7010] = { name = "Eternal Rod", prof = "Enchanting", out = ROD, min = 1, max = 1, r = { { LESSER, 3 } } }
+	-- Three Lesser at 1g 50s (4g 50s), or one Greater at 3g 60s split.
+	local v = C.Value(7010)
+	local b = v and v.reagents[1].convert
+	check(v and v.cost == 36000 and b and b.way == "split" and b.i == GREATER and b.n == 1 and b.cost == 36000 and b.direct == 45000, "the Greater split costs less: " .. tostring(v and v.cost))
+	check(v.profit == v.revenue - 36000, "and the profit counts it")
+	-- Two crafts: six Lesser from two Greater.
+	v = C.Value(7010, nil, 2)
+	check(v.cost == 72000 and v.reagents[1].convert.n == 2, "two crafts, two Greater: " .. tostring(v.cost))
+	-- The Greater at 5g: the Lesser as they are.
+	AzerothCapitalAppData.prices[GREATER] = { 50000, 50000, 10 }
+	v = C.Value(7010)
+	check(v.cost == 45000 and v.reagents[1].convert == nil, "the Greater dearer: as they are")
+	-- No price for the Greater: as today.
+	AzerothCapitalAppData.prices[GREATER] = nil
+	v = C.Value(7010)
+	check(v.cost == 45000 and v.reagents[1].convert == nil, "no price for the Greater: as they are")
+	AzerothCapitalDB.schematics[7010] = nil
+	AzerothCapitalAppData, AzerothCapitalDB.scan = saved, scan
+end
+
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))
 

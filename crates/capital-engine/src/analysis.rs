@@ -514,6 +514,37 @@ pub(crate) fn sell_when(settings: &Settings, days: f64) -> String {
     }
 }
 
+/// What to do to buy essences by way of the other essence of their tier
+/// (`name`: the one bought, `wanted`: the one needed), in a sentence: "Buy
+/// 2 Greater Eternal Essence to split (right-click): 6 Lesser Eternal
+/// Essence at 1g 20s each instead of 1g 50s"; without "instead of" when
+/// fewer are on sale as they are. The addon says the same in game
+/// (Disenchant.lua `D.BuyText`).
+pub fn essence_words(settings: &Settings, name: &str, wanted: &str, b: &capital_core::disenchant::EssenceBuy) -> String {
+    use capital_core::disenchant::{essence_each, Conversion};
+    let lang = settings.language.as_str();
+    let (each, direct) = essence_each(b);
+    let made = match b.way {
+        Conversion::Split => b.units * 3,
+        Conversion::Join => b.units / 3,
+    };
+    let (n, each) = (b.units.to_string(), crate::i18n::coins(lang, each));
+    let made = made.to_string();
+    let base: [(&str, &dyn std::fmt::Display); 5] = [("n", &n), ("name", &name), ("made", &made), ("wanted", &wanted), ("each", &each)];
+    match (b.way, direct) {
+        (Conversion::Split, Some(d)) => {
+            let d = crate::i18n::coins(lang, d);
+            trf(settings, "Compra {n} {name} da dividere (clic destro): {made} {wanted} a {each} l'una invece di {direct}", "Buy {n} {name} to split (right-click): {made} {wanted} at {each} each instead of {direct}", &[base[0], base[1], base[2], base[3], base[4], ("direct", &d)])
+        }
+        (Conversion::Split, None) => trf(settings, "Compra {n} {name} da dividere (clic destro): {made} {wanted} a {each} l'una", "Buy {n} {name} to split (right-click): {made} {wanted} at {each} each", &base),
+        (Conversion::Join, Some(d)) => {
+            let d = crate::i18n::coins(lang, d);
+            trf(settings, "Compra {n} {name} da unire (clic destro): {made} {wanted} a {each} l'una invece di {direct}", "Buy {n} {name} to combine (right-click): {made} {wanted} at {each} each instead of {direct}", &[base[0], base[1], base[2], base[3], base[4], ("direct", &d)])
+        }
+        (Conversion::Join, None) => trf(settings, "Compra {n} {name} da unire (clic destro): {made} {wanted} a {each} l'una", "Buy {n} {name} to combine (right-click): {made} {wanted} at {each} each", &base),
+    }
+}
+
 /// How long a batch of `units` takes to sell behind the units on sale (the
 /// player's own among them) at the sales a day the plan counts, and the
 /// sentence that says it with where the sales come from: "Sells in ~2
@@ -683,6 +714,19 @@ impl Engine {
         let settings = self.settings()?;
         let origin = self.sales_origin(market, now)?;
         Ok(plan.crafts.iter().map(|c| c.sell_time.as_ref().map(|t| sell_time_words(&settings, t, c.units, &origin))).collect())
+    }
+
+    /// Each shopping line's purchase by way of the other essence of its
+    /// tier, in words ([`essence_words`]), in the plan's order.
+    pub fn plan_buy_words(&self, plan: &ProductionPlan) -> Result<Vec<Option<String>>> {
+        let settings = self.settings()?;
+        let ids: Vec<u32> = plan.shopping.iter().filter_map(|s| s.convert.map(|c| c.item_id)).collect();
+        let names = self.item_names(&ids)?;
+        Ok(plan
+            .shopping
+            .iter()
+            .map(|s| s.convert.as_ref().map(|c| essence_words(&settings, names.get(&c.item_id).map_or("", String::as_str), &s.name, c)))
+            .collect())
     }
 
     /// The recipes that make no item (enchantments) each character knows,

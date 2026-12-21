@@ -435,6 +435,32 @@ local function worth(ask, sold, bps, lost, vendor, y, count, get, out, de)
 end
 C.WorthOf = worth
 
+-- The reagents of a valuation (`w`, as `worth` returns it) that are
+-- essences bought by way of the other essence of their tier when that
+-- costs less (Disenchant.lua's D.BuyHere at `price(id)`, the unit price
+-- the reagents were valued at): the units to buy of each count what that
+-- purchase does (the gold, less the lesser left over at what they net
+-- sold), the cost and the profit with them, and the reagent carries the
+-- purchase (`convert`). Held units stay as they were.
+function C.Convert(w, price, bps)
+	local D = ns.Disenchant
+	if not (D and D.BuyHere and w) then return w end
+	for _, x in ipairs(w.reagents or {}) do
+		local rest = (x.n or 0) - (x.held or 0)
+		if x.total and x.unit and not x.vendor and rest > 0 then
+			local b = D.BuyHere(x.i, rest, x.unit, price, bps)
+			if b then
+				local total = (x.heldUnit or 0) * (x.held or 0) + b.worth
+				local delta = total - x.total
+				x.total, x.convert = total, b
+				if w.cost then w.cost = w.cost + delta end
+				if w.profit then w.profit = w.profit - delta end
+			end
+		end
+	end
+	return w
+end
+
 function C.Worth(o)
 	local count, get = o.count, o.get
 	if not get then
@@ -519,6 +545,9 @@ function C.Value(spell, memo, crafts)
 	-- (The answer goes into `v` itself: auction, merchant, disenchant,
 	-- revenue, outlet, cost, profit, reagents.)
 	local w = worth(ask, sold, bps, v.depositLoss, merchant, units, #s.r, get, v, offer and offer.unit)
+	-- An essence: the other one of its tier split or combined, when that
+	-- costs less.
+	C.Convert(w, function(id) return (select(2, priceOf(id))) end, bps)
 	if not w.revenue then v.missing[#v.missing + 1] = itemName(s.out) end
 	for _, x in ipairs(w.reagents) do
 		if x.total == nil then v.missing[#v.missing + 1] = itemName(x.i) end

@@ -719,7 +719,8 @@ function L.Capital(row, path, memo, sets)
 		local v = maker and C.Value(maker, L.PathMemo(memo))
 		if v and v.cost then
 			need = 0
-			for _, x in ipairs(v.reagents) do need = need + math.max(0, x.n - (x.held or 0)) * (x.unit or 0) end
+			-- (An essence bought as the other one of its tier: that gold.)
+			for _, x in ipairs(v.reagents) do need = need + (x.convert and x.convert.cost or math.max(0, x.n - (x.held or 0)) * (x.unit or 0)) end
 		else
 			need = row.cost
 		end
@@ -731,7 +732,7 @@ function L.Capital(row, path, memo, sets)
 			local missing = math.max(0, x.n - (x.held or 0))
 			if missing > 0 then
 				if not x.unit then return nil end
-				need = need + missing * x.unit
+				need = need + (x.convert and x.convert.cost or missing * x.unit)
 			end
 		end
 	end

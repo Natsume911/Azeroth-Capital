@@ -317,11 +317,15 @@ pub fn result_unit(ask: Option<Copper>, merchant: Option<Copper>, cut_bps: u32) 
 }
 
 /// The prices of one result: today's price at auction and what a merchant
-/// pays for a unit.
+/// pays for a unit; for an essence, the same of the other essence of its
+/// tier (`other_ask`, `other_merchant`: what converting it fetches,
+/// [`essence_value`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct YieldPrice {
     pub ask: Option<Copper>,
     pub merchant: Option<Copper>,
+    pub other_ask: Option<Copper>,
+    pub other_merchant: Option<Copper>,
 }
 
 /// One result valued.
@@ -331,7 +335,9 @@ pub struct YieldValue {
     pub chance: f64,
     pub min: u32,
     pub max: u32,
-    /// What a unit is worth ([`result_unit`]); `None`: no price.
+    /// What a unit is worth ([`result_unit`]; an essence the better of
+    /// selling it as it is and converted, [`essence_value`]); `None`: no
+    /// price.
     pub unit: Option<Copper>,
 }
 
@@ -382,9 +388,11 @@ pub struct DisenchantValue {
 /// cases are `fixtures/parity.lua`'s `disenchant`): `item` is the item as
 /// a craft's product is priced (today's price, sales, cut, deposits, what
 /// a merchant pays; the yield is one), `prices` the prices of `yields`,
-/// in the same order. The best is the option worth the most; a tie, a
-/// result without a price or an item without a price at a house that may
-/// sell it leave it unknown, never guessed.
+/// in the same order; a result that is an essence is worth the better of
+/// selling it as it is and converted ([`essence_value`]). The best is the
+/// option worth the most; a tie, a result without a price or an item
+/// without a price at a house that may sell it leave it unknown, never
+/// guessed.
 pub fn disenchant_value(item: &ProductPrice, yields: &[Yield], prices: &[YieldPrice]) -> DisenchantValue {
     let own = craft_value(&ProductPrice { yield_: 1.0, ..item.clone() }, &[]);
     let mut sum = 0.0;
@@ -392,7 +400,11 @@ pub fn disenchant_value(item: &ProductPrice, yields: &[Yield], prices: &[YieldPr
     let mut lines = Vec::with_capacity(yields.len());
     for (k, y) in yields.iter().enumerate() {
         let p = prices.get(k).copied().unwrap_or_default();
-        let unit = result_unit(p.ask, p.merchant, item.cut_bps);
+        let own = result_unit(p.ask, p.merchant, item.cut_bps);
+        let unit = match essence_pair(y.item_id) {
+            Some((_, greater)) => essence_value(own, result_unit(p.other_ask, p.other_merchant, item.cut_bps), greater),
+            None => own,
+        };
         match unit {
             Some(u) => sum += y.chance * y.average() * u as f64,
             None => known = false,
@@ -480,6 +492,122 @@ pub fn essence_pair(item: ItemId) -> Option<(ItemId, bool)> {
     })
 }
 
+/// What a unit of an essence is worth counting what converting it before
+/// selling fetches, from what a unit of each essence of the tier is worth
+/// ([`result_unit`]: net of the cut, or a merchant's price): a lesser the
+/// better of its own value and a third of a greater's (rounded down), a
+/// greater the better of its own and three lesser's. Its own value when
+/// the other's is missing; `None` when its own is (never guessed). The
+/// shared cases are `fixtures/parity.lua`'s `essence_value`.
+pub fn essence_value(own: Option<Copper>, other: Option<Copper>, greater: bool) -> Option<Copper> {
+    let own = own?;
+    let converted = match other {
+        Some(o) if greater => o.saturating_mul(3),
+        Some(o) => o / 3,
+        None => return Some(own),
+    };
+    Some(own.max(converted))
+}
+
+/// The units of the other essence of the tier that give `n` of this one,
+/// and the lesser ones left over: `n` greater from `3n` lesser (none left
+/// over); `n` lesser from `⌈n/3⌉` greater split, `3⌈n/3⌉ − n` left over.
+pub fn essence_units(n: u64, greater: bool) -> (u64, u64) {
+    if greater {
+        (n.saturating_mul(3), 0)
+    } else {
+        let g = n.div_ceil(3);
+        (g, g * 3 - n)
+    }
+}
+
+/// Buying essences by way of the other essence of their tier, split or
+/// combined in the bags: what to buy and what it counts for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EssenceBuy {
+    /// `Split`: greater ones bought and split; `Join`: lesser ones bought
+    /// and combined.
+    pub way: Conversion,
+    /// The essence bought (the other one of the tier) and how many.
+    pub item_id: ItemId,
+    pub units: u64,
+    /// The units wanted, of the essence the need is for.
+    pub wanted: u64,
+    /// Lesser essences left over by a split: the player keeps them.
+    pub extra: u64,
+    /// The gold paid for the units bought.
+    pub cost: Copper,
+    /// What the purchase counts for: the gold less what the ones left over
+    /// are worth ([`essence_buy`]).
+    pub worth: Copper,
+    /// What buying the wanted units as they are costs (`None`: fewer are
+    /// on sale).
+    pub direct: Option<Copper>,
+}
+
+/// Whether buying `n` units of an essence by way of the other one of its
+/// tier ([`essence_units`]) costs less than buying them as they are: `own`
+/// what the `n` cost as they are (`None`: fewer are on sale, though the
+/// essence has a price), `other` what the other essence's units cost
+/// (`None`: not so many on sale; then nothing is converted), `spare` what
+/// a lesser left over by a split is worth sold (its price after the cut,
+/// [`result_unit`]; `None`: nothing). The ones left over are the player's
+/// stock, not thrown away: each counts at what selling it nets, never
+/// above what it cost through the split (the gold over three per greater,
+/// rounded down), the conservative of the two. Returns the units of the
+/// other essence, those left over and what the purchase counts for (the
+/// gold less the ones left over), when that is less than `own` or `own`
+/// cannot be bought. The shared cases are `fixtures/parity.lua`'s
+/// `essence_buy`.
+pub fn essence_buy(n: u64, greater: bool, own: Option<Copper>, other: Option<Copper>, spare: Option<Copper>) -> Option<(u64, u64, Copper)> {
+    if n == 0 {
+        return None;
+    }
+    let cost = other.filter(|c| *c > 0)?;
+    let (units, extra) = essence_units(n, greater);
+    let each = cost / (units.saturating_mul(3).max(1) as Copper);
+    let spare = spare.filter(|s| *s > 0).map_or(0, |s| s.min(each));
+    let worth = (cost - spare.saturating_mul(extra as Copper)).max(0);
+    match own {
+        Some(o) if worth >= o => None,
+        _ => Some((units, extra, worth)),
+    }
+}
+
+/// The price a unit comes to bought by way of the other essence (the
+/// gold over the units the purchase gives: three lesser a greater split,
+/// one greater three lesser combined), and what one costs bought as it
+/// is, each rounded up: what the shopping lines say.
+pub fn essence_each(b: &EssenceBuy) -> (Copper, Option<Copper>) {
+    let made = match b.way {
+        Conversion::Split => b.units.saturating_mul(3),
+        Conversion::Join => b.units / 3,
+    }
+    .max(1) as Copper;
+    let per = |total: Copper, n: Copper| (total + n - 1) / n;
+    (per(b.cost, made), b.direct.map(|d| per(d, (b.wanted.max(1)) as Copper)))
+}
+
+/// Buying `n` units of `item` at this house by way of the other essence
+/// of its tier, when that costs less than `own` (what the `n` cost bought
+/// as they are; `None`: fewer are on sale) by [`essence_buy`]: the other
+/// essence at what buying that many of it costs ([`PriceBook::acquire`]:
+/// the order book walked, only units on sale), a lesser left over at its
+/// value here. `None` for an item that is no essence, for one without a
+/// price here (a conversion needs the prices of both), and when the other
+/// essence is not on sale in that quantity.
+pub fn essence_buy_here(book: &PriceBook, item: ItemId, n: u64, own: Option<Copper>) -> Option<EssenceBuy> {
+    let (other, greater) = essence_pair(item)?;
+    if own.is_none() && !book.quote(item).is_some_and(|q| q.min_buyout > 0 || q.market_value > 0) {
+        return None;
+    }
+    let (units, _) = essence_units(n, greater);
+    let cost = book.acquire(other, units).filter(|a| a.source != crate::pricing::PriceSource::Vendor)?.total;
+    let lesser = if greater { other } else { item };
+    let (units, extra, worth) = essence_buy(n, greater, own, Some(cost), raw_unit_here(book, lesser))?;
+    Some(EssenceBuy { way: if greater { Conversion::Join } else { Conversion::Split }, item_id: other, units, wanted: n, extra, cost, worth, direct: own })
+}
+
 /// An item's options at a house, priced the way a craft's product is
 /// (today's price held to the usual one, the deposits expected to be
 /// lost on a long auction, what a merchant pays), and the Enchanting skill
@@ -497,13 +625,29 @@ pub fn disenchant_in(book: &PriceBook, info: &ItemInfo) -> Option<(DisenchantVal
         merchant,
         yield_: 1.0,
     };
-    let prices: Vec<YieldPrice> = rules.iter().map(|y| YieldPrice { ask: book.craft_sale_price(y.item_id), merchant: vendor(y.item_id) }).collect();
+    let prices: Vec<YieldPrice> = rules
+        .iter()
+        .map(|y| {
+            let other = essence_pair(y.item_id).map(|(o, _)| o);
+            YieldPrice { ask: book.craft_sale_price(y.item_id), merchant: vendor(y.item_id), other_ask: other.and_then(|o| book.craft_sale_price(o)), other_merchant: other.and_then(vendor) }
+        })
+        .collect();
     Some((disenchant_value(&item, rules, &prices), required_skill(level)))
 }
 
 /// What a result's unit is worth at this house ([`result_unit`] of its
-/// price held to the usual one and what a merchant pays).
+/// price held to the usual one and what a merchant pays); an essence
+/// counting what converting it before selling fetches ([`essence_value`]).
 pub fn unit_here(book: &PriceBook, id: ItemId) -> Option<Copper> {
+    let own = raw_unit_here(book, id);
+    match essence_pair(id) {
+        Some((other, greater)) => essence_value(own, raw_unit_here(book, other), greater),
+        None => own,
+    }
+}
+
+/// [`unit_here`] of the item as it is, never converted.
+pub fn raw_unit_here(book: &PriceBook, id: ItemId) -> Option<Copper> {
     result_unit(book.craft_sale_price(id), book.item(id).and_then(|i| i.vendor_sell).filter(|v| *v > 0), book.fees.cut_bps)
 }
 
@@ -919,7 +1063,7 @@ mod tests {
         let rules = yields(Quality::Uncommon, Gear::Armor, 23);
         // Strange Dust 1s (95c net), Lesser Astral 4s (3s 80c), a shard 6s (5s 70c):
         // 0.75 × 5 × 95 + 0.15 × 1.5 × 380 + 0.10 × 1 × 570 = 356.25 + 85.5 + 57 = 498.75.
-        let prices = [YieldPrice { ask: Some(100), merchant: None }, YieldPrice { ask: Some(400), merchant: None }, YieldPrice { ask: Some(600), merchant: None }];
+        let prices = [YieldPrice { ask: Some(100), merchant: None, ..Default::default() }, YieldPrice { ask: Some(400), merchant: None, ..Default::default() }, YieldPrice { ask: Some(600), merchant: None, ..Default::default() }];
         let v = disenchant_value(&priced(Some(600), Some(400)), rules, &prices);
         assert_eq!(v.expected, Some(499));
         assert_eq!((v.auction, v.merchant), (Some(570), Some(400)));
@@ -927,14 +1071,14 @@ mod tests {
         let v = disenchant_value(&priced(Some(500), Some(400)), rules, &prices);
         assert_eq!(v.best, Choice::Disenchant, "475 at auction, 400 from a merchant, 499 disenchanted");
         // A result a merchant pays more for than the house nets.
-        let p = [YieldPrice { ask: Some(100), merchant: Some(97) }, prices[1], prices[2]];
+        let p = [YieldPrice { ask: Some(100), merchant: Some(97), ..Default::default() }, prices[1], prices[2]];
         assert_eq!(disenchant_value(&priced(Some(500), None), rules, &p).yields[0].unit, Some(97));
     }
 
     #[test]
     fn a_missing_price_or_a_tie_is_said_never_guessed() {
         let rules = yields(Quality::Rare, Gear::Armor, 30);
-        let shard = [YieldPrice { ask: Some(1000), merchant: None }];
+        let shard = [YieldPrice { ask: Some(1000), merchant: None, ..Default::default() }];
         // No price for the shard: the value and the best are unknown.
         let v = disenchant_value(&priced(Some(900), Some(200)), rules, &[YieldPrice::default()]);
         assert_eq!((v.expected, v.best), (None, Choice::Unknown));
@@ -966,6 +1110,116 @@ mod tests {
         assert_eq!(essence_pair(GREATER_ASTRAL), Some((LESSER_ASTRAL, true)));
         assert_eq!(essence_pair(LESSER_ETERNAL), Some((GREATER_ETERNAL, false)));
         assert_eq!(essence_pair(STRANGE_DUST), None);
+    }
+
+    #[test]
+    fn an_essence_is_worth_the_better_of_selling_it_as_it_is_and_converted() {
+        // A lesser at 1s 50c, a greater at 3s 60c (each net): three lesser fetch more.
+        assert_eq!(essence_value(Some(150), Some(360), false), Some(150));
+        assert_eq!(essence_value(Some(360), Some(150), true), Some(450), "a greater split into three lesser");
+        // A greater at 6s: a third of it is 2s, more than the lesser's own.
+        assert_eq!(essence_value(Some(150), Some(600), false), Some(200));
+        assert_eq!(essence_value(Some(100), Some(301), false), Some(100), "a third rounded down");
+        // Missing prices: its own, or unknown (never guessed).
+        assert_eq!(essence_value(Some(150), None, false), Some(150));
+        assert_eq!(essence_value(None, Some(600), false), None);
+    }
+
+    #[test]
+    fn buying_essences_by_way_of_the_other_one_when_it_costs_less() {
+        assert_eq!(essence_units(6, false), (2, 0));
+        assert_eq!(essence_units(5, false), (2, 1));
+        assert_eq!(essence_units(1, false), (1, 2));
+        assert_eq!(essence_units(3, true), (9, 0));
+        // 6 Lesser at 1g 50s (9g), or 2 Greater at 3g 60s (7g 20s).
+        assert_eq!(essence_buy(6, false, Some(90_000), Some(72_000), Some(14_250)), Some((2, 0, 72_000)));
+        // 5 Lesser: 2 Greater, one left over at no more than it cost (1g 20s).
+        assert_eq!(essence_buy(5, false, Some(75_000), Some(72_000), Some(14_250)), Some((2, 1, 60_000)));
+        // Left over worth less than it cost: at what it nets sold.
+        assert_eq!(essence_buy(5, false, Some(75_000), Some(72_000), Some(9_000)), Some((2, 1, 63_000)));
+        // One Lesser: a Greater for 3g 60s, two left over at 1g 20s each, counts 1g 20s.
+        assert_eq!(essence_buy(1, false, Some(15_000), Some(36_000), Some(14_250)), Some((1, 2, 12_000)));
+        // Nothing left over counted without a price: the gold alone, more than buying one.
+        assert_eq!(essence_buy(1, false, Some(15_000), Some(36_000), None), None);
+        // Not cheaper, or as dear: as they are.
+        assert_eq!(essence_buy(6, false, Some(72_000), Some(72_000), Some(14_250)), None);
+        // 3 Greater at 4g (12g), or 9 Lesser at 1g 20s (10g 80s).
+        assert_eq!(essence_buy(3, true, Some(120_000), Some(108_000), Some(12_000)), Some((9, 0, 108_000)));
+        // Fewer on sale as they are: the other one whenever it is there.
+        assert_eq!(essence_buy(3, true, None, Some(108_000), None), Some((9, 0, 108_000)));
+        // The other one not on sale in that quantity: nothing converted.
+        assert_eq!(essence_buy(3, true, Some(120_000), None, None), None);
+        assert_eq!(essence_buy(0, true, Some(120_000), Some(1), None), None);
+        let b = EssenceBuy { way: Conversion::Split, item_id: GREATER_ETERNAL, units: 2, wanted: 6, extra: 0, cost: 72_000, worth: 72_000, direct: Some(90_000) };
+        assert_eq!(essence_each(&b), (12_000, Some(15_000)));
+        let j = EssenceBuy { way: Conversion::Join, item_id: LESSER_ETERNAL, units: 9, wanted: 3, extra: 0, cost: 96_001, worth: 96_001, direct: None };
+        assert_eq!(essence_each(&j), (32_001, None), "rounded up");
+    }
+
+    /// Lesser and Greater Eternal Essence on sale: `lesser` and `greater`
+    /// as price levels (price, units).
+    fn essence_book(lesser: &[(Copper, u64)], greater: &[(Copper, u64)]) -> PriceBook {
+        use crate::auctions::PriceLevel;
+        let q = |item: ItemId, levels: &[(Copper, u64)]| {
+            let mut q = quote(item, levels[0].0, levels[0].0, levels.iter().map(|l| l.1).sum(), Some(50.0));
+            q.depth = levels.iter().map(|(price, quantity)| PriceLevel { price: *price, quantity: *quantity }).collect();
+            q
+        };
+        let mut quotes = Vec::new();
+        if !lesser.is_empty() {
+            quotes.push(q(LESSER_ETERNAL, lesser));
+        }
+        if !greater.is_empty() {
+            quotes.push(q(GREATER_ETERNAL, greater));
+        }
+        let s = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 1_000, quotes };
+        PriceBook::new(&s, &[ItemInfo::named(LESSER_ETERNAL, "Lesser Eternal Essence"), ItemInfo::named(GREATER_ETERNAL, "Greater Eternal Essence")], FeeSchedule::FACTION)
+    }
+
+    #[test]
+    fn the_house_offers_the_other_essence_only_when_it_is_on_sale() {
+        let book = essence_book(&[(15_000, 40)], &[(36_000, 2), (40_000, 5)]);
+        let own = book.acquire(LESSER_ETERNAL, 6).map(|a| a.total);
+        let b = essence_buy_here(&book, LESSER_ETERNAL, 6, own).unwrap();
+        assert_eq!((b.way, b.item_id, b.units, b.extra, b.cost, b.worth, b.direct), (Conversion::Split, GREATER_ETERNAL, 2, 0, 72_000, 72_000, Some(90_000)));
+        // Nine: the third Greater is dearer (4g), still less than 13g 50s.
+        let b = essence_buy_here(&book, LESSER_ETERNAL, 9, book.acquire(LESSER_ETERNAL, 9).map(|a| a.total)).unwrap();
+        assert_eq!((b.units, b.cost), (3, 112_000));
+        // More Greater than are on sale: none.
+        assert!(essence_buy_here(&book, LESSER_ETERNAL, 30, book.acquire(LESSER_ETERNAL, 30).map(|a| a.total)).is_none());
+        // Combining: 2 Greater at 3g 60s against 6 Lesser at 1g 50s; dearer.
+        assert!(essence_buy_here(&book, GREATER_ETERNAL, 2, book.acquire(GREATER_ETERNAL, 2).map(|a| a.total)).is_none());
+        let cheap = essence_book(&[(1_000, 40)], &[(36_000, 2)]);
+        let b = essence_buy_here(&cheap, GREATER_ETERNAL, 2, cheap.acquire(GREATER_ETERNAL, 2).map(|a| a.total)).unwrap();
+        assert_eq!((b.way, b.item_id, b.units, b.cost), (Conversion::Join, LESSER_ETERNAL, 6, 6_000));
+        // No Greater on sale, or no price for the Lesser: as today.
+        let none = essence_book(&[(15_000, 40)], &[]);
+        assert!(essence_buy_here(&none, LESSER_ETERNAL, 6, Some(90_000)).is_none());
+        let unpriced = essence_book(&[], &[(36_000, 2)]);
+        assert!(essence_buy_here(&unpriced, LESSER_ETERNAL, 6, None).is_none(), "a conversion needs the prices of both");
+        assert!(essence_buy_here(&book, STRANGE_DUST, 6, Some(1)).is_none());
+    }
+
+    #[test]
+    fn a_disenchant_counts_an_essence_at_the_better_of_selling_it_as_it_is_and_converted() {
+        // A green weapon of 15: 80 % 1-2 Lesser Magic. The Lesser at 10s
+        // (9s 50c net), the Greater at 45s (42s 75c net): a third of it is
+        // 14s 25c, so each Lesser counts 14s 25c (the B2 review's case).
+        let rules = yields(Quality::Uncommon, Gear::Weapon, 15);
+        let dust = YieldPrice { ask: Some(100), ..Default::default() };
+        let as_is = [dust, YieldPrice { ask: Some(1_000), ..Default::default() }];
+        let converted = [dust, YieldPrice { ask: Some(1_000), other_ask: Some(4_500), ..Default::default() }];
+        let item = priced(Some(500), Some(100));
+        assert_eq!(disenchant_value(&item, rules, &as_is).yields[1].unit, Some(950));
+        let v = disenchant_value(&item, rules, &converted);
+        assert_eq!(v.yields[1].unit, Some(1_425));
+        // 0.2 × 1.5 × 95 + 0.8 × 1.5 × 1425 = 28.5 + 1710.
+        assert_eq!(v.expected, Some(1_739));
+        // At the house: the item page and the deals count it the same way.
+        let book = essence_book(&[(1_000, 10)], &[(4_500, 10)]);
+        assert_eq!(raw_unit_here(&book, LESSER_ETERNAL), Some(950));
+        assert_eq!(unit_here(&book, LESSER_ETERNAL), Some(1_425));
+        assert_eq!(unit_here(&book, GREATER_ETERNAL), Some(4_275), "three Lesser fetch less");
     }
 
     #[test]

@@ -1108,6 +1108,19 @@ function S.Materials(spell, memo)
 		local x = list[k]
 		return x.n, x.ask, x.buy, nil, 0, x.i
 	end)
+	-- An essence: the other one of its tier split or combined, when that
+	-- costs less (the same prices).
+	if C.Convert then
+		C.Convert(w, function(id)
+			local m = memo[id]
+			if not m then
+				m = G and { G.Ask(id, memo) } or {}
+				m.vendor = ns.VendorBuyPrice and ns.VendorBuyPrice(id) or false
+				memo[id] = m
+			end
+			return m[2]
+		end, bps)
+	end
 	local out = { cost = w.cost, parts = {}, missing = {}, missingCost = 0, all = true, away = false, noPrice = {} }
 	for k, x in ipairs(list) do
 		local unit = w.reagents[k] and w.reagents[k].unit
@@ -4074,15 +4087,16 @@ end
 
 -- What one unit of an item received as a tip is worth, by the addon's one
 -- valuation: what it nets at this auction house after the cut, or what a
--- merchant pays when that is more (Disenchant.lua's D.Unit, the value of
--- a result); for gear this character can disenchant, what disenchanting
+-- merchant pays when that is more (Disenchant.lua's D.UnitHere, the value
+-- of a result: an essence the better of selling it as it is and
+-- converted); for gear this character can disenchant, what disenchanting
 -- it gives when that is more (Disenchant.lua's offer, D.CraftOffer). nil
 -- when nothing tells a value.
 function S.ItemValue(id)
 	local G, D = ns.Guard, ns.Disenchant
 	if not (id and G and G.Ask) then return nil end
 	local bps = floor(((G.Cut and G.Cut()) or 0.05) * 10000 + 0.5)
-	local unit = D and D.Unit and D.Unit((G.Ask(id)), G.VendorPrice and G.VendorPrice(id), bps) or nil
+	local unit = D and D.UnitHere and D.UnitHere(id, bps) or nil
 	local offer = D and D.CraftOffer and D.CraftOffer(id) or nil
 	local de = offer and tonumber(offer.unit)
 	if de and de > 0 and (not unit or de > unit) then unit = de end

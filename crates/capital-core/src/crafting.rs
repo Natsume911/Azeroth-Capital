@@ -282,6 +282,11 @@ pub struct ReagentLine {
     pub unit_cost: Option<Copper>,
     pub total_cost: Option<Copper>,
     pub source: Option<PriceSource>,
+    /// An essence bought by way of the other essence of its tier, split or
+    /// combined, when that costs less ([`crate::disenchant::essence_buy_here`]):
+    /// the cost above is what that purchase counts for.
+    #[serde(default)]
+    pub convert: Option<crate::disenchant::EssenceBuy>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -449,11 +454,18 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
         // Fewer units on sale than one craft needs (owned ones may cover
         // it): priced at the market value, as an estimate, rather than
         // leaving the recipe out.
-        let acq = book.acquire(r.item_id, r.quantity as u64).or_else(|| {
+        let mut acq = book.acquire(r.item_id, r.quantity as u64).or_else(|| {
             let q = book.quote(r.item_id).filter(|q| q.market_value > 0)?;
             let total = q.market_value.saturating_mul(r.quantity as Copper);
             Some(crate::pricing::Acquisition { total, unit: q.market_value, source: PriceSource::Estimate })
         });
+        // An essence: the other one of its tier split or combined, when
+        // that costs less (and is on sale).
+        let convert = acq.as_ref().and_then(|a| crate::disenchant::essence_buy_here(book, r.item_id, r.quantity as u64, Some(a.total)));
+        if let Some(c) = &convert {
+            let source = book.acquire(c.item_id, c.units).map_or(PriceSource::Estimate, |a| a.source);
+            acq = Some(crate::pricing::Acquisition { total: c.worth, unit: (c.worth as f64 / f64::from(r.quantity.max(1))).round() as Copper, source });
+        }
         if acq.is_none() {
             complete = false;
             warnings.push(CraftWarning::MissingReagentPrice(r.item_id));
@@ -471,6 +483,7 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
             unit_cost: acq.as_ref().map(|a| a.unit),
             total_cost: acq.as_ref().map(|a| a.total),
             source: acq.map(|a| a.source),
+            convert,
         });
     }
     if reagents.is_empty() {
@@ -715,6 +728,34 @@ mod tests {
         let v = craft_value(&wand, &held);
         assert_eq!(v.cost, Some(41 + 266));
         assert_eq!(v.reagents[1].basis, Some(ReagentBasis::Held));
+    }
+
+    #[test]
+    fn an_essence_reagent_costs_the_cheaper_of_itself_and_the_other_one_converted() {
+        use crate::auctions::{MarketSnapshot, PriceLevel, SourceKind};
+        use crate::disenchant::{Conversion, GREATER_ETERNAL, LESSER_ETERNAL};
+        use crate::fees::FeeSchedule;
+        use crate::item::ItemInfo;
+        use crate::market::{House, MarketKey, Region};
+        use crate::recipe::Reagent;
+        let book = |greater: Copper| {
+            let mut l = quote(LESSER_ETERNAL, 15_000, 15_000, 40, Some(30.0));
+            l.depth = vec![PriceLevel { price: 15_000, quantity: 40 }];
+            let mut g = quote(GREATER_ETERNAL, greater, greater, 4, Some(10.0));
+            g.depth = vec![PriceLevel { price: greater, quantity: 4 }];
+            let s = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 1_000, quotes: vec![l, g, quote(900, 80_000, 80_000, 5, Some(4.0))] };
+            PriceBook::new(&s, &[ItemInfo::named(LESSER_ETERNAL, "Lesser Eternal Essence"), ItemInfo::named(GREATER_ETERNAL, "Greater Eternal Essence"), ItemInfo::named(900, "Demo Enchant")], FeeSchedule::FACTION)
+        };
+        let recipe = Recipe { spell_id: 90, name: "Demo Enchant".into(), product_id: 900, reagents: vec![Reagent { item_id: LESSER_ETERNAL, quantity: 3 }], ..elixir_recipe() };
+        // Three Lesser at 1g 50s (4g 50s), or one Greater at 3g 60s split.
+        let e = evaluate(&book(36_000), &recipe, true, &CraftingParams::default()).unwrap();
+        assert_eq!(e.cost, 36_000);
+        let c = e.reagents[0].convert.expect("split a Greater");
+        assert_eq!((c.way, c.item_id, c.units, c.cost, c.direct), (Conversion::Split, GREATER_ETERNAL, 1, 36_000, Some(45_000)));
+        assert_eq!((e.reagents[0].total_cost, e.reagents[0].unit_cost), (Some(36_000), Some(12_000)));
+        // A Greater at 5g: the Lesser as they are.
+        let e = evaluate(&book(50_000), &recipe, true, &CraftingParams::default()).unwrap();
+        assert_eq!((e.cost, e.reagents[0].convert), (45_000, None));
     }
 
     #[test]

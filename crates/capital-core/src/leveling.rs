@@ -531,6 +531,10 @@ pub struct ShoppingItem {
     pub short: u64,
     pub total: Copper,
     pub vendor: bool,
+    /// An essence bought by way of the other essence of its tier (split or
+    /// combined in the bags), when that costs less: `total` is its gold.
+    #[serde(default)]
+    pub convert: Option<crate::disenchant::EssenceBuy>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -671,8 +675,33 @@ impl<'a> Pricer<'a> {
     /// What `n` units cost, whether a merchant sells them, and how many of
     /// them the house does not list right now (those are counted at the
     /// dearest price listed: they will not cost less). `None` when the item
-    /// has no price at all.
+    /// has no price at all. An essence costs the gold of the other one of
+    /// its tier when buying that and converting it costs less
+    /// ([`Pricer::convert`]).
     fn buy_total(&self, item: ItemId, n: u64) -> Option<(Copper, bool, u64)> {
+        let direct = self.direct_total(item, n);
+        match self.convert(item, n, direct) {
+            Some(c) => Some((c.cost, false, 0)),
+            None => direct,
+        }
+    }
+
+    /// Buying `n` units of an essence by way of the other one of its tier
+    /// ([`crate::disenchant::essence_buy_here`]: only units on sale), when
+    /// that counts for less than buying them as they are (`direct`, its
+    /// [`Pricer::direct_total`]; the house not listing them all, whenever
+    /// the other one is there). A lesser left over by a split counts at its
+    /// value in the choice; the path pays its gold.
+    fn convert(&self, item: ItemId, n: u64, direct: Option<(Copper, bool, u64)>) -> Option<crate::disenchant::EssenceBuy> {
+        if n == 0 {
+            return None;
+        }
+        let own = direct.filter(|d| d.2 == 0).map(|d| d.0);
+        crate::disenchant::essence_buy_here(self.book, item, n, own)
+    }
+
+    /// [`Pricer::buy_total`] of the item as it is.
+    fn direct_total(&self, item: ItemId, n: u64) -> Option<(Copper, bool, u64)> {
         if n == 0 {
             return Some((0, false, 0));
         }
@@ -1110,7 +1139,14 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
             out.crafts += c.crafts;
         }
     }
-    out.shopping = bought.into_iter().filter(|(_, v)| v.0 > 0).map(|(item_id, (quantity, short, total, vendor))| ShoppingItem { item_id, quantity, short, total, vendor }).collect();
+    out.shopping = bought
+        .into_iter()
+        .filter(|(_, v)| v.0 > 0)
+        .map(|(item_id, (quantity, short, total, vendor))| match pricer.convert(item_id, quantity, pricer.direct_total(item_id, quantity)) {
+            Some(c) => ShoppingItem { item_id, quantity, short: 0, total: c.cost, vendor: false, convert: Some(c) },
+            None => ShoppingItem { item_id, quantity, short, total, vendor, convert: None },
+        })
+        .collect();
     out
 }
 
@@ -1234,7 +1270,9 @@ fn obtain(
     let entry = bought.entry(item).or_insert((0, 0, 0, false));
     let before = pricer.buy_total(item, entry.0).unwrap_or((0, false, 0));
     let after = pricer.buy_total(item, entry.0 + need).unwrap_or((before.0, false, before.2 + need));
-    let (cost, short, vendor) = (after.0 - before.0, after.2 - before.2, after.1);
+    // (An essence's gold moves by whole units of the other one of its
+    // tier: never less for more units.)
+    let (cost, short, vendor) = ((after.0 - before.0).max(0), after.2.saturating_sub(before.2), after.1);
     entry.0 += need;
     entry.1 += short;
     entry.2 += cost;
@@ -1523,7 +1561,7 @@ mod tests {
         let expected = 29.0 + expected_crafts(30, 50, 30, 44, 0.0);
         assert!((c[0].expected_crafts - expected).abs() < 1e-9);
         assert_eq!(c[0].crafts, expected.ceil() as u64);
-        assert_eq!(p.shopping, vec![ShoppingItem { item_id: 1, quantity: c[0].crafts + 48, short: 0, total: (c[0].crafts as i64 + 48) * 10, vendor: false }]);
+        assert_eq!(p.shopping, vec![ShoppingItem { item_id: 1, quantity: c[0].crafts + 48, short: 0, total: (c[0].crafts as i64 + 48) * 10, vendor: false, convert: None }]);
     }
 
     #[test]
@@ -1783,7 +1821,7 @@ mod tests {
         // Only cloth and thread are bought.
         assert_eq!(
             p.shopping,
-            vec![ShoppingItem { item_id: 1, quantity: 58 + 22, short: 0, total: 800, vendor: false }, ShoppingItem { item_id: 4, quantity: 20, short: 0, total: 160, vendor: true }]
+            vec![ShoppingItem { item_id: 1, quantity: 58 + 22, short: 0, total: 800, vendor: false, convert: None }, ShoppingItem { item_id: 4, quantity: 20, short: 0, total: 160, vendor: true, convert: None }]
         );
     }
 
@@ -1825,7 +1863,33 @@ mod tests {
         // (10 at 10c, 20 at 20c) and 15 are missing, counted at the last price.
         assert_eq!((line.quantity, line.have, line.buy, line.short), (60, 15, 45, 15));
         assert_eq!(line.cost, 10 * 10 + 20 * 20 + 15 * 20);
-        assert_eq!(p.shopping, vec![ShoppingItem { item_id: 1, quantity: 45, short: 15, total: 800, vendor: false }]);
+        assert_eq!(p.shopping, vec![ShoppingItem { item_id: 1, quantity: 45, short: 15, total: 800, vendor: false, convert: None }]);
+    }
+
+    #[test]
+    fn an_essence_is_bought_as_the_other_one_of_its_tier_when_that_costs_less() {
+        use crate::disenchant::{Conversion, GREATER_ETERNAL, LESSER_ETERNAL};
+        let essences = |greater: Copper| {
+            let mut l = quote(LESSER_ETERNAL, 15_000, 15_000, 40, None);
+            l.depth = vec![PriceLevel { price: 15_000, quantity: 40 }];
+            let mut g = quote(GREATER_ETERNAL, greater, greater, 10, None);
+            g.depth = vec![PriceLevel { price: greater, quantity: 10 }];
+            book(vec![l, g], vec![ItemInfo::named(LESSER_ETERNAL, "Lesser Eternal Essence"), ItemInfo::named(GREATER_ETERNAL, "Greater Eternal Essence")])
+        };
+        // Six crafts of one Lesser: two Greater (7g 20s) split, not six
+        // Lesser (9g).
+        let case = Case::new(vec![recipe(11, "Rod", 0, &[(LESSER_ETERNAL, 1)], 400, 500)]);
+        let p = case.run(&essences(36_000), 7);
+        let c = crafts(&p);
+        assert_eq!((c[0].crafts, c[0].reagents[0].buy, c[0].reagents[0].cost), (6, 6, 72_000));
+        assert_eq!(p.shopping.len(), 1);
+        let s = &p.shopping[0];
+        assert_eq!((s.item_id, s.quantity, s.total, s.vendor, s.short), (LESSER_ETERNAL, 6, 72_000, false, 0));
+        let b = s.convert.expect("split two Greater");
+        assert_eq!((b.way, b.item_id, b.units, b.direct), (Conversion::Split, GREATER_ETERNAL, 2, Some(90_000)));
+        // The Greater at 5g: the Lesser as they are.
+        let p = case.run(&essences(50_000), 7);
+        assert_eq!((p.shopping[0].total, p.shopping[0].convert), (90_000, None));
     }
 
     #[test]

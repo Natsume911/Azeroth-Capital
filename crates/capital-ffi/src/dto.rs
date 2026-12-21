@@ -1080,6 +1080,11 @@ pub struct ShoppingLine {
     pub used_for: Vec<String>,
     /// A coming game event moves this reagent.
     pub event_note: Option<String>,
+    /// An essence bought by way of the other essence of its tier (split or
+    /// combined in the bags), in words: "Buy 2 Greater Eternal Essence to
+    /// split (right-click): 6 Lesser Eternal Essence at 1g 20s each instead
+    /// of 1g 50s".
+    pub convert_text: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -1912,7 +1917,7 @@ impl From<&ProductionPlan> for Plan {
             shopping: p
                 .shopping
                 .iter()
-                .map(|s| ShoppingLine { item_id: s.item_id, name: s.name.clone(), quantity: s.quantity, cost: s.cost, from_vendor: s.from_vendor, used_for: s.used_for.clone(), event_note: None })
+                .map(|s| ShoppingLine { item_id: s.item_id, name: s.name.clone(), quantity: s.quantity, cost: s.cost, from_vendor: s.from_vendor, used_for: s.used_for.clone(), event_note: None, convert_text: None })
                 .collect(),
             from_stock: p.from_stock.iter().map(|(i, q)| StockUse { item_id: *i, name: format!("Item #{i}"), quantity: *q }).collect(),
             character_name: None,
@@ -3531,6 +3536,11 @@ pub struct LevelingBuyInfo {
     pub short: u64,
     pub total: i64,
     pub vendor: bool,
+    /// An essence bought by way of the other essence of its tier (split or
+    /// combined in the bags), in words: "Buy 2 Greater Eternal Essence to
+    /// split (right-click): 6 Lesser Eternal Essence at 1g 20s each instead
+    /// of 1g 50s".
+    pub convert_text: Option<String>,
 }
 
 /// The cheapest way from a character's skill to the target, at today's
@@ -3630,7 +3640,7 @@ impl From<engine::leveling::LevelingView> for LevelingViewInfo {
                     lines: s.lines,
                 })
                 .collect(),
-            shopping: v.shopping.into_iter().map(|b| LevelingBuyInfo { item_id: b.item_id, name: b.name, quantity: b.quantity, short: b.short, total: b.total, vendor: b.vendor }).collect(),
+            shopping: v.shopping.into_iter().map(|b| LevelingBuyInfo { item_id: b.item_id, name: b.name, quantity: b.quantity, short: b.short, total: b.total, vendor: b.vendor, convert_text: b.convert_text }).collect(),
             cost_materials: v.cost_materials,
             cost_recipes: v.cost_recipes,
             recovered: v.recovered,
@@ -4050,6 +4060,10 @@ pub struct PlanLineInfo {
     /// December): expected +3g 10s, made +2g 40s; sold 18 of 20 in about 2
     /// days".
     pub last_time: Option<String>,
+    /// A batch whose essences are bought as the other essence of their tier
+    /// (split or combined in the bags), the purchase in words.
+    #[serde(default)]
+    pub buy_note: Option<String>,
     /// The action in a few words, for a simple card ("Craft 10", "Buy 12,
     /// at most 1g 20s each, and resell at auction", "Sell 5"); a
     /// purchase's most a unit may cost.
@@ -4310,6 +4324,7 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     doubt: l.doubt,
                     doubt_text: l.doubt_text,
                     last_time: l.last_time,
+                    buy_note: l.buy_note,
                     advice: l.advice,
                     buy_max: l.buy_max,
                     sell_when: l.sell_when,

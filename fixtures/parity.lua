@@ -188,7 +188,10 @@ Parity = {
 	-- once (`de`, `units`). `best`: "disenchant", "merchant", "auction",
 	-- "tie" when two are worth the most, "unknown" when a result has no
 	-- price or the item none at a house that may sell it. Bought at
-	-- `price`: `profit` and `roi`.
+	-- `price`: `profit` and `roi`. A result that is an essence (`i`, its
+	-- item) is worth the better of selling it as it is and converted, from
+	-- the other essence of its tier's prices (`oa`, `ov`), as in
+	-- `essence_value`.
 	disenchant = {
 		-- A green helm of 33: 94s disenchanted, 82s 78c at auction, 86s from a merchant.
 		{ ask = 9000, sold = 10, cut = 500, lost = 272, vendor = 8600, r = { { p = 0.75, min = 2, max = 5, ask = 2105 }, { p = 0.20, min = 1, max = 2, ask = 11052 }, { p = 0.05, min = 1, max = 1, ask = 21052 } },
@@ -219,6 +222,18 @@ Parity = {
 		-- An epic weapon of 76-80: one crystal or, more often, two.
 		{ ask = 900000, sold = 1, cut = 500, lost = 3000, vendor = 40000, r = { { p = 0.33, min = 1, max = 1, ask = 450000 }, { p = 0.67, min = 2, max = 2, ask = 450000 } },
 			de = 713925, auction = 852000, merchant = 40000, best = "auction", units = { 427500, 427500 }, price = 700000, profit = 13925, roi = 0.019892857143 },
+		-- A green weapon of 15: each Lesser Magic Essence (10s, 9s 50c net)
+		-- counts a third of a Greater (45s, 42s 75c net): 14s 25c.
+		{ ask = 500, sold = 5, cut = 500, lost = 0, vendor = 100, r = { { p = 0.2, min = 1, max = 2, ask = 100 }, { i = 10938, p = 0.8, min = 1, max = 2, ask = 1000, oa = 4500 } },
+			de = 1739, auction = 475, merchant = 100, best = "disenchant", units = { 95, 1425 }, price = 1500, profit = 239, roi = 0.159333333333 },
+		-- The same without a price for the Greater: the Lesser as it is.
+		{ ask = 500, sold = 5, cut = 500, lost = 0, vendor = 100, r = { { p = 0.2, min = 1, max = 2, ask = 100 }, { i = 10938, p = 0.8, min = 1, max = 2, ask = 1000 } },
+			de = 1169, auction = 475, merchant = 100, best = "disenchant", units = { 95, 950 } },
+		-- A Greater Magic Essence (30s) counts three Lesser (11s each, 10s 45c net).
+		{ ask = 3000, sold = 2, cut = 500, lost = 0, r = { { i = 10939, p = 1.0, min = 1, max = 1, ask = 3000, oa = 1100 } },
+			de = 3135, auction = 2850, best = "disenchant", units = { 3135 } },
+		-- No price for the Lesser itself: unknown, whatever the Greater fetches.
+		{ ask = 500, sold = 5, cut = 500, lost = 0, r = { { i = 10938, p = 1.0, min = 1, max = 1, oa = 4500 } }, auction = 475, best = "unknown", units = {} },
 	},
 	-- Converting essences before selling them (disenchant.rs `conversion`,
 	-- Disenchant.lua `D.Conversion`): a lesser and a greater essence each
@@ -234,6 +249,48 @@ Parity = {
 		{ cut = 500, ga = 30000 }, -- no price for the lesser
 		{ cut = 1500, la = 1000, ga = 2800, way = "split", gain = 170 },
 		{ cut = 500, la = 10, lv = 30, ga = 80, way = "split", gain = 14 }, -- a merchant pays 30c for a lesser
+	},
+	-- What a unit of an essence is worth counting what converting it
+	-- before selling fetches (disenchant.rs `essence_value`, Disenchant.lua
+	-- `D.EssenceValue`), from its own prices (`a`, `v`) and the other
+	-- essence of its tier's (`oa`, `ov`), each at the better of its price
+	-- after the cut and a merchant's: a lesser (`greater` false) the better
+	-- of its own and a third of a greater's (rounded down), a greater the
+	-- better of its own and three lesser's; its own without the other's,
+	-- nothing without its own.
+	essence_value = {
+		{ cut = 500, greater = false, a = 1000, oa = 4500, value = 1425 },
+		{ cut = 500, greater = false, a = 1000, oa = 2700, value = 950 },
+		{ cut = 500, greater = true, a = 3000, oa = 1100, value = 3135 },
+		{ cut = 500, greater = true, a = 3000, oa = 900, value = 2850 },
+		{ cut = 500, greater = false, oa = 4500 }, -- no price of its own
+		{ cut = 500, greater = false, a = 1000, value = 950 }, -- the other's missing
+		{ cut = 1500, greater = false, a = 1000, oa = 4000, value = 1133 }, -- Blackwater
+		{ cut = 500, greater = false, a = 10, v = 30, oa = 60, value = 30 }, -- a merchant pays more
+		{ cut = 500, greater = false, a = 100, oa = 310, value = 98 }, -- a third rounded down
+	},
+	-- Buying `n` units of an essence (`greater`: the greater one) by way of
+	-- the other essence of its tier (disenchant.rs `essence_buy`,
+	-- Disenchant.lua `D.EssenceBuy`): n greater from 3n lesser combined, n
+	-- lesser from ⌈n/3⌉ greater split (`units`), the lesser left over
+	-- (`extra`) counted at what one nets sold (`spare`), never above what it
+	-- cost (the gold over three per greater, rounded down); the purchase
+	-- (`other`, its gold) counts for `worth` = the gold less the ones left
+	-- over. It is offered when that is less than buying the n as they are
+	-- (`own`; nil: fewer on sale), never when the other one is not on sale
+	-- in that quantity (`other` nil).
+	essence_buy = {
+		{ n = 6, greater = false, own = 90000, other = 72000, spare = 14250, units = 2, extra = 0, worth = 72000 },
+		{ n = 5, greater = false, own = 75000, other = 72000, spare = 14250, units = 2, extra = 1, worth = 60000 },
+		{ n = 5, greater = false, own = 75000, other = 72000, spare = 9000, units = 2, extra = 1, worth = 63000 },
+		{ n = 1, greater = false, own = 15000, other = 36000, spare = 14250, units = 1, extra = 2, worth = 12000 },
+		{ n = 1, greater = false, own = 15000, other = 36000 }, -- what is left over has no price: dearer
+		{ n = 6, greater = false, own = 72000, other = 72000, spare = 14250 }, -- as dear: as they are
+		{ n = 3, greater = true, own = 120000, other = 108000, spare = 12000, units = 9, extra = 0, worth = 108000 },
+		{ n = 3, greater = true, other = 108000, units = 9, extra = 0, worth = 108000 }, -- fewer on sale as they are
+		{ n = 3, greater = true, own = 120000 }, -- the other one not on sale
+		{ n = 4, greater = false, other = 40000, units = 2, extra = 2, worth = 40000 },
+		{ n = 0, greater = false, own = 1, other = 1 },
 	},
 	-- Buying from a merchant to sell at auction (merchant.rs `resale_unit`,
 	-- the addon's merchant labels): a purchase of `stack` units at `price`

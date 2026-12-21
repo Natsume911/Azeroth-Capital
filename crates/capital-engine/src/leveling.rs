@@ -274,6 +274,9 @@ pub struct LevelingBuy {
     pub short: u64,
     pub total: i64,
     pub vendor: bool,
+    /// An essence bought by way of the other essence of its tier, in words
+    /// ([`crate::analysis::essence_words`]).
+    pub convert_text: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1044,7 +1047,19 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         to: plan.to,
         target: plan.target,
         steps,
-        shopping: plan.shopping.iter().map(|s| LevelingBuy { item_id: s.item_id, name: book.name(s.item_id), quantity: s.quantity, short: s.short, total: s.total, vendor: s.vendor }).collect(),
+        shopping: plan
+            .shopping
+            .iter()
+            .map(|s| LevelingBuy {
+                item_id: s.item_id,
+                name: book.name(s.item_id),
+                quantity: s.quantity,
+                short: s.short,
+                total: s.total,
+                vendor: s.vendor,
+                convert_text: s.convert.as_ref().map(|c| crate::analysis::essence_words(settings, &book.name(c.item_id), &book.name(s.item_id), c)),
+            })
+            .collect(),
         cost_materials: plan.cost_materials,
         cost_recipes: plan.cost_recipes,
         recovered: plan.recovered,

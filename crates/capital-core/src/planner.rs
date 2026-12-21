@@ -59,6 +59,17 @@
 //! the product's own sales stop it, and it has no time to sell. Its value
 //! is an average of the game's rules (or of the player's own disenchants):
 //! a point, never a range.
+//!
+//! **Essences** (the lesser and greater essence of a tier: one greater
+//! splits into three lesser and three lesser make one greater, in the
+//! bags, at no cost): `n` of one are bought as they are or as the other
+//! one of the tier, whichever costs less ([`crate::disenchant::essence_buy_here`]:
+//! only units on sale count); the lesser left over by a split stay in the
+//! stock for the next crafts and count, in the profit, at what selling one
+//! nets (never above what it cost), the gold paid being what the budget
+//! spends. The other essence held covers a need too, split or combined,
+//! before anything is bought; the shopping line says which to buy
+//! ([`ShoppingLine::convert`]).
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -375,6 +386,36 @@ pub struct ShoppingLine {
     /// addon keep a craft's reagents together (never half a recipe).
     #[serde(default)]
     pub for_crafts: Vec<(u32, u64)>,
+    /// An essence bought by way of the other essence of its tier (split or
+    /// combined in the bags), when that costs less: `cost` is its gold.
+    #[serde(default)]
+    pub convert: Option<crate::disenchant::EssenceBuy>,
+}
+
+/// What buying `n` units of `item` costs: the gold paid and what it counts
+/// for, the cheaper of buying them as they are and, for an essence, by way
+/// of the other one of its tier ([`crate::disenchant::essence_buy_here`]:
+/// a lesser left over by a split counts at its value, never above what it
+/// cost). `None` when it cannot be bought in that quantity.
+pub fn buy_cost(book: &PriceBook, item: ItemId, n: u64) -> Option<(Copper, Copper)> {
+    if n == 0 {
+        return Some((0, 0));
+    }
+    let direct = book.acquire(item, n);
+    match crate::disenchant::essence_buy_here(book, item, n, direct.as_ref().map(|a| a.total)) {
+        Some(c) => Some((c.cost, c.worth)),
+        None => direct.map(|a| (a.total, a.total)),
+    }
+}
+
+/// One reagent of a craft: the units taken from the stock, those bought,
+/// and those put back in the stock (lesser essences left over by a split
+/// of greater ones held).
+struct Use {
+    item: ItemId,
+    from_stock: u64,
+    to_buy: u64,
+    back: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -731,31 +772,61 @@ fn plan_once(
     let mut stock = stock.clone();
     let mut bought: BTreeMap<ItemId, u64> = BTreeMap::new();
     let mut used_stock: BTreeMap<ItemId, u64> = BTreeMap::new();
+    // Lesser essences in the stock that came from a split of greater ones
+    // held (counted once, as the greater ones, among the stock used).
+    let mut split_back: BTreeMap<ItemId, u64> = BTreeMap::new();
     // Units bought for each candidate: what each purchase is for.
     let mut bought_for: BTreeMap<ItemId, BTreeMap<usize, u64>> = BTreeMap::new();
     let mut cash_left = cash_available;
 
     // Marginal cost of the next craft of a candidate, given current state.
-    let marginal = |c: &Candidate, stock: &BTreeMap<ItemId, u64>, bought: &BTreeMap<ItemId, u64>| -> Option<(Copper, Copper, Vec<(ItemId, u64, u64)>)> {
+    let marginal = |c: &Candidate, stock: &BTreeMap<ItemId, u64>, bought: &BTreeMap<ItemId, u64>| -> Option<(Copper, Copper, Vec<Use>)> {
         let mut cash: Copper = 0;
         let mut opportunity: Copper = 0;
-        let mut usage = Vec::new(); // (item, from_stock, to_buy)
-        for r in c.recipe.normalized_reagents() {
+        let mut usage = Vec::new();
+        let reagents = c.recipe.normalized_reagents();
+        for r in &reagents {
             let need = r.quantity as u64;
             let have = stock.get(&r.item_id).copied().unwrap_or(0);
             let from_stock = need.min(have);
-            let to_buy = need - from_stock;
+            let mut to_buy = need - from_stock;
+            let mut back = 0;
             if from_stock > 0 {
                 let v = book.craft_material_value(r.item_id)?;
                 opportunity = opportunity.saturating_add(v.saturating_mul(from_stock as Copper));
             }
+            // An essence short: the other one of its tier held, split or
+            // combined (not when the recipe takes that one too).
+            if let Some((other, greater)) = crate::disenchant::essence_pair(r.item_id).filter(|_| to_buy > 0) {
+                let held = stock.get(&other).copied().unwrap_or(0);
+                if !reagents.iter().any(|g| g.item_id == other) && held > 0 {
+                    let v = book.craft_material_value(other)?;
+                    let (taken, covered) = if greater { (to_buy.min(held / 3) * 3, to_buy.min(held / 3)) } else { (held.min(to_buy.div_ceil(3)), to_buy.min(held.min(to_buy.div_ceil(3)) * 3)) };
+                    if taken > 0 {
+                        // The other one's value, for the units it covers.
+                        let made = if greater { covered } else { taken * 3 };
+                        let value = (v as f64 * taken as f64 * covered as f64 / made.max(1) as f64).ceil() as Copper;
+                        opportunity = opportunity.saturating_add(value);
+                        if !greater {
+                            back = taken * 3 - covered;
+                        }
+                        to_buy -= covered;
+                        usage.push(Use { item: other, from_stock: taken, to_buy: 0, back: 0 });
+                    }
+                }
+            }
             if to_buy > 0 {
                 let already = bought.get(&r.item_id).copied().unwrap_or(0);
-                let before = book.acquire(r.item_id, already)?.total;
-                let after = book.acquire(r.item_id, already + to_buy)?.total;
-                cash = cash.saturating_add(after - before);
+                let before = buy_cost(book, r.item_id, already)?;
+                let after = buy_cost(book, r.item_id, already + to_buy)?;
+                // The gold, never less for more units; the rest of what it
+                // counts for (a lesser left over, worth less) goes with the
+                // owned reagents' value.
+                let gold = (after.0 - before.0).max(0);
+                cash = cash.saturating_add(gold);
+                opportunity = opportunity.saturating_add(after.1 - before.1 - gold);
             }
-            usage.push((r.item_id, from_stock, to_buy));
+            usage.push(Use { item: r.item_id, from_stock, to_buy, back });
         }
         Some((cash, opportunity, usage))
     };
@@ -764,7 +835,7 @@ fn plan_once(
     let mut plan_sample = Sample::zeros(draws.as_ref().map_or(0, |d| d.scenarios));
     let mut worst: Vec<usize> = Vec::new();
     loop {
-        let mut best: Option<(usize, f64, Copper, Copper, Vec<(ItemId, u64, u64)>, Option<(f64, f64)>, Copper)> = None;
+        let mut best: Option<(usize, f64, Copper, Copper, Vec<Use>, Option<(f64, f64)>, Copper)> = None;
         for (idx, c) in candidates.iter().enumerate() {
             if c.done >= c.cap {
                 continue;
@@ -827,10 +898,20 @@ fn plan_once(
                 worst = plan_sample.worst_indices(WORST_SHARE);
             }
         }
-        for (item, from_stock, to_buy) in usage {
+        for Use { item, from_stock, to_buy, back } in usage {
             if from_stock > 0 {
                 *stock.get_mut(&item).expect("item in stock") -= from_stock;
-                *used_stock.entry(item).or_default() += from_stock;
+                // (Lesser left over by a split were counted as the greater.)
+                let split = split_back.entry(item).or_default();
+                let counted = from_stock - from_stock.min(*split);
+                *split -= from_stock.min(*split);
+                if counted > 0 {
+                    *used_stock.entry(item).or_default() += counted;
+                }
+            }
+            if back > 0 {
+                *stock.entry(item).or_default() += back;
+                *split_back.entry(item).or_default() += back;
             }
             if to_buy > 0 {
                 *bought.entry(item).or_default() += to_buy;
@@ -940,17 +1021,23 @@ fn plan_once(
     let shopping: Vec<ShoppingLine> = bought
         .iter()
         .filter_map(|(item, qty)| {
-            let a = book.acquire(*item, *qty)?;
+            let a = book.acquire(*item, *qty);
+            let convert = crate::disenchant::essence_buy_here(book, *item, *qty, a.as_ref().map(|a| a.total));
+            let (cost, from_vendor) = match &convert {
+                Some(c) => (c.cost, false),
+                None => a.map(|a| (a.total, a.source == crate::pricing::PriceSource::Vendor))?,
+            };
             let mut uses: Vec<(usize, u64)> = bought_for.get(item).map(|m| m.iter().map(|(i, n)| (*i, *n)).collect()).unwrap_or_default();
             uses.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
             Some(ShoppingLine {
                 item_id: *item,
                 name: book.name(*item),
                 quantity: *qty,
-                cost: a.total,
-                from_vendor: a.source == crate::pricing::PriceSource::Vendor,
+                cost,
+                from_vendor,
                 used_for: uses.iter().map(|(i, _)| candidates[*i].eval.name.clone()).collect(),
                 for_crafts: uses.iter().map(|(i, n)| (candidates[*i].eval.spell_id, *n)).collect(),
+                convert,
             })
         })
         .collect();
@@ -1095,6 +1182,46 @@ mod tests {
         assert_eq!(p.crafts[0].crafts, 2, "two crafts from stock, no cash");
         assert_eq!(p.cash_needed, 0);
         assert_eq!(p.from_stock, vec![(1, 4), (2, 2)]);
+    }
+
+    /// An enchant of two Lesser Eternal Essence (1g 50s each, forty on
+    /// sale; the Greater at 3g 60s, ten on sale), sold at 8g.
+    fn essence_plan(budget: Copper, stock: &[(ItemId, u64)]) -> ProductionPlan {
+        use crate::auctions::{MarketSnapshot, PriceLevel, SourceKind};
+        use crate::disenchant::{GREATER_ETERNAL, LESSER_ETERNAL};
+        use crate::fees::FeeSchedule;
+        use crate::item::ItemInfo;
+        use crate::market::{House, MarketKey, Region};
+        use crate::recipe::Reagent;
+        let mut l = quote(LESSER_ETERNAL, 15_000, 15_000, 40, Some(30.0));
+        l.depth = vec![PriceLevel { price: 15_000, quantity: 40 }];
+        let mut g = quote(GREATER_ETERNAL, 36_000, 36_000, 10, Some(10.0));
+        g.depth = vec![PriceLevel { price: 36_000, quantity: 10 }];
+        let s = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 1_000, quotes: vec![l, g, quote(900, 80_000, 80_000, 5, Some(400.0))] };
+        let items = vec![ItemInfo::named(LESSER_ETERNAL, "Lesser Eternal Essence"), ItemInfo::named(GREATER_ETERNAL, "Greater Eternal Essence"), ItemInfo::named(900, "Demo Enchant")];
+        let book = PriceBook::new(&s, &items, FeeSchedule::FACTION);
+        let recipes = vec![Recipe { spell_id: 90, name: "Demo Enchant".into(), product_id: 900, reagents: vec![Reagent { item_id: LESSER_ETERNAL, quantity: 2 }], ..elixir_recipe() }];
+        let evals = evaluate_all(&book, &recipes, &[90].into_iter().collect(), &CraftingParams::default());
+        plan(&book, &recipes, &evals, &stock.iter().copied().collect(), &PlannerParams { budget, ..Default::default() })
+    }
+
+    #[test]
+    fn essences_are_bought_and_held_in_whichever_form_costs_less() {
+        use crate::disenchant::{Conversion, GREATER_ETERNAL, LESSER_ETERNAL};
+        // 7g 50s to spend: two Greater (7g 20s) split make six Lesser,
+        // three crafts; a third Greater does not fit.
+        let p = essence_plan(100_000, &[]);
+        assert_eq!(p.crafts[0].crafts, 3, "{:?}", p.crafts);
+        let line = &p.shopping[0];
+        assert_eq!((line.item_id, line.quantity, line.cost, line.from_vendor), (LESSER_ETERNAL, 6, 72_000, false));
+        let c = line.convert.expect("bought as Greater");
+        assert_eq!((c.way, c.item_id, c.units, c.extra, c.direct), (Conversion::Split, GREATER_ETERNAL, 2, 0, Some(90_000)));
+        assert_eq!(p.cash_needed, 72_000, "the gold paid");
+        // Two Greater held: split, they make the three crafts, nothing bought.
+        let p = essence_plan(0, &[(GREATER_ETERNAL, 2)]);
+        assert_eq!(p.crafts[0].crafts, 3);
+        assert!(p.shopping.is_empty(), "{:?}", p.shopping);
+        assert_eq!(p.from_stock, vec![(GREATER_ETERNAL, 2)], "the Greater used, once");
     }
 
     #[test]

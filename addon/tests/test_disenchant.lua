@@ -248,6 +248,42 @@ do
 	AzerothCapitalAppData.prices[GREATER_MYSTIC] = { 30000, 30000, 100 }
 end
 
+-- ------------------------- an essence valued at the better of its forms
+do
+	local before = enchanting
+	enchanting = 150
+	-- The Greater at 3g (2g 85s net): a third of it is less than a Lesser's 1g 5s.
+	local a = D.Advice(HELM)
+	check(a.value.units[2] == 10500 and a.value.de == 9400, "a Lesser worth more as it is: as today: " .. tostring(a.value.units[2]))
+	check(D.UnitHere(LESSER_MYSTIC) == 10500 and D.UnitHere(GREATER_MYSTIC) == 31500, "a Greater split fetches three Lesser: 3g 15s")
+	-- The Greater at 4g (3g 80c net): each Lesser counts a third of it, 1g 26s 66c.
+	-- 0.75 × 3.5 × 20s + 0.20 × 1.5 × 1g 26s 66c + 0.05 × 2g = 1g 50s 50c.
+	AzerothCapitalAppData.prices[GREATER_MYSTIC] = { 40000, 40000, 100 }
+	a = D.Advice(HELM)
+	check(a.value.units[2] == 12666 and a.value.de == 10050, "the Lesser at a third of the Greater: " .. tostring(a.value.units[2]) .. " " .. tostring(a.value.de))
+	check(D.UnitHere(LESSER_MYSTIC) == 12666 and D.UnitHere(GREATER_MYSTIC) == 38000, "what one held is worth too")
+	check(D.CraftOffer(HELM) == nil or D.CraftOffer(HELM).unit == 10050, "a craft's disenchant outlet counts the same")
+	-- The player's own disenchants: their essences at the same value.
+	local saved = AzerothCapitalDB.disenchants
+	AzerothCapitalDB.disenchants = { bands = { ["2:armor:35"] = { n = 20, r = { [SOUL] = 70, [LESSER_MYSTIC] = 6 } } }, log = {} }
+	check(select(1, D.Observed(D.Facts(HELM), 500)) == 7000 + 3800, "70 dust at 20s, 6 Lesser at 1g 26s 66c in 20")
+	AzerothCapitalDB.disenchants = saved
+	-- No price for the Greater: the Lesser as it is, never guessed.
+	AzerothCapitalAppData.prices[GREATER_MYSTIC] = nil
+	a = D.Advice(HELM)
+	check(a.value.units[2] == 10500 and D.UnitHere(GREATER_MYSTIC) == nil, "the other one's price missing: as today")
+	AzerothCapitalAppData.prices[GREATER_MYSTIC] = { 30000, 30000, 100 }
+	enchanting = before
+	-- The purchase by way of the other essence, in words.
+	local b = { way = "split", n = 2, cost = 72000, wanted = 6, direct = 90000 }
+	check(D.BuyText(b, "Greater Eternal Essence", "Lesser Eternal Essence") == "Compra 2 Greater Eternal Essence da dividere (clic destro): 6 Lesser Eternal Essence a 1g 20s l'una invece di 1g 50s", D.BuyText(b, "Greater Eternal Essence", "Lesser Eternal Essence"))
+	ns.SetLanguage("en")
+	check(D.BuyText(b, "Greater Eternal Essence", "Lesser Eternal Essence") == "Buy 2 Greater Eternal Essence to split (right-click): 6 Lesser Eternal Essence at 1g 20s each instead of 1g 50s", "in English")
+	local j = { way = "join", n = 9, cost = 96000, wanted = 3 }
+	check(D.BuyText(j, "Lesser Eternal Essence", "Greater Eternal Essence") == "Buy 9 Lesser Eternal Essence to combine (right-click): 3 Greater Eternal Essence at 3g 20s each", "combined, fewer on sale as they are")
+	ns.SetLanguage("it")
+end
+
 -- ----------------------------------------- the player's own disenchants
 local function disenchant(loot, opts)
 	opts = opts or {}

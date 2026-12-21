@@ -2159,7 +2159,7 @@ mod tests {
     fn ceilings_leave_a_profit_and_floors_cover_the_cost() {
         use capital_core::planner::{PlannedCraft, ShoppingLine};
         let craft = |name: &str, cash, profit| PlannedCraft { spell_id: 1, name: name.into(), product_id: 50, product_name: "P".into(), crafts: 10, cash, expected_profit: profit, units: 10.0, ..Default::default() };
-        let line = |used: &str| ShoppingLine { item_id: 9, name: "Herb".into(), quantity: 100, cost: 10_000, from_vendor: false, used_for: vec![used.into()], for_crafts: vec![] };
+        let line = |used: &str| ShoppingLine { item_id: 9, name: "Herb".into(), quantity: 100, cost: 10_000, from_vendor: false, used_for: vec![used.into()], for_crafts: vec![], convert: None };
         let mut p = ProductionPlan {
             crafts: vec![craft("Thin", 10_000, 400), craft("Fat", 10_000, 5_000)],
             shopping: vec![line("Thin"), line("Fat")],

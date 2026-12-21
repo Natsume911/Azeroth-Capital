@@ -786,13 +786,14 @@ struct RankInputs<'a> {
 }
 
 /// The materials of `crafts` crafts of a recipe at today's prices, walking
-/// the order book; a material the book cannot supply in that quantity at
-/// the unit the evaluation priced it.
+/// the order book (an essence as the other one of its tier when that costs
+/// less: [`capital_core::planner::buy_cost`], its gold); a material the book
+/// cannot supply in that quantity at the unit the evaluation priced it.
 fn batch_cost(book: &PriceBook, recipe: &Recipe, e: &CraftEvaluation, crafts: u32) -> Option<i64> {
     let mut total: i64 = 0;
     for r in recipe.normalized_reagents() {
         let need = u64::from(r.quantity) * u64::from(crafts);
-        let cost = book.acquire(r.item_id, need).map(|a| a.total).or_else(|| e.reagents.iter().find(|l| l.item_id == r.item_id).and_then(|l| l.unit_cost).map(|u| u.saturating_mul(need as i64)))?;
+        let cost = capital_core::planner::buy_cost(book, r.item_id, need).map(|c| c.0).or_else(|| e.reagents.iter().find(|l| l.item_id == r.item_id).and_then(|l| l.unit_cost).map(|u| u.saturating_mul(need as i64)))?;
         total = total.saturating_add(cost);
     }
     Some(total)

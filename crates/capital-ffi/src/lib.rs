@@ -895,6 +895,10 @@ impl AzerothEngine {
         for s in &mut plan.shopping {
             s.event_note = notes.get(&s.item_id).cloned();
         }
+        // An essence bought as the other one of its tier, in words.
+        for (s, words) in plan.shopping.iter_mut().zip(self.inner.plan_buy_words(&p)?) {
+            s.convert_text = words;
+        }
         if let Some(c) = self.inner.planning_character(&key, character_id.as_deref())? {
             plan.character_name = Some(c.name.clone());
             let sections: &[&str] = if include_bank { &["bags", "bank", "mail"] } else { &["bags"] };

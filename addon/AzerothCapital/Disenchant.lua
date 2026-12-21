@@ -281,13 +281,29 @@ local function best(de, merchant, auction, sells)
 	return n == 1 and pick or "tie"
 end
 
+-- What a unit of an essence is worth counting what converting it before
+-- selling fetches, from what a unit of each essence of the tier is worth
+-- (D.Unit): a lesser the better of its own value and a third of a
+-- greater's (rounded down), a greater the better of its own and three
+-- lesser's. Its own value without the other's; nil without its own (never
+-- guessed). The engine's disenchant.rs `essence_value`.
+function D.EssenceValue(own, other, greater)
+	if not own then return nil end
+	if not other then return own end
+	local converted = greater and other * 3 or math.floor(other / 3)
+	return math.max(own, converted)
+end
+
 -- The one valuation of disenchanting, the engine's `disenchant_value`:
 --   o: { ask, sold, cut (basis points), lost, vendor (what a merchant pays
---        for the item), r = { { p, min, max, ask, vendor } } (its results) }
+--        for the item), r = { { p, min, max, ask, vendor, i, oa, ov } }
+--        (its results; for an essence `i`, the other essence of its tier's
+--        price `oa` and what a merchant pays for it `ov`) }
 -- The item at auction and from a merchant as a craft's product is valued
 -- (Crafting.lua's C.Worth, a yield of one); disenchanting it at Σ chance ×
--- quantity × unit value of each result, rounded once. Returns { de,
--- auction, merchant, best, units = { each result's unit value }, sells
+-- quantity × unit value of each result, rounded once, an essence at the
+-- better of selling it as it is and converted (D.EssenceValue). Returns {
+-- de, auction, merchant, best, units = { each result's unit value }, sells
 -- (false: the house is known to sell none) }; a value is nil when a price
 -- it needs is unknown.
 function D.Value(o)
@@ -296,6 +312,8 @@ function D.Value(o)
 	local sum, known, units = 0, #(o.r or {}) > 0, {}
 	for k, r in ipairs(o.r or {}) do
 		local unit = D.Unit(r.ask, r.vendor, bps)
+		local other, greater = D.EssencePair(tonumber(r.i))
+		if other then unit = D.EssenceValue(unit, D.Unit(r.oa, r.ov, bps), greater) end
 		units[k] = unit
 		if unit then sum = sum + r.p * ((r.min + r.max) / 2) * unit else known = false end
 	end
@@ -335,6 +353,74 @@ function D.EssencePair(itemID)
 	return nil
 end
 
+-- The units of the other essence of the tier that give `n` of this one,
+-- and the lesser ones left over: n greater from 3n lesser (none left
+-- over); n lesser from ⌈n/3⌉ greater split, 3⌈n/3⌉ − n left over.
+function D.EssenceUnits(n, greater)
+	if greater then return n * 3, 0 end
+	local g = math.ceil(n / 3)
+	return g, g * 3 - n
+end
+
+-- Whether buying `n` units of an essence by way of the other one of its
+-- tier (D.EssenceUnits) costs less than buying them as they are: `own`
+-- what the n cost as they are (nil: fewer are on sale, though it has a
+-- price), `other` what the other essence's units cost (nil: not so many on
+-- sale; then nothing is converted), `spare` what a lesser left over by a
+-- split nets sold (nil: nothing). The ones left over are the player's
+-- stock, not thrown away: each counts at what selling it nets, never above
+-- what it cost through the split (the gold over three per greater, rounded
+-- down). Returns the units of the other essence, those left over and what
+-- the purchase counts for (the gold less the ones left over), when that is
+-- less than `own` or `own` cannot be bought; nil otherwise. The engine's
+-- disenchant.rs `essence_buy` (fixtures/parity.lua's `essence_buy`).
+function D.EssenceBuy(n, greater, own, other, spare)
+	n = math.floor(tonumber(n) or 0)
+	other = tonumber(other)
+	if n <= 0 or not (other and other > 0) then return nil end
+	local units, extra = D.EssenceUnits(n, greater)
+	local each = math.floor(other / math.max(1, units * 3))
+	spare = tonumber(spare)
+	local s = (spare and spare > 0) and math.min(spare, each) or 0
+	local worth = math.max(0, other - s * extra)
+	own = tonumber(own)
+	if own and worth >= own then return nil end
+	return units, extra, worth
+end
+
+-- A purchase by way of the other essence ({ way = "split" | "join", n (the
+-- other one's units), cost (their gold), wanted (the units needed),
+-- direct (what those cost as they are, nil: fewer on sale) }): what a
+-- unit comes to that way (the gold over the units it gives: three lesser
+-- a greater split, one greater three lesser combined) and as it is, each
+-- rounded up. The engine's disenchant.rs `essence_each`.
+function D.EssenceEach(b)
+	local made = b.way == "split" and b.n * 3 or math.floor(b.n / 3)
+	made = math.max(1, made)
+	local direct = tonumber(b.direct)
+	return math.ceil(b.cost / made), direct and math.ceil(direct / math.max(1, b.wanted)) or nil
+end
+
+-- What to do, in a sentence: «Compra 2 Greater Eternal Essence da dividere
+-- (clic destro): 6 Lesser Eternal Essence a 1g 20s l'una invece di 1g
+-- 50s» (`b` as D.EssenceEach's, `name` the essence bought and `wanted` the
+-- one needed); without «invece di» when fewer are on sale as they are.
+-- The app says the same (capital-engine analysis.rs `essence_words`).
+function D.BuyText(b, name, wanted)
+	local each, direct = D.EssenceEach(b)
+	local made = b.way == "split" and b.n * 3 or math.floor(b.n / 3)
+	if b.way == "split" then
+		if direct then
+			return string.format(T("Compra %d %s da dividere (clic destro): %d %s a %s l'una invece di %s", "Buy %d %s to split (right-click): %d %s at %s each instead of %s"), b.n, name, made, wanted, ns.Coins(each), ns.Coins(direct))
+		end
+		return string.format(T("Compra %d %s da dividere (clic destro): %d %s a %s l'una", "Buy %d %s to split (right-click): %d %s at %s each"), b.n, name, made, wanted, ns.Coins(each))
+	end
+	if direct then
+		return string.format(T("Compra %d %s da unire (clic destro): %d %s a %s l'una invece di %s", "Buy %d %s to combine (right-click): %d %s at %s each instead of %s"), b.n, name, made, wanted, ns.Coins(each), ns.Coins(direct))
+	end
+	return string.format(T("Compra %d %s da unire (clic destro): %d %s a %s l'una", "Buy %d %s to combine (right-click): %d %s at %s each"), b.n, name, made, wanted, ns.Coins(each))
+end
+
 -- --------------------------------------------------- today, at this house
 
 local function cutBps()
@@ -342,12 +428,59 @@ local function cutBps()
 	return math.floor((G and G.Cut() or 0.05) * 10000 + 0.5)
 end
 
--- What one unit of an item is worth as a result (today's price here).
+-- What one unit of an item is worth as a result (today's price here), as
+-- it is.
 local function unitHere(itemID, bps)
 	local G = ns.Guard
 	if not G then return nil end
 	return D.Unit((G.Ask(itemID)), G.VendorPrice(itemID), bps)
 end
+
+-- The same, an essence counting what converting it before selling fetches
+-- (D.EssenceValue): what a disenchant's result, or one held, is worth.
+-- The engine's disenchant.rs `unit_here`.
+function D.UnitHere(itemID, bps)
+	bps = bps or cutBps()
+	local own = unitHere(itemID, bps)
+	local other, greater = D.EssencePair(itemID)
+	if other then return D.EssenceValue(own, unitHere(other, bps), greater) end
+	return own
+end
+
+-- Buying `n` units of an essence at today's prices here (`unit`: what
+-- one costs as it is; `price(id)`: what one of an item costs, as the
+-- caller prices its reagents), by way of the other essence of its tier
+-- when that costs less (D.EssenceBuy; a lesser left over at what it nets
+-- sold here): { way = "split" | "join", i (the essence bought), n (its
+-- units), cost (their gold), wanted, direct (the n as they are), extra
+-- (lesser left over), worth (what the purchase counts for) }. nil for an
+-- item that is no essence, without a price for either, or when buying it
+-- as it is costs no more.
+function D.BuyHere(itemID, n, unit, price, bps)
+	local other, greater = D.EssencePair(itemID)
+	n = math.floor(tonumber(n) or 0)
+	unit = tonumber(unit)
+	if not (other and unit and unit > 0 and n > 0) then return nil end
+	local each = tonumber(price(other))
+	if not (each and each > 0) then return nil end
+	local units = D.EssenceUnits(n, greater)
+	local lesser = greater and other or itemID
+	local u, extra, worth = D.EssenceBuy(n, greater, unit * n, each * units, unitHere(lesser, bps or cutBps()))
+	if not u then return nil end
+	return { way = greater and "join" or "split", i = other, n = u, cost = each * units, wanted = n, direct = unit * n, extra = extra, worth = worth }
+end
+
+-- A result's prices for D.Value (`priceOf(id)`: today's price here and
+-- what a merchant pays), with the other essence of its tier's for an
+-- essence: `r` filled and returned.
+local function resultPrices(r, id, priceOf)
+	r.i = id
+	r.ask, r.vendor = priceOf(id)
+	local other = D.EssencePair(id)
+	if other then r.oa, r.ov = priceOf(other) end
+	return r
+end
+D.ResultPrices = resultPrices
 
 -- The character's Enchanting skill, nil without the profession.
 local ENCHANTING = 333
@@ -389,7 +522,7 @@ end
 D.OBSERVED = 20
 function D.Observed(facts, bps)
 	local seen = ns.db and type(ns.db.disenchants) == "table" and type(ns.db.disenchants.bands) == "table" and ns.db.disenchants.bands[facts.band]
-	return D.ObservedValue(seen, function(id) return unitHere(id, bps) end)
+	return D.ObservedValue(seen, function(id) return D.UnitHere(id, bps) end)
 end
 
 -- The value a disenchant counts and the disenchants it rests on: the
@@ -440,8 +573,9 @@ function D.Advice(itemID, link, data, state)
 		lost = G.ExpectedDepositLoss(vendor, 1, G.SellThrough(sold, onSale), bps > 500)
 	end
 	local r = {}
+	local function priceOf(id) return (G.Ask(id)), G.VendorPrice(id) end
 	for k, y in ipairs(facts.yields) do
-		r[k] = { p = y[2], min = y[3], max = y[4], ask = (G.Ask(y[1])), vendor = G.VendorPrice(y[1]), i = y[1] }
+		r[k] = resultPrices({ p = y[2], min = y[3], max = y[4] }, y[1], priceOf)
 	end
 	local v = D.Value({ ask = ask, sold = sold, cut = bps, lost = lost, vendor = vendor, r = r })
 	local rank = D.Rank()
@@ -978,8 +1112,10 @@ function D.WorkCandidates(market, scan, rank)
 			if facts and facts.skill <= rank then
 				local r, yields = {}, {}
 				for k, y in ipairs(facts.yields) do
-					local u = result(y[1])
-					r[k] = { p = y[2], min = y[3], max = y[4], ask = u.ask, vendor = u.vendor }
+					r[k] = resultPrices({ p = y[2], min = y[3], max = y[4] }, y[1], function(id)
+						local u = result(id)
+						return u.ask, u.vendor
+					end)
 					yields[k] = { item = y[1], p = y[2], min = y[3], max = y[4], sold = sales[y[1]] }
 				end
 				local expected, n = D.Counted(D.Value({ cut = bps, r = r }).de, D.Observed(facts, bps))
@@ -1052,8 +1188,9 @@ function D.CraftOffer(itemID, memo)
 	if not facts or facts.skill > rank or D.IsMaterial(itemID) or worn(itemID) then return nil end
 	local G, bps = ns.Guard, cutBps()
 	local r, yields = {}, {}
+	local function priceOf(id) return (G.Ask(id)), G.VendorPrice(id) end
 	for k, y in ipairs(facts.yields) do
-		r[k] = { p = y[2], min = y[3], max = y[4], ask = (G.Ask(y[1])), vendor = G.VendorPrice(y[1]) }
+		r[k] = resultPrices({ p = y[2], min = y[3], max = y[4] }, y[1], priceOf)
 		yields[k] = { item = y[1], p = y[2], min = y[3], max = y[4], sold = ns.GetPrice and select(3, ns.GetPrice(y[1])) or nil }
 	end
 	local unit, n = D.Counted(D.Value({ cut = bps, r = r }).de, D.Observed(facts, bps))

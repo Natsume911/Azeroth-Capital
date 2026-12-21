@@ -1824,7 +1824,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         }
     }
     // Disenchanting: the rules, the one valuation, the essences.
-    use capital_core::disenchant::{conversion, disenchant_value, purchase, required_skill, result_unit, yields, Gear, Yield, YieldPrice};
+    use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_value, purchase, required_skill, result_unit, yields, Gear, Yield, YieldPrice};
     use capital_core::item::Quality;
     let rule_cases = cases("disenchant_rules");
     assert!(rule_cases.len() >= 37);
@@ -1856,9 +1856,9 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let results = list(c, "r");
         let rules: Vec<Yield> = results
             .iter()
-            .map(|y| Yield { item_id: 0, chance: num(y, "p").unwrap(), min: int(y, "min").unwrap() as u32, max: int(y, "max").unwrap() as u32 })
+            .map(|y| Yield { item_id: int(y, "i").unwrap_or(0) as u32, chance: num(y, "p").unwrap(), min: int(y, "min").unwrap() as u32, max: int(y, "max").unwrap() as u32 })
             .collect();
-        let prices: Vec<YieldPrice> = results.iter().map(|y| YieldPrice { ask: int(y, "ask"), merchant: int(y, "vendor") }).collect();
+        let prices: Vec<YieldPrice> = results.iter().map(|y| YieldPrice { ask: int(y, "ask"), merchant: int(y, "vendor"), other_ask: int(y, "oa"), other_merchant: int(y, "ov") }).collect();
         let item = ProductPrice {
             ask: int(c, "ask"),
             sold_per_day: num(c, "sold"),
@@ -1890,6 +1890,23 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let got = conversion(result_unit(int(c, "la"), int(c, "lv"), cut), result_unit(int(c, "ga"), int(c, "gv"), cut));
         assert_eq!(got.map(|(w, _)| w.as_str()), c.get("way").and_then(|v| v.as_str()), "way of {c:?}");
         assert_eq!(got.map(|(_, g)| g), int(c, "gain"), "gain of {c:?}");
+    }
+    // An essence's value counting what converting it fetches, and buying
+    // one by way of the other one of its tier.
+    let flag = |c: &capital_savedvars::lua::LuaTable, k: &str| c.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let value_cases = cases("essence_value");
+    assert!(value_cases.len() >= 8);
+    for c in &value_cases {
+        let cut = int(c, "cut").unwrap() as u32;
+        let got = essence_value(result_unit(int(c, "a"), int(c, "v"), cut), result_unit(int(c, "oa"), int(c, "ov"), cut), flag(c, "greater"));
+        assert_eq!(got, int(c, "value"), "value of {c:?}");
+    }
+    let buy_cases = cases("essence_buy");
+    assert!(buy_cases.len() >= 10);
+    for c in &buy_cases {
+        let got = essence_buy(int(c, "n").unwrap() as u64, flag(c, "greater"), int(c, "own"), int(c, "other"), int(c, "spare"));
+        let want = int(c, "units").map(|u| (u as u64, int(c, "extra").unwrap() as u64, int(c, "worth").unwrap()));
+        assert_eq!(got, want, "essence purchase of {c:?}");
     }
     // Buying from a merchant to sell at auction: a unit's price, net and
     // profit.

@@ -143,6 +143,11 @@ pub struct TodayLine {
     /// player's own records ([`crate::advice_log::last_time_words`]).
     #[serde(default)]
     pub last_time: Option<String>,
+    /// A batch whose essences are bought as the other essence of their
+    /// tier (split or combined in the bags), the purchase in words
+    /// ([`crate::analysis::essence_words`]).
+    #[serde(default)]
+    pub buy_note: Option<String>,
     /// The action in a few words, for a card ("Craft 10", "Buy 12, at most
     /// 1g 20s each, and resell at auction", "Sell 5";
     /// [`crate::today_detail::advice_words`]), and for a purchase the most
@@ -544,6 +549,16 @@ impl Engine {
         let plan = self.addon_plan_at(market, character.as_ref().map(|c| c.id.as_str()), now).ok();
         let mut slow = Vec::new();
         let mut behind = Vec::new();
+        // Essences bought as the other one of their tier, in words, by craft.
+        let mut buy_notes: HashMap<u32, String> = HashMap::new();
+        if let Some(p) = &plan {
+            for (s, words) in p.shopping.iter().zip(self.plan_buy_words(p)?) {
+                let Some(words) = words else { continue };
+                for (spell, _) in &s.for_crafts {
+                    buy_notes.entry(*spell).and_modify(|n| n.push_str(&format!("; {words}"))).or_insert_with(|| words.clone());
+                }
+            }
+        }
         if let Some(p) = &plan {
             slow = p.slow.clone();
             behind = p.behind.clone();
@@ -928,6 +943,7 @@ impl Engine {
                 doubt,
                 doubt_text,
                 last_time: last_times.get(&(advice_kind(kind_label).to_string(), act.item_id)).cloned(),
+                buy_note: buy_notes.get(&x.spell_id).filter(|_| x.spell_id != 0).cloned(),
                 advice: advice_words(&settings, kind_label, quantity, l.gold, x.buy_max),
                 buy_max: x.buy_max,
                 roi,
@@ -1622,6 +1638,7 @@ mod tests {
             doubt: Vec::new(),
             doubt_text: None,
             last_time: None,
+            buy_note: None,
             advice: String::new(),
             buy_max: None,
             sell_when: String::new(),

@@ -494,6 +494,19 @@ do
 	lines = S.PriceLines(S.Materials(20034))
 	check(lines[2] == "Con i miei: prezzo non noto di Orbe Virtuoso", "a price missing: " .. tostring(lines[2]))
 	AzerothCapitalDB.scan.items[ORB] = { 40000, 100, 10, 40000, { 40000, 100 } }
+	-- Essences: three Lesser Eternal at 1g 50s (4g 50s), or one Greater at
+	-- 3g 60s split: the materials are worth the cheaper, and the price
+	-- asks that.
+	local LESSER, GREATER = 16202, 16203
+	AzerothCapitalDB.effects[20099] = { name = "Enchant Demo - Eternal", prof = "Enchanting", r = { { LESSER, 3 } } }
+	AzerothCapitalDB.scan.items[LESSER] = { 15000, 100, 10, 15000, { 15000, 100 } }
+	AzerothCapitalDB.scan.items[GREATER] = { 36000, 100, 10, 36000, { 36000, 100 } }
+	m = S.Materials(20099)
+	check(m and m.cost == 36000, "three Lesser from a Greater split: " .. tostring(m and m.cost))
+	check(S.PriceLines(m)[2] == "Con i miei: almeno 3g 60s + mancia", "the price asks what they cost: " .. tostring(S.PriceLines(m)[2]))
+	AzerothCapitalDB.scan.items[GREATER] = nil
+	check(S.Materials(20099).cost == 45000, "no Greater on sale: the Lesser as they are")
+	AzerothCapitalDB.effects[20099], AzerothCapitalDB.scan.items[LESSER] = nil, nil
 end
 
 -- --------------------------------------------- the panel, reply and ad
