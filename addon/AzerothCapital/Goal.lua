@@ -1756,6 +1756,11 @@ function G.Lines(lang)
 	local out = {}
 	out[#out + 1] = string.format(TL(lang, "Obiettivo: %s in %d giorni (ne restano %d), %d min al giorno", "Goal: %s in %d days (%d left), %d min a day"),
 		ns.Coins(g.target), g.days, g.daysLeft, floor(g.minutes + 0.5))
+	-- Reached: said as the card says it (no odds, no steps of a goal done).
+	if ((GetMoney and GetMoney()) or 0) >= g.target then
+		out[#out + 1] = string.format(TL(lang, "Obiettivo raggiunto: %s", "Goal reached: %s"), ns.Coins(g.target))
+		return out
+	end
 	if g.daysLeft <= 0 then
 		out[#out + 1] = TL(lang, "La scadenza è passata: scegli un nuovo obiettivo.", "The deadline has passed: choose a new goal.")
 		return out

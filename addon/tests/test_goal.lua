@@ -371,6 +371,14 @@ do
 	mock.printed = {}
 	ns.Goal.Command("lots of gold")
 	check(G.Get().target == 100000, "words it does not know change nothing")
+	-- Reached: said, as the card says it; no odds, no steps.
+	mock.player.money = 12 * GOLD
+	ns.Touch()
+	local reached = table.concat(G.Lines("en"), "\n")
+	check(has(reached, "Goal reached: 10g") and not has(reached, "Likely") and not has(reached, "within 0 days") and not has(reached, "Next steps"),
+		"/ac goal with the gold there: reached, as the card says: " .. reached)
+	mock.player.money = 1
+	ns.Touch()
 end
 
 -- The checkpoint: a session ends at logout and is checked at the next
