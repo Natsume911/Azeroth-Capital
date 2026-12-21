@@ -430,8 +430,12 @@ function R.Fold()
 	local day = today()
 	local gold = sinceLogin() or 0
 	local saved = type(c.recap) == "table" and c.recap.d == day
-	-- A session that changed nothing keeps nothing.
-	if gold == 0 and R.steps == 0 and not saved then return end
+	-- The goal's checkpoint as it is at the logout, for a card shown at
+	-- the next login.
+	local goal = R.On() and R.Goal(true) or nil
+	-- A session that changed nothing keeps nothing (a goal's checkpoint,
+	-- whatever its gold, is something).
+	if gold == 0 and R.steps == 0 and not saved and not goal then return end
 	-- The card of an instant logout, on screen for a moment: not seen.
 	if R.shown and R.up and R.up.own and not takenAway() then R.shown = false end
 	local r = record(c, day)
@@ -439,9 +443,7 @@ function R.Fold()
 	r.at = ns.Now()
 	r.g = (tonumber(r.g) or 0) + gold
 	if R.best and (R.bestGold or 0) > (tonumber(r.bg) or 0) then r.best, r.bg = R.best, R.bestGold end
-	-- The goal's checkpoint as it is at the logout, for a card shown at
-	-- the next login.
-	r.goal = R.On() and R.Goal(true) or nil
+	r.goal = goal
 	-- (a card still waiting from earlier the same day keeps waiting)
 	r.pending = (((R.Qualifies(true) and not R.shown) or was) and (r.g > 0 or r.goal ~= nil)) or nil
 	r.carry = { at = ns.Now(), n = R.steps, shown = R.shown or nil, g = R.SessionGold(), best = R.best, bg = R.bestGold, wait = was or nil, counted = R.counted or nil }

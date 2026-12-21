@@ -549,6 +549,18 @@ do
 	R.Fold()
 	check(sims == before, "the logout works no odds out")
 	check(type(c.recap.goal) == "table" and c.recap.goal.real == 8000 and c.recap.pending, "kept for the next login: " .. tostring(c.recap.goal and c.recap.goal.real))
+	-- The day's first session, no gold made (gathered, nothing sold yet),
+	-- no advice followed, ended by an instant logout: a goal's checkpoint
+	-- all the same, its card waits for the next login.
+	c.recap = nil
+	R.shown, R.steps, R.carried = false, 0, 0
+	ns.Session.startMoney = 1
+	mock.player.money = 1
+	ns.Touch()
+	R.Fold()
+	check(type(c.recap) == "table" and type(c.recap.goal) == "table" and c.recap.goal.real == 0 and c.recap.pending, "a goal's session that made no gold: kept for the next login")
+	check(R.Pending() and R.frame:IsShown() and R.frame.goal:IsShown() and has(R.frame.goal:GetText(), "reale pari"), "and its card shown then: " .. tostring(R.frame.goal:GetText()))
+	R.frame:Hide()
 	restore()
 	-- Without a goal: as before.
 	G.Clear()
