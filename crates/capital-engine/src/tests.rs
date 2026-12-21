@@ -1653,6 +1653,17 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let hours = capital_core::velocity::rhythm_share(int(c, "from").unwrap(), int(c, "to").unwrap()) * 24.0;
         assert!((hours - num(c, "hours").unwrap()).abs() < 1e-9, "{c:?}: {hours}");
     }
+    // Sales a day observed first: the player's own week a floor.
+    let own = cases("own_floor");
+    assert!(own.len() >= 6);
+    for c in &own {
+        let (out, raised) = capital_core::velocity::own_floor(num(c, "sold"), int(c, "units").unwrap() as u64);
+        assert_eq!(raised, c.get("raised").and_then(|v| v.as_bool()).unwrap(), "{c:?}");
+        match (out, num(c, "out")) {
+            (Some(a), Some(b)) => assert!((a - b).abs() < 1e-9, "{c:?}: {a}"),
+            (a, b) => assert_eq!(a, b, "{c:?}"),
+        }
+    }
     let ceiling = cases("ceiling");
     assert!(ceiling.len() >= 5);
     for c in &ceiling {

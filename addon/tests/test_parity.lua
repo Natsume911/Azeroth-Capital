@@ -30,6 +30,12 @@ local function near(a, b)
 	return math.abs(a - b) < 1e-9
 end
 
+for i, c in ipairs(Parity.own_floor) do
+	local out, raised = ns.OwnFloor(c.sold, c.units)
+	check(near(out, c.out) and raised == c.raised, string.format("own_floor %d: %s %s, not %s %s", i, tostring(out), tostring(raised), tostring(c.out), tostring(c.raised)))
+end
+check(#Parity.own_floor >= 6, "own_floor cases")
+
 for i, c in ipairs(Parity.rhythm_hours) do
 	local hours = ns.History.RhythmHours(c.from, c.to)
 	check(near(hours, c.hours), string.format("rhythm hours %d: %s, not %s", i, tostring(hours), tostring(c.hours)))

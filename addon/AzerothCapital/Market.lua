@@ -33,17 +33,85 @@ local function ownSold(itemID)
 	return ns.History.Sold(itemID, pricedMarket())
 end
 
+-- ---------------------------------------------------- observed first
+-- Sales a day come first from what was observed (the app's figure measured
+-- at the house by auctionhouse.tk.gg; this account's own sale invoices),
+-- then from what was inferred from two scans of the house (the app's own
+-- scans, the addon's), then from the region's estimate. The engine's rule
+-- (capital-core velocity.rs `own_floor`; fixtures/parity.lua `own_floor`):
+-- the units this account sold of an item at the house over the last week
+-- are sales the house had, so a figure under them is raised to them.
+ns.OWN_SALES_DAYS = 7
+
+local function valid(v) return type(v) == "number" and v == v and v >= 0 and v < math.huge end
+
+-- `sold` (any source, nil when unknown) against `units` sold by this
+-- account in the week: the figure, and true when it was raised to them.
+function ns.OwnFloor(sold, units)
+	units = tonumber(units) or 0
+	local own = units / ns.OWN_SALES_DAYS
+	if valid(sold) and sold >= own then return sold, false end
+	if units > 0 then return own, true end
+	if valid(sold) then return sold, false end
+	return nil, false
+end
+
+-- This account's units sold at auction over the last week, by house and
+-- item: { [market] = { [itemID] = units } }, from every character's sale
+-- invoices (Capture.lua). A character's sales count at its faction's
+-- house: the invoice does not say which house sold. Kept under the stamp.
+local function ownSalesIndex()
+	local out, since = {}, ns.Now() - ns.OWN_SALES_DAYS * 86400
+	for _, c in pairs(ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
+		local faction = type(c) == "table" and type(c.faction) == "string" and c.faction:lower()
+		if (faction == "alliance" or faction == "horde") and type(c.invoices) == "table" then
+			local ruleset = (c.ruleset ~= "auto" and c.ruleset) or "normal"
+			local market = string.format("%s/%s/%s", c.region or "eu", ruleset, faction)
+			for _, e in ipairs(c.invoices) do
+				local id, n, at = type(e) == "table" and tonumber(e.itemId), type(e) == "table" and tonumber(e.n), type(e) == "table" and tonumber(e.at)
+				if e.kind == "sale" and id and n and n > 0 and at and at >= since then
+					local m = out[market] or {}
+					out[market] = m
+					m[id] = (m[id] or 0) + n
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- The index, kept: every price asks (a recipe list asks hundreds of
+-- times), the invoices change only when the mailbox is read (Capture.lua
+-- calls ns.OwnSalesChanged) and a sale leaves the week only once a day.
+local ownIndex, ownAt = nil, nil
+local OWN_KEEP = 600
+function ns.OwnSalesChanged() ownIndex = nil end
+
+-- Units of an item this account sold at the house of `market` (the priced
+-- one by default) over the last week.
+function ns.OwnSales(itemID, market)
+	if not itemID then return 0 end
+	local t = ns.Clock()
+	if not ownIndex or t < ownAt or t - ownAt >= OWN_KEEP then ownIndex, ownAt = ownSalesIndex(), t end
+	if next(ownIndex) == nil then return 0 end
+	local m = ownIndex[market or pricedMarket() or ""]
+	return m and m[itemID] or 0
+end
+
 -- minBuyout, marketValue, soldPerDay (nil when unknown) in copper. A full
 -- scan of this house newer than the app's data gives the prices, and a
 -- search newer than both the lowest price (Scan.lua S.Price: the market
 -- value stays the scan's, else the app's); sales a day are the app's,
--- else the estimate from the addon's own scans.
+-- else the estimate from the addon's own scans, never under this
+-- account's own sales here (ns.OwnFloor).
 function ns.GetPrice(itemID)
 	local d = appData()
 	local p = d and itemID and d.prices[itemID]
 	if type(p) ~= "table" then p = nil end
 	local sold = appSold(p)
 	if sold == nil then sold = ownSold(itemID) end
+	-- Observed first: this account's own sales here are a floor.
+	sold = ns.OwnFloor(sold, ns.OwnSales(itemID))
 	if ns.Scan then
 		local min, market, _, from = ns.Scan.Price(itemID)
 		if min then
@@ -60,13 +128,19 @@ function ns.GetPrice(itemID)
 	return p[1], p[2], sold
 end
 
--- Where an item's sales a day come from: "app", or "scans" with the hours
--- of the addon's own scans they rest on, or nil.
+-- Where an item's sales a day come from, observed first: "own" with the
+-- units this account sold here in the week when they are the figure (a
+-- floor above the rest), "app", or "scans" with the hours of the addon's
+-- own scans they rest on, or nil.
 function ns.SalesSource(itemID)
 	local d = appData()
+	local units = ns.OwnSales(itemID)
+	local sold = appSold(d and itemID and d.prices[itemID])
+	local hours
+	if sold == nil and ns.History and itemID then sold, hours = ns.History.Sold(itemID, pricedMarket()) end
+	local _, raised = ns.OwnFloor(sold, units)
+	if raised then return "own", units end
 	if appSold(d and itemID and d.prices[itemID]) then return "app" end
-	if not (ns.History and itemID) then return nil end
-	local sold, hours = ns.History.Sold(itemID, pricedMarket())
 	if sold then return "scans", hours end
 	return nil
 end
@@ -96,15 +170,20 @@ function ns.PriceSource(itemID)
 	return nil
 end
 
--- Where an item's sales a day come from, in a few words: the addon's own
--- estimate, or the app's figure with sales seen at this very auction house
--- in it, or the source's estimate for the whole region (which can be
--- several times what one house sells). nil when nothing says.
+-- Where an item's sales a day come from, in a few words: this account's
+-- own sales here when they are the figure, the addon's own estimate, or
+-- the app's figure measured at this very auction house, or inferred there
+-- from two scans, or the source's estimate for the whole region (which can
+-- be several times what one house sells). nil when nothing says.
 function ns.SalesNote(itemID)
-	if ns.SalesSource(itemID) == "scans" then return ns.T("stima dalle tue scansioni", "estimate from your scans") end
+	local source, n = ns.SalesSource(itemID)
+	if source == "own" then return string.format(ns.T("almeno le tue vendite qui: %d in 7 giorni", "at least your own sales here: %d in 7 days"), n) end
+	if source == "scans" then return ns.T("stima dalle tue scansioni", "estimate from your scans") end
 	local d = appData()
 	local s = d and type(d.sales) == "table" and d.sales
-	if s and s.from == "house" then return ns.T("misurate qui", "measured here") end
+	-- "house" is what an app before 0.18 wrote for either of the next two.
+	if s and (s.from == "observed" or s.from == "house") then return ns.T("misurate qui", "measured here") end
+	if s and s.from == "inferred" then return ns.T("dedotte qui da due scansioni", "inferred here from two scans") end
 	if s and s.from == "regional" then return ns.T("stima regionale", "regional estimate") end
 	return nil
 end

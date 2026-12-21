@@ -258,6 +258,36 @@ do
 	ns.SetLanguage("en")
 	check(ns.Count(3146.7) == "3,150" and ns.SalesLine(2447, 3146.7) == "About 3,150 sell a day (regional estimate)", "in English: " .. tostring(ns.SalesLine(2447, 3146.7)))
 	ns.SetLanguage(was)
+	-- Observed first: what the app measured at the house, what it inferred
+	-- there from its scans.
+	AzerothCapitalAppData.sales = { from = "observed", hours = 168 }
+	check(ns.SalesNote(2447) == "misurate qui", "observed: " .. tostring(ns.SalesNote(2447)))
+	AzerothCapitalAppData.sales = { from = "inferred", hours = 40 }
+	check(ns.SalesNote(2447) == "dedotte qui da due scansioni", "inferred: " .. tostring(ns.SalesNote(2447)))
+	-- This account sold 70 here this week, more than the app's figure: the
+	-- figure is raised to 10 a day and says so; an old sale and a sale of
+	-- the other faction's character do not count.
+	local c = ns.Char()
+	local invoices, faction, region, ruleset = c.invoices, c.faction, c.region, c.ruleset
+	local market = ns.Scan.Market()
+	local r, rs, f = market:match("^(%a+)/([%a%-]+)/(%a+)$")
+	c.region, c.ruleset, c.faction = r, rs, f:sub(1, 1):upper() .. f:sub(2)
+	c.invoices = {
+		{ kind = "sale", itemId = 2449, n = 40, amount = 4000, at = ns.Now() - 86400 },
+		{ kind = "sale", itemId = 2449, n = 30, amount = 3000, at = ns.Now() - 3 * 86400 },
+		{ kind = "sale", itemId = 2449, n = 500, amount = 9000, at = ns.Now() - 9 * 86400 },
+		{ kind = "purchase", itemId = 2449, n = 500, amount = 9000, at = ns.Now() - 86400 },
+	}
+	ns.OwnSalesChanged()
+	check(ns.OwnSales(2449, market) == 70, "the week's sales here: " .. tostring(ns.OwnSales(2449, market)))
+	local _, _, sold = ns.GetPrice(2449)
+	check(sold and math.abs(sold - 10) < 1e-9, "raised to the account's own week: " .. tostring(sold))
+	local source, units = ns.SalesSource(2449)
+	check(source == "own" and units == 70, "own: " .. tostring(source))
+	check(ns.SalesLine(2449, sold) == "Se ne vendono circa 10 al giorno (almeno le tue vendite qui: 70 in 7 giorni)", "said: " .. tostring(ns.SalesLine(2449, sold)))
+	check(ns.OwnSales(2449, "eu/normal/neutral") == 0, "the neutral house: not said by an invoice")
+	c.invoices, c.faction, c.region, c.ruleset = invoices, faction, region, ruleset
+	ns.OwnSalesChanged()
 	AzerothCapitalAppData.sales = sales
 end
 -- A reagent the plan needs, with nothing else to say about it.

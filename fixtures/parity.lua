@@ -26,6 +26,21 @@ Parity = {
 		{ ask = 2, usual = 1, held = 2 },
 		{ ask = 999999, usual = 123457, held = 185186 },
 	},
+	-- Sales a day observed first: a house's figure (`sold`, any source;
+	-- missing when unknown) against the units the player sold there over
+	-- the last 7 days (`units`, sale invoices): the figure kept, or raised
+	-- to the player's own week (`raised`). velocity.rs `own_floor`,
+	-- Market.lua `ns.OwnFloor`.
+	own_floor = {
+		{ sold = 0, units = 14, out = 2, raised = true },
+		{ units = 14, out = 2, raised = true },
+		{ sold = 5, units = 14, out = 5, raised = false },
+		{ sold = 2, units = 14, out = 2, raised = false }, -- equal: kept
+		{ sold = 1.5, units = 0, out = 1.5, raised = false },
+		{ units = 0, raised = false },
+		{ sold = 0.1, units = 1, out = 0.14285714285714285, raised = true },
+		{ sold = 300, units = 2000, out = 300, raised = false },
+	},
 	-- The hours between two moments weighed by the hours' rhythm of sales
 	-- (UTC; 24 for a whole day): the share of a day's sales they hold,
 	-- times 24. velocity.rs `rhythm_share` × 24, History.lua

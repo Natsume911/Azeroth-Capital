@@ -457,6 +457,7 @@ function ns.CaptureMail()
 					local id = itemName and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(itemName)
 					if type(id) == "number" then entry.itemId = id end
 					c.invoices[#c.invoices + 1] = entry
+					if ns.OwnSalesChanged then ns.OwnSalesChanged() end
 					-- A sale: how one of your auctions ended.
 					if entry.kind == "sale" and entry.itemId and ns.Auctions then
 						ns.Auctions.RecordEnd(0, entry.itemId, entry.n, "s", "m", entry.at, bid and entry.n and math.floor(bid / entry.n + 0.5))
