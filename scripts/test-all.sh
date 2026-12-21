@@ -38,6 +38,9 @@ echo "==> Replay suite: the fixtures' saves and fixtures/replay/ played through 
 echo "==> Addon work spread over frames, the figures it keeps, and what it costs (/ac perf)"
 (cd addon/tests && "$LUA" test_frames.lua && "$LUA" test_perf.lua)
 
+echo "==> Replay suite's saves: the anonymising script leaves nothing personal, and neither do the saves"
+python3 -I scripts/test_anonymise_save.py
+
 echo "==> Calendar from Blizzard's news: the parser on saved pages"
 python3 -I scripts/test_calendar_news.py
 

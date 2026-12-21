@@ -17,5 +17,7 @@ this folder anonymised, never as it is:
     python3 -I scripts/anonymise-save.py ~/path/to/AzerothCapital.lua fixtures/replay/<name>.lua
 
 The script replaces the characters' names, surnames, realms and GUIDs, other
-players' names and what they wrote in the chat. Read the copy before
-committing it.
+players' names (the full scan's sellers and the rivals among them) and what
+they wrote in the chat. Read the copy before committing it: the suite
+(`scripts/test_anonymise_save.py`) fails on a save here with a name or a GUID
+that is not one of the script's placeholders.

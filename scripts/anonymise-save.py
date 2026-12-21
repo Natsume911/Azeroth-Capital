@@ -2,9 +2,10 @@
 """Makes a copy of an Azeroth Capital save (WTF/.../SavedVariables/
 AzerothCapital.lua) fit for the replay suite (fixtures/replay/): the
 characters' names, surnames and realms, every character GUID, the names
-of other players the addon keeps (buyers and sellers, rivals, senders,
-whoever asked for a service) and what they wrote in the chat are replaced
-by placeholders, the same name by the same placeholder everywhere.
+of other players the addon keeps (buyers and sellers, the full scan's
+sellers, rivals, senders, whoever asked for a service) and what they wrote
+in the chat are replaced by placeholders, the same name by the same
+placeholder everywhere. scripts/test_anonymise_save.py checks it.
 
     python3 -I scripts/anonymise-save.py SAVE.lua fixtures/replay/NAME.lua
 
@@ -16,15 +17,21 @@ import re
 import sys
 
 GUID = re.compile(r"Player-\d+-[0-9A-Fa-f]+")
-# Keys whose string values are other players' names.
-NAME_KEYS = {"who", "seller", "owner", "buyer", "sender", "player", "asker", "crafter", "rival"}
+# Keys whose string values are other players' names (or a guild's).
+NAME_KEYS = {"who", "seller", "owner", "buyer", "sender", "player", "asker", "crafter", "rival", "guild"}
 # Tables whose keys are other players' names.
 NAME_TABLES = {"rivals", "sellers", "buyers", "customers"}
-# Keys of what other players wrote, under the services and the chat heard.
+# Lists of other players' names, one a line: the full scan's sellers
+# (`scan.names`, each house's `scans[market].names`), whoever was invited.
+NAME_LISTS = {"names", "invites", "invited"}
+# Keys of what other players wrote, under the services and the chat heard;
+# a list's bare lines there are what they wrote too.
 CHAT_KEYS = {"text", "msg", "message", "line", "said"}
-CHAT_TABLES = {"services", "requests", "heard", "chat", "listen"}
+CHAT_TABLES = {"services", "requests", "heard", "chat", "listen", "whispers"}
 KEY = re.compile(r'^\s*\[(?:"((?:[^"\\]|\\.)*)"|(-?\d+))\]\s*=\s*(.*?),?\s*(?:--.*)?$')
 STRING = re.compile(r'^"((?:[^"\\]|\\.)*)"$')
+# A list's line, as the game writes it: `"Varek", -- [1]`.
+ELEMENT = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*,?\s*(?:--.*)?$')
 
 
 def collect(lines):
@@ -38,6 +45,13 @@ def collect(lines):
                 path.pop()
             continue
         m = KEY.match(line)
+        e = None if m else ELEMENT.match(line)
+        if e:
+            if path and path[-1] in NAME_LISTS and e.group(1):
+                others.add(e.group(1))
+            elif any(p in CHAT_TABLES for p in path if p):
+                chat.add(no)
+            continue
         if not m:
             # (The saved variable itself, `AzerothCapitalDB = {`, is the root.)
             if stripped.endswith("{") and not re.match(r"^[A-Za-z_]\w*\s*=", stripped):
@@ -92,7 +106,7 @@ def main():
     out = []
     for no, line in enumerate(lines):
         if no in chat:
-            line = re.sub(r'"((?:[^"\\]|\\.)*)"(\s*,?\s*)$', r'"(removed)"\2', line)
+            line = re.sub(r'"((?:[^"\\]|\\.)*)"(\s*,?\s*(?:--.*)?)$', r'"(removed)"\2', line)
         line = GUID.sub(guid, line)
         if pattern:
             line = pattern.sub(lambda m: names[m.group(0)], line)
