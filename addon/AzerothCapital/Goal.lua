@@ -1771,7 +1771,11 @@ function G.Lines(lang)
 		out[#out + 1] = TL(lang, "La scadenza è passata: scegli un nuovo obiettivo.", "The deadline has passed: choose a new goal.")
 		return out
 	end
-	local o = G.Odds()
+	-- Never worked out in combat: what is kept for this goal (G.Shown).
+	local fight = ns.InCombat and ns.InCombat()
+	local shown = fight and G.Shown() or nil
+	local o
+	if fight then o = shown and shown.odds else o = G.Odds() end
 	if o and not o.measurable then
 		out[#out + 1] = TL(lang, "Probabilità non ancora misurabili: farma 10 minuti e te le dico.", "Odds not measurable yet: farm 10 minutes and I'll tell you.")
 	elseif o then
@@ -1785,7 +1789,8 @@ function G.Lines(lang)
 		else
 			out[#out + 1] = string.format(TL(lang, "Con questo piano non è probabile nemmeno entro %d giorni.", "With this plan it is not likely even within %d days."), G.HORIZON)
 		end
-		local lever = G.Lever()
+		local lever
+		if fight then lever = shown and shown.lever else lever = G.Lever() end
 		if lever and lever.best then
 			local b = lever.best.odds
 			out[#out + 1] = string.format(TL(lang, "Cosa la cambia: %s (%d su 10%s).", "What changes it: %s (%d in 10%s)."), G.LeverText(lever.best, lang), b.tenths,

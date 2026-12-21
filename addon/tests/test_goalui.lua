@@ -256,6 +256,14 @@ do
 	ns.Touch()
 	fighting = true
 	check(G.Work() == false and G.Shown().odds ~= nil and sims == worked, "in combat: nothing worked out, what is kept is shown")
+	-- /ac goal in combat, the play time changed by it: the odds kept are
+	-- said, none worked out (they come after the fight).
+	mock.printed = {}
+	ns.Goal.Command("long")
+	check(sims == worked and G.Get().chip == "long" and has(table.concat(mock.printed, "\n"), "Entro la scadenza:"),
+		"/ac goal in combat: nothing worked out, the odds kept said: " .. (sims - worked) .. " · " .. table.concat(mock.printed, " | "))
+	ns.Goal.Command("usual")
+	check(sims == worked and G.Get().chip == "usual", "and back: still nothing worked out")
 	fighting = false
 	T.ShowTab("today")
 	check(sims > worked, "after the fight: worked out")
