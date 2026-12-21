@@ -1165,6 +1165,39 @@ mod tests {
         assert_eq!(a, allocate_with(&acts, &lim, Risk::Bold, None, false));
     }
 
+    /// The search's worst case: as many choices as it takes, every line
+    /// worth the same per copper and per minute (all plans of a size tie
+    /// and the bound cuts little), the gold and the time binding. It stops
+    /// at its budget of partial plans, the plan is never worth less than
+    /// the greedy one nor called exact, and the search takes no longer
+    /// than the greedy plan itself on the same lines.
+    #[test]
+    fn the_exact_search_stops_at_its_budget_on_many_level_lines() {
+        let lim = Limits { cash: 100 * EXACT_OPTIONS as Copper / 2, minutes: Some(EXACT_OPTIONS as f64 / 3.0), wealth: 0 };
+        let mut reached = 0;
+        for (spread, steps) in [(0.0, 1), (0.3, 1), (0.3, 10)] {
+            let acts: Vec<Action> = (0..EXACT_OPTIONS / steps).map(|i| action(&format!("a{i}"), steps, 100, 1.0, 30.0, spread)).collect();
+            let caps: Vec<Option<Copper>> = acts.iter().map(|_| None).collect();
+            for risk in [Risk::Bold, Risk::Prudent] {
+                let t = std::time::Instant::now();
+                let greedy = allocate_with(&acts, &lim, risk, None, false);
+                let greedy_time = t.elapsed();
+                let t = std::time::Instant::now();
+                let found = exact(&acts, &lim, risk, &caps, 400, greedy.value(risk)).expect("within the choices the search takes");
+                let search_time = t.elapsed();
+                let what = format!("spread {spread}, {steps} steps, {risk:?}");
+                assert!(found.nodes <= EXACT_NODES, "{what}: {} partial plans", found.nodes);
+                reached += usize::from(found.nodes == EXACT_NODES && !found.complete);
+                assert!(search_time <= greedy_time * 2 + std::time::Duration::from_millis(100), "{what}: search {search_time:?}, greedy {greedy_time:?}");
+                let best = allocate(&acts, &lim, risk, None);
+                assert!(best.value(risk) >= greedy.value(risk) - tolerance(greedy.value(risk)), "{what}");
+                assert_eq!(best.exact, found.complete, "{what}");
+                assert!(best.gold <= lim.cash && best.minutes <= lim.minutes.unwrap() + 1e-9, "{what}");
+            }
+        }
+        assert!(reached >= 3, "the budget reached on {reached} of the cases: no worst case");
+    }
+
     #[test]
     fn the_exact_plan_is_never_worth_less_than_the_greedy_one() {
         // Generated plans of every size, profile and limit (the measure
