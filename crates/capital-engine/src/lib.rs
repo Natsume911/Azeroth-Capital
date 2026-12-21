@@ -38,6 +38,7 @@ pub mod goal;
 pub mod hotfix;
 pub mod i18n;
 mod import;
+pub mod learn;
 pub mod leveling;
 pub mod liquidity;
 pub mod lives;

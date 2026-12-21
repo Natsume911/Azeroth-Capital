@@ -426,6 +426,8 @@ impl Engine {
         // The player's own auctions and how they ended, the time played,
         // and what came of the app's advice.
         self.record_own_results(&export, now)?;
+        // What came of each kind of advice, case by case (personal rates).
+        self.keep_outcomes(&export.outcomes, now)?;
         // The tuning on the player's results, worked out again on them.
         self.recalibrate(now)?;
         // A scan made in game is an hour of prices: the liquidity of its

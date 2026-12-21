@@ -5863,3 +5863,136 @@ impl From<engine::vendor_flip::VendorFlipView> for VendorFlipDto {
         }
     }
 }
+
+/// What the market says of an action now, for a personal rate: the chance
+/// its goods sell in time, the gold it brings (net), the sale that gold
+/// rests on (gross), the hours to sell, gold an hour; each when known.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct PersonalMarketInfo {
+    pub sale: Option<f64>,
+    pub gold: Option<i64>,
+    pub revenue: Option<i64>,
+    pub hours: Option<f64>,
+    pub gold_hour: Option<i64>,
+}
+
+impl From<&PersonalMarketInfo> for capital_core::learn::Market {
+    fn from(m: &PersonalMarketInfo) -> Self {
+        capital_core::learn::Market { sale: m.sale, gold: m.gold, revenue: m.revenue, hours: m.hours, gold_hour: m.gold_hour }
+    }
+}
+
+/// One measure of a personal rate: the market's figure, the player's, the
+/// cases it rests on, whether they are the item's own (else the kind's),
+/// whether they moved it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct PersonalMeasureInfo {
+    pub market: Option<f64>,
+    pub value: Option<f64>,
+    pub cases: u32,
+    pub item: bool,
+    pub used: bool,
+}
+
+impl From<&capital_core::learn::Measure> for PersonalMeasureInfo {
+    fn from(m: &capital_core::learn::Measure) -> Self {
+        PersonalMeasureInfo { market: m.market, value: m.value, cases: m.cases, item: m.item, used: m.used }
+    }
+}
+
+/// A personal rate (capital-core's learn.rs): the player's own figures for
+/// a kind of advice (and an item), the market's figures they move, and the
+/// reason in the app's language.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct PersonalRateInfo {
+    /// `sell`, `craft`, `deal`, `resale`, `vendor`, `farm`, `gather`,
+    /// `service`, `disenchant`.
+    pub strategy: String,
+    pub key: Option<String>,
+    pub cases: u32,
+    pub item_cases: u32,
+    pub skipped: u32,
+    /// The chance of selling (auction kinds), gold brought over expected
+    /// (a factor), the time to sell over the time expected (a factor), gold
+    /// an hour (activities, copper).
+    pub sale: Option<PersonalMeasureInfo>,
+    pub price: Option<PersonalMeasureInfo>,
+    pub hours: Option<PersonalMeasureInfo>,
+    pub gold_hour: Option<PersonalMeasureInfo>,
+    /// The market's figures with the player's own: the gold, the chance of
+    /// selling, the hours to sell, gold an hour, the gold expected (gold ×
+    /// chance), whether anything moved.
+    pub gold: Option<i64>,
+    pub adjusted_sale: Option<f64>,
+    pub adjusted_hours: Option<f64>,
+    pub adjusted_gold_hour: Option<i64>,
+    pub expected: Option<f64>,
+    pub moved: bool,
+    /// `none`, `few`, `in_line`, `sold_within_day`, `sold`, `expired`,
+    /// `share`, `price_less`, `price_more`, `hours_less`, `hours_more`,
+    /// `gold_hour`, `loses`.
+    pub reason_code: String,
+    /// In the app's language (empty for `loses`).
+    pub reason: String,
+}
+
+impl From<engine::learn::PersonalRate> for PersonalRateInfo {
+    fn from(r: engine::learn::PersonalRate) -> Self {
+        let p = &r.personal;
+        let m = |x: &Option<capital_core::learn::Measure>| x.as_ref().map(PersonalMeasureInfo::from);
+        PersonalRateInfo {
+            strategy: p.strategy.as_str().into(),
+            key: p.key.clone(),
+            cases: p.cases,
+            item_cases: p.item_cases,
+            skipped: p.skipped,
+            sale: m(&p.sale),
+            price: m(&p.price),
+            hours: m(&p.hours),
+            gold_hour: m(&p.gold_hour),
+            gold: r.adjusted.gold,
+            adjusted_sale: r.adjusted.sale,
+            adjusted_hours: r.adjusted.hours,
+            adjusted_gold_hour: r.adjusted.gold_hour,
+            expected: r.adjusted.expected,
+            moved: r.adjusted.moved,
+            reason_code: r.reason.code.as_str().into(),
+            reason: r.text,
+        }
+    }
+}
+
+/// One case of the player's own record: the kind of advice, the item (or
+/// farm source, or enchant), when it ended and how (`sold`, `expired`,
+/// `cancelled`, `done`, `skipped`), the gold expected and brought, the
+/// minutes it took and was expected to take, the advice it answers.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LearnedCaseInfo {
+    pub character_id: String,
+    pub strategy: String,
+    pub key: String,
+    pub at: i64,
+    pub end: String,
+    pub expected: Option<i64>,
+    pub realised: Option<i64>,
+    pub minutes: Option<i64>,
+    pub expected_minutes: Option<i64>,
+    pub advice: Option<i64>,
+}
+
+impl From<&capital_core::learn::OwnCase> for LearnedCaseInfo {
+    fn from(c: &capital_core::learn::OwnCase) -> Self {
+        LearnedCaseInfo {
+            character_id: c.character_id.clone(),
+            strategy: c.strategy.as_str().into(),
+            key: c.key.clone(),
+            at: c.at,
+            end: c.end.as_str().into(),
+            expected: c.expected,
+            realised: c.realised,
+            minutes: c.minutes,
+            expected_minutes: c.expected_minutes,
+            advice: c.advice,
+        }
+    }
+}

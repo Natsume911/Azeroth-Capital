@@ -193,6 +193,11 @@ pub struct AddonExport {
     /// the consumables its bags used up inside raid instances, an evening
     /// at a time.
     pub raid_nights: Vec<RaidNight>,
+    /// What came of each kind of advice, case by case (`learn.o`, each
+    /// character's newest [`capital_core::learn::KEEP_PER_CHARACTER`] of
+    /// [`capital_core::learn::KEEP_DAYS`] days): see
+    /// [`capital_core::learn`].
+    pub outcomes: Vec<capital_core::learn::OwnCase>,
     pub warnings: Vec<String>,
 }
 
@@ -758,6 +763,9 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             out.services_removed.extend(removed);
             if let Some(demand) = t.get("demand").and_then(LuaValue::as_table) {
                 demand_record(&id, demand, &mut out);
+            }
+            if let Some(learn) = t.get("learn").and_then(LuaValue::as_table) {
+                learn_record(&id, learn, &mut out);
             }
             if let Some(play) = t.get("play").and_then(LuaValue::as_table) {
                 for (k, v) in play.entries.iter().take(40) {
@@ -1883,6 +1891,18 @@ fn demand_record(character_id: &str, demand: &LuaTable, out: &mut AddonExport) {
 
 /// The strings of a list (`{ "a:b:c", … }`), at most `max`, each at most
 /// 200 characters.
+/// `learn = { o = { "kind:key:at:end:exp:got:mins:emins:adv", … } }`: a
+/// character's cases, oldest first; an odd line is left out, the newest
+/// [`capital_core::learn::KEEP_PER_CHARACTER`] kept.
+fn learn_record(character_id: &str, learn: &LuaTable, out: &mut AddonExport) {
+    use capital_core::learn::{OwnCase, KEEP_PER_CHARACTER};
+    let mut cases: Vec<OwnCase> = strings(learn, "o", 4 * KEEP_PER_CHARACTER).filter_map(|text| OwnCase::decode(character_id, text)).collect();
+    if cases.len() > KEEP_PER_CHARACTER {
+        cases.drain(..cases.len() - KEEP_PER_CHARACTER);
+    }
+    out.outcomes.extend(cases);
+}
+
 fn strings<'a>(t: &'a LuaTable, key: &str, max: usize) -> impl Iterator<Item = &'a str> + 'a {
     t.get(key).and_then(LuaValue::as_table).into_iter().flat_map(|l| l.entries.values()).filter_map(LuaValue::as_str).filter(|s| s.len() <= 200).take(max)
 }
@@ -2871,5 +2891,80 @@ mod own_observation_tests {
             "an item the client said nothing of, a value or a key that is none: skipped"
         );
         assert_eq!(e.items.len(), 3, "the items' other facts are read as before");
+    }
+}
+
+#[cfg(test)]
+mod learn_tests {
+    use super::*;
+    use capital_core::learn::{End, OwnCase, Strategy, KEEP_PER_CHARACTER};
+
+    fn save(lines: &[String]) -> String {
+        let list: Vec<String> = lines.iter().map(|l| format!("{l:?}")).collect();
+        format!(
+            r#"AzerothCapitalDB = {{ schema = 2, characters = {{ ["Player-1-0000000A"] = {{ guid = "Player-1-0000000A", name = "Liraen (demo)",
+                learn = {{ o = {{ {} }}, p = {{ ["1797400000:2447"] = "sell:150:600" }}, a = {{ {{ at = 1797400000, k = "deal", key = "deal:2447" }} }} }} }} }} }}"#,
+            list.join(", ")
+        )
+    }
+
+    /// The cases as Learn.lua writes them (synthetic lines written for this
+    /// test): read with each field, an odd line left out, and written back
+    /// the same.
+    #[test]
+    fn the_cases_are_read_and_written_back_the_same() {
+        let lines: Vec<String> = [
+            "craft:12360:1797465600:s:30000:27000:300:720:42",
+            "sell:2447:1797465700:e:5000::1440:600:",
+            "farm:c1234:1797465800:d::45000:30::",
+            "vendor:4306:1797465900:d:1200:1100:::",
+            "service:13890:1797466000:d:5000:-200:::",
+            "disenchant:990101:1797466100:d:2400:2650:::",
+            "deal:8846:1797466200:c:9000::60:300:7",
+            "gather:h2447:1797466300:d::12000:20::",
+            "resale:4470:1797466400:s:800:760:30::",
+            // Odd: a kind, an end, a key, a number, a field too many.
+            "bank:1:1797466500:s:::::",
+            "sell:1:1797466500:z:::::",
+            "sell:a-b:1797466500:s:::::",
+            "sell:1:1797466500:s:x::::",
+            "sell:1:1797466500:s:1:1:1:1:1:1",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let e = decode_file(&save(&lines)).unwrap();
+        assert_eq!(e.outcomes.len(), 9, "{:?}", e.outcomes);
+        let c = &e.outcomes[0];
+        assert_eq!((c.character_id.as_str(), c.strategy, c.key.as_str(), c.at, c.end), ("Player-1-0000000A", Strategy::Craft, "12360", 1_797_465_600, End::Sold));
+        assert_eq!((c.expected, c.realised, c.minutes, c.expected_minutes, c.advice), (Some(30_000), Some(27_000), Some(300), Some(720), Some(42)));
+        let farm = &e.outcomes[2];
+        assert_eq!((farm.strategy, farm.key.as_str(), farm.expected, farm.realised, farm.minutes), (Strategy::Farm, "c1234", None, Some(45_000), Some(30)));
+        assert_eq!(e.outcomes[4].realised, Some(-200), "a tip that did not cover the materials");
+        // Written back as the addon writes them, and read again the same.
+        let back: Vec<String> = e.outcomes.iter().map(OwnCase::encode).collect();
+        assert_eq!(back, lines[..9].to_vec());
+        let again = decode_file(&save(&back)).unwrap();
+        assert_eq!(again.outcomes, e.outcomes);
+    }
+
+    /// The addon's own output (addon/tests/test_vendor.lua's save): the
+    /// vendor flip it sold to a merchant is a case the app reads.
+    #[test]
+    fn the_addons_own_lines_are_read() {
+        let e = decode_file(include_str!("../../../fixtures/vendor_harness_output.lua")).unwrap();
+        let flips: Vec<&OwnCase> = e.outcomes.iter().filter(|c| c.strategy == Strategy::Vendor).collect();
+        assert_eq!(flips.len(), 1, "{:?}", e.outcomes);
+        assert_eq!((flips[0].key.as_str(), flips[0].end, flips[0].expected, flips[0].realised), ("2447", End::Done, Some(10), Some(10)));
+        assert_eq!(flips[0].character_id, "Player-1403-0A1B2C3D");
+    }
+
+    #[test]
+    fn a_character_keeps_its_newest_cases() {
+        let lines: Vec<String> = (0..KEEP_PER_CHARACTER + 20).map(|i| format!("sell:2447:{}:s:100:100:60:60:", 1_797_000_000 + i as i64 * 60)).collect();
+        let e = decode_file(&save(&lines)).unwrap();
+        assert_eq!(e.outcomes.len(), KEEP_PER_CHARACTER);
+        assert_eq!(e.outcomes[0].at, 1_797_000_000 + 20 * 60, "the oldest left");
+        assert!(decode_file(&save(&[])).unwrap().outcomes.is_empty());
     }
 }

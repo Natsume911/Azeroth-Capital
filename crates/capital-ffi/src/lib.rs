@@ -1094,7 +1094,10 @@ impl AzerothEngine {
     /// "Skip for today" on the next move: the line with `key` is not the
     /// next move again today; the one after it takes its place.
     pub fn skip_move(&self, key: String) -> Result<()> {
-        Ok(self.inner.skip_move(&key, now())?)
+        let t = now();
+        self.inner.skip_move(&key, t)?;
+        // A case of its kind, skipped (personal rates).
+        Ok(self.inner.note_skip(&key, t)?)
     }
 
     /// "Never this item": out of Today's plan and the addon's lists;
@@ -1137,6 +1140,28 @@ impl AzerothEngine {
     /// what came of each at its deadline.
     pub fn goal_log(&self) -> Result<Vec<GoalLogInfo>> {
         Ok(self.inner.goal_log(now())?.into_iter().map(GoalLogInfo::from).collect())
+    }
+
+    /// The personal rate of a kind of advice (`sell`, `craft`, `deal`,
+    /// `resale`, `vendor`, `farm`, `gather`, `service`, `disenchant`) and
+    /// an item (its id; a farm source's key; an enchant's spell) for a
+    /// character (every character's when `None`), against what the market
+    /// says of it now: the player's own figures, shrunk toward the
+    /// market's, and why, in the app's language.
+    pub fn personal_rate(&self, strategy: String, key: Option<String>, character_id: Option<String>, market: PersonalMarketInfo) -> Result<PersonalRateInfo> {
+        let s = capital_core::learn::Strategy::parse(&strategy).ok_or_else(|| invalid(format!("unknown kind of advice: {strategy}")))?;
+        Ok(self.inner.personal_rate(character_id.as_deref(), s, key.as_deref(), &(&market).into(), now())?.into())
+    }
+
+    /// The personal rate of each kind of advice the player has results of
+    /// (the market's figures unknown).
+    pub fn personal_rates(&self, character_id: Option<String>) -> Result<Vec<PersonalRateInfo>> {
+        Ok(self.inner.personal_rates(character_id.as_deref(), now())?.into_iter().map(PersonalRateInfo::from).collect())
+    }
+
+    /// The player's own record the personal rates rest on, oldest first.
+    pub fn learned_cases(&self, character_id: Option<String>) -> Result<Vec<LearnedCaseInfo>> {
+        Ok(self.inner.learned_cases(character_id.as_deref(), now())?.iter().map(LearnedCaseInfo::from).collect())
     }
 
     /// The recipe items on sale that a character of the account could use,
@@ -1320,6 +1345,26 @@ mod tests {
         let c = BattleNetCredentials { client_id: "client-abc".into(), client_secret: "s3cr3t-value".into() };
         let shown = format!("{c:?} {c:#?}");
         assert!(shown.contains("client-abc") && !shown.contains("s3cr3t-value"), "{shown}");
+    }
+
+    #[test]
+    fn personal_rates_through_ffi_types() {
+        let dir = std::env::temp_dir().join(format!("capital-ffi-learn-{}", std::process::id()));
+        let e = AzerothEngine::open(dir.join("learn.sqlite").display().to_string()).unwrap();
+        let market = PersonalMarketInfo { sale: Some(0.8), gold: Some(1_000), ..Default::default() };
+        let r = e.personal_rate("craft".into(), Some("7076".into()), None, market.clone()).unwrap();
+        assert_eq!((r.strategy.as_str(), r.reason_code.as_str(), r.moved, r.gold), ("craft", "none", false, Some(1_000)));
+        assert_eq!(r.sale.as_ref().and_then(|m| m.value), Some(0.8));
+        assert!(!r.reason.is_empty());
+        assert!(matches!(e.personal_rate("bank".into(), None, None, market), Err(CapitalError::Invalid { .. })));
+        // "Skip for today" is a skip of that kind of advice.
+        e.skip_move("flip:8846".into()).unwrap();
+        let cases = e.learned_cases(None).unwrap();
+        assert_eq!(cases.len(), 1);
+        assert_eq!((cases[0].strategy.as_str(), cases[0].key.as_str(), cases[0].end.as_str()), ("deal", "8846", "skipped"));
+        let all = e.personal_rates(None).unwrap();
+        assert_eq!((all.len(), all[0].skipped, all[0].cases), (1, 1, 0));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -2962,6 +2962,64 @@ export interface VendorFlipDto {
   held: FlipHeldDto[];
 }
 
+/** What the market says of an action now, for a personal rate: the chance its goods sell in time, the gold it brings (net), the sale that gold rests on (gross), the hours to sell, gold an hour; each when known. */
+export interface PersonalMarketInfo {
+  sale: number | null;
+  gold: number | null;
+  revenue: number | null;
+  hours: number | null;
+  gold_hour: number | null;
+}
+
+/** One measure of a personal rate: the market's figure, the player's, the cases it rests on, whether they are the item's own (else the kind's), whether they moved it. */
+export interface PersonalMeasureInfo {
+  market: number | null;
+  value: number | null;
+  cases: number;
+  item: boolean;
+  used: boolean;
+}
+
+/** A personal rate (capital-core's learn.rs): the player's own figures for a kind of advice (and an item), the market's figures they move, and the reason in the app's language. */
+export interface PersonalRateInfo {
+  /** `sell`, `craft`, `deal`, `resale`, `vendor`, `farm`, `gather`, `service`, `disenchant`. */
+  strategy: string;
+  key: string | null;
+  cases: number;
+  item_cases: number;
+  skipped: number;
+  /** The chance of selling (auction kinds), gold brought over expected (a factor), the time to sell over the time expected (a factor), gold an hour (activities, copper). */
+  sale: PersonalMeasureInfo | null;
+  price: PersonalMeasureInfo | null;
+  hours: PersonalMeasureInfo | null;
+  gold_hour: PersonalMeasureInfo | null;
+  /** The market's figures with the player's own: the gold, the chance of selling, the hours to sell, gold an hour, the gold expected (gold × chance), whether anything moved. */
+  gold: number | null;
+  adjusted_sale: number | null;
+  adjusted_hours: number | null;
+  adjusted_gold_hour: number | null;
+  expected: number | null;
+  moved: boolean;
+  /** `none`, `few`, `in_line`, `sold_within_day`, `sold`, `expired`, `share`, `price_less`, `price_more`, `hours_less`, `hours_more`, `gold_hour`, `loses`. */
+  reason_code: string;
+  /** In the app's language (empty for `loses`). */
+  reason: string;
+}
+
+/** One case of the player's own record: the kind of advice, the item (or farm source, or enchant), when it ended and how (`sold`, `expired`, `cancelled`, `done`, `skipped`), the gold expected and brought, the minutes it took and was expected to take, the advice it answers. */
+export interface LearnedCaseInfo {
+  character_id: string;
+  strategy: string;
+  key: string;
+  at: number;
+  end: string;
+  expected: number | null;
+  realised: number | null;
+  minutes: number | null;
+  expected_minutes: number | null;
+  advice: number | null;
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
@@ -3038,6 +3096,9 @@ export const engine = {
   goalPlan: () => call<GoalPlanInfo | null>("goal_plan", {}),
   listHours: () => call<ListHoursInfo>("list_hours", {}),
   goalLog: () => call<GoalLogInfo[]>("goal_log", {}),
+  personalRate: (strategy: string, key: string | null, characterId: string | null, market: PersonalMarketInfo) => call<PersonalRateInfo>("personal_rate", { strategy: strategy, key: key, character_id: characterId, market: market }),
+  personalRates: (characterId: string | null) => call<PersonalRateInfo[]>("personal_rates", { character_id: characterId }),
+  learnedCases: (characterId: string | null) => call<LearnedCaseInfo[]>("learned_cases", { character_id: characterId }),
   recipeOffers: (market: MarketId) => call<RecipeOfferInfo[]>("recipe_offers", { market: market }),
   craftResults: (from: number, to: number) => call<CraftResultInfo[]>("craft_results", { from: from, to: to }),
   ledgerEntries: (from: number, to: number) => call<LedgerLine[]>("ledger_entries", { from: from, to: to }),

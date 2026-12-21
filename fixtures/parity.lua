@@ -932,4 +932,135 @@ Parity = {
 		{ units = 87, net = 42, it = "Le tue vendite: 87 a 42c nette l'una.", en = "Your own sales: 87 at 42c net each." },
 		{ units = 3, net = 12045, it = "Le tue vendite: 3 a 1g 20s nette l'una.", en = "Your own sales: 3 at 1g 20s net each." },
 	},
+	-- Personal rates: the player's own cases (the addon's lines, `cases`)
+	-- against what the market says now (`sale`, `gold`, `revenue`, `hours`,
+	-- `gold_hour`), for a kind of advice (`strategy`) and an item (`key`),
+	-- at 1797465600. capital-core learn.rs `personal` and `adjust`, the
+	-- engine's learn.rs `reason_text` (read by its tests); Learn.lua
+	-- `L.Personal`, `L.Adjust` and `L.Text` (addon/tests/test_parity.lua).
+	-- `p_*`: the personal sell-through, price factor, time factor and gold
+	-- an hour (nil where the measure does not apply), `u_*` whether the
+	-- player's cases moved it; the reason (`code`, `n`, `pct`, `rgold`,
+	-- `item`); the kind's cases (`kind_cases`) and skips; the market's
+	-- figures moved (`a_*`, `moved`); the reason's words (`it`, `en`).
+	personal = {
+		-- Three auctions of an item expired: the chance falls, the reason says so.
+		{ strategy = "sell", key = "2447", sale = 0.8, gold = 5000, p_sale = 0.533333333333, u_sale = true, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "expired", n = 3, pct = 0, rgold = 0, item = true, kind_cases = 3, skipped = 0, a_gold = 5000, a_sale = 0.533333333333, a_expected = 2666.666666666667, moved = true, it = "perché le tue ultime 3 aste di questo oggetto sono scadute", en = "because your last 3 auctions of this item expired",
+		  cases = { "sell:2447:1797462000:e:5000::1440:600:", "sell:2447:1797458400:e:5000::1440:600:", "sell:2447:1797454800:e:5000::1440:600:" } },
+		-- Five sold within a day.
+		{ strategy = "craft", key = "7076", sale = 0.5, gold = 1000, revenue = 3000, p_sale = 0.727272727273, u_sale = true, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "sold_within_day", n = 5, pct = 0, rgold = 0, item = true, kind_cases = 5, skipped = 0, a_gold = 1000, a_sale = 0.727272727273, a_expected = 727.272727272727, moved = true, it = "perché le tue ultime 5 aste di questo oggetto sono state vendute entro un giorno", en = "because your last 5 auctions of this item sold within a day",
+		  cases = { "craft:7076:1797447600:s:::600::", "craft:7076:1797429600:s:::500::", "craft:7076:1797411600:s:::400::", "craft:7076:1797393600:s:::300::", "craft:7076:1797375600:s:::200::" } },
+		-- An item with one case rests on its kind's five (80 %: the Italian article elided).
+		{ strategy = "craft", key = "200", sale = 0.5, gold = 1000, p_sale = 0.636363636364, u_sale = true, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "share", n = 5, pct = 80, rgold = 0, item = false, kind_cases = 5, skipped = 0, a_gold = 1000, a_sale = 0.636363636364, a_expected = 636.363636363636, moved = true, it = "perché l'80% delle tue ultime 5 aste di oggetti creati da te è stato venduto", en = "because 80% of your last 5 auctions of goods you crafted sold",
+		  cases = { "craft:100:1797462000:s:::60::", "craft:100:1797458400:s:::60::", "craft:100:1797454800:s:::60::", "craft:100:1797451200:s:::60::", "craft:200:1797462000:e:::::" } },
+		-- Sold, slower than a day.
+		{ strategy = "craft", key = "7076", sale = 0.5, p_sale = 0.7, u_sale = true, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "sold", n = 4, pct = 0, rgold = 0, item = true, kind_cases = 4, skipped = 0, a_sale = 0.7, moved = true, it = "perché le tue ultime 4 aste di questo oggetto sono state vendute", en = "because your last 4 auctions of this item sold",
+		  cases = { "craft:7076:1797357600:s:::2000::", "craft:7076:1797249600:s:::2000::", "craft:7076:1797141600:s:::2000::", "craft:7076:1797033600:s:::2000::" } },
+		-- Mixed: the share, a cancellation left out.
+		{ strategy = "deal", key = "8846", sale = 0.9, gold = 2000, p_sale = 0.671428571429, u_sale = true, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "share", n = 8, pct = 50, rgold = 0, item = true, kind_cases = 9, skipped = 0, a_gold = 2000, a_sale = 0.671428571429, a_expected = 1342.857142857143, moved = true, it = "perché il 50% delle tue ultime 8 aste di questo oggetto è stato venduto", en = "because 50% of your last 8 auctions of this item sold",
+		  cases = { "deal:8846:1797462000:e:::::", "deal:8846:1797458400:s:::100::", "deal:8846:1797454800:e:::::", "deal:8846:1797451200:s:::100::", "deal:8846:1797447600:e:::::", "deal:8846:1797444000:s:::100::", "deal:8846:1797440400:e:::::", "deal:8846:1797436800:s:::100::", "deal:8846:1797465600:c:::::" } },
+		-- Two cases: few, the market holds.
+		{ strategy = "sell", key = "2447", sale = 0.8, gold = 5000, p_sale = 0.8, u_sale = false, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "few", n = 2, pct = 0, rgold = 0, item = false, kind_cases = 2, skipped = 0, a_gold = 5000, a_sale = 0.8, a_expected = 4000, moved = false, it = "ancora pochi tuoi risultati (2): vale la stima del mercato", en = "still few results of yours (2): the market's estimate holds",
+		  cases = { "sell:2447:1797462000:e:::::", "sell:2447:1797458400:e:::::" } },
+		-- No case at all.
+		{ strategy = "craft", key = "7076", sale = 0.8, gold = 1000, p_sale = 0.8, u_sale = false, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "none", n = 0, pct = 0, rgold = 0, item = false, kind_cases = 0, skipped = 0, a_gold = 1000, a_sale = 0.8, a_expected = 800, moved = false, it = "nessun tuo risultato ancora: vale la stima del mercato", en = "no results of yours yet: the market's estimate holds",
+		  cases = {  } },
+		-- In line with the market.
+		{ strategy = "sell", key = "1", sale = 0.5, gold = 100, p_sale = 0.5, u_sale = true, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "in_line", n = 10, pct = 0, rgold = 0, item = false, kind_cases = 10, skipped = 0, a_gold = 100, a_sale = 0.5, a_expected = 50, moved = false, it = "i tuoi ultimi 10 risultati sono in linea con la stima del mercato", en = "your last 10 results are in line with the market's estimate",
+		  cases = { "sell:1:1797357600:e:::::", "sell:1:1797249600:s:::2000::", "sell:1:1797141600:e:::::", "sell:1:1797033600:s:::2000::", "sell:1:1796925600:e:::::", "sell:1:1796817600:s:::2000::", "sell:1:1796709600:e:::::", "sell:1:1796601600:s:::2000::", "sell:1:1796493600:e:::::", "sell:1:1796385600:s:::2000::" } },
+		-- Sales fetched less than expected: the gold moves on the sale it rests on.
+		{ strategy = "craft", key = "1", sale = 1, gold = 2000, revenue = 10000, p_sale = 1, u_sale = true, p_price = 0.9, u_price = true, p_hours = 1, u_hours = false, code = "price_less", n = 10, pct = 20, rgold = 0, item = true, kind_cases = 10, skipped = 0, a_gold = 1000, a_sale = 1, a_expected = 1000, moved = true, it = "perché le tue ultime 10 vendite di questo oggetto hanno reso il 20% in meno del previsto", en = "because your last 10 sales of this item fetched 20% less than expected",
+		  cases = { "craft:1:1797462000:s:10000:8000:30::", "craft:1:1797458400:s:10000:8000:30::", "craft:1:1797454800:s:10000:8000:30::", "craft:1:1797451200:s:10000:8000:30::", "craft:1:1797447600:s:10000:8000:30::", "craft:1:1797444000:s:10000:8000:30::", "craft:1:1797440400:s:10000:8000:30::", "craft:1:1797436800:s:10000:8000:30::", "craft:1:1797433200:s:10000:8000:30::", "craft:1:1797429600:s:10000:8000:30::" } },
+		-- Vendor flips made more.
+		{ strategy = "vendor", sale = 1, gold = 1000, p_price = 1.15, u_price = true, code = "price_more", n = 10, pct = 30, rgold = 0, item = false, kind_cases = 10, skipped = 0, a_gold = 1150, a_sale = 1, a_expected = 1150, moved = true, it = "perché i tuoi ultimi 10 affari col mercante hanno reso il 30% in più del previsto", en = "because your last 10 vendor flips made 30% more than expected",
+		  cases = { "vendor:4306:1797462000:d:1000:1300:::", "vendor:4306:1797458400:d:1000:1300:::", "vendor:4306:1797454800:d:1000:1300:::", "vendor:4306:1797451200:d:1000:1300:::", "vendor:4306:1797447600:d:1000:1300:::", "vendor:4306:1797444000:d:1000:1300:::", "vendor:4306:1797440400:d:1000:1300:::", "vendor:4306:1797436800:d:1000:1300:::", "vendor:4306:1797433200:d:1000:1300:::", "vendor:4306:1797429600:d:1000:1300:::" } },
+		-- Services brought less.
+		{ strategy = "service", key = "13890", gold = 5000, p_price = 0.933333333333, u_price = true, code = "price_less", n = 5, pct = 20, rgold = 0, item = true, kind_cases = 5, skipped = 0, a_gold = 4667, a_expected = 2333.5, moved = true, it = "perché i tuoi ultimi 5 servizi di incantamento hanno reso il 20% in meno del previsto", en = "because your last 5 enchanting services brought 20% less than expected",
+		  cases = { "service:13890:1797462000:d:5000:4000:::", "service:13890:1797458400:d:5000:4000:::", "service:13890:1797454800:d:5000:4000:::", "service:13890:1797451200:d:5000:4000:::", "service:13890:1797447600:d:5000:4000:::" } },
+		-- Disenchants gave more.
+		{ strategy = "disenchant", key = "990101", sale = 1, gold = 2000, p_price = 1.085714285714, u_price = true, code = "price_more", n = 4, pct = 30, rgold = 0, item = true, kind_cases = 4, skipped = 0, a_gold = 2171, a_sale = 1, a_expected = 2171, moved = true, it = "perché i tuoi ultimi 4 disincantamenti hanno reso il 30% in più del previsto", en = "because your last 4 disenchants gave 30% more than expected",
+		  cases = { "disenchant:990101:1797462000:d:2000:2600:::", "disenchant:990101:1797458400:d:2000:2600:::", "disenchant:990101:1797454800:d:2000:2600:::", "disenchant:990101:1797451200:d:2000:2600:::" } },
+		-- Farming: gold an hour weighed by hours.
+		{ strategy = "farm", key = "c1234", sale = 1, gold = 20000, gold_hour = 40000, p_gold_hour = 88000, u_gold_hour = true, code = "gold_hour", n = 3, pct = 0, rgold = 120000, item = true, kind_cases = 3, skipped = 0, a_gold = 44000, a_sale = 1, a_gold_hour = 88000, a_expected = 44000, moved = true, it = "perché nelle tue ultime 3 sessioni hai fatto 12g l'ora", en = "because your last 3 sessions made 12g an hour",
+		  cases = { "farm:c1234:1797462000:d::60000:30::", "farm:c1234:1797458400:d::60000:30::", "farm:c1234:1797454800:d::60000:30::" } },
+		-- Gathering without a market figure: the player's own.
+		{ strategy = "gather", p_gold_hour = 36000, u_gold_hour = true, code = "gold_hour", n = 3, pct = 0, rgold = 36000, item = false, kind_cases = 3, skipped = 0, a_gold_hour = 36000, moved = true, it = "perché nelle tue ultime 3 sessioni hai fatto 3g 60s l'ora", en = "because your last 3 sessions made 3g 60s an hour",
+		  cases = { "gather:h2447:1797462000:d::12000:20::", "gather:h2447:1797458400:d::12000:20::", "gather:h2447:1797454800:d::12000:20::" } },
+		-- Sold in a quarter of the time expected.
+		{ strategy = "resale", key = "4470", sale = 1, gold = 800, hours = 8, p_sale = 1, u_sale = true, p_price = 1, u_price = false, p_hours = 0.5, u_hours = true, code = "hours_less", n = 5, pct = 75, rgold = 0, item = true, kind_cases = 5, skipped = 0, a_gold = 800, a_sale = 1, a_hours = 4, a_expected = 800, moved = true, it = "perché le tue ultime 5 vendite di questo oggetto sono arrivate il 75% prima del previsto", en = "because your last 5 sales of this item came 75% sooner than expected",
+		  cases = { "resale:4470:1797357600:s:::100:400:", "resale:4470:1797249600:s:::100:400:", "resale:4470:1797141600:s:::100:400:", "resale:4470:1797033600:s:::100:400:", "resale:4470:1796925600:s:::100:400:" } },
+		-- The market says it loses gold: nothing moves.
+		{ strategy = "craft", key = "9", sale = 0.2, gold = -500, revenue = 1000, p_sale = 0.563636363636, u_sale = true, p_price = 1.666666666667, u_price = true, p_hours = 1, u_hours = false, code = "loses", n = 0, pct = 0, rgold = 0, item = false, kind_cases = 5, skipped = 0, a_gold = -500, a_sale = 0.2, a_expected = -100, moved = false, it = "", en = "",
+		  cases = { "craft:9:1797462000:s:100:300:30::", "craft:9:1797458400:s:100:300:30::", "craft:9:1797454800:s:100:300:30::", "craft:9:1797451200:s:100:300:30::", "craft:9:1797447600:s:100:300:30::" } },
+		-- 8 % less (the Italian article elided).
+		{ strategy = "vendor", key = "4306", sale = 1, gold = 1000, p_price = 0.946666666667, u_price = true, code = "price_less", n = 20, pct = 8, rgold = 0, item = true, kind_cases = 20, skipped = 0, a_gold = 947, a_sale = 1, a_expected = 947, moved = true, it = "perché i tuoi ultimi 20 affari col mercante hanno reso l'8% in meno del previsto", en = "because your last 20 vendor flips made 8% less than expected",
+		  cases = { "vendor:4306:1797462000:d:1000:920:::", "vendor:4306:1797458400:d:1000:920:::", "vendor:4306:1797454800:d:1000:920:::", "vendor:4306:1797451200:d:1000:920:::", "vendor:4306:1797447600:d:1000:920:::", "vendor:4306:1797444000:d:1000:920:::", "vendor:4306:1797440400:d:1000:920:::", "vendor:4306:1797436800:d:1000:920:::", "vendor:4306:1797433200:d:1000:920:::", "vendor:4306:1797429600:d:1000:920:::", "vendor:4306:1797426000:d:1000:920:::", "vendor:4306:1797422400:d:1000:920:::", "vendor:4306:1797418800:d:1000:920:::", "vendor:4306:1797415200:d:1000:920:::", "vendor:4306:1797411600:d:1000:920:::", "vendor:4306:1797408000:d:1000:920:::", "vendor:4306:1797404400:d:1000:920:::", "vendor:4306:1797400800:d:1000:920:::", "vendor:4306:1797397200:d:1000:920:::", "vendor:4306:1797393600:d:1000:920:::" } },
+		-- The kind's cases, no item asked.
+		{ strategy = "sell", sale = 0.6, gold = 300, p_sale = 0.76, u_sale = true, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "sold_within_day", n = 4, pct = 0, rgold = 0, item = false, kind_cases = 4, skipped = 0, a_gold = 300, a_sale = 0.76, a_expected = 228, moved = true, it = "perché le tue ultime 4 aste di oggetti trovati o raccolti sono state vendute entro un giorno", en = "because your last 4 auctions of goods you looted or gathered sold within a day",
+		  cases = { "sell:1001:1797462000:s:::300::", "sell:1002:1797458400:s:::300::", "sell:1003:1797454800:s:::300::", "sell:1004:1797451200:s:::300::" } },
+		-- Three expired, but the chance rises: the share (62.5 rounds to 63).
+		{ strategy = "sell", key = "5", sale = 0.2, gold = 300, p_sale = 0.442857142857, u_sale = true, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "share", n = 8, pct = 63, rgold = 0, item = true, kind_cases = 8, skipped = 0, a_gold = 300, a_sale = 0.442857142857, a_expected = 132.857142857143, moved = true, it = "perché il 63% delle tue ultime 8 aste di questo oggetto è stato venduto", en = "because 63% of your last 8 auctions of this item sold",
+		  cases = { "sell:5:1797462000:e:::::", "sell:5:1797458400:e:::::", "sell:5:1797454800:e:::::", "sell:5:1797451200:s:::3000::", "sell:5:1797447600:s:::3000::", "sell:5:1797444000:s:::3000::", "sell:5:1797440400:s:::3000::", "sell:5:1797436800:s:::3000::" } },
+		-- Skips are counted apart.
+		{ strategy = "deal", key = "8846", sale = 0.5, gold = 100, p_sale = 0.5, u_sale = false, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "none", n = 0, pct = 0, rgold = 0, item = false, kind_cases = 0, skipped = 2, a_gold = 100, a_sale = 0.5, a_expected = 50, moved = false, it = "nessun tuo risultato ancora: vale la stima del mercato", en = "no results of yours yet: the market's estimate holds",
+		  cases = { "deal:8846:1797462000:k:::::", "deal:8846:1797357600:k:::::" } },
+		-- Too old and from the future: left out.
+		{ strategy = "sell", key = "2447", sale = 0.8, gold = 100, p_sale = 0.8, u_sale = false, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "few", n = 1, pct = 0, rgold = 0, item = false, kind_cases = 1, skipped = 0, a_gold = 100, a_sale = 0.8, a_expected = 80, moved = false, it = "ancora pochi tuoi risultati (1): vale la stima del mercato", en = "still few results of yours (1): the market's estimate holds",
+		  cases = { "sell:2447:1762819200:e:::::", "sell:2447:1797638400:e:::::", "sell:2447:1797462000:e:::::" } },
+		-- Time to sell longer than expected, sales at the price.
+		{ strategy = "resale", sale = 1, gold = 500, hours = 2, p_sale = 1, u_sale = true, p_price = 1, u_price = true, p_hours = 1.82857909998, u_hours = true, code = "hours_more", n = 3, pct = 400, rgold = 0, item = false, kind_cases = 3, skipped = 0, a_gold = 500, a_sale = 1, a_hours = 3.657158199959, a_expected = 500, moved = true, it = "perché le tue ultime 3 vendite di merce del mercante sono arrivate il 400% più tardi del previsto", en = "because your last 3 sales of goods bought from a merchant came 400% later than expected",
+		  cases = { "resale:4470:1797462000:s:1000:1000:600:120:", "resale:4470:1797458400:s:1000:1000:600:120:", "resale:4470:1797454800:s:1000:1000:600:120:" } },
+	},
+	-- Near ties broken (learn.rs `break_ties` and `upper_rate`, Learn.lua
+	-- `L.BreakTies` and `L.UpperRate`): rows in ranking order (`rate`
+	-- copper an hour, `gold` the market's, `sale`, `cases`), each row's
+	-- upper rate, the new order (1 is the first row).
+	tie_break = {
+		-- Level rows: the less known first; a loser keeps its place, nothing earning goes under it.
+		{ rows = { { rate = 1000, gold = 500, sale = 0.9, cases = 50 }, { rate = 990, gold = 400, sale = 0.5, cases = 0 }, { rate = 985, gold = -10, sale = 0.1, cases = 0 }, { rate = 980, gold = 300, sale = 0.2, cases = 0 } }, upper = { 1044.151078569, 1364.184828279, 2101.885017742, 1720.810367098 }, order = { 2, 1, 3, 4 } },
+		-- The third is not level with the first.
+		{ rows = { { rate = 1000, gold = 500, sale = 0.8, cases = 80 }, { rate = 960, gold = 500, sale = 0.8, cases = 0 }, { rate = 900, gold = 500, sale = 0.8, cases = 0 } }, upper = { 1053.605626742, 1141.422947044, 1070.084012854 }, order = { 2, 1, 3 } },
+		-- Equal evidence: the ranking's order.
+		{ rows = { { rate = 960, gold = 500, sale = 0.8, cases = 0 }, { rate = 960, gold = 500, sale = 0.8, cases = 0 } }, upper = { 1141.422947044, 1141.422947044 }, order = { 1, 2 } },
+		-- A row with no rate first, then a level pair.
+		{ rows = { { rate = 0, gold = 100, sale = 0.5, cases = 0 }, { rate = 1000, gold = 500, sale = 0.5, cases = 0 }, { rate = 990, gold = 500, sale = 0.5, cases = 30 } }, upper = { 0, 1377.964473009, 1152.754997432 }, order = { 1, 2, 3 } },
+		-- A sure sale and an unknown one: no upper bound, the ranking's order.
+		{ rows = { { rate = 500, gold = 100, sale = 1, cases = 0 }, { rate = 499, gold = 100, cases = 0 } }, upper = { 500, 499 }, order = { 1, 2 } },
+		-- The less known far below: no change.
+		{ rows = { { rate = 2000, gold = 500, sale = 0.9, cases = 90 }, { rate = 1000, gold = 500, sale = 0.2, cases = 0 } }, upper = { 2067.689744342, 1755.928946018 }, order = { 1, 2 } },
+		-- A long level run.
+		{ rows = { { rate = 1000, gold = 1, sale = 0.95, cases = 10 }, { rate = 999, gold = 1, sale = 0.6, cases = 10 }, { rate = 998, gold = 1, sale = 0.3, cases = 10 }, { rate = 960, gold = 1, sale = 0.3, cases = 0 } }, upper = { 1052.631578947, 1196.831479087, 1367.738328244, 1514.256258422 }, order = { 4, 3, 2, 1 } },
+	},
+	-- The record's lines (learn.rs `OwnCase::decode` and `encode`,
+	-- Learn.lua `L.Decode` and `L.Encode`): `ok` read, and written back
+	-- the same; else left out. And the strategy of a ranked row's or a plan
+	-- line's kind (`Strategy::of_kind`, `L.StrategyOf`; nil: none).
+	learn_lines = {
+		{ line = "craft:12360:1797465600:s:30000:27000:300:720:42", ok = true },
+		{ line = "sell:2447:1797465600:e:5000::1440:600:", ok = true },
+		{ line = "farm:c1234:1797465600:d::45000:30::", ok = true },
+		{ line = "service:13890:1797465600:d:5000:-200:::", ok = true },
+		{ line = "deal:8846:1797465600:k:::::", ok = true },
+		{ line = "disenchant:990101:1797465600:c:1:1:0:0:1", ok = true },
+		{ line = "bank:1:1797465600:s:::::", ok = false }, -- no such kind
+		{ line = "sell:1:1797465600:z:::::", ok = false }, -- no such end
+		{ line = "sell:a-b:1797465600:s:::::", ok = false }, -- a key of letters and digits only
+		{ line = "sell::1797465600:s:::::", ok = false },
+		{ line = "sell:1:0:s:::::", ok = false }, -- no time
+		{ line = "sell:1:1797465600:s:x::::", ok = false },
+		{ line = "sell:1:1797465600:s::::-5:", ok = false }, -- minutes under 0
+		{ line = "sell:1:1797465600:s:::::0", ok = false }, -- an advice number from 1
+		{ line = "sell:1:1797465600:s:::576001::", ok = false }, -- over 400 days of minutes
+		{ line = "sell:1:1797465600:s:1000000000001:::::", ok = false }, -- a field too many
+		{ line = "sell:1:1797465600:s:1000000000001::::", ok = false }, -- gold out of bounds
+		{ line = "sell:1:1797465600:s::::::", ok = false },
+		{ line = "sell:1234567890123456789012345:1797465600:s:::::", ok = false }, -- a key over 24
+	},
+	learn_kinds = {
+		{ kind = "sell", strategy = "sell" }, { kind = "craft", strategy = "craft" }, { kind = "cooldown", strategy = "craft" },
+		{ kind = "deal", strategy = "deal" }, { kind = "flip", strategy = "deal" }, { kind = "carry", strategy = "deal" },
+		{ kind = "resale", strategy = "resale" }, { kind = "restock", strategy = "resale" }, { kind = "vendor", strategy = "vendor" },
+		{ kind = "farm", strategy = "farm" }, { kind = "gather", strategy = "gather" }, { kind = "service", strategy = "service" },
+		{ kind = "disenchant", strategy = "disenchant" }, { kind = "path" }, { kind = "nothing" },
+	},
 }

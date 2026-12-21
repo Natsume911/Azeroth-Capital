@@ -33,6 +33,7 @@ pub mod hotfix;
 #[cfg(test)]
 mod invariants;
 pub mod item;
+pub mod learn;
 pub mod ledger;
 pub mod leveling;
 pub mod liquidity;
