@@ -25,7 +25,12 @@
 //!
 //! The goal is kept per character in the settings (`goal.zero.<id>`), and
 //! so are the sessions checked (`goal.cp.<id>`): the addon checks each
-//! session against the plan and the import brings them here.
+//! session against the plan and the import brings them here. A goal set in
+//! the app reaches the game through the addon's data (AppData.lua, the
+//! character's `goal`), and one set in the game reaches the app at the
+//! import: on both sides the newest wins, a goal cleared counting by when
+//! it was cleared (`goal.off.<id>`), so neither side brings back a goal
+//! the other cleared later.
 
 use std::collections::HashMap;
 
@@ -49,6 +54,9 @@ use crate::{Engine, Result};
 /// Where a character's goal and its sessions checked are kept.
 const GOAL_KEY: &str = "goal.zero.";
 const CHECKPOINTS_KEY: &str = "goal.cp.";
+/// When a character's goal was cleared (in the app, or in the game and
+/// imported).
+const GOAL_OFF_KEY: &str = "goal.off.";
 /// Days of play read for the time chips and the share of days played (the
 /// addon keeps 35).
 const PLAY_DAYS: i64 = 35;
@@ -71,6 +79,14 @@ pub struct ZeroGoalSpec {
     pub days: u32,
     pub chip: String,
     pub set_at: Timestamp,
+}
+
+/// A character's goal as the addon's data carry it: the goal set, or when
+/// it was cleared ([module docs](self)).
+#[derive(Clone, Debug, PartialEq)]
+pub enum GoalExport {
+    Set(ZeroGoalSpec),
+    Cleared(Timestamp),
 }
 
 /// An activity of the plan, as the pages show it.
@@ -141,6 +157,12 @@ pub struct GoalStage {
     pub key: String,
     pub what: String,
     pub per_hour: Copper,
+    /// Where it is done, where its numbers come from, and that day's plan
+    /// of it: its minutes and its gold (`None`: a block that measures).
+    pub location: String,
+    pub source: String,
+    pub minutes: f64,
+    pub gold_day: Option<Copper>,
 }
 
 /// The odds by date.
@@ -329,9 +351,12 @@ impl Engine {
         Ok(())
     }
 
-    /// No goal for the character (its sessions checked stay).
-    pub fn clear_zero_goal(&self, character_id: &str) -> Result<()> {
-        self.db().delete_setting(&format!("{GOAL_KEY}{character_id}"))?;
+    /// No goal for the character (its sessions checked stay), from `now`:
+    /// a goal of the addon set before then is not taken back at the import.
+    pub fn clear_zero_goal(&self, character_id: &str, now: Timestamp) -> Result<()> {
+        let db = self.db();
+        db.delete_setting(&format!("{GOAL_KEY}{character_id}"))?;
+        db.set_setting(&format!("{GOAL_OFF_KEY}{character_id}"), &now.to_string())?;
         Ok(())
     }
 
@@ -339,15 +364,42 @@ impl Engine {
         Ok(self.db().setting(&format!("{GOAL_KEY}{character_id}"))?.and_then(|j| serde_json::from_str(&j).ok()))
     }
 
+    /// When the character's goal was last cleared (`None`: never).
+    pub fn zero_goal_cleared(&self, character_id: &str) -> Result<Option<Timestamp>> {
+        Ok(self.db().setting(&format!("{GOAL_OFF_KEY}{character_id}"))?.and_then(|v| v.parse().ok()))
+    }
+
+    /// What the addon's data carry of a character's goal: the goal, else
+    /// when it was cleared, else nothing.
+    pub fn goal_export(&self, character_id: &str) -> Result<Option<GoalExport>> {
+        Ok(match self.zero_goal_spec(character_id)? {
+            Some(s) => Some(GoalExport::Set(s)),
+            None => self.zero_goal_cleared(character_id)?.map(GoalExport::Cleared),
+        })
+    }
+
     /// The addon's goal of a character, when it was set after the one kept
-    /// here (the import).
+    /// here and after the goal was last cleared here (the import).
     pub(crate) fn keep_addon_goal(&self, spec: &ZeroGoalSpec) -> Result<bool> {
-        let newer = self.zero_goal_spec(&spec.character_id)?.map_or(true, |s| s.set_at < spec.set_at);
+        let newer = self.zero_goal_spec(&spec.character_id)?.map_or(true, |s| s.set_at < spec.set_at) && self.zero_goal_cleared(&spec.character_id)?.map_or(true, |off| off < spec.set_at);
         if newer && spec.target > 0 && l::DEADLINE_DAYS.contains(&spec.days) && Chip::parse(&spec.chip).is_some() {
             self.db().set_setting(&format!("{GOAL_KEY}{}", spec.character_id), &serde_json::to_string(spec).map_err(|e| crate::EngineError::Invalid(e.to_string()))?)?;
             return Ok(true);
         }
         Ok(false)
+    }
+
+    /// The addon's goal cleared at `at` (the import): the goal kept here
+    /// goes when it was set before then. Whether it went.
+    pub(crate) fn keep_addon_clear(&self, character_id: &str, at: Timestamp) -> Result<bool> {
+        if self.zero_goal_cleared(character_id)?.is_some_and(|off| off >= at) {
+            return Ok(false);
+        }
+        let older = self.zero_goal_spec(character_id)?.map_or(true, |s| s.set_at < at);
+        if older {
+            self.clear_zero_goal(character_id, at)?;
+        }
+        Ok(older)
     }
 
     /// The sessions checked of a character, oldest first.
@@ -672,11 +724,19 @@ impl Engine {
                 sentence,
             }
         };
+        let realised_acts = input.realised_acts();
         let stages = ladder
             .stages
             .iter()
             .map(|s| {
                 let i = acts.iter().position(|a| a.key == s.key).unwrap_or(0);
+                // That day's plan of it, as the mean path makes it.
+                let day: Vec<l::Block> = if s.day == 0 {
+                    ladder.today.clone()
+                } else {
+                    l::plan_day(&realised_acts, s.cash, input.reserve, input.minutes, false, None, days_left.checked_sub(s.day).filter(|d| *d > 0))
+                };
+                let mine: Vec<&l::Block> = day.iter().filter(|b| b.key == s.key).collect();
                 GoalStage {
                     rung: s.rung.as_str().into(),
                     name: rung_name(&settings, s.rung),
@@ -686,6 +746,10 @@ impl Engine {
                     key: s.key.clone(),
                     what: shown.get(i).map(|x| x.what.clone()).unwrap_or_default(),
                     per_hour: copper(s.per_hour),
+                    location: shown.get(i).map(|x| x.location.clone()).unwrap_or_default(),
+                    source: acts.get(i).map(|a| basis_words(&settings, a)).unwrap_or_default(),
+                    minutes: mine.iter().map(|b| b.minutes).sum(),
+                    gold_day: if mine.iter().any(|b| b.gold.is_none()) { None } else { Some(copper(mine.iter().filter_map(|b| b.gold).sum())) },
                 }
             })
             .collect();
@@ -869,7 +933,7 @@ mod tests {
         assert!(e.zero_goal(&m, Some(&id), NOW).unwrap().is_none(), "no goal: nothing");
         e.set_zero_goal(&id, 100 * G, 7, "usual", NOW).unwrap();
         assert_eq!(e.zero_goal_spec(&id).unwrap().map(|s| (s.target, s.days, s.chip)), Some((100 * G, 7, "usual".to_string())));
-        e.clear_zero_goal(&id).unwrap();
+        e.clear_zero_goal(&id, NOW).unwrap();
         assert!(e.zero_goal_spec(&id).unwrap().is_none());
     }
 
@@ -896,6 +960,12 @@ mod tests {
         assert!(v.today.iter().any(|b| b.trip == "farm"));
         assert!(v.today_minutes <= v.minutes + 1e-9);
         assert_eq!(v.stages.first().map(|s| (s.rung.as_str(), s.day)), Some(("zero", 0)));
+        // Each rung says what, where, how long and the gold, with the source of its numbers.
+        let first = &v.stages[0];
+        let block: f64 = v.today.iter().filter(|b| b.key == first.key).map(|b| b.minutes).sum();
+        assert!(first.minutes > 0.0 && (first.minutes - block).abs() < 1e-9, "{first:?}");
+        assert!(!first.what.is_empty() && !first.source.is_empty(), "{first:?}");
+        assert!(v.stages.iter().all(|s| s.gold_day.map_or(true, |g| g >= 0) && s.minutes >= 0.0));
         // The odds by day, the date by which it is likely, the sentence.
         assert!(v.odds.measurable && v.odds.by_day.windows(2).all(|w| w[1] >= w[0]));
         assert!(!v.odds.headline.is_empty() && !v.odds.sentence.is_empty());
@@ -999,5 +1069,48 @@ mod tests {
         e.set_zero_goal(id, 50 * G, 7, "short", NOW).unwrap();
         e.import_saved_variables(&text, NOW).unwrap();
         assert_eq!(e.zero_goal_spec(id).unwrap().map(|s| s.target), Some(50 * G));
+        // Cleared in game before the goal set here: it stays; after it: it goes.
+        let cleared = |at: i64| include_str!("../../../fixtures/farm_sessions.lua").replacen("\t\t\t[\"faction\"] = \"Alliance\",", &format!("\t\t\t[\"faction\"] = \"Alliance\",\n\t\t\t[\"goalOff\"] = {at},"), 1);
+        e.import_saved_variables(&cleared(NOW - 60), NOW).unwrap();
+        assert_eq!(e.zero_goal_spec(id).unwrap().map(|s| s.target), Some(50 * G));
+        e.import_saved_variables(&cleared(NOW + 60), NOW + 120).unwrap();
+        assert!(e.zero_goal_spec(id).unwrap().is_none());
+        assert_eq!(e.zero_goal_cleared(id).unwrap(), Some(NOW + 60));
+        // The addon's goal set before that clear does not come back.
+        e.import_saved_variables(&text, NOW + 180).unwrap();
+        assert!(e.zero_goal_spec(id).unwrap().is_none());
+    }
+
+    #[test]
+    fn the_goal_set_here_reaches_the_game_and_the_newest_wins() {
+        let (e, m, id) = demo();
+        e.set_zero_goal(&id, 100 * G, 14, "long", NOW).unwrap();
+        let spec = ZeroGoalSpec { character_id: id.clone(), target: 100 * G, days: 14, chip: "long".into(), set_at: NOW };
+        let p = e.addon_payload(&m, None, &[], NOW).unwrap();
+        let lists = p.characters.iter().find(|c| c.character_id == id).expect("the character's lists");
+        assert_eq!(lists.goal, Some(GoalExport::Set(spec.clone())));
+        let text = crate::addon_data::render(&p);
+        assert!(text.contains(&format!("\t\t\tgoal = {{ t = {}, d = 14, chip = \"long\", at = {NOW} }},", 100 * G)), "the goal written for Goal.lua");
+        // Cleared here: the addon is told when.
+        e.clear_zero_goal(&id, NOW + 60).unwrap();
+        assert_eq!(e.goal_export(&id).unwrap(), Some(GoalExport::Cleared(NOW + 60)));
+        let text = crate::addon_data::render(&e.addon_payload(&m, None, &[], NOW + 60).unwrap());
+        assert!(text.contains(&format!("\t\t\tgoal = {{ off = {} }},", NOW + 60)));
+        // A goal of the addon set before that clear does not come back;
+        // one set after it does.
+        assert!(!e.keep_addon_goal(&ZeroGoalSpec { set_at: NOW + 30, ..spec.clone() }).unwrap());
+        assert!(e.zero_goal_spec(&id).unwrap().is_none());
+        assert!(e.keep_addon_goal(&ZeroGoalSpec { set_at: NOW + 120, target: 50 * G, ..spec.clone() }).unwrap());
+        assert_eq!(e.goal_export(&id).unwrap(), Some(GoalExport::Set(ZeroGoalSpec { set_at: NOW + 120, target: 50 * G, ..spec.clone() })));
+        // Cleared in game before that goal: it stays; after it: it goes.
+        assert!(!e.keep_addon_clear(&id, NOW + 90).unwrap());
+        assert!(e.zero_goal_spec(&id).unwrap().is_some());
+        assert!(e.keep_addon_clear(&id, NOW + 200).unwrap());
+        assert_eq!(e.goal_export(&id).unwrap(), Some(GoalExport::Cleared(NOW + 200)));
+        // Set here again later: it wins over the clear.
+        e.set_zero_goal(&id, 250 * G, 30, "short", NOW + 300).unwrap();
+        assert!(matches!(e.goal_export(&id).unwrap(), Some(GoalExport::Set(s)) if s.target == 250 * G && s.set_at == NOW + 300));
+        // A character with neither: nothing written.
+        assert_eq!(e.goal_export("Player-0-none").unwrap(), None);
     }
 }

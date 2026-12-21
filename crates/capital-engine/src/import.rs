@@ -400,9 +400,12 @@ impl Engine {
         if !export.farm_totals.is_empty() {
             self.db().upsert_farm_totals(&export.farm_totals)?;
         }
-        // The goals from nothing set in game (the newest kept) and the
-        // sessions the addon checked against them.
+        // The goals from nothing set or cleared in game (the newest kept)
+        // and the sessions the addon checked against them.
         for g in &export.goals {
+            if let Some(at) = g.cleared_at {
+                self.keep_addon_clear(&g.character_id, at)?;
+            }
             if let (Some(target), Some(days), Some(chip), Some(set_at)) = (g.target, g.days, g.chip.clone(), g.set_at) {
                 self.keep_addon_goal(&crate::zero::ZeroGoalSpec { character_id: g.character_id.clone(), target, days, chip, set_at })?;
             }

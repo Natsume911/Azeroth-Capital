@@ -216,6 +216,9 @@ pub struct AddonGoal {
     pub chip: Option<String>,
     pub set_at: Option<Timestamp>,
     pub checkpoints: Vec<capital_core::ladder::Checkpoint>,
+    /// When the goal was last cleared in game (`goalOff`), so a goal set
+    /// before then elsewhere does not come back.
+    pub cleared_at: Option<Timestamp>,
 }
 
 /// Raid nights kept per character (the addon keeps as many).
@@ -781,8 +784,11 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             if let Some(demand) = t.get("demand").and_then(LuaValue::as_table) {
                 demand_record(&id, demand, &mut out);
             }
-            if let Some(goal) = t.get("goal").and_then(LuaValue::as_table) {
-                out.goals.push(goal_record(&id, goal));
+            let cleared_at = int(t, "goalOff").filter(|v| *v > 0);
+            match t.get("goal").and_then(LuaValue::as_table) {
+                Some(goal) => out.goals.push(AddonGoal { cleared_at, ..goal_record(&id, goal) }),
+                None if cleared_at.is_some() => out.goals.push(AddonGoal { character_id: id.clone(), cleared_at, ..Default::default() }),
+                None => {}
             }
             if let Some(learn) = t.get("learn").and_then(LuaValue::as_table) {
                 learn_record(&id, learn, &mut out);
@@ -2013,6 +2019,7 @@ fn goal_record(character_id: &str, t: &LuaTable) -> AddonGoal {
         chip: string(t, "chip").filter(|c| c.len() <= 10),
         set_at: int(t, "at").filter(|v| *v > 0),
         checkpoints,
+        cleared_at: None,
     }
 }
 

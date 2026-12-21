@@ -668,7 +668,7 @@ impl LadderInput {
 
     /// The activities with the realisation applied (to every figure but
     /// the sessions' own).
-    fn realised_acts(&self) -> Vec<Activity> {
+    pub fn realised_acts(&self) -> Vec<Activity> {
         let f = if self.realised.is_finite() { self.realised.clamp(0.0, 3.0) } else { 1.0 };
         self.activities
             .iter()

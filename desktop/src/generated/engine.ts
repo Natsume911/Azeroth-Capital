@@ -3066,6 +3066,11 @@ export interface GoalStageInfo {
   key: string;
   what: string;
   per_hour: number;
+  /** Where it is done, where its numbers come from, that day's minutes of it and its gold (`None`: a block that measures). */
+  location: string;
+  source: string;
+  minutes: number;
+  gold_day: number | null;
 }
 
 /** A goal's odds by date: the chance by the deadline, by every day, the day by which it is likely. */

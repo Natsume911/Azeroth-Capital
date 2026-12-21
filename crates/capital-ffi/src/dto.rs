@@ -6080,11 +6080,17 @@ pub struct GoalStageInfo {
     pub key: String,
     pub what: String,
     pub per_hour: i64,
+    /// Where it is done, where its numbers come from, that day's minutes
+    /// of it and its gold (`None`: a block that measures).
+    pub location: String,
+    pub source: String,
+    pub minutes: f64,
+    pub gold_day: Option<i64>,
 }
 
 impl From<engine::zero::GoalStage> for GoalStageInfo {
     fn from(s: engine::zero::GoalStage) -> Self {
-        GoalStageInfo { rung: s.rung, name: s.name, day: s.day, date: s.date, gold: s.gold, key: s.key, what: s.what, per_hour: s.per_hour }
+        GoalStageInfo { rung: s.rung, name: s.name, day: s.day, date: s.date, gold: s.gold, key: s.key, what: s.what, per_hour: s.per_hour, location: s.location, source: s.source, minutes: s.minutes, gold_day: s.gold_day }
     }
 }
 

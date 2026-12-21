@@ -1182,7 +1182,7 @@ impl AzerothEngine {
 
     /// No goal from nothing for the character (its sessions checked stay).
     pub fn clear_zero_goal(&self, character_id: String) -> Result<()> {
-        Ok(self.inner.clear_zero_goal(&character_id)?)
+        Ok(self.inner.clear_zero_goal(&character_id, now())?)
     }
 
     /// The next `n` steps of a character's goal now: single trips, worked

@@ -378,6 +378,10 @@ pub struct CharacterLists {
     pub carry: Vec<CarryLine>,
     /// What to buy from a merchant of its side and sell at auction.
     pub resales: Vec<ResaleLine>,
+    /// Its goal from nothing as the app keeps it (`goal`): the goal set,
+    /// or when it was cleared; the addon takes it when it is newer than
+    /// its own ([`crate::zero`]).
+    pub goal: Option<crate::zero::GoalExport>,
 }
 
 /// The first step of today's plan as the app shows it, for the guide in
@@ -915,6 +919,7 @@ pub fn render(p: &AddonPayload) -> String {
         s.push_str("\t\t\t},\n");
         render_resales(&mut s, "\t\t\t", &c.resales);
         render_leveling(&mut s, &c.leveling);
+        render_goal(&mut s, c.goal.as_ref());
         s.push_str("\t\t},\n");
     }
     s.push_str("\t},\n\troutes = {\n");
@@ -1051,6 +1056,21 @@ const MAX_LEVELING_STEPS: usize = 90;
 /// the skill it is needed at `a`, its cap `b`, the level `lv` and skill
 /// `fs` it asks, how it is learned, what that rests on, the places (faction,
 /// who, zone, area) and the sentences.
+/// A character's goal from nothing (Goal.lua reads it): `goal = { t =
+/// target, d = days, chip = "usual", at = set }`, or `goal = { off =
+/// cleared }`; nothing without either. Only the presets are written.
+fn render_goal(s: &mut String, goal: Option<&crate::zero::GoalExport>) {
+    match goal {
+        Some(crate::zero::GoalExport::Set(g)) if g.target > 0 && capital_core::ladder::DEADLINE_DAYS.contains(&g.days) && capital_core::ladder::Chip::parse(&g.chip).is_some() => {
+            let _ = writeln!(s, "\t\t\tgoal = {{ t = {}, d = {}, chip = {}, at = {} }},", g.target, g.days, lua_string(&g.chip), g.set_at);
+        }
+        Some(crate::zero::GoalExport::Cleared(at)) if *at > 0 => {
+            let _ = writeln!(s, "\t\t\tgoal = {{ off = {at} }},");
+        }
+        _ => {}
+    }
+}
+
 fn render_leveling(s: &mut String, paths: &[crate::LevelingView]) {
     s.push_str("\t\t\tleveling = {\n");
     for v in paths {
@@ -1202,6 +1222,7 @@ impl Engine {
         let plans: Vec<Option<ProductionPlan>> = players.iter().map(|c| self.addon_plan_at(market, Some(&c.id), now).ok()).collect();
         let sheets: Vec<Option<crate::sheet::CharacterSheet>> = players.iter().map(|c| self.character_sheet(market, Some(&c.id), None, None, now).ok().flatten()).collect();
         let mut paths: Vec<Vec<crate::LevelingView>> = players.iter().map(|c| self.leveling_paths(market, Some(&c.id)).unwrap_or_default()).collect();
+        let mut goals: Vec<Option<crate::zero::GoalExport>> = players.iter().map(|c| self.goal_export(&c.id).ok().flatten()).collect();
         // Trades between houses, for the characters played last.
         let carried = &players[..players.len().min(MAX_CARRY_CHARACTERS)];
         let mut carries: Vec<Vec<CarryLine>> = self
@@ -1382,7 +1403,7 @@ impl Engine {
         let crafter_of = |p: &ProductionPlan| p.character_id.as_ref().and_then(|id| characters.iter().find(|c| &c.id == id)).map(|c| c.name.clone());
         let crafts = plan.as_ref().map(|p| craft_lines(p, &by_spell, &book, crafter_of(p).as_deref())).unwrap_or_default();
         let mut lists: Vec<CharacterLists> = Vec::with_capacity(players.len());
-        for (((((c, p), sheet), leveling), carry), today) in players.iter().zip(&plans).zip(sheets).zip(paths.drain(..)).zip(carries.drain(..)).zip(todays.drain(..)) {
+        for ((((((c, p), sheet), leveling), carry), today), goal) in players.iter().zip(&plans).zip(sheets).zip(paths.drain(..)).zip(carries.drain(..)).zip(todays.drain(..)).zip(goals.drain(..)) {
             lists.push(CharacterLists {
                 character_id: c.id.clone(),
                 shopping: p.as_ref().map(shop_lines).unwrap_or_default(),
@@ -1401,6 +1422,7 @@ impl Engine {
                 leveling,
                 carry,
                 resales: trading.as_ref().map(|t| resale_lines(t, &c.faction)).unwrap_or_default(),
+                goal,
             });
         }
 
@@ -1907,6 +1929,7 @@ mod tests {
                 leveling: Vec::new(),
                 carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5, advice: None }],
                 resales: vec![ResaleLine { item_id: 11, name: "R".into(), quantity: 5, buy_unit: 10, sell_unit: 30, net_unit: 25, npc_id: 8, merchant: "M".into(), available: None }],
+                goal: Some(crate::zero::GoalExport::Set(crate::zero::ZeroGoalSpec { character_id: "Player-1-A\"B".into(), target: 1_000_000, days: 7, chip: "usual".into(), set_at: 1_796_400_000 })),
             }],
             events: vec![EventLine { at: 1_796_857_200, title: "Raids \"open\"".into(), items: vec![(13468, 1), (12360, -1)] }],
             terminal: TerminalData {
@@ -1963,6 +1986,9 @@ mod tests {
         assert_eq!(mine.get("shopping").unwrap().as_table().unwrap().len(), 1);
         assert_eq!(mine.get("crafts").unwrap().as_table().unwrap().len(), 1);
         assert_eq!(mine.get("role").and_then(|v| v.as_str()), Some("agility"));
+        // The goal set in the app, for Goal.lua.
+        let goal = mine.get("goal").unwrap().as_table().unwrap();
+        assert_eq!((goal.get("t").and_then(|v| v.as_i64()), goal.get("d").and_then(|v| v.as_i64()), goal.get("chip").and_then(|v| v.as_str()), goal.get("at").and_then(|v| v.as_i64())), (Some(1_000_000), Some(7), Some("usual"), Some(1_796_400_000)));
         let w = mine.get("w").unwrap().as_table().unwrap();
         assert_eq!(w.get("STAMINA").and_then(|v| v.as_f64()), Some(0.6));
         assert_eq!(w.len(), 2, "only stat names go into the file");

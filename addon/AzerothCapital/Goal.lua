@@ -20,6 +20,9 @@
 --                               time chips). Presets only: never a typed
 --                               number. Returns true when set.
 --   G.Clear()                   no goal (the checkpoints stay).
+--   G.FromApp()                 the goal set or cleared in the app
+--                               (AppData.lua), when newer than the one
+--                               kept here: at each login and /reload.
 --   G.Get()                     { target, days, chip, at, deadline,
 --                               daysLeft, minutes, measured (the chip's
 --                               minutes are the player's own), share (of
@@ -78,7 +81,7 @@
 -- set), cp (the checkpoints: "at:minutes×10:gold:planned:planned minutes",
 -- the last G.KEEP within G.KEEP_DAYS), open (the session going on: its
 -- start, gold, the day and seconds played then, the plan's rate). Nothing
--- is saved without a goal.
+-- is saved without a goal, but when it was last cleared (`goalOff`).
 --
 -- Nothing here buys, posts, crafts or moves the character: each step says
 -- what and where, and every purchase, post and craft stays the player's
@@ -884,8 +887,38 @@ function G.Clear()
 	local g, c = record()
 	if not g then return false end
 	c.goal = nil
+	-- When: a goal the app set before then is not taken back (G.FromApp).
+	c.goalOff = ns.Now()
 	if ns.Touch then ns.Touch() end
 	return true
+end
+
+-- The goal set in the app (AppData.lua, the character's `goal`: { t, d,
+-- chip, at }, or { off } when it was cleared there), taken when it is newer
+-- than the one kept here and than the last clear here: the newest wins, as
+-- the app does at the import. Presets only. Returns "set", "cleared" or
+-- nil (nothing changed).
+function G.FromApp()
+	local c = ns.Char and ns.Char()
+	local lists = c and ns.Lists and ns.Lists()
+	local a = type(lists) == "table" and type(lists.goal) == "table" and lists.goal or nil
+	if not a then return nil end
+	local own = type(c.goal) == "table" and c.goal or nil
+	local off = tonumber(a.off)
+	if off then
+		if not (own and off > num(own.at)) then return nil end
+		c.goal, c.goalOff = nil, off
+		if ns.Touch then ns.Touch() end
+		return "cleared"
+	end
+	local t, d, at = tonumber(a.t), tonumber(a.d), tonumber(a.at)
+	local okDays = false
+	for _, x in ipairs(G.DEADLINES) do if x == d then okDays = true end end
+	if not (t and t > 0 and okDays and at and G.CHIPS[a.chip]) then return nil end
+	if at <= math.max(num(own and own.at), num(c.goalOff)) then return nil end
+	c.goal = { t = floor(t), d = d, chip = a.chip, at = at, cp = own and own.cp, open = own and own.open }
+	if ns.Touch then ns.Touch() end
+	return "set"
 end
 
 function G.Get()
@@ -1459,6 +1492,7 @@ ns.On("PLAYER_LOGIN", function() G.entered = false end)
 ns.On("PLAYER_ENTERING_WORLD", function(_, initial, reload)
 	if G.entered then return end
 	G.entered = true
+	ns.Safe(G.FromApp)
 	ns.Safe(G.OnEnter, initial, reload)
 end)
 ns.On("PLAYER_LOGOUT", function() ns.Safe(G.OnLogout) end)
