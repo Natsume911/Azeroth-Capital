@@ -4506,3 +4506,36 @@ fn the_engine_keeps_copies_and_restores_one() {
     assert!(m.backup_now(NOW).unwrap().is_none() && m.backups().is_empty());
     m.maintenance(NOW).unwrap();
 }
+
+/// The errors the addon caught, counted by place, reach the diagnostics
+/// (the count, the version, the places the most first), the places only
+/// as the addon names them (a file and a line, or a loop's name).
+#[test]
+fn the_addons_errors_by_place_reach_the_diagnostics() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let save = r#"AzerothCapitalDB = {
+	["schema"] = 2,
+	["errorCount"] = {
+		["v"] = "0.18.0",
+		["n"] = 7,
+		["at"] = {
+			["Guard.lua:12"] = 4,
+			["Sets.lua:40"] = 1,
+			["craft:watch"] = 2,
+			["C:\\Users\\Mario\\x.lua:1"] = 9,
+		},
+	},
+	["errors"] = {
+		{ ["at"] = 1796399000, ["m"] = "Guard.lua:12: boom", ["n"] = 4, ["v"] = "0.18.0" },
+	},
+}
+"#;
+    e.import_saved_variables(save, NOW).unwrap();
+    let d = e.addon_diagnostics().unwrap().expect("kept");
+    assert_eq!(d.error_total, 7);
+    assert_eq!(d.error_version.as_deref(), Some("0.18.0"));
+    assert_eq!(d.error_places, vec![("Guard.lua:12".to_string(), 4), ("craft:watch".to_string(), 2), ("Sets.lua:40".to_string(), 1)], "a path is no place");
+    let text = e.diagnostics_report(&diagnostics::DiagnosticsContext::default(), NOW).unwrap();
+    assert!(text.contains("  7 in all under addon 0.18.0, by place: Guard.lua:12 ×4, craft:watch ×2, Sets.lua:40 ×1"), "{text}");
+    assert!(!text.contains("Mario"), "{text}");
+}

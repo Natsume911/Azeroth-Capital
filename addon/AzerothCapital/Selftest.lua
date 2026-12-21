@@ -285,6 +285,12 @@ function ns.SelftestReport()
 		out[#out + 1] = ns.T("Errori registrati: nessuno.", "Errors recorded: none.")
 	else
 		out[#out + 1] = string.format(ns.T("Errori registrati: %d", "Errors recorded: %d"), #errors)
+		local total, places = ns.ErrorCounts()
+		if total > 0 then
+			local parts = {}
+			for i = 1, math.min(8, #places) do parts[#parts + 1] = string.format("%s ×%d", places[i][1], places[i][2]) end
+			out[#out + 1] = "  " .. string.format(ns.T("In tutto %d, per punto: %s", "%d in all, by place: %s"), total, table.concat(parts, ", "))
+		end
 		for i = #errors, 1, -1 do
 			local e = errors[i]
 			local head = {}
@@ -358,7 +364,7 @@ local function buildWindow()
 		ns.SelftestWindow()
 	end)
 	f.clear = button(150, 346, ns.T("Svuota gli errori", "Clear the errors"), function()
-		ns.db.errors = {}
+		ns.db.errors, ns.db.errorCount = {}, nil
 		ns.SelftestWindow()
 	end)
 	f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")

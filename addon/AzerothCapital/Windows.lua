@@ -211,7 +211,7 @@ local function tick(_, elapsed)
 	since = since + (tonumber(elapsed) or 0)
 	if since < 0.2 then return end
 	since = 0
-	for key in pairs(W.all) do ns.Safe(W.Check, key) end
+	for key in pairs(W.all) do ns.SafeLoop("windows:" .. tostring(key), W.Check, key) end
 	-- Every panel closed (W.Check has forgotten what each saw): the checks
 	-- stop until one opens again.
 	if not watching() then

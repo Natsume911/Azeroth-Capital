@@ -55,14 +55,89 @@ end
 -- rest of the addon.
 -- Errors never break the game's own windows: they are caught, kept (the
 -- last 20, with how often they happened) for the app's diagnostics, and
--- printed with /ac debug.
+-- printed with /ac debug, each once a session. Each is counted by place
+-- (the file and line it was raised at), for this version of the addon:
+-- /ac errors, the self-test's report, the feedback page and the app's
+-- diagnostics say the counts.
 local MAX_ERRORS = 20
-function ns.RecordError(err)
-	local msg = tostring(err):sub(1, 300)
+-- Places counted one by one at most; the rest under "?".
+local MAX_PLACES = 30
+
+-- An error's text with nothing of the player's in it: the addon's file and
+-- line in place of the path the client gives (any folder before it, the
+-- player's own included), no name of the account's characters nor of the
+-- realm, no character's GUID.
+function ns.CleanError(err)
+	local msg = tostring(err)
+	msg = msg:gsub("%a:([\\/])", "%1")
+	msg = msg:gsub("[%w_%-%.]*[\\/][^:\n\"]*[\\/]([%w_%-%.]+%.lua)", "%1")
+	msg = msg:gsub("Player%-%d+%-%x+", "Player-?")
+	local names = {}
+	local function name(n, as)
+		if type(n) == "string" and #n >= 2 then names[#names + 1] = { n, as } end
+	end
+	if UnitName then
+		local ok, n = pcall(UnitName, "player")
+		if ok then name(n, "<name>") end
+	end
+	if GetRealmName then
+		local ok, r = pcall(GetRealmName)
+		if ok then name(r, "<realm>") end
+	end
+	for _, c in pairs(ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
+		if type(c) == "table" then
+			name(c.name, "<name>")
+			name(c.surname, "<name>")
+			name(c.realm, "<realm>")
+		end
+	end
+	-- (Longest first: a name inside another goes after it.)
+	table.sort(names, function(a, b) return #a[1] > #b[1] end)
+	for _, n in ipairs(names) do
+		msg = msg:gsub(n[1]:gsub("%W", "%%%0"), n[2])
+	end
+	return msg
+end
+
+-- The errors of this version by place: the total, then { place, count }
+-- the most first.
+function ns.ErrorCounts()
+	local c = ns.db and ns.db.errorCount
+	if type(c) ~= "table" or c.v ~= ns.version or type(c.at) ~= "table" then return 0, {} end
+	local places = {}
+	for place, n in pairs(c.at) do places[#places + 1] = { place, n } end
+	table.sort(places, function(a, b)
+		if a[2] ~= b[2] then return a[2] > b[2] end
+		return a[1] < b[1]
+	end)
+	return tonumber(c.n) or 0, places
+end
+
+function ns.RecordError(err, where)
+	local msg = ns.CleanError(err):sub(1, 300)
 	ns.lastError = msg
-	if ns.debug then ns.Print("|cffff5555error|r " .. msg) end
+	-- Said once a session: an error raised again and again (a handler run
+	-- on every frame) never floods the chat.
+	ns.saidErrors = ns.saidErrors or {}
+	if ns.debug and not ns.saidErrors[msg] then
+		ns.saidErrors[msg] = true
+		ns.Print("|cffff5555error|r " .. msg)
+	end
 	local db = ns.db
 	if not db then return end
+	local place = msg:match("([%w_%-]+%.lua:%d+)") or (type(where) == "string" and where:sub(1, 48)) or "?"
+	local c = db.errorCount
+	if type(c) ~= "table" or c.v ~= ns.version or type(c.at) ~= "table" then
+		c = { v = ns.version, n = 0, at = {} }
+		db.errorCount = c
+	end
+	c.n = (tonumber(c.n) or 0) + 1
+	if c.at[place] == nil then
+		local known = 0
+		for _ in pairs(c.at) do known = known + 1 end
+		if known >= MAX_PLACES then place = "?" end
+	end
+	c.at[place] = (c.at[place] or 0) + 1
 	db.errors = db.errors or {}
 	-- The same error again under this version counts on its line; under
 	-- another version it is a line of its own (an older version's are set
@@ -138,6 +213,20 @@ end
 function ns.Safe(f, ...)
 	local ok, err = pcall(f, ...)
 	if not ok then ns.RecordError(err) end
+	return ok
+end
+
+-- A frame loop's work (an OnUpdate, a ticker): caught as ns.Safe does, and
+-- once it errors it stays off until the next /reload, so that it never
+-- errors again on every frame drawn. `key` names the loop (any value).
+ns.loopsOff = {}
+function ns.SafeLoop(key, f, ...)
+	if ns.loopsOff[key] then return false end
+	local ok, err = pcall(f, ...)
+	if not ok then
+		ns.loopsOff[key] = true
+		ns.RecordError(err, type(key) == "string" and key or nil)
+	end
 	return ok
 end
 
@@ -358,10 +447,30 @@ local function browserHint()
 		or ns.T("Ctrl+C per copiare (Cmd+C su Mac), poi aprilo nel browser.", "Copy (Ctrl+C, Cmd+C on a Mac) and open it in your browser.")
 end
 
--- /ac feedback: the feedback page to copy, the Discord invite under it.
+-- /ac errors: how many errors this version recorded and where, in the
+-- chat (the whole list to copy is the self-test's).
+function ns.ShowErrors()
+	local total, places = ns.ErrorCounts()
+	if total == 0 then
+		ns.Print(ns.T("Nessun errore registrato da questa versione.", "No errors recorded by this version."))
+		return total
+	end
+	ns.Print(string.format(ns.T("Errori registrati da questa versione: %d", "Errors recorded by this version: %d"), total))
+	for i = 1, math.min(5, #places) do print(string.format("  %s ×%d", places[i][1], places[i][2])) end
+	print("  " .. ns.T("L'elenco da copiare: /ac selftest. Per scrivercelo: /ac feedback.", "The list to copy: /ac selftest. To tell us: /ac feedback."))
+	return total
+end
+
+-- /ac feedback: the feedback page to copy, the Discord invite under it
+-- (and how many errors this version recorded, when it did).
 function ns.ShowFeedback()
 	if not (ns.Items and ns.Items.Copy) then return false end
 	local hint = browserHint()
+	local errors = ns.ErrorCounts()
+	if errors > 0 then
+		hint = hint .. " " .. string.format(ns.T("Errori registrati da questa versione: %d (/ac errors dice dove; /ac selftest li dà da copiare nel modulo).",
+			"Errors recorded by this version: %d (/ac errors says where; /ac selftest gives them to copy into the form)."), errors)
+	end
 	-- After a blocked action: how to get the game's own record of its
 	-- cause, which the addon cannot read.
 	if ns.WasBlocked() then
@@ -727,7 +836,7 @@ end)
 if P then
 	ns.On("PLAYER_LOGIN", function()
 		P.loginAt = ns.Now()
-		if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(600, function() P.Sample() end) end
+		if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(600, function() ns.Safe(P.Sample) end) end
 	end)
 	ns.On("PLAYER_LOGOUT", function() P.Save() end)
 end

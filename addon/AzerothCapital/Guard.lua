@@ -1224,7 +1224,7 @@ local function attach(adapter)
 		wait = wait + (tonumber(elapsed) or 0)
 		if wait >= 0.2 then
 			wait = 0
-			ns.Safe(G.Update, adapter)
+			ns.SafeLoop(adapter, G.Update, adapter)
 		end
 	end)
 	G.adapters[#G.adapters + 1] = adapter

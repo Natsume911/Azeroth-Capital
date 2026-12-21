@@ -540,6 +540,15 @@ pub struct AddonDiagnostics {
     pub checks: Vec<(String, bool, Option<String>)>,
     pub notes: Vec<String>,
     pub errors: Vec<AddonError>,
+    /// The errors the addon's version `error_version` caught, in all and
+    /// by place (`db.errorCount`: the file and line they were raised at,
+    /// else the loop that caught them; `?` for the rest), the most first.
+    #[serde(default)]
+    pub error_total: u32,
+    #[serde(default)]
+    pub error_places: Vec<(String, u32)>,
+    #[serde(default)]
+    pub error_version: Option<String>,
     /// The last `/ac perf` report (also written at logout).
     #[serde(default)]
     pub perf: Option<AddonPerf>,
@@ -881,6 +890,28 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
         };
         out.diagnostics.coexist = names("seen").into_iter().filter(|n| n.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')).collect();
         out.diagnostics.coexist_adapted = names("adapted");
+    }
+    // errorCount = { v = version, n = total, at = { ["Guard.lua:12"] = n, … } }
+    if let Some(c) = db.get("errorCount").and_then(LuaValue::as_table) {
+        let place_ok = |p: &str| !p.is_empty() && p.len() <= 48 && p.chars().all(|ch| ch.is_ascii_alphanumeric() || "_-.:?".contains(ch));
+        let mut places: Vec<(String, u32)> = c
+            .get("at")
+            .and_then(LuaValue::as_table)
+            .map(|t| {
+                t.entries
+                    .iter()
+                    .filter_map(|(k, v)| match k {
+                        crate::lua::LuaKey::Str(p) if place_ok(p) => Some((p.clone(), u32::try_from(v.as_i64()?).ok()?)),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        places.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        places.truncate(30);
+        out.diagnostics.error_total = int(c, "n").and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+        out.diagnostics.error_places = places;
+        out.diagnostics.error_version = string(c, "v").filter(|v| v.len() <= 24);
     }
     if let Some(errors) = db.get("errors").and_then(LuaValue::as_table) {
         out.diagnostics.errors = errors

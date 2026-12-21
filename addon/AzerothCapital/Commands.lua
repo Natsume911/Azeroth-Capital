@@ -362,8 +362,10 @@ local function handler(msg)
 		switch("pins")
 	elseif cmd == "nodes" then
 		switch("nodes")
-	elseif cmd == "selftest" or cmd == "log" or cmd == "errors" then
+	elseif cmd == "selftest" or cmd == "log" then
 		ns.Selftest()
+	elseif cmd == "errors" or cmd == "errori" then
+		ns.ShowErrors()
 	elseif cmd == "perf" or cmd == "prestazioni" then
 		-- What the addon costs (Perf.lua); reset: measured again from now.
 		if (rest or ""):lower() == "reset" or (rest or ""):lower() == "azzera" then
@@ -619,7 +621,7 @@ local SAME = {
 	aiuto = "help", tutti = "all", rivali = "rivals", vai = "go", chiudi = "close", versione = "version", info = "about",
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
-	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errors = "selftest", prestazioni = "perf",
+	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errori = "errors", prestazioni = "perf",
 	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep",
 }
 

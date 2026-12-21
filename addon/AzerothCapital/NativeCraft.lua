@@ -1682,7 +1682,7 @@ function K.BuildWatch()
 	local f = type(ProfessionsFrame) == "table" and ProfessionsFrame or nil
 	if not f then return nil end
 	K.watch = CreateFrame("Frame", nil, f)
-	K.watch:SetScript("OnUpdate", function(_, elapsed) ns.Safe(K.WatchScan, elapsed) end)
+	K.watch:SetScript("OnUpdate", function(_, elapsed) ns.SafeLoop("craft:watch", K.WatchScan, elapsed) end)
 	-- (The scan seen as the window opens is the one its labels are drawn
 	-- with.)
 	K.watch:SetScript("OnShow", function() K.scanAt, K.waited = scanAt(), 0 end)

@@ -285,6 +285,15 @@ impl Engine {
                     line(format!("  · {n}"));
                 }
                 line(format!("Errors recorded: {}", d.errors.len()));
+                if d.error_total > 0 {
+                    let places: Vec<String> = d.error_places.iter().take(10).map(|(p, n)| format!("{p} ×{n}")).collect();
+                    line(format!(
+                        "  {} in all{}, by place: {}",
+                        d.error_total,
+                        d.error_version.as_deref().map(|v| format!(" under addon {v}")).unwrap_or_default(),
+                        places.join(", ")
+                    ));
+                }
                 for e in d.errors.iter().rev().take(20) {
                     line(format!("  {} ×{}{}  {}", when(e.at), e.count, e.version.as_deref().map(|v| format!(" (addon {v})")).unwrap_or_default(), e.message));
                 }

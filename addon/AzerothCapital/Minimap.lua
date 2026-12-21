@@ -145,11 +145,13 @@ local function build()
 	b:SetScript("OnClick", function(_, button) ns.Safe(B.Click, button) end)
 	b:SetScript("OnDragStart", function(self)
 		self:SetScript("OnUpdate", function()
-			local a = cursorAngle()
-			if a then
-				ns.db.settings.minimapAngle = a
-				B.Place(a)
-			end
+			ns.SafeLoop("minimap:drag", function()
+				local a = cursorAngle()
+				if a then
+					ns.db.settings.minimapAngle = a
+					B.Place(a)
+				end
+			end)
 		end)
 	end)
 	b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
