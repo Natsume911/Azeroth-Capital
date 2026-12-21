@@ -1290,8 +1290,9 @@ end
 --     number. The small close button puts the invitation away (/ac goal
 --     brings it back);
 --   * a goal: the target and the deadline with the odds and the likely
---     day in one line, a bar from nothing to the target with the gold
---     now, the one change that helps most, and «Cambia» (the chips again,
+--     day in one line (when no day is likely, said on a line of its own),
+--     a bar from nothing to the target with the gold now, the one change
+--     that helps most, and «Cambia» (the chips again,
 --     the play time among them: one click changes one thing) and «Togli»;
 --   * the first step is the one action under it (Home.lua H.Hero: its big
 --     button, the bar's, the Next step key); the two after it in two slim
@@ -1421,6 +1422,7 @@ function T.BuildGoal(p)
 	Th.Bar(g.bar, "bar")
 	g.have = text(g, Th.Font("muted"), 240, "RIGHT")
 	g.lever = text(g, Th.Font("body"), 500)
+	g.note = text(g, Th.Font("body"), 500)
 	-- The sentence's words between the chips.
 	g.words = { goal = text(g, Th.Font("label")), by = text(g, Th.Font("body")), play = text(g, Th.Font("body")) }
 	Th.Ink(g.words.goal, "accent")
@@ -1555,7 +1557,7 @@ function T.FillGoal(p, top)
 	local wasGoal, wasSteps = HOME.goalH, HOME.stepsH
 	local pick = T.goalPick
 	local picking = card and (card.state == "none" or card.state == "achieved" or card.state == "expired" or (pick and pick.changing))
-	for _, w in ipairs({ g.change, g.clear, g.cancel, g.hide, g.have, g.lever, g.bar, g.back }) do w:Hide() end
+	for _, w in ipairs({ g.change, g.clear, g.cancel, g.hide, g.have, g.lever, g.note, g.bar, g.back }) do w:Hide() end
 	if not card or (card.state == "none" and T.GoalHidden() and not pick) then
 		g:Hide()
 		HOME.goalH = 0
@@ -1598,31 +1600,41 @@ function T.FillGoal(p, top)
 			for _, list in ipairs({ g.amounts, g.spans, g.times }) do
 				for _, c in ipairs(list) do c:Hide() end
 			end
+			-- The line has the card's whole width: its buttons sit on the
+			-- bar's row.
 			g.title:SetText(TX.white .. card.title .. "|r")
-			g.title:SetWidth(HOME.width - 24 - 156)
+			g.title:SetWidth(HOME.width - 24)
 			g.title:Show()
 			g.change:SetText(ns.T("Cambia", "Change"))
 			g.clear:SetText(ns.T("Togli", "Clear"))
 			g.clear:ClearAllPoints()
-			g.clear:SetPoint("TOPRIGHT", g, "TOPRIGHT", -8, -6)
+			g.clear:SetPoint("TOPRIGHT", g, "TOPRIGHT", -8, -23)
 			g.change:ClearAllPoints()
-			g.change:SetPoint("TOPRIGHT", g, "TOPRIGHT", -82, -6)
+			g.change:SetPoint("TOPRIGHT", g, "TOPRIGHT", -82, -23)
 			g.change:Show()
 			g.clear:Show()
 			-- From nothing to the target, with the gold now.
-			local barW = math.max(80, HOME.width - 24 - 250)
+			local barW = math.max(60, HOME.width - 24 - 250 - 160)
 			for _, w in ipairs({ g.back, g.bar }) do
 				w:ClearAllPoints()
-				w:SetPoint("TOPLEFT", g, "TOPLEFT", 12, -28)
+				w:SetPoint("TOPLEFT", g, "TOPLEFT", 12, -29)
 				w:SetSize(barW, 6)
 				w:Show()
 			end
 			g.bar:SetValue(card.progress or 0)
 			g.have:ClearAllPoints()
-			g.have:SetPoint("TOPRIGHT", g, "TOPRIGHT", -10, -25)
+			g.have:SetPoint("TOPRIGHT", g, "TOPRIGHT", -166, -26)
 			g.have:SetText(card.have .. " · " .. string.format(ns.T("%d min al giorno", "%d min a day"), math.floor(card.goal.minutes + 0.5)))
 			g.have:Show()
-			y = -40
+			y = -46
+			if card.note then
+				g.note:ClearAllPoints()
+				g.note:SetPoint("TOPLEFT", g, "TOPLEFT", 12, y)
+				g.note:SetWidth(HOME.width - 24)
+				g.note:SetText(card.note)
+				g.note:Show()
+				y = y - 16
+			end
 			if card.lever then
 				g.lever:ClearAllPoints()
 				g.lever:SetPoint("TOPLEFT", g, "TOPLEFT", 12, y)

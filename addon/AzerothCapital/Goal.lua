@@ -1580,13 +1580,13 @@ function G.ChipLabel(chip, lang)
 end
 
 -- The goal as Today's card shows it (Terminal.lua), the bar (Hud.lua) and
--- the welcome: { state, title, line, lever, progress (0 to 1), have (in
--- words), steps, over, goal }.
+-- the welcome: { state, title, line, note, lever, progress (0 to 1), have
+-- (in words), steps, over, goal }.
 --   none      no goal: the invitation (G.Presets)
 --   working   the odds are being worked out for the first time
 --   measure   nothing to farm is measured yet: the odds wait for it
 --   set       the odds by the deadline and the likely day
---   hard      not likely within G.HORIZON days with this plan
+--   hard      not likely within G.HORIZON days with this plan (`note`)
 --   achieved  the gold is there
 --   expired   the deadline passed
 -- Reads only what is kept: nothing is worked out here (G.Shown).
@@ -1625,8 +1625,11 @@ function G.Card(lang)
 		local likely = G.LikelyText(o, shown.at, lang)
 		card.state = likely and "set" or "hard"
 		card.chance = G.PercentText(o.p, lang)
-		card.title = head .. ": " .. card.chance .. " · "
-			.. (likely or string.format(TL(lang, "con questo piano non è probabile nemmeno in %d giorni", "with this plan it is not likely even in %d days"), G.HORIZON))
+		card.title = head .. ": " .. card.chance .. (likely and (" · " .. likely) or "")
+		-- Not likely on any day the odds look at: said under it.
+		if not likely then
+			card.note = string.format(TL(lang, "Con questo piano non è probabile nemmeno in %d giorni.", "With this plan it is not likely even in %d days."), G.HORIZON)
+		end
 		local best = shown.lever and shown.lever.best
 		if best then
 			local effect = G.PercentText(best.odds.p, lang)

@@ -221,7 +221,7 @@ do
 	check(worked >= 1 and worked <= 6, "worked out once over the next frames (the odds, then one for each lever): " .. worked)
 	card = G.Card()
 	check((card.state == "set" or card.state == "hard") and card.odds and card.odds.measurable, "the odds are there: " .. tostring(card.title))
-	check(has(card.title, "100g entro " .. deadline .. ": ") and (has(card.title, "%") and (has(card.title, " · probabile entro ") or has(card.title, "non è probabile nemmeno in 120 giorni"))),
+	check(has(card.title, "100g entro " .. deadline .. ": ") and (has(card.title, "%") and (has(card.title, " · probabile entro ") or has(card.note, "non è probabile nemmeno in 120 giorni"))),
 		"one plain line: the target, the deadline, the odds, the likely day: " .. card.title)
 	check(has(g.title:GetText(), card.title), "on the card: " .. tostring(g.title:GetText()))
 	-- The guard: drawing does not work them out again.
@@ -427,19 +427,20 @@ do
 	G.Forget()
 	T.Refresh()
 	local card = G.Card()
-	check(card.state == "hard" and has(card.title, "500g entro ") and has(card.title, "meno del 5% · con questo piano non è probabile nemmeno in 120 giorni"),
-		"500g in a week with 20 minutes a day: said as it is: " .. tostring(card.title))
+	check(card.state == "hard" and has(card.title, "500g entro ") and has(card.title, ": meno del 5%") and card.note == "Con questo piano non è probabile nemmeno in 120 giorni.",
+		"500g in a week with 20 minutes a day: said as it is: " .. tostring(card.title) .. " / " .. tostring(card.note))
+	check(g.note:IsShown() and g.note:GetText() == card.note, "on the card, under the bar")
 	check(card.lever == nil or has(card.lever, "Aiuta di più: "), "the lever, when one helps: " .. tostring(card.lever))
 	check(#card.steps >= 1 and has(card.steps[1].text, "Farma 20 min") and H.Hero().source == "goal", "the steps go on all the same, in blocks of the chip: " .. tostring(card.steps[1] and card.steps[1].text))
 	ns.SetLanguage("en")
-	check(has(G.Card().title, "under 5% · with this plan it is not likely even in 120 days"), "in English: " .. G.Card().title)
+	check(has(G.Card().title, ": under 5%") and G.Card().note == "With this plan it is not likely even in 120 days.", "in English: " .. G.Card().title .. " / " .. tostring(G.Card().note))
 	ns.SetLanguage("it")
 	-- A goal within reach: likely by a day, and the lever in one line.
 	G.Set(10 * GOLD, 30, "usual")
 	G.Forget()
 	T.Refresh()
 	card = G.Card()
-	check(card.state == "set" and has(card.title, "10g entro ") and has(card.title, "% · probabile entro "), "10g in a month: the odds and the likely day: " .. tostring(card.title))
+	check(card.state == "set" and has(card.title, "10g entro ") and has(card.title, "% · probabile entro ") and card.note == nil and not g.note:IsShown(), "10g in a month: the odds and the likely day: " .. tostring(card.title))
 	if card.lever then
 		check(has(card.lever, "Aiuta di più: ") and has(card.lever, "%") and g.lever:IsShown() and has(g.lever:GetText(), card.lever), "the lever in one line, with what it does: " .. card.lever)
 	end
