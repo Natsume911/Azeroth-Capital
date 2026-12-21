@@ -1119,6 +1119,13 @@ Parity = {
 		farm45 = {
 			{ hourly = true, key = "farm:c1", kind = "farm", per = 60000, cap = 90, after = 24000, days = 1 },
 		},
+		-- Level 25 with a slow sale: its gold back after 200 days, past the
+		-- days followed (never back within them).
+		slow25 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", per = 25000, cap = 90, after = 10000, days = 1 },
+			{ batch = true, key = "resale:1", kind = "resale", rep = "daily", gold = 75000, minutes = 12, capital = 100000, unit = 5000 },
+			{ batch = true, key = "sell:9", kind = "sell", rep = "once", gold = 500000, minutes = 5, capital = 0, unit = 0, days = 200 },
+		},
 	},
 	-- A day's plan (`plan_day`, `G.PlanDay`): the blocks in order, each
 	-- { key, minutes, gold, capital }. `left`: the days to the deadline.
@@ -1146,6 +1153,7 @@ Parity = {
 		{ set = "l45", cash = 50000, target = 5000000, days = 30, minutes = 90, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.95, tenths = 10, likely = 28, median = 20, n = 30, mean_day = 19, today = 147500.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 2 } } } },
 		{ set = "u25", cash = 1, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = false, p = 0.0, tenths = 0, likely = nil, median = nil, n = 0, mean_day = nil, today = 0.0, stages = {  } } }, -- nothing measured
 		{ set = "l45", cash = 1000000, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 0, median = 0, n = 1, mean_day = 0, today = 400000.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 0 } } } }, -- there already
+		{ set = "slow25", cash = 1, target = 1000000, days = 14, minutes = 45, paths = 200, expect = { measurable = true, p = 0.47, tenths = 5, likely = 23, median = 17, n = 23, mean_day = 17, today = 516666.6666666667, stages = { { 0, 0 }, { 1, 1 } } } }, -- a sale's gold back after the days followed: never
 	},
 	-- The next steps (`next_steps`, `G.NextSteps`) of a day's plan (or of the
 	-- mean path's today when `ladder`), with the chip and the minutes done.

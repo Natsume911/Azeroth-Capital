@@ -724,6 +724,14 @@ pub struct Ladder {
     pub measure: Option<usize>,
 }
 
+/// The days until an activity's gold is back, as the days followed
+/// (`days`) count them: past them it never comes back within them, the
+/// same as at their end, so nothing is kept for each day in between (the
+/// app's days to sell of a slow item can be thousands).
+fn back_after(a: &Activity, days: usize) -> usize {
+    (a.cash_days as usize).min(days)
+}
+
 /// The mean path ([module docs](self)): a day is worth its plan times the
 /// share of days played; purchases are back with their profit after their
 /// days.
@@ -742,8 +750,7 @@ pub fn ladder(input: &LadderInput) -> Ladder {
     let today_minutes = today.iter().map(|b| b.minutes).sum();
     let share = input.play_share.clamp(0.0, 1.0);
     let mut cash = input.cash.max(0.0);
-    let lag = acts.iter().map(|a| a.cash_days as usize).max().unwrap_or(0) + 1;
-    let ring = lag + 1;
+    let ring = acts.iter().map(|a| back_after(a, HORIZON)).max().unwrap_or(0) + 2;
     let mut pending = vec![0.0f64; ring];
     let mut stages: Vec<Stage> = Vec::new();
     let mut projection = Vec::new();
@@ -765,7 +772,7 @@ pub fn ladder(input: &LadderInput) -> Ladder {
                 cash += value;
             } else {
                 cash -= capital;
-                pending[(day + a.cash_days as usize) % ring] += capital + value;
+                pending[(day + back_after(a, HORIZON)) % ring] += capital + value;
             }
         }
         projection.push(cash);
@@ -866,7 +873,7 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
     let sd_d = if input.day_sd.is_finite() { input.day_sd.clamp(0.0, 2.0) } else { DAY_SD };
     let steps = regime_steps(horizon);
     let share = input.play_share.clamp(0.0, 1.0);
-    let ring = acts.iter().map(|a| a.cash_days as usize).max().unwrap_or(0) + 2;
+    let ring = acts.iter().map(|a| back_after(a, horizon)).max().unwrap_or(0) + 2;
     let mut count = 0usize;
     let mut by_day = Vec::new();
     let need = (LIKELY * paths as f64).ceil() as usize;
@@ -906,7 +913,7 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
                         cash[k] += value;
                     } else {
                         cash[k] -= capital;
-                        pending[k][(day + a.cash_days as usize) % ring] += capital + value;
+                        pending[k][(day + back_after(a, horizon)) % ring] += capital + value;
                     }
                 }
                 first[k] = false;
@@ -1538,6 +1545,30 @@ mod tests {
         assert_eq!((free.per_hour, free.basis, free.market), (None, Basis::Unmeasured, 1.0));
         let vendor = farm_activity("farm:c3", "farm", Some(60.0), 300, Some(10), Some(300), Basis::MeasuredElsewhere);
         assert_eq!((vendor.market, vendor.cash_days, vendor.basis), (0.0, 0, Basis::MeasuredElsewhere));
+    }
+
+    /// A sale whose gold comes back after the days followed (the app's
+    /// days to sell of a slow item, thousands of days; `u32::MAX` once
+    /// rounded) is gold that never comes back within them: the same odds
+    /// and the same mean path as at the days followed, and nothing kept
+    /// for each of the days in between.
+    #[test]
+    fn gold_back_after_the_days_followed_never_comes_back_and_costs_nothing_to_follow() {
+        let acts = at_level(25, true, true);
+        let input = |days: u32| {
+            let mut slow = Activity::batch("sell:9", "sell", Repeat::Once, 50.0 * G, 5.0, 0.0, 0.0);
+            slow.cash_days = days;
+            let mut s = LadderInput::new([acts.clone(), vec![slow]].concat(), 1.0, 100.0 * G, 14, 45.0);
+            s.paths = 200;
+            s
+        };
+        let at_horizon = input(HORIZON as u32);
+        let t = std::time::Instant::now();
+        for days in [250_000, u32::MAX] {
+            assert_eq!(odds(&input(days)), odds(&at_horizon), "{days} days");
+            assert_eq!(ladder(&input(days)), ladder(&at_horizon), "{days} days");
+        }
+        assert!(t.elapsed() < std::time::Duration::from_secs(20), "{:?}", t.elapsed());
     }
 
     #[test]
