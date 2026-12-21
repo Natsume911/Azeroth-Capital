@@ -180,7 +180,7 @@ function G.Assess(a)
 		else
 			add("warn", string.format(T("Sembra basso: il %d%% sotto il prezzo di oggi (%s).", "This looks low: %d%% under today's price (%s)."), loss, money(real)))
 		end
-		local suggest = math.max(first - 1, floor or 0, vendor and math.ceil(vendor / (1 - cut)) + 1 or 0)
+		local suggest = math.max(first - 1, floor or 0, G.MerchantFloor(vendor, cut) or 0)
 		if suggest > price then out.suggest = suggest end
 	end
 
@@ -320,6 +320,21 @@ end
 
 function G.Cut()
 	return ns.CurrentHouse and ns.CurrentHouse() == "neutral" and 0.15 or 0.05
+end
+
+-- The lowest price that nets more than a merchant pays (`vendor`) once the
+-- house's `cut` is taken (the net rounded down, as G.Assess counts it):
+-- under it the merchant pays as much at once, with no deposit and no wait.
+-- nil without a merchant's price.
+function G.MerchantFloor(vendor, cut)
+	vendor, cut = tonumber(vendor), tonumber(cut) or G.Cut()
+	if not (vendor and vendor > 0 and cut >= 0 and cut < 1) then return nil end
+	local keep = 1 - cut
+	local p = math.ceil((vendor + 1) / keep)
+	-- (Each way by a copper where the division is not exact.)
+	while p > 1 and math.floor((p - 1) * keep) > vendor do p = p - 1 end
+	while math.floor(p * keep) <= vendor do p = p + 1 end
+	return p
 end
 
 -- The deposit of a 24-hour auction as a share of what a merchant pays for
@@ -749,8 +764,7 @@ function G.VariantSellPrice(itemID, qty, variant)
 	local ask = G.VariantAsk(itemID, variant)
 	if not ask then return nil end
 	local price = ask - 1
-	local vendor = G.VendorPrice(itemID)
-	local least = vendor and (math.ceil(vendor / (1 - G.Cut())) + 1) or 1
+	local least = G.MerchantFloor(G.VendorPrice(itemID), G.Cut()) or 1
 	if price < least then price = least end
 	price = asClientTakes(price, least)
 	local Q = ns.Queue
@@ -762,8 +776,9 @@ end
 -- guard's price (the first real price on sale, bait skipped, held to what
 -- the item usually sells for) one copper under it, inside the plan's band
 -- when the item has one (never above its maximum; at its floor when the
--- competition is under it: `under`), whole silver where the client takes
--- no copper, and the length the duration advice picks (an id of
+-- competition is under it: `under`), never under what a merchant pays
+-- once the house's cut is taken (G.MerchantFloor), whole silver where the
+-- client takes no copper, and the length the duration advice picks (an id of
 -- Queue.DURATIONS, or nil). nil when nothing tells a price. An item with
 -- a random suffix: its own variant's price (G.VariantSellPrice); other
 -- suffixes are no reference.
@@ -789,7 +804,9 @@ function G.SellPrice(itemID, qty, link)
 		if price > band.max and not selling then price = band.max end
 		if price < band.min then price, under = band.min, true end
 	end
-	price = asClientTakes(price, band and band.min)
+	local least = math.max(band and band.min or 0, G.MerchantFloor(G.VendorPrice(itemID), G.Cut()) or 0)
+	if price < least then price = least end
+	price = asClientTakes(price, least > 0 and least or nil)
 	local duration = Q and Q.AdvisedDuration and Q.AdvisedDuration(itemID, qty, price)
 	return { price = price, duration = duration, under = under, floor = band and band.min or nil, plan = band and band.plan or nil,
 		reset = reset or nil, qty = selling and reset.cap or nil }

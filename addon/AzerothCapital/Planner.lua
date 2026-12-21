@@ -364,7 +364,9 @@ end
 -- `Pricer::convert`.
 function P.Convert(env, item, n, total, short)
 	local D = ns.Disenchant
-	local other, greater = D and D.EssencePair and D.EssencePair(item)
+	-- (Called apart: `a and f()` keeps only the first of f's answers.)
+	local other, greater
+	if D and D.EssencePair then other, greater = D.EssencePair(item) end
 	if not other or n <= 0 or not env.book(item) then return nil end
 	local b = env.book(other)
 	if not (b and b.levels and not b.vendor) then return nil end

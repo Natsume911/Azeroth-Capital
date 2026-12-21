@@ -411,7 +411,7 @@ function Q.OwnPosts()
 			local vendor = G.VendorPrice(l.i)
 			if ask and ask > 0 then
 				local min = math.floor((usual or ask) * Q.FLOOR)
-				if vendor and vendor > 0 then min = math.max(min, math.ceil(vendor / (1 - cut)) + 1) end
+				if vendor and vendor > 0 then min = math.max(min, G.MerchantFloor(vendor, cut)) end
 				local max = usual and math.floor(usual * ns.USUAL_CEILING + 0.5) or math.floor(ask * ns.USUAL_CEILING + 0.5)
 				local n = l.n
 				if sold and sold > 0 then
@@ -444,7 +444,7 @@ function Q.ResetLots()
 				local usual = ns.Usual and ns.Usual(id)
 				local min = math.floor((usual or ask) * Q.FLOOR)
 				local vendor = G.VendorPrice(id)
-				if vendor and vendor > 0 then min = math.max(min, math.ceil(vendor / (1 - G.Cut())) + 1) end
+				if vendor and vendor > 0 then min = math.max(min, G.MerchantFloor(vendor, G.Cut())) end
 				local max = math.floor((usual or ask) * (ns.USUAL_CEILING or 1.5) + 0.5)
 				if min <= ask and ask <= max then
 					out[#out + 1] = { i = id, n = size, min = min, normal = ask, max = max, name = l.name, reset = true }

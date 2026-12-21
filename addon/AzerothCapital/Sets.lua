@@ -264,7 +264,9 @@ end
 -- whose batch takes the other one too.
 local function otherEssence(b, g)
 	local D = ns.Disenchant
-	local other, greater = D and D.EssencePair and D.EssencePair(g.i)
+	-- (Called apart: `a and f()` keeps only the first of f's answers.)
+	local other, greater
+	if D and D.EssencePair then other, greater = D.EssencePair(g.i) end
 	if not other or g.vendor then return nil end
 	for _, x in ipairs(b.reagents) do if x.i == other then return nil end end
 	local max = g.max and (greater and math.floor(g.max / 3) or g.max * 3) or nil
@@ -546,7 +548,8 @@ end
 -- or nil.
 function S.ConvertOne(item, n, max, scan)
 	local D = ns.Disenchant
-	local other, greater = D and D.EssencePair and D.EssencePair(item)
+	local other, greater
+	if D and D.EssencePair then other, greater = D.EssencePair(item) end
 	n, max = math.floor(num(n)), tonumber(max)
 	if not (other and positive(max) and n > 0) then return nil end
 	scan = scan or houseScan()
