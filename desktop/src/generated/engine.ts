@@ -3020,6 +3020,165 @@ export interface LearnedCaseInfo {
   advice: number | null;
 }
 
+/** An activity of a goal's plan (`capital_engine::zero::GoalActivity`). */
+export interface GoalActivityInfo {
+  key: string;
+  kind: string;
+  rung: string;
+  repeat: string;
+  basis: string;
+  per_hour: number | null;
+  cap_minutes: number | null;
+  after_hour: number;
+  capital_hour: number;
+  unit_cost: number;
+  cash_days: number;
+  market: number;
+  needs: string | null;
+  evidence: number;
+  what: string;
+  location: string;
+  source: string;
+  item_id: number;
+}
+
+/** A block of a goal's day: what, where, how long, the gold expected (`None`: it measures) and where the numbers come from. */
+export interface GoalBlockInfo {
+  key: string;
+  kind: string;
+  rung: string;
+  trip: string;
+  minutes: number;
+  gold: number | null;
+  capital: number;
+  what: string;
+  location: string;
+  source: string;
+}
+
+/** A rung of the ladder as it comes in on the mean path. */
+export interface GoalStageInfo {
+  rung: string;
+  name: string;
+  day: number;
+  date: number;
+  gold: number;
+  key: string;
+  what: string;
+  per_hour: number;
+}
+
+/** A goal's odds by date: the chance by the deadline, by every day, the day by which it is likely. */
+export interface GoalOddsInfo {
+  measurable: boolean;
+  p: number;
+  tenths: number;
+  word: string | null;
+  by_day: number[];
+  deadline_day: number;
+  likely_day: number | null;
+  likely_date: number | null;
+  median_day: number | null;
+  median_date: number | null;
+  paths: number;
+  headline: string;
+  sentence: string;
+}
+
+/** What a lever does to a goal's odds and date. */
+export interface GoalLeverInfo {
+  lever: string;
+  profession: string | null;
+  chip: string | null;
+  minutes: number | null;
+  p: number;
+  tenths: number;
+  likely_day: number | null;
+  likely_date: number | null;
+  label: string;
+  text: string;
+}
+
+/** A next step of a goal: one trip. */
+export interface GoalStepInfo {
+  place: string;
+  keys: string[];
+  minutes: number;
+  gold: number | null;
+  capital: number;
+  measure: boolean;
+  text: string;
+}
+
+/** A session checked against a goal's plan. */
+export interface GoalCheckpointInfo {
+  at: number;
+  minutes: number;
+  gold: number;
+  planned: number | null;
+  planned_minutes: number;
+}
+
+/** What the sessions checked say of a goal's plan. */
+export interface GoalRealisationInfo {
+  factor: number;
+  observed: number | null;
+  sessions: number;
+  weight: number;
+  pace_hour: number | null;
+  spread: number;
+  time_ratio: number | null;
+  minutes: number;
+  text: string;
+}
+
+/** A time chip and the minutes a day it gives. */
+export interface GoalChipInfo {
+  chip: string;
+  minutes: number;
+  measured: boolean;
+}
+
+/** What a goal from nothing can be set to. */
+export interface GoalPresetsInfo {
+  targets: number[];
+  next: number;
+  deadlines: number[];
+  chips: GoalChipInfo[];
+}
+
+/** A character's goal from nothing: the plan in time and gold up the capital ladder, the odds by date, the levers, the next steps, the sessions checked. */
+export interface ZeroGoalInfo {
+  character_id: string;
+  character: string;
+  level: number;
+  gold: number;
+  target: number;
+  days: number;
+  chip: string;
+  set_at: number;
+  deadline: number;
+  days_left: number;
+  minutes: number;
+  minutes_measured: boolean;
+  play_share: number | null;
+  reserve: number;
+  activities: GoalActivityInfo[];
+  today: GoalBlockInfo[];
+  today_gold: number;
+  today_minutes: number;
+  stages: GoalStageInfo[];
+  projection: number[];
+  mean_day: number | null;
+  odds: GoalOddsInfo;
+  levers: GoalLeverInfo[];
+  best_lever: GoalLeverInfo | null;
+  steps: GoalStepInfo[];
+  realisation: GoalRealisationInfo;
+  checkpoints: GoalCheckpointInfo[];
+  notes: string[];
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
@@ -3099,6 +3258,11 @@ export const engine = {
   personalRate: (strategy: string, key: string | null, characterId: string | null, market: PersonalMarketInfo) => call<PersonalRateInfo>("personal_rate", { strategy: strategy, key: key, character_id: characterId, market: market }),
   personalRates: (characterId: string | null) => call<PersonalRateInfo[]>("personal_rates", { character_id: characterId }),
   learnedCases: (characterId: string | null) => call<LearnedCaseInfo[]>("learned_cases", { character_id: characterId }),
+  zeroGoal: (market: MarketId, characterId: string | null) => call<ZeroGoalInfo | null>("zero_goal", { market: market, character_id: characterId }),
+  setZeroGoal: (characterId: string, target: number, days: number, chip: string) => call<null>("set_zero_goal", { character_id: characterId, target: target, days: days, chip: chip }),
+  clearZeroGoal: (characterId: string) => call<null>("clear_zero_goal", { character_id: characterId }),
+  zeroGoalSteps: (market: MarketId, characterId: string | null, n: number) => call<GoalStepInfo[]>("zero_goal_steps", { market: market, character_id: characterId, n: n }),
+  goalPresets: (market: MarketId, characterId: string | null) => call<GoalPresetsInfo>("goal_presets", { market: market, character_id: characterId }),
   recipeOffers: (market: MarketId) => call<RecipeOfferInfo[]>("recipe_offers", { market: market }),
   craftResults: (from: number, to: number) => call<CraftResultInfo[]>("craft_results", { from: from, to: to }),
   ledgerEntries: (from: number, to: number) => call<LedgerLine[]>("ledger_entries", { from: from, to: to }),

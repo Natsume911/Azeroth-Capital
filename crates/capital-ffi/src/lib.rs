@@ -1164,6 +1164,40 @@ impl AzerothEngine {
         Ok(self.inner.learned_cases(character_id.as_deref(), now())?.iter().map(LearnedCaseInfo::from).collect())
     }
 
+    /// A character's goal from nothing (the one asked for, else the
+    /// market's planning character) with its plan in time and gold, its
+    /// odds by date, the levers and the next steps; `None` without a goal.
+    /// The Monte Carlo runs here: ask it when the page opens, and the steps
+    /// alone (`zero_goal_steps`) after each action.
+    pub fn zero_goal(&self, market: MarketId, character_id: Option<String>) -> Result<Option<ZeroGoalInfo>> {
+        Ok(self.inner.zero_goal(&market_key(&market)?, character_id.as_deref(), now())?.map(ZeroGoalInfo::from))
+    }
+
+    /// Sets a character's goal from nothing: `target` copper (a preset or
+    /// the next round amount), `days` (7, 14 or 30), `chip` (`short`,
+    /// `usual`, `long`).
+    pub fn set_zero_goal(&self, character_id: String, target: i64, days: u32, chip: String) -> Result<()> {
+        Ok(self.inner.set_zero_goal(&character_id, target, days, &chip, now())?)
+    }
+
+    /// No goal from nothing for the character (its sessions checked stay).
+    pub fn clear_zero_goal(&self, character_id: String) -> Result<()> {
+        Ok(self.inner.clear_zero_goal(&character_id)?)
+    }
+
+    /// The next `n` steps of a character's goal now: single trips, worked
+    /// out again from the gold and the minutes played each time.
+    pub fn zero_goal_steps(&self, market: MarketId, character_id: Option<String>, n: u32) -> Result<Vec<GoalStepInfo>> {
+        Ok(self.inner.zero_goal_steps(&market_key(&market)?, character_id.as_deref(), n as usize, now())?.into_iter().map(GoalStepInfo::from).collect())
+    }
+
+    /// What a goal from nothing can be set to for a character: the targets,
+    /// the next round amount above its gold, the deadlines, the time chips
+    /// with their minutes a day.
+    pub fn goal_presets(&self, market: MarketId, character_id: Option<String>) -> Result<GoalPresetsInfo> {
+        Ok(self.inner.goal_presets(&market_key(&market)?, character_id.as_deref(), now())?.into())
+    }
+
     /// The recipe items on sale that a character of the account could use,
     /// the best investments first.
     pub fn recipe_offers(&self, market: MarketId) -> Result<Vec<RecipeOfferInfo>> {

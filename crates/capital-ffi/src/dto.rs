@@ -5996,3 +5996,301 @@ impl From<&capital_core::learn::OwnCase> for LearnedCaseInfo {
         }
     }
 }
+
+// ------------------------------------------------------ goal from nothing
+
+/// An activity of a goal's plan (`capital_engine::zero::GoalActivity`).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalActivityInfo {
+    pub key: String,
+    pub kind: String,
+    pub rung: String,
+    pub repeat: String,
+    pub basis: String,
+    pub per_hour: Option<i64>,
+    pub cap_minutes: Option<f64>,
+    pub after_hour: i64,
+    pub capital_hour: i64,
+    pub unit_cost: i64,
+    pub cash_days: u32,
+    pub market: f64,
+    pub needs: Option<String>,
+    pub evidence: u32,
+    pub what: String,
+    pub location: String,
+    pub source: String,
+    pub item_id: u32,
+}
+
+impl From<engine::zero::GoalActivity> for GoalActivityInfo {
+    fn from(a: engine::zero::GoalActivity) -> Self {
+        GoalActivityInfo {
+            key: a.key,
+            kind: a.kind,
+            rung: a.rung,
+            repeat: a.repeat,
+            basis: a.basis,
+            per_hour: a.per_hour,
+            cap_minutes: a.cap_minutes,
+            after_hour: a.after_hour,
+            capital_hour: a.capital_hour,
+            unit_cost: a.unit_cost,
+            cash_days: a.cash_days,
+            market: a.market,
+            needs: a.needs,
+            evidence: a.evidence,
+            what: a.what,
+            location: a.location,
+            source: a.source,
+            item_id: a.item_id,
+        }
+    }
+}
+
+/// A block of a goal's day: what, where, how long, the gold expected
+/// (`None`: it measures) and where the numbers come from.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalBlockInfo {
+    pub key: String,
+    pub kind: String,
+    pub rung: String,
+    pub trip: String,
+    pub minutes: f64,
+    pub gold: Option<i64>,
+    pub capital: i64,
+    pub what: String,
+    pub location: String,
+    pub source: String,
+}
+
+impl From<engine::zero::GoalBlock> for GoalBlockInfo {
+    fn from(b: engine::zero::GoalBlock) -> Self {
+        GoalBlockInfo { key: b.key, kind: b.kind, rung: b.rung, trip: b.trip, minutes: b.minutes, gold: b.gold, capital: b.capital, what: b.what, location: b.location, source: b.source }
+    }
+}
+
+/// A rung of the ladder as it comes in on the mean path.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalStageInfo {
+    pub rung: String,
+    pub name: String,
+    pub day: u32,
+    pub date: i64,
+    pub gold: i64,
+    pub key: String,
+    pub what: String,
+    pub per_hour: i64,
+}
+
+impl From<engine::zero::GoalStage> for GoalStageInfo {
+    fn from(s: engine::zero::GoalStage) -> Self {
+        GoalStageInfo { rung: s.rung, name: s.name, day: s.day, date: s.date, gold: s.gold, key: s.key, what: s.what, per_hour: s.per_hour }
+    }
+}
+
+/// A goal's odds by date: the chance by the deadline, by every day, the
+/// day by which it is likely.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalOddsInfo {
+    pub measurable: bool,
+    pub p: f64,
+    pub tenths: u8,
+    pub word: Option<String>,
+    pub by_day: Vec<f64>,
+    pub deadline_day: u32,
+    pub likely_day: Option<u32>,
+    pub likely_date: Option<i64>,
+    pub median_day: Option<u32>,
+    pub median_date: Option<i64>,
+    pub paths: u32,
+    pub headline: String,
+    pub sentence: String,
+}
+
+impl From<engine::zero::GoalOddsView> for GoalOddsInfo {
+    fn from(o: engine::zero::GoalOddsView) -> Self {
+        GoalOddsInfo {
+            measurable: o.measurable,
+            p: o.p,
+            tenths: o.tenths,
+            word: o.word,
+            by_day: o.by_day,
+            deadline_day: o.deadline_day,
+            likely_day: o.likely_day,
+            likely_date: o.likely_date,
+            median_day: o.median_day,
+            median_date: o.median_date,
+            paths: o.paths,
+            headline: o.headline,
+            sentence: o.sentence,
+        }
+    }
+}
+
+/// What a lever does to a goal's odds and date.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalLeverInfo {
+    pub lever: String,
+    pub profession: Option<String>,
+    pub chip: Option<String>,
+    pub minutes: Option<f64>,
+    pub p: f64,
+    pub tenths: u8,
+    pub likely_day: Option<u32>,
+    pub likely_date: Option<i64>,
+    pub label: String,
+    pub text: String,
+}
+
+impl From<engine::zero::GoalLeverView> for GoalLeverInfo {
+    fn from(l: engine::zero::GoalLeverView) -> Self {
+        GoalLeverInfo { lever: l.lever, profession: l.profession, chip: l.chip, minutes: l.minutes, p: l.p, tenths: l.tenths, likely_day: l.likely_day, likely_date: l.likely_date, label: l.label, text: l.text }
+    }
+}
+
+/// A next step of a goal: one trip.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalStepInfo {
+    pub place: String,
+    pub keys: Vec<String>,
+    pub minutes: f64,
+    pub gold: Option<i64>,
+    pub capital: i64,
+    pub measure: bool,
+    pub text: String,
+}
+
+impl From<engine::zero::GoalStepView> for GoalStepInfo {
+    fn from(s: engine::zero::GoalStepView) -> Self {
+        GoalStepInfo { place: s.place, keys: s.keys, minutes: s.minutes, gold: s.gold, capital: s.capital, measure: s.measure, text: s.text }
+    }
+}
+
+/// A session checked against a goal's plan.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalCheckpointInfo {
+    pub at: i64,
+    pub minutes: f64,
+    pub gold: i64,
+    pub planned: Option<i64>,
+    pub planned_minutes: f64,
+}
+
+impl From<engine::zero::GoalCheckpointView> for GoalCheckpointInfo {
+    fn from(c: engine::zero::GoalCheckpointView) -> Self {
+        GoalCheckpointInfo { at: c.at, minutes: c.minutes, gold: c.gold, planned: c.planned, planned_minutes: c.planned_minutes }
+    }
+}
+
+/// What the sessions checked say of a goal's plan.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalRealisationInfo {
+    pub factor: f64,
+    pub observed: Option<f64>,
+    pub sessions: u32,
+    pub weight: f64,
+    pub pace_hour: Option<i64>,
+    pub spread: f64,
+    pub time_ratio: Option<f64>,
+    pub minutes: f64,
+    pub text: String,
+}
+
+impl From<engine::zero::GoalRealisationView> for GoalRealisationInfo {
+    fn from(r: engine::zero::GoalRealisationView) -> Self {
+        GoalRealisationInfo { factor: r.factor, observed: r.observed, sessions: r.sessions, weight: r.weight, pace_hour: r.pace_hour, spread: r.spread, time_ratio: r.time_ratio, minutes: r.minutes, text: r.text }
+    }
+}
+
+/// A time chip and the minutes a day it gives.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalChipInfo {
+    pub chip: String,
+    pub minutes: f64,
+    pub measured: bool,
+}
+
+/// What a goal from nothing can be set to.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalPresetsInfo {
+    pub targets: Vec<i64>,
+    pub next: i64,
+    pub deadlines: Vec<u32>,
+    pub chips: Vec<GoalChipInfo>,
+}
+
+impl From<engine::zero::GoalPresets> for GoalPresetsInfo {
+    fn from(p: engine::zero::GoalPresets) -> Self {
+        GoalPresetsInfo { targets: p.targets, next: p.next, deadlines: p.deadlines, chips: p.chips.into_iter().map(|c| GoalChipInfo { chip: c.chip, minutes: c.minutes, measured: c.measured }).collect() }
+    }
+}
+
+/// A character's goal from nothing: the plan in time and gold up the
+/// capital ladder, the odds by date, the levers, the next steps, the
+/// sessions checked.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ZeroGoalInfo {
+    pub character_id: String,
+    pub character: String,
+    pub level: u32,
+    pub gold: i64,
+    pub target: i64,
+    pub days: u32,
+    pub chip: String,
+    pub set_at: i64,
+    pub deadline: i64,
+    pub days_left: u32,
+    pub minutes: f64,
+    pub minutes_measured: bool,
+    pub play_share: Option<f64>,
+    pub reserve: f64,
+    pub activities: Vec<GoalActivityInfo>,
+    pub today: Vec<GoalBlockInfo>,
+    pub today_gold: i64,
+    pub today_minutes: f64,
+    pub stages: Vec<GoalStageInfo>,
+    pub projection: Vec<i64>,
+    pub mean_day: Option<u32>,
+    pub odds: GoalOddsInfo,
+    pub levers: Vec<GoalLeverInfo>,
+    pub best_lever: Option<GoalLeverInfo>,
+    pub steps: Vec<GoalStepInfo>,
+    pub realisation: GoalRealisationInfo,
+    pub checkpoints: Vec<GoalCheckpointInfo>,
+    pub notes: Vec<String>,
+}
+
+impl From<engine::zero::ZeroGoalView> for ZeroGoalInfo {
+    fn from(v: engine::zero::ZeroGoalView) -> Self {
+        ZeroGoalInfo {
+            character_id: v.character_id,
+            character: v.character,
+            level: v.level,
+            gold: v.gold,
+            target: v.target,
+            days: v.days,
+            chip: v.chip,
+            set_at: v.set_at,
+            deadline: v.deadline,
+            days_left: v.days_left,
+            minutes: v.minutes,
+            minutes_measured: v.minutes_measured,
+            play_share: v.play_share,
+            reserve: v.reserve,
+            activities: v.activities.into_iter().map(GoalActivityInfo::from).collect(),
+            today: v.today.into_iter().map(GoalBlockInfo::from).collect(),
+            today_gold: v.today_gold,
+            today_minutes: v.today_minutes,
+            stages: v.stages.into_iter().map(GoalStageInfo::from).collect(),
+            projection: v.projection,
+            mean_day: v.mean_day,
+            odds: v.odds.into(),
+            levers: v.levers.into_iter().map(GoalLeverInfo::from).collect(),
+            best_lever: v.best_lever.map(GoalLeverInfo::from),
+            steps: v.steps.into_iter().map(GoalStepInfo::from).collect(),
+            realisation: v.realisation.into(),
+            checkpoints: v.checkpoints.into_iter().map(GoalCheckpointInfo::from).collect(),
+            notes: v.notes,
+        }
+    }
+}
