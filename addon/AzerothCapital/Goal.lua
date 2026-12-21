@@ -871,8 +871,9 @@ function G.Set(target, days, chip)
 	if not c then return false end
 	local old = type(c.goal) == "table" and c.goal or {}
 	-- The same target and deadline with another time a day: the deadline
-	-- stays where it was.
+	-- stays where it was (one that passed starts again).
 	local same = tonumber(old.t) == floor(target) and tonumber(old.d) == days and tonumber(old.at)
+	if same and same + days * 86400 <= ns.Now() then same = nil end
 	c.goal = { t = floor(target), d = days, chip = chip or "usual", at = same or ns.Now(), cp = old.cp, open = old.open }
 	if not c.goal.open then G.Open(c) end
 	if ns.Touch then ns.Touch() end

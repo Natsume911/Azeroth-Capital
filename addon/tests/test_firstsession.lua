@@ -452,6 +452,38 @@ do
 	AzerothCapitalDB.errors = nil
 end
 
+-- ------------------------------------------- the first ten minutes: a goal
+-- With the prices read and a goal chosen, the first step is one that earns
+-- within ten minutes from what the character already has: its bags to the
+-- auction house, then the merchant. It is the one action of Today, and at
+-- the auction house its button puts the first item in the game's sell
+-- window (posting stays the player's click).
+do
+	local G, H = ns.Goal, ns.Home
+	local violations = #mock.violations
+	AuctionHouseFrame:Hide()
+	ns.Touch()
+	check(G.Set(100 * 10000, 7, "usual"), "a goal: 100g in a week")
+	ns.Touch()
+	local card = G.Card()
+	local first = card.steps[1]
+	check(first and first.place == "auction" and has(first.text, "Auction house: Post ") and has(first.text, "from your bags (~") and first.gold > 0 and first.minutes <= 10,
+		"the first step earns within ten minutes: " .. tostring(first and first.text) .. " in " .. tostring(first and first.minutes) .. " min")
+	check(card.steps[2] and card.steps[2].place == "merchant" and has(card.steps[2].text, "Merchant: Sell "), "then what a merchant pays more for: " .. tostring(card.steps[2] and card.steps[2].text))
+	local hero = H.Hero()
+	check(hero.source == "goal" and hero.step == first and has(hero.title, "Auction house: Post ") and has(hero.figures, "About") and has(hero.detail, "the auction house's prices"),
+		"it is the one action of Today, with where its figure comes from: " .. tostring(hero.title) .. " · " .. tostring(hero.detail))
+	AuctionHouseFrame:Show()
+	ns.Touch()
+	local action, o = H.StepAction(first, card.acts)
+	check(action and action.kind == "action" and action.label == "Put it in the sell window" and o.kind == "sell" and o.item ~= nil,
+		"at the auction house: its button puts the first item in the sell window: " .. tostring(action and action.label))
+	check(#mock.violations == violations, "choosing a goal and drawing its steps buys, posts and crafts nothing")
+	G.Clear()
+	ns.Touch()
+	check(H.Hero().source ~= "goal", "no goal: the one action is the guide's or the list's again")
+end
+
 check(#mock.violations == 0, "nothing bought, posted or cancelled by the addon itself")
 io.write(string.format("first session tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

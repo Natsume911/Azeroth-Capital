@@ -466,6 +466,10 @@ do
 	ns.SetLanguage("en")
 	check(G.Card().title == "Time is up: you are at 12g of 50g" and G.Card().line == "Choose the next one:", "in English: " .. G.Card().title)
 	ns.SetLanguage("it")
+	-- The same goal chosen again: its deadline starts again.
+	chip(g.amounts, "50g"):Click()
+	chip(g.spans, "2 settimane"):Click()
+	check(G.Get().daysLeft == 14 and G.Card().state ~= "expired", "the same goal again after its deadline: two weeks from now")
 	G.Clear()
 	mock.player.money = 1
 	ns.Touch()

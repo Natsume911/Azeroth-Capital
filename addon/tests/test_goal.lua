@@ -407,5 +407,42 @@ do
 	check(c.goal == nil, "cleared: nothing kept")
 end
 
+-- What the pages call: the presets' amounts, the deadline kept when only
+-- the play time changes, the odds spread over frames with the same draws.
+do
+	G.Clear()
+	mock.player.money = 1
+	local function list() local out = {} for i, v in ipairs(G.Amounts()) do out[i] = v / GOLD end return table.concat(out, " ") end
+	check(list() == "10 50 100 250 500", "1 copper: the next round amount, then the presets: " .. list())
+	mock.player.money = 50 * GOLD
+	check(list() == "100 250 500", "50g: only what is above it: " .. list())
+	mock.player.money = 2000 * GOLD
+	check(list() == "2500 5000 10000", "2,000g: the next round amounts, three of them: " .. list())
+	mock.player.money = 1
+	local c = db.characters[guid]
+	G.Set(100 * GOLD, 7, "usual")
+	local at = c.goal.at
+	mock.now = mock.now + 86400
+	G.Set(100 * GOLD, 7, "long")
+	check(c.goal.at == at and G.Get().daysLeft == 6 and G.Get().chip == "long", "another play time: the deadline stays where it was")
+	G.Set(100 * GOLD, 14, "long")
+	check(c.goal.at == mock.now and G.Get().daysLeft == 14, "another deadline: from now")
+	mock.now = mock.now + 15 * 86400
+	check(G.Get().daysLeft == 0, "its deadline passed")
+	G.Set(100 * GOLD, 14, "long")
+	check(c.goal.at == mock.now and G.Get().daysLeft == 14, "the same goal set again after its deadline: from now")
+	-- Spread over frames: a pause between paths changes no draw.
+	local input = G.Input(atLevel(45, true, true), 1, 100 * GOLD, 14, 45)
+	input.reserve, input.seed = 0.25, 7
+	local whole = G.Simulate(input)
+	local pauses = 0
+	input.pause = function() pauses = pauses + 1 end
+	local spread = G.Simulate(input)
+	local same = #whole.by_day == #spread.by_day and whole.p == spread.p and whole.likely_day == spread.likely_day
+	for i, v in ipairs(whole.by_day) do same = same and spread.by_day[i] == v end
+	check(same and pauses > 0, "the odds worked out with pauses: the same by every day (" .. pauses .. " pauses)")
+	G.Clear()
+end
+
 io.write(string.format("goal tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end
