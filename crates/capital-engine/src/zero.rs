@@ -718,7 +718,10 @@ impl Engine {
         let odds_view = {
             let word = GoalWord::of(odds.tenths);
             let goal = gold_words(spec.target, lang);
-            let by = by_words(&settings, now, deadline);
+            // The deadline's own day: it falls at the hour the goal was set,
+            // not at the end of a day as `by_words` and `day_in` read it.
+            let due = deadline + DAY / 2;
+            let by = by_words(&settings, now, due);
             let (headline, sentence) = if c.money >= spec.target {
                 (t("Ci sei già", "You are there already"), trf(&settings, "Ci sei già: hai {gold}.", "You are there already: you have {gold}.", &[("gold", &gold_words(c.money, lang))]))
             } else if days_left == 0 {
@@ -728,7 +731,7 @@ impl Engine {
                         &settings,
                         "La scadenza {date} è passata: mancano {missing} a {goal}.",
                         "The deadline of {date} has passed: {missing} short of {goal}.",
-                        &[("date", &day_in(&settings, deadline, "del")), ("missing", &gold_words(spec.target - c.money, lang)), ("goal", &goal)],
+                        &[("date", &day_in(&settings, due, "del")), ("missing", &gold_words(spec.target - c.money, lang)), ("goal", &goal)],
                     ),
                 )
             } else if !odds.measurable {
@@ -1119,6 +1122,23 @@ mod tests {
         assert!((v.realisation.factor - (2.0 / 9.0 * 0.5 + 7.0 / 9.0)).abs() < 1e-12);
         assert_eq!(v.realisation.text, "You make 50% of the plan, over 2 sessions.");
         assert_eq!(v.checkpoints.len(), 2);
+    }
+
+    #[test]
+    fn the_deadline_is_said_on_its_own_day_whatever_the_hour_it_was_set() {
+        let (e, m, id) = demo();
+        // Set at 08:00 UTC: the deadline is at 08:00 a week later, that day
+        // (as the detail's title and the game say it), not the day before.
+        let morning = NOW.div_euclid(DAY) * DAY + 8 * 3_600;
+        set_money(&e, &id, 1);
+        e.set_zero_goal(&id, 100 * G, 7, "usual", morning).unwrap();
+        let v = e.zero_goal(&m, Some(&id), morning + 600).unwrap().unwrap();
+        assert_eq!(v.deadline, morning + 7 * DAY);
+        let day = day_words(v.deadline + DAY / 2, "en");
+        assert!(v.odds.headline.starts_with(&format!("100g by {day}")), "{} ({day})", v.odds.headline);
+        // Past it: the deadline of that day has passed.
+        let v = e.zero_goal(&m, Some(&id), morning + 8 * DAY).unwrap().unwrap();
+        assert!(v.odds.sentence.starts_with(&format!("The deadline of {day} has passed")), "{}", v.odds.sentence);
     }
 
     #[test]
