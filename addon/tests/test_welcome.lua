@@ -457,6 +457,47 @@ do
 	ns.Touch()
 end
 
+-- The goal chosen on the card before anything loaded the world catalogue
+-- (Today never drawn, as at a first login): the goal asks for it, and the
+-- fifth step is the goal's first step all the same, with the way there.
+do
+	local G = ns.Goal
+	local money = mock.player.money
+	mock.player.money = 1
+	AzerothCapitalDB.guide = nil
+	local scan, scans = AzerothCapitalDB.scan, AzerothCapitalDB.scans
+	AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil
+	ns.World.Reset()
+	ns.Home.worldAsked = nil
+	ns.Touch()
+	ns.Command("start")
+	check(not ns.World.Loaded() and Wc.TodayFirst(), "the catalogue not loaded yet, the welcome under way")
+	local function chip(list, label)
+		for _, b in ipairs(list) do if b:IsShown() and b.label:GetText() == label then return b end end
+	end
+	-- (Timers kept until run, as frames: the load is put off to them.)
+	local held, after = {}, C_Timer.After
+	C_Timer.After = function(_, fn) held[#held + 1] = fn end
+	chip(f.amounts, "100g"):Click()
+	chip(f.spans, "1 week"):Click()
+	check(G.Get() ~= nil and not ns.World.Loaded() and #held > 0, "the goal set; the catalogue asked for, not loaded inside the click")
+	local n = 0
+	while held[1] and n < 1000 do
+		table.remove(held, 1)()
+		n = n + 1
+	end
+	C_Timer.After = after
+	local c = card()
+	check(ns.World.Loaded(), "the goal asked for the catalogue: loaded the frames after")
+	check(c.rows[5].title == "5. Your first step" and has(c.rows[5].lines[1], "Measure: ") and c.rows[5].button == "Take me there",
+		"5. drawn again by itself: the goal's first step, where to farm and the way there: " .. c.rows[5].title .. " · " .. joined(c.rows[5].lines))
+	G.Clear()
+	f:Hide()
+	AzerothCapitalDB.scan, AzerothCapitalDB.scans = scan, scans
+	mock.player.money = money
+	ns.Touch()
+end
+
 -- --------------------------------------------------- the game's glyphs
 do
 	local bad = {}

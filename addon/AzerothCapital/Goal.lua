@@ -1004,7 +1004,13 @@ end
 
 local function farmActivities(out, level)
 	local W = ns.World
-	if not (W and W.Loaded and W.Loaded() and W.FarmSpots) then return end
+	if not (W and W.Loaded and W.Loaded() and W.FarmSpots) then
+		-- The catalogue is loaded once, put off out of combat (Home.lua
+		-- H.WantWorld; Today's list asks too, but the welcome and the bar
+		-- may come first): the pages are drawn again with its spots.
+		if ns.Home and ns.Home.WantWorld then ns.Home.WantWorld() end
+		return
+	end
 	local pace = pooled()
 	for _, spot in ipairs(W.FarmSpots(level, nil, true) or {}) do
 		local kind = spot.key:sub(1, 1)
