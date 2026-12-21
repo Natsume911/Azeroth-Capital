@@ -633,6 +633,10 @@ pub struct LadderInput {
     pub days: u32,
     /// Minutes of play a day (the chip's).
     pub minutes: f64,
+    /// Minutes already played today: today has only the rest of
+    /// `minutes` (the gold they made is in `cash` already).
+    #[serde(default)]
+    pub played_today: f64,
     /// The share of days played (1: every day).
     pub play_share: f64,
     /// The share of the gold kept aside.
@@ -656,6 +660,7 @@ impl LadderInput {
             target,
             days,
             minutes,
+            played_today: 0.0,
             play_share: 1.0,
             reserve: 0.0,
             realised: 1.0,
@@ -663,6 +668,15 @@ impl LadderInput {
             with: None,
             paths: PATHS,
             seed: seed_of(target, days, 0),
+        }
+    }
+
+    /// The minutes of play on day `day` (0: today, the rest of it).
+    pub fn minutes_on(&self, day: usize) -> f64 {
+        if day == 0 {
+            (self.minutes - self.played_today.max(0.0)).max(0.0)
+        } else {
+            self.minutes
         }
     }
 
@@ -733,8 +747,9 @@ fn back_after(a: &Activity, days: usize) -> usize {
 }
 
 /// The mean path ([module docs](self)): a day is worth its plan times the
-/// share of days played; purchases are back with their profit after their
-/// days.
+/// share of days played (today only the minutes still to play:
+/// [`LadderInput::minutes_on`]); purchases are back with their profit
+/// after their days.
 pub fn ladder(input: &LadderInput) -> Ladder {
     let acts = input.realised_acts();
     let segs = segments(&acts, input.with.as_deref());
@@ -756,11 +771,15 @@ pub fn ladder(input: &LadderInput) -> Ladder {
     let mut projection = Vec::new();
     let mut mean_day = (cash >= input.target).then_some(0);
     let follow = (input.days as usize).max(1);
+    // The one-offs on the first day with minutes to play.
+    let mut first = true;
     for day in 0..HORIZON {
         let slot = day % ring;
         cash += pending[slot];
         pending[slot] = 0.0;
-        let blocks = plan_segs(&segs, &acts, cash, input.reserve, input.minutes, day == 0, left_on(deadline, day));
+        let minutes = input.minutes_on(day);
+        let blocks = plan_segs(&segs, &acts, cash, input.reserve, minutes, first, left_on(deadline, day));
+        first = first && minutes <= 0.0;
         for b in &blocks {
             let a = &acts[b.activity];
             if !stages.iter().any(|s| s.rung == a.rung) {
@@ -854,7 +873,8 @@ pub fn regime_steps(days: usize) -> Vec<f64> {
 /// The Monte Carlo ([module docs](self)). All paths walk the days together;
 /// a path that has arrived draws no more. Each day, in path order, a path
 /// draws whether it is played, the day's spread and its regime's step
-/// (the regime of day 0 is today's prices).
+/// (the regime of day 0 is today's prices); today has only the minutes
+/// still to play.
 pub fn odds(input: &LadderInput) -> LadderOdds {
     let acts = input.realised_acts();
     let segs = segments(&acts, input.with.as_deref());
@@ -901,10 +921,11 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
             if day > 0 {
                 regime[k] += steps[day - 1] * zr;
             }
+            let minutes = input.minutes_on(day);
             if played {
                 let f = (sd_d * z - sd_d * sd_d / 2.0).exp();
                 let r = regime[k].exp();
-                for b in plan_segs(&segs, &acts, cash[k], input.reserve, input.minutes, first[k], left_on(deadline as u32, day)) {
+                for b in plan_segs(&segs, &acts, cash[k], input.reserve, minutes, first[k], left_on(deadline as u32, day)) {
                     let a = &acts[b.activity];
                     let m = a.market.clamp(0.0, 1.0);
                     let value = round_copper(b.gold.unwrap_or(0.0) * f * (1.0 - m + m * r));
@@ -916,7 +937,7 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
                         pending[k][(day + back_after(a, horizon)) % ring] += capital + value;
                     }
                 }
-                first[k] = false;
+                first[k] = first[k] && minutes <= 0.0;
             }
             if cash[k] >= input.target {
                 arrived[k] = true;
@@ -1027,8 +1048,9 @@ pub fn next_steps(blocks: &[Block], acts: &[Activity], chip: Chip, progress: f64
         }
     };
     // The order: a block that measures; what is held, sold (it frees
-    // gold); the purchases and crafts in town, by their first place
-    // (merchant, then auction house); farming last.
+    // gold: the one-offs of the first rung that tie up nothing); the
+    // purchases and crafts in town, by their first place (merchant, then
+    // auction house, then the profession window); farming last.
     let ordered: Vec<&Block> = {
         let mut v: Vec<((u8, u8, usize), &Block)> = blocks
             .iter()
@@ -1037,7 +1059,7 @@ pub fn next_steps(blocks: &[Block], acts: &[Activity], chip: Chip, progress: f64
                 let a = &acts[b.activity];
                 let (phase, place) = if b.gold.is_none() {
                     (0, 0)
-                } else if a.repeat == Repeat::Once && a.capital_hour <= 0.0 {
+                } else if a.repeat == Repeat::Once && a.capital_hour <= 0.0 && a.rung == Rung::Zero {
                     (1, 0)
                 } else if a.repeat != Repeat::Hourly {
                     (2, a.legs.first().map_or(Place::Auction as u8, |p| *p as u8))
@@ -1569,6 +1591,60 @@ mod tests {
             assert_eq!(ladder(&input(days)), ladder(&at_horizon), "{days} days");
         }
         assert!(t.elapsed() < std::time::Duration::from_secs(20), "{:?}", t.elapsed());
+    }
+
+    /// The minutes already played today are not played again: a day played
+    /// to its end adds nothing more today, half of it the rest; the
+    /// one-offs come in on the next day with minutes.
+    #[test]
+    fn a_day_played_to_its_end_counts_no_more_today() {
+        let acts = at_level(25, true, true);
+        let at = |played: f64| {
+            let mut s = LadderInput::new(acts.clone(), 1.0, 100.0 * G, 7, 45.0);
+            s.paths = 300;
+            s.played_today = played;
+            (ladder(&s), odds(&s))
+        };
+        let (fresh, fresh_odds) = at(0.0);
+        let (done, done_odds) = at(45.0);
+        assert_eq!(done.mean_day, fresh.mean_day.map(|d| d + 1), "a day later");
+        assert!(done_odds.p <= fresh_odds.p && done_odds.likely_day.unwrap_or(u32::MAX) >= fresh_odds.likely_day.unwrap_or(u32::MAX), "{} {}", done_odds.p, fresh_odds.p);
+        // Today's plan is still the whole day's (the steps and the session's rate).
+        assert_eq!(done.today, fresh.today);
+        // Farming alone, its loot sold the next day: today's gold at the end
+        // of tomorrow.
+        let farm = |played: f64| {
+            let mut s = LadderInput::new(acts[..1].to_vec(), 1.0, 100.0 * G, 7, 45.0);
+            s.played_today = played;
+            ladder(&s).projection[1]
+        };
+        let (all, half, none) = (farm(0.0), farm(20.0), farm(45.0));
+        assert_eq!(none, 1.0, "nothing more today");
+        assert!(((all - 1.0) * 25.0 / 45.0 - (half - 1.0)).abs() < 1.0, "the rest of today, no more: {all} {half}");
+        // The bags sold on the next day with minutes, not lost.
+        let mut with_bags = acts.clone();
+        let mut sell = Activity::batch("junk", "junk", Repeat::Once, 30.0 * G, 3.0, 0.0, 0.0);
+        sell.market = 0.0;
+        with_bags.push(sell);
+        let mut s = LadderInput::new(with_bags, 1.0, 100.0 * G, 7, 45.0);
+        s.played_today = 45.0;
+        let l = ladder(&s);
+        assert!(l.projection[1] >= 30.0 * G && l.projection[0] == 1.0, "{:?}", l.projection);
+    }
+
+    /// What the bags hold is sold first; a craft of materials held (a
+    /// one-off, nothing to buy) goes with the town's trips, by its place.
+    #[test]
+    fn a_craft_of_materials_held_is_no_sale_of_the_bags() {
+        let mut craft = Activity::batch("craft:9", "craft", Repeat::Once, 5.0 * G, 4.0, 0.0, 0.0);
+        craft.cash_days = 1;
+        let mut junk = Activity::batch("junk", "junk", Repeat::Once, 1.0 * G, 3.0, 0.0, 0.0);
+        junk.market = 0.0;
+        let acts = vec![craft, junk];
+        let day = plan_day(&acts, 1.0, 0.25, 45.0, true, None, None);
+        assert_eq!(day[0].key, "craft:9", "the craft earns more an hour: {day:?}");
+        let steps = next_steps(&day, &acts, Chip::Usual, 0.0, STEPS);
+        assert_eq!(steps.iter().map(|s| s.place).collect::<Vec<_>>(), vec![Place::Merchant, Place::Craft, Place::Auction], "{steps:?}");
     }
 
     #[test]

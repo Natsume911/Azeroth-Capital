@@ -718,6 +718,23 @@ Parity = {
 		-- Coins only.
 		{ cut = 500, max_share = 0.1, windows = 5, copper = 100, expect = { values = {}, per_kill = 100, unpriced = 0 } },
 	},
+	-- The skill a herb or a vein needs, by its English name, any case, the
+	-- spaces around it left out (capital-core world.rs `node_skill`, the
+	-- addon's World.lua W.NodeSkill); nil: a node the table does not know.
+	node_skill = {
+		{ name = "Peacebloom", skill = 1 },
+		{ name = "Silverleaf", skill = 1 },
+		{ name = " kingsblood ", skill = 125 },
+		{ name = "Khadgar's Whisker", skill = 185 },
+		{ name = "Arthas' Tears", skill = 220 },
+		{ name = "Dreamfoil", skill = 270 },
+		{ name = "Black Lotus", skill = 300 },
+		{ name = "Copper Vein", skill = 1 },
+		{ name = "MITHRIL DEPOSIT", skill = 175 },
+		{ name = "Ooze Covered Rich Thorium Vein", skill = 275 },
+		{ name = "Heavy Thorium Vein" },
+		{ name = "Demo Herb Node" },
+	},
 	-- Gold an hour (capital-core session.rs `pace`, `gold_per_hour`,
 	-- `loot_value`, `per_hour`; the addon's Sessions.lua F.Pace, F.PerHour
 	-- and World.lua W.SessionLoot). A source's pace: `n` kills (openings,
@@ -1156,7 +1173,8 @@ Parity = {
 		{ set = "farm45", cash = 1, reserve = 0, minutes = 5, first = true, expect = {  } }, -- too short to start
 	},
 	-- The mean path (`ladder`, `G.Ladder`) and the Monte Carlo (`odds`,
-	-- `G.Simulate`) of a goal: `target` copper in `days`, `minutes` a day,
+	-- `G.Simulate`) of a goal: `target` copper in `days`, `minutes` a day
+	-- (`played` of them already today: today has the rest),
 	-- `share` of days played, the `reserve`, what is `realised` of the plan,
 	-- the day's spread `sd`; `paths` paths, the seed `seed_of(target, days,
 	-- 0)`. With `up`, the levers (`levers`, `G.Levers`) and the best.
@@ -1169,6 +1187,8 @@ Parity = {
 		{ set = "u25", cash = 1, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = false, p = 0.0, tenths = 0, likely = nil, median = nil, n = 0, mean_day = nil, today = 0.0, stages = {  } } }, -- nothing measured
 		{ set = "l45", cash = 1000000, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 0, median = 0, n = 1, mean_day = 0, today = 400000.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 0 } } } }, -- there already
 		{ set = "slow25", cash = 1, target = 1000000, days = 14, minutes = 45, paths = 200, expect = { measurable = true, p = 0.47, tenths = 5, likely = 23, median = 17, n = 23, mean_day = 17, today = 516666.6666666667, stages = { { 0, 0 }, { 1, 1 } } } }, -- a sale's gold back after the days followed: never
+		{ set = "l25", cash = 1, target = 1000000, days = 7, minutes = 45, played = 45, paths = 200, expect = { measurable = true, p = 0.0, tenths = 0, likely = 25, median = 17, n = 25, mean_day = 18, today = 18750.0, stages = { { 0, 1 }, { 1, 2 } } } }, -- today's time played: a day later
+		{ set = "l45", cash = 50000, target = 5000000, days = 30, minutes = 90, played = 60, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.945, tenths = 9, likely = 28, median = 20, n = 30, mean_day = 19, today = 147500.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 2 } } } }, -- half an hour left today
 	},
 	-- The next steps (`next_steps`, `G.NextSteps`) of a day's plan (or of the
 	-- mean path's today when `ladder`), with the chip and the minutes done.

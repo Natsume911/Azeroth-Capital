@@ -2137,9 +2137,9 @@ fn merchant_offers_hold_by_build_and_character_as_in_the_addon() {
     }
 }
 
-/// `fixtures/parity.lua`'s `world_chance` and `farm_value`: a drop chance
-/// from the world catalogue and what a kill is worth (the addon's
-/// World.lua answers the same).
+/// `fixtures/parity.lua`'s `world_chance`, `farm_value` and `node_skill`:
+/// a drop chance from the world catalogue, what a kill is worth and the
+/// skill a node needs (the addon's World.lua answers the same).
 #[test]
 fn world_chances_and_farm_values_answer_as_in_the_addon() {
     use capital_core::world::{chance_text, drop_chance, farm_value, FarmItem};
@@ -2196,6 +2196,12 @@ fn world_chances_and_farm_values_answer_as_in_the_addon() {
         assert_eq!(v.cap_kills.map(|k| k as i64), int(expect, "cap_kills"), "{c:?}");
         assert_eq!(v.after_cap, int(expect, "after_cap"), "{c:?}");
         assert_eq!(i64::from(v.unpriced), int(expect, "unpriced").unwrap(), "{c:?}");
+    }
+    let nodes = cases("node_skill");
+    assert!(nodes.len() >= 10);
+    for c in &nodes {
+        let name = c.get("name").and_then(|v| v.as_str()).unwrap();
+        assert_eq!(capital_core::world::node_skill(name).map(i64::from), int(c, "skill"), "{c:?}");
     }
 }
 
@@ -4775,6 +4781,7 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
         s.reserve = num(c, "reserve").unwrap_or(0.0);
         s.realised = num(c, "realised").unwrap_or(1.0);
         s.day_sd = num(c, "sd").unwrap_or(l::DAY_SD);
+        s.played_today = num(c, "played").unwrap_or(0.0);
         s
     };
     for (i, c) in cases("goal_odds").iter().enumerate() {

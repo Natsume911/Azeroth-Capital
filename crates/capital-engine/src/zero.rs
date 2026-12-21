@@ -572,12 +572,30 @@ impl Engine {
         // The rungs that need gold: Today's plan with the goal's gold.
         let mut what_if = settings.clone();
         what_if.time_choice = "long".into();
+        let bags = c.stock(&[Location::Bags]);
+        let fees = settings.fees_for(market.house);
         if let Ok(plan) = self.today_at(&what_if, market, Some(&c.id), now, false, Some(target.max(c.money))) {
             for line in &plan.lines {
-                let value = line.outcome.p50.unwrap_or(line.outcome.mean) as f64;
-                let q = line.quantity.max(1) as f64;
+                let mut value = line.outcome.p50.unwrap_or(line.outcome.mean) as f64;
+                let mut q = line.quantity.max(1) as f64;
+                let capital = line.gold.max(0) as f64;
+                // A sale from stock: the units in the bags (those in the
+                // bank or the mail are not at hand, as in the addon), their
+                // deposits the gold to start with (back on the sale).
+                let mut deposit = 0.0;
+                if line.kind == "sell" {
+                    let held = bags.get(&line.item_id).copied().unwrap_or(0).min(line.quantity);
+                    if held == 0 {
+                        continue;
+                    }
+                    value *= held as f64 / q;
+                    q = held as f64;
+                    deposit = fees.deposit(items.get(&line.item_id).and_then(|i| i.vendor_sell), held, capital_core::fees::AuctionDuration::Short) as f64;
+                }
                 let (rep, minutes) = match line.kind.as_str() {
-                    "craft" => (Repeat::Daily, line.minutes.unwrap_or(BUY + POST + CAST * q)),
+                    // A craft of materials already held: once (the next
+                    // batch's are to buy).
+                    "craft" => (if capital > 0.0 { Repeat::Daily } else { Repeat::Once }, line.minutes.unwrap_or(BUY + POST + CAST * q)),
                     "resale" => (Repeat::Daily, line.minutes.unwrap_or(TRAVEL_FAR + 1.0 + POST)),
                     "carry" => (Repeat::Once, line.minutes.unwrap_or(BUY + TRAVEL_HOUSE + POST)),
                     "disenchant" => (Repeat::Once, line.minutes.unwrap_or(BUY + CAST * q + POST)),
@@ -591,8 +609,7 @@ impl Engine {
                 if gold <= 0.0 || minutes <= 0.0 {
                     continue;
                 }
-                let capital = line.gold.max(0) as f64;
-                let mut a = Activity::batch(&line.key, &line.kind, rep, gold, minutes, capital, if capital > 0.0 { capital / q } else { 0.0 });
+                let mut a = Activity::batch(&line.key, &line.kind, rep, gold, minutes, capital, if capital > 0.0 { capital / q } else { deposit });
                 a.cash_days = match (line.kind.as_str(), line.sell_days) {
                     (_, Some(d)) if d.is_finite() && d > 0.0 => d.ceil() as u32,
                     _ => 1,
@@ -640,6 +657,7 @@ impl Engine {
         let acts: Vec<Activity> = pairs.iter().map(|(a, _)| a.clone()).collect();
         let shown: Vec<&Shown> = pairs.iter().map(|(_, s)| s).collect();
         let mut input = LadderInput::new(acts.clone(), c.money as f64, spec.target as f64, days_left.max(1), minutes);
+        input.played_today = today_minutes;
         input.play_share = share.unwrap_or(1.0);
         input.reserve = reserve;
         input.realised = r.factor;
@@ -1052,18 +1070,100 @@ mod tests {
         if let Some(b) = &v.best_lever {
             assert!(b.text.starts_with("Helps most: ") && b.text.contains(&percent_words(b.p, "en")), "{}", b.text);
         }
-        // The next steps: trips, at most three, the first a farm block of the usual chip.
-        // What the bags hold is sold first (it is gold now), then farming.
+        // The next steps: trips, at most three. The Ember Essences are in
+        // the bank (not at hand): no sale of them; first the crafts of
+        // materials held, no purchase first, then their products posted.
         assert!(!v.steps.is_empty() && v.steps.len() <= 3);
-        assert_eq!(v.steps[0].place, "auction", "{:?}", v.steps);
-        assert!(v.steps[0].text.starts_with("Auction house: Sell 6 · Ember Essence (demo)"), "{}", v.steps[0].text);
-        assert_eq!(v.steps[1].place, "craft", "the crafts of materials held, no purchase first: {:?}", v.steps);
+        assert!(!v.steps.iter().any(|s| s.text.contains("Ember Essence")), "{:?}", v.steps);
+        assert_eq!(v.steps[0].place, "craft", "the crafts of materials held, no purchase first: {:?}", v.steps);
+        assert!(v.steps[0].text.starts_with("Profession: Craft 5 · Draught of Clarity (demo)"), "{}", v.steps[0].text);
+        assert_eq!(v.steps[1].place, "auction", "{:?}", v.steps);
         let more = e.zero_goal_steps(&m, Some(&id), 6, NOW).unwrap();
         let farm = more.iter().find(|s| s.place == "farm").expect("a farm block");
         assert!(farm.minutes <= 30.0 && farm.text.starts_with("Farm "), "{}", farm.text);
         assert_eq!(&more[..v.steps.len()], &v.steps[..], "more steps: the same first ones");
         assert_eq!(e.zero_goal_steps(&m, Some(&id), 3, NOW).unwrap(), v.steps, "the steps alone, the same");
         assert!(v.notes.iter().any(|n| n.contains("extraordinary purchase")));
+    }
+
+    /// With 1 copper every step is one the character can take: no sale of
+    /// what is in the bank (not at hand), no post whose deposit the gold
+    /// does not pay, no craft of materials held counted again every day.
+    #[test]
+    fn from_one_copper_every_step_is_one_the_character_can_take() {
+        let (e, m, id) = demo();
+        set_money(&e, &id, 1);
+        e.set_zero_goal(&id, 100 * G, 7, "usual", NOW).unwrap();
+        let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        let c = e.planning_character(&m, Some(&id)).unwrap().unwrap();
+        let bags = c.stock(&[Location::Bags]);
+        for a in v.activities.iter().filter(|a| a.kind == "sell") {
+            assert!(bags.get(&a.item_id).is_some_and(|n| *n > 0), "a sale of what the bags hold only: {a:?}");
+        }
+        assert!(!v.activities.iter().any(|a| a.key == "sell:900010"), "the Ember Essences are in the bank");
+        for a in v.activities.iter().filter(|a| a.kind == "craft" && a.capital_hour == 0) {
+            assert_eq!(a.repeat, "once", "materials held: once, the next batch's are to buy: {a:?}");
+        }
+        let spend = l::spendable(1.0, v.reserve) as Copper;
+        for s in &v.steps {
+            for k in &s.keys {
+                let a = v.activities.iter().find(|a| &a.key == k).unwrap();
+                assert!(a.unit_cost <= spend && s.capital <= spend, "{}: {a:?}", s.text);
+            }
+        }
+        // The craft of materials held is made today, not on every day after.
+        let day = l::plan_day(
+            &v.activities.iter().filter(|a| a.kind == "craft" && a.capital_hour == 0).map(|a| { let mut x = Activity::batch(&a.key, &a.kind, Repeat::Once, a.per_hour.unwrap() as f64, 60.0, 0.0, 0.0); x.cap_minutes = a.cap_minutes; x }).collect::<Vec<_>>(),
+            1.0, 0.25, 45.0, false, None, Some(6),
+        );
+        assert!(day.is_empty(), "{day:?}");
+        // A sale from the bags waits for the gold of its deposit.
+        let mut withbags = e.db().characters().unwrap().into_iter().find(|c| c.id == id).unwrap();
+        withbags.holdings.iter_mut().filter(|h| h.item_id == 900_010).for_each(|h| h.location = Location::Bags);
+        withbags.updated_at += 1;
+        e.db().upsert_character(&withbags).unwrap();
+        let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        let sale = v.activities.iter().find(|a| a.key == "sell:900010").expect("the essences in the bags: their sale");
+        assert!(sale.unit_cost >= 6 * 800 * 5 / 100, "their deposit first: {sale:?}");
+        assert!(!v.steps.iter().any(|s| s.keys.contains(&sale.key)), "1 copper pays no deposit: {:?}", v.steps);
+        set_money(&e, &id, 20 * G);
+        let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert!(v.steps.iter().any(|s| s.keys.contains(&"sell:900010".to_string())), "20 gold do: {:?}", v.steps);
+    }
+
+    /// The minutes already played today are not counted again: a day
+    /// played to its end, the goal's mean path arrives a day later.
+    #[test]
+    fn the_odds_count_only_the_minutes_left_today() {
+        let (e, m, id) = demo();
+        set_money(&e, &id, 1);
+        e.set_zero_goal(&id, 100 * G, 14, "usual", NOW).unwrap();
+        let fresh = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        let today = capital_core::record::PlayDay { character_id: id.clone(), day: NOW.div_euclid(DAY), seconds: 45 * 60, ..Default::default() };
+        e.db().upsert_play_time(&[today]).unwrap();
+        let played = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert_eq!(played.mean_day, fresh.mean_day.map(|d| d + 1), "{:?} {:?}", fresh.projection, played.projection);
+        assert!(played.odds.p <= fresh.odds.p, "{} {}", played.odds.p, fresh.odds.p);
+        assert_eq!(played.projection[0], 1, "nothing more today: {:?}", played.projection);
+    }
+
+    /// The lever «taking up herbalism» counts only the nodes a new herbalist
+    /// gathers: not the demo's Moonpetal, whose skill is not known.
+    #[test]
+    fn the_lever_counts_only_what_a_new_gatherer_gathers() {
+        let (e, m, id) = demo();
+        let mut twin = e.db().characters().unwrap().into_iter().find(|c| c.id == id).unwrap();
+        twin.id = "demo-twin".into();
+        twin.professions.clear();
+        twin.money = 1;
+        e.db().upsert_character(&twin).unwrap();
+        e.add_goal_checkpoints("demo-twin", &[l::checkpoint(NOW - 3_600, 40.0, 4 * G, None, 45.0).unwrap()], NOW).unwrap();
+        e.set_zero_goal("demo-twin", 100 * G, 14, "usual", NOW).unwrap();
+        let v = e.zero_goal(&m, Some("demo-twin"), NOW).unwrap().unwrap();
+        assert!(v.activities.iter().all(|a| a.needs.is_none()), "{:?}", v.activities);
+        assert!(v.levers.iter().all(|l| l.lever != "profession"), "{:?}", v.levers);
+        let f = e.farm_index_with(&m, Some("demo-twin"), NOW, true).unwrap();
+        assert!(f.spots.iter().all(|s| s.needs.is_none()), "{:?}", f.spots.iter().map(|s| (&s.name, &s.needs)).collect::<Vec<_>>());
     }
 
     #[test]
@@ -1301,3 +1401,4 @@ mod tests {
         assert_eq!(e.zero_goal_spec(id).unwrap().map(|s| (s.chip, s.set_at)), Some(("short".to_string(), at + 60)));
     }
 }
+

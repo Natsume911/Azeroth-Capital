@@ -292,6 +292,12 @@ for i, c in ipairs(Parity.farm_value or {}) do
 end
 check(#(Parity.farm_value or {}) >= 6, "farm_value cases")
 
+-- The skill a node needs.
+for i, c in ipairs(Parity.node_skill or {}) do
+	check(Wo.NodeSkill(c.name) == c.skill, string.format("node_skill %d: %s, not %s", i, tostring(Wo.NodeSkill(c.name)), tostring(c.skill)))
+end
+check(#(Parity.node_skill or {}) >= 10, "node_skill cases")
+
 -- Gold an hour: a measured pace, and a session's loot.
 local Fa = ns.Farming
 for i, c in ipairs(Parity.farm_hour or {}) do
@@ -506,6 +512,7 @@ do
 		s.reserve = c.reserve or 0
 		s.realised = c.realised or 1
 		s.daySd = c.sd or Gl.DAY_SD
+		s.played = c.played or 0
 		return s
 	end
 	for i, c in ipairs(Parity.goal_odds) do

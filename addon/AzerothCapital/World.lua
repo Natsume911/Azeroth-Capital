@@ -741,16 +741,41 @@ end
 
 -- -------------------------------------------------------------- /ac farm
 
--- The professions the character has, by the addon's key.
+-- The professions the character has, by the addon's key: their skill.
 local function professions()
 	local out = {}
 	if not (GetProfessions and GetProfessionInfo) then return out end
 	for _, i in pairs({ GetProfessions() }) do
-		local name = i and GetProfessionInfo(i)
+		local name, _, rank
+		if i then name, _, rank = GetProfessionInfo(i) end
 		local slug = name and ns.ProfessionSlug and ns.ProfessionSlug(name)
-		if slug then out[slug] = true end
+		if slug then out[slug] = tonumber(rank) or 0 end
 	end
 	return out
+end
+
+-- The skill a herb or a vein needs, by its English name (the game's
+-- requirements; world.rs `node_skill`, the same table): nil for a node it
+-- does not know.
+W.NODE_SKILL = {
+	["peacebloom"] = 1, ["silverleaf"] = 1, ["earthroot"] = 15, ["mageroyal"] = 50, ["briarthorn"] = 70,
+	["stranglekelp"] = 85, ["bruiseweed"] = 100, ["wild steelbloom"] = 115, ["grave moss"] = 120, ["kingsblood"] = 125,
+	["liferoot"] = 150, ["fadeleaf"] = 160, ["goldthorn"] = 170, ["khadgar's whisker"] = 185, ["wintersbite"] = 195,
+	["firebloom"] = 205, ["purple lotus"] = 210, ["arthas' tears"] = 220, ["sungrass"] = 230, ["blindweed"] = 235,
+	["ghost mushroom"] = 245, ["gromsblood"] = 250, ["golden sansam"] = 260, ["dreamfoil"] = 270, ["mountain silversage"] = 280,
+	["plaguebloom"] = 285, ["icecap"] = 290, ["black lotus"] = 300,
+	["copper vein"] = 1, ["tin vein"] = 65, ["incendicite mineral vein"] = 65, ["silver vein"] = 75, ["ooze covered silver vein"] = 75,
+	["lesser bloodstone deposit"] = 75, ["iron deposit"] = 125, ["indurium mineral vein"] = 150, ["gold vein"] = 155,
+	["ooze covered gold vein"] = 155, ["mithril deposit"] = 175, ["ooze covered mithril deposit"] = 175, ["truesilver deposit"] = 230,
+	["ooze covered truesilver deposit"] = 230, ["dark iron deposit"] = 230, ["small thorium vein"] = 245,
+	["ooze covered thorium vein"] = 245, ["rich thorium vein"] = 275, ["ooze covered rich thorium vein"] = 275,
+}
+-- The skill a gathering profession starts with: the nodes the lever
+-- «taking up herbalism» counts (world.rs NEW_GATHERER_SKILL).
+W.NEW_SKILL = 1
+function W.NodeSkill(name)
+	if type(name) ~= "string" then return nil end
+	return W.NODE_SKILL[name:lower():match("^%s*(.-)%s*$")]
 end
 
 -- The map the player is on, walked up to one the catalogue knows.
@@ -768,10 +793,12 @@ end
 
 -- The best spots to farm for the character's level: this zone's and the
 -- nearby ones', by what a kill (an opening, a cast) is worth here, at
--- most W.TOP. Returns the list ({ key, map, x, y, v, place }) and what
--- was left out ({ elite, level, skill }). `lacking`: the herbs, veins and
--- fishing spots of a skill the character does not have are listed too,
--- each with `needs` (the profession's key), for Goal.lua's lever.
+-- most W.TOP; a herb or a vein only when the character's skill gathers it
+-- (W.NodeSkill). Returns the list ({ key, map, x, y, v, place }) and what
+-- was left out ({ elite, level, skill }). `lacking`: the herbs and veins
+-- of a skill the character does not have that a new gatherer gathers
+-- (W.NEW_SKILL) are listed too, each with `needs` (the profession's key),
+-- for Goal.lua's lever; a fishing spot's skill is not known: none.
 function W.FarmSpots(level, map, lacking)
 	local d = W.Ensure()
 	if not d then return nil end
@@ -800,13 +827,16 @@ function W.FarmSpots(level, map, lacking)
 			local needs
 			if ok and kind == "o" then
 				local need = num(s[15]) == 1 and "herbalism" or (num(s[15]) == 2 and "mining" or nil)
-				if need and not have[need] and lacking then
+				local skill = W.NodeSkill(s[1])
+				if need and not have[need] and lacking and skill and skill <= W.NEW_SKILL then
 					needs = need
-				elseif not (need and have[need]) then left.skill, ok = left.skill + 1, false else left.nodes = left.nodes + 1 end
+				elseif not (need and have[need]) or (skill and skill > have[need]) then
+					left.skill, ok = left.skill + 1, false
+				elseif not skill then
+					left.nodes = left.nodes + 1
+				end
 			elseif ok and kind == "f" then
-				if not have.fishing and lacking then
-					needs = "fishing"
-				elseif not have.fishing then left.skill, ok = left.skill + 1, false end
+				if not have.fishing then left.skill, ok = left.skill + 1, false end
 			end
 			if ok then
 				local v = W.KillValue(key)

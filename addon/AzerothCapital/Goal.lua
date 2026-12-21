@@ -384,10 +384,18 @@ function G.SeedOf(target, days, salt)
 	return (12345 + t * 31 + num(days) * 7 + num(salt)) % 2147483646 + 1
 end
 
--- A goal's input (ladder.rs `LadderInput::new`).
+-- A goal's input (ladder.rs `LadderInput::new`). `played`: the minutes
+-- already played today.
 function G.Input(acts, cash, target, days, minutes)
-	return { activities = acts, cash = cash, target = target, days = days, minutes = minutes, playShare = 1, reserve = 0,
+	return { activities = acts, cash = cash, target = target, days = days, minutes = minutes, played = 0, playShare = 1, reserve = 0,
 		realised = 1, daySd = G.DAY_SD, paths = G.PATHS, seed = G.SeedOf(target, days, 0) }
+end
+
+-- The minutes of play on day `day` (0: today, the rest of it: ladder.rs
+-- `LadderInput::minutes_on`).
+function G.MinutesOn(input, day)
+	if day == 0 then return math.max(num(input.minutes) - math.max(num(input.played), 0), 0) end
+	return input.minutes
 end
 
 local function maxLag(acts)
@@ -422,11 +430,15 @@ function G.Ladder(input)
 	local stages, have, projection, meanDay = {}, {}, {}, nil
 	if cash >= input.target then meanDay = 0 end
 	local follow = math.max(num(input.days), 1)
+	-- The one-offs on the first day with minutes to play.
+	local first = true
 	for day = 0, G.HORIZON - 1 do
 		local slot = day % ring
 		cash = cash + pending[slot]
 		pending[slot] = 0
-		local buf = planSegs(orders, acts, cash, input.reserve, input.minutes, day == 0, leftOn(deadline, day), A, B)
+		local minutes = G.MinutesOn(input, day)
+		local buf = planSegs(orders, acts, cash, input.reserve, minutes, first, leftOn(deadline, day), A, B)
+		first = first and minutes <= 0
 		for i = 1, buf.n do
 			local a = acts[buf.act[i]]
 			if not have[a.rung] then
@@ -563,6 +575,7 @@ function G.Simulate(input)
 	local pause = type(input.pause) == "function" and input.pause or nil
 	for day = 0, horizon - 1 do
 		local daysLeft = leftOn(deadline, day)
+		local minutes = G.MinutesOn(input, day)
 		local slot = day % ring
 		for k = 1, paths do
 			if pause and k % 16 == 0 then pause() end
@@ -577,7 +590,7 @@ function G.Simulate(input)
 				if played then
 					local f = math.exp(sdD * z - sdD * sdD / 2)
 					local r = math.exp(regime[k])
-					local buf = planSegs(orders, acts, c, input.reserve, input.minutes, first[k], daysLeft, A, B)
+					local buf = planSegs(orders, acts, c, input.reserve, minutes, first[k], daysLeft, A, B)
 					for i = 1, buf.n do
 						local a = acts[buf.act[i]]
 						local m = clamp(a.market, 0, 1)
@@ -591,7 +604,7 @@ function G.Simulate(input)
 							pk[s] = pk[s] + capital + value
 						end
 					end
-					first[k] = false
+					first[k] = first[k] and minutes <= 0
 				end
 				cash[k] = c
 				if c >= input.target then
@@ -681,7 +694,7 @@ function G.NextSteps(blist, acts, chip, progress, n)
 		local phase, place = 3, 0
 		if b.gold == nil then
 			phase = 0
-		elseif a.rep == "once" and a.capHour <= 0 then
+		elseif a.rep == "once" and a.capHour <= 0 and a.rung == 0 then
 			phase = 1
 		elseif a.rep ~= "hourly" then
 			phase, place = 2, G.PLACES[(a.legs or {})[1] or "auction"] or G.PLACES.auction
@@ -1079,13 +1092,17 @@ local function bagActivities(out)
 	end
 	local G2 = ns.Guard
 	local cut = G2 and G2.Cut and G2.Cut() or 0.05
-	local sell, lines, first = 0, 0, nil
+	-- The posts' deposits (the shortest's, the least the game asks): the
+	-- gold to start with, back on the sale.
+	local rate = G2 and G2.DepositRates and G2.DepositRates(cut > 0.05)[1] or 0.05
+	local sell, lines, first, deposit = 0, 0, nil, 0
 	for _, l in ipairs(Q and Q.OwnPosts and Q.OwnPosts() or {}) do
 		sell, lines = sell + floor(num(l.normal) * (1 - cut)) * num(l.n), lines + 1
 		first = first or l.i
+		deposit = deposit + floor(num(G2 and G2.VendorPrice and G2.VendorPrice(l.i)) * num(l.n) * rate)
 	end
 	if sell > 0 then
-		local a = G.Batch("sell", "sell", "once", sell, reach("auction") + A.post * lines, 0, 0)
+		local a = G.Batch("sell", "sell", "once", sell, reach("auction") + A.post * lines, 0, deposit)
 		a.cashDays, a.item = 1, first
 		a.what = lines == 1 and T("Metti all'asta 1 oggetto delle borse", "Post 1 item from your bags") or string.format(T("Metti all'asta %d oggetti delle borse", "Post %d items from your bags"), lines)
 		a.where = T("casa d'aste", "auction house")
@@ -1125,7 +1142,12 @@ local function rowActivities(out)
 			if cost then
 				local n = math.max(1, num(o.n))
 				unit = unit or (cost > 0 and cost / n or 0)
-				local a = G.Batch(o.key, o.kind, rep, gold, minutes, cost, unit)
+				-- A craft of reagents the bags hold: once (the next one's
+				-- reagents are to buy), its gold when the products sell.
+				local held = o.kind == "craft" and cost <= 0
+				local a = G.Batch(o.key, o.kind, held and "once" or rep, gold, minutes, cost, unit)
+				local last = type(o.legs) == "table" and o.legs[#o.legs]
+				if held and type(last) == "table" and last.at == "auction" then a.cashDays = 1 end
 				if o.kind == "vendor" or o.kind == "service" then a.market, a.cashDays = 0, 0 end
 				a.what, a.where, a.item, a.row, a.learn = o.what, o.where, o.item, o, learn
 				out[#out + 1] = a
@@ -1159,8 +1181,16 @@ function G.Activities()
 	end)
 end
 
+-- Minutes played today (Sessions.lua).
+local function playedToday(c)
+	local P = ns.Play
+	local d = P and P.Day and c and P.Day(c, today())
+	return d and d.seconds / 60 or 0
+end
+
 -- The goal's input now: the character's gold, the goal, its chip's
--- minutes, the days played, the reserve, what the sessions say.
+-- minutes and those played today, the days played, the reserve, what the
+-- sessions say.
 function G.State()
 	local g = G.Get()
 	if not g then return nil end
@@ -1168,6 +1198,7 @@ function G.State()
 	local r = G.Realised()
 	local cash = (GetMoney and GetMoney()) or 0
 	local input = G.Input(acts, cash, g.target, math.max(g.daysLeft, 1), g.minutes)
+	input.played = playedToday(ns.Char())
 	input.playShare = g.share or 1
 	input.reserve = g.reserve
 	input.realised = r.factor
@@ -1211,7 +1242,7 @@ local cache = {}
 local function signatures(input, g)
 	local coarse = table.concat({ g.target, g.days, g.chip, floor(g.minutes + 0.5), tostring(g.share), tostring(g.reserve),
 		#G.Checkpoints(), today(), G.ToMeasure(input.activities) and "measure" or "measured" }, "|")
-	local parts = { floor(input.cash / math.max(10000, input.target / 100)), floor(input.realised * 1000 + 0.5) }
+	local parts = { floor(input.cash / math.max(10000, input.target / 100)), floor(input.realised * 1000 + 0.5), floor(num(input.played) / 5) }
 	for _, a in ipairs(input.activities) do parts[#parts + 1] = a.key .. "=" .. floor(num(a.perHour) + 0.5) .. ":" .. tostring(a.needs) end
 	return coarse, table.concat(parts, "|")
 end
@@ -1370,14 +1401,6 @@ function G.StepText(step, acts, lang, bare)
 		return string.format("%s %d min: %s%s", head, floor(step.minutes + 0.5), list, gold)
 	end
 	return string.format("%s: %s%s", head, list, gold)
-end
-
--- Minutes played today and the minutes of farming done in the session
--- going on (Sessions.lua).
-local function playedToday(c)
-	local P = ns.Play
-	local d = P and P.Day and c and P.Day(c, today())
-	return d and d.seconds / 60 or 0
 end
 
 function G.Next(n)

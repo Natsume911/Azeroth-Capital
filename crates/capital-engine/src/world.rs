@@ -39,7 +39,7 @@ use capital_core::item::Binding;
 use capital_core::market::MarketKey;
 use capital_core::merchant::{compare_builds, SeenOffer};
 use capital_core::world::{
-    chance_text, drop_chance, farm_value, gathering_of_spell, level_fits, node_skill, skinning_skill, CatalogueCreature, CatalogueDrop, CatalogueMerchant, CatalogueOffer, CatalogueSource, CatalogueTrainer,
+    chance_text, drop_chance, farm_value, gathering_of_spell, level_fits, node_skill, skinning_skill, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant, CatalogueOffer, CatalogueSource, CatalogueTrainer,
     CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS,
 };
 use capital_core::session::{self as session, FarmSession, PacedSource, SourceKey};
@@ -1142,10 +1142,11 @@ impl Engine {
         self.farm_index_with(market, character_id, now, false)
     }
 
-    /// [`Engine::farm_index`]; `lacking`: the herbs, veins and fishing
-    /// spots of a gathering skill the character does not have are listed
-    /// too (as many again), each with the profession it needs (`needs`),
-    /// for the goal's lever ([`crate::zero`]).
+    /// [`Engine::farm_index`]; `lacking`: the herbs and veins of a
+    /// gathering skill the character does not have that a new gatherer
+    /// gathers ([`NEW_GATHERER_SKILL`]) are listed too (as many again),
+    /// each with the profession it needs (`needs`), for the goal's lever
+    /// ([`crate::zero`]).
     pub(crate) fn farm_index_with(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp, lacking: bool) -> Result<FarmIndex> {
         let settings = self.settings()?;
         let zones = self.zone_names()?;
@@ -1280,17 +1281,20 @@ impl Engine {
                     let name = objects.get(&s.id).cloned().unwrap_or_else(|| format!("{} {}", tr(&settings, "Oggetto", "Object"), s.id));
                     match node_skill(&name) {
                         Some(need) if rank.is_some_and(|r| need > r) => continue,
+                        // A skill the character lacks (the lever): only
+                        // what a new gatherer gathers.
+                        Some(need) if rank.is_none() && need > NEW_GATHERER_SKILL => continue,
+                        None if rank.is_none() => continue,
                         Some(_) => {}
                         None => skill_note = Some(tr(&settings, "abilità richiesta non nota", "skill needed not known")),
                     }
                     (name, None, None)
                 }
                 "fishing" => {
+                    // (A fishing spot's skill is not known: none for the
+                    // lever either.)
                     if gathering_rank(c, "fishing").is_none() {
-                        if !lacking {
-                            continue;
-                        }
-                        needs = Some("fishing".to_string());
+                        continue;
                     }
                     skill_note = Some(tr(&settings, "abilità richiesta non nota", "skill needed not known"));
                     (source_name(s, &creatures, &objects, &|i| format!("#{i}"), &zones, &settings), None, None)

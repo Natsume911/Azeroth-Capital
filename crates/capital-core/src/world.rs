@@ -257,8 +257,14 @@ pub fn gathering_of_spell(spell: u32) -> Option<&'static str> {
     })
 }
 
+/// The skill a gathering profession starts with: the nodes a character
+/// that takes it up can gather (the goal's lever counts no other).
+pub const NEW_GATHERER_SKILL: u32 = 1;
+
 /// The skill a herb or a vein needs, by its English name (the game's
-/// requirements; a node this table does not know: `None`).
+/// requirements; a node this table does not know: `None`). The addon's
+/// World.lua `W.NodeSkill` has the same table (`fixtures/parity.lua`'s
+/// `node_skill`).
 pub fn node_skill(name: &str) -> Option<u32> {
     const NODES: [(&str, u32); 47] = [
         ("Peacebloom", 1),

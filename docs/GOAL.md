@@ -31,8 +31,8 @@ numbers comes from:
 
 | Activity | Gold an hour from | Its limit a day |
 |---|---|---|
-| A farm spot (creatures, herbs, veins, fishing) of the character's level | the player's own pace on that spot (10 active minutes or more), else their pace on other spots of the same kind, times what a kill is worth at this house's prices | the house's demand for the loot (past it, the loot counts at merchants' prices) |
-| What the bags hold | merchants' prices (junk) and the house's prices (what sells at auction) | once |
+| A farm spot (creatures, herbs, veins, fishing) of the character's level, a herb or a vein only when its skill gathers it | the player's own pace on that spot (10 active minutes or more), else their pace on other spots of the same kind, times what a kill is worth at this house's prices | the house's demand for the loot (past it, the loot counts at merchants' prices) |
+| What the bags hold | merchants' prices (junk) and the house's prices (what sells at auction; posting needs the deposit first) | once |
 | Merchant goods resold at auction, vendor flips | the house's prices and the minutes of an action | a day's sales |
 | Crafts | Today's plan (the app) or the recipes that pay (the addon alone) | the share of the product's sales a day |
 | Bargains, carries between houses, gear to disenchant | the house's prices | once (what is on sale now) |
@@ -47,8 +47,8 @@ measured.
 
 ## A day's plan: time and gold
 
-A day has the chip's minutes and the gold less the reserve (the share kept
-aside). They go first where they bring the most:
+A day has the chip's minutes (today, those still to play) and the gold
+less the reserve (the share kept aside). They go first where they bring the most:
 
 - with little gold, the return on the gold decides (a resale that doubles
   its money every day before a craft that ties up ten times as much);
@@ -93,7 +93,8 @@ that too ("With this plan it is not likely even in 120 days.").
 The **lever** is the one change that moves the odds most, worked out on the
 same draws: more time a day (the next chip), one more day a week, a
 gathering profession taken up (when its pace is known on another character
-of the account), the reserve put to work.
+of the account; only the nodes a new gatherer gathers), the reserve put to
+work.
 
 ## The next steps
 
