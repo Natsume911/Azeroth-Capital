@@ -171,9 +171,10 @@ function A.ToBuy()
 	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.Shopping and L.Sure) then return lines end
 	if (L.ShoppingLeft()) <= 0 then return lines end
 	local s = L.NextShopping()
-	for _, e in ipairs(s and (L.Shopping(s.path, s.step, L.Sure())) or {}) do
+	for _, line in ipairs(s and (L.Shopping(s.path, s.step, L.Sure())) or {}) do
+		local e = L.Converted and L.Converted(line) or line
 		if (tonumber(e.max) or 0) > 0 and (tonumber(e.n) or 0) > 0 then
-			lines[#lines + 1] = { kind = "shop", level = true, i = e.i, need = e.n, max = e.max, recipe = e.recipe or nil,
+			lines[#lines + 1] = { kind = "shop", level = true, i = e.i, need = e.n, max = e.max, recipe = e.recipe or nil, cv = e.cv,
 				name = ns.Plain(e.name or "") .. (e.recipe and T(" (da imparare)", " (to learn)") or "") }
 		end
 	end
@@ -285,6 +286,9 @@ local function chipTooltip(self)
 			return
 		end
 		GameTooltip:AddLine(string.format(T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, ns.Coins(e.max)), 1, 1, 1, true)
+		-- An essence bought as the other one of its tier: what to do with it.
+		local convert = ns.Sets and ns.Sets.ConvertText(e)
+		if convert then GameTooltip:AddLine(convert, 0.85, 0.72, 0.4, true) end
 		local why = (e.kind == "deal" and e.de and ns.Disenchant and string.format(T("Da disincantare: %s.", "To disenchant: %s."), (ns.Disenchant.AverageText(e))))
 			or (e.kind == "deal" and T("Un'occasione: rivendila.", "A bargain: sell it again."))
 			or (e.kind == "carry" and T("Da rivendere all'altra casa d'aste.", "To sell at the other auction house."))
@@ -710,11 +714,14 @@ function A.UpdateCeiling(unitPrice)
 		text:SetText(string.format(T("Sopra il tuo prezzo massimo di %s: comprane meno o aspetta.", "Over your most to pay of %s: buy fewer or wait."), ns.Coins(e.max)))
 		text:SetTextColor(RED[1], RED[2], RED[3])
 	elseif e.set and ns.Sets then
-		-- The craft it is for, and the rest of its set on the line below.
-		text:SetText(string.format(T("Prezzo massimo %s · %d %s", "Most to pay %s · %d %s"), ns.Coins(e.max), e.need, ns.Sets.For(e)) .. " · " .. A.PurposeTag(e) .. "\n(" .. ns.Sets.Also(e) .. ")")
+		-- The craft it is for, and the rest of its set on the line below (an
+		-- essence bought as the other one of its tier: what to do with it).
+		local rest = ns.Sets.ConvertText(e) or ("(" .. ns.Sets.Also(e) .. ")")
+		text:SetText(string.format(T("Prezzo massimo %s · %d %s", "Most to pay %s · %d %s"), ns.Coins(e.max), e.need, ns.Sets.For(e)) .. " · " .. A.PurposeTag(e) .. "\n" .. rest)
 		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
 	else
-		text:SetText(string.format(T("Prezzo massimo %s · ne mancano %d", "Most to pay %s · %d to go"), ns.Coins(e.max), e.need) .. " · " .. A.PurposeTag(e))
+		local convert = ns.Sets and ns.Sets.ConvertText(e)
+		text:SetText(string.format(T("Prezzo massimo %s · ne mancano %d", "Most to pay %s · %d to go"), ns.Coins(e.max), e.need) .. " · " .. A.PurposeTag(e) .. (convert and ("\n" .. convert) or ""))
 		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
 	end
 	text:Show()

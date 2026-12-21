@@ -225,6 +225,29 @@ check(has(table.concat(fresh.notes, " "), "Apri il tuo istruttore"), "the note a
 check(crafts(fresh) == "Alpha 1-69" or has(crafts(fresh), "Alpha 1-"), "and counts on what is known: " .. crafts(fresh))
 check(fresh.unknown == 2, "the trainer's recipe is of unknown origin until then")
 
+-- ------------------------------- an essence bought in the cheaper form
+do
+	local LESSER, GREATER = 16202, 16203
+	local function rod(greater)
+		local books = { [LESSER] = { levels = { { 15000, 40 } }, listed = 40, price = 15000 } }
+		if greater then books[GREATER] = { levels = { { greater, 10 } }, listed = 10, price = greater } end
+		return P.Plan({ slug = "testing", name = "Testing", skill = 1, cap = 75, target = 7, level = 60, recipes = { { id = 7, name = "Rod", out = 0, yield = 1, r = { { LESSER, 1 } }, y = 400, g = 500 } } },
+			world({ books = books, known = { [7] = true } }))
+	end
+	-- Six Lesser at 1g 50s (9g), or two Greater at 3g 60s split (7g 20s).
+	local p = rod(36000)
+	local b = p.buy[1]
+	check(#p.buy == 1 and b[1] == LESSER and b[2] == 6 and b[4] == 72000 and b[7] and b[7].i == GREATER and b[7].n == 2 and b[7].way == "split" and b[7].direct == 90000,
+		"six Lesser bought as two Greater: " .. tostring(b and b[4]))
+	check(p.steps[1].m and p.steps[1].m[1][6] == 72000 and p.cost == 72000, "the step's materials cost that: " .. tostring(p.steps[1].m and p.steps[1].m[1][6]) .. " " .. tostring(p.cost) .. " " .. crafts(p))
+	-- The Greater at 5g: as they are.
+	p = rod(50000)
+	check(p.buy[1] and p.buy[1][4] == 90000 and p.buy[1][7] == nil, "the Greater dearer: six Lesser: " .. tostring(p.buy[1] and p.buy[1][4]) .. " " .. crafts(p))
+	-- The Greater not in the scan: as they are.
+	p = rod(nil)
+	check(p.buy[1][4] == 90000 and p.buy[1][7] == nil, "no Greater on sale: six Lesser")
+end
+
 -- ----------------------------------------------- from the game's tables
 -- Alchemy as the game lists it: one recipe known, one the trainer
 -- teaches, one nobody told us about; a scan for the prices.

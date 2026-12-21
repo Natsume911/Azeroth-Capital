@@ -307,7 +307,7 @@ function Q.BuyList()
 				same.setNeed = same.setNeed or same.need
 				same.need, same.max, same.levelNeed = same.need + n, math.min(same.max, l.max), (same.levelNeed or 0) + n
 			else
-				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = n, max = l.max, level = true, recipe = l.recipe or nil }
+				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = n, max = l.max, level = true, recipe = l.recipe or nil, cv = l.cv }
 			end
 		end
 	end

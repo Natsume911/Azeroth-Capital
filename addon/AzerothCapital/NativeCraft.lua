@@ -627,6 +627,9 @@ function K.Overview(r)
 			if ON[g.avail] then text = text .. ", " .. ON[g.avail] end
 			add(text)
 			if g.avail == "unknown" then add("  " .. T("cercalo per primo: nessuna scansione recente dice quanti ce ne sono", "search it first: no recent scan says how many there are"), amber) end
+		elseif g.cv and g.cv.n > 0 and ns.Disenchant and ns.Sets then
+			-- An essence bought as the other one of its tier: what to do.
+			add(ns.Disenchant.BuyText({ way = g.cv.greater and "join" or "split", n = g.cv.n, cost = g.cv.cost, wanted = g.cv.wanted, direct = g.cv.direct }, ns.Sets.Name(g.cv.i), g.name))
 		elseif g.noPrice then
 			add(string.format(T("%s: ne hai %d · nessun prezzo", "%s: you have %d · no price"), g.name, have), amber)
 		else

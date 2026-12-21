@@ -1057,6 +1057,19 @@ function L.Shopping(path, rows, sure)
 	return auction, vendor, spare, recipes
 end
 
+-- A line of the path to buy at the auction house (`e`: { i, n, max, name
+-- }), as it is or, for an essence, as the other essence of its tier when
+-- that costs less and is on sale within its own ceiling (Sets.lua
+-- S.ConvertOne): { i, n, max, name, recipe, cv = { i (the essence
+-- needed), name, way, n, cost, wanted, direct } }.
+function L.Converted(e)
+	local S = ns.Sets
+	local cv = not e.recipe and S and S.ConvertOne and S.ConvertOne(e.i, e.n, e.max)
+	if not cv then return e end
+	return { i = cv.i, n = cv.n, max = cv.max, name = S.Name(cv.i),
+		cv = { i = e.i, name = e.name, way = cv.way, n = cv.n, cost = cv.cost, wanted = cv.wanted, direct = cv.direct } }
+end
+
 -- The materials sent to the list over the auction house's search (kept
 -- per character).
 local function sent()
@@ -1076,7 +1089,17 @@ function L.SendToBuy(path, slug, rows, step)
 	if type(c) ~= "table" then return 0, {}, 0, 0 end
 	local auction, vendor, spare, recipes = L.Shopping(path, rows, L.Sure())
 	local items = {}
-	for _, e in ipairs(auction) do items[e.i] = { n = e.n, max = e.max, name = e.name, recipe = e.recipe or nil } end
+	for _, line in ipairs(auction) do
+		-- (An essence bought as the other one of its tier: one line for it.)
+		local e = L.Converted(line)
+		local same = items[e.i]
+		if same then
+			same.n, same.max = same.n + e.n, math.min(same.max, e.max)
+			same.cv = same.cv or e.cv
+		else
+			items[e.i] = { n = e.n, max = e.max, name = e.name, recipe = e.recipe or nil, cv = e.cv }
+		end
+	end
 	-- What was bought since the quantities were counted is not asked for
 	-- again: the app's path counts the stock as of its export's basis (a
 	-- purchase since is in no list of the app), the addon's own counts bags,
@@ -1132,7 +1155,15 @@ function L.BuyLines(boughtSince, matches)
 	for id, e in pairs(s.items) do
 		local need = num(e.n) - num(bought[id])
 		if need > 0 and num(e.max) > 0 then
-			out[#out + 1] = { i = id, n = need, max = num(e.max), name = e.name, recipe = e.recipe or nil }
+			-- An essence bought as the other one of its tier: what is left
+			-- of it, pro rata.
+			local cv = type(e.cv) == "table" and num(e.cv.n) > 0 and e.cv or nil
+			if cv and need ~= num(cv.n) then
+				local f = need / num(cv.n)
+				cv = { i = cv.i, name = cv.name, way = cv.way, n = need, cost = math.floor(num(cv.cost) * f + 0.5), wanted = math.max(1, math.floor(num(cv.wanted) * f + 0.5)),
+					direct = tonumber(cv.direct) and math.floor(cv.direct * f + 0.5) or nil }
+			end
+			out[#out + 1] = { i = id, n = need, max = num(e.max), name = e.name, recipe = e.recipe or nil, cv = cv }
 		end
 	end
 	-- The recipes first: without them the materials are of no use.

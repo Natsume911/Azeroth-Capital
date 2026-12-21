@@ -436,6 +436,11 @@ local function unitHere(itemID, bps)
 	return D.Unit((G.Ask(itemID)), G.VendorPrice(itemID), bps)
 end
 
+-- The same, for the callers outside (`bps`: the house's cut by default).
+function D.UnitAsIs(itemID, bps)
+	return unitHere(itemID, bps or cutBps())
+end
+
 -- The same, an essence counting what converting it before selling fetches
 -- (D.EssenceValue): what a disenchant's result, or one held, is worth.
 -- The engine's disenchant.rs `unit_here`.

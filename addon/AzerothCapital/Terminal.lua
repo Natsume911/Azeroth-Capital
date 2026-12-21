@@ -2448,9 +2448,12 @@ local function fillProduction(p)
 		for _, e in ipairs(A and A.ToBuy and A.ToBuy() or {}) do
 			local item, name = e.i, e.name or ""
 			local tag = A.PurposeTag and A.PurposeTag(e) or ""
-			shop[#shop + 1] = { string.format("%d× %s", e.need, name), tag .. "  max " .. money(e.max), item,
-				{ name, string.format(ns.T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, money(e.max)),
-					ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.") },
+			local tip = { name, string.format(ns.T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, money(e.max)) }
+			-- (An essence bought as the other one of its tier: what to do with it.)
+			local convert = ns.Sets and ns.Sets.ConvertText(e)
+			if convert then tip[#tip + 1] = convert .. "." end
+			tip[#tip + 1] = ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.")
+			shop[#shop + 1] = { string.format("%d× %s", e.need, name), tag .. "  max " .. money(e.max), item, tip,
 				function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end }
 		end
 	end

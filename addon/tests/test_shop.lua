@@ -799,6 +799,39 @@ do
 	noAuctionator()
 end
 
+-- =====================================================================
+-- An essence bought as the other one of its tier: Auctionator's list
+-- searches the form to buy, with its quantity and its most to pay.
+-- =====================================================================
+W.state(mock, ns, {})
+do
+	local LESSER, GREATER, ENCHANT = 16202, 16203, 90001
+	CLIENT[LESSER], CLIENT[GREATER] = "Essenza Eterna Inferiore", "Essenza Eterna Superiore"
+	local d = AzerothCapitalAppData
+	d.crafts = { { spell = ENCHANT, n = 3, profit = 30000, name = "Enchant Demo", r = { { i = LESSER, n = 2 } } } }
+	d.shopping = { { i = LESSER, n = 6, cost = 90000, max = 16000, vendor = false, u = { { s = ENCHANT, n = 6 } }, name = "Lesser Eternal Essence" } }
+	d.deals = {}
+	ns.db.scan.items[LESSER] = { 15000, 40, 1, 15000, { 15000, 40 } }
+	ns.db.scan.items[GREATER] = { 36000, 10, 1, 36000, { 36000, 10 } }
+	local terms = {}
+	Auctionator = { API = { v1 = {
+		ConvertToSearchString = function(_, t)
+			terms[#terms + 1] = t
+			return '"' .. t.searchString .. '"'
+		end,
+		CreateShoppingList = function() end,
+	} } }
+	mock.addons.Auctionator = true
+	Au.Push()
+	check(#terms == 1 and terms[1].searchString == "Essenza Eterna Superiore" and terms[1].quantity == 2 and terms[1].maxPrice == 48000,
+		"two Greater to split, at three times a Lesser's most to pay: " .. tostring(terms[1] and terms[1].searchString) .. " " .. tostring(terms[1] and terms[1].quantity))
+	-- At the auction house, the list's one button searches the same.
+	local lines = Au.Terms(ns.Sets.All(ns.Sets.Compute()))
+	check(#lines == 1 and lines[1].searchString == "Essenza Eterna Superiore" and lines[1].quantity == 2 and lines[1].maxPrice == 48000, "the search at the house too")
+	noAuctionator()
+	CLIENT[LESSER], CLIENT[GREATER] = nil, nil
+end
+
 check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. ((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].m or ""))
 
 io.write(string.format("shop tests: %d passed, %d failed\n", passed, failures))

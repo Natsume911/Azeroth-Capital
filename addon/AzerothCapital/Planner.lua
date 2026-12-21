@@ -267,6 +267,10 @@ function P.Env(slug)
 		books[item] = b
 		return b or nil
 	end
+	-- What a lesser essence left over by a split nets sold here.
+	function env.spare(item)
+		return ns.Disenchant and ns.Disenchant.UnitAsIs and ns.Disenchant.UnitAsIs(item) or nil
+	end
 	function env.vendorSell(item)
 		local sell = G and G.VendorPrice(item)
 		if not sell then wait(item) end
@@ -323,7 +327,7 @@ end
 -- What `n` units cost, whether a merchant sells them, and how many the
 -- house does not list right now (counted at the dearest price seen: they
 -- will not cost less). nil when the item has no price at all.
-local function buyTotal(env, item, n)
+local function directTotal(env, item, n)
 	if n <= 0 then return 0, false, 0 end
 	local b = env.book(item)
 	if not b then return nil end
@@ -348,6 +352,39 @@ local function buyTotal(env, item, n)
 	end
 	if auction then return auction, false, short end
 	return nil
+end
+
+-- Buying `n` units of an essence by way of the other essence of its tier
+-- (Disenchant.lua D.EssenceBuy), when that counts for less than buying
+-- them as they are (`total`, `short`: directTotal's; the house not
+-- listing them all, whenever the other one is there): the other one only
+-- at the scan's price levels, all of them on sale, never at a price
+-- without units; a lesser left over at what it nets sold (`env.spare`).
+-- { way, i, n, cost, wanted, direct }, or nil. The engine's leveling.rs
+-- `Pricer::convert`.
+function P.Convert(env, item, n, total, short)
+	local D = ns.Disenchant
+	local other, greater = D and D.EssencePair and D.EssencePair(item)
+	if not other or n <= 0 or not env.book(item) then return nil end
+	local b = env.book(other)
+	if not (b and b.levels and not b.vendor) then return nil end
+	local units = D.EssenceUnits(n, greater)
+	local cost, vendor, missing = directTotal(env, other, units)
+	if not cost or vendor or missing > 0 then return nil end
+	local own = (total and short == 0) and total or nil
+	local spare = env.spare and env.spare(greater and other or item) or nil
+	local u = D.EssenceBuy(n, greater, own, cost, spare)
+	if not u then return nil end
+	return { way = greater and "join" or "split", i = other, n = u, cost = cost, wanted = n, direct = own }
+end
+
+-- directTotal, an essence bought as the other one of its tier when that
+-- costs less (P.Convert): its gold.
+local function buyTotal(env, item, n)
+	local total, vendor, short = directTotal(env, item, n)
+	local cv = P.Convert(env, item, n, total, short)
+	if cv then return cv.cost, false, 0 end
+	return total, vendor, short
 end
 
 local function buyUnit(env, item, batch)
@@ -686,7 +723,9 @@ function P.Plan(input, env)
 		local after, vendor, afterShort = buyTotal(env, item, e.n + need)
 		before, beforeShort = before or 0, beforeShort or 0
 		after, afterShort = after or before, afterShort or (beforeShort + need)
-		local cost, short = after - before, afterShort - beforeShort
+		-- (An essence's gold moves by whole units of the other one of its
+		-- tier: never less for more units.)
+		local cost, short = math.max(0, after - before), math.max(0, afterShort - beforeShort)
 		e.n, e.short, e.total, e.vendor = e.n + need, e.short + short, e.total + cost, vendor and true or false
 		line[4], line[5], line[6], line[7] = need, short, math.floor(cost + 0.5), vendor and "vendor" or "auction"
 		step.m[#step.m + 1] = line
@@ -788,7 +827,16 @@ function P.Plan(input, env)
 	table.sort(order, function(a, b) return a < b end)
 	for _, item in ipairs(order) do
 		local e = bought[item]
-		if e.n > 0 then path.buy[#path.buy + 1] = { item, e.n, e.short, math.floor(e.total + 0.5), e.vendor, env.name(item) } end
+		if e.n > 0 then
+			-- (An essence bought as the other one of its tier: its gold, and how.)
+			local total, vendor, short = directTotal(env, item, e.n)
+			local cv = P.Convert(env, item, e.n, total, short)
+			if cv then
+				path.buy[#path.buy + 1] = { item, e.n, 0, cv.cost, false, env.name(item), cv }
+			else
+				path.buy[#path.buy + 1] = { item, e.n, e.short, math.floor(e.total + 0.5), e.vendor, env.name(item) }
+			end
+		end
 	end
 
 	-- Why the path ends where it does, and what would take it further.

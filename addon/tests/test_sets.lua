@@ -381,6 +381,84 @@ do
 	ns.db.purchases.log = {}
 end
 
+-- ------------------------------------------- essences, in either form
+do
+	local LESSER, GREATER, ENCHANT = 16202, 16203, 90001
+	mock.itemInfo[LESSER] = { "Lesser Eternal Essence", 2, 55, 0, 10, 0, 7, 12, 0 }
+	mock.itemInfo[GREATER] = { "Greater Eternal Essence", 2, 60, 0, 10, 0, 7, 12, 0 }
+	mock.cachedItems[LESSER], mock.cachedItems[GREATER] = true, true
+	local names = { [LESSER] = "Lesser Eternal Essence", [GREATER] = "Greater Eternal Essence" }
+	local nameByID = C_Item.GetItemNameByID
+	C_Item.GetItemNameByID = function(id) return names[id] or nameByID(id) end
+	-- Three crafts of an enchant of two Lesser each: the app's line asks for
+	-- six at 1g 60s at most. The scan: Lesser at 1g 50s, Greater at 3g 60s.
+	local function world(bags, greater)
+		W.state(mock, ns, {})
+		local d = AzerothCapitalAppData
+		d.crafts = { { spell = ENCHANT, n = 3, profit = 30000, name = "Enchant Demo", r = { { i = LESSER, n = 2 } } } }
+		d.shopping = { { i = LESSER, n = 6, cost = 90000, max = 16000, vendor = false, u = { { s = ENCHANT, n = 6 } }, name = "Lesser Eternal Essence" } }
+		d.deals = {}
+		d.prices[LESSER], d.prices[GREATER] = { 15000, 15000, 30 }, { 36000, 36000, 10 }
+		ns.db.scan.items[LESSER] = { 15000, 40, 1, 15000, { 15000, 40 } }
+		ns.db.scan.items[GREATER] = greater and { greater, 10, 1, greater, { greater, 10 } } or nil
+		C_Item.GetItemCount = function(id) return (bags or {})[id] or 0 end
+	end
+	world(nil, 36000)
+	local r = S.Compute()
+	local e = lineOf(r, GREATER)
+	check(e and e.need == 2 and e.cost == 72000 and e.max == 48000 and not lineOf(r, LESSER), "two Greater split make the six Lesser, at three times a Lesser's ceiling: " .. tostring(e and e.need))
+	-- (Craft by craft: a Greater for the first two Lesser, one held over;
+	-- a Greater for the second craft's other one, two held over for the
+	-- third: three Lesser bought, as they are 4g 50s.)
+	check(e and e.cv and e.cv.i == LESSER and e.cv.way == "split" and e.cv.wanted == 3 and e.cv.direct == 45000 and batch(r, ENCHANT).fit == 3, "the line says what it is for: " .. tostring(e and e.cv and e.cv.wanted) .. " " .. tostring(e and e.cv and e.cv.direct))
+	check(S.BuyText(e) == "Compra 2 Greater Eternal Essence da dividere (clic destro): 6 Lesser Eternal Essence a 1g 20s l'una invece di 1g 50s · per 3 Enchant Demo (il resto ce l'hai)", "the sentence: " .. S.BuyText(e))
+	local v = N.Verdict(GREATER)
+	check(v and v.text == "Compra 2, max 4g 80s" and has(v.context, "da dividere (clic destro)"), "the tooltip's head on the Greater: " .. tostring(v and v.context))
+	ns.SetLanguage("en")
+	check(S.BuyText(e) == "Buy 2 Greater Eternal Essence to split (right-click): 6 Lesser Eternal Essence at 1g 20s each instead of 1g 50s · for 3 Enchant Demo (you have the rest)", "in English: " .. S.BuyText(e))
+	ns.SetLanguage("it")
+	-- Auctionator searches the Greater, with its quantity and most to pay.
+	local terms = ns.Auctionator.Terms(S.All(r))
+	check(#terms == 1 and terms[1].searchString == "Greater Eternal Essence" and terms[1].quantity == 2 and terms[1].maxPrice == 48000, "Auctionator's term: the form to buy")
+	-- Five crafts: the third Greater too (its Lesser left over is held for the next craft).
+	AzerothCapitalAppData.crafts[1].n = 5
+	r = S.Compute()
+	e = lineOf(r, GREATER)
+	check(e and e.need == 4 and e.cost == 4 * 36000 and e.cv.wanted == 6 and batch(r, ENCHANT).fit == 5, "ten Lesser: four Greater, two left over: " .. tostring(e and e.need) .. " " .. tostring(e and e.cost) .. " " .. tostring(e and e.cv.wanted) .. " " .. tostring(batch(r, ENCHANT).fit))
+	-- The two Greater bought wait in the bags: they make the six Lesser, nothing more to buy.
+	world({ [GREATER] = 2 }, 36000)
+	r = S.Compute()
+	check(#r.lines == 0 and batch(r, ENCHANT).fit == 3, "the Greater held cover the Lesser: nothing bought twice")
+	check(N.Verdict(LESSER) == nil or N.Verdict(LESSER).kind ~= "buy", "and the Lesser is not offered")
+	-- The Greater at 5g: over three Lesser's ceiling, the Lesser as they are.
+	world(nil, 50000)
+	r = S.Compute()
+	e = lineOf(r, LESSER)
+	check(e and e.need == 6 and e.cost == 90000 and not e.cv and not lineOf(r, GREATER), "the Greater too dear: six Lesser")
+	-- The Greater not on sale at the scan: as before.
+	world(nil, nil)
+	r = S.Compute()
+	check(lineOf(r, LESSER) and lineOf(r, LESSER).need == 6 and not lineOf(r, GREATER), "no Greater on sale: six Lesser")
+	-- At the auction house: the chip, its buy page and the line under the price.
+	world(nil, 36000)
+	mock.commodities[LESSER], mock.commodities[GREATER] = true, true
+	A.RefreshChips()
+	local chip = A.bar.chips[1]
+	check(chip:IsShown() and has(chip.text:GetText(), "Greater Eternal Essence ×2 max 4g 80s"), "the chip: the Greater: " .. tostring(chip.text:GetText()))
+	chip:Click()
+	local d = ah.CommoditiesBuyFrame.BuyDisplay
+	check(ah.selected == GREATER and d.QuantityInput.value == 2, "its buy page: two Greater: " .. tostring(d.QuantityInput.value))
+	local ceiling = A.Added(d).ceiling
+	check(ceiling and has(ceiling:GetText(), "Prezzo massimo 4g 80s · 2 per 3 Enchant Demo") and has(ceiling:GetText(), "Compra 2 Greater Eternal Essence da dividere (clic destro): 6 Lesser Eternal Essence a 1g 20s l'una"),
+		"under the price, what to do with them: " .. tostring(ceiling and ceiling:GetText()))
+	-- The recipe's own set (the profession window's «Buy the materials»).
+	world(nil, 36000)
+	local one = S.ForRecipe(ENCHANT, 3)
+	check(one and one.fit == 3 and #one.lines == 1 and one.lines[1].i == GREATER and one.lines[1].need == 2 and one.lines[1].cv, "one recipe's set: the Greater too")
+	C_Item.GetItemNameByID = nameByID
+	W.state(mock, ns, {})
+end
+
 ah:Hide()
 mock.fire("AUCTION_HOUSE_CLOSED")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. ((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].m or ""))

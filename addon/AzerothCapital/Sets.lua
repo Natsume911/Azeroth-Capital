@@ -17,6 +17,16 @@
 --             at the ceiling). A reagent not known at all comes first in
 --             its craft's purchases and says to search it first, so the
 --             rest of the set is never bought before it;
+--   essences  a lesser or greater essence (one greater splits into three
+--             lesser, three lesser make one greater, in the bags, at no
+--             cost): the other one of its tier held covers a need first;
+--             what is still missing is bought as it is or as the other one,
+--             whichever costs less (Disenchant.lua D.EssenceBuy), only
+--             units on sale within the other one's ceiling (three times a
+--             lesser's, a third of a greater's) and never on a price no
+--             search or scan says. A lesser left over by a split is held
+--             for the next crafts. Such a line is for the essence bought,
+--             with what it is for (`cv`), and says to split or combine it;
 --   fit       a batch gets the fewest of: the plan's crafts still to make,
 --             the whole sets the gold of the moment pays once the plan's
 --             reserve is kept (a share of the gold the plan was made
@@ -157,6 +167,7 @@ function S.OnSale(item, max, scan)
 			if unit > 0 and unit <= max and units > 0 then out[#out + 1] = { unit, units } end
 		end
 	end
+	table.sort(out, function(a, b) return a[1] < b[1] end)
 	return out, "scan"
 end
 
@@ -203,13 +214,13 @@ local function reagentsOf(k, spell, shop, bound)
 	return out
 end
 
--- The cost of `n` units from what is still on sale (nil levels: unknown,
--- at the ceiling), and how many there are.
+-- The cost of `n` units from what is still on sale within `max` (nil
+-- levels: unknown, at the ceiling), and how many there are.
 local function price(levels, n, max)
 	if not levels then return n * max, n end
 	local cost, got = 0, 0
 	for _, l in ipairs(levels) do
-		if got >= n then break end
+		if got >= n or l[1] > max then break end
 		local take = math.min(n - got, l[2])
 		cost, got = cost + take * l[1], got + take
 	end
@@ -226,8 +237,8 @@ end
 
 -- What the batches served so far leave: the gold (`left`), what is held
 -- (each item read once, then less what a craft took) and what is on sale
--- within each reagent's ceiling (each item read once, then less what a
--- craft bought).
+-- (each item read once, then less what a craft bought; each reagent counts
+-- what is within its own ceiling).
 local function newPool(left, held, scan)
 	local st = { left = left, pool = {}, sale = {} }
 	function st.held(i)
@@ -235,15 +246,49 @@ local function newPool(left, held, scan)
 		return st.pool[i]
 	end
 	function st.onSale(g)
-		local s = st.sale[g.i]
+		local i = type(g) == "table" and g.i or g
+		local s = st.sale[i]
 		if s == nil then
-			local levels, how = S.OnSale(g.i, g.max, scan)
+			local levels, how = S.OnSale(i, math.huge, scan)
 			s = { levels = levels, how = how }
-			st.sale[g.i] = s
+			st.sale[i] = s
 		end
 		return s.levels, s.how
 	end
 	return st
+end
+
+-- The other essence of a tier, its ceiling for `g` (three times a
+-- lesser's, a third of a greater's) and whether `g` is the greater one;
+-- nil for a reagent that is no essence, one bought from a merchant, or one
+-- whose batch takes the other one too.
+local function otherEssence(b, g)
+	local D = ns.Disenchant
+	local other, greater = D and D.EssencePair and D.EssencePair(g.i)
+	if not other or g.vendor then return nil end
+	for _, x in ipairs(b.reagents) do if x.i == other then return nil end end
+	local max = g.max and (greater and math.floor(g.max / 3) or g.max * 3) or nil
+	return other, max, greater
+end
+
+-- Buying `n` units of the essence `g` as the other one of its tier, when
+-- that costs less than `own` (their cost as they are; nil: fewer on sale)
+-- and the other one is on sale within its ceiling (a search or a scan says
+-- so: never at a ceiling nothing tells). { i, n, cost, extra, max, how,
+-- direct, wanted, greater }, or nil.
+local function convert(st, b, g, n, own)
+	local other, max, greater = otherEssence(b, g)
+	if not (other and max and max > 0) then return nil end
+	local levels, how = st.onSale(other)
+	if not levels then return nil end
+	local units = ns.Disenchant.EssenceUnits(n, greater)
+	local cost, got = price(levels, units, max)
+	if got < units then return nil end
+	local D = ns.Disenchant
+	local lesser = greater and other or g.i
+	local u, extra = D.EssenceBuy(n, greater, own, cost, D.UnitAsIs and D.UnitAsIs(lesser) or nil)
+	if not u then return nil end
+	return { i = other, n = u, cost = cost, extra = extra, max = max, how = how, direct = own, wanted = n, greater = greater }
 end
 
 -- Fits a batch, one craft at a time, while a whole craft is held, on sale
@@ -251,12 +296,28 @@ end
 -- the batches in the plan's order). Sets b.fit, b.cost, b.limit and
 -- b.short, and each reagent's held, buy, cost and avail.
 local function fit(b, st)
-	for _, g in ipairs(b.reagents) do g.held, g.buy, g.cost = 0, 0, 0 end
+	for _, g in ipairs(b.reagents) do g.held, g.buy, g.cost, g.cv = 0, 0, 0, nil end
 	while not b.limit and b.fit < b.left do
 		local step, cost = {}, 0
 		for _, g in ipairs(b.reagents) do
 			local h = math.min(st.held(g.i), g.per)
 			local n, c = g.per - h, 0
+			-- An essence short: the other one of its tier held, split or
+			-- combined (`oh` taken of it, `back` lesser left over).
+			local other, _, greater = nil, nil, nil
+			if n > 0 then other, _, greater = otherEssence(b, g) end
+			local oh, back = 0, 0
+			if other and st.held(other) > 0 then
+				local held = st.held(other)
+				if greater then
+					local k = math.min(n, math.floor(held / 3))
+					oh, n = k * 3, n - k
+				else
+					local k = math.min(held, math.ceil(n / 3))
+					oh, back, n = k, math.max(0, k * 3 - n), math.max(0, n - k * 3)
+				end
+			end
+			local cv
 			if n > 0 then
 				if g.vendor then
 					c = n * (g.price or 0)
@@ -270,21 +331,40 @@ local function fit(b, st)
 					g.avail = how == "search" and "now" or (how == "scan" and "scan" or "unknown")
 					local got
 					c, got = price(levels, n, g.max)
-					if got < n then
+					cv = convert(st, b, g, n, got >= n and c or nil)
+					if cv then
+						c = cv.cost
+					elseif got < n then
 						b.limit, b.short = "scan", g
 						break
 					end
 				end
 			end
-			step[#step + 1] = { g = g, h = h, n = n, c = c }
+			step[#step + 1] = { g = g, h = h, n = n, c = c, cv = cv, other = other, oh = oh, back = back }
 			cost = cost + c
 		end
 		if not b.limit and cost > st.left then b.limit = "gold" end
 		if b.limit then break end
 		for _, t in ipairs(step) do
-			st.pool[t.g.i] = st.pool[t.g.i] - t.h
-			t.g.held, t.g.buy, t.g.cost = t.g.held + t.h, t.g.buy + t.n, t.g.cost + t.c
-			if t.n > 0 and not t.g.vendor then take(st.onSale(t.g), t.n) end
+			local g = t.g
+			st.pool[g.i] = st.pool[g.i] - t.h
+			if t.oh > 0 then st.pool[t.other] = st.pool[t.other] - t.oh end
+			g.held = g.held + t.h
+			if t.cv then
+				-- Bought as the other one; a lesser left over is held for
+				-- the next craft.
+				local x = g.cv or { i = t.cv.i, n = 0, cost = 0, wanted = 0, direct = 0, extra = 0, max = t.cv.max, greater = t.cv.greater }
+				x.n, x.cost, x.wanted, x.extra = x.n + t.cv.n, x.cost + t.cv.cost, x.wanted + t.cv.wanted, x.extra + t.cv.extra
+				x.direct = (x.direct and t.cv.direct) and (x.direct + t.cv.direct) or nil
+				x.avail = t.cv.how == "search" and "now" or "scan"
+				g.cv = x
+				take(st.onSale(t.cv.i), t.cv.n)
+				st.pool[g.i] = st.pool[g.i] + t.cv.extra
+			else
+				g.buy, g.cost = g.buy + t.n, g.cost + t.c
+				if t.n > 0 and not g.vendor then take(st.onSale(g), t.n) end
+			end
+			if t.back > 0 then st.pool[g.i] = st.pool[g.i] + t.back end
 		end
 		b.fit, b.cost, st.left = b.fit + 1, b.cost + cost, st.left - cost
 	end
@@ -348,6 +428,18 @@ function S.Compute(opts)
 			local h = math.min(whole[g.i], need)
 			whole[g.i] = whole[g.i] - h
 			g.missing = need - h
+			-- (An essence: the other one of its tier held covers it too.)
+			local other, _, greater = otherEssence(b, g)
+			if other and g.missing > 0 then
+				if whole[other] == nil then whole[other] = held(other) end
+				if greater then
+					local k = math.min(g.missing, math.floor(whole[other] / 3))
+					whole[other], g.missing = whole[other] - k * 3, g.missing - k
+				else
+					local k = math.min(whole[other], math.ceil(g.missing / 3))
+					whole[other], g.missing = whole[other] - k, math.max(0, g.missing - k * 3)
+				end
+			end
 		end
 	end
 
@@ -391,6 +483,7 @@ function S.Compute(opts)
 				e.need, e.cost = e.need + g.buy, e.cost + g.cost
 				e.uses[#e.uses + 1] = { batch = b, n = g.buy }
 			end
+			S.AddConverted(byItem, out.lines, b, g)
 		end
 	end
 
@@ -414,6 +507,74 @@ function S.Compute(opts)
 	end
 	out.spent = spendable - out.left
 	return out
+end
+
+-- The line of an essence `g` bought as the other one of its tier (`g.cv`):
+-- one line for the essence bought, at its ceiling, saying what it is for
+-- (`cv`: the essence needed, how many, the way, the gold and what the
+-- same as they are would cost). An essence the plan also buys as it is
+-- shares that line (one purchase, the lower ceiling).
+function S.AddConverted(byItem, lines, b, g)
+	local x = g.cv
+	if not (x and x.n > 0) then return end
+	local e = byItem[x.i]
+	if not e then
+		e = { kind = "shop", set = true, i = x.i, name = S.Name(x.i), need = 0, cost = 0, vendor = false, uses = {}, avail = x.avail, max = x.max }
+		byItem[x.i] = e
+		lines[#lines + 1] = e
+	else
+		e.max = math.min(e.max or x.max, x.max)
+	end
+	e.need, e.cost = e.need + x.n, e.cost + x.cost
+	e.uses[#e.uses + 1] = { batch = b, n = x.n }
+	local cv = e.cv or { i = g.i, name = g.name, way = x.greater and "join" or "split", n = 0, cost = 0, wanted = 0, direct = 0 }
+	cv.n, cv.cost, cv.wanted = cv.n + x.n, cv.cost + x.cost, cv.wanted + x.wanted
+	cv.direct = (cv.direct and x.direct) and (cv.direct + x.direct) or nil
+	e.cv = cv
+end
+
+-- Buying `n` units of the essence `item` within its ceiling `max` in one
+-- purchase alone (the path's lines, outside the plan's sets): as the other
+-- essence of its tier when that costs less (Disenchant.lua D.EssenceBuy)
+-- and it is on sale within its own ceiling (three times a lesser's, a
+-- third of a greater's) at this house's last scan or the game's search;
+-- the essence as it is at what is on sale within its ceiling (at the
+-- ceiling when nothing tells). { i, n, max, cost, way, wanted, direct },
+-- or nil.
+function S.ConvertOne(item, n, max, scan)
+	local D = ns.Disenchant
+	local other, greater = D and D.EssencePair and D.EssencePair(item)
+	n, max = math.floor(num(n)), tonumber(max)
+	if not (other and positive(max) and n > 0) then return nil end
+	scan = scan or houseScan()
+	local omax = greater and math.floor(max / 3) or max * 3
+	local olevels = omax > 0 and S.OnSale(other, omax, scan)
+	if not olevels then return nil end
+	local units = D.EssenceUnits(n, greater)
+	local cost, got = price(olevels, units, omax)
+	if got < units then return nil end
+	local own
+	local levels = S.OnSale(item, max, scan)
+	if levels then
+		local c, g = price(levels, n, max)
+		if g >= n then own = c end
+	else
+		own = n * max
+	end
+	local u = D.EssenceBuy(n, greater, own, cost, D.UnitAsIs and D.UnitAsIs(greater and other or item) or nil)
+	if not u then return nil end
+	return { i = other, n = u, max = omax, cost = cost, way = greater and "join" or "split", wanted = n, direct = own }
+end
+
+-- What a line bought as the other essence of its tier says to do: «Compra
+-- 2 Greater Eternal Essence da dividere (clic destro): 6 Lesser Eternal
+-- Essence a 1g 20s l'una invece di 1g 50s» (Disenchant.lua D.BuyText).
+-- nil for any other line.
+function S.ConvertText(e)
+	local cv = e and e.cv
+	local D = ns.Disenchant
+	if not (cv and D and D.BuyText) then return nil end
+	return D.BuyText({ way = cv.way, n = cv.n, cost = cv.cost, wanted = cv.wanted, direct = cv.direct }, e.name, cv.name)
 end
 
 -- S.Compute() as it stands, kept under the stamp (ns.Memo) for the readers
@@ -540,12 +701,15 @@ function S.ForRecipe(spell, crafts, opts)
 	local ordered = {}
 	for _, g in ipairs(reagents) do if g.avail == "unknown" then ordered[#ordered + 1] = g end end
 	for _, g in ipairs(reagents) do if g.avail ~= "unknown" then ordered[#ordered + 1] = g end end
+	local byItem = {}
 	for _, g in ipairs(ordered) do
 		if g.buy > 0 then
 			local e = { kind = "shop", set = true, i = g.i, name = g.name, need = g.buy, cost = g.cost, vendor = g.vendor, avail = g.avail,
 				max = g.vendor and (g.price or 0) or g.max, from = g.from, uses = { { batch = b, n = g.buy } } }
 			if g.vendor then out.merchant[#out.merchant + 1] = e else out.lines[#out.lines + 1] = e end
+			if not g.vendor then byItem[g.i] = e end
 		end
+		S.AddConverted(byItem, out.lines, b, g)
 	end
 	if b.fit == 0 then out.why[1] = S.WhyNot(b) end
 	return out
@@ -572,6 +736,10 @@ function S.Rest(b, item, limit, missing)
 		local n = missing and g.missing or g.buy
 		if g.i ~= item and (n or 0) > 0 then
 			parts[#parts + 1] = string.format("%d %s", n, g.name) .. (g.vendor and T(" dal mercante", " from a merchant") or "")
+		end
+		-- (An essence bought as the other one of its tier: that one.)
+		if not missing and g.cv and g.cv.n > 0 and g.cv.i ~= item and g.i ~= item then
+			parts[#parts + 1] = string.format("%d %s", g.cv.n, S.Name(g.cv.i))
 		end
 	end
 	if #parts == 0 then return nil end
@@ -615,6 +783,7 @@ function S.BuyText(e, long)
 		return string.format(T("Compra fino a %d, max %s", "Buy up to %d, max %s"), e.need, ns.Coins(e.max))
 	end
 	local head = e.vendor and string.format(T("Compra %d da un mercante · %s", "Buy %d from a merchant · %s"), e.setNeed or e.need, S.For(e, long))
+		or (e.cv and (S.ConvertText(e) .. " · " .. S.For(e, long)))
 		or string.format(T("Compra %d · %s", "Buy %d · %s"), e.setNeed or e.need, S.For(e, long))
 	if e.levelNeed and e.levelNeed > 0 then head = head .. string.format(T(", +%d per salire di professione", ", +%d to level the profession"), e.levelNeed) end
 	return head .. " (" .. S.Also(e, long) .. ")" .. (S.SureText(e) or "")
@@ -658,6 +827,9 @@ function S.BuyHead(e)
 	local sure = S.SureText(e)
 	if sure then
 		out.context, out.contextColor = (sure:gsub("^ · ", ""):gsub("^%l", string.upper)), colors.amber
+	elseif e.cv then
+		-- Bought as the other essence of its tier: what to do with it.
+		out.context = S.ConvertText(e) .. " · " .. S.For(e)
 	else
 		local text = S.For(e)
 		if e.levelNeed and e.levelNeed > 0 then text = text .. string.format(T(", +%d per salire di professione", ", +%d to level the profession"), e.levelNeed) end

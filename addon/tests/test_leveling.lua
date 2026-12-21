@@ -442,5 +442,41 @@ do
 	lv["first-aid"], ns.db.schematics[990777], ns.db.unlearned[990778] = nil, nil, nil
 end
 
+-- ---------------------- an essence of the path bought in the cheaper form
+do
+	local LESSER, GREATER = 16202, 16203
+	mock.itemInfo[LESSER] = { "Lesser Eternal Essence", 2, 55, 0, 10, 0, 7, 12, 0 }
+	mock.itemInfo[GREATER] = { "Greater Eternal Essence", 2, 60, 0, 10, 0, 7, 12, 0 }
+	mock.cachedItems[LESSER], mock.cachedItems[GREATER] = true, true
+	local names = { [LESSER] = "Lesser Eternal Essence", [GREATER] = "Greater Eternal Essence" }
+	local nameByID = C_Item.GetItemNameByID
+	C_Item.GetItemNameByID = function(id) return names[id] or (nameByID and nameByID(id)) end
+	local scan = AzerothCapitalDB.scan
+	AzerothCapitalDB.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 50, items = {
+		[LESSER] = { 15000, 40, 1, 15000, { 15000, 40 } }, [GREATER] = { 36000, 10, 1, 36000, { 36000, 10 } } } }
+	-- Six Lesser at most 1g 65s each: two Greater (3g 60s) split cost less than six Lesser (1g 50s).
+	local e = L.Converted({ i = LESSER, n = 6, max = 16500, name = "Lesser Eternal Essence" })
+	check(e.i == GREATER and e.n == 2 and e.max == 49500 and e.name == "Greater Eternal Essence" and e.cv and e.cv.i == LESSER and e.cv.way == "split" and e.cv.wanted == 6 and e.cv.direct == 90000,
+		"the path's line: two Greater at three times a Lesser's ceiling: " .. tostring(e.i) .. " " .. tostring(e.n))
+	-- No Lesser within the ceiling: the Greater, which is.
+	e = L.Converted({ i = LESSER, n = 6, max = 13200, name = "Lesser Eternal Essence" })
+	check(e.i == GREATER and e.cv and e.cv.direct == nil, "no Lesser within the most to pay: the Greater")
+	-- The Greater over three Lesser's ceiling: as it is.
+	e = L.Converted({ i = LESSER, n = 6, max = 11000, name = "Lesser Eternal Essence" })
+	check(e.i == LESSER and e.cv == nil, "no Greater within three Lesser's ceiling: the Lesser")
+	-- On the Buy list: what is left of it after a Greater bought since, pro rata.
+	local c = ns.Char()
+	local sentBefore = c.levelBuy
+	c.levelBuy = { at = mock.now - 10, prof = "enchanting", items = { [GREATER] = { n = 2, max = 49500, name = "Greater Eternal Essence",
+		cv = { i = LESSER, name = "Lesser Eternal Essence", way = "split", n = 2, cost = 72000, wanted = 6, direct = 90000 } } } }
+	local lines = L.BuyLines(function() return { [GREATER] = 1 } end)
+	check(#lines == 1 and lines[1].i == GREATER and lines[1].n == 1 and lines[1].cv and lines[1].cv.n == 1 and lines[1].cv.cost == 36000 and lines[1].cv.wanted == 3, "one Greater left to buy")
+	local line = { i = GREATER, name = "Greater Eternal Essence", need = 1, max = 49500, cv = lines[1].cv }
+	check(ns.Sets.ConvertText(line) == "Compra 1 Greater Eternal Essence da dividere (clic destro): 3 Lesser Eternal Essence a 1g 20s l'una invece di 1g 50s", "said: " .. tostring(ns.Sets.ConvertText(line)))
+	c.levelBuy = sentBefore
+	AzerothCapitalDB.scan = scan
+	C_Item.GetItemNameByID = nameByID
+end
+
 io.write(string.format("leveling tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end
