@@ -1760,9 +1760,20 @@ end
 local function fillSteps(p, steps)
 	p.stepsTitle:SetText(steps and (TX.accent .. ns.T("Per cominciare, cinque passi:", "To start, five steps:") .. "|r") or "")
 	if steps then p.stepsTitle:Show() else p.stepsTitle:Hide() end
+	-- A step every 50 pixels, closer in a short window, so the goal's
+	-- chips under them stay inside the pane.
+	local gap = math.max(40, math.min(50, math.floor(((p.paneH or 400) - 84) / #p.steps)))
+	p.stepsGap = gap
 	for i, st in ipairs(p.steps) do
 		local step = steps and steps[i]
 		if step then
+			local y = -40 - (i - 1) * gap
+			st.tick:ClearAllPoints()
+			st.tick:SetPoint("TOPLEFT", p, "TOPLEFT", 60, y)
+			st.text:ClearAllPoints()
+			st.text:SetPoint("TOPLEFT", p, "TOPLEFT", 100, y)
+			st.note:ClearAllPoints()
+			st.note:SetPoint("TOPLEFT", p, "TOPLEFT", 100, y - 20)
 			st.tick:SetTexture(step.done and "Interface\\RaidFrame\\ReadyCheck-Ready" or "Interface\\RaidFrame\\ReadyCheck-Waiting")
 			st.tick:Show()
 			st.text:SetText((step.done and TX.muted or "|cffffffff") .. i .. ". " .. step.title .. "|r")
@@ -2005,7 +2016,7 @@ local function fillToday(p)
 		fillSteps(p, steps)
 		fillStepButton(p, steps)
 		-- The goal's chips under the steps (the fourth is choosing one).
-		T.FillGoal(p, -40 - #steps * 50 - 4)
+		T.FillGoal(p, -40 - #steps * (p.stepsGap or 50) - 4)
 		-- (It takes no room of the home's, which is not shown.)
 		HOME.goalH, HOME.stepsH = 0, 0
 		if p.placed ~= 0 then T.PlaceToday(p) end
