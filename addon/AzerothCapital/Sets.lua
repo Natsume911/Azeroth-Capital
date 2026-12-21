@@ -319,7 +319,7 @@ local function fit(b, st)
 					oh, back, n = k, math.max(0, k * 3 - n), math.max(0, n - k * 3)
 				end
 			end
-			local cv
+			local cv, direct
 			if n > 0 then
 				if g.vendor then
 					c = n * (g.price or 0)
@@ -333,7 +333,8 @@ local function fit(b, st)
 					g.avail = how == "search" and "now" or (how == "scan" and "scan" or "unknown")
 					local got
 					c, got = price(levels, n, g.max)
-					cv = convert(st, b, g, n, got >= n and c or nil)
+					direct = got >= n and c or nil
+					cv = convert(st, b, g, n, direct)
 					if cv then
 						c = cv.cost
 					elseif got < n then
@@ -342,8 +343,16 @@ local function fit(b, st)
 					end
 				end
 			end
-			step[#step + 1] = { g = g, h = h, n = n, c = c, cv = cv, other = other, oh = oh, back = back }
+			step[#step + 1] = { g = g, h = h, n = n, c = c, cv = cv, direct = direct, other = other, oh = oh, back = back }
 			cost = cost + c
+		end
+		-- (An essence bought the other way can cost more gold at once than
+		-- as it is, the lesser left over aside: as it is, when only that
+		-- way the gold pays the craft.)
+		for _, t in ipairs(step) do
+			if not b.limit and cost > st.left and t.cv and t.direct then
+				cost, t.c, t.cv = cost - t.c + t.direct, t.direct, nil
+			end
 		end
 		if not b.limit and cost > st.left then b.limit = "gold" end
 		if b.limit then break end

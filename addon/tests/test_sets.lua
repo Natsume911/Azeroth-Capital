@@ -480,6 +480,23 @@ do
 	check(#r.lines == 0 and batch(r, ENCHANT).fit == 1 and batch(r, ENCHANT + 1).fit == 1, "one Greater held: both crafts, nothing to buy")
 	check(batch(r, ENCHANT + 1).reagents[1].missing == 0 and S.Rest(batch(r, ENCHANT + 1), nil, 9, true) == nil,
 		"and nothing said missing for the second: " .. tostring(batch(r, ENCHANT + 1).reagents[1].missing))
+	-- One craft of one Lesser: a Greater split counts for less (two Lesser
+	-- left over), but its 3g 60s are more gold at once than the 2g 25s there
+	-- are to spend: the Lesser as it is, 1g 50s, and the craft fits.
+	for _, money in ipairs({ 1000000, 30000 }) do
+		world(nil, 36000)
+		d = AzerothCapitalAppData
+		mock.player.money, d.plan.gold = money, money
+		d.crafts = { { spell = ENCHANT, n = 1, profit = 30000, name = "Enchant One", r = { { i = LESSER, n = 1 } } } }
+		d.shopping = { { i = LESSER, n = 1, cost = 15000, max = 16000, vendor = false, u = { { s = ENCHANT, n = 1 } }, name = "Lesser Eternal Essence" } }
+		r = S.Compute()
+		if money == 1000000 then
+			check(batch(r, ENCHANT).fit == 1 and lineOf(r, GREATER) and lineOf(r, GREATER).need == 1, "gold enough: the Greater, split")
+		else
+			check(r.spendable == 22500 and batch(r, ENCHANT).fit == 1 and lineOf(r, LESSER) and lineOf(r, LESSER).cost == 15000 and not lineOf(r, GREATER),
+				"2g 25s to spend: the Lesser as it is, and the craft fits: " .. tostring(batch(r, ENCHANT).limit))
+		end
+	end
 	C_Item.GetItemNameByID = nameByID
 	W.state(mock, ns, {})
 end
