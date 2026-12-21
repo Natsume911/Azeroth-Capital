@@ -416,7 +416,8 @@ function T.ResetLines()
 		local lineTip = { make > 0 and string.format(ns.T("%s: da fare %d", "%s: %d to make"), name, make) or name }
 		if type(l.why) == "string" and l.why ~= "" then lineTip[#lineTip + 1] = ns.Plain(l.why) end
 		if type(l.risk) == "string" and l.risk ~= "" then lineTip[#lineTip + 1] = ns.Plain(l.risk) end
-		local item, click = l.i, nil
+		local item = l.i
+		local click
 		if make > 0 and tonumber(l.spell) and tonumber(l.spell) > 0 then
 			lineTip[#lineTip + 1] = ns.T("Clic: Produzione, con i pulsanti che aprono la professione.", "Click: Production, with the buttons that open the profession.")
 			click = toProduction

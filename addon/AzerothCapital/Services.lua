@@ -1067,7 +1067,7 @@ local function itemName(id)
 	return clean(name or ("#" .. tostring(id)))
 end
 
-local function count(id, bank)
+local function itemCount(id, bank)
 	local get = C_Item and C_Item.GetItemCount
 	if type(get) ~= "function" then return 0 end
 	local ok, n = pcall(get, id, bank)
@@ -1089,7 +1089,7 @@ function S.Materials(spell, memo)
 	memo = memo or {}
 	local held = memo.held
 	if not held then
-		held = (ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings(true)) or function(id) return count(id, true) end
+		held = (ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings(true)) or function(id) return itemCount(id, true) end
 		memo.held = held
 	end
 	local list = {}
@@ -1134,7 +1134,7 @@ function S.Materials(spell, memo)
 			local value = unit and unit * short or nil
 			out.missing[#out.missing + 1] = { i = x.i, n = short, name = name, value = value }
 			out.missingCost = (out.missingCost and value) and (out.missingCost + value) or nil
-		elseif count(x.i, false) < x.n then
+		elseif itemCount(x.i, false) < x.n then
 			out.away = true
 		end
 	end

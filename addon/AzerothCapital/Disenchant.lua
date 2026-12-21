@@ -1050,12 +1050,12 @@ function D.ShareResults(deals, used, share)
 		end
 		local value = tonumber(d.expected or d.sell) or 0
 		if keep > 0 then
-			local cost, units = tonumber(d.cost) or 0, nil
+			local cost = tonumber(d.cost) or 0
 			if keep < n then cost = math.ceil(cost * keep / n) end
 			local profit = value * keep - cost
 			if profit > 0 then
 				for _, r in ipairs(d.r or {}) do
-					units = (tonumber(r.units) or 0) * keep / n
+					local units = (tonumber(r.units) or 0) * keep / n
 					if room[r.item] then room[r.item] = math.max(0, room[r.item] - units) end
 				end
 				d.n, d.cost, d.p = keep, cost, profit
@@ -1300,7 +1300,10 @@ function D.AverageText(l)
 	local n = tonumber(l.observed)
 	if not n then
 		local facts = l.i and D.Facts(l.i)
-		local _, seen = facts and D.Observed(facts, cutBps())
+		-- (Called apart: `a and f()` keeps only the first of f's answers,
+		-- and the count is the second.)
+		local seen
+		if facts then seen = select(2, D.Observed(facts, cutBps())) end
 		if seen and seen >= D.OBSERVED then n = seen end
 	end
 	if n then text = text .. string.format(T(", osservato su %d", ", observed over %d"), n) end

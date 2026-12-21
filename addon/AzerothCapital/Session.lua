@@ -29,7 +29,6 @@ local _, ns = ...
 local S = {}
 ns.Session = S
 
-local GOLD = "|cffd9b866"
 local GREY = "|cff9d9d9d"
 local GREEN = "|cff3fbf7f"
 local ORANGE = "|cffff9030"
@@ -422,7 +421,6 @@ function S.Tasks()
 	-- One source for the next step: the app's plan first, while fresh.
 	local step = S.PlanStep()
 	if step then table.insert(tasks, S.syncReady and 2 or 1, S.PlanTask(step)) end
-	local lists = ns.Lists()
 	local bought = (Q and Q.Ledger and Q.Ledger().bought) or {}
 
 	-- Prices: without the app, a scan of the house the player belongs to.
@@ -1220,14 +1218,14 @@ end
 
 -- Seconds a window stayed open: added when it closes.
 P.opened = {}
-local function opened(place) P.opened[place] = ns.Now() P.Tick() end
+local function openedAt(place) P.opened[place] = ns.Now() P.Tick() end
 local function closed(place)
 	local at = P.opened[place]
 	P.opened[place] = nil
 	if at then P.Count(place, math.min(ns.Now() - at, 4 * 3600)) end
 end
 for place, events in pairs({ auction = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }, mail = { "MAIL_SHOW", "MAIL_CLOSED" }, craft = { "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE" } }) do
-	ns.On(events[1], function() ns.Safe(opened, place) end)
+	ns.On(events[1], function() ns.Safe(openedAt, place) end)
 	ns.On(events[2], function() ns.Safe(closed, place) end)
 end
 ns.On("PLAYER_LOGIN", function() P.last = ns.Now() ns.Safe(P.Tick) end)

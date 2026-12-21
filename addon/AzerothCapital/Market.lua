@@ -562,7 +562,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	local gearLine
 	if resale then
 		head, from = R.Head(resale), "resale"
-	elseif verdict and verdict.kind == "gear" and de and not ((verdict.gain or 0) >= 0.5) then
+	elseif verdict and verdict.kind == "gear" and de and (verdict.gain or 0) < 0.5 then
 		-- Gear that is no better for you: what to do with it is the
 		-- disenchant line's; the points are its context.
 		gearLine = verdict

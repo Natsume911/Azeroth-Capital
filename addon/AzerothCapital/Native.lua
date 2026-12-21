@@ -671,8 +671,8 @@ function N.Verdict(itemID, link, o)
 	for _, l in ipairs(reset) do
 		local spell = tonumber(l.spell)
 		if l.i == itemID and spell and spell > 0 then
-			local left = (tonumber(l.n) or 0) - (ns.CraftQueue and ns.CraftQueue.Done(spell) or 0)
-			if left > 0 then return { text = string.format(T("Crea %d per il reset", "Craft %d for the reset"), left), color = GREEN, kind = "craft" } end
+			local toMake = (tonumber(l.n) or 0) - (ns.CraftQueue and ns.CraftQueue.Done(spell) or 0)
+			if toMake > 0 then return { text = string.format(T("Crea %d per il reset", "Craft %d for the reset"), toMake), color = GREEN, kind = "craft" } end
 		end
 	end
 

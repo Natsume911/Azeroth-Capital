@@ -168,11 +168,10 @@ function W.SessionLoot(s)
 	for _, it in ipairs(s.loot or {}) do
 		local units = num(it.units)
 		local ask, vendor, sold = tonumber(it.ask), tonumber(it.vendor), tonumber(it.sold)
-		if it.quest then
-			-- A quest item is worth nothing.
-		elseif ask == nil and vendor == nil then
+		-- A quest item is worth nothing.
+		if not it.quest and ask == nil and vendor == nil then
 			unpriced = unpriced + 1
-		else
+		elseif not it.quest then
 			local auction
 			if ask and not it.bound and sold ~= 0 then auction = ask - floor(ask * cut / 10000) - num(it.lost) end
 			local value, atAuction = vendor, false

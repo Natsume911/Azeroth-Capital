@@ -1419,7 +1419,7 @@ end
 
 -- The server's final price of a commodity purchase: Confirm is offered
 -- only while the merchant pays more than it costs.
-function V.OnPrice(unitPrice, totalPrice)
+function V.OnPrice(_, totalPrice)
 	local p = V.pending
 	if not p or p.auctionID then return end
 	if type(totalPrice) ~= "number" or totalPrice >= p.vs * p.qty then
@@ -1611,12 +1611,12 @@ function V.OnMerchantBags()
 			local e = visit.sold[id]
 			local back = math.min(after - before, e.n)
 			-- Back at what they were sold for and what they cost, each.
-			local money = e.n > 0 and math.floor(e.r * back / e.n + 0.5) or 0
+			local refund = e.n > 0 and math.floor(e.r * back / e.n + 0.5) or 0
 			local cost = e.n > 0 and math.floor(e.c * back / e.n + 0.5) or 0
 			local hh = hold[id] or { n = 0, c = 0 }
 			hh.n, hh.c, hh.at = hh.n + back, hh.c + cost, hh.at or ns.Now()
 			hold[id] = hh
-			e.n, e.r, e.c = e.n - back, e.r - money, e.c - cost
+			e.n, e.r, e.c = e.n - back, e.r - refund, e.c - cost
 			e.p = e.r - e.c
 		end
 	end

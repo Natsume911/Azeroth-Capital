@@ -424,7 +424,7 @@ local function restocks(out, seen)
 	local R = ns.Resale
 	if not (db and type(db.stock) == "table" and ns.StockEstimate and R and R.Value) then return end
 	local now = ns.Now()
-	for key, h in pairs(db.stock) do
+	for key in pairs(db.stock) do
 		local npc, item = tostring(key):match("^(.-):(%d+)$")
 		item = tonumber(item)
 		local e = npc and item and ns.StockEstimate(npc, item)

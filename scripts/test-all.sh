@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Runs every test that does not need a Mac: Rust workspace (engine, store,
 # sources, FFI), clippy, the addon suite under Lua 5.1 and the cross-language
-# contract checks. Requires Rust, lua5.1/luac5.1 and python3.
+# contract checks. Requires Rust, lua5.1/luac5.1 and python3; luacheck for
+# the addon's static checks (apt-get install lua-check, or luarocks install
+# luacheck): skipped with a notice when missing, required when
+# REQUIRE_LUACHECK=1 (the CI sets it).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -15,6 +18,15 @@ LUA="${LUA:-lua5.1}"
 LUAC="${LUAC:-luac5.1}"
 echo "==> Addon syntax (Lua 5.1)"
 for f in addon/AzerothCapital/*.lua addon/AzerothCapital/Data/*.lua addon/AzerothCapital/Locales/*.lua addon/tests/world_fixture.lua; do [[ -e "$f" ]] || continue; "$LUAC" -p "$f"; done
+echo "==> Addon static checks (luacheck: .luacheckrc)"
+if command -v luacheck >/dev/null 2>&1; then
+  luacheck --no-color -q addon/AzerothCapital addon/AzerothCapital_World
+elif [[ "${REQUIRE_LUACHECK:-0}" == "1" ]]; then
+  echo "luacheck is not installed (apt-get install lua-check, or luarocks install luacheck)" >&2
+  exit 1
+else
+  echo "    skipped: luacheck is not installed (apt-get install lua-check, or luarocks install luacheck)"
+fi
 echo "==> Addon tests"
 (cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_planner.lua && "$LUA" test_security.lua && "$LUA" test_maps.lua && "$LUA" test_places.lua && "$LUA" test_windows.lua && "$LUA" test_parity.lua && "$LUA" test_history.lua && "$LUA" test_auctions.lua && "$LUA" test_native.lua && "$LUA" test_sets.lua && "$LUA" test_never_half_recipe.lua && "$LUA" test_shop.lua && "$LUA" test_economy.lua && "$LUA" test_disenchant.lua && "$LUA" test_resale.lua && "$LUA" test_calendar.lua && "$LUA" test_firstrun.lua && "$LUA" test_welcome.lua && "$LUA" test_world.lua && "$LUA" test_sessions.lua && "$LUA" test_services.lua && "$LUA" test_vendor.lua && "$LUA" test_updates.lua && "$LUA" test_caches.lua && "$LUA" test_rivals.lua && "$LUA" test_options.lua && "$LUA" test_firstsession.lua && "$LUA" test_home.lua && "$LUA" test_today.lua && "$LUA" test_commands.lua && "$LUA" test_raid.lua && "$LUA" test_facts.lua && "$LUA" test_cratefavor.lua && "$LUA" test_anomaly.lua && "$LUA" test_i18n.lua && "$LUA" test_coexist.lua && "$LUA" test_tooltip.lua && "$LUA" test_pathbar.lua && "$LUA" test_glyphs.lua && "$LUA" test_ahflow.lua && "$LUA" test_craftage.lua && "$LUA" test_terminal_tobuy.lua && "$LUA" test_sellside.lua)
 

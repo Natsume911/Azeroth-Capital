@@ -41,9 +41,11 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
-      - name: Install Lua 5.1 (the game's Lua version)
-        run: sudo apt-get update -q && sudo apt-get install -y -q lua5.1
+      - name: Install Lua 5.1 (the game's Lua version) and luacheck
+        run: sudo apt-get update -q && sudo apt-get install -y -q lua5.1 lua-check
       - name: All checks
+        env:
+          REQUIRE_LUACHECK: "1"
         run: scripts/test-all.sh
 
   # The shared engine on Windows, and the Windows companion package

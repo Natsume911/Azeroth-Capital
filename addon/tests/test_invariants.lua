@@ -498,6 +498,18 @@ do
 	check(s and s.price == G.MerchantFloor(1000, 0.05), "under the merchant's floor, the floor is written: " .. tostring(s and s.price))
 end
 
+-- Gear to disenchant from the addon's own deals says the player's own
+-- disenchants it rests on (the count is D.Observed's second answer, lost
+-- to `a and f()` before).
+do
+	local facts, observed = D.Facts, D.Observed
+	D.Facts = function() return { band = "green:armor:20" } end
+	D.Observed = function() return 9400, 34 end
+	local text, n = D.AverageText({ i = 4368, sell = 9400 })
+	D.Facts, D.Observed = facts, observed
+	check(n == 34 and text:find("34", 1, true) ~= nil, "observed over 34 of the player's own: " .. tostring(text))
+end
+
 check(#ns.MissingFiles() == 0, "every file loaded")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring(AzerothCapitalDB.errors and AzerothCapitalDB.errors[1] and AzerothCapitalDB.errors[1].m))
 

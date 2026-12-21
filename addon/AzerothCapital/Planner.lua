@@ -831,7 +831,7 @@ function P.Plan(input, env)
 		local e = bought[item]
 		if e.n > 0 then
 			-- (An essence bought as the other one of its tier: its gold, and how.)
-			local total, vendor, short = directTotal(env, item, e.n)
+			local total, _, short = directTotal(env, item, e.n)
 			local cv = P.Convert(env, item, e.n, total, short)
 			if cv then
 				path.buy[#path.buy + 1] = { item, e.n, 0, cv.cost, false, env.name(item), cv }

@@ -846,7 +846,7 @@ end
 -- «7 Greater Magic Wand (circa 14s 35c dal mercante, 12s 22c all'asta)»: where
 -- it pays more first. One line of L.SellFirst.
 function L.SellLineText(x)
-	local parts = {}
+	local parts
 	local auction = x.auction and x.auction > 0 and string.format(ns.T("%s all'asta", "%s at auction"), ns.Coins(x.auction)) or nil
 	local merchant = x.merchant and string.format(ns.T("%s dal mercante", "%s from a merchant"), ns.Coins(x.merchant)) or nil
 	if auction and merchant and (x.merchant or 0) >= (x.auction or 0) then
@@ -1265,7 +1265,7 @@ end
 
 -- A row's tooltip: the app's sentences, then what the game knows now
 -- (`path`: the profession's key, to look its trainers' lines up).
-function L.Explain(row, skill, path)
+function L.Explain(row, _, path)
 	local s, lines = row.step, {}
 	if row.kind == "t" then
 		return L.ToolLines(row)
