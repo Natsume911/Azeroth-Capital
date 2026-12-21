@@ -713,26 +713,30 @@ function L.Capital(row, path, memo, sets)
 	if not row then return nil end
 	local C = ns.CraftQueue
 	memo = memo or {}
-	local need
+	-- (`direct`: the same with every essence bought as it is.)
+	local need, direct
 	if row.kind == "t" then
 		local maker = row.spell
 		local v = maker and C.Value(maker, L.PathMemo(memo))
 		if v and v.cost then
-			need = 0
+			need, direct = 0, 0
 			-- (An essence bought as the other one of its tier: that gold.)
-			for _, x in ipairs(v.reagents) do need = need + (x.convert and x.convert.cost or math.max(0, x.n - (x.held or 0)) * (x.unit or 0)) end
+			for _, x in ipairs(v.reagents) do
+				local own = math.max(0, x.n - (x.held or 0)) * (x.unit or 0)
+				need, direct = need + (x.convert and x.convert.cost or own), direct + own
+			end
 		else
 			need = row.cost
 		end
 	elseif row.kind == "c" then
 		local v = C.Value(num(row.step.id), L.PathMemo(memo), 1)
 		if not v then return nil end
-		need = 0
+		need, direct = 0, 0
 		for _, x in ipairs(v.reagents) do
 			local missing = math.max(0, x.n - (x.held or 0))
 			if missing > 0 then
 				if not x.unit then return nil end
-				need = need + (x.convert and x.convert.cost or missing * x.unit)
+				need, direct = need + (x.convert and x.convert.cost or missing * x.unit), direct + missing * x.unit
 			end
 		end
 	end
@@ -748,6 +752,14 @@ function L.Capital(row, path, memo, sets)
 	end
 	local out = L.CapitalRule(input)
 	if not out then return nil end
+	-- An essence bought the other way can ask more gold at once than as it
+	-- is (the lesser left over aside): as it is, when only that way the
+	-- gold pays it.
+	if out.short and direct and direct > 0 and direct < need then
+		input.need = direct
+		local plain = L.CapitalRule(input)
+		if plain and not plain.short then out, need = plain, direct end
+	end
 	out.row = row
 	if not out.short then return out end
 	-- What holds the gold back: the reserve, and the plan's purchases.
@@ -1061,11 +1073,14 @@ end
 -- }), as it is or, for an essence, as the other essence of its tier when
 -- that costs less and is on sale within its own ceiling (Sets.lua
 -- S.ConvertOne): { i, n, max, name, recipe, cv = { i (the essence
--- needed), name, way, n, cost, wanted, direct } }.
-function L.Converted(e)
+-- needed), name, way, n, cost, wanted, direct } }. As it is when `left`,
+-- the gold there is to spend, pays one unit of it and none of the other.
+function L.Converted(e, left)
 	local S = ns.Sets
 	local cv = not e.recipe and S and S.ConvertOne and S.ConvertOne(e.i, e.n, e.max)
 	if not cv then return e end
+	left = tonumber(left)
+	if left and left < num(cv.max) and left >= num(e.max) then return e end
 	return { i = cv.i, n = cv.n, max = cv.max, name = S.Name(cv.i),
 		cv = { i = e.i, name = e.name, way = cv.way, n = cv.n, cost = cv.cost, wanted = cv.wanted, direct = cv.direct } }
 end
@@ -1105,9 +1120,10 @@ function L.SendToBuy(path, slug, rows, step)
 	if type(c) ~= "table" then return 0, {}, 0, 0 end
 	local auction, vendor, spare, recipes = L.Shopping(path, rows, L.Sure())
 	local items = {}
+	local sets = ns.Sets and ns.Sets.Compute and ns.Sets.Compute()
 	for _, line in ipairs(auction) do
 		-- (An essence bought as the other one of its tier: one line for it.)
-		local e = L.Converted(line)
+		local e = L.Converted(line, sets and sets.left)
 		local same = items[e.i]
 		if same then
 			same.n, same.max = same.n + e.n, math.min(same.max, e.max)

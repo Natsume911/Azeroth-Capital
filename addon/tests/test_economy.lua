@@ -300,6 +300,31 @@ do
 	L.ClearBuy()
 end
 
+-- ------------------------- the path's next craft, an essence it splits
+do
+	-- A Lesser Magic Wand: Simple Wood and one Lesser Magic Essence (1s
+	-- 50c). A Greater (2s 80c) split counts for less (two Lesser left
+	-- over), but is more gold at once: with 2s 25c to spend, the Lesser as
+	-- it is pays the craft, and the path says nothing is short.
+	local LWAND, LWAND_SPELL, LESSER = 11287, 990003, 10938
+	mock.itemInfo[LESSER] = { "Lesser Magic Essence", 2, 10, 0, 10, 0, 7, 12, 0 }
+	mock.itemInfo[LWAND] = { "Lesser Magic Wand", 2, 8, 0, 1, 100, 2, 19, 0 }
+	mock.cachedItems[LESSER], mock.cachedItems[LWAND] = true, true
+	AzerothCapitalDB.schematics[LWAND_SPELL] = { name = "Lesser Magic Wand", prof = "Enchanting", out = LWAND, min = 1, max = 1, r = { { WOOD, 1 }, { LESSER, 1 } } }
+	AzerothCapitalAppData.prices[LESSER], AzerothCapitalAppData.prices[LWAND] = { 150, 150, 500 }, { 300, 300, 30 }
+	K.Forget()
+	local v = C.Value(LWAND_SPELL)
+	check(v and v.reagents[2].convert and v.reagents[2].convert.cost == 280, "the craft's Lesser counts as a Greater split")
+	local row = { kind = "c", step = { id = LWAND_SPELL }, name = "Lesser Magic Wand" }
+	local cap = L.Capital(row, { steps = {} }, nil, { money = 300, base = 300, share = 0.25, spendable = 225, left = 225 })
+	check(cap and not cap.short and cap.need == 191, "2s 25c to spend: the Lesser as it is, 1s 91c with the wood, nothing short: " .. tostring(cap and cap.need) .. " " .. tostring(cap and cap.text))
+	-- Gold for the Greater: its gold, as before.
+	cap = L.Capital(row, { steps = {} }, nil, { money = 1000, base = 1000, share = 0.25, spendable = 750, left = 750 })
+	check(cap and not cap.short and cap.need == 321, "gold enough: the Greater split: " .. tostring(cap and cap.need))
+	AzerothCapitalDB.schematics[LWAND_SPELL], AzerothCapitalAppData.prices[LESSER], AzerothCapitalAppData.prices[LWAND] = nil, nil, nil
+	K.Forget()
+end
+
 -- ----------------------------------------------------------------- tools
 do
 	-- What the profession window tells: the bracers ask for the rod.

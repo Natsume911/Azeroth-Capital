@@ -495,6 +495,16 @@ do
 	check(offered and offered.need == 1 and offered.cv and offered.cv.n == 1 and has(ns.Sets.ConvertText(offered), "Compra 1 Greater Eternal Essence da dividere (clic destro): 3 Lesser"),
 		"the gold pays one: one to split, not three: " .. tostring(offered and ns.Sets.ConvertText(offered)))
 	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- Gold for one Lesser (1g 65s at most) and not one Greater (4g 95s):
+	-- the Lesser as it is, not a Greater the gold never pays.
+	mock.player.money, ns.Session.startMoney = 30000, 30000
+	L.Shopping = function() return { { i = LESSER, n = 1, max = 16500, name = "Lesser Eternal Essence" } }, {}, 0, 0 end
+	L.SendToBuy({ own = true, market = ns.Scan.Market() }, "enchanting", {})
+	mock.fire("AUCTION_HOUSE_SHOW")
+	offered = nil
+	for _, x in ipairs(Q.BuyList()) do if x.i == LESSER or x.i == GREATER then offered = x end end
+	check(offered and offered.i == LESSER and offered.need == 1 and not offered.cv, "2g 25s to spend: one Lesser as it is: " .. tostring(offered and offered.i))
+	mock.fire("AUCTION_HOUSE_CLOSED")
 	mock.player.money, ns.Session.startMoney = money, start
 	L.Shopping = shopping
 	c.levelBuy = sentBefore
