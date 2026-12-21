@@ -232,6 +232,40 @@ pub fn daily_sales(days: &[(f64, u64, u32)]) -> Option<DailySales> {
     Some(DailySales { median, low, high, auctions: kept.iter().map(|d| d.2).sum(), days: n as u8 })
 }
 
+// ------------------------------------------------------- observed first
+
+/// Days of the player's own sales a floor of a house's sales a day counts:
+/// the week the figure looks at.
+pub const OWN_SALES_DAYS: i64 = 7;
+
+/// How far sales inferred from two scans may stray from those observed on
+/// the same hours (auctionhouse.tk.gg's count) before the daily check calls
+/// the owner: 0.75 to 1.25 of its units (`capital market-data
+/// sales-check`; inferred stacks read 0.83 to 0.97, gear 0.88 to 0.95,
+/// other single goods 1.02 to 1.11 on four houses, 18 December 2026). A
+/// range of inferred sales is widened by as much ([`widen_inferred`]).
+pub const INFERRED_BAND: (f64, f64) = (0.75, 1.25);
+
+/// The observed first: a house's sales a day of an item (`sold`, from any
+/// source) against the units the player sold there over the last
+/// [`OWN_SALES_DAYS`] days (sale invoices: the house sold at least those).
+/// Their rate when it is higher, and whether it was.
+pub fn own_floor(sold: Option<f64>, own_units: u64) -> (Option<f64>, bool) {
+    let own = own_units as f64 / OWN_SALES_DAYS as f64;
+    match sold.filter(|s| s.is_finite() && *s >= 0.0) {
+        Some(s) if s >= own => (Some(s), false),
+        _ if own_units > 0 => (Some(own), true),
+        s => (s, false),
+    }
+}
+
+/// The range of a week of sales inferred from two scans, widened by
+/// [`INFERRED_BAND`]: the low end by its low side, the high end by its high
+/// side. The median stays.
+pub fn widen_inferred(d: DailySales) -> DailySales {
+    DailySales { low: d.low.map(|l| l * INFERRED_BAND.0), high: d.high.map(|h| h * INFERRED_BAND.1), ..d }
+}
+
 /// What left the book of one item between two scans.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Movement {
@@ -559,5 +593,20 @@ mod tests {
         let mut v = vec![a(1, 1, 1, 1, TimeLeft::Long), a(1, 1, 1, 1, TimeLeft::Long), a(2, 1, 1, 1, TimeLeft::Long)];
         dedup_auctions(&mut v);
         assert_eq!(v.len(), 2);
+    }
+
+    #[test]
+    fn the_players_own_sales_are_a_floor_and_inferred_ranges_are_wider() {
+        // 14 sold by the player this week: at least 2 a day.
+        assert_eq!(own_floor(Some(0.0), 14), (Some(2.0), true));
+        assert_eq!(own_floor(None, 14), (Some(2.0), true));
+        assert_eq!(own_floor(Some(5.0), 14), (Some(5.0), false), "the house's own figure when higher");
+        assert_eq!(own_floor(None, 0), (None, false), "nothing sold, nothing known");
+        assert_eq!(own_floor(Some(f64::NAN), 0), (None, false));
+        let d = DailySales { median: 40.0, low: Some(20.0), high: Some(60.0), auctions: 30, days: 5 };
+        let w = widen_inferred(d);
+        assert_eq!((w.median, w.low, w.high), (40.0, Some(15.0), Some(75.0)));
+        let none = widen_inferred(DailySales { low: None, high: None, ..d });
+        assert_eq!((none.low, none.high), (None, None));
     }
 }

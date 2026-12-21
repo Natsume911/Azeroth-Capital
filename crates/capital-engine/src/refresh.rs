@@ -169,6 +169,53 @@ pub(crate) fn blend_own_sales(db: &capital_store::Store, market: &MarketKey, quo
     Ok(())
 }
 
+/// Setting: the items of a house whose sales a day are the player's own
+/// sales there (a floor above the source's figure), with the units sold
+/// in the week ([`own_sales_floor`]).
+pub(crate) fn own_sales_key(market: &MarketKey) -> String {
+    format!("sales.own:{}", market.id())
+}
+
+/// Observed first: the units the player's characters of this house sold
+/// at auction over the last week (their sale invoices) are sales the house
+/// had, so a figure under them (an estimate, or sales inferred or counted
+/// on fewer hours) is raised to them
+/// ([`capital_core::velocity::own_floor`]). The items raised are kept
+/// ([`own_sales_key`]) so the words beside the figure say it. A
+/// character's sales count at its faction's house (the invoice does not
+/// say which house sold).
+pub(crate) fn own_sales_floor(db: &capital_store::Store, market: &MarketKey, quotes: &mut [capital_core::auctions::PriceQuote], now: Timestamp) -> Result<()> {
+    use capital_core::velocity::{own_floor, OWN_SALES_DAYS};
+    let here: std::collections::HashSet<String> = db
+        .characters()?
+        .into_iter()
+        .filter(|c| c.trades_in(market) && c.house() == Some(market.house))
+        .map(|c| c.id)
+        .collect();
+    let mut units: HashMap<capital_core::ItemId, u64> = HashMap::new();
+    if !here.is_empty() {
+        for e in db.ledger(now - OWN_SALES_DAYS * DAY, now + 1)? {
+            if e.kind == capital_core::ledger::EntryKind::Sale && here.contains(&e.character_id) {
+                if let Some(item) = e.item_id {
+                    *units.entry(item).or_default() += e.quantity;
+                }
+            }
+        }
+    }
+    let mut raised: BTreeMap<capital_core::ItemId, u64> = BTreeMap::new();
+    for q in quotes.iter_mut().filter(|q| q.is_base()) {
+        if let Some(&u) = units.get(&q.item_id) {
+            let (sold, up) = own_floor(q.sold_per_day, u);
+            q.sold_per_day = sold;
+            if up {
+                raised.insert(q.item_id, u);
+            }
+        }
+    }
+    db.set_setting(&own_sales_key(market), &serde_json::to_string(&raised).unwrap_or_default())?;
+    Ok(())
+}
+
 impl Engine {
     /// Which source a refresh would use, given whether credentials exist.
     ///
@@ -361,6 +408,8 @@ impl Engine {
             }
             blend_own_sales(&db, market, &mut snapshot.quotes, now)?;
         }
+        // Observed first: the player's own sales here are a floor.
+        own_sales_floor(&db, market, &mut snapshot.quotes, now)?;
         if !fetched.suffixes.is_empty() {
             remember_suffixes(&db, &fetched.suffixes)?;
         }

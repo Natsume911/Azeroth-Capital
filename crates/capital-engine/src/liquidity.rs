@@ -456,10 +456,14 @@ impl Engine {
         let vendor = book.item(item).and_then(|i| i.vendor_sell).unwrap_or(0);
         let advice = self.sell_advice(market, &book, item, lot, 0.0, net - vendor, now)?;
         let origin = self.sales_origin(market, now)?;
-        let sales_text = if origin.by_tk() {
+        // Observed first: the player's own sales here, when they are the
+        // figure; then what the house's figure rests on.
+        let sales_text = if let Some(n) = origin.own.get(&item) {
+            crate::i18n::trf(&settings, "vendite: almeno le tue vendite qui, {n} in 7 giorni", "sales: at least your own sales here, {n} in 7 days", &[("n", n)])
+        } else if origin.by_tk() {
             crate::tk::tk_words(&settings, origin.hours, self.tk_estimate_only(item)?)
         } else if origin.measured() {
-            crate::analysis::tr(&settings, "vendite: viste in questa casa", "sales: seen at this house")
+            crate::analysis::tr(&settings, "vendite: dedotte in questa casa da due scansioni successive", "sales: inferred at this house from consecutive scans")
         } else {
             crate::analysis::tr(&settings, "vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house")
         };

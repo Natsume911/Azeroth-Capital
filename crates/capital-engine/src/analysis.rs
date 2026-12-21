@@ -391,16 +391,35 @@ impl DisenchantOutlet {
     }
 }
 
-/// Where the sales a day come from, as the batches say it: " (measured
-/// here by auctionhouse.tk.gg, at least)", " (measured here)", " (the
-/// region's estimate)".
+/// Where the sales a day come from, as the batches say it, observed first:
+/// " (measured here by auctionhouse.tk.gg, at least)", " (inferred here
+/// from consecutive scans)", " (the region's estimate)".
 pub(crate) fn origin_words(settings: &Settings, origin: &crate::tk::SalesOrigin) -> String {
     if origin.by_tk() {
         tr(settings, " (misurate qui da auctionhouse.tk.gg, almeno)", " (measured here by auctionhouse.tk.gg, at least)")
     } else if origin.measured() {
-        tr(settings, " (misurate qui)", " (measured here)")
+        tr(settings, " (dedotte qui da due scansioni successive)", " (inferred here from consecutive scans)")
     } else {
         tr(settings, " (stima della regione)", " (the region's estimate)")
+    }
+}
+
+/// [`origin_words`] for one item: "at least your own sales" when its
+/// figure is the player's own sales of the week here (observed first).
+pub(crate) fn item_origin_words(settings: &Settings, origin: &crate::tk::SalesOrigin, item: ItemId) -> String {
+    match origin.own.get(&item) {
+        Some(n) => trf(settings, " (almeno le tue vendite qui: {n} in 7 giorni)", " (at least your own sales here: {n} in 7 days)", &[("n", n)]),
+        None => origin_words(settings, origin),
+    }
+}
+
+/// What a line's units are sized on, for one item: "Sales: 8.0 a day
+/// (measured here …)", its words observed first ([`item_origin_words`]).
+pub(crate) fn sales_evidence(settings: &Settings, item: ItemId, sold: f64, of: Option<&str>, origin: &crate::tk::SalesOrigin) -> String {
+    let (n, src) = (sold_words(sold), item_origin_words(settings, origin, item));
+    match of {
+        Some(name) => trf(settings, "Vendite di {name}: {n} al giorno{src}", "{name} sales: {n} a day{src}", &[("name", &name), ("n", &n), ("src", &src)]),
+        None => trf(settings, "Vendite: {n} al giorno{src}", "Sales: {n} a day{src}", &[("n", &n), ("src", &src)]),
     }
 }
 
@@ -421,17 +440,6 @@ fn sold_words(sold: f64) -> String {
         format!("{sold:.0}")
     } else {
         format!("{sold:.1}")
-    }
-}
-
-/// What a trade's units are sized on: "Sales: 8.0 a day (measured
-/// here)", or for a deal to disenchant the result that decides, "Soul
-/// Dust sales: 120 a day (the region's estimate)".
-pub(crate) fn sales_evidence(settings: &Settings, sold: f64, of: Option<&str>, origin: &crate::tk::SalesOrigin) -> String {
-    let (n, src) = (sold_words(sold), origin_words(settings, origin));
-    match of {
-        Some(name) => trf(settings, "Vendite di {name}: {n} al giorno{src}", "{name} sales: {n} a day{src}", &[("name", &name), ("n", &n), ("src", &src)]),
-        None => trf(settings, "Vendite: {n} al giorno{src}", "Sales: {n} a day{src}", &[("n", &n), ("src", &src)]),
     }
 }
 
@@ -946,7 +954,7 @@ impl Engine {
         let history_note = history_origin.as_ref().map(|w| format!(" · {w}")).unwrap_or_default();
         let zones = if world_merchants.is_empty() { HashMap::new() } else { self.zone_names()? };
         for r in merchant_resales.iter_mut() {
-            r.evidence = sales_evidence(&settings, r.sold_per_day, None, &origin) + &history_note;
+            r.evidence = sales_evidence(&settings, r.item_id, r.sold_per_day, None, &origin) + &history_note;
             if visited.contains(&(r.npc_id, r.item_id)) {
                 r.origin = "visited".into();
             } else {
@@ -961,7 +969,7 @@ impl Engine {
         disenchant_deals.truncate(200);
         for d in disenchant_deals.iter_mut() {
             let sold = d.results.iter().find(|r| r.item_id == d.binding).map_or(0.0, |r| r.sold_per_day);
-            d.evidence = sales_evidence(&settings, sold, Some(&book.name(d.binding)), &origin) + &observed_words(&settings, d.observed) + &history_note;
+            d.evidence = sales_evidence(&settings, d.binding, sold, Some(&book.name(d.binding)), &origin) + &observed_words(&settings, d.observed) + &history_note;
         }
         Ok(TradingView {
             market: market.id(),

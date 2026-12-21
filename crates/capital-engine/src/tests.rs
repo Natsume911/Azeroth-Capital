@@ -422,7 +422,7 @@ fn every_planned_batch_says_how_long_it_takes_to_sell_behind_the_units_on_sale()
     assert!(lua.contains(" sells = { d = "), "{}", &lua[..lua.len().min(400)]);
     // In Italian too.
     let it = crate::Settings { language: "it".into(), ..Default::default() };
-    let (_, text) = crate::analysis::sell_time_words(&it, &capital_core::planner::SellTime { ahead: 289, basis: capital_core::pricing::AheadBasis::Listed, held: 30, sold_per_day: 198.0, days: 0.0, cap: 0 }, 27.0, &crate::tk::SalesOrigin { source: capital_store::TK_SOURCE.into(), hours: 23.0 });
+    let (_, text) = crate::analysis::sell_time_words(&it, &capital_core::planner::SellTime { ahead: 289, basis: capital_core::pricing::AheadBasis::Listed, held: 30, sold_per_day: 198.0, days: 0.0, cap: 0 }, 27.0, &crate::tk::SalesOrigin { source: capital_store::TK_SOURCE.into(), hours: 23.0, ..Default::default() });
     assert_eq!(text, "Si vende in ~2 giorni: 319 in vendita, 198 al giorno (misurate qui da auctionhouse.tk.gg, almeno).");
     let (days, text) = crate::analysis::sell_time_words(&crate::Settings { language: "en".into(), ..Default::default() }, &capital_core::planner::SellTime { ahead: 35, basis: capital_core::pricing::AheadBasis::NearAsk, held: 0, sold_per_day: 108.0, days: 0.0, cap: 0 }, 5.0, &Default::default());
     assert!((days - 40.0 / 108.0).abs() < 1e-9);
@@ -2673,6 +2673,50 @@ fn the_seven_day_spread_is_drawn_toward_its_category_once_measured() {
     assert!(pooled.points.iter().all(|p| p.lo95 <= p.lo80 && p.lo80 <= p.mean && p.mean <= p.hi80 && p.hi80 <= p.hi95));
 }
 
+#[test]
+fn the_players_own_sales_are_a_floor_of_the_houses_and_say_so() {
+    let (e, m) = demo();
+    let db = e.db();
+    let c = db.characters().unwrap().into_iter().find(|c| c.trades_in(&m) && c.house() == Some(m.house)).expect("a demo character of the house");
+    let mut snap = db.latest_snapshot(&m).unwrap().unwrap();
+    let q = snap.quotes.iter().find(|q| q.is_base() && q.sold_per_day.is_some_and(|s| s > 0.0)).unwrap().clone();
+    let other = snap.quotes.iter().find(|x| x.is_base() && x.item_id != q.item_id && x.sold_per_day.is_some_and(|s| s > 1.0)).unwrap().clone();
+    // This week the player sold three a day more than the house's figure;
+    // of another item, one unit (under its figure); and an old sale.
+    let units = ((q.sold_per_day.unwrap() + 3.0) * 7.0).ceil() as u64;
+    let sale = |id: &str, item: u32, n: u64, at: i64| capital_core::ledger::LedgerEntry {
+        id: id.into(),
+        at,
+        character_id: c.id.clone(),
+        kind: EntryKind::Sale,
+        item_id: Some(item),
+        item_name: "x".into(),
+        quantity: n,
+        amount: 1_000,
+        fee: 50,
+        counterparty: None,
+        note: None,
+    };
+    drop(db);
+    e.db().insert_ledger(&[sale("a", q.item_id, units, NOW - 86_400), sale("b", other.item_id, 1, NOW - 86_400), sale("c", q.item_id, 10_000, NOW - 9 * 86_400)]).unwrap();
+    crate::refresh::own_sales_floor(&e.db(), &m, &mut snap.quotes, NOW).unwrap();
+    let get = |id: u32| snap.quotes.iter().find(|x| x.item_id == id).unwrap().sold_per_day.unwrap();
+    assert!((get(q.item_id) - units as f64 / 7.0).abs() < 1e-9, "raised to the player's own week: {}", get(q.item_id));
+    assert_eq!(get(other.item_id), other.sold_per_day.unwrap(), "the house's figure when higher");
+    let origin = e.sales_origin(&m, NOW).unwrap();
+    assert_eq!(origin.own.get(&q.item_id), Some(&units));
+    assert!(!origin.own.contains_key(&other.item_id));
+    let settings = e.settings().unwrap();
+    let words = crate::analysis::item_origin_words(&settings, &origin, q.item_id);
+    assert_eq!(words, format!(" (at least your own sales here: {units} in 7 days)"));
+    assert_eq!(crate::analysis::item_origin_words(&settings, &origin, other.item_id), crate::analysis::origin_words(&settings, &origin));
+    // At the other faction's house the player's sales count for nothing.
+    let horde = m.with_house(if m.house == House::Alliance { House::Horde } else { House::Alliance });
+    let mut snap2 = snap.clone();
+    crate::refresh::own_sales_floor(&e.db(), &horde, &mut snap2.quotes, NOW).unwrap();
+    assert!(e.sales_origin(&horde, NOW).unwrap().own.is_empty());
+}
+
 // ------------------------------------------------- the goal as odds
 
 #[test]
@@ -3208,8 +3252,17 @@ fn an_items_page_gives_the_median_day_of_its_measured_week() {
         }
     }
     let w = e.item_detail(&m, 900_004, NOW).unwrap().sales_week.expect("a measured week");
-    assert_eq!((w.median, w.low, w.high, w.days), (48.0, Some(48.0), Some(48.0), 7));
+    // Inferred from the house's own scans, not observed: the range is
+    // wider by the check's band (0.75 to 1.25 of the observed units).
+    assert_eq!((w.median, w.low, w.high, w.days), (48.0, Some(36.0), Some(60.0), 7));
     assert_eq!(e.item_detail(&m, 900_003, NOW).unwrap().sales_week.map(|w| (w.median, w.days)), Some((0.0, 7)), "measured, never seen selling");
+    // The same week observed by auctionhouse.tk.gg: its own range, and its
+    // figures first (observed first).
+    let hours: Vec<i64> = (0..7 * 24).map(|h| NOW - 7 * 86_400 + h * 3_600).collect();
+    let rows: Vec<(u32, i64, u64, i64)> = hours.iter().map(|at| (900_004, *at, 3, 3_000)).collect();
+    e.db().record_hourly_sales(&m, capital_store::TK_SOURCE, &hours, &rows).unwrap();
+    let w = e.item_detail(&m, 900_004, NOW).unwrap().sales_week.expect("an observed week");
+    assert_eq!((w.median, w.low, w.high), (72.0, Some(72.0), Some(72.0)));
 }
 
 #[test]

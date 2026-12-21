@@ -61,7 +61,8 @@ const PLAN_CRAFTS: usize = 40;
 /// price feed (its latest snapshot covers them).
 const FEED_HOURS: Timestamp = 2 * 3_600;
 /// Hours a house's sales measured here need before they replace the
-/// region's estimate (an overview brings 23 or 24).
+/// region's estimate (an overview brings 23 or 24), and the house's own
+/// scans (observed first: [`capital_store::OBSERVED_MIN_SECONDS`]).
 pub const MEASURED_MIN_HOURS: f64 = 20.0;
 /// The overviews missed more than this: the daily candles are due again.
 const GAP: Timestamp = 25 * 3_600;
@@ -142,10 +143,14 @@ pub struct TkRefresh {
 /// Where the sales a day of a house come from, for the words beside them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SalesOrigin {
-    /// `tk` (measured here by auctionhouse.tk.gg), `blizzard` (the house's
-    /// own scans) or empty (the region's estimate).
+    /// `tk` (observed here by auctionhouse.tk.gg), `blizzard` (inferred
+    /// from the house's own scans) or empty (the region's estimate).
     pub source: String,
     pub hours: f64,
+    /// The items whose figure is the player's own sales here (a floor
+    /// above the source's), with the units of the week
+    /// ([`crate::refresh::own_sales_floor`]).
+    pub own: std::collections::HashMap<ItemId, u64>,
 }
 
 impl SalesOrigin {
@@ -159,6 +164,24 @@ impl SalesOrigin {
 
     pub fn by_tk(&self) -> bool {
         self.source == TK_SOURCE && self.measured()
+    }
+
+    /// Sales inferred from two scans of the house (not observed).
+    pub fn inferred(&self) -> bool {
+        self.measured() && !self.by_tk()
+    }
+
+    /// What the addon is told the figures rest on: `observed` (measured by
+    /// auctionhouse.tk.gg), `inferred` (the house's own scans), `regional`
+    /// (the region's estimate).
+    pub fn basis(&self) -> &'static str {
+        if self.by_tk() {
+            "observed"
+        } else if self.measured() {
+            "inferred"
+        } else {
+            "regional"
+        }
     }
 }
 
@@ -186,9 +209,11 @@ pub fn tk_words(settings: &Settings, hours: f64, estimate_only: bool) -> String 
 impl Engine {
     /// Where the sales a day of `market` come from now.
     pub fn sales_origin(&self, market: &MarketKey, now: Timestamp) -> Result<SalesOrigin> {
-        Ok(match self.db().sales_observed(market, now - 7 * DAY)? {
-            Some(o) => SalesOrigin { source: o.source, hours: o.seconds as f64 / 3_600.0 },
-            None => SalesOrigin::default(),
+        let db = self.db();
+        let own = db.setting(&crate::refresh::own_sales_key(market))?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        Ok(match db.sales_observed(market, now - 7 * DAY)? {
+            Some(o) => SalesOrigin { source: o.source, hours: o.seconds as f64 / 3_600.0, own },
+            None => SalesOrigin { own, ..SalesOrigin::default() },
         })
     }
 

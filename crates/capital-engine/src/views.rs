@@ -513,7 +513,11 @@ fn item_sales_week(db: &capital_store::Store, market: &MarketKey, item_id: u32, 
     }
     let units = db.item_sales_by_day(market, item_id, since)?;
     let days: Vec<(f64, u64, u32)> = scanned.iter().map(|(d, secs)| (*secs as f64 / DAY as f64, units.get(d).copied().unwrap_or(0), 0)).collect();
-    Ok(capital_core::velocity::daily_sales(&days))
+    // Observed first: a week inferred from the house's own scans, not
+    // observed by auctionhouse.tk.gg, has the wider range of the check
+    // between the two.
+    let inferred = db.sales_source(market, since)?.is_some_and(|(source, _)| source != capital_store::TK_SOURCE);
+    Ok(capital_core::velocity::daily_sales(&days).map(|d| if inferred { capital_core::velocity::widen_inferred(d) } else { d }))
 }
 
 /// What the player reads beside the item's usual price: "New price level

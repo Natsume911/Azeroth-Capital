@@ -688,6 +688,15 @@ fn sales_of_two_sources_are_never_added_together() {
     assert_eq!((o.source.as_str(), o.seconds), (TK_SOURCE, 24 * 3_600), "the source that observed longest");
     assert!((o.rates[&2447] - 24.0).abs() < 1e-9, "its hours only, never the scans' nor an hour it did not observe: {}", o.rates[&2447]);
     assert_eq!(s.sales_source(&market(), h0).unwrap(), Some((SCAN_SALES.to_string(), 3 * 3_600)), "a tie goes to the scans");
+    // Observed first: a week of the house's own scans (sales inferred from
+    // two scans) gives way to a day measured by auctionhouse.tk.gg.
+    for h in 3..(7 * 24) {
+        s.record_sales(&market(), h0 + h * 3_600, 3_600, &[SalesEstimate { item_id: 2447, units: 2, value: 20 }]).unwrap();
+    }
+    let o = s.sales_observed(&market(), 0).unwrap().unwrap();
+    assert_eq!((o.source.as_str(), o.seconds), (TK_SOURCE, 24 * 3_600), "observed, not inferred");
+    // Under 20 measured hours, the longest still: here the scans.
+    assert_eq!(s.sales_source(&market(), h0 - 10 * 3_600).unwrap().map(|x| x.0), Some(SCAN_SALES.to_string()), "10 hours measured: the scans' week");
     let by_day = s.sales_by_day(&market(), h0 - 22 * 3_600).unwrap();
     assert_eq!(by_day[&2447].iter().map(|d| d.1).sum::<u64>(), 24);
     assert_eq!(s.scanned_by_day(&market(), h0 - 22 * 3_600).unwrap().iter().map(|d| d.1).sum::<i64>(), 24 * 3_600);

@@ -87,6 +87,11 @@ pub const SCAN_SALES: &str = "blizzard";
 /// The source of the sales and hourly prices auctionhouse.tk.gg measures
 /// per house (derived from Blizzard's data: 30 days, like the scans).
 pub const TK_SOURCE: &str = "tk";
+/// Seconds of hours measured by auctionhouse.tk.gg (sales observed, not
+/// inferred from two scans) from which they are the house's sales whatever
+/// the house's own scans observed: 20 hours (an overview brings 23 or 24),
+/// the engine's `tk::MEASURED_MIN_HOURS`.
+pub const OBSERVED_MIN_SECONDS: i64 = 20 * 3_600;
 /// That source's daily candles, as history points (kept as long as the
 /// user's history setting says, like the other daily histories).
 pub const TK_DAILY_SOURCE: &str = "tk_daily";
@@ -161,8 +166,10 @@ pub struct WorldFile {
 }
 
 /// What the sales of a house rest on since a moment: the source chosen
-/// (the one that observed it longest; the house's own scans on a tie), its
-/// seconds observed, and each item's units sold per day in them.
+/// (observed first: auctionhouse.tk.gg's measured hours once they reach
+/// [`OBSERVED_MIN_SECONDS`]; else the one that observed it longest, the
+/// house's own scans on a tie), its seconds observed, and each item's
+/// units sold per day in them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SalesObservation {
     pub source: String,
@@ -1911,15 +1918,18 @@ impl Store {
         Ok(n)
     }
 
-    /// The source of a house's sales since `since`: the one that observed
-    /// it longest (the house's own scans on a tie), with its seconds.
+    /// The source of a house's sales since `since`, observed first: the
+    /// sales auctionhouse.tk.gg measured, once it observed
+    /// [`OBSERVED_MIN_SECONDS`]; else the one that observed it longest (the
+    /// house's own scans, sales inferred from two scans, on a tie), with
+    /// its seconds.
     pub fn sales_source(&self, market: &MarketKey, since: Timestamp) -> Result<Option<(String, i64)>> {
         Ok(self
             .conn
             .query_row(
                 "SELECT source, SUM(seconds) AS s FROM sales_intervals WHERE market = ?1 AND at >= ?2 GROUP BY source
-                 HAVING s > 0 ORDER BY s DESC, source = 'blizzard' DESC LIMIT 1",
-                params![market.id(), since],
+                 HAVING s > 0 ORDER BY (source = ?3 AND s >= ?4) DESC, s DESC, source = 'blizzard' DESC LIMIT 1",
+                params![market.id(), since, TK_SOURCE, OBSERVED_MIN_SECONDS],
                 |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
             )
             .optional()?)

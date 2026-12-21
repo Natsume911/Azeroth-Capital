@@ -523,9 +523,13 @@ pub struct AddonPayload {
     pub terminal: TerminalData,
     /// Items that teach recipes, valued (see [`RecipeItemLine`]).
     pub recipe_items: Vec<RecipeItemLine>,
-    /// Where the sales a day come from: `house` when sales seen at this
-    /// very auction house went into them, `regional` when they are only the
-    /// source's estimate for the whole region. The addon says which.
+    /// Where the sales a day come from, observed first
+    /// ([`crate::tk::SalesOrigin::basis`]): `observed` when
+    /// auctionhouse.tk.gg measured them at this very auction house,
+    /// `inferred` when they were inferred from the house's own scans,
+    /// `regional` when they are only the source's estimate for the whole
+    /// region (before 0.18: `house` for either of the first two). The
+    /// addon says which.
     pub sales_from: String,
     /// Hours of sales observed at this house in the last week.
     pub sales_hours: f64,
@@ -1297,6 +1301,11 @@ impl Engine {
         // the official feed): below a few hours the figures are the
         // source's regional estimate alone.
         let sales_hours = db.sales_observation(market, now - 7 * 86_400).map(|(seconds, _)| seconds as f64 / 3_600.0).unwrap_or(0.0);
+        // Observed first: what the figures rest on, for the addon's words.
+        let sales_basis = match db.sales_source(market, now - 7 * 86_400).ok().flatten() {
+            Some((source, _)) if sales_hours >= OWN_SALES_HOURS => crate::tk::SalesOrigin { source, hours: sales_hours, ..Default::default() }.basis(),
+            _ => "regional",
+        };
         let mut prices: Vec<(u32, i64, i64, Option<f64>)> =
             book.quotes().filter(|q| q.quantity > 0).map(|q| (q.item_id, q.min_buyout, q.market_value, q.sold_per_day)).collect();
         prices.sort_by(|a, b| b.3.unwrap_or(0.0).total_cmp(&a.3.unwrap_or(0.0)));
@@ -1422,7 +1431,7 @@ impl Engine {
             events,
             terminal,
             recipe_items,
-            sales_from: if sales_hours >= OWN_SALES_HOURS { "house" } else { "regional" }.to_string(),
+            sales_from: sales_basis.to_string(),
             sales_hours,
             sell: Vec::new(),
             sessions: 1,
