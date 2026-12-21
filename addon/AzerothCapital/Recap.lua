@@ -90,6 +90,7 @@ end
 -- action, with its words and its figure when it has them).
 function R.Acted(o)
 	R.steps = R.steps + 1
+	if ns.Learn then ns.Safe(ns.Learn.Acted, o) end
 	if type(o) ~= "table" then return end
 	local gold = tonumber(o.gold)
 	local what = o.what or o.title

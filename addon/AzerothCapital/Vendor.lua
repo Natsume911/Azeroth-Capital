@@ -1601,6 +1601,7 @@ function V.OnMerchantBags()
 				local basis = h.n > 0 and math.floor(h.c * sold / h.n + 0.5) or 0
 				local entry = { e = "s", i = id, n = sold, r = sold * vs, c = basis, p = sold * vs - basis }
 				V.Log(entry)
+				if ns.Learn then ns.Safe(ns.Learn.OnFlip, entry) end
 				h.n, h.c = h.n - sold, h.c - basis
 				gained = gained - sold * vs
 				visit.sold[id] = entry

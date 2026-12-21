@@ -206,6 +206,7 @@ local function keep(p, auctionID, made)
 	posts[#posts + 1] = table.concat(f, ":")
 	p.c.posts = trim(posts)
 	if ns.Play then ns.Play.Count("posts") end
+	if ns.Learn then ns.Safe(ns.Learn.OnPost, p.c, f) end
 end
 
 -- A post the game just accepted (from any window: the hooks below), kept
@@ -327,6 +328,7 @@ function A.RecordEnd(id, item, qty, outcome, source, at, price)
 	ends[#ends + 1] = table.concat({ id, item, math.floor(tonumber(qty) or 0), outcome, at, source }, ":")
 	c.ends = trim(ends)
 	if outcome == "c" and ns.Play then ns.Play.Count("cancels") end
+	if ns.Learn then ns.Safe(ns.Learn.OnEnd, c, id, item, tonumber(qty), outcome, at) end
 end
 
 -- Your auctions as the house listed them: a sale it marks (waiting for the

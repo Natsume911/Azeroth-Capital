@@ -446,6 +446,7 @@ function F.Close(why)
 	end
 	rec.k = kills
 	f.s[#f.s + 1] = rec
+	if ns.Learn then ns.Safe(ns.Learn.OnFarm, rec) end
 	while #f.s > F.KEEP do table.remove(f.s, 1) end
 	trimTotals(f.t)
 	if why ~= "logout" and ns.db.settings.farmLine ~= false and active >= F.MIN_LINE then

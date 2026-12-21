@@ -101,6 +101,11 @@ AzerothCapitalDB = {
 				},
 			},
 			["guid"] = "Player-1403-0A1B2C3D",
+			["learn"] = {
+				["o"] = {
+					[1] = "vendor:2447:1765000040:d:10:10:::",
+				},
+			},
 			["level"] = 38,
 			["money"] = 312157,
 			["moneyLog"] = {

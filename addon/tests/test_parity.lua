@@ -395,5 +395,62 @@ do
 	ns.SetLanguage(savedLang)
 end
 
+-- Personal rates and the tie-break (Learn.lua, the engine's learn.rs).
+do
+	local L = ns.Learn
+	local savedLang = ns.Language()
+	local NOW = 1797465600
+	local function close(a, b, eps)
+		if a == nil or b == nil then return a == b end
+		return math.abs(a - b) < (eps or 1e-9)
+	end
+	for i, c in ipairs(Parity.personal) do
+		local lines = {}
+		for _, text in ipairs(c.cases) do
+			local x = L.Decode(text)
+			check(x ~= nil, string.format("personal %d: %s read", i, text))
+			lines[#lines + 1] = x
+			check(x and L.Encode(x) == text, string.format("personal %d: %s written back", i, text))
+		end
+		local market = { sale = c.sale, gold = c.gold, revenue = c.revenue, hours = c.hours, goldHour = c.gold_hour }
+		local p = L.Personal(lines, c.strategy, c.key, market, NOW)
+		for _, m in ipairs({ { "sale", p.sale }, { "price", p.price }, { "hours", p.hours }, { "gold_hour", p.goldHour } }) do
+			local got = m[2] and m[2].value
+			check(close(got, c["p_" .. m[1]]), string.format("personal %d: p_%s %s, not %s", i, m[1], tostring(got), tostring(c["p_" .. m[1]])))
+			check((m[2] and m[2].used) == c["u_" .. m[1]], string.format("personal %d: u_%s", i, m[1]))
+		end
+		local a, r = L.Adjust(p, market)
+		check(r.code == c.code and r.n == c.n and r.pct == c.pct and r.gold == c.rgold and r.item == c.item,
+			string.format("personal %d: %s %s %s %s %s", i, r.code, r.n, r.pct, r.gold, tostring(r.item)))
+		check(p.cases == c.kind_cases and p.skipped == c.skipped, string.format("personal %d: %d cases, %d skipped", i, p.cases, p.skipped))
+		check(a.gold == c.a_gold and a.goldHour == c.a_gold_hour and a.moved == c.moved, string.format("personal %d: gold %s, an hour %s, moved %s", i, tostring(a.gold), tostring(a.goldHour), tostring(a.moved)))
+		check(close(a.sale, c.a_sale) and close(a.hours, c.a_hours) and close(a.expected, c.a_expected),
+			string.format("personal %d: sale %s, hours %s, expected %s", i, tostring(a.sale), tostring(a.hours), tostring(a.expected)))
+		for _, lang in ipairs({ "it", "en" }) do
+			ns.SetLanguage(lang)
+			local text = L.Text(r)
+			check(text == c[lang], string.format("personal %d (%s): %q, not %q", i, lang, text, c[lang]))
+		end
+	end
+	check(#Parity.personal >= 20, "personal cases")
+	for i, t in ipairs(Parity.tie_break) do
+		for k, row in ipairs(t.rows) do
+			check(close(L.UpperRate(row), t.upper[k], 1e-6), string.format("tie_break %d: upper %d = %s, not %s", i, k, L.UpperRate(row), t.upper[k]))
+		end
+		local order = L.BreakTies(t.rows)
+		check(same(order, t.order), string.format("tie_break %d: %s, not %s", i, show(order), show(t.order)))
+	end
+	check(#Parity.tie_break >= 5, "tie_break cases")
+	for i, l in ipairs(Parity.learn_lines) do
+		local x = L.Decode(l.line)
+		check((x ~= nil) == l.ok, string.format("learn_lines %d: %s", i, l.line))
+		check(x == nil or L.Encode(x) == l.line, string.format("learn_lines %d: written back", i))
+	end
+	for i, k in ipairs(Parity.learn_kinds) do
+		check(L.StrategyOf(k.kind) == k.strategy, string.format("learn_kinds %d: %s", i, k.kind))
+	end
+	ns.SetLanguage(savedLang)
+end
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

@@ -168,6 +168,7 @@ end
 function H.Rate(o)
 	local minutes = math.max(H.MIN_MINUTES, num(o.minutes))
 	local sale = clamp(tonumber(o.sale) or H.UNKNOWN_SALE, 0, 1)
+	if ns.Learn then sale = ns.Learn.Sale(o, sale) end
 	local conf = clamp(tonumber(o.conf) or 1, 0, 1)
 	local expected = num(o.gold) * sale * conf
 	return expected * 60 / minutes, expected, minutes

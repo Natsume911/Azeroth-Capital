@@ -837,6 +837,7 @@ function D.Record(itemID, facts, got)
 	end
 	s.log[#s.log + 1] = { at = ns.Now(), i = itemID, q = facts.quality, l = facts.level, b = facts.band, r = copy }
 	while #s.log > D.LOG do table.remove(s.log, 1) end
+	if ns.Learn then ns.Safe(ns.Learn.OnDisenchant, itemID, copy) end
 	return true
 end
 

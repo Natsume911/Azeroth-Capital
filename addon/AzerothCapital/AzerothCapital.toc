@@ -65,6 +65,7 @@ CrateFavor.lua
 World.lua
 Sessions.lua
 Services.lua
+Learn.lua
 Calendar.lua
 Raid.lua
 Home.lua

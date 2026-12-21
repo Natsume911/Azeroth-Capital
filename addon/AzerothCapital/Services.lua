@@ -4217,6 +4217,7 @@ function S.Log(e)
 	c.services = type(c.services) == "table" and c.services or {}
 	S.EnsureIds(c.services, c.servicesRemoved)
 	if e.id == nil then e.id = S.NewId(c.services, e, c.servicesRemoved) end
+	if ns.Learn then ns.Safe(ns.Learn.OnService, e) end
 	c.services[#c.services + 1] = e
 	while #c.services > S.LOG do table.remove(c.services, 1) end
 	return e
