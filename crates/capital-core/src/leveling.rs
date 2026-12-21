@@ -1118,8 +1118,12 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
                 Some((unit, Some(_))) => cost += unit * units as f64,
                 Some((unit, None)) => {
                     let base = bought.get(&g.item_id).map_or(0, |e| e.0) + spare.get(&g.item_id).copied().unwrap_or(0);
+                    // (More units never cost less: where the total for more
+                    // is the lower one, the two were bought different ways,
+                    // an essence converted for the first and estimated past
+                    // the listings for the second, and the unit price says it.)
                     cost += match (pricer.buy_total(g.item_id, base), pricer.buy_total(g.item_id, base + units)) {
-                        (Some(lo), Some(hi)) => (hi.0 - lo.0) as f64,
+                        (Some(lo), Some(hi)) if hi.0 >= lo.0 => (hi.0 - lo.0) as f64,
                         _ => unit * units as f64,
                     };
                     *spare.entry(g.item_id).or_default() += units;
@@ -1271,8 +1275,10 @@ fn obtain(
     let before = pricer.buy_total(item, entry.0).unwrap_or((0, false, 0));
     let after = pricer.buy_total(item, entry.0 + need).unwrap_or((before.0, false, before.2 + need));
     // (An essence's gold moves by whole units of the other one of its
-    // tier: never less for more units.)
-    let (cost, short, vendor) = ((after.0 - before.0).max(0), after.2.saturating_sub(before.2), after.1);
+    // tier: never less for more units. Bought the other way before and
+    // as it is now, the units the house does not list are counted on the
+    // whole quantity: never more of them than this line buys.)
+    let (cost, short, vendor) = ((after.0 - before.0).max(0), after.2.saturating_sub(before.2).min(need), after.1);
     entry.0 += need;
     entry.1 += short;
     entry.2 += cost;

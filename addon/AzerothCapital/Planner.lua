@@ -726,8 +726,11 @@ function P.Plan(input, env)
 		before, beforeShort = before or 0, beforeShort or 0
 		after, afterShort = after or before, afterShort or (beforeShort + need)
 		-- (An essence's gold moves by whole units of the other one of its
-		-- tier: never less for more units.)
-		local cost, short = math.max(0, after - before), math.max(0, afterShort - beforeShort)
+		-- tier: never less for more units. Bought the other way before and
+		-- as it is now, the units the house does not list are counted on
+		-- the whole quantity: never more of them than this line buys; the
+		-- engine's leveling.rs `obtain`.)
+		local cost, short = math.max(0, after - before), math.min(need, math.max(0, afterShort - beforeShort))
 		e.n, e.short, e.total, e.vendor = e.n + need, e.short + short, e.total + cost, vendor and true or false
 		line[4], line[5], line[6], line[7] = need, short, math.floor(cost + 0.5), vendor and "vendor" or "auction"
 		step.m[#step.m + 1] = line

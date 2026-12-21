@@ -858,3 +858,99 @@ proptest! {
         prop_assert!(unit(s) && (0.0..=crate::fees::MAX_LISTINGS as f64).contains(&l), "{s} {l}");
     }
 }
+
+// --------------------------------------------------- the path to 300
+
+fn arb_skill_recipes() -> impl Strategy<Value = Vec<crate::leveling::SkillRecipe>> {
+    let items = all_items();
+    vec(
+        (
+            1u32..290,
+            1u32..60,
+            prop::sample::subsequence(items.clone(), 1..=3),
+            vec(1u32..5, 3),
+            prop::sample::select(vec![0, 4, 5, 6, LESSER_ETERNAL]),
+            option::weighted(0.2, 1u32..300),
+            any::<bool>(),
+        ),
+        1..10,
+    )
+    .prop_map(|rows| {
+        rows.into_iter()
+            .enumerate()
+            .map(|(i, (yellow, span, reagents, qty, product, learn, item))| crate::leveling::SkillRecipe {
+                spell_id: 300 + i as u32,
+                recipe_id: None,
+                name: format!("Step {i}"),
+                profession: "tailoring".into(),
+                product_id: product,
+                yield_min: 1,
+                yield_max: 1,
+                reagents: reagents.into_iter().zip(qty).map(|(item_id, quantity)| Reagent { item_id, quantity }).collect(),
+                taught_by: if item { vec![900 + i as u32] } else { Vec::new() },
+                learn: learn.filter(|_| item),
+                yellow,
+                grey: (yellow + span).min(400),
+                cooldown_secs: None,
+            })
+            .collect()
+    })
+}
+
+proptest! {
+    #![proptest_config(cases(1_000))]
+
+    /// The path to 300: every craft it counts gives points where it is
+    /// made (never grey), each stretch starts where the last ended, a
+    /// recipe not known is learned on the way, and every figure is a
+    /// quantity or an amount of gold, never below zero.
+    #[test]
+    fn the_path_gives_points_and_never_counts_below_zero(
+        m in arb_market(),
+        recipes in arb_skill_recipes(),
+        known_mask in vec(any::<bool>(), 10),
+        skill in 1u32..250,
+        stock in arb_stock(),
+    ) {
+        use crate::leveling::{plan, LevelingInput, LevelingParams, RecipeSource, Step as LStep};
+        let book = m.book();
+        let known: HashSet<u32> = recipes.iter().zip(known_mask.iter().cycle()).filter(|(_, k)| **k).map(|(r, _)| r.spell_id).collect();
+        let none = HashSet::new();
+        let trainer = HashMap::new();
+        let merchants = HashMap::new();
+        let stock: HashMap<ItemId, u64> = stock.into_iter().collect();
+        let input = LevelingInput {
+            profession: "tailoring", skill, cap: 300, level: 60, recipes: &recipes, known: &known, known_recipes: &none,
+            ranks: &[], trainer: &trainer, trainer_reach: None, stock: &stock, merchants: &merchants,
+        };
+        let p = plan(&book, &input, &LevelingParams { min_sold_per_day: 0.5, ..LevelingParams::default() });
+        prop_assert!(p.from == skill && p.to >= p.from && p.to <= p.target, "{} → {} of {}", p.from, p.to, p.target);
+        prop_assert!(p.cost_materials >= 0 && p.cost_recipes >= 0 && p.recovered >= 0 && p.cost_spare >= 0, "{p:?}");
+        let mut at = skill;
+        let mut learned = HashSet::new();
+        for s in &p.steps {
+            let LStep::Craft(c) = s else { continue };
+            prop_assert_eq!(c.from, at, "a stretch starts where the last ended");
+            prop_assert!(c.to > c.from && c.to <= c.grey, "{}: {} → {} turns grey at {}", c.name, c.from, c.to, c.grey);
+            prop_assert!(c.crafts >= 1 && c.crafts as f64 >= c.expected_crafts - 1e-9, "{c:?}");
+            prop_assert!(c.cost >= 0 && c.recipe_cost >= 0 && c.recovered >= 0 && c.spare_cost >= 0, "{c:?}");
+            match c.source {
+                RecipeSource::Known => prop_assert!(known.contains(&c.spell_id) || learned.contains(&c.spell_id), "{}: counted known, never learned", c.name),
+                RecipeSource::Trainer { .. } | RecipeSource::Item { .. } => {
+                    prop_assert!(!known.contains(&c.spell_id), "{}: learned again", c.name);
+                    learned.insert(c.spell_id);
+                }
+            }
+            for r in &c.reagents {
+                prop_assert!(r.have + r.buy <= r.quantity + r.have && r.short <= r.buy && r.cost >= 0, "{r:?}");
+            }
+            at = c.to;
+        }
+        for s in &p.shopping {
+            prop_assert!(s.quantity > 0 && s.short <= s.quantity && s.total >= 0, "{s:?}");
+            if let (Some(c), Some(d)) = (&s.convert, book.acquire(s.item_id, s.quantity)) {
+                prop_assert!(c.worth < d.total, "{}: {} the other way, {} as it is", s.item_id, c.worth, d.total);
+            }
+        }
+    }
+}
