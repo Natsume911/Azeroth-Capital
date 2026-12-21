@@ -1835,7 +1835,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         }
     }
     // Disenchanting: the rules, the one valuation, the essences.
-    use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_value, purchase, required_skill, result_unit, yields, Gear, Yield, YieldPrice};
+    use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_each, essence_value, purchase, required_skill, result_unit, yields, Conversion, EssenceBuy, Gear, Yield, YieldPrice};
     use capital_core::item::Quality;
     let rule_cases = cases("disenchant_rules");
     assert!(rule_cases.len() >= 37);
@@ -1918,6 +1918,14 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let got = essence_buy(int(c, "n").unwrap() as u64, flag(c, "greater"), int(c, "own"), int(c, "other"), int(c, "spare"));
         let want = int(c, "units").map(|u| (u as u64, int(c, "extra").unwrap() as u64, int(c, "worth").unwrap()));
         assert_eq!(got, want, "essence purchase of {c:?}");
+    }
+    let each_cases = cases("essence_each");
+    assert!(each_cases.len() >= 5);
+    for c in &each_cases {
+        let way = if c.get("way").and_then(|v| v.as_str()) == Some("join") { Conversion::Join } else { Conversion::Split };
+        let units = int(c, "n").unwrap() as u64;
+        let b = EssenceBuy { way, item_id: 0, units, wanted: int(c, "wanted").unwrap() as u64, extra: 0, cost: int(c, "cost").unwrap(), worth: 0, direct: int(c, "direct") };
+        assert_eq!(essence_each(&b), (int(c, "each").unwrap(), int(c, "own")), "a unit's price of {c:?}");
     }
     // Buying from a merchant to sell at auction: a unit's price, net and
     // profit.

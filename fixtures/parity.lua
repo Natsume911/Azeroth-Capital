@@ -307,6 +307,21 @@ Parity = {
 		{ n = 4, greater = false, other = 40000, units = 2, extra = 2, worth = 40000 },
 		{ n = 0, greater = false, own = 1, other = 1 },
 	},
+	-- What a unit comes to bought by way of the other essence (disenchant.rs
+	-- `essence_each`, Disenchant.lua `D.EssenceEach`), as the shopping
+	-- lines say it: `way` "split" (`n` greater bought, three lesser each)
+	-- or "join" (`n` lesser bought, one greater a three), `cost` their gold,
+	-- `wanted` the units needed and `direct` what those cost as they are
+	-- (nil: fewer on sale). `each`: the gold over the units it gives,
+	-- `own`: `direct` over the units wanted, each rounded up.
+	essence_each = {
+		{ way = "split", n = 2, cost = 72000, wanted = 6, direct = 90000, each = 12000, own = 15000 },
+		{ way = "join", n = 9, cost = 96001, wanted = 3, each = 32001 }, -- fewer on sale as they are; rounded up
+		{ way = "split", n = 1, cost = 36001, wanted = 1, direct = 15000, each = 12001, own = 15000 }, -- one wanted, three made
+		{ way = "join", n = 6, cost = 6000, wanted = 2, direct = 72001, each = 3000, own = 36001 },
+		{ way = "split", n = 3, cost = 100, wanted = 7, direct = 0, each = 12, own = 0 },
+		{ way = "join", n = 2, cost = 500, wanted = 0, direct = 7, each = 500, own = 7 }, -- under three: at least one made
+	},
 	-- Buying from a merchant to sell at auction (merchant.rs `resale_unit`,
 	-- the addon's merchant labels): a purchase of `stack` units at `price`
 	-- costs `buy_unit` = ⌈price / stack⌉ a unit; a unit sold at `sell_unit`

@@ -143,6 +143,11 @@ for i, c in ipairs(Parity.essence_buy or {}) do
 		string.format("essence purchase %d: %s %s %s, not %s %s %s", i, tostring(units), tostring(extra), tostring(worth), tostring(c.units), tostring(c.extra), tostring(c.worth)))
 end
 check(#(Parity.essence_buy or {}) >= 10, "essence purchase cases")
+for i, c in ipairs(Parity.essence_each or {}) do
+	local each, own = De.EssenceEach({ way = c.way, n = c.n, cost = c.cost, wanted = c.wanted, direct = c.direct })
+	check(each == c.each and own == c.own, string.format("essence each %d: %s %s, not %s %s", i, tostring(each), tostring(own), tostring(c.each), tostring(c.own)))
+end
+check(#(Parity.essence_each or {}) >= 5, "essence each cases")
 
 -- From a merchant to the auction house: a unit's cost, net and profit.
 local Rs = ns.Resale
