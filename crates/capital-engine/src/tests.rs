@@ -4539,3 +4539,237 @@ fn the_addons_errors_by_place_reach_the_diagnostics() {
     assert!(text.contains("  7 in all under addon 0.18.0, by place: Guard.lua:12 ×4, craft:watch ×2, Sets.lua:40 ×1"), "{text}");
     assert!(!text.contains("Mario"), "{text}");
 }
+
+/// `fixtures/parity.lua`'s `goal_*` cases: the goal from nothing
+/// (capital-core ladder.rs) answers as the addon's Goal.lua does
+/// (addon/tests/test_parity.lua): a day's plan, the mean path, the odds
+/// with the same draws, the levers, the next steps, the checkpoints, a farm
+/// spot as an activity, the time chips. With `GOAL_PARITY_PRINT` set it
+/// prints what it computes instead (to write the cases' `expect`).
+#[test]
+fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
+    use capital_core::ladder::{self as l, Activity, Basis, Chip, LadderInput, Repeat};
+    use capital_savedvars::lua::{LuaTable, LuaValue};
+    let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let print = std::env::var("GOAL_PARITY_PRINT").is_ok();
+    let list = |t: &LuaTable| -> Vec<LuaTable> { (1..=t.len() as i64).filter_map(|i| t.get_index(i).and_then(LuaValue::as_table).cloned()).collect() };
+    let cases = |name: &str| list(parity.get(name).and_then(|v| v.as_table()).unwrap());
+    let num = |t: &LuaTable, k: &str| t.get(k).and_then(LuaValue::as_f64);
+    let text = |t: &LuaTable, k: &str| t.get(k).and_then(LuaValue::as_str).map(str::to_string);
+    let flag = |t: &LuaTable, k: &str| t.get(k).and_then(LuaValue::as_bool).unwrap_or(false);
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * a.abs().max(b.abs()).max(1.0);
+    let opt = |v: Option<f64>| v.map_or("nil".to_string(), |x| format!("{x:?}"));
+    let sets = parity.get("goal_sets").and_then(|v| v.as_table()).unwrap();
+    let acts_of = |name: &str| -> Vec<Activity> {
+        list(sets.get(name).and_then(|v| v.as_table()).unwrap())
+            .iter()
+            .map(|a| {
+                let key = text(a, "key").unwrap();
+                let kind = text(a, "kind").unwrap();
+                let mut x = if flag(a, "hourly") {
+                    Activity::hourly(&key, &kind, num(a, "per"))
+                } else {
+                    let rep = match text(a, "rep").as_deref() {
+                        Some("once") => Repeat::Once,
+                        Some("hourly") => Repeat::Hourly,
+                        _ => Repeat::Daily,
+                    };
+                    Activity::batch(&key, &kind, rep, num(a, "gold").unwrap(), num(a, "minutes").unwrap(), num(a, "capital").unwrap_or(0.0), num(a, "unit").unwrap_or(0.0))
+                };
+                if flag(a, "hourly") {
+                    x.cap_minutes = num(a, "cap").or(x.cap_minutes);
+                    x.after_hour = num(a, "after").unwrap_or(x.after_hour);
+                }
+                x.cash_days = num(a, "days").map_or(x.cash_days, |d| d as u32);
+                x.market = num(a, "market").unwrap_or(x.market);
+                x.needs = text(a, "needs");
+                x
+            })
+            .collect()
+    };
+    let mut out: Vec<String> = Vec::new();
+
+    // A day's plan.
+    for (i, c) in cases("goal_day").iter().enumerate() {
+        let acts = acts_of(&text(c, "set").unwrap());
+        let day = l::plan_day(&acts, num(c, "cash").unwrap(), num(c, "reserve").unwrap_or(0.0), num(c, "minutes").unwrap(), flag(c, "first"), text(c, "with").as_deref(), num(c, "left").map(|d| d as u32));
+        if print {
+            let b: Vec<String> = day.iter().map(|b| format!("{{ \"{}\", {:?}, {:?}, {:?} }}", b.key, b.minutes, b.gold.unwrap(), b.capital)).collect();
+            out.push(format!("goal_day {} expect = {{ {} }}", i + 1, b.join(", ")));
+            continue;
+        }
+        let want = list(c.get("expect").and_then(|v| v.as_table()).expect("expect"));
+        assert_eq!(day.len(), want.len(), "goal_day {}", i + 1);
+        for (b, w) in day.iter().zip(&want) {
+            let f = |k: i64| w.get_index(k).and_then(LuaValue::as_f64).unwrap();
+            assert_eq!(Some(b.key.as_str()), w.get_index(1).and_then(LuaValue::as_str), "goal_day {}", i + 1);
+            assert!(near(b.minutes, f(2)) && near(b.gold.unwrap(), f(3)) && near(b.capital, f(4)), "goal_day {}: {b:?}", i + 1);
+        }
+    }
+
+    // The mean path, the odds, the levers.
+    let input_of = |c: &LuaTable| -> LadderInput {
+        let mut s = LadderInput::new(acts_of(&text(c, "set").unwrap()), num(c, "cash").unwrap(), num(c, "target").unwrap(), num(c, "days").unwrap() as u32, num(c, "minutes").unwrap());
+        s.paths = num(c, "paths").map_or(l::PATHS, |p| p as usize);
+        s.play_share = num(c, "share").unwrap_or(1.0);
+        s.reserve = num(c, "reserve").unwrap_or(0.0);
+        s.realised = num(c, "realised").unwrap_or(1.0);
+        s.day_sd = num(c, "sd").unwrap_or(l::DAY_SD);
+        s
+    };
+    for (i, c) in cases("goal_odds").iter().enumerate() {
+        let s = input_of(c);
+        let o = l::odds(&s);
+        let ladder = l::ladder(&s);
+        let levers = text(c, "up").map(|up| l::levers(&s, Some((Chip::parse(&up).unwrap(), num(c, "up_minutes").unwrap()))));
+        let best = levers.as_ref().and_then(|e| l::best_lever(&o, e));
+        if print {
+            let stages: Vec<String> = ladder.stages.iter().map(|x| format!("{{ {}, {} }}", x.rung.index(), x.day)).collect();
+            let mut line = format!(
+                "goal_odds {} expect = {{ measurable = {}, p = {:?}, tenths = {}, likely = {}, median = {}, n = {}, mean_day = {}, today = {:?}, stages = {{ {} }}",
+                i + 1,
+                o.measurable,
+                o.p,
+                o.tenths,
+                o.likely_day.map_or("nil".into(), |d| d.to_string()),
+                o.median_day.map_or("nil".into(), |d| d.to_string()),
+                o.by_day.len(),
+                ladder.mean_day.map_or("nil".into(), |d| d.to_string()),
+                ladder.today_gold,
+                stages.join(", ")
+            );
+            if let Some(e) = &levers {
+                let v: Vec<String> = e.iter().map(|x| format!("{{ \"{}\", \"{}\", {}, {} }}", x.lever, x.profession.clone().unwrap_or_default(), x.odds.tenths, x.odds.likely_day.map_or(-1, i64::from))).collect();
+                line += &format!(", levers = {{ {} }}, best = {}", v.join(", "), best.as_ref().map_or("nil".into(), |b| format!("\"{}\"", b.lever)));
+            }
+            out.push(line + " }");
+            continue;
+        }
+        let w = c.get("expect").and_then(|v| v.as_table()).expect("expect");
+        let int = |k: &str| w.get(k).and_then(LuaValue::as_i64);
+        assert_eq!(o.measurable, flag(w, "measurable"), "goal_odds {}", i + 1);
+        assert!(near(o.p, num(w, "p").unwrap()), "goal_odds {}: p {}", i + 1, o.p);
+        assert_eq!(i64::from(o.tenths), int("tenths").unwrap(), "goal_odds {}", i + 1);
+        assert_eq!((o.likely_day.map(i64::from), o.median_day.map(i64::from), o.by_day.len() as i64), (int("likely"), int("median"), int("n").unwrap()), "goal_odds {}", i + 1);
+        assert_eq!(ladder.mean_day.map(i64::from), int("mean_day"), "goal_odds {}", i + 1);
+        assert!(near(ladder.today_gold, num(w, "today").unwrap()), "goal_odds {}: today {}", i + 1, ladder.today_gold);
+        let stages: Vec<(i64, i64)> = ladder.stages.iter().map(|x| (i64::from(x.rung.index()), i64::from(x.day))).collect();
+        let want: Vec<(i64, i64)> = list(w.get("stages").and_then(|v| v.as_table()).unwrap()).iter().map(|t| (t.get_index(1).and_then(LuaValue::as_i64).unwrap(), t.get_index(2).and_then(LuaValue::as_i64).unwrap())).collect();
+        assert_eq!(stages, want, "goal_odds {}: stages", i + 1);
+        if let Some(e) = &levers {
+            let got: Vec<(String, String, i64, i64)> = e.iter().map(|x| (x.lever.clone(), x.profession.clone().unwrap_or_default(), i64::from(x.odds.tenths), x.odds.likely_day.map_or(-1, i64::from))).collect();
+            let want: Vec<(String, String, i64, i64)> = list(w.get("levers").and_then(|v| v.as_table()).unwrap())
+                .iter()
+                .map(|t| (t.get_index(1).and_then(LuaValue::as_str).unwrap().to_string(), t.get_index(2).and_then(LuaValue::as_str).unwrap().to_string(), t.get_index(3).and_then(LuaValue::as_i64).unwrap(), t.get_index(4).and_then(LuaValue::as_i64).unwrap()))
+                .collect();
+            assert_eq!(got, want, "goal_odds {}: levers", i + 1);
+            assert_eq!(best.map(|b| b.lever), text(w, "best"), "goal_odds {}: best", i + 1);
+        }
+    }
+
+    // The next steps.
+    for (i, c) in cases("goal_steps").iter().enumerate() {
+        let acts = acts_of(&text(c, "set").unwrap());
+        let blocks = if flag(c, "ladder") {
+            l::ladder(&input_of(c)).today
+        } else {
+            l::plan_day(&acts, num(c, "cash").unwrap(), num(c, "reserve").unwrap_or(0.0), num(c, "minutes").unwrap(), true, None, None)
+        };
+        let steps = l::next_steps(&blocks, &acts, Chip::parse(&text(c, "chip").unwrap()).unwrap(), num(c, "progress").unwrap_or(0.0), num(c, "n").unwrap() as usize);
+        if print {
+            let v: Vec<String> = steps.iter().map(|s| format!("{{ place = \"{}\", keys = \"{}\", minutes = {:?}, gold = {}, capital = {:?}, measure = {} }}", s.place.as_str(), s.keys.join(","), s.minutes, opt(s.gold), s.capital, s.measure)).collect();
+            out.push(format!("goal_steps {} expect = {{ {} }}", i + 1, v.join(", ")));
+            continue;
+        }
+        let want = list(c.get("expect").and_then(|v| v.as_table()).expect("expect"));
+        assert_eq!(steps.len(), want.len(), "goal_steps {}", i + 1);
+        for (s, w) in steps.iter().zip(&want) {
+            assert_eq!((s.place.as_str().to_string(), s.keys.join(","), s.measure), (text(w, "place").unwrap(), text(w, "keys").unwrap(), flag(w, "measure")), "goal_steps {}", i + 1);
+            assert!(near(s.minutes, num(w, "minutes").unwrap()) && near(s.capital, num(w, "capital").unwrap()), "goal_steps {}: {s:?}", i + 1);
+            match (s.gold, num(w, "gold")) {
+                (Some(a), Some(b)) => assert!(near(a, b), "goal_steps {}: {s:?}", i + 1),
+                (a, b) => assert_eq!(a, b, "goal_steps {}", i + 1),
+            }
+        }
+    }
+
+    // The checkpoints.
+    for (i, c) in cases("goal_realised").iter().enumerate() {
+        let cps: Vec<l::Checkpoint> = list(c.get("cps").and_then(|v| v.as_table()).unwrap())
+            .iter()
+            .map(|t| l::Checkpoint { at: num(t, "at").unwrap() as i64, minutes: num(t, "minutes").unwrap(), gold: num(t, "gold").unwrap() as i64, planned: num(t, "planned").map(|p| p as i64), planned_minutes: num(t, "pm").unwrap_or(0.0) })
+            .collect();
+        let r = l::realisation(&cps);
+        if print {
+            out.push(format!(
+                "goal_realised {} expect = {{ factor = {:?}, observed = {}, sessions = {}, pace = {}, spread = {:?}, time_ratio = {}, minutes = {:?} }}",
+                i + 1,
+                r.factor,
+                opt(r.observed),
+                r.sessions,
+                opt(r.pace_hour),
+                r.spread,
+                opt(r.time_ratio),
+                r.minutes
+            ));
+            continue;
+        }
+        let w = c.get("expect").and_then(|v| v.as_table()).expect("expect");
+        let same = |a: Option<f64>, b: Option<f64>| match (a, b) {
+            (Some(a), Some(b)) => near(a, b),
+            (a, b) => a == b,
+        };
+        assert!(near(r.factor, num(w, "factor").unwrap()) && same(r.observed, num(w, "observed")) && same(r.pace_hour, num(w, "pace")), "goal_realised {}: {r:?}", i + 1);
+        assert!(near(r.spread, num(w, "spread").unwrap()) && same(r.time_ratio, num(w, "time_ratio")) && near(r.minutes, num(w, "minutes").unwrap()), "goal_realised {}: {r:?}", i + 1);
+        assert_eq!(f64::from(r.sessions), num(w, "sessions").unwrap(), "goal_realised {}", i + 1);
+    }
+
+    // A farm spot as an activity.
+    for (i, c) in cases("goal_farm").iter().enumerate() {
+        let a = l::farm_activity("farm:x", "farm", num(c, "pace"), num(c, "per_kill").unwrap() as i64, num(c, "cap_kills").map(|k| k as u64), num(c, "after_cap").map(|k| k as i64), Basis::MeasuredHere);
+        if print {
+            out.push(format!("goal_farm {} expect = {{ per = {}, cap = {}, after = {:?}, market = {:?}, days = {}, basis = \"{}\" }}", i + 1, opt(a.per_hour), opt(a.cap_minutes), a.after_hour, a.market, a.cash_days, a.basis.as_str()));
+            continue;
+        }
+        let w = c.get("expect").and_then(|v| v.as_table()).expect("expect");
+        let same = |x: Option<f64>, y: Option<f64>| match (x, y) {
+            (Some(x), Some(y)) => near(x, y),
+            (x, y) => x == y,
+        };
+        assert!(same(a.per_hour, num(w, "per")) && same(a.cap_minutes, num(w, "cap")) && near(a.after_hour, num(w, "after").unwrap()) && near(a.market, num(w, "market").unwrap()), "goal_farm {}: {a:?}", i + 1);
+        assert_eq!((f64::from(a.cash_days), a.basis.as_str().to_string()), (num(w, "days").unwrap(), text(w, "basis").unwrap()), "goal_farm {}", i + 1);
+    }
+
+    // The chips, the share of days played, the next round amount.
+    for (i, c) in cases("goal_chip").iter().enumerate() {
+        let line = if let Some(chip) = text(c, "chip") {
+            let days: Vec<f64> = c.get("days").and_then(|v| v.as_table()).map(|t| (1..=t.len() as i64).filter_map(|k| t.get_index(k).and_then(LuaValue::as_f64)).collect()).unwrap_or_default();
+            let (m, own) = l::chip_minutes(Chip::parse(&chip).unwrap(), &days);
+            (format!("minutes = {m:?}, own = {own}"), Some((m, own)), None, None)
+        } else if let Some(known) = num(c, "known") {
+            let share = l::play_share(known as usize, num(c, "played").unwrap() as usize);
+            (format!("share = {}", opt(share)), None, Some(share), None)
+        } else {
+            let r = l::next_round(num(c, "gold").unwrap() as i64);
+            (format!("round = {r}"), None, None, Some(r))
+        };
+        if print {
+            out.push(format!("goal_chip {} expect = {{ {} }}", i + 1, line.0));
+            continue;
+        }
+        let w = c.get("expect").and_then(|v| v.as_table()).expect("expect");
+        if let Some((m, own)) = line.1 {
+            assert!(near(m, num(w, "minutes").unwrap()) && own == flag(w, "own"), "goal_chip {}", i + 1);
+        }
+        if let Some(share) = line.2 {
+            assert_eq!(share, num(w, "share"), "goal_chip {}", i + 1);
+        }
+        if let Some(r) = line.3 {
+            assert_eq!(Some(r as f64), num(w, "round"), "goal_chip {}", i + 1);
+        }
+    }
+    if print {
+        println!("{}", out.join("\n"));
+    }
+}

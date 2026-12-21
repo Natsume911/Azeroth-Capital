@@ -284,8 +284,8 @@ do
 	end
 	check(listed == 11 and table.concat(words, " ") == "scan guard price shop farm go start feedback hud theme sync",
 		"the main commands, in the help's order: " .. table.concat(words, " "))
-	check(p.hidden == #p.cells - 11 and #p.cells == 49, "the rest hidden: " .. tostring(p.hidden) .. " of " .. #p.cells)
-	check(strip(p.all.label:GetText()) == "Tutti i comandi (+38)" and not p.all.on:IsShown(), "the switch says how many more: " .. tostring(p.all.label:GetText()))
+	check(p.hidden == #p.cells - 11 and #p.cells == 50, "the rest hidden: " .. tostring(p.hidden) .. " of " .. #p.cells)
+	check(strip(p.all.label:GetText()) == "Tutti i comandi (+39)" and not p.all.on:IsShown(), "the switch says how many more: " .. tostring(p.all.label:GetText()))
 	local heads = {}
 	for _, h in ipairs(p.heads) do if h.shown then heads[#heads + 1] = h.text:GetText() end end
 	check(table.concat(heads, " / ") == "ASTA / PROFESSIONI / MONDO / ADDON", "a heading with none of its own shown is hidden: " .. table.concat(heads, " / "))
@@ -298,7 +298,7 @@ do
 	check(T.AllCommands() and AzerothCapitalDB.settings.allCommands == true, "a click: every command, remembered for the account")
 	local all = 0
 	for _, b in ipairs(p.cells) do if b.listed and b:IsShown() then all = all + 1 end end
-	check(all == 49 and p.hidden == 0 and strip(p.all.label:GetText()) == "Tutti i comandi" and p.all.on:IsShown(), "every command shown, the switch in gold: " .. all)
+	check(all == 50 and p.hidden == 0 and strip(p.all.label:GetText()) == "Tutti i comandi" and p.all.on:IsShown(), "every command shown, the switch in gold: " .. all)
 	heads = {}
 	for _, h in ipairs(p.heads) do if h.shown then heads[#heads + 1] = h.text:GetText() end end
 	check(#heads == 5, "every heading back")
@@ -306,10 +306,10 @@ do
 	T.LayoutCommands(p, 800, 500)
 	check(p.hidden == 0, "still every command when drawn again")
 	p.all:Click()
-	check(not T.AllCommands() and AzerothCapitalDB.settings.allCommands == nil and p.hidden == 38, "a click again: the main ones")
+	check(not T.AllCommands() and AzerothCapitalDB.settings.allCommands == nil and p.hidden == 39, "a click again: the main ones")
 	ns.SetLanguage("en")
 	T.Layout()
-	check(p.all.label:GetText() == "All commands (+38)", "in English: " .. tostring(p.all.label:GetText()))
+	check(p.all.label:GetText() == "All commands (+39)", "in English: " .. tostring(p.all.label:GetText()))
 	ns.SetLanguage("it")
 	T.Layout()
 end

@@ -279,6 +279,8 @@ local function handler(msg)
 		if ns.Places then ns.Places.Command(rest) end
 	elseif cmd == "farm" then
 		if ns.World then ns.World.Farm(rest) end
+	elseif cmd == "goal" or cmd == "obiettivo" then
+		if ns.Goal then ns.Goal.Command(rest) end
 	elseif cmd == "about" or cmd == "info" then
 		if ns.World then ns.World.About() end
 	elseif cmd == "close" or cmd == "chiudi" then
@@ -570,6 +572,10 @@ ns.COMMAND_GROUPS = {
 			tip = { "Il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare.", "The link of the page to tell us (with version and client) and the Discord, to copy." } },
 		{ cmd = "discord", label = { "Discord", "Discord" }, tip = { "L'invito al Discord di Azeroth Capital, da copiare.", "The invite to the Azeroth Capital Discord, to copy." } },
 		{ cmd = "options", label = { "Opzioni", "Options" }, tip = { "La pagina delle opzioni, ogni interruttore con la sua spiegazione.", "The options page, every switch with what it does." } },
+		{ cmd = "goal", usage = { "goal [oro] [tempo] [ritmo]", "goal [gold] [span] [pace]" }, label = { "Obiettivo da zero", "Goal from nothing" }, bare = true,
+			picks = { { "50", { "50 oro", "50 gold" } }, { "100", { "100 oro", "100 gold" } }, { "250", { "250 oro", "250 gold" } }, { "500", { "500 oro", "500 gold" } }, { "clear", { "togli", "clear" } } },
+			tip = { "Un obiettivo d'oro anche partendo da zero: quanto è probabile entro la scadenza, il giorno in cui è probabile, cosa lo cambia e i prossimi passi. Da solo, l'obiettivo di adesso; poi week, 2weeks o month e short, usual o long.",
+				"A gold goal even from nothing: how likely it is by the deadline, the day by which it is likely, what changes it and the next steps. Alone, the goal now; then week, 2weeks or month and short, usual or long." } },
 		{ cmd = "today", label = { "Oggi", "Today" },
 			tip = { "Oggi, con la mossa migliore in cima e tutte le opportunità (anche: clic sul pulsante della minimappa).", "Today, with the best move at the top and every opportunity (also: a click on the minimap button)." } },
 		{ cmd = "hud", main = true, option = "hud", label = { "Barra del prossimo passo", "Next-step bar" } },

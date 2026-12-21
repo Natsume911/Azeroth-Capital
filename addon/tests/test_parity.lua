@@ -452,5 +452,115 @@ do
 	ns.SetLanguage(savedLang)
 end
 
+-- «Obiettivo da zero»: Goal.lua answers the goal_* cases as capital-core
+-- ladder.rs does (crates/capital-engine/src/tests.rs).
+do
+	local Gl = ns.Goal
+	local function close(a, b)
+		if a == nil or b == nil then return a == b end
+		return math.abs(a - b) <= 1e-6 * math.max(math.abs(a), math.abs(b), 1)
+	end
+	local function acts(name)
+		local out = {}
+		for _, a in ipairs(Parity.goal_sets[name]) do
+			local x
+			if a.hourly then
+				x = Gl.Hourly(a.key, a.kind, a.per)
+				if a.cap then x.cap = a.cap end
+				if a.after then x.after = a.after end
+			else
+				x = Gl.Batch(a.key, a.kind, a.rep, a.gold, a.minutes, a.capital or 0, a.unit or 0)
+			end
+			if a.days then x.cashDays = a.days end
+			if a.market then x.market = a.market end
+			x.needs = a.needs
+			out[#out + 1] = x
+		end
+		return out
+	end
+	for i, c in ipairs(Parity.goal_day) do
+		local day = Gl.PlanDay(acts(c.set), c.cash, c.reserve or 0, c.minutes, c.first == true, c.with, c.left)
+		check(#day == #c.expect, string.format("goal_day %d: %d blocks, not %d", i, #day, #c.expect))
+		for k, w in ipairs(c.expect) do
+			local b = day[k]
+			check(b and b.key == w[1] and close(b.minutes, w[2]) and close(b.gold, w[3]) and close(b.capital, w[4]),
+				string.format("goal_day %d, block %d: %s %s %s %s", i, k, tostring(b and b.key), tostring(b and b.minutes), tostring(b and b.gold), tostring(b and b.capital)))
+		end
+	end
+	check(#Parity.goal_day >= 8, "goal_day cases")
+	local function input(c)
+		local s = Gl.Input(acts(c.set), c.cash, c.target, c.days, c.minutes)
+		s.paths = c.paths or Gl.PATHS
+		s.playShare = c.share or 1
+		s.reserve = c.reserve or 0
+		s.realised = c.realised or 1
+		s.daySd = c.sd or Gl.DAY_SD
+		return s
+	end
+	for i, c in ipairs(Parity.goal_odds) do
+		local s = input(c)
+		local o, l = Gl.Simulate(s), Gl.Ladder(s)
+		local w = c.expect
+		check(o.measurable == w.measurable and close(o.p, w.p) and o.tenths == w.tenths, string.format("goal_odds %d: %s %s %s", i, tostring(o.measurable), tostring(o.p), tostring(o.tenths)))
+		check(o.likely_day == w.likely and o.median_day == w.median and #o.by_day == w.n, string.format("goal_odds %d: likely %s median %s days %d", i, tostring(o.likely_day), tostring(o.median_day), #o.by_day))
+		check(l.mean_day == w.mean_day and close(l.today_gold, w.today), string.format("goal_odds %d: mean day %s, today %s", i, tostring(l.mean_day), tostring(l.today_gold)))
+		local stages = {}
+		for _, x in ipairs(l.stages) do stages[#stages + 1] = x.rung .. ":" .. x.day end
+		local want = {}
+		for _, x in ipairs(w.stages) do want[#want + 1] = x[1] .. ":" .. x[2] end
+		check(table.concat(stages, ",") == table.concat(want, ","), string.format("goal_odds %d: stages %s, not %s", i, table.concat(stages, ","), table.concat(want, ",")))
+		if c.up then
+			local e = Gl.Levers(s, c.up, c.up_minutes)
+			local got, exp = {}, {}
+			for _, x in ipairs(e) do got[#got + 1] = table.concat({ x.lever, x.profession or "", x.odds.tenths, x.odds.likely_day or -1 }, "/") end
+			for _, x in ipairs(w.levers) do exp[#exp + 1] = table.concat({ x[1], x[2], x[3], x[4] }, "/") end
+			check(table.concat(got, ",") == table.concat(exp, ","), string.format("goal_odds %d: levers %s, not %s", i, table.concat(got, ","), table.concat(exp, ",")))
+			local best = Gl.BestLever(o, e)
+			check((best and best.lever) == w.best, string.format("goal_odds %d: best %s", i, tostring(best and best.lever)))
+		end
+	end
+	check(#Parity.goal_odds >= 6, "goal_odds cases")
+	for i, c in ipairs(Parity.goal_steps) do
+		local a = acts(c.set)
+		local blocks = c.ladder and Gl.Ladder(input(c)).today or Gl.PlanDay(a, c.cash, c.reserve or 0, c.minutes, true, nil, nil)
+		local steps = Gl.NextSteps(blocks, a, c.chip, c.progress or 0, c.n)
+		check(#steps == #c.expect, string.format("goal_steps %d: %d steps, not %d", i, #steps, #c.expect))
+		for k, w in ipairs(c.expect) do
+			local st = steps[k]
+			check(st and st.place == w.place and table.concat(st.keys, ",") == w.keys and (st.measure == true) == (w.measure == true)
+				and close(st.minutes, w.minutes) and close(st.gold, w.gold) and close(st.capital, w.capital),
+				string.format("goal_steps %d, step %d: %s %s %s %s", i, k, tostring(st and st.place), tostring(st and table.concat(st.keys, ",")), tostring(st and st.minutes), tostring(st and st.gold)))
+		end
+	end
+	check(#Parity.goal_steps >= 4, "goal_steps cases")
+	for i, c in ipairs(Parity.goal_realised) do
+		local cps = {}
+		for _, x in ipairs(c.cps) do cps[#cps + 1] = { at = x.at, minutes = x.minutes, gold = x.gold, planned = x.planned, planned_minutes = x.pm or 0 } end
+		local r, w = Gl.Realisation(cps), c.expect
+		check(close(r.factor, w.factor) and close(r.observed, w.observed) and r.sessions == w.sessions and close(r.pace_hour, w.pace)
+			and close(r.spread, w.spread) and close(r.time_ratio, w.time_ratio) and close(r.minutes, w.minutes),
+			string.format("goal_realised %d: %s %s %s %s", i, tostring(r.factor), tostring(r.observed), tostring(r.pace_hour), tostring(r.spread)))
+	end
+	check(#Parity.goal_realised >= 4, "goal_realised cases")
+	for i, c in ipairs(Parity.goal_farm) do
+		local a, w = Gl.FarmActivity("farm:x", "farm", c.pace, c.per_kill, c.cap_kills, c.after_cap, "measured_here"), c.expect
+		check(close(a.perHour, w.per) and close(a.cap, w.cap) and close(a.after, w.after) and close(a.market, w.market) and a.cashDays == w.days and a.basis == w.basis,
+			string.format("goal_farm %d: %s %s %s %s", i, tostring(a.perHour), tostring(a.cap), tostring(a.market), a.basis))
+	end
+	check(#Parity.goal_farm >= 4, "goal_farm cases")
+	for i, c in ipairs(Parity.goal_chip) do
+		local w = c.expect
+		if c.chip then
+			local m, own = Gl.ChipMinutes(c.chip, c.days)
+			check(close(m, w.minutes) and own == (w.own == true), string.format("goal_chip %d: %s %s", i, tostring(m), tostring(own)))
+		elseif c.known then
+			check(close(Gl.PlayShare(c.known, c.played), w.share), string.format("goal_chip %d: share %s", i, tostring(Gl.PlayShare(c.known, c.played))))
+		else
+			check(Gl.NextRound(c.gold) == w.round, string.format("goal_chip %d: %s", i, tostring(Gl.NextRound(c.gold))))
+		end
+	end
+	check(#Parity.goal_chip >= 10, "goal_chip cases")
+end
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

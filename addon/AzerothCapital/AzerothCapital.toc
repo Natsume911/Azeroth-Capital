@@ -72,6 +72,7 @@ Home.lua
 Terminal.lua
 Hud.lua
 Recap.lua
+Goal.lua
 VendorUI.lua
 Results.lua
 Welcome.lua

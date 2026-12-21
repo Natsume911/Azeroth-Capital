@@ -405,6 +405,32 @@ impl Activity {
     }
 }
 
+/// A farm spot as an activity: `pace` kills (openings, casts) an hour
+/// (`None`: not measured), a kill worth `per_kill` while the market takes
+/// the loot, `cap_kills` a day before it does not ([`crate::world::FarmValue`]),
+/// `after_cap` a kill past them. The share the market moves is what the
+/// cap takes away (all of it without a cap); loot sold at auction is
+/// counted from the next day.
+pub fn farm_activity(key: &str, kind: &str, pace: Option<f64>, per_kill: Copper, cap_kills: Option<u64>, after_cap: Option<Copper>, basis: Basis) -> Activity {
+    let mut a = Activity::hourly(key, kind, None);
+    a.basis = Basis::Unmeasured;
+    let (per_kill, after) = (per_kill.max(0) as f64, after_cap.unwrap_or(0).max(0) as f64);
+    a.market = match cap_kills {
+        Some(_) if per_kill > 0.0 => ((per_kill - after) / per_kill).clamp(0.0, 1.0),
+        _ => 1.0,
+    };
+    a.cash_days = u32::from(a.market > 0.0);
+    if let Some(p) = pace.filter(|p| p.is_finite() && *p > 0.0) {
+        a.basis = basis;
+        a.per_hour = Some(p * per_kill);
+        if let Some(k) = cap_kills {
+            a.cap_minutes = Some(k as f64 / p * 60.0);
+            a.after_hour = p * after;
+        }
+    }
+    a
+}
+
 /// The places of a kind of activity, in order.
 pub fn legs_of(kind: &str) -> Vec<Place> {
     match kind {
@@ -716,7 +742,7 @@ pub fn ladder(input: &LadderInput) -> Ladder {
     let mut pending = vec![0.0f64; ring];
     let mut stages: Vec<Stage> = Vec::new();
     let mut projection = Vec::new();
-    let mut mean_day = None;
+    let mut mean_day = (cash >= input.target).then_some(0);
     let follow = (input.days as usize).max(1);
     for day in 0..HORIZON {
         let slot = day % ring;
@@ -1491,6 +1517,22 @@ mod tests {
                 assert!(b.gold.unwrap() >= 0.0 && b.minutes > 0.0);
             }
         }
+    }
+
+    #[test]
+    fn a_farm_spot_at_the_players_pace() {
+        let a = farm_activity("farm:c1", "farm", Some(120.0), 912, Some(16), Some(815), Basis::MeasuredHere);
+        assert_eq!(a.per_hour, Some(120.0 * 912.0));
+        assert_eq!(a.cap_minutes, Some(8.0));
+        assert_eq!(a.after_hour, 120.0 * 815.0);
+        assert!((a.market - 97.0 / 912.0).abs() < 1e-12 && a.cash_days == 1);
+        // An hour of it is the session's gold an hour (session.rs).
+        let hour = plan_day(std::slice::from_ref(&a), 0.0, 0.0, 60.0, true, None, None);
+        assert_eq!(round_copper(hour[0].gold.unwrap()) as i64, crate::session::gold_per_hour(&[crate::session::PacedSource { count: 120, active_secs: 3_600, per_kill: 912, cap_kills: Some(16), after_cap: Some(815) }]).unwrap());
+        let free = farm_activity("farm:c2", "farm", None, 500, None, None, Basis::MeasuredHere);
+        assert_eq!((free.per_hour, free.basis, free.market), (None, Basis::Unmeasured, 1.0));
+        let vendor = farm_activity("farm:c3", "farm", Some(60.0), 300, Some(10), Some(300), Basis::MeasuredElsewhere);
+        assert_eq!((vendor.market, vendor.cash_days, vendor.basis), (0.0, 0, Basis::MeasuredElsewhere));
     }
 
     #[test]

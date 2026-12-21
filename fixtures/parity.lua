@@ -1063,4 +1063,116 @@ Parity = {
 		{ kind = "farm", strategy = "farm" }, { kind = "gather", strategy = "gather" }, { kind = "service", strategy = "service" },
 		{ kind = "disenchant", strategy = "disenchant" }, { kind = "path" }, { kind = "nothing" },
 	},
+	-- «Obiettivo da zero» / "Goal from nothing": capital-core ladder.rs and
+	-- Goal.lua answer alike, the same numbers and the same draws. The sets
+	-- of activities the cases use: { hourly = true, key, kind, per (gold an
+	-- hour, copper; nil: not measured), cap (minutes a day at it), after
+	-- (gold an hour past it), days (until its gold is back), market (the
+	-- share the market moves), needs (a profession it lacks) } is
+	-- `Activity::hourly` / `G.Hourly` with those fields set; { batch = true,
+	-- key, kind, rep, gold, minutes, capital, unit, days, market, needs } is
+	-- `Activity::batch` / `G.Batch`. Gold in copper; floats to 1e-6.
+	goal_sets = {
+		-- Level 10, 25, 45: a farm spot at a measured pace (its market cap at
+		-- 90 minutes), a herb node, a merchant resale, a craft, a bargain.
+		l10 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", per = 8000, cap = 90, after = 3200, days = 1 },
+			{ hourly = true, key = "farm:o1", kind = "gather", per = 6400, needs = "herbalism" },
+			{ batch = true, key = "resale:1", kind = "resale", rep = "daily", gold = 24000, minutes = 12, capital = 100000, unit = 5000 },
+		},
+		l25 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", per = 25000, cap = 90, after = 10000, days = 1 },
+			{ hourly = true, key = "farm:o1", kind = "gather", per = 20000, needs = "herbalism" },
+			{ batch = true, key = "resale:1", kind = "resale", rep = "daily", gold = 75000, minutes = 12, capital = 100000, unit = 5000 },
+			{ batch = true, key = "craft:2", kind = "craft", rep = "daily", gold = 100000, minutes = 10, capital = 600000, unit = 60000, days = 2, needs = "tailoring" },
+			{ batch = true, key = "flip:3", kind = "flip", rep = "once", gold = 80000, minutes = 5, capital = 1500000, unit = 1500000, days = 2 },
+		},
+		l45 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", per = 60000, cap = 90, after = 24000, days = 1, market = 0.6 },
+			{ hourly = true, key = "farm:o1", kind = "gather", per = 48000 },
+			{ batch = true, key = "resale:1", kind = "resale", rep = "daily", gold = 120000, minutes = 12, capital = 100000, unit = 5000 },
+			{ batch = true, key = "craft:2", kind = "craft", rep = "daily", gold = 240000, minutes = 10, capital = 600000, unit = 60000, days = 2 },
+			{ batch = true, key = "flip:3", kind = "flip", rep = "once", gold = 80000, minutes = 5, capital = 1500000, unit = 1500000, days = 2 },
+			{ batch = true, key = "junk", kind = "junk", rep = "once", gold = 20000, minutes = 3, capital = 0, unit = 0, market = 0 },
+		},
+		-- Nothing to farm measured yet.
+		u25 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", days = 1 },
+			{ hourly = true, key = "farm:c2", kind = "farm", days = 1 },
+			{ batch = true, key = "resale:1", kind = "resale", rep = "daily", gold = 75000, minutes = 12, capital = 100000, unit = 5000 },
+		},
+		farm45 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", per = 60000, cap = 90, after = 24000, days = 1 },
+		},
+	},
+	-- A day's plan (`plan_day`, `G.PlanDay`): the blocks in order, each
+	-- { key, minutes, gold, capital }. `left`: the days to the deadline.
+	goal_day = {
+		{ set = "l25", cash = 1, reserve = 0.25, minutes = 150, first = true, expect = { { "farm:c1", 150.0, 47500.0, 0.0 } } }, -- 1 copper: what needs no gold
+		{ set = "l25", cash = 1, reserve = 0.25, minutes = 150, first = true, with = "herbalism", expect = { { "farm:c1", 90.0, 37500.0, 0.0 }, { "farm:o1", 60.0, 20000.0, 0.0 } } }, -- herbalism taken up
+		{ set = "l45", cash = 30000, reserve = 0.25, minutes = 120, first = true, expect = { { "resale:1", 2.6999999999999997, 26999.999999999996, 22499.999999999996 }, { "junk", 3.0, 20000.0, 0.0 }, { "farm:c1", 90.0, 90000.0, 0.0 }, { "farm:o1", 24.299999999999997, 19439.999999999996, 0.0 } } }, -- 3 g: the resale in part
+		{ set = "l45", cash = 114001, reserve = 0.25, minutes = 120, first = false, left = 29, expect = { { "resale:1", 10.260000000000002, 102600.00000000001, 85500.00000000001 }, { "farm:c1", 90.0, 90000.0, 0.0 }, { "farm:o1", 19.739999999999995, 15791.999999999996, 0.0 } } }, -- the return on the gold decides
+		{ set = "l45", cash = 2000000, reserve = 0.25, minutes = 120, first = true, expect = { { "craft:2", 10.0, 240000.0, 600000.0 }, { "resale:1", 12.0, 120000.0, 100000.0 }, { "junk", 3.0, 20000.0, 0.0 }, { "farm:c1", 95.0, 92000.0, 0.0 } } }, -- every rung
+		{ set = "l45", cash = 2000000, reserve = 0, minutes = 120, first = true, left = 2, expect = { { "resale:1", 12.0, 120000.0, 100000.0 }, { "junk", 3.0, 20000.0, 0.0 }, { "farm:c1", 90.0, 90000.0, 0.0 }, { "farm:o1", 15.0, 12000.0, 0.0 } } }, -- nothing back after the deadline
+		{ set = "l45", cash = 2000000, reserve = 0.25, minutes = 120, first = false, expect = { { "craft:2", 10.0, 240000.0, 600000.0 }, { "resale:1", 12.0, 120000.0, 100000.0 }, { "farm:c1", 98.0, 93200.0, 0.0 } } }, -- the one-offs gone
+		{ set = "l10", cash = 0, reserve = 0.25, minutes = 180, first = true, expect = { { "farm:c1", 180.0, 16800.0, 0.0 } } }, -- past the cap
+		{ set = "farm45", cash = 1, reserve = 0, minutes = 5, first = true, expect = {  } }, -- too short to start
+	},
+	-- The mean path (`ladder`, `G.Ladder`) and the Monte Carlo (`odds`,
+	-- `G.Simulate`) of a goal: `target` copper in `days`, `minutes` a day,
+	-- `share` of days played, the `reserve`, what is `realised` of the plan,
+	-- the day's spread `sd`; `paths` paths, the seed `seed_of(target, days,
+	-- 0)`. With `up`, the levers (`levers`, `G.Levers`) and the best.
+	goal_odds = {
+		{ set = "l25", cash = 1, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = true, p = 0.0, tenths = 0, likely = 24, median = 17, n = 24, mean_day = 17, today = 18750.0, stages = { { 0, 0 }, { 1, 1 } } } },
+		{ set = "l25", cash = 1, target = 1000000, days = 30, minutes = 45, paths = 200, expect = { measurable = true, p = 0.945, tenths = 9, likely = 24, median = 16, n = 30, mean_day = 16, today = 18750.0, stages = { { 0, 0 }, { 1, 1 } } } },
+		{ set = "l10", cash = 1, target = 1000000, days = 7, minutes = 20, paths = 100, expect = { measurable = true, p = 0.0, tenths = 0, likely = 90, median = 57, n = 90, mean_day = 55, today = 2666.6666666666665, stages = { { 0, 0 }, { 1, 2 } } } }, -- out of reach
+		{ set = "l25", cash = 1, target = 1000000, days = 14, minutes = 45, paths = 200, share = 0.7, reserve = 0.25, realised = 0.8, sd = 0.3, up = "long", up_minutes = 90, expect = { measurable = true, p = 0.115, tenths = 1, likely = 42, median = 28, n = 42, mean_day = 27, today = 15000.0, stages = { { 0, 0 }, { 1, 1 } }, levers = { { "more_time", "", 2, 32 }, { "one_more_day", "", 2, 34 }, { "profession", "tailoring", 2, 39 }, { "profession", "herbalism", 1, 42 }, { "no_reserve", "", 1, 39 } }, best = "more_time" } },
+		{ set = "l45", cash = 50000, target = 5000000, days = 30, minutes = 90, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.95, tenths = 10, likely = 28, median = 20, n = 30, mean_day = 19, today = 147500.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 2 } } } },
+		{ set = "u25", cash = 1, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = false, p = 0.0, tenths = 0, likely = nil, median = nil, n = 0, mean_day = nil, today = 0.0, stages = {  } } }, -- nothing measured
+		{ set = "l45", cash = 1000000, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 0, median = 0, n = 1, mean_day = 0, today = 400000.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 0 } } } }, -- there already
+	},
+	-- The next steps (`next_steps`, `G.NextSteps`) of a day's plan (or of the
+	-- mean path's today when `ladder`), with the chip and the minutes done.
+	goal_steps = {
+		{ set = "l45", cash = 2000000, reserve = 0.25, minutes = 120, chip = "long", progress = 0, n = 3, expect = { { place = "merchant", keys = "junk,resale:1", minutes = 9.0, gold = 20000.0, capital = 100000.0, measure = false }, { place = "auction", keys = "resale:1,craft:2", minutes = 9.333333333333334, gold = 120000.0, capital = 600000.0, measure = false }, { place = "craft", keys = "craft:2", minutes = 3.3333333333333335, gold = 0.0, capital = 0.0, measure = false } } },
+		{ set = "l45", cash = 2000000, reserve = 0.25, minutes = 180, chip = "usual", progress = 0, n = 6, expect = { { place = "merchant", keys = "junk,resale:1", minutes = 9.0, gold = 20000.0, capital = 100000.0, measure = false }, { place = "auction", keys = "resale:1,craft:2", minutes = 9.333333333333334, gold = 120000.0, capital = 600000.0, measure = false }, { place = "craft", keys = "craft:2", minutes = 3.3333333333333335, gold = 0.0, capital = 0.0, measure = false }, { place = "auction", keys = "craft:2", minutes = 3.3333333333333335, gold = 240000.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 30.0, gold = 30000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false } } },
+		{ set = "farm45", cash = 1, reserve = 0, minutes = 90, chip = "short", progress = 0, n = 3, expect = { { place = "farm", keys = "farm:c1", minutes = 20.0, gold = 20000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 20.0, gold = 20000.0, capital = 0.0, measure = false } } },
+		{ set = "farm45", cash = 1, reserve = 0, minutes = 90, chip = "long", progress = 10, n = 5, expect = { { place = "farm", keys = "farm:c1", minutes = 35.0, gold = 35000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 45.0, gold = 45000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 10.0, gold = 10000.0, capital = 0.0, measure = false } } },
+		{ set = "u25", cash = 1, reserve = 0, minutes = 45, chip = "usual", progress = 0, n = 3, ladder = true, target = 1000000, days = 7, expect = { { place = "farm", keys = "farm:c1", minutes = 10.0, gold = nil, capital = 0.0, measure = true } } },
+	},
+	-- What the checkpoints say (`realisation`, `G.Realisation`): each
+	-- { at, minutes, gold, planned (nil: no plan), pm (planned minutes) }.
+	goal_realised = {
+		{ cps = {}, expect = { factor = 1.0, observed = nil, sessions = 0, pace = nil, spread = 0.22, time_ratio = nil, minutes = 0.0 } },
+		{ cps = { { at = 1000, minutes = 60, gold = 5000, planned = 10000, pm = 45 } }, expect = { factor = 0.9375, observed = 0.5, sessions = 1, pace = 5000.0, spread = 0.22, time_ratio = 1.3333333333333333, minutes = 60.0 } },
+		{ cps = { { at = 1000, minutes = 60, gold = 5000, planned = 10000, pm = 45 }, { at = 2000, minutes = 30, gold = 9000, planned = 4000, pm = 45 }, { at = 3000, minutes = 4, gold = 100000, planned = 100, pm = 45 }, { at = 4000, minutes = 90, gold = -2000, planned = 12000, pm = 45 } }, expect = { factor = 0.8384615384615384, observed = 0.46153846153846156, sessions = 3, pace = 4000.0, spread = 0.5634186960057554, time_ratio = 1.3333333333333333, minutes = 180.0 } },
+		{ cps = { { at = 1000, minutes = 30, gold = 3000, pm = 45 }, { at = 2000, minutes = 20, gold = 1500, pm = 20 } }, expect = { factor = 1.0, observed = nil, sessions = 0, pace = 5400.0, spread = 0.22, time_ratio = 0.7692307692307693, minutes = 50.0 } },
+		{ cps = { { at = 1, minutes = 60, gold = 60000, planned = 10000, pm = 90 } }, expect = { factor = 1.25, observed = 3.0, sessions = 1, pace = 60000.0, spread = 0.22, time_ratio = 0.6666666666666666, minutes = 60.0 } }, -- far above the plan: three times at most
+	},
+	-- A farm spot as an activity (`farm_activity`, `G.FarmActivity`).
+	goal_farm = {
+		{ pace = 120, per_kill = 912, cap_kills = 16, after_cap = 815, expect = { per = 109440.0, cap = 8.0, after = 97800.0, market = 0.10635964912280702, days = 1, basis = "measured_here" } },
+		{ pace = 46, per_kill = 1036, cap_kills = 50, after_cap = 74, expect = { per = 47656.0, cap = 65.21739130434783, after = 3404.0, market = 0.9285714285714286, days = 1, basis = "measured_here" } },
+		{ per_kill = 500, expect = { per = nil, cap = nil, after = 0.0, market = 1.0, days = 1, basis = "unmeasured" } }, -- not measured
+		{ pace = 60, per_kill = 300, cap_kills = 10, after_cap = 300, expect = { per = 18000.0, cap = 10.0, after = 18000.0, market = 0.0, days = 0, basis = "measured_here" } }, -- a merchant's worth: the market does not move it
+		{ pace = 30, per_kill = 0, cap_kills = 5, after_cap = 0, expect = { per = 0.0, cap = 10.0, after = 0.0, market = 1.0, days = 1, basis = "measured_here" } },
+	},
+	-- The time chips' minutes (`chip_minutes`, `G.ChipMinutes`), the share
+	-- of days played and the next round amount.
+	goal_chip = {
+		{ chip = "short", days = {}, expect = { minutes = 20.0, own = false } },
+		{ chip = "usual", days = { 30, 30, 30, 30, 30, 30 }, expect = { minutes = 45.0, own = false } },
+		{ chip = "short", days = { 60, 120, 90, 30, 180, 0, 150, 240 }, expect = { minutes = 75.0, own = true } },
+		{ chip = "usual", days = { 60, 120, 90, 30, 180, 0, 150, 240 }, expect = { minutes = 120.0, own = true } },
+		{ chip = "long", days = { 60, 120, 90, 30, 180, 0, 150, 240 }, expect = { minutes = 165.0, own = true } },
+		{ known = 5, played = 5, expect = { share = nil } },
+		{ known = 10, played = 7, expect = { share = 0.7 } },
+		{ known = 35, played = 40, expect = { share = 1.0 } },
+		{ gold = 1, expect = { round = 100000 } },
+		{ gold = 100000, expect = { round = 250000 } },
+		{ gold = 370000, expect = { round = 500000 } },
+		{ gold = 1200000, expect = { round = 2500000 } },
+		{ gold = 99999999, expect = { round = 100000000 } },
+	},
 }

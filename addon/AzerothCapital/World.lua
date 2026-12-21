@@ -769,8 +769,10 @@ end
 -- The best spots to farm for the character's level: this zone's and the
 -- nearby ones', by what a kill (an opening, a cast) is worth here, at
 -- most W.TOP. Returns the list ({ key, map, x, y, v, place }) and what
--- was left out ({ elite, level, skill }).
-function W.FarmSpots(level, map)
+-- was left out ({ elite, level, skill }). `lacking`: the herbs, veins and
+-- fishing spots of a skill the character does not have are listed too,
+-- each with `needs` (the profession's key), for Goal.lua's lever.
+function W.FarmSpots(level, map, lacking)
 	local d = W.Ensure()
 	if not d then return nil end
 	level = tonumber(level) or (UnitLevel and UnitLevel("player")) or 1
@@ -794,17 +796,23 @@ function W.FarmSpots(level, map)
 				elseif num(s[6]) < level - W.BELOW or num(s[5]) > level + W.ABOVE then
 					left.level, ok = left.level + 1, false
 				end
-			elseif ok and kind == "o" then
+			end
+			local needs
+			if ok and kind == "o" then
 				local need = num(s[15]) == 1 and "herbalism" or (num(s[15]) == 2 and "mining" or nil)
-				if not (need and have[need]) then left.skill, ok = left.skill + 1, false else left.nodes = left.nodes + 1 end
+				if need and not have[need] and lacking then
+					needs = need
+				elseif not (need and have[need]) then left.skill, ok = left.skill + 1, false else left.nodes = left.nodes + 1 end
 			elseif ok and kind == "f" then
-				if not have.fishing then left.skill, ok = left.skill + 1, false end
+				if not have.fishing and lacking then
+					needs = "fishing"
+				elseif not have.fishing then left.skill, ok = left.skill + 1, false end
 			end
 			if ok then
 				local v = W.KillValue(key)
 				if v and v.per_kill > 0 then
 					local name = kind == "f" and (zoneName(m) or "") or s[1]
-					out[#out + 1] = { key = key, map = m, x = x, y = y, v = v, place = place(name, m, x, y) }
+					out[#out + 1] = { key = key, map = m, x = x, y = y, v = v, place = place(name, m, x, y), needs = needs }
 				end
 			end
 		end
@@ -813,8 +821,17 @@ function W.FarmSpots(level, map)
 		if a.v.per_kill ~= b.v.per_kill then return a.v.per_kill > b.v.per_kill end
 		return a.key < b.key
 	end)
-	for k = #out, W.TOP + 1, -1 do out[k] = nil end
-	return out, left, map
+	-- The best W.TOP the character can farm (and as many of a skill it
+	-- lacks, when asked).
+	local kept, own, other = {}, 0, 0
+	for _, spot in ipairs(out) do
+		if spot.needs then
+			if other < W.TOP then kept[#kept + 1], other = spot, other + 1 end
+		elseif own < W.TOP then
+			kept[#kept + 1], own = spot, own + 1
+		end
+	end
+	return kept, left, map
 end
 
 local UNIT = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a gathering" }, f = { "a lancio", "a cast" } }
