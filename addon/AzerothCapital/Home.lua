@@ -8,10 +8,12 @@
 --     farm spots of the character's level where its own pace was measured, the enchanting requests it can fulfil, the
 --     next stretch of a profession's path, a merchant's limited goods due
 --     back (H.Ranking, with the chips' filter: H.FILTERS);
---   * over them, the one action now (H.Hero): where the player stands the
---     guide's step there (Session.lua), the app's plan while fresh, else
---     the best of the list; with the button that does its first step
---     (H.Action), the same in the next-step bar (Hud.lua).
+--   * over them, the one action now (H.Hero): with a goal under way
+--     (Goal.lua) the goal's first step (H.GoalHero, its button
+--     H.StepAction); else where the player stands the guide's step there
+--     (Session.lua), the app's plan while fresh, else the best of the
+--     list; with the button that does its first step (H.Action), the same
+--     in the next-step bar (Hud.lua).
 -- The feed is News.lua's. Nothing here buys, posts or crafts: a row leads
 -- to where the player does it, and every purchase, post and craft stays
 -- the player's click on the game's own button.
@@ -926,6 +928,8 @@ function H.RateText(rate)
 end
 
 -- The one action now, at the top of Today and in the next-step bar:
+--   0. a goal under way (Goal.lua): its first step (H.GoalHero), after
+--      the app's new data to load only;
 --   1. new data from the app, or a step where the player stands (the
 --      profession window, the mailbox, the bank, a merchant, the auction
 --      house): the guide's step there (Session.lua S.Next), whose button
@@ -938,7 +942,7 @@ end
 --   4. the guide's step otherwise (the auction house to open, a rank to
 --      learn, what to sell);
 --   5. nothing left: all done, with the session's gold.
--- { source = "guide" | "opportunity" | "done", title, figures, detail,
+-- { source = "goal" | "guide" | "opportunity" | "done", title, figures, detail,
 -- item, kind, gold, minutes, rate, tip, o, next, button = { kind = "guide"
 -- (the guide's own: `key` at the auction house) | "action" | "open" |
 -- "none", label, enabled, run, prof, spell } }. Every one action with a

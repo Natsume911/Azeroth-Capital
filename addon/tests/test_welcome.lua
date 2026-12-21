@@ -367,6 +367,96 @@ do
 	ns.Touch()
 end
 
+-- ------------------------------------------ the first ten minutes: a goal
+-- A new character, far from an auction house: the goal is chosen from the
+-- card's chips (two clicks), and the first step is the goal's: with
+-- nothing measured yet, «farm here 10 minutes», said as it is, with the
+-- way to the spot. Today then is the home, whose one action is that step.
+-- The welcome is over once there are prices too.
+do
+	C_AddOns.GetAddOnInfo = function(name)
+		if name ~= "AzerothCapital_World" then return nil, nil, nil, false, "MISSING" end
+		return name, "Azeroth Capital - World", "", true, "DEMAND_LOADED"
+	end
+	C_AddOns.LoadAddOn = function(name)
+		if name ~= "AzerothCapital_World" then return false, "MISSING" end
+		dofile("world_fixture.lua")
+		return true
+	end
+	local names = { [1429] = "Elwynn Forest", [1436] = "Westfall" }
+	C_Map.GetMapInfo = function(id) return { mapID = id, name = names[id] or "?", parentMapID = 0 } end
+	mock.position = { map = 1429, x = 0.4125, y = 0.655, name = "Elwynn Forest" }
+	local G, H = ns.Goal, ns.Home
+	local money = mock.player.money
+	mock.player.money = 1
+	AzerothCapitalDB.guide = nil
+	local scan, scans = AzerothCapitalDB.scan, AzerothCapitalDB.scans
+	AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil
+	-- (Asked before, when this client had no way to load it.)
+	ns.World.state = nil
+	ns.World.Ensure()
+	ns.Touch()
+	ns.Command("start")
+	local function chips(list)
+		local out = {}
+		for _, b in ipairs(list) do if b:IsShown() then out[#out + 1] = b.label:GetText() end end
+		return table.concat(out, " ")
+	end
+	local function chip(list, label)
+		for _, b in ipairs(list) do if b:IsShown() and b.label:GetText() == label then return b end end
+	end
+	local c = card()
+	check(f:IsShown() and Wc.Active() and Wc.TodayFirst() and not c.rows[4].done and c.rows[4].title == "4. Choose a goal", "the welcome under way, the goal to choose")
+	check(chips(f.amounts) == "10g 50g 100g 250g 500g" and chips(f.spans) == "1 week 2 weeks 1 month", "its chips on the card: the amounts, the deadlines: " .. chips(f.amounts) .. " / " .. chips(f.spans))
+	for _, b in ipairs(f.amounts) do seen[#seen + 1] = tostring(b.label:GetText()) end
+	for _, b in ipairs(f.spans) do seen[#seen + 1] = tostring(b.label:GetText()) end
+	-- Today, the first time: the five steps, and the same chips under them.
+	T.ShowTab("today")
+	local today = T.panes.today
+	check(today.steps[5].text:IsShown() and today.goal:IsShown() and today.goal.words.goal:GetText() == "Goal:" and not today.hero:IsShown(),
+		"Today the first time: the steps, and the goal's chips under them")
+	-- Two clicks.
+	chip(f.amounts, "100g"):Click()
+	check(G.Get() == nil and chip(f.amounts, "100g").on:IsShown(), "the first click: the amount chosen")
+	chip(f.spans, "1 week"):Click()
+	local goal = G.Get()
+	check(goal and goal.target == 1000000 and goal.days == 7 and goal.chip == "usual", "the second: 100g in a week, at the usual play time")
+	c = card()
+	check(c.rows[4].done and has(c.rows[4].lines[1], "100g by ") and has(c.rows[4].lines[1], "farm 10 minutes and I'll tell you the odds") and c.rows[4].lines[2] == "change it any time in Today"
+		and chips(f.amounts) == "" and chips(f.spans) == "", "4. ticked: the goal in one line, honest about the odds; the chips gone: " .. joined(c.rows[4].lines))
+	check(c.rows[5].title == "5. Your first step" and has(c.rows[5].lines[1], "Measure: ") and has(c.rows[5].lines[1], "for 10 min, then I'll tell you what it pays")
+		and has(joined(c.rows[5].lines), "not measured yet"), "5. the honest first step: farm here 10 minutes: " .. joined(c.rows[5].lines))
+	check(c.rows[5].button == "Take me there", "with the way to the spot: " .. tostring(c.rows[5].button))
+	check(not c.rows[5].done and Wc.Active() and not (AzerothCapitalDB.guide or {}).done and not f.after:IsShown(), "no prices yet: the welcome goes on (the first scan brings it back)")
+	-- Its button: the way set, noted.
+	mock.userWaypoint = nil
+	f.rows[5].button:Click()
+	check(mock.userWaypoint ~= nil and AzerothCapitalDB.guide.acted ~= nil, "the button: the way to the spot, noted")
+	-- Today is the home now: the goal's card, the step as the one action.
+	T.Refresh()
+	check(not Wc.TodayFirst() and today.hero:IsShown() and not today.steps[1].text:IsShown() and has(today.guideTitle:GetText(), "Measure: ")
+		and today.goal:IsShown() and has(today.goal.title:GetText(), "100g by "), "Today: the goal's card and its first step: " .. strip(today.guideTitle:GetText()))
+	seen[#seen + 1] = tostring(today.guideTitle:GetText())
+	seen[#seen + 1] = tostring(today.goal.title:GetText())
+	-- The prices come: the welcome is over, with the step on the card.
+	AzerothCapitalDB.scan, AzerothCapitalDB.scans = scan, scans
+	ns.Touch()
+	Wc.Refresh()
+	c = card()
+	check(c.rows[3].done and c.rows[5].done and c.rows[5].title == "5. Your first step" and AzerothCapitalDB.guide.done ~= nil and f.after:IsShown(),
+		"with prices: the welcome has done its job: " .. joined(c.rows[5].lines))
+	-- Without a goal: the first opportunity, as before.
+	G.Clear()
+	ns.Touch()
+	Wc.Refresh()
+	c = card()
+	check(not c.rows[4].done and c.rows[5].title == "5. Your first opportunity" and chips(f.amounts) ~= "", "no goal: the first opportunity, and the chips again: " .. c.rows[5].title)
+	f:Hide()
+	T.frame:Hide()
+	mock.player.money = money
+	ns.Touch()
+end
+
 -- --------------------------------------------------- the game's glyphs
 do
 	local bad = {}

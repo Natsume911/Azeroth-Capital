@@ -261,6 +261,20 @@ do
 	T.Resize(T.MIN_W, T.MIN_H)
 	check(T.panes.production.crafts:Capacity() < 15 and T.panes.market.best:Capacity() >= 2, "a short window: fewer rows")
 	check(H.rows >= 4 and H.width == T.MIN_W - 20 - 24, "Today at the smallest: still four rows or more: " .. H.rows)
+	-- Past the welcome, the goal's invitation sits over the list (one line
+	-- of chips in Italian, at the narrowest too): three rows or more; put
+	-- away, four again.
+	local tab, guide = T.tab, AzerothCapitalDB.guide
+	AzerothCapitalDB.guide = { done = mock.now }
+	T.ShowTab("today")
+	T.Refresh()
+	check(not ns.Welcome.TodayFirst() and T.panes.today.goal:IsShown() and H.goalH > 0 and H.goalH <= 40 and H.rows >= 3,
+		"the goal's invitation over the list at the smallest: one line, three rows or more: " .. H.rows .. ", " .. H.goalH)
+	T.SetGoalHidden(true)
+	check(H.rows >= 4 and H.goalH == 0 and not T.panes.today.goal:IsShown(), "the invitation put away: four rows or more: " .. H.rows)
+	T.SetGoalHidden(false)
+	AzerothCapitalDB.guide = guide
+	T.ShowTab(tab)
 	check(T.panes.professions.fits >= 4, "Professions at the smallest: four cards or more: " .. T.panes.professions.fits)
 	check(T.panes.services.fit < 1 and T.panes.vendor.fit < 1, "Services and Vendor flip scaled down to fit: " .. string.format("%.2f", T.panes.services.fit))
 	T.Resize(819, 522)

@@ -51,6 +51,24 @@
 --                               planned, rate } (nil without a goal).
 --   G.Checkpoints()             the sessions checked, oldest first, and
 --                               G.Realised(): what they say (realisation).
+--   G.Shown()                   what a page shows of the odds and the
+--                               lever without working anything out, and
+--                               G.Work(): the work asked for, spread over
+--                               the next frames out of combat (a page
+--                               drawn never calls G.Odds or G.Lever).
+--   G.Steps()                   the next steps for the pages, once per
+--                               change: { steps, over, acts }; nil without
+--                               a goal under way.
+--   G.Card(lang)                the goal as Today's card, the bar and the
+--                               welcome show it: its state, its line, the
+--                               lever's line, how far it is, the steps.
+--   G.Presets(lang), G.Amounts()  the chips a goal is chosen from.
+--   G.BarText(lang)             the bar's goal line and how far it is.
+--   G.SessionSummary(kept), G.SessionText(s, lang)
+--                               the session against the plan and the
+--                               goal's odds now, for its summary card.
+--   G.WhenText(t, lang), G.PercentText(p, lang)
+--                               a day and a chance as the pages say them.
 --   G.Lines(lang)               the goal in a few lines of text (/ac goal).
 --   G.Command(rest)             /ac goal [50|100|250|500|next]
 --                               [week|2weeks|month] [short|usual|long],
@@ -85,7 +103,7 @@ G.KEEP, G.KEEP_DAYS, G.MIN_PLAY_DAYS = 60, 400, 7
 G.DAY_SD, G.MEASURE = 0.22, 10
 G.M = 2147483647
 -- The time chips: the stated minutes a day until a week of play is
--- measured (Today's 20, 45, 90), the quantile of the player's own minutes
+-- measured (20, 45, 90), the quantile of the player's own minutes
 -- a day then, a farming step's longest block, the next chip up.
 G.CHIPS = {
 	short = { minutes = 20, q = 0.25, step = 20, up = "usual" },
@@ -913,6 +931,7 @@ local KINDS = { c = "farm", o = "gather", f = "fish" }
 -- figure comes from.
 function G.SourceText(a, lang)
 	if a.basis == "measured_here" then
+		if num(a.evidence) == 1 then return TL(lang, "il tuo ritmo qui (1 sessione)", "your pace here (1 session)") end
 		return string.format(TL(lang, "il tuo ritmo qui (%d sessioni)", "your pace here (%d sessions)"), num(a.evidence))
 	elseif a.basis == "measured_elsewhere" then
 		return TL(lang, "il tuo ritmo in altri posti", "your pace on other spots")
@@ -993,7 +1012,7 @@ local function bagActivities(out)
 	end
 	if junk > 0 then
 		local a = G.Batch("junk", "junk", "once", junk, reach("merchant") + A.merchantSell, 0, 0)
-		a.market, a.what = 0, string.format(T("Vendi al mercante %d oggetti", "Sell %d items to a merchant"), n)
+		a.market, a.what = 0, n == 1 and T("Vendi al mercante 1 oggetto", "Sell 1 item to a merchant") or string.format(T("Vendi al mercante %d oggetti", "Sell %d items to a merchant"), n)
 		a.where = T("un mercante", "a merchant")
 		out[#out + 1] = a
 	end
@@ -1007,7 +1026,7 @@ local function bagActivities(out)
 	if sell > 0 then
 		local a = G.Batch("sell", "sell", "once", sell, reach("auction") + A.post * lines, 0, 0)
 		a.cashDays, a.item = 1, first
-		a.what = string.format(T("Metti all'asta %d oggetti delle borse", "Post %d items from your bags"), lines)
+		a.what = lines == 1 and T("Metti all'asta 1 oggetto delle borse", "Post 1 item from your bags") or string.format(T("Metti all'asta %d oggetti delle borse", "Post %d items from your bags"), lines)
 		a.where = T("casa d'aste", "auction house")
 		out[#out + 1] = a
 	end
@@ -1240,9 +1259,13 @@ function G.Shown()
 		drawing = was
 		due = not (holds(cache.odds, coarse, fine) and holds(cache.lever, coarse, fine))
 	end
+	-- While new ones are on their way, the goal's last ones stay on show;
+	-- not a «farm first» the player has answered since.
 	local id = goalId(g)
 	local o, l = cache.odds, cache.lever
-	return { odds = o and o.id == id and o.value or nil, lever = l and l.id == id and l.value or nil, at = o and o.id == id and o.at or nil, pending = due }
+	if o and (o.id ~= id or (due and not o.value.measurable)) then o = nil end
+	if l and (l.id ~= id or not o) then l = nil end
+	return { odds = o and o.value or nil, lever = l and l.value or nil, at = o and o.at or nil, pending = due }
 end
 
 -- Nothing kept (the tests; a character changed).
@@ -1569,7 +1592,7 @@ end
 function G.Card(lang)
 	local g = G.Get()
 	if not g then
-		return { state = "none", title = TL(lang, "Il tuo obiettivo:", "Your goal:") }
+		return { state = "none", title = TL(lang, "Obiettivo:", "Goal:") }
 	end
 	local cash = (GetMoney and GetMoney()) or 0
 	local card = { goal = g, gold = cash, progress = clamp(cash / math.max(g.target, 1), 0, 1) }

@@ -65,6 +65,7 @@ P.KEYS = {
 	{ "reset", "Rilevamento del reset del mercato", "Market reset detection", "job" },
 	{ "tooltip", "Tooltip degli oggetti", "Item tooltip", "call" },
 	{ "today", "Oggi e la barra del prossimo passo, disegnati", "Today and the next-step bar, drawn", "call" },
+	{ "goal", "Probabilità dell'obiettivo", "The goal's odds", "job" },
 }
 
 local stats = {}

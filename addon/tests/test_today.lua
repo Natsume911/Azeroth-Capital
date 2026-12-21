@@ -52,6 +52,9 @@ mock.fire("PLAYER_LOGIN")
 local db = AzerothCapitalDB
 db.settings.autoScan = false
 db.guide = { done = mock.now }
+-- (The goal's invitation on Today is put away here: its card, its steps
+-- and the rows they leave the list are test_goalui.lua's.)
+db.settings.goalInvite = false
 AzerothCapitalAppData = nil
 local H, T, S, W, F, Th, U, O = ns.Home, ns.Terminal, ns.Session, ns.World, ns.Farming, ns.Theme, ns.Hud, ns.Options
 check(H and T and S and W and F and Th and U and #ns.MissingFiles() == 0, "the files load, Theme.lua and Hud.lua with them")

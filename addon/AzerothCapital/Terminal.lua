@@ -971,6 +971,8 @@ T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf
 --   * one line: the gold the character has, the gold this session made,
 --     the day's number when the app sent one, where the prices come from
 --     and how old they are (today's figures on hover: T.FigureLines);
+--   * the goal's card (T.FillGoal, below): the chips to choose one, or
+--     its odds, its bar and, under the one action, its next steps;
 --   * the one action now (Home.lua H.Hero): what, about how much, how
 --     long, how sure, with one big button that does its first step (a
 --     secure one when it opens a profession, the terminal being closed in
@@ -1282,11 +1284,11 @@ end
 -- «Obiettivo da zero» on Today (Goal.lua G.Card says what; nothing here
 -- works the odds out):
 --   * no goal: one line that reads as a sentence, every word a chip to
---     click: «Il tuo obiettivo: [10g] [50g] [100g] … entro [1 settimana]
+--     click: «Obiettivo: [10g] [50g] [100g] … entro [1 settimana]
 --     [2 settimane] [1 mese]». An amount and a deadline: two clicks, and
 --     the goal is set (the usual play time, changed after). Never a typed
---     number. «Nascondi» puts the invitation away (/ac goal brings it
---     back);
+--     number. The small close button puts the invitation away (/ac goal
+--     brings it back);
 --   * a goal: the target and the deadline with the odds and the likely
 --     day in one line, a bar from nothing to the target with the gold
 --     now, the one change that helps most, and «Cambia» (the chips again,
@@ -1306,7 +1308,9 @@ end
 
 -- The invitation put away or brought back (remembered for the account).
 function T.SetGoalHidden(on)
-	if ns.db then ns.db.settings.goalInvite = (on and false) or nil end
+	if ns.db then
+		if on then ns.db.settings.goalInvite = false else ns.db.settings.goalInvite = nil end
+	end
 	T.goalPick = nil
 	T.Refresh()
 	return T.GoalHidden()
@@ -1427,7 +1431,11 @@ function T.BuildGoal(p)
 	g.change = smallButton(g, function() T.ChangeGoal(true) end)
 	g.clear = smallButton(g, T.ClearGoal)
 	g.cancel = smallButton(g, function() T.ChangeGoal(false) end)
-	g.hide = smallButton(g, function() T.SetGoalHidden(true) end)
+	-- The invitation put away: the game's small close button.
+	g.hide = CreateFrame("Button", nil, g, "UIPanelCloseButton")
+	g.hide:SetSize(22, 22)
+	g.hide:SetScript("OnClick", function() ns.Safe(T.SetGoalHidden, true) end)
+	g.hide:Hide()
 	g.hide:SetScript("OnEnter", function(self)
 		showLines(self, { ns.T("Nascondi", "Hide"), ns.T("Toglie l'invito da Oggi. /ac goal lo riporta.", "Takes the invitation off Today. /ac goal brings it back.") })
 	end)
@@ -1437,9 +1445,9 @@ function T.BuildGoal(p)
 	p.goalSteps = { goalStepRow(p), goalStepRow(p) }
 end
 
--- The chips' text width, as the other chips'.
+-- A chip as wide as its words (the small font: about 6 px a letter).
 local function chipWidth(label)
-	return math.max(40, math.min(150, (ns.Results and ns.Results.Chars and ns.Results.Chars(label) or 8) * 7 + 16))
+	return math.max(36, math.min(150, (ns.Results and ns.Results.Chars and ns.Results.Chars(label) or 8) * 6 + 12))
 end
 
 -- The card's chips laid out as a sentence from `y` down, wrapping at the
@@ -1490,7 +1498,7 @@ local function flowGoal(g, y, times, right)
 			end
 		end
 	end
-	word(g.words.goal, ns.T("Il tuo obiettivo:", "Your goal:"))
+	word(g.words.goal, ns.T("Obiettivo:", "Goal:"))
 	chips(g.amounts, presets.amounts, pick.target)
 	word(g.words.by, ns.T("entro", "within"))
 	chips(g.spans, presets.spans, pick.days)
@@ -1560,8 +1568,10 @@ function T.FillGoal(p, top)
 			local right = 0
 			local corner
 			if card.state == "none" then
-				corner = g.hide
-				corner:SetText(ns.T("Nascondi", "Hide"))
+				g.hide:ClearAllPoints()
+				g.hide:SetPoint("TOPRIGHT", g, "TOPRIGHT", -3, -5)
+				g.hide:Show()
+				right = 28
 			elseif pick and pick.changing then
 				corner = g.cancel
 				corner:SetText(ns.T("Annulla", "Cancel"))
@@ -1996,6 +2006,9 @@ local function fillToday(p)
 		fillStepButton(p, steps)
 		-- The goal's chips under the steps (the fourth is choosing one).
 		T.FillGoal(p, -40 - #steps * 50 - 4)
+		-- (It takes no room of the home's, which is not shown.)
+		HOME.goalH, HOME.stepsH = 0, 0
+		if p.placed ~= 0 then T.PlaceToday(p) end
 		return
 	end
 	local P = ns.Perf

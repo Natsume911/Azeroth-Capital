@@ -616,5 +616,65 @@ do
 	check(item.kind == "vendor" and not item.urgent and #mock.onScreen == 1, "a small one: the feed and the badge only")
 end
 
+-- ------------------------------------- near ties: the player's own results
+-- Rows that earn within a hair of each other (Learn.lua L.NEAR_TIE): the
+-- one the player has fewer results of goes first (L.BreakRanked), and its
+-- hover says why. Everything else keeps the order of the gold an hour.
+do
+	local L = ns.Learn
+	local c = ns.Char()
+	c.learn = nil
+	AzerothCapitalAppData = {
+		version = 2, generated = mock.now - 3600, market = "eu/normal/alliance",
+		prices = { [4368] = { 1000, 1100, 1 }, [8831] = { 1000, 1100, 1 } },
+		-- A: 4 goggles, +28s 40c, one in two sells in time. B: 4 lotus,
+		-- a little less.
+		deals = { { i = 4368, n = 4, max = 1000, sell = 1800, sold = 1, name = "Flying Tiger Goggles" }, { i = 8831, n = 4, max = 1000, sell = 1712, sold = 1, name = "Purple Lotus" } },
+		crafts = {}, shopping = {}, posts = {}, notices = {},
+	}
+	mock.now = mock.now + 5
+	ns.Touch()
+	local function deals()
+		local out = {}
+		for _, o in ipairs(H.Opportunities(20)) do if o.kind == "deal" then out[#out + 1] = o end end
+		return out
+	end
+	local d = deals()
+	check(#d == 2 and d[1].item == 4368 and d[2].item == 8831 and d[1].learnTie == nil and d[2].learnTie == nil and d[1].rate > d[2].rate,
+		"no result of the player's own: the order of the gold an hour")
+	-- Twelve auctions of A ended (six sold, six expired: one in two, as the
+	-- market says), three of B (two sold): B's chance is the less known.
+	for i = 1, 12 do L.Record(c, { kind = "deal", key = "4368", at = mock.now - i * 3600, e = i % 2 == 0 and "s" or "e" }) end
+	for i = 1, 3 do L.Record(c, { kind = "deal", key = "8831", at = mock.now - i * 3600, e = i < 3 and "s" or "e" }) end
+	mock.now = mock.now + 5
+	ns.Touch()
+	d = deals()
+	check(#d == 2 and d[1].item == 8831 and d[2].item == 4368, "level with each other: the one with fewer results goes first: " .. tostring(d[1] and d[1].what))
+	check(d[2].rate > d[1].rate and d[1].rate >= d[2].rate * (1 - L.NEAR_TIE), "only within a hair of it: " .. string.format("%.0f, %.0f", d[1].rate, d[2].rate))
+	check(d[1].learnTie == "alla pari con quella sopra: ne hai pochi risultati, vale la pena provarla" and d[2].learnTie == nil, "and says why: " .. tostring(d[1].learnTie))
+	check(d[1].learn and d[1].learn.cases == 3 and d[2].learn and d[2].learn.cases == 12, "each with its own results behind its chance of selling")
+	local tip = joined(H.Tip(d[1]))
+	check(has(tip, "Perché ora: ") and has(tip, "vale la pena provarla.") and has(tip, d[1].learn.text:sub(2)), "on hover, after why now: " .. tip)
+	check(H.LearnText({}) == nil and not has(joined(H.Tip({ what = "x", where = "y", gold = 100, minutes = 1, rate = 6000 })), "provarla"), "a row the results say nothing of: nothing added")
+	-- Far apart: nothing moves, whatever the results.
+	AzerothCapitalAppData.deals[2].sell = 1500
+	mock.now = mock.now + 5
+	ns.Touch()
+	d = deals()
+	check(d[1].item == 4368 and d[2].item == 8831 and d[2].learnTie == nil, "not level: the order of the gold an hour stays")
+	-- The tie-break failing leaves the ranking as it is.
+	local real = L.BreakRanked
+	L.BreakRanked = function() error("broken") end
+	mock.now = mock.now + 5
+	ns.Touch()
+	d = deals()
+	check(#d == 2 and d[1].item == 4368, "a failure there: the ranking stands")
+	L.BreakRanked = real
+	c.learn = nil
+	AzerothCapitalAppData = nil
+	mock.now = mock.now + 5
+	ns.Touch()
+end
+
 io.write(string.format("home tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

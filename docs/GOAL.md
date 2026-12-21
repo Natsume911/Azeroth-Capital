@@ -121,13 +121,20 @@ estimate. The odds are worked out again with it.
 
 ## Where to find it
 
-- **Addon**: `/ac goal` prints the goal, its odds, the lever, the rungs and
-  the next steps; `/ac goal 100 week usual`, `/ac goal next month long`,
+- **Addon**: *Today* has the goal's card (chosen in two clicks from chips:
+  an amount, a deadline; the odds and the likely day in one line, a bar,
+  the lever, the next three steps, the first of them the one action with
+  its button), the next-step bar a thin goal line, the session's card
+  *planned X, real Y* with the goal's odds now, and the welcome leads to a
+  goal and its first step (docs/ADDON.md). `/ac goal` prints the goal, its
+  odds, the lever, the rungs and the next steps; `/ac goal 100 week usual`, `/ac goal next month long`,
   `/ac goal clear`. The functions the addon's pages call are listed at the
   top of `Goal.lua` (`G.Set`, `G.Plan`, `G.Odds`, `G.Lever`, `G.Next`,
   `G.Checkpoint`). The odds take a tenth of a second or more in the game:
   they are worked out again when the goal, the day or the checkpoints
-  change, and at most every five minutes as the gold moves, never in combat.
+  change, and at most every five minutes as the gold moves, never in combat
+  and never while a page is drawn (`G.Shown` shows what is kept, `G.Work`
+  spreads the work over the next frames).
 - **App**: `zero_goal`, `zero_goal_steps`, `goal_presets`, `set_zero_goal`
   and `clear_zero_goal` in the engine's interface (`crates/capital-ffi`),
   with every block's what, where, minutes, gold and the source of its

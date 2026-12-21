@@ -322,6 +322,16 @@ do
 	check(c.learn.o[2] == "farm:c1234:" .. mock.now .. ":d:2000:5100:30::", "a session: its main source, its loot, what the row said: " .. tostring(c.learn.o[2]))
 	L.OnFarm({ m = 1429, at = mock.now - 600, e = mock.now, s = 600, c = 0, src = { h2447 = "3;0;2447:6" } })
 	check(c.learn.o[3] == "gather:h2447:" .. mock.now .. ":d::5000:10::", "gathering, no row for it: " .. tostring(c.learn.o[3]))
+	-- Today's farm rows are all of kind "farm": a herb's, a vein's or a
+	-- fishing spot's says "gather" (Home.lua), and is kept as gathering.
+	check(L.RowStrategy({ kind = "farm" }) == "farm" and L.RowStrategy({ kind = "farm", strategy = "gather" }) == "gather" and L.RowStrategy({ kind = "farm", strategy = "nonsense" }) == "farm"
+		and L.RowStrategy({ kind = "carry" }) == "deal" and L.RowStrategy({ kind = "path" }) == nil, "a row's strategy: its own when it says one, else its kind's")
+	ns.Recap.Acted({ kind = "farm", strategy = "gather", farm = "h2447", gold = 3000, hour = 6000 })
+	local acted = c.learn.a[#c.learn.a]
+	check(acted.k == "gather" and acted.key == "h2447" and acted.h == 6000, "a gathering row acted on: kept as gathering")
+	L.OnFarm({ m = 1429, at = mock.now - 600, e = mock.now, s = 600, c = 0, src = { h2447 = "3;0;2447:6" } })
+	check(c.learn.o[4] == "gather:h2447:" .. mock.now .. ":d:1000:5000:10::", "and the session after it answers what the row said an hour makes: " .. tostring(c.learn.o[4]))
+	table.remove(c.learn.o, 4)
 	ns.World = nil
 	L.OnFarm({ m = 1429, at = mock.now - 600, e = mock.now, s = 600, c = 0, src = { h2447 = "3;0;2447:6" } })
 	check(#c.learn.o == 3, "no valuation: no case")
