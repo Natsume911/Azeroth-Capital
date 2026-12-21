@@ -288,6 +288,21 @@ do
 	check(source == "own" and units == 70, "own: " .. tostring(source))
 	check(ns.SalesLine(2449, sold) == "Se ne vendono circa 10 al giorno (almeno le tue vendite qui: 70 in 7 giorni)", "said: " .. tostring(ns.SalesLine(2449, sold)))
 	check(ns.OwnSales(2449, "eu/normal/neutral") == 0, "the neutral house: not said by an invoice")
+	-- A character saved before its region was kept: the region the save's
+	-- client plays in, as the app reads it; with none known, not counted
+	-- at a house it may not be at.
+	local client = AzerothCapitalDB.client.region
+	AzerothCapitalDB.characters["Player-0000-0OLD0001"] = { guid = "Player-0000-0OLD0001", name = "Liraen (demo 2)", faction = "Alliance", ruleset = "normal",
+		invoices = { { kind = "sale", itemId = 2449, n = 14, amount = 1400, at = ns.Now() - 86400 } } }
+	AzerothCapitalDB.client.region = "us"
+	ns.OwnSalesChanged()
+	check(ns.OwnSales(2449, "us/normal/alliance") == 14 and ns.OwnSales(2449, "eu/normal/alliance") == (r == "eu" and f == "alliance" and 70 or 0),
+		"no region of its own: the client's: " .. tostring(ns.OwnSales(2449, "us/normal/alliance")) .. " " .. tostring(ns.OwnSales(2449, "eu/normal/alliance")))
+	AzerothCapitalDB.client.region = nil
+	ns.OwnSalesChanged()
+	check(ns.OwnSales(2449, "us/normal/alliance") == 0 and ns.OwnSales(2449, "eu/normal/alliance") == (r == "eu" and f == "alliance" and 70 or 0),
+		"no region known at all: counted nowhere: " .. tostring(ns.OwnSales(2449, "eu/normal/alliance")))
+	AzerothCapitalDB.characters["Player-0000-0OLD0001"], AzerothCapitalDB.client.region = nil, client
 	c.invoices, c.faction, c.region, c.ruleset = invoices, faction, region, ruleset
 	ns.OwnSalesChanged()
 	AzerothCapitalAppData.sales = sales

@@ -59,14 +59,19 @@ end
 -- This account's units sold at auction over the last week, by house and
 -- item: { [market] = { [itemID] = units } }, from every character's sale
 -- invoices (Capture.lua). A character's sales count at its faction's
--- house: the invoice does not say which house sold. Kept under the stamp.
+-- house: the invoice does not say which house sold. Its region is its own,
+-- else the one the save's client plays in (a character saved before its
+-- region was kept, as the app reads it); with neither, its sales count
+-- nowhere. Kept under the stamp.
 local function ownSalesIndex()
 	local out, since = {}, ns.Now() - ns.OWN_SALES_DAYS * 86400
+	local client = ns.db and type(ns.db.client) == "table" and ns.db.client.region
 	for _, c in pairs(ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
 		local faction = type(c) == "table" and type(c.faction) == "string" and c.faction:lower()
-		if (faction == "alliance" or faction == "horde") and type(c.invoices) == "table" then
+		local region = type(c) == "table" and (c.region or client)
+		if (faction == "alliance" or faction == "horde") and type(region) == "string" and region ~= "" and type(c.invoices) == "table" then
 			local ruleset = (c.ruleset ~= "auto" and c.ruleset) or "normal"
-			local market = string.format("%s/%s/%s", c.region or "eu", ruleset, faction)
+			local market = string.format("%s/%s/%s", region:lower(), ruleset, faction)
 			for _, e in ipairs(c.invoices) do
 				local id, n, at = type(e) == "table" and tonumber(e.itemId), type(e) == "table" and tonumber(e.n), type(e) == "table" and tonumber(e.at)
 				if e.kind == "sale" and id and n and n > 0 and at and at >= since then
