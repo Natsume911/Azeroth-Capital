@@ -1059,11 +1059,28 @@ function G.State()
 	return input, g, r
 end
 
+-- The plan's gold an hour today (its blocks with a figure), nil without.
+local function rateOf(p)
+	local minutes = 0
+	for _, b in ipairs(p and p.today or {}) do if b.gold then minutes = minutes + b.minutes end end
+	if minutes <= 0 then return nil end
+	return p.today_gold * 60 / minutes
+end
+
 function G.Plan()
 	return ns.Memo("goal.plan", function()
 		local input = G.State()
 		if not input then return nil end
-		return G.Ladder(input)
+		local p = G.Ladder(input)
+		-- The session's planned gold an hour: the first plan worked out in
+		-- it (nothing is worked out at login).
+		local g = record()
+		local o = g and type(g.open) == "table" and g.open
+		if o and o.r == nil then
+			local rate = rateOf(p)
+			o.r = rate and floor(rate + 0.5) or nil
+		end
+		return p
 	end)
 end
 
@@ -1217,26 +1234,14 @@ end
 
 function G.Realised() return G.Realisation(G.Checkpoints()) end
 
--- The plan's gold an hour now (today's blocks with a figure).
-local function planRate()
-	local p = G.Plan()
-	if not (p and p.today_minutes > 0) then return nil end
-	local minutes = 0
-	for _, b in ipairs(p.today) do if b.gold then minutes = minutes + b.minutes end end
-	if minutes <= 0 then return nil end
-	return p.today_gold * 60 / minutes
-end
-
--- A session starts: its gold, the day and the seconds played then, the
--- plan's rate.
+-- A session starts: its gold, the day and the seconds played then (the
+-- plan's gold an hour comes with the first plan worked out: G.Plan).
 function G.Open(c)
 	local g = c and type(c.goal) == "table" and c.goal
 	if not g then return end
 	local P = ns.Play
 	local d = today()
 	g.open = { at = ns.Now(), g = (GetMoney and GetMoney()) or 0, d = d, s = P and P.Day and P.Day(c, d).seconds or 0 }
-	local ok, rate = pcall(planRate)
-	g.open.r = ok and rate and floor(rate + 0.5) or nil
 end
 
 -- The session so far as a checkpoint (not saved).

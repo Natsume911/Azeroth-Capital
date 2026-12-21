@@ -1,0 +1,149 @@
+# A gold goal from nothing
+
+How Azeroth Capital plans a goal such as "100 gold in a week" for a
+character that may have 1 copper, says how likely it is before starting,
+guides the player step by step, and corrects itself from what really
+happens. The rules live in the engine (`crates/capital-core/src/ladder.rs`)
+and, the same rules and the same random draws, in the addon
+(`addon/AzerothCapital/Goal.lua`): the addon alone gives the same answer as
+the app. The shared cases are `goal_*` in `fixtures/parity.lua`.
+
+## The goal
+
+A goal is three choices, never a typed number:
+
+- **the target**: 50, 100, 250 or 500 gold, or the next round amount above
+  what the character has (10, 25, 50, 100, 250, 500, 1,000 gold and on);
+- **the deadline**: a week, two weeks or a month;
+- **the play time a day**: the time chips of *Today*. Until a week of play
+  is measured they give the stated minutes of *Today* (little time 20, the
+  usual 45, plenty of time 90 minutes a day); from seven days played on, the
+  quarter, the middle and three quarters of the player's own minutes a day.
+
+The days played are measured too: from seven days known, the share of days
+the character played. Until then the plan takes the player at their word
+(the time chosen, every day).
+
+## What the character can do
+
+Each thing the character can do is an *activity*, with where each of its
+numbers comes from:
+
+| Activity | Gold an hour from | Its limit a day |
+|---|---|---|
+| A farm spot (creatures, herbs, veins, fishing) of the character's level | the player's own pace on that spot (10 active minutes or more), else their pace on other spots of the same kind, times what a kill is worth at this house's prices | the house's demand for the loot (past it, the loot counts at merchants' prices) |
+| What the bags hold | merchants' prices (junk) and the house's prices (what sells at auction) | once |
+| Merchant goods resold at auction, vendor flips | the house's prices and the minutes of an action | a day's sales |
+| Crafts | Today's plan (the app) or the recipes that pay (the addon alone) | the share of the product's sales a day |
+| Bargains, carries between houses, gear to disenchant | the house's prices | once (what is on sale now) |
+
+No pace is ever guessed. A spot nobody measured has no figure; when nothing
+to farm is measured, the first step is to farm ten minutes, and the odds
+wait for it. The pace on other spots is the character's own for creatures,
+and every character's of the account for herbs, veins and fishing (a node's
+pace depends on the route more than on the class). Once sessions are
+checked, the real gold an hour of play stands in when nothing else is
+measured.
+
+## A day's plan: time and gold
+
+A day has the chip's minutes and the gold less the reserve (the share kept
+aside). They go first where they bring the most:
+
+- with little gold, the return on the gold decides (a resale that doubles
+  its money every day before a craft that ties up ten times as much);
+- with little time, the gold an hour decides.
+
+The plan works both orders out and keeps the one that brings more gold.
+An activity that needs gold starts only when its first unit is paid for;
+no more is bought than the gold less the reserve; nothing is done past the
+house's demand; a purchase whose gold would not be back by the deadline is
+not made. With 1 copper, only what needs no gold fits: farming, gathering,
+selling what the bags hold. As the gold grows, merchant resales and vendor
+flips come in, then crafts, then trading at the auction house: the
+*capital ladder*. Nobody sets the rungs by hand: each comes in on the day
+its first unit is affordable and it pays more than what it replaces.
+
+## The ladder and the odds
+
+The **ladder** is the average path: each day planned again from that day's
+gold, a day worth its plan times the share of days played, purchases back
+with their profit when their goods sell. It says when each rung comes in.
+
+The **odds** come from 500 simulated paths of the days ahead, as the gold
+goal's odds do:
+
+- a day is played or not (the share of days played);
+- a day's gold varies around the plan (a spread of 0.22, the plan's value
+  from one day to the next on a real month of a European house, until three
+  sessions of the player's own measure theirs);
+- the market drifts: the part of a day's gold that rests on auction prices
+  moves with a market regime whose spread grows with the days as it did on
+  that house (0.22 after a day, 0.33 after three, about 0.6 from a week on);
+- the gold of a purchase comes back only when its goods sell; loot sold at
+  auction counts from the next day.
+
+They say **the chance by the deadline**, the chance by every day after, and
+**the day by which it is likely**: 8 paths in 10 have arrived. When the
+deadline is not likely, the answer says so and gives the day that is ("By 28
+December it is hard: it is likely (8 in 10) by 14 January"). A goal not
+likely within 120 days says that too.
+
+The **lever** is the one change that moves the odds most, worked out on the
+same draws: more time a day (the next chip), one more day a week, a
+gathering profession taken up (when its pace is known on another character
+of the account), the reserve put to work.
+
+## The next steps
+
+The day's plan is cut into single trips, at most three at a time: first
+selling what the bags hold (it is gold now), then the purchases and crafts
+while in town (the merchant, then the auction house, then the profession
+window), then farm blocks. A farm block lasts the chip's step (20 minutes
+with little time, 30 with the usual, 45 with plenty), each followed by the
+trip that sells its loot. The steps are worked out again after every action
+(the gold, the bags, the minutes played), so each one done makes room for
+the next.
+
+## The checkpoints
+
+Each play session (login to logout; a reload goes on with the same
+session) is checked against the plan: the minutes played, the change of the
+character's gold, and what the plan expected of those minutes. The addon
+keeps the last 60 sessions of the goal's character (400 days at most), as
+one short line each; the app reads them at the import.
+
+What the player makes of the plan replaces the plan's figures little by
+little: with *n* sessions, the plan's figures are multiplied by
+*n / (n + 7)* times the real share (real gold over planned, between 0 and
+3) plus *7 / (n + 7)* times 1. Seven is a starting value (a week), not an
+estimate. The odds are worked out again with it.
+
+## Where to find it
+
+- **Addon**: `/ac goal` prints the goal, its odds, the lever, the rungs and
+  the next steps; `/ac goal 100 week usual`, `/ac goal next month long`,
+  `/ac goal clear`. The functions the addon's pages call are listed at the
+  top of `Goal.lua` (`G.Set`, `G.Plan`, `G.Odds`, `G.Lever`, `G.Next`,
+  `G.Checkpoint`). The odds take a tenth of a second or more in the game:
+  they are worked out again when the goal, the day or the checkpoints
+  change, and at most every five minutes as the gold moves, never in combat.
+- **App**: `zero_goal`, `zero_goal_steps`, `goal_presets`, `set_zero_goal`
+  and `clear_zero_goal` in the engine's interface (`crates/capital-ffi`),
+  with every block's what, where, minutes, gold and the source of its
+  numbers.
+
+## Its limits
+
+- It cannot see a large purchase to come (a mount, training at a new
+  level): the chance is "if you play as you said and make no extraordinary
+  purchase".
+- A pace measured at one level stays as it is when the character levels
+  up; a new spot comes in only once the catalogue lists it for the level.
+- The market regime drifts both ways alike: a market that keeps falling for
+  weeks makes the odds optimistic.
+- A bargain found today is counted today only, though new ones will appear.
+- The minutes of a trip the addon does not time (to a merchant elsewhere, to
+  the other auction house) are its own hand-measured ones.
+- The odds have not been checked against real goals yet: the sessions
+  checked are what such a check will use.

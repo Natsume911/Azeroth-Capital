@@ -384,6 +384,7 @@ do
 	c.play[day] = string.format("%d:0:0:0:0:0:0:0:0", (open.s or 0) + 1800)
 	local live = G.Checkpoint()
 	check(live and math.abs(live.minutes - 30) < 1e-9 and live.gold == 3 * GOLD, "the session so far: 30 minutes, +3 g")
+	check(open.r and open.r > 0 and live.planned == G.Round(open.r * 30 / 60), "the plan's gold for those minutes, from the first plan of the session: " .. tostring(open.r))
 	-- A reload: the same session.
 	mock.fire("PLAYER_LOGOUT")
 	mock.fire("PLAYER_LOGIN")
@@ -396,6 +397,8 @@ do
 	mock.fire("PLAYER_ENTERING_WORLD", true, false)
 	local cps = G.Checkpoints()
 	check(#cps == 1 and math.abs(cps[1].minutes - 30) < 1e-9 and cps[1].gold == 3 * GOLD, "a login: the last session checked")
+	check(cps[1].planned == live.planned and G.Realised().sessions == 1, "with what the plan expected of it")
+	check(c.goal.open.r == nil, "the new session's plan comes with its first plan, not at login")
 	check(type(c.goal.cp[1]) == "string" and #c.goal.cp[1] < 40, "kept small: " .. tostring(c.goal.cp[1]))
 	check(c.goal.open ~= open and c.goal.open.g == 1 + 3 * GOLD, "and a new one opened")
 	local r = G.Realised()
