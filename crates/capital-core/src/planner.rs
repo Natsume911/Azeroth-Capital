@@ -408,14 +408,24 @@ pub fn buy_cost(book: &PriceBook, item: ItemId, n: u64) -> Option<(Copper, Coppe
     }
 }
 
+/// [`buy_cost`] of the item as it is, never converted.
+fn direct_cost(book: &PriceBook, item: ItemId, n: u64) -> Option<(Copper, Copper)> {
+    if n == 0 {
+        return Some((0, 0));
+    }
+    book.acquire(item, n).map(|a| (a.total, a.total))
+}
+
 /// One reagent of a craft: the units taken from the stock, those bought,
 /// and those put back in the stock (lesser essences left over by a split
-/// of greater ones held).
+/// of greater ones held); `as_is`: an essence bought as it is from now on
+/// (the other way took more gold at once than there was).
 struct Use {
     item: ItemId,
     from_stock: u64,
     to_buy: u64,
     back: u64,
+    as_is: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -778,12 +788,18 @@ fn plan_once(
     // Units bought for each candidate: what each purchase is for.
     let mut bought_for: BTreeMap<ItemId, BTreeMap<usize, u64>> = BTreeMap::new();
     let mut cash_left = cash_available;
+    // Essences bought as they are (never by way of the other one of their
+    // tier) since a craft fitted the gold only so.
+    let mut as_is: std::collections::BTreeSet<ItemId> = std::collections::BTreeSet::new();
 
     // Marginal cost of the next craft of a candidate, given current state.
-    let marginal = |c: &Candidate, stock: &BTreeMap<ItemId, u64>, bought: &BTreeMap<ItemId, u64>| -> Option<(Copper, Copper, Vec<Use>)> {
+    let marginal = |c: &Candidate, stock: &BTreeMap<ItemId, u64>, bought: &BTreeMap<ItemId, u64>, as_is: &std::collections::BTreeSet<ItemId>, cash_left: Copper| -> Option<(Copper, Copper, Vec<Use>)> {
         let mut cash: Copper = 0;
         let mut opportunity: Copper = 0;
         let mut usage = Vec::new();
+        // The essences bought the other way, and what buying them as they
+        // are would take instead: (their use, gold, opportunity) each way.
+        let mut plain: Vec<(usize, Copper, Copper, Copper, Copper)> = Vec::new();
         let reagents = c.recipe.normalized_reagents();
         for r in &reagents {
             let need = r.quantity as u64;
@@ -820,22 +836,39 @@ fn plan_once(
                             back = taken * 3 - covered;
                         }
                         to_buy -= covered;
-                        usage.push(Use { item: other, from_stock: taken, to_buy: 0, back: 0 });
+                        usage.push(Use { item: other, from_stock: taken, to_buy: 0, back: 0, as_is: false });
                     }
                 }
             }
             if to_buy > 0 {
                 let already = bought.get(&r.item_id).copied().unwrap_or(0);
-                let before = buy_cost(book, r.item_id, already)?;
-                let after = buy_cost(book, r.item_id, already + to_buy)?;
+                let cost = |n: u64| if as_is.contains(&r.item_id) { direct_cost(book, r.item_id, n) } else { buy_cost(book, r.item_id, n) };
+                let before = cost(already)?;
+                let after = cost(already + to_buy)?;
                 // The gold, never less for more units; the rest of what it
                 // counts for (a lesser left over, worth less) goes with the
                 // owned reagents' value.
                 let gold = (after.0 - before.0).max(0);
                 cash = cash.saturating_add(gold);
                 opportunity = opportunity.saturating_add(after.1 - before.1 - gold);
+                if crate::disenchant::essence_pair(r.item_id).is_some() && !as_is.contains(&r.item_id) {
+                    if let Some(d) = direct_cost(book, r.item_id, already + to_buy) {
+                        let g = (d.0 - before.0).max(0);
+                        plain.push((usage.len(), gold, after.1 - before.1 - gold, g, d.1 - before.1 - g));
+                    }
+                }
             }
-            usage.push(Use { item: r.item_id, from_stock, to_buy, back });
+            usage.push(Use { item: r.item_id, from_stock, to_buy, back, as_is: false });
+        }
+        // An essence bought the other way can take more gold at once than
+        // as it is (a lesser left over aside): as it is, when only so the
+        // gold pays the craft (Sets.lua does the same).
+        for (i, gold, opp, g, o) in plain {
+            if cash > cash_left && g < gold {
+                cash = cash - gold + g;
+                opportunity = opportunity - opp + o;
+                usage[i].as_is = true;
+            }
         }
         Some((cash, opportunity, usage))
     };
@@ -849,7 +882,7 @@ fn plan_once(
             if c.done >= c.cap {
                 continue;
             }
-            let Some((cash, opportunity, usage)) = marginal(c, &stock, &bought) else { continue };
+            let Some((cash, opportunity, usage)) = marginal(c, &stock, &bought, &as_is, cash_left) else { continue };
             if cash > cash_left {
                 continue;
             }
@@ -907,7 +940,10 @@ fn plan_once(
                 worst = plan_sample.worst_indices(WORST_SHARE);
             }
         }
-        for Use { item, from_stock, to_buy, back } in usage {
+        for Use { item, from_stock, to_buy, back, as_is: plain } in usage {
+            if plain {
+                as_is.insert(item);
+            }
             if from_stock > 0 {
                 *stock.get_mut(&item).expect("item in stock") -= from_stock;
                 // (Lesser left over by a split were counted as the greater.)
@@ -953,7 +989,7 @@ fn plan_once(
                 QuantityLimit::Share
             }
         } else {
-            match marginal(c, &stock, &bought) {
+            match marginal(c, &stock, &bought, &as_is, cash_left) {
                 None => QuantityLimit::Materials,
                 Some((cash, _, _)) if cash > cash_left => QuantityLimit::Cash,
                 _ if liquidity && !c.de => QuantityLimit::Liquidity,
@@ -1031,7 +1067,7 @@ fn plan_once(
         .iter()
         .filter_map(|(item, qty)| {
             let a = book.acquire(*item, *qty);
-            let convert = crate::disenchant::essence_buy_here(book, *item, *qty, a.as_ref().map(|a| a.total));
+            let convert = crate::disenchant::essence_buy_here(book, *item, *qty, a.as_ref().map(|a| a.total)).filter(|_| !as_is.contains(item));
             let (cost, from_vendor) = match &convert {
                 Some(c) => (c.cost, false),
                 None => a.map(|a| (a.total, a.source == crate::pricing::PriceSource::Vendor))?,
@@ -1231,6 +1267,23 @@ mod tests {
         assert_eq!(p.crafts[0].crafts, 3);
         assert!(p.shopping.is_empty(), "{:?}", p.shopping);
         assert_eq!(p.from_stock, vec![(GREATER_ETERNAL, 2)], "the Greater used, once");
+    }
+
+    #[test]
+    fn an_essence_is_bought_as_it_is_when_only_so_the_gold_pays_the_craft() {
+        use crate::disenchant::LESSER_ETERNAL;
+        // 3g to spend: a craft's two Lesser cost 3g as they are; split from
+        // a Greater they count for less (the third one kept) but take 3g
+        // 60s at once, more than there is.
+        let p = essence_plan(40_000, &[]);
+        assert_eq!(p.crafts.first().map(|c| c.crafts), Some(1), "{:?} {:?}", p.crafts, p.notes);
+        let line = &p.shopping[0];
+        assert_eq!((line.item_id, line.quantity, line.cost, line.convert), (LESSER_ETERNAL, 2, 30_000, None));
+        assert_eq!(p.cash_needed, 30_000);
+        assert!(p.cash_needed <= 30_000, "never more than the gold less the reserve");
+        // With the gold for it, the Greater split, as before.
+        let p = essence_plan(48_000, &[]);
+        assert_eq!((p.crafts[0].crafts, p.shopping[0].cost, p.shopping[0].convert.map(|c| c.units)), (1, 36_000, Some(1)));
     }
 
     #[test]
