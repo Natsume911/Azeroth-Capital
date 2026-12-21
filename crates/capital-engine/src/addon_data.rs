@@ -521,6 +521,10 @@ pub struct AddonPayload {
     /// Lists by character (the top-level ones are the default character's,
     /// for older addons).
     pub characters: Vec<CharacterLists>,
+    /// The goals of the house's other characters (past the ones with lists,
+    /// or all of them without prices): the goal alone, so a goal set or
+    /// removed in the app reaches the game for any character.
+    pub goals: Vec<(String, crate::zero::GoalExport)>,
     /// Coming game events (raid openings): the addon reminds them at login
     /// and marks the items they move in tooltips.
     pub events: Vec<EventLine>,
@@ -922,6 +926,14 @@ pub fn render(p: &AddonPayload) -> String {
         render_goal(&mut s, c.goal.as_ref());
         s.push_str("\t\t},\n");
     }
+    // A character with a goal and no lists: empty lists (as the addon has
+    // for a character the app has none for) and its goal.
+    for (id, goal) in &p.goals {
+        let _ = writeln!(s, "\t\t[{}] = {{", lua_string(id));
+        s.push_str("\t\t\tshopping = {},\n\t\t\tposts = {},\n\t\t\tcrafts = {},\n\t\t\tcarry = {},\n\t\t\tleveling = {},\n");
+        render_goal(&mut s, Some(goal));
+        s.push_str("\t\t},\n");
+    }
     s.push_str("\t},\n\troutes = {\n");
     for r in &p.routes {
         let _ = writeln!(s, "\t\t{{\n\t\t\tzone = {},\n\t\t\tmap = {},", lua_string(&r.zone), r.map_id.map(|m| m.to_string()).unwrap_or_else(|| "nil".into()));
@@ -1217,12 +1229,14 @@ impl Engine {
         let plan = self.addon_plan_at(market, character_id, now).ok();
         // Every character the addon has seen that trades here gets its own
         // plan (each locks the database on its own: computed before).
-        let players: Vec<capital_core::character::Character> =
-            self.db().characters()?.into_iter().filter(|c| !c.profile_only() && c.trades_in(market)).take(MAX_LIST_CHARACTERS).collect();
+        let traders: Vec<capital_core::character::Character> = self.db().characters()?.into_iter().filter(|c| !c.profile_only() && c.trades_in(market)).collect();
+        let players: Vec<capital_core::character::Character> = traders.iter().take(MAX_LIST_CHARACTERS).cloned().collect();
         let plans: Vec<Option<ProductionPlan>> = players.iter().map(|c| self.addon_plan_at(market, Some(&c.id), now).ok()).collect();
         let sheets: Vec<Option<crate::sheet::CharacterSheet>> = players.iter().map(|c| self.character_sheet(market, Some(&c.id), None, None, now).ok().flatten()).collect();
         let mut paths: Vec<Vec<crate::LevelingView>> = players.iter().map(|c| self.leveling_paths(market, Some(&c.id)).unwrap_or_default()).collect();
         let mut goals: Vec<Option<crate::zero::GoalExport>> = players.iter().map(|c| self.goal_export(&c.id).ok().flatten()).collect();
+        // The other characters of the house: their goal alone.
+        let goal_only: Vec<(String, crate::zero::GoalExport)> = traders.iter().skip(MAX_LIST_CHARACTERS).filter_map(|c| Some((c.id.clone(), self.goal_export(&c.id).ok().flatten()?))).collect();
         // Trades between houses, for the characters played last.
         let carried = &players[..players.len().min(MAX_CARRY_CHARACTERS)];
         let mut carries: Vec<Vec<CarryLine>> = self
@@ -1315,7 +1329,10 @@ impl Engine {
             _ => None,
         };
         let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
-            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, ..Default::default() });
+            // No lists without prices: every character's goal alone.
+            let listed = players.iter().zip(goals).filter_map(|(c, g)| Some((c.id.clone(), g?)));
+            let goals = listed.chain(goal_only).collect();
+            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, goals, ..Default::default() });
         };
         let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
         // Sales seen at this house in the last week (own hourly scans of
@@ -1450,6 +1467,7 @@ impl Engine {
             routes,
             notices,
             characters: lists,
+            goals: goal_only,
             events,
             terminal,
             recipe_items,
@@ -1931,6 +1949,7 @@ mod tests {
                 resales: vec![ResaleLine { item_id: 11, name: "R".into(), quantity: 5, buy_unit: 10, sell_unit: 30, net_unit: 25, npc_id: 8, merchant: "M".into(), available: None }],
                 goal: Some(crate::zero::GoalExport::Set(crate::zero::ZeroGoalSpec { character_id: "Player-1-A\"B".into(), target: 1_000_000, days: 7, chip: "usual".into(), set_at: 1_796_400_000 })),
             }],
+            goals: Vec::new(),
             events: vec![EventLine { at: 1_796_857_200, title: "Raids \"open\"".into(), items: vec![(13468, 1), (12360, -1)] }],
             terminal: TerminalData {
                 rising: 3,

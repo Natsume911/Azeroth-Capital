@@ -162,7 +162,8 @@ estimate. The odds are worked out again with it.
   `clear_zero_goal`, with every block's and rung's what, where, minutes,
   gold and the source of its numbers.
 - **Between the two**: the app writes the character's goal in the addon's
-  data as soon as it is set or removed there (`AppData.lua`,
+  data as soon as it is set or removed there, for every character of the
+  house, the goal alone for one without lists (`AppData.lua`,
   `chars[guid].goal = { t, d, chip, at }`, or `{ off = when }` once
   removed there); at each login and `/reload` the addon takes it when it
   was set after its own goal and after its own last removal (`goalOff` on

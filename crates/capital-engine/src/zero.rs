@@ -1224,6 +1224,57 @@ mod tests {
     }
 
     #[test]
+    fn every_characters_goal_reaches_the_game_past_the_lists_and_without_prices() {
+        let (e, m, id) = demo();
+        let me = e.db().characters().unwrap().into_iter().find(|c| c.id == id).unwrap();
+        // Twelve characters of the house played since: the goal's
+        // character is past the ones that get lists.
+        for i in 0..12 {
+            let mut c = me.clone();
+            c.id = format!("Player-1-ALT{i:02}");
+            c.name = format!("Alt{i}");
+            c.updated_at = me.updated_at + 10 + i;
+            e.db().upsert_character(&c).unwrap();
+        }
+        // An older one with its goal removed here, one of the other faction.
+        let mut gone = me.clone();
+        gone.id = "Player-1-GONE".into();
+        gone.updated_at = me.updated_at - 10;
+        e.db().upsert_character(&gone).unwrap();
+        let mut horde = me.clone();
+        horde.id = "Player-1-HORDE".into();
+        horde.faction = "Horde".into();
+        horde.updated_at = me.updated_at - 20;
+        e.db().upsert_character(&horde).unwrap();
+        assert!(!horde.trades_in(&m));
+        e.set_zero_goal(&id, 100 * G, 14, "long", NOW).unwrap();
+        e.set_zero_goal(&gone.id, 50 * G, 7, "short", NOW - 60).unwrap();
+        e.clear_zero_goal(&gone.id, NOW - 30).unwrap();
+        e.set_zero_goal(&horde.id, 50 * G, 7, "short", NOW).unwrap();
+        let p = e.addon_payload(&m, None, &[], NOW).unwrap();
+        assert!(!p.characters.iter().any(|c| c.character_id == id), "past the twelve with lists");
+        let text = crate::addon_data::render(&p);
+        let vars = capital_savedvars::lua::parse_file(&text).unwrap();
+        let chars = vars["AzerothCapitalAppData"].as_table().unwrap().get("chars").unwrap().as_table().unwrap();
+        let mine = chars.get(&id).expect("the goal's character").as_table().unwrap();
+        let goal = mine.get("goal").unwrap().as_table().unwrap();
+        assert_eq!((goal.get("t").and_then(|v| v.as_i64()), goal.get("chip").and_then(|v| v.as_str()), goal.get("at").and_then(|v| v.as_i64())), (Some(100 * G), Some("long"), Some(NOW)));
+        for list in ["shopping", "posts", "crafts", "carry", "leveling"] {
+            assert!(mine.get(list).and_then(|v| v.as_table()).is_some_and(|t| t.entries.is_empty()), "{list}: none, as for a character without lists");
+        }
+        let off = chars.get("Player-1-GONE").unwrap().as_table().unwrap().get("goal").unwrap().as_table().unwrap();
+        assert_eq!(off.get("off").and_then(|v| v.as_i64()), Some(NOW - 30), "a removal too");
+        assert!(chars.get("Player-1-HORDE").is_none(), "another house's character is not written here");
+        assert!(chars.get("Player-1-ALT00").is_some_and(|v| v.as_table().unwrap().get("goal").is_none()), "nothing for a character without a goal");
+        // Without prices the app writes no lists at all: the goals still go.
+        let bare = Engine::in_memory(std::sync::Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        bare.db().upsert_character(&me).unwrap();
+        bare.set_zero_goal(&id, 250 * G, 30, "usual", NOW).unwrap();
+        let text = crate::addon_data::render(&bare.addon_payload(&m, None, &[], NOW).unwrap());
+        assert!(text.contains(&format!("\t\t\tgoal = {{ t = {}, d = 30, chip = \"usual\", at = {NOW} }},", 250 * G)), "{text}");
+    }
+
+    #[test]
     fn the_play_time_changed_in_game_reaches_the_app() {
         let (e, _m, _) = demo();
         let id = "Player-1403-0A1B2C3D";
