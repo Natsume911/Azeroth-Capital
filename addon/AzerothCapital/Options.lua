@@ -194,9 +194,9 @@ O.ITEMS = {
 		set = function(on) ns.db.settings.farmLine = unlessOff(on) end },
 	-- Read by Recap.lua: nil = on, false = off.
 	{ key = "recap", label = { "Riepilogo di fine sessione", "End-of-session summary" },
-		line = { "Oro di oggi e mossa migliore, a fine gioco.", "Today's gold and best move, at the end." },
-		help = { "Quando smetti di giocare, se la sessione ha fatto oro seguendo i consigli dell'addon: una piccola scheda, una volta, con l'oro di oggi, quanto all'ora e la mossa migliore. Mai in chat, mai in combattimento o nelle istanze. Se esci subito (in città o in una locanda) compare al prossimo accesso.",
-			"When you stop playing, if the session made gold following the addon's advice: a small card, once, with today's gold, how much an hour and the best move. Never in the chat, never in combat or instances. If you log out at once (in a city or an inn) it shows at the next login." },
+		line = { "Il tuo oro di oggi e il consiglio seguito.", "Your gold today and the advice you followed." },
+		help = { "Quando smetti di giocare, se la sessione ha fatto oro seguendo i consigli dell'addon: una piccola scheda, una volta, con il tuo oro di oggi, quanto all'ora e il consiglio seguito. Mai in chat, mai in combattimento o nelle istanze. Se esci subito (in città o in una locanda) compare al prossimo accesso.",
+			"When you stop playing, if the session made gold following the addon's advice: a small card, once, with your gold today, how much an hour and the advice you followed. Never in the chat, never in combat or instances. If you log out at once (in a city or an inn) it shows at the next login." },
 		state = function() return settings().recap ~= false end,
 		set = function(on) ns.db.settings.recap = unlessOff(on) end },
 	{ key = "rivals", label = { "Ricorda chi ti batte", "Remember who undercuts you" },

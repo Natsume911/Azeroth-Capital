@@ -124,6 +124,28 @@ do
 		measure(it.key, it, onPage[it.key] == "main" and 70 or 44, onPage[it.key] == "advanced" and 38 or 40)
 	end
 	check(#long == 0, "every line fits its row: " .. joined(long))
+	-- The session card's switch says what the card says (Recap.lua R.Text):
+	-- your gold today and the advice you followed, never a "best move".
+	local recap
+	for _, it in ipairs(O.ITEMS) do if it.key == "recap" then recap = it end end
+	-- (German, French and Spanish: their catalogues as the game loads them.)
+	local function catalogue(code)
+		local entries = {}
+		loadfile("../AzerothCapital/Locales/" .. code .. ".lua")("AzerothCapital", { LocaleWanted = function() return true end, AddCatalogue = function(_, t) entries = t end })
+		return entries
+	end
+	for _, case in ipairs({ { "it", "consiglio seguito", "mossa" }, { "en", "advice you followed", "best move" }, { "de", "befolgte", "Zug" }, { "fr", "conseil suivi", "coup" }, { "es", "consejo seguido", "jugada" } }) do
+		local line, help
+		if case[1] == "it" or case[1] == "en" then
+			ns.SetLanguage(case[1])
+			line, help = ns.T(recap.line[1], recap.line[2]), ns.T(recap.help[1], recap.help[2])
+		else
+			local t = catalogue(case[1])
+			line, help = t[recap.line[2]], t[recap.help[2]]
+		end
+		check(has(line, case[2]) and has(help, case[2]) and not has(line, case[3]) and not has(help, case[3]), "the session card's switch in its words (" .. case[1] .. "): " .. tostring(line) .. " / " .. tostring(help))
+	end
+	ns.SetLanguage("it")
 end
 
 -- The layout: rows one under the other at their measured height, the
