@@ -84,6 +84,15 @@ local KINDS = {
 }
 
 function L.StrategyOf(kind) return KINDS[kind] end
+-- A ranked row's strategy: its own when the row says it (Home.lua's farm
+-- rows are all of kind "farm": a herb, a vein or a fishing spot says
+-- "gather"), else its kind's.
+local function strategyOf(o)
+	if type(o) ~= "table" then return nil end
+	if STRATEGIES[o.strategy] then return o.strategy end
+	return KINDS[o.kind]
+end
+L.RowStrategy = strategyOf
 function L.Auction(kind) return AUCTION[kind] == true end
 function L.Activity(kind) return ACTIVITY[kind] == true end
 
@@ -441,7 +450,7 @@ end
 -- says loses gold, one of no auction kind, or without enough cases.
 local function saleOf(o, sale)
 	if type(o) ~= "table" then return sale end
-	local strategy = KINDS[o.kind]
+	local strategy = strategyOf(o)
 	if not (strategy and AUCTION[strategy] and (tonumber(o.gold) or 0) > 0) then return sale end
 	local c = ns.Char and ns.Char()
 	local cases = c and L.Cases(c)
@@ -516,7 +525,7 @@ function L.BreakRanked(list)
 	local out = {}
 	for pos, k in ipairs(L.BreakTies(rows)) do
 		local o = list[k]
-		o.learnTie = pos < k and L.Text(reason("explore", KINDS[o.kind] or "sell")) or nil
+		o.learnTie = pos < k and L.Text(reason("explore", strategyOf(o) or "sell")) or nil
 		out[pos] = o
 	end
 	return out
@@ -592,7 +601,7 @@ local function num(v) return tonumber(v) end
 -- what an auction posted, or a session farmed, after it answers.
 function L.Acted(o)
 	if type(o) ~= "table" then return end
-	local strategy = KINDS[o.kind]
+	local strategy = strategyOf(o)
 	local s = strategy and store(ns.Char and ns.Char(), "a")
 	if not s then return end
 	local now = ns.Now()

@@ -537,10 +537,14 @@ function G.Simulate(input)
 		pending[k] = p
 	end
 	local count, byDay = 0, {}
+	-- Spread over frames (G.Work): `pause` waits for the next frame once
+	-- this one's share is used; the draws and the result are the same.
+	local pause = type(input.pause) == "function" and input.pause or nil
 	for day = 0, horizon - 1 do
 		local daysLeft = leftOn(deadline, day)
 		local slot = day % ring
 		for k = 1, paths do
+			if pause and k % 16 == 0 then pause() end
 			if not arrived[k] then
 				local pk = pending[k]
 				local c = cash[k] + pk[slot]
@@ -848,7 +852,10 @@ function G.Set(target, days, chip)
 	local c = ns.Char and ns.Char()
 	if not c then return false end
 	local old = type(c.goal) == "table" and c.goal or {}
-	c.goal = { t = floor(target), d = days, chip = chip or "usual", at = ns.Now(), cp = old.cp, open = old.open }
+	-- The same target and deadline with another time a day: the deadline
+	-- stays where it was.
+	local same = tonumber(old.t) == floor(target) and tonumber(old.d) == days and tonumber(old.at)
+	c.goal = { t = floor(target), d = days, chip = chip or "usual", at = same or ns.Now(), cp = old.cp, open = old.open }
 	if not c.goal.open then G.Open(c) end
 	if ns.Touch then ns.Touch() end
 	return true
@@ -917,6 +924,31 @@ function G.SourceText(a, lang)
 	return TL(lang, "non ancora misurato", "not measured yet")
 end
 
+-- The player's own results for an activity (Learn.lua L.Rate), in place
+-- of the estimate where they moved it: a farm spot's gold an hour from
+-- the sessions farmed there, shrunk toward the estimate; the reason kept
+-- in words (`learn`).
+local function personalHour(a, strategy, key)
+	local L = ns.Learn
+	if not (L and L.Rate and a.perHour and a.perHour > 0) then return end
+	local r = L.Rate(strategy, key, { gold = a.perHour, goldHour = a.perHour })
+	local m = r and r.personal and r.personal.goldHour
+	if not (m and m.used and r.adjusted.moved and tonumber(r.adjusted.goldHour)) then return end
+	local f = math.max(r.adjusted.goldHour, 0) / a.perHour
+	a.perHour, a.after, a.learn = a.perHour * f, a.after * f, r.text
+end
+
+-- A ranked row's gold expected with the player's own results for its
+-- kind and item (sell-through, the price reached), where they moved it;
+-- else the ranking's own figure.
+local function personalGold(o, gold)
+	local L = ns.Learn
+	if not (L and L.Rate) then return gold end
+	local r = L.Rate(o.strategy or o.kind, o.item or (type(o.row) == "table" and o.row.spell) or nil, { gold = tonumber(o.gold), sale = tonumber(o.sale) })
+	if not (r and r.adjusted.moved and tonumber(r.adjusted.expected)) then return gold end
+	return r.adjusted.expected * clamp(tonumber(o.conf) or 1, 0, 1), r.text
+end
+
 local function farmActivities(out, level)
 	local W = ns.World
 	if not (W and W.Loaded and W.Loaded() and W.FarmSpots) then return end
@@ -932,7 +964,8 @@ local function farmActivities(out, level)
 			p = pace[kind]
 		end
 		local a = G.FarmActivity("farm:" .. spot.key, KINDS[kind] or "farm", p, spot.v.per_kill, spot.v.cap_kills, spot.v.after_cap, basis)
-		a.evidence, a.needs, a.spot = k, spot.needs, spot.place
+		a.evidence, a.needs, a.spot, a.farm = k, spot.needs, spot.place, spot.key
+		personalHour(a, kind == "c" and "farm" or "gather", spot.key)
 		local label = W.SourceText and W.SourceText(spot.key, true) or "?"
 		local zone = W.ZoneName and W.ZoneName(spot.map)
 		if kind == "f" then
@@ -966,13 +999,14 @@ local function bagActivities(out)
 	end
 	local G2 = ns.Guard
 	local cut = G2 and G2.Cut and G2.Cut() or 0.05
-	local sell, lines = 0, 0
+	local sell, lines, first = 0, 0, nil
 	for _, l in ipairs(Q and Q.OwnPosts and Q.OwnPosts() or {}) do
 		sell, lines = sell + floor(num(l.normal) * (1 - cut)) * num(l.n), lines + 1
+		first = first or l.i
 	end
 	if sell > 0 then
 		local a = G.Batch("sell", "sell", "once", sell, reach("auction") + A.post * lines, 0, 0)
-		a.cashDays = 1
+		a.cashDays, a.item = 1, first
 		a.what = string.format(T("Metti all'asta %d oggetti delle borse", "Post %d items from your bags"), lines)
 		a.where = T("casa d'aste", "auction house")
 		out[#out + 1] = a
@@ -989,6 +1023,8 @@ local function rowActivities(out)
 	for _, o in ipairs(H.Ranking("all", 40) or {}) do
 		local rep = ROW_REPEAT[o.kind]
 		local gold, minutes = tonumber(o.expected), tonumber(o.minutes)
+		local learn
+		if rep and gold and gold > 0 then gold, learn = personalGold(o, gold) end
 		if rep and gold and gold > 0 and minutes and minutes > 0 then
 			local cost, unit = tonumber(o.cost), nil
 			if o.kind == "vendor" and V and V.Groups then
@@ -1011,7 +1047,7 @@ local function rowActivities(out)
 				unit = unit or (cost > 0 and cost / n or 0)
 				local a = G.Batch(o.key, o.kind, rep, gold, minutes, cost, unit)
 				if o.kind == "vendor" or o.kind == "service" then a.market, a.cashDays = 0, 0 end
-				a.what, a.where, a.item, a.row = o.what, o.where, o.item, o
+				a.what, a.where, a.item, a.row, a.learn = o.what, o.where, o.item, o, learn
 				out[#out + 1] = a
 			end
 		end
@@ -1101,20 +1137,42 @@ local function signatures(input, g)
 	return coarse, table.concat(parts, "|")
 end
 
+-- The goal a result was worked out for.
+local function goalId(g) return table.concat({ g.target, g.days, g.at }, ":") end
+
+-- Whether a result kept still holds for these signatures.
+local function holds(c, coarse, fine)
+	if not (c and c.coarse == coarse) then return false end
+	return c.fine == fine or ns.Now() - c.at < G.ODDS_EVERY or (ns.InCombat and ns.InCombat()) or false
+end
+
+local function keep(name, input, g, value)
+	local coarse, fine = signatures(input, g)
+	cache[name] = { coarse = coarse, fine = fine, at = ns.Now(), value = value, id = goalId(g) }
+	return value
+end
+
 local function cached(name, force, work)
 	local input, g = G.State()
 	if not input then return nil end
 	local coarse, fine = signatures(input, g)
 	local c = cache[name]
-	if c and not force and c.coarse == coarse then
-		if c.fine == fine or ns.Now() - c.at < G.ODDS_EVERY or (ns.InCombat and ns.InCombat()) then return c.value end
-	end
-	local value = work(input, g)
-	cache[name] = { coarse = coarse, fine = fine, at = ns.Now(), value = value }
-	return value
+	if c and not force and holds(c, coarse, fine) then return c.value end
+	return keep(name, input, g, work(input, g))
 end
 
--- The odds by day of the goal now (`force`: worked out again now).
+-- What each lever does from `input` (`base`: its odds).
+local function leversOf(input, g, base)
+	if not (base and base.measurable) then return { levers = {} } end
+	local up = G.CHIPS[g.chip].up
+	local upMinutes = up and G.ChipMinutes(up, (playDays(ns.Char())))
+	local levers = G.Levers(input, up, upMinutes)
+	return { levers = levers, best = G.BestLever(base, levers) }
+end
+
+-- The odds by day of the goal now (`force`: worked out again now). Worked
+-- out in the call when they are due: for a command or a session's end,
+-- never for a page drawn (G.Shown).
 function G.Odds(force)
 	return cached("odds", force, function(input) return G.Simulate(input) end)
 end
@@ -1122,14 +1180,74 @@ end
 -- What each lever does, the best first, and the best when it helps:
 -- worked out on demand (four simulations more).
 function G.Lever(force)
-	return cached("lever", force, function(input, g)
-		local base = G.Odds()
-		if not (base and base.measurable) then return { levers = {} } end
-		local up = G.CHIPS[g.chip].up
-		local upMinutes = up and G.ChipMinutes(up, (playDays(ns.Char())))
-		local levers = G.Levers(input, up, upMinutes)
-		return { levers = levers, best = G.BestLever(base, levers) }
-	end)
+	return cached("lever", force, function(input, g) return leversOf(input, g, G.Odds()) end)
+end
+
+-- ------------------------------------------------------- for the pages
+-- A page drawn never works the odds out: it shows what is kept (G.Shown)
+-- and, when that is due again (the goal, the day or the checkpoints
+-- changed; the gold moved and five minutes passed), asks for the work
+-- (G.Work), which runs out of combat a few milliseconds a frame (Perf.lua
+-- ns.Later), then has the pages drawn again.
+
+local working, drawing
+
+-- The pages that show the goal, drawn again (not from inside a draw).
+function G.Changed()
+	if drawing then return end
+	local function draw()
+		if ns.Terminal and ns.Terminal.Refresh then ns.Terminal.Refresh() end
+		if ns.Hud and ns.Hud.Refresh then ns.Hud.Refresh() end
+		if ns.Welcome and ns.Welcome.RefreshSoon then ns.Welcome.RefreshSoon() end
+	end
+	if ns.Debounce then ns.Debounce("goal.pages", 0.1, draw) else ns.Safe(draw) end
+end
+
+-- The odds, then the levers and the session's planned gold an hour,
+-- worked out over the next frames. False when already under way, or in
+-- combat (asked again by the next draw after it).
+function G.Work()
+	if working and ns.Clock() - working < 30 then return false end
+	if ns.InCombat and ns.InCombat() then return false end
+	working = ns.Clock()
+	local function job(pause)
+		local input, g = G.State()
+		if input then
+			input.pause = pause
+			local odds = keep("odds", input, g, G.Simulate(input))
+			keep("lever", input, g, leversOf(input, g, odds))
+			G.Plan()
+		end
+		working = nil
+		G.Changed()
+	end
+	if ns.Later then ns.Later("goal", job) else job() end
+	return true
+end
+
+-- What the pages show now, without working anything out: { odds, lever
+-- (nil until worked out for this goal), at (when the odds were), pending
+-- (new ones are on their way) }; nil without a goal.
+function G.Shown()
+	local input, g = G.State()
+	if not input then return nil end
+	local coarse, fine = signatures(input, g)
+	local due = not (holds(cache.odds, coarse, fine) and holds(cache.lever, coarse, fine))
+	if due then
+		local was = drawing
+		drawing = true
+		G.Work()
+		drawing = was
+		due = not (holds(cache.odds, coarse, fine) and holds(cache.lever, coarse, fine))
+	end
+	local id = goalId(g)
+	local o, l = cache.odds, cache.lever
+	return { odds = o and o.id == id and o.value or nil, lever = l and l.id == id and l.value or nil, at = o and o.id == id and o.at or nil, pending = due }
+end
+
+-- Nothing kept (the tests; a character changed).
+function G.Forget()
+	cache, working = {}, nil
 end
 
 -- ------------------------------------------------------------ the steps
@@ -1140,8 +1258,9 @@ local PLACE_WORDS = {
 }
 
 -- A step in words: «Farma 30 min: Farma Lupo grigio (~2g 10s)»,
--- «Mercante: Vendi al mercante 12 oggetti; …».
-function G.StepText(step, acts, lang)
+-- «Mercante: Vendi al mercante 12 oggetti; …». `bare`: without the gold
+-- (a page that shows it apart).
+function G.StepText(step, acts, lang, bare)
 	local byKey = {}
 	for _, a in ipairs(acts or {}) do byKey[a.key] = a end
 	local what, loot = {}, false
@@ -1163,7 +1282,7 @@ function G.StepText(step, acts, lang)
 	end
 	local words = PLACE_WORDS[step.place] or PLACE_WORDS.auction
 	local head = TL(lang, words[1], words[2])
-	local gold = step.gold and step.gold > 0 and (" (~" .. ns.Coins(step.gold) .. ")") or ""
+	local gold = (not bare) and step.gold and step.gold > 0 and (" (~" .. ns.Coins(step.gold) .. ")") or ""
 	if step.place == "farm" then
 		return string.format("%s %d min: %s%s", head, floor(step.minutes + 0.5), list, gold)
 	end
@@ -1198,6 +1317,19 @@ function G.Next(n)
 	local steps = G.NextSteps(day, acts, g.chip, progress, n)
 	for _, s in ipairs(steps) do s.text = G.StepText(s, acts) end
 	return steps, over
+end
+
+-- The next steps for the pages, once per change (Core.lua ns.Memo: the
+-- gold, the bags, a window opened): { steps, over, acts }; nil without a
+-- goal under way (none, reached, its deadline passed).
+function G.Steps()
+	local v = ns.Memo("goal.steps", function()
+		local g = G.Get()
+		if not g or g.daysLeft <= 0 or ((GetMoney and GetMoney()) or 0) >= g.target then return false end
+		local steps, over = G.Next()
+		return { steps = steps, over = over, acts = G.Activities() }
+	end)
+	return v or nil
 end
 
 -- ------------------------------------------------------- the checkpoints
@@ -1331,11 +1463,230 @@ function G.LeverText(e, lang)
 	return text
 end
 
+-- A day as a sentence says it after «entro» / "by": «oggi», «domani»,
+-- «domenica» within a week, else «il 2 gennaio» / "2 January", by the
+-- player's own calendar. `now`: the day it is said on.
+local WEEKDAYS = {
+	{ "domenica", "Sunday" }, { "lunedì", "Monday" }, { "martedì", "Tuesday" }, { "mercoledì", "Wednesday" },
+	{ "giovedì", "Thursday" }, { "venerdì", "Friday" }, { "sabato", "Saturday" },
+}
+local MONTHS = {
+	{ "gennaio", "January" }, { "febbraio", "February" }, { "marzo", "March" }, { "aprile", "April" }, { "maggio", "May" },
+	{ "giugno", "June" }, { "luglio", "July" }, { "agosto", "August" }, { "settembre", "September" }, { "ottobre", "October" },
+	{ "novembre", "November" }, { "dicembre", "December" },
+}
+function G.WhenText(t, lang, now)
+	local fmt, clock = date or (os and os.date), time or (os and os.time)
+	now = now or ns.Now()
+	local ok, a, b = pcall(function() return fmt("*t", t), fmt("*t", now) end)
+	if not (ok and type(a) == "table" and type(b) == "table" and clock) then
+		return string.format(TL(lang, "%d giorni", "%d days"), math.max(0, math.ceil((t - now) / 86400)))
+	end
+	local function noon(d) return clock({ year = d.year, month = d.month, day = d.day, hour = 12 }) end
+	local days = floor((noon(a) - noon(b)) / 86400 + 0.5)
+	if days == 0 then return TL(lang, "oggi", "today") end
+	if days == 1 then return TL(lang, "domani", "tomorrow") end
+	if days > 1 and days < 7 and WEEKDAYS[a.wday] then return TL(lang, WEEKDAYS[a.wday][1], WEEKDAYS[a.wday][2]) end
+	local m = MONTHS[a.month] or MONTHS[1]
+	return string.format(TL(lang, "il %d %s", "%d %s"), a.day, TL(lang, m[1], m[2]))
+end
+
+-- A chance as the pages say it: to the nearest 5 % (500 paths tell no
+-- more), «meno del 5%» and «più del 95%» at the ends.
+function G.PercentText(p, lang)
+	local pct = floor(clamp(num(p), 0, 1) * 20 + 0.5) * 5
+	if pct < 5 then return TL(lang, "meno del 5%", "under 5%") end
+	if pct > 95 then return TL(lang, "più del 95%", "over 95%") end
+	return pct .. "%"
+end
+
+-- «probabile entro il 2 gennaio» for odds worked out at `at`; nil when
+-- no day within G.HORIZON is likely.
+function G.LikelyText(odds, at, lang)
+	if not (odds and odds.likely_day) then return nil end
+	local day = num(at) + math.max(odds.likely_day - 1, 0) * 86400
+	return string.format(TL(lang, "probabile entro %s", "likely by %s"), G.WhenText(day, lang))
+end
+
+-- The presets a goal is chosen from (never a typed number): the amounts
+-- above the character's gold (G.TARGETS and the next round amount, three
+-- at least, five at most), the deadlines and the time chips, each with
+-- its words.
+local SPAN_WORDS = { [7] = { "1 settimana", "1 week" }, [14] = { "2 settimane", "2 weeks" }, [30] = { "1 mese", "1 month" } }
+local CHIP_WORDS = { short = { "Poco tempo", "Little time" }, usual = { "Il solito", "The usual" }, long = { "Tanto tempo", "Plenty of time" } }
+local CHIP_ORDER = { "short", "usual", "long" }
+
+function G.Amounts()
+	local cash = (GetMoney and GetMoney()) or 0
+	local list, seen, out = { G.NextRound(cash) }, {}, {}
+	for _, t in ipairs(G.TARGETS) do list[#list + 1] = t * 10000 end
+	table.sort(list)
+	for _, v in ipairs(list) do
+		if v > cash and not seen[v] and #out < 5 then
+			seen[v] = true
+			out[#out + 1] = v
+		end
+	end
+	while #out < 3 do out[#out + 1] = G.NextRound(out[#out]) end
+	return out
+end
+
+function G.Presets(lang)
+	local c = ns.Char and ns.Char()
+	local days = c and (playDays(c)) or {}
+	local out = { amounts = {}, spans = {}, chips = {} }
+	for _, v in ipairs(G.Amounts()) do out.amounts[#out.amounts + 1] = { value = v, label = ns.Coins(v) } end
+	for _, d in ipairs(G.DEADLINES) do
+		local w = SPAN_WORDS[d]
+		out.spans[#out.spans + 1] = { value = d, label = w and TL(lang, w[1], w[2]) or string.format(TL(lang, "%d giorni", "%d days"), d) }
+	end
+	for _, id in ipairs(CHIP_ORDER) do
+		local w = CHIP_WORDS[id]
+		local minutes, own = G.ChipMinutes(id, days)
+		out.chips[#out.chips + 1] = { value = id, label = TL(lang, w[1], w[2]), minutes = floor(minutes + 0.5),
+			tip = string.format(own and TL(lang, "%d minuti al giorno, dai tuoi giorni di gioco", "%d minutes a day, from your own days of play")
+				or TL(lang, "%d minuti al giorno", "%d minutes a day"), floor(minutes + 0.5)) }
+	end
+	return out
+end
+
+function G.ChipLabel(chip, lang)
+	local w = CHIP_WORDS[chip] or CHIP_WORDS.usual
+	return TL(lang, w[1], w[2])
+end
+
+-- The goal as Today's card shows it (Terminal.lua), the bar (Hud.lua) and
+-- the welcome: { state, title, line, lever, progress (0 to 1), have (in
+-- words), steps, over, goal }.
+--   none      no goal: the invitation (G.Presets)
+--   working   the odds are being worked out for the first time
+--   measure   nothing to farm is measured yet: the odds wait for it
+--   set       the odds by the deadline and the likely day
+--   hard      not likely within G.HORIZON days with this plan
+--   achieved  the gold is there
+--   expired   the deadline passed
+-- Reads only what is kept: nothing is worked out here (G.Shown).
+function G.Card(lang)
+	local g = G.Get()
+	if not g then
+		return { state = "none", title = TL(lang, "Il tuo obiettivo:", "Your goal:") }
+	end
+	local cash = (GetMoney and GetMoney()) or 0
+	local card = { goal = g, gold = cash, progress = clamp(cash / math.max(g.target, 1), 0, 1) }
+	card.have = string.format(TL(lang, "%s di %s", "%s of %s"), ns.Coins(cash), ns.Coins(g.target))
+	if cash >= g.target then
+		card.state = "achieved"
+		card.title = string.format(TL(lang, "Obiettivo raggiunto: %s", "Goal reached: %s"), ns.Coins(g.target))
+		card.line = TL(lang, "Scegli il prossimo:", "Choose the next one:")
+		return card
+	end
+	if g.daysLeft <= 0 then
+		card.state = "expired"
+		card.title = string.format(TL(lang, "Tempo scaduto: sei a %s di %s", "Time is up: you are at %s of %s"), ns.Coins(cash), ns.Coins(g.target))
+		card.line = TL(lang, "Scegli il prossimo:", "Choose the next one:")
+		return card
+	end
+	local head = string.format(TL(lang, "%s entro %s", "%s by %s"), ns.Coins(g.target), G.WhenText(g.deadline, lang))
+	card.head = head
+	local shown = G.Shown() or {}
+	local o = shown.odds
+	card.odds, card.pending = o, shown.pending
+	if not o then
+		card.state = "working"
+		card.title = head .. ": " .. TL(lang, "calcolo le probabilità…", "working out the odds…")
+	elseif not o.measurable then
+		card.state = "measure"
+		card.title = head .. ": " .. string.format(TL(lang, "farma %d minuti e ti dico le probabilità", "farm %d minutes and I'll tell you the odds"), G.MEASURE)
+	else
+		local likely = G.LikelyText(o, shown.at, lang)
+		card.state = likely and "set" or "hard"
+		card.chance = G.PercentText(o.p, lang)
+		card.title = head .. ": " .. card.chance .. " · "
+			.. (likely or string.format(TL(lang, "con questo piano non è probabile nemmeno in %d giorni", "with this plan it is not likely even in %d days"), G.HORIZON))
+		local best = shown.lever and shown.lever.best
+		if best then
+			local effect = G.PercentText(best.odds.p, lang)
+			local when = G.LikelyText(best.odds, cache.lever and cache.lever.at or shown.at, lang)
+			if when then effect = effect .. ", " .. when end
+			card.lever = string.format(TL(lang, "Aiuta di più: %s (%s)", "Helps most: %s (%s)"), G.LeverText(best, lang), effect)
+		end
+	end
+	local s = G.Steps()
+	card.steps, card.over, card.acts = s and s.steps or {}, s and s.over or false, s and s.acts or {}
+	return card
+end
+
+-- The goal in one line for the bar (Hud.lua): how far, and the odds by
+-- the deadline; second value the progress (0 to 1). nil without a goal.
+function G.BarText(lang)
+	local card = G.Card(lang)
+	if card.state == "none" then return nil end
+	if card.state == "achieved" or card.state == "expired" then return card.title, card.progress end
+	local text = string.format(TL(lang, "Obiettivo: %s", "Goal: %s"), card.have)
+	if card.chance then
+		text = text .. " · " .. string.format(TL(lang, "%s entro %s", "%s by %s"), card.chance, G.WhenText(card.goal.deadline, lang))
+	end
+	return text, card.progress
+end
+
+-- The session so far against the plan, for its summary (Recap.lua):
+-- { planned (nil: nothing was measured to plan with), real, minutes,
+-- target, deadline, p (the odds by the deadline, nil while not
+-- measurable), likely (the likely day, a time), reached }; nil without a
+-- goal or under G.MIN_SESSION minutes. The odds are worked out here when
+-- they are due (a session's end is a checkpoint), never in combat;
+-- `kept`: only what is kept (the logout itself, a reload).
+function G.SessionSummary(kept)
+	local g = G.Get()
+	local cp = g and G.Checkpoint()
+	if not (cp and cp.minutes >= G.MIN_SESSION) then return nil end
+	local out = { planned = cp.planned, real = cp.gold, minutes = cp.minutes, target = g.target, deadline = g.deadline }
+	if ((GetMoney and GetMoney()) or 0) >= g.target then
+		out.reached = true
+		return out
+	end
+	if g.daysLeft <= 0 then return out end
+	local o, at
+	if kept or (ns.InCombat and ns.InCombat()) then
+		local c = cache.odds
+		if c and c.id == goalId(g) then o, at = c.value, c.at end
+	else
+		o = G.Odds()
+		at = cache.odds and cache.odds.at
+	end
+	if o and o.measurable then
+		out.p = o.p
+		if o.likely_day then out.likely = num(at) + math.max(o.likely_day - 1, 0) * 86400 end
+	end
+	return out
+end
+
+-- The summary's line: «Sessione: previsto +2g, reale +1g 20s · 100g
+-- entro domenica: 35% · probabile entro il 2 gennaio». `s`: G.SessionSummary
+-- or what Recap.lua kept of it.
+function G.SessionText(s, lang)
+	if type(s) ~= "table" then return nil end
+	local real = ns.Signed(num(s.real))
+	local parts = {}
+	if tonumber(s.planned) then
+		parts[1] = string.format(TL(lang, "Sessione: previsto %s, reale %s", "This session: planned %s, real %s"), ns.Signed(s.planned), real)
+	else
+		parts[1] = string.format(TL(lang, "Sessione: reale %s, ancora nessuna previsione", "This session: real %s, no forecast yet"), real)
+	end
+	if s.reached then
+		parts[2] = string.format(TL(lang, "Obiettivo raggiunto: %s", "Goal reached: %s"), ns.Coins(num(s.target)))
+	elseif tonumber(s.p) and tonumber(s.deadline) and s.deadline > ns.Now() then
+		parts[2] = string.format(TL(lang, "%s entro %s", "%s by %s"), ns.Coins(num(s.target)), G.WhenText(s.deadline, lang)) .. ": " .. G.PercentText(s.p, lang)
+		if tonumber(s.likely) then parts[3] = string.format(TL(lang, "probabile entro %s", "likely by %s"), G.WhenText(s.likely, lang)) end
+	end
+	return table.concat(parts, " · ")
+end
+
 -- The goal in a few lines (/ac goal).
 function G.Lines(lang)
 	local g = G.Get()
 	if not g then
-		return { TL(lang, "Nessun obiettivo. Per esempio: /ac goal 100 week usual", "No goal. For example: /ac goal 100 week usual") }
+		return { TL(lang, "Nessun obiettivo: sceglilo in Oggi con due clic, o scrivi per esempio /ac goal 100 week usual", "No goal: choose one in Today in two clicks, or type for example /ac goal 100 week usual") }
 	end
 	local out = {}
 	out[#out + 1] = string.format(TL(lang, "Obiettivo: %s in %d giorni (ne restano %d), %d min al giorno", "Goal: %s in %d days (%d left), %d min a day"),
@@ -1394,6 +1745,9 @@ local SPANS = { week = 7, settimana = 7, ["2weeks"] = 14, ["2settimane"] = 14, m
 function G.Command(rest)
 	local words = {}
 	for w in tostring(rest or ""):lower():gmatch("%S+") do words[#words + 1] = w end
+	-- The invitation put away on Today (Terminal.lua) comes back.
+	local settings = ns.db and ns.db.settings
+	if settings and settings.goalInvite == false then settings.goalInvite = nil end
 	if words[1] == "clear" or words[1] == "togli" then
 		G.Clear()
 		ns.Print(T("Obiettivo tolto.", "Goal cleared."))
@@ -1423,4 +1777,9 @@ function G.Command(rest)
 	local lines = G.Lines()
 	ns.Print(lines[1])
 	for i = 2, #lines do print(lines[i]) end
+	-- No goal: Today, where one is chosen in two clicks.
+	if not G.Get() and #words == 0 and ns.Terminal and ns.Terminal.ShowTab and not (ns.InCombat and ns.InCombat()) then
+		ns.Terminal.ShowTab("today")
+	end
+	G.Changed()
 end

@@ -10,7 +10,7 @@
 --          (Home.lua H.Ranking), farm spots included, filtered by chips
 --          (All · Farm · Craft · Trade), each row with its own button; the
 --          news feed (News.lua) a chip of its own. The first time, before
---          any price, only the welcome's four steps (Welcome.lua);
+--          any price, only the welcome's five steps (Welcome.lua);
 --   Market: any item (search by name or ID): prices, sales a day, a week of
 --          prices as a chart, and what your plan says about it; the market's
 --          move today and its most traded items;
@@ -984,7 +984,7 @@ T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf
 --     figures and its action button; the rows with no figure yet (a farm
 --     spot whose pace is not measured, a request with no fee) after them,
 --     saying so. Never a figure made up.
--- The first time, before any price, only the welcome's four steps
+-- The first time, before any price, only the welcome's five steps
 -- (Welcome.lua), with the button of the first one that has one where the
 -- one action's goes.
 
@@ -994,7 +994,11 @@ T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf
 -- widens them with the window and gives the list the rows the height
 -- allows, up to `rowsMax` (the news up to `newsMax`).
 local HOME = { left = 12, width = 736, header = -6, hero = -24, heroH = 84, heroButton = 220, chips = -116, chipH = 20, list = -142,
-	rowH = 34, rateW = 96, buttonW = 88, rows = 7, rowsMax = 16, newsMax = 30, figures = 4 }
+	rowH = 34, rateW = 96, buttonW = 88, rows = 7, rowsMax = 16, newsMax = 30, figures = 4,
+	-- The goal's card over the one action (its height with the gap under
+	-- it; 0 when hidden) and the goal's next steps under the one action
+	-- (T.FillGoal): the hero, the chips and the list move down by them.
+	goalH = 0, stepsH = 0, stepH = 22, goalGap = 6 }
 T.HOME = HOME
 
 -- The chips over the list (Home.lua H.FILTERS), and the news.
@@ -1274,6 +1278,372 @@ local function chipButton(parent, id)
 	return b
 end
 
+-- ------------------------------------------------------- the goal's card
+-- «Obiettivo da zero» on Today (Goal.lua G.Card says what; nothing here
+-- works the odds out):
+--   * no goal: one line that reads as a sentence, every word a chip to
+--     click: «Il tuo obiettivo: [10g] [50g] [100g] … entro [1 settimana]
+--     [2 settimane] [1 mese]». An amount and a deadline: two clicks, and
+--     the goal is set (the usual play time, changed after). Never a typed
+--     number. «Nascondi» puts the invitation away (/ac goal brings it
+--     back);
+--   * a goal: the target and the deadline with the odds and the likely
+--     day in one line, a bar from nothing to the target with the gold
+--     now, the one change that helps most, and «Cambia» (the chips again,
+--     the play time among them: one click changes one thing) and «Togli»;
+--   * the first step is the one action under it (Home.lua H.Hero: its big
+--     button, the bar's, the Next step key); the two after it in two slim
+--     rows under the one action, each with its button where there is
+--     something to press;
+--   * reached, or the deadline passed: said, with the chips for the next.
+
+-- The goal being chosen: { target, days, chip, changing }.
+T.goalPick = nil
+
+function T.GoalHidden()
+	return (ns.db and ns.db.settings and ns.db.settings.goalInvite == false) or false
+end
+
+-- The invitation put away or brought back (remembered for the account).
+function T.SetGoalHidden(on)
+	if ns.db then ns.db.settings.goalInvite = (on and false) or nil end
+	T.goalPick = nil
+	T.Refresh()
+	return T.GoalHidden()
+end
+
+-- A chip of the goal's card clicked: `group` "amount" | "span" | "chip".
+-- The goal is set as soon as an amount and a deadline are chosen. True
+-- when it was set.
+function T.PickGoal(group, value)
+	local G = ns.Goal
+	if not G then return false end
+	local pick = T.goalPick or {}
+	T.goalPick = pick
+	if group == "amount" then pick.target = value elseif group == "span" then pick.days = value elseif group == "chip" then pick.chip = value end
+	local g = G.Get()
+	local done = false
+	-- The play time alone waits for the rest, unless a goal is being changed.
+	if pick.target and pick.days and (group ~= "chip" or pick.changing) then
+		done = G.Set(pick.target, pick.days, pick.chip or (g and g.chip) or "usual")
+		if done then T.goalPick = nil end
+	end
+	T.Refresh()
+	if ns.Hud and ns.Hud.Soon then ns.Hud.Soon() end
+	if ns.Welcome and ns.Welcome.RefreshSoon then ns.Welcome.RefreshSoon() end
+	return done
+end
+
+-- «Cambia»: the chips again, with the goal's own chosen.
+function T.ChangeGoal(on)
+	local g = ns.Goal and ns.Goal.Get()
+	T.goalPick = (on and g) and { target = g.target, days = g.days, chip = g.chip, changing = true } or nil
+	T.Refresh()
+end
+
+function T.ClearGoal()
+	T.goalPick = nil
+	if ns.Goal then ns.Goal.Clear() end
+	T.Refresh()
+	if ns.Hud and ns.Hud.Soon then ns.Hud.Soon() end
+end
+
+local function goalChip(parent, group)
+	local b = CreateFrame("Button", nil, parent, BACKDROP)
+	Th.Surface(b, "chip")
+	b:SetSize(60, HOME.chipH)
+	b.on = b:CreateTexture(nil, "BORDER")
+	b.on:SetAllPoints(b)
+	Th.Tint(b.on, "chosen")
+	glow(b)
+	b.label = text(b, Th.Font("body"), 60, "CENTER")
+	b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+	b.group = group
+	b:SetScript("OnClick", function(self) ns.Safe(T.PickGoal, self.group, self.value) end)
+	b:SetScript("OnEnter", function(self) if self.tip then showLines(self, self.tip) end end)
+	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	b:Hide()
+	return b
+end
+
+local function smallButton(parent, onClick)
+	local b = Th.Button(CreateFrame("Button", nil, parent, "UIPanelButtonTemplate"))
+	b:SetSize(70, 18)
+	b:SetScript("OnClick", function() ns.Safe(onClick) end)
+	b:Hide()
+	return b
+end
+
+-- A slim row for a step after the first: its words, its button (and a
+-- secure twin for a profession to open).
+local function goalStepRow(parent)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(HOME.width, HOME.stepH - 2)
+	glow(b)
+	b.text = text(b, Th.Font("body"), 400)
+	b.text:SetPoint("LEFT", b, "LEFT", 34, 0)
+	b.go = Th.Button(CreateFrame("Button", nil, b, "UIPanelButtonTemplate"))
+	b.go:SetSize(HOME.buttonW, 18)
+	b.go:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+	b.go:SetScript("OnClick", function(self)
+		local a = self.action
+		if a and type(a.run) == "function" then
+			local ok, err = pcall(a.run)
+			if not ok then ns.RecordError(err) end
+			if ok and err ~= false and ns.Recap then ns.Safe(ns.Recap.Acted, b.o) end
+		end
+		T.Refresh()
+	end)
+	b.go:Hide()
+	b.open = openButton(b, HOME.buttonW, 18)
+	b.open:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+	b:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
+	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	b:Hide()
+	return b
+end
+
+function T.BuildGoal(p)
+	local g = CreateFrame("Frame", nil, p, BACKDROP)
+	surface(g, SURFACE)
+	g:SetSize(HOME.width, 32)
+	g:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.hero)
+	g.title = text(g, Th.Font("normal"), 500)
+	g.title:SetPoint("TOPLEFT", g, "TOPLEFT", 12, -7)
+	g.back = g:CreateTexture(nil, "BORDER")
+	Th.Tint(g.back, "barBack")
+	g.bar = CreateFrame("StatusBar", nil, g)
+	g.bar:SetMinMaxValues(0, 1)
+	Th.Bar(g.bar, "bar")
+	g.have = text(g, Th.Font("muted"), 240, "RIGHT")
+	g.lever = text(g, Th.Font("body"), 500)
+	-- The sentence's words between the chips.
+	g.words = { goal = text(g, Th.Font("label")), by = text(g, Th.Font("body")), play = text(g, Th.Font("body")) }
+	Th.Ink(g.words.goal, "accent")
+	g.amounts, g.spans, g.times = {}, {}, {}
+	for i = 1, 5 do g.amounts[i] = goalChip(g, "amount") end
+	for i = 1, 3 do g.spans[i] = goalChip(g, "span") end
+	for i = 1, 3 do g.times[i] = goalChip(g, "chip") end
+	g.change = smallButton(g, function() T.ChangeGoal(true) end)
+	g.clear = smallButton(g, T.ClearGoal)
+	g.cancel = smallButton(g, function() T.ChangeGoal(false) end)
+	g.hide = smallButton(g, function() T.SetGoalHidden(true) end)
+	g.hide:SetScript("OnEnter", function(self)
+		showLines(self, { ns.T("Nascondi", "Hide"), ns.T("Toglie l'invito da Oggi. /ac goal lo riporta.", "Takes the invitation off Today. /ac goal brings it back.") })
+	end)
+	g.hide:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	g:Hide()
+	p.goal = g
+	p.goalSteps = { goalStepRow(p), goalStepRow(p) }
+end
+
+-- The chips' text width, as the other chips'.
+local function chipWidth(label)
+	return math.max(40, math.min(150, (ns.Results and ns.Results.Chars and ns.Results.Chars(label) or 8) * 7 + 16))
+end
+
+-- The card's chips laid out as a sentence from `y` down, wrapping at the
+-- card's width (less `right`, the room its buttons take on the first
+-- line). `times`: the play time's chips too. Returns the y under them.
+local function flowGoal(g, y, times, right)
+	local G = ns.Goal
+	local presets = G.Presets()
+	local pick = T.goalPick or {}
+	local current = G.Get()
+	local x, first = 12, true
+	local width = HOME.width - 12
+	local function put(w, wide)
+		local limit = width - (first and right or 0)
+		if x + wide > limit and x > 12 then
+			x, y, first = 12, y - HOME.chipH - 4, false
+		end
+		w:ClearAllPoints()
+		w:SetPoint("TOPLEFT", g, "TOPLEFT", x, y)
+		w:Show()
+		x = x + wide + 5
+	end
+	local function word(fs, label)
+		fs:SetText(label)
+		local wide = (ns.Results and ns.Results.Chars and ns.Results.Chars(label) or 8) * 7 + 4
+		fs:SetWidth(wide)
+		put(fs, wide)
+		-- (A word sits a little lower than a chip's top: its text's line.)
+		fs:ClearAllPoints()
+		fs:SetPoint("TOPLEFT", g, "TOPLEFT", x - wide - 5, y - 4)
+	end
+	local function chips(list, values, chosen)
+		for i, c in ipairs(list) do
+			local v = values[i]
+			if v then
+				c.value, c.tip = v.value, v.tip and { v.label, v.tip } or nil
+				c.label:SetText(v.label)
+				local wide = chipWidth(v.label)
+				c:SetSize(wide, HOME.chipH)
+				c.label:SetWidth(wide - 4)
+				local on = v.value == chosen
+				if on then c.on:Show() else c.on:Hide() end
+				local ink = on and GOLD or Th.C.idle
+				c.label:SetTextColor(ink[1], ink[2], ink[3])
+				put(c, wide)
+			else
+				c:Hide()
+			end
+		end
+	end
+	word(g.words.goal, ns.T("Il tuo obiettivo:", "Your goal:"))
+	chips(g.amounts, presets.amounts, pick.target)
+	word(g.words.by, ns.T("entro", "within"))
+	chips(g.spans, presets.spans, pick.days)
+	if times then
+		word(g.words.play, ns.T("giocando", "playing"))
+		chips(g.times, presets.chips, pick.chip or (current and current.chip) or "usual")
+	else
+		g.words.play:Hide()
+		for _, c in ipairs(g.times) do c:Hide() end
+	end
+	return y - HOME.chipH
+end
+
+-- A step's row from a step of the goal (`n`: its number).
+local function fillGoalStep(b, step, n, acts)
+	local G, H = ns.Goal, ns.Home
+	b.text:SetText(TX.muted .. n .. ".|r " .. (step.text or G.StepText(step, acts)))
+	local a, o = H.StepAction(step, acts)
+	b.o, b.go.action = o, a
+	b.tip = { step.text }
+	local byKey = {}
+	for _, act in ipairs(acts or {}) do byKey[act.key] = act end
+	local first = byKey[step.keys[1]]
+	if first and first.src and first.src ~= "" then b.tip[#b.tip + 1] = first.src end
+	if first and first.learn and first.learn ~= "" then b.tip[#b.tip + 1] = first.learn end
+	if InCombatLockdown and InCombatLockdown() then return end
+	if a and a.kind == "open" then
+		b.go:Hide()
+		b.open:SetAttribute("spell", a.prof)
+		b.open.spell = a.spell or false
+		b.open.o = o
+		b.open:SetText(shortLabel(a))
+		b.open:Show()
+	else
+		b.open:Hide()
+		if a and a.kind == "action" then
+			b.go:SetText(shortLabel(a))
+			b.go:Show()
+		else
+			b.go:Hide()
+		end
+	end
+end
+
+-- The goal's card and the steps' rows filled; the heights they take kept
+-- in HOME.goalH and HOME.stepsH. `top`: where the card goes (under the
+-- welcome's steps the first time). Returns true when a height changed
+-- (the rest of Today is placed again).
+function T.FillGoal(p, top)
+	local G = ns.Goal
+	local g = p.goal
+	local card = G and G.Card and G.Card()
+	T.goalCard = card
+	local wasGoal, wasSteps = HOME.goalH, HOME.stepsH
+	local pick = T.goalPick
+	local picking = card and (card.state == "none" or card.state == "achieved" or card.state == "expired" or (pick and pick.changing))
+	for _, w in ipairs({ g.change, g.clear, g.cancel, g.hide, g.have, g.lever, g.bar, g.back }) do w:Hide() end
+	if not card or (card.state == "none" and T.GoalHidden() and not pick) then
+		g:Hide()
+		HOME.goalH = 0
+	else
+		g:ClearAllPoints()
+		g:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, top or HOME.hero)
+		g:SetWidth(HOME.width)
+		local y
+		if picking then
+			local right = 0
+			local corner
+			if card.state == "none" then
+				corner = g.hide
+				corner:SetText(ns.T("Nascondi", "Hide"))
+			elseif pick and pick.changing then
+				corner = g.cancel
+				corner:SetText(ns.T("Annulla", "Cancel"))
+			end
+			y = -6
+			if card.state == "none" or (pick and pick.changing) then
+				g.title:Hide()
+			else
+				-- Reached, or the deadline passed: said over the chips.
+				g.title:SetText(TX.accent .. card.title .. "|r")
+				g.title:SetWidth(HOME.width - 24)
+				g.title:Show()
+				y = -26
+			end
+			if corner then
+				corner:ClearAllPoints()
+				corner:SetPoint("TOPRIGHT", g, "TOPRIGHT", -8, -7)
+				corner:Show()
+				right = 84
+			end
+			y = flowGoal(g, y, card.state ~= "none", right) - 6
+		else
+			for _, w in pairs(g.words) do w:Hide() end
+			for _, list in ipairs({ g.amounts, g.spans, g.times }) do
+				for _, c in ipairs(list) do c:Hide() end
+			end
+			g.title:SetText(TX.white .. card.title .. "|r")
+			g.title:SetWidth(HOME.width - 24 - 156)
+			g.title:Show()
+			g.change:SetText(ns.T("Cambia", "Change"))
+			g.clear:SetText(ns.T("Togli", "Clear"))
+			g.clear:ClearAllPoints()
+			g.clear:SetPoint("TOPRIGHT", g, "TOPRIGHT", -8, -6)
+			g.change:ClearAllPoints()
+			g.change:SetPoint("TOPRIGHT", g, "TOPRIGHT", -82, -6)
+			g.change:Show()
+			g.clear:Show()
+			-- From nothing to the target, with the gold now.
+			local barW = math.max(80, HOME.width - 24 - 250)
+			for _, w in ipairs({ g.back, g.bar }) do
+				w:ClearAllPoints()
+				w:SetPoint("TOPLEFT", g, "TOPLEFT", 12, -28)
+				w:SetSize(barW, 6)
+				w:Show()
+			end
+			g.bar:SetValue(card.progress or 0)
+			g.have:ClearAllPoints()
+			g.have:SetPoint("TOPRIGHT", g, "TOPRIGHT", -10, -25)
+			g.have:SetText(card.have .. " · " .. string.format(ns.T("%d min al giorno", "%d min a day"), math.floor(card.goal.minutes + 0.5)))
+			g.have:Show()
+			y = -40
+			if card.lever then
+				g.lever:ClearAllPoints()
+				g.lever:SetPoint("TOPLEFT", g, "TOPLEFT", 12, y)
+				g.lever:SetWidth(HOME.width - 24)
+				g.lever:SetText(TX.muted .. card.lever .. "|r")
+				g.lever:Show()
+				y = y - 16
+			end
+		end
+		g:SetHeight(-y)
+		g:Show()
+		HOME.goalH = -y + HOME.goalGap
+	end
+	-- The steps after the first, under the one action.
+	local steps = (card and not picking and card.steps) or {}
+	local shown = 0
+	for i, b in ipairs(p.goalSteps) do
+		local step = (not top) and steps[i + 1]
+		if step then
+			fillGoalStep(b, step, i + 1, card.acts)
+			b:Show()
+			shown = shown + 1
+		else
+			b:Hide()
+			if not (InCombatLockdown and InCombatLockdown()) then b.open:Hide() end
+		end
+	end
+	HOME.stepsH = shown > 0 and (shown * HOME.stepH + 4) or 0
+	return wasGoal ~= HOME.goalH or wasSteps ~= HOME.stepsH
+end
+
 local function buildToday(p)
 	-- The one line over everything.
 	p.header = CreateFrame("Button", nil, p)
@@ -1323,6 +1693,7 @@ local function buildToday(p)
 		if p.guideButton.SetFrameLevel then p.guideButton:SetFrameLevel(level + 3) end
 		if p.guideOpen.SetFrameLevel then p.guideOpen:SetFrameLevel(level + 3) end
 	end
+	T.BuildGoal(p)
 	-- The chips, the note on the right of them.
 	p.chips = {}
 	for i, id in ipairs(T.CHIPS) do
@@ -1356,10 +1727,10 @@ local function buildToday(p)
 		T.Refresh()
 	end)
 	p.markRead:Hide()
-	-- The first time: the welcome's four steps, each ticked when done.
+	-- The first time: the welcome's steps, each ticked when done.
 	p.steps = {}
-	for i = 1, 4 do
-		local y = -40 - (i - 1) * 58
+	for i = 1, 5 do
+		local y = -40 - (i - 1) * 50
 		local st = {}
 		st.tick = p:CreateTexture(nil, "ARTWORK")
 		st.tick:SetSize(24, 24)
@@ -1375,9 +1746,9 @@ local function buildToday(p)
 	p.stepsTitle:SetPoint("TOPLEFT", p, "TOPLEFT", 60, -12)
 end
 
--- The welcome's four steps on the tab, or hidden (`steps` nil).
+-- The welcome's five steps on the tab, or hidden (`steps` nil).
 local function fillSteps(p, steps)
-	p.stepsTitle:SetText(steps and (TX.accent .. ns.T("Per cominciare, quattro passi:", "To start, four steps:") .. "|r") or "")
+	p.stepsTitle:SetText(steps and (TX.accent .. ns.T("Per cominciare, cinque passi:", "To start, five steps:") .. "|r") or "")
 	if steps then p.stepsTitle:Show() else p.stepsTitle:Hide() end
 	for i, st in ipairs(p.steps) do
 		local step = steps and steps[i]
@@ -1602,7 +1973,7 @@ function T.FillAllRows(p, small)
 		c:SetSize(width, HOME.chipH)
 		c.label:SetWidth(width - 4)
 		c:ClearAllPoints()
-		c:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.chipsEnd or HOME.left, HOME.chips)
+		c:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.chipsEnd or HOME.left, p.chipsY or HOME.chips)
 		if all then c.on:Show() else c.on:Hide() end
 		local ink = all and GOLD or Th.C.idle
 		c.label:SetTextColor(ink[1], ink[2], ink[3])
@@ -1623,6 +1994,8 @@ local function fillToday(p)
 		showHome(p, false)
 		fillSteps(p, steps)
 		fillStepButton(p, steps)
+		-- The goal's chips under the steps (the fourth is choosing one).
+		T.FillGoal(p, -40 - #steps * 50 - 4)
 		return
 	end
 	local P = ns.Perf
@@ -1630,6 +2003,8 @@ local function fillToday(p)
 	fillSteps(p, nil)
 	showHome(p, true)
 	p.header.text:SetText(T.HeaderLine())
+	-- The goal's card first: what it takes moves the rest down.
+	if T.FillGoal(p) or p.placed ~= HOME.goalH + HOME.stepsH then T.PlaceToday(p) end
 	T.FillHero(p)
 	fillChips(p)
 	-- The farm spots come with the world catalogue: loaded once, put off.
@@ -1644,7 +2019,7 @@ local function fillToday(p)
 		local news = T.NewsLines(room)
 		local unseen = ns.News and ns.News.Unseen() or 0
 		p.news:SetTitle(unseen > 0 and string.format(ns.T("Novità · %d da leggere", "News · %d unread"), unseen) or ns.T("Novità", "News"))
-		p.news:Place(HOME.list, room)
+		p.news:Place(p.listY or HOME.list, room)
 		p.news:SetShown(true)
 		p.news:Fill(news, ns.T("Nessuna novità per ora.", "No news for now."))
 		if #news > 0 then
@@ -1692,8 +2067,7 @@ end
 -- the pane; the list takes the rows the height gives (the news too).
 function T.LayoutToday(p, w, h)
 	HOME.width = math.max(300, w - 2 * HOME.left)
-	HOME.rows = math.max(1, math.min(HOME.rowsMax, math.floor((h - 8 + HOME.list) / HOME.rowH)))
-	HOME.newsRows = math.max(1, math.min(HOME.newsMax, math.floor((h - 8 + HOME.list - 20) / 20)))
+	p.paneH = h
 	p.header:SetWidth(HOME.width)
 	p.header.text:SetWidth(HOME.width - 4)
 	p.hero:SetWidth(HOME.width)
@@ -1708,24 +2082,19 @@ function T.LayoutToday(p, w, h)
 		local width = math.max(56, math.min(120, (ns.Results and ns.Results.Chars and ns.Results.Chars(chipLabel(c.id)) or 8) * 7 + 18))
 		c:SetSize(width, HOME.chipH)
 		c.label:SetWidth(width - 4)
-		c:ClearAllPoints()
-		c:SetPoint("TOPLEFT", p, "TOPLEFT", x, HOME.chips)
+		c.x = x
 		x = x + width + 6
 	end
 	HOME.chipsEnd = x + 6
-	p.opps.title:ClearAllPoints()
-	p.opps.title:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.left + HOME.width, HOME.chips - 4)
 	p.opps.title:SetWidth(math.max(60, HOME.left + HOME.width - x - 8))
-	p.markRead:ClearAllPoints()
-	p.markRead:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.left + HOME.width, HOME.chips - 1)
-	p.opps.empty:ClearAllPoints()
-	p.opps.empty:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left + 4, HOME.list - 4)
 	p.opps.empty:SetWidth(HOME.width - 8)
 	local textW = HOME.width - 34 - HOME.rateW - HOME.buttonW - 14
-	for r, b in ipairs(p.opps.rows) do
+	for _, b in ipairs(p.goalSteps) do
 		b:SetWidth(HOME.width)
-		b:ClearAllPoints()
-		b:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.list - (r - 1) * HOME.rowH)
+		b.text:SetWidth(math.max(60, HOME.width - 34 - HOME.buttonW - 14))
+	end
+	for _, b in ipairs(p.opps.rows) do
+		b:SetWidth(HOME.width)
 		b.left:SetWidth(math.max(60, textW - 128))
 		b.sub:SetWidth(math.max(60, textW))
 		b.right:ClearAllPoints()
@@ -1734,11 +2103,50 @@ function T.LayoutToday(p, w, h)
 		b.rate:SetPoint("RIGHT", b, "RIGHT", -(HOME.buttonW + 8), 0)
 	end
 	p.news:Resize(HOME.left, HOME.width)
-	p.news:Place(HOME.list, HOME.newsRows)
 	for _, st in ipairs(p.steps) do
 		st.text:SetWidth(math.min(560, w - 120))
 		st.note:SetWidth(math.min(560, w - 120))
 	end
+	T.PlaceToday(p)
+end
+
+-- Today's parts from the top down, at the heights the goal's card and its
+-- steps take now (HOME.goalH, HOME.stepsH; T.FillGoal): the one action,
+-- the steps after the first, the chips, the list with the rows the height
+-- left gives (the news too). Out of combat only (the rows hold secure
+-- buttons).
+function T.PlaceToday(p)
+	if InCombatLockdown and InCombatLockdown() then return end
+	local goal, steps = HOME.goalH, HOME.stepsH
+	local down = goal + steps
+	p.placed = down
+	local h = p.paneH or 0
+	HOME.rows = math.max(1, math.min(HOME.rowsMax, math.floor((h - 8 + HOME.list - down) / HOME.rowH)))
+	HOME.newsRows = math.max(1, math.min(HOME.newsMax, math.floor((h - 8 + HOME.list - down - 20) / 20)))
+	p.hero:ClearAllPoints()
+	p.hero:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.hero - goal)
+	for i, b in ipairs(p.goalSteps) do
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.hero - goal - HOME.heroH - 4 - (i - 1) * HOME.stepH)
+	end
+	local chips, list = HOME.chips - down, HOME.list - down
+	for _, c in ipairs(p.chips) do
+		c:ClearAllPoints()
+		c:SetPoint("TOPLEFT", p, "TOPLEFT", c.x or HOME.left, chips)
+	end
+	p.chipsY = chips
+	p.opps.title:ClearAllPoints()
+	p.opps.title:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.left + HOME.width, chips - 4)
+	p.markRead:ClearAllPoints()
+	p.markRead:SetPoint("TOPRIGHT", p, "TOPLEFT", HOME.left + HOME.width, chips - 1)
+	p.opps.empty:ClearAllPoints()
+	p.opps.empty:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left + 4, list - 4)
+	for r, b in ipairs(p.opps.rows) do
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, list - (r - 1) * HOME.rowH)
+	end
+	p.listY = list
+	p.news:Place(list, HOME.newsRows)
 end
 
 local BARS = 28

@@ -161,34 +161,34 @@ do
 		and has(joined(tt.lines), "Clic: Oggi") and has(joined(tt.lines), "Maiusc+clic: Per cominciare"), "the minimap button: the welcome's step and the news: " .. joined(tt.lines))
 end
 
--- The welcome: at the first login, by itself, its four steps; the
+-- The welcome: at the first login, by itself, its five steps; the
 -- character and its professions already ticked.
 do
 	local w = AzerothCapitalWelcome
 	check(w and w:IsShown() and AzerothCapitalDB.guide and AzerothCapitalDB.guide.at, "the welcome card opens by itself at the first login")
 	local rows = w.rows
-	saw({ rows[1].lines[1]:GetText(), rows[2].lines[1]:GetText(), rows[2].lines[2]:GetText(), rows[3].lines[1]:GetText(), rows[4].lines[1]:GetText() })
+	saw({ rows[1].lines[1]:GetText(), rows[2].lines[1]:GetText(), rows[2].lines[2]:GetText(), rows[3].lines[1]:GetText(), rows[4].lines[1]:GetText(), rows[5].lines[1]:GetText() })
 	check(rows[1].done and has(rows[1].title:GetText(), "1. Personaggio riconosciuto") and rows[1].lines[1]:GetText() == "Liraen, livello 38 · EU · Normale · Alleanza",
 		"1. the character, its level and its market: " .. tostring(rows[1].lines[1]:GetText()))
 	check(rows[2].done and rows[2].lines[1]:GetText() == "Alchimia 62, Erbalismo 110" and has(rows[2].lines[2]:GetText(), "apri Alchimia una volta: ogni ricetta mostra quanto rende")
 		and rows[2].open:IsShown() and rows[2].open:GetText() == "Apri Alchimia", "2. the professions, and Alchemy's window to open: " .. tostring(rows[2].lines[2]:GetText()))
-	check(not rows[3].done and has(rows[3].lines[1]:GetText(), "per analizzare il tuo mercato") and not rows[4].done, "3. the auction house to open; 4. waiting")
-	check(not has(joined({ rows[1].lines[1]:GetText(), rows[2].lines[1]:GetText(), rows[3].lines[1]:GetText(), rows[4].lines[1]:GetText() }), "github")
+	check(not rows[3].done and has(rows[3].lines[1]:GetText(), "per analizzare il tuo mercato") and not rows[4].done and not rows[5].done, "3. the auction house to open; 4. the goal to choose; 5. waiting")
+	check(not has(joined({ rows[1].lines[1]:GetText(), rows[2].lines[1]:GetText(), rows[3].lines[1]:GetText(), rows[4].lines[1]:GetText(), rows[5].lines[1]:GetText() }), "github")
 		and not w.link:IsShown(), "the free app is no step")
 end
 
--- The first step: the welcome's four steps, ticked; no app.
+-- The first step: the welcome's five steps, ticked; no app.
 do
 	local card = S.Card()
 	saw(card.after)
-	check(card.first and card.title == "Per cominciare" and #card.after == 4 and has(card.after[1], ns.TICK .. " 1. Personaggio riconosciuto")
+	check(card.first and card.title == "Per cominciare" and #card.after == 5 and has(card.after[1], ns.TICK .. " 1. Personaggio riconosciuto")
 		and has(card.after[3], "3. Apri la casa d'aste") and not has(joined(card.after), "github"),
-		"the first step: the welcome's four steps, no app: " .. joined(card.after))
+		"the first step: the welcome's five steps, no app: " .. joined(card.after))
 	-- Today shows them, the one place the Next step shows.
 	T.ShowTab("today")
 	local today = T.panes.today
-	check(not AzerothCapitalNextStep and T.frame:IsShown() and T.tab == "today" and today.steps[4].text:IsShown() and has(today.steps[1].text:GetText(), "1. Personaggio riconosciuto")
-		and has(today.stepsTitle:GetText(), "Per cominciare, quattro passi:"), "no card of its own: Today and the welcome's four steps")
+	check(not AzerothCapitalNextStep and T.frame:IsShown() and T.tab == "today" and today.steps[5].text:IsShown() and has(today.steps[1].text:GetText(), "1. Personaggio riconosciuto")
+		and has(today.stepsTitle:GetText(), "Per cominciare, cinque passi:"), "no card of its own: Today and the welcome's five steps")
 	check(today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown(), "Today's button: the first step that has one (Alchemy to open)")
 	T.frame:Hide()
 	-- The free app's link, to copy, when asked for.
@@ -328,7 +328,7 @@ check(#l == 0 and has(feed()[1], "Prezzi letti: 18 oggetti. Passa il mouse su un
 -- opportunity in one line, with how much and how sure, and its button.
 do
 	local w = AzerothCapitalWelcome
-	local r3, r4 = w.rows[3], w.rows[4]
+	local r3, r4 = w.rows[3], w.rows[5]
 	local lines = { r3.lines[1]:GetText(), r4.lines[1]:GetText(), r4.lines[2]:GetText(), r4.lines[3]:GetText(), r4.button:GetText(), w.after:GetText(), w.app:GetText() }
 	saw(lines)
 	check(w:IsShown() and r3.done and has(lines[1], "prezzi letti (scansione di adesso): passa il mouse su un oggetto, il tooltip dice cosa farne"), "3. ticked, the prices read: " .. tostring(lines[1]))
@@ -499,7 +499,7 @@ do
 	AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil
 	local card = S.Card()
 	check(card.first and has(card.after[1], "1. Character detected") and has(card.after[2], "2. Professions detected") and has(card.after[3], "3. Open the auction house")
-		and has(card.after[4], "4. Your first opportunity"), "the first card in English: " .. joined(card.after))
+		and has(card.after[4], "4. Choose a goal") and has(card.after[5], "5. Your first opportunity"), "the first card in English: " .. joined(card.after))
 	check(S.LoginLine() == "first time? Open the auction house: I read all its prices in a few seconds. Then every item's tooltip tells you what to do with it.", "the first login in English")
 end
 ns.SetLanguage("it")

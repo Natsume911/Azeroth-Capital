@@ -8,6 +8,12 @@
 --   [icon]  Craft 5 Minor Healing Potion            [ Open Alchemy ]
 --           +1g 20s · ~4 min · 18g/h · this session +4g 20s
 --
+-- With a goal (Goal.lua) the one action is the goal's first step, and a
+-- thin line under it says how far the goal is: a bar from nothing to the
+-- target along the bottom edge, the gold now of the target and the odds by
+-- the deadline («Obiettivo: 12g di 100g · 35% entro domenica»). What it
+-- shows is what is kept: the bar never works the odds out (G.Shown).
+--
 -- Its button does what Today's does: the guide's own step where the
 -- player stands (Session.lua S.Press, the Next step key's action at the
 -- auction house), or the opportunity's first step (the way there, the
@@ -29,6 +35,8 @@ ns.Hud = U
 local Th = ns.Theme
 
 U.W, U.H, U.BUTTON_W = 440, 44, 160
+-- Its height with the goal's line.
+U.GOAL_H = 60
 
 -- Whether the player turned it on.
 function U.On()
@@ -79,6 +87,14 @@ function U.Lines(hero)
 	return title, table.concat(parts, "  ·  ")
 end
 
+-- The goal's line: its words and how far it is (0 to 1); nil without a
+-- goal.
+function U.GoalLine()
+	local G = ns.Goal
+	if not (G and G.BarText) then return nil end
+	return G.BarText()
+end
+
 local function showTip(owner)
 	if not GameTooltip then return end
 	local hero = U.hero
@@ -107,7 +123,7 @@ local function build()
 	end
 	f.icon = f:CreateTexture(nil, "ARTWORK")
 	f.icon:SetSize(28, 28)
-	f.icon:SetPoint("LEFT", f, "LEFT", 8, 0)
+	f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -8)
 	f.title = f:CreateFontString(nil, "OVERLAY", Th.Font("normal"))
 	f.title:SetJustifyH("LEFT")
 	if f.title.SetWordWrap then f.title:SetWordWrap(false) end
@@ -118,17 +134,35 @@ local function build()
 	if f.sub.SetWordWrap then f.sub:SetWordWrap(false) end
 	f.sub:SetWidth(U.W - 44 - U.BUTTON_W - 14)
 	f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -25)
+	-- The goal's line: its words, and a thin bar along the bottom edge.
+	f.goal = f:CreateFontString(nil, "OVERLAY", Th.Font("muted"))
+	f.goal:SetJustifyH("LEFT")
+	if f.goal.SetWordWrap then f.goal:SetWordWrap(false) end
+	f.goal:SetWidth(U.W - 44 - 14)
+	f.goal:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -40)
+	f.goal:Hide()
+	f.goalBack = f:CreateTexture(nil, "BORDER")
+	Th.Tint(f.goalBack, "barBack")
+	f.goalBack:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 4, 3)
+	f.goalBack:SetSize(U.W - 8, 2)
+	f.goalBack:Hide()
+	f.goalBar = CreateFrame("StatusBar", nil, f)
+	f.goalBar:SetMinMaxValues(0, 1)
+	Th.Bar(f.goalBar, "bar")
+	f.goalBar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 4, 3)
+	f.goalBar:SetSize(U.W - 8, 2)
+	f.goalBar:Hide()
 	-- The button: the guide's step or the opportunity's first step.
 	f.button = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"), "primary")
 	f.button:SetSize(U.BUTTON_W, 24)
-	f.button:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+	f.button:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -10)
 	f.button:SetScript("OnClick", function() ns.Safe(U.Press) end)
 	f.button:Hide()
 	-- Its secure twin: a profession opened by the player's own click, the
 	-- recipe picked once its window opens (Home.lua H.PickOnOpen).
 	f.open = Th.Button(CreateFrame("Button", "AzerothCapitalStepBarOpen", f, "SecureActionButtonTemplate,UIPanelButtonTemplate"), "primary", true)
 	f.open:SetSize(U.BUTTON_W, 24)
-	f.open:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+	f.open:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -10)
 	f.open:RegisterForClicks("AnyUp", "AnyDown")
 	f.open:SetAttribute("type", "spell")
 	f.open:SetScript("PostClick", function(self)
@@ -202,7 +236,17 @@ function U.Refresh()
 	local T = ns.Terminal
 	local icon = T and T.KindIcon and T.KindIcon((hero and hero.o) or { item = hero and hero.item })
 	if icon then f.icon:SetTexture(icon) f.icon:Show() else f.icon:Hide() end
+	local goal, progress = U.GoalLine()
+	if goal then
+		f.goal:SetText(goal)
+		f.goalBar:SetValue(progress or 0)
+		f.goal:Show() f.goalBack:Show() f.goalBar:Show()
+	else
+		f.goal:Hide() f.goalBack:Hide() f.goalBar:Hide()
+	end
 	if not ns.InCombat() then
+		-- (It holds a secure button: sized out of combat only.)
+		f:SetHeight(goal and U.GOAL_H or U.H)
 		local b = hero and hero.button or { kind = "none" }
 		if b.kind == "open" then
 			f.button:Hide()

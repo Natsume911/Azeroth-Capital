@@ -5,7 +5,7 @@
 --
 -- Who sees it (a new account at login; not a player with scans or the
 -- app's data; closed, it stays closed but for the first scan's end), its
--- four steps ticking themselves (the character and its market, the
+-- five steps ticking themselves (the character and its market, the
 -- professions, the auction house, the first opportunity), the card's
 -- rules (dragged and remembered, Esc and the one key, never in combat),
 -- how the first opportunity is chosen (what earns most an hour of the
@@ -82,8 +82,10 @@ do
 		"2. the professions, in the addon's language, and Alchemy never read, with its button: " .. joined(c.rows[2].lines))
 	check(not c.rows[3].done and c.rows[3].title == "3. Open the auction house" and c.rows[3].lines[1] == "to analyse your market: I read all its prices in a few seconds"
 		and not c.rows[3].button, "3. the auction house: no place known yet, no button")
-	check(not c.rows[4].done and c.rows[4].title == "4. Your first opportunity" and has(c.rows[4].lines[1], "with the auction house's prices: the best thing to do"),
-		"4. waits for the prices: " .. joined(c.rows[4].lines))
+	check(not c.rows[4].done and c.rows[4].title == "4. Choose a goal" and has(c.rows[4].lines[1], "how much gold, by when: I tell you how likely it is and the steps to get there"),
+		"4. the goal, to choose: " .. joined(c.rows[4].lines))
+	check(not c.rows[5].done and c.rows[5].title == "5. Your first opportunity" and has(c.rows[5].lines[1], "with the auction house's prices: the best thing to do"),
+		"5. waits for the prices: " .. joined(c.rows[5].lines))
 	check(not f.after:IsShown() and not f.app:IsShown() and not f.link:IsShown() and has(f.rules:GetText(), "Every purchase, post and craft stays your click"),
 		"no app before the first opportunity; the rule under the steps")
 	check(#mock.printed <= 1, "nothing more in chat")
@@ -170,7 +172,7 @@ do
 	ns.Command("help all")
 	local help
 	for _, l in ipairs(mock.printed) do if l:find("  /ac start ", 1, true) == 1 then help = l end end
-	check(has(help, "the four steps to start, up to your first opportunity"), "/ac help all lists it: " .. tostring(help))
+	check(has(help, "the five steps to start, up to your first step that earns"), "/ac help all lists it: " .. tostring(help))
 end
 
 -- ------------------------------------------------------- the first scan
@@ -200,13 +202,13 @@ do
 	check(f:IsShown(), "the first scan's end brings it back once, closed or not")
 	local c = card()
 	check(c.rows[3].done and has(c.rows[3].lines[1], "prices read (scan just now): hover over an item, its tooltip says what to do with it"), "3. ticked: " .. joined(c.rows[3].lines))
-	check(c.rows[4].done and c.rows[4].lines[1] == "Post 1× Raider Shortsword" and has(c.rows[4].lines[2], "About +") and has(c.rows[4].lines[2], " in ~1 min · uncertain")
-		and c.rows[4].lines[3] == "from your bags, at 80s each · sales a day unknown", "4. the first opportunity: " .. joined(c.rows[4].lines))
-	check(c.rows[4].button == "Put it in the sell window", "its button at the auction house: " .. tostring(c.rows[4].button))
+	check(c.rows[5].done and c.rows[5].lines[1] == "Post 1× Raider Shortsword" and has(c.rows[5].lines[2], "About +") and has(c.rows[5].lines[2], " in ~1 min · uncertain")
+		and c.rows[5].lines[3] == "from your bags, at 80s each · sales a day unknown", "5. the first opportunity: " .. joined(c.rows[5].lines))
+	check(c.rows[5].button == "Put it in the sell window", "its button at the auction house: " .. tostring(c.rows[5].button))
 	check(AzerothCapitalDB.guide.done == mock.now and not Wc.Active(), "shown: the welcome is over")
 	check(f.after:IsShown() and f.today:IsShown() and f.app:IsShown() and f.link:IsShown() and has(f.app:GetText(), "free desktop app (optional)"), "then, and only then, Today and the app")
 	-- Its button: the sword in the game's sell window, nothing posted.
-	f.rows[4].button:Click()
+	f.rows[5].button:Click()
 	local loc = rawget(ah.ItemSellFrame, "location") or rawget(ah.CommoditiesSellFrame, "location")
 	local info = loc and C_Container.GetContainerItemInfo(loc.bag, loc.slot)
 	check(info and info.itemID == 15210 and AzerothCapitalDB.guide.acted == mock.now, "the button: the sword in the sell window, noted")
@@ -259,12 +261,12 @@ do
 	check(first() == nil, "nothing: no opportunity made up")
 	local unread = ns.Native.UnreadProfessions
 	ns.Native.UnreadProfessions = function() return { alchemy = "Alchimia" } end
-	local s = Wc.Steps()[4]
+	local s = Wc.Steps()[5]
 	check(s.note == "no sure opportunity at your market's prices yet" and s.more == "open Alchemy once: each recipe shows what it earns" and s.button and s.button.kind == "open"
 		and s.button.prof == "Alchimia", "nothing, Alchemy unread: open it: " .. tostring(s.more))
 	ns.Native.UnreadProfessions = function() return {} end
 	ns.Touch()
-	s = Wc.Steps()[4]
+	s = Wc.Steps()[5]
 	check(not s.button and has(s.more, "hover over the items in your bags"), "nothing, everything read: the tooltips, and the next scan: " .. tostring(s.more))
 	ns.Native.UnreadProfessions = unread
 
@@ -358,7 +360,7 @@ do
 	local c = card()
 	check(c.title == "AZEROTH CAPITAL · PER COMINCIARE" and c.rows[1].lines[1] == "Liraen, livello 38 · EU · Normale · Alleanza" and c.rows[2].lines[1] == "Alchimia 165, Erbalismo 170",
 		"in Italian: " .. joined({ c.title, c.rows[1].lines[1], c.rows[2].lines[1] }))
-	check(c.rows[4].title == "4. La tua prima opportunità" and has(c.rows[4].lines[1], "con i prezzi della casa d'aste"), "4. in Italian: " .. joined(c.rows[4].lines))
+	check(c.rows[4].title == "4. Scegli un obiettivo" and c.rows[5].title == "5. La tua prima opportunità" and has(c.rows[5].lines[1], "con i prezzi della casa d'aste"), "4. and 5. in Italian: " .. joined(c.rows[5].lines))
 	f:Hide()
 	AzerothCapitalDB.scan = scan
 	ns.SetLanguage("en")

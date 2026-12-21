@@ -1,6 +1,6 @@
 -- Azeroth Capital — «Per cominciare» / «To start»: the welcome. A card of
--- four steps that brings a new player to a first useful opportunity
--- without the README or a command:
+-- five steps that brings a new player, in their first ten minutes, to a
+-- goal and a first step that earns, without the README or a command:
 --
 --   1. Character detected: the name, the level and the market the
 --      character trades in (region · ruleset · house: its faction's, or
@@ -13,7 +13,15 @@
 --   3. Open the auction house: its prices are read by themselves in a few
 --      seconds (away from it, the way there when one is known; at it with
 --      scanning by itself off, a button that scans);
---   4. Your first opportunity: the single best action at the prices just
+--   4. Choose a goal (Goal.lua): how much gold, by when, from chips (an
+--      amount and a deadline: two clicks, never a typed number). It can be
+--      chosen at any time, before the auction house too (a new character
+--      may be far from one), and it can be left out: the fifth step comes
+--      all the same;
+--   5. Your first step: with a goal, the goal's first step (G.Steps: when
+--      nothing to farm is measured yet, «farm here 10 minutes», the
+--      honest first step); without one, the single best action at the
+--      prices just
 --      read (W.First), in one line what to do, about how much it earns and
 --      how sure, with one button that does its first step through what the
 --      addon already has: the profession opened or its recipe picked, the
@@ -93,10 +101,12 @@ function W.Active()
 	return (g ~= nil and g.at ~= nil) or not (ns.Scan and ns.Scan.Last())
 end
 
--- Today shows the four steps (and nothing else) while the welcome is under
--- way and no price is known yet.
+-- Today shows the steps (and the goal's chips) while the welcome is under
+-- way and no price is known yet; once a goal is chosen, the home, whose
+-- one action is the goal's first step.
 function W.TodayFirst()
-	return W.Active() and not W.Prices()
+	if not (W.Active() and not W.Prices()) then return false end
+	return not (ns.Goal and ns.Goal.Get and ns.Goal.Get())
 end
 
 -- ------------------------------------------------------------ the words
@@ -230,9 +240,10 @@ function W.ActionFor(o) return ns.Home.Action(o) end
 
 -- ------------------------------------------------------------ the steps
 
--- The four steps, in order: { key, title, done, note (one line, for Today
+-- The five steps, in order: { key, title, done, note (one line, for Today
 -- and the minimap), more (a second line), lines (the card's, when it has
--- its own), button, opportunity }.
+-- its own), button, opportunity, pick (the goal's chips go here), step
+-- (the goal's first step) }.
 function W.Steps()
 	local c = ns.Char and ns.Char()
 	local g = kept()
@@ -288,14 +299,44 @@ function W.Steps()
 		three.button = toAuction()
 	end
 	steps[3] = three
-	-- 4. The first opportunity.
+	-- 4. The goal: chosen from chips (the card's, Today's), at any time.
+	local G = ns.Goal
+	local goal = G and G.Get and G.Get()
+	local pick = { key = "goal", title = T("Scegli un obiettivo", "Choose a goal"), done = goal ~= nil }
+	if goal then
+		pick.note = G.Card().title
+		pick.more = T("lo cambi quando vuoi in Oggi", "change it any time in Today")
+	else
+		pick.note = T("quanto oro, entro quando: ti dico quanto è probabile e i passi per arrivarci", "how much gold, by when: I tell you how likely it is and the steps to get there")
+		pick.pick = true
+	end
+	steps[4] = pick
+	-- 5. The first step: the goal's, else the first opportunity.
 	local four = { key = "first", title = T("La tua prima opportunità", "Your first opportunity"), done = (g ~= nil and g.done ~= nil) }
-	if not prices then
+	local s = goal and G.Steps and G.Steps()
+	local step = s and s.steps[1]
+	if step then
+		four.title = T("Il tuo primo passo", "Your first step")
+		four.step = step
+		four.note = step.text
+		local by = {}
+		for _, a in ipairs(s.acts) do by[a.key] = a end
+		local a = by[step.keys[1]]
+		four.lines = { X.white .. G.StepText(step, s.acts, nil, true) .. "|r" }
+		if tonumber(step.gold) and step.gold > 0 and (tonumber(step.minutes) or 0) > 0 then
+			four.lines[2] = ns.Home.FiguresText({ gold = step.gold, minutes = step.minutes }, true)
+		end
+		if a and a.src and a.src ~= "" then four.lines[#four.lines + 1] = X.muted .. a.src .. "|r" end
+		four.button = ns.Home.StepAction(step, s.acts)
+		-- The welcome is over once there are prices too (the first scan
+		-- still brings the card back).
+		four.shown = prices ~= nil
+	elseif not prices then
 		four.note = T("con i prezzi della casa d'aste: la cosa migliore da fare, con quanto rende", "with the auction house's prices: the best thing to do, with what it earns")
 	else
 		local o = W.First()
 		if o then
-			four.opportunity = o
+			four.opportunity, four.shown = o, true
 			four.note = o.what
 			four.lines = { X.white .. o.what .. "|r", W.FiguresText(o), X.muted .. W.SourceText(o) .. "|r" }
 			four.button = W.ActionFor(o)
@@ -311,7 +352,7 @@ function W.Steps()
 			end
 		end
 	end
-	steps[4] = four
+	steps[5] = four
 	return steps
 end
 
@@ -341,7 +382,7 @@ function W.Press(i, steps)
 	if not (b and b.kind == "action" and type(b.run) == "function") then return false end
 	local ok, did = pcall(b.run)
 	if not ok then ns.RecordError(did) end
-	if i == 4 then W.Acted() end
+	if i == 5 then W.Acted() end
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
 	W.RefreshSoon()
 	return ok and did ~= false and did ~= nil
@@ -389,7 +430,7 @@ local function build()
 	f.close:SetScript("OnClick", function() f:Hide() end)
 	f.intro = text(f, "GameFontHighlightSmall", WIDTH - 28, true)
 	f.rows = {}
-	for i = 1, 4 do
+	for i = 1, 5 do
 		local r = {}
 		r.tick = f:CreateTexture(nil, "ARTWORK")
 		r.tick:SetSize(18, 18)
@@ -400,16 +441,38 @@ local function build()
 		r.button:SetSize(INNER, 22)
 		r.button:SetScript("OnClick", function() ns.Safe(W.Press, i, W.steps) end)
 		r.button:Hide()
-		-- A profession opens only by a secure button (steps 2 and 4).
-		if i == 2 or i == 4 then
+		-- A profession opens only by a secure button (steps 2 and 5).
+		if i == 2 or i == 5 then
 			r.open = Th.Button(CreateFrame("Button", "AzerothCapitalWelcomeOpen" .. i, f, "SecureActionButtonTemplate,UIPanelButtonTemplate"), nil, true)
 			r.open:RegisterForClicks("AnyUp", "AnyDown")
 			r.open:SetAttribute("type", "spell")
 			r.open:SetSize(INNER, 22)
-			if i == 4 then r.open:SetScript("PostClick", function() ns.Safe(W.Acted) end) end
+			if i == 5 then r.open:SetScript("PostClick", function() ns.Safe(W.Acted) end) end
 			r.open:Hide()
 		end
 		f.rows[i] = r
+	end
+	-- The goal's chips (step 4): the amounts, then the deadlines. A click
+	-- on one of each sets the goal (Terminal.lua T.PickGoal, Today's too).
+	f.amounts, f.spans = {}, {}
+	for i = 1, 8 do
+		local group = i <= 5 and "amount" or "span"
+		local c = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		Th.Surface(c, "chip")
+		c:SetSize(56, 20)
+		c.on = c:CreateTexture(nil, "BORDER")
+		c.on:SetAllPoints(c)
+		Th.Tint(c.on, "chosen")
+		c.label = text(c, "GameFontHighlightSmall", 52)
+		c.label:SetJustifyH("CENTER")
+		c.label:SetPoint("CENTER", c, "CENTER", 0, 0)
+		c.group = group
+		c:SetScript("OnClick", function(self)
+			if ns.Terminal and ns.Terminal.PickGoal then ns.Safe(ns.Terminal.PickGoal, self.group, self.value) end
+			ns.Safe(W.Refresh)
+		end)
+		c:Hide()
+		if i <= 5 then f.amounts[i] = c else f.spans[i - 5] = c end
 	end
 	f.rule = f:CreateTexture(nil, "ARTWORK")
 	Th.Tint(f.rule, "hairline")
@@ -456,10 +519,11 @@ function W.Refresh()
 	local f = W.frame
 	if not (f and f:IsShown()) or ns.InCombat() then return end
 	local steps = W.Steps()
-	-- The first opportunity is on screen: the welcome has done its job.
-	if steps[4].opportunity then
+	-- The first step (the goal's, or the first opportunity) is on screen:
+	-- the welcome has done its job.
+	if steps[5].shown then
 		W.Seen()
-		steps[4].done = true
+		steps[5].done = true
 	end
 	W.steps = steps
 	-- (In the language spoken now: /ac lang changes it while open.)
@@ -468,7 +532,7 @@ function W.Refresh()
 	f.link:SetText(T("Copia il link dell'app gratuita", "Copy the free app's link"))
 	f.rules:SetText(T("Ogni acquisto, vendita e creazione resta un tuo clic sul pulsante del gioco.", "Every purchase, post and craft stays your click on the game's button."))
 	local y = -32
-	f.intro:SetText(X.muted .. T("Quattro passi fino alla tua prima opportunità.", "Four steps to your first opportunity.") .. "|r")
+	f.intro:SetText(X.muted .. T("Cinque passi fino al tuo primo guadagno.", "Five steps to your first earnings.") .. "|r")
 	put(f.intro, f, 14, y)
 	y = y - textHeight(f.intro, 12) - 10
 	for i, r in ipairs(f.rows) do
@@ -489,6 +553,31 @@ function W.Refresh()
 			else
 				l:SetText("")
 				l:Hide()
+			end
+		end
+		-- The goal's chips, in two lines: the amounts, then the deadlines.
+		if i == 4 then
+			local presets = s.pick and ns.Goal and ns.Goal.Presets and ns.Goal.Presets() or nil
+			local chosen = ns.Terminal and ns.Terminal.goalPick or {}
+			for _, row in ipairs({ { f.amounts, presets and presets.amounts, chosen.target }, { f.spans, presets and presets.spans, chosen.days } }) do
+				local x = 40
+				for k, c in ipairs(row[1]) do
+					local v = row[2] and row[2][k]
+					if v then
+						local wide = math.max(40, math.min(110, (ns.Results and ns.Results.Chars and ns.Results.Chars(v.label) or 6) * 7 + 14))
+						c.value = v.value
+						c.label:SetText(v.label)
+						c.label:SetWidth(wide - 4)
+						c:SetSize(wide, 20)
+						if v.value == row[3] then c.on:Show() else c.on:Hide() end
+						put(c, f, x, y - 2)
+						c:Show()
+						x = x + wide + 4
+					else
+						c:Hide()
+					end
+				end
+				if row[2] then y = y - 24 end
 			end
 		end
 		local b = s.button
@@ -512,7 +601,7 @@ function W.Refresh()
 	put(f.rule, f, 14, y)
 	y = y - 8
 	-- After the first opportunity: Today, then the app (never a step).
-	local over = steps[4].done
+	local over = steps[5].done
 	if over then
 		f.after:SetText(T("Poi: il pulsante della minimappa apre Oggi, con il prossimo passo e le altre opportunità.",
 			"Then: the minimap button opens Today, with the next step and the other opportunities."))

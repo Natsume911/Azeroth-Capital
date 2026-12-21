@@ -2,7 +2,7 @@
 -- way home. A click opens the terminal on Today (the Next line, the news,
 -- the opportunities) and a second click closes it; a right click opens or
 -- closes the terminal on the tab last used; a Shift-click opens or closes
--- the welcome's four steps (Welcome.lua). Its badge counts the news not
+-- the welcome's five steps (Welcome.lua). Its badge counts the news not
 -- read yet and the vendor flips found; its tooltip says the next step (or,
 -- while the welcome is under way, its step) and the three latest news.
 -- Drag it along the edge to move it (the place is remembered). /ac minimap
@@ -90,7 +90,7 @@ end
 -- A click: the terminal on Today, the home; on Today already, it closes.
 -- A Shift-click: the welcome.
 function B.Click(button)
-	-- Shift-click: the welcome's four steps (Welcome.lua).
+	-- Shift-click: the welcome's five steps (Welcome.lua).
 	if button ~= "RightButton" and IsShiftKeyDown and IsShiftKeyDown() and ns.Welcome then
 		ns.Welcome.Toggle()
 		return

@@ -574,7 +574,7 @@ function S.Card()
 	local tasks = S.Tasks()
 	local d = ns.AppData()
 	local current
-	-- The first time: no prices and no app yet. The welcome's four steps
+	-- The first time: no prices and no app yet. The welcome's five steps
 	-- (Welcome.lua), each ticked when done; the free app is no step.
 	if not d and not (ns.Scan and ns.Scan.Last()) and not S.syncReady then
 		card.first = true
@@ -740,7 +740,8 @@ end
 -- a profession it picks the next planned recipe (its quantity written).
 -- Buying, posting, cancelling and crafting stay the game's buttons. The
 -- errands where you stand (mail, bank, merchant) run from it; the rest is
--- said in one chat line, with the way there when it is known.
+-- said in one chat line, with the way there when it is known. With a goal
+-- under way (Goal.lua) what is said and done is the goal's first step.
 function ns.NextAction(direct)
 	if inCombat() then return "combat" end
 	if not direct and ns.Native and ns.Native.Next then
@@ -750,7 +751,6 @@ function ns.NextAction(direct)
 	local card = S.Card()
 	local b = card.button or { kind = "none" }
 	if b.kind == "reload" then return ns.Sync() and "reload" or "idle" end
-	if b.kind == "go" then return (ns.Places and ns.Places.Go(b.place)) and "go" or "idle" end
 	local E = ns.Errands
 	if b.kind == "action" and b.at == "mail" then
 		if E.mailRunning then return "busy" end
@@ -765,6 +765,24 @@ function ns.NextAction(direct)
 		E.StartBank(false)
 		return "bank"
 	end
+	-- A goal under way (Goal.lua): the key serves its first step, said in
+	-- one chat line, with its first step from here when it has one that
+	-- needs no secure button (the way there, the item put in the sell
+	-- window).
+	local G, H = ns.Goal, ns.Home
+	local s = (not direct) and G and G.Steps and H and H.StepAction and G.Steps()
+	local step = s and s.steps[1]
+	if step then
+		ns.Print(step.text)
+		local act = H.StepAction(step, s.acts)
+		if act and act.kind == "action" and type(act.run) == "function" then
+			local ok, did = pcall(act.run)
+			if not ok then ns.RecordError(did) end
+			if ok and did ~= false and did ~= nil then return "goal" end
+		end
+		return "said"
+	end
+	if b.kind == "go" then return (ns.Places and ns.Places.Go(b.place)) and "go" or "idle" end
 	if not direct then
 		if card.title then ns.Print(card.title) end
 		return "said"

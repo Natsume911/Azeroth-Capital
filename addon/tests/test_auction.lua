@@ -810,14 +810,14 @@ do
 	check(S.Card().title:find("Le liste dell'app sono per", 1, true) ~= nil, "lists of another market are not followed")
 	AzerothCapitalAppData.market = "eu/normal/alliance"
 
-	-- The first time: no prices, no app. The welcome's four steps with
+	-- The first time: no prices, no app. The welcome's five steps with
 	-- ticks; the free app is no step.
 	local scan, scans = AzerothCapitalDB.scan, AzerothCapitalDB.scans
 	AzerothCapitalAppData, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
 	card = S.Card()
-	check(card.first and card.title == "Per cominciare" and #card.after == 4 and card.after[1]:find(ns.TICK .. " 1. Personaggio riconosciuto", 1, true) == 1
+	check(card.first and card.title == "Per cominciare" and #card.after == 5 and card.after[1]:find(ns.TICK .. " 1. Personaggio riconosciuto", 1, true) == 1
 		and card.after[3]:find("3. Apri la casa d'aste", 1, true) ~= nil and card.after[3]:find(ns.TICK, 1, true) == nil
-		and card.after[4]:find("4. La tua prima opportunità", 1, true) ~= nil, "the first step: the welcome's four steps: " .. table.concat(card.after, " / "))
+		and card.after[4]:find("4. Scegli un obiettivo", 1, true) ~= nil and card.after[5]:find("5. La tua prima opportunità", 1, true) ~= nil, "the first step: the welcome's five steps: " .. table.concat(card.after, " / "))
 	check(S.Next().detail:find("3. Apri la casa d'aste · per analizzare il tuo mercato", 1, true) ~= nil, "Today's Next line: the first step not done: " .. tostring(S.Next().detail))
 	check(card.button.kind == "go", "and the way to the auction house when one is known")
 	AzerothCapitalDB.scan, AzerothCapitalDB.scans = scan, scans

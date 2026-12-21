@@ -20,6 +20,15 @@
 -- A session counts when its own gold reached R.MIN and at least one such
 -- step was taken in it.
 --
+-- With a goal (Goal.lua) the session is the goal's checkpoint, and the
+-- card says so on a second line: «Sessione: previsto +2g, reale +1g 20s ·
+-- 100g entro domenica: 35% · probabile entro il 2 gennaio» (what the plan
+-- expected of the minutes played, what the character's gold did, the
+-- goal's odds and likely day now). Such a session counts from
+-- Goal.lua's G.MIN_SESSION minutes of play, whatever its gold (a session
+-- that lost gold is said as it is) and whether or not advice was
+-- followed; the review's line still waits for sessions that made gold.
+--
 -- When: as the logout or the exit starts (the game's countdown), under the
 -- game's countdown window, never over its buttons. An instant logout (in a
 -- city or an inn) leaves no time to show it (a card on screen under
@@ -114,10 +123,30 @@ function R.SessionGold()
 	return (tonumber(R.carried) or 0) + g
 end
 
+-- The session against the goal's plan (Goal.lua G.SessionSummary), nil
+-- without a goal or for a session too short to check. `kept`: with the
+-- odds kept, none worked out (the logout itself).
+function R.Goal(kept)
+	local G = ns.Goal
+	if not (G and G.SessionSummary) then return nil end
+	local ok, s = pcall(G.SessionSummary, kept)
+	if not ok then
+		ns.RecordError(s)
+		return nil
+	end
+	return s
+end
+
 -- Whether this session made gold with the addon's advice followed.
-function R.Qualifies()
+function R.Earned()
 	local gold = R.SessionGold()
-	return R.On() and R.steps > 0 and gold ~= nil and gold >= R.MIN
+	return R.steps > 0 and gold ~= nil and gold >= R.MIN
+end
+
+-- Whether this session gets a card: gold made with the addon's advice
+-- followed, or a goal's checkpoint.
+function R.Qualifies(kept)
+	return R.On() and (R.Earned() or R.Goal(kept) ~= nil)
 end
 
 -- The character's day as saved, for `day` (a day of its own once another
@@ -149,7 +178,7 @@ function R.Summary(live)
 		local gold = (tonumber(r.g) or 0) + (sinceLogin() or 0)
 		local best = r.best
 		if R.best and (R.bestGold or 0) > (tonumber(r.bg) or 0) then best = R.best end
-		sum = { when = "today", day = now, gold = gold, best = best }
+		sum = { when = "today", day = now, gold = gold, best = best, goal = R.Goal() }
 	else
 		local r = type(c.recap) == "table" and c.recap or nil
 		if not (r and r.pending and tonumber(r.d)) then return nil end
@@ -163,9 +192,10 @@ function R.Summary(live)
 			when = (r.d == now and "today") or (r.d == now - 1 and "yesterday") or nil
 		end
 		if not when then return nil end
-		sum = { when = when, day = r.d, gold = tonumber(r.g) or 0, best = r.best }
+		sum = { when = when, day = r.d, gold = tonumber(r.g) or 0, best = r.best, goal = type(r.goal) == "table" and r.goal or nil }
 	end
-	if sum.gold <= 0 then return nil end
+	-- (A day that made nothing has a card only for a goal's checkpoint.)
+	if sum.gold <= 0 and not sum.goal then return nil end
 	local seconds = played(c, sum.day)
 	if seconds and seconds >= R.MIN_PLAY then sum.hour = math.floor(sum.gold * 3600 / seconds) end
 	return sum
@@ -174,12 +204,21 @@ end
 -- The card's line: «Oggi: +12g 40s · 11g 20s all'ora · la mossa migliore:
 -- Vendi 6× …»; what is not known left out.
 function R.Text(sum)
-	local gain = ns.Theme and ns.Theme.X.gain or "|cff3fbf7f"
+	local X = ns.Theme and ns.Theme.X or {}
+	local gain = sum.gold < 0 and (X.loss or "|cffe0604a") or (X.gain or "|cff3fbf7f")
 	local gold = gain .. ns.Signed(sum.gold) .. "|r"
 	local parts = { string.format(sum.when == "yesterday" and ns.T("Il tuo oro ieri: %s", "Your gold yesterday: %s") or ns.T("Il tuo oro oggi: %s", "Your gold today: %s"), gold) }
 	if sum.hour and sum.hour > 0 then parts[#parts + 1] = string.format(ns.T("%s all'ora", "%s an hour"), ns.Coins(sum.hour)) end
 	if sum.best and sum.best ~= "" then parts[#parts + 1] = string.format(ns.T("consiglio seguito: %s", "advice you followed: %s"), sum.best) end
 	return table.concat(parts, "  ·  ")
+end
+
+-- The card's second line with a goal (Goal.lua G.SessionText): the
+-- session planned and real, the goal's odds and likely day. nil without.
+function R.GoalText(sum)
+	local G = ns.Goal
+	if not (sum and sum.goal and G and G.SessionText) then return nil end
+	return G.SessionText(sum.goal)
 end
 
 -- Whether a card may show now: on, out of combat, outside instances.
@@ -195,6 +234,8 @@ end
 -- ------------------------------------------------------------- the card
 
 local W, H, INNER = 460, 66, 432
+-- What the goal's line adds to the card's height.
+local GOAL_H = 30
 
 -- The game's popup windows shown now (StaticPopup1 to 4, stacked one under
 -- the other: the logout's and the exit's countdown among them): the
@@ -264,6 +305,14 @@ local function build()
 	f.line:SetJustifyH("LEFT")
 	if f.line.SetWordWrap then f.line:SetWordWrap(true) end
 	if f.line.SetMaxLines then f.line:SetMaxLines(2) end
+	-- With a goal: the session against the plan, the goal's odds.
+	f.goal = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	f.goal:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -58)
+	f.goal:SetWidth(INNER)
+	f.goal:SetJustifyH("LEFT")
+	if f.goal.SetWordWrap then f.goal:SetWordWrap(true) end
+	if f.goal.SetMaxLines then f.goal:SetMaxLines(2) end
+	f.goal:Hide()
 	-- Once per account: the review's line and its link to copy.
 	f.ask = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	f.ask:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -68)
@@ -293,21 +342,35 @@ function R.Show(sum, own)
 	if not (sum and R.Allowed()) then return false end
 	local f = R.frame or build()
 	f.line:SetText(R.Text(sum))
+	local goal = R.GoalText(sum)
+	local more = goal and GOAL_H or 0
+	if goal then
+		f.goal:SetText(goal)
+		f.goal:Show()
+	else
+		f.goal:Hide()
+	end
 	local db = ns.db
-	local counted = not (own and R.counted)
+	-- A session that made gold counts toward the review's line; a goal's
+	-- checkpoint that made none does not, and never carries it.
+	local counted = sum.gold > 0 and not (own and R.counted)
 	if counted then db.recapCount = (tonumber(db.recapCount) or 0) + 1 end
-	local invite = not db.recapInvited and (tonumber(db.recapCount) or 0) >= R.INVITE_AFTER
+	local invite = sum.gold > 0 and not db.recapInvited and (tonumber(db.recapCount) or 0) >= R.INVITE_AFTER
 	if invite then
 		db.recapInvited = true
 		f.ask:SetText(ns.T("Ti è utile? Una recensione su CurseForge aiuta altri giocatori a trovarlo.", "Useful? A review on CurseForge helps other players find it."))
 		f.link:SetText(ns.T("Link di CurseForge", "CurseForge link"))
+		f.ask:ClearAllPoints()
+		f.ask:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -68 - more)
+		f.link:ClearAllPoints()
+		f.link:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -66 - more)
 		f.ask:Show()
 		f.link:Show()
-		f:SetHeight(H + 34)
+		f:SetHeight(H + 34 + more)
 	else
 		f.ask:Hide()
 		f.link:Hide()
-		f:SetHeight(H)
+		f:SetHeight(H + more)
 	end
 	f.invite = invite
 	R.up = { at = ns.Clock(), counted = counted, invite = invite, own = own or nil }
@@ -376,8 +439,11 @@ function R.Fold()
 	r.at = ns.Now()
 	r.g = (tonumber(r.g) or 0) + gold
 	if R.best and (R.bestGold or 0) > (tonumber(r.bg) or 0) then r.best, r.bg = R.best, R.bestGold end
+	-- The goal's checkpoint as it is at the logout, for a card shown at
+	-- the next login.
+	r.goal = R.On() and R.Goal(true) or nil
 	-- (a card still waiting from earlier the same day keeps waiting)
-	r.pending = (((R.Qualifies() and not R.shown) or was) and r.g > 0) or nil
+	r.pending = (((R.Qualifies(true) and not R.shown) or was) and (r.g > 0 or r.goal ~= nil)) or nil
 	r.carry = { at = ns.Now(), n = R.steps, shown = R.shown or nil, g = R.SessionGold(), best = R.best, bg = R.bestGold, wait = was or nil, counted = R.counted or nil }
 	c.recap = r
 end

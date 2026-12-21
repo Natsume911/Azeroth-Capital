@@ -1,6 +1,6 @@
 -- Azeroth Capital — the home: what the terminal's Today tab is made of.
---   * the first time (no prices yet): the welcome's four steps
---     (Welcome.lua), each ticked when done;
+--   * the first time (no prices yet): the welcome's five steps
+--     (Welcome.lua), each ticked when done, and the goal's chips;
 --   * then the opportunities the addon finds, from every source in one
 --     list, ranked by the gold each is expected to bring for an hour of the
 --     player's time (H.Rate): the plan's crafts, vendor flips, merchant
@@ -492,8 +492,11 @@ local function farms(out, extra)
 		end
 		local each = EACH[kind] or EACH.c
 		local worth = string.format(ns.T("circa %s %s", "about %s %s"), ns.Coins(spot.v.per_kill), ns.T(each[1], each[2]))
+		-- (For the player's own results, Learn.lua: a herb, a vein or a
+		-- fishing spot is gathering, a creature farming.)
 		local o = {
-			kind = "farm", key = "farm:" .. spot.key, spot = place, farm = spot.key, perKill = spot.v.per_kill, sessions = own and own.k,
+			kind = "farm", strategy = kind == "c" and "farm" or "gather", key = "farm:" .. spot.key, spot = place, farm = spot.key,
+			perKill = spot.v.per_kill, sessions = own and own.k,
 			what = what, where = zone and string.format("%s %.1f, %.1f", zone, num(spot.x) / 10, num(spot.y) / 10) or "",
 			click = function() if place and ns.Places then ns.Places.Go(place) end end,
 		}
@@ -586,7 +589,16 @@ local function gather()
 				more[#more + 1] = o
 			end
 		end
-		return { ranked = H.Rank(rows, ns.Session and ns.Session.at, currentMap()), extra = more }
+		-- Rows that earn within a hair of each other: the one the player
+		-- has fewer results of goes first (Learn.lua L.BreakRanked), and
+		-- says why.
+		local ranked = H.Rank(rows, ns.Session and ns.Session.at, currentMap())
+		local L = ns.Learn
+		if L and L.BreakRanked then
+			local ok, broken = pcall(L.BreakRanked, ranked)
+			if ok and type(broken) == "table" and #broken == #ranked then ranked = broken elseif not ok then ns.RecordError(broken) end
+		end
+		return { ranked = ranked, extra = more }
 	end)
 end
 
@@ -769,6 +781,47 @@ function H.Action(o)
 	return nil
 end
 
+-- A step of the goal (Goal.lua G.Steps: one trip, `acts` the activities
+-- it names) as something to press: the first of what it names that has a
+-- first step from here (H.Action: the way to the spot, the merchant or
+-- the auction house, the item put in the sell window, the profession
+-- opened, its recipe picked). Second value: the row to act on (what the
+-- session's summary and Learn.lua are told). nil when the step is the
+-- player's alone from here.
+function H.StepAction(step, acts)
+	if type(step) ~= "table" then return nil end
+	local byKey = {}
+	for _, a in ipairs(acts or {}) do byKey[a.key] = a end
+	local S = ns.Session
+	local function way(kind)
+		if S and S.at == kind then return nil end
+		local place = S and S.PlaceFor and S.PlaceFor(kind)
+		if not (place and num(place.map) > 0) then return nil end
+		return { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(place) end }
+	end
+	for _, key in ipairs(type(step.keys) == "table" and step.keys or {}) do
+		local a = byKey[key]
+		if a then
+			local o, action
+			if a.rep == "hourly" then
+				o = { kind = "farm", strategy = a.kind == "farm" and "farm" or "gather", farm = a.farm, spot = a.spot, hour = a.perHour, gold = step.gold, what = a.what }
+				-- The farming itself; then the trip that sells its loot.
+				if step.place == "farm" then action = H.Action(o) else action = way(step.place) end
+			elseif a.row then
+				o, action = a.row, H.Action(a.row)
+			elseif a.kind == "sell" then
+				o = { kind = "sell", item = a.item, gold = step.gold, what = a.what }
+				action = a.item and H.Action(o) or way("auction")
+			else
+				o = { kind = a.kind, gold = step.gold, what = a.what }
+				action = way(step.place)
+			end
+			if action then return action, o end
+		end
+	end
+	return nil
+end
+
 -- A recipe to pick once its profession's window opens: the secure button
 -- that opens it was clicked (its PostClick asks), within H.PICK_SECONDS.
 -- The game's list fills a moment after the window shows: asked then, and
@@ -922,6 +975,12 @@ function H.Hero()
 		end
 		return hero
 	end
+	-- A goal under way (Goal.lua): its first step is the one action, so
+	-- there is one guide. Where the player stands at that step's place, the
+	-- guide's own button there (the key's action at the auction house, the
+	-- errand at a merchant).
+	local goal = b.kind ~= "reload" and H.GoalHero(n)
+	if goal then return goal end
 	if b.kind == "reload" or b.kind == "action" or b.kind == "key" then return guide() end
 	if task and (task.key == "plan" or task.key == "other" or task.key == "sync") then return guide() end
 	-- The app's plan, fresh: its order.
@@ -938,6 +997,45 @@ function H.Hero()
 	end
 	if n.done then return guide("done") end
 	return guide()
+end
+
+-- The goal's first step as the one action (H.Hero), nil without a goal
+-- under way or with nothing to do. `n`: the guide's step (Session.lua
+-- S.Next).
+function H.GoalHero(n)
+	local G = ns.Goal
+	local s = G and G.Steps and G.Steps()
+	local step = s and s.steps[1]
+	if not step then return nil end
+	local S = ns.Session
+	local action, o = H.StepAction(step, s.acts)
+	local byKey = {}
+	for _, a in ipairs(s.acts) do byKey[a.key] = a end
+	local a = byKey[step.keys[1]]
+	local hero = { source = "goal", step = step, title = G.StepText(step, s.acts, nil, true), next = n, o = o, kind = o and o.kind, item = o and o.item }
+	if tonumber(step.gold) and step.gold > 0 and num(step.minutes) > 0 then
+		hero.gold, hero.minutes = step.gold, math.max(H.MIN_MINUTES, step.minutes)
+		hero.rate = hero.gold * 60 / hero.minutes
+		hero.figures = H.FiguresText(hero, true)
+	end
+	-- Where its figure comes from, and what the player's own results
+	-- changed.
+	local detail = {}
+	if a and a.src and a.src ~= "" then detail[#detail + 1] = a.src end
+	if a and a.learn and a.learn ~= "" then detail[#detail + 1] = a.learn end
+	if s.over then detail[#detail + 1] = ns.T("il tempo di oggi è finito", "today's time is used up") end
+	hero.detail = table.concat(detail, " · ")
+	hero.tip = { hero.title, step.text }
+	if hero.detail ~= "" then hero.tip[#hero.tip + 1] = hero.detail end
+	hero.tip[#hero.tip + 1] = ns.T("Ogni acquisto, vendita e creazione resta un tuo clic sul pulsante del gioco.", "Every purchase, post and craft stays your click on the game's button.")
+	local b = n and n.button or { kind = "none" }
+	local here = S and S.at == step.place
+	if here and (b.kind == "key" or b.kind == "action") then
+		hero.button = { kind = "guide", label = b.label, enabled = b.enabled, key = b.kind == "key" or nil }
+	else
+		hero.button = action or { kind = "none" }
+	end
+	return hero
 end
 
 -- The one action's button pressed (Today's, the bar's): the guide's own
@@ -999,11 +1097,27 @@ function H.MinutesText(m)
 	return string.format("~%d h %02d", math.floor(m / 60), m % 60)
 end
 
+-- What the player's own results say of a row, as a sentence: the reason
+-- its chance of selling moved (Learn.lua L.Sale), then why it went up
+-- past a row level with it (L.BreakRanked). nil when they say nothing.
+function H.LearnText(o)
+	local parts = {}
+	local l = type(o.learn) == "table" and o.learn.text
+	if type(l) == "string" and l ~= "" then parts[#parts + 1] = l end
+	if type(o.learnTie) == "string" and o.learnTie ~= "" then parts[#parts + 1] = o.learnTie end
+	if #parts == 0 then return nil end
+	local text = table.concat(parts, "; ")
+	return text:sub(1, 1):upper() .. text:sub(2) .. "."
+end
+
 -- An opportunity's sentences on hover: what, where, why now, and the sum
 -- behind its place in the list.
 function H.Tip(o)
 	local tip = { o.what, o.where }
 	if o.why and o.why ~= "" then tip[#tip + 1] = ns.T("Perché ora: ", "Why now: ") .. o.why end
+	-- What the player's own results changed, in their words (Learn.lua).
+	local learn = H.LearnText(o)
+	if learn then tip[#tip + 1] = learn end
 	local hour = o.rate or 0
 	tip[#tip + 1] = string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
 		ns.Signed(hour), ns.Signed(o.gold), H.MinutesText(o.minutes))

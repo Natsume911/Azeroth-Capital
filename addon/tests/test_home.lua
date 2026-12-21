@@ -324,14 +324,14 @@ do
 	c.seen.professions = mock.now
 	ns.Touch()
 	local steps = Wc.Steps()
-	check(Wc.Active() and Wc.TodayFirst() and #steps == 4 and steps[1].key == "character" and steps[2].key == "professions" and steps[3].key == "auction" and steps[4].key == "first",
-		"the welcome: four steps, in order")
-	check(steps[1].done and steps[2].done and not steps[3].done and not steps[4].done, "the character and the professions known at login; the auction house and the opportunity to come")
+	check(Wc.Active() and Wc.TodayFirst() and #steps == 5 and steps[1].key == "character" and steps[2].key == "professions" and steps[3].key == "auction" and steps[4].key == "goal" and steps[5].key == "first",
+		"the welcome: five steps, in order")
+	check(steps[1].done and steps[2].done and not steps[3].done and not steps[4].done and not steps[5].done, "the character and the professions known at login; the auction house, the goal and the first step to come")
 	check(steps[2].note == "Alchimia 1, Erbalismo 1" and has(steps[2].more, "apri Alchimia una volta"), "the professions with their skill, and the one never read: " .. tostring(steps[2].more))
 	T.ShowTab("today")
 	local p = T.panes.today
-	check(p.steps[1].text:IsShown() and has(p.steps[1].text:GetText(), "1. Personaggio riconosciuto") and has(p.steps[4].text:GetText(), "4. La tua prima opportunità")
-		and has(p.stepsTitle:GetText(), "quattro passi"), "Today shows the four steps: " .. tostring(p.steps[1].text:GetText()))
+	check(p.steps[1].text:IsShown() and has(p.steps[1].text:GetText(), "1. Personaggio riconosciuto") and has(p.steps[4].text:GetText(), "4. Scegli un obiettivo") and has(p.steps[5].text:GetText(), "5. La tua prima opportunità")
+		and has(p.stepsTitle:GetText(), "cinque passi"), "Today shows the five steps: " .. tostring(p.steps[1].text:GetText()))
 	check(has(p.steps[1].text:GetText(), "|cff9d9d9d") and has(p.steps[3].text:GetText(), "|cffffffff"), "a step done is greyed, the next in white")
 	check(not p.guideTitle:IsShown() and not p.opps.title:IsShown() and not p.news.title:IsShown() and not p.header:IsShown() and not p.hero:IsShown()
 		and not p.chips[1]:IsShown(), "and only them")
