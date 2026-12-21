@@ -25,6 +25,27 @@
 //! the player's gold on one item than a fraction of the Kelly stake of its
 //! outcome (a half, a quarter for the prudent profile: probabilities that
 //! are estimated bet too much at full Kelly).
+//!
+//! **Exact where the plan is small** ([`exact`]): taking the best step at a
+//! time is not always the best plan (a dear step that fits the gold
+//! exactly can be worth more than the two cheap ones that leave it out).
+//! When the choices are few ([`EXACT_OPTIONS`]), a branch and bound over
+//! each action's number of steps finds the plan worth most under the same
+//! limits, the same prudent value and the same cap per item; it starts
+//! from the greedy plan, so it is never worth less, and it is called exact
+//! only when the search ended within [`EXACT_NODES`] partial plans. Its
+//! bound: a plan `P` with more steps `R` added is worth at most `W(P) +
+//! Σ ((1 − ρ) · E[R_a] + ρ · the mean of R_a's best fifth)` (the worst
+//! fifth of `P + R` is at most `P`'s worst fifth plus `R` on the same
+//! scenarios), each action at its best, or filled in by return on the gold
+//! (and on the minutes) left as a fractional knapsack, the smallest of the
+//! three. On 2,000 generated plans of 2 to 12 actions ([`exact_study`],
+//! every profile, limits from a tenth of what every step would take to all
+//! of it) the exact plan was never worth less than the greedy one, and
+//! worth more on 693 (35 %): by 3.7 % of the greedy plan's value on
+//! average there, by 3.6 times at the most (a greedy plan worth a few
+//! copper). The search ended on 1,774 of them (89 %); the rest keep the
+//! best plan it found, never under the greedy one.
 
 use serde::{Deserialize, Serialize};
 
@@ -206,6 +227,10 @@ pub struct Allocation {
     /// Whether the previous plan was kept (the new one was not worth the
     /// change).
     pub kept_previous: bool,
+    /// Whether the plan is the best under its limits, proven by the exact
+    /// search ([`exact`]); false where the problem was too large for it
+    /// (the greedy plan, or the best the search found in its time).
+    pub exact: bool,
 }
 
 impl Allocation {
@@ -236,34 +261,26 @@ enum Mode {
 /// the standard error of the difference, scenario by scenario, or one of
 /// them now loses at its median.
 pub fn allocate(actions: &[Action], limits: &Limits, risk: Risk, previous: Option<&[(String, usize)]>) -> Allocation {
+    allocate_with(actions, limits, risk, previous, true)
+}
+
+/// [`allocate`], with the exact search where the plan is small (`exact`)
+/// or the greedy plan alone: what the study of the two compares.
+pub fn allocate_with(actions: &[Action], limits: &Limits, risk: Risk, previous: Option<&[(String, usize)]>, exact_search: bool) -> Allocation {
     let caps: Vec<Option<Copper>> = actions.iter().map(|a| item_cap(a, limits.wealth, risk)).collect();
     let scenarios = actions.iter().flat_map(|a| a.steps.first()).map(|s| s.value.len()).max().unwrap_or(0);
-    let run = |mode: Mode| greedy(actions, limits, risk, &caps, mode, scenarios);
-    let gold = run(Mode::Gold);
-    let mut best = match limits.minutes {
-        None => gold,
-        Some(_) if !gold.1.time => gold,
-        Some(_) => {
-            let minute = run(Mode::Minute);
-            if !minute.1.cash {
-                minute
-            } else {
-                // Both bind: the mix of the two that is worth most.
-                let mut best = gold;
-                for l in 1..10 {
-                    let c = run(Mode::Mixed(f64::from(l) / 10.0));
-                    if c.0.value(risk) > best.0.value(risk) + 1e-9 {
-                        best = c;
-                    }
+    let mut best = greedy_best(actions, limits, risk, &caps, scenarios);
+    if exact_search {
+        if let Some(found) = exact(actions, limits, risk, &caps, scenarios, best.0.value(risk)) {
+            if let Some(pick) = found.pick {
+                let plan = build(actions, limits, risk, &caps, scenarios, &pick);
+                if plan.0.value(risk) > best.0.value(risk) + tolerance(best.0.value(risk)) {
+                    best = plan;
                 }
-                if minute.0.value(risk) > best.0.value(risk) + 1e-9 {
-                    best = minute;
-                }
-                best.1.both = true;
-                best
             }
+            best.0.exact = found.complete;
         }
-    };
+    }
     best.0.binding = match (best.1.both, best.1.cash, best.1.time) {
         (true, _, _) | (false, true, true) => Binding::Both,
         (false, true, false) => Binding::Gold,
@@ -286,11 +303,48 @@ pub fn allocate(actions: &[Action], limits: &Limits, risk: Risk, previous: Optio
             let gain = out.value(risk) - old.value(risk);
             let losing = old.lines.iter().any(|l| l.sample.quantile(0.5) < 0.0);
             if !losing && gain <= 2.0 * sd / n.sqrt() {
-                out = Allocation { shadow_gold: out.shadow_gold, shadow_minute: out.shadow_minute, binding: out.binding, kept_previous: true, ..old };
+                out = Allocation { shadow_gold: out.shadow_gold, shadow_minute: out.shadow_minute, binding: out.binding, kept_previous: true, exact: false, ..old };
             }
         }
     }
     out
+}
+
+/// What counts as worth more: beyond the rounding of sums in another
+/// order.
+fn tolerance(v: f64) -> f64 {
+    1e-9 * v.abs().max(1.0)
+}
+
+/// The greedy plan ([module docs](self)): by gold, by minutes, or by the
+/// best mix of the two when both bind.
+fn greedy_best(actions: &[Action], limits: &Limits, risk: Risk, caps: &[Option<Copper>], scenarios: usize) -> (Allocation, Blocked) {
+    let run = |mode: Mode| greedy(actions, limits, risk, caps, mode, scenarios);
+    let gold = run(Mode::Gold);
+    match limits.minutes {
+        None => gold,
+        Some(_) if !gold.1.time => gold,
+        Some(_) => {
+            let minute = run(Mode::Minute);
+            if !minute.1.cash {
+                minute
+            } else {
+                // Both bind: the mix of the two that is worth most.
+                let mut best = gold;
+                for l in 1..10 {
+                    let c = run(Mode::Mixed(f64::from(l) / 10.0));
+                    if c.0.value(risk) > best.0.value(risk) + 1e-9 {
+                        best = c;
+                    }
+                }
+                if minute.0.value(risk) > best.0.value(risk) + 1e-9 {
+                    best = minute;
+                }
+                best.1.both = true;
+                best
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -400,6 +454,449 @@ fn marginal(step: &Sample, worst: &[usize], rho: f64) -> f64 {
         worst.iter().map(|i| step.0.get(*i).copied().unwrap_or(0.0)).sum::<f64>() / worst.len() as f64
     };
     (1.0 - rho) * mean + rho * tail
+}
+
+/// The exact search runs on plans with at most this many choices in all
+/// (each action's possible numbers of steps, none included, within the
+/// gold, the time and its cap). A convention, like the next one: the
+/// setting up grows with it (each choice's scenarios summed once).
+pub const EXACT_OPTIONS: usize = 400;
+/// Partial plans the search visits at most; past it, what it found is
+/// kept when worth more than the greedy plan, but not called exact. On
+/// the 2,000 generated plans of [`exact_study`] (up to 180 choices, 400
+/// scenarios) the search took 0.13 ms at the median, 3 ms at the 95th
+/// percentile and 4.6 ms at the most, setting up included, and ended on
+/// 89 % of them (92 % with 5,000 partial plans, 96 % with 10,000, at up
+/// to 10 and 23 ms).
+pub const EXACT_NODES: usize = 2_000;
+
+/// What the exact search found: the number of steps of each action of the
+/// plan worth most (none when no plan is worth more than `floor`, the
+/// greedy plan's value), and whether the search ended (the plan is the
+/// best there is) within [`EXACT_NODES`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Exact {
+    pub pick: Option<Vec<usize>>,
+    pub complete: bool,
+    pub nodes: usize,
+}
+
+/// One action's choices: its first `k` steps, `k` from 0 to the most that
+/// fit, with their gold, minutes, summed scenarios and the most they can
+/// add to a plan's prudent value (`upper`).
+struct Choices {
+    action: usize,
+    gold: Vec<Copper>,
+    minutes: Vec<f64>,
+    sample: Vec<Vec<f64>>,
+    mean: Vec<f64>,
+    upper: Vec<f64>,
+    /// The largest `upper`; the best of `upper` per copper (steps that cost
+    /// gold) and what the steps without gold add at most; the same per
+    /// minute.
+    best: f64,
+    per_gold: f64,
+    free_gold: f64,
+    per_minute: f64,
+    free_minute: f64,
+}
+
+/// The number of the worst fifth of `n` scenarios, as
+/// [`Sample::worst_mean`] counts it.
+fn fifth(n: usize) -> usize {
+    ((n as f64 * WORST_SHARE).ceil() as usize).clamp(1, n.max(1))
+}
+
+/// The prudent value of the scenarios `v` (`scratch` a buffer).
+fn prudent_of(v: &[f64], rho: f64, scratch: &mut Vec<f64>) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    let mean = v.iter().sum::<f64>() / v.len() as f64;
+    if rho <= 0.0 {
+        return mean;
+    }
+    let k = fifth(v.len());
+    scratch.clear();
+    scratch.extend_from_slice(v);
+    scratch.select_nth_unstable_by(k - 1, |a, b| a.total_cmp(b));
+    let tail = scratch[..k].iter().sum::<f64>() / k as f64;
+    (1.0 - rho) * mean + rho * tail
+}
+
+/// The mean of the best fifth of `v`: the most its worst fifth can add to
+/// another's, scenario by scenario.
+fn best_fifth(v: &[f64], scratch: &mut Vec<f64>) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    let k = fifth(v.len());
+    scratch.clear();
+    scratch.extend_from_slice(v);
+    scratch.select_nth_unstable_by(k - 1, |a, b| b.total_cmp(a));
+    scratch[..k].iter().sum::<f64>() / k as f64
+}
+
+/// The most a set of actions can add, steps that cost a resource filled in
+/// by their value per unit of it as a fractional knapsack: each action
+/// adds at most `free + min(best, ratio · its share)`.
+fn knapsack_bound(parts: &mut [(f64, f64, f64)], budget: f64) -> f64 {
+    // (ratio, best, free), the best ratio first.
+    parts.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut left = budget.max(0.0);
+    let mut sum = 0.0;
+    for (ratio, best, free) in parts.iter() {
+        sum += free;
+        if *ratio <= 0.0 || left <= 0.0 {
+            continue;
+        }
+        let need = best / ratio;
+        if need <= left {
+            sum += best;
+            left -= need;
+        } else {
+            sum += ratio * left;
+            left = 0.0;
+        }
+    }
+    sum
+}
+
+/// The branch and bound over each action's number of steps
+/// ([module docs](self)): `None` when the plan is too large for it
+/// ([`EXACT_OPTIONS`]).
+pub fn exact(actions: &[Action], limits: &Limits, risk: Risk, caps: &[Option<Copper>], scenarios: usize, floor: f64) -> Option<Exact> {
+    let rho = risk.rho();
+    let cash = limits.cash.max(0);
+    let time = limits.minutes.unwrap_or(f64::INFINITY).max(0.0);
+    let mut scratch: Vec<f64> = Vec::with_capacity(scenarios);
+    // Each action's choices within the gold, the time and its cap.
+    let mut options = 0usize;
+    let mut room: Vec<(usize, usize)> = Vec::new();
+    for (a, act) in actions.iter().enumerate() {
+        let (mut g, mut m, mut k) = (0 as Copper, 0.0f64, 0usize);
+        for st in &act.steps {
+            let (ng, nm) = (g.saturating_add(st.gold.max(0)), m + st.minutes.max(0.0));
+            if ng > cash || nm > time + 1e-9 || caps[a].is_some_and(|c| ng > c) {
+                break;
+            }
+            g = ng;
+            m = nm;
+            k += 1;
+        }
+        if k > 0 {
+            options += k;
+            room.push((a, k));
+        }
+        if options > EXACT_OPTIONS {
+            return None;
+        }
+    }
+    let mut choices: Vec<Choices> = Vec::with_capacity(room.len());
+    for (a, kmax) in room {
+        let mut c = Choices { action: a, gold: vec![0], minutes: vec![0.0], sample: vec![vec![0.0; scenarios]], mean: vec![0.0], upper: vec![0.0], best: 0.0, per_gold: 0.0, free_gold: 0.0, per_minute: 0.0, free_minute: 0.0 };
+        for st in actions[a].steps.iter().take(kmax) {
+            let mut v = c.sample.last().cloned().unwrap_or_default();
+            for (x, y) in v.iter_mut().zip(&st.value.0) {
+                *x += y;
+            }
+            let mean = if v.is_empty() { 0.0 } else { v.iter().sum::<f64>() / v.len() as f64 };
+            let upper = if rho > 0.0 { (1.0 - rho) * mean + rho * best_fifth(&v, &mut scratch) } else { mean };
+            c.gold.push(c.gold.last().copied().unwrap_or(0) + st.gold.max(0));
+            c.minutes.push(c.minutes.last().copied().unwrap_or(0.0) + st.minutes.max(0.0));
+            c.sample.push(v);
+            c.mean.push(mean);
+            c.upper.push(upper);
+        }
+        for k in 1..c.upper.len() {
+            let u = c.upper[k];
+            if u <= 0.0 {
+                continue;
+            }
+            c.best = c.best.max(u);
+            if c.gold[k] > 0 {
+                c.per_gold = c.per_gold.max(u / c.gold[k] as f64);
+            } else {
+                c.free_gold = c.free_gold.max(u);
+            }
+            if c.minutes[k] > 0.0 {
+                c.per_minute = c.per_minute.max(u / c.minutes[k]);
+            } else {
+                c.free_minute = c.free_minute.max(u);
+            }
+        }
+        // An action that can add nothing stays out of the search.
+        if c.best > 0.0 {
+            choices.push(c);
+        }
+    }
+    // The actions that can add most first: the good plans come early and
+    // the bound cuts more.
+    choices.sort_by(|a, b| b.best.total_cmp(&a.best).then(a.action.cmp(&b.action)));
+    let n = choices.len();
+    let mut rest_best = vec![0.0f64; n + 1];
+    for d in (0..n).rev() {
+        rest_best[d] = rest_best[d + 1] + choices[d].best;
+    }
+    let mut s = Search {
+        ch: &choices,
+        rho,
+        cash,
+        time,
+        plans: if rho > 0.0 { vec![vec![0.0; scenarios]; n + 1] } else { Vec::new() },
+        scratch,
+        pick: vec![0; n],
+        rest_best,
+        best: floor,
+        best_pick: None,
+        nodes: 0,
+        complete: true,
+    };
+    s.visit(0, 0, 0.0, 0.0, None);
+    let pick = s.best_pick.map(|p| {
+        let mut out = vec![0usize; actions.len()];
+        for (d, k) in p.into_iter().enumerate() {
+            out[choices[d].action] = k;
+        }
+        out
+    });
+    Some(Exact { pick, complete: s.complete, nodes: s.nodes })
+}
+
+struct Search<'a> {
+    ch: &'a [Choices],
+    rho: f64,
+    cash: Copper,
+    time: f64,
+    /// The plan's scenarios at each depth (the actions before it fixed).
+    plans: Vec<Vec<f64>>,
+    scratch: Vec<f64>,
+    pick: Vec<usize>,
+    /// What the actions from each depth on can add at most, each at its
+    /// best.
+    rest_best: Vec<f64>,
+    best: f64,
+    best_pick: Option<Vec<usize>>,
+    nodes: usize,
+    complete: bool,
+}
+
+impl Search<'_> {
+    fn bound(&self, d: usize, cash_left: Copper, time_left: f64) -> f64 {
+        let mut b = self.rest_best[d];
+        let mut parts: Vec<(f64, f64, f64)> = self.ch[d..].iter().map(|c| (c.per_gold, c.best, c.free_gold)).collect();
+        b = b.min(knapsack_bound(&mut parts, cash_left as f64));
+        if time_left.is_finite() {
+            let mut parts: Vec<(f64, f64, f64)> = self.ch[d..].iter().map(|c| (c.per_minute, c.best, c.free_minute)).collect();
+            b = b.min(knapsack_bound(&mut parts, time_left));
+        }
+        b
+    }
+
+    /// Visits the plans with the actions before `d` fixed (their gold,
+    /// minutes and mean so far; `known`: the plan's value when the parent
+    /// had it, the last action at no step).
+    fn visit(&mut self, d: usize, gold: Copper, minutes: f64, mean: f64, known: Option<f64>) {
+        if self.nodes >= EXACT_NODES {
+            self.complete = false;
+            return;
+        }
+        self.nodes += 1;
+        // The plan so far, the other actions at no step, is a plan.
+        let w = match known {
+            Some(w) => w,
+            None if self.rho <= 0.0 => mean,
+            None => prudent_of(&self.plans[d], self.rho, &mut self.scratch),
+        };
+        if w > self.best + tolerance(self.best) {
+            self.best = w;
+            let mut p = self.pick.clone();
+            p[d..].iter_mut().for_each(|k| *k = 0);
+            self.best_pick = Some(p);
+        }
+        if d == self.ch.len() || w + self.bound(d, self.cash - gold, self.time - minutes) <= self.best + tolerance(self.best) {
+            return;
+        }
+        let c = &self.ch[d];
+        for k in (0..c.gold.len()).rev() {
+            let (g, m) = (gold + c.gold[k], minutes + c.minutes[k]);
+            if g > self.cash || m > self.time + 1e-9 {
+                continue;
+            }
+            if self.rho > 0.0 {
+                let (head, tail) = self.plans.split_at_mut(d + 1);
+                for ((x, p), y) in tail[0].iter_mut().zip(&head[d]).zip(&c.sample[k]) {
+                    *x = p + y;
+                }
+            }
+            self.pick[d] = k;
+            self.visit(d + 1, g, m, mean + c.mean[k], (k == 0).then_some(w));
+            if !self.complete {
+                return;
+            }
+        }
+        self.pick[d] = 0;
+    }
+}
+
+/// The plan of `pick` (each action's number of steps), as the greedy one
+/// reads: lines, what is left out and why, the limits it ran into, and
+/// the shadow prices of its least valuable last step.
+fn build(actions: &[Action], limits: &Limits, risk: Risk, caps: &[Option<Copper>], scenarios: usize, pick: &[usize]) -> (Allocation, Blocked) {
+    let rho = risk.rho();
+    let mut out = Allocation { sample: Sample::zeros(scenarios), ..Default::default() };
+    for (a, &k) in pick.iter().enumerate() {
+        for st in actions[a].steps.iter().take(k) {
+            out.sample.add(&st.value);
+            out.gold += st.gold;
+            out.minutes += st.minutes;
+        }
+    }
+    let cash_left = limits.cash.max(0) - out.gold;
+    let minutes_left = limits.minutes.unwrap_or(f64::INFINITY).max(0.0) - out.minutes;
+    let mut blocked = Blocked::default();
+    let mut scratch = Vec::with_capacity(scenarios);
+    let whole = prudent_of(&out.sample.0, rho, &mut scratch);
+    // The shadow prices: the value of the least valuable last step per
+    // copper, and per minute (what one more copper or minute would earn, as
+    // the greedy plan's last step says).
+    let (mut per_gold, mut per_minute): (Option<f64>, Option<f64>) = (None, None);
+    for (a, act) in actions.iter().enumerate() {
+        let k = pick.get(a).copied().unwrap_or(0);
+        let gold_on: Copper = act.steps.iter().take(k).map(|s| s.gold).sum();
+        let why = match act.steps.get(k) {
+            None => Stop::Whole,
+            Some(st) if st.gold > cash_left => {
+                blocked.cash = true;
+                Stop::Cash
+            }
+            Some(st) if st.minutes > minutes_left + 1e-9 => {
+                blocked.time = true;
+                Stop::Time
+            }
+            Some(st) if caps[a].is_some_and(|c| gold_on + st.gold > c) => Stop::ItemCap,
+            // Worth nothing more to this plan.
+            Some(_) => Stop::Value,
+        };
+        if k == 0 {
+            out.left_out.push((a, why));
+            continue;
+        }
+        let mut sample = Sample::zeros(scenarios);
+        for st in act.steps.iter().take(k) {
+            sample.add(&st.value);
+        }
+        let st = &act.steps[k - 1];
+        let without: Vec<f64> = out.sample.0.iter().zip(st.value.0.iter().chain(std::iter::repeat(&0.0))).map(|(p, v)| p - v).collect();
+        let w = whole - prudent_of(&without, rho, &mut scratch);
+        if st.gold > 0 {
+            let r = w / st.gold as f64;
+            per_gold = Some(per_gold.map_or(r, |p| p.min(r)));
+        }
+        if st.minutes > 0.0 {
+            let r = w / st.minutes;
+            per_minute = Some(per_minute.map_or(r, |p| p.min(r)));
+        }
+        out.lines.push(Line { action: a, steps: k, gold: gold_on, minutes: act.steps.iter().take(k).map(|s| s.minutes).sum(), sample, stop: why });
+    }
+    out.shadow_gold = per_gold.unwrap_or(0.0).max(0.0);
+    out.shadow_minute = per_minute.unwrap_or(0.0).max(0.0);
+    blocked.both = blocked.cash && blocked.time;
+    (out, blocked)
+}
+/// The exact plan against the greedy one on generated plans
+/// ([`exact_study`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ExactStudy {
+    /// Plans generated, and those small enough for the exact search.
+    pub cases: usize,
+    pub searched: usize,
+    /// Searches that ended (the plan proven the best there is).
+    pub complete: usize,
+    /// Plans the exact search made worth more, and worth less (never).
+    pub better: usize,
+    pub worse: usize,
+    /// The gain where it was worth more, as a share of the greedy plan's
+    /// value: the mean and the largest.
+    pub mean_gain: f64,
+    pub max_gain: f64,
+    /// The most partial plans a search visited.
+    pub max_nodes: usize,
+}
+
+/// A generated plan: 2 to 12 actions of 1 to 15 steps each (a lot's units
+/// whose value falls a little with each unit, with a spread from none to
+/// wide), gold a step from 1s to 50g, minutes from none to ten, a fifth of
+/// the plans with no time limit, the gold and the time from a tenth of
+/// what every step would take to all of it, and the player's gold from as
+/// much to fifty times as much (the cap per item binds now and then).
+pub fn generated_plan(seed: u64) -> (Vec<Action>, Limits, Risk) {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(0x2545_f491_4f6c_dd1d);
+    let mut next = move || {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let draws = crate::outcome::Draws::new(crate::outcome::SCENARIOS, seed, 0.3);
+    let n = 2 + (next() * 11.0) as usize;
+    let mut actions = Vec::with_capacity(n);
+    let (mut all_gold, mut all_minutes) = (0 as Copper, 0.0f64);
+    for i in 0..n {
+        let steps = 1 + (next() * 15.0) as usize;
+        let gold = (100.0 * (500.0f64).powf(next())).round() as Copper;
+        let minutes = if next() < 0.3 { 0.0 } else { (next() * 10.0 * 10.0).round() / 10.0 };
+        let ret = -0.1 + 0.6 * next();
+        let spread = next() * next() * 1.5;
+        let fall = next() * 0.08;
+        let q = crate::outcome::Quantiles3::new(-spread, 0.0, spread);
+        let z = draws.of(crate::outcome::key(i as u32 + 1, seed as u32), &q);
+        let list: Vec<Step> = (0..steps)
+            .map(|k| {
+                let mean = gold as f64 * (ret - fall * k as f64);
+                Step { gold, minutes, value: Sample(z.iter().map(|x| mean + gold as f64 * 0.5 * x).collect()) }
+            })
+            .collect();
+        all_gold += gold * steps as Copper;
+        all_minutes += minutes * steps as f64;
+        let kind = [ActionKind::Craft, ActionKind::Flip, ActionKind::Carry, ActionKind::Sell][i % 4];
+        actions.push(Action { kind, item_id: i as ItemId + 1, key: format!("g{i}"), name: format!("g{i}"), steps: list, evidence: Evidence::Market, cases: 300 });
+    }
+    let cash = ((all_gold as f64) * (0.1 + 0.9 * next())).round() as Copper;
+    let minutes = (next() >= 0.2).then(|| (all_minutes * (0.1 + 0.9 * next())).max(1.0));
+    let wealth = ((cash as f64) * (1.0 + 49.0 * next())).round() as Copper;
+    let risk = [Risk::Bold, Risk::Balanced, Risk::Prudent][(next() * 3.0) as usize % 3];
+    (actions, Limits { cash, minutes, wealth }, risk)
+}
+
+/// The exact plan against the greedy one on `cases` generated plans
+/// ([`generated_plan`], seeds from `seed`): how often the exact search
+/// ran, ended, and made the plan worth more, and by how much.
+pub fn exact_study(cases: usize, seed: u64) -> ExactStudy {
+    let mut out = ExactStudy { cases, ..Default::default() };
+    let mut gains = Vec::new();
+    for c in 0..cases {
+        let (actions, limits, risk) = generated_plan(seed.wrapping_add(c as u64));
+        let greedy = allocate_with(&actions, &limits, risk, None, false);
+        let caps: Vec<Option<Copper>> = actions.iter().map(|a| item_cap(a, limits.wealth, risk)).collect();
+        let scenarios = actions.iter().flat_map(|a| a.steps.first()).map(|s| s.value.len()).max().unwrap_or(0);
+        if let Some(found) = exact(&actions, &limits, risk, &caps, scenarios, greedy.value(risk)) {
+            out.searched += 1;
+            out.complete += usize::from(found.complete);
+            out.max_nodes = out.max_nodes.max(found.nodes);
+        }
+        let best = allocate_with(&actions, &limits, risk, None, true);
+        let (g, b) = (greedy.value(risk), best.value(risk));
+        if b < g - tolerance(g) {
+            out.worse += 1;
+        } else if b > g + tolerance(g) {
+            out.better += 1;
+            gains.push((b - g) / g.abs().max(1.0));
+        }
+    }
+    if !gains.is_empty() {
+        out.mean_gain = gains.iter().sum::<f64>() / gains.len() as f64;
+        out.max_gain = gains.iter().copied().fold(0.0, f64::max);
+    }
+    out
 }
 
 /// The previous lines, re-valued at today's figures (as many steps as
@@ -621,5 +1118,93 @@ mod tests {
         let changed = allocate(&big, &lim, Risk::Bold, Some(&shown));
         assert!(!changed.kept_previous);
         assert_eq!(changed.lines.iter().find(|l| big[l.action].key == "a0").map(|l| l.steps), Some(8));
+    }
+
+    #[test]
+    fn the_exact_plan_takes_the_dear_step_that_fits_the_gold() {
+        // 100 gold. A: one step of 60 worth 30 (0.5 a copper). B: one of
+        // 50 worth 24 (0.48), C: one of 50 worth 24. Greedy takes A, then
+        // neither B nor C fits: 30. Exact takes B and C: 48.
+        let acts = vec![action("A", 1, 60, 0.0, 30.0, 0.0), action("B", 1, 50, 0.0, 24.0, 0.0), action("C", 1, 50, 0.0, 24.0, 0.0)];
+        let lim = Limits { cash: 100, minutes: None, wealth: 0 };
+        let greedy = allocate_with(&acts, &lim, Risk::Bold, None, false);
+        assert!((greedy.value(Risk::Bold) - 30.0).abs() < 1e-6, "{}", greedy.value(Risk::Bold));
+        let best = allocate(&acts, &lim, Risk::Bold, None);
+        assert!(best.exact);
+        assert!((best.value(Risk::Bold) - 48.0).abs() < 1e-6, "{}", best.value(Risk::Bold));
+        assert_eq!(acts_of(&best, &acts), vec![("B".to_string(), 1), ("C".to_string(), 1)]);
+        assert!(best.left_out.iter().any(|(i, why)| *i == 0 && *why == Stop::Cash), "{:?}", best.left_out);
+        assert_eq!(best.binding, Binding::Gold);
+        assert_eq!(best.gold, 100);
+    }
+
+    #[test]
+    fn the_exact_plan_keeps_the_cap_per_item_and_the_time() {
+        // The sword of the cap's test is still too much on one item, and
+        // the minutes still bind.
+        let mut sword = action("sword", 1, 6_000_000, 0.0, 0.0, 0.0);
+        sword.steps[0].value = Sample((0..400).map(|i| if i % 2 == 0 { 3_000_000.0 } else { -2_000_000.0 }).collect());
+        let potion = action("potion", 40, 1_000, 1.0, 200.0, 0.3);
+        let lim = Limits { cash: 10_000_000, minutes: Some(25.0), wealth: 10_000_000 };
+        for risk in [Risk::Bold, Risk::Balanced, Risk::Prudent] {
+            let a = allocate(&[sword.clone(), potion.clone()], &lim, risk, None);
+            assert!(a.lines.iter().all(|l| l.action != 0), "{risk:?}: {:?}", a.lines);
+            assert!(a.minutes <= 25.0 + 1e-9);
+            assert!(a.exact);
+        }
+    }
+
+    #[test]
+    fn a_plan_too_large_for_the_exact_search_is_the_greedy_one() {
+        let acts: Vec<Action> = (0..30).map(|i| action(&format!("a{i}"), 40, 100, 0.0, 30.0 + i as f64, 0.3)).collect();
+        let lim = Limits { cash: 1_000_000, minutes: None, wealth: 0 };
+        let caps: Vec<Option<Copper>> = acts.iter().map(|_| None).collect();
+        assert!(exact(&acts, &lim, Risk::Bold, &caps, 400, 0.0).is_none(), "1,200 choices: too many");
+        let a = allocate(&acts, &lim, Risk::Bold, None);
+        assert!(!a.exact);
+        assert_eq!(a, allocate_with(&acts, &lim, Risk::Bold, None, false));
+    }
+
+    #[test]
+    fn the_exact_plan_is_never_worth_less_than_the_greedy_one() {
+        // Generated plans of every size, profile and limit (the measure
+        // itself is `exact_study_numbers`, on 2,000): the exact search
+        // never loses to the greedy plan, and every plan it gives keeps
+        // the gold, the time and the cap per item.
+        let study = exact_study(150, 7);
+        assert_eq!(study.worse, 0, "{study:?}");
+        assert!(study.searched == 150 && study.complete * 10 >= study.searched * 8, "{study:?}");
+        assert!(study.better > 20, "{study:?}");
+        for c in 0..100u64 {
+            let (actions, limits, risk) = generated_plan(7 + c);
+            let a = allocate(&actions, &limits, risk, None);
+            assert!(a.gold <= limits.cash, "{c}");
+            assert!(limits.minutes.map_or(true, |m| a.minutes <= m + 1e-6), "{c}");
+            for l in &a.lines {
+                let cap = item_cap(&actions[l.action], limits.wealth, risk);
+                assert!(cap.map_or(true, |cap| l.gold <= cap), "{c}: {:?}", l);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "a measure, not a check: cargo test -p capital-core --release exact_study_numbers -- --ignored --nocapture"]
+    fn exact_study_numbers() {
+        let t = std::time::Instant::now();
+        let study = exact_study(2_000, 7);
+        println!("{study:?} in {:?}", t.elapsed());
+        // The search alone, setting up included, plan by plan.
+        let mut times: Vec<std::time::Duration> = Vec::new();
+        for c in 0..2_000u64 {
+            let (actions, limits, risk) = generated_plan(7 + c);
+            let caps: Vec<Option<Copper>> = actions.iter().map(|a| item_cap(a, limits.wealth, risk)).collect();
+            let t = std::time::Instant::now();
+            let _ = exact(&actions, &limits, risk, &caps, crate::outcome::SCENARIOS, 0.0);
+            times.push(t.elapsed());
+        }
+        times.sort();
+        let slowest = times[times.len() - 1];
+        println!("search: median {:?}, 95th {:?}", times[times.len() / 2], times[times.len() * 95 / 100]);
+        println!("slowest exact search over the greedy plan: {slowest:?}");
     }
 }
