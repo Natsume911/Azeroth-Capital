@@ -446,10 +446,16 @@ impl Engine {
     /// Today's plan under `settings` (a what-if: another time choice);
     /// `shown`: the plan is the one shown, kept for the rest of the day.
     pub(crate) fn today_with(&self, settings: &Settings, market: &MarketKey, character_id: Option<&str>, now: Timestamp, shown: bool) -> Result<TodayPlan> {
+        self.today_at(settings, market, character_id, now, shown, None)
+    }
+
+    /// [`Engine::today_with`] as if the character had `wealth` (the goal's
+    /// ladder: what each rung holds with the gold of a later day).
+    pub(crate) fn today_at(&self, settings: &Settings, market: &MarketKey, character_id: Option<&str>, now: Timestamp, shown: bool, wealth: Option<Copper>) -> Result<TodayPlan> {
         let settings = settings.clone();
         let t = |it: &str, en: &str| tr(&settings, it, en);
         let character = self.planning_character(market, character_id)?;
-        let wealth = character.as_ref().map(|c| c.money.max(0)).unwrap_or(0);
+        let wealth = wealth.unwrap_or_else(|| character.as_ref().map(|c| c.money.max(0)).unwrap_or(0));
         let reserve = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { 0.25 };
         let cash = (wealth as f64 * (1.0 - reserve)).floor() as Copper;
         let (chosen, risk_chosen) = settings.risk();

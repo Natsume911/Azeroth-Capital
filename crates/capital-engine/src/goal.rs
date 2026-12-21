@@ -164,7 +164,7 @@ pub(crate) fn day_with_article(at: Timestamp, article: &str) -> String {
 /// A deadline's day inside a sentence: Italian with its article (`il 24
 /// dicembre`, `l'11 dicembre`; `article` as in [`day_with_article`]),
 /// every other language the date alone (`24 December`).
-fn day_in(settings: &Settings, at: Timestamp, article: &str) -> String {
+pub(crate) fn day_in(settings: &Settings, at: Timestamp, article: &str) -> String {
     trf(settings, &day_with_article(at, article), "{date}", &[("date", &day_words(at, &settings.language))])
 }
 
@@ -178,7 +178,7 @@ pub(crate) fn tenths_words(n: u8, lang: &str) -> String {
     }
 }
 
-fn cases_words(n: u8, lang: &str) -> String {
+pub(crate) fn cases_words(n: u8, lang: &str) -> String {
     match n {
         0 => crate::i18n::text(lang, "in meno di 1 caso su 10", "in less than 1 case in 10"),
         10.. => crate::i18n::text(lang, "in più di 9 casi su 10", "in more than 9 cases in 10"),
@@ -188,7 +188,7 @@ fn cases_words(n: u8, lang: &str) -> String {
 }
 
 /// How likely the goal is, in a word.
-fn goal_word_text(settings: &Settings, w: GoalWord) -> String {
+pub(crate) fn goal_word_text(settings: &Settings, w: GoalWord) -> String {
     match w {
         GoalWord::AlmostSure => tr(settings, "quasi certo", "almost sure"),
         GoalWord::Likely => tr(settings, "probabile", "likely"),

@@ -977,6 +977,9 @@ pub struct FarmSpot {
     /// the catalogue expected of the same kills, at the same prices (with
     /// 3 sessions or more).
     pub ratio: Option<f64>,
+    /// A gathering profession the character lacks for it (the goal's
+    /// lever; [`Engine::farm_index`] lists none such).
+    pub needs: Option<String>,
 }
 
 /// One of the character's farming sessions, as «Le tue sessioni» lists it.
@@ -1136,6 +1139,14 @@ impl Engine {
     /// guessed rate; the character's sessions valued at their day's prices,
     /// and against the catalogue with three of them or more.
     pub fn farm_index(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp) -> Result<FarmIndex> {
+        self.farm_index_with(market, character_id, now, false)
+    }
+
+    /// [`Engine::farm_index`]; `lacking`: the herbs, veins and fishing
+    /// spots of a gathering skill the character does not have are listed
+    /// too (as many again), each with the profession it needs (`needs`),
+    /// for the goal's lever ([`crate::zero`]).
+    pub(crate) fn farm_index_with(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp, lacking: bool) -> Result<FarmIndex> {
         let settings = self.settings()?;
         let zones = self.zone_names()?;
         let db = self.db();
@@ -1250,6 +1261,7 @@ impl Engine {
             }
             let kind = drop_kind(s);
             let mut skill_note = None;
+            let mut needs: Option<String> = None;
             let (name, lo, hi) = match kind {
                 "creature" if s.spell.is_none() => {
                     let Some(cr) = creatures.get(&s.id) else { continue };
@@ -1260,10 +1272,14 @@ impl Engine {
                     (cr.name.clone(), cr.level_min.or(s.level_min), Some(hi))
                 }
                 "herbalism" | "mining" if s.kind == "object" => {
-                    let Some(rank) = gathering_rank(c, kind) else { continue };
+                    let rank = gathering_rank(c, kind);
+                    if rank.is_none() && !lacking {
+                        continue;
+                    }
+                    needs = rank.is_none().then(|| kind.to_string());
                     let name = objects.get(&s.id).cloned().unwrap_or_else(|| format!("{} {}", tr(&settings, "Oggetto", "Object"), s.id));
                     match node_skill(&name) {
-                        Some(need) if need > rank => continue,
+                        Some(need) if rank.is_some_and(|r| need > r) => continue,
                         Some(_) => {}
                         None => skill_note = Some(tr(&settings, "abilità richiesta non nota", "skill needed not known")),
                     }
@@ -1271,7 +1287,10 @@ impl Engine {
                 }
                 "fishing" => {
                     if gathering_rank(c, "fishing").is_none() {
-                        continue;
+                        if !lacking {
+                            continue;
+                        }
+                        needs = Some("fishing".to_string());
                     }
                     skill_note = Some(tr(&settings, "abilità richiesta non nota", "skill needed not known"));
                     (source_name(s, &creatures, &objects, &|i| format!("#{i}"), &zones, &settings), None, None)
@@ -1336,6 +1355,7 @@ impl Engine {
                 per_hour: None,
                 pace_words: out.pace.clone(),
                 ratio: None,
+                needs,
             };
             f.words = spot_words(&settings, &f);
             // The character's own pace here, and the gold an hour it makes
@@ -1364,9 +1384,14 @@ impl Engine {
         }
         self.farm_sessions_into(&mut out, &mut spots, &farm_sessions, &FarmPrices { market, now, cut, share, item_at: &item_at, today: &today, sources: &sources, drops: &drops, zones: &zones, settings: &settings })?;
         spots.sort_by(|a, b| b.per_kill.cmp(&a.per_kill).then(b.windows.cmp(&a.windows)).then(a.key.cmp(&b.key)));
-        // The best FARM_TOP, and every place the character's pace measured.
-        let mut rank = 0;
+        // The best FARM_TOP, and every place the character's pace measured
+        // (and the best FARM_TOP of a skill it lacks, when asked).
+        let (mut rank, mut other) = (0, 0);
         spots.retain(|s| {
+            if s.needs.is_some() {
+                other += 1;
+                return other <= FARM_TOP;
+            }
             rank += 1;
             rank <= FARM_TOP || s.per_hour.is_some()
         });

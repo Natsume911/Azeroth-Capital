@@ -1,0 +1,1003 @@
+//! The gold goal from nothing ([`capital_core::ladder`]): a character's
+//! target from the presets (or the next round amount above its gold), a
+//! deadline from the presets, a time chip; the plan in play time and gold
+//! up the capital ladder, the odds by date before starting, the lever that
+//! moves them most, the next steps, and the sessions checked against the
+//! plan. docs/GOAL.md says it in plain words.
+//!
+//! What the activities are made of, here:
+//!
+//! * **Farm spots** ([`Engine::farm_index`], with the spots of a gathering
+//!   skill the character lacks for the lever): the character's own pace on
+//!   the spot when measured; else its pace on other spots of the same kind
+//!   (kills its own; gatherings and fishing every character's of the
+//!   account, a node's pace depending less on the class); else not
+//!   measured, and the plan measures first. Never a guessed pace.
+//! * **What the bags hold**: the junk a merchant buys (one trip).
+//! * **The rungs that need gold**: Today's plan worked out as if the
+//!   character had the goal's gold ([`Engine::today_at`]): its crafts,
+//!   merchant resales, bargains, trades, gear to disenchant and sales from
+//!   stock, each with the house's demand already in its quantity, its
+//!   minutes (the addon's hand-measured ones for a trip it does not time),
+//!   the gold it ties up and the days its gold takes to come back.
+//! * **The sessions**: when nothing to farm is measured, the real gold an
+//!   hour of the sessions checked.
+//!
+//! The goal is kept per character in the settings (`goal.zero.<id>`), and
+//! so are the sessions checked (`goal.cp.<id>`): the addon checks each
+//! session against the plan and the import brings them here.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::character::{Character, Location};
+use capital_core::goal::GoalWord;
+use capital_core::item::Quality;
+use capital_core::ladder::{self as l, Activity, Basis, Checkpoint, Chip, LadderInput, Place, Repeat, Rung};
+use capital_core::market::MarketKey;
+use capital_core::money::Copper;
+use capital_core::session;
+use capital_core::{Timestamp, DAY};
+
+use crate::analysis::{coins, tr};
+use crate::goal::{cases_words, day_in, goal_word_text, gold_words, tenths_words};
+use crate::i18n::trf;
+use crate::settings::Settings;
+use crate::{Engine, Result};
+
+/// Where a character's goal and its sessions checked are kept.
+const GOAL_KEY: &str = "goal.zero.";
+const CHECKPOINTS_KEY: &str = "goal.cp.";
+/// Days of play read for the time chips and the share of days played (the
+/// addon keeps 35).
+const PLAY_DAYS: i64 = 35;
+/// The addon's hand-measured minutes (Home.lua H.ACTION, H.TRAVEL) for a
+/// trip the player's own days do not time: the way to a merchant known
+/// elsewhere, to the other auction house; a search and a purchase, a post,
+/// the bags sold to a merchant, a craft's cast.
+const TRAVEL_FAR: f64 = 6.0;
+const TRAVEL_HOUSE: f64 = 8.0;
+const BUY: f64 = 1.5;
+const POST: f64 = 1.0;
+const MERCHANT_SELL: f64 = 0.5;
+const CAST: f64 = 0.05;
+
+/// A character's goal as kept.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ZeroGoalSpec {
+    pub character_id: String,
+    pub target: Copper,
+    pub days: u32,
+    pub chip: String,
+    pub set_at: Timestamp,
+}
+
+/// An activity of the plan, as the pages show it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalActivity {
+    pub key: String,
+    /// `farm`, `gather`, `fish`, `junk`, `sell`, `resale`, `craft`,
+    /// `cooldown`, `flip`, `carry`, `disenchant`, `sessions`.
+    pub kind: String,
+    /// `zero`, `merchant`, `craft`, `trade`.
+    pub rung: String,
+    /// `hourly`, `daily`, `once`.
+    pub repeat: String,
+    /// `measured_here`, `measured_elsewhere`, `sessions`, `prices`,
+    /// `unmeasured`.
+    pub basis: String,
+    /// Gold an hour (`None`: not measured), minutes a day at it (the
+    /// house's demand, a batch), gold an hour past it.
+    pub per_hour: Option<Copper>,
+    pub cap_minutes: Option<f64>,
+    pub after_hour: Copper,
+    /// The gold an hour of it ties up, the least to start, the days its
+    /// gold takes to come back, the share the market moves.
+    pub capital_hour: Copper,
+    pub unit_cost: Copper,
+    pub cash_days: u32,
+    pub market: f64,
+    /// A profession the character lacks for it (the lever).
+    pub needs: Option<String>,
+    /// Sessions behind its pace.
+    pub evidence: u32,
+    /// "Farm Demo Wolf", where ("Elwynn Forest 40.0, 60.0", "a merchant"),
+    /// and where its numbers come from ("your pace here (3 sessions)").
+    pub what: String,
+    pub location: String,
+    pub source: String,
+    pub item_id: u32,
+}
+
+/// A block of a day's plan.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalBlock {
+    pub key: String,
+    pub kind: String,
+    pub rung: String,
+    /// Its first place (`farm`, `merchant`, `auction`, `craft`, `bank`).
+    pub trip: String,
+    pub minutes: f64,
+    /// `None`: a block that measures.
+    pub gold: Option<Copper>,
+    pub capital: Copper,
+    pub what: String,
+    pub location: String,
+    pub source: String,
+}
+
+/// A rung as it comes in on the mean path.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalStage {
+    pub rung: String,
+    /// "No gold", "Merchants" …
+    pub name: String,
+    /// Days from today (0: today) and its date.
+    pub day: u32,
+    pub date: Timestamp,
+    /// The gold that day, its best activity and its gold an hour.
+    pub gold: Copper,
+    pub key: String,
+    pub what: String,
+    pub per_hour: Copper,
+}
+
+/// The odds by date.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalOddsView {
+    pub measurable: bool,
+    /// The chance by the deadline, in tenths and its word.
+    pub p: f64,
+    pub tenths: u8,
+    pub word: Option<String>,
+    /// The chance by the end of each day (day 1: today), as far as the
+    /// paths were followed.
+    pub by_day: Vec<f64>,
+    pub deadline_day: u32,
+    /// The day by which it is likely (8 in 10) and the median day, with
+    /// their dates (`None`: not within 120 days).
+    pub likely_day: Option<u32>,
+    pub likely_date: Option<Timestamp>,
+    pub median_day: Option<u32>,
+    pub median_date: Option<Timestamp>,
+    pub paths: u32,
+    /// "2 in 10 · hard", and the sentence: by the deadline, and the date
+    /// that is likely when the deadline is not.
+    pub headline: String,
+    pub sentence: String,
+}
+
+/// What a lever does.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalLeverView {
+    /// `more_time`, `one_more_day`, `profession`, `no_reserve`.
+    pub lever: String,
+    pub profession: Option<String>,
+    pub chip: Option<String>,
+    pub minutes: Option<f64>,
+    pub p: f64,
+    pub tenths: u8,
+    pub likely_day: Option<u32>,
+    pub likely_date: Option<Timestamp>,
+    /// "more time a day (90 min)", and the sentence with its effect.
+    pub label: String,
+    pub text: String,
+}
+
+/// A next step: one trip.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalStepView {
+    pub place: String,
+    pub keys: Vec<String>,
+    pub minutes: f64,
+    pub gold: Option<Copper>,
+    pub capital: Copper,
+    pub measure: bool,
+    /// "Farm 30 min: Demo Wolf · Elwynn Forest 40.0, 60.0 (~2g 10s)".
+    pub text: String,
+}
+
+/// A session checked.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalCheckpointView {
+    pub at: Timestamp,
+    pub minutes: f64,
+    pub gold: Copper,
+    pub planned: Option<Copper>,
+    pub planned_minutes: f64,
+}
+
+/// What the sessions say of the plan.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalRealisationView {
+    pub factor: f64,
+    pub observed: Option<f64>,
+    pub sessions: u32,
+    pub weight: f64,
+    pub pace_hour: Option<Copper>,
+    pub spread: f64,
+    pub time_ratio: Option<f64>,
+    pub minutes: f64,
+    pub text: String,
+}
+
+/// A time chip and the minutes a day it gives.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalChipView {
+    pub chip: String,
+    pub minutes: f64,
+    /// The player's own minutes (a week of play measured).
+    pub measured: bool,
+}
+
+/// What the goal can be set to.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalPresets {
+    pub targets: Vec<Copper>,
+    /// The next round amount above the character's gold.
+    pub next: Copper,
+    pub deadlines: Vec<u32>,
+    pub chips: Vec<GoalChipView>,
+}
+
+/// A character's goal from nothing with its plan, odds and next steps.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct ZeroGoalView {
+    pub character_id: String,
+    pub character: String,
+    pub level: u32,
+    pub gold: Copper,
+    pub target: Copper,
+    pub days: u32,
+    pub chip: String,
+    pub set_at: Timestamp,
+    pub deadline: Timestamp,
+    pub days_left: u32,
+    /// The chip's minutes a day, whether they are the player's own, the
+    /// share of days played (`None`: a week not measured yet), the reserve.
+    pub minutes: f64,
+    pub minutes_measured: bool,
+    pub play_share: Option<f64>,
+    pub reserve: f64,
+    pub activities: Vec<GoalActivity>,
+    /// Today's plan, its gold and minutes.
+    pub today: Vec<GoalBlock>,
+    pub today_gold: Copper,
+    pub today_minutes: f64,
+    pub stages: Vec<GoalStage>,
+    /// The gold at the end of each day on the mean path (day 1 first).
+    pub projection: Vec<Copper>,
+    pub mean_day: Option<u32>,
+    pub odds: GoalOddsView,
+    pub levers: Vec<GoalLeverView>,
+    pub best_lever: Option<GoalLeverView>,
+    pub steps: Vec<GoalStepView>,
+    pub realisation: GoalRealisationView,
+    pub checkpoints: Vec<GoalCheckpointView>,
+    pub notes: Vec<String>,
+}
+
+/// What an activity shows, beside the rules' figures.
+#[derive(Clone, Debug, Default)]
+struct Shown {
+    what: String,
+    location: String,
+    item_id: u32,
+    name: Option<String>,
+}
+
+fn rung_name(settings: &Settings, r: Rung) -> String {
+    match r {
+        Rung::Zero => tr(settings, "senza oro", "no gold"),
+        Rung::Merchant => tr(settings, "mercanti", "merchants"),
+        Rung::Craft => tr(settings, "creazioni", "crafts"),
+        Rung::Trade => tr(settings, "casa d'aste", "auction house"),
+    }
+}
+
+fn basis_words(settings: &Settings, a: &Activity) -> String {
+    match a.basis {
+        Basis::MeasuredHere => trf(settings, "il tuo ritmo qui ({n} sessioni)", "your pace here ({n} sessions)", &[("n", &a.evidence)]),
+        Basis::MeasuredElsewhere => tr(settings, "il tuo ritmo in altri posti", "your pace on other spots"),
+        Basis::Sessions => trf(settings, "le tue sessioni: {gold} l'ora", "your sessions: {gold} an hour", &[("gold", &coins(&settings.language, a.per_hour.unwrap_or(0.0).round() as Copper))]),
+        Basis::Prices => tr(settings, "i prezzi della casa d'aste", "the auction house's prices"),
+        Basis::Unmeasured => tr(settings, "non ancora misurato", "not measured yet"),
+    }
+}
+
+/// The start of the day `d` days after today's (UTC): the end of day `d`
+/// (1: today) as the dates are said.
+fn end_of_day(now: Timestamp, d: u32) -> Timestamp {
+    (now.div_euclid(DAY) + i64::from(d)) * DAY
+}
+
+fn copper(x: f64) -> Copper {
+    l::round_copper(x) as Copper
+}
+
+impl Engine {
+    /// Sets a character's goal: `target` copper (the presets or the next
+    /// round amount: [`Engine::goal_presets`]), `days` one of
+    /// [`l::DEADLINE_DAYS`], `chip` a time chip.
+    pub fn set_zero_goal(&self, character_id: &str, target: Copper, days: u32, chip: &str, now: Timestamp) -> Result<()> {
+        if target <= 0 || !l::DEADLINE_DAYS.contains(&days) || Chip::parse(chip).is_none() || character_id.is_empty() {
+            return Err(crate::EngineError::Invalid("goal".into()));
+        }
+        let spec = ZeroGoalSpec { character_id: character_id.to_string(), target, days, chip: chip.to_string(), set_at: now };
+        self.db().set_setting(&format!("{GOAL_KEY}{character_id}"), &serde_json::to_string(&spec).map_err(|e| crate::EngineError::Invalid(e.to_string()))?)?;
+        Ok(())
+    }
+
+    /// No goal for the character (its sessions checked stay).
+    pub fn clear_zero_goal(&self, character_id: &str) -> Result<()> {
+        self.db().delete_setting(&format!("{GOAL_KEY}{character_id}"))?;
+        Ok(())
+    }
+
+    pub fn zero_goal_spec(&self, character_id: &str) -> Result<Option<ZeroGoalSpec>> {
+        Ok(self.db().setting(&format!("{GOAL_KEY}{character_id}"))?.and_then(|j| serde_json::from_str(&j).ok()))
+    }
+
+    /// The addon's goal of a character, when it was set after the one kept
+    /// here (the import).
+    pub(crate) fn keep_addon_goal(&self, spec: &ZeroGoalSpec) -> Result<bool> {
+        let newer = self.zero_goal_spec(&spec.character_id)?.map_or(true, |s| s.set_at < spec.set_at);
+        if newer && spec.target > 0 && l::DEADLINE_DAYS.contains(&spec.days) && Chip::parse(&spec.chip).is_some() {
+            self.db().set_setting(&format!("{GOAL_KEY}{}", spec.character_id), &serde_json::to_string(spec).map_err(|e| crate::EngineError::Invalid(e.to_string()))?)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// The sessions checked of a character, oldest first.
+    pub fn goal_checkpoints(&self, character_id: &str) -> Result<Vec<Checkpoint>> {
+        Ok(self.db().setting(&format!("{CHECKPOINTS_KEY}{character_id}"))?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
+    }
+
+    /// Adds sessions checked (the addon's, at the import): one per end
+    /// time, the newest kept ([`l::keep`]). How many were new.
+    pub fn add_goal_checkpoints(&self, character_id: &str, cps: &[Checkpoint], now: Timestamp) -> Result<u32> {
+        let mut all = self.goal_checkpoints(character_id)?;
+        let mut new = 0;
+        for c in cps {
+            if c.minutes.is_finite() && c.minutes >= l::MIN_SESSION_MINUTES && !all.iter().any(|x| x.at == c.at) {
+                all.push(*c);
+                new += 1;
+            }
+        }
+        if new > 0 {
+            let kept = l::keep(&all, now);
+            self.db().set_setting(&format!("{CHECKPOINTS_KEY}{character_id}"), &serde_json::to_string(&kept).map_err(|e| crate::EngineError::Invalid(e.to_string()))?)?;
+        }
+        Ok(new)
+    }
+
+    /// The minutes the character played each day it played, the days
+    /// known since its first and the days played, the minutes today.
+    fn goal_play(&self, character_id: &str, now: Timestamp) -> Result<(Vec<f64>, usize, usize, f64)> {
+        let today = now.div_euclid(DAY);
+        let days: Vec<_> = self.db().play_days(today - PLAY_DAYS + 1)?.into_iter().filter(|d| d.character_id == character_id).collect();
+        let first = days.iter().map(|d| d.day).min();
+        let minutes: Vec<f64> = days.iter().filter(|d| d.seconds > 0).map(|d| f64::from(d.seconds) / 60.0).collect();
+        let known = first.map_or(0, |f| (today - f + 1).max(0) as usize);
+        let played = minutes.len();
+        let now_minutes = days.iter().find(|d| d.day == today).map_or(0.0, |d| f64::from(d.seconds) / 60.0);
+        Ok((minutes, known, played, now_minutes))
+    }
+
+    /// What the goal can be set to, for a character.
+    pub fn goal_presets(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp) -> Result<GoalPresets> {
+        let c = self.planning_character(market, character_id)?;
+        let (days, _, _, _) = match &c {
+            Some(c) => self.goal_play(&c.id, now)?,
+            None => (Vec::new(), 0, 0, 0.0),
+        };
+        Ok(GoalPresets {
+            targets: l::TARGETS_GOLD.iter().map(|g| g * 10_000).collect(),
+            next: l::next_round(c.as_ref().map_or(0, |c| c.money)),
+            deadlines: l::DEADLINE_DAYS.to_vec(),
+            chips: Chip::ALL
+                .iter()
+                .map(|chip| {
+                    let (minutes, measured) = l::chip_minutes(*chip, &days);
+                    GoalChipView { chip: chip.as_str().into(), minutes, measured }
+                })
+                .collect(),
+        })
+    }
+
+    /// The paces of each kind over the account's farming sessions: kills
+    /// the character's own, gatherings and fishing every character's.
+    fn pooled_paces(&self, character_id: &str) -> Result<HashMap<&'static str, f64>> {
+        let sessions = self.db().farm_sessions(None, 0)?;
+        let mut sums: HashMap<&'static str, (u64, i64)> = HashMap::new();
+        for (s, _) in &sessions {
+            for kind in ["kill", "gathering", "fishing"] {
+                let n = s.count_of(kind);
+                if n > 0 && (kind != "kill" || s.character_id == character_id) {
+                    let e = sums.entry(kind).or_default();
+                    e.0 += n;
+                    e.1 += s.active_secs;
+                }
+            }
+        }
+        Ok(sums.into_iter().filter_map(|(k, (n, t))| session::pace(n, t).map(|p| (k, p))).collect())
+    }
+
+    /// The character's activities ([module docs](self)), with what each
+    /// shows.
+    fn goal_activities(&self, settings: &Settings, market: &MarketKey, c: &Character, target: Copper, r: &l::Realisation, now: Timestamp) -> Result<Vec<(Activity, Shown)>> {
+        let mut out: Vec<(Activity, Shown)> = Vec::new();
+        // The farm spots.
+        let pooled = self.pooled_paces(&c.id)?;
+        let index = self.farm_index_with(market, Some(&c.id), now, true)?;
+        for spot in &index.spots {
+            let (kind, pace_kind) = match spot.kind.as_str() {
+                "herbalism" | "mining" => ("gather", "gathering"),
+                "fishing" => ("fish", "fishing"),
+                _ => ("farm", "kill"),
+            };
+            let (pace, basis) = match spot.pace {
+                Some(p) => (Some(p), Basis::MeasuredHere),
+                None => (pooled.get(pace_kind).copied(), Basis::MeasuredElsewhere),
+            };
+            let mut a = l::farm_activity(&format!("farm:{}", spot.key), kind, pace, spot.per_kill, spot.cap_kills, spot.after_cap, basis);
+            a.needs = spot.needs.clone();
+            a.evidence = spot.pace_sessions;
+            let what = match kind {
+                "gather" => trf(settings, "Raccogli {name}", "Gather {name}", &[("name", &spot.name)]),
+                "fish" => trf(settings, "Pesca a {name}", "Fish in {name}", &[("name", &spot.name)]),
+                _ => trf(settings, "Farma {name}", "Farm {name}", &[("name", &spot.name)]),
+            };
+            let location = match (&spot.place.zone, spot.place.x, spot.place.y) {
+                (Some(z), Some(x), Some(y)) => format!("{z} {x:.1}, {y:.1}"),
+                (Some(z), _, _) => z.clone(),
+                _ => String::new(),
+            };
+            out.push((a, Shown { what, location, item_id: 0, name: Some(spot.name.clone()) }));
+        }
+        // The junk in the bags, to a merchant.
+        let items: HashMap<u32, capital_core::item::ItemInfo> = self.db().items()?.into_iter().map(|i| (i.id, i)).collect();
+        let (mut junk, mut n) = (0i64, 0u32);
+        for (id, units) in c.stock(&[Location::Bags]) {
+            if let Some(i) = items.get(&id).filter(|i| i.quality == Some(Quality::Poor)) {
+                if let Some(v) = i.vendor_sell.filter(|v| *v > 0) {
+                    junk += v * units as i64;
+                    n += 1;
+                }
+            }
+        }
+        if junk > 0 {
+            let mut a = Activity::batch("junk", "junk", Repeat::Once, junk as f64, TRAVEL_FAR + MERCHANT_SELL, 0.0, 0.0);
+            a.market = 0.0;
+            out.push((a, Shown { what: trf(settings, "Vendi al mercante {n} oggetti", "Sell {n} items to a merchant", &[("n", &n)]), location: tr(settings, "un mercante", "a merchant"), ..Default::default() }));
+        }
+        // The rungs that need gold: Today's plan with the goal's gold.
+        let mut what_if = settings.clone();
+        what_if.time_choice = "long".into();
+        if let Ok(plan) = self.today_at(&what_if, market, Some(&c.id), now, false, Some(target.max(c.money))) {
+            for line in &plan.lines {
+                let value = line.outcome.p50.unwrap_or(line.outcome.mean) as f64;
+                let q = line.quantity.max(1) as f64;
+                let (rep, minutes) = match line.kind.as_str() {
+                    "craft" => (Repeat::Daily, line.minutes.unwrap_or(BUY + POST + CAST * q)),
+                    "resale" => (Repeat::Daily, line.minutes.unwrap_or(TRAVEL_FAR + 1.0 + POST)),
+                    "carry" => (Repeat::Once, line.minutes.unwrap_or(BUY + TRAVEL_HOUSE + POST)),
+                    "disenchant" => (Repeat::Once, line.minutes.unwrap_or(BUY + CAST * q + POST)),
+                    "sell" => (Repeat::Once, line.minutes.unwrap_or(POST)),
+                    _ => (Repeat::Once, line.minutes.unwrap_or(BUY + POST)),
+                };
+                // A sale from stock: the merchant's price of its units too
+                // (the line counts what it adds over it).
+                let vendor = if line.kind == "sell" { items.get(&line.item_id).and_then(|i| i.vendor_sell).unwrap_or(0) as f64 * q } else { 0.0 };
+                let gold = value + vendor;
+                if gold <= 0.0 || minutes <= 0.0 {
+                    continue;
+                }
+                let capital = line.gold.max(0) as f64;
+                let mut a = Activity::batch(&line.key, &line.kind, rep, gold, minutes, capital, if capital > 0.0 { capital / q } else { 0.0 });
+                a.cash_days = match (line.kind.as_str(), line.sell_days) {
+                    (_, Some(d)) if d.is_finite() && d > 0.0 => d.ceil() as u32,
+                    _ => 1,
+                };
+                if line.kind == "sell" && line.sell_days.is_none() {
+                    a.cash_days = 1;
+                }
+                let what = if line.advice.is_empty() { line.name.clone() } else { format!("{} · {}", line.advice, line.name) };
+                let location = match a.legs.first() {
+                    Some(Place::Merchant) => tr(settings, "un mercante", "a merchant"),
+                    _ => tr(settings, "casa d'aste", "auction house"),
+                };
+                out.push((a, Shown { what, location, item_id: line.item_id, name: None }));
+            }
+        }
+        // Nothing to farm measured: the sessions' real gold an hour.
+        let acts: Vec<Activity> = out.iter().map(|(a, _)| a.clone()).collect();
+        if l::to_measure(&acts).is_some() || acts.is_empty() {
+            if let Some(s) = l::sessions_activity(r, r.sessions) {
+                out.retain(|(a, _)| !(a.repeat == Repeat::Hourly && a.per_hour.is_none()));
+                out.push((s, Shown { what: tr(settings, "Gioca come nelle tue sessioni", "Play as in your sessions"), ..Default::default() }));
+            }
+        }
+        Ok(out)
+    }
+
+    /// A character's goal with its plan, odds, levers and next steps
+    /// (`None`: no goal for the character). The Monte Carlo runs here.
+    pub fn zero_goal(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp) -> Result<Option<ZeroGoalView>> {
+        let Some(c) = self.planning_character(market, character_id)? else { return Ok(None) };
+        let Some(spec) = self.zero_goal_spec(&c.id)? else { return Ok(None) };
+        let settings = self.settings()?;
+        let lang = settings.language.as_str();
+        let t = |it: &str, en: &str| tr(&settings, it, en);
+        let chip = Chip::parse(&spec.chip).unwrap_or(Chip::Usual);
+        let (days, known, played, today_minutes) = self.goal_play(&c.id, now)?;
+        let (minutes, minutes_measured) = l::chip_minutes(chip, &days);
+        let share = l::play_share(known, played);
+        let reserve = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { 0.25 };
+        let cps = self.goal_checkpoints(&c.id)?;
+        let r = l::realisation(&cps);
+        let deadline = spec.set_at + i64::from(spec.days) * DAY;
+        let days_left = ((deadline - now) as f64 / DAY as f64).ceil().max(0.0) as u32;
+        let pairs = self.goal_activities(&settings, market, &c, spec.target, &r, now)?;
+        let acts: Vec<Activity> = pairs.iter().map(|(a, _)| a.clone()).collect();
+        let shown: Vec<&Shown> = pairs.iter().map(|(_, s)| s).collect();
+        let mut input = LadderInput::new(acts.clone(), c.money as f64, spec.target as f64, days_left.max(1), minutes);
+        input.play_share = share.unwrap_or(1.0);
+        input.reserve = reserve;
+        input.realised = r.factor;
+        input.day_sd = r.spread;
+        input.seed = l::seed_of(spec.target as f64, spec.days, spec.set_at.div_euclid(DAY) as u64);
+        let ladder = l::ladder(&input);
+        let odds = l::odds(&input);
+        let levers = if odds.measurable && days_left > 0 {
+            let up = chip.up().map(|u| (u, l::chip_minutes(u, &days).0));
+            l::levers(&input, up)
+        } else {
+            Vec::new()
+        };
+        let best = l::best_lever(&odds, &levers);
+
+        let activity = |a: &Activity, s: &Shown| GoalActivity {
+            key: a.key.clone(),
+            kind: a.kind.clone(),
+            rung: a.rung.as_str().into(),
+            repeat: a.repeat.as_str().into(),
+            basis: a.basis.as_str().into(),
+            per_hour: a.per_hour.map(copper),
+            cap_minutes: a.cap_minutes,
+            after_hour: copper(a.after_hour),
+            capital_hour: copper(a.capital_hour),
+            unit_cost: copper(a.unit_cost),
+            cash_days: a.cash_days,
+            market: a.market,
+            needs: a.needs.clone(),
+            evidence: a.evidence,
+            what: s.what.clone(),
+            location: s.location.clone(),
+            source: basis_words(&settings, a),
+            item_id: s.item_id,
+        };
+        let block = |b: &l::Block| {
+            let a = &acts[b.activity];
+            GoalBlock {
+                key: b.key.clone(),
+                kind: a.kind.clone(),
+                rung: a.rung.as_str().into(),
+                trip: a.legs.first().map_or("auction", |p| p.as_str()).into(),
+                minutes: b.minutes,
+                gold: b.gold.map(copper),
+                capital: copper(b.capital),
+                what: shown[b.activity].what.clone(),
+                location: shown[b.activity].location.clone(),
+                source: basis_words(&settings, a),
+            }
+        };
+        let lever_view = |e: &l::LeverEffect| {
+            let label = match e.lever.as_str() {
+                "more_time" => trf(&settings, "più tempo al giorno ({minutes} min)", "more time a day ({minutes} min)", &[("minutes", &(e.minutes.unwrap_or(0.0).round() as i64))]),
+                "one_more_day" => t("giocare un giorno in più a settimana", "playing one more day a week"),
+                "profession" => trf(&settings, "prendere {profession}", "taking up {profession}", &[("profession", &crate::leveling::profession_name(&settings, e.profession.as_deref().unwrap_or("")))]),
+                _ => t("non tenere da parte la riserva", "not keeping the reserve aside"),
+            };
+            let odds_words = tenths_words(e.odds.tenths, lang);
+            let text = match e.odds.likely_day {
+                Some(d) => trf(&settings, "Conta di più: {lever} ({odds}, probabile entro {date}).", "What counts most: {lever} ({odds}, likely by {date}).", &[("lever", &label), ("odds", &odds_words), ("date", &day_in(&settings, end_of_day(now, d), "il"))]),
+                None => trf(&settings, "Conta di più: {lever} ({odds}).", "What counts most: {lever} ({odds}).", &[("lever", &label), ("odds", &odds_words)]),
+            };
+            GoalLeverView {
+                lever: e.lever.clone(),
+                profession: e.profession.clone(),
+                chip: e.chip.map(|c| c.as_str().into()),
+                minutes: e.minutes,
+                p: e.odds.p,
+                tenths: e.odds.tenths,
+                likely_day: e.odds.likely_day,
+                likely_date: e.odds.likely_day.map(|d| end_of_day(now, d)),
+                label,
+                text,
+            }
+        };
+        let odds_view = {
+            let word = GoalWord::of(odds.tenths);
+            let goal = gold_words(spec.target, lang);
+            let (headline, sentence) = if c.money >= spec.target {
+                (t("Ci sei già", "You are there already"), trf(&settings, "Ci sei già: hai {gold}.", "You are there already: you have {gold}.", &[("gold", &gold_words(c.money, lang))]))
+            } else if days_left == 0 {
+                (
+                    t("Scadenza passata", "Deadline passed"),
+                    trf(
+                        &settings,
+                        "La scadenza {date} è passata: mancano {missing} a {goal}.",
+                        "The deadline of {date} has passed: {missing} short of {goal}.",
+                        &[("date", &day_in(&settings, deadline, "del")), ("missing", &gold_words(spec.target - c.money, lang)), ("goal", &goal)],
+                    ),
+                )
+            } else if !odds.measurable {
+                (t("Non ancora misurabile", "Not measurable yet"), t("Non ancora misurabile: farma 10 minuti e te lo dico.", "Not measurable yet: farm 10 minutes and I'll tell you."))
+            } else {
+                let headline = format!("{} · {}", tenths_words(odds.tenths, lang), goal_word_text(&settings, word));
+                let by = day_in(&settings, deadline, "il");
+                let sentence = match odds.likely_day {
+                    _ if odds.tenths >= 8 => trf(
+                        &settings,
+                        "Arrivi a {goal} entro {date} {cases}, se non fai spese straordinarie.",
+                        "You reach {goal} by {date} {cases}, if you make no extraordinary purchase.",
+                        &[("goal", &goal), ("date", &by), ("cases", &cases_words(odds.tenths, lang))],
+                    ),
+                    Some(d) => trf(
+                        &settings,
+                        "Entro {date} è {word}: è probabile (8 su 10) entro {likely}.",
+                        "By {date} it is {word}: it is likely (8 in 10) by {likely}.",
+                        &[("date", &by), ("word", &goal_word_text(&settings, word)), ("likely", &day_in(&settings, end_of_day(now, d), "il"))],
+                    ),
+                    None => trf(&settings, "Con questo piano non è probabile nemmeno entro {days} giorni.", "With this plan it is not likely even within {days} days.", &[("days", &l::HORIZON)]),
+                };
+                (headline, sentence)
+            };
+            GoalOddsView {
+                measurable: odds.measurable,
+                p: odds.p,
+                tenths: odds.tenths,
+                word: odds.measurable.then(|| word.as_str().to_string()),
+                by_day: odds.by_day.clone(),
+                deadline_day: days_left,
+                likely_day: odds.likely_day,
+                likely_date: odds.likely_day.map(|d| end_of_day(now, d)),
+                median_day: odds.median_day,
+                median_date: odds.median_day.map(|d| end_of_day(now, d)),
+                paths: odds.paths as u32,
+                headline,
+                sentence,
+            }
+        };
+        let stages = ladder
+            .stages
+            .iter()
+            .map(|s| {
+                let i = acts.iter().position(|a| a.key == s.key).unwrap_or(0);
+                GoalStage {
+                    rung: s.rung.as_str().into(),
+                    name: rung_name(&settings, s.rung),
+                    day: s.day,
+                    date: end_of_day(now, s.day + 1),
+                    gold: copper(s.cash),
+                    key: s.key.clone(),
+                    what: shown.get(i).map(|x| x.what.clone()).unwrap_or_default(),
+                    per_hour: copper(s.per_hour),
+                }
+            })
+            .collect();
+        let steps = self.steps_of(&settings, &input, &acts, &shown, chip, minutes - today_minutes, days_left, l::STEPS);
+        let realisation = GoalRealisationView {
+            factor: r.factor,
+            observed: r.observed,
+            sessions: r.sessions,
+            weight: r.weight,
+            pace_hour: r.pace_hour.map(copper),
+            spread: r.spread,
+            time_ratio: r.time_ratio,
+            minutes: r.minutes,
+            text: match r.observed {
+                Some(o) => trf(&settings, "Fai il {pct}% del piano, su {n} sessioni.", "You make {pct}% of the plan, over {n} sessions.", &[("pct", &((o * 100.0).round() as i64)), ("n", &r.sessions)]),
+                None => t("Nessuna sessione controllata ancora: i numeri sono quelli del piano.", "No session checked yet: the figures are the plan's."),
+            },
+        };
+        let mut notes = vec![t("Le probabilità valgono se giochi il tempo scelto e non fai spese straordinarie.", "The odds hold if you play the time chosen and make no extraordinary purchase.")];
+        if !minutes_measured {
+            notes.push(trf(&settings, "{minutes} min al giorno: quelli dichiarati, finché una settimana di gioco non misura i tuoi.", "{minutes} min a day: the stated ones, until a week of play measures yours.", &[("minutes", &(minutes.round() as i64))]));
+        }
+        Ok(Some(ZeroGoalView {
+            character_id: c.id.clone(),
+            character: c.name.clone(),
+            level: c.level,
+            gold: c.money,
+            target: spec.target,
+            days: spec.days,
+            chip: chip.as_str().into(),
+            set_at: spec.set_at,
+            deadline,
+            days_left,
+            minutes,
+            minutes_measured,
+            play_share: share,
+            reserve,
+            activities: pairs.iter().map(|(a, s)| activity(a, s)).collect(),
+            today: ladder.today.iter().map(block).collect(),
+            today_gold: copper(ladder.today_gold),
+            today_minutes: ladder.today_minutes,
+            stages,
+            projection: ladder.projection.iter().map(|g| copper(*g)).collect(),
+            mean_day: ladder.mean_day,
+            odds: odds_view,
+            best_lever: best.as_ref().map(lever_view),
+            levers: levers.iter().map(lever_view).collect(),
+            steps,
+            realisation,
+            checkpoints: cps.iter().map(|x| GoalCheckpointView { at: x.at, minutes: x.minutes, gold: x.gold, planned: x.planned, planned_minutes: x.planned_minutes }).collect(),
+            notes,
+        }))
+    }
+
+    /// The next `n` steps of a character's goal now (no Monte Carlo):
+    /// worked out again from the gold and the minutes played today each
+    /// time it is asked, so they refill as each is done.
+    pub fn zero_goal_steps(&self, market: &MarketKey, character_id: Option<&str>, n: usize, now: Timestamp) -> Result<Vec<GoalStepView>> {
+        let Some(c) = self.planning_character(market, character_id)? else { return Ok(Vec::new()) };
+        let Some(spec) = self.zero_goal_spec(&c.id)? else { return Ok(Vec::new()) };
+        let settings = self.settings()?;
+        let chip = Chip::parse(&spec.chip).unwrap_or(Chip::Usual);
+        let (days, _, _, today_minutes) = self.goal_play(&c.id, now)?;
+        let (minutes, _) = l::chip_minutes(chip, &days);
+        let r = l::realisation(&self.goal_checkpoints(&c.id)?);
+        let pairs = self.goal_activities(&settings, market, &c, spec.target, &r, now)?;
+        let acts: Vec<Activity> = pairs.iter().map(|(a, _)| a.clone()).collect();
+        let shown: Vec<&Shown> = pairs.iter().map(|(_, s)| s).collect();
+        let deadline = spec.set_at + i64::from(spec.days) * DAY;
+        let days_left = ((deadline - now) as f64 / DAY as f64).ceil().max(0.0) as u32;
+        let mut input = LadderInput::new(acts.clone(), c.money as f64, spec.target as f64, days_left.max(1), minutes);
+        input.reserve = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { 0.25 };
+        input.realised = r.factor;
+        Ok(self.steps_of(&settings, &input, &acts, &shown, chip, minutes - today_minutes, days_left, n))
+    }
+
+    /// The next steps of a plan: today's minutes left (a farm block of the
+    /// chip at least, past them), a block that measures first when nothing
+    /// to farm is measured.
+    #[allow(clippy::too_many_arguments)]
+    fn steps_of(&self, settings: &Settings, input: &LadderInput, acts: &[Activity], shown: &[&Shown], chip: Chip, left: f64, days_left: u32, n: usize) -> Vec<GoalStepView> {
+        let left = left.max(chip.step_minutes());
+        let realised: Vec<Activity> = acts
+            .iter()
+            .map(|a| {
+                let mut a = a.clone();
+                if a.basis != Basis::Sessions {
+                    a.per_hour = a.per_hour.map(|r| r * input.realised.clamp(0.0, 3.0));
+                    a.after_hour *= input.realised.clamp(0.0, 3.0);
+                }
+                a
+            })
+            .collect();
+        let measure = l::to_measure(&realised);
+        let rest = if measure.is_some() { (left - l::MEASURE_MINUTES).max(0.0) } else { left };
+        let mut day = l::plan_day(&realised, input.cash, input.reserve, rest, true, None, Some(days_left.max(1)));
+        if let Some(i) = measure {
+            day.insert(0, l::Block { activity: i, key: realised[i].key.clone(), minutes: l::MEASURE_MINUTES, gold: None, capital: 0.0 });
+        }
+        l::next_steps(&day, &realised, chip, 0.0, n).into_iter().map(|s| step_view(settings, &s, acts, shown)).collect()
+    }
+}
+
+/// A step in words ([`GoalStepView::text`]).
+fn step_view(settings: &Settings, s: &l::Step, acts: &[Activity], shown: &[&Shown]) -> GoalStepView {
+    let lang = settings.language.as_str();
+    let mut parts: Vec<String> = Vec::new();
+    let mut loot = false;
+    for k in &s.keys {
+        let Some(i) = acts.iter().position(|a| &a.key == k) else { continue };
+        let (a, sh) = (&acts[i], shown[i]);
+        if a.repeat == Repeat::Hourly && s.place != Place::Farm {
+            if !loot {
+                parts.push(tr(settings, "vendi il bottino", "sell the loot"));
+            }
+            loot = true;
+        } else if s.place == Place::Farm && sh.name.is_some() {
+            let name = sh.name.clone().unwrap_or_default();
+            parts.push(if sh.location.is_empty() { name } else { format!("{name} · {}", sh.location) });
+        } else {
+            parts.push(sh.what.clone());
+        }
+    }
+    let what = parts.join("; ");
+    let minutes = s.minutes.round() as i64;
+    let gold = match s.gold {
+        Some(g) if g > 0.0 => format!(" (~{})", coins(lang, copper(g))),
+        _ => String::new(),
+    };
+    let text = if s.measure {
+        trf(settings, "Misura: {what} per {minutes} min, poi ti dico quanto rende", "Measure: {what} for {minutes} min, then I'll tell you what it pays", &[("what", &what), ("minutes", &minutes)])
+    } else {
+        let head = match s.place {
+            Place::Farm => trf(settings, "Farma {minutes} min: {what}", "Farm {minutes} min: {what}", &[("minutes", &minutes), ("what", &what)]),
+            Place::Merchant => trf(settings, "Mercante: {what}", "Merchant: {what}", &[("what", &what)]),
+            Place::Auction => trf(settings, "Casa d'aste: {what}", "Auction house: {what}", &[("what", &what)]),
+            Place::Craft => trf(settings, "Professione: {what}", "Profession: {what}", &[("what", &what)]),
+            Place::Bank => trf(settings, "Banca: {what}", "Bank: {what}", &[("what", &what)]),
+        };
+        head + &gold
+    };
+    GoalStepView { place: s.place.as_str().into(), keys: s.keys.clone(), minutes: s.minutes, gold: s.gold.map(copper), capital: copper(s.capital), measure: s.measure, text }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_796_400_000;
+    const G: Copper = 10_000;
+
+    fn demo() -> (Engine, MarketKey, String) {
+        let e = Engine::in_memory(std::sync::Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        let m = e.active_market().unwrap();
+        let mut s = e.settings().unwrap();
+        s.language = "en".into();
+        e.save_settings(&s).unwrap();
+        let id = e.planning_character(&m, None).unwrap().unwrap().id;
+        (e, m, id)
+    }
+
+    fn set_money(e: &Engine, id: &str, money: Copper) {
+        let mut c = e.db().characters().unwrap().into_iter().find(|c| c.id == id).unwrap();
+        c.money = money;
+        c.updated_at += 1;
+        e.db().upsert_character(&c).unwrap();
+    }
+
+    #[test]
+    fn a_goal_is_set_from_the_presets_only() {
+        let (e, m, id) = demo();
+        let p = e.goal_presets(&m, Some(&id), NOW).unwrap();
+        assert_eq!(p.targets, vec![50 * G, 100 * G, 250 * G, 500 * G]);
+        assert_eq!(p.deadlines, vec![7, 14, 30]);
+        assert!(p.next > e.planning_character(&m, Some(&id)).unwrap().unwrap().money);
+        assert!(p.chips.windows(2).all(|w| w[0].minutes <= w[1].minutes), "{:?}", p.chips);
+        assert!(e.set_zero_goal(&id, 100 * G, 10, "usual", NOW).is_err(), "only the deadlines offered");
+        assert!(e.set_zero_goal(&id, 100 * G, 7, "lots", NOW).is_err(), "only the chips");
+        assert!(e.set_zero_goal(&id, 0, 7, "usual", NOW).is_err());
+        assert!(e.zero_goal(&m, Some(&id), NOW).unwrap().is_none(), "no goal: nothing");
+        e.set_zero_goal(&id, 100 * G, 7, "usual", NOW).unwrap();
+        assert_eq!(e.zero_goal_spec(&id).unwrap().map(|s| (s.target, s.days, s.chip)), Some((100 * G, 7, "usual".to_string())));
+        e.clear_zero_goal(&id).unwrap();
+        assert!(e.zero_goal_spec(&id).unwrap().is_none());
+    }
+
+    #[test]
+    fn from_one_copper_the_plan_farms_and_the_odds_say_when() {
+        let (e, m, id) = demo();
+        set_money(&e, &id, 1);
+        e.set_zero_goal(&id, 100 * G, 7, "usual", NOW).unwrap();
+        let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert_eq!((v.gold, v.target, v.days_left), (1, 100 * G, 7));
+        // The farm spots: the stalker at the character's own pace, the
+        // golem at the pace measured elsewhere; never a guessed pace.
+        let stalker = v.activities.iter().find(|a| a.what.contains("Thistle Stalker")).expect("the stalker");
+        assert_eq!((stalker.basis.as_str(), stalker.evidence), ("measured_here", 3));
+        assert!(stalker.source.starts_with("your pace here (3 sessions)"), "{}", stalker.source);
+        let golem = v.activities.iter().find(|a| a.what.contains("Ironstone Golem")).expect("the golem");
+        assert_eq!(golem.basis, "measured_elsewhere");
+        assert!(v.activities.iter().filter(|a| a.repeat == "hourly").all(|a| a.per_hour.is_some()));
+        // The rungs that need gold are there, from Today's plan at the goal's gold.
+        assert!(v.activities.iter().any(|a| a.rung != "zero" && a.capital_hour > 0), "{:?}", v.activities.iter().map(|a| (&a.kind, &a.rung)).collect::<Vec<_>>());
+        // With 1 copper, today: only what needs no gold (what the bags hold
+        // sold, crafts of materials held, farming), within the chip's minutes.
+        assert!(!v.today.is_empty() && v.today.iter().all(|b| b.capital == 0), "{:?}", v.today);
+        assert!(v.today.iter().any(|b| b.trip == "farm"));
+        assert!(v.today_minutes <= v.minutes + 1e-9);
+        assert_eq!(v.stages.first().map(|s| (s.rung.as_str(), s.day)), Some(("zero", 0)));
+        // The odds by day, the date by which it is likely, the sentence.
+        assert!(v.odds.measurable && v.odds.by_day.windows(2).all(|w| w[1] >= w[0]));
+        assert!(!v.odds.headline.is_empty() && !v.odds.sentence.is_empty());
+        if v.odds.tenths < 8 {
+            match v.odds.likely_date {
+                Some(d) => assert!(d > NOW && v.odds.sentence.contains("it is likely (8 in 10) by"), "{}", v.odds.sentence),
+                None => assert!(v.odds.sentence.contains("not likely even within 120 days")),
+            }
+        }
+        // The levers, and the best when one helps.
+        assert!(v.levers.iter().any(|l| l.lever == "more_time" && l.minutes == Some(90.0)), "{:?}", v.levers);
+        if let Some(b) = &v.best_lever {
+            assert!(b.text.starts_with("What counts most: "), "{}", b.text);
+        }
+        // The next steps: trips, at most three, the first a farm block of the usual chip.
+        // What the bags hold is sold first (it is gold now), then farming.
+        assert!(!v.steps.is_empty() && v.steps.len() <= 3);
+        assert_eq!(v.steps[0].place, "auction", "{:?}", v.steps);
+        assert!(v.steps[0].text.starts_with("Auction house: Sell 6 · Ember Essence (demo)"), "{}", v.steps[0].text);
+        assert_eq!(v.steps[1].place, "craft", "the crafts of materials held, no purchase first: {:?}", v.steps);
+        let more = e.zero_goal_steps(&m, Some(&id), 6, NOW).unwrap();
+        let farm = more.iter().find(|s| s.place == "farm").expect("a farm block");
+        assert!(farm.minutes <= 30.0 && farm.text.starts_with("Farm "), "{}", farm.text);
+        assert_eq!(&more[..v.steps.len()], &v.steps[..], "more steps: the same first ones");
+        assert_eq!(e.zero_goal_steps(&m, Some(&id), 3, NOW).unwrap(), v.steps, "the steps alone, the same");
+        assert!(v.notes.iter().any(|n| n.contains("extraordinary purchase")));
+    }
+
+    #[test]
+    fn more_gold_opens_the_rungs_and_the_odds_rise_with_the_time() {
+        let (e, m, id) = demo();
+        set_money(&e, &id, 1);
+        e.set_zero_goal(&id, 250 * G, 14, "short", NOW).unwrap();
+        let short = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        e.set_zero_goal(&id, 250 * G, 14, "long", NOW).unwrap();
+        let long = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert!(long.minutes > short.minutes);
+        assert!(long.odds.p >= short.odds.p - 0.02, "{} {}", long.odds.p, short.odds.p);
+        // With capital the plan buys too.
+        set_money(&e, &id, 200 * G);
+        let rich = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert!(rich.today.iter().any(|b| b.capital > 0), "{:?}", rich.today);
+        let spent: Copper = rich.today.iter().map(|b| b.capital).sum();
+        assert!(spent <= (200 * G) as f64 as Copper, "within the gold less the reserve");
+    }
+
+    #[test]
+    fn nothing_measured_the_plan_measures_first() {
+        let (e, m, id) = demo();
+        // A twin with no sessions of its own and no herbalism: no pace for
+        // its creatures (kills are a character's own).
+        let mut twin = e.db().characters().unwrap().into_iter().find(|c| c.id == id).unwrap();
+        twin.id = "demo-twin".into();
+        twin.professions.clear();
+        twin.money = 1;
+        e.db().upsert_character(&twin).unwrap();
+        e.set_zero_goal("demo-twin", 100 * G, 7, "usual", NOW).unwrap();
+        let v = e.zero_goal(&m, Some("demo-twin"), NOW).unwrap().unwrap();
+        assert!(!v.odds.measurable, "{:?}", v.odds);
+        assert_eq!(v.odds.sentence, "Not measurable yet: farm 10 minutes and I'll tell you.");
+        assert_eq!((v.today[0].gold, v.today[0].minutes), (None, l::MEASURE_MINUTES));
+        assert!(v.steps[0].measure && v.steps[0].text.starts_with("Measure: "), "{}", v.steps[0].text);
+        // A herb node it lacks the skill for: offered for the lever only.
+        assert!(v.activities.iter().filter(|a| a.kind == "gather").all(|a| a.needs.as_deref() == Some("herbalism")));
+        // A session checked: its real gold an hour stands in.
+        e.add_goal_checkpoints("demo-twin", &[l::checkpoint(NOW - 3_600, 40.0, 4 * G, None, 45.0).unwrap()], NOW).unwrap();
+        let v = e.zero_goal(&m, Some("demo-twin"), NOW).unwrap().unwrap();
+        assert!(v.odds.measurable && v.activities.iter().any(|a| a.basis == "sessions" && a.per_hour == Some(6 * G)), "{:?}", v.activities);
+    }
+
+    #[test]
+    fn the_sessions_checked_are_kept_once_and_correct_the_plan() {
+        let (e, m, id) = demo();
+        let cp = |at: i64, gold: Copper, planned: Copper| l::checkpoint(at, 60.0, gold, Some(planned as f64), 45.0).unwrap();
+        assert_eq!(e.add_goal_checkpoints(&id, &[cp(NOW - 7_200, 5 * G, 10 * G), cp(NOW - 3_600, 5 * G, 10 * G)], NOW).unwrap(), 2);
+        assert_eq!(e.add_goal_checkpoints(&id, &[cp(NOW - 3_600, 5 * G, 10 * G)], NOW).unwrap(), 0, "once");
+        assert_eq!(e.goal_checkpoints(&id).unwrap().len(), 2);
+        e.set_zero_goal(&id, 500 * G, 30, "usual", NOW).unwrap();
+        let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        assert_eq!((v.realisation.sessions, v.realisation.observed), (2, Some(0.5)));
+        assert!((v.realisation.factor - (2.0 / 9.0 * 0.5 + 7.0 / 9.0)).abs() < 1e-12);
+        assert_eq!(v.realisation.text, "You make 50% of the plan, over 2 sessions.");
+        assert_eq!(v.checkpoints.len(), 2);
+    }
+
+    #[test]
+    fn the_addons_goal_and_its_sessions_come_with_the_import() {
+        let (e, _m, _) = demo();
+        let text = include_str!("../../../fixtures/farm_sessions.lua").replacen(
+            "\t\t\t[\"faction\"] = \"Alliance\",",
+            "\t\t\t[\"faction\"] = \"Alliance\",\n\t\t\t[\"goal\"] = { [\"t\"] = 1000000, [\"d\"] = 14, [\"chip\"] = \"long\", [\"at\"] = 1796390000, [\"cp\"] = { \"1796380000:300:25000:20000:90\", \"1796385000:60:900:-:90\", \"1796386000:45:900:-:90\", \"bad\" } },",
+            1,
+        );
+        let r = e.import_saved_variables(&text, NOW).unwrap();
+        assert_eq!(r.goal_sessions, 2, "{r:?}");
+        let id = "Player-1403-0A1B2C3D";
+        assert_eq!(e.zero_goal_spec(id).unwrap().map(|s| (s.target, s.days, s.chip, s.set_at)), Some((1_000_000, 14, "long".to_string(), 1_796_390_000)));
+        let cps = e.goal_checkpoints(id).unwrap();
+        assert_eq!(cps.iter().map(|c| (c.at, c.minutes, c.gold, c.planned)).collect::<Vec<_>>(), vec![(1_796_380_000, 30.0, 25_000, Some(20_000)), (1_796_385_000, 6.0, 900, None)], "a session under 5 minutes is none");
+        // An older goal of the addon does not replace a newer one set here.
+        e.set_zero_goal(id, 50 * G, 7, "short", NOW).unwrap();
+        e.import_saved_variables(&text, NOW).unwrap();
+        assert_eq!(e.zero_goal_spec(id).unwrap().map(|s| s.target), Some(50 * G));
+    }
+}

@@ -384,6 +384,11 @@ impl Activity {
     pub fn batch(key: &str, kind: &str, repeat: Repeat, gold: f64, minutes: f64, capital: f64, unit_cost: f64) -> Activity {
         let minutes = minutes.max(1.0);
         let cash_days = u32::from(capital > 0.0);
+        // A craft of materials already held: no purchase first.
+        let mut legs = legs_of(kind);
+        if capital <= 0.0 && matches!(kind, "craft" | "cooldown" | "disenchant") {
+            legs.remove(0);
+        }
         Activity {
             key: key.into(),
             kind: kind.into(),
@@ -398,7 +403,7 @@ impl Activity {
             unit_cost: unit_cost.max(0.0),
             cash_days,
             market: 1.0,
-            legs: legs_of(kind),
+            legs,
             needs: None,
             evidence: 0,
         }

@@ -198,7 +198,24 @@ pub struct AddonExport {
     /// [`capital_core::learn::KEEP_DAYS`] days): see
     /// [`capital_core::learn`].
     pub outcomes: Vec<capital_core::learn::OwnCase>,
+    /// Each character's goal from nothing (`goal`: the target, the days,
+    /// the time chip, when it was set) and the sessions it checked
+    /// (`goal.cp`), see [`capital_core::ladder`].
+    pub goals: Vec<AddonGoal>,
     pub warnings: Vec<String>,
+}
+
+/// A character's goal from nothing as the addon keeps it.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct AddonGoal {
+    pub character_id: String,
+    /// The target (copper), the days, the chip and when it was set; `None`
+    /// when the goal was cleared (its checkpoints may stay).
+    pub target: Option<i64>,
+    pub days: Option<u32>,
+    pub chip: Option<String>,
+    pub set_at: Option<Timestamp>,
+    pub checkpoints: Vec<capital_core::ladder::Checkpoint>,
 }
 
 /// Raid nights kept per character (the addon keeps as many).
@@ -763,6 +780,9 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             out.services_removed.extend(removed);
             if let Some(demand) = t.get("demand").and_then(LuaValue::as_table) {
                 demand_record(&id, demand, &mut out);
+            }
+            if let Some(goal) = t.get("goal").and_then(LuaValue::as_table) {
+                out.goals.push(goal_record(&id, goal));
             }
             if let Some(learn) = t.get("learn").and_then(LuaValue::as_table) {
                 learn_record(&id, learn, &mut out);
@@ -1971,6 +1991,31 @@ fn auction_end(character_id: &str, text: &str) -> Option<AuctionEnd> {
 }
 
 /// `seconds:auction:mail:craft:posts:buys:crafts:cancels:hours` of a day.
+/// `goal = { t, d, chip, at, cp = { "at:minutes×10:gold:planned:planned
+/// minutes", … } }` (Goal.lua; `planned` `-` when the plan had no figure).
+fn goal_record(character_id: &str, t: &LuaTable) -> AddonGoal {
+    let checkpoints = strings(t, "cp", capital_core::ladder::KEEP_CHECKPOINTS)
+        .filter_map(|s| {
+            let f = fields(s);
+            let get = |i: usize| f.get(i).copied().flatten();
+            let at = get(0).filter(|v| *v > 0)?;
+            let tenths = get(1).filter(|v| (0..=14_400).contains(v))?;
+            let gold = get(2).filter(|v| v.abs() < 1_000_000_000_000)?;
+            let planned = get(3).filter(|v| (0..1_000_000_000_000).contains(v));
+            let planned_minutes = get(4).filter(|v| (0..=1_440).contains(v)).unwrap_or(0);
+            Some(capital_core::ladder::Checkpoint { at, minutes: tenths as f64 / 10.0, gold, planned, planned_minutes: planned_minutes as f64 })
+        })
+        .collect();
+    AddonGoal {
+        character_id: character_id.to_string(),
+        target: int(t, "t").filter(|v| *v > 0 && *v < 1_000_000_000_000),
+        days: int(t, "d").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0 && *v <= 366),
+        chip: string(t, "chip").filter(|c| c.len() <= 10),
+        set_at: int(t, "at").filter(|v| *v > 0),
+        checkpoints,
+    }
+}
+
 fn play_day(character_id: &str, day: i64, text: &str) -> Option<capital_core::record::PlayDay> {
     let f = fields(text);
     let get = |i: usize| f.get(i).copied().flatten().filter(|v| (0..=u32::MAX as i64).contains(v)).unwrap_or(0) as u32;

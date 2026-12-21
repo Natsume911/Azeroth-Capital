@@ -69,6 +69,7 @@ pub mod vendor_flip;
 mod views;
 pub mod world;
 pub mod wow;
+pub mod zero;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};

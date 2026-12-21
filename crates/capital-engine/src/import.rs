@@ -49,6 +49,10 @@ pub struct ImportReport {
     /// import.
     #[serde(default)]
     pub farm_sessions: u32,
+    /// Sessions checked against a goal from nothing, new since the last
+    /// import.
+    #[serde(default)]
+    pub goal_sessions: u32,
     /// Sessions of the Yield addon imported for the first time (its
     /// `Yield.lua` beside the addon's save, read and never written).
     #[serde(default)]
@@ -396,6 +400,16 @@ impl Engine {
         if !export.farm_totals.is_empty() {
             self.db().upsert_farm_totals(&export.farm_totals)?;
         }
+        // The goals from nothing set in game (the newest kept) and the
+        // sessions the addon checked against them.
+        for g in &export.goals {
+            if let (Some(target), Some(days), Some(chip), Some(set_at)) = (g.target, g.days, g.chip.clone(), g.set_at) {
+                self.keep_addon_goal(&crate::zero::ZeroGoalSpec { character_id: g.character_id.clone(), target, days, chip, set_at })?;
+            }
+            if !g.checkpoints.is_empty() {
+                report.goal_sessions += self.add_goal_checkpoints(&g.character_id, &g.checkpoints, now)?;
+            }
+        }
         // The raid nights the addon measured: what each character's bags
         // used up inside raids, night by night.
         report.raid_nights = self.keep_raid_nights(&export.raid_nights)?;
@@ -561,6 +575,7 @@ impl Engine {
             total.items += r.items;
             total.merchant_offers += r.merchant_offers;
             total.farm_sessions += r.farm_sessions;
+            total.goal_sessions += r.goal_sessions;
             total.yield_sessions += r.yield_sessions;
             total.services += r.services;
             total.raid_nights += r.raid_nights;

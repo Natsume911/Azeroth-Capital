@@ -179,9 +179,12 @@ end
 function G.Batch(key, kind, rep, gold, minutes, capital, unit)
 	minutes = math.max(num(minutes), 1)
 	capital = math.max(num(capital), 0)
+	local legs = G.LegsOf(kind)
+	-- A craft of materials already held: no purchase first.
+	if capital <= 0 and (kind == "craft" or kind == "cooldown" or kind == "disenchant") then table.remove(legs, 1) end
 	return { key = key, kind = kind, rung = G.RungOf(kind), rep = rep, basis = "prices", perHour = num(gold) * 60 / minutes,
 		cap = minutes, after = 0, min = 0, capHour = capital * 60 / minutes, unit = math.max(num(unit), 0),
-		cashDays = capital > 0 and 1 or 0, market = 1, legs = G.LegsOf(kind), evidence = 0 }
+		cashDays = capital > 0 and 1 or 0, market = 1, legs = legs, evidence = 0 }
 end
 
 -- A farm spot at a pace (nil: not measured), as ladder.rs `farm_activity`.
