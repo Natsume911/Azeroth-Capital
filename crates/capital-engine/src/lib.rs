@@ -213,4 +213,6 @@ impl Engine {
 }
 
 #[cfg(test)]
+mod invariants;
+#[cfg(test)]
 mod tests;

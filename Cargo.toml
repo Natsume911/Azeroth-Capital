@@ -39,6 +39,9 @@ clap = { version = "4", features = ["derive"] }
 tempfile = "3"
 getrandom = "0.2"
 sha2 = "0.10"
+# Property tests only (dev-dependency). 1.8 is the last line that builds on
+# the workspace's Rust 1.80; the features leave out forking and timeouts.
+proptest = { version = "~1.8", default-features = false, features = ["std"] }
 
 [profile.release]
 lto = "thin"

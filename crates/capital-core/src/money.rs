@@ -118,9 +118,11 @@ pub fn parse_money(input: &str) -> Option<Copper> {
 }
 
 /// `amount × bps / 10 000`, rounded down. Used for auction house cuts and
-/// deposits, which the game truncates to whole copper.
+/// deposits, which the game truncates to whole copper. Held within the
+/// range of copper (a deposit rate over 100 % of a huge amount wrapped
+/// around to a negative deposit).
 pub fn apply_bps(amount: Copper, bps: u32) -> Copper {
-    ((amount as i128 * bps as i128) / 10_000) as Copper
+    ((amount as i128 * bps as i128) / 10_000).clamp(Copper::MIN as i128, Copper::MAX as i128) as Copper
 }
 
 /// Multiplies a unit price by a quantity, saturating instead of overflowing.
@@ -181,5 +183,8 @@ mod tests {
         assert_eq!(apply_bps(199, 500), 9);
         assert_eq!(apply_bps(10_000, 1_500), 1_500);
         assert_eq!(times(5, u64::MAX), Copper::MAX);
+        // A rate over 100 % of the largest amount stays the largest amount.
+        assert_eq!(apply_bps(Copper::MAX, 30_000), Copper::MAX);
+        assert_eq!(apply_bps(Copper::MIN, 30_000), Copper::MIN);
     }
 }

@@ -30,6 +30,8 @@ pub mod fees;
 pub mod goal;
 pub mod forecast;
 pub mod hotfix;
+#[cfg(test)]
+mod invariants;
 pub mod item;
 pub mod ledger;
 pub mod leveling;
