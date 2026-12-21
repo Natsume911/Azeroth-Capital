@@ -924,7 +924,8 @@ local function farmActivities(out, level)
 	for _, spot in ipairs(W.FarmSpots(level, nil, true) or {}) do
 		local kind = spot.key:sub(1, 1)
 		local own = W.OwnPace and W.OwnPace(spot.key)
-		local p, basis, k = nil, "measured_elsewhere", 0
+		local p
+		local basis, k = "measured_elsewhere", 0
 		if own and own.pace then
 			p, basis, k = own.pace, "measured_here", own.k
 		else
@@ -1257,7 +1258,7 @@ function G.Checkpoint()
 end
 
 -- The session that ended (its last save at logout) kept as a checkpoint.
-local function close(c, g)
+local function close(_, g)
 	local o = type(g.open) == "table" and g.open
 	g.open = nil
 	if not (o and o.seen and o.g1) then return nil end

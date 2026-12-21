@@ -679,7 +679,7 @@ end
 -- An auction's end (Auctions.lua): a case, once per auction posted with
 -- its expectation kept (L.OnPost). `id` the game's; `qty` the units the
 -- end says (0: not said).
-function L.OnEnd(c, id, item, qty, outcome, at)
+function L.OnEnd(c, id, _, qty, outcome, at)
 	id = num(id)
 	local s = store(c)
 	if not (s and type(s.p) == "table" and id and id ~= 0 and ns.Auctions) then return end
