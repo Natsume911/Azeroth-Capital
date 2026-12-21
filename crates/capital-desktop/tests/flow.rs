@@ -389,3 +389,47 @@ fn the_goal_cards_calls_answer_as_the_window_reads_them() {
     assert_eq!(d.call("zero_goal", &json!({ "market": market, "character_id": null })).unwrap(), json!(null));
     assert_eq!(d.call("zero_goal_steps", &json!({ "market": market, "character_id": null, "n": 3 })).unwrap(), json!([]));
 }
+
+/// A goal from nothing set or removed in the window reaches the game at its
+/// next /reload: the addon's data is written again at once (the game reads
+/// it only at a login or /reload), with the character's goal or when it was
+/// removed.
+#[test]
+fn a_goal_set_in_the_window_is_written_for_the_addon() {
+    let tmp = tempfile::tempdir().unwrap();
+    let forever = game(tmp.path());
+    let host = Arc::new(TestHost {
+        data: tmp.path().join("data"),
+        addon: root().join("addon/AzerothCapital"),
+        credentials: Mutex::new(None),
+        notified: Mutex::new(Vec::new()),
+        channels: Vec::new(),
+        save_to: None,
+    });
+    let d = Desktop::open(host).unwrap();
+    d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
+    if d.state().addon_status != "current" {
+        d.call("app.install_addon", &json!({})).unwrap();
+    }
+    d.call("app.import_game", &json!({})).unwrap();
+    // Prices for the market (without them the addon's data has no
+    // character's lists).
+    d.engine().seed_demo().unwrap();
+    let data = forever.join("Interface/AddOns/AzerothCapital/Data/AppData.lua");
+    let _ = std::fs::remove_file(&data);
+    let market = json!(d.state().market);
+    let p = d.call("goal_presets", &json!({ "market": market, "character_id": null })).unwrap();
+    let who = p["character_id"].as_str().expect("the character the goal is for").to_string();
+    d.call("set_zero_goal", &json!({ "character_id": who, "target": 1_000_000, "days": 7, "chip": "usual" })).unwrap();
+    let text = std::fs::read_to_string(&data).expect("the addon's data written with the goal");
+    assert!(text.contains("\t\t\tgoal = { t = 1000000, d = 7, chip = \"usual\", at = "), "the goal for Goal.lua");
+    d.call("clear_zero_goal", &json!({ "character_id": who })).unwrap();
+    let text = std::fs::read_to_string(&data).unwrap();
+    assert!(text.contains("\t\t\tgoal = { off = ") && !text.contains("goal = { t = "), "when it was removed");
+    // The demo writes nothing to the game.
+    d.call("app.set_demo", &json!({ "on": true })).unwrap();
+    std::fs::remove_file(&data).unwrap();
+    let p = d.call("goal_presets", &json!({ "market": json!(d.state().market), "character_id": null })).unwrap();
+    d.call("set_zero_goal", &json!({ "character_id": p["character_id"], "target": 1_000_000, "days": 7, "chip": "usual" })).unwrap();
+    assert!(!data.exists(), "nothing written in the demo");
+}

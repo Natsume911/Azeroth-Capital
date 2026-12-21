@@ -21,6 +21,8 @@ struct ZeroGoalPanel: View {
     @State private var presets: GoalPresetsInfo?
     @State private var steps: [GoalStepInfo] = []
     @State private var loaded = false
+    /// The goal could not be worked out (not the same as no goal).
+    @State private var failed = false
     @State private var editing = false
     @State private var detail = false
     /// The goal asked again (set or cleared here).
@@ -49,6 +51,8 @@ struct ZeroGoalPanel: View {
             ZeroGoalBody(goal: g, steps: steps.isEmpty ? g.steps : steps)
         } else if !loaded {
             ProgressView().controlSize(.small)
+        } else if failed {
+            EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."))
         } else if let p = presets, p.characterId != nil {
             VStack(alignment: .leading, spacing: 10) {
                 Text(L("Scegli un obiettivo: anche partendo da 1 rame, il piano dice quanto è probabile, entro quando, e cosa fare passo per passo.",
@@ -86,7 +90,9 @@ struct ZeroGoalPanel: View {
         let market = model.market
         let character = model.craftingCharacter
         presets = await model.quietCall { try $0.goalPresets(market: market, characterId: character) }
-        goal = await model.quietCall { try $0.zeroGoal(market: market, characterId: character) } ?? nil
+        let fetched = await model.quietCall { try $0.zeroGoal(market: market, characterId: character) }
+        goal = fetched ?? nil
+        failed = fetched == nil
         steps = goal?.steps ?? []
         loaded = true
     }
@@ -240,18 +246,26 @@ struct ZeroGoalForm: View {
         }
     }
 
+    // The goal reaches the game at its next /reload: the addon's data is
+    // written again, quietly (as the Windows app's set_zero_goal).
     private func set() {
         guard let who = presets.characterId, target > 0 else { return }
         let t = target, d = days, c = chip
         Task {
-            if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setZeroGoal(characterId: who, target: t, days: d, chip: c) }) != nil { onDone() }
+            if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setZeroGoal(characterId: who, target: t, days: d, chip: c) }) != nil {
+                onDone()
+                await model.exportAddonData(quiet: true)
+            }
         }
     }
 
     private func clear() {
         guard let who = presets.characterId else { return }
         Task {
-            if await model.call(doing: L("Tolgo l'obiettivo", "Removing the goal"), { try $0.clearZeroGoal(characterId: who) }) != nil { onDone() }
+            if await model.call(doing: L("Tolgo l'obiettivo", "Removing the goal"), { try $0.clearZeroGoal(characterId: who) }) != nil {
+                onDone()
+                await model.exportAddonData(quiet: true)
+            }
         }
     }
 }

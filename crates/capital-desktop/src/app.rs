@@ -1286,6 +1286,12 @@ impl Desktop {
             if method == "set_goal" && r.is_ok() {
                 self.load_settings();
             }
+            // A goal from nothing set or removed here reaches the game at
+            // its next /reload: the addon's data written again, quietly (as
+            // the Mac app's ZeroGoalForm does).
+            if matches!(method, "set_zero_goal" | "clear_zero_goal") && r.is_ok() && !self.state().demo && self.addon_installed() {
+                let _ = self.export_addon_data(None, true);
+            }
             return r;
         }
         if let Some(r) = crate::generated::free_call(method, args) {
