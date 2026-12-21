@@ -25,6 +25,7 @@ use capital_core::liquidity::LiquidityBacktest;
 use capital_core::market::MarketKey;
 use capital_core::recipe::Recipe;
 use capital_core::weekly::{self, RhythmGate, SalesShares};
+use capital_core::stats::PricePoint;
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_sources::tk::{self, hour_of, ItemHistory, Overview, Tk};
 use capital_sources::umbral::Umbral;
@@ -350,6 +351,40 @@ impl Engine {
             db.put_tk_daily(market, h.item_id, &h.daily)?;
         }
         Ok(now)
+    }
+
+    /// The cells of the bands' fit ([`capital_core::backtest::bands`]) from
+    /// samples already kept in cache folders (`…/<key>`, no request made):
+    /// each folder's `item-<id>.json` read, the folders of one house (the
+    /// same key) merged hour by hour (the first ask of an hour kept), each
+    /// house forecast walk-forward on the grid of `spec`. The houses'
+    /// names (their keys) beside.
+    pub fn band_cells(dirs: &[std::path::PathBuf], spec: &BacktestSpec) -> Result<(Vec<capital_core::backtest::pool::SpreadCell>, Vec<String>)> {
+        let mut by_house: BTreeMap<String, BTreeMap<ItemId, BTreeMap<Timestamp, i64>>> = BTreeMap::new();
+        for dir in dirs {
+            let key = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            let house = by_house.entry(key.clone()).or_default();
+            let entries = std::fs::read_dir(dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let Some(id) = name.strip_prefix("item-").and_then(|n| n.strip_suffix(".json")).and_then(|n| n.parse::<ItemId>().ok()) else { continue };
+                let Ok(body) = std::fs::read(entry.path()) else { continue };
+                let Ok(h) = tk::parse_item(&body, &key, id) else { continue };
+                let hours = house.entry(id).or_default();
+                for p in &h.hours {
+                    if let Some(ask) = p.ask.filter(|a| *a > 0) {
+                        hours.entry(hour_of(p.at)).or_insert(ask);
+                    }
+                }
+            }
+        }
+        let names: Vec<String> = by_house.keys().cloned().collect();
+        let houses: Vec<(String, BTreeMap<ItemId, Vec<PricePoint>>)> = by_house
+            .into_iter()
+            .map(|(k, items)| (k, items.into_iter().map(|(id, hours)| (id, hours.into_iter().map(|(at, price)| PricePoint { at, price }).collect())).collect()))
+            .collect();
+        let other = |_: ItemId| capital_core::pool::OTHER.to_string();
+        Ok((capital_core::backtest::pool::spread_cells(&houses, &other, spec, None), names))
     }
 
     /// The check of the partial pooling ([`capital_core::backtest::pool`])

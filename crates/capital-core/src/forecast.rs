@@ -686,17 +686,32 @@ fn damped_sum(phi: f64, h: usize) -> f64 {
 }
 
 /// The half-widths of the 80 % and 95 % bands, in one-step spreads, at
-/// hours or days ahead: the widths that held 80 % and 95 % of the actual
-/// prices in the walk-forward backtest (`capital backtest --horizons …`
-/// prints them as "needed"). Daily: a month of real prices of a large
-/// house, 71 000 forecasts and 380 000 prices scored. Hourly: a week of 60
-/// busy items, 2 000 forecasts and 7 000 prices scored, a thinner sample. Not the √h of a random walk, which
-/// left the bands a week ahead holding 91 % instead of 80 %: prices that
-/// come back to their week spread far less than a random walk; and the 95 %
-/// band is wider than the normal's 1.53 times the 80 % one (the tails are
-/// heavy: it held 89 % of prices a day ahead).
-pub const DAILY_BANDS: [(f64, f64, f64); 7] = [(1.0, 1.19, 2.85), (2.0, 1.42, 3.23), (3.0, 1.43, 3.36), (4.0, 1.47, 3.47), (5.0, 1.52, 3.64), (6.0, 1.60, 3.92), (7.0, 1.70, 4.17)];
-const HOURLY_BANDS: [(f64, f64, f64); 4] = [(1.0, 0.81, 2.03), (6.0, 1.85, 4.15), (12.0, 2.27, 4.64), (24.0, 2.61, 5.06)];
+/// days or hours ahead: the widths that held 80 % and 95 % of the actual
+/// prices in the walk-forward test, fitted on prices and checked on prices
+/// held out in time ([`crate::backtest::bands`], `capital backtest --bands`).
+///
+/// Refitted for 0.18 on the hourly asks of auctionhouse.tk.gg of two
+/// European Alliance houses (Normal and Roleplay, the 300 most traded items
+/// of each, two samples of 30 days merged: 10 November to 21 December
+/// 2026), every house together. Daily: fitted on the 29 000 prices
+/// forecast (a forecast at one horizon each) that all came before 9
+/// December, checked on the 35 000 forecast from then on; held out, the
+/// 80 % band held 80, 78, 78, 79, 78, 79 and 80 % one to seven days ahead
+/// (the widths before held 83, 79, 74, 72, 70, 69 and 68 %), the 95 % band
+/// 94 to 96 % (before 93 to 98 %). Hourly: fitted before 4 December 09:00
+/// (292 000 prices forecast), checked after (306 000): the 80 % band held
+/// 81 to 82 % (before 77 to 85 %), the 95 % band 95 to 96 % (before 92 to
+/// 96 %). The widths a week ahead are 43 % (80 %) and 24 % (95 %) wider
+/// than before.
+///
+/// One table for every house: on the held-out days the Normal house still
+/// fell short (the 80 % band held 71 to 73 % from three days ahead, 78 % a
+/// day ahead) and the Roleplay one overshot (82 to 89 %); the bands are
+/// right across houses, not on each. Not the √h of a random walk (prices that
+/// come back to their week spread far less), and the 95 % band is wider
+/// than the normal's 1.53 times the 80 % one (the tails are heavy).
+pub const DAILY_BANDS: [(f64, f64, f64); 7] = [(1.0, 1.09, 2.26), (2.0, 1.38, 2.81), (3.0, 1.59, 3.26), (4.0, 1.82, 3.65), (5.0, 1.97, 4.23), (6.0, 2.21, 4.83), (7.0, 2.43, 5.19)];
+pub const HOURLY_BANDS: [(f64, f64, f64); 4] = [(1.0, 0.64, 1.84), (6.0, 2.17, 5.33), (12.0, 2.60, 6.18), (24.0, 3.07, 7.24)];
 
 /// The widths for spreads drawn toward their category's ([`Forecast::pooled`]):
 /// those that held 80 % and 95 % of the actual prices with pooled spreads in

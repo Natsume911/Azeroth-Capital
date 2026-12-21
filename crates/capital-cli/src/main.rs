@@ -208,6 +208,12 @@ enum Command {
         /// auctions, and the guard. Needs no market data.
         #[arg(long)]
         tuning: bool,
+        /// The gate of the personal rates in the plan on simulated players:
+        /// the personal rate in place of the tuning (the rule the app uses,
+        /// and the others tried) against the tuning alone, on the price
+        /// reached and the chance of selling. Needs no market data.
+        #[arg(long)]
+        personal: bool,
         /// The offline gate of the lives of the auctions: simulated houses
         /// scanned every hour (a market with plenty of trade and a thin
         /// one) through the whole pipeline of the app, in a database of
@@ -266,6 +272,19 @@ enum Command {
         /// With --source tk: a folder for the downloaded data.
         #[arg(long)]
         cache: Option<PathBuf>,
+        /// The fit of the forecast's bands instead: the widths that held
+        /// 80 % and 95 % of the prices on the samples kept in --caches
+        /// (folders `…/<house key>` of `backtest --source tk --cache`; the
+        /// folders of one house merged), fitted on the forecasts whose
+        /// prices all came before --from (default: half-way through the
+        /// origins) and checked on those made from then on, beside the
+        /// widths in use. Daily, or with --hourly the 24-hour forecast. No
+        /// request is made.
+        #[arg(long)]
+        bands: bool,
+        /// With --bands: the cache folders of the samples.
+        #[arg(long, value_delimiter = ',')]
+        caches: Vec<PathBuf>,
         /// With --source tk: the check of the partial pooling instead (the
         /// 7-day forecast's spread drawn toward its category's, and the
         /// sales a day of items seen briefly), on the sample's real prices
@@ -1494,6 +1513,66 @@ fn print_tuning_gate(r: &capital_core::calibration::own::sim::TuningGate) {
     }
 }
 
+fn print_bands(r: &capital_core::backtest::bands::BandsCheck, hourly: bool) {
+    let unit = if hourly { "h" } else { "d" };
+    let pct = |x: f64| format!("{:.1}%", x * 100.0);
+    let day = |origin: i64| show_day(origin * r.step);
+    println!("The forecast's bands, fitted on the forecasts whose prices all came before {} and checked on those made from then on:", day(r.split));
+    println!("  h   fit cells  held out | widths in use 80/95 | fitted 80/95 | held out: inside 80 % before -> after | inside 95 % before -> after | 80 % score before -> after");
+    for row in &r.rows {
+        println!(
+            "  {:>2}{unit} {:>9} {:>9} | {:>5.2} {:>5.2}        | {:>5.2} {:>5.2}  | {:>6} -> {:>6}                     | {:>6} -> {:>6}            | {:.3} -> {:.3}",
+            row.h,
+            row.fit_cells,
+            row.test_cells,
+            row.old80,
+            row.old95,
+            row.fit80,
+            row.fit95,
+            pct(row.before80),
+            pct(row.after80),
+            pct(row.before95),
+            pct(row.after95),
+            row.score_before,
+            row.score_after
+        );
+        for h in &row.houses {
+            println!("        {:<12} {:>6} held out: 80 % {} -> {}, 95 % {} -> {}", h.house, h.cells, pct(h.before80), pct(h.after80), pct(h.before95), pct(h.after95));
+        }
+    }
+    let table: Vec<String> = r.table().iter().map(|(h, a, b)| format!("({h:.1}, {a:.2}, {b:.2})")).collect();
+    println!("Fitted table: [{}]", table.join(", "));
+}
+
+fn print_personal_gate(r: &capital_core::learn::sim::PersonalGate, rule: capital_core::learn::sim::Rule) {
+    use capital_core::learn::sim::Rule;
+    let words = match rule {
+        Rule::GuardedMoved => "where it moved the market's figure, while its guard says it beat the tuning (the rule in use)",
+        Rule::Guarded => "while its guard says it beat the tuning",
+        Rule::Used => "wherever it exists (three results or more)",
+        Rule::Moved => "where it moved the market's figure",
+        Rule::Idle => "where the tuning is not in use",
+    };
+    println!("\nPersonal rates in place of the tuning {words}, simulated ({} players a scenario; scored on each result before it entered either fit):", r.players);
+    for s in &r.scenarios {
+        println!(
+            "  {:<34} {:>6} results; mean loss, starting estimate {:.5}, tuning {:.5}, personal in its place {:.5}; difference {:+.5} (95 % {:+.5} to {:+.5}); personal used on {:.0} % (the item's own {:.0} %); {}",
+            s.name,
+            s.cases,
+            s.prior,
+            s.ladder,
+            s.personal,
+            s.personal - s.ladder,
+            s.diff_low,
+            s.diff_high,
+            s.personal_share * 100.0,
+            s.item_share * 100.0,
+            if s.passes { "passes" } else { "does not pass" }
+        );
+    }
+    println!("  {}", if r.passes() { "passes in every scenario" } else { "does not pass in every scenario" });
+}
+
 fn print_paper(market: &MarketKey, r: &capital_core::backtest::decisions::PaperReport) {
     use capital_core::backtest::decisions::PaperReading;
     println!(
@@ -2178,6 +2257,29 @@ fn run(cli: Cli) -> Result<(), String> {
                 }
             }
             print_lives_sim(&reports);
+        }
+        Command::Backtest { bands: true, caches, hourly, from, .. } => {
+            let mut spec = if hourly { capital_core::backtest::BacktestSpec::hourly() } else { capital_core::backtest::BacktestSpec::daily() };
+            if !hourly {
+                spec.horizons = (1..=7).collect();
+            }
+            let (cells, houses) = Engine::band_cells(&caches, &spec).map_err(e)?;
+            let step = spec.forecast.step_secs.max(1);
+            let mut origins: Vec<i64> = cells.iter().map(|c| c.origin).collect();
+            origins.sort_unstable();
+            origins.dedup();
+            let split = match from.as_deref().map(parse_day).transpose()? {
+                Some(at) => at.div_euclid(step),
+                None => origins.get(origins.len() / 2).copied().ok_or("no forecast on these samples")?,
+            };
+            let table: &[(f64, f64, f64)] = if hourly { &capital_core::forecast::HOURLY_BANDS } else { &capital_core::forecast::DAILY_BANDS };
+            print_bands(&capital_core::backtest::bands::check(&cells, &houses, step, split, table), hourly);
+        }
+        Command::Backtest { personal: true, players, .. } => {
+            use capital_core::learn::sim::{gate_with, Rule};
+            for rule in [Rule::GuardedMoved, Rule::Used, Rule::Moved, Rule::Idle, Rule::Guarded] {
+                print_personal_gate(&gate_with(players.unwrap_or(200).max(20), 2026_1221, rule), rule);
+            }
         }
         Command::Backtest { tuning: true, players, .. } => {
             print_tuning_gate(&capital_core::calibration::own::sim::gate(players.unwrap_or(200).max(20), 2026_1210));

@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
+pub mod bands;
 pub mod decisions;
 pub mod pool;
 pub mod supply;
