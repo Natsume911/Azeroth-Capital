@@ -30,6 +30,9 @@ you: it opens the recipe, searches the item, writes the price or takes you to th
 
 ## Why players install it
 
+- **A goal, and how likely you are to reach it.** 100g by Sunday, or the sword at the auction house you cannot pay
+  yet: pick it with a click and see your chance, the likely day and the next step to take now. It works from no gold
+  at all, on the pace you farm at, and it says so when a week is not enough.
 - **One answer instead of fifty numbers.** Every way to make gold the addon finds, ranked by the gold an hour it
   brings *your* character: crafts, farm spots, vendor flips, merchant resales, bargains, trades between auction
   houses and enchanting customers. The best one is on top, with its button.

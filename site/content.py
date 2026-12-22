@@ -190,20 +190,20 @@ T = {
         "addon_h1": "Addon per fare oro in WoW: Forever",
         "addon_description": "Addon gratuito per fare oro in WoW: Forever: un verdetto in ogni tooltip, il profitto di ogni ricetta, il prezzo già scritto quando vendi, le professioni da 1 a 300 spendendo meno.",
         # What the latest version brought (CHANGELOG.md), on the addon's page.
-        "addon_new_title": "Novità della 0.18: un obiettivo d'oro partendo da zero",
+        "addon_new_title": "Novità della 0.19: «Voglio questo», e un clic ne fa il tuo obiettivo",
         "addon_new": (
-            "Scegli un obiettivo con due clic in Oggi (50, 100, 250 o 500 oro entro una settimana, due settimane o un mese) e vedi, prima di iniziare, quante probabilità hai di arrivarci e il giorno più probabile",
-            "Non ci arrivi in una settimana? Lo dice subito e ti propone, con un clic, la scadenza o la cifra a cui è probabile arrivare",
-            "Una sola guida: il pulsante di Oggi, la barra del prossimo passo e il tasto Prossimo passo portano al passo successivo dell'obiettivo, rifatto dopo ogni vendita, acquisto e creazione, e sempre alla portata del tuo personaggio",
-            "Contano i tuoi risultati: cosa si è venduto, cosa è scaduto e il tuo ritmo di farm avvicinano il piano a come giochi",
-            "Essenze comprate nella forma che costa meno: una Greater divisa in tre Lesser, o il contrario",
+            "Un oggetto all'asta costa più dell'oro che hai? Premi «Voglio questo» sulla sua pagina: vedi quante probabilità hai di arrivarci, per quando, e cosa fare oggi. L'obiettivo segue il prezzo",
+            "Armi, armature, borse e ricette che non puoi ancora pagare dicono nel tooltip tra quanti giorni ci arrivi, al ritmo a cui fai oro tu",
+            "Ogni obiettivo concluso resta nell'elenco con la probabilità che ti avevamo dato all'inizio, così vedi quanto fidarti",
+            "Probabilità più prudenti: contano gli oggetti venduti a meno, quelli venduti tardi e ciò che hai già in vendita, con lo sconto misurato su 7.296 lotti veri",
+            "Dieci minuti di farm e le probabilità ci sono, senza smettere di farmare: prima arrivavano solo a sessione finita",
         ),
         "addon_features_title": "Cosa fa in gioco",
         "addon_details": "Tutti i dettagli",
         "addon_how_title": "Compra, crea, vendi",
         "addon_how_sub": "Cosa cambia nelle tre finestre che usi di più.",
         "addon_groups": (
-            ("today", "Oggi: la mossa che rende di più", "Clicca il pulsante della minimappa. Oggi mette in fila ogni modo in cui il tuo personaggio può fare oro adesso, per oro all'ora e viaggio compreso, e ti lascia in cima il migliore con un pulsante per il primo passo.", ("Crea 3 Pozione di Cura Minore",), (7, 11, 12)),
+            ("today", "Oggi: la mossa che rende di più", "Clicca il pulsante della minimappa. Oggi mette in fila ogni modo in cui il tuo personaggio può fare oro adesso, per oro all'ora e viaggio compreso, e ti lascia in cima il migliore con un pulsante per il primo passo.", ("Crea 3 Pozione di Cura Minore",), (21, 7, 11, 12)),
             ("tooltip", "Tooltip: un verdetto, un numero", "Passa sopra un oggetto nelle borse, all'asta o dal mercante. Verde guadagna, ambra è un'attenzione, rosso perde, e con Maiusc vedi quanto l'hai pagato, le vendite al giorno e dove cade.", ("Vendine 7 a 60c — 3s 98c", "Crea 5 — +60s", "Disincantalo — ~94s", "Compra 60, max 1s 10c — +6g"), (0, 8, 16)),
             ("profession", "Finestra di professione: il profitto su ogni riga", "Ogni riga dice quanto rende un craft, e la prossima ricetta per salire a 300 è segnata con quanto costa un punto. Scegli una ricetta del piano e il numero da fare è già scritto.", ("per salire · 4s 20c a punto", "si ripaga"), (1, 10)),
             ("sell", "Casa d'aste: la lista per comprare, il prezzo per vendere", "Quando compri, la lista della spesa sta sopra la ricerca e non ti propone mai mezza ricetta. Quando vendi, il prezzo è scritto un rame sotto la prima offerta vera, e l'esca te la segnala con i numeri.", ("Prezzo giusto · rende 3g 20s", "Attento: sotto il tuo costo", "Sembra un'esca: solo 1 a 50s, poi 4.200 a 1g"), (2, 3, 4, 5, 9, 14, 20)),
@@ -232,6 +232,7 @@ T = {
             ("Il tuo ritmo di farming, misurato", "Niente da avviare o fermare: una sessione comincia con la prima uccisione, il primo bottino o la prima raccolta e finisce dopo 10 minuti senza. Si chiude con una riga in chat (tempo, uccisioni, bottino ai prezzi di oggi, oro all'ora), e /ac farm mostra il tuo ritmo accanto a ogni posto."),
             ("Dal mercante", "La merce che all'asta rende più di quanto costa ha un'etichetta sul suo pulsante (+42s all'asta) e una riga nel tooltip, dopo il taglio e i depositi; ciò che si vincola alla raccolta non è mai proposto, perché all'asta non si può vendere. Per la merce limitata l'addon misura, dalle tue visite, quanto ci mette a tornare dopo un acquisto, layer per layer, e ti avvisa quando sta per tornare mentre sei nella zona. La compri tu, col tuo clic."),
             ("Equipaggiamento da disincantare", "Per chi incanta, l'equipaggiamento in vendita sotto quanto rende in media disincantato entra tra le occasioni; ciò che compri per questo non ti viene mai proposto in vendita."),
+            ("Un obiettivo d'oro, e quante probabilità hai", "Da 50 a 500 oro entro una settimana, due o un mese, scelti con due clic in Oggi, oppure un oggetto all'asta che non puoi ancora pagare («Voglio questo»). Prima di iniziare vedi la probabilità di arrivarci, il giorno probabile, cosa aiuterebbe di più e i prossimi tre passi, anche partendo da zero oro. Se una settimana non basta lo dice, e propone la scadenza che basta. Gli obiettivi conclusi restano in un elenco accanto alla probabilità detta all'inizio."),
         ],
         "addon_rules_title": "Cosa fa e cosa non farà mai",
         "addon_rules": [
@@ -473,13 +474,13 @@ T = {
         "addon_h1": "Gold-making addon for WoW: Forever",
         "addon_description": "Free gold-making addon for WoW: Forever: a verdict in every tooltip, each recipe's profit, the price typed when you sell, professions 1-300 for the least gold.",
         # What the latest version brought (CHANGELOG.md), on the addon's page.
-        "addon_new_title": "New in 0.18: a gold goal from nothing",
+        "addon_new_title": "New in 0.19: \"I want this\", and one click makes it your goal",
         "addon_new": (
-            "Choose a goal in two clicks on Today (50, 100, 250 or 500 gold within a week, two weeks or a month) and see, before you start, your chance of reaching it and the likely day",
-            "Out of reach in a week? It says so at once and offers, in one click, the deadline or the amount you are likely to reach",
-            "One guide: Today's button, the next-step bar and the Next step key lead to the goal's next step, worked out again after every sale, purchase and craft, and always one your character can take",
-            "Your own results count: what sold, what expired and your own farming pace bring the plan closer to how you play",
-            "Essences bought in whichever form costs less: a Greater split into three Lesser, or the other way round",
+            "An item at the auction house costs more than you have? Press \"I want this\" on its page: you see how likely you are to get there, by when, and what to do today. The goal follows the price",
+            "Weapons, armour, bags and recipes you cannot pay yet say in their tooltip how many days away they are, at the pace you make gold",
+            "Every goal that ends stays in a list with the chance we gave you at its start, so you can see how far to trust it",
+            "More careful odds: they count what sells for less, what sells late and what you already have on sale, with the loss measured on 7,296 real lots",
+            "Ten minutes of farming and the odds are there, while you go on farming: they used to come only once the session was over",
         ),
         "addon_features_title": "What it does in game",
         "addon_details": "Every detail",
@@ -489,7 +490,7 @@ T = {
         # and anchor, title, two sentences, lines the addon writes, the
         # places in `addon_features` of the texts to open).
         "addon_groups": (
-            ("today", "Today: the move that pays most", "Click the minimap button. Today ranks every way your character can make gold right now by gold an hour, travel included, and puts the best one on top with a button for its first step.", ("Farm Mosshide Gnoll (lv 20–21)", "About +5g 20s in ~32 min · pace from 2 sessions · 9g/h"), (7, 11, 12)),
+            ("today", "Today: the move that pays most", "Click the minimap button. Today ranks every way your character can make gold right now by gold an hour, travel included, and puts the best one on top with a button for its first step.", ("Farm Mosshide Gnoll (lv 20–21)", "About +5g 20s in ~32 min · pace from 2 sessions · 9g/h"), (21, 7, 11, 12)),
             ("tooltip", "Tooltips: one verdict, one number", "Hover an item in your bags, at the auction house or at a merchant. Green earns, amber is a caution, red loses, and Shift opens what you paid, the sales a day and where it drops.", ("Sell 7 at 60c — 3s 98c", "Craft 5 — +60s", "Disenchant it — ~94s", "Buy 60, max 1s 10c — +6g"), (0, 8, 16)),
             ("profession", "Profession window: profit on every row", "Each recipe row shows what one craft earns, and the next recipe on your way to 300 is marked with what a skill point costs. Pick a planned recipe and the number to make is typed in.", ("to level · 4s 20c a point", "it pays for itself"), (1, 10)),
             ("sell", "Auction house: the list to buy, the price to sell", "Buying, the shopping list sits over the search and never offers half a recipe. Selling, the price is typed one copper under the first real listing, and bait is called out by its numbers.", ("Right price · earns 3g 20s", "Careful: under your cost", "This looks like bait: only 1 at 50s, then 4,200 at 1g"), (2, 3, 4, 5, 9, 14, 20)),
@@ -518,6 +519,7 @@ T = {
             ("Your farming pace, measured", "Nothing to start or stop: a session begins with the first kill, loot or gathering and ends after 10 minutes without one. It closes with one chat line (time, kills, loot at today's prices, gold an hour), and /ac farm shows your own pace beside each spot."),
             ("At a merchant", "Goods that sell at the auction house for more than they cost get a label on their button (+42s at auction) and one line in their tooltip, after the cut and the deposits; what binds when picked up is never suggested, since it cannot be sold at auction. For goods in limited supply the addon measures, from your visits, how long they take to come back after a purchase, layer by layer, and tells you when they are about to while you are in the zone. You buy them with your own click."),
             ("Gear to disenchant", "For an enchanter, gear on sale below what disenchanting it gives on average joins the bargains; what you bought for that is never offered for sale."),
+            ("A gold goal, and how likely you are to reach it", "From 50 to 500 gold within a week, two weeks or a month, picked in two clicks on Today, or an item at the auction house you cannot pay yet (\"I want this\"). Before you start you see the chance of getting there, the likely day, what would help most and the next three steps, even from no gold at all. When a week is not enough it says so, and offers the deadline that is. The goals that end stay in a list beside the chance given at their start."),
         ],
         "addon_rules_title": "What it will and won't do",
         "addon_rules": [
