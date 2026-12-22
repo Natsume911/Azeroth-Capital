@@ -56,6 +56,13 @@ const GOAL_KEY: &str = "goal.zero.";
 const CHECKPOINTS_KEY: &str = "goal.cp.";
 /// The goals of a character that ended ([`l::PastGoal`]).
 const PAST_KEY: &str = "goal.past.";
+
+/// A goal's amount in words: whole gold for an amount chosen, the price as
+/// it is for an item (1g 25s is not 1g).
+fn target_words(item: Option<u32>, copper: Copper, lang: &str) -> String {
+    if item.is_some() { coins(lang, copper) } else { gold_words(copper, lang) }
+}
+
 /// When a character's goal was cleared (in the app, or in the game and
 /// imported).
 const GOAL_OFF_KEY: &str = "goal.off.";
@@ -476,7 +483,7 @@ impl Engine {
             return Err(sorry(tr(&settings, "Nessuno lo vende adesso in questa casa d'aste: senza un prezzo non può essere un obiettivo.", "Nobody sells it at this auction house now: without a price it cannot be a goal.")));
         };
         if c.money >= price {
-            return Err(sorry(trf(&settings, "Hai già l'oro: costa {gold}.", "You have the gold already: it costs {gold}.", &[("gold", &gold_words(price, &settings.language))])));
+            return Err(sorry(trf(&settings, "Hai già l'oro: costa {gold}.", "You have the gold already: it costs {gold}.", &[("gold", &coins(&settings.language, price))])));
         }
         let chip = self.zero_goal_spec(&c.id)?.and_then(|s| Chip::parse(&s.chip)).unwrap_or(Chip::Usual);
         let (days, known, played, today_minutes) = self.goal_play(&c.id, now)?;
@@ -526,7 +533,7 @@ impl Engine {
             .iter()
             .rev()
             .map(|g| {
-                let price = gold_words(g.target, lang);
+                let price = target_words(g.item_id, g.target, lang);
                 let name = g.item_id.and_then(|i| names.get(&i)).map_or(price.clone(), |n| format!("{n} ({price})"));
                 let days = ((g.ended_at - g.set_at) as f64 / DAY as f64).ceil().max(1.0) as i64;
                 let span = if days == 1 { tr(settings, "un giorno", "a day") } else { trf(settings, "{days} giorni", "{days} days", &[("days", &days)]) };
@@ -936,7 +943,7 @@ impl Engine {
             }
         };
         // "100g", or the item it is for with its price.
-        let price = gold_words(spec.target, lang);
+        let price = target_words(spec.item_id, spec.target, lang);
         let name = match spec.item_id {
             Some(i) => self.item_names(&[i])?.remove(&i).map_or(price.clone(), |n| format!("{n} ({price})")),
             None => price.clone(),
@@ -955,7 +962,7 @@ impl Engine {
                     if buy { t("Hai l'oro: compralo alla casa d'aste.", "You have the gold: buy it at the auction house.") } else { String::new() },
                 )
             } else if c.money >= spec.target {
-                (t("Ci sei già", "You are there already"), trf(&settings, "Ci sei già: hai {gold}.", "You are there already: you have {gold}.", &[("gold", &gold_words(c.money, lang))]))
+                (t("Ci sei già", "You are there already"), trf(&settings, "Ci sei già: hai {gold}.", "You are there already: you have {gold}.", &[("gold", &target_words(spec.item_id, c.money, lang))]))
             } else if days_left == 0 {
                 (
                     t("Scadenza passata", "Deadline passed"),
@@ -963,7 +970,7 @@ impl Engine {
                         &settings,
                         "La scadenza {date} è passata: mancano {missing} a {goal}.",
                         "The deadline of {date} has passed: {missing} short of {goal}.",
-                        &[("date", &day_in(&settings, due, "del")), ("missing", &gold_words(spec.target - c.money, lang)), ("goal", &goal)],
+                        &[("date", &day_in(&settings, due, "del")), ("missing", &target_words(spec.item_id, spec.target - c.money, lang)), ("goal", &goal)],
                     ),
                 )
             } else if !odds.measurable {
@@ -1047,7 +1054,7 @@ impl Engine {
             .collect();
         let steps = if over { Vec::new() } else { self.steps_of(&settings, &input, &acts, &shown, chip, minutes - today_minutes, days_left, l::STEPS) };
         let moved = match spec.first_target.filter(|p| *p != spec.target) {
-            Some(was) if spec.reached_at.is_none() => trf(&settings, "Il prezzo è cambiato: {now}, era {was} quando l'hai scelto.", "Its price moved: {now}, it was {was} when you chose it.", &[("now", &price), ("was", &gold_words(was, lang))]),
+            Some(was) if spec.reached_at.is_none() => trf(&settings, "Il prezzo è cambiato: {now}, era {was} quando l'hai scelto.", "Its price moved: {now}, it was {was} when you chose it.", &[("now", &price), ("was", &coins(lang, was))]),
             _ => String::new(),
         };
         let realisation = GoalRealisationView {
@@ -1664,7 +1671,7 @@ mod tests {
         assert_eq!(e.goal_presets(&m, Some(&id), NOW).unwrap().goal_item, Some(item.0));
         let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
         let name = e.item_names(&[item.0]).unwrap().remove(&item.0).unwrap();
-        assert_eq!(v.name, format!("{name} ({})", gold_words(item.1, "en")));
+        assert_eq!(v.name, format!("{name} ({})", coins("en", item.1)));
         assert!(v.odds.headline.starts_with(&v.name), "{}", v.odds.headline);
         // To the game with the item.
         let text = crate::addon_data::render(&e.addon_payload(&m, None, &[], NOW).unwrap());
@@ -1676,7 +1683,7 @@ mod tests {
         let moved = ZeroGoalSpec { target: item.1 * 2, first_target: Some(item.1), ..e.zero_goal_spec(&id).unwrap().unwrap() };
         assert!(e.keep_addon_goal(&moved).unwrap());
         let v = e.zero_goal(&m, Some(&id), NOW + 20).unwrap().unwrap();
-        assert_eq!((v.target, v.moved.as_str()), (item.1 * 2, format!("Its price moved: {}, it was {} when you chose it.", gold_words(item.1 * 2, "en"), gold_words(item.1, "en")).as_str()));
+        assert_eq!((v.target, v.moved.as_str()), (item.1 * 2, format!("Its price moved: {}, it was {} when you chose it.", coins("en", item.1 * 2), coins("en", item.1)).as_str()));
         // Its gold was there, then spent on it: reached, no steps left.
         assert!(e.keep_addon_goal(&ZeroGoalSpec { reached_at: Some(NOW + 30), ..moved.clone() }).unwrap());
         let v = e.zero_goal(&m, Some(&id), NOW + 40).unwrap().unwrap();

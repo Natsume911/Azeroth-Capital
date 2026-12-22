@@ -310,7 +310,7 @@ do
 	end
 	check(steps[2].place ~= "farm" and has(steps[2].text, "vendi il bottino"), "after the farm block, the trip that sells its loot: " .. steps[2].text)
 	-- Refilled as each is done: ten minutes farmed, the first block is shorter.
-	ns.Farming.cur = { s = 600, src = {} }
+	ns.Farming.cur = { m = 1429, at = mock.now - 600, e = mock.now, s = 600, n = 1, c = 0, x = 0, src = {} }
 	ns.Touch()
 	local again = G.Card().steps
 	check(#again == 3 and again[1].minutes == 20, "ten minutes farmed: the block has twenty left, three steps still: " .. tostring(again[1].text))

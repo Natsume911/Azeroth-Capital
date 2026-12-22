@@ -317,6 +317,43 @@ function F.Totals(key)
 	return f and type(f.t) == "table" and F.DecodeTotal(f.t[key]) or nil
 end
 
+-- The active seconds of a session: its events' gaps and the first event's
+-- share.
+local function activeOf(cur)
+	local active = cur.s
+	if cur.n >= 2 then active = active + active / (cur.n - 1) end
+	return floor(active + 0.5)
+end
+
+-- The session going on, as F.Close would keep it now (`src` by source, not
+-- encoded), nil without one of F.MIN_ACTIVE active seconds. The paces
+-- count it: ten minutes of farming are a pace while the farming goes on,
+-- not only once it is over.
+function F.Live()
+	local cur = F.cur
+	if not cur or ns.Now() - cur.e > F.END then return nil end
+	local active = activeOf(cur)
+	if active < F.MIN_ACTIVE then return nil end
+	return { m = cur.m, at = cur.at, e = cur.e, s = active, src = cur.src }
+end
+
+-- A source's count and active time over the kept sessions and the one
+-- going on: { n, t, k }, nil without any.
+function F.Paced(key)
+	local t, live = F.Totals(key), F.Live()
+	local s = live and live.src[key]
+	if not s or s.n <= 0 then return t end
+	return { n = (t and t.n or 0) + s.n, t = (t and t.t or 0) + live.s, k = (t and t.k or 0) + 1 }
+end
+
+-- The minutes of farming still to do for a first pace, the session going
+-- on counted (`key`: only when it had that source): F.MIN_PACE's, whole.
+function F.MinutesToPace(key)
+	local live = F.Live()
+	local done = live and (not key or live.src[key]) and live.s or 0
+	return math.max(math.ceil((F.MIN_PACE - done) / 60), 1)
+end
+
 -- The player's own count of a source: its totals and the session going
 -- on.
 function F.Own(key)
@@ -356,6 +393,13 @@ function F.Touch(now)
 		cur.e = math.max(cur.e, now)
 	end
 	cur.n = cur.n + 1
+	-- Ten active minutes: a pace, and what waits for it (the goal's odds)
+	-- can be said now.
+	if not cur.paced and activeOf(cur) >= F.MIN_PACE then
+		cur.paced = true
+		ns.Touch()
+		if ns.Goal and ns.Goal.Changed then ns.Goal.Changed() end
+	end
 	return cur
 end
 
@@ -431,9 +475,7 @@ function F.Close(why)
 	F.cur = nil
 	F.seen, F.skinned, F.opened, F.unlooted, F.window, F.closed = {}, {}, {}, {}, nil, nil
 	if not cur then return nil end
-	local active = cur.s
-	if cur.n >= 2 then active = active + active / (cur.n - 1) end
-	active = floor(active + 0.5)
+	local active = activeOf(cur)
 	if active < F.MIN_ACTIVE then return nil end
 	local f = store()
 	if not f then return nil end

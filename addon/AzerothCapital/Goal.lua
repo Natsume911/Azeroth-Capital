@@ -1188,18 +1188,25 @@ local function pooled()
 	if not (F and F.Counts and F.Pace) then return {} end
 	local n, t = { kill = 0, gathering = 0, fishing = 0 }, { kill = 0, gathering = 0, fishing = 0 }
 	local real, now = { kill = 0, gathering = 0, fishing = 0 }, ns.Now()
+	local function add(rec, own)
+		local counts, w = F.Counts(rec), G.Recency(rec.e or now, now)
+		for kind in pairs(n) do
+			if counts[kind] > 0 and (kind ~= "kill" or own) then
+				n[kind], t[kind], real[kind] = n[kind] + counts[kind] * w, t[kind] + num(rec.s) * w, real[kind] + num(rec.s)
+			end
+		end
+	end
 	local mine = F.Saved and F.Saved()
 	for _, ch in pairs(ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
 		local f = type(ch) == "table" and type(ch.farm) == "table" and ch.farm or nil
 		for _, rec in ipairs(f and type(f.s) == "table" and f.s or {}) do
-			local counts, w = F.Counts(rec), G.Recency(rec.e or now, now)
-			for kind in pairs(n) do
-				if counts[kind] > 0 and (kind ~= "kill" or f == mine) then
-					n[kind], t[kind], real[kind] = n[kind] + counts[kind] * w, t[kind] + num(rec.s) * w, real[kind] + num(rec.s)
-				end
-			end
+			add(rec, f == mine)
 		end
 	end
+	-- The session going on counts too: a new player's first pace is there
+	-- while still farming.
+	local live = F.Live and F.Live()
+	if live then add(live, true) end
 	-- (Measured or not is what the real minutes say, not the weighed ones.)
 	local function pace(kind)
 		return t[kind] > 0 and F.Pace(1, real[kind]) and n[kind] * 3600 / t[kind] or nil
@@ -1688,6 +1695,13 @@ function G.StepText(step, acts, lang, bare)
 	return string.format("%s: %s%s", head, list, gold)
 end
 
+-- The minutes of farming still to do before the odds: G.MEASURE less those
+-- of the session going on (Sessions.lua).
+function G.MeasureLeft()
+	local F = ns.Farming
+	return F and F.MinutesToPace and math.min(F.MinutesToPace(), G.MEASURE) or G.MEASURE
+end
+
 function G.Next(n)
 	n = n or G.STEPS
 	local input, g = G.State()
@@ -1701,7 +1715,7 @@ function G.Next(n)
 	local measure = G.ToMeasure(acts)
 	local day = G.PlanDay(acts, input.cash, input.reserve, measure and math.max(left - G.MEASURE, 0) or left, true, nil, math.max(g.daysLeft, 1))
 	if measure then
-		table.insert(day, 1, { activity = measure, key = acts[measure].key, minutes = G.MEASURE, capital = 0 })
+		table.insert(day, 1, { activity = measure, key = acts[measure].key, minutes = G.MeasureLeft(), capital = 0 })
 	end
 	local F = ns.Farming
 	local progress = (F and F.cur and num(F.cur.s) / 60) or 0
@@ -2052,7 +2066,12 @@ function G.Card(lang)
 		card.title = head .. ": " .. TL(lang, "calcolo le probabilità…", "working out the odds…")
 	elseif not o.measurable then
 		card.state = "measure"
-		card.title = head .. ": " .. string.format(TL(lang, "farma %d minuti e ti dico le probabilità", "farm %d minutes and I'll tell you the odds"), G.MEASURE)
+		local left = G.MeasureLeft()
+		if left < G.MEASURE then
+			card.title = head .. ": " .. string.format(TL(lang, "ancora %d min di farm e ti dico le probabilità", "%d more min of farming and I'll tell you the odds"), left)
+		else
+			card.title = head .. ": " .. string.format(TL(lang, "farma %d minuti e ti dico le probabilità", "farm %d minutes and I'll tell you the odds"), G.MEASURE)
+		end
 	else
 		local likely = G.LikelyText(o, shown.at, lang)
 		card.state = likely and "set" or "hard"

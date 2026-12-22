@@ -39,7 +39,9 @@ numbers comes from:
 
 No pace is ever guessed. A spot nobody measured has no figure; when nothing
 to farm is measured, the first step is to farm ten minutes, and the odds
-wait for it. The pace on other spots is the character's own for creatures,
+wait for it: the session under way counts, the minutes left are said, and
+the odds are there at ten active minutes while the farming goes on
+(`test_firsthour.lua` plays that first hour). The pace on other spots is the character's own for creatures,
 and every character's of the account for herbs, veins and fishing (a node's
 pace depends on the route more than on the class). In that pace the recent
 sessions count more: one of a week ago weighs half of today's (a character
@@ -162,7 +164,8 @@ is the target, and the deadline the shortest preset with a third more days
 than the plan's mean path needs (a month when none has them, two weeks
 while no pace is measured). The game offers it on the item's page of the
 auction house and in `/ac goal <item link>`, the app on the item's page,
-only for an item dearer than the character's gold.
+only for an item dearer than the character's gold that the character does
+not hold.
 
 - **The target follows the price**: when the lowest price moves, the target
   moves with it and the goal says so, with the price when it was chosen.

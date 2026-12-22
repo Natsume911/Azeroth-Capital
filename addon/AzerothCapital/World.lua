@@ -643,22 +643,22 @@ local function mainItem(list)
 end
 
 -- The player's own count on a source of the catalogue, over its kept
--- sessions (Sessions.lua): { n, t (active seconds), k (sessions), pace }
+-- sessions and the one going on (Sessions.lua): { n, t (active seconds), k (sessions), pace }
 -- or nil; a node also counts the openings of the herb or vein it gives
 -- most of, where the client did not name the node.
 function W.OwnPace(key)
 	local F = ns.Farming
-	if not (F and F.Totals) then return nil end
+	if not (F and F.Paced) then return nil end
 	local n, t, k = 0, 0, 0
 	local function add(x)
 		if x then n, t, k = n + x.n, t + x.t, k + x.k end
 	end
-	add(F.Totals(key))
+	add(F.Paced(key))
 	if key:sub(1, 1) == "o" and data then
 		local s = data.W[key]
 		local prefix = s and ((num(s[15]) == 1 and "h") or (num(s[15]) == 2 and "m")) or nil
 		local main = mainItem(data.D[key])
-		if prefix and main then add(F.Totals(prefix .. main)) end
+		if prefix and main then add(F.Paced(prefix .. main)) end
 	end
 	if n <= 0 then return nil end
 	return { n = n, t = t, k = k, pace = F.Pace(n, t) }
@@ -925,6 +925,10 @@ function W.PaceText(spot)
 	local own = W.OwnPace(spot.key)
 	local hour = W.SpotHour(own, spot.v)
 	if not hour then
+		-- (Farming it now: the minutes left.)
+		local F = ns.Farming
+		local left = F and F.MinutesToPace and F.MinutesToPace(spot.key) or 10
+		if left < 10 then return string.format(T("ancora %d min qui e ti dico quanto rende", "%d more min here and I'll tell you what it pays"), left), false end
 		local words = MEASURE[kind] or MEASURE.c
 		return T(words[1], words[2]), false
 	end

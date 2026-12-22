@@ -92,6 +92,11 @@ function rungWhen(s: GoalStageInfo): string {
   return Lf(it, "from {date}", { date: text });
 }
 
+/** The goal's amount: whole gold when chosen, an item's price as it is (1g 25s is not 1g). */
+function targetText(g: ZeroGoalInfo): string {
+  return g.item_id !== null ? Fmt.coins(g.target) : Fmt.gold(g.target);
+}
+
 /** The goal's progress, 0 to 1 (reached: whole, though its gold is spent). */
 function progress(g: ZeroGoalInfo): number {
   if (g.reached_at !== null) return 1;
@@ -232,7 +237,7 @@ function GoalBody(p: { g: ZeroGoalInfo; steps: GoalStepInfo[]; onSwitch: (l: Goa
     <div class="dx-goal-body zg-body">
       <div class="zg-progress">
         <div class="row wrap zg-progress-head">
-          <span class="num zg-gold">{Lf("{gold} di {target}", "{gold} of {target}", { gold: Fmt.coins(g.gold), target: Fmt.gold(g.target) })}</span>
+          <span class="num zg-gold">{Lf("{gold} di {target}", "{gold} of {target}", { gold: Fmt.coins(g.gold), target: targetText(g) })}</span>
           <span class="caption">{Lf("{chip}, {minutes} al giorno", "{chip}, {minutes} a day", { chip: chipWords(g.chip), minutes: minutesWords(g.minutes) })}</span>
         </div>
         <Bar value={progress(g)} color="var(--gold)" />
@@ -455,11 +460,11 @@ export function ZeroGoalDetail(p: { g: ZeroGoalInfo; presets?: GoalPresetsInfo |
   const rows = [...g.checkpoints].sort((a, b) => b.at - a.at);
   return (
     <Dialog onClose={p.onClose} wide>
-      <h2>{Lf("{gold} entro {date}", "{gold} by {date}", { gold: g.item_id !== null ? g.name : Fmt.gold(g.target), date: dayIn(g.deadline) })}</h2>
+      <h2>{Lf("{gold} entro {date}", "{gold} by {date}", { gold: g.item_id !== null ? g.name : targetText(g), date: dayIn(g.deadline) })}</h2>
       <div class="caption">
         {Lf("{character}, livello {level}", "{character}, level {level}", { character: g.character, level: g.level })}
         {" · "}
-        {Lf("{gold} di {target}", "{gold} of {target}", { gold: Fmt.coins(g.gold), target: Fmt.gold(g.target) })}
+        {Lf("{gold} di {target}", "{gold} of {target}", { gold: Fmt.coins(g.gold), target: targetText(g) })}
         {" · "}
         {Lf("{minutes} al giorno", "{minutes} a day", { minutes: minutesWords(g.minutes) })}
       </div>

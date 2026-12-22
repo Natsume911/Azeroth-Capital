@@ -91,6 +91,9 @@ do
 	check(W.Reach(45 * GOLD) == nil and W.When(SWORD) == nil, "no pace measured: no day is said")
 	check(lineWith(tooltip(SWORD), "At your pace") == nil, "nor in its tooltip")
 	check(W.Can(SWORD) and W.Offer(SWORD) and not W.Offer(999999), "it can be the goal all the same; what has no price cannot")
+	inBags[SWORD] = 1
+	check(W.Can(SWORD) and not W.Offer(SWORD), "one in the bags: not offered (its page says what to do with it)")
+	inBags[SWORD] = nil
 	check(W.Span(45 * GOLD) == 14, "with no pace: two weeks")
 end
 

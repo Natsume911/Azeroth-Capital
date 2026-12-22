@@ -319,7 +319,7 @@ struct ZeroGoalBody: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(Lf("{gold} di {target}", "{gold} of {target}", ["gold": Fmt.coins(goal.gold), "target": Fmt.gold(goal.target)]))
+                    Text(Lf("{gold} di {target}", "{gold} of {target}", ["gold": Fmt.coins(goal.gold), "target": goal.amountText]))
                         .font(.acCallout.weight(.semibold).monospacedDigit())
                     Text(Lf("{chip}, {minutes} al giorno", "{chip}, {minutes} a day", ["chip": ZeroGoalWords.chip(goal.chip), "minutes": ZeroGoalWords.minutes(goal.minutes)]))
                         .font(.acCaption).foregroundStyle(Color.muted)
@@ -383,6 +383,12 @@ struct ZeroGoalBody: View {
             }
         }
     }
+}
+
+extension ZeroGoalInfo {
+    /// The goal's amount: whole gold when chosen, an item's price as it is
+    /// (1g 25s is not 1g).
+    var amountText: String { itemId != nil ? Fmt.coins(target) : Fmt.gold(target) }
 }
 
 // MARK: - Detail
@@ -487,7 +493,7 @@ struct ZeroGoalDetail: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Lf("{gold} entro {date}", "{gold} by {date}", ["gold": goal.itemId != nil ? goal.name : Fmt.gold(goal.target), "date": Fmt.theDay(goal.deadline)])).font(.acTitle2.weight(.semibold))
                     Text(Lf("{character}, livello {level}", "{character}, level {level}", ["character": goal.character, "level": String(goal.level)])
-                         + " · " + Lf("{gold} di {target}", "{gold} of {target}", ["gold": Fmt.coins(goal.gold), "target": Fmt.gold(goal.target)])
+                         + " · " + Lf("{gold} di {target}", "{gold} of {target}", ["gold": Fmt.coins(goal.gold), "target": goal.amountText])
                          + " · " + Lf("{minutes} al giorno", "{minutes} a day", ["minutes": ZeroGoalWords.minutes(goal.minutes)]))
                         .font(.acCaption).foregroundStyle(Color.muted)
                 }

@@ -167,11 +167,12 @@ function W.Can(itemID)
 	return price ~= nil and gold() < price
 end
 
--- Whether to offer it as the goal: it can be, and is not already.
+-- Whether to offer it as the goal: it can be, is not already, and the
+-- character has none (one held is for the advice on what to do with it).
 function W.Offer(itemID)
 	local g = ns.Goal and ns.Goal.Get()
 	if g and g.item == itemID and not g.done and g.daysLeft > 0 then return false end
-	return W.Can(itemID)
+	return held(itemID) == 0 and W.Can(itemID)
 end
 
 -- What the offer's button says on its hover.

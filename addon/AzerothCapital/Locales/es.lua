@@ -130,6 +130,8 @@ ns.AddCatalogue("es", {
 	["%d more auctions of yours are undercut, but not worth chasing (/ac notices)."] = "A otras %d de tus subastas les han rebajado el precio, pero no merece la pena seguirlos (/ac notices).",
 	["%d more craft"] = "%d fabricación más",
 	["%d more crafts"] = "%d fabricaciones más",
+	["%d more min here and I'll tell you what it pays"] = "%d min más aquí y te digo cuánto rinde",
+	["%d more min of farming and I'll tell you the odds"] = "%d min más de farmeo y te digo las probabilidades",
 	["%d more recipes are not counted: they are learned from an item I have not seen on sale, or from a trainer you have not opened yet."] = "Otras %d recetas no se cuentan: se aprenden de un objeto que no he visto en venta, o de un instructor que aún no has abierto.",
 	["%d nights"] = "%d noches",
 	["%d not on sale now"] = "%d no están a la venta ahora",
