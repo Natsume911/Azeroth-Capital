@@ -181,6 +181,24 @@ do
 	check(sell and l.projection[1] == without.projection[1] and l.projection[3] > without.projection[3], "the bags' sale, past today's time: made tomorrow, its gold the day after")
 end
 
+-- Goods on sale still count: gold spent on them is not gold lost.
+do
+	character({ level = 20, money = 60 * GOLD })
+	goal(100 * GOLD, 7, "usual")
+	local before = G.Simulate(G.State()).p
+	local getPrice = ns.GetPrice
+	character({ level = 20, money = 10 * GOLD })
+	goal(100 * GOLD, 7, "usual")
+	local poorer = G.Simulate(G.State()).p
+	ns.GetPrice = function(id) if id == 2447 then return 5000, 5000, 5 end return getPrice(id) end
+	ns.Char().posts = { table.concat({ 1, 2447, 100, 5500, ns.Now(), 24, 0, "", "", "", "f" }, ":") }
+	local input = G.State()
+	local onSale = G.Simulate(input).p
+	ns.GetPrice = getPrice
+	ns.Char().posts = nil
+	check(input.onSale == 522500 and onSale > poorer and onSale >= before - 0.15, string.format("50 gold spent on goods now on sale: %.2f before, %.2f with them forgotten, %.2f", before, poorer, onSale))
+end
+
 -- ------------------------------------------- the nodes a skill gathers
 -- A herbalist is sent only to nodes its skill gathers; the lever «taking
 -- up herbalism» counts only what a new herbalist gathers.

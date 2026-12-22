@@ -54,7 +54,17 @@ less the reserve (the share kept aside). They go first where they bring the most
   its money every day before a craft that ties up ten times as much);
 - with little time, the gold an hour decides.
 
-The plan works both orders out and keeps the one that brings more gold.
+The plan works out four orders and keeps the best: the gold an hour, the
+return on the gold for each day it is tied up, and the return left once the
+time is paid at two prices. Against the most any division of that time and
+gold could bring, it falls short by 0.5 to 0.7 % on average on random days
+with 4 to 15 purchases to choose from (two orders alone, as in 0.18: 1.1 to
+3.6 %), 5 % when the first unit of most things is dear.
+
+A purchase is judged on what lots really fetch, not on the price hoped for:
+one whose margin that takes away is not made. Once the gold and what is on
+sale for the next days make the target, nothing more is bought.
+
 An activity that needs gold starts only when its first unit is paid for;
 no more is bought than the gold less the reserve; nothing is done past the
 house's demand; a purchase whose gold would not be back by the deadline is
@@ -80,8 +90,18 @@ goal's odds do:
 - the market drifts: the part of a day's gold that rests on auction prices
   moves with a market regime whose spread grows with the days as it did on
   that house (0.22 after a day, 0.33 after three, about 0.6 from a week on);
+- each lot put on sale draws what lots really fetched: half of them all of
+  the price at once, one in ten at most 81 % of it, one in fifty 40 %, part
+  of it one or two days late (7,296 lots of two European houses, 19 days,
+  each a quarter of a day's sales, posted under the lowest price and at most
+  1.25 times the usual one, followed through the hours after; what did not
+  sell in three days counted at a merchant's price, less its deposits). On
+  average 95 %. So a purchase can lose gold, and sell late;
 - the gold of a purchase comes back only when its goods sell; loot sold at
-  auction counts from the next day.
+  auction counts from the next day;
+- the goods already on sale count with the gold, at the same odds (net of
+  the house's cut; a price over 1.25 times the usual one counts for
+  nothing).
 
 They say **the chance by the deadline**, the chance by every day after, and
 **the day by which it is likely**: 8 paths in 10 have arrived. When the
@@ -198,6 +218,8 @@ estimate. The odds are worked out again with it.
   measured yet, is not asked to be measured first.
 - A zone's level comes from the game where the addon noted it, else from
   its creatures in the catalogue; a fishing spot's skill is not known.
+- What lots fetch was measured on two European houses for lots of a quarter
+  of a day's sales: a larger lot, or a smaller realm, does worse.
 - The market regime drifts both ways alike: a market that keeps falling for
   weeks makes the odds optimistic.
 - A bargain found today is counted today only, though new ones will appear.

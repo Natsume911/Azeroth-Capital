@@ -183,6 +183,26 @@ do
 	check(ns.db.under["eu/normal/alliance"][4000] == "2:1" and ns.db.under["eu/normal/alliance"][5000] == nil, "undercuts counted for the items you sell")
 end
 
+-- ------------------------------------- what the goods on sale should bring
+do
+	local posts, ends, getPrice = c.posts, c.ends, ns.GetPrice
+	ns.GetPrice = function(id) if id == 2447 then return 90, 100, 5 end end
+	local at = ns.Now()
+	local function rec(id, item, qty, price, when, house) return table.concat({ id, item, qty, price, when, 24, 0, "", "", "", house }, ":") end
+	c.ends = {}
+	c.posts = { rec(1, 2447, 10, 100, at, "f") }
+	check(A.Coming() == 950, "ten at 100, the house's 5% taken: " .. tostring(A.Coming()))
+	c.posts = { rec(1, 2447, 10, 100, at, "n") }
+	check(A.Coming() == 850, "at Blackwater 15% is")
+	c.posts = { rec(1, 2447, 10, 125, at, "f"), rec(2, 2447, 10, 126, at, "f"), rec(3, 9999, 10, 100, at, "f") }
+	check(A.Coming() == math.floor(1250 * 0.95), "a price past 1.25 times the usual one, and an item with no price known, count for nothing: " .. tostring(A.Coming()))
+	c.posts = { rec(1, 2447, 10, 100, at - 25 * 3600, "f") }
+	check(A.Coming() == 0, "its time is over")
+	c.posts, c.ends = { rec(1, 2447, 10, 100, at, "f") }, { table.concat({ 1, 2447, 10, "s", at, "m" }, ":") }
+	check(A.Coming() == 0, "sold: no more on its way")
+	c.posts, c.ends, ns.GetPrice = posts, ends, getPrice
+end
+
 -- -------------------------------------- a simulated month of auctions
 -- 300 auctions of 20 items over a month; each outcome reaches the addon one
 -- way: the list of your auctions (sold, or gone after its time), an

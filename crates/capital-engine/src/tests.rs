@@ -4791,6 +4791,7 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
         s.realised = num(c, "realised").unwrap_or(1.0);
         s.day_sd = num(c, "sd").unwrap_or(l::DAY_SD);
         s.played_today = num(c, "played").unwrap_or(0.0);
+        s.on_sale = num(c, "on_sale").unwrap_or(0.0);
         s
     };
     for (i, c) in cases("goal_odds").iter().enumerate() {

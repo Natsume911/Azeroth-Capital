@@ -847,7 +847,7 @@ Parity = {
 		-- Variants with prices of their own (one over its listing, one under); no gold: nothing to buy.
 		{ listings = { { 40, "b:1", 1, 500 }, { 40, nil, 1, 500 }, { 40, "b:2", 1, 700 } }, prices = { ["40|"] = 600, ["40|b:1"] = 800, ["40|b:2"] = 650 }, commodity = {}, stack = {}, budget = 0,
 			expect = { groups = { { 40, "b:1", "item", 1, 500, 300, 6000, 500 }, { 40, nil, "item", 1, 500, 100, 2000, 500 } },
-			plan = { n = 0, c = 0, p = 0, optimal = true, all = false, picks = {  } } },
+			plan = { n = 0, c = 0, p = 0, optimal = true, all = false, picks = {} } },
 		},
 		-- At the price, unknown, a commodity whose total is not a whole multiple (rounded up: 28c for 3 is 10c each, none; 25c is 9c each).
 		{ listings = { { 50, nil, 1, 100 }, { 51, nil, 1, 10 }, { 60, nil, 3, 28 }, { 60, nil, 3, 25 } }, prices = { ["50|"] = 100, ["60|"] = 10 }, commodity = { [60] = true }, stack = { [60] = 20 }, budget = 1000,
@@ -857,7 +857,7 @@ Parity = {
 		-- A budget smaller than any purchase.
 		{ listings = { { 80, nil, 1, 500 }, { 81, nil, 2, 300 } }, prices = { ["80|"] = 600, ["81|"] = 200 }, commodity = {}, stack = { [81] = 20 }, budget = 299,
 			expect = { groups = { { 80, nil, "item", 1, 500, 100, 2000, 500 }, { 81, nil, "item", 2, 300, 100, 3333, 150 } },
-			plan = { n = 0, c = 0, p = 0, optimal = true, all = false, picks = {  } } },
+			plan = { n = 0, c = 0, p = 0, optimal = true, all = false, picks = {} } },
 		},
 		-- Sixty auctions and two commodities, 2g: exact (checked against a knapsack over every unit).
 		{ listings = { { 70000, nil, 1, 552 }, { 70001, nil, 1, 1003 }, { 70002, nil, 1, 169 }, { 70003, nil, 1, 1349 }, { 70004, nil, 1, 367 }, { 70005, nil, 1, 1626 }, { 70006, nil, 1, 1464 }, { 70007, nil, 1, 419 }, { 70008, nil, 1, 1556 }, { 70009, nil, 1, 2952 }, { 70010, nil, 1, 602 }, { 70011, nil, 1, 541 }, { 70012, nil, 1, 536 }, { 70013, nil, 1, 3873 }, { 70014, nil, 1, 553 }, { 70015, nil, 1, 953 }, { 70016, nil, 1, 4014 }, { 70017, nil, 1, 606 }, { 70018, nil, 1, 3635 }, { 70019, nil, 1, 923 }, { 70020, nil, 1, 846 }, { 70021, nil, 1, 2538 }, { 70022, nil, 1, 1794 }, { 70023, nil, 1, 2111 }, { 70024, nil, 1, 795 }, { 70025, nil, 1, 1548 }, { 70026, nil, 1, 1516 }, { 70027, nil, 1, 2419 }, { 70028, nil, 1, 728 }, { 70029, nil, 1, 2127 }, { 70030, nil, 1, 483 }, { 70031, nil, 1, 1621 }, { 70032, nil, 1, 1205 }, { 70033, nil, 1, 1276 }, { 70034, nil, 1, 480 }, { 70035, nil, 1, 2595 }, { 70036, nil, 1, 1990 }, { 70037, nil, 1, 4070 }, { 70038, nil, 1, 1476 }, { 70039, nil, 1, 1196 }, { 70040, nil, 1, 2433 }, { 70041, nil, 1, 599 }, { 70042, nil, 1, 1174 }, { 70043, nil, 1, 1459 }, { 70044, nil, 1, 1741 }, { 70045, nil, 1, 1631 }, { 70046, nil, 1, 2914 }, { 70047, nil, 1, 695 }, { 70048, nil, 1, 1357 }, { 70049, nil, 1, 1605 }, { 70050, nil, 1, 695 }, { 70051, nil, 1, 2792 }, { 70052, nil, 1, 3533 }, { 70053, nil, 1, 3908 }, { 70054, nil, 1, 1939 }, { 70055, nil, 1, 1286 }, { 70056, nil, 1, 2451 }, { 70057, nil, 1, 1584 }, { 70058, nil, 1, 1568 }, { 70059, nil, 1, 1531 }, { 71000, nil, 39, 585 }, { 71000, nil, 20, 300 }, { 71000, nil, 49, 784 }, { 71000, nil, 6, 162 }, { 71000, nil, 16, 496 }, { 71000, nil, 51, 1581 }, { 71001, nil, 20, 820 }, { 71001, nil, 38, 3078 }, { 71001, nil, 35, 1295 }, { 71001, nil, 17, 663 }, { 71001, nil, 15, 525 }, { 71001, nil, 35, 2240 } }, prices = { ["70000|"] = 803, ["70001|"] = 2852, ["70002|"] = 361, ["70003|"] = 1401, ["70004|"] = 716, ["70005|"] = 4593, ["70006|"] = 4543, ["70007|"] = 1013, ["70008|"] = 4735, ["70009|"] = 4289, ["70010|"] = 1559, ["70011|"] = 1444, ["70012|"] = 1581, ["70013|"] = 4330, ["70014|"] = 556, ["70015|"] = 1819, ["70016|"] = 4703, ["70017|"] = 953, ["70018|"] = 3761, ["70019|"] = 1811, ["70020|"] = 2455, ["70021|"] = 2539, ["70022|"] = 3148, ["70023|"] = 2804, ["70024|"] = 1472, ["70025|"] = 1690, ["70026|"] = 3357, ["70027|"] = 4489, ["70028|"] = 1203, ["70029|"] = 2916, ["70030|"] = 524, ["70031|"] = 1740, ["70032|"] = 2830, ["70033|"] = 3019, ["70034|"] = 1553, ["70035|"] = 4226, ["70036|"] = 3035, ["70037|"] = 4886, ["70038|"] = 2194, ["70039|"] = 1927, ["70040|"] = 4853, ["70041|"] = 792, ["70042|"] = 2181, ["70043|"] = 2137, ["70044|"] = 3431, ["70045|"] = 3934, ["70046|"] = 3854, ["70047|"] = 2019, ["70048|"] = 2462, ["70049|"] = 3205, ["70050|"] = 1375, ["70051|"] = 3778, ["70052|"] = 3672, ["70053|"] = 4761, ["70054|"] = 2287, ["70055|"] = 2537, ["70056|"] = 3041, ["70057|"] = 3608, ["70058|"] = 2846, ["70059|"] = 2191, ["71000|"] = 40, ["71001|"] = 95 }, commodity = { [71000] = true, [71001] = true }, stack = { [71000] = 20, [71001] = 20 }, budget = 20000,
@@ -1027,7 +1027,7 @@ Parity = {
 		  cases = { "sell:2447:1797462000:e:::::", "sell:2447:1797458400:e:::::" } },
 		-- No case at all.
 		{ strategy = "craft", key = "7076", sale = 0.8, gold = 1000, p_sale = 0.8, u_sale = false, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "none", n = 0, pct = 0, rgold = 0, item = false, kind_cases = 0, skipped = 0, a_gold = 1000, a_sale = 0.8, a_expected = 800, moved = false, it = "nessun tuo risultato ancora: vale la stima del mercato", en = "no results of yours yet: the market's estimate holds",
-		  cases = {  } },
+		  cases = {} },
 		-- In line with the market.
 		{ strategy = "sell", key = "1", sale = 0.5, gold = 100, p_sale = 0.5, u_sale = true, p_price = 1, u_price = false, p_hours = 1, u_hours = false, code = "in_line", n = 10, pct = 0, rgold = 0, item = false, kind_cases = 10, skipped = 0, a_gold = 100, a_sale = 0.5, a_expected = 50, moved = false, it = "i tuoi ultimi 10 risultati sono in linea con la stima del mercato", en = "your last 10 results are in line with the market's estimate",
 		  cases = { "sell:1:1797357600:e:::::", "sell:1:1797249600:s:::2000::", "sell:1:1797141600:e:::::", "sell:1:1797033600:s:::2000::", "sell:1:1796925600:e:::::", "sell:1:1796817600:s:::2000::", "sell:1:1796709600:e:::::", "sell:1:1796601600:s:::2000::", "sell:1:1796493600:e:::::", "sell:1:1796385600:s:::2000::" } },
@@ -1167,6 +1167,19 @@ Parity = {
 		farm45 = {
 			{ hourly = true, key = "farm:c1", kind = "farm", per = 60000, cap = 90, after = 24000, days = 1 },
 		},
+		-- Many purchases at different margins, sizes and days to sell.
+		many = {
+			{ hourly = true, key = "farm:c1", kind = "farm", per = 30000, days = 1 },
+			{ batch = true, key = "resale:1", kind = "resale", rep = "daily", gold = 9000, minutes = 6, capital = 10000, unit = 500 },
+			{ batch = true, key = "resale:2", kind = "resale", rep = "daily", gold = 40000, minutes = 14, capital = 120000, unit = 4000 },
+			{ batch = true, key = "craft:3", kind = "craft", rep = "daily", gold = 60000, minutes = 5, capital = 260000, unit = 26000, days = 3 },
+			{ batch = true, key = "flip:4", kind = "flip", rep = "once", gold = 90000, minutes = 4, capital = 700000, unit = 100000, days = 1 },
+			{ batch = true, key = "vendor:5", kind = "vendor", rep = "once", gold = 6000, minutes = 3, capital = 80000, unit = 2000, days = 0, market = 0 },
+			{ batch = true, key = "carry:6", kind = "carry", rep = "once", gold = 50000, minutes = 20, capital = 90000, unit = 30000, days = 2 },
+		},
+		thin = {
+			{ batch = true, key = "resale:1", kind = "resale", rep = "daily", gold = 4000, minutes = 5, capital = 100000, unit = 10000 },
+		},
 		-- Level 25 with a slow sale: its gold back after 200 days, past the
 		-- days followed (never back within them).
 		slow25 = {
@@ -1186,7 +1199,11 @@ Parity = {
 		{ set = "l45", cash = 2000000, reserve = 0, minutes = 120, first = true, left = 2, expect = { { "resale:1", 12.0, 120000.0, 100000.0 }, { "junk", 3.0, 20000.0, 0.0 }, { "farm:c1", 90.0, 90000.0, 0.0 }, { "farm:o1", 15.0, 12000.0, 0.0 } } }, -- nothing back after the deadline
 		{ set = "l45", cash = 2000000, reserve = 0.25, minutes = 120, first = false, expect = { { "craft:2", 10.0, 240000.0, 600000.0 }, { "resale:1", 12.0, 120000.0, 100000.0 }, { "farm:c1", 98.0, 93200.0, 0.0 } } }, -- the one-offs gone
 		{ set = "l10", cash = 0, reserve = 0.25, minutes = 180, first = true, expect = { { "farm:c1", 180.0, 16800.0, 0.0 } } }, -- past the cap
-		{ set = "farm45", cash = 1, reserve = 0, minutes = 5, first = true, expect = {  } }, -- too short to start
+		{ set = "farm45", cash = 1, reserve = 0, minutes = 5, first = true, expect = {} }, -- too short to start
+		{ set = "many", cash = 200000, reserve = 0, minutes = 45, first = true, expect = { { "resale:1", 6.0, 9000.0, 10000.0 }, { "resale:2", 14.0, 40000.0, 120000.0 }, { "carry:6", 15.555555555555555, 38888.88888888889, 70000.0 } } }, -- little gold, little time: the return once the time is paid
+		{ set = "many", cash = 900000, reserve = 0.25, minutes = 20, first = true, expect = { { "flip:4", 3.8571428571428568, 86785.71428571428, 674999.9999999999 }, { "farm:c1", 16.142857142857142, 8071.428571428571, 0.0 } } },
+		{ set = "many", cash = 90000000, reserve = 0.25, minutes = 45, first = true, expect = { { "flip:4", 4.0, 90000.0, 700000.0 }, { "craft:3", 5.0, 60000.0, 260000.0 }, { "resale:2", 14.0, 40000.0, 120000.0 }, { "carry:6", 20.0, 50000.0, 90000.0 }, { "vendor:5", 2.0, 4000.0, 53333.333333333336 } } }, -- gold for everything: the gold an hour
+		{ set = "thin", cash = 1000000, reserve = 0, minutes = 45, first = true, expect = {} }, -- a margin thinner than what lots lose: not bought
 	},
 	-- The mean path (`ladder`, `G.Ladder`) and the Monte Carlo (`odds`,
 	-- `G.Simulate`) of a goal: `target` copper in `days`, `minutes` a day
@@ -1195,16 +1212,20 @@ Parity = {
 	-- the day's spread `sd`; `paths` paths, the seed `seed_of(target, days,
 	-- 0)`. With `up`, the levers (`levers`, `G.Levers`) and the best.
 	goal_odds = {
-		{ set = "l25", cash = 1, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = true, p = 0.0, tenths = 0, likely = 24, median = 17, n = 24, mean_day = 17, today = 18750.0, stages = { { 0, 0 }, { 1, 1 } } } },
-		{ set = "l25", cash = 1, target = 1000000, days = 30, minutes = 45, paths = 200, expect = { measurable = true, p = 0.945, tenths = 9, likely = 24, median = 16, n = 30, mean_day = 16, today = 18750.0, stages = { { 0, 0 }, { 1, 1 } } } },
-		{ set = "l10", cash = 1, target = 1000000, days = 7, minutes = 20, paths = 100, expect = { measurable = true, p = 0.0, tenths = 0, likely = 90, median = 57, n = 90, mean_day = 55, today = 2666.6666666666665, stages = { { 0, 0 }, { 1, 2 } } } }, -- out of reach
-		{ set = "l25", cash = 1, target = 1000000, days = 14, minutes = 45, paths = 200, share = 0.7, reserve = 0.25, realised = 0.8, sd = 0.3, up = "long", up_minutes = 90, expect = { measurable = true, p = 0.115, tenths = 1, likely = 42, median = 28, n = 42, mean_day = 27, today = 15000.0, stages = { { 0, 0 }, { 1, 1 } }, levers = { { "more_time", "", 2, 32 }, { "one_more_day", "", 2, 34 }, { "profession", "tailoring", 2, 39 }, { "profession", "herbalism", 1, 42 }, { "no_reserve", "", 1, 39 } }, best = "more_time" } },
-		{ set = "l45", cash = 50000, target = 5000000, days = 30, minutes = 90, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.95, tenths = 10, likely = 28, median = 20, n = 30, mean_day = 19, today = 147500.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 2 } } } },
-		{ set = "u25", cash = 1, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = false, p = 0.0, tenths = 0, likely = nil, median = nil, n = 0, mean_day = nil, today = 0.0, stages = {  } } }, -- nothing measured
-		{ set = "l45", cash = 1000000, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 0, median = 0, n = 1, mean_day = 0, today = 400000.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 0 } } } }, -- there already
-		{ set = "slow25", cash = 1, target = 1000000, days = 14, minutes = 45, paths = 200, expect = { measurable = true, p = 0.47, tenths = 5, likely = 23, median = 17, n = 23, mean_day = 17, today = 516666.6666666667, stages = { { 0, 0 }, { 1, 1 } } } }, -- a sale's gold back after the days followed: never
-		{ set = "l25", cash = 1, target = 1000000, days = 7, minutes = 45, played = 45, paths = 200, expect = { measurable = true, p = 0.0, tenths = 0, likely = 25, median = 17, n = 25, mean_day = 18, today = 18750.0, stages = { { 0, 1 }, { 1, 2 } } } }, -- today's time played: a day later
-		{ set = "l45", cash = 50000, target = 5000000, days = 30, minutes = 90, played = 60, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.945, tenths = 9, likely = 28, median = 20, n = 30, mean_day = 19, today = 147500.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 2 } } } }, -- half an hour left today
+		{ set = "l25", cash = 1, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = true, p = 0.0, tenths = 0, likely = 26, median = 17, n = 26, mean_day = 17, today = 18750.0, stages = { { 0, 0 }, { 1, 1 } } } },
+		{ set = "l25", cash = 1, target = 1000000, days = 30, minutes = 45, paths = 200, expect = { measurable = true, p = 0.895, tenths = 9, likely = 26, median = 16, n = 30, mean_day = 16, today = 18750.0, stages = { { 0, 0 }, { 1, 1 } } } },
+		{ set = "l10", cash = 1, target = 1000000, days = 7, minutes = 20, paths = 100, expect = { measurable = true, p = 0.0, tenths = 0, likely = nil, median = 72, n = 120, mean_day = 66, today = 2666.6666666666665, stages = { { 0, 0 }, { 1, 2 } } } }, -- out of reach
+		{ set = "l25", cash = 1, target = 1000000, days = 14, minutes = 45, paths = 200, share = 0.7, reserve = 0.25, realised = 0.8, sd = 0.3, up = "long", up_minutes = 90, expect = { measurable = true, p = 0.07, tenths = 1, likely = 45, median = 30, n = 45, mean_day = 29, today = 15000.0, stages = { { 0, 0 }, { 1, 1 } }, levers = { { "more_time", "", 1, 36 }, { "one_more_day", "", 1, 39 }, { "profession", "tailoring", 1, 44 }, { "no_reserve", "", 1, 44 }, { "profession", "herbalism", 1, 45 } }, best = "more_time" } },
+		{ set = "l45", cash = 50000, target = 5000000, days = 30, minutes = 90, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.86, tenths = 9, likely = 27, median = 19, n = 30, mean_day = 18, today = 147500.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 2 } } } },
+		{ set = "u25", cash = 1, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = false, p = 0.0, tenths = 0, likely = nil, median = nil, n = 0, mean_day = nil, today = 0.0, stages = {} } }, -- nothing measured
+		{ set = "l45", cash = 1000000, target = 1000000, days = 7, minutes = 45, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 0, median = 0, n = 1, mean_day = 0, today = 62000.0, stages = { { 0, 0 } } } }, -- there already
+		{ set = "slow25", cash = 1, target = 1000000, days = 14, minutes = 45, paths = 200, expect = { measurable = true, p = 0.34, tenths = 3, likely = 25, median = 18, n = 25, mean_day = 17, today = 516666.6666666667, stages = { { 0, 0 }, { 1, 1 } } } }, -- a sale's gold back after the days followed: never
+		{ set = "l25", cash = 1, target = 1000000, days = 7, minutes = 45, played = 45, paths = 200, expect = { measurable = true, p = 0.0, tenths = 0, likely = 28, median = 18, n = 28, mean_day = 18, today = 18750.0, stages = { { 0, 1 }, { 1, 2 } } } }, -- today's time played: a day later
+		{ set = "l45", cash = 50000, target = 5000000, days = 30, minutes = 90, played = 60, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.835, tenths = 8, likely = 29, median = 19, n = 30, mean_day = 18, today = 147500.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 2 } } } }, -- half an hour left today
+		{ set = "l45", cash = 600000, target = 1000000, days = 14, minutes = 60, on_sale = 500000, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 3, median = 2, n = 14, mean_day = 2, today = 77000.0, stages = { { 0, 0 } } } }, -- the target on sale: nothing more bought
+		{ set = "l45", cash = 600000, target = 1000000, days = 7, minutes = 60, on_sale = 200000, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 4, median = 3, n = 7, mean_day = 3, today = 376666.6666666667, stages = { { 0, 0 }, { 1, 0 }, { 2, 0 } } } }, -- some of it on sale
+		{ set = "many", cash = 200000, target = 2500000, days = 14, minutes = 45, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.02, tenths = 0, likely = 60, median = 32, n = 60, mean_day = 32, today = 62625.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 1 } } } },
+		{ set = "thin", cash = 1000000, target = 2000000, days = 7, minutes = 45, paths = 50, expect = { measurable = true, p = 0.0, tenths = 0, likely = nil, median = nil, n = 7, mean_day = nil, today = 0.0, stages = {} } }, -- out of reach, not "not measured"
 	},
 	-- The goal that is likely when the one chosen is not (`longer`,
 	-- `G.Longer`; `smaller_amounts`, `G.SmallerAmounts`): the goal of
@@ -1214,18 +1235,18 @@ Parity = {
 	-- deadline and its `likely` day. `amounts`: the smaller amounts looked
 	-- at, the largest first.
 	goal_longer = {
-		{ set = "l25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 1000000, p = 0.94, likely = 22, amounts = { 500000, 250000, 100000 } } }, -- a week out of reach: a month
-		{ set = "l25", cash = 1, target = 1000000, days = 14, preset = 14, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 1000000, p = 0.94, likely = 22, amounts = { 500000, 250000, 100000 } } },
-		{ set = "l10", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 20, paths = 100, expect = { days = 30, target = 250000, p = 0.84, likely = 30, amounts = { 500000, 250000, 100000 } } }, -- no deadline does: 25 g in a month
-		{ set = "l25", cash = 1, target = 2500000, days = 30, preset = 30, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 1000000, p = 0.94, likely = 22, amounts = { 1000000, 500000, 250000, 100000 } } }, -- a month already
-		{ set = "l25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 45, played = 45, share = 0.7, reserve = 0.25, paths = 200, expect = { days = 30, target = 500000, p = 0.96, likely = 19, amounts = { 500000, 250000, 100000 } } },
+		{ set = "l25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 1000000, p = 0.9, likely = 24, amounts = { 500000, 250000, 100000 } } }, -- a week out of reach: a month
+		{ set = "l25", cash = 1, target = 1000000, days = 14, preset = 14, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 1000000, p = 0.9, likely = 24, amounts = { 500000, 250000, 100000 } } },
+		{ set = "l10", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 20, paths = 100, expect = { days = 30, target = 100000, p = 0.84, likely = 26, amounts = { 500000, 250000, 100000 } } }, -- no deadline does: 25 g in a month
+		{ set = "l25", cash = 1, target = 2500000, days = 30, preset = 30, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 1000000, p = 0.9, likely = 24, amounts = { 1000000, 500000, 250000, 100000 } } }, -- a month already
+		{ set = "l25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 45, played = 45, share = 0.7, reserve = 0.25, paths = 200, expect = { days = 30, target = 500000, p = 0.935, likely = 21, amounts = { 500000, 250000, 100000 } } },
 		{ set = "l45", cash = 50000, target = 5000000, days = 30, preset = 30, salt = 20441, minutes = 90, paths = 200, reserve = 0.25, expect = { none = true, amounts = { 2500000, 1000000, 500000, 250000, 100000 } } }, -- likely already
 		{ set = "u25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { none = true, amounts = { 500000, 250000, 100000 } } }, -- nothing measured
 		{ set = "l10", cash = 3000000, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 20, paths = 100, expect = { none = true, amounts = {} } }, -- there already
-		{ set = "l10", cash = 1, target = 1000000, days = 3, preset = 7, salt = 20441, minutes = 90, paths = 100, expect = { days = 30, target = 500000, p = 0.89, likely = 30, amounts = { 500000, 250000, 100000 } } }, -- three days left of a week
-		{ set = "l25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 90, paths = 200, expect = { days = 30, target = 1000000, p = 0.98, likely = 17, amounts = { 500000, 250000, 100000 } } },
-		{ set = "l45", cash = 1, target = 2500000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 14, target = 2500000, p = 0.805, likely = 14, amounts = { 1000000, 500000, 250000, 100000 } } },
-		{ set = "l45", cash = 1, target = 5000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 5000000, p = 0.885, likely = 29, amounts = { 2500000, 1000000, 500000, 250000, 100000 } } },
+		{ set = "l10", cash = 1, target = 1000000, days = 3, preset = 7, salt = 20441, minutes = 90, paths = 100, expect = { days = 30, target = 250000, p = 0.92, likely = 19, amounts = { 500000, 250000, 100000 } } }, -- three days left of a week
+		{ set = "l25", cash = 1, target = 1000000, days = 7, preset = 7, salt = 20441, minutes = 90, paths = 200, expect = { days = 30, target = 1000000, p = 0.955, likely = 18, amounts = { 500000, 250000, 100000 } } },
+		{ set = "l45", cash = 1, target = 2500000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 2500000, p = 0.975, likely = 18, amounts = { 1000000, 500000, 250000, 100000 } } },
+		{ set = "l45", cash = 1, target = 5000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 2500000, p = 0.975, likely = 18, amounts = { 2500000, 1000000, 500000, 250000, 100000 } } },
 	},
 	-- The next steps (`next_steps`, `G.NextSteps`) of a day's plan (or of the
 	-- mean path's today when `ladder`), with the chip and the minutes done.

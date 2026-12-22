@@ -520,6 +520,7 @@ do
 		s.realised = c.realised or 1
 		s.daySd = c.sd or Gl.DAY_SD
 		s.played = c.played or 0
+		s.onSale = c.on_sale or 0
 		return s
 	end
 	for i, c in ipairs(Parity.goal_odds) do

@@ -13,6 +13,9 @@ The addon's section is also its release notes on CurseForge.
 - **Website: the feedback form takes messages from the site's own pages only**, at most five in ten minutes from one address.
 
 ### Changed
+- **The goal's odds count what goes wrong.** Until now a purchase in the plan always came back whole, on the day expected. Each lot now sells as lots really did, measured on 7,296 of them in two European houses: half fetch the whole price at once, one in ten at most 81% of it, one in fifty 40%, and part of the gold comes a day or two late. The odds are lower than in 0.18, most of all for goals that rest on trading: a simulated level 45 with a profession and 20g, 250g in two weeks, goes from 95% to 82%.
+- **The plan picks the day better.** It compared two ways of spending the day's time and gold; it now compares four, counts how many days each purchase ties its gold up, and leaves out a margin thinner than what lots lose on average. On random days it is within about 1% of the best there is (it was up to 4%). Once your gold and what is on sale make the target, it buys nothing more.
+- **Goods on sale count for the goal.** Buying or posting made the odds drop, as if the gold were lost: what your auctions should bring, the house's cut taken, now counts with your gold. A price far above the usual one counts for nothing.
 - **`/ac perf` says how still the item tooltip is**: how many times it was drawn again with the mouse on the same item, how many of those its text had changed (with the last item that did), and how much item data was asked of the server.
 
 ## 0.18.0

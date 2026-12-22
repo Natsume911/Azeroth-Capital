@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use capital_core::character::Location;
+use capital_core::fees::FeeSchedule;
 use capital_core::liquidity::{liquidity, queue_status, Liquidity, OwnAuction, QueueState, QueueStatus};
 use capital_core::market::{House, MarketKey};
 use capital_core::auctions::PriceQuote;
@@ -151,7 +152,32 @@ fn without_own(q: &PriceQuote, others: &[(Copper, u64)], ours: Copper) -> PriceQ
     q
 }
 
+/// Past this many times an item's value, one of the player's auctions
+/// counts for nothing in what is on its way ([`Engine::coming_from_auctions`]).
+const DEAR: f64 = 1.25;
+
 impl Engine {
+    /// What a character's auctions should still bring (copper, the house's
+    /// cut taken), at either house of its realm: the units on sale and
+    /// those sold whose gold the game has not shown yet. One priced over
+    /// [`DEAR`] times the item's value, or with no value known, counts for
+    /// nothing unless its sale is a fact (how often such a lot sells was
+    /// never measured: capital-core ladder.rs `LOTS`).
+    pub(crate) fn coming_from_auctions(&self, c: &capital_core::character::Character, now: Timestamp) -> Result<Copper> {
+        let Some(home) = c.home_market() else { return Ok(0) };
+        let houses = [home.id(), home.with_house(House::Neutral).id()];
+        let mut sum: Copper = 0;
+        for a in self.own_auctions(now)?.iter().filter(|a| a.character == c.name && houses.contains(&a.market)) {
+            if a.sold_known {
+                sum = sum.saturating_add(a.sold_net.unwrap_or(0));
+            } else if a.market_value.is_some_and(|v| a.unit_price as f64 <= v as f64 * DEAR) {
+                let house = if a.market == houses[1] { House::Neutral } else { home.house };
+                sum = sum.saturating_add(FeeSchedule::for_house(house).net_of_cut(a.unit_price.saturating_mul(a.quantity as i64)));
+            }
+        }
+        Ok(sum)
+    }
+
     /// Every own auction still running, compared with the latest snapshot
     /// of the house it was listed in.
     pub fn own_auctions(&self, now: Timestamp) -> Result<Vec<OwnAuctionView>> {
@@ -452,6 +478,42 @@ mod tests {
     use capital_sources::http::MockClient;
 
     use super::*;
+
+    /// What the goal counts of the goods on sale: net of the house's cut,
+    /// both houses, nothing for a price out of the market; and the plan's
+    /// odds rise with it.
+    #[test]
+    fn the_goods_on_sale_count_for_the_goal() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        let mut c = e.characters().unwrap().remove(0);
+        let settings = e.settings().unwrap();
+        let value = book_for(&e.db(), &settings, &market).unwrap().unwrap().1.quote(900_004).unwrap().market_value;
+        let post = |price: Copper, house: Option<&str>| Holding {
+            item_id: 900_004,
+            variant: String::new(),
+            quantity: 3,
+            location: Location::Auctions,
+            bound: false,
+            listed_unit_price: Some(price),
+            expires_at: Some(now + 36_000),
+            listed_house: house.map(str::to_string),
+        };
+        c.holdings.retain(|h| h.location != Location::Auctions);
+        let coming = |holdings: Vec<Holding>| {
+            let mut c = c.clone();
+            c.holdings.extend(holdings);
+            e.db().upsert_character(&c).unwrap();
+            e.coming_from_auctions(&c, now).unwrap()
+        };
+        assert_eq!(coming(vec![]), 0);
+        assert_eq!(coming(vec![post(value, None)]), FeeSchedule::for_house(market.house).net_of_cut(value * 3));
+        assert_eq!(coming(vec![post(value * 2, None)]), 0, "a price out of the market");
+        assert_eq!(coming(vec![post(value, Some("neutral"))]), FeeSchedule::for_house(House::Neutral).net_of_cut(value * 3), "Blackwater, with its own cut");
+        assert_eq!(coming(vec![post(value, None), post(value, None)]), 2 * FeeSchedule::for_house(market.house).net_of_cut(value * 3));
+    }
 
     #[test]
     fn demo_auction_is_evaluated_and_undercut_detected() {

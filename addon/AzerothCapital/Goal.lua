@@ -225,18 +225,65 @@ function G.FarmActivity(key, kind, pace, perKill, capKills, afterCap, basis)
 	return a
 end
 
--- The segments of the activities, in the two orders a day is planned in
--- (ladder.rs `segments`).
+-- What lots put on sale really fetched over what was expected, and when:
+-- ladder.rs `LOTS` (7,296 lots of two European houses through the hours
+-- that followed). { the share of the lots up to and with this row,
+-- fetched, back on the day expected, on the day after }, the worst first.
+G.LOTS = {
+	{ 0.02, 0.40, 0.16, 0.29 },
+	{ 0.05, 0.68, 0.32, 0.48 },
+	{ 0.10, 0.81, 0.41, 0.46 },
+	{ 0.20, 0.90, 0.62, 0.32 },
+	{ 0.35, 0.96, 0.82, 0.16 },
+	{ 0.50, 0.99, 0.92, 0.08 },
+	{ 1.00, 1.00, 1.00, 0.00 },
+}
+G.LOT_MEAN = 0.9514 -- what a lot fetches on average
+G.TIME_VALUES = { 0, 0.15 } -- ladder.rs `TIME_VALUES`
+G.SOON_DAYS = 3 -- ladder.rs `SOON_DAYS`
+
+-- The lot at `u` (0 to 1).
+function G.Lot(u)
+	local L = G.LOTS
+	for i = 1, #L do if u < L[i][1] then return L[i] end end
+	return L[#L]
+end
+
+-- Whether its gold (all or part) waits for a buyer at auction.
+function G.Auctioned(a) return a.cashDays > 0 and num(a.market) > 0 end
+
+-- The days its purchases' gold is tied up (1 without any).
+local function daysTied(a)
+	return a.capHour > 0 and math.max(a.cashDays, 1) or 1
+end
+
+-- Gold an hour at `rate` once its lots fetch what lots do on average.
+local function worthOf(a, rate)
+	if not G.Auctioned(a) then return rate end
+	local m = clamp(a.market, 0, 1)
+	return (a.capHour + rate * m) * G.LOT_MEAN + rate * (1 - m) - a.capHour
+end
+
+-- The segments of the activities worth something, in the orders a day is
+-- planned in (ladder.rs `segments`): by gold an hour, and the purchases
+-- first by their return a day on the gold they tie up: whole, and what is
+-- left once their time is paid at each of G.TIME_VALUES.
 function G.Orders(acts, with)
-	local out = {}
+	local out, any = {}, false
 	for i, a in ipairs(acts) do
 		local skip = a.needs ~= nil and with ~= a.needs
 		local rate = a.perHour
 		if not skip and finite(rate) then
 			local cap = (finite(a.cap) and a.cap >= 0) and a.cap or nil
-			out[#out + 1] = { act = i, rate = rate, minutes = cap or huge, seg = 0, key = a.key }
+			local worth = worthOf(a, rate)
+			if rate > 0 then
+				any = true
+				if worth > 0 then out[#out + 1] = { act = i, rate = rate, worth = worth, minutes = cap or huge, seg = 0, key = a.key, tied = daysTied(a) } end
+			end
 			if cap and a.rep == "hourly" and finite(a.after) and a.after > 0 then
-				out[#out + 1] = { act = i, rate = a.after, minutes = huge, seg = 1, key = a.key }
+				-- Past the cap the loot goes to a merchant.
+				any = true
+				out[#out + 1] = { act = i, rate = a.after, worth = a.after, minutes = huge, seg = 1, key = a.key, tied = daysTied(a) }
 			end
 		end
 	end
@@ -245,22 +292,37 @@ function G.Orders(acts, with)
 		return x.seg < y.seg
 	end
 	table.sort(out, function(x, y)
-		if x.rate ~= y.rate then return x.rate > y.rate end
+		if x.worth ~= y.worth then return x.worth > y.worth end
 		return tie(x, y)
 	end)
-	local tied, free = {}, {}
+	local rets, free, farm = {}, {}, 0
 	for _, s in ipairs(out) do
-		if acts[s.act].capHour > 0 then tied[#tied + 1] = s else free[#free + 1] = s end
+		if acts[s.act].capHour <= 0 then
+			free[#free + 1] = s
+			if s.minutes == huge then farm = math.max(farm, s.worth) end
+		end
 	end
-	table.sort(tied, function(x, y)
-		local rx, ry = x.rate / acts[x.act].capHour, y.rate / acts[y.act].capHour
-		if rx ~= ry then return rx > ry end
-		return tie(x, y)
-	end)
-	local ret = {}
-	for _, s in ipairs(tied) do ret[#ret + 1] = s end
-	for _, s in ipairs(free) do ret[#ret + 1] = s end
-	return { rate = out, ret = ret, anyTied = #tied > 0 }
+	if #free < #out then
+		local top = out[1].worth
+		for k = 0, #G.TIME_VALUES do
+			local hour = k == 0 and 0 or farm + (top - farm) * G.TIME_VALUES[k]
+			local list, ret = {}, {}
+			for _, s in ipairs(out) do
+				local cap = acts[s.act].capHour
+				if cap > 0 and s.worth > hour then
+					list[#list + 1] = s
+					ret[s] = (s.worth - hour) / cap / s.tied
+				end
+			end
+			table.sort(list, function(x, y)
+				if ret[x] ~= ret[y] then return ret[x] > ret[y] end
+				return tie(x, y)
+			end)
+			for _, s in ipairs(free) do list[#list + 1] = s end
+			rets[#rets + 1] = list
+		end
+	end
+	return { rate = out, rets = rets, any = any }
 end
 
 function G.Spendable(cash, reserve)
@@ -269,29 +331,35 @@ end
 
 function G.Round(x) return floor(x + 0.5) end
 
--- The blocks of one order into `buf` ({ n, act, min, gold, cap, pos }),
--- reused: no table is made inside the Monte Carlo.
+-- The blocks of one order into `buf` ({ n, act, min, gold, cap, pos };
+-- `worth`: a purchase's for each day its gold is tied up; `short`: the gold
+-- ran out before the purchases), reused: no table is made inside the
+-- Monte Carlo. ladder.rs `plan_order`.
 local function planOrder(segs, acts, cash, reserve, minutes, first, daysLeft, buf)
 	for i = 1, buf.n do buf.pos[buf.act[i]] = nil end
-	buf.n = 0
+	buf.n, buf.short = 0, false
+	local worth = 0
 	local spend = G.Spendable(cash, reserve)
 	local left = math.max(minutes, 0)
 	for _, s in ipairs(segs) do
 		if left <= 1e-9 then break end
-		if s.rate <= 0 then break end
 		local a = acts[s.act]
 		local skip = (a.rep == "once" and not first)
 			or (a.cashDays > 0 and a.capHour > 0 and daysLeft ~= nil and a.cashDays >= daysLeft)
 		local at = buf.pos[s.act]
-		if not skip and not at and a.unit > 0 and a.unit > spend then skip = true end
+		if not skip and not at and a.unit > 0 and a.unit > spend then skip, buf.short = true, true end
 		if not skip then
 			local m = math.min(s.minutes, left)
-			if a.capHour > 0 then m = math.min(m, spend / a.capHour * 60) end
+			if a.capHour > 0 and spend / a.capHour * 60 < m then
+				m = spend / a.capHour * 60
+				buf.short = true
+			end
 			if m > 1e-9 and (at or not (m < a.min and m < s.minutes)) then
 				local gold = s.rate * m / 60
 				local capital = a.capHour * m / 60
 				spend = math.max(spend - capital, 0)
 				left = left - m
+				worth = worth + s.worth * m / 60 / s.tied
 				if at then
 					buf.min[at] = buf.min[at] + m
 					buf.gold[at] = buf.gold[at] + gold
@@ -305,24 +373,23 @@ local function planOrder(segs, acts, cash, reserve, minutes, first, daysLeft, bu
 			end
 		end
 	end
+	buf.worth = worth
 	return buf
 end
 
-local function newBuf() return { n = 0, act = {}, min = {}, gold = {}, cap = {}, pos = {} } end
+local function newBuf() return { n = 0, act = {}, min = {}, gold = {}, cap = {}, pos = {}, worth = 0, short = false } end
 
-local function bufGold(buf)
-	local g = 0
-	for i = 1, buf.n do g = g + buf.gold[i] end
-	return g
-end
-
--- The day's blocks in both orders; the one with more gold (the first on a
--- tie): ladder.rs `plan_segs`.
+-- The day's blocks in each order; those worth the most (the first on a
+-- tie), by gold an hour alone with gold for everything: ladder.rs
+-- `plan_segs`. `a` and `b` take turns.
 local function planSegs(orders, acts, cash, reserve, minutes, first, daysLeft, a, b)
 	planOrder(orders.rate, acts, cash, reserve, minutes, first, daysLeft, a)
-	if not orders.anyTied then return a end
-	planOrder(orders.ret, acts, cash, reserve, minutes, first, daysLeft, b)
-	if bufGold(b) > bufGold(a) then return b end
+	if not a.short then return a end
+	local rets = orders.rets
+	for i = 1, #rets do
+		planOrder(rets[i], acts, cash, reserve, minutes, first, daysLeft, b)
+		if b.worth > a.worth then a, b = b, a end
+	end
 	return a
 end
 
@@ -357,6 +424,20 @@ local function leftOn(deadline, day)
 	return nil
 end
 
+-- The gold back in the G.SOON_DAYS days after `day` (ladder.rs `soon`).
+local function soon(pending, day, ring)
+	local g = 0
+	for d = 1, G.SOON_DAYS do g = g + pending[(day + d) % ring] end
+	return g
+end
+
+-- Once the gold and what the goods on sale bring soon make the target,
+-- nothing more is bought, as on the last day (ladder.rs `left_for`).
+local function leftFor(cash, coming, target, left)
+	if cash + coming >= target then return 1 end
+	return left
+end
+
 local function copy(t)
 	local o = {}
 	for k, v in pairs(t) do o[k] = v end
@@ -385,9 +466,10 @@ function G.SeedOf(target, days, salt)
 end
 
 -- A goal's input (ladder.rs `LadderInput::new`). `played`: the minutes
--- already played today.
+-- already played today. `onSale`: what the goods on sale now are expected
+-- to bring.
 function G.Input(acts, cash, target, days, minutes)
-	return { activities = acts, cash = cash, target = target, days = days, minutes = minutes, played = 0, playShare = 1, reserve = 0,
+	return { activities = acts, cash = cash, target = target, days = days, minutes = minutes, played = 0, onSale = 0, playShare = 1, reserve = 0,
 		realised = 1, daySd = G.DAY_SD, paths = G.PATHS, seed = G.SeedOf(target, days, 0) }
 end
 
@@ -410,10 +492,12 @@ function G.Ladder(input)
 	local orders = G.Orders(acts, input.with)
 	local A, B = newBuf(), newBuf()
 	local deadline = math.max(num(input.days), 1)
-	local today = blocks(planSegs(orders, acts, input.cash, input.reserve, input.minutes, true, leftOn(deadline, 0), A, B), acts)
+	local onSale = G.Round(math.max(num(input.onSale), 0))
+	local left = leftFor(input.cash, onSale, input.target, leftOn(deadline, 0))
+	local today = blocks(planSegs(orders, acts, input.cash, input.reserve, input.minutes, true, left, A, B), acts)
 	local measure = G.ToMeasure(acts)
 	if measure then
-		local rest = blocks(planSegs(orders, acts, input.cash, input.reserve, math.max(input.minutes - G.MEASURE, 0), true, leftOn(deadline, 0), A, B), acts)
+		local rest = blocks(planSegs(orders, acts, input.cash, input.reserve, math.max(input.minutes - G.MEASURE, 0), true, left, A, B), acts)
 		today = { { activity = measure, key = acts[measure].key, minutes = math.min(G.MEASURE, math.max(input.minutes, 0)), capital = 0 } }
 		for _, b in ipairs(rest) do today[#today + 1] = b end
 	end
@@ -424,9 +508,11 @@ function G.Ladder(input)
 	end
 	local share = clamp(num(input.playShare), 0, 1)
 	local cash = math.max(num(input.cash), 0)
-	local ring = maxLag(acts) + 2
+	local ring = math.max(maxLag(acts), G.SOON_DAYS) + 1
 	local pending = {}
 	for i = 0, ring - 1 do pending[i] = 0 end
+	-- What is on sale comes back tomorrow.
+	pending[1] = onSale
 	local stages, have, projection, meanDay = {}, {}, {}, nil
 	if cash >= input.target then meanDay = 0 end
 	local follow = math.max(num(input.days), 1)
@@ -437,7 +523,7 @@ function G.Ladder(input)
 		cash = cash + pending[slot]
 		pending[slot] = 0
 		local minutes = G.MinutesOn(input, day)
-		local buf = planSegs(orders, acts, cash, input.reserve, minutes, first, leftOn(deadline, day), A, B)
+		local buf = planSegs(orders, acts, cash, input.reserve, minutes, first, leftFor(cash, soon(pending, day, ring), input.target, leftOn(deadline, day)), A, B)
 		first = first and minutes <= 0
 		for i = 1, buf.n do
 			local a = acts[buf.act[i]]
@@ -452,7 +538,12 @@ function G.Ladder(input)
 			else
 				cash = cash - capital
 				local s = (day + a.cashDays) % ring
-				pending[s] = pending[s] + capital + value
+				local back = capital + value
+				if G.Auctioned(a) then
+					local m = clamp(a.market, 0, 1)
+					back = G.Round((capital + value * m) * G.LOT_MEAN + value * (1 - m))
+				end
+				pending[s] = pending[s] + back
 			end
 		end
 		projection[#projection + 1] = cash
@@ -531,20 +622,18 @@ end
 local function tenths(p) return clamp(floor(p * 10 + 0.5), 0, 10) end
 G.Tenths = tenths
 
-local function anyRate(orders)
-	for _, s in ipairs(orders.rate) do if s.rate > 0 then return true end end
-	return false
-end
-
 -- The Monte Carlo (ladder.rs `odds`): all paths walk the days together; a
 -- path that has arrived draws no more; each day, in path order, whether
--- it is played, the day's spread and its regime's step.
+-- it is played, the day's spread and its regime's step; each block sold
+-- at auction draws its lot (G.LOTS) from draws of their own (G.LotsSeed).
+function G.LotsSeed(seed) return (num(seed) % G.M * 16807 + 1) % G.M end
+
 function G.Simulate(input)
 	local acts = realised(input)
 	local orders = G.Orders(acts, input.with)
 	local paths = math.max(num(input.paths), 1)
 	local cash0 = floor(math.max(num(input.cash), 0))
-	if not anyRate(orders) or G.ToMeasure(acts) then return { paths = paths, measurable = false, p = 0, tenths = 0, by_day = {} } end
+	if not orders.any or G.ToMeasure(acts) then return { paths = paths, measurable = false, p = 0, tenths = 0, by_day = {} } end
 	local deadline = math.max(num(input.days), 1)
 	local horizon = math.max(G.HORIZON, deadline)
 	if cash0 >= input.target then
@@ -553,20 +642,29 @@ function G.Simulate(input)
 	local sdD = finite(input.daySd) and clamp(input.daySd, 0, 2) or G.DAY_SD
 	local steps = G.RegimeSteps(horizon)
 	local share = clamp(num(input.playShare), 0, 1)
-	local ring = maxLag(acts) + 2
+	local ring = math.max(maxLag(acts), 1) + G.SOON_DAYS
 	local need = math.ceil(G.LIKELY * paths)
 	local A, B = newBuf(), newBuf()
-	if planSegs(orders, acts, cash0, input.reserve, input.minutes, true, leftOn(deadline, 0), A, B).n == 0 then
+	local onSale = G.Round(math.max(num(input.onSale), 0))
+	if onSale <= 0 and planSegs(orders, acts, cash0, input.reserve, input.minutes, true, leftOn(deadline, 0), A, B).n == 0 then
 		local zeros = {}
 		for d = 1, deadline do zeros[d] = 0 end
 		return { p = 0, tenths = 0, by_day = zeros, paths = paths, measurable = true }
 	end
 	local rng = G.Rng(input.seed)
+	local lots = G.Rng(G.LotsSeed(input.seed))
 	local cash, regime, pending, first, arrived = {}, {}, {}, {}, {}
 	for k = 1, paths do
 		cash[k], regime[k], first[k], arrived[k] = cash0, 0, true, false
 		local p = {}
 		for i = 0, ring - 1 do p[i] = 0 end
+		if onSale > 0 then
+			local l = G.Lot(lots.unit())
+			local paid = G.Round(onSale * l[2])
+			local one = G.Round(paid * l[3])
+			local two = math.min(G.Round(paid * l[4]), paid - one)
+			p[1], p[2], p[3] = one, two, paid - one - two
+		end
 		pending[k] = p
 	end
 	local count, byDay = 0, {}
@@ -590,18 +688,29 @@ function G.Simulate(input)
 				if played then
 					local f = math.exp(sdD * z - sdD * sdD / 2)
 					local r = math.exp(regime[k])
-					local buf = planSegs(orders, acts, c, input.reserve, minutes, first[k], daysLeft, A, B)
+					local buf = planSegs(orders, acts, c, input.reserve, minutes, first[k], leftFor(c, soon(pk, day, ring), input.target, daysLeft), A, B)
 					for i = 1, buf.n do
 						local a = acts[buf.act[i]]
 						local m = clamp(a.market, 0, 1)
-						local value = G.Round(buf.gold[i] * f * (1 - m + m * r))
+						local gold = buf.gold[i] * f
 						local capital = G.Round(buf.cap[i])
 						if a.cashDays == 0 then
-							c = c + value
-						else
+							c = c + G.Round(gold * (1 - m + m * r))
+						elseif m <= 0 then
 							c = c - capital
 							local s = (day + a.cashDays) % ring
-							pk[s] = pk[s] + capital + value
+							pk[s] = pk[s] + capital + G.Round(gold * (1 - m + m * r))
+						else
+							c = c - capital
+							local l = G.Lot(lots.unit())
+							local paid = G.Round((capital + gold * m * r) * l[2])
+							local one = G.Round(paid * l[3])
+							local two = math.min(G.Round(paid * l[4]), paid - one)
+							local back = day + a.cashDays
+							local s1, s2, s3 = back % ring, (back + 1) % ring, (back + 2) % ring
+							pk[s1] = pk[s1] + G.Round(gold * (1 - m)) + one
+							pk[s2] = pk[s2] + two
+							pk[s3] = pk[s3] + paid - one - two
 						end
 					end
 					first[k] = first[k] and minutes <= 0
@@ -1254,7 +1363,8 @@ local function playedToday(c)
 	return d and d.seconds / 60 or 0
 end
 
--- The goal's input now: the character's gold, the goal, its chip's
+-- The goal's input now: the character's gold and what its goods on sale
+-- should bring, the goal, its chip's
 -- minutes and those played today, the days played, the reserve, what the
 -- sessions say.
 function G.State()
@@ -1265,6 +1375,7 @@ function G.State()
 	local cash = (GetMoney and GetMoney()) or 0
 	local input = G.Input(acts, cash, g.target, math.max(g.daysLeft, 1), g.minutes)
 	input.played = playedToday(ns.Char())
+	input.onSale = ns.Auctions and ns.Auctions.Coming and ns.Auctions.Coming() or 0
 	input.playShare = g.share or 1
 	input.reserve = g.reserve
 	input.realised = r.factor
@@ -1300,7 +1411,7 @@ end
 -- The odds are a Monte Carlo of G.PATHS paths (a tenth of a second or
 -- more in the game): worked out again when the goal, the day or the
 -- checkpoints change, else at most every G.ODDS_EVERY seconds when the gold
--- (in hundredths of the target) or the activities' figures did; never in
+-- (that of the goods on sale with it, in hundredths of the target) or the activities' figures did; never in
 -- combat while there are odds to show.
 G.ODDS_EVERY = 300
 local cache = {}
@@ -1308,7 +1419,7 @@ local cache = {}
 local function signatures(input, g)
 	local coarse = table.concat({ g.target, g.days, g.chip, floor(g.minutes + 0.5), tostring(g.share), tostring(g.reserve),
 		#G.Checkpoints(), today(), G.ToMeasure(input.activities) and "measure" or "measured" }, "|")
-	local parts = { floor(input.cash / math.max(10000, input.target / 100)), floor(input.realised * 1000 + 0.5), floor(num(input.played) / 5) }
+	local parts = { floor((input.cash + num(input.onSale)) / math.max(10000, input.target / 100)), floor(input.realised * 1000 + 0.5), floor(num(input.played) / 5) }
 	for _, a in ipairs(input.activities) do parts[#parts + 1] = a.key .. "=" .. floor(num(a.perHour) + 0.5) .. ":" .. tostring(a.needs) end
 	return coarse, table.concat(parts, "|")
 end

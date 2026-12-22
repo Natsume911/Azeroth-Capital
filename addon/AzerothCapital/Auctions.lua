@@ -145,6 +145,25 @@ function A.OnSale()
 	return out
 end
 
+-- What this character's auctions still on sale should bring (copper, the
+-- house's cut taken), at either house. One priced over A.DEAR times the
+-- usual price, or of an item with no price known, counts for nothing: how
+-- often such a lot sells was never measured (Goal.lua G.LOTS).
+A.DEAR = 1.25
+function A.Coming()
+	local c = ns.Char()
+	if not (c and type(c.posts) == "table") then return 0 end
+	local now, sum = ns.Now(), 0
+	for _, p in ipairs(A.Open(c)) do
+		local low, usual = ns.GetPrice(p.item)
+		usual = tonumber(usual) or low
+		if usual and p.price and p.price <= usual * A.DEAR and p.at + p.hours * 3600 > now then
+			sum = sum + math.floor(p.price * p.qty * (p.house == "n" and 0.85 or 0.95))
+		end
+	end
+	return sum
+end
+
 -- ------------------------------------------------------------ posting
 
 -- Posts sent that the game has not confirmed yet, oldest first: { c, f

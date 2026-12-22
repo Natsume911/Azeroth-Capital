@@ -17,9 +17,15 @@
 //!   from their own sources; the rules here are the same on both sides
 //!   (`fixtures/parity.lua`'s `goal_*` cases).
 //! * **A day's plan** ([`plan_day`]): the minutes and the gold spendable
-//!   (the gold less the reserve) go to the best gold an hour first, each
+//!   (the gold less the reserve) go where they bring the most, each
 //!   activity up to its cap, then past the cap at its lower rate; an
 //!   activity that needs gold starts only when its first unit is paid for.
+//!   What a purchase brings counts what lots like it really fetched
+//!   ([`LOTS`]): one whose margin that takes away is not made. Four orders
+//!   are worked out and the best kept: the gold an hour, the return on the
+//!   gold for each day it is tied up, and the return left once the time is
+//!   paid at two values ([`TIME_VALUES`]). Once the gold and the goods on
+//!   sale make the target, nothing more is bought ([`left_for`]).
 //!   With 1 copper only the activities that need none fit (rung
 //!   [`Rung::Zero`]); as the gold grows, merchant resales and vendor flips,
 //!   then crafts, then trading at the auction house come in by themselves.
@@ -31,7 +37,9 @@
 //!   [`crate::goal`]'s: days not played, a day's spread, the market's
 //!   regime as a walk whose spread on each day is the one measured
 //!   ([`crate::goal::regime_sd`], [`regime_steps`]), the gold of purchases
-//!   back only when their goods sell. The chance by the deadline
+//!   back only when their goods sell, and what comes back drawn from what
+//!   lots really fetched and when ([`LOTS`]: a purchase can lose gold or
+//!   sell late). The chance by the deadline
 //!   and by every day after, the day by which it is likely ([`LIKELY`]).
 //!   The generator ([`Rng31`]) and every rounding are the addon's too, so
 //!   the addon alone gives the same odds.
@@ -99,6 +107,49 @@ pub const DAY_SD: f64 = 0.22;
 pub const MEASURE_MINUTES: f64 = 10.0;
 /// One day in seconds.
 const DAY_SECS: i64 = 86_400;
+
+/// What a lot put on sale really fetched, and when.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lot {
+    /// The share of the lots up to and with this row.
+    pub upto: f64,
+    /// What it fetched over what was expected (after the cut and the
+    /// deposits lost; what never sold, at a merchant's price).
+    pub fetched: f64,
+    /// The share of it back on the day expected and on the day after; the
+    /// rest two days after.
+    pub first: f64,
+    pub second: f64,
+}
+
+/// Lots put on sale through the hours that really followed (7,296 lots of
+/// two European houses, 19 days of the hourly sales of auctionhouse.tk.gg
+/// in November and December 2026): a quarter of a day's sales, at the
+/// house's price or one copper under it, never up, three 24-hour listings
+/// at most ([`crate::backtest::supply`]'s rules), at a price no more than a
+/// quarter over the week's usual one. The worst first.
+pub const LOTS: [Lot; 7] = [
+    Lot { upto: 0.02, fetched: 0.40, first: 0.16, second: 0.29 },
+    Lot { upto: 0.05, fetched: 0.68, first: 0.32, second: 0.48 },
+    Lot { upto: 0.10, fetched: 0.81, first: 0.41, second: 0.46 },
+    Lot { upto: 0.20, fetched: 0.90, first: 0.62, second: 0.32 },
+    Lot { upto: 0.35, fetched: 0.96, first: 0.82, second: 0.16 },
+    Lot { upto: 0.50, fetched: 0.99, first: 0.92, second: 0.08 },
+    Lot { upto: 1.00, fetched: 1.00, first: 1.00, second: 0.00 },
+];
+
+/// What a lot fetches on average ([`LOTS`]).
+pub const LOT_MEAN: f64 = 0.9514;
+
+/// The lot at `u` (0 to 1: the share of the lots that did worse).
+pub fn lot(u: f64) -> &'static Lot {
+    LOTS.iter().find(|l| u < l.upto).unwrap_or(&LOTS[LOTS.len() - 1])
+}
+
+/// The values of an hour of play the purchases are ranked at, besides
+/// none at all: what farming brings (0), and this share of the way from it
+/// to the best gold an hour there is.
+pub const TIME_VALUES: [f64; 2] = [0.0, 0.15];
 
 /// The time chips: little time, the usual, plenty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -412,6 +463,26 @@ impl Activity {
             evidence: 0,
         }
     }
+
+    /// Whether its gold (all or part) waits for a buyer at auction: what
+    /// it fetches is a lot's ([`LOTS`]).
+    pub fn auctioned(&self) -> bool {
+        self.cash_days > 0 && self.market > 0.0
+    }
+
+    /// The days its purchases' gold is tied up (1 without any).
+    fn days_tied(&self) -> f64 {
+        if self.capital_hour > 0.0 { f64::from(self.cash_days.max(1)) } else { 1.0 }
+    }
+
+    /// Gold an hour at `rate` once its lots fetch what lots do on average.
+    fn worth(&self, rate: f64) -> f64 {
+        if !self.auctioned() {
+            return rate;
+        }
+        let m = self.market.clamp(0.0, 1.0);
+        (self.capital_hour + rate * m) * LOT_MEAN + rate * (1.0 - m) - self.capital_hour
+    }
 }
 
 /// A farm spot as an activity: `pace` kills (openings, casts) an hour
@@ -469,28 +540,34 @@ pub struct Block {
     pub capital: f64,
 }
 
-/// A rate segment of an activity: its rate and how long it lasts.
+/// A rate segment of an activity: its rate, what it is worth once its
+/// lots are sold ([`Activity::worth`]) and how long it lasts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Seg {
     act: usize,
     rate: f64,
+    worth: f64,
     minutes: f64,
 }
 
 /// The segments of the activities that can be planned (a rate, no
-/// profession missing unless `with` names it), in the two orders a day is
-/// planned in: the best gold an hour first (ties by key, then the first
-/// segment first), and the purchases first by their return on the gold
-/// they tie up (gold an hour over gold tied up an hour), then the rest by
-/// gold an hour.
+/// profession missing unless `with` names it) and are worth something, in
+/// the orders a day is planned in: the best gold an hour first (ties by
+/// key, then the first segment first); then the purchases first, by their
+/// return a day on the gold they tie up, the rest after by gold an hour:
+/// the whole return, and what is left of it once their time is paid at
+/// each of [`TIME_VALUES`] (those that do not pay it left out).
 #[derive(Clone, Debug, PartialEq)]
 struct Orders {
     by_rate: Vec<Seg>,
-    by_return: Vec<Seg>,
+    by_return: Vec<Vec<Seg>>,
+    /// Whether anything has a figure above nothing.
+    any_rate: bool,
 }
 
 fn segments(acts: &[Activity], with: Option<&str>) -> Orders {
     let mut out: Vec<(Seg, u8)> = Vec::new();
+    let mut any_rate = false;
     for (i, a) in acts.iter().enumerate() {
         if let Some(need) = &a.needs {
             if with != Some(need.as_str()) {
@@ -498,28 +575,37 @@ fn segments(acts: &[Activity], with: Option<&str>) -> Orders {
             }
         }
         let Some(rate) = a.per_hour.filter(|r| r.is_finite()) else { continue };
+        any_rate |= rate > 0.0;
         let cap = a.cap_minutes.filter(|m| m.is_finite() && *m >= 0.0);
-        out.push((Seg { act: i, rate, minutes: cap.unwrap_or(f64::INFINITY) }, 0));
+        let worth = a.worth(rate);
+        if rate > 0.0 && worth > 0.0 {
+            out.push((Seg { act: i, rate, worth, minutes: cap.unwrap_or(f64::INFINITY) }, 0));
+        }
         if let (Some(_), Repeat::Hourly) = (cap, a.repeat) {
+            // Past the cap the loot goes to a merchant.
             if a.after_hour > 0.0 && a.after_hour.is_finite() {
-                out.push((Seg { act: i, rate: a.after_hour, minutes: f64::INFINITY }, 1));
+                any_rate = true;
+                out.push((Seg { act: i, rate: a.after_hour, worth: a.after_hour, minutes: f64::INFINITY }, 1));
             }
         }
     }
     let key = |x: &(Seg, u8)| (acts[x.0.act].key.clone(), x.1);
-    out.sort_by(|a, b| b.0.rate.total_cmp(&a.0.rate).then_with(|| key(a).cmp(&key(b))));
+    out.sort_by(|a, b| b.0.worth.total_cmp(&a.0.worth).then_with(|| key(a).cmp(&key(b))));
     let by_rate: Vec<Seg> = out.iter().map(|(s, _)| *s).collect();
-    let mut tied: Vec<&(Seg, u8)> = out.iter().filter(|(s, _)| acts[s.act].capital_hour > 0.0).collect();
-    let ret = |x: &(Seg, u8)| x.0.rate / acts[x.0.act].capital_hour;
-    tied.sort_by(|a, b| ret(b).total_cmp(&ret(a)).then_with(|| key(a).cmp(&key(b))));
-    let by_return: Vec<Seg> = tied.into_iter().map(|(s, _)| *s).chain(out.iter().filter(|(s, _)| acts[s.act].capital_hour <= 0.0).map(|(s, _)| *s)).collect();
-    Orders { by_rate, by_return }
-}
-
-impl Orders {
-    fn any_rate(&self) -> bool {
-        self.by_rate.iter().any(|s| s.rate > 0.0)
+    let tied = |s: &Seg| acts[s.act].capital_hour > 0.0;
+    let mut by_return = Vec::new();
+    if by_rate.iter().any(tied) {
+        let farm = by_rate.iter().filter(|s| !tied(s) && s.minutes.is_infinite()).map(|s| s.worth).fold(0.0, f64::max);
+        let top = by_rate[0].worth;
+        let hours = std::iter::once(0.0).chain(TIME_VALUES.iter().map(|t| farm + (top - farm) * t));
+        for hour in hours {
+            let ret = |x: &(Seg, u8)| (x.0.worth - hour) / acts[x.0.act].capital_hour / acts[x.0.act].days_tied();
+            let mut buys: Vec<&(Seg, u8)> = out.iter().filter(|(s, _)| tied(s) && s.worth > hour).collect();
+            buys.sort_by(|a, b| ret(b).total_cmp(&ret(a)).then_with(|| key(a).cmp(&key(b))));
+            by_return.push(buys.into_iter().map(|(s, _)| *s).chain(by_rate.iter().filter(|s| !tied(s)).copied()).collect());
+        }
     }
+    Orders { by_rate, by_return, any_rate }
 }
 
 /// Copper rounded as both sides round it: half up.
@@ -532,32 +618,38 @@ pub fn spendable(cash: f64, reserve: f64) -> f64 {
     (cash.max(0.0) * (1.0 - reserve.clamp(0.0, 0.95))).floor()
 }
 
-/// The day's blocks in both orders; the one that brings more gold (the
-/// first on a tie). With little gold the return on it decides, with
-/// little time the gold an hour.
-fn plan_segs(segs: &Orders, acts: &[Activity], cash: f64, reserve: f64, minutes: f64, first: bool, days_left: Option<u32>) -> Vec<Block> {
-    let a = plan_order(&segs.by_rate, acts, cash, reserve, minutes, first, days_left);
-    if segs.by_return.iter().all(|s| acts[s.act].capital_hour <= 0.0) {
-        return a;
-    }
-    let b = plan_order(&segs.by_return, acts, cash, reserve, minutes, first, days_left);
-    let gold = |v: &[Block]| v.iter().filter_map(|x| x.gold).sum::<f64>();
-    if gold(&b) > gold(&a) {
-        b
-    } else {
-        a
-    }
+/// A day in one order: its blocks, what they are worth (a purchase's for
+/// each day its gold is tied up: what is back sooner is put to work again)
+/// and whether the gold ran out before the purchases did.
+struct Day {
+    blocks: Vec<Block>,
+    worth: f64,
+    short: bool,
 }
 
-fn plan_order(segs: &[Seg], acts: &[Activity], cash: f64, reserve: f64, minutes: f64, first: bool, days_left: Option<u32>) -> Vec<Block> {
+/// The day's blocks in each order; those worth the most (the first on a
+/// tie). With little gold the return on it decides, with little time the
+/// gold an hour; with gold for everything, the gold an hour alone.
+fn plan_segs(segs: &Orders, acts: &[Activity], cash: f64, reserve: f64, minutes: f64, first: bool, days_left: Option<u32>) -> Vec<Block> {
+    let mut best = plan_order(&segs.by_rate, acts, cash, reserve, minutes, first, days_left);
+    if best.short {
+        for order in &segs.by_return {
+            let day = plan_order(order, acts, cash, reserve, minutes, first, days_left);
+            if day.worth > best.worth {
+                best = day;
+            }
+        }
+    }
+    best.blocks
+}
+
+fn plan_order(segs: &[Seg], acts: &[Activity], cash: f64, reserve: f64, minutes: f64, first: bool, days_left: Option<u32>) -> Day {
     let mut spend = spendable(cash, reserve);
     let mut left = minutes.max(0.0);
-    let mut blocks: Vec<Block> = Vec::new();
+    let mut day = Day { blocks: Vec::new(), worth: 0.0, short: false };
+    let blocks = &mut day.blocks;
     for s in segs {
         if left <= 1e-9 {
-            break;
-        }
-        if s.rate <= 0.0 {
             break;
         }
         let a = &acts[s.act];
@@ -570,11 +662,13 @@ fn plan_order(segs: &[Seg], acts: &[Activity], cash: f64, reserve: f64, minutes:
         }
         let at = blocks.iter().position(|b| b.activity == s.act);
         if at.is_none() && a.unit_cost > 0.0 && a.unit_cost > spend {
+            day.short = true;
             continue;
         }
         let mut m = s.minutes.min(left);
-        if a.capital_hour > 0.0 {
-            m = m.min(spend / a.capital_hour * 60.0);
+        if a.capital_hour > 0.0 && spend / a.capital_hour * 60.0 < m {
+            m = spend / a.capital_hour * 60.0;
+            day.short = true;
         }
         if m <= 1e-9 {
             continue;
@@ -586,6 +680,7 @@ fn plan_order(segs: &[Seg], acts: &[Activity], cash: f64, reserve: f64, minutes:
         let capital = a.capital_hour * m / 60.0;
         spend = (spend - capital).max(0.0);
         left -= m;
+        day.worth += s.worth * m / 60.0 / a.days_tied();
         match at {
             Some(i) => {
                 let b = &mut blocks[i];
@@ -596,11 +691,11 @@ fn plan_order(segs: &[Seg], acts: &[Activity], cash: f64, reserve: f64, minutes:
             None => blocks.push(Block { activity: s.act, key: a.key.clone(), minutes: m, gold: Some(gold), capital }),
         }
     }
-    blocks
+    day
 }
 
 /// A day's plan ([module docs](self)): `minutes` of play and the gold
-/// `cash` less the `reserve` (a share), the best gold an hour first.
+/// `cash` less the `reserve` (a share), where they bring the most.
 /// `first`: the first day played (the one-off activities are in it).
 /// `with`: a missing profession taken up (the lever). `days_left`: the
 /// days to the deadline, today counted (a purchase whose gold would not
@@ -613,6 +708,26 @@ pub fn plan_day(acts: &[Activity], cash: f64, reserve: f64, minutes: f64, first:
 /// `None` past it.
 fn left_on(deadline: u32, day: usize) -> Option<u32> {
     (day < deadline as usize).then(|| deadline - day as u32)
+}
+
+/// The days ahead whose sales count as gold on its way ([`left_for`]).
+pub const SOON_DAYS: usize = 3;
+
+/// The gold back in the [`SOON_DAYS`] days after `day`.
+fn soon(pending: &[f64], day: usize) -> f64 {
+    (1..=SOON_DAYS).map(|d| pending[(day + d) % pending.len()]).sum()
+}
+
+/// The days left as a plan counts them: once the gold and what the goods
+/// on sale bring soon make the target, nothing more is bought (as on the
+/// last day): they sell and the target is there, where one more purchase
+/// would put it off.
+fn left_for(cash: f64, soon: f64, target: f64, left: Option<u32>) -> Option<u32> {
+    if cash + soon >= target {
+        Some(1)
+    } else {
+        left
+    }
 }
 
 /// The best activity not measured yet that needs no gold (a farm spot),
@@ -631,6 +746,10 @@ pub struct LadderInput {
     pub activities: Vec<Activity>,
     /// The character's gold now (copper).
     pub cash: f64,
+    /// What the goods on sale now are expected to bring (copper): back
+    /// from tomorrow on.
+    #[serde(default)]
+    pub on_sale: f64,
     /// The target: the gold to have (copper).
     pub target: f64,
     /// Days to the deadline.
@@ -661,6 +780,7 @@ impl LadderInput {
         LadderInput {
             activities,
             cash,
+            on_sale: 0.0,
             target,
             days,
             minutes,
@@ -708,6 +828,12 @@ pub fn seed_of(target: f64, days: u32, salt: u64) -> u64 {
     (12_345 + t * 31 + u64::from(days) * 7 + salt) % 2_147_483_646 + 1
 }
 
+/// The seed of the lots' draws: draws of their own, so that whether a day
+/// is played and what it brings stay the same whatever is bought.
+pub fn lots_seed(seed: u64) -> u64 {
+    (seed % Rng31::M * 16_807 + 1) % Rng31::M
+}
+
 /// When a rung first comes into the plan on the mean path.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stage {
@@ -753,24 +879,28 @@ fn back_after(a: &Activity, days: usize) -> usize {
 /// The mean path ([module docs](self)): a day is worth its plan times the
 /// share of days played (today only the minutes still to play:
 /// [`LadderInput::minutes_on`]); purchases are back with their profit
-/// after their days.
+/// after their days, as much of it as lots fetch on average ([`LOT_MEAN`]).
 pub fn ladder(input: &LadderInput) -> Ladder {
     let acts = input.realised_acts();
     let segs = segments(&acts, input.with.as_deref());
     let deadline = input.days.max(1);
-    let mut today = plan_segs(&segs, &acts, input.cash, input.reserve, input.minutes, true, left_on(deadline, 0));
+    let on_sale = round_copper(input.on_sale.max(0.0));
+    let left = left_for(input.cash, on_sale, input.target, left_on(deadline, 0));
+    let mut today = plan_segs(&segs, &acts, input.cash, input.reserve, input.minutes, true, left);
     let measure = to_measure(&acts);
     if let Some(i) = measure {
         // A block that measures comes first and takes its minutes.
-        let rest = plan_segs(&segs, &acts, input.cash, input.reserve, (input.minutes - MEASURE_MINUTES).max(0.0), true, left_on(deadline, 0));
+        let rest = plan_segs(&segs, &acts, input.cash, input.reserve, (input.minutes - MEASURE_MINUTES).max(0.0), true, left);
         today = std::iter::once(Block { activity: i, key: acts[i].key.clone(), minutes: MEASURE_MINUTES.min(input.minutes.max(0.0)), gold: None, capital: 0.0 }).chain(rest).collect();
     }
     let today_gold = today.iter().filter_map(|b| b.gold).sum();
     let today_minutes = today.iter().map(|b| b.minutes).sum();
     let share = input.play_share.clamp(0.0, 1.0);
     let mut cash = input.cash.max(0.0);
-    let ring = acts.iter().map(|a| back_after(a, HORIZON)).max().unwrap_or(0) + 2;
+    let ring = acts.iter().map(|a| back_after(a, HORIZON)).max().unwrap_or(0).max(SOON_DAYS) + 1;
     let mut pending = vec![0.0f64; ring];
+    // What is on sale comes back tomorrow.
+    pending[1] = on_sale;
     let mut stages: Vec<Stage> = Vec::new();
     let mut projection = Vec::new();
     let mut mean_day = (cash >= input.target).then_some(0);
@@ -782,7 +912,7 @@ pub fn ladder(input: &LadderInput) -> Ladder {
         cash += pending[slot];
         pending[slot] = 0.0;
         let minutes = input.minutes_on(day);
-        let blocks = plan_segs(&segs, &acts, cash, input.reserve, minutes, first, left_on(deadline, day));
+        let blocks = plan_segs(&segs, &acts, cash, input.reserve, minutes, first, left_for(cash, soon(&pending, day), input.target, left_on(deadline, day)));
         first = first && minutes <= 0.0;
         for b in &blocks {
             let a = &acts[b.activity];
@@ -795,7 +925,9 @@ pub fn ladder(input: &LadderInput) -> Ladder {
                 cash += value;
             } else {
                 cash -= capital;
-                pending[(day + back_after(a, HORIZON)) % ring] += capital + value;
+                let m = a.market.clamp(0.0, 1.0);
+                let back = if a.auctioned() { round_copper((capital + value * m) * LOT_MEAN + value * (1.0 - m)) } else { capital + value };
+                pending[(day + back_after(a, HORIZON)) % ring] += back;
             }
         }
         projection.push(cash);
@@ -878,7 +1010,8 @@ pub fn regime_steps(days: usize) -> Vec<f64> {
 /// a path that has arrived draws no more. Each day, in path order, a path
 /// draws whether it is played, the day's spread and its regime's step
 /// (the regime of day 0 is today's prices); today has only the minutes
-/// still to play.
+/// still to play. Each block sold at auction draws its lot ([`LOTS`]) from
+/// draws of their own ([`lots_seed`]).
 pub fn odds(input: &LadderInput) -> LadderOdds {
     let acts = input.realised_acts();
     let segs = segments(&acts, input.with.as_deref());
@@ -886,7 +1019,7 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
     let cash0 = input.cash.max(0.0).floor();
     // Nothing with a figure, or nothing to farm measured: no odds (a
     // block that measures comes first).
-    if !segs.any_rate() || to_measure(&acts).is_some() {
+    if !segs.any_rate || to_measure(&acts).is_some() {
         return LadderOdds { paths, measurable: false, ..Default::default() };
     }
     let deadline = input.days.max(1) as usize;
@@ -897,18 +1030,31 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
     let sd_d = if input.day_sd.is_finite() { input.day_sd.clamp(0.0, 2.0) } else { DAY_SD };
     let steps = regime_steps(horizon);
     let share = input.play_share.clamp(0.0, 1.0);
-    let ring = acts.iter().map(|a| back_after(a, horizon)).max().unwrap_or(0) + 2;
+    let ring = acts.iter().map(|a| back_after(a, horizon)).max().unwrap_or(0).max(1) + SOON_DAYS;
     let mut count = 0usize;
     let mut by_day = Vec::new();
     let need = (LIKELY * paths as f64).ceil() as usize;
     // Nothing earns with the gold of today: out of reach.
-    if plan_segs(&segs, &acts, cash0, input.reserve, input.minutes, true, left_on(input.days.max(1), 0)).is_empty() {
+    let on_sale = round_copper(input.on_sale.max(0.0));
+    if on_sale <= 0.0 && plan_segs(&segs, &acts, cash0, input.reserve, input.minutes, true, left_on(input.days.max(1), 0)).is_empty() {
         return LadderOdds { by_day: vec![0.0; deadline], paths, measurable: true, ..Default::default() };
     }
     let mut rng = Rng31::new(input.seed);
+    let mut lots = Rng31::new(lots_seed(input.seed));
     let mut cash = vec![cash0; paths];
     let mut regime = vec![0.0f64; paths];
     let mut pending = vec![vec![0.0f64; ring]; paths];
+    if on_sale > 0.0 {
+        for p in pending.iter_mut() {
+            let l = lot(lots.unit());
+            let paid = round_copper(on_sale * l.fetched);
+            let one = round_copper(paid * l.first);
+            let two = round_copper(paid * l.second).min(paid - one);
+            p[1] = one;
+            p[2] = two;
+            p[3] = paid - one - two;
+        }
+    }
     let mut first = vec![true; paths];
     let mut arrived = vec![false; paths];
     for day in 0..horizon {
@@ -929,17 +1075,30 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
             if played {
                 let f = (sd_d * z - sd_d * sd_d / 2.0).exp();
                 let r = regime[k].exp();
-                for b in plan_segs(&segs, &acts, cash[k], input.reserve, minutes, first[k], left_on(deadline as u32, day)) {
+                for b in plan_segs(&segs, &acts, cash[k], input.reserve, minutes, first[k], left_for(cash[k], soon(&pending[k], day), input.target, left_on(deadline as u32, day))) {
                     let a = &acts[b.activity];
                     let m = a.market.clamp(0.0, 1.0);
-                    let value = round_copper(b.gold.unwrap_or(0.0) * f * (1.0 - m + m * r));
+                    let gold = b.gold.unwrap_or(0.0) * f;
                     let capital = round_copper(b.capital);
-                    if a.cash_days == 0 {
-                        cash[k] += value;
-                    } else {
-                        cash[k] -= capital;
-                        pending[k][(day + back_after(a, horizon)) % ring] += capital + value;
+                    if !a.auctioned() {
+                        let value = round_copper(gold * (1.0 - m + m * r));
+                        if a.cash_days == 0 {
+                            cash[k] += value;
+                        } else {
+                            cash[k] -= capital;
+                            pending[k][(day + back_after(a, horizon)) % ring] += capital + value;
+                        }
+                        continue;
                     }
+                    cash[k] -= capital;
+                    let l = lot(lots.unit());
+                    let paid = round_copper((capital + gold * m * r) * l.fetched);
+                    let one = round_copper(paid * l.first);
+                    let two = round_copper(paid * l.second).min(paid - one);
+                    let back = day + back_after(a, horizon);
+                    pending[k][back % ring] += round_copper(gold * (1.0 - m)) + one;
+                    pending[k][(back + 1) % ring] += two;
+                    pending[k][(back + 2) % ring] += paid - one - two;
                 }
                 first[k] = first[k] && minutes <= 0.0;
             }
@@ -1676,17 +1835,20 @@ mod tests {
         };
         let (fresh, fresh_odds) = at(0.0);
         let (done, done_odds) = at(45.0);
-        assert_eq!(done.mean_day, fresh.mean_day.map(|d| d + 1), "a day later");
+        // (With purchases the days the gold is tied up may make up for it.)
+        assert!(done.mean_day >= fresh.mean_day && done.mean_day <= fresh.mean_day.map(|d| d + 1), "{:?} {:?}", done.mean_day, fresh.mean_day);
         assert!(done_odds.p <= fresh_odds.p && done_odds.likely_day.unwrap_or(u32::MAX) >= fresh_odds.likely_day.unwrap_or(u32::MAX), "{} {}", done_odds.p, fresh_odds.p);
         // Today's plan is still the whole day's (the steps and the session's rate).
         assert_eq!(done.today, fresh.today);
         // Farming alone, its loot sold the next day: today's gold at the end
         // of tomorrow.
-        let farm = |played: f64| {
-            let mut s = LadderInput::new(acts[..1].to_vec(), 1.0, 100.0 * G, 7, 45.0);
+        let farming = |played: f64| {
+            let mut s = LadderInput::new(acts[..1].to_vec(), 1.0, 20.0 * G, 7, 45.0);
             s.played_today = played;
-            ladder(&s).projection[1]
+            ladder(&s)
         };
+        assert_eq!(farming(45.0).mean_day, farming(0.0).mean_day.map(|d| d + 1), "a day later");
+        let farm = |played: f64| farming(played).projection[1];
         let (all, half, none) = (farm(0.0), farm(20.0), farm(45.0));
         assert_eq!(none, 1.0, "nothing more today");
         assert!(((all - 1.0) * 25.0 / 45.0 - (half - 1.0)).abs() < 1.0, "the rest of today, no more: {all} {half}");
@@ -1714,6 +1876,116 @@ mod tests {
         assert_eq!(day[0].key, "craft:9", "the craft earns more an hour: {day:?}");
         let steps = next_steps(&day, &acts, Chip::Usual, 0.0, STEPS);
         assert_eq!(steps.iter().map(|s| s.place).collect::<Vec<_>>(), vec![Place::Merchant, Place::Craft, Place::Auction], "{steps:?}");
+    }
+
+    /// The lots' table is whole: the shares rise to one, the worst first,
+    /// what comes back late no more than all of it, and its mean is the one
+    /// the plans use.
+    #[test]
+    fn the_lots_table_is_whole() {
+        let (mut from, mut worst, mut mean) = (0.0, 0.0, 0.0);
+        for l in &LOTS {
+            assert!(l.upto > from && l.fetched >= worst && l.first + l.second <= 1.0 + 1e-12, "{l:?}");
+            mean += (l.upto - from) * l.fetched;
+            (from, worst) = (l.upto, l.fetched);
+        }
+        assert!((from - 1.0).abs() < 1e-12 && (mean - LOT_MEAN).abs() < 1e-9, "{mean}");
+        assert_eq!((lot(0.0).fetched, lot(0.3499).fetched, lot(0.35).fetched, lot(1.0).fetched), (0.40, 0.96, 0.99, 1.0));
+    }
+
+    /// A purchase can lose: the gold comes back as lots really fetch it.
+    /// 100 g, a trade a day of 100 g for 108 g, 105 g wanted by the third
+    /// day: one buy, reached by the lots that fetch 97.3 % or more.
+    #[test]
+    fn a_purchase_can_lose_gold() {
+        let mut flip = Activity::batch("flip:1", "flip", Repeat::Once, 8.0 * G, 5.0, 100.0 * G, 100.0 * G);
+        flip.cash_days = 1;
+        let mut s = LadderInput::new(vec![flip.clone()], 100.0 * G, 105.0 * G, 4, 45.0);
+        s.day_sd = 0.0;
+        s.paths = 4_000;
+        let o = odds(&s);
+        assert!((o.p - 0.65).abs() < 0.07, "{}", o.p);
+        // At a merchant's price nothing is left to chance.
+        flip.market = 0.0;
+        s.activities = vec![flip];
+        assert_eq!(odds(&s).p, 1.0);
+    }
+
+    /// A purchase whose margin is what lots lose on average is not made.
+    #[test]
+    fn a_margin_thinner_than_what_lots_lose_is_not_bought() {
+        let buy = |margin: f64| resale("resale:1", 10.0 * margin, 5.0, 10.0, 1.0);
+        let day = |margin: f64| plan_day(&[buy(margin)], 100.0 * G, 0.0, 45.0, true, None, None).len();
+        assert_eq!((day(0.05), day(0.06)), (0, 1));
+        // Still a figure: the goal is said out of reach, not "not measured".
+        let mut s = LadderInput::new(vec![buy(0.03)], 100.0 * G, 200.0 * G, 7, 45.0);
+        s.paths = 50;
+        let o = odds(&s);
+        assert!(o.measurable && o.p == 0.0);
+    }
+
+    /// Once the gold and what is on sale make the target, the plan buys
+    /// nothing more: the goods sell and the goal is there.
+    #[test]
+    fn with_the_target_on_sale_nothing_more_is_bought() {
+        let acts = at_level(45, true, true);
+        let at = |on_sale: f64| {
+            let mut s = LadderInput::new(acts.clone(), 60.0 * G, 100.0 * G, 14, 60.0);
+            s.on_sale = on_sale * G;
+            s.paths = 300;
+            (ladder(&s), odds(&s))
+        };
+        let (none, some, all) = (at(0.0), at(20.0), at(50.0));
+        assert!(none.0.today.iter().any(|b| b.capital > 0.0) && some.0.today.iter().any(|b| b.capital > 0.0));
+        assert!(all.0.today.iter().all(|b| b.capital == 0.0), "{:?}", all.0.today);
+        assert_eq!(all.0.mean_day, Some(2), "back tomorrow");
+        assert!(all.1.at(2) > 0.7 && all.1.at(4) > 0.95, "{:?}", all.1.by_day);
+        assert!(some.1.p >= none.1.p);
+    }
+
+    /// The day's plan against the most its time and its gold can bring (the
+    /// two divided at will: more than any real day): within 2 % on average.
+    /// The best gold an hour and the best return alone were 4 % away.
+    #[test]
+    fn a_days_plan_is_close_to_the_best_there_is() {
+        let bound = |acts: &[Activity], spend: f64, minutes: f64| {
+            let segs: Vec<(f64, f64, f64)> = segments(acts, None).by_rate.iter().map(|s| (s.worth / 60.0, acts[s.act].capital_hour / 60.0, s.minutes)).collect();
+            let dual = |price: f64| {
+                let mut v: Vec<(f64, f64)> = segs.iter().map(|s| (s.0 - price * s.1, s.2)).filter(|x| x.0 > 0.0).collect();
+                v.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let (mut left, mut gold) = (minutes, price * spend);
+                for (rate, m) in v {
+                    gold += rate * m.min(left);
+                    left -= m.min(left);
+                }
+                gold
+            };
+            let (mut a, mut b) = (0.0f64, 1e3f64);
+            for _ in 0..80 {
+                let (x, y) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+                if dual(x) < dual(y) { b = y } else { a = x }
+            }
+            dual(a).min(dual(0.0))
+        };
+        let mut r = Rng31::new(7);
+        let (mut gap, mut n) = (0.0, 0);
+        for _ in 0..800 {
+            let mut acts = vec![Activity::hourly("farm:1", "farm", Some((0.5 + r.unit() * 6.0) * G))];
+            for i in 0..12 {
+                let capital = (r.unit() * 6.9 - 2.3).exp() * G;
+                let margin = 0.08 + r.unit() * r.unit() * 1.2;
+                acts.push(Activity::batch(&format!("x:{i}"), "resale", Repeat::Daily, capital * margin, 3.0 + r.unit() * 12.0, capital, capital * 0.02 * r.unit()));
+            }
+            let cash = ((r.unit() * 6.0 - 1.0).exp() * G).floor();
+            let minutes = [20.0, 45.0, 90.0][r.draw() as usize % 3];
+            let day = plan_day(&acts, cash, 0.25, minutes, true, None, None);
+            let got: f64 = day.iter().map(|b| acts[b.activity].worth(acts[b.activity].per_hour.unwrap()) * b.minutes / 60.0).sum();
+            let best = bound(&acts, spendable(cash, 0.25), minutes);
+            assert!(got <= best * (1.0 + 1e-6), "{got} over {best}");
+            gap += 1.0 - got / best;
+            n += 1;
+        }
+        assert!(gap / f64::from(n) < 0.02, "{}", gap / f64::from(n));
     }
 
     #[test]

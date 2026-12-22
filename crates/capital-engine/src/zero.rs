@@ -686,6 +686,7 @@ impl Engine {
         let acts: Vec<Activity> = pairs.iter().map(|(a, _)| a.clone()).collect();
         let shown: Vec<&Shown> = pairs.iter().map(|(_, s)| s).collect();
         let mut input = LadderInput::new(acts.clone(), c.money as f64, spec.target as f64, days_left.max(1), minutes);
+        input.on_sale = self.coming_from_auctions(&c, now)? as f64;
         input.played_today = today_minutes;
         input.play_share = share.unwrap_or(1.0);
         input.reserve = reserve;
@@ -932,6 +933,7 @@ impl Engine {
         let deadline = spec.set_at + i64::from(spec.days) * DAY;
         let days_left = ((deadline - now) as f64 / DAY as f64).ceil().max(0.0) as u32;
         let mut input = LadderInput::new(acts.clone(), c.money as f64, spec.target as f64, days_left.max(1), minutes);
+        input.on_sale = self.coming_from_auctions(&c, now)? as f64;
         input.reserve = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { 0.25 };
         input.realised = r.factor;
         Ok(self.steps_of(&settings, &input, &acts, &shown, chip, minutes - today_minutes, days_left, n))
