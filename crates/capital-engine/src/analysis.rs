@@ -1385,9 +1385,9 @@ impl Engine {
 }
 
 /// The most points one route goes through: as many as the addon keeps in
-/// all. Planning takes the square of their number, at every export: a save
-/// with a hundred thousand of them (another addon's, one written by hand)
-/// held the app for minutes each time.
+/// all. Planning takes about the square of their number, at every export:
+/// 20,000 of them in one zone (a save another addon wrote into, or one
+/// written by hand) took 13 s, 2,000 take under a tenth of a second.
 const ROUTE_POINTS: usize = 2_000;
 
 /// The loop over `points` (the latest marked when there are more than
