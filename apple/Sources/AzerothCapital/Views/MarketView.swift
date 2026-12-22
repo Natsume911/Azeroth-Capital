@@ -197,8 +197,11 @@ struct ItemDetailView: View {
                 // action (watch) before the forecast and the statistics.
                 VStack(alignment: .leading, spacing: 14) {
                     header(d)
-                    verdict(d)
-                    if let q = d.quote, q.minBuyout > 0, d.holdings.isEmpty { WantItem(itemId: d.item.id, price: q.minBuyout) }
+                    // (Together, so a page with nothing to offer has no gap for it.)
+                    VStack(alignment: .leading, spacing: 0) {
+                        verdict(d)
+                        if let q = d.quote, q.minBuyout > 0, d.holdings.isEmpty { WantItem(itemId: d.item.id, price: q.minBuyout) }
+                    }
                     if let r = d.marketReset { resetNote(r) }
                     if let e = event, let i = eventItem { eventNote(e, i) }
                     chart(d)

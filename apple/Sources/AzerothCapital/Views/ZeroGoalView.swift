@@ -437,6 +437,7 @@ struct WantItem: View {
             if p.goalItem == itemId {
                 Text(L("È il tuo obiettivo: lo trovi in Oggi.", "It is your goal: you find it on Today."))
                     .font(.acCaption).foregroundStyle(Color.muted)
+                    .padding(.top, 12)
             } else {
                 HStack(spacing: 10) {
                     Button(L("Voglio questo", "I want this")) { want(p) }
@@ -445,6 +446,7 @@ struct WantItem: View {
                             ["character": p.character ?? ""]))
                         .font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.top, 12)
             }
         } else {
             // (A task runs only on a view that is there.)
