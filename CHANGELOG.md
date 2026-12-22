@@ -11,6 +11,11 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: another player's letter is not the auction house's.** A letter from a player with the subject of an expired or cancelled auction no longer ends an auction of yours in the addon's record, and goods sent to you against payment no longer count as held until you pay for them.
 - **Addon: a new version is heard from your guild and your group only.** A whisper from anyone else, or a version number no release has, is ignored.
 - **Website: the feedback form takes messages from the site's own pages only**, at most five in ten minutes from one address.
+- **App: a game save with very long lists no longer holds it.** Another addon can write into the save the app reads: tens of thousands of map points, or of services, kept every sync busy, the longer the list the worse. The lists are read up to a bound, and a farming route goes through 2,000 points at most (as many as the addon keeps), the latest marked.
+- **App: dates in the future freeze nothing more.** What a merchant or a trainer asked, a goal, a service, the days you played and auctionhouse.tk.gg's sales, when dated years ahead, no longer hide every later value; the sales kept from such a date go at the next good reading. A game build no client has stops counting at the next save.
+- **App: an update never installs an older version.** When the release offered was withdrawn before the click, the app says there is nothing newer to install. *What's new* always opens this project's release page.
+- **App: the world catalogue's names are cleaned like every feed's**, and one day's download of it has a bound.
+- **App: an alert on Discord with many symbols in its names arrives**, cut to the length Discord takes.
 
 ### Changed
 - **The goal's odds count what goes wrong.** Until now a purchase in the plan always came back whole, on the day expected. Each lot now sells as lots really did, measured on 7,296 of them in two European houses: half fetch the whole price at once, one in ten at most 81% of it, one in fifty 40%, and part of the gold comes a day or two late. The odds are lower than in 0.18, most of all for goals that rest on trading: a simulated level 45 with a profession and 20g, 250g in two weeks, goes from 95% to 82%.
