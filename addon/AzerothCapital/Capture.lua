@@ -406,10 +406,12 @@ function ns.CaptureMail()
 	local returned = {}
 	local count = GetInboxNumItems() or 0
 	for i = 1, count do
-		local _, _, _, subject, mailMoney, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
+		local _, _, _, subject, mailMoney, cod, daysLeft, itemCount, _, _, _, canReply = GetInboxHeaderInfo(i)
 		money = money + (mailMoney or 0)
-		local back = ns.Auctions and ns.Auctions.ReturnKind(subject)
-		if itemCount and itemCount > 0 and GetInboxItem then
+		-- (A letter that can be answered is a player's: its subject may say
+		-- anything, it ends no auction. Goods to pay for are not yours yet.)
+		local back = not canReply and ns.Auctions and ns.Auctions.ReturnKind(subject)
+		if itemCount and itemCount > 0 and GetInboxItem and (tonumber(cod) or 0) <= 0 then
 			for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
 				local _, itemID, _, n = GetInboxItem(i, a)
 				if itemID then

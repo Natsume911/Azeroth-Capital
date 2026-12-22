@@ -164,6 +164,34 @@ do
 	AzerothCapitalDB.errors = {}
 end
 
+-- ------------------------------- a player's letter is not the auction house's
+-- Anyone can send a letter with the subject of an expired or cancelled
+-- auction, or goods against payment: neither says how your auctions ended,
+-- and goods not paid for are not yours.
+do
+	local c = ns.Char()
+	local inbox, posts, ends, mailEnds = mock.mail, c.posts, c.ends, c.mailEnds
+	c.posts, c.ends, c.mailEnds = { "77:2447:5:100:" .. (mock.now - 3600) .. ":24:0::::f" }, {}, {}
+	check(#ns.Auctions.Open(c, 2447) == 1, "an auction of yours is on sale")
+	mock.mail = {
+		{ money = 0, daysLeft = 30, sender = "Prank", player = true, subject = "Auction cancelled: Peacebloom", items = { { itemID = 2447, count = 1 } } },
+		{ money = 0, daysLeft = 30, sender = "Prank", player = true, subject = "Auction expired: Peacebloom", items = { { itemID = 2447, count = 1 } } },
+		{ money = 0, daysLeft = 3, sender = "Prank", cod = 500000, subject = "For you", items = { { itemID = 765, count = 20 } } },
+	}
+	mock.fire("MAIL_SHOW")
+	ns.CaptureMail()
+	check(#c.ends == 0 and #ns.Auctions.Open(c, 2447) == 1, "a player's letter ends no auction of yours: " .. table.concat(c.ends, " "))
+	local held = {}
+	for _, h in ipairs(c.mail) do held[h.i] = (held[h.i] or 0) + h.n end
+	check(held[2447] == 2, "what a player sent you is yours")
+	check(held[765] == nil, "goods to pay for are not held: " .. tostring(held[765]))
+	mock.mail = { { money = 0, daysLeft = 30, subject = "Auction cancelled: Peacebloom", items = { { itemID = 2447, count = 5 } } } }
+	ns.CaptureMail()
+	check(#c.ends == 1, "the auction house's own letter still says it")
+	mock.fire("MAIL_CLOSED")
+	mock.mail, c.posts, c.ends, c.mailEnds = inbox, posts, ends, mailEnds
+end
+
 check(#mock.violations == 0, "restricted calls only in clicks, one per click: " .. table.concat(mock.violations, "; "))
 io.write(string.format("security tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

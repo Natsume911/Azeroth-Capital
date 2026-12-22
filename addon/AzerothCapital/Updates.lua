@@ -24,6 +24,7 @@ local OLD = 35 * 86400 -- a release this old reminds
 local NAG = 7 * 86400 -- at most once in this time
 local APP_FRESH = 7 * 86400 -- an app export this recent checked for us
 local PEER_KEEP = 60 * 86400 -- a version heard from players, kept this long
+local PATCHES = 20 -- patch numbers believed past this copy's
 local GAP = 90 -- seconds between two sends on one channel
 local CHANNELS = { GUILD = true, PARTY = true, RAID = true, INSTANCE_CHAT = true }
 
@@ -73,10 +74,11 @@ function U.Newer(a, b)
 end
 
 -- A version another player says: newer than this copy, and within reach
--- of it (a made-up "99.0.0" is not believed).
+-- of it (a made-up "99.0.0", or a patch no release has, is not believed).
 function U.Plausible(v)
 	local mine, p = U.Parse(ns.version), U.Parse(v)
 	if not (mine and p) or not U.Newer(ns.version, v) then return false end
+	if p[3] > mine[3] + PATCHES then return false end
 	if p[1] == mine[1] then return p[2] <= mine[2] + 3 end
 	return p[1] == mine[1] + 1 and p[2] <= 2
 end
@@ -209,9 +211,11 @@ function U.Announce()
 	if g then U.Send(g) end
 end
 
--- A message on the addon channel: another copy's version.
+-- A message on the addon channel: another copy's version. Only from the
+-- guild and the group: anyone can whisper an addon.
 function U.Heard(prefix, text, channel, sender)
-	if prefix ~= U.PREFIX or not U.On() or type(text) ~= "string" then return end
+	if ns.Secret(prefix) or ns.Secret(text) or ns.Secret(channel) or ns.Secret(sender) then return end
+	if prefix ~= U.PREFIX or not CHANNELS[channel] or not U.On() or type(text) ~= "string" then return end
 	local v = text:match("^" .. U.PROTO .. ":(%d+%.%d+%.%d+)$")
 	if not v then return end
 	local who = sender

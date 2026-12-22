@@ -114,6 +114,21 @@ mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:99.0.0", "GUILD", "Prank")
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. nextMinor .. "; rm", "GUILD", "Prank")
 mock.fire("CHAT_MSG_ADDON", "OtherAddon", "v1:" .. string.format("%d.%d.0", p[1], p[2] + 2), "GUILD", "Someone")
 check(#saidSince(n) == 0 and AzerothCapitalDB.updates.peer.v == nextMinor, "a made-up version, a broken message, another addon's prefix: ignored")
+-- Anyone can whisper an addon: only the guild and the group are heard.
+local three = string.format("%d.%d.0", p[1], p[2] + 3)
+for _, channel in ipairs({ "WHISPER", "CHANNEL", "SAY", "YELL", "UNKNOWN" }) do mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. three, channel, "Prank") end
+check(#saidSince(n) == 0 and AzerothCapitalDB.updates.peer.v == nextMinor, "a stranger's whisper is not heard")
+-- A patch number no release has, a new one each time.
+for i = 1, 20 do mock.fire("CHAT_MSG_ADDON", "AzerothCapital", string.format("v1:%d.%d.%d", p[1], p[2], 5000 + i), "GUILD", "Prank") end
+mock.fire("CHAT_MSG_ADDON", "AzerothCapital", string.format("v1:%d.%d.99999999", p[1], p[2] + 1), "GUILD", "Prank")
+check(#saidSince(n) == 0 and AzerothCapitalDB.updates.peer.v == nextMinor, "a made-up patch number is not believed")
+-- A value the game keeps secret is left alone, without an error.
+local secret, errors = {}, #(AzerothCapitalDB.errors or {})
+issecretvalue = function(v) return v == secret end
+mock.fire("CHAT_MSG_ADDON", secret, secret, secret, secret)
+mock.fire("CHAT_MSG_ADDON", "AzerothCapital", secret, "GUILD", "Someone")
+issecretvalue = nil
+check(#saidSince(n) == 0 and #(AzerothCapitalDB.errors or {}) == errors, "a secret message: ignored")
 local sends = #mock.addonSent
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. older, "GUILD", mock.player.name .. "-Silvermoon")
 check(#mock.addonSent == sends, "its own message is not answered")
