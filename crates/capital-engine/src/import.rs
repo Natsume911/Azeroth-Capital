@@ -161,6 +161,20 @@ fn within_clock(export: &mut capital_savedvars::export::AddonExport, now: i64) {
     // Nor would a service or an hour of listening from the future.
     export.services.retain(|s| s.at <= ahead);
     export.demand.retain(|b| b.start <= ahead);
+    export.services.iter_mut().filter_map(|s| s.updated.as_mut()).for_each(clamp);
+    // What a merchant or a trainer asked: the latest visit is believed.
+    export.merchant_offers.iter_mut().for_each(|o| clamp(&mut o.offer.seen_at));
+    export.trainer_lines.iter_mut().for_each(|l| clamp(&mut l.seen_at));
+    export.points.iter_mut().for_each(|p| clamp(&mut p.at));
+    export.ends.iter_mut().for_each(|e| clamp(&mut e.at));
+    export.owned.iter_mut().for_each(|o| clamp(&mut o.seen_at));
+    // A day of play to come would count in every "last four weeks".
+    export.play.retain(|d| d.day <= ahead.div_euclid(capital_core::DAY));
+    // A goal set or cleared in the future would refuse every later one.
+    for g in &mut export.goals {
+        g.set_at = g.set_at.filter(|t| *t <= ahead);
+        g.cleared_at = g.cleared_at.filter(|t| *t <= ahead);
+    }
     // A reading of the game's calendar from the future would hide every
     // later one.
     if export.calendar.as_ref().is_some_and(|c| c.read_at > ahead) {

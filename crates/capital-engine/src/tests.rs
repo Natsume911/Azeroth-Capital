@@ -1302,6 +1302,45 @@ fn dates_in_the_future_from_a_save_freeze_nothing() {
     assert_eq!(e.db().characters().unwrap().into_iter().find(|c| c.id == "Player-1-0F").unwrap().money, 77);
 }
 
+/// What a merchant or a trainer asked, a goal, a service and the days of
+/// play: a date years ahead in a save would refuse every later sighting,
+/// or count in every "last four weeks", for good.
+#[test]
+fn sightings_goals_and_days_from_the_future_freeze_nothing() {
+    let (e, _) = demo();
+    let day = NOW.div_euclid(86_400);
+    let save = |at: i64, day: i64, price: i64, target: i64, own: i64| {
+        format!(
+            r#"AzerothCapitalDB = {{ schema = 2, client = {{ build = "1.60.1.71309" }},
+                characters = {{ ["Player-1-0F"] = {{ guid = "Player-1-0F", name = "Liraen", region = "eu", ruleset = "normal", faction = "Alliance", level = 30, money = 5, updated = {NOW},
+                    play = {{ [{day}] = "3600:600:0:0:2:0:0:0:0" }},
+                    ends = {{ "7:2447:1:s:{at}:l" }},
+                    services = {{ {{ id = "a-1", at = {NOW} - 60, s = 7, m = 100, v = {own}, u = {at} }} }},
+                    goal = {{ t = {target}, d = 14, chip = "long", at = {at} }} }} }},
+                merchants = {{ [990001] = {{ name = "Vendor (demo)", at = {at}, b = "1.60.1.71309", items = {{ {{ i = 990002, n = 1, p = {price} }} }} }} }},
+                trainers = {{ cooking = {{ at = {at}, lines = {{ ["Line (demo)"] = {{ s = 50, c = {price} }} }} }} }},
+            }}"#
+        )
+        .replace(&format!("{NOW} - 60"), &(NOW - 60).to_string())
+    };
+    let future = NOW + 10 * 365 * 86_400;
+    e.import_saved_variables(&save(future, day + 3_650, 1, 1_000_000, 1), NOW).unwrap();
+    let play = e.db().play_days(day - 28).unwrap();
+    assert!(play.iter().all(|d| d.character_id != "Player-1-0F"), "a day of play to come counts nowhere: {play:?}");
+    assert_eq!(e.zero_goal_spec("Player-1-0F").unwrap(), None, "a goal set in the future is not taken");
+    // A later, honest save says otherwise, and is believed.
+    e.import_saved_variables(&save(NOW + 60, day, 250, 2_500_000, 900), NOW + 120).unwrap();
+    let offers = e.db().merchant_offers().unwrap();
+    assert_eq!(offers.iter().find(|o| o.item_id == 990_002).map(|o| o.price), Some(Some(250)));
+    assert_eq!(e.db().trainer_lines("cooking").unwrap().iter().find(|l| l.name == "Line (demo)").map(|l| l.cost), Some(Some(250)));
+    assert_eq!(e.zero_goal_spec("Player-1-0F").unwrap().map(|g| (g.target, g.set_at)), Some((2_500_000, NOW + 60)));
+    assert_eq!(e.db().services(Some("Player-1-0F"), 0).unwrap()[0].own_value, Some(900));
+    // A goal cleared in the future clears nothing.
+    let off = save(NOW + 90, day, 250, 2_500_000, 900).replace("goal = {", &format!("goalOff = {future}, was = {{"));
+    e.import_saved_variables(&off, NOW + 180).unwrap();
+    assert!(e.zero_goal_spec("Player-1-0F").unwrap().is_some());
+}
+
 #[test]
 fn a_zones_real_map_is_drawn_from_the_game_installed() {
     use capital_gamefiles::testing;
