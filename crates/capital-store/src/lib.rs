@@ -1586,6 +1586,27 @@ impl Store {
         self.set_setting(CLIENT_BUILD, build)
     }
 
+    /// The build the newest save came from: the client played now, kept
+    /// even when it is older than the one known (a build no client has, in
+    /// a save another addon wrote into, would otherwise be the newest for
+    /// good). An offer seen under a newer one counts as of no known build:
+    /// not used until it is seen again.
+    pub fn set_client_build(&self, build: &str) -> Result<()> {
+        let build = build.trim();
+        if build.is_empty() || build.len() > 40 {
+            return Ok(());
+        }
+        let seen: Vec<String> = {
+            let mut stmt = self.conn.prepare_cached("SELECT DISTINCT build FROM merchant_offers WHERE build IS NOT NULL")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        for b in seen.iter().filter(|b| capital_core::merchant::compare_builds(b, build) == std::cmp::Ordering::Greater) {
+            self.conn.execute("UPDATE merchant_offers SET build = NULL WHERE build = ?1", [b])?;
+        }
+        self.set_setting(CLIENT_BUILD, build)
+    }
+
     // ------------------------------------------------------- world catalogue
 
     /// The files of the world data set kept, without their bodies.

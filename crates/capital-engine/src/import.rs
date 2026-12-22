@@ -164,6 +164,12 @@ fn within_clock(export: &mut capital_savedvars::export::AddonExport, now: i64) {
     export.services.iter_mut().filter_map(|s| s.updated.as_mut()).for_each(clamp);
     // What a merchant or a trainer asked: the latest visit is believed.
     export.merchant_offers.iter_mut().for_each(|o| clamp(&mut o.offer.seen_at));
+    // (Nor was one seen under a build newer than the client's own.)
+    if let Some(client) = export.client.build.as_deref() {
+        for o in &mut export.merchant_offers {
+            o.build = o.build.take().filter(|b| capital_core::merchant::compare_builds(b, client) != std::cmp::Ordering::Greater);
+        }
+    }
     export.trainer_lines.iter_mut().for_each(|l| clamp(&mut l.seen_at));
     export.points.iter_mut().for_each(|p| clamp(&mut p.at));
     export.ends.iter_mut().for_each(|e| clamp(&mut e.at));
@@ -272,10 +278,12 @@ impl Engine {
         }
         // The newest save in the file: exports from now on tell the addon
         // that every purchase up to then is already in their lists.
+        let mut newest_save = false;
         if let Some(saved) = export.characters.iter().map(|c| c.updated_at).max().filter(|t| *t > 0) {
             let known = db.setting(crate::addon_data::BASIS_KEY)?.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
             // A basis in the future (stored before dates were checked)
             // would hide every purchase from the addon's count: replaced.
+            newest_save = saved >= known || known > ahead;
             if saved > known || known > ahead {
                 db.set_setting(crate::addon_data::BASIS_KEY, &saved.to_string())?;
             }
@@ -320,10 +328,14 @@ impl Engine {
             }
             db.upsert_ledger(&entries)?;
         }
-        // The newest client build seen: an offer of an older one is no
-        // longer used.
+        // The newest client build seen (the newest save's, when this is
+        // it): an offer of an older one is no longer used.
         if let Some(build) = export.client.build.as_deref() {
-            db.note_client_build(build)?;
+            if newest_save {
+                db.set_client_build(build)?;
+            } else {
+                db.note_client_build(build)?;
+            }
         }
         // Item facts from the client, and what merchants sell: an item a
         // merchant always has (unlimited supply, for gold) is a vendor item,

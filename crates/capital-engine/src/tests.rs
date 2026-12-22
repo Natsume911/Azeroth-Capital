@@ -1368,6 +1368,36 @@ fn sightings_goals_and_days_from_the_future_freeze_nothing() {
     assert!(e.zero_goal_spec("Player-1-0F").unwrap().is_some());
 }
 
+/// A build no client has yet (a save another addon wrote into) made every
+/// merchant seen since one of an older version: no longer used, for good.
+/// The newest save says which client is played.
+#[test]
+fn a_build_from_nowhere_does_not_outlive_the_next_save() {
+    let (e, _) = demo();
+    let save = |at: i64, client: &str, build: &str, price: i64| {
+        format!(
+            r#"AzerothCapitalDB = {{ schema = 2, client = {{ build = "{client}" }},
+                characters = {{ ["Player-1-0F"] = {{ guid = "Player-1-0F", name = "Liraen", region = "eu", ruleset = "normal", faction = "Alliance", updated = {at} }} }},
+                merchants = {{ [{npc}] = {{ name = "Vendor (demo)", at = {at}, b = "{build}", items = {{ {{ i = 990002, n = 1, p = {price} }} }} }} }},
+            }}"#,
+            npc = 990_000 + price
+        )
+    };
+    let prices = || e.db().merchant_offers().unwrap().into_iter().filter(|o| o.item_id == 990_002).filter_map(|o| o.price).collect::<Vec<_>>();
+    // An offer of a build newer than the client that wrote it.
+    e.import_saved_variables(&save(NOW - 300, "1.60.1.71309", "9999.0.0.0", 1), NOW).unwrap();
+    e.import_saved_variables(&save(NOW - 200, "1.60.1.71309", "1.60.1.71309", 2), NOW).unwrap();
+    assert_eq!(prices(), vec![2]);
+    // The client's own build.
+    e.import_saved_variables(&save(NOW - 100, "9999.0.0.0", "9999.0.0.0", 3), NOW).unwrap();
+    assert_eq!(prices(), vec![3]);
+    e.import_saved_variables(&save(NOW, "1.60.1.71309", "1.60.1.71309", 4), NOW).unwrap();
+    assert_eq!(prices(), vec![2, 4]);
+    // An older save (another account's) changes nothing.
+    e.import_saved_variables(&save(NOW - 250, "1.12.0.1", "1.12.0.1", 5), NOW).unwrap();
+    assert_eq!(prices(), vec![2, 4]);
+}
+
 #[test]
 fn a_zones_real_map_is_drawn_from_the_game_installed() {
     use capital_gamefiles::testing;
