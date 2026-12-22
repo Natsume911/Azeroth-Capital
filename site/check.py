@@ -215,10 +215,25 @@ if not stubs:
                 if not os.path.isfile(os.path.join(DIST, dst.lstrip("/"), "index.html")):
                     errors.append(f"_redirects: {dst} has no page")
 
+# An item page's weight: build.py leaves parts out to keep it under the
+# budget. A page over it even so is a warning, said well before the limit,
+# and never keeps the hour's prices of thousands of others from being
+# published; only a page over the limit (something went wrong) does.
 ITEM_PAGE_BUDGET = 40_000
+ITEM_PAGE_LIMIT = 60_000
+heavy = []
 for folder, _dirs, names in os.walk(os.path.join(DIST, "items")):
-    if "index.html" in names and os.path.getsize(os.path.join(folder, "index.html")) > ITEM_PAGE_BUDGET:
-        errors.append(f"{os.path.relpath(folder, DIST)}/index.html: over {ITEM_PAGE_BUDGET} bytes")
+    if "index.html" not in names:
+        continue
+    size = os.path.getsize(os.path.join(folder, "index.html"))
+    if size > ITEM_PAGE_LIMIT:
+        errors.append(f"{os.path.relpath(folder, DIST)}/index.html: {size} bytes, over the limit of {ITEM_PAGE_LIMIT}")
+    elif size > ITEM_PAGE_BUDGET:
+        heavy.append((size, os.path.relpath(folder, DIST)))
+if heavy:
+    size, worst = max(heavy)
+    print(f"{'::warning::' if os.environ.get('GITHUB_ACTIONS') else 'warning: '}{len(heavy)} item pages over their budget of {ITEM_PAGE_BUDGET} bytes, "
+          f"the heaviest {worst} at {size}: published, but build.py's leanest level needs slimming")
 files = sum(len(names) for _d, _s, names in os.walk(DIST))
 if files >= FILE_BUDGET:
     errors.append(f"{files} files: over the budget of {FILE_BUDGET}")

@@ -3,12 +3,16 @@
    item page's numbers and chart for it, and a profession page's recipes;
    on every page with prices, when they were collected in the visitor's own
    time and whether the hourly collection is late. Plain JavaScript, no requests to other sites;
-   every page works without it (the default house is in the HTML). */
+   every page works without it (the default house is in the HTML). The
+   settings every page shares (AC_MARKET: the houses, the texts) are put
+   above this line by build.py (market_shared). */
 (function () {
   "use strict";
   var cfgEl = document.getElementById("ac-market");
   if (!cfgEl) return;
-  var cfg = JSON.parse(cfgEl.textContent);
+  var cfg = Object.assign({}, AC_MARKET, JSON.parse(cfgEl.textContent));
+  cfg.months = cfg.months[cfg.lang];
+  cfg.fresh = cfg.fresh[cfg.lang];
   var root = cfg.root || "/";
   var STORE = "ac-house";
   var houses = {};
@@ -252,11 +256,20 @@
     var el = document.getElementById("item-data");
     if (!el) return;
     var d = JSON.parse(el.textContent), T = cfg.texts;
+    // The payload names a house by its place in the list (build.py's item_payload).
+    var place = {};
+    cfg.houses.forEach(function (h, n) { place[h[0]] = n; });
+    // ", about 31,000 sold a day (28,000–32,000)" for the table's cell
+    // "31,000 (28,000–32,000)"; the same as build.py's sold_line().
+    function soldLine(cell) {
+      var m = /^([\d,]+)( \(.+\))?$/.exec(cell);
+      return m ? ", about " + m[1] + " sold a day" + (m[2] || "") : "";
+    }
     // "How to make it": each material at the cheaper of its market value on
     // the house (on sale now) and a merchant's price; the same as build.py.
     function craft(key, r) {
       (d.craft || []).forEach(function (c, n) {
-        var units = c[0], mats = c[1], prices = c[2][key] || [], total = 0, missing = false;
+        var units = c[0], mats = c[1], prices = c[2][place[key]] || [], total = 0, missing = false;
         mats.forEach(function (m, j) {
           var opts = [prices[j], m[2]].filter(function (v) { return v > 0; }), each = opts.length ? Math.min.apply(null, opts) : 0;
           var e = document.querySelector('[data-craft="' + n + "-e-" + m[0] + '"]'), t = document.querySelector('[data-craft="' + n + "-c-" + m[0] + '"]');
@@ -268,7 +281,7 @@
         if (tot) tot.innerHTML = missing ? "—" : money(total);
         if (!res) return;
         if (missing) { res.textContent = d.ct.unpriced; return; }
-        if (!r || !r[7]) { res.innerHTML = ""; return; }
+        if (!r || r[6] >= 0) { res.innerHTML = ""; return; }
         var value = Math.round(r[0] * units * (1 - cut(key))), gain = value - Math.round(total);
         var what = units === 1 ? d.ct.one : d.ct.many.replace("{n}", String(units));
         res.innerHTML = d.ct.value.replace("{units}", esc(what)).replace("{value}", money(value)).replace("{cut}", Math.round(cut(key) * 100)) +
@@ -276,7 +289,10 @@
       });
     }
     function show(key) {
-      var r = d.rows[key];
+      // [market value, lowest, on sale, sold a day, median, 7-day change,
+      // the day last seen when not on sale now (else -1 or absent), its own
+      // line about sales (d.said)].
+      var r = d.rows[place[key]];
       craft(key, r);
       document.querySelectorAll("tr[data-house]").forEach(function (tr) {
         var on = tr.getAttribute("data-house") === key;
@@ -285,13 +301,21 @@
       });
       document.querySelectorAll("[data-house-label]").forEach(function (x) { x.textContent = label(key); });
       var glance = document.getElementById("glance"), sum = document.getElementById("ip-summary"), verdict = document.getElementById("ip-verdict"), spread = document.getElementById("ip-spread");
+      // The spread between a realm type's houses: the same for its three,
+      // the one that never listed the item too.
+      var sp = d.spread.filter(function (x) {
+        var a = houses[cfg.houses[x[0]][0]], h = houses[key];
+        return a.region === h.region && a.ruleset === h.ruleset;
+      })[0];
+      spread.hidden = !sp;
+      if (sp) spread.innerHTML = T.spread.replace("{buy}", esc(label(cfg.houses[sp[0]][0]))).replace("{sell}", esc(label(cfg.houses[sp[1]][0]))).replace("{gain}", money(sp[2]));
       if (!r) {
         glance.innerHTML = '<p class="none">' + esc(T.notHere) + "</p>";
-        sum.textContent = T.notHere; verdict.innerHTML = ""; spread.innerHTML = ""; spread.hidden = true;
+        sum.textContent = T.notHere; verdict.innerHTML = "";
         bars(key, []);
         return;
       }
-      var market = r[0], low = r[1], qty = r[2], sales = r[4], median = r[5], ch = r[6], now = r[7], seen = shortDay(d.d0, r[8]);
+      var market = r[0], low = r[1], qty = r[2], sales = r[3], median = r[4], ch = r[5], now = !(r[6] >= 0), seen = now ? "" : shortDay(d.d0, r[6]);
       var cells = now ? [[T.market, money(market)], [T.lowest, money(low)], [T.onSale, qty.toLocaleString("en-US")],
         [T.soldDay, sales === null ? '<span class="pending">' + esc(T.salesPending) + "</span>" : esc(sales)]]
         : [[T.market, '<span class="no-auc">' + esc(T.noAuctions) + '</span> <span class="pending">' + T.lastPrice.replace("{price}", money(market)).replace("{date}", esc(seen)) + "</span>"],
@@ -300,24 +324,21 @@
         [T.median30, median === null ? pendingOrDash(T.fromMed) : money(median)]);
       glance.innerHTML = cells.map(function (c) { return "<div><dt>" + esc(c[0]) + "</dt><dd>" + c[1] + "</dd></div>"; }).join("");
       var s = T.sellsFor.replace("{price}", money(market).replace(/<[^>]+>/g, "")).replace("{house}", label(key));
-      s += r[9] == null ? T.salesUnknown : r[9];
+      s += sales === null ? T.salesUnknown : r[7] >= 0 ? d.said[r[7]] : soldLine(sales);
       if (median) {
         var p = (market / median - 1) * 100;
         s += Math.abs(p) < 0.5 ? T.atMedian : T.vsMedian.replace("{pct}", Math.abs(p).toFixed(0)).replace("{dir}", p > 0 ? T.above : T.below);
       } else s += ".";
-      if (!now) s = T.notNow.replace("{house}", label(key)).replace("{price}", money(market).replace(/<[^>]+>/g, "")).replace("{date}", longDay(d.d0, r[8]));
+      if (!now) s = T.notNow.replace("{house}", label(key)).replace("{price}", money(market).replace(/<[^>]+>/g, "")).replace("{date}", longDay(d.d0, r[6]));
       sum.textContent = s;
       var net = market * (1 - cut(key));
       if (!d.v) verdict.innerHTML = "<strong>" + esc(T.vendorNone) + "</strong>";
       else if (!now) verdict.innerHTML = T.vendorNoAuctions.replace("{v}", money(d.v));
       else if (net > d.v) verdict.innerHTML = "<strong>" + esc(T.vendorAuction) + "</strong> " + T.vendorAuctionText.replace("{net}", money(net)).replace("{v}", money(d.v)).replace("{cut}", Math.round(cut(key) * 100));
       else verdict.innerHTML = "<strong>" + esc(T.vendorMerchant) + "</strong> " + T.vendorMerchantText.replace("{net}", money(net)).replace("{v}", money(d.v)).replace("{cut}", Math.round(cut(key) * 100));
-      var sp = d.spread[key];
-      spread.hidden = !sp;
-      if (sp) spread.innerHTML = T.spread.replace("{buy}", esc(label(sp[0]))).replace("{sell}", esc(label(sp[1]))).replace("{gain}", money(sp[2]));
       // Under two days of prices on this house: the bars of every house now
       // (drawn by build.py, the same for every house), this one highlighted.
-      bars(key, unpack(d.series[key]));
+      bars(key, unpack(d.series[place[key]]));
     }
     function bars(key, pts) {
       var card = document.querySelector(".chart-card"), on = pts.length < 2 && !!document.getElementById("ip-bars");

@@ -173,7 +173,12 @@ class Build(unittest.TestCase):
                     self.assertIn(f'data-collected="{COLLECTED}"', line, rel)
                 cfg = re.search(r'<script type="application/json" id="ac-market">(.*?)</script>', page)
                 self.assertIsNotNone(cfg, f"{rel}: the collection's time without the script")
-                fresh = json.loads(cfg.group(1).replace("<\\/", "</"))["fresh"]
+                # The words are in the script the page names, by its language.
+                src = re.search(r'<script src="([^"]*assets/build/market-[0-9a-f]+\.js)" defer></script>', page)
+                self.assertIsNotNone(src, rel)
+                with open(os.path.normpath(os.path.join(folder, src.group(1))), encoding="utf-8") as f:
+                    shared = json.loads(re.match(r"var AC_MARKET = (.*);\n", f.readline()).group(1))
+                fresh = shared["fresh"][json.loads(cfg.group(1).replace("<\\/", "</"))["lang"]]
                 self.assertEqual((fresh["lateAfter"], fresh["staleAfter"]), (freshness.LATE_AFTER, freshness.STALE_AFTER), rel)
                 self.assertIn("{when}", fresh["line"])
                 self.assertIn("{ago}", fresh["line"])

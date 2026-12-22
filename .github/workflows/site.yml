@@ -200,6 +200,8 @@ jobs:
           python3 site/tests/test_search.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
+          # The item pages' script against what the build wrote.
+          node site/test_item.mjs /tmp/site-fixture
           # The daily report's Discord post on the same data (printed, not sent).
           MARKET_DATA=site/tests/fixtures/market python3 site/report_discord.py --today 2026-12-14 \
             | jq -e '.embeds[0].fields | length == 6' > /dev/null

@@ -31,6 +31,7 @@ import datetime
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import shutil
@@ -1958,8 +1959,8 @@ FILE_BUDGET = 19_000
 
 def money(c):
     """Copper as the game writes it (1g 20s, 35s 4c, 1,240g), coloured; the
-    same as market.js's money()."""
-    c = int(round(c))
+    same as market.js's money() (a half rounds up in both)."""
+    c = math.floor(c + 0.5)
     g, rest = divmod(c, 10000)
     s, k = divmod(rest, 100)
     if g >= 100:
@@ -2038,9 +2039,11 @@ def updated_html(lang="en", cls="updated"):
     return f'<p class="{cls}"{when}>{esc(updated_text(lang))}</p>'
 
 
-def market_cfg(p, page, extra=None):
-    """The script's settings (houses, names, texts) and the script itself;
-    `extra`: more settings for the page (a guide's pages by house)."""
+def market_shared():
+    """The script's settings that are the same on every page (the houses,
+    their names, the texts, the months and the age's words by language):
+    published at the top of the script itself, which a browser keeps, and
+    not again in each of the thousands of pages."""
     names = {"regions": market.REGIONS, "rulesets": market.RULESETS, "factions": market.FACTIONS}
     texts = {
         "noHistory": MT["no_history"], "chartLabel": MT["chart_label"], "vsMerchant": MT["vs_merchant"],
@@ -2057,11 +2060,18 @@ def market_cfg(p, page, extra=None):
         "vendorNoAuctions": esc(MT["vendor_no_auctions"]), "buy": MT["buy"], "auction": MT["auction"],
         "bestLine": esc(MT["best_line"]), "bestVolume": esc(MT["best_volume"]), "bestStale": esc(MT["best_stale"]), "bestNote": market.FLIP_NOTE, "profNone": MT["prof_none"],
     }
-    t = T[p.lang]
-    fresh = {k: t["fresh_" + k] for k in ("line", "at", "on", "now", "min", "hour", "hours", "days", "late", "stale")}
-    fresh.update({"lateAfter": freshness.LATE_AFTER, "staleAfter": freshness.STALE_AFTER})
-    cfg = {"root": p.up, "page": page, "def": MARKET.default, "names": names, "texts": texts, "months": MONTHS[p.lang], "icons": ICON_HOST,
-           "houses": [[h["key"], h["region"], h["ruleset"], h["faction"]] for h in MARKET.houses], "fresh": fresh}
+    fresh = {}
+    for lang in T:
+        fresh[lang] = {k: T[lang]["fresh_" + k] for k in ("line", "at", "on", "now", "min", "hour", "hours", "days", "late", "stale")}
+        fresh[lang].update({"lateAfter": freshness.LATE_AFTER, "staleAfter": freshness.STALE_AFTER})
+    return {"def": MARKET.default, "names": names, "texts": texts, "months": {lang: MONTHS[lang] for lang in T}, "icons": ICON_HOST,
+            "houses": [[h["key"], h["region"], h["ruleset"], h["faction"]] for h in MARKET.houses], "fresh": fresh}
+
+
+def market_cfg(p, page, extra=None):
+    """The page's own settings for the script (the rest: market_shared) and
+    the script itself; `extra`: more of them (a guide's pages by house)."""
+    cfg = {"root": p.up, "page": page, "lang": p.lang}
     cfg.update(extra or {})
     data = json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return f'<script type="application/json" id="ac-market">{data}</script>\n<script src="{p.asset(MJS)}" defer></script>'
@@ -2196,19 +2206,20 @@ def craft_block(p, item, lv):
 
 def craft_payload(item, lv):
     """What market.js needs to work a recipe out on another house:
-    [[units made, [[material, units, merchant price or 0], …], {house: [market or 0, …]}], …]."""
+    [[units made, [[material, units, merchant price or 0], …], {house: [market or 0, …]}], …],
+    a house by its place in the list of houses."""
     rel = MARKET.relations
     out = []
     for r in ((rel.made_by.get(item) or [])[:lv["made"]] if rel else []):
         mats = [[i, n, rel.merchant_unit_price(i) or 0] for i, n in r["reagents"]]
         prices = {}
-        for h in MARKET.houses:
+        for n, h in enumerate(MARKET.houses):
             row = []
             for i, _n in r["reagents"]:
                 st = MARKET.stats(h["key"], i)
                 row.append(st["market"] if st and st["now"] else 0)
             if any(row):
-                prices[h["key"]] = row
+                prices[n] = row
         out.append([(r["made"][0] + r["made"][1]) / 2, mats, prices])
     return out
 
@@ -2461,7 +2472,7 @@ def summary(item, key):
     text += MT["sales_unknown"] if not s["words"] else s["words"][2]
     if s["median"]:
         d = (s["market"] / s["median"] - 1) * 100
-        text += MT["at_median"] if abs(d) < 0.5 else MT["vs_median"].format(pct=f"{abs(d):.0f}", dir=MT["above"] if d > 0 else MT["below"])
+        text += MT["at_median"] if abs(d) < 0.5 else MT["vs_median"].format(pct=math.floor(abs(d) + 0.5), dir=MT["above"] if d > 0 else MT["below"])
     else:
         text += "."
     return text
@@ -4241,33 +4252,55 @@ def pack_series(points):
     return b36(first) + "|" + ",".join(b36(by_day[d]) if d in by_day else "" for d in range(first, last + 1))
 
 
+def sold_line(cell):
+    """The usual line about sales under an item's name for a table's cell
+    "31,000 (28,000–32,000)": ", about 31,000 sold a day (28,000–32,000)";
+    None for a cell in words. The same as market.js's soldLine()."""
+    found = re.fullmatch(r"([\d,]+)( \(.+\))?", cell or "")
+    return f", about {found.group(1)} sold a day{found.group(2) or ''}" if found else None
+
+
 def item_payload(item, days, lv=None):
     """What market.js needs to show an item at another house; `days`: how
     many days of the other houses' charts (0: none, the page grows too big)."""
     m = MARKET
-    rows, series, spread = {}, {}, {}
+    # Nothing twice: a house is its place in the list of houses (market.js
+    # has the same list), the day a price was last seen only when it is not
+    # on sale now, the line about sales only when it is not the usual one
+    # around the table's cell, a spread once for its realm type's houses.
+    place = {h["key"]: n for n, h in enumerate(m.houses)}
+    rows, series, spread, said = {}, {}, [], []
     first = max(0, m.last - 89)
     for h in m.houses:
         s = m.stats(h["key"], item)
         if not s:
             continue
-        # Sales a day as the pages say them: the table's cell, then (last)
-        # the line under the item's name (market.js).
+        n = place[h["key"]]
         words = s["words"] or (None, None, None)
-        rows[h["key"]] = [s["market"], s["low"], s["qty"], s["auctions"], words[0], s["median"], s["change7"], 1 if s["now"] else 0, s["seen"], words[2]]
+        row = [s["market"], s["low"], s["qty"], words[0], s["median"], s["change7"]]
+        line = words[2] if words[2] != sold_line(words[0]) else None
+        if line and line not in said:
+            said.append(line)
+        if line or not s["now"]:
+            row += [s["seen"] if not s["now"] else -1]
+            if line:
+                row.append(said.index(line))
+        rows[n] = row
         pts = m.series(h["key"], item, days if h["key"] != m.default else 90)
         if pts:
-            series[h["key"]] = pack_series(pts)
+            series[n] = pack_series(pts)
         sp = m.spread(h["key"], item)
-        if sp:
-            spread[h["key"]] = [sp[0], sp[1], sp[2]]
+        if sp and [place[sp[0]], place[sp[1]], sp[2]] not in spread:
+            spread.append([place[sp[0]], place[sp[1]], sp[2]])
     data = {"v": m.items[item]["vendor"] or 0, "d0": m.days[0], "last": m.last, "first": first, "rows": rows, "series": series, "spread": spread}
+    if said:
+        data["said"] = said
     craft = craft_payload(item, lv) if lv and lv["live"] else None
     if craft:
         data["craft"] = craft
         data["ct"] = {"value": esc(MT["make_value"]), "profit": MT["make_profit"], "loss": MT["make_loss"], "unpriced": MT["make_unpriced"],
                       "one": MT["make_units_one"], "many": MT["make_units_many"]}
-    return json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
 
 def item_prices_now(item):
@@ -4514,7 +4547,8 @@ def item_page(item):
     # The bars replace an empty chart before any other part gives way; under
     # a line they come only with everything else whole.
     # Last, at a house count where even the leanest page is over its budget
-    # (the table of every house grows with them), the related items go too.
+    # (the table of every house grows with them), the related items go too;
+    # over it even so, the page is published as it is (check.py warns).
     plain = [(False, lv, w, True) for lv in RELATION_LEVELS for w in (90, 60, 30, 14, 0)]
     attempts = ([(True, lv, w, True) for lv in RELATION_LEVELS for w in (90, 0)] if bars_mode else [(True, RELATION_LEVELS[0], 90, True)]) + plain + [(False, None, 0, False)]
     for with_bars, lv, window, with_related in attempts:
@@ -4947,6 +4981,7 @@ def copy_assets():
     if MARKET:
         with open(os.path.join(src, "market.js"), "rb") as f:
             js = f.read()
+        js = b"var AC_MARKET = " + json.dumps(market_shared(), ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b";\n" + js
         MJS = "build/market-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
         with open(os.path.join(dst, MJS), "wb") as f:
             f.write(js)
