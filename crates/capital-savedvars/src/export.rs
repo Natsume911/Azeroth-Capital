@@ -965,7 +965,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
     }
 
     if let Some(schematics) = db.get("schematics").and_then(LuaValue::as_table) {
-        for (key, value) in &schematics.entries {
+        for (key, value) in schematics.entries.iter().take(MAX_LIST) {
             let Some(t) = value.as_table() else { continue };
             let spell = match key {
                 crate::lua::LuaKey::Int(i) => u32::try_from(*i).ok(),
@@ -1211,7 +1211,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
     }
 
     if let Some(points) = db.get("points").and_then(LuaValue::as_table) {
-        for (i, p) in points.entries.values().enumerate() {
+        for (i, p) in points.entries.values().take(MAX_LIST).enumerate() {
             let Some(p) = p.as_table() else { continue };
             let (Some(x), Some(y)) = (num(p, "x"), num(p, "y")) else { continue };
             if !(0.0..=100.0).contains(&x) || !(0.0..=100.0).contains(&y) {
@@ -1505,6 +1505,7 @@ fn schematic(spell_id: u32, t: &LuaTable) -> Option<Recipe> {
         .and_then(LuaValue::as_table)?
         .entries
         .values()
+        .take(MAX_LIST)
         .filter_map(|v| {
             let pair = v.as_table()?;
             Some(Reagent {
@@ -1803,6 +1804,9 @@ fn service_record(character_id: &str, list: &LuaTable, removed: &[capital_core::
     let entries: Vec<&LuaTable> = list.entries.values().filter_map(LuaValue::as_table).collect();
     let mut used: std::collections::HashSet<String> = entries.iter().filter_map(|e| service_id(e)).collect();
     used.extend(removed.iter().map(|r| r.id.clone()));
+    // The last suffix given to each time and spell: the next one starts
+    // from there, not from the first again.
+    let mut last: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut kept = Vec::new();
     for e in entries {
         let Some(at) = int(e, "at").filter(|a| *a > 0) else { continue };
@@ -1810,9 +1814,9 @@ fn service_record(character_id: &str, list: &LuaTable, removed: &[capital_core::
         let id = service_id(e).unwrap_or_else(|| {
             let base = derived_id(at, spell_id);
             let mut id = base.clone();
-            let mut k = 1;
+            let k = last.entry(base.clone()).or_insert(1);
             while used.contains(&id) {
-                k += 1;
+                *k += 1;
                 id = format!("{base}-{k}");
             }
             used.insert(id.clone());
@@ -2160,7 +2164,8 @@ fn num(t: &LuaTable, key: &str) -> Option<f64> {
     t.get(key)?.as_f64().filter(|v| v.is_finite())
 }
 
-/// Most entries read from one list of a character (invoices, holdings…).
+/// Most entries read from one list (a character's invoices and holdings, the
+/// points marked, the recipes read…).
 const MAX_LIST: usize = 5_000;
 
 fn list<'a>(t: &'a LuaTable, key: &str) -> impl Iterator<Item = &'a LuaTable> + 'a {
@@ -2768,6 +2773,28 @@ mod tests {
         // No reading time: no calendar.
         assert!(decode_file("AzerothCapitalDB = { schema = 2, calendar = { ev = {} } }").unwrap().calendar.is_none());
         assert!(decode_file("AzerothCapitalDB = { schema = 2 }").unwrap().calendar.is_none());
+    }
+
+    /// Lists the addon keeps short, written by hand to be long: read up to a
+    /// bound, and in a time that grows with their length alone.
+    #[test]
+    fn lists_longer_than_the_addon_keeps_are_cut() {
+        let guid = "Player-1-000000AA";
+        let points = "{ zone = \"Durotar\", x = 1, y = 2 },".repeat(6_000);
+        let schematics: String = (1..=6_000).map(|i| format!("[{i}] = {{ out = 1, r = {{ {{ 2, 1 }} }} }},")).collect();
+        let e = decode_file(&format!("AzerothCapitalDB = {{ schema = 2, points = {{ {points} }}, schematics = {{ {schematics} }} }}")).unwrap();
+        assert_eq!((e.points.len(), e.recipes.len()), (MAX_LIST, MAX_LIST));
+        let odd = "{ x = 900, y = 2 },".repeat(6_000);
+        let e = decode_file(&format!("AzerothCapitalDB = {{ schema = 2, points = {{ {odd} }} }}")).unwrap();
+        assert!(e.points.is_empty() && e.warnings.len() <= MAX_LIST, "{} warnings", e.warnings.len());
+        // Services without an id at the same second: each id is the next
+        // free one, found without going through those taken again.
+        let services = "{ at = 9 },".repeat(60_000);
+        let started = std::time::Instant::now();
+        let e = decode_file(&format!("AzerothCapitalDB = {{ schema = 2, characters = {{ [\"{guid}\"] = {{ guid = \"{guid}\", name = \"Liraen\", services = {{ {services} }} }} }} }}")).unwrap();
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+        assert_eq!(e.services.len(), capital_core::services::KEEP_SERVICES * 2);
+        assert_eq!(e.services[0].id, "9-0-60000");
     }
 
     #[test]

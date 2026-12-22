@@ -1371,13 +1371,41 @@ impl Engine {
             .into_iter()
             .filter(|p| p.zone == zone && kind.map(|k| p.kind == k).unwrap_or(true))
             .collect();
-        let wps: Vec<Waypoint> = points.iter().map(|p| Waypoint { x: p.x, y: p.y }).collect();
-        let order = plan_loop(&wps, 0);
-        let length = loop_length(&wps, &order);
-        let ordered: Vec<MapPoint> = order.iter().map(|i| points[*i].clone()).collect();
-        let way_commands = ordered.iter().map(way_command).collect();
-        Ok(RoutePlan { zone: zone.to_string(), map_id: ordered.first().and_then(|p| p.map_id), points: ordered, length, way_commands })
+        Ok(plan_route(zone, points))
     }
+
+    /// The route of each zone that has points, the points read once.
+    pub(crate) fn routes(&self, zones: &[String]) -> Result<Vec<RoutePlan>> {
+        let mut by_zone: HashMap<String, Vec<MapPoint>> = HashMap::new();
+        for p in self.map_points()? {
+            by_zone.entry(p.zone.clone()).or_default().push(p);
+        }
+        Ok(zones.iter().filter_map(|z| Some(plan_route(z, by_zone.remove(z)?))).collect())
+    }
+}
+
+/// The most points one route goes through: as many as the addon keeps in
+/// all. Planning takes the square of their number, at every export: a save
+/// with a hundred thousand of them (another addon's, one written by hand)
+/// held the app for minutes each time.
+const ROUTE_POINTS: usize = 2_000;
+
+/// The loop over `points` (the latest marked when there are more than
+/// [`ROUTE_POINTS`]).
+fn plan_route(zone: &str, mut points: Vec<MapPoint>) -> RoutePlan {
+    if points.len() > ROUTE_POINTS {
+        let mut latest: Vec<usize> = (0..points.len()).collect();
+        latest.sort_by_key(|i| std::cmp::Reverse(points[*i].at));
+        latest.truncate(ROUTE_POINTS);
+        latest.sort_unstable();
+        points = latest.into_iter().map(|i| points[i].clone()).collect();
+    }
+    let wps: Vec<Waypoint> = points.iter().map(|p| Waypoint { x: p.x, y: p.y }).collect();
+    let order = plan_loop(&wps, 0);
+    let length = loop_length(&wps, &order);
+    let ordered: Vec<MapPoint> = order.iter().map(|i| points[*i].clone()).collect();
+    let way_commands = ordered.iter().map(way_command).collect();
+    RoutePlan { zone: zone.to_string(), map_id: ordered.first().and_then(|p| p.map_id), points: ordered, length, way_commands }
 }
 
 /// `/way` command in TomTom syntax (`/way #mapID x y title` when the map id

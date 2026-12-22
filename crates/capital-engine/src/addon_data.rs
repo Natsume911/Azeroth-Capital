@@ -1298,7 +1298,7 @@ impl Engine {
         // below: it takes it on its own).
         let paid: Vec<(u32, i64, u64)> = self.held_costs().unwrap_or_default().into_iter().map(|(i, h)| (i, h.unit_cost, h.units)).collect();
         let trading = self.trading(market, None, now).ok();
-        let routes: Vec<RoutePlan> = zones.iter().filter_map(|z| self.route(z, None).ok()).filter(|r| !r.points.is_empty()).collect();
+        let routes: Vec<RoutePlan> = self.routes(zones).unwrap_or_default();
         // What probably sold while the game was closed first, then the
         // undercut auctions.
         let mut notices: Vec<Notice> = self.sold_notice(market, now).ok().flatten().into_iter().collect();

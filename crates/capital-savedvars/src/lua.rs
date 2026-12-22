@@ -216,7 +216,8 @@ impl<'a> Parser<'a> {
         let consumed = &self.src[..self.pos.min(self.src.len())];
         let line = consumed.iter().filter(|b| **b == b'\n').count() + 1;
         let column = consumed.iter().rev().take_while(|b| **b != b'\n').count() + 1;
-        ParseError { line, column, message: message.into() }
+        // (What was found is quoted: a word or number may be of any length.)
+        ParseError { line, column, message: message.into().chars().take(200).collect() }
     }
 
     fn expect(&mut self, b: u8) -> Result<(), ParseError> {
@@ -578,5 +579,10 @@ comment ]] }"#)
         let err = parse_file("A = 1\nB = @").unwrap_err();
         assert_eq!(err.line, 2);
         assert_eq!(err.column, 5);
+        // What was found is quoted, cut: the message is shown whole.
+        for text in ["a".repeat(100_000), format!("1{}", "e".repeat(100_000))] {
+            let err = parse_file(&format!("A = {text}")).unwrap_err();
+            assert!(err.message.chars().count() <= 200, "{} characters", err.message.len());
+        }
     }
 }

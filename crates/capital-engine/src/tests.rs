@@ -284,6 +284,24 @@ fn imports_points_json_safely() {
     assert!(e.import_map_points_json("not json", NOW).is_err());
 }
 
+/// A zone with more points than the addon keeps (a save written by hand,
+/// another addon's): planning takes the square of their number at every
+/// export, so a route goes through the latest marked alone.
+#[test]
+fn a_route_goes_through_as_many_points_as_the_addon_keeps() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let points = |n: usize, name: &str| {
+        let one: Vec<String> = (0..n).map(|i| format!(r#"{{"zone":"Z","x":{},"y":{},"name":"{name}"}}"#, i % 100, i / 100)).collect();
+        format!("[{}]", one.join(","))
+    };
+    e.import_map_points_json(&points(1_500, "old"), NOW - 60).unwrap();
+    e.import_map_points_json(&points(1_990, "new"), NOW).unwrap();
+    let r = e.route("Z", None).unwrap();
+    assert_eq!((r.points.len(), r.way_commands.len()), (2_000, 2_000));
+    assert_eq!(r.points.iter().filter(|p| p.name == "new").count(), 1_990, "the latest marked first");
+    assert_eq!(e.map_points().unwrap().len(), 3_490, "every point stays");
+}
+
 #[test]
 fn merchants_and_item_facts_from_the_addon_feed_trading() {
     let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
