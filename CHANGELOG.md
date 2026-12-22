@@ -8,6 +8,9 @@ The addon's section is also its release notes on CurseForge.
 ### Fixed
 - **Addon: the item tooltip flickered with a bag and a merchant's window open.** The game draws the tooltip under the mouse again five times a second. When it needed the name of an item the server does not answer for (a consumable of your raid nights, for instance), the addon asked for it at every redraw, and each answer had the whole block worked out again. An item's data is now asked for once, then at most twice more a minute apart; an answer that there is none has nothing worked out again; the addon only adds its lines and leaves showing the tooltip to the game; a merchant's window that tells of itself again with the same goods has nothing rebuilt.
 - **Addon: no lines in the game's comparison tooltips.** The two small tooltips with what you wear say what changes if you swap; the addon's price block no longer appears in them.
+- **Addon: another player's letter is not the auction house's.** A letter from a player with the subject of an expired or cancelled auction no longer ends an auction of yours in the addon's record, and goods sent to you against payment no longer count as held until you pay for them.
+- **Addon: a new version is heard from your guild and your group only.** A whisper from anyone else, or a version number no release has, is ignored.
+- **Website: the feedback form takes messages from the site's own pages only**, at most five in ten minutes from one address.
 
 ### Changed
 - **`/ac perf` says how still the item tooltip is**: how many times it was drawn again with the mouse on the same item, how many of those its text had changed (with the last item that did), and how much item data was asked of the server.

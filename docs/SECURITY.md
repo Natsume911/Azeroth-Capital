@@ -69,13 +69,21 @@ When an update fails, the apps can go back to the version before it (`crates/cap
 - No automation:
   - at the auction house and the profession window the game's own buttons buy, post, cancel and craft, on the player's click; the addon's own buttons that make one game action (the terminal's vendor flip *Buy*, *Today*'s craft step) make one per click, as the game requires;
   - no synthetic clicks, no loops or timers that call protected functions;
-  - no internet (the game gives addons none); the only message it sends is its version number on the game's hidden addon channel, to the guild and the group (`Updates.lua`, the options' "New versions" switch turns it off): no name, no data about the player; a version heard back is believed only if it is a plausible next one, and only the version and the time are kept.
+  - no internet (the game gives addons none); the only message it sends is its version number on the game's hidden addon channel, to the guild and the group (`Updates.lua`, the options' "New versions" switch turns it off): no name, no data about the player; a version heard back is believed only from the guild or the group (anyone can whisper an addon) and only if it is a plausible next one, and only the version and the time are kept.
 - Every event handler is isolated with `pcall`: an API that changes in a client build does not break the rest.
 - Events unknown to the client are ignored.
 - The namespace stays private; the public API, `AzerothCapitalAPI`, is read-only. Other addons share the game's Lua environment, so they can still read and change the addon's saved table and data file: the desktop app treats the save as hostile input (see the table above), and the only spell a profession button can cast is a profession the game reports for the character.
 - A purchase is matched to its own auction and recorded once: a bid answered late, after an unrelated error, is counted once and never asked for again. One key press is one step, even with a binding that sends key down and key up.
 - The path's shopping, sent again, counts what was bought since its quantities were counted (the app's export, or bags, bank and mail for the addon's own path).
 - Opening an item's page at the auction house calls the game's own `AuctionHouseFrame:SelectBrowseResult`, as the game's result list does (or types the name in its search bar): it buys nothing, and buying stays the game's own button, pressed by the player. TomTom and the map pin are only given a position and a name; the copy box only shows text (the game cannot write the clipboard). Names noted from the game (an NPC's, a zone's) are cut to 60 characters and shown as plain text.
+- A letter from another player ends no auction in the addon's record, whatever its subject says, and goods sent against payment do not count as held.
+- The world catalogue's data comes from a data set others write (`scripts/build-world-pack.py`): builds, days, ids and names enter the generated Lua file only in their own form (a build is numbers and dots, a day is a date, a name has no escape code); anything else is left out.
+
+## Website
+
+- Static pages with a Content-Security-Policy written by the build (`site/build.py`): only the site's own scripts run, the few inside a page named by their hash; `site/check.py` refuses a page with any other. No third-party script, font or request.
+- Names from the market data are escaped in the pages, and cannot end or swallow the script block they are in (`site/tests/test_security.py`).
+- The feedback form's function (`site/functions/api/feedback.js`) takes only the site's own pages, at most 8 KB, at most five messages in ten minutes from one address (counted in the function's memory only, never written down). The message reaches Discord with mentions off and no link hidden behind words; the webhook is the function's secret.
 
 ## Engine robustness
 
@@ -88,6 +96,8 @@ When an update fails, the apps can go back to the version before it (`crates/cap
 
 - Workflows use only GitHub's own actions (`actions/*`); the Rust toolchain comes from `rustup`, already on the runners. Checkouts keep no credentials.
 - A release is built and attached only from a tag whose commit is on `main`, and without restoring any cache. Its files carry build-provenance statements (`gh attestation verify <file> -R Natsume911/Azeroth-Capital`), made before any file is attached, for the Mac and the Windows files alike.
+- The program that publishes the website is installed from a lock with the hash of every package (`site/deploy`), without running install scripts; the collector and the apps are compiled without the job's keys in the environment.
+- Text written by others (an issue's title and body) reaches a script only through environment variables and `jq`, and Discord with mentions off and links that show their address. A pull request from a fork never stands for one of the project's own (`scripts/test_workflows.py`).
 - The CurseForge token is given only to the step that publishes, only from a commit on `main`, and reaches `curl` through standard input, never its command line.
 - The website's publishing permissions belong to its deploy job alone.
 - Pull requests from forks get no secrets. **Recommended repository setting:** require approval for workflow runs from every external contributor (Settings → Actions → General), so that no outside run ever appears among the project's builds.
@@ -95,6 +105,21 @@ When an update fails, the apps can go back to the version before it (`crates/cap
 ## Reporting a problem
 
 Open a private issue (Security advisory) on the repository. Never paste credentials, SavedVariables files or databases into public issues: they contain your characters' data.
+
+## Audit of 22 December 2026: addon, website, scripts and workflows
+
+Every finding was reproduced before it was fixed, and has a test.
+
+| Severity | Problem | Fix |
+|---|---|---|
+| High | A day or a build name in the third-party data set behind the world catalogue could end the generated file's comment and run as Lua in the released addon, or write outside the script's folder; a name could carry an escape code | Each value taken only in its own form |
+| Low | Another site's page could post through the feedback form, and nothing slowed a flood from one address or an endless body | Own pages only, five messages in ten minutes, 8 KB read at most |
+| Low | The website had no Content-Security-Policy, and an item's name holding an HTML comment could swallow the rest of its page | A policy naming the site's own scripts; such names escaped |
+| Low | An item's name or an issue's text could be a link with a hidden address in the project's Discord posts | The address shows |
+| Low | A fork's pull request from a branch called like the workflow's own made it skip that Blizzard article | Only this repository's branches count |
+| Low | The program that publishes the website brought whatever package versions were newest, beside the publishing token; build scripts of packages ran with the job's keys in the environment | A lock with hashes; builds without the keys |
+| Low | Any player could whisper the addon a made-up version, a new one each time | Heard from the guild and the group only, within twenty patch numbers |
+| Low | A player's letter called *Auction cancelled: …* ended one of your auctions in the addon's record, and goods sent against payment counted as held | Only the auction house's own letters; goods to pay for left out |
 
 ## Audit of 8 December 2026
 
