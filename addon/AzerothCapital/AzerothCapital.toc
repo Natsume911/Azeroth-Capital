@@ -73,6 +73,7 @@ Terminal.lua
 Hud.lua
 Recap.lua
 Goal.lua
+Want.lua
 VendorUI.lua
 Results.lua
 Welcome.lua

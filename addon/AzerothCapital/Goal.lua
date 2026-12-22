@@ -1056,8 +1056,28 @@ local function reserveShare()
 	return (S and S.RESERVE) or 0.25
 end
 
--- Sets the goal (presets only).
-function G.Set(target, days, chip)
+-- What a goal keeps of its start (Want.lua): its gold, day, seconds and
+-- items then, the first chance said and its likely day, the item's first
+-- price.
+G.START = { "g0", "d0", "s0", "had", "p0", "l0", "t0" }
+
+-- Where a goal starts: the character's gold, the day and the seconds
+-- played then, how many of the wanted item it has. One set over a day ago
+-- (by the app, by a version before this one): its start is not known, and
+-- is not made up.
+function G.Begin(c, g)
+	local P, d = ns.Play, today()
+	if ns.Now() - num(g.at) > 86400 then
+		g.g0, g.d0, g.s0, g.p0 = false, false, false, false
+		return
+	end
+	g.g0, g.d0, g.s0 = (GetMoney and GetMoney()) or 0, d, floor(P and P.Day and P.Day(c, d).seconds or 0)
+	g.had = g.i and ns.Want and ns.Want.Held(g.i) or nil
+end
+
+-- Sets the goal: an amount and a deadline of the presets, or the price of
+-- an item wanted (`item`, its id: Want.lua).
+function G.Set(target, days, chip, item)
 	target, days = tonumber(target), tonumber(days)
 	local okDays = false
 	for _, d in ipairs(G.DEADLINES) do if d == days then okDays = true end end
@@ -1067,9 +1087,17 @@ function G.Set(target, days, chip)
 	local old = type(c.goal) == "table" and c.goal or {}
 	-- The same target and deadline with another time a day: the deadline
 	-- stays where it was (one that passed starts again).
-	local same = tonumber(old.t) == floor(target) and tonumber(old.d) == days and tonumber(old.at)
+	item = finite(tonumber(item)) and tonumber(item) or nil
+	local same = tonumber(old.t) == floor(target) and tonumber(old.d) == days and old.i == item and not old.kept and tonumber(old.at)
 	if same and same + days * 86400 <= ns.Now() then same = nil end
-	c.goal = { t = floor(target), d = days, chip = chip or "usual", at = same or ns.Now(), cp = old.cp, open = openOf(old) }
+	local goal = { t = floor(target), d = days, chip = chip or "usual", at = same or ns.Now(), cp = old.cp, open = openOf(old), i = item }
+	if same then
+		for _, k in ipairs(G.START) do goal[k] = old[k] end
+	else
+		if ns.Want then ns.Want.Dropped(c) end
+		G.Begin(c, goal)
+	end
+	c.goal = goal
 	if not c.goal.open then G.Open(c) end
 	if ns.Touch then ns.Touch() end
 	return true
@@ -1078,6 +1106,7 @@ end
 function G.Clear()
 	local g, c = record()
 	if not g then return false end
+	if ns.Want then ns.Want.Dropped(c) end
 	c.goal = nil
 	-- When: a goal the app set before then is not taken back (G.FromApp).
 	c.goalOff = ns.Now()
@@ -1099,6 +1128,7 @@ function G.FromApp()
 	local off = tonumber(a.off)
 	if off then
 		if not (own and off > num(own.at)) then return nil end
+		if ns.Want then ns.Want.Dropped(c) end
 		c.goal, c.goalOff = nil, off
 		if ns.Touch then ns.Touch() end
 		return "cleared"
@@ -1108,7 +1138,9 @@ function G.FromApp()
 	for _, x in ipairs(G.DEADLINES) do if x == d then okDays = true end end
 	if not (t and t > 0 and okDays and at and G.CHIPS[a.chip]) then return nil end
 	if at <= math.max(num(own and own.at), num(c.goalOff)) then return nil end
-	c.goal = { t = floor(t), d = d, chip = a.chip, at = at, cp = own and own.cp, open = openOf(own) }
+	if ns.Want then ns.Want.Dropped(c) end
+	c.goal = { t = floor(t), d = d, chip = a.chip, at = at, cp = own and own.cp, open = openOf(own), i = finite(tonumber(a.i)) and tonumber(a.i) or nil }
+	G.Begin(c, c.goal)
 	if ns.Touch then ns.Touch() end
 	return "set"
 end
@@ -1124,7 +1156,16 @@ function G.Get()
 		target = g.t, days = g.d, chip = chip, at = num(g.at), deadline = deadline,
 		daysLeft = math.max(0, math.ceil((deadline - ns.Now()) / 86400)),
 		minutes = minutes, measured = measured, share = G.PlayShare(known, played), reserve = reserveShare(),
+		item = finite(g.i) and g.i or nil, was = finite(g.t0) and g.t0 or nil, done = finite(g.done) and g.done or nil, had = finite(g.had) and g.had or nil,
 	}
+end
+
+-- The goal in words: «100g», or the item wanted with its price, «Flying
+-- Tiger Goggles (45g)».
+function G.Name(g)
+	local name = g.item and ns.Items and ns.Items.Name(g.item)
+	if not name then return ns.Coins(g.target) end
+	return string.format("%s (%s)", ns.Plain(name), ns.Coins(g.target))
 end
 
 -- ---------------------------------------------------------- activities
@@ -1370,18 +1411,35 @@ end
 function G.State()
 	local g = G.Get()
 	if not g then return nil end
-	local acts = G.Activities()
+	local input, r = G.InputOf(g)
+	input.seed = G.SeedOf(g.target, g.days, floor(g.at / 86400))
+	return input, g, r
+end
+
+-- The input of a goal `g` (target, daysLeft, minutes, share, reserve).
+function G.InputOf(g)
 	local r = G.Realised()
-	local cash = (GetMoney and GetMoney()) or 0
-	local input = G.Input(acts, cash, g.target, math.max(g.daysLeft, 1), g.minutes)
+	local input = G.Input(G.Activities(), (GetMoney and GetMoney()) or 0, g.target, math.max(g.daysLeft, 1), g.minutes)
 	input.played = playedToday(ns.Char())
 	input.onSale = ns.Auctions and ns.Auctions.Coming and ns.Auctions.Coming() or 0
 	input.playShare = g.share or 1
 	input.reserve = g.reserve
 	input.realised = r.factor
 	input.daySd = r.spread
-	input.seed = G.SeedOf(g.target, g.days, floor(g.at / 86400))
-	return input, g, r
+	return input, r
+end
+
+-- The input of any amount, at the goal's play time (the usual one without
+-- a goal), as far as the ladder looks (Want.lua W.Reach).
+function G.InputTo(target)
+	local c = ns.Char and ns.Char()
+	if not c then return nil end
+	local g = G.Get()
+	if not g then
+		local days, known, played = playDays(c)
+		g = { minutes = (G.ChipMinutes("usual", days)), share = G.PlayShare(known, played), reserve = reserveShare() }
+	end
+	return (G.InputOf({ target = target, daysLeft = G.HORIZON, minutes = g.minutes, share = g.share, reserve = g.reserve }))
 end
 
 -- The plan's gold an hour today (its blocks with a figure), nil without.
@@ -1427,6 +1485,12 @@ end
 -- The goal a result was worked out for.
 local function goalId(g) return table.concat({ g.target, g.days, g.at }, ":") end
 
+-- The last odds worked out for the goal now, nil without.
+function G.KeptOdds()
+	local g, c = G.Get(), cache.odds
+	return g and c and c.id == goalId(g) and c.value or nil
+end
+
 -- Whether a result kept still holds for these signatures.
 local function holds(c, coarse, fine)
 	if not (c and c.coarse == coarse) then return false end
@@ -1436,6 +1500,7 @@ end
 local function keep(name, input, g, value)
 	local coarse, fine = signatures(input, g)
 	cache[name] = { coarse = coarse, fine = fine, at = ns.Now(), value = value, id = goalId(g) }
+	if name == "odds" and ns.Want then ns.Want.Said(value) end
 	return value
 end
 
@@ -1490,7 +1555,7 @@ function G.Switch()
 	local c = cache.longer
 	local alt = g and c and c.id == goalId(g) and c.value and c.value.alt
 	if not alt then return false end
-	return G.Set(alt.target, alt.days, g.chip)
+	return G.Set(alt.target, alt.days, g.chip, alt.target == g.target and g.item or nil)
 end
 
 -- ------------------------------------------------------- for the pages
@@ -1635,7 +1700,7 @@ end
 function G.Steps()
 	local v = ns.Memo("goal.steps", function()
 		local g = G.Get()
-		if not g or g.daysLeft <= 0 or ((GetMoney and GetMoney()) or 0) >= g.target then return false end
+		if not g or g.done or g.daysLeft <= 0 or ((GetMoney and GetMoney()) or 0) >= g.target then return false end
 		local steps, over = G.Next()
 		return { steps = steps, over = over, acts = G.Activities() }
 	end)
@@ -1653,6 +1718,13 @@ local function playedSince(c, day, seconds)
 		total = total + P.Day(c, d).seconds - (d == day and num(seconds) or 0)
 	end
 	return math.max(total, 0)
+end
+
+-- The minutes played since the goal `g` of character `c` was set, nil when
+-- its start was not kept.
+function G.MinutesSince(c, g)
+	if not (finite(g.d0) and finite(g.s0)) then return nil end
+	return playedSince(c, g.d0, g.s0) / 60
 end
 
 local function encode(cp)
@@ -1747,6 +1819,7 @@ ns.On("PLAYER_ENTERING_WORLD", function(_, initial, reload)
 	G.entered = true
 	ns.Safe(G.FromApp)
 	ns.Safe(G.OnEnter, initial, reload)
+	if ns.Want then ns.Safe(ns.Want.Check) end
 end)
 ns.On("PLAYER_LOGOUT", function() ns.Safe(G.OnLogout) end)
 
@@ -1851,6 +1924,8 @@ function G.SwitchText(alt, g, lang)
 	return string.format(TL(lang, "Passa a %s in %s", "Switch to %s in %s"), ns.Coins(alt.target), span)
 end
 
+G.RIDING, G.RIDING_LEVEL = 100 * 10000, 40
+
 function G.Amounts()
 	local cash = (GetMoney and GetMoney()) or 0
 	local list, seen, out = { G.NextRound(cash) }, {}, {}
@@ -1870,7 +1945,21 @@ function G.Presets(lang)
 	local c = ns.Char and ns.Char()
 	local days = c and (playDays(c)) or {}
 	local out = { amounts = {}, spans = {}, chips = {} }
-	for _, v in ipairs(G.Amounts()) do out.amounts[#out.amounts + 1] = { value = v, label = ns.Coins(v) } end
+	-- The item wanted, while it is the goal; then the amounts. The first
+	-- riding training is what most new characters save for: about 100 gold
+	-- at level 40, the riding trainer says exactly.
+	local g = G.Get()
+	if g and g.item and not g.done then
+		out.amounts[1] = { value = g.target, label = string.format(TL(lang, "questo oggetto (%s)", "this item (%s)"), ns.Coins(g.target)), tip = G.Name(g) }
+	end
+	local young = ((UnitLevel and UnitLevel("player")) or 60) < G.RIDING_LEVEL
+	for _, v in ipairs(G.Amounts()) do
+		if #out.amounts < 5 and not (out.amounts[1] and out.amounts[1].value == v) then
+			local riding = young and v == G.RIDING
+			out.amounts[#out.amounts + 1] = { value = v, label = riding and string.format(TL(lang, "%s mount", "%s mount"), ns.Coins(v)) or ns.Coins(v),
+				tip = riding and TL(lang, "Circa quanto costa il primo addestramento per cavalcare, al livello 40: il prezzo esatto lo dice l'istruttore.", "About what the first riding training costs, at level 40: the riding trainer says the exact price.") or nil }
+		end
+	end
 	for _, d in ipairs(G.DEADLINES) do
 		local w = SPAN_WORDS[d]
 		out.spans[#out.spans + 1] = { value = d, label = w and TL(lang, w[1], w[2]) or string.format(TL(lang, "%d giorni", "%d days"), d) }
@@ -1909,20 +1998,36 @@ function G.Card(lang)
 	local cash = (GetMoney and GetMoney()) or 0
 	local card = { goal = g, gold = cash, progress = clamp(cash / math.max(g.target, 1), 0, 1) }
 	card.have = string.format(TL(lang, "%s di %s", "%s of %s"), ns.Coins(cash), ns.Coins(g.target))
-	if cash >= g.target then
-		card.state = "achieved"
-		card.title = string.format(TL(lang, "Obiettivo raggiunto: %s", "Goal reached: %s"), ns.Coins(g.target))
+	card.name = G.Name(g)
+	local W = ns.Want
+	-- Its gold was there: reached, though the gold is spent since.
+	if g.done or cash >= g.target then
+		card.state, card.progress = "achieved", 1
+		if g.item and W and W.Bought(g) then
+			card.title = string.format(TL(lang, "È tuo: %s", "It's yours: %s"), card.name)
+		elseif g.item and cash >= g.target then
+			card.buy = g.item
+			card.title = string.format(TL(lang, "Hai l'oro per %s: ora compralo.", "You have the gold for %s: now buy it."), card.name)
+		else
+			card.title = string.format(TL(lang, "Obiettivo raggiunto: %s", "Goal reached: %s"), card.name)
+		end
 		card.line = TL(lang, "Scegli il prossimo:", "Choose the next one:")
+		card.record, card.share = W and W.RecordText(lang) or nil, W and W.ShareText(W.LastReached(), lang) or nil
 		return card
 	end
 	if g.daysLeft <= 0 then
 		card.state = "expired"
 		card.title = string.format(TL(lang, "Tempo scaduto: sei a %s di %s", "Time is up: you are at %s of %s"), ns.Coins(cash), ns.Coins(g.target))
+		if g.item then card.title = card.title .. " · " .. card.name end
 		card.line = TL(lang, "Scegli il prossimo:", "Choose the next one:")
+		card.record = W and W.RecordText(lang) or nil
 		return card
 	end
-	local head = string.format(TL(lang, "%s entro %s", "%s by %s"), ns.Coins(g.target), G.WhenText(g.deadline, lang))
+	local head = string.format(TL(lang, "%s entro %s", "%s by %s"), card.name, G.WhenText(g.deadline, lang))
 	card.head = head
+	if g.was and g.was ~= g.target then
+		card.moved = string.format(TL(lang, "Il prezzo è cambiato: %s, era %s quando l'hai scelto.", "Its price moved: %s, it was %s when you chose it."), ns.Coins(g.target), ns.Coins(g.was))
+	end
 	local shown = G.Shown() or {}
 	local o = shown.odds
 	card.odds, card.pending = o, shown.pending
@@ -1981,15 +2086,19 @@ end
 -- `kept`: only what is kept (the logout itself, a reload).
 function G.SessionSummary(kept)
 	local g = G.Get()
+	-- (A goal reached in a session before this one has been told.)
+	local o = openOf((record()))
+	if g and g.done and o and finite(o.at) and g.done < o.at then return nil end
 	local cp = g and G.Checkpoint()
 	if not (cp and cp.minutes >= G.MIN_SESSION) then return nil end
-	local out = { planned = cp.planned, real = cp.gold, minutes = cp.minutes, target = g.target, deadline = g.deadline }
-	if ((GetMoney and GetMoney()) or 0) >= g.target then
+	local out = { planned = cp.planned, real = cp.gold, minutes = cp.minutes, target = g.target, deadline = g.deadline, name = G.Name(g) }
+	if g.done or ((GetMoney and GetMoney()) or 0) >= g.target then
 		out.reached = true
 		return out
 	end
 	if g.daysLeft <= 0 then return out end
-	local o, at
+	local at
+	o = nil
 	if kept or (ns.InCombat and ns.InCombat()) then
 		local c = cache.odds
 		if c and c.id == goalId(g) then o, at = c.value, c.at end
@@ -2018,9 +2127,9 @@ function G.SessionText(s, lang)
 		parts[1] = string.format(TL(lang, "Sessione: reale %s, ancora nessuna previsione", "This session: real %s, no forecast yet"), real)
 	end
 	if s.reached then
-		parts[2] = string.format(TL(lang, "Obiettivo raggiunto: %s", "Goal reached: %s"), ns.Coins(num(s.target)))
+		parts[2] = string.format(TL(lang, "Obiettivo raggiunto: %s", "Goal reached: %s"), s.name or ns.Coins(num(s.target)))
 	elseif finite(s.p) and finite(s.deadline) and s.deadline > ns.Now() then
-		parts[2] = string.format(TL(lang, "%s entro %s", "%s by %s"), ns.Coins(num(s.target)), G.WhenText(s.deadline, lang)) .. ": " .. G.PercentText(s.p, lang)
+		parts[2] = string.format(TL(lang, "%s entro %s", "%s by %s"), s.name or ns.Coins(num(s.target)), G.WhenText(s.deadline, lang)) .. ": " .. G.PercentText(s.p, lang)
 		if finite(s.likely) then parts[3] = string.format(TL(lang, "probabile entro %s", "likely by %s"), G.WhenText(s.likely, lang)) end
 	end
 	return table.concat(parts, " · ")
@@ -2053,10 +2162,10 @@ function G.Lines(lang)
 	end
 	local out = {}
 	out[#out + 1] = string.format(TL(lang, "Obiettivo: %s in %d giorni (ne restano %d), %d min al giorno", "Goal: %s in %d days (%d left), %d min a day"),
-		ns.Coins(g.target), g.days, g.daysLeft, floor(g.minutes + 0.5))
+		G.Name(g), g.days, g.daysLeft, floor(g.minutes + 0.5))
 	-- Reached: said as the card says it (no odds, no steps of a goal done).
-	if ((GetMoney and GetMoney()) or 0) >= g.target then
-		out[#out + 1] = string.format(TL(lang, "Obiettivo raggiunto: %s", "Goal reached: %s"), ns.Coins(g.target))
+	if g.done or ((GetMoney and GetMoney()) or 0) >= g.target then
+		out[#out + 1] = G.Card(lang).title
 		return out
 	end
 	if g.daysLeft <= 0 then
@@ -2130,6 +2239,21 @@ function G.Command(rest)
 	-- The invitation put away on Today (Terminal.lua) comes back.
 	local settings = ns.db and ns.db.settings
 	if settings and settings.goalInvite == false then settings.goalInvite = nil end
+	-- An item's link: that item is the goal (Want.lua).
+	local item = tostring(rest or ""):match("item:(%d+)")
+	if item and ns.Want then
+		local done, why = ns.Want.Set(item)
+		if not done then
+			ns.Print(why or T("Non posso farne un obiettivo.", "It cannot be a goal."))
+			return
+		end
+		words = {}
+	elseif (words[1] == "storia" or words[1] == "history") and ns.Want then
+		local lines = ns.Want.Lines()
+		ns.Print(lines[1])
+		for i = 2, #lines do print(lines[i]) end
+		return
+	end
 	if words[1] == "clear" or words[1] == "togli" then
 		G.Clear()
 		ns.Print(T("Obiettivo tolto.", "Goal cleared."))
@@ -2151,8 +2275,8 @@ function G.Command(rest)
 				chip = w
 			end
 		end
-		if not (target and G.Set(target, days, chip)) then
-			ns.Print(T("Obiettivo: /ac goal 50|100|250|500|next week|2weeks|month short|usual|long", "Goal: /ac goal 50|100|250|500|next week|2weeks|month short|usual|long"))
+		if not (target and G.Set(target, days, chip, current and current.target == target and not current.done and current.item or nil)) then
+			ns.Print(T("Obiettivo: /ac goal 50|100|250|500|next week|2weeks|month short|usual|long, o /ac goal e il link di un oggetto (Maiusc+clic)", "Goal: /ac goal 50|100|250|500|next week|2weeks|month short|usual|long, or /ac goal and an item's link (Shift-click)"))
 			return
 		end
 	end

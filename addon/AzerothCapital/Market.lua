@@ -723,6 +723,9 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 		local c = context.color
 		tooltip:AddLine(context.text, c[1], c[2], c[3], true)
 	end
+	-- Dearer than the gold now: when it can be bought (Want.lua).
+	local when = min and plain and ns.Want and ns.Want.Tip and ns.Want.Tip(itemID) or nil
+	if when then tooltip:AddLine(when, INFO[1], INFO[2], INFO[3], true) end
 
 	-- How old the prices are: under Shift, or in amber once they are old.
 	local age = min and priceAge(itemID, source, d, variant) or nil

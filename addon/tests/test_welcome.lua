@@ -403,11 +403,12 @@ do
 		return table.concat(out, " ")
 	end
 	local function chip(list, label)
-		for _, b in ipairs(list) do if b:IsShown() and b.label:GetText() == label then return b end end
+		-- (Under level 40, 100g is the riding training's too: "100g mount".)
+		for _, b in ipairs(list) do if b:IsShown() and (b.label:GetText() == label or b.label:GetText() == label .. " mount") then return b end end
 	end
 	local c = card()
 	check(f:IsShown() and Wc.Active() and Wc.TodayFirst() and not c.rows[4].done and c.rows[4].title == "4. Choose a goal", "the welcome under way, the goal to choose")
-	check(chips(f.amounts) == "10g 50g 100g 250g 500g" and chips(f.spans) == "1 week 2 weeks 1 month", "its chips on the card: the amounts, the deadlines: " .. chips(f.amounts) .. " / " .. chips(f.spans))
+	check(chips(f.amounts) == "10g 50g 100g mount 250g 500g" and chips(f.spans) == "1 week 2 weeks 1 month", "its chips on the card: the amounts, the deadlines: " .. chips(f.amounts) .. " / " .. chips(f.spans))
 	for _, b in ipairs(f.amounts) do seen[#seen + 1] = tostring(b.label:GetText()) end
 	for _, b in ipairs(f.spans) do seen[#seen + 1] = tostring(b.label:GetText()) end
 	-- Today, the first time: the five steps, and the same chips under them.
@@ -473,7 +474,8 @@ do
 	ns.Command("start")
 	check(not ns.World.Loaded() and Wc.TodayFirst(), "the catalogue not loaded yet, the welcome under way")
 	local function chip(list, label)
-		for _, b in ipairs(list) do if b:IsShown() and b.label:GetText() == label then return b end end
+		-- (Under level 40, 100g is the riding training's too: "100g mount".)
+		for _, b in ipairs(list) do if b:IsShown() and (b.label:GetText() == label or b.label:GetText() == label .. " mount") then return b end end
 	end
 	-- (Timers kept until run, as frames: the load is put off to them.)
 	local held, after = {}, C_Timer.After

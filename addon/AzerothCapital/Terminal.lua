@@ -1338,7 +1338,9 @@ function T.PickGoal(group, value)
 	local done = false
 	-- The play time alone waits for the rest, unless a goal is being changed.
 	if pick.target and pick.days and (group ~= "chip" or pick.changing) then
-		done = G.Set(pick.target, pick.days, pick.chip or (g and g.chip) or "usual")
+		-- (Its price chosen again: the item wanted stays.)
+		local item = g and not g.done and g.target == pick.target and g.item or nil
+		done = G.Set(pick.target, pick.days, pick.chip or (g and g.chip) or "usual", item)
 		if done then T.goalPick = nil end
 	end
 	T.Refresh()
@@ -1444,6 +1446,16 @@ function T.BuildGoal(p)
 	g.change = smallButton(g, function() T.ChangeGoal(true) end)
 	g.clear = smallButton(g, T.ClearGoal)
 	g.cancel = smallButton(g, function() T.ChangeGoal(false) end)
+	-- The gold for the item wanted is there: where it is bought. A goal
+	-- reached: its line to copy. How the goals went, and a price that moved.
+	g.buy = smallButton(g, function()
+		if ns.Want.Buy() then return end
+		local goal = ns.Goal.Get()
+		ns.Items.Copy(ns.Items.Name(goal and goal.item) or "", ns.T("Asta chiusa: copia il nome e incollalo nella sua ricerca", "Auction house closed: copy the name and paste it in its search"))
+	end)
+	g.share = smallButton(g, function() ns.Want.Share() end)
+	g.record = text(g, Th.Font("muted"), 500)
+	g.moved = text(g, Th.Font("body"), 500)
 	-- The invitation put away: the game's small close button.
 	g.hide = CreateFrame("Button", nil, g, "UIPanelCloseButton")
 	g.hide:SetSize(22, 22)
@@ -1568,7 +1580,7 @@ function T.FillGoal(p, top)
 	local wasGoal, wasSteps = HOME.goalH, HOME.stepsH
 	local pick = T.goalPick
 	local picking = card and (card.state == "none" or card.state == "achieved" or card.state == "expired" or (pick and pick.changing))
-	for _, w in ipairs({ g.change, g.clear, g.cancel, g.hide, g.have, g.lever, g.note, g.bar, g.back, g.longer, g.switch }) do w:Hide() end
+	for _, w in ipairs({ g.change, g.clear, g.cancel, g.hide, g.have, g.lever, g.note, g.bar, g.back, g.longer, g.switch, g.buy, g.share, g.record, g.moved }) do w:Hide() end
 	if not card or (card.state == "none" and T.GoalHidden() and not pick) then
 		g:Hide()
 		HOME.goalH = 0
@@ -1594,10 +1606,33 @@ function T.FillGoal(p, top)
 				g.title:Hide()
 			else
 				-- Reached, or the deadline passed: said over the chips.
+				local bx = -8
+				if card.share then
+					g.share:SetText(ns.T("Racconta", "Share"))
+					g.share:ClearAllPoints()
+					g.share:SetPoint("TOPRIGHT", g, "TOPRIGHT", bx, -5)
+					g.share:Show()
+					bx = bx - 74
+				end
+				if card.buy then
+					g.buy:SetText(ns.T("Compralo", "Buy it"))
+					g.buy:ClearAllPoints()
+					g.buy:SetPoint("TOPRIGHT", g, "TOPRIGHT", bx, -5)
+					g.buy:Show()
+					bx = bx - 74
+				end
 				g.title:SetText(TX.accent .. card.title .. "|r")
-				g.title:SetWidth(HOME.width - 24)
+				g.title:SetWidth(HOME.width - 24 + bx + 8)
 				g.title:Show()
 				y = -26
+				if card.record then
+					g.record:ClearAllPoints()
+					g.record:SetPoint("TOPLEFT", g, "TOPLEFT", 12, y)
+					g.record:SetWidth(HOME.width - 24)
+					g.record:SetText(card.record)
+					g.record:Show()
+					y = y - 16
+				end
 			end
 			if corner then
 				corner:ClearAllPoints()
@@ -1638,6 +1673,14 @@ function T.FillGoal(p, top)
 			g.have:SetText(card.have .. " · " .. string.format(ns.T("%d min al giorno", "%d min a day"), math.floor(card.goal.minutes + 0.5)))
 			g.have:Show()
 			y = -46
+			if card.moved then
+				g.moved:ClearAllPoints()
+				g.moved:SetPoint("TOPLEFT", g, "TOPLEFT", 12, y)
+				g.moved:SetWidth(HOME.width - 24)
+				g.moved:SetText(card.moved)
+				g.moved:Show()
+				y = y - 16
+			end
 			if card.note then
 				g.note:ClearAllPoints()
 				g.note:SetPoint("TOPLEFT", g, "TOPLEFT", 12, y)
@@ -2267,6 +2310,22 @@ local function buildMarket(p)
 	p.copy:SetScript("OnClick", function()
 		if T.item then ns.Items.Copy(ns.Items.Name(T.item) or "") end
 	end)
+	-- Too dear for the gold now: one click makes it the goal (Want.lua).
+	p.want = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
+	p.want:SetSize(100, 18)
+	p.want:SetText(ns.T("Voglio questo", "I want this"))
+	p.want:SetScript("OnClick", function()
+		if not (T.item and ns.Want) then return end
+		local done, why = ns.Want.Set(T.item)
+		if done then
+			T.ShowTab("today")
+		elseif why then
+			ns.Flash(why)
+		end
+	end)
+	p.want:SetScript("OnEnter", function(self) if T.item and ns.Want then showLines(self, ns.Want.OfferLines(T.item)) end end)
+	p.want:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	p.want:Hide()
 	p.prices = text(p, "GameFontHighlightSmall", 360)
 	p.prices:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -64)
 	p.change = text(p, "GameFontHighlightSmall", 360)
@@ -2354,7 +2413,20 @@ function T.FillItem(p, id)
 	end
 	p.range:SetText(lo and (string.format(ns.T("Ultimi 7 giorni: da %s a %s", "Last 7 days: from %s to %s"), money(lo), money(hi))
 		.. (item.ownWeek and (TX.muted .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r") or "")) or "")
-	for r, n in ipairs(p.notes) do n:SetText(item.notes[r] or "") end
+	-- What it takes to afford it, first, with its button.
+	local when = ns.Want and ns.Want.When(id)
+	local offer = ns.Want and ns.Want.Offer(id) or false
+	if offer and not when then when = string.format(ns.T("Costa più del tuo oro: hai %s.", "It costs more than your gold: you have %s."), ns.Coins((GetMoney and GetMoney()) or 0)) end
+	if when then table.insert(item.notes, 1, when) end
+	if p.want then
+		p.want:ClearAllPoints()
+		p.want:SetPoint("TOPLEFT", p, "TOPLEFT", 266, -235)
+		if offer then p.want:Show() else p.want:Hide() end
+	end
+	for r, n in ipairs(p.notes) do
+		if r == 1 then n:SetWidth(offer and 246 or 350) end
+		n:SetText(item.notes[r] or "")
+	end
 end
 
 local function fillMarket(p)

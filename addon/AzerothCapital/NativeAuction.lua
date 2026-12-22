@@ -607,6 +607,35 @@ function A.RefreshChips()
 	else
 		hideSpecial("back")
 	end
+	-- The item whose page is open, too dear for the gold now: one click
+	-- makes it the goal (Want.lua).
+	local want = A.page and ns.Want and ns.Want.Offer(A.page) and A.page or nil
+	if want then
+		local b = special(bar, "want")
+		actions[b] = function()
+			local done, why = ns.Want.Set(want)
+			if done then
+				ns.Flash(string.format(T("Il tuo obiettivo ora: %s", "Your goal now: %s"), ns.Goal.Name(ns.Goal.Get())))
+			elseif why then
+				ns.Flash(why)
+			end
+			A.RefreshChips()
+		end
+		tips[b] = function(tt)
+			for i, l in ipairs(ns.Want.OfferLines(want)) do
+				if i == 1 then tt:AddLine(l, 0.85, 0.72, 0.4) else tt:AddLine(l, 1, 1, 1, true) end
+			end
+		end
+		-- (Nothing to buy: the chip alone, with no label before it.)
+		if shownChips == 0 then
+			bar.label:SetText("")
+			x = 0
+		end
+		place(bar, b, GOLD .. T("Voglio questo", "I want this") .. "|r", x)
+		shownChips = shownChips + 1
+	else
+		hideSpecial("want")
+	end
 	local Q = ns.Queue
 	local why, horizon
 	if rec then
@@ -2001,8 +2030,22 @@ function A.Attach()
 		local ah = AuctionHouseFrame
 		N.Hook(ah, "SelectBrowseResult", function(_, result)
 			local key = type(result) == "table" and result.itemKey
-			A.WriteBuyQuantity(type(key) == "table" and key.itemID or nil)
+			local id = type(key) == "table" and key.itemID or nil
+			A.WriteBuyQuantity(id)
+			if A.page ~= id then
+				A.page = id
+				soon("chips", A.RefreshChips, 0.2)
+			end
 		end)
+		-- Back to the list: no item's page is open.
+		if type(ah.SetDisplayMode) == "function" then
+			N.Hook(ah, "SetDisplayMode", function(_, mode)
+				if A.page and AuctionHouseFrameDisplayMode and mode == AuctionHouseFrameDisplayMode.Buy then
+					A.page = nil
+					soon("chips", A.RefreshChips, 0.2)
+				end
+			end)
+		end
 		N.Hook(ah.CommoditiesBuyFrame.BuyDisplay, "SetPrice", function(_, unitPrice) A.UpdateCeiling(unitPrice) end)
 		return true
 	end)

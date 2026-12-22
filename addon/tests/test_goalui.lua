@@ -106,7 +106,8 @@ local function labels(list)
 	return table.concat(out, " ")
 end
 local function chip(list, label)
-	for _, b in ipairs(list) do if b:IsShown() and b.label:GetText() == label then return b end end
+	-- (Under level 40, 100g is the riding training's too: "100g mount".)
+	for _, b in ipairs(list) do if b:IsShown() and (b.label:GetText() == label or b.label:GetText() == label .. " mount") then return b end end
 end
 
 -- ------------------------------------------------ no goal: the invitation
@@ -115,7 +116,7 @@ do
 	check(card.state == "none" and G.Steps() == nil and G.BarText() == nil, "no goal: the card says so, no steps, no line for the bar")
 	check(g:IsShown() and g.words.goal:GetText() == "Obiettivo:" and g.words.by:GetText() == "entro" and not g.words.play:IsShown(),
 		"the invitation reads as a sentence: " .. tostring(g.words.goal:GetText()) .. " … " .. tostring(g.words.by:GetText()))
-	check(labels(g.amounts) == "10g 50g 100g 250g 500g", "with 1 copper: the next round amount, then the presets: " .. labels(g.amounts))
+	check(labels(g.amounts) == "10g 50g 100g mount 250g 500g", "with 1 copper: the next round amount, then the presets, the riding training named: " .. labels(g.amounts))
 	check(labels(g.spans) == "1 settimana 2 settimane 1 mese" and labels(g.times) == "", "the deadlines; the play time comes after: " .. labels(g.spans))
 	check(g.hide:IsShown() and not g.change:IsShown() and not g.clear:IsShown() and not g.bar:IsShown(), "its close button; nothing of a goal set")
 	check(not p.goalSteps[1]:IsShown() and T.HOME.stepsH == 0 and T.HOME.goalH > 0 and T.HOME.goalH <= 40, "one line of chips over the one action: " .. T.HOME.goalH)
@@ -129,7 +130,7 @@ do
 	mock.player.money = 60 * GOLD
 	ns.Touch()
 	T.Refresh()
-	check(labels(g.amounts) == "100g 250g 500g", "with 60g: what is above it: " .. labels(g.amounts))
+	check(labels(g.amounts) == "100g mount 250g 500g", "with 60g: what is above it: " .. labels(g.amounts))
 	mock.player.money = 600 * GOLD
 	ns.Touch()
 	T.Refresh()
@@ -464,7 +465,7 @@ do
 	T.Refresh()
 	card = G.Card()
 	check(card.state == "achieved" and card.title == "Obiettivo raggiunto: 10g" and card.line == "Scegli il prossimo:" and card.progress == 1, "the gold is there: said: " .. tostring(card.title))
-	check(g.title:IsShown() and has(g.title:GetText(), "Obiettivo raggiunto: 10g") and labels(g.amounts) == "25g 50g 100g 250g 500g" and labels(g.times) ~= "",
+	check(g.title:IsShown() and has(g.title:GetText(), "Obiettivo raggiunto: 10g") and labels(g.amounts) == "25g 50g 100g mount 250g 500g" and labels(g.times) ~= "",
 		"with the chips for the next: " .. labels(g.amounts))
 	check(G.Steps() == nil and H.Hero().source ~= "goal" and not p.goalSteps[1]:IsShown(), "no step of a goal reached: the one action is the list's again")
 	check(U.GoalLine() == "Obiettivo raggiunto: 10g", "the bar says it too")
@@ -477,7 +478,7 @@ do
 	T.Refresh()
 	card = G.Card()
 	check(card.state == "expired" and card.title == "Tempo scaduto: sei a 12g di 50g" and G.Steps() == nil, "the deadline passed: said, with how far: " .. tostring(card.title))
-	check(has(g.title:GetText(), "Tempo scaduto") and labels(g.amounts) == "25g 50g 100g 250g 500g", "and the chips for the next")
+	check(has(g.title:GetText(), "Tempo scaduto") and labels(g.amounts) == "25g 50g 100g mount 250g 500g", "and the chips for the next")
 	ns.SetLanguage("en")
 	check(G.Card().title == "Time is up: you are at 12g of 50g" and G.Card().line == "Choose the next one:", "in English: " .. G.Card().title)
 	ns.SetLanguage("it")
