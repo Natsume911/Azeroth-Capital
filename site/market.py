@@ -1193,13 +1193,14 @@ class Market:
         keys = [k for k in ("eu-normal-alliance", "us-normal-alliance") if k in rep]
         return keys or list(rep)[:2]
 
-    def report_sentence(self, r, key):
-        """One house's day in one sentence (the pages and the Discord post)."""
+    def report_sentence(self, r, key, shown=str):
+        """One house's day in one sentence (the pages and the Discord post);
+        `shown`: how an item's name is written there."""
         head = "On " + self.label(key)
         up, down = r["risers"][:1], r["fallers"][:1]
 
         def name(i):
-            return self.items[i]["name"]
+            return shown(self.items[i]["name"])
 
         if up and down:
             s = f"{head}, {name(up[0][0])} rose the most ({pct_text(up[0][3])}) and {name(down[0][0])} fell the most ({pct_text(down[0][3])})"

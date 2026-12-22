@@ -198,6 +198,7 @@ jobs:
           python3 site/tests/test_reliability.py
           python3 site/tests/test_sales.py
           python3 site/tests/test_search.py
+          python3 site/tests/test_security.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
           # The item pages' script against what the build wrote.

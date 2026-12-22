@@ -7,6 +7,8 @@ it, and exits with 1 on any problem:
   alternates and Markdown twin exist;
 - no two pages share a title or a description;
 - every JSON-LD block parses;
+- every script written in a page, and every handler (onclick…), is one the
+  Content-Security-Policy in _headers names by its hash;
 - every page's share image (og:image, twitter:image) is a file of the site;
 - every sitemap address (sitemap.xml is an index of sitemaps), llms.txt
   link and _redirects target exists;
@@ -16,6 +18,8 @@ it, and exits with 1 on any problem:
     python3 site/check.py
     SITE_DIST=/tmp/old python3 site/check.py --stubs   # the redirect pages
 """
+import base64
+import hashlib
 import html.parser
 import json
 import os
@@ -40,10 +44,15 @@ class Parsed(html.parser.HTMLParser):
         self.refs, self.ids, self.ld, self.canonical, self.alternates, self.markdown, self.images = [], set(), [], [], [], [], []
         self.title, self.description, self.noindex = "", "", False
         self.imgs = []
-        self._in_title, self._in_ld = False, False
+        self.code = []  # what runs and is written in the page
+        self._in_title, self._in_ld, self._in_code = False, False, False
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        self.code += [v or "" for k, v in attrs if k.startswith("on")]
+        self._in_code = tag == "script" and "src" not in a and a.get("type") not in ("application/ld+json", "application/json")
+        if self._in_code:
+            self.code.append("")
         if "id" in a:
             self.ids.add(a["id"])
         if tag == "a" and a.get("href"):
@@ -84,13 +93,15 @@ class Parsed(html.parser.HTMLParser):
         if tag == "title":
             self._in_title = False
         if tag == "script":
-            self._in_ld = False
+            self._in_ld = self._in_code = False
 
     def handle_data(self, data):
         if self._in_title:
             self.title += data
         if self._in_ld:
             self.ld[-1] += data
+        if self._in_code:
+            self.code[-1] += data
 
 
 def page_url(rel):
@@ -122,6 +133,14 @@ for folder, _dirs, files in os.walk(DIST):
             pages[full] = p
 
 stubs = "--stubs" in sys.argv
+named = set()  # the scripts the pages may have in them
+if not stubs:
+    with open(os.path.join(DIST, "_headers"), encoding="utf-8") as f:
+        policy = re.search(r"^/\*\n(?:  .+\n)*?  Content-Security-Policy: (.+)$", f.read(), re.M)
+    if policy:
+        named = set(re.findall(r"'sha256-([^']+)'", policy.group(1)))
+    else:
+        errors.append("_headers: no Content-Security-Policy for every page")
 titles, descriptions = {}, {}
 for full, p in sorted(pages.items()):
     rel = os.path.relpath(full, DIST)
@@ -130,6 +149,9 @@ for full, p in sorted(pages.items()):
         if len(p.canonical) != 1:
             errors.append(f"{rel}: {len(p.canonical)} canonical links")
         continue
+    for code in p.code:
+        if base64.b64encode(hashlib.sha256(code.encode("utf-8")).digest()).decode("ascii") not in named:
+            errors.append(f"{rel}: a script the Content-Security-Policy does not name (build.py, content_policy): {code[:60]}")
     # The one outside host images come from: Blizzard's, for item icons.
     for src in p.imgs:
         if to_file(src, base) is None and not src.startswith(ICON_HOST):

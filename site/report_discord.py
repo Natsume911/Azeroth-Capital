@@ -72,7 +72,7 @@ def payload(m, today):
             {"name": f"{label} · top fallers", "value": lines(m, rep[k]["fallers"]), "inline": True},
             {"name": "​", "value": "​", "inline": True},
         ]
-    lead = " ".join(m.report_sentence(rep[k], k) for k in keys)
+    lead = " ".join(m.report_sentence(rep[k], k, plain) for k in keys)
     return {
         "username": "Azeroth Capital",
         "allowed_mentions": {"parse": []},

@@ -27,6 +27,7 @@ written back the same way (SCORECARD_OUT); see scorecard.py.
 The texts are in content.py; the guides are Markdown files in
 content/guides/<lang>/<slug>.md. Python's standard library only.
 """
+import base64
 import datetime
 import hashlib
 import html
@@ -440,7 +441,9 @@ def twin(lang, key=""):
 
 
 # The motion's hidden starting states apply only when the script runs.
-MOTION_HEAD = '<script>document.documentElement.classList.add("js")</script>\n'
+MOTION_SCRIPT = 'document.documentElement.classList.add("js")'
+MOTION_HEAD = f"<script>{MOTION_SCRIPT}</script>\n"
+MOTION_GONE = "document.documentElement.classList.remove('js')"  # when it does not load
 MOTION_KEYS = {"", "app/", "addon/"}  # the pages with motion.js: the home's scenes, blocks that rise once, the film
 
 
@@ -707,6 +710,13 @@ def faq_ld(pairs):
     return {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in pairs]}
 
 
+def script_json(text):
+    """JSON as it goes inside a <script>: no name in it can end the script
+    («</») or open a comment there («<!--», after which a «<script» would
+    keep it open to the end of the page)."""
+    return text.replace("</", "<\\/").replace("<!--", "\\u003c!--")
+
+
 def graph(p):
     canonical = url(p.lang, p.key)
     nodes = [org(), website()]
@@ -724,10 +734,15 @@ def graph(p):
     nodes.append(webpage)
     nodes += p.ld
     data = json.dumps({"@context": "https://schema.org", "@graph": nodes}, ensure_ascii=False)
-    return '<script type="application/ld+json">' + data.replace("</", "<\\/") + "</script>\n"
+    return '<script type="application/ld+json">' + script_json(data) + "</script>\n"
 
 
 # ------------------------------------------------------------ layout
+
+# A dungeon picture Blizzard's image service does not serve is taken away,
+# leaving the card or banner plain, never a broken image.
+DUNGEON_SCRIPT = ("document.querySelectorAll('img.dg-art,img.dg-banner-img').forEach(function(i){"
+                  "function gone(){i.remove()}if(i.complete&&!i.naturalWidth)gone();else i.addEventListener('error',gone)})")
 
 NAV = (("addon/", "nav_addon"), ("app/", "nav_app"), ("enchanting/", "nav_enchanting"), ("guides/", "nav_guides"), ("faq/", "nav_faq"))
 
@@ -824,12 +839,9 @@ def footer(p):
     script = f"<script>{p.script}</script>\n" if p.script else ""
     if p.motion:
         # Without its script the page is whole and still: nothing waits for it.
-        script += f'<script src="{p.asset(HJS)}" defer onerror="document.documentElement.classList.remove(\'js\')"></script>\n'
+        script += f'<script src="{p.asset(HJS)}" defer onerror="{MOTION_GONE}"></script>\n'
     if 'class="dg-' in p.body:
-        # A dungeon picture Blizzard's image service does not serve is taken
-        # away, leaving the card or banner plain, never a broken image.
-        script += ("<script>document.querySelectorAll('img.dg-art,img.dg-banner-img').forEach(function(i){"
-                   "function gone(){i.remove()}if(i.complete&&!i.naturalWidth)gone();else i.addEventListener('error',gone)})</script>\n")
+        script += f"<script>{DUNGEON_SCRIPT}</script>\n"
     return f"""<footer class="foot">
   <div class="wrap">
     <div class="foot-grid">
@@ -2073,7 +2085,7 @@ def market_cfg(p, page, extra=None):
     the script itself; `extra`: more of them (a guide's pages by house)."""
     cfg = {"root": p.up, "page": page, "lang": p.lang}
     cfg.update(extra or {})
-    data = json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    data = script_json(json.dumps(cfg, ensure_ascii=False, separators=(",", ":")))
     return f'<script type="application/json" id="ac-market">{data}</script>\n<script src="{p.asset(MJS)}" defer></script>'
 
 
@@ -3042,8 +3054,8 @@ def profession_pages():
         rows = per_house[m.default]
         body = "".join(prof_row_html(p, recipes[n], c, v) for n, c, v in rows)
         names = {n: [recipes[n]["name"], m.slugs[recipes[n]["item"]], m.items[recipes[n]["item"]]["quality"], m.items[recipes[n]["item"]].get("icon") or ""] for n in used}
-        data = json.dumps({"r": names, "h": {k: [[n, c, v] for n, c, v in rows_] for k, rows_ in per_house.items() if rows_}},
-                          ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+        data = script_json(json.dumps({"r": names, "h": {k: [[n, c, v] for n, c, v in rows_] for k, rows_ in per_house.items() if rows_}},
+                                      ensure_ascii=False, separators=(",", ":")))
         head = (f'<thead><tr><th scope="col">{esc(MT["prof_recipe"])}</th><th scope="col">{esc(MT["prof_cost"])}</th><th scope="col">{esc(MT["prof_value"])}</th>'
                 f'<th scope="col">{esc(MT["prof_profit"])}</th><th scope="col">{esc(MT["prof_roi"])}</th></tr></thead>')
         others = "".join(f'<li><a href="{p.href("en", k)}">{esc(n)}</a></li>' for n, k in sorted(PROFESSION_PAGES.items()) if n != name)
@@ -4820,6 +4832,26 @@ def llms(pages, guides, full):
 INDEXNOW_KEY = "12cf5b3c35b9469e5080c109b0841353"  # public by design: served at /<key>.txt
 
 
+def content_policy():
+    """The pages' Content-Security-Policy: nothing but the site's own files,
+    Blizzard's pictures and the scripts written in the pages, each named by
+    its hash. The list is of the scripts in this file, never gathered from
+    the built pages: one that came in with a name from the market data is not
+    in it, and does not run (check.py refuses such a page). A new script
+    written in a page goes here."""
+    def named(code):
+        return "'sha256-" + base64.b64encode(hashlib.sha256(code.encode("utf-8")).digest()).decode("ascii") + "'"
+    scripts = " ".join(map(named, (MOTION_SCRIPT, OS_SCRIPT, FEEDBACK_SCRIPT, DUNGEON_SCRIPT, MOTION_GONE)))
+    return "; ".join((
+        "default-src 'none'",
+        # ('unsafe-hashes': a hash may name a handler, MOTION_GONE.)
+        f"script-src 'self' 'unsafe-hashes' {scripts}",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: https://render.worldofwarcraft.com",
+        "font-src 'self'", "media-src 'self'", "connect-src 'self'", "manifest-src 'self'",
+        "form-action 'self'", "base-uri 'none'", "frame-ancestors 'none'"))
+
+
 def headers(pages):
     """Cloudflare Pages' _headers: security headers everywhere, long caching
     for the fonts and the hashed stylesheet, the Markdown and text files'
@@ -4837,6 +4869,7 @@ def headers(pages):
         "  X-Frame-Options: DENY",
         "  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
         "  Cross-Origin-Opener-Policy: same-origin",
+        f"  Content-Security-Policy: {content_policy()}",
         "/assets/fonts/*",
         "  Cache-Control: public, max-age=31536000, immutable",
         "/assets/build/*",
