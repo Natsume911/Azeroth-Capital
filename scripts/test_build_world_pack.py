@@ -283,6 +283,52 @@ class Downloads(unittest.TestCase):
             self.assertEqual((n, asked), (0, []), "offline: nothing asked")
 
 
+class Untrusted(unittest.TestCase):
+    """The data set is someone else's: a value of it never leaves its place
+    in the Lua file, nor its folder in the cache."""
+
+    def index(self, build=NEW, day="2026-12-10"):
+        return {"products": {"wowf": {build: {"vendors": {"records": 1, "lastCollectedOn": day}}}}}
+
+    def test_a_day_is_a_day(self):
+        listed = {NEW: builds()[NEW]}
+        self.assertEqual(wp.pack_meta(self.index(), listed)["collected"], "2026-12-10")
+        for day in ("2026-12-10\nprint('x')", "9999\r\nprint('x') --", "2026-12-10\n", "zz"):
+            meta = wp.pack_meta(self.index(day=day), listed)
+            self.assertEqual(meta["collected"], "", repr(day))
+            text = wp.render(wp.build_pack(wp.merge(listed), meta))
+            head = text[:text.index("AzerothCapitalWorldData")]
+            self.assertTrue(all(line.startswith("--") for line in head.splitlines()), "the header is a comment to its last line")
+
+    def test_a_build_is_a_version(self):
+        asked = []
+
+        def fetcher(url, etag=None):
+            asked.append(url)
+            return b"{}", None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # (Deep enough that a path that climbs stays in this folder.)
+            cache = os.path.join(tmp, "a", "b", "c", "cache")
+            os.makedirs(cache)
+            for build in ("../../../x", os.path.join(tmp, "x"), "1.60.1\nprint('x')", "1.60.1.71309\n", "", "1..2"):
+                got, n = wp.load_builds(cache, self.index(build), False, fetcher)
+                self.assertEqual((got, n, asked), ({}, 0, []), repr(build))
+            self.assertEqual((os.listdir(cache), os.listdir(tmp)), ([], ["a"]))
+
+    def test_a_name_has_no_escape(self):
+        for name in ("|TInterface\\Icons\\x:64|t", "|cffff0000Demo|r", "Demo\0", "Demo\nMerchant", "Demo\x7f", "Demo\x9b"):
+            self.assertEqual(wp.latin(name), "", repr(name))
+        for name in ("Kylanna Windwhisper", "Kel'Thuzad", "«Démo» (The Wolf), 2nd-rank"):
+            self.assertEqual(wp.latin(name), name)
+
+    def test_a_key_has_plain_digits(self):
+        b = builds()
+        b[NEW]["loot"]["sources"]["npc:\u0663"] = {"windows": 9, "items": {"20": {"drops": 9, "quantity": 9}}}
+        b[NEW]["loot"]["sources"]["npc:\u00b2"] = {"windows": 9, "items": {"20": {"drops": 9, "quantity": 9}}}
+        self.assertTrue(all(k.isascii() for k in wp.merge(b)["sources"]))
+
+
 class Toc(unittest.TestCase):
     def test_same_version(self):
         def version(path):

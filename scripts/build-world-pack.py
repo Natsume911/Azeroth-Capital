@@ -47,6 +47,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import time
@@ -140,6 +141,19 @@ def load_index(cache, offline, fetcher=fetch):
     return index
 
 
+# The data set is someone else's, and what this script writes from it runs
+# in the game: a build and a day are taken only in their own form (a build
+# is also a folder of the cache), a name only without control characters
+# and without «|», which starts the game's escape sequences.
+BUILD = re.compile(r"[0-9]+(?:\.[0-9]+)*")
+DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def digits(s):
+    """Whether a key is an id: digits 0-9 only."""
+    return isinstance(s, str) and s.isascii() and s.isdigit()
+
+
 def build_key(build):
     return tuple(int(p) if p.isdigit() else 0 for p in str(build).split("."))
 
@@ -150,7 +164,7 @@ def load_builds(cache, index, offline, fetcher=fetch):
     count or day of collection than the copy kept."""
     builds = index.get("products", {}).get(PRODUCT, {})
     out, downloaded = {}, 0
-    for build in sorted(builds, key=build_key, reverse=True):
+    for build in sorted(filter(BUILD.fullmatch, builds), key=build_key, reverse=True):
         listed = builds[build] or {}
         got = {}
         for ds in DATASETS:
@@ -247,10 +261,11 @@ def gold_cost(costs):
 
 def latin(name):
     """A name the addon can show: the enUS one; a contributor's name only
-    in Latin letters (some are in their client's language)."""
+    in Latin letters (some are in their client's language), with nothing
+    the game would read as an escape sequence."""
     if not isinstance(name, str) or not name.strip():
         return ""
-    return name.strip() if all(ord(ch) < 0x250 for ch in name) else ""
+    return name.strip() if all(ord(ch) < 0x250 and ch.isprintable() and ch != "|" for ch in name) else ""
 
 
 def spots(positions):
@@ -334,7 +349,7 @@ def merge(builds):
             if isinstance(rs, list):
                 reactions.setdefault(k, {}).setdefault(f, set()).update(r for r in rs if isinstance(r, int))
         for lv, n in (v.get("levels") or {}).items():
-            if str(lv).isdigit() and isinstance(n, int):
+            if digits(lv) and isinstance(n, int):
                 levels.setdefault(k, {}).setdefault(int(lv), 0)
                 levels[k][int(lv)] += n
         for c in v.get("classifications") or ():
@@ -361,7 +376,7 @@ def merge(builds):
         each, and where it stands from the newest record with a position."""
         newest, where = {}, {}
         for b, k, v in records(builds, ds, coll):
-            if not str(k).isdigit():
+            if not digits(k):
                 continue
             newest.setdefault(k, (b, v))
             if k not in where:
@@ -433,11 +448,11 @@ def merge(builds):
             if any(p.startswith(TALENT_PARTS) for p in parts[1:]):
                 continue
             base = parts[0]
-            spell = next((int(p[6:]) for p in parts[1:] if p.startswith("spell:") and p[6:].isdigit()), None)
+            spell = next((int(p[6:]) for p in parts[1:] if p.startswith("spell:") and digits(p[6:])), None)
             quest = "quest" in parts[1:]
             group = "group" in parts[1:]
             kind_name, _, ident = base.partition(":")
-            if not ident.isdigit():
+            if not digits(ident):
                 continue
             if kind_name == "npc" and spell is None:
                 s = source("c" + ident, "c", int(ident))
@@ -465,7 +480,7 @@ def merge(builds):
             if isinstance(v.get("copperWindows"), int):
                 s["cwindows"] += v["copperWindows"]
             for item, it in (v.get("items") or {}).items():
-                if not (str(item).isdigit() and isinstance(it, dict)):
+                if not (digits(item) and isinstance(it, dict)):
                     continue
                 e = s["items"].setdefault(int(item), {"drops": 0, "qty": 0, "quest": False, "plain": False})
                 e["drops"] += it.get("drops") if isinstance(it.get("drops"), int) else 0
@@ -486,7 +501,7 @@ def merge(builds):
                     s["looked"] += max(0, deaths - unknown)
                     s["empty"] += k.get("empty") if isinstance(k.get("empty"), int) else 0
                 for lv, n in (k.get("levels") or {}).items():
-                    if str(lv).isdigit() and isinstance(n, int):
+                    if digits(lv) and isinstance(n, int):
                         s["levels"][int(lv)] = s["levels"].get(int(lv), 0) + n
     # Kills of corpses never looted (every one empty) have no source key.
     for s in sources.values():
@@ -669,8 +684,8 @@ def fit_budget(pack, budget, render):
 
 
 def lua_string(s):
-    s = str(s).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
-    return '"' + s + '"'
+    s = str(s).replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + re.sub(r"[\x00-\x1f\x7f]", " ", s) + '"'
 
 
 def lua_list(values):
@@ -762,7 +777,8 @@ def pack_meta(index, builds):
     listed = index.get("products", {}).get(PRODUCT, {})
     used = newest_first(builds)
     days = [e.get("lastCollectedOn") for b in used for ds, e in (listed.get(b) or {}).items()
-            if ds in DATASETS and isinstance(e, dict) and isinstance(e.get("lastCollectedOn"), str)]
+            if ds in DATASETS and isinstance(e, dict) and isinstance(e.get("lastCollectedOn"), str)
+            and DAY.fullmatch(e["lastCollectedOn"])]
     return {"newest": used[0], "oldest": used[-1], "count": len(used), "collected": max(days) if days else ""}
 
 
