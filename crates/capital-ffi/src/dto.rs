@@ -6253,6 +6253,24 @@ pub struct GoalPresetsInfo {
     pub next: i64,
     pub deadlines: Vec<u32>,
     pub chips: Vec<GoalChipInfo>,
+    /// The goals that ended, the newest first, and how they went against
+    /// the chance given at their start (empty before two).
+    pub past: Vec<PastGoalInfo>,
+    pub record: String,
+    /// The item that is the goal now, so its page does not offer it again.
+    pub goal_item: Option<u32>,
+}
+
+/// A goal that ended: `how` is `reached`, `missed` or `dropped`, `text`
+/// the line to show.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct PastGoalInfo {
+    pub ended_at: i64,
+    pub how: String,
+    pub target: i64,
+    pub p: Option<f64>,
+    pub item_id: Option<u32>,
+    pub text: String,
 }
 
 impl From<engine::zero::GoalPresets> for GoalPresetsInfo {
@@ -6265,6 +6283,9 @@ impl From<engine::zero::GoalPresets> for GoalPresetsInfo {
             next: p.next,
             deadlines: p.deadlines,
             chips: p.chips.into_iter().map(|c| GoalChipInfo { chip: c.chip, minutes: c.minutes, measured: c.measured }).collect(),
+            past: p.past.into_iter().map(|g| PastGoalInfo { ended_at: g.ended_at, how: g.how, target: g.target, p: g.p, item_id: g.item_id, text: g.text }).collect(),
+            record: p.record,
+            goal_item: p.goal_item,
         }
     }
 }
@@ -6279,6 +6300,13 @@ pub struct ZeroGoalInfo {
     pub level: u32,
     pub gold: i64,
     pub target: i64,
+    /// The goal in words (an item with its price, "Raider Shortsword
+    /// (45g)"), its item, what its price did since (empty: nothing), when
+    /// its gold was there.
+    pub name: String,
+    pub item_id: Option<u32>,
+    pub moved: String,
+    pub reached_at: Option<i64>,
     pub days: u32,
     pub chip: String,
     pub set_at: i64,
@@ -6313,6 +6341,10 @@ impl From<engine::zero::ZeroGoalView> for ZeroGoalInfo {
             level: v.level,
             gold: v.gold,
             target: v.target,
+            name: v.name,
+            item_id: v.item_id,
+            moved: v.moved,
+            reached_at: v.reached_at,
             days: v.days,
             chip: v.chip,
             set_at: v.set_at,

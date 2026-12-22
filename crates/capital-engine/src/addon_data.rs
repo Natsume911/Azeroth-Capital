@@ -1069,12 +1069,13 @@ const MAX_LEVELING_STEPS: usize = 90;
 /// `fs` it asks, how it is learned, what that rests on, the places (faction,
 /// who, zone, area) and the sentences.
 /// A character's goal from nothing (Goal.lua reads it): `goal = { t =
-/// target, d = days, chip = "usual", at = set }`, or `goal = { off =
+/// target, d = days, chip = "usual", at = set, i = item }`, or `goal = { off =
 /// cleared }`; nothing without either. Only the presets are written.
 fn render_goal(s: &mut String, goal: Option<&crate::zero::GoalExport>) {
     match goal {
         Some(crate::zero::GoalExport::Set(g)) if g.target > 0 && capital_core::ladder::DEADLINE_DAYS.contains(&g.days) && capital_core::ladder::Chip::parse(&g.chip).is_some() => {
-            let _ = writeln!(s, "\t\t\tgoal = {{ t = {}, d = {}, chip = {}, at = {} }},", g.target, g.days, lua_string(&g.chip), g.set_at);
+            let item = g.item_id.map(|i| format!(", i = {i}")).unwrap_or_default();
+            let _ = writeln!(s, "\t\t\tgoal = {{ t = {}, d = {}, chip = {}, at = {}{item} }},", g.target, g.days, lua_string(&g.chip), g.set_at);
         }
         Some(crate::zero::GoalExport::Cleared(at)) if *at > 0 => {
             let _ = writeln!(s, "\t\t\tgoal = {{ off = {at} }},");
@@ -1947,7 +1948,7 @@ mod tests {
                 leveling: Vec::new(),
                 carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5, advice: None }],
                 resales: vec![ResaleLine { item_id: 11, name: "R".into(), quantity: 5, buy_unit: 10, sell_unit: 30, net_unit: 25, npc_id: 8, merchant: "M".into(), available: None }],
-                goal: Some(crate::zero::GoalExport::Set(crate::zero::ZeroGoalSpec { character_id: "Player-1-A\"B".into(), target: 1_000_000, days: 7, chip: "usual".into(), set_at: 1_796_400_000 })),
+                goal: Some(crate::zero::GoalExport::Set(crate::zero::ZeroGoalSpec { character_id: "Player-1-A\"B".into(), target: 1_000_000, days: 7, chip: "usual".into(), set_at: 1_796_400_000, ..Default::default() })),
             }],
             goals: Vec::new(),
             events: vec![EventLine { at: 1_796_857_200, title: "Raids \"open\"".into(), items: vec![(13468, 1), (12360, -1)] }],

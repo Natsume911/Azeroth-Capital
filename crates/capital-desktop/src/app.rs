@@ -1289,7 +1289,7 @@ impl Desktop {
             // A goal from nothing set or removed here reaches the game at
             // its next /reload: the addon's data written again, quietly (as
             // the Mac app's ZeroGoalForm does).
-            if matches!(method, "set_zero_goal" | "clear_zero_goal") && r.is_ok() && !self.state().demo && self.addon_installed() {
+            if matches!(method, "set_zero_goal" | "set_item_goal" | "clear_zero_goal") && r.is_ok() && !self.state().demo && self.addon_installed() {
                 let _ = self.export_addon_data(None, true);
             }
             return r;

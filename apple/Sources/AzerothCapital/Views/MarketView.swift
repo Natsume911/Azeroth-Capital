@@ -198,6 +198,7 @@ struct ItemDetailView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header(d)
                     verdict(d)
+                    if let q = d.quote, q.minBuyout > 0 { WantItem(itemId: d.item.id, price: q.minBuyout) }
                     if let r = d.marketReset { resetNote(r) }
                     if let e = event, let i = eventItem { eventNote(e, i) }
                     chart(d)

@@ -16,7 +16,7 @@ import "./ZeroGoal.css";
 import { useEffect, useState } from "preact/hooks";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, useLoad, useStore } from "../store";
+import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type GoalLongerInfo, type GoalPresetsInfo, type GoalStageInfo, type GoalStepInfo, type ZeroGoalInfo } from "../generated/engine";
 import { Bar, Dialog, EmptyLine, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart } from "../components/charts";
@@ -92,8 +92,9 @@ function rungWhen(s: GoalStageInfo): string {
   return Lf(it, "from {date}", { date: text });
 }
 
-/** The goal's progress, 0 to 1. */
+/** The goal's progress, 0 to 1 (reached: whole, though its gold is spent). */
 function progress(g: ZeroGoalInfo): number {
+  if (g.reached_at !== null) return 1;
   return g.target > 0 ? Math.max(0, Math.min(1, g.gold / g.target)) : 0;
 }
 
@@ -108,8 +109,15 @@ function GoalForm(p: { presets: GoalPresetsInfo; current: ZeroGoalInfo | null; o
   const ps = p.presets;
   const targets = [...ps.targets];
   if (ps.next > 0 && !targets.includes(ps.next)) targets.push(ps.next);
+  // The item wanted, while it is the goal: its price is a choice too.
+  const item = p.current && p.current.item_id !== null && p.current.reached_at === null ? p.current : null;
+  if (item && !targets.includes(item.target)) targets.push(item.target);
   targets.sort((a, b) => a - b);
-  const [target, setTarget] = useState<number>(p.current?.target ?? (targets.includes(100 * 10_000) ? 100 * 10_000 : targets[0] ?? 0));
+  const targetWords = (t: number): string => {
+    if (item && t === item.target) return item.name;
+    return t === ps.next && !ps.targets.includes(t) ? Lf("{gold} (il prossimo traguardo)", "{gold} (the next round amount)", { gold: Fmt.gold(t) }) : Fmt.gold(t);
+  };
+  const [target, setTarget] = useState<number>(p.current && targets.includes(p.current.target) ? p.current.target : (targets.includes(100 * 10_000) ? 100 * 10_000 : targets[0] ?? 0));
   const [days, setDays] = useState<number>(p.current?.days ?? ps.deadlines[0] ?? 7);
   const [chip, setChip] = useState<string>(p.current?.chip ?? "usual");
   const who = ps.character_id;
@@ -129,7 +137,7 @@ function GoalForm(p: { presets: GoalPresetsInfo; current: ZeroGoalInfo | null; o
         <Segmented<number>
           title={L("Quanto", "How much")}
           value={target}
-          options={targets.map((t) => ({ value: t, label: t === ps.next && !ps.targets.includes(t) ? Lf("{gold} (il prossimo traguardo)", "{gold} (the next round amount)", { gold: Fmt.gold(t) }) : Fmt.gold(t) }))}
+          options={targets.map((t) => ({ value: t, label: targetWords(t) }))}
           onChange={setTarget}
         />
       </div>
@@ -235,6 +243,7 @@ function GoalBody(p: { g: ZeroGoalInfo; steps: GoalStepInfo[]; onSwitch: (l: Goa
         </div>
       )}
       {o.sentence && <div class="dx-callout selectable">{o.sentence}</div>}
+      {g.moved && <div class="dx-callout selectable">{g.moved}</div>}
       {g.best_lever && <div class="dx-callout selectable">{g.best_lever.text}</div>}
       {g.longer && (
         <div class="dx-callout row wrap">
@@ -255,6 +264,52 @@ function GoalBody(p: { g: ZeroGoalInfo; steps: GoalStepInfo[]; onSwitch: (l: Goa
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The goals that ended: how they went against the chance given at the start, then each in a line. */
+function Past(p: { presets: GoalPresetsInfo }) {
+  const ps = p.presets;
+  if (ps.past.length === 0) return null;
+  return (
+    <section class="zg-section">
+      <div class="dx-medium">{L("I tuoi obiettivi conclusi", "Your goals that ended")}</div>
+      {ps.record && <div class="dx-callout selectable">{ps.record}</div>}
+      <ul class="zg-steps">
+        {ps.past.slice(0, 10).map((g) => (
+          <li key={`${g.ended_at}:${g.target}`} class="selectable">
+            {g.text}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * "I want this" on an item's page: when it costs more than the character's
+ * gold, one click makes it the goal (its lowest price, the shortest deadline
+ * the plan makes) and Today shows it.
+ */
+export function WantItem(p: { itemId: number; price: number }) {
+  const { nav } = useStore();
+  const who = nav.craftingCharacter;
+  const presets = useLoad(() => engine.goalPresets(market(), who), [who], { quiet: true });
+  const ps = presets.data;
+  if (!ps || !ps.character_id || p.price <= ps.gold) return null;
+  if (ps.goal_item === p.itemId) return <div class="caption">{L("È il tuo obiettivo: lo trovi in Oggi.", "It is your goal: you find it on Today.")}</div>;
+  const want = async () => {
+    if (await act(() => engine.setItemGoal(market(), ps.character_id, p.itemId))) store.go("today");
+  };
+  return (
+    <div class="row wrap">
+      <button class="btn" onClick={() => void want()}>
+        {L("Voglio questo", "I want this")}
+      </button>
+      <span class="caption">
+        {Lf("Costa più dell'oro di {character}: fanne l'obiettivo e ti dico quanto è probabile, per quando e cosa fare.", "It costs more than {character}'s gold: make it the goal and I'll tell you how likely it is, by when and what to do.", { character: ps.character ?? "" })}
+      </span>
     </div>
   );
 }
@@ -330,6 +385,7 @@ export function ZeroGoalPanel(p: { character: string | null }) {
         </div>
         <div class="caption">{Lf("Per {character}, che ha {gold}.", "For {character}, who has {gold}.", { character: ps.character ?? "", gold: Fmt.coins(ps.gold) })}</div>
         <GoalForm presets={ps} current={null} onDone={done} />
+        <Past presets={ps} />
       </div>
     );
   }
@@ -352,7 +408,7 @@ export function ZeroGoalPanel(p: { character: string | null }) {
       }
     >
       {body}
-      {detail && g && <ZeroGoalDetail g={g} onClose={() => setDetail(false)} />}
+      {detail && g && <ZeroGoalDetail g={g} presets={ps} onClose={() => setDetail(false)} />}
     </Panel>
   );
 }
@@ -394,12 +450,12 @@ function OddsChart(p: { g: ZeroGoalInfo }) {
 }
 
 /** The detail: the odds day by day, the rungs with what, where, how long, the gold and their sources, the levers, the sessions checked. */
-export function ZeroGoalDetail(p: { g: ZeroGoalInfo; onClose: () => void }) {
+export function ZeroGoalDetail(p: { g: ZeroGoalInfo; presets?: GoalPresetsInfo | null; onClose: () => void }) {
   const g = p.g;
   const rows = [...g.checkpoints].sort((a, b) => b.at - a.at);
   return (
     <Dialog onClose={p.onClose} wide>
-      <h2>{Lf("{gold} entro {date}", "{gold} by {date}", { gold: Fmt.gold(g.target), date: dayIn(g.deadline) })}</h2>
+      <h2>{Lf("{gold} entro {date}", "{gold} by {date}", { gold: g.item_id !== null ? g.name : Fmt.gold(g.target), date: dayIn(g.deadline) })}</h2>
       <div class="caption">
         {Lf("{character}, livello {level}", "{character}, level {level}", { character: g.character, level: g.level })}
         {" · "}
@@ -496,6 +552,8 @@ export function ZeroGoalDetail(p: { g: ZeroGoalInfo; onClose: () => void }) {
           </table></div>
         )}
       </section>
+
+      {p.presets && <Past presets={p.presets} />}
 
       <div class="row" style={{ justifyContent: "flex-end" }}>
         <button class="btn" onClick={p.onClose}>

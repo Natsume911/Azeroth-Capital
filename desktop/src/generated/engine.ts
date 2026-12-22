@@ -3169,6 +3169,21 @@ export interface GoalPresetsInfo {
   next: number;
   deadlines: number[];
   chips: GoalChipInfo[];
+  /** The goals that ended, the newest first, and how they went against the chance given at their start (empty before two). */
+  past: PastGoalInfo[];
+  record: string;
+  /** The item that is the goal now, so its page does not offer it again. */
+  goal_item: number | null;
+}
+
+/** A goal that ended: `how` is `reached`, `missed` or `dropped`, `text` the line to show. */
+export interface PastGoalInfo {
+  ended_at: number;
+  how: string;
+  target: number;
+  p: number | null;
+  item_id: number | null;
+  text: string;
 }
 
 /** A character's goal from nothing: the plan in time and gold up the capital ladder, the odds by date, the levers, the next steps, the sessions checked. */
@@ -3178,6 +3193,11 @@ export interface ZeroGoalInfo {
   level: number;
   gold: number;
   target: number;
+  /** The goal in words (an item with its price, "Raider Shortsword (45g)"), its item, what its price did since (empty: nothing), when its gold was there. */
+  name: string;
+  item_id: number | null;
+  moved: string;
+  reached_at: number | null;
   days: number;
   chip: string;
   set_at: number;
@@ -3285,6 +3305,7 @@ export const engine = {
   learnedCases: (characterId: string | null) => call<LearnedCaseInfo[]>("learned_cases", { character_id: characterId }),
   zeroGoal: (market: MarketId, characterId: string | null) => call<ZeroGoalInfo | null>("zero_goal", { market: market, character_id: characterId }),
   setZeroGoal: (characterId: string, target: number, days: number, chip: string) => call<null>("set_zero_goal", { character_id: characterId, target: target, days: days, chip: chip }),
+  setItemGoal: (market: MarketId, characterId: string | null, itemId: number) => call<null>("set_item_goal", { market: market, character_id: characterId, item_id: itemId }),
   clearZeroGoal: (characterId: string) => call<null>("clear_zero_goal", { character_id: characterId }),
   zeroGoalSteps: (market: MarketId, characterId: string | null, n: number) => call<GoalStepInfo[]>("zero_goal_steps", { market: market, character_id: characterId, n: n }),
   goalPresets: (market: MarketId, characterId: string | null) => call<GoalPresetsInfo>("goal_presets", { market: market, character_id: characterId }),

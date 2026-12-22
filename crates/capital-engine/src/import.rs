@@ -433,8 +433,9 @@ impl Engine {
                 self.keep_addon_clear(&g.character_id, at)?;
             }
             if let (Some(target), Some(days), Some(chip), Some(set_at)) = (g.target, g.days, g.chip.clone(), g.set_at) {
-                self.keep_addon_goal(&crate::zero::ZeroGoalSpec { character_id: g.character_id.clone(), target, days, chip, set_at })?;
+                self.keep_addon_goal(&crate::zero::ZeroGoalSpec { character_id: g.character_id.clone(), target, days, chip, set_at, item_id: g.item_id, first_target: g.first_target, reached_at: g.reached_at })?;
             }
+            self.add_past_goals(&g.character_id, &g.past, now)?;
             if !g.checkpoints.is_empty() {
                 report.goal_sessions += self.add_goal_checkpoints(&g.character_id, &g.checkpoints, now)?;
             }

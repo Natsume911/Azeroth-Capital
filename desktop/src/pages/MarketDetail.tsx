@@ -19,6 +19,7 @@ import { stockDetail, stockLine } from "./DashboardParts";
 import { Chip, Coins, Disclosure, HelpTip, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart, type Band, type Rule, type Series } from "../components/charts";
 import { WhereToFind } from "./World";
+import { WantItem } from "./ZeroGoal";
 
 type Horizon = "24h" | "7d" | "30d";
 
@@ -165,6 +166,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
     <div class="mv-detail-body">
       <Header d={d} onClose={p.onClose} />
       <Verdict d={d} />
+      {d.quote && d.quote.min_buyout > 0 && <WantItem itemId={id} price={d.quote.min_buyout} />}
       {d.market_reset && <ResetNote r={d.market_reset} />}
       {event && eventItem && <EventNote e={event} i={eventItem} />}
       <PriceChart d={d} horizon={horizon} setHorizon={setHorizon} event={event} lastTime={lastTime.data ?? null} />

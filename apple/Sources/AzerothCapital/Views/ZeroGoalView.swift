@@ -39,7 +39,7 @@ struct ZeroGoalPanel: View {
         .task(id: "\(model.revision)|\(model.market.house)|\(model.craftingCharacter ?? "")|\(saved)") { await load() }
         .task(id: "\(model.market.house)|\(model.craftingCharacter ?? "")|\(saved)") { await refreshSteps() }
         .sheet(isPresented: $detail) {
-            if let g = goal { ZeroGoalDetail(goal: g) }
+            if let g = goal { ZeroGoalDetail(goal: g, presets: presets) }
         }
     }
 
@@ -61,6 +61,7 @@ struct ZeroGoalPanel: View {
                 Text(Lf("Per {character}, che ha {gold}.", "For {character}, who has {gold}.", ["character": p.character ?? "", "gold": Fmt.coins(p.gold)]))
                     .font(.acCaption).foregroundStyle(Color.muted)
                 ZeroGoalForm(presets: p, current: nil, onDone: done, onCancel: nil)
+                PastGoals(presets: p)
             }
         } else if presets == nil {
             EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."))
@@ -204,18 +205,29 @@ struct ZeroGoalForm: View {
     private var targets: [Int64] {
         var all = presets.targets
         if presets.next > 0, !all.contains(presets.next) { all.append(presets.next) }
+        if let w = wanted, !all.contains(w.target) { all.append(w.target) }
         return all.sorted()
+    }
+
+    /// The goal when it is an item wanted, not reached: its price is a
+    /// choice too, by its name.
+    private var wanted: ZeroGoalInfo? {
+        guard let g = current, g.itemId != nil, g.reachedAt == nil else { return nil }
+        return g
+    }
+
+    private func words(_ t: Int64) -> String {
+        if let w = wanted, w.target == t { return w.name }
+        return t == presets.next && !presets.targets.contains(t)
+            ? Lf("{gold} (il prossimo traguardo)", "{gold} (the next round amount)", ["gold": Fmt.gold(t)])
+            : Fmt.gold(t)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             choice(L("Quanto", "How much")) {
                 Picker("", selection: $target) {
-                    ForEach(targets, id: \.self) { t in
-                        Text(t == presets.next && !presets.targets.contains(t)
-                             ? Lf("{gold} (il prossimo traguardo)", "{gold} (the next round amount)", ["gold": Fmt.gold(t)])
-                             : Fmt.gold(t)).tag(t)
-                    }
+                    ForEach(targets, id: \.self) { t in Text(words(t)).tag(t) }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
@@ -250,7 +262,8 @@ struct ZeroGoalForm: View {
             }
         }
         .onAppear {
-            target = current?.target ?? (targets.contains(1_000_000) ? 1_000_000 : targets.first ?? 0)
+            let kept = current.flatMap { targets.contains($0.target) ? $0.target : nil }
+            target = kept ?? (targets.contains(1_000_000) ? 1_000_000 : targets.first ?? 0)
             days = current?.days ?? presets.deadlines.first ?? 7
             chip = current?.chip ?? "usual"
         }
@@ -296,8 +309,10 @@ struct ZeroGoalBody: View {
     let steps: [GoalStepInfo]
     var onSwitch: ((GoalLongerInfo) -> Void)? = nil
 
+    /// Reached: whole, though its gold is spent since.
     private var progress: Double {
-        goal.target > 0 ? min(max(Double(goal.gold) / Double(goal.target), 0), 1) : 0
+        if goal.reachedAt != nil { return 1 }
+        return goal.target > 0 ? min(max(Double(goal.gold) / Double(goal.target), 0), 1) : 0
     }
 
     var body: some View {
@@ -317,6 +332,9 @@ struct ZeroGoalBody: View {
             }
             if !goal.odds.sentence.isEmpty {
                 Text(goal.odds.sentence).font(.acCallout).fixedSize(horizontal: false, vertical: true)
+            }
+            if !goal.moved.isEmpty {
+                Text(goal.moved).font(.acCallout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if let lever = goal.bestLever {
                 Text(lever.text).font(.acCallout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -369,11 +387,84 @@ struct ZeroGoalBody: View {
 
 // MARK: - Detail
 
+/// The goals that ended: how they went against the chance given at the
+/// start, then each in a line.
+struct PastGoals: View {
+    let presets: GoalPresetsInfo
+
+    var body: some View {
+        if !presets.past.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L("I tuoi obiettivi conclusi", "Your goals that ended")).font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
+                if !presets.record.isEmpty {
+                    Text(presets.record).font(.acCallout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(Array(presets.past.prefix(10).enumerated()), id: \.offset) { _, g in
+                    Text(g.text).font(.acCallout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+/// "I want this" on an item's page: when it costs more than the
+/// character's gold, one click makes it the goal (its lowest price, the
+/// shortest deadline the plan makes) and Today shows it.
+struct WantItem: View {
+    @EnvironmentObject var model: AppModel
+    let itemId: UInt32
+    let price: Int64
+    @State private var presets: GoalPresetsInfo?
+
+    var body: some View {
+        content
+            .task(id: "\(model.revision)|\(itemId)|\(model.craftingCharacter ?? "")") {
+                let market = model.market
+                let who = model.craftingCharacter
+                presets = await model.quietCall { try $0.goalPresets(market: market, characterId: who) }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let p = presets, p.characterId != nil, price > p.gold {
+            if p.goalItem == itemId {
+                Text(L("È il tuo obiettivo: lo trovi in Oggi.", "It is your goal: you find it on Today."))
+                    .font(.acCaption).foregroundStyle(Color.muted)
+            } else {
+                HStack(spacing: 10) {
+                    Button(L("Voglio questo", "I want this")) { want(p) }
+                    Text(Lf("Costa più dell'oro di {character}: fanne l'obiettivo e ti dico quanto è probabile, per quando e cosa fare.",
+                            "It costs more than {character}'s gold: make it the goal and I'll tell you how likely it is, by when and what to do.",
+                            ["character": p.character ?? ""]))
+                        .font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else {
+            // (A task runs only on a view that is there.)
+            Color.clear.frame(height: 0)
+        }
+    }
+
+    private func want(_ p: GoalPresetsInfo) {
+        let market = model.market
+        let who = p.characterId
+        let id = itemId
+        Task {
+            if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setItemGoal(market: market, characterId: who, itemId: id) }) != nil {
+                await model.exportAddonData(quiet: true)
+                model.go(to: .today)
+            }
+        }
+    }
+}
+
 /// The detail: the odds day by day, the rungs with what, where, how long,
 /// the gold and their sources, the levers, the sessions checked.
 struct ZeroGoalDetail: View {
     @Environment(\.dismiss) private var dismiss
     let goal: ZeroGoalInfo
+    var presets: GoalPresetsInfo? = nil
 
     /// A day of the odds: its end (UTC, as the engine counts them) and the
     /// chance in percent.
@@ -394,7 +485,7 @@ struct ZeroGoalDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(Lf("{gold} entro {date}", "{gold} by {date}", ["gold": Fmt.gold(goal.target), "date": Fmt.theDay(goal.deadline)])).font(.acTitle2.weight(.semibold))
+                    Text(Lf("{gold} entro {date}", "{gold} by {date}", ["gold": goal.itemId != nil ? goal.name : Fmt.gold(goal.target), "date": Fmt.theDay(goal.deadline)])).font(.acTitle2.weight(.semibold))
                     Text(Lf("{character}, livello {level}", "{character}, level {level}", ["character": goal.character, "level": String(goal.level)])
                          + " · " + Lf("{gold} di {target}", "{gold} of {target}", ["gold": Fmt.coins(goal.gold), "target": Fmt.gold(goal.target)])
                          + " · " + Lf("{minutes} al giorno", "{minutes} a day", ["minutes": ZeroGoalWords.minutes(goal.minutes)]))
@@ -410,6 +501,7 @@ struct ZeroGoalDetail: View {
                     }
                 }
                 sessions
+                if let p = presets { PastGoals(presets: p) }
                 HStack {
                     Spacer()
                     Button(L("Chiudi", "Close")) { dismiss() }.keyboardShortcut(.defaultAction)

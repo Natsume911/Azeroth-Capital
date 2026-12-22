@@ -1170,27 +1170,43 @@ end
 
 -- ---------------------------------------------------------- activities
 
+-- What a session of `days` days ago weighs in the pace on spots never
+-- farmed: half after PACE_HALF days (the character has levelled since, and
+-- has other gear). By whole days, so the figure holds within one
+-- (capital-core session.rs `recency`).
+G.PACE_HALF = 7
+function G.Recency(at, now)
+	return 0.5 ^ (math.max(0, floor(now / 86400) - floor(num(at) / 86400)) / G.PACE_HALF)
+end
+
 -- The pace of each kind (kills, gatherings, casts an active hour) over the
--- farming sessions: kills this character's, gathering and fishing every
--- character's of the account (a node's pace depends less on the class).
+-- farming sessions, the recent ones first (G.Recency): kills this
+-- character's, gathering and fishing every character's of the account (a
+-- node's pace depends less on the class).
 local function pooled()
 	local F = ns.Farming
 	if not (F and F.Counts and F.Pace) then return {} end
 	local n, t = { kill = 0, gathering = 0, fishing = 0 }, { kill = 0, gathering = 0, fishing = 0 }
+	local real, now = { kill = 0, gathering = 0, fishing = 0 }, ns.Now()
 	local mine = F.Saved and F.Saved()
 	for _, ch in pairs(ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
 		local f = type(ch) == "table" and type(ch.farm) == "table" and ch.farm or nil
 		for _, rec in ipairs(f and type(f.s) == "table" and f.s or {}) do
-			local counts = F.Counts(rec)
+			local counts, w = F.Counts(rec), G.Recency(rec.e or now, now)
 			for kind in pairs(n) do
 				if counts[kind] > 0 and (kind ~= "kill" or f == mine) then
-					n[kind], t[kind] = n[kind] + counts[kind], t[kind] + num(rec.s)
+					n[kind], t[kind], real[kind] = n[kind] + counts[kind] * w, t[kind] + num(rec.s) * w, real[kind] + num(rec.s)
 				end
 			end
 		end
 	end
-	return { c = F.Pace(n.kill, t.kill), o = F.Pace(n.gathering, t.gathering), f = F.Pace(n.fishing, t.fishing) }
+	-- (Measured or not is what the real minutes say, not the weighed ones.)
+	local function pace(kind)
+		return t[kind] > 0 and F.Pace(1, real[kind]) and n[kind] * 3600 / t[kind] or nil
+	end
+	return { c = pace("kill"), o = pace("gathering"), f = pace("fishing") }
 end
+G.Pooled = pooled
 
 local KINDS = { c = "farm", o = "gather", f = "fish" }
 

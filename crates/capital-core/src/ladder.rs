@@ -1392,6 +1392,91 @@ pub fn keep(cps: &[Checkpoint], now: i64) -> Vec<Checkpoint> {
     v
 }
 
+/// The goals that ended kept per character, and for how long.
+pub const KEEP_PAST: usize = 40;
+pub const KEEP_PAST_DAYS: i64 = 400;
+
+/// How a goal ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalEnd {
+    /// Its gold was there before the deadline.
+    Reached,
+    /// Its deadline passed.
+    Missed,
+    /// Changed or cleared before then, after a day at least.
+    Dropped,
+}
+
+impl GoalEnd {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            GoalEnd::Reached => "reached",
+            GoalEnd::Missed => "missed",
+            GoalEnd::Dropped => "dropped",
+        }
+    }
+}
+
+/// A goal that ended, with the chance given at its start (the addon's
+/// record, Want.lua): what was said against what happened.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PastGoal {
+    pub set_at: i64,
+    pub ended_at: i64,
+    pub how: GoalEnd,
+    pub target: Copper,
+    /// The gold it started from (`None`: not known).
+    pub gold: Option<Copper>,
+    pub days: u32,
+    /// The chance by the deadline first said, 0 to 1, and its likely day.
+    pub p: Option<f64>,
+    pub likely_day: Option<u32>,
+    /// Minutes played meanwhile.
+    pub minutes: Option<f64>,
+    /// The item it was for.
+    #[serde(default)]
+    pub item_id: Option<u32>,
+}
+
+/// The goals that ended worth keeping: one per start, the newest
+/// [`KEEP_PAST`] of the last [`KEEP_PAST_DAYS`] days, oldest first.
+pub fn keep_past(goals: &[PastGoal], now: i64) -> Vec<PastGoal> {
+    let mut v: Vec<PastGoal> = Vec::new();
+    for g in goals.iter().filter(|g| g.ended_at > now - KEEP_PAST_DAYS * DAY_SECS && g.ended_at <= now + DAY_SECS && g.set_at <= g.ended_at) {
+        if !v.iter().any(|x| x.set_at == g.set_at) {
+            v.push(g.clone());
+        }
+    }
+    v.sort_by_key(|g| (g.ended_at, g.set_at));
+    let excess = v.len().saturating_sub(KEEP_PAST);
+    v.drain(..excess);
+    v
+}
+
+/// How the goals went against what was said of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GoalRecord {
+    /// Those that went to their end (reached, or their deadline passed).
+    pub ended: usize,
+    pub reached: usize,
+    pub dropped: usize,
+    /// The mean chance given at the start, 0 to 1, when every one of those
+    /// that ended had one.
+    pub said: Option<f64>,
+}
+
+pub fn past_record(goals: &[PastGoal]) -> GoalRecord {
+    let ended: Vec<&PastGoal> = goals.iter().filter(|g| g.how != GoalEnd::Dropped).collect();
+    let said: Vec<f64> = ended.iter().filter_map(|g| g.p).collect();
+    GoalRecord {
+        ended: ended.len(),
+        reached: ended.iter().filter(|g| g.how == GoalEnd::Reached).count(),
+        dropped: goals.len() - ended.len(),
+        said: (!ended.is_empty() && said.len() == ended.len()).then(|| said.iter().sum::<f64>() / said.len() as f64),
+    }
+}
+
 /// What the sessions say of the plan.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Realisation {

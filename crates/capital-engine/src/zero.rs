@@ -54,6 +54,8 @@ use crate::{Engine, Result};
 /// Where a character's goal and its sessions checked are kept.
 const GOAL_KEY: &str = "goal.zero.";
 const CHECKPOINTS_KEY: &str = "goal.cp.";
+/// The goals of a character that ended ([`l::PastGoal`]).
+const PAST_KEY: &str = "goal.past.";
 /// When a character's goal was cleared (in the app, or in the game and
 /// imported).
 const GOAL_OFF_KEY: &str = "goal.off.";
@@ -72,13 +74,22 @@ const MERCHANT_SELL: f64 = 0.5;
 const CAST: f64 = 0.05;
 
 /// A character's goal as kept.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ZeroGoalSpec {
     pub character_id: String,
     pub target: Copper,
     pub days: u32,
     pub chip: String,
     pub set_at: Timestamp,
+    /// The item it is for: the target is its lowest price, which the addon
+    /// follows, and `first_target` its price when chosen.
+    #[serde(default)]
+    pub item_id: Option<u32>,
+    #[serde(default)]
+    pub first_target: Option<Copper>,
+    /// When its gold was there: reached from then on, though it is spent.
+    #[serde(default)]
+    pub reached_at: Option<Timestamp>,
 }
 
 /// A character's goal as the addon's data carry it: the goal set, or when
@@ -291,6 +302,27 @@ pub struct GoalPresets {
     pub next: Copper,
     pub deadlines: Vec<u32>,
     pub chips: Vec<GoalChipView>,
+    /// The goals that ended, the newest first, and how they went against
+    /// the chance given at their start ("Your goals: 3 of 4 reached; …";
+    /// empty before two).
+    pub past: Vec<PastGoalView>,
+    pub record: String,
+    /// The item that is the goal now (`None`: an amount, no goal, or one
+    /// reached), so its page does not offer it again.
+    pub goal_item: Option<u32>,
+}
+
+/// A goal that ended, as the pages show it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PastGoalView {
+    pub ended_at: Timestamp,
+    /// `reached`, `missed`, `dropped`.
+    pub how: String,
+    pub target: Copper,
+    pub p: Option<f64>,
+    pub item_id: Option<u32>,
+    /// "100g: reached in 9 days, 7h 40m of play · at the start I said: 65%".
+    pub text: String,
 }
 
 /// A character's goal from nothing with its plan, odds and next steps.
@@ -301,6 +333,14 @@ pub struct ZeroGoalView {
     pub level: u32,
     pub gold: Copper,
     pub target: Copper,
+    /// The goal in words: "100g", or the item it is for with its price,
+    /// "Raider Shortsword (45g)"; what the price did since it was chosen
+    /// (empty: nothing).
+    pub name: String,
+    pub item_id: Option<u32>,
+    pub moved: String,
+    /// When its gold was there (`None`: not yet).
+    pub reached_at: Option<Timestamp>,
     pub days: u32,
     pub chip: String,
     pub set_at: Timestamp,
@@ -405,9 +445,119 @@ impl Engine {
         if target <= 0 || !l::DEADLINE_DAYS.contains(&days) || Chip::parse(chip).is_none() || character_id.is_empty() {
             return Err(crate::EngineError::Invalid("goal".into()));
         }
-        let spec = ZeroGoalSpec { character_id: character_id.to_string(), target, days, chip: chip.to_string(), set_at: now };
-        self.db().set_setting(&format!("{GOAL_KEY}{character_id}"), &serde_json::to_string(&spec).map_err(|e| crate::EngineError::Invalid(e.to_string()))?)?;
+        // The same amount chosen again (another deadline, another play
+        // time): the item it is for stays.
+        let old = self.zero_goal_spec(character_id)?.filter(|s| s.target == target && s.reached_at.is_none());
+        let (item_id, first_target) = old.map_or((None, None), |s| (s.item_id, s.first_target));
+        self.save_goal(&ZeroGoalSpec { character_id: character_id.to_string(), target, days, chip: chip.to_string(), set_at: now, item_id, first_target, reached_at: None })
+    }
+
+    fn save_goal(&self, spec: &ZeroGoalSpec) -> Result<()> {
+        self.db().set_setting(&format!("{GOAL_KEY}{}", spec.character_id), &serde_json::to_string(spec).map_err(|e| crate::EngineError::Invalid(e.to_string()))?)?;
         Ok(())
+    }
+
+    /// Makes an item a character's goal ("I want this", as Want.lua W.Set):
+    /// its lowest price in the house is the target, the deadline the
+    /// shortest preset the plan's mean path makes with a third of room
+    /// (two weeks with nothing measured), the play time the goal's before.
+    /// An error, in words, without a price or with the gold there already.
+    pub fn set_item_goal(&self, market: &MarketKey, character_id: Option<&str>, item_id: u32, now: Timestamp) -> Result<()> {
+        let settings = self.settings()?;
+        let sorry = |s: String| crate::EngineError::Invalid(s);
+        let Some(c) = self.planning_character(market, character_id)? else {
+            return Err(sorry(tr(&settings, "Serve un personaggio di questo mercato: entra in gioco una volta con l'addon.", "A character of this market is needed: log in once with the addon.")));
+        };
+        let price = {
+            let db = self.db();
+            crate::analysis::book_for(&db, &settings, market)?.and_then(|(_, b)| b.quote(item_id).map(|q| q.min_buyout)).filter(|p| *p > 0)
+        };
+        let Some(price) = price else {
+            return Err(sorry(tr(&settings, "Nessuno lo vende adesso in questa casa d'aste: senza un prezzo non può essere un obiettivo.", "Nobody sells it at this auction house now: without a price it cannot be a goal.")));
+        };
+        if c.money >= price {
+            return Err(sorry(trf(&settings, "Hai già l'oro: costa {gold}.", "You have the gold already: it costs {gold}.", &[("gold", &gold_words(price, &settings.language))])));
+        }
+        let chip = self.zero_goal_spec(&c.id)?.and_then(|s| Chip::parse(&s.chip)).unwrap_or(Chip::Usual);
+        let (days, known, played, today_minutes) = self.goal_play(&c.id, now)?;
+        let r = l::realisation(&self.goal_checkpoints(&c.id)?);
+        let acts: Vec<Activity> = self.goal_activities(&settings, market, &c, price, &r, now)?.into_iter().map(|(a, _)| a).collect();
+        let longest = *l::DEADLINE_DAYS.last().unwrap_or(&30);
+        let days = if l::to_measure(&acts).is_some() {
+            14
+        } else {
+            let mut input = LadderInput::new(acts, c.money as f64, price as f64, longest, l::chip_minutes(chip, &days).0);
+            input.on_sale = self.coming_from_auctions(&c, now)? as f64;
+            input.played_today = today_minutes;
+            input.play_share = l::play_share(known, played).unwrap_or(1.0);
+            input.reserve = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { 0.25 };
+            input.realised = r.factor;
+            let mean = l::ladder(&input).mean_day;
+            l::DEADLINE_DAYS.iter().copied().find(|d| mean.is_some_and(|m| f64::from(m) * 4.0 / 3.0 <= f64::from(*d))).unwrap_or(longest)
+        };
+        self.save_goal(&ZeroGoalSpec { character_id: c.id, target: price, days, chip: chip.as_str().into(), set_at: now, item_id: Some(item_id), first_target: None, reached_at: None })
+    }
+
+    /// The goals of a character that ended, oldest first.
+    pub fn past_goals(&self, character_id: &str) -> Result<Vec<l::PastGoal>> {
+        Ok(self.db().setting(&format!("{PAST_KEY}{character_id}"))?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
+    }
+
+    /// Adds goals that ended (the addon's, at the import), one per start.
+    pub(crate) fn add_past_goals(&self, character_id: &str, goals: &[l::PastGoal], now: Timestamp) -> Result<()> {
+        if goals.is_empty() {
+            return Ok(());
+        }
+        let old = self.past_goals(character_id)?;
+        let kept = l::keep_past(&[old.as_slice(), goals].concat(), now);
+        if kept != old {
+            self.db().set_setting(&format!("{PAST_KEY}{character_id}"), &serde_json::to_string(&kept).map_err(|e| crate::EngineError::Invalid(e.to_string()))?)?;
+        }
+        Ok(())
+    }
+
+    /// The goals that ended as the pages show them, the newest first, and
+    /// how they went against the chance given at their start.
+    fn past_views(&self, settings: &Settings, character_id: &str) -> Result<(Vec<PastGoalView>, String)> {
+        let past = self.past_goals(character_id)?;
+        let lang = settings.language.as_str();
+        let names = self.item_names(&past.iter().filter_map(|g| g.item_id).collect::<Vec<_>>())?;
+        let views = past
+            .iter()
+            .rev()
+            .map(|g| {
+                let price = gold_words(g.target, lang);
+                let name = g.item_id.and_then(|i| names.get(&i)).map_or(price.clone(), |n| format!("{n} ({price})"));
+                let days = ((g.ended_at - g.set_at) as f64 / DAY as f64).ceil().max(1.0) as i64;
+                let span = if days == 1 { tr(settings, "un giorno", "a day") } else { trf(settings, "{days} giorni", "{days} days", &[("days", &days)]) };
+                let mut text = match g.how {
+                    l::GoalEnd::Reached => trf(settings, "{goal}: raggiunto in {days}", "{goal}: reached in {days}", &[("goal", &name), ("days", &span)]),
+                    l::GoalEnd::Missed => trf(settings, "{goal}: non raggiunto in {days} giorni", "{goal}: not reached in {days} days", &[("goal", &name), ("days", &g.days)]),
+                    l::GoalEnd::Dropped => trf(settings, "{goal}: lasciato dopo {days}", "{goal}: dropped after {days}", &[("goal", &name), ("days", &span)]),
+                };
+                if let Some(m) = g.minutes.filter(|m| *m >= 1.0) {
+                    let m = m.round() as i64;
+                    let time = if m < 60 { format!("{m} min") } else { format!("{} h {} min", m / 60, m % 60) };
+                    text = format!("{text}, {}", trf(settings, "{time} di gioco", "{time} of play", &[("time", &time)]));
+                }
+                if let Some(p) = g.p {
+                    text = format!("{text} · {}", trf(settings, "all'inizio ti davo: {pct}", "at the start I said: {pct}", &[("pct", &percent_words(p, lang))]));
+                }
+                PastGoalView { ended_at: g.ended_at, how: g.how.as_str().into(), target: g.target, p: g.p, item_id: g.item_id, text }
+            })
+            .collect();
+        let r = l::past_record(&past);
+        let mut record = String::new();
+        if r.ended >= 2 {
+            record = trf(settings, "I tuoi obiettivi: {reached} raggiunti su {ended}", "Your goals: {reached} of {ended} reached", &[("reached", &r.reached), ("ended", &r.ended)]);
+            if let Some(p) = r.said {
+                record = format!("{record}; {}", trf(settings, "all'inizio ti davo in media: {pct}", "at the start I said, on average: {pct}", &[("pct", &percent_words(p, lang))]));
+            }
+            if r.dropped > 0 {
+                record = format!("{record} {}", trf(settings, "({n} lasciati prima)", "({n} dropped before the end)", &[("n", &r.dropped)]));
+            }
+        }
+        Ok((views, record))
     }
 
     /// No goal for the character (its sessions checked stay), from `now`:
@@ -441,12 +591,14 @@ impl Engine {
     /// here and after the goal was last cleared here (the import). The same
     /// goal from the same start with another play time is the game's newer
     /// one: the addon keeps the deadline when only the play time changes
-    /// (Goal.lua `G.Set`), while a goal changed here always starts now.
+    /// (Goal.lua `G.Set`), the target follows the price of the item it is
+    /// for and its gold may be there since (Want.lua), while a goal changed
+    /// here always starts now.
     pub(crate) fn keep_addon_goal(&self, spec: &ZeroGoalSpec) -> Result<bool> {
-        let replay = |s: &ZeroGoalSpec| s.set_at == spec.set_at && s.target == spec.target && s.days == spec.days && s.chip != spec.chip;
+        let replay = |s: &ZeroGoalSpec| s.set_at == spec.set_at && s.days == spec.days && s != spec && (s.target == spec.target || (s.item_id.is_some() && s.item_id == spec.item_id));
         let newer = self.zero_goal_spec(&spec.character_id)?.map_or(true, |s| s.set_at < spec.set_at || replay(&s)) && self.zero_goal_cleared(&spec.character_id)?.map_or(true, |off| off < spec.set_at);
         if newer && spec.target > 0 && l::DEADLINE_DAYS.contains(&spec.days) && Chip::parse(&spec.chip).is_some() {
-            self.db().set_setting(&format!("{GOAL_KEY}{}", spec.character_id), &serde_json::to_string(spec).map_err(|e| crate::EngineError::Invalid(e.to_string()))?)?;
+            self.save_goal(spec)?;
             return Ok(true);
         }
         Ok(false)
@@ -508,6 +660,14 @@ impl Engine {
             Some(c) => self.goal_play(&c.id, now)?,
             None => (Vec::new(), 0, 0, 0.0),
         };
+        let (past, record) = match &c {
+            Some(c) => self.past_views(&self.settings()?, &c.id)?,
+            None => Default::default(),
+        };
+        let goal_item = match &c {
+            Some(c) => self.zero_goal_spec(&c.id)?.filter(|s| s.reached_at.is_none()).and_then(|s| s.item_id),
+            None => None,
+        };
         Ok(GoalPresets {
             character_id: c.as_ref().map(|c| c.id.clone()),
             character: c.as_ref().map(|c| c.name.clone()),
@@ -522,25 +682,33 @@ impl Engine {
                     GoalChipView { chip: chip.as_str().into(), minutes, measured }
                 })
                 .collect(),
+            past,
+            record,
+            goal_item,
         })
     }
 
-    /// The paces of each kind over the account's farming sessions: kills
-    /// the character's own, gatherings and fishing every character's.
-    fn pooled_paces(&self, character_id: &str) -> Result<HashMap<&'static str, f64>> {
+    /// The paces of each kind over the account's farming sessions, the
+    /// recent ones first ([`session::recency`]): kills the character's own,
+    /// gatherings and fishing every character's.
+    fn pooled_paces(&self, character_id: &str, now: Timestamp) -> Result<HashMap<&'static str, f64>> {
         let sessions = self.db().farm_sessions(None, 0)?;
-        let mut sums: HashMap<&'static str, (u64, i64)> = HashMap::new();
+        // The weighed count and time, and the real time (measured or not is
+        // what the real minutes say).
+        let mut sums: HashMap<&'static str, (f64, f64, i64)> = HashMap::new();
         for (s, _) in &sessions {
             for kind in ["kill", "gathering", "fishing"] {
                 let n = s.count_of(kind);
                 if n > 0 && (kind != "kill" || s.character_id == character_id) {
                     let e = sums.entry(kind).or_default();
-                    e.0 += n;
-                    e.1 += s.active_secs;
+                    let w = session::recency(s.ended_at, now);
+                    e.0 += n as f64 * w;
+                    e.1 += s.active_secs as f64 * w;
+                    e.2 += s.active_secs;
                 }
             }
         }
-        Ok(sums.into_iter().filter_map(|(k, (n, t))| session::pace(n, t).map(|p| (k, p))).collect())
+        Ok(sums.into_iter().filter(|(_, (_, t, real))| *t > 0.0 && session::pace(1, *real).is_some()).map(|(k, (n, t, _))| (k, n * 3_600.0 / t)).collect())
     }
 
     /// The character's activities ([module docs](self)), with what each
@@ -548,7 +716,7 @@ impl Engine {
     fn goal_activities(&self, settings: &Settings, market: &MarketKey, c: &Character, target: Copper, r: &l::Realisation, now: Timestamp) -> Result<Vec<(Activity, Shown)>> {
         let mut out: Vec<(Activity, Shown)> = Vec::new();
         // The farm spots.
-        let pooled = self.pooled_paces(&c.id)?;
+        let pooled = self.pooled_paces(&c.id, now)?;
         let index = self.farm_index_with(market, Some(&c.id), now, true)?;
         for spot in &index.spots {
             let (kind, pace_kind) = match spot.kind.as_str() {
@@ -695,7 +863,9 @@ impl Engine {
         input.seed = l::seed_of(spec.target as f64, spec.days, spec.set_at.div_euclid(DAY) as u64);
         let ladder = l::ladder(&input);
         let odds = l::odds(&input);
-        let levers = if odds.measurable && days_left > 0 {
+        // (A goal reached has no plan left: its gold may be spent since.)
+        let over = spec.reached_at.is_some();
+        let levers = if odds.measurable && days_left > 0 && !over {
             let up = chip.up().map(|u| (u, l::chip_minutes(u, &days).0));
             l::levers(&input, up)
         } else {
@@ -703,7 +873,7 @@ impl Engine {
         };
         let best = l::best_lever(&odds, &levers);
         // The goal that is likely, as it would be once switched to (set now).
-        let longer = if days_left > 0 { l::longer(&input, &odds, spec.days, now.div_euclid(DAY) as u64) } else { None };
+        let longer = if days_left > 0 && !over { l::longer(&input, &odds, spec.days, now.div_euclid(DAY) as u64) } else { None };
 
         let activity = |a: &Activity, s: &Shown| GoalActivity {
             key: a.key.clone(),
@@ -765,14 +935,26 @@ impl Engine {
                 text,
             }
         };
+        // "100g", or the item it is for with its price.
+        let price = gold_words(spec.target, lang);
+        let name = match spec.item_id {
+            Some(i) => self.item_names(&[i])?.remove(&i).map_or(price.clone(), |n| format!("{n} ({price})")),
+            None => price.clone(),
+        };
         let odds_view = {
             let word = GoalWord::of(odds.tenths);
-            let goal = gold_words(spec.target, lang);
+            let goal = name.clone();
             // The deadline's own day: it falls at the hour the goal was set,
             // not at the end of a day as `by_words` and `day_in` read it.
             let due = deadline + DAY / 2;
             let by = by_words(&settings, now, due);
-            let (headline, sentence) = if c.money >= spec.target {
+            let (headline, sentence) = if spec.reached_at.is_some() || (c.money >= spec.target && spec.item_id.is_some()) {
+                let buy = spec.item_id.is_some() && c.money >= spec.target;
+                (
+                    trf(&settings, "Obiettivo raggiunto: {goal}", "Goal reached: {goal}", &[("goal", &goal)]),
+                    if buy { t("Hai l'oro: compralo alla casa d'aste.", "You have the gold: buy it at the auction house.") } else { String::new() },
+                )
+            } else if c.money >= spec.target {
                 (t("Ci sei già", "You are there already"), trf(&settings, "Ci sei già: hai {gold}.", "You are there already: you have {gold}.", &[("gold", &gold_words(c.money, lang))]))
             } else if days_left == 0 {
                 (
@@ -863,7 +1045,11 @@ impl Engine {
                 }
             })
             .collect();
-        let steps = self.steps_of(&settings, &input, &acts, &shown, chip, minutes - today_minutes, days_left, l::STEPS);
+        let steps = if over { Vec::new() } else { self.steps_of(&settings, &input, &acts, &shown, chip, minutes - today_minutes, days_left, l::STEPS) };
+        let moved = match spec.first_target.filter(|p| *p != spec.target) {
+            Some(was) if spec.reached_at.is_none() => trf(&settings, "Il prezzo è cambiato: {now}, era {was} quando l'hai scelto.", "Its price moved: {now}, it was {was} when you chose it.", &[("now", &price), ("was", &gold_words(was, lang))]),
+            _ => String::new(),
+        };
         let realisation = GoalRealisationView {
             factor: r.factor,
             observed: r.observed,
@@ -889,6 +1075,10 @@ impl Engine {
             level: c.level,
             gold: c.money,
             target: spec.target,
+            name,
+            item_id: spec.item_id,
+            moved,
+            reached_at: spec.reached_at,
             days: spec.days,
             chip: chip.as_str().into(),
             set_at: spec.set_at,
@@ -902,7 +1092,7 @@ impl Engine {
             today: ladder.today.iter().map(block).collect(),
             today_gold: copper(ladder.today_gold),
             today_minutes: ladder.today_minutes,
-            stages,
+            stages: if over { Vec::new() } else { stages },
             projection: ladder.projection.iter().map(|g| copper(*g)).collect(),
             mean_day: ladder.mean_day,
             odds: odds_view,
@@ -921,7 +1111,7 @@ impl Engine {
     /// time it is asked, so they refill as each is done.
     pub fn zero_goal_steps(&self, market: &MarketKey, character_id: Option<&str>, n: usize, now: Timestamp) -> Result<Vec<GoalStepView>> {
         let Some(c) = self.planning_character(market, character_id)? else { return Ok(Vec::new()) };
-        let Some(spec) = self.zero_goal_spec(&c.id)? else { return Ok(Vec::new()) };
+        let Some(spec) = self.zero_goal_spec(&c.id)?.filter(|s| s.reached_at.is_none()) else { return Ok(Vec::new()) };
         let settings = self.settings()?;
         let chip = Chip::parse(&spec.chip).unwrap_or(Chip::Usual);
         let (days, _, _, today_minutes) = self.goal_play(&c.id, now)?;
@@ -1398,7 +1588,7 @@ mod tests {
     fn the_goal_set_here_reaches_the_game_and_the_newest_wins() {
         let (e, m, id) = demo();
         e.set_zero_goal(&id, 100 * G, 14, "long", NOW).unwrap();
-        let spec = ZeroGoalSpec { character_id: id.clone(), target: 100 * G, days: 14, chip: "long".into(), set_at: NOW };
+        let spec = ZeroGoalSpec { character_id: id.clone(), target: 100 * G, days: 14, chip: "long".into(), set_at: NOW, ..Default::default() };
         let p = e.addon_payload(&m, None, &[], NOW).unwrap();
         let lists = p.characters.iter().find(|c| c.character_id == id).expect("the character's lists");
         assert_eq!(lists.goal, Some(GoalExport::Set(spec.clone())));
@@ -1425,6 +1615,103 @@ mod tests {
         assert!(matches!(e.goal_export(&id).unwrap(), Some(GoalExport::Set(s)) if s.target == 250 * G && s.set_at == NOW + 300));
         // A character with neither: nothing written.
         assert_eq!(e.goal_export("Player-0-none").unwrap(), None);
+    }
+
+    /// The same figures as test_goal.lua's.
+    #[test]
+    fn recent_sessions_count_more_in_the_pace_elsewhere() {
+        let (e, _, _) = demo();
+        let who = "demo-another".to_string();
+        let session = |days: i64, active_secs: i64, kills: u64| {
+            let ended_at = NOW - days * 86_400;
+            session::FarmSession {
+                character_id: who.clone(),
+                started_at: ended_at - active_secs,
+                ended_at,
+                map_id: 1429,
+                active_secs,
+                kills,
+                sources: vec![session::SessionSource { key: "c990701".into(), count: kills, coins: 0, items: vec![] }],
+                ..Default::default()
+            }
+        };
+        e.db().upsert_farm_sessions(&[session(0, 300, 10)], "addon").unwrap();
+        assert_eq!(e.pooled_paces(&who, NOW).unwrap().get("kill"), None, "five minutes are no pace");
+        e.db().upsert_farm_sessions(&[session(0, 1_800, 60), session(14, 1_800, 30)], "addon").unwrap();
+        let sessions: Vec<_> = e.db().farm_sessions(None, 0).unwrap().into_iter().filter(|s| s.0.character_id == who).collect();
+        assert_eq!(sessions.len(), 3);
+        // (The five minutes are in it too: 10 kills in 300 s today.)
+        let want = (30.0 * 0.25 + 60.0 + 10.0) * 3_600.0 / (1_800.0 * 0.25 + 1_800.0 + 300.0);
+        let got = e.pooled_paces(&who, NOW).unwrap()["kill"];
+        assert!((got - want).abs() < 1e-9, "{got} against {want}");
+    }
+
+    #[test]
+    fn an_item_wanted_is_the_goal_and_the_game_follows_its_price() {
+        let (e, m, id) = demo();
+        set_money(&e, &id, 1);
+        let item = {
+            let settings = e.settings().unwrap();
+            let db = e.db();
+            let (_, book) = crate::analysis::book_for(&db, &settings, &m).unwrap().unwrap();
+            let q = book.quotes().filter(|q| q.min_buyout > G).min_by_key(|q| (q.min_buyout, q.item_id)).expect("something over a gold on sale").clone();
+            (q.item_id, q.min_buyout)
+        };
+        e.set_item_goal(&m, Some(&id), item.0, NOW).unwrap();
+        let spec = e.zero_goal_spec(&id).unwrap().unwrap();
+        assert_eq!((spec.item_id, spec.target, spec.first_target, spec.reached_at), (Some(item.0), item.1, None, None));
+        assert!(l::DEADLINE_DAYS.contains(&spec.days));
+        assert_eq!(e.goal_presets(&m, Some(&id), NOW).unwrap().goal_item, Some(item.0));
+        let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
+        let name = e.item_names(&[item.0]).unwrap().remove(&item.0).unwrap();
+        assert_eq!(v.name, format!("{name} ({})", gold_words(item.1, "en")));
+        assert!(v.odds.headline.starts_with(&v.name), "{}", v.odds.headline);
+        // To the game with the item.
+        let text = crate::addon_data::render(&e.addon_payload(&m, None, &[], NOW).unwrap());
+        assert!(text.contains(&format!("at = {NOW}, i = {} }},", item.0)), "the item goes with the goal");
+        // Its deadline changed here: the item stays; another amount: it goes.
+        e.set_zero_goal(&id, item.1, 30, "long", NOW + 10).unwrap();
+        assert_eq!(e.zero_goal_spec(&id).unwrap().unwrap().item_id, Some(item.0));
+        // The game followed its price, from the same start.
+        let moved = ZeroGoalSpec { target: item.1 * 2, first_target: Some(item.1), ..e.zero_goal_spec(&id).unwrap().unwrap() };
+        assert!(e.keep_addon_goal(&moved).unwrap());
+        let v = e.zero_goal(&m, Some(&id), NOW + 20).unwrap().unwrap();
+        assert_eq!((v.target, v.moved.as_str()), (item.1 * 2, format!("Its price moved: {}, it was {} when you chose it.", gold_words(item.1 * 2, "en"), gold_words(item.1, "en")).as_str()));
+        // Its gold was there, then spent on it: reached, no steps left.
+        assert!(e.keep_addon_goal(&ZeroGoalSpec { reached_at: Some(NOW + 30), ..moved.clone() }).unwrap());
+        let v = e.zero_goal(&m, Some(&id), NOW + 40).unwrap().unwrap();
+        assert!(v.odds.headline.starts_with("Goal reached: ") && v.odds.sentence.is_empty() && v.steps.is_empty() && v.stages.is_empty() && v.levers.is_empty() && v.longer.is_none(), "{}", v.odds.headline);
+        assert_eq!(e.goal_presets(&m, Some(&id), NOW + 40).unwrap().goal_item, None);
+        assert!(e.zero_goal_steps(&m, Some(&id), 3, NOW + 40).unwrap().is_empty());
+        e.set_zero_goal(&id, item.1 * 2, 30, "long", NOW + 50).unwrap();
+        assert_eq!(e.zero_goal_spec(&id).unwrap().unwrap().item_id, None, "a goal reached lends its item to none");
+        // With the gold, or without a price: said, nothing set.
+        set_money(&e, &id, item.1);
+        assert!(e.set_item_goal(&m, Some(&id), item.0, NOW).unwrap_err().to_string().starts_with("You have the gold already"));
+        assert!(e.set_item_goal(&m, Some(&id), 999_999_999, NOW).unwrap_err().to_string().starts_with("Nobody sells it"));
+    }
+
+    #[test]
+    fn the_goals_that_ended_come_with_the_import_and_answer_for_the_odds() {
+        let (e, _m, _) = demo();
+        let id = "Player-1403-0A1B2C3D";
+        let day = |n: i64| NOW - n * DAY;
+        let text = |goals: &str| include_str!("../../../fixtures/farm_sessions.lua").replacen("\t\t\t[\"faction\"] = \"Alliance\",", &format!("\t\t\t[\"faction\"] = \"Alliance\",\n\t\t\t[\"goals\"] = {{ {goals} }},"), 1);
+        let first = format!("\"{}:{}:r:1000000:1:14:65:12:460:-\", \"{}:{}:m:5000000:300:7:80:-:-:15210\", \"bad\", \"1:2:x:3:4:5:6:7:8:9\"", day(60), day(51), day(50), day(43));
+        e.import_saved_variables(&text(&first), NOW).unwrap();
+        let past = e.past_goals(id).unwrap();
+        assert_eq!(past.iter().map(|g| (g.how, g.target, g.gold, g.p, g.minutes, g.item_id)).collect::<Vec<_>>(), vec![(l::GoalEnd::Reached, 100 * G, Some(1), Some(0.65), Some(460.0), None), (l::GoalEnd::Missed, 500 * G, Some(300), Some(0.8), None, Some(15210))], "the damaged ones left out");
+        // Again, with one more: once each.
+        let second = format!("{first}, \"{}:{}:c:2500000:300:7:-:-:90:-\"", day(40), day(38));
+        e.import_saved_variables(&text(&second), NOW + 60).unwrap();
+        assert_eq!(e.past_goals(id).unwrap().len(), 3);
+        let (views, record) = e.past_views(&e.settings().unwrap(), id).unwrap();
+        assert_eq!(record, "Your goals: 1 of 2 reached; at the start I said, on average: 75% (1 dropped before the end)");
+        assert_eq!(views[0].text, "250g: dropped after 2 days, 1 h 30 min of play");
+        assert!(views[1].text.ends_with(": not reached in 7 days · at the start I said: 80%"), "{}", views[1].text);
+        assert_eq!(views[2].text, "100g: reached in 9 days, 7 h 40 min of play · at the start I said: 65%");
+        // Past 400 days they go.
+        assert!(l::keep_past(&e.past_goals(id).unwrap(), NOW + 400 * DAY).is_empty());
     }
 
     #[test]
@@ -1497,8 +1784,8 @@ mod tests {
         assert!(matches!(e.goal_export(id).unwrap(), Some(GoalExport::Set(s)) if s.chip == "long"), "written back as the game has it");
         // The same goal again: nothing changes; another target or deadline
         // with the same start is not the game's play time.
-        assert!(!e.keep_addon_goal(&ZeroGoalSpec { character_id: id.into(), target: 100 * G, days: 14, chip: "long".into(), set_at: at }).unwrap());
-        assert!(!e.keep_addon_goal(&ZeroGoalSpec { character_id: id.into(), target: 250 * G, days: 14, chip: "short".into(), set_at: at }).unwrap());
+        assert!(!e.keep_addon_goal(&ZeroGoalSpec { character_id: id.into(), target: 100 * G, days: 14, chip: "long".into(), set_at: at, ..Default::default() }).unwrap());
+        assert!(!e.keep_addon_goal(&ZeroGoalSpec { character_id: id.into(), target: 250 * G, days: 14, chip: "short".into(), set_at: at, ..Default::default() }).unwrap());
         // A goal changed here since: the game's older one does not come back.
         e.set_zero_goal(id, 100 * G, 14, "short", at + 60).unwrap();
         e.import_saved_variables(&text, NOW).unwrap();

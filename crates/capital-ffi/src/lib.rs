@@ -1180,6 +1180,13 @@ impl AzerothEngine {
         Ok(self.inner.set_zero_goal(&character_id, target, days, &chip, now())?)
     }
 
+    /// Makes an item the character's goal: its lowest price is the target,
+    /// the deadline the shortest the plan makes. An error says why not (no
+    /// price now, the gold is there already).
+    pub fn set_item_goal(&self, market: MarketId, character_id: Option<String>, item_id: u32) -> Result<()> {
+        Ok(self.inner.set_item_goal(&market_key(&market)?, character_id.as_deref(), item_id, now())?)
+    }
+
     /// No goal from nothing for the character (its sessions checked stay).
     pub fn clear_zero_goal(&self, character_id: String) -> Result<()> {
         Ok(self.inner.clear_zero_goal(&character_id, now())?)

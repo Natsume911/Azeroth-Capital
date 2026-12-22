@@ -336,6 +336,20 @@ do
 	local steps = G.Next()
 	check(#steps >= 1 and steps[1].measure and has(steps[1].text, "Misura"), "the first step measures: " .. tostring(steps[1] and steps[1].text))
 
+	-- The pace on spots never farmed: a session of two weeks ago weighs a
+	-- quarter (zero.rs `recent_sessions_count_more_in_the_pace_elsewhere`
+	-- has the same figures), and under ten real minutes there is none.
+	local function session(days, seconds, kills)
+		local at = mock.now - days * 86400
+		return { m = 1429, at = at - seconds, e = at, s = seconds, c = 0, k = kills, src = { c990701 = kills .. ";0;" } }
+	end
+	c.farm = { s = { session(14, 1800, 30), session(0, 1800, 60) } }
+	check(math.abs((G.Pooled().c or 0) - 108) < 1e-6, "recent sessions count more: " .. tostring(G.Pooled().c))
+	c.farm = { s = { session(14, 1800, 30) } }
+	check(math.abs((G.Pooled().c or 0) - 60) < 1e-6, "an old session alone is still the pace: " .. tostring(G.Pooled().c))
+	c.farm = { s = { session(0, 300, 10) } }
+	check(G.Pooled().c == nil, "five minutes are no pace")
+
 	-- The player's own pace on the wolf.
 	c.farm = { s = { { m = 1429, at = mock.now - 4000, e = mock.now - 2600, s = 1392, c = 0, k = 23, src = { c990701 = "23;0;" } } },
 		t = { c990701 = "23;1392;1;0;" .. mock.now .. ";" } }

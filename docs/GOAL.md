@@ -41,7 +41,10 @@ No pace is ever guessed. A spot nobody measured has no figure; when nothing
 to farm is measured, the first step is to farm ten minutes, and the odds
 wait for it. The pace on other spots is the character's own for creatures,
 and every character's of the account for herbs, veins and fishing (a node's
-pace depends on the route more than on the class). Once sessions are
+pace depends on the route more than on the class). In that pace the recent
+sessions count more: one of a week ago weighs half of today's (a character
+that levels kills faster, and its old sessions would keep its pace down).
+Once sessions are
 checked, the real gold an hour of play stands in when nothing else is
 measured.
 
@@ -152,6 +155,41 @@ little: with *n* sessions, the plan's figures are multiplied by
 3) plus *7 / (n + 7)* times 1. Seven is a starting value (a week), not an
 estimate. The odds are worked out again with it.
 
+## A goal that is an item
+
+*I want this* makes an item of the auction house the goal: its lowest price
+is the target, and the deadline the shortest preset with a third more days
+than the plan's mean path needs (a month when none has them, two weeks
+while no pace is measured). The game offers it on the item's page of the
+auction house and in `/ac goal <item link>`, the app on the item's page,
+only for an item dearer than the character's gold.
+
+- **The target follows the price**: when the lowest price moves, the target
+  moves with it and the goal says so, with the price when it was chosen.
+  With nobody selling it, the last price stays.
+- **Reached** means the gold is there, before the item is bought; from then
+  on the goal stays reached, though the gold is spent on it.
+- **The tooltip** of a weapon, a piece of armour, a bag or a recipe the
+  character does not own and cannot pay yet says in how many days its gold
+  would get there at the character's pace: the plan's mean path, no chance
+  drawn, and nothing when no pace is measured.
+
+## Goals that ended
+
+A goal that ends (reached, not reached by its deadline, or dropped by the
+player) is kept in one line: how it ended, the target, the gold at the
+start, the days it took, the chance said at the start and the minutes
+played; at most 40, 400 days. Two rules keep the record honest:
+
+- a chance said for the first time after a third of the goal's time is not
+  kept as the one *at the start*, and a goal set before this record existed
+  has no start figures: they stay unknown, never worked out afterwards;
+- a goal whose gold was already there when it was set is not one reached.
+
+With two goals or more that ended, the record sets what happened beside
+what was said: *Your goals: 3 of 4 reached · at the start I said, on
+average: 75%*. Dropped goals are counted apart, never as missed.
+
 ## Where to find it
 
 - **Addon**: *Today* has the goal's card (chosen in two clicks from chips:
@@ -168,11 +206,6 @@ estimate. The odds are worked out again with it.
   change, and at most every five minutes as the gold moves, never in combat
   and never while a page is drawn (`G.Shown` shows what is kept, `G.Work`
   spreads the work over the next frames).
-- **App**: `zero_goal`, `zero_goal_steps`, `goal_presets`, `set_zero_goal`
-  and `clear_zero_goal` in the engine's interface (`crates/capital-ffi`),
-  with every block's what, where, minutes, gold and the source of its
-  numbers.
-  change, and at most every five minutes as the gold moves, never in combat.
 - **App**: the card under *Today*'s next move (Mac `ZeroGoalView.swift`,
   Windows `ZeroGoal.tsx`, the same words): without a goal, the presets;
   with one, the gold against the target, the goal in one line (*250g by
@@ -190,13 +223,13 @@ estimate. The odds are worked out again with it.
   (`zero_goal`); the steps alone (`zero_goal_steps`) after each refresh
   and every five minutes while the page is open. In the engine's
   interface (`crates/capital-ffi`): `zero_goal`, `zero_goal_steps`,
-  `goal_presets` (with the character it is for), `set_zero_goal` and
-  `clear_zero_goal`, with every block's and rung's what, where, minutes,
+  `goal_presets` (with the character it is for, the goals that ended and
+  their record), `set_zero_goal`, `set_item_goal` and `clear_zero_goal`, with every block's and rung's what, where, minutes,
   gold and the source of its numbers.
 - **Between the two**: the app writes the character's goal in the addon's
   data as soon as it is set or removed there, for every character of the
   house, the goal alone for one without lists (`AppData.lua`,
-  `chars[guid].goal = { t, d, chip, at }`, or `{ off = when }` once
+  `chars[guid].goal = { t, d, chip, at, i = the item wanted }`, or `{ off = when }` once
   removed there); at each login and `/reload` the addon takes it when it
   was set after its own goal and after its own last removal (`goalOff` on
   the character), and the import does the same the other way: the newest
@@ -209,8 +242,9 @@ estimate. The odds are worked out again with it.
 - It cannot see a large purchase to come (a mount, training at a new
   level): the chance is "if you play as you said and make no extraordinary
   purchase".
-- A pace measured at one level stays as it is when the character levels
-  up; a new spot comes in only once the catalogue lists it for the level.
+- The pace measured on a spot is the average of all the sessions there, at
+  whatever level they were; a new spot comes in only once the catalogue
+  lists it for the level.
 - It does not count the room in the bags: with full bags a farm block
   loots nothing, though the plan counts its loot.
 - A pace of gathering measured on another character of the account counts
@@ -225,5 +259,6 @@ estimate. The odds are worked out again with it.
 - A bargain found today is counted today only, though new ones will appear.
 - The minutes of a trip the addon does not time (to a merchant elsewhere, to
   the other auction house) are its own hand-measured ones.
-- The odds have not been checked against real goals yet: the sessions
-  checked are what such a check will use.
+- The odds have not been checked against many players' goals: each player's
+  own ended goals are, on their computer, against the chance said at the
+  start (*Goals that ended*, above); nothing is sent anywhere.

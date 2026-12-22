@@ -219,6 +219,13 @@ pub struct AddonGoal {
     /// When the goal was last cleared in game (`goalOff`), so a goal set
     /// before then elsewhere does not come back.
     pub cleared_at: Option<Timestamp>,
+    /// The item the goal is for (`i`), its price when chosen (`t0`, when
+    /// the target followed it since), when its gold was there (`done`).
+    pub item_id: Option<u32>,
+    pub first_target: Option<i64>,
+    pub reached_at: Option<Timestamp>,
+    /// The goals that ended (`goals`, Want.lua).
+    pub past: Vec<capital_core::ladder::PastGoal>,
 }
 
 /// Raid nights kept per character (the addon keeps as many).
@@ -785,9 +792,10 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                 demand_record(&id, demand, &mut out);
             }
             let cleared_at = int(t, "goalOff").filter(|v| *v > 0);
+            let past = past_goals(t);
             match t.get("goal").and_then(LuaValue::as_table) {
-                Some(goal) => out.goals.push(AddonGoal { cleared_at, ..goal_record(&id, goal) }),
-                None if cleared_at.is_some() => out.goals.push(AddonGoal { character_id: id.clone(), cleared_at, ..Default::default() }),
+                Some(goal) => out.goals.push(AddonGoal { cleared_at, past, ..goal_record(&id, goal) }),
+                None if cleared_at.is_some() || !past.is_empty() => out.goals.push(AddonGoal { character_id: id.clone(), cleared_at, past, ..Default::default() }),
                 None => {}
             }
             if let Some(learn) = t.get("learn").and_then(LuaValue::as_table) {
@@ -2024,7 +2032,43 @@ fn goal_record(character_id: &str, t: &LuaTable) -> AddonGoal {
         set_at: int(t, "at").filter(|v| *v > 0),
         checkpoints,
         cleared_at: None,
+        item_id: int(t, "i").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
+        first_target: int(t, "t0").filter(|v| *v > 0 && *v < 1_000_000_000_000),
+        reached_at: int(t, "done").filter(|v| *v > 0),
+        past: Vec::new(),
     }
+}
+
+/// The goals that ended: `goals = { "set:ended:how:target:gold:days:chance
+/// in hundredths:likely day:minutes:item", … }` (Want.lua; `-`: not known;
+/// how: `r` reached, `m` its deadline passed, `c` dropped before).
+fn past_goals(t: &LuaTable) -> Vec<capital_core::ladder::PastGoal> {
+    use capital_core::ladder::{GoalEnd, PastGoal, KEEP_PAST};
+    strings(t, "goals", KEEP_PAST)
+        .filter_map(|s| {
+            let f = fields(s);
+            let get = |i: usize| f.get(i).copied().flatten();
+            let how = match s.split(':').nth(2)? {
+                "r" => GoalEnd::Reached,
+                "m" => GoalEnd::Missed,
+                "c" => GoalEnd::Dropped,
+                _ => return None,
+            };
+            let copper = |i: usize| get(i).filter(|v| (0..1_000_000_000_000).contains(v));
+            Some(PastGoal {
+                set_at: get(0).filter(|v| *v > 0)?,
+                ended_at: get(1).filter(|v| *v > 0)?,
+                how,
+                target: copper(3).filter(|v| *v > 0)?,
+                gold: copper(4),
+                days: get(5).and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0 && *v <= 366)?,
+                p: get(6).filter(|v| (0..=100).contains(v)).map(|v| v as f64 / 100.0),
+                likely_day: get(7).and_then(|v| u32::try_from(v).ok()).filter(|v| *v <= 366),
+                minutes: get(8).filter(|v| (0..=600_000).contains(v)).map(|v| v as f64),
+                item_id: get(9).and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
+            })
+        })
+        .collect()
 }
 
 fn play_day(character_id: &str, day: i64, text: &str) -> Option<capital_core::record::PlayDay> {

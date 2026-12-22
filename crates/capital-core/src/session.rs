@@ -164,6 +164,19 @@ pub fn pace(count: u64, active_secs: i64) -> Option<f64> {
     (active_secs >= MIN_PACE_SECS && count > 0).then(|| count as f64 * 3_600.0 / active_secs as f64)
 }
 
+/// The days after which a session weighs half in the pace on spots never
+/// farmed ([`recency`]).
+pub const PACE_HALF_DAYS: f64 = 7.0;
+
+/// What a session ended at `ended_at` weighs in the pace on spots never
+/// farmed: half after [`PACE_HALF_DAYS`], since the character has levelled
+/// and has other gear. By whole days, so the figure holds within one
+/// (Goal.lua `G.Recency`).
+pub fn recency(ended_at: i64, now: i64) -> f64 {
+    let days = (now.div_euclid(86_400) - ended_at.div_euclid(86_400)).max(0);
+    0.5f64.powf(days as f64 / PACE_HALF_DAYS)
+}
+
 /// What `pace` kills an hour make, a kill worth `per_kill` while the
 /// market takes every unit and `after_cap` past `cap_kills` kills a day
 /// ([`crate::world::FarmValue`]), the hour being the day's only farming
@@ -285,6 +298,17 @@ mod tests {
         assert_eq!(gold_per_hour(&[wolf, herb]), Some(16 * 912 + 104 * 815), "the herb's five minutes are no pace");
         assert_eq!(gold_per_hour(&[herb]), None);
         assert_eq!(gold_per_hour(&[]), None);
+    }
+
+    #[test]
+    fn a_session_of_a_week_ago_weighs_half() {
+        let now = 20_000 * 86_400 + 3_600;
+        assert_eq!(recency(now, now), 1.0);
+        assert_eq!(recency(now + 500_000, now), 1.0, "a date ahead of now is today's");
+        assert!((recency(now - 7 * 86_400, now) - 0.5).abs() < 1e-12);
+        // Two sessions of 1,800 s: 30 kills two weeks ago, 60 today: 108 an hour.
+        let w = recency(now - 14 * 86_400, now);
+        assert!(((30.0 * w + 60.0) * 3_600.0 / (1_800.0 * w + 1_800.0) - 108.0).abs() < 1e-9);
     }
 
     #[test]
