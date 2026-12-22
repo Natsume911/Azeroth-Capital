@@ -10,6 +10,8 @@ use crate::{check_url, Result, SourceError};
 
 /// Longest message body sent (Discord's limit is 2,000 characters).
 pub const MAX_BODY_CHARS: usize = 1_800;
+/// The longest message Discord takes (escaping lengthens the text).
+const DISCORD_MAX_CHARS: usize = 2_000;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Channel {
@@ -103,7 +105,7 @@ pub fn request(channel: &Channel, msg: &Message) -> Result<HttpRequest> {
         Channel::Discord { url } => {
             let payload = json!({
                 "username": "Azeroth Capital",
-                "content": format!("**{}**\n{}", discord_escape(&title), discord_escape(&body)),
+                "content": clip(&format!("**{}**\n{}", discord_escape(&title), discord_escape(&body)), DISCORD_MAX_CHARS),
                 // Never ping anyone, whatever an item name contains.
                 "allowed_mentions": { "parse": [] },
             });
@@ -173,6 +175,12 @@ mod tests {
         assert_eq!(v["allowed_mentions"]["parse"], json!([]));
         assert!(v["content"].as_str().unwrap().chars().count() <= MAX_BODY_CHARS + 20);
         assert!(!v["content"].as_str().unwrap().contains('\u{0}'));
+        // Names full of characters to escape: still within the 2,000
+        // characters Discord takes (past them it refuses the message).
+        let full = Message { title: "*".repeat(300), body: "[Peace-bloom]\n".repeat(300), priority: 3 };
+        let d = request(&Channel::parse(HOOK).unwrap(), &full).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&d.body.as_ref().unwrap().1).unwrap();
+        assert!(v["content"].as_str().unwrap().chars().count() <= 2_000, "{}", v["content"].as_str().unwrap().chars().count());
         let link = Message { title: "x".into(), body: "[Peacebloom](https://evil.test)".into(), priority: 3 };
         let d = request(&Channel::parse(HOOK).unwrap(), &link).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&d.body.as_ref().unwrap().1).unwrap();
