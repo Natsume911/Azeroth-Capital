@@ -206,6 +206,15 @@ pub fn tk_words(settings: &Settings, hours: f64, estimate_only: bool) -> String 
     }
 }
 
+/// Refuses a snapshot dated in the future: its hours would count in every
+/// "last seven days", and no honest one after it would be newer.
+fn not_ahead(taken_at: Timestamp, now: Timestamp) -> Result<()> {
+    if taken_at > now.saturating_add(capital_store::MAX_CLOCK_AHEAD) {
+        return Err(crate::EngineError::Invalid(format!("auctionhouse.tk.gg: sales dated {} s in the future", taken_at.saturating_sub(now))));
+    }
+    Ok(())
+}
+
 impl Engine {
     /// Where the sales a day of `market` come from now.
     pub fn sales_origin(&self, market: &MarketKey, now: Timestamp) -> Result<SalesOrigin> {
@@ -273,7 +282,10 @@ impl Engine {
         }
         let result = (|| -> Result<Option<TkRefresh>> {
             let Some(snapshot) = self.tk_snapshot(&key, now)? else { return Ok(None) };
-            let last = self.db().setting(&at_key(market))?.and_then(|v| v.parse::<Timestamp>().ok());
+            not_ahead(snapshot, now)?;
+            // (One kept from the future, by a version that did not check,
+            // would be the latest for ever.)
+            let last = self.db().setting(&at_key(market))?.and_then(|v| v.parse::<Timestamp>().ok()).filter(|l| not_ahead(*l, now).is_ok());
             if last.is_some_and(|l| snapshot <= l) {
                 return Ok(None);
             }
@@ -293,6 +305,7 @@ impl Engine {
     /// (not the last two: the price feed's), the items whose sales are
     /// estimates; the daily candles due again after a gap.
     pub fn ingest_tk_overview(&self, market: &MarketKey, overview: &Overview, now: Timestamp) -> Result<TkRefresh> {
+        not_ahead(overview.taken_at, now)?;
         let slots = overview.compared_slots();
         let hours: Vec<Timestamp> = slots.iter().map(|i| overview.slot_hour(*i)).collect();
         let feed_from = hour_of(overview.taken_at.min(now)) - FEED_HOURS + 3_600;
@@ -326,6 +339,7 @@ impl Engine {
         }
         let mut db = self.db();
         let previous = db.setting(&at_key(market))?.and_then(|v| v.parse::<Timestamp>().ok());
+        db.forget_sales_after(market, TK_SOURCE, overview.taken_at)?;
         let sales_rows = db.record_hourly_sales(market, TK_SOURCE, &hours, &sales)? - hours.len();
         let prices_added = db.fill_history(market, TK_SOURCE, &prices, 3_600)?;
         if previous.is_some_and(|p| overview.taken_at - p > GAP) {
@@ -377,7 +391,9 @@ impl Engine {
         let mut db = self.db();
         let mut n = if full { db.fill_history(market, TK_SOURCE, &hours, 3_600)? } else { 0 };
         n += db.fill_history(market, TK_DAILY_SOURCE, &days, DAY)?;
-        db.put_tk_daily(market, id, &history.daily)?;
+        // (A day not begun would stay the latest candle.)
+        let daily: Vec<_> = history.daily.iter().filter(|d| d.day <= now).copied().collect();
+        db.put_tk_daily(market, id, &daily)?;
         let before = db.tk_items(market)?.get(&id).copied().unwrap_or_default();
         db.set_tk_item(market, id, &TkItemState { history_at: if full { Some(now) } else { before.history_at }, daily_at: Some(now), daily_due: false })?;
         Ok(n)
@@ -605,6 +621,40 @@ mod tests {
         assert_eq!(e.sales_origin(&market(), now).unwrap(), SalesOrigin::default());
         assert!(e.db().history(&market(), 14047, 0).unwrap().iter().all(|r| r.at == T - 300));
         assert!(near_ask(&e.db(), &market(), snap.taken_at).unwrap().is_empty(), "nor where the units stood");
+    }
+
+    /// A clock years ahead at the site: its hours would count in every
+    /// "last seven days", and no honest snapshot after it would be newer.
+    #[test]
+    fn a_snapshot_dated_in_the_future_freezes_nothing() {
+        let later = |text: &str| text.replace("1796938637000", "2096938637000");
+        let hostile = Arc::new(MockClient::new());
+        hostile.route("https://auctionhouse.tk.gg/api/markets", 200, later(MARKETS));
+        hostile.route("https://auctionhouse.tk.gg/api/m/eu-2-119?", 200, later(OVERVIEW));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capital.sqlite");
+        let now = T + 600;
+        let e = Engine::open_with_http(&path, hostile).unwrap();
+        assert!(e.refresh_tk(&market(), now).is_err());
+        assert_eq!(e.sales_origin(&market(), now).unwrap(), SalesOrigin::default(), "no hour of it counts");
+        drop(e);
+        // The site is right again: read at the next round.
+        let e = Engine::open_with_http(&path, mock()).unwrap();
+        assert!(e.refresh_tk(&market(), now + 3_700).unwrap().is_some());
+        assert_eq!(e.sales_origin(&market(), now).unwrap().hours, 23.0);
+        // What an earlier version kept of such a snapshot goes with the
+        // next honest one.
+        e.db().set_setting(&at_key(&market()), &(T + 300_000_000).to_string()).unwrap();
+        e.db().record_hourly_sales(&market(), TK_SOURCE, &[T + 300_000_000], &[(14047, T + 300_000_000, 9_000_000, 1)]).unwrap();
+        assert!(e.refresh_tk(&market(), now + 7_400).unwrap().is_some());
+        assert_eq!(e.sales_origin(&market(), now).unwrap().hours, 23.0);
+        // Nor a day of an item's candles.
+        let mut history = tk::parse_item(ITEM.as_bytes(), "eu-2-119", 14047).unwrap();
+        let mut ahead = history.daily[0];
+        ahead.day = T.div_euclid(DAY) * DAY + 400 * DAY;
+        history.daily.push(ahead);
+        e.ingest_tk_item(&market(), &history, true, now + 7_500).unwrap();
+        assert!(e.db().tk_daily(&market(), 14047, 0).unwrap().iter().all(|d| d.day <= now + 7_500));
     }
 
     #[test]

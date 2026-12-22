@@ -1918,6 +1918,17 @@ impl Store {
         Ok(n)
     }
 
+    /// Forgets the hours of sales of `source` at a house after `at`, the
+    /// time of its latest snapshot: none can be true (kept from a snapshot
+    /// dated in the future, they would count in every window for ever).
+    pub fn forget_sales_after(&mut self, market: &MarketKey, source: &str, at: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = tx.execute("DELETE FROM sales WHERE market = ?1 AND source = ?2 AND at > ?3", params![market.id(), source, at])?;
+        n += tx.execute("DELETE FROM sales_intervals WHERE market = ?1 AND source = ?2 AND at > ?3", params![market.id(), source, at])?;
+        tx.commit()?;
+        Ok(n)
+    }
+
     /// The source of a house's sales since `since`, observed first: the
     /// sales auctionhouse.tk.gg measured, once it observed
     /// [`OBSERVED_MIN_SECONDS`]; else the one that observed it longest (the
