@@ -288,6 +288,8 @@ check(L.Path("Sartoria") == nil, "no path for a profession the game has not list
 
 -- The game sends an item's facts a moment after they are first asked for:
 -- a path worked out without them is worked out again a few seconds later.
+-- (An item is asked for again a minute after the last time: Core.lua.)
+mock.now = mock.now + 61
 local info, asked = C_Item.GetItemInfo, {}
 C_Item.GetItemInfo = function(id) if id == 118 then return nil end return info(id) end
 C_Item.RequestLoadItemDataByID = function(id) asked[id] = true end

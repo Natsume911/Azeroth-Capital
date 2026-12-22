@@ -284,16 +284,26 @@ do
 	AzerothCapitalAppData = { version = 2, generated = mock.now - 60, market = "eu/normal/alliance", prices = prices, shopping = {}, deals = {}, crafts = {}, posts = {}, routes = {}, notices = {} }
 	AzerothCapitalDB.schematics, AzerothCapitalDB.merchants = big, shops
 	-- The fastest of five runs: the machine's other work only slows a run.
-	local list, each = nil, math.huge
-	for _ = 1, 5 do
+	-- Beside each, a fixed piece of the same kind of work (tables, strings,
+	-- numbers) says how fast the machine is just then.
+	local function yardstick()
+		local t, sum = {}, 0
+		for i = 1, 60000 do t[i % 512 + 1] = { i, i * 1.5 } sum = sum + #tostring(i) + t[i % 512 + 1][2] end
+		return sum
+	end
+	local list, each, yard = nil, math.huge, math.huge
+	for _ = 1, 8 do
 		local started = os.clock()
+		yardstick()
+		yard = math.min(yard, os.clock() - started)
+		started = os.clock()
 		list = C.Recipes()
 		each = math.min(each, os.clock() - started)
 	end
 	check(#list == 300 and list[1].profit ~= nil, "300 recipes valued")
-	-- About 20 to 28 ms on a quiet machine: the budget leaves room for a
-	-- busy one and still fails a list twice as slow.
-	check(each < 0.045, string.format("the recipe list within its budget: %.1f ms for 300 recipes (budget 45 ms)", each * 1000))
+	-- About as long as the yardstick (0.8 to 1.05 of it, on an idle machine
+	-- and on a busy one): a list twice as slow fails on any machine.
+	check(each < yard * 1.6, string.format("the recipe list within its budget: %.1f ms for 300 recipes (budget %.1f ms, 1.6 yardsticks)", each * 1000, yard * 1600))
 	for k in pairs(recipes) do if not savedRecipes[k] then recipes[k] = nil end end
 	AzerothCapitalAppData, AzerothCapitalDB.schematics, AzerothCapitalDB.merchants = saved, schematics, merchants
 end

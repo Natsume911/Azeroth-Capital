@@ -261,7 +261,7 @@ end
 local function itemName(id)
 	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
 	if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(id) end
-	if not name and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+	if not name then ns.RequestItem(id) end
 	return type(name) == "string" and ns.Plain(name) or nil
 end
 

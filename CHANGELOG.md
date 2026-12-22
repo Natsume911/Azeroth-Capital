@@ -3,6 +3,15 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **Addon: the item tooltip flickered with a bag and a merchant's window open.** The game draws the tooltip under the mouse again five times a second. When it needed the name of an item the server does not answer for (a consumable of your raid nights, for instance), the addon asked for it at every redraw, and each answer had the whole block worked out again. An item's data is now asked for once, then at most twice more a minute apart; an answer that there is none has nothing worked out again; the addon only adds its lines and leaves showing the tooltip to the game; a merchant's window that tells of itself again with the same goods has nothing rebuilt.
+- **Addon: no lines in the game's comparison tooltips.** The two small tooltips with what you wear say what changes if you swap; the addon's price block no longer appears in them.
+
+### Changed
+- **`/ac perf` says how still the item tooltip is**: how many times it was drawn again with the mouse on the same item, how many of those its text had changed (with the last item that did), and how much item data was asked of the server.
+
 ## 0.18.0
 
 ### Added

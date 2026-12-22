@@ -149,7 +149,7 @@ local function recipeItems()
 		local name = C_Item.GetItemInfo(id)
 		if not name then
 			itemsPending = true
-			if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+			ns.RequestItem(id)
 			return
 		end
 		local taught = type(name) == "string" and name:match("^[^:]+:%s*(.+)$")
@@ -228,7 +228,7 @@ function P.Env(slug)
 	local function wait(item)
 		if C_Item and C_Item.GetItemInfo and not C_Item.GetItemInfo(item) then
 			env.pending = true
-			if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(item) end
+			ns.RequestItem(item)
 		end
 	end
 	function env.recipeItem(r)

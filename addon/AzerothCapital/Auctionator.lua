@@ -204,7 +204,7 @@ function A.ClientName(itemID)
 		name = itemID and info and (info(itemID)) or nil
 	end
 	if type(name) ~= "string" or name == "" then
-		if itemID and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+		if itemID then ns.RequestItem(itemID) end
 		return nil, "loading"
 	end
 	if name:find("[;%^\"]") then return nil, "characters" end

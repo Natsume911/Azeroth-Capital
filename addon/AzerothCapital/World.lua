@@ -561,7 +561,7 @@ local function itemInputs(itemID, ctx)
 		-- Not in the client's cache yet: asked for, and the value is worked
 		-- out again soon.
 		ctx.pending = (ctx.pending or 0) + 1
-		if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+		ns.RequestItem(itemID)
 		local known = ns.db and type(ns.db.items) == "table" and ns.db.items[itemID]
 		if type(known) == "table" then sell, classID, bind = known.s, known.c, known.b end
 	end
@@ -736,7 +736,6 @@ function W.OnUnit(tooltip, d)
 	local line = W.UnitLine(id)
 	if not line then return end
 	tooltip:AddLine(line, 0.85, 0.72, 0.4)
-	if tooltip.Show then tooltip:Show() end
 end
 
 -- -------------------------------------------------------------- /ac farm
@@ -1103,11 +1102,15 @@ function W.Attach()
 	if not N then return end
 	N.Try("world:unit", function()
 		if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
+			-- (The game lays the tooltip out and shows it right after.)
 			TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tooltip, d) ns.Safe(W.OnUnit, tooltip, d) end)
 			return true
 		end
 		if GameTooltip and GameTooltip.HookScript then
-			GameTooltip:HookScript("OnTooltipSetUnit", function(tooltip) ns.Safe(W.OnUnit, tooltip) end)
+			GameTooltip:HookScript("OnTooltipSetUnit", function(tooltip)
+				ns.Safe(W.OnUnit, tooltip)
+				tooltip:Show()
+			end)
 			return true
 		end
 		return false, "TooltipDataProcessor (Unit), GameTooltip"

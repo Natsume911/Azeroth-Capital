@@ -23,7 +23,7 @@ function I.Name(itemID, fallback)
 		name = itemID and info and (info(itemID))
 	end
 	if type(name) ~= "string" or name == "" then
-		if itemID and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+		if itemID then ns.RequestItem(itemID) end
 		name = fallback
 	end
 	if type(name) ~= "string" then return nil end

@@ -738,7 +738,6 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 		elseif more or not head then
 			tooltip:AddLine("|cff666666" .. hint .. "|r")
 		end
-		tooltip:Show()
 		return
 	end
 
@@ -813,7 +812,6 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	-- Where the prices come from and how old they are, last (in amber once
 	-- they are old).
 	if min then tooltip:AddLine((stale and "|cffffc24d" or "|cff666666") .. sourceLine(itemID, source, d, variant) .. "|r") end
-	tooltip:Show()
 end
 
 -- While the mouse rests on an item the game draws its tooltip again
@@ -823,13 +821,44 @@ end
 -- tooltip drawing that item, until the stamp moves (ns.Stamp: the bags,
 -- the gold, the mail, a search, a scan, a purchase, …) and at most
 -- ns.MEMO_TTL seconds. Another item, or another tooltip, is worked out.
+--
+-- The block only adds lines: the game lays the tooltip out and shows it
+-- itself right after (TooltipDataHandlerMixin:InternalProcessInfo), and a
+-- Show of the addon's in between would lay it out twice at every redraw.
 local said = setmetatable({}, { __mode = "k" })
-local REPEATABLE = { AddLine = true, AddDoubleLine = true, Show = true }
+local REPEATABLE = { AddLine = true, AddDoubleLine = true }
+
+-- Whether two blocks read the same.
+local function sameCalls(a, b)
+	if #a ~= #b then return false end
+	for k, x in ipairs(a) do
+		local y = b[k]
+		if x[2] ~= y[2] then return false end
+		for i = 1, x[2] + 2 do
+			if x[i] ~= y[i] then return false end
+		end
+	end
+	return true
+end
+
+-- How the tooltips behaved, for /ac perf: how many times one was drawn
+-- again with the mouse still on the same item, and how many of those its
+-- block had changed (what the eye sees as a flicker), with the last one
+-- that did.
+local still = { n = 0, changed = 0 }
+ns.tooltipStill = still
+
+-- The game's own comparison with what you wear (ShoppingTooltip1 and 2,
+-- the only ones with a header over them): it says what changes if you
+-- swap, nothing of the addon's belongs between its lines.
+local function comparison(tooltip)
+	return type(tooltip.CompareHeader) == "table"
+end
 
 -- A stand-in for the tooltip: every call goes on to it, and the lines are
 -- noted in `calls` ({ method, count, arguments… }). A call that cannot
--- simply be made again (anything but adding a line and showing) marks the
--- block as one not to keep.
+-- simply be made again (anything but adding a line) marks the block as one
+-- not to keep.
 local function recorder(tooltip, calls)
 	return setmetatable({}, { __index = function(_, method)
 		local v = tooltip[method]
@@ -846,7 +875,7 @@ local function recorder(tooltip, calls)
 end
 
 local function addLines(tooltip, itemID, link, data)
-	if not (ns.db and ns.db.settings.tooltip) or not itemID then return end
+	if not (ns.db and ns.db.settings.tooltip) or not itemID or comparison(tooltip) then return end
 	local state = ns.ItemState and ns.ItemState(data) or nil
 	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
 	-- An item of a merchant's page (the tooltip's owner is its button): its
@@ -862,7 +891,9 @@ local function addLines(tooltip, itemID, link, data)
 	local flagged = De and De.Flagged and De.Flagged(data) or false
 	local key = string.format("%s|%s|%s|%s|%s|%s", tostring(itemID), link or "", shift and "1" or "0", state or "", flagged and "1" or "0", tostring(where or ""))
 	local e = said[tooltip]
-	if e and e.key == key and ns.Fresh(e.stamp, e.at) then
+	local same = e ~= nil and e.key == key
+	if same then still.n = still.n + 1 end
+	if same and ns.Fresh(e.stamp, e.at) then
 		-- (The stats of a piece seen are noted as on any showing.)
 		if link and ns.LearnStats then ns.LearnStats(link) end
 		for _, c in ipairs(e.calls) do tooltip[c[1]](tooltip, unpack(c, 3, c[2] + 2)) end
@@ -873,6 +904,9 @@ local function addLines(tooltip, itemID, link, data)
 	local calls = {}
 	build(recorder(tooltip, calls), itemID, link, data, state, shift, where)
 	if not calls.other then said[tooltip] = { key = key, stamp = s, at = t, calls = calls } end
+	if same and not sameCalls(e.calls, calls) then
+		still.changed, still.item = still.changed + 1, itemID
+	end
 end
 ns.TooltipLines = addLines
 
@@ -904,6 +938,8 @@ function ns.OnLoad()
 			local _, link = tooltip:GetItem()
 			local id = link and tonumber(link:match("item:(%d+)"))
 			ns.Safe(addLines, tooltip, id, link)
+			-- (An older client's tooltip: nothing shows it again after this.)
+			tooltip:Show()
 			if t then P.Add("tooltip", clock() - t) end
 		end)
 		if N then N.Set("tooltip", "attached") end

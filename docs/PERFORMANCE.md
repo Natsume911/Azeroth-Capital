@@ -13,7 +13,7 @@ What it measures, never estimates:
   - at load: the addon's files, the app's data file (`Data/AppData.lua`), the saved data file, `ADDON_LOADED` and `PLAYER_LOGIN`;
   - the work put off after login and at the auction house (below): the readings at login, the quiet self-test, the zone maps, what the game says of the app's items (the facts pass), the options page when first opened;
   - the full scan's processing (every frame of it), the record of prices after it, the usual prices and bargains worked out ahead, the market reset detection;
-  - the item tooltip: how many calls, the mean and the worst;
+  - the item tooltip: how many calls, the mean and the worst; with the mouse still on an item, how many times the game drew it again, how many of those its text had changed, and how much item data was asked of the server (*0* changed is a steady tooltip);
   - the auction house's opening;
   - the five events whose handlers cost the most.
   

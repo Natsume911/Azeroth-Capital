@@ -138,6 +138,9 @@ function P.Reset()
 		end
 	end
 	for _, r in pairs(events) do r.n, r.sum, r.max, r.last, r.f, r.fmax, r.cur = 0, 0, 0, 0, 0, 0, 0 end
+	local still = ns.tooltipStill
+	if still then still.n, still.changed, still.item = 0, 0, nil end
+	ns.itemRequests = 0
 	P.peak = P.memory
 	P.resetAt = ns.Now and ns.Now() or nil
 end
@@ -373,6 +376,14 @@ function P.Report()
 				any = true
 			end
 			out[#out + 1] = "  " .. label(k) .. ": " .. text
+			-- With the mouse still on an item: how many times the game drew
+			-- its tooltip again, and how many of those the text had changed.
+			local still = k[1] == "tooltip" and ns.tooltipStill
+			if still and still.n > 0 then
+				out[#out + 1] = "    " .. string.format(T("mouse fermo: ridisegnato %d volte, testo cambiato %d", "mouse still: drawn again %d times, text changed %d"), still.n, still.changed)
+					.. (still.item and string.format(T(" (l'ultimo: oggetto %d)", " (last: item %d)"), still.item) or "")
+					.. string.format(T(" · dati chiesti al server %d", " · data asked of the server %d"), ns.itemRequests or 0)
+			end
 		end
 	end
 	local top = topEvents(5)

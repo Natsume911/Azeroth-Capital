@@ -687,7 +687,7 @@ end)
 -- house's answers, a merchant, a trade, the gear, the professions, the
 -- app's data, a scan, a purchase, a setting. A result is kept under a
 -- stamp (ns.Memo) that moves whenever one of them may have changed:
---   * an event that says so (STAMP_EVENTS);
+--   * an event that says so (STAMP_EVENTS), an item's data that came;
 --   * ns.Touch(), from the code that changes one (a purchase recorded);
 --   * a change of what is cheap to look at on each read (`look`): the
 --     app's data and its lists, the gold, the character and its mail,
@@ -713,7 +713,6 @@ local STAMP_EVENTS = {
 	"TRADE_SHOW", "TRADE_CLOSED", "TRADE_ACCEPT_UPDATE",
 	"TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE", "TRADE_SKILL_ITEM_CRAFTED_RESULT",
 	"NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED", "UNIT_SPELLCAST_SUCCEEDED", "LOOT_CLOSED", "ZONE_CHANGED_NEW_AREA",
-	"GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
 }
 ns.STAMP_EVENTS = STAMP_EVENTS
 
@@ -799,6 +798,35 @@ function ns.Memo(key, fn)
 end
 
 for _, event in ipairs(STAMP_EVENTS) do ns.On(event, ns.Touch) end
+
+-- ------------------------------------------------------ an item's data
+-- What the client does not know of an item yet (its name, what a merchant
+-- pays for it) it asks the server for, and says when the answer came. The
+-- texts that need it are worked out many times a second (a tooltip under
+-- the mouse): asked for at each, an item the server never answers for
+-- would be asked for without end, and each answer would have everything
+-- worked out again. So: once an item, and again only after ASK_AGAIN
+-- seconds, ASK_TRIES times in all.
+local ASK_AGAIN, ASK_TRIES = 60, 3
+local asked = {}
+ns.itemRequests = 0
+
+-- Asks for an item's data. Returns whether it asked now.
+function ns.RequestItem(itemID)
+	itemID = tonumber(itemID)
+	if not (itemID and C_Item and C_Item.RequestLoadItemDataByID) then return false end
+	local e, now = asked[itemID], ns.Clock()
+	if e and (e.n >= ASK_TRIES or (now >= e.at and now - e.at < ASK_AGAIN)) then return false end
+	if e then e.n, e.at = e.n + 1, now else asked[itemID] = { n = 1, at = now } end
+	ns.itemRequests = ns.itemRequests + 1
+	return (pcall(C_Item.RequestLoadItemDataByID, itemID))
+end
+
+-- The data came: what was worked out without it is worked out again. An
+-- answer that there is none changes nothing.
+for _, event in ipairs({ "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }) do
+	ns.On(event, function(_, _, success) if success ~= false then ns.Touch() end end)
+end
 
 -- What the addon was doing when the game blocked one of its actions: the
 -- game's windows open, its own errands, combat.

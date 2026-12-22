@@ -282,5 +282,99 @@ do
 	ns.SetLanguage("it")
 end
 
+-- ------------------------- the mouse still on an item, a merchant's window open
+-- The game draws the tooltip under the mouse again five times a second.
+-- Something the addon needs for it is an item the server never answers
+-- for (a consumable of the raid night, say): it is asked for once, not at
+-- each redraw, an answer that there is none does not have everything
+-- worked out again, the text stays the same, and the addon never shows
+-- the tooltip itself (the game does, right after). (Asked at each redraw,
+-- with a bag and a merchant's window open, the tooltip flickered.)
+do
+	local GONE = 999771
+	mock.itemInfo[GONE] = nil
+	AzerothCapitalAppData = { version = 3, generated = mock.now - 600, market = ns.Scan.Market(), prices = { [2449] = { 300, 320, 50 }, [GONE] = { 500, 520, 5 } }, crafts = {}, shopping = {}, posts = {}, deals = {} }
+	local c = ns.Char()
+	local before = c.raid
+	c.raid = { { d = "2026-12-16", at = mock.now - 86400, r = { [409] = "Molten Core" }, u = { [GONE] = 3 } } }
+	mock.installBlizzardFrames()
+	mock.npc = { guid = "Creature-0-1-0-1-990001-0000", name = "Mercante (demo)" }
+	local shop = ns.MerchantStamp()
+	mock.openMerchant()
+	local now = 5000
+	local clock, getTime = ns.Clock, GetTime
+	ns.Clock = function() return now end
+	local asked, load = {}, C_Item.RequestLoadItemDataByID
+	C_Item.RequestLoadItemDataByID = function(id) asked[#asked + 1] = id end
+	local worked, price = 0, ns.GetPrice
+	ns.GetPrice = function(id) if id == 2449 then worked = worked + 1 end return price(id) end
+	ns.Perf.Reset()
+	local tt = mock.newTooltip(mock.link(2449))
+	local shows, texts, answered = 0, {}, 0
+	tt.Show = function() shows = shows + 1 end
+	for _ = 1, 50 do -- ten seconds
+		now = now + 0.2
+		tt.lines, tt.colors = {}, {}
+		mock.tooltipHooks[1](tt, { id = 2449 })
+		texts[joined(tt.lines)] = true
+		-- The server's answer to each request: no such item.
+		while answered < #asked do
+			answered = answered + 1
+			mock.fire("ITEM_DATA_LOAD_RESULT", asked[answered], false)
+			mock.fire("GET_ITEM_INFO_RECEIVED", asked[answered], false)
+		end
+	end
+	local n = 0
+	for _ in pairs(texts) do n = n + 1 end
+	check(#asked == 1 and asked[1] == GONE, "an item's data is asked for once, not at every redraw: " .. #asked .. " times")
+	check(n == 1, "the text stays the same: " .. n .. " texts")
+	check(shows == 0, "the addon never shows the tooltip itself: " .. shows .. " times")
+	check(worked <= 11 * 3, "worked out once a second, not at every redraw: " .. worked .. " reads of the price")
+	check(ns.tooltipStill.n == 49 and ns.tooltipStill.changed == 0, "counted for /ac perf: 49 redraws, none changed")
+	check(has(table.concat(ns.Perf.Report(), "\n"), "ridisegnato 49 volte, testo cambiato 0 · dati chiesti al server 1"), "and said there")
+	-- A minute later once more, three times in all; then never again.
+	for _ = 1, 6 do
+		now = now + 61
+		ns.RequestItem(GONE)
+		ns.RequestItem(GONE)
+	end
+	check(#asked == 3, "again a minute later, three times in all: " .. #asked)
+	-- Data that did come: worked out again at once.
+	local stamp = ns.Stamp()
+	mock.fire("ITEM_DATA_LOAD_RESULT", 2449, false)
+	check(ns.Stamp() == stamp, "an answer that there is no data changes nothing")
+	mock.fire("ITEM_DATA_LOAD_RESULT", 2449, true)
+	check(ns.Stamp() ~= stamp, "data that came does")
+	-- A text that did change while the mouse stayed is counted.
+	tt.lines, tt.colors = {}, {}
+	mock.tooltipHooks[1](tt, { id = 2449 })
+	AzerothCapitalAppData.prices[2449] = { 310, 320, 50 }
+	ns.Touch()
+	mock.tooltipHooks[1](tt, { id = 2449 })
+	check(ns.tooltipStill.changed == 1 and ns.tooltipStill.item == 2449, "a text that changed under the mouse is counted, with its item")
+	ns.Perf.Reset()
+	check(ns.tooltipStill.n == 0 and ns.tooltipStill.changed == 0 and ns.itemRequests == 0, "/ac perf reset: from zero")
+	-- The game's comparison with what you wear stays the game's.
+	local worn = mock.newTooltip(mock.link(2449))
+	worn.CompareHeader = {}
+	mock.tooltipHooks[1](worn, { id = 2449 })
+	check(#worn.lines == 0, "no line in the game's comparison tooltips")
+	-- The merchant's window telling of itself again, with nothing new:
+	-- nothing built from the merchants is built again.
+	local first = ns.MerchantStamp()
+	check(first == shop + 1, "a merchant seen for the first time: built")
+	mock.now = mock.now + 1
+	ns.CaptureMerchant()
+	check(ns.MerchantStamp() == first, "the same goods again: nothing to build again")
+	mock.merchant[1].price = (mock.merchant[1].price or 0) + 7
+	ns.CaptureMerchant()
+	check(ns.MerchantStamp() == first + 1, "a price that moved: built again")
+	mock.merchant[1].price = mock.merchant[1].price - 7
+	mock.closeMerchant()
+	mock.npc = nil
+	ns.Clock, GetTime, C_Item.RequestLoadItemDataByID, ns.GetPrice, c.raid = clock, getTime, load, price, before
+	ns.Touch()
+end
+
 io.write(string.format("tooltip structure tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

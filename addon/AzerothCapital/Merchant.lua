@@ -166,6 +166,18 @@ local function ownPrices(old, guid)
 	return next(own) and own or nil
 end
 
+-- Whether two records of a merchant say the same: the goods, their prices
+-- and counts, the build, the side and the character that saw them.
+local function sameVisit(a, b)
+	if type(a) ~= "table" or type(a.items) ~= "table" or #a.items ~= #b.items then return false end
+	if a.name ~= b.name or a.faction ~= b.faction or a.b ~= b.b or a.c ~= b.c then return false end
+	for k, e in ipairs(b.items) do
+		local o = a.items[k]
+		if type(o) ~= "table" or o.i ~= e.i or o.n ~= e.n or o.p ~= e.p or o.a ~= e.a or o.f ~= e.f then return false end
+	end
+	return true
+end
+
 function ns.CaptureMerchant()
 	if not merchantOpen or not (C_MerchantFrame and C_MerchantFrame.GetItemInfo and GetMerchantNumItems) then return end
 	local id = npcID()
@@ -200,9 +212,13 @@ function ns.CaptureMerchant()
 			ns.NoteStock(id, e.i, e.a, nil, layer, before ~= nil and e.a < before)
 		end
 	end
-	local own = ownPrices(ns.db.merchants[id], guid)
-	ns.db.merchants[id] = { name = name, at = ns.Now(), faction = c and c.faction, b = ns.ClientBuild(), c = guid, items = list, own = own }
-	merchantStamp = merchantStamp + 1
+	local old = ns.db.merchants[id]
+	local own = ownPrices(old, guid)
+	local new = { name = name, at = ns.Now(), faction = c and c.faction, b = ns.ClientBuild(), c = guid, items = list, own = own }
+	ns.db.merchants[id] = new
+	-- (The window tells of itself several times a visit: the lists built
+	-- from the merchants are built again only when something of it changed.)
+	if not sameVisit(old, new) then merchantStamp = merchantStamp + 1 end
 	-- Keep the most recently visited merchants.
 	local ids = {}
 	for k, m in pairs(ns.db.merchants) do ids[#ids + 1] = { k, m.at or 0 } end
