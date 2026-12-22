@@ -73,6 +73,33 @@ fn a_newer_app_goes_into_the_addons_data_until_it_is_the_latest() {
     assert!(e2.known_update().unwrap().is_none(), "this build is past it");
 }
 
+/// The release may change between the offer and the click (one withdrawn
+/// leaves the one before it as the latest): an older version, which may
+/// not read the data, is not installed as an update.
+#[test]
+fn an_update_never_installs_an_older_version() {
+    let answer = |v: &str| {
+        let base = format!("https://github.com/Natsume911/Azeroth-Capital/releases/download/v{v}/");
+        let mock = MockClient::new();
+        mock.route(
+            "https://api.github.com/repos/Natsume911/Azeroth-Capital/releases/latest",
+            200,
+            format!(r#"{{"tag_name":"v{v}","html_url":"https://evil.test/","assets":[{{"name":"Setup.exe","browser_download_url":"{base}Setup.exe"}},{{"name":"SHA256SUMS.txt","browser_download_url":"{base}SHA256SUMS.txt"}}]}}"#),
+        );
+        mock.route(&format!("{base}Setup.exe"), 200, "hello");
+        mock.route(&format!("{base}SHA256SUMS.txt"), 200, "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824  Setup.exe\n");
+        engine_with(Arc::new(mock))
+    };
+    let dir = tempfile::tempdir().unwrap();
+    for old in ["0.6.0", env!("CARGO_PKG_VERSION")] {
+        assert!(answer(old).download_update("Setup.exe", dir.path()).is_err(), "{old}");
+    }
+    assert!(!dir.path().join("Setup.exe").exists());
+    assert!(answer("99.0.0").download_update("Setup.exe", dir.path()).unwrap().is_file());
+    // The page opened for it is this repository's, whatever the answer says.
+    assert_eq!(answer("99.0.0").check_update("0.9.1").unwrap().page, "https://github.com/Natsume911/Azeroth-Capital/releases/tag/v99.0.0");
+}
+
 /// The net worth counts goods at market value; the apps show beside it the
 /// gold the characters actually have («Patrimonio 214g · oro disponibile
 /// 3g 5s»): the dashboard's gold is exactly that.

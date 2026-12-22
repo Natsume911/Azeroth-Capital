@@ -77,12 +77,17 @@ impl Engine {
     }
 
     /// Downloads the file `name` of the latest release into `dir`, checked
-    /// against the release's SHA256SUMS.txt; the path written.
+    /// against the release's SHA256SUMS.txt; the path written. Refused when
+    /// that release is not newer than this build (withdrawn since it was
+    /// offered): an older version may not read the data.
     pub fn download_update(&self, name: &str, dir: &Path) -> Result<PathBuf> {
         if name.contains(['/', '\\']) || name.contains("..") {
             return Err(EngineError::Invalid(format!("not a file name: {name}")));
         }
         let release = updates::latest(self.http.as_ref())?;
+        if !updates::is_newer(env!("CARGO_PKG_VERSION"), &release.version) {
+            return Err(EngineError::Invalid(format!("the latest release is {}: nothing newer to install", release.version)));
+        }
         let bytes = updates::download(self.http.as_ref(), &release, name)?;
         let io = |e: std::io::Error| EngineError::Io(e.to_string());
         std::fs::create_dir_all(dir).map_err(io)?;

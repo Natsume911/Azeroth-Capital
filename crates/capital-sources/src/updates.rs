@@ -25,7 +25,8 @@ pub struct Release {
     pub tag: String,
     /// The tag without its `v`: `0.6.0`.
     pub version: String,
-    /// The release's page.
+    /// The release's page (made from its version: what the app opens is
+    /// always this repository's).
     pub page: String,
     pub published_at: Option<String>,
     pub assets: Vec<Asset>,
@@ -41,7 +42,6 @@ pub struct Asset {
 #[derive(Deserialize)]
 struct ApiRelease {
     tag_name: String,
-    html_url: String,
     #[serde(default)]
     published_at: Option<String>,
     #[serde(default)]
@@ -108,9 +108,7 @@ pub fn parse_latest(body: &[u8]) -> Result<Release> {
         return Err(schema("not a published release"));
     }
     let version = api.tag_name.trim_start_matches('v').to_string();
-    if parse_version(&version).is_none() {
-        return Err(schema("tag is not a version"));
-    }
+    let Some((a, b, c)) = parse_version(&version) else { return Err(schema("tag is not a version")) };
     let assets = api
         .assets
         .into_iter()
@@ -118,7 +116,7 @@ pub fn parse_latest(body: &[u8]) -> Result<Release> {
         .filter(|a| a.browser_download_url.starts_with(&format!("https://github.com/{REPO}/releases/download/")))
         .map(|a| Asset { name: a.name, url: a.browser_download_url, size: a.size })
         .collect();
-    Ok(Release { tag: api.tag_name, version, page: api.html_url, published_at: api.published_at, assets })
+    Ok(Release { tag: api.tag_name, version, page: format!("https://github.com/{REPO}/releases/tag/v{a}.{b}.{c}"), published_at: api.published_at, assets })
 }
 
 /// `0.6.0` → (0, 6, 0).
