@@ -35,7 +35,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::Serialize;
 
 use capital_core::character::Character;
-use capital_core::item::Binding;
+use capital_core::item::{clean_text, Binding, MAX_NAME};
 use capital_core::market::MarketKey;
 use capital_core::merchant::{compare_builds, SeenOffer};
 use capital_core::world::{
@@ -61,6 +61,11 @@ pub const AT_KEY: &str = "world.at";
 pub const FARM_TOP: usize = 20;
 /// Positions kept of a source.
 const MAX_POSITIONS: usize = 300;
+/// The most files, and bytes of them, one download brings (the first held
+/// 119 files): whoever writes the index does not fill the player's disk.
+/// The rest is asked at the next.
+const FILES_A_DAY: usize = 1_000;
+const BYTES_A_DAY: usize = 512 * 1024 * 1024;
 
 /// The credit line, in the user's language.
 pub fn credit(settings: &Settings) -> String {
@@ -169,7 +174,7 @@ pub fn merge(files: &[(String, String, String)]) -> (WorldCatalogue, Option<Stri
         if let Some(f) = read(b, "creature_details.enUS").and_then(eglink::parse_kept::<CreatureDetailsFile>) {
             for (id, d) in f.creatures {
                 let Ok(id) = id.parse::<u32>() else { continue };
-                if let Some(n) = d.name.filter(|n| !n.trim().is_empty()) {
+                if let Some(n) = d.name.map(|n| clean_text(&n, MAX_NAME)).filter(|n| !n.trim().is_empty()) {
                     creature_names.entry(id).or_insert(n);
                 }
                 if let Some(c) = d.classification {
@@ -179,7 +184,7 @@ pub fn merge(files: &[(String, String, String)]) -> (WorldCatalogue, Option<Stri
         }
         if let Some(f) = read(b, "object_details.enUS").and_then(eglink::parse_kept::<ObjectDetailsFile>) {
             for (id, d) in f.objects {
-                if let (Ok(id), Some(n)) = (id.parse::<u32>(), d.name.filter(|n| !n.trim().is_empty())) {
+                if let (Ok(id), Some(n)) = (id.parse::<u32>(), d.name.map(|n| clean_text(&n, MAX_NAME)).filter(|n| !n.trim().is_empty())) {
                     object_names.entry(id).or_insert(n);
                 }
             }
@@ -416,8 +421,11 @@ impl Engine {
             .filter(|f| kept.get(&(f.build.clone(), f.dataset.clone())).map_or(true, |k| k.records != f.records as i64 || k.collected != f.collected))
             .collect();
         wanted.sort_by(|a, b| compare_builds(&b.build, &a.build).then(a.dataset.cmp(&b.dataset)));
-        let mut fetched = 0u32;
-        for f in wanted {
+        let (mut fetched, mut bytes) = (0u32, 0usize);
+        for f in wanted.into_iter().take(FILES_A_DAY) {
+            if bytes >= BYTES_A_DAY {
+                break;
+            }
             let body = eglink::fetch_file(self.http.as_ref(), &f.build, &f.dataset).and_then(|b| eglink::trimmed(&b, &f.dataset));
             let body = match body {
                 Ok(b) => b,
@@ -430,6 +438,7 @@ impl Engine {
             };
             let row = WorldFile { build: f.build.clone(), dataset: f.dataset.clone(), records: f.records as i64, collected: f.collected.clone(), fetched_at: now, bytes: body.len() as i64 };
             self.db().put_world_file(&row, &body)?;
+            bytes += body.len();
             fetched += 1;
         }
         let empty = self.db().world_counts()?.get("world_source").copied().unwrap_or(0) == 0;
@@ -1802,6 +1811,39 @@ mod tests {
         assert_eq!((spider.name.as_str(), spider.level_min, spider.level_max, spider.classification), ("Forest Spider", Some(5), Some(6), Some(0)));
         assert_eq!(c.trainings[0].cost, Some(100));
         assert_eq!(c.trainers[0].map_id, Some(1453));
+    }
+
+    /// The catalogue's names reach the lists, the addon's data and the
+    /// `/way` line to copy: cleaned like every feed's.
+    #[test]
+    fn names_of_the_catalogue_are_plain_and_short() {
+        let mut f = files();
+        for (_, d, body) in f.iter_mut() {
+            match d.as_str() {
+                "creature_details.enUS" => *body = body.replace("Merchant (demo)", "Merchant\\n/say (demo)").replace("Forest Spider", &"x".repeat(10_000)),
+                "object_details.enUS" => *body = body.replace("Silverleaf", "\\u001b[31mSilverleaf"),
+                _ => {}
+            }
+        }
+        let (c, _) = merge(&f);
+        assert_eq!(c.merchants[0].name, "Merchant/say (demo)");
+        assert_eq!(c.creatures[0].name.chars().count(), MAX_NAME);
+        assert_eq!(c.objects, vec![(1617, "[31mSilverleaf".to_string())]);
+    }
+
+    /// An index listing builds without end: a day's download has a bound,
+    /// the newest builds first, the rest left for the next.
+    #[test]
+    fn a_days_download_is_bounded() {
+        use capital_sources::http::MockClient;
+        let builds: Vec<String> = (1..=1_100).map(|i| format!(r#""1.60.1.{i}":{{"npcs":{{"records":1}}}}"#)).collect();
+        let mock = std::sync::Arc::new(MockClient::new());
+        mock.route(&format!("{}/index.json", eglink::BASE), 200, format!(r#"{{"schemaVersion":1,"products":{{"wowf":{{{}}}}}}}"#, builds.join(",")));
+        mock.route(&format!("{}/wowf/", eglink::BASE), 200, r#"{"npcs":{}}"#);
+        let e = Engine::in_memory(mock.clone()).unwrap();
+        assert_eq!(e.refresh_world(NOW, false).unwrap() as usize, FILES_A_DAY);
+        assert!(mock.requests.lock().unwrap()[1].url.contains("/1.60.1.1100/"), "the newest first");
+        assert_eq!(e.refresh_world(NOW + DAY, false).unwrap() as usize, 1_100 - FILES_A_DAY, "the rest the day after");
     }
 
     const NOW: i64 = 1_796_400_000;
