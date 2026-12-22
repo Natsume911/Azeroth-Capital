@@ -100,8 +100,9 @@ jobs:
             fi
             git checkout -q -B "$branch" "$GITHUB_SHA"
             python3 -I scripts/calendar_news.py apply --events crates/capital-engine/data/events.json --proposal "$OUT/$id.json"
-            # The app's own reader on the new file.
-            if cargo test --quiet --locked -p capital-engine --lib -- events:: calendar_ > "$OUT/$id.tests.log" 2>&1; then
+            # The app's own reader on the new file (its packages' build
+            # scripts without the token).
+            if env -u GH_TOKEN cargo test --quiet --locked -p capital-engine --lib -- events:: calendar_ > "$OUT/$id.tests.log" 2>&1; then
               printf '\nThe engine'"'"'s calendar tests passed on this change.\n' >> "$OUT/$id.body.md"
             else
               tail -n 30 "$OUT/$id.tests.log"

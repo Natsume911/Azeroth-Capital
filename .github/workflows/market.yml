@@ -72,6 +72,11 @@ jobs:
           restore-keys: market-${{ runner.os }}-
       - if: steps.ready.outputs.ok == 'true'
         name: Build the collector
+        # (A build runs its packages' own scripts: without the job's keys.)
+        env:
+          MARKET_ID: ""
+          MARKET_SECRET: ""
+          GH_TOKEN: ""
         run: cargo build --release --locked -p capital-cli
       # The last run's files (none on the very first run): the draft
       # release is made the first time. It is looked up through the API, so

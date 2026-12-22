@@ -8,7 +8,8 @@ cd "$ROOT"
 BUILD_NUMBER="${GITHUB_RUN_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 COMMIT="$(git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)"
 
-cargo build --release --locked -p capital-cli
+# (The packages' own build scripts do not see the signing secret.)
+env -u AZURE_CLIENT_SECRET cargo build --release --locked -p capital-cli
 OUT="$ROOT/dist/AzerothCapital-Windows"
 rm -rf "$OUT" "$ROOT/dist/AzerothCapital-Windows.zip"
 mkdir -p "$OUT/Addon"

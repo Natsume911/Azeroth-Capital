@@ -49,7 +49,8 @@ if [[ -n "${AC_WINDOWS_SIGN:-}" ]]; then
 fi
 
 cd desktop
-npm ci --no-audit --no-fund
+# (The packages' own install scripts do not see the signing secret.)
+env -u AZURE_CLIENT_SECRET npm ci --no-audit --no-fund
 npx tauri build --config "$CONFIG" "$@"
 cd ..
 

@@ -77,6 +77,19 @@ class Packages(unittest.TestCase):
             if path:
                 self.assertTrue(p["resolved"].startswith("https://registry.npmjs.org/") and p["integrity"].startswith("sha512-"), path)
 
+    def test_other_peoples_build_scripts_see_no_secret(self):
+        """A build runs the scripts of every package it compiles or
+        installs: none of them finds a key in its environment."""
+        def step(text, name):
+            return re.search(r"- [^\n]*(?:\n +)?name: " + re.escape(name) + r"\n(.*?)(?=\n      - |\Z)", text, re.S).group(1)
+        market = step(workflow("market.yml"), "Build the collector")
+        for key in ("MARKET_ID", "MARKET_SECRET", "GH_TOKEN"):
+            self.assertRegex(market, rf'\n +{key}: ""')
+        self.assertRegex(workflow("calendar-news.yml"), r"env -u GH_TOKEN cargo test")
+        for script, command in (("package-windows.sh", "cargo build"), ("build-windows-app.sh", "npm ci")):
+            with open(os.path.join(ROOT, "scripts", script), encoding="utf-8") as f:
+                self.assertRegex(f.read(), rf"(?m)^env -u AZURE_CLIENT_SECRET {command}\b", script)
+
 
 if __name__ == "__main__":
     unittest.main()
