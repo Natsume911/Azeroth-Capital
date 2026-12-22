@@ -8,6 +8,10 @@
 // seconds after its page loaded (the hidden field t, which the page's script
 // fills; without JavaScript the field is empty and only the hidden honeypot
 // field guards the form). A filled honeypot gets an "ok" and nothing is sent.
+// It also refuses a form another site makes a visitor's browser send, and
+// more than 5 messages in 10 minutes from one address (counted in memory
+// only, by each of Cloudflare's machines: a brake, not a wall; the wall is a
+// rate limiting rule on /api/feedback in Cloudflare).
 // Mentions are broken and none is allowed, links show no preview, and the
 // answer never repeats the webhook's address or Discord's reply.
 //
@@ -23,6 +27,9 @@ const MAX_MESSAGE = 2000;
 const MAX_CONTACT = 100;
 const MIN_ELAPSED_MS = 3000;
 const MAX_ELAPSED_MS = 24 * 60 * 60 * 1000;
+const LIMIT = 5; // messages from one address…
+const LIMIT_MS = 10 * 60 * 1000; // …in this time
+const LIMIT_KEPT = 2000; // addresses remembered at most
 const TYPES = { bug: "Bug", idea: "Idea", question: "Question" };
 const PLATFORMS = ["addon", "mac", "windows", "site"];
 const SPAM_SCORE = 3;
@@ -175,25 +182,87 @@ function escapeHtml(s) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
+// Pages adds the site's _headers to its files only, never to a function's
+// answers: they carry their own. The answer page needs its style, no more.
+const HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+
 function answer(request, lang, status, key) {
   const t = TEXTS[lang];
   const ok = status === 200;
   if (wantsJson(request)) {
     return new Response(JSON.stringify(ok ? { ok: true } : { ok: false, error: t[key] }), {
       status,
-      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+      headers: { ...HEADERS, "Content-Type": "application/json; charset=utf-8" },
     });
   }
   const back = lang === "it" ? "/it/feedback/" : "/feedback/";
   const page = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${t.title} · Azeroth Capital</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0F0E0C;color:#EDE8DC;font:17px/1.6 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}main{max-width:560px;padding:32px}a{color:#D9B866}p{margin:0 0 16px}</style></head>
 <body><main><p>${escapeHtml(t[key])}</p><p><a href="${back}">${escapeHtml(t.back)}</a> · <a href="${DISCORD_INVITE}">Discord</a></p></main></body></html>`;
-  return new Response(page, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  return new Response(page, { status, headers: { ...HEADERS, "Content-Type": "text/html; charset=utf-8" } });
+}
+
+// Whether the form was sent from this site's own page, as far as the browser
+// says (Sec-Fetch-Site, else Origin). A client that says nothing is let
+// through: it is no visitor's browser that another site makes write.
+function ownPage(request) {
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site) return site === "same-origin" || site === "none";
+  const origin = request.headers.get("Origin");
+  return !origin || origin === new URL(request.url).origin;
+}
+
+// Whether an address (Cloudflare's CF-Connecting-IP; an IPv6 one by its /64,
+// what one customer holds) may send one more message now.
+const sent = new Map(); // address → when its last messages were sent
+function allowed(ip, now) {
+  if (!ip) return true;
+  const key = ip.includes(":") ? prefix64(ip) : ip;
+  const times = (sent.get(key) || []).filter((t) => now - t < LIMIT_MS);
+  if (times.length >= LIMIT) return false;
+  sent.delete(key); // the newest last: the ones dropped are the oldest
+  sent.set(key, [...times, now]);
+  while (sent.size > LIMIT_KEPT) sent.delete(sent.keys().next().value);
+  return true;
+}
+
+function prefix64(ip) {
+  const [head, tail] = ip.toLowerCase().split("::");
+  const a = head ? head.split(":") : [];
+  const b = tail ? tail.split(":") : [];
+  const zeros = tail === undefined ? 0 : Math.max(0, 8 - a.length - b.length);
+  return [...a, ...Array(zeros).fill("0"), ...b].slice(0, 4).map((h) => h.replace(/^0+(?=.)/, "")).join(":");
+}
+
+// The body's text, read no further than MAX_BODY bytes; null when longer.
+async function readBody(request) {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    size += value.byteLength;
+    if (size > MAX_BODY) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
 }
 
 async function readFields(request) {
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).length > MAX_BODY) return { tooBig: true };
+  const raw = await readBody(request);
+  if (raw === null) return { tooBig: true };
   if (/application\/json/i.test(request.headers.get("Content-Type") || "")) {
     const data = JSON.parse(raw);
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("not an object");
@@ -203,6 +272,7 @@ async function readFields(request) {
 }
 
 export async function handle(request, env, now = Date.now()) {
+  if (!ownPage(request)) return answer(request, language(request), 403, "bad");
   const declared = Number(request.headers.get("Content-Length") || "0");
   if (declared > MAX_BODY) return answer(request, language(request), 413, "big");
   let read;
@@ -233,6 +303,7 @@ export async function handle(request, env, now = Date.now()) {
 
   const hook = (env && env.DISCORD_WEBHOOK_FEEDBACK) || "";
   if (!WEBHOOK.test(hook)) return answer(request, lang, 503, "off");
+  if (!allowed(request.headers.get("CF-Connecting-IP"), now)) return answer(request, lang, 429, "failed");
 
   // Advertising: the usual "ok", and at most a copy in the private channel.
   const score = spamScore(message, contact);
@@ -283,5 +354,5 @@ export function onRequestPost(context) {
 // Any other method.
 export function onRequest(context) {
   if (context.request.method === "POST") return handle(context.request, context.env);
-  return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST", "Cache-Control": "no-store" } });
+  return new Response("Method Not Allowed", { status: 405, headers: { ...HEADERS, Allow: "POST" } });
 }

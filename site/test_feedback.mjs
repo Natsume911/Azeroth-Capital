@@ -202,4 +202,69 @@ await test("real reports with links still reach the forum", async () => {
   assert.ok(calls.every((c) => c.url === HOOK + "?wait=true"));
 });
 
+await test("a form another site makes a visitor send is refused; the page's own and a client that says nothing are not", async () => {
+  for (const h of [{ "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }, { Origin: "https://evil.example" }, { Origin: "null" },
+    { "Sec-Fetch-Site": "cross-site", Origin: "https://azerothcapital.com" }]) {
+    assert.equal((await handle(form(good, h), ENV, NOW)).status, 403, JSON.stringify(h));
+  }
+  assert.equal(calls.length, 0);
+  for (const h of [{ "Sec-Fetch-Site": "same-origin", Origin: "https://azerothcapital.com" }, { Origin: "https://azerothcapital.com" }, {}]) {
+    assert.equal((await handle(form(good, h), ENV, NOW)).status, 200, JSON.stringify(h));
+  }
+  assert.equal(calls.length, 3);
+});
+
+await test("one address sends a few messages in ten minutes, not a flood; the others go on", async () => {
+  const from = (ip, now) => handle(form({ ...good, t: "" }, { "CF-Connecting-IP": ip }), ENV, now);
+  for (let i = 0; i < 5; i++) assert.equal((await from("192.0.2.7", NOW + i)).status, 200);
+  const res = await from("192.0.2.7", NOW + 5);
+  assert.equal(res.status, 429);
+  assert.equal(typeof (await res.json()).error, "string");
+  assert.equal(calls.length, 5);
+  assert.equal((await from("192.0.2.8", NOW + 6)).status, 200);
+  assert.equal((await from("192.0.2.7", NOW + 11 * 60_000)).status, 200, "ten minutes later it may write again");
+  // An IPv6 customer holds a whole /64: its addresses count as one.
+  for (let i = 0; i < 5; i++) assert.equal((await from(`2001:db8:0:1::${i + 1}`, NOW)).status, 200);
+  assert.equal((await from("2001:db8:0:1:ffff:1:2:3", NOW)).status, 429);
+  assert.equal((await from("2001:db8:0:2::1", NOW)).status, 200);
+});
+
+await test("the copies of advertising count too: the private channel is not flooded either", async () => {
+  const env = { ...ENV, DISCORD_WEBHOOK_SPAM: "https://discord.com/api/webhooks/223456789012345678/spamTOKEN" };
+  for (let i = 0; i < 8; i++) {
+    const res = await handle(form({ ...good, message: "SEO, backlinks and Google Ads from our agency: https://seo.example" }, { "CF-Connecting-IP": "192.0.2.9" }), env, NOW);
+    assert.equal(res.status, i < 5 ? 200 : 429);
+  }
+  assert.equal(calls.length, 5);
+});
+
+await test("a body with no declared length is read only up to the limit", async () => {
+  let pulled = 0;
+  const body = new ReadableStream({
+    pull(c) {
+      if (pulled >= 4 * 1024 * 1024) return c.close();
+      pulled += 4096;
+      c.enqueue(new Uint8Array(4096).fill(97));
+    },
+  });
+  const req = new Request("https://azerothcapital.com/api/feedback", { method: "POST", duplex: "half", body, headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" } });
+  assert.equal(req.headers.get("Content-Length"), null);
+  assert.equal((await handle(req, ENV, NOW)).status, 413);
+  assert.ok(pulled <= 64 * 1024, `read ${pulled} bytes`);
+  assert.equal(calls.length, 0);
+});
+
+await test("the answers carry the site's security headers (Pages' _headers leaves functions out)", async () => {
+  const page = await handle(form(good, { Accept: "text/html" }), ENV, NOW);
+  const json = await handle(form(good), ENV, NOW);
+  const other = await onRequest({ request: new Request("https://azerothcapital.com/api/feedback"), env: ENV });
+  for (const res of [page, json, other]) {
+    assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(res.headers.get("X-Frame-Options"), "DENY");
+    assert.match(res.headers.get("Content-Security-Policy"), /^default-src 'none';.*frame-ancestors 'none'/);
+    assert.equal(res.headers.get("Cache-Control"), "no-store");
+  }
+  assert.ok(!/<script|javascript:| on\w+=/i.test(await page.text()), "the page needs no script");
+});
+
 console.log(`feedback function tests: ${passed} passed`);
