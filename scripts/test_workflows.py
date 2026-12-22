@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Tests of what the GitHub workflows do with text and pull requests from
+outside: the jq programs written in them, run on hostile input, and where
+the programs that hold a publishing secret come from.
+
+  python3 -I scripts/test_workflows.py
+
+Needs jq for the first ones (on GitHub's runners; skipped without it).
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
+
+
+def workflow(name):
+    with open(os.path.join(WORKFLOWS, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def jq(program, *args, given="null"):
+    return subprocess.run(["jq", *args, program], input=given, capture_output=True, text=True, check=True, encoding="utf-8").stdout
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed")
+class Discord(unittest.TestCase):
+    def post(self, title, body, labels=""):
+        program = re.search(r"jq -n --arg title .*? '\n(.*?)' > payload\.json", workflow("discord.yml"), re.S).group(1)
+        return json.loads(jq(program, "-n", "--arg", "title", title, "--arg", "body", body, "--arg", "url", "https://github.com/x/y/issues/1", "--arg", "labels", labels))
+
+    def test_an_issue_shows_where_its_links_go(self):
+        out = self.post("[Download 0.19](https://evil.example)", "Fixed in [the new version](https://evil.example/setup.exe) @everyone")
+        for text in (out["thread_name"], out["content"]):
+            self.assertNotIn("](", text, "a masked link hides its address")
+            self.assertIn("evil.example", text)
+            self.assertNotIn("@everyone", text)
+        self.assertEqual(out["allowed_mentions"], {"parse": []})
+
+    def test_a_plain_issue_is_whole(self):
+        out = self.post("Tooltip (Dream Dust) [EU]", "Line one\n- [ ] a (b)\n`x[1]`", "bug")
+        self.assertEqual(out["thread_name"], "[GitHub] Tooltip (Dream Dust) [EU]")
+        self.assertTrue(out["content"].endswith("Line one\n- [ ] a (b)\n`x[1]`"))
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed")
+class CalendarNews(unittest.TestCase):
+    def test_a_forks_pull_request_is_not_ours(self):
+        """Anyone may open a pull request from a branch of their fork called
+        calendar/news-<article>: it must not stand for the workflow's own."""
+        asked = re.findall(r"gh pr list [^\n]*--json (\S+) --jq (?:'([^']+)'|(\w+))", workflow("calendar-news.yml"))
+        self.assertEqual(len(asked), 2)
+        for fields, quoted, bare in asked:
+            self.assertIn("isCrossRepository", fields.split(","))
+            row = {"headRefName": "calendar/news-1", "number": 1}
+            fork = json.dumps([{**row, "isCrossRepository": True}])
+            own = json.dumps([{**row, "isCrossRepository": False}])
+            self.assertIn(jq(quoted or bare, "-r", given=fork).strip(), ("", "0"))
+            self.assertIn(jq(quoted or bare, "-r", given=own).strip(), ("calendar/news-1", "1"))
+
+
+class Packages(unittest.TestCase):
+    def test_what_runs_with_a_secret_is_locked(self):
+        """npx takes the newest version of every package a program needs: a
+        workflow installs from a lock, with each package's hash."""
+        for name in os.listdir(WORKFLOWS):
+            self.assertNotRegex(re.sub(r"(?m)^\s*#.*$", "", workflow(name)), r"\bnpx\b|npm (?:install|i|exec)\b", name)
+        with open(os.path.join(ROOT, "site", "deploy", "package-lock.json"), encoding="utf-8") as f:
+            packages = json.load(f)["packages"]
+        self.assertIn("node_modules/wrangler", packages)
+        for path, p in packages.items():
+            if path:
+                self.assertTrue(p["resolved"].startswith("https://registry.npmjs.org/") and p["integrity"].startswith("sha512-"), path)
+
+
+if __name__ == "__main__":
+    unittest.main()

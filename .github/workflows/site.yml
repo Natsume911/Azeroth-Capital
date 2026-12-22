@@ -343,10 +343,8 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      FEEDBACK_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_FEEDBACK }}
-      SPAM_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_SPAM }}
       PROJECT: ${{ vars.CLOUDFLARE_PROJECT || 'azeroth-capital' }}
-      WRANGLER: wrangler@4.173.1
+      WRANGLER: repo/site/deploy/node_modules/.bin/wrangler
     steps:
       - name: Cloudflare set up?
         id: ready
@@ -372,21 +370,43 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Wrangler (site/deploy) and the script that tells IndexNow, below.
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/checkout@v5
+        with:
+          path: repo
+          sparse-checkout: |
+            site/deploy/
+            site/indexnow.py
+            site/build.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # This job holds the site's publishing token: every package Wrangler
+      # brings is the version and the hash of site/deploy/package-lock.json
+      # (npx would take whatever was published last), and none runs a
+      # script when it is installed. A new version: npm install
+      # wrangler@<version> --package-lock-only in that folder.
+      - name: Wrangler
+        if: steps.ready.outputs.ok == 'true'
+        run: npm ci --prefix repo/site/deploy --ignore-scripts --no-audit --no-fund
       - name: Pages project
         if: steps.ready.outputs.ok == 'true'
         run: |
-          if npx --yes "$WRANGLER" pages project list | grep -qw -- "$PROJECT"; then
+          if "$WRANGLER" pages project list | grep -qw -- "$PROJECT"; then
             echo "Project $PROJECT exists."
           else
-            npx --yes "$WRANGLER" pages project create "$PROJECT" --production-branch main
+            "$WRANGLER" pages project create "$PROJECT" --production-branch main
           fi
       # The feedback form posts to the Discord feedback forum: its webhook
       # is the function's secret (never in the site's files).
       - name: Feedback webhook for the function
         if: steps.ready.outputs.ok == 'true'
+        env:
+          FEEDBACK_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_FEEDBACK }}
+          SPAM_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_SPAM }}
         run: |
           if [ -n "$FEEDBACK_WEBHOOK" ]; then
-            printf '%s' "$FEEDBACK_WEBHOOK" | npx --yes "$WRANGLER" pages secret put DISCORD_WEBHOOK_FEEDBACK --project-name "$PROJECT"
+            printf '%s' "$FEEDBACK_WEBHOOK" | "$WRANGLER" pages secret put DISCORD_WEBHOOK_FEEDBACK --project-name "$PROJECT"
           else
             echo "::notice::DISCORD_WEBHOOK_FEEDBACK is missing: the feedback form answers that it is not available."
           fi
@@ -394,7 +414,7 @@ jobs:
           # held back as advertising, so a real report caught by mistake
           # can still be read. Without it, advertising is dropped.
           if [ -n "$SPAM_WEBHOOK" ]; then
-            printf '%s' "$SPAM_WEBHOOK" | npx --yes "$WRANGLER" pages secret put DISCORD_WEBHOOK_SPAM --project-name "$PROJECT"
+            printf '%s' "$SPAM_WEBHOOK" | "$WRANGLER" pages secret put DISCORD_WEBHOOK_SPAM --project-name "$PROJECT"
           fi
       # IndexNow (Bing, Yandex and the other engines that use it, through
       # api.indexnow.org): the addresses of the sitemaps that are new or
@@ -402,16 +422,6 @@ jobs:
       # deploy. The key is public (build.py writes /<key>.txt). Optional:
       # the repository variable INDEXNOW set to "off" skips it, and it never
       # fails the run (site/indexnow.py ends with 0 whatever happens).
-      - name: IndexNow script
-        if: steps.ready.outputs.ok == 'true' && vars.INDEXNOW != 'off'
-        uses: actions/checkout@v5
-        with:
-          path: repo
-          sparse-checkout: |
-            site/indexnow.py
-            site/build.py
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
       - name: Sitemaps before publishing
         if: steps.ready.outputs.ok == 'true' && vars.INDEXNOW != 'off'
         continue-on-error: true
@@ -420,7 +430,7 @@ jobs:
       - name: Publish
         if: steps.ready.outputs.ok == 'true'
         run: |
-          npx --yes "$WRANGLER" pages deploy site --project-name "$PROJECT" --branch main \
+          "$WRANGLER" pages deploy site --project-name "$PROJECT" --branch main \
             --commit-hash "$GITHUB_SHA" --commit-message "Website ${GITHUB_SHA::7}" --commit-dirty=true
       - name: Tell IndexNow what changed
         if: steps.ready.outputs.ok == 'true' && vars.INDEXNOW != 'off' && github.ref == 'refs/heads/main'

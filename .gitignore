@@ -27,6 +27,7 @@ site/release.json
 
 # Desktop app (Windows)
 /desktop/node_modules/
+/site/deploy/node_modules/
 /desktop/dist/
 /desktop/src-tauri/target/
 /desktop/src-tauri/gen/

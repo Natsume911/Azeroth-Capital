@@ -9,7 +9,8 @@ name: Discord
 #
 # Text written by others (issue titles and bodies) reaches the scripts only
 # through environment variables and jq, never through the workflow's own
-# expressions, and every message is sent with mentions turned off.
+# expressions, and every message is sent with mentions turned off; a link
+# in it shows its address ([text](address) is broken).
 on:
   # The Release workflow runs twice for one release (the published release
   # and its tag): only the run started by the release announces it.
@@ -137,7 +138,7 @@ jobs:
           set -euo pipefail
           if [ -z "$WEBHOOK" ]; then echo "::notice::DISCORD_WEBHOOK_FEEDBACK is missing: nothing posted."; exit 0; fi
           jq -n --arg title "$TITLE" --arg body "$BODY" --arg url "$URL" --arg labels "$LABELS" '
-            def clean: gsub("[\u0000-\u0008\u000b\u000c\u000e-\u001f]"; "") | gsub("@"; "@​");
+            def clean: gsub("[\u0000-\u0008\u000b\u000c\u000e-\u001f]"; "") | gsub("@"; "@​") | gsub("\\]\\("; "]​(");
             ($title | clean) as $t
             | ($body | clean) as $b
             | {

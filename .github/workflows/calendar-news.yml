@@ -20,7 +20,8 @@ name: Calendar from Blizzard news
 # (push to its branch, or close and reopen it, to run CI too).
 #
 # State: an article whose pull request exists (open, merged or closed; its
-# branch is calendar/news-<article id>) is not read again, nor one the
+# branch is calendar/news-<article id>, in this repository and not in a
+# fork, where anyone can name one so) is not read again, nor one the
 # calendar already names; the articles read with nothing to propose are
 # kept in a small file in the Actions cache, so they are not read twice.
 # Requests: the news page and at most six articles a run, with a generic
@@ -58,7 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p .calendar-news
-          gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 500 --json headRefName --jq '.[].headRefName' \
+          gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 500 --json headRefName,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .headRefName' \
             | grep '^calendar/news-' > .calendar-news/opened.txt || true
       - name: Read the news
         run: |
@@ -93,7 +94,7 @@ jobs:
           while read -r id; do
             [ -n "$id" ] || continue
             branch="calendar/news-$id"
-            if [ "$(gh pr list --repo "$GITHUB_REPOSITORY" --state all --head "$branch" --json number --jq length)" != "0" ]; then
+            if [ "$(gh pr list --repo "$GITHUB_REPOSITORY" --state all --head "$branch" --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not)) | length')" != "0" ]; then
               echo "$branch: its pull request exists"
               continue
             fi

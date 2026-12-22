@@ -1,0 +1,8 @@
+{
+  "name": "site-deploy",
+  "private": true,
+  "description": "Wrangler for .github/workflows/site.yml: its dependencies at the versions and hashes of package-lock.json.",
+  "dependencies": {
+    "wrangler": "4.173.1"
+  }
+}
