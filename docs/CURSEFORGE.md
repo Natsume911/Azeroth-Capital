@@ -51,7 +51,7 @@ you: it opens the recipe, searches the item, writes the price or takes you to th
 - **See who undercuts you, and how fast.** Undercut auctions name the seller; `/ac rivals` shows who did it most
   this month and how many seconds after your post they came.
 - **Numbers you can trust.** Profits are counted after the auction house's cut and the deposits, quantities are
-  sized to what actually sells, and a farm spot shows the gold an hour *you* measured there, never a guess.
+  sized to what actually sells, and a farm spot shows the gold an hour *you* measured there, or says it is worked out.
 
 ## Inside the windows you already know
 

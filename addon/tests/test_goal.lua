@@ -346,12 +346,21 @@ do
 	c.farm = { s = { session(14, 1800, 30), session(0, 1800, 60) } }
 	check(math.abs((G.Pooled().c or 0) - 108) < 1e-6, "recent sessions count more: " .. tostring(G.Pooled().c))
 	c.farm = { s = { session(14, 1800, 30) } }
+	ns.Touch()
 	check(math.abs((G.Pooled().c or 0) - 60) < 1e-6, "an old session alone is still the pace: " .. tostring(G.Pooled().c))
 	c.farm = { s = { session(0, 300, 10) } }
+	ns.Touch()
 	check(G.Pooled().c == nil, "five minutes are no pace")
+	-- A session of another level: one of level 28 weighs a quarter at 38
+	-- (half every five levels), one whose level was not kept weighs whole.
+	local young = session(0, 1800, 30)
+	young.l = 28
+	c.farm = { s = { young, session(0, 1800, 60) } }
+	ns.Touch()
+	check(math.abs((G.Pooled(38).c or 0) - 108) < 1e-6 and math.abs((G.Pooled(28).c or 0) - 90) < 1e-6, "sessions near the character's level count more: " .. tostring(G.Pooled(38).c))
 
 	-- The player's own pace on the wolf.
-	c.farm = { s = { { m = 1429, at = mock.now - 4000, e = mock.now - 2600, s = 1392, c = 0, k = 23, src = { c990701 = "23;0;" } } },
+	c.farm = { s = { { m = 1429, at = mock.now - 4000, e = mock.now - 2600, s = 1392, c = 18745, k = 23, src = { c990701 = "23;18745;" } } },
 		t = { c990701 = "23;1392;1;0;" .. mock.now .. ";" } }
 	ns.Touch()
 	acts = G.Activities()
@@ -361,7 +370,11 @@ do
 		if a.rep == "hourly" and a.key ~= "farm:c990701" and a.kind == "farm" then other = a end
 	end
 	check(wolf and wolf.basis == "measured_here" and wolf.perHour and wolf.perHour > 0 and has(wolf.src, "il tuo ritmo qui"), "the wolf at the player's pace: " .. tostring(wolf and wolf.src))
-	check(other and other.basis == "measured_elsewhere" and other.perHour ~= nil, "the other creatures at the pace measured elsewhere")
+	check(other == nil, "a spot never farmed is no part of the plan: " .. tostring(other and other.key))
+	-- The ogre in Westfall may pay more: an offer, beside the odds.
+	local offer = G.Offer()
+	check(offer and offer.key == "c990704" and offer.basis == "yours" and offer.hour * ns.World.SURE.yours > wolf.perHour, "a spot nearby that may pay more: offered: " .. tostring(offer and offer.key))
+	check(has(G.OfferText("en"), "Nearby may pay more: Demo Ogre (") and has(table.concat(G.Lines("en"), "\n"), "· try it for 10 minutes"), "in words, in /ac goal: " .. tostring(G.OfferText("en")))
 	o = G.Odds()
 	check(o and o.measurable and o.tenths >= 0 and o.tenths <= 10 and #o.by_day >= 7, "measured: the odds by day")
 	steps = G.Next()

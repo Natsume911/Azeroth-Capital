@@ -2654,10 +2654,16 @@ export interface FarmSpotDto {
   top: FarmLootDto[];
   /** The line, in the app's language. */
   words: string;
-  /** The character's own pace here (kills, nodes, catches an active hour) and the sessions behind it; gold an hour at that pace (never without it), and the line that says so («il tuo ritmo: …», else «ritmo non misurato»). */
+  /** The character's own pace here (kills, nodes, catches an active hour) and the sessions behind it; the gold an hour they made (never without it). */
   pace: number | null;
   pace_sessions: number;
   per_hour: number | null;
+  /** Gold an hour of the spot, always there, and where it comes from: `here` (`per_hour`), `yours` (the character's pace on other spots), `typical` (nobody's measure: arithmetic, from `low` to `high`; the same as `hour` for the others). */
+  hour: number;
+  low: number;
+  high: number;
+  basis: string;
+  /** The line that says it: «il tuo ritmo: …», «al tuo ritmo in altri posti …», «a 60 uccisioni l'ora: circa …». */
   pace_words: string;
   /** The loot of the sessions here against the catalogue's expectation (with 3 sessions or more). */
   ratio: number | null;

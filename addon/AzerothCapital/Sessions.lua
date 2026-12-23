@@ -26,7 +26,14 @@
 --              window is open or has just closed). What is later sold to a
 --              merchant is not income of the session: it is its loot.
 --   Also       the XP gained (UnitXP), the repair paid during the session
---              or at the next merchant after it (GetRepairAllCost falling).
+--              or at the next merchant after it (GetRepairAllCost falling),
+--              the character's level when it began and whether it was ever
+--              in a group during it.
+--
+-- The minutes are the session's, not one creature's: in a camp of two
+-- kinds each has half the kills over all the minutes. So what is measured
+-- is the spot: a session belongs to the source it had most of (F.Main),
+-- and all its loot counts over all its minutes (F.Spots).
 --
 -- Kept per character (`characters[guid].farm`, see docs/ADDON.md): the
 -- last 200 sessions, each aggregated by source (never an event log), and
@@ -334,7 +341,7 @@ function F.Live()
 	if not cur or ns.Now() - cur.e > F.END then return nil end
 	local active = activeOf(cur)
 	if active < F.MIN_ACTIVE then return nil end
-	return { m = cur.m, at = cur.at, e = cur.e, s = active, src = cur.src }
+	return { m = cur.m, at = cur.at, e = cur.e, s = active, c = cur.c, l = cur.l, g = cur.g, src = cur.src }
 end
 
 -- A source's count and active time over the kept sessions and the one
@@ -344,6 +351,73 @@ function F.Paced(key)
 	local s = live and live.src[key]
 	if not s or s.n <= 0 then return t end
 	return { n = (t and t.n or 0) + s.n, t = (t and t.t or 0) + live.s, k = (t and t.k or 0) + 1 }
+end
+
+-- The source a session had most of (the first by name on a tie): the
+-- spot it was farmed at. nil for a session without any.
+function F.Main(rec)
+	local main, most
+	for key, text in pairs(type(rec) == "table" and type(rec.src) == "table" and rec.src or {}) do
+		local n = type(text) == "table" and num(text.n) or F.DecodeSource(text).n
+		if n > 0 and (not most or n > most or (n == most and tostring(key) < tostring(main))) then main, most = key, n end
+	end
+	return main
+end
+
+-- A session added to the spot it belongs to (`by`: { [main source] = {
+-- n (its kills, gatherings or casts: those of its main source's kind), t
+-- (active seconds), k (sessions), c (coins), i (every item looted), src
+-- (each source's count), m, e (the newest session's zone and end) } }).
+function F.AddSpot(by, rec, main)
+	main = main or F.Main(rec)
+	if not main then return nil end
+	local spot = by[main]
+	if not spot then
+		spot = { n = 0, t = 0, k = 0, c = 0, i = {}, src = {}, m = rec.m, e = 0 }
+		by[main] = spot
+	end
+	spot.n, spot.t, spot.k, spot.c = spot.n + num(F.Counts(rec)[F.KindOf(main)]), spot.t + num(rec.s), spot.k + 1, spot.c + num(rec.c)
+	if num(rec.e) >= spot.e then spot.m, spot.e = rec.m, num(rec.e) end
+	for key, text in pairs(rec.src) do
+		local s = type(text) == "table" and text or F.DecodeSource(text)
+		spot.src[key] = (spot.src[key] or 0) + num(s.n)
+		for id, units in pairs(s.i or {}) do spot.i[id] = (spot.i[id] or 0) + units end
+	end
+	return spot
+end
+
+-- The character's sessions by spot, the kept ones and the one going on
+-- (F.AddSpot's), read again only when a session is added or while one goes
+-- on. Second value: what changes with them (a caller's own cache).
+local spots = {}
+function F.Spots()
+	local f = saved()
+	local list = f and type(f.s) == "table" and f.s or {}
+	local last = list[#list]
+	if not (spots.by and spots.list == list and spots.n == #list and spots.last == last) then
+		local by = {}
+		for _, rec in ipairs(list) do
+			if type(rec) == "table" then F.AddSpot(by, rec) end
+		end
+		spots = { by = by, list = list, n = #list, last = last, id = (spots.id or 0) + 1 }
+	end
+	local live = F.Live()
+	if not live then return spots.by, tostring(spots.id) end
+	-- The spot being farmed, with the session going on: a copy, the kept
+	-- ones stay as they are.
+	local main = F.Main(live)
+	local by = {}
+	for key, spot in pairs(spots.by) do by[key] = spot end
+	if main and by[main] then
+		local copy = {}
+		for k, v in pairs(by[main]) do copy[k] = v end
+		copy.i, copy.src = {}, {}
+		for k, v in pairs(by[main].i) do copy.i[k] = v end
+		for k, v in pairs(by[main].src) do copy.src[k] = v end
+		by[main] = copy
+	end
+	F.AddSpot(by, live, main)
+	return by, spots.id .. ":" .. live.e .. ":" .. num(F.cur and F.cur.n) .. ":" .. num(live.c)
 end
 
 -- The minutes of farming still to do for a first pace, the session going
@@ -366,10 +440,24 @@ end
 
 -- ----------------------------------------------------------- a session
 
+-- The character's level now; nil where the client does not say.
+local function level()
+	local l = type(UnitLevel) == "function" and UnitLevel("player") or nil
+	l = not ns.Secret(l) and tonumber(l) or nil
+	return l and l > 0 and l or nil
+end
+
+-- Whether the character is in a group now.
+local function grouped()
+	if type(IsInGroup) ~= "function" then return false end
+	local ok, inside = pcall(IsInGroup)
+	return ok and not ns.Secret(inside) and inside and true or false
+end
+
 local function newSession(now, map)
 	F.seen, F.skinned, F.opened, F.unlooted = {}, {}, {}, {}
 	F.xp, F.xpMax = xp()
-	F.cur = { m = map, at = now, e = now, s = 0, n = 0, c = 0, x = 0, src = {} }
+	F.cur = { m = map, at = now, e = now, s = 0, n = 0, c = 0, x = 0, l = level(), src = {} }
 	return F.cur
 end
 
@@ -393,6 +481,7 @@ function F.Touch(now)
 		cur.e = math.max(cur.e, now)
 	end
 	cur.n = cur.n + 1
+	if not cur.g and grouped() then cur.g = 1 end
 	-- Ten active minutes: a pace, and what waits for it (the goal's odds)
 	-- can be said now.
 	if not cur.paced and activeOf(cur) >= F.MIN_PACE then
@@ -479,7 +568,7 @@ function F.Close(why)
 	if active < F.MIN_ACTIVE then return nil end
 	local f = store()
 	if not f then return nil end
-	local rec = { m = cur.m, at = cur.at, e = cur.e, s = active, c = cur.c, x = cur.x > 0 and cur.x or nil, r = cur.r, src = {} }
+	local rec = { m = cur.m, at = cur.at, e = cur.e, s = active, c = cur.c, x = cur.x > 0 and cur.x or nil, r = cur.r, l = cur.l, g = cur.g, src = {} }
 	local kills = 0
 	for key, s in pairs(cur.src) do
 		rec.src[key] = string.format("%d;%d;%s", s.n, s.c, encodeItems(s.i))
@@ -495,6 +584,22 @@ function F.Close(why)
 		ns.Safe(function() ns.Notify("farm", F.LineText(rec)) end)
 	end
 	return rec
+end
+
+-- The farming under way for a live meter: { zone, minutes (active), gold
+-- (its loot at the prices the farm list uses), hour (that an active hour),
+-- best (the player's best measured gold an hour on another spot, nil
+-- without one), kills }; nil while none goes on or before its first active
+-- minute.
+function F.Now()
+	local live, W = F.Live(), ns.World
+	if not (live and W and W.LootValue) then return nil end
+	local items, coins = F.Loot(live)
+	local gold = W.LootValue(items, coins)
+	return {
+		zone = (W.ZoneName and W.ZoneName(live.m)) or ("#" .. tostring(live.m)), minutes = floor(live.s / 60 + 0.5), gold = gold,
+		hour = floor(gold * 3600 / live.s + 0.5), best = W.BestHour and W.BestHour(F.Main(live)) or nil, kills = F.Counts(live).kill,
+	}
 end
 
 -- After F.END seconds without an event the session is over (a ticker

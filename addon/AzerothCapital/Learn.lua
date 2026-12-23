@@ -737,11 +737,7 @@ end
 function L.OnFarm(rec)
 	local F, W = ns.Farming, ns.World
 	if type(rec) ~= "table" or not (F and F.Loot and W and W.LootValue) then return end
-	local main, most
-	for key, text in pairs(type(rec.src) == "table" and rec.src or {}) do
-		local n = type(text) == "table" and num(text.n) or (F.DecodeSource and F.DecodeSource(text).n) or 0
-		if not most or n > most or (n == most and tostring(key) < tostring(main)) then main, most = key, n end
-	end
+	local main = F.Main(rec)
 	local mins = L.Round((num(rec.s) or 0) / 60)
 	if not main or mins <= 0 then return end
 	local value = W.LootValue(F.Loot(rec))

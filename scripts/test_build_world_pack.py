@@ -80,7 +80,7 @@ def builds():
             "npc:200|quest": {"windows": 5, "items": {"22": {"drops": 2, "quantity": 2, "quest": True}}},
             "npc:200|spell:8618": {"windows": 6, "items": {"23": {"drops": 6, "quantity": 9}}},
             "npc:200|spell:921": {"windows": 6, "items": {"24": {"drops": 6, "quantity": 6}}},
-            "object:300|spell:2368": {"windows": 3, "items": {"21": {"drops": 3, "quantity": 4}},
+            "object:300|spell:2368": {"windows": 8, "items": {"21": {"drops": 8, "quantity": 9}},
                                       "positions": [pos(1436, 0.70, 0.70, 900, 900)] * 3},
             "object:300|spell:2368|bountifulHarvest:1": {"windows": 50, "items": {"21": {"drops": 50, "quantity": 150}}},
             "object:301|spell:3365": {"windows": 9, "items": {"25": {"drops": 9, "quantity": 9}}, "positions": [pos(1429, 0.9, 0.9)]},
@@ -150,7 +150,7 @@ class Merge(unittest.TestCase):
         self.assertEqual((s["lo"], s["hi"], s["class"], s["name"]), (10, 11, 0, "Demo Wolf"))
         self.assertTrue(s["items"][22]["quest"] and not s["items"][22]["plain"])
         herb = self.m["sources"]["o300"]
-        self.assertEqual((herb["windows"], herb["items"][21]["qty"], herb["gather"]), (7, 10, wp.GATHER_HERB), "a talent's windows stay out")
+        self.assertEqual((herb["windows"], herb["items"][21]["qty"], herb["gather"]), (12, 15, wp.GATHER_HERB), "a talent's windows stay out")
         self.assertIn("s200", self.m["sources"], "skinning")
         self.assertNotIn("p200", self.m["sources"])
         self.assertEqual(sum(1 for k in self.m["sources"] if k.startswith("c200")), 1, "pick pocket left out")
@@ -188,6 +188,30 @@ class Pack(unittest.TestCase):
         self.assertNotIn("c201", d, "nothing but quest drops")
         self.assertEqual(d["c200"], [(20, 15, 17)], "quest drops left out")
         self.assertEqual(self.pack["Z"][1429], [1436])
+
+    def test_farm_needs_ten_windows(self):
+        """As many as the app and the addon ask for: a spot is listed by all or by none."""
+        b = builds()
+        for npc, n in (("203", 9), ("204", 10)):
+            b[NEW]["loot"]["sources"][f"npc:{npc}"] = {"windows": n, "items": {"20": {"drops": n, "quantity": n}}, "positions": [pos(1429, 0.5, 0.5)]}
+        d = wp.build_pack(wp.merge(b), self.pack["meta"])["D"]
+        self.assertEqual(("c203" in d, "c204" in d), (False, True))
+
+    def test_pace_table(self):
+        """The paces players measured (learned.json, docs/SHARED-RESULTS.md),
+        only those that are there and in bounds."""
+        def figure(hour, low, high):
+            return {"hour": hour, "low": low, "high": high, "players": 12, "in_use": 60, "error": 0.1, "error_in_use": 0.2}
+        self.assertEqual(
+            wp.pace_table({"v": 1, "pace": {"c": {"35": figure(72.4, 50, 95), "36": figure(60, 40, 90), "40": figure(-3, 1, 2), "45": {"hour": 80}}, "o": figure(31, 20, 44), "f": {}}}),
+            {"c": {35: [72, 50, 95], 45: [80, 53, 120]}, "o": [31, 20, 44]})
+        self.assertEqual(wp.pace_table({"pace": {"c": {"60": figure(70, 90, 60)}}}), {"c": {60: [70, 47, 105]}}, "a range that does not hold its figure is not one")
+        for none in (None, {}, [], {"pace": None}, {"pace": {}}, {"pace": {"c": {}, "o": {}, "f": {}}}, {"pace": {"c": 72, "o": 40}},
+                     {"pace": {"c": {"35": {"hour": "72"}}, "o": {"hour": True}, "f": {"hour": float("nan")}}}):
+            self.assertIsNone(wp.pace_table(none), none)
+        self.assertNotIn("\nP={", wp.render(self.pack))
+        text = wp.render({**self.pack, "P": wp.pace_table({"pace": {"c": {"40": {"hour": 80}, "35": {"hour": 72}}, "f": {"hour": 88}}})})
+        self.assertIn("\nP={c={[35]={72,48,108},[40]={80,53,120}},f={88,59,132}},\n", text)
 
     def test_lua(self):
         text = wp.render(self.pack)

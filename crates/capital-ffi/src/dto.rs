@@ -5269,12 +5269,21 @@ pub struct FarmSpotDto {
     /// The line, in the app's language.
     pub words: String,
     /// The character's own pace here (kills, nodes, catches an active
-    /// hour) and the sessions behind it; gold an hour at that pace (never
-    /// without it), and the line that says so («il tuo ritmo: …», else
-    /// «ritmo non misurato»).
+    /// hour) and the sessions behind it; the gold an hour they made (never
+    /// without it).
     pub pace: Option<f64>,
     pub pace_sessions: u32,
     pub per_hour: Option<i64>,
+    /// Gold an hour of the spot, always there, and where it comes from:
+    /// `here` (`per_hour`), `yours` (the character's pace on other spots),
+    /// `typical` (nobody's measure: arithmetic, from `low` to `high`; the
+    /// same as `hour` for the others).
+    pub hour: i64,
+    pub low: i64,
+    pub high: i64,
+    pub basis: String,
+    /// The line that says it: «il tuo ritmo: …», «al tuo ritmo in altri
+    /// posti …», «a 60 uccisioni l'ora: circa …».
     pub pace_words: String,
     /// The loot of the sessions here against the catalogue's expectation
     /// (with 3 sessions or more).
@@ -5361,6 +5370,10 @@ impl From<engine::world::FarmIndex> for FarmIndexDto {
                     pace: s.pace,
                     pace_sessions: s.pace_sessions,
                     per_hour: s.per_hour,
+                    hour: s.hour,
+                    low: s.low,
+                    high: s.high,
+                    basis: s.basis,
                     pace_words: s.pace_words,
                     ratio: s.ratio,
                 })

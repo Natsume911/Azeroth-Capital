@@ -283,7 +283,9 @@ guide's pages only when its file is there.
   kill or a node, by the farming index's valuation and rules (sources with
   10 loot windows or more; elites, rares and bosses left out): creatures by
   their highest level (`combat-1-20` … `combat-51-60`), herbs and veins by
-  the skill they need (`herbalism-1-75` … `mining-226-300`). Each: name,
+  the skill they need (`herbalism-1-75` … `mining-226-300`). A creature's
+  value is weighed with the average of its level (30 windows of it), so ten
+  windows with one lucky drop do not come first. Each: name,
   zone, levels or skill, `value` a kill (items and coins while the house
   takes every unit), `cap` (kills a day before the first item sells no more
   at the house) and `after_cap`, `rough` (most of the value from items seen

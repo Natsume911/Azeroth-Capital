@@ -839,6 +839,43 @@ Parity = {
 		{ level = 1, mins = {}, reach = true }, -- nothing known: within reach
 		{ level = 30, mins = { 0, 33 }, floor = 33, reach = false },
 	},
+	-- What a kill is shown as worth (capital-core world.rs `shrunk_worth`,
+	-- the addon's World.lua W.Shrink): its own worth `own` over `windows`
+	-- loot windows, weighed with 30 windows of its level's `average` (nil:
+	-- its own alone), rounded half up. The average (`level_average`,
+	-- W.LevelAverage) of `list` ({ own worth, windows }) is by windows.
+	farm_worth = {
+		{ own = 500, windows = 10, average = 100, worth = 200 }, -- ten windows of a lucky drop
+		{ own = 500, windows = 30, average = 100, worth = 300 },
+		{ own = 100, windows = 300, average = 1000, worth = 182 }, -- many windows: mostly its own
+		{ own = 815, windows = 40, average = 815, worth = 815 },
+		{ own = 815, windows = 40, worth = 815 },
+		{ own = 0, windows = 12, average = 7, worth = 5 },
+		{ own = 1, windows = 30, average = 2, worth = 2 }, -- 1.5: half up
+		{ list = { { 100, 10 }, { 200, 30 } }, average = 175 },
+		{ list = { { 5025, 11 }, { 175, 60 }, { 175, 20 } }, average = 761.26373626374 },
+		{ list = {} },
+	},
+	-- The order of spots (world.rs `order_spots`, World.lua W.Order) for a
+	-- character of `level`, each row { rate, level (false: a node), key }:
+	-- the best rate first; of those within a tenth of the best of them the
+	-- lower level first, a node as of the character's own. `order`: the keys.
+	farm_order = {
+		{ level = 38, rows = { { 1000, 39, "a" }, { 950, 36, "b" }, { 890, 30, "c" }, { 940, false, "d" } }, order = "b,d,a,c" },
+		{ level = 38, rows = { { 100, 38, "b" }, { 100, 38, "a" }, { 90, 24, "c" }, { 89, 23, "d" } }, order = "c,a,b,d" }, -- a tenth exactly is of like value
+		{ level = 20, rows = { { 0, 20, "x" }, { 0, 18, "y" } }, order = "y,x" },
+		{ level = 20, rows = {}, order = "" },
+	},
+	-- What a session of a character of level `was` (nil: not kept) weighs in
+	-- the pace on spots never farmed at `level` (session.rs `nearness`,
+	-- Goal.lua G.Nearness): half every five levels between them.
+	farm_nearness = {
+		{ level = 38, weight = 1 },
+		{ was = 38, level = 38, weight = 1 },
+		{ was = 33, level = 38, weight = 0.5 },
+		{ was = 48, level = 38, weight = 0.25 },
+		{ was = 60, level = 57, weight = 0.65975395538645 },
+	},
 	-- Gold an hour (capital-core session.rs `pace`, `gold_per_hour`,
 	-- `loot_value`, `per_hour`; the addon's Sessions.lua F.Pace, F.PerHour
 	-- and World.lua W.SessionLoot). A source's pace: `n` kills (openings,
@@ -1255,6 +1292,11 @@ Parity = {
 		farm45 = {
 			{ hourly = true, key = "farm:c1", kind = "farm", per = 60000, cap = 90, after = 24000, days = 1 },
 		},
+		-- The same with goods to sell at the auction house.
+		held25 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", days = 1 },
+			{ batch = true, key = "sell", kind = "sell", rep = "once", gold = 20000, minutes = 5, capital = 0, unit = 0, days = 1 },
+		},
 		-- Many purchases at different margins, sizes and days to sell.
 		many = {
 			{ hourly = true, key = "farm:c1", kind = "farm", per = 30000, days = 1 },
@@ -1313,7 +1355,7 @@ Parity = {
 		{ set = "l45", cash = 600000, target = 1000000, days = 14, minutes = 60, on_sale = 500000, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 3, median = 2, n = 14, mean_day = 2, today = 77000.0, stages = { { 0, 0 } } } }, -- the target on sale: nothing more bought
 		{ set = "l45", cash = 600000, target = 1000000, days = 7, minutes = 60, on_sale = 200000, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 4, median = 3, n = 7, mean_day = 3, today = 376666.6666666667, stages = { { 0, 0 }, { 1, 0 }, { 2, 0 } } } }, -- some of it on sale
 		{ set = "many", cash = 200000, target = 2500000, days = 14, minutes = 45, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.02, tenths = 0, likely = 60, median = 32, n = 60, mean_day = 32, today = 62625.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 1 } } } },
-		{ set = "thin", cash = 1000000, target = 2000000, days = 7, minutes = 45, paths = 50, expect = { measurable = true, p = 0.0, tenths = 0, likely = nil, median = nil, n = 7, mean_day = nil, today = 0.0, stages = {} } }, -- out of reach, not "not measured"
+		{ set = "thin", cash = 1000000, target = 2000000, days = 7, minutes = 45, paths = 50, expect = { measurable = false, p = 0.0, tenths = 0, likely = nil, median = nil, n = 0, mean_day = nil, today = 0.0, stages = {} } }, -- trades alone, nothing farmed: no odds
 	},
 	-- The goal that is likely when the one chosen is not (`longer`,
 	-- `G.Longer`; `smaller_amounts`, `G.SmallerAmounts`): the goal of
@@ -1337,13 +1379,16 @@ Parity = {
 		{ set = "l45", cash = 1, target = 5000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 2500000, p = 0.975, likely = 18, amounts = { 2500000, 1000000, 500000, 250000, 100000 } } },
 	},
 	-- The next steps (`next_steps`, `G.NextSteps`) of a day's plan (or of the
-	-- mean path's today when `ladder`), with the chip and the minutes done.
+	-- mean path's today when `ladder`), with the chip and the minutes done;
+	-- `here`: the place at hand where the character stands.
 	goal_steps = {
 		{ set = "l45", cash = 2000000, reserve = 0.25, minutes = 120, chip = "long", progress = 0, n = 3, expect = { { place = "merchant", keys = "junk,resale:1", minutes = 9.0, gold = 20000.0, capital = 100000.0, measure = false }, { place = "auction", keys = "resale:1,craft:2", minutes = 9.333333333333334, gold = 120000.0, capital = 600000.0, measure = false }, { place = "craft", keys = "craft:2", minutes = 3.3333333333333335, gold = 0.0, capital = 0.0, measure = false } } },
 		{ set = "l45", cash = 2000000, reserve = 0.25, minutes = 180, chip = "usual", progress = 0, n = 6, expect = { { place = "merchant", keys = "junk,resale:1", minutes = 9.0, gold = 20000.0, capital = 100000.0, measure = false }, { place = "auction", keys = "resale:1,craft:2", minutes = 9.333333333333334, gold = 120000.0, capital = 600000.0, measure = false }, { place = "craft", keys = "craft:2", minutes = 3.3333333333333335, gold = 0.0, capital = 0.0, measure = false }, { place = "auction", keys = "craft:2", minutes = 3.3333333333333335, gold = 240000.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 30.0, gold = 30000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false } } },
 		{ set = "farm45", cash = 1, reserve = 0, minutes = 90, chip = "short", progress = 0, n = 3, expect = { { place = "farm", keys = "farm:c1", minutes = 20.0, gold = 20000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 20.0, gold = 20000.0, capital = 0.0, measure = false } } },
 		{ set = "farm45", cash = 1, reserve = 0, minutes = 90, chip = "long", progress = 10, n = 5, expect = { { place = "farm", keys = "farm:c1", minutes = 35.0, gold = 35000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 45.0, gold = 45000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 10.0, gold = 10000.0, capital = 0.0, measure = false } } },
 		{ set = "u25", cash = 1, reserve = 0, minutes = 45, chip = "usual", progress = 0, n = 3, ladder = true, target = 1000000, days = 7, expect = { { place = "farm", keys = "farm:c1", minutes = 10.0, gold = nil, capital = 0.0, measure = true } } },
+		{ set = "held25", cash = 1, reserve = 0, minutes = 45, chip = "usual", progress = 0, n = 3, ladder = true, target = 1000000, days = 7, expect = { { place = "farm", keys = "farm:c1", minutes = 10.0, gold = nil, capital = 0.0, measure = true }, { place = "auction", keys = "sell", minutes = 5.0, gold = 20000.0, capital = 0.0, measure = false } } }, -- in the field: the measure first
+		{ set = "held25", cash = 1, reserve = 0, minutes = 45, chip = "usual", progress = 0, n = 3, ladder = true, target = 1000000, days = 7, here = "auction", expect = { { place = "auction", keys = "sell", minutes = 5.0, gold = 20000.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 10.0, gold = nil, capital = 0.0, measure = true } } }, -- at the auction house: what sells there first
 	},
 	-- What the checkpoints say (`realisation`, `G.Realisation`): each
 	-- { at, minutes, gold, planned (nil: no plan), pm (planned minutes) }.

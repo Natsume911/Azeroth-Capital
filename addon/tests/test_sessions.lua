@@ -126,7 +126,8 @@ do
 	ns.Command("farm")
 	local text = table.concat(mock.printed, "\n")
 	check(has(text, "Demo Wolf (liv. 36–38)") and has(text, "· farma qui 10 minuti e ti dico quanto rende") and not has(text, "ritmo non misurato"), "/ac farm without a pace: what to do for one, in plain words: " .. text)
-	check(has(text, "l'oro all'ora si dirà quando il tuo ritmo sarà misurato: uccidi, raccogli o pesca qui almeno 10 minuti e la sessione si registra da sola"), "and how it comes: " .. text)
+	check(has(text, "l'oro all'ora è un conto, non una misura: uccidi, raccogli o pesca almeno 10 minuti e la sessione si registra da sola, poi vale il tuo ritmo"), "and how it comes: " .. text)
+	check(has(text, "a 60 uccisioni l'ora: circa 4g 89s (da 3g 26s a 7g 33s)"), "gold an hour as arithmetic, with its range: " .. text)
 	check(not has(text, "il tuo ritmo qui"), "no pace said")
 end
 
@@ -218,6 +219,7 @@ do
 	-- (1,340 over 26 gaps).
 	check(rec.s == 1392 and rec.at == T0 and rec.e == T0 + 1800, "active time: " .. tostring(rec.s))
 	check(rec.m == 1429 and rec.k == 23 and rec.c == 80 and rec.x == 1200 and rec.r == 500, "kills, coins, XP, repair")
+	check(rec.l == mock.player.level and rec.g == nil, "the character's level, alone: " .. tostring(rec.l))
 	check(rec.src.c990701 == "23;80;990502:24" and rec.src.h2447 == "1;0;2447:3" and rec.src.f1429 == "1;0;765:1", "by source: " .. tostring(rec.src.c990701))
 	local t = F.DecodeTotal(farm().t.c990701)
 	check(t and t.n == 23 and t.t == 1392 and t.k == 1 and t.c == 80 and t.at == T0 + 1800 and t.i[FANG] == 24, "the wolf's totals")
@@ -255,16 +257,20 @@ do
 	mock.printed = {}
 	ns.Command("farm")
 	local text = table.concat(mock.printed, "\n")
-	-- 23 kills in 1,392 s: 59.5 an hour at 8s 15c.
-	local hour = F.PerHour({ { n = 23, seconds = 1392, per_kill = 815 } })
-	check(hour == math.floor(23 * 3600 / 1392 * 815 + 0.5), "gold an hour")
-	check(has(text, "Demo Wolf (liv. 36–38) · Elwynn Forest 40.0, 60.0 · circa 8s 15c a uccisione (su 50 uccisioni)|cffd9b866 · il tuo ritmo qui: 59 uccisioni l'ora, su 1 sessione: circa " .. ns.Coins(hour) .. " l'ora|r"), "/ac farm says the pace and gold an hour: " .. text)
-	-- The herb node: the Peacebloom gathered counts on it.
-	check(has(text, "Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)|cff888888 · raccogli qui 10 minuti e ti dico quanto rende|r") or has(text, "Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)|cffd9b866 · il tuo ritmo qui: 3 raccolte l'ora"), "the node by its herb: " .. text)
-	check(has(text, "Demo Ogre (liv. 39–40)") and has(text, "su 20 uccisioni)|cff888888 · farma qui 10 minuti e ti dico quanto rende|r"), "a spot never farmed: what to do for a figure")
+	-- 23 kills and all the session's loot over its 1,392 s: 24 fangs,
+	-- 3 Peacebloom, a Silverleaf and 80c, weighed with 30 windows of the
+	-- catalogue's for the same session: 8s 15c a wolf, 8c for the herb.
+	local own = W.OwnPace("c990701")
+	local mine = 24 * 25 + 3 * 5 + 4 + 80
+	check(own and own.n == 23 and own.t == 1392 and own.k == 1 and own.own == math.floor(mine / 23 + 0.5), "the spot's own loot: " .. tostring(own and own.own))
+	check(own.per_kill == math.floor((23 * own.own + 30 * (815 + 8 / 23)) / 53 + 0.5) and own.hour == math.floor(own.per_kill * 23 * 3600 / 1392 + 0.5), "its worth and its hour: " .. tostring(own.per_kill))
+	local hour = ns.Coins(own.hour)
+	check(has(text, "Demo Wolf (liv. 36–38) · Elwynn Forest 40.0, 60.0 · circa 8s 15c a uccisione (su 50 uccisioni)|cffd9b866 · il tuo ritmo qui: 59 uccisioni l'ora, su 1 sessione: circa " .. hour .. " l'ora|r"), "/ac farm says the pace and gold an hour: " .. text)
+	-- One herb in a wolves' session is no spot: its minutes are the wolves'.
+	check(W.OwnPace("o990801") == nil, "a herb picked on the way is no spot of its own")
+	check(has(text, "Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)|cff888888 · al tuo ritmo in altri posti (3 raccolte l'ora): circa 21c l'ora · raccogli qui 10 minuti"), "the node at the pace elsewhere: " .. text)
+	check(has(text, "Demo Ogre (liv. 39–40)") and has(text, "su 20 uccisioni)|cff888888 · al tuo ritmo in altri posti (59 uccisioni l'ora): circa 14g 87s l'ora · farma qui 10 minuti e ti dico quanto rende|r"), "a spot never farmed: the pace elsewhere, and what to do for its own figure")
 	check(has(text, "l'oro all'ora viene dal tuo ritmo, misurato da solo nelle tue sessioni (almeno 10 minuti attivi)"), "the note: " .. text)
-	local own = W.OwnPace("o990801")
-	check(own and own.n == 1 and own.t == 1392, "the node's own count, from its herb")
 	-- The creature's tooltip.
 	local t = mock.newTooltip()
 	for _, fn in ipairs(postCalls[2] or {}) do fn(t, { guid = wolf(500) }) end
@@ -276,7 +282,7 @@ do
 	check(joined(t.lines) == "Worth about 8s 15c a kill (from 50 kills) (you: 23 kills)", "in English: " .. joined(t.lines))
 	mock.printed = {}
 	ns.Command("farm")
-	check(has(table.concat(mock.printed, "\n"), "your pace here: 59 kills an hour, from 1 session: about " .. ns.Coins(hour) .. " an hour"), "/ac farm in English: " .. table.concat(mock.printed, "\n"))
+	check(has(table.concat(mock.printed, "\n"), "your pace here: 59 kills an hour, from 1 session: about " .. hour .. " an hour"), "/ac farm in English: " .. table.concat(mock.printed, "\n"))
 	ns.SetLanguage("it")
 end
 
@@ -405,6 +411,38 @@ do
 	loot({ { item = FANG, n = 4 } })
 	check(F.cur.src.c0.n == 1, "the same corpse opened again with what was left: one kill")
 	F.Close("idle")
+end
+
+-- ------------------------------------------------ now, alone or in a group
+
+do
+	GetLootSourceInfo = nil
+	check(F.Now() == nil, "no session under way: nothing of now")
+	at(mock.now + 3600)
+	local from = mock.now
+	units(wolf(950))
+	loot({ { item = FANG }, { money = 100 } })
+	for i = 1, 12 do
+		at(from + i * 60)
+		units(wolf(950 + i))
+		loot({ { item = FANG }, { money = 100 } })
+	end
+	local now = F.Now()
+	check(now and now.zone == "Elwynn Forest" and now.minutes == 13 and now.kills == 13 and now.gold == 13 * 125, "the session under way: " .. (now and string.format("%s %s %s %s", tostring(now.zone), now.minutes, now.kills, now.gold) or "nil"))
+	check(now and now.hour == math.floor(13 * 125 * 60 / 13 + 0.5), "its gold an hour, all its loot over its minutes: " .. tostring(now and now.hour))
+	check(now and now.best == nil, "no other spot measured: no best to compare with")
+	mock.group = "party"
+	at(mock.now + 60)
+	units(wolf(980))
+	loot({ { item = FANG } })
+	mock.group = nil
+	at(mock.now + 60)
+	units(wolf(981))
+	loot({ { item = FANG } })
+	F.Close("idle")
+	local r = farm().s[#farm().s]
+	check(r.g == 1 and r.l == mock.player.level, "once in a group, the session was in a group; the level it began at")
+	check(F.Now() == nil, "over: nothing of now")
 end
 
 -- --------------------------------------------------------------- caps
