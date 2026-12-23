@@ -205,6 +205,11 @@ impl Engine {
         Ok(self.share_body(crate::analysis::wall_clock())?.1)
     }
 
+    /// The player's answer is a yes, now.
+    fn share_on(&self) -> Result<bool> {
+        Ok(self.db().setting(ANSWER_KEY)?.as_deref() == Some("yes"))
+    }
+
     /// The day's round: the deletions still to be done, whether the site
     /// takes cards (asked at most once a day, unless the answer was no),
     /// and, after a yes, the cards. Failures are left for tomorrow.
@@ -242,13 +247,17 @@ impl Engine {
             self.share_write(DELETE_KEY, &pending)?;
             self.share_delete_pending(now)?;
         }
+        // The site can take a minute to answer: a no said meanwhile holds.
+        if !self.share_on()? {
+            return Ok(());
+        }
         sent.tried = now;
         (sent.id, sent.key) = (own.id.clone(), own.key.clone());
         // Written before the answer comes: a site that took the card and
         // did not say so can still be asked to delete it.
         self.share_write(SENT_KEY, &sent)?;
         let answer = site::post(self.http.as_ref(), &text, &own.key);
-        if self.db().setting(ANSWER_KEY)?.as_deref() != Some("yes") {
+        if !self.share_on()? {
             // "Stop and delete" while the card was on its way: it goes too.
             let mut pending: Deletes = self.share_read(DELETE_KEY)?;
             pending.installs.push(own);
@@ -266,9 +275,12 @@ impl Engine {
     /// Asks the site to delete the cards of the installs still waiting for
     /// it; the ones it could not are kept for the next day.
     fn share_delete_pending(&self, now: Timestamp) -> Result<()> {
+        let asked: Deletes = self.share_read(DELETE_KEY)?;
+        let done: Vec<&Identity> = asked.installs.iter().filter(|i| site::delete(self.http.as_ref(), &i.id, &i.key).is_ok()).collect();
+        // Read again: a yes said meanwhile took its install off the list.
         let mut pending: Deletes = self.share_read(DELETE_KEY)?;
         pending.tried = now;
-        pending.installs.retain(|i| site::delete(self.http.as_ref(), &i.id, &i.key).is_err());
+        pending.installs.retain(|i| !done.contains(&i));
         self.share_write(DELETE_KEY, &pending)
     }
 
@@ -451,6 +463,62 @@ mod tests {
         mock.route(ADDRESS, 200, OPEN);
         e.share_daily(today + 2 * DAY).unwrap();
         assert_eq!(methods(&mock), [Method::Delete]);
+    }
+
+    /// A site that answers slowly: while the first request of a kind is on
+    /// its way, the player does something.
+    struct Slow {
+        site: MockClient,
+        during: std::sync::Mutex<Option<(Method, fn(&Engine))>>,
+        engine: std::sync::OnceLock<std::sync::Weak<Engine>>,
+    }
+
+    impl capital_sources::http::HttpClient for Slow {
+        fn send(&self, request: &HttpRequest) -> std::result::Result<capital_sources::http::HttpResponse, capital_sources::http::HttpError> {
+            let mut during = self.during.lock().unwrap();
+            let meets = during.as_ref().is_some_and(|(m, _)| *m == request.method);
+            let act = if meets { during.take() } else { None };
+            drop(during);
+            if let Some((_, act)) = act {
+                act(&self.engine.get().and_then(std::sync::Weak::upgrade).unwrap());
+            }
+            self.site.send(request)
+        }
+    }
+
+    fn slow(status: u16, during: Method, act: fn(&Engine)) -> (Arc<Engine>, Arc<Slow>) {
+        let s = Arc::new(Slow { site: MockClient::new(), during: std::sync::Mutex::new(Some((during, act))), engine: Default::default() });
+        s.site.route(ADDRESS, status, OPEN);
+        let e = Arc::new(Engine::in_memory(s.clone()).unwrap());
+        s.engine.set(Arc::downgrade(&e)).unwrap();
+        e.import_saved_variables(SAVE, NOW).unwrap();
+        (e, s)
+    }
+
+    #[test]
+    fn switched_off_while_the_site_is_asked_nothing_goes() {
+        for off in [(|e| e.share_answer(false).unwrap()) as fn(&Engine), |e| e.share_delete().unwrap()] {
+            let (e, s) = slow(200, Method::Get, off);
+            e.share_answer(true).unwrap();
+            e.share_daily(NOW).unwrap();
+            assert!(!methods(&s.site).contains(&Method::Post), "the player had said no before the card left");
+            assert!(!e.share_status().unwrap().on);
+        }
+    }
+
+    #[test]
+    fn a_yes_while_a_deletion_waits_for_the_site_stands() {
+        let (e, s) = slow(503, Method::Delete, |e| e.share_answer(true).unwrap());
+        e.share_answer(true).unwrap();
+        e.share_delete().unwrap();
+        assert!(e.share_status().unwrap().on);
+        // The deletion that failed is not asked again: the cards sent since
+        // the new yes would go with it.
+        sent(&s.site);
+        s.site.route(ADDRESS, 200, OPEN);
+        let today = crate::analysis::wall_clock();
+        e.share_daily(today + 2 * DAY).unwrap();
+        assert!(!methods(&s.site).contains(&Method::Delete));
     }
 
     #[test]

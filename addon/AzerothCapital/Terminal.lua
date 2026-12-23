@@ -179,8 +179,10 @@ local function bigMoney(v)
 	return (v < 0 and "-" or "") .. g .. ns.Symbol("coin.gold")
 end
 
--- The item a search means: an ID, a name the app sent (whole word first,
--- then part of one), or a name the client knows.
+-- The item a search means: an ID, a whole name (known here, or to the
+-- client), else the known name closest to it that has it as a part: the
+-- shortest («runecloth» is never the Runecloth Bag while the client knows
+-- Runecloth).
 function T.Find(text)
 	if type(text) ~= "string" then return nil end
 	text = text:gsub("^%s+", ""):gsub("%s+$", "")
@@ -188,19 +190,18 @@ function T.Find(text)
 	local id = tonumber(text) or tonumber(text:match("item:(%d+)"))
 	if id then return id end
 	local wanted = text:lower()
-	local part
+	local part, length
 	for i, name in pairs(knownNames()) do
 		local low = name:lower()
 		if low == wanted then return i end
-		if not part and low:find(wanted, 1, true) then part = i end
+		if low:find(wanted, 1, true) and (not part or #low < length or (#low == length and i < part)) then part, length = i, #low end
 	end
-	if part then return part end
 	if C_Item and C_Item.GetItemInfo then
 		local _, link = C_Item.GetItemInfo(text)
 		local found = link and tonumber(link:match("item:(%d+)"))
 		if found then return found end
 	end
-	return nil
+	return part
 end
 
 -- ------------------------------------------------------------------- data
@@ -714,22 +715,36 @@ function T.Recipes(limit)
 	return out
 end
 
+-- Rows cut to the `room` there is: the last one says how many more there
+-- are (in a single row, the first of them). The same list when all fit.
+function T.CutList(lines, room)
+	room = math.max(1, math.floor(tonumber(room) or #lines))
+	if #lines <= room then return lines end
+	local out = {}
+	for k = 1, math.max(1, room - 1) do out[k] = lines[k] end
+	if room > 1 then
+		local more = string.format(ns.T("+%d altre", "+%d more"), #lines - #out)
+		out[#out + 1] = { TX.muted .. more .. "|r", "", nil, { more, ns.T("Una finestra più alta ne mostra di più.", "A taller window shows more of them.") } }
+	end
+	return out
+end
+
 local function recipeLines(limit)
 	local lines = {}
-	for _, v in ipairs(T.Recipes(limit)) do
+	for _, v in ipairs(T.Recipes()) do
 		lines[#lines + 1] = { v.name, TX.gain .. "+" .. money(v.profit) .. "|r" .. (v.onlyToday and ns.T(" (solo oggi)", " (today only)") or "") .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
 	end
-	return lines
+	return T.CutList(lines, limit)
 end
 
 local function stockLines(limit, only)
 	local lines = {}
 	for _, l in ipairs(T.LocalStock()) do
-		if (not only or l.action == only) and #lines < limit then
+		if not only or l.action == only then
 			lines[#lines + 1] = { string.format("%d× %s", l.n, l.name), (l.action == "vendor" and ns.T("al mercante", "to a merchant") or ns.T("all'asta", "at auction")) .. " · " .. money(l.unit), l.i }
 		end
 	end
-	return lines
+	return T.CutList(lines, limit)
 end
 
 -- The Sell list: what to sell (`posts`, the app's plan's; without the app
@@ -741,18 +756,22 @@ function T.SellLines(limit, posts)
 	local yours, listed = {}, {}
 	for _, l in ipairs(posts or {}) do if l[3] then listed[l[3]] = true end end
 	for _, l in ipairs(all or {}) do if not listed[l.i] then yours[#yours + 1] = l end end
-	if #yours == 0 then return posts or stockLines(limit) end
+	if #yours == 0 then return posts and T.CutList(posts, limit) or stockLines(limit) end
 	local most = math.max(1, limit - 1 - math.min(3, #yours))
 	local lines = {}
-	for _, l in ipairs(posts or stockLines(most)) do if #lines < most then lines[#lines + 1] = l end end
+	for _, l in ipairs(posts and T.CutList(posts, most) or stockLines(most)) do lines[#lines + 1] = l end
 	if #lines == 0 then lines[1] = { TX.muted .. ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.") .. "|r", "" } end
 	local total = 0
 	for _, l in ipairs(yours) do total = total + l.value end
 	local title = ns.T("Le tue professioni possono usarli", "Your professions may use these")
 	lines[#lines + 1] = { TX.accent .. title .. "|r", money(total), nil, { title,
 		ns.T("Non sono nella lista da vendere: il tooltip di ognuno dice perché.", "They are not in the list to sell: each one's tooltip says why.") } }
+	local rows = {}
 	for _, l in ipairs(yours) do
-		if #lines < limit then lines[#lines + 1] = { string.format("%d× %s", l.n, l.name), money(l.unit) .. (l.n > 1 and (" · " .. money(l.value)) or ""), l.i } end
+		rows[#rows + 1] = { string.format("%d× %s", l.n, l.name), money(l.unit) .. (l.n > 1 and (" · " .. money(l.value)) or ""), l.i }
+	end
+	if #lines < limit then
+		for _, l in ipairs(T.CutList(rows, limit - #lines)) do lines[#lines + 1] = l end
 	end
 	return lines
 end
@@ -918,6 +937,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 	for r = 1, rows do
 		local b = CreateFrame("Button", nil, parent)
 		b:SetSize(width, 19)
+		b.alone = false
 		b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 20 - (r - 1) * 20)
 		glow(b)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
@@ -984,7 +1004,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		self.hair:SetWidth(width)
 		for _, b in ipairs(self.rows) do
 			b:SetWidth(width)
-			b.left:SetWidth(math.max(40, width - self.rightWidth - 24))
+			b.left:SetWidth(math.max(40, width - (b.alone and 0 or self.rightWidth) - 24))
 		end
 		self:Place(self.y, self.max)
 	end
@@ -1001,9 +1021,16 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 			for _, b in ipairs(self.rows) do b:Hide() end
 		end
 	end
+	-- (A list with no line says why over the whole row, and again on hover:
+	-- the left text alone cut the sentence short.)
 	function col:Fill(lines, empty)
 		for r, b in ipairs(self.rows) do
 			local l = lines[r]
+			local alone = r == 1 and not l and empty and true or false
+			if alone ~= b.alone then
+				b.alone = alone
+				b.left:SetWidth(math.max(40, self.width - (alone and 0 or self.rightWidth) - 24))
+			end
 			if self.hidden or (self.max and r > self.max) then
 				b:Hide()
 			elseif l then
@@ -1017,7 +1044,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 			elseif r == 1 and empty then
 				b.left:SetText(TX.muted .. empty .. "|r")
 				b.right:SetText("")
-				b.item, b.tip, b.click, b.menu = false, false, false, false
+				b.item, b.tip, b.click, b.menu = false, { empty }, false, false
 				b.icon:Hide()
 				b:Show()
 			else
@@ -3074,9 +3101,13 @@ local function fillProduction(p)
 		tip[#tip] = string.format(ns.T("Profitto atteso del piano: +%s.", "The plan's expected profit: +%s."), money(k.profit))
 		-- Where the batch goes when it is not the auction house: «5× X (da disincantare)».
 		local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(k) or ""
-		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), TX.gain .. "+" .. short(k.profit) .. "|r  " .. state, nil, tip }
+		-- (Its product is the row's item, as in the recipes' list: a click
+		-- opens it, a right click its menu.)
+		local sch = ns.db and ns.db.schematics and ns.db.schematics[k.spell]
+		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), TX.gain .. "+" .. short(k.profit) .. "|r  " .. state, type(sch) == "table" and tonumber(sch.out) or nil, tip }
 	end
 	if data() then
+		crafts = T.CutList(crafts, p.crafts:Capacity())
 		-- The stock for the next weekly reset after the plan's crafts, under
 		-- a row of its own with what it should bring (it left Today, which
 		-- is the home now).
@@ -3118,10 +3149,15 @@ local function fillProduction(p)
 		whys[#whys + 1] = { TX.loss .. why .. "|r", "", nil, { why, ns.Sets.GoldText(sets) } }
 	end
 	-- Without the app: what the auction house's list holds (the path to
-	-- 300, the bargains and trades from your scans), each with its purpose.
+	-- 300, the bargains and trades from your scans), each with its purpose;
+	-- the bargains the gold does not pay, when that leaves nothing.
+	local unpaid
 	if not data() then
 		local A = ns.NativeAuction
-		for _, e in ipairs(A and A.ToBuy and A.ToBuy() or {}) do
+		local lines, own = {}, nil
+		if A and A.ToBuy then lines, own = A.ToBuy() end
+		unpaid = own and own.dealNote
+		for _, e in ipairs(lines) do
 			local item, name = e.i, e.name or ""
 			local tag = A.PurposeTag and A.PurposeTag(e) or ""
 			local tip = { name, string.format(ns.T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, money(e.max)) }
@@ -3133,7 +3169,7 @@ local function fillProduction(p)
 				function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end }
 		end
 	end
-	p.shop:Fill(T.FitList(shop, whys, p.shop:Capacity()), ns.T("Niente da comprare adesso.", "Nothing to buy right now."))
+	p.shop:Fill(T.FitList(shop, whys, p.shop:Capacity()), unpaid or ns.T("Niente da comprare adesso.", "Nothing to buy right now."))
 	-- Secure buttons change only out of combat.
 	if not (InCombatLockdown and InCombatLockdown()) then
 		local profs = T.Professions()
@@ -3222,7 +3258,7 @@ local function fillSell(p)
 		if n.kind == "undercut_hold" then hold[#hold + 1] = T.UndercutLine(n, TX.muted) end
 	end
 	for _, l in ipairs(hold) do notices[#notices + 1] = l end
-	p.notices:Fill(notices, data() and ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")
+	p.notices:Fill(T.CutList(notices, p.notices:Capacity()), data() and ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")
 		or ns.T("Alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te.", "At the auction house, Auctions tab: a red label says who sells below you."))
 end
 

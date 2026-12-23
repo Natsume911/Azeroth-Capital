@@ -254,7 +254,8 @@ end
 -- the list over the game's search (NativeAuction.lua), the tooltip's plan
 -- (Native.lua) and the bargains' counts (Q.DealAsks) all read it. Second
 -- value: the plan's sets (Sets.lua), with `pathNote`, what the path's
--- shopping says (the rank's cost, or what to sell first).
+-- shopping says (the rank's cost, or what to sell first), and `dealNote`,
+-- how many bargains the gold does not pay.
 --
 -- The plan's lines come by complete sets, grouped by craft; the path's,
 -- the bargains and the trades to carry follow, within the gold the sets
@@ -290,7 +291,7 @@ function Q.BuyList()
 			pathNote = ns.T("Per salire ", "To level ") .. total
 		end
 	end
-	sets.pathNote = pathNote
+	sets.pathNote, sets.dealNote = pathNote, nil
 	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 then return {}, sets end
 	local ledger = Q.Ledger()
 	local list = {}
@@ -338,15 +339,21 @@ function Q.BuyList()
 	end
 	-- The bargains, the gear to disenchant among them (`de`: bought to
 	-- disenchant, never sold again).
+	local unpaid = 0
 	for _, l in ipairs(matches and Q.AppDeals() or ownDeals) do
 		if positive(l.max) and positive(l.n) then
-			local need = fits(l.n - (ledger.bought[l.i] or 0), l.max)
+			local want = l.n - (ledger.bought[l.i] or 0)
+			local need = fits(want, l.max)
+			if want > 0 and need <= 0 then unpaid = unpaid + 1 end
 			if need > 0 then
 				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k), de = l.de and true or nil,
 					n = l.n, p = tonumber(l.p), u = tonumber(l.u), vendor = l.vendor and true or nil }
 			end
 		end
 	end
+	-- Bargains there are, none of which the gold pays: said, where the
+	-- list would be empty without a word.
+	sets.dealNote = unpaid > 0 and string.format(ns.T("Occasioni in attesa: %d. L'oro che hai, tolta la riserva di %s, non le paga.", "Bargains waiting: %d. Your gold less the reserve of %s does not pay for them."), unpaid, ns.Coins(sets.reserve or 0)) or nil
 	-- To buy here and sell at another house (an item already on the list
 	-- keeps its line: one purchase, one ceiling).
 	for _, l in ipairs(carry) do
@@ -380,15 +387,18 @@ end
 -- less the reserve paying for it after the plan's sets and the path's
 -- lines (0: none of it), short = the gold makes it fewer } }. Empty at a
 -- house the app's list is not for (its bargains are not asked there).
+-- Second value: the same for the trades to carry to another house, the
+-- units asked alone ({ [itemID] = n }).
 function Q.DealAsks()
-	local out = {}
-	if ns.AppData() and not Q.HouseMatches() then return out end
-	local list = Q.BuyList()
+	local out, carry = {}, {}
+	local list = Q.KeptBuyList()
 	local ask = {}
 	for _, e in ipairs(list or {}) do
 		if e.kind == "deal" then ask[e.i] = (ask[e.i] or 0) + (tonumber(e.need) or 0) end
+		if e.kind == "carry" then carry[e.i] = tonumber(e.need) or 0 end
 	end
-	local bought = Q.Ledger().bought
+	if ns.AppData() and not Q.HouseMatches() then return out, carry end
+	local bought = Q.KeptLedger().bought
 	for _, l in ipairs(Q.Deals()) do
 		if positive(l.n) and positive(l.max) and not out[l.i] then
 			local want = math.max(0, l.n - (bought[l.i] or 0))
@@ -396,7 +406,7 @@ function Q.DealAsks()
 			out[l.i] = { n = want, ask = n, short = n < want }
 		end
 	end
-	return out
+	return out, carry
 end
 
 -- First unbound, plain (no random suffix) bag slot holding the item, and
@@ -614,8 +624,9 @@ function Q.CancelList()
 		-- status 1 = sold, waiting for the mail.
 		if id and a.status ~= 1 and a.buyoutAmount and a.buyoutAmount > 0 then
 			local qty = a.quantity or 1
+			local variant = ns.VariantFromLink and ns.VariantFromLink(a.itemLink) or ""
 			list[#list + 1] = {
-				kind = "cancel", i = id, auctionID = a.auctionID, need = qty, itemKey = a.itemKey,
+				kind = "cancel", i = id, variant = variant ~= "" and variant or nil, auctionID = a.auctionID, need = qty, itemKey = a.itemKey,
 				name = ns.Plain((C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or ("#" .. id)),
 				mine = ns.OwnUnitPrice(a.buyoutAmount, qty), buyout = a.buyoutAmount,
 			}
@@ -921,7 +932,7 @@ local function judge(e, rows)
 		for _, r in ipairs(rows) do
 			if not r.own and not r.alt and r.unit < e.mine then e.ahead = e.ahead + r.qty end
 		end
-		e.hold = Q.Hold(e.i, competitor, e.ahead)
+		e.hold = Q.Hold(e.i, competitor, e.ahead, e.need, e.variant)
 	end
 	e.unanswered = nil
 	-- Kept by the auction's id: the list built again keeps it.
@@ -945,23 +956,37 @@ Q.Analyse = analyse
 -- market value; at Blackwater never Auctionator's, which mixes the
 -- neutral house's prices with the faction's, as Guard.lua valueHere),
 -- "dip" (someone is selling low, Guard.lua G.Hold: going down with him
--- costs more than waiting; the usual price in place of the floor) or
--- "soon" (the units others sell under yours, `ahead`, are no more than a
--- quarter of a day's sales: they sell soon anyway). Also the floor and
--- the sales a day. The Auctions tab's labels say the same
--- (NativeAuction.lua).
-function Q.Hold(itemID, competitor, ahead)
+-- costs more than waiting; the usual price in place of the floor), "cost"
+-- (the others sell under what the units cost: posted again they would ask
+-- the break-even G.SellPrice writes, in place of the floor, not under the
+-- cheapest) or "soon" (the units others sell under yours, `ahead`, are no
+-- more than a quarter of a day's sales: they sell soon anyway). Also the
+-- floor and the sales a day. The Auctions tab's labels say the same
+-- (NativeAuction.lua). `units`: how many the auction holds, whose cost
+-- counts (cancelled, they are the player's again). `variant`: a piece of
+-- gear "of the …" (ns.VariantFromLink's) goes by its own version's prices:
+-- the item's, and its sales a day, are those of every version together.
+function Q.Hold(itemID, competitor, ahead, units, variant)
 	local lowest, market, sold = ns.GetPrice(itemID)
 	market = market or lowest
 	-- (The first real price: a unit or two far under the rest are no dump.)
 	local G = ns.Guard
-	local book, from = nil, nil
-	if G and G.BookFor then book, from = G.BookFor(itemID, sold) end
-	local hold = G and G.Hold and G.Hold(itemID, from and book and book.first or competitor)
-	if hold and hold.kind == "dip" then return "dip", hold.usual, sold end
+	local book, from, usual, held = nil, nil, nil, nil
+	if variant then
+		local H, S = ns.History, ns.Scan
+		sold = nil
+		market = S and S.VariantPrice and select(2, S.VariantPrice(itemID, variant)) or nil
+		usual = H and H.VariantUsual and H.VariantUsual(itemID, variant) or nil
+		if G and G.VariantBook then book, from = G.VariantBook(itemID, variant) end
+	else
+		if G and G.BookFor then book, from = G.BookFor(itemID, sold) end
+		if units then held = units + (ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings()(itemID) or 0) end
+	end
+	local hold = G and G.Hold and G.Hold(itemID, from and book and book.first or competitor, usual, variant ~= nil, held)
+	if hold then return hold.kind, hold.kind == "dip" and hold.usual or hold.price, sold end
 	if market and ns.CurrentHouse and ns.CurrentHouse() == "neutral" and ns.PriceSource and ns.PriceSource(itemID) == "auctionator" then market = nil end
 	local floor = market and math.floor(market * 0.75) or nil
-	for _, l in ipairs(ns.Lists().posts or {}) do
+	for _, l in ipairs(not variant and ns.Lists().posts or {}) do
 		if l.i == itemID and positive(l.min) then floor = l.min end
 	end
 	if floor and competitor and competitor - 1 < floor then return "floor", floor, sold end

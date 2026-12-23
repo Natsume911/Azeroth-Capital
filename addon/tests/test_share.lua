@@ -50,6 +50,14 @@ local withKey = S.Body(save.share.id, S.Cards(save, NOW), save.share.key)
 check(withKey:find('"key": "' .. save.share.key .. '"', 1, true) ~= nil, "the text to paste carries the secret for the page")
 check(withKey:gsub('  "key": "%w+",\n', "") == expected, "and nothing else more")
 
+-- A place's minutes are those of everything farmed there: so are its counts,
+-- also of what was seen too few times to be named.
+local herbs = { characters = { a = { level = 24, farm = { s = { { m = 1433, at = NOW - 3600, e = NOW - 1000, s = 1800, l = 24, src = {
+	h2447 = "6;0;2447:12", h765 = "4;0;", h785 = "3;0;", m2770 = "4;0;", o1731 = "2;0;", c117 = "3;0;", s117 = "2;0;", x0 = "1;0;", f1433 = "2;0;" } } } } } } }
+local row = S.Cards(herbs, NOW)[1].farm[1]
+check(#row.sources == 1 and row.sources[1][1] == "h2447", "a herb seen four times is not named")
+check(row.nodes == 19 and row.kills == 3 and row.casts == 2, "but it is among the nodes of those minutes: " .. row.nodes .. ", " .. row.kills .. ", " .. row.casts)
+
 -- ------------------------------------------------------------- the weeks
 
 for at, week in pairs({ [0] = "1970-W01", [1797811199] = "2026-W51", [1797811200] = "2026-W52", [1798934400] = "2026-W53", [1799020800] = "2027-W01", [1735516800] = "2025-W01" }) do

@@ -164,12 +164,12 @@ end
 -- The lines to buy as the list over the search has them; away from the
 -- auction house, before the path's next step has put its shopping there
 -- (it does when the house opens), what it will put: the same count as the
--- Next step's.
+-- Next step's. Second value: the sets they come from.
 function A.ToBuy()
-	local lines = A.AllLines()
+	local lines, sets = A.AllLines()
 	local L = ns.Leveling
-	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.Shopping and L.Sure) then return lines end
-	if (L.ShoppingLeft()) <= 0 then return lines end
+	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.Shopping and L.Sure) then return lines, sets end
+	if (L.ShoppingLeft()) <= 0 then return lines, sets end
 	local s = L.NextShopping()
 	for _, line in ipairs(s and (L.Shopping(s.path, s.step, L.Sure())) or {}) do
 		local e = L.Converted and L.Converted(line) or line
@@ -178,7 +178,7 @@ function A.ToBuy()
 				name = ns.Plain(e.name or "") .. (e.recipe and T(" (da imparare)", " (to learn)") or "") }
 		end
 	end
-	return lines
+	return lines, sets
 end
 
 -- What was added to a frame (for the self-test and the tests).
@@ -255,6 +255,19 @@ function A.ChipLabel(e)
 	return dot .. string.format("%s ×%d max %s", tostring(e.name or ("#" .. tostring(e.i))), e.need, ns.Coins(e.max))
 end
 
+-- The shopping list's lines in a tooltip: the first A.HOVER, then how many
+-- more there are (47 of them covered the screen; /ac shop lists them all).
+A.HOVER = 10
+local function listLines(tt, lines)
+	for k, e in ipairs(lines) do
+		if k > A.HOVER then
+			tt:AddLine(string.format(T("+%d altre", "+%d more"), #lines - A.HOVER) .. " · /ac shop", 0.6, 0.6, 0.6)
+			break
+		end
+		tt:AddLine(A.ChipText(e), 1, 1, 1)
+	end
+end
+
 local function chipTooltip(self)
 	local e = self.entry
 	-- A chip of its own (the way back, the remembered recipe, Auctionator's
@@ -269,7 +282,7 @@ local function chipTooltip(self)
 	GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 	if self.rest then
 		GameTooltip:AddLine(T("Altre righe da comprare", "More lines to buy"), 0.85, 0.72, 0.4)
-		for _, r in ipairs(self.rest) do GameTooltip:AddLine(A.ChipText(r), 1, 1, 1) end
+		listLines(GameTooltip, self.rest)
 		GameTooltip:AddLine(T("Il tasto del Prossimo passo le cerca una dopo l'altra.", "The Next step key searches them one after another."), 0.6, 0.6, 0.6, true)
 	else
 		GameTooltip:AddLine(tostring(e.name), 0.85, 0.72, 0.4)
@@ -544,7 +557,7 @@ function A.RefreshChips()
 		actions[b] = function() A.ShopToday() end
 		tips[b] = function(tt)
 			tt:AddLine(T("Compra la lista di oggi con Auctionator", "Buy today's list with Auctionator"), 0.85, 0.72, 0.4)
-			for _, e in ipairs(lines) do tt:AddLine(A.ChipText(e), 1, 1, 1) end
+			listLines(tt, lines)
 			tt:AddLine(T("Clic: la scheda Shopping di Auctionator cerca queste righe, con la quantità e il prezzo massimo. Compri coi suoi pulsanti.", "Click: Auctionator's Shopping tab searches these lines, with the quantity and the most to pay. You buy with its buttons."), 0.6, 0.6, 0.6, true)
 		end
 		x = place(bar, b, T("Compra la lista di oggi con Auctionator", "Buy today's list with Auctionator"), x)
@@ -653,6 +666,8 @@ function A.RefreshChips()
 		-- path to 300 on its hover), or what to sell first when the gold
 		-- does not pay a step.
 		if not why and sets and sets.pathNote then why, horizon = A.PathLine(sets) end
+		-- Nothing to buy only because the gold does not pay the bargains.
+		if not why and sets and #lines == 0 then why = sets.dealNote end
 	end
 	A.why, A.horizon = why, horizon
 	if bar.why then
@@ -1250,6 +1265,14 @@ end
 
 local function paintBagsSoon() soon("bagcorners", A.PaintBags, 0.1) end
 
+-- What the lists offer changed by a choice of the player's (Never.lua):
+-- the strip and the corners follow, while the house is open.
+function A.Refresh()
+	if not (ns.Items and ns.Items.AuctionOpen()) then return end
+	A.RefreshChips()
+	paintBagsSoon()
+end
+
 -- Keeps an item (`on`), or offers it again: the corners follow at once.
 -- False for no item (or no character yet).
 function A.Keep(itemID, on)
@@ -1393,15 +1416,16 @@ end
 
 -- What to do with one of your auctions that is undercut: { cheapest,
 -- seller, ahead, mine, hold (AuctionQueue.lua Q.Hold: nil when a cancel and
--- a new post pay, else "floor", "dip" or "soon"), floor (the usual price for
--- "dip"), sold }. nil when it is not undercut or nothing tells.
+-- a new post pay, else "floor", "dip", "cost" or "soon"), floor (the usual
+-- price for "dip", the break-even for "cost"), sold }. nil when it is not undercut or nothing tells.
 function A.Verdict(info)
 	local cheapest, seller, ahead = A.Undercut(info)
 	if not cheapest then return nil end
 	local id = info.itemKey.itemID
 	local v = { cheapest = cheapest, seller = seller, ahead = ahead or 0, mine = ns.OwnUnitPrice(info.buyoutAmount, info.quantity or 1) }
 	local Q = ns.Queue
-	if Q and Q.Hold then v.hold, v.floor, v.sold = Q.Hold(id, cheapest, v.ahead) end
+	local variant = ns.VariantFromLink and ns.VariantFromLink(info.itemLink) or ""
+	if Q and Q.Hold then v.hold, v.floor, v.sold = Q.Hold(id, cheapest, v.ahead, info.quantity or 1, variant ~= "" and variant or nil) end
 	return v
 end
 
@@ -1419,6 +1443,10 @@ function A.VerdictLines(v)
 		out[1] = { T("Aspetta: c'è chi svende", "Wait: someone is selling low"), AMBER }
 		out[2] = { under }
 		out[3] = { string.format(T("Di solito si vende a %s: meglio aspettare che queste finiscano.", "It usually sells at %s: better wait until these are gone."), ns.Coins(v.floor or 0)) }
+	elseif v.hold == "cost" then
+		out[1] = { T("Aspetta: annullarla non conviene", "Wait: a cancel does not pay"), AMBER }
+		out[2] = { under }
+		out[3] = { string.format(T("Oggi si vende sotto il tuo costo: rimessa andrebbe a %s, il tuo pareggio, non sotto la più bassa.", "Today's price is under your cost: posted again it would go at %s, your break-even, not under the cheapest."), ns.Coins(v.floor or 0)) }
 	elseif v.hold == "soon" then
 		out[1] = { T("Aspetta: annullarla non conviene", "Wait: a cancel does not pay"), AMBER }
 		out[2] = { under }

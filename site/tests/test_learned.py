@@ -8,7 +8,9 @@ results page, which shows nothing under thirty players.
 
 Python's standard library only.
 """
+import contextlib
 import copy
+import io
 import json
 import os
 import random
@@ -34,7 +36,7 @@ with open(os.path.join(SITE, "..", "fixtures", "share_body.json"), encoding="utf
 def card(week, kills=None, minutes=60, level=35, loot=None, advice=(), goals=(), crates=(), key="c117", zone=1429, group=False):
     farm = []
     if kills is not None:
-        farm = [{"zone": zone, "level": level, "group": group, "sessions": 1, "minutes": minutes, "coins": 0, "sources": {key: kills}, "loot": loot or {}}]
+        farm = [{"zone": zone, "level": level, "group": group, "sessions": 1, "minutes": minutes, "coins": 0, "kills": 0, "nodes": 0, "casts": 0, **{learned.TOTALS[learned._kind(key)]: kills}, "sources": {key: kills}, "loot": loot or {}}]
     return {"week": learned.week_name(week), "build": 71400, "version": "0.20.0", "region": "eu", "house": "normal", "level": level,
             "farm": farm, "advice": list(advice), "lots": [], "goals": list(goals), "disenchants": [], "crates": list(crates)}
 
@@ -135,6 +137,27 @@ class Figures(unittest.TestCase):
         self.assertTrue(30 < d["pace"]["o"]["hour"] < 46 and 90 < d["pace"]["f"]["hour"] < 121, d["pace"])
         self.assertEqual(d["pace"]["c"], {})
 
+    def test_a_pace_counts_what_was_too_few_to_be_named(self):
+        """Six kinds of herb in a half hour: only one is seen five times and
+        named, and the minutes are those of them all."""
+        def gatherers(weeks):
+            rng, rows = random.Random(4), []
+            for i in range(20):
+                for w in weeks:
+                    c = card(w, kills=6, minutes=30, key="h2447", loot={"2447": 12})
+                    c["farm"][0]["nodes"] = rng.randint(18, 22)
+                    rows.append({"player": f"p{i}", "card": c})
+            return rows
+        d = learned.learn(gatherers((LAST - 2, LAST - 1, LAST)), NOW)
+        self.assertTrue(36 < d["pace"]["o"]["hour"] < 41, d["pace"])
+        # Mostly herbs, with more wolves than any one herb: still gathering.
+        mixed = card(LAST, kills=8)["farm"][0]
+        self.assertEqual(learned._farmed({**mixed, "kills": 8, "nodes": 12, "sources": {"c117": 8, "h2447": 6, "h765": 6}}), ("o", 12, "h2447"))
+
+    def test_the_range_of_a_pace_stays_within_twice_as_well(self):
+        e = learned.learn(honest(5) + honest(3, pace=1500, prefix="x", seed=9), NOW)["pace"]["c"]["35"]
+        self.assertTrue(30 <= e["low"] <= e["hour"] <= e["high"] <= 120, e)
+
     def test_advice_goals_crates_and_loot(self):
         rng = random.Random(5)
         rows = []
@@ -191,6 +214,12 @@ class Attackers(unittest.TestCase):
         d = learned.learn(fair + rows(1, "x", 0, 5000), NOW)
         came = (d["goals"].get("5") or {"came": d["tried"][0].get("value")})["came"]
         self.assertGreater(came, 0.48)
+
+    def test_a_goal_too_never_moves_past_twice(self):
+        rows = [{"player": f"x{i}", "card": card(w, goals=[{"chance": c, "reached": int(c == 0), "missed": int(c == 9)} for c in (0, 9)])} for i in range(40) for w in (LAST - 1, LAST)]
+        goals = learned.learn(rows, NOW)["goals"]
+        self.assertAlmostEqual(goals["0"]["came"], 0.1, delta=0.001)
+        self.assertAlmostEqual(goals["9"]["came"], 0.475, delta=0.001)
 
 
 class Page(unittest.TestCase):
@@ -261,10 +290,38 @@ class Reading(unittest.TestCase):
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(text)
                 self.assertIsNone(learned.read(path), text)
+            # A figure that is not one: no file, rather than no site.
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(learned.learn(honest(30), NOW), f)
+            good = learned.read(path)
+            self.assertEqual(list(good["pace"]["c"]), ["35"])
+            for change in ({"pace": {}}, {"pace": {"c": {"35": 5}}}, {"pace": {"c": {"35": {"hour": "80", "players": 3}}}}, {"pace": {"c": {"x": {"hour": 80, "players": 3}}}},
+                           {"pace": {"c": {}, "o": 3}}, {"goals": {"6": {}}}, {"goals": {"10": {"came": 0.5, "players": 3}}}, {"advice": {"luck": {}}}, {"advice": {"craft": {"gold": {"factor": float("nan"), "players": 3}}}}, {"goals": []}):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({**good, **change}, f)
+                self.assertIsNone(learned.read(path), change)
 
     def test_the_key_goes_to_https_alone(self):
         with self.assertRaises(SystemExit):
             learned.fetch("http://azerothcapital.com/api/share", "k")
+
+    def test_a_key_pasted_with_the_end_of_its_line_is_the_same_key(self):
+        given = []
+        with tempfile.TemporaryDirectory() as tmp:
+            fetch, argv, env = learned.fetch, sys.argv, dict(os.environ)
+            learned.fetch = lambda address, key: given.append(key) or []
+            sys.argv = ["learned.py", "--out", os.path.join(tmp, "learned.json")]
+            os.environ["SHARE_READ_KEY"] = "0123456789abcdef0123456789abcdef\n"
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    learned.main()
+            finally:
+                learned.fetch, sys.argv = fetch, argv
+                os.environ.clear()
+                os.environ.update(env)
+            # (No card at all: a file, with nothing in it.)
+            self.assertEqual(learned.read(os.path.join(tmp, "learned.json"))["shared"], 0)
+        self.assertEqual(given, ["0123456789abcdef0123456789abcdef"])
 
 
 if __name__ == "__main__":

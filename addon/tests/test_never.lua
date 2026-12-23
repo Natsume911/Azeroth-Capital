@@ -262,6 +262,59 @@ local line = T.panes.production.crafts.rows[1]
 line.item, line.menu, line.click = EARTH, false, false
 line.OnClick(line, "RightButton")
 check(menu:IsShown() and menu.item == EARTH, "and on a row of the terminal's lists")
+-- The app's planned crafts too: the row is its product's.
+do
+	menu:Hide()
+	local was, never = AzerothCapitalAppData, db.never
+	db.never = nil
+	AzerothCapitalAppData = { version = 3, generated = mock.now, market = ns.Scan.Market(), prices = {}, deals = {}, chars = { [guid] = {
+		plan = { gold = 100000 }, shopping = {}, posts = {}, leveling = {}, crafts = { { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" } } } } }
+	ns.Touch()
+	T.Select("production")
+	line = T.panes.production.crafts.rows[1]
+	check(line.left:GetText() == "5× Minor Healing Potion" and line.item == MINOR, "a planned craft's row has its product: " .. tostring(line.left:GetText()) .. " " .. tostring(line.item))
+	line.OnClick(line, "RightButton")
+	check(menu:IsShown() and menu.item == MINOR, "a right click on it: the item's menu")
+	menu.never:Click()
+	T.Refresh()
+	check(N.Is(MINOR) and line.left:GetText() ~= "5× Minor Healing Potion", "never: out of the list to craft")
+	AzerothCapitalAppData, db.never = was, never
+	ns.Touch()
+end
+
+-- ------------------------------------------------ at the auction house
+-- The strip over the search and the green corners in the bags let go of it
+-- at once, not at the next change in the bags.
+do
+	db.never, c.professions, c.recipes = nil, {}, {}
+	menu:Hide()
+	T.frame:Hide()
+	local ah = mock.installBlizzardFrames()
+	mock.commodities[SILVER], mock.commodities[MINOR] = true, true
+	mock.containers = { [0] = { { itemID = MINOR, stackCount = 5 }, { itemID = EARTH, stackCount = 5 } } }
+	AzerothCapitalAppData = { version = 3, generated = mock.now, market = ns.Scan.Market(), prices = { [SILVER] = { 80, 110, 500 }, [MINOR] = { 900, 950, 50 } }, deals = {}, chars = { [guid] = {
+		plan = { gold = 100000 }, shopping = {}, crafts = {}, leveling = {},
+		posts = { { i = MINOR, n = 5, min = 800, normal = 900, max = 1200, name = "Minor Healing Potion" } },
+		deals = { { i = SILVER, n = 5, max = 90, sell = 200, p = 500, name = "Silverleaf" } } } } }
+	ns.Touch()
+	ah:Show()
+	mock.fire("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local chip, slot = A.bar.chips[1], mock.bagFrames[1].buttons[1]
+	A.PaintBags()
+	local function marked() local k = A.Added(slot).corner return k ~= nil and k:IsShown() end
+	check(chip and chip:IsShown() and chip.entry.i == SILVER and marked(), "the strip offers the bargain, a corner marks what to sell")
+	N.Set(SILVER, true)
+	check(not chip:IsShown() and not chip.entry, "never that one: off the strip at once")
+	N.Set(MINOR, true)
+	check(not marked(), "never this one: no corner any more")
+	N.Set(SILVER, false)
+	N.Set(MINOR, false)
+	check(chip:IsShown() and marked(), "offered again: both back")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	AzerothCapitalAppData = nil
+end
 
 io.write(string.format("never tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

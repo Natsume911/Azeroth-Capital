@@ -565,8 +565,12 @@ function S.Tasks()
 	if ns.Leveling and ns.Leveling.ShoppingLeft then path, capital = ns.Leveling.ShoppingLeft() end
 	path = path or 0
 	if capital then add({ key = "capital", title = capital }) end
-	local function offered(list) return #(ns.Never and ns.Never.Without(list) or list) end
-	local deals = (not d and ns.History) and (offered(ns.History.Deals()) + offered(ns.History.Carry())) or 0
+	-- (Those the list over the search asks for: the gold less the reserve
+	-- pays them, less what was bought.)
+	local deals = 0
+	for _, e in ipairs(not d and Q and Q.KeptBuyList and Q.KeptBuyList() or {}) do
+		if (e.kind == "deal" and not e.de) or e.kind == "carry" then deals = deals + 1 end
+	end
 	if auction + deals > 0 then
 		local title
 		local A = ns.Auctionator
@@ -588,8 +592,9 @@ function S.Tasks()
 	-- Gear to buy at auction and disenchant (an enchanter's; the app's or
 	-- the addon's own from its scan).
 	local toDisenchant = 0
+	local asks = Q and Q.DealAsks and Q.DealAsks() or {}
 	for _, l in ipairs(Q and Q.Deals and Q.Deals() or {}) do
-		if l.de then toDisenchant = toDisenchant + math.max(0, (tonumber(l.n) or 0) - (d and bought[l.i] or 0)) end
+		if l.de then toDisenchant = toDisenchant + (asks[l.i] and asks[l.i].ask or math.max(0, (tonumber(l.n) or 0) - (d and bought[l.i] or 0))) end
 	end
 	if toDisenchant > 0 then
 		add({ key = "debuy", place = "auction", count = toDisenchant,

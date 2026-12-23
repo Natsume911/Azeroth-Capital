@@ -555,8 +555,12 @@ local function bargains(out)
 	local T = ns.Terminal
 	if not (T and T.Deals) then return end
 	local deals, cut, own = T.Deals()
+	-- As many of each as the list over the auction house's search asks (the
+	-- gold less the reserve, less what was bought); none it does not ask.
+	local asks, carried = {}, {}
+	if ns.Queue and ns.Queue.DealAsks then asks, carried = ns.Queue.DealAsks() end
 	for _, l in ipairs(deals) do
-		local n, max = num(l.n), num(l.max)
+		local n, max = asks[l.i] and num(asks[l.i].ask) or num(l.n), num(l.max)
 		if n > 0 then
 			local legs = { { at = "auction", work = A.buy } }
 			local why, sale
@@ -586,20 +590,25 @@ local function bargains(out)
 	-- (Read on its own: `a and f()` would keep only f's first value.)
 	local carry, ownCarry
 	if T.Carry then carry, ownCarry = T.Carry() end
+	local at = ns.Scan and ns.Scan.Market and tostring(ns.Scan.Market()):match("(%a+)$")
 	for _, l in ipairs(carry or {}) do
-		local n, days = num(l.n), tonumber(l.d)
-		local conf
-		if ownCarry and tonumber(l.age) then conf = clamp(1 - l.age / (2 * 86400), 0.5, 1) end
-		out[#out + 1] = {
-			kind = "carry", key = "carry:" .. tostring(l.i),
-			what = string.format(ns.T("%d× %s: da portare", "%d× %s: to carry"), n, ns.Plain(l.name or name(l.i))),
-			where = string.format(ns.T("%s, poi %s", "%s, then %s"), house(l.at), house(l.to)),
-			why = days and string.format(ns.T("si vende in circa %d giorni", "sells in about %d days"), math.max(1, math.floor(days + 0.5))) or ns.T("tra le case d'asta", "between the auction houses"),
-			gold = num(l.p), sale = days and clamp(H.HORIZON / math.max(days, 0.01), 0, 1) or nil, conf = conf,
-			legs = { { at = "auction", work = A.buy }, { at = "house", work = A.post } },
-			item = l.i, click = showItem(l.i, l.name), cost = tonumber(l.max) and l.max * n or nil,
-			n = n, max = tonumber(l.max),
-		}
+		local all, days = num(l.n), tonumber(l.d)
+		-- (Bought at the house the player is at: as many as the list there asks.)
+		local n = l.at == at and math.min(all, carried[l.i] or 0) or all
+		if n > 0 then
+			local conf
+			if ownCarry and tonumber(l.age) then conf = clamp(1 - l.age / (2 * 86400), 0.5, 1) end
+			out[#out + 1] = {
+				kind = "carry", key = "carry:" .. tostring(l.i),
+				what = string.format(ns.T("%d× %s: da portare", "%d× %s: to carry"), n, ns.Plain(l.name or name(l.i))),
+				where = string.format(ns.T("%s, poi %s", "%s, then %s"), house(l.at), house(l.to)),
+				why = days and string.format(ns.T("si vende in circa %d giorni", "sells in about %d days"), math.max(1, math.floor(days + 0.5))) or ns.T("tra le case d'asta", "between the auction houses"),
+				gold = num(l.p) * n / all, sale = days and clamp(H.HORIZON / math.max(days, 0.01), 0, 1) or nil, conf = conf,
+				legs = { { at = "auction", work = A.buy }, { at = "house", work = A.post } },
+				item = l.i, click = showItem(l.i, l.name), cost = tonumber(l.max) and l.max * n or nil,
+				n = n, max = tonumber(l.max),
+			}
+		end
 	end
 end
 

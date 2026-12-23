@@ -865,6 +865,20 @@ local function triesByItem()
 		end
 	end
 	for id, list in pairs(spans) do out[id] = G.Tries(list, sold[id], ns.Now()) end
+	-- Those the record no longer has the posts of (a busy seller's two days
+	-- fill it): the last ends kept apart (Auctions.lua `unsold`).
+	for key, v in pairs(type(c.unsold) == "table" and c.unsold or {}) do
+		local id, house = tostring(key):match("^(%d+):(%a)$")
+		id = tonumber(id)
+		if id and (house == "n") == neutral then
+			local n = 0
+			for _, over in ipairs(A.Fields(v)) do
+				over = tonumber(over)
+				if over and over > ns.Now() - G.HOLD_DAYS * 86400 and not (sold[id] and over <= sold[id]) then n = n + 1 end
+			end
+			if n > (out[id] or 0) then out[id] = n end
+		end
+	end
 	return out
 end
 function G.Expired(itemID)
@@ -929,12 +943,14 @@ end
 -- more: his break-even, Market.lua ns.BreakEven), both for the first
 -- HOLD_TRIES auctions that expire. nil to follow the market, as when the
 -- usual price is not known. `usual`: a variant's own, else G.LevelPrice.
-function G.Hold(itemID, first, usual, variant)
+-- `held`: the units whose cost counts, when not those the player holds now
+-- (units still in an auction: AuctionQueue.lua Q.Hold).
+function G.Hold(itemID, first, usual, variant, held)
 	first = tonumber(first)
 	if not (itemID and first and first > 0) then return nil end
 	usual = usual or not variant and G.LevelPrice(itemID) or nil
 	if not usual or first >= usual then return nil end
-	local even = not variant and ns.BreakEven and ns.BreakEven(itemID) or nil
+	local even = not variant and ns.BreakEven and ns.BreakEven(itemID, held) or nil
 	if even and not (first <= even and even <= usual) then even = nil end
 	if first >= usual * G.HOLD_UNDER and not even then return nil end
 	local expired = G.Expired(itemID)
