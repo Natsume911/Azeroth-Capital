@@ -12,8 +12,10 @@ import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RankedRecipeInfo, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
 import { BandFigure, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column, link } from "../components/ui";
+import { startFacts, useDashboard } from "../dashboard";
+import { pricesStep } from "../start";
 import { gameAction } from "./Connect";
-import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, pathLine, stockDetail, stockLine } from "./DashboardParts";
+import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, pathLine, refreshNow, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
 /** "Disenchanted by Liraen: on average, estimate" (and "34 of yours counted"). */
@@ -542,8 +544,11 @@ function Planner(p: { characterId: string | null }) {
   const [budget, setBudget] = useState<number | null>(null);
   const [includeBank, setIncludeBank] = useState(true);
   // Built again when the data or the character change, or on "Build plan".
-  const plan = useLoad(() => engine.productionPlan(market(), p.characterId, budget, includeBank), [p.characterId]);
-  const pl = plan.data;
+  // What fails is said in place of the plan: before the first prices are in
+  // there is none to make, and that is no failure to open a dialog for.
+  const plan = useLoad(() => engine.productionPlan(market(), p.characterId, budget, includeBank), [p.characterId], { quiet: true });
+  const pl = plan.error === null ? plan.data : undefined;
+  const prices = pricesStep(startFacts(useDashboard().data));
   // What the reserve keeps aside: the plan may spend the rest of the gold (or
   // of the budget), `cash_available` = gold × (1 − reserve).
   const reserve = store.settings()?.planner_reserve ?? 0.25;
@@ -702,6 +707,15 @@ function Planner(p: { characterId: string | null }) {
           </Panel>
           <StockPanel plan={pl} />
         </>
+      ) : prices !== "in" ? (
+        <EmptyState art="anvil"
+          icon={SquareFunction}
+          title={prices === "coming" ? L("I prezzi stanno arrivando", "The prices are on their way") : L("Prezzi non scaricati", "Prices not downloaded")}
+          message={L("Il piano compare qui appena ci sono i prezzi della tua casa d'aste.", "The plan shows here as soon as your auction house's prices are in.")}
+          action={prices === "missing" ? { title: L("Riprova", "Try again"), run: refreshNow } : undefined}
+        />
+      ) : plan.error !== null ? (
+        <EmptyState art="anvil" icon={SquareFunction} title={L("Pianificatore di produzione", "Production planner")} message={plan.error} />
       ) : (
         <EmptyState art="anvil"
           icon={SquareFunction}

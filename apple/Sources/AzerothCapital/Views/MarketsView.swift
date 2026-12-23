@@ -275,30 +275,33 @@ struct MarketsView: View {
     }
 
     private func bar(_ d: CrossMarket) -> some View {
-        HStack(spacing: 12) {
-            TabBar(tabs: Self.tabs, selection: $tab)
-            if let help = tabHelp { HelpTip(help) }
-            Spacer()
-            if tab == "trades" {
-                Toggle(L("Solo quelle che posso fare", "Only those I can make"), isOn: $onlyMine).toggleStyle(.checkbox)
-                Picker("", selection: $kind) {
-                    Text(L("Ogni tipo", "Every kind")).tag("all")
-                    Text(L("Flip immediato", "Immediate flip")).tag("immediate_flip")
-                    Text(L("Alta liquidità", "High liquidity")).tag("high_liquidity")
-                    Text(L("Arbitraggio", "Arbitrage")).tag("cross_market_arbitrage")
-                    Text(L("Poca concorrenza", "Low competition")).tag("low_competition")
-                    Text(L("Speculativa", "Speculative")).tag("speculative")
-                    Text(L("Mercato saturo", "Saturation risk")).tag("saturation_risk")
-                    Text(L("Capitale fermo", "Capital trap")).tag("capital_trap")
-                    Text(L("Non raggiungibile", "Out of reach")).tag("inaccessible")
-                }
-                .fixedSize()
+        SplitBar(spacing: 12) {
+            HStack(spacing: 12) {
+                TabBar(tabs: Self.tabs, selection: $tab)
+                if let help = tabHelp { HelpTip(help) }
             }
-            if tab == "compare" {
-                // A name (searched as on the Market page) or an item's number.
-                TextField(L("Nome o numero dell'oggetto", "Item name or number"), text: $query)
-                    .textFieldStyle(.roundedBorder).frame(width: 220)
-                    .onSubmit { Task { await findItem() } }
+            WrapRow(spacing: 12, lineSpacing: 6, centered: true) {
+                if tab == "trades" {
+                    Toggle(L("Solo quelle che posso fare", "Only those I can make"), isOn: $onlyMine).toggleStyle(.checkbox)
+                    Picker("", selection: $kind) {
+                        Text(L("Ogni tipo", "Every kind")).tag("all")
+                        Text(L("Flip immediato", "Immediate flip")).tag("immediate_flip")
+                        Text(L("Alta liquidità", "High liquidity")).tag("high_liquidity")
+                        Text(L("Arbitraggio", "Arbitrage")).tag("cross_market_arbitrage")
+                        Text(L("Poca concorrenza", "Low competition")).tag("low_competition")
+                        Text(L("Speculativa", "Speculative")).tag("speculative")
+                        Text(L("Mercato saturo", "Saturation risk")).tag("saturation_risk")
+                        Text(L("Capitale fermo", "Capital trap")).tag("capital_trap")
+                        Text(L("Non raggiungibile", "Out of reach")).tag("inaccessible")
+                    }
+                    .fixedSize()
+                }
+                if tab == "compare" {
+                    // A name (searched as on the Market page) or an item's number.
+                    TextField(L("Nome o numero dell'oggetto", "Item name or number"), text: $query)
+                        .textFieldStyle(.roundedBorder).frame(width: 220)
+                        .onSubmit { Task { await findItem() } }
+                }
             }
         }
         .padding(.horizontal, Theme.page)

@@ -30,19 +30,24 @@ struct TradingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            SplitBar(spacing: 10) {
                 // The sure profit first (a vendor always pays), then resale.
-                TabBar(tabs: Self.tabs, selection: Binding(get: { tab }, set: { chosen = $0 }))
-                HelpTip(Self.footnote(tab))
-                Spacer()
-                Text(L("Budget", "Budget"))
-                MoneyField(title: L("tutto l'oro", "all gold"), copper: $budget, onCommit: { Task { await load() } })
-                Button(L("Calcola", "Compute")) { Task { await load() } }
-                    .buttonStyle(.borderedProminent)
-                // Trades between houses have their own page.
-                Button(L("Scambi tra le case → Tra mercati", "Trades between houses → Cross-market")) { model.go(to: .markets) }
-                    .buttonStyle(GoldLink())
-                    .fixedSize()
+                HStack(spacing: 10) {
+                    TabBar(tabs: Self.tabs, selection: Binding(get: { tab }, set: { chosen = $0 }))
+                    HelpTip(Self.footnote(tab))
+                }
+                WrapRow(spacing: 10, lineSpacing: 6, centered: true) {
+                    HStack(spacing: 10) {
+                        Text(L("Budget", "Budget"))
+                        MoneyField(title: L("tutto l'oro", "all gold"), copper: $budget, onCommit: { Task { await load() } })
+                        Button(L("Calcola", "Compute")) { Task { await load() } }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    // Trades between houses have their own page.
+                    Button(L("Scambi tra le case → Tra mercati", "Trades between houses → Cross-market")) { model.go(to: .markets) }
+                        .buttonStyle(GoldLink())
+                        .fixedSize()
+                }
             }
             .padding(.horizontal, 10)
             .padding(.top, 6)

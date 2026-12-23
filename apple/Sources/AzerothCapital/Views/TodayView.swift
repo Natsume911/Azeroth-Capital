@@ -1582,50 +1582,6 @@ struct TodayView: View {
     }
 }
 
-/// Views side by side, wrapping onto the next line when the row is full:
-/// the figures under a line of the plan, which outgrow a narrow window.
-private struct WrapRow: Layout {
-    var spacing: CGFloat = 12
-    var lineSpacing: CGFloat = 2
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let limit = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? .infinity
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var line: CGFloat = 0
-        var widest: CGFloat = 0
-        for v in subviews {
-            let size = v.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > limit {
-                y += line + lineSpacing
-                x = 0
-                line = 0
-            }
-            x += size.width + spacing
-            line = max(line, size.height)
-            widest = max(widest, x - spacing)
-        }
-        return CGSize(width: limit.isFinite ? limit : widest, height: y + line)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var line: CGFloat = 0
-        for v in subviews {
-            let size = v.sizeThatFits(.unspecified)
-            if x > bounds.minX, x + size.width > bounds.maxX {
-                y += line + lineSpacing
-                x = bounds.minX
-                line = 0
-            }
-            v.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            line = max(line, size.height)
-        }
-    }
-}
-
 /// How each step of the cycle is done in game, in the game's own windows:
 /// the same explanation on Today and on Professions ("Come farlo in
 /// gioco").

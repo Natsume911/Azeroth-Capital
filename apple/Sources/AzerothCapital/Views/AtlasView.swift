@@ -79,21 +79,25 @@ struct AtlasView: View {
     /// The title line, with the world's story behind "?", and the ways to
     /// find a zone: a name and a continent.
     private func header(_ a: AtlasViewDto) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(verbatim: a.world?.name ?? L("Atlante", "Atlas")).font(Theme.brand(26)).foregroundStyle(Color.goldBright)
-            if let story = a.world?.story { HelpTip(story) }
-            Spacer(minLength: 12)
-            TextField(L("Cerca una zona", "Find a zone"), text: $search)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 200)
-            Picker("", selection: $region) {
-                Text(L("Tutto", "All")).tag("all")
-                ForEach(a.continents, id: \.map.mapId) { c in Text(Fmt.continent(c.map.name)).tag(String(c.map.mapId)) }
-                if !a.others.isEmpty { Text(L("Campi di battaglia", "Battlegrounds")).tag("others") }
+        SplitBar(spacing: 12, wrappedBottom: 0) {
+            HStack(spacing: 10) {
+                Text(verbatim: a.world?.name ?? L("Atlante", "Atlas")).font(Theme.brand(26)).foregroundStyle(Color.goldBright)
+                    .lineLimit(1)
+                if let story = a.world?.story { HelpTip(story) }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            WrapRow(spacing: 10, lineSpacing: 6, centered: true) {
+                TextField(L("Cerca una zona", "Find a zone"), text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 200)
+                Picker("", selection: $region) {
+                    Text(L("Tutto", "All")).tag("all")
+                    ForEach(a.continents, id: \.map.mapId) { c in Text(Fmt.continent(c.map.name)).tag(String(c.map.mapId)) }
+                    if !a.others.isEmpty { Text(L("Campi di battaglia", "Battlegrounds")).tag("others") }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
         }
     }
 
@@ -332,7 +336,7 @@ private struct ZoneDetail: View {
                     header(z)
                     HStack(alignment: .top, spacing: Theme.gap) {
                         PinnedMap(image: image, pins: z.pins)
-                            .frame(minWidth: 420, maxWidth: .infinity)
+                            .frame(minWidth: 300, maxWidth: .infinity)
                             .card()
                         VStack(alignment: .leading, spacing: Theme.gap) {
                             if let story = z.map.story {

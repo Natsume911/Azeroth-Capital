@@ -560,6 +560,110 @@ struct MoneyField: View {
     }
 }
 
+/// Views side by side, wrapping onto the next line when the row is full:
+/// figures under a line of the plan, filters over a table. Each view keeps
+/// its own width, so nothing is squeezed in a narrow window.
+struct WrapRow: Layout {
+    var spacing: CGFloat = 12
+    var lineSpacing: CGFloat = 2
+    /// Controls of different heights: each line on one axis, not by the tops.
+    var centered = false
+
+    private struct Line {
+        var views: Range<Int>
+        var width: CGFloat
+        var height: CGFloat
+    }
+
+    /// The half point forgives the rounding between measuring and placing.
+    private func lines(_ sizes: [CGSize], limit: CGFloat) -> [Line] {
+        var out: [Line] = []
+        for (i, size) in sizes.enumerated() {
+            if let last = out.last, last.width + spacing + size.width <= limit + 0.5 {
+                out[out.count - 1] = Line(views: last.views.lowerBound..<(i + 1), width: last.width + spacing + size.width, height: max(last.height, size.height))
+            } else {
+                out.append(Line(views: i..<(i + 1), width: size.width, height: size.height))
+            }
+        }
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let limit = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? .infinity
+        let rows = lines(subviews.map { $0.sizeThatFits(.unspecified) }, limit: limit)
+        let height = rows.reduce(CGFloat(0)) { $0 + $1.height } + lineSpacing * CGFloat(max(0, rows.count - 1))
+        let widest = rows.map { $0.width }.max() ?? 0
+        return CGSize(width: limit.isFinite ? limit : widest, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        var y = bounds.minY
+        for row in lines(sizes, limit: bounds.width) {
+            var x = bounds.minX
+            for i in row.views {
+                let size = sizes[i]
+                let top = centered ? y + (row.height - size.height) / 2 : y
+                subviews[i].place(at: CGPoint(x: x, y: top), anchor: .topLeading, proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + lineSpacing
+        }
+    }
+}
+
+/// A page's bar of controls: the first view on the left (the tabs, a title)
+/// and the others on the right while they fit on one line; in a narrow
+/// window each goes on a line of its own, where a WrapRow wraps further.
+/// The views stay the same ones: two versions of a bar swapped to fit left
+/// a menu stuck open.
+struct SplitBar: Layout {
+    var spacing: CGFloat = 12
+    var lineSpacing: CGFloat = 6
+    /// Under the last line once the bar has more than one (on one line the
+    /// tabs' underline meets the divider).
+    var wrappedBottom: CGFloat = 8
+
+    private func onOneLine(_ sizes: [CGSize]) -> CGFloat {
+        sizes.reduce(CGFloat(0)) { $0 + $1.width } + spacing * CGFloat(max(0, sizes.count - 1))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+        let whole = onOneLine(ideal)
+        guard let width = proposal.width, width.isFinite else {
+            return CGSize(width: whole, height: ideal.map { $0.height }.max() ?? 0)
+        }
+        if whole <= width + 0.5 {
+            return CGSize(width: width, height: ideal.map { $0.height }.max() ?? 0)
+        }
+        let rows = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: rows.reduce(CGFloat(0), +) + lineSpacing * CGFloat(max(0, rows.count - 1)) + wrappedBottom)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+        let whole = onOneLine(ideal)
+        if whole <= bounds.width + 0.5 {
+            // The room left over goes between the first view and the others.
+            var x = bounds.minX
+            for (i, v) in subviews.enumerated() {
+                let size = ideal[i]
+                v.place(at: CGPoint(x: x, y: bounds.minY + (bounds.height - size.height) / 2), anchor: .topLeading, proposal: ProposedViewSize(size))
+                x += size.width + spacing
+                if i == 0 { x += max(0, bounds.width - whole) }
+            }
+            return
+        }
+        var y = bounds.minY
+        for v in subviews {
+            let line = ProposedViewSize(width: bounds.width, height: nil)
+            v.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: line)
+            y += v.sizeThatFits(line).height + lineSpacing
+        }
+    }
+}
+
 /// Small coloured capsule label.
 struct Chip: View {
     let text: String

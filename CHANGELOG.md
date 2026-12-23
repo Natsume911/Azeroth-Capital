@@ -49,6 +49,8 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: "All done for today" when nothing had been offered.** It now names the first useful thing instead, or says that nothing is worth your time.
 - **App: an undercut auction under what its units cost you is left as it is**: the notice said to post it again at a loss; now it says to wait, and names your break-even.
 - **App: no false next move while it loads.** For a few seconds at every launch *Today* could say *Download the market prices* with the prices already there. On Windows, on a busy computer, the window could stay empty with a spinner.
+- **App: *Plan* in Professions, opened before the first prices are in, no longer says "Something went wrong".** The page says that the prices are on their way, or lets you try again.
+- **App, Mac: nothing is squeezed in a narrow window.** The filters over *Bargains*, *All recipes*, *Prices*, *Cross-market*, the *Atlas* and the character page go on a second line instead of losing their words or pushing the sidebar out.
 - **App: "/reload" is no longer said to be enough** when an addon update still waits for WoW to be restarted.
 - **App: without a character, or with old data**, *Portfolio*, *Accounting* and *Where to farm* say once what is missing instead of a page of zeros; *Demand* shows a dash, not 0%, before a week of data; the goal offers only amounts above your gold; a shirt is no longer an upgrade.
 - **Website: one gap in the data no longer empties the bargain scorecard.** Each bargain is scored on the hours seen, 60 of 72 at least, and one that did not reach its price in them counts as a miss. A table of its own scores the app's stricter rule.

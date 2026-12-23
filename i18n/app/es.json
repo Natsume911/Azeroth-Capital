@@ -1513,6 +1513,7 @@
  "The plan needs market prices and your characters' recipes.": "El plan necesita los precios del mercado y las recetas de tus personajes.",
  "The plan never sells more than this share a day.": "El plan nunca vende más que esta parte al día.",
  "The plan shares budget and stock between recipes, lowers the expected price as you add supply and never exceeds your share of daily volume. Always buy and sell manually in game.": "El plan reparte presupuesto y existencias entre las recetas, baja el precio esperado a medida que añades oferta y nunca supera tu cuota del volumen diario. Compra y vende siempre a mano en el juego.",
+ "The plan shows here as soon as your auction house's prices are in.": "El plan aparece aquí en cuanto lleguen los precios de tu casa de subastas.",
  "The plan spends": "El plan gasta",
  "The plan spends {gold} of the {cash} you can spend.": "El plan gasta {gold} de los {cash} que puedes gastar.",
  "The plan uses nothing from your stock.": "El plan no usa nada de tus existencias.",

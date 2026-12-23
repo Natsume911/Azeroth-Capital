@@ -53,7 +53,7 @@ struct MarketView: View {
                                message: L("Aggiorna il mercato o cambia ricerca.", "Refresh the market or change the search."))
                 }
             }
-        .frame(minWidth: 460)
+        .frame(minWidth: 320)
         // The item's detail opens in the native inspector beside the table.
         .inspector(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
             Group {
@@ -103,7 +103,7 @@ struct MarketView: View {
     }
 
     private var filters: some View {
-        HStack {
+        WrapRow(spacing: 8, lineSpacing: 6, centered: true) {
             Picker(L("Categoria", "Category"), selection: $category) {
                 Text(L("Tutte le categorie", "All categories")).tag("")
                 ForEach(table?.categories ?? [], id: \.self) { c in Text(Fmt.category(c)).tag(c) }
@@ -117,20 +117,21 @@ struct MarketView: View {
             // Which 500 rows load; the column headers sort what is shown.
             // Only worth showing when the market has more than 500 items.
             if (table?.totalItems ?? 0) > 500 {
-                Text(L("Primi 500 per", "Top 500 by")).foregroundStyle(Color.muted)
-                Picker(L("Primi 500 per", "Top 500 by"), selection: $sort) {
-                    Text(L("Oro scambiato", "Turnover")).tag("turnover")
-                    Text(L("Vendite al giorno", "Sold a day")).tag("velocity")
-                    Text(L("Quantità", "Quantity")).tag("quantity")
-                    Text(Lc("price", "Variazione", "Change")).tag("change")
-                    Text(L("Prezzo", "Price")).tag("price")
-                    Text(L("Nome", "Name")).tag("name")
+                HStack(spacing: 8) {
+                    Text(L("Primi 500 per", "Top 500 by")).foregroundStyle(Color.muted)
+                    Picker(L("Primi 500 per", "Top 500 by"), selection: $sort) {
+                        Text(L("Oro scambiato", "Turnover")).tag("turnover")
+                        Text(L("Vendite al giorno", "Sold a day")).tag("velocity")
+                        Text(L("Quantità", "Quantity")).tag("quantity")
+                        Text(Lc("price", "Variazione", "Change")).tag("change")
+                        Text(L("Prezzo", "Price")).tag("price")
+                        Text(L("Nome", "Name")).tag("name")
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                    .help(L("Quali 500 righe caricare; le intestazioni delle colonne ordinano quelle mostrate.", "Which 500 rows to load; the column headers sort those shown."))
                 }
-                .labelsHidden()
-                .frame(width: 150)
-                .help(L("Quali 500 righe caricare; le intestazioni delle colonne ordinano quelle mostrate.", "Which 500 rows to load; the column headers sort those shown."))
             }
-            Spacer(minLength: 0)
         }
     }
 

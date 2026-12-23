@@ -21,14 +21,15 @@ struct CraftingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            SplitBar(spacing: 8) {
                 // The path to 300 first, the first view of Professions; then
                 // the plan (what to buy, craft and sell), what to do with
                 // what you own, every recipe last.
-                TabBar(tabs: Self.tabs, selection: $tab)
-                    .onChange(of: tab) { UserDefaults.standard.set(tab, forKey: "AzerothCapitalCraftingTab") }
-                if let help = tabHelp { HelpTip(help) }
-                Spacer()
+                HStack {
+                    TabBar(tabs: Self.tabs, selection: $tab)
+                        .onChange(of: tab) { UserDefaults.standard.set(tab, forKey: "AzerothCapitalCraftingTab") }
+                    if let help = tabHelp { HelpTip(help) }
+                }
                 CharacterPicker(selection: $model.craftingCharacter)
             }
             .padding(.horizontal, 10)
@@ -88,7 +89,7 @@ struct CraftingView: View {
     private var lab: some View {
         let shown = rows
         return VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 14) {
+                WrapRow(spacing: 14, lineSpacing: 8, centered: true) {
                     Picker(L("Ordina per", "Sort by"), selection: $sortBy) {
                         ForEach(RecipeRank.sorts, id: \.self) { Text(RecipeRank.label($0)).tag($0) }
                     }
@@ -114,7 +115,6 @@ struct CraftingView: View {
                     Toggle(ranking?.budget.map { Lf("Entro {budget}", "Within {budget}", ["budget": "\(Fmt.coins($0))"]) } ?? L("Entro il mio oro", "Within my gold"), isOn: $affordable)
                         .disabled(ranking?.budget == nil)
                         .help(ranking?.budgetWhy ?? "")
-                    Spacer()
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 8)
@@ -166,7 +166,7 @@ struct CraftingView: View {
                     }
                 }
             }
-        .frame(minWidth: 440)
+        .frame(minWidth: 320)
         // The recipe's detail opens in the native inspector.
         .inspector(isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } })) {
             Group {
@@ -489,6 +489,7 @@ struct PlannerView: View {
                         Toggle(L("Usa banca e posta", "Use bank and mail"), isOn: $includeBank)
                             .help(L("Conta anche ciò che hai in banca, nella posta e gli acquisti in arrivo, come l'esportazione per il gioco.", "Also count what is in the bank, in the mail and purchases on their way, as the export to the game does."))
                         Button(L("Calcola piano", "Build plan")) { Task { await load() } }.buttonStyle(.borderedProminent)
+                            .disabled(prices != .arrived)
                         Spacer()
                     }
                     if let p = plan {
@@ -551,6 +552,8 @@ struct PlannerView: View {
                         }
                         stockPanel(p)
                         ForEach(p.notes, id: \.self) { Text("· " + $0).font(.acCaption).foregroundStyle(Color.muted) }
+                    } else if prices != .arrived {
+                        withoutPrices
                     } else {
                         EmptyState(icon: "function", art: .anvil, title: L("Pianificatore di produzione", "Production planner"),
                                    message: L("Indica il budget e calcola: il piano usa solo ricette che conosci.", "Set a budget and build: the plan only uses recipes you know."))
@@ -570,7 +573,31 @@ struct PlannerView: View {
         }
     }
 
+    /// The plan is worked out from the auction house's prices.
+    private var prices: Start.PricesStep { Start.pricesStep(model.startFacts) }
+
+    /// Before the first prices are in (the download can take a minute), or
+    /// when it failed: said here, in place of the plan.
+    @ViewBuilder
+    private var withoutPrices: some View {
+        if prices == .coming {
+            EmptyState(icon: "function", art: .anvil, title: L("I prezzi stanno arrivando", "The prices are on their way"),
+                       message: L("Il piano compare qui appena ci sono i prezzi della tua casa d'aste.", "The plan shows here as soon as your auction house's prices are in."))
+        } else {
+            EmptyState(icon: "function", art: .anvil, title: L("Prezzi non scaricati", "Prices not downloaded"),
+                       message: L("Il piano compare qui appena ci sono i prezzi della tua casa d'aste.", "The plan shows here as soon as your auction house's prices are in."),
+                       action: (title: L("Riprova", "Try again"), run: { Task { await model.refresh(force: true) } }))
+        }
+    }
+
     private func load() async {
+        // No prices, no plan to ask for: the page says so (the data that
+        // arrive bump the revision, and this runs again).
+        guard prices == .arrived else {
+            plan = nil
+            computedAt = nil
+            return
+        }
         let market = model.market
         let character = characterId
         let budget = self.budget

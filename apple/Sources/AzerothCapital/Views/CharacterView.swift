@@ -16,18 +16,23 @@ struct CharacterView: View {
         VStack(spacing: 0) {
             // Configuration in the control row (character, role, budget); the
             // sheet itself below.
-            HStack(spacing: 12) {
-                CharacterPicker(selection: $model.sheetCharacter, noneLabel: L("Ultimo giocato", "Last played"))
-                if let s = sheet {
-                    rolePicker(s)
-                    HelpTip(roleHelp(s))
+            SplitBar(wrappedBottom: 0) {
+                WrapRow(spacing: 12, lineSpacing: 6, centered: true) {
+                    CharacterPicker(selection: $model.sheetCharacter, noneLabel: L("Ultimo giocato", "Last played"))
+                    if let s = sheet {
+                        HStack(spacing: 12) {
+                            rolePicker(s)
+                            HelpTip(roleHelp(s))
+                        }
+                    }
                 }
-                Spacer()
-                Text(L("Budget", "Budget"))
-                TextField(L("vuoto = oro del personaggio", "empty = the character's gold"), text: $budgetText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 200)
-                    .onSubmit { Task { await load() } }
+                HStack(spacing: 12) {
+                    Text(L("Budget", "Budget"))
+                    TextField(L("vuoto = oro del personaggio", "empty = the character's gold"), text: $budgetText)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 200)
+                        .onSubmit { Task { await load() } }
+                }
             }
             .padding(10)
             if let s = sheet {

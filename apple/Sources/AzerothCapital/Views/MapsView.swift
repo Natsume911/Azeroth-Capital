@@ -36,8 +36,8 @@ struct MapsView: View {
                 mapCard
             }
             .padding(Theme.page - 6)
-            .frame(minWidth: 560)
-            sidePanel.frame(minWidth: 300, idealWidth: 340)
+            .frame(minWidth: 400)
+            sidePanel.frame(minWidth: 260, idealWidth: 340)
         }
         .task(id: model.revision) {
             zones = await model.call { try $0.zones() } ?? []
