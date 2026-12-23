@@ -865,6 +865,20 @@ local function triesByItem()
 		end
 	end
 	for id, list in pairs(spans) do out[id] = G.Tries(list, sold[id], ns.Now()) end
+	-- Those the record no longer has the posts of (a busy seller's two days
+	-- fill it): the last ends kept apart (Auctions.lua `unsold`).
+	for key, v in pairs(type(c.unsold) == "table" and c.unsold or {}) do
+		local id, house = tostring(key):match("^(%d+):(%a)$")
+		id = tonumber(id)
+		if id and (house == "n") == neutral then
+			local n = 0
+			for _, over in ipairs(A.Fields(v)) do
+				over = tonumber(over)
+				if over and over > ns.Now() - G.HOLD_DAYS * 86400 and not (sold[id] and over <= sold[id]) then n = n + 1 end
+			end
+			if n > (out[id] or 0) then out[id] = n end
+		end
+	end
 	return out
 end
 function G.Expired(itemID)

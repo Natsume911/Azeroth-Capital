@@ -15,6 +15,9 @@
 --     notice, wherever you are), x (cancelled from the addon's own Auction
 --     panel, before 0.15.0).
 -- At most 400 of each per character, 30 days.
+--   unsold = { ["item:house"] = "over:over", … }
+--     when the last auctions of an item that ran out unsold one after the
+--     other were over (noteUnsold), for the seller's guard.
 --
 -- From the same record: a line when an auction sells (A.Say), the gold
 -- sold and not collected (A.Waiting), what ended while nobody looked
@@ -401,6 +404,41 @@ local function toldOf(c, item, qty, outcome, price, at)
 	return best and best.id
 end
 
+-- The last auctions of an item that ran out unsold, one after the other
+-- (several up at the same time are one), kept apart from the record: 400
+-- posts are less than two days of a busy seller's, and the seller's guard
+-- counts them over eight (Guard.lua G.Expired). Those over before a sale
+-- no longer count.
+local function noteUnsold(c, id, item, outcome, at)
+	local G = ns.Guard
+	if outcome == "s" then
+		for _, house in ipairs({ "f", "n" }) do
+			local key, after = item .. ":" .. house, {}
+			local v = type(c.unsold) == "table" and c.unsold[key]
+			for _, over in ipairs(v and A.Fields(v) or {}) do
+				if (num(over) or 0) > at then after[#after + 1] = over end
+			end
+			if v then c.unsold[key] = after[1] and table.concat(after, ":") or nil end
+		end
+		return
+	end
+	local p = outcome == "e" and G and postOf(c, id, item, at) or nil
+	if not p then return end
+	local over = p.at + p.hours * 3600
+	if over > at + A.LETTER then return end
+	if type(c.unsold) ~= "table" then c.unsold = {} end
+	local old = ns.Now() - G.HOLD_DAYS * 86400
+	for key, v in pairs(c.unsold) do
+		if (num(tostring(v):match("(%d+)$")) or 0) <= old then c.unsold[key] = nil end
+	end
+	local key = item .. ":" .. (p.house == "n" and "n" or "f")
+	local ends = A.Fields(c.unsold[key] or "")
+	if p.at < (num(ends[#ends]) or 0) then return end
+	ends[#ends + 1] = tostring(over)
+	while #ends > G.HOLD_TRIES or ends[1] == "" do table.remove(ends, 1) end
+	c.unsold[key] = table.concat(ends, ":")
+end
+
 -- How an auction ended. `id` 0: the game did not say which (A.Resolve).
 -- `qty` 0: not said (the game's notice; the mail says it). `price`: the
 -- unit price, when an invoice tells it.
@@ -436,6 +474,7 @@ function A.RecordEnd(id, item, qty, outcome, source, at, price)
 	local ends = list(c, "ends")
 	ends[#ends + 1] = table.concat({ id, item, qty, outcome, at, source }, ":")
 	c.ends = trim(ends)
+	noteUnsold(c, id, item, outcome, at)
 	if outcome == "c" and not known and ns.Play then ns.Play.Count("cancels") end
 	-- What came of the advice: a stack's sale waits for its letter, which
 	-- says how many units went, at the time the sale was heard.
