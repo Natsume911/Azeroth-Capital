@@ -696,6 +696,8 @@ do
 		deals = {}, routes = {}, notices = { { kind = "undercut", i = 118, text = "Minor Healing Potion: superata da 40s" } },
 	}
 	HasNewMail = function() return true end
+	-- (The posts of the parts above are not the next ones'.)
+	ns.Auctions.Waiting, ns.Auctions.EndedAway = nil, nil
 	local function keys()
 		local out = {}
 		for _, t in ipairs(S.Tasks()) do out[#out + 1] = t.key end

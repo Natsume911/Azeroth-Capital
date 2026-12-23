@@ -43,8 +43,9 @@ C_TradeSkillUI.GetBaseProfessionInfo = function() return nil end
 
 -- What sells here in a day, by item (History.lua's H.Sales).
 local sells = {}
-local salesBefore = ns.History.Sales
+local salesBefore, soldBefore = ns.History.Sales, ns.History.Sold
 ns.History.Sales = function(item) return sells[item] end
+ns.History.Sold = function(item) return sells[item] and sells[item].day end
 
 -- ---------------------------------------------------- the crafts of Today
 do
@@ -396,7 +397,7 @@ end
 
 C_Item.GetItemCount = countBefore
 C_TradeSkillUI.GetBaseProfessionInfo = professionBefore
-ns.History.Sales = salesBefore
+ns.History.Sales, ns.History.Sold = salesBefore, soldBefore
 check(#mock.recorded == 0, "no error: " .. tostring(mock.recorded[1]))
 check(#mock.violations == 0, "nothing bought, posted or crafted by the addon itself")
 io.write(string.format("test_firstminute: %d passed, %d failed\n", passed, failures))

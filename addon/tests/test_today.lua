@@ -62,6 +62,16 @@ mock.position = { map = 1429, x = 0.4125, y = 0.655, name = "Elwynn Forest" }
 local guid = UnitGUID("player")
 
 -- --------------------------------------------- the ranking: farm spots
+-- Here only the player's pace measured on a spot gives its gold an hour (a
+-- typical pace, or the one of other spots: test_firstminute.lua).
+do
+	local spots = ns.World.FarmSpots
+	ns.World.FarmSpots = function(...)
+		local list = spots(...)
+		for _, spot in ipairs(list or {}) do if spot.basis ~= "here" then spot.hour, spot.basis, spot.low, spot.high, spot.travel = nil, nil, nil, nil, nil end end
+		return list
+	end
+end
 do
 	check(not W.Loaded() and #H.Ranking("farm") == 0, "the world catalogue not loaded yet: no farm row, none made up")
 	check(has(T.EmptyText("farm"), "si carica"), "the Farm chip says it is loading: " .. T.EmptyText("farm"))
