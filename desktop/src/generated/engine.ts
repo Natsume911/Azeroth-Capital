@@ -1047,6 +1047,8 @@ export interface StockAdviceInfo {
   paid_diff: number | null;
   /** Essences sold converted first (lesser combined three by three, or a greater split), when that nets more, in words: "Combine them before selling (right-click): 2 Greater Eternal Essence fetch 1g more". */
   convert_text: string | null;
+  /** The units held that a path to 300 takes, in words: out of `quantity`, or all of it kept. */
+  path_text: string | null;
 }
 
 /** Outcome of a Battle.net account link or profile refresh. */

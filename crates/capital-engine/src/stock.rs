@@ -26,6 +26,7 @@ use capital_core::money::Copper;
 use capital_core::{ItemId, Timestamp};
 
 use crate::analysis::{book_for, merged_recipes};
+use crate::i18n::trf;
 use crate::{Engine, Result};
 
 /// Beyond this many days of sales, selling now is not advised.
@@ -126,6 +127,11 @@ pub struct StockAdvice {
     /// `personal`), when it is.
     #[serde(default)]
     pub personal: Option<String>,
+    /// The units held that a path to 300 takes, in words: they are out of
+    /// `quantity`, never advised for sale (sold, the path would buy them
+    /// again). When it takes them all the advice is to keep them.
+    #[serde(default)]
+    pub path_text: Option<String>,
 }
 
 impl Engine {
@@ -161,6 +167,7 @@ impl Engine {
         let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market) && !c.profile_only()).collect();
         let recipes = merged_recipes(&db)?;
         drop(db);
+        let on_path = self.path_uses(market, &characters)?;
 
         // Pool: unbound base items in bags, banks and mail.
         let places = [Location::Bags, Location::Bank, Location::Mail];
@@ -299,9 +306,33 @@ impl Engine {
                 }
             }
 
+            // What a path to 300 takes is not sold: the app would have it
+            // bought again. (The best craft keeps what it uses.)
+            let mut path_text = None;
+            let mut all_kept = false;
+            let (quantity, sell_net, days_to_sell, vendor_value) = match on_path.get(&item).map(|(n, names)| ((*n).min(quantity), names)) {
+                Some((kept, names)) if kept > 0 => {
+                    let left = (quantity - kept).max(best.as_ref().map_or(0, |b| b.material_used));
+                    all_kept = left == 0;
+                    let professions = names.join(", ");
+                    if all_kept {
+                        path_text = Some(trf(&settings, "Tienila: serve al percorso a 300 ({professions}).", "Keep it: the path to 300 uses it ({professions}).", &[("professions", &professions)]));
+                        (quantity, sell_net, days_to_sell, vendor_value)
+                    } else {
+                        if left < quantity {
+                            path_text = Some(trf(&settings, "Altre {n} servono al percorso a 300 ({professions}).", "{n} more are for the path to 300 ({professions}).", &[("n", &(quantity - left)), ("professions", &professions)]));
+                        }
+                        (left, book.net_sale_value(item, left), capital_core::liquidity::days_to_sell(left, sold, listed_now, settings.market_share), vendor_value.map(|v| v / quantity as Copper * left as Copper))
+                    }
+                }
+                _ => (quantity, sell_net, days_to_sell, vendor_value),
+            };
+
             // Nobody seen buying it: no sale to advise, whatever its price.
             let sellable = sell_net.filter(|v| *v > 0 && days_to_sell.is_some_and(|d| d <= MAX_DAYS_TO_SELL));
-            let (action, value) = if let Some(c) = &best {
+            let (action, value) = if all_kept {
+                ("keep", sell_net.or(vendor_value).unwrap_or(0))
+            } else if let Some(c) = &best {
                 // Crafting adds its gain to what the materials are worth.
                 ("craft", c.total_gain.saturating_add(sell_net.unwrap_or(0)))
             } else if let (Some(v), Some(net)) = (vendor_value, sell_net.filter(|_| sold.is_some())) {
@@ -376,6 +407,7 @@ impl Engine {
                 paid_diff,
                 convert_text,
                 personal: None,
+                path_text,
             });
         }
         // What each sale brings, as a range, and whether waiting pays.
@@ -410,6 +442,46 @@ mod tests {
 
     use capital_core::character::Holding;
     use capital_sources::http::MockClient;
+
+    /// The path to 300 has the player buy its materials: the ones held are
+    /// never advised for sale, and the page says what they are for.
+    #[test]
+    fn what_a_path_to_300_takes_is_not_advised_for_sale() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        let characters: Vec<_> = e.db().characters().unwrap().into_iter().filter(|c| c.trades_in(&market) && !c.profile_only()).collect();
+        // Every material the paths would buy, 5 units in the first one's
+        // bags; of every product so many are on auction already that no
+        // craft is advised.
+        let mut c = characters[0].clone();
+        let in_bags = c.holdings.iter().find(|h| h.location == Location::Bags && h.variant.is_empty() && !h.bound).unwrap().clone();
+        let wanted: Vec<u32> = e.leveling_paths(&market, Some(&c.id)).unwrap().iter().flat_map(|v| v.shopping.iter().map(|s| s.item_id)).collect();
+        assert!(!wanted.is_empty(), "the demo character has a path with something to buy");
+        c.holdings.extend(wanted.iter().map(|item| Holding { item_id: *item, quantity: 5, ..in_bags.clone() }));
+        let products: Vec<u32> = merged_recipes(&e.db()).unwrap().iter().map(|r| r.product_id).collect();
+        c.holdings.extend(products.iter().map(|item| Holding { item_id: *item, quantity: 1_000_000, location: Location::Auctions, ..in_bags.clone() }));
+        c.updated_at += 1;
+        e.db().upsert_character(&c).unwrap();
+        let characters = e.db().characters().unwrap();
+        let uses = e.path_uses(&market, &characters).unwrap();
+        assert!(wanted.iter().any(|i| uses.contains_key(i)));
+        let mut said = 0;
+        let advice = e.stock_advice_except(&market, now, &HashMap::new()).unwrap();
+        for a in &advice {
+            let Some((n, professions)) = uses.get(&a.item_id) else { continue };
+            let held: u64 = characters.iter().map(|c| c.stock(&[Location::Bags, Location::Bank, Location::Mail]).get(&a.item_id).copied().unwrap_or(0)).sum();
+            if a.action == "sell" || a.action == "vendor" {
+                assert!(a.quantity + n <= held, "{}: {} of {held} for sale, {n} on the path", a.name, a.quantity);
+            }
+            if a.action == "keep" {
+                assert!(a.path_text.as_deref().is_some_and(|t| t.contains(&professions[0])), "{}: {:?}", a.name, a.path_text);
+                said += 1;
+            }
+        }
+        assert!(said > 0, "{:?}", advice.iter().map(|a| (&a.name, a.quantity, &a.action)).collect::<Vec<_>>());
+    }
 
     #[test]
     fn what_the_units_held_cost_sits_beside_what_they_net_today() {

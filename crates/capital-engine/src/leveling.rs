@@ -5,7 +5,7 @@
 //! each fact whether it is the game's own data, the original game's rule
 //! (not confirmed on Forever) or confirmed on Forever. The texts say which.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -332,6 +332,10 @@ pub struct LevelingView {
     /// shopping list nor in the cost. (The addon says it from the bags as
     /// they are, so its file does not carry them.)
     pub held: Vec<String>,
+    /// Of what the character holds (bags and bank), the units the path takes
+    /// and would buy again if they were sold: the materials, the essences to
+    /// convert, a recipe's own item.
+    pub uses: Vec<(u32, u64)>,
     pub market: String,
     pub priced_at: i64,
     /// What the path costs net, as a range: the crafts each stretch may
@@ -1055,6 +1059,21 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             }
         })
         .collect();
+    let mut uses: BTreeMap<u32, u64> = BTreeMap::new();
+    for step in &plan.steps {
+        let Step::Craft(c) = step else { continue };
+        for r in &c.reagents {
+            *uses.entry(r.item_id).or_insert(0) += r.have;
+        }
+        if let RecipeSource::Item { item_id, .. } = &c.source {
+            uses.insert(*item_id, 1);
+        }
+    }
+    for h in &plan.held {
+        *uses.entry(h.from).or_insert(0) += h.units;
+    }
+    // (What an earlier step makes is had as well: only what is held counts.)
+    let uses = uses.into_iter().map(|(item, n)| (item, n.min(who.stock.get(&item).copied().unwrap_or(0)))).filter(|(_, n)| *n > 0).collect();
     let short: Vec<String> = plan.shopping.iter().filter(|s| s.short > 0).map(|s| format!("{} ({})", book.name(s.item_id), s.short)).collect();
     if !short.is_empty() {
         notes.push(format!("{}: {}.", t("L'asta ora non ha tutte le unità che servono di", "The house does not list all the units needed of"), short.join(", ")));
@@ -1101,6 +1120,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         stop_basis,
         notes,
         held,
+        uses,
         market: market.id(),
         priced_at: book.taken_at,
         cost_outcome: None,
@@ -1316,6 +1336,35 @@ impl Engine {
         let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, price.map_or(0.0, |p| p.rho));
         view.cost_outcome = Some(path_outcome(&view, &book, price, &draws));
         Ok(Some(view))
+    }
+
+    /// What the market's characters hold that their own paths to 300 take
+    /// ([`LevelingView::uses`]): by item, the units and the professions.
+    /// What the app would have them buy again it never has them sell.
+    pub(crate) fn path_uses(&self, market: &MarketKey, characters: &[Character]) -> Result<BTreeMap<u32, (u64, Vec<String>)>> {
+        let mut out: BTreeMap<u32, (u64, Vec<String>)> = BTreeMap::new();
+        for c in characters {
+            // (By character: two professions of one may ask for the same units.)
+            let mut own: BTreeMap<u32, (u64, Vec<String>)> = BTreeMap::new();
+            for v in self.leveling_paths(market, Some(&c.id))? {
+                for (item, n) in &v.uses {
+                    let e = own.entry(*item).or_default();
+                    e.0 += n;
+                    e.1.push(v.profession_name.clone());
+                }
+            }
+            let stock = c.stock(&[Location::Bags, Location::Bank]);
+            for (item, (n, names)) in own {
+                let e = out.entry(item).or_default();
+                e.0 += n.min(stock.get(&item).copied().unwrap_or(0));
+                for name in names {
+                    if !e.1.contains(&name) {
+                        e.1.push(name);
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// The paths of every profession with recipes the character has and has

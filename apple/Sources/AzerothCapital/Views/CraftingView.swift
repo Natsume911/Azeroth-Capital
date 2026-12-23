@@ -773,11 +773,14 @@ struct StockAdviceView: View {
                             if let convert = a.convertText {
                                 Text(verbatim: convert).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                             }
+                            if let path = StockAdviceView.path(a) {
+                                Text(verbatim: path).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
+                            }
                             if let paid = StockAdviceView.paid(a) {
                                 Text(verbatim: paid).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                             }
                         }
-                        .help([StockAdviceView.detail(a), a.convertText ?? "", StockAdviceView.paid(a) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
+                        .help([StockAdviceView.detail(a), a.convertText ?? "", StockAdviceView.path(a) ?? "", StockAdviceView.paid(a) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
                     }
                     .width(min: 180, ideal: 240)
                     // One figure per stack: what a sale takes in after the
@@ -840,6 +843,7 @@ struct StockAdviceView: View {
             }
             return L("All'asta", "At auction") + (a.daysToSell.map { " · " + Fmt.days($0) } ?? "")
         default:
+            if let path = a.pathText { return path }
             if let d = a.daysToSell, d > 14 { return Lf("Tienila · {d} per venderla", "Keep it · {d} to sell", ["d": "\(Fmt.days(d))"]) }
             return L("Tienila", "Keep it")
         }
@@ -929,6 +933,12 @@ struct StockAdviceView: View {
         return Lf("Aspettare: tra tre giorni {odds}.", "Wait: in three days {odds}.", ["odds": Fmt.timesInTen(n, verb: L("vale di più", "it is worth more"))])
     }
 
+    /// The units held beyond the row's that a path to 300 takes; nil when it
+    /// takes none, or all (then it is the advice itself).
+    static func path(_ a: StockAdviceInfo) -> String? {
+        a.action == "keep" ? nil : a.pathText
+    }
+
     static func detail(_ a: StockAdviceInfo) -> String {
         switch a.action {
         case "craft":
@@ -956,6 +966,7 @@ struct StockAdviceView: View {
             let sentence = Lf("Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in {days}.", "Sell it at auction: at the pace the market buys, with what is already listed, it goes in {days}.", ["days": "\(days)"])
             return waitSentence(a).map { sentence + " " + $0 } ?? sentence
         default:
+            if let path = a.pathText { return path }
             if let d = a.daysToSell, d > 14 {
                 return Lf("Tienila: con quelle già in vendita servirebbero {days_to_sell} per venderla tutta.", "Keep it: with what is already listed, selling it all would take {days_to_sell}.", ["days_to_sell": "\(Fmt.days(d))"])
             }
@@ -984,7 +995,7 @@ struct StockAdviceRow: View {
         let craft = a.action == "craft" && a.craft != nil
         let label = a.action == "sell" ? L("Incassi (dopo il taglio della casa d'aste).", "Takings (after the auction house cut).")
             : craft ? L("In più rispetto a venderli.", "Over selling them.") : ""
-        let tip = [a.name, label, StockAdviceView.detail(a), a.convertText ?? "", StockAdviceView.paid(a) ?? "", StockAdviceView.holders(a)].filter { !$0.isEmpty }.joined(separator: "\n")
+        let tip = [a.name, label, StockAdviceView.detail(a), a.convertText ?? "", StockAdviceView.path(a) ?? "", StockAdviceView.paid(a) ?? "", StockAdviceView.holders(a)].filter { !$0.isEmpty }.joined(separator: "\n")
         Button { model.openItem(a.itemId, name: a.name) } label: {
             HStack(spacing: 8) {
                 Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))

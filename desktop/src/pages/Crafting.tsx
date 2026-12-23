@@ -13,7 +13,7 @@ import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RankedRecipeInfo, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
 import { BandFigure, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column, link } from "../components/ui";
 import { gameAction } from "./Connect";
-import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, stockDetail, stockLine } from "./DashboardParts";
+import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, pathLine, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
 /** "Disenchanted by Liraen: on average, estimate" (and "34 of yours counted"). */
@@ -890,11 +890,13 @@ function StockAdvice() {
       // What the units held were bought for, beside what they net today, under it.
       render: (a) => {
         const paid = paidLine(a);
-        const title = [stockDetail(a), a.convert_text, paid].filter((t) => t).join("\n");
+        const path = pathLine(a);
+        const title = [stockDetail(a), a.convert_text, path, paid].filter((t) => t).join("\n");
         return (
           <div class="cr-advice" title={title}>
             {stockLine(a, true)}
             {a.convert_text && <div class="caption muted">{a.convert_text}</div>}
+            {path && <div class="caption muted">{path}</div>}
             {paid && <div class="caption muted">{paid}</div>}
           </div>
         );

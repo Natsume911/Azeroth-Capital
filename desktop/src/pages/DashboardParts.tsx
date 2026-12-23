@@ -189,7 +189,7 @@ export function StockRow(p: { a: StockAdviceInfo; scale: RangeScale | null }) {
         {sale && <SaleChips duration={a.duration_hours} speed={a.speed} />}
       </span>
       <span title={label ?? undefined}>{figure}</span>
-      {tip.pop(<TipLines title={name} lines={[label ? `${label}.` : null, stockDetail(a), a.convert_text, paidLine(a)]} note={holdersText(a) || null} />)}
+      {tip.pop(<TipLines title={name} lines={[label ? `${label}.` : null, stockDetail(a), a.convert_text, pathLine(a), paidLine(a)]} note={holdersText(a) || null} />)}
     </button>
   );
 }
@@ -225,6 +225,7 @@ export function stockDetail(a: StockAdviceInfo): string {
       return wait ? `${text} ${wait}` : text;
     }
     default:
+      if (a.path_text) return a.path_text;
       if (a.days_to_sell !== null && a.days_to_sell > 14) {
         return Lf("Tienila: con quelle già in vendita servirebbero {days_to_sell} per venderla tutta.", "Keep it: with what is already listed, selling it all would take {days_to_sell}.", { days_to_sell: Fmt.days(a.days_to_sell) });
       }
@@ -232,6 +233,9 @@ export function stockDetail(a: StockAdviceInfo): string {
       return L("Tienila: nessun prezzo affidabile al momento.", "Keep it: no reliable price right now.");
   }
 }
+
+/** The units held beyond the row's that a path to 300 takes; null when it takes none, or all (then it is the advice itself). */
+export const pathLine = (a: StockAdviceInfo): string | null => (a.action === "keep" ? null : a.path_text);
 
 /**
  * The advice in one line (the whole sentence is `stockDetail`, for the row's
@@ -250,7 +254,7 @@ export function stockLine(a: StockAdviceInfo, short = false): string {
         (a.days_to_sell !== null ? Lf("Vendila all'asta · se ne va in {days_to_sell}", "Sell it at auction · gone in {days_to_sell}", { days_to_sell: Fmt.days(a.days_to_sell) }) : L("Vendila all'asta", "Sell it at auction"))
       );
     default:
-      if (a.action !== "vendor" && a.days_to_sell !== null && a.days_to_sell > 14) {
+      if (a.action !== "vendor" && !a.path_text && a.days_to_sell !== null && a.days_to_sell > 14) {
         return Lf("Tienila · {days_to_sell} per venderla tutta", "Keep it · {days_to_sell} to sell it all", { days_to_sell: Fmt.days(a.days_to_sell) });
       }
       return stockDetail(a);

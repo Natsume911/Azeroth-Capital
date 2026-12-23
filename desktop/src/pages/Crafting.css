@@ -310,6 +310,10 @@
   min-width: 0;
   font-size: 0.78125rem;
 }
+/* The lines under the advice (split the essences, what was paid) wrap: what to do is never cut. */
+.cr-advice .caption {
+  white-space: normal;
+}
 /* The advice and, for a sale at auction, its length and speed. */
 .cr-action {
   display: inline-flex;
