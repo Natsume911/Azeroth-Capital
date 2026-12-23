@@ -434,12 +434,12 @@ do
 	local T, W = ns.Terminal, ns.Welcome
 	local recipes, prices = C.Recipes, W.Prices
 	C.Recipes = function() return {} end
-	check(T.NoRecipesText():find("Open a profession once", 1, true), "no recipe read yet: " .. T.NoRecipesText())
+	check(T.NoRecipesText():find("Apri una professione una volta", 1, true), "no recipe read yet: " .. T.NoRecipesText())
 	C.Recipes = function() return { { name = "A", profit = -5 } } end
 	W.Prices = function() return nil end
-	check(T.NoRecipesText():find("Prices needed", 1, true), "recipes, no price: " .. T.NoRecipesText())
+	check(T.NoRecipesText():find("Servono i prezzi", 1, true), "recipes, no price: " .. T.NoRecipesText())
 	W.Prices = function() return "scan" end
-	check(T.NoRecipesText():find("None of your recipes pays", 1, true), "both, and nothing pays: " .. T.NoRecipesText())
+	check(T.NoRecipesText():find("Nessuna delle tue ricette", 1, true), "both, and nothing pays: " .. T.NoRecipesText())
 	C.Recipes, W.Prices = recipes, prices
 end
 
