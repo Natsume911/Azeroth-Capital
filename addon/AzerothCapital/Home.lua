@@ -826,7 +826,7 @@ local function farms(out, extra)
 				-- H.FARM_TRUST's half only ranks it, and is said.)
 				local low, high = tonumber(spot.low), tonumber(spot.high)
 				if low and high and high > low then o.low, o.high = low, high end
-				o.why = string.format(ns.T("ritmo tipico, contato alla metà finché non lo provi 10 minuti · %s", "a typical pace, counted at half until you try it for 10 minutes · %s"), worth)
+				o.why = string.format(ns.T("contato alla metà finché non lo provi 10 minuti · %s", "counted at half until you try it for 10 minutes · %s"), worth)
 			else
 				o.why = string.format(ns.T("al tuo ritmo in altri posti · %s", "at your pace on other spots · %s"), worth)
 			end
@@ -1722,7 +1722,7 @@ function H.Tip(o)
 	local learn = H.LearnText(o)
 	if learn then tip[#tip + 1] = learn end
 	local hour = o.rate or 0
-	tip[#tip + 1] = o.low and string.format(ns.T("Circa %s in %s, a metà tra %s e %s l'ora.", "About %s in %s, midway between %s and %s an hour."), ns.Signed(o.gold), H.MinutesText(o.minutes), anHour(o.low), anHour(o.high))
+	tip[#tip + 1] = o.low and string.format(ns.T("Circa %s in %s a un ritmo tipico: tra %s e %s l'ora.", "About %s in %s at a typical pace: between %s and %s an hour."), ns.Signed(o.gold), H.MinutesText(o.minutes), anHour(o.low), anHour(o.high))
 		or string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
 		ns.Signed(hour), ns.Signed(o.gold), H.MinutesText(o.minutes))
 	if o.sale and o.sale < 1 then

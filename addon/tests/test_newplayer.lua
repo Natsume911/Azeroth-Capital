@@ -592,7 +592,7 @@ do
 		{ key = "f", rep = "hourly", name = "Shadowforge Commander (lv 38–40)", where = "Stranglethorn Vale 23.4, 27.5", what = "x" },
 		{ key = "n", rep = "hourly", name = "Khadgar's Whisker", where = "The Hinterlands 58.8, 44.5", what = "x" },
 	}
-	local over, longest = {}, 0
+	local over, longest, wide = {}, 0, {}
 	for _, lang in ipairs({ "it", "en", "de", "fr", "es" }) do
 		ns.SetLanguage(lang)
 		acts[3] = { key = "sell", rep = "once", what = S.PostWords(12) }
@@ -608,12 +608,16 @@ do
 			ns.Resale.TaskText({ i = 1, n = 12, name = "Formula: Enchant Boots - Lesser Spirit", m = "Kalldan Felmoon", cat = true, place = { z = "Wailing Caverns" } }, true),
 			H.PathTitle(ns.ProfessionLabel("leatherworking"), 185, 300, 520000),
 		}
+		-- (A never tried spot's range in Today's column for the gold an hour.)
+		local range = H.RateWords({ rate = 14100, low = 21900, high = 49400 })
+		if width(range, 10) > ns.Terminal.HOME.rateW then wide[#wide + 1] = range end
 		for _, t in ipairs(said) do
 			longest = math.max(longest, lines(t, room, 12))
 			if lines(t, room, 12) > 2 then over[#over + 1] = lang .. ": " .. t end
 		end
 	end
 	check(longest == 2 and #over == 0, "every title of the bar fits two lines: " .. table.concat(over, " | "))
+	check(#wide == 0, "and a range the column of the gold an hour: " .. table.concat(wide, " | "))
 	-- The bar itself: a second line pushes the rest down; its hover keeps
 	-- the whole sentence.
 	ns.SetLanguage("en")

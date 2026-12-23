@@ -876,7 +876,7 @@ function S.Card()
 		card.detail = current.detail
 		for _, t in ipairs(tasks) do
 			if #card.after >= 3 then break end
-			if t ~= current then card.after[#card.after + 1] = t.title end
+			if t ~= current then card.after[#card.after + 1] = t.short or t.title end
 		end
 	end
 	card.task = current
