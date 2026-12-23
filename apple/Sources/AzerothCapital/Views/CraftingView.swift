@@ -421,6 +421,9 @@ struct CraftDetail: View {
                 }
                 Panel(title: L("Conti di una creazione", "Craft economics")) {
                     row(L("Prezzo di vendita unitario", "Unit sale price"), Fmt.coins(craft.saleUnit))
+                    if let usual = craft.usualUnit {
+                        row(craft.onlyToday ? L("Di solito si vende a", "It usually sells at") : L("Di solito si vende a (contato qui)", "It usually sells at (counted here)"), Fmt.coins(usual))
+                    }
                     row(L("Deposito perso atteso", "Expected deposit loss"), Fmt.coins(craft.expectedDepositLoss))
                         .help(Fmt.glossary("deposito"))
                     row(L("Incassi all'asta (dopo il taglio della casa d'aste)", "Takings at auction (after the auction house cut)"), Fmt.coins(craft.revenueNet))
@@ -441,6 +444,9 @@ struct CraftDetail: View {
                         }
                         Spacer()
                         MoneyText(copper: craft.profit, signed: true).bold()
+                    }
+                    if craft.onlyToday {
+                        Text(L("Rende solo al prezzo di oggi.", "It pays only at today's price.")).font(.acCaption).foregroundStyle(Color.muted)
                     }
                 }
                 WarningChips(codes: craft.warnings)

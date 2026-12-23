@@ -476,8 +476,11 @@ export interface Craft {
   cost: number;
   sale_unit: number;
   expected_deposit_loss: number;
-  /** One craft's output at auction, after the cut and the deposits. */
+  /** One craft's output at auction, after the cut and the deposits, as the profit counts it. */
   revenue_net: number;
+  /** What the product usually sells for, when that is under today's price: what the profit counts (`only_today`: the craft pays at today's price only, and the profit is today's). */
+  usual_unit: number | null;
+  only_today: boolean;
   /** What a merchant pays for one craft's output. */
   merchant_net: number | null;
   /** Where the output fetches the most, which the profit counts: `auction`, `merchant`, `none` or `disenchant` (a character of the account disenchants it: `disenchanter`). */

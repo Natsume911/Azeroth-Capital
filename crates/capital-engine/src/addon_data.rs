@@ -259,11 +259,14 @@ pub struct CraftLine {
     /// 5 X (da disincantare)»).
     pub outlet: Option<String>,
     pub by: Option<String>,
+    /// What the product usually sells for, when the batch pays at today's
+    /// price only (` usual = 900,`): the addon says so beside its profit.
+    pub usual: Option<i64>,
 }
 
 /// An item that teaches a recipe, valued before it is bought: what one
-/// craft of the recipe earns at today's prices and how fast the product
-/// sells. The addon shows it on the item's tooltip.
+/// craft of the recipe earns (its product at the lower of today's price
+/// and the usual one) and how fast the product sells. The addon shows it on the item's tooltip.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecipeItemLine {
     /// The item that teaches (recipe, pattern, plans, formula…).
@@ -278,6 +281,9 @@ pub struct RecipeItemLine {
     /// Profit of one craft, after the cut and the expected deposit loss;
     /// `None` when the product or a reagent has no price here.
     pub profit: Option<i64>,
+    /// What the product usually sells for, when a craft pays at today's
+    /// price only.
+    pub usual: Option<i64>,
     /// Units of the product sold a day.
     pub sold_per_day: Option<f64>,
     /// One craft per cooldown period.
@@ -324,6 +330,7 @@ fn recipe_item_lines(db: &capital_store::Store, book: &capital_core::pricing::Pr
                     profession: r.profession.clone(),
                     skill: r.skill_required,
                     profit: eval.as_ref().filter(|e| e.complete).map(|e| e.profit),
+                    usual: eval.as_ref().filter(|e| e.only_today).and_then(|e| e.usual_unit),
                     sold_per_day: eval.as_ref().and_then(|e| e.sold_per_day).or_else(|| book.quote(r.product_id).and_then(|q| q.sold_per_day)),
                     cooldown: r.cooldown_secs.is_some(),
                     known_by: known_by.clone(),
@@ -605,6 +612,11 @@ pub struct EventLine {
 /// Items the terminal gets a week of prices for.
 const MAX_HISTORY_ITEMS: usize = 250;
 
+/// The usual price of a craft that pays at today's price only (` usual = 900,`).
+fn usual_field(usual: Option<i64>) -> String {
+    usual.map(|u| format!(" usual = {u},")).unwrap_or_default()
+}
+
 /// The market's price beside one held over it (` market = 500,`).
 fn market_field(market: Option<i64>) -> String {
     market.map(|m| format!(" market = {m},")).unwrap_or_default()
@@ -815,7 +827,7 @@ pub fn render(p: &AddonPayload) -> String {
     for c in &p.crafts {
         let _ = writeln!(
             s,
-            "\t\t{{ spell = {}, n = {}, profit = {},{}{}{}{} name = {} }},",
+            "\t\t{{ spell = {}, n = {}, profit = {},{}{}{}{}{} name = {} }},",
             c.spell_id,
             c.crafts,
             c.profit,
@@ -823,6 +835,7 @@ pub fn render(p: &AddonPayload) -> String {
             reagents_field(&c.reagents),
             sells_field(c.sells),
             outlet_field(c.outlet.as_deref(), c.by.as_deref()),
+            usual_field(c.usual),
             lua_string(&c.name)
         );
     }
@@ -863,7 +876,7 @@ pub fn render(p: &AddonPayload) -> String {
         for k in &c.crafts {
             let _ = writeln!(
                 s,
-                "\t\t\t\t{{ spell = {}, n = {}, profit = {},{}{}{}{} name = {} }},",
+                "\t\t\t\t{{ spell = {}, n = {}, profit = {},{}{}{}{}{} name = {} }},",
                 k.spell_id,
                 k.crafts,
                 k.profit,
@@ -871,6 +884,7 @@ pub fn render(p: &AddonPayload) -> String {
                 reagents_field(&k.reagents),
                 sells_field(k.sells),
                 outlet_field(k.outlet.as_deref(), k.by.as_deref()),
+                usual_field(k.usual),
                 lua_string(&k.name)
             );
         }
@@ -1003,7 +1017,8 @@ pub fn render(p: &AddonPayload) -> String {
     }
     s.push_str("\t\t},\n");
     // Items that teach recipes: [item] = { o = product, n = name, f =
-    // profession, k = skill, p = profit of a craft, d = sold a day, c = its
+    // profession, k = skill, p = profit of a craft, u = the product's usual
+    // price when a craft pays at today's price only, d = sold a day, c = its
     // own cheapest auction, cd = cooldown, w = who knows it }.
     s.push_str("\t},\n\trecipes = {\n");
     for l in p.recipe_items.iter().take(MAX_RECIPE_ITEMS) {
@@ -1013,6 +1028,9 @@ pub fn render(p: &AddonPayload) -> String {
         }
         if let Some(profit) = l.profit {
             let _ = write!(s, ", p = {profit}");
+        }
+        if let Some(usual) = l.usual {
+            let _ = write!(s, ", u = {usual}");
         }
         if let Some(d) = l.sold_per_day.filter(|d| d.is_finite() && *d >= 0.0) {
             let _ = write!(s, ", d = {d:.2}");
@@ -1804,6 +1822,7 @@ fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &cap
             // The days Production and today's plan say for the batch.
             sells: c.sell_time.and_then(|t| Some((t.days_for(c.units)?, t.ahead + t.held, t.sold_per_day))),
             outlet: (c.outlet != capital_core::crafting::Outlet::Auction).then(|| c.outlet.as_str().to_string()),
+            usual: c.usual_unit.filter(|_| c.only_today),
             by: c.disenchanter.clone().filter(|who| c.outlet == capital_core::crafting::Outlet::Disenchant && Some(who.as_str()) != crafter),
         })
         .collect()
@@ -1971,6 +1990,7 @@ mod tests {
                     sells: Some((1.6123, 319, 198.0)),
                     outlet: Some("disenchant".into()),
                     by: Some("Liraen Ashwood".into()),
+                    usual: Some(900),
                 }],
                 role: Some("agility".into()),
                 weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
@@ -2007,12 +2027,13 @@ mod tests {
                     profession: "alchemy".into(),
                     skill: Some(275),
                     profit: Some(-1234),
+                    usual: Some(77),
                     sold_per_day: Some(2.5),
                     cooldown: true,
                     known_by: vec!["Liraen".into(), "Other".into()],
                     price: Some(120_000),
                 },
-                RecipeItemLine { item_id: 13518, product_id: 1, name: "Bare".into(), profession: "tailoring".into(), skill: None, profit: None, sold_per_day: None, cooldown: false, known_by: vec![], price: None },
+                RecipeItemLine { item_id: 13518, product_id: 1, name: "Bare".into(), profession: "tailoring".into(), skill: None, profit: None, usual: None, sold_per_day: None, cooldown: false, known_by: vec![], price: None },
             ],
             sales_from: "regional".into(),
             sales_hours: 2.4,
@@ -2157,6 +2178,7 @@ mod tests {
         assert_eq!(stone.get("w").unwrap().as_str(), Some("Liraen, Other"));
         assert_eq!(stone.get("c").unwrap().as_i64(), Some(120_000));
         assert!(stone.get("cd").is_some());
+        assert_eq!(stone.get("u").unwrap().as_i64(), Some(77));
         let bare = recipes.get_index(13518).unwrap().as_table().unwrap();
         assert!(bare.get("p").is_none() && bare.get("k").is_none() && bare.get("d").is_none() && bare.get("w").is_none() && bare.get("cd").is_none() && bare.get("c").is_none(), "what is unknown is left out");
         // The stock for the reset: its head line and a row per product.

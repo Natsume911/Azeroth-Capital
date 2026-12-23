@@ -189,6 +189,28 @@ Parity = {
 		{ ask = 800, sold = 9, cut = 500, lost = 0, yield = 2, r = { { n = 2, ask = 95, buy = 60, held = 2 } },
 			auction = 1520, revenue = 1520, outlet = "auction", cost = 120, profit = 1400, basis = { "held" }, held = { 2 } },
 	},
+	-- The profit a craft is shown with (crafting.rs `shown_profit`, Guard.lua
+	-- `G.Shown`): its product at the lower of today's price (`ask`) and the
+	-- usual one (`usual`); `today`, the profit at today's price, is kept with
+	-- `only` when the craft pays at that price alone.
+	craft_shown = {
+		-- Dearer today than usual: the usual price is counted.
+		{ ask = 1000, usual = 800, sold = 10, cut = 500, lost = 10, yield = 2, r = { { n = 1, ask = 500 } }, today = 1390, profit = 1010 },
+		-- Cheaper today than usual, or no usual price: today's.
+		{ ask = 800, usual = 1000, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 500 } }, today = 260, profit = 260 },
+		{ ask = 800, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 500 } }, today = 260, profit = 260 },
+		-- It pays at today's price only; and when the usual one pays nothing.
+		{ ask = 1000, usual = 500, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 600 } }, today = 350, profit = 350, only = true },
+		{ ask = 1000, usual = 500, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 475 } }, today = 475, profit = 475, only = true },
+		-- Never less than a merchant pays.
+		{ ask = 1000, usual = 300, sold = 10, cut = 500, vendor = 700, yield = 1, r = { { n = 1, ask = 600 } }, today = 350, profit = 100 },
+		-- A loss at either price: today's.
+		{ ask = 500, usual = 300, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 600 } }, today = -125, profit = -125 },
+		-- Disenchanted: what the product sells for does not matter.
+		{ ask = 500, usual = 300, sold = 10, cut = 500, yield = 1, de = 900, r = { { n = 1, ask = 600 } }, today = 300, profit = 300 },
+		-- A reagent with no price: unknown.
+		{ ask = 1000, usual = 800, sold = 10, cut = 500, yield = 1, r = { { n = 1 } } },
+	},
 	-- What disenchanting an item gives, by the game's rules (disenchant.rs
 	-- `yields` and `required_skill`, Disenchant.lua `D.Yields` and
 	-- `D.Skill`): an item of quality `q` (2 green, 3 blue, 4 epic), `gear`

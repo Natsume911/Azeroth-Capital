@@ -496,6 +496,7 @@ function CraftDetail(p: { craft: Craft }) {
       <Panel title={L("Conti di una creazione", "Craft economics")} class="cr-inner">
         <div class="col cr-tight">
           {row(L("Prezzo di vendita unitario", "Unit sale price"), <Coins copper={craft.sale_unit} />)}
+          {craft.usual_unit !== null && row(craft.only_today ? L("Di solito si vende a", "It usually sells at") : L("Di solito si vende a (contato qui)", "It usually sells at (counted here)"), <Coins copper={craft.usual_unit} />)}
           <span title={Fmt.GLOSSARY.deposito()}>{row(L("Deposito perso atteso", "Expected deposit loss"), <Coins copper={craft.expected_deposit_loss} />)}</span>
           {row(L("Incassi all'asta (dopo il taglio della casa d'aste)", "Takings at auction (after the auction house cut)"), <Coins copper={craft.revenue_net} />)}
           {craft.merchant_net !== null && row(L("Dal mercante", "From a merchant"), <Coins copper={craft.merchant_net} />)}
@@ -526,6 +527,7 @@ function CraftDetail(p: { craft: Craft }) {
           </span>
           <Money copper={craft.profit} signed />
         </div>
+        {craft.only_today && <div class="small faint">{L("Rende solo al prezzo di oggi.", "It pays only at today's price.")}</div>}
       </Panel>
       {craft.warnings.some((w) => w !== "estimated_prices") && <WarningChips codes={craft.warnings} />}
     </div>

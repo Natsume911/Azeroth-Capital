@@ -111,7 +111,7 @@ local function byName(itemID)
 		for spell, sch in pairs(set) do
 			if type(sch) == "table" and type(sch.name) == "string" and ns.Plain(sch.name):lower() == taught then
 				local v = ns.CraftQueue and ns.CraftQueue.Value and ns.CraftQueue.Value(spell)
-				return { o = sch.out, n = sch.name, p = v and v.profit or nil, d = v and v.sold or nil, local_ = true, spell = spell, prof = sch.prof }
+				return { o = sch.out, n = sch.name, p = v and v.profit or nil, u = v and v.onlyToday and v.usual or nil, d = v and v.sold or nil, local_ = true, spell = spell, prof = sch.prof }
 			end
 		end
 	end
@@ -209,7 +209,7 @@ end
 function R.Advice(itemID)
 	local r = R.Entry(itemID)
 	if not r then return nil end
-	local a = { level = "unknown", lines = {}, teaches = ns.Plain(r.n or ""), product = r.o, profit = tonumber(r.p), sold = tonumber(r.d) }
+	local a = { level = "unknown", lines = {}, teaches = ns.Plain(r.n or ""), product = r.o, profit = tonumber(r.p), sold = tonumber(r.d), usual = tonumber(r.u) }
 	local function line(left, right, level) a.lines[#a.lines + 1] = { left, right, level } end
 	line(ns.T("Insegna", "Teaches"), a.teaches)
 
@@ -261,7 +261,8 @@ function R.Advice(itemID)
 	a.said = ns.Leveling and ns.Leveling.SourceText and ns.Leveling.SourceText(spellOf(r)) or nil
 
 	-- In how many crafts it pays for itself.
-	a.crafts, a.days = R.Payback(price, a.profit, a.sold, r.cd)
+	-- (None for one that pays at today's price only: `a.usual`.)
+	if not a.usual then a.crafts, a.days = R.Payback(price, a.profit, a.sold, r.cd) end
 
 	if mine then
 		a.level, a.verdict = "known", ns.T("La conosci già.", "You already know it.")
@@ -271,6 +272,8 @@ function R.Advice(itemID)
 	elseif a.profit <= 0 then
 		a.level = "bad"
 		a.verdict = string.format(ns.T("Non rende: ogni creazione perde %s ai prezzi di oggi.", "It does not pay: every craft loses %s at today's prices."), ns.Money(-a.profit))
+	elseif a.usual then
+		a.level, a.verdict = "slow", ns.Guard.OnlyToday(a.usual)
 	elseif not a.sold or a.sold < THIN then
 		a.level = "slow"
 		a.verdict = ns.T("Rende sulla carta, ma il prodotto si vende poco o non si sa quanto.", "It pays on paper, but the product hardly sells, or it is not known how much.")

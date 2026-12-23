@@ -1974,6 +1974,19 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
             assert_eq!(v.reagents.iter().map(|r| r.held as i64).collect::<Vec<_>>(), held, "held of {c:?}");
         }
     }
+    // The profit shown: the product at the lower of today's price and the usual.
+    let shown_cases = cases("craft_shown");
+    assert!(shown_cases.len() >= 9);
+    for c in &shown_cases {
+        let reagents: Vec<ReagentPrice> = c.get("r").and_then(|v| v.as_table()).and_then(|l| l.get_index(1)).and_then(|v| v.as_table()).map(|r| ReagentPrice { quantity: int(r, "n").unwrap_or(1) as u64, ask: int(r, "ask"), ..Default::default() }).into_iter().collect();
+        let product = ProductPrice { ask: int(c, "ask"), sold_per_day: num(c, "sold"), cut_bps: int(c, "cut").unwrap() as u32, deposits_lost: int(c, "lost").unwrap_or(0), merchant: int(c, "vendor"), yield_: num(c, "yield").unwrap() };
+        let v = capital_core::crafting::craft_value_with(&product, &reagents, int(c, "de"));
+        assert_eq!(v.profit, int(c, "today"), "today's profit of {c:?}");
+        let shown = capital_core::crafting::shown_profit(&product, int(c, "de"), int(c, "usual"), &v);
+        assert_eq!(shown.map(|s| s.profit), int(c, "profit"), "shown profit of {c:?}");
+        assert_eq!(shown.is_some_and(|s| s.only_today), c.get("only").and_then(|v| v.as_bool()).unwrap_or(false), "only today of {c:?}");
+        assert_eq!(shown.is_some_and(|s| s.usual), int(c, "profit") != int(c, "today"), "the usual price counted in {c:?}");
+    }
     // Disenchanting: the rules, the one valuation, the essences.
     use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_each, essence_value, purchase, required_skill, result_unit, yields, Conversion, EssenceBuy, Gear, Yield, YieldPrice};
     use capital_core::item::Quality;

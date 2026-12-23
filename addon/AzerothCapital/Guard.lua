@@ -793,9 +793,8 @@ end
 -- reset moved) and at most HOLD_DAYS days old; else the starting prices'.
 -- Never one from before a hotfix that moved the item: until three days
 -- exist since, no usual price is known. nil when nothing can tell.
-function G.LevelPrice(itemID)
+local function levelPrice(itemID)
 	local H = ns.History
-	if not (itemID and H and H.Usual) then return nil end
 	local own, basis = H.Usual(itemID)
 	local from = H.LevelFrom and H.LevelFrom(itemID)
 	local today = math.floor(ns.Now() / 86400)
@@ -816,6 +815,19 @@ function G.LevelPrice(itemID)
 		if since(dayOf(at)) then return own end
 	end
 	return nil
+end
+
+local function newLevels() return {} end
+function G.LevelPrice(itemID)
+	if not (itemID and ns.History and ns.History.Usual) then return nil end
+	-- (A list of recipes asks for hundreds: each item once a moment.)
+	local known = ns.Memo("guard:level", newLevels)
+	local v = known[itemID]
+	if v == nil then
+		v = levelPrice(itemID) or false
+		known[itemID] = v
+	end
+	return v or nil
 end
 
 -- Whether to hold an item's price instead of following `first`, the first
@@ -859,6 +871,38 @@ function G.HoldText(hold, written)
 		or string.format(T("C'è chi svende: di solito %s. Messo a %s;", "Someone is selling low: usual price %s. Priced at %s;"), ns.Coins(hold.usual), ns.Coins(hold.price))
 	return head .. " " .. ((hold.expired or 0) > 0 and T("se scade anche questa seguo il mercato.", "if this one expires too I follow the market.")
 		or T("dopo due aste scadute seguo il mercato.", "after two auctions that expire I follow the market."))
+end
+
+-- ------------------------------------------------- a craft's profit, shown
+-- What a craft's profit is shown as: the product at the lower of today's
+-- price and the usual one (`usual`), since a price over the usual one has
+-- often come down by the time the units sell. `w`: the craft valued at
+-- today's price (Crafting.lua C.Worth of `o`), whose revenue, profit and
+-- margin become those; `w.usual` is then the usual price counted and
+-- `w.today` today's profit. Only the figure and the order read it: a craft
+-- that pays at today's price alone keeps today's profit, with
+-- `w.onlyToday`. The engine's `shown_profit` (crafting.rs), the same cases
+-- in fixtures/parity.lua (`craft_shown`).
+function G.Shown(w, o, usual)
+	usual = tonumber(usual)
+	local ask = tonumber(o.ask)
+	if not (w and w.profit and usual and usual > 0 and ask and usual < ask) then return w end
+	local low = ns.CraftQueue.Worth({ ask = usual, sold = o.sold, cut = o.cut, lost = o.lost, vendor = o.vendor, yield = o.yield, de = o.de, r = {} }).revenue
+	if not low or low >= w.revenue then return w end
+	local profit = w.profit - (w.revenue - low)
+	if profit > 0 then
+		w.today, w.usual, w.revenue, w.profit = w.profit, usual, low, profit
+		if w.margin then w.margin = profit / w.cost end
+	elseif w.profit > 0 then
+		w.usual, w.onlyToday = usual, true
+	end
+	return w
+end
+
+-- Beside a craft that pays at today's price only (`usual`: what its product
+-- usually sells for).
+function G.OnlyToday(usual)
+	return string.format(T("Rende solo al prezzo di oggi: di solito si vende a %s.", "It pays only at today's price: it usually sells at %s."), ns.Coins(usual))
 end
 
 function G.Ask(itemID, ctx)

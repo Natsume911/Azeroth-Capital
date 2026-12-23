@@ -258,6 +258,43 @@ pub fn craft_value_with(product: &ProductPrice, reagents: &[ReagentPrice], disen
     CraftValue { auction, merchant, disenchant, revenue, outlet, cost, profit, reagents: lines }
 }
 
+/// The profit a craft is shown with ([`shown_profit`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shown {
+    pub profit: Copper,
+    /// It counts the product at its usual price, under today's.
+    pub usual: bool,
+    /// It pays at today's price only: at the usual one it does not.
+    pub only_today: bool,
+}
+
+/// What a craft's profit is shown as: the product at the lower of today's
+/// price and the usual one (`usual`), since a price over the usual one has
+/// often come down by the time the units sell. Only the figure and the
+/// order read it: whether a craft is made is weighed at today's price
+/// (`value`, [`craft_value_with`] at `product`), so one that pays at that
+/// price alone keeps today's profit and says so. The addon's `G.Shown`;
+/// the shared cases are `fixtures/parity.lua`'s `craft_shown`. `None`
+/// where the profit is unknown.
+pub fn shown_profit(product: &ProductPrice, disenchant: Option<Copper>, usual: Option<Copper>, value: &CraftValue) -> Option<Shown> {
+    let today = value.profit?;
+    let low = usual
+        .filter(|u| *u > 0 && product.ask.is_some_and(|a| *u < a))
+        .and_then(|u| craft_value_with(&ProductPrice { ask: Some(u), ..product.clone() }, &[], disenchant).revenue)
+        .map(|r| r - value.cost.unwrap_or(0));
+    Some(shown_of(today, low))
+}
+
+/// [`shown_profit`] from the two profits: at today's price, and at the
+/// usual one when that is lower.
+pub(crate) fn shown_of(today: Copper, usual: Option<Copper>) -> Shown {
+    match usual.filter(|u| *u < today) {
+        Some(u) if u > 0 => Shown { profit: u, usual: true, only_today: false },
+        Some(_) if today > 0 => Shown { profit: today, usual: false, only_today: true },
+        _ => Shown { profit: today, ..Default::default() },
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CraftingParams {
     /// Listing duration assumed for the product (affects the deposit).
@@ -342,20 +379,42 @@ pub struct CraftEvaluation {
     #[serde(default)]
     pub disenchant: Option<DisenchantOffer>,
     /// The best of `revenue_net`, `merchant_net` and `disenchant_net`, less
-    /// `cost`.
+    /// `cost`, with the product at the lower of today's price and its usual
+    /// one ([`shown_profit`]): the figure shown.
     pub profit: Copper,
+    /// The same at today's price: what says whether the craft pays.
+    #[serde(default)]
+    pub today_profit: Copper,
+    /// The product's usual price, when `profit` counts it or the craft
+    /// pays at today's price only.
+    #[serde(default)]
+    pub usual_unit: Option<Copper>,
+    /// It pays at today's price only (`profit` is then today's).
+    #[serde(default)]
+    pub only_today: bool,
     /// `profit / cost`.
     pub margin: f64,
     pub sold_per_day: Option<f64>,
     pub sell_through: f64,
-    /// Expected profit per day at the configured market share; `None`
-    /// without volume data.
+    /// Expected profit per day at the configured market share (none, 0,
+    /// for a craft that pays at today's price only); `None` without volume
+    /// data.
     pub daily_potential: Option<Copper>,
     pub known: bool,
     pub warnings: Vec<CraftWarning>,
 }
 
 impl CraftEvaluation {
+    /// What the output brings at auction as `profit` counts it: at the
+    /// usual price when that is lower ([`shown_profit`]).
+    pub fn shown_takings(&self) -> Copper {
+        if self.complete && self.outlet == Outlet::Auction && !self.only_today && self.usual_unit.is_some() {
+            self.profit + self.cost
+        } else {
+            self.revenue_net
+        }
+    }
+
     /// The profit of one craft sold at auction, whatever a merchant pays:
     /// what the production plan, which lists its products, weighs.
     pub fn auction_profit(&self) -> Copper {
@@ -393,7 +452,8 @@ impl CraftEvaluation {
 
 /// Evaluates one craft of each recipe. Recipes whose product has no market
 /// quote are skipped (we cannot price the output). Results are sorted by
-/// daily potential, then profit.
+/// daily potential, then profit; those that pay at today's price only come
+/// after the others that pay.
 pub fn evaluate_all(
     book: &PriceBook,
     recipes: &[Recipe],
@@ -509,15 +569,16 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
     // The one valuation. Each reagent comes in as the whole quantity's
     // cost (an order book walked is no single unit price); nothing is
     // held at the market's scale.
+    let product = ProductPrice {
+        ask: Some(sale_unit),
+        sold_per_day: book.sold_per_day(recipe.product_id),
+        cut_bps: book.fees.cut_bps,
+        deposits_lost: deposit_loss,
+        merchant: vendor_sell,
+        yield_: expected_yield,
+    };
     let value = craft_value_with(
-        &ProductPrice {
-            ask: Some(sale_unit),
-            sold_per_day: book.sold_per_day(recipe.product_id),
-            cut_bps: book.fees.cut_bps,
-            deposits_lost: deposit_loss,
-            merchant: vendor_sell,
-            yield_: expected_yield,
-        },
+        &product,
         &reagents
             .iter()
             .map(|r| {
@@ -538,7 +599,12 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
     let merchant_net = value.merchant;
     let outlet = value.outlet.unwrap_or_default();
     let disenchant_net = value.disenchant.filter(|_| offer.is_some());
-    let profit = value.revenue.unwrap_or(revenue_net) - cost;
+    // The figure shown counts the product at its usual price when that is
+    // lower; whether the craft pays is weighed at today's.
+    let today_profit = value.revenue.unwrap_or(revenue_net) - cost;
+    let usual = book.level_price(recipe.product_id).filter(|u| *u < sale_unit);
+    let shown = shown_profit(&product, offer.map(|o| o.unit), usual, &value).unwrap_or(Shown { profit: today_profit, ..Default::default() });
+    let profit = shown.profit;
     let margin = if cost > 0 { profit as f64 / cost as f64 } else { 0.0 };
 
     let sold_per_day = book.sold_per_day(recipe.product_id);
@@ -592,10 +658,13 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
         disenchant_net,
         disenchant: offer.filter(|_| disenchant_net.is_some()).cloned(),
         profit: if complete { profit } else { 0 },
+        today_profit: if complete { today_profit } else { 0 },
+        usual_unit: usual.filter(|_| complete && (shown.usual || shown.only_today)),
+        only_today: complete && shown.only_today,
         margin: if complete { margin } else { 0.0 },
         sold_per_day,
         sell_through,
-        daily_potential: if complete { daily_potential } else { None },
+        daily_potential: if complete { daily_potential.map(|p| if shown.only_today { 0 } else { p }) } else { None },
         known,
         warnings,
     })
@@ -688,6 +757,33 @@ mod tests {
         // 400 sold/day × 10 % = 40 crafts/day
         assert_eq!(e.daily_potential, Some(e.profit * 40));
         assert!(e.warnings.contains(&CraftWarning::EstimatedPrices));
+    }
+
+    #[test]
+    fn the_profit_shown_counts_the_usual_price_when_it_is_lower() {
+        use std::collections::HashMap;
+        let known: HashSet<u32> = [11].into_iter().collect();
+        let at = |usual: Copper| evaluate_all(&demo_book().with_usual(HashMap::from([(3, usual)])), &[elixir_recipe()], &known, &CraftingParams::default()).remove(0);
+        // 899 today, 700 usually: a craft (460 of materials, 26 of deposits)
+        // earns 369 at today's price; 665 - 26 - 460 = 179 is what comes.
+        let e = at(700);
+        assert_eq!((e.sale_unit, e.today_profit, e.profit), (899, 369, 179));
+        assert_eq!((e.usual_unit, e.only_today), (Some(700), false));
+        assert_eq!(e.shown_takings(), 639);
+        assert_eq!(e.daily_potential, Some(179 * 40), "and the order counts it too");
+        // Usually dearer than today: today's.
+        let e = at(1_200);
+        assert_eq!((e.profit, e.today_profit, e.usual_unit, e.only_today), (369, 369, None, false));
+        // 600 usually: 570 - 26 - 460 = 84; at 500 it would lose, so it pays
+        // at today's price only: that figure, said, and nothing to count on
+        // each day. (The asked price is held to half again the usual one.)
+        assert_eq!(at(600).profit, 84);
+        let e = at(500);
+        assert!(e.only_today && e.profit == e.today_profit && e.profit > 0, "{e:?}");
+        assert_eq!((e.usual_unit, e.daily_potential), (Some(500), Some(0)));
+        // A week a reset moved tells nothing.
+        let b = demo_book().with_usual(HashMap::from([(3, 700)])).with_unsettled(HashSet::from([3]));
+        assert_eq!(evaluate_all(&b, &[elixir_recipe()], &known, &CraftingParams::default())[0].profit, 369);
     }
 
     #[test]

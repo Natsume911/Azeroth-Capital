@@ -683,6 +683,17 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             list(&p.slow)
         ));
     }
+    let only: Vec<String> = p.crafts.iter().filter(|c| c.only_today).map(|c| c.name.clone()).collect();
+    if !only.is_empty() {
+        notes.push(format!(
+            "{}: {}.",
+            match only.len() {
+                1 => tr(settings, "1 ricetta del piano rende solo al prezzo di oggi, più alto del solito", "1 recipe of the plan pays only at today's price, higher than usual"),
+                n => trf(settings, "{n} ricette del piano rendono solo al prezzo di oggi, più alto del solito", "{n} recipes of the plan pay only at today's price, higher than usual", &[("n", &n)]),
+            },
+            list(&only)
+        ));
+    }
     if p.crafts.is_empty() && notes.is_empty() {
         notes.push(tr(settings, "Nessuna ricetta nota e redditizia rientra nel budget con i prezzi attuali.", "No profitable, known recipe fits the budget with the current prices."));
     }
@@ -830,7 +841,7 @@ impl Engine {
         // The liquidity cards of the products the plan may make.
         let mut curves = HashMap::new();
         if QUANTITY_RULE == capital_core::planner::QuantityRule::Liquidity {
-            for e in evaluations.iter().filter(|e| e.complete && e.profit > 0) {
+            for e in evaluations.iter().filter(|e| e.complete && e.today_profit > 0) {
                 curves.entry(e.product_id).or_insert(self.front_curve(market, e.product_id)?);
             }
         }
@@ -893,7 +904,9 @@ impl Engine {
         let cases = self.learned_cases(p.character_id.as_deref(), now)?;
         let mut moved = false;
         for (c, paper) in p.crafts.iter_mut().zip(paper) {
-            let revenue = (c.units * book.sell_price(c.product_id).unwrap_or(0) as f64).round() as capital_core::money::Copper;
+            // At the price its profit counts (the usual one when lower).
+            let unit = c.usual_unit.filter(|_| !c.only_today).or_else(|| book.sell_price(c.product_id)).unwrap_or(0);
+            let revenue = (c.units * unit as f64).round() as capital_core::money::Copper;
             let Some(r) = crate::learn::plan_price_rate(&tuning.personal_price, &cases, c.product_id, c.expected_profit, revenue, now, lang) else { continue };
             let (Some(f), Some(o)) = (r.personal.price.and_then(|m| m.value), c.outcome.clone()) else { continue };
             if paper.len() != capital_core::outcome::SCENARIOS {

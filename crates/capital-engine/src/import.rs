@@ -507,7 +507,7 @@ impl Engine {
                 recipe: e.name.clone(),
                 expected_yield: e.expected_yield,
                 cost: e.cost,
-                revenue_net: e.revenue_net,
+                revenue_net: e.shown_takings(),
                 profit: e.profit,
                 complete: e.complete,
             };

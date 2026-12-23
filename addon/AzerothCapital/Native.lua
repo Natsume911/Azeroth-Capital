@@ -485,7 +485,8 @@ local function plannedCrafts(lists)
 		local left = n - (C and C.Done and C.Done(line.spell) or 0)
 		if sch and left > 0 then
 			out[#out + 1] = { spell = line.spell, sch = sch, left = left, n = n, sells = line.sells, name = ns.Plain(line.name or sch.name or ""),
-				profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil, outlet = line.outlet, by = line.by }
+				profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil, outlet = line.outlet, by = line.by,
+				usual = tonumber(line.usual) }
 		end
 	end
 	return out
@@ -662,6 +663,7 @@ function N.Verdict(itemID, link, o)
 		if k.sch.out == itemID then
 			-- Under it, how long the batch takes to sell behind the units on sale.
 			local sub, slow = N.SellsText(k.sells, k.left, k.n)
+			if k.usual then sub, slow = G.OnlyToday(k.usual), true end
 			local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(k) or ""
 			return { text = string.format(T("Crea %d", "Craft %d"), k.left) .. outlet, color = (k.profit and k.profit < 0) and RED or GREEN, kind = "craft",
 				figure = k.profit, fig = "gain", context = sub and N.Capital(sub) or nil, contextColor = slow and ORANGE or nil }
@@ -788,6 +790,7 @@ function N.Verdict(itemID, link, o)
 			local f, fc = perCraft(a.profit)
 			return { text = T("Non comprarla: non rende", "Do not buy it: it does not pay"), color = RED, kind = "recipe", figureText = f, figureColor = fc }
 		end
+		if a.usual then return { text = T("Rende solo al prezzo di oggi", "It pays only at today's price"), color = ORANGE, kind = "recipe" } end
 		if a.level == "slow" then return { text = T("Rende poco: il prodotto si vende piano", "Pays little: the product sells slowly"), color = ORANGE, kind = "recipe" } end
 	end
 	if need then

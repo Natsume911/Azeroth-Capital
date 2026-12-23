@@ -120,6 +120,17 @@ for i, c in ipairs(Parity.craft) do
 end
 check(#Parity.craft >= 8, "craft cases")
 
+-- The profit shown: the product at the lower of today's price and the usual.
+for i, c in ipairs(Parity.craft_shown) do
+	local w = ns.CraftQueue.Worth(c)
+	check(w.profit == c.today, string.format("craft_shown %d: today's profit %s, not %s", i, tostring(w.profit), tostring(c.today)))
+	ns.Guard.Shown(w, c, c.usual)
+	check(w.profit == c.profit, string.format("craft_shown %d: profit %s, not %s", i, tostring(w.profit), tostring(c.profit)))
+	check((w.onlyToday or false) == (c.only or false), string.format("craft_shown %d: only today %s, not %s", i, tostring(w.onlyToday), tostring(c.only)))
+	check((w.usual ~= nil) == (c.only or c.profit ~= c.today), string.format("craft_shown %d: usual %s", i, tostring(w.usual)))
+end
+check(#Parity.craft_shown >= 9, "craft_shown cases")
+
 -- Disenchanting: the rules, the one valuation, the essences.
 local De = ns.Disenchant
 for i, c in ipairs(Parity.disenchant_rules) do

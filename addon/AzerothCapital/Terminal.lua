@@ -669,8 +669,8 @@ function T.LocalStock(limit)
 	return out
 end
 
--- The recipes this character knows that pay at today's prices, the best
--- first (see Crafting.lua for the sum).
+-- The recipes this character knows that pay, the best first, those that pay
+-- at today's price only last (see Crafting.lua for the sum).
 function T.Recipes(limit)
 	local out = {}
 	for _, v in ipairs((ns.CraftQueue and ns.CraftQueue.Recipes and ns.CraftQueue.Recipes()) or {}) do
@@ -682,7 +682,7 @@ end
 local function recipeLines(limit)
 	local lines = {}
 	for _, v in ipairs(T.Recipes(limit)) do
-		lines[#lines + 1] = { v.name, TX.gain .. "+" .. money(v.profit) .. "|r" .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
+		lines[#lines + 1] = { v.name, TX.gain .. "+" .. money(v.profit) .. "|r" .. (v.onlyToday and ns.T(" (solo oggi)", " (today only)") or "") .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
 	end
 	return lines
 end

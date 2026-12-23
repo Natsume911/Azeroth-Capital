@@ -255,7 +255,8 @@ local function crafts(out)
 					kind = "craft", key = "craft:" .. tostring(line.spell),
 					what = string.format(ns.T("Crea %d %s", "Craft %d %s"), left, ns.Plain(line.name or (sch and sch.name) or "")),
 					where = (prof and professionLabel(prof) or ns.T("professione", "profession")) .. (ready < left and (" · " .. ns.T("prima la casa d'aste", "auction house first")) or ""),
-					why = ready >= left and ns.T("nel piano dell'app · materiali pronti", "in the app's plan · materials ready")
+					why = line.usual and ns.Guard.OnlyToday(line.usual)
+						or ready >= left and ns.T("nel piano dell'app · materiali pronti", "in the app's plan · materials ready")
 						or ns.T("nel piano dell'app · materiali da comprare", "in the app's plan · materials to buy"),
 					gold = profit * left / math.max(1, total),
 					sale = line.outlet == "vendor" and 1 or H.SaleChance(sold(sch and sch.out), left),
@@ -281,7 +282,7 @@ local function crafts(out)
 			kind = "craft", key = "recipe:" .. tostring(v.spell or k),
 			what = string.format(ns.T("Crea %d %s", "Craft %d %s"), n, ns.Plain(v.name or "")),
 			where = sch and sch.prof and professionLabel(sch.prof) or ns.T("professione", "profession"),
-			why = string.format(ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices"), ns.Coins(v.profit)),
+			why = v.onlyToday and ns.Guard.OnlyToday(v.usual) or string.format(ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices"), ns.Coins(v.profit)),
 			gold = num(v.profit) * n, sale = H.SaleChance(s, n), legs = legs, item = v.out, click = toTab("production"),
 			spell = v.spell, prof = sch and sch.prof, cost = num(v.cost) * math.max(0, n - num(v.craftable)), n = n,
 		}

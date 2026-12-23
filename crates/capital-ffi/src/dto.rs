@@ -823,8 +823,14 @@ pub struct Craft {
     pub cost: i64,
     pub sale_unit: i64,
     pub expected_deposit_loss: i64,
-    /// One craft's output at auction, after the cut and the deposits.
+    /// One craft's output at auction, after the cut and the deposits, as
+    /// the profit counts it.
     pub revenue_net: i64,
+    /// What the product usually sells for, when that is under today's
+    /// price: what the profit counts (`only_today`: the craft pays at
+    /// today's price only, and the profit is today's).
+    pub usual_unit: Option<i64>,
+    pub only_today: bool,
     /// What a merchant pays for one craft's output.
     pub merchant_net: Option<i64>,
     /// Where the output fetches the most, which the profit counts:
@@ -1868,7 +1874,9 @@ impl From<&CraftEvaluation> for Craft {
             cost: e.cost,
             sale_unit: e.sale_unit,
             expected_deposit_loss: e.expected_deposit_loss,
-            revenue_net: e.revenue_net,
+            revenue_net: e.shown_takings(),
+            usual_unit: e.usual_unit,
+            only_today: e.only_today,
             merchant_net: e.merchant_net,
             outlet: e.outlet.as_str().to_string(),
             disenchant_net: e.disenchant.as_ref().map(|o| (o.unit as f64 * e.expected_yield).round() as i64),
@@ -4059,8 +4067,8 @@ pub struct PlanLineInfo {
     pub outlet: Option<String>,
     pub why: String,
     /// Signs that the line may be wrong in the game (`bag`, `fell`,
-    /// `spike`, `holiday`, `churn`, `return`, `crumbs`, `never`), and their
-    /// words: it is never the next move.
+    /// `spike`, `holiday`, `churn`, `return`, `crumbs`, `never`, `today`: a
+    /// craft that pays at today's price only), and their words: it is never the next move.
     #[serde(default)]
     pub doubt: Vec<String>,
     #[serde(default)]

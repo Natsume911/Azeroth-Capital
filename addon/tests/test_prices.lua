@@ -7,7 +7,10 @@
 --                         auctions of the item expired, then the market's;
 --                         the market's one click away meanwhile; the same
 --                         price in the sell window, the bags' list and the
---                         undercut labels.
+--                         undercut labels;
+--   a craft's profit      its product counted at the lower of today's price
+--                         and the usual one; one that pays at today's price
+--                         only stays, last, and says so.
 --
 -- The mock fails any restricted call (buy, post, cancel) made outside a
 -- click: the addon never posts, the game's Post button does.
@@ -163,10 +166,13 @@ do
 	local asked
 	H.Usual = function(id) if id == POTION then return 1000, "pack" end end
 	ns.Pack = { Price = function(id, market) asked = market if id == POTION and market then return 1000, 30, (today - 1) * DAY end end }
+	ns.Touch()
 	check(G.LevelPrice(POTION) == 1000 and asked == ALLIANCE, "the starting prices of yesterday, for this house: " .. tostring(asked))
 	ns.Pack.Price = function() return 1000, 30, (today - 9) * DAY end
+	ns.Touch()
 	check(G.LevelPrice(POTION) == nil, "nine days old: too old")
 	H.Usual, ns.Pack = usual, pack
+	ns.Touch()
 end
 
 -- --------------------------------------------- one variant of a piece
@@ -211,6 +217,7 @@ do
 	local price = ns.GetPrice
 	ns.GetPrice = function() return 600, 1000, 300 end
 	G.live = {}
+	ns.Touch()
 	local why, floor = Q.Hold(POTION, 700, 400)
 	check(why == "floor" and floor == 750, "the floor is three quarters of the market value: " .. tostring(floor))
 	ns.GetPrice = price
@@ -231,6 +238,47 @@ do
 	ns.BreakEven = function() return 1200 end
 	check(G.SellPrice(POTION, 20).price == 849, "a cost over the usual price will not come back: the market's price")
 	ns.BreakEven = breakEven
+end
+
+-- ----------------------------------------------- a craft's profit shown
+do
+	local C, T, K, R = ns.CraftQueue, ns.Terminal, ns.NativeCraft, ns.RecipeItems
+	local REAGENT, DEAR, STEADY, ONLY = 2447, 118, 858, 2454
+	AzerothCapitalDB.history = nil
+	mock.containers = {}
+	for id, name in pairs({ [REAGENT] = "Peacebloom", [DEAR] = "Minor Healing Potion", [STEADY] = "Lesser Healing Potion", [ONLY] = "Elixir of Lion's Strength" }) do
+		mock.itemInfo[id] = { name, 1, 5, 0, 20, 0, 0, 1, 0 }
+		mock.cachedItems[id], mock.commodities[id] = true, true
+		onSale(id, { { id == REAGENT and 100 or 1000, 400 }, { id == REAGENT and 110 or 1010, 300 } })
+	end
+	week(DEAR, { 700, 700, 700, 700 }) -- (usually less: 700)
+	week(ONLY, { 100, 100, 100, 100 }) -- (its reagent costs 100)
+	local function recipe(out, name) return { out = out, name = name, min = 1, max = 1, r = { { REAGENT, 1 } } } end
+	AzerothCapitalDB.schematics = { [1] = recipe(DEAR, "Dear today"), [2] = recipe(STEADY, "Steady"), [3] = recipe(ONLY, "Only today") }
+	c.recipes = { [1] = true, [2] = true, [3] = true }
+	ns.Touch()
+	mock.now = mock.now + 2
+	local v = C.Value(1)
+	check(v.profit == 565 and v.today == 850 and v.usual == 700 and v.revenue == 665, "a product dearer today than usual: the profit counts the usual price: " .. tostring(v.profit))
+	v = C.Value(2)
+	check(v.profit == 850 and v.today == nil and v.usual == nil, "no usual price: today's: " .. tostring(v.profit))
+	v = C.Value(3)
+	-- (Its asked price is held to half as much again as the usual one.)
+	check(v.profit == 43 and v.today == nil and v.onlyToday and v.usual == 100, "it pays at today's price only: today's profit, and it says so: " .. tostring(v.profit))
+	check(has(K.Facts(v), "Rende solo al prezzo di oggi: di solito si vende a 1s.") and has(K.ProfitText(v), "(solo oggi)"), "the recipe's line and row say it: " .. tostring(K.Facts(v)))
+	local order = {}
+	for k, r in ipairs(T.Recipes()) do order[k] = r.spell end
+	check(table.concat(order, " ") == "2 1 3", "the list by what comes, never leaving one out: " .. table.concat(order, " "))
+	-- The path to 300 counts its products at today's price, as the app's.
+	check(C.Value(1, { noDisenchant = true }).profit == 850, "the path's own sum is not moved")
+	-- A recipe on sale that pays at today's price only is no purchase.
+	AzerothCapitalAppData = { version = 3, generated = mock.now - 600, market = ALLIANCE, prices = {}, usual = {}, unsettled = {}, posts = {}, crafts = {},
+		recipes = { [4597] = { o = 3383, n = "Only today", f = "alchemy", k = 1, p = 850, u = 100, d = 30, c = 1000 } } }
+	ns.Touch()
+	local a = R.Advice(4597)
+	check(a.level == "slow" and a.crafts == nil and has(a.verdict, "Rende solo al prezzo di oggi"), "its recipe: never «it pays for itself in»: " .. tostring(a.verdict))
+	AzerothCapitalAppData = nil
+	ns.Touch()
 end
 
 check(#mock.violations == 0, "nothing restricted was called")
