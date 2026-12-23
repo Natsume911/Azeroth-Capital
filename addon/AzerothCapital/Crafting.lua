@@ -617,8 +617,7 @@ function C.Skill()
 end
 
 -- Every recipe of the open profession this character knows, the most
--- profitable first, then those that pay at today's price only; those with
--- no price last.
+-- profitable first; those with no price last.
 function C.Recipes()
 	local prof = currentProfession()
 	local c = ns.Char()

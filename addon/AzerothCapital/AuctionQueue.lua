@@ -535,10 +535,10 @@ Q.Kept = kept
 -- (Disenchant.lua D.Held), nor what the player keeps (Q.Kept). The one
 -- count of what is left to post: the corners, the key, the quantity of
 -- the sell window and the step after a post read it. `left`: the units
--- the plan or the lot still has, before the bags' count (nil without one);
--- `market`: today's price when `normal` is one held over it (what the
--- units are worth: a price asked is not a sale).
+-- the plan or the lot still has, before the bags' count (nil without one).
 function Q.PostList()
+	-- (`market`: today's price when `normal` is one held over it, what the
+	-- units are worth: a price asked is not a sale.)
 	local list = {}
 	local held = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
 	if not ns.AppData() then
