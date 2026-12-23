@@ -213,17 +213,18 @@ function S.Crafts()
 			if can > 0 then out[#out + 1] = { kind = "reset", spell = spell, n = can, name = ns.Plain(l.name or sch.name or ""), prof = sch.prof } end
 		end
 	end
-	-- Without the app: the recipe that pays most and the bags allow, a
-	-- day's sales at most.
+	-- Without the app: the recipe that pays most and the bags allow, as many
+	-- as Today would make (Home.lua H.CraftCount: about half a day's sales,
+	-- none while its cooldown runs).
 	if not d and ns.Terminal and ns.Terminal.Recipes then
 		for _, v in ipairs(ns.Terminal.Recipes(20)) do
 			if (v.craftable or 0) > 0 then
-				local n = v.craftable
-				local sold = v.out and select(3, ns.GetPrice(v.out))
-				if sold then n = math.max(1, math.min(n, math.floor(sold))) end
-				local sch = ns.db.schematics and ns.db.schematics[v.spell]
-				out[#out + 1] = { kind = "profit", spell = v.spell, n = n, name = ns.Plain(v.name or ""), prof = sch and sch.prof }
-				break
+				local n = ns.Home and ns.Home.CraftCount and ns.Home.CraftCount(v, ns.Home.Made(), v.craftable) or v.craftable
+				if n > 0 then
+					local sch = ns.db.schematics and ns.db.schematics[v.spell]
+					out[#out + 1] = { kind = "profit", spell = v.spell, n = n, name = ns.Plain(v.name or ""), prof = sch and sch.prof }
+					break
+				end
 			end
 		end
 	end

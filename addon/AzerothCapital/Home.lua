@@ -97,11 +97,12 @@ local function Th() return ns.Theme and ns.Theme.X or { gain = "|cff3fbf7f" } en
 
 -- The chance that `units` sell within `days` (H.HORIZON), from the sales
 -- a day: all of them when a day's sales over the horizon cover them, else
--- the share they cover. nil when the sales are unknown (no discount).
-function H.SaleChance(sold, units, days)
+-- the share they cover. `up`: the units on sale already, which the same
+-- buyers can take instead. nil when the sales are unknown (no discount).
+function H.SaleChance(sold, units, days, up)
 	sold = tonumber(sold)
 	if not sold then return nil end
-	units = math.max(1, num(units))
+	units = math.max(1, num(units)) + math.max(0, num(up))
 	return clamp(math.max(0, sold) * (tonumber(days) or H.HORIZON) / units, 0, 1)
 end
 
@@ -265,25 +266,173 @@ local function crafts(out)
 		end
 		return
 	end
-	-- Without the app: the three recipes that pay most per craft, as many
-	-- as a day's sales take.
-	local T = ns.Terminal
-	for k, v in ipairs(T and T.Recipes and T.Recipes(3) or {}) do
-		local s = sold(v.out)
-		local n = math.max(1, math.min(10, s and math.floor(s) or 1))
-		if num(v.craftable) > 0 then n = math.max(1, math.min(n, v.craftable)) end
-		local legs = {}
-		if num(v.craftable) < n then legs[#legs + 1] = { at = "auction", work = A.buy } end
-		legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * n }
-		legs[#legs + 1] = { at = "auction", work = A.post }
+	H.OwnCrafts(out)
+end
+
+-- ---------------------------------------------- the crafts without the app
+-- What this character can make now and gains most by: as many as sell in
+-- about half a day, never more than the gold pays the materials still to
+-- buy (those held are paid already), a recipe on a cooldown once when it is
+-- ready and not at all until then. Ranked by the gold the whole batch is
+-- expected to bring. H.CRAFTS rows, and one more at most that the gold does
+-- not pay yet: the cheapest of those that would bring more than any of
+-- them, marked with the gold it asks.
+H.CRAFTS, H.CRAFT_MOST, H.CRAFT_DAY = 3, 10, 0.5
+
+-- Whether a recipe has a cooldown, and whether it is running: the game's
+-- own (Capture.lua keeps when each is ready again) or one known to have it.
+function H.Cooldown(spell)
+	local c = ns.Char and ns.Char()
+	local at = type(c) == "table" and type(c.cooldowns) == "table" and tonumber(c.cooldowns[spell]) or nil
+	local lengths = ns.db and type(ns.db.cdlen) == "table" and ns.db.cdlen or {}
+	local slow = at ~= nil or num(lengths[spell]) > 0 or (ns.Planner and type(ns.Planner.COOLDOWN) == "table" and ns.Planner.COOLDOWN[spell]) or false
+	return slow and true or false, at ~= nil and at > ns.Now()
+end
+
+-- Units of an item that sell here in a day and the chance that one sells
+-- within two days (History.lua H.Sales: what was seen, else about, from how
+-- many are on sale), else the sales a day its price came with.
+local function salesOf(item)
+	local s = ns.History and ns.History.Sales and ns.History.Sales(item)
+	if type(s) == "table" and tonumber(s.day) then return s.day, tonumber(s.chance) end
+	return sold(item), nil
+end
+
+-- The gold still to spend for `n` crafts of a valued recipe (Crafting.lua
+-- C.Value): the reagents not held. nil when one has no price. Second value:
+-- the same with an essence bought as the other one of its tier.
+local function toBuy(v, n, held)
+	local plain, other = 0, 0
+	for _, x in ipairs(v.reagents or {}) do
+		local rest = num(x.n) / math.max(1, num(v.crafts)) * n - num(held(x.i))
+		if rest > 0 then
+			if not tonumber(x.unit) then return nil end
+			plain = plain + rest * x.unit
+			other = other + (x.convert and num(x.convert.cost) or rest * x.unit)
+		end
+	end
+	return math.floor(plain + 0.5), math.floor(other + 0.5)
+end
+
+-- How many crafts of a valued recipe to make now (0: none), at most `most`,
+-- the chance the product sells in time (nil: nothing says it) and the sales
+-- a day. `mine(item)`: the units of it already made, on sale or in the bags.
+function H.CraftCount(v, mine, most)
+	local slow, running = H.Cooldown(v.spell)
+	if running then return 0 end
+	most = slow and 1 or most or H.CRAFT_MOST
+	local yield = math.max(1, num(v.yield))
+	if v.outlet == "merchant" then return most, 1 end
+	if v.outlet == "disenchant" and v.offer then
+		local n = math.max(1, math.min(most, math.floor(num(v.offer.cap) / yield)))
+		return n, H.SaleChance(v.offer.cap, n * yield)
+	end
+	local day, chance = salesOf(v.out)
+	local have = mine and num(mine(v.out)) or 0
+	local want = (day and day * H.CRAFT_DAY or 1) - have
+	if have > 0 and want < 1 then return 0 end
+	local n = math.max(1, math.min(most, math.floor(want / yield + 0.5)))
+	local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(v.out))
+	local sale = H.SaleChance(day, n * yield, nil, up)
+	if chance then sale = sale and math.min(sale, chance) or chance end
+	return n, sale, day
+end
+
+-- The units of a product already made: the character's auctions of it and
+-- what its bags hold.
+function H.Made()
+	local onSale = ns.Auctions and ns.Auctions.OnSale and ns.Auctions.OnSale() or {}
+	return function(item)
+		return num(onSale[item]) + num(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, false))
+	end
+end
+
+-- An amount to have, rounded up as it is said: whole gold from ten up,
+-- whole silver under it.
+local function roundUp(copper)
+	local step = copper >= 100000 and 10000 or 100
+	return math.ceil(copper / step) * step
+end
+
+-- Where the prices a figure rests on come from, in a few words.
+local function atPrices(item)
+	local source = ns.PriceSource and ns.PriceSource(item)
+	if source == "auctionator" then return ns.T("+%s a creazione ai prezzi di Auctionator", "+%s a craft at Auctionator's prices") end
+	if source == "pack" then return ns.T("+%s a creazione ai prezzi soliti, non di oggi", "+%s a craft at the usual prices, not today's") end
+	return ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices")
+end
+
+function H.OwnCrafts(out)
+	local C, T = ns.CraftQueue, ns.Terminal
+	local money = (GetMoney and GetMoney()) or 0
+	local held = ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings() or function(id) return C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, true) or 0 end
+	local mine = H.Made()
+	local now, dear = {}, {}
+	for _, v in ipairs(T and T.Recipes and T.Recipes() or {}) do
+		local n, sale, day = H.CraftCount(v, mine)
+		local one = n > 0 and toBuy(v, 1, held)
+		if one then
+			local most = n
+			if one > money then n = 1 end
+			while n > 1 and toBuy(v, n, held) > money do n = n - 1 end
+			if n < most then n, sale, day = H.CraftCount(v, mine, n) end
+			local gain = num(v.profit)
+			if n > 1 then
+				-- (What is held goes into the first crafts, the next ones buy.)
+				gain = num(v.revenue) * n
+				for _, x in ipairs(v.reagents or {}) do
+					local need, have = num(x.n) * n, num(held(x.i))
+					gain = gain - math.min(have, need) * num(x.heldUnit or x.unit) - math.max(0, need - have) * num(x.unit)
+				end
+			end
+			local e = { v = v, n = n, sale = sale, day = day, worth = gain * (sale or H.UNKNOWN_SALE) }
+			if one > money then
+				e.asks, e.later = one, roundUp(one)
+				dear[#dear + 1] = e
+			elseif gain > 0 then
+				now[#now + 1] = e
+			end
+		end
+	end
+	table.sort(now, function(a, b)
+		if a.worth ~= b.worth then return a.worth > b.worth end
+		return tostring(a.v.name) < tostring(b.v.name)
+	end)
+	while #now > H.CRAFTS do table.remove(now) end
+	local aim
+	local floor = now[1] and now[1].worth or H.MIN_GOLD
+	for _, e in ipairs(dear) do
+		if e.worth > floor and (not aim or e.asks < aim.asks or (e.asks == aim.asks and e.worth > aim.worth)) then aim = e end
+	end
+	now[#now + 1] = aim
+	local memo = {}
+	for _, e in ipairs(now) do
+		local v, n = e.v, e.n
+		-- The batch by the one valuation of a craft.
+		local w = n > 1 and C.Value and C.Value(v.spell, memo, n) or v
+		if not (w and tonumber(w.profit)) then w = v end
+		local gold = w == v and num(v.profit) * n or w.profit
+		local plain, other = toBuy(v, n, held)
+		local cost = (other and other <= money) and other or plain
 		local sch = ns.db.schematics and ns.db.schematics[v.spell]
+		local legs = {}
+		if cost > 0 then legs[1] = { at = "auction", work = A.buy } end
+		legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * n }
+		legs[#legs + 1] = v.outlet == "merchant" and { at = "merchant", work = A.merchantSell } or { at = "auction", work = A.post }
+		local name = ns.Plain(v.name or "")
+		local why = { string.format(atPrices(v.out), ns.Coins(math.floor(gold / n + 0.5))) }
+		why[#why + 1] = cost > 0 and string.format(ns.T("materiali da comprare: %s", "materials to buy: %s"), ns.Coins(cost)) or ns.T("materiali pronti", "materials ready")
+		if e.day and e.day >= 0.5 and v.outlet ~= "merchant" then
+			why[#why + 1] = string.format(ns.T("se ne vendono circa %s al giorno", "about %s sell a day"), ns.Count and (ns.Count(e.day)) or tostring(math.floor(e.day + 0.5)))
+		end
 		out[#out + 1] = {
-			kind = "craft", key = "recipe:" .. tostring(v.spell or k),
-			what = string.format(ns.T("Crea %d %s", "Craft %d %s"), n, ns.Plain(v.name or "")),
+			kind = "craft", key = "recipe:" .. tostring(v.spell or name),
+			what = e.later and string.format(ns.T("Crea %d %s, quando avrai %s", "Craft %d %s, when you have %s"), n, name, ns.Coins(e.later))
+				or string.format(ns.T("Crea %d %s", "Craft %d %s"), n, name),
 			where = sch and sch.prof and professionLabel(sch.prof) or ns.T("professione", "profession"),
-			why = string.format(ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices"), ns.Coins(v.profit)),
-			gold = num(v.profit) * n, sale = H.SaleChance(s, n), legs = legs, item = v.out, click = toTab("production"),
-			spell = v.spell, prof = sch and sch.prof, cost = num(v.cost) * math.max(0, n - num(v.craftable)), n = n,
+			why = table.concat(why, " · "),
+			gold = gold, sale = e.sale, legs = legs, item = v.out, click = toTab("production"),
+			spell = v.spell, prof = sch and sch.prof, cost = cost, n = n, later = e.later,
 		}
 	end
 end
@@ -594,12 +743,19 @@ local function gather()
 		-- Rows that earn within a hair of each other: the one the player
 		-- has fewer results of goes first (Learn.lua L.BreakRanked), and
 		-- says why.
-		local ranked = H.Rank(rows, ns.Session and ns.Session.at, currentMap())
+		-- What the gold does not pay yet goes after all the rest.
+		local later = {}
+		for k = #rows, 1, -1 do
+			if rows[k].later then table.insert(later, 1, table.remove(rows, k)) end
+		end
+		local at, map = ns.Session and ns.Session.at, currentMap()
+		local ranked = H.Rank(rows, at, map)
 		local L = ns.Learn
 		if L and L.BreakRanked then
 			local ok, broken = pcall(L.BreakRanked, ranked)
 			if ok and type(broken) == "table" and #broken == #ranked then ranked = broken elseif not ok then ns.RecordError(broken) end
 		end
+		for _, o in ipairs(H.Rank(later, at, map)) do ranked[#ranked + 1] = o end
 		return { ranked = ranked, extra = more }
 	end)
 end
@@ -644,11 +800,11 @@ function H.Ranking(filter, limit, trim)
 	if trim then
 		local best = 0
 		for _, o in ipairs(ranked) do
-			if o.kind ~= "path" and num(o.rate) > best then best = num(o.rate) end
+			if o.kind ~= "path" and not o.later and num(o.rate) > best then best = num(o.rate) end
 		end
 		local function small(o)
 			local rate = num(o.rate)
-			return o.kind ~= "path" and rate < best * H.PENNY_SHARE and rate < H.PENNIES
+			return o.kind ~= "path" and not o.later and rate < best * H.PENNY_SHARE and rate < H.PENNIES
 		end
 		local smalls = 0
 		for _, o in ipairs(ranked) do if small(o) then smalls = smalls + 1 end end
@@ -685,7 +841,7 @@ end
 function H.Best()
 	local money = (GetMoney and GetMoney()) or 0
 	for _, o in ipairs(H.Opportunities(20)) do
-		if o.kind ~= "path" and num(o.gold) >= H.MIN_GOLD and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
+		if o.kind ~= "path" and not o.later and num(o.gold) >= H.MIN_GOLD and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
 			return o
 		end
 	end
@@ -730,7 +886,7 @@ local function toAuction()
 end
 
 function H.Action(o)
-	if type(o) ~= "table" then return nil end
+	if type(o) ~= "table" or o.later then return nil end
 	local S, I = ns.Session, ns.Items
 	local atAuction = I and I.AuctionOpen and I.AuctionOpen()
 	local function market()
