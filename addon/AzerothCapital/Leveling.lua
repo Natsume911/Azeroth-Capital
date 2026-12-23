@@ -1026,9 +1026,65 @@ function L.FromMerchant(item)
 	return merchant ~= nil and (not value or merchant <= value), value
 end
 
+-- The other essence of a tier held, for the one a path is short of: three
+-- lesser combine into a greater, a greater splits into three lesser (a
+-- right click). `need`: { [itemID] = units short }. Those the path uses as
+-- they are stay whole, and so do those worth clearly more sold (over a
+-- tenth: L.WORTH_SELLING) than what they would replace costs. { [itemID short] = { i (the essence held), n
+-- (its units to convert), made (the units it gives), short (those it
+-- covers) } }.
+L.WORTH_SELLING = 1.1
+function L.FromHeld(path, need)
+	local D, G, P = ns.Disenchant, ns.Guard, ns.Planner
+	local out = {}
+	if not (D and D.EssencePair and P and P.Have) then return out end
+	local have, since
+	for id, n in pairs(need) do
+		local other, greater = D.EssencePair(id)
+		if other and num(n) > 0 then
+			have = have or P.Have()
+			local spare = have(other)
+			-- The app's path counts purchases since its export on its own
+			-- (L.BuyLines).
+			local d = not path.own and ns.AppData and ns.AppData() or nil
+			if d and spare > 0 and ns.Queue and ns.Queue.BoughtSince then
+				since = since or ns.Queue.BoughtSince(tonumber(d.basis) or tonumber(d.generated) or ns.Now())
+				spare = spare - num(since[other])
+			end
+			for _, s in ipairs(spare > 0 and type(path.steps) == "table" and path.steps or {}) do
+				for _, m in ipairs(type(s.m) == "table" and s.m or {}) do
+					if m[1] == other then spare = spare - num(m[2]) end
+				end
+			end
+			local units = greater and math.min(n, math.floor(spare / 3)) * 3 or math.min(spare, math.ceil(n / 3))
+			local made = greater and units / 3 or units * 3
+			if units > 0 then
+				local covers = math.min(n, made)
+				-- (The units left over by a split are sold as they are.)
+				local sells = D.UnitAsIs and D.UnitAsIs(other)
+				local costs = G and G.Ask and select(2, G.Ask(id))
+				local left = made > covers and D.UnitAsIs and D.UnitAsIs(id) or 0
+				if not (sells and costs and sells * units > (costs * covers + left * (made - covers)) * L.WORTH_SELLING) then
+					out[id] = { i = other, n = units, made = made, short = covers }
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- «Dividi 2 Greater Eternal Essence che hai (clic destro): 6 Lesser Eternal
+-- Essence»: what L.FromHeld found for one essence, in words.
+function L.HeldText(id, h)
+	return string.format(h.made > h.n and ns.T("Dividi %d %s che hai (clic destro): %d %s da non comprare.", "Split %d %s you hold (right-click): %d %s you need not buy.")
+		or ns.T("Unisci %d %s che hai (clic destro): %d %s da non comprare.", "Combine %d %s you hold (right-click): %d %s you need not buy."),
+		h.n, itemName(h.i) or ("#" .. h.i), h.short, itemName(id) or ("#" .. id))
+end
+
 -- What the rest of the path still has to buy, by item: at the auction
 -- house (with the most to pay for a unit: a tenth over the app's price) and
--- from merchants. With `sure` (0.95), the materials of the crafts that make
+-- from merchants. An essence is bought only for what the other one of its
+-- tier, held, does not give converted (L.FromHeld). With `sure` (0.95), the materials of the crafts that make
 -- each stretch enough that often are added to the average ones. Third
 -- value: those crafts over the average.
 function L.Shopping(path, rows, sure)
@@ -1068,6 +1124,14 @@ function L.Shopping(path, rows, sure)
 				end
 			end
 		end
+	end
+	local short = {}
+	for id, e in pairs(need) do
+		if not e.vendor then short[id] = e.n end
+	end
+	for id, h in pairs(L.FromHeld(path, short)) do
+		need[id].n = need[id].n - h.short
+		if need[id].n <= 0 then need[id] = nil end
 	end
 	local unit = {}
 	for _, b in ipairs(type(path.buy) == "table" and path.buy or {}) do
@@ -1338,8 +1402,9 @@ end
 -- ------------------------------------------------------------- the words
 
 -- A row's tooltip: the app's sentences, then what the game knows now
--- (`path`: the profession's key, to look its trainers' lines up).
-function L.Explain(row, _, path)
+-- (`path`: the profession's key, to look its trainers' lines up; `whole`:
+-- the path the row is of).
+function L.Explain(row, _, path, whole)
 	local s, lines = row.step, {}
 	if row.kind == "t" then
 		return L.ToolLines(row)
@@ -1362,6 +1427,14 @@ function L.Explain(row, _, path)
 		if row.known then
 			local ready = ns.CraftQueue and ns.CraftQueue.Craftable and ns.CraftQueue.Craftable(s.id)
 			if ready then lines[#lines + 1] = string.format(ns.T("Con i materiali nelle borse: %d creazioni.", "With the materials in your bags: %d crafts."), ready) end
+		end
+		-- An essence it is short of, given by the other one held.
+		if type(whole) == "table" then
+			local short = {}
+			for _, x in ipairs(type(s.m) == "table" and s.m or {}) do
+				if num(x[4]) > 0 and x[7] ~= "craft" and x[7] ~= "vendor" then short[x[1]] = (short[x[1]] or 0) + math.ceil(num(x[4]) * num(row.share) - 1e-9) end
+			end
+			for id, h in pairs(L.FromHeld(whole, short)) do lines[#lines + 1] = L.HeldText(id, h) end
 		end
 		local m = L.Measured()
 		if m then lines[#lines + 1] = m end

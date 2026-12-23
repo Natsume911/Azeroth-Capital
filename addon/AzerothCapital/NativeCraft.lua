@@ -1237,7 +1237,7 @@ function K.Progress()
 	if target <= 0 then target = 300 end
 	local okRows, rows = pcall(L.Rows, path, skill, max)
 	if not (okRows and type(rows) == "table") then return nil end
-	local out = { prof = name, slug = slug, skill = skill, max = max, target = target, own = path.own and true or nil, rows = rows, ticks = {}, lines = {} }
+	local out = { prof = name, slug = slug, skill = skill, max = max, target = target, own = path.own and true or nil, path = path, rows = rows, ticks = {}, lines = {} }
 	-- The ticks: each stretch's end, and where each rank is needed (the cap
 	-- before it), one a point; a rank's wins.
 	local at = {}
@@ -1318,7 +1318,7 @@ local function lineTooltip(owner)
 	local c = N.COLORS.gold
 	GameTooltip:AddLine(line.text, c[1], c[2], c[3], true)
 	local P = K.progress
-	for _, l in ipairs(line.row and L.Explain and L.Explain(line.row, P and P.skill, P and P.slug) or {}) do GameTooltip:AddLine(l, 1, 1, 1, true) end
+	for _, l in ipairs(line.row and L.Explain and L.Explain(line.row, P and P.skill, P and P.slug, P and P.path) or {}) do GameTooltip:AddLine(l, 1, 1, 1, true) end
 	if line == (P and P.next) and L.HorizonLines and P.rows then
 		for _, l in ipairs(L.HorizonLines(P.rows, P.skill, prices())) do GameTooltip:AddLine(l, 0.62, 0.62, 0.62, true) end
 	end

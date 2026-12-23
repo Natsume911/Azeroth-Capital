@@ -611,7 +611,7 @@ function T.PathLines(limit)
 				elseif row.kind == "c" and row.to then
 					right = string.format(ns.T("fino a %d", "to %d"), tonumber(row.to) or skill)
 				end
-				for i, line in ipairs(L.Explain(row, skill, slug)) do
+				for i, line in ipairs(L.Explain(row, skill, slug, path)) do
 					if i <= 5 then tip[#tip + 1] = line end
 				end
 				for _, line in ipairs(L.HorizonLines and L.HorizonLines(rows, skill) or {}) do tip[#tip + 1] = line end
@@ -636,7 +636,7 @@ function T.LocalStock(limit)
 	local G = ns.Guard
 	if not (C_Container and G) then return {} end
 	local N = ns.Native
-	local needed = N and N.Needed and N.Needed() or {}
+	local needed = N and N.NeededNow and N.NeededNow() or {}
 	local A = ns.NativeAuction
 	local kept = {}
 	for _, id in ipairs(A and A.KeptItems and A.KeptItems() or {}) do kept[id] = true end
@@ -2623,7 +2623,7 @@ function T.ProfessionCards()
 					end
 				end
 				if row then
-					for i, line in ipairs(L.Explain(row, card.skill, slug)) do
+					for i, line in ipairs(L.Explain(row, card.skill, slug, path)) do
 						if i <= 4 then tip[#tip + 1] = line end
 					end
 				end

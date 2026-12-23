@@ -507,13 +507,20 @@ local function kept(itemID)
 end
 Q.Kept = kept
 
+-- The units of `count` in the bags the path to 300 leaves to sell.
+local function spare(itemID, count)
+	local N = ns.Native
+	return N and N.Spare and count > 0 and N.Spare(itemID, count) or count
+end
+
 -- What there is to post from the bags, without touching the queue: the
 -- plan's posts, today's lot of the stock for the reset, each less what
 -- was posted of it since; without the app, what the addon's own prices
 -- say to post. What was bought to disenchant is never offered
 -- (Disenchant.lua D.Held), nor what the player keeps (Q.Kept). The one
 -- count of what is left to post: the corners, the key, the quantity of
--- the sell window and the step after a post read it. `left`: the units
+-- the sell window and the step after a post read it. What the path to 300
+-- would buy again is not posted (Native.lua N.Spare). `left`: the units
 -- the plan or the lot still has, before the bags' count (nil without one).
 function Q.PostList()
 	local list = {}
@@ -533,7 +540,7 @@ function Q.PostList()
 	local posted, today = postedSince()
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local slot, count = findInBags(l.i)
-		local qty = math.min(positive(l.n) and (l.n - (posted[l.i] or 0)) or count, count)
+		local qty = math.min(positive(l.n) and (l.n - (posted[l.i] or 0)) or count, spare(l.i, count))
 		-- A malformed band is never posted.
 		local band = positive(l.min) and positive(l.normal) and positive(l.max) and l.min <= l.normal and l.normal <= l.max
 		-- (Posted whole since the plan: nothing left of it, and no reset lot.)
@@ -546,7 +553,7 @@ function Q.PostList()
 	-- Today's lot of the stock for the reset.
 	for _, l in ipairs(Q.ResetLots()) do
 		local slot, count = findInBags(l.i)
-		local qty = math.min(l.n - (today[l.i] or 0), count)
+		local qty = math.min(l.n - (today[l.i] or 0), spare(l.i, count))
 		if slot and qty > 0 and not seen[l.i] and not held[l.i] and not kept(l.i) then
 			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name) .. ns.T(" (lotto del reset)", " (reset lot)"), need = qty, min = l.min, normal = l.normal, max = l.max, reset = true,
 				left = l.n - (today[l.i] or 0) }

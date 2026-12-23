@@ -280,6 +280,26 @@ local function requiredSkill(itemID)
 	return nil
 end
 
+-- The units held of an item, as a function: bags and bank, the mailbox as
+-- last seen, and what was bought at the auction house since (it waits in
+-- the mailbox). The mailbox is read once, at the first item asked.
+function P.Have()
+	local c = ns.Char and ns.Char() or {}
+	local mail
+	return function(item)
+		if not mail then
+			mail = {}
+			for _, h in ipairs(type(c.mail) == "table" and c.mail or {}) do
+				if type(h) == "table" and tonumber(h.i) then mail[h.i] = (mail[h.i] or 0) + (tonumber(h.n) or 0) end
+			end
+			local seen = type(c.seen) == "table" and tonumber(c.seen.mail) or 0
+			local since = ns.Queue and ns.Queue.BoughtSince and ns.Queue.BoughtSince(seen) or {}
+			for id, n in pairs(since) do mail[id] = (mail[id] or 0) + n end
+		end
+		return ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0) + (mail[item] or 0)
+	end
+end
+
 -- What the planner asks the game through. Tests give their own.
 function P.Env(slug)
 	local G = ns.Guard
@@ -390,21 +410,7 @@ function P.Env(slug)
 		local ask = G.Ask(item, memo)
 		return ask and math.floor(ask * (1 - G.Cut())) or nil
 	end
-	-- Bags and bank, the mailbox as last seen, and what was bought at the
-	-- auction house since (it waits in the mailbox).
-	local mail, mailSeen
-	function env.have(item)
-		if not mail then
-			mail = {}
-			for _, h in ipairs(type(c.mail) == "table" and c.mail or {}) do
-				if type(h) == "table" and tonumber(h.i) then mail[h.i] = (mail[h.i] or 0) + (tonumber(h.n) or 0) end
-			end
-			mailSeen = type(c.seen) == "table" and tonumber(c.seen.mail) or 0
-			local since = ns.Queue and ns.Queue.BoughtSince and ns.Queue.BoughtSince(mailSeen) or {}
-			for id, n in pairs(since) do mail[id] = (mail[id] or 0) + n end
-		end
-		return ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0) + (mail[item] or 0)
-	end
+	env.have = P.Have()
 	function env.name(item)
 		local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)
 		if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(item) end

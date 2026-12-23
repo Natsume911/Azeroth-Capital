@@ -599,6 +599,9 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	local de = De and De.Advice(itemID, link, data, state) or nil
 	local essence = De and De.Essence and De.Essence(itemID) or nil
 	local verdict = ns.Verdict and ns.Verdict(itemID, link, { gain = gain, de = de or false, state = state })
+	-- Nothing about converting to sell what is kept for a path to 300, or
+	-- never to be offered.
+	if verdict and (verdict.path or verdict.kind == "never") then essence = nil end
 	-- An item of a merchant's page that pays to resell at auction
 	-- (Resale.lua): `where`, its index there.
 	local R = ns.Resale

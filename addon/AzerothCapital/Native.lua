@@ -284,8 +284,13 @@ ns.SellsText = N.SellsText
 -- of the steps of a path to 300 still ahead (`kind` "path", the
 -- profession and the units the steps use), the item that teaches a recipe
 -- the path learns ("learn", from which skill), a tool the path makes once
--- ("path"). Read from the path (Leveling.lua) as it stands now; the
--- addon's own lists of things to sell leave these out.
+-- ("path"). `keep`: the units of it not to sell, those the path would
+-- otherwise buy (what it makes on the way it makes again). An essence held
+-- that converts into the other one of its tier the path is short of
+-- (Leveling.lua L.FromHeld) is needed too: `into`, the one it gives. Read
+-- from the path (Leveling.lua) as it stands now; the addon's own lists of
+-- things to sell leave these out, the app's keep what the path uses
+-- (N.Spare).
 function N.Needed()
 	local out = {}
 	local L, c = ns.Leveling, ns.Char and ns.Char()
@@ -294,6 +299,7 @@ function N.Needed()
 		local slug = ns.ProfessionSlug and ns.ProfessionSlug(p.name)
 		local ok, path, rows = pcall(L.Current, slug)
 		if ok and path and not path.closed and type(rows) == "table" then
+			local short = {}
 			for _, r in ipairs(rows) do
 				if r.kind == "c" then
 					local share = tonumber(r.share) or 1
@@ -302,10 +308,15 @@ function N.Needed()
 						if id and n > 0 then
 							local e = out[id]
 							if not e then
-								e = { kind = "path", prof = p.name, n = 0 }
+								e = { kind = "path", prof = p.name, n = 0, keep = 0 }
 								out[id] = e
 							end
-							if e.kind == "path" then e.n = e.n + n end
+							if e.kind == "path" then
+								e.n = e.n + n
+								local used = m[7] == "craft" and math.ceil((tonumber(m[3]) or 0) * share - 1e-9) or n
+								e.keep = (e.keep or 0) + used
+							end
+							if m[7] ~= "craft" and m[7] ~= "vendor" then short[id] = (short[id] or 0) + math.ceil((tonumber(m[4]) or 0) * share - 1e-9) end
 						end
 					end
 					local l = r.learn
@@ -313,12 +324,38 @@ function N.Needed()
 						out[l.item] = { kind = "learn", prof = p.name, from = tonumber(r.step.a) or tonumber(r.from) or 0 }
 					end
 				elseif r.kind == "t" and tonumber(r.tool) and not out[r.tool] then
-					out[r.tool] = { kind = "path", prof = p.name, n = 1 }
+					out[r.tool] = { kind = "path", prof = p.name, n = 1, keep = 1 }
 				end
+			end
+			for id, h in pairs(L.FromHeld and L.FromHeld(path, short) or {}) do
+				local e = out[h.i]
+				if not e then
+					e = { kind = "path", prof = p.name, n = 0, keep = 0, into = id }
+					out[h.i] = e
+				end
+				if e.kind == "path" then e.n, e.keep = e.n + h.n, (e.keep or 0) + h.n end
 			end
 		end
 	end
 	return out
+end
+
+-- N.Needed as it stands now, worked out once per change (ns.Memo); read
+-- only.
+function N.NeededNow()
+	if ns.Memo then return ns.Memo("native:needed", N.Needed) end
+	return N.Needed()
+end
+
+-- Of `count` units of an item in the bags, those the path to 300 leaves to
+-- sell: what it would buy again is not sold. All of them when no path uses
+-- it.
+function N.Spare(itemID, count)
+	local e = N.NeededNow()[itemID]
+	if not e then return count end
+	if e.kind == "learn" then return 0 end
+	local held = math.max(count, (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
+	return math.max(0, math.min(count, held - (tonumber(e.keep) or 0)))
 end
 
 -- ------------------------------------------- a profession never read
@@ -468,6 +505,10 @@ local function neededText(need, held)
 		return string.format(T("Imparala: è una ricetta di %s che non conosci", "Learn it: a %s recipe you do not know yet"), prof), nil
 	end
 	local ahead = string.format(T("I passi che restano ne usano %d", "The steps ahead use %d"), need.n or 0)
+	if need.into then
+		local name = ns.Items and ns.Items.Name(need.into) or ("#" .. tostring(need.into))
+		ahead = string.format(T("Convertine %d (clic destro): i passi che restano usano %s", "Convert %d (right-click): the steps ahead use %s"), need.n or 0, name)
+	end
 	if need.kind == "path" and held == 0 then
 		return string.format(T("Serve per salire di %s", "Your %s path uses it"), prof), ahead
 	end
@@ -682,7 +723,7 @@ function N.Verdict(itemID, link, o)
 	-- read may need (N.UnreadFor): its line comes below, with the needs.
 	local toDisenchant = (ns.Disenchant and ns.Disenchant.Held and kept("native:held", readHeld) or {})[itemID] ~= nil
 	local unread = N.UnreadFor(itemID)
-	local noSale = bound or toDisenchant or unread ~= nil
+	local noSale = bound or toDisenchant or unread ~= nil or N.Spare(itemID, math.max(1, bags(itemID))) <= 0
 	for _, l in ipairs(noSale and {} or lists.posts or {}) do
 		if l.i == itemID and positive(l.normal) then
 			-- The least to take, said when it is not the price itself.
@@ -724,7 +765,7 @@ function N.Verdict(itemID, link, o)
 
 	-- What your professions still need: a material of the path to 300, the
 	-- recipe it learns, a recipe of yours not known yet. Never to sell.
-	local need = N.Needs(itemID, kept("native:needed", N.Needed))
+	local need = N.Needs(itemID, N.NeededNow())
 	-- A profession never read may need it: open it once, then the advice
 	-- is the real one.
 	if need and need.kind == "unread" then
@@ -733,7 +774,7 @@ function N.Verdict(itemID, link, o)
 	if need and need.kind ~= "recipe" then
 		local held = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0
 		local text, context = neededText(need, held)
-		return { text = text, context = context, color = GOLD, kind = need.kind == "learn" and "recipe" or "keep" }
+		return { text = text, context = context, color = GOLD, kind = need.kind == "learn" and "recipe" or "keep", path = true }
 	end
 
 	-- A piece of gear that can be disenchanted: the tooltip's one line
