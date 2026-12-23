@@ -227,7 +227,7 @@ function N.ActionText(action)
 	local words = {
 		today = { "Clic: apre Oggi.", "Click: opens Today." },
 		sell = { "Clic: la scheda Vendi.", "Click: the Sell tab." },
-		production = { "Clic: la scheda Produzione.", "Click: the Production tab." },
+		production = { "Clic: Da creare e comprare.", "Click: To craft and buy." },
 		market = { "Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history." },
 		vendor = { "Clic: Affari col mercante, sulla riga.", "Click: Vendor flip, on the line." },
 		services = { "Clic: la scheda Servizi.", "Click: the Services tab." },

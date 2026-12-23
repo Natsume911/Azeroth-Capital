@@ -399,8 +399,8 @@ end
 
 -- The terminal's block (Production): a head row with a night's cost, the
 -- stock-up line, then the items, at most `room` rows ({ left, right, item,
--- tip, click }); `onHead`, the head row's click. Before any night: one
--- row that says when it fills in.
+-- tip, click }); `onHead`, the head row's click. Nothing before the first
+-- night.
 function R.TerminalLines(room, onHead)
 	local out = {}
 	if not room or room < 1 then return out end
@@ -408,10 +408,7 @@ function R.TerminalLines(room, onHead)
 	local GOLD_TEXT, GREY, GREEN = "|cffd9b866", "|cff9d9d9d", "|cff3fbf7f"
 	local how = ns.T("Dentro un'istanza di raid l'addon conta i consumabili che lasciano le borse; non quelli scambiati, spediti, messi in banca, venduti o distrutti. Una serata sono i raid di una sera; contano le ultime 8, ogni oggetto alla mediana delle serate, ai prezzi di oggi.",
 		"Inside a raid instance the addon counts the consumables that leave your bags; not those traded, mailed, banked, sold or destroyed. A night is one evening's raids; the last 8 count, each item at the median of the nights, at today's prices.")
-	if v.nights == 0 then
-		out[1] = { GREY .. ns.T("Serata di raid: si compila dopo la tua prima serata di raid.", "Raid night: it fills in after your first raid night.") .. "|r", "", nil, { ns.T("Serata di raid", "Raid night"), how } }
-		return out
-	end
+	if v.nights == 0 then return out end
 	local head = v.total and string.format(ns.T("Serata di raid: circa %s", "Raid night: about %s"), ns.Coins(v.total)) or ns.T("Serata di raid: nessun prezzo", "Raid night: no price")
 	local nights = v.nights == 1 and ns.T("1 serata", "1 night") or string.format(ns.T("%d serate", "%d nights"), v.nights)
 	local tip = { ns.T("Serata di raid", "Raid night"), how }

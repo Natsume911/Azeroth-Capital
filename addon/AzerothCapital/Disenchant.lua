@@ -692,6 +692,12 @@ function D.Head(a)
 	elseif best == "none" then
 		return T("Nessun prezzo noto", "No known price"), GREY
 	end
+	-- This house was read within the hour and nobody was selling one: opening
+	-- it again would say no more.
+	local scan = ns.Scan and ns.Scan.Current and ns.Scan.Current()
+	if scan and ns.Now() - (tonumber(scan.at) or 0) < 3600 then
+		return T("Prezzo all'asta sconosciuto: nessuno in vendita nell'ultima scansione", "Auction price unknown: none on sale in your last scan"), ORANGE
+	end
 	return T("Prezzo all'asta sconosciuto: apri la casa d'aste", "Auction price unknown: open the auction house"), ORANGE
 end
 

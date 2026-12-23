@@ -334,7 +334,7 @@ function T.CraftState(k, names)
 		end
 		if #missing == 0 then tip[#tip + 1] = ns.T("Apri la professione una volta: da lì l'addon legge i materiali di questa ricetta.", "Open the profession once: the addon reads this recipe's materials from there.") end
 	end
-	tip[#tip + 1] = ns.T("Clic: Produzione, con i pulsanti che aprono la professione.", "Click: Production, with the buttons that open the profession.")
+	tip[#tip + 1] = ns.T("Clic: Da creare e comprare, con i pulsanti che aprono la professione.", "Click: To craft and buy, with the buttons that open the profession.")
 	return right, tip
 end
 -- Today's figures under the guide's step: today's number (or the plan's
@@ -419,7 +419,7 @@ function T.ResetLines()
 		local item = l.i
 		local click
 		if make > 0 and tonumber(l.spell) and tonumber(l.spell) > 0 then
-			lineTip[#lineTip + 1] = ns.T("Clic: Produzione, con i pulsanti che aprono la professione.", "Click: Production, with the buttons that open the profession.")
+			lineTip[#lineTip + 1] = ns.T("Clic: Da creare e comprare, con i pulsanti che aprono la professione.", "Click: To craft and buy, with the buttons that open the profession.")
 			click = toProduction
 		else
 			lineTip[#lineTip + 1] = ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.")
@@ -566,7 +566,8 @@ function T.CarryLines(limit)
 				days and string.format(ns.T(", in circa %s", ", in about %s"), days < 1.5 and ns.T("un giorno", "a day") or string.format(ns.T("%d giorni", "%d days"), math.floor(days + 0.5))) or ""),
 		}
 		if own and tonumber(l.age) then
-			tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: i prezzi di %s sono di %d h fa.", "From your scans: the %s prices are %d h old."), house(l.to), math.floor(l.age / 3600))
+			tip[#tip + 1] = l.age >= 2 * 86400 and string.format(ns.T("Dalle tue scansioni: i prezzi di %s sono di %d giorni fa.", "From your scans: the %s prices are %d days old."), house(l.to), math.floor(l.age / 86400))
+				or string.format(ns.T("Dalle tue scansioni: i prezzi di %s sono di %d h fa.", "From your scans: the %s prices are %d h old."), house(l.to), math.floor(l.age / 3600))
 		end
 		out[#out + 1] = { string.format("%d× %s", n, name), house(l.at) .. "  " .. TX.gain .. "+" .. short(gain) .. "|r", l.i, tip }
 	end
@@ -1088,7 +1089,8 @@ function T.PricesText()
 	local d = data()
 	if d then
 		local hours = math.max(0, (ns.Now() - (tonumber(d.generated) or ns.Now())) / 3600)
-		local age = hours < 1 and ns.T("meno di un'ora fa", "less than an hour ago") or string.format(ns.T("%d h fa", "%d h ago"), math.floor(hours))
+		local age = hours < 1 and ns.T("meno di un'ora fa", "less than an hour ago")
+			or (hours >= 48 and string.format(ns.T("%d g fa", "%d d ago"), math.floor(hours / 24)) or string.format(ns.T("%d h fa", "%d h ago"), math.floor(hours)))
 		local s = string.format(ns.T("prezzi dall'app, %s", "prices from the app, %s"), age)
 		return hours > 12 and (TX.loss .. s .. "|r") or s
 	end
@@ -2390,14 +2392,17 @@ end
 
 -- The Market tab at the pane's size: the item's page keeps its width on
 -- the left; the market's lists on the right take the rest, and the rows
--- the height gives (fewer movers in a short window).
+-- the height gives (fewer movers in a short window). A list with nothing to
+-- show yet leaves its place to the next one.
 function T.LayoutMarket(p, w, h)
 	local rx, rw = 384, math.max(200, w - 384 - 16)
+	p.w, p.h = w, h
 	p.trend:SetWidth(rw)
 	local movers = h >= 360 and 6 or 4
 	p.movers:Resize(rx, rw)
-	p.movers:Place(-70, movers)
-	local top = -70 - 20 - movers * 20 - 12
+	p.movers:Place(p.noTrend and -48 or -70, movers)
+	local top = p.noTrend and -48 or -70
+	if not p.movers.hidden then top = top - 20 - movers * 20 - 12 end
 	p.best:Resize(rx, rw)
 	p.best:Place(top, math.max(2, math.min(#p.best.rows, math.floor((h - 4 + top - 20) / 20))))
 	for r, n in ipairs(p.notes) do
@@ -2463,28 +2468,36 @@ local function fillMarket(p)
 			pct(tonumber(trend.index)), tonumber(trend.up) or 0, tonumber(trend.down) or 0, tonumber(trend.flat) or 0)
 			.. (t.trend and "" or (TX.muted .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r")))
 	else
-		p.trend:SetText(TX.muted .. ns.T("Andamento del mercato: dopo due giorni di tue scansioni.", "Market trend: after two days of your scans.") .. "|r")
+		p.trend:SetText("")
 	end
+	-- (The room is worked out for both lists before either is filled.)
 	local movers = {}
 	-- The client's names first: the ones its auction house searches (the
 	-- app may send another language's).
 	for _, m in ipairs(t.movers or {}) do movers[#movers + 1] = { clientName(m.i) or ns.Plain(m.name or ""), pct(tonumber(m.pct)), m.i } end
 	if #movers == 0 and own then
-		for _, m in ipairs(ns.History.Movers(nil, p.movers:Capacity())) do movers[#movers + 1] = { T.Name(m.i), pct(m.pct), m.i } end
+		for _, m in ipairs(ns.History.Movers(nil, #p.movers.rows)) do movers[#movers + 1] = { T.Name(m.i), pct(m.pct), m.i } end
 	end
-	p.movers:Fill(movers, ns.T("Nessun dato: serve qualche giorno di scansioni.", "No data: a few days of scans are needed."))
 	local best = {}
 	for _, b in ipairs(t.best or {}) do best[#best + 1] = { clientName(b.i) or ns.Plain(b.name or ""), bigMoney(b.day), b.i } end
 	if #best == 0 and own then
-		for _, b in ipairs(ns.History.Best(nil, p.best:Capacity())) do best[#best + 1] = { T.Name(b.i), bigMoney(b.day), b.i } end
+		for _, b in ipairs(ns.History.Best(nil, #p.best.rows)) do best[#best + 1] = { T.Name(b.i), bigMoney(b.day), b.i } end
 	end
-	p.best:Fill(best, ns.T("Nessun dato: serve qualche ora di scansioni.", "No data: a few hours of scans are needed."))
+	-- A list with nothing yet (the scans of a few hours, of a few days) is
+	-- not drawn: the page is the item's until it has something to say.
+	p.noTrend = trend == nil
+	p.movers:SetShown(#movers > 0)
+	p.best:SetShown(#best > 0)
+	T.LayoutMarket(p, p.w or W - 20, p.h or PANE_H)
+	p.movers:Fill(movers)
+	p.best:Fill(best)
 	-- The chart's box only with an item in it.
 	p.chart:SetShown(T.item ~= nil)
 	if T.item then T.FillItem(p, T.item) else
 		p.name:SetText(ns.T("Cerca un oggetto", "Search an item"))
 		if p.toAH then p.toAH:Hide() p.copy:Hide() end
-		p.prices:SetText(TX.muted .. ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.") .. "|r")
+		p.prices:SetText(TX.muted .. (#movers + #best > 0 and ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.")
+			or ns.T("Oppure clicca un oggetto in un'altra scheda.", "Or click an item in another tab.")) .. "|r")
 		p.change:SetText("")
 		for _, bar in ipairs(p.bars) do bar:Hide() end
 		p.range:SetText("")
@@ -2949,8 +2962,8 @@ function T.Professions()
 end
 
 -- The raid night's block (Raid.lua) after a list's rows, in the room left:
--- a night's cost, the stock-up line, the items; before any night, the one
--- row that says when it fills in. A list with no row keeps its own line.
+-- a night's cost, the stock-up line, the items; nothing before the first
+-- night. A list with no row keeps its own line.
 function T.WithRaid(lines, room, empty)
 	local R = ns.Raid
 	if not (R and R.TerminalLines) then return lines end
@@ -3446,13 +3459,10 @@ function T.FillServicesIdle(p, on)
 	I.ad:SetText(ns.T("Annuncio per Commercio", "Ad for Trade"))
 	for _, w in ipairs(parts) do w:Show() end
 	I.asked:SetTitle(idle.title)
-	I.asked:SetShown(true)
-	I.asked:Fill(idle.asked, ns.T("Ancora nessuna richiesta contata per i tuoi incantamenti.", "No request counted yet for your enchants."))
-	if #idle.asked == 0 and I.asked.rows[1] then
-		I.asked.rows[1].tip = { ns.T("Niente contato ancora", "Nothing counted yet"),
-			ns.T("Le richieste si contano mentre questo personaggio è in città o in una locanda con la chat leggibile.",
-				"Requests are counted while this character rests in a city or an inn with chat readable.") }
-	end
+	I.asked:SetShown(#idle.asked > 0)
+	I.asked:Fill(idle.asked)
+	I.ad:ClearAllPoints()
+	I.ad:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, #idle.asked > 0 and SV.adTop or SV.askedTop)
 	if S.Known and #S.Known() > 0 then I.ad:Enable() else I.ad:Disable() end
 end
 
@@ -3470,21 +3480,30 @@ local function fillServices(p)
 	if foot then p.funnel:Show() else p.funnel:Hide() end
 	p.title:SetText(ns.Upper(ns.T("Richieste adesso", "Requests now")))
 	T.FillServicesIdle(p, #rows == 0 and S.Enchanter())
-	-- An empty block: a short grey line, the whole sentence on hover.
-	local function empty(short, tip) return { { TX.muted .. short .. "|r", "", nil, tip } } end
+	-- The week and the services: each drawn once it has something, the next
+	-- one taking its place until then.
 	local week = S.Week()
-	local lines = T.WeekLines(week)
+	local lines, top = T.WeekLines(week), SV.weekTop
 	p.week:SetTitle(week.previous and ns.T("La settimana scorsa", "Last week") or ns.T("Questa settimana", "This week"))
-	p.week:Fill(#lines > 0 and lines or empty(ns.T("Niente contato ancora", "Nothing counted yet"), { ns.T("Niente contato ancora", "Nothing counted yet"),
-		ns.T("Le richieste si contano mentre questo personaggio è in città o in una locanda con la chat leggibile.",
-			"Requests are counted while this character rests in a city or an inn with chat readable.") }))
+	p.week:SetShown(#lines > 0)
+	p.week:Fill(lines)
+	if #lines > 0 then top = SV.logTop end
 	local s = S.ServiceSummary(SV.logRows)
 	lines = T.ServiceLogLines(s)
+	local any = #lines > 0
 	p.log:SetTitle(ns.T("I tuoi servizi", "Your services"))
-	p.log:Fill(#lines > 0 and lines or empty(ns.T("Nessun servizio ancora", "No service yet"), { ns.T("Nessun servizio ancora", "No service yet"),
-		ns.T("Uno scambio concluso con l'incantamento sull'oggetto si registra da solo.", "A trade completed with the enchant on the item is logged by itself.") }))
+	p.log:SetShown(any)
+	p.log:Place(top)
+	p.log:Fill(lines)
+	if any then top = top - (SV.logTop - SV.summaryTop) end
+	p.summary:ClearAllPoints()
+	p.summary:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, top)
+	if any then p.summary:Show() else p.summary:Hide() end
 	p.summary.text:SetText(T.ServiceSummaryText(s))
 	p.summary.tip = T.ServiceSummaryTip(s)
+	if any then top = top - (SV.summaryTop - SV.buyerTop) end
+	p.buyer:ClearAllPoints()
+	p.buyer:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, top)
 end
 
 -- The wheel over the Services tab.

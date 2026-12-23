@@ -310,7 +310,7 @@ end
 function K.AgeText(v)
 	local age = K.OldestPrice(v)
 	if not (age and age > K.STALE) then return nil end
-	local text = age >= 86400 and string.format(T("prezzi di %d g fa", "prices %d d old"), math.floor(age / 86400))
+	local text = age >= 2 * 86400 and string.format(T("prezzi di %d g fa", "prices %d d old"), math.floor(age / 86400))
 		or string.format(T("prezzi di %d h fa", "prices %d h old"), math.floor(age / 3600))
 	return AMBER .. text .. "|r"
 end

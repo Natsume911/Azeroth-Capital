@@ -1034,6 +1034,7 @@ function S.AgeText(s)
 	local minutes = math.floor((now() - (tonumber(s.at) or now())) / 60)
 	local text = (minutes < 1 and ns.T("scansione di adesso", "scan just now"))
 		or (minutes < 60 and string.format(ns.T("scansione di %d min fa", "scan %d min ago"), minutes))
+		or (minutes >= 48 * 60 and string.format(ns.T("scansione di %d g fa", "scan %d d ago"), math.floor(minutes / 1440)))
 		or string.format(ns.T("scansione di %d h fa", "scan %d h ago"), math.floor(minutes / 60))
 	local label = s.market ~= S.Market() and houseLabel(s.market)
 	if label then text = text .. " · " .. label end

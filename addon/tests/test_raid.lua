@@ -238,12 +238,12 @@ for _, b in ipairs(ns.Terminal.panes.production.crafts.rows) do
 	if b:IsShown() and has(b.left:GetText(), "Raid night") then found = true end
 end
 check(found, "the block in the Production tab")
--- Before any night: one row that says when it fills in.
+-- Before any night: nothing to show, so nothing shown.
 c.raid = nil
 mock.now = mock.now + 2
 mock.fire("BAG_UPDATE_DELAYED")
 rows = R.TerminalLines(10)
-check(#rows == 1 and has(rows[1][1], "it fills in after your first raid night"), "before any night: one sentence")
+check(#rows == 0, "before any night: no row")
 tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = POTION })
 check(not has(table.concat(tip.lines, "\n"), "raid night"), "and no tooltip line")
