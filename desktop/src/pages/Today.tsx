@@ -25,7 +25,7 @@ import { act, market, store, useLoad, useStore, type DetailMode } from "../store
 import { startFacts, useDashboard, useStage } from "../dashboard";
 import { setupNeed } from "../start";
 import { engine, type DataQualityInfo, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
-import { Chip, Disclosure, EmptyLine, HelpTip, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale } from "../components/ui";
+import { Chip, Disclosure, EmptyLine, HelpTip, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale, link } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ConnectCard, PricesAlone, connectGame } from "./Connect";
 import { GoldLink, StockRow, countdown, dayStart, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
@@ -651,7 +651,7 @@ function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldT
         {t.risk_note && (
           <div class="caption">
             {t.risk_note}{" "}
-            <a onClick={() => store.openSettings("strategia")}>{L("Impostazioni › Strategia", "Settings › Strategy")}</a>
+            <a {...link(() => store.openSettings("strategia"))}>{L("Impostazioni › Strategia", "Settings › Strategy")}</a>
           </div>
         )}
         {t.left_out.length > 0 && (
@@ -1630,7 +1630,7 @@ function RecordLine(p: { line: string }) {
   return (
     <div class="caption dx-goal-record">
       {p.line.slice(0, at)}
-      <a onClick={() => store.go("accounting")}>{open}</a>
+      <a {...link(() => store.go("accounting"))}>{open}</a>
     </div>
   );
 }

@@ -11,7 +11,7 @@ import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
-import { byNum, byText, Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, rangeScale, type Column, type RangeScale } from "../components/ui";
+import { byNum, byText, Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
 import "./Trading.css";
 
 type Tab = "vendor" | "flips" | "resale" | "disenchant" | "favor";
@@ -109,7 +109,7 @@ const name = (text: string) => (
 
 /** An item's name that opens its page. */
 const itemLink = (id: number, text: string) => (
-  <a class="tr-name" title={text} onClick={() => store.openItem(id, text)}>
+  <a class="tr-name" title={text} {...link(() => store.openItem(id, text))}>
     {text}
   </a>
 );

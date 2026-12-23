@@ -86,6 +86,70 @@ async function firstDrawing() {
   eq(shown, "1.2.3", "a state that arrives before the first frame is drawn");
 }
 
+// ---- without a mouse: a list's headings and rows, and what looks like a
+//      link, answer the keyboard as they answer a click
+async function keyboard() {
+  /** Enough of an element for Preact to draw into, its handlers called by hand. */
+  class El {
+    childNodes: El[] = [];
+    parentNode: El | null = null;
+    attrs: Record<string, unknown> = {};
+    heard: Record<string, (e: unknown) => void> = {};
+    style: Record<string, unknown> = {};
+    // (Preact asks the element which events it knows.)
+    onclick = null;
+    onfocusin = null;
+    onkeydown = null;
+    constructor(public localName: string, public data = "") {}
+    get firstChild() { return this.childNodes[0] ?? null; }
+    get nextSibling() { return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null; }
+    get nextElementSibling() { return this.nextSibling; }
+    get text(): string { return this.data + this.childNodes.map((c) => c.text).join(""); }
+    setAttribute(k: string, v: unknown) { this.attrs[k] = v; }
+    removeAttribute(k: string) { delete this.attrs[k]; }
+    addEventListener(k: string, f: (e: unknown) => void) { this.heard[k] = f; }
+    insertBefore(c: El, at: El | null) {
+      c.parentNode?.removeChild(c);
+      this.childNodes.splice(at ? this.childNodes.indexOf(at) : this.childNodes.length, 0, c);
+      c.parentNode = this;
+    }
+    removeChild(c: El) { this.childNodes = this.childNodes.filter((x) => x !== c); }
+    all(name: string): El[] { return this.childNodes.flatMap((c) => [...(c.localName === name ? [c] : []), ...c.all(name)]); }
+    focus() { this.fire("focusin"); }
+    fire(type: string, key = "") {
+      this.heard[type]?.call(this, { type, key, target: this, currentTarget: this, preventDefault() {}, stopPropagation() {} });
+    }
+  }
+  const g = globalThis as Record<string, unknown>;
+  g.document = { createElementNS: (_: string, name: string) => new El(name), createTextNode: (t: string) => new El("#text", t) };
+  g.requestAnimationFrame = (f: () => void) => setTimeout(f, 0);
+  const frame = () => new Promise((r) => setTimeout(r, 60));
+  const { h, render } = await import("preact");
+  const { Table, link } = await import("../desktop/src/components/ui");
+  const root = new El("div");
+  const opened: string[] = [];
+  const rows = ["Dreamfoil", "Arcanite Bar", "Mooncloth"];
+  const columns = [{ key: "name", title: "Item", sort: (a: string, b: string) => a.localeCompare(b), render: (r: string) => r }];
+  render(h(Table<string>, { rows, columns, rowKey: (r) => r, onRow: (r) => opened.push(r) }), root as unknown as Element);
+  await frame();
+  const body = () => root.all("tbody")[0].all("tr");
+  const stops = () => body().filter((r) => String(r.attrs.tabIndex ?? r.attrs.tabindex) === "0").map((r) => r.text);
+  eq(stops(), ["Dreamfoil"], "Tab reaches one row of a list");
+  body()[0].fire("keydown", "ArrowDown");
+  await frame();
+  eq(stops(), ["Arcanite Bar"], "the arrows move between the rows");
+  body()[1].fire("keydown", "Enter");
+  eq(opened, ["Arcanite Bar"], "Enter opens the row");
+  root.all("th")[0].fire("keydown", "Enter");
+  await frame();
+  eq(body().map((r) => r.text), ["Arcanite Bar", "Dreamfoil", "Mooncloth"], "Enter on a heading sorts");
+  eq(root.all("th")[0].attrs["aria-sort"], "ascending", "and says how");
+  const a = new El("div");
+  render(h("a", link(() => opened.push("link")), "What's new"), a as unknown as Element);
+  a.all("a")[0].fire("keydown", "Enter");
+  eq(opened.at(-1), "link", "a link opens with Enter");
+}
+
 // ---- without a character: one card, one button
 const none = { quote_count: 31_000, characters: [] };
 eq(stage(facts({ data: none })), "connect", "no character: connect the game");
@@ -153,7 +217,7 @@ eq(farmRate({ ...spot, hour: 12_000, low: 8_000, high: 18_000, basis: "typical" 
 // ---- the characters whose data is old, each named once
 eq(staleNames(["Liraen: auctions", "Liraen: bags", "Dara: bank", "Liraen: mail"]), "Liraen, Dara", "one name for each character, not one for each part");
 
-void late().then(firstDrawing).then(() => {
+void late().then(firstDrawing).then(keyboard).then(() => {
   if (failed) {
     console.error(`desktop-start-check: ${failed} failed`);
     process.exit(1);

@@ -16,7 +16,7 @@ import { act, market, store, useLoad, useStore, type AppState } from "../store";
 import { useDashboard } from "../dashboard";
 import { ShareGroup, privacyLines, privacyTitle } from "./ShareResults";
 import { engine, type AddonDiagnosticsInfo, type AppSettings, type BackupEntryInfo, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type LivesHorizonInfo, type MarketId, type UpdateInfo } from "../generated/engine";
-import { Confirm, Disclosure, NumberField, Segmented, Select, SettingRow, SettingsGroup, SliderField, Spinner, StatusChip, Tabs, Toggle, ToneIcon, type Tone } from "../components/ui";
+import { Confirm, Disclosure, NumberField, Segmented, Select, SettingRow, SettingsGroup, SliderField, Spinner, StatusChip, Tabs, Toggle, ToneIcon, type Tone, link } from "../components/ui";
 
 type Tab = "generale" | "gioco" | "strategia" | "dati" | "battlenet" | "notifiche" | "info";
 const TABS: Tab[] = ["generale", "gioco", "strategia", "dati", "battlenet", "notifiche", "info"];
@@ -1025,7 +1025,7 @@ function TkCredit() {
   return (
     <>
       {L("Vendite e prezzi orari per casa: ", "Sales and hourly prices per house: ")}
-      <a onClick={() => void act(() => call("app.open_url", { url: TK_URL }))}>
+      <a {...link(() => void act(() => call("app.open_url", { url: TK_URL })))}>
         auctionhouse.tk.gg <ExternalLink size={12} />
       </a>
       {L(" (dati derivati dall'API di Blizzard)", " (data derived from Blizzard's API)")}
@@ -1437,7 +1437,7 @@ function NotificationsTab(p: { s: AppSettings }) {
   const of = (kind: string) => list.filter((c) => c.kind === kind).map((c) => c.masked);
   const savedLine = (kind: string) => (of(kind).length ? L("Salvato: ", "Saved: ") + of(kind).join(", ") : null);
   const ntfyLink = (
-    <a onClick={() => void act(() => call("app.open_url", { url: "https://ntfy.sh" }))}>
+    <a {...link(() => void act(() => call("app.open_url", { url: "https://ntfy.sh" })))}>
       {L("Cos'è ntfy", "What is ntfy")} <ExternalLink size={11} />
     </a>
   );
@@ -1578,7 +1578,7 @@ function AboutTab(p: { app: AppState }) {
           </button>
         </SettingRow>
         <SettingRow label="Discord" helper={L("Le novità di ogni versione, aiuto e idee.", "News of each version, help and ideas.")}>
-          <a onClick={() => void act(() => call("app.open_url", { url: DISCORD_URL }))}>
+          <a {...link(() => void act(() => call("app.open_url", { url: DISCORD_URL })))}>
             {L("Entra nel Discord", "Join the Discord")} <ExternalLink size={12} />
           </a>
         </SettingRow>
@@ -1595,7 +1595,7 @@ function AboutTab(p: { app: AppState }) {
       <SettingsGroup title={L("Note legali e fonti", "Legal and sources")}>
         <SettingRow
           label={
-            <a onClick={() => void act(() => call("app.open_url", { url: "https://umbralmarket.com/forever" }))}>
+            <a {...link(() => void act(() => call("app.open_url", { url: "https://umbralmarket.com/forever" })))}>
               Data by Umbral Market <ExternalLink size={12} />
             </a>
           }
@@ -1603,7 +1603,7 @@ function AboutTab(p: { app: AppState }) {
         />
         <SettingRow
           label={
-            <a onClick={() => void act(() => call("app.open_url", { url: TK_URL }))}>
+            <a {...link(() => void act(() => call("app.open_url", { url: TK_URL })))}>
               auctionhouse.tk.gg <ExternalLink size={12} />
             </a>
           }
@@ -1656,7 +1656,7 @@ function WorldSourceRow() {
   return (
     <SettingRow
       label={
-        <a onClick={() => void act(() => call("app.open_url", { url: WORLD_URL }))}>
+        <a {...link(() => void act(() => call("app.open_url", { url: WORLD_URL })))}>
           {L("Dati del mondo: Efficient Games", "World data: Efficient Games")} <ExternalLink size={12} />
         </a>
       }
@@ -1764,7 +1764,7 @@ function UpdateRow() {
     control = (
       <>
         <StatusChip tone="gold" text={Lf("Disponibile la {latest}", "Version {latest} available", { latest: info.latest })} />
-        <a onClick={() => void act(() => call("app.open_url", { url: info.page }))}>{L("Novità", "What's new")}</a>
+        <a {...link(() => void act(() => call("app.open_url", { url: info.page })))}>{L("Novità", "What's new")}</a>
         {installable && (
           <button class="btn primary" disabled={app?.updating} onClick={() => void act(() => call("app.install_update"))}>
             {app?.updating ? <Spinner /> : null}

@@ -12,7 +12,7 @@ import { DashboardData, useDashboard } from "./dashboard";
 import { hasCharacter } from "./start";
 import { SECTIONS, SETTINGS_ICON, placeTitle, sectionOf, tabTitle, type Section } from "./nav";
 import { engine, type Dashboard, type PlainErrorInfo } from "./generated/engine";
-import { Coins, Dialog, Disclosure, Segmented, Spinner, Tabs } from "./components/ui";
+import { Coins, Dialog, Disclosure, Segmented, Spinner, Tabs, link } from "./components/ui";
 import { SearchPalette, searchShortcut } from "./components/SearchPalette";
 import { TodayPage } from "./pages/Today";
 import { DashboardPage } from "./pages/Dashboard";
@@ -198,7 +198,7 @@ function UpdateBanner() {
         <div class="strong">{Lf("Disponibile Azeroth Capital {latest} (hai la {current}).", "Azeroth Capital {latest} is available (you have {current}).", { latest: u.latest, current: u.current })}</div>
         <div class="caption">{L("L'aggiornamento tiene i tuoi dati e porta con sé l'addon aggiornato.", "Updating keeps your data and brings the updated addon along.")}</div>
       </div>
-      <a onClick={() => void call("app.open_url", { url: u.page })}>{L("Novità", "What's new")}</a>
+      <a {...link(() => void call("app.open_url", { url: u.page }))}>{L("Novità", "What's new")}</a>
       <button class="btn primary" disabled={app?.updating} onClick={() => void act(() => call("app.install_update"))}>
         {app?.updating ? <Spinner /> : null}
         {L("Aggiorna ora", "Update now")}
@@ -284,7 +284,7 @@ function Attribution(p: { source?: string | null }) {
     case "umbral":
       return (
         <span>
-          <a onClick={() => void call("app.open_url", { url: "https://umbralmarket.com/forever" })}>Data by Umbral Market</a> · {L("volumi: TradeSkillMaster", "volumes: TradeSkillMaster")}
+          <a {...link(() => void call("app.open_url", { url: "https://umbralmarket.com/forever" }))}>Data by Umbral Market</a> · {L("volumi: TradeSkillMaster", "volumes: TradeSkillMaster")}
         </span>
       );
     case "blizzard":
