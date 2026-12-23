@@ -44,6 +44,23 @@ Parity = {
 		{ first = 0, usual = 100, expired = 0 },
 		{ first = 100, usual = 0, expired = 0 },
 	},
+	-- The first real price of a book, the bait skipped: `levels` the cheapest
+	-- prices and their units, `total` every unit on sale, `sold` the sales a
+	-- day when known. What a dump is told from and a new auction is priced
+	-- by. pricing.rs `first_price`, Guard.lua `G.Book`'s `first`.
+	first_price = {
+		{ levels = { { 1000, 50 }, { 1010, 50 } }, total = 100, first = 1000 },
+		{ levels = { { 500, 1 }, { 1000, 50 } }, total = 100, first = 1000 }, -- one unit far under
+		{ levels = { { 500, 10 }, { 1000, 90 } }, total = 100, first = 500 }, -- ten units are a price
+		{ levels = { { 500, 10 }, { 1000, 90 } }, total = 100, sold = 600, first = 1000 }, -- but not where fifty sell in two hours
+		{ levels = { { 500, 10 }, { 1000, 90 } }, total = 100, sold = 100, first = 500 },
+		{ levels = { { 500, 60 }, { 1000, 40 } }, total = 100, sold = 100000, first = 500 }, -- half of what is on sale is always one
+		{ levels = { { 910, 1 }, { 1000, 50 } }, total = 51, first = 910 }, -- a tenth under: no bait
+		{ levels = { { 899, 1 }, { 1000, 50 } }, total = 51, first = 1000 },
+		{ levels = { { 5000000, 1 }, }, total = 1, first = 5000000 }, -- (the wall of one unit: the market value, the same)
+		{ levels = { { 1, 1 }, { 5000, 5 } }, total = 6, first = 5000 },
+		{ levels = { { 200, 200 }, { 1000, 25 } }, total = 225, sold = 20, first = 200 }, -- two hundred of one unit
+	},
 	-- Whether the usual price is a level a fall can be told from: the days
 	-- before today, none at a third of it or less (a market reset that
 	-- ended). dip.rs `settled`, Guard.lua `G.Settled`.
