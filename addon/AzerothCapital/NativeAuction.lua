@@ -255,6 +255,19 @@ function A.ChipLabel(e)
 	return dot .. string.format("%s ×%d max %s", tostring(e.name or ("#" .. tostring(e.i))), e.need, ns.Coins(e.max))
 end
 
+-- The shopping list's lines in a tooltip: the first A.HOVER, then how many
+-- more there are (47 of them covered the screen; /ac shop lists them all).
+A.HOVER = 10
+local function listLines(tt, lines)
+	for k, e in ipairs(lines) do
+		if k > A.HOVER then
+			tt:AddLine(string.format(T("+%d altre", "+%d more"), #lines - A.HOVER) .. " · /ac shop", 0.6, 0.6, 0.6)
+			break
+		end
+		tt:AddLine(A.ChipText(e), 1, 1, 1)
+	end
+end
+
 local function chipTooltip(self)
 	local e = self.entry
 	-- A chip of its own (the way back, the remembered recipe, Auctionator's
@@ -269,7 +282,7 @@ local function chipTooltip(self)
 	GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 	if self.rest then
 		GameTooltip:AddLine(T("Altre righe da comprare", "More lines to buy"), 0.85, 0.72, 0.4)
-		for _, r in ipairs(self.rest) do GameTooltip:AddLine(A.ChipText(r), 1, 1, 1) end
+		listLines(GameTooltip, self.rest)
 		GameTooltip:AddLine(T("Il tasto del Prossimo passo le cerca una dopo l'altra.", "The Next step key searches them one after another."), 0.6, 0.6, 0.6, true)
 	else
 		GameTooltip:AddLine(tostring(e.name), 0.85, 0.72, 0.4)
@@ -544,7 +557,7 @@ function A.RefreshChips()
 		actions[b] = function() A.ShopToday() end
 		tips[b] = function(tt)
 			tt:AddLine(T("Compra la lista di oggi con Auctionator", "Buy today's list with Auctionator"), 0.85, 0.72, 0.4)
-			for _, e in ipairs(lines) do tt:AddLine(A.ChipText(e), 1, 1, 1) end
+			listLines(tt, lines)
 			tt:AddLine(T("Clic: la scheda Shopping di Auctionator cerca queste righe, con la quantità e il prezzo massimo. Compri coi suoi pulsanti.", "Click: Auctionator's Shopping tab searches these lines, with the quantity and the most to pay. You buy with its buttons."), 0.6, 0.6, 0.6, true)
 		end
 		x = place(bar, b, T("Compra la lista di oggi con Auctionator", "Buy today's list with Auctionator"), x)
