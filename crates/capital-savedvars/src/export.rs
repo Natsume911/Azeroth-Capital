@@ -557,6 +557,22 @@ pub struct ScannedItem {
     pub market_value: i64,
     /// (unit price, units), cheapest first.
     pub levels: Vec<(i64, u64)>,
+    /// Its versions on sale ("of the Bear"…), when the scan kept them apart:
+    /// the figures above count every version together.
+    pub variants: Vec<ScannedVariant>,
+}
+
+/// One version of a piece of gear in the scan, under its key as the app
+/// writes it (`s:<suffix>`, `b:<bonus ids>`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScannedVariant {
+    pub variant: String,
+    pub min_unit: i64,
+    pub quantity: u64,
+    pub auctions: u32,
+    pub market_value: i64,
+    /// (unit price, units), cheapest first.
+    pub levels: Vec<(i64, u64)>,
 }
 
 /// The addon's own health, for the app's Settings.
@@ -2337,12 +2353,40 @@ fn parse_flip_event(e: &LuaTable) -> Option<capital_core::vendor_flip::FlipEvent
     })
 }
 
+/// The versions of one item in a scan, at most 200.
+fn parse_versions(t: &crate::lua::LuaTable) -> Vec<ScannedVariant> {
+    let mut out = Vec::new();
+    for (key, value) in t.entries.iter().take(200) {
+        let (crate::lua::LuaKey::Str(variant), Some(text)) = (key, value.as_str()) else { continue };
+        let ids = variant.strip_prefix("s:").or_else(|| variant.strip_prefix("b:")).unwrap_or("");
+        if ids.is_empty() || variant.len() > 64 || !ids.bytes().all(|b| b.is_ascii_digit() || b == b',' || b == b'-') || text.len() > 400 {
+            continue;
+        }
+        let Ok(v) = text.split(' ').map(str::parse::<i64>).collect::<Result<Vec<i64>, _>>() else { continue };
+        if v.len() < 4 || v[..4].iter().any(|x| *x <= 0 || *x >= 1_000_000_000_000) {
+            continue;
+        }
+        out.push(ScannedVariant {
+            variant: variant.clone(),
+            min_unit: v[0],
+            quantity: v[1] as u64,
+            auctions: u32::try_from(v[2]).unwrap_or(1),
+            market_value: v[3],
+            levels: v[4..].chunks_exact(2).filter(|l| l[0] > 0 && l[1] > 0).map(|l| (l[0], l[1] as u64)).collect(),
+        });
+    }
+    out.sort_by(|a, b| a.variant.cmp(&b.variant));
+    out
+}
+
 /// One full auction house scan made in game:
 /// `{ at, market, listings, items = { [id] = { min, qty, auctions, mv, { p1, q1, p2, q2, … } } } }`.
 /// A newer addon also notes who sells each item (`names`, and a sixth
 /// field per item, "sellers top share level…"): the app reads the prices
-/// and leaves the names alone.
+/// and leaves the names alone. It keeps the versions of a piece of gear
+/// apart too: `variants = { [id] = { ["s:5"] = "min qty auctions mv p1 q1 …" } }`.
 fn parse_scan(t: &crate::lua::LuaTable) -> Option<AuctionScan> {
+    let versions = t.get("variants").and_then(LuaValue::as_table);
     let at = t.get("at").and_then(LuaValue::as_i64).unwrap_or(0);
     let market = t.get("market").and_then(LuaValue::as_str).unwrap_or("").to_string();
     let valid_market = market.split('/').count() == 3 && market.len() <= 64 && market.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
@@ -2374,6 +2418,7 @@ fn parse_scan(t: &crate::lua::LuaTable) -> Option<AuctionScan> {
                     auctions: num(3).and_then(|v| u32::try_from(v).ok()).unwrap_or(1),
                     market_value: num(4).filter(|v| *v > 0).unwrap_or(min),
                     levels,
+                    variants: versions.and_then(|v| v.get_index(*id)).and_then(LuaValue::as_table).map(parse_versions).unwrap_or_default(),
                 });
             }
         }

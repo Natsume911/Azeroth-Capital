@@ -281,6 +281,59 @@ do
 	ns.Touch()
 end
 
+-- ----------------------------------- the bargains, and gear in versions
+do
+	local T, H, N, R, Q = ns.Terminal, ns.History, ns.Native, ns.Resale, ns.Queue
+	-- The order is the profit expected at the prices found, not what would
+	-- be left paying the most each is worth.
+	local CHEAP, MANY, DUST = 990, 991, 992
+	AzerothCapitalAppData = { version = 3, generated = mock.now - 600, market = ALLIANCE, prices = {}, usual = {}, unsettled = {}, posts = {}, crafts = {}, deals = {
+		{ i = MANY, n = 10, max = 1000, sell = 1300, p = 2000, u = 4, name = "Many" }, -- (10 at the most: 2350)
+		{ i = CHEAP, n = 1, max = 8000, sell = 10000, p = 7000, name = "Cheap" }, -- (at the most: 1500)
+		{ i = DUST, n = 2, max = 500, sell = 800, name = "Older app" }, -- (no profit sent: at the most, 520)
+	} }
+	ns.Touch()
+	mock.player.money = 100000000
+	local order = {}
+	for k, r in ipairs(T.DealLines(5)) do order[k] = r[3] end
+	check(table.concat(order, " ") == "990 991 992", "the bargains by their expected profit: " .. table.concat(order, " "))
+	local d = AzerothCapitalAppData.deals
+	check(Q.DealProfit(d[1]) == 2000 and Q.DealProfit(d[1], 2) == 1000 and Q.DealProfit(d[2]) == 7000 and Q.DealProfit(d[3], 2, 0.05) == 520, "fewer units: their share")
+	local row = T.DealLines(5)[1]
+	check(has(row[2], ns.Money(7000)) and has(table.concat(row[4], "\n"), "Agli ultimi prezzi letti rende circa"), "the row and its tooltip say the same figure: " .. tostring(row[2]))
+	-- Over a copy "of the Bear", the plain item's bargain is not advised.
+	mock.itemInfo[CHEAP] = { "Demo Tunic", 2, 25, 20, 1, 100, 4, 1, 0 }
+	local plain = N.Verdict(CHEAP, "|Hitem:990::::::::25:::::::|h[Demo Tunic]|h")
+	local bear = N.Verdict(CHEAP, "|Hitem:990::::::1187:12:25:::::::|h[Demo Tunic of the Bear]|h")
+	check(plain and plain.kind == "buy" and plain.figure == 7000, "the plain copy: the bargain, its one figure: " .. tostring(plain and plain.text) .. " " .. tostring(plain and plain.figure))
+	check(not (bear and bear.kind == "buy"), "a version is no copy of it: " .. tostring(bear and bear.text))
+	AzerothCapitalAppData = nil
+	-- From the addon's own scans: gear seen in versions is no bargain, since
+	-- the cheap one and the usual price are different versions.
+	AzerothCapitalDB.history = nil
+	local GEAR, HERB = 4035, 2453
+	local function days(id)
+		local h = AzerothCapitalDB.history[ALLIANCE]
+		h.items[id] = string.format("%d:1000:1000:50:40;%d:1000:1000:50:40;%d:1000:1000:50:40", today - 3, today - 2, today - 1)
+	end
+	AzerothCapitalDB.history = { [ALLIANCE] = { items = {}, scans = {}, hours = { [today - 3] = 24, [today - 2] = 24, [today - 1] = 24 }, day = today } }
+	days(GEAR) days(HERB)
+	local parsed = { [GEAR] = { 500, 50, 10, 1000, { 500, 3, 1000, 47 } }, [HERB] = { 500, 50, 10, 1000, { 500, 3, 1000, 47 } } }
+	local function found(variants)
+		local out = {}
+		for _, l in ipairs(H.WorkDeals(ALLIANCE, { at = mock.now, market = ALLIANCE, items = parsed, variants = variants })) do out[#out + 1] = l.i end
+		table.sort(out)
+		return table.concat(out, " ")
+	end
+	local all = found(nil)
+	check(all == HERB .. " " .. GEAR, "two items at half their usual price: " .. all)
+	check(found({ [GEAR] = { ["s:5"] = "500:3:3:500:500,3" } }) == tostring(HERB), "one sold in versions: no bargain: " .. found({ [GEAR] = { ["s:5"] = "500:3:3:500:500,3" } }))
+	AzerothCapitalDB.history[ALLIANCE].variants = { [GEAR] = { ["s:9"] = string.format("%d:900:900:5:0", today - 1) } }
+	check(found(nil) == tostring(HERB) and H.Versions(GEAR, ALLIANCE) and not H.Versions(HERB, ALLIANCE), "nor when this scan could not read its links but the week did")
+	AzerothCapitalDB.history = nil
+	ns.Touch()
+end
+
 check(#mock.violations == 0, "nothing restricted was called")
 io.write(string.format("prices tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

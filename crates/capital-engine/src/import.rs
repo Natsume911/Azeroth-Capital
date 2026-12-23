@@ -73,33 +73,36 @@ pub struct ImportReport {
 /// sales: each item keeps the sales a day (and 24 h change) the previous
 /// snapshot knew. An item the previous snapshot listed and the scan did not
 /// find is sold out: kept, at its last market value, with nothing on sale.
+/// The versions of a piece of gear ("of the Bear"…) keep their own prices
+/// beside the item's, which count them all together
+/// ([`capital_core::pricing::PriceBook::versioned`]).
 pub(crate) fn scan_snapshot(scan: &capital_savedvars::export::AuctionScan, market: &MarketKey, previous: Option<&MarketSnapshot>) -> MarketSnapshot {
     use capital_core::auctions::{PriceLevel, PriceQuote};
     let before: std::collections::HashMap<u32, &PriceQuote> =
         previous.map(|p| p.quotes.iter().filter(|q| q.variant.is_empty()).map(|q| (q.item_id, q)).collect()).unwrap_or_default();
+    // The median of the units seen (levels beyond the kept ones count at the
+    // last kept price).
+    let median_of = |quantity: u64, market_value: i64, levels: &[(i64, u64)]| {
+        let mut seen = 0;
+        levels
+            .iter()
+            .find(|(_, q)| {
+                seen += q;
+                seen >= quantity.div_ceil(2)
+            })
+            .map_or(market_value, |(p, _)| *p)
+    };
     let mut quotes: Vec<PriceQuote> = scan
         .items
         .iter()
         .map(|i| {
             let old = before.get(&i.item_id);
-            // The median of the units seen (levels beyond the kept ones count
-            // at the last kept price).
-            let half = i.quantity.div_ceil(2);
-            let mut seen = 0;
-            let mut median = i.market_value;
-            for (p, q) in &i.levels {
-                seen += q;
-                if seen >= half {
-                    median = *p;
-                    break;
-                }
-            }
             PriceQuote {
                 item_id: i.item_id,
                 variant: String::new(),
                 min_buyout: i.min_unit,
                 market_value: i.market_value,
-                median,
+                median: median_of(i.quantity, i.market_value, &i.levels),
                 quantity: i.quantity,
                 auctions: i.auctions,
                 sold_per_day: old.and_then(|o| o.sold_per_day),
@@ -110,6 +113,22 @@ pub(crate) fn scan_snapshot(scan: &capital_savedvars::export::AuctionScan, marke
             }
         })
         .collect();
+    for (i, v) in scan.items.iter().flat_map(|i| i.variants.iter().map(move |v| (i, v))) {
+        quotes.push(PriceQuote {
+            item_id: i.item_id,
+            variant: v.variant.clone(),
+            min_buyout: v.min_unit,
+            market_value: v.market_value,
+            median: median_of(v.quantity, v.market_value, &v.levels),
+            quantity: v.quantity,
+            auctions: v.auctions,
+            sold_per_day: None,
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: v.levels.iter().map(|(p, q)| PriceLevel { price: *p, quantity: *q }).collect(),
+        });
+    }
     let found: std::collections::HashSet<u32> = scan.items.iter().map(|i| i.item_id).collect();
     for (id, q) in before {
         if !found.contains(&id) && q.market_value > 0 {
@@ -121,7 +140,7 @@ pub(crate) fn scan_snapshot(scan: &capital_savedvars::export::AuctionScan, marke
             quotes.push(gone);
         }
     }
-    quotes.sort_by_key(|q| q.item_id);
+    quotes.sort_by(|a, b| a.item_id.cmp(&b.item_id).then_with(|| a.variant.cmp(&b.variant)));
     MarketSnapshot { market: market.clone(), source: SourceKind::AddonScan, taken_at: scan.at, quotes }
 }
 
@@ -877,6 +896,44 @@ mod scan_tests {
         assert_eq!(after.quotes.len(), before.quotes.len());
         // The same save again: nothing new.
         assert_eq!(e.import_saved_variables(&text, now + 800).unwrap().scanned_items, 0);
+    }
+
+    #[test]
+    fn gear_in_versions_is_no_bargain_from_an_in_game_scan() {
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        // Two versions of 900002, one far under the other: the item's own
+        // row counts them together.
+        let text = |variants: &str| {
+            format!(
+                "AzerothCapitalDB = {{ schema = 2, characters = {{}}, scan = {{ at = {}, market = \"{}\", listings = 40, items = {{ [900002] = {{ 1000, 40, 40, 9000, {{ 1000, 2, 9000, 38 }} }} }}{variants} }} }}",
+                now + 600,
+                market.id()
+            )
+        };
+        let flips = |save: &str| {
+            let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+            e.seed_demo(now).unwrap();
+            e.import_saved_variables(save, now + 700).unwrap();
+            let mut snap = e.db().latest_snapshot(&market).unwrap().unwrap();
+            let items = e.db().items().unwrap();
+            for q in snap.quotes.iter_mut().filter(|q| q.item_id == 900_002 && q.is_base()) {
+                (q.sold_per_day, q.avg_sale, q.change_24h) = (Some(100.0), None, None);
+            }
+            let book = capital_core::pricing::PriceBook::new(&snap, &items, capital_core::fees::FeeSchedule::FACTION);
+            let found = capital_core::trading::find_flips(&book, &Default::default(), &capital_core::trading::FlipParams { budget: 100_000_000, ..Default::default() });
+            (book.versioned(900_002), found.iter().any(|f| f.item_id == 900_002), snap)
+        };
+        let (versioned, offered, _) = flips(&text(""));
+        assert_eq!((versioned, offered), (false, true), "a plain item far under its value");
+        let (versioned, offered, snap) = flips(&text(", variants = { [900002] = { [\"s:5\"] = \"1000 2 2 1000 1000 2\", [\"b:7,9\"] = \"9000 38 38 9000 9000 38\", [\"x\"] = \"1 1 1 1\", [\"s:6\"] = \"broken\" } }"));
+        assert_eq!((versioned, offered), (true, false), "its cheap version is another item");
+        let of = |v: &str| snap.quotes.iter().find(|q| q.item_id == 900_002 && q.variant == v).map(|q| (q.min_buyout, q.market_value, q.median, q.quantity, q.auctions));
+        assert_eq!(of("s:5"), Some((1_000, 1_000, 1_000, 2, 2)));
+        assert_eq!(of("b:7,9"), Some((9_000, 9_000, 9_000, 38, 38)));
+        assert_eq!(snap.quotes.iter().filter(|q| q.item_id == 900_002).count(), 3, "a key or a text the addon does not write is left out");
     }
 
     #[test]

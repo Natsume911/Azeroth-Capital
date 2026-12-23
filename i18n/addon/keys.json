@@ -405,6 +405,7 @@
   "At the trainer it costs %s (read in the trainer's window).": {"it": ["All'istruttore costa %s (letto nella sua finestra)."], "files": ["addon/AzerothCapital/Planner.lua"]},
   "At your pace you can buy it %s.": {"it": ["Al tuo passo lo compri %s."], "files": ["addon/AzerothCapital/Want.lua"]},
   "Attack power": {"it": ["Potenza d'attacco"], "files": ["addon/AzerothCapital/Market.lua"]},
+  "At the last prices read it earns about %s in all.": {"it": ["Agli ultimi prezzi letti rende circa %s in tutto."], "files": ["addon/AzerothCapital/Terminal.lua"]},
   "Auction house": {"it": ["Asta", "Casa d'aste"], "files": ["addon/AzerothCapital/Commands.lua", "addon/AzerothCapital/Goal.lua"]},
   "Auction house closed: copy the name and paste it in its search": {"it": ["Asta chiusa: copia il nome e incollalo nella sua ricerca"], "files": ["addon/AzerothCapital/Terminal.lua"]},
   "Auction house: buying": {"it": ["Casa d'aste: acquisto"], "files": ["addon/AzerothCapital/Selftest.lua"]},

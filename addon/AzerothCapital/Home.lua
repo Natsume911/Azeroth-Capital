@@ -346,9 +346,8 @@ local function bargains(out)
 	if not (T and T.Deals) then return end
 	local deals, cut, own = T.Deals()
 	for _, l in ipairs(deals) do
-		local n, max, sell = num(l.n), num(l.max), num(l.sell)
+		local n, max = num(l.n), num(l.max)
 		if n > 0 then
-			local net = (l.vendor or l.de) and sell or math.floor(sell * (1 - cut))
 			local legs = { { at = "auction", work = A.buy } }
 			local why, sale
 			if l.de then
@@ -369,7 +368,7 @@ local function bargains(out)
 				what = string.format(ns.T("%d× %s: occasione", "%d× %s: bargain"), n, ns.Plain(l.name or name(l.i))),
 				where = string.format(ns.T("casa d'aste · fino a %s l'uno", "auction house · up to %s each"), ns.Coins(max)),
 				why = own and (why .. ns.T(" · dalle tue scansioni", " · from your scans")) or why,
-				gold = (net - max) * n, sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n,
+				gold = ns.Queue.DealProfit(l, n, cut), sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n,
 				n = n, max = max,
 			}
 		end

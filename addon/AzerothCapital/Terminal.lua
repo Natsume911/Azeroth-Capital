@@ -460,8 +460,8 @@ end
 -- again at the auction house (after the cut) or to a merchant; gear to
 -- buy and disenchant («Da disincantare», what it gives on average); what a
 -- merchant sells for less than the auction house nets («Dal mercante
--- all'asta», where, the profit of a unit: Resale.lua). The most earned
--- first.
+-- all'asta», where, the profit of a unit: Resale.lua). The highest expected
+-- profit first (AuctionQueue.lua Q.DealProfit), as in the app.
 function T.DealLines(limit)
 	local rows = {}
 	local deals, cut, own = T.Deals()
@@ -477,7 +477,7 @@ function T.DealLines(limit)
 		local name = ns.Plain(l.name or "")
 		if l.de then
 			-- What one gives disenchanted is already net, and an average.
-			local gain = (sell - max) * n
+			local gain = ns.Queue.DealProfit(l, n, cut)
 			local right = "max " .. money(max) .. (gain > 0 and ("  " .. TX.gain .. ns.T("in media +", "avg +") .. short(gain) .. "|r") or "")
 			local average, observed
 			if D then average, observed = D.AverageText(l) end
@@ -492,7 +492,7 @@ function T.DealLines(limit)
 			rows[#rows + 1] = { gain, k, { TX.teal .. ns.T("Da disincantare", "To disenchant") .. "|r " .. string.format("%d× %s", n, name), right, l.i, tip } }
 		else
 			local net = l.vendor and sell or math.floor(sell * (1 - cut))
-			local gain = (net - max) * n
+			local gain, expected = ns.Queue.DealProfit(l, n, cut)
 			local right = "max " .. money(max) .. (gain > 0 and ("  " .. TX.gain .. "+" .. short(gain) .. "|r") or "")
 			local tip = { name, string.format(ns.T("Compra fino a %d, a non più di %s l'uno.", "Buy up to %d, at no more than %s each."), n, money(max)) }
 			if n < upTo then
@@ -502,6 +502,9 @@ function T.DealLines(limit)
 				tip[#tip + 1] = string.format(ns.T("Rivendi a un mercante qualsiasi a %s l'uno: guadagno sicuro, senza taglio.", "Sell to any merchant at %s each: a sure profit, with no cut."), money(sell))
 			else
 				tip[#tip + 1] = string.format(ns.T("Rimetti all'asta a %s: dopo il taglio del %d%% restano %s l'uno.", "List again at %s: after the %d%% cut %s each is left."), money(sell), math.floor(cut * 100 + 0.5), money(net))
+			end
+			if expected and gain > 0 then
+				tip[#tip + 1] = string.format(ns.T("Agli ultimi prezzi letti rende circa %s in tutto.", "At the last prices read it earns about %s in all."), money(gain))
 			end
 			if own then
 				tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: circa %.0f venduti al giorno (stima), una settimana di prezzi.", "From your scans: about %.0f sold a day (estimate), a week of prices."), tonumber(l.sold) or 0)

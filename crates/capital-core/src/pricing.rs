@@ -230,6 +230,9 @@ impl PriceBook {
             sell_strategy: SellStrategy::default(),
             taken_at: snapshot.taken_at,
             usual: HashMap::new(),
+    /// The gear whose price counts several versions together
+    /// ([`PriceBook::versioned`]).
+    versioned: HashSet<ItemId>,
             fresh: HashMap::new(),
             unsettled: HashSet::new(),
             craft_rule: SaleRule::TodayHeld,
@@ -250,6 +253,11 @@ impl PriceBook {
         self.usual = usual.into_iter().filter(|(_, p)| *p > 0).collect();
         self
     }
+            versioned: if snapshot.source == crate::auctions::SourceKind::AddonScan {
+                snapshot.quotes.iter().filter(|q| !q.is_base()).map(|q| q.item_id).collect()
+            } else {
+                HashSet::new()
+            },
 
     /// The items whose price level a hotfix changed within the usual
     /// price's window, with when the new level started counting
@@ -284,6 +292,15 @@ impl PriceBook {
 
     /// The price to hold to instead of following a dump of the item, once
     /// `expired` of the player's auctions of it ran out
+    /// Whether the item is gear on sale in several versions ("of the
+    /// Bear"…) whose price here counts them all together: a scan made in
+    /// game, which sums an item's listings. The cheapest is then another
+    /// version's, so nothing is bought to resell on it. A house's own feed
+    /// prices the plain copies alone.
+    pub fn versioned(&self, item: ItemId) -> bool {
+        self.versioned.contains(&item)
+    }
+
     /// ([`crate::dip::hold_price`]); `None` to follow the market.
     pub fn held_price(&self, item: ItemId, expired: u32) -> Option<Copper> {
         crate::dip::hold_price(self.first_price(item)?, self.level_price(item)?, expired)

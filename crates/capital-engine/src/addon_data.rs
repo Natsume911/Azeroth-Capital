@@ -104,6 +104,11 @@ pub struct DealLine {
     /// Bought to disenchant (`de = true`): `sell_unit` is then what
     /// disenchanting one is expected to give, on average, net of the cut.
     pub de: bool,
+    /// What it is expected to earn in all, at the prices it was found at,
+    /// and the units that counts (`p`, and `u` when not `n`): the addon
+    /// shows it and puts the bargains in its order.
+    pub profit: i64,
+    pub units: u64,
     /// The number of the advice this line is (`k`): the addon writes it
     /// beside what it does from the line.
     pub advice: Option<i64>,
@@ -627,6 +632,16 @@ fn advice_field(advice: Option<i64>) -> String {
     advice.filter(|k| *k > 0).map(|k| format!(" k = {k},")).unwrap_or_default()
 }
 
+/// ` p = N,` for a bargain's expected profit in all, and ` u = N,` for the
+/// units it counts when they are not the line's own.
+fn profit_field(d: &DealLine) -> String {
+    if d.profit <= 0 || d.units == 0 {
+        return String::new();
+    }
+    let units = if d.units == d.quantity { String::new() } else { format!(" u = {},", d.units) };
+    format!(" p = {},{units}", d.profit)
+}
+
 /// ` sells = { d = days, q = units on sale ahead, v = sold a day },` for a
 /// planned batch whose sales a day are known, nothing otherwise.
 fn sells_field(sells: Option<(f64, u64, f64)>) -> String {
@@ -793,11 +808,12 @@ pub fn render(p: &AddonPayload) -> String {
     for d in &p.deals {
         let _ = writeln!(
             s,
-            "\t\t{{ i = {}, n = {}, max = {}, sell = {},{}{}{} name = {} }},",
+            "\t\t{{ i = {}, n = {}, max = {}, sell = {},{}{}{}{} name = {} }},",
             d.item_id,
             d.quantity,
             d.max_unit,
             d.sell_unit,
+            profit_field(d),
             if d.vendor { " vendor = true," } else { "" },
             if d.de { " de = true," } else { "" },
             advice_field(d.advice),
@@ -1407,6 +1423,8 @@ impl Engine {
                     sell_unit: f.vendor_sell,
                     vendor: true,
                     de: false,
+                    profit: f.profit,
+                    units: f.quantity,
                 });
                 // In game the ceiling decides on the live listings: up to
                 // what the player's share of the sales can resell.
@@ -1419,6 +1437,8 @@ impl Engine {
                     sell_unit: f.sell_unit,
                     vendor: false,
                     de: false,
+                    profit: f.total_profit,
+                    units: f.quantity,
                 });
                 let mut seen = std::collections::HashSet::new();
                 vendor.chain(flips).filter(|d| d.max_unit > 0 && seen.insert(d.item_id)).collect()
@@ -1445,6 +1465,8 @@ impl Engine {
                 sell_unit: d.expected,
                 vendor: false,
                 de: true,
+                profit: d.profit,
+                units: d.quantity,
             }));
         }
         let resales = match (trading.as_ref(), character) {
@@ -1958,8 +1980,8 @@ mod tests {
             paid: vec![(2447, 1_400, 60), (765, 0, 3)],
             shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false, advice: Some(3), used_for: vec![] }],
             deals: vec![
-                DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true, de: false, advice: None },
-                DealLine { item_id: 4, name: "Helm \"x\"".into(), quantity: 3, max_unit: 3_040, sell_unit: 3_800, vendor: false, de: true, advice: Some(8) },
+                DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true, de: false, profit: 80, units: 2, advice: None },
+                DealLine { item_id: 4, name: "Helm \"x\"".into(), quantity: 3, max_unit: 3_040, sell_unit: 3_800, vendor: false, de: true, profit: 900, units: 1, advice: Some(8) },
             ],
             resales: vec![ResaleLine { item_id: 10, name: "Formula: \"x\"".into(), quantity: 2, buy_unit: 4_000, sell_unit: 9_800, net_unit: 9_160, npc_id: 7, merchant: "Merchant \"demo\"".into(), available: Some(1) }],
             posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30, market_unit: Some(15), advice: Some(4) }],
@@ -2121,6 +2143,10 @@ mod tests {
         let deals = t.get("deals").unwrap().as_table().unwrap();
         let vendor = deals.get_index(1).unwrap().as_table().unwrap();
         assert_eq!((vendor.get("vendor").and_then(|v| v.as_bool()), vendor.get("de")), (Some(true), None));
+        // What it earns in all, and the units that counts when fewer.
+        assert_eq!((vendor.get("p").unwrap().as_i64(), vendor.get("u")), (Some(80), None));
+        let gear = deals.get_index(2).unwrap().as_table().unwrap();
+        assert_eq!((gear.get("p").unwrap().as_i64(), gear.get("u").unwrap().as_i64()), (Some(900), Some(1)));
         let de = deals.get_index(2).unwrap().as_table().unwrap();
         assert_eq!((de.get("i").unwrap().as_i64(), de.get("n").unwrap().as_i64(), de.get("max").unwrap().as_i64(), de.get("sell").unwrap().as_i64()), (Some(4), Some(3), Some(3_040), Some(3_800)));
         assert_eq!((de.get("de").and_then(|v| v.as_bool()), de.get("vendor"), de.get("k").unwrap().as_i64(), de.get("name").unwrap().as_str()), (Some(true), None, Some(8), Some("Helm \"x\"")));

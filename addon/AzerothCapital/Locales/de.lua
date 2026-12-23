@@ -406,6 +406,7 @@ ns.AddCatalogue("de", {
 	["At the trainer it costs %s (read in the trainer's window)."] = "Beim Lehrer kostet es %s (aus seinem Fenster gelesen).",
 	["At your pace you can buy it %s."] = "In deinem Tempo kannst du es %s kaufen.",
 	["Attack power"] = "Angriffskraft",
+	["At the last prices read it earns about %s in all."] = "Zu den zuletzt gelesenen Preisen bringt es insgesamt etwa %s ein.",
 	["Auction house"] = "Auktionshaus",
 	["Auction house closed: copy the name and paste it in its search"] = "Auktionshaus geschlossen: kopier den Namen und füg ihn in die Suche ein",
 	["Auction house: buying"] = "Auktionshaus: Kaufen",

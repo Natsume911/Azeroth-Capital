@@ -172,6 +172,20 @@ function Q.OwnDeals()
 	return out
 end
 
+-- What a bargain is expected to earn, `n` of its units (all by default):
+-- the line's own profit (`p`, on `u` units, else on `n`: at the prices it
+-- was found at, after the cut and the deposits expected to be lost), a
+-- share of it for fewer; without one, as if every unit were bought at the
+-- most worth paying. The one figure of a bargain, and its order.
+function Q.DealProfit(l, n, cut)
+	n = tonumber(n) or tonumber(l.n) or 0
+	local p, units = tonumber(l.p), tonumber(l.u) or tonumber(l.n) or 0
+	if p and units > 0 then return math.floor(p * math.min(1, n / units) + 0.5), true end
+	local sell = tonumber(l.sell) or 0
+	local net = (l.vendor or l.de) and sell or math.floor(sell * (1 - (cut or ns.Guard.Cut())))
+	return (net - (tonumber(l.max) or 0)) * n, false
+end
+
 function Q.Deals()
 	if ns.AppData() then return Q.AppDeals() end
 	return Q.OwnDeals()
@@ -327,7 +341,8 @@ function Q.BuyList()
 		if positive(l.max) and positive(l.n) then
 			local need = fits(l.n - (ledger.bought[l.i] or 0), l.max)
 			if need > 0 then
-				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k), de = l.de and true or nil }
+				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k), de = l.de and true or nil,
+					n = l.n, p = tonumber(l.p), u = tonumber(l.u), vendor = l.vendor and true or nil }
 			end
 		end
 	end

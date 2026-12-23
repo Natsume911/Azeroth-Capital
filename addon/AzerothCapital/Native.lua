@@ -563,12 +563,10 @@ function N.DealVerdict(l)
 		local D = ns.Disenchant
 		local average = D and D.AverageText and (D.AverageText(l))
 		out.context = average and (T("Da disincantare: ", "To disenchant: ") .. average) or T("Da disincantare", "To disenchant")
-		if sell then out.figure, out.fig = (sell - max) * need, "gain" end
+		if sell then out.figure, out.fig = ns.Queue.DealProfit(l, need), "gain" end
 	else
-		local cut = ns.Guard and ns.Guard.Cut and ns.Guard.Cut() or 0.05
 		if sell then
-			local net = l.vendor and sell or math.floor(sell * (1 - cut))
-			out.figure, out.fig = (net - max) * need, "gain"
+			out.figure, out.fig = ns.Queue.DealProfit(l, need), "gain"
 			out.context = string.format(T("Un'occasione: rivendila a %s", "A bargain: sell it again at %s"), coins(sell))
 		else
 			out.context = T("Un'occasione: rivendila", "A bargain: sell it again")
@@ -612,6 +610,10 @@ function N.Verdict(itemID, link, o)
 	for _, e in ipairs(Q and Q.KeptBuyList and Q.KeptBuyList() or {}) do
 		if e.i == itemID and (tonumber(e.need) or 0) > 0 and not (e.level and not e.set) then entry = e break end
 	end
+	-- A piece of gear "of the …": the bargain to sell again is the plain
+	-- item's (what a copy gives disenchanted, or at a merchant, is not).
+	local versioned = link and ns.VariantFromLink(link) ~= ""
+	if entry and entry.kind == "deal" and versioned and not entry.de and not entry.vendor then entry = nil end
 	if entry and entry.kind == "deal" then
 		return N.DealVerdict(entry)
 	elseif entry and entry.kind == "carry" then
@@ -632,10 +634,10 @@ function N.Verdict(itemID, link, o)
 	end
 	local deals = Q and Q.Deals and kept("native:deals", readDeals) or {}
 	for _, l in ipairs(Q and Q.HouseMatches and kept("native:house", readHouse) and {} or deals) do
-		if l.i == itemID and positive(l.n) and positive(l.max) then
+		if l.i == itemID and positive(l.n) and positive(l.max) and (l.de or l.vendor or not versioned) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
-				return N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID })
+				return N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID, n = l.n, p = l.p, u = l.u })
 			end
 		end
 	end
@@ -750,8 +752,7 @@ function N.Verdict(itemID, link, o)
 	-- Where selling it pays, by the one valuation (Guard.lua G.Outlet): the
 	-- same sum the Shift details, the disenchant line and the lists of
 	-- things to sell use. Never another suffix's price.
-	local variant = link and ns.VariantFromLink(link) ~= ""
-	local value = (not keep and G and G.Outlet and not (variant and not bound)) and G.Outlet(itemID, { bound = bound }) or nil
+	local value = (not keep and G and G.Outlet and not (versioned and not bound)) and G.Outlet(itemID, { bound = bound }) or nil
 
 	-- Without the app: what the bags hold that pays more at auction.
 	if value and not noSale and not d and bags(itemID) > 0 and value.outlet == "auction" and value.ask then

@@ -119,7 +119,9 @@ pub struct FlipOpportunity {
     pub outcome: Option<crate::outcome::Outcome>,
 }
 
-/// Items whose current minimum is well below their reference price.
+/// Items whose current minimum is well below their reference price, the
+/// most expected profit first. Never gear whose price counts several
+/// versions together ([`PriceBook::versioned`]).
 pub fn find_flips(
     book: &PriceBook,
     references: &HashMap<ItemId, Reference>,
@@ -128,7 +130,7 @@ pub fn find_flips(
     let mut out = Vec::new();
     for q in book.quotes() {
         let Some(sold) = q.sold_per_day.filter(|s| s.is_finite() && *s >= params.min_sold_per_day) else { continue };
-        if q.min_buyout <= 0 {
+        if q.min_buyout <= 0 || book.versioned(q.item_id) {
             continue;
         }
         let reference = references

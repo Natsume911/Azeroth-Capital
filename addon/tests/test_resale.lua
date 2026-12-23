@@ -422,7 +422,7 @@ do
 	-- The terminal's Today.
 	local row
 	for _, r in ipairs(T.DealLines(5)) do if r[3] == HELM then row = r end end
-	check(row and has(row[1], "Da disincantare") and has(row[1], "3× Demo Scaled Helm") and has(row[2], "max 7520c") and has(row[2], "in media +5640c"), "the Today row: " .. tostring(row and (row[1] .. " | " .. row[2])))
+	check(row and has(row[1], "Da disincantare") and has(row[1], "3× Demo Scaled Helm") and has(row[2], "max 7520c") and has(row[2], "in media +11200c"), "the Today row: " .. tostring(row and (row[1] .. " | " .. row[2])))
 	check(row and has(joined(row[4]), "Disincantato rende in media 94s l'uno.") and has(joined(row[4]), "Stima dalle regole del gioco"), "said as an average: " .. tostring(row and joined(row[4])))
 	-- The guide: buy them at the auction house.
 	local task
@@ -430,7 +430,7 @@ do
 	check(task and task.title == "Compra 3 oggetti da disincantare all'asta" and task.place == "auction", "the guide's purchase: " .. tostring(task and task.title))
 	-- The tooltip's word on the helm, away from the house: buy it to disenchant.
 	local v = ns.Verdict(HELM, mock.link(HELM))
-	check(v and v.text == "Compra fino a 3, max 75s 20c" and v.context == "Da disincantare: in media 94s l'uno" and v.figure == 3 * (9400 - 7520), "the verdict: buy it, what it earns disenchanted at its most, why: " .. tostring(v and v.text) .. " " .. tostring(v and v.context) .. " " .. tostring(v and v.figure))
+	check(v and v.text == "Compra fino a 3, max 75s 20c" and v.context == "Da disincantare: in media 94s l'uno" and v.figure == 11200, "the verdict: buy it, the same expected profit, why: " .. tostring(v and v.text) .. " " .. tostring(v and v.context) .. " " .. tostring(v and v.figure))
 
 	-- In the bags, before it was bought to disenchant: a helm to sell.
 	mock.containers[2] = { { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 } }
