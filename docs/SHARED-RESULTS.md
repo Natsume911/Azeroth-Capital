@@ -19,7 +19,7 @@ One card a week, with totals only:
 | Part | What it says |
 | --- | --- |
 | The week | the calendar week (`2026-W52`), the game's build, the addon's version, the region, the kind of house (normal, PvP, RP, Hardcore), the character's level in bands of five |
-| `farm` | by place (the zone and the creature or node farmed most): minutes, kills or openings, what dropped, coins, level band, alone or in a group |
+| `farm` | by place (the zone and the creature or node farmed most): minutes, all the kills, nodes and casts of those minutes, which creatures and nodes, what dropped, coins, level band, alone or in a group |
 | `advice` | by kind of advice (craft, resale, farming…): how many times you followed it, the gold it said and the gold that came, the minutes it said and those it took |
 | `lots` | your auctions: how many sold, expired or were cancelled, by the units listed cheaper when you posted and by length |
 | `goals` | goals reached and missed, by the chance the addon had said, in tenths |
@@ -69,7 +69,7 @@ The file goes on the draft release `market-data`, beside the market's files. The
 | `shared`, `players` | players with a card, and those with one in a closed week |
 | `weeks`, `checked` | the closed weeks read, and the one the figures were tried on |
 | `dropped` | cards refused |
-| `pace` | `c` (kills an hour, by the first level of the character's band: `"35"` is 35-39), `o` (herbs, veins and chests), `f` (fishing). Each entry: `hour`, `low` and `high` (between a quarter and three quarters of the players), and the three below |
+| `pace` | `c` (kills an hour, by the first level of the character's band: `"35"` is 35-39), `o` (herbs and veins), `f` (fishing). Each entry: `hour`, `low` and `high` (between a quarter and three quarters of the players), and the three below |
 | `advice` | by kind, `gold` and `minutes`: `factor` is what came over what was said |
 | `goals` | by tenth of the chance said (`"6"` is 60-69 %): `said`, `came` |
 | `crates` | by the crate's item: `favor` |

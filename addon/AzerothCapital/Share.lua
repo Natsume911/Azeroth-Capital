@@ -44,6 +44,9 @@ local REGIONS = { us = true, eu = true, kr = true, tw = true, cn = true }
 local HOUSES = { normal = true, pvp = true, rp = true, ["rp-pvp"] = true, hardcore = true }
 -- A source's letter (Sessions.lua) and the least its number can be.
 local SOURCE = { c = 0, s = 0, o = 1, h = 1, m = 1, f = 1, x = 0 }
+-- What a source counts for in a place's totals: kills, nodes (herbs and
+-- veins), casts of the fishing line. A skinning and a chest count for none.
+local TOTAL = { c = "kills", o = "nodes", h = "nodes", m = "nodes", f = "casts" }
 local DAY = 86400
 local floor, format, sort = math.floor, string.format, table.sort
 
@@ -190,7 +193,13 @@ local function farmRows(places)
 	for _, p in pairs(places) do
 		local minutes = floor((p.secs + 30) / 60)
 		local times, fits = 0, true
-		for _, n in pairs(p.sources) do times = times + n end
+		-- All of them, those too few to be named too: the minutes are all.
+		p.kills, p.nodes, p.casts = 0, 0, 0
+		for key, n in pairs(p.sources) do
+			times = times + n
+			local total = TOTAL[key:sub(1, 1)]
+			if total then p[total] = p[total] + n end
+		end
 		for _, n in pairs(p.loot) do fits = fits and n <= S.MAX_UNITS_A_MINUTE * minutes end
 		-- What no player could farm in that time is no record of play.
 		if fits and p.secs >= S.MIN_SECS and minutes <= S.WEEK_MINUTES and times <= S.MAX_A_MINUTE * minutes and p.coins <= S.MAX_COINS_A_MINUTE * minutes then
@@ -431,8 +440,8 @@ end
 
 local WRITE = {
 	farm = function(r)
-		return format('{"zone": %s, "level": %s, "group": %s, "sessions": %s, "minutes": %s, "coins": %s, "sources": %s, "loot": %s}', num(r.zone), num(r.level),
-			r.group == nil and "null" or tostring(r.group), num(r.sessions), num(r.minutes), num(r.coins), map(r.sources), map(r.loot))
+		return format('{"zone": %s, "level": %s, "group": %s, "sessions": %s, "minutes": %s, "coins": %s, "kills": %s, "nodes": %s, "casts": %s, "sources": %s, "loot": %s}', num(r.zone), num(r.level),
+			r.group == nil and "null" or tostring(r.group), num(r.sessions), num(r.minutes), num(r.coins), num(r.kills), num(r.nodes), num(r.casts), map(r.sources), map(r.loot))
 	end,
 	advice = function(r)
 		return format('{"kind": "%s", "n": %s, "said": %s, "come": %s, "timed": %s, "minutes_said": %s, "minutes": %s}', r.kind, num(r.n), num(r.said), num(r.come), num(r.timed), num(r.minutes_said), num(r.minutes))

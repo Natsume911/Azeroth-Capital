@@ -140,12 +140,18 @@ export function readCard(card) {
   need(REGIONS.includes(card.region), "region");
   need(HOUSES.includes(card.house), "house");
   const farm = list(card.farm, 40, "farm").map((r) => {
-    object(r, ["zone", "level", "group", "sessions", "minutes", "coins", "sources", "loot"], "farm");
+    object(r, ["zone", "level", "group", "sessions", "minutes", "coins", "kills", "nodes", "casts", "sources", "loot"], "farm");
     const minutes = int(r.minutes, 10, WEEK_MINUTES, "minutes");
     need(r.group === null || typeof r.group === "boolean", "group");
     const sources = counts(r.sources, SOURCE, 8, 5, 30 * minutes, "sources");
     const times = Object.values(sources).reduce((a, n) => a + n, 0);
     need(times > 0 && times <= 30 * minutes, "sources");
+    // All of those minutes: never fewer than the ones named.
+    const all = { kills: r.kills, nodes: r.nodes, casts: r.casts };
+    for (const [what, letters] of [["kills", "c"], ["nodes", "ohm"], ["casts", "f"]]) {
+      int(all[what], Object.entries(sources).reduce((a, [k, n]) => a + (letters.includes(k[0]) ? n : 0), 0), 30 * minutes, "sources");
+    }
+    need(all.kills + all.nodes + all.casts <= 30 * minutes, "sources");
     return {
       zone: int(r.zone, 1, 999_999, "zone"),
       level: level(r.level),
@@ -153,6 +159,7 @@ export function readCard(card) {
       sessions: int(r.sessions, 1, minutes, "sessions"),
       minutes,
       coins: int(r.coins, 0, 100_000 * minutes, "coins"),
+      ...all,
       sources,
       loot: counts(r.loot, ITEM, 24, 3, 100 * minutes, "loot"),
     };
@@ -307,7 +314,7 @@ async function forget(request, env) {
 
 // Every card, for the job: `next` is the page after, null at the end.
 async function everything(request, env, now) {
-  const want = String((env && env.SHARE_READ_KEY) || "");
+  const want = String((env && env.SHARE_READ_KEY) || "").trim();
   const given = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
   // (Compared as hashes, so the time it takes says nothing of the key.)
   if (want.length < 32 || (await hash(given)) !== (await hash(want))) return refuse(403, "key");

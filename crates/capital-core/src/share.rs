@@ -8,8 +8,8 @@
 //! kind of house, the character's level in bands of five, and totals only:
 //!
 //! * `farm`: by place (the zone and what was farmed most there), level band
-//!   and alone or in a group: the minutes, all the kills and openings, all
-//!   the loot of those minutes;
+//!   and alone or in a group: the minutes, all the kills, nodes and casts
+//!   of those minutes, all their loot;
 //! * `advice`: by kind of advice, the gold said and the gold come, the
 //!   minutes said and taken;
 //! * `lots`: auctions sold, expired and cancelled, by the units listed
@@ -269,6 +269,11 @@ pub struct FarmRow {
     pub sessions: u32,
     pub minutes: i64,
     pub coins: i64,
+    /// All of those minutes, also the creatures and nodes too few to be
+    /// named: what an hour gives is counted on these.
+    pub kills: u64,
+    pub nodes: u64,
+    pub casts: u64,
     /// The most first.
     pub sources: Vec<(String, u64)>,
     pub loot: Vec<(ItemId, u64)>,
@@ -356,6 +361,21 @@ fn top_source(sources: &[(String, u64)]) -> Option<&str> {
     best.filter(|b| b.1 > 0).map(|b| b.0.as_str())
 }
 
+/// The kills, the nodes (herbs and veins) and the casts of the fishing line
+/// among some sources; a skinning and a chest are none of them.
+fn totals<'a>(sources: impl IntoIterator<Item = (&'a String, &'a u64)>) -> [u64; 3] {
+    let mut out = [0; 3];
+    for (key, n) in sources {
+        match SourceKey::parse(key) {
+            Some(SourceKey::Creature(_)) => out[0] += n,
+            Some(SourceKey::Object(_) | SourceKey::Herb(_) | SourceKey::Ore(_)) => out[1] += n,
+            Some(SourceKey::Fishing(_)) => out[2] += n,
+            Some(SourceKey::Skinning(_) | SourceKey::Other) | None => {}
+        }
+    }
+    out
+}
+
 /// The card of one week.
 pub fn card(input: &Input, week: i64) -> Card {
     let name = week_name(week);
@@ -437,6 +457,7 @@ fn farm_rows<'a>(sessions: impl Iterator<Item = &'a Session>) -> Vec<FarmRow> {
         if sum.secs < MIN_SECS || minutes > WEEK_MINUTES || times > MAX_A_MINUTE * minutes as u64 || sum.coins > MAX_COINS_A_MINUTE * minutes || sum.loot.values().any(|n| *n > MAX_UNITS_A_MINUTE * minutes as u64) {
             continue;
         }
+        let [kills, nodes, casts] = totals(&sum.sources);
         let mut sources: Vec<(String, u64)> = sum.sources.into_iter().filter(|(_, n)| *n >= MIN_COUNT).collect();
         sources.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         sources.truncate(MAX_SOURCES);
@@ -446,7 +467,7 @@ fn farm_rows<'a>(sessions: impl Iterator<Item = &'a Session>) -> Vec<FarmRow> {
         let mut loot: Vec<(ItemId, u64)> = sum.loot.into_iter().filter(|(_, n)| *n >= MIN_UNITS).collect();
         loot.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         loot.truncate(MAX_LOOT);
-        rows.push((top, FarmRow { zone, level, group, sessions: sum.sessions, minutes, coins: sum.coins, sources, loot }));
+        rows.push((top, FarmRow { zone, level, group, sessions: sum.sessions, minutes, coins: sum.coins, kills, nodes, casts, sources, loot }));
     }
     // The places farmed longest first (then by zone, source, level, group:
     // the map's order, which a stable sort keeps).
@@ -580,7 +601,8 @@ impl Card {
             ok((0..=MAX_COINS_A_MINUTE * m).contains(&r.coins), "a place's coins")?;
             ok((1..=MAX_SOURCES).contains(&r.sources.len()) && r.loot.len() <= MAX_LOOT, "a place's lists")?;
             ok(r.sources.iter().all(|(k, n)| valid_source(k) && *n >= MIN_COUNT), "a source")?;
-            ok(r.sources.iter().map(|s| s.1).sum::<u64>() <= MAX_A_MINUTE * m as u64, "a place's kills")?;
+            let (all, named) = ([r.kills, r.nodes, r.casts], totals(r.sources.iter().map(|(k, n)| (k, n))));
+            ok(r.sources.iter().map(|s| s.1).sum::<u64>() <= MAX_A_MINUTE * m as u64 && all.iter().sum::<u64>() <= MAX_A_MINUTE * m as u64 && all.iter().zip(named).all(|(a, n)| *a >= n), "a place's kills")?;
             ok(r.loot.iter().all(|(i, n)| item(*i) && (MIN_UNITS..=MAX_UNITS_A_MINUTE * m as u64).contains(n)), "a place's loot")?;
         }
         ok(self.farm.iter().map(|r| r.minutes).sum::<i64>() <= 2 * WEEK_MINUTES, "the week's minutes")?;
@@ -639,8 +661,8 @@ pub fn body(id: &str, cards: &[Card]) -> String {
             .iter()
             .map(|r| {
                 format!(
-                    "{{\"zone\": {}, \"level\": {}, \"group\": {}, \"sessions\": {}, \"minutes\": {}, \"coins\": {}, \"sources\": {}, \"loot\": {}}}",
-                    r.zone, opt(r.level), opt(r.group), r.sessions, r.minutes, r.coins, map(&r.sources), map(&r.loot)
+                    "{{\"zone\": {}, \"level\": {}, \"group\": {}, \"sessions\": {}, \"minutes\": {}, \"coins\": {}, \"kills\": {}, \"nodes\": {}, \"casts\": {}, \"sources\": {}, \"loot\": {}}}",
+                    r.zone, opt(r.level), opt(r.group), r.sessions, r.minutes, r.coins, r.kills, r.nodes, r.casts, map(&r.sources), map(&r.loot)
                 )
             })
             .collect();
@@ -730,6 +752,7 @@ mod tests {
         let r = &c.farm[0];
         assert_eq!((r.sessions, r.minutes, r.coins, r.level, r.group), (2, 31, 1_000, Some(15), Some(false)));
         assert_eq!(r.sources, [("c117".to_string(), 58), ("c118".to_string(), 12)], "a creature met four times is not named");
+        assert_eq!((r.kills, r.nodes, r.casts), (74, 0, 0), "but it is among the kills of those minutes");
         assert_eq!(r.loot, [(2_589, 31)], "nor an item looted twice");
         // Another level band, or a group, is another row; nine minutes none.
         i.sessions[1].level = Some(21);

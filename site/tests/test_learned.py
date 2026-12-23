@@ -34,7 +34,7 @@ with open(os.path.join(SITE, "..", "fixtures", "share_body.json"), encoding="utf
 def card(week, kills=None, minutes=60, level=35, loot=None, advice=(), goals=(), crates=(), key="c117", zone=1429, group=False):
     farm = []
     if kills is not None:
-        farm = [{"zone": zone, "level": level, "group": group, "sessions": 1, "minutes": minutes, "coins": 0, "sources": {key: kills}, "loot": loot or {}}]
+        farm = [{"zone": zone, "level": level, "group": group, "sessions": 1, "minutes": minutes, "coins": 0, "kills": 0, "nodes": 0, "casts": 0, **{learned.TOTALS[learned._kind(key)]: kills}, "sources": {key: kills}, "loot": loot or {}}]
     return {"week": learned.week_name(week), "build": 71400, "version": "0.20.0", "region": "eu", "house": "normal", "level": level,
             "farm": farm, "advice": list(advice), "lots": [], "goals": list(goals), "disenchants": [], "crates": list(crates)}
 
@@ -134,6 +134,23 @@ class Figures(unittest.TestCase):
         d = learned.learn(rows, NOW)
         self.assertTrue(30 < d["pace"]["o"]["hour"] < 46 and 90 < d["pace"]["f"]["hour"] < 121, d["pace"])
         self.assertEqual(d["pace"]["c"], {})
+
+    def test_a_pace_counts_what_was_too_few_to_be_named(self):
+        """Six kinds of herb in a half hour: only one is seen five times and
+        named, and the minutes are those of them all."""
+        def gatherers(weeks):
+            rng, rows = random.Random(4), []
+            for i in range(20):
+                for w in weeks:
+                    c = card(w, kills=6, minutes=30, key="h2447", loot={"2447": 12})
+                    c["farm"][0]["nodes"] = rng.randint(18, 22)
+                    rows.append({"player": f"p{i}", "card": c})
+            return rows
+        d = learned.learn(gatherers((LAST - 2, LAST - 1, LAST)), NOW)
+        self.assertTrue(36 < d["pace"]["o"]["hour"] < 41, d["pace"])
+        # Mostly herbs, with more wolves than any one herb: still gathering.
+        mixed = card(LAST, kills=8)["farm"][0]
+        self.assertEqual(learned._farmed({**mixed, "kills": 8, "nodes": 12, "sources": {"c117": 8, "h2447": 6, "h765": 6}}), ("o", 12, "h2447"))
 
     def test_advice_goals_crates_and_loot(self):
         rng = random.Random(5)

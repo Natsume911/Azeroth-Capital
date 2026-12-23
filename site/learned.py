@@ -98,6 +98,10 @@ ITEM = re.compile(r"[1-9]\d{0,6}\Z")
 BAND = re.compile(r"[234]:(?:armor|weapon|any):(?:top|[1-9]\d{0,2})\Z")
 
 
+# A place's totals in a card, by kind of pace.
+TOTALS = {"c": "kills", "o": "nodes", "f": "casts"}
+
+
 class Impossible(Exception):
     pass
 
@@ -149,6 +153,10 @@ def possible(card):
             _need(r.get("group") in (None, True, False))
             sources = _counts(r, "sources", SOURCE, 8, 5, 30 * minutes)
             _need(0 < sum(sources.values()) <= 30 * minutes)
+            # All of those minutes: never fewer than the ones named.
+            totals = {k: _int(r, what, 0, 30 * minutes) for k, what in TOTALS.items()}
+            _need(sum(totals.values()) <= 30 * minutes)
+            _need(all(n >= sum(v for key, v in sources.items() if _kind(key) == k) for k, n in totals.items()))
             _counts(r, "loot", ITEM, 24, 3, 100 * minutes)
         _need(total <= 2 * WEEK_MINUTES)
         for r in _rows(card, "advice", len(KINDS)):
@@ -191,26 +199,23 @@ def quantile(values, q):
 
 
 def _kind(key):
-    """The kind of pace a source counts for: kills, nodes (herbs, veins,
-    chests), casts; None for a skinning and the rest."""
+    """The kind of pace a source counts for: kills, nodes (herbs and
+    veins), casts; None for a skinning, a chest and the rest."""
     return {"c": "c", "o": "o", "h": "o", "m": "o", "f": "f"}.get(key[0])
 
 
 def _farmed(row):
-    """A place's kind, its events of that kind and what most of them were:
-    None for a place farmed in a group (its pace is not one player's)."""
+    """A place's kind, all its events of that kind and what most of them
+    were (None: nothing seen often enough to be named). None for a place
+    farmed in a group (its pace is not one player's)."""
     if row["group"]:
         return None
-    by = {}
-    for key, n in row["sources"].items():
-        k = _kind(key)
-        if k:
-            by[k] = by.get(k, 0) + n
-    if not by:
-        return None
+    by = {k: row[what] for k, what in TOTALS.items()}
     kind = max(sorted(by), key=lambda k: by[k])
-    top = max(sorted(k for k in row["sources"] if _kind(k) == kind), key=lambda k: row["sources"][k])
-    return kind, by[kind], top
+    if not by[kind]:
+        return None
+    named = sorted(k for k in row["sources"] if _kind(k) == kind)
+    return kind, by[kind], max(named, key=lambda k: row["sources"][k]) if named else None
 
 
 def voices(cards):
@@ -236,6 +241,8 @@ def voices(cards):
                 add(("pace", kind, ""), player, events, r["minutes"])
             elif r["level"] is not None:
                 add(("pace", kind, str(r["level"])), player, events, r["minutes"])
+            if top is None:
+                continue
             spot = f"{r['zone']}:{top}"
             add(("spot", spot, "pace"), player, events, r["minutes"])
             for item, units in r["loot"].items():
