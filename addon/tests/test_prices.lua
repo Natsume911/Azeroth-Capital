@@ -10,7 +10,9 @@
 --                         undercut labels;
 --   a craft's profit      its product counted at the lower of today's price
 --                         and the usual one; one that pays at today's price
---                         only stays, last, and says so.
+--                         only stays, last, and says so;
+--   what changes a price  a new scan, a search just made, an auction of the
+--                         player's that ended, the app's new file: at once.
 --
 -- The mock fails any restricted call (buy, post, cancel) made outside a
 -- click: the addon never posts, the game's Post button does.
@@ -331,6 +333,49 @@ do
 	AzerothCapitalDB.history[ALLIANCE].variants = { [GEAR] = { ["s:9"] = string.format("%d:900:900:5:0", today - 1) } }
 	check(found(nil) == tostring(HERB) and H.Versions(GEAR, ALLIANCE) and not H.Versions(HERB, ALLIANCE), "nor when this scan could not read its links but the week did")
 	AzerothCapitalDB.history = nil
+	ns.Touch()
+end
+
+-- ------------------------------------ what changes the price, at once
+-- No clock moves and nothing but the game's own events is said: a price kept
+-- a moment for the lists must not outlive what it rests on.
+do
+	AzerothCapitalAppData, G.live = nil, {}
+	week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+	local function scan(at, price) AzerothCapitalDB.scan = { at = at, market = ALLIANCE, items = { [POTION] = { price, 700, 12, price, { price, 400, price + 20, 300 } } } } end
+	record()
+	scan(mock.now - 60, 500)
+	local ask, _, _, source = G.Ask(POTION)
+	check(ask == 500 and source == "scan" and G.HoldNow(POTION) ~= nil, "the last scan's price, held in a dump: " .. tostring(ask))
+	scan(mock.now, 960)
+	check(G.Ask(POTION) == 960 and G.HoldNow(POTION) == nil, "a new scan: its price: " .. tostring((G.Ask(POTION))))
+	local function search(price)
+		mock.commodityResults[POTION] = { { unitPrice = price, quantity = 400, numOwnerItems = 0 }, { unitPrice = price + 20, quantity = 300, numOwnerItems = 0 } }
+		mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", POTION)
+	end
+	search(510)
+	ask, _, _, source = G.Ask(POTION)
+	check(ask == 510 and source == "live" and (G.HoldNow(POTION) or {}).price == 900, "a search just made: what it found: " .. tostring(ask))
+	search(530)
+	check(G.Ask(POTION) == 530, "and the next one in the same second: " .. tostring((G.Ask(POTION))))
+	-- The player's own auctions: two that expired end the hold.
+	local t = mock.now
+	check(G.SellPrice(POTION, 20).price == 900, "held before they expire")
+	c.posts, c.ends = { post(1, POTION, t - 50 * HOUR), post(2, POTION, t - 25 * HOUR) }, { ended(1, POTION, t - 26 * HOUR), ended(2, POTION, t - HOUR) }
+	mock.fire("OWNED_AUCTIONS_UPDATED")
+	check(G.HoldNow(POTION) == nil and G.SellPrice(POTION, 20).price == 529, "the second one expired: the market's price: " .. tostring(G.SellPrice(POTION, 20).price))
+	record()
+	-- The app's file read again.
+	AzerothCapitalDB.history, AzerothCapitalDB.scan, AzerothCapitalDB.seen, G.live = nil, nil, nil, {}
+	local function app(generated, price)
+		AzerothCapitalAppData = { version = 3, generated = generated, market = ALLIANCE, prices = { [POTION] = { price, price, 300 } }, usual = { [POTION] = 1000 }, unsettled = {},
+			shopping = {}, deals = {}, carry = {}, crafts = {}, routes = {}, notices = {}, posts = {} }
+	end
+	app(mock.now - 600, 505)
+	check(G.Ask(POTION) == 505 and G.HoldNow(POTION) ~= nil, "the app's price, held: " .. tostring((G.Ask(POTION))))
+	app(mock.now - 60, 980)
+	check(G.Ask(POTION) == 980 and G.HoldNow(POTION) == nil, "its new file: its new price: " .. tostring((G.Ask(POTION))))
+	AzerothCapitalAppData = nil
 	ns.Touch()
 end
 
