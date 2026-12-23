@@ -39,7 +39,7 @@ use capital_core::item::{clean_text, Binding, MAX_NAME};
 use capital_core::market::MarketKey;
 use capital_core::merchant::{compare_builds, SeenOffer};
 use capital_core::world::{
-    chance_text, drop_chance, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, skinning_skill, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
+    chance_text, drop_chance, enemy_home, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, skinning_skill, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
     CatalogueOffer, CatalogueSource, CatalogueTrainer, CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS, SURE_HERE, SURE_TYPICAL, SURE_YOURS, TYPICAL_CASTS, TYPICAL_HIGH, TYPICAL_KILLS, TYPICAL_LOW, TYPICAL_OPENINGS,
 };
 use capital_core::session::{self as session, FarmSession, SourceKey};
@@ -1238,8 +1238,8 @@ impl Engine {
             level: character.map(|c| c.level).filter(|l| *l > 0),
             rules: tr(
                 &settings,
-                "Creature fino a 2 livelli sopra il personaggio, e più basse quando rendono di più; esclusi élite e rari (i dati del personaggio non dicono ancora se li regge). Erbe e vene secondo l'abilità che ha, pesca se pesca. Nessuna zona che parte da più di 2 livelli sopra il suo. Solo fonti con almeno 10 bottini registrati: con pochi bottini conta di più la media delle creature di quel livello.",
-                "Creatures up to 2 levels above the character, and lower ones when they pay more; elites and rares left out (the character's data does not say yet whether it handles them). Herbs and veins by the skill it has, fishing if it fishes. No zone that starts more than 2 levels above its own. Only sources with at least 10 loot windows recorded: with few of them the average of the creatures of that level counts more.",
+                "Creature fino a 2 livelli sopra il personaggio, e più basse quando rendono di più; esclusi élite e rari (i dati del personaggio non dicono ancora se li regge). Erbe e vene secondo l'abilità che ha, pesca se pesca. Nessuna zona che parte da più di 2 livelli sopra il suo, né quelle di casa dell'altra fazione. Solo fonti con almeno 10 bottini registrati: con pochi bottini conta di più la media delle creature di quel livello.",
+                "Creatures up to 2 levels above the character, and lower ones when they pay more; elites and rares left out (the character's data does not say yet whether it handles them). Herbs and veins by the skill it has, fishing if it fishes. No zone that starts more than 2 levels above its own, nor the other faction's home zones. Only sources with at least 10 loot windows recorded: with few of them the average of the creatures of that level counts more.",
             ),
             pace: tr(&settings, "ritmo non misurato", "pace not measured"),
             credit: credit(&settings),
@@ -1434,13 +1434,19 @@ impl Engine {
             if s.windows < MIN_FARM_WINDOWS {
                 continue;
             }
+            // Nowhere to send anybody: a source seen on no map (a dungeon's
+            // creatures have no coordinates), unless the character farmed it.
+            if s.positions.is_empty() && !farmed.contains_key(&s.key) {
+                continue;
+            }
             // Nothing in a zone out of reach of the character's level.
             if let Some(m) = main_map(s) {
                 if let std::collections::hash_map::Entry::Vacant(e) = floors.entry(m) {
                     let game = self.db().map_art(m)?.and_then(|a| a.levels);
                     e.insert(zone_floor(game, creature_mins.get(&m).map_or(&[][..], |v| v.as_slice())));
                 }
-                if !zone_in_reach(level, floors[&m]) {
+                // Nor in the other side's home zones, unless farmed already.
+                if !zone_in_reach(level, floors[&m]) || (enemy_home(&c.faction, m) && !farmed.contains_key(&s.key)) {
                     continue;
                 }
             }
@@ -2134,6 +2140,35 @@ mod tests {
         e.db().upsert_character(&c).unwrap();
         let f = e.farm_index(&m, Some(&c.id), NOW).unwrap();
         assert!(f.spots.is_empty() && f.empty_note.unwrap().contains("level 10"));
+    }
+
+    /// A creature no map says where to find (a dungeon's) is no place to
+    /// farm, unless the character has farmed it.
+    #[test]
+    fn a_source_seen_on_no_map_is_no_place_to_farm() {
+        let (e, m) = demo();
+        let mut cat = WorldCatalogue { sources: e.db().world_sources(None).unwrap().into_iter().map(|(s, _)| s).collect(), ..Default::default() };
+        cat.drops = e.db().world_drops().unwrap().into_values().flatten().collect();
+        cat.creatures = e.db().world_creatures().unwrap().into_values().collect();
+        cat.objects = e.db().world_objects().unwrap().into_iter().collect();
+        for s in cat.sources.iter_mut().filter(|s| s.kind == "npc") {
+            s.positions.clear();
+        }
+        e.db().replace_world(&cat).unwrap();
+        let names = |f: &FarmIndex| f.spots.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        let f = names(&e.farm_index(&m, None, NOW).unwrap());
+        assert!(!f.contains(&"Ironstone Golem (demo)".to_string()), "nowhere to go: {f:?}");
+        assert!(f.contains(&"Thistle Stalker (demo)".to_string()), "farmed by the character: {f:?}");
+        // Nor are the other side's home zones: an Alliance character is not
+        // sent to Durotar.
+        for (map, there) in [(1411, false), (1434, true)] {
+            for s in cat.sources.iter_mut().filter(|s| s.id == 990_201) {
+                s.positions = vec![(map, 58.0, 56.0); 6];
+            }
+            e.db().replace_world(&cat).unwrap();
+            let f = names(&e.farm_index(&m, None, NOW).unwrap());
+            assert_eq!(f.contains(&"Ironstone Golem (demo)".to_string()), there, "map {map}: {f:?}");
+        }
     }
 
     #[test]

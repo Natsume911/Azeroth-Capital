@@ -1198,6 +1198,23 @@ function W.InReach(level, floor_)
 	return floor_ == nil or floor_ <= num(level) + W.ABOVE
 end
 
+-- The zones around each side's cities where the other side's players are
+-- attacked on sight and the people are not theirs to kill: Elwynn Forest,
+-- Dun Morogh, Teldrassil, Westfall, Loch Modan, Darkshore; Durotar,
+-- Mulgore, Tirisfal Glades, Silverpine Forest, the Barrens (capital-core
+-- world.rs `enemy_home`).
+local HOMES = {
+	[1429] = "Alliance", [1426] = "Alliance", [1438] = "Alliance", [1436] = "Alliance", [1432] = "Alliance", [1439] = "Alliance",
+	[1411] = "Horde", [1412] = "Horde", [1420] = "Horde", [1421] = "Horde", [1413] = "Horde",
+}
+
+-- Whether a zone is the other side's home for a player of `faction`: nobody
+-- is sent there to farm.
+function W.EnemyHome(faction, m)
+	local home = HOMES[m]
+	return home ~= nil and (faction == "Alliance" or faction == "Horde") and home ~= faction
+end
+
 -- A zone's lowest level here: the game's levels of the map, else its
 -- creatures' in the catalogue (elites left out).
 local function zoneFloor(d, m)
@@ -1262,11 +1279,12 @@ end
 -- The sources of `maps` the character can farm: { key, map, x, y, needs,
 -- level (a creature's highest) }, those of `seen` left out. `left` counts
 -- what is left out and why.
-local function candidates(d, maps, level, have, lacking, seen, left)
-	local out = {}
+-- `here`: the zone the player is in, theirs or not.
+local function candidates(d, maps, level, have, lacking, seen, left, here)
+	local out, side = {}, mySide()
 	for _, m in ipairs(maps) do
 		local rows = d.F[m] or {}
-		local reach = W.InReach(level, zoneFloor(d, m))
+		local reach = W.InReach(level, zoneFloor(d, m)) and (m == here or not W.EnemyHome(side, m))
 		for k = 1, #rows - 2, 3 do
 			local key = rows[k]
 			local s = d.W[key]
@@ -1376,7 +1394,7 @@ function W.FarmSpots(level, map, lacking)
 	local left = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
 	local seen, near = {}, { map }
 	for _, m in ipairs(map and d.Z[map] or {}) do near[#near + 1] = m end
-	local list = candidates(d, near, level, have, lacking, seen, left)
+	local list = candidates(d, near, level, have, lacking, seen, left, map)
 	-- The worth of a list, once worked out (tests without timers and small
 	-- lists: at once).
 	local function ready(l)
@@ -1402,7 +1420,7 @@ function W.FarmSpots(level, map, lacking)
 		for m in pairs(d.F) do if not skip[m] then far[#far + 1] = m end end
 		table.sort(far)
 		local aside = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
-		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside)) do list[#list + 1] = x end
+		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside, map)) do list[#list + 1] = x end
 		pending = not ready(list)
 	end
 	if pending then return was and was.rows or {}, was and was.left or left, map, true end

@@ -146,6 +146,19 @@ do
 	local text = table.concat(mock.printed, "\n")
 	local _, lists = text:gsub("Where to farm at level", "")
 	check(lists == 1 and has(text, "Where to farm at level 12 (Zone 1429 and nearby), at your faction's auction house prices:"), "then the list, once: " .. text:sub(1, 400))
+	-- The other side's home zones are no place to send anybody (Durotar and
+	-- the Barrens, for an Alliance character), unless it stands there.
+	local function homes(map)
+		at(map)
+		local n = 0
+		for _, x in ipairs(spots(12)) do if W.EnemyHome(UnitFactionGroup("player"), x.map) then n = n + 1 end end
+		return n, #spots(12)
+	end
+	local n1, all1 = homes(1443)
+	check(n1 == 0 and all1 == W.TOP, string.format("from Desolace: %d of %d spots in the Horde's home zones", n1, all1))
+	local n2 = homes(1411)
+	check(n2 > 0, "standing in Durotar: its spots, " .. n2)
+	at(1429)
 	-- In combat nothing is worked out.
 	W.cache, W.lists = {}, {}
 	InCombatLockdown = function() return true end

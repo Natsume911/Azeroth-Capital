@@ -860,6 +860,18 @@ Parity = {
 		{ level = 1, mins = {}, reach = true }, -- nothing known: within reach
 		{ level = 30, mins = { 0, 33 }, floor = 33, reach = false },
 	},
+	-- Whether a zone is the other side's home (capital-core world.rs
+	-- `enemy_home`, World.lua W.EnemyHome): nobody is sent there to farm.
+	enemy_home = {
+		{ faction = "Alliance", map = 1411, held = true }, -- Durotar
+		{ faction = "Alliance", map = 1413, held = true }, -- the Barrens
+		{ faction = "Alliance", map = 1429, held = false }, -- Elwynn Forest
+		{ faction = "Alliance", map = 1434, held = false }, -- Stranglethorn Vale: anybody's
+		{ faction = "Horde", map = 1429, held = true },
+		{ faction = "Horde", map = 1439, held = true }, -- Darkshore
+		{ faction = "Horde", map = 1420, held = false }, -- Tirisfal Glades
+		{ faction = "", map = 1411, held = false }, -- not known: no zone left out
+	},
 	-- What a kill is shown as worth (capital-core world.rs `shrunk_worth`,
 	-- the addon's World.lua W.Shrink): its own worth `own` over `windows`
 	-- loot windows, weighed with 30 windows of its level's `average` (nil:

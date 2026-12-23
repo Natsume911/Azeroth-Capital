@@ -355,6 +355,21 @@ pub fn zone_in_reach(level: u32, floor: Option<u32>) -> bool {
     floor.map_or(true, |f| f <= level + LEVELS_ABOVE)
 }
 
+/// The zones around each side's cities where the other side's players are
+/// attacked on sight and the people are not theirs to kill: Elwynn Forest,
+/// Dun Morogh, Teldrassil, Westfall, Loch Modan and Darkshore; Durotar,
+/// Mulgore, Tirisfal Glades, Silverpine Forest and the Barrens (World.lua
+/// `W.EnemyHome`).
+const ALLIANCE_HOMES: [u32; 6] = [1429, 1426, 1438, 1436, 1432, 1439];
+const HORDE_HOMES: [u32; 5] = [1411, 1412, 1420, 1421, 1413];
+
+/// Whether a zone is the other side's home for a character of `faction`
+/// (`Alliance` or `Horde`; of neither, no zone is): nobody is sent there to
+/// farm.
+pub fn enemy_home(faction: &str, map: u32) -> bool {
+    (faction.eq_ignore_ascii_case("alliance") && HORDE_HOMES.contains(&map)) || (faction.eq_ignore_ascii_case("horde") && ALLIANCE_HOMES.contains(&map))
+}
+
 /// The gathering profession a loot spell is cast with (`herbalism`,
 /// `mining`, `skinning`), by the game's spell ids of each rank.
 pub fn gathering_of_spell(spell: u32) -> Option<&'static str> {
