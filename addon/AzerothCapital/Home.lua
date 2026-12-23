@@ -1509,24 +1509,32 @@ function H.LearnText(o)
 	return text:sub(1, 1):upper() .. text:sub(2) .. "."
 end
 
--- An opportunity's sentences on hover: what, where, why now, and the sum
--- behind its place in the list.
+-- An opportunity's sentences on hover, H.TIP lines at most: what, then the
+-- figures (the sum behind its place in the list, and what it was counted
+-- at), then where and why now, then what the player's own results changed.
+H.TIP = 5
 function H.Tip(o)
-	local tip = { o.what, o.where }
-	if o.why and o.why ~= "" then tip[#tip + 1] = ns.T("Perché ora: ", "Why now: ") .. o.why end
-	-- What the player's own results changed, in their words (Learn.lua).
-	local learn = H.LearnText(o)
-	if learn then tip[#tip + 1] = learn end
-	local hour = o.rate or 0
-	tip[#tip + 1] = string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
-		ns.Signed(hour), ns.Signed(o.gold), H.MinutesText(o.minutes))
-	if o.sale and o.sale < 1 then
+	local tip = { o.what, string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
+		ns.Signed(o.rate or 0), ns.Signed(o.gold), H.MinutesText(o.minutes)) }
+	local function percent(v) return math.floor(v * 100 + 0.5) end
+	-- (The chance the rate was counted with: the player's own when his
+	-- results moved it.)
+	local sale = tonumber(type(o.learn) == "table" and o.learn.sale) or tonumber(o.sale)
+	local conf = o.conf and o.conf < 1 and o.conf or nil
+	if sale and sale >= 1 then sale = nil end
+	if sale and conf then
+		tip[#tip + 1] = string.format(ns.T("Contata al %d%%: venderlo in %d giorni (%d%%) e quanto sono sicuri i dati (%d%%).", "Counted at %d%%: selling it within %d days (%d%%) and how sure the data is (%d%%)."),
+			percent(sale * conf), H.HORIZON, percent(sale), percent(conf))
+	elseif sale then
 		tip[#tip + 1] = string.format(ns.T("Contata al %d%%: la probabilità di venderlo in %d giorni, dalle vendite al giorno.", "Counted at %d%%: the chance it sells within %d days, from the sales a day."),
-			math.floor(o.sale * 100 + 0.5), H.HORIZON)
+			percent(sale), H.HORIZON)
+	elseif conf then
+		tip[#tip + 1] = string.format(ns.T("Contata al %d%% per quanto sono sicuri i dati.", "Counted at %d%% for how sure the data is."), percent(conf))
 	end
-	if o.conf and o.conf < 1 then
-		tip[#tip + 1] = string.format(ns.T("E al %d%% per quanto sono sicuri i dati.", "And at %d%% for how sure the data is."), math.floor(o.conf * 100 + 0.5))
-	end
-	tip[#tip + 1] = ns.T("Ogni acquisto, vendita e creazione resta un tuo clic sul pulsante del gioco.", "Every purchase, post and craft stays your click on the game's button.")
+	local where = o.where and o.where ~= "" and o.where or nil
+	local why = o.why and o.why ~= "" and ns.T("Perché ora: ", "Why now: ") .. o.why or nil
+	if where or why then tip[#tip + 1] = (where or "") .. (where and why and ". " or "") .. (why or "") end
+	-- What the player's own results changed, in their words (Learn.lua).
+	tip[#tip + 1] = H.LearnText(o)
 	return tip
 end

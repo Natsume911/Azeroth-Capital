@@ -259,8 +259,12 @@ do
 	check(tie[1].what == "b" and tie[2].what == "a" and tie[3].what == "c", "a tie: the most gold, then the name")
 	-- Its words.
 	check(H.MinutesText(4.4) == "~4 min" and H.MinutesText(75) == "~1 h 15", "the minutes in words")
-	local tip = joined(H.Tip({ what = "x", where = "y", why = "perché sì", gold = 10000, minutes = 10, rate = 60000, sale = 0.5, conf = 0.9 }))
-	check(has(tip, "Perché ora: perché sì") and has(tip, "Circa +6g l'ora") and has(tip, "Contata al 50%") and has(tip, "al 90%"), "the sum behind it on hover: " .. tip)
+	-- On hover: five lines at most, the figures first.
+	local full = H.Tip({ what = "x", where = "y", why = "perché sì", gold = 10000, minutes = 10, rate = 27000, sale = 0.5, conf = 0.9, learn = { text = "le ultime 5 sono andate" }, learnTie = "vale la pena provarla" })
+	check(#full == 5 and full[1] == "x" and has(full[2], "Circa +2g 70s l'ora del tuo tempo: +1g in ~10 min."), "the figures right under the title: " .. joined(full))
+	check(has(full[3], "Contata al 45%: venderlo in 2 giorni (50%) e quanto sono sicuri i dati (90%).") and full[4] == "y. Perché ora: perché sì" and full[5] == "Le ultime 5 sono andate; vale la pena provarla.", "what they count, where and why, your results: " .. joined(full))
+	check(has(H.Tip({ what = "x", gold = 1, minutes = 1, rate = 1, conf = 0.9 })[3], "Contata al 90% per quanto sono sicuri i dati.") and has(H.Tip({ what = "x", gold = 1, minutes = 1, rate = 1, sale = 0.5 })[3], "Contata al 50%: la probabilità"), "one of the two alone")
+	check(#H.Tip({ what = "x", where = "", why = "", gold = 1, minutes = 1, rate = 1 }) == 2, "nothing to say, nothing said")
 end
 
 -- ------------------------------------------------------- the opportunities
@@ -655,6 +659,7 @@ do
 	check(d[1].learn and d[1].learn.cases == 3 and d[2].learn and d[2].learn.cases == 12, "each with its own results behind its chance of selling")
 	local tip = joined(H.Tip(d[1]))
 	check(has(tip, "Perché ora: ") and has(tip, "vale la pena provarla.") and has(tip, d[1].learn.text:sub(2)), "on hover, after why now: " .. tip)
+	check(math.abs(d[1].learn.sale - d[1].sale) > 0.02 and has(tip, string.format("Contata al %d%%", math.floor(d[1].learn.sale * (tonumber(d[1].conf) or 1) * 100 + 0.5))), "at the chance the rate was counted with: " .. tostring(d[1].learn.sale) .. " / " .. tostring(d[1].sale) .. ": " .. tip)
 	check(H.LearnText({}) == nil and not has(joined(H.Tip({ what = "x", where = "y", gold = 100, minutes = 1, rate = 6000 })), "provarla"), "a row the results say nothing of: nothing added")
 	-- Far apart: nothing moves, whatever the results.
 	AzerothCapitalAppData.deals[2].sell = 1500

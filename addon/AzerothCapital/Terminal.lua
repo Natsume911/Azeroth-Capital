@@ -1363,7 +1363,11 @@ local function rankRow(parent)
 		if itemMenu(self, self.o and self.o.item, button) or button == "RightButton" then return end
 		if self.click then ns.Safe(self.click) end
 	end)
-	b:SetScript("OnEnter", function(self) showLines(self, self.tip, self.o and self.o.item and ns.Never and ns.T("Clic destro: mai questo oggetto, o il suo nome da copiare", "Right-click: never this item, or its name to copy") or nil) end)
+	-- (The right click is said while there is room: H.TIP lines in all.)
+	b:SetScript("OnEnter", function(self)
+		local room = type(self.tip) == "table" and #self.tip < ns.Home.TIP
+		showLines(self, self.tip, room and self.o and self.o.item and ns.Never and ns.T("Clic destro: mai questo oggetto, o il suo nome da copiare", "Right-click: never this item, or its name to copy") or nil)
+	end)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	b:Hide()
 	return b

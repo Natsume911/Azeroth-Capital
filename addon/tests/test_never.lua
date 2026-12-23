@@ -251,6 +251,26 @@ check(menu:IsShown() and menu.item == PEACE and ran == 0, "a right click on a ro
 menu:Hide()
 row.OnClick(row, "LeftButton")
 check(ran == 1 and not menu:IsShown(), "a left click does what it did")
+-- Its hover: five lines at most, the right click among them while there is
+-- room.
+do
+	local was = GameTooltip
+	local o = { item = PEACE, what = "x", where = "y", why = "z", gold = 10000, minutes = 10, rate = 27000, sale = 0.5, conf = 0.9 }
+	row.o, row.tip = o, T.OpportunityTip(o)
+	GameTooltip = mock.newTooltip()
+	row.OnEnter(row)
+	check(#GameTooltip.lines == 5 and has(GameTooltip.lines[2], "an hour of your time") and has(GameTooltip.lines[5], "Right-click: never this item"), "the figures first, the right click last: " .. table.concat(GameTooltip.lines, " / "))
+	o.learnTie = "level with the one above"
+	row.tip = T.OpportunityTip(o)
+	GameTooltip = mock.newTooltip()
+	row.OnEnter(row)
+	check(#GameTooltip.lines == 5 and has(GameTooltip.lines[5], "Level with the one above."), "your results before it: " .. table.concat(GameTooltip.lines, " / "))
+	row.o, row.tip = { item = PEACE, what = "x", where = "y", why = "z" }, T.OpportunityTip({ what = "x", where = "y", why = "z" })
+	GameTooltip = mock.newTooltip()
+	row.OnEnter(row)
+	check(#GameTooltip.lines == 5, "a row with no figure yet: " .. table.concat(GameTooltip.lines, " / "))
+	GameTooltip = was
+end
 row.o = { what = "x" }
 row.OnClick(row, "RightButton")
 check(ran == 1 and not menu:IsShown(), "a row of no item: nothing")
