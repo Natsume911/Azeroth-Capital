@@ -326,7 +326,13 @@ end)
 -- frames after the busiest one.
 ns.On("PLAYER_LOGIN", function()
 	local function go()
-		if ns.Later then ns.Later("welcome", function() W.AtLogin() end) else ns.Safe(W.AtLogin) end
+		-- (Once the prices that come with the addon are in, or known not to
+		-- be: the steps never flash by before the home.)
+		local function open()
+			local Pk = ns.Pack
+			if Pk and Pk.Then then Pk.Then(W.AtLogin) else W.AtLogin() end
+		end
+		if ns.Later then ns.Later("welcome", open) else ns.Safe(open) end
 	end
 	if C_Timer and C_Timer.After then C_Timer.After(4, go) else go() end
 end)

@@ -1144,7 +1144,8 @@ end
 
 -- Where the prices come from and how old they are: «prezzi dall'app, 3 h
 -- fa» (in red after 12 hours), «prezzi dalla tua scansione di 12 min fa»,
--- or what to do for some.
+-- Auctionator's, those that come with the addon with their date, or what
+-- to do for some.
 function T.PricesText()
 	local d = data()
 	if d then
@@ -1154,6 +1155,10 @@ function T.PricesText()
 	end
 	local scan = ns.Scan and ns.Scan.AgeText and ns.Scan.AgeText()
 	if scan then return string.format(ns.T("prezzi dalla tua %s", "prices from your %s"), scan) end
+	local source = ns.Welcome and ns.Welcome.Prices and ns.Welcome.Prices()
+	local from = source == "auctionator" and ns.T("prezzi di Auctionator", "prices from Auctionator")
+		or source == "pack" and ns.Pack and ns.Pack.SourceText and ns.Pack.SourceText()
+	if from and from ~= "" then return string.format(ns.T("%s: per quelli di oggi apri la casa d'aste", "%s: open the auction house for today's"), from) end
 	return ns.T("ancora nessun prezzo: apri la casa d'aste", "no prices yet: open the auction house")
 end
 

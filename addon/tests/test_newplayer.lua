@@ -212,5 +212,41 @@ do
 	check(not (n.first and n.first.key == "sell") or n.first.costs, "nor by the guide before what earns")
 end
 
+-- ------------------------------------------------------ the first login
+-- The usual prices that come with the addon are in before Today opens by
+-- itself: its first screen is the home, never the steps for a player
+-- without prices, and the footer says where the prices are from. Without
+-- them, the steps.
+do
+	local function first(prices)
+		return login({ hold = true, now = 1784894400, player = { level = 12, money = 5000 }, profs = { { "Alchimia", 60, 75 } }, bags = { { itemID = 2447, stackCount = 5 } }, before = function(mock)
+			local load = C_AddOns and C_AddOns.LoadAddOn
+			mock.position = { map = 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
+			C_AddOns.GetAddOnInfo = function(name) if name == "AzerothCapital_World" then return name, "x", "x", true, nil end return nil, nil, nil, false, "MISSING" end
+			C_AddOns.LoadAddOn = function(name)
+				if name ~= "AzerothCapital_World" then return load and load(name) end
+				dofile("world_fixture.lua")
+				if prices then AzerothCapitalWorldPrices = { format = 1, day = math.floor(1784894400 / 86400) - 1, houses = { ["eu/normal/alliance"] = prices } } end
+				mock.fire("ADDON_LOADED", name)
+				return true
+			end
+		end })
+	end
+	-- (Peacebloom, 2447: 1 silver 20, 90 a day.)
+	local pack = "1vzB03c2i"
+	local ns, mock = first(pack)
+	local T = ns.Terminal
+	mock.wait(4.5)
+	check(not (T.frame and T.frame:IsShown()), "Today waits for the prices")
+	mock.wait(3)
+	check(ns.Pack.state == "loaded" and T.frame and T.frame:IsShown() and T.tab == "today", "it opens by itself once they are in: " .. tostring(ns.Pack.state))
+	check(ns.PriceSource(2447) == "pack", "with the usual price of the herb: " .. tostring(ns.PriceSource(2447)))
+	check(not ns.Welcome.TodayFirst(), "no steps: the home")
+	check(not has(plain(T.Footer()), "No prices yet") and has(plain(T.Footer()), "Starting prices of ") and has(plain(T.Footer()), "open the auction house for today's"), "the footer names them, dated: " .. plain(T.Footer()))
+	ns, mock = first(nil)
+	mock.wait(8)
+	check(ns.Terminal.frame:IsShown() and ns.Welcome.TodayFirst() and has(plain(ns.Terminal.Footer()), "No prices yet"), "without them: the steps, as before")
+end
+
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)
