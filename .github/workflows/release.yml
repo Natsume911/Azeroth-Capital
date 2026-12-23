@@ -5,9 +5,12 @@ name: Release
 # Intel runner, for Intel (two DMGs), the addon zip (with its world
 # catalogue, generated here), the Windows app with its installer and the
 # Windows companion, and attaches them to the release (the download links of
-# the README and the website point to the latest one). The Mac files are
-# published together by one job once both Macs have built: one
-# SHA256SUMS.txt lists both disk images and the addon zip.
+# the README and the website point to the latest one). Each part is attached
+# as soon as it is built and waits for no other: the addon zip from Linux
+# (SHA256SUMS-addon.txt), the Windows files (SHA256SUMS-windows.txt), and the
+# disk images once both Mac builds have ended, whichever of them succeeded
+# (SHA256SUMS.txt). A Mac that GitHub had no machine for (the job ends
+# "cancelled") is asked for again by release-retry.yml.
 # By hand: run it from the Actions tab with the release's tag as input.
 #
 # Signing (docs/SIGNING.md): with the repository secrets of a Developer ID
@@ -43,11 +46,70 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
-  # Only version tags (v0.13.0) are built: other tags, such as the market
-  # data's draft release, never start a build.
-  # Apple silicon: the app's DMG and the addon zip, handed to `publish`.
-  release:
+  # `gh release create` pushes the tag and publishes the release, and each
+  # starts this workflow: the tag's own run steps aside when a release
+  # stands for it, so the same files are not built twice, two builds
+  # competing for the same few Macs. A bare tag has no release: its run
+  # goes on and makes one.
+  once:
     if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+    steps:
+      - name: Is this the run that builds
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          build=true
+          if [[ "$EVENT" == push ]]; then
+            sleep 30
+            if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              build=false
+              echo "::notice::$TAG has a release: the run its publication started builds the files."
+            fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  # The addon's zip, with its world catalogue: attached at once.
+  addon:
+    needs: once
+    if: needs.once.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main
+        shell: bash
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "The tag $TAG is not on main, so nothing is built." >&2; exit 1; }
+      # From Efficient Games' EG Link output data set (CC BY 4.0).
+      - name: World catalogue
+        run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      - name: Addon zip
+        run: |
+          scripts/package-addon.sh dist/addon
+          mv dist/addon/AzerothCapital-*.zip dist/AzerothCapital-addon.zip
+          cd dist && sha256sum AzerothCapital-addon.zip > SHA256SUMS-addon.txt && cat SHA256SUMS-addon.txt
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/AzerothCapital-addon.zip
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-upload.sh dist/AzerothCapital-addon.zip dist/SHA256SUMS-addon.txt
+
+  # Only version tags (v0.13.0) are built: other tags, such as the market
+  # data's draft release, never start a build (`once`).
+  # Apple silicon: the app's DMG, handed to `publish`.
+  release:
+    needs: once
+    if: needs.once.outputs.build == 'true'
     runs-on: macos-15
     env:
       MAC_SIGNING: ${{ github.event_name != 'pull_request' && secrets.MACOS_CERTIFICATE_P12 != '' }}
@@ -69,8 +131,9 @@ jobs:
       - name: Rust toolchain
         shell: bash
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
-      # The world catalogue the addon zip carries (AzerothCapital_World),
-      # from Efficient Games' EG Link output data set (CC BY 4.0).
+      # The world catalogue the app carries with its addon
+      # (AzerothCapital_World), from Efficient Games' EG Link output data
+      # set (CC BY 4.0).
       - name: World catalogue
         run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
       # The Developer ID certificate and the notarization credentials, in
@@ -104,16 +167,10 @@ jobs:
       - name: Signing keychain removed
         if: always() && env.MAC_SIGNING == 'true'
         run: scripts/ci-macos-signing.sh --cleanup
-      - name: Addon zip
-        run: |
-          scripts/package-addon.sh dist/addon
-          mv dist/addon/AzerothCapital-*.zip dist/AzerothCapital-addon.zip
       - uses: actions/upload-artifact@v5
         with:
           name: release-mac
-          path: |
-            dist/AzerothCapital-*.dmg
-            dist/AzerothCapital-addon.zip
+          path: dist/AzerothCapital-*.dmg
           if-no-files-found: error
           retention-days: 3
 
@@ -122,7 +179,8 @@ jobs:
   # (macos-13, the older Intel label, is retired on GitHub's runners;
   # macos-15-intel is their Intel image.)
   intel:
-    if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
+    needs: once
+    if: needs.once.outputs.build == 'true'
     runs-on: macos-15-intel
     env:
       MAC_SIGNING: ${{ github.event_name != 'pull_request' && secrets.MACOS_CERTIFICATE_P12 != '' }}
@@ -177,14 +235,13 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # The Mac files, attached together: both disk images and the addon zip in
-  # one SHA256SUMS.txt, with their build-provenance statement. An Intel build
-  # that failed does not hold back the Apple silicon release: it is published
-  # without it and the run says so (re-running the failed job publishes the
-  # Intel DMG and the full list).
+  # The disk images, attached together in one SHA256SUMS.txt, with their
+  # build-provenance statement. A build that failed does not hold the other
+  # back: what is there is published and the run says what is missing
+  # (re-running the failed job publishes both and the full list).
   publish:
     needs: [release, intel]
-    if: always() && needs.release.result == 'success'
+    if: always() && (needs.release.result == 'success' || needs.intel.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -192,6 +249,7 @@ jobs:
           ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: actions/download-artifact@v5
+        if: needs.release.result == 'success'
         with:
           name: release-mac
           path: dist
@@ -200,19 +258,20 @@ jobs:
         with:
           name: release-mac-intel
           path: dist
-      - name: Without the Intel build
-        if: needs.intel.result != 'success'
-        run: echo "::warning::The Intel build did not succeed; the release is published without AzerothCapital-<version>-intel.dmg. Re-run the failed job to add it."
+      - name: Without one of the two builds
+        if: needs.intel.result != 'success' || needs.release.result != 'success'
+        env:
+          ARM: ${{ needs.release.result }}
+          INTEL: ${{ needs.intel.result }}
+        run: echo "::warning::Apple silicon build $ARM, Intel build $INTEL. The release is published with the one that succeeded; re-run the failed job to add the other."
       - name: Checksums
-        run: cd dist && sha256sum *.dmg AzerothCapital-addon.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: cd dist && sha256sum *.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
       # The provenance statement first: if it cannot be made (the signing
       # service failed), nothing is attached and the job is run again,
       # rather than a release whose files cannot prove where they come from.
       - uses: actions/attest-build-provenance@v2
         with:
-          subject-path: |
-            dist/*.dmg
-            dist/AzerothCapital-addon.zip
+          subject-path: dist/*.dmg
       # A disk image Apple notarized is labelled so on the release (the
       # website reads the label: no "Open Anyway" steps for it).
       - name: Attach to the release
@@ -227,11 +286,12 @@ jobs:
             case "$name" in *-intel.dmg) done_="$INTEL_NOTARIZED" ;; *) done_="$ARM_NOTARIZED" ;; esac
             if [[ "$done_" == true ]]; then files+=("$f#$name (signed and notarized)"); else files+=("$f"); fi
           done
-          scripts/release-upload.sh "${files[@]}" dist/AzerothCapital-addon.zip dist/SHA256SUMS.txt
+          scripts/release-upload.sh "${files[@]}" dist/SHA256SUMS.txt
 
   # The Windows companion, attached to the same release.
   windows:
-    if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
+    needs: once
+    if: needs.once.outputs.build == 'true'
     runs-on: windows-latest
     env:
       WINDOWS_SIGNING: ${{ github.event_name != 'pull_request' && (secrets.AZURE_CLIENT_SECRET != '' || secrets.WINDOWS_CERTIFICATE_PFX != '') }}

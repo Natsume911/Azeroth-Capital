@@ -64,6 +64,37 @@ class CalendarNews(unittest.TestCase):
             self.assertIn(jq(quoted or bare, "-r", given=own).strip(), ("calendar/news-1", "1"))
 
 
+class Release(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("jq"), "jq is not installed")
+    def test_only_a_job_no_machine_took_is_asked_for_again(self):
+        """0.19.0's Mac job ended "cancelled" with no runner at all."""
+        program = re.search(r"jq -r '(.*?)'\)", workflow("release-retry.yml"), re.S).group(1)
+
+        def answer(*jobs):
+            return jq(program, "-r", given=json.dumps({"jobs": [{"conclusion": c, "runner_id": r} for c, r in jobs]})).strip()
+        self.assertEqual(answer(("cancelled", 0), ("success", 5), ("skipped", None)), "again")
+        self.assertEqual(answer(("cancelled", 0), ("failure", 5)), "failed")
+        self.assertEqual(answer(("cancelled", 7), ("success", 5)), "nothing", "stopped by hand")
+        self.assertEqual(answer(("success", 7), ("skipped", None)), "nothing")
+
+    def test_no_part_of_a_release_waits_for_another(self):
+        """The addon's zip needs no Mac, and either Mac's disk image is
+        published without the other."""
+        text = workflow("release.yml")
+        jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", text[text.index("\njobs:"):]))
+        self.assertEqual(set(jobs), {"once", "addon", "release", "intel", "publish", "windows"})
+        self.assertIn("runs-on: ubuntu-latest", jobs["addon"])
+        for name in ("addon", "release", "intel", "windows"):
+            self.assertIn("    needs: once\n", jobs[name], name)
+            self.assertIn("git merge-base --is-ancestor HEAD origin/main", jobs[name], name)
+        self.assertIn("needs.release.result == 'success' || needs.intel.result == 'success'", jobs["publish"])
+        # Every list of sums names only files its own job made: the apps and
+        # the update script look a file up in any SHA256SUMS*.txt.
+        for name, sums in (("addon", "SHA256SUMS-addon.txt"), ("publish", "SHA256SUMS.txt"), ("windows", "SHA256SUMS-windows.txt")):
+            self.assertIn(sums, jobs[name], name)
+        self.assertNotIn("AzerothCapital-addon.zip", jobs["publish"])
+
+
 class Packages(unittest.TestCase):
     def test_what_runs_with_a_secret_is_locked(self):
         """npx takes the newest version of every package a program needs: a

@@ -49,7 +49,13 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1 lua-check >/dev/null
           luacheck --no-color -q addon/AzerothCapital addon/AzerothCapital_World
-          cd addon/tests && lua5.1 test_invariants.lua && lua5.1 test_errors.lua && lua5.1 test_replay.lua && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_maps.lua && lua5.1 test_windows.lua && lua5.1 test_disenchant.lua && lua5.1 test_resale.lua && lua5.1 test_calendar.lua && lua5.1 test_firstrun.lua && lua5.1 test_world.lua && lua5.1 test_sessions.lua && lua5.1 test_services.lua && lua5.1 test_vendor.lua && lua5.1 test_updates.lua && lua5.1 test_caches.lua && lua5.1 test_frames.lua && lua5.1 test_rivals.lua && lua5.1 test_options.lua && lua5.1 test_firstsession.lua && lua5.1 test_home.lua && lua5.1 test_commands.lua && lua5.1 test_parity.lua
+          # Every test there is: a list written here had missed the newest
+          # ones. Two are CI's alone: test_appdata.lua reads a file the
+          # engine writes, test_perf.lua times the machine it runs on.
+          cd addon/tests && for t in test_*.lua; do
+            case "$t" in test_appdata.lua|test_perf.lua) continue ;; esac
+            echo "== $t"; lua5.1 "$t"
+          done
       - name: World catalogue
         run: |
           python3 -I scripts/test_build_world_pack.py

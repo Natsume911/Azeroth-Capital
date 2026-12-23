@@ -1,0 +1,44 @@
+name: Release retry
+
+# GitHub sometimes has no Mac free: a job of the Release workflow that waits
+# for one too long ends "cancelled" without having started, and the release
+# stays without its disk images (0.19.0, 22 December 2026). This asks for
+# the missing jobs again a quarter of an hour later, up to eight times, and
+# stays until the run ends well. A job that ran and failed is not tried
+# again: that needs a look.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: release-retry-${{ github.event.workflow_run.id }}
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Ask again for the jobs no machine took
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            until [[ "$(gh api "$api" -q .status || echo unknown)" == completed ]]; do sleep 60; done
+            answer="$(gh api "$api/jobs?per_page=100" | jq -r 'if any(.jobs[]; .conclusion == "failure" or .conclusion == "timed_out") then "failed"
+              elif any(.jobs[]; .conclusion == "cancelled" and ((.runner_id // 0) == 0)) then "again" else "nothing" end')"
+            case "$answer" in
+              failed) echo "::warning::A job of run $RUN failed on its own: look at it, it is not tried again."; exit 0 ;;
+              nothing) echo "No job of run $RUN is left without a machine."; exit 0 ;;
+            esac
+            sleep 900
+            gh api -X POST "$api/rerun-failed-jobs" >/dev/null
+            echo "::notice::Run $RUN asks for its missing machines again ($attempt of 8)."
+            sleep 60
+          done
