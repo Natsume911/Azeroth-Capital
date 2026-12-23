@@ -212,7 +212,7 @@ function answer(request, lang, status, key) {
 // Whether the form was sent from this site's own page, as far as the browser
 // says (Sec-Fetch-Site, else Origin). A client that says nothing is let
 // through: it is no visitor's browser that another site makes write.
-function ownPage(request) {
+export function ownPage(request) {
   const site = request.headers.get("Sec-Fetch-Site");
   if (site) return site === "same-origin" || site === "none";
   const origin = request.headers.get("Origin");
@@ -233,7 +233,7 @@ function allowed(ip, now) {
   return true;
 }
 
-function prefix64(ip) {
+export function prefix64(ip) {
   const [head, tail] = ip.toLowerCase().split("::");
   const a = head ? head.split(":") : [];
   const b = tail ? tail.split(":") : [];
@@ -241,8 +241,8 @@ function prefix64(ip) {
   return [...a, ...Array(zeros).fill("0"), ...b].slice(0, 4).map((h) => h.replace(/^0+(?=.)/, "")).join(":");
 }
 
-// The body's text, read no further than MAX_BODY bytes; null when longer.
-async function readBody(request) {
+// The body's text, read no further than `max` bytes; null when longer.
+export async function readBody(request, max = MAX_BODY) {
   if (!request.body) return "";
   const reader = request.body.getReader();
   const decoder = new TextDecoder();
@@ -252,7 +252,7 @@ async function readBody(request) {
     const { done, value } = await reader.read();
     if (done) return text + decoder.decode();
     size += value.byteLength;
-    if (size > MAX_BODY) {
+    if (size > max) {
       await reader.cancel();
       return null;
     }
