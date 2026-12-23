@@ -8,7 +8,7 @@ The addon says what a farming place gives an hour, what a craft will earn, how l
 
 ## How it is asked
 
-The app asks once, in plain words, with two buttons of the same size: yes, or no. Nothing is chosen for you, and nothing is sent while you have not answered. The question appears only when the site takes results. The answer can be changed at any time in the app's settings. After a no the app does not even ask the site whether it takes results.
+The app asks once, in plain words, with two buttons of the same size: yes, or no. Nothing is chosen for you, and nothing of yours is sent while you have not answered. The question appears only when the site takes results: until you answer, the app asks the site that once a day, with a request that carries nothing of yours. The answer can be changed at any time in the app's settings. After a no the app does not even ask the site whether it takes results.
 
 The addon asks nothing and sends nothing: the game gives an addon no internet. Without the app, `/ac share` shows the same card as text to copy, and [azerothcapital.com/share](https://azerothcapital.com/share/) reads it, says in words what is in it, and sends it if you click *Send these results*.
 
@@ -26,7 +26,7 @@ One card a week, with totals only:
 | `disenchants` | what came out, by quality, kind and level band of the item |
 | `crates` | the Merchant's Favor each kind of sealed crate paid |
 
-**Never in it:** a name (character, guild, realm, seller), the gold you own, a price you paid, a day or a time, anything you typed. What was seen only once or twice stays out too, so that it tells nobody apart: a place farmed for less than ten minutes, a creature killed fewer than five times, an item looted fewer than three times.
+**Never in it:** a name (character, guild, realm, seller), the gold you own, a price you paid, a day or a time, anything you typed. Of the farming places, what was seen only once or twice stays out too: a place farmed for less than ten minutes, the name of a creature killed fewer than five times, an item looted fewer than three times. The other rows have no such floor: a single auction, craft or crate makes one. A craft you followed has its gold there to the copper, never which item it was or on which day.
 
 Beside the card there is a **random number**, made for this and tied to nothing else, so that a player's weeks count as one player's, and a **secret** with it, so that nobody else can replace or delete your cards. *See what is sent* in the app is the text sent, to the letter; the page shows the same.
 
@@ -34,12 +34,14 @@ The app sends the card of the week once a day at most, on the round of its other
 
 ## What the site keeps
 
-The site's function (`site/functions/api/share.js`) checks every field against fixed bounds and refuses a card with a field it does not know. It stores the card, the week, and two hashes: of the random number and of the secret. It stores no address, no time and nothing about the browser or the computer. To slow a flood it counts an address's last requests, in memory only. Cards are deleted after twelve weeks.
+The site's function (`site/functions/api/share.js`) checks every field against fixed bounds and refuses a card with a field it does not know. It stores the card, the week, and two hashes: of the random number and of the secret. It stores no address, no time and nothing about the browser or the computer. To slow a flood it counts an address's last requests, and the new players it brought, in memory only and for an hour at most. Cards are deleted after twelve weeks. The database keeps backups of its own (Cloudflare's *Time Travel*: 7 days on the free plan, 30 on a paid one), so a deleted card can be in them for that long.
 
 ## How to stop
 
 - **In the app**, *Settings* › *Data*: the switch turns sharing off and nothing more is sent. *Stop and delete my results* also asks the site to delete every card of yours; if the site does not answer, the app asks again every day until it is done.
 - **Without the app**: paste the text of `/ac share` in [the page](https://azerothcapital.com/share/) and click *Delete my results from the site*.
+
+If you play on two computers that do not share the addon's saved data, each has a number of its own: they count as two players, and each stops and deletes its own cards.
 
 Delete your results before removing the app or the addon's saved data: the secret that deletes your cards is there. Cards left behind go by themselves after twelve weeks.
 
@@ -70,7 +72,7 @@ The file goes on the draft release `market-data`, beside the market's files. The
 | `weeks`, `checked` | the closed weeks read, and the one the figures were tried on |
 | `dropped` | cards refused |
 | `pace` | `c` (kills an hour, by the first level of the character's band: `"35"` is 35-39), `o` (herbs and veins), `f` (fishing). Each entry: `hour`, `low` and `high` (between a quarter and three quarters of the players), and the three below |
-| `advice` | by kind, `gold` and `minutes`: `factor` is what came over what was said |
+| `advice` | by kind, `gold` and `minutes`: `factor` is what came over what was said, of what was sold or done (auctions that expired are in `lots`) |
 | `goals` | by tenth of the chance said (`"6"` is 60-69 %): `said`, `came` |
 | `crates` | by the crate's item: `favor` |
 | `spots` | by zone and creature or node (`"1429:c117"`): `hour`, and `loot`, the units in a hundred kills by item, with `players` |
