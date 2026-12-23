@@ -1361,6 +1361,86 @@ function H.FarmHero(n)
 	return hero
 end
 
+-- An opportunity of the list as the one action, with its figures and the
+-- button that does its first step.
+local function ofRow(o, n)
+	local why = (o.why and o.why ~= "") and o.why or nil
+	return {
+		source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, gold = o.gold, minutes = o.minutes, rate = o.rate, figures = H.FiguresText(o),
+		detail = tostring(o.where or "") .. (why and ((o.where and o.where ~= "") and " · " or "") .. why or ""),
+		tip = H.Tip(o), button = H.Action(o) or { kind = "none" }, next = n,
+	}
+end
+
+-- The one action of a low level (under World.lua W.YOUNG) with no creature
+-- of its level near in the catalogue: never a spot 40 minutes away. What
+-- the list has (the grey items to a merchant, something to post), else the
+-- gathering professions, with none taken and gold for the first rank and
+-- its tool (H.LEARN_GOLD), else its quests, with what its bags hold that
+-- sells. nil for everybody else, or while the catalogue is read.
+H.LEARN_GOLD = 200
+local GATHERING = { herbalism = true, mining = true, skinning = true }
+local function toTakeUp()
+	local taken, R = 0, ns.Gather
+	if not (R and R.First and GetProfessions and GetProfessionInfo) or num(GetMoney and GetMoney()) < H.LEARN_GOLD then return nil end
+	for k = 1, 2 do
+		local index = select(k, GetProfessions())
+		if index then
+			taken = taken + 1
+			if GATHERING[ns.ProfessionSlug(GetProfessionInfo(index)) or ""] then return nil end
+		end
+	end
+	local list = R.First()
+	for k = #list, 3 - taken, -1 do list[k] = nil end
+	return list[1] and list or nil
+end
+function H.YoungHero(n)
+	local W, T2 = ns.World, ns.Terminal
+	local level = (UnitLevel and tonumber((UnitLevel("player")))) or 1
+	if not (W and W.Loaded and W.Loaded() and W.YOUNG and level < W.YOUNG) then return nil end
+	local spots, _, _, pending = W.FarmSpots(level)
+	if pending or not spots or spots[1] then return nil end
+	local o = H.Best()
+	if o then return ofRow(o, n) end
+	local hero = { source = "young", button = { kind = "none" }, next = n }
+	local learn = toTakeUp()
+	if learn then
+		local names, goods, tools, place = {}, {}, {}, nil
+		for k, x in ipairs(learn) do
+			names[k] = professionLabel(x.slug)
+			if x.price then goods[#goods + 1] = name(x.item) .. " " .. ns.Coins(x.price) end
+			if x.tool then tools[#tools + 1] = string.format(ns.T("%s: serve %s, da un mercante", "%s: it takes a %s, from a merchant"), names[k], name(x.tool)) end
+			place = place or x.place
+		end
+		hero.title = names[2] and string.format(ns.T("Impara %s e %s: rendono dal primo punto", "Take up %s and %s: they pay from the first point"), names[1], names[2])
+			or string.format(ns.T("Impara %s: rende dal primo punto", "Take up %s: it pays from the first point"), names[1])
+		local detail = {}
+		if #goods > 0 then detail[1] = table.concat(goods, ", ") end
+		if place then
+			detail[#detail + 1] = string.format(ns.T("maestro: %s", "trainer: %s"), ns.Places.Describe(place))
+			hero.button = { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(place) end }
+		end
+		hero.detail = table.concat(detail, " · ")
+		hero.tip = { hero.title, hero.detail }
+		for _, line in ipairs(tools) do hero.tip[#hero.tip + 1] = line end
+		return hero
+	end
+	local held, sells, yours = {}, T2 and T2.LocalStock and T2.LocalStock() or {}, nil
+	if T2 and T2.LocalStock then yours = select(2, T2.LocalStock()) end
+	for _, list in ipairs({ sells, yours or {} }) do
+		for _, l in ipairs(list) do if l.action ~= "vendor" then held[#held + 1] = l end end
+	end
+	table.sort(held, function(a, b) return a.value > b.value end)
+	local words = {}
+	for k = 1, math.min(3, #held) do words[k] = string.format("%d× %s %s", held[k].n, ns.Plain(held[k].name), ns.Coins(held[k].value)) end
+	hero.title = ns.T("Continua con le missioni", "Keep questing")
+	hero.detail = ns.T("qui vicino nessuna creatura del tuo livello rende di più", "no creature of your level near here pays better") .. " · "
+		.. (#words > 0 and string.format(ns.T("tieni da vendere: %s", "keep to sell: %s"), table.concat(words, ", "))
+		or ns.T("tieni stoffa, cuoio, minerali ed erbe: all'asta si vendono", "keep cloth, leather, ore and herbs: they sell at the auction house"))
+	hero.tip = { hero.title, hero.detail }
+	return hero
+end
+
 -- The one action now, for every place that says it:
 --   0. new data from the app to load;
 --   1. the farming under way (H.FarmHero);
@@ -1374,7 +1454,8 @@ end
 --      the app ranks first), the lists for another market, else the
 --      guide's next step of the plan (buy, craft, sell, in its order);
 --   6. the best opportunity of the list (H.Best), with its figures and
---      the button that does its first step (H.Action);
+--      the button that does its first step (H.Action); for a low level
+--      with nothing near, its own step (H.YoungHero);
 --   7. the guide's step otherwise: the auction house to open (with old
 --      prices, what they said is best, dated), a profession to open once,
 --      what costs gold (its title says how much and what for), a goal to
@@ -1455,14 +1536,9 @@ function H.Hero()
 	local age = S and S.DataAgeHours and S.DataAgeHours()
 	if age and age <= H.FRESH_HOURS and n.title and not n.done and not n.first and not costs and not (task and task.button) then return guide() end
 	local o = (not n.first) and H.Best() or nil
-	if o then
-		local why = (o.why and o.why ~= "") and o.why or nil
-		return {
-			source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, gold = o.gold, minutes = o.minutes, rate = o.rate, figures = H.FiguresText(o),
-			detail = tostring(o.where or "") .. (why and ((o.where and o.where ~= "") and " · " or "") .. why or ""),
-			tip = H.Tip(o), button = H.Action(o) or { kind = "none" }, next = n,
-		}
-	end
+	if o then return ofRow(o, n) end
+	local young = (not n.first) and H.YoungHero(n) or nil
+	if young then return young end
 	if n.done then return guide("done") end
 	local hero = guide()
 	-- The auction house first, then what its old prices said is best.
@@ -1498,17 +1574,21 @@ function H.GoalHero(n)
 		end
 	end
 	if not step then return nil end
+	-- (Ten minutes of any creature, for a low level with none near.)
+	local young = step.measure and step.keys[1] == "farm:any" and H.YoungHero(n)
+	if young then return young end
 	local action, o = H.StepAction(step, s.acts)
 	local a = byKey[step.keys[1]]
 	local hero = { source = "goal", step = step, title = G.StepText(step, s.acts, nil, true), next = n, o = o, kind = o and o.kind, item = o and o.item }
 	if tonumber(step.gold) and step.gold > 0 and num(step.minutes) > 0 then
 		hero.gold, hero.minutes = step.gold, math.max(H.MIN_MINUTES, step.minutes)
 		hero.rate = hero.gold * 60 / hero.minutes
-		-- (The posts are a row of this page too: its figures, with the
+		-- (The posts and the grey items are a row of this page too: its figures, with the
 		-- minutes from where the character stands, not a trip's.)
 		local row
-		for _, r in ipairs(a and a.key == "sell" and #step.keys == 1 and gather().ranked or {}) do
-			if r.key == "sell:bags" and num(r.gold) > 0 and num(r.minutes) > 0 then row = r end
+		local own = a and #step.keys == 1 and (a.key == "sell" and "sell:bags" or a.key == "junk" and "junk") or nil
+		for _, r in ipairs(own and gather().ranked or {}) do
+			if r.key == own and num(r.gold) > 0 and num(r.minutes) > 0 then row = r end
 		end
 		if row then hero.gold, hero.minutes, hero.rate, hero.sale, hero.conf = row.gold, row.minutes, row.rate, row.sale, row.conf end
 		hero.figures = H.FiguresText(hero, not row)

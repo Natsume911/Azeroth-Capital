@@ -1262,6 +1262,8 @@ function G.SourceText(a, lang)
 		return TL(lang, "il tuo ritmo in altri posti", "your pace on other spots")
 	elseif a.basis == "sessions" then
 		return string.format(TL(lang, "le tue sessioni: %s l'ora", "your sessions: %s an hour"), ns.Coins(a.perHour or 0))
+	elseif a.kind == "junk" then
+		return TL(lang, "i prezzi dei mercanti", "the merchants' prices")
 	elseif a.basis == "prices" then
 		return TL(lang, "i prezzi della casa d'aste", "the auction house's prices")
 	end
@@ -1330,8 +1332,12 @@ local function farmActivities(out, level)
 			a.farm, a.spot = spot.key, spot.place
 			out[#out + 1] = named(a, kind, W.SourceText(spot.key, true) or "?", spot.zone, spot.x, spot.y)
 		end
-		-- Without the catalogue (or while it is read): any spot will do.
-		if #out == 0 then out[1] = named(G.FarmActivity("farm:any", "farm", nil, 0), "farm", T("creature del tuo livello", "creatures of your level")) end
+		-- Without the catalogue (or while it is read, or with no creature
+		-- near a low level): any spot will do; a low level's, its quests'.
+		if #out == 0 then
+			out[1] = named(G.FarmActivity("farm:any", "farm", nil, 0), "farm",
+				num(level) < W.YOUNG and T("le creature delle tue missioni", "the creatures of your quests") or T("creature del tuo livello", "creatures of your level"))
+		end
 	end
 	local pace
 	for _, spot in ipairs(W.Loaded() and W.NewSkillSpots(level) or {}) do
@@ -1793,6 +1799,8 @@ function G.StepText(step, acts, lang, bare)
 	if step.place == "farm" then
 		return string.format("%s %d min: %s%s", head, floor(step.minutes + 0.5), list, gold)
 	end
+	-- (Its own words say where.)
+	if #step.keys == 1 and step.keys[1] == "junk" then return list .. gold end
 	return string.format("%s: %s%s", head, list, gold)
 end
 

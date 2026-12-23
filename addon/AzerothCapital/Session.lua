@@ -1004,7 +1004,7 @@ function ns.NextAction(direct)
 	-- The key away from the game's windows: the one action, a goal's first
 	-- step or the best of the list, said as Today says it.
 	local hero = (not direct) and ns.Home and ns.Home.Hero and ns.Home.Hero() or nil
-	if hero and (hero.source == "goal" or hero.source == "opportunity") then
+	if hero and (hero.source == "goal" or hero.source == "opportunity" or hero.source == "young") then
 		ns.Print(hero.step and hero.step.text or hero.title)
 		return move(hero.button) and (hero.source == "goal" and "goal" or "step") or "said"
 	end

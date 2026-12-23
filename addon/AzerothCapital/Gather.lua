@@ -313,6 +313,28 @@ local function trainerPlace(d, slug, side, here)
 	return best and ns.World.Place(best[1], best[2], best[3], best[4], "trainer") or nil
 end
 
+-- The professions that pay from the first point, by what their first
+-- goods bring at this house (Guard.lua G.Ask), the dearest first: { slug,
+-- item, price (nil: not known), tool (what gathering takes), place (its
+-- nearest trainer, nil: not known) }. Copper Ore, Peacebloom and Light
+-- Leather; the Mining Pick and the Skinning Knife are any trade merchant's.
+R.FIRST = { { "mining", 2770, 2901 }, { "herbalism", 2447 }, { "skinning", 2318, 7005 } }
+function R.First()
+	local W, out = ns.World, {}
+	local d = W and W.Loaded and W.Loaded() and W.Ensure() or nil
+	local mine = UnitFactionGroup and UnitFactionGroup("player")
+	local side = mine == "Alliance" and 1 or mine == "Horde" and 2 or 0
+	for k, f in ipairs(R.FIRST) do
+		local ask = ns.Guard and ns.Guard.Ask and ns.Guard.Ask(f[2])
+		out[k] = { slug = f[1], item = f[2], tool = f[3], price = tonumber(ask), k = k, place = d and trainerPlace(d, f[1], side, W.Here()) or nil }
+	end
+	table.sort(out, function(a, b)
+		if num(a.price) ~= num(b.price) then return num(a.price) > num(b.price) end
+		return a.k < b.k
+	end)
+	return out
+end
+
 -- The route of a gathering profession at `skill` of `max`, from the
 -- catalogue when it is loaded (else nil; second value: whether it can still
 -- be loaded). { slug, skill, max, legs = { { from, to, map, zone, lo, hi

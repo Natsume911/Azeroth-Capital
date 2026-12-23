@@ -178,13 +178,13 @@ end
 -- ------------------------------------------------- never an empty list
 
 do
-	local empty, rowsSeen = {}, 0
+	local empty, far, rowsSeen = {}, {}, 0
 	for _, map in ipairs(CAPITALS) do
 		at(map)
 		for _, level in ipairs({ 1, 5, 10, 20, 30, 40, 50, 60 }) do
 			mock.player.level = level
 			local rows = spots(level)
-			if #rows == 0 then empty[#empty + 1] = map .. " at " .. level end
+			if #rows == 0 and level >= W.YOUNG then empty[#empty + 1] = map .. " at " .. level end
 			local last
 			for _, x in ipairs(rows) do
 				rowsSeen = rowsSeen + 1
@@ -192,13 +192,15 @@ do
 				if not (x.hour > 0 and x.low <= x.hour and x.hour <= x.high and x.basis == "typical" and x.zone == "Zone " .. x.map and x.travel >= 0 and top <= level + W.ABOVE and top >= level - W.BELOW) then
 					check(false, string.format("a row at level %d from %d: %s %s %s %s %s %s", level, map, x.key, tostring(x.hour), tostring(x.basis), tostring(x.zone), tostring(x.travel), top))
 				end
+				if level < W.YOUNG and x.travel > 0 then far[#far + 1] = x.key .. " from " .. map .. " at " .. level end
 				local rate = x.hour * W.BLOCK / (W.BLOCK + x.travel)
 				check(last == nil or rate <= last * 1.12, "the best first, the way counted")
 				last = rate
 			end
 		end
 	end
-	check(#empty == 0 and rowsSeen >= 6 * 7 * W.TOP, "no empty list from any capital at any level: " .. table.concat(empty, ", ") .. " (" .. rowsSeen .. " rows)")
+	check(#empty == 0 and rowsSeen >= 6 * 6 * W.TOP, "no empty list from any capital from level 10 up: " .. table.concat(empty, ", ") .. " (" .. rowsSeen .. " rows)")
+	check(#far == 0, "under it, no spot more than a few minutes away: " .. table.concat(far, ", "))
 	-- The way: none in this zone and the nearby ones, more in another land.
 	check(W.Travel(1429, 1429) == 0 and W.Travel(1429, 1436) == 0 and W.Travel(1429, 1434) == 10 and W.Travel(1429, 1446) == 20 and W.Travel(1457, 1446) == 10, "the way there")
 	-- Of the same worth, the one of this land first.

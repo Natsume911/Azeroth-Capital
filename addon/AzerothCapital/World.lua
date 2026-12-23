@@ -446,6 +446,9 @@ function W.Ensure()
 		W.state = "invalid"
 		return nil
 	end
+	-- (Darnassus is reached from Teldrassil alone: a pack that knows no zone
+	-- beside it, and so nothing to do near it, is told.)
+	if d.Z[1438] and not d.Z[1457] then d.Z[1457] = { 1438 } end
 	data, index = d, indexOf(d)
 	W.state = "loaded"
 	-- (The welcome, when it is on screen: its goal's first step has a place
@@ -1216,6 +1219,10 @@ function W.InReach(level, floor_)
 	return floor_ == nil or floor_ <= num(level) + W.ABOVE
 end
 
+-- Under this level a spot more than a few minutes away is never listed
+-- (W.FarmSpots): what the first creatures drop does not pay the road.
+W.YOUNG = 10
+
 -- The zones that are one faction's own land: where the other has no town
 -- and no flight master, and guards on the roads (world.rs `their_land`,
 -- the same list). The first lands and the capitals of each; Redridge,
@@ -1473,7 +1480,9 @@ function W.FarmSpots(level, map, lacking)
 		for m in pairs(d.F) do if not skip[m] then far[#far + 1] = m end end
 		table.sort(far)
 		local aside = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
-		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside, map, mine)) do list[#list + 1] = x end
+		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside, map, mine)) do
+			if level >= W.YOUNG or mine[x.key] then list[#list + 1] = x end
+		end
 		pending = not ready(list)
 	end
 	if pending then return was and was.rows or {}, was and was.left or left, map, true end

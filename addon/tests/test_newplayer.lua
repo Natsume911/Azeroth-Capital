@@ -344,11 +344,12 @@ do
 end
 
 -- ------------------------------------------ nobody farms in enemy land
--- A level 3 dwarf in Dun Morogh, whose lowest creatures the catalogue
+-- A dwarf in Dun Morogh, whose lowest creatures the catalogue
 -- does not know, was sent to the undead's Tirisfal Glades. Elwynn is his.
 do
-	local function fill(faction, map)
-		return login({ now = 1784894400, player = { level = 3, faction = faction }, before = function(mock)
+	local function fill(faction, map, level, money, more)
+		more = more or {}
+		return login({ now = 1784894400, bags = more.bags, profs = more.profs, save = more.save, player = { level = level or 12, faction = faction, money = money or 100000 }, before = function(mock)
 			mock.position = { map = map, x = 0.5, y = 0.5, name = "Here" }
 			AzerothCapitalWorldData = {
 				format = 1, build = "1.60.1.71309", oldest = "1.60.1.70000", builds = 2, collected = "2026-12-10", credit = { it = "Prova", en = "Test" }, attribution = "Test.",
@@ -362,11 +363,11 @@ do
 			end
 		end })
 	end
-	local function names(ns)
+	local function names(ns, level)
 		local out = {}
 		check(ns.World.Ensure() ~= nil, "the catalogue: " .. tostring(ns.World.state))
 		local rows, _, _, pending
-		for _ = 1, 6 do rows, _, _, pending = ns.World.FarmSpots(3) if not pending then break end ns.Touch() end
+		for _ = 1, 6 do rows, _, _, pending = ns.World.FarmSpots(level or 12) if not pending then break end ns.Touch() end
 		for _, x in ipairs(rows or {}) do out[#out + 1] = ns.World.SourceText(x.key, true):match("Demo %a+") end
 		table.sort(out)
 		return table.concat(out, ",")
@@ -379,6 +380,41 @@ do
 	check(got == "Demo Zombie", "an undead at home: " .. got)
 	got = names((fill("Alliance", 2521)))
 	check(got == "Demo Convert,Demo Wolf", "who stands in the land apart farms it: " .. got)
+	-- Level 3: nobody walks to Elwynn for a wolf. What is true for him: the
+	-- grey things sold, two gathering professions once he can pay them, his
+	-- quests with what he holds that sells. One step.
+	local SCRAP, ORE, LEATHER, HERB = 990511, 2770, 2318, 2447
+	local PRICE = { [ORE] = 120, [LEATHER] = 80, [HERB] = 40 }
+	local function low(money, more, after)
+		more.save = { settings = { autoScan = false }, scan = { market = "eu/normal/alliance", at = 1784894340, listings = 9, items = { [900099] = { 900, 60, 90, 900, { 900, 60 }, 60 } } },
+			history = { ["eu/normal/alliance"] = { day = math.floor(1784894400 / 86400), items = {} } } }
+		local ns, mock = fill("Alliance", 1426, 3, money, more)
+		mock.itemInfo[SCRAP], mock.cachedItems[SCRAP] = { "Demo Scrap", 0, 5, 0, 20, 9, 15, 0, 0 }, true
+		for id, n in pairs({ [ORE] = "Demo Ore", [LEATHER] = "Demo Leather", [HERB] = "Demo Herb" }) do mock.itemInfo[id], mock.cachedItems[id] = { n, 1, 5, 0, 20, 1, 7, 5, 0 }, true end
+		local was = ns.Guard.Ask
+		ns.Guard.Ask = function(id, c) if PRICE[id] then return PRICE[id], PRICE[id], 50, "scan" end return was(id, c) end
+		local d = ns.World.Ensure()
+		d.T[30], d.T[31], d.T[32] = { "Demo Miner", 1426, 500, 260, 1, "mining" }, { "Demo Skinner", 1420, 1, 1, 2, "skinning" }, { "Demo Herbalist", 1429, 1, 1, 1, "herbalism" }
+		if after then after(ns) end
+		check(names(ns, 3) == "", "nothing far away for level 3")
+		ns.Touch()
+		return ns.Home.Hero() or {}, ns
+	end
+	local hero, own = low(1, { bags = { { itemID = SCRAP, stackCount = 5, quality = 0 } } })
+	check(hero.title == "Sell 5 grey items to a merchant" and hero.gold == 45, "one copper and a few grey things: the merchant: " .. tostring(hero.title))
+	hero, own = low(1, {})
+	check(hero.source == "young" and hero.title == "Keep questing" and has(hero.detail, "keep cloth, leather, ore and herbs") and hero.button.kind == "none", "one copper, empty bags: his quests: " .. tostring(hero.title) .. " · " .. tostring(hero.detail))
+	hero, own = low(300, {})
+	check(hero.title == "Take up Mining and Skinning: they pay from the first point", "three silver: what pays most from the first point: " .. tostring(hero.title))
+	check(has(hero.detail, "Demo Ore 1s 20c, Demo Leather 80c") and has(hero.detail, "trainer: Demo Miner (") and hero.button.label == "Take me there" and has(table.concat(hero.tip, "|"), "Mining: it takes a "), "with their prices here, the trainer and the tool: " .. tostring(hero.detail))
+	hero, own = low(300, { profs = { { "Tailoring", 1, 75 } } })
+	check(hero.title == "Take up Mining: it pays from the first point", "one free slot: one: " .. tostring(hero.title))
+	hero, own = low(300, { profs = { { "Mining", 1, 75 } }, bags = { { itemID = ORE, stackCount = 4 } } }, function(ns) ns.Home.Best = function() return nil end end)
+	check(hero.title == "Keep questing" and has(hero.detail, "keep to sell: 4× Demo Ore 4s"), "one taken: his quests, with what he holds: " .. tostring(hero.title) .. " · " .. tostring(hero.detail))
+	-- With a goal: the same one step, its measure under it.
+	hero, own = low(1, {}, function(ns) ns.Goal.Set(100 * 10000, 30, "usual") end)
+	local steps = own.Goal.Steps()
+	check(hero.title == "Keep questing" and steps and has(steps.steps[1] and steps.steps[1].text, "Measure: the creatures of your quests for 10 min"), "with a goal, no spot far away either: " .. tostring(hero.title) .. " · " .. tostring(steps and steps.steps[1] and steps.steps[1].text))
 	AzerothCapitalWorldData = nil
 end
 
