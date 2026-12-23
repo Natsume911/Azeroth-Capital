@@ -12,7 +12,7 @@
 -- evening's raids: a new one starts after six hours outside any raid, so a
 -- night past midnight stays one and Onyxia before Molten Core is the same
 -- night. Only nights that used something are kept, the last 8, in the
--- character's record (`raid`); nothing leaves the computer.
+-- character's record (`raid`), never part of the shared results.
 --
 -- From them: a typical night, each item at the median of the nights (a
 -- night without it counts as none), at today's price (the cheaper of the

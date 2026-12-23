@@ -44,6 +44,8 @@ python3 -I scripts/test_anonymise_save.py
 echo "==> Calendar from Blizzard's news: the parser on saved pages"
 python3 -I scripts/test_calendar_news.py
 python3 -I scripts/test_workflows.py
+echo "==> The promise about the player's data, true wherever it is written"
+python3 -I scripts/test_promises.py
 
 echo "==> World catalogue: the pack's script on synthetic data, its shape in Lua"
 WORLD_TMP="$(mktemp -d)"

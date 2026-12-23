@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>Auction house addon and gold-making terminal for World of Warcraft: Forever.</b><br>
-  In-game addon · desktop app for macOS and Windows · free · your data stays on your computer<br>
+  In-game addon · desktop app for macOS and Windows · free · nothing leaves your computer unless you say yes<br>
   <a href="https://azerothcapital.com/"><b>azerothcapital.com</b></a> · <a href="https://azerothcapital.com/download/">Download</a> · <a href="https://azerothcapital.com/guides/">Guides</a> · <a href="https://discord.gg/Mbw7CKqhy">Discord</a> · <a href="https://azerothcapital.com/it/">Italiano</a>
 </p>
 
@@ -35,7 +35,7 @@ Enchanters on WoW: Forever spend hours watching a tiny Trade chat for someone wh
 - **Trade with confidence.** At the trade window one line reminds you what they asked and which materials they put in, and warns you when the gold offered is below what your own materials are worth.
 - **Know what pays.** Every service is logged with what you received, the value and the cost of your own materials, and the tip. The app's new *Services* page (Trade → Services) counts the requests seen per hour you listened, and for every enchant you can't make yet it gives a verdict: *asked for and you can't make it*, *rarely asked for* or *not enough listening*. It also tells you the formula's price and where to get it. Learn the formulas people actually ask for.
 - **Looking for an enchant?** Pick it in the addon. You see what the materials cost today and which enchanters offered it in chat in the last half hour, and one click prepares the whisper to them.
-- **Private by design.** No name or message from chat is ever saved. The addon only reads your own chat (your layer, your city, while you play) and talks to no server.
+- **Private by design.** No name or message from chat is ever saved. The addon only reads your own chat (your layer, your city, while you play) and has no internet access.
 
 In game: the terminal's new *Services* tab (`/ac servizi`), or the requests panel (`/ac ench`).
 
@@ -54,7 +54,8 @@ In game: the terminal's new *Services* tab (`/ac servizi`), or the requests pane
 - **Selling services**: for enchanters, the requests you can fulfil come to you, with an alert, the price and a reply ready to send; the app tells you which formulas are asked for (see *New in 0.12* above).
 - **Does it automate?** No: one click or key press per action, as Blizzard's add-on policy requires; no sniper, no fast buying.
 - **Works with** Auctionator (shopping lists, prices, selling tab). No TradeSkillMaster account, groups or operations needed.
-- **Cost**: free, no account, no ads; your data stays on your computer.
+- **Cost**: free, no account, no ads.
+- **Your data**: nothing leaves your computer unless you say yes.
 
 ## How it plays by the rules
 
@@ -62,7 +63,7 @@ In game: the terminal's new *Services* tab (`/ac servizi`), or the requests pane
 - **It advises, you decide.** The price check when you sell, the margins check and the plan say what they see and why; the game's own buttons stay yours.
 - **No fast buying.** There is no sniper: purchases stay within the price ceiling and the spending limit of your plan.
 - **Free, no account.** No subscription, no paid features, no ads, no sign-up.
-- **Your data stays on your computer.** The addon has no internet access (no addon does). The only thing it says to anyone is its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. The sellers' names the auction house shows (public in the game) are kept on your computer for 30 days, to tell you who undercuts you; another switch turns that off and clears them.
+- **Nothing leaves your computer unless you say yes.** The app asks once whether you want to share your results, with two equal buttons; without a yes it sends nothing about you, and a yes can be taken back, with everything sent deleted ([what is sent and why](docs/SHARED-RESULTS.md)). The addon has no internet access (no addon does). The only thing it says to anyone is its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. The sellers' names the auction house shows (public in the game) are kept on your computer for 30 days, to tell you who undercuts you; another switch turns that off and clears them.
 
 ## Features
 
@@ -248,6 +249,7 @@ The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capit
 /ac options           the options: nine choices, every switch under Advanced
 /ac price <item>      the item's price, from your scan (or the app)
 /ac close             closes every window of the addon; again, reopens them
+/ac share             the week's results as a card with no names, to copy and send if you want
 /ac feedback          a problem or an idea: the link to tell us, and the Discord
 /ac help all          every other command, under five headings (each a button in Commands)
 ```
@@ -288,8 +290,9 @@ CI runs everything on Linux, tests the engine on Windows and builds the app on m
 
 ## Privacy and security
 
-Everything stays on your Mac:
-- **no telemetry and no account**;
+Nothing leaves your computer unless you say yes:
+- **no account**, and nothing sent about you or what you do;
+- **if you say yes** to sharing your results, one card a week with your totals and no names, shown to you before; off and deleted whenever you like ([`docs/SHARED-RESULTS.md`](docs/SHARED-RESULTS.md));
 - Battle.net credentials and notification addresses are kept only in the Keychain;
 - the app talks only to a fixed list of hosts, over HTTPS, without following redirects;
 - market history is kept for 30 days (configurable), as Blizzard's terms require; the hourly data of auctionhouse.tk.gg always 30 days;
@@ -320,6 +323,7 @@ Details, threat model and the latest audit (with fixes) in [`docs/SECURITY.md`](
 - [`docs/ADDON.md`](docs/ADDON.md) — addon guide: commands, SavedVariables schema, `AppData.lua`
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — modules, data flows, database, Windows port
 - [`docs/VENDOR_FLIPPING.md`](docs/VENDOR_FLIPPING.md) — vendor flipping: how it works, decisions, parity, limits
+- [`docs/SHARED-RESULTS.md`](docs/SHARED-RESULTS.md) — sharing your results: what a yes sends, how to stop, how they are used and tested
 - [`docs/SECURITY.md`](docs/SECURITY.md) — threat model and controls
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — what is done and what is coming
 

@@ -6,7 +6,7 @@
 -- each starts and ends. They are saved with the rest of the addon's data;
 -- the app puts them in its calendar (a date from the game wins over the
 -- calendar file's) and its export brings them back to the terminal and the
--- tooltips. Nothing leaves the computer from here.
+-- tooltips. It is never part of the shared results.
 --
 -- Quiet: no window opens, nothing is printed, no sound plays. The month the
 -- calendar is set to is put back as it was, and nothing is read while the

@@ -374,7 +374,7 @@ ns.AddCatalogue("es", {
 	["Alternatives considered: no other known recipe takes all of this stretch."] = "Alternativas consideradas: ninguna otra receta conocida cubre todo este tramo.",
 	["An enchanter would get ~%s from it"] = "Un encantador sacaría ~%s",
 	["An estimate from the game's rules, at today's prices after the cut."] = "Una estimación según las reglas del juego, a los precios de hoy tras la comisión.",
-	["An estimate from the game's rules; your results stay on this computer."] = "Una estimación según las reglas del juego; tus resultados se quedan en este ordenador.",
+	["An estimate from the game's rules."] = "Una estimación según las reglas del juego.",
 	["An item you keep: the sell list, the green corners and the Next step key no longer offer it. With no item, what you keep; /ac unkeep offers it again."] = "Un objeto que guardas: la lista de venta, los rincones verdes y la tecla del Siguiente paso ya no lo proponen. Sin objeto, lo que guardas; /ac unkeep lo vuelve a proponer.",
 	["And at %d%% for how sure the data is."] = "Y al %d%% por lo seguros que son los datos.",
 	["App data"] = "Datos de la app",

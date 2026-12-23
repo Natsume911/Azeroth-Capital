@@ -8,8 +8,8 @@
 -- disenchanting it gives, among the bargains (D.Deals; what was bought for
 -- it is never offered for sale, D.Held). The player's own disenchants are
 -- recorded on this computer (AzerothCapitalDB.disenchants) and, once a
--- band has 20 of them, their average shows beside the estimate. Nothing
--- leaves the computer.
+-- band has 20 of them, their average shows beside the estimate. Their
+-- weekly counts are shared only after the player's yes (Share.lua).
 --
 -- The rules are game facts used as an estimate: the classic-era game's
 -- disenchanting (WoW Forever runs classic-era content), by quality, item
@@ -729,7 +729,7 @@ function D.Details(a)
 		if a.n < D.OBSERVED then text = text .. string.format(T(" (la media da %d)", " (the average from %d)"), D.OBSERVED) end
 		out[#out + 1] = { text }
 	end
-	out[#out + 1] = { T("Stima dalle regole del gioco; i tuoi risultati restano su questo computer.", "An estimate from the game's rules; your results stay on this computer.") }
+	out[#out + 1] = { T("Stima dalle regole del gioco.", "An estimate from the game's rules.") }
 	return out
 end
 

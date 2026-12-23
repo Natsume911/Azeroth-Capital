@@ -35,8 +35,7 @@
 //! bound by that share); on the player's own auctions the share is seen and
 //! shown. An auction bought before the first scan saw it is never seen, and
 //! a sale in a listing's last band reads as an expiry (lower bounds by
-//! those). Nothing here leaves the computer, and no seller is ever part of
-//! it.
+//! those). None of it is ever shared, and no seller is ever part of it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

@@ -4804,7 +4804,7 @@ FACTS = [
     "Price: free. No paid features, no subscription, no account, no ads. The addon's source is visible (all rights reserved), as Blizzard's add-on policy requires.",
     "It does not automate: every purchase, post, cancel and craft is the player's click on the game's own button, as Blizzard's add-on policy requires. By itself it only searches and scans, writes a quantity or a price in the game's boxes, collects the auction house's mail and takes the plan's reagents from the bank. No sniper, no fast buying.",
     "Enchanting services: an alert when someone in chat asks for an enchant the player can make, the materials and price, a whisper prepared for the player to send, and every service logged without names. It never sends messages or invites anyone.",
-    "Data stays on the player's computer. Prices come from the in-game scan, Umbral Market, the Blizzard API with the player's own credentials, or Auctionator's own prices; each house's sales a day are measured by auctionhouse.tk.gg; world data from Efficient Games (CC BY 4.0).",
+    "Nothing leaves the player's computer unless they say yes to sharing their results (weekly totals with no names, deleted on request). Prices come from the in-game scan, Umbral Market, the Blizzard API with the player's own credentials, or Auctionator's own prices; each house's sales a day are measured by auctionhouse.tk.gg; world data from Efficient Games (CC BY 4.0).",
     "The addon works on its own; the app adds the production plan, sales a day, forecasts, alerts and accounting.",
 ]
 
@@ -4855,7 +4855,7 @@ def short_answers(guides):
     qa += [
         ("Is Azeroth Capital free?", "Yes: the addon and the app are free, with no paid features, no subscription, no account and no ads."),
         ("Is Azeroth Capital safe and allowed?", "It follows Blizzard's add-on policy: every purchase, post, cancel and craft is the player's own click on the game's button, "
-         f"nothing is automated, and the data stays on the player's computer; the addon's source is visible. {url('en', 'faq/')}"),
+         f"nothing is automated, and nothing leaves the player's computer unless they say yes; the addon's source is visible. {url('en', 'faq/')}"),
         ("How do I install it?", f"From CurseForge ({CURSEFORGE}) or as a .zip from {url('en', 'download/')}; the optional app for Mac and Windows is on the same page."),
         ("What does the app add to the addon?", "The addon works alone in the game. The free app adds a daily plan, prices for every house of your ruleset, sales a day measured at your house, forecasts and accounting."),
         ("Where do the prices come from?", "The price pages: Blizzard's official World of Warcraft API, read every hour for every auction house. In game: your own scans, "
