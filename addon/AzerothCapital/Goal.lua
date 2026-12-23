@@ -1381,13 +1381,12 @@ local function bagActivities(out)
 	local T2, Q, H = ns.Terminal, ns.Queue, ns.Home
 	local A = H and H.ACTION or { merchantSell = 0.5, post = 1 }
 	local reach = function(kind) return trip({ { at = kind, work = 0 } }) end
-	local junk, n = 0, 0
-	for _, l in ipairs(T2 and T2.LocalStock and T2.LocalStock() or {}) do
-		if l.action == "vendor" then junk, n = junk + num(l.value), n + 1 end
-	end
-	if junk > 0 then
-		local a = G.Batch("junk", "junk", "once", junk, reach("merchant") + A.merchantSell, 0, 0)
-		a.market, a.what = 0, n == 1 and T("Vendi al mercante 1 oggetto", "Sell 1 item to a merchant") or string.format(T("Vendi al mercante %d oggetti", "Sell %d items to a merchant"), n)
+	-- (On old prices the grey items alone: a merchant's price is fixed, that
+	-- he pays more than the auction house is not.)
+	local junk = T2 and T2.Junk and T2.Junk(ns.Session and ns.Session.OldPrices and ns.Session.OldPrices() ~= nil)
+	if junk then
+		local a = G.Batch("junk", "junk", "once", junk.value, reach("merchant") + A.merchantSell, 0, 0)
+		a.market, a.what = 0, T2.JunkWords(junk)
 		a.where = T("un mercante", "a merchant")
 		out[#out + 1] = a
 	end

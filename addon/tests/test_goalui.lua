@@ -426,9 +426,13 @@ do
 	a, o = H.StepAction({ place = "merchant", keys = { "junk", "sell" } }, acts)
 	check(a and o.kind == "junk", "a trip of several things: the first with something to press")
 	S.PlaceFor = function() return nil end
+	local here = ns.World.MerchantHere
+	a = here() and H.StepAction({ place = "merchant", keys = { "junk" } }, acts)
+	check(not here() or a and a.label == "Portami lì", "none met: the catalogue's merchant of this map")
+	ns.World.MerchantHere = function() return nil end
 	check(H.StepAction({ place = "merchant", keys = { "junk" } }, acts) == nil and H.StepAction({ place = "x", keys = { "unknown" } }, acts) == nil and H.StepAction(nil) == nil,
 		"no place known, or nothing it names: no button, never a made-up one")
-	S.PlaceFor = placeFor
+	S.PlaceFor, ns.World.MerchantHere = placeFor, here
 end
 
 -- ------------------------------------------------------ change and clear

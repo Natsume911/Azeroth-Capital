@@ -85,13 +85,18 @@ H.FRESH_HOURS = 12
 -- player's own pace makes in them.
 H.FARM_MINUTES = 30
 -- An opportunity that brings less than this (copper) is never the one
--- action (H.Best; the welcome's first opportunity too).
+-- action (H.Best; the welcome's first opportunity too); for who has less
+-- than ten silver, a tenth of the gold in hand is enough (ten copper at
+-- least).
 H.MIN_GOLD = 100
+function H.LeastGold(money)
+	return math.min(H.MIN_GOLD, math.max(10, (tonumber(money) or H.MIN_GOLD * 10) / 10))
+end
 -- The chips over the list: which kinds each shows (All: every kind).
 H.FILTERS = {
 	farm = { farm = true },
 	craft = { craft = true, path = true, service = true },
-	trade = { vendor = true, resale = true, deal = true, carry = true, restock = true },
+	trade = { vendor = true, resale = true, deal = true, carry = true, restock = true, junk = true },
 }
 
 local function num(v) return tonumber(v) or 0 end
@@ -131,6 +136,15 @@ local function currentMap()
 	return ok and map or nil
 end
 H.CurrentMap = currentMap
+
+-- Where to sell what any merchant buys: the nearest of this map that the
+-- player met, else the catalogue's; else the last one met.
+local function anyMerchant()
+	local S, W, map = ns.Session, ns.World, currentMap()
+	local met = S and S.PlaceFor and S.PlaceFor("merchant")
+	if met and map and tonumber(met.map) == map then return met end
+	return W and W.MerchantHere and W.MerchantHere() or met
+end
 
 -- The way to a place of a kind: "here" with its window open, "near" when
 -- one is known on this map (or the given spot is on it), "far" otherwise.
@@ -737,6 +751,22 @@ local function posts(out)
 	}
 end
 
+-- What the bags hold for a merchant (Terminal.lua T.Junk): the first gold
+-- of a new character. One row for all of it; on old prices the grey items
+-- alone, whose price no scan says.
+local function junk(out)
+	local T2, S = ns.Terminal, ns.Session
+	local j = T2 and T2.Junk and T2.Junk(S and S.OldPrices and S.OldPrices() ~= nil)
+	if not j then return end
+	local here = S and S.at == "merchant"
+	local spot = not here and anyMerchant() or nil
+	out[#out + 1] = {
+		kind = "junk", key = "junk", what = T2.JunkWords(j), spot = spot, where = spot and spot.n and ns.Places and ns.Places.Describe and ns.Places.Describe(spot) or ns.T("un mercante", "a merchant"),
+		why = table.concat(j.names, ", ", 1, math.min(3, j.kinds)) .. (j.kinds > 3 and "…" or ""),
+		gold = j.value, sale = 1, legs = { { at = "merchant", work = A.merchantSell, spot = spot } }, click = toTab("sell"),
+	}
+end
+
 -- A farm spot's words: what a kill (an opening, a cast) is worth, the
 -- player's pace an hour (the same words as /ac farm, World.lua).
 local EACH = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a gathering" }, f = { "a lancio", "a cast" } }
@@ -841,9 +871,9 @@ local function services(out, extra)
 	end
 end
 
-local SOURCES = { crafts, flips, resales, bargains, posts, farms, services, paths }
+local SOURCES = { crafts, flips, resales, bargains, posts, junk, farms, services, paths }
 -- What does not rest on the auction house's prices of today.
-local FRESH = { farm = true, service = true, path = true }
+local FRESH = { farm = true, service = true, path = true, junk = true }
 
 -- The requests changed (Services.lua): the list is worked out again when
 -- their number did (the memo's stamp does not follow the chat).
@@ -1001,13 +1031,14 @@ function H.Ranking(filter, limit, trim)
 end
 
 -- The one opportunity worth doing now: the first of the list that brings
--- at least H.MIN_GOLD, spends no more gold than the character has, is no
+-- at least H.LeastGold, spends no more gold than the character has, is no
 -- stretch of a path (it costs gold) and rests neither on old prices nor on
 -- one nobody is known to have paid. nil when none qualifies.
 function H.Best()
 	local money = (GetMoney and GetMoney()) or 0
+	local least = H.LeastGold(money)
 	for _, o in ipairs(H.Opportunities(20)) do
-		if o.kind ~= "path" and not o.later and not o.old and not o.doubt and num(o.gold) >= H.MIN_GOLD and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
+		if o.kind ~= "path" and not o.later and not o.old and not o.doubt and num(o.gold) >= least and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
 			return o
 		end
 	end
@@ -1109,6 +1140,10 @@ function H.Action(o)
 		-- At a merchant already: the labels on its goods say what to buy.
 		if S and S.at == "merchant" then return nil end
 		return go(o.spot) or market()
+	elseif o.kind == "junk" then
+		-- (At a merchant already, selling is the player's own click.)
+		if S and S.at == "merchant" then return nil end
+		return go(o.spot)
 	elseif o.kind == "farm" then
 		local b = go(o.spot)
 		if b then b.run = function() return H.GoFarm(o.spot) end end
@@ -1135,7 +1170,7 @@ function H.StepAction(step, acts)
 	local S = ns.Session
 	local function way(kind)
 		if S and S.at == kind then return nil end
-		local place = S and S.PlaceFor and S.PlaceFor(kind)
+		local place = kind == "merchant" and anyMerchant() or S and S.PlaceFor and S.PlaceFor(kind)
 		if not (place and num(place.map) > 0) then return nil end
 		return { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(place) end }
 	end

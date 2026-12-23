@@ -447,5 +447,43 @@ do
 	ns.Guard.Ask, AzerothCapitalWorldData = was, nil
 end
 
+-- ------------------------------------------------- the first gold: greys
+-- What is grey has a merchant's price and no other: said in the tooltip,
+-- in one line of the Sell list, and as the first step of who has nothing.
+do
+	local now = 1784894400
+	local GREY = { 990510, 990511, 990512 }
+	local bags = {}
+	for i, id in ipairs(GREY) do bags[i] = { itemID = id, stackCount = i + 1, hyperlink = "|Hitem:" .. id .. "::::::::3:::::|h[Demo Scrap " .. i .. "]|h", quality = 0 } end
+	bags[4] = { itemID = 990520, stackCount = 2, hyperlink = "|Hitem:990520::::::::3:::::|h[Demo Cloth]|h", quality = 1 }
+	local ns, mock = login({ now = now, player = { level = 3, money = 1 }, bags = bags, before = function(mock)
+		for i, id in ipairs(GREY) do mock.itemInfo[id], mock.cachedItems[id] = { "Demo Scrap " .. i, 0, 5, 0, 20, i * 4, 15, 0, 0 }, true end
+		mock.itemInfo[990520], mock.cachedItems[990520] = { "Demo Cloth", 1, 5, 0, 20, 7, 7, 5, 0 }, true
+		mock.position = { map = 1426, x = 0.5, y = 0.5, name = "Dun Morogh" }
+	end, save = { settings = { autoScan = false, seen = {} } } })
+	local T, H = ns.Terminal, ns.Home
+	local v = ns.Verdict(GREY[1], nil, {})
+	check(v and v.kind == "vendor" and v.text == "Sell 2 to a merchant" and v.figure == 8, "the tooltip: to a merchant, with his price: " .. tostring(v and v.text) .. " " .. tostring(v and v.figure))
+	local cloth = ns.Verdict(990520, nil, {})
+	check(not (cloth and cloth.kind == "vendor"), "cloth without a price here is still unknown: " .. tostring(cloth and cloth.text))
+	local lines = T.SellLines(12)
+	check(#lines == 1 and lines[1][1] == "9 grey items" and lines[1][2]:find("80c", 1, true) and table.concat(lines[1][4], "|"):find("Demo Scrap 2", 1, true), "the Sell list: one line for all of them: " .. tostring(#lines) .. " " .. tostring(lines[1] and lines[1][1]) .. " " .. tostring(lines[1] and lines[1][2]))
+	local o = H.Best()
+	check(o and o.kind == "junk" and o.what == "Sell 9 grey items to a merchant" and o.gold == 80, "eighty copper is worth a trip for who has one: " .. tostring(o and o.what))
+	mock.player.money = 200000
+	ns.Touch()
+	o = H.Best()
+	check(not o, "and is nothing for who has twenty gold: " .. tostring(o and o.what))
+	-- With the app's plan: under its lines.
+	lines = T.SellLines(3, { { "1", "", 1 }, { "2", "", 2 }, { "3", "", 3 }, { "4", "", 4 } })
+	check(#lines == 3 and lines[3][1] == "9 grey items", "with the app's list, under it: " .. tostring(lines[#lines] and lines[#lines][1]))
+	-- The house has a price for one of them: weighed as anything else.
+	local was = ns.Guard.Ask
+	ns.Guard.Ask = function(id, c) if id == GREY[1] then return 5000, 5000, 10, "scan" end return was(id, c) end
+	ns.Touch()
+	check(ns.Guard.Outlet(GREY[1]).outlet == "auction" and T.Junk().n == 7, "a grey thing people pay for goes to them")
+	ns.Guard.Ask = was
+end
+
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

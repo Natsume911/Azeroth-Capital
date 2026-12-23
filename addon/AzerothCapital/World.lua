@@ -554,6 +554,23 @@ function W.Merchants(itemID)
 	return out
 end
 
+-- The catalogue's merchant nearest to the character on the map it stands
+-- on, of its side or either: any buys what the bags hold. nil without one.
+function W.MerchantHere()
+	local d = data
+	if not (d and ns.PlayerPosition) then return nil end
+	local map, x, y = ns.PlayerPosition()
+	local mine, best, least = mySide(), nil, nil
+	for npc, m in pairs(map and d.V or {}) do
+		if type(m) == "table" and num(m[2]) == map and usable(m[5], mine) then
+			local way = (num(m[3]) / 10 - num(x)) ^ 2 + (num(m[4]) / 10 - num(y)) ^ 2
+			if not best or way < least or (way == least and npc < best) then best, least = npc, way end
+		end
+	end
+	local m = best and d.V[best]
+	return m and place(m[1], m[2], m[3], m[4], "merchant") or nil
+end
+
 -- The catalogue's offers for Resale.lua, as its rows: { npc, i, p, n, a,
 -- b, f, m, cat, place }; merchants this account saw are left out (their
 -- own prices win).
