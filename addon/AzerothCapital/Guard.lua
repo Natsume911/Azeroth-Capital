@@ -936,23 +936,81 @@ function G.LevelPrice(itemID)
 	return v or nil
 end
 
+-- The market followed for one item («Per questo oggetto segui il mercato»,
+-- under the sell window's line at the market's price): its price is not
+-- held at this house for as long as what holds it lasts. Kept for the
+-- account, `follow` = { [market] = { [itemID] = { at, even } } }, `even` the
+-- break-even when it was that one held. Over by itself once a search or a
+-- scan made since sees the first real price back (HOLD_UNDER of the usual
+-- one, or the break-even), a day's price since was, or a month went by.
+-- Gear with a random suffix is asked each time: each version has its own
+-- price.
+G.FOLLOW_DAYS = 30
+local function follows(create)
+	local db, m = ns.db, ns.Scan and ns.Scan.Market and ns.Scan.Market()
+	if type(db) ~= "table" or not m then return nil end
+	if type(db.follow) ~= "table" then
+		if not create then return nil end
+		db.follow = {}
+	end
+	if type(db.follow[m]) ~= "table" then
+		if not create then return nil end
+		db.follow[m] = {}
+	end
+	return db.follow[m]
+end
+function G.Following(itemID)
+	local t = follows()
+	local f = t and t[itemID]
+	if type(f) ~= "table" then return false end
+	local at, even = tonumber(f.at) or 0, tonumber(f.even)
+	local usual = G.LevelPrice(itemID)
+	local back = usual and usual * G.HOLD_UNDER or nil
+	if even then back = math.min(even, usual or even) end
+	local over = ns.Now() - at > G.FOLLOW_DAYS * 86400
+	if back and not over then
+		local book, from = G.BookFor(itemID)
+		local s = ns.Scan.Last()
+		local seen = from == "live" and G.live[itemID].at or from == "scan" and s and tonumber(s.at) or 0
+		local first = book and (book.first or book.lowest)
+		over = seen > at and first ~= nil and first >= back
+		for _, d in ipairs(ns.History and ns.History.Days and ns.History.Days(itemID) or {}) do
+			if d[1] > math.floor(at / 86400) and d[2] >= back then over = true end
+		end
+	end
+	if over then t[itemID] = nil end
+	return not over
+end
+
+-- Follow the market for the item from now (`hold`: what holds its price,
+-- G.Hold's), or hold its price again (nil).
+function G.Follow(itemID, hold)
+	local t = follows(hold ~= nil)
+	if not (t and itemID) then return false end
+	t[itemID] = hold and { at = ns.Now(), even = hold.kind == "cost" and hold.price or nil } or nil
+	G.stamp = (G.stamp or 0) + 1
+	if ns.Touch then ns.Touch() end
+	return true
+end
+
 -- Whether to hold an item's price instead of following `first`, the first
 -- real price here: { price, usual, expired, kind }, `kind` "dip" (someone
 -- is selling low: HOLD_AT of the usual price) or "cost" (today's price is
 -- under what the units cost the player, and the item usually sells for
 -- more: his break-even, Market.lua ns.BreakEven), both for the first
 -- HOLD_TRIES auctions that expire. nil to follow the market, as when the
--- usual price is not known. `usual`: a variant's own, else G.LevelPrice.
+-- usual price is not known, or when the player said so (G.Following). `usual`: a variant's own, else G.LevelPrice.
 -- `held`: the units whose cost counts, when not those the player holds now
 -- (units still in an auction: AuctionQueue.lua Q.Hold).
 function G.Hold(itemID, first, usual, variant, held)
 	first = tonumber(first)
 	if not (itemID and first and first > 0) then return nil end
+	local following = not variant and G.Following(itemID)
 	usual = usual or not variant and G.LevelPrice(itemID) or nil
 	if not usual or first >= usual then return nil end
 	local even = not variant and ns.BreakEven and ns.BreakEven(itemID, held) or nil
 	if even and not (first <= even and even <= usual) then even = nil end
-	if first >= usual * G.HOLD_UNDER and not even then return nil end
+	if first >= usual * G.HOLD_UNDER and not even or following then return nil end
 	local expired = G.Expired(itemID)
 	if expired >= G.HOLD_TRIES then return nil end
 	local price, kind = G.HoldPrice(first, usual, expired), "dip"
@@ -1057,7 +1115,7 @@ function G.VariantSellPrice(itemID, qty, variant)
 	local market
 	if hold and take(hold.price) > price then
 		market, price = price, take(hold.price)
-		hold.price, hold.market = price, market
+		hold.price, hold.market, hold.variant = price, market, true
 	else
 		hold = nil
 	end
@@ -1388,7 +1446,45 @@ local function renderLine(adapter, a, qty)
 	line.text:SetText(text)
 	line.text:SetTextColor(c[1], c[2], c[3])
 	line.level = level
+	-- At the market's price: followed for this item from now on, or, once it
+	-- is, held again.
+	local hold, f = a.hold, line.follow
+	local on = a.item and G.Following(a.item) or false
+	f.on, f.hold = on, not on and hold and not hold.variant and a.price == hold.market and hold or false
+	if on or f.hold then
+		f.text:SetText(on and T("Segui il mercato · tieni di nuovo il prezzo", "Following the market · hold the price again")
+			or T("Per questo oggetto segui il mercato finché è così basso", "Follow the market for this item while it is this low"))
+		f:Show()
+	else
+		f:Hide()
+	end
 	line:Show()
+end
+
+-- The link under the line: its hover and its click (G.Follow). Held again,
+-- the held price goes back in the field.
+local function followTooltip(self)
+	if not GameTooltip then return end
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	GameTooltip:AddLine(self.on and T("Segui il mercato", "Following the market") or T("Segui il mercato", "Follow the market"), 0.85, 0.72, 0.4)
+	GameTooltip:AddLine(self.on and T("Il prezzo di questo oggetto non è tenuto alto finché il mercato non risale. Un clic lo tiene di nuovo.", "This item's price is not held up until the market comes back. A click holds it again.")
+		or T("Ricordalo per questo oggetto, in questa casa d'aste: prezzo, lista di vendita e controllo delle tue aste seguono il mercato finché non risale. Poi torna tutto come prima.",
+			"Remember it for this item, at this auction house: the price, the sell list and the check of your auctions follow the market until it comes back. Then all is as before."), 1, 1, 1, true)
+	GameTooltip:Show()
+end
+local function followClick(adapter)
+	local a, f = adapter.advice, adapter.line.follow
+	local id = a and a.item
+	if not id then return end
+	if f.on then
+		G.Follow(id, nil)
+		local s = G.SellPrice(id, tonumber(try(adapter.qty)) or 1)
+		if s and s.hold then try(adapter.set, s.price) end
+	elseif f.hold then
+		G.Follow(id, f.hold)
+	end
+	adapter.key = nil
+	ns.Safe(G.Update, adapter)
 end
 
 -- Its reasons, on hover: every line of the advice, the net and the source.
@@ -1433,6 +1529,18 @@ local function buildLine(adapter)
 	end)
 	line:SetScript("OnEnter", function(self) ns.Safe(lineTooltip, adapter, self) end)
 	line:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	-- Under it, and under «Non proporlo più» (NativeAuction.lua A.ShowKeep).
+	local link = CreateFrame("Button", nil, line)
+	link:SetSize(330, 14)
+	link:SetPoint("TOPLEFT", line, "BOTTOMLEFT", 0, -18)
+	link.text = link:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	link.text:SetPoint("LEFT", link, "LEFT", 0, 0)
+	link.text:SetTextColor(0.62, 0.62, 0.62)
+	link:SetScript("OnClick", function() ns.Safe(followClick, adapter) end)
+	link:SetScript("OnEnter", function(self) ns.Safe(followTooltip, self) end)
+	link:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	link:Hide()
+	line.follow = link
 	line:Hide()
 	return line
 end

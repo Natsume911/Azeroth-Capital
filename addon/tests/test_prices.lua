@@ -117,6 +117,70 @@ do
 	record()
 end
 
+-- ------------------------- the market followed for one item, while it lasts
+do
+	week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+	onSale(POTION, { { 500, 400 }, { 520, 300 } })
+	mock.containers = { [0] = { { itemID = POTION, stackCount = 20 } } }
+	S.atAuctionHouse = true
+	local w = G.SellPrice(POTION, 20)
+	check(w.price == 900 and not G.Following(POTION) and Q.OwnPosts()[1].normal == 900 and Q.Hold(POTION, 500, 400) == "dip", "held everywhere")
+	check(G.Follow(POTION, w.hold) and G.Following(POTION), "the player follows the market for it")
+	mock.now = mock.now + 5
+	ns.Touch()
+	w = G.SellPrice(POTION, 20)
+	check(w.price == 499 and w.hold == nil, "the market's price is written: " .. tostring(w.price))
+	local own = Q.OwnPosts()
+	check(#own == 1 and own[1].normal == 500 and own[1].market == nil, "the bags' list asks it too: " .. tostring(own[1] and own[1].normal))
+	check(Q.Hold(POTION, 500, 400) ~= "dip", "and an auction of it that is undercut is not told to wait for the dip")
+	-- Still low hours later, with another search or none at hand: followed.
+	mock.now = mock.now + 6 * HOUR
+	ns.Touch()
+	check(G.Following(POTION), "no price seen since: still followed")
+	onSale(POTION, { { 480, 100 }, { 500, 400 } })
+	check(G.SellPrice(POTION, 20).hold == nil and G.Following(POTION), "still sold low: still followed")
+	-- Back over four fifths of the usual price: over, and forgotten.
+	mock.now = mock.now + 60
+	onSale(POTION, { { 950, 400 }, { 960, 300 } })
+	check(G.SellPrice(POTION, 20).price == 949 and not G.Following(POTION), "the price is back: over by itself")
+	mock.now = mock.now + 60
+	onSale(POTION, { { 500, 400 }, { 520, 300 } })
+	w = G.SellPrice(POTION, 20)
+	check(w.price == 900 and w.hold ~= nil, "the next dip is held again: " .. tostring(w.price))
+	-- A day's price back, seen by a scan while nobody asked: over too.
+	G.Follow(POTION, w.hold)
+	mock.now = mock.now + 2 * DAY
+	today = today + 2
+	week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+	onSale(POTION, { { 500, 400 }, { 520, 300 } })
+	check(not G.Following(POTION) and G.SellPrice(POTION, 20).price == 900, "back a day and low again: another dip, held")
+	-- At the break-even: over once the market pays it.
+	local breakEven = ns.BreakEven
+	ns.BreakEven = function(id) if id == POTION then return 950 end end
+	mock.now = mock.now + 60
+	onSale(POTION, { { 850, 400 }, { 860, 300 } })
+	w = G.SellPrice(POTION, 20)
+	G.Follow(POTION, w.hold)
+	mock.now = mock.now + 60
+	onSale(POTION, { { 860, 400 }, { 870, 300 } })
+	check(w.hold.kind == "cost" and G.SellPrice(POTION, 20).price == 859 and G.Following(POTION), "under the cost: followed while it stays under it")
+	mock.now = mock.now + 60
+	onSale(POTION, { { 960, 400 }, { 970, 300 } })
+	check(not G.Following(POTION), "over the cost again: over")
+	ns.BreakEven = breakEven
+	-- Taken back; and another house's price stays held.
+	mock.now = mock.now + 60
+	onSale(POTION, { { 500, 400 }, { 520, 300 } })
+	G.Follow(POTION, G.SellPrice(POTION, 20).hold)
+	local market = S.Market
+	S.Market = function() return "eu-normal-neutral" end
+	check(not G.Following(POTION), "at this house only")
+	S.Market = market
+	check(G.Following(POTION) and G.Follow(POTION, nil) and G.SellPrice(POTION, 20).price == 900, "taken back: held again")
+	mock.containers, S.atAuctionHouse = {}, nil
+	record()
+end
+
 -- ------------------------------------------------- what is no dump
 do
 	-- A reset of the market that ended: the week's middle price is its own.

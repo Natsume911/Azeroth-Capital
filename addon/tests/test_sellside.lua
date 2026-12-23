@@ -11,6 +11,7 @@
 --   Auctionator     on its Selling or Cancelling tab the key switches
 --                   nothing: it says the next thing to sell;
 --   keep            «Non proporlo più» and /ac keep: never offered again;
+--   the held price  off for one item, from the line that says why;
 --   your posts      your last posts of the item and how they ended, on
 --                   the price check line's hover.
 --
@@ -492,6 +493,47 @@ do
 	ns.SetLanguage("en")
 	check(A.PastPostLines(LESSER)[4] == "8 at " .. ns.Coins(950) .. ", 2 d ago: expired (3 sold)", "in English: " .. tostring(A.PastPostLines(LESSER)[4]))
 	ns.SetLanguage("it")
+	f.location = nil
+end
+
+-- ------------------------- the held price, off for one item from its line
+do
+	AzerothCapitalAppData = nil
+	fillBags()
+	local day = math.floor(mock.now / 86400)
+	local days = {}
+	for k, p in ipairs({ 1000, 1010, 990, 1000, 1005, 1000 }) do days[k] = string.format("%d:%d:%d:100:20", day - 7 + k, p, p) end
+	AzerothCapitalDB.history = { [S.Market()] = { items = { [LESSER] = table.concat(days, ";") }, scans = {} } }
+	c = ns.Char()
+	c.posts, c.ends = {}, {}
+	mock.commodityResults[LESSER] = { { unitPrice = 500, quantity = 400, numOwnerItems = 0 }, { unitPrice = 520, quantity = 300, numOwnerItems = 0 } }
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", LESSER)
+	mock.now = mock.now + 2
+	ns.Touch()
+	A.PutToSell(LESSER)
+	local f = ah.CommoditiesSellFrame
+	local adapter = G.AdapterFor(f)
+	local line, link = adapter.line, adapter.line.follow
+	check(f.PriceInput.amount == 900 and has(line.text:GetText(), "C'è chi svende") and not link:IsShown(), "the held price is written, and why: " .. tostring(line.text:GetText()))
+	line:Click()
+	check(f.PriceInput.amount == 499 and link:IsShown() and link.text:GetText() == "Per questo oggetto segui il mercato finché è così basso",
+		"a click writes the market's price, and offers to remember it: " .. tostring(link.text:GetText()))
+	GameTooltip = mock.newTooltip()
+	link.OnEnter(link)
+	check(has(joined(GameTooltip.lines), "finché non risale"), "its hover says for how long: " .. joined(GameTooltip.lines))
+	check(not G.Following(LESSER), "nothing remembered without a click")
+	link:Click()
+	check(G.Following(LESSER) and f.PriceInput.amount == 499 and not has(line.text:GetText(), "C'è chi svende") and has(link.text:GetText(), "tieni di nuovo il prezzo"),
+		"remembered: the line no longer argues, and the way back is there: " .. tostring(line.text:GetText()))
+	-- Put in again later: the market's price at once.
+	f.location, f.PriceInput.amount = nil, 0
+	mock.now = mock.now + 2
+	ns.Touch()
+	A.PutToSell(LESSER)
+	check(f.PriceInput.amount == 499 and link:IsShown(), "the next time it is written at once: " .. tostring(f.PriceInput.amount))
+	link:Click()
+	check(not G.Following(LESSER) and f.PriceInput.amount == 900 and has(line.text:GetText(), "C'è chi svende") and not link:IsShown(), "held again, with one click")
+	check(#mock.violations == 0, "nothing posted")
 	f.location = nil
 end
 
