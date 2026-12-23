@@ -660,7 +660,11 @@ end
 local function posts(out)
 	local N2 = ns.NativeAuction
 	if ns.AppData() or not (N2 and N2.Posts) then return end
-	local list = N2.Posts()
+	-- (What the gold pays the deposits of; none yet: last in the list, with
+	-- the gold the first asks.)
+	local all = N2.Posts()
+	local list, short = ns.Guard.DepositsPaid(all)
+	if short then list = all end
 	local gold, sure = 0, 0
 	for _, e in ipairs(list) do
 		local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(e.i))
@@ -680,8 +684,8 @@ local function posts(out)
 		why = table.concat(names, ", ") .. (#list > 3 and "…" or "")
 	end
 	out[#out + 1] = {
-		kind = "sell", key = "sell:bags", what = ns.Session.PostWords(#list, list[1]), where = ns.T("casa d'aste", "auction house"),
-		why = why,
+		kind = "sell", key = "sell:bags", what = ns.Session.PostWords(#list, list[1], short), where = ns.T("casa d'aste", "auction house"),
+		why = short and ns.Session.DepositWords() or why, later = short and roundUp(short) or nil,
 		gold = gold, sale = sure / gold, legs = H.POST_LEGS(#list), first = list[1].i, item = #list == 1 and list[1].i or nil, click = toTab("sell"),
 	}
 end
@@ -1415,7 +1419,14 @@ function H.GoalHero(n)
 	if tonumber(step.gold) and step.gold > 0 and num(step.minutes) > 0 then
 		hero.gold, hero.minutes = step.gold, math.max(H.MIN_MINUTES, step.minutes)
 		hero.rate = hero.gold * 60 / hero.minutes
-		hero.figures = H.FiguresText(hero, true)
+		-- (The posts are a row of this page too: its figures, with the
+		-- minutes from where the character stands, not a trip's.)
+		local row
+		for _, r in ipairs(a and a.key == "sell" and #step.keys == 1 and gather().ranked or {}) do
+			if r.key == "sell:bags" and num(r.gold) > 0 and num(r.minutes) > 0 then row = r end
+		end
+		if row then hero.gold, hero.minutes, hero.rate, hero.sale, hero.conf = row.gold, row.minutes, row.rate, row.sale, row.conf end
+		hero.figures = H.FiguresText(hero, not row)
 	end
 	-- Where its figure comes from, and what the player's own results
 	-- changed.

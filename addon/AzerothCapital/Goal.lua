@@ -1393,21 +1393,21 @@ local function bagActivities(out)
 	end
 	local G2 = ns.Guard
 	local cut = G2 and G2.Cut and G2.Cut() or 0.05
-	-- The posts' deposits, at the length the seller's guard advises (the
-	-- longest, the largest deposit, when it cannot say): the gold to start
-	-- with, back on the sale.
-	local rates = G2 and G2.DepositRates and G2.DepositRates(cut > 0.05) or { 0.05, 0.20, 0.60 }
-	local slot = { [2] = 1, [8] = 2, [24] = 3 }
-	local sell, lines, first, deposit = 0, 0, nil, 0
-	for _, l in ipairs(Q and Q.OwnPosts and Q.OwnPosts() or {}) do
-		sell, lines = sell + floor(num(l.market or l.normal) * (1 - cut)) * num(l.n), lines + 1
+	-- The posts whose deposits the gold in hand pays (Guard.lua): made
+	-- before anything is bought with it, so the plan never has them wait
+	-- for a purchase (as the app, zero.rs: no gold tied up); it pays for
+	-- none: they wait for the smallest. Without the app, the very list
+	-- Today's row counts, at what it nets.
+	local N2, sell, lines, first = ns.NativeAuction, 0, 0, nil
+	local posts = not ns.AppData() and N2 and N2.Posts and N2.Posts() or Q and Q.OwnPosts and Q.OwnPosts() or {}
+	local paid, asks = posts, nil
+	if G2 and G2.DepositsPaid then paid, asks = G2.DepositsPaid(posts) end
+	for _, l in ipairs(asks and posts or paid) do
+		sell, lines = sell + (tonumber(l.net) or floor(num(l.market or l.normal) * (1 - cut)) * num(l.n)), lines + 1
 		first = first or l.i
-		local d = G2 and G2.Duration and G2.Duration(l.i, l.n, l.normal)
-		local rate = rates[slot[d and d.best] or 3] or rates[#rates]
-		deposit = deposit + floor(num(G2 and G2.VendorPrice and G2.VendorPrice(l.i)) * num(l.n) * rate)
 	end
 	if sell > 0 then
-		local a = G.Batch("sell", "sell", "once", sell, reach("auction") + A.post * lines, 0, deposit)
+		local a = G.Batch("sell", "sell", "once", sell, reach("auction") + A.post * lines, 0, asks or 0)
 		a.cashDays, a.item = 1, first
 		a.what = lines == 1 and T("Metti all'asta 1 oggetto delle borse", "Post 1 item from your bags") or string.format(T("Metti all'asta %d oggetti delle borse", "Post %d items from your bags"), lines)
 		a.where = T("casa d'aste", "auction house")

@@ -32,7 +32,7 @@ numbers comes from:
 | Activity | Gold an hour from | Its limit a day |
 |---|---|---|
 | A spot this character farmed, wherever it is | all the loot of its sessions there over all their minutes (10 active minutes or more), at the prices of its faction's auction house; a kill of it is weighed with 30 of what the catalogue says of the same kills, so a lucky drop in ten minutes does not make an hour | the house's demand for the loot (past it, the loot counts at merchants' prices) |
-| What the bags hold | merchants' prices (junk) and the house's prices (what sells at auction; posting needs the deposit first) | once |
+| What the bags hold | merchants' prices (junk) and the house's prices (what sells at auction; only the posts whose deposit the gold in hand pays, and they come before any purchase takes that gold) | once |
 | Merchant goods resold at auction, vendor flips | the house's prices and the minutes of an action | a day's sales |
 | Crafts | Today's plan (the app) or the recipes that pay (the addon alone) | the share of the product's sales a day |
 | Bargains, carries between houses, gear to disenchant | the house's prices | once (what is on sale now) |

@@ -18,7 +18,8 @@ local function has(text, part) return type(text) == "string" and text:find(part,
 local function plain(t) return (tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
 
 -- A login: the simulated client from the start, `before` run before the
--- addon loads. Timers that wait are kept in `mock.timers` with `hold`.
+-- addon loads. `hold`: what waits a second or more waits in `mock.waits`
+-- until mock.wait(seconds).
 local function login(o)
 	o = o or {}
 	for _, g in ipairs({ "AzerothCapitalDB", "AzerothCapitalAppData", "AzerothCapitalWorldData", "AzerothCapitalWorldPrices", "Auctionator", "TomTom" }) do _G[g] = nil end
@@ -36,6 +37,22 @@ local function login(o)
 		local n = 0
 		for bag = 0, 5 do for _, e in pairs(mock.containers[bag] or {}) do if e.itemID == id then n = n + (e.stackCount or 1) end end end
 		return n
+	end
+	mock.waits, mock.clock = {}, 0
+	if o.hold then
+		C_Timer.After = function(sec, f) if sec >= 0.2 then mock.waits[#mock.waits + 1] = { mock.clock + sec, f } else f() end end
+	end
+	function mock.wait(sec)
+		local to = mock.clock + sec
+		while true do
+			local k
+			for i, w in ipairs(mock.waits) do if w[1] <= to and (not k or w[1] < mock.waits[k][1]) then k = i end end
+			if not k then break end
+			local w = table.remove(mock.waits, k)
+			mock.clock = w[1]
+			w[2]()
+		end
+		mock.clock = to
 	end
 	if o.before then o.before(mock) end
 	AzerothCapitalDB = nil
@@ -151,5 +168,49 @@ do
 	check(ns.Goal ~= nil, "the goal is there")
 end
 
-print(string.format("test_newplayer: %d checks, %d failures", passed, failures))
+-- ------------------------------------------------- the deposit of a post
+-- What the bags hold is sold before anything is bought: the goal's first
+-- step at the auction house is the post, with the figures of Today's row;
+-- with gold for no deposit, no screen says to post now.
+do
+	local now = 1784894400
+	local GOODS, CLOTH = 990504, 990505
+	local function atHouse(money, goal)
+		local ns, mock = login({ now = now, player = { level = 23, money = money }, bags = { { itemID = CLOTH, stackCount = 10 } }, before = function(mock)
+			for id, d in pairs({ [GOODS] = { "Demo Goods", 1, 5, 0, 20, 25, 7, 11, 0 }, [CLOTH] = { "Demo Cloth", 1, 5, 0, 20, 100, 7, 5, 0 } }) do mock.itemInfo[id], mock.cachedItems[id] = d, true end
+			mock.position = { map = 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
+			dofile("world_fixture.lua")
+			AzerothCapitalWorldData.V = { [30] = { "Demo Near", 1429, 1, 1, 1, "1.60.1.71309", { GOODS, 100, 5, 0 } } }
+		end, save = { settings = { autoScan = false }, client = { build = "1.60.1.71309" }, history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } },
+			scan = { market = "eu/normal/alliance", at = now - 60, listings = 9, items = { [GOODS] = { 900, 60, 90, 900, { 900, 60 }, 60 }, [CLOTH] = { 400, 60, 90, 400, { 400, 60 }, 60 } } } } })
+		if goal then ns.Goal.Set(100 * 10000, 30, "usual") end
+		AuctionHouseFrame.shown = true
+		mock.fire("AUCTION_HOUSE_SHOW")
+		mock.now = now + 5
+		ns.Touch()
+		return ns, mock
+	end
+	local function row(ns) for _, o in ipairs(ns.Home.Opportunities(20)) do if o.key == "sell:bags" then return o end end end
+	-- Two hundred of vendor worth a stack, a merchant's goods that would take
+	-- all the gold.
+	local ns = atHouse(700, true)
+	local asks = ns.Guard.Deposit(CLOTH, 10, 400)
+	check(asks > 0, "the post asks a deposit: " .. tostring(asks))
+	local s = ns.Goal.Steps()
+	check(s.steps[1] and s.steps[1].keys[1] == "sell" and s.steps[1].place == "auction", "what the bags hold first: " .. tostring(s.steps[1] and s.steps[1].text))
+	local hero, r = ns.Home.Hero(), row(ns)
+	check(hero.source == "goal" and hero.step.keys[1] == "sell", "the one action is that step")
+	check(r and hero.gold == r.gold and hero.minutes == r.minutes and hero.rate == r.rate and hero.figures == ns.Home.FiguresText(r), string.format("one figure for one post: %s in %s min, the row %s in %s", tostring(hero.gold), tostring(hero.minutes), tostring(r and r.gold), tostring(r and r.minutes)))
+	-- One copper.
+	for _, goal in ipairs({ false, true }) do
+		ns = atHouse(1, goal)
+		hero, r = ns.Home.Hero(), row(ns)
+		check(not has(hero.title, "Post"), "one copper" .. (goal and ", with a goal" or "") .. ": not told to post: " .. tostring(hero.title))
+		check(r and r.later and has(r.what, "when you have") and has(r.why, "sell something to a merchant first"), "the row says what it takes: " .. tostring(r and r.what))
+	end
+	local n = ns.Session.Next()
+	check(not (n.first and n.first.key == "sell") or n.first.costs, "nor by the guide before what earns")
+end
+
+io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

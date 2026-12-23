@@ -439,15 +439,24 @@ end
 -- bought to disenchant, and what the player keeps, is never for sale);
 -- without it, what the bags hold that the addon's own prices say to post.
 -- { n = items, bags = of them in the bags, bank = of them in the bank
--- only, gold = what those in the bags net (NativeAuction.lua A.Posts) }.
+-- only, gold = what those in the bags net (NativeAuction.lua A.Posts),
+-- asks = the deposit to pay when the gold pays for none }.
 function S.ToSell()
 	local out = { n = 0, bags = 0, bank = 0, gold = 0 }
 	local Q, A = ns.Queue, ns.NativeAuction
 	local posts = A and A.Posts and A.Posts() or {}
 	for _, e in ipairs(posts) do out.gold = out.gold + math.max(0, tonumber(e.net) or 0) end
 	if not ns.AppData() then
-		out.n = #posts
-		out.bags, out.first = out.n, posts[1]
+		-- (What the gold pays the deposits of; none: `asks`, the smallest.)
+		local paid, asks = ns.Guard.DepositsPaid(posts)
+		if #paid == 0 then
+			paid, out.asks = posts, asks
+		else
+			out.gold = 0
+			for _, e in ipairs(paid) do out.gold = out.gold + math.max(0, tonumber(e.net) or 0) end
+		end
+		out.n = #paid
+		out.bags, out.first = out.n, paid[1]
 		return out
 	end
 	local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
@@ -486,9 +495,20 @@ end
 
 -- «Metti all'asta 4 oggetti» / «Post 4 items», with one its name («Post 1×
 -- Raider Shortsword»; `first`: a line of A.Posts): one wording everywhere.
-function S.PostWords(n, first)
-	if n == 1 and first then return string.format(ns.T("Metti all'asta %d× %s", "Post %d× %s"), math.max(1, tonumber(first.need) or 1), ns.Plain(first.name or "")) end
-	return string.format(ns.T("Metti all'asta %s", "Post %s"), count(n, "oggetto", "oggetti", "item", "items"))
+-- `asks`: the deposit the gold does not pay yet.
+function S.PostWords(n, first, asks)
+	local words
+	if n == 1 and first then
+		words = string.format(ns.T("Metti all'asta %d× %s", "Post %d× %s"), math.max(1, tonumber(first.need) or 1), ns.Plain(first.name or ""))
+	else
+		words = string.format(ns.T("Metti all'asta %s", "Post %s"), count(n, "oggetto", "oggetti", "item", "items"))
+	end
+	return asks and string.format(ns.T("%s, quando avrai %s", "%s, when you have %s"), words, ns.Coins(math.max(100, math.ceil(asks / 100) * 100))) or words
+end
+
+-- Why a post waits for gold, and where the first of it is.
+function S.DepositWords()
+	return ns.T("il deposito dell'asta si paga subito: prima vendi qualcosa a un mercante", "the auction's deposit is paid up front: sell something to a merchant first")
 end
 
 -- What there is to do, in the guide's order. Each task: { key, title,
@@ -644,9 +664,10 @@ function S.Tasks()
 	-- be there; the bank's step above takes it.
 	local sell = S.ToSell()
 	if sell.n > 0 then
-		local title = S.PostWords(sell.n, sell.first)
+		local title = S.PostWords(sell.n, sell.first, sell.asks)
 		if sell.bank > 0 then title = title .. string.format(ns.T(" (%d da prendere in banca)", " (%d to take from the bank)"), sell.bank) end
-		add({ key = "sell", place = "auction", count = sell.n, bank = sell.bank, title = title, gain = sell.gold > 0 and sell.gold or nil })
+		add({ key = "sell", place = "auction", count = sell.n, bank = sell.bank, title = title, gain = sell.gold > 0 and not sell.asks and sell.gold or nil,
+			costs = sell.asks and true or nil, detail = sell.asks and S.DepositWords() or nil })
 	end
 
 	-- Undercuts the app saw, until the game's Auctions tab has checked
