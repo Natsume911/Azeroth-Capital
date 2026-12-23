@@ -3,7 +3,7 @@ name: Release
 # Publish a release (`gh release create v0.4.0 --target main …`) or push a
 # tag like v0.4.0: this builds the macOS app for Apple silicon and, on an
 # Intel runner, for Intel (two DMGs), the addon zip (with its world
-# catalogue, generated here), the Windows app with its installer and the
+# catalogue and its starting prices, generated here), the Windows app with its installer and the
 # Windows companion, and attaches them to the release (the download links of
 # the README and the website point to the latest one). Each part is attached
 # as soon as it is built and waits for no other: the addon zip from Linux
@@ -91,6 +91,13 @@ jobs:
       # From Efficient Games' EG Link output data set (CC BY 4.0).
       - name: World catalogue
         run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      # The starting prices beside it, from the project's own market data
+      # (the draft release market-data, which only a token that can write
+      # sees); without them nothing is built.
+      - name: Starting prices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-prices.sh "$RUNNER_TEMP/market"
       - name: Addon zip
         run: |
           scripts/package-addon.sh dist/addon
@@ -136,6 +143,10 @@ jobs:
       # set (CC BY 4.0).
       - name: World catalogue
         run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      - name: Starting prices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-prices.sh "$RUNNER_TEMP/market"
       # The Developer ID certificate and the notarization credentials, in
       # a keychain of this run (only with the secrets).
       - name: Signing with the Developer ID
@@ -201,6 +212,10 @@ jobs:
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
       - name: World catalogue
         run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      - name: Starting prices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-prices.sh "$RUNNER_TEMP/market"
       - name: Signing with the Developer ID
         if: env.MAC_SIGNING == 'true'
         env:
@@ -318,6 +333,11 @@ jobs:
       - name: World catalogue
         shell: bash
         run: $(command -v python || command -v python3) -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
+      - name: Starting prices
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-prices.sh "$RUNNER_TEMP/market"
       # Azure Trusted Signing's client, or the certificate file in this
       # runner's store (only with the secrets).
       - name: Signing

@@ -94,6 +94,25 @@ class Release(unittest.TestCase):
             self.assertIn(sums, jobs[name], name)
         self.assertNotIn("AzerothCapital-addon.zip", jobs["publish"])
 
+    def test_every_part_carries_the_starting_prices(self):
+        """Each job that packs the addon makes its prices first, and stops
+        without them; only the step that downloads them holds a token."""
+        text = workflow("release.yml")
+        jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", text[text.index("\njobs:"):]))
+        for name, pack in (("addon", "scripts/package-addon.sh"), ("release", "scripts/build-macos.sh"), ("intel", "scripts/build-macos.sh"),
+                           ("windows", "scripts/package-windows.sh")):
+            self.assertRegex(jobs[name], r"name: Starting prices\n(?:        shell: bash\n)?        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n"
+                             r"        run: scripts/release-prices\.sh", name)
+            self.assertLess(jobs[name].index("scripts/release-prices.sh"), jobs[name].index(pack + (" --dmg" if "macos" in pack else "")), name)
+        text = workflow("addon-release.yml")
+        jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", text[text.index("\njobs:"):]))
+        self.assertIn("contents: write", jobs["prices"])
+        self.assertIn("if-no-files-found: error", jobs["prices"])
+        self.assertIn("needs: prices", jobs["addon"])
+        self.assertNotIn("GH_TOKEN", jobs["addon"], "the tests and the packaging never see the token")
+        with open(os.path.join(ROOT, "scripts", "package-addon.sh"), encoding="utf-8") as f:
+            self.assertIn("Prices.lua is missing", f.read())
+
 
 class Packages(unittest.TestCase):
     def test_what_runs_with_a_secret_is_locked(self):

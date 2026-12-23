@@ -1,3 +1,5 @@
-# Generated at release by scripts/build-world-pack.py (the real data is
-# never committed; addon/tests/world_fixture.lua is the tests' pack).
+# Generated at release by scripts/build-world-pack.py and
+# scripts/build-price-pack.py (the real data is never committed;
+# addon/tests/world_fixture.lua is the tests' pack).
 WorldData.lua
+Prices.lua
