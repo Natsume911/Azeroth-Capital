@@ -22,7 +22,7 @@ import "./Atlas.css";
 export function AtlasPage() {
   const { app } = useStore();
   const hasGameRoot = !!app?.wow_folder;
-  const atlas = useLoad(() => engine.atlas(), []);
+  const atlas = useLoad(() => engine.atlas(), [], { keep: "atlas" });
   const [selected, setSelected] = useState<number | null>(null);
   /** Bumped as each drawn map arrives. */
   const [, setDrawn] = useState(0);

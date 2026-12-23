@@ -135,6 +135,7 @@ enum SearchIndex {
         (SettingsTab.strategy, ("Taglio e depositi della casa d'aste", "Auction fees"), "taglio cut deposito deposit commissioni fees punteggio score"),
         (SettingsTab.data, ("Fonte dei prezzi", "Price source"), "fonte source dati data umbral blizzard api tsm tradeskillmaster tk gg auctionhouse"),
         (SettingsTab.data, ("Aggiornamento automatico", "Automatic refresh"), "aggiornamento refresh aggiorna intervallo interval"),
+        (SettingsTab.data, ("Condividi i miei risultati", "Share my results"), "risultati results condivisione condividere sharing share privacy telemetria telemetry cosa viene mandato what is sent cancella delete"),
         (SettingsTab.data, ("Dati locali", "Local data"), "database cartella dei dati data folder storico history manutenzione maintenance"),
         (SettingsTab.battleNet, ("Chiavi Battle.net", "Battle.net keys"), "battlenet battle net blizzard chiavi keys api credenziali credentials account collega link profili profiles"),
         (SettingsTab.about, ("Versione e feedback", "Version and feedback"), "versione version aggiornamenti updates feedback discord licenza license fonti sources"),

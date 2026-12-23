@@ -11,9 +11,10 @@ import { ChevronRight, CircleArrowUp, CircleDashed, CircleDot, Crosshair, Crown,
 import { call } from "../bridge";
 import { L, Lf, locale } from "../i18n";
 import * as Fmt from "../format";
-import { act, importFromGame, market, store, useLoad, useStore } from "../store";
+import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type CharacterSheetInfo, type SheetSlotInfo, type UpgradeInfo } from "../generated/engine";
 import { Chip, Coins, EmptyState, HelpTip, ItemIcon, MetricTile, MoneyField, Panel, Select, Spinner, TileGrid, iconUrl } from "../components/ui";
+import { gameAction } from "./Connect";
 import { CharacterPicker } from "./Crafting";
 import "./Character.css";
 
@@ -40,7 +41,7 @@ export function CharacterPage() {
           icon={SquareUser}
           title={L("Nessun personaggio", "No character")}
           message={L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats.")}
-          action={{ title: L("Importa dal gioco", "Import from the game"), run: importFromGame }}
+          action={gameAction()}
         />
       ) : (
         <div class="empty">
@@ -53,6 +54,7 @@ export function CharacterPage() {
 
 /** Gear, talents and stats arrive with the addon: until it has read the character, one banner says so. */
 function NotReadBanner() {
+  const action = gameAction();
   return (
     <div class="row well ch-unread">
       <Info size={16} color="var(--gold)" style={{ flex: "none" }} />
@@ -60,8 +62,8 @@ function NotReadBanner() {
         <span class="strong">{L("Questo personaggio non è ancora stato letto", "This character has not been read yet")}</span>
         <span class="caption">{L("Entra in gioco con questo personaggio e fai /reload.", "Log in with this character and /reload.")}</span>
       </div>
-      <button class="btn" onClick={importFromGame}>
-        {L("Importa dal gioco", "Import from the game")}
+      <button class="btn" onClick={action.run}>
+        {action.title}
       </button>
     </div>
   );
@@ -76,7 +78,7 @@ function Sheet(p: { s: CharacterSheetInfo }) {
   const read = s.gear_seen_at !== null;
   return (
     <>
-      <TileGrid>
+      <TileGrid min={200}>
         <MetricTile
           title={s.name}
           value={`${L("Livello", "Level")} ${s.level}`}
@@ -108,9 +110,9 @@ function Sheet(p: { s: CharacterSheetInfo }) {
               />
             ) : (
               <MetricTile
-                title={L("Pezzi migliori in vendita", "Better pieces on sale")}
+                title={L("Pezzi migliori", "Better pieces")}
                 value={String(within)}
-                detail={L("entro ", "within ") + Fmt.coins(s.budget)}
+                detail={Lf("in vendita entro {budget}", "on sale within {budget}", { budget: Fmt.coins(s.budget) })}
                 tint={within > 0 ? "var(--profit)" : undefined}
                 icon={CircleArrowUp}
               />
@@ -398,11 +400,22 @@ function GearPanel(p: { s: CharacterSheetInfo }) {
 
 // -------------------------------------------------------------- upgrades
 
+/** Rows shown before "Show all". */
+const FOLD = 8;
+
+const UNREAD = () => L("statistiche non ancora lette: confronto per livello oggetto", "stats not read yet: compared by item level");
+
 function UpgradesPanel(p: { s: CharacterSheetInfo }) {
   const { nav } = useStore();
   const s = p.s;
   const slot = nav.characterSlot;
-  const list = s.upgrades.filter((u) => slot === null || u.slot === slot);
+  const [all, setAll] = useState(false);
+  const found = s.upgrades.filter((u) => slot === null || u.slot === slot);
+  // Every slot together: what the gold buys now, then the rest behind "Show all"; one slot: all of it.
+  const short = slot === null && !all && found.length > FOLD;
+  const list = short ? [...found.filter((u) => u.within_budget), ...found.filter((u) => !u.within_budget)].slice(0, FOLD) : found;
+  // Said once when no piece has its stats, not on every row.
+  const unread = found.length > 0 && found.every((u) => u.deltas.length === 0 && u.score_gain === null);
   const current = slot === null ? undefined : s.slots.find((x) => x.slot === slot);
   const title = slot !== null ? L("Aggiornamenti · ", "Upgrades · ") + Fmt.slot(slot) : L("Aggiornamenti all'asta", "Upgrades on the auction house");
   const trailing: ComponentChildren =
@@ -435,18 +448,24 @@ function UpgradesPanel(p: { s: CharacterSheetInfo }) {
       )}
       {list.length > 0 && (
         <div class="col ch-rows">
+          {unread && <div class="ch-small faint">{UNREAD()}</div>}
           {list.map((u, i) => (
-            <UpgradeRow key={i} u={u} s={s} showSlot={slot === null} />
+            <UpgradeRow key={i} u={u} s={s} showSlot={slot === null} quiet={unread} />
           ))}
+          {(short || (all && slot === null && found.length > FOLD)) && (
+            <button class="btn link ch-fold" onClick={() => setAll(!all)}>
+              {all ? L("Mostra meno", "Show fewer") : Lf("Mostra tutte ({sorted})", "Show all ({sorted})", { sorted: found.length })}
+            </button>
+          )}
         </div>
       )}
     </Panel>
   );
 }
 
-function UpgradeRow(p: { u: UpgradeInfo; s: CharacterSheetInfo; showSlot: boolean }) {
+function UpgradeRow(p: { u: UpgradeInfo; s: CharacterSheetInfo; showSlot: boolean; quiet?: boolean }) {
   const u = p.u;
-  const facts = [p.showSlot ? Fmt.slot(u.slot) : null, u.kind ? Fmt.category(u.kind) : null, u.required_level !== null ? Lf(`liv. {required_level}`, `lvl {required_level}`, { required_level: u.required_level }) : null, `ilvl ${u.item_level}`]
+  const facts = [p.showSlot ? Fmt.slot(u.slot) : null, u.kind ? Fmt.category(u.kind) : null, u.required_level ? Lf(`liv. {required_level}`, `lvl {required_level}`, { required_level: u.required_level }) : null, `ilvl ${u.item_level}`]
     .filter((x): x is string => x !== null)
     .join(" · ");
   return (
@@ -458,11 +477,8 @@ function UpgradeRow(p: { u: UpgradeInfo; s: CharacterSheetInfo; showSlot: boolea
     >
       <GearIcon icon={u.icon} quality={u.quality} slot={u.slot} size={30} />
       <span class="col grow ch-text">
-        <span class="row ch-name-line">
-          <span class="ch-ellipsis" style={{ color: qualityColor(u.quality) }}>
-            {u.name}
-          </span>
-          {u.top_pick && <Chip text={L("consigliato", "recommended")} color="var(--gold)" />}
+        <span class="ch-ellipsis" style={{ color: qualityColor(u.quality) }}>
+          {u.name}
         </span>
         <span class="ch-ellipsis caption">{facts}</span>
         {u.deltas.length > 0 ? (
@@ -473,9 +489,10 @@ function UpgradeRow(p: { u: UpgradeInfo; s: CharacterSheetInfo; showSlot: boolea
               </span>
             ))}
             {u.stats_source === "estimate" && <span class="caution">{L("stima", "estimate")}</span>}
+            {u.top_pick && <Chip text={L("consigliato", "recommended")} color="var(--gold)" />}
           </span>
         ) : (
-          u.score_gain === null && <span class="ch-small faint">{L("statistiche non ancora lette: confronto per livello oggetto", "stats not read yet: compared by item level")}</span>
+          u.score_gain === null && !p.quiet && <span class="ch-small faint">{UNREAD()}</span>
         )}
       </span>
       <span class="ch-gain-col">

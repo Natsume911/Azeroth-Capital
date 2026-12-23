@@ -2,34 +2,42 @@ import AppKit
 import SwiftUI
 import CapitalCore
 
-/// First launch: language, market, data source and the terms of the data
-/// providers, which the user must acknowledge before any download.
+/// The first window: what the app gives in one line, the market the prices
+/// come from (region, realm type, faction), Start; the language in the
+/// corner, where the data come from behind a link. The demo is free to try:
+/// this window comes back when it is left. The Windows app's Onboarding.tsx
+/// is the same.
 struct OnboardingView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     // A language the pickers offer (never the pseudo-locale a test forces).
     @State private var language = Lang.forced == nil ? Lang.current : Lang.system
-    @State private var region = "eu"
+    @State private var region = Start.regionGuess(TimeZone.current.identifier)
     @State private var ruleset = "normal"
     @State private var house = "alliance"
-    @State private var accepted = false
+    @State private var sources = false
+    @State private var working = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 12) {
-                BrandMark().frame(width: 64, height: 64)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("AZEROTH CAPITAL").font(Theme.brand(28)).tracking(3).foregroundStyle(Color.goldBright)
-                    Text(L("Il terminale finanziario per l'economia di WoW Forever", "The financial terminal for the WoW Forever economy")).foregroundStyle(Color.muted)
-                }
-            }
-            Form {
+                BrandMark().frame(width: 56, height: 56)
+                Text("AZEROTH CAPITAL").font(Theme.brand(26)).tracking(3).foregroundStyle(Color.goldBright)
+                Spacer()
                 // Automatic, Italiano, English and each language with a
                 // catalogue in the app's resources.
                 Picker(L("Lingua", "Language"), selection: $language) {
                     ForEach(Lang.choices, id: \.self) { c in Text(Lang.name(c)).tag(c) }
                 }
+                .labelsHidden()
+                .fixedSize()
+                .help(L("Lingua", "Language"))
                 .onChange(of: language) { v in Lang.current = Lang.forced ?? Lang.resolve(v) }
+            }
+            Text(L("Ti dice cosa fare oggi per guadagnare oro in WoW Forever, con i prezzi veri della tua casa d'aste.", "It tells you what to do today to make gold in WoW Forever, with the real prices of your auction house."))
+                .font(.acTitle3)
+                .fixedSize(horizontal: false, vertical: true)
+            Form {
                 // The same lists as Settings.
                 Picker(L("Regione", "Region"), selection: $region) {
                     ForEach(Fmt.regions, id: \.self) { r in Text(Fmt.region(r)).tag(r) }
@@ -42,49 +50,73 @@ struct OnboardingView: View {
                 }
             }
             .formStyle(.grouped)
-            .frame(height: 200)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(L("Come funziona", "How it works")).font(.acHeadline)
-                Text(L(
-                    "• I prezzi arrivano ogni ora da Umbral Market (nessuna chiave) o dall'API Blizzard con le tue credenziali.\n• L'addon registra oro, borse, banca, ricette e vendite; l'app li legge dopo /reload.\n• Tutto resta sul tuo Mac. Nessuna telemetria, nessuna automazione in gioco.",
-                    "• Prices arrive hourly from Umbral Market (no key) or from the Blizzard API with your own credentials.\n• The addon records gold, bags, bank, recipes and sales; the app reads them after /reload.\n• Everything stays on your Mac. No telemetry, no in-game automation."
-                ))
-                .font(.acCallout)
-                // Consent is a checkbox, not an on/off switch.
-                Toggle(isOn: $accepted) {
-                    Text(L(
-                        "Ho capito: mostrerò l'attribuzione delle fonti dati, i dati Blizzard sono conservati al massimo 30 giorni e l'app non è affiliata a Blizzard.",
-                        "I understand: data sources are attributed, Blizzard data is kept at most 30 days, and the app is not affiliated with Blizzard."
-                    ))
-                    .font(.acCaption)
-                }
-                .toggleStyle(.checkbox)
-            }
+            .frame(height: 150)
             HStack {
-                Button(L("Esplora la demo", "Explore the demo")) {
+                Button(L("Prova la demo", "Try the demo")) {
                     Task {
+                        working = true
                         await apply()
                         await model.setDemo(true)
+                        working = false
+                        // The choices made stay for when the demo is left.
+                        guard model.demoMode else { return }
+                        model.onboardingWaits = true
                         dismiss()
                     }
                 }
-                .disabled(!accepted)
                 Spacer()
                 Button(L("Inizia", "Start")) {
                     Task {
                         await apply()
+                        model.page = .today
                         dismiss()
                         await model.refresh(force: true)
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!accepted)
                 .keyboardShortcut(.defaultAction)
             }
+            .disabled(working)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(ShareResults.title + ". " + L("Non affiliato a Blizzard.", "Not affiliated with Blizzard."))
+                        .foregroundStyle(Color.muted)
+                    Spacer(minLength: 8)
+                    Disclosure(L("Da dove vengono i dati", "Where the data come from"), isOpen: $sources, link: true)
+                }
+                if sources {
+                    ForEach(sourceLines, id: \.self) { line in
+                        Text(line).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .textSelection(.enabled)
+                }
+            }
+            .font(.acCaption)
         }
         .padding(24)
         .frame(width: 620)
-        .interactiveDismissDisabled(!accepted)
+        .interactiveDismissDisabled()
+        .onAppear(perform: takeSettings)
+    }
+
+    /// Where prices, sales and characters come from, and what leaves the
+    /// computer.
+    private var sourceLines: [String] {
+        [
+            L("Prezzi e vendite: Umbral Market, TradeSkillMaster e auctionhouse.tk.gg, ogni ora, senza chiavi; oppure l'API di Blizzard con le tue credenziali, i cui dati si cancellano dopo 30 giorni. La fonte dei prezzi è scritta in fondo alla finestra.",
+              "Prices and sales: Umbral Market, TradeSkillMaster and auctionhouse.tk.gg, every hour, without keys; or Blizzard's API with your own credentials, whose data is deleted after 30 days. The prices' source is written at the bottom of the window."),
+            L("I tuoi personaggi: li legge l'addon nel gioco, e l'app dai file che il gioco salva.", "Your characters: the addon reads them in the game, and the app from the files the game saves."),
+        ] + ShareResults.lines
+    }
+
+    /// The choices already made (the demo tried first), in place of the
+    /// proposed ones.
+    private func takeSettings() {
+        guard let s = model.settings, s.termsAcknowledged else { return }
+        language = s.language
+        region = s.region
+        ruleset = s.ruleset
+        house = s.house == "horde" ? "horde" : "alliance"
     }
 
     private func apply() async {
@@ -111,9 +143,13 @@ struct MenuBarView: View {
             }
             Text(Fmt.market(model.market)).font(.acCaption.monospaced()).foregroundStyle(Color.muted)
             if let d = model.dashboard {
-                HStack {
-                    MetricTile(title: L("Patrimonio", "Net worth"), copper: d.gold + d.goodsMarketValue, tint: .gold)
-                    MetricTile(title: L("Flusso 7 gg", "7-day flow"), copper: d.netFlow7d, signed: true, tint: Color.signed(d.netFlow7d))
+                // Without a character there is no net worth to show, not one
+                // of zero.
+                if Start.hasCharacter(d) {
+                    HStack {
+                        MetricTile(title: L("Patrimonio", "Net worth"), copper: d.gold + d.goodsMarketValue, tint: .gold)
+                        MetricTile(title: L("Flusso 7 gg", "7-day flow"), copper: d.netFlow7d, signed: true, tint: Color.signed(d.netFlow7d))
+                    }
                 }
                 if let c = d.topCrafts.first {
                     Label("\(c.name): \(Fmt.signedCoins(c.profit))", systemImage: "flask").font(.acCaption).lineLimit(1)

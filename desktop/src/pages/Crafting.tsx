@@ -9,9 +9,10 @@ import { BadgeCheck, CircleExclamationPoint, ClipboardList, Clock, FlagTriangleR
 import { call } from "../bridge";
 import { L, isOne, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, importFromGame, market, store, useLoad, useStore } from "../store";
+import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RankedRecipeInfo, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
 import { BandFigure, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column } from "../components/ui";
+import { gameAction } from "./Connect";
 import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
@@ -938,7 +939,7 @@ function StockAdvice() {
           "Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene usarlo in una creazione, venderlo o tenerlo.",
           "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it.",
         )}
-        action={{ title: L("Importa dal gioco", "Import from the game"), run: importFromGame }}
+        action={gameAction()}
         prominent={false}
       />
     );
@@ -998,7 +999,7 @@ function RecipePrice(p: { o: RecipeOfferInfo }) {
  *  long it pays for itself. The same rule as the addon's tooltip on a
  *  recipe item. */
 function RecipesToBuy() {
-  const { app } = useStore();
+  useStore();
   const offers = useLoad(() => engine.recipeOffers(market()), []);
   const [all, setAll] = useState(false);
   const rows = (offers.data ?? []).filter((o) => all || o.verdict === "good" || o.verdict === "slow");
@@ -1075,15 +1076,9 @@ function RecipesToBuy() {
             <Illustration art="ledger" />
             <div class="e-title">{L("Nessuna ricetta da comprare", "No recipe to buy")}</div>
             <div class="e-text">{L("Servono le professioni dei personaggi.", "Your characters' professions are needed.")}</div>
-            {app?.wow_folder ? (
-              <button class="btn" onClick={() => void act(() => call("app.import_game"))}>
-                {L("Importa dal gioco", "Import from the game")}
-              </button>
-            ) : (
-              <button class="btn" onClick={() => store.openSettings("battlenet")}>
-                {L("Collega Battle.net", "Link Battle.net")}
-              </button>
-            )}
+            <button class="btn" onClick={gameAction().run}>
+              {gameAction().title}
+            </button>
           </div>
         )}
       </div>
@@ -1278,8 +1273,8 @@ function PathTo300(p: { characterId: string | null }) {
   return (
     <div class="col" style={{ gap: "var(--gap)" }}>
       {list.length > 1 && <Segmented value={v.profession} options={list.map((x) => ({ value: x.profession, label: `${x.profession_name} ${x.skill}` }))} onChange={setPick} />}
-      <TileGrid>
-        {/* Six tiles, one row: the crafts it takes are said with the skill. */}
+      <TileGrid class="cr-six">
+        {/* Six tiles, one row or two of three: the crafts it takes are said with the skill. */}
         <MetricTile
           title={L("Abilità", "Skill")}
           value={`${v.skill} → ${v.to}`}

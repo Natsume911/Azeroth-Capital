@@ -587,6 +587,11 @@ impl Desktop {
                     s.last_refresh = Some(r);
                     s.status = text;
                     s.error = None;
+                    // New prices show as soon as they are in: what follows
+                    // (the other houses, recipes, history) can take a while.
+                    if export {
+                        s.revision += 1;
+                    }
                 });
                 let _ = engine.refresh_other_houses(market.clone());
                 let _ = engine.refresh_recipes(false);

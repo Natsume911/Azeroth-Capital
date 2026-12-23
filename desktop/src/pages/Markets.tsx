@@ -8,9 +8,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ArrowLeftRight, Columns2, Package, Search, TriangleExclamationPoint, X } from "lucide-preact";
 import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { importFromGame, market, store, useLoad, useStore } from "../store";
+import { market, store, useLoad, useStore } from "../store";
 import { engine, type CrossCategory, type CrossHouse, type CrossHouseItem, type CrossItem, type CrossMarket, type CrossStock, type CrossTrade, type MarketRow } from "../generated/engine";
 import { BandFigure, Chip, Coins, EmptyState, HelpTip, ItemIcon, Money, OutcomeFigure, OutcomeWords, Panel, Select, Spinner, Table, Tabs, Toggle, byNum, byText, rangeScale, type Column } from "../components/ui";
+import { gameAction } from "./Connect";
 import "./Markets.css";
 
 type Tab = "plan" | "trades" | "stock" | "categories" | "compare";
@@ -170,7 +171,7 @@ export function MarketsPage() {
           onSelect={setSelected}
           onCompare={openCompare}
           emptyTitle={L("Niente da fare ora con il tuo oro", "Nothing to do with your gold now")}
-          emptyMessage={d.best}
+          emptyMessage={L("Il perché è scritto in alto. Guarda Tutte le operazioni per vedere quelli scartati.", "The reason is written above. Look at Every trade to see the ones left out.")}
         />
       );
   }
@@ -619,7 +620,7 @@ function Stock(p: { d: CrossMarket }) {
             "Qui compare dove conviene vendere ciò che hai: la tua casa, Blackwater o un mercante. Serve l'addon, che legge borse, banca e posta.",
             "Where to sell what you hold appears here: your own house, Blackwater or a merchant. It takes the addon, which reads bags, bank and mail.",
           )}
-          action={{ title: L("Importa dal gioco", "Import from the game"), run: importFromGame }}
+          action={gameAction()}
           prominent={false}
         />
       ) : (

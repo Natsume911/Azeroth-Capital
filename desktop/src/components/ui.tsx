@@ -31,9 +31,9 @@ export function MetricTile(p: { title: string; value: ComponentChildren; detail?
 }
 
 /** Tiles that wrap to the window width. */
-export function TileGrid(p: { min?: number; children: ComponentChildren }) {
+export function TileGrid(p: { min?: number; class?: string; children: ComponentChildren }) {
   return (
-    <div class="tiles" style={{ "--tile-min": `${p.min ?? 176}px` } as JSX.CSSProperties}>
+    <div class={`tiles ${p.class ?? ""}`} style={{ "--tile-min": `${p.min ?? 176}px` } as JSX.CSSProperties}>
       {p.children}
     </div>
   );
@@ -294,8 +294,10 @@ export function RangeBar(p: { o: OutcomeInfo | null | undefined; scale?: RangeSc
  * none in the tooltip; with no outcome at all, `fallback`. `point` is a
  * figure that has no range by nature (a vendor's price, a sure profit):
  * the bar's place stays empty, so the medians of a list still line up.
+ * `bar={false}` is for a list without any bar (the simple level): the
+ * figures end at the row's edge.
  */
-export function OutcomeFigure(p: { o: OutcomeInfo | null | undefined; fallback: number; signed?: boolean; loss?: boolean; scale?: RangeScale | null; tip?: boolean; start?: boolean; point?: boolean }) {
+export function OutcomeFigure(p: { o: OutcomeInfo | null | undefined; fallback: number; signed?: boolean; loss?: boolean; scale?: RangeScale | null; tip?: boolean; start?: boolean; point?: boolean; bar?: boolean }) {
   const signed = p.signed ?? true;
   const tip = useTip<HTMLSpanElement>();
   const value = Fmt.median(p.o, p.fallback);
@@ -311,7 +313,7 @@ export function OutcomeFigure(p: { o: OutcomeInfo | null | undefined; fallback: 
       <span class="num outcome-median" style={signed ? { color: Fmt.signedColor(value) } : undefined}>
         {Fmt.compactCoins(value, signed)}
       </span>
-      {p.point ? <span class="range-bar-space" aria-hidden="true" /> : <RangeBar o={p.o} scale={p.scale} signed={signed} />}
+      {p.bar === false ? null : p.point ? <span class="range-bar-space" aria-hidden="true" /> : <RangeBar o={p.o} scale={p.scale} signed={signed} />}
       {withTip && tip.pop(<TipLines lines={Fmt.outcomeTip(p.o, p.fallback, signed)} />)}
     </span>
   );

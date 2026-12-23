@@ -4,13 +4,15 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Check, Minus, Plus, Share, Trash } from "lucide-preact";
+import { BookOpen, Check, Minus, Plus, Share, Trash } from "lucide-preact";
 import { isOne, L, Lc, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { call } from "../bridge";
 import { act, useLoad } from "../store";
 import { engine, type AwayAuctionInfo, type CraftResultInfo, type DurationRecordInfo, type LedgerLine, type TrackRecordInfo } from "../generated/engine";
-import { Chip, Coins, Confirm, Dialog, HelpTip, ItemName, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
+import { Chip, Coins, Confirm, Dialog, EmptyState, HelpTip, ItemName, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
+import { useStage } from "../dashboard";
+import { gameAction } from "./Connect";
 import "./Accounting.css";
 
 function kindName(k: string): string {
@@ -44,6 +46,7 @@ export function AccountingPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<LedgerLine | null>(null);
+  const { stage } = useStage();
   const report = useLoad(() => {
     const r = range(days);
     return engine.profitAndLoss(r.from, r.to);
@@ -80,6 +83,7 @@ export function AccountingPage() {
 
   const r = report.data;
   const rows = entries.data ?? [];
+  const none = entries.data !== undefined && rows.length === 0;
   // No other player's name is kept (the invoices' buyers and sellers are
   // forgotten): the ledger has no counterparty column.
   const columns: Column<LedgerLine>[] = [
@@ -159,7 +163,8 @@ export function AccountingPage() {
           {L("Registra movimento", "Add entry")}
         </button>
       </div>
-      {r && (
+      {/* Nothing in the period: five zeros and an empty table say less than one sentence. */}
+      {r && entries.data && !none && (
         <TileGrid>
           <MetricTile title={L("Entrate", "Income")} value={<Coins copper={r.income} />} tint="var(--profit)" />
           <MetricTile title={L("Uscite", "Expenses")} value={<Coins copper={r.expenses} />} tint="var(--loss)" />
@@ -186,11 +191,28 @@ export function AccountingPage() {
           />
         </TileGrid>
       )}
-      <TrackRecord />
+      {/* Without a character there is no result of the player's own to weigh. */}
+      {stage !== "connect" && <TrackRecord />}
       <CraftResults days={days} />
-      <div class="card ac-ledger">
-        <Table rows={rows} columns={columns} rowKey={(e) => e.id} />
-      </div>
+      {none ? (
+        <div class="card">
+          <EmptyState
+            icon={BookOpen}
+            title={L("Nessun movimento in questo periodo", "No entries in this period")}
+            message={L(
+              "Vendite e acquisti arrivano dalle fatture nella posta: in gioco apri la cassetta postale con l'addon attivo, poi /reload.",
+              "Sales and purchases come from the invoices in your mail: in game open the mailbox with the addon enabled, then /reload.",
+            )}
+            action={gameAction()}
+          />
+        </div>
+      ) : (
+        entries.data && (
+          <div class="card ac-ledger">
+            <Table rows={rows} columns={columns} rowKey={(e) => e.id} />
+          </div>
+        )
+      )}
       {showAdd && <AddEntry onClose={() => setShowAdd(false)} onSave={reload} />}
       {deleting && (
         <Confirm
@@ -427,15 +449,18 @@ function TrackRecord() {
     <Panel title={L("Il registro", "The record")} help={recordHelp(t)} helpLabel={L("I numeri dietro", "The numbers behind")} trailing={<span class="caption">{L("ultimi 30 giorni", "last 30 days")}</span>}>
       <div class="ac-record">
         <div class="ac-record-block">
-          <ul class="ac-sentences">
-            {sentences.map((s, i) => (
-              <li key={i} class={alarm(s) ? "ac-alarm" : undefined}>
-                {s}
-              </li>
-            ))}
-          </ul>
-          {t.closed === 0 && t.batches === 0 && <div class="caption">{L("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end.")}</div>}
-          {t.tuning.length > 0 && (
+          {t.closed === 0 && t.batches === 0 ? (
+            <div class="caption">{L("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end.")}</div>
+          ) : (
+            <ul class="ac-sentences">
+              {sentences.map((s, i) => (
+                <li key={i} class={alarm(s) ? "ac-alarm" : undefined}>
+                  {s}
+                </li>
+              ))}
+            </ul>
+          )}
+          {t.tuning.length > 0 && t.closed > 0 && (
             <div class="ac-tuning">
               <div class="ac-tuning-title">{L("Taratura sui tuoi risultati", "Tuning on your results")}</div>
               {t.tuning.map((l) => (

@@ -13,6 +13,8 @@ import { call } from "../bridge";
 import { L, lang, languageChoices, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type AppState } from "../store";
+import { useDashboard } from "../dashboard";
+import { ShareGroup, privacyLines, privacyTitle } from "./ShareResults";
 import { engine, type AddonDiagnosticsInfo, type AppSettings, type BackupEntryInfo, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type LivesHorizonInfo, type MarketId, type UpdateInfo } from "../generated/engine";
 import { Confirm, Disclosure, NumberField, Segmented, Select, SettingRow, SettingsGroup, SliderField, Spinner, StatusChip, Tabs, Toggle, ToneIcon, type Tone } from "../components/ui";
 
@@ -43,6 +45,10 @@ const NEEDS_FOLDER = () => L("Scegli prima la cartella del gioco.", "Choose the 
 const NEEDS_KEYS = () => L("Salva prima le chiavi API.", "Save the API keys first.");
 const NOT_IN_DEMO = () => L("Non disponibile nella demo.", "Not available in the demo.");
 
+/** How long data from Blizzard's API is kept. */
+const BLIZZARD_30 = () =>
+  L("I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.", "Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require.");
+
 const save = (patch: Partial<AppSettings>, opts?: { refresh?: boolean }) => void store.saveSettings(patch, opts);
 
 /** The latest time a character's Battle.net profile was read. */
@@ -54,7 +60,7 @@ function linkedAt(chars: CharacterSummary[] | undefined): number | null {
 export function SettingsPage() {
   const { app, nav } = useStore();
   const settings = store.settings();
-  const dashboard = useLoad(() => engine.dashboard(market()), [], { quiet: true });
+  const dashboard = useDashboard();
   const diagnostics = useLoad(() => engine.addonDiagnostics(), [], { quiet: true });
   const characters = useLoad(() => engine.characters(), [], { quiet: true });
   if (!app || !settings) return <div class="page" />;
@@ -130,9 +136,10 @@ function sourceShort(slug: string | null): string {
 
 function StatusStrip(p: { app: AppState; dashboard: Dashboard | undefined; diagnostics: AddonDiagnosticsInfo | null; linked: number | null; open: (t: Tab) => void }) {
   const { app, dashboard: d } = p;
-  let prices: { tone: Tone; text: string };
+  let prices: { tone: Tone | null; text: string };
   if (app.demo) prices = { tone: "off", text: "Demo" };
-  else if (!d?.snapshot_at) prices = { tone: "warn", text: L("Mai scaricati", "Never downloaded") };
+  else if (!d) prices = { tone: null, text: "…" };
+  else if (!d.snapshot_at) prices = { tone: "warn", text: L("Mai scaricati", "Never downloaded") };
   else if (Date.now() / 1000 - d.snapshot_at > 3 * 3600) prices = { tone: "warn", text: `${Fmt.source(d.source)} · ${Fmt.age(d.snapshot_at)}` };
   else prices = { tone: "ok", text: `${sourceShort(d.source)} · ${Fmt.age(d.snapshot_at)}` };
 
@@ -1127,10 +1134,10 @@ function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
 
       <SettingsGroup
         title={L("Dati locali", "Local data")}
-        help={L(
-          "Tutto resta su questo PC. Nessuna telemetria. I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.",
-          "Everything stays on this PC. No telemetry. Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require.",
-        )}
+        help={[
+          L("Prezzi, personaggi e movimenti stanno in un database su questo PC.", "Prices, characters and ledger entries are in a database on this PC."),
+          BLIZZARD_30(),
+        ]}
       >
         <SettingRow
           label="Database"
@@ -1174,6 +1181,8 @@ function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
           </button>
         </SettingRow>
       </SettingsGroup>
+
+      <ShareGroup />
 
       <BackupsGroup demo={app.demo} />
 
@@ -1576,14 +1585,10 @@ function AboutTab(p: { app: AppState }) {
       </SettingsGroup>
 
       <SettingsGroup title="Privacy">
-        <SettingRow
-          label={L("Dati solo su questo PC", "Data only on this PC")}
-          help={L(
-            "Tutto resta su questo PC. Nessuna telemetria. I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.",
-            "Everything stays on this PC. No telemetry. Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require.",
-          )}
-        >
-          <StatusChip tone="ok" text={L("Nessuna telemetria", "No telemetry")} />
+        <SettingRow label={privacyTitle()} help={[...privacyLines(), BLIZZARD_30()]}>
+          <button class="btn link" onClick={() => store.openSettings("dati")}>
+            {L("Impostazioni › Dati", "Settings › Data")}
+          </button>
         </SettingRow>
       </SettingsGroup>
 

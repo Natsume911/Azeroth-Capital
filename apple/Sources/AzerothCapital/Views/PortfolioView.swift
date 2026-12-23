@@ -16,14 +16,35 @@ struct PortfolioView: View {
         auctionOrder.isEmpty ? auctions : auctions.sorted(using: auctionOrder)
     }
 
+    /// Before the first character there is nothing owned to show: the card
+    /// that connects the game, not tiles of zero.
     var body: some View {
+        if model.shownStage == .connect {
+            ScrollView { ConnectCard().padding(Theme.page) }
+        } else {
+            holdings
+        }
+    }
+
+    /// The characters with a part not read for days, each once (the engine
+    /// names every part: `Liraen: bags`).
+    private static func staleNames(_ sections: [String]) -> String {
+        var names: [String] = []
+        for s in sections {
+            let name = String(s[..<(s.lastIndex(of: ":") ?? s.endIndex)])
+            if !names.contains(name) { names.append(name) }
+        }
+        return names.joined(separator: ", ")
+    }
+
+    private var holdings: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let p = portfolio {
                     TileGrid {
                         MetricTile(title: L("Patrimonio", "Net worth"), copper: p.gold + p.goodsMarketValue,
                                    detail: L("oro in tasca ", "gold on hand ") + Fmt.coins(p.gold), tint: .gold, icon: "banknote")
-                        MetricTile(title: L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), copper: p.gold + p.goodsLiquidationValue,
+                        MetricTile(title: L("Venduto in 7 giorni", "Sold in 7 days"), copper: p.gold + p.goodsLiquidationValue,
                                    detail: L("oro in tasca più gli incassi, dopo il taglio, senza far crollare il prezzo", "gold on hand plus the takings, after the cut, without crashing the price"), icon: "drop",
                                    help: L("L'oro in tasca più quanto incassi vendendo tutto in 7 giorni: conta il taglio della casa d'aste e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
                                            "Liquidation value accounts for the auction cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted."))
@@ -32,8 +53,10 @@ struct PortfolioView: View {
                         MetricTile(title: L("Merci", "Goods"), copper: p.goodsMarketValue, detail: goodsDetail(p), icon: "shippingbox")
                     }
                     if !p.staleSections.isEmpty {
-                        Label(L("Dati non recenti: ", "Out-of-date data: ") + p.staleSections.joined(separator: ", "), systemImage: "clock.badge.exclamationmark")
+                        Label(Lf("Dati non recenti di {names}: entra in gioco con il personaggio e scrivi /reload.", "Out-of-date data of {names}: log in with the character and type /reload.", ["names": Self.staleNames(p.staleSections)]),
+                              systemImage: "clock.badge.exclamationmark")
                             .font(.acCaption).foregroundStyle(.orange)
+                            .help(p.staleSections.joined(separator: "\n"))
                     }
                     Panel(title: L("Posizioni", "Positions")) {
                         let positions = positionOrder.isEmpty ? p.positions : p.positions.sorted(using: positionOrder)
@@ -44,7 +67,7 @@ struct PortfolioView: View {
                             TableColumn(L("Unitario", "Unit"), value: \.unitMarket) { pos in Text(coins: pos.unitMarket).numeric() }
                             TableColumn(L("Valore di mercato", "Market value"), value: \.marketValue) { pos in Text(coins: pos.marketValue).numeric() }
                             TableColumn(L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), value: \.liquidationValue) { pos in Text(coins: pos.liquidationValue).numeric() }
-                            TableColumn(L("Giorni per vendere", "Days to sell"), value: \.positionDaysSortKey) { pos in Text(Fmt.days(pos.daysToLiquidate)).numeric() }
+                            TableColumn(L("Giorni per vendere", "Days to sell"), value: \.positionDaysSortKey) { pos in Text((pos.daysToLiquidate ?? 1) < 1 ? L("meno di 1", "under 1") : Fmt.number(pos.daysToLiquidate)).numeric() }
                         }
                         .frame(minHeight: 320)
                     }
@@ -55,7 +78,7 @@ struct PortfolioView: View {
                 )) {
                     if auctions.isEmpty {
                         EmptyLine(text: L("Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload.", "No auctions recorded: open the auction house in game with the addon enabled, then /reload."),
-                                  action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }))
+                                  action: model.gameAction)
                     } else {
                         // Auctions in a house whose prices are not downloaded:
                         // say which, with the switch.

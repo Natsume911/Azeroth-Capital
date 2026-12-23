@@ -1,12 +1,12 @@
 // Pieces the Today, Overview and Production pages share, as the Mac app's
-// DashboardView statics (countdown, measured, eventIcon), its SetupStep, the
+// DashboardView statics (countdown, measured, eventIcon), the
 // stock advice's sentence (StockAdviceView.detail in CraftingView.swift) and
 // how the cycle is done in game.
 
 import "./Dashboard.css";
 import type { ComponentChildren } from "preact";
 import type { LucideIcon } from "lucide-preact";
-import { CalendarDays, Circle, CircleCheck, Gift, RotateCw, Swords, Ticket, Wrench } from "lucide-preact";
+import { CalendarDays, Gift, RotateCw, Swords, Ticket, Wrench } from "lucide-preact";
 import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, store } from "../store";
@@ -173,12 +173,12 @@ export function StockRow(p: { a: StockAdviceInfo; scale: RangeScale | null }) {
   let label: string | null = null;
   if (sale) {
     // No range bar at the simple level of detail.
-    figure = <OutcomeFigure o={a.outcome} fallback={a.sell_net ?? a.value} signed={false} scale={p.scale} tip={false} point={store.simple()} />;
+    figure = <OutcomeFigure o={a.outcome} fallback={a.sell_net ?? a.value} signed={false} scale={p.scale} tip={false} bar={!store.simple()} />;
     label = L("Incassi (dopo il taglio della casa d'aste)", "Takings (after the auction house cut)");
   } else if (craft && a.craft) {
-    figure = <OutcomeFigure o={null} fallback={a.craft.total_gain} point tip={false} />;
+    figure = <OutcomeFigure o={null} fallback={a.craft.total_gain} point bar={!store.simple()} tip={false} />;
     label = L("In più rispetto a venderli", "Over selling them");
-  } else figure = <OutcomeFigure o={null} fallback={a.value} signed={false} point tip={false} />;
+  } else figure = <OutcomeFigure o={null} fallback={a.value} signed={false} point bar={!store.simple()} tip={false} />;
   return (
     <button type="button" class="dx-line dx-row" onClick={() => store.openItem(a.item_id, a.name)} {...tip.anchor}>
       <span class="dx-chip-col">
@@ -186,7 +186,6 @@ export function StockRow(p: { a: StockAdviceInfo; scale: RangeScale | null }) {
       </span>
       <span class="dx-row-name dx-1line">{name}</span>
       <span class="dx-plan-tags">
-        {(sale || craft) && <Chip text={Fmt.purpose("earn").text} color={Fmt.purpose("earn").color} title={Fmt.purpose("earn").title} />}
         {sale && <SaleChips duration={a.duration_hours} speed={a.speed} />}
       </span>
       <span title={label ?? undefined}>{figure}</span>
@@ -293,25 +292,6 @@ export function HowInGame() {
   return <HelpTip label={howInGameLabel()}>{howInGame()}</HelpTip>;
 }
 
-/**
- * One line of a first-steps checklist: a tick when done, otherwise what to
- * do and its button.
- */
-export function SetupStep(p: { done: boolean; title: string; detail: string; children?: ComponentChildren }) {
-  return (
-    <div class="dx-step-check">
-      <span class={`dx-mark ${p.done ? "done" : ""}`} aria-hidden="true">
-        {p.done ? <CircleCheck size={17} /> : <Circle size={17} />}
-      </span>
-      <div class="grow">
-        <div class={p.done ? "" : "dx-medium"}>{p.title}</div>
-        {!p.done && <div class="caption">{p.detail}</div>}
-      </div>
-      {!p.done && p.children}
-    </div>
-  );
-}
-
 /** A link styled as the Mac app's GoldLink buttons. */
 export function GoldLink(p: { onClick: () => void; children: ComponentChildren; title?: string }) {
   return (
@@ -335,5 +315,3 @@ export function openCrafting(c: CharacterSummary) {
 
 /** The app's actions the checklists use. */
 export const refreshNow = () => void act(() => call("app.refresh", { force: true }));
-export const chooseGameFolder = () => void act(() => call("app.choose_game_folder"));
-export const installAddon = () => void act(() => call("app.install_addon"));

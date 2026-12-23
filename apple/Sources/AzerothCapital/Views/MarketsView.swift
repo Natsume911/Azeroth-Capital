@@ -339,7 +339,7 @@ struct MarketsView: View {
         default:
             trades(d.plan,
                    emptyTitle: L("Niente da fare ora con il tuo oro", "Nothing to do with your gold now"),
-                   emptyMessage: d.best)
+                   emptyMessage: L("Il perché è scritto in alto. Guarda Tutte le operazioni per vedere quelli scartati.", "The reason is written above. Look at Every trade to see the ones left out."))
         }
     }
 
@@ -461,7 +461,7 @@ struct MarketsView: View {
             if d.stock.isEmpty {
                 EmptyState(icon: "shippingbox", art: .satchel, title: L("Niente da vendere in borse, banca e posta", "Nothing to sell in bags, bank and mail"),
                            message: L("Serve l'addon, che legge borse, banca e posta.", "It takes the addon, which reads bags, bank and mail."),
-                           action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }),
+                           action: model.gameAction,
                            help: L("Qui compare dove conviene vendere ciò che hai: la tua casa, Blackwater o un mercante. Serve l'addon, che legge borse, banca e posta.",
                                    "Where to sell what you hold appears here: your own house, Blackwater or a merchant. It takes the addon, which reads bags, bank and mail."),
                            prominent: false)

@@ -9,6 +9,8 @@ struct CharacterView: View {
     @State private var sheet: CharacterSheetInfo?
     @State private var loaded = false
     @State private var budgetText = ""
+    /// Every upgrade, not the first ones only.
+    @State private var allUpgrades = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,7 +35,7 @@ struct CharacterView: View {
             } else if loaded {
                 EmptyState(icon: "person.crop.rectangle", art: .shield, title: L("Nessun personaggio", "No character"),
                            message: L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats."),
-                           action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }))
+                           action: model.gameAction)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -55,7 +57,7 @@ struct CharacterView: View {
         let best = s.picks.first
         let read = s.gearSeenAt != nil
         VStack(alignment: .leading, spacing: Theme.gap) {
-            TileGrid {
+            TileGrid(minWidth: 200) {
                 MetricTile(title: s.name, value: "\(L("Livello", "Level")) \(s.level)",
                            detail: [s.race.map(Fmt.race), s.class.map(Fmt.className), s.spec].compactMap { $0 }.joined(separator: " · "), icon: "person.fill")
                 // The figures of the gear only once the addon has read it.
@@ -68,8 +70,8 @@ struct CharacterView: View {
                         MetricTile(title: L("Miglior acquisto", "Best buy"), value: "\(Fmt.points(g)) " + L("punti", "points"),
                                    detail: best.name + " · " + Fmt.coins(best.price), tint: Color.profit, icon: "star.fill")
                     } else {
-                        MetricTile(title: L("Pezzi migliori in vendita", "Better pieces on sale"), value: "\(s.upgrades.filter { $0.withinBudget }.count)",
-                                   detail: L("entro ", "within ") + Fmt.coins(s.budget), tint: s.upgrades.contains { $0.withinBudget } ? Color.profit : Color.primary, icon: "arrow.up.circle")
+                        MetricTile(title: L("Pezzi migliori", "Better pieces"), value: "\(s.upgrades.filter { $0.withinBudget }.count)",
+                                   detail: Lf("in vendita entro {budget}", "on sale within {budget}", ["budget": Fmt.coins(s.budget)]), tint: s.upgrades.contains { $0.withinBudget } ? Color.profit : Color.primary, icon: "arrow.up.circle")
                     }
                 }
             }
@@ -82,7 +84,7 @@ struct CharacterView: View {
                         Text(L("Entra in gioco con questo personaggio e fai /reload.", "Log in with this character and /reload.")).font(.acCaption).foregroundStyle(Color.muted)
                     }
                     Spacer()
-                    Button(L("Importa dal gioco", "Import from the game")) { Task { await model.importFromGame() } }
+                    Button(model.gameAction.title, action: model.gameAction.run)
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -270,7 +272,13 @@ struct CharacterView: View {
     // --------------------------------------------------------- upgrades
 
     private func upgradesPanel(_ s: CharacterSheetInfo) -> some View {
-        let list = s.upgrades.filter { model.characterSlot == nil || $0.slot == model.characterSlot }
+        let found = s.upgrades.filter { model.characterSlot == nil || $0.slot == model.characterSlot }
+        // Every slot together: what the gold buys now, then the rest behind
+        // "Show all"; one slot: all of it.
+        let folds = model.characterSlot == nil && found.count > Self.shownUpgrades
+        let list = folds && !allUpgrades ? Array((found.filter { $0.withinBudget } + found.filter { !$0.withinBudget }).prefix(Self.shownUpgrades)) : found
+        // Said once when no piece has its stats, not on every row.
+        let unread = !found.isEmpty && found.allSatisfy { $0.deltas.isEmpty && $0.scoreGain == nil }
         let current = s.slots.first { $0.slot == model.characterSlot }
         let title = model.characterSlot.map { L("Aggiornamenti · ", "Upgrades · ") + Fmt.slot($0) } ?? L("Aggiornamenti all'asta", "Upgrades on the auction house")
         let trailing: AnyView? = model.characterSlot == nil ? nil : AnyView(Button(L("Tutti gli slot", "All slots")) { model.characterSlot = nil }.buttonStyle(GoldLink()))
@@ -288,22 +296,31 @@ struct CharacterView: View {
                      : L("Nessun pezzo migliore in vendita per questo slot.", "No better piece on sale for this slot."))
                     .font(.acCallout).foregroundStyle(Color.muted)
             }
+            if unread { Text(Self.unreadStats).font(.acCaption2).foregroundStyle(Color.faint) }
             VStack(spacing: 2) {
-                ForEach(Array(list.enumerated()), id: \.offset) { _, u in upgradeRow(u, s, showSlot: model.characterSlot == nil) }
+                ForEach(Array(list.enumerated()), id: \.offset) { _, u in upgradeRow(u, s, showSlot: model.characterSlot == nil, quiet: unread) }
+            }
+            if folds {
+                Button(allUpgrades ? L("Mostra meno", "Show fewer") : Lf("Mostra tutte ({sorted})", "Show all ({sorted})", ["sorted": "\(found.count)"])) { allUpgrades.toggle() }
+                    .buttonStyle(GoldLink())
             }
         }
     }
 
-    private func upgradeRow(_ u: UpgradeInfo, _ s: CharacterSheetInfo, showSlot: Bool) -> some View {
+    /// Rows shown before "Show all".
+    private static let shownUpgrades = 8
+
+    private static var unreadStats: String {
+        L("statistiche non ancora lette: confronto per livello oggetto", "stats not read yet: compared by item level")
+    }
+
+    private func upgradeRow(_ u: UpgradeInfo, _ s: CharacterSheetInfo, showSlot: Bool, quiet: Bool) -> some View {
         Button { model.openItem(u.itemId, name: u.name) } label: {
             HStack(alignment: .top, spacing: 10) {
                 ItemIcon(icon: u.icon, quality: u.quality, size: 30, fallback: Fmt.slotSymbol(u.slot))
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(u.name).foregroundStyle(u.quality.map { Color.quality($0) } ?? Color.primary).lineLimit(1)
-                        if u.topPick { Chip(text: L("consigliato", "recommended"), color: Color.gold) }
-                    }
-                    Text([showSlot ? Fmt.slot(u.slot) : nil, u.kind.map(Fmt.category), u.requiredLevel.map { Lf("liv. {required_level}", "lvl {required_level}", ["required_level": "\($0)"]) }, "ilvl \(u.itemLevel)"]
+                    Text(u.name).foregroundStyle(u.quality.map { Color.quality($0) } ?? Color.primary).lineLimit(1)
+                    Text([showSlot ? Fmt.slot(u.slot) : nil, u.kind.map(Fmt.category), u.requiredLevel.flatMap { $0 == 0 ? nil : Lf("liv. {required_level}", "lvl {required_level}", ["required_level": "\($0)"]) }, "ilvl \(u.itemLevel)"]
                             .compactMap { $0 }.joined(separator: " · "))
                         .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1)
                     if !u.deltas.isEmpty {
@@ -312,10 +329,11 @@ struct CharacterView: View {
                                 Text(Fmt.statChange(d.key, d.value)).foregroundStyle(d.value >= 0 ? Color.profit : Color.loss)
                             }
                             if u.statsSource == "estimate" { Text(L("stima", "estimate")).foregroundStyle(Color.caution) }
+                            if u.topPick { Chip(text: L("consigliato", "recommended"), color: Color.gold) }
                         }
                         .font(.acCaption2)
-                    } else if u.scoreGain == nil {
-                        Text(L("statistiche non ancora lette: confronto per livello oggetto", "stats not read yet: compared by item level"))
+                    } else if u.scoreGain == nil, !quiet {
+                        Text(Self.unreadStats)
                             .font(.acCaption2).foregroundStyle(Color.faint)
                     }
                 }

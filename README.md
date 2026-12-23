@@ -231,9 +231,9 @@ For development: after the first build, open `apple/Package.swift` in Xcode.
 
 A step-by-step guide to your first run, from the download to the auction house in game: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
 
-1. Choose language, region, ruleset and faction, and accept the notes on the data sources.
+1. Check region, realm type and faction, and press **Start**.
 2. **Prices**: they work right away with Umbral Market. For the Blizzard API, create a free client at [develop.battle.net](https://develop.battle.net/access/clients) and paste the Client ID and Client Secret in Settings: they stay in the Keychain.
-3. **Addon**: follow the *To start* panel on Today. Choose the `_forever_` folder and install the addon. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
+3. **Addon**: press **Connect** on the card *Connect the game* on Today: it finds the game (or asks for the `_forever_` folder) and puts the addon in it. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
 4. From here on everything is automatic: the app imports every game save and prepares prices and lists for the addon. In game, `/reload` (or *Sync* in the terminal, then *Load*) is all it takes; the login line says the day's plan.
 5. **Updates**: Settings → *Version and updates* → *Copy*, then paste the command into Terminal. You need GitHub CLI, once.
 

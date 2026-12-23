@@ -172,7 +172,8 @@ struct SettingsView: View {
     private var pricesStatus: StatusItem {
         let key = L("Prezzi", "Prices")
         if model.demoMode { return StatusItem(key: key, tone: .off, value: "Demo", tab: SettingsTab.data) }
-        guard let d = model.dashboard, let at = d.snapshotAt else {
+        guard let d = model.dashboard else { return StatusItem(key: key, tone: .off, value: "…", tab: SettingsTab.data) }
+        guard let at = d.snapshotAt else {
             return StatusItem(key: key, tone: .warn, value: L("Mai scaricati", "Never downloaded"), tab: SettingsTab.data)
         }
         let old = Date().timeIntervalSince1970 - TimeInterval(at) > 3 * 3_600
@@ -740,7 +741,7 @@ struct SettingsView: View {
             }
         }
         forecastsGroup
-        SettingsGroup(L("Dati locali", "Local data"), help: privacyText) {
+        SettingsGroup(L("Dati locali", "Local data"), help: localDataText) {
             SettingRow("Database") {
                 let rows = stats.reduce(Int64(0)) { $0 + $1.rows }
                 Text(Lf("{rows} righe", "{rows} rows", ["rows": "\(Fmt.int(rows))"])).monospacedDigit().foregroundStyle(Color.muted)
@@ -773,6 +774,8 @@ struct SettingsView: View {
                 Button(L("Esegui ora", "Run now")) { Task { await runMaintenance() } }
             }
         }
+        // The player's results, sent only after a yes (ShareResultsView.swift).
+        ShareGroup()
         backupsGroup
         SettingsGroup(L("Diagnostica", "Diagnostics"), help: L(
             "Un file di testo da allegare a una segnalazione: versioni, sistema, impostazioni, conteggi del database, ultimi aggiornamenti ed errori, freschezza dei prezzi, autodiagnosi e prestazioni dell'addon. Niente segreti (chiavi Battle.net, token, indirizzi delle notifiche e del modulo di feedback) e niente di personale: i nomi dei personaggi e la cartella dell'account diventano Personaggio 1, Account 1.",
@@ -1143,9 +1146,18 @@ struct SettingsView: View {
         return L("Prossimo ", "Next ") + Fmt.until(Int64(next.timeIntervalSince1970)) + "."
     }
 
+    /// How long data from Blizzard's API is kept.
+    private static var blizzardKept: String {
+        L("I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.", "Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require.")
+    }
+
+    private var localDataText: String {
+        L("Prezzi, personaggi e movimenti stanno in un database su questo Mac.", "Prices, characters and ledger entries are in a database on this Mac.") + "\n\n" + Self.blizzardKept
+    }
+
+    /// What leaves the computer and what does not.
     private var privacyText: String {
-        L("Tutto resta su questo Mac. Nessuna telemetria. I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.",
-          "Everything stays on this Mac. No telemetry. Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require.")
+        (ShareResults.lines + [Self.blizzardKept]).joined(separator: "\n\n")
     }
 
     private func runMaintenance() async {
@@ -1385,8 +1397,8 @@ struct SettingsView: View {
             }
         }
         SettingsGroup("Privacy") {
-            SettingRow(L("Dati solo su questo Mac", "Data only on this Mac"), help: privacyText) {
-                StatusChip(tone: .ok, text: L("Nessuna telemetria", "No telemetry"))
+            SettingRow(ShareResults.title, help: privacyText) {
+                Button(L("Impostazioni › Dati", "Settings › Data")) { tab = SettingsTab.data }.buttonStyle(GoldLink())
             }
         }
         SettingsGroup(L("Note legali e fonti", "Legal and sources")) {

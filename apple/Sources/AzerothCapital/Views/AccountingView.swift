@@ -11,11 +11,15 @@ struct AccountingView: View {
     @State private var record: TrackRecordInfo?
     /// The player's auctions the hourly scans saw go in the last 7 days.
     @State private var away: [AwayAuctionInfo] = []
+    /// The first answer is in.
+    @State private var loaded = false
     @State private var showAdd = false
     /// The ledger entry whose deletion is being confirmed.
     @State private var deleting: LedgerLine?
     /// Column-header sorting of the ledger; empty keeps the engine's order.
     @State private var ledgerOrder: [KeyPathComparator<LedgerLine>] = []
+
+    private var none: Bool { loaded && entries.isEmpty }
 
     private var ledgerRows: [LedgerLine] {
         ledgerOrder.isEmpty ? entries : entries.sorted(using: ledgerOrder)
@@ -51,7 +55,8 @@ struct AccountingView: View {
             // under them: the record can be long, the ledger keeps its height.
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let r = report {
+                    // Nothing in the period: five zeros and an empty table say less than one sentence.
+                    if let r = report, loaded, !none {
                         TileGrid {
                             MetricTile(title: L("Entrate", "Income"), copper: r.income, tint: .profit)
                             MetricTile(title: L("Uscite", "Expenses"), copper: r.expenses, tint: .loss)
@@ -66,15 +71,25 @@ struct AccountingView: View {
                         }
                         .padding(.horizontal, 10)
                     }
-                    if let record {
+                    // Without a character there is no result of the player's own to weigh.
+                    if let record, model.shownStage != .connect {
                         TrackRecordPanel(record: record, away: away).padding(.horizontal, 10).padding(.top, 10)
                     }
                     if !crafts.isEmpty {
                         CraftResultsPanel(rows: crafts).padding(.horizontal, 10).padding(.top, 10)
                     }
-                    ledger
-                        .frame(height: 440)
-                        .padding(10)
+                    if none {
+                        EmptyState(icon: "book.closed", title: L("Nessun movimento in questo periodo", "No entries in this period"),
+                                   message: L("Vendite e acquisti arrivano dalle fatture nella posta: in gioco apri la cassetta postale con l'addon attivo, poi /reload.",
+                                              "Sales and purchases come from the invoices in your mail: in game open the mailbox with the addon enabled, then /reload."),
+                                   action: model.gameAction)
+                            .frame(height: 260)
+                            .padding(10)
+                    } else {
+                        ledger
+                            .frame(height: 440)
+                            .padding(10)
+                    }
                 }
             }
         }
@@ -129,6 +144,7 @@ struct AccountingView: View {
         report = await model.call { try $0.profitAndLoss(from: from, to: to) }
         entries = await model.call { try $0.ledgerEntries(from: from, to: to) } ?? []
         crafts = await model.quietCall { try $0.craftResults(from: from, to: to) } ?? []
+        loaded = true
         record = await model.quietCall { try $0.trackRecord() }
         away = await model.quietCall { try $0.awayAuctions() } ?? []
     }
@@ -238,7 +254,10 @@ struct TrackRecordPanel: View {
     private var said: some View {
         VStack(alignment: .leading, spacing: 10) {
             let sentences = record.sentences.filter { !$0.isEmpty }
-            if !sentences.isEmpty {
+            if record.closed == 0, record.batches == 0 {
+                Text(L("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end."))
+                    .font(.acCaption).foregroundStyle(Color.muted)
+            } else if !sentences.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     ForEach(Array(sentences.enumerated()), id: \.offset) { _, sentence in
                         Text(sentence).font(.acCallout)
@@ -248,7 +267,7 @@ struct TrackRecordPanel: View {
                 }
             }
             let tuning = record.tuning.filter { !$0.text.isEmpty }
-            if !tuning.isEmpty {
+            if !tuning.isEmpty, record.closed > 0 {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Taratura sui tuoi risultati", "Tuning on your results"))
                         .font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
