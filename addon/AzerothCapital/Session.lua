@@ -177,9 +177,18 @@ for place, events in pairs({
 	end)
 end
 
+-- Whether a place is an auction house of the market the figures are of: the
+-- app's, else the one the character is at or belongs to.
+function S.SameHouse(p)
+	local d = ns.AppData()
+	local market = d and type(d.market) == "string" and d.market or ns.Scan and ns.Scan.Market and ns.Scan.Market()
+	return (type(market) == "string" and market:match("(%a+)$") == "neutral") == (p.h == "neutral")
+end
+
 -- The nearest place known of a kind ("auction", "mail", "bank",
 -- "merchant", "trainer"); a merchant who sells `item` when given; for the
--- auction house, the one whose prices the app sent first.
+-- auction house, the one whose prices the figures are of first
+-- (Blackwater's, opened once and nearer, is another market's).
 function S.PlaceFor(kind, item)
 	local P = ns.Places
 	if not (P and P.Find) then return nil end
@@ -194,11 +203,7 @@ function S.PlaceFor(kind, item)
 		return nil
 	end
 	if kind == "auction" then
-		local d = ns.AppData()
-		local want = d and type(d.market) == "string" and d.market:match("(%a+)$")
-		for _, p in ipairs(want and list or {}) do
-			if (want == "neutral") == (p.h == "neutral") then return p end
-		end
+		for _, p in ipairs(list) do if S.SameHouse(p) then return p end end
 	end
 	return list[1]
 end
@@ -284,7 +289,8 @@ function S.Crafts()
 	if not d and ns.Terminal and ns.Terminal.Recipes then
 		for _, v in ipairs(ns.Terminal.Recipes(20)) do
 			if (v.craftable or 0) > 0 then
-				local n = ns.Home and ns.Home.CraftCount and ns.Home.CraftCount(v, ns.Home.Made(), v.craftable) or v.craftable
+				local Ho = ns.Home
+				local n = Ho and Ho.CraftCount and Ho.CraftCount(v, Ho.Made(), math.min(v.craftable, Ho.CRAFT_MOST)) or v.craftable
 				if n > 0 then
 					local sch = ns.db.schematics and ns.db.schematics[v.spell]
 					out[#out + 1] = { kind = "profit", spell = v.spell, n = n, name = ns.Plain(v.name or ""), prof = sch and sch.prof }
@@ -439,15 +445,24 @@ end
 -- bought to disenchant, and what the player keeps, is never for sale);
 -- without it, what the bags hold that the addon's own prices say to post.
 -- { n = items, bags = of them in the bags, bank = of them in the bank
--- only, gold = what those in the bags net (NativeAuction.lua A.Posts) }.
+-- only, gold = what those in the bags net (NativeAuction.lua A.Posts),
+-- asks = the deposit to pay when the gold pays for none }.
 function S.ToSell()
 	local out = { n = 0, bags = 0, bank = 0, gold = 0 }
 	local Q, A = ns.Queue, ns.NativeAuction
 	local posts = A and A.Posts and A.Posts() or {}
 	for _, e in ipairs(posts) do out.gold = out.gold + math.max(0, tonumber(e.net) or 0) end
 	if not ns.AppData() then
-		out.n = #posts
-		out.bags, out.first = out.n, posts[1]
+		-- (What the gold pays the deposits of; none: `asks`, the smallest.)
+		local paid, asks = ns.Guard.DepositsPaid(posts)
+		if #paid == 0 then
+			paid, out.asks = posts, asks
+		else
+			out.gold = 0
+			for _, e in ipairs(paid) do out.gold = out.gold + math.max(0, tonumber(e.net) or 0) end
+		end
+		out.n = #paid
+		out.bags, out.first = out.n, paid[1]
 		return out
 	end
 	local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
@@ -486,9 +501,20 @@ end
 
 -- «Metti all'asta 4 oggetti» / «Post 4 items», with one its name («Post 1×
 -- Raider Shortsword»; `first`: a line of A.Posts): one wording everywhere.
-function S.PostWords(n, first)
-	if n == 1 and first then return string.format(ns.T("Metti all'asta %d× %s", "Post %d× %s"), math.max(1, tonumber(first.need) or 1), ns.Plain(first.name or "")) end
-	return string.format(ns.T("Metti all'asta %s", "Post %s"), count(n, "oggetto", "oggetti", "item", "items"))
+-- `asks`: the deposit the gold does not pay yet.
+function S.PostWords(n, first, asks)
+	local words
+	if n == 1 and first then
+		words = string.format(ns.T("Metti all'asta %d× %s", "Post %d× %s"), math.max(1, tonumber(first.need) or 1), ns.Plain(first.name or ""))
+	else
+		words = string.format(ns.T("Metti all'asta %s", "Post %s"), count(n, "oggetto", "oggetti", "item", "items"))
+	end
+	return asks and string.format(ns.T("%s, quando avrai %s", "%s, when you have %s"), words, ns.Coins(math.max(100, math.ceil(asks / 100) * 100))) or words
+end
+
+-- Why a post waits for gold, and where the first of it is.
+function S.DepositWords()
+	return ns.T("il deposito dell'asta si paga subito: prima vendi qualcosa a un mercante", "the auction's deposit is paid up front: sell something to a merchant first")
 end
 
 -- What there is to do, in the guide's order. Each task: { key, title,
@@ -565,8 +591,12 @@ function S.Tasks()
 	if ns.Leveling and ns.Leveling.ShoppingLeft then path, capital = ns.Leveling.ShoppingLeft() end
 	path = path or 0
 	if capital then add({ key = "capital", title = capital }) end
-	local function offered(list) return #(ns.Never and ns.Never.Without(list) or list) end
-	local deals = (not d and ns.History) and (offered(ns.History.Deals()) + offered(ns.History.Carry())) or 0
+	-- (Those the list over the search asks for: the gold less the reserve
+	-- pays them, less what was bought.)
+	local deals = 0
+	for _, e in ipairs(not d and Q and Q.KeptBuyList and Q.KeptBuyList() or {}) do
+		if (e.kind == "deal" and not e.de) or e.kind == "carry" then deals = deals + 1 end
+	end
 	if auction + deals > 0 then
 		local title
 		local A = ns.Auctionator
@@ -588,8 +618,9 @@ function S.Tasks()
 	-- Gear to buy at auction and disenchant (an enchanter's; the app's or
 	-- the addon's own from its scan).
 	local toDisenchant = 0
+	local asks = Q and Q.DealAsks and Q.DealAsks() or {}
 	for _, l in ipairs(Q and Q.Deals and Q.Deals() or {}) do
-		if l.de then toDisenchant = toDisenchant + math.max(0, (tonumber(l.n) or 0) - (d and bought[l.i] or 0)) end
+		if l.de then toDisenchant = toDisenchant + (asks[l.i] and asks[l.i].ask or math.max(0, (tonumber(l.n) or 0) - (d and bought[l.i] or 0))) end
 	end
 	if toDisenchant > 0 then
 		add({ key = "debuy", place = "auction", count = toDisenchant,
@@ -597,8 +628,12 @@ function S.Tasks()
 	end
 	-- The best of the goods a merchant sells for less than the auction house
 	-- nets (Resale.lua): never the merchant errand's purchase, which buys
-	-- the plan's reagents only; the player buys these at the merchant.
-	local resale = ns.Resale and ns.Resale.List(1)[1]
+	-- the plan's reagents only; the player buys these at the merchant. Only
+	-- one the gold pays for.
+	local resale
+	for _, o in ipairs(ns.Resale and ns.Resale.List(5) or {}) do
+		if not resale and not (tonumber(o.lot) and o.lot > ((GetMoney and GetMoney()) or 0)) then resale = o end
+	end
 	if resale then
 		-- A merchant of the world catalogue: its own place, for «Portami lì».
 		add({ key = "resale", place = "merchant", item = resale.i, spot = resale.place, title = ns.Resale.TaskText(resale) })
@@ -640,9 +675,10 @@ function S.Tasks()
 	-- be there; the bank's step above takes it.
 	local sell = S.ToSell()
 	if sell.n > 0 then
-		local title = S.PostWords(sell.n, sell.first)
+		local title = S.PostWords(sell.n, sell.first, sell.asks)
 		if sell.bank > 0 then title = title .. string.format(ns.T(" (%d da prendere in banca)", " (%d to take from the bank)"), sell.bank) end
-		add({ key = "sell", place = "auction", count = sell.n, bank = sell.bank, title = title, gain = sell.gold > 0 and sell.gold or nil })
+		add({ key = "sell", place = "auction", count = sell.n, bank = sell.bank, title = title, gain = sell.gold > 0 and not sell.asks and sell.gold or nil,
+			costs = sell.asks and true or nil, detail = sell.asks and S.DepositWords() or nil })
 	end
 
 	-- Undercuts the app saw, until the game's Auctions tab has checked
@@ -1075,7 +1111,9 @@ function S.Today()
 	for _, task in ipairs(S.Tasks()) do
 		if task.key == "buy" then t.buy = task
 		elseif task.key == "craft" and not seen[task.spell] then t.crafts[#t.crafts + 1] = task
-		elseif task.key == "sell" then t.sell = task
+		elseif task.key == "sell" then
+			-- (Not what the gold cannot pay the deposit of.)
+			if not task.costs then t.sell = task end
 		elseif task.key == "undercut" then t.undercut = task
 		elseif task.key == "other" then t.other = task end
 	end
@@ -1227,8 +1265,17 @@ end
 -- key): read once, it stays read while it says the same.
 function S.LoginNews()
 	if not ns.Notify then return end
-	local day = S.DayLine(false)
+	-- (What a scan said is of its moment, "keep the window open" and the
+	-- first step after it: at a login, or after a /reload, no longer true.)
+	if ns.News then
+		ns.News.Forget("first")
+		ns.News.Forget("scan")
+	end
+	-- (Not on the usual prices alone, before any scan: Today and the bar say
+	-- the one thing to do, and it is not to sell at a price nobody asks.)
+	local day = not (S.OldPrices() and not ns.Scan.ForHouse(ns.Scan.Market())) and S.DayLine(false)
 	if day then ns.Notify("plan", capital(day), { key = "plan", action = "today" }) end
+	S.planOld = day and S.OldPrices() and true or nil
 	local said, undercut = S.UndercutSentence()
 	if said then
 		ns.Notify("undercut", said, { key = "undercut", action = "sell", urgent = undercut > 0 or nil, short = undercut > 0 and S.UndercutWords(undercut) or nil,
@@ -1268,7 +1315,13 @@ ns.On("PLAYER_LOGIN", function()
 		local line = S.WaitingText() or (ns.News and ns.News.LoginLine())
 		if line then ns.Print(line) end
 	end
-	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Safe(say) end) else ns.Safe(say) end
+	-- (What the day is worth asks thousands of merchants' goods: weighed a
+	-- little a frame before, never all in one.)
+	local function work(pause)
+		if ns.Resale and ns.Resale.Warm then ns.Resale.Warm(pause) end
+		ns.Safe(say)
+	end
+	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Later("usual", work) end) else ns.Safe(say) end
 end)
 
 -- The gold at login, for the session's change.

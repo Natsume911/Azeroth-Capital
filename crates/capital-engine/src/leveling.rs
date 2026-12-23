@@ -528,12 +528,18 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
     let mut known = who.known.clone();
     known.extend(overrides.starter.iter().copied());
     let merchants: HashMap<u32, i64> = sellers.iter().map(|(item, s)| (*item, s.price)).collect();
+    // What the player never wants offered ("Never this item") is neither
+    // made nor bought: no recipe that makes it or asks for it, as on the
+    // addon's own path (Planner.lua `P.For`).
+    let never = |r: &SkillRecipe| settings.excluded_items.iter().any(|i| r.product_id == *i || r.reagents.iter().any(|g| g.item_id == *i));
+    let allowed: Vec<SkillRecipe> = recipes.iter().filter(|r| !never(r)).cloned().collect();
+    let left_out = recipes.iter().filter(|r| r.profession == profession && never(r)).count();
     let input = LevelingInput {
         profession,
         skill: who.skill,
         cap: who.cap,
         level: who.level,
-        recipes,
+        recipes: &allowed,
         known: &known,
         known_recipes: &who.known_recipes,
         ranks: &ranks,
@@ -957,6 +963,9 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             "Il percorso conta 50c per il tempo di ogni creazione e 10s per ogni cambio di ricetta: così non salta da una ricetta all'altra per risparmiare pochi rami. Un prodotto conta al prezzo d'asta solo se se ne vendono almeno due al giorno, e per quanti la tua asta ne assorbe in una settimana; gli altri vanno al mercante.",
             "The path counts 50c for the time of each craft and 10s for each change of recipe, so it does not hop between recipes to save a few coppers. A product counts at the auction price only when at least two sell a day, and for as many as your house takes in a week; the others go to a merchant.",
         ));
+    }
+    if left_out > 0 {
+        notes.push(trf(settings, "Ricette lasciate fuori perché usano un oggetto che non vuoi più vedere: {n}.", "Recipes left out because they use an item you never want offered: {n}.", &[("n", &left_out)]));
     }
     // What the total holds, and what it cannot hold yet.
     if !plan.steps.is_empty() {
@@ -1653,6 +1662,127 @@ mod tests {
             let (at, est) = core::learn_at(int(c, "y").unwrap(), int(c, "item"), int(c, "trainer"));
             assert_eq!((at, est), (int(c, "at").unwrap(), c.get("est").and_then(|v| v.as_bool()).unwrap()), "{c:?}");
         }
+    }
+
+    /// The path on the cases of fixtures/parity.lua's `path` (the addon's
+    /// side: addon/tests/test_planner.lua).
+    #[test]
+    fn the_path_answers_the_shared_cases_as_the_addon_does() {
+        use capital_core::auctions::{MarketSnapshot, PriceLevel, PriceQuote, SourceKind};
+        use capital_core::item::ItemInfo;
+        use capital_core::recipe::Reagent;
+        use capital_savedvars::lua::LuaTable;
+        let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+        let int = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64());
+        let list = |t: &LuaTable, k: &str| -> Vec<LuaTable> {
+            let Some(l) = t.get(k).and_then(|v| v.as_table()) else { return Vec::new() };
+            (1..=l.len() as i64).filter_map(|i| l.get_index(i)?.as_table().cloned()).collect()
+        };
+        let words = |t: &LuaTable, k: &str| -> Vec<String> {
+            let Some(l) = t.get(k).and_then(|v| v.as_table()) else { return Vec::new() };
+            (1..=l.len() as i64).filter_map(|i| Some(l.get_index(i)?.as_str()?.to_string())).collect()
+        };
+        let pair = |t: &LuaTable| (t.get_index(1).and_then(|v| v.as_i64()).unwrap(), t.get_index(2).and_then(|v| v.as_i64()).unwrap());
+        let market = demo().1;
+        let cases = list(file.get("Parity").and_then(|v| v.as_table()).unwrap(), "path");
+        assert!(cases.len() >= 7);
+        for (n, c) in cases.iter().enumerate() {
+            let (mut quotes, mut items, mut stock) = (Vec::new(), Vec::new(), HashMap::new());
+            for (k, v) in &c.get("items").and_then(|v| v.as_table()).unwrap().entries {
+                let (capital_savedvars::lua::LuaKey::Int(id), Some(t)) = (k, v.as_table()) else { panic!("{k:?}") };
+                let id = *id as u32;
+                let mut info = ItemInfo::named(id, &format!("Item {id}"));
+                info.vendor_sell = int(t, "sells");
+                info.vendor_buy = int(t, "vendor");
+                info.sold_by_vendor = info.vendor_buy.is_some();
+                items.push(info);
+                if let Some(have) = int(t, "have") {
+                    stock.insert(id, have as u64);
+                }
+                if let Some(price) = int(t, "price") {
+                    let depth: Vec<PriceLevel> = list(t, "levels").iter().map(|l| pair(l)).map(|(price, q)| PriceLevel { price, quantity: q as u64 }).collect();
+                    quotes.push(PriceQuote {
+                        item_id: id,
+                        variant: String::new(),
+                        min_buyout: depth.first().map_or(price, |l| l.price),
+                        market_value: price,
+                        median: price,
+                        quantity: int(t, "listed").unwrap_or(0) as u64,
+                        auctions: depth.len() as u32,
+                        sold_per_day: None,
+                        change_24h: None,
+                        sale_rate: None,
+                        avg_sale: None,
+                        depth,
+                    });
+                }
+            }
+            let recipes: Vec<SkillRecipe> = list(c, "recipes")
+                .iter()
+                .map(|r| SkillRecipe {
+                    spell_id: int(r, "id").unwrap() as u32,
+                    recipe_id: None,
+                    name: format!("Recipe {}", int(r, "id").unwrap()),
+                    profession: "testing".into(),
+                    product_id: int(r, "out").unwrap_or(0) as u32,
+                    yield_min: int(r, "yield").unwrap_or(1) as u32,
+                    yield_max: int(r, "yield").unwrap_or(1) as u32,
+                    reagents: list(r, "r").iter().map(|g| pair(g)).map(|(i, q)| Reagent { item_id: i as u32, quantity: q as u32 }).collect(),
+                    taught_by: Vec::new(),
+                    learn: None,
+                    yellow: int(r, "y").unwrap() as u32,
+                    grey: int(r, "g").unwrap() as u32,
+                    cooldown_secs: None,
+                })
+                .collect();
+            let known: HashSet<u32> = recipes.iter().map(|r| r.spell_id).collect();
+            let snapshot = MarketSnapshot { market: market.clone(), source: SourceKind::Demo, taken_at: NOW, quotes };
+            let book = PriceBook::new(&snapshot, &items, capital_core::fees::FeeSchedule::FACTION);
+            let input = LevelingInput {
+                profession: "testing",
+                skill: int(c, "skill").unwrap() as u32,
+                cap: 300,
+                level: 60,
+                recipes: &recipes,
+                known: &known,
+                known_recipes: &HashSet::new(),
+                ranks: &[],
+                trainer: &HashMap::new(),
+                trainer_reach: None,
+                stock: &stock,
+                merchants: &HashMap::new(),
+            };
+            let plan = core::plan(&book, &input, &LevelingParams::default());
+            let steps: Vec<String> = plan
+                .steps
+                .iter()
+                .filter_map(|s| match s {
+                    Step::Craft(s) => Some(format!("{} {} {} {} {} {}", s.spell_id, s.from, s.to, s.crafts, s.cost, s.recovered)),
+                    _ => None,
+                })
+                .collect();
+            let buy: Vec<String> = plan.shopping.iter().map(|b| format!("{} {} {} {}", b.item_id, b.quantity, b.short, b.total)).collect();
+            assert_eq!((steps, buy), (words(c, "steps"), words(c, "buy")), "case {}: {c:?}", n + 1);
+            assert_eq!((plan.to as i64, plan.cost_materials, plan.recovered), (int(c, "to").unwrap(), int(c, "cost").unwrap(), int(c, "back").unwrap()), "case {}", n + 1);
+        }
+    }
+
+    /// "Never this item" holds on the path too: no recipe that makes it or
+    /// asks for it, and the notes say how many were left out.
+    #[test]
+    fn the_path_leaves_out_what_is_never_to_be_offered() {
+        let (e, m) = demo();
+        let path = || e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+        let before = path();
+        let herb = crafts(&before)[0].reagents[0].item_id;
+        let uses = |v: &LevelingView, i: u32| crafts(v).iter().any(|s| s.product_id == i || s.reagents.iter().any(|r| r.item_id == i));
+        assert!(uses(&before, herb) && !before.notes.iter().any(|n| n.contains("never want offered") || n.contains("non vuoi più vedere")));
+        e.set_item_excluded(herb, true).unwrap();
+        let after = path();
+        assert!(!uses(&after, herb), "still asks for it");
+        assert!(after.notes.iter().take(6).any(|n| n.contains("never want offered: ") || n.contains("non vuoi più vedere: ")), "{:?}", after.notes);
+        e.set_item_excluded(herb, false).unwrap();
+        assert_eq!(path().steps.len(), before.steps.len());
     }
 
     #[test]

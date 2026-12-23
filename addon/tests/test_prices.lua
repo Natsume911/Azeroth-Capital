@@ -191,6 +191,16 @@ do
 	local w = G.SellPrice(GEAR, 1, EAGLE)
 	check(w and w.price == 9000 and w.market == 3999, "its own version sold low: held near that version's usual price: " .. tostring(w and w.price))
 	check(G.SellPrice(GEAR, 1, BEAR).price == 2999, "another version, with no week of its own: the market's price")
+	-- An auction of it undercut: judged on that version's prices too, never
+	-- on the item's, which count every version together (here usually 90s).
+	local function auction(link, price) return { auctionID = 9, itemKey = { itemID = GEAR }, itemLink = link, quantity = 1, buyoutAmount = price, status = 0 } end
+	local v = A.Verdict(auction(EAGLE, 10000))
+	check(v and v.hold == "dip" and v.floor == 10000, "its version sold low: wait, it usually sells at 1g: " .. tostring(v and v.hold) .. " " .. tostring(v and v.floor))
+	G.live, G.liveVariants = {}, {}
+	G.Remember(GEAR, { { unit = 9600, qty = 2, seller = "Varek", link = EAGLE }, { unit = 3000, qty = 9, seller = "Mira", link = BEAR } }, false)
+	ns.Touch()
+	v = A.Verdict(auction(EAGLE, 10000))
+	check(v and v.cheapest == 9600 and v.hold == nil, "another version sold low is no reason to wait: " .. tostring(v and v.hold))
 	G.live, G.liveVariants = {}, {}
 end
 
@@ -209,6 +219,37 @@ do
 	own = Q.OwnPosts()
 	check(#own == 1 and own[1].normal == 500 and own[1].min == 400 and own[1].market == nil, "after two expired it is offered at the market's price, not left out: " .. tostring(own[1] and own[1].normal))
 	record()
+	-- What the first step says of it: a price held over cheaper units is
+	-- never «very likely» to sell within two days.
+	do
+		local function row()
+			ns.Touch()
+			mock.now = mock.now + 2
+			for _, o in ipairs(ns.Home.Opportunities(40)) do if o.key == "sell:bags" then return o end end
+		end
+		local h, sales, recipes = AzerothCapitalDB.history, H.Sales, c.recipes
+		H.Sales = function() return { day = 5000, chance = 0.99, basis = "seen", hours = 24, from = "scans" } end
+		local price = ns.GetPrice
+		ns.GetPrice = function(id) local a, b = price(id) return a, b, 5000 end
+		local held = row()
+		onSale(POTION, { { 1000, 400 }, { 1010, 300 } })
+		local free = row()
+		check(free and ns.Home.SureText(free) == "molto probabile", "posted at the market's price, thousands sold a day: very likely: " .. tostring(free and free.sale))
+		check(held and held.sale == ns.Home.HELD_SALE and ns.Home.SureText(held) == "probabile", "at a price held over a dump: likely: " .. tostring(held and held.sale))
+		H.Sales, ns.GetPrice, AzerothCapitalDB.history = sales, price, h
+		onSale(POTION, { { 500, 400 }, { 520, 300 } })
+	end
+	-- A market reset that ended: the week's middle price is the reset's, and
+	-- the sell window follows the market; so does the list.
+	week(POTION, { 500, 505, 1600, 1610, 1600, 1590 })
+	ns.Touch()
+	mock.now = mock.now + 2
+	own = Q.OwnPosts()
+	check(H.Usual(POTION) >= 1500 and G.SellPrice(POTION, 20).price == 499, "back from a reset, the sell window follows the market: " .. tostring(H.Usual(POTION)) .. " " .. tostring(G.SellPrice(POTION, 20).price))
+	check(#own == 1 and own[1].normal == 500 and own[1].min == 400, "and the bags' list still offers it: " .. tostring(own[1] and own[1].normal))
+	week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+	ns.Touch()
+	mock.now = mock.now + 2
 
 	local hold, usual = Q.Hold(POTION, 500, 400)
 	check(hold == "dip" and usual == 1000, "undercut by a dump: wait, not post again: " .. tostring(hold))
@@ -237,6 +278,19 @@ do
 	check(has(G.LineText(a, 20, w), "Oggi si vende sotto il tuo costo. Messo a 9s 50c, il tuo pareggio;"), "and says so: " .. tostring((G.LineText(a, 20, w))))
 	a = G.Evaluate(POTION, 849, 20, { commodity = true, duration = 3 })
 	check(has(G.LineText(a, 20, w), "Attento: sotto il tuo costo (9s 50c).") and a.suggest == 950, "at the market's price: under the cost")
+	-- Undercut there: a cancel and a new post would ask the break-even again,
+	-- behind the same units, for one more deposit. The units are in the
+	-- auction, not in the bags: their cost is asked for them.
+	local asked
+	ns.BreakEven = function(id, units) if id == POTION then asked = units return 950 end end
+	mock.containers = {}
+	local info = { auctionID = 9, itemKey = { itemID = POTION }, quantity = 20, buyoutAmount = 990, status = 0 }
+	local v = A.Verdict(info)
+	check(v and v.hold == "cost" and v.floor == 950 and asked == 20, "under the cost of the auction's own units: wait: " .. tostring(v and v.hold) .. " " .. tostring(asked))
+	local lines = A.VerdictLines(v)
+	check(has(lines[1][1], "Aspetta") and has(lines[3][1], "rimessa andrebbe a 9s 50c, il tuo pareggio"), "and why: " .. tostring(lines[3][1]))
+	ns.BreakEven = function() return nil end
+	check(A.Verdict(info).hold == nil, "no cost known: cancel it and post again, as before")
 	ns.BreakEven = function() return 1200 end
 	check(G.SellPrice(POTION, 20).price == 849, "a cost over the usual price will not come back: the market's price")
 	ns.BreakEven = breakEven

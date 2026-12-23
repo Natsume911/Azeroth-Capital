@@ -187,6 +187,23 @@ N.Set(PEACE, true)
 check(not known()[2330] and known()[3170], "the recipe that asks for it is offered no more")
 path = ns.Leveling.Path("Alchemy")
 check(not uses(path, PEACE) and has(table.concat(path.notes, " "), "Recipes left out because they use an item you never want offered: 1."), "nor is it on the path to 300, which says so")
+-- The app's path, worked out before the choice was made (or by an app that
+-- does not leave such recipes out), gives way to the addon's own.
+local kept, lists = AzerothCapitalAppData, ns.Lists
+local appPath = { name = "Alchemy", from = 30, to = 60, target = 300, crafts = 30, cost = 3000, recipes = 0, back = 0, net = 3000, at = mock.now, stop = "", notes = {}, steps = {
+	{ k = "c", id = 2330, n = "Minor Healing Potion", a = 30, b = 60, y = 55, g = 75, x = 30, c = 3000, r = 0, v = 0, l = "known", p = MINOR, made = 30, m = { { PEACE, 30, 0, 30, 0, 3000, "auction", 0, "Peacebloom" } }, t = {} } }, buy = {} }
+ns.Lists = function() return { leveling = { alchemy = appPath } } end
+path = ns.Leveling.Path("Alchemy")
+check(path and path.own and not uses(path, PEACE), "the app's path that asks for it: the addon's own instead")
+N.Set(PEACE, false)
+path = ns.Leveling.Path("Alchemy")
+check(path and not path.own and uses(path, PEACE), "offered again: the app's path is back")
+N.Set(MINOR, true)
+path = ns.Leveling.Path("Alchemy")
+check(path and path.own, "nor the app's path that makes it")
+N.Set(MINOR, false)
+N.Set(PEACE, true)
+AzerothCapitalAppData, ns.Lists = kept, lists
 for _, o in ipairs(H.Opportunities(50)) do check(o.item ~= MINOR and o.item ~= PEACE, "nothing of it on Today: " .. tostring(o.key)) end
 local flips = ns.Resale.List()
 for _, o in ipairs(flips) do check(o.i ~= PEACE, "nor among what a merchant sells") end
@@ -245,6 +262,90 @@ local line = T.panes.production.crafts.rows[1]
 line.item, line.menu, line.click = EARTH, false, false
 line.OnClick(line, "RightButton")
 check(menu:IsShown() and menu.item == EARTH, "and on a row of the terminal's lists")
+-- The app's planned crafts too: the row is its product's.
+do
+	menu:Hide()
+	local was, never = AzerothCapitalAppData, db.never
+	db.never = nil
+	AzerothCapitalAppData = { version = 3, generated = mock.now, market = ns.Scan.Market(), prices = {}, deals = {}, chars = { [guid] = {
+		plan = { gold = 100000 }, shopping = {}, posts = {}, leveling = {}, crafts = { { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" } } } } }
+	ns.Touch()
+	T.Select("production")
+	line = T.panes.production.crafts.rows[1]
+	check(line.left:GetText() == "5× Minor Healing Potion" and line.item == MINOR, "a planned craft's row has its product: " .. tostring(line.left:GetText()) .. " " .. tostring(line.item))
+	line.OnClick(line, "RightButton")
+	check(menu:IsShown() and menu.item == MINOR, "a right click on it: the item's menu")
+	menu.never:Click()
+	T.Refresh()
+	check(N.Is(MINOR) and line.left:GetText() ~= "5× Minor Healing Potion", "never: out of the list to craft")
+	AzerothCapitalAppData, db.never = was, never
+	ns.Touch()
+end
+
+-- ------------------------------------------------ at the auction house
+-- The strip over the search and the green corners in the bags let go of it
+-- at once, not at the next change in the bags.
+do
+	db.never, c.professions, c.recipes = nil, {}, {}
+	menu:Hide()
+	T.frame:Hide()
+	local ah = mock.installBlizzardFrames()
+	mock.commodities[SILVER], mock.commodities[MINOR] = true, true
+	mock.containers = { [0] = { { itemID = MINOR, stackCount = 5 }, { itemID = EARTH, stackCount = 5 } } }
+	AzerothCapitalAppData = { version = 3, generated = mock.now, market = ns.Scan.Market(), prices = { [SILVER] = { 80, 110, 500 }, [MINOR] = { 900, 950, 50 } }, deals = {}, chars = { [guid] = {
+		plan = { gold = 100000 }, shopping = {}, crafts = {}, leveling = {},
+		posts = { { i = MINOR, n = 5, min = 800, normal = 900, max = 1200, name = "Minor Healing Potion" } },
+		deals = { { i = SILVER, n = 5, max = 90, sell = 200, p = 500, name = "Silverleaf" } } } } }
+	ns.Touch()
+	ah:Show()
+	mock.fire("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local chip, slot = A.bar.chips[1], mock.bagFrames[1].buttons[1]
+	A.PaintBags()
+	local function marked() local k = A.Added(slot).corner return k ~= nil and k:IsShown() end
+	check(chip and chip:IsShown() and chip.entry.i == SILVER and marked(), "the strip offers the bargain, a corner marks what to sell")
+	N.Set(SILVER, true)
+	check(not chip:IsShown() and not chip.entry, "never that one: off the strip at once")
+	N.Set(MINOR, true)
+	check(not marked(), "never this one: no corner any more")
+	N.Set(SILVER, false)
+	N.Set(MINOR, false)
+	check(chip:IsShown() and marked(), "offered again: both back")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	AzerothCapitalAppData = nil
+end
+
+-- ------------------------------------- the game's auction house, open
+-- Chosen with the house open: the strip over the search and the green
+-- corners in the bags follow by themselves, without another event.
+do
+	db.never = nil
+	mock.containers[0] = { { itemID = LION, stackCount = 3 } }
+	mock.installBlizzardFrames():Show()
+	AzerothCapitalAppData = { generated = mock.now, market = ns.Scan.Market(), prices = { [PEACE] = { 100, 110, 50 }, [EARTH] = { 100, 110, 50 }, [LION] = { 900, 950, 50 } }, deals = {}, chars = { [guid] = {
+		plan = { gold = 100000 }, crafts = {}, deals = {}, leveling = {},
+		shopping = { { i = PEACE, n = 5, max = 120, name = "Peacebloom" }, { i = EARTH, n = 10, max = 120, name = "Earthroot" } },
+		posts = { { i = LION, n = 3, min = 800, normal = 900, max = 1200, name = "Elixir of Lion's Strength" } } } } }
+	ns.Char().money = 100000
+	ns.Touch()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local function strip()
+		local out = {}
+		for _, b in ipairs(A.bar.chips) do if b:IsShown() then out[#out + 1] = b.entry.i end end
+		return table.concat(out, " ")
+	end
+	A.PaintBags()
+	check(strip() == PEACE .. " " .. EARTH and A.marked == 1, "two materials on the strip, the elixir marked in the bags: " .. strip() .. " / " .. tostring(A.marked))
+	N.Set(PEACE, true)
+	check(strip() == tostring(EARTH), "never this item: off the strip at once: " .. strip())
+	N.Set(LION, true)
+	check(A.marked == 0, "and no green corner on it: " .. tostring(A.marked))
+	N.Set(PEACE, false)
+	N.Set(LION, false)
+	check(strip() == PEACE .. " " .. EARTH and A.marked == 1, "allowed again: back at once: " .. strip() .. " / " .. tostring(A.marked))
+	AzerothCapitalAppData = nil
+end
 
 io.write(string.format("never tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

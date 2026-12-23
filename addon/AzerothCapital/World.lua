@@ -557,12 +557,13 @@ end
 -- The catalogue's offers for Resale.lua, as its rows: { npc, i, p, n, a,
 -- b, f, m, cat, place }; merchants this account saw are left out (their
 -- own prices win).
-function W.Offers()
+function W.Offers(pause)
 	local d = data
 	if not d then return {} end
 	local seen = ns.db and type(ns.db.merchants) == "table" and ns.db.merchants or {}
 	local rows = {}
 	for npc, m in pairs(d.V) do
+		if pause then pause() end
 		if seen[npc] == nil and type(m) == "table" and type(m[7]) == "table" then
 			local goods = m[7]
 			local name = ns.Plain(m[1] ~= "" and m[1] or ("#" .. npc))
@@ -1280,15 +1281,45 @@ function W.Travel(here, m)
 	return W.WAY.same
 end
 
+-- The zone the character is in, as the catalogue knows it (nil: none).
+function W.Here() return data and hereMap(data) or nil end
+
+-- The minutes to zone `m` from where the character stands (W.Travel; nil
+-- without the catalogue).
+function W.WayTo(m)
+	if not (data and m) then return nil end
+	return W.Travel(hereMap(data), m)
+end
+
+-- Whether a character of this faction goes to zone `m` from zone `here`:
+-- not to the other faction's own land (its home zones, W.EnemyHome as in
+-- the app; and Gather.lua's rule, the same as the route's), nor to a land
+-- joined to no other (a new race's first one), unless it stands there.
+local function open(d, m, here)
+	if m == here then return true end
+	if not (d.Z[m] and #d.Z[m] > 0) and d.F[m] then return false end
+	local mine = UnitFactionGroup and UnitFactionGroup("player")
+	if W.EnemyHome(mine, m) then return false end
+	local side = mine == "Alliance" and 1 or mine == "Horde" and 2 or 0
+	return not (ns.Gather and ns.Gather.TheirLand and ns.Gather.TheirLand(d, m, side))
+end
+
+-- Whether zone `m` is within reach of the character's level (W.InReach)
+-- and its faction's to go to; true for a zone that says no level (a city).
+function W.Reachable(m)
+	if not (data and m) then return true end
+	return W.InReach((UnitLevel and UnitLevel("player")) or 1, zoneFloor(data, m)) and open(data, m, hereMap(data))
+end
+
 -- The sources of `maps` the character can farm: { key, map, x, y, needs,
 -- level (a creature's highest) }, those of `seen` left out. `left` counts
--- what is left out and why.
--- `here`: the zone the player is in, theirs or not.
+-- what is left out and why. `here`: the zone the character stands in, open
+-- to it whoever's it is.
 local function candidates(d, maps, level, have, lacking, seen, left, here)
-	local out, side = {}, mySide()
+	local out = {}
 	for _, m in ipairs(maps) do
-		local rows = d.F[m] or {}
-		local reach = W.InReach(level, zoneFloor(d, m)) and (m == here or not W.EnemyHome(side, m))
+		local rows = open(d, m, here) and d.F[m] or {}
+		local reach = W.InReach(level, zoneFloor(d, m))
 		for k = 1, #rows - 2, 3 do
 			local key = rows[k]
 			local s = d.W[key]
@@ -1461,18 +1492,27 @@ end
 -- The herbs and veins a new gatherer would gather in the professions the
 -- character lacks (W.NEW_SKILL), wherever they are within its reach: what
 -- the goal's «taking up herbalism» counts. The best of each first by what
--- one is worth; { key, map, x, y, needs, v, place }.
+-- one is worth; { key, map, x, y, needs, v, place }. Kept as W.FarmSpots'
+-- list is: nothing in it changes with a kill.
+local newSkill = {}
 function W.NewSkillSpots(level)
 	local d = W.Ensure()
 	if not d then return {} end
 	level = tonumber(level) or (UnitLevel and UnitLevel("player")) or 1
 	local have, maps, out = professions(), {}, {}
+	local ranks = {}
+	for slug, rank in pairs(have) do ranks[#ranks + 1] = slug .. rank end
+	table.sort(ranks)
+	local c, sign, was = kept(), level .. "|" .. table.concat(ranks, ","), newSkill
+	if was.c == c and was.sign == sign and ns.Now() - was.at < 60 and not was.again then return was.rows end
 	for m in pairs(d.F) do maps[#maps + 1] = m end
 	table.sort(maps)
 	local aside = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
+	local again = false
 	for _, x in ipairs(candidates(d, maps, level, have, true, {}, aside)) do
 		if x.needs then
 			local v = W.KillValue(x.key)
+			again = again or v == nil or v.pending
 			if v and v.own > 0 then
 				x.v, x.zone = v, zoneName(x.map)
 				x.place = place(d.W[x.key][1], x.map, x.x, x.y)
@@ -1485,6 +1525,7 @@ function W.NewSkillSpots(level)
 		return a.key < b.key
 	end)
 	for k = #out, W.TOP + 1, -1 do out[k] = nil end
+	newSkill = { rows = out, c = kept(), sign = sign, at = ns.Now(), again = again }
 	return out
 end
 
@@ -1596,8 +1637,10 @@ function W.Farm(arg, tries)
 	for _, x in ipairs(W.last) do far = far or x.travel > 0 end
 	ns.Print(string.format(T("Dove farmare al livello %d%s, ai prezzi della casa d'aste della tua fazione:", "Where to farm at level %d%s, at your faction's auction house prices:"),
 		level, where and string.format(far and T(" (%s e oltre)", " (%s and beyond)") or T(" (%s e dintorni)", " (%s and nearby)"), where) or ""))
-	local priced = (ns.Scan and ns.Scan.Current and ns.Scan.Current()) or (ns.AppData and ns.AppData())
-	if not priced then
+	local priced = ns.Welcome.Prices()
+	if priced == "pack" then
+		print("  " .. GREY .. ns.Pack.SourceText():gsub("^%l", string.upper) .. ".|r")
+	elseif not priced then
 		print("  " .. GREY .. T("Nessun prezzo di questa casa d'aste: contano solo le monete e i mercanti. Apri la casa d'aste per la scansione.", "No prices of this auction house: only coins and merchants count. Open the auction house to scan it.") .. "|r")
 	end
 	if #W.last == 0 then

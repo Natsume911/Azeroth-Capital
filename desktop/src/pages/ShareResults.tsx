@@ -35,8 +35,8 @@ export function privacyLines(): string[] {
 /** What a yes sends, in one sentence. */
 const whatIsSent = () =>
   L(
-    "Una volta al giorno l'app manda com'è andata rispetto a quanto aveva detto (farming, vendite, obiettivo), senza nomi, reame, personaggi né l'oro che possiedi.",
-    "Once a day the app sends how things went against what it had said (farming, sales, the goal), without names, realm, characters or the gold you own.",
+    "Una volta al giorno l'app manda com'è andata rispetto a quanto aveva detto (farming, vendite, obiettivo), con la regione, il tipo di casa e il livello a fasce di cinque. Mai nomi, reame o l'oro che possiedi.",
+    "Once a day the app sends how things went against what it had said (farming, sales, the goal), with the region, the kind of house and the level in bands of five. Never names, the realm or the gold you own.",
   );
 
 /** How many cards the text of `share_preview` holds: what a yes would send now. */

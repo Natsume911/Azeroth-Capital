@@ -998,7 +998,7 @@
  "On the units sold.": "Sur les unités vendues.",
  "On this computer": "Sur cet ordinateur",
  "On your market's saved prices, the app's plan against a naive plan fixed in advance (every recipe that pays at today's price, richest first, with no share of the sales and no liquidity), with the same gold on the same days, counted the day after. No real sale: only prices.": "Sur les prix enregistrés de ton marché, le plan de l'app contre un plan naïf fixé à l'avance (chaque recette rentable au prix du jour, la plus riche d'abord, sans part des ventes et sans liquidité), avec le même or les mêmes jours, compté le lendemain. Aucune vente réelle : seulement des prix.",
- "Once a day the app sends how things went against what it had said (farming, sales, the goal), without names, realm, characters or the gold you own.": "Une fois par jour, l'appli envoie ce qui s'est passé par rapport à ce qu'elle avait annoncé (farm, ventes, objectif), sans noms, royaume, personnages ni l'or que tu possèdes.",
+ "Once a day the app sends how things went against what it had said (farming, sales, the goal), with the region, the kind of house and the level in bands of five. Never names, the realm or the gold you own.": "Une fois par jour, l'appli envoie ce qui s'est passé par rapport à ce qu'elle avait annoncé (farm, ventes, objectif), avec la région, le type d'hôtel des ventes et le niveau par tranches de cinq. Jamais de noms, de royaume ni l'or que tu possèdes.",
  "One craft per cooldown.": "Une fabrication par temps de recharge.",
  "One item": "Un objet",
  "One item in the three houses": "Un objet dans les trois hôtels",

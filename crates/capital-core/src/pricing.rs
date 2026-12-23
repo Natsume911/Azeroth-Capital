@@ -143,7 +143,7 @@ pub enum SellStrategy {
 
 /// [`PriceBook::first_price`] of a quote in hand.
 pub fn first_price(q: &PriceQuote) -> Copper {
-    if let Some(p) = crate::anomaly::first_seen(&q.depth, q.quantity, None) {
+    if let Some(p) = crate::anomaly::first_seen(&q.depth, q.quantity, None, q.sold_per_day) {
         return p;
     }
     let near = q.min_buyout as f64 >= q.market_value as f64 * (1.0 - crate::anomaly::GAP_COMMODITY);

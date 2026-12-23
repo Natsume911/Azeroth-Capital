@@ -192,11 +192,19 @@ local function isZone(map)
 	return map ~= 1414 and map ~= 1415 and (not kind or kind >= 3)
 end
 
+-- Whether a map is the other faction's own land for a character of `side`
+-- (1 Alliance, 2 Horde, 0 not known): no way to stay there at that level.
+function R.TheirLand(d, map, side)
+	if num(side) <= 0 then return false end
+	local own = zoneFacts(d)[map].side
+	return own > 0 and own ~= side and num((levelsOf(d, map))) <= OWN_LAND
+end
+
 -- The legs from `skill` to 300 for a character of `level` and `side` (1
 -- Alliance, 2 Horde, 0 not known) who stands on `here`: { { from, to, map
 -- (nil: no zone is known for it) } }.
 function R.Legs(d, slug, skill, level, side, here)
-	local maps, facts = spots(d, slug), zoneFacts(d)
+	local maps = spots(d, slug)
 	local near = {}
 	for m, list in pairs(d.Z) do
 		near[m] = near[m] or {}
@@ -209,10 +217,9 @@ function R.Legs(d, slug, skill, level, side, here)
 	local list, floors = {}, {}
 	for map in pairs(maps) do
 		local lo = levelsOf(d, map)
-		local theirs = side > 0 and facts[map].side > 0 and facts[map].side ~= side and num(lo) <= OWN_LAND
 		-- (A zone with none near it is a land of its own, a new race's first
 		-- one: only for who stands there.)
-		if isZone(map) and not theirs and (near[map] or map == here) then
+		if isZone(map) and not R.TheirLand(d, map, side) and (near[map] or map == here) then
 			list[#list + 1], floors[map] = map, lo
 		end
 	end

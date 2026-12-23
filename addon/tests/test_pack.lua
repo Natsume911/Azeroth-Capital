@@ -163,6 +163,18 @@ do
 	ns.SetLanguage("en")
 	check(P.SourceText() == "starting prices of 22 Dec (Blizzard's API)" and P.WeekText() == "week to 22 Dec", "in English")
 	ns.SetLanguage("it")
+	-- With prices beside every item, nothing says that there are none.
+	check(ns.Terminal.Footer():find("Prezzi di partenza del 22 dic (API di Blizzard)", 1, true) == 1, "the terminal's foot says which prices: " .. ns.Terminal.Footer())
+	local W, now = ns.World, mock.now
+	local rec = { m = 1429, at = now - 1800, e = now, s = 1800, k = 10, c = 0, src = { c117 = "10;0;" .. HERB .. ":10" } }
+	check(has(ns.Farming.LineText(rec, "en"), "at the usual prices (~") and not has(ns.Farming.LineText(rec, "en"), "at merchants' prices"), "a session's loot, at the usual prices: " .. ns.Farming.LineText(rec, "en"))
+	local ensure, spots = W.Ensure, W.FarmSpots
+	W.Ensure, W.FarmSpots = function() return {} end, function() return {}, nil, 1429 end
+	mock.printed = {}
+	W.Farm()
+	text = table.concat(mock.printed, "\n")
+	check(has(text, "Prezzi di partenza del 22 dic (API di Blizzard).") and not has(text, "contano solo le monete e i mercanti"), "/ac farm: the prices it counted: " .. text)
+	W.Ensure, W.FarmSpots = ensure, spots
 	mock.printed = {}
 	ns.Command("price " .. HERB)
 	check(has(table.concat(mock.printed, "\n"), "di solito") and not has(table.concat(mock.printed, "\n"), "minimo"), "/ac price: what it usually sold for, no lowest price: " .. table.concat(mock.printed, " / "))

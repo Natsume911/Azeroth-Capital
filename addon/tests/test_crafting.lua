@@ -171,6 +171,22 @@ do
 	check(stock[2].i == 765 and stock[2].action == "sell", "the next most valuable")
 	check(stock[3].i == 3371 and stock[3].action == "vendor" and stock[3].unit == 1, "what a merchant pays more for goes to the merchant")
 	check(#T.LocalStock(2) == 2, "as many lines as asked")
+	-- Four parts of one draw ask for it: worked out once, and again when the
+	-- bags change; a shorter list cuts nothing from the whole one.
+	local outlets, outlet = 0, ns.Guard.Outlet
+	ns.Guard.Outlet = function(...) outlets = outlets + 1 return outlet(...) end
+	ns.Touch()
+	local all = #T.LocalStock()
+	local once = outlets
+	check(#T.LocalStock(1) == 1 and #T.LocalStock() == all and all == 3 and outlets == once and once > 0, "the bags' goods weighed once a draw: " .. outlets .. " against " .. once)
+	local bag = mock.containers[0]
+	mock.containers[0] = {}
+	mock.fire("BAG_UPDATE_DELAYED")
+	check(#T.LocalStock() < all, "sold or posted: gone from the list")
+	mock.containers[0] = bag
+	mock.fire("BAG_UPDATE_DELAYED")
+	check(#T.LocalStock() == all, "and back")
+	ns.Guard.Outlet = outlet
 	-- Bound items, variants and items with no price here are left out.
 	for _, l in ipairs(stock) do check(l.i ~= 6948 and l.i ~= 7909, "no bound item nor variant: " .. l.i) end
 
@@ -243,6 +259,16 @@ do
 	check(has(T.panes.sell.posts.title:GetText(), "DALLE BORSE") and T.panes.sell.posts.rows[1].left:GetText() == "40× Peacebloom" and has(T.panes.sell.posts.rows[1].right:GetText(), "all'asta · 95c"),
 		"Sell lists the bags at today's prices")
 	check(has(T.panes.sell.posts.rows[3].right:GetText(), "al mercante · 1c"), "and where")
+	-- Nothing to sell after a scan: said so, not that a scan is needed.
+	local bags = mock.containers
+	mock.containers = { [0] = {} }
+	mock.fire("BAG_UPDATE_DELAYED")
+	T.Refresh()
+	local empty = T.panes.sell.posts.rows[1].left:GetText()
+	check(has(empty, "Niente da mettere all'asta nelle borse."), "empty bags with prices: " .. tostring(empty))
+	mock.containers = bags
+	mock.fire("BAG_UPDATE_DELAYED")
+	T.Refresh()
 
 	-- No scan either: it says how to get prices.
 	AzerothCapitalDB.scan = nil
@@ -401,6 +427,20 @@ do
 	check(v.cost == 45000 and v.reagents[1].convert == nil, "no price for the Greater: as they are")
 	AzerothCapitalDB.schematics[7010] = nil
 	AzerothCapitalAppData, AzerothCapitalDB.scan = saved, scan
+end
+
+-- The list of recipes that pay, empty, says which of its reasons it is.
+do
+	local T, W = ns.Terminal, ns.Welcome
+	local recipes, prices = C.Recipes, W.Prices
+	C.Recipes = function() return {} end
+	check(T.NoRecipesText():find("Apri una professione una volta", 1, true), "no recipe read yet: " .. T.NoRecipesText())
+	C.Recipes = function() return { { name = "A", profit = -5 } } end
+	W.Prices = function() return nil end
+	check(T.NoRecipesText():find("Servono i prezzi", 1, true), "recipes, no price: " .. T.NoRecipesText())
+	W.Prices = function() return "scan" end
+	check(T.NoRecipesText():find("Nessuna delle tue ricette", 1, true), "both, and nothing pays: " .. T.NoRecipesText())
+	C.Recipes, W.Prices = recipes, prices
 end
 
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))

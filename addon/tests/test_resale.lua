@@ -442,6 +442,7 @@ do
 	-- In the bags, before it was bought to disenchant: a helm to sell.
 	mock.containers[2] = { { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 } }
 	counts[HELM] = 3
+	mock.fire("BAG_UPDATE_DELAYED")
 	local function posted()
 		for _, e in ipairs(Q.PostList()) do if e.i == HELM then return true end end
 		return false
@@ -684,6 +685,53 @@ do
 	check(R.Ceiling(900, 20) == 200 and R.Ceiling(150, 20) == 150, "ten times the merchant's price at most")
 	scan(ITEMS)
 	AzerothCapitalDB.history = saved
+end
+
+-- ---------------------------- thousands of goods, never in one frame
+-- What merchants sell for less than the auction house nets is worked out a
+-- little a frame at login and after a scan; Today then finds it ready. The
+-- same list as worked out at once, and kept for each house.
+do
+	local db = AzerothCapitalDB
+	AzerothCapitalAppData = nil
+	local goods = {}
+	for k = 1, 600 do goods[k] = { i = 995000 + k, p = 1000, n = 1 } end
+	db.merchants = { [990301] = { name = "Demo Quartermaster", faction = "Alliance", at = mock.now, b = ns.ClientBuild(), items = goods } }
+	db.scan = { at = mock.now, market = ns.Scan.Market(), listings = 600, items = {} }
+	for k = 1, 600 do db.scan.items[995000 + k] = { 5000 + k, 60, 60, 5000 + k, { 5000 + k, 60 } } end
+	db.scans, db.history = {}, nil
+	ns.Touch()
+	local value, asked, most, since = R.Value, 0, 0, 0
+	R.Value = function(...)
+		asked, since = asked + 1, since + 1
+		most = math.max(most, since)
+		return value(...)
+	end
+	local pauses = 0
+	R.Warm(function() pauses, since = pauses + 1, 0 end)
+	check(asked >= 600 and pauses >= 50 and most <= 20, string.format("weighed a few at a time: %d in %d pieces, %d at most", asked, pauses, most))
+	asked = 0
+	local ahead = R.List(20)
+	check(asked == 0 and #ahead == 20, "then ready when asked: " .. asked .. " weighed again, " .. #ahead)
+	-- Changed while the work waited: not kept.
+	mock.now = mock.now + 60
+	db.scan.at = mock.now
+	local changed
+	R.Warm(function() if not changed then changed = true db.scan.at = mock.now + 1 end end)
+	asked = 0
+	local direct = R.List(20)
+	check(asked >= 600, "a scan that came meanwhile: worked out again")
+	local same = #direct == #ahead
+	for k, o in ipairs(direct) do if not (ahead[k] and ahead[k].i == o.i and ahead[k].profit == o.profit and ahead[k].n == o.n) then same = false end end
+	check(same, "the same list, a frame at a time or at once")
+	R.Value = value
+	-- At login: asked first by the work put off, not by the news.
+	local later, weighed = ns.Later, nil
+	local warm = R.Warm
+	R.Warm = function(pause) weighed = pause ~= nil return warm(pause) end
+	mock.fire("PLAYER_LOGIN")
+	check(weighed == true, "the login's news waits for it")
+	R.Warm, ns.Later = warm, later
 end
 
 io.write(string.format("resale tests: %d passed, %d failed\n", passed, failures))
