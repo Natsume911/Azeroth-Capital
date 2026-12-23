@@ -314,7 +314,7 @@ struct CharacterView: View {
         L("statistiche non ancora lette: confronto per livello oggetto", "stats not read yet: compared by item level")
     }
 
-    private func upgradeRow(_ u: UpgradeInfo, _ s: CharacterSheetInfo, showSlot: Bool, quiet: Bool) -> some View {
+    private func upgradeRow(_ u: UpgradeInfo, _ s: CharacterSheetInfo, showSlot: Bool, quiet: Bool = false) -> some View {
         Button { model.openItem(u.itemId, name: u.name) } label: {
             HStack(alignment: .top, spacing: 10) {
                 ItemIcon(icon: u.icon, quality: u.quality, size: 30, fallback: Fmt.slotSymbol(u.slot))
