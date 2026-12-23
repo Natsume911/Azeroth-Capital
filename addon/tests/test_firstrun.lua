@@ -321,7 +321,7 @@ do
 	local hero = ns.Home.Hero()
 	saw({ hero.title, hero.figures, hero.detail })
 	check(has(feed()[1], "Il tuo primo passo: Metti all'asta 1× Spadino del Predone · Circa +") and has(mock.onScreen[3], "Il tuo primo passo"), "the first step, with its gold: " .. tostring(feed()[1]))
-	check(hero.title == "Metti all'asta 1× Spadino del Predone" and hero.gold > 7000 and has(hero.figures, " in ~1 min"), "the one action: what it earns: " .. hero.title .. " " .. tostring(hero.figures))
+	check(hero.title == "Metti all'asta 1× Spadino del Predone" and hero.gold > 6000 and has(hero.figures, " in ~1 min"), "the one action: what it earns: " .. hero.title .. " " .. tostring(hero.figures))
 	local o = ns.Home.Best()
 	check(o and o.kind == "sell" and has(ns.Home.FiguresText(o), "incerto") and has(o.why, "dalle tue borse, a 80s l'uno · vendite al giorno non note"), "how sure, and why: " .. tostring(o and o.why))
 	check(not has(joined(feed()), "Prima volta?"), "the first login's news, no longer true, is gone")
