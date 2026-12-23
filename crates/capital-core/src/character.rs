@@ -319,7 +319,7 @@ pub(crate) mod fixtures {
                 Holding { item_id: 2, variant: String::new(), quantity: 20, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None },
                 Holding { item_id: 3, variant: String::new(), quantity: 1, location: Location::Equipped, bound: true, listed_unit_price: None, expires_at: None, listed_house: None },
             ],
-            professions: vec![ProfessionSkill { name: "Alchemy".into(), rank: 150, max_rank: 225 }],
+            professions: vec![ProfessionSkill { name: "Alchemy".into(), rank: 150, max_rank: 225, not_levelled: false }],
             known_recipes: vec![11],
             profile_recipes: Vec::new(),
             battlenet_id: None,
