@@ -688,11 +688,12 @@ local function atHome(fn, ...)
 	return a, b
 end
 
--- What a stamp of the prices changes with: the scan, the app's data.
+-- What a stamp of the prices changes with: the scan, the app's data, what
+-- is never to be offered.
 local function priceStamp()
 	local s = ns.Scan and ns.Scan.Current and ns.Scan.Current()
 	local d = ns.AppData and ns.AppData()
-	return tostring(s and s.at) .. "|" .. tostring(d and d.generated)
+	return tostring(s and s.at) .. "|" .. tostring(d and d.generated) .. "|" .. tostring(ns.Never and ns.Never.Stamp())
 end
 
 -- What is kept for the prices known now (in combat: whatever was there).
@@ -713,6 +714,8 @@ local function fresh(e) return e ~= nil and ns.Now() - e.at < (e.loading and LOA
 -- whether it is bound or a quest item. Second value: the client does not
 -- know the item yet.
 local function itemInputs(itemID, ctx)
+	-- (What the player never wants to sell brings no gold: Never.lua.)
+	if ns.Never and ns.Never.Is(itemID) then return { quest = true } end
 	local G = ns.Guard
 	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 	local name, sell, classID, bind

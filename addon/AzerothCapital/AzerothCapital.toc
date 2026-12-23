@@ -30,6 +30,7 @@ Merchant.lua
 Market.lua
 Sets.lua
 Items.lua
+Never.lua
 Routes.lua
 Places.lua
 MapArt.lua
@@ -64,6 +65,7 @@ Resale.lua
 Facts.lua
 CrateFavor.lua
 World.lua
+Gather.lua
 Sessions.lua
 Services.lua
 Learn.lua

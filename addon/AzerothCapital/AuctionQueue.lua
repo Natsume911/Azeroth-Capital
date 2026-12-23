@@ -159,7 +159,7 @@ function Q.AppDeals()
 	local list = type(mine.deals) == "table" and mine.deals or (type(d.deals) == "table" and d.deals) or {}
 	local D = ns.Disenchant
 	local out = {}
-	for _, l in ipairs(list) do
+	for _, l in ipairs(ns.Never and ns.Never.Without(list) or list) do
 		if not l.de or (D and not D.Never(l.i) and D.Can(l.i) ~= false) then out[#out + 1] = l end
 	end
 	return out
@@ -169,7 +169,7 @@ function Q.OwnDeals()
 	local out = {}
 	for _, l in ipairs(ns.History and ns.History.Deals() or {}) do out[#out + 1] = l end
 	for _, l in ipairs(ns.Disenchant and ns.Disenchant.Deals and ns.Disenchant.Deals(20) or {}) do out[#out + 1] = l end
-	return out
+	return ns.Never and ns.Never.Without(out) or out
 end
 
 -- What a bargain is expected to earn, `n` of its units (all by default):
@@ -270,6 +270,7 @@ function Q.BuyList()
 	local alone = not ns.AppData() and ns.History ~= nil
 	local ownDeals = {}
 	if alone then ownDeals, carry = Q.OwnDeals(), ns.History.Carry() end
+	carry = ns.Never and ns.Never.Without(carry) or carry
 	-- The materials and recipes of a profession's path, when sent from the
 	-- profession window: the app's path is for the house the app exported,
 	-- the addon's own for the house whose prices it was worked out at. They
@@ -470,12 +471,9 @@ end
 -- The stock for the reset: one lot of each product the bags hold, posted
 -- at today's price within the guard's band (the app sends no band for it).
 function Q.ResetLots()
-	local d = ns.AppData()
-	local r = d and d.reset
 	local out = {}
-	if type(r) ~= "table" or type(r.lines) ~= "table" then return out end
 	local G = ns.Guard
-	for _, l in ipairs(r.lines) do
+	for _, l in ipairs(ns.Never and ns.Never.ResetLines() or {}) do
 		local id, lots = tonumber(l.i), tonumber(l.lots) or 0
 		if id and lots > 0 and G then
 			local size = math.max(1, math.ceil(((tonumber(l.n) or 0) + (tonumber(l.h) or 0)) / lots))
@@ -530,13 +528,21 @@ local function kept(itemID)
 end
 Q.Kept = kept
 
+-- The units of `count` in the bags the path to 300 leaves to sell.
+local function spare(itemID, count)
+	local N = ns.Native
+	return N and N.Spare and count > 0 and N.Spare(itemID, count) or count
+end
+Q.Spare = spare
+
 -- What there is to post from the bags, without touching the queue: the
 -- plan's posts, today's lot of the stock for the reset, each less what
 -- was posted of it since; without the app, what the addon's own prices
 -- say to post. What was bought to disenchant is never offered
 -- (Disenchant.lua D.Held), nor what the player keeps (Q.Kept). The one
 -- count of what is left to post: the corners, the key, the quantity of
--- the sell window and the step after a post read it. `left`: the units
+-- the sell window and the step after a post read it. What the path to 300
+-- would buy again is not posted (Native.lua N.Spare). `left`: the units
 -- the plan or the lot still has, before the bags' count (nil without one).
 function Q.PostList()
 	-- (`market`: today's price when `normal` is one held over it, what the
@@ -558,7 +564,7 @@ function Q.PostList()
 	local posted, today = postedSince()
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local slot, count = findInBags(l.i)
-		local qty = math.min(positive(l.n) and (l.n - (posted[l.i] or 0)) or count, count)
+		local qty = math.min(positive(l.n) and (l.n - (posted[l.i] or 0)) or count, spare(l.i, count))
 		-- A malformed band is never posted.
 		local band = positive(l.min) and positive(l.normal) and positive(l.max) and l.min <= l.normal and l.normal <= l.max
 		-- (Posted whole since the plan: nothing left of it, and no reset lot.)
@@ -571,7 +577,7 @@ function Q.PostList()
 	-- Today's lot of the stock for the reset.
 	for _, l in ipairs(Q.ResetLots()) do
 		local slot, count = findInBags(l.i)
-		local qty = math.min(l.n - (today[l.i] or 0), count)
+		local qty = math.min(l.n - (today[l.i] or 0), spare(l.i, count))
 		if slot and qty > 0 and not seen[l.i] and not held[l.i] and not kept(l.i) then
 			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name) .. ns.T(" (lotto del reset)", " (reset lot)"), need = qty, min = l.min, normal = l.normal, max = l.max, market = l.market, reset = true,
 				left = l.n - (today[l.i] or 0) }

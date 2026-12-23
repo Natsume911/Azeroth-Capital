@@ -253,6 +253,7 @@ function S.Crafts()
 	if not C then return out end
 	local d = ns.AppData()
 	local lists = ns.Lists()
+	local reset = ns.Never and ns.Never.ResetLines() or {}
 	local planned = {}
 	local plan = {}
 	for _, line in ipairs(lists.crafts or {}) do
@@ -268,7 +269,7 @@ function S.Crafts()
 	table.sort(plan, function(a, b) return a.profit > b.profit end)
 	for _, k in ipairs(plan) do out[#out + 1] = k end
 	-- The stock for the reset: what is still to make of it.
-	for _, l in ipairs(d and type(d.reset) == "table" and type(d.reset.lines) == "table" and d.reset.lines or {}) do
+	for _, l in ipairs(reset) do
 		local spell = tonumber(l.spell)
 		local sch = spell and ns.db.schematics and ns.db.schematics[spell]
 		if spell and spell > 0 and sch and not planned[spell] then
@@ -332,7 +333,9 @@ end
 -- The first step of the app's plan of the day (its `today.first`: the
 -- line the app ranks first, { k, i, s, n, g, v, t }), while the app's data
 -- is fresh and the step is not done yet; nil without the app, with data
--- older than STALE_HOURS, or with nothing to do.
+-- older than STALE_HOURS, or with nothing to do. Never the sale of what the
+-- player keeps, nor of what the path to 300 would buy again: the units
+-- left over, with their share of the gain.
 function S.PlanStep()
 	local d = ns.AppData()
 	local age = d and S.DataAgeHours()
@@ -355,6 +358,19 @@ function S.PlanStep()
 	elseif f.k == "sell" then
 		-- Held in the bank still counts: the step says to take it first.
 		if item and heldCount(item) == 0 then return nil end
+		local Q = ns.Queue
+		if item and Q and Q.Kept and Q.Kept(item) then return nil end
+		local left = item and Q and Q.Spare and math.min(n > 0 and n or heldCount(item), Q.Spare(item, heldCount(item)))
+		if left and left <= 0 then return nil end
+		if left and left < n then
+			-- (The app's own words say all of them: without the item's name
+			-- the guide's sale says it.)
+			if not (ns.Items and ns.Items.Name and ns.Items.Name(item)) then return nil end
+			local part = {}
+			for k, v in pairs(f) do part[k] = v end
+			part.n, part.v = left, tonumber(f.v) and math.floor(f.v * left / n + 0.5) or nil
+			return part
+		end
 	end
 	return f
 end
@@ -449,6 +465,8 @@ function S.ToSell()
 		-- (A trade good of a profession not read yet gets no sell advice:
 		-- the count says what the key and the corners say.)
 		if keep[i] or (Q and Q.Kept and Q.Kept(i)) or (N2 and N2.UnreadFor and N2.UnreadFor(i)) then return end
+		-- (Nor what the path to 300 would buy again.)
+		if Q and Q.Spare and Q.Spare(i, heldCount(i)) <= 0 and heldCount(i) > 0 then return end
 		if bagCount(i) > 0 then
 			out.bags = out.bags + 1
 		elseif heldCount(i) > 0 then
@@ -547,7 +565,8 @@ function S.Tasks()
 	if ns.Leveling and ns.Leveling.ShoppingLeft then path, capital = ns.Leveling.ShoppingLeft() end
 	path = path or 0
 	if capital then add({ key = "capital", title = capital }) end
-	local deals = (not d and ns.History) and (#ns.History.Deals() + #ns.History.Carry()) or 0
+	local function offered(list) return #(ns.Never and ns.Never.Without(list) or list) end
+	local deals = (not d and ns.History) and (offered(ns.History.Deals()) + offered(ns.History.Carry())) or 0
 	if auction + deals > 0 then
 		local title
 		local A = ns.Auctionator

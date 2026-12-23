@@ -942,7 +942,7 @@ proptest! {
                 }
             }
             for r in &c.reagents {
-                prop_assert!(r.have + r.buy <= r.quantity + r.have && r.short <= r.buy && r.cost >= 0, "{r:?}");
+                prop_assert!(r.have + r.converted + r.buy <= r.quantity + r.have && r.short <= r.buy && r.cost >= 0, "{r:?}");
             }
             at = c.to;
         }

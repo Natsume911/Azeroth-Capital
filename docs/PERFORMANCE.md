@@ -32,6 +32,8 @@ What it measures, never estimates:
 
 **Prices seen in searches** (`Scan.lua` `S.OnBrowse`, `S.OnCommoditySearch`, `S.OnItemSearch`) cost one pass over the results an answer of the game carries, when it comes, and nothing between answers: no timer and no work a frame. A browse's whole list, which the client says changed after each search of one of its items, is read again only while it is one page (500 results at most); a longer list was read page by page as its pages came. What they cost shows among the events in `/ac perf`.
 
+**The recipes that pay, and prices** (`Crafting.lua` `C.Recipes`, `Guard.lua` `G.Ask`): the list of the open profession's recipes is worked out once while nothing it reads changed (`ns.Memo`); an item's price once until a scan, a search, the app's data or the house changes it (`ns.PriceStamp`), at most ten seconds. A change of the bags, the gold or a craft counts the crafts again and asks no price again. `test_perf.lua` checks both with 500 recipes and 700 items, in work done rather than in time.
+
 The measuring itself is cheap: each measure is a fixed set of counters (count, total, worst, last, frames, worst frame) made once when the addon loads; a measured call adds numbers to it and never makes a table or a string. The report is written only when asked, and at logout for the app.
 
 ## Frames per second with the addon on and off

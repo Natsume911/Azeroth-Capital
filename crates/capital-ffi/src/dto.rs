@@ -3677,7 +3677,8 @@ impl From<engine::leveling::LevelingView> for LevelingViewInfo {
             total: v.total,
             keep_aside: v.keep_aside,
             stop: v.stop,
-            notes: v.notes,
+            // (What to convert first: it is the one to act on.)
+            notes: v.held.into_iter().chain(v.notes).collect(),
             market: v.market,
             priced_at: v.priced_at,
             cost_outcome: outcome_info(&v.cost_outcome),

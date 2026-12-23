@@ -619,10 +619,12 @@ local function paths(out)
 			local make = string.format(ns.T("Crea %d %s (verso 300)", "Craft %d %s (to 300)"), n, ns.Plain(step.name or ""))
 			local from, to, net = num(row.from), num(row.to), num(row.net)
 			local what, where, why = make, professionLabel(p.name), string.format(ns.T("da %d a %d", "%d to %d"), from, to)
-			-- What costs gold says how much in all, and what for.
-			if net > 0 then what, where, why = H.PathTitle(where, from, to, net), make, nil end
+			-- What costs gold says how much in all, and what for; a price it
+			-- lacks is said by name in place of a cost that would leave it out.
+			local lacks = row.np and ns.Leveling.LacksText({ row }) or nil
+			if net > 0 and not lacks then what, where, why = H.PathTitle(where, from, to, net), make, nil end
 			if to > from then
-				why = (why and (why .. " · ") or "") .. (net <= 0 and ns.T("si ripaga", "it pays for itself")
+				why = (why and (why .. " · ") or "") .. (lacks or net <= 0 and ns.T("si ripaga", "it pays for itself")
 					or string.format(ns.T("circa %s a punto", "about %s a point"), ns.Coins(math.floor(net / (to - from) + 0.5))))
 			end
 			out[#out + 1] = {
@@ -840,9 +842,8 @@ local function gather()
 		for _, o in ipairs(out) do seen[o.key] = true end
 		ns.Safe(restocks, out, seen)
 		-- One row a thing: the first source that names it. What the player
-		-- asked the app never to offer ("Never this item") is left out.
-		local d = ns.AppData and ns.AppData()
-		local excluded = d and type(d.excluded) == "table" and d.excluded or {}
+		-- asked never to be offered (Never.lua) is left out.
+		local excluded = ns.Never and ns.Never.Items() or {}
 		local rows, keys = {}, {}
 		for _, o in ipairs(out) do
 			if o.key and not keys[o.key] and o.gold == o.gold and not (o.item and excluded[o.item]) then

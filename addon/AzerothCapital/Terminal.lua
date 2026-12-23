@@ -334,7 +334,7 @@ function T.CraftState(k, names)
 		end
 		if #missing == 0 then tip[#tip + 1] = ns.T("Apri la professione una volta: da lì l'addon legge i materiali di questa ricetta.", "Open the profession once: the addon reads this recipe's materials from there.") end
 	end
-	tip[#tip + 1] = ns.T("Clic: Produzione, con i pulsanti che aprono la professione.", "Click: Production, with the buttons that open the profession.")
+	tip[#tip + 1] = ns.T("Clic: Da creare e comprare, con i pulsanti che aprono la professione.", "Click: To craft and buy, with the buttons that open the profession.")
 	return right, tip
 end
 -- Today's figures under the guide's step: today's number (or the plan's
@@ -398,7 +398,8 @@ end
 function T.ResetLines()
 	local r = data() and data().reset
 	local out = {}
-	if type(r) ~= "table" or type(r.lines) ~= "table" or #r.lines == 0 then return out end
+	local lines = ns.Never and ns.Never.ResetLines() or {}
+	if #lines == 0 then return out end
 	local head = tostring(r.head or "")
 	-- The amount, after the reset's date and hour: the title says when.
 	local amount = head:match("^.*:%s+(.+)$") or head
@@ -408,7 +409,7 @@ function T.ResetLines()
 		if type(r[k]) == "string" and r[k] ~= "" then tip[#tip + 1] = ns.Plain(r[k]) end
 	end
 	out[1] = { TX.accent .. ns.Plain(amount) .. "|r", "", nil, tip, toProduction }
-	for _, l in ipairs(r.lines) do
+	for _, l in ipairs(lines) do
 		local name = ns.Plain(l.name or "")
 		local make, held, n = tonumber(l.n) or 0, tonumber(l.h) or 0, tonumber(l.lots) or 0
 		local left = make > 0 and string.format("%d× %s", make, name) or name
@@ -419,7 +420,7 @@ function T.ResetLines()
 		local item = l.i
 		local click
 		if make > 0 and tonumber(l.spell) and tonumber(l.spell) > 0 then
-			lineTip[#lineTip + 1] = ns.T("Clic: Produzione, con i pulsanti che aprono la professione.", "Click: Production, with the buttons that open the profession.")
+			lineTip[#lineTip + 1] = ns.T("Clic: Da creare e comprare, con i pulsanti che aprono la professione.", "Click: To craft and buy, with the buttons that open the profession.")
 			click = toProduction
 		else
 			lineTip[#lineTip + 1] = ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.")
@@ -450,7 +451,8 @@ function T.Carry()
 		local lists = ns.Lists()
 		return type(lists.carry) == "table" and lists.carry or {}, false
 	end
-	return ns.History and ns.History.Carry() or {}, true
+	local own = ns.History and ns.History.Carry() or {}
+	return ns.Never and ns.Never.Without(own) or own, true
 end
 
 -- The kinds of bargains beside the plain ones, tagged at the start of
@@ -534,20 +536,42 @@ function T.DealLines(limit)
 	return out
 end
 
+-- The units a line of the app's advice on the stock still holds for: never
+-- the sale of what the player keeps or a profession may use (of what the
+-- path to 300 would buy again, those left over), nothing of what is never
+-- to be offered.
+function T.StockUnits(l)
+	local Q, N = ns.Queue, ns.Native
+	local n = tonumber(l.n) or 0
+	if ns.Never and ns.Never.Is(l.i) then return 0 end
+	if l.action ~= "sell" and l.action ~= "vendor" then return n end
+	if (Q and Q.Kept and Q.Kept(l.i)) or (N and N.UnreadFor and N.UnreadFor(l.i)) then return 0 end
+	return Q and Q.Spare and Q.Spare(l.i, n) or n
+end
+
 -- The app's advice on what the characters hold, with its sentence.
-function T.StockAdvice(limit)
+-- `shown`: the items a list above says already ({ [itemID] = true }).
+function T.StockAdvice(limit, shown)
 	local out = {}
 	local words = { craft = ns.T("usalo", "use it"), sell = ns.T("vendi", "sell"), vendor = ns.T("al mercante", "to vendor"), keep = ns.T("tieni", "keep") }
+	local list = {}
 	for _, l in ipairs(term().stock or {}) do
+		local n = shown and shown[l.i] and 0 or T.StockUnits(l)
+		if n > 0 then list[#list + 1] = { l = l, n = n } end
+	end
+	for _, e in ipairs(list) do
 		if #out >= (limit or 5) then break end
+		local l, n = e.l, e.n
 		local name = ns.Plain(l.name or "")
-		local tip = { string.format("%d× %s", l.n or 0, name) }
-		if type(l.text) == "string" and l.text ~= "" then tip[#tip + 1] = ns.Plain(l.text) end
+		local tip = { string.format("%d× %s", n, name) }
+		-- (The app's sentence says all of them.)
+		if type(l.text) == "string" and l.text ~= "" and n == l.n then tip[#tip + 1] = ns.Plain(l.text) end
 		-- What the units held were bought for, beside what they net today.
 		local paid = ns.PaidLine and ns.PaidLine(l.i)
 		if paid then tip[#tip + 1] = paid .. "." end
 		tip[#tip + 1] = ns.T("Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history.")
-		out[#out + 1] = { string.format("%d× %s", l.n or 0, name), (words[l.action] or "") .. " · " .. short(tonumber(l.value)), l.i, tip }
+		local value = tonumber(l.value)
+		out[#out + 1] = { string.format("%d× %s", n, name), (words[l.action] or "") .. " · " .. short(value and value * n / l.n), l.i, tip }
 	end
 	return out
 end
@@ -569,7 +593,8 @@ function T.CarryLines(limit)
 				days and string.format(ns.T(", in circa %s", ", in about %s"), days < 1.5 and ns.T("un giorno", "a day") or string.format(ns.T("%d giorni", "%d days"), math.floor(days + 0.5))) or ""),
 		}
 		if own and tonumber(l.age) then
-			tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: i prezzi di %s sono di %d h fa.", "From your scans: the %s prices are %d h old."), house(l.to), math.floor(l.age / 3600))
+			tip[#tip + 1] = l.age >= 2 * 86400 and string.format(ns.T("Dalle tue scansioni: i prezzi di %s sono di %d giorni fa.", "From your scans: the %s prices are %d days old."), house(l.to), math.floor(l.age / 86400))
+				or string.format(ns.T("Dalle tue scansioni: i prezzi di %s sono di %d h fa.", "From your scans: the %s prices are %d h old."), house(l.to), math.floor(l.age / 3600))
 		end
 		out[#out + 1] = { string.format("%d× %s", n, name), house(l.at) .. "  " .. TX.gain .. "+" .. short(gain) .. "|r", l.i, tip }
 	end
@@ -614,7 +639,7 @@ function T.PathLines(limit)
 				elseif row.kind == "c" and row.to then
 					right = string.format(ns.T("fino a %d", "to %d"), tonumber(row.to) or skill)
 				end
-				for i, line in ipairs(L.Explain(row, skill, slug)) do
+				for i, line in ipairs(L.Explain(row, skill, slug, path)) do
 					if i <= 5 then tip[#tip + 1] = line end
 				end
 				for _, line in ipairs(L.HorizonLines and L.HorizonLines(rows, skill) or {}) do tip[#tip + 1] = line end
@@ -634,17 +659,18 @@ end
 -- two ways. The most valuable first. Only items with a price here; never
 -- what your professions still need (a material of the path to 300, the
 -- recipe it learns, a recipe of yours not known yet: Native.lua), nor what
--- you keep (/ac keep: NativeAuction.lua A.Kept). Second value: what is
--- left out for your professions, with its price here, the most valuable
--- first.
+-- you keep (/ac keep: NativeAuction.lua A.Kept) or never want offered.
+-- Second value: what is left out for your professions, with its price here,
+-- the most valuable first.
 function T.LocalStock(limit)
 	local G = ns.Guard
 	if not (C_Container and G) then return {} end
 	local N = ns.Native
-	local needed = N and N.Needed and N.Needed() or {}
+	local needed = N and N.NeededNow and N.NeededNow() or {}
 	local A = ns.NativeAuction
 	local kept = {}
 	for _, id in ipairs(A and A.KeptItems and A.KeptItems() or {}) do kept[id] = true end
+	for id in pairs(ns.Never and ns.Never.Items() or {}) do kept[id] = true end
 	local count, order = {}, {}
 	for bag = 0, 5 do
 		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
@@ -706,12 +732,19 @@ local function stockLines(limit, only)
 	return lines
 end
 
--- The Sell list without the app: what to sell, then what your professions
--- may use, apart, with its prices (three rows of it at least).
-function T.SellLines(limit)
-	local _, yours = T.LocalStock()
-	if not yours or #yours == 0 then return stockLines(limit) end
-	local lines = stockLines(math.max(1, limit - 1 - math.min(3, #yours)))
+-- The Sell list: what to sell (`posts`, the app's plan's; without the app
+-- what the bags hold that pays), then what your professions may use, apart,
+-- with its prices (three rows of it at least). An item is in one of the two
+-- (one the path leaves some of is to sell, that many).
+function T.SellLines(limit, posts)
+	local _, all = T.LocalStock()
+	local yours, listed = {}, {}
+	for _, l in ipairs(posts or {}) do if l[3] then listed[l[3]] = true end end
+	for _, l in ipairs(all or {}) do if not listed[l.i] then yours[#yours + 1] = l end end
+	if #yours == 0 then return posts or stockLines(limit) end
+	local most = math.max(1, limit - 1 - math.min(3, #yours))
+	local lines = {}
+	for _, l in ipairs(posts or stockLines(most)) do if #lines < most then lines[#lines + 1] = l end end
 	if #lines == 0 then lines[1] = { TX.muted .. ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.") .. "|r", "" } end
 	local total = 0
 	for _, l in ipairs(yours) do total = total + l.value end
@@ -761,7 +794,8 @@ function T.Item(id)
 		item.notes[#item.notes + 1] = ns.T("Nel piano: ", "In the plan: ") .. reagent .. "."
 	end
 	for _, l in ipairs(lists.posts or {}) do
-		if l.i == id then item.notes[#item.notes + 1] = string.format(ns.T("Da vendere: %d a %s, mai sotto %s.", "To sell: %d at %s, never below %s."), l.n or 0, money(l.normal), money(l.min)) end
+		local n = l.i == id and T.StockUnits({ i = id, n = l.n, action = "sell" }) or 0
+		if n > 0 then item.notes[#item.notes + 1] = string.format(ns.T("Da vendere: %d a %s, mai sotto %s.", "To sell: %d at %s, never below %s."), n, money(l.normal), money(l.min)) end
 	end
 	for _, l in ipairs(ns.Queue and ns.Queue.Deals() or {}) do
 		if l.i == id and l.de then
@@ -776,7 +810,7 @@ function T.Item(id)
 		end
 	end
 	for _, l in ipairs(term().stock or {}) do
-		if l.i == id and type(l.text) == "string" then item.notes[#item.notes + 1] = ns.T("Le tue scorte: ", "Your stock: ") .. ns.Plain(l.text) end
+		if l.i == id and type(l.text) == "string" and T.StockUnits(l) == (tonumber(l.n) or 0) and T.StockUnits(l) > 0 then item.notes[#item.notes + 1] = ns.T("Le tue scorte: ", "Your stock: ") .. ns.Plain(l.text) end
 	end
 	-- What the units held were bought for, beside what they net today.
 	local paid = ns.PaidLine and ns.PaidLine(id)
@@ -861,6 +895,15 @@ local function iconOf(id)
 	return nil
 end
 
+-- A right click on a row of an item: its menu (Never.lua N.Menu). True when
+-- it was one.
+local function itemMenu(row, item, button)
+	if button ~= "RightButton" or not (item and ns.Never) then return false end
+	if IsShiftKeyDown and IsShiftKeyDown() then return false end
+	ns.Safe(ns.Never.Menu, item, row)
+	return true
+end
+
 -- A section of clickable rows: a gold title over a hairline, then rows with
 -- the item's icon, a left and a right text; hovering shows the game's own
 -- tooltip (with this addon's prices), clicking opens the item in Market.
@@ -886,21 +929,23 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		b.right:SetPoint("RIGHT", b, "RIGHT", -2, 0)
 		-- A row's own action, else its item in the Market tab. A row with a
 		-- menu of its own (a line's sixth field) opens it on a right click;
-		-- an item's row right-clicked opens it at the auction house (or
-		-- copies its name); shift-clicked, its link goes in the chat.
+		-- an item's row right-clicked opens the item's (Never.lua: its page
+		-- at the auction house or its name, never this item); shift-clicked,
+		-- its link goes in the chat.
 		if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 		b:SetScript("OnClick", function(self, button)
 			if button == "RightButton" and self.menu then
 				ns.Safe(self.menu, self)
 				return
 			end
+			if itemMenu(self, self.item, button) then return end
 			if self.item and ns.Items and ns.Items.Click(self.item, nil, button) then return end
 			if self.click then ns.Safe(self.click) elseif self.item then ns.Safe(T.ShowItem, self.item) end
 		end)
 		-- A row's own sentences, else the game's tooltip of its item.
 		b:SetScript("OnEnter", function(self)
 			if not GameTooltip then return end
-			local hint = self.item and ns.Items and ns.Items.Hint()
+			local hint = self.item and ns.Never and ns.Never.Hint()
 			if type(self.tip) == "table" and self.tip[1] then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				for i, line in ipairs(self.tip) do
@@ -1104,8 +1149,7 @@ function T.PricesText()
 	local d = data()
 	if d then
 		local hours = math.max(0, (ns.Now() - (tonumber(d.generated) or ns.Now())) / 3600)
-		local age = hours < 1 and ns.T("meno di un'ora fa", "less than an hour ago") or string.format(ns.T("%d h fa", "%d h ago"), math.floor(hours))
-		local s = string.format(ns.T("prezzi dall'app, %s", "prices from the app, %s"), age)
+		local s = string.format(ns.T("prezzi dall'app, %s", "prices from the app, %s"), ns.AgoText(hours * 3600))
 		return hours > 12 and (TX.loss .. s .. "|r") or s
 	end
 	local scan = ns.Scan and ns.Scan.AgeText and ns.Scan.AgeText()
@@ -1218,13 +1262,15 @@ function T.KindIcon(o)
 	return KIND_ICONS[o.kind] or KIND_ICONS.default
 end
 
--- Sentences on hover, the first as the title.
-local function showLines(owner, lines)
+-- Sentences on hover, the first as the title; `hint`: what a click does, in
+-- grey under them.
+local function showLines(owner, lines, hint)
 	if not (GameTooltip and type(lines) == "table" and lines[1]) then return end
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
 	for i, line in ipairs(lines) do
 		if i == 1 then GameTooltip:AddLine(tostring(line), GOLD[1], GOLD[2], GOLD[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
 	end
+	if hint then GameTooltip:AddLine(hint, 0.6, 0.6, 0.6, true) end
 	GameTooltip:Show()
 end
 
@@ -1285,8 +1331,12 @@ local function rankRow(parent)
 	b.go:Hide()
 	b.open = openButton(b, HOME.buttonW, 20)
 	b.open:SetPoint("RIGHT", b, "RIGHT", -2, 0)
-	b:SetScript("OnClick", function(self) if self.click then ns.Safe(self.click) end end)
-	b:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
+	if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+	b:SetScript("OnClick", function(self, button)
+		if itemMenu(self, self.o and self.o.item, button) or button == "RightButton" then return end
+		if self.click then ns.Safe(self.click) end
+	end)
+	b:SetScript("OnEnter", function(self) showLines(self, self.tip, self.o and self.o.item and ns.Never and ns.T("Clic destro: mai questo oggetto, o il suo nome da copiare", "Right-click: never this item, or its name to copy") or nil) end)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	b:Hide()
 	return b
@@ -1791,8 +1841,10 @@ local function buildToday(p)
 	p.heroFigures:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -35)
 	p.guideLines = { text(p.hero, Th.Font("body"), 400) }
 	p.guideLines[1]:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -57)
-	p.hero:SetScript("OnClick", function()
+	if p.hero.RegisterForClicks then p.hero:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+	p.hero:SetScript("OnClick", function(self, button)
 		local o = T.hero and T.hero.o
+		if itemMenu(self, o and o.item, button) or button == "RightButton" then return end
 		if o and o.click then ns.Safe(o.click) end
 	end)
 	p.hero:SetScript("OnEnter", function(self) if T.hero and T.hero.tip then showLines(self, T.hero.tip) end end)
@@ -2402,14 +2454,17 @@ end
 
 -- The Market tab at the pane's size: the item's page keeps its width on
 -- the left; the market's lists on the right take the rest, and the rows
--- the height gives (fewer movers in a short window).
+-- the height gives (fewer movers in a short window). A list with nothing to
+-- show yet leaves its place to the next one.
 function T.LayoutMarket(p, w, h)
 	local rx, rw = 384, math.max(200, w - 384 - 16)
+	p.w, p.h = w, h
 	p.trend:SetWidth(rw)
 	local movers = h >= 360 and 6 or 4
 	p.movers:Resize(rx, rw)
-	p.movers:Place(-70, movers)
-	local top = -70 - 20 - movers * 20 - 12
+	p.movers:Place(p.noTrend and -48 or -70, movers)
+	local top = p.noTrend and -48 or -70
+	if not p.movers.hidden then top = top - 20 - movers * 20 - 12 end
 	p.best:Resize(rx, rw)
 	p.best:Place(top, math.max(2, math.min(#p.best.rows, math.floor((h - 4 + top - 20) / 20))))
 	for r, n in ipairs(p.notes) do
@@ -2475,28 +2530,36 @@ local function fillMarket(p)
 			pct(tonumber(trend.index)), tonumber(trend.up) or 0, tonumber(trend.down) or 0, tonumber(trend.flat) or 0)
 			.. (t.trend and "" or (TX.muted .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r")))
 	else
-		p.trend:SetText(TX.muted .. ns.T("Andamento del mercato: dopo due giorni di tue scansioni.", "Market trend: after two days of your scans.") .. "|r")
+		p.trend:SetText("")
 	end
+	-- (The room is worked out for both lists before either is filled.)
 	local movers = {}
 	-- The client's names first: the ones its auction house searches (the
 	-- app may send another language's).
 	for _, m in ipairs(t.movers or {}) do movers[#movers + 1] = { clientName(m.i) or ns.Plain(m.name or ""), pct(tonumber(m.pct)), m.i } end
 	if #movers == 0 and own then
-		for _, m in ipairs(ns.History.Movers(nil, p.movers:Capacity())) do movers[#movers + 1] = { T.Name(m.i), pct(m.pct), m.i } end
+		for _, m in ipairs(ns.History.Movers(nil, #p.movers.rows)) do movers[#movers + 1] = { T.Name(m.i), pct(m.pct), m.i } end
 	end
-	p.movers:Fill(movers, ns.T("Nessun dato: serve qualche giorno di scansioni.", "No data: a few days of scans are needed."))
 	local best = {}
 	for _, b in ipairs(t.best or {}) do best[#best + 1] = { clientName(b.i) or ns.Plain(b.name or ""), bigMoney(b.day), b.i } end
 	if #best == 0 and own then
-		for _, b in ipairs(ns.History.Best(nil, p.best:Capacity())) do best[#best + 1] = { T.Name(b.i), bigMoney(b.day), b.i } end
+		for _, b in ipairs(ns.History.Best(nil, #p.best.rows)) do best[#best + 1] = { T.Name(b.i), bigMoney(b.day), b.i } end
 	end
-	p.best:Fill(best, ns.T("Nessun dato: serve qualche ora di scansioni.", "No data: a few hours of scans are needed."))
+	-- A list with nothing yet (the scans of a few hours, of a few days) is
+	-- not drawn: the page is the item's until it has something to say.
+	p.noTrend = trend == nil
+	p.movers:SetShown(#movers > 0)
+	p.best:SetShown(#best > 0)
+	T.LayoutMarket(p, p.w or W - 20, p.h or PANE_H)
+	p.movers:Fill(movers)
+	p.best:Fill(best)
 	-- The chart's box only with an item in it.
 	p.chart:SetShown(T.item ~= nil)
 	if T.item then T.FillItem(p, T.item) else
 		p.name:SetText(ns.T("Cerca un oggetto", "Search an item"))
 		if p.toAH then p.toAH:Hide() p.copy:Hide() end
-		p.prices:SetText(TX.muted .. ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.") .. "|r")
+		p.prices:SetText(TX.muted .. (#movers + #best > 0 and ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.")
+			or ns.T("Oppure clicca un oggetto in un'altra scheda.", "Or click an item in another tab.")) .. "|r")
 		p.change:SetText("")
 		for _, bar in ipairs(p.bars) do bar:Hide() end
 		p.range:SetText("")
@@ -2548,6 +2611,12 @@ function T.ProfessionButton(card)
 		end
 		return nil
 	end
+	if card.route then
+		local leg = card.route.legs[1]
+		if leg and leg.place then
+			return { kind = "action", label = ns.T("Portami lì", "Take me there"), run = function() return ns.Gather.Go(card.route) end }
+		end
+	end
 	if card.gather then
 		return { kind = "action", label = ns.T("Dove farmare", "Where to farm"), run = function()
 			T.ShowTab("today")
@@ -2570,7 +2639,8 @@ end
 -- learn it first), nextRank = { name, at }, learn (what to do first about
 -- the recipe to learn, short; the whole of it in `tip`), status (the
 -- path's line when no step is left), there, done (at its end: after the
--- others), gather (no path: it rises by gathering), tip, button }.
+-- others), gather (it rises by gathering), route (its zones to 300,
+-- Gather.lua; nil without the world catalogue), tip, button }.
 function T.ProfessionCards()
 	local L, c = ns.Leveling, ns.Char and ns.Char()
 	local out = {}
@@ -2583,7 +2653,20 @@ function T.ProfessionCards()
 			local path, rows, skill, max
 			if slug and L.Current then path, rows, skill, max = L.Current(slug) end
 			if skill then card.skill, card.max = skill, max end
-			if path and rows then
+			-- What rises by gathering goes by its zones; mining's smelts, once
+			-- its window was read, are said on hover.
+			local G = ns.Gather
+			local route, loading
+			if G and G.SLUGS[slug or ""] then route, loading = G.Route(slug, card.skill, card.max) end
+			if route then
+				card.gather, card.route, card.there = true, route, card.skill >= 300
+				local tip = { string.format("%s %d · %s", card.label, card.skill, string.format(ns.T("fino a %d", "to %d"), 300)) }
+				for _, line in ipairs(G.Lines(route)) do tip[#tip + 1] = line end
+				local smelt = path and rows and L.NextRow(rows)
+				if smelt and smelt.kind == "c" and smelt.known then tip[#tip + 1] = string.format(ns.T("Anche fondendo: %s.", "By smelting too: %s."), L.NextText(smelt)) end
+				if route.rank and route.rank.due then card.rank = route.rank end
+				card.tip = tip
+			elseif path and rows then
 				card.target = tonumber(path.target) or 300
 				local tip = { string.format("%s %d · %s", card.label, card.skill, string.format(ns.T("fino a %d", "to %d"), tonumber(path.to) or card.target)), L.Status(path, rows, card.skill, card.max, slug) }
 				local first = rows[1]
@@ -2600,7 +2683,7 @@ function T.ProfessionCards()
 				if row and row.kind == "c" then
 					local cost = L.RowCost(row)
 					card.stretch = { from = row.from, to = row.to, crafts = row.crafts, recipe = L.Name(row.step), spell = tonumber(row.step.id), known = row.known,
-						point = cost and cost.point }
+						point = cost and cost.point, lacks = not cost and row.np and L.LacksText({ row }) or nil }
 					-- The card's line: what to do first, short (the stretch is the
 					-- line above it); the whole of it on hover (L.Explain).
 					card.learn = L.LearnStep(row, slug)
@@ -2615,7 +2698,7 @@ function T.ProfessionCards()
 					end
 				end
 				if row then
-					for i, line in ipairs(L.Explain(row, card.skill, slug)) do
+					for i, line in ipairs(L.Explain(row, card.skill, slug, path)) do
 						if i <= 4 then tip[#tip + 1] = line end
 					end
 				end
@@ -2627,6 +2710,11 @@ function T.ProfessionCards()
 				card.gather = true
 				card.tip = { card.label, ns.T("Nessun percorso da creare: sale raccogliendo. Oggi, Farm: dove farmare al tuo livello.",
 					"No path to craft: it rises as you gather. Today, Farm: where to farm at your level.") }
+				if loading then
+					if ns.Home and ns.Home.WantWorld then ns.Home.WantWorld() end
+				elseif G and G.SLUGS[slug or ""] and ns.World and ns.World.Why then
+					card.tip[#card.tip + 1] = ns.World.Why()
+				end
 			else
 				-- A crafting profession with no path yet: said, never guessed.
 				card.nopath = true
@@ -2660,8 +2748,13 @@ function T.ProfessionLines(card)
 	local one, two
 	if card.stretch then
 		local cost = card.stretch.tool and (card.stretch.cost and string.format(ns.T("una volta %s", "once %s"), ns.Coins(card.stretch.cost)))
-			or T.PointText(card.stretch.point)
+			or T.PointText(card.stretch.point) or card.stretch.lacks
 		one = (card.next or card.stretch.recipe or "") .. (cost and ("  ·  " .. cost) or "")
+	elseif card.route then
+		local G, legs = ns.Gather, card.route.legs
+		local leg = legs[1]
+		local what = leg and G.WhatText(leg, card.route.slug, 2)
+		one = leg and (G.LegText(leg, card.skill) .. (what and ("  ·  " .. what) or "")) or ""
 	elseif card.gather then
 		one = ns.T("Sale raccogliendo: nessuna ricetta da creare.", "It rises as you gather: no recipe to craft.")
 	elseif card.nopath then
@@ -2678,6 +2771,12 @@ function T.ProfessionLines(card)
 		two = TX.accent .. card.learn .. "|r"
 	elseif card.nextRank and card.nextRank.at then
 		two = TX.muted .. string.format(ns.T("Prossimo rango: %s, da abilità %d", "Next rank: %s, from skill %d"), card.nextRank.name, card.nextRank.at) .. "|r"
+	elseif card.route and card.route.legs[1] then
+		-- What the goods sell for, then the zone after this one.
+		local G, legs = ns.Gather, card.route.legs
+		local sells = G.GoodsText(legs[1], 2)
+		local after = legs[2] and string.format(ns.T("poi %s", "then %s"), G.LegText(legs[2], card.skill)) or nil
+		two = TX.muted .. (sells or "") .. ((sells and after) and "  ·  " or "") .. (after or "") .. "|r"
 	elseif card.there then
 		-- Said once, in green: the first line keeps the skill alone.
 		local done = ns.T("Sei arrivato.", "You are there.")
@@ -2925,8 +3024,8 @@ function T.Professions()
 end
 
 -- The raid night's block (Raid.lua) after a list's rows, in the room left:
--- a night's cost, the stock-up line, the items; before any night, the one
--- row that says when it fills in. A list with no row keeps its own line.
+-- a night's cost, the stock-up line, the items; nothing before the first
+-- night. A list with no row keeps its own line.
 function T.WithRaid(lines, room, empty)
 	local R = ns.Raid
 	if not (R and R.TerminalLines) then return lines end
@@ -3086,17 +3185,23 @@ end
 
 local function fillSell(p)
 	local posts = {}
-	local A = ns.NativeAuction
+	local A, Q, N2 = ns.NativeAuction, ns.Queue, ns.Native
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(l.i, false)) or 0
-		-- (Never what you keep: /ac keep.)
-		if n > 0 and not (A and A.Kept and A.Kept(l.i)) then
-			posts[#posts + 1] = { string.format("%d× %s", math.min(n, l.n or n), ns.Plain(l.name or "")), money(l.normal) .. TX.muted .. " min " .. money(l.min) .. "|r", l.i }
+		-- (Never what you keep, /ac keep, nor what your professions use: the
+		-- same units as the key posts.)
+		if Q and Q.Spare then n = math.min(tonumber(l.n) or n, Q.Spare(l.i, n)) end
+		if n > 0 and not (A and A.Kept and A.Kept(l.i)) and not (N2 and N2.UnreadFor and N2.UnreadFor(l.i)) then
+			posts[#posts + 1] = { string.format("%d× %s", n, ns.Plain(l.name or "")), money(l.normal) .. TX.muted .. " min " .. money(l.min) .. "|r", l.i }
 		end
 	end
 	if data() then
-		-- Then the app's advice on the stock (it left Today, the home now).
-		local advice = T.StockAdvice(5)
+		posts = T.SellLines(p.posts:Capacity(), posts)
+		-- Then the app's advice on the rest of the stock (it left Today, the
+		-- home now).
+		local shown = {}
+		for _, l in ipairs(posts) do if l[3] then shown[l[3]] = true end end
+		local advice = T.StockAdvice(5, shown)
 		if #advice > 0 and #posts + #advice + 2 <= p.posts:Capacity() then
 			if #posts == 0 then posts[1] = { TX.muted .. ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.") .. "|r", "" } end
 			posts[#posts + 1] = { TX.accent .. ns.T("Le tue scorte", "Your stock") .. "|r", "", nil, { ns.T("Le tue scorte", "Your stock"),
@@ -3422,13 +3527,10 @@ function T.FillServicesIdle(p, on)
 	I.ad:SetText(ns.T("Annuncio per Commercio", "Ad for Trade"))
 	for _, w in ipairs(parts) do w:Show() end
 	I.asked:SetTitle(idle.title)
-	I.asked:SetShown(true)
-	I.asked:Fill(idle.asked, ns.T("Ancora nessuna richiesta contata per i tuoi incantamenti.", "No request counted yet for your enchants."))
-	if #idle.asked == 0 and I.asked.rows[1] then
-		I.asked.rows[1].tip = { ns.T("Niente contato ancora", "Nothing counted yet"),
-			ns.T("Le richieste si contano mentre questo personaggio è in città o in una locanda con la chat leggibile.",
-				"Requests are counted while this character rests in a city or an inn with chat readable.") }
-	end
+	I.asked:SetShown(#idle.asked > 0)
+	I.asked:Fill(idle.asked)
+	I.ad:ClearAllPoints()
+	I.ad:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, #idle.asked > 0 and SV.adTop or SV.askedTop)
 	if S.Known and #S.Known() > 0 then I.ad:Enable() else I.ad:Disable() end
 end
 
@@ -3446,21 +3548,30 @@ local function fillServices(p)
 	if foot then p.funnel:Show() else p.funnel:Hide() end
 	p.title:SetText(ns.Upper(ns.T("Richieste adesso", "Requests now")))
 	T.FillServicesIdle(p, #rows == 0 and S.Enchanter())
-	-- An empty block: a short grey line, the whole sentence on hover.
-	local function empty(short, tip) return { { TX.muted .. short .. "|r", "", nil, tip } } end
+	-- The week and the services: each drawn once it has something, the next
+	-- one taking its place until then.
 	local week = S.Week()
-	local lines = T.WeekLines(week)
+	local lines, top = T.WeekLines(week), SV.weekTop
 	p.week:SetTitle(week.previous and ns.T("La settimana scorsa", "Last week") or ns.T("Questa settimana", "This week"))
-	p.week:Fill(#lines > 0 and lines or empty(ns.T("Niente contato ancora", "Nothing counted yet"), { ns.T("Niente contato ancora", "Nothing counted yet"),
-		ns.T("Le richieste si contano mentre questo personaggio è in città o in una locanda con la chat leggibile.",
-			"Requests are counted while this character rests in a city or an inn with chat readable.") }))
+	p.week:SetShown(#lines > 0)
+	p.week:Fill(lines)
+	if #lines > 0 then top = SV.logTop end
 	local s = S.ServiceSummary(SV.logRows)
 	lines = T.ServiceLogLines(s)
+	local any = #lines > 0
 	p.log:SetTitle(ns.T("I tuoi servizi", "Your services"))
-	p.log:Fill(#lines > 0 and lines or empty(ns.T("Nessun servizio ancora", "No service yet"), { ns.T("Nessun servizio ancora", "No service yet"),
-		ns.T("Uno scambio concluso con l'incantamento sull'oggetto si registra da solo.", "A trade completed with the enchant on the item is logged by itself.") }))
+	p.log:SetShown(any)
+	p.log:Place(top)
+	p.log:Fill(lines)
+	if any then top = top - (SV.logTop - SV.summaryTop) end
+	p.summary:ClearAllPoints()
+	p.summary:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, top)
+	if any then p.summary:Show() else p.summary:Hide() end
 	p.summary.text:SetText(T.ServiceSummaryText(s))
 	p.summary.tip = T.ServiceSummaryTip(s)
+	if any then top = top - (SV.summaryTop - SV.buyerTop) end
+	p.buyer:ClearAllPoints()
+	p.buyer:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, top)
 end
 
 -- The wheel over the Services tab.

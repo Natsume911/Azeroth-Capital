@@ -302,6 +302,30 @@ do
 	local order = {}
 	for k, r in ipairs(T.Recipes()) do order[k] = r.spell end
 	check(table.concat(order, " ") == "2 1 3", "the list by what comes, never leaving one out: " .. table.concat(order, " "))
+	-- One that earns less, but at a price that holds, still comes before it:
+	-- in the list of the recipes and in Today's.
+	local SMALL = 3388
+	mock.itemInfo[SMALL] = { "Small and steady", 1, 5, 0, 20, 0, 0, 1, 0 }
+	mock.cachedItems[SMALL], mock.commodities[SMALL] = true, true
+	onSale(SMALL, { { 130, 400 }, { 131, 300 } })
+	AzerothCapitalDB.schematics[4], c.recipes[4] = recipe(SMALL, "Small and steady"), true
+	AzerothCapitalDB.schematics[1], AzerothCapitalDB.schematics[2] = nil, nil
+	mock.player.money = 100000000
+	ns.Touch()
+	mock.now = mock.now + 2
+	check(C.Value(4).profit > 0 and C.Value(4).profit < C.Value(3).profit and not C.Value(4).onlyToday, "it earns less: " .. tostring(C.Value(4).profit))
+	order = {}
+	for k, r in ipairs(T.Recipes()) do order[k] = r.spell end
+	check(table.concat(order, " ") == "4 3", "what pays at today's price only comes last: " .. table.concat(order, " "))
+	local crafts = {}
+	ns.Home.OwnCrafts(crafts)
+	order = {}
+	for k, o in ipairs(crafts) do order[k] = tostring(o.item) end
+	check(table.concat(order, " ") == SMALL .. " " .. ONLY, "in Today's crafts too: " .. table.concat(order, " "))
+	AzerothCapitalDB.schematics = { [1] = recipe(DEAR, "Dear today"), [2] = recipe(STEADY, "Steady"), [3] = recipe(ONLY, "Only today") }
+	c.recipes[4] = nil
+	ns.Touch()
+	mock.now = mock.now + 2
 	-- The path to 300 counts its products at today's price, as the app's.
 	check(C.Value(1, { noDisenchant = true }).profit == 850, "the path's own sum is not moved")
 	-- A recipe on sale that pays at today's price only is no purchase.

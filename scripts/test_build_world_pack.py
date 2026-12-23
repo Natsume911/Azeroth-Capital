@@ -12,6 +12,7 @@ addon/tests/test_world.lua to check its shape in Lua (scripts/test-all.sh).
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -44,6 +45,16 @@ def builds():
                 "item:12": {"itemId": 12, "costs": {"6": 90}, "stack": 1},
             }},
         }},
+        "trainers": {"trainers": {
+            "151": {"name": "Demo Trainer 2", "positions": [pos(1429, 0.10, 0.10)], "services": {
+                "3170": {"spellId": 3170, "name": "Demo Elixir", "skill": "Alchemy", "skillRank": 20, "level": 0, "costs": {"6": 45}},
+                "2331": {"spellId": 2331, "name": "Demo Potion", "skill": "Alchemy", "skillRank": 25, "level": 0, "costs": {"5": 120}},
+            }},
+        }},
+        "npcs": {"objects": {
+            "310": {"name": "Peacebloom", "positions": [pos(1429, 0.60, 0.60)] * 2 + [pos(1436, 0.30, 0.30)] * 2},
+            "311": {"name": "Demo Statue", "positions": [pos(1429, 0.60, 0.60)] * 9},
+        }},
         "loot": {"sources": {
             "npc:200": {"windows": 10, "coins": 10, "copper": 1000, "copperWindows": 10,
                         "items": {"20": {"drops": 5, "quantity": 5}},
@@ -72,7 +83,16 @@ def builds():
             }},
         }},
         "trainers": {"trainers": {
-            "150": {"name": "Demo Trainer", "positions": [pos(1429, 0.42, 0.66)], "trainerType": 2, "tradeskill": True},
+            "150": {"name": "Demo Trainer", "positions": [pos(1429, 0.42, 0.66)], "trainerType": 2, "tradeskill": True, "services": {
+                # Its price seen by a player with a discount only in the
+                # older build: the newest regular one counts.
+                "3170": {"spellId": 3170, "name": "Demo Elixir", "skill": "Alchemy", "skillRank": 15, "level": 0, "costs": None},
+                "3101": {"spellId": 3101, "name": "Journeyman Alchemist", "skill": "Alchemy", "skillRank": 50, "level": 10, "costs": {"6": 450}},
+                # Another client's language: the profession from the other record.
+                "2331": {"spellId": 2331, "name": "데모 물약", "skill": "연금술", "skillRank": 25, "level": 0, "costs": {"5": 100}},
+                # A class spell, a line with no skill: left out.
+                "10": {"spellId": 10, "name": "Demo Blizzard", "skillRank": 0, "level": 20, "costs": {"4": 2000}},
+            }},
         }},
         "loot": {"sources": {
             "npc:200|group": {"windows": 30, "coins": 30, "copper": 3000, "copperWindows": 30,
@@ -101,7 +121,8 @@ def builds():
             "150": {"name": "Demo Trainer", "title": "Journeyman Alchemist"},
         }},
         "object_details.enUS": {"objects": {"300": {"name": "Demo Herb"}, "301": {"name": "Demo Chest"}}},
-        "npcs": {"npcs": {"100": {"name": "Demo Merchant", "side": "Alliance"}}},
+        "npcs": {"npcs": {"100": {"name": "Demo Merchant", "side": "Alliance"}},
+                 "approached": {"310": {"name": "Peacebloom", "positions": [pos(1429, 0.61, 0.61)] * 3}}},
     }
     return {OLD: old, NEW: new}
 
@@ -189,6 +210,24 @@ class Pack(unittest.TestCase):
         self.assertEqual(d["c200"], [(20, 15, 17)], "quest drops left out")
         self.assertEqual(self.pack["Z"][1429], [1436])
 
+    def test_nodes(self):
+        # Every sighting of a herb, in both builds; a zone it was seen in
+        # fewer than three times is left out, and so is what is no node.
+        self.assertEqual(self.pack["N"], {"Peacebloom": [(1429, 606, 606, 5)]})
+
+    def test_node_names(self):
+        # The nodes are the ones the addon knows the skill of.
+        with open(os.path.join(wp.ROOT, "addon", "AzerothCapital", "World.lua"), encoding="utf-8") as f:
+            world = f.read()
+        table = re.search(r"W\.NODE_SKILL = \{(.*?)\n\}", world, re.S).group(1)
+        self.assertEqual(sorted(n.lower() for n in wp.NODES), sorted(re.findall(r'\["([^"]+)"\]', table)))
+
+    def test_lessons(self):
+        # The skill of the newest build, the newest price at Neutral (one
+        # seen at Honored turned back); the ranks apart.
+        self.assertEqual(self.pack["R"], {"alchemy": [(3170, 15, 50), (2331, 25, 100)]})
+        self.assertEqual(self.pack["K"], {"alchemy": [(50, 10, 500)]})
+
     def test_farm_needs_ten_windows(self):
         """As many as the app and the addon ask for: a spot is listed by all or by none."""
         b = builds()
@@ -199,6 +238,7 @@ class Pack(unittest.TestCase):
 
     def test_lua(self):
         text = wp.render(self.pack)
+        self.assertIn('},N={\n["Peacebloom"]={1429,606,606,5},\n},R={\n["alchemy"]={3170,15,50,2331,25,100},\n},K={\n["alchemy"]={50,10,500},\n},', text)
         self.assertIn(wp.CREDIT_EN, text)
         self.assertIn(wp.CREDIT_IT, text)
         self.assertIn("Changed: selected and merged", text)

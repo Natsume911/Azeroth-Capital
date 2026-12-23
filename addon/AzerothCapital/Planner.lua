@@ -6,19 +6,26 @@
 --
 --   recipes     the profession window lists every recipe, learned or not,
 --               with what each takes and makes (Capture.lua keeps them);
+--               before it was ever opened, the game's own schematic of
+--               each recipe (P.Unopened);
 --   thresholds  the skill at which a recipe turns yellow and the skill at
 --               which it turns grey (SkillData.lua: the game's own table);
 --   learning    a recipe you do not know is counted only when the addon can
 --               say how to get it: a line of a trainer's window you opened
---               (Trainer.lua: the skill it asks and its price), or an item
---               that teaches it seen at a merchant or in your scan. No
---               guesses: a recipe with neither is left out and counted in
---               a note. An item that does not say the skill it asks is
---               counted from where the recipe turns yellow, the latest it
---               can be learned (P.LearnAt, the app's rule too);
---   ranks       what the trainer asks for a rank, when its window was read;
+--               (Trainer.lua: the skill it asks and its price), a line
+--               of a trainer's window in the world catalogue (World.lua),
+--               or an item that teaches it seen at a merchant or in your
+--               scan. No guesses: a recipe with none is left out and
+--               counted in a note. An item that does not say the skill it
+--               asks is counted from where the recipe turns yellow, the
+--               latest it can be learned (P.LearnAt, the app's rule too);
+--   ranks       what the trainer asks for a rank, when its window was read,
+--               else in the world catalogue;
 --   prices      your scan of the auction house, bought up its cheapest
 --               price levels; a merchant's price for what merchants sell;
+--               without them the prices that come with the addon. A recipe
+--               one of whose materials has no price at all is used only
+--               where no priced one goes on, and says which price it lacks;
 --   products    handed to a merchant (never for more than the materials
 --               cost); sold at the auction house only when the sales a day
 --               are known, which takes the desktop app.
@@ -42,6 +49,10 @@ local GRID = { 1, 2, 5, 10, 20, 40, 80, 160, 320, 640 }
 -- them the path would take a hundred green crafts to save a few coppers,
 -- or hop between recipes for two crafts each.
 local CRAFT_EFFORT, STEP_EFFORT = 50, 1000
+-- A recipe one of whose materials has no price: what a point on it weighs,
+-- so high that any priced recipe comes first, and a craft of it, so that
+-- among them the fewest crafts win. Never shown, never in a cost.
+local NO_PRICE_POINT, NO_PRICE_CRAFT = 1e9, 500
 -- Reagents made on the way: a bolt from cloth, not further down.
 local MAKE_DEPTH = 2
 -- The share of a product's sales counted as yours, over how many days, and
@@ -124,7 +135,78 @@ function P.Recipes(slug)
 	return out
 end
 
+-- The recipes of a profession whose window was never opened, from the
+-- game's own schematics (it answers for any recipe), in P.Recipes' shape,
+-- `known` when the game says the character has learned them. Read once a
+-- session, a few a frame; empty until read, and on a client that answers
+-- only for the open window. Second value: whether they are being read.
+local unopened = {}
+function P.Unopened(slug)
+	local e = unopened[slug]
+	if e then return e.list, e.reading end
+	e = { list = {}, reading = true }
+	unopened[slug] = e
+	local T = C_TradeSkillUI
+	if not (T and T.GetRecipeSchematic and ns.SchematicOf) then
+		e.reading = false
+		return e.list, false
+	end
+	local ids, found = {}, {}
+	for spell in pairs(P.Thresholds(slug)) do ids[#ids + 1] = spell end
+	table.sort(ids)
+	local function read(pause)
+		for n, spell in ipairs(ids) do
+			local ok, info = pcall(function() return T.GetRecipeInfo and T.GetRecipeInfo(spell) end)
+			info = ok and type(info) == "table" and info or {}
+			local name = info.name
+			if type(name) ~= "string" then
+				local get = (C_Spell and C_Spell.GetSpellName) or GetSpellInfo
+				name = get and get(spell)
+			end
+			local okS, made, effect = pcall(ns.SchematicOf, T, spell, name)
+			local rec = okS and (made or effect) or nil
+			if rec and type(name) == "string" and name ~= "" then
+				local t, min = P.Thresholds(slug)[spell], math.max(1, num(rec.min))
+				found[#found + 1] = { id = spell, name = ns.Plain(name), out = num(rec.out), yield = (min + math.max(min, num(rec.max))) / 2, r = rec.r,
+					y = t[1], g = t[2], known = info.learned == true or nil }
+			end
+			if n == 60 and #found == 0 then break end -- this client answers for none
+			if n % 20 == 0 then pause() end
+		end
+		e.list, e.reading = found, false
+		if #found > 0 then
+			P.Listed()
+			ns.Moved()
+		end
+	end
+	if ns.Later then ns.Later("later", read) else read(function() end) end
+	return e.list, e.reading
+end
+
 -- ----------------------------------------------------------- the world
+
+-- What trainers teach and what their ranks cost, as the world catalogue
+-- has it (its tables R and K: lines of trainers' windows other players
+-- opened): { [spell] = { skill, price or nil } } and { [skill the rank asks]
+-- = { character level, price or nil } }. Empty without the catalogue, and
+-- until it is loaded (Home.lua H.WantWorld, which Today, the professions
+-- and a profession's window ask; never from here: a tooltip asks for a path
+-- too); the path is then worked out again.
+local lessons, lessonsOf = {}, nil
+local function worldLoaded() return ns.World and ns.World.Loaded and ns.World.Loaded() or false end
+function P.Lessons(slug)
+	local d = worldLoaded() and ns.World.Ensure() or nil
+	if d ~= lessonsOf then lessons, lessonsOf = {}, d end
+	local e = lessons[slug]
+	if e then return e.recipes, e.ranks end
+	e = { recipes = {}, ranks = {} }
+	lessons[slug] = e
+	local rows = d and type(d.R) == "table" and d.R[slug] or {}
+	for i = 1, #rows - 2, 3 do e.recipes[rows[i]] = { rows[i + 1], rows[i + 2] > 0 and rows[i + 2] or nil } end
+	rows = d and type(d.K) == "table" and d.K[slug] or {}
+	for i = 1, #rows - 2, 3 do e.ranks[rows[i]] = { rows[i + 1], rows[i + 2] > 0 and rows[i + 2] or nil } end
+	return e.recipes, e.ranks
+end
 
 -- Items that teach a recipe, by the recipe's name in lower case: those
 -- merchants you visited sell, then those in your scan. An item named
@@ -199,6 +281,26 @@ local function requiredSkill(itemID)
 	return nil
 end
 
+-- The units held of an item, as a function: bags and bank, the mailbox as
+-- last seen, and what was bought at the auction house since (it waits in
+-- the mailbox). The mailbox is read once, at the first item asked.
+function P.Have()
+	local c = ns.Char and ns.Char() or {}
+	local mail
+	return function(item)
+		if not mail then
+			mail = {}
+			for _, h in ipairs(type(c.mail) == "table" and c.mail or {}) do
+				if type(h) == "table" and tonumber(h.i) then mail[h.i] = (mail[h.i] or 0) + (tonumber(h.n) or 0) end
+			end
+			local seen = type(c.seen) == "table" and tonumber(c.seen.mail) or 0
+			local since = ns.Queue and ns.Queue.BoughtSince and ns.Queue.BoughtSince(seen) or {}
+			for id, n in pairs(since) do mail[id] = (mail[id] or 0) + n end
+		end
+		return ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0) + (mail[item] or 0)
+	end
+end
+
 -- What the planner asks the game through. Tests give their own.
 function P.Env(slug)
 	local G = ns.Guard
@@ -220,9 +322,19 @@ function P.Env(slug)
 	function env.known(spell)
 		return (type(c.recipes) == "table" and c.recipes[spell] ~= nil) or starter[spell] == true
 	end
+	-- The skill and the price: what a trainer's window you opened said,
+	-- else what the world catalogue has of the trainers' (third value).
 	function env.trainer(r)
-		if not ns.Trainer then return nil end
-		return ns.Trainer.Fact(slug, r.out > 0 and r.out or nil, r.name)
+		local at, cost
+		if ns.Trainer then at, cost = ns.Trainer.Fact(slug, r.out > 0 and r.out or nil, r.name) end
+		if at then return at, cost, false end
+		local t = P.Lessons(slug)[r.id]
+		if t then return t[1], t[2], true end
+		return nil
+	end
+	function env.rank(rank)
+		local t = select(2, P.Lessons(slug))[rank.from]
+		return t and t[2] or nil
 	end
 	-- An item the game has not sent the facts of yet: asked for, and the
 	-- path is worked out again once they are there.
@@ -264,6 +376,13 @@ function P.Env(slug)
 			local _, value = G.Ask(item, memo)
 			if value and value > 0 then b.price = value end
 		end
+		-- No price of this house: the ones that come with the addon.
+		if not b.price and not b.levels and ns.Pack and ns.Pack.Price then
+			local packed = ns.Pack.Price(item, env.market)
+			if packed and packed > 0 then b.price, env.packed = packed, true end
+		elseif b.price and ns.PriceSource and ns.PriceSource(item) == "pack" then
+			env.packed = true
+		end
 		if not (b.vendor or b.price) then b = false end
 		books[item] = b
 		return b or nil
@@ -292,21 +411,7 @@ function P.Env(slug)
 		local ask = G.Ask(item, memo)
 		return ask and math.floor(ask * (1 - G.Cut())) or nil
 	end
-	-- Bags and bank, the mailbox as last seen, and what was bought at the
-	-- auction house since (it waits in the mailbox).
-	local mail, mailSeen
-	function env.have(item)
-		if not mail then
-			mail = {}
-			for _, h in ipairs(type(c.mail) == "table" and c.mail or {}) do
-				if type(h) == "table" and tonumber(h.i) then mail[h.i] = (mail[h.i] or 0) + (tonumber(h.n) or 0) end
-			end
-			mailSeen = type(c.seen) == "table" and tonumber(c.seen.mail) or 0
-			local since = ns.Queue and ns.Queue.BoughtSince and ns.Queue.BoughtSince(mailSeen) or {}
-			for id, n in pairs(since) do mail[id] = (mail[id] or 0) + n end
-		end
-		return ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0) + (mail[item] or 0)
-	end
+	env.have = P.Have()
 	function env.name(item)
 		local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)
 		if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(item) end
@@ -317,6 +422,8 @@ function P.Env(slug)
 		local t = ns.db and type(ns.db.trainers) == "table" and ns.db.trainers[slug]
 		return type(t) == "table" and type(t.lines) == "table" and next(t.lines) ~= nil
 	end
+	-- Whether the world catalogue has the trainers' lines.
+	function env.lessons() return next((P.Lessons(slug))) ~= nil end
 	function env.faction()
 		return ((UnitFactionGroup and UnitFactionGroup("player")) or ""):lower()
 	end
@@ -454,13 +561,13 @@ function P.Plan(input, env)
 	-- first skill they would be used at.
 	local sources, unknown, unusable = {}, 0, {}
 	for _, r in ipairs(input.recipes) do
-		if env.known(r.id) then
+		if r.known or env.known(r.id) then
 			sources[r.id] = { avail = 0, l = "known", fixed = 0 }
 		else
-			local skill, cost = env.trainer(r)
+			local skill, cost, world = env.trainer(r)
 			if skill then
 				local at = P.LearnAt(r.y, nil, skill)
-				sources[r.id] = { avail = at, l = "trainer", ls = at, fixed = num(cost), cost = cost }
+				sources[r.id] = { avail = at, l = "trainer", ls = at, fixed = num(cost), cost = cost, world = world or nil }
 			else
 				local it = env.recipeItem(r)
 				if it then
@@ -531,29 +638,30 @@ function P.Plan(input, env)
 			unusable[#unusable + 1] = { r = r, why = "cooldown", at = math.max(src.avail, from) }
 		elseif src and usable(r) and src.avail < goal and r.g > math.max(from, src.avail) then
 			local at = math.max(src.avail, from)
-			local curve, unpriced = {}, nil
-			for _, n in ipairs(GRID) do
+			local curve, lacks = {}, {}
+			for i, n in ipairs(GRID) do
 				local cost = 0
 				for _, g in ipairs(r.r) do
 					local units = n * num(g[2])
 					local u = unit(g[1], at, units, MAKE_DEPTH, r.id)
-					if not u then
-						unpriced = unpriced or g[1]
-						cost = nil
-						break
+					if u then
+						cost = cost + u * units
+					elseif i == 1 then
+						lacks[#lacks + 1] = g[1]
 					end
-					cost = cost + u * units
 				end
-				if not cost then break end
 				curve[#curve + 1] = cost
 			end
-			if #curve == #GRID then
-				local vendor, auction, takes = outlets(r.out)
-				options[#options + 1] = { r = r, src = src, avail = at, fixed = src.fixed, curve = curve, vendor = vendor, auction = auction, cap = takes, per = r.yield }
-			else
-				missing = missing + 1 -- a material has no price
-				unusable[#unusable + 1] = { r = r, why = "price", item = unpriced, at = at }
+			local vendor, auction, takes = outlets(r.out)
+			local o = { r = r, src = src, avail = at, fixed = src.fixed, curve = curve, vendor = vendor, auction = auction, cap = takes, per = r.yield }
+			if #lacks > 0 then
+				-- A material has no price: this recipe goes on only where no
+				-- priced one does, its products counted for nothing.
+				o.np, o.vendor, o.auction, o.cap = lacks, 0, 0, 0
+				missing = missing + 1
+				unusable[#unusable + 1] = { r = r, why = "price", item = lacks[1], at = at }
 			end
+			options[#options + 1] = o
 		end
 	end
 	-- What the first `n` crafts cost net of what their products bring: the
@@ -575,7 +683,7 @@ function P.Plan(input, env)
 			end
 		end
 		local units = o.per * n
-		return math.max(0, materials - units * o.vendor) - math.max(0, o.auction - o.vendor) * math.min(o.cap, units) + CRAFT_EFFORT * n
+		return math.max(0, materials - units * o.vendor) - math.max(0, o.auction - o.vendor) * math.min(o.cap, units) + (CRAFT_EFFORT + (o.np and NO_PRICE_CRAFT or 0)) * n
 	end
 	-- What the stretch from a to b costs on a recipe as the first pass
 	-- prices it (crafts counted from the first skill it can be used at):
@@ -594,18 +702,19 @@ function P.Plan(input, env)
 	local best, via = { [0] = 0 }, {}
 	for i = 1, span do best[i] = math.huge end
 	local runs = {}
-	for k = 1, #options do runs[k] = { start = math.huge, startAt = 0, crafts = 0 } end
+	for k = 1, #options do runs[k] = { start = math.huge, startAt = 0, crafts = 0, points = 0 } end
 	for i = 0, span - 1 do
 		local s = from + i
 		for k, o in ipairs(options) do
 			if o.avail <= s and o.r.g > s then
 				local run = runs[k]
-				local soFar = net(o, run.crafts)
+				local weight = o.np and NO_PRICE_POINT or 0
+				local soFar = net(o, run.crafts) + weight * run.points
 				if best[i] < math.huge and best[i] - soFar < run.start then
 					run.start, run.startAt = best[i] - soFar, i
 				end
-				run.crafts = run.crafts + 1 / chance(o.r.y, o.r.g, s)
-				local total = run.start + net(o, run.crafts) + o.fixed + STEP_EFFORT
+				run.crafts, run.points = run.crafts + 1 / chance(o.r.y, o.r.g, s), run.points + 1
+				local total = run.start + net(o, run.crafts) + weight * run.points + o.fixed + STEP_EFFORT
 				if total < best[i + 1] then
 					best[i + 1] = total
 					via[i + 1] = { k, run.startAt }
@@ -640,12 +749,13 @@ function P.Plan(input, env)
 	-- three), and the recipes that give points there and could not be used.
 	local function alternatives(k, a, b, first, crafts)
 		local chosen = options[k]
+		if chosen.np then return {} end -- nothing priced goes here
 		local ownTime, ownGold = stretchOn(chosen, a, b)
 		if not ownTime then return {} end
 		local ownFixed = first and chosen.fixed or 0
 		local found = {}
 		for _, o in ipairs(options) do
-			if o.r.id ~= chosen.r.id then
+			if o.r.id ~= chosen.r.id and not o.np then
 				local time, gold, n = stretchOn(o, a, b)
 				if time then
 					local fixed = onPath[o.r.id] and 0 or o.fixed
@@ -660,8 +770,8 @@ function P.Plan(input, env)
 		for i = 1, math.min(3, #found) do out[i] = found[i] end
 		return out
 	end
-	local function excluded(a, b)
-		local found, seen = {}, {}
+	local function excluded(a, b, chosen)
+		local found, seen = {}, { [chosen] = true }
 		for _, u in ipairs(unusable) do
 			if u.at < b and u.r.g > a and not seen[u.r.id] then
 				seen[u.r.id] = true
@@ -725,6 +835,7 @@ function P.Plan(input, env)
 		local before, _, beforeShort = buyTotal(env, item, e.n)
 		local after, vendor, afterShort = buyTotal(env, item, e.n + need)
 		before, beforeShort = before or 0, beforeShort or 0
+		if after == nil then line.np, e.np = true, true end
 		after, afterShort = after or before, afterShort or (beforeShort + need)
 		-- (An essence's gold moves by whole units of the other one of its
 		-- tier: never less for more units. Bought the other way before and
@@ -753,7 +864,7 @@ function P.Plan(input, env)
 				local step = {
 					k = "c", id = o.r.id, n = o.r.name, a = a, b = b, y = o.r.y, g = o.r.g, x = crafts, c = 0, r = 0, v = 0,
 					l = o.src.l, ls = o.src.ls or 0, li = o.src.li or 0, p = o.r.out, made = 0, kept = 0, ah = 0, ve = 0, m = {}, t = {},
-					src = o.src,
+					src = o.src, np = o.np,
 				}
 				local first = not learned[o.r.id]
 				if first then
@@ -762,7 +873,7 @@ function P.Plan(input, env)
 				elseif o.src.l ~= "known" then
 					step.l, step.src = "known", { l = "known" }
 				end
-				step.alts, step.unused = alternatives(st[1], a, b, first, crafts), excluded(a, b)
+				step.alts, step.unused = alternatives(st[1], a, b, first, crafts), excluded(a, b, o.r.id)
 				for _, g in ipairs(o.r.r) do obtain(step, g[1], crafts * num(g[2]), num(g[2]), nil, a, MAKE_DEPTH, o.r.id) end
 				for _, m in ipairs(step.m) do step.c = step.c + m[6] end
 				if o.r.out > 0 then
@@ -772,6 +883,42 @@ function P.Plan(input, env)
 					table.insert(madeBy[o.r.out], #steps + 1)
 				end
 				steps[#steps + 1] = step
+			end
+		end
+	end
+
+	-- The essences held that give, converted, the other one of their tier
+	-- the path would buy: their gold comes off its cost, from the first
+	-- lines that buy it, and what is left is bought from the cheapest
+	-- again. (The lines keep what they lack: the list to buy takes those
+	-- off as the bags are then, Leveling.lua L.FromHeld.) The engine's
+	-- leveling.rs `from_held`.
+	local D = ns.Disenchant
+	for _, item in ipairs(order) do
+		local e = bought[item]
+		local other, greater
+		if D and D.EssencePair and D.EssenceHeld and e.n > 0 and not (e.np or e.vendor) then other, greater = D.EssencePair(item) end
+		if other then
+			local spare = math.max(0, num(env.have(other)))
+			for _, c in ipairs(steps) do
+				for _, m in ipairs(c.m) do if m[1] == other then spare = spare - m[2] end end
+			end
+			local own, left = env.book(item), env.spare and env.spare(item)
+			local _, _, covers = D.EssenceHeld(e.n, greater, spare, env.spare and env.spare(other), own and own.price, left)
+			local given, at = covers or 0, 0
+			for _, c in ipairs(covers and steps or {}) do
+				for _, m in ipairs(c.m) do
+					if m[1] == item and m[4] > 0 then
+						local take = math.min(given, m[4])
+						given = given - take
+						local n = m[4] - take
+						local cost = n > 0 and math.max(0, num((buyTotal(env, item, at + n))) - num((buyTotal(env, item, at)))) or 0
+						at = at + n
+						c.c = c.c - m[6]
+						m[6] = math.floor(cost + 0.5)
+						c.c = c.c + m[6]
+					end
+				end
 			end
 		end
 	end
@@ -802,7 +949,14 @@ function P.Plan(input, env)
 	for _, c in ipairs(steps) do
 		path.crafts, path.cost, path.recipes, path.back = path.crafts + c.x, path.cost + c.c, path.recipes + c.r, path.back + c.v
 		path.all = (path.all or 0) + (c.all or c.v)
-		c.alt = P.AltLine(c.alts, c.unused, env)
+		for _, id in ipairs(c.np or {}) do
+			path.np = path.np or {}
+			if not path.np[id] then
+				path.np[id] = true
+				path.np[#path.np + 1] = id
+			end
+		end
+		c.alt = (not c.np or #c.unused > 0) and P.AltLine(c.alts, c.unused, env) or nil
 		c.t = P.CraftLines(c, env)
 		c.t[#c.t + 1] = c.alt
 		c.src = nil
@@ -811,8 +965,10 @@ function P.Plan(input, env)
 	-- Each rank right before the first craft that needs it, with what its
 	-- trainer asks when the window was read.
 	local ranksDue = {}
-	for _, t in ipairs(toLearn) do
-		if reached > t.before or (reached == t.before and reached < target) then
+	for k, t in ipairs(toLearn) do
+		-- (The next rank even where the path stops before it: when it can be
+		-- learned and where is known all the same.)
+		if k == 1 or reached > t.before or (reached == t.before and reached < target) then
 			local r = P.RankStep(input.slug, t.rank, math.max(t.before, from), env, t.before)
 			ranksDue[#ranksDue + 1] = r
 			if r.fk then path.fees = path.fees + num(r.fee) else path.unread = path.unread + 1 end
@@ -833,7 +989,7 @@ function P.Plan(input, env)
 	table.sort(order, function(a, b) return a < b end)
 	for _, item in ipairs(order) do
 		local e = bought[item]
-		if e.n > 0 then
+		if e.n > 0 and not e.np then
 			-- (An essence bought as the other one of its tier: its gold, and how.)
 			local total, _, short = directTotal(env, item, e.n)
 			local cv = P.Convert(env, item, e.n, total, short)
@@ -846,8 +1002,11 @@ function P.Plan(input, env)
 	end
 
 	-- Why the path ends where it does, and what would take it further.
-	if reached < goal and stop == "" then
-		path.stop = string.format(T("Da %d nessuna ricetta che conosco dà punti a un prezzo noto.", "From %d no recipe I know of gives points at a known price."), reached)
+	if input.closed and #steps == 0 then
+		path.stop = T("Apri la professione una volta: leggo le sue ricette e calcolo il percorso.", "Open the profession once: I read its recipes and work out the path.")
+	elseif reached < goal and stop == "" then
+		path.stop = string.format((env.trainerRead() or (env.lessons and env.lessons())) and T("Da %d nessuna ricetta che conosco dà punti.", "From %d no recipe I know of gives points.")
+			or T("Da %d nessuna ricetta che conosco dà punti: apri il tuo istruttore, leggo cosa insegna.", "From %d no recipe I know of gives points: open your trainer, I read what they teach."), reached)
 	end
 	path.notes = P.Notes(path, env)
 	return path
@@ -902,8 +1061,11 @@ function P.RankStep(slug, rank, at, env, before)
 	local fee, known = 0, true
 	if not how or how.how == "trainer" then
 		fee = ns.Trainer and ns.Trainer.RankFee and ns.Trainer.RankFee(slug, rank, before) or nil
+		local world = fee == nil and env.rank and env.rank(rank) or nil
+		fee = fee or world
 		known = fee ~= nil
-		lines[#lines + 1] = known and string.format(T("All'istruttore costa %s (letto nella sua finestra).", "At the trainer it costs %s (read in the trainer's window)."), money(fee))
+		lines[#lines + 1] = world and string.format(T("All'istruttore costa %s (dal catalogo del mondo).", "At the trainer it costs %s (from the world catalogue)."), money(fee))
+			or known and string.format(T("All'istruttore costa %s (letto nella sua finestra).", "At the trainer it costs %s (read in the trainer's window)."), money(fee))
 			or T("Il prezzo dell'istruttore non è ancora noto: aprilo e lo leggo.", "The trainer's price is not known yet: open the trainer and it is read.")
 	end
 	local note = guide.notes and guide.notes[rank.key]
@@ -963,6 +1125,16 @@ local function colourOf(y, g, s)
 	return 2
 end
 
+-- «manca il prezzo di Goldthorn», «mancano i prezzi di Goldthorn, Liferoot
+-- e altri 2»: the materials no price is known of (item numbers).
+function P.LacksText(items, name)
+	local shown = {}
+	for i = 1, math.min(2, #items) do shown[i] = tostring(name(items[i])) end
+	local more = #items - #shown
+	if #items == 1 then return string.format(T("manca il prezzo di %s", "no price for %s"), shown[1]) end
+	return string.format(more == 0 and T("mancano i prezzi di %s", "no prices for %s") or T("mancano i prezzi di %s e altri %d", "no prices for %s and %d more"), table.concat(shown, ", "), more)
+end
+
 -- A craft step's sentences, as the app writes them.
 function P.CraftLines(c, env)
 	local lines, points = {}, c.b - c.a
@@ -980,7 +1152,10 @@ function P.CraftLines(c, env)
 			math.floor(chance(c.y, c.g, c.a) * 100 + 0.5), endChance)
 	end
 	local src = c.src or {}
-	if src.l == "trainer" then
+	if src.l == "trainer" and src.world then
+		lines[#lines + 1] = src.cost and string.format(T("La ricetta: dall'istruttore da abilità %d (%s), dal catalogo del mondo.", "The recipe: from the trainer from skill %d (%s), from the world catalogue."), src.ls, money(src.cost))
+			or string.format(T("La ricetta: dall'istruttore da abilità %d, dal catalogo del mondo.", "The recipe: from the trainer from skill %d, from the world catalogue."), src.ls)
+	elseif src.l == "trainer" then
 		lines[#lines + 1] = src.cost and string.format(T("La ricetta: dall'istruttore da abilità %d (%s), letto nella sua finestra.", "The recipe: from the trainer from skill %d (%s), read in the trainer's window."), src.ls, money(src.cost))
 			or string.format(T("La ricetta: dall'istruttore da abilità %d, letto nella sua finestra.", "The recipe: from the trainer from skill %d, read in the trainer's window."), src.ls)
 	elseif src.l == "vendor" or src.l == "auction" then
@@ -998,10 +1173,12 @@ function P.CraftLines(c, env)
 		if m[3] > 0 then detail[#detail + 1] = string.format(T("%d li hai", "%d you have"), m[3]) end
 		if m[7] == "craft" then
 			detail[#detail + 1] = string.format(T("%d li fai con «%s»", "%d made with “%s”"), m[2] - m[3], tostring(m.with))
+		elseif m.np then
+			detail[#detail + 1] = string.format(T("%d da comprare, prezzo sconosciuto", "%d to buy, price unknown"), m[4])
 		elseif m[4] > 0 then
 			detail[#detail + 1] = string.format("%d %s %s", m[4], m[7] == "vendor" and T("dal mercante,", "from a merchant,") or T("all'asta,", "at auction,"), money(m[6]))
 		end
-		if m[5] > 0 then detail[#detail + 1] = string.format(T("%d non in vendita ora", "%d not on sale now"), m[5]) end
+		if m[5] > 0 and not m.np then detail[#detail + 1] = string.format(T("%d non in vendita ora", "%d not on sale now"), m[5]) end
 		if #detail > 0 then part = part .. " (" .. table.concat(detail, "; ") .. ")" end
 		parts[#parts + 1] = part
 	end
@@ -1019,6 +1196,10 @@ function P.CraftLines(c, env)
 				"At the auction house, at today's prices, they would be worth %s after the cut: I do not count on it, because how many sell a day only the app knows."), money(c.all))
 		end
 	end
+	if c.np then
+		lines[#lines + 1] = string.format(T("Costo non noto: %s.", "Cost unknown: %s."), P.LacksText(c.np, env.name))
+		return lines
+	end
 	local net = c.c + c.r - c.v
 	lines[#lines + 1] = net > 0 and string.format(T("Costo netto %s: %s a punto.", "Net cost %s: %s a point."), money(net), money(net / math.max(1, points)))
 		or string.format(T("Si ripaga: ne esci con %s.", "It pays for itself: you come out with %s."), money(-net))
@@ -1034,6 +1215,8 @@ function P.Notes(path, env)
 		notes[#notes + 1] = T("Prezzi: quelli di Auctionator. Una scansione all'asta li aggiorna e conta quante unità sono in vendita.", "Prices: Auctionator's. A scan at the auction house refreshes them and counts the units on sale.")
 	elseif env.source == "app" then
 		notes[#notes + 1] = T("Prezzi: quelli dell'app.", "Prices: the app's.")
+	elseif env.packed then
+		notes[#notes + 1] = T("Prezzi: quelli inclusi nell'addon. Apri la casa d'aste e diventano quelli di oggi.", "Prices: the ones that come with the addon. Open the auction house and they become today's.")
 	else
 		notes[#notes + 1] = T("Nessun prezzo d'asta: apri la casa d'aste, la scansione parte da sola.", "No auction prices: open the auction house, the scan starts by itself.")
 	end
@@ -1046,7 +1229,12 @@ function P.Notes(path, env)
 		notes[#notes + 1] = T("Alcuni prezzi dei mercanti sono stimati da quanto il mercante paga l'oggetto: apri un mercante di forniture e diventano i suoi.",
 			"Some merchant prices are estimated from what a merchant pays for the item: open a trade supplies merchant and they become the merchant's own.")
 	end
-	if env.trainerRead and not env.trainerRead() then
+	if env.source ~= "none" and env.packed then
+		notes[#notes + 1] = T("Dove mancava un prezzo di questa casa d'aste: quelli inclusi nell'addon.", "Where this auction house had no price: the ones that come with the addon.")
+	end
+	if env.lessons and env.lessons() then
+		notes[#notes + 1] = T("Cosa insegnano gli istruttori e a che prezzo: dal catalogo del mondo, finché non apri il tuo.", "What trainers teach and at what price: from the world catalogue, until you open yours.")
+	elseif env.trainerRead and not env.trainerRead() then
 		notes[#notes + 1] = T("Apri il tuo istruttore: leggo cosa insegna, a che abilità e a che prezzo, e il percorso lo userà.", "Open your trainer: I read what they teach, at which skill and price, and the path will use it.")
 	end
 	if num(path.unknown) > 0 then
@@ -1054,10 +1242,10 @@ function P.Notes(path, env)
 			"%d more recipes are not counted: they are learned from an item I have not seen on sale, or from a trainer you have not opened yet."), path.unknown)
 	end
 	if num(path.missing) > 0 then
-		notes[#notes + 1] = string.format(T("%d ricette non sono contate: un loro materiale non ha prezzo.", "%d recipes are not counted: one of their materials has no price."), path.missing)
+		notes[#notes + 1] = string.format(T("%d ricette hanno un materiale senza prezzo: le uso solo dove nessun'altra dà punti.", "%d recipes have a material with no price: I use them only where no other gives points."), path.missing)
 	end
 	if num(path.fees) > 0 then
-		notes[#notes + 1] = string.format(T("I ranghi sul percorso costano %s all'istruttore (letto nella sua finestra).", "The ranks on the way cost %s at the trainer (read in the trainer's window)."), money(path.fees))
+		notes[#notes + 1] = string.format(T("I ranghi sul percorso costano %s all'istruttore.", "The ranks on the way cost %s at the trainer."), money(path.fees))
 	end
 	if num(path.unread) > 0 then
 		notes[#notes + 1] = string.format(num(path.unread) == 1 and T("Il prezzo dell'istruttore per %d rango non è ancora noto: aprilo e lo leggo.", "The trainer's price of %d rank is not known yet: open the trainer and it is read.")
@@ -1068,9 +1256,13 @@ end
 
 -- ------------------------------------------------------------ in the game
 
--- The path of a profession from what the addon knows now, or nil when it
--- has listed none of its recipes. Worked out again only when something it
--- rests on changes (skill, scan, recipes known, trainer lines).
+-- The path of a profession from what the addon knows now. One whose window
+-- was never opened (`closed`) goes by the game's schematics and the
+-- trainers' lines, for the game's list of what the character knows is not
+-- read yet; without those it still has its ranks. nil for a profession
+-- with no recipes, or that the character does not have. Worked out again
+-- only when something it rests on changes (skill, scan, recipes known,
+-- trainer lines).
 local cache = {}
 function P.For(slug, name)
 	if not (slug and ns.db and ns.SkillData) then return nil end
@@ -1091,19 +1283,42 @@ function P.For(slug, name)
 	local scan = ns.Scan and ns.Scan.Last()
 	local trainer = ns.db.trainers and ns.db.trainers[slug]
 	local d = ns.AppData and ns.AppData()
+	local world = worldLoaded()
 	local key = table.concat({ skill, cap, num(c.level), known, scan and num(scan.at) or 0, trainer and num(trainer.at) or 0, d and num(d.generated) or 0,
 		ns.MerchantStamp and ns.MerchantStamp() or 0, P.listed or 0, ns.Language and ns.Language() or "", ns.Scan and ns.Scan.Market and ns.Scan.Market() or "",
 		-- What was bought and what the mailbox holds change what is to buy.
-		ns.Queue and ns.Queue.Log and #(ns.Queue.Log().log or {}) or 0, type(c.seen) == "table" and num(c.seen.mail) or 0 }, ":")
+		ns.Queue and ns.Queue.Log and #(ns.Queue.Log().log or {}) or 0, type(c.seen) == "table" and num(c.seen.mail) or 0, world and 1 or 0, ns.Never and ns.Never.Stamp() or 0 }, ":")
 	local hit = cache[slug]
 	-- Same facts, same path; but one worked out while the game had not yet
 	-- sent an item's name or price is worked out again a little later.
 	local again = hit and hit.key == key and hit.pending and hit.tries < MAX_TRIES and ns.Now() - hit.at >= RETRY
 	if hit and hit.key == key and not again then return hit.path end
 	local recipes = P.Recipes(slug)
-	if #recipes == 0 then return nil end
+	local closed = #recipes == 0
+	if closed then
+		-- (Mining's recipes are its smelts: until its window is opened, it
+		-- goes by its route, Gather.lua.)
+		if not (type(ns.SkillData.lines) == "table" and ns.SkillData.lines[slug]) or slug == "mining" then return nil end
+		recipes = P.Unopened(slug)
+	end
+	-- What the player never wants offered is neither made nor bought.
+	local never = 0
+	if ns.Never and next(ns.Never.Items()) ~= nil then
+		local allowed = {}
+		for _, r in ipairs(recipes) do
+			if ns.Never.InRecipe(r) then never = never + 1 else allowed[#allowed + 1] = r end
+		end
+		recipes = allowed
+	end
 	local env = P.Env(slug)
-	local path = P.Plan({ slug = slug, name = name or slug, skill = skill, cap = cap, level = num(c.level), recipes = recipes }, env)
+	local path = P.Plan({ slug = slug, name = name or slug, skill = skill, cap = cap, level = num(c.level), recipes = recipes, closed = closed }, env)
+	path.closed = closed or nil
+	if never > 0 then
+		path.notes[#path.notes + 1] = string.format(T("Ricette lasciate fuori perché usano un oggetto che non vuoi più vedere: %d.", "Recipes left out because they use an item you never want offered: %d."), never)
+	end
+	if closed then
+		table.insert(path.notes, 2, T("Non so ancora quali ricette conosci: apri la professione una volta e il percorso parte da quelle.", "I do not know yet which recipes you know: open the profession once and the path starts from them."))
+	end
 	cache[slug] = { key = key, path = path, pending = env.pending == true, at = ns.Now(), tries = again and hit.tries + 1 or 0 }
 	return path
 end
@@ -1164,7 +1379,10 @@ function P.ReadSources()
 	return n
 end
 
-ns.On("TRADE_SKILL_SHOW", function() ns.Debounce("sources", 1, P.ReadSources) end)
+ns.On("TRADE_SKILL_SHOW", function()
+	if ns.Home and ns.Home.WantWorld then ns.Home.WantWorld() end
+	ns.Debounce("sources", 1, P.ReadSources)
+end)
 ns.On("TRADE_SKILL_LIST_UPDATE", function() ns.Debounce("sources", 1, P.ReadSources) end)
 
 -- For /ac selftest: what the planner has to work with.

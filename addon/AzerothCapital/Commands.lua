@@ -43,6 +43,8 @@ local function help(all)
 	print("  /ac guard — " .. T("il prezzo giusto quando vendi on/off", "the right price when you post on/off") .. OPT)
 	print("  /ac keep [" .. T("oggetto", "item") .. "] — " .. T("lo tieni: la lista di vendita, gli angoli verdi e il tasto Prossimo passo non lo propongono più; senza oggetto, quelli che tieni; /ac unkeep <oggetto> lo ripropone",
 		"you keep it: the sell list, the green corners and the Next step key no longer offer it; with no item, what you keep; /ac unkeep <item> offers it again"))
+	print("  /ac never [" .. T("oggetto", "item") .. "] — " .. T("mai più proposto, né da comprare né da vendere né da creare; di nuovo, lo ripropone; senza oggetto, l'elenco",
+		"never offered again, to buy, to sell or to make; once more, offered again; with no item, the list"))
 	print("  /ac sound — " .. T("suono degli avvisi on/off", "alert sound on/off") .. OPT)
 	print("  /ac rivals [" .. T("nome", "name") .. "] — " .. T("chi vende sotto le tue aste: quante volte, su cosa, quando; con un nome, un sussurro pronto nella chat (lo mandi tu)", "who sells under your auctions: how often, on what, when; with a name, a whisper ready in the chat box (you send it)"))
 	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. T("affari col mercante: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse (avvisi e suono anche nelle Opzioni)",
@@ -163,7 +165,8 @@ local function price(arg)
 end
 
 -- /ac keep [item], /ac unkeep <item>: what the player keeps, never offered
--- for sale (NativeAuction.lua A.Keep); with no item, the list.
+-- for sale (NativeAuction.lua A.Keep); with no item, the list. What is never
+-- to be offered at all is Never.lua's (/ac never).
 local function keep(arg, on)
 	local A = ns.NativeAuction
 	if not (A and A.Keep) then return end
@@ -194,6 +197,7 @@ local function keep(arg, on)
 		ns.Print(string.format(T("«%s»: lo tieni, non te lo propongo più per la vendita. /ac unkeep lo ripropone.", "“%s”: you keep it, no longer offered for sale. /ac unkeep offers it again."), name))
 	elseif A.Kept(id) then
 		A.Keep(id, false)
+		if ns.Never and ns.Never.Is(id) then ns.Never.Set(id, false) end
 		ns.Print(string.format(T("«%s»: di nuovo proposto per la vendita, quando rende.", "“%s”: offered for sale again, when it pays."), name))
 	else
 		ns.Print(string.format(T("«%s» non è tra quelli che tieni.", "“%s” is not among what you keep."), name))
@@ -276,6 +280,8 @@ local function handler(msg)
 		keep(rest, true)
 	elseif cmd == "unkeep" then
 		keep(rest, false)
+	elseif cmd == "never" or cmd == "mai" then
+		if ns.Never then ns.Never.Command(rest) end
 	elseif cmd == "shop" then
 		shop()
 	elseif cmd == "mark" then
@@ -516,6 +522,9 @@ ns.COMMAND_GROUPS = {
 		{ cmd = "keep", usage = { "keep [oggetto]", "keep [item]" }, label = { "Tieni, non vendere", "Keep, don't sell" }, arg = { hint = { "nome, link o ID", "name, link or ID" }, optional = true },
 			tip = { "Un oggetto che tieni: la lista di vendita, gli angoli verdi e il tasto Prossimo passo non lo propongono più. Senza oggetto, quelli che tieni; /ac unkeep lo ripropone.",
 				"An item you keep: the sell list, the green corners and the Next step key no longer offer it. With no item, what you keep; /ac unkeep offers it again." } },
+		{ cmd = "never", usage = { "never [oggetto]", "never [item]" }, label = { "Mai questo oggetto", "Never this item" }, arg = { hint = { "nome, link o ID", "name, link or ID" }, optional = true },
+			tip = { "Un oggetto che non vuoi più vedere proposto, né da comprare né da vendere né da creare (anche: clic destro su una riga). Senza oggetto, l'elenco, per riproporli.",
+				"An item you never want offered again, to buy, to sell or to craft (also: right-click a row). With no item, the list, to offer them again." } },
 		{ cmd = "rivals", usage = { "rivals [nome]", "rivals [name]" }, label = { "Chi ti batte", "Who undercuts you" }, arg = { hint = { "un nome (facoltativo)", "a name (optional)" }, optional = true },
 			tip = { "Chi ha venduto sotto le tue aste negli ultimi 30 giorni: quante volte, su cosa, quando. Con un nome, un sussurro a quel giocatore nella chat: lo scrivi e lo mandi tu.",
 				"Who sold under your auctions in the last 30 days: how often, on what, when. With a name, a whisper to that player in the chat box: you write and send it." } },

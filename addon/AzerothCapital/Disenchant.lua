@@ -398,6 +398,27 @@ function D.EssenceBuy(n, greater, own, other, spare)
 	return units, extra, worth
 end
 
+-- What `held` spare units of the other essence of the tier give of the `n`
+-- needed (`greater`: the greater one is needed): three lesser a greater, a
+-- greater three lesser. Returns the units to convert, what they make and
+-- how many of those are needed; nil when they are worth clearly more sold
+-- (`sells`, what one of them nets) than what they would replace costs
+-- (`costs` a unit needed, `left` what a lesser left over by a split nets),
+-- over a tenth more; a price not known holds nothing back. The engine's
+-- disenchant.rs `essence_held` (fixtures/parity.lua's `essence_held`).
+D.HELD_WORTH_SELLING = 11 -- (tenths)
+function D.EssenceHeld(n, greater, held, sells, costs, left)
+	n, held = math.floor(tonumber(n) or 0), math.floor(tonumber(held) or 0)
+	if n <= 0 or held <= 0 then return nil end
+	local units = greater and math.min(n, math.floor(held / 3)) * 3 or math.min(held, math.ceil(n / 3))
+	if units <= 0 then return nil end
+	local made = greater and units / 3 or units * 3
+	local covers = math.min(made, n)
+	sells, costs = tonumber(sells), tonumber(costs)
+	if sells and costs and sells * units * 10 > (costs * covers + (tonumber(left) or 0) * (made - covers)) * D.HELD_WORTH_SELLING then return nil end
+	return units, made, covers
+end
+
 -- A purchase by way of the other essence ({ way = "split" | "join", n (the
 -- other one's units), cost (their gold), wanted (the units needed),
 -- direct (what those cost as they are, nil: fewer on sale) }): what a
@@ -791,6 +812,12 @@ function D.Head(a)
 		return T("Si equivalgono", "They are even"), GREY, v.merchant or v.auction or v.de, "net"
 	elseif best == "none" then
 		return T("Nessun prezzo noto", "No known price"), GREY
+	end
+	-- This house was read within the hour and nobody was selling one: opening
+	-- it again would say no more.
+	local scan = ns.Scan and ns.Scan.Current and ns.Scan.Current()
+	if scan and ns.Now() - (tonumber(scan.at) or 0) < 3600 then
+		return T("Prezzo all'asta sconosciuto: nessuno in vendita nell'ultima scansione", "Auction price unknown: none on sale in your last scan"), ORANGE
 	end
 	return T("Prezzo all'asta sconosciuto: apri la casa d'aste", "Auction price unknown: open the auction house"), ORANGE
 end
