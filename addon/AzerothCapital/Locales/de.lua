@@ -647,6 +647,7 @@ ns.AddCatalogue("de", {
 	["Crafting it costs %s less a unit (%s knows the recipe)."] = "Herstellen kostet %s weniger pro Stück (%s kennt das Rezept).",
 	["Crafting what you can: %s."] = "Stelle her, was du kannst: %s.",
 	["Creature tooltip: what a kill is worth"] = "Kreatur-Tooltip: was ein Kill wert ist",
+	["Creature with no name in the data"] = "Kreatur ohne Namen in den Daten",
 	["Crit"] = "Krit",
 	["Crusader"] = "Kreuzfahrer",
 	["Ctrl+C copies"] = "Strg+C kopiert",

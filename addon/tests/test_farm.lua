@@ -158,6 +158,12 @@ do
 	check(n1 == 0 and all1 == W.TOP, string.format("from Desolace: %d of %d spots in the Horde's home zones", n1, all1))
 	local n2 = homes(1411)
 	check(n2 > 0, "standing in Durotar: its spots, " .. n2)
+	-- A creature the catalogue has no name for: said so, not by a number.
+	local named = spots(12)[1]
+	local was = AzerothCapitalWorldData.W[named.key][1]
+	AzerothCapitalWorldData.W[named.key][1] = ""
+	check(has(W.SourceText(named.key, true), "Creature with no name in the data"), "no name in the catalogue: " .. tostring(W.SourceText(named.key, true)))
+	AzerothCapitalWorldData.W[named.key][1] = was
 	at(1429)
 	-- In combat nothing is worked out.
 	W.cache, W.lists = {}, {}

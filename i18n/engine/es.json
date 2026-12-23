@@ -204,6 +204,7 @@
  "Craft {crafts}× {recipe} with {crafter}: +{total_gain} over selling.": "Crea {crafts}× {recipe} con {crafter}: +{total_gain} frente a vender.",
  "Craft {n}": "Crea {n}",
  "Craft {n} (cooldown ready)": "Crea {n} (reutilización lista)",
+ "Creature with no name in the data": "Criatura sin nombre en los datos",
  "Creatures up to 2 levels above the character, and lower ones when they pay more; elites and rares left out (the character's data does not say yet whether it handles them). Herbs and veins by the skill it has, fishing if it fishes. No zone that starts more than 2 levels above its own, nor the other faction's home zones. Only sources with at least 10 loot windows recorded: with few of them the average of the creatures of that level counts more.": "Criaturas hasta 2 niveles por encima del personaje, y más bajas cuando rinden más; élites y raros excluidos (los datos del personaje aún no dicen si puede con ellos). Hierbas y vetas según su habilidad, pesca si pesca. Ninguna zona que empiece más de 2 niveles por encima del suyo, ni las zonas de origen de la otra facción. Solo fuentes con al menos 10 ventanas de botín registradas: si hay pocas, cuenta más la media de las criaturas de ese nivel.",
  "Cross-market arbitrage": "Arbitraje entre mercados",
  "Crusader": "Cruzado",

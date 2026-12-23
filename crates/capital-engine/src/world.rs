@@ -661,7 +661,12 @@ fn drop_kind(s: &CatalogueSource) -> &'static str {
 
 fn source_name(s: &CatalogueSource, creatures: &HashMap<u32, CatalogueCreature>, objects: &HashMap<u32, String>, items: &dyn Fn(u32) -> String, zones: &HashMap<u32, String>, settings: &Settings) -> String {
     match s.kind.as_str() {
-        "npc" => creatures.get(&s.id).map(|c| c.name.clone()).unwrap_or_else(|| format!("NPC {}", s.id)),
+        // (A few creatures have no name in the catalogue, the night elves'
+        // first ones above all: a number says nothing.)
+        "npc" => {
+            let number = format!("NPC {}", s.id);
+            creatures.get(&s.id).map(|c| c.name.clone()).filter(|n| *n != number).unwrap_or_else(|| tr(settings, "Creatura senza nome nei dati", "Creature with no name in the data"))
+        }
         "object" => objects.get(&s.id).cloned().unwrap_or_else(|| format!("{} {}", tr(settings, "Oggetto", "Object"), s.id)),
         "fishing" => format!("{}: {}", tr(settings, "Pesca", "Fishing"), zone_name(zones, s.id)),
         _ => items(s.id),
@@ -2009,6 +2014,23 @@ mod tests {
         assert_eq!(c.merchants[0].name, "Merchant/say (demo)");
         assert_eq!(c.creatures[0].name.chars().count(), MAX_NAME);
         assert_eq!(c.objects, vec![(1617, "[31mSilverleaf".to_string())]);
+    }
+
+    /// A creature the catalogue has no name for is said to have none: «NPC
+    /// 2010» in Where to farm told nobody what to look for.
+    #[test]
+    fn a_creature_without_a_name_is_said_to_have_none() {
+        let mut f = files();
+        for (_, d, body) in f.iter_mut() {
+            if d == "creature_details.enUS" {
+                *body = body.replace("\"30\":", "\"31\":");
+            }
+        }
+        let (c, _) = merge(&f);
+        let creatures: HashMap<u32, CatalogueCreature> = c.creatures.iter().map(|x| (x.npc_id, x.clone())).collect();
+        let spider = c.sources.iter().find(|s| s.kind == "npc" && s.id == 30).unwrap();
+        let en = Settings { language: "en".into(), ..Default::default() };
+        assert_eq!(source_name(spider, &creatures, &HashMap::new(), &|i| format!("#{i}"), &HashMap::new(), &en), "Creature with no name in the data");
     }
 
     /// An index listing builds without end: a day's download has a bound,
