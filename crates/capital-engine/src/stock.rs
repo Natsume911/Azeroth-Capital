@@ -468,7 +468,7 @@ mod tests {
         let wanted: Vec<u32> = e.leveling_paths(&market, Some(&c.id)).unwrap().iter().flat_map(|v| v.shopping.iter().map(|s| s.item_id)).collect();
         assert!(!wanted.is_empty(), "the demo character has a path with something to buy");
         c.holdings.extend(wanted.iter().map(|item| Holding { item_id: *item, quantity: 5, ..in_bags.clone() }));
-        let products: Vec<u32> = merged_recipes(&e.db()).unwrap().iter().map(|r| r.product_id).collect();
+        let products: Vec<u32> = crate::analysis::merged_recipes(&e.db()).unwrap().iter().map(|r| r.product_id).collect();
         c.holdings.extend(products.iter().map(|item| Holding { item_id: *item, quantity: 1_000_000, location: Location::Auctions, ..in_bags.clone() }));
         c.updated_at += 1;
         e.db().upsert_character(&c).unwrap();

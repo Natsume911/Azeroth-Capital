@@ -74,15 +74,18 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 - **Prices before your first scan.** What each item usually sells for at your own auction house, and how many a day,
   comes with the addon, dated. Your own scans take over as you play.
 - **It sold.** One line in chat when an auction sells, wherever you are, and what waits at the mailbox when you log in.
-- **Someone sells low? You no longer go down with him.** The price holds near the usual one, and the line under it says
+- **Undercut? One click each.** On the game's own *Auctions* tab, one line says how many of your auctions are undercut
+  and which can wait, and one button names the next worth cancelling, the most gold first.
+- **Someone sells low? You no longer go down with them.** The price holds near the usual one, and the line under it says
   why. After two auctions that expire, it follows the market.
 - **Gold an hour on every farm spot**, with where the number comes from: measured by you there, your pace elsewhere, or
-  arithmetic, said as such. The next-step bar measures your farming live.
+  a typical range, said as such. Never in the other faction's land. The next-step bar measures your farming live.
 - **Routes from 1 to 300 for Herbalism, Mining and Skinning**: the zone for your skill, what to gather, what it sells
   for, and *Take me there*.
 - **"Never this item".** Right-click a row and it is gone from every list, in the game and in the app.
-- **One guide.** The same next step on *Today*, on the bar and on the minimap button; only crafts you can really make
-  now, and nothing it tells you to buy is ever on the list to sell.
+- **One guide, from the first copper.** The same next step on *Today*, on the bar and on the minimap button, and one you
+  can really take: the grey items to a merchant before a post whose deposit you cannot pay, only crafts your gold pays
+  for, and what your path to 300 uses kept out of what to sell.
 
 ## Start in one minute
 
