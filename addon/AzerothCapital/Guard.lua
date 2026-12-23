@@ -798,6 +798,21 @@ function G.Outlet(itemID, o)
 	return { ask = ask, sold = sold, auction = w.auction, merchant = w.merchant, outlet = outlet or "none", revenue = w.revenue, sells = sells }
 end
 
+-- The price a unit posted at `ask` is counted at in the gold a sale is
+-- said to bring: no more than its starting price (Pack.lua) while the
+-- player has no days of prices of their own. One look at the house cannot
+-- tell a good day from a dear one, and most of what stands over the usual
+-- price comes down before it sells. The price written stays the market's.
+function G.Counted(itemID, ask)
+	ask = tonumber(ask)
+	local H = ns.History
+	local usual, from
+	if H and H.Usual then usual, from = H.Usual(itemID) end
+	usual = tonumber(usual)
+	if ask and from == "pack" and usual and usual > 0 and usual < ask then return usual end
+	return ask
+end
+
 -- ------------------------------------------------- never follow a dump down
 -- One seller in a hurry lists far under the usual price, the next writes a
 -- copper less, and in an evening everybody sells at half of what the item

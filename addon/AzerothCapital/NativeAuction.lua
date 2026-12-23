@@ -1166,7 +1166,8 @@ end
 -- list, less what was sent and not confirmed yet: leftOf), each with
 -- `net`, what its units are expected to bring after the cut and the
 -- deposits expected to be lost (Guard.lua G.Outlet, at the price the list
--- posts at). Never a material or recipe a profession never read may need
+-- posts at; G.Counted: on the first days no more than the starting price).
+-- Never a material or recipe a profession never read may need
 -- (Native.lua N.UnreadFor), nor what the player keeps (A.Kept); without
 -- the app, only what the one valuation sends to the auction house, as the
 -- tooltip says.
@@ -1180,8 +1181,11 @@ function A.Posts()
 		e.need = leftOf(e, away)
 		if e.need >= 1 and not (kept[e.i] or (N2 and N2.UnreadFor and N2.UnreadFor(e.i))) then
 			local n = e.need
-			local v = G and G.Outlet and G.Outlet(e.i, { qty = n, ask = tonumber(e.market) or tonumber(e.normal) })
+			local ask = tonumber(e.market) or tonumber(e.normal)
+			local v = G and G.Outlet and G.Outlet(e.i, { qty = n, ask = ask })
 			if not (alone and v and v.outlet ~= "auction") then
+				local counted = v and G.Counted(e.i, ask)
+				if counted and counted < ask then v = G.Outlet(e.i, { qty = n, ask = counted }) end
 				e.net = (v and v.auction) or 0
 				out[#out + 1] = e
 			end

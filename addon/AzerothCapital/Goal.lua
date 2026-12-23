@@ -1400,7 +1400,9 @@ local function bagActivities(out)
 	for _, l in ipairs(Q and Q.OwnPosts and Q.OwnPosts() or {}) do
 		-- (A price to check, H.Doubt, counts for ten times a
 		-- merchant's at most, as a resale's: Resale.lua R.MARKUP.)
-		local each, vendor = floor(num(l.market or l.normal) * (1 - cut)), num(G2 and G2.VendorPrice and G2.VendorPrice(l.i))
+		local ask = num(l.market or l.normal)
+		if G2 and G2.Counted then ask = G2.Counted(l.i, ask) end
+		local each, vendor = floor(ask * (1 - cut)), num(G2 and G2.VendorPrice and G2.VendorPrice(l.i))
 		if H and H.Doubt and H.Doubt(l.i, each, vendor, l.market or l.normal, nil, true) then each = math.min(each, vendor * H.MARKUP) end
 		sell, lines = sell + each * num(l.n), lines + 1
 		first = first or l.i
