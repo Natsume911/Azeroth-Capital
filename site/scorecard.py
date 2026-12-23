@@ -1,7 +1,8 @@
 """The bargain scorecard (/markets/bargain-scorecard/): of the bargains the
-price pages show, how many reached the price they were counted on to resell
-at within three days. Worked out from the site's own hourly data, by a rule
-fixed in advance; every bargain shown is counted, none is picked.
+price pages show, and of those the app's own rule finds in the same data,
+how many reached the price they were counted on to resell at within three
+days. Worked out from the site's own hourly data, by a rule fixed in
+advance; every bargain shown is counted, none is picked.
 
 The bargains are the items of each house's "Cheaper than usual" list
 (market.Market.lists: the lowest price under 85% of the 30-day median of the
@@ -13,6 +14,10 @@ price (the price paid), its units, the 30-day median (the resale price
 counted on) and the sales a day then. An item stays one bargain while it
 stays on the list; it can be recorded again once its three days are over.
 
+Beside them, in a record of their own ("app"), the bargains of the app's
+rule (app_bargains: capital-core's trading::find_flips), a stricter one with
+a lower resale price, followed and scored the same way.
+
 Every later build adds what the house's new hourly collection says of each
 bargain still open, and WINDOW + 1 hours after it was first shown the bargain
 is scored:
@@ -23,11 +28,12 @@ is scored:
   last one counted, a day at most) cover its units;
 - it **did not** otherwise;
 - it is **not scored** when the data has gaps: no sales a day measured when
-  it was shown, fewer than MIN_SEEN of its WINDOW hours seen, or more than
-  MAX_MISSED hours in a row missed. An hour is seen when the house's
-  collection of that hour was read with the item's sales a day measured, or
-  with no auction of the item at all (no price reached, no sale counted).
-  A missed hour can hide a price reached, never make one up.
+  it was shown, or fewer than MIN_SEEN of its WINDOW hours seen, however
+  the missed ones fall. An hour is seen when the house's collection of that
+  hour was read with the item's sales a day measured, or with no auction of
+  the item at all (no price reached, no sale counted). A missed hour can
+  hide a price reached, never make one up: a bargain that did not reach its
+  price in the hours seen did not work, whatever the gaps hide.
 
 A bargain's units: a quarter of the units sold a day when it was shown (the
 share of a market the engine's bargains plan to resell, capital-core's
@@ -41,20 +47,40 @@ Python's standard library only.
 import datetime
 import gzip
 import json
+import math
 import os
+import statistics
+
+import market
 
 VERSION = 1
 HOUR = 3600
 DAY = 86400
 # The hours a bargain has to reach its resale price.
 WINDOW = 72
-# Of those, the hours that must be seen for a score, and the most missed in
-# a row.
+# Of those, the hours that must be seen for a score.
 MIN_SEEN = 60
-MAX_MISSED = 6
 # A bargain's units: this share of a day's sales (capital-core's
 # FlipParams::max_share), at least one.
 SHARE = 0.25
+# The app's rule (capital-core's FlipParams, bargain_ceiling, bargain_worth
+# and FeeSchedule; capital-engine's references): the usual price is the
+# median of the last 14 days, of 5 at least; 5 sold a day at least; 20 %
+# under the lowest of the usual price, today's and the one expected in a
+# day (half-way between the two, in log price); resold 2 % under it; 20 %
+# earned on the cost, and on 5 silver at least, after the house's cut and
+# the deposits (24 hours, up to three listings) expected to be lost.
+APP_DAYS, APP_MIN_DAYS = 14, 5
+APP_SALES = 5.0
+APP_RETURN = 0.20
+APP_RESALE = 0.98
+APP_LEAST = 500
+APP_DEPOSIT = {"blackwater": 3.0}
+APP_FACTION_DEPOSIT = 0.6
+APP_LISTINGS = 3
+# The bargains of the app's rule followed at each house: those that would
+# earn the most, as many as the pages' own list holds.
+APP_LIST = 15
 # The periods the page shows (days), and how long a result is kept: the
 # longest period, after the bargain's own three days.
 PERIODS = (7, 30)
@@ -83,7 +109,7 @@ def epoch(iso):
 
 
 def empty():
-    return {"version": VERSION, "since": None, "updated": None, "houses": {}}
+    return {"version": VERSION, "since": None, "updated": None, "houses": {}, "app": {"since": None, "houses": {}}}
 
 
 def _int(v, lo=0):
@@ -132,25 +158,38 @@ def read(path):
     if not isinstance(doc, dict) or doc.get("version") != VERSION or not isinstance(doc.get("houses"), dict):
         return empty()
     out = empty()
-    out["since"] = _int(doc.get("since"), 1)
     out["updated"] = _int(doc.get("updated"), 1)
+    out["since"], out["houses"] = _houses(doc)
+    # A file from before the app's rule was followed has none of its own.
+    app = doc.get("app")
+    if isinstance(app, dict) and isinstance(app.get("houses"), dict):
+        out["app"]["since"], out["app"]["houses"] = _houses(app)
+    return out
+
+
+def _houses(doc):
+    """(since, {house: records}) of one record of the file, checked."""
+    houses = {}
     for key, rows in doc["houses"].items():
         if not isinstance(key, str) or not isinstance(rows, list):
             continue
         recs = [r for r in (_record(x) for x in rows) if r]
         if recs:
-            out["houses"][key] = recs
-    if out["since"] is None and out["houses"]:
-        out["since"] = min(r[SHOWN] for recs in out["houses"].values() for r in recs)
-    return out
+            houses[key] = recs
+    since = _int(doc.get("since"), 1)
+    if since is None and houses:
+        since = min(r[SHOWN] for recs in houses.values() for r in recs)
+    return since, houses
 
 
 def to_json(doc):
     """The file's content: compact, houses and records in order."""
-    houses = {}
-    for key in sorted(doc["houses"]):
-        houses[key] = [r[:SEEN] + [format(r[SEEN], "x")] + [r[LAST], round(r[SOLD], 2), r[REACHED]] for r in doc["houses"][key]]
-    return {"version": VERSION, "since": doc["since"], "updated": doc["updated"], "houses": houses}
+    def rows(houses):
+        return {key: [r[:SEEN] + [format(r[SEEN], "x")] + [r[LAST], round(r[SOLD], 2), r[REACHED]] for r in houses[key]]
+                for key in sorted(houses)}
+
+    return {"version": VERSION, "since": doc["since"], "updated": doc["updated"], "houses": rows(doc["houses"]),
+            "app": {"since": doc["app"]["since"], "houses": rows(doc["app"]["houses"])}}
 
 
 def write(path, doc):
@@ -167,9 +206,10 @@ def write(path, doc):
 def from_market(m):
     """What this build's data says, house by house: {house: (collection time
     (unix s), rows {item: (market, lowest, units, auctions, sales a day)},
-    bargains [(item, lowest, resale, units on sale, sales a day)])}, the
-    bargains being the house's "Cheaper than usual" list as the pages show
-    it. A house without a collection time is left out."""
+    bargains [(item, lowest, resale, units on sale, sales a day)], the same
+    of the app's rule)}, the bargains being the house's "Cheaper than usual"
+    list as the pages show it. A house without a collection time is left
+    out."""
     out = {}
     for h in m.houses:
         t = epoch(h.get("updated")) if h.get("updated") else None
@@ -180,8 +220,58 @@ def from_market(m):
         for item, low, median in m.lists(h["key"])["cheap"]:
             row = rows[item]
             bargains.append((item, low, median, row[2], row[4]))
-        out[h["key"]] = (t, rows, bargains)
+        out[h["key"]] = (t, rows, bargains, app_bargains(m, h["key"]))
     return out
+
+
+def usual_of(m, key, item):
+    """The usual price of the app's rule: the median of the daily market
+    values of the last APP_DAYS days, of APP_MIN_DAYS at least (an item a
+    hotfix moved counts only those since), or None."""
+    since = max(m.last - APP_DAYS + 1, m.level_index(item, m.house[key]["region"], m.last))
+    days = [p[1] for p in m.history.get(key, {}).get(item, ()) if p[0] >= since and p[1] > 0]
+    return int(statistics.median(days)) if len(days) >= APP_MIN_DAYS else None
+
+
+def app_bargain(row, usual, vendor, cut, deposit):
+    """(resale price, net profit of its units) of an item under the app's
+    rule, or None when it is no bargain. `row`: (market, lowest, units,
+    auctions, sales a day); `vendor`: what a merchant pays, or None; `cut`,
+    `deposit`: the house's, as shares (the deposit's of `vendor`)."""
+    value, low, qty, _auctions, sales = row[:5]
+    if sales is None or sales < APP_SALES or low <= 0 or value <= 0 or not usual:
+        return None
+    base = min(usual, value, int(math.exp((math.log(value) + math.log(usual)) / 2) + 0.5))
+    resale = int(base * APP_RESALE)
+    # The deposits lost: the chance a listing expires, up to three times.
+    expires = 1 - min(max(sales / max(qty + sales, 1), 0.05), 0.95)
+    lost = int((vendor or 0) * deposit + 1e-9) * sum(expires ** k for k in range(1, APP_LISTINGS + 1))
+    net = resale - int(resale * cut + 1e-9) - int(lost + 0.5)
+    if low > min(int(base * (1 - APP_RETURN)), int(net / (1 + APP_RETURN) + 1e-9)):
+        return None
+    units = units_of(qty, sales)
+    profit = (net - low) * units
+    if profit < APP_RETURN * max(APP_LEAST, low * units) - 1e-9:
+        return None
+    return resale, profit
+
+
+def app_bargains(m, key):
+    """The house's bargains by the app's rule: [(item, lowest, resale, units
+    on sale, sales a day)], the APP_LIST that would earn the most. What the
+    published data do not carry is the auctions one by one: a bargain's
+    units are a quarter of a day's sales within what is on sale, as for the
+    pages' own list, where the app counts those under its price."""
+    faction = m.house[key]["faction"]
+    cut, deposit = market.cut(faction), APP_DEPOSIT.get(faction, APP_FACTION_DEPOSIT)
+    found = []
+    for item, row in m.current.get(key, {}).items():
+        if item not in m.slugs or row[4] is None or row[4] < APP_SALES:
+            continue
+        got = app_bargain(row, usual_of(m, key, item), m.items[item]["vendor"], cut, deposit)
+        if got:
+            found.append((-got[1], item, (item, row[1], got[0], row[2], row[4])))
+    return [b for _p, _i, b in sorted(found)[:APP_LIST]]
 
 
 def units_of(qty, sales):
@@ -216,33 +306,30 @@ def _observe(r, t, row):
         r[REACHED] = k
 
 
-def longest_missed(seen):
-    """The most hours in a row of the window not seen."""
-    run = best = 0
-    for k in range(WINDOW):
-        if seen >> k & 1:
-            run = 0
-        else:
-            run += 1
-            best = max(best, run)
-    return best
-
-
 def score(r):
     """1 worked, 0 did not, -1 not scored (see the module's notes)."""
     if r[UNITS] is None or r[SALES] is None:
         return -1
-    if bin(r[SEEN]).count("1") < MIN_SEEN or longest_missed(r[SEEN]) > MAX_MISSED:
+    if bin(r[SEEN]).count("1") < MIN_SEEN:
         return -1
     return 1 if r[REACHED] and r[SOLD] + 1e-9 >= r[UNITS] else 0
 
 
 def update(doc, seen, now):
-    """The scorecard after this build: each open bargain followed with its
-    house's collection (`seen`, from_market), those whose WINDOW hours are
-    over scored, the bargains shown now and not followed yet recorded, the
-    results older than KEEP_DAYS (after their own three days) and those
-    over MAX_PER_HOUSE a house dropped. `now`: the data's time (unix s)."""
+    """The scorecard after this build, the pages' bargains and the app's:
+    each open bargain followed with its house's collection (`seen`,
+    from_market), those whose WINDOW hours are over scored, the bargains
+    shown now and not followed yet recorded, the results older than
+    KEEP_DAYS (after their own three days) and those over MAX_PER_HOUSE a
+    house dropped. `now`: the data's time (unix s)."""
+    _follow(doc, {key: v[:3] for key, v in seen.items()}, now)
+    _follow(doc["app"], {key: (v[0], v[1], v[3]) for key, v in seen.items() if len(v) > 3}, now)
+    doc["updated"] = now
+    return doc
+
+
+def _follow(doc, seen, now):
+    """update() of one record: the pages' list, or the app's rule."""
     houses = doc["houses"]
     if doc.get("since") is None:
         doc["since"] = now
@@ -252,7 +339,9 @@ def update(doc, seen, now):
                 _observe(r, t, rows.get(r[ITEM]))
     for recs in houses.values():
         for r in recs:
-            if r[OUTCOME] is None and now - r[SHOWN] >= (WINDOW + 1) * HOUR:
+            # One not scored is looked at again: every bargain of the
+            # record is judged by one rule, today's.
+            if r[OUTCOME] in (None, -1) and now - r[SHOWN] >= (WINDOW + 1) * HOUR:
                 r[OUTCOME] = score(r)
     for key, (t, _rows, bargains) in seen.items():
         recs = houses.setdefault(key, [])
@@ -269,8 +358,6 @@ def update(doc, seen, now):
             houses[key] = recs
         else:
             del houses[key]
-    doc["updated"] = now
-    return doc
 
 
 def bucket(sales):
@@ -293,8 +380,13 @@ def summary(doc, now):
     """The scorecard's numbers at `now`: {"since", "first" (first results),
     "open" (bargains still followed), "scored" (ever, in the kept results),
     "periods": {days: {house or "all": {bucket or "all": [shown, scored,
-    worked]}}}}. A period holds the bargains whose WINDOW hours ended in its
-    last `days` days."""
+    worked]}}}}, and "app": the same of the app's rule. A period holds the
+    bargains whose WINDOW hours ended in its last `days` days."""
+    return {**_summary(doc, now), "app": _summary(doc["app"], now)}
+
+
+def _summary(doc, now):
+    """summary() of one record."""
     periods = {d: {} for d in PERIODS}
     open_n = scored_n = 0
     for key, recs in doc["houses"].items():
@@ -317,8 +409,11 @@ def summary(doc, now):
 
 def summary_json(s):
     """The summary as published with the pages (/prices/scorecard.json)."""
-    return {"version": VERSION, "since": s["since"], "first": s["first"], "now": s["now"], "open": s["open"], "scored": s["scored"],
-            "periods": {str(d): s["periods"][d] for d in PERIODS}}
+    def numbers(x):
+        return {"since": x["since"], "first": x["first"], "now": x["now"], "open": x["open"], "scored": x["scored"],
+                "periods": {str(d): x["periods"][d] for d in PERIODS}}
+
+    return {"version": VERSION, **numbers(s), **({"app": numbers(s["app"])} if s.get("app") else {})}
 
 
 def read_summary(path):
@@ -329,7 +424,18 @@ def read_summary(path):
             doc = json.load(f)
     except (OSError, ValueError):
         return None
-    if not isinstance(doc, dict) or doc.get("version") != VERSION or not isinstance(doc.get("periods"), dict):
+    if not isinstance(doc, dict) or doc.get("version") != VERSION:
+        return None
+    out = _numbers(doc)
+    if out:
+        # None in a file from before the app's rule was followed.
+        out["app"] = _numbers(doc["app"]) if isinstance(doc.get("app"), dict) else None
+    return out
+
+
+def _numbers(doc):
+    """read_summary() of one record's numbers."""
+    if not isinstance(doc.get("periods"), dict):
         return None
     out = {k: _int(doc.get(k), 0) for k in ("since", "first", "now", "open", "scored")}
     if None in out.values():
