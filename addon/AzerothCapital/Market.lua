@@ -26,8 +26,11 @@ local function pricedMarket()
 	if d and type(d.market) == "string" then return d.market end
 	return ns.Scan and ns.Scan.Market and ns.Scan.Market() or nil
 end
+ns.PricedMarket = pricedMarket
 
--- Sales a day from the addon's own scans of that house (an estimate).
+-- Sales a day of the addon's own (History.lua H.Sales): what its scans of
+-- that house saw going, against the starting prices' or what an item with
+-- as many auctions on sale usually sells. An estimate, never 0.
 local function ownSold(itemID)
 	if not (ns.History and itemID) then return nil end
 	return ns.History.Sold(itemID, pricedMarket())
@@ -108,7 +111,9 @@ end
 -- search newer than both the lowest price (Scan.lua S.Price: the market
 -- value stays the scan's, else the app's); sales a day are the app's,
 -- else the estimate from the addon's own scans, never under this
--- account's own sales here (ns.OwnFloor).
+-- account's own sales here (ns.OwnFloor). Without a scan, the app nor
+-- Auctionator: the starting price shipped with the addon (Pack.lua), a
+-- week's usual price up to thirty days old (ns.PriceSource says "pack").
 function ns.GetPrice(itemID)
 	local d = appData()
 	local p = d and itemID and d.prices[itemID]
@@ -127,32 +132,45 @@ function ns.GetPrice(itemID)
 	if not p then
 		-- Neither a scan nor the app: what Auctionator knows, if it is there.
 		local price = ns.Auctionator and ns.Auctionator.Price and ns.Auctionator.Price(itemID)
+		if not price then price = ns.Pack and ns.Pack.Price and ns.Pack.Price(itemID, pricedMarket()) end
 		if price then return price, price, sold end
 		return nil
 	end
 	return p[1], p[2], sold
 end
 
+-- Whether the scan the prices come from, a day old at most, saw nobody
+-- selling the item: a starting price then says what it is worth, not what
+-- buying it costs.
+function ns.NobodySells(itemID)
+	local s = ns.Scan and ns.Scan.Current and ns.Scan.Current()
+	if not (s and itemID) or ns.Now() - (tonumber(s.at) or 0) > 86400 then return false end
+	return s.items[itemID] == nil
+end
+
 -- Where an item's sales a day come from, observed first: "own" with the
 -- units this account sold here in the week when they are the figure (a
--- floor above the rest), "app", or "scans" with the hours of the addon's
--- own scans they rest on, or nil.
+-- floor above the rest), "app", or the addon's own estimate with the hours
+-- of its scans: "scans" (what they saw going), "listed" (how many auctions
+-- are on sale) or "pack" (the starting prices); nil when nothing tells.
 function ns.SalesSource(itemID)
 	local d = appData()
 	local units = ns.OwnSales(itemID)
 	local sold = appSold(d and itemID and d.prices[itemID])
-	local hours
-	if sold == nil and ns.History and itemID then sold, hours = ns.History.Sold(itemID, pricedMarket()) end
+	local hours, from
+	if sold == nil and ns.History and itemID then sold, hours, from = ns.History.Sold(itemID, pricedMarket()) end
 	local _, raised = ns.OwnFloor(sold, units)
 	if raised then return "own", units end
 	if appSold(d and itemID and d.prices[itemID]) then return "app" end
-	if sold then return "scans", hours end
+	if sold then return from or "scans", hours end
 	return nil
 end
 
 -- What an item usually sold for this past week: the app's figure for its
 -- house ("app"), else the addon's own week of scans of the house the
--- player is at ("scans"); nil when neither knows. No sale is expected
+-- player is at ("scans"); nil when neither knows (never the starting
+-- price: up to thirty days old, it is no ceiling for a price to sell at).
+-- No sale is expected
 -- above USUAL_CEILING times it: a lone auction far above it is one
 -- seller's asking price, not what the item sells for.
 ns.USUAL_CEILING = 1.5
@@ -160,18 +178,21 @@ function ns.Usual(itemID)
 	local d = appData()
 	local u = d and itemID and type(d.usual) == "table" and d.usual[itemID]
 	if type(u) == "number" and u > 0 then return u, "app" end
-	local own = ns.History and itemID and ns.History.Usual(itemID)
-	if own then return own, "scans" end
+	local own, from = nil, nil
+	if ns.History and itemID then own, from = ns.History.Usual(itemID) end
+	if own and from ~= "pack" then return own, "scans" end
 	return nil
 end
 
 -- Where the prices of an item come from: "scan" (the player's own),
--- "app", "auctionator", or nil when there are none.
+-- "app", "auctionator", "pack" (the starting prices shipped with the
+-- addon), or nil when there are none.
 function ns.PriceSource(itemID)
 	if ns.Scan and ns.Scan.Price(itemID) then return "scan" end
 	local d = appData()
 	if d and itemID and type(d.prices[itemID]) == "table" then return "app" end
 	if ns.Auctionator and ns.Auctionator.Price and ns.Auctionator.Price(itemID) then return "auctionator" end
+	if ns.Pack and ns.Pack.Price and ns.Pack.Price(itemID, pricedMarket()) then return "pack" end
 	return nil
 end
 
@@ -184,6 +205,8 @@ function ns.SalesNote(itemID)
 	local source, n = ns.SalesSource(itemID)
 	if source == "own" then return string.format(ns.T("almeno le tue vendite qui: %d in 7 giorni", "at least your own sales here: %d in 7 days"), n) end
 	if source == "scans" then return ns.T("stima dalle tue scansioni", "estimate from your scans") end
+	if source == "listed" then return ns.T("stima da quante aste ci sono", "estimate from how many auctions there are") end
+	if source == "pack" then return ns.Pack.WeekText() end
 	local d = appData()
 	local s = d and type(d.sales) == "table" and d.sales
 	-- "house" is what an app before 0.18 wrote for either of the next two.
@@ -419,6 +442,8 @@ local function sourceLine(itemID, source, d, variant)
 		return age and string.format(ns.T("Dati: la tua %s", "Data: your %s"), age) or ns.T("Dati: la tua scansione in gioco", "Data: your in-game scan")
 	elseif source == "auctionator" then
 		return ns.T("Dati: ", "Data: ") .. ns.Auctionator.AgeText(select(2, ns.Auctionator.Price(itemID)))
+	elseif source == "pack" then
+		return ns.T("Dati: ", "Data: ") .. ns.Pack.SourceText()
 	end
 	local credit = (d.attribution and d.attribution ~= "") and ns.Plain(tostring(d.attribution)) or nil
 	local generated = tonumber(d.generated)
@@ -444,6 +469,8 @@ local function priceAge(itemID, source, d, variant)
 	elseif source == "auctionator" then
 		local days = select(2, ns.Auctionator.Price(itemID))
 		return days and days >= 1 and math.floor(days) * 86400 or 0
+	elseif source == "pack" then
+		return ns.Pack.Age()
 	end
 	local generated = tonumber(d.generated)
 	return generated and math.max(0, ns.Now() - generated) or nil
@@ -957,7 +984,12 @@ end
 
 -- Read-only API for other addons: AzerothCapitalAPI.GetPrice(itemID)
 -- returns minBuyout, marketValue, soldPerDay (copper; nil when unknown).
+-- (A starting price is no price seen on sale: nil.)
 AzerothCapitalAPI = {
 	version = ns.version,
-	GetPrice = function(itemID) return ns.GetPrice(tonumber(itemID)) end,
+	GetPrice = function(itemID)
+		itemID = tonumber(itemID)
+		if ns.PriceSource(itemID) == "pack" then return nil end
+		return ns.GetPrice(itemID)
+	end,
 }

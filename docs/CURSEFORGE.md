@@ -130,7 +130,8 @@ quando vendi, la strada più economica fino a 300 e clienti per chi incanta. Gra
 
 ## Data and credits
 
-Prices: your own auction house scans, Auctionator's when you have it, and Umbral Market. Sales and hourly prices
+Prices: your own auction house scans, Auctionator's when you have it, and Umbral Market. Starting prices, before your
+first scan: Blizzard's official API, collected by Azeroth Capital. Sales and hourly prices
 per house: auctionhouse.tk.gg (data derived from Blizzard's API). World data: data from
 [Efficient Games](https://efficient.games), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the EG Link output data set; the addon selects it and

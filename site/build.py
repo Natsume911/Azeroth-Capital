@@ -2856,12 +2856,12 @@ def score_line(p, where="all"):
     return f'<p class="hint score-line">{esc(text.rstrip("."))} (<a href="{p.href("en", SCORE_KEY)}">{esc(MT["sc_method"])}</a>).</p>'
 
 
-def score_periods():
-    """The scorecard's columns: [(days, heading)]. Before a period's days
-    have all been scored it is headed "Since <first results>", and two such
-    periods are the same numbers: only the longest is kept."""
-    since = MT["sc_period_since"].format(date=short_day(datetime.datetime.fromtimestamp(SCORE["first"], datetime.timezone.utc).date().isoformat()))
-    full = [(d, MT["sc_period"].format(days=d)) for d in scorecard.PERIODS if SCORE["now"] - SCORE["first"] >= d * scorecard.DAY]
+def score_periods(s):
+    """The columns of a scorecard `s`: [(days, heading)]. Before a period's
+    days have all been scored it is headed "Since <first results>", and two
+    such periods are the same numbers: only the longest is kept."""
+    since = MT["sc_period_since"].format(date=short_day(datetime.datetime.fromtimestamp(s["first"], datetime.timezone.utc).date().isoformat()))
+    full = [(d, MT["sc_period"].format(days=d)) for d in scorecard.PERIODS if s["now"] - s["first"] >= d * scorecard.DAY]
     return full + ([(scorecard.PERIODS[-1], since)] if len(full) < len(scorecard.PERIODS) else [])
 
 
@@ -2876,11 +2876,45 @@ def score_md(c):
     return f"{c[0]:,} shown, {c[1]:,} scored, {c[2]:,} worked" + (f" ({sh * 100:.0f}%)" if sh is not None else f" ({MT['sc_too_few']})")
 
 
-def score_table(first_col, rows, periods):
-    """A table of the scorecard: `rows` [(row heading HTML, where, bucket)]."""
+def score_big(s):
+    """The sentence that says a scorecard's 7-day result, or when it comes."""
+    kind, value = scorecard.headline(s)
+    if kind == "waiting":
+        return MT["sc_waiting"].format(date=score_day(value, hour=True), since=score_day(s["since"] or s["now"]))
+    if kind == "none":
+        return MT["sc_none"].format(seen=scorecard.MIN_SEEN, window=scorecard.WINDOW)
+    if kind == "pending":
+        return MT["sc_pending"].format(first=score_day(s["first"]), date=score_day(value))
+    if kind == "few":
+        return MT["sc_few"].format(scored=f"{value[1]:,}", min=scorecard.MIN_SCORED)
+    _shown, scored, worked = value
+    return MT["sc_share"].format(n=scorecard.in_ten(worked, scored), worked=f"{worked:,}", scored=f"{scored:,}", pct=f"{worked / scored * 100:.0f}%")
+
+
+def score_app_section():
+    """The app's own rule beside the pages' list: its sentence, and its
+    table once something is scored. ("", []) without its numbers."""
+    s = SCORE.get("app")
+    if not s:
+        return "", []
+    big = score_big(s)
+    table, md = "", [f"## {MT['sc_app_title']}", MT["sc_app_lead"], big]
+    if s["scored"]:
+        periods = score_periods(s)
+        buckets = ["all"] + [b for b in scorecard.BUCKETS if any(scorecard.counts(s, d, "all", b)[0] for d, _h in periods)]
+        table = score_table(MT["sc_col_kind"], [(esc(MT["sc_bucket_" + b]), "all", b) for b in buckets], periods, s)
+        for d, head in periods:
+            md.append(f"{head}:\n\n" + "\n".join(f"- {MT['sc_bucket_' + b]}: {score_md(scorecard.counts(s, d, 'all', b))}" for b in buckets))
+    return (f'<section class="section tight"><div class="wrap"><h2 class="lists-title">{esc(MT["sc_app_title"])}</h2>'
+            f'<p class="list-note">{esc(MT["sc_app_lead"])}</p><p>{esc(big)}</p>{table}</div></section>'), md
+
+
+def score_table(first_col, rows, periods, s=None):
+    """A table of a scorecard (the pages' own without `s`): `rows` [(row
+    heading HTML, where, bucket)]."""
     groups = "".join(f'<th scope="colgroup" colspan="4">{esc(head)}</th>' for _d, head in periods)
     cols = "".join(f'<th scope="col">{esc(MT[k])}</th>' for _d in periods for k in ("sc_col_shown", "sc_col_scored", "sc_col_worked", "sc_col_share"))
-    body = "".join(f'<tr><th scope="row">{head}</th>' + "".join(score_cells(scorecard.counts(SCORE, d, where, b)) for d, _h in periods) + "</tr>"
+    body = "".join(f'<tr><th scope="row">{head}</th>' + "".join(score_cells(scorecard.counts(s or SCORE, d, where, b)) for d, _h in periods) + "</tr>"
                    for head, where, b in rows)
     return (f'<div class="table-wrap"><table class="houses scorecard"><thead><tr><th scope="col" rowspan="2">{esc(first_col)}</th>{groups}</tr>'
             f"<tr>{cols}</tr></thead><tbody>{body}</tbody></table></div>")
@@ -2955,24 +2989,13 @@ def scorecard_page():
     m, s = MARKET, SCORE
     p = Page("en", SCORE_KEY, MT["sc_title"], MT["sc_description"], crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["sc_h1"], SCORE_KEY)],
              nav="prices/", og_name="en-prices.png", lastmod=m.today)
-    kind, value = scorecard.headline(s)
-    if kind == "waiting":
-        big = MT["sc_waiting"].format(date=score_day(value, hour=True), since=score_day(s["since"]))
-    elif kind == "none":
-        big = MT["sc_none"].format(seen=scorecard.MIN_SEEN, window=scorecard.WINDOW)
-    elif kind == "pending":
-        big = MT["sc_pending"].format(first=score_day(s["first"]), date=score_day(value))
-    elif kind == "few":
-        big = MT["sc_few"].format(scored=f"{value[1]:,}", min=scorecard.MIN_SCORED)
-    else:
-        _shown, scored, worked = value
-        big = MT["sc_share"].format(n=scorecard.in_ten(worked, scored), worked=f"{worked:,}", scored=f"{scored:,}", pct=f"{worked / scored * 100:.0f}%")
+    big = score_big(s)
     # Before any result, nothing but the rule and the date: no count at all.
     following = MT["sc_open"].format(n=f'{s["open"]:,}') if s["open"] and s["scored"] else ""
     md = [f"# {MT['sc_h1']}", MT["sc_lead"], updated_text(), big + (" " + following if following else "")]
     tables = ""
     if s["scored"]:
-        periods = score_periods()
+        periods = score_periods(s)
         buckets = [b for b in scorecard.BUCKETS if any(scorecard.counts(s, d, "all", b)[0] for d, _h in periods)]
         all_rows = [(esc(MT["sc_bucket_all"]), "all", "all")] + [(esc(MT["sc_bucket_" + b]), "all", b) for b in buckets]
         house_rows = [(house_link(p, h["key"]), h["key"], "all") for h in m.houses if any(scorecard.counts(s, d, h["key"])[0] for d, _h in periods)]
@@ -2992,16 +3015,19 @@ def scorecard_page():
                 f"- {m.label(where)}: {score_md(scorecard.counts(s, d, where))}" for _x, where, _b in house_rows))
         md += [MT["sc_split_note"], MT["sc_table_note"].format(min=scorecard.MIN_SCORED)]
     how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["sc_how"])
+    app_html, app_md = score_app_section()
     rel_html, rel_md = reliability_section()
     p.body = f"""<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['sc_kicker'])}</p>
   <h1>{esc(MT['sc_h1'])}</h1><p class="lead">{esc(MT['sc_lead'])}</p>{updated_html()}
   <p class="score-big">{esc(big)}</p>{f'<p class="hint">{esc(following)}</p>' if following else ""}
 </div></section>
 {tables}
+{app_html}
 <section class="section alt"><div class="wrap">{section_head(MT['sc_how_title'])}<div class="trust-grid two">{how}</div></div></section>
 {rel_html}
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
 {market_cfg(p, "scorecard")}"""
+    md += app_md
     md += [f"## {MT['sc_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["sc_how"])] + rel_md + [MT["attribution"]]
     p.md = "\n\n".join(md)
     return p

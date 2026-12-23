@@ -56,6 +56,7 @@ P.KEYS = {
 	{ "capture", "Borse, equipaggiamento e valute all'accesso", "Bags, gear and currencies at login", "job" },
 	{ "selftest", "Autodiagnosi silenziosa", "Quiet self-test", "job" },
 	{ "mapart", "Mappe delle zone", "Zone maps", "job" },
+	{ "pack", "Prezzi di partenza letti", "Starting prices read", "job" },
 	{ "facts", "Cosa dice il gioco degli oggetti dell'app", "What the game says of the app's items", "job" },
 	{ "options", "Pagina delle opzioni (al primo uso)", "Options page (on first use)", "job" },
 	{ "ahopen", "Apertura della casa d'aste", "Auction house opening", "call" },

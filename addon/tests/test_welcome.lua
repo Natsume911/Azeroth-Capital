@@ -192,7 +192,7 @@ do
 	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
 	check(not T.frame:IsShown(), "the first scan's end: no window over the auction house")
 	local hero = H.Hero()
-	check(hero.title == "Post 1× Raider Shortsword" and hero.gold > 6000 and has(hero.figures, "About ") and hero.button.kind ~= "none", "the one action: the sword to post, with its gold: " .. hero.title .. " " .. strip(hero.figures))
+	check(hero.title == "Post 1× Raider Shortsword" and hero.gold > 6000 and has(hero.figures, "About ") and has(hero.figures, "likely") and hero.button.kind ~= "none", "the one action: the sword to post, with its gold and how sure it is: " .. hero.title .. " " .. strip(hero.figures))
 	local first = ns.News.Items(1)[1]
 	check(first and has(first.text, "Your first step: Post 1× Raider Shortsword · About +") and first.action == "today" and has(joined(mock.onScreen), "Your first step"),
 		"said in the feed and on screen, with the gold: " .. tostring(first and first.text))

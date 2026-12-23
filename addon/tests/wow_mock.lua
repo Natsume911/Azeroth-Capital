@@ -635,6 +635,14 @@ AUCTION_EXPIRED_MAIL_SUBJECT = "Auction expired: %s"
 AUCTION_REMOVED_MAIL_SUBJECT = "Auction cancelled: %s"
 ERR_AUCTION_SOLD_S = "A buyer has been found for your auction of %s."
 ERR_AUCTION_EXPIRED_S = "Your auction of %s has expired."
+-- The game's notices about your auctions, as the client sends them: an
+-- event of their own (the kind, the item's name, the auction's id); the
+-- chat line is written by the client itself, no CHAT_MSG_SYSTEM with it.
+Enum.AuctionHouseNotification = { BidPlaced = 0, AuctionRemoved = 1, AuctionWon = 2, AuctionOutbid = 3, AuctionSold = 4, AuctionExpired = 5 }
+function M.auctionNotice(kind, name, auctionID)
+	if name == nil then return M.fire("AUCTION_HOUSE_SHOW_NOTIFICATION", Enum.AuctionHouseNotification[kind]) end
+	M.fire("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", Enum.AuctionHouseNotification[kind], name, auctionID)
+end
 
 -- ------------------------------------------------- the game's own windows
 -- Blizzard_AuctionHouseUI, Blizzard_Professions and the bags as the addon's

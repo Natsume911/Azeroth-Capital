@@ -78,6 +78,7 @@ When an update fails, the apps can go back to the version before it (`crates/cap
 - Opening an item's page at the auction house calls the game's own `AuctionHouseFrame:SelectBrowseResult`, as the game's result list does (or types the name in its search bar): it buys nothing, and buying stays the game's own button, pressed by the player. TomTom and the map pin are only given a position and a name; the copy box only shows text (the game cannot write the clipboard). Names noted from the game (an NPC's, a zone's) are cut to 60 characters and shown as plain text.
 - A letter from another player ends no auction in the addon's record, whatever its subject says, and goods sent against payment do not count as held.
 - The world catalogue's data comes from a data set others write (`scripts/build-world-pack.py`): builds, days, ids and names enter the generated Lua file only in their own form (a build is numbers and dots, a day is a date, a name has no escape code); anything else is left out.
+- The starting prices (`scripts/build-price-pack.py`) come from this project's own market data alone and are numbers: ids, prices, sales and a day, in strings of letters and digits. In the release workflows the token that can read the draft release with the data is given to the one step that downloads it.
 
 ## Website
 

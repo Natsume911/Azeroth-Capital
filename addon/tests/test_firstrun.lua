@@ -317,13 +317,13 @@ check(#l == 0 and has(feed()[2], "Prezzi letti: 18 oggetti. Passa il mouse su un
 -- on screen, and is the one action.
 do
 	-- Alchemy is not read: its herbs, vials and recipes are not offered;
-	-- the sword is, and one scan cannot say how fast it sells.
+	-- the sword is, with how fast one with as many auctions sells.
 	local hero = ns.Home.Hero()
 	saw({ hero.title, hero.figures, hero.detail })
 	check(has(feed()[1], "Il tuo primo passo: Metti all'asta 1× Spadino del Predone · Circa +") and has(mock.onScreen[3], "Il tuo primo passo"), "the first step, with its gold: " .. tostring(feed()[1]))
 	check(hero.title == "Metti all'asta 1× Spadino del Predone" and hero.gold > 6000 and has(hero.figures, " in ~1 min"), "the one action: what it earns: " .. hero.title .. " " .. tostring(hero.figures))
 	local o = ns.Home.Best()
-	check(o and o.kind == "sell" and has(ns.Home.FiguresText(o), "incerto") and has(o.why, "dalle tue borse, a 80s l'uno · vendite al giorno non note"), "how sure, and why: " .. tostring(o and o.why))
+	check(o and o.kind == "sell" and has(ns.Home.FiguresText(o), "incerto") and has(o.why, "dalle tue borse, a 80s l'uno · se ne vendono circa 0.5 al giorno"), "how sure, and why: " .. tostring(o and o.why))
 	check(not has(joined(feed()), "Prima volta?"), "the first login's news, no longer true, is gone")
 	-- Its button: the sword in the game's sell window; posting is the game's button.
 	local b = ns.Home.Action(o)
@@ -356,11 +356,11 @@ check(ns.Scan.AgeText() == "scansione di adesso", "a scan of just now: " .. tost
 -- disenchant figure only under Shift.
 do
 	local t = tooltip(15210)
-	check(t.lines[1] == "Vendilo all'asta | ~75s 87c" and not lineWith(t, "isincant") and not lineWith(t, "Vendi a") and not lineWith(t, "mercante"),
+	check(t.lines[1] == "Vendilo all'asta | ~75s 77c" and not lineWith(t, "isincant") and not lineWith(t, "Vendi a") and not lineWith(t, "mercante"),
 		"the gear: one verdict, the auction's net on its right; the merchant waits for Shift: " .. joined(t.lines))
 	check(#t.lines == 2 and t.lines[2] == "|cff666666Maiusc: dettagli|r", "the verdict is the first line, no title above it, then the hint: a scan of just now needs no word: " .. joined(t.lines))
 	t = shifted(15210)
-	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil and lineWith(t, "Asta ~75s 87c netti · mercante 9s") ~= nil and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"),
+	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil and lineWith(t, "Asta ~75s 77c netti · mercante 9s") ~= nil and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"),
 		"under Shift: the options, what an enchanter would get, and the scan of just now on the last line: " .. joined(t.lines))
 end
 

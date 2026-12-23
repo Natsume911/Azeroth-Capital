@@ -71,7 +71,7 @@ do
 	check(bought.reagents[3].vendor == true and bought.reagents[1].vendor == false and bought.reagents[1].basis == "auction", "which reagent comes from a merchant")
 	check(bought.revenue == 285 and bought.outlet == "auction" and bought.profit == bought.revenue - bought.cost, "cost, what it fetches and the profit agree")
 end
-check(v.craftable == 3 and v.sold == nil, "how many the bags allow; no sales data without the app")
+check(v.craftable == 3 and v.sold == 19, "how many the bags allow; the sales a day of an item with forty auctions")
 check(v.sellReagents == false, "crafting pays more than selling the herbs")
 check(recipes[2].profit == nil and has(table.concat(recipes[2].missing, ","), "#2449"), "a reagent with no price: the profit is unknown, and it says which")
 
@@ -163,10 +163,10 @@ do
 	-- The bags, at the addon's own prices: the most valuable first, and
 	-- where each pays more, by the tooltip's one valuation (Guard.lua
 	-- G.Outlet: 95c less the 5 % cut is 90c, less the deposits expected to
-	-- be lost 88c).
+	-- be lost, with thousands on sale before it, 83c).
 	local stock = T.LocalStock()
 	local herb = ns.Guard.Outlet(2447)
-	check(#stock == 3 and stock[1].i == 2447 and stock[1].n == 40 and stock[1].action == "sell" and stock[1].unit == 95 and herb.auction == 88 and stock[1].value == 40 * herb.auction,
+	check(#stock == 3 and stock[1].i == 2447 and stock[1].n == 40 and stock[1].action == "sell" and stock[1].unit == 95 and herb.auction == 83 and stock[1].value == 40 * herb.auction,
 		"herbs to the auction house, net of the cut and the deposits: " .. tostring(stock[1] and stock[1].value))
 	check(stock[2].i == 765 and stock[2].action == "sell", "the next most valuable")
 	check(stock[3].i == 3371 and stock[3].action == "vendor" and stock[3].unit == 1, "what a merchant pays more for goes to the merchant")
@@ -187,15 +187,16 @@ do
 	-- list: what the bags hold to post, with its gold.
 	check(has(today.guideTitle:GetText(), "Metti all'asta 2 oggetti") and has(today.heroFigures:GetText(), "Circa ") and has(today.guideLines[1]:GetText(), "Peacebloom"),
 		"Today starts with what the bags hold to post, and its gold: " .. tostring(today.guideTitle:GetText()))
-	-- With nothing to post: the recipe that pays (as many as a day's sales
-	-- take: unknown, one), and the secure button that opens Alchemy on it.
+	-- With nothing to post: the recipe that pays (as many as half a day
+	-- sells, about 19 a day with 40 auctions on sale), and the secure button
+	-- that opens Alchemy on it.
 	local posts = ns.NativeAuction.Posts
 	ns.NativeAuction.Posts = function() return {} end
 	ns.Touch()
 	T.Refresh()
-	check(has(today.guideTitle:GetText(), "Crea 1 Minor Healing Potion") and today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown()
+	check(has(today.guideTitle:GetText(), "Crea 10 Minor Healing Potion") and today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown()
 		and today.guideOpen.spell == 2330, "Today starts with the one action and its button: " .. tostring(today.guideTitle:GetText()))
-	check(has(today.heroFigures:GetText(), "Circa ") and has(today.heroFigures:GetText(), "/ora"), "what it brings, how long, how sure, the gold an hour: " .. tostring(today.heroFigures:GetText()))
+	check(has(today.heroFigures:GetText(), "Circa ") and has(today.heroFigures:GetText(), "incerto") and has(today.heroFigures:GetText(), "/ora"), "what it brings, how long, how sure, the gold an hour: " .. tostring(today.heroFigures:GetText()))
 	check(has(today.guideLines[1]:GetText(), "ai prezzi della tua scansione"), "and where and why: " .. tostring(today.guideLines[1]:GetText()))
 	ns.NativeAuction.Posts = posts
 	ns.Touch()

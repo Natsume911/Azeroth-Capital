@@ -47,6 +47,32 @@ local salesBefore, soldBefore = ns.History.Sales, ns.History.Sold
 ns.History.Sales = function(item) return sells[item] end
 ns.History.Sold = function(item) return sells[item] and sells[item].day end
 
+-- ------------------------------------------- how likely a sale is, one rule
+do
+	check(H.SaleChance(10, 1, nil, nil, 0.7) == 0.7 and H.SaleChance(1, 10, nil, nil, 0.7) == 0.2 and H.SaleChance(nil, 1, nil, nil, 0.7) == 0.7,
+		"never surer than the chance that even one sells, nor than the share a day's sales cover")
+	local T, R = ns.Terminal, ns.Resale
+	local deals, carry, list = T.Deals, T.Carry, R.List
+	local FAST, SLOW, GOODS = 991901, 991902, 991903
+	sells[FAST], sells[SLOW], sells[GOODS] = { day = 10, chance = 0.7, basis = "about" }, { day = 1, chance = 0.5, basis = "seen" }, { day = 6, chance = 0.4, basis = "about" }
+	T.Deals = function()
+		return { { i = FAST, name = "Demo Fast", n = 1, max = 100000, sell = 300000, sold = 10 }, { i = SLOW, name = "Demo Slow", n = 1, max = 100000, sell = 300000, sold = 3 } }, 0.05, true
+	end
+	T.Carry = function() return {}, true end
+	R.List = function() return { { i = GOODS, name = "Demo Goods", n = 1, profit = 90000, sold = 6, buy = 100 } } end
+	ns.Touch()
+	local by = {}
+	for _, o in ipairs(H.Opportunities(50)) do by[o.key] = o end
+	local fast, slow, goods = by["deal:" .. FAST], by["deal:" .. SLOW], by["resale:" .. GOODS]
+	check(fast and fast.sale == 0.7 and H.SureText(fast) == "likely", "a bargain: the chance one sells in two days: " .. tostring(fast and fast.sale))
+	-- Three a day by the bargain's own figure, one by the scans: the odds in proportion.
+	check(slow and math.abs(slow.sale - 0.75) < 1e-9, "the chance moves with the figure used: " .. tostring(slow and slow.sale))
+	check(goods and goods.sale == 0.4 and H.SureText(goods) == "uncertain", "a merchant's goods to resell: the same rule: " .. tostring(goods and goods.sale))
+	T.Deals, T.Carry, R.List = deals, carry, list
+	sells[FAST], sells[SLOW], sells[GOODS] = nil, nil, nil
+	ns.Touch()
+end
+
 -- ---------------------------------------------------- the crafts of Today
 do
 	local COPPER, SILVER = 1, 100
@@ -344,6 +370,11 @@ do
 	-- Known sold: said, with the gold; the others beside it.
 	Au.Waiting = function() return { n = 2, gold = 500 } end
 	check(S.WaitingText() == "2 of your auctions have sold, 5s; 1 has ended, up to 1g 14s: collect at the mailbox", "known sold, and ended: " .. tostring(S.WaitingText()))
+	-- Of a stack nobody knows how much of sold: at most, never as if sure.
+	Au.Waiting, Au.EndedAway = function() return { n = 1, gold = 500, upTo = 11400 } end, function() return { n = 0, upTo = 0 } end
+	check(S.WaitingText() == "1 of your auctions has sold, up to 1g 14s: collect at the mailbox", "a stack sold in part: up to: " .. tostring(S.WaitingText()))
+	Au.Waiting = function() return { n = 1, gold = 500, upTo = 500 } end
+	check(S.WaitingText() == "1 of your auctions has sold, 5s: collect at the mailbox", "all of it sure: the gold: " .. tostring(S.WaitingText()))
 	-- A post whose price the record does not have: no figure, never «0c».
 	Au.Waiting, Au.EndedAway = function() return { n = 1, gold = 0 } end, function() return { n = 2, upTo = 0 } end
 	check(S.WaitingText() == "1 of your auctions has sold; 2 have ended: collect at the mailbox", "no price known: no figure: " .. tostring(S.WaitingText()))

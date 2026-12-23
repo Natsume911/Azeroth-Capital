@@ -56,6 +56,7 @@ pub mod reset_stock;
 pub mod rollback;
 pub mod services;
 mod settings;
+pub mod share;
 pub mod sheet;
 pub mod stock;
 pub mod terminal;

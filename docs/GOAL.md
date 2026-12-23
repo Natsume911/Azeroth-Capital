@@ -106,7 +106,8 @@ goal's odds do:
   auction counts from the next day;
 - the goods already on sale count with the gold, at the same odds (net of
   the house's cut; a price over 1.25 times the usual one counts for
-  nothing).
+  nothing), and in the game so does the gold of what sold and still waits
+  at the mailbox.
 
 They say **the chance by the deadline**, the chance by every day after, and
 **the day by which it is likely**: 8 paths in 10 have arrived. When the

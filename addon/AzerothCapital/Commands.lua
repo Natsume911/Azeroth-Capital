@@ -133,7 +133,7 @@ local function status()
 end
 
 -- /ac price <link, ID or name>: the item's name, its prices and where they
--- come from (your scan, the app, Auctionator).
+-- come from (your scan, the app, Auctionator, the starting prices).
 local function price(arg)
 	local id = tonumber(arg) or (arg and tonumber(arg:match("item:(%d+)")))
 	if not id and arg and arg ~= "" and ns.Terminal and ns.Terminal.Find then id = ns.Terminal.Find(arg) end
@@ -148,6 +148,12 @@ local function price(arg)
 		return
 	end
 	local source = ns.PriceSource and ns.PriceSource(id)
+	-- A starting price: what it usually sold for, not what one asks today.
+	if source == "pack" then
+		local line = ns.SalesLine(id, sold)
+		ns.Print(string.format(ns.T("%s: di solito %s · %s", "%s: usually %s · %s"), name, ns.Money(min), ns.Pack.SourceText()) .. (line and (" · " .. line) or ""))
+		return
+	end
 	local from = (source == "scan" and ns.Scan and ns.Scan.AgeText and string.format(ns.T("dalla tua %s", "from your %s"), ns.Scan.AgeText() or ns.T("scansione", "scan")))
 		or (source == "auctionator" and ns.T("da Auctionator", "from Auctionator"))
 		or (source == "app" and ns.T("dall'app", "from the app")) or nil

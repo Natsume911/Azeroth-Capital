@@ -41,6 +41,7 @@ Coexist.lua
 Scan.lua
 Vendor.lua
 HotfixData.lua
+Pack.lua
 History.lua
 Guard.lua
 Anomaly.lua

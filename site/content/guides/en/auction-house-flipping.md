@@ -62,7 +62,7 @@ Prices differ between your faction's house and Blackwater, the neutral house in 
 
 ## Does it work? Check the scorecard
 
-Any list of bargains, ours included, should show how often its bargains actually worked. This site's price pages list, for each house, the items furthest under their usual price, and the [bargain scorecard](/markets/bargain-scorecard/) records each one the hour it appears and scores it three days later: it worked if its lowest price got back to the usual price it was shown against and enough units sold in those three days. Bargains with gaps in the data are not scored, and the results are split by how many units a day the item sold. The scorecard started recording on 19 December 2026; read its share before you trust a list.
+Any list of bargains, ours included, should show how often its bargains actually worked. This site's price pages list, for each house, the items furthest under their usual price, and the [bargain scorecard](/markets/bargain-scorecard/) records each one the hour it appears and scores it three days later: it worked if its lowest price got back to the usual price it was shown against and enough units sold in those three days. A bargain with more than 12 of its 72 hours missing from the data is not scored, and the results are split by how many units a day the item sold. The scorecard started recording on 19 December 2026; read its share before you trust a list.
 
 The site's lists are broader than a careful flipper's rules: the published data has no deposits and no full list of listings, so read them as a place to start looking, not as orders.
 

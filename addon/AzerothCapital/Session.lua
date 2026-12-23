@@ -90,12 +90,14 @@ function S.WaitingText()
 	local w = A and A.Waiting and A.Waiting()
 	local e = not S.mailSeen and A and A.EndedAway and A.EndedAway() or nil
 	local sold, gold = type(w) == "table" and tonumber(w.n) or 0, type(w) == "table" and tonumber(w.gold) or 0
+	-- (Of a stack that sold in part `gold` counts the one unit that is sure.)
+	local most = type(w) == "table" and tonumber(w.upTo) or gold
 	local ended, upTo = type(e) == "table" and tonumber(e.n) or 0, type(e) == "table" and tonumber(e.upTo) or 0
 	local parts = {}
 	-- (A figure only when there is one: a post's price can be unknown.)
 	if sold > 0 then
 		parts[1] = string.format(sold == 1 and ns.T("%d delle tue aste è venduta", "%d of your auctions has sold") or ns.T("%d delle tue aste sono vendute", "%d of your auctions have sold"), sold)
-			.. (gold > 0 and (", " .. ns.Coins(gold)) or "")
+			.. (most > gold and string.format(ns.T(", fino a %s", ", up to %s"), ns.Coins(most)) or gold > 0 and (", " .. ns.Coins(gold)) or "")
 	end
 	if ended > 0 then
 		local one, words = ended == 1

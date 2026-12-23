@@ -71,15 +71,18 @@ mock.merchant = {
 for k = 6, 10 do mock.merchant[k] = { itemID = 3371, price = 20, stackCount = 1, numAvailable = -1 } end
 mock.merchant[11] = { itemID = FAR, price = 10, stackCount = 1, numAvailable = -1 }
 
--- The house's last scan, and a day of sales between scans: the recipe
+-- The house's last scan, and a week of sales between scans: the recipe
 -- sells 8 a day at 90s, the thread 40 at 1s, the flux at 40s; the spice is
 -- on sale and nobody is known to buy it (not in the record).
 local function scan(items)
 	AzerothCapitalDB.scan = { at = mock.now - 60, market = MARKET, listings = 10, items = items }
 end
 local function sales(list)
-	local h = { day = today, hours = { [today] = 24 }, items = {} }
-	for id, s in pairs(list) do h.items[id] = string.format("%d:%d:%d:%d:%d", today, s[1], s[1], s[2], s[3]) end
+	-- 188 hours watched: with the four of the starting figure (History.lua),
+	-- eight days, so that eight times s[3] units make s[3] a day.
+	local h = { day = today, hours = { [today] = 20 }, items = {} }
+	for d = today - 7, today - 1 do h.hours[d] = 24 end
+	for id, s in pairs(list) do h.items[id] = string.format("%d:%d:%d:%d:%d", today, s[1], s[1], s[2], s[3] * 8) end
 	AzerothCapitalDB.history = { [MARKET] = h }
 end
 local ITEMS = {
@@ -106,11 +109,11 @@ do
 
 	-- The recipe: 90s at auction, less the 5 % cut (4s 50c) and the
 	-- deposits expected to be lost (60 % of 10s a listing, sold 8 a day with
-	-- 4 on sale: 2s 89c), less 40s: +42s 61c a unit.
+	-- 4 on sale: 2s 89c), less 40s: +42s 62c a unit.
 	local o = R.At(1)
-	check(o and o.buy == 4000 and o.net == 8261 and o.profit == 4261 and o.sold == 8 and o.lim == 3 and o.n == 2, "the recipe by the one valuation: " .. (o and string.format("%s %s %s %s %s %s", o.buy, o.net, o.profit, o.sold, tostring(o.lim), o.n) or "nil"))
+	check(o and o.buy == 4000 and o.net == 8262 and o.profit == 4262 and math.floor(o.sold) == 8 and o.lim == 3 and o.n == 2, "the recipe by the one valuation: " .. (o and string.format("%s %s %s %s %s %s", o.buy, o.net, o.profit, o.sold, tostring(o.lim), o.n) or "nil"))
 	local label = R.Added(MerchantItem1ItemButton)
-	check(label and label:IsShown() and label:GetText() == "|cff66db80+42s 61c all'asta|r", "its button's label: " .. tostring(label and label:GetText()))
+	check(label and label:IsShown() and label:GetText() == "|cff66db80+42s 62c all'asta|r", "its button's label: " .. tostring(label and label:GetText()))
 	-- Thread by five at 1s: 20c a unit, 1s at auction: 95c less the
 	-- deposits, still more than 20c.
 	local thread = R.At(2)
@@ -126,13 +129,13 @@ do
 	-- sales and what is left), the whole line under Shift.
 	GameTooltip:SetMerchantItem(1)
 	local L = GameTooltip.lines
-	check(L[1] == "Compra 2, rivendili all'asta | +42s 61c l'uno" and L[2] == "Se ne vendono circa 8 al giorno, ne ha ancora 3" and L[3] == "|cff666666Maiusc: dettagli|r" and #L == 3,
+	check(L[1] == "Compra 2, rivendili all'asta | +42s 62c l'uno" and L[2] == "Se ne vendono circa 8 al giorno, ne ha ancora 3" and L[3] == "|cff666666Maiusc: dettagli|r" and #L == 3,
 		"the recipe's tooltip, the same structure as any item's: " .. joined(L))
 	check(GameTooltip.colors[1].left[2] == 0.86 and GameTooltip.colors[1].right[2] == 0.86, "green: it earns")
 	IsShiftKeyDown = function() return true end
 	GameTooltip:SetMerchantItem(1)
 	IsShiftKeyDown = function() return false end
-	check(has(joined(GameTooltip.lines), "Rivendilo all'asta: +42s 61c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2"), "the whole line under Shift: " .. joined(GameTooltip.lines))
+	check(has(joined(GameTooltip.lines), "Rivendilo all'asta: +42s 62c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2"), "the whole line under Shift: " .. joined(GameTooltip.lines))
 	GameTooltip:SetMerchantItem(4)
 	check(not has(joined(GameTooltip.lines), "Rivendilo") and not has(joined(GameTooltip.lines), "rivendili"), "none on the spice: " .. joined(GameTooltip.lines))
 	-- The same item in the bags, the merchant still open: no offer (its
@@ -143,13 +146,13 @@ do
 	-- The block off: the merchant's one line, as before.
 	ns.db.settings.tooltip = false
 	GameTooltip:SetMerchantItem(1)
-	check(GameTooltip.lines[#GameTooltip.lines] == "Rivendilo all'asta: +42s 61c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2", "the item tooltips off: the line alone: " .. joined(GameTooltip.lines))
+	check(GameTooltip.lines[#GameTooltip.lines] == "Rivendilo all'asta: +42s 62c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2", "the item tooltips off: the line alone: " .. joined(GameTooltip.lines))
 	ns.db.settings.tooltip = true
 	ns.SetLanguage("en")
 	GameTooltip:SetMerchantItem(1)
-	check(GameTooltip.lines[1] == "Buy 2, resell them at auction | +42s 61c each" and GameTooltip.lines[2] == "About 8 sell a day, 3 left", "in English: " .. joined(GameTooltip.lines))
+	check(GameTooltip.lines[1] == "Buy 2, resell them at auction | +42s 62c each" and GameTooltip.lines[2] == "About 8 sell a day, 3 left", "in English: " .. joined(GameTooltip.lines))
 	mock.merchantPage(1)
-	check(R.Added(MerchantItem1ItemButton):GetText() == "|cff66db80+42s 61c at auction|r", "the label in English")
+	check(R.Added(MerchantItem1ItemButton):GetText() == "|cff66db80+42s 62c at auction|r", "the label in English")
 	ns.SetLanguage("it")
 
 	-- The second page: its own items get the labels.
@@ -190,9 +193,9 @@ do
 	local rows = T.DealLines(5)
 	local row
 	for _, r in ipairs(rows) do if r[3] == RECIPE then row = r end end
-	-- (The terminal's coins are the game's own textures: the mock writes «4261c».)
-	check(row and has(row[1], "Dal mercante all'asta") and has(row[1], "2× Formula: Demo Enchant") and has(row[2], "Mercante (demo)") and has(row[2], "+4261c"), "a Merchant to auction row: " .. tostring(row and (row[1] .. " | " .. row[2])))
-	check(row and has(joined(row[4]), "compra 2 da Mercante (demo) a 4000c l'uno") and has(joined(row[4]), "restano 8261c l'uno, 4261c in più") and has(joined(row[4]), "Se ne vendono circa 8 al giorno"), "its tooltip: " .. tostring(row and joined(row[4])))
+	-- (The terminal's coins are the game's own textures: the mock writes «4262c».)
+	check(row and has(row[1], "Dal mercante all'asta") and has(row[1], "2× Formula: Demo Enchant") and has(row[2], "Mercante (demo)") and has(row[2], "+4262c"), "a Merchant to auction row: " .. tostring(row and (row[1] .. " | " .. row[2])))
+	check(row and has(joined(row[4]), "compra 2 da Mercante (demo) a 4000c l'uno") and has(joined(row[4]), "restano 8262c l'uno, 4262c in più") and has(joined(row[4]), "Se ne vendono circa 8 al giorno"), "its tooltip: " .. tostring(row and joined(row[4])))
 	-- Another faction's merchant: not for this character.
 	AzerothCapitalDB.merchants[NPC].faction = "Horde"
 	mock.now = mock.now + 1
@@ -372,13 +375,16 @@ do
 	check(ns.Disenchant.Facts(11288) == nil, "the Greater Magic Wand: never, known in advance")
 	mock.now = mock.now + 1
 	scan(ITEMS)
-	-- The results' sales unknown: not listed.
+	-- The result neither on sale nor seen going: not listed.
 	local h = AzerothCapitalDB.history[MARKET]
 	local essence = h.items[LESSER_MYSTIC]
 	h.items[LESSER_MYSTIC] = nil
 	mock.now = mock.now + 1
-	scan(ITEMS)
-	check(#deLines() == 0, "a result nobody is known to buy: not listed")
+	local few = {}
+	for id, v in pairs(ITEMS) do few[id] = v end
+	few[LESSER_MYSTIC] = nil
+	scan(few)
+	check(#deLines() == 0, "a result nothing says the sales of: not listed")
 	h.items[LESSER_MYSTIC] = essence
 	mock.now = mock.now + 1
 	scan(ITEMS)

@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Azeroth Capital - World
-## Notes: Where things are in WoW Forever for Azeroth Capital: merchants and their goods, trainers, what creatures, nodes and fishing spots drop. Loaded only when Azeroth Capital needs it. World data: Efficient Games (CC BY 4.0), selected and merged across game builds.
-## Notes-itIT: Dove si trovano le cose in WoW Forever per Azeroth Capital: mercanti e merce, istruttori, cosa lasciano creature, nodi e zone di pesca. Si carica solo quando serve ad Azeroth Capital. Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco.
+## Notes: Where things are in WoW Forever for Azeroth Capital: merchants and their goods, trainers, what creatures, nodes and fishing spots drop; and the starting prices, from Blizzard's official API. Loaded only when Azeroth Capital needs it. World data: Efficient Games (CC BY 4.0), selected and merged across game builds.
+## Notes-itIT: Dove si trovano le cose in WoW Forever per Azeroth Capital: mercanti e merce, istruttori, cosa lasciano creature, nodi e zone di pesca; e i prezzi di partenza, dall'API ufficiale di Blizzard. Si carica solo quando serve ad Azeroth Capital. Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco.
 ## Author: Natsume911
 ## Version: 0.19.0
 ## LoadOnDemand: 1
@@ -10,6 +10,7 @@
 ## Category-enUS: Auctions
 ## Category-itIT: Aste
 ## X-Website: https://azerothcapital.com/
-## X-License: Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); selected and merged across game builds. Game content belongs to Blizzard Entertainment.
+## X-License: Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); selected and merged across game builds. Starting prices: Blizzard's official Game Data API, collected by Azeroth Capital. Game content belongs to Blizzard Entertainment.
 
 WorldData.lua
+Prices.lua

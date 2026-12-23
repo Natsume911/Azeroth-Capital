@@ -110,12 +110,13 @@ end
 -- The chance that `units` sell within `days` (H.HORIZON), from the sales
 -- a day: all of them when a day's sales over the horizon cover them, else
 -- the share they cover. `up`: the units on sale already, which the same
--- buyers can take instead. nil when the sales are unknown (no discount).
-function H.SaleChance(sold, units, days, up)
-	sold = tonumber(sold)
-	if not sold then return nil end
+-- buyers can take instead. `chance`: that even one sells in time, when it is
+-- known: never above it. nil when the sales are unknown (no discount).
+function H.SaleChance(sold, units, days, up, chance)
+	sold, chance = tonumber(sold), tonumber(chance)
+	if not sold then return chance end
 	units = math.max(1, num(units)) + math.max(0, num(up))
-	return clamp(math.max(0, sold) * (tonumber(days) or H.HORIZON) / units, 0, 1)
+	return math.min(clamp(math.max(0, sold) * (tonumber(days) or H.HORIZON) / units, 0, 1), chance or 1)
 end
 
 -- Where a map position of the player is known (a place's `map`).
@@ -229,6 +230,31 @@ local function sold(id)
 	return s
 end
 
+-- Units of an item that sell here in a day (the figure its price comes with,
+-- observed first; else History.lua H.Sales') and the chance that even one
+-- sells within two days (H.Sales': what was seen, else about, from how many
+-- are on sale). `day`: the source's own figure. The chance moves with the
+-- figure used, its odds in proportion.
+local function salesOf(item, day)
+	local s = ns.History and ns.History.Sales and ns.History.Sales(item)
+	if type(s) ~= "table" then s = {} end
+	day = tonumber(day) or sold(item) or tonumber(s.day)
+	local chance = tonumber(s.chance)
+	if chance and chance < 1 and day and num(s.day) > 0 and day ~= s.day then
+		local odds = chance / (1 - chance) * math.max(0, day) / s.day
+		chance = odds / (1 + odds)
+	end
+	return day, chance
+end
+
+-- The chance that `units` of an item sell in time, for every source, then
+-- its sales a day. `up`: the units on sale already.
+local function saleOf(item, units, day, up)
+	local chance
+	day, chance = salesOf(item, day)
+	return H.SaleChance(day, units, nil, up, chance), day
+end
+
 local function showItem(id, label)
 	return function()
 		if ns.Items and ns.Items.ToAuction and ns.Items.ToAuction(id, label) then return end
@@ -274,7 +300,7 @@ local function crafts(out)
 					why = ready >= left and ns.T("nel piano dell'app · materiali pronti", "in the app's plan · materials ready")
 						or ns.T("nel piano dell'app · materiali da comprare", "in the app's plan · materials to buy"),
 					gold = profit * left / math.max(1, total),
-					sale = line.outlet == "vendor" and 1 or H.SaleChance(sold(sch and sch.out), left),
+					sale = line.outlet == "vendor" and 1 or (saleOf(sch and sch.out, left)),
 					legs = legs, item = sch and sch.out, click = toTab("production"), spell = line.spell, prof = prof,
 				}
 			end
@@ -302,15 +328,6 @@ function H.Cooldown(spell)
 	local lengths = ns.db and type(ns.db.cdlen) == "table" and ns.db.cdlen or {}
 	local slow = at ~= nil or num(lengths[spell]) > 0 or (ns.Planner and type(ns.Planner.COOLDOWN) == "table" and ns.Planner.COOLDOWN[spell]) or false
 	return slow and true or false, at ~= nil and at > ns.Now()
-end
-
--- Units of an item that sell here in a day and the chance that one sells
--- within two days (History.lua H.Sales: what was seen, else about, from how
--- many are on sale), else the sales a day its price came with.
-local function salesOf(item)
-	local s = ns.History and ns.History.Sales and ns.History.Sales(item)
-	if type(s) == "table" and tonumber(s.day) then return s.day, tonumber(s.chance) end
-	return sold(item), nil
 end
 
 -- The gold still to spend for `n` crafts of a valued recipe (Crafting.lua
@@ -342,15 +359,13 @@ function H.CraftCount(v, mine, most)
 		local n = math.max(1, math.min(most, math.floor(num(v.offer.cap) / yield)))
 		return n, H.SaleChance(v.offer.cap, n * yield)
 	end
-	local day, chance = salesOf(v.out)
+	local day = salesOf(v.out)
 	local have = mine and num(mine(v.out)) or 0
 	local want = (day and day * H.CRAFT_DAY or 1) - have
 	if have > 0 and want < 1 then return 0 end
 	local n = math.max(1, math.min(most, math.floor(want / yield + 0.5)))
 	local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(v.out))
-	local sale = H.SaleChance(day, n * yield, nil, up)
-	if chance then sale = sale and math.min(sale, chance) or chance end
-	return n, sale, day
+	return n, (saleOf(v.out, n * yield, day, up)), day
 end
 
 -- The units of a product already made: the character's auctions of it and
@@ -479,7 +494,7 @@ local function resales(out)
 			what = string.format(ns.T("%d× %s: dal mercante all'asta", "%d× %s: merchant to auction"), n, ns.Plain(o.name or name(o.i))),
 			where = (R.Who and R.Who(o)) or ns.T("un mercante", "a merchant"),
 			why = #why > 0 and table.concat(why, " · ") or ns.T("costa meno di quanto rende all'asta", "costs less than it nets at auction"),
-			gold = num(o.profit) * n, sale = H.SaleChance(o.sold, n),
+			gold = num(o.profit) * n, sale = (saleOf(o.i, n, o.sold)),
 			legs = { { at = "merchant", spot = spot, work = A.merchantBuy }, { at = "auction", work = A.post } },
 			item = o.i, spot = spot, cost = tonumber(o.buy) and o.buy * n or nil,
 			click = function()
@@ -515,8 +530,8 @@ local function bargains(out)
 				why, sale = ns.T("un mercante lo paga di più", "a merchant pays more"), 1
 			else
 				legs[2] = { at = "auction", work = A.post }
-				local s = tonumber(l.sold) or sold(l.i)
-				sale = H.SaleChance(s, n)
+				local s
+				sale, s = saleOf(l.i, n, l.sold)
 				why = s and string.format(ns.T("sotto il solito · se ne vendono circa %d al giorno", "under the usual · about %d sell a day"), math.floor(s + 0.5))
 					or ns.T("sotto il prezzo solito", "under the usual price")
 			end
@@ -610,7 +625,7 @@ local function restocks(out, seen)
 					where = ns.Plain(type(m) == "table" and m.name or ns.T("un mercante", "a merchant")),
 					why = wait >= 1 and string.format(ns.T("di nuovo tra circa %d min", "back in about %d min"), math.floor(wait + 0.5))
 						or ns.T("dovrebbe essere di nuovo disponibile", "should be back now"),
-					gold = v.profit * v.n, sale = H.SaleChance(v.sold, v.n), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
+					gold = v.profit * v.n, sale = (saleOf(item, v.n, v.sold)), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
 					legs = { { at = "merchant", spot = type(spot) == "table" and spot or nil, work = A.merchantBuy, wait = wait }, { at = "auction", work = A.post } },
 					item = item, click = showItem(item), spot = type(spot) == "table" and spot or nil, cost = tonumber(v.buy) and v.buy * v.n or nil,
 				}
@@ -633,9 +648,8 @@ local function posts(out)
 	local list = N2.Posts()
 	local gold, sure = 0, 0
 	for _, e in ipairs(list) do
-		local day, chance = salesOf(e.i)
 		local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(e.i))
-		local sale = H.SaleChance(day, e.need, nil, up) or chance or H.UNKNOWN_SALE
+		local sale = saleOf(e.i, e.need, nil, up) or H.UNKNOWN_SALE
 		gold, sure = gold + num(e.net), sure + num(e.net) * sale
 	end
 	if gold <= 0 then return end
@@ -1281,24 +1295,32 @@ function H.Hero()
 		-- figure, the list's minutes for the same work and so the gold an
 		-- hour, as an opportunity's (its sale already counted by the app's
 		-- figure). With no figure from the app, none. What the bags hold to
-		-- post, the same.
+		-- post with the app, the same; without it, as sure as the list's
+		-- row of that work (`sure`: the gold counted by its chance).
 		local plan = task and task.key == "plan" and tonumber(task.gain)
 		local sale = task and task.key == "sell" and num(task.gain) > 0
 		local legs = (plan and H.PlanLegs(task)) or (sale and H.POST_LEGS(task.count, num(task.bank) > 0)) or nil
 		-- The bargains to buy: the sum of the list's rows of them.
-		local gain, spent = plan or (sale and task.gain) or 0, 0
+		local gain, spent, sure = plan or (sale and task.gain) or 0, 0, nil
+		local function chanceOf(o) return clamp(tonumber(o.sale) or H.UNKNOWN_SALE, 0, 1) * clamp(tonumber(o.conf) or 1, 0, 1) end
+		if sale then
+			for _, o in ipairs(gather().ranked) do
+				if o.key == "sell:bags" then sure = gain * chanceOf(o) end
+			end
+		end
 		if task and ((task.key == "buy" and task.what == "bargains") or task.key == "debuy") then
 			for _, o in ipairs(gather().ranked) do
 				if (o.kind == "deal" or o.kind == "carry") and num(o.gold) > 0 and (task.key == "buy" or o.de) then
-					gain, spent = gain + o.gold, spent + num(o.minutes)
+					gain, spent, sure = gain + o.gold, spent + num(o.minutes), num(sure) + o.gold * chanceOf(o)
 				end
 			end
 		end
 		if legs or spent > 0 then
 			local minutes = legs and H.Minutes(legs, S and S.at, currentMap()) or spent
 			hero.gold, hero.minutes = gain, minutes
-			hero.rate = H.Rate({ gold = gain, sale = 1, minutes = minutes })
-			hero.figures = H.FiguresText(hero, true)
+			hero.sale = sure and sure / gain or 1
+			hero.rate = H.Rate({ gold = gain, sale = hero.sale, minutes = minutes })
+			hero.figures = H.FiguresText(hero, sure == nil)
 			-- The figure said once: the line under it keeps where it comes from.
 			if n.brief then hero.detail = n.brief end
 			hero.tip = { n.title, task.brief, string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),

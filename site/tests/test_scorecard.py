@@ -1,5 +1,5 @@
-"""The bargain scorecard (scorecard.py): each bargain the pages show
-recorded once, followed hour by hour and scored after 72 hours (worked,
+"""The bargain scorecard (scorecard.py): each bargain the pages show, and
+each of the app's own rule, recorded once, followed hour by hour and scored after 72 hours (worked,
 did not, not scored when the data has gaps); the 7- and 30-day counts,
 house by house and by sales a day; what the pages say before and after
 there are results; the file kept between builds; and the pages built from
@@ -10,6 +10,7 @@ the market fixture with and without results.
 Python's standard library only.
 """
 import gzip
+import html
 import json
 import os
 import re
@@ -37,8 +38,8 @@ def row(low, sales=40.0, qty=100):
     return (max(low, 100), low, qty, 10, sales)
 
 
-def seen(t, rows, bargains=(), key=HOUSE):
-    return {key: (t, rows, list(bargains))}
+def seen(t, rows, bargains=(), key=HOUSE, app=()):
+    return {key: (t, rows, list(bargains), list(app))}
 
 
 def follow(hours, rows_at, bargain=(1, 80, 100, 100, 40.0), start=T0):
@@ -81,7 +82,6 @@ class Scoring(unittest.TestCase):
         missed = {10, 11, 12, 13, 14, 15, 40, 41, 60, 61, 62, 70}
         r = follow([k for k in range(1, 73) if k not in missed], lambda k: {1: row(100 if k == 50 else 95)})
         self.assertEqual(bin(r[sc.SEEN]).count("1"), 60)
-        self.assertEqual(sc.longest_missed(r[sc.SEEN]), 6)
         self.assertEqual(r[sc.OUTCOME], 1)
         # The missed hours' sales come from the next hour's sales a day.
         self.assertAlmostEqual(r[sc.SOLD], 120.0)
@@ -89,13 +89,25 @@ class Scoring(unittest.TestCase):
     def test_too_many_hours_missed_is_not_scored(self):
         # One hour in five missed: 58 seen, never two in a row.
         r = follow([k for k in range(1, 73) if k % 5], lambda k: {1: row(100)})
-        self.assertEqual((bin(r[sc.SEEN]).count("1"), sc.longest_missed(r[sc.SEEN])), (58, 1))
+        self.assertEqual(bin(r[sc.SEEN]).count("1"), 58)
         self.assertEqual(r[sc.REACHED], 1)
         self.assertEqual(r[sc.OUTCOME], -1, "a price reached does not make up for the hours missed")
 
-    def test_seven_hours_in_a_row_missed_is_not_scored(self):
-        r = follow([k for k in range(1, 73) if not 20 <= k < 27], lambda k: {1: row(100)})
-        self.assertEqual(bin(r[sc.SEEN]).count("1"), 65)
+    def test_one_long_gap_is_scored_on_the_hours_seen(self):
+        # Twelve hours in a row without a collection: the rest is enough.
+        hours = [k for k in range(1, 73) if not 20 <= k < 32]
+        r = follow(hours, lambda k: {1: row(100 if k == 50 else 95)})
+        self.assertEqual(bin(r[sc.SEEN]).count("1"), 60)
+        self.assertEqual((r[sc.REACHED], r[sc.OUTCOME]), (50, 1))
+        # A miss with a gap is a miss, whatever the gap may hide.
+        r = follow(hours, lambda k: {1: row(95)})
+        self.assertEqual((r[sc.REACHED], r[sc.OUTCOME]), (0, 0))
+        # Left out by an older rule: scored at the next build.
+        r[sc.OUTCOME] = -1
+        doc = {**sc.empty(), "since": T0, "houses": {HOUSE: [r]}}
+        self.assertEqual(sc.update(doc, {}, T0 + 100 * H)["houses"][HOUSE][0][sc.OUTCOME], 0)
+        # One hour more missed: too little seen.
+        r = follow([k for k in hours if k != 60], lambda k: {1: row(100)})
         self.assertEqual(r[sc.OUTCOME], -1)
 
     def test_no_sales_measured_when_shown_is_not_scored(self):
@@ -159,7 +171,7 @@ class Summary(unittest.TestCase):
     NOW = T0 + 40 * sc.DAY
 
     def doc(self, houses, since=None):
-        return {"version": 1, "since": since or T0, "updated": self.NOW, "houses": houses}
+        return {"version": 1, "since": since or T0, "updated": self.NOW, "houses": houses, "app": {"since": None, "houses": {}}}
 
     def test_periods_houses_and_buckets(self):
         now = self.NOW
@@ -248,16 +260,17 @@ class File(unittest.TestCase):
             back = sc.read(path)
             self.assertEqual(back["houses"], {HOUSE: [good[:7] + [sc.FULL] + good[8:]]})
             self.assertEqual(back["since"], T0, "the oldest bargain when the file does not say")
+            self.assertEqual(back["app"], {"since": None, "houses": {}}, "a file from before the app's rule was followed")
 
     def test_kept_thirty_days_and_bounded(self):
         now = T0 + 60 * sc.DAY
         old = closed(1, now - 34 * sc.DAY, 1)
         kept = closed(2, now - 33 * sc.DAY, 1)
-        doc = {"version": 1, "since": T0, "updated": None, "houses": {HOUSE: [old, kept], OTHER: [closed(3, now - 50 * sc.DAY, 0)]}}
+        doc = {**sc.empty(), "since": T0, "houses": {HOUSE: [old, kept], OTHER: [closed(3, now - 50 * sc.DAY, 0)]}}
         sc.update(doc, {}, now)
         self.assertEqual(doc["houses"], {HOUSE: [kept]})
         many = [closed(i, now - sc.DAY - i, 1) for i in range(1, sc.MAX_PER_HOUSE + 11)]
-        doc = {"version": 1, "since": T0, "updated": None, "houses": {HOUSE: many}}
+        doc = {**sc.empty(), "since": T0, "houses": {HOUSE: many}}
         sc.update(doc, {}, now)
         recs = doc["houses"][HOUSE]
         self.assertEqual(len(recs), sc.MAX_PER_HOUSE)
@@ -267,13 +280,18 @@ class File(unittest.TestCase):
 class Published(unittest.TestCase):
     def test_the_summary_read_back_and_checked(self):
         now = T0 + 40 * sc.DAY
-        doc = {"version": 1, "since": T0, "updated": now, "houses": {HOUSE: [closed(1, now - 4 * sc.DAY, 1), closed(2, now - 9 * sc.DAY, 0, sales=None)]}}
+        doc = {"version": 1, "since": T0, "updated": now, "houses": {HOUSE: [closed(1, now - 4 * sc.DAY, 1), closed(2, now - 9 * sc.DAY, 0, sales=None)]},
+               "app": {"since": T0 + sc.DAY, "houses": {HOUSE: [closed(3, now - 4 * sc.DAY, 1)]}}}
         s = sc.summary(doc, now)
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "scorecard.json")
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(sc.summary_json(s), f)
             self.assertEqual(sc.read_summary(path), s)
+            # Published before the app's rule was followed: without it.
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({k: v for k, v in sc.summary_json(s).items() if k != "app"}, f)
+            self.assertEqual(sc.read_summary(path), {**s, "app": None})
             for broken in ({"version": 1}, {**sc.summary_json(s), "open": -1}, {**sc.summary_json(s), "periods": {"7": {"all": {"all": [1, 2]}}, "30": {}}},
                            {**sc.summary_json(s), "periods": {"7": {"all": {"sometimes": [1, 1, 1]}}, "30": {}}}, ["not", "a", "summary"]):
                 with open(path, "w", encoding="utf-8") as f:
@@ -293,11 +311,81 @@ class FromMarket(unittest.TestCase):
         hist = {"days": days, "houses": {HOUSE: {"1": [[d, 100, 95, 40] for d in range(14)], "2": [[d, 100, 95, 40] for d in range(14)]}}}
         m = market.Market(index, current, hist)
         out = sc.from_market(m)
-        t, rows, bargains = out[HOUSE]
+        t, rows, bargains, app = out[HOUSE]
         self.assertEqual(t, T0)
         self.assertEqual(bargains, [(1, 80, 100, 40, 20.0)])
+        self.assertEqual(app, [], "80 for what resells at 92 is no bargain of the app's")
         doc = sc.update(sc.empty(), out, t)
         self.assertEqual(doc["houses"][HOUSE][0][:7], [1, T0, 80, 5, 100, 20.0, None])
+
+
+class AppRule(unittest.TestCase):
+    """The app's own bargains (capital-core's trading::find_flips), as far
+    as the published data go."""
+
+    def of(self, low, value=1000, qty=40, sales=40.0, usual=1000, vendor=None, cut=0.05, deposit=0.6):
+        return sc.app_bargain((value, low, qty, 6, sales), usual, vendor, cut, deposit)
+
+    def test_twenty_per_cent_under_and_twenty_per_cent_earned(self):
+        # Resold at 980, 931 after the cut: 775 is the most that earns 20 %.
+        self.assertEqual(self.of(775), (980, 156 * 10))
+        self.assertIsNone(self.of(776), "776 x 1.2 is more than 931")
+        self.assertEqual(self.of(700, cut=0.0), (980, 280 * 10))
+        self.assertIsNone(self.of(800, cut=0.15))
+        # A house that keeps 15 %: 833 net, 694 at most.
+        self.assertIsNone(self.of(695, cut=0.15))
+        self.assertIsNotNone(self.of(694, cut=0.15))
+
+    def test_the_lowest_of_usual_today_and_expected(self):
+        # Today half the usual price: resold at today's.
+        self.assertEqual(self.of(300, value=500)[0], 490)
+        # Today above it: at the usual one.
+        self.assertEqual(self.of(700, value=2000)[0], 980)
+        self.assertIsNone(self.of(700, usual=None), "no usual price, no bargain")
+
+    def test_five_sold_a_day(self):
+        self.assertIsNone(self.of(500, sales=4.9))
+        self.assertIsNone(self.of(500, sales=None))
+        self.assertIsNotNone(self.of(500, sales=5.0))
+
+    def test_the_deposits_expected_to_be_lost_count(self):
+        # Half the auctions sell: 0.5 + 0.25 + 0.125 of a 60 deposit is 53.
+        self.assertEqual(self.of(700, vendor=100), (980, (931 - 53 - 700) * 10))
+        self.assertIsNone(self.of(775, vendor=100))
+
+    def test_too_little_to_earn_is_no_bargain(self):
+        # One unit at 100 earning 86 copper: under a silver.
+        self.assertIsNone(self.of(100, value=200, usual=200, sales=5.0))
+        self.assertIsNotNone(self.of(50, value=200, usual=200, sales=5.0))
+
+    def test_found_in_the_published_data_and_followed_on_its_own(self):
+        days = [f"2026-12-{d:02d}" for d in range(1, 15)]
+        updated = "2026-12-14T08:00:00Z"
+        names = {str(i): {"name": f"Thing {i}", "quality": 1} for i in range(1, 5)}
+        index = {"version": 1, "updated": updated,
+                 "houses": [{"key": HOUSE, "region": "eu", "ruleset": "normal", "faction": "alliance", "updated": updated}], "items": names}
+        # 1 a bargain of both, 2 of the pages' only (too few sold), 3 with
+        # two auctions only (never on the pages' list), 4 four days old.
+        current = {"houses": {HOUSE: {"1": [1000, 600, 40, 6, 20.0], "2": [1000, 600, 40, 6, 2.0], "3": [1000, 500, 40, 2, 20.0], "4": [1000, 500, 40, 6, 20.0]}}}
+        full = [[d, 1000, 950, 40] for d in range(14)]
+        hist = {"days": days, "houses": {HOUSE: {"1": full, "2": full, "3": full, "4": full[-4:]}}}
+        out = sc.from_market(market.Market(index, current, hist))
+        self.assertEqual([b[0] for b in out[HOUSE][2]], [4, 1, 2])
+        self.assertEqual(out[HOUSE][3], [(3, 500, 980, 40, 20.0), (1, 600, 980, 40, 20.0)], "the most to earn first")
+        doc = sc.update(sc.empty(), out, T0)
+        self.assertEqual([r[:7] for r in doc["app"]["houses"][HOUSE]], [[1, T0, 600, 5, 980, 20.0, None], [3, T0, 500, 5, 980, 20.0, None]])
+        # 985 is the app's resale price and not the pages' (1,000).
+        for k in range(1, 73):
+            sc.update(doc, seen(T0 + k * H, {1: (1000, 985, 40, 6, 20.0)}), T0 + k * H)
+        sc.update(doc, {}, T0 + 73 * H)
+        self.assertEqual([r[sc.OUTCOME] for r in doc["app"]["houses"][HOUSE]], [1, 0])
+        self.assertEqual({r[sc.ITEM]: r[sc.OUTCOME] for r in doc["houses"][HOUSE]}, {1: 0, 2: 0, 4: 0})
+        s = sc.summary(doc, T0 + 73 * H)
+        self.assertEqual(sc.counts(s["app"], 7), [2, 2, 1])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "scorecard.json.gz")
+            sc.write(path, doc)
+            self.assertEqual(sc.to_json(sc.read(path)), sc.to_json(doc))
 
 
 def build(dist, scorecard_path=None, **extra):
@@ -339,7 +427,8 @@ class Pages(unittest.TestCase):
         recs += [closed(100 + i, now - 20 * sc.DAY, 0) for i in range(10)]
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "scorecard.json.gz")
-            sc.write(path, {"version": 1, "since": now - 25 * sc.DAY, "updated": now - H, "houses": {HOUSE: recs}})
+            sc.write(path, {"version": 1, "since": now - 25 * sc.DAY, "updated": now - H, "houses": {HOUSE: recs},
+                            "app": {"since": now - 25 * sc.DAY, "houses": {HOUSE: recs[:18] + recs[18:25]}}})
             dist = os.path.join(tmp, "dist")
             build(dist, path)
             text = page(dist, "markets/bargain-scorecard")
@@ -349,6 +438,10 @@ class Pages(unittest.TestCase):
             # 7 days: 30 shown, 30 scored, 18 worked; since then: 40, 40, 18.
             self.assertIn("All bargains30301860%40401845%", text)
             self.assertIn("5 to 50 sold a day30301860%40401845%", text)
+            # The app's own rule beside it, with its own numbers.
+            own = html.unescape(text).split("The app's own bargains")[1]
+            self.assertIn("7 in 10 of the bargains scored reached their resale price within 3 days: 18 of 25 (72%).", own)
+            self.assertIn("All bargains25251872%25251872%", own)
             hub = page(dist, "prices")
             self.assertIn("Of the bargains shown here over the last 7 days, 6 in 10 reached their resale price within 3 days: 18 of 30 scored (how we score).", hub)
             self.assertIn("Of the bargains shown for this house over the last 7 days, 6 in 10", page(dist, "markets/" + HOUSE))

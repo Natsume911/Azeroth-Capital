@@ -389,7 +389,7 @@ mock.fire("AUCTION_HOUSE_CLOSED")
 do
 	-- No verdict: no title line, the price and the hint.
 	local t = tooltip(10940)
-	check(#t.lines == 2 and t.lines[1] == "Price | 800c" and t.lines[2] == "|cff666666Shift: details|r" and not lineWith(t, "Azeroth Capital"), "nothing to do with it: the price, no title line, the hint: " .. joined(t.lines))
+	check(#t.lines == 3 and t.lines[1] == "Price | 800c" and t.lines[2] == "About 3 sell a day (estimate from how many auctions there are)" and t.lines[3] == "|cff666666Shift: details|r" and not lineWith(t, "Azeroth Capital"), "nothing to do with it: the price, how many sell and how that is known, no title line, the hint: " .. joined(t.lines))
 	-- Prices of just now: where they come from only with Shift.
 	check(not lineWith(t, "Data: "), "a scan of just now: no source line without Shift")
 	local s = tooltip(10940, true)
