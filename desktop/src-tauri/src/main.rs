@@ -222,13 +222,20 @@ fn open_app(handle: &AppHandle, data: PathBuf, check: Option<LaunchCheckInfo>, l
         None => "index.html".to_string(),
     };
     let (w, h) = launch.size.unwrap_or((1400.0, 880.0));
-    WebviewWindowBuilder::new(handle, "main", WebviewUrl::App(url.into()))
+    let mut window = WebviewWindowBuilder::new(handle, "main", WebviewUrl::App(url.into()))
         .title("Azeroth Capital")
         .inner_size(w, h)
-        .min_inner_size(900.0, 600.0)
+        // (A 1080p screen at 200 % leaves about 470 lines to a window.)
+        .min_inner_size(900.0, 440.0)
         .center()
-        .visible(!launch.minimized)
-        .build()?;
+        .visible(!launch.minimized);
+    // Never larger than the screen less the taskbar: on a 1366 × 768 laptop,
+    // or a 1080p one at 125 %, the title bar with its buttons opened above
+    // the screen's top edge. (A size asked for, for pictures, stays as it is.)
+    if launch.size.is_none() {
+        window = window.prevent_overflow();
+    }
+    window.build()?;
 
     // The icon in the notification area: open, refresh, quit.
     let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);
