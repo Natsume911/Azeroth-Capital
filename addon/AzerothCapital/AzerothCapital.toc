@@ -63,6 +63,7 @@ Resale.lua
 Facts.lua
 CrateFavor.lua
 World.lua
+Gather.lua
 Sessions.lua
 Services.lua
 Learn.lua

@@ -655,6 +655,8 @@ function C.PathStep(professionName, skill, max)
 	local rows = L.Rows(path, skill, max or 0)
 	for _, r in ipairs(rows) do
 		if r.kind == "r" and r.due then return { rank = r, slug = slug, prof = professionName } end
+		-- (Never opened: which recipes the character knows is not read yet.)
+		if path.closed and r.kind ~= "r" then return nil end
 		if r.kind == "t" then
 			-- A tool the next steps ask for: made once (or bought).
 			local ready = (r.spell and r.known) and (C.Craftable(r.spell) or 0) or 0

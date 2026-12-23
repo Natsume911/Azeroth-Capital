@@ -380,6 +380,8 @@ function K.DetailText(spell)
 				head = head .. " · " .. string.format(T("circa %s a punto, %s in tutto", "about %s a point, %s in all"), ns.Coins(c.point), ns.Coins(c.total))
 			elseif c then
 				head = head .. " · " .. T("si ripaga", "it pays for itself")
+			elseif L and step.row and step.row.np then
+				head = head .. " · " .. tostring(L.LacksText({ step.row }))
 			end
 			out[#out + 1] = head
 			-- With Shift: what else the path weighed for the stretch.
@@ -1154,6 +1156,7 @@ end
 -- punto» (gold: the path's), «si ripaga» (green). nil when unknown.
 local function pointText(row)
 	local c = K.PathCost({ row = row })
+	if not c and row.np and ns.Leveling then return GREY .. tostring(ns.Leveling.LacksText({ row })) .. "|r", nil end
 	if not c then return nil, nil end
 	if c.point > 0 then return GOLD .. string.format(T("circa %s a punto", "about %s a point"), ns.Coins(c.point)) .. "|r", c.point end
 	return GREEN .. T("si ripaga", "it pays for itself") .. "|r", c.point

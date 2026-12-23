@@ -293,7 +293,7 @@ function N.Needed()
 	for _, p in ipairs(c.professions) do
 		local slug = ns.ProfessionSlug and ns.ProfessionSlug(p.name)
 		local ok, path, rows = pcall(L.Current, slug)
-		if ok and path and type(rows) == "table" then
+		if ok and path and not path.closed and type(rows) == "table" then
 			for _, r in ipairs(rows) do
 				if r.kind == "c" then
 					local share = tonumber(r.share) or 1
@@ -365,7 +365,7 @@ local function readUnread()
 	-- another character of the account read): not unread either.
 	for slug, name in pairs(todo) do
 		local ok, path = pcall(function() return L and L.Path and L.Path(name) end)
-		if not (ok and path) then out[slug] = name end
+		if not (ok and path and not path.closed) then out[slug] = name end
 	end
 	return out
 end

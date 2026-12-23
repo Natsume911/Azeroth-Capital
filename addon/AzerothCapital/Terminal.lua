@@ -2516,6 +2516,12 @@ function T.ProfessionButton(card)
 		end
 		return nil
 	end
+	if card.route then
+		local leg = card.route.legs[1]
+		if leg and leg.place then
+			return { kind = "action", label = ns.T("Portami lì", "Take me there"), run = function() return ns.Gather.Go(card.route) end }
+		end
+	end
 	if card.gather then
 		return { kind = "action", label = ns.T("Dove farmare", "Where to farm"), run = function()
 			T.ShowTab("today")
@@ -2538,7 +2544,8 @@ end
 -- learn it first), nextRank = { name, at }, learn (what to do first about
 -- the recipe to learn, short; the whole of it in `tip`), status (the
 -- path's line when no step is left), there, done (at its end: after the
--- others), gather (no path: it rises by gathering), tip, button }.
+-- others), gather (it rises by gathering), route (its zones to 300,
+-- Gather.lua; nil without the world catalogue), tip, button }.
 function T.ProfessionCards()
 	local L, c = ns.Leveling, ns.Char and ns.Char()
 	local out = {}
@@ -2551,7 +2558,20 @@ function T.ProfessionCards()
 			local path, rows, skill, max
 			if slug and L.Current then path, rows, skill, max = L.Current(slug) end
 			if skill then card.skill, card.max = skill, max end
-			if path and rows then
+			-- What rises by gathering goes by its zones; mining's smelts, once
+			-- its window was read, are said on hover.
+			local G = ns.Gather
+			local route, loading
+			if G and G.SLUGS[slug or ""] then route, loading = G.Route(slug, card.skill, card.max) end
+			if route then
+				card.gather, card.route, card.there = true, route, card.skill >= 300
+				local tip = { string.format("%s %d · %s", card.label, card.skill, string.format(ns.T("fino a %d", "to %d"), 300)) }
+				for _, line in ipairs(G.Lines(route)) do tip[#tip + 1] = line end
+				local smelt = path and rows and L.NextRow(rows)
+				if smelt and smelt.kind == "c" and smelt.known then tip[#tip + 1] = string.format(ns.T("Anche fondendo: %s.", "By smelting too: %s."), L.NextText(smelt)) end
+				if route.rank and route.rank.due then card.rank = route.rank end
+				card.tip = tip
+			elseif path and rows then
 				card.target = tonumber(path.target) or 300
 				local tip = { string.format("%s %d · %s", card.label, card.skill, string.format(ns.T("fino a %d", "to %d"), tonumber(path.to) or card.target)), L.Status(path, rows, card.skill, card.max, slug) }
 				local first = rows[1]
@@ -2568,7 +2588,7 @@ function T.ProfessionCards()
 				if row and row.kind == "c" then
 					local cost = L.RowCost(row)
 					card.stretch = { from = row.from, to = row.to, crafts = row.crafts, recipe = L.Name(row.step), spell = tonumber(row.step.id), known = row.known,
-						point = cost and cost.point }
+						point = cost and cost.point, lacks = not cost and row.np and L.LacksText({ row }) or nil }
 					-- The card's line: what to do first, short (the stretch is the
 					-- line above it); the whole of it on hover (L.Explain).
 					card.learn = L.LearnStep(row, slug)
@@ -2595,6 +2615,11 @@ function T.ProfessionCards()
 				card.gather = true
 				card.tip = { card.label, ns.T("Nessun percorso da creare: sale raccogliendo. Oggi, Farm: dove farmare al tuo livello.",
 					"No path to craft: it rises as you gather. Today, Farm: where to farm at your level.") }
+				if loading then
+					if ns.Home and ns.Home.WantWorld then ns.Home.WantWorld() end
+				elseif G and G.SLUGS[slug or ""] and ns.World and ns.World.Why then
+					card.tip[#card.tip + 1] = ns.World.Why()
+				end
 			else
 				-- A crafting profession with no path yet: said, never guessed.
 				card.nopath = true
@@ -2628,8 +2653,13 @@ function T.ProfessionLines(card)
 	local one, two
 	if card.stretch then
 		local cost = card.stretch.tool and (card.stretch.cost and string.format(ns.T("una volta %s", "once %s"), ns.Coins(card.stretch.cost)))
-			or T.PointText(card.stretch.point)
+			or T.PointText(card.stretch.point) or card.stretch.lacks
 		one = (card.next or card.stretch.recipe or "") .. (cost and ("  ·  " .. cost) or "")
+	elseif card.route then
+		local G, legs = ns.Gather, card.route.legs
+		local leg = legs[1]
+		local what = leg and G.WhatText(leg, card.route.slug, 2)
+		one = leg and (G.LegText(leg, card.skill) .. (what and ("  ·  " .. what) or "")) or ""
 	elseif card.gather then
 		one = ns.T("Sale raccogliendo: nessuna ricetta da creare.", "It rises as you gather: no recipe to craft.")
 	elseif card.nopath then
@@ -2646,6 +2676,12 @@ function T.ProfessionLines(card)
 		two = TX.accent .. card.learn .. "|r"
 	elseif card.nextRank and card.nextRank.at then
 		two = TX.muted .. string.format(ns.T("Prossimo rango: %s, da abilità %d", "Next rank: %s, from skill %d"), card.nextRank.name, card.nextRank.at) .. "|r"
+	elseif card.route and card.route.legs[1] then
+		-- What the goods sell for, then the zone after this one.
+		local G, legs = ns.Gather, card.route.legs
+		local sells = G.GoodsText(legs[1], 2)
+		local after = legs[2] and string.format(ns.T("poi %s", "then %s"), G.LegText(legs[2], card.skill)) or nil
+		two = TX.muted .. (sells or "") .. ((sells and after) and "  ·  " or "") .. (after or "") .. "|r"
 	elseif card.there then
 		-- Said once, in green: the first line keeps the skill alone.
 		local done = ns.T("Sei arrivato.", "You are there.")

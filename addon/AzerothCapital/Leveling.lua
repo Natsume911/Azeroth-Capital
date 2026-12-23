@@ -473,8 +473,13 @@ function L.Rows(path, skill, max)
 			local left = L.Crafts(s.y, s.g, from, num(s.b))
 			local share = (whole > 0 and whole < math.huge) and math.min(1, left / whole) or 1
 			local known = knows(s.id) or s.l == "known"
+			-- (`closed`: the window was never opened, so whether the character
+			-- knows the recipe is not read yet: nothing says to learn it.)
 			rows[#rows + 1] = {
-				kind = "c", step = s, from = from, to = num(s.b), share = share, known = known, learn = (not known) and L.Learn(s) or nil,
+				kind = "c", step = s, from = from, to = num(s.b), share = share, known = known, learn = (not known and not path.closed) and L.Learn(s) or nil,
+				-- The materials no price is known of (item numbers), on the
+				-- addon's own path: the cost is then not known either.
+				np = type(s.np) == "table" and #s.np > 0 and s.np or nil,
 				crafts = left < math.huge and math.ceil(left - 1e-9) or nil,
 				-- What is left of the step's cost, the recipe included while it is to learn.
 				net = (num(s.c) - num(s.v)) * share + (known and 0 or num(s.r)),
@@ -507,7 +512,8 @@ function L.PathMemo(memo)
 	return child
 end
 
--- step: { total = its cost once, tool = true }.
+-- step: { total = its cost once, tool = true }. nil when a material has no
+-- price (`row.np`).
 function L.RowCost(row, memo)
 	if row.kind == "t" then
 		return row.cost and { total = row.cost, tool = true, crafts = 1, points = 0 } or nil
@@ -521,17 +527,36 @@ function L.RowCost(row, memo)
 	local total, live
 	if v and v.profit then
 		total, live = -v.profit, true
+	elseif row.np then
+		return nil
 	else
 		total = (num(row.step.c) - num(row.step.v)) * num(row.share)
 	end
 	return { crafts = crafts, points = points, total = total, point = total / points, live = live, value = v }
 end
 
+-- «manca il prezzo di Goldthorn»: the materials of the rows that no price
+-- is known of; nil when every price is there.
+function L.LacksText(rows)
+	local items, seen = {}, {}
+	for _, r in ipairs(rows) do
+		for _, id in ipairs(r.np or {}) do
+			if not seen[id] then
+				seen[id] = true
+				items[#items + 1] = id
+			end
+		end
+	end
+	if #items == 0 or not ns.Planner then return nil end
+	return ns.Planner.LacksText(items, function(id) return itemName(id) or ("#" .. tostring(id)) end)
+end
+
 -- What the path costs from where you stand to the next rank's cap (or its
 -- end): the stretches' net cost and the tools made once. { from, to,
--- total, tools = { { name, cost } } }; nil when nothing is left.
+-- total, tools = { { name, cost } }, lacks (the stretches whose cost is not
+-- known, left out of it) }; nil when nothing is left.
 function L.ToNext(rows, skill, memo)
-	local to, total, tools, any = num(skill), 0, {}, false
+	local to, total, tools, any, lacks = num(skill), 0, {}, false, {}
 	for _, r in ipairs(rows) do
 		if r.kind == "r" then break end
 		local c = L.RowCost(r, memo)
@@ -542,12 +567,16 @@ function L.ToNext(rows, skill, memo)
 			end
 		elseif r.kind == "c" then
 			any = true
-			total = total + (c and c.total or num(r.net)) + ((r.known or not r.learn) and 0 or num(r.step.r))
+			if r.np and not c then
+				lacks[#lacks + 1] = r
+			else
+				total = total + (c and c.total or num(r.net)) + ((r.known or not r.learn) and 0 or num(r.step.r))
+			end
 			to = math.max(to, num(r.to))
 		end
 	end
 	if not any and #tools == 0 then return nil end
-	return { from = num(skill), to = to, total = total, tools = tools }
+	return { from = num(skill), to = to, total = total, tools = tools, lacks = #lacks > 0 and lacks or nil }
 end
 
 -- «da 90 a 150 servono circa 1g 61s; hai 1s 71c»: the cost of the rest of
@@ -558,6 +587,14 @@ function L.ToNextText(rows, skill, memo)
 	local t = L.ToNext(rows, skill, memo)
 	if not t then return nil end
 	local money = (GetMoney and GetMoney()) or 0
+	-- A price is missing: which one, and what the rest costs at least.
+	if t.lacks then
+		local lacks = L.LacksText(t.lacks)
+		if t.total > 0 then
+			return string.format(ns.T("da %d a %d servono almeno %s (%s); hai %s", "%d to %d needs at least %s (%s); you have %s"), t.from, t.to, ns.Coins(t.total), lacks, ns.Coins(money))
+		end
+		return string.format(ns.T("da %d a %d il costo non è noto: %s", "%d to %d the cost is not known: %s"), t.from, t.to, lacks)
+	end
 	local tools = ""
 	if #t.tools > 0 then
 		local parts = {}
@@ -930,10 +967,9 @@ function L.HorizonLines(rows, skill, memo)
 	local out = {}
 	local rank = L.ToNextText(rows, skill, memo)
 	if rank then out[#out + 1] = (rank:gsub("^%l", string.upper)) .. "." end
-	local crafts, net, steps = L.Remaining(rows)
+	local crafts, net, steps, lacks = L.Remaining(rows)
 	if steps > 0 then
-		out[#out + 1] = string.format(ns.T("Fino a 300: %d creazioni · %s.", "To 300: %d crafts · %s."), crafts,
-			net <= 0 and ns.T("si ripaga", "it pays for itself") or string.format(ns.T("circa %s", "about %s"), ns.Coins(math.floor(net + 0.5))))
+		out[#out + 1] = string.format(ns.T("Fino a 300: %d creazioni · %s.", "To 300: %d crafts · %s."), crafts, lacks or net <= 0 and ns.T("si ripaga", "it pays for itself") or string.format(ns.T("circa %s", "about %s"), ns.Coins(math.floor(net + 0.5))))
 	end
 	return out
 end
@@ -959,7 +995,8 @@ function L.Current(slug)
 	return nil
 end
 
--- Crafts and net cost of what is left of the path.
+-- Crafts and net cost of what is left of the path, its stretches, and
+-- which prices are missing, in words (that cost is then not whole).
 function L.Remaining(rows)
 	local crafts, net, steps = 0, 0, 0
 	for _, r in ipairs(rows) do
@@ -967,7 +1004,7 @@ function L.Remaining(rows)
 			crafts, net, steps = crafts + (r.crafts or 0), net + r.net, steps + 1
 		end
 	end
-	return crafts, net, steps
+	return crafts, net, steps, L.LacksText(rows)
 end
 
 -- ------------------------------------------------------------ materials
@@ -1232,7 +1269,9 @@ function L.NextShopping()
 	if not (type(c) == "table" and type(c.professions) == "table") then return nil end
 	for _, p in ipairs(c.professions) do
 		local path, slug = L.Path(p.name)
-		if path and slug and type(path.steps) == "table" then
+		-- (A path worked out before the profession was opened may name a
+		-- recipe already known: nothing is bought for it by itself.)
+		if path and slug and type(path.steps) == "table" and not path.closed then
 			local rows = L.Rows(path, num(p.rank), num(p.max))
 			local step = L.StepRows(rows)
 			local auction = L.Shopping(path, step, L.Sure())
@@ -1333,10 +1372,11 @@ end
 -- trainers' lines up).
 function L.Status(path, rows, skill, max, slug)
 	skill, max = num(skill), num(max)
-	local crafts, net, steps = L.Remaining(rows)
+	local crafts, net, steps, lacks = L.Remaining(rows)
 	local head = string.format(ns.T("Abilità %d di %d. ", "Skill %d of %d. "), skill, max)
 	local first = rows[1]
-	if not first then
+	-- No stretch left (at most the next rank, not due yet): why.
+	if not first or (steps == 0 and first.kind == "r" and not first.due) then
 		if skill >= num(path.target) then return head .. ns.T("Sei arrivato.", "You are there.") end
 		if path.stop and path.stop ~= "" then return head .. ns.Plain(tostring(path.stop)) end
 		if path.own then return head .. ns.T("Il percorso finisce qui: passa il mouse sul titolo per sapere cosa gli manca.", "The path ends here: hover its title to see what it lacks.") end
@@ -1345,13 +1385,14 @@ function L.Status(path, rows, skill, max, slug)
 	if first.kind == "r" and first.due then
 		return head .. ns.T("Sei al massimo del rango: ", "At the rank's cap: ") .. tostring(first.step.t and first.step.t[2] or first.step.n)
 	end
-	local cost = net <= 0 and ns.T("si ripaga", "it pays for itself") or (ns.T("netto ", "net ") .. ns.Money(math.floor(net + 0.5)))
+	local cost = lacks or net <= 0 and ns.T("si ripaga", "it pays for itself") or (ns.T("netto ", "net ") .. ns.Money(math.floor(net + 0.5)))
 	-- The step you stand on needs a recipe you do not know: that comes first.
 	local learning = first.kind == "c" and first.learn and first.current
 	if learning then head = head .. L.LearnText(first.step, first.learn, slug, true) .. " " end
 	local text = head .. string.format(learning and ns.T("Poi fino a %d: %d %s, circa %d creazioni, %s.", "Then to %d: %d %s, about %d crafts, %s.")
 		or ns.T("Fino a %d: %d %s, circa %d creazioni, %s.", "To %d: %d %s, about %d crafts, %s."), num(path.to), steps,
 		steps == 1 and ns.T("passo", "step") or ns.T("passi", "steps"), crafts, cost)
+	if path.closed then text = text .. " " .. ns.T("Apri la professione una volta: leggo le ricette che conosci e il percorso parte da quelle.", "Open the profession once: I read the recipes you know and the path starts from them.") end
 	if path.stop and path.stop ~= "" then text = text .. " " .. ns.Plain(tostring(path.stop)) end
 	-- A step the gold cannot pay says so.
 	local cap = L.Capital(L.NextRow(rows), path)
