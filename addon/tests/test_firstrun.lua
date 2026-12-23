@@ -333,9 +333,9 @@ do
 	saw(lines)
 	check(w:IsShown() and r3.done and has(lines[1], "prezzi letti (scansione di adesso): passa il mouse su un oggetto, il tooltip dice cosa farne"), "3. ticked, the prices read: " .. tostring(lines[1]))
 	-- Alchemy is not read: its herbs, vials and recipes are not offered;
-	-- the sword is, and one scan cannot say how fast it sells.
-	check(r4.done and has(lines[2], "Metti all'asta 1× Spadino del Predone") and has(lines[3], "Circa ") and has(lines[3], " in ~1 min · incerto")
-		and has(lines[4], "dalle tue borse, a 80s l'uno · vendite al giorno non note"), "4. the first opportunity, what it earns and how sure: " .. joined({ lines[2], lines[3], lines[4] }))
+	-- the sword is, with how fast one with as many auctions sells.
+	check(r4.done and has(lines[2], "Metti all'asta 1× Spadino del Predone") and has(lines[3], "Circa ") and has(lines[3], " in ~1 min")
+		and has(lines[4], "dalle tue borse, a 80s l'uno · se ne vendono circa "), "4. the first opportunity, what it earns and how sure: " .. joined({ lines[2], lines[3], lines[4] }))
 	check(r4.button:IsShown() and lines[5] == "Mettilo nella finestra di vendita", "its button at the auction house: the sell window")
 	check(AzerothCapitalDB.guide.done and not ns.Welcome.Active(), "an opportunity shown: the welcome is over for the account")
 	-- Then, and only then, Today and the free app.
@@ -371,11 +371,11 @@ check(ns.Scan.AgeText() == "scansione di adesso", "a scan of just now: " .. tost
 -- disenchant figure only under Shift.
 do
 	local t = tooltip(15210)
-	check(t.lines[1] == "Vendilo all'asta | ~75s 87c" and not lineWith(t, "isincant") and not lineWith(t, "Vendi a") and not lineWith(t, "mercante"),
+	check(t.lines[1] == "Vendilo all'asta | ~75s 77c" and not lineWith(t, "isincant") and not lineWith(t, "Vendi a") and not lineWith(t, "mercante"),
 		"the gear: one verdict, the auction's net on its right; the merchant waits for Shift: " .. joined(t.lines))
 	check(#t.lines == 2 and t.lines[2] == "|cff666666Maiusc: dettagli|r", "the verdict is the first line, no title above it, then the hint: a scan of just now needs no word: " .. joined(t.lines))
 	t = shifted(15210)
-	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil and lineWith(t, "Asta ~75s 87c netti · mercante 9s") ~= nil and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"),
+	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil and lineWith(t, "Asta ~75s 77c netti · mercante 9s") ~= nil and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"),
 		"under Shift: the options, what an enchanter would get, and the scan of just now on the last line: " .. joined(t.lines))
 end
 

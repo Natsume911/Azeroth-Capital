@@ -718,7 +718,8 @@ function T.Item(id)
 	-- compare two levels; the page says why instead (History.lua).
 	local level = ns.History and ns.History.LevelNote and ns.History.LevelNote(id)
 	if level then item.change7, item.notes[#item.notes + 1] = nil, level .. "." end
-	item.soldOwn = ns.SalesSource and ns.SalesSource(id) == "scans"
+	local from = ns.SalesSource and ns.SalesSource(id)
+	item.soldOwn = from == "scans" or from == "listed" or from == "pack"
 	local lists = ns.Lists()
 	-- The plan's purchase of it (a complete set: which craft it is for and
 	-- what else the set needs), or what it is held for, or why to wait.

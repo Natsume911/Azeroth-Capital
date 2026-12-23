@@ -633,6 +633,11 @@ local function valueHere(itemID, ctx)
 		if ns.CurrentHouse and ns.CurrentHouse() == "neutral" then return nil, sold, nil end
 		return market or min, sold, "auctionator"
 	end
+	-- A starting price (Pack.lua): only this house's.
+	if source == "pack" then
+		if ns.PricedMarket() ~= ns.Scan.Market() then return nil, sold, nil end
+		return market or min, sold, "pack"
+	end
 	if (market or min) and ns.Queue and ns.Queue.HouseMatches then
 		local here = ctx and ctx.house
 		if here == nil then
@@ -663,7 +668,11 @@ local function heldToUsual(itemID, ask, ctx)
 			if ctx then ctx.house = here end
 		end
 		-- At another house: the addon's own week of this one, if any.
-		if not here then usual = ns.History and ns.History.Usual(itemID) end
+		if not here then
+			local own, from = nil, nil
+			if ns.History then own, from = ns.History.Usual(itemID) end
+			usual = from ~= "pack" and own or nil
+		end
 		if not usual then return ask end
 	end
 	return G.CeilToUsual(ask, usual)
@@ -789,6 +798,8 @@ function G.SellPrice(itemID, qty, link)
 	local Q = ns.Queue
 	local band = Q and Q.BandFor and Q.BandFor(itemID)
 	local ask, _, _, source = G.Ask(itemID)
+	-- (A starting price is up to thirty days old: never written to sell at.)
+	if source == "pack" then ask = nil end
 	local price = ask
 	if ask and (source == "live" or source == "scan") then price = ask - 1 end
 	if not price and band then price = band.normal end
@@ -880,6 +891,7 @@ function G.SourceText(source)
 		return T("confronto con i prezzi dell'app", "compared with the app's prices")
 	end
 	if source == "auctionator" then return T("confronto con i prezzi di Auctionator", "compared with Auctionator's prices") end
+	if source == "pack" then return string.format(T("confronto con i prezzi di partenza (%s)", "compared with the starting prices (%s)"), ns.Pack.WeekText()) end
 	if source == "search" then return T("confronto con la tua ultima ricerca di questa variante", "compared with your last search of this variant") end
 	if source == "variant" then return T("oggetto con variante: le altre varianti non fanno testo", "an item with a variant: other variants are no reference") end
 	return T("nessun prezzo di confronto: cerca l'oggetto (all'apertura della casa d'aste la scansione parte da sola)", "no price to compare with: search the item (opening the auction house scans it by itself)")
