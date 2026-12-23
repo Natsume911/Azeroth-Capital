@@ -50,7 +50,7 @@ Once a day `site/learned.py` reads the cards and works out the figures. Cards co
 1. A card no week of play can make is dropped.
 2. **One voice a player.** All the weeks of a player are one value for each figure, however much they played.
 3. **The middle value** of the players counts. For goals, reached or missed, each player's share counts once. Nothing is said under 3 players.
-4. The value is **drawn toward the figure in use**, as if five players had said that one. Under 10 players it moves it 1.3 times at most, and never more than twice.
+4. The value is **drawn toward the figure in use**, as if five players had said that one. Under 10 players it moves it 1.3 times at most, and never more than twice; the range beside a pace never goes past twice either.
 5. **It must win.** A figure is worked out on the earlier weeks and tried on the last closed one: it is kept only if it comes closer to what that week's players found than the figure in use. Where there is none in use (a crate's Favor, a place's loot), it takes 10 players and the same found again on that week (within 10 % for Favor, 25 % for loot).
 
 The tests (`site/tests/test_learned.py`) try it on invented players and on invented attackers: one, three among honest players, three with nobody else.

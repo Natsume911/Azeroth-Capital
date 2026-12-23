@@ -184,6 +184,7 @@ await test("the job reads every card by pages, with its key alone", async () => 
   assert.equal((await handle(read("wrong"), e, NOW)).status, 403);
   assert.equal((await handle(read(""), { SHARE_DB: e.SHARE_DB }, NOW)).status, 403, "no key set: nobody reads");
   assert.equal((await handle(read("short"), { ...e, SHARE_READ_KEY: "short" }, NOW)).status, 403, "a key too short is none");
+  assert.equal((await handle(read(READ), { ...e, SHARE_READ_KEY: READ + "\n" }, NOW)).status, 200, "a key pasted with the end of its line is the same key");
   const first = await (await handle(read(READ), e, NOW)).json();
   assert.equal(first.cards.length, 200);
   const second = await (await handle(read(READ, first.next), e, NOW)).json();

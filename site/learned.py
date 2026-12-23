@@ -19,7 +19,7 @@ Cards come from anybody, so no card is believed on its own:
    1, the mean of one voice each). Nothing under MIN_PLAYERS players.
 4. The value is drawn toward the figure in use, as if SHRINK players had
    said it; under FEW players it moves it by CAP_FEW times at most, and never
-   by more than CAP.
+   by more than CAP. The range of a pace never goes past CAP either.
 5. It is fitted on the weeks before the last closed one and tried on that
    one: it is kept only if it comes closer than the figure in use there, on
    at least MIN_PLAYERS players. Where no figure is in use (a crate's
@@ -36,6 +36,7 @@ It prints counts only, never a card. Python's standard library only.
 """
 import argparse
 import datetime
+import http.client
 import json
 import math
 import os
@@ -326,9 +327,8 @@ def judge(figure, fit, held):
         # A share: one voice each, their mean, drawn toward the chance said.
         said = (figure[1] + 0.5) / 10
         came = (sum(values) + SHRINK * said) / (len(values) + SHRINK)
-        if len(values) < FEW:
-            came = min(max(came, said / CAP_FEW), said * CAP_FEW)
-        e.update(value=min(came, 0.99), in_use=said)
+        cap = CAP_FEW if len(values) < FEW else CAP
+        e.update(value=min(max(came, said / cap), said * cap, 0.99), in_use=said)
         if len(there) >= MIN_PLAYERS:
             e["error"] = sum((v - e["value"]) ** 2 for v in there) / len(there)
             e["error_in_use"] = sum((v - said) ** 2 for v in there) / len(there)
@@ -396,7 +396,8 @@ def learn(rows, now):
         value = e["value"]
         if figure[0] == "pace":
             values = list(before[figure].values())
-            entry = {"hour": round(value, 1), "low": round(min(quantile(values, 0.25), value), 1), "high": round(max(quantile(values, 0.75), value), 1), **entry}
+            low, high = max(quantile(values, 0.25), e["in_use"] / CAP), min(quantile(values, 0.75), e["in_use"] * CAP)
+            entry = {"hour": round(value, 1), "low": round(min(low, value), 1), "high": round(max(high, value), 1), **entry}
             if figure[1] == "c":
                 out["pace"]["c"][figure[2]] = entry
             else:
@@ -430,10 +431,18 @@ def read(path):
             d = json.load(f)
         if d["v"] != VERSION or not all(isinstance(d[k], int) and d[k] >= 0 for k in ("shared", "players")):
             return None
-        if not (isinstance(d["weeks"], list) and parse_week(d["checked"]) is not None and all(isinstance(d[k], dict) for k in ("pace", "advice", "goals", "crates"))):
+        if not (isinstance(d["weeks"], list) and parse_week(d["checked"]) is not None and isinstance(d["crates"], dict)):
             return None
-        return d
-    except (OSError, ValueError, KeyError, TypeError):
+        # Every figure a page shows: one that is not a figure must not stop
+        # the whole site from being built.
+        pace, advice, goals = d["pace"], d["advice"], d["goals"]
+        figures = [(e, "hour") for e in (*pace["c"].values(), *(pace[k] for k in ("o", "f") if pace.get(k)))]
+        figures += [(e, "factor") for by in advice.values() for e in by.values()] + [(e, "came") for e in goals.values()]
+        good = (all(re.fullmatch(r"0|[1-9]?5|[1-9]0|100", b) for b in pace["c"]) and all(re.fullmatch(r"[0-9]", k) for k in goals)
+                and all(kind in KINDS and set(by) <= {"gold", "minutes"} for kind, by in advice.items())
+                and all(math.isfinite(e[k]) and e[k] >= 0 and isinstance(e["players"], int) for e, k in figures))
+        return d if good else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
@@ -473,14 +482,17 @@ def main():
         with open(args.cards, encoding="utf-8") as f:
             rows = json.load(f)
     else:
-        key = os.environ.get("SHARE_READ_KEY", "")
+        # (A secret pasted with the end of its line is the same key.)
+        key = os.environ.get("SHARE_READ_KEY", "").strip()
         if not key:
             sys.exit("SHARE_READ_KEY is not set.")
         try:
             rows = fetch(os.environ.get("SHARE_ADDRESS") or ADDRESS, key)
         except urllib.error.HTTPError as e:
-            sys.exit(f"The site answered HTTP {e.code}.")
-        except (urllib.error.URLError, ValueError, KeyError, TypeError) as e:
+            why = {403: "it does not know this key: run the Website workflow, which gives it the one in SHARE_READ_KEY (at least 32 characters)",
+                   503: "it has no database, or the database did not answer"}.get(e.code)
+            sys.exit(f"The site answered HTTP {e.code}" + (f": {why} (docs/SHARED-RESULTS.md)." if why else "."))
+        except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
             sys.exit(f"The cards could not be read ({type(e).__name__}).")
     d = learn(rows, now)
     with open(args.out, "w", encoding="utf-8") as f:
