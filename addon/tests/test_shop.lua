@@ -518,7 +518,7 @@ do
 	local tip = joined(GameTooltip.lines)
 	check(has(tip, "Annullala e rimettila") and has(tip, "100 in vendita sotto il tuo prezzo di 60c, il più basso a 50c (Varek).") and has(tip, "Rimetterla a 49c resta sopra il tuo minimo di 40c; annullando perdi il deposito."),
 		"its hover says why: " .. tip)
-	check(has(tip, "Annulli col pulsante Annulla del gioco."), "and that the game's button cancels")
+	check(has(tip, "Annulli col pulsante qui sotto che la nomina, o con quello del gioco."), "and which buttons cancel")
 	-- The game's own tooltip of the row comes first: ours is added under it.
 	GameTooltip = mock.newTooltip()
 	GameTooltip.IsShown = function(self) return self.shown == true end

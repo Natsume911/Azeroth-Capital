@@ -578,7 +578,23 @@ function A.OnNotice(kind, name, auctionID)
 	if auctionID ~= nil and ns.Secret(auctionID) then auctionID = nil end
 	if name == nil and auctionID == nil then return end
 	A.noticed = true
+	-- (A cancel without the auction's id: its own event has it, below.)
+	if outcome == "c" and auctionID == nil then return end
 	told(outcome, name, auctionID)
+end
+
+-- An auction cancelled, from any window (AUCTION_CANCELED: its id): what
+-- it held waits at the mailbox (A.Cancelled) until its letter is read.
+function A.OnCanceled(id)
+	id = tonumber(id) or 0
+	local c = ns.Char()
+	if id == 0 or not c then return end
+	-- (What it held: your auctions as last listed, Capture.lua.)
+	local link
+	for _, a in ipairs(type(c.auctions) == "table" and c.auctions or {}) do
+		if a.a == id then link = "|Hitem:" .. a.i .. "|h" end
+	end
+	told("c", link, id)
 end
 
 function A.OnSystemMessage(text)
@@ -621,6 +637,18 @@ function A.Waiting()
 		end
 	end
 	return out
+end
+
+-- How many auctions this character cancelled since the mailbox was last
+-- read: what they held waits there, to be posted again.
+function A.Cancelled()
+	local c, n = ns.Char(), 0
+	if not (c and type(c.ends) == "table") then return 0 end
+	local read = mailRead(c)
+	for _, e in ipairs(A.Untaken(c, "c")) do
+		if e.at > read then n = n + 1 end
+	end
+	return n
 end
 
 -- This character's auctions whose time is over and whose end nobody told
@@ -808,6 +836,7 @@ end
 ns.On("AUCTION_HOUSE_AUCTION_CREATED", function(_, auctionID) ns.Safe(A.OnCreated, auctionID) end)
 ns.On("AUCTION_HOUSE_SHOW_ERROR", function() ns.Safe(A.Drop) end)
 ns.On("AUCTION_HOUSE_POST_WARNING", function() ns.Safe(A.OnWarning) end)
+ns.On("AUCTION_CANCELED", function(_, id) ns.Safe(A.OnCanceled, id) end)
 -- (The game's multisell gives the count created only as it goes.)
 local made = 0
 ns.On("AUCTION_MULTISELL_START", function() made = 0 end)

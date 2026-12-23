@@ -101,8 +101,9 @@ function M.widget()
 	return setmetatable({ registered = {}, shown = true, enabled = true }, widgetMeta)
 end
 
-function CreateFrame(_, name)
+function CreateFrame(_, name, parent)
 	local f = M.widget()
+	f.createdIn = parent
 	M.frames[#M.frames + 1] = f
 	if name then _G[name] = f end
 	return f
@@ -824,6 +825,7 @@ function M.installBlizzardFrames()
 		if self.scripts.OnShow then self.scripts.OnShow(self) end
 	end
 	auctions.AllAuctionsList = { ScrollBox = M.scrollBox() }
+	auctions.CancelAuctionButton = M.widget()
 	ah.AuctionsFrame = auctions
 	AuctionHouseFrame = ah
 

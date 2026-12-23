@@ -129,6 +129,8 @@ do
 		local src = read("../AzerothCapital/" .. name)
 		check(src ~= nil, name .. " is there")
 		if src and not name:match("^Locales/") then
+			-- (The client's own function, that Cancel.lua asks.)
+			src = src:gsub("C_AuctionHouse%.GetCancelCost", "")
 			for _, word in ipairs(REMOVED) do
 				if src:find(word, 1, true) then found[#found + 1] = name .. ": " .. word end
 			end

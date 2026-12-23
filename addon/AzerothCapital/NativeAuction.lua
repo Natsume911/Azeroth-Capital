@@ -47,7 +47,8 @@
 --          seller), and why on the row's hover; your other characters are
 --          never counted as undercutting you, and gear with a random suffix
 --          is compared with its own suffix only. Cancelling is the game's
---          button.
+--          button, or the one beside it that names the next to cancel
+--          (Cancel.lua): one click, one auction.
 --   Key    the Next step key serves the side of the window you are on:
 --          the sell views sell first, the buy views buy first; on
 --          Auctionator's Selling or Cancelling tab it stays there and says
@@ -1457,7 +1458,8 @@ function A.VerdictLines(v)
 		out[3] = { v.floor and string.format(T("Rimetterla a %s resta sopra il tuo minimo di %s; annullando perdi il deposito.", "Posting again at %s stays above your minimum of %s; cancelling loses the deposit."), ns.Coins(math.max(1, v.cheapest - 1)), ns.Coins(v.floor))
 			or T("Nessun minimo noto per questo oggetto; annullando perdi il deposito.", "No minimum known for this item; cancelling loses the deposit.") }
 	end
-	out[#out + 1] = { T("Annulli col pulsante Annulla del gioco.", "You cancel with the game's Cancel button."), { 0.6, 0.6, 0.6 } }
+	out[#out + 1] = { v.hold and T("Annulli col pulsante Annulla del gioco.", "You cancel with the game's Cancel button.")
+		or T("Annulli col pulsante qui sotto che la nomina, o con quello del gioco.", "You cancel with the button below that names it, or the game's own."), { 0.6, 0.6, 0.6 } }
 	return out
 end
 
@@ -1636,38 +1638,10 @@ end
 
 local function paintAuctionsSoon() soon("undercutlabels", A.PaintAuctions, 0.1) end
 
--- One plain line on the Auctions tab, beside the game's Cancel button,
--- while the last check of this visit ended without every answer (the
--- server stayed busy, or a search got none: AuctionQueue.lua
--- Q.CheckIncomplete): the labels may miss an undercut. True when shown.
+-- What the check found, in one line beside the game's Cancel button, and
+-- the next auction to cancel, one click each (Cancel.lua).
 function A.ShowCheckLine()
-	local f = auctionsList()
-	local Q = ns.Queue
-	local on = Q and Q.CheckIncomplete and Q.CheckIncomplete() and not Q.Searching()
-	local line = A.checkLine
-	if not on or type(f) ~= "table" then
-		if line then line:Hide() end
-		return false
-	end
-	if not line then
-		if type(f.CreateFontString) ~= "function" then return false end
-		line = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-		local cancel = f.CancelAuctionButton
-		if type(cancel) == "table" then
-			line:SetPoint("RIGHT", cancel, "LEFT", -12, 0)
-		else
-			line:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -190, 10)
-		end
-		line:SetWidth(440)
-		line:SetJustifyH("RIGHT")
-		if line.SetMaxLines then line:SetMaxLines(2) end
-		line:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
-		A.checkLine = line
-	end
-	line:SetText(T("Controllo incompleto: il server era occupato o non ha risposto. Riapri la scheda Aste per ripeterlo.",
-		"Check incomplete: the server was busy or did not answer. Open the Auctions tab again to check again."))
-	line:Show()
-	return true
+	return ns.Cancel ~= nil and ns.Cancel.Show()
 end
 
 -- The Auctions tab opened: your auctions are searched quietly (searching
@@ -1690,9 +1664,11 @@ function A.CheckOwned()
 end
 
 -- A check ended: the labels and the line say what it found.
+-- (The line a moment later: the seller's guard keeps the last answer, that
+-- both read, just after the check has.)
 ns.OnCheckEnded = function()
 	A.PaintAuctions()
-	A.ShowCheckLine()
+	soon("checkline", A.ShowCheckLine, 0.1)
 end
 
 function A.HasUndercut()

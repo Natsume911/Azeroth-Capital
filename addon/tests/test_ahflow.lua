@@ -416,8 +416,9 @@ do
 	check(Q.Searching() and idle == 0, "nine seconds: still waiting")
 	run(2)
 	check(not Q.Searching() and Q.incomplete and Q.checkedAt == nil and #mock.searches == 1 and idle == 1, "ten seconds busy: the check ends, incomplete, nothing forced; a scan waiting for it may start")
-	check(A.checkLine and A.checkLine:IsShown() and A.checkLine:GetText() == "Check incomplete: the server was busy or did not answer. Open the Auctions tab again to check again.",
-		"and the Auctions tab says so, in one line: " .. tostring(A.checkLine and A.checkLine:GetText()))
+	run(1)
+	check(ns.Cancel.line and ns.Cancel.line:IsShown() and ns.Cancel.line:GetText() == "Check incomplete: the server was busy or did not answer. Open the Auctions tab again to check again.",
+		"and the Auctions tab says so, in one line: " .. tostring(ns.Cancel.line and ns.Cancel.line:GetText()))
 	mock.throttled = false
 	run(30)
 	check(#mock.searches == 1, "and nothing sent later")
@@ -426,7 +427,7 @@ do
 	mock.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
 	check(not Q.waiting and not Q.Searching(), "another addon's query dropped after the check: nothing waits")
 	check(start() and #mock.searches == 1, "a new check: the first search out")
-	check(not A.checkLine:IsShown(), "the tab opened again after an incomplete check: checked again, the line gone while it runs")
+	check(not ns.Cancel.line:IsShown(), "the tab opened again after an incomplete check: checked again, the line gone while it runs")
 	-- Ours dropped: sent again once.
 	mock.fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
 	check(#mock.searches == 2 and mock.searches[2] == 118, "our search dropped: sent again")
@@ -439,7 +440,8 @@ do
 	run(11.25)
 	check(#mock.searches == 5 and mock.searches[5] == 929, "still none: left, on to the next")
 	answer(929, 3500)
-	check(not Q.Searching() and Q.incomplete and Q.checkedAt == nil and idle == 1 and A.checkLine:IsShown(), "the check always ends: incomplete, said so")
+	run(1)
+	check(not Q.Searching() and Q.incomplete and Q.checkedAt == nil and idle == 1 and ns.Cancel.line:IsShown(), "the check always ends: incomplete, said so")
 
 	-- The window closes while the check waits for the client: nothing of
 	-- it is still searching at the next visit.
@@ -473,7 +475,7 @@ do
 	-- its result stands, nothing searched again; no line.
 	run(200)
 	mock.searches = {}
-	check(not A.CheckOwned() and #mock.searches == 0 and not Q.Searching() and Q.CheckedThisVisit() and not A.checkLine:IsShown(), "the tab again, three minutes on: no search, the check stands")
+	check(not A.CheckOwned() and #mock.searches == 0 and not Q.Searching() and Q.CheckedThisVisit() and ns.Cancel.line:GetText():find("Nobody sells under your", 1, true) == 1, "the tab again, three minutes on: no search, the check stands: " .. tostring(ns.Cancel.line:GetText()))
 	-- Five minutes on: the tab opened again checks again.
 	run(Q.FRESH)
 	-- One undercut: it stays through the rebuilds, judged as it was.

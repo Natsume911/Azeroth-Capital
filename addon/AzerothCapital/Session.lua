@@ -82,9 +82,10 @@ end
 
 -- What waits at the mailbox, in one line: auctions the game said sold and
 -- not collected yet, auctions whose time is over (nothing says whether
--- they sold: «up to»), else the mail the game reports. «3 delle tue aste
--- sono finite, fino a 1g 14s: ritira alla cassetta». Second value: how
--- many are known sold. nil when there is nothing.
+-- they sold: «up to»), auctions cancelled (their goods, to post again),
+-- else the mail the game reports. «3 delle tue aste sono finite, fino a 1g
+-- 14s: ritira alla cassetta». Second value: how many are known sold or
+-- cancelled. nil when there is nothing.
 function S.WaitingText()
 	local A = ns.Auctions
 	local w = A and A.Waiting and A.Waiting()
@@ -108,7 +109,13 @@ function S.WaitingText()
 		end
 		parts[#parts + 1] = string.format(words, ended) .. (upTo > 0 and string.format(ns.T(", fino a %s", ", up to %s"), ns.Coins(upTo)) or "")
 	end
-	if #parts > 0 then return string.format(ns.T("%s: ritira alla cassetta", "%s: collect at the mailbox"), table.concat(parts, "; ")), sold end
+	local back = A and A.Cancelled and tonumber((A.Cancelled())) or 0
+	if back > 0 then
+		local words = back == 1 and ns.T("1 asta annullata", "1 cancelled auction") or string.format(ns.T("%d aste annullate", "%d cancelled auctions"), back)
+		if #parts == 0 then return string.format(ns.T("%s: ritira alla cassetta, poi rimetti in vendita", "%s: collect at the mailbox, then post again"), words), back end
+		parts[#parts + 1] = words
+	end
+	if #parts > 0 then return string.format(ns.T("%s: ritira alla cassetta", "%s: collect at the mailbox"), table.concat(parts, "; ")), sold + back end
 	if HasNewMail and HasNewMail() then return ns.T("Hai posta da ritirare alla cassetta", "You have mail to collect at a mailbox"), 0 end
 	return nil
 end

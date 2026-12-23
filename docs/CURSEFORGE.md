@@ -101,7 +101,7 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 
 ## Safe by design
 
-Every purchase, post, cancel, craft, invite and chat message is **your own click on the game's own button**: no
+Every purchase, post, cancel, craft, invite and chat message is **your own click**, one action each: no
 automation of protected actions, no bots. No account, no ads. Nothing leaves your computer unless you say yes: the
 addon has no internet access, and `/ac share` only shows a card of your week's results, with no names, for you to
 read, copy and send if you want to. No name or message from chat is ever saved.
