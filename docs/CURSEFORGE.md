@@ -69,20 +69,26 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 *Professions*, *Trade*, *Services* and every command as a button. Two looks: *Obsidian*, dark and gold, or
 *Classic*, with the game's own frames.
 
-## New in 0.16: Make me gold
+## New in 0.20: it works from the first login
 
-- *Today* now opens on the single best move, with one big button, and everything else ranked by gold an hour.
-- Your professions as cards from 1 to 300: the next recipe, what a skill point costs, the trainer to visit.
-- Clearer tooltips (one verdict, one number), a path bar on the profession window, one colour code everywhere:
-  green earns, amber is a caution, red loses.
-- An optional next-step bar on screen (`/ac hud`), and the *Classic* style (`/ac theme`).
+- **Prices before your first scan.** What each item usually sells for at your own auction house, and how many a day,
+  comes with the addon, dated. Your own scans take over as you play.
+- **It sold.** One line in chat when an auction sells, wherever you are, and what waits at the mailbox when you log in.
+- **Someone sells low? You no longer go down with him.** The price holds near the usual one, and the line under it says
+  why. After two auctions that expire, it follows the market.
+- **Gold an hour on every farm spot**, with where the number comes from: measured by you there, your pace elsewhere, or
+  arithmetic, said as such. The next-step bar measures your farming live.
+- **Routes from 1 to 300 for Herbalism, Mining and Skinning**: the zone for your skill, what to gather, what it sells
+  for, and *Take me there*.
+- **"Never this item".** Right-click a row and it is gone from every list, in the game and in the app.
+- **One guide.** The same next step on *Today*, on the bar and on the minimap button; only crafts you can really make
+  now, and nothing it tells you to buy is ever on the list to sell.
 
 ## Start in one minute
 
 1. Install it with the CurseForge app.
-2. Open the auction house once: the addon reads every price in a few seconds.
-3. Click the minimap button: *Today* shows the best move at today's prices. The first time, a short card walks
-   you through it.
+2. Log in: *Today* opens with two or three steps, and tooltips already have prices.
+3. Open the auction house once: the addon reads today's prices in a few seconds, and says your first step and its gold.
 
 ## Plays well with your other addons
 
