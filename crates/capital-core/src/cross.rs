@@ -777,6 +777,11 @@ impl<'a> Markets<'a> {
             return None;
         }
         let (from, to) = (self.house(buy)?, self.house(sell)?);
+        // Gear whose price counts several versions together: what is bought
+        // and what is sold would not be the same piece.
+        if from.book.versioned(item) || to.book.versioned(item) {
+            return None;
+        }
         let source = self.house_item(from, item)?;
         let dest = self.house_item(to, item)?;
         let sold = dest.sold_per_day.filter(|s| *s >= self.params.min_sold_per_day)?;

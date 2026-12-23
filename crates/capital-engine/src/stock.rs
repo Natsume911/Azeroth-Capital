@@ -266,7 +266,12 @@ impl Engine {
                 // The more of it put on sale, the lower it sells: on average
                 // half the drop at the cap.
                 let impact = IMPACT_AT_CAP * (crafts as f64 / cap as f64) * 0.5;
-                let revenue = (e.revenue_net as f64 * (1.0 - impact)).round() as Copper;
+                // (At the lower of today's price and the usual one: a craft
+                // that pays at today's price only is the plan's to say.)
+                if e.only_today {
+                    continue;
+                }
+                let revenue = (e.shown_takings() as f64 * (1.0 - impact)).round() as Copper;
                 let gain = revenue - cost;
                 let total = gain.saturating_mul(crafts as i64);
                 // Not worth the effort for crumbs: at least 50 silver and 3 %

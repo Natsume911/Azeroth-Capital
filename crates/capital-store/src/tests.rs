@@ -309,6 +309,26 @@ fn usual_prices_are_the_median_of_the_last_days_and_ignore_a_lone_spike() {
 }
 
 #[test]
+fn a_week_a_market_reset_moved_is_no_level() {
+    let mut s = Store::open_in_memory().unwrap();
+    let until = 100 * DAY + 12 * 3_600;
+    let day = 100 * DAY;
+    let row = |at, mv| HistoryRow { at, min_buyout: mv, market_value: mv, quantity: 5 };
+    let mut rows = Vec::new();
+    for d in 0..=6 {
+        // Reset four days ago, back this morning: its middle price is the
+        // reset's own. The other sold at 100 all week, and someone sells it
+        // at 20 today: a dump, not a reset.
+        rows.push((6373, row(day - d * DAY + 3_600, if (1..=4).contains(&d) { 1_811 } else { 29 })));
+        rows.push((2447, row(day - d * DAY + 3_600, if d == 0 { 20 } else { 100 })));
+    }
+    s.import_history(&market(), SourceKind::Umbral, &rows).unwrap();
+    assert_eq!(s.usual_prices(&market(), until).unwrap().get(&6373), Some(&1_811));
+    let unsettled = s.unsettled_items(&market(), until).unwrap();
+    assert!(unsettled.contains(&6373) && !unsettled.contains(&2447));
+}
+
+#[test]
 fn the_feeds_partial_day_is_replaced_by_the_complete_one() {
     let mut s = Store::open_in_memory().unwrap();
     let today = 100 * DAY;

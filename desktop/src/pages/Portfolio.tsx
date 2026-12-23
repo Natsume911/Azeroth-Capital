@@ -105,7 +105,7 @@ function auctionColumns(): Column<OwnAuctionInfo>[] {
       help: L("Probabilità di vendere prima della scadenza (modello di Poisson sul ritmo giornaliero).", "Chance of selling before expiry (Poisson model on the daily pace)."),
       render: (a) => <span style={{ color: (a.sell_probability ?? 1) < 0.5 ? "var(--loss)" : undefined }}>{a.sell_probability !== null ? Fmt.ratio(a.sell_probability) : "—"}</span>,
     },
-    { key: "repost", title: L("Ripubblica a", "Repost at"), num: true, sort: byNum((a) => a.suggested_price), render: (a) => <Coins copper={a.suggested_price} /> },
+    { key: "repost", title: L("Ripubblica a", "Repost at"), num: true, sort: byNum((a) => a.suggested_price), render: (a) => (a.wait ? <span class="muted" title={a.wait}>{L("Aspetta", "Wait")}</span> : <Coins copper={a.suggested_price} />) },
     { key: "expires", title: L("Scade", "Expires"), sort: byNum((a) => a.hours_left), render: (a) => <span class="muted">{a.hours_left !== null ? `${Fmt.number(a.hours_left, 0)} h` : "—"}</span> },
   ];
 }

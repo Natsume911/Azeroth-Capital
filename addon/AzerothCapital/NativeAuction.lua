@@ -1165,7 +1165,7 @@ function A.Posts()
 		e.need = leftOf(e, away)
 		if e.need >= 1 and not (kept[e.i] or (N2 and N2.UnreadFor and N2.UnreadFor(e.i))) then
 			local n = e.need
-			local v = G and G.Outlet and G.Outlet(e.i, { qty = n, ask = tonumber(e.normal) })
+			local v = G and G.Outlet and G.Outlet(e.i, { qty = n, ask = tonumber(e.market) or tonumber(e.normal) })
 			if not (alone and v and v.outlet ~= "auction") then
 				e.net = (v and v.auction) or 0
 				out[#out + 1] = e
@@ -1393,8 +1393,8 @@ end
 
 -- What to do with one of your auctions that is undercut: { cheapest,
 -- seller, ahead, mine, hold (AuctionQueue.lua Q.Hold: nil when a cancel and
--- a new post pay, else "floor" or "soon"), floor, sold }. nil when it is
--- not undercut or nothing tells.
+-- a new post pay, else "floor", "dip" or "soon"), floor (the usual price for
+-- "dip"), sold }. nil when it is not undercut or nothing tells.
 function A.Verdict(info)
 	local cheapest, seller, ahead = A.Undercut(info)
 	if not cheapest then return nil end
@@ -1415,6 +1415,10 @@ function A.VerdictLines(v)
 		out[1] = { T("Aspetta: annullarla non conviene", "Wait: a cancel does not pay"), AMBER }
 		out[2] = { under }
 		out[3] = { string.format(T("Per passarle davanti scenderesti a %s, sotto il tuo minimo di %s.", "Getting ahead would take you to %s, under your minimum of %s."), ns.Coins(math.max(1, v.cheapest - 1)), ns.Coins(v.floor or 0)) }
+	elseif v.hold == "dip" then
+		out[1] = { T("Aspetta: c'è chi svende", "Wait: someone is selling low"), AMBER }
+		out[2] = { under }
+		out[3] = { string.format(T("Di solito si vende a %s: meglio aspettare che queste finiscano.", "It usually sells at %s: better wait until these are gone."), ns.Coins(v.floor or 0)) }
 	elseif v.hold == "soon" then
 		out[1] = { T("Aspetta: annullarla non conviene", "Wait: a cancel does not pay"), AMBER }
 		out[2] = { under }

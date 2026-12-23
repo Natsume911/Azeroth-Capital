@@ -297,7 +297,8 @@ local function crafts(out)
 					kind = "craft", key = "craft:" .. tostring(line.spell),
 					what = string.format(ns.T("Crea %d %s", "Craft %d %s"), left, ns.Plain(line.name or (sch and sch.name) or "")),
 					where = (prof and professionLabel(prof) or ns.T("professione", "profession")) .. (ready < left and (" · " .. ns.T("prima la casa d'aste", "auction house first")) or ""),
-					why = ready >= left and ns.T("nel piano dell'app · materiali pronti", "in the app's plan · materials ready")
+					why = line.usual and ns.Guard.OnlyToday(line.usual)
+						or ready >= left and ns.T("nel piano dell'app · materiali pronti", "in the app's plan · materials ready")
 						or ns.T("nel piano dell'app · materiali da comprare", "in the app's plan · materials to buy"),
 					gold = profit * left / math.max(1, total),
 					sale = line.outlet == "vendor" and 1 or (saleOf(sch and sch.out, left)),
@@ -418,6 +419,9 @@ function H.OwnCrafts(out)
 		end
 	end
 	table.sort(now, function(a, b)
+		-- (Those that pay at today's price only come last.)
+		local x, y = a.v.onlyToday == true, b.v.onlyToday == true
+		if x ~= y then return y end
 		if a.worth ~= b.worth then return a.worth > b.worth end
 		return tostring(a.v.name) < tostring(b.v.name)
 	end)
@@ -425,7 +429,7 @@ function H.OwnCrafts(out)
 	local aim
 	local floor = now[1] and now[1].worth or H.MIN_GOLD
 	for _, e in ipairs(dear) do
-		if e.worth > floor and (not aim or e.asks < aim.asks or (e.asks == aim.asks and e.worth > aim.worth)) then aim = e end
+		if e.worth > floor and not e.v.onlyToday and (not aim or e.asks < aim.asks or (e.asks == aim.asks and e.worth > aim.worth)) then aim = e end
 	end
 	now[#now + 1] = aim
 	local memo = {}
@@ -443,7 +447,8 @@ function H.OwnCrafts(out)
 		legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * n }
 		legs[#legs + 1] = v.outlet == "merchant" and { at = "merchant", work = A.merchantSell } or { at = "auction", work = A.post }
 		local name = ns.Plain(v.name or "")
-		local why = { string.format(atPrices(v.out), ns.Coins(math.floor(gold / n + 0.5))) }
+		-- (One that pays at today's price only says so in place of the gain.)
+		local why = { w.onlyToday and ns.Guard.OnlyToday(w.usual) or string.format(atPrices(v.out), ns.Coins(math.floor(gold / n + 0.5))) }
 		why[#why + 1] = cost > 0 and string.format(ns.T("materiali da comprare: %s", "materials to buy: %s"), ns.Coins(cost)) or ns.T("materiali pronti", "materials ready")
 		if e.day and e.day >= 0.5 and v.outlet ~= "merchant" then
 			why[#why + 1] = string.format(ns.T("se ne vendono circa %s al giorno", "about %s sell a day"), ns.Count and (ns.Count(e.day)) or tostring(math.floor(e.day + 0.5)))
@@ -517,9 +522,8 @@ local function bargains(out)
 	if not (T and T.Deals) then return end
 	local deals, cut, own = T.Deals()
 	for _, l in ipairs(deals) do
-		local n, max, sell = num(l.n), num(l.max), num(l.sell)
+		local n, max = num(l.n), num(l.max)
 		if n > 0 then
-			local net = (l.vendor or l.de) and sell or math.floor(sell * (1 - cut))
 			local legs = { { at = "auction", work = A.buy } }
 			local why, sale
 			if l.de then
@@ -540,7 +544,7 @@ local function bargains(out)
 				what = string.format(ns.T("%d× %s: occasione", "%d× %s: bargain"), n, ns.Plain(l.name or name(l.i))),
 				where = string.format(ns.T("casa d'aste · fino a %s l'uno", "auction house · up to %s each"), ns.Coins(max)),
 				why = own and (why .. ns.T(" · dalle tue scansioni", " · from your scans")) or why,
-				gold = (net - max) * n, sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n, de = l.de or nil,
+				gold = ns.Queue.DealProfit(l, n, cut), sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n, de = l.de or nil,
 				n = n, max = max,
 			}
 		end

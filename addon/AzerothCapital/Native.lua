@@ -496,7 +496,8 @@ local function plannedCrafts(lists)
 		local left = n - (C and C.Done and C.Done(line.spell) or 0)
 		if sch and left > 0 then
 			out[#out + 1] = { spell = line.spell, sch = sch, left = left, n = n, sells = line.sells, name = ns.Plain(line.name or sch.name or ""),
-				profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil, outlet = line.outlet, by = line.by }
+				profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil, outlet = line.outlet, by = line.by,
+				usual = tonumber(line.usual) }
 		end
 	end
 	return out
@@ -573,12 +574,10 @@ function N.DealVerdict(l)
 		local D = ns.Disenchant
 		local average = D and D.AverageText and (D.AverageText(l))
 		out.context = average and (T("Da disincantare: ", "To disenchant: ") .. average) or T("Da disincantare", "To disenchant")
-		if sell then out.figure, out.fig = (sell - max) * need, "gain" end
+		if sell then out.figure, out.fig = ns.Queue.DealProfit(l, need), "gain" end
 	else
-		local cut = ns.Guard and ns.Guard.Cut and ns.Guard.Cut() or 0.05
 		if sell then
-			local net = l.vendor and sell or math.floor(sell * (1 - cut))
-			out.figure, out.fig = (net - max) * need, "gain"
+			out.figure, out.fig = ns.Queue.DealProfit(l, need), "gain"
 			out.context = string.format(T("Un'occasione: rivendila a %s", "A bargain: sell it again at %s"), coins(sell))
 		else
 			out.context = T("Un'occasione: rivendila", "A bargain: sell it again")
@@ -622,6 +621,10 @@ function N.Verdict(itemID, link, o)
 	for _, e in ipairs(Q and Q.KeptBuyList and Q.KeptBuyList() or {}) do
 		if e.i == itemID and (tonumber(e.need) or 0) > 0 and not (e.level and not e.set) then entry = e break end
 	end
+	-- A piece of gear "of the …": the bargain to sell again is the plain
+	-- item's (what a copy gives disenchanted, or at a merchant, is not).
+	local versioned = link and ns.VariantFromLink(link) ~= ""
+	if entry and entry.kind == "deal" and versioned and not entry.de and not entry.vendor then entry = nil end
 	if entry and entry.kind == "deal" then
 		return N.DealVerdict(entry)
 	elseif entry and entry.kind == "carry" then
@@ -642,10 +645,10 @@ function N.Verdict(itemID, link, o)
 	end
 	local deals = Q and Q.Deals and kept("native:deals", readDeals) or {}
 	for _, l in ipairs(Q and Q.HouseMatches and kept("native:house", readHouse) and {} or deals) do
-		if l.i == itemID and positive(l.n) and positive(l.max) then
+		if l.i == itemID and positive(l.n) and positive(l.max) and (l.de or l.vendor or not versioned) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
-				return N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID })
+				return N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID, n = l.n, p = l.p, u = l.u })
 			end
 		end
 	end
@@ -673,6 +676,7 @@ function N.Verdict(itemID, link, o)
 		if k.sch.out == itemID then
 			-- Under it, how long the batch takes to sell behind the units on sale.
 			local sub, slow = N.SellsText(k.sells, k.left, k.n)
+			if k.usual then sub, slow = G.OnlyToday(k.usual), true end
 			local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(k) or ""
 			return { text = string.format(T("Crea %d", "Craft %d"), k.left) .. outlet, color = (k.profit and k.profit < 0) and RED or GREEN, kind = "craft",
 				figure = k.profit, fig = "gain", context = sub and N.Capital(sub) or nil, contextColor = slow and ORANGE or nil }
@@ -706,7 +710,7 @@ function N.Verdict(itemID, link, o)
 		if l.i == itemID and (tonumber(l.lots) or 0) > 0 and bags(itemID) > 0 and G then
 			local c = ns.Char and ns.Char()
 			local posted = c and type(c.resetLots) == "table" and c.resetLots[itemID]
-			local ask = posted ~= math.floor(ns.Now() / 86400) and G.Ask(itemID)
+			local ask = posted ~= math.floor(ns.Now() / 86400) and ((G.HoldNow and G.HoldNow(itemID) or {}).price or G.Ask(itemID))
 			if ask then
 				return { text = string.format(T("Vendi un lotto oggi a %s", "Sell one lot today at %s"), coins(ask)), color = GREEN, kind = "sell", price = ask,
 					context = T("La scorta per il reset", "The stock for the reset") }
@@ -759,12 +763,14 @@ function N.Verdict(itemID, link, o)
 	-- Where selling it pays, by the one valuation (Guard.lua G.Outlet): the
 	-- same sum the Shift details, the disenchant line and the lists of
 	-- things to sell use. Never another suffix's price.
-	local variant = link and ns.VariantFromLink(link) ~= ""
-	local value = (not keep and G and G.Outlet and not (variant and not bound)) and G.Outlet(itemID, { bound = bound }) or nil
+	local value = (not keep and G and G.Outlet and not (versioned and not bound)) and G.Outlet(itemID, { bound = bound }) or nil
 
 	-- Without the app: what the bags hold that pays more at auction.
 	if value and not noSale and not d and bags(itemID) > 0 and value.outlet == "auction" and value.ask then
-		local v = sellAt(itemID, value.ask, bags(itemID))
+		-- (While someone sells low, the price held: Guard.lua G.Hold.)
+		local hold = G.HoldNow and G.HoldNow(itemID)
+		local v = sellAt(itemID, hold and hold.price or value.ask, bags(itemID))
+		if hold and hold.kind == "dip" then v.context = string.format(T("C'è chi svende: di solito %s", "Someone is selling low: usually %s"), coins(hold.usual)) end
 		v.value = value
 		return v
 	end
@@ -796,6 +802,7 @@ function N.Verdict(itemID, link, o)
 			local f, fc = perCraft(a.profit)
 			return { text = T("Non comprarla: non rende", "Do not buy it: it does not pay"), color = RED, kind = "recipe", figureText = f, figureColor = fc }
 		end
+		if a.usual then return { text = T("Rende solo al prezzo di oggi", "It pays only at today's price"), color = ORANGE, kind = "recipe" } end
 		if a.level == "slow" then return { text = T("Rende poco: il prodotto si vende piano", "Pays little: the product sells slowly"), color = ORANGE, kind = "recipe" } end
 	end
 	if need then

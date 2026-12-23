@@ -460,8 +460,8 @@ end
 -- again at the auction house (after the cut) or to a merchant; gear to
 -- buy and disenchant («Da disincantare», what it gives on average); what a
 -- merchant sells for less than the auction house nets («Dal mercante
--- all'asta», where, the profit of a unit: Resale.lua). The most earned
--- first.
+-- all'asta», where, the profit of a unit: Resale.lua). The highest expected
+-- profit first (AuctionQueue.lua Q.DealProfit), as in the app.
 function T.DealLines(limit)
 	local rows = {}
 	local deals, cut, own = T.Deals()
@@ -477,14 +477,14 @@ function T.DealLines(limit)
 		local name = ns.Plain(l.name or "")
 		if l.de then
 			-- What one gives disenchanted is already net, and an average.
-			local gain = (sell - max) * n
+			local gain = ns.Queue.DealProfit(l, n, cut)
 			local right = "max " .. money(max) .. (gain > 0 and ("  " .. TX.gain .. ns.T("in media +", "avg +") .. short(gain) .. "|r") or "")
 			local average, observed
 			if D then average, observed = D.AverageText(l) end
 			local tip = { name,
 				string.format(ns.T("Da disincantare: compra fino a %d, a non più di %s l'uno.", "To disenchant: buy up to %d, at no more than %s each."), n, money(max)),
 				string.format(ns.T("Disincantato rende %s.", "Disenchanted it gives %s."), average or money(sell)),
-				observed and ns.T("La media dei tuoi disincanti di questa fascia, ai prezzi di oggi dopo il taglio.", "The average of your own disenchants of this band, at today's prices after the cut.")
+				observed and ns.T("Stima dalle regole del gioco e dai tuoi disincanti di questa fascia, ai prezzi di oggi dopo il taglio.", "An estimate from the game's rules and your own disenchants of this band, at today's prices after the cut.")
 					or ns.T("Stima dalle regole del gioco, ai prezzi di oggi dopo il taglio.", "An estimate from the game's rules, at today's prices after the cut."),
 				ns.T("Il Disincanto lo lanci tu, dalle borse.", "You cast Disenchant yourself, from your bags.") }
 			if own then tip[#tip + 1] = ns.T("Dalla tua scansione di questa casa d'aste.", "From your scan of this auction house.") end
@@ -492,7 +492,7 @@ function T.DealLines(limit)
 			rows[#rows + 1] = { gain, k, { TX.teal .. ns.T("Da disincantare", "To disenchant") .. "|r " .. string.format("%d× %s", n, name), right, l.i, tip } }
 		else
 			local net = l.vendor and sell or math.floor(sell * (1 - cut))
-			local gain = (net - max) * n
+			local gain, expected = ns.Queue.DealProfit(l, n, cut)
 			local right = "max " .. money(max) .. (gain > 0 and ("  " .. TX.gain .. "+" .. short(gain) .. "|r") or "")
 			local tip = { name, string.format(ns.T("Compra fino a %d, a non più di %s l'uno.", "Buy up to %d, at no more than %s each."), n, money(max)) }
 			if n < upTo then
@@ -502,6 +502,9 @@ function T.DealLines(limit)
 				tip[#tip + 1] = string.format(ns.T("Rivendi a un mercante qualsiasi a %s l'uno: guadagno sicuro, senza taglio.", "Sell to any merchant at %s each: a sure profit, with no cut."), money(sell))
 			else
 				tip[#tip + 1] = string.format(ns.T("Rimetti all'asta a %s: dopo il taglio del %d%% restano %s l'uno.", "List again at %s: after the %d%% cut %s each is left."), money(sell), math.floor(cut * 100 + 0.5), money(net))
+			end
+			if expected and gain > 0 then
+				tip[#tip + 1] = string.format(ns.T("Agli ultimi prezzi letti rende circa %s in tutto.", "At the last prices read it earns about %s in all."), money(gain))
 			end
 			if own then
 				tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: circa %.0f venduti al giorno (stima), una settimana di prezzi.", "From your scans: about %.0f sold a day (estimate), a week of prices."), tonumber(l.sold) or 0)
@@ -665,7 +668,7 @@ function T.LocalStock(limit)
 		local toVendor = v and v.outlet == "merchant" and tonumber(v.merchant)
 		local toHouse = v and v.outlet == "auction" and v.ask and tonumber(v.auction)
 		if toVendor or toHouse then
-			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and v.merchant or v.ask,
+			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and v.merchant or (G.HoldNow and G.HoldNow(id) or {}).price or v.ask,
 				value = (toVendor and v.merchant or v.auction) * count[id], name = T.Name(id) }
 		end
 	end
@@ -675,8 +678,8 @@ function T.LocalStock(limit)
 	return out, yours
 end
 
--- The recipes this character knows that pay at today's prices, the best
--- first (see Crafting.lua for the sum).
+-- The recipes this character knows that pay, the best first, those that pay
+-- at today's price only last (see Crafting.lua for the sum).
 function T.Recipes(limit)
 	local out = {}
 	for _, v in ipairs((ns.CraftQueue and ns.CraftQueue.Recipes and ns.CraftQueue.Recipes()) or {}) do
@@ -688,7 +691,7 @@ end
 local function recipeLines(limit)
 	local lines = {}
 	for _, v in ipairs(T.Recipes(limit)) do
-		lines[#lines + 1] = { v.name, TX.gain .. "+" .. money(v.profit) .. "|r" .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
+		lines[#lines + 1] = { v.name, TX.gain .. "+" .. money(v.profit) .. "|r" .. (v.onlyToday and ns.T(" (solo oggi)", " (today only)") or "") .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
 	end
 	return lines
 end

@@ -25,6 +25,24 @@ for i, c in ipairs(Parity.ceiling) do
 end
 check(#Parity.ceiling >= 5, "ceiling cases")
 
+-- Never following a dump down (Guard.lua G.Hold).
+for i, c in ipairs(Parity.dip) do
+	local hold = ns.Guard.HoldPrice(c.first, c.usual, c.expired)
+	check(hold == c.hold, string.format("dip %d: %s, not %s", i, tostring(hold), tostring(c.hold)))
+end
+check(#Parity.dip >= 10, "dip cases")
+for i, c in ipairs(Parity.dip_level) do
+	check(ns.Guard.Settled(c.days, c.usual) == c.level, string.format("dip_level %d: not %s", i, tostring(c.level)))
+end
+check(#Parity.dip_level >= 7, "dip_level cases")
+for i, c in ipairs(Parity.dip_tries) do
+	local now, spans = 1797465600, {}
+	for k, s in ipairs(c.spans) do spans[k] = { now - s[1] * 3600, now - s[2] * 3600 } end
+	local n = ns.Guard.Tries(spans, c.sold and now - c.sold * 3600 or nil, now)
+	check(n == c.n, string.format("dip_tries %d: %s, not %s", i, tostring(n), tostring(c.n)))
+end
+check(#Parity.dip_tries >= 10, "dip_tries cases")
+
 local function near(a, b)
 	if a == nil or b == nil then return a == b end
 	return math.abs(a - b) < 1e-9
@@ -101,6 +119,17 @@ for i, c in ipairs(Parity.craft) do
 	if c.held then check(same(held, c.held), string.format("craft %d: held %s, not %s", i, show(held), show(c.held))) end
 end
 check(#Parity.craft >= 8, "craft cases")
+
+-- The profit shown: the product at the lower of today's price and the usual.
+for i, c in ipairs(Parity.craft_shown) do
+	local w = ns.CraftQueue.Worth(c)
+	check(w.profit == c.today, string.format("craft_shown %d: today's profit %s, not %s", i, tostring(w.profit), tostring(c.today)))
+	ns.Guard.Shown(w, c, c.usual)
+	check(w.profit == c.profit, string.format("craft_shown %d: profit %s, not %s", i, tostring(w.profit), tostring(c.profit)))
+	check((w.onlyToday or false) == (c.only or false), string.format("craft_shown %d: only today %s, not %s", i, tostring(w.onlyToday), tostring(c.only)))
+	check((w.usual ~= nil) == (c.only or c.profit ~= c.today), string.format("craft_shown %d: usual %s", i, tostring(w.usual)))
+end
+check(#Parity.craft_shown >= 9, "craft_shown cases")
 
 -- Disenchanting: the rules, the one valuation, the essences.
 local De = ns.Disenchant
@@ -244,10 +273,12 @@ for i, c in ipairs(craftDe.observed or {}) do
 	end
 	local own, n = De.ObservedValue(seen, function(id) return units[id] end)
 	check(own == c.own, string.format("craft_de observed %d: average %s, not %s", i, tostring(own), tostring(c.own)))
-	local value, observed = De.Counted(c.estimate, own, n)
+	local dropped = De.Contradicted(De.Yields(c.q, c.gear, c.ilvl), seen)
+	check(dropped == (c.dropped or false), string.format("craft_de observed %d: the rules contradicted %s, not %s", i, tostring(dropped), tostring(c.dropped or false)))
+	local value, observed = De.Counted(c.estimate, own, n, dropped)
 	check(value == c.value and observed == c.observed, string.format("craft_de observed %d: %s over %s, not %s over %s", i, tostring(value), tostring(observed), tostring(c.value), tostring(c.observed)))
 end
-check(#(craftDe.observed or {}) >= 6, "craft_de observed cases")
+check(#(craftDe.observed or {}) >= 16, "craft_de observed cases")
 
 -- A merchant's offer: the newest build's, the character's own price.
 local Re = ns.Resale

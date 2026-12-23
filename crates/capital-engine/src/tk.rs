@@ -423,7 +423,7 @@ impl Engine {
         let is_consumable = |id: ItemId| book.item(id).and_then(|i| i.class_name.as_deref()).is_some_and(|c| crate::reset_stock::CLASSES.iter().any(|k| c.eq_ignore_ascii_case(k)));
         let mut evaluations: Vec<_> = capital_core::crafting::evaluate_all(&book, &recipes, &known, &settings.crafting).into_iter().filter(|e| e.known && e.complete).collect();
         evaluations.sort_by_key(|e| std::cmp::Reverse(e.profit));
-        for e in evaluations.iter().filter(|e| e.profit > 0).take(PLAN_CRAFTS) {
+        for e in evaluations.iter().filter(|e| e.today_profit > 0).take(PLAN_CRAFTS) {
             push(e.product_id, &mut out);
             for r in &e.reagents {
                 push(r.item_id, &mut out);

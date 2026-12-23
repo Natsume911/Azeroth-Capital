@@ -434,7 +434,7 @@ pub fn craft(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], spec: &
                         let ask = book.list_price(c.product_id).unwrap_or(0);
                         let deposits = by_spell.get(&c.spell_id).map_or(0, |e| e.expected_deposit_loss) * Copper::from(c.crafts);
                         let realise = |unit: Copper| (c.units * book.fees.net_of_cut(unit) as f64).round() as Copper - c.cash - deposits;
-                        Scored { expected: c.expected_profit, spent: c.cash, realised: [next.map(realise), next.map(|p| realise(p.min(ask)))] }
+                        Scored { expected: c.today_profit, spent: c.cash, realised: [next.map(realise), next.map(|p| realise(p.min(ask)))] }
                     })
                     .collect();
                 plans.insert((String::new(), budget, ri, t), scored);
@@ -533,7 +533,7 @@ pub fn price_errors_at(house: &DailyHouse, warmup: usize, horizons: &[u32]) -> V
             let class = (tier(house.sold_per_day.get(item).copied()), rel_class(today, u));
             for &h in horizons {
                 let Some((actual, _)) = house.price(*item, t + h as usize) else { continue };
-                let sale = crate::pricing::expected_sale(today, u, f64::from(h)).max(1);
+                let sale = crate::pricing::expected_sale(today, u, f64::from(h), house.sold_per_day.get(item).copied()).max(1);
                 out.push(PriceError { t, h, tier: class.0, rel: class.1, dear: u.is_some_and(|u| today as f64 >= u as f64 * DEAR), r: (actual as f64 / sale as f64).ln() });
             }
         }
@@ -561,7 +561,7 @@ pub fn craft_picks(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], b
         }
         let book = house.book(t, items).with_rules(SaleRule::TodayHeld, SaleRule::ExpectedSale);
         let evals = evaluate_all(&book, recipes, &HashSet::new(), &CraftingParams::default());
-        profits.push(evals.iter().filter(|e| e.complete && e.sold_per_day.is_some_and(|s| s > 0.0)).map(|e| (e.spell_id, e.profit)).collect());
+        profits.push(evals.iter().filter(|e| e.complete && e.sold_per_day.is_some_and(|s| s > 0.0)).map(|e| (e.spell_id, e.today_profit)).collect());
         if t + 1 >= n {
             continue;
         }
@@ -581,7 +581,7 @@ pub fn craft_picks(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], b
                     units: c.units,
                     cost: c.cash,
                     deposits: by_spell.get(&c.spell_id).map_or(0, |e| e.expected_deposit_loss) * Copper::from(c.crafts),
-                    expected: c.expected_profit,
+                    expected: c.today_profit,
                     next: house.price(c.product_id, t + 1).map(|(p, _)| p),
                     cut_bps: book.fees.cut_bps,
                 });
@@ -793,9 +793,9 @@ pub fn allocation(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], sp
                     let ask = book.list_price(c.product_id).unwrap_or(0);
                     let deposits = by_spell.get(&c.spell_id).map_or(0, |e| e.expected_deposit_loss) * Copper::from(c.crafts);
                     let realise = |unit: Copper| (c.units * book.fees.net_of_cut(unit) as f64).round() as Copper - c.cash - deposits;
-                    list.push(Scored { expected: c.expected_profit, spent: c.cash, realised: [next.map(realise), next.map(|p| realise(p.min(ask)))] });
+                    list.push(Scored { expected: c.today_profit, spent: c.cash, realised: [next.map(realise), next.map(|p| realise(p.min(ask)))] });
                     if vi == 0 {
-                        new_picks.push(Pick { day: t, budget, product: c.product_id, counted: ask, units: c.units, cost: c.cash, deposits, expected: c.expected_profit, next, cut_bps: book.fees.cut_bps });
+                        new_picks.push(Pick { day: t, budget, product: c.product_id, counted: ask, units: c.units, cost: c.cash, deposits, expected: c.today_profit, next, cut_bps: book.fees.cut_bps });
                     }
                 }
                 scored.insert((vi, budget, t), list);
@@ -1081,9 +1081,9 @@ pub fn paper(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], budget:
         let naive_book = house.book(t, items).with_usual(HashMap::new());
         let mut naive_evals: Vec<crate::crafting::CraftEvaluation> = evaluate_all(&naive_book, recipes, &HashSet::new(), &CraftingParams::default())
             .into_iter()
-            .filter(|e| e.complete && e.profit > 0 && e.cost > 0 && ready_naive.get(&e.spell_id).map_or(true, |d| *d <= t))
+            .filter(|e| e.complete && e.today_profit > 0 && e.cost > 0 && ready_naive.get(&e.spell_id).map_or(true, |d| *d <= t))
             .collect();
-        naive_evals.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.spell_id.cmp(&b.spell_id)));
+        naive_evals.sort_by(|a, b| b.today_profit.cmp(&a.today_profit).then(a.spell_id.cmp(&b.spell_id)));
         // The same gold as the app's plan (the budget less its reserve).
         let mut cash = p.cash_available;
         let mut naive = Vec::new();

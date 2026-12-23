@@ -7,7 +7,7 @@
 //! common reason gold-making spreadsheets overestimate profits.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::auctions::{cost_to_buy, MarketSnapshot, PriceQuote};
 use crate::fees::FeeSchedule;
@@ -45,17 +45,35 @@ pub fn today_weight(days: f64) -> f64 {
     }
 }
 
+/// Under this many sales a day a price moves too seldom to come back in one.
+pub const THIN_SALES: f64 = 5.0;
+
+/// [`today_weight`] for an item with `sold` sales a day (`None`: not
+/// known). Under [`THIN_SALES`] nothing pulls the price back in a day: there
+/// "the price stays" is nearer the next day's price than half-way to the
+/// usual one. So a day ahead it is today's price, from three days on the
+/// weight of any item, in a straight line between.
+pub fn today_weight_at(days: f64, sold: Option<f64>) -> f64 {
+    if !sold.is_some_and(|s| s.is_finite() && s < THIN_SALES) {
+        return today_weight(days);
+    }
+    let d = if days.is_finite() { days } else { 1.0 };
+    let far = today_weight(3.0);
+    1.0 + (far - 1.0) * ((d - 1.0) / 2.0).clamp(0.0, 1.0)
+}
+
 /// Today's price drawn toward the usual one, in log price:
-/// `exp(w · ln today + (1 − w) · ln usual)` with `w` = [`today_weight`].
-pub fn toward_usual(today: Copper, usual: Copper, days: f64) -> Copper {
+/// `exp(w · ln today + (1 − w) · ln usual)` with `w` = [`today_weight_at`].
+pub fn toward_usual(today: Copper, usual: Copper, days: f64, sold: Option<f64>) -> Copper {
     if today <= 0 || usual <= 0 {
         return today.max(1);
     }
-    let w = today_weight(days);
+    let w = today_weight_at(days, sold);
     ((today as f64).ln() * w + (usual as f64).ln() * (1.0 - w)).exp().round().max(1.0) as Copper
 }
 
-/// The price a unit put on sale today is expected to fetch within `days`:
+/// The price a unit put on sale today is expected to fetch within `days`,
+/// for an item with `sold` sales a day (`None`: not known):
 /// today's price, or less when it stands above the usual one, since the
 /// dearest prices of today are the ones that fall back (and a plan or a
 /// trade that picks the dearest items picks those). A price under the
@@ -65,9 +83,9 @@ pub fn toward_usual(today: Copper, usual: Copper, days: f64) -> Copper {
 /// the production plan does not ([`PriceBook::craft_sale_price`]: the
 /// decision test found it decides crafts worse). `capital backtest` scores
 /// both.
-pub fn expected_sale(today: Copper, usual: Option<Copper>, days: f64) -> Copper {
+pub fn expected_sale(today: Copper, usual: Option<Copper>, days: f64, sold: Option<f64>) -> Copper {
     match usual {
-        Some(u) if u > 0 => held_to_usual(today.min(toward_usual(today, u, days)).max(1), u),
+        Some(u) if u > 0 => held_to_usual(today.min(toward_usual(today, u, days, sold)).max(1), u),
         _ => today.max(1),
     }
 }
@@ -97,10 +115,10 @@ impl SaleRule {
     }
 
     /// The price of a unit worth `today` (by the sell strategy) sold within
-    /// `days`, under this rule.
-    pub fn price(self, today: Copper, usual: Option<Copper>, days: f64) -> Copper {
+    /// `days`, under this rule; `sold`: the item's sales a day, when known.
+    pub fn price(self, today: Copper, usual: Option<Copper>, days: f64, sold: Option<f64>) -> Copper {
         match (self, usual) {
-            (SaleRule::ExpectedSale, _) => expected_sale(today, usual, days),
+            (SaleRule::ExpectedSale, _) => expected_sale(today, usual, days, sold),
             (SaleRule::TodayHeld, Some(u)) if u > 0 => held_to_usual(today, u),
             (SaleRule::TodayHeld, _) => today.max(1),
         }
@@ -121,6 +139,15 @@ pub enum SellStrategy {
     UndercutMin,
     /// Sell at the market value (patient seller).
     MarketValue,
+}
+
+/// [`PriceBook::first_price`] of a quote in hand.
+pub fn first_price(q: &PriceQuote) -> Copper {
+    if let Some(p) = crate::anomaly::first_seen(&q.depth, q.quantity, None) {
+        return p;
+    }
+    let near = q.min_buyout as f64 >= q.market_value as f64 * (1.0 - crate::anomaly::GAP_COMMODITY);
+    if near && q.min_buyout > 0 { q.min_buyout } else { q.market_value.max(1) }
 }
 
 /// Where the acquisition price of an item came from.
@@ -200,6 +227,12 @@ pub struct PriceBook {
     /// new level started counting ([`crate::hotfix`]): their usual price is
     /// their own history's since then, or none.
     fresh: HashMap<ItemId, crate::Timestamp>,
+    /// The items whose usual price is no level a fall can be told from: a
+    /// market reset moved their week ([`crate::dip::settled`]).
+    unsettled: HashSet<ItemId>,
+    /// The gear whose price counts several versions together
+    /// ([`PriceBook::versioned`]).
+    versioned: HashSet<ItemId>,
     /// The rule of the crafts ([`PriceBook::craft_sale_price`]) and the rule
     /// of the trades, bargains and liquidation values
     /// ([`PriceBook::sell_price_within`]). Only the decision test changes
@@ -219,6 +252,12 @@ impl PriceBook {
             taken_at: snapshot.taken_at,
             usual: HashMap::new(),
             fresh: HashMap::new(),
+            unsettled: HashSet::new(),
+            versioned: if snapshot.source == crate::auctions::SourceKind::AddonScan {
+                snapshot.quotes.iter().filter(|q| !q.is_base()).map(|q| q.item_id).collect()
+            } else {
+                HashSet::new()
+            },
             craft_rule: SaleRule::TodayHeld,
             trade_rule: SaleRule::ExpectedSale,
         }
@@ -245,6 +284,44 @@ impl PriceBook {
     pub fn with_fresh(mut self, fresh: HashMap<ItemId, crate::Timestamp>) -> PriceBook {
         self.fresh = fresh;
         self
+    }
+
+    /// The items whose week a market reset moved ([`crate::dip::settled`]).
+    pub fn with_unsettled(mut self, unsettled: HashSet<ItemId>) -> PriceBook {
+        self.unsettled = unsettled;
+        self
+    }
+
+    /// Whether the item is gear on sale in several versions ("of the
+    /// Bear"…) whose price here counts them all together: a scan made in
+    /// game, which sums an item's listings. The cheapest is then another
+    /// version's, so nothing is bought to resell on it. A house's own feed
+    /// prices the plain copies alone.
+    pub fn versioned(&self, item: ItemId) -> bool {
+        self.versioned.contains(&item)
+    }
+
+    /// The item's usual price when it is a level a dump can be told from:
+    /// this house's own recent history's, with no market reset in it.
+    /// Never the region's nor the feed's day-old price
+    /// ([`PriceBook::usual`]): a house cheaper than its region is no dump.
+    pub fn level_price(&self, item: ItemId) -> Option<Copper> {
+        self.usual.get(&item).copied().filter(|_| !self.unsettled.contains(&item))
+    }
+
+    /// The first real price a new listing of the item stands beside: the
+    /// order book's, bait skipped ([`crate::anomaly::first_seen`]); without
+    /// it the cheapest listing, unless it sits far under the market value
+    /// (the addon's `G.Ask`).
+    pub fn first_price(&self, item: ItemId) -> Option<Copper> {
+        self.quotes.get(&item).map(first_price)
+    }
+
+    /// The price to hold to instead of following a dump of the item, once
+    /// `expired` of the player's auctions of it ran out
+    /// ([`crate::dip::hold_price`]); `None` to follow the market.
+    pub fn held_price(&self, item: ItemId, expired: u32) -> Option<Copper> {
+        crate::dip::hold_price(self.first_price(item)?, self.level_price(item)?, expired)
     }
 
     /// When the item's new price level started counting, for an item a
@@ -417,7 +494,7 @@ impl PriceBook {
     /// craft).
     pub fn craft_sale_price(&self, item: ItemId) -> Option<Copper> {
         let q = self.quotes.get(&item)?;
-        Some(self.craft_rule.price(self.todays_price(q), self.usual(item), 1.0))
+        Some(self.craft_rule.price(self.todays_price(q), self.usual(item), 1.0, self.sold_per_day(item)))
     }
 
     /// What `quantity` units of a craft's product bring at auction, by
@@ -447,7 +524,7 @@ impl PriceBook {
     /// count [`PriceBook::craft_sale_price`] instead.
     pub fn sell_price_within(&self, item: ItemId, days: f64) -> Option<Copper> {
         let q = self.quotes.get(&item)?;
-        Some(self.trade_rule.price(self.todays_price(q), self.usual(item), days))
+        Some(self.trade_rule.price(self.todays_price(q), self.usual(item), days, self.sold_per_day(item)))
     }
 
     /// The price a unit is listed at today: today's price (by the
@@ -455,7 +532,7 @@ impl PriceBook {
     /// fetching. What "never more than asked" holds a sale to.
     pub fn list_price(&self, item: ItemId) -> Option<Copper> {
         let q = self.quotes.get(&item)?;
-        Some(SaleRule::TodayHeld.price(self.todays_price(q), self.usual(item), 1.0))
+        Some(SaleRule::TodayHeld.price(self.todays_price(q), self.usual(item), 1.0, None))
     }
 
     /// What the item's market value is expected to be `days` from now,
@@ -466,7 +543,7 @@ impl PriceBook {
         let q = self.quotes.get(&item)?;
         let today = q.market_value.max(1);
         Some(match self.usual(item) {
-            Some(u) => toward_usual(today, u, days),
+            Some(u) => toward_usual(today, u, days, self.sold_per_day(item)),
             None => today,
         })
     }
@@ -664,14 +741,33 @@ mod tests {
         assert_eq!(today_weight(0.5), 0.5);
         assert!((today_weight(2.0) - 0.425).abs() < 1e-12);
         assert_eq!(today_weight(7.0), 0.35);
-        assert_eq!(toward_usual(400, 100, 1.0), 200);
-        assert_eq!(toward_usual(400, 100, 3.0), 162);
+        assert_eq!(toward_usual(400, 100, 1.0, None), 200);
+        assert_eq!(toward_usual(400, 100, 3.0, None), 162);
         // Half-way, held to half again the usual price above 2.25 times it.
-        assert_eq!(expected_sale(400, Some(100), 1.0), 150);
-        assert_eq!(expected_sale(200, Some(100), 1.0), 141);
-        assert_eq!(expected_sale(50, Some(100), 1.0), 50);
-        assert_eq!(expected_sale(50, None, 1.0), 50);
-        assert_eq!(expected_sale(0, Some(100), 1.0), 1);
+        assert_eq!(expected_sale(400, Some(100), 1.0, None), 150);
+        assert_eq!(expected_sale(200, Some(100), 1.0, None), 141);
+        assert_eq!(expected_sale(50, Some(100), 1.0, None), 50);
+        assert_eq!(expected_sale(50, None, 1.0, None), 50);
+        assert_eq!(expected_sale(0, Some(100), 1.0, None), 1);
+    }
+
+    #[test]
+    fn a_price_that_sells_seldom_stays_a_day() {
+        // Under five sales a day nothing pulls it back in one.
+        assert_eq!(today_weight_at(1.0, Some(4.9)), 1.0);
+        assert_eq!(today_weight_at(1.0, Some(5.0)), 0.5);
+        assert_eq!(today_weight_at(1.0, None), 0.5, "sales not known: as any item");
+        assert!((today_weight_at(2.0, Some(1.0)) - 0.675).abs() < 1e-12);
+        assert_eq!(today_weight_at(3.0, Some(1.0)), today_weight(3.0));
+        assert_eq!(today_weight_at(9.0, Some(0.0)), today_weight(9.0));
+        assert_eq!(expected_sale(120, Some(100), 1.0, Some(2.0)), 120);
+        assert_eq!(expected_sale(400, Some(100), 1.0, Some(2.0)), 150, "never above half again the usual price");
+        let mut q = quote(1, 100, 100, 10);
+        q.sold_per_day = Some(3.0);
+        let b = book(vec![q], vec![]).with_usual(HashMap::from([(1, 80)]));
+        assert_eq!(b.expected_price(1, 1.0), Some(100));
+        assert_eq!(b.expected_price(1, 3.0), Some(86));
+        assert_eq!(b.sell_price(1), Some(99));
     }
 
     #[test]

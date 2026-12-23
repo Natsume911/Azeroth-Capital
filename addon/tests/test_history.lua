@@ -209,6 +209,8 @@ do
 	local scan = scanOf(ALLIANCE, mock.now, { [2447] = item({ { 50, 5 }, { 100, 50 } }, 100) })
 	check(#H.WorkDeals(ALLIANCE, scan) == 0, "and no bargain from it")
 	record(day - 3)
+	check(#H.WorkDeals(ALLIANCE, scan) == 0, "gear seen in versions: none, whatever the days")
+	AzerothCapitalDB.history[ALLIANCE].variants = nil
 	check(#H.WorkDeals(ALLIANCE, scan) == 1, "with days of this week there is one")
 	AzerothCapitalDB.history = nil
 end

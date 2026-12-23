@@ -327,21 +327,35 @@ do
 	mock.loot = {}
 	issecretvalue = nil
 	check(band.n == 1 and band.r[SOUL] == 3, "an interrupted cast, a creature's loot, another spell, a secret cast: nothing recorded")
-	-- Fewer than 20: the count under Shift, no average yet.
+	-- They count from the first, beside the rules' 60: 45 Soul Dust and 4
+	-- essences in 19 are 69s 47c each, (60 × 94s + 19 × 69s 47c) / 79.
 	for _ = 1, 14 do disenchant({ { link = mock.link(SOUL), quantity = 3, source = SOURCE } }) end
 	for _ = 1, 4 do disenchant({ { link = mock.link(LESSER_MYSTIC), quantity = 1, source = SOURCE } }) end
 	check(band.n == 19, "nineteen disenchants: " .. tostring(band.n))
-	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~94s (stima) · mercante 86s · asta ~82s 78c netti", "under twenty: the estimate alone")
+	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~88s 10c (stima; contati i tuoi: 19) · mercante 86s · asta ~82s 78c netti", "nineteen of them are in the figure: " .. joined(shiftTip(HELM).lines))
 	local shift = IsShiftKeyDown
 	IsShiftKeyDown = function() return true end
-	check(lineWith(tooltip(HELM), "I tuoi disincanti di questa fascia: 19 (la media da 20)"), "and the count under Shift: " .. joined(tooltip(HELM).lines))
+	check(lineWith(tooltip(HELM), "I tuoi disincanti di questa fascia: 19 (le regole contano come 60)"), "and the count under Shift: " .. joined(tooltip(HELM).lines))
 	IsShiftKeyDown = shift
 	-- The twentieth: 45 Soul Dust, 4 essences and a shard in 20 disenchants,
-	-- 76s each at today's prices, beside the estimate.
+	-- 76s each at today's prices: one more of 80.
 	disenchant({ { link = mock.link(SMALL_GLOWING), quantity = 1, source = SOURCE } })
-	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~94s (stima; 76s osservato su 20) · mercante 86s · asta ~82s 78c netti", "twenty: the observed average beside the estimate: " .. joined(shiftTip(HELM).lines))
+	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~89s 50c (stima; contati i tuoi: 20) · mercante 86s · asta ~82s 78c netti", "the twentieth changes nothing but its share: " .. joined(shiftTip(HELM).lines))
 	-- The log is capped; the bands keep counting.
 	for _ = 1, 105 do D.Record(HELM, D.Facts(HELM), { [SOUL] = 3 }) end
+	-- With so much dust disenchanting it gives less than a merchant pays.
+	check(has(joined(tooltip(HELM).lines), "Vendilo al mercante"), "the verdict follows the player's own results: " .. joined(tooltip(HELM).lines))
+	-- Four swords that gave dust only, where three in four give an essence:
+	-- the rules are wrong there, the lower value counts and it says so.
+	local swords = { n = 4, r = { [SOUL] = 14 } }
+	local kept = s.bands["2:weapon:35"]
+	s.bands["2:weapon:35"] = swords
+	local a = D.Advice(SWORD, mock.link(SWORD))
+	check(a and a.dropped and a.value.de == 7000 and has(joined(D.Details(a)[#D.Details(a) - 1] or {}), "non tornano con le regole: conta il valore più basso"), "contradicted rules: " .. tostring(a and a.value.de))
+	swords.n, swords.r[SOUL] = 24, 84
+	a = D.Advice(SWORD, mock.link(SWORD))
+	check(a and a.dropped and a.value.de == 7000 and has(select(2, D.Line(a)), "disincanto ~70s (la media dei tuoi 24)"), "from twenty only the player's own count: " .. tostring(a and select(2, D.Line(a))))
+	s.bands["2:weapon:35"] = kept
 	check(#s.log == D.LOG and band.n == 125, "the log keeps the last " .. D.LOG .. ", the band counts all: " .. #s.log .. " " .. band.n)
 	-- A different item of another band: its own count.
 	mock.containers[2] = { { itemID = SWORD, stackCount = 1, locked = true } }
@@ -370,6 +384,7 @@ do
 	local n = AzerothCapitalDB.disenchants.bands["2:armor:35"].n
 	disenchant({ { link = mock.link(SOUL), quantity = 3, source = SOURCE } })
 	check(AzerothCapitalDB.disenchants.bands["2:armor:35"].n == n, "and nothing is recorded")
+	AzerothCapitalDB.disenchants = nil -- (none of his own from here)
 	check(tooltip(HELM).lines[1] == "Disincantalo | ~94s", "the tooltip line stays")
 	GetLootSlotInfo = slotInfo
 	N.Set("disenchant", "waiting")
@@ -470,15 +485,15 @@ do
 	check(D.CraftOffer(HELM) == nil, "a result's sales unknown: no outlet")
 	prices(9000)
 	AzerothCapitalAppData.prices[LEATHER] = { 300, 300, 2000 }
-	-- From 20 of the player's own disenchants of its band, their average:
-	-- 70 Soul Dust and 6 Lesser Mystic in 20 = 3.5 × 20s + 0.3 × 1g 5s.
+	-- The player's own disenchants of its band beside the rules' 60: 70 Soul
+	-- Dust and 6 Lesser Mystic in 20 = 3.5 × 20s + 0.3 × 1g 5s = 1g 1s 50c.
 	AzerothCapitalDB.disenchants = { bands = { ["2:armor:35"] = { n = 20, r = { [SOUL] = 70, [LESSER_MYSTIC] = 6 } } }, log = {} }
 	offer = D.CraftOffer(HELM)
-	check(offer and offer.unit == 10150 and offer.observed == 20, "observed over 20: their average counts: " .. tostring(offer and offer.unit))
+	check(offer and offer.unit == 9588 and offer.observed == 20, "the player's own twenty are in it: " .. tostring(offer and offer.unit))
 	v = C.Value(PATTERN)
-	check(v.disenchant == 10150 and v.offer and v.offer.observed == 20, "and the recipe's value carries it")
-	AzerothCapitalDB.disenchants.bands["2:armor:35"].n = 19
-	check(D.CraftOffer(HELM).unit == 9400 and D.CraftOffer(HELM).observed == nil, "19 of them: the estimate still")
+	check(v.disenchant == 9588 and v.offer and v.offer.observed == 20, "and the recipe's value carries it")
+	AzerothCapitalDB.disenchants.bands["2:armor:35"] = { n = 1, r = { [SOUL] = 2 } }
+	check(D.CraftOffer(HELM).unit == 9311 and D.CraftOffer(HELM).observed == 1, "and the first already: " .. tostring(D.CraftOffer(HELM).unit))
 	-- The product's worth for its tooltip carries the same outlet.
 	AzerothCapitalDB.disenchants = nil
 	local w = C.ProductWorth(HELM)

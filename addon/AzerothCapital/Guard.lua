@@ -11,7 +11,9 @@
 -- tuo costo"), its reasons on hover; NativeAuction.lua writes the price it
 -- works out (G.SellPrice) when an item goes in; under a market reset
 -- (Anomaly.lua) the usual price's ceiling and why, or, once the new level
--- sells, just under it for a capped quantity. Beside Auctionator's sale
+-- sells, just under it for a capped quantity; while someone sells far
+-- under the usual price, a price near the usual one for the first two
+-- auctions that expire (G.Hold). Beside Auctionator's sale
 -- box it is a small box. It never posts, buys or cancels anything: the
 -- post button stays the game's own. It needs nothing from the desktop app;
 -- with the app's data it also knows the sales per day and your floor.
@@ -131,6 +133,7 @@ end
 --   a.duration the length rule's answer (G.Duration), when known
 --   a.reset    the item's market reset (Anomaly.lua), when there is one,
 --              and a.held the price the guard writes for it
+--   a.hold     the price held while someone sells low (G.SellPrice's hold)
 -- Returns { level = "bad" | "warn" | "ok" | "none", lines, suggest, net }.
 function G.Assess(a)
 	local price = tonumber(a.price)
@@ -184,12 +187,25 @@ function G.Assess(a)
 		if suggest > price then out.suggest = suggest end
 	end
 
+	-- Someone is selling low: why the price is held, and the market's one
+	-- click away; at the market's price, the held one offered back.
+	local hold = not reset and a.hold or nil
+	local held = hold and price == hold.price
+	if held then
+		add("ok", G.HoldText(hold, true))
+		out.suggest = hold.market
+	elseif hold and price < hold.price then
+		if hold.kind == "dip" then add("warn", G.HoldText(hold)) end
+		out.suggest = hold.price
+	end
+	out.hold = hold
+
 	if floor and price < floor then
 		add("warn", string.format(T("Sotto il tuo minimo di %s: a meno vendi in perdita.", "Under your floor of %s: below it you sell at a loss."), money(floor)))
 	end
 
 	-- How long the cheaper units take to sell before yours.
-	if book and not low then
+	if book and not low and not held then
 		local ahead = G.Ahead(book, price)
 		local hours = tonumber(a.hours) or 24
 		if a.sold and a.sold > 0 and ahead > 0 then
@@ -206,7 +222,7 @@ function G.Assess(a)
 	-- The length of the auction, worked out (G.Duration): the one that
 	-- nets most, how soon it sells, and what the other would do.
 	local d = a.duration
-	if type(d) == "table" and d.best and d.reason ~= "not_worth" then
+	if type(d) == "table" and d.best and d.reason ~= "not_worth" and not held then
 		local best = G.Outcome(d, d.best)
 		local alt = G.Outcome(d, d.best == 24 and 8 or 24)
 		local q = tonumber(a.qty) or 1
@@ -738,6 +754,219 @@ function G.Outlet(itemID, o)
 	return { ask = ask, sold = sold, auction = w.auction, merchant = w.merchant, outlet = outlet or "none", revenue = w.revenue, sells = sells }
 end
 
+-- ------------------------------------------------- never follow a dump down
+-- One seller in a hurry lists far under the usual price, the next writes a
+-- copper less, and in an evening everybody sells at half of what the item
+-- fetched all week. Most of those prices come back within a day. So, while
+-- the first real price is under HOLD_UNDER of the usual one, the price
+-- written is HOLD_AT of the usual one, for the item's first HOLD_TRIES
+-- auctions that expire; then the market's price, as anywhere else. On a
+-- month of hourly prices it brought more a sale than going down with them,
+-- even counting only the sales sure to have come; between HOLD_UNDER and
+-- the usual price waiting was worth nothing. The engine's `dip.rs`, checked
+-- against the same cases (fixtures/parity.lua `dip`, `dip_level`,
+-- `dip_tries`).
+G.HOLD_UNDER, G.HOLD_AT, G.HOLD_TRIES, G.HOLD_DAYS = 0.80, 0.90, 2, 8
+
+-- The price to hold to while the first real price is `first`, the usual one
+-- `usual` and `expired` auctions of the item ran out unsold; nil to follow
+-- the market.
+function G.HoldPrice(first, usual, expired)
+	first, usual = tonumber(first), tonumber(usual)
+	if not (first and usual and first > 0 and usual > 0) then return nil end
+	if first >= usual * G.HOLD_UNDER or (tonumber(expired) or 0) >= G.HOLD_TRIES then return nil end
+	return math.max(1, math.floor(usual * G.HOLD_AT + 0.5))
+end
+
+-- Whether a week's usual price is a level a fall can be measured from: no
+-- day before today (`values`, a day's price each) at a third of it or less.
+-- After a market reset the week's middle price is the reset's own, and the
+-- price coming back to where it was is no dump.
+function G.Settled(values, usual)
+	usual = tonumber(usual)
+	if not (usual and usual > 0) then return false end
+	for _, v in ipairs(values or {}) do
+		if v > 0 and v * 3 <= usual then return false end
+	end
+	return true
+end
+
+-- How many auctions of an item ran out unsold one after the other: `spans`
+-- = { { posted, over }, ... } of those that expired, in the last HOLD_DAYS
+-- days and since its last sale (`sold`, a time or nil). Several that were
+-- up at the same time are one try.
+function G.Tries(spans, sold, now)
+	local list = {}
+	for _, s in ipairs(spans or {}) do
+		if s[2] <= now and s[2] > now - G.HOLD_DAYS * 86400 and not (sold and s[2] <= sold) then list[#list + 1] = s end
+	end
+	table.sort(list, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[1] < b[1] end)
+	local n, over = 0, nil
+	for _, s in ipairs(list) do
+		if not over or s[1] >= over then n, over = n + 1, s[2] end
+	end
+	return n
+end
+
+-- G.Tries of every item this character posted at the house he is at, from
+-- the record of his auctions (Auctions.lua, only read). An auction the game
+-- gave no number for (several posted in one go) is over when an expiry of
+-- the item came once its time was up.
+local function triesByItem()
+	local A, c = ns.Auctions, ns.Char and ns.Char()
+	local out = {}
+	if not (A and A.Posts and A.Ends and type(c) == "table" and type(c.posts) == "table" and type(c.ends) == "table") then return out end
+	local neutral = G.Cut() > 0.05
+	local gone, loose, sold, spans = {}, {}, {}, {}
+	for _, e in ipairs(A.Ends(c)) do
+		if e.item and e.outcome == "s" then
+			sold[e.item] = math.max(sold[e.item] or 0, e.at)
+		elseif e.item and e.outcome == "e" then
+			if e.id ~= 0 then gone[e.id] = true else loose[e.item] = math.max(loose[e.item] or 0, e.at) end
+		end
+	end
+	for _, p in ipairs(A.Posts(c)) do
+		local over = p.at + p.hours * 3600
+		local unsold
+		if p.id ~= 0 then unsold = gone[p.id] else unsold = loose[p.item] and loose[p.item] >= over - 3600 end
+		if p.item and unsold and (p.house == "n") == neutral then
+			spans[p.item] = spans[p.item] or {}
+			spans[p.item][#spans[p.item] + 1] = { p.at, over }
+		end
+	end
+	for id, list in pairs(spans) do out[id] = G.Tries(list, sold[id], ns.Now()) end
+	return out
+end
+function G.Expired(itemID)
+	local t = ns.Memo and ns.Memo("guard:tries:" .. (G.Cut() > 0.05 and "n" or "f"), triesByItem) or triesByItem()
+	return t[itemID] or 0
+end
+
+local function dayOf(at)
+	at = tonumber(at)
+	if not at then return nil end
+	return at > 1e6 and math.floor(at / 86400) or at
+end
+
+-- The usual price of an item at this house when it can tell a dump from a
+-- new level: this house's own week (H.Usual), no reset in it; else the
+-- app's, for the house it is for, when the app says it is that house's own
+-- (`unsettled`: the usual prices it has from elsewhere, or from a week a
+-- reset moved) and at most HOLD_DAYS days old; else the starting prices'.
+-- Never one from before a hotfix that moved the item: until three days
+-- exist since, no usual price is known. nil when nothing can tell.
+local function levelPrice(itemID)
+	local H = ns.History
+	local own, basis = H.Usual(itemID)
+	local from = H.LevelFrom and H.LevelFrom(itemID)
+	local today = math.floor(ns.Now() / 86400)
+	if own and basis ~= "pack" then
+		local before, last = {}, nil
+		for _, e in ipairs(H.Days(itemID)) do
+			last = e[1]
+			if e[1] < today and (not from or e[1] >= from) then before[#before + 1] = e[2] end
+		end
+		return last and today - last <= G.HOLD_DAYS and G.Settled(before, own) and own or nil
+	end
+	local function since(day) return day and today - day <= G.HOLD_DAYS and (not from or day >= from + H.MIN_DAYS - 1) end
+	local d = ns.AppData()
+	local app = d and type(d.usual) == "table" and type(d.unsettled) == "table" and not d.unsettled[itemID] and tonumber(d.usual[itemID])
+	if app and app > 0 and since(dayOf(d.generated)) and ns.Queue and ns.Queue.HouseMatches and ns.Queue.HouseMatches() then return app end
+	if own then
+		local at = ns.Pack and ns.Pack.Price and ns.Scan and select(3, ns.Pack.Price(itemID, ns.Scan.Market())) or nil
+		if since(dayOf(at)) then return own end
+	end
+	return nil
+end
+
+local function newLevels() return {} end
+function G.LevelPrice(itemID)
+	if not (itemID and ns.History and ns.History.Usual) then return nil end
+	-- (A list of recipes asks for hundreds: each item once a moment.)
+	local known = ns.Memo("guard:level", newLevels)
+	local v = known[itemID]
+	if v == nil then
+		v = levelPrice(itemID) or false
+		known[itemID] = v
+	end
+	return v or nil
+end
+
+-- Whether to hold an item's price instead of following `first`, the first
+-- real price here: { price, usual, expired, kind }, `kind` "dip" (someone
+-- is selling low: HOLD_AT of the usual price) or "cost" (today's price is
+-- under what the units cost the player, and the item usually sells for
+-- more: his break-even, Market.lua ns.BreakEven), both for the first
+-- HOLD_TRIES auctions that expire. nil to follow the market, as when the
+-- usual price is not known. `usual`: a variant's own, else G.LevelPrice.
+function G.Hold(itemID, first, usual, variant)
+	first = tonumber(first)
+	if not (itemID and first and first > 0) then return nil end
+	usual = usual or not variant and G.LevelPrice(itemID) or nil
+	if not usual or first >= usual then return nil end
+	local even = not variant and ns.BreakEven and ns.BreakEven(itemID) or nil
+	if even and not (first <= even and even <= usual) then even = nil end
+	if first >= usual * G.HOLD_UNDER and not even then return nil end
+	local expired = G.Expired(itemID)
+	if expired >= G.HOLD_TRIES then return nil end
+	local price, kind = G.HoldPrice(first, usual, expired), "dip"
+	if even and even > (price or 0) then price, kind = even, "cost" end
+	return price and { price = price, usual = usual, expired = expired, kind = kind } or nil
+end
+
+-- Where a first real price is this house's own, so that a dump can be told.
+G.HOLD_SOURCES = { live = true, scan = true, search = true, app = true }
+
+-- G.Hold at what a new post of the item can ask here now (G.Ask).
+function G.HoldNow(itemID, ctx)
+	local ask, _, _, source = G.Ask(itemID, ctx)
+	return ask and G.HOLD_SOURCES[source or ""] and G.Hold(itemID, ask) or nil
+end
+
+-- Why the price is held, in one line; `written`: the price asked is it.
+function G.HoldText(hold, written)
+	if not written then
+		return string.format(T("C'è chi svende: di solito si vende a %s. Puoi chiedere %s e seguire il mercato dopo due aste scadute.", "Someone is selling low: the usual price is %s. You can ask %s and follow the market after two auctions that expire."),
+			ns.Coins(hold.usual), ns.Coins(hold.price))
+	end
+	local head = hold.kind == "cost" and string.format(T("Oggi si vende sotto il tuo costo. Messo a %s, il tuo pareggio;", "Today's price is under your cost. Priced at %s, your break-even;"), ns.Coins(hold.price))
+		or string.format(T("C'è chi svende: di solito %s. Messo a %s;", "Someone is selling low: usual price %s. Priced at %s;"), ns.Coins(hold.usual), ns.Coins(hold.price))
+	return head .. " " .. ((hold.expired or 0) > 0 and T("se scade anche questa seguo il mercato.", "if this one expires too I follow the market.")
+		or T("dopo due aste scadute seguo il mercato.", "after two auctions that expire I follow the market."))
+end
+
+-- ------------------------------------------------- a craft's profit, shown
+-- What a craft's profit is shown as: the product at the lower of today's
+-- price and the usual one (`usual`), since a price over the usual one has
+-- often come down by the time the units sell. `w`: the craft valued at
+-- today's price (Crafting.lua C.Worth of `o`), whose revenue, profit and
+-- margin become those; `w.usual` is then the usual price counted and
+-- `w.today` today's profit. Only the figure and the order read it: a craft
+-- that pays at today's price alone keeps today's profit, with
+-- `w.onlyToday`. The engine's `shown_profit` (crafting.rs), the same cases
+-- in fixtures/parity.lua (`craft_shown`).
+function G.Shown(w, o, usual)
+	usual = tonumber(usual)
+	local ask = tonumber(o.ask)
+	if not (w and w.profit and usual and usual > 0 and ask and usual < ask) then return w end
+	local low = ns.CraftQueue.Worth({ ask = usual, sold = o.sold, cut = o.cut, lost = o.lost, vendor = o.vendor, yield = o.yield, de = o.de, r = {} }).revenue
+	if not low or low >= w.revenue then return w end
+	local profit = w.profit - (w.revenue - low)
+	if profit > 0 then
+		w.today, w.usual, w.revenue, w.profit = w.profit, usual, low, profit
+		if w.margin then w.margin = profit / w.cost end
+	elseif w.profit > 0 then
+		w.usual, w.onlyToday = usual, true
+	end
+	return w
+end
+
+-- Beside a craft that pays at today's price only (`usual`: what its product
+-- usually sells for).
+function G.OnlyToday(usual)
+	return string.format(T("Rende solo al prezzo di oggi: di solito si vende a %s.", "It pays only at today's price: it usually sells at %s."), ns.Coins(usual))
+end
+
 -- A price as the client takes it: whole silver where it takes no copper.
 local function asClientTakes(price, least)
 	if C_AuctionHouse and type(C_AuctionHouse.SupportsCopperValues) == "function" then
@@ -766,19 +995,29 @@ function G.VariantAsk(itemID, variant)
 end
 
 -- The price to write for `qty` of one variant of a piece of gear: one
--- copper under G.VariantAsk, never under what a merchant pays once the
--- house's cut is taken. nil when nothing of that variant is known: another
--- variant's price is never written.
+-- copper under G.VariantAsk, or held near what that variant usually sells
+-- for while someone sells it low (G.Hold), never under what a merchant pays
+-- once the house's cut is taken. nil when nothing of that variant is known:
+-- another variant's price is never written. `hold` and `market`: as
+-- G.SellPrice's.
 function G.VariantSellPrice(itemID, qty, variant)
-	local ask = G.VariantAsk(itemID, variant)
+	local ask, source = G.VariantAsk(itemID, variant)
 	if not ask then return nil end
-	local price = ask - 1
 	local least = G.MerchantFloor(G.VendorPrice(itemID), G.Cut()) or 1
-	if price < least then price = least end
-	price = asClientTakes(price, least)
+	local function take(p) return asClientTakes(math.max(p, least), least) end
+	local price = take(ask - 1)
+	local usual = G.HOLD_SOURCES[source or ""] and ns.History and ns.History.VariantUsual and ns.History.VariantUsual(itemID, variant)
+	local hold = usual and G.Hold(itemID, ask, usual, true) or nil
+	local market
+	if hold and take(hold.price) > price then
+		market, price = price, take(hold.price)
+		hold.price, hold.market = price, market
+	else
+		hold = nil
+	end
 	local Q = ns.Queue
-	local duration = Q and Q.AdvisedDuration and Q.AdvisedDuration(itemID, qty, price)
-	return { price = price, duration = duration, variant = variant }
+	local duration = hold and 3 or Q and Q.AdvisedDuration and Q.AdvisedDuration(itemID, qty, price)
+	return { price = price, duration = duration, variant = variant, hold = hold, market = market }
 end
 
 -- The price to write in the game's sell window for `qty` of an item: the
@@ -790,7 +1029,9 @@ end
 -- client takes no copper, and the length the duration advice picks (an id of
 -- Queue.DURATIONS, or nil). nil when nothing tells a price. An item with
 -- a random suffix: its own variant's price (G.VariantSellPrice); other
--- suffixes are no reference.
+-- suffixes are no reference. While someone sells low, or under what the
+-- units cost, the price is held (G.Hold: `hold`, with `market`, the price
+-- it would have been, one click away) and goes for the longest length.
 function G.SellPrice(itemID, qty, link)
 	if not itemID then return nil end
 	local variant = link and ns.VariantFromLink and ns.VariantFromLink(link) or ""
@@ -810,17 +1051,24 @@ function G.SellPrice(itemID, qty, link)
 	local selling = reset and reset.state == "selling"
 	if selling then price = reset.wall - 1 end
 	if not price or price <= 0 then return nil end
-	local under
-	if band then
-		if price > band.max and not selling then price = band.max end
-		if price < band.min then price, under = band.min, true end
-	end
 	local least = math.max(band and band.min or 0, G.MerchantFloor(G.VendorPrice(itemID), G.Cut()) or 0)
-	if price < least then price = least end
-	price = asClientTakes(price, least > 0 and least or nil)
-	local duration = Q and Q.AdvisedDuration and Q.AdvisedDuration(itemID, qty, price)
+	-- Within the band, over the merchant's, as the client takes it.
+	local function take(p)
+		if band and p > band.max and not selling then p = band.max end
+		return asClientTakes(math.max(p, least), least > 0 and least or nil)
+	end
+	local under = band and math.min(price, band.max) < band.min or nil
+	local hold = not reset and ask and G.HOLD_SOURCES[source or ""] and G.Hold(itemID, ask) or nil
+	price = take(price)
+	if hold and take(hold.price) > price then
+		hold.market, price, under = price, take(hold.price), nil
+		hold.price = price
+	else
+		hold = nil
+	end
+	local duration = hold and 3 or Q and Q.AdvisedDuration and Q.AdvisedDuration(itemID, qty, price)
 	return { price = price, duration = duration, under = under, floor = band and band.min or nil, plan = band and band.plan or nil,
-		reset = reset or nil, qty = selling and reset.cap or nil }
+		reset = reset or nil, qty = selling and reset.cap or nil, hold = hold, market = hold and hold.market or nil }
 end
 
 -- The market reset of an item at the house the player is at
@@ -866,12 +1114,12 @@ function G.Evaluate(itemID, price, qty, o)
 	-- A market reset: the price the guard writes for it (the usual price's
 	-- ceiling while asked only).
 	local reset = not variant and G.ResetHere(itemID) or nil
-	local written = reset and G.SellPrice(itemID, qty, o.link)
+	local written = G.SellPrice(itemID, qty, o.link)
 	local a = G.Assess({
 		price = price, qty = qty, book = book, mv = not variant and not book and value or nil,
 		vendor = G.VendorPrice(itemID), cut = G.Cut(), deposit = o.deposit, hours = HOURS[tonumber(o.duration) or 3],
 		sold = sold, floor = floor, duration = not variant and G.Duration(itemID, qty, price, book) or nil,
-		reset = reset, held = written and written.price or nil,
+		reset = reset, held = reset and written and written.price or nil, hold = written and written.hold or nil,
 	})
 	if a then
 		a.source, a.item = source or "none", itemID
@@ -1061,14 +1309,20 @@ end
 
 -- The one line under the game's Post button: what is wrong with the price
 -- (the bait, a merchant paying more, under your cost), else that it is
--- right and what it brings. `written`: the price NativeAuction.lua wrote
+-- right and what it brings; while someone sells low, why the price is held
+-- and the market's one click away. `written`: the price NativeAuction.lua wrote
 -- for this item ({ price, under }). Returns the text and its level.
 function G.LineText(a, qty, written)
 	local first = a.lines[1]
 	local use = a.suggest and ("  |cffd9b866" .. string.format(T("Clic: usa %s", "Click: use %s"), money(a.suggest)) .. "|r") or ""
 	if first and first.level == "bad" then return first.text .. use, "bad" end
+	local hold = a.hold
 	if a.floor and a.price < a.floor then
-		return string.format(T("Attento: sotto il tuo costo (%s).", "Careful: under your cost (%s)."), ns.Coins(a.floor)), "warn"
+		return string.format(T("Attento: sotto il tuo costo (%s).", "Careful: under your cost (%s)."), ns.Coins(a.floor)) .. (hold and use or ""), "warn"
+	end
+	if hold and a.price == hold.price then return G.HoldText(hold, true) .. use, "ok" end
+	if hold and a.price < hold.price then
+		return (hold.kind == "cost" and string.format(T("Attento: sotto il tuo costo (%s).", "Careful: under your cost (%s)."), ns.Coins(hold.price)) or G.HoldText(hold)) .. use, "warn"
 	end
 	if written and written.under and written.price == a.price then
 		return T("Attento: la concorrenza vende sotto il tuo costo; a questo prezzo meglio aspettare.", "Careful: the competition sells under your cost; at this price better wait."), "warn"

@@ -23,6 +23,7 @@ pub mod character;
 pub mod crafting;
 pub mod cross;
 pub mod demand;
+pub mod dip;
 pub mod disenchant;
 pub mod doubt;
 pub mod duration;

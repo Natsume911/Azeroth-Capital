@@ -390,16 +390,17 @@ do
 	scan(ITEMS)
 	check(#deLines() == 1, "back with its sales")
 
-	-- With 34 disenchants of its band recorded, their average stands: 1g 1s
-	-- 47c at today's prices, a ceiling of 81s 17c, four within it.
+	-- With 34 disenchants of its band recorded, 1g 1s 47c each at today's
+	-- prices, beside the rules' 60 at 94s: 96s 70c, a ceiling of 77s 36c,
+	-- three within it.
 	AzerothCapitalDB.disenchants = { bands = { ["2:armor:35"] = { n = 34, r = { [SOUL] = 100, [LESSER_MYSTIC] = 10, [SMALL_GLOWING] = 2 } } }, log = {} }
 	mock.now = mock.now + 1
 	scan(ITEMS)
 	local seen = deLines()[1]
-	check(seen and seen.sell == 10147 and seen.observed == 34 and seen.max == 8117 and seen.n == 4, "the observed average: " .. (seen and string.format("%s %s %s %s", seen.sell, tostring(seen.observed), seen.max, seen.n) or "none"))
-	check(seen and D.AverageText(seen) == "in media 1g 1s l'uno, osservato su 34", "said so: " .. tostring(seen and D.AverageText(seen)))
+	check(seen and seen.sell == 9670 and seen.observed == 34 and seen.max == 7736 and seen.n == 3, "the player's own in the figure: " .. (seen and string.format("%s %s %s %s", seen.sell, tostring(seen.observed), seen.max, seen.n) or "none"))
+	check(seen and D.AverageText(seen) == "in media 96s 70c l'uno, contati i tuoi disincanti: 34", "said so: " .. tostring(seen and D.AverageText(seen)))
 	ns.SetLanguage("en")
-	check(seen and D.AverageText(seen) == "on average 1g 1s each, observed over 34", "in English: " .. tostring(seen and D.AverageText(seen)))
+	check(seen and D.AverageText(seen) == "on average 96s 70c each, your disenchants counted: 34", "in English: " .. tostring(seen and D.AverageText(seen)))
 	ns.SetLanguage("it")
 	AzerothCapitalDB.disenchants = nil
 	mock.now = mock.now + 1
@@ -428,7 +429,7 @@ do
 	-- The terminal's Today.
 	local row
 	for _, r in ipairs(T.DealLines(5)) do if r[3] == HELM then row = r end end
-	check(row and has(row[1], "Da disincantare") and has(row[1], "3× Demo Scaled Helm") and has(row[2], "max 7520c") and has(row[2], "in media +5640c"), "the Today row: " .. tostring(row and (row[1] .. " | " .. row[2])))
+	check(row and has(row[1], "Da disincantare") and has(row[1], "3× Demo Scaled Helm") and has(row[2], "max 7520c") and has(row[2], "in media +11200c"), "the Today row: " .. tostring(row and (row[1] .. " | " .. row[2])))
 	check(row and has(joined(row[4]), "Disincantato rende in media 94s l'uno.") and has(joined(row[4]), "Stima dalle regole del gioco"), "said as an average: " .. tostring(row and joined(row[4])))
 	-- The guide: buy them at the auction house.
 	local task
@@ -436,7 +437,7 @@ do
 	check(task and task.title == "Compra 3 oggetti da disincantare all'asta" and task.place == "auction", "the guide's purchase: " .. tostring(task and task.title))
 	-- The tooltip's word on the helm, away from the house: buy it to disenchant.
 	local v = ns.Verdict(HELM, mock.link(HELM))
-	check(v and v.text == "Compra fino a 3, max 75s 20c" and v.context == "Da disincantare: in media 94s l'uno" and v.figure == 3 * (9400 - 7520), "the verdict: buy it, what it earns disenchanted at its most, why: " .. tostring(v and v.text) .. " " .. tostring(v and v.context) .. " " .. tostring(v and v.figure))
+	check(v and v.text == "Compra fino a 3, max 75s 20c" and v.context == "Da disincantare: in media 94s l'uno" and v.figure == 11200, "the verdict: buy it, the same expected profit, why: " .. tostring(v and v.text) .. " " .. tostring(v and v.context) .. " " .. tostring(v and v.figure))
 
 	-- In the bags, before it was bought to disenchant: a helm to sell.
 	mock.containers[2] = { { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 } }

@@ -129,7 +129,13 @@ struct PortfolioView: View {
                                     .foregroundStyle((a.sellProbability ?? 1) < 0.5 ? Color.loss : Color.primary)
                                     .help(L("Probabilità di vendere prima della scadenza (modello di Poisson sul ritmo giornaliero).", "Chance of selling before expiry (Poisson model on the daily pace)."))
                             }.width(90)
-                            TableColumn(L("Ripubblica a", "Repost at"), value: \.auctionRepostSortKey) { a in Text(coins: a.suggestedPrice).numeric() }
+                            TableColumn(L("Ripubblica a", "Repost at"), value: \.auctionRepostSortKey) { a in
+                                if let why = a.wait {
+                                    Text(L("Aspetta", "Wait")).foregroundStyle(Color.muted).help(why)
+                                } else {
+                                    Text(coins: a.suggestedPrice).numeric()
+                                }
+                            }
                             TableColumn(L("Scade", "Expires"), value: \.auctionExpiresSortKey) { a in Text(a.hoursLeft.map { Fmt.number($0, digits: 0) + " h" } ?? "—").foregroundStyle(Color.muted) }.width(60)
                         }
                         .frame(minHeight: 160)
