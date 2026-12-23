@@ -44,7 +44,7 @@ struct AzerothCapitalApp: App {
                     .keyboardShortcut("e", modifiers: [.command, .shift])
             }
             // Help: where to report a problem or an idea, opened in the
-            // browser (the app sends nothing by itself).
+            // browser (the player sends it, not the app).
             CommandGroup(replacing: .help) {
                 Button(L("Invia feedback…", "Send feedback…")) { NSWorkspace.shared.open(AppInfo.feedbackURL) }
                 Button(L("Discord di Azeroth Capital", "Azeroth Capital Discord")) { NSWorkspace.shared.open(AppInfo.discordURL) }
@@ -298,6 +298,9 @@ struct DemoBanner: View {
                     Task {
                         await model.setDemo(false)
                         model.page = .today
+                        // The demo was opened from the first window: region
+                        // and faction first.
+                        guard !model.showOnboarding else { return }
                         await model.refresh(force: true)
                     }
                 }
@@ -356,7 +359,9 @@ struct RestartBanner: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        if model.gameRestartNeeded, !model.demoMode {
+        // Before the first character "Connect the game" says it with the
+        // rest.
+        if model.gameRestartNeeded, !model.demoMode, Start.hasCharacter(model.dashboard) {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.clockwise.circle.fill").foregroundStyle(Color.caution)
                 VStack(alignment: .leading, spacing: 2) {
@@ -481,7 +486,9 @@ struct SidebarFooter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            if let d = model.dashboard {
+            // Without a character there is no net worth to show, not one of
+            // zero.
+            if let d = model.dashboard, Start.hasCharacter(d) {
                 Text(L("Patrimonio", "Net worth")).font(.acSystem(size: 10, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(Color.muted)
                 Text(coins: d.gold + d.goodsMarketValue).font(.acTitle3.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
                 // Net worth counts goods at market value: the gold beside it is what the characters carry.

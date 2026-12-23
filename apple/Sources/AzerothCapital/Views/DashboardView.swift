@@ -13,13 +13,13 @@ struct DashboardView: View {
     @State private var wealthDays: UInt32 = 30
     /// The events whose details are open.
     @State private var openEvents: Set<String> = []
-    @AppStorage("setupDismissed") private var setupDismissed = false
 
     var body: some View {
-        if let d = model.dashboard, d.quoteCount > 0 || !d.characters.isEmpty {
+        if model.shownStage == .connect {
+            unconnected
+        } else if let d = model.dashboard {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.gap) {
-                    if !setupDismissed, !model.demoMode, !setupDone(d) { setupPanel(d) }
                     kpis(d)
                     if wealth.count >= 2 { wealthPanel }
                     if events.contains(where: { $0.kind != "reset" }) { eventsPanel }
@@ -48,17 +48,34 @@ struct DashboardView: View {
                 await loadWealth()
             }
             .onChange(of: wealthDays) { Task { await loadWealth() } }
-        } else {
+        } else if model.dashboardFailed {
             EmptyState(
                 icon: "chart.xyaxis.line", art: .scale,
-                title: L("Benvenuto in Azeroth Capital", "Welcome to Azeroth Capital"),
-                message: L(
-                    "Scarica i prezzi del tuo mercato con Aggiorna, poi installa l'addon e importa i tuoi personaggi da Impostazioni. Puoi anche esplorare la demo.",
-                    "Download your market's prices with Refresh, then install the addon and import your characters from Settings. You can also explore the demo."
-                ),
-                action: (L("Aggiorna il mercato", "Refresh the market"), { Task { await model.refresh(force: true) } }),
-                link: (L("Apri Impostazioni", "Open Settings"), { model.openSettings(SettingsTab.game) })
+                title: L("La panoramica non si è caricata", "The overview did not load"),
+                message: L("Aggiorna il mercato per riprovare.", "Refresh the market to try again."),
+                action: (L("Aggiorna il mercato", "Refresh the market"), { Task { await model.refresh(force: true) } })
             )
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// The Overview before the first character: what connects the game, and
+    /// what the prices and the calendar say meanwhile. No figure of zero for
+    /// what is not known.
+    private var unconnected: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                ConnectCard()
+                PricesAlone()
+                if events.contains(where: { $0.kind != "reset" }) { eventsPanel }
+                if let d = model.dashboard, !d.topCrafts.isEmpty { topCrafts(d) }
+            }
+            .padding(Theme.page)
+        }
+        .task(id: model.revision) {
+            let market = model.market
+            events = await model.quietCall { try $0.upcomingEvents(market: market) } ?? []
         }
     }
 
@@ -205,41 +222,6 @@ struct DashboardView: View {
         if days > 0 { return Lf("tra {days} gg {hours} h", "in {days} d {hours} h", ["days": "\(days)", "hours": "\(hours)"]) }
         if hours > 0 { return Lf("tra {hours} h {minutes} min", "in {hours} h {minutes} min", ["hours": "\(hours)", "minutes": "\(minutes)"]) }
         return Lf("tra {minutes} min", "in {minutes} min", ["minutes": "\(minutes)"])
-    }
-
-    // ------------------------------------------------------------ first steps
-
-    private func setupDone(_ d: Dashboard) -> Bool {
-        d.quoteCount > 0 && model.wowFolder != nil && model.addonStatus == "current" && model.lastGameSync != nil
-    }
-
-    private func setupPanel(_ d: Dashboard) -> some View {
-        Panel(title: L("Primi passi", "First steps"), trailing: AnyView(Button(L("Nascondi", "Hide")) { setupDismissed = true }.buttonStyle(GoldLink()))) {
-            VStack(alignment: .leading, spacing: 10) {
-                SetupStep(done: d.quoteCount > 0, title: L("Prezzi del mercato scaricati", "Market prices downloaded"),
-                          detail: L("Premi Aggiorna (⌘R).", "Press Refresh (⌘R).")) {
-                    Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
-                }
-                SetupStep(done: model.wowFolder != nil, title: L("Cartella del gioco scelta", "Game folder chosen"),
-                          detail: L("La cartella _forever_ dentro World of Warcraft.", "The _forever_ folder inside World of Warcraft.")) {
-                    Button(L("Scegli…", "Choose…")) { model.chooseGameFolder() }
-                }
-                SetupStep(done: model.addonStatus == "current", title: L("Addon installato", "Addon installed"),
-                          detail: L("Poi in gioco attivalo in AddOns, nella schermata dei personaggi.", "Then enable it in game under AddOns, on the character screen.")) {
-                    if model.wowFolder != nil {
-                        Button(L("Installa", "Install")) { Task { await model.installAddon() } }
-                    }
-                }
-                SetupStep(done: model.lastGameSync != nil, title: L("Primo salvataggio dal gioco", "First save from the game"),
-                          detail: L("Entra con un personaggio, apri banca e posta, poi scrivi /reload: l'app importa tutto da sola.", "Log in with a character, open the bank and the mailbox, then type /reload: the app imports everything by itself.")) {
-                    EmptyView()
-                }
-                SetupStep(done: model.hasCredentials, title: L("Account Battle.net (facoltativo)", "Battle.net account (optional)"),
-                          detail: L("Tutti i personaggi dell'account, con livelli e ricette.", "Every character of the account, with levels and recipes.")) {
-                    Button(L("Impostazioni", "Settings")) { model.openSettings(SettingsTab.battleNet) }
-                }
-            }
-        }
     }
 
     private func loadWealth() async {
@@ -547,27 +529,5 @@ struct DashboardView: View {
         }
         .font(.acCaption)
         .foregroundStyle(Color.muted)
-    }
-}
-
-/// One line of the First steps checklist: a tick when done, otherwise what
-/// to do and its button.
-struct SetupStep<Action: View>: View {
-    let done: Bool
-    let title: String
-    let detail: String
-    @ViewBuilder let action: Action
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(done ? Color.profit : Color.muted)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).fontWeight(done ? .regular : .medium)
-                if !done { Text(detail).font(.acCaption).foregroundStyle(Color.muted) }
-            }
-            Spacer()
-            if !done { action }
-        }
     }
 }

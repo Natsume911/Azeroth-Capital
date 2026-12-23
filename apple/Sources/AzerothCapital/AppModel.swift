@@ -68,6 +68,8 @@ final class AppModel: ObservableObject {
     @Published var settings: AppSettings?
     @Published var market = MarketId(region: "eu", ruleset: "normal", house: "alliance")
     @Published var dashboard: Dashboard?
+    /// The dashboard could not be read (the page says so instead of waiting).
+    @Published var dashboardFailed = false
     @Published var status: String = ""
     @Published var busy = false
     /// The failure the dialog shows (ErrorSheet): what happened and what to
@@ -85,6 +87,9 @@ final class AppModel: ObservableObject {
     @Published var wowFolder: URL? = GameFolder.resolve()
     @Published var lastRefresh: RefreshResult?
     @Published var showOnboarding = false
+    /// The demo was opened from the first window: it comes back once the
+    /// demo is left.
+    var onboardingWaits = false
     @Published var linkingBattleNet = false
     /// Bumped after every data change so views reload.
     @Published var revision = 0
@@ -192,6 +197,9 @@ final class AppModel: ObservableObject {
             _ = try? await client?.run { try $0.maintenance() }
             // The data open, the window on screen: this version started.
             await markStarted()
+            // What the app already has shows at once: the download below can
+            // take a minute.
+            await reload()
             if settings?.termsAcknowledged == true {
                 // The app's own work: what fails says itself in the status
                 // line, and the timer tries again.
@@ -199,7 +207,6 @@ final class AppModel: ObservableObject {
             } else {
                 showOnboarding = true
             }
-            await reload()
             scheduleTimer()
             scheduleGameWatch()
             // A newer release, looked for once at launch.
@@ -406,6 +413,8 @@ final class AppModel: ObservableObject {
                 // own ("tra 42 min.").
                 status = Lf("Prossimo aggiornamento: {next_allowed_at}", "Next update: {next_allowed_at}", ["next_allowed_at": "\(Fmt.until(r.nextAllowedAt))"])
             }
+            // The prices show now: the rest below can take a minute.
+            if exportAfterRefresh { await reload() }
             // The other houses of the same ruleset, for the comparison
             // between houses (each as often as its own house at most).
             _ = try? await client.run { try $0.refreshOtherHouses(market: market) }
@@ -444,8 +453,11 @@ final class AppModel: ObservableObject {
         do {
             let d = try await client.run { try $0.dashboard(market: market) }
             dashboard = d
+            dashboardFailed = false
+            rememberStage()
             notify(d.alerts)
         } catch {
+            dashboardFailed = true
             report(error)
         }
         playedMarket = (try? await client.run { try $0.lastPlayedMarket() }) ?? nil
@@ -1140,6 +1152,10 @@ final class AppModel: ObservableObject {
             await reload()
             await loadRollback()
             status = on ? L("Demo: mercato fittizio, oggetti inventati.", "Demo: fictional market, invented items.") : L("Dati reali.", "Real data.")
+            if !on, onboardingWaits {
+                onboardingWaits = false
+                showOnboarding = true
+            }
         } catch {
             report(error)
         }
