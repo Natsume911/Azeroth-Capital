@@ -521,5 +521,47 @@ do
 	ns.Guard.Ask = was
 end
 
+-- Prices of four days ago and the auction house at hand: opened first,
+-- with a goal or without; out of town the goal's own step.
+do
+	local now = 1784894400
+	local CLOTH = 990505
+	local function at(map, name, hours, goal)
+		local ns, mock = login({ now = now, player = { level = 23, money = 50000 }, bags = { { itemID = CLOTH, stackCount = 10 } }, before = function(mock)
+			mock.itemInfo[CLOTH], mock.cachedItems[CLOTH] = { "Demo Cloth", 1, 5, 0, 20, 100, 7, 5, 0 }, true
+			mock.position = { map = map, x = 0.5, y = 0.5, name = name }
+			dofile("world_fixture.lua")
+		end, save = { settings = { autoScan = true }, scan = { market = "eu/normal/alliance", at = now - hours * 3600, listings = 9, items = { [CLOTH] = { 4000, 60, 90, 4000, { 4000, 60 }, 60 } } },
+			history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } } } })
+		if goal then ns.Goal.Set(100 * 10000, 30, "usual") end
+		for _ = 1, 4 do ns.Home.Hero() ns.Touch() end
+		return ns.Home.Hero() or {}, ns, mock
+	end
+	for _, goal in ipairs({ false, true }) do
+		local with = goal and " (with a goal)" or ""
+		local hero, ns, mock = at(1453, "Stormwind City", 96, goal)
+		check(hero.source == "prices" and hero.title == "Open the auction house" and has(hero.detail, "prices from 4 days ago: I read today's in a few seconds") and hero.button.label == "Take me there",
+			"in Stormwind, four days later: the auction house first" .. with .. ": " .. tostring(hero.title) .. " · " .. tostring(hero.detail))
+		AuctionHouseFrame.shown = true
+		mock.replicate = {}
+		mock.fire("AUCTION_HOUSE_SHOW")
+		hero = ns.Home.Hero()
+		check(has(hero.title, "Reading the prices"), "and there, the reading" .. with .. ": " .. tostring(hero.title))
+		AuctionHouseFrame.shown = false
+		mock.fire("AUCTION_HOUSE_CLOSED")
+		hero = at(1453, "Stormwind City", 20, goal)
+		check(hero.source ~= "prices", "twenty hours: the step stays" .. with .. ": " .. tostring(hero.title))
+		hero = at(1436, "Westfall", 96, goal)
+		check(hero.source ~= "prices", "no auction house in Westfall" .. with .. ": " .. tostring(hero.title))
+	end
+	-- Closed half-way: the game asks a quarter of an hour before another.
+	local hero, ns = at(1453, "Stormwind City", 96, false)
+	ns.Scan.Wait = function() return 600 end
+	ns.Touch()
+	hero = ns.Home.Hero()
+	check(hero.source ~= "prices", "no scan possible now: nothing promised: " .. tostring(hero.title))
+	AzerothCapitalWorldData = nil
+end
+
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

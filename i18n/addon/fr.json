@@ -245,6 +245,7 @@
  "%s: %s %s, %s at the auction house": "%s : %s %s, %s à l'hôtel des ventes",
  "%s: %s is looking for it": "%s : %s le cherche",
  "%s: %s is missing and the plan does not buy it — sync": "%s : il manque %s et le plan ne l'achète pas — synchronise",
+ "%s: I read today's in a few seconds, then pick the best step": "%s : je lis ceux du jour en quelques secondes, puis je choisis la meilleure étape",
  "%s: about %s": "%s : environ %s",
  "%s: after /reload.": "%s : après /reload.",
  "%s: collect at the mailbox": "%s : à récupérer à la boîte aux lettres",

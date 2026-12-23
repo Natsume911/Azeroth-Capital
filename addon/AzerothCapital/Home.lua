@@ -1445,8 +1445,11 @@ end
 --   0. new data from the app to load;
 --   1. the farming under way (H.FarmHero);
 --   2. what waits at the mailbox, gold already made;
---   3. a goal under way (Goal.lua): its first step (H.GoalHero); with old
---      prices, the first that does not rest on them;
+--   3. with prices over a day old and an auction house of the character's
+--      market on this map, to open it (Session.lua S.PricesFirst): a few
+--      seconds, and what follows is worked out on today's;
+--      then a goal under way (Goal.lua): its first step (H.GoalHero); with
+--      old prices, the first that does not rest on them;
 --   4. a step where the player stands (the profession window, the mailbox,
 --      the bank, a merchant, the auction house): the guide's step there
 --      (Session.lua S.Next), whose button the Next step key presses too;
@@ -1523,6 +1526,18 @@ function H.Hero()
 	local live = H.FarmHero(n)
 	if live then return live end
 	if task and task.key == "mailgo" and not task.late and not (S and S.at) then return guide() end
+	-- Prices of more than a day ago and the auction house at hand: read
+	-- first, with a goal or without.
+	local old = not n.first and S and S.PricesFirst and S.PricesFirst()
+	if old then
+		if task and task.key == "prices" and S.at == "auction" then return guide() end
+		if not S.at then
+			local hero = { source = "prices", next = n, title = ns.T("Apri la casa d'aste", "Open the auction house"), button = toAuction() or { kind = "none" },
+				detail = string.format(ns.T("%s: leggo quelli di oggi in pochi secondi, poi scelgo il passo migliore", "%s: I read today's in a few seconds, then pick the best step"), old) }
+			hero.tip = { hero.title, hero.detail }
+			return hero
+		end
+	end
 	-- A goal under way (Goal.lua): its first step is the one action, so
 	-- there is one guide. Where the player stands at that step's place, the
 	-- guide's own button there (the key's action at the auction house, the
