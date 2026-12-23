@@ -715,22 +715,36 @@ function T.Recipes(limit)
 	return out
 end
 
+-- Rows cut to the `room` there is: the last one says how many more there
+-- are (in a single row, the first of them). The same list when all fit.
+function T.CutList(lines, room)
+	room = math.max(1, math.floor(tonumber(room) or #lines))
+	if #lines <= room then return lines end
+	local out = {}
+	for k = 1, math.max(1, room - 1) do out[k] = lines[k] end
+	if room > 1 then
+		local more = string.format(ns.T("+%d altre", "+%d more"), #lines - #out)
+		out[#out + 1] = { TX.muted .. more .. "|r", "", nil, { more, ns.T("Una finestra più alta ne mostra di più.", "A taller window shows more of them.") } }
+	end
+	return out
+end
+
 local function recipeLines(limit)
 	local lines = {}
-	for _, v in ipairs(T.Recipes(limit)) do
+	for _, v in ipairs(T.Recipes()) do
 		lines[#lines + 1] = { v.name, TX.gain .. "+" .. money(v.profit) .. "|r" .. (v.onlyToday and ns.T(" (solo oggi)", " (today only)") or "") .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
 	end
-	return lines
+	return T.CutList(lines, limit)
 end
 
 local function stockLines(limit, only)
 	local lines = {}
 	for _, l in ipairs(T.LocalStock()) do
-		if (not only or l.action == only) and #lines < limit then
+		if not only or l.action == only then
 			lines[#lines + 1] = { string.format("%d× %s", l.n, l.name), (l.action == "vendor" and ns.T("al mercante", "to a merchant") or ns.T("all'asta", "at auction")) .. " · " .. money(l.unit), l.i }
 		end
 	end
-	return lines
+	return T.CutList(lines, limit)
 end
 
 -- The Sell list: what to sell (`posts`, the app's plan's; without the app
@@ -742,18 +756,22 @@ function T.SellLines(limit, posts)
 	local yours, listed = {}, {}
 	for _, l in ipairs(posts or {}) do if l[3] then listed[l[3]] = true end end
 	for _, l in ipairs(all or {}) do if not listed[l.i] then yours[#yours + 1] = l end end
-	if #yours == 0 then return posts or stockLines(limit) end
+	if #yours == 0 then return posts and T.CutList(posts, limit) or stockLines(limit) end
 	local most = math.max(1, limit - 1 - math.min(3, #yours))
 	local lines = {}
-	for _, l in ipairs(posts or stockLines(most)) do if #lines < most then lines[#lines + 1] = l end end
+	for _, l in ipairs(posts and T.CutList(posts, most) or stockLines(most)) do lines[#lines + 1] = l end
 	if #lines == 0 then lines[1] = { TX.muted .. ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.") .. "|r", "" } end
 	local total = 0
 	for _, l in ipairs(yours) do total = total + l.value end
 	local title = ns.T("Le tue professioni possono usarli", "Your professions may use these")
 	lines[#lines + 1] = { TX.accent .. title .. "|r", money(total), nil, { title,
 		ns.T("Non sono nella lista da vendere: il tooltip di ognuno dice perché.", "They are not in the list to sell: each one's tooltip says why.") } }
+	local rows = {}
 	for _, l in ipairs(yours) do
-		if #lines < limit then lines[#lines + 1] = { string.format("%d× %s", l.n, l.name), money(l.unit) .. (l.n > 1 and (" · " .. money(l.value)) or ""), l.i } end
+		rows[#rows + 1] = { string.format("%d× %s", l.n, l.name), money(l.unit) .. (l.n > 1 and (" · " .. money(l.value)) or ""), l.i }
+	end
+	if #lines < limit then
+		for _, l in ipairs(T.CutList(rows, limit - #lines)) do lines[#lines + 1] = l end
 	end
 	return lines
 end
@@ -3236,7 +3254,7 @@ local function fillSell(p)
 		if n.kind == "undercut_hold" then hold[#hold + 1] = T.UndercutLine(n, TX.muted) end
 	end
 	for _, l in ipairs(hold) do notices[#notices + 1] = l end
-	p.notices:Fill(notices, data() and ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")
+	p.notices:Fill(T.CutList(notices, p.notices:Capacity()), data() and ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")
 		or ns.T("Alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te.", "At the auction house, Auctions tab: a red label says who sells below you."))
 end
 

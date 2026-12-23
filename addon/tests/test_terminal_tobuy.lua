@@ -53,6 +53,26 @@ do
 	ns.SetLanguage("it")
 end
 
+-- The other lists (Sell, the recipes, your auctions): how many are left out.
+do
+	local rows = {}
+	for k = 1, 39 do rows[k] = { "r" .. k, "", k } end
+	local cut = T.CutList(rows, 17)
+	check(#cut == 17 and cut[16][1] == "r16" and strip(cut[17][1]) == "+23 altre" and has(cut[17][4][2], "finestra"), "39 rows in 17: sixteen, and 23 more: " .. strip(cut[17][1]))
+	check(T.CutList(rows, 39) == rows and #T.CutList(rows, 1) == 1 and T.CutList(rows, 1)[1][1] == "r1", "all when they fit, the first in a single row")
+	-- The bags' goods, more than the Sell column shows.
+	local stock = T.LocalStock
+	local goods = {}
+	for k = 1, 39 do goods[k] = { i = 90000 + k, n = 20, unit = 100, value = 2000, name = "Good " .. k } end
+	T.LocalStock = function() return goods, {} end
+	local lines = T.SellLines(17)
+	check(#lines == 17 and has(strip(lines[17][1]), "+23 altre"), "Sell says how many it leaves out: " .. strip(lines[17][1]))
+	T.LocalStock = function() return goods, goods end
+	lines = T.SellLines(17)
+	check(#lines == 17 and has(strip(lines[13][1]), "+27 altre") and has(strip(lines[17][1]), "+37 altre"), "and so do both its groups: " .. strip(lines[13][1]) .. " " .. strip(lines[17][1]))
+	T.LocalStock = stock
+end
+
 -- ---------------------------------------------------- in the terminal
 W.state(mock, ns, { money = W.KEPT + 1500 })
 do
