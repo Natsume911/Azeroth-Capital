@@ -1527,6 +1527,7 @@
  "Today closed: a click on the minimap button or /ac today opens it again.": "Heute geschlossen: ein Klick auf den Minimap-Knopf oder /ac today öffnet es wieder.",
  "Today's list is in Auctionator's Shopping tab: you buy with its buttons.": "Die Liste von heute ist im Shopping-Reiter von Auctionator: du kaufst mit seinen Knöpfen.",
  "Today's price is under your cost. Priced at %s, your break-even;": "Der heutige Preis liegt unter deinen Kosten. Angesetzt mit %s, deiner Gewinnschwelle;",
+ "Today's price is under your cost: posted again it would go at %s, your break-even, not under the cheapest.": "Der heutige Preis liegt unter deinen Kosten: Neu eingestellt käme sie auf %s, deine Gewinnschwelle, nicht unter die günstigste.",
  "Today, with the best move at the top and every opportunity (also: a click on the minimap button).": "Heute, mit dem besten Zug oben und allen Gelegenheiten (auch: ein Klick auf den Minimap-Knopf).",
  "TomTom takes you to %s.": "TomTom bringt dich zu %s.",
  "Tool": "Werkzeug",

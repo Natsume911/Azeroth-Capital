@@ -929,12 +929,14 @@ end
 -- more: his break-even, Market.lua ns.BreakEven), both for the first
 -- HOLD_TRIES auctions that expire. nil to follow the market, as when the
 -- usual price is not known. `usual`: a variant's own, else G.LevelPrice.
-function G.Hold(itemID, first, usual, variant)
+-- `held`: the units whose cost counts, when not those the player holds now
+-- (units still in an auction: AuctionQueue.lua Q.Hold).
+function G.Hold(itemID, first, usual, variant, held)
 	first = tonumber(first)
 	if not (itemID and first and first > 0) then return nil end
 	usual = usual or not variant and G.LevelPrice(itemID) or nil
 	if not usual or first >= usual then return nil end
-	local even = not variant and ns.BreakEven and ns.BreakEven(itemID) or nil
+	local even = not variant and ns.BreakEven and ns.BreakEven(itemID, held) or nil
 	if even and not (first <= even and even <= usual) then even = nil end
 	if first >= usual * G.HOLD_UNDER and not even then return nil end
 	local expired = G.Expired(itemID)

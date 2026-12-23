@@ -1401,15 +1401,16 @@ end
 
 -- What to do with one of your auctions that is undercut: { cheapest,
 -- seller, ahead, mine, hold (AuctionQueue.lua Q.Hold: nil when a cancel and
--- a new post pay, else "floor", "dip" or "soon"), floor (the usual price for
--- "dip"), sold }. nil when it is not undercut or nothing tells.
+-- a new post pay, else "floor", "dip", "cost" or "soon"), floor (the usual
+-- price for "dip", the break-even for "cost"), sold }. nil when it is not undercut or nothing tells.
 function A.Verdict(info)
 	local cheapest, seller, ahead = A.Undercut(info)
 	if not cheapest then return nil end
 	local id = info.itemKey.itemID
 	local v = { cheapest = cheapest, seller = seller, ahead = ahead or 0, mine = ns.OwnUnitPrice(info.buyoutAmount, info.quantity or 1) }
 	local Q = ns.Queue
-	if Q and Q.Hold then v.hold, v.floor, v.sold = Q.Hold(id, cheapest, v.ahead) end
+	local variant = ns.VariantFromLink and ns.VariantFromLink(info.itemLink) or ""
+	if Q and Q.Hold then v.hold, v.floor, v.sold = Q.Hold(id, cheapest, v.ahead, info.quantity or 1, variant ~= "" and variant or nil) end
 	return v
 end
 
@@ -1427,6 +1428,10 @@ function A.VerdictLines(v)
 		out[1] = { T("Aspetta: c'è chi svende", "Wait: someone is selling low"), AMBER }
 		out[2] = { under }
 		out[3] = { string.format(T("Di solito si vende a %s: meglio aspettare che queste finiscano.", "It usually sells at %s: better wait until these are gone."), ns.Coins(v.floor or 0)) }
+	elseif v.hold == "cost" then
+		out[1] = { T("Aspetta: annullarla non conviene", "Wait: a cancel does not pay"), AMBER }
+		out[2] = { under }
+		out[3] = { string.format(T("Oggi si vende sotto il tuo costo: rimessa andrebbe a %s, il tuo pareggio, non sotto la più bassa.", "Today's price is under your cost: posted again it would go at %s, your break-even, not under the cheapest."), ns.Coins(v.floor or 0)) }
 	elseif v.hold == "soon" then
 		out[1] = { T("Aspetta: annullarla non conviene", "Wait: a cancel does not pay"), AMBER }
 		out[2] = { under }

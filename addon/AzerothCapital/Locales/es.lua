@@ -1532,6 +1532,7 @@ ns.AddCatalogue("es", {
 	["Today closed: a click on the minimap button or /ac today opens it again."] = "Hoy cerrado: un clic en el botón del minimapa o /ac today lo vuelve a abrir.",
 	["Today's list is in Auctionator's Shopping tab: you buy with its buttons."] = "La lista de hoy está en la pestaña Shopping de Auctionator: compras con sus botones.",
 	["Today's price is under your cost. Priced at %s, your break-even;"] = "El precio de hoy está por debajo de tu coste. Puesto a %s, tu punto de equilibrio;",
+	["Today's price is under your cost: posted again it would go at %s, your break-even, not under the cheapest."] = "El precio de hoy está por debajo de tu coste: puesta otra vez iría a %s, tu punto de equilibrio, no por debajo de la más barata.",
 	["Today, with the best move at the top and every opportunity (also: a click on the minimap button)."] = "Hoy, con la mejor jugada arriba y todas las oportunidades (también: un clic en el botón del minimapa).",
 	["TomTom takes you to %s."] = "TomTom te lleva a %s.",
 	["Tool"] = "Herramienta",

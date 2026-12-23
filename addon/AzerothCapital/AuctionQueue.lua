@@ -612,8 +612,9 @@ function Q.CancelList()
 		-- status 1 = sold, waiting for the mail.
 		if id and a.status ~= 1 and a.buyoutAmount and a.buyoutAmount > 0 then
 			local qty = a.quantity or 1
+			local variant = ns.VariantFromLink and ns.VariantFromLink(a.itemLink) or ""
 			list[#list + 1] = {
-				kind = "cancel", i = id, auctionID = a.auctionID, need = qty, itemKey = a.itemKey,
+				kind = "cancel", i = id, variant = variant ~= "" and variant or nil, auctionID = a.auctionID, need = qty, itemKey = a.itemKey,
 				name = ns.Plain((C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or ("#" .. id)),
 				mine = ns.OwnUnitPrice(a.buyoutAmount, qty), buyout = a.buyoutAmount,
 			}
@@ -919,7 +920,7 @@ local function judge(e, rows)
 		for _, r in ipairs(rows) do
 			if not r.own and not r.alt and r.unit < e.mine then e.ahead = e.ahead + r.qty end
 		end
-		e.hold = Q.Hold(e.i, competitor, e.ahead)
+		e.hold = Q.Hold(e.i, competitor, e.ahead, e.need, e.variant)
 	end
 	e.unanswered = nil
 	-- Kept by the auction's id: the list built again keeps it.
@@ -943,23 +944,37 @@ Q.Analyse = analyse
 -- market value; at Blackwater never Auctionator's, which mixes the
 -- neutral house's prices with the faction's, as Guard.lua valueHere),
 -- "dip" (someone is selling low, Guard.lua G.Hold: going down with him
--- costs more than waiting; the usual price in place of the floor) or
--- "soon" (the units others sell under yours, `ahead`, are no more than a
--- quarter of a day's sales: they sell soon anyway). Also the floor and
--- the sales a day. The Auctions tab's labels say the same
--- (NativeAuction.lua).
-function Q.Hold(itemID, competitor, ahead)
+-- costs more than waiting; the usual price in place of the floor), "cost"
+-- (the others sell under what the units cost: posted again they would ask
+-- the break-even G.SellPrice writes, in place of the floor, not under the
+-- cheapest) or "soon" (the units others sell under yours, `ahead`, are no
+-- more than a quarter of a day's sales: they sell soon anyway). Also the
+-- floor and the sales a day. The Auctions tab's labels say the same
+-- (NativeAuction.lua). `units`: how many the auction holds, whose cost
+-- counts (cancelled, they are the player's again). `variant`: a piece of
+-- gear "of the …" (ns.VariantFromLink's) goes by its own version's prices:
+-- the item's, and its sales a day, are those of every version together.
+function Q.Hold(itemID, competitor, ahead, units, variant)
 	local lowest, market, sold = ns.GetPrice(itemID)
 	market = market or lowest
 	-- (The first real price: a unit or two far under the rest are no dump.)
 	local G = ns.Guard
-	local book, from = nil, nil
-	if G and G.BookFor then book, from = G.BookFor(itemID, sold) end
-	local hold = G and G.Hold and G.Hold(itemID, from and book and book.first or competitor)
-	if hold and hold.kind == "dip" then return "dip", hold.usual, sold end
+	local book, from, usual, held = nil, nil, nil, nil
+	if variant then
+		local H, S = ns.History, ns.Scan
+		sold = nil
+		market = S and S.VariantPrice and select(2, S.VariantPrice(itemID, variant)) or nil
+		usual = H and H.VariantUsual and H.VariantUsual(itemID, variant) or nil
+		if G and G.VariantBook then book, from = G.VariantBook(itemID, variant) end
+	else
+		if G and G.BookFor then book, from = G.BookFor(itemID, sold) end
+		if units then held = units + (ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings()(itemID) or 0) end
+	end
+	local hold = G and G.Hold and G.Hold(itemID, from and book and book.first or competitor, usual, variant ~= nil, held)
+	if hold then return hold.kind, hold.kind == "dip" and hold.usual or hold.price, sold end
 	if market and ns.CurrentHouse and ns.CurrentHouse() == "neutral" and ns.PriceSource and ns.PriceSource(itemID) == "auctionator" then market = nil end
 	local floor = market and math.floor(market * 0.75) or nil
-	for _, l in ipairs(ns.Lists().posts or {}) do
+	for _, l in ipairs(not variant and ns.Lists().posts or {}) do
 		if l.i == itemID and positive(l.min) then floor = l.min end
 	end
 	if floor and competitor and competitor - 1 < floor then return "floor", floor, sold end
