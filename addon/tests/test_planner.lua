@@ -457,6 +457,37 @@ for _, r in ipairs(P.Recipes("enchanting")) do listed[r.id] = r end
 check(listed[7418] and listed[7418].out == 0 and listed[7421] and listed[7421].out == 6218, "both are recipes of the path")
 check(C.Craftable(7418) == 0, "its reagents are counted in the bags")
 
+-- The path's stretches, crafts, purchases and sums: the cases shared with
+-- the app (fixtures/parity.lua `path`; leveling.rs `plan`).
+local function shared(c)
+	local env = { at = 1000, source = "scan" }
+	function env.known() return true end
+	function env.book(item)
+		local b = c.items[item]
+		if not (b and (b.vendor or b.price)) then return nil end
+		return { levels = b.levels, listed = b.listed, price = b.price, vendor = b.vendor }
+	end
+	function env.vendorSell(item) return c.items[item] and c.items[item].sells end
+	function env.resale() return nil end
+	function env.have(item) return c.items[item] and c.items[item].have or 0 end
+	function env.name(item) return "Item " .. item end
+	function env.trainerRead() return true end
+	function env.faction() return "alliance" end
+	local list = {}
+	for i, r in ipairs(c.recipes) do list[i] = { id = r.id, name = "Recipe " .. r.id, out = r.out or 0, yield = r.yield or 1, r = r.r, y = r.y, g = r.g } end
+	return P.Plan({ slug = "testing", name = "Testing", skill = c.skill, cap = 300, level = 60, recipes = list }, env)
+end
+dofile("../../fixtures/parity.lua")
+for i, c in ipairs(Parity.path) do
+	local p, steps, buys = shared(c), {}, {}
+	for _, s in ipairs(p.steps) do if s.k == "c" then steps[#steps + 1] = table.concat({ s.id, s.a, s.b, s.x, s.c, s.v }, " ") end end
+	for _, b in ipairs(p.buy) do buys[#buys + 1] = table.concat({ b[1], b[2], b[3], b[4] }, " ") end
+	check(table.concat(steps, ", ") == table.concat(c.steps, ", "), "shared path " .. i .. ": " .. table.concat(steps, ", "))
+	check(table.concat(buys, ", ") == table.concat(c.buy, ", "), "shared path " .. i .. " buys: " .. table.concat(buys, ", "))
+	check(p.to == c.to and p.cost == c.cost and p.back == c.back, string.format("shared path %d: to %d, %d, %d back", i, p.to, p.cost, p.back))
+end
+check(#Parity.path >= 7, "shared paths")
+
 -- What the path's products bring is the one valuation's (Guard.lua
 -- G.Outlet): the house's cut and the deposits expected to be lost taken
 -- off, against what a merchant pays.

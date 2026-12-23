@@ -455,8 +455,10 @@ local function directTotal(env, item, n)
 		end
 		if left <= 0 then auction, short = total, b.listed and math.max(0, n - b.listed) or 0 end
 	end
+	-- (The house short of them: a merchant has them all, at a price known,
+	-- where the units not on sale are only an estimate.)
 	local vendor = b.vendor and b.vendor * n
-	if vendor and (not auction or vendor <= auction) then
+	if vendor and (not auction or short > 0 or vendor <= auction) then
 		if b.about then env.about = true end
 		return vendor, true, 0
 	end

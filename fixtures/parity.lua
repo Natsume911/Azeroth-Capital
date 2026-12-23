@@ -675,6 +675,30 @@ Parity = {
 		{ y = 120, trainer = 0, at = 1, est = false }, -- a line that asks no skill
 		{ y = 0, at = 1, est = true },
 	},
+	-- The path to 300 on recipes all known, products sold to a merchant only
+	-- (leveling.rs `plan`, read by crates/capital-engine/src/leveling.rs
+	-- tests; Planner.lua `P.Plan`, read by addon/tests/test_planner.lua).
+	-- `items`: what the house lists (`levels` the cheapest prices and their
+	-- units, `listed` all of them, `price` the market value), what a
+	-- merchant asks (`vendor`) and pays (`sells`), the units held (`have`).
+	-- `steps`: recipe, from, to, crafts, materials, sold back; `buy`: item,
+	-- units, those not on sale now, gold.
+	path = {
+		-- one craft a point; 5 at 100, 5 at 200, the 29 not on sale at 200
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 40, g = 40, r = { { 101, 1 } } } }, items = { [101] = { levels = { { 100, 5 }, { 200, 5 } }, listed = 10, price = 100 }, [201] = { sells = 20 } }, steps = { "1 1 40 39 7300 780" }, buy = { "101 39 29 7300" }, to = 40, cost = 7300, back = 780 },
+		-- more on sale than the levels known: the rest at the last of them
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 11, g = 11, r = { { 101, 20 } } } }, items = { [101] = { levels = { { 10, 50 }, { 12, 50 } }, listed = 5000, price = 11 }, [201] = {} }, steps = { "1 1 11 10 2300 0" }, buy = { "101 200 0 2300" }, to = 11, cost = 2300, back = 0 },
+		-- a merchant's price, the same as the house's: the merchant; 30 held
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 51, g = 51, r = { { 101, 2 }, { 102, 1 } } } }, items = { [101] = { levels = { { 25, 200 } }, listed = 200, price = 25, vendor = 25, have = 30 }, [102] = { vendor = 7 }, [201] = { sells = 90 } }, steps = { "1 1 51 50 2100 4500" }, buy = { "101 70 0 1750", "102 50 0 350" }, to = 51, cost = 2100, back = 4500 },
+		-- a bolt made from cloth costs less than one bought
+		{ skill = 60, recipes = { { id = 1, out = 301, y = 1, g = 62, r = { { 101, 2 } } }, { id = 2, out = 201, y = 90, g = 120, r = { { 301, 3 } } } }, items = { [101] = { levels = { { 10, 1000 } }, listed = 1000, price = 10 }, [301] = { levels = { { 40, 300 } }, listed = 300, price = 40, sells = 15 }, [201] = { sells = 50 } }, steps = { "2 60 120 150 9000 7500" }, buy = { "101 900 0 9000" }, to = 120, cost = 9000, back = 7500 },
+		-- yellow, then green: more crafts a point; another recipe takes over
+		{ skill = 100, recipes = { { id = 1, out = 201, y = 105, g = 145, r = { { 101, 1 } } }, { id = 2, out = 202, y = 130, g = 170, r = { { 102, 1 } } } }, items = { [101] = { levels = { { 100, 9000 } }, listed = 9000, price = 100 }, [102] = { levels = { { 260, 9000 } }, listed = 9000, price = 260 }, [201] = { sells = 5 }, [202] = { sells = 5 } }, steps = { "1 100 126 35 3500 175", "2 126 170 176 45760 880" }, buy = { "101 35 0 3500", "102 176 0 45760" }, to = 170, cost = 49260, back = 1055 },
+		-- two a craft; a stack of 200 and one unit past it, the rest at its price
+		{ skill = 1, recipes = { { id = 1, out = 201, yield = 2, y = 26, g = 26, r = { { 101, 9 } } } }, items = { [101] = { levels = { { 3, 200 }, { 5, 1 } }, listed = 201, price = 3 }, [201] = { sells = 1 } }, steps = { "1 1 26 25 725 50" }, buy = { "101 225 24 725" }, to = 26, cost = 725, back = 50 },
+		-- the house short of them, a little cheaper: the merchant, who has them all
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 51, g = 51, r = { { 101, 2 } } } }, items = { [101] = { levels = { { 8, 5 }, { 9, 1 } }, listed = 6, price = 8, vendor = 10 }, [201] = { sells = 3 } }, steps = { "1 1 51 50 1000 150" }, buy = { "101 100 0 1000" }, to = 51, cost = 1000, back = 150 },
+	},
 	-- The capital rule while levelling (leveling.rs `capital` and
 	-- `reserve_of`, read by crates/capital-engine/src/goal.rs tests;
 	-- Leveling.lua `L.CapitalRule` and Sets.lua `S.Reserve`, read by
