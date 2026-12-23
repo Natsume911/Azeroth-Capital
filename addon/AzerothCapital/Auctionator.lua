@@ -126,14 +126,17 @@ function A.Lists(api)
 			if n > 0 then shop[#shop + 1] = A.Term(api, name, tonumber(e.max), n) end
 		end
 	end
-	-- Without the app: the bargains from the addon's own scans. The gear
+	-- Without the app: the bargains from the addon's own scans, as many of
+	-- each as the addon's own list asks (the gold less the reserve). The gear
 	-- to disenchant among them only for a character who can.
 	local list = ns.Queue.Deals()
+	local asks = not d and ns.Queue.DealAsks and ns.Queue.DealAsks() or {}
 	local left = sets and sets.left or 0
 	for _, l in ipairs(list) do
 		local name = not bought[l.i] and listName(l.i, l.name)
 		if name then
 			local n, max = tonumber(l.n), tonumber(l.max)
+			if asks[l.i] then n = asks[l.i].ask end
 			-- No more than the last scan saw on sale within the ceiling.
 			local under = n and A.UnderCeiling(scan, l.i, max)
 			if under then n = math.min(n, under) end
@@ -142,7 +145,7 @@ function A.Lists(api)
 				n = math.min(n, math.floor(math.max(0, left) / max))
 				left = left - n * max
 			end
-			if (not d and not (under and n and n <= 0)) or (n and n > 0) then deals[#deals + 1] = A.Term(api, name, max, n) end
+			if (not d and not (n and n <= 0)) or (n and n > 0) then deals[#deals + 1] = A.Term(api, name, max, n) end
 		end
 	end
 	return shop, deals

@@ -406,12 +406,21 @@ do
 		ns.Session.startMoney, mock.player.money = 1000000, 250700
 		move()
 		v = ns.Verdict(3000)
+		-- The list pushed to Auctionator, as { name = quantity }.
+		local function pushed()
+			local out, was = {}, C_Item.GetItemNameByID
+			C_Item.GetItemNameByID = function(id) return "Item " .. id end
+			local _, deals = ns.Auctionator.Lists({ ConvertToSearchString = function(_, t) out[t.searchString] = t.quantity return t.searchString end })
+			C_Item.GetItemNameByID = was
+			return out, #deals
+		end
+		check(pushed()["Item 3000"] == 1, "and in Auctionator's list: " .. tostring(pushed()["Item 3000"]))
 		check(rows()["deal:3000"].n == 1 and Q.DealAsks()[3000].ask == 1 and v and has(v.text, "Compra fino a 1,") and rows()["carry:4000"] == nil and tasks() == 1, "one unit paid: one everywhere: " .. tostring(v and v.text))
 		mock.player.money = 200000
 		move()
 		v = ns.Verdict(3000)
 		local _, sets = Q.BuyList()
-		check(next(rows()) == nil and tasks() == 0 and not (v and v.kind == "buy"), "none paid: offered nowhere")
+		check(next(rows()) == nil and tasks() == 0 and not (v and v.kind == "buy") and select(2, pushed()) == 0, "none paid: offered nowhere")
 		check(has(sets.dealNote, "Occasioni in attesa: 1. L'oro che hai, tolta la riserva di"), "and the empty list says why: " .. tostring(sets.dealNote))
 		T.Show()
 		T.ShowTab("production")
