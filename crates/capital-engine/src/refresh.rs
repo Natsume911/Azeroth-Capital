@@ -29,7 +29,7 @@ const OWN_SALES_MIN_HOURS: f64 = 6.0;
 /// After a failure, wait this long before trying again.
 const FAILURE_BACKOFF: i64 = 5 * 60;
 /// Catalogue downloads (recipes, history backfill) at most daily.
-const DAILY: i64 = DAY;
+pub(crate) const DAILY: i64 = DAY;
 /// Item lookups per refresh, to stay far below Blizzard's rate limits.
 const ITEM_LOOKUPS_PER_REFRESH: usize = 40;
 /// Gear stats asked of the Game Data API per refresh.
@@ -641,9 +641,11 @@ impl Engine {
 
     /// Downloads the community recipe catalogue (at most once a day), and on
     /// the same round the items' names in the other languages
-    /// ([`Engine::refresh_item_names`], its own failure left aside).
+    /// ([`Engine::refresh_item_names`]) and the shared results
+    /// ([`Engine::share_daily`]), their own failures left aside.
     pub fn refresh_recipes(&self, now: Timestamp, force: bool) -> Result<u32> {
         let _ = self.refresh_item_names(now, force);
+        let _ = self.share_daily(now);
         let log = self.db().fetch_log("umbral", "recipes")?;
         // A catalogue stored by a version that read less of it (the items
         // that teach each recipe, then the skill thresholds) is fetched
