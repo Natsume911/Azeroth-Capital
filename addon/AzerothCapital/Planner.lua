@@ -175,7 +175,7 @@ function P.Unopened(slug)
 		e.list, e.reading = found, false
 		if #found > 0 then
 			P.Listed()
-			ns.Touch()
+			ns.Moved()
 		end
 	end
 	if ns.Later then ns.Later("later", read) else read(function() end) end

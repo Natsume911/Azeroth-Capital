@@ -689,7 +689,8 @@ end)
 -- app's data, a scan, a purchase, a setting. A result is kept under a
 -- stamp (ns.Memo) that moves whenever one of them may have changed:
 --   * an event that says so (STAMP_EVENTS), an item's data that came;
---   * ns.Touch(), from the code that changes one (a purchase recorded);
+--   * ns.Touch(), from the code that changes one (a purchase recorded), or
+--     ns.Moved() when no price does;
 --   * a change of what is cheap to look at on each read (`look`): the
 --     app's data and its lists, the gold, the character and its mail,
 --     bags, bank and professions, the saved data, its purchases, scans and
@@ -697,10 +698,35 @@ end)
 -- Kept at most ns.MEMO_TTL seconds whatever happens, for a change nothing
 -- announced.
 ns.MEMO_TTL = 1
-local stamp = 0
+local stamp, told = 0, 0
 
 function ns.Touch()
+	stamp, told = stamp + 1, told + 1
+end
+
+-- The same for what changes no price: the bags, the gold, a craft made.
+function ns.Moved()
 	stamp = stamp + 1
+end
+
+-- A stamp for what an item's price rests on alone (Guard.lua G.Ask): it
+-- moves with a scan, a search the client received, the app's data, the
+-- house the character stands at, and with ns.Touch; not with the bags, the
+-- gold or a craft, which come many times a minute.
+local priced, priceStamp = {}, 0
+function ns.PriceStamp()
+	local db, d = ns.db, AzerothCapitalAppData
+	local scan = db and db.scan
+	if type(d) ~= "table" then d = nil end
+	local a, b, c = d and d.generated, d and d.prices, d and d.market
+	local at, market = type(scan) == "table" and scan.at or nil, ns.Scan and ns.Scan.Market and db and ns.Scan.Market() or nil
+	local searches, history = ns.Guard and ns.Guard.stamp or 0, db and db.history
+	local p = priced
+	if p.d ~= d or p.a ~= a or p.b ~= b or p.c ~= c or p.db ~= db or p.scan ~= scan or p.at ~= at or p.market ~= market or p.searches ~= searches or p.history ~= history or p.told ~= told then
+		p.d, p.a, p.b, p.c, p.db, p.scan, p.at, p.market, p.searches, p.history, p.told = d, a, b, c, db, scan, at, market, searches, history, told
+		priceStamp = priceStamp + 1
+	end
+	return priceStamp
 end
 
 local STAMP_EVENTS = {
@@ -798,7 +824,7 @@ function ns.Memo(key, fn)
 	return value
 end
 
-for _, event in ipairs(STAMP_EVENTS) do ns.On(event, ns.Touch) end
+for _, event in ipairs(STAMP_EVENTS) do ns.On(event, ns.Moved) end
 
 -- ------------------------------------------------------ an item's data
 -- What the client does not know of an item yet (its name, what a merchant
@@ -826,7 +852,7 @@ end
 -- The data came: what was worked out without it is worked out again. An
 -- answer that there is none changes nothing.
 for _, event in ipairs({ "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }) do
-	ns.On(event, function(_, _, success) if success ~= false then ns.Touch() end end)
+	ns.On(event, function(_, _, success) if success ~= false then ns.Moved() end end)
 end
 
 -- What the addon was doing when the game blocked one of its actions: the

@@ -291,5 +291,77 @@ do
 	check(L.height <= 600, "the page still fits the game's options canvas: " .. L.height)
 end
 
+-- --------------------------------------------- five hundred recipes known
+-- The list of recipes that pay is asked for by every view that shows it:
+-- worked out once while nothing moved, and when the bags or the gold move
+-- the prices are not asked again. Counted in work, not in time.
+do
+	local C, G, db, c = ns.CraftQueue, ns.Guard, AzerothCapitalDB, ns.Char()
+	local scan, schematics, recipes, professions, base = db.scan, db.schematics, c.recipes, c.professions, C_TradeSkillUI.GetBaseProfessionInfo
+	local items = {}
+	for i = 1, 700 do
+		local id = 50000 + i
+		mock.itemInfo[id] = { "Item " .. i, 1, 5, 0, 20, 5, 7, 9, 0 }
+		mock.cachedItems[id] = true
+		items[id] = { 100 + i, 200, 5, 100 + i, { 100 + i, 100, 110 + i, 100 } }
+	end
+	db.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 1000, items = items }
+	db.schematics, c.recipes = {}, {}
+	for i = 1, 500 do
+		db.schematics[90000 + i] = { name = "Recipe " .. i, prof = i <= 400 and "Alchemy" or "Cooking", out = 50200 + i, min = 1, max = 1,
+			r = { { 50001 + i % 200, 2 }, { 50001 + (i * 7) % 200, 1 }, { 50001 + (i * 13) % 200, 1 } } }
+		c.recipes[90000 + i] = true
+	end
+	local open
+	C_TradeSkillUI.GetBaseProfessionInfo = function() return open and { professionName = open, skillLevel = 200, maxSkillLevel = 225 } or nil end
+	-- (A price worked out reads it once or twice: ns.GetPrice counted.)
+	local reads, get = 0, ns.GetPrice
+	ns.GetPrice = function(...) reads = reads + 1 return get(...) end
+	local values, value = 0, C.Value
+	C.Value = function(...) values = values + 1 return value(...) end
+	local function work(f) reads, values = 0, 0 local out = f() return out, reads, values end
+
+	ns.Touch()
+	local list, r, v = work(C.Recipes)
+	check(#list == 500 and v == 500 and r <= 2 * 700, "500 recipes: each valued once, each item priced once: " .. v .. " values, " .. r .. " prices read")
+	for k = 2, #list do if list[k - 1].profit < list[k].profit then check(false, "the most profitable first") break end end
+	local again
+	again, r, v = work(C.Recipes)
+	check(again == list and r == 0 and v == 0, "asked again with nothing moved: the same list, no work")
+	for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "UNIT_SPELLCAST_SUCCEEDED", "LOOT_CLOSED" }) do
+		mock.fire(event, event == "UNIT_SPELLCAST_SUCCEEDED" and "player" or nil)
+		again, r, v = work(C.Recipes)
+		check(#again == 500 and v == 500 and r == 0, event .. ": the crafts counted again, no price asked: " .. r)
+	end
+	-- What moves a price: the price is asked again, and right.
+	local id = list[1].out
+	local ask = G.Ask(id)
+	items[id] = { 40, 200, 5, 40, { 40, 200 } }
+	check(G.Ask(id) == 40 and ask ~= 40, "a line of the scan changed: its price follows at once")
+	local other = {}
+	for k, line in pairs(items) do other[k] = line end
+	other[id] = { 90, 200, 5, 90, { 90, 200 } }
+	db.scan = { at = mock.now - 30, market = ns.Scan.Market(), listings = 1000, items = other }
+	check(G.Ask(id) == 90, "a new scan")
+	G.Remember(id, { { unit = 70, qty = 500 } }, true)
+	check(G.Ask(id) == 70, "a search received: " .. tostring(G.Ask(id)))
+	G.live[id] = nil
+	check(G.Ask(id) == 90, "and gone: the scan's again")
+	AzerothCapitalAppData = { version = 3, generated = mock.now, market = ns.Scan.Market(), prices = {}, usual = { [id] = 20 }, deals = {} }
+	check(G.Ask(id) == 30, "the app's data: held to one and a half times what it usually sells for: " .. tostring(G.Ask(id)))
+	AzerothCapitalAppData = nil
+	check(G.Ask(id) == 90, "and without them")
+	-- The open profession is part of what the list is kept by.
+	open = "Cooking"
+	local cooking = C.Recipes()
+	open = "Alchemy"
+	local alchemy = C.Recipes()
+	check(#cooking == 100 and #alchemy == 400, "another profession opened: its own recipes at once: " .. #cooking .. ", " .. #alchemy)
+
+	ns.GetPrice, C.Value, C_TradeSkillUI.GetBaseProfessionInfo = get, value, base
+	db.scan, db.schematics, c.recipes, c.professions = scan, schematics, recipes, professions
+	ns.Touch()
+end
+
 io.write(string.format("perf tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

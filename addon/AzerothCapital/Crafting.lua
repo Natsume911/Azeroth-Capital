@@ -103,7 +103,7 @@ function C.Produced(spell)
 	if type(last) == "table" and last.s == spell and last.c == guid and now - (tonumber(last.at) or 0) < 120 then
 		last.n, last.at = (tonumber(last.n) or 0) + 1, now
 		if cost > 0 then last.x = (tonumber(last.x) or 0) + cost end
-		if ns.Touch then ns.Touch() end
+		if ns.Moved then ns.Moved() end
 		if ns.Play then ns.Play.Count("crafts") end
 		return
 	end
@@ -113,7 +113,7 @@ function C.Produced(spell)
 		if l.spell == spell and tonumber(l.k) then k = tonumber(l.k) end
 	end
 	log[#log + 1] = { t = now, at = now, c = guid, s = spell, n = 1, k = k, x = cost > 0 and cost or nil }
-	if ns.Touch then ns.Touch() end
+	if ns.Moved then ns.Moved() end
 	if ns.Play then ns.Play.Count("crafts") end
 	local oldest = now - PRODUCED_DAYS * 86400
 	if #log > PRODUCED_MAX or (tonumber(log[1].at) or 0) < oldest then
@@ -609,9 +609,10 @@ function C.Skill()
 end
 
 -- Every recipe of the open profession this character knows, the most
--- profitable first; those with no price last.
-function C.Recipes()
-	local prof = currentProfession()
+-- profitable first; those with no price last. Kept while nothing it reads
+-- changed (ns.Memo), for each profession opened: the list is shared, read
+-- only.
+local function recipesOf(prof)
 	local c = ns.Char()
 	local known = c and c.recipes or {}
 	local out, memo = {}, {}
@@ -627,6 +628,10 @@ function C.Recipes()
 		return a.name < b.name
 	end)
 	return out
+end
+function C.Recipes()
+	local prof = currentProfession()
+	return ns.Memo("crafts:" .. tostring(prof or ""), function() return recipesOf(prof) end)
 end
 
 -- The planned craft the Next line's button crafted last (Session.lua), and
