@@ -616,7 +616,7 @@ function C.Recipes()
 	local known = c and c.recipes or {}
 	local out, memo = {}, {}
 	for spell, s in pairs(ns.db and ns.db.schematics or {}) do
-		if type(s) == "table" and known[spell] and (not prof or not s.prof or s.prof == prof) then
+		if type(s) == "table" and known[spell] and (not prof or not s.prof or s.prof == prof) and not (ns.Never and ns.Never.InRecipe(s)) then
 			local v = C.Value(spell, memo)
 			if v then out[#out + 1] = v end
 		end

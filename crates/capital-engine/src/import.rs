@@ -440,6 +440,8 @@ impl Engine {
                 report.goal_sessions += self.add_goal_checkpoints(&g.character_id, &g.checkpoints, now)?;
             }
         }
+        // "Never this item" chosen in game, or taken back there.
+        self.keep_never(&export.never, now)?;
         // The raid nights the addon measured: what each character's bags
         // used up inside raids, night by night.
         report.raid_nights = self.keep_raid_nights(&export.raid_nights)?;

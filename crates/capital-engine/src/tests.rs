@@ -4313,6 +4313,33 @@ fn a_next_move_can_be_skipped_for_today_or_its_item_never_offered() {
     assert!(t.lines.iter().any(|l| l.item_id == first.item_id) && t.excluded.is_empty());
 }
 
+/// "Never this item" in game and in the app are one list: of the two
+/// choices on an item, the latest wins, and the addon is told when each was
+/// made.
+#[test]
+fn never_this_item_in_game_and_in_the_app_are_one_list() {
+    let (e, m) = demo();
+    let now = crate::analysis::wall_clock();
+    let save = |list: &str| format!("AzerothCapitalDB = {{ schema = 2, never = {{ {list} }}, characters = {{}} }}");
+    // Left out in game, and one allowed again that was never left out.
+    e.import_saved_variables(&save(&format!("[2447] = {}, [765] = {}", now - 100, -(now - 100))), now).unwrap();
+    assert_eq!(e.settings().unwrap().excluded_items, vec![2447]);
+    let p = e.addon_payload(&m, Some("demo-liraen"), &[], now).unwrap();
+    assert_eq!((p.excluded.clone(), p.excluded_at.clone()), (vec![2447], vec![(765, now - 100), (2447, now - 100)]));
+    // Allowed again in the app: the same save, read again, changes nothing.
+    e.set_item_excluded(2447, false).unwrap();
+    e.import_saved_variables(&save(&format!("[2447] = {}", now - 100)), now).unwrap();
+    assert!(e.settings().unwrap().excluded_items.is_empty(), "the app's later choice stands");
+    // Left out in the app, allowed again in game later.
+    e.set_item_excluded(765, true).unwrap();
+    let at = e.excluded_at().unwrap()[&765];
+    e.import_saved_variables(&save(&format!("[765] = {}", -(at + 5))), at + 10).unwrap();
+    assert!(e.settings().unwrap().excluded_items.is_empty(), "the game's later choice stands");
+    // A clock years ahead does not win for ever.
+    e.import_saved_variables(&save("[2447] = 99999999999"), at + 20).unwrap();
+    assert_eq!(e.excluded_at().unwrap()[&2447], at + 20);
+}
+
 #[test]
 fn the_next_step_is_the_line_that_earns_most_and_the_game_gets_its_words() {
     let (e, m) = demo();

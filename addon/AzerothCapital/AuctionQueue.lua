@@ -159,7 +159,7 @@ function Q.AppDeals()
 	local list = type(mine.deals) == "table" and mine.deals or (type(d.deals) == "table" and d.deals) or {}
 	local D = ns.Disenchant
 	local out = {}
-	for _, l in ipairs(list) do
+	for _, l in ipairs(ns.Never and ns.Never.Without(list) or list) do
 		if not l.de or (D and not D.Never(l.i) and D.Can(l.i) ~= false) then out[#out + 1] = l end
 	end
 	return out
@@ -169,7 +169,7 @@ function Q.OwnDeals()
 	local out = {}
 	for _, l in ipairs(ns.History and ns.History.Deals() or {}) do out[#out + 1] = l end
 	for _, l in ipairs(ns.Disenchant and ns.Disenchant.Deals and ns.Disenchant.Deals(20) or {}) do out[#out + 1] = l end
-	return out
+	return ns.Never and ns.Never.Without(out) or out
 end
 
 function Q.Deals()
@@ -256,6 +256,7 @@ function Q.BuyList()
 	local alone = not ns.AppData() and ns.History ~= nil
 	local ownDeals = {}
 	if alone then ownDeals, carry = Q.OwnDeals(), ns.History.Carry() end
+	carry = ns.Never and ns.Never.Without(carry) or carry
 	-- The materials and recipes of a profession's path, when sent from the
 	-- profession window: the app's path is for the house the app exported,
 	-- the addon's own for the house whose prices it was worked out at. They

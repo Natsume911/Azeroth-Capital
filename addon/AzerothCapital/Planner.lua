@@ -1244,7 +1244,7 @@ function P.For(slug, name)
 	local key = table.concat({ skill, cap, num(c.level), known, scan and num(scan.at) or 0, trainer and num(trainer.at) or 0, d and num(d.generated) or 0,
 		ns.MerchantStamp and ns.MerchantStamp() or 0, P.listed or 0, ns.Language and ns.Language() or "", ns.Scan and ns.Scan.Market and ns.Scan.Market() or "",
 		-- What was bought and what the mailbox holds change what is to buy.
-		ns.Queue and ns.Queue.Log and #(ns.Queue.Log().log or {}) or 0, type(c.seen) == "table" and num(c.seen.mail) or 0, world and 1 or 0 }, ":")
+		ns.Queue and ns.Queue.Log and #(ns.Queue.Log().log or {}) or 0, type(c.seen) == "table" and num(c.seen.mail) or 0, world and 1 or 0, ns.Never and ns.Never.Stamp() or 0 }, ":")
 	local hit = cache[slug]
 	-- Same facts, same path; but one worked out while the game had not yet
 	-- sent an item's name or price is worked out again a little later.
@@ -1258,9 +1258,21 @@ function P.For(slug, name)
 		if not (type(ns.SkillData.lines) == "table" and ns.SkillData.lines[slug]) or slug == "mining" then return nil end
 		recipes = P.Unopened(slug)
 	end
+	-- What the player never wants offered is neither made nor bought.
+	local never = 0
+	if ns.Never and next(ns.Never.Items()) ~= nil then
+		local allowed = {}
+		for _, r in ipairs(recipes) do
+			if ns.Never.InRecipe(r) then never = never + 1 else allowed[#allowed + 1] = r end
+		end
+		recipes = allowed
+	end
 	local env = P.Env(slug)
 	local path = P.Plan({ slug = slug, name = name or slug, skill = skill, cap = cap, level = num(c.level), recipes = recipes, closed = closed }, env)
 	path.closed = closed or nil
+	if never > 0 then
+		path.notes[#path.notes + 1] = string.format(T("Ricette lasciate fuori perché usano un oggetto che non vuoi più vedere: %d.", "Recipes left out because they use an item you never want offered: %d."), never)
+	end
 	if closed then
 		table.insert(path.notes, 2, T("Non so ancora quali ricette conosci: apri la professione una volta e il percorso parte da quelle.", "I do not know yet which recipes you know: open the profession once and the path starts from them."))
 	end

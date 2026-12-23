@@ -394,6 +394,7 @@ end
 -- without it the addon's own; at most `limit` (20), the best first.
 function R.List(limit)
 	local list = ns.AppData() and R.AppLines() or R.OwnLines()
+	list = ns.Never and ns.Never.Without(list) or list
 	local out = {}
 	for k = 1, math.min(#list, limit or 20) do out[k] = list[k] end
 	return out

@@ -594,6 +594,7 @@ function N.Verdict(itemID, link, o)
 	o = o or {}
 	-- What you wear: nothing to sell or disenchant.
 	if o.state == "equipped" then return { text = T("Lo indossi", "You wear it"), color = GREY, kind = "worn" } end
+	if ns.Never and ns.Never.Is(itemID) then return { text = T("Mai questo oggetto: l'hai scelto tu", "Never this item: your choice"), color = GREY, kind = "never" } end
 	-- A bound copy cannot go to the auction house: a merchant or
 	-- disenchanting only.
 	local bound = o.state == "bound"

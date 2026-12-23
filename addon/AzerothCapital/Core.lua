@@ -163,9 +163,10 @@ function ns.Lists()
 	if type(d.chars) == "table" then
 		local guid = UnitGUID and UnitGUID("player")
 		local mine = guid and d.chars[guid]
-		return type(mine) == "table" and mine or NO_LISTS
+		if type(mine) ~= "table" then return NO_LISTS end
+		return ns.Never and ns.Never.Filter(mine) or mine
 	end
-	return d
+	return ns.Never and ns.Never.Filter(d) or d
 end
 
 -- The unit price of one of your own auctions. Forever reports an owned

@@ -631,7 +631,7 @@ end
 -- two ways. The most valuable first. Only items with a price here; never
 -- what your professions still need (a material of the path to 300, the
 -- recipe it learns, a recipe of yours not known yet: Native.lua), nor what
--- you keep (/ac keep: NativeAuction.lua A.Kept).
+-- you keep (/ac keep: NativeAuction.lua A.Kept) or never want offered.
 function T.LocalStock(limit)
 	local G = ns.Guard
 	if not (C_Container and G) then return {} end
@@ -640,6 +640,7 @@ function T.LocalStock(limit)
 	local A = ns.NativeAuction
 	local kept = {}
 	for _, id in ipairs(A and A.KeptItems and A.KeptItems() or {}) do kept[id] = true end
+	for id in pairs(ns.Never and ns.Never.Items() or {}) do kept[id] = true end
 	local count, order = {}, {}
 	for bag = 0, 5 do
 		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
@@ -833,6 +834,15 @@ local function iconOf(id)
 	return nil
 end
 
+-- A right click on a row of an item: its menu (Never.lua N.Menu). True when
+-- it was one.
+local function itemMenu(row, item, button)
+	if button ~= "RightButton" or not (item and ns.Never) then return false end
+	if IsShiftKeyDown and IsShiftKeyDown() then return false end
+	ns.Safe(ns.Never.Menu, item, row)
+	return true
+end
+
 -- A section of clickable rows: a gold title over a hairline, then rows with
 -- the item's icon, a left and a right text; hovering shows the game's own
 -- tooltip (with this addon's prices), clicking opens the item in Market.
@@ -858,21 +868,23 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		b.right:SetPoint("RIGHT", b, "RIGHT", -2, 0)
 		-- A row's own action, else its item in the Market tab. A row with a
 		-- menu of its own (a line's sixth field) opens it on a right click;
-		-- an item's row right-clicked opens it at the auction house (or
-		-- copies its name); shift-clicked, its link goes in the chat.
+		-- an item's row right-clicked opens the item's (Never.lua: its page
+		-- at the auction house or its name, never this item); shift-clicked,
+		-- its link goes in the chat.
 		if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 		b:SetScript("OnClick", function(self, button)
 			if button == "RightButton" and self.menu then
 				ns.Safe(self.menu, self)
 				return
 			end
+			if itemMenu(self, self.item, button) then return end
 			if self.item and ns.Items and ns.Items.Click(self.item, nil, button) then return end
 			if self.click then ns.Safe(self.click) elseif self.item then ns.Safe(T.ShowItem, self.item) end
 		end)
 		-- A row's own sentences, else the game's tooltip of its item.
 		b:SetScript("OnEnter", function(self)
 			if not GameTooltip then return end
-			local hint = self.item and ns.Items and ns.Items.Hint()
+			local hint = self.item and ns.Never and ns.Never.Hint()
 			if type(self.tip) == "table" and self.tip[1] then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				for i, line in ipairs(self.tip) do
@@ -1190,13 +1202,15 @@ function T.KindIcon(o)
 	return KIND_ICONS[o.kind] or KIND_ICONS.default
 end
 
--- Sentences on hover, the first as the title.
-local function showLines(owner, lines)
+-- Sentences on hover, the first as the title; `hint`: what a click does, in
+-- grey under them.
+local function showLines(owner, lines, hint)
 	if not (GameTooltip and type(lines) == "table" and lines[1]) then return end
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
 	for i, line in ipairs(lines) do
 		if i == 1 then GameTooltip:AddLine(tostring(line), GOLD[1], GOLD[2], GOLD[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
 	end
+	if hint then GameTooltip:AddLine(hint, 0.6, 0.6, 0.6, true) end
 	GameTooltip:Show()
 end
 
@@ -1257,8 +1271,12 @@ local function rankRow(parent)
 	b.go:Hide()
 	b.open = openButton(b, HOME.buttonW, 20)
 	b.open:SetPoint("RIGHT", b, "RIGHT", -2, 0)
-	b:SetScript("OnClick", function(self) if self.click then ns.Safe(self.click) end end)
-	b:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
+	if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+	b:SetScript("OnClick", function(self, button)
+		if itemMenu(self, self.o and self.o.item, button) or button == "RightButton" then return end
+		if self.click then ns.Safe(self.click) end
+	end)
+	b:SetScript("OnEnter", function(self) showLines(self, self.tip, self.o and self.o.item and ns.Never and ns.T("Clic destro: mai questo oggetto, o il suo nome da copiare", "Right-click: never this item, or its name to copy") or nil) end)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	b:Hide()
 	return b
@@ -1761,8 +1779,10 @@ local function buildToday(p)
 	p.heroFigures:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -35)
 	p.guideLines = { text(p.hero, Th.Font("body"), 400) }
 	p.guideLines[1]:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -57)
-	p.hero:SetScript("OnClick", function()
+	if p.hero.RegisterForClicks then p.hero:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+	p.hero:SetScript("OnClick", function(self, button)
 		local o = T.hero and T.hero.o
+		if itemMenu(self, o and o.item, button) or button == "RightButton" then return end
 		if o and o.click then ns.Safe(o.click) end
 	end)
 	p.hero:SetScript("OnEnter", function(self) if T.hero and T.hero.tip then showLines(self, T.hero.tip) end end)

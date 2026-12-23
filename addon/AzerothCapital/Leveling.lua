@@ -1076,6 +1076,7 @@ function L.Shopping(path, rows, sure)
 	local auction, vendor = {}, {}
 	local D, G = ns.Disenchant, ns.Guard
 	for id, e in pairs(need) do
+		if ns.Never and ns.Never.Is(id) then e.vendor, unit[id], e.value = false, 0, 0 end -- (never bought)
 		local price = (unit[id] and unit[id] > 0) and unit[id] or num(e.value)
 		-- An essence the path priced as the other one of its tier split or
 		-- combined: never under its own price here, for the line stays

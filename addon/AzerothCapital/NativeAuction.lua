@@ -1133,7 +1133,7 @@ end
 function A.Kept(itemID)
 	local k = keptOf(false)
 	itemID = tonumber(itemID)
-	return (k and itemID and k[itemID]) and true or false
+	return (k and itemID and k[itemID]) and true or (ns.Never ~= nil and ns.Never.Is(itemID))
 end
 
 -- The items kept, by number.

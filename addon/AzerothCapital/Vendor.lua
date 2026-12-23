@@ -830,7 +830,7 @@ function V.Rebuild(mode)
 	local st = V.state
 	if not st then return end
 	local prices = st.prices
-	st.groups = V.Opportunities(st.listings, function(i, k) return prices[i .. "|" .. k] end, isCommodity)
+	st.groups = V.Opportunities(ns.Never and ns.Never.Without(st.listings) or st.listings, function(i, k) return prices[i .. "|" .. k] end, isCommodity)
 	local now = ns.Now()
 	for _, g in ipairs(st.groups) do
 		g.state = st.states[g.i .. "|" .. g.k] or "cache"

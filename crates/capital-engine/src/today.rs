@@ -60,6 +60,10 @@ const MIN_PLAY_DAYS: usize = 7;
 /// Bargains looked at.
 const MAX_FLIPS: usize = 20;
 const PREVIOUS: &str = "today.prev";
+/// When each item was last left out of the plans or allowed again.
+const EXCLUDED_AT_KEY: &str = "excluded.at";
+/// Such choices kept.
+const MAX_DECIDED: usize = 500;
 
 /// A line of today's plan.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -404,6 +408,40 @@ impl Engine {
     /// "Never this item": the item leaves Today's plan and the addon's
     /// lists; `excluded = false` allows it again.
     pub fn set_item_excluded(&self, item_id: u32, excluded: bool) -> Result<()> {
+        self.decide_item(item_id, excluded, crate::analysis::wall_clock())
+    }
+
+    /// When each item was last left out or allowed again, in the app or in
+    /// game: of the two, the latest choice wins.
+    pub fn excluded_at(&self) -> Result<BTreeMap<u32, Timestamp>> {
+        Ok(self.db().setting(EXCLUDED_AT_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+    }
+
+    /// The choices made in game (the addon's `never`) newer than the ones
+    /// the app has: how many it took in.
+    pub(crate) fn keep_never(&self, never: &[(u32, bool, Timestamp)], now: Timestamp) -> Result<u32> {
+        let known = self.excluded_at()?;
+        let mut taken = 0;
+        for (item, on, at) in never {
+            // (A clock ahead of this one must not win for ever.)
+            let at = (*at).min(now);
+            if at > known.get(item).copied().unwrap_or(0) {
+                self.decide_item(*item, *on, at)?;
+                taken += 1;
+            }
+        }
+        Ok(taken)
+    }
+
+    fn decide_item(&self, item_id: u32, excluded: bool, at: Timestamp) -> Result<()> {
+        let mut decided = self.excluded_at()?;
+        decided.insert(item_id, at);
+        // The latest choices are enough.
+        while decided.len() > MAX_DECIDED {
+            let Some(oldest) = decided.iter().min_by_key(|(_, at)| **at).map(|(i, _)| *i) else { break };
+            decided.remove(&oldest);
+        }
+        self.db().set_setting(EXCLUDED_AT_KEY, &serde_json::to_string(&decided).unwrap_or_default())?;
         let mut s = self.settings()?;
         s.excluded_items.retain(|i| *i != item_id);
         if excluded && item_id > 0 {
