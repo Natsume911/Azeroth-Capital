@@ -158,6 +158,13 @@ O.ITEMS = {
 		keys = { "alertSound" },
 		state = function() return settings().alertSound ~= false end,
 		set = function(on) ns.db.settings.alertSound = on and true or false end },
+	-- Read by Auctions.lua (A.Say): nil = on, false = off.
+	{ key = "saleLine", label = { "Avviso quando vendi", "Line when an auction sells" },
+		line = { "Una riga quando una tua asta è venduta.", "A line when one of your auctions sells." },
+		help = { "Quando una tua asta è venduta, ovunque tu sia: una riga a schermo e nelle notizie con l'oggetto, l'oro tolto il taglio e quanto ti aspetta alla cassetta. Le vendite che arrivano insieme fanno una riga sola; in combattimento aspetta la fine.",
+			"When one of your auctions sells, wherever you are: a line on screen and in the news with the item, the gold after the cut and what waits at the mailbox. Sales that arrive together make one line; in combat it waits for the end." },
+		state = function() return settings().saleLine ~= false end,
+		set = function(on) ns.db.settings.saleLine = unlessOff(on) end },
 	{ key = "vendorAlerts", cmd = "vendor alerts", label = { "Avvisi degli affari col mercante", "Vendor flipping alerts" },
 		line = { "Inserzioni sotto il prezzo del mercante.", "Listings under the merchant's price." },
 		help = { "Dopo una scansione, una riga e un avviso in alto per le inserzioni nuove sotto il prezzo del mercante (soglie in Compravendita, Affari col mercante).",
@@ -222,7 +229,7 @@ O.ITEMS = {
 -- The first page in its order ("lang" is the language's row), then
 -- Advanced, two columns read row by row.
 O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "hud", "classic", "newsLine", "lang" }
-O.ADVANCED = { "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound",
+O.ADVANCED = { "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound", "saleLine",
 	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "recap", "rivals", "versionCheck", "writeBoxes" }
 
 -- The language is a choice of three, not a switch.
