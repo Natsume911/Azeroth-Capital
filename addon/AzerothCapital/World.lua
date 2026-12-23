@@ -1199,6 +1199,23 @@ function W.InReach(level, floor_)
 	return floor_ == nil or floor_ <= num(level) + W.ABOVE
 end
 
+-- The zones that are one faction's own land: where the other has no town
+-- and no flight master, and guards on the roads (world.rs `their_land`,
+-- the same list). The first lands and the capitals of each; Redridge,
+-- Duskwood and the Wetlands are the Alliance's too, though their quests
+-- start higher. Every other zone is for both.
+local LANDS = { alliance = {}, horde = {} }
+for _, m in ipairs({ 1426, 1429, 1431, 1432, 1433, 1436, 1437, 1438, 1439, 1453, 1455, 1457 }) do LANDS.horde[m] = true end
+for _, m in ipairs({ 1411, 1412, 1413, 1420, 1421, 1454, 1456, 1458 }) do LANDS.alliance[m] = true end
+
+-- Whether zone `m` is the other faction's land for a character of
+-- `faction` (its own by default): nobody is sent there. Not known: no.
+function W.TheirLand(m, faction)
+	faction = faction or (UnitFactionGroup and UnitFactionGroup("player"))
+	local theirs = type(faction) == "string" and LANDS[faction:lower()]
+	return (theirs and theirs[m]) or false
+end
+
 -- A zone's lowest level here: the game's levels of the map, else its
 -- creatures' in the catalogue (elites left out).
 local function zoneFloor(d, m)
@@ -1271,15 +1288,13 @@ function W.WayTo(m)
 end
 
 -- Whether a character of this faction goes to zone `m` from zone `here`:
--- not to the other faction's own land (Gather.lua's rule, the same as the
--- route's), nor to a land joined to no other (a new race's first one),
+-- not to the other faction's own land (W.TheirLand, as the gathering
+-- routes), nor to a land joined to no other (a new race's first one),
 -- unless it stands there.
 local function open(d, m, here)
 	if m == here then return true end
 	if not (d.Z[m] and #d.Z[m] > 0) and d.F[m] then return false end
-	local mine = UnitFactionGroup and UnitFactionGroup("player")
-	local side = mine == "Alliance" and 1 or mine == "Horde" and 2 or 0
-	return not (ns.Gather and ns.Gather.TheirLand and ns.Gather.TheirLand(d, m, side))
+	return not W.TheirLand(m)
 end
 
 -- The zone the character stands in when it is one nobody of its faction is
@@ -1299,17 +1314,18 @@ end
 -- The sources of `maps` the character can farm: { key, map, x, y, needs,
 -- level (a creature's highest) }, those of `seen` left out. `left` counts
 -- what is left out and why. `here`: the zone the character stands in, open
--- to it whoever's it is.
-local function candidates(d, maps, level, have, lacking, seen, left, here)
+-- to it whoever's it is; `mine`: the spots the player farmed (W.Farmed).
+local function candidates(d, maps, level, have, lacking, seen, left, here, mine)
 	local out = {}
 	for _, m in ipairs(maps) do
-		local rows = open(d, m, here) and d.F[m] or {}
+		local rows, closed = d.F[m] or {}, not open(d, m, here)
 		local reach = W.InReach(level, zoneFloor(d, m))
 		for k = 1, #rows - 2, 3 do
 			local key = rows[k]
 			local s = d.W[key]
 			local kind = key:sub(1, 1)
-			local ok = type(s) == "table" and num(s[7]) >= W.MIN_FARM and not seen[key]
+			-- (What the player farmed there is a place of theirs all the same.)
+			local ok = type(s) == "table" and num(s[7]) >= W.MIN_FARM and not seen[key] and (not closed or (mine and mine[key]) ~= nil)
 			-- (A source of two zones: listed where it is within reach.)
 			if ok and not reach then
 				left.zone, ok = left.zone + 1, false
@@ -1414,7 +1430,7 @@ function W.FarmSpots(level, map, lacking)
 	local left = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
 	local seen, near = {}, { map }
 	for _, m in ipairs(map and d.Z[map] or {}) do near[#near + 1] = m end
-	local list = candidates(d, near, level, have, lacking, seen, left, map)
+	local list = candidates(d, near, level, have, lacking, seen, left, map, mine)
 	-- The worth of a list, once worked out (tests without timers and small
 	-- lists: at once).
 	local function ready(l)
@@ -1440,7 +1456,7 @@ function W.FarmSpots(level, map, lacking)
 		for m in pairs(d.F) do if not skip[m] then far[#far + 1] = m end end
 		table.sort(far)
 		local aside = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
-		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside, map)) do list[#list + 1] = x end
+		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside, map, mine)) do list[#list + 1] = x end
 		pending = not ready(list)
 	end
 	if pending then return was and was.rows or {}, was and was.left or left, map, true end

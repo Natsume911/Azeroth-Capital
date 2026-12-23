@@ -265,6 +265,36 @@ do
 	ns.Touch()
 end
 
+-- ------------------------------------------- the other faction's land
+
+-- Nobody is sent to the other faction's land, whatever its people (this
+-- world has none); what the player farmed there stays in the list.
+do
+	local mine = UnitFactionGroup("player")
+	at(1441)
+	mock.player.level = 24
+	c.farm = nil
+	ns.Touch()
+	local function inBarrens()
+		for _, x in ipairs(spots(24)) do if x.map == 1413 then return x end end
+	end
+	mock.player.faction = "Horde"
+	W.lists = {}
+	ns.Touch()
+	local there = inBarrens()
+	mock.player.faction = "Alliance"
+	W.lists = {}
+	ns.Touch()
+	check(there and not inBarrens(), "the Barrens: a Horde character's place, not an Alliance one's: " .. tostring(there and there.key) .. " " .. tostring(inBarrens() and inBarrens().key))
+	c.farm = { s = { session(there and there.key or "c1", 1413, 40, 2000) } }
+	ns.Touch()
+	local own = inBarrens()
+	check(own and there and own.key == there.key and own.basis == "here", "farmed there forty minutes: that place stays, alone")
+	mock.player.faction, c.farm = mine, nil
+	W.lists = {}
+	ns.Touch()
+end
+
 -- --------------------------------------- the goal, wherever you stand
 
 local PLACES = { 1424, 1416, 1417, 1434, 1418, 1435, 1445, 1443, 1441, 1446, 1453, 1455, 1457, 1454, 1456, 1458, 1429, 1436 }

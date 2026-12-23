@@ -901,6 +901,36 @@ Parity = {
 		{ level = 1, mins = {}, reach = true }, -- nothing known: within reach
 		{ level = 30, mins = { 0, 33 }, floor = 33, reach = false },
 	},
+	-- The other faction's land (capital-core world.rs `their_land`, the
+	-- addon's World.lua W.TheirLand): what the land is, not its levels.
+	-- Nobody is sent to farm there; what the player farmed there stays.
+	zone_land = {
+		{ map = 1429, faction = "Alliance", theirs = false }, -- Elwynn Forest
+		{ map = 1429, faction = "Horde", theirs = true },
+		{ map = 1426, faction = "Horde", theirs = true }, -- Dun Morogh
+		{ map = 1436, faction = "Horde", theirs = true }, -- Westfall
+		{ map = 1432, faction = "Horde", theirs = true }, -- Loch Modan
+		{ map = 1438, faction = "Horde", theirs = true }, -- Teldrassil
+		{ map = 1439, faction = "Horde", theirs = true }, -- Darkshore
+		{ map = 1433, faction = "Horde", theirs = true }, -- Redridge, Duskwood, the Wetlands: no flight master for the Horde
+		{ map = 1431, faction = "Horde", theirs = true },
+		{ map = 1437, faction = "Horde", theirs = true },
+		{ map = 1431, faction = "Alliance", theirs = false },
+		{ map = 1453, faction = "Horde", theirs = true }, -- Stormwind City
+		{ map = 1411, faction = "Alliance", theirs = true }, -- Durotar
+		{ map = 1412, faction = "Alliance", theirs = true }, -- Mulgore
+		{ map = 1420, faction = "Alliance", theirs = true }, -- Tirisfal Glades
+		{ map = 1421, faction = "Alliance", theirs = true }, -- Silverpine Forest
+		{ map = 1413, faction = "Alliance", theirs = true }, -- the Barrens
+		{ map = 1413, faction = "Horde", theirs = false },
+		{ map = 1454, faction = "alliance", theirs = true }, -- Orgrimmar, the faction as the app writes it
+		{ map = 1442, faction = "Alliance", theirs = false }, -- Stonetalon: the catalogue met only the Horde there, the land is of both
+		{ map = 1442, faction = "Horde", theirs = false },
+		{ map = 1440, faction = "Horde", theirs = false }, -- Ashenvale
+		{ map = 1424, faction = "Alliance", theirs = false }, -- Hillsbrad Foothills
+		{ map = 1434, faction = "Horde", theirs = false }, -- Stranglethorn Vale
+		{ map = 1429, faction = "", theirs = false }, -- faction not known: nothing hidden
+	},
 	-- What a kill is shown as worth (capital-core world.rs `shrunk_worth`,
 	-- the addon's World.lua W.Shrink): its own worth `own` over `windows`
 	-- loot windows, weighed with 30 windows of its level's `average` (nil:
