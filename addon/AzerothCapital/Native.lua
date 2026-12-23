@@ -208,6 +208,16 @@ local function bags(itemID)
 	return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, false)) or 0
 end
 
+-- An item's price beside advice that has no number of its own («Tienilo»,
+-- «Apri Alchimia una volta»): one unit's, and what the bags hold of it is
+-- worth when that is more: «6× 2g 71s = 16g 26s».
+function N.PriceText(itemID, price)
+	price = tonumber(price)
+	if not positive(price) then return nil end
+	local n = bags(itemID)
+	return n > 1 and string.format("%d× %s = %s", n, coins(price), coins(price * n)) or coins(price)
+end
+
 -- How fast a lot sells, in words: the app's measure for the item, else the
 -- guard's estimate from the sales a day (nil when unknown).
 function N.Speed(itemID, qty, price)

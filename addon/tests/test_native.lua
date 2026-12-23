@@ -231,14 +231,14 @@ end
 tip = tooltip(765)
 check(tip.lines[1] == "Vendine 7 a 60c | 3s 98c" and tip.lines[2] == "Si vende in giornata · non sotto 40c" and tip.colors[1].right[1] == 0.85, "sell: the units and the price, what they net in gold, how fast it sells and the least to take: " .. joined(tip.lines))
 tip = tooltip(4368)
-check(tip.lines[1] == "Tienilo" and tip.lines[2] == "Il prezzo sale dopo il reset", "keep: the app's word on the stock: " .. joined(tip.lines))
+check(tip.lines[1] == "Tienilo | 40s" and tip.lines[2] == "Il prezzo sale dopo il reset", "keep: the app's word on the stock, its price beside it: " .. joined(tip.lines))
 do
 	-- The app's word to craft with a material held: «Usalo: crea …», not
 	-- «Crealo: Crea …» (it is used, not made).
 	local stock = AzerothCapitalAppData.terminal.stock
 	AzerothCapitalAppData.terminal.stock = { { i = 4368, n = 15, action = "craft", value = 9000, name = "Flying Tiger Goggles", text = "Crea 5× Draught con Liraen: +90s rispetto a vendere." } }
 	tip = tooltip(4368)
-	check(tip.lines[1] == "Usalo per creare" and tip.lines[2] == "Crea 5× Draught con Liraen: +90s rispetto a vendere.", "craft with it: use it, then what it makes: " .. joined(tip.lines))
+	check(tip.lines[1] == "Usalo per creare | 40s" and tip.lines[2] == "Crea 5× Draught con Liraen: +90s rispetto a vendere.", "craft with it: use it, then what it makes: " .. joined(tip.lines))
 	AzerothCapitalAppData.terminal.stock = stock
 end
 tip = tooltip(12360)

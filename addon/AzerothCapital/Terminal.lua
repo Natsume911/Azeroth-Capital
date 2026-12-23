@@ -631,7 +631,9 @@ end
 -- two ways. The most valuable first. Only items with a price here; never
 -- what your professions still need (a material of the path to 300, the
 -- recipe it learns, a recipe of yours not known yet: Native.lua), nor what
--- you keep (/ac keep: NativeAuction.lua A.Kept).
+-- you keep (/ac keep: NativeAuction.lua A.Kept). Second value: what is
+-- left out for your professions, with its price here, the most valuable
+-- first.
 function T.LocalStock(limit)
 	local G = ns.Guard
 	if not (C_Container and G) then return {} end
@@ -652,9 +654,12 @@ function T.LocalStock(limit)
 	end
 	-- What was bought to disenchant is not for sale.
 	local held = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
-	local out = {}
+	local out, yours = {}, {}
 	for _, id in ipairs(order) do
-		local v = not held[id] and not kept[id] and not (N and N.Needs and N.Needs(id, needed)) and G.Outlet and G.Outlet(id)
+		local need = not held[id] and not kept[id] and N and N.Needs and N.Needs(id, needed) or nil
+		local price = need and ns.GetPrice(id)
+		if price then yours[#yours + 1] = { i = id, n = count[id], unit = price, value = price * count[id], name = T.Name(id) } end
+		local v = not held[id] and not kept[id] and not need and G.Outlet and G.Outlet(id)
 		-- What the house sells and has a price for here, or what a merchant
 		-- pays more for; nothing on a guess ("unknown") or where nothing pays.
 		local toVendor = v and v.outlet == "merchant" and tonumber(v.merchant)
@@ -665,8 +670,9 @@ function T.LocalStock(limit)
 		end
 	end
 	table.sort(out, function(a, b) return a.value > b.value end)
+	table.sort(yours, function(a, b) return a.value > b.value end)
 	while limit and #out > limit do table.remove(out) end
-	return out
+	return out, yours
 end
 
 -- The recipes this character knows that pay at today's prices, the best
@@ -693,6 +699,24 @@ local function stockLines(limit, only)
 		if (not only or l.action == only) and #lines < limit then
 			lines[#lines + 1] = { string.format("%d× %s", l.n, l.name), (l.action == "vendor" and ns.T("al mercante", "to a merchant") or ns.T("all'asta", "at auction")) .. " · " .. money(l.unit), l.i }
 		end
+	end
+	return lines
+end
+
+-- The Sell list without the app: what to sell, then what your professions
+-- may use, apart, with its prices (three rows of it at least).
+function T.SellLines(limit)
+	local _, yours = T.LocalStock()
+	if not yours or #yours == 0 then return stockLines(limit) end
+	local lines = stockLines(math.max(1, limit - 1 - math.min(3, #yours)))
+	if #lines == 0 then lines[1] = { TX.muted .. ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.") .. "|r", "" } end
+	local total = 0
+	for _, l in ipairs(yours) do total = total + l.value end
+	local title = ns.T("Le tue professioni possono usarli", "Your professions may use these")
+	lines[#lines + 1] = { TX.accent .. title .. "|r", money(total), nil, { title,
+		ns.T("Non sono nella lista da vendere: il tooltip di ognuno dice perché.", "They are not in the list to sell: each one's tooltip says why.") } }
+	for _, l in ipairs(yours) do
+		if #lines < limit then lines[#lines + 1] = { string.format("%d× %s", l.n, l.name), money(l.unit) .. (l.n > 1 and (" · " .. money(l.value)) or ""), l.i } end
 	end
 	return lines
 end
@@ -3079,7 +3103,7 @@ local function fillSell(p)
 		p.posts:Fill(posts, ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags."))
 	else
 		p.posts:SetTitle(ns.T("Dalle borse: dove rende di più", "From your bags: where it pays more"))
-		p.posts:Fill(stockLines(p.posts:Capacity()), ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+		p.posts:Fill(T.SellLines(p.posts:Capacity()), ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
 	end
 	local notices, hold = {}, {}
 	for _, n in ipairs((data() or {}).notices or {}) do
