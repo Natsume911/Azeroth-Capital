@@ -77,7 +77,7 @@ function U.Toggle() return U.SetOn(not U.On()) end
 
 -- The bar's two lines for the one action: its title; then, for one with
 -- a figure (an opportunity, the app's plan's step), what it brings, how
--- long and the gold an hour, and always the gold this session made.
+-- long and the gold an hour, and the gold this session made, if any.
 function U.Lines(hero)
 	local X = Th.X
 	local H = ns.Home
