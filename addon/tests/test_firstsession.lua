@@ -343,6 +343,16 @@ do
 		},
 	}
 	ns.Touch()
+	-- What this character's Alchemy path uses is not posted, whatever the
+	-- plan says: it would be bought again.
+	local needed = ns.Native.NeededNow()
+	check(needed[785] and needed[785].kind == "path", "the path uses Mageroyal")
+	for _, e in ipairs(A.Posts()) do check(not needed[e.i], "kept for the path, not posted: " .. tostring(NAMES[e.i])) end
+	-- With no profession that uses them, all seven.
+	local professions = ns.Char().professions
+	ns.Char().professions = {}
+	ns.Touch()
+	mock.now = mock.now + 2
 	local posts = A.Posts()
 	check(#posts == 7, "seven posts: " .. #posts)
 	for k = 2, #posts do check(posts[k - 1].net >= posts[k].net, "the most gold first") end
@@ -380,6 +390,8 @@ do
 	check(has(table.concat(mock.onScreen, " "), "Prossimo: metti in vendita") or has(table.concat(mock.onScreen, " "), "Next: sell"), "the step said instead: " .. table.concat(mock.onScreen, " "))
 	AzerothCapitalDB.settings.writeBoxes = nil
 	AzerothCapitalAppData = nil
+	ns.Touch()
+	ns.Char().professions = professions
 	ns.Touch()
 end
 ah:Hide()

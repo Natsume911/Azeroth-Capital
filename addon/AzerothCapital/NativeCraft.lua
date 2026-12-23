@@ -316,7 +316,7 @@ end
 function K.AgeText(v)
 	local age = K.OldestPrice(v)
 	if not (age and age > K.STALE) then return nil end
-	local text = age >= 86400 and string.format(T("prezzi di %d g fa", "prices %d d old"), math.floor(age / 86400))
+	local text = age >= 2 * 86400 and string.format(T("prezzi di %d g fa", "prices %d d old"), math.floor(age / 86400))
 		or string.format(T("prezzi di %d h fa", "prices %d h old"), math.floor(age / 3600))
 	return AMBER .. text .. "|r"
 end
@@ -387,6 +387,8 @@ function K.DetailText(spell)
 				head = head .. " · " .. string.format(T("circa %s a punto, %s in tutto", "about %s a point, %s in all"), ns.Coins(c.point), ns.Coins(c.total))
 			elseif c then
 				head = head .. " · " .. T("si ripaga", "it pays for itself")
+			elseif L and step.row and step.row.np then
+				head = head .. " · " .. tostring(L.LacksText({ step.row }))
 			end
 			out[#out + 1] = head
 			-- With Shift: what else the path weighed for the stretch.
@@ -1161,6 +1163,7 @@ end
 -- punto» (gold: the path's), «si ripaga» (green). nil when unknown.
 local function pointText(row)
 	local c = K.PathCost({ row = row })
+	if not c and row.np and ns.Leveling then return GREY .. tostring(ns.Leveling.LacksText({ row })) .. "|r", nil end
 	if not c then return nil, nil end
 	if c.point > 0 then return GOLD .. string.format(T("circa %s a punto", "about %s a point"), ns.Coins(c.point)) .. "|r", c.point end
 	return GREEN .. T("si ripaga", "it pays for itself") .. "|r", c.point
@@ -1241,7 +1244,7 @@ function K.Progress()
 	if target <= 0 then target = 300 end
 	local okRows, rows = pcall(L.Rows, path, skill, max)
 	if not (okRows and type(rows) == "table") then return nil end
-	local out = { prof = name, slug = slug, skill = skill, max = max, target = target, own = path.own and true or nil, rows = rows, ticks = {}, lines = {} }
+	local out = { prof = name, slug = slug, skill = skill, max = max, target = target, own = path.own and true or nil, path = path, rows = rows, ticks = {}, lines = {} }
 	-- The ticks: each stretch's end, and where each rank is needed (the cap
 	-- before it), one a point; a rank's wins.
 	local at = {}
@@ -1322,7 +1325,7 @@ local function lineTooltip(owner)
 	local c = N.COLORS.gold
 	GameTooltip:AddLine(line.text, c[1], c[2], c[3], true)
 	local P = K.progress
-	for _, l in ipairs(line.row and L.Explain and L.Explain(line.row, P and P.skill, P and P.slug) or {}) do GameTooltip:AddLine(l, 1, 1, 1, true) end
+	for _, l in ipairs(line.row and L.Explain and L.Explain(line.row, P and P.skill, P and P.slug, P and P.path) or {}) do GameTooltip:AddLine(l, 1, 1, 1, true) end
 	if line == (P and P.next) and L.HorizonLines and P.rows then
 		for _, l in ipairs(L.HorizonLines(P.rows, P.skill, prices())) do GameTooltip:AddLine(l, 0.62, 0.62, 0.62, true) end
 	end

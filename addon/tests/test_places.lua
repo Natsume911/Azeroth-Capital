@@ -55,8 +55,50 @@ for who, w in pairs(ns.RankGuide.where) do
 	if not (w.map >= 1411 and w.map <= 1458 and w.x > 0 and w.x < 100 and w.y > 0 and w.y < 100 and w.id and w.zone ~= "") then bad[#bad + 1] = who end
 end
 check(count >= 20 and #bad == 0, "the rank trainers' positions are well formed: " .. count .. " " .. table.concat(bad, ", "))
+
+-- ---------------------------------------- the auction houses, never opened
+-- Known from the first login: this faction's nearest first, never the other
+-- faction's, the neutral one last even from beside it.
+do
+	local position, info, world, vector, faction = mock.position, C_Map.GetMapInfo, C_Map.GetWorldPosFromMapPos, CreateVector2D, UnitFactionGroup
+	local NAMES = { [1453] = "Stormwind City", [1455] = "Ironforge", [1457] = "Darnassus", [1454] = "Orgrimmar", [1456] = "Thunder Bluff", [1458] = "Undercity", [1434] = "Stranglethorn Vale",
+		[1446] = "Tanaris", [1452] = "Winterspring", [1426] = "Dun Morogh", [1411] = "Durotar" }
+	C_Map.GetMapInfo = function(id) return { mapID = id, name = NAMES[id] or "?", parentMapID = 0 } end
+	for _, h in ipairs(P.HOUSES) do
+		check(NAMES[h[1]] == h[6] and h[2] > 0 and h[2] < 100 and h[3] > 0 and h[3] < 100 and h[4] > 0, "a place on its map: " .. h[6])
+	end
+	local function maps(list) local out = {} for _, p in ipairs(list) do out[#out + 1] = p.map end return table.concat(out, " ") end
+	mock.position = { map = 1426, x = 0.5, y = 0.5, name = "Dun Morogh" }
+	check(maps(P.Find("auction")) == "1453 1455 1457 1434 1446 1452", "without the world's distances: the capitals, then the goblin towns: " .. maps(P.Find("auction")))
+	-- (Yards of the world, made up: Ironforge beside Dun Morogh, Darnassus on
+	-- another continent.)
+	local AT = { [1426] = { 0, 100, 100 }, [1455] = { 0, 200, 100 }, [1453] = { 0, 9000, 100 }, [1457] = { 1, 100, 100 }, [1434] = { 0, 150, 100 }, [1446] = { 1, 0, 0 }, [1452] = { 1, 0, 0 } }
+	CreateVector2D = function(x, y) return { x = x, y = y } end
+	C_Map.GetWorldPosFromMapPos = function(map) local a = AT[map] if a then return a[1], { x = a[2], y = a[3] } end end
+	local near = P.Find("auction")
+	check(maps(near) == "1455 1453 1457 1434 1446 1452", "the nearest of the faction's first: " .. maps(near))
+	check(near[1].k == "auction" and P.Describe(near[1]) == "casa d'aste (Ironforge, 24.4, 74.4)" and near[4].h == "neutral" and has(P.Describe(near[4]), "Stranglethorn Vale, Booty Bay"),
+		"said by the city, a goblin town by its own name: " .. P.Describe(near[1]) .. " / " .. P.Describe(near[4]))
+	check(ns.Session.PlaceFor("auction").map == 1455 and P.Go(ns.Session.PlaceFor("auction")) ~= nil, "the way there from the first login")
+	mock.position = { map = 1434, x = 0.27, y = 0.76, name = "Stranglethorn Vale" }
+	check(P.Find("auction")[1].h == "faction", "beside the neutral one, still the faction's: another market sells there")
+	UnitFactionGroup = function() return "Horde", "Horde" end
+	check(maps(P.Find("auction")) == "1454 1456 1458 1434 1446 1452", "for the Horde, the Horde's: " .. maps(P.Find("auction")))
+	UnitFactionGroup = function() return "Neutral", "Neutral" end
+	check(maps(P.Find("auction")) == "1434 1446 1452", "no faction yet: the neutral ones")
+	UnitFactionGroup = faction
+	-- One opened there: its own place, once.
+	db.places = { ["npc:90009"] = { k = "auction", n = "Auctioneer Synthetic", id = 90009, map = 1457, x = 50, y = 50, f = "Alliance", h = "faction", at = mock.now },
+		["npc:90010"] = { k = "auction", n = "Auctioneer Horde", id = 90010, map = 1454, x = 50, y = 50, f = "Horde", h = "faction", at = mock.now } }
+	near = P.Find("auction")
+	check(near[1].id == 90009 and #near == 6, "the one used comes first, its city once; never the one an alt of the other faction used: " .. maps(near))
+	db.places = {}
+	mock.position, C_Map.GetMapInfo, C_Map.GetWorldPosFromMapPos, CreateVector2D = position, info, world, vector
+end
+
 -- The tests below use synthetic places only.
 ns.RankGuide.where = {}
+P.HOUSES = {}
 
 -- ------------------------------------------------------------- noting
 -- The bank of Stormwind: the window opens, the banker's place is noted.

@@ -202,11 +202,18 @@ pub struct AddonExport {
     /// the time chip, when it was set) and the sessions it checked
     /// (`goal.cp`), see [`capital_core::ladder`].
     pub goals: Vec<AddonGoal>,
+    /// "Never this item" chosen in game (`never`, account-wide): the item,
+    /// whether it is never to be offered (`false`: allowed again) and when.
+    pub never: Vec<(u32, bool, Timestamp)>,
     /// What the weekly card of shared results is made of, without a name
     /// in it, and the install's random number and secret (`share`).
     pub share: crate::share::Shared,
     pub warnings: Vec<String>,
 }
+
+/// Items never to be offered read from one save at most (the addon keeps
+/// 300).
+const MAX_NEVER: usize = 400;
 
 /// A character's goal from nothing as the addon keeps it.
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -732,6 +739,15 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
         return Err(ExportError::UnsupportedSchema(schema));
     }
     let mut out = AddonExport { schema, share: crate::share::read(db), ..Default::default() };
+    // `never = { [itemID] = when }`, the time negative once allowed again.
+    if let Some(never) = db.get("never").and_then(LuaValue::as_table) {
+        for (k, v) in never.entries.iter().take(MAX_NEVER) {
+            let (crate::lua::LuaKey::Int(item), Some(at)) = (k, v.as_i64()) else { continue };
+            if let (Ok(item @ 1..), true) = (u32::try_from(*item), at != 0) {
+                out.never.push((item, at > 0, at.saturating_abs()));
+            }
+        }
+    }
 
     if let Some(c) = db.get("client").and_then(LuaValue::as_table) {
         out.client = ClientInfo {

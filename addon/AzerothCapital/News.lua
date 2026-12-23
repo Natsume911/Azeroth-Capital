@@ -302,8 +302,7 @@ function ns.ShowNotices(limit)
 	local d = ns.AppData()
 	local list = d and d.notices or {}
 	if #list == 0 then return 0 end
-	local hours = math.floor((ns.Now() - (d.generated or ns.Now())) / 3600)
-	ns.Print(string.format(ns.T("dall'app (%d h fa):", "from the app (%d h ago):"), hours))
+	ns.Print(string.format(ns.T("dall'app, %s", "from the app, %s"), ns.AgoText(ns.Now() - (d.generated or ns.Now()))) .. ":")
 	for k = 1, math.min(#list, limit or #list) do
 		-- What probably sold is good news, in green; the rest wants a look.
 		-- Undercut but not worth chasing, in grey: its reason is in the text.

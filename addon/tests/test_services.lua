@@ -2284,8 +2284,7 @@ do
 		"no request: what will show here, and how: " .. tostring(I.how:GetText()))
 	check(I.example:IsShown() and has(saw(I.example:GetText()), "|cff9d9d9dUn giocatore · ") and has(saw(I.example2:GetText()), "chiede in Commercio"),
 		"an example of a request, in grey: " .. tostring(I.example:GetText()))
-	check(I.asked.title:IsShown() and has(saw(I.asked.title:GetText()), "LE PIÙ CHIESTE QUESTA SETTIMANA CHE SAI FARE")
-		and saw(I.asked.rows[1].left:GetText()) == "|cff9d9d9dAncora nessuna richiesta contata per i tuoi incantamenti.|r", "the enchants asked most: none counted yet, said")
+	check(not I.asked.title:IsShown() and not I.asked.rows[1]:IsShown(), "the enchants asked most: none counted yet, not drawn")
 	check(I.ad:IsShown() and saw(I.ad:GetText()) == "Annuncio per Commercio" and p.buyer:IsShown(), "one button, the ad; the buyer's stays on the right")
 	mock.chatOpened = {}
 	local sentBefore = #mock.chatSent
@@ -2469,8 +2468,7 @@ do
 	check(has(saw(table.concat(columnRow(p.week, "Ore di ascolto").tip, "\n")), "Questa settimana è quasi vuota (10 min, 1 richiesta contata): qui c'è la scorsa."), "and why, on hover")
 	d.w = {}
 	T.Refresh()
-	check(saw(p.week.title:GetText()) == "QUESTA SETTIMANA" and saw(p.week.rows[1].left:GetText()) == "|cff9d9d9dNiente contato ancora|r" and not p.week.rows[2]:IsShown()
-		and has(saw(table.concat(p.week.rows[1].tip, "\n")), "in città o in una locanda con la chat leggibile"), "nothing counted: said, the whole sentence on hover")
+	check(not p.week.title:IsShown() and not p.week.rows[1]:IsShown(), "nothing counted: the week is not drawn")
 
 	-- «I tuoi servizi», from the service log; the median from S.TipMedian.
 	c.services = {
@@ -2495,7 +2493,7 @@ do
 	ns.SetLanguage("it")
 	c.services = nil
 	T.Refresh()
-	check(saw(p.log.rows[1].left:GetText()) == "|cff9d9d9dNessun servizio ancora|r" and saw(p.summary.text:GetText()) == "Servizi: 0 questa settimana, 0 in tutto · ricevuti 0c · mancia mediana: da 3 servizi", "none yet: said")
+	check(not p.log.title:IsShown() and not p.log.rows[1]:IsShown() and not p.summary:IsShown(), "no service yet: neither the list nor its totals")
 	-- «Cerco un incantamento»: the panel on its buyer's tab.
 	check(saw(p.buyer:GetText()) == "Cerco un incantamento", "the buyer's button")
 	p.buyer:Click()

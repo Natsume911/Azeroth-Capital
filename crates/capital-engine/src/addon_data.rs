@@ -507,6 +507,9 @@ pub struct AddonPayload {
     /// Items the player asked never to be offered ("Never this item" in the
     /// app): the addon's lists leave them out too.
     pub excluded: Vec<u32>,
+    /// When each item was last left out or allowed again, for the addon to
+    /// tell its own later choices from the ones the app already has.
+    pub excluded_at: Vec<(u32, Timestamp)>,
     pub attribution: String,
     pub generated: Timestamp,
     /// The newest addon save imported before this export: the lists already
@@ -733,6 +736,14 @@ pub fn render(p: &AddonPayload) -> String {
         s.push_str("\texcluded = {");
         for id in &p.excluded {
             let _ = write!(s, " [{id}] = true,");
+        }
+        s.push_str(" },\n");
+    }
+    // The choices the app has, by when: { [itemID] = Unix time }.
+    if !p.excluded_at.is_empty() {
+        s.push_str("\texcludedAt = {");
+        for (id, at) in &p.excluded_at {
+            let _ = write!(s, " [{id}] = {at},");
         }
         s.push_str(" },\n");
     }
@@ -1136,7 +1147,7 @@ fn render_goal(s: &mut String, goal: Option<&crate::zero::GoalExport>) {
     }
 }
 
-fn render_leveling(s: &mut String, paths: &[crate::LevelingView]) {
+pub(crate) fn render_leveling(s: &mut String, paths: &[crate::LevelingView]) {
     s.push_str("\t\t\tleveling = {\n");
     for v in paths {
         let _ = writeln!(
@@ -1186,11 +1197,13 @@ fn render_leveling(s: &mut String, paths: &[crate::LevelingView]) {
                 );
                 continue;
             }
+            // (To buy: what an essence held would give converted too, for
+            // the addon takes that off itself, from the bags as they are.)
             let materials = step
                 .reagents
                 .iter()
                 .take(16)
-                .map(|r| format!("{{ {}, {}, {}, {}, {}, {}, {}, {}, {} }}", r.item_id, r.quantity, r.have, r.buy, r.short, r.cost, lua_string(&r.source), r.via, lua_string(&r.name)))
+                .map(|r| format!("{{ {}, {}, {}, {}, {}, {}, {}, {}, {} }}", r.item_id, r.quantity, r.have, r.buy + r.converted, r.short, r.cost, lua_string(&r.source), r.via, lua_string(&r.name)))
                 .collect::<Vec<_>>()
                 .join(", ");
             let _ = writeln!(
@@ -1350,6 +1363,7 @@ impl Engine {
         // What the units held were bought for (before the database guard
         // below: it takes it on its own).
         let paid: Vec<(u32, i64, u64)> = self.held_costs().unwrap_or_default().into_iter().map(|(i, h)| (i, h.unit_cost, h.units)).collect();
+        let excluded_at: Vec<(u32, Timestamp)> = self.excluded_at()?.into_iter().collect();
         let trading = self.trading(market, None, now).ok();
         let routes: Vec<RoutePlan> = self.routes(zones).unwrap_or_default();
         // What probably sold while the game was closed first, then the
@@ -1385,7 +1399,7 @@ impl Engine {
             // No lists without prices: every character's goal alone.
             let listed = players.iter().zip(goals).filter_map(|(c, g)| Some((c.id.clone(), g?)));
             let goals = listed.chain(goal_only).collect();
-            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, goals, ..Default::default() });
+            return Ok(AddonPayload { market: market.id(), excluded: settings.excluded_items.clone(), excluded_at, generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, goals, ..Default::default() });
         };
         let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
         // Sales seen at this house in the last week (own hourly scans of
@@ -1509,6 +1523,7 @@ impl Engine {
         let mut payload = AddonPayload {
             market: market.id(),
             excluded: settings.excluded_items.clone(),
+            excluded_at,
             // The sources' credits stay as they ask; our own lines are in
             // the user's language.
             attribution: match snapshot.source {
@@ -1923,9 +1938,10 @@ mod tests {
 
     #[test]
     fn the_items_never_to_offer_reach_the_addon() {
-        let p = AddonPayload { market: "eu-normal-alliance".into(), excluded: vec![17202, 11288], ..Default::default() };
+        let p = AddonPayload { market: "eu-normal-alliance".into(), excluded: vec![17202, 11288], excluded_at: vec![(765, 90), (17202, 80)], ..Default::default() };
         let text = render(&p);
         assert!(text.contains("\texcluded = { [17202] = true, [11288] = true, },"), "{text}");
+        assert!(text.contains("\texcludedAt = { [765] = 90, [17202] = 80, },"), "{text}");
         let file = capital_savedvars::lua::parse_file(&text).unwrap();
         let data = file.get("AzerothCapitalAppData").and_then(|v| v.as_table()).unwrap();
         let ex = data.get("excluded").and_then(|v| v.as_table()).unwrap();
@@ -1970,6 +1986,7 @@ mod tests {
         let payload = AddonPayload {
             market: market.id(),
             excluded: Vec::new(),
+            excluded_at: Vec::new(),
             attribution: "Data by Umbral Market".into(),
             generated: 42,
             basis: Some(40),

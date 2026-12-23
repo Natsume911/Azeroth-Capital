@@ -518,6 +518,7 @@ local function layout(f)
 	place(f.windows, f.advanced, 16, y)
 	place(f.selftest, f.advanced, 312, y)
 	y = y - 28
+	place(f.never, f.advanced, 16, y)
 	place(f.perf, f.advanced, 312, y)
 	y = y - 28
 	out.advancedBottom = y
@@ -674,6 +675,9 @@ function fill(f)
 	f.larger = button(f.advanced, 28, function() return "+" end, function() O.SetScale(O.Scale() + 0.1) end)
 	f.windows = button(f.advanced, 280, function() return ns.T("Rimetti le finestre al loro posto", "Put the windows back in their places") end, function() if ns.Command then ns.Command("windows") end end)
 	f.selftest = button(f.advanced, 214, function() return ns.T("Autodiagnosi ed errori", "Self-test and errors") end, function() ns.Selftest() end)
+	-- The items never offered (Never.lua), to offer one again.
+	f.never = button(f.advanced, 280, function() return string.format(ns.T("Oggetti mai proposti: %d", "Items never offered: %d"), ns.Never and #ns.Never.List() or 0) end,
+		function() if ns.Never then ns.Never.ShowList() end end)
 	-- What the addon costs (Perf.lua): the report, as /ac perf gives it.
 	f.perf = button(f.advanced, 214, function() return ns.T("Prestazioni dell'addon", "Addon performance") end, function()
 		if ns.Typed then ns.Typed("perf") elseif ns.Perf then ns.Perf.Show() end

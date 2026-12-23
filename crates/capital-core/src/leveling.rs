@@ -387,6 +387,10 @@ pub struct StepReagent {
     pub quantity: u64,
     /// Taken from what the character has or from an earlier step.
     pub have: u64,
+    /// Given by the other essence of the tier the character holds,
+    /// converted ([`LevelingPlan::held`]): not bought.
+    #[serde(default)]
+    pub converted: u64,
     pub buy: u64,
     /// Units the house does not list right now, of those to buy.
     pub short: u64,
@@ -537,6 +541,20 @@ pub struct ShoppingItem {
     pub convert: Option<crate::disenchant::EssenceBuy>,
 }
 
+/// Essences the character holds that give, converted, the other one of
+/// their tier the path would buy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldEssence {
+    /// The essence needed, and the one held.
+    pub item_id: ItemId,
+    pub from: ItemId,
+    /// Units of the held one to convert, what they give and how many of
+    /// those are needed.
+    pub units: u64,
+    pub made: u64,
+    pub covers: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LevelingPlan {
     pub profession: String,
@@ -547,6 +565,10 @@ pub struct LevelingPlan {
     pub steps: Vec<Step>,
     /// Everything to buy for the whole path, materials only.
     pub shopping: Vec<ShoppingItem>,
+    /// Essences held to convert: what they give is not in `shopping` nor
+    /// in the cost.
+    #[serde(default)]
+    pub held: Vec<HeldEssence>,
     pub cost_materials: Copper,
     pub cost_recipes: Copper,
     pub recovered: Copper,
@@ -808,6 +830,7 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
         target,
         steps: Vec::new(),
         shopping: Vec::new(),
+        held: Vec::new(),
         cost_materials: 0,
         cost_recipes: 0,
         recovered: 0,
@@ -1104,16 +1127,42 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
         c.recovered = c.to_auction as Copper * auction + c.to_vendor as Copper * vendor;
     }
 
+    // The essences held that give the other one of their tier: before what
+    // the path buys, then before the crafts over the average.
+    let over = |c: &CraftStep| {
+        let extra = c.crafts_95.saturating_sub(c.crafts);
+        recipes.iter().find(|r| r.spell_id == c.spell_id).filter(|_| extra > 0).map(|r| (extra, *r))
+    };
+    let mut wanted: HashMap<ItemId, u64> = HashMap::new();
+    for s in &out.steps {
+        let Step::Craft(c) = s else { continue };
+        let Some((extra, r)) = over(c) else { continue };
+        for g in r.reagents.iter().filter(|g| crate::disenchant::essence_pair(g.item_id).is_some()) {
+            *wanted.entry(g.item_id).or_default() += extra * g.quantity as u64;
+        }
+    }
+    out.held = from_held(&pricer, input.stock, &wanted, &mut out.steps, &mut bought);
+    let mut given: HashMap<ItemId, u64> = HashMap::new();
+    for h in &out.held {
+        let path: u64 = crafts_of(&out.steps).flat_map(|c| &c.reagents).filter(|r| r.item_id == h.item_id).map(|r| r.converted).sum();
+        given.insert(h.item_id, h.covers - path);
+    }
+
     // The crafts over the average that make each stretch enough 19 times
     // in 20: their materials, bought after everything the path buys.
     let mut spare: HashMap<ItemId, u64> = HashMap::new();
     for s in out.steps.iter_mut() {
         let Step::Craft(c) = s else { continue };
-        let extra = c.crafts_95.saturating_sub(c.crafts);
-        let Some(r) = recipes.iter().find(|r| r.spell_id == c.spell_id).filter(|_| extra > 0) else { continue };
+        let Some((extra, r)) = over(c) else { continue };
         let mut cost = 0.0;
         for g in &r.reagents {
-            let units = extra * g.quantity as u64;
+            let held = given.entry(g.item_id).or_default();
+            let here = (extra * g.quantity as u64).min(*held);
+            *held -= here;
+            let units = extra * g.quantity as u64 - here;
+            if units == 0 {
+                continue;
+            }
             match pricer.unit(g.item_id, c.from, units, MAKE_DEPTH, r.spell_id) {
                 Some((unit, Some(_))) => cost += unit * units as f64,
                 Some((unit, None)) => {
@@ -1232,7 +1281,7 @@ fn obtain(
     depth: u8,
     user: u32,
 ) {
-    let mut line = StepReagent { item_id: item, per_craft, quantity, have: 0, buy: 0, short: 0, cost: 0, source: ReagentSource::Auction, made_with: None, via };
+    let mut line = StepReagent { item_id: item, per_craft, quantity, have: 0, converted: 0, buy: 0, short: 0, cost: 0, source: ReagentSource::Auction, made_with: None, via };
     // What is there: the character's stock, or what an earlier step made.
     let there = have.get(&item).copied().unwrap_or(0).min(quantity);
     if there > 0 {
@@ -1270,8 +1319,18 @@ fn obtain(
         }
         return;
     }
-    // Bought: the units after those the path already took of this item.
-    let entry = bought.entry(item).or_insert((0, 0, 0, false));
+    buy_line(pricer, bought.entry(item).or_insert((0, 0, 0, false)), &mut line, need);
+    step.reagents.push(line);
+}
+
+/// `need` units of a line bought: the units after those the path already
+/// took of the item (`entry`: quantity, short, total, vendor).
+fn buy_line(pricer: &Pricer, entry: &mut (u64, u64, Copper, bool), line: &mut StepReagent, need: u64) {
+    let item = line.item_id;
+    if need == 0 {
+        (line.buy, line.short, line.cost) = (0, 0, 0);
+        return;
+    }
     let before = pricer.buy_total(item, entry.0).unwrap_or((0, false, 0));
     let after = pricer.buy_total(item, entry.0 + need).unwrap_or((before.0, false, before.2 + need));
     // (An essence's gold moves by whole units of the other one of its
@@ -1287,7 +1346,45 @@ fn obtain(
     line.short = short;
     line.cost = cost;
     line.source = if vendor { ReagentSource::Vendor } else { ReagentSource::Auction };
-    step.reagents.push(line);
+}
+
+fn crafts_of(steps: &[Step]) -> impl Iterator<Item = &CraftStep> {
+    steps.iter().filter_map(|s| match s {
+        Step::Craft(c) => Some(c),
+        _ => None,
+    })
+}
+
+/// The essences the path buys that the other one of their tier, held,
+/// gives converted ([`crate::disenchant::essence_held_here`]): the units
+/// the path uses as they are stay whole. They come off the first lines
+/// that buy, and what is left is bought from the cheapest again. `over`:
+/// the units the crafts over the average take, which count in the need.
+/// The addon's Planner.lua `fromHeld`.
+fn from_held(pricer: &Pricer, stock: &HashMap<ItemId, u64>, over: &HashMap<ItemId, u64>, steps: &mut [Step], bought: &mut BTreeMap<ItemId, (u64, u64, Copper, bool)>) -> Vec<HeldEssence> {
+    let mut used: HashMap<ItemId, u64> = HashMap::new();
+    for r in crafts_of(steps).flat_map(|c| &c.reagents) {
+        *used.entry(r.item_id).or_default() += r.quantity;
+    }
+    let mut out = Vec::new();
+    for (&item, entry) in bought.iter_mut().filter(|(_, e)| e.0 > 0 && !e.3) {
+        let need = entry.0 + over.get(&item).copied().unwrap_or(0);
+        let spare = |id: ItemId| stock.get(&id).copied().unwrap_or(0).saturating_sub(used.get(&id).copied().unwrap_or(0));
+        let Some((h, from)) = crate::disenchant::essence_held_here(pricer.book, item, need, spare) else { continue };
+        out.push(HeldEssence { item_id: item, from, units: h.units, made: h.made, covers: h.covers });
+        let mut left = h.covers.min(entry.0);
+        *entry = (0, 0, 0, false);
+        for s in steps.iter_mut() {
+            let Step::Craft(c) = s else { continue };
+            for r in c.reagents.iter_mut().filter(|r| r.item_id == item && r.buy > 0) {
+                r.converted = r.buy.min(left);
+                left -= r.converted;
+                buy_line(pricer, entry, r, r.buy - r.converted);
+            }
+            c.cost = c.reagents.iter().map(|r| r.cost).sum();
+        }
+    }
+    out
 }
 
 /// The lead a profession's recipe items have: how many points before
@@ -1896,6 +1993,50 @@ mod tests {
         // The Greater at 5g: the Lesser as they are.
         let p = case.run(&essences(50_000), 7);
         assert_eq!((p.shopping[0].total, p.shopping[0].convert), (90_000, None));
+    }
+
+    #[test]
+    fn essences_held_converted_are_not_bought() {
+        use crate::disenchant::{GREATER_ETERNAL, LESSER_ETERNAL};
+        let q = |id: ItemId, price: Copper| {
+            let mut q = quote(id, price, price, 40, None);
+            q.depth = vec![PriceLevel { price, quantity: 40 }];
+            q
+        };
+        let essences = |lesser: Copper, greater: Copper| book(vec![q(LESSER_ETERNAL, lesser), q(GREATER_ETERNAL, greater)], vec![ItemInfo::named(LESSER_ETERNAL, "Lesser Eternal Essence"), ItemInfo::named(GREATER_ETERNAL, "Greater Eternal Essence")]);
+        // Six crafts of one Lesser each.
+        let mut case = Case::new(vec![recipe(11, "Rod", 0, &[(LESSER_ETERNAL, 1)], 400, 500)]);
+        let held = |case: &mut Case, stock: &[(ItemId, u64)], b: &PriceBook| {
+            case.stock = stock.iter().copied().collect();
+            let p = case.run(b, 7);
+            let line = crafts(&p)[0].reagents[0].clone();
+            assert_eq!(p.cost_materials, p.shopping.iter().map(|s| s.total).sum::<Copper>(), "the list and the cost agree");
+            assert_eq!(line.have + line.converted + line.buy, line.quantity, "every unit from somewhere: {line:?}");
+            (line.converted, line.buy, p.cost_materials, p.held.clone())
+        };
+        let b = essences(15_000, 42_000);
+        let of = |units, made, covers| vec![HeldEssence { item_id: LESSER_ETERNAL, from: GREATER_ETERNAL, units, made, covers }];
+        assert_eq!(held(&mut case, &[], &b), (0, 6, 84_000, vec![]), "none held: bought as two Greater");
+        assert_eq!(held(&mut case, &[(GREATER_ETERNAL, 5)], &b), (6, 0, 0, of(2, 6, 6)), "two of the five split: nothing to buy");
+        assert_eq!(held(&mut case, &[(GREATER_ETERNAL, 1)], &b), (3, 3, 42_000, of(1, 3, 3)), "one: the other three bought");
+        assert_eq!(held(&mut case, &[(GREATER_ETERNAL, 5), (LESSER_ETERNAL, 4)], &b), (2, 0, 0, of(1, 3, 2)), "the Lesser held first");
+        // A Greater at 10g for Lesser at 1g 50s: sold, not split.
+        assert_eq!(held(&mut case, &[(GREATER_ETERNAL, 5)], &essences(15_000, 100_000)), (0, 6, 90_000, vec![]));
+        // Those the path uses as they are stay whole.
+        let mut case = Case::new(vec![recipe(11, "Rod", 0, &[(LESSER_ETERNAL, 1), (GREATER_ETERNAL, 1)], 400, 500)]);
+        case.stock = [(GREATER_ETERNAL, 7)].into_iter().collect();
+        let p = case.run(&b, 7);
+        assert_eq!(p.held, of(1, 3, 3), "six of the seven are for the rods");
+        // Three Lesser make a Greater, and what is over a stretch's average
+        // is given too, before anything is bought for it.
+        let mut case = Case::new(vec![recipe(11, "Rod", 0, &[(GREATER_ETERNAL, 1)], 1, 60)]);
+        let p = case.run(&b, 10);
+        let (c, over) = (crafts(&p)[0].crafts, crafts(&p)[0].crafts_95 - crafts(&p)[0].crafts);
+        assert!(over > 0 && p.cost_spare > 0);
+        case.stock = [(LESSER_ETERNAL, 3 * (c + over) + 2)].into_iter().collect();
+        let p = case.run(&essences(12_000, 42_000), 10);
+        assert_eq!((p.cost_materials, p.cost_spare, p.shopping.len()), (0, 0, 0));
+        assert_eq!(p.held, vec![HeldEssence { item_id: GREATER_ETERNAL, from: LESSER_ETERNAL, units: 3 * (c + over), made: c + over, covers: c + over }]);
     }
 
     #[test]

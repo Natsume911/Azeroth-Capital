@@ -11,7 +11,6 @@ Entertainment.
 
   python3 -I scripts/build-world-pack.py --cache DIR [--out FILE]
                                          [--budget BYTES] [--offline]
-                                         [--learned learned.json]
 
 DIR keeps the downloads between runs: index.json is asked again with its
 ETag (an unchanged index is not downloaded twice), and a build's dataset is
@@ -35,18 +34,13 @@ Tables (the Lua file's shape is documented in its header):
   V  merchants      S  each item's best sources (at most 5)
   W  loot sources   F  farm spots per zone (at least MIN_FARM_WINDOWS windows)
   D  what a farm spot gives   T  trainers   Z  nearby zones
-  P  players' pace by level (optional: only with --learned)
+  N  where each herb and vein was seen, by zone
+  R  the recipes trainers teach   K  what a rank asks of them
 
 Budget: the file stays under --budget bytes (2,000,000 by default); when
 it is larger, the farm spots with the fewest windows go first, then an
 item's sources with the fewest windows (each item keeps its best), and the
 script says how many rows it dropped.
-
---learned: the paces measured by players who share their results
-(learned.json, docs/SHARED-RESULTS.md: "pace", kills an hour by level band,
-openings and casts), when there are any. A figure that is missing or out of
-bounds is left out, and the addon keeps the pace in use; without any the
-file has no P.
 
 Standard library only; run with `python3 -I`.
 """
@@ -533,7 +527,87 @@ def merge(builds):
         s["map"] = m
         s["x"], s["y"] = densest(by_map[m]) if m else (0, 0)
         s["kills"] = max(s["windows"], s["deaths"])
-    return {"merchants": merchants, "trainers": trainers, "sources": sources}
+    recipes, ranks = lessons(builds)
+    return {"merchants": merchants, "trainers": trainers, "sources": sources,
+            "nodes": node_zones(builds, object_name, sources), "recipes": recipes, "ranks": ranks}
+
+
+# -------------------------------------------- professions: nodes, lessons
+
+# The herbs and veins the addon knows the skill of (World.lua W.NODE_SKILL;
+# scripts/test_build_world_pack.py checks they are the same).
+NODES = (
+    "Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Stranglekelp", "Bruiseweed", "Wild Steelbloom",
+    "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker", "Wintersbite", "Firebloom",
+    "Purple Lotus", "Arthas' Tears", "Sungrass", "Blindweed", "Ghost Mushroom", "Gromsblood", "Golden Sansam", "Dreamfoil",
+    "Mountain Silversage", "Plaguebloom", "Icecap", "Black Lotus",
+    "Copper Vein", "Tin Vein", "Incendicite Mineral Vein", "Silver Vein", "Ooze Covered Silver Vein",
+    "Lesser Bloodstone Deposit", "Iron Deposit", "Indurium Mineral Vein", "Gold Vein", "Ooze Covered Gold Vein",
+    "Mithril Deposit", "Ooze Covered Mithril Deposit", "Truesilver Deposit", "Ooze Covered Truesilver Deposit",
+    "Dark Iron Deposit", "Small Thorium Vein", "Ooze Covered Thorium Vein", "Rich Thorium Vein", "Ooze Covered Rich Thorium Vein",
+)
+MIN_SEEN = 3  # a zone where a node was seen fewer times is left out
+
+SKILLS = {"Alchemy": "alchemy", "Blacksmithing": "blacksmithing", "Cooking": "cooking", "Enchanting": "enchanting",
+          "Engineering": "engineering", "First Aid": "first-aid", "Fishing": "fishing", "Herbalism": "herbalism",
+          "Leatherworking": "leatherworking", "Mining": "mining", "Skinning": "skinning", "Tailoring": "tailoring"}
+RANKS = ("Journeyman ", "Expert ", "Artisan ")
+RANK_SKILLS = (50, 125, 200)
+
+
+def node_zones(builds, names, sources):
+    """{node: [(uiMap, x, y, seen)]}: the zones each herb and vein was seen
+    in, the most sightings first, with its densest place there. Every
+    sighting counts, gathered or not."""
+    seen = {}
+
+    def add(ident, positions):
+        name = names.get(ident)
+        if name in NODES:
+            for m, pts in spots(positions).items():
+                seen.setdefault(name, {}).setdefault(m, []).extend(pts)
+
+    for s in sources.values():
+        if s["kind"] == "o":
+            add(str(s["id"]), s["pos"])
+    for coll in ("objects", "approached"):
+        for _, k, v in records(builds, "npcs", coll):
+            add(k, v.get("positions"))
+    out = {}
+    for name, by_map in seen.items():
+        rows = [(m,) + densest(pts) + (len(pts),) for m, pts in by_map.items() if len(pts) >= MIN_SEEN]
+        if rows:
+            out[name] = sorted(rows, key=lambda r: (-r[3], r[0]))
+    return out
+
+
+def lessons(builds):
+    """What profession trainers teach: ({profession: [(spell, skill, cost)]},
+    {profession: [(skill, level, cost)]}), the recipes and the ranks. The
+    skill from the newest build that lists the line, the price (0: never
+    seen) from the newest that gives its regular one."""
+    found = {}
+    for _, _, t in records(builds, "trainers", "trainers"):
+        services = t.get("services")
+        for s in (services.values() if isinstance(services, dict) else ()):
+            spell, skill = (s.get("spellId"), s.get("skillRank")) if isinstance(s, dict) else (None, None)
+            if not (isinstance(spell, int) and isinstance(skill, int) and spell > 0 and 0 < skill <= 300):
+                continue
+            e = found.setdefault(spell, {"skill": skill, "level": 0, "cost": 0, "of": "", "rank": False})
+            e["cost"] = e["cost"] or gold_cost(s.get("costs")) or 0
+            e["of"] = e["of"] or SKILLS.get(s.get("skill"), "")
+            if isinstance(s.get("level"), int):
+                e["level"] = max(e["level"], s["level"])
+            if latin(s.get("name")).startswith(RANKS) and skill in RANK_SKILLS:
+                e["rank"] = True
+    recipes, ranks = {}, {}
+    for spell, e in found.items():
+        if e["of"] and e["rank"]:
+            ranks.setdefault(e["of"], {})[e["skill"]] = (e["skill"], e["level"], e["cost"])
+        elif e["of"]:
+            recipes.setdefault(e["of"], []).append((spell, e["skill"], e["cost"]))
+    return ({k: sorted(v, key=lambda r: (r[1], r[0])) for k, v in recipes.items()},
+            {k: [v[s] for s in sorted(v)] for k, v in ranks.items()})
 
 
 # -------------------------------------------------------------------- pack
@@ -646,46 +720,10 @@ def build_pack(merged, meta):
         "F": farm,
         "D": drops_of,
         "Z": near_zones(zone_centres(merged), maps),
+        "N": merged["nodes"],
+        "R": merged["recipes"],
+        "K": merged["ranks"],
     }
-
-
-# The kinds of pace in learned.json (docs/SHARED-RESULTS.md) and in the
-# addon: kills by level band, openings and casts one figure each; and the
-# bounds of a pace an hour.
-PACE_BOUNDS = (1, 1000)
-PACE_RANGE = (2 / 3, 1.5)  # the range of a figure that gives none (World.lua W.TYPICAL_LOW, W.TYPICAL_HIGH)
-
-
-def pace_figure(v):
-    """[pace, low, high] of a figure of learned.json ({ "hour", "low",
-    "high" }), whole numbers; None when it is not one or is out of bounds:
-    the addon keeps the pace in use."""
-    def number(x):
-        return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
-    pace, low, high = (number(v.get(k)) for k in ("hour", "low", "high")) if isinstance(v, dict) else (None,) * 3
-    if pace is None or not PACE_BOUNDS[0] <= pace <= PACE_BOUNDS[1]:
-        return None
-    low = pace * PACE_RANGE[0] if low is None or not 0 < low <= pace else low
-    high = pace * PACE_RANGE[1] if high is None or high < pace else min(high, PACE_BOUNDS[1])
-    return [round(pace), max(1, round(low)), round(high)]
-
-
-def pace_table(learned):
-    """P of learned.json's "pace": { "c": { band: figure }, "o": figure,
-    "f": figure }, with the figures it has; None without any."""
-    given = learned.get("pace") if isinstance(learned, dict) else None
-    if not isinstance(given, dict):
-        return None
-    out, bands = {}, given.get("c")
-    kills = {int(b): pace_figure(f) for b, f in bands.items() if re.fullmatch(r"[1-9]?[05]", str(b))} if isinstance(bands, dict) else {}
-    kills = {b: f for b, f in kills.items() if f}
-    if kills:
-        out["c"] = kills
-    for letter in ("o", "f"):
-        f = pace_figure(given.get(letter))
-        if f:
-            out[letter] = f
-    return out or None
 
 
 def fit_budget(pack, budget, render):
@@ -772,8 +810,10 @@ HEADER = """-- Generated by scripts/build-world-pack.py. Do not edit: run the sc
 --   F[uiMap] = {{ key, x, y, ... }}   farm spots on that map (at least {min_farm} windows).
 --   D[key] = {{ item, drops, qty, ... }}   what a farm spot gives (quest drops left out).
 --   Z[uiMap] = {{ uiMap, ... }}   the nearest maps on the same continent.
---   P = {{ c = {{ [band] = {{ pace, low, high }} }}, o = {{ ... }}, f = {{ ... }} }}   kills an hour by band
---            of five levels, openings and casts, as players measured them; only when there are any.
+--   N[node] = {{ uiMap, x, y, seen, ... }}   the zones a herb or a vein was seen in.
+--   R[profession] = {{ spell, skill, cost, ... }}   what its trainers teach; cost in
+--            copper at Neutral/Friendly, 0 = not seen.
+--   K[profession] = {{ skill, level, cost, ... }}   its ranks at the trainer, likewise.
 """
 
 
@@ -814,14 +854,12 @@ def render(pack):
     lines.append("},Z={")
     for m in sorted(pack["Z"]):
         lines.append(f"[{m}]=" + lua_list(pack["Z"][m]) + ",")
+    for table in ("N", "R", "K"):
+        lines.append("}," + table + "={")
+        rows = pack.get(table, {})
+        for key in sorted(rows):
+            lines.append(f"[{lua_string(key)}]=" + lua_list([v for r in rows[key] for v in r]) + ",")
     lines.append("},")
-    if pack.get("P"):
-        p = pack["P"]
-        parts = []
-        if "c" in p:
-            parts.append("c={" + ",".join(f"[{b}]=" + lua_list(p["c"][b]) for b in sorted(p["c"])) + "}")
-        parts += [f"{k}=" + lua_list(p[k]) for k in ("o", "f") if k in p]
-        lines.append("P={" + ",".join(parts) + "},")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -845,6 +883,7 @@ def counts(pack):
         "S": len(pack["S"]), "S rows": sum(len(r) for r in pack["S"].values()),
         "F": len(pack["F"]), "F rows": sum(len(r) for r in pack["F"].values()),
         "D": len(pack["D"]), "D rows": sum(len(r) for r in pack["D"].values()), "Z": len(pack["Z"]),
+        "N": len(pack.get("N", {})), "R rows": sum(len(r) for r in pack.get("R", {}).values()),
     }
 
 
@@ -854,17 +893,12 @@ def main(argv=None):
     ap.add_argument("--out", default=DEFAULT_OUT, help="the Lua file to write")
     ap.add_argument("--budget", type=int, default=BUDGET, help="the most bytes the file may take")
     ap.add_argument("--offline", action="store_true", help="build from the cache alone")
-    ap.add_argument("--learned", help="the paces players measured (learned.json); none when the file is missing or has none")
     args = ap.parse_args(argv)
     index = load_index(args.cache, args.offline)
     builds, downloaded = load_builds(args.cache, index, args.offline)
     if not builds:
         sys.exit(f"Error: no {PRODUCT} build with data in the index")
     pack = build_pack(merge(builds), pack_meta(index, builds))
-    if args.learned:
-        pack["P"] = pace_table(read_json(args.learned))
-        if not pack["P"]:
-            print(f"{args.learned}: no pace in it, the pack goes without")
     text, dropped = fit_budget(pack, args.budget, render)
     write_atomic(args.out, text.encode("utf-8"))
     c = counts(pack)

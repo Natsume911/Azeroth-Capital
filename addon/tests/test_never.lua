@@ -1,0 +1,250 @@
+-- Tests of "Never this item" (Never.lua): chosen in game or in the app, one
+-- list; gone from every list at once; taken back, with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_never.lua
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(s, part) return type(s) == "string" and s:find(part, 1, true) ~= nil end
+
+local ns = mock.loadAddon("../AzerothCapital")
+AzerothCapitalAppData = nil
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+ns.SetLanguage("en")
+local N, Q, A, H, T = ns.Never, ns.Queue, ns.NativeAuction, ns.Home, ns.Terminal
+local db = AzerothCapitalDB
+local guid = UnitGUID("player")
+local PEACE, SILVER, EARTH, VIAL, MINOR, LION = 2447, 765, 2449, 3371, 118, 2454
+for id, name in pairs({ [PEACE] = "Peacebloom", [SILVER] = "Silverleaf", [EARTH] = "Earthroot", [VIAL] = "Empty Vial", [MINOR] = "Minor Healing Potion", [LION] = "Elixir of Lion's Strength" }) do
+	mock.itemInfo[id] = { name, 1, 5, 0, 20, 5, 7, 9, 0 }
+	mock.cachedItems[id] = true
+end
+C_Item.GetItemNameByID = function(id) return mock.itemInfo[id] and mock.itemInfo[id][1] end
+
+-- -------------------------------------------------- one list with the app
+check(next(N.Items()) == nil and not N.Is(PEACE) and N.Without({ { i = PEACE } })[1].i == PEACE, "nothing left out at first")
+local v = N.Stamp()
+check(N.Set(PEACE, true) and N.Is(PEACE) and N.Is(tostring(PEACE)) and N.Stamp() > v, "chosen in game")
+check(db.never[PEACE] == mock.now, "saved with its time, for the app to read: " .. tostring(db.never[PEACE]))
+check(N.Set(PEACE, false) and not N.Is(PEACE) and db.never[PEACE] == -mock.now, "allowed again, saved too")
+local function app(excluded, at) AzerothCapitalAppData = { generated = mock.now, market = ns.Scan.Market(), prices = {}, excluded = excluded, excludedAt = at, chars = {} } end
+app({ [SILVER] = true })
+check(N.Is(SILVER) and not N.Is(PEACE), "the app's list, from an app that sends no times")
+N.Set(SILVER, false)
+check(not N.Is(SILVER), "taken back in game: the latest choice holds")
+app({ [SILVER] = true }, { [SILVER] = mock.now + 50 })
+check(N.Is(SILVER), "left out in the app after that: the app's")
+N.Set(SILVER, false)
+check(not N.Is(SILVER) and db.never[SILVER] == -(mock.now + 51), "a choice made now is later than the app's, whatever its clock says")
+N.Set(PEACE, true)
+app(nil, { [PEACE] = mock.now + 5 })
+check(not N.Is(PEACE), "allowed again in the app after it took the game's choice in")
+app({ [PEACE] = true }, { [PEACE] = mock.now + 5 })
+check(N.Is(PEACE), "taken in by the app: one list")
+check(#N.List() == 1 and N.List()[1].name == "Peacebloom", "listed by name")
+-- The oldest choices go, the list stays short.
+db.never = {}
+for i = 1, 305 do db.never[100000 + i] = 1000 + i end
+N.Set(PEACE, true)
+local n = 0
+for _ in pairs(db.never) do n = n + 1 end
+check(n == 300 and db.never[100001] == nil and db.never[PEACE], "300 choices kept: " .. n)
+db.never = nil
+AzerothCapitalAppData = nil
+
+-- ---------------------------------------------- out of the app's lists
+db.schematics[2330] = { name = "Minor Healing Potion", prof = "Alchemy", out = MINOR, min = 1, max = 1, r = { { PEACE, 1 }, { SILVER, 1 }, { VIAL, 1 } } }
+db.schematics[3170] = { name = "Elixir of Lion's Strength", prof = "Alchemy", out = LION, min = 1, max = 1, r = { { EARTH, 2 }, { VIAL, 1 } } }
+AzerothCapitalAppData = { generated = mock.now, market = ns.Scan.Market(), prices = { [PEACE] = { 100, 110, 50 }, [EARTH] = { 100, 110, 50 }, [MINOR] = { 500, 520, 50 }, [LION] = { 900, 950, 50 } }, deals = {}, chars = { [guid] = {
+	plan = { gold = 100000 },
+	shopping = { { i = PEACE, n = 5, max = 120, name = "Peacebloom", u = { { s = 2330, n = 1 } } }, { i = SILVER, n = 5, max = 120, name = "Silverleaf", u = { { s = 2330, n = 1 } } },
+		{ i = EARTH, n = 10, max = 120, name = "Earthroot", u = { { s = 3170, n = 2 } } } },
+	crafts = { { spell = 2330, n = 5, name = "Minor Healing Potion" }, { spell = 3170, n = 5, name = "Elixir of Lion's Strength" } },
+	posts = { { i = LION, n = 3, min = 800, normal = 900, max = 1200, name = "Elixir of Lion's Strength" } },
+	deals = { { i = SILVER, n = 5, max = 90, sell = 200, name = "Silverleaf" } }, leveling = {} } } }
+local function crafts() local out = {} for _, k in ipairs(ns.Lists().crafts) do out[#out + 1] = k.spell end return table.concat(out, " ") end
+local function ids(list) local out = {} for _, l in ipairs(list or {}) do out[#out + 1] = l.i end return table.concat(out, " ") end
+check(ns.Lists() == AzerothCapitalAppData.chars[guid], "nothing left out: the app's own table")
+check(crafts() == "2330 3170" and #Q.AppDeals() == 1, "both crafts, the bargain")
+N.Set(PEACE, true)
+check(crafts() == "3170", "a craft that asks for it goes: " .. crafts())
+check(ids(ns.Lists().shopping) == "765 2449", "its line goes from the shopping: " .. ids(ns.Lists().shopping))
+check(ns.Lists() == ns.Lists(), "worked out once")
+local buys = Q.BuyList()
+for _, e in ipairs(buys) do check(e.i ~= PEACE and not (e.i == SILVER and e.kind ~= "deal"), "nothing to buy for a craft left out: " .. tostring(e.i)) end
+local verdict = ns.Verdict(PEACE)
+check(verdict and verdict.kind == "never" and has(verdict.text, "Never this item"), "the tooltip says so, no advice")
+N.Set(SILVER, true)
+check(#Q.AppDeals() == 0, "a bargain on it goes")
+N.Set(LION, true)
+check(#ns.Lists().posts == 0 and crafts() == "" and A.Kept(LION), "never sold, never crafted")
+N.Set(LION, false)
+check(#ns.Lists().posts == 1 and crafts() == "3170" and not A.Kept(LION), "allowed again: back at once")
+N.Set(PEACE, false)
+N.Set(SILVER, false)
+check(ns.Lists() == AzerothCapitalAppData.chars[guid], "all back")
+AzerothCapitalAppData = nil
+
+-- ------------------------------ every other list and step that offers
+-- With the app: the plan's first step, the stock for the reset, the advice
+-- on the stock, a raid's shopping. Each is there before, gone after.
+do
+	local S, R, W = ns.Session, ns.Raid, ns.World
+	local d = { generated = mock.now, market = ns.Scan.Market(), prices = { [PEACE] = { 100, 110, 50 }, [LION] = { 900, 950, 50 } }, deals = {}, usual = { [LION] = 2000 },
+		reset = { lines = { { i = MINOR, n = 5, post = 5, make = 5, spell = 2330, name = "Minor Healing Potion", normal = 500, min = 400 }, { i = LION, n = 3, post = 3, name = "Elixir of Lion's Strength", normal = 900, min = 800 } } },
+		terminal = { stock = { { i = LION, n = 3, action = "sell", value = 2700, name = "Elixir of Lion's Strength", text = "Sell them." } } },
+		chars = { [guid] = { shopping = {}, crafts = {}, posts = {}, leveling = {}, today = { p10 = 1, p50 = 2, p90 = 3, first = { k = "craft", s = 2330, i = MINOR, n = 5, g = 0, v = 900, t = "Craft 5 Minor Healing Potion" } } } } }
+	AzerothCapitalAppData = d
+	ns.Touch()
+	local function flip(id, on) N.Set(id, on) mock.now = mock.now + 2 end
+	check(S.PlanStep() and S.PlanStep().s == 2330, "the plan's step: a craft")
+	flip(PEACE, true)
+	check(S.PlanStep() == nil, "a material never offered: not that craft")
+	check(not has(H.Hero().title, "Minor Healing Potion"), "nor in the one next step: " .. tostring(H.Hero().title))
+	flip(PEACE, false)
+	check(S.PlanStep() ~= nil, "allowed again: back")
+	flip(MINOR, true)
+	check(S.PlanStep() == nil, "what it makes never offered: not that craft")
+	check(ids(N.ResetLines()) == tostring(LION), "nor for the reset: " .. ids(N.ResetLines()))
+	flip(MINOR, false)
+	check(#N.ResetLines() == 2, "both lots of the reset")
+	flip(PEACE, true)
+	check(ids(N.ResetLines()) == tostring(LION), "a lot whose recipe asks for it goes")
+	flip(PEACE, false)
+	check(#T.StockAdvice(5) == 1, "the advice on the stock")
+	flip(LION, true)
+	check(#T.StockAdvice(5) == 0, "gone")
+	flip(LION, false)
+	local raid = { { i = LION, name = "Elixir of Lion's Strength", at = "auction", buy = 900, n = 2, held = 0 } }
+	local usual = ns.Usual
+	ns.Usual = function(id) return id == LION and 2000 or nil end
+	check(R.StockUp(raid) and R.StockUp(raid).i == LION, "a raid's elixir under its usual price: buy for more nights")
+	flip(LION, true)
+	check(R.StockUp(raid) == nil, "never that one")
+	flip(LION, false)
+	ns.Usual = usual
+	AzerothCapitalAppData = nil
+	-- What a merchant pays for the bags (the first scan's first step), what
+	-- a kill is worth, the other house's bargains.
+	local slot = C_Container.GetContainerItemInfo
+	local slots = C_Container.GetContainerNumSlots
+	C_Container.GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end
+	C_Container.GetContainerItemInfo = function(bag, i) if bag == 0 and i == 1 then return { itemID = EARTH, stackCount = 10, hyperlink = "|Hitem:2449::::::::|h[Earthroot]|h" } end end
+	mock.itemInfo[EARTH][9] = 50
+	local price = ns.Guard.VendorPrice
+	ns.Guard.VendorPrice = function(id) if id == EARTH then return 50 end return price(id) end
+	ns.Touch()
+	local before = ns.Welcome.BagsWorth()
+	flip(EARTH, true)
+	check(before == 500 and ns.Welcome.BagsWorth() == 0, "what the bags fetch: " .. tostring(before) .. " " .. tostring(ns.Welcome.BagsWorth()))
+	flip(EARTH, false)
+	ns.Guard.VendorPrice = price
+	C_Container.GetContainerItemInfo, C_Container.GetContainerNumSlots = slot, slots
+	local carry = ns.History.Carry
+	ns.History.Carry = function() return { { i = LION, n = 1, max = 100, sell = 200, p = 50, at = "neutral", to = "faction" } } end
+	check(#(T.Carry()) == 1, "one to carry to the other house")
+	flip(LION, true)
+	check(#(T.Carry()) == 0, "never that one either")
+	flip(LION, false)
+	ns.History.Carry = carry
+	db.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 1, items = { [LION] = { 950, 500, 5, 950, { 950, 500 } } } }
+	ns.Touch()
+	local worth = W.LootValue({ [LION] = 4 }, 0)
+	flip(LION, true)
+	check(worth > 0 and W.LootValue({ [LION] = 4 }, 0) == 0, "loot of it counts nothing: " .. tostring(worth))
+	flip(LION, false)
+	db.never, db.scan = nil, nil
+	ns.Touch()
+end
+
+-- ------------------------------------------------------ without the app
+db.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 10, items = {
+	[PEACE] = { 40, 500, 5, 40, { 40, 500 } }, [SILVER] = { 30, 500, 5, 30, { 30, 500 } }, [EARTH] = { 60, 500, 5, 60, { 60, 500 } }, [VIAL] = { 20, 500, 5, 20, { 20, 500 } },
+	[MINOR] = { 900, 5, 5, 900, { 900, 5 } }, [LION] = { 950, 5, 5, 950, { 950, 5 } },
+} }
+local c = ns.Char()
+c.recipes = { [2330] = true, [3170] = true }
+c.professions = { { name = "Alchemy", rank = 30, max = 75 } }
+ns.Planner.Listed()
+ns.Touch()
+local function known() local out = {} for _, r in ipairs(ns.CraftQueue.Recipes()) do out[r.spell] = true end return out end
+check(known()[2330] and known()[3170], "two recipes")
+local path = ns.Leveling.Path("Alchemy")
+local function uses(p, item) for _, s in ipairs(p.steps) do for _, m in ipairs(s.m or {}) do if m[1] == item then return true end end end return false end
+check(uses(path, PEACE), "the path uses Peacebloom")
+N.Set(PEACE, true)
+check(not known()[2330] and known()[3170], "the recipe that asks for it is offered no more")
+path = ns.Leveling.Path("Alchemy")
+check(not uses(path, PEACE) and has(table.concat(path.notes, " "), "Recipes left out because they use an item you never want offered: 1."), "nor is it on the path to 300, which says so")
+for _, o in ipairs(H.Opportunities(50)) do check(o.item ~= MINOR and o.item ~= PEACE, "nothing of it on Today: " .. tostring(o.key)) end
+local flips = ns.Resale.List()
+for _, o in ipairs(flips) do check(o.i ~= PEACE, "nor among what a merchant sells") end
+
+-- ------------------------------------------------- the menu and the list
+mock.printed = {}
+check(N.Menu(SILVER).page:GetText() == "Its auction page", "at the auction house the menu opens the item's page")
+N.CloseMenu()
+AuctionHouseFrame:Hide()
+local menu = N.Menu(SILVER)
+check(menu and menu:IsShown() and menu.title:GetText() == "Silverleaf" and menu.page:GetText() == "Copy the name" and menu.never:GetText() == "Never this item", "the menu of a row")
+menu.never:Click()
+check(N.Is(SILVER) and not menu:IsShown() and has(mock.printed[#mock.printed], "“Silverleaf”: never offered again"), "a click: never the item, and how back: " .. tostring(mock.printed[#mock.printed]))
+menu = N.Menu(SILVER)
+check(menu.never:GetText() == "Offer it again", "the menu of an item left out offers it back")
+menu.page:Click()
+check(ns.Items.Box():IsShown() and AzerothCapitalCopyEdit:GetText() == "Silverleaf", "its name to copy, as before")
+ns.Items.Box():Hide()
+local f = N.ShowList()
+check(f:IsShown() and f.rows[1].name:GetText() == "Peacebloom" and f.rows[2].name:GetText() == "Silverleaf" and not f.rows[3]:IsShown(), "the list, by name")
+f.rows[1].back:Click()
+check(not N.Is(PEACE) and f.rows[1].name:GetText() == "Silverleaf" and not f.rows[2]:IsShown(), "offered again from the list")
+ns.Command("never silverleaf")
+check(not N.Is(SILVER) and has(f.note:GetText(), "None. Right-click a row"), "/ac never with its name again: offered back")
+ns.Command("never Silverleaf")
+check(N.Is(SILVER), "/ac never <item>")
+ns.Command("unkeep Silverleaf")
+check(not N.Is(SILVER), "/ac unkeep allows it again too")
+f:Hide()
+ns.Command("never")
+check(f:IsShown(), "/ac never alone: the list")
+-- The options say how many, and open the list.
+N.Set(SILVER, true)
+f:Hide()
+ns.Options.Open()
+check(ns.Options.frame.never:GetText() == "Items never offered: 1", "the options count them: " .. tostring(ns.Options.frame.never:GetText()))
+ns.Options.frame.never:Click()
+check(f:IsShown(), "and open the list")
+
+-- ------------------------------------------- a right click on the rows
+T.Show()
+T.Select("today")
+local row = T.panes.today.opps.rows[1]
+row.o = { item = PEACE, what = "x" }
+local ran = 0
+row.click = function() ran = ran + 1 end
+row.OnClick(row, "RightButton")
+check(menu:IsShown() and menu.item == PEACE and ran == 0, "a right click on a row of Today: the item's menu, not the row's action")
+menu:Hide()
+row.OnClick(row, "LeftButton")
+check(ran == 1 and not menu:IsShown(), "a left click does what it did")
+row.o = { what = "x" }
+row.OnClick(row, "RightButton")
+check(ran == 1 and not menu:IsShown(), "a row of no item: nothing")
+local line = T.panes.production.crafts.rows[1]
+line.item, line.menu, line.click = EARTH, false, false
+line.OnClick(line, "RightButton")
+check(menu:IsShown() and menu.item == EARTH, "and on a row of the terminal's lists")
+
+io.write(string.format("never tests: %d passed, %d failed\n", passed, failures))
+os.exit(failures == 0 and 0 or 1)

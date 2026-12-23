@@ -231,6 +231,7 @@ local function schematicOf(T, id, name, profession)
 	if not s.outputItemID then return nil, { name = name, prof = profession, r = reagents } end
 	return { name = name, prof = profession, out = s.outputItemID, min = s.quantityMin or 1, max = s.quantityMax or s.quantityMin or 1, r = reagents }
 end
+ns.SchematicOf = schematicOf
 
 -- Recipes not learned yet are kept up to this many (every profession's).
 local MAX_UNLEARNED = 2000

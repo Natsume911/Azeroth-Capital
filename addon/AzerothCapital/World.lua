@@ -71,7 +71,8 @@ W.BLOCK = 30
 -- The kills, gatherings and casts an hour of the arithmetic said as such
 -- where nobody measured any («a 60 uccisioni l'ora»), and its range: from
 -- two thirds to one and a half times (kills: 40 to 90). Conventions, not
--- measures; the pack's own table (`P`, players' measured paces) wins.
+-- measures; the paces the players who share their results measured
+-- (AzerothCapitalWorldPace, beside the starting prices) win.
 W.TYPICAL = { c = 60, o = 30, f = 90 }
 W.TYPICAL_LOW, W.TYPICAL_HIGH = 2 / 3, 1.5
 -- How much of an hour's gold counts in the order, by where it comes from,
@@ -687,11 +688,12 @@ local function atHome(fn, ...)
 	return a, b
 end
 
--- What a stamp of the prices changes with: the scan, the app's data.
+-- What a stamp of the prices changes with: the scan, the app's data, what
+-- is never to be offered.
 local function priceStamp()
 	local s = ns.Scan and ns.Scan.Current and ns.Scan.Current()
 	local d = ns.AppData and ns.AppData()
-	return tostring(s and s.at) .. "|" .. tostring(d and d.generated)
+	return tostring(s and s.at) .. "|" .. tostring(d and d.generated) .. "|" .. tostring(ns.Never and ns.Never.Stamp())
 end
 
 -- What is kept for the prices known now (in combat: whatever was there).
@@ -712,6 +714,8 @@ local function fresh(e) return e ~= nil and ns.Now() - e.at < (e.loading and LOA
 -- whether it is bound or a quest item. Second value: the client does not
 -- know the item yet.
 local function itemInputs(itemID, ctx)
+	-- (What the player never wants to sell brings no gold: Never.lua.)
+	if ns.Never and ns.Never.Is(itemID) then return { quest = true } end
 	local G = ns.Guard
 	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 	local name, sell, classID, bind
@@ -1055,10 +1059,10 @@ function W.SpotPlace(key, m)
 end
 
 -- The pace of the arithmetic for a kind ("c", "o", "f") at the character's
--- level: the players' measured one when the pack has it, else W.TYPICAL.
+-- level: the players' measured one when there is, else W.TYPICAL.
 -- Returns the pace, its range and whether players measured it.
 function W.TypicalPace(kind, level)
-	local P = data and type(data.P) == "table" and data.P or nil
+	local P = type(AzerothCapitalWorldPace) == "table" and AzerothCapitalWorldPace or nil
 	local e = P and P[kind]
 	if kind == "c" and type(e) == "table" then e = e[W.Band(level)] end
 	if type(e) == "table" and num(e[1]) > 0 then

@@ -142,9 +142,12 @@ end
 -- What the bags are worth to a merchant, in copper (the one price known
 -- without an auction house).
 function W.BagsWorth()
-	local G = ns.Guard
+	local G, A = ns.Guard, ns.NativeAuction
 	local sum = 0
-	for id, n in pairs(bags()) do sum = sum + num(G and G.VendorPrice and G.VendorPrice(id)) * n end
+	for id, n in pairs(bags()) do
+		-- (Nothing of what the player keeps or never wants offered.)
+		if not (A and A.Kept and A.Kept(id)) then sum = sum + num(G and G.VendorPrice and G.VendorPrice(id)) * n end
+	end
 	return sum
 end
 

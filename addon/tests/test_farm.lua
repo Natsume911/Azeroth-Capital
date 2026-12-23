@@ -211,13 +211,13 @@ do
 	W.Farm()
 	check(has(table.concat(mock.printed, "\n"), "(Zone 1453 and beyond)") and has(table.concat(mock.printed, "\n"), "~20 min away"), "/ac farm says the way: " .. table.concat(mock.printed, "\n"):sub(1, 500))
 	-- A pack that knows the players' own pace: said as theirs.
-	world.P = { c = { [60] = { 80, 50, 110 } }, o = { 40, 20, 60 } }
+	AzerothCapitalWorldPace = { c = { [60] = { 80, 50, 110 } }, o = { 40, 20, 60 } }
 	W.lists = {}
 	local x = spots(60)[1]
 	check(x.pace == 80 and x.learnt and x.low == math.floor(x.v.per_kill * 50 + 0.5) and x.high == math.floor(x.v.per_kill * 110 + 0.5), "the pace other players measured at that level: " .. tostring(x.pace))
 	check(has(W.HourText(x), "at other players' pace (80 kills an hour): about "), "said as theirs: " .. W.HourText(x))
 	check(select(4, W.TypicalPace("c", 20)) == false and W.TypicalPace("c", 20) == 60 and W.TypicalPace("o", 20) == 40, "no measure of that level: the arithmetic")
-	world.P = nil
+	AzerothCapitalWorldPace = nil
 	W.lists = {}
 end
 
@@ -244,6 +244,13 @@ do
 	check(own.own == 2025 and own.per_kill == math.floor((40 * 2025 + 30 * second.v.per_kill) / 70 + 0.5) and here.hour == own.per_kill * 60, "all its loot over its minutes, weighed with the catalogue: " .. here.hour)
 	check(other and other.basis == "yours" and other.hour == math.floor(other.v.per_kill * 60 + 0.5) and other.low == other.hour, "the others at the player's own pace")
 	check(W.BestHour() == here.hour and W.BestHour(second.key) == nil, "the best measured, and none elsewhere")
+	-- What drops there, never to be offered: only the coins count, in the
+	-- list, in what was measured and so in what the farming is compared with.
+	ns.Never.Set(FANG, true)
+	check(W.OwnPace(second.key).own == 2000 and W.LootValue({ [FANG] = 10 }, 0) == 0, "an item never to be offered brings no gold: " .. W.OwnPace(second.key).own)
+	check(W.BestHour() == W.OwnPace(second.key).hour and W.BestHour() < here.hour, "the best measured follows")
+	ns.Never.Set(FANG, false)
+	check(W.OwnPace(second.key).own == 2025, "offered again: counted again")
 	-- A session of many sources is the main one's: its minutes count once.
 	local mixed = session(second.key, 1436, 40, 2000)
 	mixed.src[first.key] = "10;1000;"

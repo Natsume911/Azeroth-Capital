@@ -25,6 +25,7 @@ globals = {
 	"AzerothCapitalDB", "AzerothCapitalAppData", "AzerothCapitalAPI",
 	-- (The starting prices of AzerothCapital_World: read once, then let go.)
 	"AzerothCapitalWorldPrices",
+	"AzerothCapitalWorldPace",
 	"SLASH_AZEROTHCAPITAL1", "SLASH_AZEROTHCAPITAL2",
 	"BINDING_HEADER_AZEROTHCAPITAL", "BINDING_NAME_AZEROTHCAPITAL_NEXT", "BINDING_NAME_AZEROTHCAPITAL_TERMINAL", "BINDING_NAME_AZEROTHCAPITAL_CLOSE",
 	"AzerothCapital_Next", "AzerothCapital_Terminal", "AzerothCapital_CloseAll",
@@ -46,7 +47,7 @@ read_globals = {
 	"C_Reputation", "C_RestrictedActions", "C_Spell", "C_SuperTrack", "C_TaxiMap", "C_Timer", "C_TooltipInfo",
 	"C_TradeSkillUI", "C_Traits", "CalendarFrame", "ChatEdit_GetActiveWindow", "ChatEdit_InsertLink",
 	"ChatFontNormal", "ChatFrameUtil", "ChatFrame_OpenChat", "ClassTrainerFrame",
-	"ContainerFrameUtil_EnumerateContainerFrames", "ContainerFrame_GenerateFrame", "CreateFont", "CreateFrame",
+	"ContainerFrameUtil_EnumerateContainerFrames", "ContainerFrame_GenerateFrame", "CreateFont", "CreateFrame", "CreateVector2D",
 	"DeleteCursorItem", "ERR_AUCTION_EXPIRED_S", "ERR_AUCTION_SOLD_S", "ERR_TRADE_CANCELLED",
 	"ERR_TRADE_COMPLETE", "Enum", "EventRegistry", "GameFontHighlightSmall", "GameFontNormal",
 	"GameFontNormalSmall", "GameTooltip", "GetAddOnCPUUsage", "GetAddOnInfo", "GetAddOnMemoryUsage",
