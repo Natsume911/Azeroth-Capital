@@ -393,6 +393,8 @@ local function nearest(kept)
 			if not best or a < b or (a == b and ((best.cat and not r.cat) or ((best.cat and true or false) == (r.cat and true or false) and (r.npc or 0) < (best.npc or 0)))) then best, way, place = r, w, p end
 		end
 		o.npc, o.m, o.cat, o.place, o.way = best.npc, best.m, best.cat, place, way and math.max(0, way)
+		-- (`lot`: what this merchant asks for one purchase of it, of `per`.)
+		o.lot, o.per = tonumber(best.p), math.max(1, tonumber(best.n) or 1)
 	end
 	return kept.list
 end
@@ -400,7 +402,9 @@ end
 local function ownKey(merchants, scan, d, me)
 	return table.concat({ tostring(merchants), tostring(ns.MerchantStamp and ns.MerchantStamp()), tostring(scan and scan.at), tostring(ns.Scan and ns.Scan.Market()),
 		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")), tostring(me),
-		tostring(ns.World and ns.World.Loaded()), tostring(UnitLevel and UnitLevel("player")) }, "|")
+		tostring(ns.World and ns.World.Loaded()), tostring(UnitLevel and UnitLevel("player")),
+		-- (A merchant of the other faction's land counts while standing there.)
+		tostring(ns.World and ns.World.Abroad and ns.World.Abroad()) }, "|")
 end
 function R.OwnLines(pause)
 	local merchants = ns.db and ns.db.merchants
@@ -440,8 +444,7 @@ function R.OwnLines(pause)
 			local b = best[r.i]
 			if o and o.profit >= least() then
 				if not b or o.profit > b.profit or (o.profit == b.profit and o.n > b.n) then
-					-- (`lot`: what the merchant asks for one purchase of it.)
-					o.from, o.lot, o.per = { r }, tonumber(r.p), math.max(1, tonumber(r.n) or 1)
+					o.from = { r }
 					best[r.i] = o
 				elseif o.profit == b.profit and o.n == b.n then
 					b.from[#b.from + 1] = r

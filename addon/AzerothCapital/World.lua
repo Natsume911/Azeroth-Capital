@@ -1282,6 +1282,13 @@ local function open(d, m, here)
 	return not (ns.Gather and ns.Gather.TheirLand and ns.Gather.TheirLand(d, m, side))
 end
 
+-- The zone the character stands in when it is one nobody of its faction is
+-- sent to (open()), nil elsewhere: what W.Reachable answers changes there.
+function W.Abroad()
+	local here = data and hereMap(data)
+	return here and not open(data, here, nil) and here or nil
+end
+
 -- Whether zone `m` is within reach of the character's level (W.InReach)
 -- and its faction's to go to; true for a zone that says no level (a city).
 function W.Reachable(m)

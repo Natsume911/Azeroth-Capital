@@ -419,5 +419,33 @@ do
 	check(ns.Upper("d'où ça, prêtes, für Höhle, señal, più già, cœur, ß ÷") == "D'OÙ ÇA, PRÊTES, FÜR HÖHLE, SEÑAL, PIÙ GIÀ, CŒUR, ß ÷", "capitals: " .. ns.Upper("d'où ça, prêtes, für Höhle, señal, più già, cœur, ß ÷"))
 end
 
+-- ------------------------------------ the merchant, wherever one stands
+-- The best merchant is chosen from where the character is: one of the
+-- other faction's land only while standing there, and the nearest one's
+-- own lot, not the first's.
+do
+	local now, GOODS = 1784894400, 990504
+	local ns, mock = login({ now = now, player = { level = 20, money = 100000 }, before = function(mock)
+		mock.itemInfo[GOODS], mock.cachedItems[GOODS] = { "Demo Goods", 1, 5, 0, 20, 25, 7, 11, 0 }, true
+		mock.position = { map = 1411, x = 0.5, y = 0.5, name = "Durotar" }
+		dofile("world_fixture.lua")
+		local b = "1.60.1.71309"
+		AzerothCapitalWorldData.V = { [10] = { "Demo Orc", 1411, 1, 1, 0, b, { GOODS, 500, 5, 0 } }, [30] = { "Demo Near", 1429, 1, 1, 1, b, { GOODS, 100, 1, 0 } } }
+		AzerothCapitalWorldData.Z = { [1429] = { 1436 }, [1436] = { 1429 }, [1411] = { 1413 } }
+		AzerothCapitalWorldData.T = {}
+		for i = 1, 5 do AzerothCapitalWorldData.T[i] = { "Demo Grunt " .. i, 1411, 1, 1, 2, "alchemy" } end
+	end, save = { settings = { autoScan = false }, client = { build = "1.60.1.71309" }, scan = { market = "eu/normal/alliance", at = now - 60, listings = 9, items = { [GOODS] = { 900, 60, 90, 900, { 900, 60 }, 60 } } },
+		history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } } } })
+	local was = ns.Guard.Ask
+	ns.Guard.Ask = function(id) if id == GOODS then return 900, 900, 40, "scan" end return was(id) end
+	local o = ns.Resale.OwnLines()[1]
+	check(o and o.m == "Demo Orc" and o.lot == 500, "standing in Durotar, the merchant there: " .. tostring(o and o.m))
+	mock.position = { map = 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
+	o = ns.Resale.OwnLines()[1]
+	check(o and o.m == "Demo Near" and #o.from == 1, "back home, nobody is sent to Durotar: " .. tostring(o and o.m) .. " of " .. tostring(o and #o.from))
+	check(o and o.lot == 100 and o.per == 1, "and he asks for one at a time: " .. tostring(o and o.lot) .. " for " .. tostring(o and o.per))
+	ns.Guard.Ask, AzerothCapitalWorldData = was, nil
+end
+
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)
