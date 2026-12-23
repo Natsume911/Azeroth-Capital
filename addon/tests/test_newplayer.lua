@@ -164,8 +164,17 @@ do
 	r = row(ns)
 	check(r and r.later and has(r.what, "when you have") and ns.Home.Action(r) == nil, "a copper: last in the list, with the gold it asks: " .. tostring(r and r.what))
 	for _, t in ipairs(ns.Session.Tasks()) do check(t.key ~= "resale", "and never the guide's next step: " .. tostring(t.title)) end
-	-- The goal counts the same trip wherever the character stands.
-	check(ns.Goal ~= nil, "the goal is there")
+	-- A goal: a purchase today's gold does not pay is no step of it, and the
+	-- days ahead still count all the house takes.
+	for _, money in ipairs({ 1, 1100, 100000 }) do
+		ns = merchants(5, money)
+		only(ns, 60)
+		ns.Goal.Set(100 * 10000, 30, "usual")
+		local act
+		for _, a in ipairs(ns.Goal.Activities()) do if a.kind == "resale" then act = a end end
+		check(act and act.unit == 500 and math.abs(act.capHour * act.cap / 60 - 1500) < 1e-6, money .. " copper: a purchase of five, fifteen a day: " .. tostring(act and act.unit) .. " " .. tostring(act and act.capHour * act.cap / 60))
+		for _, x in ipairs(ns.Goal.Steps().steps) do check(not has(x.text, "when you have"), "no step that waits for gold: " .. tostring(x.text)) end
+	end
 end
 
 -- ------------------------------------------------- the deposit of a post

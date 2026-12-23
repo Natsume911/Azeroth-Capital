@@ -511,6 +511,9 @@ local function resales(out)
 			gold = num(o.profit) * n, sale = (saleOf(o.i, n, o.sold)),
 			legs = { { at = "merchant", spot = spot, work = A.merchantBuy, travel = num(o.way) > 0 and o.way or nil }, { at = "auction", work = A.post } },
 			item = o.i, spot = spot, cost = tonumber(o.buy) and o.buy * n or nil, later = later, n = n,
+			-- (For the goal's days ahead, with more gold: how many the house
+			-- takes a day, and what the merchant asks for one purchase.)
+			most = math.max(1, num(o.n)), lot = tonumber(o.lot),
 			click = function()
 				if spot and ns.Places and ns.Places.Go then ns.Places.Go(spot) elseif ns.Terminal then ns.Terminal.ShowItem(o.i) end
 			end,

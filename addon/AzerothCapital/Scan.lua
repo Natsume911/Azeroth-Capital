@@ -83,8 +83,11 @@ end
 local function firstEnd(count)
 	if not S.first then return end
 	S.first = nil
-	ns.Notify("scan", string.format(ns.T("Prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.",
-		"Prices read: %d items. Hover over an item: the tooltip says what to do with it. Then open your profession: each recipe shows what it earns."), count),
+	local text = string.format(ns.T("Prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne.", "Prices read: %d items. Hover over an item: the tooltip says what to do with it."), count)
+	-- (To who has a profession still to open.)
+	local W = ns.Welcome
+	if W and W.Unread and #W.Unread() > 0 then text = text .. " " .. ns.T("Poi apri la tua professione: ogni ricetta mostra quanto rende.", "Then open your profession: each recipe shows what it earns.") end
+	ns.Notify("scan", text,
 		{ key = "scan", action = "today", urgent = true, short = ns.T("Prezzi letti: passa il mouse su un oggetto", "Prices read: hover over an item") })
 end
 

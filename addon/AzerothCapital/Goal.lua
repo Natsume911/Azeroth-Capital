@@ -1437,6 +1437,10 @@ local function rowActivities(out)
 				end
 			elseif o.kind == "service" then
 				cost = 0
+			elseif o.kind == "resale" and cost and num(o.n) > 0 then
+				-- (The row says as many as today's gold pays for.)
+				local f = math.max(1, num(o.most) / o.n)
+				gold, cost, unit = gold * f, cost * f, tonumber(o.lot)
 			elseif o.kind == "craft" and not cost then
 				-- The app's line: its materials ready (nothing to buy) or
 				-- their cost not known here (left out).
@@ -1445,7 +1449,7 @@ local function rowActivities(out)
 				cost = (not buys) and 0 or nil
 			end
 			if cost then
-				local n = math.max(1, num(o.n))
+				local n = math.max(1, num(o.n), o.kind == "resale" and num(o.most) or 1)
 				unit = unit or (cost > 0 and cost / n or 0)
 				-- A craft of reagents the bags hold: once (the next one's
 				-- reagents are to buy), its gold when the products sell.
