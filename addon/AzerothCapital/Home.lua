@@ -138,7 +138,7 @@ function H.Reach(kind, here, spot, map)
 	end
 	if map and ns.Places and ns.Places.Find then
 		for _, p in ipairs(ns.Places.Find(kind)) do
-			if tonumber(p.map) == map then return "near" end
+			if tonumber(p.map) == map and not (kind == "auction" and ns.Session and ns.Session.SameHouse and not ns.Session.SameHouse(p)) then return "near" end
 		end
 	end
 	return "far"

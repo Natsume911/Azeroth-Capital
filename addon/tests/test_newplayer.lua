@@ -305,5 +305,33 @@ do
 	check(has(sub, "nothing yet"), "without figures, the session")
 end
 
+-- -------------------------------------------------- the day after
+-- The first scan's "Your first step" is of its moment: gone at the next
+-- login, where Today says today's.
+do
+	local ns, mock = login({ now = 1784894400 })
+	ns.Notify("scan", "Your first step: Post 4 items", { key = "first", action = "today" })
+	ns.Notify("scan", "Prices read", { key = "scan" })
+	mock.now = mock.now + 20 * 3600
+	ns.Session.LoginNews()
+	local keys = {}
+	for _, e in ipairs(ns.db.news or {}) do keys[e.key or "?"] = true end
+	check(not keys.first and keys.scan, "yesterday's first step is no news")
+end
+
+-- ------------------------------------- the way to the auction house
+-- In the jungle, Booty Bay's auctioneer is the nearest ever opened; the
+-- figures are the faction house's, and so is the way.
+do
+	local ns, mock = login({ now = 1784894400, before = function(mock) mock.position = { map = 1434, x = 0.35, y = 0.11, name = "Stranglethorn Vale" } end })
+	ns.db.places = { ["npc:1"] = { k = "auction", n = "Auctioneer Demo", id = 1, map = 1434, x = 28, y = 76, z = "Stranglethorn Vale", h = "neutral", at = 1784894300 } }
+	local p = ns.Session.PlaceFor("auction")
+	check(p and p.h ~= "neutral", "not Blackwater's: " .. tostring(p and p.n))
+	check(ns.Home.Reach("auction", nil, nil, 1434) == "far", "nor its minutes")
+	ns.CurrentHouse = function() return "neutral" end
+	p = ns.Session.PlaceFor("auction")
+	check(p and p.h == "neutral" and ns.Home.Reach("auction", nil, nil, 1434) == "near", "in the goblins' town, theirs, whose prices are said there")
+end
+
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

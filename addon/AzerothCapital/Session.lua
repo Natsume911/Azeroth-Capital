@@ -177,9 +177,18 @@ for place, events in pairs({
 	end)
 end
 
+-- Whether a place is an auction house of the market the figures are of: the
+-- app's, else the one the character is at or belongs to.
+function S.SameHouse(p)
+	local d = ns.AppData()
+	local market = d and type(d.market) == "string" and d.market or ns.Scan and ns.Scan.Market and ns.Scan.Market()
+	return (type(market) == "string" and market:match("(%a+)$") == "neutral") == (p.h == "neutral")
+end
+
 -- The nearest place known of a kind ("auction", "mail", "bank",
 -- "merchant", "trainer"); a merchant who sells `item` when given; for the
--- auction house, the one whose prices the app sent first.
+-- auction house, the one whose prices the figures are of first
+-- (Blackwater's, opened once and nearer, is another market's).
 function S.PlaceFor(kind, item)
 	local P = ns.Places
 	if not (P and P.Find) then return nil end
@@ -194,11 +203,7 @@ function S.PlaceFor(kind, item)
 		return nil
 	end
 	if kind == "auction" then
-		local d = ns.AppData()
-		local want = d and type(d.market) == "string" and d.market:match("(%a+)$")
-		for _, p in ipairs(want and list or {}) do
-			if (want == "neutral") == (p.h == "neutral") then return p end
-		end
+		for _, p in ipairs(list) do if S.SameHouse(p) then return p end end
 	end
 	return list[1]
 end
@@ -1255,6 +1260,8 @@ end
 -- key): read once, it stays read while it says the same.
 function S.LoginNews()
 	if not ns.Notify then return end
+	-- (The first scan's step was the one of that moment: Today has today's.)
+	if ns.News then ns.News.Forget("first") end
 	-- (Not on the usual prices alone, before any scan: Today and the bar say
 	-- the one thing to do, and it is not to sell at a price nobody asks.)
 	local day = not (S.OldPrices() and not ns.Scan.ForHouse(ns.Scan.Market())) and S.DayLine(false)
