@@ -85,6 +85,7 @@ struct TodayView: View {
             }
             .padding(Theme.page)
         }
+        .onAppear { restore() }
         .task(id: "\(model.revision)|\(model.market.house)") { await load() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadToday() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadReset() }
@@ -126,17 +127,58 @@ struct TodayView: View {
         }
     }
 
+    /// What the kept answers were asked for.
+    private var answersKey: String {
+        "\(model.demoMode)|\(model.market.region)/\(model.market.ruleset)/\(model.market.house)|\(model.craftingCharacter ?? "")"
+    }
+
+    /// The page's blocks loaded together (`load`).
+    private struct Blocks {
+        let stock: [StockAdviceInfo]
+        let deals: CapitalCore.TradingView?
+        let events: [GameEventInfo]
+        let gold: GoldTodayInfo?
+    }
+
+    /// Opened again: what the page showed when it was left, until the new
+    /// answers are in, so a plan that takes a moment to work out does not
+    /// start from an empty page every time.
+    private func restore() {
+        let key = answersKey
+        if !todayLoaded, let t = model.keptAnswers["plan|" + key] as? TodayPlanInfo {
+            today = t
+            todayLoaded = true
+        }
+        if !resetLoaded, let r = model.keptAnswers["reset|" + key] as? ResetStockInfo {
+            reset = r
+            resetLoaded = true
+        }
+        if !loaded, let b = model.keptAnswers["blocks|" + key] as? Blocks {
+            stock = b.stock
+            deals = b.deals
+            events = b.events
+            gold = b.gold
+            loaded = true
+        }
+        if professions.isEmpty, let p = model.keptAnswers["professions|" + key] as? [GoalChoiceInfo] { professions = p }
+    }
+
     /// The stock for the reset, on its own: the panel shows once it is in.
     private func loadReset() async {
         let market = model.market
+        let key = answersKey
         reset = await model.quietCall { try $0.resetStock(market: market) }
         resetLoaded = true
+        if let reset { model.keptAnswers["reset|" + key] = reset }
     }
 
     /// The professions still under 300, the first four, for their panel.
     private func loadProfessions() async {
+        let key = answersKey
         let all = await model.quietCall { try $0.goalChoices() } ?? []
         professions = Array(all.filter { $0.kind == "profession" }.prefix(4))
+        // Left before the end: what is missing is not an answer.
+        if !Task.isCancelled { model.keptAnswers["professions|" + key] = professions }
     }
 
     /// Whether the stock for the reset has lines, so its panel shows.
@@ -150,18 +192,22 @@ struct TodayView: View {
     private func loadToday() async {
         let market = model.market
         let character = model.craftingCharacter
+        let key = answersKey
         today = await model.quietCall { try $0.todayPlan(market: market, characterId: character) }
         todayLoaded = true
+        if let today { model.keptAnswers["plan|" + key] = today }
     }
 
     private func load() async {
         let market = model.market
+        let key = answersKey
         let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
         stock = await model.quietCall { try $0.stockAdvice(market: market) } ?? []
         deals = await model.quietCall { try $0.trading(market: market, budget: nil) }
         events = await model.quietCall { try $0.upcomingEvents(market: market) } ?? []
         gold = await model.quietCall { try $0.goldToday(dayStart: dayStart) }
         loaded = true
+        if !Task.isCancelled { model.keptAnswers["blocks|" + key] = Blocks(stock: stock, deals: deals, events: events, gold: gold) }
     }
 
     // ---------------------------------------------------- level of detail

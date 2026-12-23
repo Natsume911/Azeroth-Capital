@@ -165,7 +165,7 @@ export const movesHelp = () =>
 /** What the prices alone say: the items the most gold changes hands for in a day, and the big moves among the first 200 of them; each opens on Market. */
 export function PricesAlone(p: { data: Dashboard | undefined }) {
   const ready = (p.data?.quote_count ?? 0) > 0;
-  const table = useLoad(async () => (ready ? await engine.marketTable(market(), "", "turnover", MOVES_AMONG, "", true) : null), [ready], { quiet: true });
+  const table = useLoad(async () => (ready ? await engine.marketTable(market(), "", "turnover", MOVES_AMONG, "", true) : null), [ready], { quiet: true, keep: "most_traded" });
   if (!ready || (!table.data && !table.loading)) return null;
   if (!table.data) return <Spinner />;
   const rows = table.data.rows.slice(0, 6);

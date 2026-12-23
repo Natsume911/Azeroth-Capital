@@ -65,6 +65,9 @@ final class AppModel: ObservableObject {
     /// The recipes the search looks in, the production data's, kept until
     /// the data or the market change.
     var searchRecipes: (key: String, crafts: [Craft])?
+    /// Today's last answers, by what they were asked for: the page opened
+    /// again shows them while the new ones are worked out (TodayView).
+    var keptAnswers: [String: Any] = [:]
     @Published var settings: AppSettings?
     @Published var market = MarketId(region: "eu", ruleset: "normal", house: "alliance")
     @Published var dashboard: Dashboard?

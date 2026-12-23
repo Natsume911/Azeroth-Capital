@@ -83,13 +83,13 @@ function Unconnected(p: { d: Dashboard | undefined }) {
 function Overview(p: { d: Dashboard }) {
   const d = p.d;
   const [wealthDays, setWealthDays] = useState(30);
-  const gold = useLoad(() => engine.goldToday(dayStart()), []);
-  const trend = useLoad(() => engine.marketTrend(market()), []);
+  const gold = useLoad(() => engine.goldToday(dayStart()), [], { keep: "gold_today" });
+  const trend = useLoad(() => engine.marketTrend(market()), [], { keep: "market_trend" });
   // The day's moves among what people really trade, as before the first character (PricesAlone).
-  const movers = useLoad(async () => (await engine.marketTable(market(), "", "turnover", MOVES_AMONG, "", true)).rows, [], { quiet: true });
-  const cooldowns = useLoad(() => engine.cooldowns(market()), []);
-  const stock = useLoad(() => engine.stockAdvice(market()), []);
-  const events = useLoad(() => engine.upcomingEvents(market()), []);
+  const movers = useLoad(async () => (await engine.marketTable(market(), "", "turnover", MOVES_AMONG, "", true)).rows, [], { quiet: true, keep: "traded" });
+  const cooldowns = useLoad(() => engine.cooldowns(market()), [], { keep: "cooldowns" });
+  const stock = useLoad(() => engine.stockAdvice(market()), [], { keep: "stock_advice" });
+  const events = useLoad(() => engine.upcomingEvents(market()), [], { keep: "upcoming_events" });
   const wealth = useLoad(() => engine.goldHistory(wealthDays), [wealthDays]);
 
   const eventList = events.data ?? [];

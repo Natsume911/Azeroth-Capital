@@ -52,14 +52,13 @@ function DayPage() {
   const character = nav.craftingCharacter;
   // As the Mac's quietCall: a call that fails says nothing, the block says
   // in place what is missing. Each block shows as soon as its data is in.
-  const quiet = { quiet: true };
-  const today = useLoad(() => engine.todayPlan(market(), character), [character], quiet);
-  const stock = useLoad(() => engine.stockAdvice(market()), [], quiet);
-  const deals = useLoad(() => engine.trading(market(), null), [], quiet);
-  const events = useLoad(() => engine.upcomingEvents(market()), [], quiet);
-  const goldToday = useLoad(() => engine.goldToday(dayStart()), [], quiet);
+  const today = useLoad(() => engine.todayPlan(market(), character), [character], { quiet: true, keep: `today_plan|${character}` });
+  const stock = useLoad(() => engine.stockAdvice(market()), [], { quiet: true, keep: "stock_advice" });
+  const deals = useLoad(() => engine.trading(market(), null), [], { quiet: true, keep: "trading" });
+  const events = useLoad(() => engine.upcomingEvents(market()), [], { quiet: true, keep: "upcoming_events" });
+  const goldToday = useLoad(() => engine.goldToday(dayStart()), [], { quiet: true, keep: "gold_today" });
   const { data: dashboard, loading: dashboardLoading } = useDashboard();
-  const reset = useLoad(() => engine.resetStock(market()), [], quiet);
+  const reset = useLoad(() => engine.resetStock(market()), [], { quiet: true, keep: "reset_stock" });
   /** Loaded once (a reload keeps the last answer on screen). */
   const done = (l: { loading: boolean; data: unknown }) => !l.loading || l.data !== undefined;
   // Undefined until the dashboard answers (nothing is said to be missing before), null when it could not.
@@ -1450,7 +1449,7 @@ function StockPanel(p: { stock: StockAdviceInfo[]; loaded: boolean }) {
  * Nothing when no character has one.
  */
 function LevelPanel() {
-  const choices = useLoad(() => engine.goalChoices(), [], { quiet: true });
+  const choices = useLoad(() => engine.goalChoices(), [], { quiet: true, keep: "goal_choices" });
   const list = (choices.data ?? []).filter((c) => c.kind === "profession").slice(0, 4);
   if (list.length === 0) return null;
   return (

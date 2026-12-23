@@ -380,7 +380,7 @@ function SessionRow(p: { s: FarmSessionDto }) {
 export function WhereToFarm() {
   const [characterId, setCharacterId] = useState<string | null>(null);
   const characters = useLoad(() => engine.characters(), [], { quiet: true });
-  const farm = useLoad<FarmIndexDto>(() => engine.farmIndex(market(), characterId), [characterId], { quiet: true });
+  const farm = useLoad<FarmIndexDto>(() => engine.farmIndex(market(), characterId), [characterId], { quiet: true, keep: `farm_index|${characterId}` });
   const [open, setOpen] = useState<string | null>(null);
   const f = farm.data;
   const list = (characters.data ?? []).filter((c) => !c.id.startsWith("bnet-"));
