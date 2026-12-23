@@ -209,6 +209,17 @@ do
 	own = Q.OwnPosts()
 	check(#own == 1 and own[1].normal == 500 and own[1].min == 400 and own[1].market == nil, "after two expired it is offered at the market's price, not left out: " .. tostring(own[1] and own[1].normal))
 	record()
+	-- A market reset that ended: the week's middle price is the reset's, and
+	-- the sell window follows the market; so does the list.
+	week(POTION, { 500, 505, 1600, 1610, 1600, 1590 })
+	ns.Touch()
+	mock.now = mock.now + 2
+	own = Q.OwnPosts()
+	check(H.Usual(POTION) >= 1500 and G.SellPrice(POTION, 20).price == 499, "back from a reset, the sell window follows the market: " .. tostring(H.Usual(POTION)) .. " " .. tostring(G.SellPrice(POTION, 20).price))
+	check(#own == 1 and own[1].normal == 500 and own[1].min == 400, "and the bags' list still offers it: " .. tostring(own[1] and own[1].normal))
+	week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+	ns.Touch()
+	mock.now = mock.now + 2
 
 	local hold, usual = Q.Hold(POTION, 500, 400)
 	check(hold == "dip" and usual == 1000, "undercut by a dump: wait, not post again: " .. tostring(hold))

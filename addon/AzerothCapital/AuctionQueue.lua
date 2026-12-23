@@ -422,8 +422,8 @@ Q.FindInBags = findInBags
 -- above a ceiling (one and a half times the usual price), and no more
 -- than a day's sales when the addon knows them, what is on sale of it
 -- already (Auctions.lua) counted in. While someone sells it low, the price
--- is the one held (Guard.lua G.Hold); once two auctions at it expired, the
--- market's, whatever the usual price.
+-- is the one held (Guard.lua G.Hold); once two auctions at it expired, or
+-- when the usual price is a market reset's that ended, the market's.
 Q.FLOOR = 0.8
 
 -- The band to post an item at `ask` in without the app: { min, normal, max,
@@ -434,7 +434,9 @@ local function ownBand(itemID, ask, source)
 	local usual = ns.Usual and ns.Usual(itemID)
 	local least = G.MerchantFloor(G.VendorPrice(itemID), G.Cut()) or 0
 	local hold = G.HOLD_SOURCES[source or ""] and G.Hold(itemID, ask) or nil
-	if not hold and usual and ask < usual * G.HOLD_UNDER and G.Expired(itemID) >= G.HOLD_TRIES then usual = nil end
+	-- (No floor from a usual price the item came down from for good: a market
+	-- reset that ended, G.LevelPrice, or two auctions that expired.)
+	if not hold and usual and ask < usual * G.HOLD_UNDER and (not G.LevelPrice(itemID) or G.Expired(itemID) >= G.HOLD_TRIES) then usual = nil end
 	local normal = hold and hold.price or ask
 	local min = math.max(math.floor((usual or ask) * Q.FLOOR), least)
 	local max = math.floor((usual or ask) * (ns.USUAL_CEILING or 1.5) + 0.5)
