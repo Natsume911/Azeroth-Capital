@@ -2182,7 +2182,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!(kept.iter().map(|d| d.cost).collect::<Vec<_>>(), ints("cost"), "{c:?}");
     }
     // Crafting to disenchant: the third outlet, and the player's own
-    // disenchants in place of the estimate from 20 of them.
+    // disenchants beside the estimate.
     let craft_de = parity.get("craft_de").and_then(|v| v.as_table()).unwrap();
     let de_group = |k: &str| -> Vec<capital_savedvars::lua::LuaTable> {
         let l = craft_de.get(k).and_then(|v| v.as_table()).unwrap();
@@ -2205,7 +2205,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!((v.revenue, v.cost, v.profit), (int(c, "revenue"), int(c, "cost"), int(c, "profit")), "figures of {c:?}");
     }
     let observed = de_group("observed");
-    assert!(observed.len() >= 6);
+    assert!(observed.len() >= 16);
     for c in &observed {
         let cut = int(c, "cut").unwrap() as u32;
         let lines = list(c, "r");
@@ -2213,7 +2213,17 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let unit = |item: u32| lines.iter().find(|r| int(r, "item") == Some(i64::from(item))).and_then(|r| capital_core::disenchant::result_unit(int(r, "ask"), int(r, "vendor"), cut));
         let own = capital_core::disenchant::observed_value(&band, unit);
         assert_eq!(own, int(c, "own"), "average of {c:?}");
-        let (value, n) = capital_core::disenchant::expected_with_observed(int(c, "estimate"), own, band.n);
+        let quality = match int(c, "q") {
+            Some(2) => Some(capital_core::item::Quality::Uncommon),
+            Some(3) => Some(capital_core::item::Quality::Rare),
+            Some(4) => Some(capital_core::item::Quality::Epic),
+            _ => None,
+        };
+        let gear = if c.get("gear").and_then(|g| g.as_str()) == Some("weapon") { capital_core::disenchant::Gear::Weapon } else { capital_core::disenchant::Gear::Armor };
+        let rules = quality.map_or(&[][..], |q| capital_core::disenchant::yields(q, gear, int(c, "ilvl").unwrap_or(0) as u32));
+        let dropped = capital_core::disenchant::contradicted(rules, &band);
+        assert_eq!(dropped, c.get("dropped").and_then(|d| d.as_bool()).unwrap_or(false), "rules contradicted in {c:?}");
+        let (value, n) = capital_core::disenchant::expected_with_observed(int(c, "estimate"), own, band.n, dropped);
         assert_eq!((value, n.map(i64::from)), (int(c, "value"), int(c, "observed")), "value of {c:?}");
     }
 }

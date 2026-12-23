@@ -384,16 +384,17 @@ do
 	scan(ITEMS)
 	check(#deLines() == 1, "back with its sales")
 
-	-- With 34 disenchants of its band recorded, their average stands: 1g 1s
-	-- 47c at today's prices, a ceiling of 81s 17c, four within it.
+	-- With 34 disenchants of its band recorded, 1g 1s 47c each at today's
+	-- prices, beside the rules' 60 at 94s: 96s 70c, a ceiling of 77s 36c,
+	-- three within it.
 	AzerothCapitalDB.disenchants = { bands = { ["2:armor:35"] = { n = 34, r = { [SOUL] = 100, [LESSER_MYSTIC] = 10, [SMALL_GLOWING] = 2 } } }, log = {} }
 	mock.now = mock.now + 1
 	scan(ITEMS)
 	local seen = deLines()[1]
-	check(seen and seen.sell == 10147 and seen.observed == 34 and seen.max == 8117 and seen.n == 4, "the observed average: " .. (seen and string.format("%s %s %s %s", seen.sell, tostring(seen.observed), seen.max, seen.n) or "none"))
-	check(seen and D.AverageText(seen) == "in media 1g 1s l'uno, osservato su 34", "said so: " .. tostring(seen and D.AverageText(seen)))
+	check(seen and seen.sell == 9670 and seen.observed == 34 and seen.max == 7736 and seen.n == 3, "the player's own in the figure: " .. (seen and string.format("%s %s %s %s", seen.sell, tostring(seen.observed), seen.max, seen.n) or "none"))
+	check(seen and D.AverageText(seen) == "in media 96s 70c l'uno, contati i tuoi disincanti: 34", "said so: " .. tostring(seen and D.AverageText(seen)))
 	ns.SetLanguage("en")
-	check(seen and D.AverageText(seen) == "on average 1g 1s each, observed over 34", "in English: " .. tostring(seen and D.AverageText(seen)))
+	check(seen and D.AverageText(seen) == "on average 96s 70c each, your disenchants counted: 34", "in English: " .. tostring(seen and D.AverageText(seen)))
 	ns.SetLanguage("it")
 	AzerothCapitalDB.disenchants = nil
 	mock.now = mock.now + 1

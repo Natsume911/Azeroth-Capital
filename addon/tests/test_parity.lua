@@ -273,10 +273,12 @@ for i, c in ipairs(craftDe.observed or {}) do
 	end
 	local own, n = De.ObservedValue(seen, function(id) return units[id] end)
 	check(own == c.own, string.format("craft_de observed %d: average %s, not %s", i, tostring(own), tostring(c.own)))
-	local value, observed = De.Counted(c.estimate, own, n)
+	local dropped = De.Contradicted(De.Yields(c.q, c.gear, c.ilvl), seen)
+	check(dropped == (c.dropped or false), string.format("craft_de observed %d: the rules contradicted %s, not %s", i, tostring(dropped), tostring(c.dropped or false)))
+	local value, observed = De.Counted(c.estimate, own, n, dropped)
 	check(value == c.value and observed == c.observed, string.format("craft_de observed %d: %s over %s, not %s over %s", i, tostring(value), tostring(observed), tostring(c.value), tostring(c.observed)))
 end
-check(#(craftDe.observed or {}) >= 6, "craft_de observed cases")
+check(#(craftDe.observed or {}) >= 16, "craft_de observed cases")
 
 -- A merchant's offer: the newest build's, the character's own price.
 local Re = ns.Resale

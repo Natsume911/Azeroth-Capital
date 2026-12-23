@@ -15,9 +15,9 @@ import { BandFigure, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemI
 import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
-/** "Disenchanted by Liraen: on average, estimate" (or "observed over 34"). */
+/** "Disenchanted by Liraen: on average, estimate" (and "34 of yours counted"). */
 function disenchantTitle(who: string | null, observed: number | null): string {
-  const basis = observed !== null ? Lf("in media, osservato su {observed} tuoi disincanti", "on average, observed over {observed} of your disenchants", { observed }) : L("in media, stima dalle regole del gioco", "on average, an estimate from the game's rules");
+  const basis = observed !== null ? Lf("in media, contati i tuoi disincanti: {observed}", "on average, your disenchants counted: {observed}", { observed }) : L("in media, stima dalle regole del gioco", "on average, an estimate from the game's rules");
   return who ? Lf("Lo disincanta {who}: {basis}.", "{who} disenchants it: {basis}.", { who, basis }) : Lf("Da disincantare: {basis}.", "To disenchant: {basis}.", { basis });
 }
 
@@ -504,7 +504,7 @@ function CraftDetail(p: { craft: Craft }) {
             <span title={disenchantTitle(craft.disenchanter, craft.disenchant_observed)}>
               {row(
                 craft.disenchant_observed !== null
-                  ? Lf("Disincantato (in media, osservato su {disenchant_observed})", "Disenchanted (on average, observed over {disenchant_observed})", { disenchant_observed: craft.disenchant_observed })
+                  ? Lf("Disincantato (in media, contati i tuoi: {disenchant_observed})", "Disenchanted (on average, yours counted: {disenchant_observed})", { disenchant_observed: craft.disenchant_observed })
                   : L("Disincantato (in media, stima)", "Disenchanted (on average, estimate)"),
                 <Coins copper={craft.disenchant_net} />,
               )}

@@ -78,7 +78,7 @@
  "; so far your gold has not grown": "; jusqu'ici ton or n'a pas augmenté",
  "; the auction house takes the loot of about {k} {many} a day, beyond that {gold} {each}": "; l'hôtel des ventes absorbe le butin d'environ {k} {many} par jour, au-delà {gold} {each}",
  "; the whole market {m}": "; tout le marché {m}",
- "; value: the average of your {n} disenchants of this band": "; valeur : la moyenne de tes {n} désenchantements de cette tranche",
+ "; your disenchants of this band counted: {n}": "; tes désenchantements de cette tranche comptés : {n}",
  "; {n} items without a price not counted": "; {n} objets sans prix non comptés",
  "A bargain: it costs less than usual, you buy it and post it again.": "Une bonne affaire : elle coûte moins que d'habitude, tu l'achètes et la remets en vente.",
  "A batch of crafts: what its units fetch, less the materials and the deposits it may lose.": "Un lot de fabrications : ce que rapportent ses unités, moins les composants et les dépôts qu'il peut perdre.",

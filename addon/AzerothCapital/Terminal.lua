@@ -484,7 +484,7 @@ function T.DealLines(limit)
 			local tip = { name,
 				string.format(ns.T("Da disincantare: compra fino a %d, a non più di %s l'uno.", "To disenchant: buy up to %d, at no more than %s each."), n, money(max)),
 				string.format(ns.T("Disincantato rende %s.", "Disenchanted it gives %s."), average or money(sell)),
-				observed and ns.T("La media dei tuoi disincanti di questa fascia, ai prezzi di oggi dopo il taglio.", "The average of your own disenchants of this band, at today's prices after the cut.")
+				observed and ns.T("Stima dalle regole del gioco e dai tuoi disincanti di questa fascia, ai prezzi di oggi dopo il taglio.", "An estimate from the game's rules and your own disenchants of this band, at today's prices after the cut.")
 					or ns.T("Stima dalle regole del gioco, ai prezzi di oggi dopo il taglio.", "An estimate from the game's rules, at today's prices after the cut."),
 				ns.T("Il Disincanto lo lanci tu, dalle borse.", "You cast Disenchant yourself, from your bags.") }
 			if own then tip[#tip + 1] = ns.T("Dalla tua scansione di questa casa d'aste.", "From your scan of this auction house.") end

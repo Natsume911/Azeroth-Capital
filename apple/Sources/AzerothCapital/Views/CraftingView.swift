@@ -429,7 +429,7 @@ struct CraftDetail: View {
                     row(L("Incassi all'asta (dopo il taglio della casa d'aste)", "Takings at auction (after the auction house cut)"), Fmt.coins(craft.revenueNet))
                     if let m = craft.merchantNet { row(L("Dal mercante", "From a merchant"), Fmt.coins(m)) }
                     if let de = craft.disenchantNet {
-                        row(craft.disenchantObserved.map { Lf("Disincantato (in media, osservato su {disenchant_observed})", "Disenchanted (on average, observed over {disenchant_observed})", ["disenchant_observed": "\($0)"]) } ?? L("Disincantato (in media, stima)", "Disenchanted (on average, estimate)"), Fmt.coins(de))
+                        row(craft.disenchantObserved.map { Lf("Disincantato (in media, contati i tuoi: {disenchant_observed})", "Disenchanted (on average, yours counted: {disenchant_observed})", ["disenchant_observed": "\($0)"]) } ?? L("Disincantato (in media, stima)", "Disenchanted (on average, estimate)"), Fmt.coins(de))
                             .help(disenchantTitle(craft.disenchanter, craft.disenchantObserved))
                     }
                     row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sellThrough))
@@ -1424,9 +1424,9 @@ struct PathStepRow: View {
     }
 }
 
-/// "Disenchanted by Liraen: on average, estimate" (or "observed over 34").
+/// "Disenchanted by Liraen: on average, estimate" (and "34 of yours counted").
 private func disenchantTitle(_ who: String?, _ observed: UInt32?) -> String {
-    let basis = observed.map { Lf("in media, osservato su {observed} tuoi disincanti", "on average, observed over {observed} of your disenchants", ["observed": "\($0)"]) }
+    let basis = observed.map { Lf("in media, contati i tuoi disincanti: {observed}", "on average, your disenchants counted: {observed}", ["observed": "\($0)"]) }
         ?? L("in media, stima dalle regole del gioco", "on average, an estimate from the game's rules")
     return who.map { Lf("Lo disincanta {who}: {basis}.", "{who} disenchants it: {basis}.", ["who": "\($0)", "basis": "\(basis)"]) } ?? Lf("Da disincantare: {basis}.", "To disenchant: {basis}.", ["basis": "\(basis)"])
 }

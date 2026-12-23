@@ -7,9 +7,9 @@
 -- (or the reverse); for an enchanter, the gear on sale below what
 -- disenchanting it gives, among the bargains (D.Deals; what was bought for
 -- it is never offered for sale, D.Held). The player's own disenchants are
--- recorded on this computer (AzerothCapitalDB.disenchants) and, once a
--- band has 20 of them, their average shows beside the estimate. Nothing
--- leaves the computer.
+-- recorded on this computer (AzerothCapitalDB.disenchants) and added from
+-- the first to the estimate of their band (D.Counted). Nothing leaves the
+-- computer.
 --
 -- The rules are game facts used as an estimate: the classic-era game's
 -- disenchanting (WoW Forever runs classic-era content), by quality, item
@@ -101,6 +101,12 @@ D.RULES = {
 	{ 4, "weapon", 80, { { NEXUS, 0.33, 1, 1 }, { NEXUS, 0.67, 2, 2 } } },
 	{ 4, nil, nil, { { NEXUS, 1.0, 1, 2 } } },
 }
+
+-- Every material the rules know.
+local MATERIALS = {}
+for _, r in ipairs(D.RULES) do
+	for _, y in ipairs(r[4]) do MATERIALS[y[1]] = true end
+end
 
 -- The band of the rules an item falls in: its results and its row (nil
 -- for an item that gives nothing).
@@ -525,29 +531,115 @@ function D.ObservedValue(seen, unit)
 	return math.floor(sum + 0.5), n
 end
 
--- What the player's own disenchants of an item's band gave: the average
--- value of one at today's prices and how many there were (nil and the
--- count when a price is missing or there are none).
-D.OBSERVED = 20
-function D.Observed(facts, bps)
-	local seen = ns.db and type(ns.db.disenchants) == "table" and type(ns.db.disenchants.bands) == "table" and ns.db.disenchants.bands[facts.band]
-	return D.ObservedValue(seen, function(id) return D.UnitHere(id, bps) end)
+-- The disenchants the rules count as beside the player's own, the chance
+-- under which his results contradict them, and how many of his stand alone
+-- (without the rules, or where they are contradicted).
+D.TABLE, D.DOUBT, D.OBSERVED = 60, 0.01, 20
+
+-- Whether the player's own disenchants of a band (`seen`, D.ObservedValue's)
+-- contradict the rules (`yields`): they gave a material the rules do not
+-- list there, or the commonest result so seldom that the rules give it a
+-- chance under D.DOUBT. Only units are kept, so the disenchants that gave
+-- it are counted at the most they can be. The engine's disenchant.rs
+-- `contradicted`. A band's answer is kept until its next disenchant: a scan
+-- asks it for every piece of gear.
+local answers = setmetatable({}, { __mode = "k" })
+local contradicted
+function D.Contradicted(yields, seen)
+	if type(seen) ~= "table" then return false end
+	local known = answers[seen]
+	if known and known.n == seen.n and known.yields == yields then return known.is end
+	local is = contradicted(yields, seen)
+	answers[seen] = { n = seen.n, yields = yields, is = is }
+	return is
+end
+contradicted = function(yields, seen)
+	local n = type(seen) == "table" and tonumber(seen.n) or 0
+	if n <= 0 or type(yields) ~= "table" or not yields[1] then return false end
+	local by, top = {}, nil
+	for _, y in ipairs(yields) do
+		local e = by[y[1]]
+		if e then
+			e.p, e.min, e.max = e.p + y[2], math.min(e.min, y[3]), math.max(e.max, y[4])
+		else
+			e = { i = y[1], p = y[2], min = y[3], max = y[4] }
+			by[y[1]] = e
+		end
+		if not top or e.p > top.p then top = e end
+	end
+	local most = n
+	for id, units in pairs(type(seen.r) == "table" and seen.r or {}) do
+		units = tonumber(units) or 0
+		if units > 0 and MATERIALS[id] then
+			if not by[id] then return true end
+			if id ~= top.i then most = most - math.ceil(units / by[id].max) end
+		end
+	end
+	local k = math.max(0, math.min(most, math.floor((tonumber(type(seen.r) == "table" and seen.r[top.i]) or 0) / top.min)))
+	if k >= n * top.p then return false end -- (as often as the rules say, or more)
+	if top.p >= 1 then return true end
+	-- The chance of the commonest result k times or fewer in n.
+	local log, sum = n * math.log(1 - top.p), 0
+	for i = 0, k do
+		sum = sum + math.exp(log)
+		log = log + math.log((n - i) / (i + 1)) + math.log(top.p / (1 - top.p))
+	end
+	return sum < D.DOUBT
 end
 
--- The value a disenchant counts and the disenchants it rests on: the
--- player's own average once its band has D.OBSERVED of them (and every
--- result a price), else the estimate from the game's rules (and nil). The
--- same in the gear to buy and disenchant and in a craft's disenchant
--- outlet; the engine's disenchant.rs `expected_with_observed`.
-function D.Counted(estimate, observed, n)
-	if observed and (tonumber(n) or 0) >= D.OBSERVED then return observed, n end
+local function seenOf(facts)
+	local s = ns.db and type(ns.db.disenchants) == "table" and type(ns.db.disenchants.bands) == "table" and ns.db.disenchants.bands[facts.band]
+	return type(s) == "table" and s or nil
+end
+
+-- What the player's own disenchants of an item's band gave: the average
+-- value of one at today's prices, how many there were (nil and the count
+-- when a price is missing or there are none), and whether they contradict
+-- the rules (D.Contradicted).
+function D.Observed(facts, bps)
+	local seen = seenOf(facts)
+	local own, n = D.ObservedValue(seen, function(id) return D.UnitHere(id, bps) end)
+	return own, n, D.Contradicted(facts.yields, seen)
+end
+
+-- The value a disenchant counts and the player's own disenchants in it
+-- (nil: none). The rules' estimate counts as D.TABLE disenchants and his
+-- are added from the first. Where his contradict the rules, or the
+-- estimate lacks a price, his average alone once there are D.OBSERVED;
+-- before that the lower of the two (never a purchase on one lucky shard),
+-- and nil without both. The same in the gear to buy and disenchant, a
+-- craft's disenchant outlet and the tooltip; the engine's disenchant.rs
+-- `expected_with_observed`.
+function D.Counted(estimate, observed, n, contradicted)
+	n = tonumber(n) or 0
+	if n > 0 and (contradicted or not estimate) then
+		if observed and n >= D.OBSERVED then return observed, n end
+		if contradicted and observed and estimate then return math.min(observed, estimate), n end
+		return nil, nil
+	end
+	if n > 0 and observed then return math.floor((D.TABLE * estimate + n * observed) / (D.TABLE + n) + 0.5), n end
 	return estimate, nil
 end
 
+-- What an item's disenchants give, for what the house can take of it: the
+-- rules' results, or where the player's own contradict them, the units of
+-- each he got a disenchant ({ item, units, 1, 1 }).
+function D.Results(facts)
+	local seen = seenOf(facts)
+	if not D.Contradicted(facts.yields, seen) then return facts.yields end
+	local out = {}
+	for id, units in pairs(seen.r) do
+		if (tonumber(units) or 0) > 0 then out[#out + 1] = { id, units / seen.n, 1, 1 } end
+	end
+	table.sort(out, function(a, b) return a[1] < b[1] end)
+	return out
+end
+
 -- An item's advice at this house: its facts, the valuation, the skill it
--- needs against the character's, the observed average. nil for an item
--- that cannot be disenchanted. `data`: the tooltip's data, when known.
--- `state`: where the copy under the mouse is (ns.ItemState): a worn one
+-- needs against the character's, the player's own disenchants counted in
+-- it (`n` recorded, `counted` of them in the value, `dropped` when they
+-- contradict the rules). nil for an item that cannot be disenchanted.
+-- `data`: the tooltip's data, when known. `state`: where the copy under the mouse is (ns.ItemState): a worn one
 -- gets no advice; a bound one cannot go to the auction house.
 function D.Advice(itemID, link, data, state)
 	if state == "equipped" then return nil end
@@ -588,8 +680,12 @@ function D.Advice(itemID, link, data, state)
 	end
 	local v = D.Value({ ask = ask, sold = sold, cut = bps, lost = lost, vendor = vendor, r = r })
 	local rank = D.Rank()
-	local observed, n = D.Observed(facts, bps)
-	return { facts = facts, value = v, results = r, skill = facts.skill, rank = rank, can = rank ~= nil and rank >= facts.skill, observed = observed, n = n, bound = state == "bound" or nil }
+	-- The player's own disenchants count in it, as in the lines to buy.
+	local observed, n, dropped = D.Observed(facts, bps)
+	local de, counted = D.Counted(v.de, observed, n, dropped)
+	if de ~= v.de then v.de, v.best = de, best(de, v.merchant, v.auction, v.sells) end
+	return { facts = facts, value = v, results = r, skill = facts.skill, rank = rank, can = rank ~= nil and rank >= facts.skill,
+		n = n, counted = counted, dropped = dropped or nil, bound = state == "bound" or nil }
 end
 
 -- ---------------------------------------------------------- the words
@@ -635,11 +731,14 @@ function D.Line(a)
 	if a.can then
 		local de
 		if v.de then
-			de = string.format(T("disincanto ~%s (stima", "disenchant ~%s (estimate"), coins(v.de))
-			if a.observed and a.n >= D.OBSERVED then
-				de = de .. string.format(T("; %s osservato su %d", "; %s observed over %d"), coins(a.observed), a.n)
+			de = string.format(T("disincanto ~%s", "disenchant ~%s"), coins(v.de))
+			if a.counted and a.dropped and a.n >= D.OBSERVED then
+				de = de .. string.format(T(" (la media dei tuoi %d)", " (the average of your %d)"), a.n)
+			elseif a.counted then
+				de = de .. string.format(T(" (stima; contati i tuoi: %d)", " (estimate; yours counted: %d)"), a.n)
+			else
+				de = de .. T(" (stima)", " (estimate)")
 			end
-			de = de .. ")"
 		else
 			de = T("disincanto: manca un prezzo", "disenchant: a price is missing")
 		end
@@ -726,7 +825,14 @@ function D.Details(a)
 	out[#out + 1] = { skill }
 	if a.n > 0 then
 		local text = string.format(T("I tuoi disincanti di questa fascia: %d", "Your disenchants of this band: %d"), a.n)
-		if a.n < D.OBSERVED then text = text .. string.format(T(" (la media da %d)", " (the average from %d)"), D.OBSERVED) end
+		if a.dropped and not a.counted then
+			text = text .. T(" (non tornano con le regole)", " (they do not fit the rules)")
+		elseif a.dropped then
+			text = text .. (a.n >= D.OBSERVED and T(" (non tornano con le regole: contano solo loro)", " (they do not fit the rules: only they count)")
+				or T(" (non tornano con le regole: conta il valore più basso)", " (they do not fit the rules: the lower value counts)"))
+		elseif a.counted then
+			text = text .. string.format(T(" (le regole contano come %d)", " (the rules count as %d)"), D.TABLE)
+		end
 		out[#out + 1] = { text }
 	end
 	out[#out + 1] = { T("Stima dalle regole del gioco; i tuoi risultati restano su questo computer.", "An estimate from the game's rules; your results stay on this computer.") }
@@ -1092,7 +1198,7 @@ end
 -- The scan's gear worth disenchanting, worked out once a scan: { i, max,
 -- sell (what one gives, net, on average), cap (the items the results'
 -- sales allow), flat (the scan's cheapest levels), units, auctions, skill,
--- observed (disenchants of its band, from 20) }.
+-- observed (the player's own disenchants counted in it) }.
 function D.WorkCandidates(market, scan, rank)
 	local G, H = ns.Guard, ns.History
 	if not (G and H and type(scan) == "table" and type(scan.items) == "table") then return {} end
@@ -1126,6 +1232,9 @@ function D.WorkCandidates(market, scan, rank)
 						local u = result(id)
 						return u.ask, u.vendor
 					end)
+				end
+				for k, y in ipairs(D.Results(facts)) do
+					result(y[1])
 					yields[k] = { item = y[1], p = y[2], min = y[3], max = y[4], sold = sales[y[1]] }
 				end
 				local expected, n = D.Counted(D.Value({ cut = bps, r = r }).de, D.Observed(facts, bps))
@@ -1201,6 +1310,8 @@ function D.CraftOffer(itemID, memo)
 	local function priceOf(id) return (G.Ask(id)), G.VendorPrice(id) end
 	for k, y in ipairs(facts.yields) do
 		r[k] = resultPrices({ p = y[2], min = y[3], max = y[4] }, y[1], priceOf)
+	end
+	for k, y in ipairs(D.Results(facts)) do
 		yields[k] = { item = y[1], p = y[2], min = y[3], max = y[4], sold = ns.GetPrice and select(3, ns.GetPrice(y[1])) or nil }
 	end
 	local unit, n = D.Counted(D.Value({ cut = bps, r = r }).de, D.Observed(facts, bps))
@@ -1293,21 +1404,20 @@ function D.Held()
 	return out
 end
 
--- What one gives, said as an average: «in media 94s l'uno» (and
--- «osservato su 34» from 20 of the player's own disenchants of its band,
--- their count the second value).
+-- What one gives, said as an average: «in media 94s l'uno» (and «contati i
+-- tuoi disincanti: 34» when the player's own of its band are in it, their
+-- count the second value).
 function D.AverageText(l)
 	local text = string.format(T("in media %s l'uno", "on average %s each"), coins(tonumber(l.sell) or 0))
 	local n = tonumber(l.observed)
 	if not n then
 		local facts = l.i and D.Facts(l.i)
-		-- (Called apart: `a and f()` keeps only the first of f's answers,
-		-- and the count is the second.)
-		local seen
-		if facts then seen = select(2, D.Observed(facts, cutBps())) end
-		if seen and seen >= D.OBSERVED then n = seen end
+		-- (Called apart: `a and f()` keeps only the first of f's answers.)
+		local own, seen
+		if facts then own, seen = D.Observed(facts, cutBps()) end
+		if own and seen > 0 then n = seen end
 	end
-	if n then text = text .. string.format(T(", osservato su %d", ", observed over %d"), n) end
+	if n then text = text .. string.format(T(", contati i tuoi disincanti: %d", ", your disenchants counted: %d"), n) end
 	return text, n
 end
 

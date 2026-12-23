@@ -547,9 +547,8 @@ Parity = {
 	-- player's own disenchants of a band (`n` of them, `r` the units of
 	-- each result in all, each result at the better of its price after the
 	-- cut and a merchant's): their average Σ units ⁄ n × value, rounded
-	-- once (`own`; nil when a result has no price), counts instead of the
-	-- `estimate` from 20 of them (`value`, and `observed` = n); else the
-	-- estimate (and no `observed`).
+	-- once (`own`; nil when a result has no price), counts with the
+	-- `estimate` (`value`, and `observed` = n when it is in it).
 	craft_de = {
 		outlet = {
 			-- Green bracers: disenchanted they give more than sold.
@@ -582,15 +581,35 @@ Parity = {
 			{ ask = 100, sold = 1, cut = 500, lost = 0, yield = 1, de = 0, r = { { n = 1, ask = 50 } },
 				auction = 95, revenue = 95, outlet = "auction", cost = 50, profit = 45 },
 		},
+		-- The rules' estimate counts as 60 disenchants, the player's own are
+		-- added from the first. `q`, `gear` and `ilvl`: the band, whose rules
+		-- his results may contradict (`dropped`).
 		observed = {
 			-- Strange Dust at 1s (95c net), a Lesser Astral at 4s (3s 80c).
-			{ n = 20, cut = 500, estimate = 499, r = { { item = 10940, units = 60, ask = 100 }, { item = 10998, units = 6, ask = 400 } }, own = 399, value = 399, observed = 20 },
-			{ n = 19, cut = 500, estimate = 499, r = { { item = 10940, units = 57, ask = 100 }, { item = 10998, units = 6, ask = 400 } }, own = 405, value = 499 }, -- one short of 20
-			{ n = 25, cut = 500, estimate = 499, r = { { item = 10940, units = 75, ask = 100 }, { item = 11138, units = 2 } }, value = 499 }, -- a shard without a price
-			{ n = 34, cut = 500, estimate = 310, r = { { item = 10940, units = 102, ask = 100, vendor = 97 } }, own = 291, value = 291, observed = 34 }, -- a merchant pays more
+			{ n = 20, cut = 500, estimate = 499, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 60, ask = 100 }, { item = 10998, units = 6, ask = 400 } }, own = 399, value = 474, observed = 20 },
+			{ n = 1, cut = 500, estimate = 499, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 4, ask = 100 } }, own = 380, value = 497, observed = 1 }, -- the first counts
+			{ n = 25, cut = 500, estimate = 499, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 75, ask = 100 }, { item = 10978, units = 2 } }, value = 499 }, -- a shard without a price
+			{ n = 34, cut = 500, estimate = 310, r = { { item = 10940, units = 102, ask = 100, vendor = 97 } }, own = 291, value = 303, observed = 34 }, -- a merchant pays more
 			{ n = 0, cut = 500, r = {} }, -- nothing recorded, no estimate
-			{ n = 40, cut = 1500, estimate = 900, r = { { item = 11138, units = 40, ask = 1000 } }, own = 850, value = 850, observed = 40 }, -- Blackwater
-			{ n = 20, cut = 500, estimate = 12, r = { { item = 10940, units = 1, ask = 200 } }, own = 10, value = 10, observed = 20 }, -- 9.5 rounds up
+			{ n = 40, cut = 1500, estimate = 900, q = 3, gear = "armor", ilvl = 35, r = { { item = 11138, units = 40, ask = 1000 } }, own = 850, value = 880, observed = 40 }, -- Blackwater
+			{ n = 60, cut = 500, estimate = 11, r = { { item = 10940, units = 3, ask = 200 } }, own = 10, value = 11, observed = 60 }, -- 10.5 rounds up
+			-- Two thousand by the rules: nothing contradicts them.
+			{ n = 2000, cut = 500, estimate = 499, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 7500, ask = 100 }, { item = 10998, units = 450, ask = 400 }, { item = 10978, units = 200, ask = 500 } }, own = 489, value = 489, observed = 2000 },
+			-- A green weapon that gives dust only: three may be chance, four
+			-- are not (the essence comes three times in four); the lower of
+			-- the two counts, and from twenty the player's own alone.
+			{ n = 3, cut = 500, estimate = 500, q = 2, gear = "weapon", ilvl = 28, r = { { item = 11083, units = 5, ask = 100 } }, own = 158, value = 484, observed = 3 },
+			{ n = 4, cut = 500, estimate = 500, q = 2, gear = "weapon", ilvl = 28, r = { { item = 11083, units = 6, ask = 100 } }, own = 143, value = 143, observed = 4, dropped = true },
+			{ n = 24, cut = 500, estimate = 500, q = 2, gear = "weapon", ilvl = 28, r = { { item = 11083, units = 48, ask = 400 } }, own = 760, value = 760, observed = 24, dropped = true },
+			-- A material the rules do not list there: at once, never dearer on
+			-- its one word; without its price nothing is known.
+			{ n = 1, cut = 500, estimate = 300, q = 2, gear = "armor", ilvl = 25, r = { { item = 11083, units = 1, ask = 1000 } }, own = 950, value = 300, observed = 1, dropped = true },
+			{ n = 2, cut = 500, estimate = 300, q = 2, gear = "armor", ilvl = 25, r = { { item = 11083, units = 2 } }, dropped = true },
+			-- An item that is no material says nothing of the rules.
+			{ n = 1, cut = 500, estimate = 300, q = 2, gear = "armor", ilvl = 25, r = { { item = 118, units = 1, ask = 100 } }, own = 95, value = 297, observed = 1 },
+			-- The rules' estimate without a price: the player's own from twenty.
+			{ n = 19, cut = 500, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 95, ask = 100 } }, own = 475 },
+			{ n = 20, cut = 500, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 100, ask = 100 } }, own = 475, value = 475, observed = 20 },
 		},
 	},
 	duration = {

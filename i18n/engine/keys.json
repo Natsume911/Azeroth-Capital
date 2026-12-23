@@ -82,7 +82,7 @@
   "; so far your gold has not grown": {"it": ["; finora il tuo oro non è cresciuto"], "files": ["crates/capital-engine/src/goal.rs"]},
   "; the auction house takes the loot of about {k} {many} a day, beyond that {gold} {each}": {"it": ["; la casa d'aste assorbe il bottino di circa {k} {many} al giorno, oltre vale {gold} {each}"], "files": ["crates/capital-engine/src/world.rs"]},
   "; the whole market {m}": {"it": ["; tutto il mercato {m}"], "files": ["crates/capital-engine/src/recipe_rank.rs"]},
-  "; value: the average of your {n} disenchants of this band": {"it": ["; valore: media dei tuoi {n} disincanti di questa fascia"], "files": ["crates/capital-engine/src/analysis.rs"]},
+  "; your disenchants of this band counted: {n}": {"it": ["; contati i tuoi disincanti di questa fascia: {n}"], "files": ["crates/capital-engine/src/analysis.rs"]},
   "; {n} items without a price not counted": {"it": ["; {n} oggetti senza prezzo non contati"], "files": ["crates/capital-engine/src/world.rs"]},
   "A bargain: it costs less than usual, you buy it and post it again.": {"it": ["Un'occasione: costa meno del solito, si compra e si rimette all'asta."], "files": ["crates/capital-engine/src/today_detail.rs"]},
   "A batch of crafts: what its units fetch, less the materials and the deposits it may lose.": {"it": ["Un lotto di creazioni: quello che rendono i pezzi, meno i materiali e i depositi che può perdere."], "files": ["crates/capital-engine/src/today_detail.rs"]},

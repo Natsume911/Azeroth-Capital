@@ -56,9 +56,9 @@ impl Outlet {
 pub const TOOLS: [ItemId; 11] = [6218, 6339, 11130, 11145, 16207, 6219, 10498, 9149, 5956, 2901, 7005];
 
 /// Disenchanting a craft's product: what one unit gives on average, net of
-/// the cut (the estimate from the game's rules, or the player's own
-/// average from [`crate::disenchant::OBSERVED_MIN`] disenchants of its
-/// band), how many items the results' sales allow a day
+/// the cut (the estimate from the game's rules and the player's own
+/// disenchants of its band, [`crate::disenchant::expected_with_observed`]),
+/// how many items the results' sales allow a day
 /// ([`crate::disenchant::results_cap`]) and who disenchants it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DisenchantOffer {
@@ -67,8 +67,8 @@ pub struct DisenchantOffer {
     /// The character with the Enchanting it needs (a name).
     #[serde(default)]
     pub by: Option<String>,
-    /// The player's own disenchants of its band the value rests on (`None`:
-    /// the estimate from the game's rules).
+    /// The player's own disenchants of its band counted in the value
+    /// (`None`: only the estimate from the game's rules).
     #[serde(default)]
     pub observed: Option<u32>,
     /// The Enchanting skill it needs.

@@ -337,8 +337,8 @@ pub(crate) fn deal_share(settings: &Settings) -> f64 {
 ///   bound when made stays with whoever makes it: only the crafter (or,
 ///   when no crafter is given, an enchanter who knows the recipe).
 /// * The value: what one gives on average at the house's prices after the
-///   cut, from the game's rules or the player's own average from 20
-///   disenchants of its band ([`capital_core::disenchant::offer`]); none
+///   cut, from the game's rules and the player's own disenchants of its
+///   band ([`capital_core::disenchant::offer`]); none
 ///   when a result has no price or no known sales (the results' cap at the
 ///   bargains' share, [`deal_share`]).
 /// * Never: the profession tools ([`capital_core::crafting::TOOLS`]), what
@@ -424,12 +424,12 @@ pub(crate) fn sales_evidence(settings: &Settings, item: ItemId, sold: f64, of: O
     }
 }
 
-/// What a disenchant's value rests on, after the sales' words: "; value:
-/// the average of your 34 disenchants of this band" when the player's own
-/// disenchants set it, nothing for the estimate from the game's rules.
+/// What a disenchant's value rests on, after the sales' words: "; your
+/// disenchants of this band counted: 34" when the player's own are in it,
+/// nothing for the estimate from the game's rules alone.
 pub(crate) fn observed_words(settings: &Settings, observed: Option<u32>) -> String {
     match observed {
-        Some(n) => trf(settings, "; valore: media dei tuoi {n} disincanti di questa fascia", "; value: the average of your {n} disenchants of this band", &[("n", &n)]),
+        Some(n) => trf(settings, "; contati i tuoi disincanti di questa fascia: {n}", "; your disenchants of this band counted: {n}", &[("n", &n)]),
         None => String::new(),
     }
 }
@@ -1663,7 +1663,7 @@ mod tests {
     }
 
     #[test]
-    fn twenty_of_the_players_own_disenchants_set_the_value() {
+    fn the_players_own_disenchants_are_in_the_value() {
         let (e, m, crafter) = helm_engine(Binding::OnEquip, Some(150), None);
         let before = e.crafting(&m, Some(&crafter.id)).unwrap();
         let estimate = before.evaluations.iter().find(|v| v.spell_id == PATTERN).and_then(|v| v.disenchant.clone()).unwrap();

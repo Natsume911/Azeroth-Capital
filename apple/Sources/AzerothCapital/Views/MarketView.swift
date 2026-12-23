@@ -1025,13 +1025,22 @@ struct ItemDetailView: View {
 
     /// The player's own disenchants of the item's band, as the addon's
     /// tooltip says them: "Your disenchants of this band: 34, on average
-    /// 76s (it counts instead of the estimate)".
+    /// 76s (the rules count as 60)".
     private func observedLine(_ d: DisenchantInfo) -> String {
         let n = d.observedCount ?? 0
         let avg = d.observedValue.map { Lf(", in media {observed_value}", ", on average {observed_value}", ["observed_value": "\(Fmt.coins($0))"]) } ?? L(", a un risultato manca un prezzo", ", a result has no price")
-        let counts = n >= 20 && d.observedValue != nil
-            ? L(" (conta al posto della stima)", " (it counts instead of the estimate)")
-            : L(" (la media conta da 20)", " (the average counts from 20)")
+        var counts = ""
+        if d.rulesDropped {
+            if d.counted == nil {
+                counts = L(" (non tornano con le regole)", " (they do not fit the rules)")
+            } else if n >= 20 {
+                counts = L(" (non tornano con le regole: contano solo loro)", " (they do not fit the rules: only they count)")
+            } else {
+                counts = L(" (non tornano con le regole: conta il valore più basso)", " (they do not fit the rules: the lower value counts)")
+            }
+        } else if d.observedValue != nil && d.expected != nil {
+            counts = L(" (le regole contano come 60)", " (the rules count as 60)")
+        }
         return Lf("I tuoi disincanti di questa fascia: {n}", "Your disenchants of this band: {n}", ["n": "\(n)"]) + avg + counts
     }
 
@@ -1040,7 +1049,7 @@ struct ItemDetailView: View {
     /// best marked, and each result with its chance.
     private func disenchant(_ d: DisenchantInfo) -> some View {
         var options: [DisenchantOption] = [
-            DisenchantOption(key: "disenchant", label: L("Disincanto (stima)", "Disenchant (estimate)"), value: d.expected, none: L("manca un prezzo", "a price is missing")),
+            DisenchantOption(key: "disenchant", label: L("Disincanto (stima)", "Disenchant (estimate)"), value: d.counted, none: L("manca un prezzo", "a price is missing")),
             DisenchantOption(key: "merchant", label: L("Mercante", "Merchant"), value: d.merchant, none: L("non lo compra", "does not buy it")),
             DisenchantOption(key: "auction", label: L("Asta, netto", "Auction, net"), value: d.auction, none: L("nessun prezzo", "no price")),
         ]
@@ -1050,8 +1059,8 @@ struct ItemDetailView: View {
             return "\(chance(r.chance)) \(qty)× \(r.name)"
         }.joined(separator: " · ")
         return Panel(title: L("Disincanto", "Disenchant"),
-                     help: L("Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno il taglio della casa d'aste (o a quello del mercante, se paga di più). L'addon registra i tuoi disincanti: da 20 della stessa fascia la loro media conta al posto della stima, qui e nel gioco.",
-                             "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). The addon records your own disenchants: from 20 of the same band their average counts instead of the estimate, here and in game.")) {
+                     help: L("Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno il taglio della casa d'aste (o a quello del mercante, se paga di più). L'addon registra i tuoi disincanti: la stima conta come 60 e i tuoi della stessa fascia si aggiungono dal primo, qui e nel gioco.",
+                             "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). The addon records your own disenchants: the estimate counts as 60, and yours of the same band are added from the first, here and in game.")) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(options) { o in
                     HStack(spacing: 6) {

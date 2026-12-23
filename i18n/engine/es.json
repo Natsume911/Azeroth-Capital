@@ -78,7 +78,7 @@
  "; so far your gold has not grown": "; hasta ahora tu oro no ha crecido",
  "; the auction house takes the loot of about {k} {many} a day, beyond that {gold} {each}": "; la casa de subastas absorbe el botín de unos {k} {many} al día; más allá, {gold} {each}",
  "; the whole market {m}": "; todo el mercado {m}",
- "; value: the average of your {n} disenchants of this band": "; valor: la media de tus {n} desencantamientos de esta franja",
+ "; your disenchants of this band counted: {n}": "; tus desencantamientos de esta franja contados: {n}",
  "; {n} items without a price not counted": "; {n} objetos sin precio no contados",
  "A bargain: it costs less than usual, you buy it and post it again.": "Una ganga: cuesta menos de lo habitual, la compras y la vuelves a subastar.",
  "A batch of crafts: what its units fetch, less the materials and the deposits it may lose.": "Un lote de creaciones: lo que dan sus unidades, menos los materiales y los depósitos que puede perder.",
