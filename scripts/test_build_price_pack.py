@@ -144,12 +144,14 @@ class Pack(unittest.TestCase):
         self.assertEqual(
             pp.pace_table({"v": 1, "pace": {"c": {"35": figure(72.4, 50, 95), "36": figure(60, 40, 90), "40": figure(-3, 1, 2), "45": {"hour": 80}}, "o": figure(31, 20, 44), "f": {}}}),
             {"c": {35: [72, 50, 95], 45: [80, 53, 120]}, "o": [31, 20, 44]})
+        self.assertEqual(pp.pace_table({"pace": {"o": figure(40, 30, 10 ** 400)}}), {"o": [40, 30, pp.PACE_BOUNDS[1]]}, "a number past any other")
         self.assertEqual(pp.pace_table({"pace": {"c": {"60": figure(70, 90, 60)}}}), {"c": {60: [70, 47, 105]}}, "a range that does not hold its figure is not one")
         for none in (None, {}, [], {"pace": None}, {"pace": {}}, {"pace": {"c": {}, "o": {}, "f": {}}}, {"pace": {"c": 72, "o": 40}},
-                     {"pace": {"c": {"35": {"hour": "72"}}, "o": {"hour": True}, "f": {"hour": float("nan")}}}):
+                     {"pace": {"c": {"35": {"hour": "72"}}, "o": {"hour": True}, "f": {"hour": float("nan")}}},
+                     {"pace": {"c": {"35": {"hour": 10 ** 400}}, "o": {"hour": float("inf")}, "f": {"hour": -10 ** 400}}}):
             self.assertIsNone(pp.pace_table(none), none)
         learned = os.path.join(self.tmp.name, "learned.json")
-        for doc in (None, "{}", "no json"):
+        for doc in (None, "{}", "no json", "[" * 100000):
             if doc:
                 with open(learned, "w", encoding="utf-8") as f:
                     f.write(doc)

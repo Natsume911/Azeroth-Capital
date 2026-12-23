@@ -157,7 +157,7 @@ def read_learned(path):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
@@ -166,7 +166,7 @@ def pace_figure(v):
     "high" }), whole numbers; None when it is not one or is out of bounds:
     the addon keeps the pace in use."""
     def number(x):
-        return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
+        return x if isinstance(x, (int, float)) and not isinstance(x, bool) and -math.inf < x < math.inf else None
     pace, low, high = (number(v.get(k)) for k in ("hour", "low", "high")) if isinstance(v, dict) else (None,) * 3
     if pace is None or not PACE_BOUNDS[0] <= pace <= PACE_BOUNDS[1]:
         return None

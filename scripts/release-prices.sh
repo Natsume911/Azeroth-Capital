@@ -14,8 +14,21 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="${1:-$(mktemp -d)}"
 mkdir -p "$DIR"
-gh release download market-data --repo "${GITHUB_REPOSITORY:-Natsume911/Azeroth-Capital}" --dir "$DIR" --clobber \
-  --pattern index.json.gz --pattern current.json.gz --pattern history.json.gz
+FILES=(index.json.gz current.json.gz history.json.gz)
+# (The collector puts new files in the place of the old ones every hour: for
+# a while one is not there, and gh is content with the others. They are
+# asked for again, for a few minutes at most.)
+for try in 1 2 3 4 5; do
+  for file in "${FILES[@]}"; do rm -f "$DIR/$file"; done
+  gh release download market-data --repo "${GITHUB_REPOSITORY:-Natsume911/Azeroth-Capital}" --dir "$DIR" --clobber \
+    --pattern index.json.gz --pattern current.json.gz --pattern history.json.gz || true
+  MISSING=""
+  for file in "${FILES[@]}"; do [[ -s "$DIR/$file" ]] || MISSING="$MISSING $file"; done
+  [[ -z "$MISSING" ]] && break
+  if (( try == 5 )); then echo "Error: the release market-data has no$MISSING" >&2; exit 1; fi
+  echo "Not there yet:$MISSING. Again in 45 seconds."
+  sleep 45
+done
 # (On Windows python3 is a stub of the store.)
 PYTHON="$(command -v python || command -v python3)"
 # With them the paces measured by the players who share their results
