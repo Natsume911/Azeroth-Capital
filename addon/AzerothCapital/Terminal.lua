@@ -660,7 +660,7 @@ function T.LocalStock(limit)
 		local toVendor = v and v.outlet == "merchant" and tonumber(v.merchant)
 		local toHouse = v and v.outlet == "auction" and v.ask and tonumber(v.auction)
 		if toVendor or toHouse then
-			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and v.merchant or v.ask,
+			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and v.merchant or (G.HoldNow and G.HoldNow(id) or {}).price or v.ask,
 				value = (toVendor and v.merchant or v.auction) * count[id], name = T.Name(id) }
 		end
 	end

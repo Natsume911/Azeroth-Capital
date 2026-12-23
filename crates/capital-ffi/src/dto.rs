@@ -695,6 +695,9 @@ pub struct OwnAuctionInfo {
     pub days_to_reach: Option<f64>,
     pub sell_probability: Option<f64>,
     pub suggested_price: Option<i64>,
+    /// Why an undercut auction is better left as it is, in words; `None`
+    /// when posting it again at `suggested_price` pays.
+    pub wait: Option<String>,
     pub liquidity: Option<LiquidityInfo>,
 }
 
@@ -2165,6 +2168,7 @@ impl From<&engine::OwnAuctionView> for OwnAuctionInfo {
             days_to_reach: a.status.days_to_reach,
             sell_probability: a.status.sell_probability,
             suggested_price: a.status.suggested_price,
+            wait: a.wait.clone(),
             liquidity: a.liquidity.as_ref().map(LiquidityInfo::from),
         }
     }

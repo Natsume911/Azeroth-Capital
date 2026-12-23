@@ -97,7 +97,7 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
     // above it (a lone auction at ten times the price is no market). An
     // item a hotfix moved this week counts only its days since.
     let regimes = crate::hotfix::regimes(&items, market);
-    let (usual, fresh) = crate::hotfix::usual_prices(db, market, snapshot.taken_at, &regimes)?;
+    let (usual, fresh, unsettled) = crate::hotfix::usual_prices(db, market, snapshot.taken_at, &regimes)?;
     // Where the units on sale stand (the house's overview from
     // auctionhouse.tk.gg), for the batches' time to sell.
     let near = if settings.tk_sales { crate::tk::near_ask(db, market, snapshot.taken_at)? } else { HashMap::new() };
@@ -105,6 +105,7 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
         .with_strategy(settings.sell_strategy)
         .with_usual(usual)
         .with_fresh(fresh)
+        .with_unsettled(unsettled)
         .with_near_ask(near);
     Ok(Some((snapshot, book)))
 }

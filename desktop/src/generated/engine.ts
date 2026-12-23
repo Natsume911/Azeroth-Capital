@@ -360,6 +360,8 @@ export interface OwnAuctionInfo {
   days_to_reach: number | null;
   sell_probability: number | null;
   suggested_price: number | null;
+  /** Why an undercut auction is better left as it is, in words; `None` when posting it again at `suggested_price` pays. */
+  wait: string | null;
   liquidity: LiquidityInfo | null;
 }
 

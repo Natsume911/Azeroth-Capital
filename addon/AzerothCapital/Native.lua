@@ -695,7 +695,7 @@ function N.Verdict(itemID, link, o)
 		if l.i == itemID and (tonumber(l.lots) or 0) > 0 and bags(itemID) > 0 and G then
 			local c = ns.Char and ns.Char()
 			local posted = c and type(c.resetLots) == "table" and c.resetLots[itemID]
-			local ask = posted ~= math.floor(ns.Now() / 86400) and G.Ask(itemID)
+			local ask = posted ~= math.floor(ns.Now() / 86400) and ((G.HoldNow and G.HoldNow(itemID) or {}).price or G.Ask(itemID))
 			if ask then
 				return { text = string.format(T("Vendi un lotto oggi a %s", "Sell one lot today at %s"), coins(ask)), color = GREEN, kind = "sell", price = ask,
 					context = T("La scorta per il reset", "The stock for the reset") }
@@ -753,7 +753,10 @@ function N.Verdict(itemID, link, o)
 
 	-- Without the app: what the bags hold that pays more at auction.
 	if value and not noSale and not d and bags(itemID) > 0 and value.outlet == "auction" and value.ask then
-		local v = sellAt(itemID, value.ask, bags(itemID))
+		-- (While someone sells low, the price held: Guard.lua G.Hold.)
+		local hold = G.HoldNow and G.HoldNow(itemID)
+		local v = sellAt(itemID, hold and hold.price or value.ask, bags(itemID))
+		if hold and hold.kind == "dip" then v.context = string.format(T("C'è chi svende: di solito %s", "Someone is selling low: usually %s"), coins(hold.usual)) end
 		v.value = value
 		return v
 	end

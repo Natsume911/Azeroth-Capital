@@ -1,0 +1,238 @@
+-- Tests of the prices asked and shown, against the simulated client, with
+-- Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_prices.lua
+--
+--   someone selling low   a price held near the usual one until two
+--                         auctions of the item expired, then the market's;
+--                         the market's one click away meanwhile; the same
+--                         price in the sell window, the bags' list and the
+--                         undercut labels.
+--
+-- The mock fails any restricted call (buy, post, cancel) made outside a
+-- click: the addon never posts, the game's Post button does.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.autoScan = false
+AzerothCapitalAppData = nil
+local G, H, Q, S, A = ns.Guard, ns.History, ns.Queue, ns.Scan, ns.NativeAuction
+local DAY, HOUR = 86400, 3600
+local POTION, MOVED, GEAR = 929, 13463, 7909
+local ALLIANCE = S.Market()
+mock.itemInfo[POTION], mock.cachedItems[POTION], mock.commodities[POTION] = { "Healing Potion", 1, 25, 0, 12, 100, 0, 1, 0 }, true, true
+mock.now = mock.now - mock.now % DAY + 12 * HOUR
+local today = math.floor(mock.now / DAY)
+
+-- A week of the addon's own scans of an item: a price each day, the last
+-- one yesterday's.
+local function week(id, prices)
+	AzerothCapitalDB.history = AzerothCapitalDB.history or {}
+	local h = AzerothCapitalDB.history[ALLIANCE] or { items = {}, scans = {} }
+	AzerothCapitalDB.history[ALLIANCE] = h
+	local days = {}
+	for k, p in ipairs(prices) do days[k] = string.format("%d:%d:%d:%d:%d", today - #prices + k - 1, p, p, 100, 20) end
+	h.items[id] = table.concat(days, ";")
+end
+-- What the sell window's own search just saw on sale.
+local function onSale(id, levels)
+	local rows = {}
+	for k, l in ipairs(levels) do rows[k] = { unitPrice = l[1], quantity = l[2], numOwnerItems = 0 } end
+	mock.commodityResults[id] = rows
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", id)
+	ns.Touch()
+end
+-- The record of this character's auctions (Auctions.lua).
+local c = ns.Char()
+local function record(posts, ends)
+	c.posts, c.ends = posts or {}, ends or {}
+	ns.Touch()
+	mock.now = mock.now + 2 -- (past what ns.Memo keeps)
+end
+local function post(id, item, at, hours) return string.format("%d:%d:20:1000:%d:%d:0:::0:f", id, item, at, hours or 24) end
+local function ended(id, item, at, how) return string.format("%d:%d:20:%s:%d:m", id, item, how or "e", at) end
+
+-- ------------------------------------------------- the price written
+week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+onSale(POTION, { { 500, 400 }, { 520, 300 } })
+record()
+do
+	check(H.Usual(POTION) == 1000 and G.LevelPrice(POTION) == 1000, "the week's usual price is known: " .. tostring(G.LevelPrice(POTION)))
+	local w = G.SellPrice(POTION, 20)
+	check(w and w.price == 900 and w.market == 499 and w.hold and w.hold.kind == "dip", "half the usual price on sale: priced at nine tenths of the usual, not a copper under the dump: " .. tostring(w and w.price))
+	check(w.duration == 3, "for the longest length")
+	local a = G.Evaluate(POTION, w.price, 20, { commodity = true, duration = 3 })
+	local text, level = G.LineText(a, 20, w)
+	check(level == "ok" and has(text, "C'è chi svende: di solito 10s. Messo a 9s; dopo due aste scadute seguo il mercato."), "the line under the price says why: " .. tostring(text))
+	check(a.suggest == 499 and has(text, "Clic: usa 499c"), "the market's price is one click away: " .. tostring(a.suggest))
+	a = G.Evaluate(POTION, 499, 20, { commodity = true, duration = 3 })
+	text, level = G.LineText(a, 20, w)
+	check(level == "warn" and a.suggest == 900 and has(text, "C'è chi svende: di solito si vende a 10s. Puoi chiedere 9s"), "at the market's price: what it usually fetches, and the way back: " .. tostring(text))
+end
+
+-- A dip of less than a fifth is no dump; nor is one lone cheap auction.
+onSale(POTION, { { 800, 400 }, { 820, 300 } })
+check(G.SellPrice(POTION, 20).price == 799 and G.SellPrice(POTION, 20).hold == nil, "a fifth under the usual price: the market's price, as ever")
+onSale(POTION, { { 500, 1 }, { 1000, 4000 }, { 1010, 3000 } })
+check(G.SellPrice(POTION, 20).price == 999, "one unit far under the rest is a bait, not a dump")
+onSale(POTION, { { 500, 400 }, { 520, 300 } })
+
+-- ------------------------------------------- two auctions that expire
+do
+	local t = mock.now
+	record({ post(1, POTION, t - 26 * HOUR) }, { ended(1, POTION, t - 2 * HOUR) })
+	local w = G.SellPrice(POTION, 20)
+	check(G.Expired(POTION) == 1 and w.price == 900, "one expired: held once more")
+	check(has(G.HoldText(w.hold, true), "se scade anche questa seguo il mercato."), "and says what comes next: " .. G.HoldText(w.hold, true))
+	record({ post(1, POTION, t - 26 * HOUR), post(2, POTION, t - 26 * HOUR + 60) }, { ended(1, POTION, t - 2 * HOUR), ended(2, POTION, t - 2 * HOUR) })
+	check(G.Expired(POTION) == 1 and G.SellPrice(POTION, 20).price == 900, "two up together are one try")
+	record({ post(1, POTION, t - 50 * HOUR), post(2, POTION, t - 25 * HOUR) }, { ended(1, POTION, t - 26 * HOUR), ended(2, POTION, t - HOUR) })
+	w = G.SellPrice(POTION, 20)
+	check(G.Expired(POTION) == 2 and w.price == 499 and w.hold == nil, "two expired one after the other: the market is followed: " .. tostring(w.price))
+	record({ post(1, POTION, t - 50 * HOUR), post(2, POTION, t - 25 * HOUR), post(3, POTION, t - 20 * HOUR) },
+		{ ended(1, POTION, t - 26 * HOUR), ended(2, POTION, t - HOUR), ended(3, POTION, t - 60, "s") })
+	check(G.Expired(POTION) == 0 and G.SellPrice(POTION, 20).price == 900, "sold since: counted from the start")
+	record({ post(1, POTION, t - 50 * HOUR), post(2, POTION, t - 25 * HOUR) }, { ended(1, POTION, t - 26 * HOUR, "c"), ended(2, POTION, t - HOUR, "c") })
+	check(G.Expired(POTION) == 0, "one the player took down did not expire")
+	record()
+end
+
+-- ------------------------------------------------- what is no dump
+do
+	-- A reset of the market that ended: the week's middle price is its own.
+	week(POTION, { 100, 105, 1000, 1010, 1000, 990 })
+	check(G.LevelPrice(POTION) == nil and G.SellPrice(POTION, 20).price == 499, "a week a market reset moved tells no dump: " .. tostring(G.SellPrice(POTION, 20).price))
+	week(POTION, { 1000, 1010 })
+	check(G.SellPrice(POTION, 20).price == 499, "two days are no usual price: the market's price")
+	week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+	-- The herbs a hotfix moved: the days before it are another level.
+	mock.itemInfo[MOVED], mock.cachedItems[MOVED] = { "Dreamfoil", 1, 52, 0, 20, 0, 7, 9, 0 }, true
+	local day0 = mock.now
+	mock.now = 20806 * DAY + 12 * HOUR
+	today = math.floor(mock.now / DAY)
+	week(MOVED, { 4000, 4010, 3990, 4000, 4005, 2000 })
+	onSale(MOVED, { { 2000, 400 }, { 2020, 300 } })
+	check(H.LevelFrom(MOVED) == 20805 and G.LevelPrice(MOVED) == nil and G.SellPrice(MOVED, 20).price == 1999, "half the price since a hotfix is the new price, not a dump: " .. tostring(G.SellPrice(MOVED, 20).price))
+	mock.now = day0
+	today = math.floor(mock.now / DAY)
+	ns.Touch()
+end
+
+-- ------------------------------------------------ the app's usual prices
+do
+	AzerothCapitalDB.history = nil
+	local function app(unsettled)
+		AzerothCapitalAppData = {
+			version = 3, generated = mock.now - 600, market = ALLIANCE, prices = { [POTION] = { 500, 505, 300 } }, usual = { [POTION] = 1000 }, unsettled = unsettled,
+			shopping = {}, deals = {}, carry = {}, crafts = {}, routes = {}, notices = {},
+			posts = { { i = POTION, n = 20, min = 375, normal = 900, max = 1350, market = 505, name = "Healing Potion" } },
+		}
+		ns.Touch()
+		mock.now = mock.now + 2
+	end
+	app({})
+	onSale(POTION, { { 500, 400 }, { 520, 300 } })
+	check(G.LevelPrice(POTION) == 1000 and G.SellPrice(POTION, 20).price == 900, "the app's usual price of this house: held")
+	app({ [POTION] = true })
+	check(G.LevelPrice(POTION) == nil and G.SellPrice(POTION, 20).hold == nil, "the region's price is no reason to hold")
+	app(nil)
+	check(G.LevelPrice(POTION) == nil, "an older app does not say which: not held")
+	app({})
+	AzerothCapitalAppData.generated = mock.now - 9 * DAY
+	ns.Touch()
+	check(G.LevelPrice(POTION) == nil, "nine days old: too old to tell")
+	AzerothCapitalAppData = nil
+	ns.Touch()
+	-- The starting prices, when nothing else speaks (their day is a date).
+	local usual, pack = H.Usual, ns.Pack
+	local asked
+	H.Usual = function(id) if id == POTION then return 1000, "pack" end end
+	ns.Pack = { Price = function(id, market) asked = market if id == POTION and market then return 1000, 30, (today - 1) * DAY end end }
+	check(G.LevelPrice(POTION) == 1000 and asked == ALLIANCE, "the starting prices of yesterday, for this house: " .. tostring(asked))
+	ns.Pack.Price = function() return 1000, 30, (today - 9) * DAY end
+	check(G.LevelPrice(POTION) == nil, "nine days old: too old")
+	H.Usual, ns.Pack = usual, pack
+end
+
+-- --------------------------------------------- one variant of a piece
+do
+	local EAGLE, BEAR = mock.link(GEAR, { 1020 }, "of the Eagle"), mock.link(GEAR, { 1021 }, "of the Bear")
+	local variant = ns.VariantFromLink(EAGLE)
+	week(GEAR, { 9000, 9000, 9000, 9000 })
+	local days = {}
+	for k = 1, 4 do days[k] = string.format("%d:10000:10000:3:1", today - 5 + k) end
+	AzerothCapitalDB.history[ALLIANCE].variants = { [GEAR] = { [variant] = table.concat(days, ";") } }
+	G.live, G.liveVariants = {}, {}
+	G.Remember(GEAR, { { unit = 4000, qty = 2, seller = "Varek", link = EAGLE }, { unit = 3000, qty = 1, seller = "Mira", link = BEAR } }, false)
+	ns.Touch()
+	local w = G.SellPrice(GEAR, 1, EAGLE)
+	check(w and w.price == 9000 and w.market == 3999, "its own version sold low: held near that version's usual price: " .. tostring(w and w.price))
+	check(G.SellPrice(GEAR, 1, BEAR).price == 2999, "another version, with no week of its own: the market's price")
+	G.live, G.liveVariants = {}, {}
+end
+
+-- ---------------------------------- the bags' list and the undercut labels
+do
+	AzerothCapitalDB.history = nil
+	week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+	mock.containers = { [0] = { { itemID = POTION, stackCount = 20 } } }
+	S.atAuctionHouse = true
+	onSale(POTION, { { 500, 400 }, { 520, 300 } })
+	record()
+	local own = Q.OwnPosts()
+	check(#own == 1 and own[1].normal == 900 and own[1].market == 500 and own[1].min == 800, "the bags' list asks the held price, and knows today's: " .. tostring(own[1] and own[1].normal))
+	local t = mock.now
+	record({ post(1, POTION, t - 50 * HOUR), post(2, POTION, t - 25 * HOUR) }, { ended(1, POTION, t - 26 * HOUR), ended(2, POTION, t - HOUR) })
+	own = Q.OwnPosts()
+	check(#own == 1 and own[1].normal == 500 and own[1].min == 400 and own[1].market == nil, "after two expired it is offered at the market's price, not left out: " .. tostring(own[1] and own[1].normal))
+	record()
+
+	local hold, usual = Q.Hold(POTION, 500, 400)
+	check(hold == "dip" and usual == 1000, "undercut by a dump: wait, not post again: " .. tostring(hold))
+	local lines = A.VerdictLines({ cheapest = 500, seller = "Varek", ahead = 400, mine = 990, hold = "dip", floor = 1000, sold = 20 })
+	check(has(lines[1][1], "Aspetta: c'è chi svende") and has(lines[3][1], "Di solito si vende a 10s"), "the hover says why: " .. tostring(lines[1][1]))
+	-- Not under three quarters of today's value: the value, not the lowest price.
+	AzerothCapitalDB.history = nil
+	local price = ns.GetPrice
+	ns.GetPrice = function() return 600, 1000, 300 end
+	G.live = {}
+	local why, floor = Q.Hold(POTION, 700, 400)
+	check(why == "floor" and floor == 750, "the floor is three quarters of the market value: " .. tostring(floor))
+	ns.GetPrice = price
+end
+
+-- ------------------------------------------ under what the units cost
+do
+	week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+	onSale(POTION, { { 850, 400 }, { 860, 300 } })
+	local breakEven = ns.BreakEven
+	ns.BreakEven = function(id) if id == POTION then return 950 end end
+	local w = G.SellPrice(POTION, 20)
+	check(w.price == 950 and w.market == 849 and w.hold.kind == "cost", "under its cost while it usually sells above: held at the cost: " .. tostring(w.price))
+	local a = G.Evaluate(POTION, 950, 20, { commodity = true, duration = 3 })
+	check(has(G.LineText(a, 20, w), "Oggi si vende sotto il tuo costo. Messo a 9s 50c, il tuo pareggio;"), "and says so: " .. tostring((G.LineText(a, 20, w))))
+	a = G.Evaluate(POTION, 849, 20, { commodity = true, duration = 3 })
+	check(has(G.LineText(a, 20, w), "Attento: sotto il tuo costo (9s 50c).") and a.suggest == 950, "at the market's price: under the cost")
+	ns.BreakEven = function() return 1200 end
+	check(G.SellPrice(POTION, 20).price == 849, "a cost over the usual price will not come back: the market's price")
+	ns.BreakEven = breakEven
+end
+
+check(#mock.violations == 0, "nothing restricted was called")
+io.write(string.format("prices tests: %d passed, %d failed\n", passed, failures))
+os.exit(failures == 0 and 0 or 1)

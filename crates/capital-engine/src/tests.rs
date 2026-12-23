@@ -1783,6 +1783,32 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &ceiling {
         assert_eq!(capital_core::pricing::held_to_usual(int(c, "ask").unwrap(), int(c, "usual").unwrap()), int(c, "held").unwrap(), "{c:?}");
     }
+    // Never following a dump down.
+    let dips = cases("dip");
+    assert!(dips.len() >= 10);
+    for c in &dips {
+        assert_eq!(capital_core::dip::hold_price(int(c, "first").unwrap(), int(c, "usual").unwrap(), int(c, "expired").unwrap() as u32), int(c, "hold"), "{c:?}");
+    }
+    let levels = cases("dip_level");
+    assert!(levels.len() >= 7);
+    for c in &levels {
+        let days = c.get("days").and_then(|v| v.as_table()).unwrap();
+        let days: Vec<i64> = (1..=days.len() as i64).filter_map(|i| days.get_index(i)?.as_i64()).collect();
+        assert_eq!(Some(capital_core::dip::settled(&days, int(c, "usual").unwrap())), c.get("level").and_then(|v| v.as_bool()), "{c:?}");
+    }
+    let tries = cases("dip_tries");
+    assert!(tries.len() >= 10);
+    for c in &tries {
+        let now = 1_797_465_600;
+        let spans = c.get("spans").and_then(|v| v.as_table()).unwrap();
+        let spans: Vec<(i64, i64)> = (1..=spans.len() as i64)
+            .filter_map(|i| {
+                let s = spans.get_index(i)?.as_table()?;
+                Some((now - s.get_index(1)?.as_i64()? * 3_600, now - s.get_index(2)?.as_i64()? * 3_600))
+            })
+            .collect();
+        assert_eq!(i64::from(capital_core::dip::tries(&spans, int(c, "sold").map(|h| now - h * 3_600), now)), int(c, "n").unwrap(), "{c:?}");
+    }
     // A market reset: the rule and its line.
     use capital_core::anomaly::{own_sales_text, reset, Seen};
     let reset_cases = cases("reset");

@@ -26,6 +26,53 @@ Parity = {
 		{ ask = 2, usual = 1, held = 2 },
 		{ ask = 999999, usual = 123457, held = 185186 },
 	},
+	-- Never following a dump down: the price held (`hold`, missing: the
+	-- market's) while the first real price is `first`, the usual one `usual`
+	-- and `expired` auctions of the item ran out. dip.rs `hold_price`,
+	-- Guard.lua `G.HoldPrice`.
+	dip = {
+		{ first = 60000, usual = 120000, expired = 0, hold = 108000 },
+		{ first = 60000, usual = 120000, expired = 1, hold = 108000 },
+		{ first = 60000, usual = 120000, expired = 2 },
+		{ first = 95999, usual = 120000, expired = 0, hold = 108000 },
+		{ first = 96000, usual = 120000, expired = 0 },
+		{ first = 130000, usual = 120000, expired = 0 },
+		{ first = 3, usual = 5, expired = 0, hold = 5 }, -- 4.5 rounds up
+		{ first = 4, usual = 5, expired = 0 },
+		{ first = 1, usual = 1, expired = 0 },
+		{ first = 70, usual = 123, expired = 0, hold = 111 },
+		{ first = 0, usual = 100, expired = 0 },
+		{ first = 100, usual = 0, expired = 0 },
+	},
+	-- Whether the usual price is a level a fall can be told from: the days
+	-- before today, none at a third of it or less (a market reset that
+	-- ended). dip.rs `settled`, Guard.lua `G.Settled`.
+	dip_level = {
+		{ days = { 100, 110, 95 }, usual = 100, level = true },
+		{ days = { 29, 29, 1811, 1811, 1811, 1811 }, usual = 1811, level = false },
+		{ days = { 34, 100, 100 }, usual = 100, level = true },
+		{ days = { 33, 100, 100 }, usual = 100, level = false },
+		{ days = { 0, 100, 100 }, usual = 100, level = true }, -- sold out that day
+		{ days = {}, usual = 100, level = true },
+		{ days = { 100 }, usual = 0, level = false },
+	},
+	-- How many auctions of an item ran out one after the other: `spans`, each
+	-- { hours before now it was posted, hours before now its time was up }
+	-- of those that expired; `sold`, hours since its last sale. dip.rs
+	-- `tries`, Guard.lua `G.Tries`.
+	dip_tries = {
+		{ spans = {}, n = 0 },
+		{ spans = { { 30, 6 } }, n = 1 },
+		{ spans = { { 30, 6 }, { 30, 6 }, { 29, 5 } }, n = 1 }, -- up together
+		{ spans = { { 54, 30 }, { 30, 6 } }, n = 2 },
+		{ spans = { { 30, 6 }, { 54, 30 } }, n = 2 }, -- in any order
+		{ spans = { { 54, 30 }, { 31, 7 } }, n = 1 }, -- posted while the first was up
+		{ spans = { { 30, 22 }, { 22, 14 }, { 14, 6 } }, n = 3 },
+		{ spans = { { 54, 30 }, { 30, 6 } }, sold = 10, n = 1 }, -- one sold in between
+		{ spans = { { 54, 30 }, { 30, 6 } }, sold = 2, n = 0 },
+		{ spans = { { 240, 216 }, { 30, 6 } }, n = 1 }, -- nine days ago
+		{ spans = { { 10, -14 } }, n = 0 }, -- still up
+	},
 	-- Sales a day observed first: a house's figure (`sold`, any source;
 	-- missing when unknown) against the units the player sold there over
 	-- the last 7 days (`units`, sale invoices): the figure kept, or raised

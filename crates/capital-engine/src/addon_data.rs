@@ -213,6 +213,9 @@ pub struct PostLine {
     pub normal_unit: i64,
     /// Never post above this unit price.
     pub max_unit: i64,
+    /// Today's price, when `normal_unit` is one held over it while someone
+    /// sells low ([`capital_core::dip`]): what the units are worth.
+    pub market_unit: Option<i64>,
     /// The number of the advice this line is (`k`): the addon writes it
     /// beside what it does from the line.
     pub advice: Option<i64>,
@@ -505,6 +508,9 @@ pub struct AddonPayload {
     /// What the priced items usually sold for here lately (those with a
     /// known usual price): a sale is not expected far above it.
     pub usual: Vec<(u32, i64)>,
+    /// Those of `usual` no dump can be told from: the region's, or of a
+    /// week a market reset moved ([`capital_core::pricing::PriceBook::level_price`]).
+    pub unsettled: Vec<u32>,
     /// What the units the characters hold were bought for: (item, average
     /// price, units it covers), from the ledger's FIFO lots still open. The
     /// addon's tooltip sets it beside what they net today.
@@ -598,6 +604,11 @@ pub struct EventLine {
 
 /// Items the terminal gets a week of prices for.
 const MAX_HISTORY_ITEMS: usize = 250;
+
+/// The market's price beside one held over it (` market = 500,`).
+fn market_field(market: Option<i64>) -> String {
+    market.map(|m| format!(" market = {m},")).unwrap_or_default()
+}
 
 /// ` k = N,` for a line that is an advice, nothing otherwise.
 fn advice_field(advice: Option<i64>) -> String {
@@ -709,6 +720,11 @@ pub fn render(p: &AddonPayload) -> String {
     for (id, usual) in p.usual.iter().filter(|(_, u)| *u > 0).take(MAX_PRICED_ITEMS) {
         let _ = writeln!(s, "\t\t[{id}] = {usual},");
     }
+    // The usual prices above that are no level a dump can be told from.
+    s.push_str("\t},\n\tunsettled = {\n");
+    for id in p.unsettled.iter().take(MAX_PRICED_ITEMS) {
+        let _ = writeln!(s, "\t\t[{id}] = true,");
+    }
     // What the units held were bought for: [itemID] = { c = average price, n = units }.
     s.push_str("\t},\n\tpaid = {\n");
     for (id, cost, units) in p.paid.iter().filter(|(_, c, n)| *c > 0 && *n > 0).take(MAX_PRICED_ITEMS) {
@@ -784,12 +800,13 @@ pub fn render(p: &AddonPayload) -> String {
     for l in &p.posts {
         let _ = writeln!(
             s,
-            "\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {},{} name = {} }},",
+            "\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {},{}{} name = {} }},",
             l.item_id,
             l.quantity,
             l.min_unit,
             l.normal_unit,
             l.max_unit,
+            market_field(l.market_unit),
             advice_field(l.advice),
             lua_string(&l.name)
         );
@@ -831,12 +848,13 @@ pub fn render(p: &AddonPayload) -> String {
         for l in &c.posts {
             let _ = writeln!(
                 s,
-                "\t\t\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {},{} name = {} }},",
+                "\t\t\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {},{}{} name = {} }},",
                 l.item_id,
                 l.quantity,
                 l.min_unit,
                 l.normal_unit,
                 l.max_unit,
+                market_field(l.market_unit),
                 advice_field(l.advice),
                 lua_string(&l.name)
             );
@@ -1351,6 +1369,10 @@ impl Engine {
         prices.truncate(MAX_PRICED_ITEMS);
         prices.sort_by_key(|x| x.0);
         let usual: Vec<(u32, i64)> = prices.iter().filter_map(|p| Some((p.0, book.usual(p.0)?))).collect();
+        let unsettled: Vec<u32> = usual.iter().map(|u| u.0).filter(|id| book.level_price(*id).is_none()).collect();
+        // The player's auctions that expired one after the other: a price
+        // is held over a dump for the first two.
+        let tries = crate::own_auctions::expired_tries(&db, now)?;
 
         let shopping = plan.as_ref().map(shop_lines).unwrap_or_default();
 
@@ -1412,7 +1434,7 @@ impl Engine {
             (Some(t), None) => resale_lines(t, ""),
             _ => Vec::new(),
         };
-        let posts = character.map(|c| post_lines(c, &book, plan.as_ref())).unwrap_or_default();
+        let posts = character.map(|c| post_lines(c, &book, plan.as_ref(), &tries, market)).unwrap_or_default();
         // What each planned craft takes, for the addon's complete sets.
         let recipes = crate::analysis::merged_recipes(&db).unwrap_or_default();
         let by_spell: std::collections::HashMap<u32, &capital_core::recipe::Recipe> = recipes.iter().map(|r| (r.spell_id, r)).collect();
@@ -1425,7 +1447,7 @@ impl Engine {
             lists.push(CharacterLists {
                 character_id: c.id.clone(),
                 shopping: p.as_ref().map(shop_lines).unwrap_or_default(),
-                posts: post_lines(c, &book, p.as_ref()),
+                posts: post_lines(c, &book, p.as_ref(), &tries, market),
                 crafts: p.as_ref().map(|p| craft_lines(p, &by_spell, &book, Some(c.name.as_str()))).unwrap_or_default(),
                 role: sheet.as_ref().and_then(|s| s.role.clone()),
                 weights: sheet.as_ref().map(|s| s.weights.iter().map(|w| (w.key.clone(), w.value)).collect()).unwrap_or_default(),
@@ -1459,6 +1481,7 @@ impl Engine {
             language: settings.language.clone(),
             prices,
             usual,
+            unsettled,
             paid,
             shopping,
             deals,
@@ -1789,7 +1812,16 @@ fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &cap
 /// Post queue: tradeable items in the character's bags, with a price band
 /// around the market value. The floor never goes below what a vendor pays,
 /// so posting is never worse than vendoring; the plan's reagents stay.
-fn post_lines(c: &capital_core::character::Character, book: &capital_core::pricing::PriceBook, plan: Option<&ProductionPlan>) -> Vec<PostLine> {
+/// While someone sells an item low, its price is held near the usual one
+/// until two of the character's auctions of it expired (`tries`).
+fn post_lines(
+    c: &capital_core::character::Character,
+    book: &capital_core::pricing::PriceBook,
+    plan: Option<&ProductionPlan>,
+    tries: &crate::own_auctions::Tries,
+    market: &MarketKey,
+) -> Vec<PostLine> {
+    let house = market.id();
     let reserved: std::collections::HashMap<u32, u64> = plan.map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
     let mut posts = Vec::new();
     for (item, held) in c.stock(&[capital_core::character::Location::Bags]) {
@@ -1824,7 +1856,10 @@ fn post_lines(c: &capital_core::character::Character, book: &capital_core::prici
         }
         let floor = ((q.market_value as f64) * 0.75).round() as i64;
         let min_unit = floor.max(breakeven).max(1);
-        let normal_unit = q.market_value.max(min_unit);
+        let today = q.market_value.max(min_unit);
+        let expired = tries.get(&(c.id.clone(), house.clone(), item)).copied().unwrap_or(0);
+        let held = book.held_price(item, expired).filter(|h| *h > today);
+        let normal_unit = held.unwrap_or(today);
         posts.push(PostLine {
             advice: None,
             item_id: item,
@@ -1832,6 +1867,7 @@ fn post_lines(c: &capital_core::character::Character, book: &capital_core::prici
             quantity: qty,
             min_unit,
             normal_unit,
+            market_unit: held.map(|_| today),
             max_unit: ((normal_unit as f64) * 1.5).round() as i64,
         });
     }
@@ -1899,6 +1935,7 @@ mod tests {
             language: "it".into(),
             prices: vec![(2447, 10, 12, Some(3.25)), (765, 5, 6, None)],
             usual: vec![(2447, 11)],
+            unsettled: vec![2447],
             paid: vec![(2447, 1_400, 60), (765, 0, 3)],
             shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false, advice: Some(3), used_for: vec![] }],
             deals: vec![
@@ -1906,7 +1943,7 @@ mod tests {
                 DealLine { item_id: 4, name: "Helm \"x\"".into(), quantity: 3, max_unit: 3_040, sell_unit: 3_800, vendor: false, de: true, advice: Some(8) },
             ],
             resales: vec![ResaleLine { item_id: 10, name: "Formula: \"x\"".into(), quantity: 2, buy_unit: 4_000, sell_unit: 9_800, net_unit: 9_160, npc_id: 7, merchant: "Merchant \"demo\"".into(), available: Some(1) }],
-            posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30, advice: Some(4) }],
+            posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30, market_unit: Some(15), advice: Some(4) }],
             crafts: vec![],
             routes: vec![route],
             notices: vec![Notice { kind: "undercut".into(), item_id: Some(2), text: "x\n]]".into() }],
@@ -2102,11 +2139,12 @@ mod tests {
         assert_eq!((herb.get("c").unwrap().as_i64(), herb.get("n").unwrap().as_i64()), (Some(1_400), Some(60)));
         assert!(paid.get_index(765).is_none());
         assert!(usual.get_index(765).is_none());
+        assert_eq!(t.get("unsettled").unwrap().as_table().unwrap().get_index(2447).unwrap().as_bool(), Some(true));
         let shop = t.get("shopping").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!(shop.get("max").unwrap().as_i64(), Some(23));
         assert_eq!(shop.get("name").unwrap().as_str(), Some("Vial\"x"));
         let post = t.get("posts").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
-        assert_eq!(post.get("normal").unwrap().as_i64(), Some(20));
+        assert_eq!((post.get("normal").unwrap().as_i64(), post.get("market").unwrap().as_i64()), (Some(20), Some(15)));
         let notice = t.get("notices").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!(notice.get("text").unwrap().as_str(), Some("x\n]]"));
         let sales = t.get("sales").unwrap().as_table().unwrap();
@@ -2286,12 +2324,32 @@ mod tests {
             .into_iter()
             .map(|item_id| Holding { item_id, variant: String::new(), quantity: 200, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None })
             .collect();
-        let posts = post_lines(&c, &book, None);
+        let posts = post_lines(&c, &book, None, &Default::default(), &market);
         let qty = |id| posts.iter().find(|l| l.item_id == id).map(|l| l.quantity);
         assert_eq!(qty(1), Some(20), "one stack where nobody is seen buying yet");
         assert_eq!(qty(2), None, "the vendor pays about as much");
         let three = posts.iter().find(|l| l.item_id == 3).unwrap();
         assert!(three.min_unit >= 375, "never under three quarters of the market");
         assert_eq!(qty(3), Some(15), "a day and a half of sales");
+
+        // Someone sells it at 500 where it fetched 1,000 all week: posted at
+        // 900 until two auctions of it expired, then at today's price; the
+        // market's price is said beside it.
+        let book = book.with_usual([(3, 1_000)].into_iter().collect());
+        let line = |tries: u32, book: &capital_core::pricing::PriceBook| {
+            let tries = [((c.id.clone(), market.id(), 3), tries)].into_iter().collect();
+            let l = post_lines(&c, book, None, &tries, &market).into_iter().find(|l| l.item_id == 3).unwrap();
+            (l.min_unit, l.normal_unit, l.market_unit)
+        };
+        assert_eq!(line(0, &book), (375, 900, Some(500)));
+        assert_eq!(line(1, &book), (375, 900, Some(500)));
+        assert_eq!(line(2, &book), (375, 500, None), "then the market's");
+        // The week a market reset moved is no level.
+        assert_eq!(line(0, &book.clone().with_unsettled([3].into_iter().collect())), (375, 500, None));
+        // Nor the region's price, for a house cheaper than its region.
+        let mut paid = quote(3, 500, Some(10.0));
+        paid.avg_sale = Some(1_000);
+        let regional = capital_core::pricing::PriceBook::new(&MarketSnapshot { quotes: vec![paid], ..snapshot.clone() }, &[ItemInfo::named(3, "Sells")], FeeSchedule::FACTION);
+        assert_eq!((regional.usual(3), line(0, &regional)), (Some(1_000), (375, 500, None)));
     }
 }

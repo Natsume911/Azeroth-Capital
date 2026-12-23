@@ -1321,7 +1321,7 @@ local function bagActivities(out)
 	local slot = { [2] = 1, [8] = 2, [24] = 3 }
 	local sell, lines, first, deposit = 0, 0, nil, 0
 	for _, l in ipairs(Q and Q.OwnPosts and Q.OwnPosts() or {}) do
-		sell, lines = sell + floor(num(l.normal) * (1 - cut)) * num(l.n), lines + 1
+		sell, lines = sell + floor(num(l.market or l.normal) * (1 - cut)) * num(l.n), lines + 1
 		first = first or l.i
 		local d = G2 and G2.Duration and G2.Duration(l.i, l.n, l.normal)
 		local rate = rates[slot[d and d.best] or 3] or rates[#rates]

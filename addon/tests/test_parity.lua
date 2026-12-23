@@ -25,6 +25,24 @@ for i, c in ipairs(Parity.ceiling) do
 end
 check(#Parity.ceiling >= 5, "ceiling cases")
 
+-- Never following a dump down (Guard.lua G.Hold).
+for i, c in ipairs(Parity.dip) do
+	local hold = ns.Guard.HoldPrice(c.first, c.usual, c.expired)
+	check(hold == c.hold, string.format("dip %d: %s, not %s", i, tostring(hold), tostring(c.hold)))
+end
+check(#Parity.dip >= 10, "dip cases")
+for i, c in ipairs(Parity.dip_level) do
+	check(ns.Guard.Settled(c.days, c.usual) == c.level, string.format("dip_level %d: not %s", i, tostring(c.level)))
+end
+check(#Parity.dip_level >= 7, "dip_level cases")
+for i, c in ipairs(Parity.dip_tries) do
+	local now, spans = 1797465600, {}
+	for k, s in ipairs(c.spans) do spans[k] = { now - s[1] * 3600, now - s[2] * 3600 } end
+	local n = ns.Guard.Tries(spans, c.sold and now - c.sold * 3600 or nil, now)
+	check(n == c.n, string.format("dip_tries %d: %s, not %s", i, tostring(n), tostring(c.n)))
+end
+check(#Parity.dip_tries >= 10, "dip_tries cases")
+
 local function near(a, b)
 	if a == nil or b == nil then return a == b end
 	return math.abs(a - b) < 1e-9

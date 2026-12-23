@@ -7,7 +7,7 @@
 //! common reason gold-making spreadsheets overestimate profits.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::auctions::{cost_to_buy, MarketSnapshot, PriceQuote};
 use crate::fees::FeeSchedule;
@@ -123,6 +123,15 @@ pub enum SellStrategy {
     MarketValue,
 }
 
+/// [`PriceBook::first_price`] of a quote in hand.
+pub fn first_price(q: &PriceQuote) -> Copper {
+    if let Some(p) = crate::anomaly::first_seen(&q.depth, q.quantity, None) {
+        return p;
+    }
+    let near = q.min_buyout as f64 >= q.market_value as f64 * (1.0 - crate::anomaly::GAP_COMMODITY);
+    if near && q.min_buyout > 0 { q.min_buyout } else { q.market_value.max(1) }
+}
+
 /// Where the acquisition price of an item came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -200,6 +209,9 @@ pub struct PriceBook {
     /// new level started counting ([`crate::hotfix`]): their usual price is
     /// their own history's since then, or none.
     fresh: HashMap<ItemId, crate::Timestamp>,
+    /// The items whose usual price is no level a fall can be told from: a
+    /// market reset moved their week ([`crate::dip::settled`]).
+    unsettled: HashSet<ItemId>,
     /// The rule of the crafts ([`PriceBook::craft_sale_price`]) and the rule
     /// of the trades, bargains and liquidation values
     /// ([`PriceBook::sell_price_within`]). Only the decision test changes
@@ -219,6 +231,7 @@ impl PriceBook {
             taken_at: snapshot.taken_at,
             usual: HashMap::new(),
             fresh: HashMap::new(),
+            unsettled: HashSet::new(),
             craft_rule: SaleRule::TodayHeld,
             trade_rule: SaleRule::ExpectedSale,
         }
@@ -245,6 +258,35 @@ impl PriceBook {
     pub fn with_fresh(mut self, fresh: HashMap<ItemId, crate::Timestamp>) -> PriceBook {
         self.fresh = fresh;
         self
+    }
+
+    /// The items whose week a market reset moved ([`crate::dip::settled`]).
+    pub fn with_unsettled(mut self, unsettled: HashSet<ItemId>) -> PriceBook {
+        self.unsettled = unsettled;
+        self
+    }
+
+    /// The item's usual price when it is a level a dump can be told from:
+    /// this house's own recent history's, with no market reset in it.
+    /// Never the region's nor the feed's day-old price
+    /// ([`PriceBook::usual`]): a house cheaper than its region is no dump.
+    pub fn level_price(&self, item: ItemId) -> Option<Copper> {
+        self.usual.get(&item).copied().filter(|_| !self.unsettled.contains(&item))
+    }
+
+    /// The first real price a new listing of the item stands beside: the
+    /// order book's, bait skipped ([`crate::anomaly::first_seen`]); without
+    /// it the cheapest listing, unless it sits far under the market value
+    /// (the addon's `G.Ask`).
+    pub fn first_price(&self, item: ItemId) -> Option<Copper> {
+        self.quotes.get(&item).map(first_price)
+    }
+
+    /// The price to hold to instead of following a dump of the item, once
+    /// `expired` of the player's auctions of it ran out
+    /// ([`crate::dip::hold_price`]); `None` to follow the market.
+    pub fn held_price(&self, item: ItemId, expired: u32) -> Option<Copper> {
+        crate::dip::hold_price(self.first_price(item)?, self.level_price(item)?, expired)
     }
 
     /// When the item's new price level started counting, for an item a

@@ -5,7 +5,7 @@
 //! week's figures or its forecast's pull; until enough days exist since,
 //! it has none.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use capital_core::hotfix::{HotfixCalendar, Regimes};
@@ -41,18 +41,29 @@ pub(crate) fn regimes_of(db: &Store, market: &MarketKey) -> Result<Regimes> {
 /// under the regime rule: an item whose new level started within the week
 /// has the median of its days since, with the store's minimum of days, or
 /// none. Also those items, with when their level started (for
-/// `PriceBook::with_fresh`).
-pub(crate) fn usual_prices(db: &Store, market: &MarketKey, until: Timestamp, regimes: &Regimes) -> Result<(HashMap<ItemId, i64>, HashMap<ItemId, Timestamp>)> {
+/// `PriceBook::with_fresh`), and the items whose week a market reset moved
+/// (for `PriceBook::with_unsettled`), an item with a new level by its days
+/// since.
+#[allow(clippy::type_complexity)]
+pub(crate) fn usual_prices(db: &Store, market: &MarketKey, until: Timestamp, regimes: &Regimes) -> Result<(HashMap<ItemId, i64>, HashMap<ItemId, Timestamp>, HashSet<ItemId>)> {
     let mut usual = (*db.usual_prices(market, until)?).clone();
+    let mut unsettled = (*db.unsettled_items(market, until)?).clone();
     let fresh = regimes.fresh(until, capital_store::USUAL_WINDOW_SECS);
     for (item, from) in &fresh {
         let points: Vec<PricePoint> = db.history(market, *item, *from)?.iter().filter(|h| h.market_value > 0).map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
+        unsettled.remove(item);
         match median_of_days(&points, *from, until, capital_store::USUAL_MIN_DAYS) {
-            Some(u) => usual.insert(*item, u),
+            Some(u) => {
+                let before: Vec<i64> = points.iter().filter(|p| p.at.div_euclid(capital_core::DAY) < until.div_euclid(capital_core::DAY)).map(|p| p.price).collect();
+                if !capital_core::dip::settled(&before, u) {
+                    unsettled.insert(*item);
+                }
+                usual.insert(*item, u)
+            }
             None => usual.remove(item),
         };
     }
-    Ok((usual, fresh))
+    Ok((usual, fresh, unsettled))
 }
 
 /// The points of an item's history from the start of its price level at

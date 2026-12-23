@@ -84,7 +84,7 @@ pub const SHARE: f64 = 0.25;
 /// it (10 % for goods in stacks, 25 % for gear: `commodity` false) are bait.
 const WALL_SHARE: f64 = 0.02;
 const WALL_MIN: u64 = 2;
-const GAP_COMMODITY: f64 = 0.10;
+pub(crate) const GAP_COMMODITY: f64 = 0.10;
 const GAP_ITEM: f64 = 0.25;
 
 /// The cheapest price of a book once the bait is skipped, as the seller's
@@ -94,17 +94,20 @@ const GAP_ITEM: f64 = 0.25;
 /// when they do not reach a meaningful quantity, the cheapest. `None` for
 /// an empty book.
 pub fn first_real(levels: &[PriceLevel], total: u64, commodity: Option<bool>) -> Option<Copper> {
-    let cheapest = levels.first()?.price;
+    first_seen(levels, total, commodity).or_else(|| levels.first().map(|l| l.price))
+}
+
+/// [`first_real`] where the levels known reach a meaningful quantity, else
+/// `None`.
+pub fn first_seen(levels: &[PriceLevel], total: u64, commodity: Option<bool>) -> Option<Copper> {
     let known: u64 = levels.iter().map(|l| l.quantity).sum();
     let total = total.max(known);
     let wall = WALL_MIN.max((total as f64 * WALL_SHARE).ceil() as u64).min(WALL_MIN.max((total as f64 / 2.0).ceil() as u64));
     let mut cum = 0u64;
-    let Some(real) = levels.iter().find(|l| {
+    let real = levels.iter().find(|l| {
         cum += l.quantity;
         cum >= wall
-    }) else {
-        return Some(cheapest);
-    };
+    })?;
     let gap = if commodity == Some(false) { GAP_ITEM } else { GAP_COMMODITY };
     let bait = real.price as f64 * (1.0 - gap);
     Some(levels.iter().find(|l| l.price as f64 >= bait).map_or(real.price, |l| l.price))

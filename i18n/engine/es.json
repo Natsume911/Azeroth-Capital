@@ -936,6 +936,7 @@
  "slow": "lenta",
  "sold at the other auction house: see Market › Cross-market": "se vende en la otra casa de subastas: mira Mercado › Entre mercados",
  "sold {sold} of {posted}{when}": "vendidos {sold} de {posted}{when}",
+ "someone is selling low, it usually sells at {usual}: better wait": "alguien vende barato, suele venderse a {usual}: mejor esperar",
  "source not known": "fuente desconocida",
  "still few results of yours ({n}): the market's estimate holds": "aún tienes pocos resultados ({n}): vale la estimación del mercado",
  "strays up to {g} points from the share that sold out, on {n} listings (the limit is {limit})": "se desvía hasta {g} puntos de la parte que se agotó, en {n} anuncios (el límite es {limit})",
