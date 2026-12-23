@@ -147,6 +147,7 @@ ns.AddCatalogue("de", {
 	["%d more min here and I'll tell you what it pays"] = "noch %d Min. hier, dann sage ich dir, was es bringt",
 	["%d more min of farming and I'll tell you the odds"] = "noch %d Min. farmen, dann nenne ich dir die Chancen",
 	["%d more recipes are not counted: they are learned from an item I have not seen on sale, or from a trainer you have not opened yet."] = "%d weitere Rezepte sind nicht gezählt: man lernt sie von einem Gegenstand, den ich nicht im Verkauf gesehen habe, oder bei einem Lehrer, den du noch nicht geöffnet hast.",
+	["%d new — %s"] = "%d neu — %s",
 	["%d nights"] = "%d Abende",
 	["%d not on sale now"] = "%d gerade nicht im Angebot",
 	["%d now"] = "%d jetzt",

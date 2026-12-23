@@ -218,8 +218,8 @@ end
 -- without prices, and the footer says where the prices are from. Without
 -- them, the steps.
 do
-	local function first(prices)
-		return login({ hold = true, now = 1784894400, player = { level = 12, money = 5000 }, profs = { { "Alchimia", 60, 75 } }, bags = { { itemID = 2447, stackCount = 5 } }, before = function(mock)
+	local function first(prices, profs)
+		return login({ hold = true, now = 1784894400, player = { level = 12, money = 5000 }, profs = profs or { { "Alchimia", 60, 75 } }, bags = { { itemID = 2447, stackCount = 5 } }, before = function(mock)
 			local load = C_AddOns and C_AddOns.LoadAddOn
 			mock.position = { map = 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
 			C_AddOns.GetAddOnInfo = function(name) if name == "AzerothCapital_World" then return name, "x", "x", true, nil end return nil, nil, nil, false, "MISSING" end
@@ -243,9 +243,33 @@ do
 	check(ns.PriceSource(2447) == "pack", "with the usual price of the herb: " .. tostring(ns.PriceSource(2447)))
 	check(not ns.Welcome.TodayFirst(), "no steps: the home")
 	check(not has(plain(T.Footer()), "No prices yet") and has(plain(T.Footer()), "Starting prices of ") and has(plain(T.Footer()), "open the auction house for today's"), "the footer names them, dated: " .. plain(T.Footer()))
+	-- One guide at login: no news of what to sell at prices nobody asks
+	-- today, beside another first thing to do.
+	ns, mock = first(pack, {})
+	mock.wait(20)
+	check(ns.Session.ToSell().n == 1, "a herb to post, at its usual price")
+	for _, e in ipairs(ns.db.news or {}) do check(e.key ~= "plan", "no plan of the day on the usual prices alone: " .. tostring(e.text)) end
 	ns, mock = first(nil)
 	mock.wait(8)
 	check(ns.Terminal.frame:IsShown() and ns.Welcome.TodayFirst() and has(plain(ns.Terminal.Footer()), "No prices yet"), "without them: the steps, as before")
+end
+
+-- ------------------------------------------------------- one count, one word
+do
+	local ns = login({ profs = { { "Alchimia", 60, 75 } } })
+	-- A recipe a merchant pays for, materials for thirty: as many on the
+	-- profession window's step as on Today's row.
+	ns.Terminal.Recipes = function() return { { spell = 2330, out = 118, name = "Demo Kit", craftable = 30, crafts = 1, yield = 1, outlet = "merchant", reagents = {} } } end
+	local n = ns.Home.CraftCount({ spell = 2330, out = 118, outlet = "merchant", yield = 1 }, ns.Home.Made())
+	local crafts = ns.Session.Crafts()
+	check(crafts[1] and crafts[1].spell == 2330 and crafts[1].n == n, string.format("one number of crafts: %s here, %s on Today", tostring(crafts[1] and crafts[1].n), tostring(n)))
+	-- The login's line in the client's language.
+	for _, l in ipairs({ { "deDE", "neu" }, { "frFR", "lire" }, { "esES", "sin leer" }, { "enUS", "new" } }) do
+		ns = login({ locale = l[1], now = 1784894400 })
+		ns.db.news = nil
+		ns.Notify("plan", "Demo", { key = "demo" })
+		check(has(ns.News.LoginLine(), "1 ") and has(ns.News.LoginLine(), l[2]), l[1] .. ": " .. tostring(ns.News.LoginLine()))
+	end
 end
 
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))

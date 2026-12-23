@@ -274,8 +274,7 @@ function N.LoginLine()
 	local n = N.Unseen()
 	if n == 0 then return nil end
 	local where = db.settings.minimap ~= false and ns.T("clic sul pulsante della minimappa", "click the minimap button") or ns.T("scrivi /ac", "type /ac")
-	if ns.Language() == "it" then return string.format("%d novità — %s", n, where) end
-	return string.format("%d new — %s", n, where)
+	return string.format(ns.T("%d novità — %s", "%d new — %s"), n, where)
 end
 
 -- The number on the minimap button: news not read yet and the vendor

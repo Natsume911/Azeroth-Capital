@@ -284,7 +284,8 @@ function S.Crafts()
 	if not d and ns.Terminal and ns.Terminal.Recipes then
 		for _, v in ipairs(ns.Terminal.Recipes(20)) do
 			if (v.craftable or 0) > 0 then
-				local n = ns.Home and ns.Home.CraftCount and ns.Home.CraftCount(v, ns.Home.Made(), v.craftable) or v.craftable
+				local Ho = ns.Home
+				local n = Ho and Ho.CraftCount and Ho.CraftCount(v, Ho.Made(), math.min(v.craftable, Ho.CRAFT_MOST)) or v.craftable
 				if n > 0 then
 					local sch = ns.db.schematics and ns.db.schematics[v.spell]
 					out[#out + 1] = { kind = "profit", spell = v.spell, n = n, name = ns.Plain(v.name or ""), prof = sch and sch.prof }
@@ -1100,7 +1101,9 @@ function S.Today()
 	for _, task in ipairs(S.Tasks()) do
 		if task.key == "buy" then t.buy = task
 		elseif task.key == "craft" and not seen[task.spell] then t.crafts[#t.crafts + 1] = task
-		elseif task.key == "sell" then t.sell = task
+		elseif task.key == "sell" then
+			-- (Not what the gold cannot pay the deposit of.)
+			if not task.costs then t.sell = task end
 		elseif task.key == "undercut" then t.undercut = task
 		elseif task.key == "other" then t.other = task end
 	end
@@ -1252,7 +1255,9 @@ end
 -- key): read once, it stays read while it says the same.
 function S.LoginNews()
 	if not ns.Notify then return end
-	local day = S.DayLine(false)
+	-- (Not on the usual prices alone, before any scan: Today and the bar say
+	-- the one thing to do, and it is not to sell at a price nobody asks.)
+	local day = not (S.OldPrices() and not ns.Scan.ForHouse(ns.Scan.Market())) and S.DayLine(false)
 	if day then ns.Notify("plan", capital(day), { key = "plan", action = "today" }) end
 	local said, undercut = S.UndercutSentence()
 	if said then
