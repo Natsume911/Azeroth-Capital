@@ -122,5 +122,18 @@ class Packages(unittest.TestCase):
                 self.assertRegex(f.read(), rf"(?m)^env -u AZURE_CLIENT_SECRET {command}\b", script)
 
 
+class SharedResults(unittest.TestCase):
+    def test_the_read_key_is_seen_by_the_step_that_reads_alone(self):
+        """Players' cards are read with a key: no other step of the job has
+        it, nothing runs without it, and no card is published or kept."""
+        text = workflow("learned.yml")
+        self.assertIn("HAS_KEY: ${{ secrets.SHARE_READ_KEY != '' }}", text)
+        self.assertEqual(len(re.findall(r"\$\{\{ secrets\.SHARE_READ_KEY \}\}", text)), 1)
+        steps = text[text.index("    steps:"):].split("\n      - ")[1:]
+        self.assertTrue(all("steps.ready.outputs.ok == 'true'" in s for s in steps[1:]))
+        self.assertNotRegex(text, r"upload-artifact|actions/cache|pull_request|--cards")
+        self.assertEqual(re.findall(r"gh release upload market-data (\S+)", text), ["learned.json"])
+
+
 if __name__ == "__main__":
     unittest.main()

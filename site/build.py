@@ -46,6 +46,7 @@ sys.path.insert(0, HERE)
 from content import DUNGEON_LORE, ICONS, MARKET_TEXT, T  # noqa: E402
 from content_pages import CATEGORIES, CATEGORY_MIN, CATEGORY_TEXT, FARMING_BLOCK, LEVELING_BLOCK, PROF_HUB, PROFESSION_IT, SITE_TEXT  # noqa: E402
 import freshness  # noqa: E402
+import learned  # noqa: E402
 import market  # noqa: E402
 import reliability  # noqa: E402
 import scorecard  # noqa: E402
@@ -471,6 +472,8 @@ class Page:
         self.preload = kw.get("preload", "")
         self.nav = kw.get("nav", "")
         self.script = kw.get("script", "")
+        # A script of its own among the assets (the share page's).
+        self.asset_script = kw.get("asset_script", "")
         # Only the app's page has a script of its own (motion.js); every
         # other page stays still.
         self.motion = kw.get("motion", key in MOTION_KEYS)
@@ -517,6 +520,8 @@ def og_image(p):
 CSS = ""  # the stylesheet's file name under assets/, with its hash
 MJS = ""  # the price pages' script, the same way
 HJS = ""  # the app page's script (motion.js), the same way
+SJS = ""  # the share page's script (share.js), the same way
+LEARNED = None  # what the shared results teach (learned.py), when there is a file
 MARKET = None  # the market data (market.Market) when MARKET_DATA is set
 SCORE = None  # the bargain scorecard's numbers (scorecard.summary), with MARKET
 SCORE_DOC = None  # and its record (scorecard.json.gz), brought up to date
@@ -833,10 +838,12 @@ def footer(p):
         col(t["foot_product"], [(t["nav_addon"], p.href(L, "addon/")), (t["nav_app"], p.href(L, "app/")), (t["nav_enchanting"], p.href(L, "enchanting/")), (t["nav_download"], p.href(L, "download/"))])
         + col(t["foot_resources"], ([(t["nav_prices"], p.href("en", "prices/")), (t["nav_reports"], p.href("en", "reports/"))] if MARKET else [])
               + ([(MT["live_title"], p.href(L, "guides/", "#live"))] if MARKET and live_hubs() else []) + [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/"))])
-        + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
+        + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), (t["nav_share"], p.href(L, "share/")), (t["nav_results"], p.href(L, "results/")), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
         + col(t["foot_legal"], [(t["nav_privacy"], p.href(L, "privacy/"))])
     )
     script = f"<script>{p.script}</script>\n" if p.script else ""
+    if p.asset_script:
+        script += f'<script src="{p.asset(p.asset_script)}" defer></script>\n'
     if p.motion:
         # Without its script the page is whole and still: nothing waits for it.
         script += f'<script src="{p.asset(HJS)}" defer onerror="{MOTION_GONE}"></script>\n'
@@ -1836,6 +1843,111 @@ def feedback_page(lang):
         t["fb_public"], t["fb_tip"],
         f"## {t['fb_other_title']}\n\n" + "\n".join(f"- **{a}**: {b} {other_links[k]}" for a, b, k in t["fb_other"]),
     ])
+    return p
+
+
+def share_page(lang):
+    """/share/: where a player without the app pastes the card /ac share
+    shows (assets/share.js reads it in the browser, sends and deletes)."""
+    t = T[lang]
+    key = "share/"
+    title, description = t["page"][key]
+    p = Page(lang, key, title, description, crumbs=[(t["nav_share"], key)], asset_script=SJS)
+    steps = "".join(f'<li><span class="n">{i + 1}</span><p>{esc(x)}</p></li>' for i, x in enumerate(t["sh_steps"]))
+    holds = "".join(f'<tr><th scope="row">{esc(a)}</th><td>{esc(b)}</td></tr>' for a, b in t["sh_in"])
+    p.body = page_hero(p, "", t["sh_h1"], t["sh_lead"], narrow=True) + f"""
+<section class="section tight">
+  <div class="wrap narrow">
+    <ol class="steps-grid">{steps}</ol>
+    <p class="note">{esc(t['sh_app'])}</p>
+    <p id="share-state" class="fb-status" role="status" aria-live="polite"></p>
+    <noscript><p class="note">{esc(t['sh_noscript'])}</p></noscript>
+    <form id="share-form" class="fb-form" data-words="{esc(json.dumps(t['sh_words'], ensure_ascii=False))}">
+      <div class="field">
+        <label for="share-text">{esc(t['sh_box'])}</label>
+        <textarea id="share-text" rows="7" spellcheck="false" autocomplete="off" aria-describedby="share-hint"></textarea>
+        <p class="hint" id="share-hint">{esc(t['sh_box_hint'])}</p>
+      </div>
+      <div id="share-about" class="share-about" hidden>
+        <h2>{esc(t['sh_about_title'])}</h2>
+        <div data-cards></div>
+        <details><summary>{esc(t['sh_exact'])}</summary><pre id="share-exact" tabindex="0"></pre></details>
+      </div>
+      <div class="fb-actions"><button id="share-send" class="btn primary" type="submit" disabled>{esc(t['sh_send'])}</button><button id="share-delete" class="btn" type="button" disabled>{esc(t['sh_delete'])}</button></div>
+      <p class="hint">{esc(t['sh_delete_hint'])}</p>
+      <p id="share-status" class="fb-status" role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="section alt">
+  <div class="wrap narrow">
+    {section_head(t['sh_in_title'])}
+    <div class="table-wrap"><table class="req">{holds}</table></div>
+    <p class="note">{esc(t['sh_use'])} <a href="{p.href(lang, 'results/')}">{esc(t['nav_results'])}</a> · <a href="{p.href(lang, 'privacy/')}">{esc(t['nav_privacy'])}</a></p>
+  </div>
+</section>"""
+    p.md = "\n\n".join([
+        f"# {t['sh_h1']}", t["sh_lead"], f"## {t['sh_steps_title']}\n\n" + "\n".join(f"{i + 1}. {x}" for i, x in enumerate(t["sh_steps"])),
+        t["sh_app"], f"## {t['sh_in_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["sh_in"]), t["sh_delete_hint"],
+        f"{t['sh_use']}\n\n- {t['nav_results']}: {url(lang, 'results/')}\n- {t['nav_privacy']}: {url(lang, 'privacy/')}",
+    ])
+    return p
+
+
+def results_page(lang):
+    """/results/: what the shared results add up to (learned.json, written
+    by learned.py from the cards). Under learned.PUBLIC_PLAYERS players, or
+    without the file, only how many are missing."""
+    t = T[lang]
+    key = "results/"
+    title, description = t["page"][key]
+    p = Page(lang, key, title, description, crumbs=[(t["nav_results"], key)])
+    d = LEARNED or {"shared": 0, "players": 0}
+    least = learned.PUBLIC_PLAYERS
+    blocks, md = [], []
+
+    def percent(x):
+        return f"{x * 100:.0f}%"
+
+    def table(head, sub, columns, rows):
+        if not rows:
+            return
+        cols = "".join(f'<th scope="col">{esc(c)}</th>' for c in columns)
+        body = "".join(f'<tr><th scope="row">{esc(a)}</th>' + "".join(f"<td>{esc(x)}</td>" for x in rest) + "</tr>" for a, *rest in rows)
+        blocks.append(f'<h2>{esc(head)}</h2>' + (f"<p>{esc(sub)}</p>" if sub else "") + f'<div class="table-wrap"><table class="houses"><thead><tr>{cols}</tr></thead><tbody>{body}</tbody></table></div>')
+        md.append(f"## {head}" + (f"\n\n{sub}" if sub else "") + "\n\n" + "\n".join("- " + a + ": " + ", ".join(f"{c} {x}" for c, x in zip(columns[1:], rest)) for a, *rest in rows))
+
+    if d["players"] < least:
+        missing = least - d["shared"]
+        lead = t["rs_wait"] if missing <= 0 else t["rs_few_one"].format(min=least) if missing == 1 else t["rs_few"].format(min=least, n=missing)
+    else:
+        lead = t["rs_so_far"].format(players=d["players"], weeks=len(d["weeks"]), week=d["checked"])
+        pace = [(t["rs_kinds"]["c"], f"{int(b)}-{int(b) + 4}" if int(b) else "1-4", f'{e["hour"]:.0f}', str(e["players"])) for b, e in sorted(d["pace"]["c"].items(), key=lambda x: int(x[0]))]
+        pace += [(t["rs_kinds"][k], "", f'{d["pace"][k]["hour"]:.0f}', str(d["pace"][k]["players"])) for k in ("o", "f") if d["pace"].get(k)]
+        table(t["rs_pace_title"], t["rs_pace_sub"], t["rs_pace_head"], pace)
+        rows = []
+        for kind in learned.KINDS:
+            e = d["advice"].get(kind) or {}
+            if e:
+                rows.append((t["rs_advice"][kind], *(percent(e[k]["factor"]) if k in e else "—" for k in ("gold", "minutes")), str(max(x["players"] for x in e.values()))))
+        table(t["rs_advice_title"], t["rs_advice_sub"], t["rs_advice_head"], rows)
+        table(t["rs_goals_title"], "", t["rs_goals_head"],
+              [(f"{int(k) * 10}-{int(k) * 10 + 9}%" if k != "9" else "90%+", percent(e["came"]), str(e["players"])) for k, e in sorted(d["goals"].items())])
+        if not blocks:
+            lead += " " + t["rs_none"]
+    rules = "".join(f"<li>{esc(x)}</li>" for x in t["rs_rules"])
+    p.body = page_hero(p, "", t["rs_h1"], t["rs_lead"], narrow=True) + f"""
+<section class="section tight">
+  <div class="wrap narrow prose">
+    <p><strong>{esc(lead)}</strong></p>
+    {"".join(blocks)}
+    <h2>{esc(t['rs_rules_title'])}</h2>
+    <ul>{rules}</ul>
+    <p>{esc(t['rs_ask'])} <a href="{p.href(lang, 'share/')}">{esc(t['nav_share'])}</a> · <a href="{p.href(lang, 'privacy/')}">{esc(t['nav_privacy'])}</a></p>
+  </div>
+</section>"""
+    p.md = "\n\n".join([f"# {t['rs_h1']}", t["rs_lead"], lead, *md, f"## {t['rs_rules_title']}\n\n" + "\n".join(f"- {x}" for x in t["rs_rules"]),
+                        f"{t['rs_ask']}\n\n- {t['nav_share']}: {url(lang, 'share/')}\n- {t['nav_privacy']}: {url(lang, 'privacy/')}"])
     return p
 
 
@@ -4821,6 +4933,8 @@ def llms(pages, guides, full):
         f"- [About the project]({twin('en', 'about/')})",
         f"- [Press kit: descriptions, facts, logos and screenshots]({twin('en', 'press/')})",
         f"- [Send feedback]({twin('en', 'feedback/')})",
+        f"- [Share your results: the page where the addon's card is read, sent or deleted]({twin('en', 'share/')})",
+        f"- [What players' results say]({twin('en', 'results/')})",
         f"- [Privacy]({twin('en', 'privacy/')})",
         f"- [Changelog, latest versions]({twin('en', 'changelog/')})",
         f"- [Security notes]({RAW}/docs/SECURITY.md)",
@@ -5001,15 +5115,20 @@ def copy_assets():
     CSS = "build/site-" + hashlib.sha256(css).hexdigest()[:12] + ".css"
     with open(os.path.join(dst, CSS), "wb") as f:
         f.write(css)
-    global HJS
-    with open(os.path.join(src, "motion.js"), "rb") as f:
-        js = f.read()
-    # Published without its comments and indentation (it has no string or
-    # expression that holds "/*" or starts a line with "//").
-    js = b"\n".join(x for x in (line.strip() for line in re.sub(rb"/\*.*?\*/", b"", js, flags=re.S).split(b"\n")) if x and not x.startswith(b"//")) + b"\n"
-    HJS = "build/motion-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
-    with open(os.path.join(dst, HJS), "wb") as f:
-        f.write(js)
+
+    def script(name):
+        with open(os.path.join(src, name + ".js"), "rb") as f:
+            js = f.read()
+        # Published without its comments and indentation (it has no string or
+        # expression that holds "/*" or starts a line with "//").
+        js = b"\n".join(x for x in (line.strip() for line in re.sub(rb"/\*.*?\*/", b"", js, flags=re.S).split(b"\n")) if x and not x.startswith(b"//")) + b"\n"
+        path = f"build/{name}-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
+        with open(os.path.join(dst, path), "wb") as f:
+            f.write(js)
+        return path
+
+    global HJS, SJS
+    HJS, SJS = script("motion"), script("share")
     global MJS
     if MARKET:
         with open(os.path.join(src, "market.js"), "rb") as f:
@@ -5032,7 +5151,8 @@ def write(rel_path, text):
 # addon's pages never shows the app's demo market.
 OG_SHOT = {"app/": "production"}
 OG_KICKER = {"addon/": "nav_addon", "app/": "nav_app", "enchanting/": "nav_enchanting", "download/": "nav_download", "guides/": "nav_guides",
-             "faq/": "nav_faq", "changelog/": "nav_changelog", "about/": "nav_about", "privacy/": "nav_privacy", "feedback/": "nav_feedback", "press/": "nav_press"}
+             "faq/": "nav_faq", "changelog/": "nav_changelog", "about/": "nav_about", "privacy/": "nav_privacy", "feedback/": "nav_feedback", "press/": "nav_press",
+             "share/": "nav_share", "results/": "nav_results"}
 
 
 def all_pages(guides):
@@ -5042,7 +5162,7 @@ def all_pages(guides):
     for lang in LANGS:
         pages += [home(lang, guides), addon_page(lang, guides), app_page(lang), enchanting_page(lang), download_page(lang),
                   guides_page(lang, guides), faq_page(lang), changelog_page(lang, versions, chg_date), about_page(lang), privacy_page(lang),
-                  feedback_page(lang), press_page(lang)]
+                  feedback_page(lang), share_page(lang), results_page(lang), press_page(lang)]
         pages += [guide_page(lang, g, guides) for g in guides[lang]]
     for p in pages:
         if not p.og_title:
@@ -5094,7 +5214,10 @@ def main():
     if REDIRECT_TO:
         build_redirects(REDIRECT_TO, guides)
         return
-    global MARKET, SCORE, SCORE_DOC, RELIABILITY
+    global MARKET, SCORE, SCORE_DOC, RELIABILITY, LEARNED
+    # What the shared results teach, worked out once a day (learned.yml;
+    # optional: without the file the results page says how many are missing).
+    LEARNED = learned.read(os.environ.get("LEARNED") or os.path.join(os.environ.get("MARKET_DATA") or HERE, "learned.json"))
     MARKET = market.load(os.environ.get("MARKET_DATA"), os.environ.get("SLUG_REGISTRY"))
     if MARKET:
         # The reliability tables, worked out by the engine once a day
