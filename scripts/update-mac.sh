@@ -85,6 +85,10 @@ BUNDLE_ID="com.natsume911.AzerothCapital"
 APP_NAME="Azeroth Capital.app"
 IDENTITY_NAME="Azeroth Capital Local Signing"
 
+# A variable right before a letter that is not plain ASCII, "…" included, is
+# written ${NAME}: in a Mac's bash (3.2) and a UTF-8 terminal the first byte
+# of such a letter counts as part of the name, and the script stops with
+# "unbound variable" (scripts/test_update_mac.py looks for it).
 say() { printf '%s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 
@@ -197,7 +201,7 @@ if [[ $CI == 0 ]]; then
   # releases (published ones only: GitHub lists no drafts to anyone else).
   if [[ $PREVIOUS == 1 ]]; then
     [[ -n "$INSTALLED_VERSION" ]] || fail "no app at $DEST: --previous goes back from the version installed."
-    say "Looking for the version before $INSTALLED_VERSION…"
+    say "Looking for the version before ${INSTALLED_VERSION}…"
     curl -fsSL --retry 2 "https://api.github.com/repos/$REPO/releases?per_page=50" -o "$TMP/releases.json" \
       || fail "cannot reach GitHub's releases: check the connection and try again."
     BEST=0
@@ -215,7 +219,7 @@ if [[ $CI == 0 ]]; then
   fi
   if [[ -z "$DMG" ]]; then
     if [[ -n "$WANTED" ]]; then
-      say "Looking for version $WANTED…"
+      say "Looking for version ${WANTED}…"
       curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" \
         || fail "version $WANTED has no release with disk images for the Mac (or GitHub cannot be reached)."
     else
@@ -252,9 +256,12 @@ if [[ $CI == 0 ]]; then
     if [[ -n "$INSTALLED_VERSION" && $FORCE == 0 ]] \
         && (( $(version_number "$INSTALLED_VERSION") >= $(version_number "$RELEASE_VERSION") )); then
       say "You already have the latest version ($INSTALLED_VERSION)."
+      if (( $(version_number "$INSTALLED_VERSION") == $(version_number "$RELEASE_VERSION") )); then
+        say "(If it is a test build, --version $RELEASE_VERSION puts the release in its place.)"
+      fi
       exit 0
     fi
-    say "Downloading Azeroth Capital $RELEASE_VERSION…"
+    say "Downloading Azeroth Capital ${RELEASE_VERSION}…"
     curl -fL --retry 2 --progress-bar -o "$TMP/$NAME" "$BASE/$NAME" || fail "the download failed: try again."
     [[ "$(shasum -a 256 "$TMP/$NAME" | awk '{ print $1 }')" == "$SUM" ]] \
       || fail "the downloaded disk image does not match the release's checksum. Nothing was installed."

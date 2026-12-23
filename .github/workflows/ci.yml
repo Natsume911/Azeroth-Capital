@@ -247,6 +247,13 @@ jobs:
           codesign --verify --strict "$DEST2"
           codesign -d --entitlements - --xml "$DEST2" | grep -q com.apple.security.app-sandbox
           test -z "$(xattr -p com.apple.quarantine "$DEST2" 2>/dev/null)"
+          # And the default mode itself, on a real release: found, downloaded,
+          # checked and installed with this Mac's own bash, in a UTF-8
+          # terminal as a player's is.
+          DEST3="$RUNNER_TEMP/published/Azeroth Capital.app"
+          mkdir -p "$(dirname "$DEST3")"
+          LC_ALL=en_US.UTF-8 /bin/bash scripts/update-mac.sh --version 0.20.0 --dest "$DEST3" --no-open
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$DEST3/Contents/Info.plist")" = 0.20.0
           security delete-keychain "$KC"
 
   # The Mac app for Intel, built on an Intel runner (x86_64 alone): only

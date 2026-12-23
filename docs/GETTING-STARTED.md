@@ -83,6 +83,11 @@ When a new version is out, the app says so: a banner at the top, and **Settings 
 - **Windows.** **Update now**: the app keeps the installer of the version you have (to go back to it), downloads the new installer from GitHub, checks its fingerprint against the release's list, closes and starts the installation.
 - **Mac.** **Copy the command**, paste it into Terminal and press Return: it downloads the new version from the release, checks it against the release's checksums (with GitHub CLI installed and signed in, also that this project's release workflow built it), quits the app, replaces it and opens it again; nothing to install first. **Download and open** keeps the disk image of the version you have, downloads the new one, checks it the same way and opens it: drag **Azeroth Capital** onto **Applications** and choose **Replace**. Once releases are signed and notarized by Apple, the disk image opens straight away and the app offers **Download and open** first; until then macOS may refuse to open it before it is allowed again under **Privacy & Security**, and the command is the easier way.
 
+  In versions up to 0.20 the command can stop with *unbound variable*. Put `LC_ALL=C` before it:
+  ```bash
+  LC_ALL=C bash "/Applications/Azeroth Capital.app/Contents/Resources/update-mac.sh"
+  ```
+
 **Keychain (Mac).** A release not yet signed by Apple, and every test build, is signed on this Mac by the command, with a certificate it creates the first time and keeps in your login keychain: macOS may ask for your password so `codesign` can use it: choose **Always Allow**. From then on the Keychain recognises every update as the same app. A release signed by Apple keeps Apple's signature (it asks once more for the saved Battle.net keys, then never again).
 
 ### Going back to the previous version
@@ -103,7 +108,7 @@ Going back uses the installer or disk image kept at the update, or downloads tha
   ```bash
   bash "/Applications/Azeroth Capital.app/Contents/Resources/update-mac.sh" --previous
   ```
-  installs the release before the one you have, checked like an update (`--version 0.15.0` installs a given one).
+  installs the release before the one you have, checked like an update (`--version 0.15.0` installs a given one). With 0.20 or earlier, put `LC_ALL=C` before it, as above.
 
 An older version (0.15.0 or later) that finds your data was left by a newer one offers, when it opens, to put back the copy taken before the update; the data as it is stays in a copy the newer version can restore.
 

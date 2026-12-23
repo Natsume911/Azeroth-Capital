@@ -8,6 +8,7 @@ The addon's section is also its release notes on CurseForge.
 ### Fixed
 - **Addon: no more *Error loading … Prices.lua* after an update.** The game knows an addon's files from when it starts: to whoever updated from 0.19 with the game open, it said that the new file of the starting prices could not be loaded, until the game was closed and opened again. A test build of the app came without that file and said it always. The prices are now in the catalogue's own file, which every version has.
 - **Addon: after an update that asks for a restart, the line in chat names every file that waits for it.** It did not know a dozen of them.
+- **Mac: the update command works.** Pasted into Terminal, the command the app copies (and the one that goes back to an earlier version) stopped with *unbound variable* before downloading anything, on a Mac set as most are. **To update from 0.20 or earlier, put `LC_ALL=C` and a space before the command**, or download the disk image from the website; from this version on it is not needed. Over a test build of the same version, it now says how to put the release in its place.
 
 ## 0.20.0
 
