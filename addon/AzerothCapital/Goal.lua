@@ -1693,6 +1693,12 @@ function G.Work()
 			working = nil
 			return
 		end
+		-- (Asked again while one was still under way, through long fights or
+		-- at few frames a second: what that one found holds.)
+		if input then
+			local coarse, fine = signatures(input, g)
+			if holds(cache.odds, coarse, fine) and holds(cache.lever, coarse, fine) and holds(cache.longer, coarse, fine) then input = nil end
+		end
 		if input then
 			input.pause = pause
 			local odds = keep("odds", input, g, G.Simulate(input))
