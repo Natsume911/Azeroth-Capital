@@ -403,7 +403,7 @@
   "Neutral": {"it": ["Neutrale"], "files": ["crates/capital-engine/src/world.rs"]},
   "Never: a craft earns nothing.": {"it": ["Mai: una creazione non guadagna nulla."], "files": ["crates/capital-engine/src/recipe_rank.rs"]},
   "Never: every craft loses {profit}.": {"it": ["Mai: ogni creazione perde {profit}."], "files": ["crates/capital-engine/src/recipe_rank.rs"]},
-  "New price level since {date} (hotfix: {note})": {"it": [], "files": ["crates/capital-engine/src/views.rs"]},
+  "New price level since {date} (game update: {note})": {"it": [], "files": ["crates/capital-engine/src/views.rs"]},
   "Next update: in {mins} min.": {"it": ["Prossimo aggiornamento: tra {mins} min."], "files": ["crates/capital-desktop/src/app.rs"]},
   "No character yet: log in to the game with the addon and sync.": {"it": ["Nessun personaggio ancora: accedi al gioco con l'addon e sincronizza."], "files": ["crates/capital-engine/src/world.rs"]},
   "No gold left.": {"it": ["Non resta oro."], "files": ["crates/capital-engine/src/today.rs"]},

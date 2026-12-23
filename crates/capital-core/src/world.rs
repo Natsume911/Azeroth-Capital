@@ -355,19 +355,24 @@ pub fn zone_in_reach(level: u32, floor: Option<u32>) -> bool {
     floor.map_or(true, |f| f <= level + LEVELS_ABOVE)
 }
 
-/// The zones around each side's cities where the other side's players are
-/// attacked on sight and the people are not theirs to kill: Elwynn Forest,
-/// Dun Morogh, Teldrassil, Westfall, Loch Modan and Darkshore; Durotar,
-/// Mulgore, Tirisfal Glades, Silverpine Forest and the Barrens (World.lua
-/// `W.EnemyHome`).
-const ALLIANCE_HOMES: [u32; 6] = [1429, 1426, 1438, 1436, 1432, 1439];
-const HORDE_HOMES: [u32; 5] = [1411, 1412, 1420, 1421, 1413];
+/// The zones that are one faction's own land: where the other has no town
+/// and no flight master, and guards on the roads. The first lands and
+/// capitals of each; Redridge, Duskwood and the Wetlands are the
+/// Alliance's too, though their quests start higher. Every other zone is
+/// for both (Stonetalon, Ashenvale, Hillsbrad…). By the game's map ids.
+const ALLIANCE_LANDS: [u32; 12] = [1426, 1429, 1431, 1432, 1433, 1436, 1437, 1438, 1439, 1453, 1455, 1457];
+const HORDE_LANDS: [u32; 8] = [1411, 1412, 1413, 1420, 1421, 1454, 1456, 1458];
 
-/// Whether a zone is the other side's home for a character of `faction`
-/// (`Alliance` or `Horde`; of neither, no zone is): nobody is sent there to
-/// farm.
-pub fn enemy_home(faction: &str, map: u32) -> bool {
-    (faction.eq_ignore_ascii_case("alliance") && HORDE_HOMES.contains(&map)) || (faction.eq_ignore_ascii_case("horde") && ALLIANCE_HOMES.contains(&map))
+/// Whether zone `map` is the other faction's land for a character of
+/// `faction` ("Alliance" or "Horde", in any case; anything else: not
+/// known, nothing is). Nobody is sent to farm there. The addon's World.lua
+/// `W.TheirLand` is the same list (`fixtures/parity.lua`'s `zone_land`).
+pub fn their_land(map: u32, faction: &str) -> bool {
+    match faction.to_ascii_lowercase().as_str() {
+        "alliance" => HORDE_LANDS.contains(&map),
+        "horde" => ALLIANCE_LANDS.contains(&map),
+        _ => false,
+    }
 }
 
 /// The zones on a map of their own, joined to no other: the first land of a

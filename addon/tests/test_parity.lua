@@ -352,10 +352,12 @@ for i, c in ipairs(Parity.zone_reach or {}) do
 	check(f == c.floor and Wo.InReach(c.level, f) == c.reach, string.format("zone_reach %d: %s %s", i, tostring(f), tostring(Wo.InReach(c.level, f))))
 end
 check(#(Parity.zone_reach or {}) >= 8, "zone_reach cases")
-for i, c in ipairs(Parity.enemy_home or {}) do
-	check(Wo.EnemyHome(c.faction, c.map) == c.held, string.format("enemy_home %d: %s", i, tostring(Wo.EnemyHome(c.faction, c.map))))
+
+-- The other faction's land.
+for i, c in ipairs(Parity.zone_land or {}) do
+	check(Wo.TheirLand(c.map, c.faction) == c.theirs, string.format("zone_land %d: %d for %s", i, c.map, c.faction))
 end
-check(#(Parity.enemy_home or {}) >= 8, "enemy_home cases")
+check(#(Parity.zone_land or {}) >= 20, "zone_land cases")
 
 -- What a kill is shown as worth, and the order of spots.
 for i, c in ipairs(Parity.farm_worth or {}) do

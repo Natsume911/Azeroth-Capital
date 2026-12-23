@@ -151,7 +151,7 @@ do
 	local function homes(map)
 		at(map)
 		local n = 0
-		for _, x in ipairs(spots(12)) do if W.EnemyHome(UnitFactionGroup("player"), x.map) then n = n + 1 end end
+		for _, x in ipairs(spots(12)) do if W.TheirLand(x.map) then n = n + 1 end end
 		return n, #spots(12)
 	end
 	local n1, all1 = homes(1443)
@@ -197,13 +197,13 @@ end
 -- ------------------------------------------------- never an empty list
 
 do
-	local empty, rowsSeen = {}, 0
+	local empty, far, rowsSeen = {}, {}, 0
 	for _, map in ipairs(CAPITALS) do
 		at(map)
 		for _, level in ipairs({ 1, 5, 10, 20, 30, 40, 50, 60 }) do
 			mock.player.level = level
 			local rows = spots(level)
-			if #rows == 0 then empty[#empty + 1] = map .. " at " .. level end
+			if #rows == 0 and level >= W.YOUNG then empty[#empty + 1] = map .. " at " .. level end
 			local last
 			for _, x in ipairs(rows) do
 				rowsSeen = rowsSeen + 1
@@ -211,13 +211,15 @@ do
 				if not (x.hour > 0 and x.low <= x.hour and x.hour <= x.high and x.basis == "typical" and x.zone == "Zone " .. x.map and x.travel >= 0 and top <= level + W.ABOVE and top >= level - W.BELOW) then
 					check(false, string.format("a row at level %d from %d: %s %s %s %s %s %s", level, map, x.key, tostring(x.hour), tostring(x.basis), tostring(x.zone), tostring(x.travel), top))
 				end
+				if level < W.YOUNG and x.travel > 0 then far[#far + 1] = x.key .. " from " .. map .. " at " .. level end
 				local rate = x.hour * W.BLOCK / (W.BLOCK + x.travel)
 				check(last == nil or rate <= last * 1.12, "the best first, the way counted")
 				last = rate
 			end
 		end
 	end
-	check(#empty == 0 and rowsSeen >= 6 * 7 * W.TOP, "no empty list from any capital at any level: " .. table.concat(empty, ", ") .. " (" .. rowsSeen .. " rows)")
+	check(#empty == 0 and rowsSeen >= 6 * 6 * W.TOP, "no empty list from any capital from level 10 up: " .. table.concat(empty, ", ") .. " (" .. rowsSeen .. " rows)")
+	check(#far == 0, "under it, no spot more than a few minutes away: " .. table.concat(far, ", "))
 	-- The way: none in this zone and the nearby ones, more in another land.
 	check(W.Travel(1429, 1429) == 0 and W.Travel(1429, 1436) == 0 and W.Travel(1429, 1434) == 10 and W.Travel(1429, 1446) == 20 and W.Travel(1457, 1446) == 10, "the way there")
 	-- Of the same worth, the one of this land first.
@@ -281,6 +283,36 @@ do
 	ns.Touch()
 	check(W.OwnPace(second.key).hour == nil and W.BestHour() == nil, "nine minutes: not measured")
 	c.farm = nil
+	ns.Touch()
+end
+
+-- ------------------------------------------- the other faction's land
+
+-- Nobody is sent to the other faction's land, whatever its people (this
+-- world has none); what the player farmed there stays in the list.
+do
+	local mine = UnitFactionGroup("player")
+	at(1441)
+	mock.player.level = 24
+	c.farm = nil
+	ns.Touch()
+	local function inBarrens()
+		for _, x in ipairs(spots(24)) do if x.map == 1413 then return x end end
+	end
+	mock.player.faction = "Horde"
+	W.lists = {}
+	ns.Touch()
+	local there = inBarrens()
+	mock.player.faction = "Alliance"
+	W.lists = {}
+	ns.Touch()
+	check(there and not inBarrens(), "the Barrens: a Horde character's place, not an Alliance one's: " .. tostring(there and there.key) .. " " .. tostring(inBarrens() and inBarrens().key))
+	c.farm = { s = { session(there and there.key or "c1", 1413, 40, 2000) } }
+	ns.Touch()
+	local own = inBarrens()
+	check(own and there and own.key == there.key and own.basis == "here", "farmed there forty minutes: that place stays, alone")
+	mock.player.faction, c.farm = mine, nil
+	W.lists = {}
 	ns.Touch()
 end
 

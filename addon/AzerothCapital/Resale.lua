@@ -25,7 +25,7 @@
 -- rules are the engine's (merchant.rs `resale_unit`, `compare_builds`,
 -- `current_offers`; fixtures/parity.lua's `resale` and `offers`). The
 -- world catalogue's merchants (World.lua) join them under the same build
--- rule, marked «dal catalogo», with the way there. Buying stays the
+-- rule, marked «mai visto», with the way there. Buying stays the
 -- player's click.
 
 local _, ns = ...
@@ -352,7 +352,7 @@ end
 
 -- The goods of the merchants this character's faction has seen, worth
 -- reselling here, and those of the world catalogue's merchants of its
--- side (marked `cat`, «dal catalogo»): the best merchant for each item,
+-- side (marked `cat`, «mai visto»): the best merchant for each item,
 -- the most profit first. Thousands of goods weighed: worked out ahead over
 -- the frames (R.Warm, `pause`), kept for each house until the merchants or
 -- its scan change. The same goods cost the same at dozens of
@@ -393,6 +393,8 @@ local function nearest(kept)
 			if not best or a < b or (a == b and ((best.cat and not r.cat) or ((best.cat and true or false) == (r.cat and true or false) and (r.npc or 0) < (best.npc or 0)))) then best, way, place = r, w, p end
 		end
 		o.npc, o.m, o.cat, o.place, o.way = best.npc, best.m, best.cat, place, way and math.max(0, way)
+		-- (`lot`: what this merchant asks for one purchase of it, of `per`.)
+		o.lot, o.per = tonumber(best.p), math.max(1, tonumber(best.n) or 1)
 	end
 	return kept.list
 end
@@ -400,7 +402,9 @@ end
 local function ownKey(merchants, scan, d, me)
 	return table.concat({ tostring(merchants), tostring(ns.MerchantStamp and ns.MerchantStamp()), tostring(scan and scan.at), tostring(ns.Scan and ns.Scan.Market()),
 		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")), tostring(me),
-		tostring(ns.World and ns.World.Loaded()), tostring(UnitLevel and UnitLevel("player")) }, "|")
+		tostring(ns.World and ns.World.Loaded()), tostring(UnitLevel and UnitLevel("player")),
+		-- (A merchant of the other faction's land counts while standing there.)
+		tostring(ns.World and ns.World.Abroad and ns.World.Abroad()) }, "|")
 end
 function R.OwnLines(pause)
 	local merchants = ns.db and ns.db.merchants
@@ -440,8 +444,7 @@ function R.OwnLines(pause)
 			local b = best[r.i]
 			if o and o.profit >= least() then
 				if not b or o.profit > b.profit or (o.profit == b.profit and o.n > b.n) then
-					-- (`lot`: what the merchant asks for one purchase of it.)
-					o.from, o.lot, o.per = { r }, tonumber(r.p), math.max(1, tonumber(r.n) or 1)
+					o.from = { r }
 					best[r.i] = o
 				elseif o.profit == b.profit and o.n == b.n then
 					b.from[#b.from + 1] = r
@@ -581,22 +584,24 @@ function R.TooltipIndex(owner, itemID)
 end
 
 -- Who sells it: «Mercante (demo)», or «Corina Steele (Foresta di Elwynn,
--- dal catalogo)» for a merchant of the world catalogue nobody here has
--- seen yet; nil when the line does not say.
+-- mai visto)» for a merchant of the world catalogue the player has not
+-- met yet (its price is the catalogue's); nil when the line does not say.
 function R.Who(o)
 	if not o.m then return nil end
 	if o.cat then
 		local zone = type(o.place) == "table" and o.place.z
-		return o.m .. (zone and " (" .. zone .. ", " .. T("dal catalogo", "from the catalogue") .. ")" or T(" (dal catalogo)", " (from the catalogue)"))
+		return o.m .. (zone and " (" .. zone .. ", " .. T("mai visto", "not met yet") .. ")" or " (" .. T("mai visto", "not met yet") .. ")")
 	end
 	return o.m
 end
 
 -- The guide's task: «Compra 5 Formula: … da Mercante (demo) e rivendili
 -- all'asta».
-function R.TaskText(o)
+-- `short`: in the bar's fewer words, «Compra 5 Formula: … da Mercante».
+function R.TaskText(o, short)
 	local n = tonumber(o.n) or 1
 	local name = ns.Plain(o.name or itemName(o.i))
+	if short then return string.format(T("Compra %d %s da %s", "Buy %d %s from %s"), n, name, o.m or T("un mercante", "a merchant")) end
 	local who = R.Who(o)
 	if who then
 		if n == 1 then return string.format(T("Compra 1 %s da %s e rivendilo all'asta", "Buy 1 %s from %s and resell it at auction"), name, who) end

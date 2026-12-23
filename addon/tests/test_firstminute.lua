@@ -205,7 +205,8 @@ local function surfaces()
 end
 local function same(what)
 	local today, bar, minimap, hero = surfaces()
-	check(today == hero.title and bar == hero.title and minimap == hero.title, what .. ": one sentence on Today, the bar and the minimap: " .. table.concat({ today, bar, minimap, hero.title }, " | "))
+	-- (The bar has little room: the same step in its fewer words, if any.)
+	check(today == hero.title and bar == (hero.short or hero.title) and minimap == hero.title, what .. ": one sentence on Today, the bar and the minimap: " .. table.concat({ today, bar, minimap, hero.title }, " | "))
 	return hero
 end
 
@@ -251,8 +252,14 @@ do
 	hero = same("old prices, a farm spot")
 	check(hero.kind == "farm" and hero.source == "opportunity" and not has(hero.detail, "hours ago"), "the farming does not rest on them: " .. hero.title)
 	local farm = hero.o
-	check(farm.hour == 90000 and has(farm.where, "Demo Vale 40.0, 50.0") and has(farm.why, "at a typical pace, not yours: ") and has(farm.why, "about 3s a kill"),
-		"its gold an hour, said to be a typical pace: " .. tostring(farm.why))
+	check(farm.hour == 90000 and has(farm.where, "Demo Vale 40.0, 50.0") and has(farm.why, "counted at half until you try it for 10 minutes") and has(farm.why, "about 3s a kill"),
+		"its gold an hour, said to be counted at half: " .. tostring(farm.why))
+	-- One figure for it wherever it is said: the range, never its half.
+	local _, bar = ns.Hud.Lines(hero)
+	local _, _, _, column = ns.Terminal.OpportunityText(farm)
+	local tip = table.concat(H.Tip(farm), "|")
+	check(H.RateWords(hero) == "5g–14g/h" and has(bar, "5g–14g/h") and has(column, "5g–14g/h") and has(tip, "at a typical pace: between 5g and 14g an hour"), "the bar, the row and its hover say the range: " .. tostring(bar) .. " | " .. tostring(column))
+	check(not has(tip, "how sure the data is") and not has(tip, H.RateText(farm.rate)) and not has(bar, H.RateText(farm.rate)), "and nobody the half it is ranked with: " .. tip)
 	check(farm.minutes == H.FARM_MINUTES + 6, "and the minutes to get there: " .. tostring(farm.minutes))
 	ns.World.FarmSpots, ns.World.Loaded = farmSpots, loaded
 	-- A goal: its own step, the same on every surface, fresh or old.

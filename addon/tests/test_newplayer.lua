@@ -141,7 +141,7 @@ do
 	local o = ns.Resale.OwnLines()[1]
 	check(o and o.m == "Demo Near" and o.place.map == 1429, "the merchant beside the player, not the first of the catalogue: " .. tostring(o and o.m))
 	local r = row(ns)
-	check(r and r.where == "Demo Near (Elwynn Forest, from the catalogue)", "and where he is, in the row: " .. tostring(r and r.where))
+	check(r and r.where == "Demo Near (Elwynn Forest, not met yet)", "and where he is, in the row: " .. tostring(r and r.where))
 	check(r and r.minutes < 5, "minutes of a merchant on this map: " .. tostring(r and r.minutes))
 	-- The next zone: his neighbour there, from the same list.
 	mock.position = { map = 1436, x = 0.5, y = 0.5, name = "Westfall" }
@@ -344,11 +344,12 @@ do
 end
 
 -- ------------------------------------------ nobody farms in enemy land
--- A level 3 dwarf in Dun Morogh, whose lowest creatures the catalogue
+-- A dwarf in Dun Morogh, whose lowest creatures the catalogue
 -- does not know, was sent to the undead's Tirisfal Glades. Elwynn is his.
 do
-	local function fill(faction, map)
-		return login({ now = 1784894400, player = { level = 3, faction = faction }, before = function(mock)
+	local function fill(faction, map, level, money, more)
+		more = more or {}
+		return login({ now = 1784894400, bags = more.bags, profs = more.profs, save = more.save, player = { level = level or 12, faction = faction, money = money or 100000 }, before = function(mock)
 			mock.position = { map = map, x = 0.5, y = 0.5, name = "Here" }
 			AzerothCapitalWorldData = {
 				format = 1, build = "1.60.1.71309", oldest = "1.60.1.70000", builds = 2, collected = "2026-12-10", credit = { it = "Prova", en = "Test" }, attribution = "Test.",
@@ -362,11 +363,11 @@ do
 			end
 		end })
 	end
-	local function names(ns)
+	local function names(ns, level)
 		local out = {}
 		check(ns.World.Ensure() ~= nil, "the catalogue: " .. tostring(ns.World.state))
 		local rows, _, _, pending
-		for _ = 1, 6 do rows, _, _, pending = ns.World.FarmSpots(3) if not pending then break end ns.Touch() end
+		for _ = 1, 6 do rows, _, _, pending = ns.World.FarmSpots(level or 12) if not pending then break end ns.Touch() end
 		for _, x in ipairs(rows or {}) do out[#out + 1] = ns.World.SourceText(x.key, true):match("Demo %a+") end
 		table.sort(out)
 		return table.concat(out, ",")
@@ -379,6 +380,41 @@ do
 	check(got == "Demo Zombie", "an undead at home: " .. got)
 	got = names((fill("Alliance", 2521)))
 	check(got == "Demo Convert,Demo Wolf", "who stands in the land apart farms it: " .. got)
+	-- Level 3: nobody walks to Elwynn for a wolf. What is true for him: the
+	-- grey things sold, two gathering professions once he can pay them, his
+	-- quests with what he holds that sells. One step.
+	local SCRAP, ORE, LEATHER, HERB = 990511, 2770, 2318, 2447
+	local PRICE = { [ORE] = 120, [LEATHER] = 80, [HERB] = 40 }
+	local function low(money, more, after)
+		more.save = { settings = { autoScan = false }, scan = { market = "eu/normal/alliance", at = 1784894340, listings = 9, items = { [900099] = { 900, 60, 90, 900, { 900, 60 }, 60 } } },
+			history = { ["eu/normal/alliance"] = { day = math.floor(1784894400 / 86400), items = {} } } }
+		local ns, mock = fill("Alliance", 1426, 3, money, more)
+		mock.itemInfo[SCRAP], mock.cachedItems[SCRAP] = { "Demo Scrap", 0, 5, 0, 20, 9, 15, 0, 0 }, true
+		for id, n in pairs({ [ORE] = "Demo Ore", [LEATHER] = "Demo Leather", [HERB] = "Demo Herb" }) do mock.itemInfo[id], mock.cachedItems[id] = { n, 1, 5, 0, 20, 1, 7, 5, 0 }, true end
+		local was = ns.Guard.Ask
+		ns.Guard.Ask = function(id, c) if PRICE[id] then return PRICE[id], PRICE[id], 50, "scan" end return was(id, c) end
+		local d = ns.World.Ensure()
+		d.T[30], d.T[31], d.T[32] = { "Demo Miner", 1426, 500, 260, 1, "mining" }, { "Demo Skinner", 1420, 1, 1, 2, "skinning" }, { "Demo Herbalist", 1429, 1, 1, 1, "herbalism" }
+		if after then after(ns) end
+		check(names(ns, 3) == "", "nothing far away for level 3")
+		ns.Touch()
+		return ns.Home.Hero() or {}, ns
+	end
+	local hero, own = low(1, { bags = { { itemID = SCRAP, stackCount = 5, quality = 0 } } })
+	check(hero.title == "Sell 5 grey items to a merchant" and hero.gold == 45, "one copper and a few grey things: the merchant: " .. tostring(hero.title))
+	hero, own = low(1, {})
+	check(hero.source == "young" and hero.title == "Keep questing" and has(hero.detail, "keep cloth, leather, ore and herbs") and hero.button.kind == "none", "one copper, empty bags: his quests: " .. tostring(hero.title) .. " · " .. tostring(hero.detail))
+	hero, own = low(300, {})
+	check(hero.title == "Take up Mining and Skinning: they pay from the first point", "three silver: what pays most from the first point: " .. tostring(hero.title))
+	check(has(hero.detail, "Demo Ore 1s 20c, Demo Leather 80c") and has(hero.detail, "trainer: Demo Miner (") and hero.button.label == "Take me there" and has(table.concat(hero.tip, "|"), "Mining: it takes a "), "with their prices here, the trainer and the tool: " .. tostring(hero.detail))
+	hero, own = low(300, { profs = { { "Tailoring", 1, 75 } } })
+	check(hero.title == "Take up Mining: it pays from the first point", "one free slot: one: " .. tostring(hero.title))
+	hero, own = low(300, { profs = { { "Mining", 1, 75 } }, bags = { { itemID = ORE, stackCount = 4 } } }, function(ns) ns.Home.Best = function() return nil end end)
+	check(hero.title == "Keep questing" and has(hero.detail, "keep to sell: 4× Demo Ore 4s"), "one taken: his quests, with what he holds: " .. tostring(hero.title) .. " · " .. tostring(hero.detail))
+	-- With a goal: the same one step, its measure under it.
+	hero, own = low(1, {}, function(ns) ns.Goal.Set(100 * 10000, 30, "usual") end)
+	local steps = own.Goal.Steps()
+	check(hero.title == "Keep questing" and steps and has(steps.steps[1] and steps.steps[1].text, "Measure: the creatures of your quests for 10 min"), "with a goal, no spot far away either: " .. tostring(hero.title) .. " · " .. tostring(steps and steps.steps[1] and steps.steps[1].text))
 	AzerothCapitalWorldData = nil
 end
 
@@ -417,6 +453,221 @@ end
 do
 	local ns = login()
 	check(ns.Upper("d'où ça, prêtes, für Höhle, señal, più già, cœur, ß ÷") == "D'OÙ ÇA, PRÊTES, FÜR HÖHLE, SEÑAL, PIÙ GIÀ, CŒUR, ß ÷", "capitals: " .. ns.Upper("d'où ça, prêtes, für Höhle, señal, più già, cœur, ß ÷"))
+end
+
+-- ------------------------------------ the merchant, wherever one stands
+-- The best merchant is chosen from where the character is: one of the
+-- other faction's land only while standing there, and the nearest one's
+-- own lot, not the first's.
+do
+	local now, GOODS = 1784894400, 990504
+	local ns, mock = login({ now = now, player = { level = 20, money = 100000 }, before = function(mock)
+		mock.itemInfo[GOODS], mock.cachedItems[GOODS] = { "Demo Goods", 1, 5, 0, 20, 25, 7, 11, 0 }, true
+		mock.position = { map = 1411, x = 0.5, y = 0.5, name = "Durotar" }
+		dofile("world_fixture.lua")
+		local b = "1.60.1.71309"
+		AzerothCapitalWorldData.V = { [10] = { "Demo Orc", 1411, 1, 1, 0, b, { GOODS, 500, 5, 0 } }, [30] = { "Demo Near", 1429, 1, 1, 1, b, { GOODS, 100, 1, 0 } } }
+		AzerothCapitalWorldData.Z = { [1429] = { 1436 }, [1436] = { 1429 }, [1411] = { 1413 } }
+		AzerothCapitalWorldData.T = {}
+		for i = 1, 5 do AzerothCapitalWorldData.T[i] = { "Demo Grunt " .. i, 1411, 1, 1, 2, "alchemy" } end
+	end, save = { settings = { autoScan = false }, client = { build = "1.60.1.71309" }, scan = { market = "eu/normal/alliance", at = now - 60, listings = 9, items = { [GOODS] = { 900, 60, 90, 900, { 900, 60 }, 60 } } },
+		history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } } } })
+	local was = ns.Guard.Ask
+	ns.Guard.Ask = function(id) if id == GOODS then return 900, 900, 40, "scan" end return was(id) end
+	local o = ns.Resale.OwnLines()[1]
+	check(o and o.m == "Demo Orc" and o.lot == 500, "standing in Durotar, the merchant there: " .. tostring(o and o.m))
+	mock.position = { map = 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
+	o = ns.Resale.OwnLines()[1]
+	check(o and o.m == "Demo Near" and #o.from == 1, "back home, nobody is sent to Durotar: " .. tostring(o and o.m) .. " of " .. tostring(o and #o.from))
+	check(o and o.lot == 100 and o.per == 1, "and he asks for one at a time: " .. tostring(o and o.lot) .. " for " .. tostring(o and o.per))
+	ns.Guard.Ask, AzerothCapitalWorldData = was, nil
+end
+
+-- ------------------------------------------------- the first gold: greys
+-- What is grey has a merchant's price and no other: said in the tooltip,
+-- in one line of the Sell list, and as the first step of who has nothing.
+do
+	local now = 1784894400
+	local GREY = { 990510, 990511, 990512 }
+	local bags = {}
+	for i, id in ipairs(GREY) do bags[i] = { itemID = id, stackCount = i + 1, hyperlink = "|Hitem:" .. id .. "::::::::3:::::|h[Demo Scrap " .. i .. "]|h", quality = 0 } end
+	bags[4] = { itemID = 990520, stackCount = 2, hyperlink = "|Hitem:990520::::::::3:::::|h[Demo Cloth]|h", quality = 1 }
+	local ns, mock = login({ now = now, player = { level = 3, money = 1 }, bags = bags, before = function(mock)
+		for i, id in ipairs(GREY) do mock.itemInfo[id], mock.cachedItems[id] = { "Demo Scrap " .. i, 0, 5, 0, 20, i * 4, 15, 0, 0 }, true end
+		mock.itemInfo[990520], mock.cachedItems[990520] = { "Demo Cloth", 1, 5, 0, 20, 7, 7, 5, 0 }, true
+		mock.position = { map = 1426, x = 0.5, y = 0.5, name = "Dun Morogh" }
+	end, save = { settings = { autoScan = false, seen = {} } } })
+	local T, H = ns.Terminal, ns.Home
+	local v = ns.Verdict(GREY[1], nil, {})
+	check(v and v.kind == "vendor" and v.text == "Sell 2 to a merchant" and v.figure == 8, "the tooltip: to a merchant, with his price: " .. tostring(v and v.text) .. " " .. tostring(v and v.figure))
+	local cloth = ns.Verdict(990520, nil, {})
+	check(not (cloth and cloth.kind == "vendor"), "cloth without a price here is still unknown: " .. tostring(cloth and cloth.text))
+	local lines = T.SellLines(12)
+	check(#lines == 1 and lines[1][1] == "9 grey items" and lines[1][2]:find("80c", 1, true) and table.concat(lines[1][4], "|"):find("Demo Scrap 2", 1, true), "the Sell list: one line for all of them: " .. tostring(#lines) .. " " .. tostring(lines[1] and lines[1][1]) .. " " .. tostring(lines[1] and lines[1][2]))
+	local o = H.Best()
+	check(o and o.kind == "junk" and o.what == "Sell 9 grey items to a merchant" and o.gold == 80, "eighty copper is worth a trip for who has one: " .. tostring(o and o.what))
+	mock.player.money = 200000
+	ns.Touch()
+	o = H.Best()
+	check(not o, "and is nothing for who has twenty gold: " .. tostring(o and o.what))
+	-- With the app's plan: under its lines.
+	lines = T.SellLines(3, { { "1", "", 1 }, { "2", "", 2 }, { "3", "", 3 }, { "4", "", 4 } })
+	check(#lines == 3 and lines[3][1] == "9 grey items", "with the app's list, under it: " .. tostring(lines[#lines] and lines[#lines][1]))
+	-- The house has a price for one of them: weighed as anything else.
+	local was = ns.Guard.Ask
+	ns.Guard.Ask = function(id, c) if id == GREY[1] then return 5000, 5000, 10, "scan" end return was(id, c) end
+	ns.Touch()
+	check(ns.Guard.Outlet(GREY[1]).outlet == "auction" and T.Junk().n == 7, "a grey thing people pay for goes to them")
+	ns.Guard.Ask = was
+end
+
+-- Prices of four days ago and the auction house at hand: opened first,
+-- with a goal or without; out of town the goal's own step.
+do
+	local now = 1784894400
+	local CLOTH = 990505
+	local function at(map, name, hours, goal)
+		local ns, mock = login({ now = now, player = { level = 23, money = 50000 }, bags = { { itemID = CLOTH, stackCount = 10 } }, before = function(mock)
+			mock.itemInfo[CLOTH], mock.cachedItems[CLOTH] = { "Demo Cloth", 1, 5, 0, 20, 100, 7, 5, 0 }, true
+			mock.position = { map = map, x = 0.5, y = 0.5, name = name }
+			dofile("world_fixture.lua")
+		end, save = { settings = { autoScan = true }, scan = { market = "eu/normal/alliance", at = now - hours * 3600, listings = 9, items = { [CLOTH] = { 4000, 60, 90, 4000, { 4000, 60 }, 60 } } },
+			history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } } } })
+		if goal then ns.Goal.Set(100 * 10000, 30, "usual") end
+		for _ = 1, 4 do ns.Home.Hero() ns.Touch() end
+		return ns.Home.Hero() or {}, ns, mock
+	end
+	for _, goal in ipairs({ false, true }) do
+		local with = goal and " (with a goal)" or ""
+		local hero, ns, mock = at(1453, "Stormwind City", 96, goal)
+		check(hero.source == "prices" and hero.title == "Open the auction house" and has(hero.detail, "prices from 4 days ago: I read today's in a few seconds") and hero.button.label == "Take me there",
+			"in Stormwind, four days later: the auction house first" .. with .. ": " .. tostring(hero.title) .. " · " .. tostring(hero.detail))
+		AuctionHouseFrame.shown = true
+		mock.replicate = {}
+		mock.fire("AUCTION_HOUSE_SHOW")
+		hero = ns.Home.Hero()
+		check(has(hero.title, "Reading the prices"), "and there, the reading" .. with .. ": " .. tostring(hero.title))
+		AuctionHouseFrame.shown = false
+		mock.fire("AUCTION_HOUSE_CLOSED")
+		hero = at(1453, "Stormwind City", 20, goal)
+		check(hero.source ~= "prices", "twenty hours: the step stays" .. with .. ": " .. tostring(hero.title))
+		hero = at(1436, "Westfall", 96, goal)
+		check(hero.source ~= "prices", "no auction house in Westfall" .. with .. ": " .. tostring(hero.title))
+	end
+	-- Closed half-way: the game asks a quarter of an hour before another.
+	local hero, ns = at(1453, "Stormwind City", 96, false)
+	ns.Scan.Wait = function() return 600 end
+	ns.Touch()
+	hero = ns.Home.Hero()
+	check(hero.source ~= "prices", "no scan possible now: nothing promised: " .. tostring(hero.title))
+	AzerothCapitalWorldData = nil
+end
+
+-- The bar's title in five languages: two lines at most of the room beside
+-- its button, and its height follows.
+do
+	local ns, mock = login({ now = 1784894400, player = { level = 23 } })
+	local U, G, H, S = ns.Hud, ns.Goal, ns.Home, ns.Session
+	-- Widths in the game's letters, as an even sans serif: a little more
+	-- than theirs.
+	local THIN, WIDE = "[iljtfI%.,:;'|!%(%)%[%] /%-]", "[mwMW%%]"
+	local function width(text, size)
+		local w = 0
+		for ch in plain(text):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+			w = w + (#ch > 1 and 0.56 or ch:find(THIN) and 0.28 or ch:find(WIDE) and 0.86 or ch:find("%u") and 0.68 or 0.54)
+		end
+		return w * size
+	end
+	-- The lines a text takes in `room`, broken at its spaces.
+	local function lines(text, room, size)
+		local n, line = 1, ""
+		for word in plain(text):gmatch("%S+") do
+			local longer = line == "" and word or (line .. " " .. word)
+			if line ~= "" and width(longer, size) > room then n, line = n + 1, word else line = longer end
+		end
+		return n
+	end
+	local room = U.W - 44 - 14 - U.BUTTON_W
+	local acts = {
+		{ key = "f", rep = "hourly", name = "Shadowforge Commander (lv 38–40)", where = "Stranglethorn Vale 23.4, 27.5", what = "x" },
+		{ key = "n", rep = "hourly", name = "Khadgar's Whisker", where = "The Hinterlands 58.8, 44.5", what = "x" },
+	}
+	local over, longest, wide = {}, 0, {}
+	for _, lang in ipairs({ "it", "en", "de", "fr", "es" }) do
+		ns.SetLanguage(lang)
+		acts[3] = { key = "sell", rep = "once", what = S.PostWords(12) }
+		acts[4] = { key = "farm:any", rep = "hourly", name = ns.T("le creature delle tue missioni", "the creatures of your quests"), where = "", what = "x" }
+		local said = {
+			G.StepText({ place = "farm", keys = { "f" }, minutes = 30, gold = 5000 }, acts, nil, "bar"),
+			G.StepText({ place = "farm", keys = { "n" }, minutes = 120, gold = 5000 }, acts, nil, "bar"),
+			G.StepText({ place = "farm", keys = { "f" }, minutes = 10, measure = true }, acts, nil, "bar"),
+			G.StepText({ place = "farm", keys = { "farm:any" }, minutes = 10, measure = true }, acts, nil, "bar"),
+			G.StepText({ place = "auction", keys = { "sell" }, minutes = 5, gold = 5000 }, acts, nil, "bar"),
+			ns.Terminal.JunkWords({ n = 14, poor = true }), ns.T("Apri la casa d'aste", "Open the auction house"), ns.T("Continua con le missioni", "Keep questing"),
+			string.format(ns.T("Impara %s e %s: rendono dal primo punto", "Take up %s and %s: they pay from the first point"), ns.ProfessionLabel("skinning"), ns.ProfessionLabel("herbalism")),
+			ns.Resale.TaskText({ i = 1, n = 12, name = "Formula: Enchant Boots - Lesser Spirit", m = "Kalldan Felmoon", cat = true, place = { z = "Wailing Caverns" } }, true),
+			H.PathTitle(ns.ProfessionLabel("leatherworking"), 185, 300, 520000),
+		}
+		-- (A never tried spot's range in Today's column for the gold an hour.)
+		local range = H.RateWords({ rate = 14100, low = 21900, high = 49400 })
+		if width(range, 10) > ns.Terminal.HOME.rateW then wide[#wide + 1] = range end
+		for _, t in ipairs(said) do
+			longest = math.max(longest, lines(t, room, 12))
+			if lines(t, room, 12) > 2 then over[#over + 1] = lang .. ": " .. t end
+		end
+	end
+	check(longest == 2 and #over == 0, "every title of the bar fits two lines: " .. table.concat(over, " | "))
+	check(#wide == 0, "and a range the column of the gold an hour: " .. table.concat(wide, " | "))
+	-- The bar itself: a second line pushes the rest down; its hover keeps
+	-- the whole sentence.
+	ns.SetLanguage("en")
+	local step = { place = "farm", keys = { "f" }, minutes = 30, gold = 5000 }
+	local whole = { source = "goal", title = G.StepText(step, acts, nil, true), short = G.StepText(step, acts, nil, "bar"), tip = { "x" }, gold = 11475, minutes = 30, rate = 22900, button = { kind = "action", label = "Take me there", run = function() end } }
+	check(has(whole.title, "Stranglethorn Vale 23.4, 27.5") and has(whole.short, "Stranglethorn Vale") and not has(whole.short, "23.4") and not has(whole.short, "lv 38"), "the bar's words leave coordinates and levels out: " .. whole.short)
+	local hero, was = H.Hero, U.On()
+	H.Hero = function() return whole end
+	U.SetOn(true)
+	local f = U.frame
+	rawset(f, "SetHeight", function(self, v) self.height = v end)
+	f.title.GetNumLines = function(self) return lines(self:GetText(), room, 12) end
+	f.sub.GetUnboundedStringWidth = function(self) return width(self:GetText(), 10) end
+	S.SessionGold = function() return "+13s 3c" end
+	U.Refresh()
+	check(f.title:GetText() == whole.short and f.height == U.H + U.LINE, "two lines: the bar grows by one: " .. tostring(f.height))
+	check(not has(f.sub:GetText(), "this session") and has(f.sub:GetText(), "2g 29s/h"), "the figures stay whole, without the session's gold: " .. tostring(f.sub:GetText()))
+	whole = { source = "young", title = "Keep questing", button = { kind = "none" } }
+	U.Refresh()
+	check(f.height == U.H and has(plain(f.sub:GetText()), "this session +13s 3c"), "one line: its own height again, and the session's gold has room: " .. tostring(f.height) .. " " .. tostring(f.sub:GetText()))
+	H.Hero = hero
+	U.SetOn(was)
+end
+
+-- Small words that made no sense to somebody who has never seen them.
+do
+	local ORE, CLAM = 2770, 990777
+	local now = 1784894400
+	local asked = {}
+	local ns, mock = login({ now = now, player = { level = 23, money = 50000 }, profs = { { "Mining", 40, 75 } }, bags = { { itemID = ORE, stackCount = 12 } }, before = function(mock)
+		mock.itemInfo = mock.itemInfo or {}
+		mock.itemInfo[ORE] = { "Copper Ore", 1, 10, 0, 1, 5, 7, 7, 20 }
+		dofile("world_fixture.lua")
+		AzerothCapitalWorldData.W["i" .. CLAM] = { "", 1429, 1, 1, 0, 0, 2, 0, 0, 2, 0, 0, 0, 0, 0 }
+		AzerothCapitalWorldData.S[ORE] = { "i" .. CLAM, 1, 2, 1, 0 }
+		C_Item.RequestLoadItemDataByID = function(id) asked[id] = true end
+	end })
+	local W, N = ns.World, ns.Native
+	-- An item whose name the client has not loaded: never its bare number.
+	local line = plain(table.concat(W.ItemLines(ORE) or {}, "\n"))
+	check(has(line, "Inside: an item you open") and not has(line, "#" .. CLAM) and asked[CLAM], "no number for a name not here yet, and it is asked for: " .. line)
+	-- Mining never opened: its ore is what a miner sells.
+	check(N.UnreadProfessions().mining ~= nil and N.UnreadFor(ORE) == nil, "Mining's window never opened: the ore is still to sell")
+	-- A spot's figure in the goal, under what the meter showed there: why.
+	local G = ns.Goal
+	local function said(a) a.basis, a.evidence = "measured_here", 1 return G.SourceText(a) end
+	check(said({}) == "your pace here (1 session)", "nothing more to say when they agree")
+	check(said({ made = 90000, rarer = true }) == "your pace here (1 session) · you made 9g/h, but loot there is less on average", "a lucky session: " .. said({ made = 90000, rarer = true }))
+	check(said({ made = 90000 }) == "your pace here (1 session) · you made 9g/h, but the auction house buys less a day", "more than the house takes")
+	AzerothCapitalWorldData = nil
 end
 
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))

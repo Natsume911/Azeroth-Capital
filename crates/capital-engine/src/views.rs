@@ -126,7 +126,7 @@ pub struct ItemDetail {
     pub disenchant: Option<DisenchantView>,
     /// When a hotfix moved its price level within the two weeks its figures
     /// look back at, in the app's language: "New price level since 17 Dec
-    /// (hotfix: twice the herbs per node)". Its usual price, its figures and
+    /// (game update: twice the herbs per node)". Its usual price, its figures and
     /// its forecasts count only the days since (`crate::hotfix`).
     #[serde(default)]
     pub price_level: Option<String>,
@@ -535,7 +535,7 @@ fn item_sales_week(db: &capital_store::Store, market: &MarketKey, item_id: u32, 
 }
 
 /// What the player reads beside the item's usual price: "New price level
-/// since 17 Dec (hotfix: twice the herbs per node)". Italian is the core's
+/// since 17 Dec (game update: twice the herbs per node)". Italian is the core's
 /// own sentence (`dall'8`: the article elides); another language reads the
 /// note's English unless its catalogue has it.
 fn hotfix_note(settings: &crate::Settings, c: &capital_core::hotfix::Change) -> String {
@@ -545,7 +545,7 @@ fn hotfix_note(settings: &crate::Settings, c: &capital_core::hotfix::Change) -> 
     crate::i18n::trf(
         settings,
         &capital_core::hotfix::note_text("it", c),
-        "New price level since {date} (hotfix: {note})",
+        "New price level since {date} (game update: {note})",
         &[("date", &date), ("note", &crate::analysis::tr(settings, &c.note.it, &c.note.en))],
     )
 }

@@ -475,7 +475,7 @@ do
 	check(deals[12359] ~= nil, "the same prices are one for the bar no hotfix moved")
 	local tip = mock.newTooltip()
 	ns.TooltipLines(tip, 13463)
-	check(has(table.concat(tip.lines, "\n"), "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)"), "the tooltip says why: " .. table.concat(tip.lines, " / "))
+	check(has(table.concat(tip.lines, "\n"), "Nuovo livello di prezzo dal 17 dic (aggiornamento del gioco: erbe raddoppiate per nodo)"), "the tooltip says why: " .. table.concat(tip.lines, " / "))
 	local bar = mock.newTooltip()
 	ns.TooltipLines(bar, 12359)
 	check(not has(table.concat(bar.lines, "\n"), "livello di prezzo"), "nothing of it for the bar")

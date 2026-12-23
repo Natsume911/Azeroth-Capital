@@ -2482,11 +2482,11 @@ fn world_chances_and_farm_values_answer_as_in_the_addon() {
         assert_eq!(floor.map(i64::from), int(c, "floor"), "{c:?}");
         assert_eq!(capital_core::world::zone_in_reach(int(c, "level").unwrap() as u32, floor), c.get("reach").and_then(|v| v.as_bool()).unwrap(), "{c:?}");
     }
-    let homes = cases("enemy_home");
-    assert!(homes.len() >= 8);
-    for c in &homes {
+    let lands = cases("zone_land");
+    assert!(lands.len() >= 20);
+    for c in &lands {
         let faction = c.get("faction").and_then(|v| v.as_str()).unwrap();
-        assert_eq!(capital_core::world::enemy_home(faction, int(c, "map").unwrap() as u32), c.get("held").and_then(|v| v.as_bool()).unwrap(), "{c:?}");
+        assert_eq!(capital_core::world::their_land(int(c, "map").unwrap() as u32, faction), c.get("theirs").and_then(|v| v.as_bool()).unwrap(), "{c:?}");
     }
     let nodes = cases("node_skill");
     assert!(nodes.len() >= 10);
