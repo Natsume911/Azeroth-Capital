@@ -363,6 +363,12 @@ for i, c in ipairs(Parity.zone_reach or {}) do
 end
 check(#(Parity.zone_reach or {}) >= 8, "zone_reach cases")
 
+-- The other faction's land.
+for i, c in ipairs(Parity.zone_land or {}) do
+	check(Wo.TheirLand(c.map, c.faction) == c.theirs, string.format("zone_land %d: %d for %s", i, c.map, c.faction))
+end
+check(#(Parity.zone_land or {}) >= 20, "zone_land cases")
+
 -- What a kill is shown as worth, and the order of spots.
 for i, c in ipairs(Parity.farm_worth or {}) do
 	if c.list then

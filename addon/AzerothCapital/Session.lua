@@ -80,6 +80,24 @@ function S.OldPrices()
 	return string.format(ns.T("prezzi di %d giorni fa", "prices from %d days ago"), math.floor(hours / 24))
 end
 
+-- Whether opening the auction house comes before everything else: the last
+-- scan of this market is over a day old (S.READ_HOURS; or only the usual
+-- prices are known), an auction house of it is on the map the character
+-- stands on (or its window is open), and the game allows a scan now. A few
+-- seconds, and the next step is worked out on today's prices. In words how
+-- old they are; nil otherwise.
+S.READ_HOURS = 24
+function S.PricesFirst()
+	local old, Sc, H = S.OldPrices(), ns.Scan, ns.Home
+	if not (old and Sc and Sc.Wait and H and H.Reach) then return nil end
+	local scan = Sc.ForHouse and Sc.ForHouse(Sc.Market())
+	local at = scan and tonumber(scan.at)
+	if at and ns.Now() - at <= S.READ_HOURS * 3600 then return nil end
+	if S.at == "auction" then return (Sc.running or Sc.Wait() <= 0) and old or nil end
+	if S.at or Sc.Wait() > 0 or H.Reach("auction", nil, nil, H.CurrentMap()) ~= "near" then return nil end
+	return old
+end
+
 -- What waits at the mailbox, in one line: auctions the game said sold and
 -- not collected yet, auctions whose time is over (nothing says whether
 -- they sold: «up to»), auctions cancelled (their goods, to post again),
@@ -643,7 +661,7 @@ function S.Tasks()
 	end
 	if resale then
 		-- A merchant of the world catalogue: its own place, for «Portami lì».
-		add({ key = "resale", place = "merchant", item = resale.i, spot = resale.place, title = ns.Resale.TaskText(resale) })
+		add({ key = "resale", place = "merchant", item = resale.i, spot = resale.place, title = ns.Resale.TaskText(resale), short = ns.Resale.TaskText(resale, true) })
 	end
 
 	-- The bank: what the plan still needs and what is to be sold now.
@@ -865,7 +883,7 @@ function S.Card()
 		card.detail = current.detail
 		for _, t in ipairs(tasks) do
 			if #card.after >= 3 then break end
-			if t ~= current then card.after[#card.after + 1] = t.title end
+			if t ~= current then card.after[#card.after + 1] = t.short or t.title end
 		end
 	end
 	card.task = current
@@ -1011,7 +1029,7 @@ function ns.NextAction(direct)
 	-- The key away from the game's windows: the one action, a goal's first
 	-- step or the best of the list, said as Today says it.
 	local hero = (not direct) and ns.Home and ns.Home.Hero and ns.Home.Hero() or nil
-	if hero and (hero.source == "goal" or hero.source == "opportunity") then
+	if hero and (hero.source == "goal" or hero.source == "opportunity" or hero.source == "young" or hero.source == "prices") then
 		ns.Print(hero.step and hero.step.text or hero.title)
 		return move(hero.button) and (hero.source == "goal" and "goal" or "step") or "said"
 	end

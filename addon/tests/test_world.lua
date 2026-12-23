@@ -366,12 +366,12 @@ do
 	local o
 	for _, l in ipairs(lines) do if l.i == PATTERN then o = l end end
 	check(o and o.cat and o.npc == 990601 and o.m == "Demo Merchant A" and o.profit == 4262 and o.n == 2 and o.lim == 3, "a catalogue merchant's pattern, by the one valuation: " .. (o and string.format("%s %s %s", tostring(o.profit), tostring(o.n), tostring(o.lim)) or "nil"))
-	check(o and R.TaskText(o) == "Compra 2 Demo Pattern da Demo Merchant A (Elwynn Forest, dal catalogo) e rivendili all'asta", "the guide's task names it: " .. tostring(o and R.TaskText(o)))
+	check(o and R.TaskText(o) == "Compra 2 Demo Pattern da Demo Merchant A (Elwynn Forest, mai visto) e rivendili all'asta", "the guide's task names it: " .. tostring(o and R.TaskText(o)))
 	local b = S.ButtonFor({ key = "resale", place = "merchant", item = PATTERN, spot = o and o.place, title = "x" })
 	check(b.kind == "go" and b.label == "Portami lì" and b.place.map == 1429 and math.abs(b.place.x - 41.2) < 1e-9, "«Portami lì» to the catalogue's merchant")
 	local tip = ns.Terminal.DealLines(5)
 	local found
-	for _, row in ipairs(tip) do if has(joined(row[4]), "Demo Merchant A (Elwynn Forest, dal catalogo)") then found = true end end
+	for _, row in ipairs(tip) do if has(joined(row[4]), "Demo Merchant A (Elwynn Forest, mai visto)") then found = true end end
 	check(found, "the terminal's row says where from")
 
 	-- A merchant seen here: its own prices win over the catalogue's.

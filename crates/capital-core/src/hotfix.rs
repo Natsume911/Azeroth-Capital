@@ -330,15 +330,15 @@ fn civil_day_month(at: Timestamp) -> (i64, usize) {
 }
 
 /// What the player reads beside the item's usual price: "New price level
-/// since 17 Dec (hotfix: twice the herbs per node)". The addon's
+/// since 17 Dec (game update: twice the herbs per node)". The addon's
 /// Hotfixes.lua `ns.Hotfixes.Note` says the same (fixtures/parity.lua).
 pub fn note_text(lang: &str, change: &Change) -> String {
     if lang == "it" {
         // "dall'8", "dall'11": the article elides before a vowel.
         let from = if matches!(civil_day_month(change.day).0, 8 | 11) { "dall'" } else { "dal " };
-        format!("Nuovo livello di prezzo {from}{} (hotfix: {})", day_month("it", change.day), change.note.it)
+        format!("Nuovo livello di prezzo {from}{} (aggiornamento del gioco: {})", day_month("it", change.day), change.note.it)
     } else {
-        format!("New price level since {} (hotfix: {})", day_month("en", change.day), change.note.en)
+        format!("New price level since {} (game update: {})", day_month("en", change.day), change.note.en)
     }
 }
 
@@ -404,8 +404,8 @@ mod tests {
         let cal = calendar();
         let r = Regimes::resolve(&cal, None, &[herb(13463, "Trade Goods")]);
         let c = r.change(13463, 1_797_638_400).unwrap();
-        assert_eq!(note_text("en", c), "New price level since 17 Dec (hotfix: twice the herbs per node)");
-        assert_eq!(note_text("it", c), "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)");
+        assert_eq!(note_text("en", c), "New price level since 17 Dec (game update: twice the herbs per node)");
+        assert_eq!(note_text("it", c), "Nuovo livello di prezzo dal 17 dic (aggiornamento del gioco: erbe raddoppiate per nodo)");
         assert_eq!(day_month("en", 0), "1 Jan");
         assert_eq!(day_month("it", day_number("2028-02-29").unwrap() * DAY + 5), "29 feb");
     }

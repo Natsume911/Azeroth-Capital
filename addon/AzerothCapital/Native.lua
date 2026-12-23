@@ -428,14 +428,15 @@ end
 -- Which professions may use a trade good, by the game's kind of it
 -- (GetItemInfoInstant's subclass of Trade Goods, class 7), on the wide
 -- side: a profession left out here would see its materials offered for
--- sale before it is read. A kind not listed may go into any of them.
+-- sale before it is read. A kind not listed may go into any of them. Not
+-- Mining: smelting is its only recipe, and ore is what a miner sells.
 local TRADE_GOODS = {
 	[1] = { engineering = true }, -- parts
 	[2] = { engineering = true }, -- explosives
 	[3] = { engineering = true }, -- devices
 	[5] = { tailoring = true, ["first-aid"] = true, leatherworking = true, engineering = true, blacksmithing = true }, -- cloth
 	[6] = { leatherworking = true, tailoring = true, blacksmithing = true, engineering = true }, -- leather
-	[7] = { blacksmithing = true, engineering = true, mining = true, alchemy = true, enchanting = true, leatherworking = true, tailoring = true }, -- metal and stone
+	[7] = { blacksmithing = true, engineering = true, alchemy = true, enchanting = true, leatherworking = true, tailoring = true }, -- metal and stone
 	[8] = { cooking = true }, -- meat
 	[9] = { alchemy = true, enchanting = true, engineering = true }, -- herbs
 	[10] = { alchemy = true, blacksmithing = true, enchanting = true, engineering = true, leatherworking = true, tailoring = true }, -- elemental
@@ -475,7 +476,7 @@ function N.UnreadFor(itemID)
 	local names = {}
 	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
 		local slug = ns.ProfessionSlug and ns.ProfessionSlug(p.name)
-		if slug and unread[slug] and (may == nil or may[slug]) then names[#names + 1] = unread[slug] end
+		if slug and unread[slug] and slug ~= "mining" and (may == nil or may[slug]) then names[#names + 1] = unread[slug] end
 	end
 	return #names > 0 and names or nil
 end

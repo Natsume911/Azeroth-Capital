@@ -888,7 +888,7 @@ pub struct ItemDetail {
     /// best (an estimate from the game's rules).
     pub disenchant: Option<DisenchantInfo>,
     /// When a hotfix moved its price level lately, in the app's language:
-    /// "New price level since 17 Dec (hotfix: twice the herbs per node)".
+    /// "New price level since 17 Dec (game update: twice the herbs per node)".
     /// Its usual price, figures and forecasts count only the days since.
     pub price_level: Option<String>,
     /// Its sales a day over the last seven days measured at the house: the
