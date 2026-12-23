@@ -187,6 +187,23 @@ N.Set(PEACE, true)
 check(not known()[2330] and known()[3170], "the recipe that asks for it is offered no more")
 path = ns.Leveling.Path("Alchemy")
 check(not uses(path, PEACE) and has(table.concat(path.notes, " "), "Recipes left out because they use an item you never want offered: 1."), "nor is it on the path to 300, which says so")
+-- The app's path, worked out before the choice was made (or by an app that
+-- does not leave such recipes out), gives way to the addon's own.
+local kept, lists = AzerothCapitalAppData, ns.Lists
+local appPath = { name = "Alchemy", from = 30, to = 60, target = 300, crafts = 30, cost = 3000, recipes = 0, back = 0, net = 3000, at = mock.now, stop = "", notes = {}, steps = {
+	{ k = "c", id = 2330, n = "Minor Healing Potion", a = 30, b = 60, y = 55, g = 75, x = 30, c = 3000, r = 0, v = 0, l = "known", p = MINOR, made = 30, m = { { PEACE, 30, 0, 30, 0, 3000, "auction", 0, "Peacebloom" } }, t = {} } }, buy = {} }
+ns.Lists = function() return { leveling = { alchemy = appPath } } end
+path = ns.Leveling.Path("Alchemy")
+check(path and path.own and not uses(path, PEACE), "the app's path that asks for it: the addon's own instead")
+N.Set(PEACE, false)
+path = ns.Leveling.Path("Alchemy")
+check(path and not path.own and uses(path, PEACE), "offered again: the app's path is back")
+N.Set(MINOR, true)
+path = ns.Leveling.Path("Alchemy")
+check(path and path.own, "nor the app's path that makes it")
+N.Set(MINOR, false)
+N.Set(PEACE, true)
+AzerothCapitalAppData, ns.Lists = kept, lists
 for _, o in ipairs(H.Opportunities(50)) do check(o.item ~= MINOR and o.item ~= PEACE, "nothing of it on Today: " .. tostring(o.key)) end
 local flips = ns.Resale.List()
 for _, o in ipairs(flips) do check(o.i ~= PEACE, "nor among what a merchant sells") end
