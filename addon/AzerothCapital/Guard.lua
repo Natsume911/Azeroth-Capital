@@ -119,6 +119,20 @@ function G.Ahead(book, price)
 	return n
 end
 
+-- The units a buyer takes before ours at `price`: those cheaper, half of
+-- those at the same price, and half of those past the levels known when
+-- the price is over them all.
+function G.Front(book, price)
+	local n, known = 0, 0
+	for _, l in ipairs(book.levels) do
+		known = known + l[2]
+		if l[1] < price then n = n + l[2] elseif l[1] == price then n = n + l[2] / 2 end
+	end
+	local last = book.levels[#book.levels]
+	if last and last[1] < price then n = n + math.max(0, (tonumber(book.total) or known) - known) / 2 end
+	return n
+end
+
 -- ---------------------------------------------------------------- advice
 
 -- What to say about posting `a.qty` units at `a.price` each.
@@ -821,6 +835,21 @@ function G.Outlet(itemID, o)
 	local outlet = w.outlet
 	if not ask and sells then outlet = tonumber(vendor) and vendor > 0 and G.Poor(itemID) and "merchant" or "unknown" end
 	return { ask = ask, sold = sold, auction = w.auction, merchant = w.merchant, outlet = outlet or "none", revenue = w.revenue, sells = sells }
+end
+
+-- The price a unit posted at `ask` is counted at in the gold a sale is
+-- said to bring: no more than its starting price (Pack.lua) while the
+-- player has no days of prices of their own. One look at the house cannot
+-- tell a good day from a dear one, and most of what stands over the usual
+-- price comes down before it sells. The price written stays the market's.
+function G.Counted(itemID, ask)
+	ask = tonumber(ask)
+	local H = ns.History
+	local usual, from
+	if H and H.Usual then usual, from = H.Usual(itemID) end
+	usual = tonumber(usual)
+	if ask and from == "pack" and usual and usual > 0 and usual < ask then return usual end
+	return ask
 end
 
 -- ------------------------------------------------- never follow a dump down

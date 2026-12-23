@@ -52,6 +52,25 @@ A.RECENT = DAY
 local function T(it, en) return ns.T(it, en) end
 local function coins(c) return ns.Coins(c) end
 
+-- The most to pay for a unit of a material, from its usual price:
+-- A.RESET_RATIO times it. Units asked above it are a reset, bait or a
+-- mistake: no list of what to buy counts them as on sale, nor counts the
+-- units nobody lists above it. The engine's `pricing::dearest`
+-- (fixtures/parity.lua `dearest`). nil without a usual price.
+function A.Dearest(usual)
+	usual = tonumber(usual)
+	return usual and usual > 0 and math.floor(A.RESET_RATIO * usual + 1e-6) or nil
+end
+
+-- A.Dearest of an item at this house, and its usual price: the week's
+-- (ns.Usual), else the starting price's (History.lua H.Usual: old, but a
+-- cap all the same).
+function A.MostToPay(itemID)
+	local usual = ns.Usual and ns.Usual(itemID) or nil
+	if not usual and ns.History and ns.History.Usual then usual = ns.History.Usual(itemID) end
+	return A.Dearest(usual), usual
+end
+
 -- ------------------------------------------------------------------ rule
 
 -- The new level of a book: its cheapest price once the bait is skipped

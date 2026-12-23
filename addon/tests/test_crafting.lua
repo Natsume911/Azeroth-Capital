@@ -212,7 +212,7 @@ do
 	T.Refresh()
 	check(has(today.guideTitle:GetText(), "Crea 10 Minor Healing Potion") and today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown()
 		and today.guideOpen.spell == 2330, "Today starts with the one action and its button: " .. tostring(today.guideTitle:GetText()))
-	check(has(today.heroFigures:GetText(), "Circa ") and has(today.heroFigures:GetText(), "incerto") and has(today.heroFigures:GetText(), "/ora"), "what it brings, how long, how sure, the gold an hour: " .. tostring(today.heroFigures:GetText()))
+	check(has(today.heroFigures:GetText(), "Circa ") and has(today.heroFigures:GetText(), "probabile") and has(today.heroFigures:GetText(), "/ora"), "what it brings, how long, how sure, the gold an hour: " .. tostring(today.heroFigures:GetText()))
 	check(has(today.guideLines[1]:GetText(), "ai prezzi della tua scansione"), "and where and why: " .. tostring(today.guideLines[1]:GetText()))
 	ns.NativeAuction.Posts = posts
 	ns.Touch()

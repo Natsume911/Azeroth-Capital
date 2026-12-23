@@ -274,7 +274,7 @@ impl Engine {
         let db = self.db();
         let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(Vec::new()) };
         let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market)).collect();
-        let recipes = crate::analysis::merged_recipes(&db)?;
+        let recipes = crate::analysis::offered_recipes(&db, &settings)?;
         // The merchants the addon saw selling a recipe item, for gold or for
         // Favor, that this house's characters can buy from: the cheapest of
         // each kind, with where the addon noted them.

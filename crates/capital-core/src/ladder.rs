@@ -103,6 +103,19 @@ pub const MIN_PLAY_DAYS: usize = 7;
 /// plan's value from one day to the next on a real month of a European
 /// house ([`crate::goal::regime_sd`] at one day).
 pub const DAY_SD: f64 = 0.22;
+/// How far a farm's gold an hour may be from what it will be after so many
+/// kills, nodes or casts ([`pace_doubt`]): the variance one of them leaves,
+/// and the least spread. Measured on simulated sessions of ten minutes to
+/// five hours, kills with uneven gaps and lucky drops.
+pub const PACE_DOUBT: f64 = 1.5;
+pub const PACE_DOUBT_LEAST: f64 = 0.1;
+/// The kills a pace measured on other spots counts as, for a spot never
+/// farmed.
+pub const ELSEWHERE: u64 = 10;
+/// The share of the minutes farmed until the sessions say it, and the
+/// seconds it weighs ([`active_share`]).
+pub const ACTIVE: f64 = 0.92;
+pub const ACTIVE_WEIGHT: f64 = 1_800.0;
 /// Minutes of farming that measure a pace ([`crate::session::MIN_PACE_SECS`]).
 pub const MEASURE_MINUTES: f64 = 10.0;
 /// One day in seconds.
@@ -408,6 +421,10 @@ pub struct Activity {
     pub needs: Option<String>,
     /// Sessions or cases behind the figure.
     pub evidence: u32,
+    /// How far the gold an hour may be from what it will be: the spread of
+    /// its logarithm ([`pace_doubt`]; 0: taken as said).
+    #[serde(default)]
+    pub doubt: f64,
 }
 
 impl Activity {
@@ -430,6 +447,7 @@ impl Activity {
             legs: vec![Place::Farm, Place::Merchant],
             needs: None,
             evidence: 0,
+            doubt: 0.0,
         }
     }
 
@@ -461,6 +479,7 @@ impl Activity {
             legs,
             needs: None,
             evidence: 0,
+            doubt: 0.0,
         }
     }
 
@@ -485,13 +504,34 @@ impl Activity {
     }
 }
 
-/// A farm spot as an activity: `pace` kills (openings, casts) an hour
-/// (`None`: not measured), a kill worth `per_kill` while the market takes
+/// How far a farm's gold an hour may be from what it will be (the spread
+/// of its logarithm), after `counted` kills, nodes or casts: a dozen of
+/// them, ten minutes, say it within a third; a few hundred within a tenth.
+/// 0 when nothing says how many (Goal.lua `G.PaceDoubt`).
+pub fn pace_doubt(counted: f64) -> f64 {
+    if !(counted.is_finite() && counted > 0.0) {
+        return 0.0;
+    }
+    (PACE_DOUBT / counted + PACE_DOUBT_LEAST * PACE_DOUBT_LEAST).sqrt()
+}
+
+/// The share of the minutes of play really farmed (a pace is an active
+/// hour's): the sessions' active seconds over those from their first event
+/// to their last, weighed with half an hour of [`ACTIVE`] (Goal.lua
+/// `G.ActiveShare`).
+pub fn active_share(active_secs: f64, span_secs: f64) -> f64 {
+    let active = active_secs.max(0.0);
+    (active + ACTIVE * ACTIVE_WEIGHT) / (span_secs.max(active) + ACTIVE_WEIGHT)
+}
+
+/// A farm spot as an activity: `pace` kills (openings, casts) an hour that
+/// `counted` of them say (`None`: not measured), a kill worth `per_kill` while the market takes
 /// the loot, `cap_kills` a day before it does not ([`crate::world::FarmValue`]),
 /// `after_cap` a kill past them. The share the market moves is what the
 /// cap takes away (all of it without a cap); loot sold at auction is
 /// counted from the next day.
-pub fn farm_activity(key: &str, kind: &str, pace: Option<f64>, per_kill: Copper, cap_kills: Option<u64>, after_cap: Option<Copper>, basis: Basis) -> Activity {
+#[allow(clippy::too_many_arguments)]
+pub fn farm_activity(key: &str, kind: &str, pace: Option<f64>, per_kill: Copper, cap_kills: Option<u64>, after_cap: Option<Copper>, basis: Basis, counted: u64) -> Activity {
     let mut a = Activity::hourly(key, kind, None);
     a.basis = Basis::Unmeasured;
     let (per_kill, after) = (per_kill.max(0) as f64, after_cap.unwrap_or(0).max(0) as f64);
@@ -502,6 +542,7 @@ pub fn farm_activity(key: &str, kind: &str, pace: Option<f64>, per_kill: Copper,
     a.cash_days = u32::from(a.market > 0.0);
     if let Some(p) = pace.filter(|p| p.is_finite() && *p > 0.0) {
         a.basis = basis;
+        a.doubt = pace_doubt(counted as f64);
         a.per_hour = Some(p * per_kill);
         if let Some(k) = cap_kills {
             a.cap_minutes = Some(k as f64 / p * 60.0);
@@ -774,12 +815,20 @@ pub struct LadderInput {
     /// What the player realises of the plan's figures (1 until measured;
     /// [`realisation`]); not applied to [`Basis::Sessions`].
     pub realised: f64,
+    /// The share of the minutes really farmed ([`active_share`]), applied
+    /// to the farm spots' figures.
+    #[serde(default = "whole")]
+    pub active: f64,
     /// The spread of a day's gold ([`DAY_SD`] until measured).
     pub day_sd: f64,
     /// A missing profession taken up (a lever).
     pub with: Option<String>,
     pub paths: usize,
     pub seed: u64,
+}
+
+fn whole() -> f64 {
+    1.0
 }
 
 impl LadderInput {
@@ -795,6 +844,7 @@ impl LadderInput {
             play_share: 1.0,
             reserve: 0.0,
             realised: 1.0,
+            active: 1.0,
             day_sd: DAY_SD,
             with: None,
             paths: PATHS,
@@ -812,9 +862,11 @@ impl LadderInput {
     }
 
     /// The activities with the realisation applied (to every figure but
-    /// the sessions' own).
+    /// the sessions' own), and to the farm spots the share of the minutes
+    /// really farmed.
     pub fn realised_acts(&self) -> Vec<Activity> {
         let f = if self.realised.is_finite() { self.realised.clamp(0.0, 3.0) } else { 1.0 };
+        let share = if self.active.is_finite() { self.active.clamp(0.1, 1.0) } else { 1.0 };
         self.activities
             .iter()
             .map(|a| {
@@ -822,6 +874,11 @@ impl LadderInput {
                 if a.basis != Basis::Sessions {
                     a.per_hour = a.per_hour.map(|r| r * f);
                     a.after_hour *= f;
+                    if a.repeat == Repeat::Hourly {
+                        a.per_hour = a.per_hour.map(|r| r * share);
+                        a.after_hour *= share;
+                        a.cap_minutes = a.cap_minutes.map(|c| c / share);
+                    }
                 }
                 a
             })
@@ -839,6 +896,11 @@ pub fn seed_of(target: f64, days: u32, salt: u64) -> u64 {
 /// is played and what it brings stay the same whatever is bought.
 pub fn lots_seed(seed: u64) -> u64 {
     (seed % Rng31::M * 16_807 + 1) % Rng31::M
+}
+
+/// The seed of the draws of how far a pace is from what was measured.
+pub fn pace_seed(seed: u64) -> u64 {
+    (seed % Rng31::M * 16_807 + 2) % Rng31::M
 }
 
 /// When a rung first comes into the plan on the mean path.
@@ -1018,7 +1080,10 @@ pub fn regime_steps(days: usize) -> Vec<f64> {
 /// draws whether it is played, the day's spread and its regime's step
 /// (the regime of day 0 is today's prices); today has only the minutes
 /// still to play. Each block sold at auction draws its lot ([`LOTS`]) from
-/// draws of their own ([`lots_seed`]).
+/// draws of their own ([`lots_seed`]). What a farm really makes an hour is
+/// not known either after few minutes ([`pace_doubt`]): each path draws once
+/// how far it is from the figure, for all its days, from draws of their own
+/// too ([`pace_seed`]).
 pub fn odds(input: &LadderInput) -> LadderOdds {
     let acts = input.realised_acts();
     let segs = segments(&acts, input.with.as_deref());
@@ -1048,6 +1113,8 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
     }
     let mut rng = Rng31::new(input.seed);
     let mut lots = Rng31::new(lots_seed(input.seed));
+    let mut paces = Rng31::new(pace_seed(input.seed));
+    let off: Vec<f64> = (0..paths).map(|_| paces.normal()).collect();
     let mut cash = vec![cash0; paths];
     let mut regime = vec![0.0f64; paths];
     let mut pending = vec![vec![0.0f64; ring]; paths];
@@ -1085,7 +1152,10 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
                 for b in plan_segs(&segs, &acts, cash[k], input.reserve, minutes, first[k], left_for(cash[k], soon(&pending[k], day), input.target, left_on(deadline as u32, day))) {
                     let a = &acts[b.activity];
                     let m = a.market.clamp(0.0, 1.0);
-                    let gold = b.gold.unwrap_or(0.0) * f;
+                    let mut gold = b.gold.unwrap_or(0.0) * f;
+                    if a.doubt > 0.0 {
+                        gold *= (a.doubt * off[k]).exp();
+                    }
                     let capital = round_copper(b.capital);
                     if !a.auctioned() {
                         let value = round_copper(gold * (1.0 - m + m * r));
@@ -1546,6 +1616,8 @@ pub fn sessions_activity(r: &Realisation, sessions: u32) -> Option<Activity> {
     a.min_minutes = 0.0;
     a.legs = vec![Place::Farm];
     a.evidence = sessions;
+    // (A minute of play says about as much as a kill.)
+    a.doubt = pace_doubt(r.minutes);
     Some(a)
 }
 
@@ -1885,7 +1957,7 @@ mod tests {
 
     #[test]
     fn a_farm_spot_at_the_players_pace() {
-        let a = farm_activity("farm:c1", "farm", Some(120.0), 912, Some(16), Some(815), Basis::MeasuredHere);
+        let a = farm_activity("farm:c1", "farm", Some(120.0), 912, Some(16), Some(815), Basis::MeasuredHere, 0);
         assert_eq!(a.per_hour, Some(120.0 * 912.0));
         assert_eq!(a.cap_minutes, Some(8.0));
         assert_eq!(a.after_hour, 120.0 * 815.0);
@@ -1893,9 +1965,9 @@ mod tests {
         // An hour of it is the session's gold an hour (session.rs).
         let hour = plan_day(std::slice::from_ref(&a), 0.0, 0.0, 60.0, true, None, None);
         assert_eq!(round_copper(hour[0].gold.unwrap()) as i64, crate::session::gold_per_hour(&[crate::session::PacedSource { count: 120, active_secs: 3_600, per_kill: 912, cap_kills: Some(16), after_cap: Some(815) }]).unwrap());
-        let free = farm_activity("farm:c2", "farm", None, 500, None, None, Basis::MeasuredHere);
+        let free = farm_activity("farm:c2", "farm", None, 500, None, None, Basis::MeasuredHere, 0);
         assert_eq!((free.per_hour, free.basis, free.market), (None, Basis::Unmeasured, 1.0));
-        let vendor = farm_activity("farm:c3", "farm", Some(60.0), 300, Some(10), Some(300), Basis::MeasuredElsewhere);
+        let vendor = farm_activity("farm:c3", "farm", Some(60.0), 300, Some(10), Some(300), Basis::MeasuredElsewhere, 0);
         assert_eq!((vendor.market, vendor.cash_days, vendor.basis), (0.0, 0, Basis::MeasuredElsewhere));
     }
 

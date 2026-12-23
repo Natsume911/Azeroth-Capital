@@ -521,7 +521,7 @@ impl Engine {
             let Some(market) = characters.iter().find(|c| c.id == p.character_id).and_then(|c| c.home_market()) else { continue };
             let key = format!("{}|{}", market.id(), p.character_id);
             if !views.contains_key(&key) {
-                let evaluations = self.crafting(&market, Some(&p.character_id)).map(|v| v.evaluations).unwrap_or_default();
+                let evaluations = self.crafting_all(&market, Some(&p.character_id)).map(|v| v.evaluations).unwrap_or_default();
                 views.insert(key.clone(), evaluations);
             }
             let Some(e) = views[&key].iter().find(|e| e.spell_id == p.spell_id) else { continue };

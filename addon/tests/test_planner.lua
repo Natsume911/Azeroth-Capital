@@ -465,7 +465,7 @@ local function shared(c)
 	function env.book(item)
 		local b = c.items[item]
 		if not (b and (b.vendor or b.price)) then return nil end
-		return { levels = b.levels, listed = b.listed, price = b.price, vendor = b.vendor }
+		return { levels = b.levels, listed = b.listed, price = b.price, vendor = b.vendor, usual = b.usual }
 	end
 	function env.vendorSell(item) return c.items[item] and c.items[item].sells end
 	function env.resale() return nil end
@@ -486,7 +486,30 @@ for i, c in ipairs(Parity.path) do
 	check(table.concat(buys, ", ") == table.concat(c.buy, ", "), "shared path " .. i .. " buys: " .. table.concat(buys, ", "))
 	check(p.to == c.to and p.cost == c.cost and p.back == c.back, string.format("shared path %d: to %d, %d, %d back", i, p.to, p.cost, p.back))
 end
-check(#Parity.path >= 7, "shared paths")
+check(#Parity.path >= 13, "shared paths")
+check(ns.Anomaly.RESET_RATIO == Parity.dearest.ratio, "three times the usual price")
+for _, c in ipairs(Parity.dearest) do check(ns.Anomaly.Dearest(c.usual) == c.most, "the most to pay at a usual price of " .. c.usual .. ": " .. tostring(ns.Anomaly.Dearest(c.usual))) end
+check(ns.Anomaly.Dearest(nil) == nil and ns.Anomaly.Dearest(0) == nil, "no usual price, no most")
+
+-- One unit asked 100 g beside a few at the usual price: the path costs what
+-- it does without it, says how many are missing and their usual price, and
+-- its list never pays over it.
+do
+	local env = { book = function() return { levels = { { 100, 20 }, { 1000000, 1 } }, listed = 21, price = 100, usual = 102 } end }
+	check(P.ShortText(101, 98, env):find("98 solo a più di tre volte il prezzo solito di", 1, true), "only at a dear price: " .. P.ShortText(101, 98, env))
+	env.book = function() return { levels = { { 100, 20 } }, listed = 20, price = 100, usual = 102 } end
+	check(P.ShortText(101, 98, env):find("98 non in vendita ora, di solito a", 1, true), "not on sale, and what it usually costs: " .. P.ShortText(101, 98, env))
+	env.book = function() return { levels = { { 100, 20 } }, listed = 20, price = 100 } end
+	check(P.ShortText(101, 98, env) == "98 non in vendita ora", "without a usual price: " .. P.ShortText(101, 98, env))
+	local scan, usual = db.scan, ns.Usual
+	db.scan = { at = mock.now, market = ns.Scan.Market(), listings = 2, items = { [990011] = { 100, 21, 2, 100, { 100, 20, 1000000, 1 } }, [990012] = { 1000000, 1, 1, 1000000, { 1000000, 1 } } } }
+	ns.Usual = function(id) if id == 990011 or id == 990012 then return 102, "scans" end return usual(id) end
+	ns.Touch()
+	check(P.Env("alchemy").book(990011).usual == 102, "the path knows the usual price")
+	check(ns.Leveling.Ceiling(100, 990011) == 111 and ns.Leveling.Ceiling(1000000, 990011) == 306, "a tenth over its price, never over three times the usual one: " .. ns.Leveling.Ceiling(1000000, 990011))
+	db.scan, ns.Usual = scan, usual
+	ns.Touch()
+end
 
 -- What the path's products bring is the one valuation's (Guard.lua
 -- G.Outlet): the house's cut and the deposits expected to be lost taken

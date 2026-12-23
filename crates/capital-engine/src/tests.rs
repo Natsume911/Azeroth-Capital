@@ -2196,7 +2196,50 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for (k, m) in crate::today::ACTION_MINUTES {
         assert_eq!(num(minutes, k), Some(m), "action minutes {k}");
     }
-    assert_eq!((num(minutes, "unknown_sale"), num(minutes, "horizon")), (Some(crate::today::UNKNOWN_SALE), Some(crate::today::SALE_HORIZON_DAYS)));
+    assert_eq!((num(minutes, "unknown_sale"), num(minutes, "horizon")), (Some(crate::today::UNKNOWN_SALE), Some(capital_core::liquidity::SALE_HORIZON_DAYS)));
+    // The chance the units posted sell in time, and the units a buyer
+    // takes first.
+    {
+        use capital_core::liquidity as l;
+        let all = parity.get("sale_chance").and_then(|v| v.as_table()).unwrap();
+        for (k, v) in [("reach", l::SALE_REACH), ("reach_held", l::SALE_REACH_HELD), ("spread", l::SALE_SPREAD), ("unseen", l::SALE_UNSEEN), ("bargain", l::SALE_BARGAIN)] {
+            assert_eq!(num(all, k), Some(v), "{k}");
+        }
+        let chances = cases("sale_chance");
+        assert!(chances.len() >= 11);
+        for c in &chances {
+            let held = c.get("held").and_then(|v| v.as_bool()).unwrap_or(false);
+            let p = l::sale_chance(num(c, "sold").unwrap(), num(c, "units").unwrap(), num(c, "ahead").unwrap_or(0.0), held, num(c, "seen"));
+            assert!((p - num(c, "p").unwrap()).abs() < 1e-4, "{c:?}: {p}");
+        }
+        let fronts = cases("front");
+        assert!(fronts.len() >= 5);
+        for c in &fronts {
+            let levels = c.get("levels").and_then(|v| v.as_table()).unwrap();
+            let depth: Vec<capital_core::auctions::PriceLevel> = (1..=levels.len() as i64)
+                .map(|k| levels.get_index(k).and_then(|l| l.as_table()).unwrap())
+                .map(|l| capital_core::auctions::PriceLevel { price: l.get_index(1).and_then(|v| v.as_i64()).unwrap(), quantity: l.get_index(2).and_then(|v| v.as_i64()).unwrap() as u64 })
+                .collect();
+            let quote = capital_core::auctions::PriceQuote {
+                item_id: 7,
+                variant: String::new(),
+                min_buyout: depth[0].price,
+                market_value: depth[0].price,
+                median: depth[0].price,
+                quantity: int(c, "total").unwrap() as u64,
+                auctions: depth.len() as u32,
+                sold_per_day: None,
+                change_24h: None,
+                sale_rate: None,
+                avg_sale: None,
+                depth,
+            };
+            let market = MarketKey::new(Region::Eu, "normal", House::Alliance);
+            let snapshot = capital_core::auctions::MarketSnapshot { market, source: SourceKind::Demo, taken_at: NOW, quotes: vec![quote] };
+            let book = capital_core::pricing::PriceBook::new(&snapshot, &[], capital_core::fees::FeeSchedule::FACTION);
+            assert_eq!(Some(book.front(7, int(c, "price").unwrap())), num(c, "expect"), "{c:?}");
+        }
+    }
     // One trip to a merchant: the units a resale line may ask for.
     let trips = cases("resale_trip");
     assert!(trips.len() >= 5);
@@ -4486,6 +4529,45 @@ fn when_time_binds_a_line_without_measured_minutes_is_left_out_and_said_so() {
     assert_eq!(t.per_hour, None, "a line whose minutes are not measured: no gold an hour");
 }
 
+/// A material of today's crafts never to be offered: no list of the app
+/// offers a recipe that asks for it, nor the material itself; what a craft
+/// already made was worth is still known.
+#[test]
+fn a_material_never_to_be_offered_leaves_every_list_made_of_recipes() {
+    let (e, m) = demo();
+    let who = Some("demo-liraen");
+    let plan = e.production_plan(&m, who, None, true).unwrap();
+    let spells_of = |i: u32| -> std::collections::HashSet<u32> { e.crafting_all(&m, who).unwrap().evaluations.iter().filter(|v| v.product_id == i || v.reagents.iter().any(|r| r.item_id == i)).map(|v| v.spell_id).collect() };
+    let made: Vec<u32> = plan.crafts.iter().map(|c| c.spell_id).collect();
+    let all = e.crafting_all(&m, who).unwrap();
+    let herb = all.evaluations.iter().filter(|v| made.contains(&v.spell_id)).flat_map(|v| v.reagents.iter()).map(|r| r.item_id).find(|i| spells_of(*i).len() > 1).unwrap();
+    let spells = spells_of(herb);
+    // (Before: the plan, today, the recipes, their ranking and the reset's
+    // stock craft with it.)
+    let offered = |spell: u32| spells.contains(&spell);
+    let lists = || {
+        let plan = e.production_plan(&m, who, None, true).unwrap();
+        let advice = e.stock_advice(&m, NOW).unwrap();
+        let trades = e.cross_market(&m, who, NOW).unwrap();
+        [
+            ("production", plan.crafts.iter().filter(|c| offered(c.spell_id)).count() + plan.shopping.iter().filter(|s| s.item_id == herb).count()),
+            ("today", e.today(&m, who, NOW).unwrap().lines.iter().filter(|l| offered(l.spell_id) || l.item_id == herb).count()),
+            ("recipes", e.crafting(&m, who).unwrap().evaluations.iter().filter(|v| offered(v.spell_id)).count()),
+            ("ranking", e.recipe_ranking(&m, who, NOW).unwrap().recipes.iter().filter(|r| offered(r.eval.spell_id)).count()),
+            ("reset", e.reset_stock(&m, NOW).unwrap().lines.iter().filter(|l| offered(l.spell_id)).count()),
+            ("stock", advice.iter().filter(|a| a.item_id == herb || a.craft.as_ref().is_some_and(|c| offered(c.spell_id))).count()),
+            ("trades", trades.opportunities.iter().filter(|o| o.item_id == herb).count() + trades.stock.iter().filter(|o| o.item_id == herb).count()),
+        ]
+    };
+    let before = lists();
+    assert!(before.iter().filter(|(_, n)| *n > 0).count() >= 5, "{before:?}");
+    e.set_item_excluded(herb, true).unwrap();
+    assert_eq!(lists().iter().filter(|(_, n)| *n > 0).collect::<Vec<_>>(), Vec::<&(&str, usize)>::new());
+    assert!(e.crafting_all(&m, who).unwrap().evaluations.iter().any(|v| offered(v.spell_id)), "what a craft made was worth");
+    e.set_item_excluded(herb, false).unwrap();
+    assert_eq!(lists(), before);
+}
+
 #[test]
 fn a_next_move_can_be_skipped_for_today_or_its_item_never_offered() {
     let (e, m) = demo();
@@ -5098,6 +5180,7 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
                 x.cash_days = num(a, "days").map_or(x.cash_days, |d| d as u32);
                 x.market = num(a, "market").unwrap_or(x.market);
                 x.needs = text(a, "needs");
+                x.doubt = num(a, "counted").map_or(0.0, l::pace_doubt);
                 x
             })
             .collect()
@@ -5129,6 +5212,7 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
         s.play_share = num(c, "share").unwrap_or(1.0);
         s.reserve = num(c, "reserve").unwrap_or(0.0);
         s.realised = num(c, "realised").unwrap_or(1.0);
+        s.active = num(c, "active").unwrap_or(1.0);
         s.day_sd = num(c, "sd").unwrap_or(l::DAY_SD);
         s.played_today = num(c, "played").unwrap_or(0.0);
         s.on_sale = num(c, "on_sale").unwrap_or(0.0);
@@ -5277,9 +5361,14 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!(f64::from(r.sessions), num(w, "sessions").unwrap(), "goal_realised {}", i + 1);
     }
 
+    // The share of the minutes really farmed.
+    for (i, c) in cases("goal_active").iter().enumerate() {
+        assert!(near(l::active_share(num(c, "active").unwrap(), num(c, "span").unwrap()), num(c, "expect").unwrap()), "goal_active {}", i + 1);
+    }
+
     // A farm spot as an activity.
     for (i, c) in cases("goal_farm").iter().enumerate() {
-        let a = l::farm_activity("farm:x", "farm", num(c, "pace"), num(c, "per_kill").unwrap() as i64, num(c, "cap_kills").map(|k| k as u64), num(c, "after_cap").map(|k| k as i64), Basis::MeasuredHere);
+        let a = l::farm_activity("farm:x", "farm", num(c, "pace"), num(c, "per_kill").unwrap() as i64, num(c, "cap_kills").map(|k| k as u64), num(c, "after_cap").map(|k| k as i64), Basis::MeasuredHere, num(c, "counted").map_or(0, |k| k as u64));
         if print {
             out.push(format!("goal_farm {} expect = {{ per = {}, cap = {}, after = {:?}, market = {:?}, days = {}, basis = \"{}\" }}", i + 1, opt(a.per_hour), opt(a.cap_minutes), a.after_hour, a.market, a.cash_days, a.basis.as_str()));
             continue;
@@ -5289,7 +5378,7 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
             (Some(x), Some(y)) => near(x, y),
             (x, y) => x == y,
         };
-        assert!(same(a.per_hour, num(w, "per")) && same(a.cap_minutes, num(w, "cap")) && near(a.after_hour, num(w, "after").unwrap()) && near(a.market, num(w, "market").unwrap()), "goal_farm {}: {a:?}", i + 1);
+        assert!(near(a.doubt, num(w, "doubt").unwrap_or(0.0)) && same(a.per_hour, num(w, "per")) && same(a.cap_minutes, num(w, "cap")) && near(a.after_hour, num(w, "after").unwrap()) && near(a.market, num(w, "market").unwrap()), "goal_farm {}: {a:?}", i + 1);
         assert_eq!((f64::from(a.cash_days), a.basis.as_str().to_string()), (num(w, "days").unwrap(), text(w, "basis").unwrap()), "goal_farm {}", i + 1);
     }
 

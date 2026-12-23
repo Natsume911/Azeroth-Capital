@@ -31,9 +31,10 @@ ns.Home = H
 --               the auction house's cut, the deposits and what is paid);
 --               negative for what costs gold (a stretch of a path);
 --   sale        the chance the goods sell in time: H.SaleChance from the
---               source's sales a day; 1 when a merchant buys them (a
---               merchant's price is sure); H.UNKNOWN_SALE (one in two) when
---               the source cannot say: what is not known is no sure sale;
+--               sales a day and the units a buyer takes first; 1 when a
+--               merchant buys them (a merchant's price is sure);
+--               H.UNKNOWN_SALE (one in two) when nothing says it: what is
+--               not known is no sure sale;
 --   confidence  how far the data is trusted, where the source says (an
 --               old scan of the other house, a restock seen once or twice);
 --               1 otherwise;
@@ -71,11 +72,26 @@ H.HORIZON = 2
 -- The chance of selling counted when nothing says it (the engine's
 -- UNKNOWN_SALE, the same figure).
 H.UNKNOWN_SALE = 0.5
--- The most counted for goods posted at a held price (Guard.lua G.Hold): it
--- waits over cheaper units until they are gone, so of what is posted so
--- about six in ten sell within the two days (a month of hourly prices: 27 %
--- still unsold after three, against 3 % at the market's price).
-H.HELD_SALE = 0.6
+-- What of a day's sales reaches the units posted while others undercut them
+-- (H.REACH), and those at a price held over a dump (H.REACH_HELD, Guard.lua
+-- G.Hold: they wait until the cheaper ones are gone); how far the sales that
+-- come can be from that (H.SPREAD, in natural logarithms), and how much
+-- further when the sales a day are the addon's own estimate and no unit was
+-- seen going yet (H.UNSEEN; less with every unit seen). The engine's
+-- (capital-core liquidity.rs `SALE_REACH` and the rest: fixtures/parity.lua
+-- `sale_chance`). Fitted on about 15,000 posts of seven simulated markets
+-- (as usual, a price war, calm, moving, thin, full, with bait), then
+-- checked on others: of what is said very likely nine in ten sold whole.
+H.REACH, H.REACH_HELD = 0.4, 0.15
+H.SPREAD, H.UNSEEN = 2.5, 5
+-- The most counted for a bargain sold again: a price far enough under the
+-- usual one to be a bargain is often one that falls (three in four of 536
+-- simulated ones sold whole in time, whatever their sales a day said).
+H.BARGAIN = 0.75
+-- Two scans see what is missing between them, not what was sold and listed
+-- again: of goods that sell `full` a day or more, `times` as many sell as
+-- the scans say; up to `from` a day, as many.
+H.HIDDEN = { times = 3, from = 2, full = 20 }
 -- Rows the home shows.
 H.ROWS = 8
 -- Up to this many hours old, the app's data leads the one action (its
@@ -117,16 +133,34 @@ function H.PathTitle(prof, from, to, cost)
 	return string.format(ns.T("%s da %d a %d: circa %s", "%s %d to %d: about %s"), ns.Plain(prof), num(from), num(to), ns.Coins(roundUp(math.max(0, num(cost)))))
 end
 
--- The chance that `units` sell within `days` (H.HORIZON), from the sales
--- a day: all of them when a day's sales over the horizon cover them, else
--- the share they cover. `up`: the units on sale already, which the same
--- buyers can take instead. `chance`: that even one sells in time, when it is
--- known: never above it. nil when the sales are unknown (no discount).
-function H.SaleChance(sold, units, days, up, chance)
-	sold, chance = tonumber(sold), tonumber(chance)
-	if not sold then return chance end
-	units = math.max(1, num(units)) + math.max(0, num(up))
-	return math.min(clamp(math.max(0, sold) * (tonumber(days) or H.HORIZON) / units, 0, 1), chance or 1)
+-- The share of a normal curve under `z` (Abramowitz and Stegun 7.1.26, as
+-- the engine's `normal_cdf`).
+function H.Under(z)
+	local x = math.abs(z)
+	local t = 1 / (1 + 0.3275911 * x / math.sqrt(2))
+	local y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * math.exp(-x * x / 2)
+	return z >= 0 and 0.5 * (1 + y) or 0.5 * (1 - y)
+end
+
+-- The chance that the sales expected, `times` what must sell first, are
+-- enough: they come out more or fewer by `spread` (H.SPREAD).
+function H.Enough(times, spread)
+	if times ~= times or times <= 0 then return 0 end
+	return H.Under(math.log(times) / (spread or H.SPREAD))
+end
+
+-- The chance that `units` all sell within two days (H.HORIZON) at `sold` a
+-- day. `o`: ahead (the units a buyer takes first: H.Ahead), held (posted at
+-- a price held over a dump), seen (the units seen going behind `sold` when
+-- it is the addon's own estimate). nil when the sales are unknown.
+function H.SaleChance(sold, units, o)
+	sold = tonumber(sold)
+	if not sold then return nil end
+	o = o or {}
+	local first = math.max(1, num(units)) + math.max(0, num(o.ahead))
+	local seen = tonumber(o.seen)
+	local spread = seen and math.sqrt(H.SPREAD ^ 2 + H.UNSEEN ^ 2 / (1 + math.max(0, seen))) or H.SPREAD
+	return H.Enough(sold * H.HORIZON * (o.held and H.REACH_HELD or H.REACH) / first, spread)
 end
 
 -- Where a map position of the player is known (a place's `map`).
@@ -249,29 +283,44 @@ local function sold(id)
 	return s
 end
 
--- Units of an item that sell here in a day (the figure its price comes with,
--- observed first; else History.lua H.Sales') and the chance that even one
--- sells within two days (H.Sales': what was seen, else about, from how many
--- are on sale). `day`: the source's own figure. The chance moves with the
--- figure used, its odds in proportion.
+-- Units of an item that sell here in a day: the source's own figure
+-- (`day`), else the one its price comes with (observed first), else
+-- History.lua H.Sales'.
 local function salesOf(item, day)
+	day = tonumber(day) or sold(item)
+	if day then return day end
 	local s = ns.History and ns.History.Sales and ns.History.Sales(item)
-	if type(s) ~= "table" then s = {} end
-	day = tonumber(day) or sold(item) or tonumber(s.day)
-	local chance = tonumber(s.chance)
-	if chance and chance < 1 and day and num(s.day) > 0 and day ~= s.day then
-		local odds = chance / (1 - chance) * math.max(0, day) / s.day
-		chance = odds / (1 + odds)
-	end
-	return day, chance
+	return type(s) == "table" and tonumber(s.day) or nil
+end
+
+-- The units of others a buyer takes before ours of an item: at `price`, else
+-- at the one the guard writes (a copper under the first real price: what is
+-- cheaper is bait). 0 where no list of what is on sale says it.
+function H.Ahead(item, price)
+	local G = ns.Guard
+	if not (item and G and G.Ask and G.BookFor) then return 0 end
+	local ask, _, day, source = G.Ask(item)
+	if source ~= "live" and source ~= "scan" then return 0 end
+	local book = G.BookFor(item, day)
+	return book and G.Front(book, tonumber(price) or ask - 1) or 0
 end
 
 -- The chance that `units` of an item sell in time, for every source, then
--- its sales a day. `up`: the units on sale already.
-local function saleOf(item, units, day, up)
-	local chance
-	day, chance = salesOf(item, day)
-	return H.SaleChance(day, units, nil, up, chance), day
+-- its sales a day. `o`: day (the source's own figure), price (H.Ahead's),
+-- mine (units among those cheaper that are bought first), held.
+local function saleOf(item, units, o)
+	o = o or {}
+	local day = salesOf(item, o.day)
+	if not day then return nil end
+	local from, hours
+	if ns.SalesSource then from, hours = ns.SalesSource(item) end
+	local sells, seen = day, nil
+	if from == "scans" or from == "listed" then seen = day * num(hours) / 24 end
+	if from == "scans" and day > H.HIDDEN.from then
+		local h = H.HIDDEN
+		sells = day * h.times ^ clamp(math.log(day / h.from) / math.log(h.full / h.from), 0, 1)
+	end
+	return H.SaleChance(sells, units, { ahead = H.Ahead(item, o.price) - num(o.mine), held = o.held, seen = seen }), day
 end
 
 local function showItem(id, label)
@@ -377,15 +426,14 @@ function H.CraftCount(v, mine, most)
 	if v.outlet == "merchant" then return most, 1 end
 	if v.outlet == "disenchant" and v.offer then
 		local n = math.max(1, math.min(most, math.floor(num(v.offer.cap) / yield)))
-		return n, H.SaleChance(v.offer.cap, n * yield)
+		return n, H.SaleChance(v.offer.day, n * yield)
 	end
 	local day = salesOf(v.out)
 	local have = mine and num(mine(v.out)) or 0
 	local want = (day and day * H.CRAFT_DAY or 1) - have
 	if have > 0 and want < 1 then return 0 end
 	local n = math.max(1, math.min(most, math.floor(want / yield + 0.5)))
-	local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(v.out))
-	return n, (saleOf(v.out, n * yield, day, up)), day
+	return n, (saleOf(v.out, n * yield)), day
 end
 
 -- The units of a product already made: the character's auctions of it and
@@ -556,7 +604,7 @@ local function resales(out)
 				or string.format(ns.T("%d× %s: dal mercante all'asta", "%d× %s: merchant to auction"), n, ns.Plain(o.name or name(o.i))),
 			where = (R.Who and R.Who(o)) or ns.T("un mercante", "a merchant"),
 			why = #why > 0 and table.concat(why, " · ") or ns.T("costa meno di quanto rende all'asta", "costs less than it nets at auction"),
-			gold = num(o.profit) * n, sale = (saleOf(o.i, n, o.sold)),
+			gold = num(o.profit) * n, sale = (saleOf(o.i, n, { day = o.sold, price = o.sell })),
 			legs = { { at = "merchant", spot = spot, work = A.merchantBuy, travel = num(o.way) > 0 and o.way or nil }, { at = "auction", work = A.post } },
 			item = o.i, spot = spot, cost = tonumber(o.buy) and o.buy * n or nil, later = later, n = n,
 			-- (For the goal's days ahead, with more gold: how many the house
@@ -599,7 +647,8 @@ local function bargains(out)
 			else
 				legs[2] = { at = "auction", work = A.post }
 				local s
-				sale, s = saleOf(l.i, n, l.sold)
+				sale, s = saleOf(l.i, n, { day = l.sold, price = l.sell, mine = n })
+				sale = sale and math.min(sale, H.BARGAIN)
 				why = s and string.format(ns.T("sotto il solito · se ne vendono circa %d al giorno", "under the usual · about %d sell a day"), math.floor(s + 0.5))
 					or ns.T("sotto il prezzo solito", "under the usual price")
 			end
@@ -629,7 +678,9 @@ local function bargains(out)
 				what = string.format(ns.T("%d× %s: da portare", "%d× %s: to carry"), n, ns.Plain(l.name or name(l.i))),
 				where = string.format(ns.T("%s, poi %s", "%s, then %s"), house(l.at), house(l.to)),
 				why = days and string.format(ns.T("si vende in circa %d giorni", "sells in about %d days"), math.max(1, math.floor(days + 0.5))) or ns.T("tra le case d'asta", "between the auction houses"),
-				gold = num(l.p) * n / all, sale = days and clamp(H.HORIZON / math.max(days, 0.01), 0, 1) or nil, conf = conf,
+				gold = num(l.p) * n / all, conf = conf,
+				-- (The app's days are at the player's share of the sales.)
+				sale = ownCarry and tonumber(l.sold) and H.SaleChance(l.sold, n, { ahead = l.ahead }) or days and H.Enough(H.HORIZON / math.max(days, 0.01)) or nil,
 				legs = { { at = "auction", work = A.buy }, { at = "house", work = A.post } },
 				item = l.i, click = showItem(l.i, l.name), cost = tonumber(l.max) and l.max * n or nil,
 				n = n, max = tonumber(l.max),
@@ -700,7 +751,7 @@ local function restocks(out, seen)
 					where = ns.Plain(type(m) == "table" and m.name or ns.T("un mercante", "a merchant")),
 					why = wait >= 1 and string.format(ns.T("di nuovo tra circa %d min", "back in about %d min"), math.floor(wait + 0.5))
 						or ns.T("dovrebbe essere di nuovo disponibile", "should be back now"),
-					gold = v.profit * v.n, sale = (saleOf(item, v.n, v.sold)), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
+					gold = v.profit * v.n, sale = (saleOf(item, v.n, { day = v.sold, price = v.sell })), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
 					legs = { { at = "merchant", spot = type(spot) == "table" and spot or nil, work = A.merchantBuy, wait = wait }, { at = "auction", work = A.post } },
 					item = item, click = showItem(item), spot = type(spot) == "table" and spot or nil, cost = tonumber(v.buy) and v.buy * v.n or nil,
 				}
@@ -727,9 +778,7 @@ local function posts(out)
 	if short then list = all end
 	local gold, sure = 0, 0
 	for _, e in ipairs(list) do
-		local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(e.i))
-		local sale = saleOf(e.i, e.need, nil, up) or H.UNKNOWN_SALE
-		if e.market then sale = math.min(sale, H.HELD_SALE) end
+		local sale = saleOf(e.i, e.need, { price = e.market and e.normal, held = e.market }) or H.UNKNOWN_SALE
 		gold, sure = gold + num(e.net), sure + num(e.net) * sale
 	end
 	if gold <= 0 then return end
@@ -1235,10 +1284,10 @@ ns.On("TRADE_SKILL_LIST_UPDATE", function() if H.pick then ns.Safe(H.PickNow) en
 -- ------------------------------------------------------------- the one action
 
 -- How sure, in a word: from the chance it sells in time times how far the
--- data is trusted, H.SURE «very likely», H.LIKELY «likely», under it
--- «uncertain» (a sale nothing says counts one in two: uncertain). A farm
+-- data is trusted, H.SURE or more «very likely», over H.LIKELY «likely»,
+-- else «uncertain» (a sale nothing says counts one in two: uncertain). A farm
 -- spot: how many of the player's own sessions its pace comes from.
-H.SURE, H.LIKELY = 0.85, 0.6
+H.SURE, H.LIKELY = 0.8, 0.5
 function H.SureText(o)
 	if o.kind == "farm" and tonumber(o.sessions) then
 		if o.sessions == 1 then return ns.T("ritmo da 1 sessione", "pace from 1 session") end
@@ -1247,7 +1296,7 @@ function H.SureText(o)
 	local sale = tonumber(o.sale) or H.UNKNOWN_SALE
 	local p = clamp(sale, 0, 1) * clamp(tonumber(o.conf) or 1, 0, 1)
 	if p >= H.SURE then return ns.T("molto probabile", "very likely") end
-	if p >= H.LIKELY then return ns.T("probabile", "likely") end
+	if p > H.LIKELY then return ns.T("probabile", "likely") end
 	return ns.T("incerto", "uncertain")
 end
 

@@ -105,6 +105,17 @@ goal's odds do:
 - a day's gold varies around the plan (a spread of 0.22, the plan's value
   from one day to the next on a real month of a European house, until three
   sessions of the player's own measure theirs);
+- the pace itself is only as sure as what measured it. Each path draws once
+  how far the real gold an hour is from the figure, for all its days: within
+  a third or so after a dozen kills or nodes (ten minutes), a quarter after
+  twenty, a tenth after a few hundred (the spread of its logarithm is
+  the root of 1.5 over the kills, and never less than 0.1). So a goal
+  within reach is less sure on ten minutes of farming, and one out of reach
+  is not ruled out;
+- the minutes are minutes of play, and a pace is an active hour's: a farm's
+  gold counts for the share of the minutes really farmed, that of the
+  character's own sessions (active minutes over those from the first event
+  to the last), weighed with half an hour at 92 %;
 - the market drifts: the part of a day's gold that rests on auction prices
   moves with a market regime whose spread grows with the days as it did on
   that house (0.22 after a day, 0.33 after three, about 0.6 from a week on);
@@ -171,7 +182,9 @@ one short line each; the app reads them at the import.
 What the player makes of the plan replaces the plan's figures little by
 little: with *n* sessions, the plan's figures are multiplied by
 *n / (n + 7)* times the real share (real gold over planned, between 0 and
-3) plus *7 / (n + 7)* times 1. Seven is a starting value (a week), not an
+3) plus *7 / (n + 7)* times 1. Planned is what the plan said before this
+correction: against the corrected figures, a player at seven tenths of the
+plan would have them stop half way. Seven is a starting value (a week), not an
 estimate. The odds are worked out again with it.
 
 ## A goal that is an item

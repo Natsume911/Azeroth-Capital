@@ -516,6 +516,7 @@ impl Engine {
             input.play_share = l::play_share(known, played).unwrap_or(1.0);
             input.reserve = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { 0.25 };
             input.realised = r.factor;
+            input.active = self.active_share(&c.id)?;
             let mean = l::ladder(&input).mean_day;
             l::DEADLINE_DAYS.iter().copied().find(|d| mean.is_some_and(|m| f64::from(m) * 4.0 / 3.0 <= f64::from(*d))).unwrap_or(longest)
         };
@@ -664,6 +665,14 @@ impl Engine {
         Ok(new)
     }
 
+    /// The share of its minutes the character really farms, over its
+    /// farming sessions ([`l::active_share`]; Goal.lua's `activeShare`).
+    fn active_share(&self, character_id: &str) -> Result<f64> {
+        let sessions = crate::world::kept_sessions(self.db().farm_sessions(Some(character_id), 0)?);
+        let (active, span) = sessions.iter().fold((0i64, 0i64), |(a, b), (s, _)| (a + s.active_secs.max(0), b + (s.ended_at - s.started_at).max(s.active_secs)));
+        Ok(l::active_share(active as f64, span as f64))
+    }
+
     /// The minutes the character played each day it played, the days
     /// known since its first and the days played, the minutes today.
     fn goal_play(&self, character_id: &str, now: Timestamp) -> Result<(Vec<f64>, usize, usize, f64)> {
@@ -737,7 +746,7 @@ impl Engine {
         };
         for spot in index.farmed.iter().filter(|f| f.per_hour.is_some()) {
             let (kind, shown) = named(&spot.kind, &spot.name, &spot.place);
-            let mut a = l::farm_activity(&format!("farm:{}", spot.key), kind, spot.pace, spot.per_kill, spot.cap_kills, spot.after_cap, Basis::MeasuredHere);
+            let mut a = l::farm_activity(&format!("farm:{}", spot.key), kind, spot.pace, spot.per_kill, spot.cap_kills, spot.after_cap, Basis::MeasuredHere, spot.count);
             a.evidence = spot.sessions;
             out.push((a, shown));
         }
@@ -746,18 +755,18 @@ impl Engine {
         if out.is_empty() {
             for spot in index.spots.iter().filter(|s| s.needs.is_none()) {
                 let (kind, shown) = named(&spot.kind, &spot.name, &spot.place);
-                out.push((l::farm_activity(&format!("farm:{}", spot.key), kind, None, spot.per_kill, spot.cap_kills, spot.after_cap, Basis::Unmeasured), shown));
+                out.push((l::farm_activity(&format!("farm:{}", spot.key), kind, None, spot.per_kill, spot.cap_kills, spot.after_cap, Basis::Unmeasured, 0), shown));
             }
             if out.is_empty() {
                 let (kind, shown) = named("creature", &tr(settings, "creature del tuo livello", "creatures of your level"), &Default::default());
-                out.push((l::farm_activity("farm:any", kind, None, 0, None, None, Basis::Unmeasured), shown));
+                out.push((l::farm_activity("farm:any", kind, None, 0, None, None, Basis::Unmeasured, 0), shown));
             }
         }
         // The herbs and veins of the professions it lacks, for the lever.
         let gathering = self.pooled_paces(&c.id, c.level.max(1), now)?.get("gathering").copied();
         for spot in index.spots.iter().filter(|s| s.needs.is_some() && !index.farmed.iter().any(|f| f.key == s.key && f.per_hour.is_some())) {
             let (kind, shown) = named(&spot.kind, &spot.name, &spot.place);
-            let mut a = l::farm_activity(&format!("farm:{}", spot.key), kind, gathering, spot.per_kill, spot.cap_kills, spot.after_cap, Basis::MeasuredElsewhere);
+            let mut a = l::farm_activity(&format!("farm:{}", spot.key), kind, gathering, spot.per_kill, spot.cap_kills, spot.after_cap, Basis::MeasuredElsewhere, l::ELSEWHERE);
             a.needs = spot.needs.clone();
             out.push((a, shown));
         }
@@ -878,6 +887,7 @@ impl Engine {
         input.play_share = share.unwrap_or(1.0);
         input.reserve = reserve;
         input.realised = r.factor;
+        input.active = self.active_share(&c.id)?;
         input.day_sd = r.spread;
         input.seed = l::seed_of(spec.target as f64, spec.days, spec.set_at.div_euclid(DAY) as u64);
         let ladder = l::ladder(&input);
@@ -1150,6 +1160,7 @@ impl Engine {
         input.on_sale = self.coming_from_auctions(&c, now)? as f64;
         input.reserve = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { 0.25 };
         input.realised = r.factor;
+        input.active = self.active_share(&c.id)?;
         Ok(self.steps_of(&settings, &input, &acts, &shown, chip, minutes - today_minutes, days_left, n))
     }
 
@@ -1159,17 +1170,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     fn steps_of(&self, settings: &Settings, input: &LadderInput, acts: &[Activity], shown: &[&Shown], chip: Chip, left: f64, days_left: u32, n: usize) -> Vec<GoalStepView> {
         let left = left.max(chip.step_minutes());
-        let realised: Vec<Activity> = acts
-            .iter()
-            .map(|a| {
-                let mut a = a.clone();
-                if a.basis != Basis::Sessions {
-                    a.per_hour = a.per_hour.map(|r| r * input.realised.clamp(0.0, 3.0));
-                    a.after_hour *= input.realised.clamp(0.0, 3.0);
-                }
-                a
-            })
-            .collect();
+        let realised = input.realised_acts();
         let measure = l::to_measure(&realised);
         let rest = if measure.is_some() { (left - l::MEASURE_MINUTES).max(0.0) } else { left };
         let mut day = l::plan_day(&realised, input.cash, input.reserve, rest, true, None, Some(days_left.max(1)));
@@ -1639,7 +1640,7 @@ mod tests {
     #[test]
     fn one_session_is_said_in_the_singular() {
         let s = Settings { language: "en".into(), ..Default::default() };
-        let mut a = l::farm_activity("farm:x", "farm", Some(60.0), 100, None, None, Basis::MeasuredHere);
+        let mut a = l::farm_activity("farm:x", "farm", Some(60.0), 100, None, None, Basis::MeasuredHere, 0);
         a.evidence = 1;
         assert_eq!(basis_words(&s, &a), "your pace here (1 session)", "as the addon says it");
         a.evidence = 2;

@@ -1131,6 +1131,15 @@ fn drop_overlaps(sessions: Vec<(FarmSession, String)>) -> Vec<(FarmSession, Stri
     sessions.into_iter().filter(|(s, o)| o == "addon" || !own.iter().any(|(a, b)| s.started_at <= *b && s.ended_at.max(s.started_at) >= *a)).collect()
 }
 
+/// The newest [`FARM_SESSIONS_READ`] of a character's farming sessions
+/// (oldest first), the addon's and those that do not overlap them.
+pub(crate) fn kept_sessions(sessions: Vec<(FarmSession, String)>) -> Vec<(FarmSession, String)> {
+    let mut out = drop_overlaps(sessions);
+    let excess = out.len().saturating_sub(FARM_SESSIONS_READ);
+    out.drain(..excess);
+    out
+}
+
 /// A character's rank in a gathering profession (`herbalism`, `mining`,
 /// `skinning`, `fishing`), by the profession's name in either language.
 pub(crate) fn gathering_rank(c: &Character, slug: &str) -> Option<u32> {
@@ -1267,9 +1276,7 @@ impl Engine {
         let drops = db.world_drops()?;
         // The character's farming sessions (the addon's, and the Yield
         // addon's that do not overlap them), the newest.
-        let mut farm_sessions = drop_overlaps(db.farm_sessions(Some(&c.id), 0)?);
-        let excess = farm_sessions.len().saturating_sub(FARM_SESSIONS_READ);
-        farm_sessions.drain(..excess);
+        let farm_sessions = kept_sessions(db.farm_sessions(Some(&c.id), 0)?);
         drop(db);
         let paces = self.pooled_paces(&c.id, level, now)?;
         let cut = book.as_ref().map(|b| b.fees.cut_bps).unwrap_or_else(|| settings.fees_for(market.house).cut_bps);

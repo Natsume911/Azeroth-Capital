@@ -223,6 +223,22 @@ do
 	check(Hm.TRAVEL.far == A.far and Hm.TRAVEL.house == A.house, "travel minutes")
 	check(Hm.UNKNOWN_SALE == A.unknown_sale and Hm.HORIZON == A.horizon, "unknown sale and horizon")
 end
+-- The chance the units posted sell in time, and the units a buyer takes first.
+do
+	local S, Hm = Parity.sale_chance or {}, ns.Home
+	check(Hm.REACH == S.reach and Hm.REACH_HELD == S.reach_held and Hm.SPREAD == S.spread and Hm.UNSEEN == S.unseen and Hm.BARGAIN == S.bargain, "a sale chance's figures")
+	check(Hm.SURE == S.sure and Hm.LIKELY == S.likely, "from where it is very likely, and likely")
+	for i, c in ipairs(S) do
+		local p = Hm.SaleChance(c.sold, c.units, { ahead = c.ahead, held = c.held, seen = c.seen })
+		check(math.abs(p - c.p) < 1e-4, string.format("sale chance %d: %s, not %s", i, tostring(p), tostring(c.p)))
+	end
+	check(#S >= 11, "sale chance cases")
+	for i, c in ipairs(Parity.front or {}) do
+		local n = ns.Guard.Front({ levels = c.levels, total = c.total }, c.price)
+		check(n == c.expect, string.format("front %d: %s, not %s", i, tostring(n), tostring(c.expect)))
+	end
+	check(#(Parity.front or {}) >= 5, "front cases")
+end
 for i, c in ipairs(Parity.resale_trip or {}) do
 	local got = Rs.TripUnits(c.stack)
 	check(got == c.expect, string.format("resale trip %d: %s, not %s", i, tostring(got), tostring(c.expect)))
@@ -584,6 +600,7 @@ do
 			if a.days then x.cashDays = a.days end
 			if a.market then x.market = a.market end
 			x.needs = a.needs
+			if a.counted then x.doubt = Gl.PaceDoubt(a.counted) end
 			out[#out + 1] = x
 		end
 		return out
@@ -604,6 +621,7 @@ do
 		s.playShare = c.share or 1
 		s.reserve = c.reserve or 0
 		s.realised = c.realised or 1
+		s.active = c.active or 1
 		s.daySd = c.sd or Gl.DAY_SD
 		s.played = c.played or 0
 		s.onSale = c.on_sale or 0
@@ -669,11 +687,15 @@ do
 	end
 	check(#Parity.goal_realised >= 4, "goal_realised cases")
 	for i, c in ipairs(Parity.goal_farm) do
-		local a, w = Gl.FarmActivity("farm:x", "farm", c.pace, c.per_kill, c.cap_kills, c.after_cap, "measured_here"), c.expect
-		check(close(a.perHour, w.per) and close(a.cap, w.cap) and close(a.after, w.after) and close(a.market, w.market) and a.cashDays == w.days and a.basis == w.basis,
+		local a, w = Gl.FarmActivity("farm:x", "farm", c.pace, c.per_kill, c.cap_kills, c.after_cap, "measured_here", c.counted), c.expect
+		check(close(a.doubt, w.doubt or 0) and close(a.perHour, w.per) and close(a.cap, w.cap) and close(a.after, w.after) and close(a.market, w.market) and a.cashDays == w.days and a.basis == w.basis,
 			string.format("goal_farm %d: %s %s %s %s", i, tostring(a.perHour), tostring(a.cap), tostring(a.market), a.basis))
 	end
 	check(#Parity.goal_farm >= 4, "goal_farm cases")
+	for i, c in ipairs(Parity.goal_active) do
+		check(close(Gl.ActiveShare(c.active, c.span), c.expect), string.format("goal_active %d: %s", i, tostring(Gl.ActiveShare(c.active, c.span))))
+	end
+	check(#Parity.goal_active >= 4, "goal_active cases")
 	for i, c in ipairs(Parity.goal_chip) do
 		local w = c.expect
 		if c.chip then

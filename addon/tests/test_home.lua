@@ -203,10 +203,14 @@ end
 
 -- ----------------------------------------------------------- the ranking
 do
-	-- The sale chance from the sales a day.
-	check(H.SaleChance(10, 5) == 1 and H.SaleChance(1, 10) == 0.2 and H.SaleChance(0, 3) == 0 and H.SaleChance(nil, 3) == nil,
-		"sale chance: a day's sales over two days against the units")
-	check(math.abs(H.SaleChance(1, 10, 5) - 0.5) < 1e-9, "over another horizon")
+	-- The sale chance from the sales a day and what a buyer takes first
+	-- (the figures: fixtures/parity.lua's `sale_chance`).
+	check(H.SaleChance(0, 3) == 0 and H.SaleChance(nil, 3) == nil, "nobody buys it: none; sales not known: not said")
+	check(H.SaleChance(10, 1) > H.SaleChance(10, 5) and H.SaleChance(10, 5) > H.SaleChance(1, 5), "fewer units or more sales: likelier")
+	check(H.SaleChance(100, 5, { ahead = 200 }) < 0.5 and H.SaleChance(100, 5) > 0.8, "two hundred cheaper units first: uncertain")
+	check(H.SaleChance(100, 5, { held = true }) < H.SaleChance(100, 5), "at a price held over a dump it waits longer")
+	check(H.SaleChance(100, 5, { seen = 0 }) < H.SaleChance(100, 5, { seen = 50 }) and H.SaleChance(1, 5, { seen = 0 }) > H.SaleChance(1, 5, { seen = 50 }),
+		"an estimate with little seen behind it is less sure, both ways")
 
 	-- The minutes: an action's own, plus the way to each place.
 	local A, W = H.ACTION, H.TRAVEL
@@ -283,7 +287,7 @@ do
 	local by = {}
 	for _, o in ipairs(opps) do by[o.kind] = o end
 	check(by.deal and by.deal.gold == 710 and by.deal.item == 4368 and has(by.deal.where, "casa d'aste"), "a bargain: its gold after the cut: " .. tostring(by.deal and by.deal.gold))
-	check(by.carry and by.carry.gold == 1500 and by.carry.sale == 0.5 and by.carry.where == "Blackwater, poi Alleanza", "a trade to carry: four days to sell, half counted, from a house to the other in words: " .. tostring(by.carry and by.carry.where))
+	check(by.carry and by.carry.gold == 1500 and math.abs(by.carry.sale - H.Enough(0.5)) < 1e-9 and by.carry.sale < 0.5 and by.carry.where == "Blackwater, poi Alleanza", "a trade to carry: four days to sell, under one in two within two, from a house to the other in words: " .. tostring(by.carry and by.carry.where))
 	check(by.vendor and by.vendor.gold == 6000 and by.vendor.sale == 1, "the vendor flips, the merchant's price sure")
 	check(opps[1].kind == "vendor", "the flips first: sure and quick: " .. tostring(opps[1].kind))
 	for i = 2, #opps do check(opps[i - 1].rate >= opps[i].rate, "ranked by gold an hour (" .. i .. ")") end
@@ -630,10 +634,10 @@ do
 	c.learn = nil
 	AzerothCapitalAppData = {
 		version = 2, generated = mock.now - 3600, market = "eu/normal/alliance",
-		prices = { [4368] = { 1000, 1100, 1 }, [8831] = { 1000, 1100, 1 } },
-		-- A: 4 goggles, +28s 40c, one in two sells in time. B: 4 lotus,
+		prices = { [4368] = { 1000, 1100, 5 }, [8831] = { 1000, 1100, 5 } },
+		-- A: 4 goggles of the 5 sold a day, +28s 40c, one in two sells in time. B: 4 lotus,
 		-- a little less.
-		deals = { { i = 4368, n = 4, max = 1000, sell = 1800, sold = 1, name = "Flying Tiger Goggles" }, { i = 8831, n = 4, max = 1000, sell = 1712, sold = 1, name = "Purple Lotus" } },
+		deals = { { i = 4368, n = 4, max = 1000, sell = 1800, sold = 5, name = "Flying Tiger Goggles" }, { i = 8831, n = 4, max = 1000, sell = 1712, sold = 5, name = "Purple Lotus" } },
 		crafts = {}, shopping = {}, posts = {}, notices = {},
 	}
 	mock.now = mock.now + 5

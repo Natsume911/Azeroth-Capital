@@ -299,9 +299,35 @@ do
 		onSale(POTION, { { 1000, 400 }, { 1010, 300 } })
 		local free = row()
 		check(free and ns.Home.SureText(free) == "molto probabile", "posted at the market's price, thousands sold a day: very likely: " .. tostring(free and free.sale))
-		check(held and held.sale == ns.Home.HELD_SALE and ns.Home.SureText(held) == "probabile", "at a price held over a dump: likely: " .. tostring(held and held.sale))
+		check(held and held.sale < free.sale and ns.Home.SureText(held) == "probabile", "at a price held over a dump: likely: " .. tostring(held and held.sale))
 		H.Sales, ns.GetPrice, AzerothCapitalDB.history = sales, price, h
 		onSale(POTION, { { 500, 400 }, { 520, 300 } })
+	end
+	-- The first days, with only a starting price for the usual one: what a
+	-- post is said to bring counts no more than that; the price written in
+	-- the sell window stays the market's.
+	do
+		local usual, history = H.Usual, AzerothCapitalDB.history
+		AzerothCapitalDB.history = nil
+		onSale(POTION, { { 1500, 400 }, { 1520, 300 } })
+		local function said(price, from)
+			H.Usual = function(id, m) if id == POTION then return price, from end return usual(id, m) end
+			ns.Touch()
+			mock.now = mock.now + 2
+			local goal
+			for _, a in ipairs(ns.Goal.Activities()) do if a.key == "sell" then goal = a.perHour * a.cap / 60 end end
+			return A.Posts()[1] and A.Posts()[1].net, goal, G.SellPrice(POTION, 20).price
+		end
+		local market, marketGoal, box = said(1500, "own")
+		local net, goal, boxed = said(1000, "pack")
+		check(market and net and net < 20 * 1000 and net > 0.6 * market and market > 20 * 1300, "twenty at 15s, usually 10s by the starting prices: said to bring what 10s do: " .. tostring(net) .. ", not " .. tostring(market))
+		check(goal == net and marketGoal > goal, "the goal counts the same: " .. tostring(goal) .. " " .. tostring(marketGoal))
+		check(box == boxed and box == 1499, "the price written is the market's: " .. tostring(boxed))
+		check(said(2000, "pack") == market, "a market under the starting price: the market's")
+		H.Usual, AzerothCapitalDB.history = usual, history
+		onSale(POTION, { { 500, 400 }, { 520, 300 } })
+		ns.Touch()
+		mock.now = mock.now + 2
 	end
 	-- A market reset that ended: the week's middle price is the reset's, and
 	-- the sell window follows the market; so does the list.

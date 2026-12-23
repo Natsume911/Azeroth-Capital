@@ -1080,9 +1080,13 @@ end
 -- ------------------------------------------------------------ materials
 
 -- The most to pay for a unit bought for the path: a tenth over its price
--- (and a copper), so a small move of the market does not stop it.
-function L.Ceiling(price)
-	return math.ceil(num(price) * 1.10 - 1e-6) + 1
+-- (and a copper), so a small move of the market does not stop it. Never
+-- over three times the usual price of the `item` (Anomaly.lua
+-- A.MostToPay).
+function L.Ceiling(price, item)
+	local max = math.ceil(num(price) * 1.10 - 1e-6) + 1
+	local most = item and ns.Anomaly and ns.Anomaly.MostToPay(item)
+	return most and math.min(max, most) or max
 end
 
 -- Whether an item is bought from a merchant rather than at auction: a
@@ -1239,7 +1243,7 @@ function L.Shopping(path, rows, sure)
 		if e.vendor then
 			vendor[#vendor + 1] = e
 		elseif price > 0 then
-			e.max = L.Ceiling(price)
+			e.max = L.Ceiling(price, id)
 			auction[#auction + 1] = e
 		end
 	end
@@ -1258,7 +1262,7 @@ function L.Shopping(path, rows, sure)
 				table.insert(vendor, 1, e)
 			elseif l.cost then
 				recipes = recipes + 1
-				e.max = L.Ceiling(l.cost)
+				e.max = L.Ceiling(l.cost, l.item)
 				table.insert(auction, recipes, e)
 			end
 		end

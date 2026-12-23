@@ -59,7 +59,7 @@ use capital_core::pricing::PriceBook;
 use capital_core::recipe::Recipe;
 use capital_core::{ItemId, Timestamp, DAY};
 
-use crate::analysis::{book_for, coins, known_in_market, merged_recipes, origin_words, queue_words, tr, DisenchantOutlet};
+use crate::analysis::{book_for, coins, known_in_market, offered_recipes, origin_words, queue_words, tr, DisenchantOutlet};
 use crate::event_study::{EventMovers, EventStudy, EXPECTED_DOWN, EXPECTED_UP};
 use crate::events::Expect;
 use crate::leveling::profession_slug;
@@ -382,7 +382,7 @@ impl Engine {
             None => known_in_market(&characters, market),
         };
         let crafts_of: HashSet<String> = pool.iter().flat_map(|c| c.professions.iter().filter_map(|p| profession_slug(&p.name).map(str::to_string))).collect();
-        let recipes = merged_recipes(&db)?;
+        let recipes = offered_recipes(&db, &settings)?;
         let by_spell: HashMap<u32, &Recipe> = recipes.iter().map(|r| (r.spell_id, r)).collect();
         let outlet = DisenchantOutlet::new(&db, &settings, &characters, market, &recipes, character)?;
         let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, |r| outlet.offer(&book, r));

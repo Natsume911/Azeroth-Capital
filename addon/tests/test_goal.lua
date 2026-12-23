@@ -380,6 +380,31 @@ do
 	steps = G.Next()
 	check(#steps >= 1 and steps[1].place == "farm" and not steps[1].measure and steps[1].minutes <= 30, "the first step farms a block of the usual chip: " .. tostring(steps[1] and steps[1].text))
 
+	-- Twenty-three kills say the pace within a quarter or so, and the
+	-- odds count it; and the minutes really farmed of those of a session.
+	check(wolf.doubt == G.PaceDoubt(23) and wolf.doubt > 0.2 and wolf.doubt < 0.3, "how sure twenty-three kills make the pace: " .. tostring(wolf.doubt))
+	local input = G.State()
+	check(input.active == G.ActiveShare(1392, 1400) and input.active > 0.95, "23 minutes without a pause: nearly all farmed: " .. tostring(input.active))
+	local wolves = c.farm
+	c.farm = { s = { { m = 1429, at = mock.now - 4600, e = mock.now - 2600, s = 1392, c = 18745, k = 23, src = { c990701 = "23;18745;" } } }, t = wolves.t }
+	ns.Touch()
+	input = G.State()
+	check(input.active < 0.85 and input.active > 1392 / 2000, "ten minutes of the thirty-three not farming: " .. tostring(input.active))
+	c.farm = wolves
+	ns.Touch()
+	-- The odds with a pace of twelve kills against five hours of them: less
+	-- sure both ways; a pause now and then lowers them.
+	do
+		local function p(target, counted, active)
+			local s = G.Input({ G.FarmActivity("farm:c1", "farm", 72, 800, nil, 0, "measured_here", counted) }, 1, target, 14, 60)
+			s.active = active or 1
+			return G.Simulate(s).p
+		end
+		check(p(35 * GOLD, 350) > 0.9 and p(35 * GOLD, 12) < p(35 * GOLD, 350) - 0.03, "a goal within reach: less sure on ten minutes: " .. p(35 * GOLD, 12) .. " " .. p(35 * GOLD, 350))
+		check(p(130 * GOLD, 350) < 0.15 and p(130 * GOLD, 12) > p(130 * GOLD, 350) + 0.03, "one out of reach: not ruled out yet: " .. p(130 * GOLD, 12) .. " " .. p(130 * GOLD, 350))
+		check(p(75 * GOLD, 350, 0.85) < p(75 * GOLD, 350) - 0.1, "15 minutes in a hundred not farming: " .. p(75 * GOLD, 350, 0.85) .. " " .. p(75 * GOLD, 350))
+	end
+
 	-- /ac goal, in Italian and in English.
 	ns.SetLanguage("it")
 	mock.printed = {}
@@ -438,6 +463,28 @@ do
 	check(c.goal.open ~= open and c.goal.open.g == 1 + 3 * GOLD, "and a new one opened")
 	local r = G.Realised()
 	check(r.pace_hour == 6 * GOLD, "the real gold an hour of play: " .. tostring(r.pace_hour))
+	-- Who makes seven tenths of the plan, session after session: the plan's
+	-- figures come down to that, not half way (each session was checked
+	-- against figures the ones before had already lowered).
+	c.goal.cp, c.goal.open = nil, nil
+	mock.player.money = 1
+	G.OnEnter(true, false)
+	ns.Touch()
+	local plan = ns.Goal.Plan()
+	local whole = plan.today_gold * 60 / plan.today_minutes
+	for _ = 1, 30 do
+		mock.now = mock.now + 60
+		ns.Touch()
+		G.Plan()
+		day = math.floor(mock.now / 86400)
+		c.play[day] = string.format("%d:0:0:0:0:0:0:0:0", (c.goal.open.s or 0) + 1800)
+		mock.player.money = 1 + math.floor(0.7 * whole / 2)
+		G.OnLogout()
+		mock.player.money = 1
+		G.OnEnter(true, false)
+	end
+	r = G.Realised()
+	check(r.sessions == 30 and math.abs(r.observed - 0.7) < 0.01 and math.abs(r.factor - (30 * 0.7 + 7) / 37) < 0.01, "thirty sessions at 70% of the plan: " .. tostring(r.observed) .. " " .. tostring(r.factor))
 	G.Clear()
 	check(c.goal == nil, "cleared: nothing kept")
 end

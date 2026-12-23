@@ -49,8 +49,6 @@ ns.History.Sold = function(item) return sells[item] and sells[item].day end
 
 -- ------------------------------------------- how likely a sale is, one rule
 do
-	check(H.SaleChance(10, 1, nil, nil, 0.7) == 0.7 and H.SaleChance(1, 10, nil, nil, 0.7) == 0.2 and H.SaleChance(nil, 1, nil, nil, 0.7) == 0.7,
-		"never surer than the chance that even one sells, nor than the share a day's sales cover")
 	local T, R = ns.Terminal, ns.Resale
 	local deals, carry, list = T.Deals, T.Carry, R.List
 	local FAST, SLOW, GOODS = 991901, 991902, 991903
@@ -64,10 +62,10 @@ do
 	local by = {}
 	for _, o in ipairs(H.Opportunities(50)) do by[o.key] = o end
 	local fast, slow, goods = by["deal:" .. FAST], by["deal:" .. SLOW], by["resale:" .. GOODS]
-	check(fast and fast.sale == 0.7 and H.SureText(fast) == "likely", "a bargain: the chance one sells in two days: " .. tostring(fast and fast.sale))
-	-- Three a day by the bargain's own figure, one by the scans: the odds in proportion.
-	check(slow and math.abs(slow.sale - 0.75) < 1e-9, "the chance moves with the figure used: " .. tostring(slow and slow.sale))
-	check(goods and goods.sale == 0.4 and H.SureText(goods) == "uncertain", "a merchant's goods to resell: the same rule: " .. tostring(goods and goods.sale))
+	check(fast and fast.sale > 0.5 and fast.sale < 0.8 and H.SureText(fast) == "likely", "a bargain: the chance it sells in two days: " .. tostring(fast and fast.sale))
+	-- Three a day by the bargain's own figure, one by the scans.
+	check(slow and slow.sale > H.SaleChance(1, 1, { seen = 0 }) and slow.sale < fast.sale, "from the bargain's own figure: " .. tostring(slow and slow.sale))
+	check(goods and goods.sale > slow.sale and goods.sale < fast.sale, "a merchant's goods to resell: the same rule: " .. tostring(goods and goods.sale))
 	T.Deals, T.Carry, R.List = deals, carry, list
 	sells[FAST], sells[SLOW], sells[GOODS] = nil, nil, nil
 	ns.Touch()
@@ -147,12 +145,14 @@ do
 	look()
 	check(rows[992104] and not rows[992104].later and rows[992104].cost == 0 and has(rows[992104].why, "materials ready"), "everything held: a craft for now")
 	bags = {}
-	-- The units on sale already share the buyers.
+	-- The units on sale at its price or over it do not come first: it is
+	-- posted a copper under them. Those cheaper do.
 	look()
 	local alone = rows[992102].sale
 	items[992012] = { 5 * GOLD, 200, 60, 5 * GOLD, { 5 * GOLD, 200 } }
 	look()
-	check(rows[992102] and rows[992102].sale < 0.2 and alone > 0.8, "two hundred on sale already: a poor chance: " .. tostring(rows[992102] and rows[992102].sale) .. " " .. tostring(alone))
+	check(rows[992102] and rows[992102].sale == alone, "two hundred on sale at its price: posted under them: " .. tostring(rows[992102] and rows[992102].sale) .. " " .. tostring(alone))
+	check(H.Ahead(992012) == 0 and H.Ahead(992012, 5 * GOLD) == 100 and H.Ahead(992012, 6 * GOLD) == 200, "the units a buyer takes first: those cheaper, half of those alike")
 	items[992012] = { 5 * GOLD, 2, 2, 5 * GOLD, { 5 * GOLD, 2 } }
 	-- Those made already are not made again.
 	bags = { [992012] = 6 }

@@ -545,10 +545,12 @@ do
 					local deposits = deposit(id, bought, ns.Guard.SellThrough(sold, q and q[2] or 0), there)
 					local profit = math.floor(bought * net) - cost - deposits
 					if bought > 0 and profit >= H.CARRY.profit then
+						local ahead, there2 = 0, q and q[5] or {}
+						for k = 1, #there2 - 1, 2 do if there2[k] < sell then ahead = ahead + there2[k + 1] end end
 						out[#out + 1] = {
 							i = id, n = bought, max = max, sell = sell, p = profit, cost = cost,
 							at = here:match("(%a+)$"), to = there:match("(%a+)$"),
-							d = math.max(1, math.ceil(bought / sold)), name = name(id), age = mock.now - (tonumber(dest.at) or 0),
+							d = math.max(1, math.ceil(bought / sold)), sold = sold, ahead = ahead, name = name(id), age = mock.now - (tonumber(dest.at) or 0),
 						}
 					end
 				end

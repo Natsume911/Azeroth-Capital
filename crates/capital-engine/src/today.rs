@@ -117,6 +117,11 @@ pub struct TodayLine {
     /// more."); or why it is not known.
     pub sell_days: Option<f64>,
     pub sell_text: Option<String>,
+    /// The chance its units all sell within two days
+    /// ([`capital_core::liquidity::sale_chance`]), by which the next move
+    /// is chosen ([`move_sale`]); none when nothing tells the sales.
+    #[serde(default)]
+    pub sale: Option<f64>,
     /// A sale from stock: the length to list it for and how fast it sells
     /// (`within_day`, `two_or_three`, `slow`), for the pages' tags.
     pub duration: Option<u32>,
@@ -872,6 +877,7 @@ impl Engine {
         let total_mean = outcome.mean as f64;
         // How the last advice of each kind and item went.
         let last_times = self.last_times(&market.id(), &settings.language, now)?;
+        let tries = crate::own_auctions::expired_tries(&self.db(), now)?;
         let mut lines = Vec::new();
         // Each line's word of trust, for its explanation once the next
         // move is known.
@@ -920,6 +926,10 @@ impl Engine {
             }
             let (sell_days, sell_text) = cash_of(&settings, book.as_ref(), &own, &source, &x.cash, quantity);
             let kind_label: &str = x.label.unwrap_or(act.kind.as_str());
+            // (Goods to sell are posted at the price held, while it is.)
+            let expired = character.as_ref().and_then(|c| tries.get(&(c.id.clone(), market.id(), act.item_id))).copied().unwrap_or(0);
+            let held = book.as_ref().filter(|_| kind_label == "sell").and_then(|b| b.held_price(act.item_id, expired));
+            let sale = sale_of(book.as_ref(), &x.cash, act.item_id, quantity, held);
             let doubt: Vec<String> = book
                 .as_ref()
                 .map(|b| capital_core::doubt::signs(b, kind_label, act.item_id, quantity, l.gold, line_outcome.mean))
@@ -1008,6 +1018,7 @@ impl Engine {
                 },
                 sell_days,
                 sell_text: Some(sell_text),
+                sale,
                 duration: x.duration,
                 speed: x.speed.clone(),
                 per_day,
@@ -1173,11 +1184,8 @@ fn remap(mut a: Allocation, keep: &[usize]) -> Allocation {
 /// range) when the next move is chosen: half. A convention: what is not
 /// measured gets no premium over what is.
 pub const FIRST_ESTIMATE_TRUST: f64 = 0.5;
-/// Days a sale is looked at when the next move is chosen: the goods are
-/// expected to sell within them (the addon's `H.HORIZON`).
-pub const SALE_HORIZON_DAYS: f64 = 2.0;
-/// The chance of selling counted for a line whose days to sell are not
-/// known: not a sure sale (the addon's `H.UNKNOWN_SALE`).
+/// The chance of selling counted for a line whose sales are not known: not
+/// a sure sale (the addon's `H.UNKNOWN_SALE`).
 pub const UNKNOWN_SALE: f64 = 0.5;
 /// Minutes an action takes once there, and the way to a place, measured by
 /// hand in game: the addon's `H.ACTION` and `H.TRAVEL`, the same figures
@@ -1220,14 +1228,33 @@ pub fn move_minutes(l: &TodayLine) -> f64 {
     m.max(1.0)
 }
 
-/// The chance a line's goods sell within [`SALE_HORIZON_DAYS`], from its
-/// days to sell: all of them when those days are within the horizon, else
-/// the share the horizon covers; [`UNKNOWN_SALE`] when they are not known.
+/// The chance a line's goods sell within two days (its `sale`);
+/// [`UNKNOWN_SALE`] when nothing tells.
 pub fn move_sale(l: &TodayLine) -> f64 {
-    match l.sell_days {
-        Some(d) if d.is_finite() && d <= SALE_HORIZON_DAYS => 1.0,
-        Some(d) if d.is_finite() => (SALE_HORIZON_DAYS / d).clamp(0.0, 1.0),
-        _ => UNKNOWN_SALE,
+    l.sale.filter(|p| p.is_finite()).unwrap_or(UNKNOWN_SALE)
+}
+
+/// [`TodayLine::sale`] of `n` of a line's crafts or units: at the first
+/// real price of the house (`held`: at one held over a dump of it), behind
+/// the units a buyer takes first, less those the line itself buys; a trade,
+/// from its days at the player's share of the other house's sales.
+fn sale_of(book: Option<&PriceBook>, cash: &Cash, item: ItemId, n: u64, held: Option<Copper>) -> Option<f64> {
+    use capital_core::liquidity::{enough, sale_chance, SALE_BARGAIN, SALE_HORIZON_DAYS, SALE_SPREAD};
+    let of = |item: ItemId, units: f64, price: Option<Copper>, bought: u64| {
+        let b = book?;
+        let sold = b.sold_per_day(item).filter(|s| s.is_finite())?;
+        let ahead = price.or_else(|| b.first_price(item).map(|p| p - 1)).map_or(0.0, |p| b.front(item, p)) - bought as f64;
+        Some(sale_chance(sold, units, ahead, held.is_some(), None))
+    };
+    match cash {
+        Cash::Batch { per, .. } => of(item, n as f64 * per, None, 0),
+        Cash::Units { item, per, price, bought: true } => of(*item, n as f64 * per, Some(*price), n).map(|p| p.min(SALE_BARGAIN)),
+        Cash::Units { item, per, price, bought: false } => of(*item, n as f64 * per, Some(*price), 0),
+        // (The last of them to sell says when the gold is back.)
+        Cash::Results(results) => results.iter().map(|(i, units, _)| of(*i, units * n as f64, None, 0)).try_fold(1.0_f64, |least, p| Some(least.min(p?))),
+        Cash::Days(Some(_), Borrowed::Stock) => of(item, n as f64, held, 0),
+        Cash::Days(Some(d), Borrowed::Trade) => Some(enough(SALE_HORIZON_DAYS / d.max(0.01), SALE_SPREAD)),
+        Cash::Days(None, _) | Cash::Disenchanted => None,
     }
 }
 
@@ -1717,6 +1744,7 @@ mod tests {
             next_sells: None,
             sell_days,
             sell_text: None,
+            sale: sell_days.map(|d| (2.0 / d).min(1.0)),
             duration: None,
             speed: None,
             per_day: None,
@@ -1821,6 +1849,50 @@ mod tests {
         // Nobody seen buying: said so.
         let none = SellTime { sold_per_day: 0.0, ..sell };
         assert_eq!(cash_of(&en, None, &own, "", &Cash::Batch { sell: none, per: 1.0 }, 3), (None, "Cash back: sales a day unknown.".to_string()));
+    }
+
+    #[test]
+    fn the_chance_of_a_line_counts_only_what_a_buyer_takes_first() {
+        use capital_core::auctions::{MarketSnapshot, PriceLevel, PriceQuote, SourceKind};
+        use capital_core::liquidity::{enough, sale_chance, SALE_BARGAIN, SALE_SPREAD};
+        let depth: Vec<PriceLevel> = [(500, 8), (900, 40), (1_000, 900)].map(|(price, quantity)| PriceLevel { price, quantity }).to_vec();
+        let quote = PriceQuote {
+            item_id: 7,
+            variant: String::new(),
+            min_buyout: 500,
+            market_value: 900,
+            median: 900,
+            quantity: 948,
+            auctions: 60,
+            sold_per_day: Some(200.0),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth,
+        };
+        let market = capital_core::market::MarketKey::new(capital_core::market::Region::Eu, "normal", capital_core::market::House::Alliance);
+        let book = PriceBook::new(&MarketSnapshot { market, source: SourceKind::Demo, taken_at: 0, quotes: vec![quote] }, &[], capital_core::fees::FeeSchedule::FACTION);
+        let chance = |cash: &Cash, n, held| sale_of(Some(&book), cash, 7, n, held).unwrap();
+        // A batch of 10 posted under the first real price: the 940 units
+        // over it take nothing from it.
+        let first = book.first_price(7).unwrap();
+        let sell = SellTime { ahead: 948, basis: capital_core::pricing::AheadBasis::OrderBook, held: 0, sold_per_day: 200.0, days: 4.8, cap: 9 };
+        let batch = Cash::Batch { sell, per: 1.0 };
+        assert_eq!(chance(&batch, 10, None), sale_chance(200.0, 10.0, book.front(7, first - 1), false, None));
+        assert!(chance(&batch, 10, None) > 0.8, "ten of two hundred a day, almost none before them");
+        // The 8 units of a bargain are no longer before their own resale;
+        // three in four at most.
+        let flip = Cash::Units { item: 7, per: 1.0, price: 890, bought: true };
+        assert_eq!(chance(&flip, 8, None), SALE_BARGAIN);
+        assert_eq!(chance(&flip, 40, None), sale_chance(200.0, 40.0, 0.0, false, None));
+        // Held over a dump: behind the units cheaper than that price.
+        let stock = Cash::Days(Some(0.5), Borrowed::Stock);
+        assert_eq!(chance(&stock, 10, Some(1_000)), sale_chance(200.0, 10.0, 498.0, true, None));
+        assert!(chance(&stock, 10, Some(1_000)) < 0.5);
+        // A trade: its days at the other house; nothing known: nothing said.
+        assert_eq!(chance(&Cash::Days(Some(2.0), Borrowed::Trade), 5, None), enough(1.0, SALE_SPREAD));
+        assert_eq!(sale_of(Some(&book), &Cash::Disenchanted, 7, 5, None), None);
+        assert_eq!(sale_of(None, &batch, 7, 5, None), None);
     }
 
     #[test]

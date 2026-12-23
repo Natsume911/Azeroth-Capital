@@ -484,6 +484,37 @@ Parity = {
 		craft = 0.5, craftEach = 0.05, disenchantEach = 0.05, far = 6, house = 8,
 		unknown_sale = 0.5, horizon = 2,
 	},
+	-- The chance that the units posted all sell within two days
+	-- (liquidity.rs `sale_chance`, Home.lua `H.SaleChance`): `sold` a day,
+	-- `ahead` the units a buyer takes first, `held` at a price held over a
+	-- dump, `seen` the units seen going behind a figure that is an estimate.
+	-- `bargain`: the most counted for what is bought at auction to sell
+	-- again. `sure` and `likely`: from where the addon says «very likely» (or more)
+	-- and «likely» (over it).
+	sale_chance = {
+		reach = 0.4, reach_held = 0.15, spread = 2.5, unseen = 5, bargain = 0.75, sure = 0.8, likely = 0.5,
+		{ sold = 10, units = 1, p = 0.79723 },
+		{ sold = 100, units = 5, p = 0.86629 },
+		{ sold = 1, units = 1, p = 0.46444 },
+		{ sold = 0.1, units = 1, p = 0.15618 },
+		{ sold = 100, units = 5, ahead = 195, p = 0.35699 },
+		{ sold = 100, units = 5, ahead = -5, p = 0.86629 },
+		{ sold = 100, units = 20, ahead = 300, held = true, p = 0.17186 },
+		{ sold = 5000, units = 10, held = true, p = 0.97748 },
+		{ sold = 20, units = 2, seen = 0, p = 0.64505 },
+		{ sold = 20, units = 2, seen = 40, p = 0.78639 },
+		{ sold = 0, units = 3, p = 0.00000 },
+	},
+	-- The units a buyer takes before ours at `price` (pricing.rs
+	-- `PriceBook::front`, Guard.lua `G.Front`): `total` on sale, the cheapest
+	-- `levels` known.
+	front = {
+		{ price = 99, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 0 },
+		{ price = 100, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 2.5 },
+		{ price = 101, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 6.5 },
+		{ price = 150, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 19 }, -- half of the 22 not told
+		{ price = 150, total = 8, levels = { { 100, 5 }, { 101, 3 } }, expect = 8 },
+	},
 	-- The units a merchant resale may add behind those already on sale at
 	-- or under its price (merchant.rs `within_wait`, Resale.lua
 	-- `R.WithinWait`): three days of sales less what stands ahead.
@@ -704,12 +735,19 @@ Parity = {
 		{ y = 120, trainer = 0, at = 1, est = false }, -- a line that asks no skill
 		{ y = 0, at = 1, est = true },
 	},
+	-- The most to pay for a unit of a material: three times its usual price
+	-- (`ratio`, the threshold of a market reset). pricing.rs `dearest`
+	-- (`anomaly::RESET_RATIO`; read by crates/capital-engine/src/leveling.rs
+	-- tests), Anomaly.lua `A.Dearest` (`A.RESET_RATIO`; read by
+	-- addon/tests/test_planner.lua).
+	dearest = { ratio = 3, { usual = 102, most = 306 }, { usual = 1, most = 3 }, { usual = 33333, most = 99999 } },
 	-- The path to 300 on recipes all known, products sold to a merchant only
 	-- (leveling.rs `plan`, read by crates/capital-engine/src/leveling.rs
 	-- tests; Planner.lua `P.Plan`, read by addon/tests/test_planner.lua).
 	-- `items`: what the house lists (`levels` the cheapest prices and their
 	-- units, `listed` all of them, `price` the market value), what a
-	-- merchant asks (`vendor`) and pays (`sells`), the units held (`have`).
+	-- merchant asks (`vendor`) and pays (`sells`), the units held (`have`),
+	-- its usual price (`usual`; none: not known).
 	-- `steps`: recipe, from, to, crafts, materials, sold back; `buy`: item,
 	-- units, those not on sale now, gold.
 	path = {
@@ -727,6 +765,18 @@ Parity = {
 		{ skill = 1, recipes = { { id = 1, out = 201, yield = 2, y = 26, g = 26, r = { { 101, 9 } } } }, items = { [101] = { levels = { { 3, 200 }, { 5, 1 } }, listed = 201, price = 3 }, [201] = { sells = 1 } }, steps = { "1 1 26 25 725 50" }, buy = { "101 225 24 725" }, to = 26, cost = 725, back = 50 },
 		-- the house short of them, a little cheaper: the merchant, who has them all
 		{ skill = 1, recipes = { { id = 1, out = 201, y = 51, g = 51, r = { { 101, 2 } } } }, items = { [101] = { levels = { { 8, 5 }, { 9, 1 } }, listed = 6, price = 8, vendor = 10 }, [201] = { sells = 3 } }, steps = { "1 1 51 50 1000 150" }, buy = { "101 100 0 1000" }, to = 51, cost = 1000, back = 150 },
+		-- one unit at 100 g beside the 20 left moves nothing: the units missing at the usual price
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 60, g = 60, r = { { 101, 2 } } } }, items = { [101] = { levels = { { 100, 20 }, { 1000000, 1 } }, listed = 21, price = 100, usual = 102 }, [201] = { sells = 20 } }, steps = { "1 1 60 59 11996 1180" }, buy = { "101 118 98 11996" }, to = 60, cost = 11996, back = 1180 },
+		-- only units at 100 g: none is on sale, all counted at the usual price
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 60, g = 60, r = { { 101, 2 } } } }, items = { [101] = { levels = { { 1000000, 200 } }, listed = 200, price = 1000000, usual = 102 }, [201] = { sells = 20 } }, steps = { "1 1 60 59 12036 1180" }, buy = { "101 118 118 12036" }, to = 60, cost = 12036, back = 1180 },
+		-- up to three times the usual price is paid (306), a copper over is not
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 11, g = 11, r = { { 101, 2 } } } }, items = { [101] = { levels = { { 100, 5 }, { 306, 5 }, { 307, 90 } }, listed = 100, price = 120, usual = 102 }, [201] = {} }, steps = { "1 1 11 10 5090 0" }, buy = { "101 20 10 5090" }, to = 11, cost = 5090, back = 0 },
+		-- the short one costs more at its usual price than another recipe does in full: the other one
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 60, g = 60, r = { { 101, 1 } } }, { id = 2, out = 202, y = 60, g = 60, r = { { 102, 1 } } } }, items = { [101] = { levels = { { 90, 4 }, { 5000, 900 } }, listed = 904, price = 90, usual = 300 }, [102] = { levels = { { 200, 500 } }, listed = 500, price = 200, usual = 200 }, [201] = {}, [202] = {} }, steps = { "2 1 60 59 11800 0" }, buy = { "102 59 0 11800" }, to = 60, cost = 11800, back = 0 },
+		-- one price and no levels, over three times the usual one
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 21, g = 21, r = { { 101, 1 } } } }, items = { [101] = { price = 400, listed = 50, usual = 100 }, [201] = {} }, steps = { "1 1 21 20 2000 0" }, buy = { "101 20 20 2000" }, to = 21, cost = 2000, back = 0 },
+		-- a merchant has them, where the house has some only at a dear price
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 21, g = 21, r = { { 101, 1 } } } }, items = { [101] = { levels = { { 10, 5 }, { 900, 90 } }, listed = 95, price = 10, usual = 12, vendor = 15 }, [201] = {} }, steps = { "1 1 21 20 300 0" }, buy = { "101 20 0 300" }, to = 21, cost = 300, back = 0 },
 	},
 	-- The capital rule while levelling (leveling.rs `capital` and
 	-- `reserve_of`, read by crates/capital-engine/src/goal.rs tests;
@@ -1377,7 +1427,8 @@ Parity = {
 	-- of activities the cases use: { hourly = true, key, kind, per (gold an
 	-- hour, copper; nil: not measured), cap (minutes a day at it), after
 	-- (gold an hour past it), days (until its gold is back), market (the
-	-- share the market moves), needs (a profession it lacks) } is
+	-- share the market moves), needs (a profession it lacks), counted (the
+	-- kills its pace rests on: `pace_doubt`) } is
 	-- `Activity::hourly` / `G.Hourly` with those fields set; { batch = true,
 	-- key, kind, rep, gold, minutes, capital, unit, days, market, needs } is
 	-- `Activity::batch` / `G.Batch`. Gold in copper; floats to 1e-6.
@@ -1412,6 +1463,14 @@ Parity = {
 		},
 		farm45 = {
 			{ hourly = true, key = "farm:c1", kind = "farm", per = 60000, cap = 90, after = 24000, days = 1 },
+		},
+		-- The same spot, its pace known from twelve kills (ten minutes) and
+		-- from three hundred and fifty (five hours).
+		farm45_12 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", per = 60000, cap = 90, after = 24000, days = 1, counted = 12 },
+		},
+		farm45_350 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", per = 60000, cap = 90, after = 24000, days = 1, counted = 350 },
 		},
 		-- The same with goods to sell at the auction house.
 		held25 = {
@@ -1477,6 +1536,22 @@ Parity = {
 		{ set = "l45", cash = 600000, target = 1000000, days = 7, minutes = 60, on_sale = 200000, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 4, median = 3, n = 7, mean_day = 3, today = 376666.6666666667, stages = { { 0, 0 }, { 1, 0 }, { 2, 0 } } } }, -- some of it on sale
 		{ set = "many", cash = 200000, target = 2500000, days = 14, minutes = 45, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.02, tenths = 0, likely = 60, median = 32, n = 60, mean_day = 32, today = 62625.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 1 } } } },
 		{ set = "thin", cash = 1000000, target = 2000000, days = 7, minutes = 45, paths = 50, expect = { measurable = false, p = 0.0, tenths = 0, likely = nil, median = nil, n = 0, mean_day = nil, today = 0.0, stages = {} } }, -- trades alone, nothing farmed: no odds
+		{ set = "farm45", cash = 1, target = 700000, days = 14, minutes = 60, paths = 200, expect = { measurable = true, p = 0.555, tenths = 6, likely = 20, median = 14, n = 20, mean_day = 14, today = 60000.0, stages = { { 0, 0 } } } }, -- a pace taken as said
+		{ set = "farm45_350", cash = 1, target = 700000, days = 14, minutes = 60, paths = 200, expect = { measurable = true, p = 0.575, tenths = 6, likely = 19, median = 13, n = 19, mean_day = 14, today = 60000.0, stages = { { 0, 0 } } } }, -- five hours measured
+		{ set = "farm45_12", cash = 1, target = 700000, days = 14, minutes = 60, paths = 200, expect = { measurable = true, p = 0.59, tenths = 6, likely = 20, median = 13, n = 20, mean_day = 14, today = 60000.0, stages = { { 0, 0 } } } }, -- ten minutes: less sure
+		{ set = "farm45_12", cash = 1, target = 700000, days = 14, minutes = 60, active = 0.85, paths = 200, expect = { measurable = true, p = 0.45, tenths = 5, likely = 23, median = 15, n = 23, mean_day = 16, today = 51000.0, stages = { { 0, 0 } } } }, -- and 15 minutes in a hundred not farming
+		{ set = "farm45_12", cash = 1, target = 1100000, days = 14, minutes = 120, active = 0.85, realised = 0.9, share = 0.8, paths = 200, expect = { measurable = true, p = 0.33, tenths = 3, likely = 32, median = 18, n = 32, mean_day = 18, today = 85320.0, stages = { { 0, 0 } } } },
+	},
+	-- The share of the minutes really farmed (`active_share`,
+	-- `G.ActiveShare`): the sessions' active seconds and those from their
+	-- first event to their last.
+	goal_active = {
+		{ active = 0, span = 0, expect = 0.92 }, -- no session yet
+		{ active = 600, span = 600, expect = 0.9399999999999999 },
+		{ active = 600, span = 900, expect = 0.8355555555555556 },
+		{ active = 18000, span = 18000, expect = 0.9927272727272727 }, -- five hours without a pause
+		{ active = 18000, span = 24000, expect = 0.761860465116279 },
+		{ active = 700, span = 600, expect = 0.9424 }, -- the first event's share: never over the active ones
 	},
 	-- The goal that is likely when the one chosen is not (`longer`,
 	-- `G.Longer`; `smaller_amounts`, `G.SmallerAmounts`): the goal of
@@ -1526,6 +1601,8 @@ Parity = {
 		{ pace = 46, per_kill = 1036, cap_kills = 50, after_cap = 74, expect = { per = 47656.0, cap = 65.21739130434783, after = 3404.0, market = 0.9285714285714286, days = 1, basis = "measured_here" } },
 		{ per_kill = 500, expect = { per = nil, cap = nil, after = 0.0, market = 1.0, days = 1, basis = "unmeasured" } }, -- not measured
 		{ pace = 60, per_kill = 300, cap_kills = 10, after_cap = 300, expect = { per = 18000.0, cap = 10.0, after = 18000.0, market = 0.0, days = 0, basis = "measured_here" } }, -- a merchant's worth: the market does not move it
+		{ pace = 72, per_kill = 500, counted = 12, expect = { per = 36000.0, cap = nil, after = 0.0, market = 1.0, days = 1, basis = "measured_here", doubt = 0.3674234614174767 } }, -- ten minutes: sure within a third or so
+		{ pace = 72, per_kill = 500, counted = 360, expect = { per = 36000.0, cap = nil, after = 0.0, market = 1.0, days = 1, basis = "measured_here", doubt = 0.11902380714238084 } },
 		{ pace = 30, per_kill = 0, cap_kills = 5, after_cap = 0, expect = { per = 0.0, cap = 10.0, after = 0.0, market = 1.0, days = 1, basis = "measured_here" } },
 	},
 	-- The time chips' minutes (`chip_minutes`, `G.ChipMinutes`), the share

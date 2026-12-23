@@ -20,6 +20,15 @@ use crate::ItemId;
 /// or a mistake), not what a new post of the item sells for.
 pub const USUAL_CEILING: f64 = 1.5;
 
+/// The most to pay for a unit of a material, from its usual price:
+/// [`crate::anomaly::RESET_RATIO`] times it. Units asked above it are a
+/// reset, bait or a mistake: they are not counted as on sale, nor are
+/// units nobody lists counted above it. The addon's `A.Dearest`
+/// (`fixtures/parity.lua` `dearest`).
+pub fn dearest(usual: Copper) -> Copper {
+    (crate::anomaly::RESET_RATIO * usual as f64 + 1e-6).floor() as Copper
+}
+
 /// A sale price held to [`USUAL_CEILING`] times the item's usual price.
 /// The addon holds its asks the same way (`G.CeilToUsual`, checked against
 /// the same cases in `fixtures/parity.lua`).
@@ -396,6 +405,18 @@ impl PriceBook {
         Some((q.quantity, AheadBasis::Listed))
     }
 
+    /// The units a buyer takes before ours at `price`: those cheaper, half
+    /// of those at the same price, and half of those past the levels known
+    /// when the price is over them all. The addon's `G.Front`
+    /// (`fixtures/parity.lua` `front`).
+    pub fn front(&self, item: ItemId, price: Copper) -> f64 {
+        let Some(q) = self.quotes.get(&item) else { return 0.0 };
+        let known: u64 = q.depth.iter().map(|l| l.quantity).sum();
+        let before: f64 = q.depth.iter().map(|l| l.quantity as f64 * if l.price < price { 1.0 } else if l.price == price { 0.5 } else { 0.0 }).sum();
+        let past = q.depth.last().is_some_and(|l| l.price < price);
+        before + if past { q.quantity.saturating_sub(known) as f64 / 2.0 } else { 0.0 }
+    }
+
     pub fn quote(&self, item: ItemId) -> Option<&PriceQuote> {
         self.quotes.get(&item)
     }
@@ -415,16 +436,37 @@ impl PriceBook {
         self.quotes.values()
     }
 
+    /// The most to pay for a unit of the item here ([`dearest`] of its
+    /// usual price); `None` when no usual price is known.
+    pub fn most_to_pay(&self, item: ItemId) -> Option<Copper> {
+        self.usual(item).filter(|u| *u > 0).map(dearest)
+    }
+
+    /// The units of a quote on sale at no more than [`PriceBook::most_to_pay`],
+    /// and the dearest price known among them (0 when there is none).
+    pub fn payable(&self, q: &PriceQuote) -> (u64, Copper) {
+        let most = self.most_to_pay(q.item_id).unwrap_or(Copper::MAX);
+        if q.depth.is_empty() {
+            let price = q.min_buyout.max(q.market_value);
+            return if price <= most { (q.quantity, price) } else { (0, 0) };
+        }
+        let within = q.depth.iter().take_while(|l| l.price <= most);
+        let (levels, units, last) = within.fold((0, 0, 0), |(k, n, _), l| (k + 1, n + l.quantity, l.price));
+        // (The kept depth is truncated: the rest stands past its last level.)
+        (if levels == q.depth.len() { units.max(q.quantity) } else { units }, last)
+    }
+
     /// Cheapest way to obtain `quantity` units: NPC vendor if the item is
     /// sold by one, otherwise the auction house (exact order book walk when
-    /// depth is known, else `quantity × max(min, market value)`).
+    /// depth is known, else `quantity × max(min, market value)`), units over
+    /// [`PriceBook::most_to_pay`] left out.
     /// `None` when the item cannot be bought in that quantity.
     pub fn acquire(&self, item: ItemId, quantity: u64) -> Option<Acquisition> {
         if quantity == 0 {
             return Some(Acquisition { total: 0, unit: 0, source: PriceSource::Estimate });
         }
         let vendor = self.items.get(&item).and_then(|i| i.vendor_price());
-        let ah = self.quotes.get(&item).and_then(|q| {
+        let ah = self.quotes.get(&item).filter(|q| self.payable(q).0 >= quantity).and_then(|q| {
             if !q.depth.is_empty() {
                 let depth_units: u64 = q.depth.iter().map(|l| l.quantity).sum();
                 if let Some(total) = cost_to_buy(&q.depth, quantity) {
