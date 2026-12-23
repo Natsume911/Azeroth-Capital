@@ -1102,7 +1102,21 @@ export function RowMenu(p: { items: { label: string; danger?: boolean; run: () =
       if (btn.current?.contains(t) || menu.current?.contains(t)) return;
       setOpen(false);
     };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // The keyboard goes into the menu with its opening (drawn at the end of
+    // the page) and back to the button with Escape or Tab.
+    const entries = () => [...(menu.current?.querySelectorAll("button") ?? [])];
+    entries()[0]?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Tab") {
+        setOpen(false);
+        btn.current?.focus({ preventScroll: true });
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const all = entries();
+        const at = all.indexOf(document.activeElement as HTMLButtonElement);
+        all[(at + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
+      }
+    };
     const away = () => setOpen(false);
     window.addEventListener("mousedown", outside);
     window.addEventListener("keydown", key);
