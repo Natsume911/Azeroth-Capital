@@ -391,19 +391,26 @@ local function atPrices(item)
 	return ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices")
 end
 
--- Whether a gain rests on what one seller asks: nobody is known to have
--- bought the item at this house (History.lua H.Bought) and it would bring
--- more than it costs (a craft's cost; what a merchant pays, for goods
--- held), with too few on sale to say it sells (under the bargains' least
--- sales a day), or H.MARKUP times as much however many are (one player can
--- list ten). The app never makes a line that earns more than its cost the
--- next move (doubt.rs `RETURN`).
-H.MARKUP = 10
-function H.Doubt(item, gain, cost, day)
+-- Whether a gain rests on what one seller asks, for one that would bring
+-- more than it costs (a craft's cost; what a merchant pays, for goods held):
+-- "dear", then the usual price, when `ask`, the price it is counted at, is
+-- over H.SPIKE times what the item sold for in the starting prices (too old
+-- after a week to count the gain at them: Guard.lua G.LevelPrice); "unpaid"
+-- when nobody is known to have bought it at this house (History.lua
+-- H.Bought), with too few on sale to say it sells (under the bargains'
+-- least sales a day), or for H.MARKUP times its cost however many are (one
+-- player can list ten). The app never makes a line that earns more than its
+-- cost, or one at twice the usual price, the next move (doubt.rs `RETURN`,
+-- `SPIKE`).
+H.MARKUP, H.SPIKE = 10, 2
+function H.Doubt(item, gain, cost, ask, day)
 	local N3 = ns.History
-	if not (N3 and N3.Bought) or gain <= cost or N3.Bought(item) then return nil end
+	if not (N3 and N3.Bought and N3.Usual) or gain <= cost then return nil end
+	local usual, from = N3.Usual(item)
+	if from == "pack" and num(ask) > usual * H.SPIKE then return "dear", usual end
+	if N3.Bought(item) then return nil end
 	day = day or salesOf(item)
-	return (num(day) < (N3.DEAL and N3.DEAL.sold or 5) or gain > cost * H.MARKUP) and true or nil
+	return (num(day) < (N3.DEAL and N3.DEAL.sold or 5) or gain > cost * H.MARKUP) and "unpaid" or nil
 end
 
 function H.OwnCrafts(out)
@@ -431,8 +438,9 @@ function H.OwnCrafts(out)
 			end
 			-- A price nobody is known to have paid: gold to check, not to
 			-- count on.
-			local doubt = v.outlet == "auction" and H.Doubt(v.out, gain, num(v.cost) * n, day) or nil
-			local e = { v = v, n = n, sale = sale, day = day, worth = gain * (sale or H.UNKNOWN_SALE), doubt = doubt }
+			local doubt, usually
+			if v.outlet == "auction" then doubt, usually = H.Doubt(v.out, gain, num(v.cost) * n, v.usual or v.ask, day) end
+			local e = { v = v, n = n, sale = sale, day = day, worth = gain * (sale or H.UNKNOWN_SALE), doubt = doubt, usually = usually }
 			if one > money then
 				e.asks, e.later = one, roundUp(one)
 				dear[#dear + 1] = e
@@ -442,9 +450,9 @@ function H.OwnCrafts(out)
 		end
 	end
 	table.sort(now, function(a, b)
-		-- (Those that pay at today's price only, or at one nobody is known to
-		-- pay, come last.)
-		local x, y = (a.v.onlyToday or a.doubt) == true, (b.v.onlyToday or b.doubt) == true
+		-- (Those that pay at today's price only, or at one to check, come
+		-- last.)
+		local x, y = (a.v.onlyToday or a.doubt) and true or false, (b.v.onlyToday or b.doubt) and true or false
 		if x ~= y then return y end
 		if a.worth ~= b.worth then return a.worth > b.worth end
 		return tostring(a.v.name) < tostring(b.v.name)
@@ -472,7 +480,8 @@ function H.OwnCrafts(out)
 		legs[#legs + 1] = v.outlet == "merchant" and { at = "merchant", work = A.merchantSell } or { at = "auction", work = A.post }
 		local name = ns.Plain(v.name or "")
 		-- (One that pays at today's price only says so in place of the gain.)
-		local why = { w.onlyToday and ns.Guard.OnlyToday(w.usual) or e.doubt and ns.T("prezzo da controllare: non risulta che qualcuno lo compri", "a price to check: nobody is known to have bought it") or string.format(atPrices(v.out), ns.Coins(math.floor(gold / n + 0.5))) }
+		local why = { w.onlyToday and ns.Guard.OnlyToday(w.usual) or e.usually and string.format(ns.T("prezzo da controllare: di solito si vendeva a %s", "a price to check: it usually sold at %s"), ns.Coins(e.usually))
+			or e.doubt and ns.T("prezzo da controllare: non risulta che qualcuno lo compri", "a price to check: nobody is known to have bought it") or string.format(atPrices(v.out), ns.Coins(math.floor(gold / n + 0.5))) }
 		why[#why + 1] = cost > 0 and string.format(ns.T("materiali da comprare: %s", "materials to buy: %s"), ns.Coins(cost)) or ns.T("materiali pronti", "materials ready")
 		if e.day and e.day >= 0.5 and v.outlet ~= "merchant" and not e.doubt then
 			why[#why + 1] = string.format(ns.T("se ne vendono circa %s al giorno", "about %s sell a day"), ns.Count and (ns.Count(e.day)) or tostring(math.floor(e.day + 0.5)))

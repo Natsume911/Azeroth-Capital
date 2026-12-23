@@ -709,6 +709,16 @@ do
 	check(best and not (best.kind == "craft" and best.item == LONE), "never the one action: " .. tostring(best and best.what))
 	check(goal["recipe:1"] and not goal["recipe:2"], "nor what the goal counts on")
 	check(not goal.sell or goal.sell.perHour * goal.sell.cap / 60 <= 201, "one held counts ten times what a merchant pays at most: " .. tostring(goal.sell and goal.sell.perHour))
+	-- The starting prices, older than a week, say what it sold for: the same.
+	local usual, bought = ns.History.Usual, ns.History.Bought
+	ns.History.Usual = function(id, m) if id == LONE then return 1000, "pack" end return usual(id, m) end
+	ns.History.Bought = function() return true end
+	rows, best = look({ 5000000, 1, 1, 5000000, { 5000000, 1 } })
+	check(rows[2] and rows[2].item == LONE and has(rows[2].why, "prezzo da controllare: di solito si vendeva a 10s"), "five thousand times its starting price: " .. tostring(rows[2] and rows[2].why))
+	check(best and not (best.kind == "craft" and best.item == LONE), "not the one action either")
+	rows = look({ 1900, 1, 1, 1900, { 1900, 1 } })
+	check(#rows == 2 and not rows[1].doubt and not rows[2].doubt, "under twice it: a craft like any other")
+	ns.History.Usual, ns.History.Bought = usual, bought
 	-- Ten listings of one player's: ten times its cost is still a price to check.
 	rows = look({ 5000000, 10, 10, 5000000, { 5000000, 10 } })
 	check(rows[2] and rows[2].item == LONE and rows[2].doubt, "ten of them: the same")
