@@ -96,10 +96,17 @@ local p = plan()
 check(p.own == true and p.from == 1 and p.target == 300 and p.source == "scan", "an own path, from where the character stands")
 -- Gamma has to be bought to go past 100 anyway: once it is, it takes over
 -- from Beta where Beta turns green and costs crafts.
-check(crafts(p) == "Alpha 1-40, Beta 40-75, rank journeyman, Beta 75-90, Gamma 90-130", "the known recipe, then the trainer's from the skill it asks, cut at the rank, then the one that goes on: " .. crafts(p))
-check(p.to == 130 and has(p.stop, "130"), "it stops where no recipe goes on, and says so: " .. tostring(p.stop))
-check(p.unknown == 1 and p.missing == 1, "one recipe of unknown origin and one with an unpriced material are left out")
+check(crafts(p) == "Alpha 1-40, Beta 40-75, rank journeyman, Beta 75-90, Gamma 90-130, Epsilon 130-140", "the known recipe, then the trainer's from the skill it asks, cut at the rank, then the one that goes on: " .. crafts(p))
+check(p.to == 140 and p.stop == "Da 140 nessuna ricetta che conosco dà punti.", "it stops where no recipe goes on, and says so: " .. tostring(p.stop))
+check(p.unknown == 1 and p.missing == 1, "one recipe of unknown origin, one with an unpriced material")
 local a, b, rank, b2, g = p.steps[1], p.steps[2], p.steps[3], p.steps[4], p.steps[5]
+-- The recipe with a material no price is known of goes on only where no
+-- priced one does, and says which price it lacks; its cost is in no sum.
+local e = p.steps[6]
+check(e.n == "Epsilon" and e.np and #e.np == 1 and e.np[1] == 104 and p.np and #p.np == 1 and p.np[1] == 104, "the last stretch lacks a price")
+check(has(table.concat(e.t, " "), "Costo non noto: manca il prezzo di Item 104.") and has(table.concat(e.t, " "), "da comprare, prezzo sconosciuto") and not has(table.concat(e.t, " "), "non in vendita ora"),
+	"and says which: " .. table.concat(e.t, " / "))
+check(not a.np and not g.np, "the others have theirs")
 check(a.x == 39 and a.l == "known" and a.r == 0, "orange all the way: a craft a point")
 -- 39 units up the book: 5 at 100, 5 at 200, the 29 the house does not list at 200.
 check(a.m[1][1] == 101 and a.m[1][4] == 39 and a.m[1][5] == 29 and a.m[1][6] == 7300 and a.c == 7300, "materials bought up the price levels, the unlisted ones at the dearest: " .. tostring(a.c))
@@ -225,14 +232,51 @@ check(has(table.concat(fresh.notes, " "), "Apri il tuo istruttore"), "the note a
 check(crafts(fresh) == "Alpha 1-69" or has(crafts(fresh), "Alpha 1-"), "and counts on what is known: " .. crafts(fresh))
 check(fresh.unknown == 2, "the trainer's recipe is of unknown origin until then")
 
+-- --------------------------------------------- the first opening
+-- No price at all: the route to the end all the same, with the prices it
+-- lacks; never "0 steps", never "it pays for itself".
+do
+	local q = plan({ books = {}, sell = {}, items = {}, known = { [1] = true }, trainer = { [2] = { 40, 500 }, [5] = { 90, 900 } } }, { cap = 75 })
+	check(has(crafts(q), "Alpha 1-4") and has(crafts(q), "rank journeyman") and has(crafts(q), "Epsilon 90-140"), "ranks and recipes without a price: " .. crafts(q))
+	check(#q.np == 3 and q.net == 0 + q.recipes, "the prices it lacks, once each: " .. #q.np)
+	local rows = L.Rows(q, 1, 75)
+	local text = L.Status(q, rows, 1, 75)
+	check(has(text, "mancano i prezzi di") and not has(text, "si ripaga") and not has(text, " 0 passi"), "the status says what is missing: " .. text)
+	local next_ = L.ToNextText(rows, 1)
+	check(has(next_, "da 1 a 75") and has(next_, "manca"), "so does the road to the next rank: " .. tostring(next_))
+	check(has(table.concat(L.HorizonLines(rows, 1), " "), "mancano i prezzi di") and not has(table.concat(L.HorizonLines(rows, 1), " "), "si ripaga"), "and the one to 300")
+	check(L.RowCost(rows[1]) == nil, "no cost made up")
+end
+-- No recipe known of at all: the next rank, and why there is no stretch.
+do
+	local q = plan({ known = {}, trainer = {}, items = {}, trainerRead = false }, { skill = 62 })
+	check(crafts(q) == "rank journeyman" and q.steps[1].fs == 50 and has(q.stop, "apri il tuo istruttore"), "the next rank is there: " .. crafts(q) .. " " .. tostring(q.stop))
+	local text = L.Status(q, L.Rows(q, 62, 75), 62, 75)
+	check(not has(text, "0 "), "and no 0 steps: " .. text)
+	q = P.Plan({ slug = "testing", name = "Testing", skill = 20, cap = 75, level = 60, recipes = {}, closed = true }, world())
+	text = L.Status(q, L.Rows(q, 20, 75), 20, 75)
+	check(has(text, "Apri la professione una volta") and not has(text, "0 passi"), "a profession never opened: " .. text)
+end
+-- A price that comes with the addon, where this house has none.
+do
+	local Pack, scan = ns.Pack, AzerothCapitalDB.scan
+	AzerothCapitalDB.scan = nil
+	ns.Pack = { Price = function(item) if item == 2449 then return 77, 5, "2026-12-01" end end }
+	local env = P.Env("alchemy")
+	check(env.book(2449).price == 77 and env.packed == true, "the price that comes with the addon")
+	ns.Pack, AzerothCapitalDB.scan = Pack, scan
+	local notes = table.concat(P.Notes({ unknown = 0, missing = 0, unread = 0, fees = 0, cost = 0 }, setmetatable({ source = "none", packed = true }, { __index = env })), " ")
+	check(has(notes, "quelli inclusi nell'addon"), "and the notes say so: " .. notes)
+end
+
 -- ------------------------------- an essence bought in the cheaper form
 do
 	local LESSER, GREATER = 16202, 16203
-	local function rod(greater)
+	local function rod(greater, have)
 		local books = { [LESSER] = { levels = { { 15000, 40 } }, listed = 40, price = 15000 } }
 		if greater then books[GREATER] = { levels = { { greater, 10 } }, listed = 10, price = greater } end
 		return P.Plan({ slug = "testing", name = "Testing", skill = 1, cap = 75, target = 7, level = 60, recipes = { { id = 7, name = "Rod", out = 0, yield = 1, r = { { LESSER, 1 } }, y = 400, g = 500 } } },
-			world({ books = books, known = { [7] = true } }))
+			world({ books = books, known = { [7] = true }, have = have }))
 	end
 	-- Six Lesser at 1g 50s (9g), or two Greater at 3g 60s split (7g 20s).
 	local p = rod(36000)
@@ -246,6 +290,14 @@ do
 	-- The Greater not in the scan: as they are.
 	p = rod(nil)
 	check(p.buy[1][4] == 90000 and p.buy[1][7] == nil, "no Greater on sale: six Lesser")
+	-- Those held count converted: their gold is not in the cost (the
+	-- app's path alike, leveling.rs). The line keeps what it lacks.
+	p = rod(42000, { [GREATER] = 5 })
+	check(p.cost == 0 and p.net == 0 and p.steps[1].c == 0 and p.steps[1].m[1][4] == 6, "two of the five split: nothing to pay: " .. tostring(p.cost))
+	p = rod(42000, { [GREATER] = 1 })
+	check(p.cost == 42000 and p.steps[1].m[1][6] == 42000, "one: the other three paid: " .. tostring(p.cost))
+	p = rod(42000, { [GREATER] = 5, [LESSER] = 4 })
+	check(p.cost == 0 and p.steps[1].m[1][3] == 4 and p.steps[1].m[1][4] == 2, "the Lesser held first: " .. tostring(p.cost))
 end
 
 -- ----------------------------------------------- from the game's tables
@@ -339,6 +391,49 @@ check(#Q.BuyList() == 0, "but not at another house: its prices are not that hous
 L.ClearBuy()
 check(#Q.BuyList() == 0, "and nothing once taken back")
 mock.fire("AUCTION_HOUSE_CLOSED")
+
+-- A profession whose window was never opened: its recipes from the game's
+-- own schematics, what the trainers teach from the world catalogue.
+do
+	dofile("world_fixture.lua")
+	AzerothCapitalWorldData.R = { ["first-aid"] = { 3276, 40, 100, 3277, 80, 250 } }
+	AzerothCapitalWorldData.K = { ["first-aid"] = { 50, 0, 500 } }
+	local T, W = C_TradeSkillUI, ns.World
+	local schematic, info = T.GetRecipeSchematic, T.GetRecipeInfo
+	local names = { [3275] = "Linen Bandage", [3276] = "Heavy Linen Bandage", [3277] = "Wool Bandage" }
+	T.GetRecipeInfo = function(id) return names[id] and { recipeID = id, name = names[id], learned = id == 3275 } or nil end
+	T.GetRecipeSchematic = function(id)
+		if not names[id] then return nil end
+		return { outputItemID = id == 3275 and 1251 or id == 3276 and 2581 or 3530, quantityMin = 1, quantityMax = 1,
+			reagentSlotSchematics = { { quantityRequired = id == 3276 and 2 or 1, reagents = { { itemID = id == 3277 and 2592 or 2589 } } } } }
+	end
+	c.professions[2] = { name = "First Aid", rank = 20, max = 75 }
+	db.scan.items[2589] = { 100, 500, 5, 100, { 100, 500 } }
+	W.Reset()
+	check(W.Ensure() ~= nil, "the catalogue is there")
+	P.Listed()
+	L.Path("First Aid") -- asks the client for the recipes
+	local path = L.Path("First Aid")
+	check(path and path.closed and path.own, "a path before the window was ever opened")
+	local got = path and crafts(path) or ""
+	check(has(got, "Linen Bandage 20-") and has(got, "Heavy Linen Bandage") and has(got, "rank journeyman"), "its recipes, what a trainer teaches, the rank: " .. got)
+	local heavy, rank
+	for _, s in ipairs(path and path.steps or {}) do
+		if s.id == 3276 then heavy = heavy or s end
+		if s.k == "r" then rank = rank or s end
+	end
+	check(heavy and heavy.l == "trainer" and heavy.ls == 40 and heavy.r == 100 and has(table.concat(heavy.t, " "), "dal catalogo del mondo"), "taught from skill 40, from the catalogue")
+	check(rank and rank.fee == 500 and rank.fk and has(table.concat(rank.t, " "), "dal catalogo del mondo"), "the rank's price too: " .. tostring(rank and table.concat(rank.t, " / ")))
+	check(has(table.concat(path.notes, " "), "Non so ancora quali ricette conosci"), "and it says it does not know what is known yet")
+	local rows = L.Rows(path, 20, 75)
+	check(rows[1].learn == nil and has(L.Status(path, rows, 20, 75), "Apri la professione una volta"), "nothing says to learn a recipe that may be known")
+	check(ns.CraftQueue.PathStep("First Aid") == nil, "and nothing is crafted from it")
+	T.GetRecipeSchematic, T.GetRecipeInfo = schematic, info
+	c.professions[2], db.scan.items[2589] = nil, nil
+	AzerothCapitalWorldData = nil
+	W.Reset()
+	P.Listed()
+end
 
 -- The app's path wins when there is one.
 AzerothCapitalAppData = { generated = mock.now - 600, market = ns.Scan.Market(), prices = {}, deals = {}, chars = { [guid] = { shopping = {}, posts = {}, crafts = {},

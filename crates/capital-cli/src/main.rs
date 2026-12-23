@@ -1915,7 +1915,7 @@ fn run(cli: Cli) -> Result<(), String> {
             for b in &v.shopping {
                 println!("  {:>5} × {:<34} {:>14}{}{}", b.quantity, b.name.chars().take(34).collect::<String>(), format_money(b.total), if b.vendor { "  (merchant)" } else { "" }, if b.short > 0 { format!("  ({} not on sale now)", b.short) } else { String::new() });
             }
-            for n in &v.notes {
+            for n in v.held.iter().chain(&v.notes) {
                 println!("  · {n}");
             }
         }

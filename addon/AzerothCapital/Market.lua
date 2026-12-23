@@ -449,7 +449,7 @@ local function sourceLine(itemID, source, d, variant)
 	local generated = tonumber(d.generated)
 	if not generated then return credit or ns.T("Dati: dall'app", "Data: from the app") end
 	local hours = math.floor((ns.Now() - generated) / 3600)
-	local age = hours < 1 and ns.T("dall'app, adesso", "from the app, just now") or string.format(ns.T("dall'app, %d h fa", "from the app, %d h ago"), hours)
+	local age = hours < 1 and ns.T("dall'app, adesso", "from the app, just now") or string.format(ns.T("dall'app, %s", "from the app, %s"), ns.AgoText(hours * 3600))
 	return credit and (credit .. " · " .. age) or (ns.T("Dati: ", "Data: ") .. age)
 end
 
@@ -593,7 +593,7 @@ local INFO = { 0.82, 0.82, 0.82 }
 
 -- «prezzi di 6 h fa»: how old prices over STALE are, for the hint's right.
 local function staleText(age)
-	if age >= 86400 then return string.format(ns.T("prezzi di %d g fa", "prices %d d old"), math.floor(age / 86400)) end
+	if age >= 2 * 86400 then return string.format(ns.T("prezzi di %d g fa", "prices %d d old"), math.floor(age / 86400)) end
 	return string.format(ns.T("prezzi di %d h fa", "prices %d h old"), math.floor(age / 3600))
 end
 
@@ -626,6 +626,9 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	local de = De and De.Advice(itemID, link, data, state) or nil
 	local essence = De and De.Essence and De.Essence(itemID) or nil
 	local verdict = ns.Verdict and ns.Verdict(itemID, link, { gain = gain, de = de or false, state = state })
+	-- Nothing about converting to sell what is kept for a path to 300, or
+	-- never to be offered.
+	if verdict and (verdict.path or verdict.kind == "never") then essence = nil end
 	-- An item of a merchant's page that pays to resell at auction
 	-- (Resale.lua): `where`, its index there.
 	local R = ns.Resale

@@ -376,6 +376,27 @@ Parity = {
 		{ n = 4, greater = false, other = 40000, units = 2, extra = 2, worth = 40000 },
 		{ n = 0, greater = false, own = 1, other = 1 },
 	},
+	-- Essences held given converted to a need of `n` (`greater`: of the
+	-- greater one; disenchant.rs `essence_held`, Disenchant.lua
+	-- `D.EssenceHeld`): `held` spare units of the other one, three lesser a
+	-- greater, a greater three lesser: `units` converted, what they `made`
+	-- and how many of those the need `covers`. None when they net clearly
+	-- more sold (`sells` each, over a tenth more) than the units they
+	-- replace cost (`costs` each) with a lesser left over (`left` each).
+	essence_held = {
+		{ n = 6, greater = false, held = 5, sells = 34200, costs = 15000, left = 14250, units = 2, made = 6, covers = 6 },
+		{ n = 6, greater = false, held = 1, sells = 34200, costs = 15000, left = 14250, units = 1, made = 3, covers = 3 },
+		{ n = 4, greater = false, held = 2, sells = 34200, costs = 15000, left = 14250, units = 2, made = 6, covers = 4 },
+		{ n = 2, greater = true, held = 10, sells = 9000, costs = 36000, units = 6, made = 2, covers = 2 },
+		{ n = 4, greater = true, held = 8, sells = 9000, costs = 36000, units = 6, made = 2, covers = 2 },
+		{ n = 1, greater = true, held = 2, sells = 9000, costs = 36000 }, -- fewer than three
+		{ n = 6, greater = false, held = 0, sells = 34200, costs = 15000 },
+		{ n = 3, greater = false, held = 1, sells = 49500, costs = 15000, units = 1, made = 3, covers = 3 }, -- a tenth more, not over it
+		{ n = 3, greater = false, held = 1, sells = 49501, costs = 15000 }, -- worth more sold
+		{ n = 1, greater = false, held = 1, sells = 34200, costs = 15000, left = 14250, units = 1, made = 3, covers = 1 },
+		{ n = 1, greater = false, held = 1, sells = 34200, costs = 15000 }, -- the two left over fetch nothing
+		{ n = 3, greater = false, held = 1, costs = 15000, units = 1, made = 3, covers = 3 }, -- what they net is not known
+	},
 	-- What a unit comes to bought by way of the other essence (disenchant.rs
 	-- `essence_each`, Disenchant.lua `D.EssenceEach`), as the shopping
 	-- lines say it: `way` "split" (`n` greater bought, three lesser each)

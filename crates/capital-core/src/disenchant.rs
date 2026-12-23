@@ -704,6 +704,52 @@ pub fn essence_sale(item: ItemId, quantity: u64, net: impl Fn(ItemId, u64) -> Op
     (made > 0 && converted > as_is).then_some(EssenceSale { way, item_id: other, made, net: converted, gain: converted - as_is })
 }
 
+/// Held units worth more than this many times (in tenths) what they would
+/// replace are sold, not converted: `L.WORTH_SELLING` in the addon.
+pub const HELD_WORTH_SELLING_TENTHS: i64 = 11;
+
+/// Held units of the other essence of a tier given to a need: `units` of
+/// it converted give `made`, of which `covers` are needed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EssenceHeld {
+    pub units: u64,
+    pub made: u64,
+    pub covers: u64,
+}
+
+/// What `held` spare units of the other essence of the tier give of the
+/// `n` needed (`greater`: the greater one is needed): three lesser a
+/// greater, a greater three lesser. None when they are worth clearly more
+/// sold (`sells`, what one of them nets) than what they would replace
+/// costs (`costs` a unit needed, `left` what a lesser left over by a split
+/// nets), over a tenth more; a price not known holds nothing back. The
+/// shared cases are `fixtures/parity.lua`'s `essence_held`, the addon's
+/// Disenchant.lua `D.EssenceHeld`.
+pub fn essence_held(n: u64, greater: bool, held: u64, sells: Option<Copper>, costs: Option<Copper>, left: Option<Copper>) -> Option<EssenceHeld> {
+    let units = if greater { n.min(held / 3) * 3 } else { held.min(n.div_ceil(3)) };
+    if units == 0 {
+        return None;
+    }
+    let made = if greater { units / 3 } else { units * 3 };
+    let covers = made.min(n);
+    if let (Some(sells), Some(costs)) = (sells, costs) {
+        let replaces = costs as i128 * covers as i128 + left.unwrap_or(0) as i128 * (made - covers) as i128;
+        if sells as i128 * units as i128 * 10 > replaces * HELD_WORTH_SELLING_TENTHS as i128 {
+            return None;
+        }
+    }
+    Some(EssenceHeld { units, made, covers })
+}
+
+/// [`essence_held`] at this house's prices for `n` units of `item`, with
+/// `held` spare units of the other essence of its tier (the second value).
+/// `None` for an item that is no essence.
+pub fn essence_held_here(book: &PriceBook, item: ItemId, n: u64, held: impl Fn(ItemId) -> u64) -> Option<(EssenceHeld, ItemId)> {
+    let (other, greater) = essence_pair(item)?;
+    let costs = book.quote(item).map(|q| q.market_value).filter(|v| *v > 0);
+    essence_held(n, greater, held(other), raw_unit_here(book, other), costs, raw_unit_here(book, item)).map(|h| (h, other))
+}
+
 /// Buying `n` units of `item` at this house by way of the other essence
 /// of its tier, when that costs less than `own` (what the `n` cost bought
 /// as they are; `None`: fewer are on sale) by [`essence_buy`]: the other

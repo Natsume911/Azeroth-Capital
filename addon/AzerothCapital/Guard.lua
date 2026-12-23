@@ -701,7 +701,7 @@ function G.CeilToUsual(ask, usual)
 	return math.max(1, math.min(ask, math.floor(usual * ns.USUAL_CEILING + 0.5)))
 end
 
-function G.Ask(itemID, ctx)
+local function askNow(itemID, ctx)
 	local value, sold, source = valueHere(itemID, ctx)
 	local book, bookSource = G.BookFor(itemID, sold)
 	-- A book searched just now says what buying costs better than any
@@ -711,6 +711,36 @@ function G.Ask(itemID, ctx)
 	local min = ns.GetPrice(itemID)
 	if min and min >= value * (1 - GAP_COMMODITY) then return heldToUsual(itemID, math.min(min, value), ctx), value, sold, source end
 	return heldToUsual(itemID, value, ctx), value, sold, source
+end
+
+-- Each item's answer is kept until a price moves (ns.PriceStamp) or what
+-- the item's own rests on does (the app's price and usual price, the scan's
+-- line, the last search of it), at most ASK_TTL seconds for what nothing
+-- tells (a search that gets old, Auctionator's prices): the lists worked
+-- out again as the bags or the gold change ask hundreds of items the same
+-- thing.
+local ASK_TTL = 10
+local asks = { stamp = nil, at = 0, items = {} }
+function G.Ask(itemID, ctx)
+	if itemID == nil or not (ns.PriceStamp and ns.db) then return askNow(itemID, ctx) end
+	local stamp, now = ns.PriceStamp(), ns.Now()
+	if asks.stamp ~= stamp or now < asks.at or now - asks.at >= ASK_TTL then
+		asks.stamp, asks.at, asks.items = stamp, now, {}
+	end
+	local d, scan = AzerothCapitalAppData, ns.db.scan
+	local p = type(d) == "table" and type(d.prices) == "table" and d.prices[itemID]
+	local usual = type(d) == "table" and type(d.usual) == "table" and d.usual[itemID]
+	local line = type(scan) == "table" and type(scan.items) == "table" and scan.items[itemID]
+	local least, value, sold = nil, nil, nil
+	if type(p) == "table" then least, value, sold = p[1], p[2], p[3] end
+	local low = type(line) == "table" and line[1] or nil
+	local a = asks.items[itemID]
+	if not (a and a.p == p and a.least == least and a.value == value and a.sold == sold and a.usual == usual and a.line == line and a.low == low and a.live == G.live[itemID]) then
+		a = { p = p, least = least, value = value, sold = sold, usual = usual, line = line, low = low, live = G.live[itemID] }
+		a[1], a[2], a[3], a[4] = askNow(itemID, ctx)
+		asks.items[itemID] = a
+	end
+	return a[1], a[2], a[3], a[4]
 end
 
 -- Where selling an item pays at this house, by the one valuation: G.Ask's
@@ -1135,7 +1165,7 @@ function G.SourceText(source)
 	if source == "scan" then return string.format(T("confronto con la tua %s", "compared with your %s"), ns.Scan.AgeText() or "scan") end
 	if source == "app" then
 		local age = ns.Session and ns.Session.DataAgeHours and ns.Session.DataAgeHours()
-		if age and age >= 1 then return string.format(T("confronto con i prezzi dell'app di %d h fa", "compared with the app's prices of %d h ago"), math.floor(age)) end
+		if age and age >= 1 then return string.format(T("confronto con i prezzi dell'app di %s", "compared with the app's prices of %s"), ns.AgoText(age * 3600)) end
 		return T("confronto con i prezzi dell'app", "compared with the app's prices")
 	end
 	if source == "auctionator" then return T("confronto con i prezzi di Auctionator", "compared with Auctionator's prices") end

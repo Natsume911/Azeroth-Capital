@@ -495,8 +495,8 @@ end
 -- each line, not its whole quantity), the products to post (the plan's
 -- post list and today's lot of the stock for the reset, each less what was
 -- posted of it since, as the sell list counts them: AuctionQueue.lua
--- Q.PostedSince; none of what the player keeps). `n`: how many the bags
--- lack.
+-- Q.PostedSince; none of what the player keeps, nor of what the path to
+-- 300 would buy again). `n`: how many the bags lack.
 function E.BankNeeds()
 	local d = ns.AppData()
 	if not (d and ns.db) then return {} end
@@ -513,18 +513,19 @@ function E.BankNeeds()
 	local posted, today = {}, {}
 	if Q and Q.PostedSince then posted, today = Q.PostedSince() end
 	local function kept(i) return Q and Q.Kept and Q.Kept(i) end
+	local function spare(i, n) return Q and Q.Spare and Q.Spare(i, n) or n end
 	local sell, planned = {}, {}
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local n = tonumber(l.n) or 0
 		if n > 0 and l.i then
 			planned[l.i] = true
-			local left = n - (posted[l.i] or 0)
+			local left = spare(l.i, n - (posted[l.i] or 0))
 			if left > 0 and not kept(l.i) then sell[l.i] = math.max(sell[l.i] or 0, left) end
 		end
 	end
 	-- (A line of the plan posted whole: no reset lot of it either.)
 	for _, l in ipairs(Q and Q.ResetLots and Q.ResetLots() or {}) do
-		local left = l.n - (today[l.i] or 0)
+		local left = spare(l.i, l.n - (today[l.i] or 0))
 		if not planned[l.i] and not sell[l.i] and left > 0 and not kept(l.i) then sell[l.i] = left end
 	end
 	for id, n in pairs(sell) do need[id] = (need[id] or 0) + n end

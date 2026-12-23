@@ -3,7 +3,8 @@
 -- Where the trainers, merchants, auctioneers, bankers and mailboxes you
 -- used stand: noted when their window opens (you stand beside them), for
 -- every character of the account. With the rank trainers the path names
--- (RankGuide.where: their positions from public NPC pages), a click on a
+-- (RankGuide.where: their positions from public NPC pages) and the auction
+-- houses (P.HOUSES), known before any was ever opened, a click on a
 -- place puts a waypoint in TomTom with its arrow, or, without TomTom, the
 -- game's own map pin. `/ac go <name, zone or kind>` finds one.
 
@@ -94,16 +95,75 @@ local function guided(who)
 	return { n = who, id = w.id, map = w.map, x = w.x, y = w.y, z = w.zone, area = w.area, k = "trainer", guide = true }
 end
 
+-- The auction houses of the six capitals and of the three goblin towns (the
+-- neutral one, Blackwater's): an auctioneer of each, where the world
+-- catalogue's data has it (the same source and licence, World.lua W.CREDIT;
+-- here because the way there is asked for before that catalogue is loaded).
+-- { map (uiMapID), x, y in percent, the auctioneer's creature id, faction,
+-- the place's name, the town in a zone }.
+P.HOUSES = {
+	{ 1453, 61.1, 71.2, 8719, "Alliance", "Stormwind City" },
+	{ 1455, 24.4, 74.4, 8720, "Alliance", "Ironforge" },
+	{ 1457, 56.4, 52.2, 8669, "Alliance", "Darnassus" },
+	{ 1454, 55.6, 62.9, 8673, "Horde", "Orgrimmar" },
+	{ 1456, 40.5, 52.5, 8674, "Horde", "Thunder Bluff" },
+	{ 1458, 64.0, 52.2, 8721, "Horde", "Undercity" },
+	{ 1434, 26.6, 76.4, 15681, "neutral", "Stranglethorn Vale", "Booty Bay" },
+	{ 1446, 51.9, 29.6, 8661, "neutral", "Tanaris", "Gadgetzan" },
+	{ 1452, 61.4, 37.2, 9857, "neutral", "Winterspring", "Everlook" },
+}
+
+-- A point of a map as the game places it in the world: the continent, and
+-- its yards there; nil when this client does not say.
+local function worldPoint(map, x, y)
+	local V = CreateVector2D
+	if not (V and C_Map and C_Map.GetWorldPosFromMapPos) then return nil end
+	local ok, land, at = pcall(function() return C_Map.GetWorldPosFromMapPos(map, V(x / 100, y / 100)) end)
+	if not (ok and land and type(at) == "table") then return nil end
+	return land, num(at.x), num(at.y)
+end
+
+-- The auction houses this character can use, but those of a map in `seen`
+-- (one was opened there): its faction's nearest first, the neutral one's
+-- last (another market, with a higher cut). Never the other faction's.
+local function houses(seen)
+	local out = {}
+	local mine = (UnitFactionGroup and UnitFactionGroup("player")) or ""
+	local land, px, py
+	if ns.PlayerPosition then
+		local map, x, y = ns.PlayerPosition()
+		if map then land, px, py = worldPoint(map, x, y) end
+	end
+	for i, h in ipairs(P.HOUSES) do
+		local neutral = h[5] == "neutral"
+		if (neutral or h[5] == mine) and not seen[h[1]] then
+			local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(h[1])
+			local p = { k = "auction", id = h[4], map = h[1], x = h[2], y = h[3], z = type(info) == "table" and type(info.name) == "string" and info.name or h[6], area = h[7],
+				h = neutral and "neutral" or "faction", f = not neutral and h[5] or nil, shipped = true, far = 1e6 + i }
+			if land then
+				local there, x, y = worldPoint(p.map, p.x, p.y)
+				if there == land then p.far = ((x - px) ^ 2 + (y - py) ^ 2) ^ 0.5 end
+			end
+			if neutral then p.far = p.far + 1e7 end
+			out[#out + 1] = p
+		end
+	end
+	return out
+end
+
 -- Every place known: the ones noted, then the guide's (a trainer noted
--- by its id replaces the guide's line).
+-- by its id replaces the guide's line) and the auction houses not opened
+-- yet.
 function P.All()
-	local out, ids = {}, {}
+	local out, ids, seen = {}, {}, {}
 	for _, p in pairs(store() or {}) do
 		if type(p) == "table" and num(p.map) > 0 then
 			out[#out + 1] = p
 			if p.id then ids[p.id] = true end
+			if p.k == "auction" then seen[p.map] = true end
 		end
 	end
+	for _, p in ipairs(houses(seen)) do out[#out + 1] = p end
 	local g = ns.RankGuide and ns.RankGuide.where
 	for who in pairs(type(g) == "table" and g or {}) do
 		local p = guided(who)
@@ -133,18 +193,21 @@ function P.ByName(who)
 end
 
 -- Nearer first: on the map you stand on by distance, then the others by
--- when they were last used.
+-- when they were last used, then the auction houses never opened (`far`),
+-- the neutral one last wherever you stand: what sells there is another
+-- market's.
 local function sortNear(list)
 	local map, x, y
 	if ns.PlayerPosition then map, x, y = ns.PlayerPosition() end
 	local function d(p)
-		if map and p.map == map then return ((num(p.x) - x) ^ 2 + (num(p.y) - y) ^ 2) ^ 0.5 end
+		if map and p.map == map and not (p.shipped and p.h == "neutral") then return ((num(p.x) - x) ^ 2 + (num(p.y) - y) ^ 2) ^ 0.5 end
 		return nil
 	end
 	table.sort(list, function(a, b)
 		local da, db = d(a), d(b)
 		if da and db then return da < db end
 		if da or db then return da ~= nil end
+		if a.far or b.far then return num(a.far) < num(b.far) end
 		return num(a.at) > num(b.at)
 	end)
 	return list
@@ -160,9 +223,11 @@ function P.Find(query)
 		for _, w in ipairs(words) do if w == query then kind = k end end
 	end
 	local out = {}
+	local mine = (UnitFactionGroup and UnitFactionGroup("player")) or ""
 	for _, p in ipairs(P.All()) do
 		if kind then
-			if p.k == kind then out[#out + 1] = p end
+			-- (The other faction's auction house, noted by a character of it.)
+			if p.k == kind and not (kind == "auction" and p.f and p.h ~= "neutral" and mine ~= "" and p.f ~= mine) then out[#out + 1] = p end
 		else
 			local hay = ((p.n or "") .. " " .. (p.z or "") .. " " .. (p.area or "")):lower()
 			if hay:find(query, 1, true) then out[#out + 1] = p end

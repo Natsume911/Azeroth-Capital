@@ -1993,7 +1993,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!(shown.is_some_and(|s| s.usual), int(c, "profit") != int(c, "today"), "the usual price counted in {c:?}");
     }
     // Disenchanting: the rules, the one valuation, the essences.
-    use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_each, essence_value, purchase, required_skill, result_unit, yields, Conversion, EssenceBuy, Gear, Yield, YieldPrice};
+    use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_each, essence_held, essence_value, purchase, required_skill, result_unit, yields, Conversion, EssenceBuy, Gear, Yield, YieldPrice};
     use capital_core::item::Quality;
     let rule_cases = cases("disenchant_rules");
     assert!(rule_cases.len() >= 37);
@@ -2076,6 +2076,13 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let got = essence_buy(int(c, "n").unwrap() as u64, flag(c, "greater"), int(c, "own"), int(c, "other"), int(c, "spare"));
         let want = int(c, "units").map(|u| (u as u64, int(c, "extra").unwrap() as u64, int(c, "worth").unwrap()));
         assert_eq!(got, want, "essence purchase of {c:?}");
+    }
+    let held_cases = cases("essence_held");
+    assert!(held_cases.len() >= 8);
+    for c in &held_cases {
+        let got = essence_held(int(c, "n").unwrap() as u64, flag(c, "greater"), int(c, "held").unwrap() as u64, int(c, "sells"), int(c, "costs"), int(c, "left"));
+        let want = int(c, "units").map(|u| (u as u64, int(c, "made").unwrap() as u64, int(c, "covers").unwrap() as u64));
+        assert_eq!(got.map(|h| (h.units, h.made, h.covers)), want, "essences held for {c:?}");
     }
     let each_cases = cases("essence_each");
     assert!(each_cases.len() >= 5);
@@ -4407,6 +4414,33 @@ fn a_next_move_can_be_skipped_for_today_or_its_item_never_offered() {
     e.set_item_excluded(first.item_id, false).unwrap();
     let t = e.today(&m, Some("demo-liraen"), NOW + 86_400).unwrap();
     assert!(t.lines.iter().any(|l| l.item_id == first.item_id) && t.excluded.is_empty());
+}
+
+/// "Never this item" in game and in the app are one list: of the two
+/// choices on an item, the latest wins, and the addon is told when each was
+/// made.
+#[test]
+fn never_this_item_in_game_and_in_the_app_are_one_list() {
+    let (e, m) = demo();
+    let now = crate::analysis::wall_clock();
+    let save = |list: &str| format!("AzerothCapitalDB = {{ schema = 2, never = {{ {list} }}, characters = {{}} }}");
+    // Left out in game, and one allowed again that was never left out.
+    e.import_saved_variables(&save(&format!("[2447] = {}, [765] = {}", now - 100, -(now - 100))), now).unwrap();
+    assert_eq!(e.settings().unwrap().excluded_items, vec![2447]);
+    let p = e.addon_payload(&m, Some("demo-liraen"), &[], now).unwrap();
+    assert_eq!((p.excluded.clone(), p.excluded_at.clone()), (vec![2447], vec![(765, now - 100), (2447, now - 100)]));
+    // Allowed again in the app: the same save, read again, changes nothing.
+    e.set_item_excluded(2447, false).unwrap();
+    e.import_saved_variables(&save(&format!("[2447] = {}", now - 100)), now).unwrap();
+    assert!(e.settings().unwrap().excluded_items.is_empty(), "the app's later choice stands");
+    // Left out in the app, allowed again in game later.
+    e.set_item_excluded(765, true).unwrap();
+    let at = e.excluded_at().unwrap()[&765];
+    e.import_saved_variables(&save(&format!("[765] = {}", -(at + 5))), at + 10).unwrap();
+    assert!(e.settings().unwrap().excluded_items.is_empty(), "the game's later choice stands");
+    // A clock years ahead does not win for ever.
+    e.import_saved_variables(&save("[2447] = 99999999999"), at + 20).unwrap();
+    assert_eq!(e.excluded_at().unwrap()[&2447], at + 20);
 }
 
 #[test]

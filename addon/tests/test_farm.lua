@@ -244,6 +244,13 @@ do
 	check(own.own == 2025 and own.per_kill == math.floor((40 * 2025 + 30 * second.v.per_kill) / 70 + 0.5) and here.hour == own.per_kill * 60, "all its loot over its minutes, weighed with the catalogue: " .. here.hour)
 	check(other and other.basis == "yours" and other.hour == math.floor(other.v.per_kill * 60 + 0.5) and other.low == other.hour, "the others at the player's own pace")
 	check(W.BestHour() == here.hour and W.BestHour(second.key) == nil, "the best measured, and none elsewhere")
+	-- What drops there, never to be offered: only the coins count, in the
+	-- list, in what was measured and so in what the farming is compared with.
+	ns.Never.Set(FANG, true)
+	check(W.OwnPace(second.key).own == 2000 and W.LootValue({ [FANG] = 10 }, 0) == 0, "an item never to be offered brings no gold: " .. W.OwnPace(second.key).own)
+	check(W.BestHour() == W.OwnPace(second.key).hour and W.BestHour() < here.hour, "the best measured follows")
+	ns.Never.Set(FANG, false)
+	check(W.OwnPace(second.key).own == 2025, "offered again: counted again")
 	-- A session of many sources is the main one's: its minutes count once.
 	local mixed = session(second.key, 1436, 40, 2000)
 	mixed.src[first.key] = "10;1000;"
