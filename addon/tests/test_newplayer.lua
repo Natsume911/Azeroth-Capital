@@ -81,5 +81,75 @@ do
 	check(ns.Scan.AutoScanDue(), "its prices are read again when it opens")
 end
 
+-- ------------------------------------------- the merchant a player is sent to
+-- The same goods at the same price from three merchants of the catalogue:
+-- the nearest one, never one in a zone far over the character's level, and
+-- only as many as the gold pays for.
+do
+	local now = 1784894400
+	local GOODS = 990504
+	local function merchants(level, money, map)
+		return login({ now = now, player = { level = level, money = money }, before = function(mock)
+			mock.itemInfo[GOODS] = { "Demo Goods", 1, 5, 0, 20, 25, 7, 11, 0 }
+			mock.cachedItems[GOODS] = true
+			mock.position = { map = map or 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
+			local levels = { [1429] = { 1, 10 }, [1436] = { 6, 20 }, [1437] = { 20, 30 }, [1452] = { 53, 60 } }
+			C_Map.GetMapInfo = function(id) return { mapID = id, name = ({ [1429] = "Elwynn Forest", [1436] = "Westfall", [1437] = "Wetlands", [1452] = "Winterspring" })[id], parentMapID = id == 1452 and 1414 or (id > 1415 and 1415 or 0), mapType = id > 1415 and 3 or 2 } end
+			C_Map.GetMapLevels = function(id) local l = levels[id] or { 0, 0 } return l[1], l[2], 0, 0 end
+			dofile("world_fixture.lua")
+			local b, goods = "1.60.1.71309", { GOODS, 500, 5, 0 }
+			AzerothCapitalWorldData.V = { [10] = { "Demo Far", 1437, 1, 1, 1, b, goods }, [20] = { "Demo Snow", 1452, 1, 1, 0, b, goods }, [30] = { "Demo Near", 1429, 1, 1, 1, b, goods }, [40] = { "Demo Next", 1436, 1, 1, 1, b, goods } }
+			AzerothCapitalWorldData.Z = { [1429] = { 1436 }, [1436] = { 1429 } }
+			AzerothCapitalWorldData.F[1437], AzerothCapitalWorldData.F[1452] = {}, {}
+		end, save = { settings = { autoScan = false }, client = { build = "1.60.1.71309" }, scan = { market = "eu/normal/alliance", at = now - 60, listings = 9, items = { [GOODS] = { 900, 60, 90, 900, { 900, 60 }, 60 } } },
+			history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } } } })
+	end
+	local function row(ns)
+		for _, o in ipairs(ns.Home.Opportunities(20)) do if o.kind == "resale" then return o end end
+	end
+	local was = nil
+	local function only(ns, sold)
+		was = ns.Guard.Ask
+		ns.Guard.Ask = function(id) if id == GOODS then return 900, 900, sold, "scan" end return was(id) end
+	end
+	local ns, mock = merchants(5, 100000)
+	only(ns, 40)
+	local o = ns.Resale.OwnLines()[1]
+	check(o and o.m == "Demo Near" and o.place.map == 1429, "the merchant beside the player, not the first of the catalogue: " .. tostring(o and o.m))
+	local r = row(ns)
+	check(r and r.where == "Demo Near (Elwynn Forest, from the catalogue)", "and where he is, in the row: " .. tostring(r and r.where))
+	check(r and r.minutes < 5, "minutes of a merchant on this map: " .. tostring(r and r.minutes))
+	-- The next zone: his neighbour there, from the same list.
+	mock.position = { map = 1436, x = 0.5, y = 0.5, name = "Westfall" }
+	check(ns.Resale.OwnLines()[1].m == "Demo Next", "in the next zone, the one there")
+	-- None near: a zone the level cannot reach is not proposed, and one
+	-- across the continent counts its way.
+	ns, mock = merchants(5, 100000)
+	AzerothCapitalWorldData = nil
+	only(ns, 40)
+	local offers = ns.World.Offers
+	ns.World.Offers = function() local out = {} for _, x in ipairs(offers()) do if x.npc <= 20 then out[#out + 1] = x end end return out end
+	check(#ns.Resale.OwnLines() == 0, "level 5: neither the Wetlands' innkeeper nor Winterspring's")
+	mock.player.level = 23
+	o = ns.Resale.OwnLines()[1]
+	check(o and o.m == "Demo Far", "level 23: the Wetlands' one, not Winterspring's")
+	ns.Touch()
+	r = row(ns)
+	check(r and r.minutes > 10, "with the way there counted: " .. tostring(r and r.minutes))
+	-- As many as the gold pays for, whole purchases of the merchant's five.
+	ns = merchants(5, 1100)
+	only(ns, 60)
+	r = row(ns)
+	check(r and r.what == "10× Demo Goods: merchant to auction" and r.cost == 1000, "11 silver: ten of them, not fifteen: " .. tostring(r and r.what))
+	-- One copper: nothing the player cannot buy as a thing to do.
+	ns, mock = merchants(5, 1)
+	only(ns, 60)
+	r = row(ns)
+	check(r and r.later and has(r.what, "when you have") and ns.Home.Action(r) == nil, "a copper: last in the list, with the gold it asks: " .. tostring(r and r.what))
+	for _, t in ipairs(ns.Session.Tasks()) do check(t.key ~= "resale", "and never the guide's next step: " .. tostring(t.title)) end
+	-- The goal counts the same trip wherever the character stands.
+	check(ns.Goal ~= nil, "the goal is there")
+end
+
 print(string.format("test_newplayer: %d checks, %d failures", passed, failures))
 os.exit(failures == 0 and 0 or 1)

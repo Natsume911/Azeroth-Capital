@@ -488,20 +488,29 @@ end
 -- What a merchant sells for less than the auction house nets (Resale.lua).
 local function resales(out)
 	local R = ns.Resale
+	local money = (GetMoney and GetMoney()) or 0
 	for _, o in ipairs(R and R.List and R.List(5) or {}) do
 		local n = math.max(1, num(o.n))
+		-- As many as the gold pays for; none yet: last in the list, with the
+		-- gold it asks.
+		local later
+		if num(o.lot) > 0 and num(o.buy) * n > money then
+			local pays = math.floor(money / o.lot) * num(o.per)
+			if pays > 0 then n = math.min(n, pays) else later = roundUp(math.max(o.lot, o.buy * n)) end
+		end
 		local spot = type(o.place) == "table" and o.place or nil
 		local why = {}
 		if tonumber(o.lim) then why[#why + 1] = string.format(ns.T("il mercante ne ha %d", "the merchant has %d"), o.lim) end
 		if num(o.sold) > 0 then why[#why + 1] = string.format(ns.T("se ne vendono circa %s al giorno", "about %s sell a day"), o.sold >= 1 and tostring(math.floor(o.sold + 0.5)) or string.format("%.1f", o.sold)) end
 		out[#out + 1] = {
 			kind = "resale", key = "resale:" .. tostring(o.i),
-			what = string.format(ns.T("%d× %s: dal mercante all'asta", "%d× %s: merchant to auction"), n, ns.Plain(o.name or name(o.i))),
+			what = later and string.format(ns.T("%d× %s: dal mercante all'asta, quando avrai %s", "%d× %s: merchant to auction, when you have %s"), n, ns.Plain(o.name or name(o.i)), ns.Coins(later))
+				or string.format(ns.T("%d× %s: dal mercante all'asta", "%d× %s: merchant to auction"), n, ns.Plain(o.name or name(o.i))),
 			where = (R.Who and R.Who(o)) or ns.T("un mercante", "a merchant"),
 			why = #why > 0 and table.concat(why, " · ") or ns.T("costa meno di quanto rende all'asta", "costs less than it nets at auction"),
 			gold = num(o.profit) * n, sale = (saleOf(o.i, n, o.sold)),
-			legs = { { at = "merchant", spot = spot, work = A.merchantBuy }, { at = "auction", work = A.post } },
-			item = o.i, spot = spot, cost = tonumber(o.buy) and o.buy * n or nil,
+			legs = { { at = "merchant", spot = spot, work = A.merchantBuy, travel = num(o.way) > 0 and o.way or nil }, { at = "auction", work = A.post } },
+			item = o.i, spot = spot, cost = tonumber(o.buy) and o.buy * n or nil, later = later, n = n,
 			click = function()
 				if spot and ns.Places and ns.Places.Go then ns.Places.Go(spot) elseif ns.Terminal then ns.Terminal.ShowItem(o.i) end
 			end,

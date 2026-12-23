@@ -1259,6 +1259,23 @@ function W.Travel(here, m)
 	return W.WAY.same
 end
 
+-- The zone the character is in, as the catalogue knows it (nil: none).
+function W.Here() return data and hereMap(data) or nil end
+
+-- The minutes to zone `m` from where the character stands (W.Travel; nil
+-- without the catalogue).
+function W.WayTo(m)
+	if not (data and m) then return nil end
+	return W.Travel(hereMap(data), m)
+end
+
+-- Whether zone `m` is within reach of the character's level (W.InReach);
+-- true for a zone that says none (a city).
+function W.Reachable(m)
+	if not (data and m) then return true end
+	return W.InReach((UnitLevel and UnitLevel("player")) or 1, zoneFloor(data, m))
+end
+
 -- The sources of `maps` the character can farm: { key, map, x, y, needs,
 -- level (a creature's highest) }, those of `seen` left out. `left` counts
 -- what is left out and why.

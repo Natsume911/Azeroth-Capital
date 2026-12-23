@@ -1370,7 +1370,9 @@ end
 local function trip(legs)
 	local H = ns.Home
 	if not (H and H.Minutes) then return 6 end
-	return H.Minutes(legs, nil, nil, function() return "far" end)
+	local out = {}
+	for i, leg in ipairs(type(legs) == "table" and legs or {}) do out[i] = { at = leg.at, work = leg.work, wait = leg.wait, spot = leg.spot } end
+	return H.Minutes(out, nil, nil, function() return "far" end)
 end
 
 -- What the bags hold: what a merchant pays more for (one trip), and what
