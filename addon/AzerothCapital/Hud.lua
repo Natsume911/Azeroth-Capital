@@ -1,12 +1,20 @@
 -- Azeroth Capital — the next-step bar («Prossimo passo sullo schermo» /
 -- «Next step on screen»): opt-in (off until the player turns it on: the
--- options page, /ac hud, or the welcome card's offer after the first
--- opportunity). A small bar that keeps on screen the one action of Today
+-- options page, /ac hud, or its offer in the news when the player sets off
+-- to a farm spot). A small bar that keeps on screen the one action of Today
 -- (Home.lua H.Hero) in one line, with its one button, and the gold the
 -- session has made:
 --
 --   [icon]  Craft 5 Minor Healing Potion            [ Open Alchemy ]
 --           +1g 20s · ~4 min · 18g/h · this session +4g 20s
+--
+-- While the player farms (Home.lua H.FarmHero) it is the farming's meter:
+-- where, the gold made, the minutes, the gold an hour and whether it beats
+-- the best the player measured elsewhere. It moves with what is looted, a
+-- few seconds after at most, never every frame:
+--
+--   [icon]  Farming: Westfall
+--           +1g 20s · ~12 min · 6g/h · more than your best elsewhere (5g/h)
 --
 -- With a goal (Goal.lua) the one action is the goal's first step, and a
 -- thin line under it says how far the goal is: a bar from nothing to the
@@ -73,12 +81,17 @@ function U.Toggle() return U.SetOn(not U.On()) end
 function U.Lines(hero)
 	local X = Th.X
 	local H = ns.Home
-	local title = hero and hero.title or ns.T("Tutto fatto per oggi", "All done for today")
+	local title = hero and hero.title or "Azeroth Capital"
 	local parts = {}
 	if hero and tonumber(hero.gold) and tonumber(hero.rate) then
 		parts[#parts + 1] = X.gain .. ns.Signed(hero.gold) .. "|r"
 		parts[#parts + 1] = H.MinutesText(hero.minutes)
 		parts[#parts + 1] = X.accent .. H.RateText(hero.rate) .. "|r"
+	end
+	-- The farming's own gold, and what it is worth beside the other spots.
+	if hero and hero.source == "farming" then
+		parts[#parts + 1] = hero.compare
+		return title, table.concat(parts, "  ·  ")
 	end
 	local S = ns.Session
 	local gold = S and S.SessionGold and S.SessionGold()
@@ -248,6 +261,10 @@ function U.Refresh()
 		-- (It holds a secure button: sized out of combat only.)
 		f:SetHeight(goal and U.GOAL_H or U.H)
 		local b = hero and hero.button or { kind = "none" }
+		-- (Without a button the lines take its room.)
+		local wide = U.W - 44 - 14 - (b.kind == "none" and 0 or U.BUTTON_W)
+		f.title:SetWidth(wide)
+		f.sub:SetWidth(wide)
 		if b.kind == "open" then
 			f.button:Hide()
 			f.open:SetAttribute("spell", b.prof)
@@ -292,6 +309,15 @@ local function soon()
 	end
 end
 U.Soon = soon
+
+-- What is looted while farming moves the meter: drawn again once, U.METER
+-- seconds after the first of a burst (a fight's end draws it too).
+U.METER = 3
+local function metered()
+	if not (U.frame and U.frame:IsShown() and U.hero and U.hero.source == "farming") then return end
+	if ns.Debounce then ns.Debounce("hud.meter", U.METER, U.Refresh) end
+end
+for _, event in ipairs({ "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "LOOT_CLOSED" }) do ns.On(event, metered) end
 
 -- ---------------------------------------------------------------- wiring
 

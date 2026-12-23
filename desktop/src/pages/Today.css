@@ -139,19 +139,26 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+/* On its own line: beside a long amount it ran over the next answer. */
 .td-card-note {
+  display: block;
   font-weight: 400;
+  text-align: left;
+  white-space: normal;
 }
 .td-card-foot {
-  color: var(--secondary);
-}
-.td-card-doubt {
   display: flex;
   align-items: flex-start;
   gap: 6px;
+  color: var(--secondary);
+}
+.td-card-foot.doubt {
   color: var(--caution);
 }
-.td-card-doubt > svg {
+.td-trust {
+  color: var(--secondary);
+}
+.td-card-foot > svg {
   flex: none;
   margin-top: 1px;
 }

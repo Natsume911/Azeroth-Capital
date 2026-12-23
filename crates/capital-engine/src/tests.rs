@@ -623,9 +623,14 @@ fn character_sheet_finds_upgrades_on_the_market() {
     let mut plate = cloth.clone();
     plate.id = 900_005;
     plate.subclass_name = Some("Plate".into());
-    e.db().upsert_items(&[cloth, plate], now).unwrap();
+    // A shirt makes nobody stronger, whatever its level.
+    let mut shirt = cloth.clone();
+    shirt.id = 900_006;
+    shirt.equip_slot = Some("INVTYPE_BODY".into());
+    e.db().upsert_items(&[cloth, plate, shirt], now).unwrap();
 
     let sheet = e.character_sheet(&market, Some(&priest.id), Some(100_000_000), None, now).unwrap().unwrap();
+    assert!(sheet.upgrades.iter().all(|u| u.item_id != 900_006), "{:?}", sheet.upgrades);
     assert_eq!(sheet.character_id, priest.id);
     assert_eq!(sheet.spec.as_deref(), Some("Holy"));
     assert_eq!(sheet.unspent_talents, Some(3));

@@ -48,7 +48,12 @@ C_Map.GetMapInfo = function(id) return { mapID = id, name = NAMES[id] or "?", pa
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- (A few seconds after the login the folder loads for its starting prices,
+-- without the app's data: test_pack.lua. Here that wait never ends.)
+local soon = C_Timer.After
+C_Timer.After = function(s, f) if s ~= ns.Pack.WAIT then soon(s, f) end end
 mock.fire("PLAYER_LOGIN")
+C_Timer.After = soon
 local db = AzerothCapitalDB
 db.settings.autoScan = false
 db.guide = { done = mock.now }
@@ -62,6 +67,16 @@ mock.position = { map = 1429, x = 0.4125, y = 0.655, name = "Elwynn Forest" }
 local guid = UnitGUID("player")
 
 -- --------------------------------------------- the ranking: farm spots
+-- Here only the player's pace measured on a spot gives its gold an hour (a
+-- typical pace, or the one of other spots: test_firstminute.lua).
+do
+	local spots = ns.World.FarmSpots
+	ns.World.FarmSpots = function(...)
+		local list = spots(...)
+		for _, spot in ipairs(list or {}) do if spot.basis ~= "here" then spot.hour, spot.basis, spot.low, spot.high, spot.travel = nil, nil, nil, nil, nil end end
+		return list
+	end
+end
 do
 	check(not W.Loaded() and #H.Ranking("farm") == 0, "the world catalogue not loaded yet: no farm row, none made up")
 	check(has(T.EmptyText("farm"), "si carica"), "the Farm chip says it is loading: " .. T.EmptyText("farm"))
@@ -338,21 +353,46 @@ do
 	ns.Places.Go, S.Next, H.Opportunities = go, next, opps
 	ns.Touch()
 
-	-- The welcome card offers it, after the first opportunity.
-	local Wc = ns.Welcome
-	local first = Wc.First
-	Wc.First = function() return { kind = "deal", what = "5× Peacebloom: occasione", where = "casa d'aste", why = "sotto il solito", gold = 5000, expected = 2500, rate = 30000, sale = 0.5, minutes = 5, item = 2447 } end
-	local prices = Wc.Prices
-	Wc.Prices = function() return "scan" end
-	Wc.Show(true)
-	local card = _G.AzerothCapitalWelcome
-	check(card:IsShown() and card.hudAsk:IsShown() and has(card.hudAsk:GetText(), "prossimo passo sullo schermo") and card.hud:IsShown(), "the welcome: «Keep the next step on screen?»: " .. tostring(card.hudAsk:GetText()))
-	card.hud:Click()
-	check(U.On() and f:IsShown(), "yes: the bar on")
-	Wc.Refresh()
-	check(not card.hudAsk:IsShown() and not card.hud:IsShown(), "on: no longer offered")
-	card:Hide()
-	Wc.First, Wc.Prices = first, prices
+	-- Setting off to a farm spot offers it, once a session, in the feed: its
+	-- click turns the bar on. No window opens for it.
+	local windows = #mock.frames
+	ns.Places.Go = function() return true end
+	local farm = { kind = "farm", what = "Farma Demo Wolf", spot = { map = 1429, x = 40, y = 60 } }
+	H.Action(farm).run()
+	local offer = ns.News.Items(1)[1]
+	check(offer and offer.action == "bar" and has(offer.text, "oro all'ora") and #mock.frames == windows, "a farm row clicked: the bar offered in the feed: " .. tostring(offer and offer.text))
+	local news = #ns.News.Items()
+	H.Action(farm).run()
+	check(#ns.News.Items() == news, "once a session")
+	check(ns.News.Open(offer) and U.On() and f:IsShown(), "its click: the bar on")
+
+	-- While the player farms the bar is its meter: where, the gold, the gold
+	-- an hour, whether it beats the best elsewhere.
+	local F = ns.Farming
+	local now = F.Now
+	local live = { zone = "Westfall", minutes = 12, gold = 12000, hour = 60000, best = 45000, kills = 30 }
+	F.Now = function() return live end
+	U.Refresh()
+	check(f.title:GetText() == "Stai farmando: Westfall" and has(f.sub:GetText(), "1g 20s") and has(f.sub:GetText(), "~12 min") and has(f.sub:GetText(), "6g/ora")
+		and has(f.sub:GetText(), "più del tuo meglio altrove (4g 50s/ora)"), "farming: " .. tostring(f.title:GetText()) .. " | " .. tostring(f.sub:GetText()))
+	check(not f.button:IsShown() and not f.open:IsShown() and rawget(f, "OnUpdate") == nil, "no button, no work every frame")
+	-- What is looted moves it, once a burst.
+	local drawn, refresh, after = 0, U.Refresh, C_Timer.After
+	local waits = {}
+	U.Refresh = function() drawn = drawn + 1 refresh() end
+	C_Timer.After = function(delay, fn) waits[#waits + 1] = { delay, fn } end
+	live.gold, live.hour = 13000, 40000
+	for _ = 1, 20 do mock.fire("CHAT_MSG_LOOT", "") mock.fire("CHAT_MSG_MONEY", "") end
+	check(drawn == 0 and #waits == 1 and waits[1][1] >= 3, "twenty drops: one draw, a few seconds later: " .. #waits)
+	waits[1][2]()
+	check(drawn == 1 and has(f.sub:GetText(), "1g 30s") and has(f.sub:GetText(), "meno del tuo meglio altrove"), "and it says so when another spot is better: " .. tostring(f.sub:GetText()))
+	live.best = nil
+	refresh()
+	check(not has(f.sub:GetText(), "altrove") and has(H.Hero().detail, "nessun altro posto misurato"), "no other spot measured: nothing compared")
+	C_Timer.After, U.Refresh, F.Now = after, refresh, now
+	U.Refresh()
+	check(f.title:GetText() ~= "Stai farmando: Westfall", "the session over: the one action again")
+	ns.Places.Go = go
 	U.SetOn(false)
 end
 

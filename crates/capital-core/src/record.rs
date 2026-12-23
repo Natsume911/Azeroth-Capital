@@ -4,8 +4,9 @@
 //! only the player's own sales say what an item really fetched, how fast,
 //! at which length of auction.
 //!
-//! Everything here stays on the player's computer; no other player's name
-//! is ever part of it.
+//! Nothing here leaves the player's computer unless they say yes, and then
+//! only the week's totals ([`crate::share`]); no other player's name is ever
+//! part of it.
 
 use serde::{Deserialize, Serialize};
 

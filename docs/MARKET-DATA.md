@@ -385,6 +385,32 @@ units over all and half the units between 5 and 50 a day. The share already
 leaves the margin, so quantities are sized on the median and the low end
 is only shown.
 
+## What sells, by the auctions on sale
+
+The addon alone sees few sales: the units that went between two scans of its own, a few hours of a day. Until it has watched longer, it starts from what an item with as many auctions on sale usually sells (`H.LISTED` in the addon's `History.lua`). The figures were measured on this collection: every item on sale in one scan of the 36 houses, by its number of auctions, against the units of it bought over the two days that followed (19 to 22 December 2026, days with at least 80 % of their hours read).
+
+| Auctions on sale | Units a day, faction house | One sells within two days | Units a day, Blackwater | One sells within two days |
+|---|---|---|---|---|
+| 1 | 0.5 | 57 % | 0.3 | 43 % |
+| 2 to 4 | 1 | 72 % | 0.55 | 62 % |
+| 5 to 9 | 2.6 | 85 % | 2.2 | 77 % |
+| 10 to 24 | 6.5 | 93 % | 9 | 87 % |
+| 25 to 59 | 19 | 96.5 % | 80 | 96 % |
+| 60 to 149 | 120 | 98 % | 300 | 99 % |
+| 150 or more | 1,100 | 99 % | 1,200 | 99 % |
+
+The units are the middle of a wide spread, so the figure says "about" wherever it shows. It is weighed against what the addon saw as if it were four hours of an average day: of the weights tried (1, 2, 4, 8 and 16 hours) four gave the figures closest to the real sales. The more hours are watched, the less it counts. A bargain or a trade counts half of a figure that rests on this table alone: of the items it puts at five a day, about one in two really sells five.
+
+## Starting prices for the addon (Prices.lua)
+
+Each release of the addon carries what every item usually sold for in the last week, and how many a day, at each house: `addon/AzerothCapital_World/Prices.lua`, written by `scripts/build-price-pack.py` from `index.json.gz`, `current.json.gz` and `history.json.gz` of the `market-data` release and from nothing else. `scripts/release-prices.sh` downloads them and runs it, in the release workflows of the addon, the Mac and the Windows app.
+
+- **Price**: the median of the daily market values of the last seven days and today, of three days at least; an item a hotfix moved counts only the days of its new level. **Sales a day**: the week's median, else (bought on fewer than half the days) the purchases seen over the days counted. An item nobody bought in the week is left out.
+- **Form**: one string a house, by growing item ID, three digits of the price and two of the sales; under 590,000 bytes: over it the lines that move the least gold a day go first. The format is written at the top of the file and in the addon's `Pack.lua`, which reads the player's own region and house.
+- **Date**: the day of the data is in the file. The addon shows it beside every such price and stops using them from the 31st day after it.
+- **It stops the release** rather than ship prices that say little: files that cannot be read, older than three days, fewer than 12 houses or fewer than 300 items a house.
+- Never kept in the repository (`.gitignore`). `scripts/test_build_price_pack.py` checks the script on invented data, `addon/tests/test_pack.lua` the reading; with a file named, the shape of the real one.
+
 ## Daily reports
 
 The website's `/reports/<day>/` pages (and `/reports/`) and the Discord post
@@ -521,7 +547,9 @@ The website build keeps `slugs.json.gz` on the same `market-data` draft release:
 
 ## Bargain scorecard (scorecard.json.gz)
 
-The website's page `/markets/bargain-scorecard/` says how many of the bargains its price pages show reached their resale price within three days, from the data above alone (nothing else is fetched). The bargains are the items of each house's **Cheaper than usual** list, the one the pages show beside the usual price: lowest price under 85% of the 30-day median of the market value, at least 3 auctions and 3 units on sale, sold at least once a day or 10 units listed, the 15 furthest under their median at each house. The merchant flips (the best flip, the items below what a merchant pays) are left out: they are resold to a merchant at a set price, not to the market. The list is not the engine's own bargain rule (`capital_core::trading::find_flips`: 20% under the lowest of the history's median, today's market value and the price expected, a ceiling that still nets 20% after the cut and the deposits, 5 sold a day at least, units from the order book): the published files carry neither the order book nor the deposits, and the scorecard scores what the website shows, not what the app would offer.
+The website's page `/markets/bargain-scorecard/` says how many of the bargains its price pages show reached their resale price within three days, from the data above alone (nothing else is fetched). The bargains are the items of each house's **Cheaper than usual** list, the one the pages show beside the usual price: lowest price under 85% of the 30-day median of the market value, at least 3 auctions and 3 units on sale, sold at least once a day or 10 units listed, the 15 furthest under their median at each house. The merchant flips (the best flip, the items below what a merchant pays) are left out: they are resold to a merchant at a set price, not to the market. The list is not the engine's own bargain rule, which is followed beside it in a record of its own:
+
+**The app's rule** (`scorecard.app_bargains`, the rule of `capital_core::trading::find_flips` on the published files). At least 5 sold a day; the lowest price at least 20% under the lowest of three prices: the usual one (the median of the last 14 daily market values, of 5 at least), today's market value and the one expected in a day (half-way between the two, in log price); resold 2% under that price, still earning 20% of its cost, and of 5 silver at least, after the house's cut and the deposits expected to be lost (24 hours, up to three listings, from the merchant's price in `index.json.gz` and the share of the auctions that sell in a day). The 15 that would earn the most at each house are recorded, with their own resale price. The published files do not carry the order book: the units are those of the pages' list (below), where the app counts the auctions under its price one by one. The page gives the app's rule a table of its own; it is never mixed with the pages' numbers.
 
 **What is recorded.** Each website build (`site/scorecard.py`, run by `site/build.py` after every collection) records the bargains its pages show, per house: the item, the collection it first appears in (the house's `updated` time), its lowest price then (the price paid), its units, the 30-day median (the resale price counted on) and its sales a day then. An item stays one bargain while it stays on the list; it can be recorded again only once its 72 hours are over, so one dip is never counted twice. **Units:** a quarter of the units sold a day when shown, at least one and no more than the units on sale: the share of a market the engine's own bargains plan to resell (`capital_core::trading::FlipParams::max_share`). The published files carry no order book, so the units under the price cannot be counted; the engine counts one unit in that case, which would make the sales test empty.
 
@@ -531,19 +559,21 @@ The website's page `/markets/bargain-scorecard/` says how many of the bargains i
 
 - **worked**: in at least one hour seen, the lowest price stood at or above the resale price, and the units sold over the 72 hours cover the bargain's units;
 - **did not work**: otherwise;
-- **not scored**: sales a day not measured when it was shown, fewer than 60 of its 72 hours seen, or more than 6 hours in a row missed.
+- **not scored**: sales a day not measured when it was shown, or fewer than 60 of its 72 hours seen, however the missed ones fall.
 
-Why a few missed hours are allowed: Blizzard refreshes a house about once an hour, not exactly, and a website build is sometimes cancelled by the next, so 72 hours out of 72 would leave most bargains unscored. A missed hour can hide a price reached, never make one up, and a bargain is judged only on the hours seen, success and failure alike: gaps can only lower the share. Scoring early on success alone would raise it (a success needs fewer hours seen than a failure), so every bargain waits its 72 hours.
+Why missed hours are allowed: Blizzard refreshes a house about once an hour, not exactly, and a website build is sometimes cancelled by the next, so 72 hours out of 72 would leave most bargains unscored; and one long gap in the collection would void every bargain open that day. A missed hour can hide a price reached, never make one up, and a bargain that did not reach its price in the hours seen did not work, whatever the gap hides: gaps can only lower the share. Every bargain in the record is judged by the same rule: one left unscored is looked at again at each build. Scoring early on success alone would raise it (a success needs fewer hours seen than a failure), so every bargain waits its 72 hours.
 
-**Published.** Over the last 7 and 30 days (the bargains whose 72 hours ended in them), overall and per house: bargains shown, scored, worked and the share that worked, split by the sales a day when shown, since the site gives its bargains no confidence level: under 5 (the least the engine's bargains need, `FlipParams::min_sold_per_day`), 5 to 50, 50 or more, and not measured. A share needs 20 scored bargains. The line under each "Cheaper than usual" list says the 7-day share in tens ("6 in 10"); before any bargain is scored the page and the line say only the rule and *first results after* the date the first one can be, and before 7 days of results, the day the first 7-day figure appears. A house page gives its own share when it has one, every house's otherwise. The numbers are also published as `/prices/scorecard.json` (the same counts: `{"version", "since", "first", "now", "open", "scored", "periods": {"7": {house or "all": {bucket or "all": [shown, scored, worked]}}, "30": …}}`, times in unix seconds).
+**Published.** Over the last 7 and 30 days (the bargains whose 72 hours ended in them), overall and per house: bargains shown, scored, worked and the share that worked, split by the sales a day when shown, since the site gives its bargains no confidence level: under 5 (the least the engine's bargains need, `FlipParams::min_sold_per_day`), 5 to 50, 50 or more, and not measured. A share needs 20 scored bargains. The line under each "Cheaper than usual" list says the 7-day share in tens ("6 in 10"); before any bargain is scored the page and the line say only the rule and *first results after* the date the first one can be, and before 7 days of results, the day the first 7-day figure appears. A house page gives its own share when it has one, every house's otherwise. The numbers are also published as `/prices/scorecard.json` (the same counts: `{"version", "since", "first", "now", "open", "scored", "periods": {"7": {house or "all": {bucket or "all": [shown, scored, worked]}}, "30": …}, "app": {the same numbers of the app's rule}}`, times in unix seconds; `app` is missing in a copy published before that rule was followed).
 
 **The file**, kept on the `market-data` draft release by `.github/workflows/site.yml` like the slug registry (downloaded before the build, uploaded back after its checks; when it is there but cannot be downloaded, the build shows the numbers last published and does not write it, so a failed download never wipes it):
 
 ```json
 {"version":1,"since":1797235200,"updated":1797249600,
- "houses":{"eu-normal-alliance":[[2447,1797235200,63,17,76,69.6,null,"f",1797249600,11.6,3]]}}
+ "houses":{"eu-normal-alliance":[[2447,1797235200,63,17,76,69.6,null,"f",1797249600,11.6,3]]},
+ "app":{"since":1797235200,"houses":{}}}
 ```
 
 - `since`: when the record started (unix seconds); `updated`: the data's time at the last build.
 - Per house, one row a bargain: `[item, shown, price, units, resale, sales_per_day, outcome, seen, last, sold, reached]`: `shown` the collection it first appeared in; `price` its lowest price then and `resale` the 30-day median, in copper; `units` (`null` while sales a day were not measured) and `sales_per_day` then (`null` likewise); `outcome` `null` while followed, then `1` worked, `0` did not, `-1` not scored; `seen` the hours seen as a hexadecimal bit mask (bit *k*−1 for hour *k*, 72 bits); `last` the collection its sales were last counted at; `sold` the units sold since it was shown (two decimals); `reached` the first hour its lowest price stood at or above the resale price, `0` if none.
+- `app`: the same of the app's rule, `since` its own start; a file without it starts it.
 - Kept: the bargains shown in the last 30 days plus their 73 hours, at most 3,000 a house (the newest). A file that does not read, or of another version, starts the record again.

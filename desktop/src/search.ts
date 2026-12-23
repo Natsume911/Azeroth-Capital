@@ -124,6 +124,7 @@ const SETTINGS: { tab: SettingsTab; name: [string, string]; words: string }[] = 
   { tab: "strategia", name: ["Taglio e depositi della casa d'aste", "Auction fees"], words: "taglio cut deposito deposit commissioni fees punteggio score" },
   { tab: "dati", name: ["Fonte dei prezzi", "Price source"], words: "fonte source dati data umbral blizzard api tsm tradeskillmaster tk gg auctionhouse" },
   { tab: "dati", name: ["Aggiornamento automatico", "Automatic refresh"], words: "aggiornamento refresh aggiorna intervallo interval" },
+  { tab: "dati", name: ["Condividi i miei risultati", "Share my results"], words: "risultati results condivisione condividere sharing share privacy telemetria telemetry cosa viene mandato what is sent cancella delete" },
   { tab: "dati", name: ["Dati locali", "Local data"], words: "database cartella dei dati data folder storico history manutenzione maintenance" },
   { tab: "battlenet", name: ["Chiavi Battle.net", "Battle.net keys"], words: "battlenet battle net blizzard chiavi keys api credenziali credentials account collega link profili profiles" },
   { tab: "info", name: ["Versione e feedback", "Version and feedback"], words: "versione version aggiornamenti updates feedback discord licenza license fonti sources" },

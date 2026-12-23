@@ -7,7 +7,9 @@ import { ChevronLeft, Copy, Download, RotateCw, Search, TriangleExclamationPoint
 import { call } from "./bridge";
 import { L, Lf } from "./i18n";
 import * as Fmt from "./format";
-import { act, store, useLoad, useStore, type Page } from "./store";
+import { act, store, useLoad, useStore, type AppState, type Page } from "./store";
+import { DashboardData, useDashboard } from "./dashboard";
+import { hasCharacter } from "./start";
 import { SECTIONS, SETTINGS_ICON, placeTitle, sectionOf, tabTitle, type Section } from "./nav";
 import { engine, type Dashboard, type PlainErrorInfo } from "./generated/engine";
 import { Coins, Dialog, Disclosure, Segmented, Spinner, Tabs } from "./components/ui";
@@ -102,7 +104,8 @@ function Sidebar(p: { page: Page; dashboard?: Dashboard; onSearch: () => void })
         <NavItem title={tabTitle("settings")} icon={SETTINGS_ICON} active={p.page === "settings"} onClick={() => store.open("settings")} />
       </nav>
       <div class="sidebar-footer">
-        {p.dashboard && (
+        {/* Without a character there is no net worth to show, not one of zero. */}
+        {p.dashboard && hasCharacter(p.dashboard) && (
           <>
             <div class="label">{L("Patrimonio", "Net worth")}</div>
             <div class="worth">
@@ -207,8 +210,11 @@ function UpdateBanner() {
 /** Leaves the demo for the player's own data: the real database, the addon installed when the game is found, fresh prices. */
 async function startWithOwnData() {
   await call("app.set_demo", { on: false });
-  const app = store.app;
-  if (app?.wow_folder && app.addon_status !== "current") await call("app.install_addon").catch(() => undefined);
+  const app = await call<AppState>("app.state");
+  store.setApp(app);
+  // The demo was opened from the first window: region and faction first.
+  if (app.show_onboarding) return;
+  if (app.wow_folder && app.addon_status !== "current") await call("app.install_addon").catch(() => undefined);
   store.open("today");
   await call("app.refresh", { force: true });
 }
@@ -230,6 +236,7 @@ function DemoBanner() {
 
 function Banners() {
   const { app } = useStore();
+  const { data } = useDashboard();
   if (!app) return null;
   if (app.demo) return <DemoBanner />;
   const played = app.played_market;
@@ -250,7 +257,8 @@ function Banners() {
           </button>
         </div>
       )}
-      {app.game_restart_needed && (
+      {/* Before the first character "Connect the game" says it with the rest. */}
+      {app.game_restart_needed && hasCharacter(data) && (
         <div class="banner">
           <RotateCw size={18} />
           <div class="grow">
@@ -365,7 +373,7 @@ export function App() {
       // The search, from anywhere (Ctrl+K; ⌘K in a browser on a Mac).
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (!store.app?.show_onboarding) setSearching((open) => !open);
+        if (!store.app?.show_onboarding || store.app.demo) setSearching((open) => !open);
       }
       if (e.altKey && e.key === "ArrowLeft") store.goBack();
     };
@@ -387,22 +395,25 @@ export function App() {
   }
   const View = VIEWS[nav.page] ?? TodayPage;
   return (
-    <div class="shell">
-      <Sidebar page={nav.page} dashboard={dashboard.data} onSearch={() => setSearching(true)} />
-      <div class="main">
-        <Toolbar page={nav.page} dashboard={dashboard.data} />
-        <SectionTabs page={nav.page} />
-        <UpdateBanner />
-        <Banners />
-        <div class="content">
-          <View key={nav.page} />
+    <DashboardData.Provider value={dashboard}>
+      <div class="shell">
+        <Sidebar page={nav.page} dashboard={dashboard.data} onSearch={() => setSearching(true)} />
+        <div class="main">
+          <Toolbar page={nav.page} dashboard={dashboard.data} />
+          <SectionTabs page={nav.page} />
+          <UpdateBanner />
+          <Banners />
+          <div class="content">
+            <View key={nav.page} />
+          </div>
+          <StatusBar dashboard={dashboard.data} />
         </div>
-        <StatusBar dashboard={dashboard.data} />
+        {/* The demo is free to try: the first window waits until it is left. */}
+        {app.show_onboarding && !app.demo && <Onboarding />}
+        {searching && <SearchPalette onClose={() => setSearching(false)} />}
+        <ErrorDialog />
+        {store.toast && <div class="toast card">{store.toast}</div>}
       </div>
-      {app.show_onboarding && <Onboarding />}
-      {searching && <SearchPalette onClose={() => setSearching(false)} />}
-      <ErrorDialog />
-      {store.toast && <div class="toast card">{store.toast}</div>}
-    </div>
+    </DashboardData.Provider>
   );
 }

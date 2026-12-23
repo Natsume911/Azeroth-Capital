@@ -8,6 +8,7 @@ use std::time::Duration;
 pub enum Method {
     Get,
     Post,
+    Delete,
 }
 
 #[derive(Clone, PartialEq)]
@@ -60,6 +61,11 @@ impl HttpRequest {
             timeout: Duration::from_secs(20),
             max_body: SMALL_BODY,
         }
+    }
+
+    /// DELETE, without a body.
+    pub fn delete(url: impl Into<String>) -> HttpRequest {
+        HttpRequest { method: Method::Delete, url: url.into(), headers: Vec::new(), form: Vec::new(), body: None, timeout: Duration::from_secs(20), max_body: SMALL_BODY }
     }
 
     /// Accepts a larger response (full auction house dumps).
@@ -171,6 +177,13 @@ mod ureq_client {
             let result = match request.method {
                 Method::Get => {
                     let mut req = self.agent.get(&request.url).header("User-Agent", agent);
+                    for (k, v) in others() {
+                        req = req.header(k.as_str(), v.as_str());
+                    }
+                    req.config().timeout_global(Some(request.timeout)).build().call()
+                }
+                Method::Delete => {
+                    let mut req = self.agent.delete(&request.url).header("User-Agent", agent);
                     for (k, v) in others() {
                         req = req.header(k.as_str(), v.as_str());
                     }

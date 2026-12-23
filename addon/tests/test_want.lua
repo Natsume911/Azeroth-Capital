@@ -41,6 +41,8 @@ C_Item.GetItemCount = function(id) return inBags[id] or 0 end
 mock.cachedItems[15210], mock.cachedItems[2447] = true, true
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- (An account past its first login: Today does not open by itself.)
+AzerothCapitalDB.guide = { done = 1 }
 mock.fire("PLAYER_LOGIN")
 mock.fire("PLAYER_ENTERING_WORLD", true, false)
 local ah = mock.installBlizzardFrames()

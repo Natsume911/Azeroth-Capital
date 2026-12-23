@@ -77,6 +77,8 @@ AzerothCapitalDB = {
 					["name"] = "Merchant's Favor",
 				},
 			},
+			["ends"] = {
+			},
 			["equipped"] = {
 				[1] = {
 					["b"] = true,
@@ -117,6 +119,8 @@ AzerothCapitalDB = {
 			["name"] = "Liraen",
 			["play"] = {
 				[20428] = "641:3865:0:0:0:4:0:0:96",
+			},
+			["posts"] = {
 			},
 			["professions"] = {
 				[1] = {
@@ -786,12 +790,20 @@ AzerothCapitalDB = {
 			["urgent"] = true,
 		},
 		[2] = {
+			["action"] = "today",
+			["at"] = 1765000000,
+			["key"] = "first",
+			["kind"] = "scan",
+			["text"] = "Il tuo primo passo: Affari col mercante: 3 sotto il suo prezzo · Circa +2s 32c in ~10 min · molto probabile",
+			["urgent"] = true,
+		},
+		[3] = {
 			["action"] = "vendor:90001",
 			["at"] = 1765000003,
 			["kind"] = "vendor",
 			["text"] = "Vendor flip: Thorium Test Bar ×10, investi 20s, guadagni 10s dal mercante",
 		},
-		[3] = {
+		[4] = {
 			["action"] = "vendor:765",
 			["at"] = 1765001003,
 			["kind"] = "vendor",
@@ -1105,6 +1117,16 @@ AzerothCapitalDB = {
 		["alertSound"] = true,
 		["autoScan"] = false,
 		["tooltip"] = true,
+	},
+	["share"] = {
+		["id"] = "Demo0000000000000Card0",
+		["key"] = "DemoSecret00000000000000000000000000Harness",
+		["w"] = {
+			["2025-W49"] = {
+				["b"] = 71309,
+				["v"] = "0.7.0",
+			},
+		},
 	},
 	["under"] = {
 		["eu/normal/alliance"] = {

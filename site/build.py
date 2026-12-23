@@ -46,6 +46,7 @@ sys.path.insert(0, HERE)
 from content import DUNGEON_LORE, ICONS, MARKET_TEXT, T  # noqa: E402
 from content_pages import CATEGORIES, CATEGORY_MIN, CATEGORY_TEXT, FARMING_BLOCK, LEVELING_BLOCK, PROF_HUB, PROFESSION_IT, SITE_TEXT  # noqa: E402
 import freshness  # noqa: E402
+import learned  # noqa: E402
 import market  # noqa: E402
 import reliability  # noqa: E402
 import scorecard  # noqa: E402
@@ -471,6 +472,8 @@ class Page:
         self.preload = kw.get("preload", "")
         self.nav = kw.get("nav", "")
         self.script = kw.get("script", "")
+        # A script of its own among the assets (the share page's).
+        self.asset_script = kw.get("asset_script", "")
         # Only the app's page has a script of its own (motion.js); every
         # other page stays still.
         self.motion = kw.get("motion", key in MOTION_KEYS)
@@ -517,6 +520,8 @@ def og_image(p):
 CSS = ""  # the stylesheet's file name under assets/, with its hash
 MJS = ""  # the price pages' script, the same way
 HJS = ""  # the app page's script (motion.js), the same way
+SJS = ""  # the share page's script (share.js), the same way
+LEARNED = None  # what the shared results teach (learned.py), when there is a file
 MARKET = None  # the market data (market.Market) when MARKET_DATA is set
 SCORE = None  # the bargain scorecard's numbers (scorecard.summary), with MARKET
 SCORE_DOC = None  # and its record (scorecard.json.gz), brought up to date
@@ -833,10 +838,12 @@ def footer(p):
         col(t["foot_product"], [(t["nav_addon"], p.href(L, "addon/")), (t["nav_app"], p.href(L, "app/")), (t["nav_enchanting"], p.href(L, "enchanting/")), (t["nav_download"], p.href(L, "download/"))])
         + col(t["foot_resources"], ([(t["nav_prices"], p.href("en", "prices/")), (t["nav_reports"], p.href("en", "reports/"))] if MARKET else [])
               + ([(MT["live_title"], p.href(L, "guides/", "#live"))] if MARKET and live_hubs() else []) + [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/"))])
-        + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
+        + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), (t["nav_share"], p.href(L, "share/")), (t["nav_results"], p.href(L, "results/")), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
         + col(t["foot_legal"], [(t["nav_privacy"], p.href(L, "privacy/"))])
     )
     script = f"<script>{p.script}</script>\n" if p.script else ""
+    if p.asset_script:
+        script += f'<script src="{p.asset(p.asset_script)}" defer></script>\n'
     if p.motion:
         # Without its script the page is whole and still: nothing waits for it.
         script += f'<script src="{p.asset(HJS)}" defer onerror="{MOTION_GONE}"></script>\n'
@@ -1836,6 +1843,111 @@ def feedback_page(lang):
         t["fb_public"], t["fb_tip"],
         f"## {t['fb_other_title']}\n\n" + "\n".join(f"- **{a}**: {b} {other_links[k]}" for a, b, k in t["fb_other"]),
     ])
+    return p
+
+
+def share_page(lang):
+    """/share/: where a player without the app pastes the card /ac share
+    shows (assets/share.js reads it in the browser, sends and deletes)."""
+    t = T[lang]
+    key = "share/"
+    title, description = t["page"][key]
+    p = Page(lang, key, title, description, crumbs=[(t["nav_share"], key)], asset_script=SJS)
+    steps = "".join(f'<li><span class="n">{i + 1}</span><p>{esc(x)}</p></li>' for i, x in enumerate(t["sh_steps"]))
+    holds = "".join(f'<tr><th scope="row">{esc(a)}</th><td>{esc(b)}</td></tr>' for a, b in t["sh_in"])
+    p.body = page_hero(p, "", t["sh_h1"], t["sh_lead"], narrow=True) + f"""
+<section class="section tight">
+  <div class="wrap narrow">
+    <ol class="steps-grid">{steps}</ol>
+    <p class="note">{esc(t['sh_app'])}</p>
+    <p id="share-state" class="fb-status" role="status" aria-live="polite"></p>
+    <noscript><p class="note">{esc(t['sh_noscript'])}</p></noscript>
+    <form id="share-form" class="fb-form" data-words="{esc(json.dumps(t['sh_words'], ensure_ascii=False))}">
+      <div class="field">
+        <label for="share-text">{esc(t['sh_box'])}</label>
+        <textarea id="share-text" rows="7" spellcheck="false" autocomplete="off" aria-describedby="share-hint"></textarea>
+        <p class="hint" id="share-hint">{esc(t['sh_box_hint'])}</p>
+      </div>
+      <div id="share-about" class="share-about" hidden>
+        <h2>{esc(t['sh_about_title'])}</h2>
+        <div data-cards></div>
+        <details><summary>{esc(t['sh_exact'])}</summary><pre id="share-exact" tabindex="0"></pre></details>
+      </div>
+      <div class="fb-actions"><button id="share-send" class="btn primary" type="submit" disabled>{esc(t['sh_send'])}</button><button id="share-delete" class="btn" type="button" disabled>{esc(t['sh_delete'])}</button></div>
+      <p class="hint">{esc(t['sh_delete_hint'])}</p>
+      <p id="share-status" class="fb-status" role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+<section class="section alt">
+  <div class="wrap narrow">
+    {section_head(t['sh_in_title'])}
+    <div class="table-wrap"><table class="req">{holds}</table></div>
+    <p class="note">{esc(t['sh_use'])} <a href="{p.href(lang, 'results/')}">{esc(t['nav_results'])}</a> · <a href="{p.href(lang, 'privacy/')}">{esc(t['nav_privacy'])}</a></p>
+  </div>
+</section>"""
+    p.md = "\n\n".join([
+        f"# {t['sh_h1']}", t["sh_lead"], f"## {t['sh_steps_title']}\n\n" + "\n".join(f"{i + 1}. {x}" for i, x in enumerate(t["sh_steps"])),
+        t["sh_app"], f"## {t['sh_in_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["sh_in"]), t["sh_delete_hint"],
+        f"{t['sh_use']}\n\n- {t['nav_results']}: {url(lang, 'results/')}\n- {t['nav_privacy']}: {url(lang, 'privacy/')}",
+    ])
+    return p
+
+
+def results_page(lang):
+    """/results/: what the shared results add up to (learned.json, written
+    by learned.py from the cards). Under learned.PUBLIC_PLAYERS players, or
+    without the file, only how many are missing."""
+    t = T[lang]
+    key = "results/"
+    title, description = t["page"][key]
+    p = Page(lang, key, title, description, crumbs=[(t["nav_results"], key)])
+    d = LEARNED or {"shared": 0, "players": 0}
+    least = learned.PUBLIC_PLAYERS
+    blocks, md = [], []
+
+    def percent(x):
+        return f"{x * 100:.0f}%"
+
+    def table(head, sub, columns, rows):
+        if not rows:
+            return
+        cols = "".join(f'<th scope="col">{esc(c)}</th>' for c in columns)
+        body = "".join(f'<tr><th scope="row">{esc(a)}</th>' + "".join(f"<td>{esc(x)}</td>" for x in rest) + "</tr>" for a, *rest in rows)
+        blocks.append(f'<h2>{esc(head)}</h2>' + (f"<p>{esc(sub)}</p>" if sub else "") + f'<div class="table-wrap"><table class="houses"><thead><tr>{cols}</tr></thead><tbody>{body}</tbody></table></div>')
+        md.append(f"## {head}" + (f"\n\n{sub}" if sub else "") + "\n\n" + "\n".join("- " + a + ": " + ", ".join(f"{c} {x}" for c, x in zip(columns[1:], rest)) for a, *rest in rows))
+
+    if d["players"] < least:
+        missing = least - d["shared"]
+        lead = t["rs_wait"] if missing <= 0 else t["rs_few_one"].format(min=least) if missing == 1 else t["rs_few"].format(min=least, n=missing)
+    else:
+        lead = t["rs_so_far"].format(players=d["players"], weeks=len(d["weeks"]), week=d["checked"])
+        pace = [(t["rs_kinds"]["c"], f"{int(b)}-{int(b) + 4}" if int(b) else "1-4", f'{e["hour"]:.0f}', str(e["players"])) for b, e in sorted(d["pace"]["c"].items(), key=lambda x: int(x[0]))]
+        pace += [(t["rs_kinds"][k], "", f'{d["pace"][k]["hour"]:.0f}', str(d["pace"][k]["players"])) for k in ("o", "f") if d["pace"].get(k)]
+        table(t["rs_pace_title"], t["rs_pace_sub"], t["rs_pace_head"], pace)
+        rows = []
+        for kind in learned.KINDS:
+            e = d["advice"].get(kind) or {}
+            if e:
+                rows.append((t["rs_advice"][kind], *(percent(e[k]["factor"]) if k in e else "—" for k in ("gold", "minutes")), str(max(x["players"] for x in e.values()))))
+        table(t["rs_advice_title"], t["rs_advice_sub"], t["rs_advice_head"], rows)
+        table(t["rs_goals_title"], "", t["rs_goals_head"],
+              [(f"{int(k) * 10}-{int(k) * 10 + 9}%" if k != "9" else "90%+", percent(e["came"]), str(e["players"])) for k, e in sorted(d["goals"].items())])
+        if not blocks:
+            lead += " " + t["rs_none"]
+    rules = "".join(f"<li>{esc(x)}</li>" for x in t["rs_rules"])
+    p.body = page_hero(p, "", t["rs_h1"], t["rs_lead"], narrow=True) + f"""
+<section class="section tight">
+  <div class="wrap narrow prose">
+    <p><strong>{esc(lead)}</strong></p>
+    {"".join(blocks)}
+    <h2>{esc(t['rs_rules_title'])}</h2>
+    <ul>{rules}</ul>
+    <p>{esc(t['rs_ask'])} <a href="{p.href(lang, 'share/')}">{esc(t['nav_share'])}</a> · <a href="{p.href(lang, 'privacy/')}">{esc(t['nav_privacy'])}</a></p>
+  </div>
+</section>"""
+    p.md = "\n\n".join([f"# {t['rs_h1']}", t["rs_lead"], lead, *md, f"## {t['rs_rules_title']}\n\n" + "\n".join(f"- {x}" for x in t["rs_rules"]),
+                        f"{t['rs_ask']}\n\n- {t['nav_share']}: {url(lang, 'share/')}\n- {t['nav_privacy']}: {url(lang, 'privacy/')}"])
     return p
 
 
@@ -2856,12 +2968,12 @@ def score_line(p, where="all"):
     return f'<p class="hint score-line">{esc(text.rstrip("."))} (<a href="{p.href("en", SCORE_KEY)}">{esc(MT["sc_method"])}</a>).</p>'
 
 
-def score_periods():
-    """The scorecard's columns: [(days, heading)]. Before a period's days
-    have all been scored it is headed "Since <first results>", and two such
-    periods are the same numbers: only the longest is kept."""
-    since = MT["sc_period_since"].format(date=short_day(datetime.datetime.fromtimestamp(SCORE["first"], datetime.timezone.utc).date().isoformat()))
-    full = [(d, MT["sc_period"].format(days=d)) for d in scorecard.PERIODS if SCORE["now"] - SCORE["first"] >= d * scorecard.DAY]
+def score_periods(s):
+    """The columns of a scorecard `s`: [(days, heading)]. Before a period's
+    days have all been scored it is headed "Since <first results>", and two
+    such periods are the same numbers: only the longest is kept."""
+    since = MT["sc_period_since"].format(date=short_day(datetime.datetime.fromtimestamp(s["first"], datetime.timezone.utc).date().isoformat()))
+    full = [(d, MT["sc_period"].format(days=d)) for d in scorecard.PERIODS if s["now"] - s["first"] >= d * scorecard.DAY]
     return full + ([(scorecard.PERIODS[-1], since)] if len(full) < len(scorecard.PERIODS) else [])
 
 
@@ -2876,11 +2988,45 @@ def score_md(c):
     return f"{c[0]:,} shown, {c[1]:,} scored, {c[2]:,} worked" + (f" ({sh * 100:.0f}%)" if sh is not None else f" ({MT['sc_too_few']})")
 
 
-def score_table(first_col, rows, periods):
-    """A table of the scorecard: `rows` [(row heading HTML, where, bucket)]."""
+def score_big(s):
+    """The sentence that says a scorecard's 7-day result, or when it comes."""
+    kind, value = scorecard.headline(s)
+    if kind == "waiting":
+        return MT["sc_waiting"].format(date=score_day(value, hour=True), since=score_day(s["since"] or s["now"]))
+    if kind == "none":
+        return MT["sc_none"].format(seen=scorecard.MIN_SEEN, window=scorecard.WINDOW)
+    if kind == "pending":
+        return MT["sc_pending"].format(first=score_day(s["first"]), date=score_day(value))
+    if kind == "few":
+        return MT["sc_few"].format(scored=f"{value[1]:,}", min=scorecard.MIN_SCORED)
+    _shown, scored, worked = value
+    return MT["sc_share"].format(n=scorecard.in_ten(worked, scored), worked=f"{worked:,}", scored=f"{scored:,}", pct=f"{worked / scored * 100:.0f}%")
+
+
+def score_app_section():
+    """The app's own rule beside the pages' list: its sentence, and its
+    table once something is scored. ("", []) without its numbers."""
+    s = SCORE.get("app")
+    if not s:
+        return "", []
+    big = score_big(s)
+    table, md = "", [f"## {MT['sc_app_title']}", MT["sc_app_lead"], big]
+    if s["scored"]:
+        periods = score_periods(s)
+        buckets = ["all"] + [b for b in scorecard.BUCKETS if any(scorecard.counts(s, d, "all", b)[0] for d, _h in periods)]
+        table = score_table(MT["sc_col_kind"], [(esc(MT["sc_bucket_" + b]), "all", b) for b in buckets], periods, s)
+        for d, head in periods:
+            md.append(f"{head}:\n\n" + "\n".join(f"- {MT['sc_bucket_' + b]}: {score_md(scorecard.counts(s, d, 'all', b))}" for b in buckets))
+    return (f'<section class="section tight"><div class="wrap"><h2 class="lists-title">{esc(MT["sc_app_title"])}</h2>'
+            f'<p class="list-note">{esc(MT["sc_app_lead"])}</p><p>{esc(big)}</p>{table}</div></section>'), md
+
+
+def score_table(first_col, rows, periods, s=None):
+    """A table of a scorecard (the pages' own without `s`): `rows` [(row
+    heading HTML, where, bucket)]."""
     groups = "".join(f'<th scope="colgroup" colspan="4">{esc(head)}</th>' for _d, head in periods)
     cols = "".join(f'<th scope="col">{esc(MT[k])}</th>' for _d in periods for k in ("sc_col_shown", "sc_col_scored", "sc_col_worked", "sc_col_share"))
-    body = "".join(f'<tr><th scope="row">{head}</th>' + "".join(score_cells(scorecard.counts(SCORE, d, where, b)) for d, _h in periods) + "</tr>"
+    body = "".join(f'<tr><th scope="row">{head}</th>' + "".join(score_cells(scorecard.counts(s or SCORE, d, where, b)) for d, _h in periods) + "</tr>"
                    for head, where, b in rows)
     return (f'<div class="table-wrap"><table class="houses scorecard"><thead><tr><th scope="col" rowspan="2">{esc(first_col)}</th>{groups}</tr>'
             f"<tr>{cols}</tr></thead><tbody>{body}</tbody></table></div>")
@@ -2955,24 +3101,13 @@ def scorecard_page():
     m, s = MARKET, SCORE
     p = Page("en", SCORE_KEY, MT["sc_title"], MT["sc_description"], crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["sc_h1"], SCORE_KEY)],
              nav="prices/", og_name="en-prices.png", lastmod=m.today)
-    kind, value = scorecard.headline(s)
-    if kind == "waiting":
-        big = MT["sc_waiting"].format(date=score_day(value, hour=True), since=score_day(s["since"]))
-    elif kind == "none":
-        big = MT["sc_none"].format(seen=scorecard.MIN_SEEN, window=scorecard.WINDOW)
-    elif kind == "pending":
-        big = MT["sc_pending"].format(first=score_day(s["first"]), date=score_day(value))
-    elif kind == "few":
-        big = MT["sc_few"].format(scored=f"{value[1]:,}", min=scorecard.MIN_SCORED)
-    else:
-        _shown, scored, worked = value
-        big = MT["sc_share"].format(n=scorecard.in_ten(worked, scored), worked=f"{worked:,}", scored=f"{scored:,}", pct=f"{worked / scored * 100:.0f}%")
+    big = score_big(s)
     # Before any result, nothing but the rule and the date: no count at all.
     following = MT["sc_open"].format(n=f'{s["open"]:,}') if s["open"] and s["scored"] else ""
     md = [f"# {MT['sc_h1']}", MT["sc_lead"], updated_text(), big + (" " + following if following else "")]
     tables = ""
     if s["scored"]:
-        periods = score_periods()
+        periods = score_periods(s)
         buckets = [b for b in scorecard.BUCKETS if any(scorecard.counts(s, d, "all", b)[0] for d, _h in periods)]
         all_rows = [(esc(MT["sc_bucket_all"]), "all", "all")] + [(esc(MT["sc_bucket_" + b]), "all", b) for b in buckets]
         house_rows = [(house_link(p, h["key"]), h["key"], "all") for h in m.houses if any(scorecard.counts(s, d, h["key"])[0] for d, _h in periods)]
@@ -2992,16 +3127,19 @@ def scorecard_page():
                 f"- {m.label(where)}: {score_md(scorecard.counts(s, d, where))}" for _x, where, _b in house_rows))
         md += [MT["sc_split_note"], MT["sc_table_note"].format(min=scorecard.MIN_SCORED)]
     how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["sc_how"])
+    app_html, app_md = score_app_section()
     rel_html, rel_md = reliability_section()
     p.body = f"""<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['sc_kicker'])}</p>
   <h1>{esc(MT['sc_h1'])}</h1><p class="lead">{esc(MT['sc_lead'])}</p>{updated_html()}
   <p class="score-big">{esc(big)}</p>{f'<p class="hint">{esc(following)}</p>' if following else ""}
 </div></section>
 {tables}
+{app_html}
 <section class="section alt"><div class="wrap">{section_head(MT['sc_how_title'])}<div class="trust-grid two">{how}</div></div></section>
 {rel_html}
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
 {market_cfg(p, "scorecard")}"""
+    md += app_md
     md += [f"## {MT['sc_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["sc_how"])] + rel_md + [MT["attribution"]]
     p.md = "\n\n".join(md)
     return p
@@ -4692,7 +4830,7 @@ FACTS = [
     "Price: free. No paid features, no subscription, no account, no ads. The addon's source is visible (all rights reserved), as Blizzard's add-on policy requires.",
     "It does not automate: every purchase, post, cancel and craft is the player's click on the game's own button, as Blizzard's add-on policy requires. By itself it only searches and scans, writes a quantity or a price in the game's boxes, collects the auction house's mail and takes the plan's reagents from the bank. No sniper, no fast buying.",
     "Enchanting services: an alert when someone in chat asks for an enchant the player can make, the materials and price, a whisper prepared for the player to send, and every service logged without names. It never sends messages or invites anyone.",
-    "Data stays on the player's computer. Prices come from the in-game scan, Umbral Market, the Blizzard API with the player's own credentials, or Auctionator's own prices; each house's sales a day are measured by auctionhouse.tk.gg; world data from Efficient Games (CC BY 4.0).",
+    "Nothing leaves the player's computer unless they say yes to sharing their results (weekly totals with no names, deleted on request). Prices come from the in-game scan, Umbral Market, the Blizzard API with the player's own credentials, or Auctionator's own prices; each house's sales a day are measured by auctionhouse.tk.gg; world data from Efficient Games (CC BY 4.0).",
     "The addon works on its own; the app adds the production plan, sales a day, forecasts, alerts and accounting.",
 ]
 
@@ -4743,7 +4881,7 @@ def short_answers(guides):
     qa += [
         ("Is Azeroth Capital free?", "Yes: the addon and the app are free, with no paid features, no subscription, no account and no ads."),
         ("Is Azeroth Capital safe and allowed?", "It follows Blizzard's add-on policy: every purchase, post, cancel and craft is the player's own click on the game's button, "
-         f"nothing is automated, and the data stays on the player's computer; the addon's source is visible. {url('en', 'faq/')}"),
+         f"nothing is automated, and nothing leaves the player's computer unless they say yes; the addon's source is visible. {url('en', 'faq/')}"),
         ("How do I install it?", f"From CurseForge ({CURSEFORGE}) or as a .zip from {url('en', 'download/')}; the optional app for Mac and Windows is on the same page."),
         ("What does the app add to the addon?", "The addon works alone in the game. The free app adds a daily plan, prices for every house of your ruleset, sales a day measured at your house, forecasts and accounting."),
         ("Where do the prices come from?", "The price pages: Blizzard's official World of Warcraft API, read every hour for every auction house. In game: your own scans, "
@@ -4821,6 +4959,8 @@ def llms(pages, guides, full):
         f"- [About the project]({twin('en', 'about/')})",
         f"- [Press kit: descriptions, facts, logos and screenshots]({twin('en', 'press/')})",
         f"- [Send feedback]({twin('en', 'feedback/')})",
+        f"- [Share your results: the page where the addon's card is read, sent or deleted]({twin('en', 'share/')})",
+        f"- [What players' results say]({twin('en', 'results/')})",
         f"- [Privacy]({twin('en', 'privacy/')})",
         f"- [Changelog, latest versions]({twin('en', 'changelog/')})",
         f"- [Security notes]({RAW}/docs/SECURITY.md)",
@@ -5001,15 +5141,20 @@ def copy_assets():
     CSS = "build/site-" + hashlib.sha256(css).hexdigest()[:12] + ".css"
     with open(os.path.join(dst, CSS), "wb") as f:
         f.write(css)
-    global HJS
-    with open(os.path.join(src, "motion.js"), "rb") as f:
-        js = f.read()
-    # Published without its comments and indentation (it has no string or
-    # expression that holds "/*" or starts a line with "//").
-    js = b"\n".join(x for x in (line.strip() for line in re.sub(rb"/\*.*?\*/", b"", js, flags=re.S).split(b"\n")) if x and not x.startswith(b"//")) + b"\n"
-    HJS = "build/motion-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
-    with open(os.path.join(dst, HJS), "wb") as f:
-        f.write(js)
+
+    def script(name):
+        with open(os.path.join(src, name + ".js"), "rb") as f:
+            js = f.read()
+        # Published without its comments and indentation (it has no string or
+        # expression that holds "/*" or starts a line with "//").
+        js = b"\n".join(x for x in (line.strip() for line in re.sub(rb"/\*.*?\*/", b"", js, flags=re.S).split(b"\n")) if x and not x.startswith(b"//")) + b"\n"
+        path = f"build/{name}-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
+        with open(os.path.join(dst, path), "wb") as f:
+            f.write(js)
+        return path
+
+    global HJS, SJS
+    HJS, SJS = script("motion"), script("share")
     global MJS
     if MARKET:
         with open(os.path.join(src, "market.js"), "rb") as f:
@@ -5032,7 +5177,8 @@ def write(rel_path, text):
 # addon's pages never shows the app's demo market.
 OG_SHOT = {"app/": "production"}
 OG_KICKER = {"addon/": "nav_addon", "app/": "nav_app", "enchanting/": "nav_enchanting", "download/": "nav_download", "guides/": "nav_guides",
-             "faq/": "nav_faq", "changelog/": "nav_changelog", "about/": "nav_about", "privacy/": "nav_privacy", "feedback/": "nav_feedback", "press/": "nav_press"}
+             "faq/": "nav_faq", "changelog/": "nav_changelog", "about/": "nav_about", "privacy/": "nav_privacy", "feedback/": "nav_feedback", "press/": "nav_press",
+             "share/": "nav_share", "results/": "nav_results"}
 
 
 def all_pages(guides):
@@ -5042,7 +5188,7 @@ def all_pages(guides):
     for lang in LANGS:
         pages += [home(lang, guides), addon_page(lang, guides), app_page(lang), enchanting_page(lang), download_page(lang),
                   guides_page(lang, guides), faq_page(lang), changelog_page(lang, versions, chg_date), about_page(lang), privacy_page(lang),
-                  feedback_page(lang), press_page(lang)]
+                  feedback_page(lang), share_page(lang), results_page(lang), press_page(lang)]
         pages += [guide_page(lang, g, guides) for g in guides[lang]]
     for p in pages:
         if not p.og_title:
@@ -5094,7 +5240,10 @@ def main():
     if REDIRECT_TO:
         build_redirects(REDIRECT_TO, guides)
         return
-    global MARKET, SCORE, SCORE_DOC, RELIABILITY
+    global MARKET, SCORE, SCORE_DOC, RELIABILITY, LEARNED
+    # What the shared results teach, worked out once a day (learned.yml;
+    # optional: without the file the results page says how many are missing).
+    LEARNED = learned.read(os.environ.get("LEARNED") or os.path.join(os.environ.get("MARKET_DATA") or HERE, "learned.json"))
     MARKET = market.load(os.environ.get("MARKET_DATA"), os.environ.get("SLUG_REGISTRY"))
     if MARKET:
         # The reliability tables, worked out by the engine once a day

@@ -150,7 +150,8 @@ end
 -- auction house's step, else the profession window's. nil elsewhere.
 function N.Next()
 	local A, K = ns.NativeAuction, ns.NativeCraft
-	local did = A and A.Next and A.Next()
+	local S = ns.Session
+	local did = A and A.Next and A.Next(S and S.KeySide and S.KeySide())
 	if did then return did end
 	return K and K.Next and K.Next() or nil
 end
@@ -205,6 +206,16 @@ local function coins(c) return ns.Coins(c) end
 
 local function bags(itemID)
 	return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, false)) or 0
+end
+
+-- An item's price beside advice that has no number of its own («Tienilo»,
+-- «Apri Alchimia una volta»): one unit's, and what the bags hold of it is
+-- worth when that is more: «6× 2g 71s = 16g 26s».
+function N.PriceText(itemID, price)
+	price = tonumber(price)
+	if not positive(price) then return nil end
+	local n = bags(itemID)
+	return n > 1 and string.format("%d× %s = %s", n, coins(price), coins(price * n)) or coins(price)
 end
 
 -- How fast a lot sells, in words: the app's measure for the item, else the

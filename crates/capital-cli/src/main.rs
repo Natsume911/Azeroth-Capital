@@ -334,8 +334,8 @@ enum Command {
     /// The record of your own results: your auctions by length (sold,
     /// expired, cancelled, deposits lost), what the app said would sell
     /// within the day and how often it did, the price you were paid against
-    /// the price advised. Over the last 30 days; nothing leaves this
-    /// computer.
+    /// the price advised. Over the last 30 days; this command sends
+    /// nothing.
     Track,
     /// Set your market and game folder once, e.g.
     /// `capital setup --market eu/rp/alliance --language en`.
@@ -1605,7 +1605,7 @@ fn mib(bytes: i64) -> String {
 }
 
 fn print_lives(s: &capital_engine::LivesState) {
-    println!("Auction lives at {} (from the hourly Battle.net scans; nothing leaves this computer).", s.market);
+    println!("Auction lives at {} (from the hourly Battle.net scans; never shared).", s.market);
     match s.last_scan {
         Some(at) => println!("Last scan: {} UTC; {}.", show_day(at), if s.tracking { "following the auctions" } else { "not following now (no scan in the last three hours)" }),
         None => println!("No scan of this house yet (they need Battle.net keys)."),

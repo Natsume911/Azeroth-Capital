@@ -10,7 +10,8 @@
   gap: 8px;
 }
 .tr-cross {
-  margin-left: 6px;
+  flex: none;
+  align-self: flex-end;
 }
 .tr-warning {
   flex: none;

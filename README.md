@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>Auction house addon and gold-making terminal for World of Warcraft: Forever.</b><br>
-  In-game addon · desktop app for macOS and Windows · free · your data stays on your computer<br>
+  In-game addon · desktop app for macOS and Windows · free · nothing leaves your computer unless you say yes<br>
   <a href="https://azerothcapital.com/"><b>azerothcapital.com</b></a> · <a href="https://azerothcapital.com/download/">Download</a> · <a href="https://azerothcapital.com/guides/">Guides</a> · <a href="https://discord.gg/Mbw7CKqhy">Discord</a> · <a href="https://azerothcapital.com/it/">Italiano</a>
 </p>
 
@@ -35,7 +35,7 @@ Enchanters on WoW: Forever spend hours watching a tiny Trade chat for someone wh
 - **Trade with confidence.** At the trade window one line reminds you what they asked and which materials they put in, and warns you when the gold offered is below what your own materials are worth.
 - **Know what pays.** Every service is logged with what you received, the value and the cost of your own materials, and the tip. The app's new *Services* page (Trade → Services) counts the requests seen per hour you listened, and for every enchant you can't make yet it gives a verdict: *asked for and you can't make it*, *rarely asked for* or *not enough listening*. It also tells you the formula's price and where to get it. Learn the formulas people actually ask for.
 - **Looking for an enchant?** Pick it in the addon. You see what the materials cost today and which enchanters offered it in chat in the last half hour, and one click prepares the whisper to them.
-- **Private by design.** No name or message from chat is ever saved. The addon only reads your own chat (your layer, your city, while you play) and talks to no server.
+- **Private by design.** No name or message from chat is ever saved. The addon only reads your own chat (your layer, your city, while you play) and has no internet access.
 
 In game: the terminal's new *Services* tab (`/ac servizi`), or the requests panel (`/ac ench`).
 
@@ -54,7 +54,8 @@ In game: the terminal's new *Services* tab (`/ac servizi`), or the requests pane
 - **Selling services**: for enchanters, the requests you can fulfil come to you, with an alert, the price and a reply ready to send; the app tells you which formulas are asked for (see *New in 0.12* above).
 - **Does it automate?** No: one click or key press per action, as Blizzard's add-on policy requires; no sniper, no fast buying.
 - **Works with** Auctionator (shopping lists, prices, selling tab). No TradeSkillMaster account, groups or operations needed.
-- **Cost**: free, no account, no ads; your data stays on your computer.
+- **Cost**: free, no account, no ads.
+- **Your data**: nothing leaves your computer unless you say yes.
 
 ## How it plays by the rules
 
@@ -62,7 +63,7 @@ In game: the terminal's new *Services* tab (`/ac servizi`), or the requests pane
 - **It advises, you decide.** The price check when you sell, the margins check and the plan say what they see and why; the game's own buttons stay yours.
 - **No fast buying.** There is no sniper: purchases stay within the price ceiling and the spending limit of your plan.
 - **Free, no account.** No subscription, no paid features, no ads, no sign-up.
-- **Your data stays on your computer.** The addon has no internet access (no addon does). The only thing it says to anyone is its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. The sellers' names the auction house shows (public in the game) are kept on your computer for 30 days, to tell you who undercuts you; another switch turns that off and clears them.
+- **Nothing leaves your computer unless you say yes.** The app asks once whether you want to share your results, with two equal buttons; without a yes it sends nothing about you, and a yes can be taken back, with everything sent deleted ([what is sent and why](docs/SHARED-RESULTS.md)). The addon has no internet access (no addon does). The only thing it says to anyone is its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. The sellers' names the auction house shows (public in the game) are kept on your computer for 30 days, to tell you who undercuts you; another switch turns that off and clears them.
 
 ## Features
 
@@ -109,7 +110,7 @@ The app opens on **Today**: what to do now to make gold, in plain words, at one 
 
 ### In game (addon)
 - **Automatic sync**: when the game saves (`/reload`, logout), the app imports the data and prepares the new lists for the addon, also after every market refresh. The addon updates together with the app; when an update adds new files, the app tells you to quit and restart WoW, because `/reload` is not enough.
-- **To start, for a new player**: at the first login a card of four steps (*Character detected*, *Professions detected*, *Open the auction house*, *Your first opportunity*), each ticked as it happens, ends with one recommendation at your market's prices, what it earns and how sure, and a button that does its first step. No README, no command, no app needed; it never shows again once done, and returning players never get it. `/ac start` or a Shift-click on the minimap button brings it back.
+- **To start, for a new player**: at the first login *Today* opens with two or three steps (a profession to open once, the auction house, a goal), each ticked as it happens. The first scan's end says the best thing to do with what it earns, and *Today* has the button that does its first step. No README, no command, no app needed; it never opens by itself again, and returning players never get it. `/ac start` opens it any time.
 - **Inside the game's own windows, no window of the addon's own**: what to do, where you already look.
   - *Item tooltips*: the same three lines for every item: what to do with it, with its one number on the right (*Craft 5 — +60s*, *Sell 7 at 60c — 3s 98c*, *Buy up to 20, max 12s — +1g*, *Disenchant it — ~94s*, *Keep it for your Alchemy path*), at most one short line of why (*Sells within the day*), then *Shift: details*. Green earns, amber is a caution, red loses, grey is information. Shift shows the rest (the price and sales a day, the options side by side, events, references, the gear's stats, a recipe's figures).
   - *Profession window*: a slim bar over the window shows your skill on its way to 300 with the rank's cap and each stretch, the next step and what a skill point costs (*Next: 20 × Minor Healing Potion, 62 to 75 · about 1s 24c a point · at 75: learn Journeyman at the trainer*); a click picks the recipe. Each recipe of the game's list shows its profit per craft (green when it pays, red when it loses), *craft 5* on the plan's recipes and *to level* on the path's next one; picking a planned recipe writes the plan's count in the game's quantity box, and the recipe's pane says *Craft 5 · earns about 60s*. You press the game's Create.
@@ -125,7 +126,7 @@ The app opens on **Today**: what to do now to make gold, in plain words, at one 
 - **The path to 300 of each profession**: its next recipe marked *to level* in the game's list with the crafts its stretch takes written in the count box, and the recipe's pane with the next step, what it costs a skill point at your auction house's prices and, with Shift, the rest of the rank and of the path; the ranks and where to learn them (trainer, book or quest), the recipes to learn and where (your trainer's own skill and price, or the item to buy and what it costs today); the next step's shopping, recipes included, goes on the list over the auction house's search by itself. When the next recipe is still to learn, the profession window and the Next step key say so first (*To level: first learn … at the trainer (from skill 250, to be confirmed), then 10 crafts to 260.*); with Shift the recipe's pane shows what else the path weighed for the stretch. It needs no desktop app: the addon works it out from the recipes the game lists, the game's skill thresholds and your scan's prices; with the app the path also sells what the market takes of each product.
 - **Windows like the game's**: the addon's own windows drag by their title bar and stay where you leave them; an errand's panel closes with the game window it belongs to.
 - **Prices from the first minute**: your own scan, the app's hourly data, or the prices Auctionator already has, whichever is there.
-- **Minimap button** with the logo: a click opens *Today* (the next step, the news, the opportunities), a right click the terminal on its last tab, a Shift-click *To start*; its tooltip says the next step and the latest news.
+- **Minimap button** with the logo: a click opens *Today* (the next step, the news, the opportunities), a right click the terminal on its last tab; its tooltip says the next step and the latest news.
 - **Full auction house scan in game** (by itself when you open the auction house, or `/ac scan`; about once every 15 minutes): prices of the house you stand at, Blackwater included, right now. Tooltips and the terminal use them at once; the app imports them at the next save.
 - **Vendor flipping in game** (`/ac vendor`, the terminal's *Vendor flip* tab, a button on the auction house): listings under what a merchant pays, sortable and filterable, the best purchases for your gold, a live check and your click to buy, alerts for new ones and a count on the minimap button. It needs no desktop app.
 - **The terminal in game** (`/ac`): one window with six tabs. *Today*: the single best thing to do now, with its button, and every way to make gold ranked by the gold an hour for your character (`/ac today`). *Market*: search any item by name or ID for its prices, sales a day, a week of prices as a chart and what your plan says about it, plus the market's move and its most traded items. *Professions*: a card for each profession on its way to 300, and *To craft and buy*: what is left to craft and to buy. *Trade*: *Sell*, what your bags can post and at what price, and undercut auctions, and *Vendor flip*. *Services*: the enchanting requests you can fulfil now, with one *Reply* each, this week's asks counted with the ones you can't make marked, and your last services with their tips (`/ac servizi`). The numbers are the app's; nothing needs the desktop while you play.
@@ -231,9 +232,9 @@ For development: after the first build, open `apple/Package.swift` in Xcode.
 
 A step-by-step guide to your first run, from the download to the auction house in game: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
 
-1. Choose language, region, ruleset and faction, and accept the notes on the data sources.
+1. Check region, realm type and faction, and press **Start**.
 2. **Prices**: they work right away with Umbral Market. For the Blizzard API, create a free client at [develop.battle.net](https://develop.battle.net/access/clients) and paste the Client ID and Client Secret in Settings: they stay in the Keychain.
-3. **Addon**: follow the *To start* panel on Today. Choose the `_forever_` folder and install the addon. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
+3. **Addon**: press **Connect** on the card *Connect the game* on Today: it finds the game (or asks for the `_forever_` folder) and puts the addon in it. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
 4. From here on everything is automatic: the app imports every game save and prepares prices and lists for the addon. In game, `/reload` (or *Sync* in the terminal, then *Load*) is all it takes; the login line says the day's plan.
 5. **Updates**: Settings → *Version and updates* → *Copy*, then paste the command into Terminal. You need GitHub CLI, once.
 
@@ -248,6 +249,7 @@ The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capit
 /ac options           the options: nine choices, every switch under Advanced
 /ac price <item>      the item's price, from your scan (or the app)
 /ac close             closes every window of the addon; again, reopens them
+/ac share             the week's results as a card with no names, to copy and send if you want
 /ac feedback          a problem or an idea: the link to tell us, and the Discord
 /ac help all          every other command, under five headings (each a button in Commands)
 ```
@@ -288,8 +290,9 @@ CI runs everything on Linux, tests the engine on Windows and builds the app on m
 
 ## Privacy and security
 
-Everything stays on your Mac:
-- **no telemetry and no account**;
+Nothing leaves your computer unless you say yes:
+- **no account**, and nothing sent about you or what you do;
+- **if you say yes** to sharing your results, one card a week with your totals and no names, shown to you before; off and deleted whenever you like ([`docs/SHARED-RESULTS.md`](docs/SHARED-RESULTS.md));
 - Battle.net credentials and notification addresses are kept only in the Keychain;
 - the app talks only to a fixed list of hosts, over HTTPS, without following redirects;
 - market history is kept for 30 days (configurable), as Blizzard's terms require; the hourly data of auctionhouse.tk.gg always 30 days;
@@ -320,6 +323,7 @@ Details, threat model and the latest audit (with fixes) in [`docs/SECURITY.md`](
 - [`docs/ADDON.md`](docs/ADDON.md) — addon guide: commands, SavedVariables schema, `AppData.lua`
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — modules, data flows, database, Windows port
 - [`docs/VENDOR_FLIPPING.md`](docs/VENDOR_FLIPPING.md) — vendor flipping: how it works, decisions, parity, limits
+- [`docs/SHARED-RESULTS.md`](docs/SHARED-RESULTS.md) — sharing your results: what a yes sends, how to stop, how they are used and tested
 - [`docs/SECURITY.md`](docs/SECURITY.md) — threat model and controls
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — what is done and what is coming
 

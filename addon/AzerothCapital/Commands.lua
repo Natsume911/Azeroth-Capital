@@ -65,8 +65,7 @@ local function help(all)
 	print("  /ac " .. T("servizi", "services") .. " — " .. T("la scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi",
 		"the Services tab: the enchanting requests now, the week counted, your services"))
 	heading("Addon", "Addon")
-	print("  /ac start — " .. T("i cinque passi per cominciare, fino al tuo primo passo che rende (anche: Maiusc+clic sul pulsante della minimappa)",
-		"the five steps to start, up to your first step that earns (also: Shift-click on the minimap button)"))
+	print("  /ac start — " .. T("apre Oggi: i passi per cominciare finché non ci sono prezzi, poi cosa fare adesso", "opens Today: the steps to start while there are no prices, then what to do now"))
 	print("  /ac tooltip — " .. T("cosa fare nei tooltip on/off", "what to do in tooltips on/off") .. OPT)
 	print("  /ac minimap — " .. T("pulsante sulla minimappa on/off", "minimap button on/off") .. OPT)
 	print("  /ac today — " .. T("apre o chiude Oggi, con la mossa migliore in cima (anche: /ac oggi, o un clic sul pulsante della minimappa)",
@@ -81,6 +80,7 @@ local function help(all)
 	print("  /ac selftest — " .. T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "checks the addon and shows the errors recorded, in a window to copy"))
 	print("  /ac perf [reset] — " .. T("quanto costa l'addon: memoria, tempi del suo lavoro, processore; reset azzera i conteggi", "what the addon costs: memory, the time of its work, CPU; reset zeroes the counts"))
 	print("  /ac feedback — " .. T("un problema o un'idea: il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare", "a problem or an idea: the link of the page to tell us (with version and client) and the Discord, to copy"))
+	print("  /ac share — " .. T("i tuoi risultati della settimana, senza nomi, da copiare e inviare tu su azerothcapital.com/it/share", "your week's results, with no names, to copy and send yourself on azerothcapital.com/share"))
 	print("  /ac discord — " .. T("il link d'invito al Discord di Azeroth Capital, da copiare", "the invite to the Azeroth Capital Discord, to copy"))
 	print("  /ac about — " .. T("versione e da dove vengono i dati", "version and where the data comes from"))
 	print("  /ac version — " .. T("questa versione e se ne è uscita una nuova (dall'app o da chi usa l'addon in gilda e nel gruppo)", "this version and whether a newer one is out (from the app or from players using the addon in the guild and the group)"))
@@ -134,7 +134,7 @@ local function status()
 end
 
 -- /ac price <link, ID or name>: the item's name, its prices and where they
--- come from (your scan, the app, Auctionator).
+-- come from (your scan, the app, Auctionator, the starting prices).
 local function price(arg)
 	local id = tonumber(arg) or (arg and tonumber(arg:match("item:(%d+)")))
 	if not id and arg and arg ~= "" and ns.Terminal and ns.Terminal.Find then id = ns.Terminal.Find(arg) end
@@ -149,6 +149,12 @@ local function price(arg)
 		return
 	end
 	local source = ns.PriceSource and ns.PriceSource(id)
+	-- A starting price: what it usually sold for, not what one asks today.
+	if source == "pack" then
+		local line = ns.SalesLine(id, sold)
+		ns.Print(string.format(ns.T("%s: di solito %s · %s", "%s: usually %s · %s"), name, ns.Money(min), ns.Pack.SourceText()) .. (line and (" · " .. line) or ""))
+		return
+	end
 	local from = (source == "scan" and ns.Scan and ns.Scan.AgeText and string.format(ns.T("dalla tua %s", "from your %s"), ns.Scan.AgeText() or ns.T("scansione", "scan")))
 		or (source == "auctionator" and ns.T("da Auctionator", "from Auctionator"))
 		or (source == "app" and ns.T("dall'app", "from the app")) or nil
@@ -243,7 +249,7 @@ local function handler(msg)
 	elseif cmd == "help" or cmd == "aiuto" then
 		help((rest or ""):lower() == "all" or (rest or ""):lower() == "tutti")
 	elseif cmd == "start" or cmd == "inizia" then
-		-- The welcome's five steps (Welcome.lua), whatever its state.
+		-- The welcome (Welcome.lua): Today, with its steps while there is no price.
 		if ns.Welcome then ns.Welcome.Show(true) end
 	elseif cmd == "sync" then
 		ns.Sync()
@@ -378,6 +384,9 @@ local function handler(msg)
 		end
 	elseif cmd == "feedback" or cmd == "bug" or cmd == "segnala" then
 		ns.ShowFeedback()
+	elseif cmd == "share" or cmd == "condividi" then
+		-- The week's results to copy (Share.lua): nothing leaves the game.
+		if ns.Share then ns.Share.Command() end
 	elseif cmd == "discord" then
 		ns.ShowDiscord()
 	elseif cmd == "lang" then
@@ -475,7 +484,7 @@ end
 -- en } }, `state` the word chosen now, `bare` a click on the row runs the
 -- command alone. `main`: one of the commands the tab shows first (a new
 -- player's: scan, the price check, an item's price, the shopping list,
--- where to farm, the way to a place, the five steps, the next-step bar,
+-- where to farm, the way to a place, the first steps, the next-step bar,
 -- the style, the app's sync, a problem or an idea); the rest wait behind
 -- its «Tutti i comandi» / «All commands» switch. None buys, posts,
 -- cancels or sends a chat line: a click here may not (a whisper or an ad
@@ -556,8 +565,8 @@ ns.COMMAND_GROUPS = {
 	} },
 	{ key = "addon", label = { "Addon", "Addon" }, items = {
 		{ cmd = "start", main = true, label = { "Per cominciare", "To start" },
-			tip = { "I cinque passi per cominciare: il personaggio, le professioni, la casa d'aste, un obiettivo e il tuo primo passo, con il pulsante che lo avvia.",
-				"The five steps to start: your character, your professions, the auction house, a goal and your first step, with the button that starts it." } },
+			tip = { "Apre Oggi: i passi per cominciare finché non ci sono prezzi, poi cosa fare adesso, con il pulsante che lo avvia.",
+				"Opens Today: the steps to start while there are no prices, then what to do now, with the button that starts it." } },
 		{ cmd = "status", label = { "Cosa è registrato", "What is recorded" },
 			tip = { "Borse, banca, posta, aste e ricette registrate, e quando; i dati dall'app.", "Bags, bank, mail, auctions and recipes recorded, and when; the app's data." } },
 		{ cmd = "version", label = { "Versione", "Version" },
@@ -570,6 +579,9 @@ ns.COMMAND_GROUPS = {
 			tip = { "Quanto costa l'addon: la sua memoria, il tempo del suo lavoro più pesante, il processore se lo misuri. Salvato anche per l'app.", "What the addon costs: its memory, the time of its heaviest work, the CPU if you measure it. Also saved for the app." } },
 		{ cmd = "feedback", main = true, label = { "Problema o idea", "Problem or idea" },
 			tip = { "Il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare.", "The link of the page to tell us (with version and client) and the Discord, to copy." } },
+		{ cmd = "share", label = { "Condividi i risultati", "Share your results" },
+			tip = { "La scheda dei tuoi risultati della settimana, senza nomi, da copiare: la invii tu dalla pagina azerothcapital.com/it/share. L'addon non invia niente.",
+				"The card of your week's results, with no names, to copy: you send it from the page azerothcapital.com/share. The addon sends nothing." } },
 		{ cmd = "discord", label = { "Discord", "Discord" }, tip = { "L'invito al Discord di Azeroth Capital, da copiare.", "The invite to the Azeroth Capital Discord, to copy." } },
 		{ cmd = "options", label = { "Opzioni", "Options" }, tip = { "La pagina delle opzioni, ogni interruttore con la sua spiegazione.", "The options page, every switch with what it does." } },
 		{ cmd = "goal", usage = { "goal [oro] [tempo] [ritmo]", "goal [gold] [span] [pace]" }, label = { "Obiettivo da zero", "Goal from nothing" }, bare = true,

@@ -42,13 +42,11 @@ it is larger, the farm spots with the fewest windows go first, then an
 item's sources with the fewest windows (each item keeps its best), and the
 script says how many rows it dropped.
 
---learned: the paces measured by players who share their results (kills an
-hour by level band, openings and casts), when there are any. Its "pace" is
-{ kind: { band: figure } } or { kind: figure }: the kind "kill", "gathering"
-or "fishing" (or its letter, c, o, f), the band the lowest of five levels,
-a figure a number, [pace, low, high] or { "pace", "low", "high" }. A figure
-out of bounds is left out; without any the file has no P and the addon says
-its arithmetic instead.
+--learned: the paces measured by players who share their results
+(learned.json, docs/SHARED-RESULTS.md: "pace", kills an hour by level band,
+openings and casts), when there are any. A figure that is missing or out of
+bounds is left out, and the addon keeps the pace in use; without any the
+file has no P.
 
 Standard library only; run with `python3 -I`.
 """
@@ -651,23 +649,20 @@ def build_pack(merged, meta):
     }
 
 
-# The kinds of pace, by the addon's letter, with the names learned.json may
-# give them; and the bounds of a pace an hour.
-PACE_KINDS = {"c": ("kill", "creature"), "o": ("gathering", "node"), "f": ("fishing", "cast")}
+# The kinds of pace in learned.json (docs/SHARED-RESULTS.md) and in the
+# addon: kills by level band, openings and casts one figure each; and the
+# bounds of a pace an hour.
 PACE_BOUNDS = (1, 1000)
 PACE_RANGE = (2 / 3, 1.5)  # the range of a figure that gives none (World.lua W.TYPICAL_LOW, W.TYPICAL_HIGH)
 
 
 def pace_figure(v):
-    """[pace, low, high] of a figure of learned.json, whole numbers; None
-    when it is not one or is out of bounds."""
+    """[pace, low, high] of a figure of learned.json ({ "hour", "low",
+    "high" }), whole numbers; None when it is not one or is out of bounds:
+    the addon keeps the pace in use."""
     def number(x):
         return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
-    if isinstance(v, dict):
-        v = [v.get("pace"), v.get("low"), v.get("high")]
-    elif not isinstance(v, (list, tuple)):
-        v = [v]
-    pace, low, high = ([number(x) for x in v[:3]] + [None] * 3)[:3]
+    pace, low, high = (number(v.get(k)) for k in ("hour", "low", "high")) if isinstance(v, dict) else (None,) * 3
     if pace is None or not PACE_BOUNDS[0] <= pace <= PACE_BOUNDS[1]:
         return None
     low = pace * PACE_RANGE[0] if low is None or not 0 < low <= pace else low
@@ -677,25 +672,19 @@ def pace_figure(v):
 
 def pace_table(learned):
     """P of learned.json's "pace": { "c": { band: figure }, "o": figure,
-    "f": figure }; openings and casts given by band are the middle band's.
-    None without a figure."""
+    "f": figure }, with the figures it has; None without any."""
     given = learned.get("pace") if isinstance(learned, dict) else None
-    out = {}
-    for letter, names in PACE_KINDS.items():
-        v = next((given[k] for k in (letter, *names) if k in given), None) if isinstance(given, dict) else None
-        bands = {}
-        if isinstance(v, dict) and "pace" not in v:
-            for band, figure in v.items():
-                f = pace_figure(figure)
-                if f and re.fullmatch(r"[0-9]{1,2}", str(band)) and int(band) % 5 == 0:
-                    bands[int(band)] = f
-        if letter == "c":
-            if bands:
-                out["c"] = bands
-        else:
-            f = bands[sorted(bands)[len(bands) // 2]] if bands else pace_figure(v)
-            if f:
-                out[letter] = f
+    if not isinstance(given, dict):
+        return None
+    out, bands = {}, given.get("c")
+    kills = {int(b): pace_figure(f) for b, f in bands.items() if re.fullmatch(r"[1-9]?[05]", str(b))} if isinstance(bands, dict) else {}
+    kills = {b: f for b, f in kills.items() if f}
+    if kills:
+        out["c"] = kills
+    for letter in ("o", "f"):
+        f = pace_figure(given.get(letter))
+        if f:
+            out[letter] = f
     return out or None
 
 

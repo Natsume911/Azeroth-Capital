@@ -4,7 +4,8 @@
 -- a few readings that settle open questions (how the client
 -- prices your own commodity auctions, which talent system it uses). It
 -- also runs quietly at each login, so the app's Settings always show the
--- last session. Saved for the app; nothing leaves your computer.
+-- last session. Saved for the app, on this computer: never part of the
+-- shared results.
 
 local _, ns = ...
 

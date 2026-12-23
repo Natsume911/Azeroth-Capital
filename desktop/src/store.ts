@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, call } from "./bridge";
 import { setLang, systemLanguage } from "./i18n";
 import { SECTION_OF, placeNamed, section, type Page, type SectionId } from "./nav";
+import { keptKey } from "./start";
 import type { AppSettings, MarketId, PlainErrorInfo, RefreshResult } from "./generated/engine";
 
 export type { Page } from "./nav";
@@ -346,14 +347,22 @@ export interface Loaded<T> {
   reload: () => void;
 }
 
+/** The last answers of the loads with a `keep`, for a page opened again; none outlives something the player did. */
+const kept = new Map<string, unknown>();
+const KEPT_MAX = 60;
+
 /**
  * Data a page shows: loaded again when the app's data change (revision),
  * when the market changes, or when `deps` change. The last answer stays on
- * screen while the next one loads.
+ * screen while the next one loads; with `keep` (the call and what it is
+ * asked for) also when the page is left and opened again on the same data,
+ * so a plan that takes seconds to work out does not start from an empty page
+ * every time.
  */
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?: boolean } = {}): Loaded<T> {
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?: boolean; keep?: string } = {}): Loaded<T> {
   const app = store.app;
-  const [data, setData] = useState<T | undefined>(undefined);
+  const keep = opts.keep && app ? keptKey(app, opts.keep) : null;
+  const [data, setData] = useState<T | undefined>(() => (keep ? (kept.get(keep) as T | undefined) : undefined));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
@@ -368,6 +377,10 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?
         if (mine !== seq.current) return;
         setData(v);
         setError(null);
+        if (keep) {
+          if (kept.size >= KEPT_MAX) kept.clear();
+          kept.set(keep, v);
+        }
       })
       .catch((e: Error) => {
         if (mine !== seq.current) return;
@@ -386,17 +399,12 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?
 export async function act(fn: () => Promise<unknown>): Promise<boolean> {
   try {
     await fn();
+    kept.clear();
     return true;
   } catch (e) {
     store.failWith(e);
     return false;
   }
-}
-
-/** Reads the game's latest save now; without a game folder, Settings › Game & addon, where it is chosen. */
-export function importFromGame() {
-  if (store.app?.wow_folder) void act(() => call("app.import_game"));
-  else store.openSettings("gioco");
 }
 
 export function market(): MarketId {

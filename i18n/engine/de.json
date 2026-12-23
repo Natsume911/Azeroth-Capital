@@ -513,6 +513,7 @@
  "Sells {when}: {on_sale} on sale, {sold} a day{source}.": "Verkauft sich {when}: {on_sale} im Angebot, {sold} pro Tag{source}.",
  "Sep": "Sep.",
  "September": "September",
+ "Sharing is off and nothing more is sent. The site did not answer: the deletion is asked again every day until it succeeds.": "Das Teilen ist aus und es wird nichts mehr gesendet. Die Website hat nicht geantwortet: Das Löschen wird jeden Tag erneut angefragt, bis es klappt.",
  "Shield": "Schild",
  "Signs to check: {d}.": "Zeichen zum Prüfen: {d}.",
  "Smelting takes Mining to": "Verhütten bringt Bergbau bis",

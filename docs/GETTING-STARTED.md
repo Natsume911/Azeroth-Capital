@@ -25,22 +25,21 @@ If macOS asks for access to the **Keychain**, choose **Always Allow**. With this
 
 ## 3. Market
 
-1. On the welcome screen, choose language, region, ruleset and faction (your auction house), then accept the note on data sources.
-2. Press **Refresh** (⌘R). Prices come from Umbral Market, no keys needed.
-3. The app opens on **Today**: what to buy, craft and sell, today's bargains and your stock. It starts **Simple**: the next move, then *What to do today* as plain cards (the advice, its cost, the estimated profit, the selling time, how reliable it is), each with a *Why?*; the rest is under *More for today*. **Advanced**, at the top of Today or in Settings › General, shows every figure. **Market** has every item (select one: its detail opens on the right).
+1. On the first window, check region, realm type and faction (your auction house) and press **Start**. *Where the data come from* says what the app reads and from whom; **Try the demo** opens an invented market instead, with nothing to accept.
+2. The prices download by themselves, from Umbral Market, no keys needed (**Refresh**, ⌘R, asks for them again).
+3. The app opens on **Today**. Until it has read a character it shows the card **Connect the game** and what the prices alone say: the most traded items and the day's big moves. With a character it says what to buy, craft and sell, today's bargains and your stock. It starts **Simple**: the next move, then *What to do today* as plain cards (the advice, its cost, the estimated profit, the selling time, how reliable it is), each with a *Why?*; the rest is under *More for today*. **Advanced**, at the top of Today or in Settings › General, shows every figure. **Market** has every item (select one: its detail opens on the right).
 
 ## 4. Addon
 
-The **To start** panel on Today follows these steps and has a button for each one.
+The card **Connect the game** on Today has one button and ticks its lines by itself: the prices, the addon in the game, your character.
 
-1. **Choose…** and select the `_forever_` folder, usually `/Applications/World of Warcraft/_forever_`.
-2. Press **Install**.
-3. In game, on the character screen, open **AddOns** and enable **Azeroth Capital**. If it says "Out of date", tick **Load out of date AddOns**.
-4. Log in with a character, then:
+1. Press **Connect**. If the app does not find the game it asks for the `_forever_` folder, usually `/Applications/World of Warcraft/_forever_`; then it puts the addon in it.
+2. In game, on the character screen, open **AddOns** and enable **Azeroth Capital**. If it says "Out of date", tick **Load out of date AddOns**.
+3. Log in with a character, then:
    - open the **bank**, the **mailbox**, a **profession** window and the **auction house**;
    - open a **vendor**, ideally the Merchant's Favor quartermaster;
    - type `/reload`.
-5. Type `/ac status`: it should show recorded bags, bank, mail, auctions and recipes.
+4. Type `/ac status`: it should show recorded bags, bank, mail, auctions and recipes.
 
 ## 5. Automatic sync
 
@@ -48,7 +47,7 @@ No buttons needed. Every time the game saves (`/reload`, logout or quitting), th
 
 You will find it under **Settings → World of Warcraft**, with the time of the last imported save. *Import now* and *Export now* are still available.
 
-1. After the `/reload` in step 4, "Synced with the game" appears in the bar at the bottom of the app.
+1. After the `/reload` in section 4, "Synced with the game" appears in the bar at the bottom of the app.
 2. Check, in the sidebar's sections (a section's pages are tabs at its top):
    - **Today**: your cycle (buy, craft, sell) and your stock;
    - **Professions**: the plan, your stock and every recipe you know or can learn, sorted by what matters to you (daily or weekly profit, ROI, payback, liquidity, capital, demand near events);

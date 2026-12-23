@@ -1,0 +1,81 @@
+/* "Connect the game" and what the prices alone say (Connect.tsx). Every
+   class starts with `cn-`: page styles are global. */
+
+.cn-top {
+  display: flex;
+  align-items: center;
+  gap: 12px 24px;
+}
+.cn-lead {
+  font-size: 1.1875rem;
+  font-weight: 600;
+  color: var(--gold);
+  margin-bottom: 4px;
+}
+.cn-button {
+  flex: none;
+  min-width: 132px;
+  justify-content: center;
+}
+.cn-steps {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cn-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.cn-step .dx-mark {
+  width: 17px;
+  justify-content: center;
+}
+.cn-step.later {
+  color: var(--secondary);
+}
+.cn-step .btn {
+  flex: none;
+}
+
+.cn-rows {
+  display: flex;
+  flex-direction: column;
+}
+.cn-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 124px;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+.cn-row:hover {
+  background: var(--selection);
+}
+.cn-side {
+  text-align: right;
+}
+
+/* The question about sharing: two answers of the same size and weight. */
+.cn-answer {
+  min-width: 190px;
+  justify-content: center;
+}
+.error-detail-text.cn-sent {
+  max-height: 46vh;
+  overflow: auto;
+}

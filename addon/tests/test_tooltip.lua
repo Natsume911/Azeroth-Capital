@@ -149,11 +149,11 @@ end
 -- ------------------------------------------ a reagent of the plan, held
 do
 	W.state(mock, ns, { bags = { [W.FIREBLOOM] = 80 } })
-	structure("a reagent of the plan you hold", W.FIREBLOOM, { head = "Tienilo", color = C.grey,
+	structure("a reagent of the plan you hold", W.FIREBLOOM, { head = "Tienilo | 80× 1s = 80s", color = C.grey, figure = C.gold,
 		context = "Hai 80 · per 20 Elixir of Greater Firepower: mancano 20 Crystal Vial dal mercante e 60 Fire Oil", shift = { "Prezzo | 100c" } })
 	-- One the gold cannot complete a set of: wait, in amber.
 	W.state(mock, ns, { money = W.KEPT + 1500 })
-	structure("a reagent to wait for", W.GROMSBLOOD, { head = "Non comprarlo ora", color = C.amber,
+	structure("a reagent to wait for", W.GROMSBLOOD, { head = "Non comprarlo ora | 3s 50c", color = C.amber, figure = C.gold,
 		context = "L'oro non basta per tutti i materiali di una creazione di Elixir of Brute Force", shift = { "Prezzo | 350c" } })
 end
 

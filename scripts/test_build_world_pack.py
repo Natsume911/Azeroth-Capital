@@ -198,15 +198,19 @@ class Pack(unittest.TestCase):
         self.assertEqual(("c203" in d, "c204" in d), (False, True))
 
     def test_pace_table(self):
-        """The paces players measured, only when there are any and in bounds."""
+        """The paces players measured (learned.json, docs/SHARED-RESULTS.md),
+        only those that are there and in bounds."""
+        def figure(hour, low, high):
+            return {"hour": hour, "low": low, "high": high, "players": 12, "in_use": 60, "error": 0.1, "error_in_use": 0.2}
         self.assertEqual(
-            wp.pace_table({"pace": {"kill": {"35": {"pace": 72.4, "low": 50, "high": 95, "players": 12}, "36": 60, "40": -3, "45": 80}, "gathering": [31, 20, 44], "fishing": {"0": 88}}}),
-            {"c": {35: [72, 50, 95], 45: [80, 53, 120]}, "o": [31, 20, 44], "f": [88, 59, 132]})
-        self.assertEqual(wp.pace_table({"pace": {"c": {"60": [70, 90, 60]}}}), {"c": {60: [70, 47, 105]}}, "a range that does not hold its figure is not one")
-        for none in (None, {}, {"pace": None}, {"pace": {}}, {"pace": {"kill": {}}}, {"pace": {"kill": {"35": "72"}, "gathering": True, "fishing": float("nan")}}, []):
+            wp.pace_table({"v": 1, "pace": {"c": {"35": figure(72.4, 50, 95), "36": figure(60, 40, 90), "40": figure(-3, 1, 2), "45": {"hour": 80}}, "o": figure(31, 20, 44), "f": {}}}),
+            {"c": {35: [72, 50, 95], 45: [80, 53, 120]}, "o": [31, 20, 44]})
+        self.assertEqual(wp.pace_table({"pace": {"c": {"60": figure(70, 90, 60)}}}), {"c": {60: [70, 47, 105]}}, "a range that does not hold its figure is not one")
+        for none in (None, {}, [], {"pace": None}, {"pace": {}}, {"pace": {"c": {}, "o": {}, "f": {}}}, {"pace": {"c": 72, "o": 40}},
+                     {"pace": {"c": {"35": {"hour": "72"}}, "o": {"hour": True}, "f": {"hour": float("nan")}}}):
             self.assertIsNone(wp.pace_table(none), none)
         self.assertNotIn("\nP={", wp.render(self.pack))
-        text = wp.render({**self.pack, "P": wp.pace_table({"pace": {"kill": {"40": 80, "35": 72}, "fishing": 88}})})
+        text = wp.render({**self.pack, "P": wp.pace_table({"pace": {"c": {"40": {"hour": 80}, "35": {"hour": 72}}, "f": {"hour": 88}}})})
         self.assertIn("\nP={c={[35]={72,48,108},[40]={80,53,120}},f={88,59,132}},\n", text)
 
     def test_lua(self):

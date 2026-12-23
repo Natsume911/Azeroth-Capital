@@ -38,6 +38,8 @@ mock.itemSpells = { [SAPPER] = 13241, [TRINKET] = 23271, [FLASK] = 17628, [POTIO
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- (An account past its first login: Today does not open by itself.)
+AzerothCapitalDB.guide = { done = 1 }
 mock.fire("PLAYER_LOGIN")
 local R = ns.Raid
 local c = AzerothCapitalDB.characters[mock.player.guid]

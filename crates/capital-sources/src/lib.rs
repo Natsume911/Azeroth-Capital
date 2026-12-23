@@ -17,6 +17,8 @@
 //!   API: the sales of every hour measured at each house, the cheapest ask
 //!   of every hour, item histories of 30 days and daily candles. Polled at
 //!   most once an hour per house; item histories one at a time.
+//! * [`share`]: the one thing that leaves the computer about the player's
+//!   results, and only after their yes: the weekly card, without a name.
 //! * [`marketdata`]: the website's public market data: every Forever house
 //!   of every region read hourly with the project's own Battle.net client
 //!   (never a user's), aggregated with the engine's statistics.
@@ -35,6 +37,7 @@ pub mod notify;
 pub mod profile;
 pub mod recipes;
 pub mod sales_check;
+pub mod share;
 pub mod tk;
 pub mod umbral;
 pub mod updates;
@@ -59,7 +62,8 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     // data set (GETs of public files; nothing about the player is sent).
     "raw.githubusercontent.com",
     // This project's website: the items' names in the other languages, a
-    // GET of a public file once a day (nothing about the player is sent).
+    // GET of a public file once a day; and, only after the player's yes,
+    // the weekly card of their results ([`share`]).
     "azerothcapital.com",
     // Notifications the player sets up (webhook URLs stay in the keychain).
     "discord.com",
@@ -151,6 +155,11 @@ pub fn check_url(url: &str) -> Result<()> {
     if host == "raw.githubusercontent.com" && !own(OWN_FILES) && !own(WORLD_FILES) {
         return Err(denied());
     }
+    // On this project's website, the public market data and the address of
+    // the shared results.
+    if host == "azerothcapital.com" && !own("/prices/") && path != share::PATH {
+        return Err(denied());
+    }
     // On GitHub, only this repository's releases.
     if host == "api.github.com" && !own("/repos/Natsume911/Azeroth-Capital/releases") {
         return Err(denied());
@@ -194,6 +203,10 @@ mod tests {
         assert!(check_url("https://github.com/login").is_err());
         assert!(check_url("https://evil.test/?u=https://umbralmarket.com").is_err());
         assert!(check_url("https://raw.githubusercontent.com/Natsume911/Azeroth-Capital/main/crates/capital-engine/data/events.json").is_ok());
+        assert!(check_url("https://azerothcapital.com/prices/names.json").is_ok() && check_url("https://azerothcapital.com/api/share").is_ok());
+        for url in ["https://azerothcapital.com/", "https://azerothcapital.com/api/feedback", "https://azerothcapital.com/api/share/x", "https://azerothcapital.com/api/share?x=1", "https://azerothcapital.com/prices/../api/x", "https://www.azerothcapital.com/api/share", "http://azerothcapital.com/api/share"] {
+            assert!(check_url(url).is_err(), "{url}");
+        }
         assert!(check_url("https://github.com/").is_err() && check_url("https://gist.githubusercontent.com/").is_err());
         assert!(check_url("https://raw.githubusercontent.com/evil/x/main/a.json").is_err(), "another repository on the shared host");
         assert!(check_url("https://raw.githubusercontent.com/Natsume911/Azeroth-Capital/main/../../evil/x/a").is_err());

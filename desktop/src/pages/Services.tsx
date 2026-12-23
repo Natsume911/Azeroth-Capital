@@ -201,7 +201,7 @@ function Requests(p: { v: ServicesDto }) {
       key: "verdict",
       title: L("Verdetto", "Verdict"),
       sort: byText((r) => verdictLabel(r.verdict)),
-      render: (r) => (r.verdict ? <Chip text={verdictLabel(r.verdict)} color={VERDICT_COLOR[r.verdict]} /> : <span class="caption muted">—</span>),
+      render: (r) => (r.verdict ? <span class="sv-verdict"><Chip text={verdictLabel(r.verdict)} color={VERDICT_COLOR[r.verdict]} /></span> : <span class="caption muted">—</span>),
     },
   ];
   return (

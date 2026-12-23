@@ -234,16 +234,23 @@ struct WhereToFarmPanel: View {
     var body: some View {
         Panel(title: L("Dove farmare", "Where to farm"), help: data?.rules, trailing: picker) {
             if let f = data {
-                Text(headline(f)).font(.acCaption).foregroundStyle(Color.muted)
+                // Without a character nothing was worked out: its line says
+                // so, not the prices or the pace.
+                if f.character != nil { Text(headline(f)).font(.acCaption).foregroundStyle(Color.muted) }
                 if f.spots.isEmpty {
-                    Text(f.emptyNote ?? L("Nessun posto da proporre.", "No place to suggest."))
-                        .font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(f.emptyNote ?? L("Nessun posto da proporre.", "No place to suggest."))
+                            .font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                        if f.character == nil {
+                            Button(model.gameAction.title, action: model.gameAction.run).buttonStyle(GoldLink()).font(.acCallout)
+                        }
+                    }
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(f.spots.enumerated()), id: \.offset) { _, s in row(s) }
                     }
                 }
-                Text(L("Esclusi élite e rari.", "Elites and rares left out.")).font(.acCaption).foregroundStyle(Color.muted).help(f.rules)
+                if !f.spots.isEmpty { Text(L("Esclusi élite e rari.", "Elites and rares left out.")).font(.acCaption).foregroundStyle(Color.muted).help(f.rules) }
                 if !f.sessions.isEmpty { sessions(f) }
                 if f.hasCatalogue { Text(f.credit).font(.acCaption2).foregroundStyle(Color.muted) }
             } else {

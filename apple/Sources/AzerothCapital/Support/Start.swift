@@ -1,0 +1,174 @@
+import CapitalCore
+import Foundation
+
+/// Where a player stands between the first launch and the first plan, worked
+/// out in one place (no page guesses it): what the first window proposes,
+/// what Today opens with, what the "Connect the game" card asks next, which
+/// setup step a page may still name, and when the question about sharing
+/// results may be put. The Windows app's desktop/src/start.ts is the same
+/// (scripts/desktop-start-check.ts tests those rules).
+enum Start {
+    /// What is known at a moment (`AppModel.startFacts`).
+    struct Facts {
+        var demo: Bool
+        /// The app is downloading or working.
+        var busy: Bool
+        /// Nil: the engine has not answered yet.
+        var data: Dashboard?
+        /// The game's folder is known.
+        var folder: Bool
+        /// `unknown`, `missing`, `outdated`, `world_missing` or `current`.
+        var addon: String
+        /// The app reads the game's saves by itself.
+        var autoSync: Bool
+    }
+
+    /// A character the addon read: gold, bags, recipes. One known only from
+    /// its Battle.net profile has none of these, so nothing can be planned
+    /// for it.
+    static func hasCharacter(_ d: Dashboard?) -> Bool {
+        d?.characters.contains { !$0.profileOnly } ?? false
+    }
+
+    /// What Today opens with: `loading` while the engine has not answered
+    /// (then no page says that something is missing), `connect` without a
+    /// character, `ready` otherwise.
+    enum Stage: String {
+        case loading, connect, ready
+    }
+
+    static func stage(_ f: Facts) -> Stage {
+        if f.demo { return .ready }
+        if f.data == nil { return .loading }
+        return hasCharacter(f.data) ? .ready : .connect
+    }
+
+    /// What the card's button does now: `connect` (the game's folder, the
+    /// addon in it), `read` (the addon is there and the player reads the
+    /// saves by hand), `wait` (the rest is done in game: nothing to press
+    /// here).
+    enum ConnectStep {
+        case connect, read, wait
+    }
+
+    static func connectStep(_ f: Facts) -> ConnectStep {
+        if !f.folder || f.addon != "current" { return .connect }
+        return f.autoSync ? .wait : .read
+    }
+
+    /// The prices' line on the card: in, on their way, or not there (the
+    /// download failed or was never made).
+    enum PricesStep {
+        case arrived, coming, missing
+    }
+
+    static func pricesStep(_ f: Facts) -> PricesStep {
+        if (f.data?.quoteCount ?? 0) > 0 { return .arrived }
+        return f.busy || f.data == nil ? .coming : .missing
+    }
+
+    /// The setup step a page may name as the next move of a player who has a
+    /// character: never while the answer is not in, never the prices while
+    /// they are being downloaded.
+    enum Need {
+        case prices, addon
+    }
+
+    static func setupNeed(_ f: Facts) -> Need? {
+        guard stage(f) == .ready, !f.demo, let d = f.data else { return nil }
+        if d.quoteCount == 0 { return f.busy ? nil : .prices }
+        // `unknown`: not looked at yet, said only once it is known.
+        if !f.folder || ["missing", "outdated", "world_missing"].contains(f.addon) { return .addon }
+        return nil
+    }
+
+    /// The region proposed the first time, from the computer's time zone: a
+    /// wrong region means wrong prices. Oceania plays on the American realms.
+    static func regionGuess(_ timeZone: String) -> String {
+        if timeZone == "Asia/Seoul" { return "kr" }
+        if ["Asia/Taipei", "Asia/Hong_Kong", "Asia/Macau"].contains(timeZone) { return "tw" }
+        if ["Pacific/Auckland", "Pacific/Honolulu"].contains(timeZone) { return "us" }
+        if ["America/", "US/", "Canada/", "Australia/"].contains(where: { timeZone.hasPrefix($0) }) { return "us" }
+        return "eu"
+    }
+
+    /// The results of the player's own that are in the app.
+    struct OwnResults {
+        var sessions = 0
+        var sales = 0
+        var goal = false
+    }
+
+    /// Whether Today asks to share results: only when sharing is open, never
+    /// again after an answer, never in the demo, and not before there is a
+    /// result of the player's own to share.
+    static func asksToShare(_ s: ShareStatus?, demo: Bool, own: OwnResults?) -> Bool {
+        guard let s, let own, !demo, s.open, !s.asked else { return false }
+        return own.sessions > 0 || own.sales > 0 || own.goal
+    }
+
+    /// A change under this (percent) is not a move worth a line.
+    private static let moveMin = 3.0
+    /// Beyond these a price did not move: it was, or is, one listing at a
+    /// wrong price (as the engine's market trend).
+    private static let riseMax = 200.0
+    private static let fallMax = -90.0
+    /// With fewer listings one seller makes the price.
+    private static let moveListings: UInt32 = 20
+
+    /// The day's big moves: the `n` largest rises, then the `n` largest
+    /// falls, of `rows`, the items the most gold changes hands for: among
+    /// all the items the largest changes are those of a few copper, where
+    /// one listing makes the price.
+    static func bigMoves(_ rows: [MarketRow], _ n: Int) -> [MarketRow] {
+        let real = rows.filter { r in
+            guard let c = r.change24h, c.isFinite else { return false }
+            return r.auctions >= moveListings && c <= riseMax && c >= fallMax
+        }
+        let rises = real.filter { ($0.change24h ?? 0) >= moveMin }.sorted { ($0.change24h ?? 0) > ($1.change24h ?? 0) }
+        let falls = real.filter { ($0.change24h ?? 0) <= -moveMin }.sorted { ($0.change24h ?? 0) < ($1.change24h ?? 0) }
+        return Array(rises.prefix(n)) + Array(falls.prefix(n))
+    }
+}
+
+extension AppModel {
+    /// What the rules above read, as it stands now.
+    var startFacts: Start.Facts {
+        Start.Facts(demo: demoMode, busy: busy, data: dashboard, folder: wowFolder != nil, addon: addonStatus, autoSync: autoSync)
+    }
+
+    private static let stageKey = "startStage"
+
+    /// What Today and the Overview open with. While the first answer is on
+    /// its way, what the last launch ended with: the page does not change
+    /// under the player's eyes a moment later.
+    var shownStage: Start.Stage {
+        let now = Start.stage(startFacts)
+        let last = UserDefaults.standard.string(forKey: Self.stageKey)
+        return now == .loading && last == Start.Stage.connect.rawValue ? .connect : now
+    }
+
+    /// Kept for the next launch once the engine has answered.
+    func rememberStage() {
+        let now = Start.stage(startFacts)
+        guard !demoMode, now != .loading else { return }
+        UserDefaults.standard.set(now.rawValue, forKey: Self.stageKey)
+    }
+
+    /// What an empty page offers: before the addon is in the game, "Connect
+    /// the game" (on Today); after, the game's latest save read again.
+    var gameAction: (title: String, run: () -> Void) {
+        if !demoMode, Start.connectStep(startFacts) == .connect {
+            return (title: L("Collega il gioco", "Connect the game"), run: { self.go(to: .today) })
+        }
+        return (title: L("Importa dal gioco", "Import from the game"), run: { Task { await self.importFromGame() } })
+    }
+
+    /// The card's one button: the game's folder, asked for when it is not
+    /// known (the system lets the app into a folder only when the player
+    /// chooses it), then the addon put in it.
+    func connectGame() async {
+        guard ensureFolder() != nil else { return }
+        if addonStatus != "current" { await installAddon() }
+    }
+}
