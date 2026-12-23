@@ -403,7 +403,7 @@ The units are the middle of a wide spread, so the figure says "about" wherever i
 
 ## Starting prices for the addon (Prices.lua)
 
-Each release of the addon carries what every item usually sold for in the last week, and how many a day, at each house: `addon/AzerothCapital_World/Prices.lua`, written by `scripts/build-price-pack.py` from `index.json.gz`, `current.json.gz` and `history.json.gz` of the `market-data` release and from nothing else. `scripts/release-prices.sh` downloads them and runs it, in the release workflows of the addon, the Mac and the Windows app.
+Each release of the addon carries what every item usually sold for in the last week, and how many a day, at each house: a file, `Prices.lua`, written by `scripts/build-price-pack.py` and put at the end of the world catalogue's data (`addon/AzerothCapital_World/WorldData.lua`), from `index.json.gz`, `current.json.gz` and `history.json.gz` of the `market-data` release and from nothing else. `scripts/release-prices.sh` downloads them and runs it, in the release workflows of the addon, the Mac and the Windows app.
 
 - **Price**: the median of the daily market values of the last seven days and today, of three days at least; an item a hotfix moved counts only the days of its new level. **Sales a day**: the week's median, else (bought on fewer than half the days) the purchases seen over the days counted. An item nobody bought in the week is left out.
 - **Form**: one string a house, by growing item ID, three digits of the price and two of the sales; under 590,000 bytes: over it the lines that move the least gold a day go first. The format is written at the top of the file and in the addon's `Pack.lua`, which reads the player's own region and house.

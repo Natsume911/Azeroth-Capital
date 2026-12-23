@@ -105,6 +105,8 @@ class Release(unittest.TestCase):
             self.assertRegex(jobs[name], r"name: Starting prices\n(?:        shell: bash\n)?        env:\n          GH_TOKEN: \$\{\{ github\.token \}\}\n"
                              r"        run: scripts/release-prices\.sh", name)
             self.assertLess(jobs[name].index("scripts/release-prices.sh"), jobs[name].index(pack + (" --dmg" if "macos" in pack else "")), name)
+            # (They go in the catalogue's file, which comes first.)
+            self.assertLess(jobs[name].index("scripts/build-world-pack.py"), jobs[name].index("scripts/release-prices.sh"), name)
         text = workflow("addon-release.yml")
         jobs = dict(re.findall(r"(?ms)^  ([a-z]+):\n(.*?)(?=^  [a-z]+:\n|\Z)", text[text.index("\njobs:"):]))
         self.assertIn("contents: write", jobs["prices"])
@@ -112,7 +114,7 @@ class Release(unittest.TestCase):
         self.assertIn("needs: prices", jobs["addon"])
         self.assertNotIn("GH_TOKEN", jobs["addon"], "the tests and the packaging never see the token")
         with open(os.path.join(ROOT, "scripts", "package-addon.sh"), encoding="utf-8") as f:
-            self.assertIn("Prices.lua is missing", f.read())
+            self.assertIn("the starting prices are missing", f.read())
 
 
 @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "needs bash")

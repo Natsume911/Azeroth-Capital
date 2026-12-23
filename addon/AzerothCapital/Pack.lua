@@ -1,7 +1,7 @@
 -- Azeroth Capital — the starting prices: what each item usually sold for,
 -- and how many a day, at this house, before the first scan of the player's
--- own. They ship with the addon (AzerothCapital_World/Prices.lua, written
--- at each release by scripts/build-price-pack.py from the project's own
+-- own. They ship with the addon (at the end of AzerothCapital_World/WorldData.lua,
+-- written at each release by scripts/build-price-pack.py from the project's own
 -- hourly collection of Blizzard's official API, docs/MARKET-DATA.md) and
 -- say their date wherever they show.
 --

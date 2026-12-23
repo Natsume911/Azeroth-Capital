@@ -13,4 +13,3 @@
 ## X-License: Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); selected and merged across game builds. Starting prices: Blizzard's official Game Data API, collected by Azeroth Capital. Game content belongs to Blizzard Entertainment.
 
 WorldData.lua
-Prices.lua

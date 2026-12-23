@@ -1,6 +1,6 @@
 -- The starting prices shipped with the addon (Pack.lua), with Lua 5.1:
 --
---   cd addon/tests && lua5.1 test_pack.lua [Prices.lua]
+--   cd addon/tests && lua5.1 test_pack.lua [Prices.lua or WorldData.lua]
 --
 -- With a file given, only its shape is checked (the pack
 -- scripts/build-price-pack.py writes; scripts/test-all.sh passes one made

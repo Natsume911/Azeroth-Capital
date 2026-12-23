@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # The starting prices the addon ships with, made from the project's own
 # market data (docs/MARKET-DATA.md): downloads the collector's three files
-# from the draft release market-data and writes
-# addon/AzerothCapital_World/Prices.lua (scripts/build-price-pack.py).
+# from the draft release market-data, writes Prices.lua in the same folder
+# and puts it in the world catalogue's data,
+# addon/AzerothCapital_World/WorldData.lua, made before it
+# (scripts/build-price-pack.py says why they have no file of their own).
 #
-#   GH_TOKEN=... scripts/release-prices.sh [folder for the download]
+#   GH_TOKEN=... scripts/release-prices.sh [folder for the download] [--alone]
+#
+# --alone stops at Prices.lua: for a job that hands it to another.
 #
 # A draft release is seen only with a token that can write to the
 # repository. It fails when the files cannot be read, are older than three
@@ -36,4 +40,5 @@ PYTHON="$(command -v python || command -v python3)"
 rm -f "$DIR/learned.json"
 gh release download market-data --repo "${GITHUB_REPOSITORY:-Natsume911/Azeroth-Capital}" --dir "$DIR" --clobber \
   --pattern learned.json 2>/dev/null || echo "Nothing learned from players yet."
-"$PYTHON" -I "$ROOT/scripts/build-price-pack.py" --market "$DIR" --learned "$DIR/learned.json"
+"$PYTHON" -I "$ROOT/scripts/build-price-pack.py" --market "$DIR" --learned "$DIR/learned.json" --out "$DIR/Prices.lua"
+[[ "${2:-}" == "--alone" ]] || "$PYTHON" -I "$ROOT/scripts/build-price-pack.py" --join "$DIR/Prices.lua"

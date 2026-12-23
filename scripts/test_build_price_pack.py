@@ -187,6 +187,26 @@ class Pack(unittest.TestCase):
         del docs["history"]
         self.refused(docs, "missing")
 
+    def test_the_prices_go_in_the_catalogues_file(self):
+        """At its end, in the place of those of an earlier run; never in a
+        file that is not a catalogue, nor something that is not prices."""
+        text = self.run_script(files(self.now))
+        world = os.path.join(self.tmp.name, "WorldData.lua")
+        data = "-- Generated.\nAzerothCapitalWorldData = {\nformat=1,\n}\n"
+        with open(world, "w", encoding="utf-8") as f:
+            f.write(data)
+        for prices in (text.replace('["eu/', '["us/'), text, text):
+            with open(self.out, "w", encoding="utf-8") as f:
+                f.write(prices)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(pp.main(["--join", self.out, "--into", world]), 0)
+            with open(world, encoding="utf-8") as f:
+                self.assertEqual(f.read(), data + "\n" + prices)
+        for prices, into, why in ((world, world, "is not a price pack"), (self.out, self.out, "is not a world pack"), (self.out, world + ".none", "comes first")):
+            with self.assertRaises(SystemExit) as e:
+                pp.main(["--join", prices, "--into", into])
+            self.assertIn(why, str(e.exception.code))
+
 
 def write_pack(path):
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)

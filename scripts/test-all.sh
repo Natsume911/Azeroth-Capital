@@ -58,6 +58,10 @@ python3 -I scripts/test_build_world_pack.py "$WORLD_TMP/WorldData.lua"
 (cd addon/tests && "$LUA" test_world.lua "$WORLD_TMP/WorldData.lua")
 python3 -I scripts/test_build_price_pack.py "$WORLD_TMP/Prices.lua"
 (cd addon/tests && "$LUA" test_pack.lua "$WORLD_TMP/Prices.lua")
+# Together in one file, as the addon ships them; twice, as a second run does.
+python3 -I scripts/build-price-pack.py --join "$WORLD_TMP/Prices.lua" --into "$WORLD_TMP/WorldData.lua"
+python3 -I scripts/build-price-pack.py --join "$WORLD_TMP/Prices.lua" --into "$WORLD_TMP/WorldData.lua"
+(cd addon/tests && "$LUA" test_world.lua "$WORLD_TMP/WorldData.lua" && "$LUA" test_pack.lua "$WORLD_TMP/WorldData.lua")
 rm -rf "$WORLD_TMP"
 
 echo "==> Contract: the addon's rank guide = the engine's"

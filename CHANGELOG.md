@@ -3,6 +3,12 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **Addon: no more *Error loading … Prices.lua* after an update.** The game knows an addon's files from when it starts: to whoever updated from 0.19 with the game open, it said that the new file of the starting prices could not be loaded, until the game was closed and opened again. A test build of the app came without that file and said it always. The prices are now in the catalogue's own file, which every version has.
+- **Addon: after an update that asks for a restart, the line in chat names every file that waits for it.** It did not know a dozen of them.
+
 ## 0.20.0
 
 ### Added
