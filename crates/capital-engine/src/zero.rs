@@ -170,7 +170,8 @@ pub struct GoalStage {
     /// Days from today (0: today) and its date.
     pub day: u32,
     pub date: Timestamp,
-    /// The gold that day, its best activity and its gold an hour.
+    /// The gold that day, its best activity and its gold an hour (0: a
+    /// sale made once, a day's batch: a minute's work is no hourly rate).
     pub gold: Copper,
     pub key: String,
     pub what: String,
@@ -297,6 +298,20 @@ pub struct GoalChipView {
     pub measured: bool,
 }
 
+/// The amounts offered to a character with `gold`, and the next round one
+/// above it: the presets it does not hold yet, and round amounts beyond
+/// them until there are three with the next one (G.Amounts in the addon).
+fn goal_targets(gold: Copper) -> (Vec<Copper>, Copper) {
+    let next = l::next_round(gold);
+    let mut out: Vec<Copper> = l::TARGETS_GOLD.iter().map(|g| g * 10_000).filter(|t| *t > gold).collect();
+    let mut last = out.last().copied().unwrap_or(gold).max(next);
+    while out.len() + usize::from(!out.contains(&next)) < 3 {
+        last = l::next_round(last);
+        out.push(last);
+    }
+    (out, next)
+}
+
 /// What the goal can be set to.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct GoalPresets {
@@ -305,6 +320,7 @@ pub struct GoalPresets {
     pub character_id: Option<String>,
     pub character: Option<String>,
     pub gold: Copper,
+    /// The amounts it can aim for, all above its gold ([`goal_targets`]).
     pub targets: Vec<Copper>,
     /// The next round amount above the character's gold.
     pub next: Copper,
@@ -676,12 +692,14 @@ impl Engine {
             Some(c) => self.zero_goal_spec(&c.id)?.filter(|s| s.reached_at.is_none()).and_then(|s| s.item_id),
             None => None,
         };
+        let gold = c.as_ref().map_or(0, |c| c.money);
+        let (targets, next) = goal_targets(gold);
         Ok(GoalPresets {
             character_id: c.as_ref().map(|c| c.id.clone()),
             character: c.as_ref().map(|c| c.name.clone()),
-            gold: c.as_ref().map_or(0, |c| c.money),
-            targets: l::TARGETS_GOLD.iter().map(|g| g * 10_000).collect(),
-            next: l::next_round(c.as_ref().map_or(0, |c| c.money)),
+            gold,
+            targets,
+            next,
             deadlines: l::DEADLINE_DAYS.to_vec(),
             chips: Chip::ALL
                 .iter()
@@ -1043,7 +1061,7 @@ impl Engine {
                     gold: copper(s.cash),
                     key: s.key.clone(),
                     what: shown.get(i).map(|x| x.what.clone()).unwrap_or_default(),
-                    per_hour: copper(s.per_hour),
+                    per_hour: if acts.get(i).is_some_and(|a| a.repeat == Repeat::Hourly) { copper(s.per_hour) } else { 0 },
                     location: shown.get(i).map(|x| x.location.clone()).unwrap_or_default(),
                     source: acts.get(i).map(|a| basis_words(&settings, a)).unwrap_or_default(),
                     minutes: mine.iter().map(|b| b.minutes).sum(),
@@ -1272,6 +1290,7 @@ mod tests {
     #[test]
     fn a_goal_is_set_from_the_presets_only() {
         let (e, m, id) = demo();
+        set_money(&e, &id, 38 * G);
         let p = e.goal_presets(&m, Some(&id), NOW).unwrap();
         assert_eq!(p.targets, vec![50 * G, 100 * G, 250 * G, 500 * G]);
         assert_eq!(p.character_id.as_deref(), Some(id.as_str()), "whom it is for");
@@ -1286,6 +1305,31 @@ mod tests {
         assert_eq!(e.zero_goal_spec(&id).unwrap().map(|s| (s.target, s.days, s.chip)), Some((100 * G, 7, "usual".to_string())));
         e.clear_zero_goal(&id, NOW).unwrap();
         assert!(e.zero_goal_spec(&id).unwrap().is_none());
+    }
+
+    #[test]
+    fn the_amounts_offered_are_above_the_gold_held() {
+        let (e, m, id) = demo();
+        let offered = |money: i64| {
+            set_money(&e, &id, money);
+            let p = e.goal_presets(&m, Some(&id), NOW).unwrap();
+            let mut all = p.targets.clone();
+            if !all.contains(&p.next) {
+                all.push(p.next);
+            }
+            all.sort_unstable();
+            (all, p.next)
+        };
+        // As the addon's G.Amounts at the same gold.
+        assert_eq!(offered(300), (vec![10 * G, 50 * G, 100 * G, 250 * G, 500 * G], 10 * G));
+        assert_eq!(offered(60 * G), (vec![100 * G, 250 * G, 500 * G], 100 * G));
+        assert_eq!(offered(300 * G).0[0], 500 * G);
+        for money in [0, 50 * G, 100 * G, 499 * G, 500 * G, 3_000 * G, 90_000 * G] {
+            let (all, next) = offered(money);
+            assert!(all.len() >= 3 && all.iter().all(|t| *t > money), "{money}: {all:?}");
+            assert_eq!(all[0], next, "the first is the next round amount: {all:?}");
+            assert!(all.windows(2).all(|w| w[0] < w[1]), "{all:?}");
+        }
     }
 
     #[test]
@@ -1317,6 +1361,11 @@ mod tests {
         assert!(first.minutes > 0.0 && (first.minutes - block).abs() < 1e-9, "{first:?}");
         assert!(!first.what.is_empty() && !first.source.is_empty(), "{first:?}");
         assert!(v.stages.iter().all(|s| s.gold_day.map_or(true, |g| g >= 0) && s.minutes >= 0.0));
+        // Gold an hour is said of what goes on by the hour, never of a sale
+        // made once in a minute.
+        let hourly = |s: &GoalStage| v.activities.iter().any(|a| a.key == s.key && a.repeat == "hourly");
+        assert!(v.stages.iter().any(|s| !hourly(s)), "{:?}", v.stages);
+        assert!(v.stages.iter().all(|s| hourly(s) || s.per_hour == 0), "{:?}", v.stages);
         // The odds by day, the date by which it is likely, in one line:
         // "100g by 28 December: 35% · likely by 2 January".
         assert!(v.odds.measurable && v.odds.by_day.windows(2).all(|w| w[1] >= w[0]));

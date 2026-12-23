@@ -357,7 +357,9 @@ fn the_goal_cards_calls_answer_as_the_window_reads_them() {
     let p = d.call("goal_presets", &json!({ "market": market, "character_id": null })).unwrap();
     let who = p["character_id"].as_str().expect("the character the goal is for").to_string();
     assert!(p["character"].is_string() && p["gold"].is_i64());
-    assert_eq!(p["targets"], json!([500_000, 1_000_000, 2_500_000, 5_000_000]));
+    // The demo's character has more than 100 gold: only what is above it.
+    assert_eq!(p["targets"], json!([2_500_000, 5_000_000, 10_000_000]));
+    assert!(p["gold"].as_i64().unwrap() < 2_500_000);
     assert_eq!(p["deadlines"], json!([7, 14, 30]));
     let chips: Vec<&str> = p["chips"].as_array().unwrap().iter().map(|c| c["chip"].as_str().unwrap()).collect();
     assert_eq!(chips, vec!["short", "usual", "long"]);
@@ -420,12 +422,26 @@ fn a_goal_set_in_the_window_is_written_for_the_addon() {
     let market = json!(d.state().market);
     let p = d.call("goal_presets", &json!({ "market": market, "character_id": null })).unwrap();
     let who = p["character_id"].as_str().expect("the character the goal is for").to_string();
+    // The card's call answers without waiting for the file: it is written
+    // apart, and comes soon after.
+    let written = |what: &str, wanted: &dyn Fn(&str) -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(180);
+        while !std::fs::read_to_string(&data).is_ok_and(|t| wanted(&t)) {
+            assert!(std::time::Instant::now() < end, "{what}");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
     d.call("set_zero_goal", &json!({ "character_id": who, "target": 1_000_000, "days": 7, "chip": "usual" })).unwrap();
-    let text = std::fs::read_to_string(&data).expect("the addon's data written with the goal");
-    assert!(text.contains("\t\t\tgoal = { t = 1000000, d = 7, chip = \"usual\", at = "), "the goal for Goal.lua");
+    assert!(!data.exists(), "the card waited for the addon's data");
+    written("the goal for Goal.lua", &|t| t.contains("\t\t\tgoal = { t = 1000000, d = 7, chip = \"usual\", at = "));
     d.call("clear_zero_goal", &json!({ "character_id": who })).unwrap();
-    let text = std::fs::read_to_string(&data).unwrap();
-    assert!(text.contains("\t\t\tgoal = { off = ") && !text.contains("goal = { t = "), "when it was removed");
+    written("when it was removed", &|t| t.contains("\t\t\tgoal = { off = ") && !t.contains("goal = { t = "));
+    // Set and removed at once: what was asked last is what the game reads.
+    d.call("set_zero_goal", &json!({ "character_id": who, "target": 1_000_000, "days": 7, "chip": "usual" })).unwrap();
+    d.call("set_zero_goal", &json!({ "character_id": who, "target": 2_500_000, "days": 14, "chip": "usual" })).unwrap();
+    written("the last goal", &|t| t.contains("\t\t\tgoal = { t = 2500000, d = 14, "));
+    d.call("app.export_addon_data", &json!({ "character_id": null })).unwrap();
+    written("still the last goal", &|t| t.contains("\t\t\tgoal = { t = 2500000, d = 14, "));
     // The demo writes nothing to the game.
     d.call("app.set_demo", &json!({ "on": true })).unwrap();
     std::fs::remove_file(&data).unwrap();

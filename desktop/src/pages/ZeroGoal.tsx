@@ -493,7 +493,10 @@ export function ZeroGoalDetail(p: { g: ZeroGoalInfo; presets?: GoalPresetsInfo |
               </tr>
             </thead>
             <tbody>
-              {g.stages.map((s) => (
+              {g.stages.map((s) => {
+                // A sale made once: its minutes and its gold, not a day's.
+                const once = g.activities.some((a) => a.key === s.key && a.repeat === "once");
+                return (
                 <tr key={s.rung}>
                   <td>
                     <div class="dx-medium">{s.name}</div>
@@ -501,14 +504,15 @@ export function ZeroGoalDetail(p: { g: ZeroGoalInfo; presets?: GoalPresetsInfo |
                   </td>
                   <td class="selectable">{s.what}</td>
                   <td class="selectable">{s.location || "—"}</td>
-                  <td class="num">{s.minutes > 0 ? Lf("{minutes} al giorno", "{minutes} a day", { minutes: minutesWords(s.minutes) }) : "—"}</td>
+                  <td class="num">{s.minutes <= 0 ? "—" : once ? minutesWords(s.minutes) : Lf("{minutes} al giorno", "{minutes} a day", { minutes: minutesWords(s.minutes) })}</td>
                   <td class="num">
-                    <div>{s.gold_day === null ? L("si misura", "being measured") : Lf("{gold} al giorno", "{gold} a day", { gold: Fmt.coins(s.gold_day) })}</div>
+                    <div>{s.gold_day === null ? L("si misura", "being measured") : once ? Fmt.coins(s.gold_day) : Lf("{gold} al giorno", "{gold} a day", { gold: Fmt.coins(s.gold_day) })}</div>
                     {s.per_hour > 0 && <div class="caption">{Lf("{gold} l'ora", "{gold} an hour", { gold: Fmt.coins(s.per_hour) })}</div>}
                   </td>
                   <td class="caption selectable">{s.source}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table></div>
         )}

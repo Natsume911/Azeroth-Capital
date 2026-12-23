@@ -145,6 +145,9 @@ pub struct Desktop {
     notified: Mutex<HashSet<String>>,
     syncing: AtomicBool,
     addon_checked: AtomicBool,
+    /// Held while the addon's data is written: one at a time, so what was
+    /// asked last is what the game reads.
+    exporting: Mutex<()>,
     stop: AtomicBool,
     next_refresh: Mutex<Option<Instant>>,
 }
@@ -361,6 +364,7 @@ impl Desktop {
             notified: Mutex::new(HashSet::new()),
             syncing: AtomicBool::new(false),
             addon_checked: AtomicBool::new(false),
+            exporting: Mutex::new(()),
             stop: AtomicBool::new(false),
             next_refresh: Mutex::new(None),
         });
@@ -707,9 +711,9 @@ impl Desktop {
         let engine = self.engine();
         let r = engine.import_from_game_folder(folder)?;
         let text = if quiet {
-            self.tf("Sincronizzato col gioco: {characters} personaggi, {entries} movimenti.", "Synced with the game: {characters} characters, {entries} ledger entries.", &[("characters", &r.characters_updated), ("entries", &r.ledger_new)])
+            self.tf("Sincronizzato col gioco. Personaggi: {characters}, movimenti: {entries}.", "Synced with the game. Characters: {characters}, ledger entries: {entries}.", &[("characters", &r.characters_updated), ("entries", &r.ledger_new)])
         } else {
-            self.tf("Importati {characters} personaggi, {entries} movimenti, {recipes} ricette.", "Imported {characters} characters, {entries} ledger entries, {recipes} recipes.", &[("characters", &r.characters_updated), ("entries", &r.ledger_new), ("recipes", &r.recipes)])
+            self.tf("Importati dal gioco. Personaggi: {characters}, movimenti: {entries}, ricette: {recipes}.", "Imported from the game. Characters: {characters}, ledger entries: {entries}, recipes: {recipes}.", &[("characters", &r.characters_updated), ("entries", &r.ledger_new), ("recipes", &r.recipes)])
         };
         // Farming sessions: the addon's new ones, and the Yield addon's
         // imported the first time; the enchanting services new to the app.
@@ -717,16 +721,16 @@ impl Desktop {
         if r.farm_sessions > 0 || r.yield_sessions > 0 || r.services > 0 || r.raid_nights > 0 {
             let mut parts = Vec::new();
             if r.farm_sessions > 0 {
-                parts.push(self.tf("{farm_sessions} sessioni di farming", "{farm_sessions} farming sessions", &[("farm_sessions", &r.farm_sessions)]));
+                parts.push(self.tf("sessioni di farming: {n}", "farming sessions: {n}", &[("n", &r.farm_sessions)]));
             }
             if r.yield_sessions > 0 {
-                parts.push(self.tf("{yield_sessions} sessioni da Yield", "{yield_sessions} sessions from Yield", &[("yield_sessions", &r.yield_sessions)]));
+                parts.push(self.tf("sessioni da Yield: {n}", "sessions from Yield: {n}", &[("n", &r.yield_sessions)]));
             }
             if r.services > 0 {
-                parts.push(self.tf("{services} servizi di incantamento", "{services} enchanting services", &[("services", &r.services)]));
+                parts.push(self.tf("servizi di incantamento: {n}", "enchanting services: {n}", &[("n", &r.services)]));
             }
             if r.raid_nights > 0 {
-                parts.push(self.tf("{raid_nights} serate di raid", "{raid_nights} raid nights", &[("raid_nights", &r.raid_nights)]));
+                parts.push(self.tf("serate di raid: {n}", "raid nights: {n}", &[("n", &r.raid_nights)]));
             }
             text = format!("{}, {}.", text.trim_end_matches('.'), parts.join(", "));
         }
@@ -761,7 +765,8 @@ impl Desktop {
         }
         let text = if !r.replaced_previous {
             self.t("Addon installato. Riavvia WoW e abilitalo.", "Addon installed. Restart WoW and enable it.")
-        } else if r.restart_game {
+        } else if r.restart_game || self.state().game_restart_needed {
+            // (A restart still to be done is asked again: /reload is not enough.)
             self.t("Addon aggiornato con file nuovi: chiudi e riapri WoW.", "Addon updated with new files: quit and restart WoW.")
         } else {
             self.t("Addon aggiornato alla versione dell'app. Fai /reload in gioco.", "Addon updated to the app's version. /reload in game.")
@@ -783,6 +788,7 @@ impl Desktop {
     /// Writes Data/AppData.lua for the addon. `quiet`: the automatic sync,
     /// for the character played last, in its own faction's house.
     pub fn export_addon_data(&self, character_id: Option<String>, quiet: bool) -> Result<AddonExportResult, ApiError> {
+        let _one = self.exporting.lock().unwrap_or_else(|e| e.into_inner());
         let st = self.state();
         if st.demo {
             return Err(ApiError::invalid(self.t("In modalità demo non si scrive nulla nel gioco.", "Demo mode writes nothing to the game.")));
@@ -1276,11 +1282,11 @@ impl Desktop {
 
     /// A call from the window: the app's own (`app.…`) or the engine's.
     /// What fails comes back in plain words, its technical text apart.
-    pub fn call(&self, method: &str, args: &Value) -> Result<Value, ApiError> {
+    pub fn call(self: &Arc<Self>, method: &str, args: &Value) -> Result<Value, ApiError> {
         self.answer(method, args).map_err(|e| self.explain(e, doing_of(method)))
     }
 
-    fn answer(&self, method: &str, args: &Value) -> Result<Value, ApiError> {
+    fn answer(self: &Arc<Self>, method: &str, args: &Value) -> Result<Value, ApiError> {
         if let Some(name) = method.strip_prefix("app.") {
             return self.app_call(name, args);
         }
@@ -1292,10 +1298,15 @@ impl Desktop {
                 self.load_settings();
             }
             // A goal from nothing set or removed here reaches the game at
-            // its next /reload: the addon's data written again, quietly (as
-            // the Mac app's ZeroGoalForm does).
+            // its next /reload: the addon's data written again, quietly and
+            // apart, so the card does not wait for it (some seconds of work;
+            // as the Mac app's ZeroGoalForm does).
             if matches!(method, "set_zero_goal" | "set_item_goal" | "clear_zero_goal") && r.is_ok() && !self.state().demo && self.addon_installed() {
-                let _ = self.export_addon_data(None, true);
+                let me = Arc::clone(self);
+                std::thread::spawn(move || {
+                    lower_priority();
+                    let _ = me.export_addon_data(None, true);
+                });
             }
             return r;
         }
