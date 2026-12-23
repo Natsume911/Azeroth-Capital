@@ -365,6 +365,62 @@ do
 	check(#T.DealLines() == 1 and #T.CarryLines() == 1, "the terminal's Today lists them too")
 	local page = T.Item(3000)
 	check(page.week and page.ownWeek and page.soldOwn, "the item's week and sales from the scans")
+	-- What was bought since the scan is not asked again, on any page: the
+	-- scan's cheapest units are gone, and count in what is worth buying.
+	do
+		local Home = ns.Home
+		local function rows()
+			local out = {}
+			for _, o in ipairs(Home.Opportunities(60)) do if o.kind == "deal" or o.kind == "carry" then out[o.key] = o end end
+			return out
+		end
+		local function tasks() for _, t in ipairs(ns.Session.Tasks()) do if t.key == "buy" then return t.count end end return 0 end
+		local function move() ns.Touch() mock.now = mock.now + 2 end
+		move()
+		check(rows()["deal:3000"].n == 3 and rows()["carry:4000"].n == 5 and tasks() == 2, "Today lists both, the units the list over the search asks")
+		Q.Record(3000, 2, 1300)
+		move()
+		local left = H.Deals(ALLIANCE)[1]
+		check(left and left.n == 1 and left.cost == 650 and rows()["deal:3000"].n == 1, "two of the three bought: one left, on every page: " .. tostring(left and left.n))
+		Q.Record(3000, 1, 650)
+		Q.Record(4000, 5, 30000)
+		move()
+		local v = ns.Verdict(3000)
+		check(#H.Deals(ALLIANCE) == 0 and #H.Carry() == 0 and #Q.BuyList() == 0 and next(rows()) == nil and tasks() == 0 and not (v and v.kind == "buy"), "all bought: nothing more to buy, on any page")
+		-- Many cheap units: a quarter of a day's sales, not that much again
+		-- after each purchase.
+		AzerothCapitalDB.purchases = nil
+		AzerothCapitalDB.scan = scanOf(ALLIANCE, mock.now, { [3000] = item({ { 650, 400 }, { 1000, 47 } }, 888) })
+		move()
+		local many = H.Deals(ALLIANCE)[1]
+		check(many and many.n == math.floor(many.sold * H.DEAL.share) and many.n < 400, "a quarter of a day's sales: " .. tostring(many and many.n))
+		mock.now = mock.now + 1
+		Q.Record(3000, many.n, many.cost)
+		move()
+		check(#H.Deals(ALLIANCE) == 0, "bought: the units still on sale under the price are not a bargain again")
+		AzerothCapitalDB.purchases = nil
+		AzerothCapitalDB.scan = home
+		-- The gold less the reserve (a quarter of the session's first gold)
+		-- pays one unit, then none: the same count on every page, and why.
+		local began = ns.Session.startMoney
+		ns.Session.startMoney, mock.player.money = 1000000, 250700
+		move()
+		v = ns.Verdict(3000)
+		check(rows()["deal:3000"].n == 1 and Q.DealAsks()[3000].ask == 1 and v and has(v.text, "Compra fino a 1,") and rows()["carry:4000"] == nil and tasks() == 1, "one unit paid: one everywhere: " .. tostring(v and v.text))
+		mock.player.money = 200000
+		move()
+		v = ns.Verdict(3000)
+		local _, sets = Q.BuyList()
+		check(next(rows()) == nil and tasks() == 0 and not (v and v.kind == "buy"), "none paid: offered nowhere")
+		check(has(sets.dealNote, "Occasioni in attesa: 1. L'oro che hai, tolta la riserva di"), "and the empty list says why: " .. tostring(sets.dealNote))
+		T.Show()
+		T.ShowTab("production")
+		local first = T.panes.production.shop.rows[1]
+		check(has(first.left:GetText(), "Occasioni in attesa: 1.") and first.tip[1] == sets.dealNote, "in the terminal too, whole on hover: " .. tostring(first.left:GetText()))
+		T.frame:Hide()
+		ns.Session.startMoney, mock.player.money = began, 1000000
+		move()
+	end
 	-- Old prices at the other house: no trade.
 	AzerothCapitalDB.scans[NEUTRAL].at = mock.now - 2 * DAY
 	check(#H.Carry() == 0, "the other house's prices over a day old: nothing to carry")

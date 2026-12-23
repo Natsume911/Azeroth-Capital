@@ -1034,6 +1034,32 @@ local function walk(p, limit)
 	return units, cost
 end
 
+-- What the player bought at auction since a scan (AuctionQueue.lua
+-- Q.BoughtSince), by item, and a key that moves with each purchase: they
+-- were the scan's cheapest units, and count in what a line lets him buy,
+-- so a bargain bought is not offered again until the next scan.
+local function boughtSince(scan)
+	local Q = ns.Queue
+	return Q and Q.BoughtSince and Q.BoughtSince(tonumber(scan.at) or 0) or {}
+end
+local function purchaseKey()
+	local p = ns.db and ns.db.purchases
+	local log = type(p) == "table" and type(p.log) == "table" and p.log or {}
+	local last = log[#log]
+	return type(last) == "table" and string.format("%d:%s:%s:%s", #log, tostring(last.at), tostring(last.i), tostring(last.n)) or "0"
+end
+-- The scan's price levels less the `gone` cheapest units.
+local function without(flat, gone)
+	if not gone or gone <= 0 then return flat end
+	local out = {}
+	for k = 1, #flat - 1, 2 do
+		local took = math.min(gone, flat[k + 1])
+		gone = gone - took
+		if flat[k + 1] > took then out[#out + 1], out[#out + 2] = flat[k], flat[k + 1] - took end
+	end
+	return out
+end
+
 -- The highest price a unit of a bargain is worth paying: no more than the
 -- discount's `threshold`, and low enough that the unit nets `share` of
 -- what it cost (`net`: what it brings once sold, after the cut and the
@@ -1110,19 +1136,21 @@ local function dealCandidates(market, scan, pause)
 	return out
 end
 
-local function applyDeals(market, candidates)
+local function applyDeals(market, candidates, scan)
 	local cut, budget, out = cutAt(market), purse(), {}
+	local mine = boughtSince(scan)
 	for _, c in ipairs(candidates) do
 		local id, p, sold, sell, through = c.i, c.p, c.sold, c.sell, c.through
 		-- What a unit nets once sold, and the most worth paying for it.
 		local net = c.net - deposit(id, 1, through, market)
 		local max = H.Ceiling(net, c.threshold, H.DEAL.discount)
 		if max and p[1] <= max then
-			local units = walk(p, max)
-			local n = math.min(units, math.max(1, math.floor(sold * H.DEAL.share)))
+			local gone = mine[id] or 0
+			local units = walk(p, max) - gone
+			local n = math.min(units, math.max(1, math.floor(sold * H.DEAL.share)) - gone)
 			-- Cheapest first, within the gold there is.
 			local cost, bought = 0, 0
-			local flat = p[5] or {}
+			local flat = without(p[5] or {}, gone)
 			for k = 1, #flat - 1, 2 do
 				if flat[k] <= max and bought < n then
 					local take = math.min(n - bought, flat[k + 1])
@@ -1162,11 +1190,11 @@ function H.Deals(market, limit)
 	market = marketOf(market)
 	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(market)
 	if not scan or now() - (tonumber(scan.at) or 0) > 3600 then return {} end
-	return trim(cached(table.concat({ "deals", tostring(market), tostring(scan.at), tostring(purse()), tostring(H.Hours(market)), tostring(packStamp()) }, "|"), function() return applyDeals(market, dealsOf(market, scan)) end), limit)
+	return trim(cached(table.concat({ "deals", tostring(market), tostring(scan.at), tostring(purse()), tostring(H.Hours(market)), tostring(packStamp()), purchaseKey() }, "|"), function() return applyDeals(market, dealsOf(market, scan), scan) end), limit)
 end
 
 function H.WorkDeals(market, scan)
-	return applyDeals(market, dealCandidates(market, scan))
+	return applyDeals(market, dealCandidates(market, scan), scan)
 end
 
 -- The other house of the player's economy: Blackwater from the faction's
@@ -1212,13 +1240,15 @@ local function carryCandidates(there, scan, dest, pause)
 	return out
 end
 
-local function applyCarry(here, there, dest, candidates)
+local function applyCarry(here, there, dest, candidates, scan)
 	local budget, out = purse(), {}
+	local mine = boughtSince(scan)
 	for _, c in ipairs(candidates) do
 		local id, p, q, sold, net, max = c.i, c.p, c.q, c.sold, c.net, c.max
-		local want = math.max(1, math.floor(sold * H.CARRY.share * H.CARRY.days))
+		local gone = mine[id] or 0
+		local want = math.max(1, math.floor(sold * H.CARRY.share * H.CARRY.days)) - gone
 		local bought, cost = 0, 0
-		local flat = p[5] or {}
+		local flat = without(p[5] or {}, gone)
 		for k = 1, #flat - 1, 2 do
 			if flat[k] <= max and bought < want then
 				local take = math.min(want - bought, flat[k + 1])
@@ -1270,13 +1300,13 @@ local carryCache = {}
 function H.Carry(limit)
 	local here, there, scan, dest = carryScans()
 	if not here then return {} end
-	local key = table.concat({ tostring(here), tostring(scan.at), tostring(dest.at), tostring(purse()), tostring(H.Hours(there)), tostring(packStamp()) }, "|")
-	if carryCache.key ~= key then carryCache.key, carryCache.value = key, applyCarry(here, there, dest, carryOf(here, there, scan, dest)) end
+	local key = table.concat({ tostring(here), tostring(scan.at), tostring(dest.at), tostring(purse()), tostring(H.Hours(there)), tostring(packStamp()), purchaseKey() }, "|")
+	if carryCache.key ~= key then carryCache.key, carryCache.value = key, applyCarry(here, there, dest, carryOf(here, there, scan, dest), scan) end
 	return trim(carryCache.value, limit)
 end
 
 function H.WorkCarry(here, there, scan, dest)
-	return applyCarry(here, there, dest, carryCandidates(there, scan, dest))
+	return applyCarry(here, there, dest, carryCandidates(there, scan, dest), scan)
 end
 
 -- The most traded items at a house: estimated gold a day changing hands

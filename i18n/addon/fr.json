@@ -481,6 +481,7 @@
  "Bags: yes": "Sacs : oui",
  "Bank": "Banque",
  "Bargain: buy up to %s, resell at %s.": "Bonne affaire : achète jusqu'à %s, revends à %s.",
+ "Bargains waiting: %d. Your gold less the reserve of %s does not pay for them.": "Bonnes affaires en attente : %d. Ton or, moins la réserve de %s, n'y suffit pas.",
  "Best: %s +%s · %s": "Meilleur : %s +%s · %s",
  "Blacksmithing": "Forge",
  "Blackwater (neutral)": "Blackwater (neutre)",

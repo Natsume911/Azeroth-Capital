@@ -918,6 +918,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 	for r = 1, rows do
 		local b = CreateFrame("Button", nil, parent)
 		b:SetSize(width, 19)
+		b.alone = false
 		b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 20 - (r - 1) * 20)
 		glow(b)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
@@ -984,7 +985,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		self.hair:SetWidth(width)
 		for _, b in ipairs(self.rows) do
 			b:SetWidth(width)
-			b.left:SetWidth(math.max(40, width - self.rightWidth - 24))
+			b.left:SetWidth(math.max(40, width - (b.alone and 0 or self.rightWidth) - 24))
 		end
 		self:Place(self.y, self.max)
 	end
@@ -1001,9 +1002,16 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 			for _, b in ipairs(self.rows) do b:Hide() end
 		end
 	end
+	-- (A list with no line says why over the whole row, and again on hover:
+	-- the left text alone cut the sentence short.)
 	function col:Fill(lines, empty)
 		for r, b in ipairs(self.rows) do
 			local l = lines[r]
+			local alone = r == 1 and not l and empty and true or false
+			if alone ~= b.alone then
+				b.alone = alone
+				b.left:SetWidth(math.max(40, self.width - (alone and 0 or self.rightWidth) - 24))
+			end
 			if self.hidden or (self.max and r > self.max) then
 				b:Hide()
 			elseif l then
@@ -1017,7 +1025,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 			elseif r == 1 and empty then
 				b.left:SetText(TX.muted .. empty .. "|r")
 				b.right:SetText("")
-				b.item, b.tip, b.click, b.menu = false, false, false, false
+				b.item, b.tip, b.click, b.menu = false, { empty }, false, false
 				b.icon:Hide()
 				b:Show()
 			else
@@ -3118,10 +3126,15 @@ local function fillProduction(p)
 		whys[#whys + 1] = { TX.loss .. why .. "|r", "", nil, { why, ns.Sets.GoldText(sets) } }
 	end
 	-- Without the app: what the auction house's list holds (the path to
-	-- 300, the bargains and trades from your scans), each with its purpose.
+	-- 300, the bargains and trades from your scans), each with its purpose;
+	-- the bargains the gold does not pay, when that leaves nothing.
+	local unpaid
 	if not data() then
 		local A = ns.NativeAuction
-		for _, e in ipairs(A and A.ToBuy and A.ToBuy() or {}) do
+		local lines, own = {}, nil
+		if A and A.ToBuy then lines, own = A.ToBuy() end
+		unpaid = own and own.dealNote
+		for _, e in ipairs(lines) do
 			local item, name = e.i, e.name or ""
 			local tag = A.PurposeTag and A.PurposeTag(e) or ""
 			local tip = { name, string.format(ns.T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, money(e.max)) }
@@ -3133,7 +3146,7 @@ local function fillProduction(p)
 				function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end }
 		end
 	end
-	p.shop:Fill(T.FitList(shop, whys, p.shop:Capacity()), ns.T("Niente da comprare adesso.", "Nothing to buy right now."))
+	p.shop:Fill(T.FitList(shop, whys, p.shop:Capacity()), unpaid or ns.T("Niente da comprare adesso.", "Nothing to buy right now."))
 	-- Secure buttons change only out of combat.
 	if not (InCombatLockdown and InCombatLockdown()) then
 		local profs = T.Professions()

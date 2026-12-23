@@ -486,6 +486,7 @@ ns.AddCatalogue("de", {
 	["Bags: yes"] = "Taschen: ja",
 	["Bank"] = "Bank",
 	["Bargain: buy up to %s, resell at %s."] = "Schnäppchen: kauf bis %s, verkauf zu %s.",
+	["Bargains waiting: %d. Your gold less the reserve of %s does not pay for them."] = "Wartende Schnäppchen: %d. Dein Gold abzüglich der Reserve von %s reicht dafür nicht.",
 	["Best: %s +%s · %s"] = "Bestes: %s +%s · %s",
 	["Blacksmithing"] = "Schmiedekunst",
 	["Blackwater (neutral)"] = "Blackwater (neutral)",

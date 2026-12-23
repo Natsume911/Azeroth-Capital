@@ -254,7 +254,8 @@ end
 -- the list over the game's search (NativeAuction.lua), the tooltip's plan
 -- (Native.lua) and the bargains' counts (Q.DealAsks) all read it. Second
 -- value: the plan's sets (Sets.lua), with `pathNote`, what the path's
--- shopping says (the rank's cost, or what to sell first).
+-- shopping says (the rank's cost, or what to sell first), and `dealNote`,
+-- how many bargains the gold does not pay.
 --
 -- The plan's lines come by complete sets, grouped by craft; the path's,
 -- the bargains and the trades to carry follow, within the gold the sets
@@ -290,7 +291,7 @@ function Q.BuyList()
 			pathNote = ns.T("Per salire ", "To level ") .. total
 		end
 	end
-	sets.pathNote = pathNote
+	sets.pathNote, sets.dealNote = pathNote, nil
 	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 then return {}, sets end
 	local ledger = Q.Ledger()
 	local list = {}
@@ -338,15 +339,21 @@ function Q.BuyList()
 	end
 	-- The bargains, the gear to disenchant among them (`de`: bought to
 	-- disenchant, never sold again).
+	local unpaid = 0
 	for _, l in ipairs(matches and Q.AppDeals() or ownDeals) do
 		if positive(l.max) and positive(l.n) then
-			local need = fits(l.n - (ledger.bought[l.i] or 0), l.max)
+			local want = l.n - (ledger.bought[l.i] or 0)
+			local need = fits(want, l.max)
+			if want > 0 and need <= 0 then unpaid = unpaid + 1 end
 			if need > 0 then
 				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k), de = l.de and true or nil,
 					n = l.n, p = tonumber(l.p), u = tonumber(l.u), vendor = l.vendor and true or nil }
 			end
 		end
 	end
+	-- Bargains there are, none of which the gold pays: said, where the
+	-- list would be empty without a word.
+	sets.dealNote = unpaid > 0 and string.format(ns.T("Occasioni in attesa: %d. L'oro che hai, tolta la riserva di %s, non le paga.", "Bargains waiting: %d. Your gold less the reserve of %s does not pay for them."), unpaid, ns.Coins(sets.reserve or 0)) or nil
 	-- To buy here and sell at another house (an item already on the list
 	-- keeps its line: one purchase, one ceiling).
 	for _, l in ipairs(carry) do
@@ -380,15 +387,18 @@ end
 -- less the reserve paying for it after the plan's sets and the path's
 -- lines (0: none of it), short = the gold makes it fewer } }. Empty at a
 -- house the app's list is not for (its bargains are not asked there).
+-- Second value: the same for the trades to carry to another house, the
+-- units asked alone ({ [itemID] = n }).
 function Q.DealAsks()
-	local out = {}
-	if ns.AppData() and not Q.HouseMatches() then return out end
-	local list = Q.BuyList()
+	local out, carry = {}, {}
+	local list = Q.KeptBuyList()
 	local ask = {}
 	for _, e in ipairs(list or {}) do
 		if e.kind == "deal" then ask[e.i] = (ask[e.i] or 0) + (tonumber(e.need) or 0) end
+		if e.kind == "carry" then carry[e.i] = tonumber(e.need) or 0 end
 	end
-	local bought = Q.Ledger().bought
+	if ns.AppData() and not Q.HouseMatches() then return out, carry end
+	local bought = Q.KeptLedger().bought
 	for _, l in ipairs(Q.Deals()) do
 		if positive(l.n) and positive(l.max) and not out[l.i] then
 			local want = math.max(0, l.n - (bought[l.i] or 0))
@@ -396,7 +406,7 @@ function Q.DealAsks()
 			out[l.i] = { n = want, ask = n, short = n < want }
 		end
 	end
-	return out
+	return out, carry
 end
 
 -- First unbound, plain (no random suffix) bag slot holding the item, and

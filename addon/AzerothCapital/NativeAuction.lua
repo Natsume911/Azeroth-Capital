@@ -164,12 +164,12 @@ end
 -- The lines to buy as the list over the search has them; away from the
 -- auction house, before the path's next step has put its shopping there
 -- (it does when the house opens), what it will put: the same count as the
--- Next step's.
+-- Next step's. Second value: the sets they come from.
 function A.ToBuy()
-	local lines = A.AllLines()
+	local lines, sets = A.AllLines()
 	local L = ns.Leveling
-	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.Shopping and L.Sure) then return lines end
-	if (L.ShoppingLeft()) <= 0 then return lines end
+	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.Shopping and L.Sure) then return lines, sets end
+	if (L.ShoppingLeft()) <= 0 then return lines, sets end
 	local s = L.NextShopping()
 	for _, line in ipairs(s and (L.Shopping(s.path, s.step, L.Sure())) or {}) do
 		local e = L.Converted and L.Converted(line) or line
@@ -178,7 +178,7 @@ function A.ToBuy()
 				name = ns.Plain(e.name or "") .. (e.recipe and T(" (da imparare)", " (to learn)") or "") }
 		end
 	end
-	return lines
+	return lines, sets
 end
 
 -- What was added to a frame (for the self-test and the tests).
@@ -653,6 +653,8 @@ function A.RefreshChips()
 		-- path to 300 on its hover), or what to sell first when the gold
 		-- does not pay a step.
 		if not why and sets and sets.pathNote then why, horizon = A.PathLine(sets) end
+		-- Nothing to buy only because the gold does not pay the bargains.
+		if not why and sets and #lines == 0 then why = sets.dealNote end
 	end
 	A.why, A.horizon = why, horizon
 	if bar.why then

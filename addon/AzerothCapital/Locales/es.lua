@@ -486,6 +486,7 @@ ns.AddCatalogue("es", {
 	["Bags: yes"] = "Bolsas: sí",
 	["Bank"] = "Banco",
 	["Bargain: buy up to %s, resell at %s."] = "Ganga: compra hasta %s, revende a %s.",
+	["Bargains waiting: %d. Your gold less the reserve of %s does not pay for them."] = "Gangas a la espera: %d. Tu oro menos la reserva de %s no alcanza.",
 	["Best: %s +%s · %s"] = "Mejor: %s +%s · %s",
 	["Blacksmithing"] = "Herrería",
 	["Blackwater (neutral)"] = "Blackwater (neutral)",
