@@ -1250,6 +1250,14 @@ end
 
 local function paintBagsSoon() soon("bagcorners", A.PaintBags, 0.1) end
 
+-- What the lists offer changed by a choice of the player's (Never.lua):
+-- the strip and the corners follow, while the house is open.
+function A.Refresh()
+	if not (ns.Items and ns.Items.AuctionOpen()) then return end
+	A.RefreshChips()
+	paintBagsSoon()
+end
+
 -- Keeps an item (`on`), or offers it again: the corners follow at once.
 -- False for no item (or no character yet).
 function A.Keep(itemID, on)
