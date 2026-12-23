@@ -2179,15 +2179,17 @@ impl Store {
         let mut n = 0;
         {
             let sql = if origin == "addon" {
-                "INSERT INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                "INSERT INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin, level, in_group)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT(character_id, started_at) DO UPDATE SET ended_at = excluded.ended_at, map_id = excluded.map_id, active = excluded.active,
-                    kills = excluded.kills, coins = excluded.coins, xp = excluded.xp, repairs = excluded.repairs, sources = excluded.sources, origin = excluded.origin
+                    kills = excluded.kills, coins = excluded.coins, xp = excluded.xp, repairs = excluded.repairs, sources = excluded.sources, origin = excluded.origin,
+                    level = excluded.level, in_group = excluded.in_group
                  WHERE farm_session.origin <> excluded.origin OR farm_session.active <> excluded.active OR farm_session.repairs IS NOT excluded.repairs
-                    OR farm_session.sources <> excluded.sources OR farm_session.ended_at <> excluded.ended_at"
+                    OR farm_session.sources <> excluded.sources OR farm_session.ended_at <> excluded.ended_at
+                    OR farm_session.level IS NOT excluded.level OR farm_session.in_group IS NOT excluded.in_group"
             } else {
-                "INSERT OR IGNORE INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+                "INSERT OR IGNORE INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin, level, in_group)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"
             };
             let mut put = tx.prepare_cached(sql)?;
             for s in sessions {
@@ -2203,7 +2205,9 @@ impl Store {
                     s.xp,
                     s.repairs,
                     serde_json::to_string(&sources)?,
-                    origin
+                    origin,
+                    s.level,
+                    s.group
                 ])?;
             }
         }
@@ -2215,7 +2219,7 @@ impl Store {
     /// `since`, oldest first, each with its origin.
     pub fn farm_sessions(&self, character_id: Option<&str>, since: Timestamp) -> Result<Vec<(capital_core::session::FarmSession, String)>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin FROM farm_session
+            "SELECT character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin, level, in_group FROM farm_session
              WHERE (?1 IS NULL OR character_id = ?1) AND started_at >= ?2 ORDER BY started_at, character_id",
         )?;
         let rows = stmt.query_map(params![character_id, since], |r| {
@@ -2233,6 +2237,8 @@ impl Store {
                     xp: r.get(7)?,
                     repairs: r.get(8)?,
                     sources: sources.into_iter().map(|(key, count, coins, items)| capital_core::session::SessionSource { key, count, coins, items }).collect(),
+                    level: r.get(11)?,
+                    group: r.get(12)?,
                 },
                 r.get::<_, String>(10)?,
             ))

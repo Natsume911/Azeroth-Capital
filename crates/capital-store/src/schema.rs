@@ -875,6 +875,12 @@ CREATE TABLE item_name (
     PRIMARY KEY (item_id, lang)
 ) WITHOUT ROWID;
 "#,
+    // The character's level when a farming session began and whether it was
+    // in a group (NULL: a session of before the addon noted them).
+    r#"
+ALTER TABLE farm_session ADD COLUMN level INTEGER;
+ALTER TABLE farm_session ADD COLUMN in_group INTEGER;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

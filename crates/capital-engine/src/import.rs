@@ -791,6 +791,8 @@ pub fn yield_sessions(text: &str) -> Result<Vec<FarmSession>> {
                 xp: int("xp").filter(|x| (0..100_000_000).contains(x)).unwrap_or(0),
                 repairs: None,
                 sources,
+                level: None,
+                group: None,
             });
         }
     }
@@ -1043,17 +1045,17 @@ mod farm_tests {
         std::fs::write(&yield_file, include_str!("../../../fixtures/yield_sessions.lua")).unwrap();
         let before = std::fs::read(&yield_file).unwrap();
         let r = e.import_saved_variables_file(&own, NOW).unwrap();
-        assert_eq!((r.farm_sessions, r.yield_sessions), (6, 2), "{r:?}");
+        assert_eq!((r.farm_sessions, r.yield_sessions), (7, 2), "{r:?}");
         assert_eq!(std::fs::read(&yield_file).unwrap(), before, "Yield's file is never written");
         let again = e.import_saved_variables_file(&own, NOW).unwrap();
         assert_eq!((again.farm_sessions, again.yield_sessions), (0, 0), "nothing twice");
         let kept = e.db().farm_sessions(Some(LIRAEN), 0).unwrap();
         assert_eq!(kept.iter().filter(|(_, o)| o == "yield").count(), 2);
-        assert_eq!(e.db().farm_totals(LIRAEN).unwrap().iter().find(|t| t.key == "c990701").map(|t| t.count), Some(47));
-        // The farm index: the addon's six and Yield's two.
+        assert_eq!(e.db().farm_totals(LIRAEN).unwrap().iter().find(|t| t.key == "c990701").map(|t| t.count), Some(62));
+        // The farm index: the addon's seven and Yield's two.
         let m = e.active_market().unwrap();
         let f = e.farm_index(&m, Some(LIRAEN), NOW).unwrap();
-        assert_eq!(f.session_count, 8);
+        assert_eq!(f.session_count, 9);
         assert!(f.sessions.iter().any(|s| s.origin == "yield" && s.zone == "Elwynn Forest" && s.kills == 35 && s.gatherings == 22 && s.casts == 6));
         // One of the addon's own during Yield's first: Yield's is left out.
         let mut overlap = kept[0].0.clone();
@@ -1061,7 +1063,7 @@ mod farm_tests {
         overlap.ended_at = 1_765_101_000;
         e.db().upsert_farm_sessions(&[overlap], "addon").unwrap();
         let f = e.farm_index(&m, Some(LIRAEN), NOW).unwrap();
-        assert_eq!(f.session_count, 8);
+        assert_eq!(f.session_count, 9);
         assert_eq!(f.sessions.iter().filter(|s| s.origin == "yield").count(), 1);
         // A file that is no Lua: said, the rest imported.
         std::fs::write(&yield_file, "YieldDB = {").unwrap();

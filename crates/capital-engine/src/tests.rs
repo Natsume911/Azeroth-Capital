@@ -2251,6 +2251,48 @@ fn merchant_offers_hold_by_build_and_character_as_in_the_addon() {
     }
 }
 
+/// `fixtures/parity.lua`'s `farm_worth`, `farm_order` and `farm_nearness`:
+/// what a kill is shown as worth with few loot windows, the order of the
+/// spots and what a session of another level weighs (the addon's World.lua
+/// and Goal.lua answer the same).
+#[test]
+fn farm_spots_are_weighed_and_ordered_as_in_the_addon() {
+    use capital_core::world::{level_average, order_spots, shrunk_worth};
+    let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let list = |v: Option<&capital_savedvars::lua::LuaValue>| -> Vec<capital_savedvars::lua::LuaTable> { v.and_then(|v| v.as_table()).map(|t| (1..=t.len() as i64).filter_map(|i| t.get_index(i).and_then(|v| v.as_table())).cloned().collect()).unwrap_or_default() };
+    let worth = list(parity.get("farm_worth"));
+    assert!(worth.len() >= 8);
+    for c in &worth {
+        let average = c.get("average").and_then(|v| v.as_f64());
+        if c.get("list").is_some() {
+            let rows: Vec<(i64, u64)> = list(c.get("list")).iter().map(|r| (r.get_index(1).and_then(|v| v.as_i64()).unwrap(), r.get_index(2).and_then(|v| v.as_i64()).unwrap() as u64)).collect();
+            let got = level_average(&rows);
+            assert!(got.is_some() == average.is_some() && (got.unwrap_or(0.0) - average.unwrap_or(0.0)).abs() < 1e-9, "{c:?}: {got:?}");
+        } else {
+            let int = |k: &str| c.get(k).and_then(|v| v.as_i64()).unwrap();
+            assert_eq!(shrunk_worth(int("own"), int("windows") as u64, average), int("worth"), "{c:?}");
+        }
+    }
+    let orders = list(parity.get("farm_order"));
+    assert!(orders.len() >= 4);
+    for c in &orders {
+        let rows: Vec<(f64, Option<u32>, String)> = list(c.get("rows"))
+            .iter()
+            .map(|r| (r.get_index(1).and_then(|v| v.as_f64()).unwrap(), r.get_index(2).and_then(|v| v.as_i64()).map(|l| l as u32), r.get_index(3).and_then(|v| v.as_str()).unwrap().to_string()))
+            .collect();
+        let given: Vec<(f64, Option<u32>, &str)> = rows.iter().map(|(r, l, k)| (*r, *l, k.as_str())).collect();
+        let got: Vec<&str> = order_spots(&given, c.get("level").and_then(|v| v.as_i64()).unwrap() as u32).into_iter().map(|i| given[i].2).collect();
+        assert_eq!(got.join(","), c.get("order").and_then(|v| v.as_str()).unwrap(), "{c:?}");
+    }
+    let near = list(parity.get("farm_nearness"));
+    assert!(near.len() >= 4);
+    for c in &near {
+        let got = capital_core::session::nearness(c.get("was").and_then(|v| v.as_i64()).map(|l| l as u32), c.get("level").and_then(|v| v.as_i64()).unwrap() as u32);
+        assert!((got - c.get("weight").and_then(|v| v.as_f64()).unwrap()).abs() < 1e-9, "{c:?}: {got}");
+    }
+}
+
 /// `fixtures/parity.lua`'s `world_chance`, `farm_value` and `node_skill`:
 /// a drop chance from the world catalogue, what a kill is worth and the
 /// skill a node needs (the addon's World.lua answers the same).
@@ -4966,7 +5008,13 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
         } else {
             l::plan_day(&acts, num(c, "cash").unwrap(), num(c, "reserve").unwrap_or(0.0), num(c, "minutes").unwrap(), true, None, None)
         };
-        let steps = l::next_steps(&blocks, &acts, Chip::parse(&text(c, "chip").unwrap()).unwrap(), num(c, "progress").unwrap_or(0.0), num(c, "n").unwrap() as usize);
+        // The place at hand where the character stands.
+        let here: Vec<l::Place> = match text(c, "here").as_deref() {
+            Some("auction") => vec![l::Place::Auction],
+            Some("merchant") => vec![l::Place::Merchant],
+            _ => Vec::new(),
+        };
+        let steps = l::next_steps(&blocks, &acts, Chip::parse(&text(c, "chip").unwrap()).unwrap(), num(c, "progress").unwrap_or(0.0), num(c, "n").unwrap() as usize, &here);
         if print {
             let v: Vec<String> = steps.iter().map(|s| format!("{{ place = \"{}\", keys = \"{}\", minutes = {:?}, gold = {}, capital = {:?}, measure = {} }}", s.place.as_str(), s.keys.join(","), s.minutes, opt(s.gold), s.capital, s.measure)).collect();
             out.push(format!("goal_steps {} expect = {{ {} }}", i + 1, v.join(", ")));

@@ -122,6 +122,12 @@ pub struct FarmSession {
     /// The repair paid during it or at the next merchant after it.
     pub repairs: Option<Copper>,
     pub sources: Vec<SessionSource>,
+    /// The character's level when it began (`None`: not kept then).
+    #[serde(default)]
+    pub level: Option<u32>,
+    /// Whether the character was in a group (`None`: not kept then).
+    #[serde(default)]
+    pub group: Option<bool>,
 }
 
 impl FarmSession {
@@ -134,6 +140,12 @@ impl FarmSession {
             }
         }
         out
+    }
+
+    /// The source it had most of (the first by name on a tie): the spot it
+    /// was farmed at (Sessions.lua `F.Main`).
+    pub fn main_source(&self) -> Option<&SessionSource> {
+        self.sources.iter().filter(|s| s.count > 0).max_by(|a, b| a.count.cmp(&b.count).then(b.key.cmp(&a.key)))
     }
 
     /// The times of a kind ([`SourceKey::kind`]).
@@ -175,6 +187,18 @@ pub const PACE_HALF_DAYS: f64 = 7.0;
 pub fn recency(ended_at: i64, now: i64) -> f64 {
     let days = (now.div_euclid(86_400) - ended_at.div_euclid(86_400)).max(0);
     0.5f64.powf(days as f64 / PACE_HALF_DAYS)
+}
+
+/// The levels between the character then and now that halve what a session
+/// weighs in that pace ([`nearness`]).
+pub const PACE_LEVELS: f64 = 5.0;
+
+/// What a session of a character of level `was` weighs in the pace on spots
+/// never farmed at `level`: half every [`PACE_LEVELS`] levels between them,
+/// whole when its level was not kept (Goal.lua `G.Nearness`;
+/// `fixtures/parity.lua`'s `farm_nearness`).
+pub fn nearness(was: Option<u32>, level: u32) -> f64 {
+    was.map_or(1.0, |w| 0.5f64.powf(w.abs_diff(level) as f64 / PACE_LEVELS))
 }
 
 /// What `pace` kills an hour make, a kill worth `per_kill` while the
@@ -309,6 +333,14 @@ mod tests {
         // Two sessions of 1,800 s: 30 kills two weeks ago, 60 today: 108 an hour.
         let w = recency(now - 14 * 86_400, now);
         assert!(((30.0 * w + 60.0) * 3_600.0 / (1_800.0 * w + 1_800.0) - 108.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_session_of_another_level_weighs_less() {
+        assert_eq!((nearness(None, 38), nearness(Some(38), 38), nearness(Some(33), 38), nearness(Some(48), 38)), (1.0, 1.0, 0.5, 0.25));
+        let s = |list: &[(&str, u64)]| FarmSession { sources: list.iter().map(|(k, n)| SessionSource { key: k.to_string(), count: *n, ..Default::default() }).collect(), ..Default::default() };
+        assert_eq!(s(&[("h2447", 3), ("c12", 20), ("c11", 20)]).main_source().map(|m| m.key.as_str()), Some("c11"));
+        assert!(s(&[]).main_source().is_none() && s(&[("c1", 0)]).main_source().is_none());
     }
 
     #[test]
