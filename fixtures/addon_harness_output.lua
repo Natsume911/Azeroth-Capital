@@ -195,6 +195,8 @@ AzerothCapitalDB = {
 			["play"] = {
 				[20428] = "60:0:0:0:0:0:0:0:32",
 			},
+			["posts"] = {
+			},
 			["professions"] = {
 				[1] = {
 					["max"] = 225,
