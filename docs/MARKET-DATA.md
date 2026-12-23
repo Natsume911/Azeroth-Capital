@@ -383,6 +383,32 @@ units over all and half the units between 5 and 50 a day. The share already
 leaves the margin, so quantities are sized on the median and the low end
 is only shown.
 
+## What sells, by the auctions on sale
+
+The addon alone sees few sales: the units that went between two scans of its own, a few hours of a day. Until it has watched longer, it starts from what an item with as many auctions on sale usually sells (`H.LISTED` in the addon's `History.lua`). The figures were measured on this collection: every item on sale in one scan of the 36 houses, by its number of auctions, against the units of it bought over the two days that followed (19 to 22 December 2026, days with at least 80 % of their hours read).
+
+| Auctions on sale | Units a day, faction house | One sells within two days | Units a day, Blackwater | One sells within two days |
+|---|---|---|---|---|
+| 1 | 0.5 | 57 % | 0.3 | 43 % |
+| 2 to 4 | 1 | 72 % | 0.55 | 62 % |
+| 5 to 9 | 2.6 | 85 % | 2.2 | 77 % |
+| 10 to 24 | 6.5 | 93 % | 9 | 87 % |
+| 25 to 59 | 19 | 96.5 % | 80 | 96 % |
+| 60 to 149 | 120 | 98 % | 300 | 99 % |
+| 150 or more | 1,100 | 99 % | 1,200 | 99 % |
+
+The units are the middle of a wide spread, so the figure says "about" wherever it shows. It is weighed against what the addon saw as if it were four hours of an average day: of the weights tried (1, 2, 4, 8 and 16 hours) four gave the figures closest to the real sales. The more hours are watched, the less it counts. A bargain or a trade counts half of a figure that rests on this table alone: of the items it puts at five a day, about one in two really sells five.
+
+## Starting prices for the addon (Prices.lua)
+
+Each release of the addon carries what every item usually sold for in the last week, and how many a day, at each house: `addon/AzerothCapital_World/Prices.lua`, written by `scripts/build-price-pack.py` from `index.json.gz`, `current.json.gz` and `history.json.gz` of the `market-data` release and from nothing else. `scripts/release-prices.sh` downloads them and runs it, in the release workflows of the addon, the Mac and the Windows app.
+
+- **Price**: the median of the daily market values of the last seven days and today, of three days at least; an item a hotfix moved counts only the days of its new level. **Sales a day**: the week's median, else (bought on fewer than half the days) the purchases seen over the days counted. An item nobody bought in the week is left out.
+- **Form**: one string a house, by growing item ID, three digits of the price and two of the sales; under 590,000 bytes: over it the lines that move the least gold a day go first. The format is written at the top of the file and in the addon's `Pack.lua`, which reads the player's own region and house.
+- **Date**: the day of the data is in the file. The addon shows it beside every such price and stops using them from the 31st day after it.
+- **It stops the release** rather than ship prices that say little: files that cannot be read, older than three days, fewer than 12 houses or fewer than 300 items a house.
+- Never kept in the repository (`.gitignore`). `scripts/test_build_price_pack.py` checks the script on invented data, `addon/tests/test_pack.lua` the reading; with a file named, the shape of the real one.
+
 ## Daily reports
 
 The website's `/reports/<day>/` pages (and `/reports/`) and the Discord post
