@@ -65,8 +65,7 @@ local function help(all)
 	print("  /ac " .. T("servizi", "services") .. " — " .. T("la scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi",
 		"the Services tab: the enchanting requests now, the week counted, your services"))
 	heading("Addon", "Addon")
-	print("  /ac start — " .. T("i cinque passi per cominciare, fino al tuo primo passo che rende (anche: Maiusc+clic sul pulsante della minimappa)",
-		"the five steps to start, up to your first step that earns (also: Shift-click on the minimap button)"))
+	print("  /ac start — " .. T("apre Oggi: i passi per cominciare finché non ci sono prezzi, poi cosa fare adesso", "opens Today: the steps to start while there are no prices, then what to do now"))
 	print("  /ac tooltip — " .. T("cosa fare nei tooltip on/off", "what to do in tooltips on/off") .. OPT)
 	print("  /ac minimap — " .. T("pulsante sulla minimappa on/off", "minimap button on/off") .. OPT)
 	print("  /ac today — " .. T("apre o chiude Oggi, con la mossa migliore in cima (anche: /ac oggi, o un clic sul pulsante della minimappa)",
@@ -250,7 +249,7 @@ local function handler(msg)
 	elseif cmd == "help" or cmd == "aiuto" then
 		help((rest or ""):lower() == "all" or (rest or ""):lower() == "tutti")
 	elseif cmd == "start" or cmd == "inizia" then
-		-- The welcome's five steps (Welcome.lua), whatever its state.
+		-- The welcome (Welcome.lua): Today, with its steps while there is no price.
 		if ns.Welcome then ns.Welcome.Show(true) end
 	elseif cmd == "sync" then
 		ns.Sync()
@@ -485,7 +484,7 @@ end
 -- en } }, `state` the word chosen now, `bare` a click on the row runs the
 -- command alone. `main`: one of the commands the tab shows first (a new
 -- player's: scan, the price check, an item's price, the shopping list,
--- where to farm, the way to a place, the five steps, the next-step bar,
+-- where to farm, the way to a place, the first steps, the next-step bar,
 -- the style, the app's sync, a problem or an idea); the rest wait behind
 -- its «Tutti i comandi» / «All commands» switch. None buys, posts,
 -- cancels or sends a chat line: a click here may not (a whisper or an ad
@@ -566,8 +565,8 @@ ns.COMMAND_GROUPS = {
 	} },
 	{ key = "addon", label = { "Addon", "Addon" }, items = {
 		{ cmd = "start", main = true, label = { "Per cominciare", "To start" },
-			tip = { "I cinque passi per cominciare: il personaggio, le professioni, la casa d'aste, un obiettivo e il tuo primo passo, con il pulsante che lo avvia.",
-				"The five steps to start: your character, your professions, the auction house, a goal and your first step, with the button that starts it." } },
+			tip = { "Apre Oggi: i passi per cominciare finché non ci sono prezzi, poi cosa fare adesso, con il pulsante che lo avvia.",
+				"Opens Today: the steps to start while there are no prices, then what to do now, with the button that starts it." } },
 		{ cmd = "status", label = { "Cosa è registrato", "What is recorded" },
 			tip = { "Borse, banca, posta, aste e ricette registrate, e quando; i dati dall'app.", "Bags, bank, mail, auctions and recipes recorded, and when; the app's data." } },
 		{ cmd = "version", label = { "Versione", "Version" },

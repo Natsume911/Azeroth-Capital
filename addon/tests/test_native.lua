@@ -45,7 +45,10 @@ mock.fire("PLAYER_LOGIN")
 check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: 1 novità — clic sul pulsante della minimappa"), "the first time, one short chat line: " .. joined(mock.printed))
 check(news("plan") and news("plan").text == "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
 	"and the news says what to do without prices: " .. tostring(news("plan") and news("plan").text))
-check(not (AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown()), "no window of the addon's own opens at login")
+check(AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown() and ns.Terminal.tab == "today" and ns.db.guide.at ~= nil, "a new player: Today opens once, with the first steps")
+AzerothCapitalTerminal:Hide()
+mock.fire("PLAYER_LOGIN")
+check(not AzerothCapitalTerminal:IsShown(), "and no window of the addon's own at the logins after")
 
 -- A save with the panels on (0.13.0 to 0.14.3): their switches and places
 -- go at load, what only they set on each character too, and the login
@@ -228,14 +231,14 @@ end
 tip = tooltip(765)
 check(tip.lines[1] == "Vendine 7 a 60c | 3s 98c" and tip.lines[2] == "Si vende in giornata · non sotto 40c" and tip.colors[1].right[1] == 0.85, "sell: the units and the price, what they net in gold, how fast it sells and the least to take: " .. joined(tip.lines))
 tip = tooltip(4368)
-check(tip.lines[1] == "Tienilo" and tip.lines[2] == "Il prezzo sale dopo il reset", "keep: the app's word on the stock: " .. joined(tip.lines))
+check(tip.lines[1] == "Tienilo | 40s" and tip.lines[2] == "Il prezzo sale dopo il reset", "keep: the app's word on the stock, its price beside it: " .. joined(tip.lines))
 do
 	-- The app's word to craft with a material held: «Usalo: crea …», not
 	-- «Crealo: Crea …» (it is used, not made).
 	local stock = AzerothCapitalAppData.terminal.stock
 	AzerothCapitalAppData.terminal.stock = { { i = 4368, n = 15, action = "craft", value = 9000, name = "Flying Tiger Goggles", text = "Crea 5× Draught con Liraen: +90s rispetto a vendere." } }
 	tip = tooltip(4368)
-	check(tip.lines[1] == "Usalo per creare" and tip.lines[2] == "Crea 5× Draught con Liraen: +90s rispetto a vendere.", "craft with it: use it, then what it makes: " .. joined(tip.lines))
+	check(tip.lines[1] == "Usalo per creare | 40s" and tip.lines[2] == "Crea 5× Draught con Liraen: +90s rispetto a vendere.", "craft with it: use it, then what it makes: " .. joined(tip.lines))
 	AzerothCapitalAppData.terminal.stock = stock
 end
 tip = tooltip(12360)

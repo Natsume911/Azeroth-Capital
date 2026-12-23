@@ -737,6 +737,10 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 		elseif head.figure then
 			right, rc = N.Figure(head.figure, head.fig)
 		end
+		-- Advice with no number of its own: the price and what you hold is
+		-- worth (a bound copy sells nowhere; what to buy says its price; a
+		-- suffix with no price has none).
+		if not right and min and not state and not anyVariant and head.kind ~= "buy" then right, rc = N.PriceText(itemID, min), COLORS.gold end
 		local c = head.color or COLORS.gold or { 0.85, 0.72, 0.4 }
 		if right then
 			rc = rc or { 1, 1, 1 }

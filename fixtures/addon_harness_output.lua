@@ -195,6 +195,8 @@ AzerothCapitalDB = {
 			["play"] = {
 				[20428] = "60:0:0:0:0:0:0:0:32",
 			},
+			["posts"] = {
+			},
 			["professions"] = {
 				[1] = {
 					["max"] = 225,
@@ -835,15 +837,14 @@ AzerothCapitalDB = {
 			[9] = "trainer windows read: cooking 2; API present, item links",
 			[10] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
 			[11] = "panel mail: closed, on screen, game window not on screen",
-			[12] = "panel welcome: open, on screen, game window not on screen",
-			[13] = "game calendar: 4 events in 3 months (faire 1, holiday 1, other 1, raid 1), read 0 min ago",
-			[14] = "world pack: unreadable",
-			[15] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
-			[16] = "farm sessions: on; 0 kept, 0 sources; now none; loot source GUIDs read; slot taken event present; kills with secret GUIDs 0; loot windows under restrictions 0",
-			[17] = "enchanting requests: 0 this session, 0 listed now; chat skipped 0, secret 0; 0 enchants known; listening 0 min (resting, chat readable); asks counted: known 0, unknown 0, generic 0, unread 0; channels seen: none; services logged 0; trade completion not seen yet; trade messages seen: none",
-			[18] = "enchanting path: 0 requests, 0 replies prepared, 0 sent (whispers sent seen 0), 0 trades, 0 services; sellers seen 0 (memory only); fees set 0; alert not shown yet",
-			[19] = "client 1.60.1 (71309), interface 16001",
-			[20] = "locale itIT",
+			[12] = "game calendar: 4 events in 3 months (faire 1, holiday 1, other 1, raid 1), read 0 min ago",
+			[13] = "world pack: unreadable",
+			[14] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
+			[15] = "farm sessions: on; 0 kept, 0 sources; now none; loot source GUIDs read; slot taken event present; kills with secret GUIDs 0; loot windows under restrictions 0",
+			[16] = "enchanting requests: 0 this session, 0 listed now; chat skipped 0, secret 0; 0 enchants known; listening 0 min (resting, chat readable); asks counted: known 0, unknown 0, generic 0, unread 0; channels seen: none; services logged 0; trade completion not seen yet; trade messages seen: none",
+			[17] = "enchanting path: 0 requests, 0 replies prepared, 0 sent (whispers sent seen 0), 0 trades, 0 services; sellers seen 0 (memory only); fees set 0; alert not shown yet",
+			[18] = "client 1.60.1 (71309), interface 16001",
+			[19] = "locale itIT",
 		},
 		["ok"] = 26,
 		["r"] = {

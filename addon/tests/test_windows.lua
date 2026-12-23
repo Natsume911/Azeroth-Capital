@@ -24,6 +24,8 @@ end
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- (An account past its first login: Today does not open by itself.)
+AzerothCapitalDB.guide = { done = 1 }
 mock.fire("PLAYER_LOGIN")
 local W = ns.Windows
 AzerothCapitalDB.settings.autoScan = false

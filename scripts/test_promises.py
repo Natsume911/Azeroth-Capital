@@ -37,16 +37,18 @@ OLD = [re.compile(p, re.I) for p in (
 WRAP = re.compile(r"\s*\n[ \t]*(?:--+|//[/!]?|#+|\*|>|\|)?[ \t]*")
 
 
-def kept(dirs):
-    """The folders to look into: the project's own, not a tool's."""
-    return sorted(d for d in dirs if d not in SKIP and (d == ".github" or not d.startswith(".")))
+def kept(dirs, base=""):
+    """The folders to look into: the project's own, not a tool's, nor the
+    copy of the addon a build puts beside the Windows app."""
+    copies = {"addon"} if os.path.basename(base) == "src-tauri" else set()
+    return sorted(d for d in dirs if d not in SKIP | copies and (d == ".github" or not d.startswith(".")))
 
 
 def asks(root, folder):
     """Whether an app has the question already (it calls the engine's
     share_answer): from then on its texts are held to the same words."""
     for base, dirs, names in os.walk(os.path.join(root, folder)):
-        dirs[:] = kept(dirs)
+        dirs[:] = kept(dirs, base)
         for name in names:
             if name.endswith((".tsx", ".swift")):
                 with open(os.path.join(base, name), encoding="utf-8") as f:
@@ -60,7 +62,7 @@ def files(root):
     if later:
         later += ("i18n/app/",)
     for base, dirs, names in os.walk(root):
-        dirs[:] = kept(dirs)
+        dirs[:] = kept(dirs, base)
         for name in sorted(names):
             path = os.path.relpath(os.path.join(base, name), root).replace(os.sep, "/")
             if name.endswith(KINDS) and path not in OWN and not path.startswith(later):
