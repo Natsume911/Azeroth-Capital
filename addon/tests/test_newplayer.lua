@@ -116,7 +116,7 @@ do
 			dofile("world_fixture.lua")
 			local b, goods = "1.60.1.71309", { GOODS, 500, 5, 0 }
 			AzerothCapitalWorldData.V = { [10] = { "Demo Far", 1437, 1, 1, 1, b, goods }, [20] = { "Demo Snow", 1452, 1, 1, 0, b, goods }, [30] = { "Demo Near", 1429, 1, 1, 1, b, goods }, [40] = { "Demo Next", 1436, 1, 1, 1, b, goods } }
-			AzerothCapitalWorldData.Z = { [1429] = { 1436 }, [1436] = { 1429 } }
+			AzerothCapitalWorldData.Z = { [1429] = { 1436 }, [1436] = { 1429 }, [1437] = { 1424 }, [1452] = { 1450 } }
 			AzerothCapitalWorldData.F[1437], AzerothCapitalWorldData.F[1452] = {}, {}
 		end, save = { settings = { autoScan = false }, client = { build = "1.60.1.71309" }, scan = { market = "eu/normal/alliance", at = now - 60, listings = 9, items = { [GOODS] = { 900, 60, 90, 900, { 900, 60 }, 60 } } },
 			history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } } } })
@@ -331,6 +331,45 @@ do
 	ns.CurrentHouse = function() return "neutral" end
 	p = ns.Session.PlaceFor("auction")
 	check(p and p.h == "neutral" and ns.Home.Reach("auction", nil, nil, 1434) == "near", "in the goblins' town, theirs, whose prices are said there")
+end
+
+-- ------------------------------------------ nobody farms in enemy land
+-- A level 3 dwarf in Dun Morogh, whose lowest creatures the catalogue
+-- does not know, was sent to the undead's Tirisfal Glades. Elwynn is his.
+do
+	local function fill(faction, map)
+		return login({ now = 1784894400, player = { level = 3, faction = faction }, before = function(mock)
+			mock.position = { map = map, x = 0.5, y = 0.5, name = "Here" }
+			AzerothCapitalWorldData = {
+				format = 1, build = "1.60.1.71309", oldest = "1.60.1.70000", builds = 2, collected = "2026-12-10", credit = { it = "Prova", en = "Test" }, attribution = "Test.",
+				V = {}, S = {}, T = {}, D = { c1 = {}, c2 = {}, c3 = {} }, Z = { [1426] = { 1432 }, [1432] = { 1426 }, [1429] = { 1436 }, [1420] = { 1421 }, [1421] = { 1420 } },
+				W = { c1 = { "Demo Wolf", 1429, 500, 500, 2, 3, 60, 60, 0, 60, 60, 1200, 60, 0, 0 }, c2 = { "Demo Zombie", 1420, 500, 500, 2, 3, 60, 60, 0, 60, 60, 6000, 60, 0, 0 }, c3 = { "Demo Convert", 2521, 500, 500, 2, 3, 60, 60, 0, 60, 60, 6000, 60, 0, 0 } },
+				F = { [1426] = {}, [1429] = { "c1", 500, 500 }, [1420] = { "c2", 500, 500 }, [2521] = { "c3", 500, 500 } },
+			}
+			for i = 1, 5 do
+				AzerothCapitalWorldData.T[i] = { "Demo Undead " .. i, 1420, 1, 1, 2, "alchemy" }
+				AzerothCapitalWorldData.T[10 + i] = { "Demo Human " .. i, 1429, 1, 1, 1, "alchemy" }
+			end
+		end })
+	end
+	local function names(ns)
+		local out = {}
+		check(ns.World.Ensure() ~= nil, "the catalogue: " .. tostring(ns.World.state))
+		local rows, _, _, pending
+		for _ = 1, 6 do rows, _, _, pending = ns.World.FarmSpots(3) if not pending then break end ns.Touch() end
+		for _, x in ipairs(rows or {}) do out[#out + 1] = ns.World.SourceText(x.key, true):match("Demo %a+") end
+		table.sort(out)
+		return table.concat(out, ",")
+	end
+	local ns = fill("Alliance", 1426)
+	local got = names(ns)
+	check(got == "Demo Wolf", "a dwarf farms in his faction's land, the undead's and a land apart left out: " .. got)
+	check(ns.World.Reachable(1429) and not ns.World.Reachable(1420), "nor is he sent to a merchant there")
+	got = names((fill("Horde", 1420)))
+	check(got == "Demo Zombie", "an undead at home: " .. got)
+	got = names((fill("Alliance", 2521)))
+	check(got == "Demo Convert,Demo Wolf", "who stands in the land apart farms it: " .. got)
+	AzerothCapitalWorldData = nil
 end
 
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
