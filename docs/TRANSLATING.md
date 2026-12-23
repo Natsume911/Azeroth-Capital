@@ -69,7 +69,7 @@ the pseudo-locale. `de`, `fr` and `es` ship for the apps and the engine.
 else the app's language (sent in `AzerothCapitalAppData.lang`), else the
 game client's. In the apps: the language setting (`auto` follows the
 system's preferred language when the app speaks it, else English), and the
-welcome screen shows the system's. The pickers offer *Automatic*,
+first window shows the system's. The pickers offer *Automatic*,
 *Italiano*, *English* and each language that ships a catalogue, never
 another, in this table's order: *Deutsch (beta)*, *Français (beta)*,
 *Español (beta)*. A language not reviewed yet says *(beta)*: it is listed in
