@@ -119,6 +119,20 @@ function G.Ahead(book, price)
 	return n
 end
 
+-- The units a buyer takes before ours at `price`: those cheaper, half of
+-- those at the same price, and half of those past the levels known when
+-- the price is over them all.
+function G.Front(book, price)
+	local n, known = 0, 0
+	for _, l in ipairs(book.levels) do
+		known = known + l[2]
+		if l[1] < price then n = n + l[2] elseif l[1] == price then n = n + l[2] / 2 end
+	end
+	local last = book.levels[#book.levels]
+	if last and last[1] < price then n = n + math.max(0, (tonumber(book.total) or known) - known) / 2 end
+	return n
+end
+
 -- ---------------------------------------------------------------- advice
 
 -- What to say about posting `a.qty` units at `a.price` each.

@@ -405,6 +405,18 @@ impl PriceBook {
         Some((q.quantity, AheadBasis::Listed))
     }
 
+    /// The units a buyer takes before ours at `price`: those cheaper, half
+    /// of those at the same price, and half of those past the levels known
+    /// when the price is over them all. The addon's `G.Front`
+    /// (`fixtures/parity.lua` `front`).
+    pub fn front(&self, item: ItemId, price: Copper) -> f64 {
+        let Some(q) = self.quotes.get(&item) else { return 0.0 };
+        let known: u64 = q.depth.iter().map(|l| l.quantity).sum();
+        let before: f64 = q.depth.iter().map(|l| l.quantity as f64 * if l.price < price { 1.0 } else if l.price == price { 0.5 } else { 0.0 }).sum();
+        let past = q.depth.last().is_some_and(|l| l.price < price);
+        before + if past { q.quantity.saturating_sub(known) as f64 / 2.0 } else { 0.0 }
+    }
+
     pub fn quote(&self, item: ItemId) -> Option<&PriceQuote> {
         self.quotes.get(&item)
     }

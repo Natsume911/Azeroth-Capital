@@ -649,6 +649,49 @@ pub fn normal_cdf(z: f64) -> f64 {
     }
 }
 
+// ------------------------------------------------ sold within two days
+
+/// Days a sale is looked at when lines are ranked: the goods are expected
+/// to sell within them (the addon's `H.HORIZON`).
+pub const SALE_HORIZON_DAYS: f64 = 2.0;
+/// What of a day's sales reaches the units posted while others undercut
+/// them, and those at a price held over a dump ([`crate::dip`]).
+pub const SALE_REACH: f64 = 0.4;
+pub const SALE_REACH_HELD: f64 = 0.15;
+/// How far the sales that come can be from that, in natural logarithms,
+/// and how much further when the sales a day are an estimate from two
+/// scans and no unit was seen going yet (less with every unit seen).
+pub const SALE_SPREAD: f64 = 2.5;
+pub const SALE_UNSEEN: f64 = 4.0;
+/// The most counted for what is bought at auction to sell again there: a
+/// price far enough under the usual one to be a bargain is often one that
+/// falls. Of 536 simulated bargains three in four sold whole within the two
+/// days, whatever their sales a day said.
+pub const SALE_BARGAIN: f64 = 0.75;
+
+/// The chance that the sales expected, `times` what must sell first, are
+/// enough: they come out more or fewer by `spread`.
+pub fn enough(times: f64, spread: f64) -> f64 {
+    if times.is_nan() || times <= 0.0 {
+        return 0.0;
+    }
+    normal_cdf(times.ln() / spread)
+}
+
+/// The chance that `units` all sell within [`SALE_HORIZON_DAYS`] at
+/// `sold_per_day`, after `ahead` units a buyer takes first
+/// ([`crate::pricing::PriceBook::front`]); `held`: at a price held over a
+/// dump; `seen`: the units seen going behind an estimate of the sales from
+/// two scans, `None` for a house's own figure. The addon's `H.SaleChance`
+/// (`fixtures/parity.lua` `sale_chance`), fitted on simulated markets: of
+/// the posts said to sell eight times in ten or more, nine in ten did.
+pub fn sale_chance(sold_per_day: f64, units: f64, ahead: f64, held: bool, seen: Option<f64>) -> f64 {
+    let first = units.max(1.0) + ahead.max(0.0);
+    let reach = if held { SALE_REACH_HELD } else { SALE_REACH };
+    let spread = seen.map_or(SALE_SPREAD, |s| (SALE_SPREAD.powi(2) + SALE_UNSEEN.powi(2) / (1.0 + s.max(0.0))).sqrt());
+    enough(sold_per_day * SALE_HORIZON_DAYS * reach / first, spread)
+}
+
 // ------------------------------------------- learning from own auctions
 
 /// Pseudo-units of the shifted prior an item's own record weighs against

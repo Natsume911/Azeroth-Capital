@@ -213,6 +213,22 @@ do
 	check(Hm.TRAVEL.far == A.far and Hm.TRAVEL.house == A.house, "travel minutes")
 	check(Hm.UNKNOWN_SALE == A.unknown_sale and Hm.HORIZON == A.horizon, "unknown sale and horizon")
 end
+-- The chance the units posted sell in time, and the units a buyer takes first.
+do
+	local S, Hm = Parity.sale_chance or {}, ns.Home
+	check(Hm.REACH == S.reach and Hm.REACH_HELD == S.reach_held and Hm.SPREAD == S.spread and Hm.UNSEEN == S.unseen and Hm.BARGAIN == S.bargain, "a sale chance's figures")
+	check(Hm.SURE == S.sure and Hm.LIKELY == S.likely, "from where it is very likely, and likely")
+	for i, c in ipairs(S) do
+		local p = Hm.SaleChance(c.sold, c.units, { ahead = c.ahead, held = c.held, seen = c.seen })
+		check(math.abs(p - c.p) < 1e-4, string.format("sale chance %d: %s, not %s", i, tostring(p), tostring(c.p)))
+	end
+	check(#S >= 11, "sale chance cases")
+	for i, c in ipairs(Parity.front or {}) do
+		local n = ns.Guard.Front({ levels = c.levels, total = c.total }, c.price)
+		check(n == c.expect, string.format("front %d: %s, not %s", i, tostring(n), tostring(c.expect)))
+	end
+	check(#(Parity.front or {}) >= 5, "front cases")
+end
 for i, c in ipairs(Parity.resale_trip or {}) do
 	local got = Rs.TripUnits(c.stack)
 	check(got == c.expect, string.format("resale trip %d: %s, not %s", i, tostring(got), tostring(c.expect)))

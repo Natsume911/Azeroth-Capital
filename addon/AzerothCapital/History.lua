@@ -1275,10 +1275,13 @@ local function applyCarry(here, there, dest, candidates, scan)
 		local deposits = deposit(id, bought, G().SellThrough(sold, q and q[2] or 0), there)
 		local profit = math.floor(bought * net) - cost - deposits
 		if bought > 0 and profit >= H.CARRY.profit then
+			-- The other house's units under the price they are sold at there.
+			local ahead, others = 0, q and q[5] or {}
+			for k = 1, #others - 1, 2 do if others[k] < c.sell then ahead = ahead + others[k + 1] end end
 			out[#out + 1] = {
 				i = id, n = bought, max = max, sell = c.sell, p = profit, cost = cost,
 				at = here:match("(%a+)$"), to = there:match("(%a+)$"),
-				d = math.max(1, math.ceil(bought / sold)), name = name(id), age = now() - (tonumber(dest.at) or 0),
+				d = math.max(1, math.ceil(bought / sold)), sold = sold, ahead = ahead, name = name(id), age = now() - (tonumber(dest.at) or 0),
 			}
 		end
 	end

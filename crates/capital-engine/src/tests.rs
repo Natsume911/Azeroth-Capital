@@ -2134,7 +2134,50 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for (k, m) in crate::today::ACTION_MINUTES {
         assert_eq!(num(minutes, k), Some(m), "action minutes {k}");
     }
-    assert_eq!((num(minutes, "unknown_sale"), num(minutes, "horizon")), (Some(crate::today::UNKNOWN_SALE), Some(crate::today::SALE_HORIZON_DAYS)));
+    assert_eq!((num(minutes, "unknown_sale"), num(minutes, "horizon")), (Some(crate::today::UNKNOWN_SALE), Some(capital_core::liquidity::SALE_HORIZON_DAYS)));
+    // The chance the units posted sell in time, and the units a buyer
+    // takes first.
+    {
+        use capital_core::liquidity as l;
+        let all = parity.get("sale_chance").and_then(|v| v.as_table()).unwrap();
+        for (k, v) in [("reach", l::SALE_REACH), ("reach_held", l::SALE_REACH_HELD), ("spread", l::SALE_SPREAD), ("unseen", l::SALE_UNSEEN), ("bargain", l::SALE_BARGAIN)] {
+            assert_eq!(num(all, k), Some(v), "{k}");
+        }
+        let chances = cases("sale_chance");
+        assert!(chances.len() >= 11);
+        for c in &chances {
+            let held = c.get("held").and_then(|v| v.as_bool()).unwrap_or(false);
+            let p = l::sale_chance(num(c, "sold").unwrap(), num(c, "units").unwrap(), num(c, "ahead").unwrap_or(0.0), held, num(c, "seen"));
+            assert!((p - num(c, "p").unwrap()).abs() < 1e-4, "{c:?}: {p}");
+        }
+        let fronts = cases("front");
+        assert!(fronts.len() >= 5);
+        for c in &fronts {
+            let levels = c.get("levels").and_then(|v| v.as_table()).unwrap();
+            let depth: Vec<capital_core::auctions::PriceLevel> = (1..=levels.len() as i64)
+                .map(|k| levels.get_index(k).and_then(|l| l.as_table()).unwrap())
+                .map(|l| capital_core::auctions::PriceLevel { price: l.get_index(1).and_then(|v| v.as_i64()).unwrap(), quantity: l.get_index(2).and_then(|v| v.as_i64()).unwrap() as u64 })
+                .collect();
+            let quote = capital_core::auctions::PriceQuote {
+                item_id: 7,
+                variant: String::new(),
+                min_buyout: depth[0].price,
+                market_value: depth[0].price,
+                median: depth[0].price,
+                quantity: int(c, "total").unwrap() as u64,
+                auctions: depth.len() as u32,
+                sold_per_day: None,
+                change_24h: None,
+                sale_rate: None,
+                avg_sale: None,
+                depth,
+            };
+            let market = MarketKey::new(Region::Eu, "normal", House::Alliance);
+            let snapshot = capital_core::auctions::MarketSnapshot { market, source: SourceKind::Demo, taken_at: NOW, quotes: vec![quote] };
+            let book = capital_core::pricing::PriceBook::new(&snapshot, &[], capital_core::fees::FeeSchedule::FACTION);
+            assert_eq!(Some(book.front(7, int(c, "price").unwrap())), num(c, "expect"), "{c:?}");
+        }
+    }
     // One trip to a merchant: the units a resale line may ask for.
     let trips = cases("resale_trip");
     assert!(trips.len() >= 5);

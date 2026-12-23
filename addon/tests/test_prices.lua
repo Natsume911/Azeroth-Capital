@@ -235,7 +235,7 @@ do
 		onSale(POTION, { { 1000, 400 }, { 1010, 300 } })
 		local free = row()
 		check(free and ns.Home.SureText(free) == "molto probabile", "posted at the market's price, thousands sold a day: very likely: " .. tostring(free and free.sale))
-		check(held and held.sale == ns.Home.HELD_SALE and ns.Home.SureText(held) == "probabile", "at a price held over a dump: likely: " .. tostring(held and held.sale))
+		check(held and held.sale < free.sale and ns.Home.SureText(held) == "probabile", "at a price held over a dump: likely: " .. tostring(held and held.sale))
 		H.Sales, ns.GetPrice, AzerothCapitalDB.history = sales, price, h
 		onSale(POTION, { { 500, 400 }, { 520, 300 } })
 	end

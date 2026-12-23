@@ -455,6 +455,37 @@ Parity = {
 		craft = 0.5, craftEach = 0.05, disenchantEach = 0.05, far = 6, house = 8,
 		unknown_sale = 0.5, horizon = 2,
 	},
+	-- The chance that the units posted all sell within two days
+	-- (liquidity.rs `sale_chance`, Home.lua `H.SaleChance`): `sold` a day,
+	-- `ahead` the units a buyer takes first, `held` at a price held over a
+	-- dump, `seen` the units seen going behind a figure that is an estimate.
+	-- `bargain`: the most counted for what is bought at auction to sell
+	-- again. `sure` and `likely`: from where the addon says «very likely» (or more)
+	-- and «likely» (over it).
+	sale_chance = {
+		reach = 0.4, reach_held = 0.15, spread = 2.5, unseen = 4, bargain = 0.75, sure = 0.8, likely = 0.5,
+		{ sold = 10, units = 1, p = 0.79723 },
+		{ sold = 100, units = 5, p = 0.86629 },
+		{ sold = 1, units = 1, p = 0.46444 },
+		{ sold = 0.1, units = 1, p = 0.15618 },
+		{ sold = 100, units = 5, ahead = 195, p = 0.35699 },
+		{ sold = 100, units = 5, ahead = -5, p = 0.86629 },
+		{ sold = 100, units = 20, ahead = 300, held = true, p = 0.17186 },
+		{ sold = 5000, units = 10, held = true, p = 0.97748 },
+		{ sold = 20, units = 2, seen = 0, p = 0.67034 },
+		{ sold = 20, units = 2, seen = 40, p = 0.79016 },
+		{ sold = 0, units = 3, p = 0.00000 },
+	},
+	-- The units a buyer takes before ours at `price` (pricing.rs
+	-- `PriceBook::front`, Guard.lua `G.Front`): `total` on sale, the cheapest
+	-- `levels` known.
+	front = {
+		{ price = 99, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 0 },
+		{ price = 100, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 2.5 },
+		{ price = 101, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 6.5 },
+		{ price = 150, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 19 }, -- half of the 22 not told
+		{ price = 150, total = 8, levels = { { 100, 5 }, { 101, 3 } }, expect = 8 },
+	},
 	-- The units a merchant resale may add behind those already on sale at
 	-- or under its price (merchant.rs `within_wait`, Resale.lua
 	-- `R.WithinWait`): three days of sales less what stands ahead.

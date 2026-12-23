@@ -1134,7 +1134,8 @@ end
 -- max, sold }; the same item twice adds up) comes out at Σ p × (min +
 -- max) / 2 units an item, and the player's `share` of its sales a day sells
 -- at least one unit, as a bargain's. The least over the results; nil when
--- a result's sales a day are unknown or none.
+-- a result's sales a day are unknown or none. Second value: the items a
+-- whole day's sales of the results take.
 function D.Cap(results, share)
 	local per, sold, order = {}, {}, {}
 	for _, r in ipairs(results or {}) do
@@ -1146,7 +1147,7 @@ function D.Cap(results, share)
 		per[id] = per[id] + r.p * (r.min + r.max) / 2
 		if sold[id] == nil then sold[id] = tonumber(r.sold) end
 	end
-	local units
+	local units, day
 	for _, id in ipairs(order) do
 		local s = sold[id]
 		if not s or s <= 0 then return nil end
@@ -1154,9 +1155,10 @@ function D.Cap(results, share)
 			local sells = math.max(1, math.floor(s * share))
 			local n = math.floor(sells / per[id] + 1e-9)
 			if not units or n < units then units = n end
+			day = math.min(day or math.huge, s / per[id])
 		end
 	end
-	return units
+	return units, day
 end
 
 -- Deals that make the same dust, essence or shard share what the player
@@ -1319,7 +1321,8 @@ end
 
 -- Disenchanting a crafted unit of `itemID` for this character: { unit
 -- (what one gives on average as it counts, D.Counted), cap (the items the
--- results' sales allow a day, D.Cap at the bargains' share), observed (the
+-- results' sales allow a day, D.Cap at the bargains' share), day (those a
+-- whole day's sales take), observed (the
 -- disenchants it rests on, or nil), skill }; nil when the character's
 -- Enchanting does not reach it (or it has none), it is a profession tool,
 -- the character wears one, a recipe uses it as a material, a result has
@@ -1345,9 +1348,9 @@ function D.CraftOffer(itemID, memo)
 	local unit, n = D.Counted(D.Value({ cut = bps, r = r }).de, D.Observed(facts, bps))
 	if not (unit and unit > 0) then return nil end
 	local _, _, share = dealRules()
-	local cap = D.Cap(yields, share)
+	local cap, day = D.Cap(yields, share)
 	if not (cap and cap > 0) then return nil end
-	return { unit = unit, cap = cap, observed = n, skill = facts.skill }
+	return { unit = unit, cap = cap, day = day, observed = n, skill = facts.skill }
 end
 
 -- Gear to buy at this house and disenchant, from its last scan (an hour
