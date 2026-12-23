@@ -1398,11 +1398,15 @@ local function bagActivities(out)
 	local slot = { [2] = 1, [8] = 2, [24] = 3 }
 	local sell, lines, first, deposit = 0, 0, nil, 0
 	for _, l in ipairs(Q and Q.OwnPosts and Q.OwnPosts() or {}) do
-		sell, lines = sell + floor(num(l.market or l.normal) * (1 - cut)) * num(l.n), lines + 1
+		-- (A price nobody is known to have paid counts for ten times a
+		-- merchant's at most, as a resale's: Resale.lua R.MARKUP.)
+		local each, vendor = floor(num(l.market or l.normal) * (1 - cut)), num(G2 and G2.VendorPrice and G2.VendorPrice(l.i))
+		if H and H.Doubt and H.Doubt(l.i, each, vendor) then each = math.min(each, vendor * H.MARKUP) end
+		sell, lines = sell + each * num(l.n), lines + 1
 		first = first or l.i
 		local d = G2 and G2.Duration and G2.Duration(l.i, l.n, l.normal)
 		local rate = rates[slot[d and d.best] or 3] or rates[#rates]
-		deposit = deposit + floor(num(G2 and G2.VendorPrice and G2.VendorPrice(l.i)) * num(l.n) * rate)
+		deposit = deposit + floor(vendor * num(l.n) * rate)
 	end
 	if sell > 0 then
 		local a = G.Batch("sell", "sell", "once", sell, reach("auction") + A.post * lines, 0, deposit)
@@ -1421,7 +1425,8 @@ local function rowActivities(out)
 	if not (H and H.Ranking) then return end
 	local V = ns.Vendor
 	for _, o in ipairs(H.Ranking("all", 40) or {}) do
-		local rep = ROW_REPEAT[o.kind]
+		-- (Never a price nobody is known to have paid: `doubt`.)
+		local rep = not o.doubt and ROW_REPEAT[o.kind] or nil
 		local gold, minutes = tonumber(o.expected), type(o.legs) == "table" and trip(o.legs) or tonumber(o.minutes)
 		local learn
 		if rep and gold and gold > 0 then gold, learn = personalGold(o, gold) end

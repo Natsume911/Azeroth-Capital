@@ -676,5 +676,50 @@ do
 	ns.Touch()
 end
 
+-- ------------------------------------------ a price nobody is known to pay
+do
+	-- A craft whose product one player lists at 500g, never seen selling:
+	-- never the one action, never gold the goal counts on.
+	local c, db = ns.Char(), AzerothCapitalDB
+	local HERB, POTION, LONE = 2447, 929, 858
+	for id, name in pairs({ [HERB] = "Peacebloom", [POTION] = "Healing Potion", [LONE] = "Lesser Healing Potion" }) do
+		mock.itemInfo[id] = { name, 1, 5, 0, 20, id == HERB and 1 or 20, 0, 1, 0 }
+		mock.cachedItems[id], mock.commodities[id] = true, true
+	end
+	local kept = { db.schematics, db.scan, db.history, c.recipes, mock.containers, mock.player.money }
+	db.schematics = { [1] = { out = POTION, name = "Healing Potion", min = 1, max = 1, r = { { HERB, 1 } } }, [2] = { out = LONE, name = "Lesser Healing Potion", min = 1, max = 1, r = { { HERB, 1 } } } }
+	c.recipes = { [1] = true, [2] = true }
+	mock.player.money = 100 * 10000
+	mock.containers = { [0] = { { itemID = LONE, stackCount = 1 } } }
+	local function look(lone, history)
+		db.history = history
+		db.scan = { at = mock.now, market = ns.Scan.Market(), listings = 100, items = {
+			[HERB] = { 100, 800, 40, 100, { 100, 400, 101, 400 } }, [POTION] = { 1000, 200, 40, 1000, { 1000, 100, 1010, 100 } }, [LONE] = lone } }
+		mock.now = mock.now + 5
+		ns.Touch()
+		local out = {}
+		for _, o in ipairs(H.Opportunities(40)) do if o.kind == "craft" then out[#out + 1] = o end end
+		local best, goal = H.Best(), {}
+		for _, a in ipairs(ns.Goal.Activities()) do goal[a.key] = a end
+		return out, best, goal
+	end
+	local rows, best, goal = look({ 5000000, 1, 1, 5000000, { 5000000, 1 } })
+	check(#rows == 2 and rows[1].item == POTION and not rows[1].doubt and rows[2].item == LONE and rows[2].doubt, "after the craft whose product sells, however much it says: " .. tostring(rows[1] and rows[1].what))
+	check(has(rows[2] and rows[2].why, "prezzo da controllare: non risulta che qualcuno lo compri") and not has(rows[2].why, "al giorno"), "and says why: " .. tostring(rows[2] and rows[2].why))
+	check(best and not (best.kind == "craft" and best.item == LONE), "never the one action: " .. tostring(best and best.what))
+	check(goal["recipe:1"] and not goal["recipe:2"], "nor what the goal counts on")
+	check(not goal.sell or goal.sell.perHour * goal.sell.cap / 60 <= 201, "one held counts ten times what a merchant pays at most: " .. tostring(goal.sell and goal.sell.perHour))
+	-- Ten listings of one player's: ten times its cost is still a price to check.
+	rows = look({ 5000000, 10, 10, 5000000, { 5000000, 10 } })
+	check(rows[2] and rows[2].item == LONE and rows[2].doubt, "ten of them: the same")
+	-- Seen selling at the house: a craft like any other.
+	local today = math.floor(mock.now / 86400)
+	rows, best = look({ 50000, 1, 1, 50000, { 50000, 1 } }, { [ns.Scan.Market()] = { items = { [LONE] = today .. ":50000:50000:1:3" }, scans = {} } })
+	check(rows[1] and rows[1].item == LONE and not rows[1].doubt, "seen selling: first by what it earns: " .. tostring(rows[1] and rows[1].what))
+	db.schematics, db.scan, db.history, c.recipes, mock.containers, mock.player.money = kept[1], kept[2], kept[3], kept[4], kept[5], kept[6]
+	mock.now = mock.now + 5
+	ns.Touch()
+end
+
 io.write(string.format("home tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

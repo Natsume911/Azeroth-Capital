@@ -1681,6 +1681,7 @@ ns.AddCatalogue("es", {
 	["a merchant pays %s for what your bags hold: here I tell you what is worth more"] = "un vendedor paga %s por lo que llevas en las bolsas: aquí te digo qué vale más",
 	["a merchant pays more"] = "un vendedor paga más",
 	["a name (optional)"] = "un nombre (opcional)",
+	["a price to check: nobody is known to have bought it"] = "precio por comprobar: no se conoce ningún comprador",
 	["a problem or an idea: the link of the page to tell us (with version and client) and the Discord, to copy"] = "un problema o una idea: el enlace de la página para contárnoslo (con versión y cliente) y el Discord, para copiar",
 	["a problem or an idea? The link to tell us, and the Discord"] = "¿un problema o una idea? El enlace para contárnoslo, y el Discord",
 	["about "] = "unos ",
