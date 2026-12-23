@@ -306,17 +306,19 @@ do
 end
 
 -- -------------------------------------------------- the day after
--- The first scan's "Your first step" is of its moment: gone at the next
--- login, where Today says today's.
+-- What a scan said is of its moment ("keep the window open", "Your first
+-- step"): gone at the next login, or after a /reload in the middle of it.
 do
 	local ns, mock = login({ now = 1784894400 })
 	ns.Notify("scan", "Your first step: Post 4 items", { key = "first", action = "today" })
-	ns.Notify("scan", "Prices read", { key = "scan" })
+	ns.Notify("scan", "Reading the prices, keep the window open", { key = "scan", urgent = true })
+	ns.Notify("sold", "Sold 2 auctions", { key = "sold" })
 	mock.now = mock.now + 20 * 3600
 	ns.Session.LoginNews()
 	local keys = {}
 	for _, e in ipairs(ns.db.news or {}) do keys[e.key or "?"] = true end
-	check(not keys.first and keys.scan, "yesterday's first step is no news")
+	check(not keys.first and not keys.scan, "yesterday's first step and the scan's words are no news")
+	check(keys.sold, "what was sold stays")
 end
 
 -- ------------------------------------- the way to the auction house
@@ -370,6 +372,37 @@ do
 	got = names((fill("Alliance", 2521)))
 	check(got == "Demo Convert,Demo Wolf", "who stands in the land apart farms it: " .. got)
 	AzerothCapitalWorldData = nil
+end
+
+-- The login's "Today sell … (prices from 4 days ago)" and an interrupted
+-- scan's words: gone once a scan has read today's prices.
+do
+	local now = 1784894400
+	local CLOTH = 990505
+	local ns, mock = login({ now = now, player = { level = 23, money = 50000 }, bags = { { itemID = CLOTH, stackCount = 10 } }, before = function(mock)
+		mock.itemInfo[CLOTH], mock.cachedItems[CLOTH] = { "Demo Cloth", 1, 5, 0, 20, 100, 7, 5, 0 }, true
+	end, save = { settings = { autoScan = false }, scan = { market = "eu/normal/alliance", at = now - 4 * 86400, listings = 9, items = { [CLOTH] = { 4000, 60, 90, 4000, { 4000, 60 }, 60 } } },
+		history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } } } })
+	local function said(key) for _, e in ipairs(ns.db.news or {}) do if e.key == key then return e.text or true end end return nil end
+	ns.Session.LoginNews()
+	check(has(tostring(said("plan")), "4 days ago"), "the login says how old its prices are: " .. tostring(said("plan")))
+	mock.replicate = {}
+	for k = 0, 59 do mock.replicate[k] = { itemID = CLOTH, count = 5, buyout = 5 * (3900 + k) } end
+	AuctionHouseFrame.shown = true
+	mock.fire("AUCTION_HOUSE_SHOW")
+	-- (Closed before the list came.)
+	check(ns.Scan.Start(), "a scan starts: " .. tostring(ns.Scan.status))
+	AuctionHouseFrame.shown = false
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(has(tostring(said("scan")), "interrupted") and said("plan"), "cut short, it says so: " .. tostring(said("scan")))
+	mock.now = now + 16 * 60
+	now = mock.now
+	AuctionHouseFrame.shown = true
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(ns.Scan.Start(), "and starts again: " .. tostring(ns.Scan.status))
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	check(ns.Scan.ForHouse(ns.Scan.Market()).at >= now, "the scan is done")
+	check(not said("plan") and not said("scan"), "neither is news any more: " .. tostring(said("plan")) .. ", " .. tostring(said("scan")))
 end
 
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))

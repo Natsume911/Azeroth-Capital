@@ -81,8 +81,17 @@ local function firstStart()
 	end
 end
 local function firstEnd(count)
-	if not S.first then return end
-	S.first = nil
+	if not S.first then
+		-- (An interrupted scan's news, and the login's at the old prices.)
+		if ns.News then
+			if S.cut then ns.News.Forget("scan") end
+			if ns.Session and ns.Session.planOld then ns.News.Forget("plan") end
+		end
+		if ns.Session then ns.Session.planOld = nil end
+		S.cut = nil
+		return
+	end
+	S.first, S.cut = nil, nil
 	local text = string.format(ns.T("Prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne.", "Prices read: %d items. Hover over an item: the tooltip says what to do with it."), count)
 	-- (To who has a profession still to open.)
 	local W = ns.Welcome
@@ -100,6 +109,7 @@ local function interrupted()
 		math.max(1, math.ceil(S.Wait() / 60)))
 	say(text)
 	ns.Notify("scan", text, { key = "scan", urgent = true })
+	S.cut = true
 	if ns.Welcome and ns.Welcome.RefreshSoon then ns.Safe(ns.Welcome.RefreshSoon) end
 end
 

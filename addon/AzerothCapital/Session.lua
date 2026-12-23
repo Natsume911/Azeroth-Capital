@@ -1260,12 +1260,17 @@ end
 -- key): read once, it stays read while it says the same.
 function S.LoginNews()
 	if not ns.Notify then return end
-	-- (The first scan's step was the one of that moment: Today has today's.)
-	if ns.News then ns.News.Forget("first") end
+	-- (What a scan said is of its moment, "keep the window open" and the
+	-- first step after it: at a login, or after a /reload, no longer true.)
+	if ns.News then
+		ns.News.Forget("first")
+		ns.News.Forget("scan")
+	end
 	-- (Not on the usual prices alone, before any scan: Today and the bar say
 	-- the one thing to do, and it is not to sell at a price nobody asks.)
 	local day = not (S.OldPrices() and not ns.Scan.ForHouse(ns.Scan.Market())) and S.DayLine(false)
 	if day then ns.Notify("plan", capital(day), { key = "plan", action = "today" }) end
+	S.planOld = day and S.OldPrices() and true or nil
 	local said, undercut = S.UndercutSentence()
 	if said then
 		ns.Notify("undercut", said, { key = "undercut", action = "sell", urgent = undercut > 0 or nil, short = undercut > 0 and S.UndercutWords(undercut) or nil,
