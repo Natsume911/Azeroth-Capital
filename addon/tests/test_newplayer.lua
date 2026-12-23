@@ -272,5 +272,29 @@ do
 	end
 end
 
+-- ------------------------------------------------------ texts whole
+-- The sentence of an empty list has its whole row, on two lines; a list
+-- with something in it goes back to one line beside its amounts. The bar
+-- leaves "nothing yet" out when the step's figures are there.
+do
+	local ns = login({ now = 1784894400 })
+	local T = ns.Terminal
+	T.Show()
+	T.Select("sell")
+	local col = T.panes.sell.notices
+	local row, set = col.rows[1], {}
+	row.left.SetWidth = function(_, w) set.width = w end
+	row.left.SetMaxLines = function(_, n) set.lines = n end
+	row.alone = nil
+	T.Refresh()
+	check(has(plain(row.left:GetText()), "a red label says who sells below you") and set.width == col.width - 24 and set.lines == 2, "the sentence of an empty list: its row's width, two lines: " .. tostring(set.width))
+	col:Fill({ { "2× Demo Goods", "at auction · 12s", 1 }, { "1× Demo Cloth", "at auction · 3s", 2 } }, "nothing")
+	check(set.width == col.width - col.rightWidth - 24 and set.lines == 1, "with amounts beside: one line, its own room: " .. tostring(set.width))
+	local _, sub = ns.Hud.Lines({ title = "x", gold = 1200, rate = 2400, minutes = 30 })
+	check(not has(sub, "nothing yet"), "the bar: the figures alone: " .. plain(sub))
+	_, sub = ns.Hud.Lines({ title = "x" })
+	check(has(sub, "nothing yet"), "without figures, the session")
+end
+
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)
