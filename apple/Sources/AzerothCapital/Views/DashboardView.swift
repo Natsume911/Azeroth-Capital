@@ -6,6 +6,9 @@ struct DashboardView: View {
     @EnvironmentObject var model: AppModel
     @State private var gold: GoldTodayInfo?
     @State private var trend: MarketTrendInfo?
+    /// The items the most gold changes hands for: the day's moves are looked
+    /// for among them, as before the first character (PricesAlone).
+    @State private var traded: [MarketRow] = []
     @State private var cooldowns: [CooldownInfo] = []
     @State private var wealth: [MoneyPoint] = []
     @State private var stock: [StockAdviceInfo] = []
@@ -13,25 +16,33 @@ struct DashboardView: View {
     @State private var wealthDays: UInt32 = 30
     /// The events whose details are open.
     @State private var openEvents: Set<String> = []
-    @AppStorage("setupDismissed") private var setupDismissed = false
 
     var body: some View {
-        if let d = model.dashboard, d.quoteCount > 0 || !d.characters.isEmpty {
+        if model.shownStage == .connect {
+            unconnected
+        } else if let d = model.dashboard {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.gap) {
-                    if !setupDismissed, !model.demoMode, !setupDone(d) { setupPanel(d) }
                     kpis(d)
                     if wealth.count >= 2 { wealthPanel }
                     if events.contains(where: { $0.kind != "reset" }) { eventsPanel }
-                    // By what can be acted on first; an empty panel is one line.
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: Theme.gap, alignment: .top)], alignment: .leading, spacing: Theme.gap) {
-                        if !d.alerts.isEmpty { alerts(d) }
-                        cooldownPanel
-                        topCrafts(d)
-                        topFlips(d)
-                        trendPanel
-                        stockPanel
-                        characters(d)
+                    // By what can be acted on first. Two columns of their
+                    // own, so that a short panel leaves no hole beside a
+                    // tall one.
+                    HStack(alignment: .top, spacing: Theme.gap) {
+                        VStack(alignment: .leading, spacing: Theme.gap) {
+                            if !d.alerts.isEmpty { alerts(d) }
+                            stockPanel
+                            topCrafts(d)
+                            characters(d)
+                        }
+                        .frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: Theme.gap) {
+                            topFlips(d)
+                            cooldownPanel
+                            trendPanel
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     dataHealth(d)
                 }
@@ -42,23 +53,42 @@ struct DashboardView: View {
                 let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
                 gold = await model.call { try $0.goldToday(dayStart: dayStart) }
                 trend = await model.call { try $0.marketTrend(market: market) }
+                let among = PricesAlone.movesAmong
+                traded = await model.quietCall { try $0.marketTable(market: market, query: "", sort: "turnover", limit: among, category: "", liquidOnly: true) }?.rows ?? []
                 cooldowns = await model.call { try $0.cooldowns(market: market) } ?? []
                 stock = await model.call { try $0.stockAdvice(market: market) } ?? []
                 events = await model.call { try $0.upcomingEvents(market: market) } ?? []
                 await loadWealth()
             }
             .onChange(of: wealthDays) { Task { await loadWealth() } }
-        } else {
+        } else if model.dashboardFailed {
             EmptyState(
                 icon: "chart.xyaxis.line", art: .scale,
-                title: L("Benvenuto in Azeroth Capital", "Welcome to Azeroth Capital"),
-                message: L(
-                    "Scarica i prezzi del tuo mercato con Aggiorna, poi installa l'addon e importa i tuoi personaggi da Impostazioni. Puoi anche esplorare la demo.",
-                    "Download your market's prices with Refresh, then install the addon and import your characters from Settings. You can also explore the demo."
-                ),
-                action: (L("Aggiorna il mercato", "Refresh the market"), { Task { await model.refresh(force: true) } }),
-                link: (L("Apri Impostazioni", "Open Settings"), { model.openSettings(SettingsTab.game) })
+                title: L("La panoramica non si è caricata", "The overview did not load"),
+                message: L("Aggiorna il mercato per riprovare.", "Refresh the market to try again."),
+                action: (L("Aggiorna il mercato", "Refresh the market"), { Task { await model.refresh(force: true) } })
             )
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// The Overview before the first character: what connects the game, and
+    /// what the prices and the calendar say meanwhile. No figure of zero for
+    /// what is not known.
+    private var unconnected: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                ConnectCard()
+                PricesAlone()
+                if events.contains(where: { $0.kind != "reset" }) { eventsPanel }
+                if let d = model.dashboard, !d.topCrafts.isEmpty { topCrafts(d) }
+            }
+            .padding(Theme.page)
+        }
+        .task(id: model.revision) {
+            let market = model.market
+            events = await model.quietCall { try $0.upcomingEvents(market: market) } ?? []
         }
     }
 
@@ -207,41 +237,6 @@ struct DashboardView: View {
         return Lf("tra {minutes} min", "in {minutes} min", ["minutes": "\(minutes)"])
     }
 
-    // ------------------------------------------------------------ first steps
-
-    private func setupDone(_ d: Dashboard) -> Bool {
-        d.quoteCount > 0 && model.wowFolder != nil && model.addonStatus == "current" && model.lastGameSync != nil
-    }
-
-    private func setupPanel(_ d: Dashboard) -> some View {
-        Panel(title: L("Primi passi", "First steps"), trailing: AnyView(Button(L("Nascondi", "Hide")) { setupDismissed = true }.buttonStyle(GoldLink()))) {
-            VStack(alignment: .leading, spacing: 10) {
-                SetupStep(done: d.quoteCount > 0, title: L("Prezzi del mercato scaricati", "Market prices downloaded"),
-                          detail: L("Premi Aggiorna (⌘R).", "Press Refresh (⌘R).")) {
-                    Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
-                }
-                SetupStep(done: model.wowFolder != nil, title: L("Cartella del gioco scelta", "Game folder chosen"),
-                          detail: L("La cartella _forever_ dentro World of Warcraft.", "The _forever_ folder inside World of Warcraft.")) {
-                    Button(L("Scegli…", "Choose…")) { model.chooseGameFolder() }
-                }
-                SetupStep(done: model.addonStatus == "current", title: L("Addon installato", "Addon installed"),
-                          detail: L("Poi in gioco attivalo in AddOns, nella schermata dei personaggi.", "Then enable it in game under AddOns, on the character screen.")) {
-                    if model.wowFolder != nil {
-                        Button(L("Installa", "Install")) { Task { await model.installAddon() } }
-                    }
-                }
-                SetupStep(done: model.lastGameSync != nil, title: L("Primo salvataggio dal gioco", "First save from the game"),
-                          detail: L("Entra con un personaggio, apri banca e posta, poi scrivi /reload: l'app importa tutto da sola.", "Log in with a character, open the bank and the mailbox, then type /reload: the app imports everything by itself.")) {
-                    EmptyView()
-                }
-                SetupStep(done: model.hasCredentials, title: L("Account Battle.net (facoltativo)", "Battle.net account (optional)"),
-                          detail: L("Tutti i personaggi dell'account, con livelli e ricette.", "Every character of the account, with levels and recipes.")) {
-                    Button(L("Impostazioni", "Settings")) { model.openSettings(SettingsTab.battleNet) }
-                }
-            }
-        }
-    }
-
     private func loadWealth() async {
         let days = wealthDays
         wealth = await model.call { try $0.goldHistory(days: days) } ?? []
@@ -318,7 +313,7 @@ struct DashboardView: View {
               trailing: AnyView(Button(L("Apri Professioni", "Open Professions")) { model.openProduction("stock") }.buttonStyle(GoldLink()))) {
             if stock.isEmpty {
                 EmptyLine(text: L("Nessuna scorta letta dall'addon.", "No stock read by the addon."),
-                          action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }))
+                          action: model.gameAction)
             }
             // One row each: the advice in words and the sale's band are
             // the tooltip.
@@ -332,7 +327,7 @@ struct DashboardView: View {
 
     private var trendPanel: some View {
         Panel(title: L("Tendenza del mercato (24 h)", "Market trend (24 h)"),
-              help: L("Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.", "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.")) {
+              help: L("Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.", "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.") + "\n\n" + PricesAlone.movesHelp) {
             if let t = trend, t.rising + t.falling + t.stable > 0 {
                 HStack(spacing: 18) {
                     Label("\(t.rising)", systemImage: "arrow.up.right").foregroundStyle(Color.profit)
@@ -347,9 +342,12 @@ struct DashboardView: View {
                     }
                 }
                 .font(.acCallout.monospacedDigit())
-                HStack(alignment: .top, spacing: 16) {
-                    movers(L("In salita", "Rising"), t.gainers)
-                    movers(L("In discesa", "Falling"), t.losers)
+                let moves = Start.bigMoves(traded, 5)
+                if !moves.isEmpty {
+                    HStack(alignment: .top, spacing: 16) {
+                        movers(L("In salita", "Rising"), moves.filter { ($0.change24h ?? 0) > 0 })
+                        movers(L("In discesa", "Falling"), moves.filter { ($0.change24h ?? 0) < 0 })
+                    }
                 }
             } else {
                 EmptyLine(text: L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history."))
@@ -358,7 +356,7 @@ struct DashboardView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func movers(_ title: String, _ list: [TrendMoverInfo]) -> some View {
+    private func movers(_ title: String, _ list: [MarketRow]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
             if list.isEmpty { Text("—").font(.acCaption).foregroundStyle(Color.muted) }
@@ -369,11 +367,13 @@ struct DashboardView: View {
                     HStack {
                         Text(m.name).lineLimit(1)
                         Spacer()
-                        Text(Fmt.percent(m.change24h, digits: 0)).monospacedDigit().foregroundStyle(m.change24h >= 0 ? Color.profit : Color.loss)
+                        Text(Fmt.percent(m.change24h, digits: 0)).monospacedDigit().foregroundStyle(Color.signed(m.change24h))
                     }
                     .font(.acCaption)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(m.name)
             }
         }
         .frame(maxWidth: .infinity)
@@ -547,27 +547,5 @@ struct DashboardView: View {
         }
         .font(.acCaption)
         .foregroundStyle(Color.muted)
-    }
-}
-
-/// One line of the First steps checklist: a tick when done, otherwise what
-/// to do and its button.
-struct SetupStep<Action: View>: View {
-    let done: Bool
-    let title: String
-    let detail: String
-    @ViewBuilder let action: Action
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(done ? Color.profit : Color.muted)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).fontWeight(done ? .regular : .medium)
-                if !done { Text(detail).font(.acCaption).foregroundStyle(Color.muted) }
-            }
-            Spacer()
-            if !done { action }
-        }
     }
 }

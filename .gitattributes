@@ -1,3 +1,4 @@
 packaging/windows/*.cmd text eol=crlf
 packaging/windows/*.ps1 text eol=crlf
 fixtures/advice/*.txt text eol=lf
+fixtures/share_body.json text eol=lf

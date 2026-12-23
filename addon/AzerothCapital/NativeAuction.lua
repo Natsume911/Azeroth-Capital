@@ -1871,8 +1871,9 @@ end
 -- the list searched, or with Auctionator today's list in its Shopping tab
 -- once), then the other side, else the Auctions tab for undercuts. On
 -- Auctionator's Selling or Cancelling tab it switches nothing: it says
--- the next thing to sell. nil away from the auction house.
-function A.Next()
+-- the next thing to sell. nil away from the auction house. `want`: "sell"
+-- when the one action is a sale (Session.lua S.KeySide): that side first.
+function A.Next(want)
 	if not (ns.Items and ns.Items.AuctionOpen()) then return nil end
 	local tab = A.AuctionatorTab()
 	if tab == "selling" or tab == "cancelling" then return auctionatorSellStep() end
@@ -1897,7 +1898,7 @@ function A.Next()
 	end
 	local lines, sets = A.Lines()
 	local first, second = function() return buyStep(lines) end, sellStep
-	if side == "sell" then first, second = sellStep, function() return buyStep(lines) end end
+	if side == "sell" or want == "sell" then first, second = sellStep, function() return buyStep(lines) end end
 	local did = first() or second()
 	if did then return did end
 	if A.HasUndercut() and type(ah.SetDisplayMode) == "function" and AuctionHouseFrameDisplayMode then

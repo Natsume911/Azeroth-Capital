@@ -1,19 +1,18 @@
 -- Azeroth Capital — the home: what the terminal's Today tab is made of.
---   * the first time (no prices yet): the welcome's five steps
+--   * the first time (no price from anywhere): the welcome's steps
 --     (Welcome.lua), each ticked when done, and the goal's chips;
 --   * then the opportunities the addon finds, from every source in one
 --     list, ranked by the gold each is expected to bring for an hour of the
 --     player's time (H.Rate): the plan's crafts, vendor flips, merchant
 --     goods to resell at auction, bargains and trades with Blackwater, the
---     farm spots of the character's level where its own pace was measured, the enchanting requests it can fulfil, the
---     next stretch of a profession's path, a merchant's limited goods due
---     back (H.Ranking, with the chips' filter: H.FILTERS);
---   * over them, the one action now (H.Hero): with a goal under way
---     (Goal.lua) the goal's first step (H.GoalHero, its button
---     H.StepAction); else where the player stands the guide's step there
---     (Session.lua), the app's plan while fresh, else the best of the
---     list; with the button that does its first step (H.Action), the same
---     in the next-step bar (Hud.lua).
+--     farm spots of the character's level, what the bags hold to post, the
+--     enchanting requests it can fulfil, the next stretch of a profession's
+--     path, a merchant's limited goods due back (H.Ranking, with the chips'
+--     filter: H.FILTERS);
+--   * over them, the one action now (H.Hero), with the button that does its
+--     first step (H.Action). It is the one source of what to do now: Today,
+--     the next-step bar (Hud.lua), the minimap's tooltip, the Next step key
+--     and the welcome all read it, and say the same sentence.
 -- The feed is News.lua's. Nothing here buys, posts or crafts: a row leads
 -- to where the player does it, and every purchase, post and craft stays
 -- the player's click on the game's own button.
@@ -95,14 +94,29 @@ local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 -- The style's text colours (Theme.lua), read when drawn.
 local function Th() return ns.Theme and ns.Theme.X or { gain = "|cff3fbf7f" } end
 
+-- An amount to have or to spend, rounded up as it is said: whole gold from
+-- ten up, whole silver under it.
+local function roundUp(copper)
+	local step = copper >= 100000 and 10000 or 100
+	return math.ceil(copper / step) * step
+end
+
+-- A profession's stretch as what it costs, one title wherever it is said:
+-- «Incantamento da 285 a 300: circa 52g».
+function H.PathTitle(prof, from, to, cost)
+	return string.format(ns.T("%s da %d a %d: circa %s", "%s %d to %d: about %s"), ns.Plain(prof), num(from), num(to), ns.Coins(roundUp(math.max(0, num(cost)))))
+end
+
 -- The chance that `units` sell within `days` (H.HORIZON), from the sales
 -- a day: all of them when a day's sales over the horizon cover them, else
--- the share they cover. nil when the sales are unknown (no discount).
-function H.SaleChance(sold, units, days)
-	sold = tonumber(sold)
-	if not sold then return nil end
-	units = math.max(1, num(units))
-	return clamp(math.max(0, sold) * (tonumber(days) or H.HORIZON) / units, 0, 1)
+-- the share they cover. `up`: the units on sale already, which the same
+-- buyers can take instead. `chance`: that even one sells in time, when it is
+-- known: never above it. nil when the sales are unknown (no discount).
+function H.SaleChance(sold, units, days, up, chance)
+	sold, chance = tonumber(sold), tonumber(chance)
+	if not sold then return chance end
+	units = math.max(1, num(units)) + math.max(0, num(up))
+	return math.min(clamp(math.max(0, sold) * (tonumber(days) or H.HORIZON) / units, 0, 1), chance or 1)
 end
 
 -- Where a map position of the player is known (a place's `map`).
@@ -133,7 +147,8 @@ end
 -- The player's minutes for an opportunity's `legs` (in order: { at =
 -- "auction" | "merchant" | "craft" | "bank" | "mail" | "house" | "bags",
 -- work = minutes there, spot = a known place, wait = minutes until it can
--- be done }), from the place `here` (Session.lua's S.at), on map `map`.
+-- be done, travel = the minutes on the way when its source knows them, 0
+-- when near }), from the place `here` (Session.lua's S.at), on map `map`.
 -- The first place's way from where the player stands; the next ones'
 -- within the same trip. A profession window opens anywhere and the bags are
 -- always there: no way, and the player stays where they were. A wait
@@ -147,6 +162,8 @@ function H.Minutes(legs, here, map, reach)
 		local way
 		if anywhere then
 			way = 0
+		elseif prev == nil and tonumber(leg.travel) then
+			way = leg.travel > 0 and leg.travel or H.TRAVEL.near
 		elseif prev == nil then
 			way = H.TRAVEL[reach(leg.at, leg.spot)] or H.TRAVEL.far
 		elseif leg.at == prev then
@@ -213,6 +230,31 @@ local function sold(id)
 	return s
 end
 
+-- Units of an item that sell here in a day (the figure its price comes with,
+-- observed first; else History.lua H.Sales') and the chance that even one
+-- sells within two days (H.Sales': what was seen, else about, from how many
+-- are on sale). `day`: the source's own figure. The chance moves with the
+-- figure used, its odds in proportion.
+local function salesOf(item, day)
+	local s = ns.History and ns.History.Sales and ns.History.Sales(item)
+	if type(s) ~= "table" then s = {} end
+	day = tonumber(day) or sold(item) or tonumber(s.day)
+	local chance = tonumber(s.chance)
+	if chance and chance < 1 and day and num(s.day) > 0 and day ~= s.day then
+		local odds = chance / (1 - chance) * math.max(0, day) / s.day
+		chance = odds / (1 + odds)
+	end
+	return day, chance
+end
+
+-- The chance that `units` of an item sell in time, for every source, then
+-- its sales a day. `up`: the units on sale already.
+local function saleOf(item, units, day, up)
+	local chance
+	day, chance = salesOf(item, day)
+	return H.SaleChance(day, units, nil, up, chance), day
+end
+
 local function showItem(id, label)
 	return function()
 		if ns.Items and ns.Items.ToAuction and ns.Items.ToAuction(id, label) then return end
@@ -259,32 +301,166 @@ local function crafts(out)
 						or ready >= left and ns.T("nel piano dell'app · materiali pronti", "in the app's plan · materials ready")
 						or ns.T("nel piano dell'app · materiali da comprare", "in the app's plan · materials to buy"),
 					gold = profit * left / math.max(1, total),
-					sale = line.outlet == "vendor" and 1 or H.SaleChance(sold(sch and sch.out), left),
+					sale = line.outlet == "vendor" and 1 or (saleOf(sch and sch.out, left)),
 					legs = legs, item = sch and sch.out, click = toTab("production"), spell = line.spell, prof = prof,
 				}
 			end
 		end
 		return
 	end
-	-- Without the app: the three recipes that pay most per craft, as many
-	-- as a day's sales take.
-	local T = ns.Terminal
-	for k, v in ipairs(T and T.Recipes and T.Recipes(3) or {}) do
-		local s = sold(v.out)
-		local n = math.max(1, math.min(10, s and math.floor(s) or 1))
-		if num(v.craftable) > 0 then n = math.max(1, math.min(n, v.craftable)) end
-		local legs = {}
-		if num(v.craftable) < n then legs[#legs + 1] = { at = "auction", work = A.buy } end
-		legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * n }
-		legs[#legs + 1] = { at = "auction", work = A.post }
+	H.OwnCrafts(out)
+end
+
+-- ---------------------------------------------- the crafts without the app
+-- What this character can make now and gains most by: as many as sell in
+-- about half a day, never more than the gold pays the materials still to
+-- buy (those held are paid already), a recipe on a cooldown once when it is
+-- ready and not at all until then. Ranked by the gold the whole batch is
+-- expected to bring. H.CRAFTS rows, and one more at most that the gold does
+-- not pay yet: the cheapest of those that would bring more than any of
+-- them, marked with the gold it asks.
+H.CRAFTS, H.CRAFT_MOST, H.CRAFT_DAY = 3, 10, 0.5
+
+-- Whether a recipe has a cooldown, and whether it is running: the game's
+-- own (Capture.lua keeps when each is ready again) or one known to have it.
+function H.Cooldown(spell)
+	local c = ns.Char and ns.Char()
+	local at = type(c) == "table" and type(c.cooldowns) == "table" and tonumber(c.cooldowns[spell]) or nil
+	local lengths = ns.db and type(ns.db.cdlen) == "table" and ns.db.cdlen or {}
+	local slow = at ~= nil or num(lengths[spell]) > 0 or (ns.Planner and type(ns.Planner.COOLDOWN) == "table" and ns.Planner.COOLDOWN[spell]) or false
+	return slow and true or false, at ~= nil and at > ns.Now()
+end
+
+-- The gold still to spend for `n` crafts of a valued recipe (Crafting.lua
+-- C.Value): the reagents not held. nil when one has no price. Second value:
+-- the same with an essence bought as the other one of its tier.
+local function toBuy(v, n, held)
+	local plain, other = 0, 0
+	for _, x in ipairs(v.reagents or {}) do
+		local rest = num(x.n) / math.max(1, num(v.crafts)) * n - num(held(x.i))
+		if rest > 0 then
+			if not tonumber(x.unit) then return nil end
+			plain = plain + rest * x.unit
+			other = other + (x.convert and num(x.convert.cost) or rest * x.unit)
+		end
+	end
+	return math.floor(plain + 0.5), math.floor(other + 0.5)
+end
+
+-- How many crafts of a valued recipe to make now (0: none), at most `most`,
+-- the chance the product sells in time (nil: nothing says it) and the sales
+-- a day. `mine(item)`: the units of it already made, on sale or in the bags.
+function H.CraftCount(v, mine, most)
+	local slow, running = H.Cooldown(v.spell)
+	if running then return 0 end
+	most = slow and 1 or most or H.CRAFT_MOST
+	local yield = math.max(1, num(v.yield))
+	if v.outlet == "merchant" then return most, 1 end
+	if v.outlet == "disenchant" and v.offer then
+		local n = math.max(1, math.min(most, math.floor(num(v.offer.cap) / yield)))
+		return n, H.SaleChance(v.offer.cap, n * yield)
+	end
+	local day = salesOf(v.out)
+	local have = mine and num(mine(v.out)) or 0
+	local want = (day and day * H.CRAFT_DAY or 1) - have
+	if have > 0 and want < 1 then return 0 end
+	local n = math.max(1, math.min(most, math.floor(want / yield + 0.5)))
+	local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(v.out))
+	return n, (saleOf(v.out, n * yield, day, up)), day
+end
+
+-- The units of a product already made: the character's auctions of it and
+-- what its bags hold.
+function H.Made()
+	local onSale = ns.Auctions and ns.Auctions.OnSale and ns.Auctions.OnSale() or {}
+	return function(item)
+		return num(onSale[item]) + num(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, false))
+	end
+end
+
+-- Where the prices a figure rests on come from, in a few words.
+local function atPrices(item)
+	local source = ns.PriceSource and ns.PriceSource(item)
+	if source == "auctionator" then return ns.T("+%s a creazione ai prezzi di Auctionator", "+%s a craft at Auctionator's prices") end
+	if source == "pack" then return ns.T("+%s a creazione ai prezzi soliti, non di oggi", "+%s a craft at the usual prices, not today's") end
+	return ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices")
+end
+
+function H.OwnCrafts(out)
+	local C, T = ns.CraftQueue, ns.Terminal
+	local money = (GetMoney and GetMoney()) or 0
+	local held = ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings() or function(id) return C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, true) or 0 end
+	local mine = H.Made()
+	local now, dear = {}, {}
+	for _, v in ipairs(T and T.Recipes and T.Recipes() or {}) do
+		local n, sale, day = H.CraftCount(v, mine)
+		local one = n > 0 and toBuy(v, 1, held)
+		if one then
+			local most = n
+			if one > money then n = 1 end
+			while n > 1 and toBuy(v, n, held) > money do n = n - 1 end
+			if n < most then n, sale, day = H.CraftCount(v, mine, n) end
+			local gain = num(v.profit)
+			if n > 1 then
+				-- (What is held goes into the first crafts, the next ones buy.)
+				gain = num(v.revenue) * n
+				for _, x in ipairs(v.reagents or {}) do
+					local need, have = num(x.n) * n, num(held(x.i))
+					gain = gain - math.min(have, need) * num(x.heldUnit or x.unit) - math.max(0, need - have) * num(x.unit)
+				end
+			end
+			local e = { v = v, n = n, sale = sale, day = day, worth = gain * (sale or H.UNKNOWN_SALE) }
+			if one > money then
+				e.asks, e.later = one, roundUp(one)
+				dear[#dear + 1] = e
+			elseif gain > 0 then
+				now[#now + 1] = e
+			end
+		end
+	end
+	table.sort(now, function(a, b)
+		-- (Those that pay at today's price only come last.)
+		local x, y = a.v.onlyToday == true, b.v.onlyToday == true
+		if x ~= y then return y end
+		if a.worth ~= b.worth then return a.worth > b.worth end
+		return tostring(a.v.name) < tostring(b.v.name)
+	end)
+	while #now > H.CRAFTS do table.remove(now) end
+	local aim
+	local floor = now[1] and now[1].worth or H.MIN_GOLD
+	for _, e in ipairs(dear) do
+		if e.worth > floor and not e.v.onlyToday and (not aim or e.asks < aim.asks or (e.asks == aim.asks and e.worth > aim.worth)) then aim = e end
+	end
+	now[#now + 1] = aim
+	local memo = {}
+	for _, e in ipairs(now) do
+		local v, n = e.v, e.n
+		-- The batch by the one valuation of a craft.
+		local w = n > 1 and C.Value and C.Value(v.spell, memo, n) or v
+		if not (w and tonumber(w.profit)) then w = v end
+		local gold = w == v and num(v.profit) * n or w.profit
+		local plain, other = toBuy(v, n, held)
+		local cost = (other and other <= money) and other or plain
 		local sch = ns.db.schematics and ns.db.schematics[v.spell]
+		local legs = {}
+		if cost > 0 then legs[1] = { at = "auction", work = A.buy } end
+		legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * n }
+		legs[#legs + 1] = v.outlet == "merchant" and { at = "merchant", work = A.merchantSell } or { at = "auction", work = A.post }
+		local name = ns.Plain(v.name or "")
+		-- (One that pays at today's price only says so in place of the gain.)
+		local why = { w.onlyToday and ns.Guard.OnlyToday(w.usual) or string.format(atPrices(v.out), ns.Coins(math.floor(gold / n + 0.5))) }
+		why[#why + 1] = cost > 0 and string.format(ns.T("materiali da comprare: %s", "materials to buy: %s"), ns.Coins(cost)) or ns.T("materiali pronti", "materials ready")
+		if e.day and e.day >= 0.5 and v.outlet ~= "merchant" then
+			why[#why + 1] = string.format(ns.T("se ne vendono circa %s al giorno", "about %s sell a day"), ns.Count and (ns.Count(e.day)) or tostring(math.floor(e.day + 0.5)))
+		end
 		out[#out + 1] = {
-			kind = "craft", key = "recipe:" .. tostring(v.spell or k),
-			what = string.format(ns.T("Crea %d %s", "Craft %d %s"), n, ns.Plain(v.name or "")),
+			kind = "craft", key = "recipe:" .. tostring(v.spell or name),
+			what = e.later and string.format(ns.T("Crea %d %s, quando avrai %s", "Craft %d %s, when you have %s"), n, name, ns.Coins(e.later))
+				or string.format(ns.T("Crea %d %s", "Craft %d %s"), n, name),
 			where = sch and sch.prof and professionLabel(sch.prof) or ns.T("professione", "profession"),
-			why = v.onlyToday and ns.Guard.OnlyToday(v.usual) or string.format(ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices"), ns.Coins(v.profit)),
-			gold = num(v.profit) * n, sale = H.SaleChance(s, n), legs = legs, item = v.out, click = toTab("production"),
-			spell = v.spell, prof = sch and sch.prof, cost = num(v.cost) * math.max(0, n - num(v.craftable)), n = n,
+			why = table.concat(why, " · "),
+			gold = gold, sale = e.sale, legs = legs, item = v.out, click = toTab("production"),
+			spell = v.spell, prof = sch and sch.prof, cost = cost, n = n, later = e.later,
 		}
 	end
 end
@@ -323,7 +499,7 @@ local function resales(out)
 			what = string.format(ns.T("%d× %s: dal mercante all'asta", "%d× %s: merchant to auction"), n, ns.Plain(o.name or name(o.i))),
 			where = (R.Who and R.Who(o)) or ns.T("un mercante", "a merchant"),
 			why = #why > 0 and table.concat(why, " · ") or ns.T("costa meno di quanto rende all'asta", "costs less than it nets at auction"),
-			gold = num(o.profit) * n, sale = H.SaleChance(o.sold, n),
+			gold = num(o.profit) * n, sale = (saleOf(o.i, n, o.sold)),
 			legs = { { at = "merchant", spot = spot, work = A.merchantBuy }, { at = "auction", work = A.post } },
 			item = o.i, spot = spot, cost = tonumber(o.buy) and o.buy * n or nil,
 			click = function()
@@ -358,8 +534,8 @@ local function bargains(out)
 				why, sale = ns.T("un mercante lo paga di più", "a merchant pays more"), 1
 			else
 				legs[2] = { at = "auction", work = A.post }
-				local s = tonumber(l.sold) or sold(l.i)
-				sale = H.SaleChance(s, n)
+				local s
+				sale, s = saleOf(l.i, n, l.sold)
 				why = s and string.format(ns.T("sotto il solito · se ne vendono circa %d al giorno", "under the usual · about %d sell a day"), math.floor(s + 0.5))
 					or ns.T("sotto il prezzo solito", "under the usual price")
 			end
@@ -368,7 +544,7 @@ local function bargains(out)
 				what = string.format(ns.T("%d× %s: occasione", "%d× %s: bargain"), n, ns.Plain(l.name or name(l.i))),
 				where = string.format(ns.T("casa d'aste · fino a %s l'uno", "auction house · up to %s each"), ns.Coins(max)),
 				why = own and (why .. ns.T(" · dalle tue scansioni", " · from your scans")) or why,
-				gold = ns.Queue.DealProfit(l, n, cut), sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n,
+				gold = ns.Queue.DealProfit(l, n, cut), sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n, de = l.de or nil,
 				n = n, max = max,
 			}
 		end
@@ -407,13 +583,17 @@ local function paths(out)
 			local legs = {}
 			if num(step.ready) < n then legs[#legs + 1] = { at = "auction", work = A.buy } end
 			legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * n }
+			local make = string.format(ns.T("Crea %d %s (verso 300)", "Craft %d %s (to 300)"), n, ns.Plain(step.name or ""))
+			local from, to, net = num(row.from), num(row.to), num(row.net)
+			local what, where, why = make, professionLabel(p.name), string.format(ns.T("da %d a %d", "%d to %d"), from, to)
+			-- What costs gold says how much in all, and what for.
+			if net > 0 then what, where, why = H.PathTitle(where, from, to, net), make, nil end
+			if to > from then
+				why = (why and (why .. " · ") or "") .. (net <= 0 and ns.T("si ripaga", "it pays for itself")
+					or string.format(ns.T("circa %s a punto", "about %s a point"), ns.Coins(math.floor(net / (to - from) + 0.5))))
+			end
 			out[#out + 1] = {
-				kind = "path", key = "path:" .. tostring(p.name),
-				what = string.format(ns.T("Crea %d %s (verso 300)", "Craft %d %s (to 300)"), n, ns.Plain(step.name or "")),
-				where = professionLabel(p.name),
-				why = string.format(ns.T("da %d a %d", "%d to %d"), num(row.from), num(row.to))
-					.. ((num(row.to) > num(row.from)) and (" · " .. (num(row.net) <= 0 and ns.T("si ripaga", "it pays for itself")
-						or string.format(ns.T("circa %s a punto", "about %s a point"), ns.Coins(math.floor(num(row.net) / (num(row.to) - num(row.from)) + 0.5))))) or ""),
+				kind = "path", key = "path:" .. tostring(p.name), what = what, where = where, why = why or "",
 				gold = -num(row.net), sale = 1, legs = legs, click = toTab("production"), spell = step.spell, prof = p.name,
 			}
 		end
@@ -449,13 +629,50 @@ local function restocks(out, seen)
 					where = ns.Plain(type(m) == "table" and m.name or ns.T("un mercante", "a merchant")),
 					why = wait >= 1 and string.format(ns.T("di nuovo tra circa %d min", "back in about %d min"), math.floor(wait + 0.5))
 						or ns.T("dovrebbe essere di nuovo disponibile", "should be back now"),
-					gold = v.profit * v.n, sale = H.SaleChance(v.sold, v.n), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
+					gold = v.profit * v.n, sale = (saleOf(item, v.n, v.sold)), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
 					legs = { { at = "merchant", spot = type(spot) == "table" and spot or nil, work = A.merchantBuy, wait = wait }, { at = "auction", work = A.post } },
 					item = item, click = showItem(item), spot = type(spot) == "table" and spot or nil, cost = tonumber(v.buy) and v.buy * v.n or nil,
 				}
 			end
 		end
 	end
+end
+
+-- What the bags hold to post (NativeAuction.lua A.Posts, without the app:
+-- its plan's sales are the guide's): one row, the gold it nets, counted by
+-- the chance each sells in time.
+H.POST_LEGS = function(lines, bank)
+	local legs = { { at = "auction", work = A.post + A.buyEach * math.max(0, num(lines) - 1) } }
+	if bank then table.insert(legs, 1, { at = "bank", work = 0 }) end
+	return legs
+end
+local function posts(out)
+	local N2 = ns.NativeAuction
+	if ns.AppData() or not (N2 and N2.Posts) then return end
+	local list = N2.Posts()
+	local gold, sure = 0, 0
+	for _, e in ipairs(list) do
+		local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(e.i))
+		local sale = saleOf(e.i, e.need, nil, up) or H.UNKNOWN_SALE
+		gold, sure = gold + num(e.net), sure + num(e.net) * sale
+	end
+	if gold <= 0 then return end
+	local why
+	if #list == 1 then
+		local day = salesOf(list[1].i)
+		why = string.format(ns.T("dalle tue borse, a %s l'uno", "from your bags, at %s each"), ns.Coins(list[1].normal)) .. " · "
+			.. (day and day > 0 and string.format(ns.T("se ne vendono circa %s al giorno", "about %s sell a day"), day >= 1 and tostring(math.floor(day + 0.5)) or string.format("%.1f", day))
+			or ns.T("vendite al giorno non note", "sales a day unknown"))
+	else
+		local names = {}
+		for k = 1, math.min(3, #list) do names[k] = ns.Plain(list[k].name or name(list[k].i)) end
+		why = table.concat(names, ", ") .. (#list > 3 and "…" or "")
+	end
+	out[#out + 1] = {
+		kind = "sell", key = "sell:bags", what = ns.Session.PostWords(#list, list[1]), where = ns.T("casa d'aste", "auction house"),
+		why = why,
+		gold = gold, sale = sure / gold, legs = H.POST_LEGS(#list), first = list[1].i, item = #list == 1 and list[1].i or nil, click = toTab("sell"),
+	}
 end
 
 -- A farm spot's words: what a kill (an opening, a cast) is worth, the
@@ -471,8 +688,12 @@ local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 ra
 -- pace (W.SpotHour), sure as a merchant's price is (a kill's worth counts
 -- only what the market takes a day: past that, what a merchant pays). A
 -- spot without a measured pace has no figure: it goes to `extra`, after
--- the ranked rows, saying so; no kill rate is ever guessed. Without the
--- world catalogue loaded (H.WantWorld), no farm row.
+-- the ranked rows, saying so; no kill rate is ever guessed here. Where the
+-- spot says its own gold an hour (`hour`), it ranks with that: measured
+-- there, measured by the player elsewhere, or a typical pace, trusted less
+-- each and said in words, with the minutes to get there. Without the world
+-- catalogue loaded (H.WantWorld), no farm row.
+H.FARM_TRUST = { here = 1, yours = 0.8, typical = 0.5 }
 local function farms(out, extra)
 	local W = ns.World
 	if not (W and W.Loaded and W.Loaded() and W.FarmSpots) then return end
@@ -480,10 +701,11 @@ local function farms(out, extra)
 	for _, spot in ipairs(W.FarmSpots(level) or {}) do
 		local kind = spot.key:sub(1, 1)
 		local own = W.OwnPace and W.OwnPace(spot.key)
-		local hour = W.SpotHour and W.SpotHour(own, spot.v)
+		local hour = tonumber(spot.hour) or (W.SpotHour and W.SpotHour(own, spot.v)) or nil
+		local basis = tonumber(spot.hour) and spot.basis or nil
 		local place = spot.place
 		local label = W.SourceText(spot.key, true) or "?"
-		local zone = W.ZoneName and W.ZoneName(spot.map)
+		local zone = spot.zone or (W.ZoneName and W.ZoneName(spot.map))
 		local what
 		if kind == "f" then
 			what = string.format(ns.T("Pesca a %s", "Fish in %s"), zone or label)
@@ -498,16 +720,24 @@ local function farms(out, extra)
 		-- fishing spot is gathering, a creature farming.)
 		local o = {
 			kind = "farm", strategy = kind == "c" and "farm" or "gather", key = "farm:" .. spot.key, spot = place, farm = spot.key,
-			perKill = spot.v.per_kill, sessions = own and own.k,
+			perKill = spot.v.per_kill, sessions = own and (basis == nil or basis == "here") and own.k or nil,
 			what = what, where = zone and string.format("%s %.1f, %.1f", zone, num(spot.x) / 10, num(spot.y) / 10) or "",
-			click = function() if place and ns.Places then ns.Places.Go(place) end end,
+			click = function() if place then H.GoFarm(place) end end,
 		}
 		if hour and hour > 0 then
-			local pace = math.floor(own.pace + 0.5)
-			local words = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or AN_HOUR.c
-			o.why = string.format(ns.T("il tuo ritmo: %s · %s", "your pace: %s · %s"), string.format(ns.T(words[1], words[2]), pace), worth)
-			o.gold, o.sale, o.hour = hour * H.FARM_MINUTES / 60, 1, hour
-			o.legs = { { at = "farm", spot = place, work = H.FARM_MINUTES } }
+			if own and own.pace and (basis == nil or basis == "here") then
+				local pace = math.floor(own.pace + 0.5)
+				local words = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or AN_HOUR.c
+				o.why = string.format(ns.T("il tuo ritmo: %s · %s", "your pace: %s · %s"), string.format(ns.T(words[1], words[2]), pace), worth)
+			elseif basis == "typical" then
+				local low, high = tonumber(spot.low), tonumber(spot.high)
+				o.why = (low and high and high > low) and string.format(ns.T("a un ritmo tipico, non il tuo: tra %s e %s · %s", "at a typical pace, not yours: %s to %s · %s"), H.RateText(low), H.RateText(high), worth)
+					or string.format(ns.T("a un ritmo tipico, non il tuo · %s", "at a typical pace, not yours · %s"), worth)
+			else
+				o.why = string.format(ns.T("al tuo ritmo in altri posti · %s", "at your pace on other spots · %s"), worth)
+			end
+			o.gold, o.sale, o.hour, o.conf = hour * H.FARM_MINUTES / 60, 1, hour, H.FARM_TRUST[basis or "here"]
+			o.legs = { { at = "farm", spot = place, work = H.FARM_MINUTES, travel = tonumber(spot.travel) } }
 			out[#out + 1] = o
 		else
 			o.why = string.format(ns.T("%s · farma qui 10 minuti e ti dico quanto rende", "%s · farm here 10 minutes and I'll tell you what it pays"), worth)
@@ -549,7 +779,9 @@ local function services(out, extra)
 	end
 end
 
-local SOURCES = { crafts, flips, resales, bargains, farms, services, paths }
+local SOURCES = { crafts, flips, resales, bargains, posts, farms, services, paths }
+-- What does not rest on the auction house's prices of today.
+local FRESH = { farm = true, service = true, path = true }
 
 -- The requests changed (Services.lua): the list is worked out again when
 -- their number did (the memo's stamp does not follow the chat).
@@ -594,11 +826,36 @@ local function gather()
 		-- Rows that earn within a hair of each other: the one the player
 		-- has fewer results of goes first (Learn.lua L.BreakRanked), and
 		-- says why.
-		local ranked = H.Rank(rows, ns.Session and ns.Session.at, currentMap())
+		-- After them, in this order: what rests on old prices, dated; what
+		-- costs gold; what the gold does not pay yet.
+		local S = ns.Session
+		local age = S and S.OldPrices and S.OldPrices()
+		local after = { {}, {}, {} }
+		for k = #rows, 1, -1 do
+			local o = rows[k]
+			local group
+			if o.later then
+				group = 3
+			elseif o.gold <= 0 then
+				group = 2
+			elseif age and not FRESH[o.kind] then
+				group = 1
+			end
+			if age and not FRESH[o.kind] then
+				o.old = age
+				o.why = age .. ((o.why and o.why ~= "") and (" · " .. o.why) or "")
+			end
+			if group then table.insert(after[group], 1, table.remove(rows, k)) end
+		end
+		local at, map = ns.Session and ns.Session.at, currentMap()
+		local ranked = H.Rank(rows, at, map)
 		local L = ns.Learn
 		if L and L.BreakRanked then
 			local ok, broken = pcall(L.BreakRanked, ranked)
 			if ok and type(broken) == "table" and #broken == #ranked then ranked = broken elseif not ok then ns.RecordError(broken) end
+		end
+		for _, list in ipairs(after) do
+			for _, o in ipairs(H.Rank(list, at, map)) do ranked[#ranked + 1] = o end
 		end
 		return { ranked = ranked, extra = more }
 	end)
@@ -644,11 +901,11 @@ function H.Ranking(filter, limit, trim)
 	if trim then
 		local best = 0
 		for _, o in ipairs(ranked) do
-			if o.kind ~= "path" and num(o.rate) > best then best = num(o.rate) end
+			if o.kind ~= "path" and not o.later and num(o.rate) > best then best = num(o.rate) end
 		end
 		local function small(o)
 			local rate = num(o.rate)
-			return o.kind ~= "path" and rate < best * H.PENNY_SHARE and rate < H.PENNIES
+			return o.kind ~= "path" and not o.later and rate < best * H.PENNY_SHARE and rate < H.PENNIES
 		end
 		local smalls = 0
 		for _, o in ipairs(ranked) do if small(o) then smalls = smalls + 1 end end
@@ -680,12 +937,13 @@ function H.Ranking(filter, limit, trim)
 end
 
 -- The one opportunity worth doing now: the first of the list that brings
--- at least H.MIN_GOLD, spends no more gold than the character has, and is
--- no stretch of a path (it costs gold). nil when none qualifies.
+-- at least H.MIN_GOLD, spends no more gold than the character has, is no
+-- stretch of a path (it costs gold) and does not rest on old prices. nil
+-- when none qualifies.
 function H.Best()
 	local money = (GetMoney and GetMoney()) or 0
 	for _, o in ipairs(H.Opportunities(20)) do
-		if o.kind ~= "path" and num(o.gold) >= H.MIN_GOLD and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
+		if o.kind ~= "path" and not o.later and not o.old and num(o.gold) >= H.MIN_GOLD and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
 			return o
 		end
 	end
@@ -729,8 +987,22 @@ local function toAuction()
 	return { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(place) end }
 end
 
+-- The way to a farm spot. The next-step bar can show the gold made and
+-- the gold an hour while farming there: offered once a session, in the
+-- feed (its click turns the bar on), while the player has it off.
+function H.GoFarm(place)
+	local U = ns.Hud
+	if U and U.On and not U.On() and not H.barOffered and ns.Notify then
+		H.barOffered = true
+		ns.Notify("farm", ns.T("Mentre farmi, la barra del prossimo passo può mostrare l'oro fatto e l'oro all'ora: clicca qui per accenderla.",
+			"While you farm, the next-step bar can show the gold made and the gold an hour: click here to turn it on."), { key = "farmbar", action = "bar", urgent = true,
+			short = ns.T("La barra del prossimo passo può mostrare l'oro all'ora: vedi le novità", "The next-step bar can show your gold an hour: see the news") })
+	end
+	return ns.Places and ns.Places.Go(place)
+end
+
 function H.Action(o)
-	if type(o) ~= "table" then return nil end
+	if type(o) ~= "table" or o.later then return nil end
 	local S, I = ns.Session, ns.Items
 	local atAuction = I and I.AuctionOpen and I.AuctionOpen()
 	local function market()
@@ -745,7 +1017,7 @@ function H.Action(o)
 	end
 	if o.kind == "sell" then
 		if atAuction then
-			return { kind = "action", label = ns.T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = ns.T("Vendi", "Sell"), run = function() return ns.NativeAuction.PutToSell(o.item) end }
+			return { kind = "action", label = ns.T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = ns.T("Vendi", "Sell"), run = function() return ns.NativeAuction.PutToSell(o.item or o.first) end }
 		end
 		return toAuction()
 	elseif o.kind == "craft" or o.kind == "path" then
@@ -774,7 +1046,9 @@ function H.Action(o)
 		if S and S.at == "merchant" then return nil end
 		return go(o.spot) or market()
 	elseif o.kind == "farm" then
-		return go(o.spot)
+		local b = go(o.spot)
+		if b then b.run = function() return H.GoFarm(o.spot) end end
+		return b
 	elseif o.kind == "service" then
 		local Sv = ns.Services
 		if not (Sv and Sv.Reply and o.row) then return nil end
@@ -927,69 +1201,160 @@ function H.RateText(rate)
 	return string.format(ns.T("%s/ora", "%s/h"), ns.Coins(sign * a))
 end
 
--- The one action now, at the top of Today and in the next-step bar:
---   0. a goal under way (Goal.lua): its first step (H.GoalHero), after
---      the app's new data to load only;
---   1. new data from the app, or a step where the player stands (the
---      profession window, the mailbox, the bank, a merchant, the auction
---      house): the guide's step there (Session.lua S.Next), whose button
---      the Next step key presses too;
---   2. the app's plan while its data is fresh: its first step (the line
+-- ------------------------------------------------------ the first useful step
+-- What to do when nothing that earns is known: never «all done» to a
+-- player who was offered nothing.
+
+-- The professions never opened, as a step of the guide: opened once, their
+-- recipes show what they earn. nil when each was.
+function H.OpenStep()
+	local W = ns.Welcome
+	local step = W and W.OpenStep and W.OpenStep()
+	return step and step.button and { key = "professions", title = step.title, detail = step.note, button = step.button } or nil
+end
+
+-- The first unfinished useful step: a profession to open once, a goal to
+-- choose (unless the player put its card away), a farm spot of the
+-- character's level with its gold an hour, or what a kill there is worth.
+-- With none of them, said as it is.
+function H.Useful()
+	local open = H.OpenStep()
+	if open then return open end
+	local G, T = ns.Goal, ns.Terminal
+	if G and G.Get and not G.Get() and T and T.ShowTab and not (T.GoalHidden and T.GoalHidden()) then
+		return { key = "goal", title = ns.T("Scegli un obiettivo", "Choose a goal"),
+			detail = ns.T("quanto oro, entro quando: ti dico quanto è probabile e i passi per arrivarci", "how much gold, by when: I tell you how likely it is and the steps to get there"),
+			button = { kind = "action", label = ns.T("Mostra Oggi", "Show Today"), run = function() T.ShowTab("today") return true end } }
+	end
+	local g = gather()
+	for _, list in ipairs({ g.ranked, g.extra }) do
+		for _, o in ipairs(list) do
+			if o.kind == "farm" then
+				local where = (o.where and o.where ~= "") and (o.where .. " · ") or ""
+				return { key = "farm", title = o.hour and string.format(ns.T("%s: circa %s", "%s: about %s"), o.what, H.RateText(o.hour)) or o.what, detail = where .. tostring(o.why or ""),
+					button = H.Action(o) or { kind = "none" } }
+			end
+		end
+	end
+	return { key = "nothing", title = ns.T("Niente che valga il tuo tempo ai prezzi di adesso", "Nothing worth your time at today's prices"),
+		detail = ns.T("la prossima visita alla casa d'aste li rilegge", "the next visit to the auction house reads them again"), button = { kind = "none" } }
+end
+
+-- The farming under way (Sessions.lua F.Now) as what to do now: the gold
+-- made, the minutes, the gold an hour, and whether it beats the best the
+-- player measured elsewhere. nil when none, or at a place with a window of
+-- its own.
+function H.FarmHero(n)
+	local F, S = ns.Farming, ns.Session
+	local f = F and F.Now and not (S and S.at) and F.Now()
+	if type(f) ~= "table" or num(f.minutes) <= 0 then return nil end
+	local hour, best = num(f.hour), tonumber(f.best)
+	local zone = ns.Plain(f.zone or "")
+	local hero = { source = "farming", kind = "farm", next = n, button = { kind = "none" }, gold = math.max(0, num(f.gold)), minutes = f.minutes, rate = hour,
+		title = zone ~= "" and string.format(ns.T("Stai farmando: %s", "Farming: %s"), zone) or ns.T("Stai farmando", "Farming") }
+	hero.figures = string.format(ns.T("%s in %s", "%s in %s"), Th().gain .. ns.Signed(hero.gold) .. "|r", H.MinutesText(f.minutes))
+	if best and best > 0 then
+		hero.compare = hour >= best and string.format(ns.T("più del tuo meglio altrove (%s)", "more than your best elsewhere (%s)"), H.RateText(best))
+			or string.format(ns.T("meno del tuo meglio altrove (%s)", "less than your best elsewhere (%s)"), H.RateText(best))
+	end
+	hero.detail = hero.compare or ns.T("nessun altro posto misurato: ancora niente con cui confrontare", "no other spot measured yet: nothing to compare with")
+	hero.tip = { hero.title, string.format(ns.T("%s, circa %s", "%s, about %s"), hero.figures, H.RateText(hour)), hero.detail }
+	return hero
+end
+
+-- The one action now, for every place that says it:
+--   0. new data from the app to load;
+--   1. the farming under way (H.FarmHero);
+--   2. what waits at the mailbox, gold already made;
+--   3. a goal under way (Goal.lua): its first step (H.GoalHero); with old
+--      prices, the first that does not rest on them;
+--   4. a step where the player stands (the profession window, the mailbox,
+--      the bank, a merchant, the auction house): the guide's step there
+--      (Session.lua S.Next), whose button the Next step key presses too;
+--   5. the app's plan while its data is fresh: its first step (the line
 --      the app ranks first), the lists for another market, else the
 --      guide's next step of the plan (buy, craft, sell, in its order);
---   3. the best opportunity of the list (H.Best), with its figures and
+--   6. the best opportunity of the list (H.Best), with its figures and
 --      the button that does its first step (H.Action);
---   4. the guide's step otherwise (the auction house to open, a rank to
---      learn, what to sell);
---   5. nothing left: all done, with the session's gold.
--- { source = "goal" | "guide" | "opportunity" | "done", title, figures, detail,
--- item, kind, gold, minutes, rate, tip, o, next, button = { kind = "guide"
--- (the guide's own: `key` at the auction house) | "action" | "open" |
--- "none", label, enabled, run, prof, spell } }. Every one action with a
--- figure says it alike: about how much, in how long, the gold an hour.
--- Reads only.
+--   7. the guide's step otherwise: the auction house to open (with old
+--      prices, what they said is best, dated), a profession to open once,
+--      what costs gold (its title says how much and what for), a goal to
+--      choose (H.Useful);
+--   8. all done, when something was there to do and is done.
+-- A step that costs gold never comes before one that earns.
+-- { source = "goal" | "guide" | "opportunity" | "farming" | "done", title,
+-- figures, detail, item, kind, gold, minutes, rate, tip, o, next, first (a
+-- welcome's step, with `count`), button = { kind = "guide" (the guide's
+-- own: `key` at the auction house) | "action" | "open" | "none", label,
+-- enabled, run, prof, spell } }. Every one action with a figure says it
+-- alike: about how much, in how long, the gold an hour. Reads only.
 function H.Hero()
 	local S = ns.Session
 	local n = (S and S.Next and S.Next()) or {}
 	local b = n.button or { kind = "none" }
 	local task = type(n.task) == "table" and n.task or nil
 	local function guide(source)
-		local hero = { source = source or "guide", title = n.title, detail = n.detail, next = n, first = n.first, item = task and task.item, kind = task and task.key }
+		local hero = { source = source or "guide", title = n.title, detail = n.detail, next = n, first = n.first, count = n.count, item = task and task.item, kind = task and task.key }
 		-- The app's plan's step with what the app expects it to add: that
 		-- figure, the list's minutes for the same work and so the gold an
 		-- hour, as an opportunity's (its sale already counted by the app's
-		-- figure). With no figure from the app, none.
-		local legs = task and task.key == "plan" and tonumber(task.gain) and H.PlanLegs(task)
-		if legs then
-			local minutes = H.Minutes(legs, S and S.at, currentMap())
-			hero.gold, hero.minutes = task.gain, minutes
-			hero.rate = H.Rate({ gold = task.gain, sale = 1, minutes = minutes })
-			hero.figures = H.FiguresText(hero, true)
+		-- figure). With no figure from the app, none. What the bags hold to
+		-- post with the app, the same; without it, as sure as the list's
+		-- row of that work (`sure`: the gold counted by its chance).
+		local plan = task and task.key == "plan" and tonumber(task.gain)
+		local sale = task and task.key == "sell" and num(task.gain) > 0
+		local legs = (plan and H.PlanLegs(task)) or (sale and H.POST_LEGS(task.count, num(task.bank) > 0)) or nil
+		-- The bargains to buy: the sum of the list's rows of them.
+		local gain, spent, sure = plan or (sale and task.gain) or 0, 0, nil
+		local function chanceOf(o) return clamp(tonumber(o.sale) or H.UNKNOWN_SALE, 0, 1) * clamp(tonumber(o.conf) or 1, 0, 1) end
+		if sale then
+			for _, o in ipairs(gather().ranked) do
+				if o.key == "sell:bags" then sure = gain * chanceOf(o) end
+			end
+		end
+		if task and ((task.key == "buy" and task.what == "bargains") or task.key == "debuy") then
+			for _, o in ipairs(gather().ranked) do
+				if (o.kind == "deal" or o.kind == "carry") and num(o.gold) > 0 and (task.key == "buy" or o.de) then
+					gain, spent, sure = gain + o.gold, spent + num(o.minutes), num(sure) + o.gold * chanceOf(o)
+				end
+			end
+		end
+		if legs or spent > 0 then
+			local minutes = legs and H.Minutes(legs, S and S.at, currentMap()) or spent
+			hero.gold, hero.minutes = gain, minutes
+			hero.sale = sure and sure / gain or 1
+			hero.rate = H.Rate({ gold = gain, sale = hero.sale, minutes = minutes })
+			hero.figures = H.FiguresText(hero, sure == nil)
 			-- The figure said once: the line under it keeps where it comes from.
 			if n.brief then hero.detail = n.brief end
 			hero.tip = { n.title, task.brief, string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
 				ns.Signed(hero.rate), ns.Signed(hero.gold), H.MinutesText(minutes)) }
 		end
 		if b.kind == "open" then
-			hero.button = { kind = "open", label = b.label, prof = b.prof, spell = task and task.spell }
+			hero.button = { kind = "open", label = b.label, short = b.short, prof = b.prof, spell = task and task.spell }
 		elseif b.kind == "none" or not b.kind then
 			hero.button = { kind = "none" }
 		else
-			hero.button = { kind = "guide", label = b.label, enabled = b.enabled, key = b.kind == "key" or nil }
+			hero.button = { kind = "guide", label = b.label, short = b.short, enabled = b.enabled, key = b.kind == "key" or nil }
 		end
 		return hero
 	end
+	if b.kind == "reload" then return guide() end
+	local live = H.FarmHero(n)
+	if live then return live end
+	if task and task.key == "mailgo" and not task.late and not (S and S.at) then return guide() end
 	-- A goal under way (Goal.lua): its first step is the one action, so
 	-- there is one guide. Where the player stands at that step's place, the
 	-- guide's own button there (the key's action at the auction house, the
 	-- errand at a merchant).
-	local goal = b.kind ~= "reload" and H.GoalHero(n)
+	local goal = H.GoalHero(n)
 	if goal then return goal end
-	if b.kind == "reload" or b.kind == "action" or b.kind == "key" then return guide() end
+	local costs = task and task.costs
+	if (b.kind == "action" or b.kind == "key") and not costs and not (task and task.button) then return guide() end
 	if task and (task.key == "plan" or task.key == "other" or task.key == "sync") then return guide() end
 	-- The app's plan, fresh: its order.
 	local age = S and S.DataAgeHours and S.DataAgeHours()
-	if age and age <= H.FRESH_HOURS and n.title and not n.done and not n.first then return guide() end
+	if age and age <= H.FRESH_HOURS and n.title and not n.done and not n.first and not costs and not (task and task.button) then return guide() end
 	local o = (not n.first) and H.Best() or nil
 	if o then
 		local why = (o.why and o.why ~= "") and o.why or nil
@@ -1000,7 +1365,17 @@ function H.Hero()
 		}
 	end
 	if n.done then return guide("done") end
-	return guide()
+	local hero = guide()
+	-- The auction house first, then what its old prices said is best.
+	if task and task.key == "prices" and not n.first then
+		for _, r in ipairs(gather().ranked) do
+			if r.old and not r.later and num(r.gold) >= H.MIN_GOLD then
+				hero.detail = string.format(ns.T("Poi: %s (%s)", "Then: %s (%s)"), r.what, r.old)
+				break
+			end
+		end
+	end
+	return hero
 end
 
 -- The goal's first step as the one action (H.Hero), nil without a goal
@@ -1009,12 +1384,22 @@ end
 function H.GoalHero(n)
 	local G = ns.Goal
 	local s = G and G.Steps and G.Steps()
-	local step = s and s.steps[1]
-	if not step then return nil end
-	local S = ns.Session
-	local action, o = H.StepAction(step, s.acts)
 	local byKey = {}
-	for _, a in ipairs(s.acts) do byKey[a.key] = a end
+	for _, a in ipairs(s and s.acts or {}) do byKey[a.key] = a end
+	local step = s and s.steps[1]
+	-- Old prices: the first step that does not rest on them and earns (the
+	-- farming, what a merchant buys); none, the guide's (the auction house
+	-- to open, which reads them again).
+	local S = ns.Session
+	if step and S and S.OldPrices and S.OldPrices() then
+		step = nil
+		for _, x in ipairs(s.steps) do
+			local a = byKey[x.keys[1]]
+			if a and not step and num(x.gold) > 0 and (a.rep == "hourly" or a.kind == "junk" or a.kind == "service") then step = x end
+		end
+	end
+	if not step then return nil end
+	local action, o = H.StepAction(step, s.acts)
 	local a = byKey[step.keys[1]]
 	local hero = { source = "goal", step = step, title = G.StepText(step, s.acts, nil, true), next = n, o = o, kind = o and o.kind, item = o and o.item }
 	if tonumber(step.gold) and step.gold > 0 and num(step.minutes) > 0 then

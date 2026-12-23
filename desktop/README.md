@@ -33,6 +33,13 @@ a section's id, `?page=wealth`, opens its first tab).
   never a section. The search (Ctrl+K) is `src/search.ts` (sections, tabs,
   settings, by name and synonyms) and `src/components/SearchPalette.tsx`;
   the Mac app's `Navigation.swift` and `SearchPalette.swift` are the same.
+- Before the first character: `src/start.ts` says where the player stands
+  (loading, to connect, ready), what the *Connect the game* card asks next
+  and when Today may ask to share results; no page works it out again, and
+  none says that something is missing while the engine has not answered.
+  An empty page offers `gameAction()` (`src/pages/Connect.tsx`). The Mac
+  app's `Support/Start.swift` has the same rules;
+  `scripts/desktop-start-check.ts` tests them.
 - Shared pieces in `src/components/ui.tsx` (tiles, panels, coins, tables)
   and `src/components/charts.tsx`; formatting in `src/format.ts`.
 - Page data with `useLoad(() => engine.x(...), [deps])`: reloaded when the

@@ -514,6 +514,7 @@
  "Sells {when}: {on_sale} on sale, {sold} a day{source}.": "Se vende {when}: {on_sale} a la venta, {sold} al día{source}.",
  "Sep": "sept",
  "September": "septiembre",
+ "Sharing is off and nothing more is sent. The site did not answer: the deletion is asked again every day until it succeeds.": "Compartir está desactivado y ya no se envía nada. El sitio no ha respondido: la eliminación se vuelve a pedir cada día hasta que se logre.",
  "Shield": "Escudo",
  "Signs to check: {d}.": "Señales que comprobar: {d}.",
  "Smelting takes Mining to": "La fundición sube Minería hasta",

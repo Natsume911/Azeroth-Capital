@@ -8,8 +8,8 @@
 -- disenchanting it gives, among the bargains (D.Deals; what was bought for
 -- it is never offered for sale, D.Held). The player's own disenchants are
 -- recorded on this computer (AzerothCapitalDB.disenchants) and added from
--- the first to the estimate of their band (D.Counted). Nothing leaves the
--- computer.
+-- the first to the estimate of their band (D.Counted). Their weekly counts
+-- are shared only after the player's yes (Share.lua).
 --
 -- The rules are game facts used as an estimate: the classic-era game's
 -- disenchanting (WoW Forever runs classic-era content), by quality, item
@@ -639,8 +639,9 @@ end
 -- needs against the character's, the player's own disenchants counted in
 -- it (`n` recorded, `counted` of them in the value, `dropped` when they
 -- contradict the rules). nil for an item that cannot be disenchanted.
--- `data`: the tooltip's data, when known. `state`: where the copy under the mouse is (ns.ItemState): a worn one
--- gets no advice; a bound one cannot go to the auction house.
+-- `data`: the tooltip's data, when known. `state`: where the copy under the
+-- mouse is (ns.ItemState): a worn one gets no advice; a bound one cannot go
+-- to the auction house.
 function D.Advice(itemID, link, data, state)
 	if state == "equipped" then return nil end
 	-- The tooltip says it cannot be: learned, never offered again (and a
@@ -835,7 +836,7 @@ function D.Details(a)
 		end
 		out[#out + 1] = { text }
 	end
-	out[#out + 1] = { T("Stima dalle regole del gioco; i tuoi risultati restano su questo computer.", "An estimate from the game's rules; your results stay on this computer.") }
+	out[#out + 1] = { T("Stima dalle regole del gioco.", "An estimate from the game's rules.") }
 	return out
 end
 

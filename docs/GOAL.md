@@ -106,7 +106,8 @@ goal's odds do:
   auction counts from the next day;
 - the goods already on sale count with the gold, at the same odds (net of
   the house's cut; a price over 1.25 times the usual one counts for
-  nothing).
+  nothing), and in the game so does the gold of what sold and still waits
+  at the mailbox.
 
 They say **the chance by the deadline**, the chance by every day after, and
 **the day by which it is likely**: 8 paths in 10 have arrived. When the
@@ -199,7 +200,8 @@ average: 75%*. Dropped goals are counted apart, never as missed.
   an amount, a deadline; the odds and the likely day in one line, a bar,
   the lever, the next three steps, the first of them the one action with
   its button), the next-step bar a thin goal line, the session's card
-  *planned X, real Y* with the goal's odds now, and the welcome leads to a
+  *planned X, real Y* with the goal's odds now (from the third session, the
+  last ten summed), and the welcome leads to a
   goal and its first step (docs/ADDON.md). `/ac goal` prints the goal, its
   odds, the lever, the rungs and the next steps; `/ac goal 100 week usual`, `/ac goal next month long`,
   `/ac goal clear`. The functions the addon's pages call are listed at the
@@ -264,4 +266,5 @@ average: 75%*. Dropped goals are counted apart, never as missed.
   the other auction house) are its own hand-measured ones.
 - The odds have not been checked against many players' goals: each player's
   own ended goals are, on their computer, against the chance said at the
-  start (*Goals that ended*, above); nothing is sent anywhere.
+  start (*Goals that ended*, above). Players who share their results add
+  theirs (docs/SHARED-RESULTS.md); until enough have, there is no figure.

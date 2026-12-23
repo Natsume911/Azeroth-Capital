@@ -53,6 +53,7 @@ pub mod record;
 pub mod routes;
 pub mod services;
 pub mod session;
+pub mod share;
 pub mod stats;
 pub mod track;
 pub mod trading;

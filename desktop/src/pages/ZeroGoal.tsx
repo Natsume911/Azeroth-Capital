@@ -345,8 +345,8 @@ export function ZeroGoalPanel(p: { character: string | null }) {
   const [detail, setDetail] = useState(false);
   // The Monte Carlo: when the page opens and the data are refreshed (useLoad
   // asks again at each revision), and when the goal changes.
-  const goal = useLoad(() => engine.zeroGoal(market(), p.character), [p.character, saved], quiet);
-  const presets = useLoad(() => engine.goalPresets(market(), p.character), [p.character, saved], quiet);
+  const goal = useLoad(() => engine.zeroGoal(market(), p.character), [p.character, saved], { quiet: true, keep: `zero_goal|${p.character}` });
+  const presets = useLoad(() => engine.goalPresets(market(), p.character), [p.character, saved], { quiet: true, keep: `goal_presets|${p.character}` });
   // The steps alone: after each refresh, and every few minutes.
   const g = goal.data ?? null;
   const steps = useLoad(() => (g ? engine.zeroGoalSteps(market(), p.character, 3) : Promise.resolve([] as GoalStepInfo[])), [p.character, saved, tick, g?.set_at], quiet);

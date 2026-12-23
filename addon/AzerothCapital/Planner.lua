@@ -54,6 +54,7 @@ local COOLDOWN = {
 	[11479] = true, [11480] = true, [17187] = true, [17559] = true, [17560] = true, [17561] = true, [17562] = true,
 	[17563] = true, [17564] = true, [17565] = true, [17566] = true, [1317279] = true, [18560] = true,
 }
+P.COOLDOWN = COOLDOWN
 
 -- What merchants of trade goods sell without limit: threads, dyes, vials,
 -- flux, coal, spices, salt, stock. Until you have seen one at a merchant

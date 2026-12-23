@@ -169,6 +169,9 @@ do
 	check(half.projection[2] < fresh.projection[2] and half.projection[2] > done.projection[2] - 1,
 		"20 of 45 minutes played: the rest of today counts, no more")
 	-- The one-offs (the bags sold) still come in on the next day played.
+	-- (Sixty auctions of the herb: a day takes the whole stack.)
+	db.scan.items[2447][3] = 60
+	ns.Touch()
 	character({ level = 20, money = 1 * GOLD, played = 45 })
 	goal(100 * GOLD, 7, "usual")
 	local without = G.Plan()
@@ -179,6 +182,8 @@ do
 	for i, a in ipairs(input.activities) do if a.key == "sell" then sell = i end end
 	local l = G.Ladder(input)
 	check(sell and l.projection[1] == without.projection[1] and l.projection[3] > without.projection[3], "the bags' sale, past today's time: made tomorrow, its gold the day after")
+	db.scan.items[2447][3] = 20
+	ns.Touch()
 end
 
 -- Goods on sale still count: gold spent on them is not gold lost.

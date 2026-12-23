@@ -4,7 +4,7 @@
 
 1. **One engine**: all the logic (economy, data, analysis, sources) is in Rust, shared by macOS, the future Windows app and the CLI.
 2. **Thin native interfaces**: SwiftUI displays ready-made data; no economic calculations in the interface.
-3. **Local first**: SQLite on the user's disk, works offline, no server.
+3. **Local first**: SQLite on the user's disk, works offline. Nothing about the player leaves the computer unless they say yes to sharing their results ([SHARED-RESULTS.md](SHARED-RESULTS.md)).
 4. **Pure domain**: `capital-core` does no I/O and always receives "now" as a parameter → deterministic and testable.
 5. **Data as configuration**: fees, the auction house map and tables that Blizzard may change live in the settings, not in the code.
 
@@ -111,6 +111,16 @@ EG Link output data set (GitHub, CC BY 4.0) ─► index.json (daily) ─► cha
 - **Merge** (whole, after each download): builds newest first. A merchant's place and each of its offers come from the newest build that has them, the offer keeping its build (`merchant::holds` drops one of an older build than the newest known, as for the merchants the player saw). A loot source is a corpse (`npc:<id>`), a creature skinned or mined (`npc:<id>|spell:<id>`), a node or chest with the spell that opens it, a fishing spot (`fishing:<map>`) or a container (`item:<id>`): its counts add up across builds and across its `|quest` and `|group` keys; a key of a Legacy talent that changes the yields is left out; a quest item is counted over the quest keys' windows and stays marked; the share of corpses with loot counts the corpses looked at solo (a group key overcounts empty ones). English names from the `enUS` details, the newest build first.
 - **Rules** (`capital-core::world`, the addon's alike, `fixtures/parity.lua`'s `world_chance` and `farm_value`): a chance a kill is the share of corpses with loot (from 10 looked at solo) × drops / windows, shown as a percentage only when the Wilson 90 % interval of drops / windows is narrower than half of it, else as its counts; a kill's worth is Σ units a kill × the house's one valuation of a unit (auction after the cut and expected deposit loss, or a merchant's price if more; a bound item a merchant's price, a quest item 0) + coins, an item valued at auction counting at its merchant price past the player's share of a day's sales (`cap_kills`, `after_cap`); creatures within the character's level −5…+2, elites and rares left out; herbs and veins by the game's skill of each node, skins by the game's rule on the creature's level. No kill rate is ever assumed.
 - **Views**: `where_to_find` (merchants, the player's own winning; drops; recipes with their trainers and the merchants of their recipe item), `farm_index` (the 20 places worth most a kill for a character, with the thickest spot of each), the bargains' merchant resales joined by the catalogue's merchants (`origin`), `world_status` (Settings), and `world = { v, at }` in `AppData.lua`. Every view carries the credit line.
+
+**Shared results** (`capital-core::share`, `capital-engine::share`, `capital-sources::share`; docs/SHARED-RESULTS.md)
+```
+addon save ─► import (keep_share: the last two weeks' records) ─► card (pure, bounded) ─► after a yes, once a day ─► azerothcapital.com/api/share (D1)
+                                                                                                                               │
+           draft release market-data ◄─ learned.json ◄─ site/learned.py (daily workflow, with the read key) ◄────────────────┘
+```
+- **One card, two writers**: the app builds it from the import, the addon's `Share.lua` from its saved data (`/ac share`); `fixtures/share_save.lua` and `fixtures/share_body.json` hold both to the same text.
+- **Sending** (`share_daily`, on the round of the daily downloads): nothing before a yes; at most once a day; the text of `share_preview`; a failure is silent and tried again the next day; a deletion the site has not confirmed is asked again every day.
+- **Using them** (`site/learned.py`): one voice a player, middle values, fitted on the earlier weeks and kept only when they beat the figures in use on the last closed one.
 
 ## Database (SQLite)
 

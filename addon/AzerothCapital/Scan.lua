@@ -17,6 +17,12 @@
 -- so would summing them up and adding them to the record of the house:
 -- the whole scan is a job done a few milliseconds a frame, and what it
 -- changes is written in one go once it is all worked out.
+--
+-- A scan cut short is not a scan: with the window closed half-way the
+-- client may give nothing for the listings still to read, and a listing
+-- not read would count as one sold. Such a scan (S.MISSING) is dropped:
+-- the prices, the record of the house and the merchant's list stay the
+-- last whole scan's.
 
 local _, ns = ...
 local S = {}
@@ -26,6 +32,11 @@ local COOLDOWN = 15 * 60
 local LEVELS = 5     -- cheapest price levels kept per item
 local CHEAPEST = 0.15 -- share of the cheapest units the market value is made of
 local KEEP = 8       -- other players' cheapest listings an item keeps while read, for who sells at its levels
+
+-- The share of the listings the client gives nothing for (no item: a
+-- listing with a bid only is no such row) past which a scan whose window
+-- was closed is dropped.
+S.MISSING = 0.01
 
 local STALL = 60     -- seconds with no answer and no slice read: the scan is given up
 
@@ -75,6 +86,18 @@ local function firstEnd(count)
 	ns.Notify("scan", string.format(ns.T("Prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.",
 		"Prices read: %d items. Hover over an item: the tooltip says what to do with it. Then open your profession: each recipe shows what it earns."), count),
 		{ key = "scan", action = "today", urgent = true, short = ns.T("Prezzi letti: passa il mouse su un oggetto", "Prices read: hover over an item") })
+end
+
+-- A scan the closed window cut short: dropped, and said where the player
+-- looks, with when the server allows the next one.
+local function interrupted()
+	S.running, S.acc, S.who, S.vacc, S.gear, S.vlost, S.closed = false, nil, nil, nil, nil, nil, nil
+	S.first = nil
+	local text = string.format(ns.T("Scansione interrotta, i prezzi non sono aggiornati: la prossima tra %d min.", "Scan interrupted, prices not updated: next one in %d min."),
+		math.max(1, math.ceil(S.Wait() / 60)))
+	say(text)
+	ns.Notify("scan", text, { key = "scan", urgent = true })
+	if ns.Welcome and ns.Welcome.RefreshSoon then ns.Safe(ns.Welcome.RefreshSoon) end
 end
 
 -- A scan that hears nothing for a minute (no answer from the server, or a
@@ -460,6 +483,7 @@ local function read()
 		local last = math.min(total, first + 32) - 1
 		for i = first, last do
 			local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
+			if not itemID then S.missed = S.missed + 1 end
 			if itemID and type(buyout) == "number" and buyout > 0 and type(count) == "number" and count > 0 then
 				local unit = math.floor(buyout / count)
 				local byPrice = acc[itemID]
@@ -519,6 +543,8 @@ end
 -- The whole job, from the first listing to the new prices.
 local function work()
 	read()
+	if S.closed and S.missed > S.total * S.MISSING then return interrupted() end
+	S.closed = nil
 	-- Every listing read: the scan's time and the house's scan before it,
 	-- as at this moment, though the rest takes a few more frames.
 	local at, market = now(), S.market
@@ -628,7 +654,7 @@ function S.OnReplicate()
 		firstStart()
 	end
 	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
-	S.index, S.read, S.acc, S.who, S.vacc, S.gear, S.vlost = 0, 0, {}, {}, {}, {}, nil
+	S.index, S.read, S.missed, S.acc, S.who, S.vacc, S.gear, S.vlost, S.closed = 0, 0, 0, {}, {}, {}, {}, nil, nil
 	if ns.Vendor then ns.Vendor.BeginScan(S.market) end
 	watch()
 	if S.total == 0 then
@@ -1034,7 +1060,8 @@ function S.AgeText(s)
 	local minutes = math.floor((now() - (tonumber(s.at) or now())) / 60)
 	local text = (minutes < 1 and ns.T("scansione di adesso", "scan just now"))
 		or (minutes < 60 and string.format(ns.T("scansione di %d min fa", "scan %d min ago"), minutes))
-		or string.format(ns.T("scansione di %d h fa", "scan %d h ago"), math.floor(minutes / 60))
+		or (minutes < 48 * 60 and string.format(ns.T("scansione di %d h fa", "scan %d h ago"), math.floor(minutes / 60)))
+		or string.format(ns.T("scansione di %d g fa", "scan %d d ago"), math.floor(minutes / 1440))
 	local label = s.market ~= S.Market() and houseLabel(s.market)
 	if label then text = text .. " · " .. label end
 	return text
@@ -1080,8 +1107,11 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
 	S.atAuctionHouse, S.waitQueue = false, nil
-	-- The listings go with the window: a scan not read yet is dropped.
-	if S.running and not S.acc then S.running = false end
+	-- The listings may go with the window: a scan not answered yet is
+	-- dropped, one being read says at its end whether it read them all.
+	if S.running then
+		if S.acc then S.closed = true else ns.Safe(interrupted) end
+	end
 end)
 ns.On("REPLICATE_ITEM_LIST_UPDATE", function() ns.Safe(S.OnReplicate) end)
 -- The game's own searches, whoever made them: their lowest prices.

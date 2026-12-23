@@ -4,8 +4,7 @@
 --  * Inside the game's own windows. What to do shows where the player
 --    already looks: the item's tooltip, the profession window, the auction
 --    house's search, sell window and bags (Native*.lua). The addon's own
---    windows open on demand (only the welcome opens by itself, for a new
---    player).
+--    windows open on demand (only Today opens by itself, for a new player).
 --  * No bots. Buying, posting, cancelling and crafting stay the player's
 --    own click on the game's buttons (the addon writes the quantity or the
 --    price, the game's button does the rest). The game enforces this for

@@ -529,6 +529,30 @@ do
 	check(R.OnEnd() and R.frame:IsShown() and has(R.frame.line:GetText(), "Il tuo oro oggi: ") and has(R.frame.line:GetText(), "+80s"), "the card, in its own honest words: " .. tostring(R.frame.line:GetText()))
 	check(R.frame.goal:IsShown() and R.frame.goal:GetText() == G.SessionText(R.Goal()), "and the goal's line under them: " .. tostring(R.frame.goal:GetText()))
 	check((db.recapCount or 0) == count + 1, "a session that made gold counts as before")
+	check(not R.frame.said:IsShown() and R.SaidText(true) == nil, "one session: nothing to sum yet")
+	-- What was planned and made over the last ten, from the third.
+	R.Cancelled()
+	local saved = G.Checkpoints
+	local past = {}
+	G.Checkpoints = function() return past end
+	local function add(planned, gold) past[#past + 1] = { at = mock.now - (100 - #past) * 3600, minutes = 40, gold = gold, planned = planned, planned_minutes = 60 } end
+	add(20000, 15000)
+	add(nil, 90000)
+	check(R.SaidText() == nil and R.SaidText(true) == nil, "two with a forecast, this one with them: not yet")
+	add(20000, -5000)
+	add(20000, 14000)
+	check(R.SaidText() == "Le tue ultime 3 sessioni: previsto 6g, fatto 2g 40s", "three with a forecast: planned and made in the purse, a loss counted, one without a forecast left out: " .. tostring(R.SaidText()))
+	R.shown = false
+	check(R.OnEnd() and R.frame.said:IsShown() and has(R.frame.said:GetText(), "Le tue ultime 4 sessioni: previsto "), "on the session's card, this one with them: " .. tostring(R.frame.said:GetText()))
+	for _ = 1, 12 do add(10000, 9000) end
+	check(R.SaidText() == "Le tue ultime 10 sessioni: previsto 10g, fatto 9g", "the last ten: " .. tostring(R.SaidText()))
+	for k = 1, #past do past[k].gold = -100 end
+	check(has(R.SaidText(), "fatto -10s"), "gold lost: said with its sign: " .. tostring(R.SaidText()))
+	ns.SetLanguage("en")
+	for k = 1, #past do past[k].planned, past[k].gold = 41000, 36000 end
+	check(R.SaidText() == "Your last 10 sessions: planned 41g, made 36g", "in English: " .. tostring(R.SaidText()))
+	ns.SetLanguage("it")
+	G.Checkpoints = saved
 	R.Cancelled()
 	-- A session that lost gold: said as it is, never asking for a review.
 	mock.player.money = 1

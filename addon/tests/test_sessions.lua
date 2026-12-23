@@ -235,7 +235,11 @@ do
 	local MARKET = ns.Scan.Market()
 	local today = math.floor(mock.now / 86400)
 	AzerothCapitalDB.scan = { at = mock.now - 60, market = MARKET, listings = 10, items = { [FANG] = { 200, 10, 10, 200, { 200, 10 } } } }
-	AzerothCapitalDB.history = { [MARKET] = { day = today, hours = { [today] = 24 }, items = { [FANG] = string.format("%d:%d:%d:%d:%d", today, 200, 200, 10, 40) } } }
+	-- (188 hours watched and the four of History.lua's starting figure:
+	-- eight days of 40.)
+	local hours = { [today] = 20 }
+	for d = today - 7, today - 1 do hours[d] = 24 end
+	AzerothCapitalDB.history = { [MARKET] = { day = today, hours = hours, items = { [FANG] = string.format("%d:%d:%d:%d:%d", today, 200, 200, 10, 40 * 8) } } }
 	local priced = 10 * 186 + 14 * 25 + 3 * 5 + 4 + 80
 	check(has(F.LineText(rec), string.format("bottino ~%s ai prezzi di oggi (~%s l'ora)", ns.Coins(priced), ns.Coins(math.floor(priced * 3600 / 1392 + 0.5)))), "at today's prices, the market's cap: " .. F.LineText(rec))
 	AzerothCapitalDB.scan, AzerothCapitalDB.history = nil, nil

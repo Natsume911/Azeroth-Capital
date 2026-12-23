@@ -281,6 +281,8 @@ function K.PriceAge(itemID)
 		days = tonumber(days)
 		if not days then return nil end
 		return days >= 1 and math.floor(days) * 86400 or 0
+	elseif source == "pack" then
+		return ns.Pack.Age()
 	elseif source == "app" then
 		local d = ns.AppData()
 		local generated = d and tonumber(d.generated)

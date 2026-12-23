@@ -298,7 +298,7 @@ do
 	-- The tooltip: the verdict first, the price paid second.
 	local t = mock.newTooltip()
 	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
-	check(t.lines[1] == "Tienilo" and t.lines[2]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and #t.lines == 3, "the tooltip: the verdict, what it is for: " .. table.concat(t.lines, " / "))
+	check(t.lines[1] == "Tienilo | 100× 1s = 1g" and t.lines[2]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and #t.lines == 3, "the tooltip: the verdict, what it is for: " .. table.concat(t.lines, " / "))
 	local shift = IsShiftKeyDown
 	IsShiftKeyDown = function() return true end
 	t = mock.newTooltip()

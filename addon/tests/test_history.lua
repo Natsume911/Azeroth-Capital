@@ -68,15 +68,19 @@ do
 	local a = rec(t0, { 200, 5 }, 20)
 	local b = rec(t0 + 2 * HOUR, { 200, 5 }, 12, a)
 	mock.now = t0 + 2 * HOUR
-	check(H.Sold(2447, ALLIANCE) == nil, "two hours of scans: too little to say sales a day")
+	-- Two hours watched and eight units gone, the item not on sale at a kept
+	-- scan: weighed as one auction is (half a unit a day, four hours of it).
+	local w2 = H.RhythmHours(t0, t0 + 2 * HOUR)
+	local s = H.Sales(2447, ALLIANCE)
+	check(s and near(s.day, (8 + 0.5 * 4 / 24) / (w2 + 4) * 24) and s.basis == "about" and near(s.hours, 2), "two hours of scans: a figure said as about")
 	local c = rec(t0 + 4 * HOUR, { 200, 5 }, 4, b)
 	local sold, hours = H.Sold(2447, ALLIANCE)
 	-- 06:00 to 10:00 hold 3.023 hours of an average day's sales (the
 	-- hours' rhythm): 16 units in them are 127 a day (96 in proportion).
 	check(near(H.RhythmHours(t0, t0 + 4 * HOUR), 3.023), "the morning's hours weighed by the rhythm")
-	check(near(sold, 16 / 3.023 * 24) and near(hours, 4), "16 units in the 4 morning hours: 127 a day, on 4 hours")
-	check(H.Sold(765, ALLIANCE) == 0, "an item seen with nothing gone: none a day")
-	check(H.Sold(999, ALLIANCE) == nil, "an item never seen: unknown")
+	check(near(sold, (16 + 0.5 * 4 / 24) / (3.023 + 4) * 24) and near(hours, 4), "16 units in the 4 morning hours, against an auction's half a unit a day: " .. tostring(sold))
+	check(H.Sold(765, ALLIANCE) == nil, "an item seen with nothing gone, not known to be on sale: unknown, never none")
+	check(H.Sold(999, ALLIANCE) == nil and H.Sales(999, ALLIANCE) == nil, "an item never seen: unknown")
 	-- A scan far from the one before says nothing of sales.
 	rec(t0 + 14 * HOUR, { 200, 5 }, 0, c)
 	check(near(H.Hours(ALLIANCE), 4), "ten hours apart: not a pair")
@@ -112,7 +116,103 @@ do
 	local h = AzerothCapitalDB.history[ALLIANCE]
 	check(near(h.weight[day], 2 + w) and h.weight[day - 1] == nil and near(h.hours[day], 4), "today's earlier hours as they are, the new pair weighed")
 	local sold, hours = H.Sold(2447, ALLIANCE)
-	check(near(sold, (30 + 6 + 6) / (10 + 2 + w) * 24) and near(hours, 14), "the old day by its hours, today by its weights")
+	check(near(sold, (30 + 6 + 6 + 0.5 * 4 / 24) / (10 + 2 + w + 4) * 24) and near(hours, 14), "the old day by its hours, today by its weights")
+	check(H.Sales(2447, ALLIANCE).basis == "seen", "fourteen hours watched outweigh the starting figure: seen")
+end
+
+-- --------------------------------------- none seen is not nobody buys
+-- «None seen selling» is not «nobody buys it»: what the scans saw going is
+-- weighed against what an item with as many auctions usually sells.
+do
+	AzerothCapitalDB.history, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
+	mock.position = nil
+	local was = mock.now
+	local at = mock.now - (mock.now % DAY) + 18 * HOUR
+	local RING, CLOTH, NOBODY = 11980, 2589, 4001
+	local cloth = {}
+	for k = 1, 30 do cloth[k] = { 200 + k, 20 } end
+	local function world(gone)
+		-- One ring at 64s; thirty stacks of cloth; `gone` stacks bought.
+		local levels = {}
+		for k = 1 + (gone or 0), 30 do levels[#levels + 1] = cloth[k] end
+		return { [RING] = item({ { 6400, 1 } }), [CLOTH] = item(levels) }
+	end
+	mock.now = at
+	local a = scanOf(ALLIANCE, at, world())
+	H.Record(a)
+	AzerothCapitalDB.scan = a
+	-- One scan, not an hour watched: the first evening has figures, and
+	-- says they are about.
+	local one, many = H.Sales(RING, ALLIANCE), H.Sales(CLOTH, ALLIANCE)
+	check(one and one.day == 0.5 and near(one.chance, 0.57) and one.basis == "about" and one.hours == 0, "one auction: half a unit a day, a little over one chance in two within two days")
+	check(many and many.day == 19 and near(many.chance, 0.965) and many.basis == "about", "thirty auctions: about nineteen a day")
+	check(H.Sales(NOBODY, ALLIANCE) == nil and H.Sold(NOBODY, ALLIANCE) == nil, "nobody sells it and nothing was seen: nothing said")
+	check(ns.SalesSource(CLOTH) == "listed" and has(ns.SalesLine(CLOTH, 19), "Se ne vendono circa 19 al giorno (stima da quante aste ci sono)"), "the words say where it comes from: " .. tostring(ns.SalesLine(CLOTH, 19)))
+	-- Two scans five hours apart: the ring did not go, ten stacks did.
+	mock.now = at + 5 * HOUR
+	local b = scanOf(ALLIANCE, mock.now, world(10))
+	H.Record(b, a)
+	AzerothCapitalDB.scan = b
+	local w = H.RhythmHours(at, at + 5 * HOUR)
+	one, many = H.Sales(RING, ALLIANCE), H.Sales(CLOTH, ALLIANCE)
+	check(one.basis == "seen" and one.day > 0 and one.day < 0.5 and one.chance < 0.57 and one.chance > 0.3, "five hours without a sale lower the ring's figure, never to none: " .. one.day)
+	check(near(many.day, (200 + 6.5 * 4 / 24) / (w + 4) * 24) and many.chance > 0.99, "what was seen going carries the cloth's: " .. many.day)
+	check(ns.SalesSource(CLOTH) == "scans", "and it is the scans' estimate now")
+	-- A ring worth 64s whose merchant pays 6s: to the auction house, though
+	-- no scan saw one go.
+	mock.itemInfo[RING], mock.cachedItems[RING] = { "Test Ring", 2, 40, 0, 1, 642, 4, 0, 1 }, true
+	ns.Touch()
+	local v = ns.Guard.Outlet(RING)
+	check(v and v.outlet == "auction" and v.sells and v.auction > 4000, "a good item is not sent to the merchant for lack of seen sales: " .. tostring(v and v.outlet))
+	local de = ns.Disenchant.Value({ ask = v.ask, sold = v.sold, cut = 500, lost = 0, vendor = 642, r = {} })
+	check(de.sells and de.best ~= "merchant" and de.best ~= "none", "nor by the disenchant line")
+	-- Its price under the merchant's: the merchant wins, on price.
+	mock.itemInfo[RING][6] = 6300
+	ns.Touch()
+	check(ns.Guard.Outlet(RING).outlet == "merchant", "the merchant wins only on price")
+	mock.itemInfo[RING], mock.cachedItems[RING] = nil, nil
+	-- At Blackwater, its own column.
+	mock.position = { map = 1434, x = 0.27, y = 0.77, name = "Stranglethorn" }
+	local n = scanOf(NEUTRAL, mock.now, world())
+	AzerothCapitalDB.scans = { [ALLIANCE] = b }
+	AzerothCapitalDB.scan = n
+	check(H.Sales(RING, NEUTRAL).day == 0.3 and H.Sales(CLOTH, NEUTRAL).day == 80, "Blackwater's own figures")
+	mock.position = nil
+	-- The columns grow with the auctions, both of them.
+	for _, side in ipairs({ "faction", "neutral" }) do
+		local t = H.LISTED[side]
+		check(#t.day == #H.LISTED.upTo + 1 and #t.chance == #t.day, "a figure for every step: " .. side)
+		for k = 2, #t.day do check(t.day[k] > t.day[k - 1] and t.chance[k] >= t.chance[k - 1] and t.chance[k] < 1, "more auctions, more sales: " .. side .. " " .. k) end
+	end
+	mock.now = was
+end
+
+-- ------------------------------------------------ figures out of date
+-- A house last scanned over eight days ago says nothing of today: no usual
+-- price, no sales a day.
+do
+	AzerothCapitalDB.history, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
+	local day = math.floor(mock.now / DAY)
+	local function days(first) return string.format("%d:100:90:20:30;%d:110:90:20:30;%d:120:90:20:30", first, first + 1, first + 2) end
+	local function record(first)
+		AzerothCapitalDB.history = { [ALLIANCE] = { day = first + 2, hours = { [first] = 8, [first + 1] = 8, [first + 2] = 8 }, items = { [2447] = days(first) },
+			variants = { [2447] = { bear = days(first) } } } }
+	end
+	record(day - 8)
+	check(H.Usual(2447, ALLIANCE) == 110 and H.Sold(2447, ALLIANCE) ~= nil and near(H.Hours(ALLIANCE), 24), "eight days old: still counted")
+	record(day - 9)
+	check(H.Usual(2447, ALLIANCE) == nil and near(H.Hours(ALLIANCE), 16), "one of its three days is nine days old: no usual price")
+	check(H.VariantUsual(2447, "bear", ALLIANCE) == nil, "nor for a variant")
+	check(near(H.Sold(2447, ALLIANCE), (60 + 0.5 * 4 / 24) / (16 + 4) * 24), "the units and the hours of the days left")
+	record(day - 20)
+	check(H.Sold(2447, ALLIANCE) == nil and H.Hours(ALLIANCE) == 0, "three weeks later: nothing")
+	local scan = scanOf(ALLIANCE, mock.now, { [2447] = item({ { 50, 5 }, { 100, 50 } }, 100) })
+	check(#H.WorkDeals(ALLIANCE, scan) == 0, "and no bargain from it")
+	record(day - 3)
+	check(#H.WorkDeals(ALLIANCE, scan) == 0, "gear seen in versions: none, whatever the days")
+	AzerothCapitalDB.history[ALLIANCE].variants = nil
+	check(#H.WorkDeals(ALLIANCE, scan) == 1, "with days of this week there is one")
+	AzerothCapitalDB.history = nil
 end
 
 -- ------------------------------------------------- one scan per house

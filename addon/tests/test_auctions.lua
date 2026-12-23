@@ -70,7 +70,8 @@ do
 	post(2447, 5, 140, 2)
 	mock.fire("AUCTION_HOUSE_SHOW_ERROR")
 	check(#A.Posts(c) == 1, "a refused post is not kept")
-	-- The game's message: sold (the count comes with the invoice).
+	-- An older client's message in the chat: sold (the count comes with
+	-- the invoice).
 	mock.itemNames = { ["Peacebloom"] = 2447 }
 	mock.fire("CHAT_MSG_SYSTEM", "A buyer has been found for your auction of Peacebloom.")
 	local e = A.Ends(c)
@@ -203,6 +204,181 @@ do
 	c.posts, c.ends, ns.GetPrice = posts, ends, getPrice
 end
 
+-- ------------------------------------------------------------ «it sold»
+-- The client tells a sale by a notice of its own, wherever the player is:
+-- the exact auction closes, one line says the item, the gold after the
+-- cut and what waits at the mailbox, and the letter that follows is about
+-- the same auction.
+do
+	local posts, ends, seen = c.posts, c.ends, c.seen.mail
+	c.posts, c.ends, c.mailSales, c.seen.mail = {}, {}, nil, 0
+	A.fresh, ns.News.session, AzerothCapitalDB.news = {}, {}, {}
+	-- Timers held: the sales that arrive together are said once.
+	local after, held = C_Timer.After, {}
+	C_Timer.After = function(s, f) if s == A.TOGETHER then held[#held + 1] = f else after(s, f) end end
+	local function later() local list = held held = {} for _, f in ipairs(list) do f() end end
+	local function lines() local out = {} for _, x in ipairs(ns.News.Items()) do if x.key == "sale" then out[#out + 1] = x.text end end return out end
+	mock.itemNames = { ["Test Sword"] = 1728, ["Peacebloom"] = 2447, ["Test Ring"] = 11980 }
+	post(1728, 1, 450000, 3, 7001)
+	mock.now = mock.now + 10
+	post(1728, 1, 450000, 3, 7002)
+	mock.now = mock.now + 10
+	post(2447, 20, 100, 3, 7003)
+	mock.now = mock.now + 10
+	post(11980, 1, 200000, 3, 7004)
+	check(A.Waiting().n == 0 and A.Waiting().gold == 0, "nothing sold yet")
+	-- The second sword, not the first.
+	mock.now = mock.now + 600
+	mock.onScreen = {}
+	mock.auctionNotice("AuctionSold", "Test Sword", 7002)
+	local e = A.Ends(c)
+	check(#e == 1 and e[1].id == 7002 and e[1].outcome == "s" and e[1].qty == 1 and e[1].source == "y", "the exact auction, by its id: " .. tostring(c.ends[1]))
+	local open = A.Open(c, 1728)
+	check(#open == 1 and open[1].id == 7001, "the other sword is still on sale")
+	check(#lines() == 0, "said once those that come together have come")
+	later()
+	check(#lines() == 1 and lines()[1] == "Venduto: Test Sword, 42g 75s · in arrivo alla cassetta", "the item and its gold after the cut: " .. tostring(lines()[1]))
+	check(has(table.concat(mock.onScreen, "\n"), "Venduto: Test Sword"), "on screen too")
+	local w = A.Waiting()
+	check(w.n == 1 and w.gold == 427500 and w.upTo == 427500, "one sale waits: " .. w.n .. " " .. w.gold)
+	-- The chat's message would be the same sale again: left alone.
+	mock.fire("CHAT_MSG_SYSTEM", "A buyer has been found for your auction of Test Sword.")
+	check(#A.Ends(c) == 1, "a chat message after the notice: the same sale, not another")
+	-- Two together: a ring and part of a stack (how much, nobody says).
+	mock.now = mock.now + 60
+	mock.auctionNotice("AuctionSold", "Test Ring", 7004)
+	mock.auctionNotice("AuctionSold", "Peacebloom", 7003)
+	later()
+	check(#lines() == 1 and lines()[1] == "Vendute 2 aste: fino a 19g 19s · in tutto fino a 61g 94s alla cassetta (3 vendite)", "two in one line, and all that waits: " .. tostring(lines()[1]))
+	w = A.Waiting()
+	check(w.n == 3 and w.gold == 427500 + 190000 + 95 and w.upTo == 427500 + 190000 + 1900, "a stack: one unit is sure, all of it at most: " .. w.gold .. " " .. w.upTo)
+	check(#A.Open(c, 2447) == 1, "and what is left of it is still on sale")
+	mock.auctionNotice("AuctionSold", "Peacebloom", 7003)
+	check(#A.Ends(c) == 3, "the same stack again before its letter: one record")
+	held, A.fresh = {}, {}
+	-- An expiry, and a notice with nothing to go by.
+	mock.now = mock.now + 24 * 3600
+	mock.auctionNotice("AuctionExpired", "Test Sword", 7001)
+	mock.auctionNotice("AuctionRemoved")
+	mock.auctionNotice("AuctionOutbid", "Test Sword", 7001)
+	e = A.Ends(c)
+	check(#e == 4 and e[4].id == 7001 and e[4].outcome == "e", "expired: that auction: " .. tostring(c.ends[4]))
+	later()
+	check(#lines() == 1 and has(lines()[1], "Vendute 2 aste"), "only a sale is said")
+	-- The mailbox, opened with nothing collected by itself: the letters are
+	-- about the same auctions, never others.
+	AzerothCapitalDB.settings.autoMail = false
+	post(1728, 1, 450000, 3, 7005)
+	mock.now = mock.now + 60
+	mock.mail = {
+		{ money = 427500, daysLeft = 29, items = {}, invoice = { "seller", "Test Sword", "Somebody", 450000, 450000, 0, 22500, 0, 0, 0, 1 } },
+		{ money = 190000, daysLeft = 29, items = {}, invoice = { "seller", "Test Ring", "Somebody", 200000, 200000, 0, 10000, 0, 0, 0, 1 } },
+		{ money = 475, daysLeft = 29, items = {}, invoice = { "seller", "Peacebloom", "Somebody", 500, 500, 0, 25, 0, 0, 0, 5 } },
+		{ money = 0, daysLeft = 30, subject = "Auction expired: Test Sword", items = { { itemID = 1728, count = 1 } } },
+	}
+	mock.fire("MAIL_SHOW")
+	mock.fire("MAIL_INBOX_UPDATE")
+	local letters = {}
+	for _, x in ipairs(A.Ends(c)) do if x.source == "m" then letters[#letters + 1] = x.id .. x.outcome end end
+	table.sort(letters)
+	check(table.concat(letters, " ") == "7001e 7002s 7003s 7004s", "each letter on the auction the game told of: " .. table.concat(letters, " "))
+	check(#A.Open(c, 1728) == 1 and A.Open(c, 1728)[1].id == 7005, "the sword posted since is still on sale")
+	w = A.Waiting()
+	check(w.n == 3 and w.gold == 427500 + 190000 + 475 and w.upTo == w.gold, "in the mailbox and not taken: the letters' own gold: " .. w.n .. " " .. w.gold)
+	table.remove(mock.mail, 1)
+	mock.fire("MAIL_INBOX_UPDATE")
+	check(A.Waiting().n == 2 and A.Waiting().gold == 190475, "one taken: the rest")
+	mock.mail = {}
+	mock.fire("MAIL_INBOX_UPDATE")
+	mock.fire("MAIL_CLOSED")
+	check(A.Waiting().n == 0 and c.mailSales == nil, "all taken: nothing waits")
+	-- More of the stack sells: another sale, another letter.
+	mock.now = mock.now + 60
+	c.posts[3] = c.posts[3]:gsub(":24:", ":48:")
+	mock.auctionNotice("AuctionSold", "Peacebloom", 7003)
+	check(A.Waiting().n == 1 and A.Waiting().upTo == 1900, "the same stack after its letter: sold again")
+	later()
+	mock.mail = { { money = 1425, daysLeft = 30, items = {}, invoice = { "seller", "Peacebloom", "Somebody", 1500, 1500, 0, 75, 0, 0, 0, 15 } } }
+	mock.fire("MAIL_SHOW")
+	mock.fire("MAIL_INBOX_UPDATE")
+	mock.mail = {}
+	mock.fire("MAIL_INBOX_UPDATE")
+	mock.fire("MAIL_CLOSED")
+	check(#A.Open(c, 2447) == 0, "5 and 15 of its 20: over")
+	-- In a fight it waits for the end; off, nothing is said and all is kept.
+	local free, fighting = InCombatLockdown, true
+	InCombatLockdown = function() return fighting end
+	ns.News.session, AzerothCapitalDB.news = {}, {}
+	mock.auctionNotice("AuctionSold", "Test Sword", 7005)
+	later()
+	check(#lines() == 0, "in a fight: not yet")
+	fighting = false
+	mock.fire("PLAYER_REGEN_ENABLED")
+	check(#lines() == 1, "said when it ends")
+	InCombatLockdown = free
+	local item
+	for _, it in ipairs(ns.Options.ITEMS) do if it.key == "saleLine" then item = it end end
+	check(item and item.state() == true, "the option is on by default")
+	item.set(false)
+	ns.News.session, AzerothCapitalDB.news = {}, {}
+	post(11980, 1, 200000, 3, 7006)
+	mock.auctionNotice("AuctionSold", "Test Ring", 7006)
+	later()
+	check(#lines() == 0 and A.Waiting().n == 2, "off: nothing said, the sale is kept")
+	item.set(true)
+	check(AzerothCapitalDB.settings.saleLine == nil, "on again")
+	-- Several posted at once have no id in the record: each sale is one.
+	c.posts, c.ends = {}, {}
+	post(11980, 3, 200000, 3)
+	mock.fire("AUCTION_MULTISELL_START", 3)
+	mock.fire("AUCTION_MULTISELL_UPDATE", 3, 3)
+	mock.auctionNotice("AuctionSold", "Test Ring", 8001)
+	mock.auctionNotice("AuctionSold", "Test Ring", 8002)
+	w = A.Waiting()
+	check(w.n == 2 and w.gold == 380000 and w.upTo == 380000, "two of three alike sold: " .. w.n .. " " .. w.gold)
+	ns.SetLanguage("en")
+	check(A.SaleText({ { id = 1, name = "Test Ring", gold = 190000, sure = true } }, w) == "Sold: Test Ring, 19g · 38g in all at the mailbox (2 sales)", "in English: " .. A.SaleText({ { id = 1, name = "Test Ring", gold = 190000, sure = true } }, w))
+	check(A.SaleText({ { id = 0, name = "Test Ring" } }) == "Sold: Test Ring · on its way to the mailbox", "a price nobody knows is not made up")
+	ns.SetLanguage("it")
+	held, A.fresh = {}, {}
+	C_Timer.After = after
+	mock.mail = {}
+	AzerothCapitalDB.settings.autoMail = nil
+	c.posts, c.ends, c.mailSales, c.seen.mail = posts, ends, nil, seen
+end
+
+-- ---------------------------------------------- over while nobody looked
+do
+	local posts, ends, read = c.posts, c.ends, c.seen.mail
+	local at = ns.Now()
+	local function rec(id, item, qty, price, when, hours, house) return table.concat({ id, item, qty, price, when, hours, 0, "", "", "", house or "f" }, ":") end
+	local H = 3600
+	c.seen.mail = at - 40 * H
+	c.posts = { rec(1, 2447, 10, 100, at - 30 * H, 24), rec(2, 1728, 1, 10000, at - 9 * H, 8, "n"), rec(3, 1728, 1, 10000, at - 5 * H, 24), rec(4, 11980, 1, 500, at - 30 * H, 24), rec(5, 11980, 1, 500, at - 30 * H, 24) }
+	c.ends = { table.concat({ 4, 11980, 1, "e", at - 6 * H, "y" }, ":"), table.concat({ 5, 11980, 1, "s", at - 6 * H, "y" }, ":") }
+	local a = A.EndedAway()
+	check(a.n == 2 and a.upTo == 950 + 8500, "two are over and nobody told how: at most: " .. a.n .. " " .. a.upTo)
+	check(A.Waiting().n == 1 and A.Waiting().gold == 475, "the one known sold waits")
+	-- The mailbox read an hour after the first was over: it had its word.
+	c.seen.mail = at - 4 * H
+	a = A.EndedAway()
+	check(a.n == 1 and a.upTo == 8500, "a mailbox read since: only the later one: " .. a.n)
+	c.seen.mail = at
+	check(A.EndedAway().n == 0 and A.Waiting().n == 0, "read just now: nothing is left to say")
+	-- Part of a stack known sold, the rest not known.
+	c.seen.mail = at - 40 * H
+	c.posts, c.ends = { rec(1, 2447, 10, 100, at - 30 * H, 24) }, { table.concat({ 1, 2447, 4, "s", at - 28 * H, "m" }, ":") }
+	check(A.EndedAway().upTo == 570, "four of ten sold: the other six at most: " .. A.EndedAway().upTo)
+	-- Three posted at once (no id), two known.
+	c.posts, c.ends = { rec(0, 1728, 2, 10000, at - 30 * H, 24) }, { table.concat({ 0, 1728, 1, "s", at - 28 * H, "m" }, ":"), table.concat({ 8009, 1728, 1, "e", at - 6 * H, "y" }, ":") }
+	check(A.EndedAway().n == 0, "both ends known by the item")
+	-- What is sold and not collected still comes to the player.
+	c.posts, c.ends = { rec(1, 1728, 1, 10000, at - H, 24) }, { table.concat({ 1, 1728, 1, "s", at - 60, "y" }, ":") }
+	c.seen.mail = at - 40 * H
+	check(A.Coming() == 9500, "sold, not collected: still on its way: " .. A.Coming())
+	c.posts, c.ends, c.seen.mail = posts, ends, read
+end
+
 -- -------------------------------------- a simulated month of auctions
 -- 300 auctions of 20 items over a month; each outcome reaches the addon one
 -- way: the list of your auctions (sold, or gone after its time), an
@@ -272,7 +448,7 @@ do
 			mock.now = mock.now - 3600
 		elseif r < 0.97 then
 			way = "message"
-			mock.fire("CHAT_MSG_SYSTEM", "A buyer has been found for your auction of " .. name .. ".")
+			mock.auctionNotice("AuctionSold", name, id)
 		else
 			way = "never"
 		end
