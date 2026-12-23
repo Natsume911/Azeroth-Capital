@@ -951,6 +951,36 @@ Parity = {
 		{ level = 1, mins = {}, reach = true }, -- nothing known: within reach
 		{ level = 30, mins = { 0, 33 }, floor = 33, reach = false },
 	},
+	-- The other faction's land (capital-core world.rs `their_land`, the
+	-- addon's World.lua W.TheirLand): what the land is, not its levels.
+	-- Nobody is sent to farm there; what the player farmed there stays.
+	zone_land = {
+		{ map = 1429, faction = "Alliance", theirs = false }, -- Elwynn Forest
+		{ map = 1429, faction = "Horde", theirs = true },
+		{ map = 1426, faction = "Horde", theirs = true }, -- Dun Morogh
+		{ map = 1436, faction = "Horde", theirs = true }, -- Westfall
+		{ map = 1432, faction = "Horde", theirs = true }, -- Loch Modan
+		{ map = 1438, faction = "Horde", theirs = true }, -- Teldrassil
+		{ map = 1439, faction = "Horde", theirs = true }, -- Darkshore
+		{ map = 1433, faction = "Horde", theirs = true }, -- Redridge, Duskwood, the Wetlands: no flight master for the Horde
+		{ map = 1431, faction = "Horde", theirs = true },
+		{ map = 1437, faction = "Horde", theirs = true },
+		{ map = 1431, faction = "Alliance", theirs = false },
+		{ map = 1453, faction = "Horde", theirs = true }, -- Stormwind City
+		{ map = 1411, faction = "Alliance", theirs = true }, -- Durotar
+		{ map = 1412, faction = "Alliance", theirs = true }, -- Mulgore
+		{ map = 1420, faction = "Alliance", theirs = true }, -- Tirisfal Glades
+		{ map = 1421, faction = "Alliance", theirs = true }, -- Silverpine Forest
+		{ map = 1413, faction = "Alliance", theirs = true }, -- the Barrens
+		{ map = 1413, faction = "Horde", theirs = false },
+		{ map = 1454, faction = "alliance", theirs = true }, -- Orgrimmar, the faction as the app writes it
+		{ map = 1442, faction = "Alliance", theirs = false }, -- Stonetalon: the catalogue met only the Horde there, the land is of both
+		{ map = 1442, faction = "Horde", theirs = false },
+		{ map = 1440, faction = "Horde", theirs = false }, -- Ashenvale
+		{ map = 1424, faction = "Alliance", theirs = false }, -- Hillsbrad Foothills
+		{ map = 1434, faction = "Horde", theirs = false }, -- Stranglethorn Vale
+		{ map = 1429, faction = "", theirs = false }, -- faction not known: nothing hidden
+	},
 	-- What a kill is shown as worth (capital-core world.rs `shrunk_worth`,
 	-- the addon's World.lua W.Shrink): its own worth `own` over `windows`
 	-- loot windows, weighed with 30 windows of its level's `average` (nil:
@@ -1128,23 +1158,23 @@ Parity = {
 		-- Dreamfoil two days after the herbs doubled: two days of the new level.
 		{ item = 13463, class = 7, subclass = 9, region = "eu", today = 20806,
 			days = { { 20800, 7600 }, { 20801, 7700 }, { 20802, 7750 }, { 20803, 7400 }, { 20804, 7400 }, { 20805, 5000 }, { 20806, 3800 } },
-			from = 20805, en = "New price level since 17 Dec (hotfix: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)" },
+			from = 20805, en = "New price level since 17 Dec (game update: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (aggiornamento del gioco: erbe raddoppiate per nodo)" },
 		-- A day later: three days, their median.
 		{ item = 13463, class = 7, subclass = 9, region = "eu", today = 20807,
 			days = { { 20801, 7700 }, { 20802, 7750 }, { 20803, 7400 }, { 20804, 7400 }, { 20805, 5000 }, { 20806, 3800 }, { 20807, 3700 } },
-			from = 20805, usual = 3800, en = "New price level since 17 Dec (hotfix: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)" },
+			from = 20805, usual = 3800, en = "New price level since 17 Dec (game update: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (aggiornamento del gioco: erbe raddoppiate per nodo)" },
 		-- Between the two hotfixes: fewer needed per flask since the 11th.
 		{ item = 13463, class = 7, subclass = 9, region = "eu", today = 20803,
 			days = { { 20797, 7500 }, { 20798, 7550 }, { 20799, 7600 }, { 20800, 7700 }, { 20801, 7750 }, { 20802, 7400 }, { 20803, 7650 } },
-			from = 20799, usual = 7650, en = "New price level since 11 Dec (hotfix: fewer needed per flask)", it = "Nuovo livello di prezzo dall'11 dic (hotfix: ne servono meno per fiaschetta)" },
+			from = 20799, usual = 7650, en = "New price level since 11 Dec (game update: fewer needed per flask)", it = "Nuovo livello di prezzo dall'11 dic (aggiornamento del gioco: ne servono meno per fiaschetta)" },
 		-- On the hotfix's day: nothing counts yet.
 		{ item = 13463, class = 7, subclass = 9, region = "us", today = 20804,
 			days = { { 20798, 7500 }, { 20799, 7600 }, { 20800, 7700 }, { 20801, 7750 }, { 20802, 7400 }, { 20803, 7650 }, { 20804, 7300 } },
-			from = 20805, en = "New price level since 17 Dec (hotfix: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)" },
+			from = 20805, en = "New price level since 17 Dec (game update: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (aggiornamento del gioco: erbe raddoppiate per nodo)" },
 		-- A region unknown: every hotfix counts.
 		{ item = 13463, class = 7, subclass = 9, today = 20807,
 			days = { { 20801, 7700 }, { 20802, 7750 }, { 20803, 7400 }, { 20804, 7400 }, { 20805, 5000 }, { 20806, 3800 }, { 20807, 3700 } },
-			from = 20805, usual = 3800, en = "New price level since 17 Dec (hotfix: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)" },
+			from = 20805, usual = 3800, en = "New price level since 17 Dec (game update: twice the herbs per node)", it = "Nuovo livello di prezzo dal 17 dic (aggiornamento del gioco: erbe raddoppiate per nodo)" },
 		-- Wildvine: a herb, but it comes from creatures, not nodes.
 		{ item = 8153, class = 7, subclass = 9, region = "eu", today = 20806,
 			days = { { 20800, 1000 }, { 20801, 1010 }, { 20802, 990 }, { 20803, 1005 }, { 20804, 1000 }, { 20805, 1240 }, { 20806, 1250 } },
@@ -1152,11 +1182,11 @@ Parity = {
 		-- Black Lotus: scarce, not doubled, but now a bonus in the high-level herbs.
 		{ item = 13468, class = 7, subclass = 9, region = "eu", today = 20807,
 			days = { { 20801, 170000 }, { 20802, 175000 }, { 20803, 178000 }, { 20804, 176000 }, { 20805, 123000 }, { 20806, 98000 }, { 20807, 99000 } },
-			from = 20805, usual = 99000, en = "New price level since 17 Dec (hotfix: bonus Black Lotus in high-level herbs)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: Loto Nero in più dalle erbe di alto livello)" },
+			from = 20805, usual = 99000, en = "New price level since 17 Dec (game update: bonus Black Lotus in high-level herbs)", it = "Nuovo livello di prezzo dal 17 dic (aggiornamento del gioco: Loto Nero in più dalle erbe di alto livello)" },
 		-- Flask of the Titans: listed on the 11th and on the 17th (made from the herbs); the latest counts.
 		{ item = 13510, class = 0, subclass = 3, region = "eu", today = 20806,
 			days = { { 20800, 340000 }, { 20801, 342000 }, { 20802, 349000 }, { 20803, 338000 }, { 20804, 337000 }, { 20805, 246000 }, { 20806, 199000 } },
-			from = 20805, en = "New price level since 17 Dec (hotfix: its herbs doubled per node)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: le sue erbe raddoppiate per nodo)" },
+			from = 20805, en = "New price level since 17 Dec (game update: its herbs doubled per node)", it = "Nuovo livello di prezzo dal 17 dic (aggiornamento del gioco: le sue erbe raddoppiate per nodo)" },
 		-- Malleable Essence of Nature: the 11th's, a week on (no line any more).
 		{ item = 274030, class = 7, subclass = 12, region = "eu", today = 20806,
 			days = { { 20800, 50000 }, { 20801, 52000 }, { 20802, 51000 }, { 20803, 49000 }, { 20804, 35000 }, { 20805, 36000 }, { 20806, 34000 } },
@@ -1164,7 +1194,7 @@ Parity = {
 		-- A mana potion: creatures drop them twice as often.
 		{ item = 2455, class = 0, subclass = 1, region = "kr", today = 20807,
 			days = { { 20801, 30 }, { 20802, 31 }, { 20803, 29 }, { 20804, 30 }, { 20805, 31 }, { 20806, 29 }, { 20807, 28 } },
-			from = 20805, usual = 29, en = "New price level since 17 Dec (hotfix: mana potions drop twice as often)", it = "Nuovo livello di prezzo dal 17 dic (hotfix: pozioni di mana lasciate il doppio)" },
+			from = 20805, usual = 29, en = "New price level since 17 Dec (game update: mana potions drop twice as often)", it = "Nuovo livello di prezzo dal 17 dic (aggiornamento del gioco: pozioni di mana lasciate il doppio)" },
 		-- A herb whose class is not known and that no hotfix lists: as before.
 		{ item = 785, region = "eu", today = 20806,
 			days = { { 20800, 40 }, { 20801, 41 }, { 20802, 39 }, { 20803, 42 }, { 20804, 40 }, { 20805, 22 }, { 20806, 21 } },

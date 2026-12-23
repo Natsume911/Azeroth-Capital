@@ -553,12 +553,12 @@ function H.DayText(d)
 end
 
 -- What the player reads beside the item's price: "New price level since
--- 17 Dec (hotfix: twice the herbs per node)" (the app's words, hotfix.rs
+-- 17 Dec (game update: twice the herbs per node)" (the app's words, hotfix.rs
 -- `note_text`; in Italian "dall'11 dic").
 function H.NoteText(c)
 	local day, m = civil(c.day)
 	local since = ns.T((day == 8 or day == 11) and "dall'" or "dal ", "since ")
-	return string.format(ns.T("Nuovo livello di prezzo %s%d %s (hotfix: %s)", "New price level %s%d %s (hotfix: %s)"), since, day, ns.T(MONTHS[m][1], MONTHS[m][2]), ns.T(c.note[1], c.note[2]))
+	return string.format(ns.T("Nuovo livello di prezzo %s%d %s (aggiornamento del gioco: %s)", "New price level %s%d %s (game update: %s)"), since, day, ns.T(MONTHS[m][1], MONTHS[m][2]), ns.T(c.note[1], c.note[2]))
 end
 
 -- The line for an item whose level started within the week its usual

@@ -515,7 +515,7 @@ do
 	check(first and first.place == "auction" and has(first.text, "Auction house: Post ") and has(first.text, "from your bags (~") and first.gold > 0 and first.minutes <= 10,
 		"the first step earns within ten minutes: " .. tostring(first and first.text) .. " in " .. tostring(first and first.minutes) .. " min")
 	check(card.steps[2] and card.steps[2].measure and has(card.steps[2].text, "Measure: "), "then the ten minutes that give the odds: " .. tostring(card.steps[2] and card.steps[2].text))
-	check(card.steps[3] and card.steps[3].place == "merchant" and has(card.steps[3].text, "Merchant: Sell "), "then what a merchant pays more for: " .. tostring(card.steps[3] and card.steps[3].text))
+	check(card.steps[3] and card.steps[3].place == "merchant" and has(card.steps[3].text, "Sell 20 items to a merchant (~"), "then what a merchant pays more for: " .. tostring(card.steps[3] and card.steps[3].text))
 	local hero = H.Hero()
 	check(hero.source == "goal" and hero.step == first and has(hero.title, "Auction house: Post ") and has(hero.figures, "About") and has(hero.detail, "the auction house's prices"),
 		"it is the one action of Today, with where its figure comes from: " .. tostring(hero.title) .. " · " .. tostring(hero.detail))

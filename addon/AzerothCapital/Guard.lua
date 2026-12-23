@@ -802,8 +802,14 @@ end
 -- { ask, sold, auction, merchant, outlet, sells } for the whole `qty`;
 -- outlet "auction", "merchant", "none" (nothing pays), or "unknown" when
 -- the house may sell it and its price here is not known (a merchant's
--- price alone says nothing then, as the disenchant line has it). nil
--- without Crafting.lua.
+-- price alone says nothing then, as the disenchant line has it). A grey
+-- item with no price here is a merchant's: nobody looks for one at the
+-- auction house, and his price is no guess (as the app's junk, zero.rs).
+-- nil without Crafting.lua.
+function G.Poor(itemID)
+	local ok, quality = pcall(function() return (select(3, C_Item.GetItemInfo(itemID))) end)
+	return ok and tonumber(quality) == 0
+end
 function G.Outlet(itemID, o)
 	o = o or {}
 	local C = ns.CraftQueue
@@ -827,7 +833,7 @@ function G.Outlet(itemID, o)
 	local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = vendor, yield = qty })
 	local sells = not (tonumber(sold) and tonumber(sold) <= 0)
 	local outlet = w.outlet
-	if not ask and sells then outlet = "unknown" end
+	if not ask and sells then outlet = tonumber(vendor) and vendor > 0 and G.Poor(itemID) and "merchant" or "unknown" end
 	return { ask = ask, sold = sold, auction = w.auction, merchant = w.merchant, outlet = outlet or "none", revenue = w.revenue, sells = sells }
 end
 

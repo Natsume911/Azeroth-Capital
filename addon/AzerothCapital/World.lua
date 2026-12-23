@@ -25,7 +25,7 @@
 --                 arithmetic said as such («a 60 uccisioni l'ora: circa 1g
 --                 20s»).
 --   Resale.lua    the catalogue's merchants join the merchants seen,
---                 marked «dal catalogo».
+--                 marked «mai visto».
 --
 -- The rules are the engine's (capital-core world.rs `drop_chance`,
 -- `farm_value`, `shrunk_worth` and `order_spots`, session.rs
@@ -446,6 +446,9 @@ function W.Ensure()
 		W.state = "invalid"
 		return nil
 	end
+	-- (Darnassus is reached from Teldrassil alone: a pack that knows no zone
+	-- beside it, and so nothing to do near it, is told.)
+	if d.Z[1438] and not d.Z[1457] then d.Z[1457] = { 1438 } end
 	data, index = d, indexOf(d)
 	W.state = "loaded"
 	-- (The welcome, when it is on screen: its goal's first step has a place
@@ -554,6 +557,23 @@ function W.Merchants(itemID)
 	return out
 end
 
+-- The catalogue's merchant nearest to the character on the map it stands
+-- on, of its side or either: any buys what the bags hold. nil without one.
+function W.MerchantHere()
+	local d = data
+	if not (d and ns.PlayerPosition) then return nil end
+	local map, x, y = ns.PlayerPosition()
+	local mine, best, least = mySide(), nil, nil
+	for npc, m in pairs(map and d.V or {}) do
+		if type(m) == "table" and num(m[2]) == map and usable(m[5], mine) then
+			local way = (num(m[3]) / 10 - num(x)) ^ 2 + (num(m[4]) / 10 - num(y)) ^ 2
+			if not best or way < least or (way == least and npc < best) then best, least = npc, way end
+		end
+	end
+	local m = best and d.V[best]
+	return m and place(m[1], m[2], m[3], m[4], "merchant") or nil
+end
+
 -- The catalogue's offers for Resale.lua, as its rows: { npc, i, p, n, a,
 -- b, f, m, cat, place }; merchants this account saw are left out (their
 -- own prices win).
@@ -601,7 +621,12 @@ function W.SourceText(key, here)
 		name = here and T("Pesca", "Fishing") or (zoneName(s[2]) or ("#" .. tostring(id)))
 		zone = nil
 	elseif kind == "i" then
-		name = itemName(id) or ("#" .. tostring(id))
+		-- (Its name not here yet: asked for; never a bare number.)
+		name = itemName(id)
+		if not name then
+			if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+			name = T("un oggetto che si apre", "an item you open")
+		end
 	else
 		name = s[1] ~= "" and ns.Plain(s[1]) or ("#" .. tostring(id))
 	end
@@ -963,6 +988,8 @@ local function measure(key, spot)
 		end
 	end
 	out.own = own.per_kill
+	-- (An hour as its loot was, before the two rules below: only said.)
+	out.made = floor(out.pace * own.per_kill + 0.5)
 	out.per_kill = W.Shrink(own.per_kill, spot.n, seen > 0 and said / seen or nil)
 	if own.cap_kills and own.per_kill > 0 then
 		out.cap_kills, out.after_cap = own.cap_kills, floor(own.after_cap * out.per_kill / own.per_kill + 0.5)
@@ -1199,6 +1226,27 @@ function W.InReach(level, floor_)
 	return floor_ == nil or floor_ <= num(level) + W.ABOVE
 end
 
+-- Under this level a spot more than a few minutes away is never listed
+-- (W.FarmSpots): what the first creatures drop does not pay the road.
+W.YOUNG = 10
+
+-- The zones that are one faction's own land: where the other has no town
+-- and no flight master, and guards on the roads (world.rs `their_land`,
+-- the same list). The first lands and the capitals of each; Redridge,
+-- Duskwood and the Wetlands are the Alliance's too, though their quests
+-- start higher. Every other zone is for both.
+local LANDS = { alliance = {}, horde = {} }
+for _, m in ipairs({ 1426, 1429, 1431, 1432, 1433, 1436, 1437, 1438, 1439, 1453, 1455, 1457 }) do LANDS.horde[m] = true end
+for _, m in ipairs({ 1411, 1412, 1413, 1420, 1421, 1454, 1456, 1458 }) do LANDS.alliance[m] = true end
+
+-- Whether zone `m` is the other faction's land for a character of
+-- `faction` (its own by default): nobody is sent there. Not known: no.
+function W.TheirLand(m, faction)
+	faction = faction or (UnitFactionGroup and UnitFactionGroup("player"))
+	local theirs = type(faction) == "string" and LANDS[faction:lower()]
+	return (theirs and theirs[m]) or false
+end
+
 -- A zone's lowest level here: the game's levels of the map, else its
 -- creatures' in the catalogue (elites left out).
 local function zoneFloor(d, m)
@@ -1271,15 +1319,20 @@ function W.WayTo(m)
 end
 
 -- Whether a character of this faction goes to zone `m` from zone `here`:
--- not to the other faction's own land (Gather.lua's rule, the same as the
--- route's), nor to a land joined to no other (a new race's first one),
+-- not to the other faction's own land (W.TheirLand, as the gathering
+-- routes), nor to a land joined to no other (a new race's first one),
 -- unless it stands there.
 local function open(d, m, here)
 	if m == here then return true end
 	if not (d.Z[m] and #d.Z[m] > 0) and d.F[m] then return false end
-	local mine = UnitFactionGroup and UnitFactionGroup("player")
-	local side = mine == "Alliance" and 1 or mine == "Horde" and 2 or 0
-	return not (ns.Gather and ns.Gather.TheirLand and ns.Gather.TheirLand(d, m, side))
+	return not W.TheirLand(m)
+end
+
+-- The zone the character stands in when it is one nobody of its faction is
+-- sent to (open()), nil elsewhere: what W.Reachable answers changes there.
+function W.Abroad()
+	local here = data and hereMap(data)
+	return here and not open(data, here, nil) and here or nil
 end
 
 -- Whether zone `m` is within reach of the character's level (W.InReach)
@@ -1292,17 +1345,18 @@ end
 -- The sources of `maps` the character can farm: { key, map, x, y, needs,
 -- level (a creature's highest) }, those of `seen` left out. `left` counts
 -- what is left out and why. `here`: the zone the character stands in, open
--- to it whoever's it is.
-local function candidates(d, maps, level, have, lacking, seen, left, here)
+-- to it whoever's it is; `mine`: the spots the player farmed (W.Farmed).
+local function candidates(d, maps, level, have, lacking, seen, left, here, mine)
 	local out = {}
 	for _, m in ipairs(maps) do
-		local rows = open(d, m, here) and d.F[m] or {}
+		local rows, closed = d.F[m] or {}, not open(d, m, here)
 		local reach = W.InReach(level, zoneFloor(d, m))
 		for k = 1, #rows - 2, 3 do
 			local key = rows[k]
 			local s = d.W[key]
 			local kind = key:sub(1, 1)
-			local ok = type(s) == "table" and num(s[7]) >= W.MIN_FARM and not seen[key]
+			-- (What the player farmed there is a place of theirs all the same.)
+			local ok = type(s) == "table" and num(s[7]) >= W.MIN_FARM and not seen[key] and (not closed or (mine and mine[key]) ~= nil)
 			-- (A source of two zones: listed where it is within reach.)
 			if ok and not reach then
 				left.zone, ok = left.zone + 1, false
@@ -1407,7 +1461,7 @@ function W.FarmSpots(level, map, lacking)
 	local left = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
 	local seen, near = {}, { map }
 	for _, m in ipairs(map and d.Z[map] or {}) do near[#near + 1] = m end
-	local list = candidates(d, near, level, have, lacking, seen, left, map)
+	local list = candidates(d, near, level, have, lacking, seen, left, map, mine)
 	-- The worth of a list, once worked out (tests without timers and small
 	-- lists: at once).
 	local function ready(l)
@@ -1433,7 +1487,9 @@ function W.FarmSpots(level, map, lacking)
 		for m in pairs(d.F) do if not skip[m] then far[#far + 1] = m end end
 		table.sort(far)
 		local aside = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
-		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside, map)) do list[#list + 1] = x end
+		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside, map, mine)) do
+			if level >= W.YOUNG or mine[x.key] then list[#list + 1] = x end
+		end
 		pending = not ready(list)
 	end
 	if pending then return was and was.rows or {}, was and was.left or left, map, true end

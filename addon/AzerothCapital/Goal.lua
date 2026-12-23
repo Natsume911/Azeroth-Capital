@@ -1321,12 +1321,18 @@ end
 -- figure comes from.
 function G.SourceText(a, lang)
 	if a.basis == "measured_here" then
-		if num(a.evidence) == 1 then return TL(lang, "il tuo ritmo qui (1 sessione)", "your pace here (1 session)") end
-		return string.format(TL(lang, "il tuo ritmo qui (%d sessioni)", "your pace here (%d sessions)"), num(a.evidence))
+		local own = num(a.evidence) == 1 and TL(lang, "il tuo ritmo qui (1 sessione)", "your pace here (1 session)")
+			or string.format(TL(lang, "il tuo ritmo qui (%d sessioni)", "your pace here (%d sessions)"), num(a.evidence))
+		-- (Beside the meter's own figure, why this one is lower.)
+		if not a.made then return own end
+		return own .. " · " .. string.format(a.rarer and TL(lang, "hai fatto %s, ma in media lì si raccoglie meno", "you made %s, but loot there is less on average")
+			or TL(lang, "hai fatto %s, ma l'asta ne compra meno al giorno", "you made %s, but the auction house buys less a day"), ns.Home and ns.Home.RateText and ns.Home.RateText(a.made) or ns.Coins(a.made))
 	elseif a.basis == "measured_elsewhere" then
 		return TL(lang, "il tuo ritmo in altri posti", "your pace on other spots")
 	elseif a.basis == "sessions" then
 		return string.format(TL(lang, "le tue sessioni: %s l'ora", "your sessions: %s an hour"), ns.Coins(a.perHour or 0))
+	elseif a.kind == "junk" then
+		return TL(lang, "i prezzi dei mercanti", "the merchants' prices")
 	elseif a.basis == "prices" then
 		return TL(lang, "i prezzi della casa d'aste", "the auction house's prices")
 	end
@@ -1384,6 +1390,8 @@ local function farmActivities(out, level)
 		local a = G.FarmActivity("farm:" .. key, kind, own.pace, own.per_kill, own.cap_kills, own.after_cap, "measured_here", own.n)
 		local x, y = W.SpotAt(key, own.m)
 		a.evidence, a.farm, a.spot = own.k, key, W.SpotPlace(key, own.m)
+		-- What its sessions made an hour, where the figure is clearly less.
+		if own.made and own.hour < own.made * 0.9 then a.made, a.rarer = own.made, own.per_kill < own.own * 0.95 end
 		named(a, kind, W.SpotName(key, own.m), W.ZoneName(own.m), x, y)
 		out.pending = out.pending or own.pending
 		out[#out + 1] = a
@@ -1395,8 +1403,12 @@ local function farmActivities(out, level)
 			a.farm, a.spot = spot.key, spot.place
 			out[#out + 1] = named(a, kind, W.SourceText(spot.key, true) or "?", spot.zone, spot.x, spot.y)
 		end
-		-- Without the catalogue (or while it is read): any spot will do.
-		if #out == 0 then out[1] = named(G.FarmActivity("farm:any", "farm", nil, 0), "farm", T("creature del tuo livello", "creatures of your level")) end
+		-- Without the catalogue (or while it is read, or with no creature
+		-- near a low level): any spot will do; a low level's, its quests'.
+		if #out == 0 then
+			out[1] = named(G.FarmActivity("farm:any", "farm", nil, 0), "farm",
+				num(level) < W.YOUNG and T("le creature delle tue missioni", "the creatures of your quests") or T("creature del tuo livello", "creatures of your level"))
+		end
 	end
 	local pace
 	for _, spot in ipairs(W.Loaded() and W.NewSkillSpots(level) or {}) do
@@ -1446,13 +1458,12 @@ local function bagActivities(out)
 	local T2, Q, H = ns.Terminal, ns.Queue, ns.Home
 	local A = H and H.ACTION or { merchantSell = 0.5, post = 1 }
 	local reach = function(kind) return trip({ { at = kind, work = 0 } }) end
-	local junk, n = 0, 0
-	for _, l in ipairs(T2 and T2.LocalStock and T2.LocalStock() or {}) do
-		if l.action == "vendor" then junk, n = junk + num(l.value), n + 1 end
-	end
-	if junk > 0 then
-		local a = G.Batch("junk", "junk", "once", junk, reach("merchant") + A.merchantSell, 0, 0)
-		a.market, a.what = 0, n == 1 and T("Vendi al mercante 1 oggetto", "Sell 1 item to a merchant") or string.format(T("Vendi al mercante %d oggetti", "Sell %d items to a merchant"), n)
+	-- (On old prices the grey items alone: a merchant's price is fixed, that
+	-- he pays more than the auction house is not.)
+	local junk = T2 and T2.Junk and T2.Junk(ns.Session and ns.Session.OldPrices and ns.Session.OldPrices() ~= nil)
+	if junk then
+		local a = G.Batch("junk", "junk", "once", junk.value, reach("merchant") + A.merchantSell, 0, 0)
+		a.market, a.what = 0, T2.JunkWords(junk)
 		a.where = T("un mercante", "a merchant")
 		out[#out + 1] = a
 	end
@@ -1834,7 +1845,8 @@ local PLACE_WORDS = {
 
 -- A step in words: «Farma 30 min: Farma Lupo grigio (~2g 10s)»,
 -- «Mercante: Vendi al mercante 12 oggetti; …». `bare`: without the gold
--- (a page that shows it apart).
+-- (a page that shows it apart); "bar": in the bar's fewer words too, no
+-- levels and no map coordinates (they are on Today and on the hover).
 function G.StepText(step, acts, lang, bare)
 	local byKey = {}
 	for _, a in ipairs(acts or {}) do byKey[a.key] = a end
@@ -1846,13 +1858,18 @@ function G.StepText(step, acts, lang, bare)
 			if not loot then what[#what + 1] = TL(lang, "vendi il bottino", "sell the loot") end
 			loot = true
 		elseif a and step.place == "farm" and a.name then
-			what[#what + 1] = ns.Plain(a.name) .. (a.where and a.where ~= "" and (" · " .. a.where) or "")
+			local where = a.where or ""
+			local who = ns.Plain(a.name)
+			if bare == "bar" then where, who = where:gsub(" %-?[%d%.]+, %-?[%d%.]+$", ""), who:gsub(" %([^()]*%d[^()]*%)$", "") end
+			what[#what + 1] = who .. (where ~= "" and (" · " .. where) or "")
 		else
 			what[#what + 1] = ns.Plain(a and a.what or k)
 		end
 	end
 	local list = table.concat(what, "; ")
-	if step.measure then
+	if step.measure and bare == "bar" then
+		return string.format(TL(lang, "Misura %d min: %s", "Measure %d min: %s"), floor(step.minutes + 0.5), list)
+	elseif step.measure then
 		return string.format(TL(lang, "Misura: %s per %d min, poi ti dico quanto rende", "Measure: %s for %d min, then I'll tell you what it pays"), list, floor(step.minutes + 0.5))
 	end
 	local words = PLACE_WORDS[step.place] or PLACE_WORDS.auction
@@ -1861,6 +1878,8 @@ function G.StepText(step, acts, lang, bare)
 	if step.place == "farm" then
 		return string.format("%s %d min: %s%s", head, floor(step.minutes + 0.5), list, gold)
 	end
+	-- (Its own words say where.)
+	if #step.keys == 1 and step.keys[1] == "junk" then return list .. gold end
 	return string.format("%s: %s%s", head, list, gold)
 end
 

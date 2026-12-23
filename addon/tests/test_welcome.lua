@@ -391,7 +391,7 @@ do
 	check(not Wc.TodayFirst() and c.home and #c.steps == 0 and has(c.hero, "Measure: ") and has(c.hero, "for 10 min, then I'll tell you what it pays") and c.button == "Take me there",
 		"Today: the goal's card and its first step, with the way to the spot: " .. c.hero)
 	check(g:IsShown() and has(g.title:GetText(), "100g by ") and Wc.Active(), "no prices yet: the welcome is not over: " .. tostring(g.title:GetText()))
-	check(minimap() == "Next: " .. H.Hero().title and ns.Hud.Lines(H.Hero()) == H.Hero().title and c.hero == H.Hero().title, "the same sentence on the minimap and the bar: " .. tostring(minimap()))
+	check(minimap() == "Next: " .. H.Hero().title and ns.Hud.Lines(H.Hero()) == (H.Hero().short or H.Hero().title) and c.hero == H.Hero().title, "the same sentence on the minimap and the bar: " .. tostring(minimap()))
 	mock.userWaypoint = nil
 	T.panes.today.guideButton:Click()
 	check(mock.userWaypoint ~= nil, "the button: the way to the spot")

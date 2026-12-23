@@ -490,8 +490,8 @@ risers and fallers, the 24-hour change, the charts) is shown as it is.
 **What the player reads**: while a place's figures still look back before
 the change (the week for the addon's tooltip, two weeks for the app's item
 page, 30 days for the website's item page), one short line: *New price
-level since 17 Dec (hotfix: twice the herbs per node)* (*Nuovo livello di
-prezzo dal 17 dic (hotfix: erbe raddoppiate per nodo)*), on the website
+level since 17 Dec (game update: twice the herbs per node)* (*Nuovo livello di
+prezzo dal 17 dic (aggiornamento del gioco: erbe raddoppiate per nodo)*), on the website
 with Blizzard's notes linked and the regions when not all.
 
 **Adding a hotfix**: a new entry in `data/hotfixes.json`, its ids checked

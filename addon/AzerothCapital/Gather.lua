@@ -33,9 +33,6 @@ local NEAR, FAR = 0.4, 0.8
 -- along the route the character is taken to have grown a level every
 -- LEVEL_EVERY points (300 points over 60 levels).
 local OVER, LEVEL_EVERY = 0.25, 5
--- A zone whose lowest level is at most this, where only one faction has its people,
--- is that faction's own land: the other has no way to stay there.
-local OWN_LAND = 20
 
 local function num(v) return tonumber(v) or 0 end
 local function T(it, en) return ns.T(it, en) end
@@ -76,29 +73,15 @@ end
 
 -- ----------------------------------------------------------- the zones
 
--- The catalogue's facts of its zones, once a catalogue: { [map] = { lo, hi,
--- side (1 Alliance's own land, 2 the Horde's, 0) } }.
+-- The levels of the catalogue's zones, once a catalogue: { [map] = { lo,
+-- hi } }.
 local zones, zonesOf = nil, nil
 local function zoneFacts(d)
 	if zonesOf == d then return zones end
 	zones, zonesOf = {}, d
-	local sides = {}
-	for _, set in ipairs({ d.V, d.T }) do
-		for _, e in pairs(set) do
-			local side, map = num(e[5]), num(e[2])
-			if side > 0 then
-				sides[map] = sides[map] or { 0, 0 }
-				sides[map][side] = (sides[map][side] or 0) + 1
-			end
-		end
-	end
 	local function facts(map)
-		local z = { side = 0 }
+		local z = {}
 		zones[map] = z
-		local s = sides[map]
-		if s and s[1] + s[2] >= 4 then
-			if s[2] == 0 then z.side = 1 elseif s[1] == 0 then z.side = 2 end
-		end
 		local lows, highs, rows = {}, {}, d.F[map] or {}
 		for k = 1, #rows - 2, 3 do
 			local w = d.W[rows[k]]
@@ -192,14 +175,7 @@ local function isZone(map)
 	return map ~= 1414 and map ~= 1415 and (not kind or kind >= 3)
 end
 
--- Whether a map is the other faction's own land for a character of `side`
--- (1 Alliance, 2 Horde, 0 not known): no way to stay there at that level.
-function R.TheirLand(d, map, side)
-	if num(side) <= 0 then return false end
-	local own = zoneFacts(d)[map].side
-	return own > 0 and own ~= side and num((levelsOf(d, map))) <= OWN_LAND
-end
-
+local SIDE = { "Alliance", "Horde", [0] = "" }
 -- The legs from `skill` to 300 for a character of `level` and `side` (1
 -- Alliance, 2 Horde, 0 not known) who stands on `here`: { { from, to, map
 -- (nil: no zone is known for it) } }.
@@ -219,7 +195,7 @@ function R.Legs(d, slug, skill, level, side, here)
 		local lo = levelsOf(d, map)
 		-- (A zone with none near it is a land of its own, a new race's first
 		-- one: only for who stands there.)
-		if isZone(map) and not R.TheirLand(d, map, side) and (near[map] or map == here) then
+		if isZone(map) and not ns.World.TheirLand(map, SIDE[side]) and (near[map] or map == here) then
 			list[#list + 1], floors[map] = map, lo
 		end
 	end
@@ -335,6 +311,28 @@ local function trainerPlace(d, slug, side, here)
 		end
 	end
 	return best and ns.World.Place(best[1], best[2], best[3], best[4], "trainer") or nil
+end
+
+-- The professions that pay from the first point, by what their first
+-- goods bring at this house (Guard.lua G.Ask), the dearest first: { slug,
+-- item, price (nil: not known), tool (what gathering takes), place (its
+-- nearest trainer, nil: not known) }. Copper Ore, Peacebloom and Light
+-- Leather; the Mining Pick and the Skinning Knife are any trade merchant's.
+R.FIRST = { { "mining", 2770, 2901 }, { "herbalism", 2447 }, { "skinning", 2318, 7005 } }
+function R.First()
+	local W, out = ns.World, {}
+	local d = W and W.Loaded and W.Loaded() and W.Ensure() or nil
+	local mine = UnitFactionGroup and UnitFactionGroup("player")
+	local side = mine == "Alliance" and 1 or mine == "Horde" and 2 or 0
+	for k, f in ipairs(R.FIRST) do
+		local ask = ns.Guard and ns.Guard.Ask and ns.Guard.Ask(f[2])
+		out[k] = { slug = f[1], item = f[2], tool = f[3], price = tonumber(ask), k = k, place = d and trainerPlace(d, f[1], side, W.Here()) or nil }
+	end
+	table.sort(out, function(a, b)
+		if num(a.price) ~= num(b.price) then return num(a.price) > num(b.price) end
+		return a.k < b.k
+	end)
+	return out
 end
 
 -- The route of a gathering profession at `skill` of `max`, from the

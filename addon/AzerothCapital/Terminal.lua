@@ -696,7 +696,7 @@ local function localStock()
 		local toHouse = v and v.outlet == "auction" and v.ask and tonumber(v.auction)
 		if toVendor or toHouse then
 			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and v.merchant or (G.HoldNow and G.HoldNow(id) or {}).price or v.ask,
-				value = (toVendor and v.merchant or v.auction) * count[id], name = T.Name(id) }
+				value = (toVendor and v.merchant or v.auction) * count[id], name = T.Name(id), poor = toVendor and G.Poor(id) or nil }
 		end
 	end
 	table.sort(out, function(a, b) return a.value > b.value end)
@@ -710,6 +710,28 @@ function T.LocalStock(limit)
 	local out = {}
 	for i = 1, limit do out[i] = v.out[i] end
 	return out, v.yours
+end
+
+-- What the bags hold for a merchant, together: { n (units), kinds, value,
+-- poor (all of it grey), names (the most valuable first) }; nil when
+-- nothing. `poor`: the grey items alone, whose price rests on no scan.
+function T.Junk(poor)
+	local j = { n = 0, kinds = 0, value = 0, poor = true, names = {} }
+	for _, l in ipairs(T.LocalStock()) do
+		if l.action == "vendor" and (l.poor or not poor) then
+			j.n, j.kinds, j.value, j.poor = j.n + l.n, j.kinds + 1, j.value + l.value, j.poor and l.poor or false
+			j.names[j.kinds] = l.name
+		end
+	end
+	return j.n > 0 and j or nil
+end
+-- One line for all of it, never one each: «Vendi al mercante 14 oggetti
+-- grigi» / «Sell 14 grey items to a merchant».
+function T.JunkWords(j)
+	if j.poor then
+		return j.n == 1 and ns.T("Vendi al mercante 1 oggetto grigio", "Sell 1 grey item to a merchant") or string.format(ns.T("Vendi al mercante %d oggetti grigi", "Sell %d grey items to a merchant"), j.n)
+	end
+	return j.n == 1 and ns.T("Vendi al mercante 1 oggetto", "Sell 1 item to a merchant") or string.format(ns.T("Vendi al mercante %d oggetti", "Sell %d items to a merchant"), j.n)
 end
 
 -- The recipes this character knows that pay, the best first, those that pay
@@ -754,23 +776,38 @@ local function recipeLines(limit)
 	return T.CutList(lines, limit)
 end
 
+-- The grey items' one row, their names on hover.
+local function greyLine()
+	local j = T.Junk(true)
+	if not j then return nil end
+	local tip = { T.JunkWords(j), ns.T("Un mercante qualsiasi li compra a prezzo fisso:", "Any merchant buys them, at a fixed price:") }
+	for k = 1, math.min(12, j.kinds) do tip[#tip + 1] = ns.Plain(j.names[k]) end
+	if j.kinds > 12 then tip[#tip + 1] = string.format(ns.T("+%d altri", "+%d more"), j.kinds - 12) end
+	return { j.n == 1 and ns.T("1 oggetto grigio", "1 grey item") or string.format(ns.T("%d oggetti grigi", "%d grey items"), j.n), ns.T("al mercante", "to a merchant") .. " · " .. money(j.value), nil, tip }
+end
 local function stockLines(limit, only)
-	local lines = {}
+	local lines, grey = {}, (not only or only == "vendor") and greyLine() or nil
 	for _, l in ipairs(T.LocalStock()) do
-		if not only or l.action == only then
+		if l.poor then
+			lines[#lines + 1], grey = grey, nil
+		elseif not only or l.action == only then
 			lines[#lines + 1] = { string.format("%d× %s", l.n, l.name), (l.action == "vendor" and ns.T("al mercante", "to a merchant") or ns.T("all'asta", "at auction")) .. " · " .. money(l.unit), l.i }
 		end
 	end
 	return T.CutList(lines, limit)
 end
 
--- The Sell list: what to sell (`posts`, the app's plan's; without the app
--- what the bags hold that pays), then what your professions may use, apart,
+-- The Sell list: what to sell (`posts`, the app's plan's, and the grey
+-- items under them; without the app what the bags hold that pays), then what your professions may use, apart,
 -- with its prices (three rows of it at least). An item is in one of the two
 -- (one the path leaves some of is to sell, that many).
 function T.SellLines(limit, posts)
 	local _, all = T.LocalStock()
-	local yours, listed = {}, {}
+	local yours, listed, grey = {}, {}, posts and greyLine() or nil
+	if grey then
+		posts = T.CutList(posts, math.max(1, limit - 1))
+		posts[#posts + 1] = grey
+	end
 	for _, l in ipairs(posts or {}) do if l[3] then listed[l[3]] = true end end
 	for _, l in ipairs(all or {}) do if not listed[l.i] then yours[#yours + 1] = l end end
 	if #yours == 0 then return posts and T.CutList(posts, limit) or stockLines(limit) end
@@ -1127,7 +1164,7 @@ T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf
 -- widens them with the window and gives the list the rows the height
 -- allows, up to `rowsMax` (the news up to `newsMax`).
 local HOME = { left = 12, width = 736, header = -6, hero = -24, heroH = 84, heroButton = 220, chips = -116, chipH = 20, list = -142,
-	rowH = 34, rateW = 96, buttonW = 88, rows = 7, rowsMax = 16, newsMax = 30, figures = 4,
+	rowH = 34, rateW = 104, buttonW = 88, rows = 7, rowsMax = 16, newsMax = 30, figures = 4,
 	-- The goal's card over the one action (its height with the gap under
 	-- it; 0 when hidden) and the goal's next steps under the one action
 	-- (T.FillGoal): the hero, the chips and the list move down by them.
@@ -1267,7 +1304,7 @@ function T.OpportunityText(o)
 		return o.what, signed(o.gold) .. "  " .. TX.muted .. H.MinutesText(o.minutes) .. "|r", sub, TX.muted .. ns.T("per salire", "to level") .. "|r"
 	end
 	return o.what, signed(o.gold) .. "  " .. TX.muted .. H.MinutesText(o.minutes) .. "|r", sub,
-		(o.rate < 0 and TX.loss or TX.accent) .. H.RateText(o.rate) .. "|r"
+		(o.rate < 0 and TX.loss or TX.accent) .. H.RateWords(o) .. "|r"
 end
 
 -- A row's hover: the sum behind its place (Home.lua H.Tip); a row with no
@@ -2094,7 +2131,7 @@ function T.FillHero(p, hero)
 	-- to compare (the gold an hour) and the chip chosen, so the eye reads
 	-- what, then how much, the same way on every card.
 	p.guideTitle:SetText(TX.white .. title .. "|r")
-	local figures = hero.figures and (hero.figures .. (tonumber(hero.rate) and ("  ·  " .. TX.accent .. H.RateText(hero.rate) .. "|r") or "")) or nil
+	local figures = hero.figures and (hero.figures .. (tonumber(hero.rate) and ("  ·  " .. TX.accent .. H.RateWords(hero) .. "|r") or "")) or nil
 	p.heroFigures:SetText(figures or "")
 	local detail = hero.detail or ""
 	if tail then detail = tail .. (detail ~= "" and (" · " .. detail) or "") end
@@ -2166,6 +2203,9 @@ local function fillRow(b, o)
 	b.left:SetText(left or "")
 	b.right:SetText(right or "")
 	b.sub:SetText(sub or "")
+	-- (A range is wider than one figure: in the small letters.)
+	local font = _G[Th.Font(o.low and "body" or "figure")]
+	if font and b.rate.SetFontObject then b.rate:SetFontObject(font) end
 	b.rate:SetText(rate or "")
 	b.tip, b.click, b.o = T.OpportunityTip(o), o.click or false, o
 	b.icon:SetTexture(T.KindIcon(o))

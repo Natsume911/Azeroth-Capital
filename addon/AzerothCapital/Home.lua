@@ -101,13 +101,18 @@ H.FRESH_HOURS = 12
 -- player's own pace makes in them.
 H.FARM_MINUTES = 30
 -- An opportunity that brings less than this (copper) is never the one
--- action (H.Best; the welcome's first opportunity too).
+-- action (H.Best; the welcome's first opportunity too); for who has less
+-- than ten silver, a tenth of the gold in hand is enough (ten copper at
+-- least).
 H.MIN_GOLD = 100
+function H.LeastGold(money)
+	return math.min(H.MIN_GOLD, math.max(10, (tonumber(money) or H.MIN_GOLD * 10) / 10))
+end
 -- The chips over the list: which kinds each shows (All: every kind).
 H.FILTERS = {
 	farm = { farm = true },
 	craft = { craft = true, path = true, service = true },
-	trade = { vendor = true, resale = true, deal = true, carry = true, restock = true },
+	trade = { vendor = true, resale = true, deal = true, carry = true, restock = true, junk = true },
 }
 
 local function num(v) return tonumber(v) or 0 end
@@ -165,6 +170,15 @@ local function currentMap()
 	return ok and map or nil
 end
 H.CurrentMap = currentMap
+
+-- Where to sell what any merchant buys: the nearest of this map that the
+-- player met, else the catalogue's; else the last one met.
+local function anyMerchant()
+	local S, W, map = ns.Session, ns.World, currentMap()
+	local met = S and S.PlaceFor and S.PlaceFor("merchant")
+	if met and map and tonumber(met.map) == map then return met end
+	return W and W.MerchantHere and W.MerchantHere() or met
+end
 
 -- The way to a place of a kind: "here" with its window open, "near" when
 -- one is known on this map (or the given spot is on it), "far" otherwise.
@@ -786,6 +800,22 @@ local function posts(out)
 	}
 end
 
+-- What the bags hold for a merchant (Terminal.lua T.Junk): the first gold
+-- of a new character. One row for all of it; on old prices the grey items
+-- alone, whose price no scan says.
+local function junk(out)
+	local T2, S = ns.Terminal, ns.Session
+	local j = T2 and T2.Junk and T2.Junk(S and S.OldPrices and S.OldPrices() ~= nil)
+	if not j then return end
+	local here = S and S.at == "merchant"
+	local spot = not here and anyMerchant() or nil
+	out[#out + 1] = {
+		kind = "junk", key = "junk", what = T2.JunkWords(j), spot = spot, where = spot and spot.n and ns.Places and ns.Places.Describe and ns.Places.Describe(spot) or ns.T("un mercante", "a merchant"),
+		why = table.concat(j.names, ", ", 1, math.min(3, j.kinds)) .. (j.kinds > 3 and "…" or ""),
+		gold = j.value, sale = 1, legs = { { at = "merchant", work = A.merchantSell, spot = spot } }, click = toTab("sell"),
+	}
+end
+
 -- A farm spot's words: what a kill (an opening, a cast) is worth, the
 -- player's pace an hour (the same words as /ac farm, World.lua).
 local EACH = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a gathering" }, f = { "a lancio", "a cast" } }
@@ -841,9 +871,11 @@ local function farms(out, extra)
 				local words = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or AN_HOUR.c
 				o.why = string.format(ns.T("il tuo ritmo: %s · %s", "your pace: %s · %s"), string.format(ns.T(words[1], words[2]), pace), worth)
 			elseif basis == "typical" then
+				-- (Its gold an hour is said as the range it is, H.RateWords;
+				-- H.FARM_TRUST's half only ranks it, and is said.)
 				local low, high = tonumber(spot.low), tonumber(spot.high)
-				o.why = (low and high and high > low) and string.format(ns.T("a un ritmo tipico, non il tuo: tra %s e %s · %s", "at a typical pace, not yours: %s to %s · %s"), H.RateText(low), H.RateText(high), worth)
-					or string.format(ns.T("a un ritmo tipico, non il tuo · %s", "at a typical pace, not yours · %s"), worth)
+				if low and high and high > low then o.low, o.high = low, high end
+				o.why = string.format(ns.T("contato alla metà finché non lo provi 10 minuti · %s", "counted at half until you try it for 10 minutes · %s"), worth)
 			else
 				o.why = string.format(ns.T("al tuo ritmo in altri posti · %s", "at your pace on other spots · %s"), worth)
 			end
@@ -890,9 +922,9 @@ local function services(out, extra)
 	end
 end
 
-local SOURCES = { crafts, flips, resales, bargains, posts, farms, services, paths }
+local SOURCES = { crafts, flips, resales, bargains, posts, junk, farms, services, paths }
 -- What does not rest on the auction house's prices of today.
-local FRESH = { farm = true, service = true, path = true }
+local FRESH = { farm = true, service = true, path = true, junk = true }
 
 -- The requests changed (Services.lua): the list is worked out again when
 -- their number did (the memo's stamp does not follow the chat).
@@ -1050,13 +1082,14 @@ function H.Ranking(filter, limit, trim)
 end
 
 -- The one opportunity worth doing now: the first of the list that brings
--- at least H.MIN_GOLD, spends no more gold than the character has, is no
+-- at least H.LeastGold, spends no more gold than the character has, is no
 -- stretch of a path (it costs gold) and rests neither on old prices nor on
 -- one nobody is known to have paid. nil when none qualifies.
 function H.Best()
 	local money = (GetMoney and GetMoney()) or 0
+	local least = H.LeastGold(money)
 	for _, o in ipairs(H.Opportunities(20)) do
-		if o.kind ~= "path" and not o.later and not o.old and not o.doubt and num(o.gold) >= H.MIN_GOLD and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
+		if o.kind ~= "path" and not o.later and not o.old and not o.doubt and num(o.gold) >= least and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
 			return o
 		end
 	end
@@ -1158,6 +1191,10 @@ function H.Action(o)
 		-- At a merchant already: the labels on its goods say what to buy.
 		if S and S.at == "merchant" then return nil end
 		return go(o.spot) or market()
+	elseif o.kind == "junk" then
+		-- (At a merchant already, selling is the player's own click.)
+		if S and S.at == "merchant" then return nil end
+		return go(o.spot)
 	elseif o.kind == "farm" then
 		local b = go(o.spot)
 		if b then b.run = function() return H.GoFarm(o.spot) end end
@@ -1184,7 +1221,7 @@ function H.StepAction(step, acts)
 	local S = ns.Session
 	local function way(kind)
 		if S and S.at == kind then return nil end
-		local place = S and S.PlaceFor and S.PlaceFor(kind)
+		local place = kind == "merchant" and anyMerchant() or S and S.PlaceFor and S.PlaceFor(kind)
 		if not (place and num(place.map) > 0) then return nil end
 		return { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(place) end }
 	end
@@ -1303,7 +1340,7 @@ end
 
 -- Gold an hour at a glance, every row alike: «12g/ora» (whole gold from
 -- ten up), «1g 80s/ora», «99s/ora» (no coppers from a silver up).
-function H.RateText(rate)
+local function anHour(rate)
 	rate = math.floor(num(rate) + 0.5)
 	local sign, a = rate < 0 and -1 or 1, math.abs(rate)
 	if a >= 100000 then
@@ -1311,7 +1348,15 @@ function H.RateText(rate)
 	elseif a >= 100 then
 		a = math.floor(a / 100 + 0.5) * 100
 	end
-	return string.format(ns.T("%s/ora", "%s/h"), ns.Coins(sign * a))
+	return ns.Coins(sign * a)
+end
+function H.RateText(rate) return string.format(ns.T("%s/ora", "%s/h"), anHour(rate)) end
+-- A row's: its range when that is all there is (`low`, `high`: a typical
+-- pace, «16s–35s/ora»), else its one figure.
+function H.RateWords(o)
+	if not (tonumber(o.low) and tonumber(o.high)) then return H.RateText(o.rate) end
+	local low, high = anHour(o.low), anHour(o.high)
+	return string.format(ns.T("%s/ora", "%s/h"), low == high and low or (low .. "–" .. high))
 end
 
 -- ------------------------------------------------------ the first useful step
@@ -1344,7 +1389,7 @@ function H.Useful()
 		for _, o in ipairs(list) do
 			if o.kind == "farm" then
 				local where = (o.where and o.where ~= "") and (o.where .. " · ") or ""
-				return { key = "farm", title = o.hour and string.format(ns.T("%s: circa %s", "%s: about %s"), o.what, H.RateText(o.hour)) or o.what, detail = where .. tostring(o.why or ""),
+				return { key = "farm", title = o.hour and string.format(ns.T("%s: circa %s", "%s: about %s"), o.what, H.RateWords({ rate = o.hour, low = o.low, high = o.high })) or o.what, detail = where .. tostring(o.why or ""),
 					button = H.Action(o) or { kind = "none" } }
 			end
 		end
@@ -1375,12 +1420,95 @@ function H.FarmHero(n)
 	return hero
 end
 
+-- An opportunity of the list as the one action, with its figures and the
+-- button that does its first step.
+local function ofRow(o, n)
+	local why = (o.why and o.why ~= "") and o.why or nil
+	return {
+		source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, gold = o.gold, minutes = o.minutes, rate = o.rate, low = o.low, high = o.high, figures = H.FiguresText(o),
+		detail = tostring(o.where or "") .. (why and ((o.where and o.where ~= "") and " · " or "") .. why or ""),
+		tip = H.Tip(o), button = H.Action(o) or { kind = "none" }, next = n,
+	}
+end
+
+-- The one action of a low level (under World.lua W.YOUNG) with no creature
+-- of its level near in the catalogue: never a spot 40 minutes away. What
+-- the list has (the grey items to a merchant, something to post), else the
+-- gathering professions, with none taken and gold for the first rank and
+-- its tool (H.LEARN_GOLD), else its quests, with what its bags hold that
+-- sells. nil for everybody else, or while the catalogue is read.
+H.LEARN_GOLD = 200
+local GATHERING = { herbalism = true, mining = true, skinning = true }
+local function toTakeUp()
+	local taken, R = 0, ns.Gather
+	if not (R and R.First and GetProfessions and GetProfessionInfo) or num(GetMoney and GetMoney()) < H.LEARN_GOLD then return nil end
+	for k = 1, 2 do
+		local index = select(k, GetProfessions())
+		if index then
+			taken = taken + 1
+			if GATHERING[ns.ProfessionSlug(GetProfessionInfo(index)) or ""] then return nil end
+		end
+	end
+	local list = R.First()
+	for k = #list, 3 - taken, -1 do list[k] = nil end
+	return list[1] and list or nil
+end
+function H.YoungHero(n)
+	local W, T2 = ns.World, ns.Terminal
+	local level = (UnitLevel and tonumber((UnitLevel("player")))) or 1
+	if not (W and W.Loaded and W.Loaded() and W.YOUNG and level < W.YOUNG) then return nil end
+	local spots, _, _, pending = W.FarmSpots(level)
+	if pending or not spots or spots[1] then return nil end
+	local o = H.Best()
+	if o then return ofRow(o, n) end
+	local hero = { source = "young", button = { kind = "none" }, next = n }
+	local learn = toTakeUp()
+	if learn then
+		local names, goods, tools, place = {}, {}, {}, nil
+		for k, x in ipairs(learn) do
+			names[k] = professionLabel(x.slug)
+			if x.price then goods[#goods + 1] = name(x.item) .. " " .. ns.Coins(x.price) end
+			if x.tool then tools[#tools + 1] = string.format(ns.T("%s: serve %s, da un mercante", "%s: it takes a %s, from a merchant"), names[k], name(x.tool)) end
+			place = place or x.place
+		end
+		hero.title = names[2] and string.format(ns.T("Impara %s e %s: rendono dal primo punto", "Take up %s and %s: they pay from the first point"), names[1], names[2])
+			or string.format(ns.T("Impara %s: rende dal primo punto", "Take up %s: it pays from the first point"), names[1])
+		local detail = {}
+		if #goods > 0 then detail[1] = table.concat(goods, ", ") end
+		if place then
+			detail[#detail + 1] = string.format(ns.T("maestro: %s", "trainer: %s"), ns.Places.Describe(place))
+			hero.button = { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(place) end }
+		end
+		hero.detail = table.concat(detail, " · ")
+		hero.tip = { hero.title, hero.detail }
+		for _, line in ipairs(tools) do hero.tip[#hero.tip + 1] = line end
+		return hero
+	end
+	local held, sells, yours = {}, T2 and T2.LocalStock and T2.LocalStock() or {}, nil
+	if T2 and T2.LocalStock then yours = select(2, T2.LocalStock()) end
+	for _, list in ipairs({ sells, yours or {} }) do
+		for _, l in ipairs(list) do if l.action ~= "vendor" then held[#held + 1] = l end end
+	end
+	table.sort(held, function(a, b) return a.value > b.value end)
+	local words = {}
+	for k = 1, math.min(3, #held) do words[k] = string.format("%d× %s %s", held[k].n, ns.Plain(held[k].name), ns.Coins(held[k].value)) end
+	hero.title = ns.T("Continua con le missioni", "Keep questing")
+	hero.detail = ns.T("qui vicino nessuna creatura del tuo livello rende di più", "no creature of your level near here pays better") .. " · "
+		.. (#words > 0 and string.format(ns.T("tieni da vendere: %s", "keep to sell: %s"), table.concat(words, ", "))
+		or ns.T("tieni stoffa, cuoio, minerali ed erbe: all'asta si vendono", "keep cloth, leather, ore and herbs: they sell at the auction house"))
+	hero.tip = { hero.title, hero.detail }
+	return hero
+end
+
 -- The one action now, for every place that says it:
 --   0. new data from the app to load;
 --   1. the farming under way (H.FarmHero);
 --   2. what waits at the mailbox, gold already made;
---   3. a goal under way (Goal.lua): its first step (H.GoalHero); with old
---      prices, the first that does not rest on them;
+--   3. with prices over a day old and an auction house of the character's
+--      market on this map, to open it (Session.lua S.PricesFirst): a few
+--      seconds, and what follows is worked out on today's;
+--      then a goal under way (Goal.lua): its first step (H.GoalHero); with
+--      old prices, the first that does not rest on them;
 --   4. a step where the player stands (the profession window, the mailbox,
 --      the bank, a merchant, the auction house): the guide's step there
 --      (Session.lua S.Next), whose button the Next step key presses too;
@@ -1388,14 +1516,16 @@ end
 --      the app ranks first), the lists for another market, else the
 --      guide's next step of the plan (buy, craft, sell, in its order);
 --   6. the best opportunity of the list (H.Best), with its figures and
---      the button that does its first step (H.Action);
+--      the button that does its first step (H.Action); for a low level
+--      with nothing near, its own step (H.YoungHero);
 --   7. the guide's step otherwise: the auction house to open (with old
 --      prices, what they said is best, dated), a profession to open once,
 --      what costs gold (its title says how much and what for), a goal to
 --      choose (H.Useful);
 --   8. all done, when something was there to do and is done.
 -- A step that costs gold never comes before one that earns.
--- { source = "goal" | "guide" | "opportunity" | "farming" | "done", title,
+-- { source = "goal" | "guide" | "opportunity" | "farming" | "young" |
+-- "prices" | "done", title, short (the title in the bar's fewer words),
 -- figures, detail, item, kind, gold, minutes, rate, tip, o, next, first (a
 -- welcome's step, with `count`), button = { kind = "guide" (the guide's
 -- own: `key` at the auction house) | "action" | "open" | "none", label,
@@ -1407,7 +1537,9 @@ function H.Hero()
 	local b = n.button or { kind = "none" }
 	local task = type(n.task) == "table" and n.task or nil
 	local function guide(source)
-		local hero = { source = source or "guide", title = n.title, detail = n.detail, next = n, first = n.first, count = n.count, item = task and task.item, kind = task and task.key }
+		-- (In the bar's words, the auction house to open.)
+		local short = task and task.key == "prices" and not (S and S.at) and ns.T("Apri la casa d'aste", "Open the auction house") or task and task.short
+		local hero = { source = source or "guide", title = n.title, short = short, detail = n.detail, next = n, first = n.first, count = n.count, item = task and task.item, kind = task and task.key }
 		-- The app's plan's step with what the app expects it to add: that
 		-- figure, the list's minutes for the same work and so the gold an
 		-- hour, as an opportunity's (its sale already counted by the app's
@@ -1456,6 +1588,18 @@ function H.Hero()
 	local live = H.FarmHero(n)
 	if live then return live end
 	if task and task.key == "mailgo" and not task.late and not (S and S.at) then return guide() end
+	-- Prices of more than a day ago and the auction house at hand: read
+	-- first, with a goal or without.
+	local old = not n.first and S and S.PricesFirst and S.PricesFirst()
+	if old then
+		if task and task.key == "prices" and S.at == "auction" then return guide() end
+		if not S.at then
+			local hero = { source = "prices", next = n, title = ns.T("Apri la casa d'aste", "Open the auction house"), button = toAuction() or { kind = "none" },
+				detail = string.format(ns.T("%s: leggo quelli di oggi in pochi secondi, poi scelgo il passo migliore", "%s: I read today's in a few seconds, then pick the best step"), old) }
+			hero.tip = { hero.title, hero.detail }
+			return hero
+		end
+	end
 	-- A goal under way (Goal.lua): its first step is the one action, so
 	-- there is one guide. Where the player stands at that step's place, the
 	-- guide's own button there (the key's action at the auction house, the
@@ -1469,14 +1613,9 @@ function H.Hero()
 	local age = S and S.DataAgeHours and S.DataAgeHours()
 	if age and age <= H.FRESH_HOURS and n.title and not n.done and not n.first and not costs and not (task and task.button) then return guide() end
 	local o = (not n.first) and H.Best() or nil
-	if o then
-		local why = (o.why and o.why ~= "") and o.why or nil
-		return {
-			source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, gold = o.gold, minutes = o.minutes, rate = o.rate, figures = H.FiguresText(o),
-			detail = tostring(o.where or "") .. (why and ((o.where and o.where ~= "") and " · " or "") .. why or ""),
-			tip = H.Tip(o), button = H.Action(o) or { kind = "none" }, next = n,
-		}
-	end
+	if o then return ofRow(o, n) end
+	local young = (not n.first) and H.YoungHero(n) or nil
+	if young then return young end
 	if n.done then return guide("done") end
 	local hero = guide()
 	-- The auction house first, then what its old prices said is best.
@@ -1512,17 +1651,21 @@ function H.GoalHero(n)
 		end
 	end
 	if not step then return nil end
+	-- (Ten minutes of any creature, for a low level with none near.)
+	local young = step.measure and step.keys[1] == "farm:any" and H.YoungHero(n)
+	if young then return young end
 	local action, o = H.StepAction(step, s.acts)
 	local a = byKey[step.keys[1]]
-	local hero = { source = "goal", step = step, title = G.StepText(step, s.acts, nil, true), next = n, o = o, kind = o and o.kind, item = o and o.item }
+	local hero = { source = "goal", step = step, title = G.StepText(step, s.acts, nil, true), short = G.StepText(step, s.acts, nil, "bar"), next = n, o = o, kind = o and o.kind, item = o and o.item }
 	if tonumber(step.gold) and step.gold > 0 and num(step.minutes) > 0 then
 		hero.gold, hero.minutes = step.gold, math.max(H.MIN_MINUTES, step.minutes)
 		hero.rate = hero.gold * 60 / hero.minutes
-		-- (The posts are a row of this page too: its figures, with the
+		-- (The posts and the grey items are a row of this page too: its figures, with the
 		-- minutes from where the character stands, not a trip's.)
 		local row
-		for _, r in ipairs(a and a.key == "sell" and #step.keys == 1 and gather().ranked or {}) do
-			if r.key == "sell:bags" and num(r.gold) > 0 and num(r.minutes) > 0 then row = r end
+		local own = a and #step.keys == 1 and (a.key == "sell" and "sell:bags" or a.key == "junk" and "junk") or nil
+		for _, r in ipairs(own and gather().ranked or {}) do
+			if r.key == own and num(r.gold) > 0 and num(r.minutes) > 0 then row = r end
 		end
 		if row then hero.gold, hero.minutes, hero.rate, hero.sale, hero.conf = row.gold, row.minutes, row.rate, row.sale, row.conf end
 		hero.figures = H.FiguresText(hero, not row)
@@ -1628,13 +1771,14 @@ function H.Tip(o)
 	local learn = H.LearnText(o)
 	if learn then tip[#tip + 1] = learn end
 	local hour = o.rate or 0
-	tip[#tip + 1] = string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
+	tip[#tip + 1] = o.low and string.format(ns.T("Circa %s in %s a un ritmo tipico: tra %s e %s l'ora.", "About %s in %s at a typical pace: between %s and %s an hour."), ns.Signed(o.gold), H.MinutesText(o.minutes), anHour(o.low), anHour(o.high))
+		or string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
 		ns.Signed(hour), ns.Signed(o.gold), H.MinutesText(o.minutes))
 	if o.sale and o.sale < 1 then
 		tip[#tip + 1] = string.format(ns.T("Contata al %d%%: la probabilità di venderlo in %d giorni, dalle vendite al giorno.", "Counted at %d%%: the chance it sells within %d days, from the sales a day."),
 			math.floor(o.sale * 100 + 0.5), H.HORIZON)
 	end
-	if o.conf and o.conf < 1 then
+	if o.conf and o.conf < 1 and not o.low then
 		tip[#tip + 1] = string.format(ns.T("E al %d%% per quanto sono sicuri i dati.", "And at %d%% for how sure the data is."), math.floor(o.conf * 100 + 0.5))
 	end
 	tip[#tip + 1] = ns.T("Ogni acquisto, vendita e creazione resta un tuo clic sul pulsante del gioco.", "Every purchase, post and craft stays your click on the game's button.")

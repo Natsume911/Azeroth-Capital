@@ -397,7 +397,7 @@
  "Neutral": "Neutre",
  "Never: a craft earns nothing.": "Jamais : une fabrication ne rapporte rien.",
  "Never: every craft loses {profit}.": "Jamais : chaque fabrication perd {profit}.",
- "New price level since {date} (hotfix: {note})": "Nouveau niveau de prix depuis le {date} (correctif : {note})",
+ "New price level since {date} (game update: {note})": "Nouveau niveau de prix depuis le {date} (mise à jour du jeu : {note})",
  "Next update: in {mins} min.": "Prochaine mise à jour : dans {mins} min.",
  "No character yet: log in to the game with the addon and sync.": "Pas encore de personnage : connecte-toi au jeu avec l'addon et synchronise.",
  "No gold left.": "Plus d'or.",

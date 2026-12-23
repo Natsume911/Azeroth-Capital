@@ -39,7 +39,7 @@ use capital_core::item::{clean_text, Binding, MAX_NAME};
 use capital_core::market::MarketKey;
 use capital_core::merchant::{compare_builds, SeenOffer};
 use capital_core::world::{
-    chance_text, drop_chance, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, skinning_skill, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
+    chance_text, drop_chance, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, skinning_skill, their_land, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
     CatalogueOffer, CatalogueSource, CatalogueTrainer, CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS, SURE_HERE, SURE_TYPICAL, SURE_YOURS, TYPICAL_CASTS, TYPICAL_HIGH, TYPICAL_KILLS, TYPICAL_LOW, TYPICAL_OPENINGS,
 };
 use capital_core::session::{self as session, FarmSession, SourceKey};
@@ -1441,8 +1441,12 @@ impl Engine {
             if s.windows < MIN_FARM_WINDOWS {
                 continue;
             }
-            // Nothing in a zone out of reach of the character's level.
+            // Nothing in a zone out of reach of the character's level, nor
+            // in the other faction's own land but what it farmed there.
             if let Some(m) = main_map(s) {
+                if their_land(m, &c.faction) && !farmed.contains_key(&s.key) {
+                    continue;
+                }
                 if let std::collections::hash_map::Entry::Vacant(e) = floors.entry(m) {
                     let game = self.db().map_art(m)?.and_then(|a| a.levels);
                     e.insert(zone_floor(game, creature_mins.get(&m).map_or(&[][..], |v| v.as_slice())));
@@ -2141,6 +2145,36 @@ mod tests {
         e.db().upsert_character(&c).unwrap();
         let f = e.farm_index(&m, Some(&c.id), NOW).unwrap();
         assert!(f.spots.is_empty() && f.empty_note.unwrap().contains("level 10"));
+    }
+
+    #[test]
+    fn nobody_is_sent_to_the_other_factions_land_but_where_it_farmed() {
+        let (e, m) = demo();
+        // The demo's creatures and bushes, moved to the Barrens.
+        let mut cat = WorldCatalogue::default();
+        for (mut s, _) in e.db().world_sources(None).unwrap() {
+            s.positions = vec![(1413, 50.0, 50.0)];
+            cat.sources.push(s);
+        }
+        cat.drops = e.db().world_drops().unwrap().into_values().flatten().collect();
+        cat.creatures = e.db().world_creatures().unwrap().into_values().collect();
+        cat.objects = e.db().world_objects().unwrap().into_iter().collect();
+        e.db().replace_world(&cat).unwrap();
+        let names = |id: &str| -> Vec<String> { e.farm_index(&m, Some(id), NOW).unwrap().spots.into_iter().map(|s| s.name).collect() };
+        let twin = |id: &str, faction: &str| {
+            let mut c = e.db().characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+            c.id = id.into();
+            c.faction = faction.into();
+            e.db().upsert_character(&c).unwrap();
+        };
+        twin("demo-horde", "horde");
+        twin("demo-alliance", "alliance");
+        assert!(names("demo-horde").contains(&"Ironstone Golem (demo)".to_string()), "{:?}", names("demo-horde"));
+        assert!(names("demo-alliance").is_empty(), "{:?}", names("demo-alliance"));
+        // The demo's own character farmed the stalkers and the bushes there.
+        let mut own = names("demo-liraen");
+        own.sort();
+        assert_eq!(own, ["Moonpetal Bush (demo)", "Thistle Stalker (demo)"]);
     }
 
     #[test]
