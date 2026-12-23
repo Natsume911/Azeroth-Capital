@@ -533,7 +533,7 @@ pub fn price_errors_at(house: &DailyHouse, warmup: usize, horizons: &[u32]) -> V
             let class = (tier(house.sold_per_day.get(item).copied()), rel_class(today, u));
             for &h in horizons {
                 let Some((actual, _)) = house.price(*item, t + h as usize) else { continue };
-                let sale = crate::pricing::expected_sale(today, u, f64::from(h)).max(1);
+                let sale = crate::pricing::expected_sale(today, u, f64::from(h), house.sold_per_day.get(item).copied()).max(1);
                 out.push(PriceError { t, h, tier: class.0, rel: class.1, dear: u.is_some_and(|u| today as f64 >= u as f64 * DEAR), r: (actual as f64 / sale as f64).ln() });
             }
         }
