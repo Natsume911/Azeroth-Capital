@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -112,6 +113,72 @@ class Release(unittest.TestCase):
         self.assertNotIn("GH_TOKEN", jobs["addon"], "the tests and the packaging never see the token")
         with open(os.path.join(ROOT, "scripts", "package-addon.sh"), encoding="utf-8") as f:
             self.assertIn("Prices.lua is missing", f.read())
+
+
+@unittest.skipUnless(shutil.which("bash") and os.name == "posix", "needs bash")
+class StartingPrices(unittest.TestCase):
+    """scripts/release-prices.sh as a job runs it, with a gh and a python of
+    its own: what each download finds on the release."""
+
+    def run_script(self, finds, learned=True):
+        """`finds`: the files of each download of the prices, in order (the
+        last one again after those). Returns the script's end, what the pack
+        was built from and how many downloads it took."""
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_, out = os.path.join(tmp, "bin"), os.path.join(tmp, "market")
+            os.mkdir(bin_)
+            for n, names in enumerate(finds, 1):
+                with open(os.path.join(tmp, f"finds.{n}"), "w", encoding="utf-8") as f:
+                    f.write(" ".join(names))
+            programs = {
+                # The files asked for that are there; gh fails when none is.
+                "gh": f"""cd "{tmp}"
+dir= ; asked=" "
+while [ $# -gt 0 ]; do case "$1" in --dir) dir="$2"; shift;; --pattern) asked="$asked$2 "; shift;; esac; shift; done
+case "$asked" in *learned.json*) [ "{int(learned)}" = 1 ] && echo '{{}}' > "$dir/learned.json" && exit 0; echo "no assets match the file pattern" >&2; exit 1;; esac
+n=$(( $(cat tries 2>/dev/null || echo 0) + 1 )); echo $n > tries
+[ -f finds.$n ] || n={len(finds)}
+found=1
+for name in $(cat finds.$n); do case "$asked" in *" $name "*) echo x > "$dir/$name"; found=0;; esac; done
+exit $found
+""",
+                "python": f"""ls "{out}" > "{tmp}/built"\n""",
+                "sleep": "exit 0\n",
+            }
+            for name, text in programs.items():
+                path = os.path.join(bin_, name)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("#!/bin/sh\n" + text)
+                os.chmod(path, 0o755)
+            done = subprocess.run(["bash", os.path.join(ROOT, "scripts", "release-prices.sh"), out], capture_output=True, text=True,
+                                  env={**os.environ, "PATH": bin_ + os.pathsep + os.environ["PATH"], "GH_TOKEN": "x"})
+            def read(name):
+                path = os.path.join(tmp, name)
+                if not os.path.exists(path):
+                    return None
+                with open(path, encoding="utf-8") as f:
+                    return f.read().split()
+            return done.returncode, read("built"), int((read("tries") or ["0"])[0])
+
+    WHOLE = ("index.json.gz", "current.json.gz", "history.json.gz", "state.json.gz")
+
+    def test_all_there(self):
+        self.assertEqual(self.run_script([self.WHOLE]), (0, ["current.json.gz", "history.json.gz", "index.json.gz", "learned.json"], 1))
+
+    def test_nothing_learned_stops_nothing(self):
+        self.assertEqual(self.run_script([self.WHOLE], learned=False), (0, ["current.json.gz", "history.json.gz", "index.json.gz"], 1))
+
+    def test_a_download_while_the_hour_is_published_is_asked_again(self):
+        """The collector replaces its files every hour: for a while one of
+        them is not on the release (market.yml, "Publish the files")."""
+        code, built, tries = self.run_script([("index.json.gz", "current.json.gz"), (), self.WHOLE])
+        self.assertEqual((code, built, tries), (0, ["current.json.gz", "history.json.gz", "index.json.gz", "learned.json"], 3))
+
+    def test_without_the_files_there_is_no_release(self):
+        code, built, tries = self.run_script([("index.json.gz", "current.json.gz")])
+        self.assertNotEqual(code, 0)
+        self.assertIsNone(built)
+        self.assertLessEqual(tries, 6)
 
 
 class Packages(unittest.TestCase):

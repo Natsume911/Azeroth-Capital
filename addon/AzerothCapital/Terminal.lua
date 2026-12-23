@@ -663,9 +663,9 @@ end
 -- you keep (/ac keep: NativeAuction.lua A.Kept) or never want offered.
 -- Second value: what is left out for your professions, with its price here,
 -- the most valuable first.
-function T.LocalStock(limit)
+local function localStock()
 	local G = ns.Guard
-	if not (C_Container and G) then return {} end
+	if not (C_Container and G) then return { out = {} } end
 	local N = ns.Native
 	local needed = N and N.NeededNow and N.NeededNow() or {}
 	local A = ns.NativeAuction
@@ -701,8 +701,15 @@ function T.LocalStock(limit)
 	end
 	table.sort(out, function(a, b) return a.value > b.value end)
 	table.sort(yours, function(a, b) return a.value > b.value end)
-	while limit and #out > limit do table.remove(out) end
-	return out, yours
+	return { out = out, yours = yours }
+end
+function T.LocalStock(limit)
+	-- (Asked four times by one draw of the bar or of Today.)
+	local v = ns.Memo("terminal.stock", localStock)
+	if not limit or #v.out <= limit then return v.out, v.yours end
+	local out = {}
+	for i = 1, limit do out[i] = v.out[i] end
+	return out, v.yours
 end
 
 -- The recipes this character knows that pay, the best first, those that pay
@@ -727,6 +734,16 @@ function T.CutList(lines, room)
 		out[#out + 1] = { TX.muted .. more .. "|r", "", nil, { more, ns.T("Una finestra più alta ne mostra di più.", "A taller window shows more of them.") } }
 	end
 	return out
+end
+
+-- Why no recipe is listed: none read yet, no price to weigh them with, or
+-- none that pays.
+function T.NoRecipesText()
+	if #((ns.CraftQueue and ns.CraftQueue.Recipes and ns.CraftQueue.Recipes()) or {}) == 0 then
+		return ns.T("Apri una professione una volta: qui vedi quali ricette rendono.", "Open a profession once: the recipes that pay show here.")
+	end
+	if not (ns.Welcome and ns.Welcome.Prices()) then return ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house.") end
+	return ns.T("Nessuna delle tue ricette rende ai prezzi di adesso.", "None of your recipes pays at the prices of now.")
 end
 
 local function recipeLines(limit)
@@ -1171,7 +1188,8 @@ end
 
 -- Where the prices come from and how old they are: «prezzi dall'app, 3 h
 -- fa» (in red after 12 hours), «prezzi dalla tua scansione di 12 min fa»,
--- or what to do for some.
+-- those that stand in before a scan (Welcome.lua W.Prices), or what to do
+-- for some.
 function T.PricesText()
 	local d = data()
 	if d then
@@ -1181,6 +1199,9 @@ function T.PricesText()
 	end
 	local scan = ns.Scan and ns.Scan.AgeText and ns.Scan.AgeText()
 	if scan then return string.format(ns.T("prezzi dalla tua %s", "prices from your %s"), scan) end
+	local other = ns.Welcome and ns.Welcome.Prices()
+	if other == "pack" then return ns.Pack.SourceText() end
+	if other == "auctionator" then return ns.T("prezzi di Auctionator", "Auctionator's prices") end
 	return ns.T("ancora nessun prezzo: apri la casa d'aste", "no prices yet: open the auction house")
 end
 
@@ -3123,7 +3144,7 @@ local function fillProduction(p)
 	else
 		-- No plan without the app: the recipes that pay, per craft.
 		p.crafts:SetTitle(ns.T("Ricette che rendono (a creazione · pronte)", "Recipes that pay (per craft · ready)"))
-		local empty = ns.T("Apri una professione, e la casa d'aste per i prezzi.", "Open a profession, and the auction house for prices.")
+		local empty = T.NoRecipesText()
 		p.crafts:Fill(T.WithRaid(recipeLines(p.crafts:Capacity()), p.crafts:Capacity(), empty), empty)
 	end
 	-- What to buy now: the plan's complete sets, a craft's reagents
@@ -3248,7 +3269,8 @@ local function fillSell(p)
 		p.posts:Fill(posts, ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags."))
 	else
 		p.posts:SetTitle(ns.T("Dalle borse: dove rende di più", "From your bags: where it pays more"))
-		p.posts:Fill(T.SellLines(p.posts:Capacity()), ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+		p.posts:Fill(T.SellLines(p.posts:Capacity()), ns.Welcome and ns.Welcome.Prices() and ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.")
+			or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
 	end
 	local notices, hold = {}, {}
 	for _, n in ipairs((data() or {}).notices or {}) do

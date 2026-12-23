@@ -271,7 +271,8 @@ end
 -- under the newest build (`client`'s and the rows' own), one for each
 -- merchant and item, for the character `me` the price it saw itself,
 -- else the latest seen (merchant.rs `current_offers`). Keyed "npc:item".
-function R.Current(rows, client, me)
+-- `pause`, when given, is called now and then (R.Warm).
+function R.Current(rows, client, me, pause)
 	local newest = known(client) and client or nil
 	for _, r in ipairs(rows) do newest = R.Newer(newest, r.b) end
 	local best = {}
@@ -284,7 +285,8 @@ function R.Current(rows, client, me)
 		if known(y.b) then return -1 end
 		return 0
 	end
-	for _, r in ipairs(rows) do
+	for k, r in ipairs(rows) do
+		if pause and k % 64 == 0 then pause() end
 		if R.Holds(r.b, newest) then
 			local key = tostring(r.npc) .. ":" .. tostring(r.i)
 			local b = best[key]
@@ -334,14 +336,15 @@ end
 -- it when there are prices to weigh them with: only those seen under the
 -- newest build this character knows (its client's, its own visits'),
 -- never one of a merchant it saw itself (its own prices win).
-local function catalogueOffers(rows, client, scan, d)
+local function catalogueOffers(rows, client, scan, d, pause)
 	local W = ns.World
 	if not (W and W.Offers) or not (scan or d) then return {} end
 	if not W.Loaded() and not W.Ensure() then return {} end
 	local newest = known(client) and client or nil
 	for _, r in ipairs(rows) do newest = R.Newer(newest, r.b) end
 	local out = {}
-	for _, r in ipairs(W.Offers()) do
+	for k, r in ipairs(W.Offers(pause)) do
+		if pause and k % 64 == 0 then pause() end
 		if R.Holds(r.b, newest) then out[#out + 1] = r end
 	end
 	return out
@@ -350,27 +353,41 @@ end
 -- The goods of the merchants this character's faction has seen, worth
 -- reselling here, and those of the world catalogue's merchants of its
 -- side (marked `cat`, «dal catalogo»): the best merchant for each item,
--- the most profit first.
+-- the most profit first. Thousands of goods weighed: worked out ahead over
+-- the frames (R.Warm, `pause`), kept for each house until the merchants or
+-- its scan change.
 local own = {}
-function R.OwnLines()
+local function ownKey(merchants, scan, d, me)
+	return table.concat({ tostring(merchants), tostring(ns.MerchantStamp and ns.MerchantStamp()), tostring(scan and scan.at), tostring(ns.Scan and ns.Scan.Market()),
+		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")), tostring(me),
+		tostring(ns.World and ns.World.Loaded()) }, "|")
+end
+function R.OwnLines(pause)
 	local merchants = ns.db and ns.db.merchants
 	if type(merchants) ~= "table" then return {} end
 	local scan = ns.Scan and ns.Scan.Current and ns.Scan.Current()
 	local d = ns.AppData()
 	local me = UnitGUID and UnitGUID("player")
-	local key = table.concat({ tostring(merchants), tostring(ns.MerchantStamp and ns.MerchantStamp()), tostring(scan and scan.at), tostring(ns.Scan and ns.Scan.Market()),
-		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")), tostring(me),
-		tostring(ns.World and ns.World.Loaded()) }, "|")
-	if own.key == key then return own.list end
+	-- (The catalogue, loaded when there are prices to weigh its goods with,
+	-- is part of the key: loaded before it, or all is worked out twice.)
+	if (scan or d) and ns.World and ns.World.Ensure then ns.World.Ensure() end
+	local key = ownKey(merchants, scan, d, me)
+	local house = tostring(ns.Scan and ns.Scan.Market())
+	local kept = own[house]
+	if kept and kept.key == key then return kept.list end
 	local best = {}
 	local client = ns.ClientBuild and ns.ClientBuild()
 	local rows = offerRows(merchants)
-	local offers = R.Current(rows, client, me)
-	for _, r in ipairs(catalogueOffers(rows, client, scan, d)) do
+	local offers = R.Current(rows, client, me, pause)
+	for n, r in ipairs(catalogueOffers(rows, client, scan, d, pause)) do
+		if pause and n % 64 == 0 then pause() end
 		local k = "cat:" .. tostring(r.npc) .. ":" .. tostring(r.i)
 		if not offers[k] then offers[k] = r end
 	end
+	local seen = 0
 	for _, r in pairs(offers) do
+		seen = seen + 1
+		if pause and seen % 8 == 0 then pause() end
 		if sameFaction(r.f) then
 			local o = R.Value(r.i, r.p, r.n, r.a)
 			local b = best[r.i]
@@ -390,8 +407,15 @@ function R.OwnLines()
 		if x ~= y then return x > y end
 		return a.i < b.i
 	end)
-	own.key, own.list = key, list
+	-- (What changed while the work waited is worked out again when asked.)
+	if not pause or key == ownKey(merchants, scan, d, me) then own[house] = { key = key, list = list } end
 	return list
+end
+
+-- The goods worth reselling worked out before anyone asks: at login and
+-- after a scan, a little a frame (Session.lua, Scan.lua).
+function R.Warm(pause)
+	if not ns.AppData() then R.OwnLines(pause) end
 end
 
 -- What to buy from a merchant and resell at auction: the app's list, or

@@ -589,9 +589,13 @@ local function work()
 	coroutine.yield()
 	if ns.Vendor then ns.Safe(ns.Vendor.EndScan, scan.at) end
 	coroutine.yield()
-	-- What the tooltips ask of the new prices first, worked out ahead.
+	-- What the tooltips ask of the new prices first, and what the merchants
+	-- sell for less, which Today asks: worked out ahead.
 	if H and H.Warm then
-		part("usual", H.Warm, pause)
+		part("usual", function()
+			H.Warm(pause)
+			if ns.Resale and ns.Resale.Warm then ns.Resale.Warm(pause) end
+		end)
 		coroutine.yield()
 	end
 	S.running, S.acc = false, nil
