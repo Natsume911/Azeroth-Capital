@@ -44,10 +44,10 @@ struct PortfolioView: View {
                     TileGrid {
                         MetricTile(title: L("Patrimonio", "Net worth"), copper: p.gold + p.goodsMarketValue,
                                    detail: L("oro in tasca ", "gold on hand ") + Fmt.coins(p.gold), tint: .gold, icon: "banknote")
-                        MetricTile(title: L("Venduto in 7 giorni", "Sold in 7 days"), copper: p.gold + p.goodsLiquidationValue,
+                        MetricTile(title: L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), copper: p.gold + p.goodsLiquidationValue,
                                    detail: L("oro in tasca più gli incassi, dopo il taglio, senza far crollare il prezzo", "gold on hand plus the takings, after the cut, without crashing the price"), icon: "drop",
                                    help: L("L'oro in tasca più quanto incassi vendendo tutto in 7 giorni: conta il taglio della casa d'aste e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
-                                           "Liquidation value accounts for the auction cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted."))
+                                           "Your gold on hand plus what you would take by selling everything in 7 days: it counts the auction house cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted."))
                         MetricTile(title: L("Oro", "Gold"), copper: p.gold, icon: "dollarsign.circle")
                         // Where the goods are, as the tile's detail line.
                         MetricTile(title: L("Merci", "Goods"), copper: p.goodsMarketValue, detail: goodsDetail(p), icon: "shippingbox")
@@ -200,7 +200,8 @@ struct PortfolioView: View {
     private func goodsDetail(_ p: Portfolio) -> String? {
         var parts = p.byLocation.sorted(by: { $0.value > $1.value }).map { "\(Fmt.location($0.key)) \(Fmt.coins($0.value))" }
         if p.unvaluedUnits > 0 {
-            parts.append(Lf("{unvalued_units} unità non valutate", "{unvalued_units} units unvalued", ["unvalued_units": "\(p.unvaluedUnits)"]))
+            let n = ["n": "\(p.unvaluedUnits)"]
+            parts.append(Lang.isOne(Int(p.unvaluedUnits)) ? Lf("{n} unità senza prezzo", "{n} unit without a price", n) : Lf("{n} unità senza prezzo", "{n} units without a price", n))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

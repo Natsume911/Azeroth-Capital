@@ -18,13 +18,18 @@ struct DemandView: View {
                     itemsPanel(
                         title: Lf("Materiali: domanda attesa tra {days} giorni", "Materials: expected demand in {days} days", ["days": "\(Int(f.horizonDays))"]),
                         note: L("Quanto ogni materiale viene consumato dalle creazioni di ciascuna fascia di livello, pesato su come le fasce stanno cambiando.", "How much each material is consumed by the crafts of each level range, weighted by how the ranges are moving."),
+                        // What the crafts use, not what passes through the house: not «Sold/day» times the price.
+                        flow: L("Usati al giorno, in oro", "Used a day, in gold"),
                         rows: d.materials,
+                        known: f.levelVelocity != nil,
                         order: $materialsOrder
                     )
                     itemsPanel(
                         title: L("Oggetti delle fasce in crescita", "Items of the growing level ranges"),
                         note: L("Equipaggiamento e consumabili richiesti dalle fasce di livello che stanno guadagnando compratori.", "Gear and consumables wanted by the level ranges gaining buyers."),
+                        flow: L("Oro al giorno", "Gold a day"),
                         rows: d.risingItems,
+                        known: f.levelVelocity != nil,
                         order: $risingOrder
                     )
                     HStack(alignment: .top, spacing: 16) {
@@ -85,7 +90,9 @@ struct DemandView: View {
             }
             MetricTile(
                 title: L("Dati", "Data"), value: Fmt.int(d.profiles),
-                detail: Lf("profili su {history_days} giorni", "profiles over {history_days} days", ["history_days": "\(Fmt.number(d.historyDays, digits: 0))"]), icon: "clock.arrow.circlepath"
+                detail: Lang.isOne(Int(d.profiles))
+                    ? L("rilevazione delle vendite finora", "reading of the sales so far")
+                    : Lf("rilevazioni delle vendite in {days} giorni", "readings of the sales over {days} days", ["days": Fmt.number(max(1, d.historyDays), digits: 0)]), icon: "clock.arrow.circlepath"
             )
         }
     }
@@ -111,7 +118,7 @@ struct DemandView: View {
                     .frame(maxWidth: 320)
                     Text(Fmt.percent(b.share * 100, signed: false, digits: 0)).font(.acCaption.monospacedDigit()).frame(width: 48, alignment: .trailing)
                     let change = b.share > 0 ? (b.projectedShare / b.share * f.totalFactor - 1) * 100 : 0
-                    Text(Fmt.percent(change, digits: 0)).font(.acCaption.monospacedDigit()).frame(width: 52, alignment: .trailing)
+                    Text(f.levelVelocity != nil ? Fmt.percent(change, digits: 0) : "—").font(.acCaption.monospacedDigit()).frame(width: 52, alignment: .trailing)
                         .foregroundStyle(abs(change) < 3 ? Color.muted : (change > 0 ? Color.profit : Color.loss))
                     Spacer(minLength: 0)
                 }
@@ -172,7 +179,7 @@ struct DemandView: View {
         }
     }
 
-    private func itemsPanel(title: String, note: String, rows: [DemandItemInfo], order: Binding<[KeyPathComparator<DemandItemInfo>]>) -> some View {
+    private func itemsPanel(title: String, note: String, flow: String, rows: [DemandItemInfo], known: Bool, order: Binding<[KeyPathComparator<DemandItemInfo>]>) -> some View {
         Panel(title: title, help: note) {
             if rows.isEmpty {
                 EmptyLine(text: L("Niente da mostrare con i dati attuali.", "Nothing to show with the current data."))
@@ -185,10 +192,12 @@ struct DemandView: View {
                     TableColumn(L("Fascia", "Range"), value: \.demandRangeSortKey) { r in Text(r.mainBracket).numeric() }.width(60)
                     TableColumn(L("Venduti/giorno", "Sold/day"), value: \.demandSoldSortKey) { r in Text(Fmt.sales(r.soldPerDay)).numeric() }.width(90)
                     TableColumn(L("Prezzo", "Price"), value: \.marketValue) { r in Text(coins: r.marketValue).numeric() }
-                    TableColumn(L("Oro al giorno", "Gold a day"), value: \.dailyFlow) { r in Text(coins: r.dailyFlow).numeric() }
+                    TableColumn(flow, value: \.dailyFlow) { r in Text(coins: r.dailyFlow).numeric() }
                     TableColumn(L("Domanda attesa", "Expected demand"), value: \.outlook) { r in
-                        Text(Fmt.percent(r.outlook * 100, digits: 0)).monospacedDigit()
-                            .foregroundStyle(abs(r.outlook) < 0.03 ? Color.muted : (r.outlook > 0 ? Color.profit : Color.loss))
+                        // Before a week of data every change would read 0%, which nobody measured.
+                        Text(known ? Fmt.percent(r.outlook * 100, digits: 0) : "—").monospacedDigit()
+                            .foregroundStyle(!known || abs(r.outlook) < 0.03 ? Color.muted : (r.outlook > 0 ? Color.profit : Color.loss))
+                            .help(known ? "" : L("tendenza dopo una settimana", "trend after a week"))
                     }
                     .width(110)
                 }

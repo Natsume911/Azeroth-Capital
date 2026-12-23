@@ -5,7 +5,7 @@
 import { useState } from "preact/hooks";
 import { Banknote, CircleDollarSign, ClockExclamationPoint, Droplet, Info, Package } from "lucide-preact";
 import { call } from "../bridge";
-import { L, Lf } from "../i18n";
+import { L, Lf, isOne } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useLoad, useStore } from "../store";
 import { engine, type CharacterSummary, type OwnAuctionInfo, type Position } from "../generated/engine";
@@ -219,13 +219,13 @@ function Holdings() {
                 icon={Banknote}
               />
               <MetricTile
-                title={L("Venduto in 7 giorni", "Sold in 7 days")}
+                title={L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days")}
                 value={<Coins copper={p.gold + p.goods_liquidation_value} />}
                 detail={L("oro in tasca più gli incassi, dopo il taglio, senza far crollare il prezzo", "gold on hand plus the takings, after the cut, without crashing the price")}
                 icon={Droplet}
                 help={L(
                   "L'oro in tasca più quanto incassi vendendo tutto in 7 giorni: conta il taglio della casa d'aste e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
-                  "Liquidation value accounts for the auction cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted.",
+                  "Your gold on hand plus what you would take by selling everything in 7 days: it counts the auction house cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted.",
                 )}
               />
               <MetricTile title={L("Oro", "Gold")} value={<Coins copper={p.gold} />} icon={CircleDollarSign} />
@@ -242,7 +242,7 @@ function Holdings() {
                           {Fmt.location(where)} <Coins copper={value} />
                         </span>
                       ))}
-                    {p.unvalued_units > 0 && <div>{Lf("{unvalued_units} unità non valutate", "{unvalued_units} units unvalued", { unvalued_units: p.unvalued_units })}</div>}
+                    {p.unvalued_units > 0 && <div>{isOne(p.unvalued_units) ? Lf("{n} unità senza prezzo", "{n} unit without a price", { n: p.unvalued_units }) : Lf("{n} unità senza prezzo", "{n} units without a price", { n: p.unvalued_units })}</div>}
                   </>
                 }
                 icon={Package}

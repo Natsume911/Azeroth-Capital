@@ -3,7 +3,7 @@
 
 import "./Demand.css";
 import { ChartColumn, RotateCcwClock, Users } from "lucide-preact";
-import { L, Lf } from "../i18n";
+import { L, Lf, isOne } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type DemandInfo, type DemandItemInfo, type LevelForecastInfo, type LevelPoint } from "../generated/engine";
@@ -12,6 +12,9 @@ import { Coins, EmptyState, ItemName, MetricTile, Panel, Spinner, Table, TileGri
 const pct = (share: number) => Fmt.ratio(share);
 /** Green up, red down, grey within `still` of zero. */
 const moveColor = (v: number, still: number) => (Math.abs(v) < still ? "var(--secondary)" : v > 0 ? "var(--profit)" : "var(--loss)");
+
+/** Whether a week of data says where the levels go: before it every change would read 0%, which nobody measured. */
+const trendKnown = (f: LevelForecastInfo) => f.level_velocity !== null;
 
 export function DemandPage() {
   const load = useLoad(() => engine.demand(market()), []);
@@ -28,12 +31,17 @@ export function DemandPage() {
               "Quanto ogni materiale viene consumato dalle creazioni di ciascuna fascia di livello, pesato su come le fasce stanno cambiando.",
               "How much each material is consumed by the crafts of each level range, weighted by how the ranges are moving.",
             )}
+            // What the crafts use, not what passes through the house: not «Sold/day» times the price.
+            flow={L("Usati al giorno, in oro", "Used a day, in gold")}
             rows={d.materials}
+            known={trendKnown(f)}
           />
           <ItemsPanel
             title={L("Oggetti delle fasce in crescita", "Items of the growing level ranges")}
             note={L("Equipaggiamento e consumabili richiesti dalle fasce di livello che stanno guadagnando compratori.", "Gear and consumables wanted by the level ranges gaining buyers.")}
+            flow={L("Oro al giorno", "Gold a day")}
             rows={d.rising_items}
+            known={trendKnown(f)}
           />
           <div class="dm-split">
             <Brackets f={f} />
@@ -71,10 +79,11 @@ function Metrics(p: { d: DemandInfo; f: LevelForecastInfo }) {
       <TileGrid>
         <MetricTile
           title={L("Livello mediano", "Median level")}
-          value={`${level(f.median_level)} → ${level(f.projected_median)}`}
+          value={f.projected_median !== null ? `${level(f.median_level)} → ${level(f.projected_median)}` : level(f.median_level)}
           detail={
-            Lf("oggi → tra {horizon} giorni", "today → in {horizon} days", { horizon }) +
-            (f.level_velocity !== null ? Lf(" · {level_velocity} livelli al giorno", " · {level_velocity} levels a day", { level_velocity: Fmt.signed(f.level_velocity, 2) }) : L(" · tendenza dopo una settimana", " · trend after a week"))
+            f.projected_median !== null && f.level_velocity !== null
+              ? Lf("oggi → tra {horizon} giorni", "today → in {horizon} days", { horizon }) + Lf(" · {level_velocity} livelli al giorno", " · {level_velocity} levels a day", { level_velocity: Fmt.signed(f.level_velocity, 2) })
+              : L("tendenza dopo una settimana", "trend after a week")
           }
           tint="var(--gold)"
           icon={Users}
@@ -95,7 +104,11 @@ function Metrics(p: { d: DemandInfo; f: LevelForecastInfo }) {
         <MetricTile
           title={L("Dati", "Data")}
           value={Fmt.int(d.profiles)}
-          detail={Lf("profili su {history_days} giorni", "profiles over {history_days} days", { history_days: Fmt.number(d.history_days, 0) })}
+          detail={
+            isOne(d.profiles)
+              ? L("rilevazione delle vendite finora", "reading of the sales so far")
+              : Lf("rilevazioni delle vendite in {days} giorni", "readings of the sales over {days} days", { days: Fmt.number(Math.max(1, d.history_days), 0) })
+          }
           icon={RotateCcwClock}
         />
       </TileGrid>
@@ -126,7 +139,7 @@ function Brackets(p: { f: LevelForecastInfo }) {
               </div>
               <span class="dm-share num">{pct(b.share)}</span>
               <span class="dm-change num" style={{ color: moveColor(change, 3) }}>
-                {Fmt.percent(change, true, 0)}
+                {trendKnown(f) ? Fmt.percent(change, true, 0) : "—"}
               </span>
             </div>
           );
@@ -222,7 +235,7 @@ function ArmorPanel(p: { f: LevelForecastInfo }) {
   );
 }
 
-function ItemsPanel(p: { title: string; note: string; rows: DemandItemInfo[] }) {
+function ItemsPanel(p: { title: string; note: string; flow: string; rows: DemandItemInfo[]; known: boolean }) {
   const columns: Column<DemandItemInfo>[] = [
     {
       key: "name",
@@ -237,14 +250,21 @@ function ItemsPanel(p: { title: string; note: string; rows: DemandItemInfo[] }) 
     { key: "range", title: L("Fascia", "Range"), num: true, width: 80, sort: byText((r) => r.main_bracket), render: (r) => r.main_bracket },
     { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, width: 110, sort: byNum((r) => r.sold_per_day), render: (r) => Fmt.sales(r.sold_per_day) },
     { key: "price", title: L("Prezzo", "Price"), num: true, width: 120, sort: byNum((r) => r.market_value), render: (r) => <Coins copper={r.market_value} /> },
-    { key: "flow", title: L("Oro al giorno", "Gold a day"), num: true, width: 130, sort: byNum((r) => r.daily_flow), render: (r) => <Coins copper={r.daily_flow} /> },
+    { key: "flow", title: p.flow, num: true, width: 150, sort: byNum((r) => r.daily_flow), render: (r) => <Coins copper={r.daily_flow} /> },
     {
       key: "outlook",
       title: L("Domanda attesa", "Expected demand"),
       num: true,
       width: 130,
       sort: byNum((r) => r.outlook),
-      render: (r) => <span style={{ color: moveColor(r.outlook, 0.03) }}>{Fmt.percent(r.outlook * 100, true, 0)}</span>,
+      render: (r) =>
+        p.known ? (
+          <span style={{ color: moveColor(r.outlook, 0.03) }}>{Fmt.percent(r.outlook * 100, true, 0)}</span>
+        ) : (
+          <span class="muted" title={L("tendenza dopo una settimana", "trend after a week")}>
+            —
+          </span>
+        ),
     },
   ];
   return (
