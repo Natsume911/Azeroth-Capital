@@ -277,7 +277,9 @@ struct WhereToFarmPanel: View {
         var text = f.pace
         if let name = f.character {
             let level = f.level.map { Lf(", livello {x}", ", level {x}", ["x": "\($0)"]) } ?? ""
-            text = f.measured > 0
+            text = !f.spots.isEmpty && f.spots.allSatisfy({ rate($0) != nil })
+                ? Lf("{who}: oro all'ora ai prezzi di questa casa d'aste; ogni riga dice da dove viene", "{who}: gold an hour at this auction house's prices; each row says where it comes from", ["who": "\(name)\(level)"])
+                : f.measured > 0
                 ? Lf("{name}{level}: oro all'ora dal tuo ritmo dove l'hai misurato, altrove valore a uccisione, ai prezzi di questa casa d'aste", "{name}{level}: gold an hour from your pace where you measured it, elsewhere worth a kill, at this auction house's prices", ["name": "\(name)", "level": "\(level)"])
                 : Lf("{name}{level}: valore a uccisione ai prezzi di questa casa d'aste · {pace}", "{name}{level}: worth a kill at this auction house's prices · {pace}", ["name": "\(name)", "level": "\(level)", "pace": "\(f.pace)"])
         }
@@ -306,10 +308,11 @@ struct WhereToFarmPanel: View {
                                 "What the loot of your sessions here made against what the catalogue expected of the same kills, at the same prices."))
                 }
                 Spacer()
-                // Gold an hour first where the character's own pace measured
-                // it; else what a kill is worth.
-                if let hour = s.perHour {
-                    Text(Fmt.coins(hour)).font(.acCallout.weight(.semibold)).monospacedDigit()
+                // Gold an hour first, with where it comes from; without it,
+                // what a kill is worth.
+                if let r = rate(s) {
+                    if r.about { Text(L("circa", "about")).font(.acCaption).foregroundStyle(Color.muted) }
+                    Text(Fmt.coins(r.hour)).font(.acCallout.weight(.semibold)).monospacedDigit()
                     Text(L("l'ora", "an hour")).font(.acCaption).foregroundStyle(Color.muted)
                 } else {
                     Text(Fmt.coins(s.perKill)).font(.acCallout.weight(.semibold)).monospacedDigit()
@@ -318,8 +321,8 @@ struct WhereToFarmPanel: View {
             }
             HStack(spacing: 6) {
                 WorldPlaceLine(place: s.place)
-                if s.perHour != nil {
-                    Text("· " + measuredOver(s.paceSessions) + " · " + Fmt.coins(s.perKill) + " " + WorldText.unit(s.kind))
+                if let r = rate(s) {
+                    Text("· " + r.words + " · " + Fmt.coins(s.perKill) + " " + WorldText.unit(s.kind))
                         .font(.acCaption).foregroundStyle(Color.muted).help(s.paceWords)
                 } else {
                     Text("· " + L("ritmo non misurato", "pace not measured") + " · " + Lf("su {windows} bottini", "from {windows} loot windows", ["windows": "\(s.windows)"])).font(.acCaption).foregroundStyle(Color.muted)
@@ -330,7 +333,7 @@ struct WhereToFarmPanel: View {
             }
             if open == s.key {
                 VStack(alignment: .leading, spacing: 2) {
-                    if s.perHour != nil { Text(s.paceWords).font(.acCaption).fixedSize(horizontal: false, vertical: true) }
+                    if rate(s) != nil { Text(s.paceWords).font(.acCaption).fixedSize(horizontal: false, vertical: true) }
                     Text(s.words).font(.acCaption).fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(s.top.enumerated()), id: \.offset) { _, t in
                         Text("\(Fmt.number(t.units, digits: 2)) × \(t.name)" + (t.unitValue.map { " · \(Fmt.coins($0)) " + L("l'uno", "each") } ?? " · " + L("senza prezzo", "no price")))
@@ -344,6 +347,20 @@ struct WhereToFarmPanel: View {
             }
         }
         .padding(.vertical, 3)
+    }
+
+    /// A spot's gold an hour and where it comes from: `here` (the
+    /// character's sessions on it), `yours` (its pace on other spots) or
+    /// `typical` (nobody measured it: arithmetic at a usual pace, from `low`
+    /// to `high`). Nil when the engine gives no figure for it.
+    private func rate(_ s: FarmSpotDto) -> (hour: Int64, words: String, about: Bool)? {
+        if let hour = s.perHour { return (hour, measuredOver(s.paceSessions), false) }
+        guard s.hour > 0 else { return nil }
+        if s.basis == "yours" { return (s.hour, L("al tuo ritmo in altri posti", "at your pace on other spots"), true) }
+        let words = s.low < s.high
+            ? Lf("non misurato: da {low} a {high}", "not measured: {low} to {high}", ["low": Fmt.coins(s.low), "high": Fmt.coins(s.high)])
+            : L("ritmo non misurato", "pace not measured")
+        return (s.hour, words, true)
     }
 
     /// «misurato su 3 sessioni» / «measured over 3 sessions».

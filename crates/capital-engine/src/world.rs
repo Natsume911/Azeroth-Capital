@@ -39,10 +39,10 @@ use capital_core::item::{clean_text, Binding, MAX_NAME};
 use capital_core::market::MarketKey;
 use capital_core::merchant::{compare_builds, SeenOffer};
 use capital_core::world::{
-    chance_text, drop_chance, farm_value, gathering_of_spell, level_fits, node_skill, skinning_skill, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant, CatalogueOffer, CatalogueSource, CatalogueTrainer,
-    CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS,
+    chance_text, drop_chance, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, skinning_skill, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
+    CatalogueOffer, CatalogueSource, CatalogueTrainer, CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS, SURE_HERE, SURE_TYPICAL, SURE_YOURS, TYPICAL_CASTS, TYPICAL_HIGH, TYPICAL_KILLS, TYPICAL_LOW, TYPICAL_OPENINGS,
 };
-use capital_core::session::{self as session, FarmSession, PacedSource, SourceKey};
+use capital_core::session::{self as session, FarmSession, SourceKey};
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_sources::eglink::{self, CreatureDetailsFile, CreaturesFile, LootFile, NpcsFile, ObjectDetailsFile, TrainersFile, VendorsFile};
 use capital_store::{FetchLog, Store, WorldFile};
@@ -951,7 +951,8 @@ pub struct FarmSpot {
     pub level_min: Option<u32>,
     pub level_max: Option<u32>,
     /// A kill's (an opening's) worth while the market takes every unit,
-    /// coins included.
+    /// coins included, a creature's own counts weighed with its level's
+    /// average ([`capital_core::world::shrunk_worth`]).
     pub per_kill: i64,
     pub coins: i64,
     /// Kills a day before the first item valued at auction is past the
@@ -976,11 +977,21 @@ pub struct FarmSpot {
     /// it ([`capital_core::session::pace`]).
     pub pace: Option<f64>,
     pub pace_sessions: u32,
-    /// Gold an hour at that pace, at this house's prices with the market's
-    /// cap ([`capital_core::session::gold_per_hour`]); never without a pace.
+    /// Gold an hour the character measured here: all the loot of its
+    /// sessions on this spot over their minutes, at this house's prices
+    /// with the market's cap; never without a pace.
     pub per_hour: Option<i64>,
-    /// «il tuo ritmo: 46 uccisioni l'ora, su 2 sessioni», else «ritmo non
-    /// misurato».
+    /// Gold an hour of the spot and where it comes from (`basis`): `here`
+    /// (measured on it), `yours` (the character's pace on other spots) or
+    /// `typical` (nobody's measure: arithmetic at a kill a minute, from
+    /// `low` to `high`; elsewhere both are `hour`).
+    pub hour: i64,
+    pub low: i64,
+    pub high: i64,
+    pub basis: String,
+    /// The line that says it: «il tuo ritmo: 46 uccisioni l'ora, su 2
+    /// sessioni: circa 6g l'ora», «al tuo ritmo in altri posti (…)», «a 60
+    /// uccisioni l'ora: circa 1g 20s (da 80s a 1g 80s)».
     pub pace_words: String,
     /// What the loot of the character's sessions here made against what
     /// the catalogue expected of the same kills, at the same prices (with
@@ -989,6 +1000,29 @@ pub struct FarmSpot {
     /// A gathering profession the character lacks for it (the goal's
     /// lever; [`Engine::farm_index`] lists none such).
     pub needs: Option<String>,
+}
+
+/// A spot the character farmed, wherever it is: its sessions there, all
+/// their loot over all their minutes (World.lua `W.Farmed`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct FarmedSpot {
+    /// The catalogue's key where it knows the source, else the addon's.
+    pub key: String,
+    /// `creature`, `herbalism`, `mining`, `fishing`, `skinning`.
+    pub kind: String,
+    pub name: String,
+    pub place: WorldPlace,
+    pub count: u64,
+    pub active_secs: i64,
+    pub sessions: u32,
+    /// Once ten active minutes back it.
+    pub pace: Option<f64>,
+    /// What a loot window of its sessions made, weighed with what the
+    /// catalogue says of the same kills, and the market's cap on it.
+    pub per_kill: i64,
+    pub cap_kills: Option<u64>,
+    pub after_cap: Option<i64>,
+    pub per_hour: Option<i64>,
 }
 
 /// One of the character's farming sessions, as «Le tue sessioni» lists it.
@@ -1029,6 +1063,9 @@ pub struct FarmIndex {
     pub character: Option<String>,
     pub level: Option<u32>,
     pub spots: Vec<FarmSpot>,
+    /// Every spot the character farmed, listed above or not: what the
+    /// goal's odds rest on ([`crate::zero`]).
+    pub farmed: Vec<FarmedSpot>,
     /// Why the list is empty, when it is.
     pub empty_note: Option<String>,
     /// What the list leaves out and why.
@@ -1058,7 +1095,7 @@ pub const FARM_SESSIONS_SHOWN: usize = 10;
 const FARM_SESSIONS_READ: usize = 200;
 
 /// The addon's keys of a catalogue source (Sessions.lua): a creature's
-/// corpse `c<npc>`, its skinning `s<npc>`, a node `o<object>` (and the
+/// corpse `c<npc>`, its skinning `s<npc>`, a node `o<object>` (then the
 /// herb or vein by the item it gives most of, `h<item>` / `m<item>`, where
 /// the client did not name the node), a fishing spot `f<map>`.
 fn own_keys(s: &CatalogueSource, main_item: Option<ItemId>) -> Vec<String> {
@@ -1141,14 +1178,43 @@ impl Engine {
     /// when the game's rules say it; fishing spots when it fishes. Each
     /// valued by [`capital_core::world::farm_value`] (the house's one
     /// valuation, the market's cap), with at least
-    /// [`capital_core::world::MIN_FARM_WINDOWS`] windows; the best a kill
-    /// first, [`FARM_TOP`] of them, and every place the character's own
-    /// pace measured. Gold an hour only from that pace (the addon's
-    /// sessions and the Yield addon's, [`capital_core::session`]), never a
-    /// guessed rate; the character's sessions valued at their day's prices,
+    /// [`capital_core::world::MIN_FARM_WINDOWS`] windows, a creature's worth
+    /// weighed with its level's average
+    /// ([`capital_core::world::shrunk_worth`]); the most an hour first,
+    /// [`FARM_TOP`] of them, and every place the character's own pace
+    /// measured. Gold an hour is what the character's sessions there made
+    /// (the addon's and the Yield addon's, [`capital_core::session`]), else
+    /// its pace elsewhere, else arithmetic said as such with its range
+    /// (`basis`); the character's sessions valued at their day's prices,
     /// and against the catalogue with three of them or more.
     pub fn farm_index(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp) -> Result<FarmIndex> {
         self.farm_index_with(market, character_id, now, false)
+    }
+
+    /// The pace of each kind (`kill`, `gathering`, `fishing`; an active
+    /// hour) over the account's farming sessions, for the spots never
+    /// farmed: the recent ones ([`session::recency`]) and, for the kills,
+    /// those near the character's `level` first ([`session::nearness`]);
+    /// kills the character's own, gatherings and fishing every character's
+    /// (Goal.lua `G.Pooled`).
+    pub(crate) fn pooled_paces(&self, character_id: &str, level: u32, now: Timestamp) -> Result<HashMap<&'static str, f64>> {
+        let sessions = self.db().farm_sessions(None, 0)?;
+        // The weighed count and time, and the real time (measured or not is
+        // what the real minutes say).
+        let mut sums: HashMap<&'static str, (f64, f64, i64)> = HashMap::new();
+        for (s, _) in &sessions {
+            for kind in ["kill", "gathering", "fishing"] {
+                let n = s.count_of(kind);
+                if n > 0 && (kind != "kill" || s.character_id == character_id) {
+                    let e = sums.entry(kind).or_default();
+                    let w = session::recency(s.ended_at, now) * if kind == "kill" { session::nearness(s.level, level) } else { 1.0 };
+                    e.0 += n as f64 * w;
+                    e.1 += s.active_secs as f64 * w;
+                    e.2 += s.active_secs;
+                }
+            }
+        }
+        Ok(sums.into_iter().filter(|(_, (_, t, real))| *t > 0.0 && session::pace(1, *real).is_some()).map(|(k, (n, t, _))| (k, n * 3_600.0 / t)).collect())
     }
 
     /// [`Engine::farm_index`]; `lacking`: the herbs and veins of a
@@ -1172,8 +1238,8 @@ impl Engine {
             level: character.map(|c| c.level).filter(|l| *l > 0),
             rules: tr(
                 &settings,
-                "Creature fino a 2 livelli sopra il personaggio e 5 sotto; esclusi élite e rari (i dati del personaggio non dicono ancora se li regge). Erbe e vene secondo l'abilità che ha, pesca se pesca. Nessuna zona che parte da più di 2 livelli sopra il suo. Solo fonti con almeno 10 bottini registrati.",
-                "Creatures up to 2 levels above the character and 5 below; elites and rares left out (the character's data does not say yet whether it handles them). Herbs and veins by the skill it has, fishing if it fishes. No zone that starts more than 2 levels above its own. Only sources with at least 10 loot windows recorded.",
+                "Creature fino a 2 livelli sopra il personaggio, e più basse quando rendono di più; esclusi élite e rari (i dati del personaggio non dicono ancora se li regge). Erbe e vene secondo l'abilità che ha, pesca se pesca. Nessuna zona che parte da più di 2 livelli sopra il suo. Solo fonti con almeno 10 bottini registrati: con pochi bottini conta di più la media delle creature di quel livello.",
+                "Creatures up to 2 levels above the character, and lower ones when they pay more; elites and rares left out (the character's data does not say yet whether it handles them). Herbs and veins by the skill it has, fishing if it fishes. No zone that starts more than 2 levels above its own. Only sources with at least 10 loot windows recorded: with few of them the average of the creatures of that level counts more.",
             ),
             pace: tr(&settings, "ritmo non misurato", "pace not measured"),
             credit: credit(&settings),
@@ -1195,13 +1261,12 @@ impl Engine {
         let sources = db.world_sources(None)?;
         let drops = db.world_drops()?;
         // The character's farming sessions (the addon's, and the Yield
-        // addon's that do not overlap them), the newest, and each source's
-        // totals the addon keeps.
+        // addon's that do not overlap them), the newest.
         let mut farm_sessions = drop_overlaps(db.farm_sessions(Some(&c.id), 0)?);
         let excess = farm_sessions.len().saturating_sub(FARM_SESSIONS_READ);
         farm_sessions.drain(..excess);
-        let farm_totals: HashMap<String, session::FarmTotal> = db.farm_totals(&c.id)?.into_iter().map(|t| (t.key.clone(), t)).collect();
         drop(db);
+        let paces = self.pooled_paces(&c.id, level, now)?;
         let cut = book.as_ref().map(|b| b.fees.cut_bps).unwrap_or_else(|| settings.fees_for(market.house).cut_bps);
         let share = settings.market_share;
         // An item at this house's one valuation, `ask` the price it is
@@ -1222,10 +1287,25 @@ impl Engine {
             }
         };
         let today = |id: ItemId| book.as_ref().and_then(|b| b.craft_sale_price(id));
+        // A source's own worth, from its loot alone, and its items.
+        let worth = |s: &CatalogueSource| -> Option<(FarmValue, Vec<FarmItem>)> {
+            let farm: Vec<FarmItem> = drops.get(&s.key)?.iter().map(|d| item_at(d.item_id, d.quantity, d.windows, d.drops, d.quest, today(d.item_id))).collect();
+            Some((farm_value(s.windows, s.looked, s.empty, s.copper_per_window(), &farm, cut, share), farm))
+        };
+        // The level whose average a source is weighed with: a creature's
+        // that is no elite nor rare (a node gives nearly the same each
+        // time, and an elite is not of its level's kind).
+        let level_of = |s: &CatalogueSource| -> Option<u32> {
+            let cr = creatures.get(&s.id).filter(|cr| drop_kind(s) == "creature" && s.spell.is_none() && !cr.tough())?;
+            cr.level_max.or(s.level_max).filter(|l| *l > 0)
+        };
+        let rows: Vec<(u32, i64, u64)> = sources.iter().filter(|(s, _)| s.windows >= MIN_FARM_WINDOWS).filter_map(|(s, _)| Some((level_of(s)?, worth(s)?.0.per_kill, s.windows))).collect();
+        let averages = level_averages(&rows);
+        // What it is shown as worth: its own weighed with its level's
+        // average.
+        let shown = |s: &CatalogueSource, v: FarmValue| -> FarmValue { v.weighed(s.windows, level_of(s).and_then(|l| averages.get(&level_band(l)).copied())) };
         let value = |s: &CatalogueSource| -> Option<(FarmValue, Vec<FarmLoot>)> {
-            let list = drops.get(&s.key)?;
-            let farm: Vec<FarmItem> = list.iter().map(|d| item_at(d.item_id, d.quantity, d.windows, d.drops, d.quest, today(d.item_id))).collect();
-            let v = farm_value(s.windows, s.looked, s.empty, s.copper_per_window(), &farm, cut, share);
+            let (v, farm) = worth(s)?;
             let mut top: Vec<FarmLoot> = farm
                 .iter()
                 .zip(v.units.iter().zip(v.values.iter()))
@@ -1238,32 +1318,21 @@ impl Engine {
         };
         let skins: HashMap<u32, &CatalogueSource> = sources.iter().map(|(s, _)| s).filter(|s| s.kind == "npc" && s.spell.and_then(gathering_of_spell) == Some("skinning")).map(|s| (s.id, s)).collect();
         let skinning = gathering_rank(c, "skinning");
-        // The character's own count of a source's keys: the addon's totals
-        // (else its sessions here) and the Yield sessions'; (count, active
-        // seconds, sessions).
-        let measured = |keys: &[String]| -> (u64, i64, u32) {
-            let (mut n, mut t, mut k) = (0u64, 0i64, 0u32);
-            for key in keys {
-                let own = farm_totals.get(key);
-                if let Some(tot) = own {
-                    n += tot.count;
-                    t += tot.active_secs;
-                    k += tot.sessions;
+        // The catalogue's source of each key the addon writes: a herb or a
+        // vein the client did not name is the node that gives most of it,
+        // the one seen most (World.lua `W.Farmed`).
+        let mut by_own: HashMap<String, &CatalogueSource> = HashMap::new();
+        for (s, _) in &sources {
+            for (i, key) in own_keys(s, main_item(drops.get(&s.key))).into_iter().enumerate() {
+                if i > 0 && s.windows < MIN_FARM_WINDOWS {
+                    continue;
                 }
-                for (fs, origin) in &farm_sessions {
-                    if own.is_some() && origin == "addon" {
-                        continue;
-                    }
-                    if let Some(x) = fs.sources.iter().find(|x| &x.key == key) {
-                        n += x.count;
-                        t += fs.active_secs;
-                        k += 1;
-                    }
+                let e = by_own.entry(key).or_insert(s);
+                if (s.windows, std::cmp::Reverse(s.id)) > (e.windows, std::cmp::Reverse(e.id)) {
+                    *e = s;
                 }
             }
-            (n, t, k)
-        };
-        let keys_of = |src: &CatalogueSource| own_keys(src, main_item(drops.get(&src.key)));
+        }
         // The map a source is on most (the one its spot is on).
         let main_map = |src: &CatalogueSource| -> Option<u32> {
             let mut by: std::collections::BTreeMap<u32, usize> = Default::default();
@@ -1283,6 +1352,81 @@ impl Engine {
             if let (Some(lo), Some(m), false) = (cr.level_min.or(s.level_min), main_map(s), cr.tough()) {
                 creature_mins.entry(m).or_default().push(lo);
             }
+        }
+        // What the character farmed: a spot is the source its session had
+        // most of, its worth all the loot of those sessions (at this
+        // house's prices of today), a loot window of it weighed with what
+        // the catalogue says of the same kills, so a lucky drop in ten
+        // minutes does not make an hour.
+        let mut by_spot: BTreeMap<String, Vec<&FarmSession>> = BTreeMap::new();
+        for (fs, _) in &farm_sessions {
+            if let Some(main) = fs.main_source() {
+                by_spot.entry(by_own.get(&main.key).map_or(&main.key, |s| &s.key).clone()).or_default().push(fs);
+            }
+        }
+        let mut farmed: BTreeMap<String, FarmedSpot> = BTreeMap::new();
+        for (key, list) in &by_spot {
+            let Some(last) = list.iter().max_by_key(|fs| fs.ended_at) else { continue };
+            let main = last.main_source().map(|m| m.key.as_str()).unwrap_or_default();
+            let source = by_own.get(main).copied();
+            let (kind, pace_kind) = match (source.map(drop_kind), SourceKey::parse(main)) {
+                (Some(k), Some(p)) => (k, p.kind()),
+                (None, Some(p)) => (
+                    match p {
+                        SourceKey::Creature(_) => "creature",
+                        SourceKey::Skinning(_) => "skinning",
+                        SourceKey::Ore(_) => "mining",
+                        SourceKey::Fishing(_) => "fishing",
+                        _ => "herbalism",
+                    },
+                    p.kind(),
+                ),
+                _ => continue,
+            };
+            // The windows of the spot's own source, and all the loot.
+            let mine = |fs: &FarmSession| -> u64 { fs.sources.iter().filter(|x| x.count > 0 && (x.key == main || by_own.get(&x.key).is_some_and(|s| &s.key == key))).map(|x| x.count).sum() };
+            let count: u64 = list.iter().map(|fs| mine(fs)).sum();
+            let active_secs: i64 = list.iter().map(|fs| fs.active_secs).sum();
+            let coins_all: i64 = list.iter().map(|fs| fs.coins.max(0)).sum();
+            let mut loot: BTreeMap<ItemId, u64> = BTreeMap::new();
+            let (mut said, mut seen) = (0.0f64, 0u64);
+            for fs in list {
+                for (item, units) in fs.items() {
+                    *loot.entry(item).or_default() += units;
+                }
+                for x in &fs.sources {
+                    let Some(v) = by_own.get(&x.key).and_then(|s| Some(shown(s, worth(s)?.0))) else { continue };
+                    said += x.count as f64 * v.per_kill as f64;
+                    if SourceKey::parse(&x.key).is_some_and(|k| k.kind() == pace_kind) {
+                        seen += x.count;
+                    }
+                }
+            }
+            let mut f = FarmedSpot {
+                key: key.clone(),
+                kind: kind.to_string(),
+                count,
+                active_secs,
+                sessions: list.len() as u32,
+                pace: session::pace(count, active_secs),
+                ..Default::default()
+            };
+            f.name = match (source, SourceKey::parse(main)) {
+                (Some(s), _) => source_name(s, &creatures, &objects, &|i| items.get(&i).map(|x| x.name.clone()).unwrap_or_else(|| format!("#{i}")), &zones, &settings),
+                (None, Some(SourceKey::Herb(i) | SourceKey::Ore(i))) if items.contains_key(&i) => items[&i].name.clone(),
+                _ => zone_name(&zones, last.map_id),
+            };
+            // Where it is: the spot on the map of the last session there.
+            let spot = source.and_then(|s| s.spot()).filter(|p| p.0 == last.map_id);
+            f.place = place(&zones, Some(last.map_id), spot.map(|p| p.1), spot.map(|p| p.2), &f.name);
+            if let Some(pace) = f.pace {
+                let farm: Vec<FarmItem> = loot.iter().map(|(item, units)| item_at(*item, *units, count, 0, false, today(*item))).collect();
+                let own = farm_value(count, 0, 0, coins_all as f64 / count as f64, &farm, cut, share);
+                let v = own.weighed(count, (seen > 0).then(|| said / seen as f64));
+                (f.per_kill, f.cap_kills, f.after_cap) = (v.per_kill, v.cap_kills, v.after_cap);
+                f.per_hour = Some((session::hour_worth(pace, f.per_kill, f.cap_kills, f.after_cap) + 0.5).floor() as i64);
+            }
+            farmed.insert(key.clone(), f);
         }
         let mut floors: HashMap<u32, Option<u32>> = HashMap::new();
         let mut spots: Vec<FarmSpot> = Vec::new();
@@ -1341,16 +1485,17 @@ impl Engine {
                 }
                 _ => continue,
             };
-            let Some((mut v, mut top)) = value(s) else { continue };
-            let kill_v = v.clone();
-            let mut skin_part: Option<(&CatalogueSource, FarmValue)> = None;
+            let Some((own, mut top)) = value(s) else { continue };
+            if own.per_kill <= 0 {
+                continue;
+            }
+            let mut v = shown(s, own);
             // A corpse the character skins at its level: the skins too.
             let mut skinned = false;
             if kind == "creature" {
                 if let (Some(rank), Some(skin), Some(hi)) = (skinning, skins.get(&s.id), hi) {
                     if rank >= skinning_skill(hi) {
                         if let Some((sv, stop)) = value(skin) {
-                            skin_part = Some((*skin, sv.clone()));
                             skinned = true;
                             v.cap_kills = match (v.cap_kills, sv.cap_kills) {
                                 (Some(a), Some(b)) => Some(a.min(b)),
@@ -1369,9 +1514,6 @@ impl Engine {
                         }
                     }
                 }
-            }
-            if v.per_kill <= 0 {
-                continue;
             }
             let spot = s.spot();
             let mut f = FarmSpot {
@@ -1397,37 +1539,66 @@ impl Engine {
                 pace: None,
                 pace_sessions: 0,
                 per_hour: None,
+                hour: 0,
+                low: 0,
+                high: 0,
+                basis: String::new(),
                 pace_words: out.pace.clone(),
                 ratio: None,
                 needs,
             };
             f.words = spot_words(&settings, &f);
-            // The character's own pace here, and the gold an hour it makes
-            // (the skins apart, at their own pace).
-            let (n, t, k) = measured(&keys_of(s));
-            f.pace = session::pace(n, t);
-            if let Some(p) = f.pace {
-                let mut paced = vec![PacedSource { count: n, active_secs: t, per_kill: kill_v.per_kill, cap_kills: kill_v.cap_kills, after_cap: kill_v.after_cap }];
-                if let Some((skin, sv)) = &skin_part {
-                    let (sn, st, _) = measured(&keys_of(skin));
-                    paced.push(PacedSource { count: sn, active_secs: st, per_kill: sv.per_kill, cap_kills: sv.cap_kills, after_cap: sv.after_cap });
+            // What the character's sessions made here an hour, else what its
+            // pace on other spots would, else arithmetic with its range.
+            let (kinds, typical) = match kind {
+                "herbalism" | "mining" => ("gathering", TYPICAL_OPENINGS),
+                "fishing" => ("fishing", TYPICAL_CASTS),
+                _ => ("kill", TYPICAL_KILLS),
+            };
+            let at = |pace: f64| (session::hour_worth(pace, v.per_kill, v.cap_kills, v.after_cap) + 0.5).floor() as i64;
+            let words = |pace: f64| -> String { trf(&settings, "{pace} {many} l'ora", "{pace} {many} an hour", &[("pace", &((pace + 0.5).floor() as i64)), ("many", &unit_words(&settings, kind).1)]) };
+            let gold = |v: i64| coins(&settings.language, v);
+            match (farmed.get(&s.key).filter(|o| o.per_hour.is_some()), paces.get(kinds)) {
+                (Some(own), _) => {
+                    let hour = own.per_hour.unwrap_or(0);
+                    (f.pace, f.pace_sessions, f.per_hour) = (own.pace, own.sessions, own.per_hour);
+                    (f.hour, f.low, f.high, f.basis) = (hour, hour, hour, "here".into());
+                    let values: [(&str, &dyn std::fmt::Display); 3] = [("pace", &words(own.pace.unwrap_or(0.0))), ("k", &own.sessions), ("gold", &gold(hour))];
+                    f.pace_words = if own.sessions == 1 {
+                        trf(&settings, "il tuo ritmo: {pace}, su 1 sessione: circa {gold} l'ora", "your pace: {pace}, from 1 session: about {gold} an hour", &values)
+                    } else {
+                        trf(&settings, "il tuo ritmo: {pace}, su {k} sessioni: circa {gold} l'ora", "your pace: {pace}, from {k} sessions: about {gold} an hour", &values)
+                    };
                 }
-                f.pace_sessions = k;
-                f.per_hour = session::gold_per_hour(&paced);
-                let (_, many) = unit_words(&settings, &f.kind);
-                let pace = (p + 0.5).floor() as i64;
-                let gold = coins(&settings.language, f.per_hour.unwrap_or(0));
-                let values: [(&str, &dyn std::fmt::Display); 4] = [("pace", &pace), ("many", &many), ("k", &k), ("gold", &gold)];
-                f.pace_words = if k == 1 {
-                    trf(&settings, "il tuo ritmo: {pace} {many} l'ora, su 1 sessione: circa {gold} l'ora", "your pace: {pace} {many} an hour, from 1 session: about {gold} an hour", &values)
-                } else {
-                    trf(&settings, "il tuo ritmo: {pace} {many} l'ora, su {k} sessioni: circa {gold} l'ora", "your pace: {pace} {many} an hour, from {k} sessions: about {gold} an hour", &values)
-                };
+                (None, Some(pace)) => {
+                    let hour = at(*pace);
+                    (f.hour, f.low, f.high, f.basis) = (hour, hour, hour, "yours".into());
+                    f.pace_words = trf(&settings, "al tuo ritmo in altri posti ({pace}): circa {gold} l'ora", "at your pace on other spots ({pace}): about {gold} an hour", &[("pace", &words(*pace)), ("gold", &gold(hour))]);
+                }
+                (None, None) => {
+                    (f.hour, f.low, f.high, f.basis) = (at(typical), at(typical * TYPICAL_LOW), at(typical * TYPICAL_HIGH), "typical".into());
+                    f.pace_words = trf(&settings, "a {pace}: circa {gold} (da {low} a {high})", "at {pace}: about {gold} ({low} to {high})", &[("pace", &words(typical)), ("gold", &gold(f.hour)), ("low", &gold(f.low)), ("high", &gold(f.high))]);
+                }
             }
             spots.push(f);
         }
         self.farm_sessions_into(&mut out, &mut spots, &farm_sessions, &FarmPrices { market, now, cut, share, item_at: &item_at, today: &today, sources: &sources, drops: &drops, zones: &zones, settings: &settings })?;
-        spots.sort_by(|a, b| b.per_kill.cmp(&a.per_kill).then(b.windows.cmp(&a.windows)).then(a.key.cmp(&b.key)));
+        // The most an hour first, each by how sure it is; of like value the
+        // lower level.
+        let ranked: Vec<(f64, Option<u32>, &str)> = spots
+            .iter()
+            .map(|s| {
+                let sure = match s.basis.as_str() {
+                    "here" => SURE_HERE,
+                    "yours" => SURE_YOURS,
+                    _ => SURE_TYPICAL,
+                };
+                (s.hour as f64 * sure, s.level_max, s.key.as_str())
+            })
+            .collect();
+        let order = order_spots(&ranked, level);
+        let mut taken: Vec<Option<FarmSpot>> = spots.into_iter().map(Some).collect();
+        let mut spots: Vec<FarmSpot> = order.into_iter().filter_map(|i| taken[i].take()).collect();
         // The best FARM_TOP, and every place the character's pace measured
         // (and the best FARM_TOP of a skill it lacks, when asked).
         let (mut rank, mut other) = (0, 0);
@@ -1455,6 +1626,7 @@ impl Engine {
             ));
         }
         out.spots = spots;
+        out.farmed = farmed.into_values().collect();
         Ok(out)
     }
 }
@@ -1731,6 +1903,8 @@ impl Engine {
                     xp: if key.starts_with('c') { count as i64 * 410 } else { count as i64 * 90 },
                     repairs,
                     sources: vec![session::SessionSource { key: key.into(), count, coins, items }],
+                    level: Some(liraen.level),
+                    group: Some(false),
                 }
             };
             let sessions = vec![
@@ -1928,11 +2102,11 @@ mod tests {
         assert_eq!(f.level, Some(42));
         assert!(f.priced && f.has_catalogue && f.empty_note.is_none());
         assert_eq!(f.pace, "pace not measured");
+        assert!(f.spots.iter().all(|s| s.hour > 0 && s.low <= s.hour && s.hour <= s.high), "gold an hour on every row: {:?}", f.spots.iter().map(|s| (&s.name, s.hour)).collect::<Vec<_>>());
         assert!(f.rules.contains("elites and rares left out"));
         let names: Vec<&str> = f.spots.iter().map(|s| s.name.as_str()).collect();
         assert!(!names.contains(&"Ironstone Warden (demo)"), "no elite: {names:?}");
         assert!(names.contains(&"Moonpetal Bush (demo)"), "the character gathers herbs: {names:?}");
-        assert!(f.spots.windows(2).all(|w| w[0].per_kill >= w[1].per_kill), "the best a kill first");
         let bush = f.spots.iter().find(|s| s.kind == "herbalism").unwrap();
         assert_eq!(bush.skill_note.as_deref(), Some("skill needed not known"));
         assert!(bush.words.starts_with("about ") && bush.words.contains(" a node (from 48 nodes)"), "{}", bush.words);
@@ -1940,6 +2114,18 @@ mod tests {
         assert_eq!(golem.place.zone.as_deref(), Some("Stranglethorn Vale"));
         assert!(golem.per_kill > golem.coins && golem.coins > 0, "{golem:?}");
         assert!(golem.top.iter().any(|t| t.item_id == 900_006));
+        // A twin that never farmed: arithmetic said as such, with its range,
+        // and never a measure.
+        let mut twin = e.db().characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+        twin.id = "demo-new".into();
+        e.db().upsert_character(&twin).unwrap();
+        let t = e.farm_index(&m, Some("demo-new"), NOW).unwrap();
+        assert!(t.farmed.is_empty() && t.measured == 0);
+        let golem = t.spots.iter().find(|s| s.name == "Ironstone Golem (demo)").unwrap();
+        assert_eq!((golem.basis.as_str(), golem.per_hour, golem.pace), ("typical", None, None));
+        assert_eq!(golem.hour, capital_core::session::hour_worth(60.0, golem.per_kill, golem.cap_kills, golem.after_cap).round() as i64);
+        assert!(golem.low < golem.hour && golem.hour < golem.high, "{golem:?}");
+        assert!(golem.pace_words.starts_with("at 60 kills an hour: about "), "{}", golem.pace_words);
         // Without herbalism and at level 10 nothing fits.
         let mut c = e.db().characters().unwrap().into_iter().find(|c| !c.profile_only()).unwrap();
         c.level = 10;
@@ -1960,17 +2146,27 @@ mod tests {
         // 148 kills in 7,680 active seconds: 69 an hour.
         let pace = stalker.pace.unwrap();
         assert!((pace - 148.0 * 3_600.0 / 7_680.0).abs() < 1e-9, "{pace}");
-        let v = capital_core::session::hour_worth(pace, stalker.per_kill, stalker.cap_kills, stalker.after_cap);
-        assert_eq!(stalker.per_hour, Some((v + 0.5).floor() as i64));
+        // All the loot of those sessions over their minutes, a kill of it
+        // weighed with 30 of the catalogue's.
+        let here = f.farmed.iter().find(|s| s.key == stalker.key).unwrap();
+        assert_eq!((here.count, here.active_secs, here.sessions, here.pace), (148, 7_680, 3, stalker.pace));
+        assert_eq!(here.per_hour, Some((capital_core::session::hour_worth(pace, here.per_kill, here.cap_kills, here.after_cap) + 0.5).floor() as i64));
+        assert_eq!(stalker.per_hour, here.per_hour);
+        assert_eq!(f.farmed.len(), 2, "the stalkers and the bushes: {:?}", f.farmed);
         assert_eq!(stalker.pace_sessions, 3);
         assert!(stalker.pace_words.starts_with("your pace: 69 kills an hour, from 3 sessions: about "), "{}", stalker.pace_words);
         assert!(stalker.ratio.is_some() && stalker.pace_words.contains("of the expected"), "three sessions: the evidence: {}", stalker.pace_words);
         // The bush: 38 nodes in 25 minutes.
         let bush = f.spots.iter().find(|s| s.kind == "herbalism").unwrap();
         assert!((bush.pace.unwrap() - 38.0 * 3_600.0 / 1_500.0).abs() < 1e-9 && bush.pace_sessions == 1 && bush.ratio.is_none());
-        // The golem was never farmed: no gold an hour is said.
+        // The golem was never farmed: the pace on other creatures, said as
+        // such, never as measured there.
         let golem = f.spots.iter().find(|s| s.name == "Ironstone Golem (demo)").unwrap();
-        assert_eq!((golem.pace, golem.per_hour, golem.pace_words.as_str()), (None, None, "pace not measured"));
+        assert_eq!((golem.pace, golem.per_hour, golem.basis.as_str()), (None, None, "yours"));
+        let pooled = e.pooled_paces("demo-liraen", 42, NOW).unwrap()["kill"];
+        assert_eq!(golem.hour, (capital_core::session::hour_worth(pooled, golem.per_kill, golem.cap_kills, golem.after_cap) + 0.5).floor() as i64);
+        assert!(golem.pace_words.starts_with("at your pace on other spots (69 kills an hour): about "), "{}", golem.pace_words);
+        assert_eq!((stalker.basis.as_str(), stalker.hour), ("here", stalker.per_hour.unwrap()));
         assert_eq!(f.measured, 2);
         // «Le tue sessioni»: newest first, an hour of loot less the repair.
         let last = &f.sessions[0];

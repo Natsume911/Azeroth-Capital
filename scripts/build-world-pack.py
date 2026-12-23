@@ -67,7 +67,7 @@ ATTRIBUTION = "Data from Efficient Games (https://efficient.games), licensed und
 
 BUDGET = 2_000_000
 MAX_SOURCES = 5  # an item's sources in S
-MIN_FARM_WINDOWS = 5  # a farm spot needs this many loot windows
+MIN_FARM_WINDOWS = 10  # a farm spot needs this many loot windows (the app's and the addon's own minimum)
 
 
 # ---------------------------------------------------------------- download

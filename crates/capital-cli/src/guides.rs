@@ -28,7 +28,7 @@ use capital_core::item::{ItemInfo, Quality};
 use capital_core::leveling::SkillRecipe;
 use capital_core::market::{House, MarketKey, Region};
 use capital_core::pricing::PriceBook;
-use capital_core::world::{farm_value, gathering_of_spell, node_skill, CatalogueDrop, CatalogueSource, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS};
+use capital_core::world::{farm_value, gathering_of_spell, level_averages, level_band, node_skill, CatalogueDrop, CatalogueSource, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS};
 use capital_core::ItemId;
 use capital_engine::leveling::{path_for_anyone, RecipeMerchant, PROFESSIONS};
 use capital_engine::Settings;
@@ -667,6 +667,16 @@ pub fn farming(settings: &Settings, m: &Market, houses: &[&str], world: &WorldCa
     // The places, once: (band, name, zone, levels, skill, source).
     type Place<'a> = (String, String, String, Option<(u32, u32)>, Option<u32>, &'a CatalogueSource);
     let mut places: Vec<Place> = Vec::new();
+    // Every creature that is no elite nor rare, with its highest level.
+    let creature_levels: Vec<(&CatalogueSource, u32)> = world
+        .sources
+        .iter()
+        .filter(|s| s.windows >= MIN_FARM_WINDOWS && s.kind == "npc" && s.spell.is_none())
+        .filter_map(|s| {
+            let c = creatures.get(&s.id).filter(|c| !c.tough())?;
+            Some((s, c.level_max.or(s.level_max).filter(|l| *l > 0)?))
+        })
+        .collect();
     for s in world.sources.iter().filter(|s| s.windows >= MIN_FARM_WINDOWS) {
         let Some((map, _, _, _)) = s.spot() else { continue };
         let Some(zone) = zones.get(&map) else { continue };
@@ -695,11 +705,16 @@ pub fn farming(settings: &Settings, m: &Market, houses: &[&str], world: &WorldCa
         let Some(book) = price_book(settings, m, key, &merchants, taken_at) else { continue };
         out.houses.push(key.to_string());
         let mut bands: BTreeMap<String, Vec<Spot>> = BTreeMap::new();
+        // A creature's worth is weighed with its level's average, as in the
+        // farming index: a lucky drop in ten windows does not come first.
+        let rows: Vec<(u32, i64, u64)> = creature_levels.iter().map(|(s, level)| (*level, value_of(s, &drops, &book, settings).0.per_kill, s.windows)).collect();
+        let averages = level_averages(&rows);
         for (band, name, zone, levels, skill, s) in &places {
             let (v, items) = value_of(s, &drops, &book, settings);
             if v.per_kill <= 0 {
                 continue;
             }
+            let v = v.weighed(s.windows, levels.and_then(|(_, hi)| averages.get(&level_band(hi)).copied()));
             let mut top: Vec<(ItemId, f64, i64)> = items
                 .iter()
                 .zip(v.units.iter().zip(v.values.iter()))
@@ -916,6 +931,16 @@ mod tests {
         assert_eq!(spider.top[0].0, 2589);
         assert!((spider.top[0].1 - 1.0).abs() < 1e-9, "one cloth a kill");
         assert!(spider.value > 50 && spider.value < 95, "after the cut and the deposits: {spider:?}");
+        // Ten windows with a sword in one of them do not outrank a hundred:
+        // the average of its level counts for more.
+        let mut w = world();
+        w.sources.push(CatalogueSource { key: "npc:32".into(), kind: "npc".into(), id: 32, windows: 10, positions: vec![(1429, 60.0, 40.0)], ..Default::default() });
+        w.drops.push(CatalogueDrop { source: "npc:32".into(), item_id: 5000, drops: 1, quantity: 1, windows: 10, quest: false });
+        w.creatures.push(CatalogueCreature { npc_id: 32, name: "Lucky Boar".into(), level_min: Some(6), level_max: Some(7), classification: Some(0) });
+        let lucky = farming(&Settings::default(), &m, &["eu-pvp-horde"], &w, &zones(), "t".into(), 0);
+        let boar = lucky.houses_bands["eu-pvp-horde"]["combat-1-20"].iter().find(|s| s.name == "Lucky Boar").unwrap().clone();
+        let own = boar.top[0].1 * boar.top[0].2 as f64;
+        assert!((boar.value as f64) < own / 2.0 + 1.0, "{} of its own {own}", boar.value);
         let herbs = &bands["herbalism-1-75"];
         assert_eq!((herbs[0].name.as_str(), herbs[0].skill), ("Peacebloom", Some(1)));
         assert!(!bands.contains_key("combat-21-30"));

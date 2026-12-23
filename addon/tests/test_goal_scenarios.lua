@@ -109,8 +109,8 @@ local CREATURE = { c991001 = { 1, 3 }, c991010 = { 9, 11 }, c991020 = { 19, 21 }
 
 -- The character of a scenario: its level, gold, professions, the minutes
 -- played today, its own pace on the spot of its level (a kill every 50
--- seconds over 23 minutes), and an alt's gathering on Peacebloom (the
--- account's gathering pace).
+-- seconds over 23 minutes, each with the coins the catalogue expects),
+-- and an alt's gathering on Peacebloom (the account's gathering pace).
 local function character(o)
 	mock.player.level = o.level
 	mock.player.money = o.money
@@ -122,8 +122,9 @@ local function character(o)
 	if o.played then c.play = { [day] = string.format("%d:0:0:0:0:0:0:0:0", o.played * 60) } end
 	local spot = LEVEL_SPOT[o.level]
 	if o.measured ~= false and spot then
-		c.farm = { s = { { m = 1429, at = mock.now - 4000, e = mock.now - 2600, s = 1380, c = 0, k = 28, src = { [spot] = "28;0;" } } },
-			t = { [spot] = "28;1380;1;0;" .. mock.now .. ";" } }
+		local coins = 28 * AzerothCapitalWorldData.W[spot][12] / AzerothCapitalWorldData.W[spot][13]
+		c.farm = { s = { { m = ZONE_OF[spot], at = mock.now - 4000, e = mock.now - 2600, s = 1380, c = coins, k = 28, src = { [spot] = "28;" .. coins .. ";" } } },
+			t = { [spot] = "28;1380;1;" .. coins .. ";" .. mock.now .. ";" } }
 	else
 		c.farm = nil
 	end
@@ -143,6 +144,12 @@ end
 local function byKey(acts)
 	local out = {}
 	for _, a in ipairs(acts) do out[a.key] = a end
+	return out
+end
+-- The farm list's rows, by the activity's key.
+local function spots()
+	local out = {}
+	for _, x in ipairs(W.FarmSpots(mock.player.level) or {}) do out["farm:" .. x.key] = x end
 	return out
 end
 
@@ -210,7 +217,7 @@ end
 do
 	character({ level = 20, money = 1, profs = { { "Erbalismo", 60 } } })
 	goal(100 * GOLD, 7, "usual")
-	local a = byKey(G.Activities())
+	local a = spots()
 	check(a["farm:o991101"] ~= nil, "herbalism 60: Peacebloom (1)")
 	check(a["farm:o991102"] == nil and a["farm:o991103"] == nil, "herbalism 60: not Kingsblood (125) nor Dreamfoil (270)")
 	for _, s in ipairs(G.Next(6)) do
@@ -221,8 +228,9 @@ do
 	end
 	character({ level = 40, money = 1, profs = { { "Erbalismo", 280 } } })
 	goal(100 * GOLD, 7, "usual")
-	a = byKey(G.Activities())
+	a = spots()
 	check(a["farm:o991103"] ~= nil and a["farm:o991103"].needs == nil, "herbalism 280: Dreamfoil too")
+	check(byKey(G.Activities())["farm:o991103"] == nil, "a node never gathered is no part of the goal's plan")
 	-- No herbalism: the lever counts Peacebloom only.
 	character({ level = 40, money = 1 })
 	goal(100 * GOLD, 7, "usual")
@@ -243,25 +251,25 @@ do
 	-- Without the game's levels: Westfall's creatures start at 19.
 	character({ level = 1, money = 1, profs = { { "Erbalismo", 150 } } })
 	goal(100 * GOLD, 7, "usual")
-	local a = byKey(G.Activities())
+	local a = spots()
 	check(a["farm:o991102"] == nil, "a level-1 herbalist is not sent to Westfall's Kingsblood (its creatures from level 19)")
 	check(a["farm:o991101"] ~= nil, "Elwynn's Peacebloom (its creatures from level 1) stays")
 	character({ level = 17, money = 1, profs = { { "Erbalismo", 150 } } })
 	goal(100 * GOLD, 7, "usual")
-	check(byKey(G.Activities())["farm:o991102"] ~= nil, "level 17: Westfall is within reach (19 is two levels over)")
+	check(spots()["farm:o991102"] ~= nil, "level 17: Westfall is within reach (19 is two levels over)")
 	-- The game's levels of the zone, where it gives them.
 	local levels = C_Map.GetMapLevels
 	C_Map.GetMapLevels = function(map) if map == 1436 then return 10, 20, 0, 0 end end
 	character({ level = 7, money = 1, profs = { { "Erbalismo", 150 } } })
 	goal(100 * GOLD, 7, "usual")
-	check(byKey(G.Activities())["farm:o991102"] == nil, "level 7, Westfall for levels 10 to 20: not sent there")
+	check(spots()["farm:o991102"] == nil, "level 7, Westfall for levels 10 to 20: not sent there")
 	character({ level = 8, money = 1, profs = { { "Erbalismo", 150 } } })
 	goal(100 * GOLD, 7, "usual")
-	check(byKey(G.Activities())["farm:o991102"] ~= nil, "level 8: within reach of a zone from level 10")
+	check(spots()["farm:o991102"] ~= nil, "level 8: within reach of a zone from level 10")
 	C_Map.GetMapLevels = function() return nil end
 	character({ level = 1, money = 1, profs = { { "Erbalismo", 150 } } })
 	goal(100 * GOLD, 7, "usual")
-	check(byKey(G.Activities())["farm:o991102"] == nil, "the game says nothing of the zone: its creatures bound it")
+	check(spots()["farm:o991102"] == nil, "the game says nothing of the zone: its creatures bound it")
 	C_Map.GetMapLevels = levels
 	check(W.ZoneFloor(nil, { 19, 39, 58 }) == 19 and W.ZoneFloor({ 10, 20 }, { 19 }) == 10 and W.ZoneFloor({ 0, 0 }, { 19 }) == 19 and W.ZoneFloor(nil, {}) == nil,
 		"a zone's lowest level: the game's, else its creatures'")
@@ -442,7 +450,7 @@ for _, level in ipairs({ 1, 10, 20, 40, 60 }) do
 									if a and a.needs then problems[#problems + 1] = "a profession it lacks: " .. k end
 									if src and CREATURE[src] then
 										local lo, hi = CREATURE[src][1], CREATURE[src][2]
-										if hi < level - 5 or lo > level + 2 then problems[#problems + 1] = "a creature not of its level: " .. k end
+										if hi < level - W.BELOW or hi > level + W.ABOVE then problems[#problems + 1] = "a creature not of its level: " .. k end
 									elseif src and NODE_SKILL[src] then
 										local rank = PROFS[pname][1] and PROFS[pname][1][1] == "Erbalismo" and PROFS[pname][1][2] or -1
 										if NODE_SKILL[src] > rank then problems[#problems + 1] = "a node its skill cannot gather: " .. k end

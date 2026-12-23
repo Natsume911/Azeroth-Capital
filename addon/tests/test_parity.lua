@@ -336,6 +336,28 @@ for i, c in ipairs(Parity.zone_reach or {}) do
 end
 check(#(Parity.zone_reach or {}) >= 8, "zone_reach cases")
 
+-- What a kill is shown as worth, and the order of spots.
+for i, c in ipairs(Parity.farm_worth or {}) do
+	if c.list then
+		local got = Wo.LevelAverage(c.list)
+		check((got == nil and c.average == nil) or (got and c.average and math.abs(got - c.average) < 1e-9), string.format("farm_worth %d: average %s, not %s", i, tostring(got), tostring(c.average)))
+	else
+		check(Wo.Shrink(c.own, c.windows, c.average) == c.worth, string.format("farm_worth %d: %s, not %s", i, tostring(Wo.Shrink(c.own, c.windows, c.average)), tostring(c.worth)))
+	end
+end
+check(#(Parity.farm_worth or {}) >= 8, "farm_worth cases")
+for i, c in ipairs(Parity.farm_order or {}) do
+	local rows, keys = {}, {}
+	for k, r in ipairs(c.rows) do rows[k] = { rate = r[1], level = r[2] or nil, key = r[3] } end
+	for _, k in ipairs(Wo.Order(rows, c.level)) do keys[#keys + 1] = rows[k].key end
+	check(table.concat(keys, ",") == c.order, string.format("farm_order %d: %s, not %s", i, table.concat(keys, ","), c.order))
+end
+check(#(Parity.farm_order or {}) >= 4, "farm_order cases")
+for i, c in ipairs(Parity.farm_nearness or {}) do
+	check(math.abs(ns.Goal.Nearness(c.was, c.level) - c.weight) < 1e-9, string.format("farm_nearness %d: %s, not %s", i, tostring(ns.Goal.Nearness(c.was, c.level)), tostring(c.weight)))
+end
+check(#(Parity.farm_nearness or {}) >= 4, "farm_nearness cases")
+
 -- Gold an hour: a measured pace, and a session's loot.
 local Fa = ns.Farming
 for i, c in ipairs(Parity.farm_hour or {}) do
@@ -594,7 +616,7 @@ do
 	for i, c in ipairs(Parity.goal_steps) do
 		local a = acts(c.set)
 		local blocks = c.ladder and Gl.Ladder(input(c)).today or Gl.PlanDay(a, c.cash, c.reserve or 0, c.minutes, true, nil, nil)
-		local steps = Gl.NextSteps(blocks, a, c.chip, c.progress or 0, c.n)
+		local steps = Gl.NextSteps(blocks, a, c.chip, c.progress or 0, c.n, c.here and { [c.here] = true } or nil)
 		check(#steps == #c.expect, string.format("goal_steps %d: %d steps, not %d", i, #steps, #c.expect))
 		for k, w in ipairs(c.expect) do
 			local st = steps[k]

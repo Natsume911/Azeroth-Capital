@@ -890,6 +890,8 @@ fn farming_sessions_are_kept_as_long_as_the_record_and_their_totals_for_good() {
         xp: 0,
         repairs,
         sources: vec![SessionSource { key: "c990701".into(), count: 12, coins: 300, items: vec![(990_502, 9)] }],
+        level: Some(38),
+        group: Some(true),
     };
     assert_eq!(s.upsert_farm_sessions(&[session(now - 500 * DAY, None), session(now - DAY, None)], "addon").unwrap(), 2);
     assert_eq!(s.upsert_farm_sessions(&[session(now - DAY, None)], "addon").unwrap(), 0, "the same session again: nothing");
@@ -898,6 +900,7 @@ fn farming_sessions_are_kept_as_long_as_the_record_and_their_totals_for_good() {
     let kept = s.farm_sessions(None, 0).unwrap();
     assert_eq!(kept.len(), 2);
     assert_eq!((kept[1].0.repairs, kept[1].0.sources[0].items.clone(), kept[1].1.as_str()), (Some(150), vec![(990_502, 9)], "addon"));
+    assert_eq!((kept[1].0.level, kept[1].0.group), (Some(38), Some(true)));
     let total = |count| FarmTotal { character_id: "Player-1-0000000A".into(), key: "c990701".into(), count, active_secs: 1_680, sessions: 2, coins: 600, seen_at: now, items: vec![(990_502, 18)] };
     s.upsert_farm_totals(&[total(24)]).unwrap();
     s.upsert_farm_totals(&[total(10)]).unwrap();
@@ -1096,7 +1099,8 @@ fn a_database_with_farming_sessions_upgrades_to_the_services() {
     }
     let mut s = Store::open(&path).unwrap();
     assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
-    assert_eq!(s.farm_sessions(None, 0).unwrap().len(), 1, "the sessions stay");
+    let kept = s.farm_sessions(None, 0).unwrap();
+    assert_eq!((kept.len(), kept[0].0.level, kept[0].0.group), (1, None, None), "the sessions stay, their level not known");
     let service = capital_core::services::ServiceRecord { character_id: "Player-1-0000000A".into(), id: "2000-0".into(), at: 2_000, money: 100, ..Default::default() };
     assert_eq!(s.upsert_services(&[service], |_| "Service".into()).unwrap().new, 1);
     assert!(s.demand(None, false, 0).unwrap().is_empty());

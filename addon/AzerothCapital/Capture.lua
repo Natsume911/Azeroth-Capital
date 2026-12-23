@@ -488,22 +488,65 @@ end
 local ahOpen = false
 
 -- Blackwater (neutral) auction houses are in the goblin towns: Booty Bay
--- (Stranglethorn), Gadgetzan (Tanaris) and Everlook (Winterspring).
-local GOBLIN_ZONES = { [1434] = true, [1446] = true, [1452] = true }
+-- (Stranglethorn), Gadgetzan (Tanaris) and Everlook (Winterspring). The
+-- rest of those zones is no Blackwater: a character farming there sells at
+-- its faction's house. By zone: the town's area in the game's table (its
+-- name in the client's language comes from it) and the part of the map it
+-- takes, in hundredths ({ x from, to, y from, to }).
+local GOBLIN_TOWNS = {
+	[1434] = { area = 35, 24.5, 31, 70.5, 83.5 },
+	[1446] = { area = 976, 49.5, 54.5, 25, 32 },
+	[1452] = { area = 2255, 59, 63.5, 35, 41 },
+}
+
+-- Whether the character stands in the town of that zone: by the name of
+-- the place it is in, or by where it is on the zone's map (inside a
+-- building the name may be the building's).
+local function inTown(town, zone)
+	local sub = GetSubZoneText and GetSubZoneText()
+	local name = C_Map.GetAreaInfo and C_Map.GetAreaInfo(town.area)
+	if type(sub) == "string" and sub ~= "" and sub == name then return true end
+	local pos = C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(zone, "player")
+	if not pos then return false end
+	local x, y = pos:GetXY()
+	if not (x and y) then return false end
+	x, y = x * 100, y * 100
+	return x >= town[1] and x <= town[2] and y >= town[3] and y <= town[4]
+end
+
+local asHouse -- the house a call asks for (ns.AtHouse)
+
+-- The house the character trades at where it stands: "neutral" in a goblin
+-- town, or in its zone with an auction house open; else "faction".
 function ns.CurrentHouse()
+	if asHouse then return asHouse end
 	local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
 	if map and C_Map.GetMapInfo then
-		-- Walk up to the zone (towns are sub-maps of their zone).
+		-- Walk up to the zone (a place may have a map of its own).
 		local info = C_Map.GetMapInfo(map)
 		local guard = 0
 		while info and guard < 5 do
-			if GOBLIN_ZONES[info.mapID or map] then return "neutral" end
+			local zone = info.mapID or map
+			local town = GOBLIN_TOWNS[zone]
+			if town then return (ahOpen or inTown(town, zone)) and "neutral" or "faction" end
 			if not info.parentMapID or info.parentMapID == 0 then break end
 			info = C_Map.GetMapInfo(info.parentMapID)
 			guard = guard + 1
 		end
 	end
 	return "faction"
+end
+
+-- `fn(...)` as if the character stood at `house` ("faction", "neutral"):
+-- its prices, its cut and its deposits. An error in it is raised again
+-- once the real house is back.
+function ns.AtHouse(house, fn, ...)
+	local was = asHouse
+	asHouse = house
+	local ok, a, b, c = pcall(fn, ...)
+	asHouse = was
+	if not ok then error(a, 0) end
+	return a, b, c
 end
 
 -- The client answers with OWNED_AUCTIONS_UPDATED. It wants a sort, like

@@ -1692,6 +1692,7 @@ fn farm_record(character_id: &str, farm: &LuaTable, out: &mut AddonExport) {
             .unwrap_or_default();
         sources.sort_by(|a, b| a.key.cmp(&b.key));
         let kills = sources.iter().filter(|x| matches!(SourceKey::parse(&x.key), Some(SourceKey::Creature(_)))).map(|x| x.count).sum();
+        let level = int(s, "l").filter(|l| (1..=100).contains(l));
         out.farm_sessions.push(FarmSession {
             character_id: character_id.to_string(),
             started_at,
@@ -1703,6 +1704,10 @@ fn farm_record(character_id: &str, farm: &LuaTable, out: &mut AddonExport) {
             xp: int(s, "x").filter(|x| (0..100_000_000).contains(x)).unwrap_or(0),
             repairs: int(s, "r").filter(|r| (1..1_000_000_000).contains(r)),
             sources,
+            level: level.map(|l| l as u32),
+            // Kept with the level since the same version: without it nobody
+            // noted whether there was a group.
+            group: level.map(|_| int(s, "g") == Some(1)),
         });
     }
     if let Some(totals) = farm.get("t").and_then(LuaValue::as_table) {
@@ -2636,10 +2641,11 @@ mod tests {
     #[test]
     fn farming_sessions_are_read_as_the_addon_saves_them() {
         let e = decode_file(include_str!("../../../fixtures/farm_sessions.lua")).unwrap();
-        assert_eq!(e.farm_sessions.len(), 6);
+        assert_eq!(e.farm_sessions.len(), 7);
         let s = &e.farm_sessions[0];
         assert_eq!((s.character_id.as_str(), s.map_id, s.started_at, s.ended_at, s.active_secs), ("Player-1403-0A1B2C3D", 1429, 1_765_000_000, 1_765_001_800, 1_392));
         assert_eq!((s.kills, s.coins, s.xp, s.repairs), (23, 80, 1_200, Some(500)));
+        assert_eq!((s.level, s.group), (Some(38), Some(false)), "the level when it began, alone");
         let keys: Vec<(&str, u64)> = s.sources.iter().map(|x| (x.key.as_str(), x.count)).collect();
         assert_eq!(keys, vec![("c990701", 23), ("f1429", 1), ("h2447", 1)]);
         assert_eq!(s.sources[0].items, vec![(990_502, 24)]);
@@ -2647,14 +2653,16 @@ mod tests {
         let area = &e.farm_sessions[4];
         assert_eq!(area.kills, 3, "two wolves of one window and a creature not told");
         assert_eq!(area.sources.iter().find(|x| x.key == "c990701").unwrap().items, vec![(990_502, 1), (990_505, 1)]);
+        let party = &e.farm_sessions[5];
+        assert_eq!((party.level, party.group, party.kills), (Some(38), Some(true), 15), "one in a group");
         let wolf = e.farm_totals.iter().find(|t| t.key == "c990701").unwrap();
-        assert_eq!((wolf.count, wolf.active_secs, wolf.sessions, wolf.coins, wolf.seen_at), (47, 2_862, 6, 110, 1_765_021_796));
+        assert_eq!((wolf.count, wolf.active_secs, wolf.sessions, wolf.coins, wolf.seen_at), (62, 3_762, 7, 1_410, 1_765_026_236));
         assert_eq!(e.farm_totals.len(), 7);
         // Out of bounds: left out, the rest kept.
         let bad = decode_file(
             r#"AzerothCapitalDB = { schema = 2, characters = { ["Player-1-0000000A"] = { guid = "Player-1-0000000A", name = "Liraen", farm = {
                 s = { { m = 1429, at = 100, e = 50, s = 60, src = { c1 = "1;0;" } }, { m = 0, at = 100, s = 60 }, { m = 1429, at = 100, e = 4000, s = 999999 },
-                      { m = 1429, at = 100, e = 700, s = 300, src = { c1 = "3;-5;5:2,x:1,6:0", q9 = "1;0;", o0 = "2;0;" } } },
+                      { m = 1429, at = 100, e = 700, s = 300, l = 24, g = 1, src = { c1 = "3;-5;5:2,x:1,6:0", q9 = "1;0;", o0 = "2;0;" } } },
                 t = { c1 = "3;300;1;0;700;5:2", bad = "1;1;1;0;0;", c2 = "x;1;1" } } } } }"#,
         )
         .unwrap();
@@ -2662,6 +2670,8 @@ mod tests {
         let kept = &bad.farm_sessions[1];
         assert_eq!((kept.kills, kept.sources.len(), kept.sources[0].coins, kept.sources[0].items.clone()), (3, 1, 0, vec![(5, 2)]));
         assert_eq!(bad.farm_sessions[0].ended_at, 100, "an end before the start is the start");
+        assert_eq!((kept.level, kept.group), (Some(24), Some(true)));
+        assert_eq!((bad.farm_sessions[0].level, bad.farm_sessions[0].group), (None, None), "a session of before: not known");
         assert_eq!(bad.farm_totals.len(), 1);
     }
 
