@@ -259,6 +259,16 @@ do
 	check(has(T.panes.sell.posts.title:GetText(), "DALLE BORSE") and T.panes.sell.posts.rows[1].left:GetText() == "40× Peacebloom" and has(T.panes.sell.posts.rows[1].right:GetText(), "all'asta · 95c"),
 		"Sell lists the bags at today's prices")
 	check(has(T.panes.sell.posts.rows[3].right:GetText(), "al mercante · 1c"), "and where")
+	-- Nothing to sell after a scan: said so, not that a scan is needed.
+	local bags = mock.containers
+	mock.containers = { [0] = {} }
+	mock.fire("BAG_UPDATE_DELAYED")
+	T.Refresh()
+	local empty = T.panes.sell.posts.rows[1].left:GetText()
+	check(has(empty, "Niente da mettere all'asta nelle borse."), "empty bags with prices: " .. tostring(empty))
+	mock.containers = bags
+	mock.fire("BAG_UPDATE_DELAYED")
+	T.Refresh()
 
 	-- No scan either: it says how to get prices.
 	AzerothCapitalDB.scan = nil

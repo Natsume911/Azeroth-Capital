@@ -1585,8 +1585,10 @@ function W.Farm(arg, tries)
 	for _, x in ipairs(W.last) do far = far or x.travel > 0 end
 	ns.Print(string.format(T("Dove farmare al livello %d%s, ai prezzi della casa d'aste della tua fazione:", "Where to farm at level %d%s, at your faction's auction house prices:"),
 		level, where and string.format(far and T(" (%s e oltre)", " (%s and beyond)") or T(" (%s e dintorni)", " (%s and nearby)"), where) or ""))
-	local priced = (ns.Scan and ns.Scan.Current and ns.Scan.Current()) or (ns.AppData and ns.AppData())
-	if not priced then
+	local priced = ns.Welcome.Prices()
+	if priced == "pack" then
+		print("  " .. GREY .. ns.Pack.SourceText():gsub("^%l", string.upper) .. ".|r")
+	elseif not priced then
 		print("  " .. GREY .. T("Nessun prezzo di questa casa d'aste: contano solo le monete e i mercanti. Apri la casa d'aste per la scansione.", "No prices of this auction house: only coins and merchants count. Open the auction house to scan it.") .. "|r")
 	end
 	if #W.last == 0 then

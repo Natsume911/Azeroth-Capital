@@ -1151,7 +1151,8 @@ end
 
 -- Where the prices come from and how old they are: «prezzi dall'app, 3 h
 -- fa» (in red after 12 hours), «prezzi dalla tua scansione di 12 min fa»,
--- or what to do for some.
+-- those that stand in before a scan (Welcome.lua W.Prices), or what to do
+-- for some.
 function T.PricesText()
 	local d = data()
 	if d then
@@ -1161,6 +1162,9 @@ function T.PricesText()
 	end
 	local scan = ns.Scan and ns.Scan.AgeText and ns.Scan.AgeText()
 	if scan then return string.format(ns.T("prezzi dalla tua %s", "prices from your %s"), scan) end
+	local other = ns.Welcome and ns.Welcome.Prices()
+	if other == "pack" then return ns.Pack.SourceText() end
+	if other == "auctionator" then return ns.T("prezzi di Auctionator", "Auctionator's prices") end
 	return ns.T("ancora nessun prezzo: apri la casa d'aste", "no prices yet: open the auction house")
 end
 
@@ -3219,7 +3223,8 @@ local function fillSell(p)
 		p.posts:Fill(posts, ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags."))
 	else
 		p.posts:SetTitle(ns.T("Dalle borse: dove rende di più", "From your bags: where it pays more"))
-		p.posts:Fill(T.SellLines(p.posts:Capacity()), ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+		p.posts:Fill(T.SellLines(p.posts:Capacity()), ns.Welcome and ns.Welcome.Prices() and ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags.")
+			or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
 	end
 	local notices, hold = {}, {}
 	for _, n in ipairs((data() or {}).notices or {}) do
