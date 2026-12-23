@@ -96,8 +96,9 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 ## Safe by design
 
 Every purchase, post, cancel, craft, invite and chat message is **your own click on the game's own button**: no
-automation of protected actions, no bots. No account, no ads, nothing shared with other players: your data stays
-on your computer. No name or message from chat is ever saved.
+automation of protected actions, no bots. No account, no ads. Nothing leaves your computer unless you say yes: the
+addon has no internet access, and `/ac share` only shows a card of your week's results, with no names, for you to
+read, copy and send if you want to. No name or message from chat is ever saved.
 
 ## Want a daily plan? (optional)
 
@@ -130,7 +131,8 @@ quando vendi, la strada più economica fino a 300 e clienti per chi incanta. Gra
 
 ## Data and credits
 
-Prices: your own auction house scans, Auctionator's when you have it, and Umbral Market. Sales and hourly prices
+Prices: your own auction house scans, Auctionator's when you have it, and Umbral Market. Starting prices, before your
+first scan: Blizzard's official API, collected by Azeroth Capital. Sales and hourly prices
 per house: auctionhouse.tk.gg (data derived from Blizzard's API). World data: data from
 [Efficient Games](https://efficient.games), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the EG Link output data set; the addon selects it and

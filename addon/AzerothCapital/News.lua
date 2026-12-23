@@ -19,7 +19,8 @@
 --     short:  the urgent line's text, when the item's is long.
 --
 -- Kept in db.news (the last N.MAX items, N.DAYS days) and, this session,
--- in N.session. Nothing is sent anywhere: the list is for the player.
+-- in N.session. Never part of the shared results: the list is for the
+-- player.
 
 local _, ns = ...
 local N = { session = {}, pending = {} }
@@ -51,6 +52,8 @@ N.ACTIONS = {
 	end,
 	services = function() return ns.Terminal and ns.Terminal.ShowTab("services") end,
 	options = function() return ns.Options and ns.Options.Open() ~= "none" end,
+	-- The next-step bar turned on (Hud.lua).
+	bar = function() return ns.Hud and ns.Hud.SetOn(true) end,
 	-- The free app's link, to copy (the game cannot open it).
 	app = function() return ns.CopyAppLink() end,
 }
@@ -187,6 +190,20 @@ function N.Items(limit)
 	return out
 end
 
+-- The item of a key goes: what it said is no longer true.
+function N.Forget(key)
+	local list = store() or N.pending
+	local gone = false
+	for i = #list, 1, -1 do
+		if type(list[i]) == "table" and key and list[i].key == key then
+			table.remove(list, i)
+			gone = true
+		end
+	end
+	if gone then changed() end
+	return gone
+end
+
 function N.Unseen()
 	local n = 0
 	for _, e in ipairs(store() or N.pending) do
@@ -226,12 +243,13 @@ function N.ActionText(action)
 	local name = type(action) == "string" and action:match("^(%a+)")
 	local words = {
 		today = { "Clic: apre Oggi.", "Click: opens Today." },
-		sell = { "Clic: la scheda Vendi.", "Click: the Sell tab." },
-		production = { "Clic: Da creare e comprare.", "Click: To craft and buy." },
+		sell = { "Clic: Compravendita, Vendi.", "Click: Trade, Sell." },
+		production = { "Clic: Professioni, Da creare e comprare.", "Click: Professions, To craft and buy." },
 		market = { "Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history." },
 		vendor = { "Clic: Affari col mercante, sulla riga.", "Click: Vendor flip, on the line." },
 		services = { "Clic: la scheda Servizi.", "Click: the Services tab." },
 		options = { "Clic: le opzioni.", "Click: the options." },
+		bar = { "Clic: accende la barra del prossimo passo.", "Click: turns the next-step bar on." },
 		app = { "Clic: il link dell'app da copiare.", "Click: the app's link to copy." },
 	}
 	local w = name and words[name]
@@ -284,8 +302,7 @@ function ns.ShowNotices(limit)
 	local d = ns.AppData()
 	local list = d and d.notices or {}
 	if #list == 0 then return 0 end
-	local hours = math.floor((ns.Now() - (d.generated or ns.Now())) / 3600)
-	ns.Print(string.format(ns.T("dall'app (%d h fa):", "from the app (%d h ago):"), hours))
+	ns.Print(string.format(ns.T("dall'app, %s", "from the app, %s"), ns.AgoText(ns.Now() - (d.generated or ns.Now()))) .. ":")
 	for k = 1, math.min(#list, limit or #list) do
 		-- What probably sold is good news, in green; the rest wants a look.
 		-- Undercut but not worth chasing, in grey: its reason is in the text.

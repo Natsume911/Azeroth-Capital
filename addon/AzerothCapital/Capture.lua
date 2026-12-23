@@ -348,7 +348,7 @@ end
 
 -- ------------------------------------------------------------------ mail
 
-local mailOpen = false
+local mailOpen, mailUnread = false, false
 
 local function invoiceTime(daysLeft)
 	-- Auction mail lives 30 days: received ≈ now − (30 − daysLeft) days.
@@ -396,6 +396,8 @@ function ns.CaptureMail()
 	local c = ns.Char()
 	if not c or not GetInboxNumItems then return end
 	local holdings, money = {}, 0
+	-- The sale letters whose gold is still to take (Auctions.lua A.Waiting).
+	local sales = { n = 0, gold = 0 }
 	c.invoices = c.invoices or {}
 	-- Identical letters (five auctions of 20 at one price, sold in the same
 	-- hour) are counted apart: the k-th copy in the mailbox gets "#k".
@@ -433,6 +435,7 @@ function ns.CaptureMail()
 		if GetInboxInvoiceInfo then
 			-- The third value names the other player: never read.
 			local kind, itemName, _, bid, _, deposit, consignment, _, _, _, qty = GetInboxInvoiceInfo(i)
+			if kind == "seller" and (mailMoney or 0) > 0 then sales.n, sales.gold = sales.n + 1, sales.gold + mailMoney end
 			local entry
 			-- The client gives the item's name a moment after the mail: an
 			-- invoice read before is left for the next read, or it would be
@@ -476,6 +479,8 @@ function ns.CaptureMail()
 	end
 	c.mail = holdings
 	c.mailMoney = money
+	c.mailSales = sales.n > 0 and sales or nil
+	mailUnread = false
 	ns.Seen(c, "mail")
 end
 
@@ -595,8 +600,17 @@ ns.On("NEW_RECIPE_LEARNED", function(_, recipeID)
 end)
 
 ns.On("MAIL_SHOW", function() mailOpen = true end)
-ns.On("MAIL_INBOX_UPDATE", function() ns.Debounce("mail", 0.5, ns.CaptureMail) end)
-ns.On("MAIL_CLOSED", function() mailOpen = false end)
+ns.On("MAIL_INBOX_UPDATE", function()
+	mailUnread = true
+	ns.Debounce("mail", 0.5, ns.CaptureMail)
+end)
+ns.On("MAIL_CLOSED", function()
+	mailOpen = false
+	-- Closed before the last change was read (a letter just taken): what
+	-- waits is not known, and not said.
+	local c = mailUnread and ns.Char()
+	if c then c.mailSales = nil end
+end)
 
 ns.On("AUCTION_HOUSE_SHOW", function()
 	ahOpen = true

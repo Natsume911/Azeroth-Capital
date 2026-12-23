@@ -387,13 +387,13 @@ local function itemName(id)
 end
 
 -- What a leg's goods sell for here: "Copper Ore 1s 20c, Tin Ore 3s"; an
--- item with no price says its name alone, one the game has not named yet
--- is left out.
+-- item with no price, or never to be offered, says its name alone; one the
+-- game has not named yet is left out.
 function R.GoodsText(leg, limit)
 	local out = {}
 	for i, g in ipairs(leg.goods or {}) do
 		if i > (limit or 2) then break end
-		local ask = ns.Guard and ns.Guard.Ask and ns.Guard.Ask(g.i) or nil
+		local ask = not (ns.Never and ns.Never.Is(g.i)) and ns.Guard and ns.Guard.Ask and ns.Guard.Ask(g.i) or nil
 		local name = itemName(g.i)
 		if name then out[#out + 1] = ask and string.format("%s %s", name, ns.Coins(ask)) or name end
 	end

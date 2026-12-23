@@ -7,5 +7,6 @@
 
 pub mod export;
 pub mod lua;
+pub mod share;
 
 pub use export::{decode_file, AddonExport, ClientInfo, ExportError, MapPoint};

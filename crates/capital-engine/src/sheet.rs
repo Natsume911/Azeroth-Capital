@@ -149,13 +149,14 @@ pub struct CharacterSheet {
     pub market_best: Vec<Upgrade>,
 }
 
-/// Character slots an item type can go in.
+/// Character slots an item type can go in. None for a shirt or a tabard:
+/// they make nobody stronger, whatever their level, so neither is ever an
+/// upgrade.
 pub fn slots_for(equip: &str, class: &str) -> &'static [u8] {
     match equip {
         "INVTYPE_HEAD" => &[1],
         "INVTYPE_NECK" => &[2],
         "INVTYPE_SHOULDER" => &[3],
-        "INVTYPE_BODY" => &[4],
         "INVTYPE_CHEST" | "INVTYPE_ROBE" => &[5],
         "INVTYPE_WAIST" => &[6],
         "INVTYPE_LEGS" => &[7],
@@ -604,6 +605,7 @@ mod tests {
         assert_eq!(slots_for("INVTYPE_WEAPON", "PRIEST"), &[16]);
         assert_eq!(slots_for("INVTYPE_FINGER", "MAGE"), &[11, 12]);
         assert!(slots_for("INVTYPE_BAG", "MAGE").is_empty());
+        assert!(slots_for("INVTYPE_BODY", "MAGE").is_empty() && slots_for("INVTYPE_TABARD", "MAGE").is_empty());
         assert_eq!(best_armor("WARRIOR", 39), Some("Mail"));
         assert_eq!(best_armor("WARRIOR", 40), Some("Plate"));
         assert_eq!(best_armor("HUNTER", 20), Some("Leather"));

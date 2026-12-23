@@ -84,6 +84,10 @@ function N.Set(itemID, on)
 		for i = 1, #ids - MAX_KEPT do all[ids[i][1]] = nil end
 	end
 	kept.set = nil
+	-- (What a place to farm is worth counts nothing of it.)
+	local W = ns.World
+	if W and W.cache then W.cache = {} end
+	if W and W.lists then W.lists = {} end
 	ns.Touch()
 	if ns.Vendor and ns.Vendor.Rebuild then ns.Safe(ns.Vendor.Rebuild) end
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
@@ -136,11 +140,16 @@ function N.InRecipe(rec)
 end
 
 -- A character's lists from the app without what is never to be offered:
--- its lines, and the crafts that make it or ask for it (their other
--- materials go with them: Sets.lua buys by craft). The same table while
--- nothing is left out; worked out once a list and a choice.
+-- its lines, the crafts that make it or ask for it (their other
+-- materials go with them: Sets.lua buys by craft), and the first step of
+-- the day's plan when it is one of these. The same table while nothing is
+-- left out; worked out once a list and a choice.
 local LISTS = { "shopping", "posts", "deals", "carry", "resales" }
 local filtered = {}
+local function schematic(spell)
+	local known = ns.db and type(ns.db.schematics) == "table" and ns.db.schematics or {}
+	return known[tonumber(spell) or 0]
+end
 function N.Filter(lists)
 	local set = N.Items()
 	if type(lists) ~= "table" or next(set) == nil then return lists end
@@ -157,14 +166,32 @@ function N.Filter(lists)
 				end
 			end
 		end
-		local known = ns.db and type(ns.db.schematics) == "table" and ns.db.schematics or {}
 		for _, k in ipairs(lists.crafts) do
 			local spell = type(k) == "table" and tonumber(k.spell)
-			if not (spell and (uses[spell] or N.InRecipe(known[spell]))) then crafts[#crafts + 1] = k end
+			if not (spell and (uses[spell] or N.InRecipe(schematic(spell)))) then crafts[#crafts + 1] = k end
 		end
 		out.crafts = crafts
 	end
+	local first = type(lists.today) == "table" and lists.today.first
+	if type(first) == "table" and (set[tonumber(first.i) or 0] or N.InRecipe(schematic(first.s))) then
+		out.today = {}
+		for k, v in pairs(lists.today) do if k ~= "first" then out.today[k] = v end end
+	end
 	filtered.of, filtered.set, filtered.out = lists, set, out
+	return out
+end
+
+-- The app's stock for the weekly reset, without what is never to be
+-- offered: its rows of the item, and those whose recipe asks for it. nil
+-- without one.
+function N.ResetLines()
+	local d = ns.AppData and ns.AppData()
+	local lines = d and type(d.reset) == "table" and type(d.reset.lines) == "table" and d.reset.lines or nil
+	if not lines or next(N.Items()) == nil then return lines end
+	local out = {}
+	for _, l in ipairs(N.Without(lines)) do
+		if type(l) == "table" and not N.InRecipe(schematic(l.spell)) then out[#out + 1] = l end
+	end
 	return out
 end
 

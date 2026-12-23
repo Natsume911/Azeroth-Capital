@@ -150,7 +150,8 @@ end
 -- auction house's step, else the profession window's. nil elsewhere.
 function N.Next()
 	local A, K = ns.NativeAuction, ns.NativeCraft
-	local did = A and A.Next and A.Next()
+	local S = ns.Session
+	local did = A and A.Next and A.Next(S and S.KeySide and S.KeySide())
 	if did then return did end
 	return K and K.Next and K.Next() or nil
 end
@@ -205,6 +206,16 @@ local function coins(c) return ns.Coins(c) end
 
 local function bags(itemID)
 	return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, false)) or 0
+end
+
+-- An item's price beside advice that has no number of its own («Tienilo»,
+-- «Apri Alchimia una volta»): one unit's, and what the bags hold of it is
+-- worth when that is more: «6× 2g 71s = 16g 26s».
+function N.PriceText(itemID, price)
+	price = tonumber(price)
+	if not positive(price) then return nil end
+	local n = bags(itemID)
+	return n > 1 and string.format("%d× %s = %s", n, coins(price), coins(price * n)) or coins(price)
 end
 
 -- How fast a lot sells, in words: the app's measure for the item, else the
@@ -709,7 +720,7 @@ function N.Verdict(itemID, link, o)
 				figure = k.profit, fig = "gain", context = sub and N.Capital(sub) or nil, contextColor = slow and ORANGE or nil }
 		end
 	end
-	local reset = d and type(d.reset) == "table" and type(d.reset.lines) == "table" and d.reset.lines or {}
+	local reset = ns.Never and ns.Never.ResetLines() or {}
 	for _, l in ipairs(reset) do
 		local spell = tonumber(l.spell)
 		if l.i == itemID and spell and spell > 0 then
@@ -723,12 +734,13 @@ function N.Verdict(itemID, link, o)
 	-- read may need (N.UnreadFor): its line comes below, with the needs.
 	local toDisenchant = (ns.Disenchant and ns.Disenchant.Held and kept("native:held", readHeld) or {})[itemID] ~= nil
 	local unread = N.UnreadFor(itemID)
-	local noSale = bound or toDisenchant or unread ~= nil or N.Spare(itemID, math.max(1, bags(itemID))) <= 0
+	local spare = N.Spare(itemID, math.max(1, bags(itemID)))
+	local noSale = bound or toDisenchant or unread ~= nil or spare <= 0
 	for _, l in ipairs(noSale and {} or lists.posts or {}) do
 		if l.i == itemID and positive(l.normal) then
 			-- The least to take, said when it is not the price itself.
 			local least = positive(tonumber(l.min)) and tonumber(l.min) or nil
-			local v = sellAt(itemID, l.normal, math.max(1, math.min(tonumber(l.n) or 1, math.max(1, bags(itemID)))), least ~= l.normal and least or nil)
+			local v = sellAt(itemID, l.normal, math.max(1, math.min(tonumber(l.n) or 1, spare)), least ~= l.normal and least or nil)
 			v.floor = least
 			return v
 		end
@@ -752,10 +764,10 @@ function N.Verdict(itemID, link, o)
 			local text = type(l.text) == "string" and l.text ~= "" and ns.Plain(l.text) or nil
 			if l.action == "keep" then
 				return { text = T("Tienilo", "Keep it"), context = text, color = GREY, kind = "keep" }
-			elseif l.action == "vendor" and not unread and G and G.VendorPrice(itemID) then
-				return N.MerchantVerdict(G.VendorPrice(itemID), bags(itemID))
+			elseif l.action == "vendor" and not unread and spare > 0 and G and G.VendorPrice(itemID) then
+				return N.MerchantVerdict(G.VendorPrice(itemID), math.min(spare, bags(itemID)))
 			elseif l.action == "sell" and not noSale and positive(tonumber(l.value)) and positive(tonumber(l.n)) then
-				return sellAt(itemID, math.floor(l.value / l.n), l.n)
+				return sellAt(itemID, math.floor(l.value / l.n), bags(itemID) > 0 and math.min(l.n, spare) or l.n)
 			elseif l.action == "craft" then
 				-- «Usalo per creare: crea 5× … con …»: the material goes into a craft.
 				return { text = T("Usalo per creare", "Craft with it"), context = text, color = GREEN, kind = "craft" }

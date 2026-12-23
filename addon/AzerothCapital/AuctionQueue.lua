@@ -441,12 +441,9 @@ end
 -- The stock for the reset: one lot of each product the bags hold, posted
 -- at today's price within the guard's band (the app sends no band for it).
 function Q.ResetLots()
-	local d = ns.AppData()
-	local r = d and d.reset
 	local out = {}
-	if type(r) ~= "table" or type(r.lines) ~= "table" then return out end
 	local G = ns.Guard
-	for _, l in ipairs(r.lines) do
+	for _, l in ipairs(ns.Never and ns.Never.ResetLines() or {}) do
 		local id, lots = tonumber(l.i), tonumber(l.lots) or 0
 		if id and lots > 0 and G then
 			local size = math.max(1, math.ceil(((tonumber(l.n) or 0) + (tonumber(l.h) or 0)) / lots))
@@ -512,6 +509,7 @@ local function spare(itemID, count)
 	local N = ns.Native
 	return N and N.Spare and count > 0 and N.Spare(itemID, count) or count
 end
+Q.Spare = spare
 
 -- What there is to post from the bags, without touching the queue: the
 -- plan's posts, today's lot of the stock for the reset, each less what

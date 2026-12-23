@@ -272,11 +272,11 @@ end
 -- ------------------------------- an essence bought in the cheaper form
 do
 	local LESSER, GREATER = 16202, 16203
-	local function rod(greater)
+	local function rod(greater, have)
 		local books = { [LESSER] = { levels = { { 15000, 40 } }, listed = 40, price = 15000 } }
 		if greater then books[GREATER] = { levels = { { greater, 10 } }, listed = 10, price = greater } end
 		return P.Plan({ slug = "testing", name = "Testing", skill = 1, cap = 75, target = 7, level = 60, recipes = { { id = 7, name = "Rod", out = 0, yield = 1, r = { { LESSER, 1 } }, y = 400, g = 500 } } },
-			world({ books = books, known = { [7] = true } }))
+			world({ books = books, known = { [7] = true }, have = have }))
 	end
 	-- Six Lesser at 1g 50s (9g), or two Greater at 3g 60s split (7g 20s).
 	local p = rod(36000)
@@ -290,6 +290,14 @@ do
 	-- The Greater not in the scan: as they are.
 	p = rod(nil)
 	check(p.buy[1][4] == 90000 and p.buy[1][7] == nil, "no Greater on sale: six Lesser")
+	-- Those held count converted: their gold is not in the cost (the
+	-- app's path alike, leveling.rs). The line keeps what it lacks.
+	p = rod(42000, { [GREATER] = 5 })
+	check(p.cost == 0 and p.net == 0 and p.steps[1].c == 0 and p.steps[1].m[1][4] == 6, "two of the five split: nothing to pay: " .. tostring(p.cost))
+	p = rod(42000, { [GREATER] = 1 })
+	check(p.cost == 42000 and p.steps[1].m[1][6] == 42000, "one: the other three paid: " .. tostring(p.cost))
+	p = rod(42000, { [GREATER] = 5, [LESSER] = 4 })
+	check(p.cost == 0 and p.steps[1].m[1][3] == 4 and p.steps[1].m[1][4] == 2, "the Lesser held first: " .. tostring(p.cost))
 end
 
 -- ----------------------------------------------- from the game's tables

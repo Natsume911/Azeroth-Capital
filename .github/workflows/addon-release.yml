@@ -21,7 +21,9 @@ name: Addon release
 # The zip carries the world catalogue (AzerothCapital_World, loaded on
 # demand), generated here from Efficient Games' EG Link output data set
 # (CC BY 4.0) by scripts/build-world-pack.py: one download of its files
-# per release, never kept in the repository.
+# per release, never kept in the repository; and the starting prices, from
+# the project's own hourly collection of Blizzard's official API
+# (scripts/build-price-pack.py).
 on:
   push:
     tags: ["addon-v*"]
@@ -33,7 +35,31 @@ permissions:
   contents: read
 
 jobs:
+  # The starting prices, from the draft release market-data: only a token
+  # that can write sees a draft, so they are made in a job of their own and
+  # handed over; the addon's tests and packaging never hold that token. No
+  # prices, no release.
+  prices:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Starting prices
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-prices.sh "$RUNNER_TEMP/market"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: starting-prices
+          path: addon/AzerothCapital_World/Prices.lua
+          if-no-files-found: error
+          retention-days: 3
+
   addon:
+    needs: prices
     runs-on: ubuntu-latest
     # The token itself is given to the publishing step alone: the tests and
     # the packaging never see it.
@@ -61,6 +87,14 @@ jobs:
           python3 -I scripts/test_build_world_pack.py
           python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
           (cd addon/tests && lua5.1 test_world.lua ../AzerothCapital_World/WorldData.lua)
+      - uses: actions/download-artifact@v5
+        with:
+          name: starting-prices
+          path: addon/AzerothCapital_World
+      - name: Starting prices
+        run: |
+          python3 -I scripts/test_build_price_pack.py
+          (cd addon/tests && lua5.1 test_pack.lua ../AzerothCapital_World/Prices.lua)
       - name: Package
         id: pkg
         run: |

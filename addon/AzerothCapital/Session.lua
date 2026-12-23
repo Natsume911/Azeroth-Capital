@@ -9,13 +9,16 @@
 -- Terminal.lua), which the minimap button's click and /ac today open, and
 -- of the next-step bar (Hud.lua); the minimap's tooltip says it too.
 --
--- The order: new data from the app > the first step of the app's plan of
--- the day (while its data is fresh: one source for the next step, the
--- line the app ranks first, in its words) > the mail at the mailbox > buy
--- (the plan, the path to 300) > merchant reagents > the bank > craft (the
--- plan, the stock for the reset, the path) > sell (the bags, the reset's
--- lot of today) > undercuts > all done. Without the app, or with its data
--- older than STALE_HOURS, the addon's own order alone.
+-- The order: new data from the app > the mail (what your auctions brought
+-- while away) > the first step of the app's plan of the day (while its data
+-- is fresh: one source for the next step, the line the app ranks first, in
+-- its words) > the prices when they are old > buy what the plan needs >
+-- merchant reagents > the bank > craft (the plan, the stock for the reset,
+-- the path) > sell (the bags, the reset's lot of today) > undercuts > what
+-- costs gold (a path's materials, a rank, a recipe): never before what
+-- earns > a profession never opened, a goal to choose > all done, only
+-- when something was done. Without the app, or with its data older than
+-- STALE_HOURS, the addon's own order alone.
 --
 -- The Next step key (Bindings.xml, /click AzerothCapitalNextButton) works
 -- on the game's own windows (ns.NextAction): at the auction house it
@@ -51,6 +54,67 @@ end
 local function inCombat()
 	return InCombatLockdown and InCombatLockdown() or false
 end
+
+-- Without the app the prices are those of the last scan: past this many
+-- hours they say no more what to buy, craft or post today.
+S.OLD_HOURS = 12
+
+-- How old the prices are, in words, when the steps that rest on them must
+-- wait for a visit to the auction house (which reads them again): the last
+-- scan past S.OLD_HOURS («prezzi di 10 giorni fa»), or the usual prices
+-- that come with the addon, never today's. nil while they are fresh, with
+-- the app's (which says its own age), with Auctionator's (it keeps them
+-- itself), or with none.
+function S.OldPrices()
+	if ns.AppData() then return nil end
+	local Sc = ns.Scan
+	local scan = Sc and Sc.ForHouse and Sc.ForHouse(Sc.Market())
+	local at = scan and tonumber(scan.at)
+	if not at then
+		local W = ns.Welcome
+		return W and W.Prices and W.Prices() == "pack" and ns.T("prezzi soliti, non di oggi", "usual prices, not today's") or nil
+	end
+	local hours = (ns.Now() - at) / 3600
+	if hours <= S.OLD_HOURS then return nil end
+	if hours < 48 then return string.format(ns.T("prezzi di %d ore fa", "prices from %d hours ago"), math.floor(hours)) end
+	return string.format(ns.T("prezzi di %d giorni fa", "prices from %d days ago"), math.floor(hours / 24))
+end
+
+-- What waits at the mailbox, in one line: auctions the game said sold and
+-- not collected yet, auctions whose time is over (nothing says whether
+-- they sold: «up to»), else the mail the game reports. «3 delle tue aste
+-- sono finite, fino a 1g 14s: ritira alla cassetta». Second value: how
+-- many are known sold. nil when there is nothing.
+function S.WaitingText()
+	local A = ns.Auctions
+	local w = A and A.Waiting and A.Waiting()
+	local e = not S.mailSeen and A and A.EndedAway and A.EndedAway() or nil
+	local sold, gold = type(w) == "table" and tonumber(w.n) or 0, type(w) == "table" and tonumber(w.gold) or 0
+	-- (Of a stack that sold in part `gold` counts the one unit that is sure.)
+	local most = type(w) == "table" and tonumber(w.upTo) or gold
+	local ended, upTo = type(e) == "table" and tonumber(e.n) or 0, type(e) == "table" and tonumber(e.upTo) or 0
+	local parts = {}
+	-- (A figure only when there is one: a post's price can be unknown.)
+	if sold > 0 then
+		parts[1] = string.format(sold == 1 and ns.T("%d delle tue aste è venduta", "%d of your auctions has sold") or ns.T("%d delle tue aste sono vendute", "%d of your auctions have sold"), sold)
+			.. (most > gold and string.format(ns.T(", fino a %s", ", up to %s"), ns.Coins(most)) or gold > 0 and (", " .. ns.Coins(gold)) or "")
+	end
+	if ended > 0 then
+		local one, words = ended == 1
+		if sold > 0 then
+			words = one and ns.T("%d è finita", "%d has ended") or ns.T("%d sono finite", "%d have ended")
+		else
+			words = one and ns.T("%d delle tue aste è finita", "%d of your auctions has ended") or ns.T("%d delle tue aste sono finite", "%d of your auctions have ended")
+		end
+		parts[#parts + 1] = string.format(words, ended) .. (upTo > 0 and string.format(ns.T(", fino a %s", ", up to %s"), ns.Coins(upTo)) or "")
+	end
+	if #parts > 0 then return string.format(ns.T("%s: ritira alla cassetta", "%s: collect at the mailbox"), table.concat(parts, "; ")), sold end
+	if HasNewMail and HasNewMail() then return ns.T("Hai posta da ritirare alla cassetta", "You have mail to collect at a mailbox"), 0 end
+	return nil
+end
+-- The mailbox was opened and closed this session: what had ended before is
+-- known, and is not said again.
+ns.On("MAIL_CLOSED", function() S.mailSeen = true end)
 
 -- The gold at login, for the session's change.
 function S.Start()
@@ -189,6 +253,7 @@ function S.Crafts()
 	if not C then return out end
 	local d = ns.AppData()
 	local lists = ns.Lists()
+	local reset = ns.Never and ns.Never.ResetLines() or {}
 	local planned = {}
 	local plan = {}
 	for _, line in ipairs(lists.crafts or {}) do
@@ -204,7 +269,7 @@ function S.Crafts()
 	table.sort(plan, function(a, b) return a.profit > b.profit end)
 	for _, k in ipairs(plan) do out[#out + 1] = k end
 	-- The stock for the reset: what is still to make of it.
-	for _, l in ipairs(d and type(d.reset) == "table" and type(d.reset.lines) == "table" and d.reset.lines or {}) do
+	for _, l in ipairs(reset) do
 		local spell = tonumber(l.spell)
 		local sch = spell and ns.db.schematics and ns.db.schematics[spell]
 		if spell and spell > 0 and sch and not planned[spell] then
@@ -213,17 +278,18 @@ function S.Crafts()
 			if can > 0 then out[#out + 1] = { kind = "reset", spell = spell, n = can, name = ns.Plain(l.name or sch.name or ""), prof = sch.prof } end
 		end
 	end
-	-- Without the app: the recipe that pays most and the bags allow, a
-	-- day's sales at most.
+	-- Without the app: the recipe that pays most and the bags allow, as many
+	-- as Today would make (Home.lua H.CraftCount: about half a day's sales,
+	-- none while its cooldown runs).
 	if not d and ns.Terminal and ns.Terminal.Recipes then
 		for _, v in ipairs(ns.Terminal.Recipes(20)) do
 			if (v.craftable or 0) > 0 then
-				local n = v.craftable
-				local sold = v.out and select(3, ns.GetPrice(v.out))
-				if sold then n = math.max(1, math.min(n, math.floor(sold))) end
-				local sch = ns.db.schematics and ns.db.schematics[v.spell]
-				out[#out + 1] = { kind = "profit", spell = v.spell, n = n, name = ns.Plain(v.name or ""), prof = sch and sch.prof }
-				break
+				local n = ns.Home and ns.Home.CraftCount and ns.Home.CraftCount(v, ns.Home.Made(), v.craftable) or v.craftable
+				if n > 0 then
+					local sch = ns.db.schematics and ns.db.schematics[v.spell]
+					out[#out + 1] = { kind = "profit", spell = v.spell, n = n, name = ns.Plain(v.name or ""), prof = sch and sch.prof }
+					break
+				end
 			end
 		end
 	end
@@ -267,7 +333,9 @@ end
 -- The first step of the app's plan of the day (its `today.first`: the
 -- line the app ranks first, { k, i, s, n, g, v, t }), while the app's data
 -- is fresh and the step is not done yet; nil without the app, with data
--- older than STALE_HOURS, or with nothing to do.
+-- older than STALE_HOURS, or with nothing to do. Never the sale of what the
+-- player keeps, nor of what the path to 300 would buy again: the units
+-- left over, with their share of the gain.
 function S.PlanStep()
 	local d = ns.AppData()
 	local age = d and S.DataAgeHours()
@@ -290,6 +358,19 @@ function S.PlanStep()
 	elseif f.k == "sell" then
 		-- Held in the bank still counts: the step says to take it first.
 		if item and heldCount(item) == 0 then return nil end
+		local Q = ns.Queue
+		if item and Q and Q.Kept and Q.Kept(item) then return nil end
+		local left = item and Q and Q.Spare and math.min(n > 0 and n or heldCount(item), Q.Spare(item, heldCount(item)))
+		if left and left <= 0 then return nil end
+		if left and left < n then
+			-- (The app's own words say all of them: without the item's name
+			-- the guide's sale says it.)
+			if not (ns.Items and ns.Items.Name and ns.Items.Name(item)) then return nil end
+			local part = {}
+			for k, v in pairs(f) do part[k] = v end
+			part.n, part.v = left, tonumber(f.v) and math.floor(f.v * left / n + 0.5) or nil
+			return part
+		end
 	end
 	return f
 end
@@ -358,13 +439,15 @@ end
 -- bought to disenchant, and what the player keeps, is never for sale);
 -- without it, what the bags hold that the addon's own prices say to post.
 -- { n = items, bags = of them in the bags, bank = of them in the bank
--- only }.
+-- only, gold = what those in the bags net (NativeAuction.lua A.Posts) }.
 function S.ToSell()
-	local out = { n = 0, bags = 0, bank = 0 }
-	local Q = ns.Queue
+	local out = { n = 0, bags = 0, bank = 0, gold = 0 }
+	local Q, A = ns.Queue, ns.NativeAuction
+	local posts = A and A.Posts and A.Posts() or {}
+	for _, e in ipairs(posts) do out.gold = out.gold + math.max(0, tonumber(e.net) or 0) end
 	if not ns.AppData() then
-		out.n = #(Q and Q.OwnPosts and Q.OwnPosts() or {})
-		out.bags = out.n
+		out.n = #posts
+		out.bags, out.first = out.n, posts[1]
 		return out
 	end
 	local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
@@ -382,6 +465,8 @@ function S.ToSell()
 		-- (A trade good of a profession not read yet gets no sell advice:
 		-- the count says what the key and the corners say.)
 		if keep[i] or (Q and Q.Kept and Q.Kept(i)) or (N2 and N2.UnreadFor and N2.UnreadFor(i)) then return end
+		-- (Nor what the path to 300 would buy again.)
+		if Q and Q.Spare and Q.Spare(i, heldCount(i)) <= 0 and heldCount(i) > 0 then return end
 		if bagCount(i) > 0 then
 			out.bags = out.bags + 1
 		elseif heldCount(i) > 0 then
@@ -399,6 +484,13 @@ function S.ToSell()
 	return out
 end
 
+-- «Metti all'asta 4 oggetti» / «Post 4 items», with one its name («Post 1×
+-- Raider Shortsword»; `first`: a line of A.Posts): one wording everywhere.
+function S.PostWords(n, first)
+	if n == 1 and first then return string.format(ns.T("Metti all'asta %d× %s", "Post %d× %s"), math.max(1, tonumber(first.need) or 1), ns.Plain(first.name or "")) end
+	return string.format(ns.T("Metti all'asta %s", "Post %s"), count(n, "oggetto", "oggetti", "item", "items"))
+end
+
 -- What there is to do, in the guide's order. Each task: { key, title,
 -- place (where it is done), and what its action needs }. Reads only.
 function S.Tasks()
@@ -412,6 +504,14 @@ function S.Tasks()
 	if S.at == "mail" and E and (E.mailRunning or E.MailCount() > 0) then
 		add({ key = "mail", place = "mail", title = string.format(ns.T("Ritira la posta delle aste (%d)", "Collect the auction mail (%d)"), E.MailCount()) })
 	end
+	-- What waits at the mailbox comes first: gold already made. (Mail still
+	-- unread after a visit to it: later, below.)
+	local waiting, sure
+	if S.at ~= "mail" then waiting, sure = S.WaitingText() end
+	if waiting and (sure > 0 or not S.mailSeen) then
+		add({ key = "mailgo", place = "mail", title = waiting })
+		waiting = nil
+	end
 	local other = d and Q and Q.OtherEconomy and Q.OtherEconomy()
 	if other then
 		add({ key = "other", title = string.format(ns.T("Le liste dell'app sono per %s", "The app's lists are for %s"), other),
@@ -420,20 +520,33 @@ function S.Tasks()
 	end
 	-- One source for the next step: the app's plan first, while fresh.
 	local step = S.PlanStep()
-	if step then table.insert(tasks, S.syncReady and 2 or 1, S.PlanTask(step)) end
+	if step then
+		local first = 1
+		while tasks[first] and (tasks[first].key == "sync" or tasks[first].key == "mailgo") do first = first + 1 end
+		table.insert(tasks, first, S.PlanTask(step))
+	end
 	local bought = (Q and Q.Ledger and Q.Ledger().bought) or {}
 
 	-- Prices: without the app, a scan of the house the player belongs to.
 	if not d then
 		local scan = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
-		if not scan or ns.Now() - (tonumber(scan.at) or 0) > 12 * 3600 then
-			add({ key = "prices", place = "auction", title = ns.T("Apri la casa d'aste: leggo tutti i prezzi in pochi secondi", "Open the auction house: I read all its prices in a few seconds") })
+		if not scan or ns.Now() - (tonumber(scan.at) or 0) > S.OLD_HOURS * 3600 then
+			local Sc = ns.Scan
+			if not (Sc and S.at == "auction") then
+				add({ key = "prices", place = "auction", title = ns.T("Apri la casa d'aste: leggo tutti i prezzi in pochi secondi", "Open the auction house: I read all its prices in a few seconds") })
+			elseif Sc.running then
+				add({ key = "prices", place = "auction", title = ns.T("Leggo i prezzi: tieni aperta la finestra", "Reading the prices: keep the window open"), button = { kind = "none" } })
+			elseif Sc.Wait() <= 0 then
+				-- (Scanning by itself is off, or it was closed half-way.)
+				add({ key = "prices", place = "auction", title = ns.T("Leggi i prezzi di questa casa d'aste", "Read this auction house's prices"),
+					button = { kind = "action", label = ns.T("Scansiona l'asta", "Scan the auction house"), run = function() return Sc.Start() end } })
+			end
 		end
 	end
 
 	-- Buy: the plan's complete sets at auction and at a merchant (only the
-	-- crafts the gold and the listings can complete), the path's, the
-	-- addon's own bargains.
+	-- crafts the gold and the listings can complete), the addon's own
+	-- bargains; the path's after everything that earns (below).
 	local auction, vendor = 0, {}
 	local sets = d and ns.Sets and ns.Sets.Compute()
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
@@ -452,19 +565,20 @@ function S.Tasks()
 	if ns.Leveling and ns.Leveling.ShoppingLeft then path, capital = ns.Leveling.ShoppingLeft() end
 	path = path or 0
 	if capital then add({ key = "capital", title = capital }) end
-	local deals = (not d and ns.History) and (#ns.History.Deals() + #ns.History.Carry()) or 0
-	if auction + path + deals > 0 then
+	local function offered(list) return #(ns.Never and ns.Never.Without(list) or list) end
+	local deals = (not d and ns.History) and (offered(ns.History.Deals()) + offered(ns.History.Carry())) or 0
+	if auction + deals > 0 then
 		local title
 		local A = ns.Auctionator
 		if auction > 0 and A and A.BuyPlan() then
 			title = string.format(ns.T("Compra %s con la lista di Auctionator", "Buy %s with Auctionator's list"), count(auction, "materiale", "materiali", "material", "materials"))
-		elseif auction + path > 0 then
-			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(auction + path, "materiale", "materiali", "material", "materials"))
+		elseif auction > 0 then
+			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(auction, "materiale", "materiali", "material", "materials"))
 		else
 			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(deals, "occasione", "occasioni", "bargain", "bargains"))
 		end
 		add({ key = "buy", place = "auction", title = title, auctionator = auction > 0 and A and A.BuyPlan() or nil,
-			count = auction + path > 0 and auction + path or deals, what = auction + path > 0 and "materials" or "bargains", detail = held or nil })
+			count = auction > 0 and auction or deals, what = auction > 0 and "materials" or "bargains", detail = held or nil })
 		held = nil
 	end
 	if #vendor > 0 then
@@ -497,17 +611,15 @@ function S.Tasks()
 		for _, e in ipairs(inBank) do n = n + e.n end
 		add({ key = "bank", place = "bank", title = string.format(ns.T("Prendi %s dalla banca", "Take %s from the bank"), count(math.max(n, 1), "oggetto", "oggetti", "item", "items")) })
 	end
-	-- Mail away from the mailbox: purchases and gold waiting.
-	if S.at ~= "mail" and HasNewMail and HasNewMail() then
-		add({ key = "mailgo", place = "mail", title = ns.T("Ritira la posta alla cassetta", "Collect your mail at a mailbox") })
-	end
 
-	-- Craft: the plan's, the reset's, the path's.
+	if waiting then add({ key = "mailgo", late = true, place = "mail", title = waiting }) end
+
+	-- Craft: the plan's, the reset's, the path's. What is learned costs gold.
 	for _, k in ipairs(S.Crafts()) do
 		if k.kind == "rank" then
-			add({ key = "rank", place = "trainer", title = string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), k.name), places = k.places })
+			add({ key = "rank", costs = true, place = "trainer", title = string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), k.name), places = k.places })
 		elseif k.kind == "learn" then
-			add({ key = "learn", place = k.place, item = k.item, prof = k.prof, title = k.title })
+			add({ key = "learn", costs = true, place = k.place, item = k.item, prof = k.prof, title = k.title })
 		else
 			-- «Crea 5 X (da disincantare)»: where the plan's batch goes when it is not the auction house.
 			local what = k.kind == "reset" and ns.T(" per il reset", " for the reset") or (k.kind == "path" and ns.T(" (per salire)", " (to level)") or ns.CraftQueue.OutletText(k))
@@ -528,9 +640,9 @@ function S.Tasks()
 	-- be there; the bank's step above takes it.
 	local sell = S.ToSell()
 	if sell.n > 0 then
-		local title = string.format(ns.T("Metti all'asta %s", "Post %s"), count(sell.n, "oggetto", "oggetti", "item", "items"))
+		local title = S.PostWords(sell.n, sell.first)
 		if sell.bank > 0 then title = title .. string.format(ns.T(" (%d da prendere in banca)", " (%d to take from the bank)"), sell.bank) end
-		add({ key = "sell", place = "auction", count = sell.n, bank = sell.bank, title = title })
+		add({ key = "sell", place = "auction", count = sell.n, bank = sell.bank, title = title, gain = sell.gold > 0 and sell.gold or nil })
 	end
 
 	-- Undercuts the app saw, until the game's Auctions tab has checked
@@ -542,10 +654,82 @@ function S.Tasks()
 	if undercut > 0 and not (Q and Q.checkedAt and Q.checkedAt >= (tonumber(d.generated) or 0)) then
 		add({ key = "undercut", place = "auction", count = undercut, title = string.format(ns.T("Ricontrolla le tue aste: %s", "Check your auctions: %s"), S.UndercutWords(undercut)) })
 	end
+	-- The path's materials: gold spent to level, with its total and what it
+	-- is for.
+	if path > 0 then
+		local title, cost = S.PathWords()
+		add({ key = "path", place = "auction", costs = true, count = path, cost = cost, title = title })
+	end
+	-- What costs gold comes after everything that earns.
+	local earns, costs = {}, {}
+	for _, t in ipairs(tasks) do
+		local list = t.costs and costs or earns
+		list[#list + 1] = t
+	end
+	for _, t in ipairs(costs) do earns[#earns + 1] = t end
 	-- A planned craft whose set cannot be completed, when nothing else is
 	-- to buy: last, so it holds up nothing.
-	if held then add({ key = "sets", title = held }) end
-	return tasks
+	if held then earns[#earns + 1] = { key = "sets", title = held } end
+	return earns
+end
+
+-- The path's materials left to buy, as what they are: «Incantamento da 285
+-- a 300: circa 52g». Second value: their cost at the auction house, copper.
+function S.PathWords()
+	local L = ns.Leveling
+	local lines, slug, step = {}, nil, nil
+	if L and L.Sent and L.Sent() then
+		lines, slug = L.BuyLines(ns.Queue and ns.Queue.BoughtSince, nil), L.Sent()
+		local _, rows = L.Current(slug)
+		step = rows and L.StepRows(rows)
+	end
+	if #lines == 0 and L and L.NextShopping then
+		local s = L.NextShopping()
+		if s then lines, slug, step = L.Shopping(s.path, s.step, L.Sure()), s.slug, s.step end
+	end
+	local cost = 0
+	for _, l in ipairs(lines) do
+		local min, market = ns.GetPrice(l.i)
+		cost = cost + (tonumber(l.n) or 0) * (tonumber(min) or tonumber(market) or tonumber(l.max) or 0)
+	end
+	cost = math.floor(cost + 0.5)
+	local from, to
+	for _, r in ipairs(step or {}) do
+		if r.kind == "c" and not from then from, to = tonumber(r.from), tonumber(r.to) end
+	end
+	local name = slug and ns.ProfessionLabel and ns.ProfessionLabel(slug)
+	if name and from and to and to > from then return ns.Home.PathTitle(name, from, to, cost), cost end
+	return string.format(ns.T("Materiali per salire: circa %s", "Materials to level: about %s"), ns.Coins(math.ceil(cost / 100) * 100)), cost
+end
+
+-- Whether something of the advice was there to do and is done: the app's
+-- plan with lines of its own or purchases for it, a step taken this
+-- session, an auction posted or a craft made in the last half day. «All
+-- done» is said only then.
+function S.DidToday()
+	if ns.AppData() then
+		local l = ns.Lists()
+		if type(l.today) == "table" or #(l.crafts or {}) + #(l.shopping or {}) + #(l.posts or {}) > 0 then return true end
+		if ns.Queue and ns.Queue.Ledger and next(ns.Queue.Ledger().bought) then return true end
+	end
+	if ns.Recap and ns.Recap.did then return true end
+	local since, c = ns.Now() - 12 * 3600, ns.Char and ns.Char()
+	for _, p in ipairs(c and ns.Auctions and ns.Auctions.Posts and ns.Auctions.Posts(c) or {}) do
+		if (tonumber(p.at) or 0) >= since then return true end
+	end
+	local guid = UnitGUID and UnitGUID("player")
+	for _, e in ipairs(ns.db and type(ns.db.produced) == "table" and ns.db.produced or {}) do
+		if type(e) == "table" and e.c == guid and (tonumber(e.at) or 0) >= since then return true end
+	end
+	return false
+end
+
+-- The side of the auction house the Next step key works on first: the sale
+-- when the one action is one, so the key does what the line says; nil: the
+-- side the player is on.
+function S.KeySide()
+	local hero = ns.Home and ns.Home.Hero and ns.Home.Hero()
+	return hero and hero.kind == "sell" and "sell" or nil
 end
 
 -- --------------------------------------------------------------- the step
@@ -574,18 +758,19 @@ function S.Card()
 	local tasks = S.Tasks()
 	local d = ns.AppData()
 	local current
-	-- The first time: no prices and no app yet. The welcome's five steps
-	-- (Welcome.lua), each ticked when done; the free app is no step.
-	if not d and not (ns.Scan and ns.Scan.Last()) and not S.syncReady then
-		card.first = true
-		card.title = ns.T("Per cominciare", "To start")
-		for i, step in ipairs(ns.Welcome and ns.Welcome.Steps() or {}) do
-			local line = string.format("%d. %s", i, step.title)
-			card.after[#card.after + 1] = (step.done and ns.TICK or "|cff9d9d9d•|r") .. " " .. line
-			if not step.done and not card.todo then card.todo = line .. ((step.note and step.note ~= "") and (" · " .. step.note) or "") end
+	-- The first time: no price from anywhere. The first of the welcome's
+	-- steps still to do (Welcome.lua), with its place among them.
+	local Wc = ns.Welcome
+	if not d and Wc and not Wc.Prices() and not S.syncReady then
+		local steps = Wc.Steps()
+		local step, i = Wc.Current(steps)
+		if step then
+			card.first, card.count = true, { i = i, n = #steps }
+			current = { key = step.key == "auction" and "prices" or step.key, title = step.title, detail = step.note, button = step.button or { kind = "none" } }
+			for _, s in ipairs(steps) do
+				if not s.done and s ~= step then card.after[#card.after + 1] = s.title end
+			end
 		end
-		-- At the auction house already, the scan is on its way: no button.
-		current = S.at == "auction" and { key = "other" } or { key = "prices", place = "auction" }
 	end
 	if not current and tasks[1] and tasks[1].key == "sync" then current = tasks[1] end
 	-- Where you stand: that place's step, done there.
@@ -620,12 +805,19 @@ function S.Card()
 		end
 	end
 	current = current or tasks[1]
+	-- Nothing that earns: a profession never opened comes before what costs
+	-- gold, a goal to choose after it (Home.lua H.Useful).
+	local H = ns.Home
+	if not card.first and (not current or current.costs) and S.at == nil then current = (H and H.OpenStep and H.OpenStep()) or current end
+	if not current and not S.DidToday() then current = H and H.Useful and H.Useful() or nil end
 	if not current then
 		card.done = true
 		card.title = ns.T("Tutto fatto per oggi", "All done for today")
 		local gold = S.SessionGold()
 		card.after[1] = gold and (string.format(ns.T("Oro in questa sessione: %s", "Gold this session: %s"), gold)) or nil
-	elseif not card.first then
+	elseif card.first then
+		card.title, card.detail = current.title, current.detail
+	else
 		card.title = current.title
 		card.detail = current.detail
 		for _, t in ipairs(tasks) do
@@ -651,7 +843,8 @@ function S.Card()
 	else
 		local age = S.DataAgeHours()
 		if age and age > STALE_HOURS then
-			card.note = ORANGE .. string.format(ns.T("Dati dell'app di %d ore fa: aprila, poi Sincronizza (/ac sync).", "The app's data is %d hours old: open it, then Sync (/ac sync)."), math.floor(age)) .. "|r"
+			card.note = ORANGE .. (age < 48 and string.format(ns.T("Dati dell'app di %d ore fa: aprila, poi Sincronizza (/ac sync).", "The app's data is %d hours old: open it, then Sync (/ac sync)."), math.floor(age))
+				or string.format(ns.T("Dati dell'app di %d giorni fa: aprila, poi Sincronizza (/ac sync).", "The app's data is %d days old: open it, then Sync (/ac sync)."), math.floor(age / 24))) .. "|r"
 		end
 	end
 	return card
@@ -660,6 +853,7 @@ end
 -- The big button for a step.
 function S.ButtonFor(t)
 	if not t then return { kind = "none" } end
+	if t.button then return t.button end
 	if t.key == "sync" then return { kind = "reload", label = ns.T("Carica", "Load") } end
 	if t.key == "other" or t.key == "capital" or t.key == "disenchant" then return { kind = "none" } end
 	-- At a merchant already: its goods' labels say what to buy, the click is
@@ -708,19 +902,18 @@ end
 -- (mail, bank, merchant), the craft at the profession window, the way
 -- there, the profession opened (a secure button), the app's new data.
 -- { title, detail, brief (the app's plan: its line without the figure),
--- button = { kind, label, enabled, prof, place }, first, done, task };
--- `kind` "key" for the key's own action.
+-- button = { kind, label, enabled, prof, place }, first (with `count`, the
+-- welcome's step and how many they are), done, task }; `kind` "key" for the
+-- key's own action.
 function S.Next()
 	local card = S.Card()
-	local out = { title = card.title, first = card.first, done = card.done, task = card.task, button = card.button or { kind = "none" } }
+	local out = { title = card.title, first = card.first, count = card.count, done = card.done, task = card.task, button = card.button or { kind = "none" } }
 	if card.note then
 		out.detail = card.note
 	elseif card.detail then
 		out.detail = GREY .. card.detail .. "|r"
 		-- The plan's step without its figure, for a line that shows it apart.
 		if type(card.task) == "table" and card.task.brief then out.brief = GREY .. card.task.brief .. "|r" end
-	elseif card.first then
-		out.detail = card.todo and (GREY .. card.todo .. "|r") or nil
 	elseif card.done then
 		out.detail = card.after[1]
 	elseif card.after[1] then
@@ -740,8 +933,8 @@ end
 -- a profession it picks the next planned recipe (its quantity written).
 -- Buying, posting, cancelling and crafting stay the game's buttons. The
 -- errands where you stand (mail, bank, merchant) run from it; the rest is
--- said in one chat line, with the way there when it is known. With a goal
--- under way (Goal.lua) what is said and done is the goal's first step.
+-- said in one chat line, the one action's (Home.lua H.Hero) as Today says
+-- it, with its first move from here.
 function ns.NextAction(direct)
 	if inCombat() then return "combat" end
 	if not direct and ns.Native and ns.Native.Next then
@@ -765,22 +958,23 @@ function ns.NextAction(direct)
 		E.StartBank(false)
 		return "bank"
 	end
-	-- A goal under way (Goal.lua): the key serves its first step, said in
-	-- one chat line, with its first step from here when it has one that
-	-- needs no secure button (the way there, the item put in the sell
-	-- window).
-	local G, H = ns.Goal, ns.Home
-	local s = (not direct) and G and G.Steps and H and H.StepAction and G.Steps()
-	local step = s and s.steps[1]
-	if step then
-		ns.Print(step.text)
-		local act = H.StepAction(step, s.acts)
-		if act and act.kind == "action" and type(act.run) == "function" then
-			local ok, did = pcall(act.run)
-			if not ok then ns.RecordError(did) end
-			if ok and did ~= false and did ~= nil then return "goal" end
-		end
-		return "said"
+	-- A step's own move (the way there, the item put in the sell window).
+	local function move(act)
+		if not (act and act.kind == "action" and type(act.run) == "function") then return false end
+		local ok, did = pcall(act.run)
+		if not ok then ns.RecordError(did) end
+		return ok and did ~= false and did ~= nil
+	end
+	-- The key away from the game's windows: the one action, a goal's first
+	-- step or the best of the list, said as Today says it.
+	local hero = (not direct) and ns.Home and ns.Home.Hero and ns.Home.Hero() or nil
+	if hero and (hero.source == "goal" or hero.source == "opportunity") then
+		ns.Print(hero.step and hero.step.text or hero.title)
+		return move(hero.button) and (hero.source == "goal" and "goal" or "step") or "said"
+	end
+	if type(b.run) == "function" then
+		if not direct and card.title then ns.Print(card.title) end
+		return move(b) and "step" or "said"
 	end
 	if b.kind == "go" then return (ns.Places and ns.Places.Go(b.place)) and "go" or "idle" end
 	if not direct then
@@ -862,8 +1056,8 @@ end
 -- else the plan's expected profit), in copper.
 function S.Today()
 	local t = { crafts = {} }
-	local d = ns.AppData()
-	t.first = not d and not (ns.Scan and ns.Scan.Last()) or nil
+	local Wc = ns.Welcome
+	t.first = not (Wc and Wc.Prices()) or nil
 	local lists = ns.Lists()
 	-- The plan's crafts still to make, whether the bags hold their
 	-- materials yet or not (they are bought first), the best first.
@@ -920,7 +1114,10 @@ function S.StepWords(t)
 		end
 	end
 	if t.sell and (t.sell.count or 0) > 0 then
-		sell = string.format(ns.T("vendi %s", "sell %s"), count(t.sell.count, "oggetto", "oggetti", "item", "items"))
+		local what = count(t.sell.count, "oggetto", "oggetti", "item", "items")
+		sell = string.format(ns.T("vendi %s", "sell %s"), what)
+		-- (With the app the day's expected profit is said after.)
+		if t.sell.gain and not t.gold then sell = string.format(ns.T("vendi %s, circa %s", "sell %s, about %s"), what, ns.Coins(t.sell.gain)) end
 	end
 	return buy, craft, sell
 end
@@ -952,7 +1149,9 @@ function S.DayLine(hint)
 	for _, w in ipairs({ buy or false, craft or false, sell or false }) do if w then parts[#parts + 1] = w end end
 	if #parts == 0 then return nil end
 	local gain = S.GainText(t)
-	local line = ns.T("oggi ", "today ") .. table.concat(parts, ", ") .. "." .. (gain and (" " .. gain .. ".") or "")
+	-- (On old prices, dated.)
+	local old = S.OldPrices()
+	local line = ns.T("oggi ", "today ") .. table.concat(parts, ", ") .. (old and (" (" .. old .. ")") or "") .. "." .. (gain and (" " .. gain .. ".") or "")
 	-- Where the steps are, one click away.
 	if hint and ns.db and ns.db.settings.minimap ~= false then
 		line = line .. " " .. ns.T("Clic sul pulsante della minimappa: il prossimo passo.", "Click the minimap button: the next step.")
@@ -1064,8 +1263,9 @@ ns.On("PLAYER_LOGIN", function()
 			ns.Print(ns.RetiredPanels())
 		end
 		S.LoginNews()
-		-- In chat, at most one short line: that there is news, and where.
-		local line = ns.News and ns.News.LoginLine()
+		-- In chat, at most one short line: what waits at the mailbox, else
+		-- that there is news, and where.
+		local line = S.WaitingText() or (ns.News and ns.News.LoginLine())
 		if line then ns.Print(line) end
 	end
 	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Safe(say) end) else ns.Safe(say) end

@@ -1,0 +1,58 @@
+name: Learned figures
+
+# Once a day: the weekly cards of the players who chose to share their
+# results (docs/SHARED-RESULTS.md) are read from the site with the job's own
+# key, and site/learned.py works out from them the figures that beat the
+# ones in use on the last closed week. They go, as learned.json, on the draft
+# release `market-data`, where the website and the world catalogue find
+# them. The cards themselves are kept nowhere: they stay in this job's
+# memory, and the log says only how many there were.
+#
+# Nothing runs until the repository secret SHARE_READ_KEY exists (the same
+# key the site's function checks: site.yml hands it over).
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: learned
+  cancel-in-progress: false
+
+jobs:
+  learn:
+    if: github.repository == 'Natsume911/Azeroth-Capital' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Key set up?
+        id: ready
+        env:
+          HAS_KEY: ${{ secrets.SHARE_READ_KEY != '' }}
+        run: |
+          echo "ok=$HAS_KEY" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_KEY" != true ]; then
+            echo "::notice::Nothing learned: the secret SHARE_READ_KEY is missing (docs/SHARED-RESULTS.md)."
+          fi
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # The rules on invented players and attackers, before the real cards.
+      - if: steps.ready.outputs.ok == 'true'
+        name: The rules' own tests
+        run: python3 site/tests/test_learned.py
+      - if: steps.ready.outputs.ok == 'true'
+        name: Work out the figures
+        env:
+          SHARE_READ_KEY: ${{ secrets.SHARE_READ_KEY }}
+        run: python3 -I site/learned.py --out learned.json
+      # A failure above leaves the last file in place.
+      - if: steps.ready.outputs.ok == 'true'
+        name: Publish the file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload market-data learned.json --repo "$GITHUB_REPOSITORY" --clobber

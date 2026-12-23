@@ -11,9 +11,14 @@
 --   posts = { "id:item:qty:price:at:hours:deposit:ahead:lowest:advice:house", … }
 --   ends  = { "id:item:qty:outcome:at:source", … }
 --     outcome s (sold), e (expired), c (cancelled);
---     source l (your auctions at the house), m (mail), y (game message),
---     x (cancelled from the addon's own Auction panel, before 0.15.0).
+--     source l (your auctions at the house), m (mail), y (the game's own
+--     notice, wherever you are), x (cancelled from the addon's own Auction
+--     panel, before 0.15.0).
 -- At most 400 of each per character, 30 days.
+--
+-- From the same record: a line when an auction sells (A.Say), the gold
+-- sold and not collected (A.Waiting), what ended while nobody looked
+-- (A.EndedAway).
 
 local _, ns = ...
 local A = {}
@@ -21,6 +26,7 @@ ns.Auctions = A
 
 A.MAX, A.DAYS = 400, 30
 A.HOURS = { [1] = 2, [2] = 8, [3] = 24 }
+A.LETTER = 3600 -- the letter of an auction comes within the hour after its end
 local PENDING_WAIT = 30 -- seconds a post waits for the game to create it
 
 local function list(c, key)
@@ -145,20 +151,29 @@ function A.OnSale()
 	return out
 end
 
+-- What `units` of a post bring, the house's cut taken.
+local function net(p, units)
+	return math.floor((p.price or 0) * units * (p.house == "n" and 0.85 or 0.95))
+end
+
 -- What this character's auctions still on sale should bring (copper, the
--- house's cut taken), at either house. One priced over A.DEAR times the
+-- house's cut taken), at either house, and the gold of those sold and not
+-- collected yet. One on sale priced over A.DEAR times the
 -- usual price, or of an item with no price known, counts for nothing: how
 -- often such a lot sells was never measured (Goal.lua G.LOTS).
 A.DEAR = 1.25
 function A.Coming()
 	local c = ns.Char()
 	if not (c and type(c.posts) == "table") then return 0 end
-	local now, sum = ns.Now(), 0
+	local now, sum, told = ns.Now(), A.Waiting().gold, {}
+	-- (A stack some of which sold, nobody says how much of it: its gold is
+	-- counted above, the rest is not sure.)
+	for _, e in ipairs(A.Untaken(c, "s")) do told[e.id] = true end
 	for _, p in ipairs(A.Open(c)) do
 		local low, usual = ns.GetPrice(p.item)
 		usual = tonumber(usual) or low
-		if usual and p.price and p.price <= usual * A.DEAR and p.at + p.hours * 3600 > now then
-			sum = sum + math.floor(p.price * p.qty * (p.house == "n" and 0.85 or 0.95))
+		if usual and p.price and p.price <= usual * A.DEAR and p.at + p.hours * 3600 > now and not (p.id ~= 0 and told[p.id]) then
+			sum = sum + net(p, p.qty)
 		end
 	end
 	return sum
@@ -328,8 +343,66 @@ function A.Resolve(c, item, qty, outcome, at, price)
 	return best and best.id or 0
 end
 
+-- The auctions the game told the end of (its notice, the list of your
+-- auctions: `outcome`), whose letter was not read yet, oldest first: {
+-- { id, item, qty (0: how many was not said), at }, … }. A letter takes
+-- its units off; one whose auction has no id in the record, the oldest of
+-- its item.
+function A.Untaken(c, outcome)
+	local list = {}
+	local function find(id, item)
+		for k, x in ipairs(list) do
+			if x.id == id and (id ~= 0 or x.item == item) then return k, x end
+		end
+	end
+	for _, e in ipairs(A.Ends(c)) do
+		if e.outcome == outcome then
+			local k, x = find(e.id, e.item)
+			if e.source == "m" then
+				if x and x.qty > e.qty and e.qty > 0 then x.qty = x.qty - e.qty elseif x then table.remove(list, k) end
+			elseif x and e.id ~= 0 then
+				if e.qty > 0 then x.qty = e.qty end
+			else
+				list[#list + 1] = { id = e.id, item = e.item, qty = e.qty, at = e.at }
+			end
+		end
+	end
+	return list
+end
+
+-- The post of an auction: by the game's id, else (several posted at once
+-- have none in the record) the last one of the item without an id made
+-- before `at`. nil when the record has neither.
+local function postOf(c, id, item, at)
+	local loose
+	for _, p in ipairs(A.Posts(c)) do
+		if id ~= 0 and p.id == id then return p end
+		if p.id == 0 and p.item == item and p.at <= at + 60 then loose = p end
+	end
+	return loose
+end
+
+-- The auction a letter is about, among those the game already told of
+-- (A.Untaken) no earlier than two hours before the letter came (it comes
+-- within the hour): the same unit price when the letter says it, the same
+-- units first, the oldest. nil when none fits.
+local function toldOf(c, item, qty, outcome, price, at)
+	local best, score
+	for k, x in ipairs(A.Untaken(c, outcome)) do
+		if x.item == item and at <= x.at + 2 * A.LETTER then
+			local p = price and postOf(c, x.id, item, x.at)
+			if not p or not p.price or math.abs(p.price - price) <= 1 then
+				local s = -k
+				if qty and qty > 0 and (x.qty == qty or (p and p.qty == qty)) then s = s + 1e6 end
+				if not score or s > score then best, score = x, s end
+			end
+		end
+	end
+	return best and best.id
+end
+
 -- How an auction ended. `id` 0: the game did not say which (A.Resolve).
--- `qty` 0: not said (the game's message; the mail says it). `price`: the
+-- `qty` 0: not said (the game's notice; the mail says it). `price`: the
 -- unit price, when an invoice tells it.
 function A.RecordEnd(id, item, qty, outcome, source, at, price)
 	local c = ns.Char()
@@ -337,17 +410,36 @@ function A.RecordEnd(id, item, qty, outcome, source, at, price)
 	if not (c and item) then return end
 	at = at or ns.Now()
 	id = tonumber(id) or 0
-	if id == 0 then id = A.Resolve(c, item, tonumber(qty), outcome, at, tonumber(price)) end
+	qty = math.floor(tonumber(qty) or 0)
+	-- A letter: first the auction the game already told the end of.
+	local told = source == "m" and id == 0 and toldOf(c, item, qty, outcome, tonumber(price), at) or nil
+	if told then id = told elseif id == 0 then id = A.Resolve(c, item, qty, outcome, at, tonumber(price)) end
 	-- One end per auction and kind of news: the same sale seen again in
-	-- the list, or the same message, adds nothing.
+	-- the list, or the same notice, adds nothing. A stack sells in more
+	-- than one go: every sale letter counts (each is read once), and a
+	-- notice after the letter of the one before is another sale.
+	local again = false
 	for _, e in ipairs(A.Ends(c)) do
-		if id ~= 0 and e.id == id and e.outcome == outcome and e.source == source then return end
+		if id ~= 0 and e.id == id and e.outcome == outcome then
+			if e.source == source and not (source == "m" and outcome == "s") then
+				again = true
+			elseif e.source == "m" and source == "y" and outcome == "s" then
+				again = false
+			end
+		end
+	end
+	if again then return end
+	local known -- when this end was first heard of
+	for _, e in ipairs(id ~= 0 and A.Ends(c) or {}) do
+		if e.id == id and e.outcome == outcome then known = math.min(known or e.at, e.at) end
 	end
 	local ends = list(c, "ends")
-	ends[#ends + 1] = table.concat({ id, item, math.floor(tonumber(qty) or 0), outcome, at, source }, ":")
+	ends[#ends + 1] = table.concat({ id, item, qty, outcome, at, source }, ":")
 	c.ends = trim(ends)
-	if outcome == "c" and ns.Play then ns.Play.Count("cancels") end
-	if ns.Learn then ns.Safe(ns.Learn.OnEnd, c, id, item, tonumber(qty), outcome, at) end
+	if outcome == "c" and not known and ns.Play then ns.Play.Count("cancels") end
+	-- What came of the advice: a stack's sale waits for its letter, which
+	-- says how many units went, at the time the sale was heard.
+	if ns.Learn and not (outcome == "s" and qty == 0) then ns.Safe(ns.Learn.OnEnd, c, id, item, qty, outcome, known or at) end
 end
 
 -- Your auctions as the house listed them: a sale it marks (waiting for the
@@ -400,11 +492,182 @@ function A.MessageKind(text)
 	return nil
 end
 
-function A.OnSystemMessage(text)
-	local outcome, name = A.MessageKind(text)
+-- The item of a name (or a link) the game wrote.
+local function itemOf(text)
+	if type(text) ~= "string" then return nil end
+	local id = tonumber(text:match("|Hitem:(%d+)"))
+	if id then return id end
+	id = C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(text)
+	return type(id) == "number" and id or nil
+end
+
+-- What the game told of one of your auctions, wherever you are: its
+-- outcome, the item's name, the auction's id when it says it. A sale is
+-- kept to be said (A.Say).
+local function told(outcome, name, auctionID)
+	local c = ns.Char()
+	if not c then return end
+	local id, at = math.floor(tonumber(auctionID) or 0), ns.Now()
+	local post = id ~= 0 and postOf(c, id, nil, at) or nil
+	local item = post and post.item or itemOf(name)
+	if item and id == 0 then id = A.Resolve(c, item, nil, outcome, at) end
+	post = post or (item and postOf(c, id, item, at)) or nil
+	-- One unit on sale, or one of several posted at once: that unit. Of a
+	-- stack the game does not say how many went: the letter will.
+	local units = post and (post.qty == 1 or post.id == 0) and 1 or 0
+	if item then A.RecordEnd(id, item, outcome == "s" and units or 0, outcome, "y", at) end
+	if outcome == "s" then
+		local sale = { id = id, name = type(name) == "string" and ns.Plain(name:match("|h%[(.-)%]|h") or name) or nil, sure = post == nil or units > 0 }
+		if post and post.price then sale.gold = net(post, sale.sure and 1 or post.qty) end
+		A.fresh[#A.fresh + 1] = sale
+		ns.Debounce("sold", A.TOGETHER, A.Say)
+	end
+	if ns.Touch then ns.Touch() end
+end
+
+-- The game's notices about your auctions (AUCTION_HOUSE_SHOW_FORMATTED_
+-- NOTIFICATION: the kind, the item's name, the auction's id; the plain one
+-- has the kind alone, nothing to record). The client writes them in the
+-- chat window by itself: CHAT_MSG_SYSTEM never carries them, and once a
+-- notice was heard that way is left alone (the same sale twice).
+function A.OnNotice(kind, name, auctionID)
+	local E = Enum and Enum.AuctionHouseNotification
+	if not E or kind == nil or ns.Secret(kind) then return end
+	local outcome = (kind == E.AuctionSold and "s") or (kind == E.AuctionExpired and "e") or (kind == E.AuctionRemoved and "c") or nil
 	if not outcome then return end
-	local id = C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(name)
-	if type(id) == "number" then A.RecordEnd(0, id, 0, outcome, "y") end
+	if name ~= nil and ns.Secret(name) then name = nil end
+	if auctionID ~= nil and ns.Secret(auctionID) then auctionID = nil end
+	if name == nil and auctionID == nil then return end
+	A.noticed = true
+	told(outcome, name, auctionID)
+end
+
+function A.OnSystemMessage(text)
+	if A.noticed then return end
+	local outcome, name = A.MessageKind(text)
+	if outcome and itemOf(name) then told(outcome, name) end
+end
+
+-- ------------------------------------------------- sold, not collected
+
+-- (A mailbox read over an hour after a sale, A.LETTER, has shown its
+-- letter.)
+local function mailRead(c)
+	return type(c.seen) == "table" and tonumber(c.seen.mail) or 0
+end
+
+-- This character's auctions known sold and not collected: { n = how many,
+-- gold = copper after the cut, upTo = at most }. The letters waiting at
+-- the mailbox when it was last read (Capture.lua `mailSales`), and the
+-- sales the game told of since. Of a stack that sold nobody knows how much
+-- of, `gold` counts one unit and `upTo` all of it.
+function A.Waiting()
+	local c = ns.Char()
+	local out = { n = 0, gold = 0, upTo = 0 }
+	if not c then return out end
+	local letters = type(c.mailSales) == "table" and c.mailSales or {}
+	out.n, out.gold = tonumber(letters.n) or 0, tonumber(letters.gold) or 0
+	out.upTo = out.gold
+	if type(c.ends) ~= "table" then return out end
+	local read = mailRead(c)
+	for _, e in ipairs(A.Untaken(c, "s")) do
+		if e.at + A.LETTER > read then
+			local p = postOf(c, e.id, e.item, e.at)
+			out.n = out.n + 1
+			if p and p.price then
+				local units = e.qty > 0 and e.qty or 1
+				out.gold = out.gold + net(p, units)
+				out.upTo = out.upTo + net(p, e.qty > 0 and e.qty or p.qty)
+			end
+		end
+	end
+	return out
+end
+
+-- This character's auctions whose time is over and whose end nobody told
+-- (sold or expired, the mailbox says): { n, upTo = copper after the cut if
+-- everything sold }. Nothing past a mailbox read since.
+function A.EndedAway()
+	local c = ns.Char()
+	local out = { n = 0, upTo = 0 }
+	if not (c and type(c.posts) == "table") then return out end
+	local now, read = ns.Now(), mailRead(c)
+	-- Units each auction is known to have sold, and the ends of auctions
+	-- the record has no id for, by item: they are the ones posted several
+	-- at once.
+	local ids, sold, loose, sale = {}, {}, {}, {}
+	for _, p in ipairs(A.Posts(c)) do ids[p.id] = true end
+	for _, e in ipairs(A.Ends(c)) do
+		if e.id ~= 0 and ids[e.id] then
+			if e.outcome == "s" then sold[e.id] = (sold[e.id] or 0) + e.qty end
+		elseif e.source ~= "m" or e.id == 0 then
+			loose[e.item] = (loose[e.item] or 0) + math.max(1, e.qty)
+		end
+	end
+	for _, e in ipairs(A.Untaken(c, "s")) do sale[e.id] = true end
+	for _, p in ipairs(A.Open(c)) do
+		local ends = p.at + p.hours * 3600
+		local known = p.id ~= 0 and sale[p.id]
+		if p.id == 0 and (loose[p.item] or 0) >= p.qty then
+			loose[p.item], known = loose[p.item] - p.qty, true
+		end
+		if not known and ends <= now and ends + A.LETTER > read then
+			out.n = out.n + 1
+			out.upTo = out.upTo + net(p, math.max(0, p.qty - (p.id ~= 0 and sold[p.id] or 0)))
+		end
+	end
+	return out
+end
+
+-- ------------------------------------------------------ «it sold»
+
+-- The sales heard and not said yet: { id, name, gold (copper after the
+-- cut, nil: its price is not in the record), sure (false: a stack, up to
+-- all of it) }. Those that arrive together make one line, after the fight
+-- if there is one.
+A.fresh = {}
+A.TOGETHER = 2 -- seconds
+
+-- «Venduto: Spadone arcanite, 42g 75s · in tutto 120g alla cassetta (3
+-- vendite)»: the item, its gold after the cut, all that waits.
+function A.SaleText(sales, waiting)
+	local gold, sure, seen, n = 0, true, {}, 0
+	local priced = true
+	for _, s in ipairs(sales) do
+		if s.id == 0 or not seen[s.id] then
+			seen[s.id], n = true, n + 1
+			gold, sure, priced = gold + (s.gold or 0), sure and s.sure, priced and s.gold ~= nil
+		end
+	end
+	local worth = gold > 0 and (sure and ns.Coins(gold) or string.format(ns.T("fino a %s", "up to %s"), ns.Coins(gold))) or nil
+	if worth and not priced then worth = string.format(ns.T("almeno %s", "at least %s"), ns.Coins(gold)) end
+	local text
+	if n == 1 then
+		local name = sales[1].name or ns.T("un oggetto", "an item")
+		text = worth and string.format(ns.T("Venduto: %s, %s", "Sold: %s, %s"), name, worth) or string.format(ns.T("Venduto: %s", "Sold: %s"), name)
+	else
+		text = worth and string.format(ns.T("Vendute %d aste: %s", "%d auctions sold: %s"), n, worth) or string.format(ns.T("Vendute %d aste", "%d auctions sold"), n)
+	end
+	if waiting and waiting.n > n and waiting.upTo > 0 then
+		local all = ns.Coins(waiting.upTo)
+		if waiting.upTo > waiting.gold then all = string.format(ns.T("fino a %s", "up to %s"), all) end
+		text = text .. string.format(ns.T(" · in tutto %s alla cassetta (%d vendite)", " · %s in all at the mailbox (%d sales)"), all, waiting.n)
+	else
+		text = text .. ns.T(" · in arrivo alla cassetta", " · on its way to the mailbox")
+	end
+	return text
+end
+
+-- Whether a sale is said (the options page's «Avviso quando vendi»).
+function A.SaysSales()
+	return not (ns.db and ns.db.settings and ns.db.settings.saleLine == false)
+end
+
+function A.Say()
+	if #A.fresh == 0 or ns.InCombat() then return end
+	local sales = A.fresh
+	A.fresh = {}
+	if A.SaysSales() then ns.Notify("sold", A.SaleText(sales, A.Waiting()), { key = "sale", action = "sell", urgent = true }) end
 end
 
 -- ------------------------------------------------------------ your sales
@@ -521,4 +784,7 @@ ns.On("AUCTION_HOUSE_CLOSED", function()
 		if A.sent[k].confirm then table.remove(A.sent, k) end
 	end
 end)
+ns.On("AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", function(_, kind, name, auctionID) ns.Safe(A.OnNotice, kind, name, auctionID) end)
+ns.On("AUCTION_HOUSE_SHOW_NOTIFICATION", function(_, kind) ns.Safe(A.OnNotice, kind) end)
 ns.On("CHAT_MSG_SYSTEM", function(_, text) ns.Safe(A.OnSystemMessage, text) end)
+ns.On("PLAYER_REGEN_ENABLED", function() ns.Safe(A.Say) end)

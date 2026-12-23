@@ -2,7 +2,7 @@
 // engine's own money format (capital-core money.rs).
 
 import { L, Lc, coinLetters, localeInfo, locale, Lf } from "./i18n";
-import type { MarketId } from "./generated/engine";
+import type { FarmSpotDto, MarketId } from "./generated/engine";
 
 const NNBSP = " ";
 
@@ -1099,3 +1099,34 @@ export const GLOSSARY: Record<string, () => string> = {
       "Auction house cut: the part of the price the auction house keeps when the item sells (5% at the faction houses, 15% at Blackwater).",
     ),
 };
+
+/** «misurato su 3 sessioni» / «measured over 3 sessions». */
+export function measuredOver(n: number): string {
+  return n === 1 ? L("misurato su 1 sessione", "measured over 1 session") : Lf("misurato su {n} sessioni", "measured over {n} sessions", { n });
+}
+
+/** What the engine says of a spot's gold an hour: where the figure comes from, and its range. */
+type FarmRateFields = { hour?: number; low?: number; high?: number; basis?: string };
+
+/**
+ * A spot's gold an hour and where it comes from: `here` (the character's
+ * sessions on it), `yours` (its pace on other spots) or `typical` (nobody
+ * measured it: arithmetic at a usual pace, from `low` to `high`). Null when
+ * the engine gives no figure for it.
+ */
+export function farmRate(s: Pick<FarmSpotDto, "per_hour" | "pace_sessions"> & FarmRateFields): { hour: number; words: string; about: boolean } | null {
+  if (s.per_hour !== null) return { hour: s.per_hour, words: measuredOver(s.pace_sessions), about: false };
+  if (!s.hour) return null;
+  if (s.basis === "yours") return { hour: s.hour, words: L("al tuo ritmo in altri posti", "at your pace on other spots"), about: true };
+  const range = s.low && s.high && s.low < s.high;
+  return {
+    hour: s.hour,
+    words: range ? Lf("non misurato: da {low} a {high}", "not measured: {low} to {high}", { low: coins(s.low), high: coins(s.high) }) : L("ritmo non misurato", "pace not measured"),
+    about: true,
+  };
+}
+
+/** The characters with a part not read for days, each once (the engine names every part: `Liraen: bags`). */
+export function staleNames(sections: string[]): string {
+  return [...new Set(sections.map((s) => (s.includes(":") ? s.slice(0, s.lastIndexOf(":")) : s)))].join(", ");
+}

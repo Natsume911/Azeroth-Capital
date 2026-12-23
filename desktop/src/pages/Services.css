@@ -46,9 +46,14 @@
   align-items: flex-end;
 }
 .sv-formula .sv-cut {
-  max-width: 260px;
+  max-width: 200px;
 }
 .sv-funnel,
 .sv-summary {
   margin-bottom: 8px;
+}
+/* Room for the verdict in two short lines, not four. */
+.sv-verdict {
+  display: inline-block;
+  min-width: 124px;
 }

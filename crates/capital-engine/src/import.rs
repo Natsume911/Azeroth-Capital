@@ -474,6 +474,9 @@ impl Engine {
         self.record_own_results(&export, now)?;
         // What came of each kind of advice, case by case (personal rates).
         self.keep_outcomes(&export.outcomes, now)?;
+        // What the weekly card of shared results is made of (kept here; it
+        // is sent only after the player's yes).
+        self.keep_share(&export.share, now)?;
         // The tuning on the player's results, worked out again on them.
         self.recalibrate(now)?;
         // A scan made in game is an hour of prices: the liquidity of its

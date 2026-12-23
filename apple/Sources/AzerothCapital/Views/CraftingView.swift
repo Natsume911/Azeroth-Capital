@@ -789,7 +789,7 @@ struct StockAdviceView: View {
             } else if loaded {
                 EmptyState(icon: "shippingbox", art: .satchel, title: L("Nessuna scorta da valutare", "No stock to assess"),
                            message: L("Servono borse, banca e posta lette dall'addon.", "It needs bags, bank and mail read by the addon."),
-                           action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }),
+                           action: model.gameAction,
                            help: L("Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene usarlo in una creazione, venderlo o tenerlo.",
                                    "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it."),
                            prominent: false)
@@ -979,13 +979,12 @@ struct StockAdviceRow: View {
         let label = a.action == "sell" ? L("Incassi (dopo il taglio della casa d'aste).", "Takings (after the auction house cut).")
             : craft ? L("In più rispetto a venderli.", "Over selling them.") : ""
         let tip = [a.name, label, StockAdviceView.detail(a), a.convertText ?? "", StockAdviceView.paid(a) ?? "", StockAdviceView.holders(a)].filter { !$0.isEmpty }.joined(separator: "\n")
-        let purpose: [RowTag] = a.action == "sell" || craft ? [Fmt.purpose("earn")] : []
         Button { model.openItem(a.itemId, name: a.name) } label: {
             HStack(spacing: 8) {
                 Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
                     .frame(width: 64, alignment: .leading)
                 Text(verbatim: craft ? StockAdviceView.useWords(a) : "\(Fmt.int(a.quantity))× \(a.name)").font(.acCallout.weight(.medium)).lineLimit(1)
-                RowTags(tags: purpose + StockAdviceView.tags(a))
+                RowTags(tags: StockAdviceView.tags(a))
                 Spacer(minLength: 8)
                 StockAdviceView.figure(a, scale: scale, tip: tip).font(.acCallout)
             }
@@ -1090,13 +1089,9 @@ struct RecipesToBuyView: View {
         }
     }
 
-    /// What fills this tab: the game's professions, or Battle.net's
-    /// profiles when there is no game folder.
+    /// What fills this tab: the game's professions.
     private var fixAction: (title: String, run: () -> Void) {
-        if model.wowFolder != nil {
-            return (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } })
-        }
-        return (title: L("Collega Battle.net", "Link Battle.net"), run: { model.openSettings(SettingsTab.battleNet) })
+        model.gameAction
     }
 
     /// Where the price comes from, under it: the merchant (and how many it

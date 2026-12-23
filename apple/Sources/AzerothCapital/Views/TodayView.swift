@@ -13,7 +13,8 @@ import CapitalCore
 /// line, the data's quality in full, the stock for the reset apart, the
 /// cycle (buy, craft, sell) built from the same lines, in plain words.
 /// Every line says what it is for and opens its "Why?". Every block links
-/// to its detail page.
+/// to its detail page. Before the first character the page is "Connect the
+/// game" and what the prices alone say (ConnectView.swift).
 struct TodayView: View {
     @EnvironmentObject var model: AppModel
     @State private var stock: [StockAdviceInfo] = []
@@ -40,16 +41,35 @@ struct TodayView: View {
     @State private var moreOpen = false
     @State private var openWhy: Set<String> = []
     @State private var allCards = false
+    /// The question about sharing results is due (`ShareResults.asks`).
+    @State private var asksToShare = false
 
     var body: some View {
+        if model.shownStage == .connect {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.gap) {
+                    ConnectCard()
+                    PricesAlone()
+                }
+                .padding(Theme.page)
+            }
+        } else {
+            dayPage
+        }
+    }
+
+    /// The page of a player whose character the addon has read (and of the
+    /// demo).
+    private var dayPage: some View {
         ScrollView {
             // The answer first: the next move, then the day's lines (cards
             // or every figure), then the rest of the day.
             VStack(alignment: .leading, spacing: Theme.gap) {
                 header
                 if model.addonReadyAt != nil, !model.demoMode { addonReadyNotice }
-                if !ready { setup }
                 nextMovePanel
+                // Asked once, in the page (ShareResultsView.swift).
+                if asksToShare { ShareCard { asksToShare = false } }
                 // The goal from nothing (ZeroGoalView.swift).
                 ZeroGoalPanel()
                 if model.simpleMode {
@@ -65,10 +85,12 @@ struct TodayView: View {
             }
             .padding(Theme.page)
         }
+        .onAppear { restore() }
         .task(id: "\(model.revision)|\(model.market.house)") { await load() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadToday() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadReset() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadProfessions() }
+        .task(id: "\(model.revision)|\(model.demoMode)") { asksToShare = await ShareResults.asks(model) }
     }
 
     /// The rest of the day: open on the advanced page, under one closed
@@ -105,17 +127,61 @@ struct TodayView: View {
         }
     }
 
+    /// What a kept answer is good for: the same question on the same data.
+    /// After a sync or new prices an old one could still say that the
+    /// character is missing with the character just arrived (the dashboard
+    /// is in a moment before the revision moves, so its characters count).
+    private var answersKey: String {
+        "\(model.demoMode)|\(model.revision)|\(model.dashboard?.characters.count ?? -1)|\(model.market.region)/\(model.market.ruleset)/\(model.market.house)|\(model.craftingCharacter ?? "")"
+    }
+
+    /// The page's blocks loaded together (`load`).
+    private struct Blocks {
+        let stock: [StockAdviceInfo]
+        let deals: CapitalCore.TradingView?
+        let events: [GameEventInfo]
+        let gold: GoldTodayInfo?
+    }
+
+    /// Opened again: what the page showed when it was left, until the new
+    /// answers are in, so a plan that takes a moment to work out does not
+    /// start from an empty page every time.
+    private func restore() {
+        let key = answersKey
+        if !todayLoaded, let t = model.keptAnswers["plan|" + key] as? TodayPlanInfo {
+            today = t
+            todayLoaded = true
+        }
+        if !resetLoaded, let r = model.keptAnswers["reset|" + key] as? ResetStockInfo {
+            reset = r
+            resetLoaded = true
+        }
+        if !loaded, let b = model.keptAnswers["blocks|" + key] as? Blocks {
+            stock = b.stock
+            deals = b.deals
+            events = b.events
+            gold = b.gold
+            loaded = true
+        }
+        if professions.isEmpty, let p = model.keptAnswers["professions|" + key] as? [GoalChoiceInfo] { professions = p }
+    }
+
     /// The stock for the reset, on its own: the panel shows once it is in.
     private func loadReset() async {
         let market = model.market
+        let key = answersKey
         reset = await model.quietCall { try $0.resetStock(market: market) }
         resetLoaded = true
+        if let reset { model.keepAnswer("reset|" + key, reset) }
     }
 
     /// The professions still under 300, the first four, for their panel.
     private func loadProfessions() async {
+        let key = answersKey
         let all = await model.quietCall { try $0.goalChoices() } ?? []
         professions = Array(all.filter { $0.kind == "profession" }.prefix(4))
+        // Left before the end: what is missing is not an answer.
+        if !Task.isCancelled { model.keepAnswer("professions|" + key, professions) }
     }
 
     /// Whether the stock for the reset has lines, so its panel shows.
@@ -129,18 +195,22 @@ struct TodayView: View {
     private func loadToday() async {
         let market = model.market
         let character = model.craftingCharacter
+        let key = answersKey
         today = await model.quietCall { try $0.todayPlan(market: market, characterId: character) }
         todayLoaded = true
+        if let today { model.keepAnswer("plan|" + key, today) }
     }
 
     private func load() async {
         let market = model.market
+        let key = answersKey
         let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
         stock = await model.quietCall { try $0.stockAdvice(market: market) } ?? []
         deals = await model.quietCall { try $0.trading(market: market, budget: nil) }
         events = await model.quietCall { try $0.upcomingEvents(market: market) } ?? []
         gold = await model.quietCall { try $0.goldToday(dayStart: dayStart) }
         loaded = true
+        if !Task.isCancelled { model.keepAnswer("blocks|" + key, Blocks(stock: stock, deals: deals, events: events, gold: gold)) }
     }
 
     // ---------------------------------------------------- level of detail
@@ -306,12 +376,10 @@ struct TodayView: View {
         Panel(title: L("Cosa fare oggi", "What to do today"), help: Self.simpleHelp, helpLabel: L("Come leggere le schede", "How to read the cards"), trailing: AnyView(
             Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
         )) {
-            if let t = today {
+            if let t = today, planKnown(t) {
                 simplePlan(t)
-            } else if todayLoaded {
-                EmptyLine(text: ready
-                    ? L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")
-                    : L("Ancora nessun piano: segui i tre passi di «Per iniziare» qui sopra.", "No plan yet: follow the three steps of «To start» above."))
+            } else if today == nil, todayLoaded {
+                EmptyLine(text: L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
             } else {
                 ProgressView()
             }
@@ -345,14 +413,14 @@ struct TodayView: View {
             if empty {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(emptyPlanText(t)).font(.acCallout).fixedSize(horizontal: false, vertical: true)
-                    if (model.dashboard?.quoteCount ?? 0) == 0 {
+                    if model.dashboard?.quoteCount == 0 {
                         Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
                     }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(shown.enumerated()), id: \.offset) { _, l in
-                        planCard(l, updated: t.data.updatedAt)
+                        planCard(l)
                     }
                     if sorted.count > Self.shownRows {
                         Button(allCards ? L("Mostra meno", "Show fewer") : Lf("Mostra tutte ({sorted})", "Show all ({sorted})", ["sorted": "\(sorted.count)"])) {
@@ -390,9 +458,9 @@ struct TodayView: View {
 
     /// A card of the simple page: the item (a click opens its page), the
     /// four answers (advice, cost, estimated profit, selling time), how far
-    /// to trust it and how fresh the data are; a line to check with its
-    /// reasons; the explanation behind "Why?".
-    private func planCard(_ l: PlanLineInfo, updated: Int64?) -> some View {
+    /// to trust it (a line to check says what to check); the explanation
+    /// behind "Why?". How fresh the data are is at the page's top.
+    private func planCard(_ l: PlanLineInfo) -> some View {
         let trust = Self.trustWord(l.reliability)
         let cost = l.gold > 0 ? Fmt.coins(l.gold)
             : l.kind == "sell" ? L("niente: la merce è già tua", "nothing: the goods are yours") : L("niente: i materiali li hai già", "nothing: you have the materials")
@@ -400,10 +468,9 @@ struct TodayView: View {
         let value = Self.lineValue(l)
         var tags: [RowTag] = [Self.purposeOf(l.kind)]
         if !l.doubt.isEmpty { tags.append(RowTag(text: L("da controllare", "to check"), color: .caution)) }
-        let fresh = updated.map { Lf(" · dati aggiornati {age}", " · data updated {age}", ["age": "\(Fmt.age($0))"]) } ?? ""
-        let over: String = l.kind == "sell" ? L(" sul mercante", " over a merchant") : ""
-        let profit: Text = Text(verbatim: Self.profitWords(l)).foregroundStyle(Color.signed(value)) + Text(verbatim: over).font(.acCaption).foregroundStyle(Color.muted)
-        let trustLine: Text = Text(L("Affidabilità: ", "Reliability: ")) + Text(trust.text).fontWeight(.semibold).foregroundStyle(trust.color) + Text(verbatim: " — " + l.reliabilityText + fresh)
+        let doubt = l.doubtText
+        let reason: Text = Text(verbatim: " — " + (doubt ?? l.reliabilityText)).foregroundStyle(doubt == nil ? Color.muted : Color.caution)
+        let trustLine: Text = Text(L("Affidabilità: ", "Reliability: ")) + Text(trust.text).fontWeight(.semibold).foregroundStyle(trust.color) + reason
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
@@ -422,20 +489,21 @@ struct TodayView: View {
                 answer(L("Costo", "Cost"), minWidth: 110) { Text(cost) }
                 answer(L("Profitto stimato", "Estimated profit"), minWidth: 110,
                        help: l.kind == "sell" ? L("Quello che la vendita aggiunge al prezzo del mercante.", "What the sale adds over a merchant's price.") : "") {
-                    profit
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: Self.profitWords(l)).foregroundStyle(Color.signed(value))
+                        // On its own line: beside a long amount it ran into the next answer.
+                        if l.kind == "sell" { Text(L("sul mercante", "over a merchant")).font(.acCaption).foregroundStyle(Color.muted) }
+                    }
                 }
                 answer(L("Tempo di vendita", "Selling time"), minWidth: 110, help: l.sellText ?? "") { Text(when) }
             }
-            trustLine
-                .font(.acCaption)
-                .foregroundStyle(Color.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            if let d = l.doubtText {
-                Label(Lf("Da controllare in gioco: {doubt_text}.", "To check in game: {doubt_text}.", ["doubt_text": "\(d)"]), systemImage: "exclamationmark.triangle")
-                    .font(.acCaption)
-                    .foregroundStyle(Color.caution)
-                    .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if doubt != nil { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.caution) }
+                trustLine.fixedSize(horizontal: false, vertical: true)
             }
+            .font(.acCaption)
+            .foregroundStyle(Color.muted)
+            .help(l.reliabilityText)
             if openWhy.contains(l.key) { whyPanel(l) }
         }
         .padding(.horizontal, 12)
@@ -496,39 +564,6 @@ struct TodayView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    // -------------------------------------------------------------- setup
-
-    /// Ready when prices are in, the addon is installed and the game has
-    /// been read once.
-    private var ready: Bool {
-        (model.dashboard?.quoteCount ?? 0) > 0 && model.addonStatus == "current" && model.lastGameSync != nil || model.demoMode
-    }
-
-    private var setup: some View {
-        Panel(title: L("Per iniziare", "To start"), trailing: AnyView(
-            Button(L("Impostazioni", "Settings")) { model.openSettings(SettingsTab.game) }.buttonStyle(GoldLink())
-        )) {
-            VStack(alignment: .leading, spacing: 10) {
-                SetupStep(done: (model.dashboard?.quoteCount ?? 0) > 0, title: L("Prezzi del mercato scaricati", "Market prices downloaded"),
-                          detail: L("Premi Aggiorna (⌘R).", "Press Refresh (⌘R).")) {
-                    Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
-                }
-                SetupStep(done: model.addonStatus == "current", title: L("Addon installato", "Addon installed"),
-                          detail: L("Scegli la cartella _forever_ del gioco e installa; poi attivalo in AddOns nella schermata dei personaggi.", "Choose the game's _forever_ folder and install; then enable it under AddOns on the character screen.")) {
-                    if model.wowFolder == nil {
-                        Button(L("Scegli…", "Choose…")) { model.chooseGameFolder() }
-                    } else {
-                        Button(L("Installa", "Install")) { Task { await model.installAddon() } }
-                    }
-                }
-                SetupStep(done: model.lastGameSync != nil, title: L("Il gioco letto una volta", "The game read once"),
-                          detail: L("Entra con un personaggio, apri banca, posta e professioni, poi scrivi /reload: l'app legge tutto da sola.", "Log in with a character, open the bank, mailbox and professions, then type /reload: the app reads everything by itself.")) {
-                    EmptyView()
-                }
-            }
-        }
-    }
-
     // ----------------------------------------------------------- next move
 
     /// A setup step as the next move: what, why, where, and its button.
@@ -536,41 +571,30 @@ struct TodayView: View {
         let what: String
         let why: String
         let place: String
-        let buttonTitle: String?
-        let run: (() -> Void)?
+        let buttonTitle: String
+        let run: () -> Void
     }
 
-    /// The setup step still to do, as the next move; nil once the prices,
-    /// the addon and the game are in.
+    /// The setup step still to do (`Start.setupNeed`), as the next move:
+    /// none while the engine has not answered, and never the prices while
+    /// they are being downloaded.
     private var setupMove: SetupMove? {
-        if (model.dashboard?.quoteCount ?? 0) == 0 {
+        switch Start.setupNeed(model.startFacts) {
+        case .prices:
             return SetupMove(what: L("Scarica i prezzi del mercato", "Download the market prices"),
                              why: L("Senza prezzi il piano non sa cosa rende.", "Without prices the plan cannot tell what pays."),
                              place: L("qui nell'app: Aggiorna (⌘R)", "here in the app: Refresh (⌘R)"),
                              buttonTitle: L("Aggiorna", "Refresh"),
                              run: { Task { await model.refresh(force: true) } })
-        }
-        if model.addonStatus != "current" {
-            let noFolder = model.wowFolder == nil
-            let run: () -> Void
-            if noFolder {
-                run = { model.chooseGameFolder() }
-            } else {
-                run = { Task { await model.installAddon() } }
-            }
+        case .addon:
             return SetupMove(what: L("Installa l'addon", "Install the addon"),
                              why: L("L'addon legge oro, borse, banca e ricette dei tuoi personaggi.", "The addon reads your characters' gold, bags, bank and recipes."),
                              place: L("qui nell'app; poi in gioco attivalo in AddOns nella schermata dei personaggi", "here in the app; then enable it under AddOns on the character screen"),
-                             buttonTitle: noFolder ? L("Scegli la cartella…", "Choose the folder…") : L("Installa", "Install"),
-                             run: run)
+                             buttonTitle: L("Installa", "Install"),
+                             run: { Task { await model.connectGame() } })
+        case nil:
+            return nil
         }
-        if model.lastGameSync == nil {
-            return SetupMove(what: L("Entra in gioco e scrivi /reload", "Log in and type /reload"),
-                             why: L("Così l'app legge il tuo personaggio: oro, borse, banca, posta e professioni.", "So the app reads your character: gold, bags, bank, mail and professions."),
-                             place: L("in gioco: apri banca, posta e professioni, poi /reload", "in game: open the bank, mailbox and professions, then /reload"),
-                             buttonTitle: nil, run: nil)
-        }
-        return nil
     }
 
     /// What a line of the plan adds to the day: its median, else its mean.
@@ -628,7 +652,7 @@ struct TodayView: View {
     /// risk, where in the game; the time the player has today beside it.
     @ViewBuilder
     private var nextMovePanel: some View {
-        let setup = ready ? nil : setupMove
+        let setup = setupMove
         // The engine's next step (the one the game's guide shows first).
         // When every line carries a sign of doubt there is none: the card
         // says so, and the plan below stays as it is.
@@ -646,9 +670,7 @@ struct TodayView: View {
                             Text(m.why).font(.acCallout).fixedSize(horizontal: false, vertical: true)
                             (Text(L("Dove: ", "Where: ")).fontWeight(.semibold) + Text(m.place)).font(.acCaption).foregroundStyle(Color.muted)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if let title = m.buttonTitle, let run = m.run {
-                                Button(title) { run() }.buttonStyle(.borderedProminent)
-                            }
+                            Button(m.buttonTitle) { m.run() }.buttonStyle(.borderedProminent)
                         } else if none {
                             Text(L("Oggi nessuna mossa senza dubbi", "No move without doubts today")).font(.acTitle3.weight(.semibold))
                             Text(L("Ogni riga del piano ha un segnale da controllare (scritto sulla riga): guardale qui sotto prima di comprare.", "Every line of the plan has a sign to check (written on the line): look at them below before you buy."))
@@ -781,22 +803,26 @@ struct TodayView: View {
         Panel(title: L("Il piano di oggi", "Today's plan"), help: todayHelp(today), helpLabel: L("Cosa c'è nel numero", "What is in the number"), trailing: AnyView(
             Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
         )) {
-            if let t = today {
+            if let t = today, planKnown(t) {
                 todayPlan(t)
-            } else if todayLoaded {
-                EmptyLine(text: ready
-                    ? L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")
-                    : L("Ancora nessun piano: segui i tre passi di «Per iniziare» qui sopra.", "No plan yet: follow the three steps of «To start» above."))
+            } else if today == nil, todayLoaded {
+                EmptyLine(text: L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
             } else {
                 ProgressView()
             }
         }
     }
 
+    /// An empty plan waits for the engine's answer on the prices before the
+    /// page says why it is empty.
+    private func planKnown(_ t: TodayPlanInfo) -> Bool {
+        !t.lines.isEmpty || model.dashboard != nil
+    }
+
     /// Prices or the character missing: the plan cannot be made yet (not
     /// "nothing to do").
     private func dataMissing(_ t: TodayPlanInfo) -> Bool {
-        (model.dashboard?.quoteCount ?? 0) == 0 || t.character == nil
+        model.dashboard?.quoteCount == 0 || t.character == nil
     }
 
     /// The sentence an empty plan shows: what is missing and where to go,
@@ -805,9 +831,6 @@ struct TodayView: View {
         let why: String = t.evidenceText.isEmpty ? "" : t.evidenceText.prefix(1).uppercased() + String(t.evidenceText.dropFirst()) + "."
         if !dataMissing(t) {
             return (why + " " + L("Guarda le occasioni e le tue scorte qui sotto.", "Look at the bargains and your stock below.")).trimmingCharacters(in: .whitespaces)
-        }
-        if !ready {
-            return (why + " " + L("Segui i tre passi di «Per iniziare» qui sopra.", "Follow the three steps of «To start» above.")).trimmingCharacters(in: .whitespaces)
         }
         return why
     }
@@ -843,7 +866,7 @@ struct TodayView: View {
                 // while data is missing).
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(emptyPlanText(t)).font(.acCallout).fixedSize(horizontal: false, vertical: true)
-                    if (model.dashboard?.quoteCount ?? 0) == 0 {
+                    if model.dashboard?.quoteCount == 0 {
                         Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
                     }
                 }

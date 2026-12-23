@@ -550,6 +550,8 @@ end
 -- what a merchant pays, the deposits expected to be lost on a unit, and
 -- whether it is bound or a quest item.
 local function itemInputs(itemID, ctx)
+	-- (What the player never wants to sell brings no gold: Never.lua.)
+	if ns.Never and ns.Never.Is(itemID) then return { quest = true } end
 	local G = ns.Guard
 	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 	local name, sell, classID, bind
@@ -1087,6 +1089,8 @@ end
 function W.About()
 	ns.Print(string.format("Azeroth Capital %s · %s", tostring(ns.version), ns.APP_URL))
 	print("  " .. T("Prezzi: la tua scansione della casa d'aste, l'app desktop (facoltativa) o Auctionator.", "Prices: your scan of the auction house, the desktop app (optional) or Auctionator."))
+	local pack = ns.Pack and ns.Pack.CreditLine()
+	if pack then print("  " .. pack .. ".") end
 	print("  " .. W.CreditLine() .. ".")
 	print("  " .. GREY .. "Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0. "
 		.. T("I contenuti del gioco appartengono a Blizzard Entertainment.", "Game content belongs to Blizzard Entertainment.") .. "|r")

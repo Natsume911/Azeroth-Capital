@@ -9,9 +9,11 @@
 # The version is the TOC's "## Version". The archive holds only the addon's
 # own files (no tests, no dotfiles); Data/AppData.lua is the empty
 # placeholder the desktop app later replaces with prices and lists.
-# AzerothCapital_World is the world catalogue, loaded on demand: its
-# WorldData.lua is generated first (scripts/build-world-pack.py, at release
-# in CI); without it the archive is not made.
+# AzerothCapital_World is the world catalogue and the starting prices, loaded
+# on demand: its WorldData.lua and Prices.lua are generated first
+# (scripts/build-world-pack.py and scripts/release-prices.sh, at release in
+# CI); without them, or with prices over three days old, the archive is not
+# made.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,6 +26,10 @@ WORLD_VERSION="$(sed -n 's/^## Version: *//p' "$WORLD/AzerothCapital_World.toc" 
 [[ "$WORLD_VERSION" == "$VERSION" ]] || { echo "Error: AzerothCapital_World.toc is at version $WORLD_VERSION, the addon at $VERSION: raise both" >&2; exit 1; }
 [[ -s "$WORLD/WorldData.lua" ]] || { echo "Error: $WORLD/WorldData.lua is missing: run python3 -I scripts/build-world-pack.py --cache <dir> first" >&2; exit 1; }
 grep -q '^AzerothCapitalWorldData = {' "$WORLD/WorldData.lua" || { echo "Error: $WORLD/WorldData.lua is not a world pack" >&2; exit 1; }
+[[ -s "$WORLD/Prices.lua" ]] || { echo "Error: $WORLD/Prices.lua is missing: run scripts/release-prices.sh first" >&2; exit 1; }
+PRICES_DAY="$(sed -n 's/^format=1,day=\([0-9]*\),.*/\1/p' "$WORLD/Prices.lua" | head -1)"
+[[ "$PRICES_DAY" =~ ^[0-9]+$ ]] || { echo "Error: $WORLD/Prices.lua is not a price pack" >&2; exit 1; }
+(( $(date -u +%s) / 86400 - PRICES_DAY <= 3 )) || { echo "Error: the prices in $WORLD/Prices.lua are over three days old: run scripts/release-prices.sh again" >&2; exit 1; }
 
 OUT="${1:-$ROOT/dist}"
 mkdir -p "$OUT"

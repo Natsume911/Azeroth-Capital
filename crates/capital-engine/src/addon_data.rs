@@ -1095,7 +1095,7 @@ fn render_goal(s: &mut String, goal: Option<&crate::zero::GoalExport>) {
     }
 }
 
-fn render_leveling(s: &mut String, paths: &[crate::LevelingView]) {
+pub(crate) fn render_leveling(s: &mut String, paths: &[crate::LevelingView]) {
     s.push_str("\t\t\tleveling = {\n");
     for v in paths {
         let _ = writeln!(
@@ -1145,11 +1145,13 @@ fn render_leveling(s: &mut String, paths: &[crate::LevelingView]) {
                 );
                 continue;
             }
+            // (To buy: what an essence held would give converted too, for
+            // the addon takes that off itself, from the bags as they are.)
             let materials = step
                 .reagents
                 .iter()
                 .take(16)
-                .map(|r| format!("{{ {}, {}, {}, {}, {}, {}, {}, {}, {} }}", r.item_id, r.quantity, r.have, r.buy, r.short, r.cost, lua_string(&r.source), r.via, lua_string(&r.name)))
+                .map(|r| format!("{{ {}, {}, {}, {}, {}, {}, {}, {}, {} }}", r.item_id, r.quantity, r.have, r.buy + r.converted, r.short, r.cost, lua_string(&r.source), r.via, lua_string(&r.name)))
                 .collect::<Vec<_>>()
                 .join(", ");
             let _ = writeln!(

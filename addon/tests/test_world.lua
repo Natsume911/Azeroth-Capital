@@ -142,7 +142,12 @@ C_RestrictedActions = { IsAddOnRestrictionActive = function(kind) return restric
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- (A few seconds after the login the folder loads for its starting prices,
+-- without the app's data: test_pack.lua. Here that wait never ends.)
+local soon = C_Timer.After
+C_Timer.After = function(s, f) if s ~= ns.Pack.WAIT then soon(s, f) end end
 mock.fire("PLAYER_LOGIN")
+C_Timer.After = soon
 AzerothCapitalDB.settings.autoScan = false
 local W, R, N, S = ns.World, ns.Resale, ns.Native, ns.Session
 
@@ -155,6 +160,14 @@ mock.itemInfo[TOKEN] = { "Demo Token", 1, 5, 0, 1, 0, 12, 0, 4 }
 for _, id in ipairs({ FANG, PATTERN, HIDE, TOKEN }) do mock.cachedItems[id] = true end
 local names = { [FANG] = "Demo Fang", [PATTERN] = "Demo Pattern", [HIDE] = "Demo Hide", [TOKEN] = "Demo Token" }
 C_Item.GetItemNameByID = function(id) return names[id] end
+
+-- 188 hours watched: with the four of the starting figure (History.lua),
+-- eight days of sales.
+local function week(today)
+	local hours = { [today] = 20 }
+	for d = today - 7, today - 1 do hours[d] = 24 end
+	return hours
+end
 
 -- --------------------------------------------------- loaded on demand
 
@@ -283,7 +296,7 @@ do
 	local MARKET = ns.Scan.Market()
 	local today = math.floor(mock.now / 86400)
 	AzerothCapitalDB.scan = { at = mock.now - 60, market = MARKET, listings = 10, items = { [FANG] = { 200, 10, 10, 200, { 200, 10 } } } }
-	AzerothCapitalDB.history = { [MARKET] = { day = today, hours = { [today] = 24 }, items = { [FANG] = string.format("%d:%d:%d:%d:%d", today, 200, 200, 10, 40) } } }
+	AzerothCapitalDB.history = { [MARKET] = { day = today, hours = week(today), items = { [FANG] = string.format("%d:%d:%d:%d:%d", today, 200, 200, 10, 40 * 8) } } }
 	v = W.KillValue("c990701")
 	-- 2s less the 5 % cut and 4c of deposits expected to be lost: 1s 86c,
 	-- 0.6 a kill; past 16 kills a day (a quarter of 40 sold), 25c each.
@@ -345,11 +358,11 @@ do
 	local MARKET = ns.Scan.Market()
 	local today = math.floor(mock.now / 86400)
 	AzerothCapitalDB.scan = { at = mock.now - 60, market = MARKET, listings = 10, items = { [PATTERN] = { 9000, 4, 4, 9000, { 9000, 4 } } } }
-	AzerothCapitalDB.history = { [MARKET] = { day = today, hours = { [today] = 24 }, items = { [PATTERN] = string.format("%d:%d:%d:%d:%d", today, 9000, 9000, 4, 8) } } }
+	AzerothCapitalDB.history = { [MARKET] = { day = today, hours = week(today), items = { [PATTERN] = string.format("%d:%d:%d:%d:%d", today, 9000, 9000, 4, 8 * 8) } } }
 	local lines = R.OwnLines()
 	local o
 	for _, l in ipairs(lines) do if l.i == PATTERN then o = l end end
-	check(o and o.cat and o.npc == 990601 and o.m == "Demo Merchant A" and o.profit == 4261 and o.n == 2 and o.lim == 3, "a catalogue merchant's pattern, by the one valuation: " .. (o and string.format("%s %s %s", tostring(o.profit), tostring(o.n), tostring(o.lim)) or "nil"))
+	check(o and o.cat and o.npc == 990601 and o.m == "Demo Merchant A" and o.profit == 4262 and o.n == 2 and o.lim == 3, "a catalogue merchant's pattern, by the one valuation: " .. (o and string.format("%s %s %s", tostring(o.profit), tostring(o.n), tostring(o.lim)) or "nil"))
 	check(o and R.TaskText(o) == "Compra 2 Demo Pattern da Demo Merchant A (dal catalogo) e rivendili all'asta", "the guide's task names it: " .. tostring(o and R.TaskText(o)))
 	local b = S.ButtonFor({ key = "resale", place = "merchant", item = PATTERN, spot = o and o.place, title = "x" })
 	check(b.kind == "go" and b.label == "Portami lì" and b.place.map == 1429 and math.abs(b.place.x - 41.2) < 1e-9, "«Portami lì» to the catalogue's merchant")

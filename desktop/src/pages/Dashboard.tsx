@@ -1,6 +1,8 @@
 // The Overview: net worth, events, gold over time, alerts, stock, the
 // market's trend, cooldowns, the best crafts and buys, the characters.
-// Ported from the Mac app's DashboardView.swift.
+// Before the first character, "Connect the game" and what the prices alone
+// say: no figure of zero for what is not known. Ported from the Mac app's
+// DashboardView.swift.
 
 import "./Dashboard.css";
 import { useState } from "preact/hooks";
@@ -29,14 +31,19 @@ import {
 import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
-import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo, type TrendMoverInfo } from "../generated/engine";
+import { useDashboard, useStage } from "../dashboard";
+import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketRow, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo } from "../generated/engine";
 import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, OutcomeFigure, Panel, Segmented, Spinner, TileGrid, rangeScale } from "../components/ui";
 import { TimeChart } from "../components/charts";
-import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, StockRow } from "./DashboardParts";
+import { bigMoves } from "../start";
+import { ConnectCard, MOVES_AMONG, PricesAlone, gameAction, movesHelp } from "./Connect";
+import { GoldLink, countdown, dateOnly, dayStart, eventIcon, measured, openCrafting, refreshNow, StockRow } from "./DashboardParts";
 
 export function DashboardPage() {
-  const dash = useLoad(() => engine.dashboard(market()), [], { quiet: true });
-  const d = dash.data;
+  useStore();
+  const dash = useDashboard();
+  const { stage, data: d } = useStage();
+  if (stage === "connect") return <Unconnected d={d} />;
   if (!d && dash.loading) {
     return (
       <div class="page">
@@ -46,52 +53,50 @@ export function DashboardPage() {
       </div>
     );
   }
-  if (d && (d.quote_count > 0 || d.characters.length > 0)) return <Overview d={d} />;
+  if (d) return <Overview d={d} />;
   return (
     <div class="page fill">
       <EmptyState art="scale"
         icon={ChartLine}
-        title={L("Benvenuto in Azeroth Capital", "Welcome to Azeroth Capital")}
-        message={
-          <>
-            {L("Scarica i prezzi del tuo mercato con Aggiorna, poi installa l'addon e importa i tuoi personaggi da ", "Download your market's prices with Refresh, then install the addon and import your characters from ")}
-            <a onClick={() => store.openSettings("gioco")}>{L("Impostazioni", "Settings")}</a>
-            {L(". Puoi anche esplorare la demo.", ". You can also explore the demo.")}
-          </>
-        }
+        title={L("La panoramica non si è caricata", "The overview did not load")}
+        message={L("Aggiorna il mercato per riprovare.", "Refresh the market to try again.")}
         action={{ title: L("Aggiorna il mercato", "Refresh the market"), run: refreshNow }}
       />
     </div>
   );
 }
 
+/** The Overview before the first character: what connects the game, and what the prices and the calendar say meanwhile. */
+function Unconnected(p: { d: Dashboard | undefined }) {
+  const events = useLoad(() => engine.upcomingEvents(market()), [], { quiet: true });
+  const list = events.data ?? [];
+  return (
+    <div class="page">
+      <ConnectCard data={p.d} />
+      <PricesAlone data={p.d} />
+      {list.some((e) => e.kind !== "reset") && <EventsPanel events={list} />}
+      {p.d && p.d.top_crafts.length > 0 && <TopCrafts d={p.d} />}
+    </div>
+  );
+}
+
 function Overview(p: { d: Dashboard }) {
   const d = p.d;
-  const { app } = useStore();
-  const [setupDismissed, setSetupDismissed] = useState(() => localStorage.getItem("setupDismissed") === "true");
   const [wealthDays, setWealthDays] = useState(30);
-  const gold = useLoad(() => engine.goldToday(dayStart()), []);
-  const trend = useLoad(() => engine.marketTrend(market()), []);
-  const cooldowns = useLoad(() => engine.cooldowns(market()), []);
-  const stock = useLoad(() => engine.stockAdvice(market()), []);
-  const events = useLoad(() => engine.upcomingEvents(market()), []);
+  const gold = useLoad(() => engine.goldToday(dayStart()), [], { keep: "gold_today" });
+  const trend = useLoad(() => engine.marketTrend(market()), [], { keep: "market_trend" });
+  // The day's moves among what people really trade, as before the first character (PricesAlone).
+  const movers = useLoad(async () => (await engine.marketTable(market(), "", "turnover", MOVES_AMONG, "", true)).rows, [], { quiet: true, keep: "traded" });
+  const cooldowns = useLoad(() => engine.cooldowns(market()), [], { keep: "cooldowns" });
+  const stock = useLoad(() => engine.stockAdvice(market()), [], { keep: "stock_advice" });
+  const events = useLoad(() => engine.upcomingEvents(market()), [], { keep: "upcoming_events" });
   const wealth = useLoad(() => engine.goldHistory(wealthDays), [wealthDays]);
 
-  const setupDone = d.quote_count > 0 && !!app?.wow_folder && app?.addon_status === "current" && app?.last_game_sync != null;
   const eventList = events.data ?? [];
   const wealthPoints = wealth.data ?? [];
 
   return (
     <div class="page">
-      {app && !setupDismissed && !app.demo && !setupDone && (
-        <SetupPanel
-          d={d}
-          onHide={() => {
-            localStorage.setItem("setupDismissed", "true");
-            setSetupDismissed(true);
-          }}
-        />
-      )}
       <div class="dx-kpis">
         <TileGrid>
           <MetricTile
@@ -124,16 +129,20 @@ function Overview(p: { d: Dashboard }) {
       {wealthPoints.length >= 2 && <WealthPanel points={wealthPoints} days={wealthDays} onDays={setWealthDays} />}
       {eventList.some((e) => e.kind !== "reset") && <EventsPanel events={eventList} />}
 
-      {/* By what can be acted on: alerts when there are any, then cooldowns, crafts, buys. */}
-      <div class="dx-grid">
-        {d.alerts.length > 0 && <AlertsPanel alerts={d.alerts} />}
-        <CooldownPanel cooldowns={cooldowns.data ?? []} />
-        <TopCrafts d={d} />
-        <TopFlips d={d} />
-        <TrendPanel trend={trend.data ?? null} />
-        <StockPanel stock={stock.data ?? []} />
-        <CharactersPanel d={d} />
-        {d.alerts.length === 0 && <AlertsPanel alerts={d.alerts} />}
+      {/* By what can be acted on. Two columns of their own, so that a short
+          panel leaves no hole beside a tall one. */}
+      <div class="dx-columns">
+        <div class="dx-column">
+          {d.alerts.length > 0 && <AlertsPanel alerts={d.alerts} />}
+          <StockPanel stock={stock.data ?? []} />
+          <TopCrafts d={d} />
+          <CharactersPanel d={d} />
+        </div>
+        <div class="dx-column">
+          <TopFlips d={d} />
+          <CooldownPanel cooldowns={cooldowns.data ?? []} />
+          <TrendPanel trend={trend.data ?? null} movers={movers.data ?? null} />
+        </div>
       </div>
 
       <div class="dx-health">
@@ -264,50 +273,6 @@ function EventItem(p: { i: EventItemInfo }) {
   );
 }
 
-// ------------------------------------------------------------ first steps
-
-function SetupPanel(p: { d: Dashboard; onHide: () => void }) {
-  const { app } = useStore();
-  if (!app) return null;
-  const folder = app.wow_folder !== null;
-  return (
-    <Panel title={L("Primi passi", "First steps")} trailing={<GoldLink onClick={p.onHide}>{L("Nascondi", "Hide")}</GoldLink>}>
-      <div class="dx-setup">
-        <SetupStep done={p.d.quote_count > 0} title={L("Prezzi del mercato scaricati", "Market prices downloaded")} detail={L("Premi Aggiorna (Ctrl+R).", "Press Refresh (Ctrl+R).")}>
-          <button class="btn" onClick={refreshNow}>
-            {L("Aggiorna", "Refresh")}
-          </button>
-        </SetupStep>
-        <SetupStep done={folder} title={L("Cartella del gioco scelta", "Game folder chosen")} detail={L("La cartella _forever_ dentro World of Warcraft.", "The _forever_ folder inside World of Warcraft.")}>
-          <button class="btn" onClick={chooseGameFolder}>
-            {L("Scegli…", "Choose…")}
-          </button>
-        </SetupStep>
-        <SetupStep done={app.addon_status === "current"} title={L("Addon installato", "Addon installed")} detail={L("Poi in gioco attivalo in AddOns, nella schermata dei personaggi.", "Then enable it in game under AddOns, on the character screen.")}>
-          {folder && (
-            <button class="btn" onClick={installAddon}>
-              {L("Installa", "Install")}
-            </button>
-          )}
-        </SetupStep>
-        <SetupStep
-          done={app.last_game_sync !== null}
-          title={L("Primo salvataggio dal gioco", "First save from the game")}
-          detail={L(
-            "Entra con un personaggio, apri banca e posta, poi scrivi /reload: l'app importa tutto da sola.",
-            "Log in with a character, open the bank and the mailbox, then type /reload: the app imports everything by itself.",
-          )}
-        />
-        <SetupStep done={app.has_credentials} title={L("Account Battle.net (facoltativo)", "Battle.net account (optional)")} detail={L("Tutti i personaggi dell'account, con livelli e ricette.", "Every character of the account, with levels and recipes.")}>
-          <button class="btn" onClick={() => store.openSettings("battlenet")}>
-            {L("Impostazioni", "Settings")}
-          </button>
-        </SetupStep>
-      </div>
-    </Panel>
-  );
-}
-
 // ---------------------------------------------------------------- wealth
 
 /** Gold of all characters over time, as the addon logged it. */
@@ -359,7 +324,7 @@ function StockPanel(p: { stock: StockAdviceInfo[] }) {
   return (
     <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.openProduction("stock")}>{L("Apri Professioni", "Open Professions")}</GoldLink>}>
       {p.stock.length === 0 ? (
-        <EmptyLine text={L("Nessuna scorta letta dall'addon.", "No stock read by the addon.")} action={{ title: L("Importa dal gioco", "Import from the game"), run: () => store.openSettings("gioco") }} />
+        <EmptyLine text={L("Nessuna scorta letta dall'addon.", "No stock read by the addon.")} action={gameAction()} />
       ) : (
         <div class="dx-list dx-rows">
           {p.stock.slice(0, 4).map((a) => (
@@ -371,15 +336,19 @@ function StockPanel(p: { stock: StockAdviceInfo[] }) {
   );
 }
 
-function TrendPanel(p: { trend: MarketTrendInfo | null }) {
+function TrendPanel(p: { trend: MarketTrendInfo | null; movers: MarketRow[] | null }) {
   const t = p.trend;
+  const moves = bigMoves(p.movers ?? [], 5);
   return (
     <Panel
       title={L("Tendenza del mercato (24 h)", "Market trend (24 h)")}
-      help={L(
-        "Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.",
-        "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.",
-      )}
+      help={[
+        L(
+          "Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.",
+          "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.",
+        ),
+        movesHelp(),
+      ]}
     >
       {t && t.rising + t.falling + t.stable > 0 ? (
         <>
@@ -405,10 +374,12 @@ function TrendPanel(p: { trend: MarketTrendInfo | null }) {
               </div>
             )}
           </div>
-          <div class="dx-movers">
-            <Movers title={L("In salita", "Rising")} list={t.gainers} />
-            <Movers title={L("In discesa", "Falling")} list={t.losers} />
-          </div>
+          {moves.length > 0 && (
+            <div class="dx-movers">
+              <Movers title={L("In salita", "Rising")} list={moves.filter((m) => m.change_24h! > 0)} />
+              <Movers title={L("In discesa", "Falling")} list={moves.filter((m) => m.change_24h! < 0)} />
+            </div>
+          )}
         </>
       ) : (
         <div class="dx-callout muted">{L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history.")}</div>
@@ -417,15 +388,15 @@ function TrendPanel(p: { trend: MarketTrendInfo | null }) {
   );
 }
 
-function Movers(p: { title: string; list: TrendMoverInfo[] }) {
+function Movers(p: { title: string; list: MarketRow[] }) {
   return (
     <div style={{ minWidth: 0 }}>
       <h4>{p.title}</h4>
       {p.list.length === 0 && <div class="caption">—</div>}
       {p.list.map((m) => (
-        <button key={m.item_id} class="dx-mover" onClick={() => store.openItem(m.item_id, m.name)}>
+        <button key={m.item_id} class="dx-mover" title={m.name} onClick={() => store.openItem(m.item_id, m.name)}>
           <span class="grow dx-1line">{m.name}</span>
-          <span class="num" style={{ color: m.change_24h >= 0 ? "var(--profit)" : "var(--loss)" }}>
+          <span class="num" style={{ color: Fmt.signedColor(m.change_24h) }}>
             {Fmt.percent(m.change_24h, true, 0)}
           </span>
         </button>
@@ -495,19 +466,19 @@ function TopCrafts(p: { d: Dashboard }) {
       ) : (
         <div class="dx-list divided">
           {p.d.top_crafts.map((c) => (
-            <div key={c.spell_id} class="dx-line">
-              <div class="lead">
+            <button key={c.spell_id} type="button" class="dx-line" title={c.name} onClick={() => store.openRecipe(c.spell_id)}>
+              <span class="lead">
                 <span class="dx-1line">{c.name}</span>
                 <span class="caption">{Fmt.profession(c.profession)}</span>
-              </div>
-              <div class="trail">
+              </span>
+              <span class="trail">
                 <Money copper={c.profit} signed />
                 <span class="caption num">
                   {L("al giorno ", "per day ")}
                   <Coins copper={c.daily_potential} />
                 </span>
-              </div>
-            </div>
+              </span>
+            </button>
           ))}
         </div>
       )}
@@ -524,11 +495,11 @@ function TopFlips(p: { d: Dashboard }) {
       ) : (
         <div class="dx-list divided">
           {p.d.top_flips.map((f) => (
-            <div key={f.item_id} class="dx-line dx-flip">
-              <span class="dx-1line dx-flip-name">{`${Fmt.int(f.quantity)}× ${f.name}`}</span>
+            <button key={f.item_id} type="button" class="dx-line dx-flip" onClick={() => store.openItem(f.item_id, f.name)}>
+              <span class="dx-1line dx-flip-name" title={f.name}>{`${Fmt.int(f.quantity)}× ${f.name}`}</span>
               <span class="caption num dx-flip-off">{L("sconto ", "discount ") + Fmt.ratio(f.discount)}</span>
-              <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} />
-            </div>
+              <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} bar={!store.simple()} />
+            </button>
           ))}
         </div>
       )}

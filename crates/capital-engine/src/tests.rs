@@ -623,9 +623,14 @@ fn character_sheet_finds_upgrades_on_the_market() {
     let mut plate = cloth.clone();
     plate.id = 900_005;
     plate.subclass_name = Some("Plate".into());
-    e.db().upsert_items(&[cloth, plate], now).unwrap();
+    // A shirt makes nobody stronger, whatever its level.
+    let mut shirt = cloth.clone();
+    shirt.id = 900_006;
+    shirt.equip_slot = Some("INVTYPE_BODY".into());
+    e.db().upsert_items(&[cloth, plate, shirt], now).unwrap();
 
     let sheet = e.character_sheet(&market, Some(&priest.id), Some(100_000_000), None, now).unwrap().unwrap();
+    assert!(sheet.upgrades.iter().all(|u| u.item_id != 900_006), "{:?}", sheet.upgrades);
     assert_eq!(sheet.character_id, priest.id);
     assert_eq!(sheet.spec.as_deref(), Some("Holy"));
     assert_eq!(sheet.unspent_talents, Some(3));
@@ -1949,7 +1954,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         }
     }
     // Disenchanting: the rules, the one valuation, the essences.
-    use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_each, essence_value, purchase, required_skill, result_unit, yields, Conversion, EssenceBuy, Gear, Yield, YieldPrice};
+    use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_each, essence_held, essence_value, purchase, required_skill, result_unit, yields, Conversion, EssenceBuy, Gear, Yield, YieldPrice};
     use capital_core::item::Quality;
     let rule_cases = cases("disenchant_rules");
     assert!(rule_cases.len() >= 37);
@@ -2032,6 +2037,13 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let got = essence_buy(int(c, "n").unwrap() as u64, flag(c, "greater"), int(c, "own"), int(c, "other"), int(c, "spare"));
         let want = int(c, "units").map(|u| (u as u64, int(c, "extra").unwrap() as u64, int(c, "worth").unwrap()));
         assert_eq!(got, want, "essence purchase of {c:?}");
+    }
+    let held_cases = cases("essence_held");
+    assert!(held_cases.len() >= 8);
+    for c in &held_cases {
+        let got = essence_held(int(c, "n").unwrap() as u64, flag(c, "greater"), int(c, "held").unwrap() as u64, int(c, "sells"), int(c, "costs"), int(c, "left"));
+        let want = int(c, "units").map(|u| (u as u64, int(c, "made").unwrap() as u64, int(c, "covers").unwrap() as u64));
+        assert_eq!(got.map(|h| (h.units, h.made, h.covers)), want, "essences held for {c:?}");
     }
     let each_cases = cases("essence_each");
     assert!(each_cases.len() >= 5);

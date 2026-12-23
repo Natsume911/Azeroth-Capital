@@ -250,12 +250,16 @@ do
 	check(pending == "sell:145:1200", "the post's expectation: from the bags, the app's price, 20 at 24 a day: " .. tostring(pending))
 	mock.now = mock.now + 2 * H
 	mock.itemNames = { ["Peacebloom"] = 2447 }
+	-- The game's notice does not say how many of the stack went: the letter
+	-- does, at the time of the sale.
 	mock.fire("CHAT_MSG_SYSTEM", "A buyer has been found for your auction of Peacebloom.")
+	check(#(c.learn.o or {}) == 0 and c.learn.p[posted .. ":2447"], "the notice alone: how many units is not known yet")
+	ns.Auctions.RecordEnd(7001, 2447, 20, "s", "m", mock.now + 1800, 150)
 	local o = c.learn.o
 	check(#o == 1 and o[1] == "sell:2447:" .. mock.now .. ":s:2900:3000:120:1200:", "sold: the lot at the price expected and at its price, two hours: " .. tostring(o[1]))
 	check(c.learn.p[posted .. ":2447"] == nil, "the expectation used")
-	-- The invoice of the same sale adds nothing.
-	ns.Auctions.RecordEnd(7001, 2447, 20, "s", "m", mock.now + 60, 150)
+	-- Another letter of the same auction adds nothing.
+	ns.Auctions.RecordEnd(7001, 2447, 20, "s", "m", mock.now + 1860, 150)
 	check(#c.learn.o == 1, "one case an auction")
 	-- Crafted goods: the craft's kind; the app's hours to sell.
 	ns.db.schematics = ns.db.schematics or {}

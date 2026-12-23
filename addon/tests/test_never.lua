@@ -96,6 +96,78 @@ N.Set(SILVER, false)
 check(ns.Lists() == AzerothCapitalAppData.chars[guid], "all back")
 AzerothCapitalAppData = nil
 
+-- ------------------------------ every other list and step that offers
+-- With the app: the plan's first step, the stock for the reset, the advice
+-- on the stock, a raid's shopping. Each is there before, gone after.
+do
+	local S, R, W = ns.Session, ns.Raid, ns.World
+	local d = { generated = mock.now, market = ns.Scan.Market(), prices = { [PEACE] = { 100, 110, 50 }, [LION] = { 900, 950, 50 } }, deals = {}, usual = { [LION] = 2000 },
+		reset = { lines = { { i = MINOR, n = 5, post = 5, make = 5, spell = 2330, name = "Minor Healing Potion", normal = 500, min = 400 }, { i = LION, n = 3, post = 3, name = "Elixir of Lion's Strength", normal = 900, min = 800 } } },
+		terminal = { stock = { { i = LION, n = 3, action = "sell", value = 2700, name = "Elixir of Lion's Strength", text = "Sell them." } } },
+		chars = { [guid] = { shopping = {}, crafts = {}, posts = {}, leveling = {}, today = { p10 = 1, p50 = 2, p90 = 3, first = { k = "craft", s = 2330, i = MINOR, n = 5, g = 0, v = 900, t = "Craft 5 Minor Healing Potion" } } } } }
+	AzerothCapitalAppData = d
+	ns.Touch()
+	local function flip(id, on) N.Set(id, on) mock.now = mock.now + 2 end
+	check(S.PlanStep() and S.PlanStep().s == 2330, "the plan's step: a craft")
+	flip(PEACE, true)
+	check(S.PlanStep() == nil, "a material never offered: not that craft")
+	check(not has(H.Hero().title, "Minor Healing Potion"), "nor in the one next step: " .. tostring(H.Hero().title))
+	flip(PEACE, false)
+	check(S.PlanStep() ~= nil, "allowed again: back")
+	flip(MINOR, true)
+	check(S.PlanStep() == nil, "what it makes never offered: not that craft")
+	check(ids(N.ResetLines()) == tostring(LION), "nor for the reset: " .. ids(N.ResetLines()))
+	flip(MINOR, false)
+	check(#N.ResetLines() == 2, "both lots of the reset")
+	flip(PEACE, true)
+	check(ids(N.ResetLines()) == tostring(LION), "a lot whose recipe asks for it goes")
+	flip(PEACE, false)
+	check(#T.StockAdvice(5) == 1, "the advice on the stock")
+	flip(LION, true)
+	check(#T.StockAdvice(5) == 0, "gone")
+	flip(LION, false)
+	local raid = { { i = LION, name = "Elixir of Lion's Strength", at = "auction", buy = 900, n = 2, held = 0 } }
+	local usual = ns.Usual
+	ns.Usual = function(id) return id == LION and 2000 or nil end
+	check(R.StockUp(raid) and R.StockUp(raid).i == LION, "a raid's elixir under its usual price: buy for more nights")
+	flip(LION, true)
+	check(R.StockUp(raid) == nil, "never that one")
+	flip(LION, false)
+	ns.Usual = usual
+	AzerothCapitalAppData = nil
+	-- What a merchant pays for the bags (the first scan's first step), what
+	-- a kill is worth, the other house's bargains.
+	local slot = C_Container.GetContainerItemInfo
+	local slots = C_Container.GetContainerNumSlots
+	C_Container.GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end
+	C_Container.GetContainerItemInfo = function(bag, i) if bag == 0 and i == 1 then return { itemID = EARTH, stackCount = 10, hyperlink = "|Hitem:2449::::::::|h[Earthroot]|h" } end end
+	mock.itemInfo[EARTH][9] = 50
+	local price = ns.Guard.VendorPrice
+	ns.Guard.VendorPrice = function(id) if id == EARTH then return 50 end return price(id) end
+	ns.Touch()
+	local before = ns.Welcome.BagsWorth()
+	flip(EARTH, true)
+	check(before == 500 and ns.Welcome.BagsWorth() == 0, "what the bags fetch: " .. tostring(before) .. " " .. tostring(ns.Welcome.BagsWorth()))
+	flip(EARTH, false)
+	ns.Guard.VendorPrice = price
+	C_Container.GetContainerItemInfo, C_Container.GetContainerNumSlots = slot, slots
+	local carry = ns.History.Carry
+	ns.History.Carry = function() return { { i = LION, n = 1, max = 100, sell = 200, p = 50, at = "neutral", to = "faction" } } end
+	check(#(T.Carry()) == 1, "one to carry to the other house")
+	flip(LION, true)
+	check(#(T.Carry()) == 0, "never that one either")
+	flip(LION, false)
+	ns.History.Carry = carry
+	db.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 1, items = { [LION] = { 950, 500, 5, 950, { 950, 500 } } } }
+	ns.Touch()
+	local worth = W.LootValue({ [LION] = 4 }, 0)
+	flip(LION, true)
+	check(worth > 0 and W.LootValue({ [LION] = 4 }, 0) == 0, "loot of it counts nothing: " .. tostring(worth))
+	flip(LION, false)
+	db.never, db.scan = nil, nil
+	ns.Touch()
+end
+
 -- ------------------------------------------------------ without the app
 db.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 10, items = {
 	[PEACE] = { 40, 500, 5, 40, { 40, 500 } }, [SILVER] = { 30, 500, 5, 30, { 30, 500 } }, [EARTH] = { 60, 500, 5, 60, { 60, 500 } }, [VIAL] = { 20, 500, 5, 20, { 20, 500 } },

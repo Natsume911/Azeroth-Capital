@@ -150,5 +150,73 @@ for _, h in ipairs({ { [GREATER] = 5 }, { [GREATER] = 1, [LESSER] = 2 }, { [LESS
 	for _, e in ipairs(Q.PostList()) do check(not buy[e.i], "posted and bought at once: " .. names[e.i]) end
 end
 
+-- Every other place that says to sell: the plan's own step, the day's
+-- list, the terminal's Sell tab with its two groups, the bank.
+local S = ns.Session
+local function first(n) return { k = "sell", i = GREATER, n = n, s = 0, g = 0, v = 1000 * n, t = "Sell them all" } end
+local function plan(n)
+	app({ step({ lesser(10) }) }, { { i = GREATER, n = n, min = 38000, normal = 42000, max = 60000, name = names[GREATER] } })
+	AzerothCapitalAppData.chars[guid].today = { p10 = 1, p50 = 2, p90 = 3, first = first(n) }
+	AzerothCapitalAppData.terminal = { stock = { { i = GREATER, n = n, action = "sell", value = 42000 * n, name = names[GREATER], text = "Sell all of them." } } }
+	ns.Touch()
+	mock.now = mock.now + 2
+end
+local function sellTab()
+	T.Show()
+	T.Select("sell")
+	T.Refresh()
+	local out, group = {}, "sell"
+	for _, r in ipairs(T.panes.sell.posts.rows) do
+		local text = r:IsShown() and r.left:GetText() or nil
+		if text then
+			if has(text, "Your professions may use these") then group = "yours" elseif has(text, "Your stock") then group = "stock"
+			else out[#out + 1] = group .. ": " .. text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+		end
+	end
+	return table.concat(out, ", ")
+end
+hold({ [GREATER] = 4 })
+plan(4)
+check(S.PlanStep() == nil, "the plan's sale of what the path keeps: no step")
+check(S.ToSell().n == 0, "nor on the day's list: " .. S.ToSell().n)
+check(sellTab() == "sell: Nothing to post in your bags., yours: 4× Greater Eternal Essence", "on Sell under the professions, and there alone: " .. sellTab())
+check(#T.StockAdvice(5) == 0, "nor in the advice on the stock")
+local hero = ns.Home.Hero()
+check(hero.item ~= GREATER and not has(hero.title, "Greater"), "nor in the one next step: " .. tostring(hero.title))
+hold({}, { [GREATER] = 4 })
+plan(4)
+for _, b in ipairs(ns.Errands.BankNeeds()) do check(b.i ~= GREATER, "nor taken out of the bank to sell") end
+-- One more than the path takes: that one, the same everywhere.
+hold({ [GREATER] = 5 })
+plan(5)
+local s = S.PlanStep()
+check(s and s.n == 1 and s.v == 1000, "the plan's step sells the one left over: " .. tostring(s and s.n) .. " " .. tostring(s and s.v))
+check(S.ToSell().n == 1 and S.ToSell().gold > 0, "one thing to post on the day's list")
+check(sellTab() == "sell: 1× Greater Eternal Essence", "one line on Sell too: " .. sellTab())
+local notes = table.concat(T.Item(GREATER).notes, " ")
+check(has(notes, "To sell: 1 at") and not has(notes, "Sell all of them"), "the item's page too: " .. notes)
+local advice = T.StockAdvice(5)
+check(#advice == 1 and has(advice[1][1], "1× Greater") and not has(table.concat(advice[1][4], " "), "Sell all"), "the advice says the same units: " .. tostring(advice[1] and advice[1][1]))
+hold({}, { [GREATER] = 5 })
+plan(5)
+local out
+for _, b in ipairs(ns.Errands.BankNeeds()) do if b.i == GREATER then out = b end end
+check(out and out.n == 1, "from the bank, that one: " .. tostring(out and out.n))
+AzerothCapitalAppData = nil
+
+-- Split as the path said, those bought no more: the app's file still says
+-- what was held at its export.
+hold({ [GREATER] = 5 })
+app({ step({ lesser(10) }) })
+hold({ [GREATER] = 1, [LESSER] = 12 })
+check(buys()[LESSER] == nil, "four Greater split since: nothing to buy: " .. tostring(buys()[LESSER]))
+hold({ [LESSER] = 6 })
+check(buys()[LESSER] == 4, "two of them: the rest is bought: " .. tostring(buys()[LESSER]))
+-- An app that counted them given (its list has no line for them), and they
+-- were sold since: bought at the price here.
+hold({})
+app({ step({ lesser(10) }) }, nil, {})
+check(buys()[LESSER] == 10, "sold since: bought after all: " .. tostring(buys()[LESSER]))
+
 io.write(string.format("sell and buy tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

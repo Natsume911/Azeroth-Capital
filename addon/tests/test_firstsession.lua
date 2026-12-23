@@ -165,6 +165,36 @@ do
 	for _, l in ipairs(T.LocalStock()) do stock[l.i] = l end
 	check(not stock[785] and not stock[2447] and not stock[765] and not stock[3371] and not stock[2555] and not stock[2556] and not stock[2450], "the terminal's list to sell: none of them")
 	check(stock[15210] and stock[15210].action == "sell", "the sword is still there, at auction")
+	-- Nothing with a price here is without it: the advice keeps its price
+	-- and what the bags hold of it is worth beside it.
+	local priced = 0
+	for bag = 0, 5 do
+		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			if info and info.itemID and not info.isBound and ns.GetPrice(info.itemID) then
+				local line = tostring(tooltip(info.itemID).lines[1])
+				check(line:find("%d+[gsc]$") ~= nil, tostring(NAMES[info.itemID]) .. ": a number on its first line: " .. line)
+				priced = priced + 1
+			end
+		end
+	end
+	check(priced >= 6, "the bags' priced items looked at: " .. priced)
+	check(tooltip(785).lines[1] == "Open Alchemy once: you may need it | 12× 40c = 4s 80c", "a material: one unit, and the twelve in the bags: " .. tooltip(785).lines[1])
+	-- A bound copy sells nowhere: no price beside the advice.
+	local itemState = ns.ItemState
+	ns.ItemState = function() return "bound" end
+	check(tooltip(785).lines[1] == "Open Alchemy once: you may need it", "a bound copy: the advice, no price: " .. tooltip(785).lines[1])
+	ns.ItemState = itemState
+	-- Sell: those items apart, with their prices, never in the list to sell.
+	local _, yours = T.LocalStock()
+	local apart, total = {}, 0
+	for _, l in ipairs(yours) do apart[l.i], total = l, total + l.value end
+	check(apart[785] and apart[785].n == 12 and apart[785].value == 12 * apart[785].unit and apart[2555] and not apart[15210], "the materials and recipes, apart, with their prices")
+	local lines, title = T.SellLines(12), nil
+	for k, l in ipairs(lines) do if has(l[1], "Your professions may use these") then title = k end end
+	check(title and title > 1 and lines[title][2] == ns.Money(total) and #lines <= 12, "Sell: their own group after what to sell, with its total: " .. tostring(title and lines[title][2]))
+	local short = T.SellLines(4)
+	check(#short == 4 and not has(short[1][1], "professions") and has(short[2][1], "professions"), "a short list keeps room for both")
 	local posts = A.Posts()
 	check(#posts > 0, "something to post all the same")
 	for _, e in ipairs(posts) do
@@ -204,9 +234,9 @@ do
 	check(next(N.UnreadProfessions()) == nil, "read: no profession left unread")
 	local need = N.Needed()
 	check(need[785] and need[785].kind == "path", "Mageroyal goes into the path")
-	check(tooltip(785).lines[1] == "Keep it for your Alchemy path" and tooltip(785).lines[2] == string.format("The steps ahead use %d", need[785].n), "Mageroyal: keep it, the path uses it: " .. joined(tooltip(785).lines))
+	check(tooltip(785).lines[1] == "Keep it for your Alchemy path | 12× 40c = 4s 80c" and tooltip(785).lines[2] == string.format("The steps ahead use %d", need[785].n), "Mageroyal: keep it, the path uses it: " .. joined(tooltip(785).lines))
 	check(tooltip(785).colors[1].left[1] == 0.85, "in the path's gold")
-	check(tooltip(2555).lines[1] == "Learn it for your Alchemy path" and tooltip(2555).lines[2] == "The path uses it from skill 90", "the recipe: learn it, from 90: " .. joined(tooltip(2555).lines))
+	check(tooltip(2555).lines[1] == "Learn it for your Alchemy path | 4g" and tooltip(2555).lines[2] == "The path uses it from skill 90", "the recipe: learn it, from 90: " .. joined(tooltip(2555).lines))
 	check(not lineWith(tooltip(2447), "Open Alchemy"), "Peacebloom: the real advice now: " .. joined(tooltip(2447).lines))
 end
 
@@ -371,7 +401,7 @@ mock.fire("AUCTION_HOUSE_CLOSED")
 do
 	-- No verdict: no title line, the price and the hint.
 	local t = tooltip(10940)
-	check(#t.lines == 2 and t.lines[1] == "Price | 800c" and t.lines[2] == "|cff666666Shift: details|r" and not lineWith(t, "Azeroth Capital"), "nothing to do with it: the price, no title line, the hint: " .. joined(t.lines))
+	check(#t.lines == 3 and t.lines[1] == "Price | 800c" and t.lines[2] == "About 3 sell a day (estimate from how many auctions there are)" and t.lines[3] == "|cff666666Shift: details|r" and not lineWith(t, "Azeroth Capital"), "nothing to do with it: the price, how many sell and how that is known, no title line, the hint: " .. joined(t.lines))
 	-- Prices of just now: where they come from only with Shift.
 	check(not lineWith(t, "Data: "), "a scan of just now: no source line without Shift")
 	local s = tooltip(10940, true)

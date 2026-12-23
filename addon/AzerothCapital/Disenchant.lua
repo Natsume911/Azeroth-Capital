@@ -8,8 +8,8 @@
 -- disenchanting it gives, among the bargains (D.Deals; what was bought for
 -- it is never offered for sale, D.Held). The player's own disenchants are
 -- recorded on this computer (AzerothCapitalDB.disenchants) and, once a
--- band has 20 of them, their average shows beside the estimate. Nothing
--- leaves the computer.
+-- band has 20 of them, their average shows beside the estimate. Their
+-- weekly counts are shared only after the player's yes (Share.lua).
 --
 -- The rules are game facts used as an estimate: the classic-era game's
 -- disenchanting (WoW Forever runs classic-era content), by quality, item
@@ -392,6 +392,27 @@ function D.EssenceBuy(n, greater, own, other, spare)
 	return units, extra, worth
 end
 
+-- What `held` spare units of the other essence of the tier give of the `n`
+-- needed (`greater`: the greater one is needed): three lesser a greater, a
+-- greater three lesser. Returns the units to convert, what they make and
+-- how many of those are needed; nil when they are worth clearly more sold
+-- (`sells`, what one of them nets) than what they would replace costs
+-- (`costs` a unit needed, `left` what a lesser left over by a split nets),
+-- over a tenth more; a price not known holds nothing back. The engine's
+-- disenchant.rs `essence_held` (fixtures/parity.lua's `essence_held`).
+D.HELD_WORTH_SELLING = 11 -- (tenths)
+function D.EssenceHeld(n, greater, held, sells, costs, left)
+	n, held = math.floor(tonumber(n) or 0), math.floor(tonumber(held) or 0)
+	if n <= 0 or held <= 0 then return nil end
+	local units = greater and math.min(n, math.floor(held / 3)) * 3 or math.min(held, math.ceil(n / 3))
+	if units <= 0 then return nil end
+	local made = greater and units / 3 or units * 3
+	local covers = math.min(made, n)
+	sells, costs = tonumber(sells), tonumber(costs)
+	if sells and costs and sells * units * 10 > (costs * covers + (tonumber(left) or 0) * (made - covers)) * D.HELD_WORTH_SELLING then return nil end
+	return units, made, covers
+end
+
 -- A purchase by way of the other essence ({ way = "split" | "join", n (the
 -- other one's units), cost (their gold), wanted (the units needed),
 -- direct (what those cost as they are, nil: fewer on sale) }): what a
@@ -735,7 +756,7 @@ function D.Details(a)
 		if a.n < D.OBSERVED then text = text .. string.format(T(" (la media da %d)", " (the average from %d)"), D.OBSERVED) end
 		out[#out + 1] = { text }
 	end
-	out[#out + 1] = { T("Stima dalle regole del gioco; i tuoi risultati restano su questo computer.", "An estimate from the game's rules; your results stay on this computer.") }
+	out[#out + 1] = { T("Stima dalle regole del gioco.", "An estimate from the game's rules.") }
 	return out
 end
 

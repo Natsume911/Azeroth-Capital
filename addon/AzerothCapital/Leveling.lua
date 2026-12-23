@@ -1026,47 +1026,59 @@ function L.FromMerchant(item)
 	return merchant ~= nil and (not value or merchant <= value), value
 end
 
+-- What the character holds of an item now, for a path: the app's counts
+-- purchases since its export on its own (L.BuyLines), so not those.
+local function heldNow(path)
+	local P = ns.Planner
+	local have = P and P.Have and P.Have()
+	local d = have and not path.own and ns.AppData and ns.AppData() or nil
+	if not (d and ns.Queue and ns.Queue.BoughtSince) then return have end
+	local since = ns.Queue.BoughtSince(tonumber(d.basis) or tonumber(d.generated) or ns.Now())
+	return function(item) return math.max(0, have(item) - num(since[item])) end
+end
+
+-- Units of an essence the path is short of come since it was worked out:
+-- the other one of its tier converted, as it says to, or disenchanted. (A
+-- path still short of it took all there was: the rest is new.)
+function L.Gained(path, id, have)
+	have = have or heldNow(path)
+	if not have then return 0 end
+	local counted = 0
+	for _, s in ipairs(type(path.steps) == "table" and path.steps or {}) do
+		for _, m in ipairs(type(s.m) == "table" and s.m or {}) do
+			if m[1] == id then counted = counted + num(m[3]) end
+		end
+	end
+	return math.max(0, have(id) - counted)
+end
+
 -- The other essence of a tier held, for the one a path is short of: three
 -- lesser combine into a greater, a greater splits into three lesser (a
 -- right click). `need`: { [itemID] = units short }. Those the path uses as
--- they are stay whole, and so do those worth clearly more sold (over a
--- tenth: L.WORTH_SELLING) than what they would replace costs. { [itemID short] = { i (the essence held), n
--- (its units to convert), made (the units it gives), short (those it
--- covers) } }.
-L.WORTH_SELLING = 1.1
+-- they are stay whole, and so do those worth clearly more sold than what
+-- they would replace costs (D.EssenceHeld, the app's rule too).
+-- { [itemID short] = { i (the essence held), n (its units to convert),
+-- made (the units it gives), short (those it covers) } }.
 function L.FromHeld(path, need)
-	local D, G, P = ns.Disenchant, ns.Guard, ns.Planner
+	local D, G = ns.Disenchant, ns.Guard
 	local out = {}
-	if not (D and D.EssencePair and P and P.Have) then return out end
-	local have, since
+	if not (D and D.EssencePair) then return out end
+	local have
 	for id, n in pairs(need) do
 		local other, greater = D.EssencePair(id)
-		if other and num(n) > 0 then
-			have = have or P.Have()
+		have = have or (other and heldNow(path))
+		n = other and have and num(n) - L.Gained(path, id, have) or 0
+		if n > 0 then
 			local spare = have(other)
-			-- The app's path counts purchases since its export on its own
-			-- (L.BuyLines).
-			local d = not path.own and ns.AppData and ns.AppData() or nil
-			if d and spare > 0 and ns.Queue and ns.Queue.BoughtSince then
-				since = since or ns.Queue.BoughtSince(tonumber(d.basis) or tonumber(d.generated) or ns.Now())
-				spare = spare - num(since[other])
-			end
 			for _, s in ipairs(spare > 0 and type(path.steps) == "table" and path.steps or {}) do
 				for _, m in ipairs(type(s.m) == "table" and s.m or {}) do
 					if m[1] == other then spare = spare - num(m[2]) end
 				end
 			end
-			local units = greater and math.min(n, math.floor(spare / 3)) * 3 or math.min(spare, math.ceil(n / 3))
-			local made = greater and units / 3 or units * 3
-			if units > 0 then
-				local covers = math.min(n, made)
+			if spare > 0 then
 				-- (The units left over by a split are sold as they are.)
-				local sells = D.UnitAsIs and D.UnitAsIs(other)
-				local costs = G and G.Ask and select(2, G.Ask(id))
-				local left = made > covers and D.UnitAsIs and D.UnitAsIs(id) or 0
-				if not (sells and costs and sells * units > (costs * covers + left * (made - covers)) * L.WORTH_SELLING) then
-					out[id] = { i = other, n = units, made = made, short = covers }
-				end
+				local units, made, covers = D.EssenceHeld(n, greater, spare, D.UnitAsIs(other), G and G.Ask and select(2, G.Ask(id)) or nil, D.UnitAsIs(id))
+				if units then out[id] = { i = other, n = units, made = made, short = covers } end
 			end
 		end
 	end
@@ -1129,9 +1141,12 @@ function L.Shopping(path, rows, sure)
 	for id, e in pairs(need) do
 		if not e.vendor then short[id] = e.n end
 	end
-	for id, h in pairs(L.FromHeld(path, short)) do
-		need[id].n = need[id].n - h.short
-		if need[id].n <= 0 then need[id] = nil end
+	local given = L.FromHeld(path, short)
+	for id in pairs(short) do
+		if ns.Disenchant and ns.Disenchant.EssencePair and ns.Disenchant.EssencePair(id) then
+			need[id].n = need[id].n - L.Gained(path, id) - (given[id] and given[id].short or 0)
+			if need[id].n <= 0 then need[id] = nil end
+		end
 	end
 	local unit = {}
 	for _, b in ipairs(type(path.buy) == "table" and path.buy or {}) do
@@ -1146,7 +1161,9 @@ function L.Shopping(path, rows, sure)
 		-- combined: never under its own price here, for the line stays
 		-- this essence where nothing at the house says the other one is
 		-- on sale (L.Converted).
-		if price > 0 and D and D.EssencePair and D.EssencePair(id) and G and G.Ask then
+		-- (Nor without one, where the app's path counted it given by the
+		-- other one held, since sold.)
+		if not (ns.Never and ns.Never.Is(id)) and D and D.EssencePair and D.EssencePair(id) and G and G.Ask then
 			price = math.max(price, num(select(2, G.Ask(id))))
 		end
 		if e.vendor then

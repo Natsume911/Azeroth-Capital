@@ -159,6 +159,8 @@ pub struct LevelingReagent {
     pub quantity: u64,
     /// Taken from the bags, the bank or an earlier step.
     pub have: u64,
+    /// Given by the other essence of the tier held, converted: not bought.
+    pub converted: u64,
     pub buy: u64,
     /// Units the house does not list right now.
     pub short: u64,
@@ -326,6 +328,10 @@ pub struct LevelingView {
     pub stop_level: u32,
     pub stop_basis: String,
     pub notes: Vec<String>,
+    /// The essences held to convert, in words: what they give is not on the
+    /// shopping list nor in the cost. (The addon says it from the bags as
+    /// they are, so its file does not carry them.)
+    pub held: Vec<String>,
     pub market: String,
     pub priced_at: i64,
     /// What the path costs net, as a range: the crafts each stretch may
@@ -799,6 +805,10 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     if r.have > 0 {
                         detail.push(format!("{} {}", r.have, t("li hai", "you have")));
                     }
+                    if r.converted > 0 {
+                        let from = plan.held.iter().find(|h| h.item_id == r.item_id).map(|h| book.name(h.from)).unwrap_or_default();
+                        detail.push(trf(settings, "{n} dalle {name} che hai", "{n} from the {name} you hold", &[("n", &r.converted), ("name", &from)]));
+                    }
                     match r.source {
                         ReagentSource::Craft => detail.push(format!("{} {} «{}»", r.quantity - r.have, t("li fai con", "made with"), made_with)),
                         _ if r.buy > 0 => detail.push(format!("{} {} {}", r.buy, if r.source == ReagentSource::Vendor { t("dal mercante,", "from a merchant,") } else { t("all'asta,", "at auction,") }, coins(&settings.language, r.cost))),
@@ -811,7 +821,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                         part.push_str(&format!(" ({})", detail.join("; ")));
                     }
                     parts.push(part);
-                    reagents.push(LevelingReagent { item_id: r.item_id, name, quantity: r.quantity, have: r.have, buy: r.buy, short: r.short, cost: r.cost, source: source.into(), made_with, via: r.via.unwrap_or(0) });
+                    reagents.push(LevelingReagent { item_id: r.item_id, name, quantity: r.quantity, have: r.have, converted: r.converted, buy: r.buy, short: r.short, cost: r.cost, source: source.into(), made_with, via: r.via.unwrap_or(0) });
                 }
                 lines.push(format!("{}: {}. {} {}.", t("Materiali", "Materials"), parts.join(", "), t("Da comprare:", "To buy:"), coins(&settings.language, c.cost)));
                 if c.product_id > 0 && c.made > 0 {
@@ -1032,6 +1042,19 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             )
         ));
     }
+    let held = plan
+        .held
+        .iter()
+        .map(|h| {
+            let (from, name) = (book.name(h.from), book.name(h.item_id));
+            let values: [(&str, &dyn std::fmt::Display); 4] = [("n", &h.units), ("from", &from), ("covers", &h.covers), ("name", &name)];
+            if h.made > h.units {
+                trf(settings, "Dividi {n} {from} che hai (clic destro): {covers} {name} da non comprare.", "Split {n} {from} you hold (right-click): {covers} {name} you need not buy.", &values)
+            } else {
+                trf(settings, "Unisci {n} {from} che hai (clic destro): {covers} {name} da non comprare.", "Combine {n} {from} you hold (right-click): {covers} {name} you need not buy.", &values)
+            }
+        })
+        .collect();
     let short: Vec<String> = plan.shopping.iter().filter(|s| s.short > 0).map(|s| format!("{} ({})", book.name(s.item_id), s.short)).collect();
     if !short.is_empty() {
         notes.push(format!("{}: {}.", t("L'asta ora non ha tutte le unità che servono di", "The house does not list all the units needed of"), short.join(", ")));
@@ -1077,6 +1100,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         stop_level,
         stop_basis,
         notes,
+        held,
         market: market.id(),
         priced_at: book.taken_at,
         cost_outcome: None,
@@ -1425,11 +1449,40 @@ mod tests {
             grey: 600,
             cooldown_secs: None,
         };
-        let v = path_for_anyone(&Settings::default(), &book, &m, &[rod], "enchanting", "horde", &HashMap::new()).unwrap();
+        let v = path_for_anyone(&Settings::default(), &book, &m, &[rod.clone()], "enchanting", "horde", &HashMap::new()).unwrap();
         let line = v.shopping.iter().find(|b| b.item_id == LESSER_ETERNAL).expect("the Lesser are bought");
         let text = line.convert_text.as_deref().expect("as Greater split");
         assert!(text.starts_with("Buy ") && text.contains(" Greater Eternal Essence to split (right-click): ") && text.ends_with("Lesser Eternal Essence at 1g 20s each instead of 1g 50s"), "{text}");
         assert_eq!(line.total, (line.quantity.div_ceil(3) * 36_000) as i64, "the Greater's gold");
+
+        // Two Greater held: six Lesser the character need not buy, off the
+        // list and the cost, and how in words.
+        let who = |stock: &[(u32, u64)]| Subject {
+            character_id: "c".into(),
+            name: "Liraen (demo)".into(),
+            faction: "horde".into(),
+            skill: 1,
+            cap: 300,
+            level: 60,
+            known: HashSet::from([990_700]),
+            known_recipes: HashSet::new(),
+            stock: stock.iter().copied().collect(),
+        };
+        let path = |stock: &[(u32, u64)]| build(&Settings::default(), &book, &m, &[rod.clone()], &[], None, "enchanting", &who(stock), &HashMap::new());
+        let (bare, held) = (path(&[]), path(&[(GREATER_ETERNAL, 2)]));
+        assert_eq!(held.held, ["Split 2 Greater Eternal Essence you hold (right-click): 6 Lesser Eternal Essence you need not buy."]);
+        assert!(bare.held.is_empty() && held.shopping[0].quantity == bare.shopping[0].quantity - 6);
+        assert_eq!(bare.cost_materials - held.cost_materials, 72_000, "two Greater less to buy");
+        let step = &held.steps[0];
+        assert_eq!((step.reagents[0].converted, step.reagents[0].buy), (6, step.reagents[0].quantity - 6));
+        assert!(step.lines.iter().any(|l| l.contains("(6 from the Greater Eternal Essence you hold; ")), "{:?}", step.lines);
+        // The addon takes them off itself, from the bags as they are then:
+        // its file says the units not held as they are, all of them.
+        let mut lua = String::new();
+        crate::addon_data::render_leveling(&mut lua, &[held.clone()]);
+        let q = step.reagents[0].quantity;
+        assert!(lua.contains(&format!("m = {{ {{ {LESSER_ETERNAL}, {q}, 0, {q}, ")), "{lua}");
+        assert!(!lua.contains("you need not buy"), "{lua}");
     }
 
     #[test]

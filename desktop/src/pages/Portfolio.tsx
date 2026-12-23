@@ -7,9 +7,12 @@ import { Banknote, CircleDollarSign, ClockExclamationPoint, Droplet, Info, Packa
 import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, store, useLoad } from "../store";
+import { act, store, useLoad, useStore } from "../store";
 import { engine, type CharacterSummary, type OwnAuctionInfo, type Position } from "../generated/engine";
 import { byNum, byText, Chip, Coins, Confirm, EmptyLine, ItemIcon, MetricTile, Panel, RowMenu, Table, TileGrid, type Column } from "../components/ui";
+import { useDashboard } from "../dashboard";
+import { hasCharacter } from "../start";
+import { ConnectCard, gameAction } from "./Connect";
 import "./Portfolio.css";
 
 /** Where a position is held: `Borse, Banca`. */
@@ -32,7 +35,7 @@ function positionColumns(): Column<Position>[] {
     { key: "unit", title: L("Unitario", "Unit"), num: true, sort: byNum((p) => p.unit_market), render: (p) => <Coins copper={p.unit_market} /> },
     { key: "value", title: L("Valore di mercato", "Market value"), num: true, sort: byNum((p) => p.market_value), render: (p) => <Coins copper={p.market_value} /> },
     { key: "liq", title: L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), num: true, sort: byNum((p) => p.liquidation_value), render: (p) => <Coins copper={p.liquidation_value} />, help: L("Quanto incassi, dopo il taglio della casa d'aste, vendendo quello che il mercato assorbe in una settimana.", "What you take in, after the auction house cut, selling what the market absorbs in a week.") },
-    { key: "days", title: L("Giorni per vendere", "Days to sell"), num: true, sort: byNum((p) => p.days_to_liquidate), render: (p) => Fmt.number(p.days_to_liquidate) },
+    { key: "days", title: L("Giorni per vendere", "Days to sell"), num: true, sort: byNum((p) => p.days_to_liquidate), render: (p) => (p.days_to_liquidate !== null && p.days_to_liquidate < 1 ? L("meno di 1", "under 1") : Fmt.number(p.days_to_liquidate)) },
   ];
 }
 
@@ -113,7 +116,7 @@ function Auctions(p: { auctions: OwnAuctionInfo[] }) {
     return (
       <EmptyLine
         text={L("Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload.", "No auctions recorded: open the auction house in game with the addon enabled, then /reload.")}
-        action={{ title: L("Importa dal gioco", "Import from the game"), run: () => (store.app?.wow_folder ? void act(() => call("app.import_game")) : store.openSettings("gioco")) }}
+        action={gameAction()}
       />
     );
   }
@@ -181,7 +184,22 @@ function CharacterRow(p: { c: CharacterSummary }) {
   );
 }
 
+/** Before the first character there is nothing owned to show: the card that connects the game, not tiles of zero. */
 export function PortfolioPage() {
+  const { app } = useStore();
+  const { data } = useDashboard();
+  const characters = useLoad(() => engine.characters(), []);
+  // The characters answer before the dashboard: no zeros while it is awaited.
+  if (!characters.data) return <div class="page" />;
+  if (app?.demo || hasCharacter({ characters: characters.data })) return <Holdings />;
+  return (
+    <div class="page">
+      <ConnectCard data={data} />
+    </div>
+  );
+}
+
+function Holdings() {
   const portfolio = useLoad(() => engine.portfolio(), []);
   const characters = useLoad(() => engine.characters(), []);
   const auctions = useLoad(() => engine.ownAuctions(), []);
@@ -201,7 +219,7 @@ export function PortfolioPage() {
                 icon={Banknote}
               />
               <MetricTile
-                title={L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days")}
+                title={L("Venduto in 7 giorni", "Sold in 7 days")}
                 value={<Coins copper={p.gold + p.goods_liquidation_value} />}
                 detail={L("oro in tasca più gli incassi, dopo il taglio, senza far crollare il prezzo", "gold on hand plus the takings, after the cut, without crashing the price")}
                 icon={Droplet}
@@ -232,9 +250,9 @@ export function PortfolioPage() {
             </TileGrid>
           </div>
           {p.stale_sections.length > 0 && (
-            <div class="row caption" style={{ gap: "6px", color: "var(--caution)" }}>
-              <ClockExclamationPoint size={14} />
-              {L("Dati non recenti: ", "Out-of-date data: ") + p.stale_sections.map(Fmt.location).join(", ")}
+            <div class="row caption" style={{ gap: "6px", color: "var(--caution)" }} title={p.stale_sections.join("\n")}>
+              <ClockExclamationPoint size={14} style={{ flex: "none" }} />
+              {Lf("Dati non recenti di {names}: entra in gioco con il personaggio e scrivi /reload.", "Out-of-date data of {names}: log in with the character and type /reload.", { names: Fmt.staleNames(p.stale_sections) })}
             </div>
           )}
           <Panel title={L("Posizioni", "Positions")}>

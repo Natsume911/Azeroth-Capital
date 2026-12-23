@@ -28,7 +28,7 @@ struct VendorFlipView: View {
                                 "L'addon trova queste occasioni alla casa d'aste, durante la sua scansione completa. Apri la casa d'aste in gioco, poi sincronizza.",
                                 "The addon finds these at the auction house, during its full scan. Open the auction house in game, then sync."
                             ),
-                            action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }),
+                            action: model.gameAction,
                             help: L(
                                 "Qui compaiono le inserzioni che costano meno di quanto paga un mercante per le stesse unità: le compri all'asta e le vendi a un mercante qualsiasi, senza il taglio della casa d'aste. I prezzi dei mercanti sono quelli del client di gioco, letti dall'addon. La pagina è solo da consultare: ogni acquisto e ogni vendita sono un tuo clic in gioco.",
                                 "Listings that cost less than what a merchant pays for the same units show here: you buy them at auction and sell them to any merchant, with no auction cut. Merchant prices are the game client's, read by the addon. The page is for reading only: every purchase and every sale is your click in game."

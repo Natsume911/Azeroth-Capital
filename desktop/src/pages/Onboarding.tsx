@@ -1,61 +1,75 @@
-// First launch, as the Mac app's OnboardingView: language, market, how it
-// works and the data providers' terms, acknowledged before any download.
-// On Windows it also finds the game and offers to install the addon.
+// The first window, as the Mac app's OnboardingView: what the app gives in
+// one line, the market the prices come from (region, realm type, faction),
+// Start; the language in the corner, where the data come from behind a
+// link. The demo is free to try: this window comes back when it is left.
+// On Windows it also finds the game, so that Start puts the addon in it.
 
 import { useEffect, useState } from "preact/hooks";
 import { call } from "../bridge";
 import { L, languageChoices, setLang, systemLanguage } from "../i18n";
 import * as Fmt from "../format";
-import { act, store, useStore } from "../store";
-import { Dialog, Select } from "../components/ui";
+import { act, store, useStore, type AppState } from "../store";
+import { Dialog, Disclosure, Select } from "../components/ui";
+import { regionGuess } from "../start";
+import { privacyLines, privacyTitle } from "./ShareResults";
 
 export function Onboarding() {
   const { app } = useStore();
-  // The system's language until the terms are acknowledged (the stored one
-  // is only the engine's default then); after, the one chosen.
-  const [language, setLanguage] = useState(app?.settings?.terms_acknowledged ? app.settings.language : systemLanguage());
-  const [region, setRegion] = useState(app?.settings?.region ?? "eu");
-  const [ruleset, setRuleset] = useState(app?.settings?.ruleset ?? "normal");
-  const [house, setHouse] = useState(app?.settings?.house === "horde" ? "horde" : "alliance");
-  const [accepted, setAccepted] = useState(false);
-  const [, rerender] = useState(0);
-
-  useEffect(() => {
-    setLang(language);
-    rerender((n) => n + 1);
-  }, [language]);
-  // The game where it is usually installed, found before asking.
+  const settings = app?.settings;
+  const known = !!settings?.terms_acknowledged;
+  // The system's language until Start (the stored one is only the engine's
+  // default then); after, the one chosen. The region likewise.
+  const [language, setLanguage] = useState(known ? settings!.language : systemLanguage());
+  const [region, setRegion] = useState(known ? settings!.region : regionGuess(Intl.DateTimeFormat().resolvedOptions().timeZone));
+  const [ruleset, setRuleset] = useState(settings?.ruleset ?? "normal");
+  const [house, setHouse] = useState(settings?.house === "horde" ? "horde" : "alliance");
+  const [sources, setSources] = useState(false);
+  const [working, setWorking] = useState(false);
+  // Said again at every drawing: until Start the app's own state sets the
+  // system's language each time it changes.
+  setLang(language);
+  // The game where it is usually installed, looked for without asking.
   useEffect(() => {
     if (app && !app.wow_folder) void call("app.detect_game_folder").catch(() => undefined);
   }, []);
 
-  if (!app?.settings) return null;
-  const apply = async () => {
-    await call("app.save_settings", { settings: { ...app.settings, language, region, ruleset, house, terms_acknowledged: true } });
+  if (!app || !settings) return null;
+  const save = () => call("app.save_settings", { settings: { ...settings, language, region, ruleset, house, terms_acknowledged: true } });
+  const run = async (fn: () => Promise<unknown>) => {
+    setWorking(true);
+    await act(fn);
+    setWorking(false);
+  };
+  const start = async () => {
+    await save();
     await call("app.dismiss_onboarding");
+    store.open("today");
+    // The prices first, on their own: the addon goes in the game meanwhile.
+    const prices = call("app.refresh", { force: true });
+    const now = await call<AppState>("app.state");
+    if (now.wow_folder && now.addon_status !== "current") await call("app.install_addon").catch(() => undefined);
+    await prices;
+  };
+  const demo = async () => {
+    await save();
+    await call("app.set_demo", { on: true });
   };
 
   return (
     <Dialog onClose={() => undefined} wide>
       <div class="row" style={{ gap: "14px" }}>
-        <img src="./mark.svg" width={64} height={64} alt="" />
-        <div>
-          <div class="brand" style={{ fontSize: "1.75rem", letterSpacing: "3px", color: "var(--gold-bright)", fontWeight: 600 }}>
+        <img src="./mark.svg" width={56} height={56} alt="" />
+        <div class="grow">
+          <div class="brand" style={{ fontSize: "1.5rem", letterSpacing: "3px", color: "var(--gold-bright)", fontWeight: 600 }}>
             AZEROTH CAPITAL
           </div>
-          <div class="muted">{L("Il terminale finanziario per l'economia di WoW Forever", "The financial terminal for the WoW Forever economy")}</div>
         </div>
+        <Select value={language} title={L("Lingua", "Language")} options={languageChoices()} onChange={setLanguage} />
+      </div>
+      <div style={{ fontSize: "1.0625rem" }}>
+        {L("Ti dice cosa fare oggi per guadagnare oro in WoW Forever, con i prezzi veri della tua casa d'aste.", "It tells you what to do today to make gold in WoW Forever, with the real prices of your auction house.")}
       </div>
       <div class="well col" style={{ gap: "10px" }}>
-        <div class="row">
-          <span class="grow">{L("Lingua", "Language")}</span>
-          <Select
-            value={language}
-            width={200}
-            options={languageChoices()}
-            onChange={setLanguage}
-          />
-        </div>
         <div class="row">
           <span class="grow">{L("Regione", "Region")}</span>
           <Select value={region} width={200} options={Fmt.regions()} onChange={setRegion} />
@@ -76,63 +90,38 @@ export function Onboarding() {
             onChange={setHouse}
           />
         </div>
-        <div class="row">
-          <span class="grow">
-            {L("Cartella del gioco", "Game folder")}
-            <div class="caption selectable">{app.wow_folder ?? L("non trovata: sceglila ora o più tardi nelle Impostazioni", "not found: choose it now or later in Settings")}</div>
-          </span>
-          <button class="btn" onClick={() => void act(() => call("app.choose_game_folder"))}>
-            {L("Scegli…", "Choose…")}
-          </button>
-        </div>
       </div>
-      <div class="col">
-        <div class="strong">{L("Come funziona", "How it works")}</div>
-        <div style={{ whiteSpace: "pre-line" }}>
-          {L(
-            "• I prezzi arrivano ogni ora da Umbral Market (nessuna chiave) o dall'API Blizzard con le tue credenziali.\n• L'addon registra oro, borse, banca, ricette e vendite; l'app li legge dopo /reload e gli rimanda prezzi e liste.\n• Tutto resta sul tuo PC. Nessuna telemetria, nessuna automazione in gioco.",
-            "• Prices arrive hourly from Umbral Market (no key) or from the Blizzard API with your own credentials.\n• The addon records gold, bags, bank, recipes and sales; the app reads them after /reload and sends prices and lists back.\n• Everything stays on your PC. No telemetry, no in-game automation.",
-          )}
-        </div>
-        {/* Consent is a checkbox, not an on/off switch. */}
-        <label class="checkbox">
-          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted((e.target as HTMLInputElement).checked)} />
-          <span class="caption" style={{ color: "var(--text)" }}>
-            {L(
-              "Ho capito: mostrerò l'attribuzione delle fonti dati, i dati Blizzard sono conservati al massimo 30 giorni e l'app non è affiliata a Blizzard.",
-              "I understand: data sources are attributed, Blizzard data is kept at most 30 days, and the app is not affiliated with Blizzard.",
-            )}
-          </span>
-        </label>
-      </div>
+      {app.wow_folder && app.addon_status !== "current" && <div class="caption">{L("Il gioco è stato trovato: «Inizia» ci mette anche l'addon.", "The game was found: “Start” also puts the addon in it.")}</div>}
       <div class="row">
-        <button
-          class="btn"
-          disabled={!accepted}
-          onClick={() =>
-            void act(async () => {
-              await apply();
-              await call("app.set_demo", { on: true });
-            })
-          }
-        >
-          {L("Esplora la demo", "Explore the demo")}
+        <button class="btn" disabled={working} onClick={() => void run(demo)}>
+          {L("Prova la demo", "Try the demo")}
         </button>
         <div class="grow" />
-        <button
-          class="btn primary"
-          disabled={!accepted}
-          onClick={() =>
-            void act(async () => {
-              await apply();
-              if (app.wow_folder && app.addon_status !== "current") await call("app.install_addon").catch(() => undefined);
-              store.open("today");
-              await call("app.refresh", { force: true });
-            })
-          }
-        >
+        <button class="btn primary" disabled={working} onClick={() => void run(start)}>
           {L("Inizia", "Start")}
         </button>
+      </div>
+      <div class="col" style={{ gap: "6px" }}>
+        <div class="row caption">
+          <span class="grow">
+            {privacyTitle()}. {L("Non affiliato a Blizzard.", "Not affiliated with Blizzard.")}
+          </span>
+          <Disclosure inline title={L("Da dove vengono i dati", "Where the data come from")} open={sources} onToggle={setSources} />
+        </div>
+        {sources && (
+          <div class="col caption selectable" style={{ gap: "6px" }}>
+            <div>
+              {L(
+                "Prezzi e vendite: Umbral Market, TradeSkillMaster e auctionhouse.tk.gg, ogni ora, senza chiavi; oppure l'API di Blizzard con le tue credenziali, i cui dati si cancellano dopo 30 giorni. La fonte dei prezzi è scritta in fondo alla finestra.",
+                "Prices and sales: Umbral Market, TradeSkillMaster and auctionhouse.tk.gg, every hour, without keys; or Blizzard's API with your own credentials, whose data is deleted after 30 days. The prices' source is written at the bottom of the window.",
+              )}
+            </div>
+            <div>{L("I tuoi personaggi: li legge l'addon nel gioco, e l'app dai file che il gioco salva.", "Your characters: the addon reads them in the game, and the app from the files the game saves.")}</div>
+            {privacyLines().map((t) => (
+              <div key={t}>{t}</div>
+            ))}
+          </div>
+        )}
       </div>
     </Dialog>
   );

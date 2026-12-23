@@ -42,6 +42,7 @@ Coexist.lua
 Scan.lua
 Vendor.lua
 HotfixData.lua
+Pack.lua
 History.lua
 Guard.lua
 Anomaly.lua
@@ -68,6 +69,7 @@ Gather.lua
 Sessions.lua
 Services.lua
 Learn.lua
+Share.lua
 Calendar.lua
 Raid.lua
 Home.lua

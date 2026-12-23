@@ -527,7 +527,9 @@ function C.Value(spell, memo, crafts)
 		local r = s.r[k]
 		local id = r[1]
 		local qty = (tonumber(r[2]) or 1) * crafts
-		local _, value, _, _, vendor = priceOf(id)
+		local _, value, _, from, vendor = priceOf(id)
+		-- A starting price for what nobody sells now: it cannot be bought.
+		if from == "pack" and ns.NobodySells(id) then value = nil end
 		local have = tonumber(held(id)) or 0
 		-- What the reagents would bring sold as they are (those bought from
 		-- a merchant bring nothing back).

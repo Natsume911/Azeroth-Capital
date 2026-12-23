@@ -4,8 +4,7 @@
 --  * Inside the game's own windows. What to do shows where the player
 --    already looks: the item's tooltip, the profession window, the auction
 --    house's search, sell window and bags (Native*.lua). The addon's own
---    windows open on demand (only the welcome opens by itself, for a new
---    player).
+--    windows open on demand (only Today opens by itself, for a new player).
 --  * No bots. Buying, posting, cancelling and crafting stay the player's
 --    own click on the game's buttons (the addon writes the quantity or the
 --    price, the game's button does the rest). The game enforces this for
@@ -382,6 +381,15 @@ end
 function ns.RetiredPanels()
 	return ns.T("i pannelli Asta, Professione e Prossimo passo sono stati ritirati: comprare, vendere e creare si fa nelle finestre del gioco (la lista sopra la ricerca della casa d'aste, il prezzo già scritto quando vendi, il profitto nella finestra della professione). Il prossimo passo è in cima a Oggi: clic sul pulsante della minimappa.",
 		"the Auction, Profession and Next step panels are retired: buying, selling and crafting happen in the game's own windows (the list over the auction house's search, the price already written when you sell, the profit in the profession window). The next step is at the top of Today: click the minimap button.")
+end
+
+-- How long ago, from the seconds passed, one wording wherever data tell
+-- their age: «meno di un'ora fa», «3 h fa», and in days from two days on.
+function ns.AgoText(seconds)
+	local hours = (tonumber(seconds) or 0) / 3600
+	if hours < 1 then return ns.T("meno di un'ora fa", "less than an hour ago") end
+	if hours < 48 then return string.format(ns.T("%d h fa", "%d h ago"), math.floor(hours)) end
+	return string.format(ns.T("%d g fa", "%d d ago"), math.floor(hours / 24))
 end
 
 -- Copper as short plain text for sentences and labels: "3g 20s", "12s

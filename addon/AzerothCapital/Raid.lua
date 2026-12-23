@@ -12,7 +12,7 @@
 -- evening's raids: a new one starts after six hours outside any raid, so a
 -- night past midnight stays one and Onyxia before Molten Core is the same
 -- night. Only nights that used something are kept, the last 8, in the
--- character's record (`raid`); nothing leaves the computer.
+-- character's record (`raid`), never part of the shared results.
 --
 -- From them: a typical night, each item at the median of the nights (a
 -- night without it counts as none), at today's price (the cheaper of the
@@ -340,7 +340,7 @@ end
 function R.StockUp(lines)
 	local discount = (ns.History and ns.History.DEAL and ns.History.DEAL.discount) or 0.20
 	local pick
-	for _, l in ipairs(lines) do
+	for _, l in ipairs(ns.Never and ns.Never.Without(lines) or lines) do
 		local usual = l.at == "auction" and ns.Usual and ns.Usual(l.i) or nil
 		if usual and usual > 0 and l.buy and (not l.craft or l.buy <= l.craft) then
 			local under = 1 - l.buy / usual
@@ -427,7 +427,7 @@ function R.TerminalLines(room, onHead)
 		local s = v.stock
 		out[#out + 1] = { GREEN .. s.text .. "|r", "", s.i, { s.name, s.text, string.format(ns.T("Ne hai %d, due serate ne usano %d.", "You hold %d; two nights use %d."), s.need - s.units, s.need), clickTip }, search(s.i, s.name) }
 	end
-	for _, l in ipairs(v.lines) do
+	for _, l in ipairs(ns.Never and ns.Never.Without(v.lines) or v.lines) do
 		if #out >= room then break end
 		local right
 		if l.craft and l.buy then

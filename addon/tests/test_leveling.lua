@@ -257,8 +257,8 @@ do
 	local n = L.ShoppingLeft()
 	check(n == 2, "the guide counts the next step's lines to buy: " .. n)
 	local task
-	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "buy" then task = t end end
-	check(task and task.title == "Compra 2 materiali alla casa d'aste", "and says to buy them: " .. tostring(task and task.title))
+	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "path" then task = t end end
+	check(task and task.costs and task.count == 2 and task.cost > 0 and task.title == ns.Home.PathTitle("Alchimia", 62, 75, task.cost), "and says what they are for and their total: " .. tostring(task and task.title))
 	mock.fire("AUCTION_HOUSE_SHOW")
 	local queued = {}
 	local list = Q.BuyList()

@@ -65,6 +65,7 @@ local COOLDOWN = {
 	[11479] = true, [11480] = true, [17187] = true, [17559] = true, [17560] = true, [17561] = true, [17562] = true,
 	[17563] = true, [17564] = true, [17565] = true, [17566] = true, [1317279] = true, [18560] = true,
 }
+P.COOLDOWN = COOLDOWN
 
 -- What merchants of trade goods sell without limit: threads, dyes, vials,
 -- flux, coal, spices, salt, stock. Until you have seen one at a merchant
@@ -882,6 +883,42 @@ function P.Plan(input, env)
 					table.insert(madeBy[o.r.out], #steps + 1)
 				end
 				steps[#steps + 1] = step
+			end
+		end
+	end
+
+	-- The essences held that give, converted, the other one of their tier
+	-- the path would buy: their gold comes off its cost, from the first
+	-- lines that buy it, and what is left is bought from the cheapest
+	-- again. (The lines keep what they lack: the list to buy takes those
+	-- off as the bags are then, Leveling.lua L.FromHeld.) The engine's
+	-- leveling.rs `from_held`.
+	local D = ns.Disenchant
+	for _, item in ipairs(order) do
+		local e = bought[item]
+		local other, greater
+		if D and D.EssencePair and D.EssenceHeld and e.n > 0 and not (e.np or e.vendor) then other, greater = D.EssencePair(item) end
+		if other then
+			local spare = math.max(0, num(env.have(other)))
+			for _, c in ipairs(steps) do
+				for _, m in ipairs(c.m) do if m[1] == other then spare = spare - m[2] end end
+			end
+			local own, left = env.book(item), env.spare and env.spare(item)
+			local _, _, covers = D.EssenceHeld(e.n, greater, spare, env.spare and env.spare(other), own and own.price, left)
+			local given, at = covers or 0, 0
+			for _, c in ipairs(covers and steps or {}) do
+				for _, m in ipairs(c.m) do
+					if m[1] == item and m[4] > 0 then
+						local take = math.min(given, m[4])
+						given = given - take
+						local n = m[4] - take
+						local cost = n > 0 and math.max(0, num((buyTotal(env, item, at + n))) - num((buyTotal(env, item, at)))) or 0
+						at = at + n
+						c.c = c.c - m[6]
+						m[6] = math.floor(cost + 0.5)
+						c.c = c.c + m[6]
+					end
+				end
 			end
 		end
 	end

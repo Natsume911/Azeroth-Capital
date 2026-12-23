@@ -5,8 +5,8 @@
 # into the game, and starts "capital sync" now and at every Windows login
 # (minimized). The companion downloads prices every hour and, each time the
 # game saves (/reload or logout), imports your data and writes the addon's
-# prices and lists. Nothing else runs; nothing leaves your computer except
-# the price downloads.
+# prices and lists. Nothing else runs, and nothing about you is sent unless
+# you say yes to sharing your results in the app.
 $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dest = Join-Path $env:LOCALAPPDATA 'AzerothCapital'
