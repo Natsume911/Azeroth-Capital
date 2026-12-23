@@ -173,9 +173,12 @@ impl Engine {
         let answer = self.db().setting(ANSWER_KEY)?;
         let checked: Checked = self.share_read(SITE_KEY)?;
         let sent: Sent = self.share_read(SENT_KEY)?;
+        // What the site said two days ago says nothing of today. After a no
+        // it is not asked again: what it said last stands, so that the
+        // settings can still turn sharing on.
+        let fresh = checked.at <= now && now - checked.at < 2 * DAILY;
         Ok(ShareStatus {
-            // (What the site said two days ago says nothing of today.)
-            open: may_send(&checked.site) && checked.at <= now && now - checked.at < 2 * DAILY,
+            open: may_send(&checked.site) && (fresh || answer.as_deref() == Some("no")),
             asked: answer.is_some(),
             on: answer.as_deref() == Some("yes"),
             last_sent: sent.at,
@@ -352,7 +355,8 @@ mod tests {
         e.share_daily(NOW + 5 * DAY).unwrap();
         assert!(sent(&mock).is_empty());
         let s = e.share_status_at(NOW + 5 * DAY).unwrap();
-        assert!(s.asked && !s.on && !s.open && s.last_sent.is_none());
+        assert!(s.asked && !s.on && s.last_sent.is_none());
+        assert!(s.open, "a no can become a yes months later, in the settings");
     }
 
     #[test]
