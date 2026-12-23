@@ -26,31 +26,22 @@ enum ShareResults {
           "Once a day the app sends how things went against what it had said (farming, sales, the goal), without names, realm, characters or the gold you own.")
     }
 
-    /// Whether Today puts the question now (`Start.asksToShare`). The
-    /// player's results are looked for only when it could be put.
+    /// Whether Today puts the question now (`Start.asksToShare`). What a yes
+    /// would send is looked at only when the question could be put.
     @MainActor
     static func asks(_ model: AppModel) async -> Bool {
         let status = await model.quietCall { try $0.shareStatus() }
         guard let s = status, s.open, !s.asked, !model.demoMode else { return false }
-        return Start.asksToShare(s, demo: model.demoMode, own: await ownResults(model))
+        let text = await model.quietCall { try $0.sharePreview() }
+        return Start.asksToShare(s, demo: model.demoMode, cards: text.map(cardsIn))
     }
 
-    /// The player's results in the app: a sale, a goal or a farming session,
-    /// the cheapest answers first.
-    @MainActor
-    private static func ownResults(_ model: AppModel) async -> Start.OwnResults {
-        let now = Int64(Date().timeIntervalSince1970)
-        let from = now - 400 * 86_400
-        let entries = await model.quietCall { try $0.ledgerEntries(from: from, to: now) } ?? []
-        let sales = entries.filter { $0.kind == "sale" }.count
-        if sales > 0 { return Start.OwnResults(sales: sales) }
-        let goal: GoldGoalInfo? = await model.quietCall { try $0.goal() } ?? nil
-        if goal != nil { return Start.OwnResults(goal: true) }
-        let market = model.market
-        let steps = await model.quietCall { try $0.zeroGoalSteps(market: market, characterId: nil, n: 1) } ?? []
-        if !steps.isEmpty { return Start.OwnResults(goal: true) }
-        let farm = await model.quietCall { try $0.farmIndex(market: market, characterId: nil) }
-        return Start.OwnResults(sessions: Int(farm?.sessionCount ?? 0))
+    /// How many cards the text of `sharePreview` holds: what a yes would
+    /// send now.
+    static func cardsIn(_ text: String) -> Int {
+        let object = try? JSONSerialization.jsonObject(with: Data(text.utf8))
+        let cards = (object as? [String: Any])?["cards"] as? [Any]
+        return cards?.count ?? 0
     }
 }
 
@@ -113,6 +104,11 @@ struct SentSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(L("Cosa viene mandato", "What is sent")).font(.acTitle3.weight(.semibold))
             Text(ShareResults.whatIsSent).font(.acCallout).fixedSize(horizontal: false, vertical: true)
+            if let text, text != "—", ShareResults.cardsIn(text) == 0 {
+                Text(L("Per ora non c'è niente da mandare. Qui entra quello che giochi in questa settimana: sessioni di farming di almeno dieci minuti, aste finite, consigli seguiti, obiettivi conclusi.",
+                       "There is nothing to send for now. What you play this week goes in here: farming sessions of at least ten minutes, auctions that ended, advice you followed, goals that ended."))
+                    .font(.acCallout).fixedSize(horizontal: false, vertical: true)
+            }
             if let text {
                 ScrollView {
                     Text(text)

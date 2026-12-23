@@ -196,16 +196,13 @@ eq(bigMoves([row(1, 21_667), row(2, 98, 1), row(3, 22), row(4, -95), row(5, -60,
 
 // ---- the question about sharing results
 const open = { open: true, asked: false };
-const own = { sessions: 0, sales: 0, goal: false };
-eq(asksToShare(undefined, false, { ...own, sales: 3 }), false, "not before its state is known");
-eq(asksToShare({ open: false, asked: false }, false, { ...own, sales: 3 }), false, "not while the site takes nothing");
-eq(asksToShare({ open: true, asked: true }, false, { ...own, sales: 3 }), false, "never again after an answer");
-eq(asksToShare(open, true, { ...own, sales: 3 }), false, "never in the demo");
-eq(asksToShare(open, false, undefined), false, "not before the player's results are known");
-eq(asksToShare(open, false, own), false, "not without a result of the player's own");
-eq(asksToShare(open, false, { ...own, sales: 1 }), true, "a sale");
-eq(asksToShare(open, false, { ...own, sessions: 1 }), true, "a farming session");
-eq(asksToShare(open, false, { ...own, goal: true }), true, "a goal");
+eq(asksToShare(undefined, false, 1), false, "not before its state is known");
+eq(asksToShare({ open: false, asked: false }, false, 1), false, "not while the site takes nothing");
+eq(asksToShare({ open: true, asked: true }, false, 1), false, "never again after an answer");
+eq(asksToShare(open, true, 1), false, "never in the demo");
+eq(asksToShare(open, false, undefined), false, "not before what a yes would send is known");
+eq(asksToShare(open, false, 0), false, "not while a yes would send nothing (a goal just set)");
+eq(asksToShare(open, false, 1), true, "with a card to send");
 
 // ---- a farm spot's gold an hour, and where it comes from
 const spot = { per_hour: null, pace_sessions: 0 };

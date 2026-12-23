@@ -10,7 +10,7 @@ import "./Connect.css";
 import { useState } from "preact/hooks";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, store, useLoad, useStore } from "../store";
+import { act, store, useLoad, useStore } from "../store";
 import { engine } from "../generated/engine";
 import { Confirm, Dialog, Panel, SettingRow, SettingsGroup, Spinner, Toggle } from "../components/ui";
 import { asksToShare } from "../start";
@@ -39,15 +39,8 @@ const whatIsSent = () =>
     "Once a day the app sends how things went against what it had said (farming, sales, the goal), without names, realm, characters or the gold you own.",
   );
 
-/** Whether the player has a result to share: a sale, a goal or a farming session (the cheapest answers first). */
-async function ownResults(): Promise<{ sessions: number; sales: number; goal: boolean }> {
-  const none = { sessions: 0, sales: 0, goal: false };
-  const now = Math.floor(Date.now() / 1000);
-  const sales = (await engine.ledgerEntries(now - 400 * 86_400, now)).filter((e) => e.kind === "sale").length;
-  if (sales > 0) return { ...none, sales };
-  if ((await engine.goal()) !== null || (await engine.zeroGoalSteps(market(), null, 1)).length > 0) return { ...none, goal: true };
-  return { ...none, sessions: (await engine.farmIndex(market(), null)).session_count };
-}
+/** How many cards the text of `share_preview` holds: what a yes would send now. */
+const cardsIn = (text: string): number => (JSON.parse(text) as { cards: unknown[] }).cards.length;
 
 /** Exactly what is sent, readable. */
 function SentDialog(p: { onClose: () => void }) {
@@ -56,6 +49,14 @@ function SentDialog(p: { onClose: () => void }) {
     <Dialog onClose={p.onClose} wide>
       <h2>{L("Cosa viene mandato", "What is sent")}</h2>
       <div class="dx-callout">{whatIsSent()}</div>
+      {preview.data !== undefined && cardsIn(preview.data) === 0 && (
+        <div class="dx-callout">
+          {L(
+            "Per ora non c'è niente da mandare. Qui entra quello che giochi in questa settimana: sessioni di farming di almeno dieci minuti, aste finite, consigli seguiti, obiettivi conclusi.",
+            "There is nothing to send for now. What you play this week goes in here: farming sessions of at least ten minutes, auctions that ended, advice you followed, goals that ended.",
+          )}
+        </div>
+      )}
       {preview.data !== undefined ? <pre class="selectable error-detail-text cn-sent">{preview.data}</pre> : <Spinner />}
       <div class="row" style={{ justifyContent: "flex-end" }}>
         <button class="btn" autoFocus onClick={p.onClose}>
@@ -71,9 +72,9 @@ export function ShareCard() {
   const { app } = useStore();
   const status = useLoad(() => engine.shareStatus(), [], { quiet: true });
   const maybe = !!status.data?.open && !status.data.asked && !app?.demo;
-  const own = useLoad(async () => (maybe ? await ownResults() : undefined), [maybe], { quiet: true });
+  const cards = useLoad(async () => (maybe ? cardsIn(await engine.sharePreview()) : undefined), [maybe], { quiet: true });
   const [sent, setSent] = useState(false);
-  if (!asksToShare(status.data, !!app?.demo, own.data)) return null;
+  if (!asksToShare(status.data, !!app?.demo, cards.data)) return null;
   const answer = async (yes: boolean) => {
     if (!(await act(() => engine.shareAnswer(yes)))) return;
     store.notice(yes ? L("Grazie. Lo spegni quando vuoi in Impostazioni › Dati.", "Thank you. You can switch it off in Settings › Data.") : L("Va bene, non lo chiederemo più.", "All right, we will not ask again."));
