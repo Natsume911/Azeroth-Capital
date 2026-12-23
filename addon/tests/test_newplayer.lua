@@ -405,5 +405,11 @@ do
 	check(not said("plan") and not said("scan"), "neither is news any more: " .. tostring(said("plan")) .. ", " .. tostring(said("scan")))
 end
 
+-- The headings in capitals: every accent of the addon's languages.
+do
+	local ns = login()
+	check(ns.Upper("d'où ça, prêtes, für Höhle, señal, più già, cœur, ß ÷") == "D'OÙ ÇA, PRÊTES, FÜR HÖHLE, SEÑAL, PIÙ GIÀ, CŒUR, ß ÷", "capitals: " .. ns.Upper("d'où ça, prêtes, für Höhle, señal, più già, cœur, ß ÷"))
+end
+
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)
