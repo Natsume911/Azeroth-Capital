@@ -3101,9 +3101,13 @@ local function fillProduction(p)
 		tip[#tip] = string.format(ns.T("Profitto atteso del piano: +%s.", "The plan's expected profit: +%s."), money(k.profit))
 		-- Where the batch goes when it is not the auction house: «5× X (da disincantare)».
 		local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(k) or ""
-		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), TX.gain .. "+" .. short(k.profit) .. "|r  " .. state, nil, tip }
+		-- (Its product is the row's item, as in the recipes' list: a click
+		-- opens it, a right click its menu.)
+		local sch = ns.db and ns.db.schematics and ns.db.schematics[k.spell]
+		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), TX.gain .. "+" .. short(k.profit) .. "|r  " .. state, type(sch) == "table" and tonumber(sch.out) or nil, tip }
 	end
 	if data() then
+		crafts = T.CutList(crafts, p.crafts:Capacity())
 		-- The stock for the next weekly reset after the plan's crafts, under
 		-- a row of its own with what it should bring (it left Today, which
 		-- is the home now).

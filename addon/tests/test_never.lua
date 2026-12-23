@@ -245,6 +245,25 @@ local line = T.panes.production.crafts.rows[1]
 line.item, line.menu, line.click = EARTH, false, false
 line.OnClick(line, "RightButton")
 check(menu:IsShown() and menu.item == EARTH, "and on a row of the terminal's lists")
+-- The app's planned crafts too: the row is its product's.
+do
+	menu:Hide()
+	local was, never = AzerothCapitalAppData, db.never
+	db.never = nil
+	AzerothCapitalAppData = { version = 3, generated = mock.now, market = ns.Scan.Market(), prices = {}, deals = {}, chars = { [guid] = {
+		plan = { gold = 100000 }, shopping = {}, posts = {}, leveling = {}, crafts = { { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" } } } } }
+	ns.Touch()
+	T.Select("production")
+	line = T.panes.production.crafts.rows[1]
+	check(line.left:GetText() == "5× Minor Healing Potion" and line.item == MINOR, "a planned craft's row has its product: " .. tostring(line.left:GetText()) .. " " .. tostring(line.item))
+	line.OnClick(line, "RightButton")
+	check(menu:IsShown() and menu.item == MINOR, "a right click on it: the item's menu")
+	menu.never:Click()
+	T.Refresh()
+	check(N.Is(MINOR) and line.left:GetText() ~= "5× Minor Healing Potion", "never: out of the list to craft")
+	AzerothCapitalAppData, db.never = was, never
+	ns.Touch()
+end
 
 -- ------------------------------------------------ at the auction house
 -- The strip over the search and the green corners in the bags let go of it
