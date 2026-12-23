@@ -72,6 +72,20 @@
 .mv-table table.data td:last-child {
   padding-right: 14px;
 }
+/* Little room: the names before the week's little line, which the item's page
+   draws in full (at the window's smallest a name was four letters long). */
+@container mvpage (max-width: 760px) {
+  .mv-table table.data th:last-child,
+  .mv-table table.data td:last-child:not(:only-child) {
+    display: none;
+  }
+}
+@container mvpage (max-width: 1150px) {
+  .mv-open .mv-table table.data th:last-child,
+  .mv-open .mv-table table.data td:last-child:not(:only-child) {
+    display: none;
+  }
+}
 .mv-item {
   gap: 6px;
   min-width: 0;
