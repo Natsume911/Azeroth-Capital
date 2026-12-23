@@ -1164,7 +1164,7 @@ T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf
 -- widens them with the window and gives the list the rows the height
 -- allows, up to `rowsMax` (the news up to `newsMax`).
 local HOME = { left = 12, width = 736, header = -6, hero = -24, heroH = 84, heroButton = 220, chips = -116, chipH = 20, list = -142,
-	rowH = 34, rateW = 96, buttonW = 88, rows = 7, rowsMax = 16, newsMax = 30, figures = 4,
+	rowH = 34, rateW = 104, buttonW = 88, rows = 7, rowsMax = 16, newsMax = 30, figures = 4,
 	-- The goal's card over the one action (its height with the gap under
 	-- it; 0 when hidden) and the goal's next steps under the one action
 	-- (T.FillGoal): the hero, the chips and the list move down by them.
@@ -1304,7 +1304,7 @@ function T.OpportunityText(o)
 		return o.what, signed(o.gold) .. "  " .. TX.muted .. H.MinutesText(o.minutes) .. "|r", sub, TX.muted .. ns.T("per salire", "to level") .. "|r"
 	end
 	return o.what, signed(o.gold) .. "  " .. TX.muted .. H.MinutesText(o.minutes) .. "|r", sub,
-		(o.rate < 0 and TX.loss or TX.accent) .. H.RateText(o.rate) .. "|r"
+		(o.rate < 0 and TX.loss or TX.accent) .. H.RateWords(o) .. "|r"
 end
 
 -- A row's hover: the sum behind its place (Home.lua H.Tip); a row with no
@@ -2131,7 +2131,7 @@ function T.FillHero(p, hero)
 	-- to compare (the gold an hour) and the chip chosen, so the eye reads
 	-- what, then how much, the same way on every card.
 	p.guideTitle:SetText(TX.white .. title .. "|r")
-	local figures = hero.figures and (hero.figures .. (tonumber(hero.rate) and ("  ·  " .. TX.accent .. H.RateText(hero.rate) .. "|r") or "")) or nil
+	local figures = hero.figures and (hero.figures .. (tonumber(hero.rate) and ("  ·  " .. TX.accent .. H.RateWords(hero) .. "|r") or "")) or nil
 	p.heroFigures:SetText(figures or "")
 	local detail = hero.detail or ""
 	if tail then detail = tail .. (detail ~= "" and (" · " .. detail) or "") end
@@ -2203,6 +2203,9 @@ local function fillRow(b, o)
 	b.left:SetText(left or "")
 	b.right:SetText(right or "")
 	b.sub:SetText(sub or "")
+	-- (A range is wider than one figure: in the small letters.)
+	local font = _G[Th.Font(o.low and "body" or "figure")]
+	if font and b.rate.SetFontObject then b.rate:SetFontObject(font) end
 	b.rate:SetText(rate or "")
 	b.tip, b.click, b.o = T.OpportunityTip(o), o.click or false, o
 	b.icon:SetTexture(T.KindIcon(o))

@@ -86,7 +86,7 @@ function U.Lines(hero)
 	if hero and tonumber(hero.gold) and tonumber(hero.rate) then
 		parts[#parts + 1] = X.gain .. ns.Signed(hero.gold) .. "|r"
 		parts[#parts + 1] = H.MinutesText(hero.minutes)
-		parts[#parts + 1] = X.accent .. H.RateText(hero.rate) .. "|r"
+		parts[#parts + 1] = X.accent .. H.RateWords(hero) .. "|r"
 	end
 	-- The farming's own gold, and what it is worth beside the other spots.
 	if hero and hero.source == "farming" then

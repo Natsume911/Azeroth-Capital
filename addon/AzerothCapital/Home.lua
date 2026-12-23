@@ -822,9 +822,11 @@ local function farms(out, extra)
 				local words = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or AN_HOUR.c
 				o.why = string.format(ns.T("il tuo ritmo: %s · %s", "your pace: %s · %s"), string.format(ns.T(words[1], words[2]), pace), worth)
 			elseif basis == "typical" then
+				-- (Its gold an hour is said as the range it is, H.RateWords;
+				-- H.FARM_TRUST's half only ranks it, and is said.)
 				local low, high = tonumber(spot.low), tonumber(spot.high)
-				o.why = (low and high and high > low) and string.format(ns.T("a un ritmo tipico, non il tuo: tra %s e %s · %s", "at a typical pace, not yours: %s to %s · %s"), H.RateText(low), H.RateText(high), worth)
-					or string.format(ns.T("a un ritmo tipico, non il tuo · %s", "at a typical pace, not yours · %s"), worth)
+				if low and high and high > low then o.low, o.high = low, high end
+				o.why = string.format(ns.T("ritmo tipico, contato alla metà finché non lo provi 10 minuti · %s", "a typical pace, counted at half until you try it for 10 minutes · %s"), worth)
 			else
 				o.why = string.format(ns.T("al tuo ritmo in altri posti · %s", "at your pace on other spots · %s"), worth)
 			end
@@ -1289,7 +1291,7 @@ end
 
 -- Gold an hour at a glance, every row alike: «12g/ora» (whole gold from
 -- ten up), «1g 80s/ora», «99s/ora» (no coppers from a silver up).
-function H.RateText(rate)
+local function anHour(rate)
 	rate = math.floor(num(rate) + 0.5)
 	local sign, a = rate < 0 and -1 or 1, math.abs(rate)
 	if a >= 100000 then
@@ -1297,7 +1299,15 @@ function H.RateText(rate)
 	elseif a >= 100 then
 		a = math.floor(a / 100 + 0.5) * 100
 	end
-	return string.format(ns.T("%s/ora", "%s/h"), ns.Coins(sign * a))
+	return ns.Coins(sign * a)
+end
+function H.RateText(rate) return string.format(ns.T("%s/ora", "%s/h"), anHour(rate)) end
+-- A row's: its range when that is all there is (`low`, `high`: a typical
+-- pace, «16s–35s/ora»), else its one figure.
+function H.RateWords(o)
+	if not (tonumber(o.low) and tonumber(o.high)) then return H.RateText(o.rate) end
+	local low, high = anHour(o.low), anHour(o.high)
+	return string.format(ns.T("%s/ora", "%s/h"), low == high and low or (low .. "–" .. high))
 end
 
 -- ------------------------------------------------------ the first useful step
@@ -1330,7 +1340,7 @@ function H.Useful()
 		for _, o in ipairs(list) do
 			if o.kind == "farm" then
 				local where = (o.where and o.where ~= "") and (o.where .. " · ") or ""
-				return { key = "farm", title = o.hour and string.format(ns.T("%s: circa %s", "%s: about %s"), o.what, H.RateText(o.hour)) or o.what, detail = where .. tostring(o.why or ""),
+				return { key = "farm", title = o.hour and string.format(ns.T("%s: circa %s", "%s: about %s"), o.what, H.RateWords({ rate = o.hour, low = o.low, high = o.high })) or o.what, detail = where .. tostring(o.why or ""),
 					button = H.Action(o) or { kind = "none" } }
 			end
 		end
@@ -1366,7 +1376,7 @@ end
 local function ofRow(o, n)
 	local why = (o.why and o.why ~= "") and o.why or nil
 	return {
-		source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, gold = o.gold, minutes = o.minutes, rate = o.rate, figures = H.FiguresText(o),
+		source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, gold = o.gold, minutes = o.minutes, rate = o.rate, low = o.low, high = o.high, figures = H.FiguresText(o),
 		detail = tostring(o.where or "") .. (why and ((o.where and o.where ~= "") and " · " or "") .. why or ""),
 		tip = H.Tip(o), button = H.Action(o) or { kind = "none" }, next = n,
 	}
@@ -1709,13 +1719,14 @@ function H.Tip(o)
 	local learn = H.LearnText(o)
 	if learn then tip[#tip + 1] = learn end
 	local hour = o.rate or 0
-	tip[#tip + 1] = string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
+	tip[#tip + 1] = o.low and string.format(ns.T("Circa %s in %s, a metà tra %s e %s l'ora.", "About %s in %s, midway between %s and %s an hour."), ns.Signed(o.gold), H.MinutesText(o.minutes), anHour(o.low), anHour(o.high))
+		or string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
 		ns.Signed(hour), ns.Signed(o.gold), H.MinutesText(o.minutes))
 	if o.sale and o.sale < 1 then
 		tip[#tip + 1] = string.format(ns.T("Contata al %d%%: la probabilità di venderlo in %d giorni, dalle vendite al giorno.", "Counted at %d%%: the chance it sells within %d days, from the sales a day."),
 			math.floor(o.sale * 100 + 0.5), H.HORIZON)
 	end
-	if o.conf and o.conf < 1 then
+	if o.conf and o.conf < 1 and not o.low then
 		tip[#tip + 1] = string.format(ns.T("E al %d%% per quanto sono sicuri i dati.", "And at %d%% for how sure the data is."), math.floor(o.conf * 100 + 0.5))
 	end
 	tip[#tip + 1] = ns.T("Ogni acquisto, vendita e creazione resta un tuo clic sul pulsante del gioco.", "Every purchase, post and craft stays your click on the game's button.")
