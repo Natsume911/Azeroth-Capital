@@ -17,7 +17,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KINDS = (".md", ".py", ".rs", ".lua", ".js", ".mjs", ".ts", ".tsx", ".swift", ".json", ".strings", ".html", ".toml", ".toc", ".txt", ".ps1", ".cmd", ".sh", ".iss", ".yml")
-SKIP = {".git", ".claude", "node_modules", "target", "dist", "build", "out", "gen", "__pycache__", "fixtures"}
+SKIP = {"node_modules", "target", "dist", "build", "out", "gen", "__pycache__", "fixtures"}
 OWN = ("scripts/test_promises.py", "CHANGELOG.md")
 COMPUTER = r"(?:your|this|the)(?: player's| user's)? (?:computer|pc|mac|machine)\b"
 OLD = [re.compile(p, re.I) for p in (
@@ -37,11 +37,16 @@ OLD = [re.compile(p, re.I) for p in (
 WRAP = re.compile(r"\s*\n[ \t]*(?:--+|//[/!]?|#+|\*|>|\|)?[ \t]*")
 
 
+def kept(dirs):
+    """The folders to look into: the project's own, not a tool's."""
+    return sorted(d for d in dirs if d not in SKIP and (d == ".github" or not d.startswith(".")))
+
+
 def asks(root, folder):
     """Whether an app has the question already (it calls the engine's
     share_answer): from then on its texts are held to the same words."""
     for base, dirs, names in os.walk(os.path.join(root, folder)):
-        dirs[:] = [d for d in dirs if d not in SKIP]
+        dirs[:] = kept(dirs)
         for name in names:
             if name.endswith((".tsx", ".swift")):
                 with open(os.path.join(base, name), encoding="utf-8") as f:
@@ -55,7 +60,7 @@ def files(root):
     if later:
         later += ("i18n/app/",)
     for base, dirs, names in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP)
+        dirs[:] = kept(dirs)
         for name in sorted(names):
             path = os.path.relpath(os.path.join(base, name), root).replace(os.sep, "/")
             if name.endswith(KINDS) and path not in OWN and not path.startswith(later):
