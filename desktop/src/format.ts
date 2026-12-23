@@ -772,6 +772,11 @@ export function category(name: string): string {
       return L("Glifi", "Glyph");
     case "item enhancement":
       return L("Potenziamenti", "Item Enhancement");
+    case "cloth":
+    case "leather":
+    case "mail":
+    case "plate":
+      return armor(name.toLowerCase());
     default:
       return name;
   }
