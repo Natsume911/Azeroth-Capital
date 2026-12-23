@@ -211,6 +211,12 @@ pub fn system_language() -> &'static str {
 }
 
 impl Settings {
+    /// Whether a recipe may be offered: it neither makes nor asks for an
+    /// item the player never wants offered (`excluded_items`).
+    pub(crate) fn may_offer(&self, product: u32, reagents: &[capital_core::recipe::Reagent]) -> bool {
+        !self.excluded_items.iter().any(|i| product == *i || reagents.iter().any(|g| g.item_id == *i))
+    }
+
     /// The settings of a first launch: the defaults in the system's
     /// language (an Italian player does not land in English).
     pub fn first_launch() -> Settings {

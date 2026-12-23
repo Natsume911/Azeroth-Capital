@@ -341,6 +341,22 @@ pub struct LevelingView {
     pub cost_outcome: Option<capital_core::outcome::Outcome>,
 }
 
+/// The units of a material the house does not list, with its usual price
+/// where it is known; those listed only over three times it
+/// ([`PriceBook::most_to_pay`]) are said as such. The addon's `P.ShortText`.
+fn short_text(settings: &Settings, book: &PriceBook, item: u32, n: u64) -> String {
+    let Some((usual, most)) = book.usual(item).zip(book.most_to_pay(item)) else {
+        return trf(settings, "{n} non in vendita ora", "{n} not on sale now", &[("n", &n)]);
+    };
+    let dear = book.quote(item).is_some_and(|q| q.depth.last().map_or(q.min_buyout.max(q.market_value), |l| l.price) > most);
+    let values: [(&str, &dyn std::fmt::Display); 2] = [("n", &n), ("usual", &crate::i18n::money(&settings.language, usual))];
+    if dear {
+        trf(settings, "{n} solo a più di tre volte il prezzo solito di {usual}", "{n} only at over three times the usual price of {usual}", &values)
+    } else {
+        trf(settings, "{n} non in vendita ora, di solito a {usual} l'uno", "{n} not on sale now, usually {usual} each", &values)
+    }
+}
+
 /// The net cost of a path as a range ([`LevelingView::cost_outcome`]):
 /// each stretch's crafts drawn around the expected number (the 19 in 20
 /// planned is its 95th percentile), its materials and products in
@@ -527,7 +543,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
     // What the player never wants offered ("Never this item") is neither
     // made nor bought: no recipe that makes it or asks for it, as on the
     // addon's own path (Planner.lua `P.For`).
-    let never = |r: &SkillRecipe| settings.excluded_items.iter().any(|i| r.product_id == *i || r.reagents.iter().any(|g| g.item_id == *i));
+    let never = |r: &SkillRecipe| !settings.may_offer(r.product_id, &r.reagents);
     let allowed: Vec<SkillRecipe> = recipes.iter().filter(|r| !never(r)).cloned().collect();
     let left_out = recipes.iter().filter(|r| r.profession == profession && never(r)).count();
     let input = LevelingInput {
@@ -821,7 +837,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                         _ => {}
                     }
                     if r.short > 0 {
-                        detail.push(format!("{} {}", r.short, t("non in vendita ora", "not on sale now")));
+                        detail.push(short_text(settings, book, r.item_id, r.short));
                     }
                     if !detail.is_empty() {
                         part.push_str(&format!(" ({})", detail.join("; ")));
@@ -1064,7 +1080,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             }
         })
         .collect();
-    let short: Vec<String> = plan.shopping.iter().filter(|s| s.short > 0).map(|s| format!("{} ({})", book.name(s.item_id), s.short)).collect();
+    let short: Vec<String> = plan.shopping.iter().filter(|s| s.short > 0).map(|s| format!("{} ({})", book.name(s.item_id), short_text(settings, book, s.item_id, s.short))).collect();
     if !short.is_empty() {
         notes.push(format!("{}: {}.", t("L'asta ora non ha tutte le unità che servono di", "The house does not list all the units needed of"), short.join(", ")));
     }
@@ -1635,10 +1651,15 @@ mod tests {
         };
         let pair = |t: &LuaTable| (t.get_index(1).and_then(|v| v.as_i64()).unwrap(), t.get_index(2).and_then(|v| v.as_i64()).unwrap());
         let market = demo().1;
+        let most = file.get("Parity").and_then(|v| v.as_table()?.get("dearest")).and_then(|v| v.as_table()).unwrap();
+        assert_eq!(int(most, "ratio").map(|r| r as f64), Some(capital_core::anomaly::RESET_RATIO));
+        for c in (1..=most.len() as i64).filter_map(|i| most.get_index(i)?.as_table()) {
+            assert_eq!(Some(capital_core::pricing::dearest(int(c, "usual").unwrap())), int(c, "most"), "{c:?}");
+        }
         let cases = list(file.get("Parity").and_then(|v| v.as_table()).unwrap(), "path");
-        assert!(cases.len() >= 7);
+        assert!(cases.len() >= 13);
         for (n, c) in cases.iter().enumerate() {
-            let (mut quotes, mut items, mut stock) = (Vec::new(), Vec::new(), HashMap::new());
+            let (mut quotes, mut items, mut stock, mut usual) = (Vec::new(), Vec::new(), HashMap::new(), HashMap::new());
             for (k, v) in &c.get("items").and_then(|v| v.as_table()).unwrap().entries {
                 let (capital_savedvars::lua::LuaKey::Int(id), Some(t)) = (k, v.as_table()) else { panic!("{k:?}") };
                 let id = *id as u32;
@@ -1649,6 +1670,9 @@ mod tests {
                 items.push(info);
                 if let Some(have) = int(t, "have") {
                     stock.insert(id, have as u64);
+                }
+                if let Some(u) = int(t, "usual") {
+                    usual.insert(id, u);
                 }
                 if let Some(price) = int(t, "price") {
                     let depth: Vec<PriceLevel> = list(t, "levels").iter().map(|l| pair(l)).map(|(price, q)| PriceLevel { price, quantity: q as u64 }).collect();
@@ -1688,7 +1712,7 @@ mod tests {
                 .collect();
             let known: HashSet<u32> = recipes.iter().map(|r| r.spell_id).collect();
             let snapshot = MarketSnapshot { market: market.clone(), source: SourceKind::Demo, taken_at: NOW, quotes };
-            let book = PriceBook::new(&snapshot, &items, capital_core::fees::FeeSchedule::FACTION);
+            let book = PriceBook::new(&snapshot, &items, capital_core::fees::FeeSchedule::FACTION).with_usual(usual);
             let input = LevelingInput {
                 profession: "testing",
                 skill: int(c, "skill").unwrap() as u32,

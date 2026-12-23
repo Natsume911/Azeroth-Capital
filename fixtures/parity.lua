@@ -675,12 +675,19 @@ Parity = {
 		{ y = 120, trainer = 0, at = 1, est = false }, -- a line that asks no skill
 		{ y = 0, at = 1, est = true },
 	},
+	-- The most to pay for a unit of a material: three times its usual price
+	-- (`ratio`, the threshold of a market reset). pricing.rs `dearest`
+	-- (`anomaly::RESET_RATIO`; read by crates/capital-engine/src/leveling.rs
+	-- tests), Anomaly.lua `A.Dearest` (`A.RESET_RATIO`; read by
+	-- addon/tests/test_planner.lua).
+	dearest = { ratio = 3, { usual = 102, most = 306 }, { usual = 1, most = 3 }, { usual = 33333, most = 99999 } },
 	-- The path to 300 on recipes all known, products sold to a merchant only
 	-- (leveling.rs `plan`, read by crates/capital-engine/src/leveling.rs
 	-- tests; Planner.lua `P.Plan`, read by addon/tests/test_planner.lua).
 	-- `items`: what the house lists (`levels` the cheapest prices and their
 	-- units, `listed` all of them, `price` the market value), what a
-	-- merchant asks (`vendor`) and pays (`sells`), the units held (`have`).
+	-- merchant asks (`vendor`) and pays (`sells`), the units held (`have`),
+	-- its usual price (`usual`; none: not known).
 	-- `steps`: recipe, from, to, crafts, materials, sold back; `buy`: item,
 	-- units, those not on sale now, gold.
 	path = {
@@ -698,6 +705,18 @@ Parity = {
 		{ skill = 1, recipes = { { id = 1, out = 201, yield = 2, y = 26, g = 26, r = { { 101, 9 } } } }, items = { [101] = { levels = { { 3, 200 }, { 5, 1 } }, listed = 201, price = 3 }, [201] = { sells = 1 } }, steps = { "1 1 26 25 725 50" }, buy = { "101 225 24 725" }, to = 26, cost = 725, back = 50 },
 		-- the house short of them, a little cheaper: the merchant, who has them all
 		{ skill = 1, recipes = { { id = 1, out = 201, y = 51, g = 51, r = { { 101, 2 } } } }, items = { [101] = { levels = { { 8, 5 }, { 9, 1 } }, listed = 6, price = 8, vendor = 10 }, [201] = { sells = 3 } }, steps = { "1 1 51 50 1000 150" }, buy = { "101 100 0 1000" }, to = 51, cost = 1000, back = 150 },
+		-- one unit at 100 g beside the 20 left moves nothing: the units missing at the usual price
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 60, g = 60, r = { { 101, 2 } } } }, items = { [101] = { levels = { { 100, 20 }, { 1000000, 1 } }, listed = 21, price = 100, usual = 102 }, [201] = { sells = 20 } }, steps = { "1 1 60 59 11996 1180" }, buy = { "101 118 98 11996" }, to = 60, cost = 11996, back = 1180 },
+		-- only units at 100 g: none is on sale, all counted at the usual price
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 60, g = 60, r = { { 101, 2 } } } }, items = { [101] = { levels = { { 1000000, 200 } }, listed = 200, price = 1000000, usual = 102 }, [201] = { sells = 20 } }, steps = { "1 1 60 59 12036 1180" }, buy = { "101 118 118 12036" }, to = 60, cost = 12036, back = 1180 },
+		-- up to three times the usual price is paid (306), a copper over is not
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 11, g = 11, r = { { 101, 2 } } } }, items = { [101] = { levels = { { 100, 5 }, { 306, 5 }, { 307, 90 } }, listed = 100, price = 120, usual = 102 }, [201] = {} }, steps = { "1 1 11 10 5090 0" }, buy = { "101 20 10 5090" }, to = 11, cost = 5090, back = 0 },
+		-- the short one costs more at its usual price than another recipe does in full: the other one
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 60, g = 60, r = { { 101, 1 } } }, { id = 2, out = 202, y = 60, g = 60, r = { { 102, 1 } } } }, items = { [101] = { levels = { { 90, 4 }, { 5000, 900 } }, listed = 904, price = 90, usual = 300 }, [102] = { levels = { { 200, 500 } }, listed = 500, price = 200, usual = 200 }, [201] = {}, [202] = {} }, steps = { "2 1 60 59 11800 0" }, buy = { "102 59 0 11800" }, to = 60, cost = 11800, back = 0 },
+		-- one price and no levels, over three times the usual one
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 21, g = 21, r = { { 101, 1 } } } }, items = { [101] = { price = 400, listed = 50, usual = 100 }, [201] = {} }, steps = { "1 1 21 20 2000 0" }, buy = { "101 20 20 2000" }, to = 21, cost = 2000, back = 0 },
+		-- a merchant has them, where the house has some only at a dear price
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 21, g = 21, r = { { 101, 1 } } } }, items = { [101] = { levels = { { 10, 5 }, { 900, 90 } }, listed = 95, price = 10, usual = 12, vendor = 15 }, [201] = {} }, steps = { "1 1 21 20 300 0" }, buy = { "101 20 0 300" }, to = 21, cost = 300, back = 0 },
 	},
 	-- The capital rule while levelling (leveling.rs `capital` and
 	-- `reserve_of`, read by crates/capital-engine/src/goal.rs tests;

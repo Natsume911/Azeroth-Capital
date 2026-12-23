@@ -694,7 +694,7 @@ function S.ForRecipe(spell, crafts, opts)
 				if merchant then
 					g.vendor = true
 				elseif positive(value) and L and L.Ceiling then
-					g.max, g.from = L.Ceiling(value), "price"
+					g.max, g.from = L.Ceiling(value, g.i), "price"
 				else
 					g.noPrice = true
 				end

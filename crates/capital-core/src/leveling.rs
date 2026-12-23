@@ -730,12 +730,18 @@ impl<'a> Pricer<'a> {
         if let Some(a) = self.book.acquire(item, n) {
             return Some((a.total, a.source == PriceSource::Vendor, 0));
         }
+        // The units missing: at the dearest price seen, or at the usual
+        // price when that is more (they will not cost less), never over the
+        // most to pay ([`PriceBook::most_to_pay`]).
         let q = self.book.quote(item)?;
-        let last = q.depth.last().map(|l| l.price).unwrap_or(0).max(q.min_buyout).max(q.market_value);
+        let (payable, dearest) = self.book.payable(q);
+        let (most, usual) = (self.book.most_to_pay(item).unwrap_or(Copper::MAX), self.book.usual(item).unwrap_or(0));
+        let value = Some(q.min_buyout.max(q.market_value)).filter(|p| *p <= most).unwrap_or(0);
+        let last = dearest.max(value).max(usual);
         if last <= 0 {
             return None;
         }
-        let listed = q.quantity.min(n);
+        let listed = payable.min(n);
         let known = if listed == 0 { 0 } else { self.book.acquire(item, listed).map(|a| a.total).unwrap_or(last * listed as Copper) };
         Some((known + last * (n - listed) as Copper, false, n - listed))
     }

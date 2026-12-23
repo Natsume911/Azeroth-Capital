@@ -237,6 +237,7 @@ local function recipeItems()
 		end
 		local taught = type(name) == "string" and name:match("^[^:]+:%s*(.+)$")
 		if not taught then return end
+		if not vendor and ns.Anomaly and price > (ns.Anomaly.MostToPay(id) or price) then return end
 		taught = ns.Plain(taught):lower()
 		local e = itemIndex[taught]
 		-- A merchant's price is the same tomorrow: it comes first.
@@ -261,6 +262,7 @@ local function recipeItems()
 	end
 	-- (A scan of another house says nothing of what is on sale here.)
 	local here = scan and ns.Scan.Market and scan.market == ns.Scan.Market()
+	-- (Nor is one asked over three times its usual price on sale.)
 	for id, p in pairs(here and scan.items or {}) do
 		if type(p) == "table" and ns.Scan.Price(id) then add(id, num(p[1]), false) end
 	end
@@ -384,6 +386,7 @@ function P.Env(slug)
 			env.packed = true
 		end
 		if not (b.vendor or b.price) then b = false end
+		if b and b.price and ns.Anomaly then b.usual = select(2, ns.Anomaly.MostToPay(item)) end
 		books[item] = b
 		return b or nil
 	end
@@ -435,25 +438,34 @@ end
 -- ------------------------------------------------------------- pricing
 
 -- What `n` units cost, whether a merchant sells them, and how many the
--- house does not list right now (counted at the dearest price seen: they
--- will not cost less). nil when the item has no price at all.
+-- house does not list right now (counted at the dearest price seen, or at
+-- the usual price when that is more: they will not cost less). Units asked
+-- over three times the usual price (Anomaly.lua A.Dearest) are not on
+-- sale: none is paid, and one unit asked 100g moves neither the cost nor
+-- the most to pay. nil when the item has no price at all.
 local function directTotal(env, item, n)
 	if n <= 0 then return 0, false, 0 end
 	local b = env.book(item)
 	if not b then return nil end
 	local auction, short
 	if b.levels or b.price then
-		local total, left, last = 0, n, 0
+		local most = ns.Anomaly and ns.Anomaly.Dearest(b.usual)
+		local total, left, last, listed, under = 0, n, num(b.usual), b.listed, 0
 		for _, l in ipairs(b.levels or {}) do
+			if most and l[1] > most then listed = under break end
 			local take = math.min(left, l[2])
-			total, left, last = total + take * l[1], left - take, l[1]
+			total, left, last, under = total + take * l[1], left - take, math.max(last, l[1]), under + l[2]
 			if left <= 0 then break end
 		end
 		if left > 0 then
-			last = math.max(last, num(b.price))
+			if not (most and num(b.price) > most) then
+				last = math.max(last, num(b.price))
+			elseif not b.levels then
+				listed = 0
+			end
 			if last > 0 then total, left = total + left * last, 0 end
 		end
-		if left <= 0 then auction, short = total, b.listed and math.max(0, n - b.listed) or 0 end
+		if left <= 0 then auction, short = total, listed and math.max(0, n - listed) or 0 end
 	end
 	-- (The house short of them: a merchant has them all, at a price known,
 	-- where the units not on sale are only an estimate.)
@@ -1139,6 +1151,21 @@ function P.LacksText(items, name)
 	return string.format(more == 0 and T("mancano i prezzi di %s", "no prices for %s") or T("mancano i prezzi di %s e altri %d", "no prices for %s and %d more"), table.concat(shown, ", "), more)
 end
 
+-- «98 non in vendita ora, di solito a 1s 02c l'uno»: the units of a
+-- material the house does not list, with its usual price where it is known;
+-- those listed only over three times it (A.Dearest) are said as such.
+function P.ShortText(item, n, env)
+	local b = env.book(item)
+	local usual = b and tonumber(b.usual)
+	if not usual then return string.format(T("%d non in vendita ora", "%d not on sale now"), n) end
+	local most, dear = ns.Anomaly and ns.Anomaly.Dearest(usual), not b.levels and num(b.price) or 0
+	for _, l in ipairs(b.levels or {}) do dear = l[1] end
+	if most and dear > most then
+		return string.format(T("%d solo a più di tre volte il prezzo solito di %s", "%d only at over three times the usual price of %s"), n, money(usual))
+	end
+	return string.format(T("%d non in vendita ora, di solito a %s l'uno", "%d not on sale now, usually %s each"), n, money(usual))
+end
+
 -- A craft step's sentences, as the app writes them.
 function P.CraftLines(c, env)
 	local lines, points = {}, c.b - c.a
@@ -1182,7 +1209,7 @@ function P.CraftLines(c, env)
 		elseif m[4] > 0 then
 			detail[#detail + 1] = string.format("%d %s %s", m[4], m[7] == "vendor" and T("dal mercante,", "from a merchant,") or T("all'asta,", "at auction,"), money(m[6]))
 		end
-		if m[5] > 0 and not m.np then detail[#detail + 1] = string.format(T("%d non in vendita ora", "%d not on sale now"), m[5]) end
+		if m[5] > 0 and not m.np then detail[#detail + 1] = P.ShortText(m[1], m[5], env) end
 		if #detail > 0 then part = part .. " (" .. table.concat(detail, "; ") .. ")" end
 		parts[#parts + 1] = part
 	end
