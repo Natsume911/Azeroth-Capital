@@ -1825,6 +1825,34 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         };
         assert_eq!((held.map(|h| h.0), by), (int(c, "hold"), c.get("by").and_then(|v| v.as_str())), "{c:?}");
     }
+    // The first real price of a book, the bait skipped.
+    let firsts = cases("first_price");
+    assert!(firsts.len() >= 10);
+    for c in &firsts {
+        let levels = c.get("levels").and_then(|v| v.as_table()).unwrap();
+        let depth: Vec<capital_core::auctions::PriceLevel> = (1..=levels.len() as i64)
+            .filter_map(|i| {
+                let l = levels.get_index(i)?.as_table()?;
+                Some(capital_core::auctions::PriceLevel { price: l.get_index(1)?.as_i64()?, quantity: l.get_index(2)?.as_i64()? as u64 })
+            })
+            .collect();
+        let value = capital_core::auctions::market_value(&depth);
+        let quote = capital_core::auctions::PriceQuote {
+            item_id: 1,
+            variant: String::new(),
+            min_buyout: depth[0].price,
+            market_value: value,
+            median: value,
+            quantity: int(c, "total").unwrap() as u64,
+            auctions: depth.len() as u32,
+            sold_per_day: num(c, "sold"),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth,
+        };
+        assert_eq!(capital_core::pricing::first_price(&quote), int(c, "first").unwrap(), "{c:?}");
+    }
     let levels = cases("dip_level");
     assert!(levels.len() >= 7);
     for c in &levels {

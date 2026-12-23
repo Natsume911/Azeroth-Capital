@@ -481,6 +481,7 @@
  "Rare": "Rare",
  "Reading the game's data did not work. Try again in a moment.": "La lecture des données du jeu n'a pas abouti. Réessaie dans un instant.",
  "Real data.": "Données réelles.",
+ "Recipes left out because they use an item you never want offered: {n}.": "Recettes écartées parce qu'elles utilisent un objet que tu ne veux plus voir proposé : {n}.",
  "Refresh failed.": "Échec de la mise à jour.",
  "Refreshing the market…": "Mise à jour du marché…",
  "Refreshing the prices did not work. The app tries again by itself.": "La mise à jour des prix n'a pas abouti. L'app réessaie toute seule.",

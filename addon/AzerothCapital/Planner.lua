@@ -308,10 +308,11 @@ function P.Env(slug)
 	local guide = ns.RankGuide and ns.RankGuide.professions and ns.RankGuide.professions[slug]
 	local starter = guide and guide.starter or {}
 	local memo, books = {}, {}
-	local scan = ns.Scan and ns.Scan.Last()
-	local env = { at = scan and num(scan.at) or 0, source = "none", market = ns.Scan and ns.Scan.Market and ns.Scan.Market() or nil }
+	local market = ns.Scan and ns.Scan.Market and ns.Scan.Market() or nil
+	local scan = market and ns.Scan.ForHouse(market)
+	local env = { at = scan and num(scan.at) or 0, source = "none", market = market }
 	local d = ns.AppData and ns.AppData()
-	if scan and env.market and scan.market == env.market then
+	if scan then
 		env.source = "scan"
 	elseif d then
 		env.source, env.at, env.market = "app", num(d.generated), type(d.market) == "string" and d.market or env.market
@@ -398,18 +399,20 @@ function P.Env(slug)
 	end
 	-- What a unit nets at the auction house and how many the house takes
 	-- in a week: only when the sales a day are known.
+	-- (By the one valuation, G.Outlet: the deposits expected to be lost
+	-- taken off, and only where it pays more than a merchant.)
 	function env.resale(item)
-		if not G then return nil end
-		local ask, _, sold = G.Ask(item, memo)
-		if not (ask and sold and sold >= MIN_SOLD) then return nil end
-		return math.floor(ask * (1 - G.Cut())), math.max(1, math.floor(sold * SHARE * SALE_DAYS))
+		if not (G and G.Outlet) then return nil end
+		local o = G.Outlet(item, { ctx = memo })
+		if not (o and o.outlet == "auction" and o.auction and o.sold and o.sold >= MIN_SOLD) then return nil end
+		return math.floor(o.auction), math.max(1, math.floor(o.sold * SHARE * SALE_DAYS))
 	end
 	-- What a unit would net at the auction house at today's price, were it
-	-- to sell: shown, never counted on.
+	-- to sell: shown where nothing says how many do, never counted on.
 	function env.ask(item)
 		if not G then return nil end
-		local ask = G.Ask(item, memo)
-		return ask and math.floor(ask * (1 - G.Cut())) or nil
+		local ask, _, sold = G.Ask(item, memo)
+		return ask and not sold and math.floor(ask * (1 - G.Cut())) or nil
 	end
 	env.have = P.Have()
 	function env.name(item)
@@ -453,8 +456,10 @@ local function directTotal(env, item, n)
 		end
 		if left <= 0 then auction, short = total, b.listed and math.max(0, n - b.listed) or 0 end
 	end
+	-- (The house short of them: a merchant has them all, at a price known,
+	-- where the units not on sale are only an estimate.)
 	local vendor = b.vendor and b.vendor * n
-	if vendor and (not auction or vendor <= auction) then
+	if vendor and (not auction or short > 0 or vendor <= auction) then
 		if b.about then env.about = true end
 		return vendor, true, 0
 	end

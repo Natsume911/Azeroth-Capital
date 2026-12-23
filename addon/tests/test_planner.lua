@@ -457,6 +457,63 @@ for _, r in ipairs(P.Recipes("enchanting")) do listed[r.id] = r end
 check(listed[7418] and listed[7418].out == 0 and listed[7421] and listed[7421].out == 6218, "both are recipes of the path")
 check(C.Craftable(7418) == 0, "its reagents are counted in the bags")
 
+-- The path's stretches, crafts, purchases and sums: the cases shared with
+-- the app (fixtures/parity.lua `path`; leveling.rs `plan`).
+local function shared(c)
+	local env = { at = 1000, source = "scan" }
+	function env.known() return true end
+	function env.book(item)
+		local b = c.items[item]
+		if not (b and (b.vendor or b.price)) then return nil end
+		return { levels = b.levels, listed = b.listed, price = b.price, vendor = b.vendor }
+	end
+	function env.vendorSell(item) return c.items[item] and c.items[item].sells end
+	function env.resale() return nil end
+	function env.have(item) return c.items[item] and c.items[item].have or 0 end
+	function env.name(item) return "Item " .. item end
+	function env.trainerRead() return true end
+	function env.faction() return "alliance" end
+	local list = {}
+	for i, r in ipairs(c.recipes) do list[i] = { id = r.id, name = "Recipe " .. r.id, out = r.out or 0, yield = r.yield or 1, r = r.r, y = r.y, g = r.g } end
+	return P.Plan({ slug = "testing", name = "Testing", skill = c.skill, cap = 300, level = 60, recipes = list }, env)
+end
+dofile("../../fixtures/parity.lua")
+for i, c in ipairs(Parity.path) do
+	local p, steps, buys = shared(c), {}, {}
+	for _, s in ipairs(p.steps) do if s.k == "c" then steps[#steps + 1] = table.concat({ s.id, s.a, s.b, s.x, s.c, s.v }, " ") end end
+	for _, b in ipairs(p.buy) do buys[#buys + 1] = table.concat({ b[1], b[2], b[3], b[4] }, " ") end
+	check(table.concat(steps, ", ") == table.concat(c.steps, ", "), "shared path " .. i .. ": " .. table.concat(steps, ", "))
+	check(table.concat(buys, ", ") == table.concat(c.buy, ", "), "shared path " .. i .. " buys: " .. table.concat(buys, ", "))
+	check(p.to == c.to and p.cost == c.cost and p.back == c.back, string.format("shared path %d: to %d, %d, %d back", i, p.to, p.cost, p.back))
+end
+check(#Parity.path >= 7, "shared paths")
+
+-- What the path's products bring is the one valuation's (Guard.lua
+-- G.Outlet): the house's cut and the deposits expected to be lost taken
+-- off, against what a merchant pays.
+do
+	local G, scan, history = ns.Guard, db.scan, db.history
+	local items = { [990001] = { 1000, 1500, 3 }, [990002] = { 1000, 6000, 30 }, [990003] = { 1000, 1500, nil } }
+	db.scan = { at = mock.now, market = ns.Scan.Market(), listings = 40, items = {} }
+	for id, e in pairs(items) do
+		mock.itemInfo[id] = { "Boots " .. id, 1, 30, 0, 1, e[1], 4, 2, 0 }
+		mock.cachedItems[id] = true
+		db.scan.items[id] = { e[2], 40, 40, e[2], { e[2], 40 } }
+	end
+	local soldOf = ns.History.Sold
+	ns.History.Sold = function(id, m) if items[id] then return items[id][3], 48, items[id][3] and "scans" or nil end return soldOf(id, m) end
+	ns.Touch()
+	local env = P.Env("tailoring")
+	local slow, brisk = G.Outlet(990001), G.Outlet(990002)
+	check(slow and slow.outlet == "merchant" and slow.sold == 3 and brisk and brisk.outlet == "auction", "a slow one pays more at a merchant, a brisk one at auction: " .. tostring(slow and slow.auction) .. " " .. tostring(brisk and brisk.auction))
+	check(env.resale(990001) == nil, "not sent to the auction house to lose its deposits there: " .. tostring(env.resale(990001)))
+	local net, takes = env.resale(990002)
+	check(net == brisk.auction and takes == 21, "what it nets, deposits lost taken off: " .. tostring(net) .. " " .. tostring(takes))
+	check(env.ask(990001) == nil and env.ask(990003) == 1425, "«only the app knows how many sell» only where nothing says it: " .. tostring(env.ask(990001)) .. " " .. tostring(env.ask(990003)))
+	ns.History.Sold, db.scan, db.history = soldOf, scan, history
+	ns.Touch()
+end
+
 -- What the game client says of where a recipe not learned yet comes from:
 -- kept as it says it, colours, icons and line breaks aside, read once.
 do

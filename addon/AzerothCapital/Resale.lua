@@ -271,7 +271,8 @@ end
 -- under the newest build (`client`'s and the rows' own), one for each
 -- merchant and item, for the character `me` the price it saw itself,
 -- else the latest seen (merchant.rs `current_offers`). Keyed "npc:item".
-function R.Current(rows, client, me)
+-- `pause`, when given, is called now and then (R.Warm).
+function R.Current(rows, client, me, pause)
 	local newest = known(client) and client or nil
 	for _, r in ipairs(rows) do newest = R.Newer(newest, r.b) end
 	local best = {}
@@ -284,7 +285,8 @@ function R.Current(rows, client, me)
 		if known(y.b) then return -1 end
 		return 0
 	end
-	for _, r in ipairs(rows) do
+	for k, r in ipairs(rows) do
+		if pause and k % 64 == 0 then pause() end
 		if R.Holds(r.b, newest) then
 			local key = tostring(r.npc) .. ":" .. tostring(r.i)
 			local b = best[key]
@@ -334,14 +336,15 @@ end
 -- it when there are prices to weigh them with: only those seen under the
 -- newest build this character knows (its client's, its own visits'),
 -- never one of a merchant it saw itself (its own prices win).
-local function catalogueOffers(rows, client, scan, d)
+local function catalogueOffers(rows, client, scan, d, pause)
 	local W = ns.World
 	if not (W and W.Offers) or not (scan or d) then return {} end
 	if not W.Loaded() and not W.Ensure() then return {} end
 	local newest = known(client) and client or nil
 	for _, r in ipairs(rows) do newest = R.Newer(newest, r.b) end
 	local out = {}
-	for _, r in ipairs(W.Offers()) do
+	for k, r in ipairs(W.Offers(pause)) do
+		if pause and k % 64 == 0 then pause() end
 		if R.Holds(r.b, newest) then out[#out + 1] = r end
 	end
 	return out
@@ -350,33 +353,99 @@ end
 -- The goods of the merchants this character's faction has seen, worth
 -- reselling here, and those of the world catalogue's merchants of its
 -- side (marked `cat`, «dal catalogo»): the best merchant for each item,
--- the most profit first.
+-- the most profit first. Thousands of goods weighed: worked out ahead over
+-- the frames (R.Warm, `pause`), kept for each house until the merchants or
+-- its scan change. The same goods cost the same at dozens of
+-- merchants: the nearest of them (nearest()), never one of the catalogue
+-- in a zone out of reach of the character's level (World.lua W.Reachable).
 local own = {}
-function R.OwnLines()
+
+-- Where a merchant stands: the catalogue's place, or where the player
+-- opened its window.
+local function placeOf(r)
+	if r.place then return r.place end
+	local places = ns.db and ns.db.places
+	return type(places) == "table" and places["npc:" .. tostring(r.npc)] or nil
+end
+
+-- Each line's merchant (npc, m, cat, place, way: the minutes there, nil
+-- when not known) from those that sell it at its price (`from`): the one on
+-- the map the player is on, then the fewest minutes away, then one the
+-- player has seen.
+local function nearest(kept)
+	local W = ns.World
+	local here = W and W.Here and W.Here() or nil
+	if kept.here == tostring(here) then return kept.list end
+	kept.here = tostring(here)
+	local ways = {}
+	local function wayTo(place)
+		local map = type(place) == "table" and tonumber(place.map)
+		if not map then return nil end
+		if ways[map] == nil then ways[map] = map == here and -1 or W and W.WayTo and W.WayTo(map) or false end
+		return ways[map] or nil
+	end
+	for _, o in ipairs(kept.list) do
+		local best, way, place
+		for _, r in ipairs(o.from) do
+			local p = placeOf(r)
+			local w = wayTo(p)
+			local a, b = w or 60, way or 60
+			if not best or a < b or (a == b and ((best.cat and not r.cat) or ((best.cat and true or false) == (r.cat and true or false) and (r.npc or 0) < (best.npc or 0)))) then best, way, place = r, w, p end
+		end
+		o.npc, o.m, o.cat, o.place, o.way = best.npc, best.m, best.cat, place, way and math.max(0, way)
+	end
+	return kept.list
+end
+
+local function ownKey(merchants, scan, d, me)
+	return table.concat({ tostring(merchants), tostring(ns.MerchantStamp and ns.MerchantStamp()), tostring(scan and scan.at), tostring(ns.Scan and ns.Scan.Market()),
+		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")), tostring(me),
+		tostring(ns.World and ns.World.Loaded()), tostring(UnitLevel and UnitLevel("player")) }, "|")
+end
+function R.OwnLines(pause)
 	local merchants = ns.db and ns.db.merchants
 	if type(merchants) ~= "table" then return {} end
 	local scan = ns.Scan and ns.Scan.Current and ns.Scan.Current()
 	local d = ns.AppData()
 	local me = UnitGUID and UnitGUID("player")
-	local key = table.concat({ tostring(merchants), tostring(ns.MerchantStamp and ns.MerchantStamp()), tostring(scan and scan.at), tostring(ns.Scan and ns.Scan.Market()),
-		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")), tostring(me),
-		tostring(ns.World and ns.World.Loaded()) }, "|")
-	if own.key == key then return own.list end
-	local best = {}
+	-- (The catalogue, loaded when there are prices to weigh its goods with,
+	-- is part of the key: loaded before it, or all is worked out twice.)
+	if (scan or d) and ns.World and ns.World.Ensure then ns.World.Ensure() end
+	local key = ownKey(merchants, scan, d, me)
+	local house = tostring(ns.Scan and ns.Scan.Market())
+	local kept = own[house]
+	if kept and kept.key == key then return nearest(kept) end
+	local best, reach = {}, {}
+	-- (A merchant the player has seen is within reach: they were there.)
+	local function reachable(r)
+		local map = r.cat and type(r.place) == "table" and r.place.map
+		if not map then return true end
+		if reach[map] == nil then reach[map] = not (ns.World and ns.World.Reachable) or ns.World.Reachable(map) end
+		return reach[map]
+	end
 	local client = ns.ClientBuild and ns.ClientBuild()
 	local rows = offerRows(merchants)
-	local offers = R.Current(rows, client, me)
-	for _, r in ipairs(catalogueOffers(rows, client, scan, d)) do
+	local offers = R.Current(rows, client, me, pause)
+	for n, r in ipairs(catalogueOffers(rows, client, scan, d, pause)) do
+		if pause and n % 64 == 0 then pause() end
 		local k = "cat:" .. tostring(r.npc) .. ":" .. tostring(r.i)
 		if not offers[k] then offers[k] = r end
 	end
+	local seen = 0
 	for _, r in pairs(offers) do
-		if sameFaction(r.f) then
+		seen = seen + 1
+		if pause and seen % 8 == 0 then pause() end
+		if sameFaction(r.f) and reachable(r) then
 			local o = R.Value(r.i, r.p, r.n, r.a)
 			local b = best[r.i]
-			if o and o.profit >= least() and (not b or o.profit > b.profit or (o.profit == b.profit and (r.npc or 0) < (b.npc or 0))) then
-				o.npc, o.m, o.cat, o.place = r.npc, r.m, r.cat, r.place
-				best[r.i] = o
+			if o and o.profit >= least() then
+				if not b or o.profit > b.profit or (o.profit == b.profit and o.n > b.n) then
+					-- (`lot`: what the merchant asks for one purchase of it.)
+					o.from, o.lot, o.per = { r }, tonumber(r.p), math.max(1, tonumber(r.n) or 1)
+					best[r.i] = o
+				elseif o.profit == b.profit and o.n == b.n then
+					b.from[#b.from + 1] = r
+				end
 			end
 		end
 	end
@@ -390,8 +459,17 @@ function R.OwnLines()
 		if x ~= y then return x > y end
 		return a.i < b.i
 	end)
-	own.key, own.list = key, list
+	local done = { key = key, list = list }
+	-- (What changed while the work waited is worked out again when asked.)
+	if not pause or key == ownKey(merchants, scan, d, me) then own[house] = done end
+	nearest(done)
 	return list
+end
+
+-- The goods worth reselling worked out before anyone asks: at login and
+-- after a scan, a little a frame (Session.lua, Scan.lua).
+function R.Warm(pause)
+	if not ns.AppData() then R.OwnLines(pause) end
 end
 
 -- What to buy from a merchant and resell at auction: the app's list, or
@@ -502,12 +580,15 @@ function R.TooltipIndex(owner, itemID)
 	return nil
 end
 
--- Who sells it: «Mercante (demo)», or «Corina Steele (dal catalogo)» for
--- a merchant of the world catalogue nobody here has seen yet; nil when
--- the line does not say.
+-- Who sells it: «Mercante (demo)», or «Corina Steele (Foresta di Elwynn,
+-- dal catalogo)» for a merchant of the world catalogue nobody here has
+-- seen yet; nil when the line does not say.
 function R.Who(o)
 	if not o.m then return nil end
-	if o.cat then return o.m .. T(" (dal catalogo)", " (from the catalogue)") end
+	if o.cat then
+		local zone = type(o.place) == "table" and o.place.z
+		return o.m .. (zone and " (" .. zone .. ", " .. T("dal catalogo", "from the catalogue") .. ")" or T(" (dal catalogo)", " (from the catalogue)"))
+	end
 	return o.m
 end
 

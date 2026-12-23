@@ -103,7 +103,7 @@ function N.Set(itemID, on)
 	if ns.Vendor and ns.Vendor.Rebuild then ns.Safe(ns.Vendor.Rebuild) end
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
 	if ns.Hud and ns.Hud.Refresh then ns.Safe(ns.Hud.Refresh) end
-	if ns.NativeAuction and ns.NativeAuction.Refresh then ns.Safe(ns.NativeAuction.Refresh) end
+	if ns.NativeAuction then ns.Safe(ns.NativeAuction.Refresh) end
 	if N.frame and N.frame:IsShown() then N.FillList() end
 	if ns.Options and ns.Options.Refresh then ns.Safe(ns.Options.Refresh) end
 	return true, count

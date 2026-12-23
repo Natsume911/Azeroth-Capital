@@ -256,6 +256,20 @@ function L.SetOff(slug, on)
 	return true
 end
 
+-- Whether a step of the path makes, or asks for, an item never to be
+-- offered (Never.lua).
+function L.AsksNever(path)
+	local set = ns.Never and ns.Never.Items() or {}
+	if next(set) == nil then return false end
+	for _, s in ipairs(path.steps) do
+		if set[num(s.p)] then return true end
+		for _, m in ipairs(type(s.m) == "table" and s.m or {}) do
+			if set[num(m[1])] then return true end
+		end
+	end
+	return false
+end
+
 -- The path of a profession (by its name in the game) and its key: the
 -- app's when it sent one, else the addon's own (`path.own`); only the
 -- steps of its own profession's recipes (L.OwnSteps). None for a
@@ -271,6 +285,12 @@ function L.Path(professionName)
 		return own or nil, slug
 	end
 	path = L.OwnSteps(path, slug)
+	-- One that makes or asks for an item the player never wants offered
+	-- (chosen since the app worked it out): the addon's own, without it.
+	if L.AsksNever(path) then
+		local own = ns.Planner and ns.Planner.For and ns.Planner.For(slug, professionName)
+		if own then return own, slug end
+	end
 	-- Once a session: ask the game for the facts of the path's items (what
 	-- a merchant pays for each), which the app has no other source for.
 	L.noted = L.noted or {}

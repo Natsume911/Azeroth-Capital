@@ -298,7 +298,13 @@ do
 	O.Toggle("hud")
 	local f = _G.AzerothCapitalStepBar
 	check(U.On() and db.settings.stepBar == true and f and f:IsShown(), "the options' switch: on, shown")
-	check(f.title:GetText() == "Farma Demo Wolf" and has(f.sub:GetText(), "/ora") and has(f.sub:GetText(), "in questa sessione"), "one line, and the session's gold: " .. tostring(f.sub:GetText()))
+	check(f.title:GetText() == "Farma Demo Wolf" and has(f.sub:GetText(), "/ora") and not has(f.sub:GetText(), "ancora niente"), "one line, the step's figures: " .. tostring(f.sub:GetText()))
+	local made = S.SessionGold
+	S.SessionGold = function() return "+4g 20s" end
+	U.Update()
+	check(has(f.sub:GetText(), "/ora") and has(f.sub:GetText(), "in questa sessione") and has(f.sub:GetText(), "+4g 20s"), "and the session's gold once there is any: " .. tostring(f.sub:GetText()))
+	S.SessionGold = made
+	U.Update()
 	check(f.button:IsShown() and f.button:GetText() == "Portami lì" and not f.open:IsShown(), "its button")
 	f.button:Click()
 	check(ran == 1, "pressed: the one action's first step")
@@ -1049,3 +1055,4 @@ do
 end
 
 io.write(string.format("today tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

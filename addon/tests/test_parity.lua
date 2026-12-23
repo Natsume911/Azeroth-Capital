@@ -53,6 +53,17 @@ for i, c in ipairs(Parity.dip_tries) do
 end
 check(#Parity.dip_tries >= 10, "dip_tries cases")
 
+-- The first real price of a book (its market value where the book known does
+-- not say it).
+for i, c in ipairs(Parity.first_price) do
+	local prices, units = {}, {}
+	for k, l in ipairs(c.levels) do prices[k], units[l[1]] = l[1], l[2] end
+	local book = ns.Guard.Book(c.levels, c.total, { sold = c.sold, mv = ns.Scan.MarketValue(prices, units, c.total) })
+	local first = book and book.first or c.levels[1][1]
+	check(first == c.first, string.format("first_price %d: %s, not %s", i, tostring(first), tostring(c.first)))
+end
+check(#Parity.first_price >= 10, "first_price cases")
+
 local function near(a, b)
 	if a == nil or b == nil then return a == b end
 	return math.abs(a - b) < 1e-9

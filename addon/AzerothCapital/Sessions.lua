@@ -624,9 +624,10 @@ function F.LineText(rec, lang)
 	if W and W.LootValue then
 		local items, coins = F.Loot(rec)
 		local value, unpriced = W.LootValue(items, coins)
-		local priced = (ns.Scan and ns.Scan.Current and ns.Scan.Current()) or (ns.AppData and ns.AppData())
+		local priced = ns.Welcome.Prices()
 		local hour = floor(value * 3600 / math.max(1, num(rec.s)) + 0.5)
-		text = text .. string.format(priced and TL(lang, ", bottino ~%s ai prezzi di oggi (~%s l'ora)", ", loot ~%s at today's prices (~%s an hour)")
+		text = text .. string.format(priced == "pack" and TL(lang, ", bottino ~%s ai prezzi soliti (~%s l'ora)", ", loot ~%s at the usual prices (~%s an hour)")
+			or priced and TL(lang, ", bottino ~%s ai prezzi di oggi (~%s l'ora)", ", loot ~%s at today's prices (~%s an hour)")
 			or TL(lang, ", bottino ~%s ai prezzi dei mercanti (~%s l'ora)", ", loot ~%s at merchants' prices (~%s an hour)"), ns.Coins(value), ns.Coins(hour))
 		if unpriced > 0 then
 			text = text .. string.format(TL(lang, "; %d oggetti senza prezzo non contati", "; %d items without a price not counted"), unpriced)
