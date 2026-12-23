@@ -38,7 +38,7 @@ use capital_core::pricing::{PriceBook, PriceSource};
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_savedvars::export::{RaidNight, RAID_NIGHTS};
 
-use crate::analysis::{book_for, coins, known_in_market, merged_recipes, tr};
+use crate::analysis::{book_for, coins, known_in_market, offered_recipes, tr};
 use crate::events::value_at;
 use crate::{Engine, Result, Settings};
 use crate::i18n::trf;
@@ -312,7 +312,7 @@ impl Engine {
         let per = per_night(&nights);
         let db = self.db();
         let book = book_for(&db, &settings, market)?.map(|(_, b)| b);
-        let recipes = merged_recipes(&db)?;
+        let recipes = offered_recipes(&db, &settings)?;
         drop(db);
         let known = known_in_market(&characters, market);
         // Who knows a recipe: the character itself first, then the others
@@ -585,6 +585,11 @@ mod tests {
         let s = v.stock_up.expect("a line to stock up");
         assert_eq!((s.item_id, s.under_pct, s.units, s.need, s.held, s.saving), (FLASK, 35, 6, 6, 0, 6 * 3_500));
         assert_eq!(s.text, "Flask of Supreme Power is 35 % under its usual price: buy for 2 nights (6)");
+        // The potion's herb is never to be offered: no craft that asks for it.
+        e.set_item_excluded(13_463, true).unwrap();
+        let v = e.raid_night(&m, None, NOW).unwrap();
+        let potion = v.lines.iter().find(|l| l.item_id == POTION).unwrap();
+        assert_eq!((potion.buy_unit, potion.craft_unit, potion.spell_id), (Some(5_000), None, None));
     }
 
     #[test]

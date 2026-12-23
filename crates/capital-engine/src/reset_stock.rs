@@ -60,7 +60,7 @@ use capital_core::planner::{plan_with, PlanContext, PlannedCraft, PlannerParams,
 use capital_core::weekly::{self, Profile, RhythmGate, RhythmState, SalesShares, WEEK};
 use capital_core::{ItemId, Timestamp, DAY};
 
-use crate::analysis::{applied_risk, book_for, known_in_market, merged_recipes, tr, QUANTITY_RULE};
+use crate::analysis::{applied_risk, book_for, known_in_market, offered_recipes, tr, QUANTITY_RULE};
 use crate::calibrate::TWO_WEEK_MIN_DAYS;
 use crate::event_study::{EXPECTED_DOWN, EXPECTED_UP, FROM_DAY, TO_DAY};
 use crate::events::{next_reset, value_at, DatedEvent, Expect};
@@ -556,7 +556,7 @@ impl Engine {
         let db = self.db();
         let book = book_for(&db, &settings, market)?.map(|(_, b)| b);
         let all = db.characters()?;
-        let recipes = merged_recipes(&db)?;
+        let recipes = offered_recipes(&db, &settings)?;
         let span = db.history_span(market)?;
         drop(db);
         let (when, when_short) = when_words(reset, lang);

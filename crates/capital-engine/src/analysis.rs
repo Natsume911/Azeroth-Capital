@@ -110,6 +110,14 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
     Ok(Some((snapshot, book)))
 }
 
+/// The recipes a page may offer: [`merged_recipes`] less those that make or
+/// ask for an item the player never wants offered.
+pub(crate) fn offered_recipes(db: &Store, settings: &Settings) -> Result<Vec<Recipe>> {
+    let mut recipes = merged_recipes(db)?;
+    recipes.retain(|r| settings.may_offer(r.product_id, &r.reagents));
+    Ok(recipes)
+}
+
 /// Recipes from every source, de-duplicated: when the addon and a
 /// catalogue describe the same craft (same product and reagents, or the
 /// same spell), the addon's version wins because it is what the client
@@ -701,8 +709,19 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
 }
 
 impl Engine {
-    /// Profit of one craft of every recipe, ranked by daily potential.
+    /// Profit of one craft of every recipe, ranked by daily potential; those
+    /// that make or ask for an item the player never wants offered left out.
     pub fn crafting(&self, market: &MarketKey, character_id: Option<&str>) -> Result<CraftingView> {
+        self.crafting_of(market, character_id, offered_recipes)
+    }
+
+    /// [`Engine::crafting`] of every recipe, offered or not: what a craft
+    /// already made was worth.
+    pub(crate) fn crafting_all(&self, market: &MarketKey, character_id: Option<&str>) -> Result<CraftingView> {
+        self.crafting_of(market, character_id, |db, _| merged_recipes(db))
+    }
+
+    fn crafting_of(&self, market: &MarketKey, character_id: Option<&str>, recipes: impl Fn(&Store, &Settings) -> Result<Vec<Recipe>>) -> Result<CraftingView> {
         let settings = self.settings()?;
         let db = self.db();
         let Some((_, book)) = book_for(&db, &settings, market)? else {
@@ -716,7 +735,7 @@ impl Engine {
             Some(c) => c.known_recipe_set(),
             None => known_in_market(&characters, market),
         };
-        let recipes = merged_recipes(&db)?;
+        let recipes = recipes(&db, &settings)?;
         let outlet = DisenchantOutlet::new(&db, &settings, &characters, market, &recipes, character)?;
         let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, |r| outlet.offer(&book, r));
         let mut professions: Vec<String> = evaluations.iter().map(|e| e.profession.clone()).collect();
@@ -826,7 +845,7 @@ impl Engine {
         let characters = db.characters()?;
         let character = pick_character(&characters, character_id, market);
         let known: HashSet<u32> = character.map(|c| c.known_recipe_set()).unwrap_or_default();
-        let recipes = merged_recipes(&db)?;
+        let recipes = offered_recipes(&db, &settings)?;
         // Gear the character (or another of the account) can disenchant
         // may go to that outlet when it gives more.
         let outlet = DisenchantOutlet::new(&db, &settings, &characters, market, &recipes, character)?;
@@ -977,8 +996,10 @@ impl Engine {
         };
         // What can never be listed (bound when picked up, a quest item:
         // the game client's word over the catalogues') is no bargain, nor
-        // a resale, nor a reward to sell.
-        let tradeable = |id: ItemId| book.item(id).and_then(|i| i.binding).map(|b| b.tradeable()).unwrap_or(true);
+        // a resale, nor a reward to sell. Nor is what the player never wants
+        // offered.
+        let never = |id: ItemId| settings.excluded_items.contains(&id);
+        let tradeable = |id: ItemId| !never(id) && book.item(id).and_then(|i| i.binding).map(|b| b.tradeable()).unwrap_or(true);
         let mut flips = find_flips(&book, &refs, &params);
         flips.retain(|f| tradeable(f.item_id));
         flips.truncate(200);
@@ -993,7 +1014,7 @@ impl Engine {
         }
 
         // Vendor resale: instant profit, no auction cut, no risk.
-        let vendor_flips = capital_core::merchant::vendor_flips(&book, |id| book.item(id).and_then(|i| i.vendor_sell), 100);
+        let vendor_flips = capital_core::merchant::vendor_flips(&book, |id| book.item(id).and_then(|i| i.vendor_sell).filter(|_| !never(id)), 100);
         // Merchant's Favor rewards of this side's quartermasters.
         let house = market.house.as_str();
         let offers: Vec<_> = all_offers
@@ -1029,6 +1050,7 @@ impl Engine {
         // An item of a band with 20 of the player's own disenchants is
         // valued at their average.
         let mut disenchant_deals = capital_core::disenchant::disenchant_deals_with(&book, &params, now, DISENCHANT_PRICES_SECS, &observed);
+        disenchant_deals.retain(|d| !never(d.item_id));
         disenchant_deals.truncate(200);
         for d in disenchant_deals.iter_mut() {
             let sold = d.results.iter().find(|r| r.item_id == d.binding).map_or(0.0, |r| r.sold_per_day);

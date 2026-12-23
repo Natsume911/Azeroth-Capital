@@ -25,7 +25,7 @@ use capital_core::market::MarketKey;
 use capital_core::money::Copper;
 use capital_core::{ItemId, Timestamp};
 
-use crate::analysis::{book_for, merged_recipes};
+use crate::analysis::{book_for, offered_recipes};
 use crate::{Engine, Result};
 
 /// Beyond this many days of sales, selling now is not advised.
@@ -159,7 +159,7 @@ impl Engine {
         let db = self.db();
         let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(Vec::new()) };
         let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market) && !c.profile_only()).collect();
-        let recipes = merged_recipes(&db)?;
+        let recipes = offered_recipes(&db, &settings)?;
         drop(db);
 
         // Pool: unbound base items in bags, banks and mail.
@@ -195,6 +195,10 @@ impl Engine {
         let mut out = Vec::new();
         let mut sales: Vec<(ItemId, u64, Copper)> = Vec::new();
         for (&item, &quantity) in &pool {
+            // (Nor is an item the player never wants offered.)
+            if settings.excluded_items.contains(&item) {
+                continue;
+            }
             let quote = book.quote(item);
             let info = book.item(item);
             let sold = quote.and_then(|q| q.sold_per_day).filter(|s| *s > 0.0);

@@ -818,6 +818,8 @@ impl Engine {
             found.extend(bargains.flips.iter().filter_map(|f| markets.flip(flip_house, f)));
             rank(&mut found, params.min_profit);
         }
+        // What the player never wants offered is no trade, nor stock to sell.
+        found.retain(|o| !settings.excluded_items.contains(&o.item_id));
         let ranges = TradeRanges::new(self, market)?;
         let labels = TkLabels::of(self, market, now)?;
         let mut plan: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| ranges.view(&settings, &data, o)).collect();
@@ -875,6 +877,7 @@ impl Engine {
         }
         let mut stock: Vec<LiquidationView> = holdings(character.as_ref(), &all, market, trader.home)
             .into_iter()
+            .filter(|(item, _)| !settings.excluded_items.contains(item))
             .filter_map(|(item, n)| markets.liquidate(item, n, &trader))
             .filter(|l| l.best.is_some() || l.vendor.is_some())
             .map(|l| liquidation_view(&settings, &l, trader.home))

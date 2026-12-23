@@ -13,7 +13,7 @@ use capital_core::recipe::Recipe;
 use capital_core::stats::PricePoint;
 use capital_core::{ItemId, Timestamp, DAY};
 
-use crate::analysis::{book_for, merged_recipes};
+use crate::analysis::{book_for, offered_recipes};
 use crate::{Engine, Result};
 
 /// Items with fewer sales a day are left out of the trend (too noisy).
@@ -191,7 +191,7 @@ impl Engine {
     pub fn cooldowns(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<CooldownView>> {
         let settings = self.settings()?;
         let db = self.db();
-        let recipes = merged_recipes(&db)?;
+        let recipes = offered_recipes(&db, &settings)?;
         let book = book_for(&db, &settings, market)?;
         let read = cooldown_lengths(&db)?;
         let mut out = Vec::new();

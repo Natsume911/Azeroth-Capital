@@ -4418,6 +4418,45 @@ fn when_time_binds_a_line_without_measured_minutes_is_left_out_and_said_so() {
     assert_eq!(t.per_hour, None, "a line whose minutes are not measured: no gold an hour");
 }
 
+/// A material of today's crafts never to be offered: no list of the app
+/// offers a recipe that asks for it, nor the material itself; what a craft
+/// already made was worth is still known.
+#[test]
+fn a_material_never_to_be_offered_leaves_every_list_made_of_recipes() {
+    let (e, m) = demo();
+    let who = Some("demo-liraen");
+    let plan = e.production_plan(&m, who, None, true).unwrap();
+    let spells_of = |i: u32| -> std::collections::HashSet<u32> { e.crafting_all(&m, who).unwrap().evaluations.iter().filter(|v| v.product_id == i || v.reagents.iter().any(|r| r.item_id == i)).map(|v| v.spell_id).collect() };
+    let made: Vec<u32> = plan.crafts.iter().map(|c| c.spell_id).collect();
+    let all = e.crafting_all(&m, who).unwrap();
+    let herb = all.evaluations.iter().filter(|v| made.contains(&v.spell_id)).flat_map(|v| v.reagents.iter()).map(|r| r.item_id).find(|i| spells_of(*i).len() > 1).unwrap();
+    let spells = spells_of(herb);
+    // (Before: the plan, today, the recipes, their ranking and the reset's
+    // stock craft with it.)
+    let offered = |spell: u32| spells.contains(&spell);
+    let lists = || {
+        let plan = e.production_plan(&m, who, None, true).unwrap();
+        let advice = e.stock_advice(&m, NOW).unwrap();
+        let trades = e.cross_market(&m, who, NOW).unwrap();
+        [
+            ("production", plan.crafts.iter().filter(|c| offered(c.spell_id)).count() + plan.shopping.iter().filter(|s| s.item_id == herb).count()),
+            ("today", e.today(&m, who, NOW).unwrap().lines.iter().filter(|l| offered(l.spell_id) || l.item_id == herb).count()),
+            ("recipes", e.crafting(&m, who).unwrap().evaluations.iter().filter(|v| offered(v.spell_id)).count()),
+            ("ranking", e.recipe_ranking(&m, who, NOW).unwrap().recipes.iter().filter(|r| offered(r.eval.spell_id)).count()),
+            ("reset", e.reset_stock(&m, NOW).unwrap().lines.iter().filter(|l| offered(l.spell_id)).count()),
+            ("stock", advice.iter().filter(|a| a.item_id == herb || a.craft.as_ref().is_some_and(|c| offered(c.spell_id))).count()),
+            ("trades", trades.opportunities.iter().filter(|o| o.item_id == herb).count() + trades.stock.iter().filter(|o| o.item_id == herb).count()),
+        ]
+    };
+    let before = lists();
+    assert!(before.iter().filter(|(_, n)| *n > 0).count() >= 5, "{before:?}");
+    e.set_item_excluded(herb, true).unwrap();
+    assert_eq!(lists().iter().filter(|(_, n)| *n > 0).collect::<Vec<_>>(), Vec::<&(&str, usize)>::new());
+    assert!(e.crafting_all(&m, who).unwrap().evaluations.iter().any(|v| offered(v.spell_id)), "what a craft made was worth");
+    e.set_item_excluded(herb, false).unwrap();
+    assert_eq!(lists(), before);
+}
+
 #[test]
 fn a_next_move_can_be_skipped_for_today_or_its_item_never_offered() {
     let (e, m) = demo();
