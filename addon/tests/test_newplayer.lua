@@ -1,0 +1,423 @@
+-- A new player's first days, on the simulated client: what the screens say
+-- must be true for this character, possible now and said once.
+--
+--   cd addon/tests && lua5.1 test_newplayer.lua
+
+package.path = "./?.lua;" .. package.path
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+local function plain(t) return (tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+
+-- A login: the simulated client from the start, `before` run before the
+-- addon loads. `hold`: what waits a second or more waits in `mock.waits`
+-- until mock.wait(seconds).
+local function login(o)
+	o = o or {}
+	for _, g in ipairs({ "AzerothCapitalDB", "AzerothCapitalAppData", "AzerothCapitalWorldData", "AzerothCapitalWorldPrices", "Auctionator", "TomTom" }) do _G[g] = nil end
+	local mock = dofile("wow_mock.lua")
+	mock.player = { guid = "Player-0000-DEMO0001", name = "Demo", surname = "", faction = "Alliance", race = "Human", class = "WARRIOR", level = 60, money = 100000 }
+	for k, v in pairs(o.player or {}) do mock.player[k] = v end
+	mock.containers = { [0] = o.bags or {} }
+	mock.owned, mock.mail, mock.merchant = {}, {}, {}
+	if o.now then mock.now = o.now end
+	GetLocale = function() return o.locale or "enUS" end
+	-- (No profession unless given: { { name, rank, max }, … }.)
+	GetProfessions = function() local p = o.profs or {} return p[1] and 1, p[2] and 2 end
+	GetProfessionInfo = function(i) local p = (o.profs or {})[i] if p then return p[1], 0, p[2], p[3], 0, 0, 100 + i end end
+	C_Item.GetItemCount = function(id)
+		local n = 0
+		for bag = 0, 5 do for _, e in pairs(mock.containers[bag] or {}) do if e.itemID == id then n = n + (e.stackCount or 1) end end end
+		return n
+	end
+	mock.waits, mock.clock = {}, 0
+	if o.hold then
+		C_Timer.After = function(sec, f) if sec >= 0.2 then mock.waits[#mock.waits + 1] = { mock.clock + sec, f } else f() end end
+	end
+	function mock.wait(sec)
+		local to = mock.clock + sec
+		while true do
+			local k
+			for i, w in ipairs(mock.waits) do if w[1] <= to and (not k or w[1] < mock.waits[k][1]) then k = i end end
+			if not k then break end
+			local w = table.remove(mock.waits, k)
+			mock.clock = w[1]
+			w[2]()
+		end
+		mock.clock = to
+	end
+	if o.before then o.before(mock) end
+	AzerothCapitalDB = nil
+	local ns = mock.loadAddon("../AzerothCapital")
+	if o.save then
+		AzerothCapitalDB = o.save
+		o.save.schema = ns.SCHEMA
+		for _, k in ipairs({ "characters", "schematics", "points", "settings" }) do o.save[k] = o.save[k] or {} end
+	end
+	mock.fire("ADDON_LOADED", "AzerothCapital")
+	mock.fire("PLAYER_LOGIN")
+	mock.fire("PLAYER_ENTERING_WORLD", true, false)
+	return ns, mock
+end
+
+-- What the addon adds to an item's tooltip, its lines joined.
+local function tooltip(mock, id)
+	local tt = mock.newTooltip(mock.link(id))
+	for _, hook in ipairs(mock.tooltipHooks) do hook(tt, { id = id, type = 0 }) end
+	for i, l in ipairs(tt.lines) do tt.lines[i] = plain(l) end
+	return table.concat(tt.lines, "\n")
+end
+
+-- ------------------------------------- a visit to Blackwater's auction house
+-- The newest scan is of another house (Blackwater's, or the other faction's
+-- by a second character): this character's own house keeps its scan and its
+-- advice.
+do
+	local now = 1784894400
+	local function scan(market, at, price) return { market = market, at = at, listings = 9, items = { [12360] = { price, 40, 300, price, { price, 40 }, 40 }, [765] = { price, 40, 300, price, { price, 40 }, 40 } } } end
+	local ns, mock = login({ now = now, bags = { { itemID = 12360, stackCount = 5 } }, save = { scan = scan("eu/normal/neutral", now - 600, 30000), scans = { ["eu/normal/alliance"] = scan("eu/normal/alliance", now - 3600, 20000) }, settings = { autoScan = false } } })
+	check(ns.Scan.Market() == "eu/normal/alliance" and ns.Scan.Last().market == "eu/normal/neutral", "away from the goblins, the newest scan is Blackwater's")
+	check(ns.GetPrice(12360) == 20000, "the price is the faction house's")
+	check(ns.Guard.Ask(12360) == 20000, "what a post can ask, from the same scan: " .. tostring((ns.Guard.Ask(12360))))
+	check(ns.Guard.BookFor(12360) ~= nil, "the listings of the faction house's scan too")
+	check(has(tooltip(mock, 12360), "Sell 5 at"), "the tooltip still says what to do with it: " .. tooltip(mock, 12360))
+	check(#ns.NativeAuction.Posts() == 1, "and it is still among what to post")
+	check(ns.Planner.Env("alchemy").source == "scan", "the path's prices are the faction house's scan")
+	-- The auction house opened: its own scan is an hour old, whatever was
+	-- read at the goblins' ten minutes ago.
+	ns.db.settings.autoScan = true
+	mock.now = now + 600
+	check(ns.Scan.AutoScanDue(), "its prices are read again when it opens")
+end
+
+-- ------------------------------------------- the merchant a player is sent to
+-- The same goods at the same price from three merchants of the catalogue:
+-- the nearest one, never one in a zone far over the character's level, and
+-- only as many as the gold pays for.
+do
+	local now = 1784894400
+	local GOODS = 990504
+	local function merchants(level, money, map)
+		return login({ now = now, player = { level = level, money = money }, before = function(mock)
+			mock.itemInfo[GOODS] = { "Demo Goods", 1, 5, 0, 20, 25, 7, 11, 0 }
+			mock.cachedItems[GOODS] = true
+			mock.position = { map = map or 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
+			local levels = { [1429] = { 1, 10 }, [1436] = { 6, 20 }, [1437] = { 20, 30 }, [1452] = { 53, 60 } }
+			C_Map.GetMapInfo = function(id) return { mapID = id, name = ({ [1429] = "Elwynn Forest", [1436] = "Westfall", [1437] = "Wetlands", [1452] = "Winterspring" })[id], parentMapID = id == 1452 and 1414 or (id > 1415 and 1415 or 0), mapType = id > 1415 and 3 or 2 } end
+			C_Map.GetMapLevels = function(id) local l = levels[id] or { 0, 0 } return l[1], l[2], 0, 0 end
+			dofile("world_fixture.lua")
+			local b, goods = "1.60.1.71309", { GOODS, 500, 5, 0 }
+			AzerothCapitalWorldData.V = { [10] = { "Demo Far", 1437, 1, 1, 1, b, goods }, [20] = { "Demo Snow", 1452, 1, 1, 0, b, goods }, [30] = { "Demo Near", 1429, 1, 1, 1, b, goods }, [40] = { "Demo Next", 1436, 1, 1, 1, b, goods } }
+			AzerothCapitalWorldData.Z = { [1429] = { 1436 }, [1436] = { 1429 }, [1437] = { 1424 }, [1452] = { 1450 } }
+			AzerothCapitalWorldData.F[1437], AzerothCapitalWorldData.F[1452] = {}, {}
+		end, save = { settings = { autoScan = false }, client = { build = "1.60.1.71309" }, scan = { market = "eu/normal/alliance", at = now - 60, listings = 9, items = { [GOODS] = { 900, 60, 90, 900, { 900, 60 }, 60 } } },
+			history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } } } })
+	end
+	local function row(ns)
+		for _, o in ipairs(ns.Home.Opportunities(20)) do if o.kind == "resale" then return o end end
+	end
+	local function weighAgain(ns)
+		local out = {}
+		for k, v in pairs(ns.db.merchants or {}) do out[k] = v end
+		ns.db.merchants = out
+	end
+	local was = nil
+	local function only(ns, sold)
+		was = ns.Guard.Ask
+		-- (What the login worked out ahead is weighed again.)
+		weighAgain(ns)
+		ns.Guard.Ask = function(id) if id == GOODS then return 900, 900, sold, "scan" end return was(id) end
+	end
+	local ns, mock = merchants(5, 100000)
+	only(ns, 40)
+	local o = ns.Resale.OwnLines()[1]
+	check(o and o.m == "Demo Near" and o.place.map == 1429, "the merchant beside the player, not the first of the catalogue: " .. tostring(o and o.m))
+	local r = row(ns)
+	check(r and r.where == "Demo Near (Elwynn Forest, from the catalogue)", "and where he is, in the row: " .. tostring(r and r.where))
+	check(r and r.minutes < 5, "minutes of a merchant on this map: " .. tostring(r and r.minutes))
+	-- The next zone: his neighbour there, from the same list.
+	mock.position = { map = 1436, x = 0.5, y = 0.5, name = "Westfall" }
+	check(ns.Resale.OwnLines()[1].m == "Demo Next", "in the next zone, the one there")
+	-- None near: a zone the level cannot reach is not proposed, and one
+	-- across the continent counts its way.
+	ns, mock = merchants(5, 100000)
+	AzerothCapitalWorldData = nil
+	only(ns, 40)
+	local offers = ns.World.Offers
+	weighAgain(ns)
+	ns.World.Offers = function() local out = {} for _, x in ipairs(offers()) do if x.npc <= 20 then out[#out + 1] = x end end return out end
+	check(#ns.Resale.OwnLines() == 0, "level 5: neither the Wetlands' innkeeper nor Winterspring's")
+	mock.player.level = 23
+	o = ns.Resale.OwnLines()[1]
+	check(o and o.m == "Demo Far", "level 23: the Wetlands' one, not Winterspring's")
+	ns.Touch()
+	r = row(ns)
+	check(r and r.minutes > 10, "with the way there counted: " .. tostring(r and r.minutes))
+	-- As many as the gold pays for, whole purchases of the merchant's five.
+	ns = merchants(5, 1100)
+	only(ns, 60)
+	r = row(ns)
+	check(r and r.what == "10× Demo Goods: merchant to auction" and r.cost == 1000, "11 silver: ten of them, not fifteen: " .. tostring(r and r.what))
+	-- One copper: nothing the player cannot buy as a thing to do.
+	ns, mock = merchants(5, 1)
+	only(ns, 60)
+	r = row(ns)
+	check(r and r.later and has(r.what, "when you have") and ns.Home.Action(r) == nil, "a copper: last in the list, with the gold it asks: " .. tostring(r and r.what))
+	for _, t in ipairs(ns.Session.Tasks()) do check(t.key ~= "resale", "and never the guide's next step: " .. tostring(t.title)) end
+	-- A goal: a purchase today's gold does not pay is no step of it, and the
+	-- days ahead still count all the house takes.
+	for _, money in ipairs({ 1, 1100, 100000 }) do
+		ns = merchants(5, money)
+		only(ns, 60)
+		ns.Goal.Set(100 * 10000, 30, "usual")
+		local act
+		for _, a in ipairs(ns.Goal.Activities()) do if a.kind == "resale" then act = a end end
+		check(act and act.unit == 500 and math.abs(act.capHour * act.cap / 60 - 1500) < 1e-6, money .. " copper: a purchase of five, fifteen a day: " .. tostring(act and act.unit) .. " " .. tostring(act and act.capHour * act.cap / 60))
+		for _, x in ipairs(ns.Goal.Steps().steps) do check(not has(x.text, "when you have"), "no step that waits for gold: " .. tostring(x.text)) end
+	end
+end
+
+-- ------------------------------------------------- the deposit of a post
+-- What the bags hold is sold before anything is bought: the goal's first
+-- step at the auction house is the post, with the figures of Today's row;
+-- with gold for no deposit, no screen says to post now.
+do
+	local now = 1784894400
+	local GOODS, CLOTH = 990504, 990505
+	local function atHouse(money, goal)
+		local ns, mock = login({ now = now, player = { level = 23, money = money }, bags = { { itemID = CLOTH, stackCount = 10 } }, before = function(mock)
+			for id, d in pairs({ [GOODS] = { "Demo Goods", 1, 5, 0, 20, 25, 7, 11, 0 }, [CLOTH] = { "Demo Cloth", 1, 5, 0, 20, 100, 7, 5, 0 } }) do mock.itemInfo[id], mock.cachedItems[id] = d, true end
+			mock.position = { map = 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
+			dofile("world_fixture.lua")
+			AzerothCapitalWorldData.V = { [30] = { "Demo Near", 1429, 1, 1, 1, "1.60.1.71309", { GOODS, 100, 5, 0 } } }
+		end, save = { settings = { autoScan = false }, client = { build = "1.60.1.71309" }, history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } },
+			scan = { market = "eu/normal/alliance", at = now - 60, listings = 9, items = { [GOODS] = { 900, 60, 90, 900, { 900, 60 }, 60 }, [CLOTH] = { 400, 60, 90, 400, { 400, 60 }, 60 } } } } })
+		if goal then ns.Goal.Set(100 * 10000, 30, "usual") end
+		AuctionHouseFrame.shown = true
+		mock.fire("AUCTION_HOUSE_SHOW")
+		mock.now = now + 5
+		ns.Touch()
+		return ns, mock
+	end
+	local function row(ns) for _, o in ipairs(ns.Home.Opportunities(20)) do if o.key == "sell:bags" then return o end end end
+	-- Two hundred of vendor worth a stack, a merchant's goods that would take
+	-- all the gold.
+	local ns = atHouse(700, true)
+	local asks = ns.Guard.Deposit(CLOTH, 10, 400)
+	check(asks > 0, "the post asks a deposit: " .. tostring(asks))
+	local s = ns.Goal.Steps()
+	check(s.steps[1] and s.steps[1].keys[1] == "sell" and s.steps[1].place == "auction", "what the bags hold first: " .. tostring(s.steps[1] and s.steps[1].text))
+	local hero, r = ns.Home.Hero(), row(ns)
+	check(hero.source == "goal" and hero.step.keys[1] == "sell", "the one action is that step")
+	check(r and hero.gold == r.gold and hero.minutes == r.minutes and hero.rate == r.rate and hero.figures == ns.Home.FiguresText(r), string.format("one figure for one post: %s in %s min, the row %s in %s", tostring(hero.gold), tostring(hero.minutes), tostring(r and r.gold), tostring(r and r.minutes)))
+	-- One copper.
+	for _, goal in ipairs({ false, true }) do
+		ns = atHouse(1, goal)
+		hero, r = ns.Home.Hero(), row(ns)
+		check(not has(hero.title, "Post"), "one copper" .. (goal and ", with a goal" or "") .. ": not told to post: " .. tostring(hero.title))
+		check(r and r.later and has(r.what, "when you have") and has(r.why, "sell something to a merchant first"), "the row says what it takes: " .. tostring(r and r.what))
+	end
+	local n = ns.Session.Next()
+	check(not (n.first and n.first.key == "sell") or n.first.costs, "nor by the guide before what earns")
+end
+
+-- ------------------------------------------------------ the first login
+-- The usual prices that come with the addon are in before Today opens by
+-- itself: its first screen is the home, never the steps for a player
+-- without prices, and the footer says where the prices are from. Without
+-- them, the steps.
+do
+	local function first(prices, profs)
+		return login({ hold = true, now = 1784894400, player = { level = 12, money = 5000 }, profs = profs or { { "Alchimia", 60, 75 } }, bags = { { itemID = 2447, stackCount = 5 } }, before = function(mock)
+			local load = C_AddOns and C_AddOns.LoadAddOn
+			mock.position = { map = 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
+			C_AddOns.GetAddOnInfo = function(name) if name == "AzerothCapital_World" then return name, "x", "x", true, nil end return nil, nil, nil, false, "MISSING" end
+			C_AddOns.LoadAddOn = function(name)
+				if name ~= "AzerothCapital_World" then return load and load(name) end
+				dofile("world_fixture.lua")
+				if prices then AzerothCapitalWorldPrices = { format = 1, day = math.floor(1784894400 / 86400) - 1, houses = { ["eu/normal/alliance"] = prices } } end
+				mock.fire("ADDON_LOADED", name)
+				return true
+			end
+		end })
+	end
+	-- (Peacebloom, 2447: 1 silver 20, 90 a day.)
+	local pack = "1vzB03c2i"
+	local ns, mock = first(pack)
+	local T = ns.Terminal
+	mock.wait(4.5)
+	check(not (T.frame and T.frame:IsShown()), "Today waits for the prices")
+	mock.wait(3)
+	check(ns.Pack.state == "loaded" and T.frame and T.frame:IsShown() and T.tab == "today", "it opens by itself once they are in: " .. tostring(ns.Pack.state))
+	check(ns.PriceSource(2447) == "pack", "with the usual price of the herb: " .. tostring(ns.PriceSource(2447)))
+	check(not ns.Welcome.TodayFirst(), "no steps: the home")
+	check(not has(plain(T.Footer()), "No prices yet") and has(plain(T.Footer()), "Starting prices of ") and has(plain(T.Footer()), "open the auction house for today's"), "the footer names them, dated: " .. plain(T.Footer()))
+	-- One guide at login: no news of what to sell at prices nobody asks
+	-- today, beside another first thing to do.
+	ns, mock = first(pack, {})
+	mock.wait(20)
+	check(ns.Session.ToSell().n == 1, "a herb to post, at its usual price")
+	for _, e in ipairs(ns.db.news or {}) do check(e.key ~= "plan", "no plan of the day on the usual prices alone: " .. tostring(e.text)) end
+	ns, mock = first(nil)
+	mock.wait(8)
+	check(ns.Terminal.frame:IsShown() and ns.Welcome.TodayFirst() and has(plain(ns.Terminal.Footer()), "No prices yet"), "without them: the steps, as before")
+end
+
+-- ------------------------------------------------------- one count, one word
+do
+	local ns = login({ profs = { { "Alchimia", 60, 75 } } })
+	-- A recipe a merchant pays for, materials for thirty: as many on the
+	-- profession window's step as on Today's row.
+	ns.Terminal.Recipes = function() return { { spell = 2330, out = 118, name = "Demo Kit", craftable = 30, crafts = 1, yield = 1, outlet = "merchant", reagents = {} } } end
+	local n = ns.Home.CraftCount({ spell = 2330, out = 118, outlet = "merchant", yield = 1 }, ns.Home.Made())
+	local crafts = ns.Session.Crafts()
+	check(crafts[1] and crafts[1].spell == 2330 and crafts[1].n == n, string.format("one number of crafts: %s here, %s on Today", tostring(crafts[1] and crafts[1].n), tostring(n)))
+	-- The login's line in the client's language.
+	for _, l in ipairs({ { "deDE", "neu" }, { "frFR", "lire" }, { "esES", "sin leer" }, { "enUS", "new" } }) do
+		ns = login({ locale = l[1], now = 1784894400 })
+		ns.db.news = nil
+		ns.Notify("plan", "Demo", { key = "demo" })
+		check(has(ns.News.LoginLine(), "1 ") and has(ns.News.LoginLine(), l[2]), l[1] .. ": " .. tostring(ns.News.LoginLine()))
+	end
+end
+
+-- ------------------------------------------------------ texts whole
+-- The sentence of an empty list has its whole row, on two lines; a list
+-- with something in it goes back to one line beside its amounts. The bar
+-- leaves "nothing yet" out when the step's figures are there.
+do
+	local ns = login({ now = 1784894400 })
+	local T = ns.Terminal
+	T.Show()
+	T.Select("sell")
+	local col = T.panes.sell.notices
+	local row, set = col.rows[1], {}
+	row.left.SetWidth = function(_, w) set.width = w end
+	row.left.SetMaxLines = function(_, n) set.lines = n end
+	row.alone = nil
+	T.Refresh()
+	check(has(plain(row.left:GetText()), "a red label says who sells below you") and set.width == col.width - 24 and set.lines == 2, "the sentence of an empty list: its row's width, two lines: " .. tostring(set.width))
+	col:Fill({ { "2× Demo Goods", "at auction · 12s", 1 }, { "1× Demo Cloth", "at auction · 3s", 2 } }, "nothing")
+	check(set.width == col.width - col.rightWidth - 24 and set.lines == 1, "with amounts beside: one line, its own room: " .. tostring(set.width))
+	local _, sub = ns.Hud.Lines({ title = "x", gold = 1200, rate = 2400, minutes = 30 })
+	check(not has(sub, "nothing yet"), "the bar: the figures alone: " .. plain(sub))
+	_, sub = ns.Hud.Lines({ title = "x" })
+	check(has(sub, "nothing yet"), "without figures, the session")
+end
+
+-- -------------------------------------------------- the day after
+-- What a scan said is of its moment ("keep the window open", "Your first
+-- step"): gone at the next login, or after a /reload in the middle of it.
+do
+	local ns, mock = login({ now = 1784894400 })
+	ns.Notify("scan", "Your first step: Post 4 items", { key = "first", action = "today" })
+	ns.Notify("scan", "Reading the prices, keep the window open", { key = "scan", urgent = true })
+	ns.Notify("sold", "Sold 2 auctions", { key = "sold" })
+	mock.now = mock.now + 20 * 3600
+	ns.Session.LoginNews()
+	local keys = {}
+	for _, e in ipairs(ns.db.news or {}) do keys[e.key or "?"] = true end
+	check(not keys.first and not keys.scan, "yesterday's first step and the scan's words are no news")
+	check(keys.sold, "what was sold stays")
+end
+
+-- ------------------------------------- the way to the auction house
+-- In the jungle, Booty Bay's auctioneer is the nearest ever opened; the
+-- figures are the faction house's, and so is the way.
+do
+	local ns, mock = login({ now = 1784894400, before = function(mock) mock.position = { map = 1434, x = 0.35, y = 0.11, name = "Stranglethorn Vale" } end })
+	ns.db.places = { ["npc:1"] = { k = "auction", n = "Auctioneer Demo", id = 1, map = 1434, x = 28, y = 76, z = "Stranglethorn Vale", h = "neutral", at = 1784894300 } }
+	local p = ns.Session.PlaceFor("auction")
+	check(p and p.h ~= "neutral", "not Blackwater's: " .. tostring(p and p.n))
+	check(ns.Home.Reach("auction", nil, nil, 1434) == "far", "nor its minutes")
+	ns.CurrentHouse = function() return "neutral" end
+	p = ns.Session.PlaceFor("auction")
+	check(p and p.h == "neutral" and ns.Home.Reach("auction", nil, nil, 1434) == "near", "in the goblins' town, theirs, whose prices are said there")
+end
+
+-- ------------------------------------------ nobody farms in enemy land
+-- A level 3 dwarf in Dun Morogh, whose lowest creatures the catalogue
+-- does not know, was sent to the undead's Tirisfal Glades. Elwynn is his.
+do
+	local function fill(faction, map)
+		return login({ now = 1784894400, player = { level = 3, faction = faction }, before = function(mock)
+			mock.position = { map = map, x = 0.5, y = 0.5, name = "Here" }
+			AzerothCapitalWorldData = {
+				format = 1, build = "1.60.1.71309", oldest = "1.60.1.70000", builds = 2, collected = "2026-12-10", credit = { it = "Prova", en = "Test" }, attribution = "Test.",
+				V = {}, S = {}, T = {}, D = { c1 = {}, c2 = {}, c3 = {} }, Z = { [1426] = { 1432 }, [1432] = { 1426 }, [1429] = { 1436 }, [1420] = { 1421 }, [1421] = { 1420 } },
+				W = { c1 = { "Demo Wolf", 1429, 500, 500, 2, 3, 60, 60, 0, 60, 60, 1200, 60, 0, 0 }, c2 = { "Demo Zombie", 1420, 500, 500, 2, 3, 60, 60, 0, 60, 60, 6000, 60, 0, 0 }, c3 = { "Demo Convert", 2521, 500, 500, 2, 3, 60, 60, 0, 60, 60, 6000, 60, 0, 0 } },
+				F = { [1426] = {}, [1429] = { "c1", 500, 500 }, [1420] = { "c2", 500, 500 }, [2521] = { "c3", 500, 500 } },
+			}
+			for i = 1, 5 do
+				AzerothCapitalWorldData.T[i] = { "Demo Undead " .. i, 1420, 1, 1, 2, "alchemy" }
+				AzerothCapitalWorldData.T[10 + i] = { "Demo Human " .. i, 1429, 1, 1, 1, "alchemy" }
+			end
+		end })
+	end
+	local function names(ns)
+		local out = {}
+		check(ns.World.Ensure() ~= nil, "the catalogue: " .. tostring(ns.World.state))
+		local rows, _, _, pending
+		for _ = 1, 6 do rows, _, _, pending = ns.World.FarmSpots(3) if not pending then break end ns.Touch() end
+		for _, x in ipairs(rows or {}) do out[#out + 1] = ns.World.SourceText(x.key, true):match("Demo %a+") end
+		table.sort(out)
+		return table.concat(out, ",")
+	end
+	local ns = fill("Alliance", 1426)
+	local got = names(ns)
+	check(got == "Demo Wolf", "a dwarf farms in his faction's land, the undead's and a land apart left out: " .. got)
+	check(ns.World.Reachable(1429) and not ns.World.Reachable(1420), "nor is he sent to a merchant there")
+	got = names((fill("Horde", 1420)))
+	check(got == "Demo Zombie", "an undead at home: " .. got)
+	got = names((fill("Alliance", 2521)))
+	check(got == "Demo Convert,Demo Wolf", "who stands in the land apart farms it: " .. got)
+	AzerothCapitalWorldData = nil
+end
+
+-- The login's "Today sell … (prices from 4 days ago)" and an interrupted
+-- scan's words: gone once a scan has read today's prices.
+do
+	local now = 1784894400
+	local CLOTH = 990505
+	local ns, mock = login({ now = now, player = { level = 23, money = 50000 }, bags = { { itemID = CLOTH, stackCount = 10 } }, before = function(mock)
+		mock.itemInfo[CLOTH], mock.cachedItems[CLOTH] = { "Demo Cloth", 1, 5, 0, 20, 100, 7, 5, 0 }, true
+	end, save = { settings = { autoScan = false }, scan = { market = "eu/normal/alliance", at = now - 4 * 86400, listings = 9, items = { [CLOTH] = { 4000, 60, 90, 4000, { 4000, 60 }, 60 } } },
+		history = { ["eu/normal/alliance"] = { day = math.floor(now / 86400), items = {} } } } })
+	local function said(key) for _, e in ipairs(ns.db.news or {}) do if e.key == key then return e.text or true end end return nil end
+	ns.Session.LoginNews()
+	check(has(tostring(said("plan")), "4 days ago"), "the login says how old its prices are: " .. tostring(said("plan")))
+	mock.replicate = {}
+	for k = 0, 59 do mock.replicate[k] = { itemID = CLOTH, count = 5, buyout = 5 * (3900 + k) } end
+	AuctionHouseFrame.shown = true
+	mock.fire("AUCTION_HOUSE_SHOW")
+	-- (Closed before the list came.)
+	check(ns.Scan.Start(), "a scan starts: " .. tostring(ns.Scan.status))
+	AuctionHouseFrame.shown = false
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(has(tostring(said("scan")), "interrupted") and said("plan"), "cut short, it says so: " .. tostring(said("scan")))
+	mock.now = now + 16 * 60
+	now = mock.now
+	AuctionHouseFrame.shown = true
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(ns.Scan.Start(), "and starts again: " .. tostring(ns.Scan.status))
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	check(ns.Scan.ForHouse(ns.Scan.Market()).at >= now, "the scan is done")
+	check(not said("plan") and not said("scan"), "neither is news any more: " .. tostring(said("plan")) .. ", " .. tostring(said("scan")))
+end
+
+-- The headings in capitals: every accent of the addon's languages.
+do
+	local ns = login()
+	check(ns.Upper("d'où ça, prêtes, für Höhle, señal, più già, cœur, ß ÷") == "D'OÙ ÇA, PRÊTES, FÜR HÖHLE, SEÑAL, PIÙ GIÀ, CŒUR, ß ÷", "capitals: " .. ns.Upper("d'où ça, prêtes, für Höhle, señal, più già, cœur, ß ÷"))
+end
+
+io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
+os.exit(failures == 0 and 0 or 1)

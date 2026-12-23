@@ -81,10 +81,22 @@ local function firstStart()
 	end
 end
 local function firstEnd(count)
-	if not S.first then return end
-	S.first = nil
-	ns.Notify("scan", string.format(ns.T("Prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.",
-		"Prices read: %d items. Hover over an item: the tooltip says what to do with it. Then open your profession: each recipe shows what it earns."), count),
+	if not S.first then
+		-- (An interrupted scan's news, and the login's at the old prices.)
+		if ns.News then
+			if S.cut then ns.News.Forget("scan") end
+			if ns.Session and ns.Session.planOld then ns.News.Forget("plan") end
+		end
+		if ns.Session then ns.Session.planOld = nil end
+		S.cut = nil
+		return
+	end
+	S.first, S.cut = nil, nil
+	local text = string.format(ns.T("Prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne.", "Prices read: %d items. Hover over an item: the tooltip says what to do with it."), count)
+	-- (To who has a profession still to open.)
+	local W = ns.Welcome
+	if W and W.Unread and #W.Unread() > 0 then text = text .. " " .. ns.T("Poi apri la tua professione: ogni ricetta mostra quanto rende.", "Then open your profession: each recipe shows what it earns.") end
+	ns.Notify("scan", text,
 		{ key = "scan", action = "today", urgent = true, short = ns.T("Prezzi letti: passa il mouse su un oggetto", "Prices read: hover over an item") })
 end
 
@@ -97,6 +109,7 @@ local function interrupted()
 		math.max(1, math.ceil(S.Wait() / 60)))
 	say(text)
 	ns.Notify("scan", text, { key = "scan", urgent = true })
+	S.cut = true
 	if ns.Welcome and ns.Welcome.RefreshSoon then ns.Safe(ns.Welcome.RefreshSoon) end
 end
 
@@ -1072,8 +1085,8 @@ function S.AgeText(s)
 end
 
 -- Opening the auction house scans it by itself (a few seconds later, so
--- the window and other addons settle first), when the last scan is over
--- half an hour old. The quiet check of your auctions (the game's Auctions
+-- the window and other addons settle first), when the last scan of this
+-- house is over half an hour old. The quiet check of your auctions (the game's Auctions
 -- tab, AuctionQueue.lua) goes first: while it runs, the scan waits for it.
 -- /ac autoscan (or the options page) turns it off.
 local AUTO_AFTER = 30 * 60
@@ -1082,7 +1095,7 @@ function S.AutoScanDue()
 	if not (ns.db and ns.db.settings.autoScan ~= false) or S.running or S.Wait() > 0 then return false end
 	-- Another addon scans by itself (Coexist.lua): its scan is read instead.
 	if ns.Coexist and ns.Coexist.ScanLeftTo() then return false end
-	local last = S.Last()
+	local last = S.ForHouse(S.Market())
 	return not last or now() - (tonumber(last.at) or 0) >= AUTO_AFTER
 end
 

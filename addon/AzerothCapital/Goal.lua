@@ -1370,7 +1370,9 @@ end
 local function trip(legs)
 	local H = ns.Home
 	if not (H and H.Minutes) then return 6 end
-	return H.Minutes(legs, nil, nil, function() return "far" end)
+	local out = {}
+	for i, leg in ipairs(type(legs) == "table" and legs or {}) do out[i] = { at = leg.at, work = leg.work, wait = leg.wait, spot = leg.spot } end
+	return H.Minutes(out, nil, nil, function() return "far" end)
 end
 
 -- What the bags hold: what a merchant pays more for (one trip), and what
@@ -1391,25 +1393,27 @@ local function bagActivities(out)
 	end
 	local G2 = ns.Guard
 	local cut = G2 and G2.Cut and G2.Cut() or 0.05
-	-- The posts' deposits, at the length the seller's guard advises (the
-	-- longest, the largest deposit, when it cannot say): the gold to start
-	-- with, back on the sale.
-	local rates = G2 and G2.DepositRates and G2.DepositRates(cut > 0.05) or { 0.05, 0.20, 0.60 }
-	local slot = { [2] = 1, [8] = 2, [24] = 3 }
-	local sell, lines, first, deposit = 0, 0, nil, 0
-	for _, l in ipairs(Q and Q.OwnPosts and Q.OwnPosts() or {}) do
-		-- (A price to check, H.Doubt, counts for ten times a
-		-- merchant's at most, as a resale's: Resale.lua R.MARKUP.)
-		local each, vendor = floor(num(l.market or l.normal) * (1 - cut)), num(G2 and G2.VendorPrice and G2.VendorPrice(l.i))
-		if H and H.Doubt and H.Doubt(l.i, each, vendor, l.market or l.normal, nil, true) then each = math.min(each, vendor * H.MARKUP) end
-		sell, lines = sell + each * num(l.n), lines + 1
+	-- The posts whose deposits the gold in hand pays (Guard.lua): made
+	-- before anything is bought with it, so the plan never has them wait
+	-- for a purchase (as the app, zero.rs: no gold tied up); it pays for
+	-- none: they wait for the smallest. Without the app, the very list
+	-- Today's row counts, at what it nets.
+	local N2, sell, lines, first = ns.NativeAuction, 0, 0, nil
+	local posts = not ns.AppData() and N2 and N2.Posts and N2.Posts() or Q and Q.OwnPosts and Q.OwnPosts() or {}
+	local paid, asks = posts, nil
+	if G2 and G2.DepositsPaid then paid, asks = G2.DepositsPaid(posts) end
+	for _, l in ipairs(asks and posts or paid) do
+		-- (A price to check, H.Doubt, counts for ten times a merchant's at
+		-- most, as a resale's: Resale.lua R.MARKUP.)
+		local ask, units = num(l.market or l.normal), math.max(1, num(l.need or l.n))
+		local each, vendor = floor(ask * (1 - cut)), num(G2 and G2.VendorPrice and G2.VendorPrice(l.i))
+		local net = tonumber(l.net) or each * units
+		if H and H.Doubt and H.Doubt(l.i, each, vendor, ask, nil, true) then net = math.min(net, vendor * H.MARKUP * units) end
+		sell, lines = sell + net, lines + 1
 		first = first or l.i
-		local d = G2 and G2.Duration and G2.Duration(l.i, l.n, l.normal)
-		local rate = rates[slot[d and d.best] or 3] or rates[#rates]
-		deposit = deposit + floor(vendor * num(l.n) * rate)
 	end
 	if sell > 0 then
-		local a = G.Batch("sell", "sell", "once", sell, reach("auction") + A.post * lines, 0, deposit)
+		local a = G.Batch("sell", "sell", "once", sell, reach("auction") + A.post * lines, 0, asks or 0)
 		a.cashDays, a.item = 1, first
 		a.what = lines == 1 and T("Metti all'asta 1 oggetto delle borse", "Post 1 item from your bags") or string.format(T("Metti all'asta %d oggetti delle borse", "Post %d items from your bags"), lines)
 		a.where = T("casa d'aste", "auction house")
@@ -1440,6 +1444,10 @@ local function rowActivities(out)
 				end
 			elseif o.kind == "service" then
 				cost = 0
+			elseif o.kind == "resale" and cost and num(o.n) > 0 then
+				-- (The row says as many as today's gold pays for.)
+				local f = math.max(1, num(o.most) / o.n)
+				gold, cost, unit = gold * f, cost * f, tonumber(o.lot)
 			elseif o.kind == "craft" and not cost then
 				-- The app's line: its materials ready (nothing to buy) or
 				-- their cost not known here (left out).
@@ -1448,7 +1456,7 @@ local function rowActivities(out)
 				cost = (not buys) and 0 or nil
 			end
 			if cost then
-				local n = math.max(1, num(o.n))
+				local n = math.max(1, num(o.n), o.kind == "resale" and num(o.most) or 1)
 				unit = unit or (cost > 0 and cost / n or 0)
 				-- A craft of reagents the bags hold: once (the next one's
 				-- reagents are to buy), its gold when the products sell.

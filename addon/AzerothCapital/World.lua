@@ -1260,13 +1260,43 @@ function W.Travel(here, m)
 	return W.WAY.same
 end
 
+-- The zone the character is in, as the catalogue knows it (nil: none).
+function W.Here() return data and hereMap(data) or nil end
+
+-- The minutes to zone `m` from where the character stands (W.Travel; nil
+-- without the catalogue).
+function W.WayTo(m)
+	if not (data and m) then return nil end
+	return W.Travel(hereMap(data), m)
+end
+
+-- Whether a character of this faction goes to zone `m` from zone `here`:
+-- not to the other faction's own land (Gather.lua's rule, the same as the
+-- route's), nor to a land joined to no other (a new race's first one),
+-- unless it stands there.
+local function open(d, m, here)
+	if m == here then return true end
+	if not (d.Z[m] and #d.Z[m] > 0) and d.F[m] then return false end
+	local mine = UnitFactionGroup and UnitFactionGroup("player")
+	local side = mine == "Alliance" and 1 or mine == "Horde" and 2 or 0
+	return not (ns.Gather and ns.Gather.TheirLand and ns.Gather.TheirLand(d, m, side))
+end
+
+-- Whether zone `m` is within reach of the character's level (W.InReach)
+-- and its faction's to go to; true for a zone that says no level (a city).
+function W.Reachable(m)
+	if not (data and m) then return true end
+	return W.InReach((UnitLevel and UnitLevel("player")) or 1, zoneFloor(data, m)) and open(data, m, hereMap(data))
+end
+
 -- The sources of `maps` the character can farm: { key, map, x, y, needs,
 -- level (a creature's highest) }, those of `seen` left out. `left` counts
--- what is left out and why.
-local function candidates(d, maps, level, have, lacking, seen, left)
+-- what is left out and why. `here`: the zone the character stands in, open
+-- to it whoever's it is.
+local function candidates(d, maps, level, have, lacking, seen, left, here)
 	local out = {}
 	for _, m in ipairs(maps) do
-		local rows = d.F[m] or {}
+		local rows = open(d, m, here) and d.F[m] or {}
 		local reach = W.InReach(level, zoneFloor(d, m))
 		for k = 1, #rows - 2, 3 do
 			local key = rows[k]
@@ -1377,7 +1407,7 @@ function W.FarmSpots(level, map, lacking)
 	local left = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
 	local seen, near = {}, { map }
 	for _, m in ipairs(map and d.Z[map] or {}) do near[#near + 1] = m end
-	local list = candidates(d, near, level, have, lacking, seen, left)
+	local list = candidates(d, near, level, have, lacking, seen, left, map)
 	-- The worth of a list, once worked out (tests without timers and small
 	-- lists: at once).
 	local function ready(l)
@@ -1403,7 +1433,7 @@ function W.FarmSpots(level, map, lacking)
 		for m in pairs(d.F) do if not skip[m] then far[#far + 1] = m end end
 		table.sort(far)
 		local aside = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
-		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside)) do list[#list + 1] = x end
+		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside, map)) do list[#list + 1] = x end
 		pending = not ready(list)
 	end
 	if pending then return was and was.rows or {}, was and was.left or left, map, true end

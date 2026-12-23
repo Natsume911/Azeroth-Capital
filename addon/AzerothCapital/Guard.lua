@@ -305,9 +305,11 @@ function G.BookFor(itemID, sold, commodity)
 	if live and ns.Now() - live.at <= LIVE then
 		return G.Book(live.levels, live.total, { commodity = live.commodity, sold = sold }), "live"
 	end
-	local s = ns.Scan and ns.Scan.Last()
+	-- (This house's: the newest scan may be another's, Blackwater's or the
+	-- other faction's.)
+	local s = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
 	local p = s and s.items[itemID]
-	if type(p) == "table" and s.market == ns.Scan.Market() and ns.Now() - (tonumber(s.at) or 0) <= SCAN_MAX_AGE then
+	if type(p) == "table" and ns.Now() - (tonumber(s.at) or 0) <= SCAN_MAX_AGE then
 		-- A level only the player's own characters sell at (the scan says
 		-- who sells at its levels) is left out, as a search's own rows are.
 		local who = ns.Scan.Sellers and ns.Scan.Sellers(s, itemID)
@@ -596,6 +598,35 @@ function G.DepositRates(neutral)
 	return out
 end
 
+-- The deposit the game asks to post `n` of an item at `normal`, at the
+-- length the seller's guard advises (the longest, the largest deposit,
+-- when it cannot say).
+local SLOT = { [2] = 1, [8] = 2, [24] = 3 }
+function G.Deposit(itemID, n, normal, rates)
+	rates = rates or G.DepositRates(G.Cut() > 0.05)
+	local d = G.Duration(itemID, n, normal)
+	return math.floor((G.VendorPrice(itemID) or 0) * n * (rates[SLOT[d and d.best] or 3] or rates[#rates]))
+end
+
+-- The lines of what to post (`list`: i, need or n, normal) the character's
+-- gold pays the deposits of, in their order; when it pays for none, second
+-- value the smallest deposit asked (copper).
+function G.DepositsPaid(list)
+	local gold = (GetMoney and GetMoney()) or 0
+	local rates = G.DepositRates(G.Cut() > 0.05)
+	local out, least = {}, nil
+	for _, l in ipairs(list) do
+		local asks = G.Deposit(l.i, tonumber(l.need) or tonumber(l.n) or 1, l.normal, rates)
+		if asks <= gold then
+			gold = gold - asks
+			out[#out + 1] = l
+		elseif not least or asks < least then
+			least = asks
+		end
+	end
+	return out, #out == 0 and least or nil
+end
+
 -- Times a day the player lists: what the app measured or was told, else
 -- what the addon saw of its own days, else once.
 function G.Sessions()
@@ -641,7 +672,9 @@ local function valueHere(itemID, ctx)
 	local min, market, sold = ns.GetPrice(itemID)
 	local source = ns.PriceSource and ns.PriceSource(itemID)
 	if source == "scan" then
-		local s = ns.Scan.Last()
+		-- (The scan the price is from, not the newest of any house: that is
+		-- Blackwater's after a visit there.)
+		local s = ns.Scan.Current()
 		if s and s.market == ns.Scan.Market() then return market or min, sold, "scan" end
 		return nil, sold, nil
 	end

@@ -1021,9 +1021,25 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		self.hair:SetWidth(width)
 		for _, b in ipairs(self.rows) do
 			b:SetWidth(width)
-			b.left:SetWidth(math.max(40, width - (b.alone and 0 or self.rightWidth) - 24))
+			b.left:SetWidth(self:Room(b.alone))
 		end
 		self:Place(self.y, self.max)
+	end
+	-- The left text's width: the row's when nothing is on its right.
+	function col:Room(alone)
+		return math.max(40, self.width - (alone and 0 or self.rightWidth) - 24)
+	end
+	-- A row's left text alone (the sentence of an empty section): the whole
+	-- row, on two lines over the empty row under it. Back to one line beside
+	-- its right text otherwise.
+	function col:Alone(b, alone)
+		if (b.alone or false) == alone then return end
+		b.alone = alone
+		b.left:SetWidth(self:Room(alone))
+		b.left:ClearAllPoints()
+		if alone then b.left:SetPoint("TOPLEFT", b, "TOPLEFT", 22, -4) else b.left:SetPoint("LEFT", b, "LEFT", 22, 0) end
+		if b.left.SetWordWrap then b.left:SetWordWrap(alone) end
+		if b.left.SetMaxLines then b.left:SetMaxLines(alone and 2 or 1) end
 	end
 	-- How many rows it shows at most (fewer than it has when the terminal
 	-- is short).
@@ -1043,14 +1059,11 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 	function col:Fill(lines, empty)
 		for r, b in ipairs(self.rows) do
 			local l = lines[r]
-			local alone = r == 1 and not l and empty and true or false
-			if alone ~= b.alone then
-				b.alone = alone
-				b.left:SetWidth(math.max(40, self.width - (alone and 0 or self.rightWidth) - 24))
-			end
 			if self.hidden or (self.max and r > self.max) then
 				b:Hide()
 			elseif l then
+				-- (One sentence and nothing else: the section is empty.)
+				self:Alone(b, #lines == 1 and not l[3] and (l[2] or "") == "")
 				b.left:SetText(l[1] or "")
 				b.right:SetText(l[2] or "")
 				-- (false, not nil: a field left unset is never read as set)
@@ -1059,6 +1072,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 				if icon then b.icon:SetTexture(icon) b.icon:Show() else b.icon:Hide() end
 				b:Show()
 			elseif r == 1 and empty then
+				self:Alone(b, true)
 				b.left:SetText(TX.muted .. empty .. "|r")
 				b.right:SetText("")
 				b.item, b.tip, b.click, b.menu = false, { empty }, false, false
@@ -1188,8 +1202,8 @@ end
 
 -- Where the prices come from and how old they are: «prezzi dall'app, 3 h
 -- fa» (in red after 12 hours), «prezzi dalla tua scansione di 12 min fa»,
--- those that stand in before a scan (Welcome.lua W.Prices), or what to do
--- for some.
+-- Auctionator's, those that come with the addon with their date, or what
+-- to do for some.
 function T.PricesText()
 	local d = data()
 	if d then
@@ -1199,9 +1213,10 @@ function T.PricesText()
 	end
 	local scan = ns.Scan and ns.Scan.AgeText and ns.Scan.AgeText()
 	if scan then return string.format(ns.T("prezzi dalla tua %s", "prices from your %s"), scan) end
-	local other = ns.Welcome and ns.Welcome.Prices()
-	if other == "pack" then return ns.Pack.SourceText() end
-	if other == "auctionator" then return ns.T("prezzi di Auctionator", "Auctionator's prices") end
+	local source = ns.Welcome and ns.Welcome.Prices and ns.Welcome.Prices()
+	local from = source == "auctionator" and ns.T("prezzi di Auctionator", "prices from Auctionator")
+		or source == "pack" and ns.Pack and ns.Pack.SourceText and ns.Pack.SourceText()
+	if from and from ~= "" then return string.format(ns.T("%s: per quelli di oggi apri la casa d'aste", "%s: open the auction house for today's"), from) end
 	return ns.T("ancora nessun prezzo: apri la casa d'aste", "no prices yet: open the auction house")
 end
 
@@ -3230,7 +3245,8 @@ function T.UndercutLine(n, colour)
 end
 
 local function buildSell(p)
-	p.posts = column(p, ns.T("Da mettere all'asta", "To post"), 16, -8, 340, LIST_ROWS)
+	-- (The right text's room: «im Auktionshaus · 38s 14c», the amount whole.)
+	p.posts = column(p, ns.T("Da mettere all'asta", "To post"), 16, -8, 340, LIST_ROWS, 136)
 	p.notices = column(p, ns.T("Le tue aste", "Your auctions"), 384, -8, 340, LIST_ROWS)
 	p.posts:Place(-8, 18)
 	p.notices:Place(-8, 18)

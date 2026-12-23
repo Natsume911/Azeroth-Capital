@@ -162,16 +162,32 @@ function P.Load()
 	return false
 end
 
--- The house's prices read into its table ahead of the first question.
+-- What waits for the login's try at the folder, whatever it finds
+-- (Welcome.lua: the first screen a new player sees is drawn once, with the
+-- prices in it).
+local tried, waiting = false, {}
+function P.Then(fn)
+	if tried then return fn() end
+	waiting[#waiting + 1] = fn
+end
+
+-- The house's prices read into its table ahead of the first question; a
+-- Today opened meanwhile is drawn again with them.
 local function load()
-	if not P.Load() then return end
-	local market = ns.Scan and ns.Scan.Market and ns.Scan.Market()
+	local loaded = P.Load()
+	local market = loaded and ns.Scan and ns.Scan.Market and ns.Scan.Market()
 	if market then P.Price(0, market) end
+	tried = true
+	local todo = waiting
+	waiting = {}
+	for _, fn in ipairs(todo) do ns.Safe(fn) end
+	local Te = ns.Terminal
+	if loaded and Te and Te.frame and Te.frame:IsShown() and ns.Debounce then ns.Debounce("pack", 0.2, Te.Refresh) end
 end
 
 -- For the tests: as after a /reload.
 function P.Reset()
-	day, texts, houses, P.state = nil, nil, {}, nil
+	day, texts, houses, P.state, tried, waiting = nil, nil, {}, nil, false, {}
 end
 
 ns.On("PLAYER_LOGIN", function()
