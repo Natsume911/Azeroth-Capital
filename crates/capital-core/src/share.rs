@@ -242,9 +242,9 @@ impl Input {
         }
         self.who.extend(other.who.iter().cloned());
         self.sessions.extend(other.sessions.iter().cloned().map(|x| Session { who: x.who + shift, ..x }));
-        self.lots.extend(other.lots.iter().cloned().map(|x| Lot { who: x.who + shift, ..x }));
-        self.cases.extend(other.cases.iter().cloned().map(|x| Case { who: x.who + shift, ..x }));
-        self.goals.extend(other.goals.iter().cloned().map(|x| Goal { who: x.who + shift, ..x }));
+        self.lots.extend(other.lots.iter().map(|x| Lot { who: x.who + shift, ..*x }));
+        self.cases.extend(other.cases.iter().map(|x| Case { who: x.who + shift, ..*x }));
+        self.goals.extend(other.goals.iter().map(|x| Goal { who: x.who + shift, ..*x }));
         self.disenchants.extend(other.disenchants.iter().cloned());
         self.crates.extend(other.crates.iter().cloned());
     }
