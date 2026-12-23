@@ -32,10 +32,11 @@ import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { useDashboard, useStage } from "../dashboard";
-import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo, type TrendMoverInfo } from "../generated/engine";
+import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketRow, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo } from "../generated/engine";
 import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, OutcomeFigure, Panel, Segmented, Spinner, TileGrid, rangeScale } from "../components/ui";
 import { TimeChart } from "../components/charts";
-import { ConnectCard, PricesAlone } from "./Connect";
+import { bigMoves } from "../start";
+import { ConnectCard, MOVES_AMONG, PricesAlone, gameAction, movesHelp } from "./Connect";
 import { GoldLink, countdown, dateOnly, dayStart, eventIcon, measured, openCrafting, refreshNow, StockRow } from "./DashboardParts";
 
 export function DashboardPage() {
@@ -84,6 +85,8 @@ function Overview(p: { d: Dashboard }) {
   const [wealthDays, setWealthDays] = useState(30);
   const gold = useLoad(() => engine.goldToday(dayStart()), []);
   const trend = useLoad(() => engine.marketTrend(market()), []);
+  // The day's moves among what people really trade, as before the first character (PricesAlone).
+  const movers = useLoad(async () => (await engine.marketTable(market(), "", "turnover", MOVES_AMONG, "", true)).rows, [], { quiet: true });
   const cooldowns = useLoad(() => engine.cooldowns(market()), []);
   const stock = useLoad(() => engine.stockAdvice(market()), []);
   const events = useLoad(() => engine.upcomingEvents(market()), []);
@@ -126,16 +129,20 @@ function Overview(p: { d: Dashboard }) {
       {wealthPoints.length >= 2 && <WealthPanel points={wealthPoints} days={wealthDays} onDays={setWealthDays} />}
       {eventList.some((e) => e.kind !== "reset") && <EventsPanel events={eventList} />}
 
-      {/* By what can be acted on: alerts when there are any, then cooldowns, crafts, buys. */}
-      <div class="dx-grid">
-        {d.alerts.length > 0 && <AlertsPanel alerts={d.alerts} />}
-        <CooldownPanel cooldowns={cooldowns.data ?? []} />
-        <TopCrafts d={d} />
-        <TopFlips d={d} />
-        <TrendPanel trend={trend.data ?? null} />
-        <StockPanel stock={stock.data ?? []} />
-        <CharactersPanel d={d} />
-        {d.alerts.length === 0 && <AlertsPanel alerts={d.alerts} />}
+      {/* By what can be acted on. Two columns of their own, so that a short
+          panel leaves no hole beside a tall one. */}
+      <div class="dx-columns">
+        <div class="dx-column">
+          {d.alerts.length > 0 && <AlertsPanel alerts={d.alerts} />}
+          <StockPanel stock={stock.data ?? []} />
+          <TopCrafts d={d} />
+          <CharactersPanel d={d} />
+        </div>
+        <div class="dx-column">
+          <TopFlips d={d} />
+          <CooldownPanel cooldowns={cooldowns.data ?? []} />
+          <TrendPanel trend={trend.data ?? null} movers={movers.data ?? null} />
+        </div>
       </div>
 
       <div class="dx-health">
@@ -317,7 +324,7 @@ function StockPanel(p: { stock: StockAdviceInfo[] }) {
   return (
     <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.openProduction("stock")}>{L("Apri Professioni", "Open Professions")}</GoldLink>}>
       {p.stock.length === 0 ? (
-        <EmptyLine text={L("Nessuna scorta letta dall'addon.", "No stock read by the addon.")} action={{ title: L("Importa dal gioco", "Import from the game"), run: () => store.openSettings("gioco") }} />
+        <EmptyLine text={L("Nessuna scorta letta dall'addon.", "No stock read by the addon.")} action={gameAction()} />
       ) : (
         <div class="dx-list dx-rows">
           {p.stock.slice(0, 4).map((a) => (
@@ -329,15 +336,19 @@ function StockPanel(p: { stock: StockAdviceInfo[] }) {
   );
 }
 
-function TrendPanel(p: { trend: MarketTrendInfo | null }) {
+function TrendPanel(p: { trend: MarketTrendInfo | null; movers: MarketRow[] | null }) {
   const t = p.trend;
+  const moves = bigMoves(p.movers ?? [], 5);
   return (
     <Panel
       title={L("Tendenza del mercato (24 h)", "Market trend (24 h)")}
-      help={L(
-        "Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.",
-        "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.",
-      )}
+      help={[
+        L(
+          "Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.",
+          "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.",
+        ),
+        movesHelp(),
+      ]}
     >
       {t && t.rising + t.falling + t.stable > 0 ? (
         <>
@@ -363,10 +374,12 @@ function TrendPanel(p: { trend: MarketTrendInfo | null }) {
               </div>
             )}
           </div>
-          <div class="dx-movers">
-            <Movers title={L("In salita", "Rising")} list={t.gainers} />
-            <Movers title={L("In discesa", "Falling")} list={t.losers} />
-          </div>
+          {moves.length > 0 && (
+            <div class="dx-movers">
+              <Movers title={L("In salita", "Rising")} list={moves.filter((m) => m.change_24h! > 0)} />
+              <Movers title={L("In discesa", "Falling")} list={moves.filter((m) => m.change_24h! < 0)} />
+            </div>
+          )}
         </>
       ) : (
         <div class="dx-callout muted">{L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history.")}</div>
@@ -375,15 +388,15 @@ function TrendPanel(p: { trend: MarketTrendInfo | null }) {
   );
 }
 
-function Movers(p: { title: string; list: TrendMoverInfo[] }) {
+function Movers(p: { title: string; list: MarketRow[] }) {
   return (
     <div style={{ minWidth: 0 }}>
       <h4>{p.title}</h4>
       {p.list.length === 0 && <div class="caption">—</div>}
       {p.list.map((m) => (
-        <button key={m.item_id} class="dx-mover" onClick={() => store.openItem(m.item_id, m.name)}>
+        <button key={m.item_id} class="dx-mover" title={m.name} onClick={() => store.openItem(m.item_id, m.name)}>
           <span class="grow dx-1line">{m.name}</span>
-          <span class="num" style={{ color: m.change_24h >= 0 ? "var(--profit)" : "var(--loss)" }}>
+          <span class="num" style={{ color: Fmt.signedColor(m.change_24h) }}>
             {Fmt.percent(m.change_24h, true, 0)}
           </span>
         </button>
@@ -453,19 +466,19 @@ function TopCrafts(p: { d: Dashboard }) {
       ) : (
         <div class="dx-list divided">
           {p.d.top_crafts.map((c) => (
-            <div key={c.spell_id} class="dx-line">
-              <div class="lead">
+            <button key={c.spell_id} type="button" class="dx-line" title={c.name} onClick={() => store.openRecipe(c.spell_id)}>
+              <span class="lead">
                 <span class="dx-1line">{c.name}</span>
                 <span class="caption">{Fmt.profession(c.profession)}</span>
-              </div>
-              <div class="trail">
+              </span>
+              <span class="trail">
                 <Money copper={c.profit} signed />
                 <span class="caption num">
                   {L("al giorno ", "per day ")}
                   <Coins copper={c.daily_potential} />
                 </span>
-              </div>
-            </div>
+              </span>
+            </button>
           ))}
         </div>
       )}
@@ -482,11 +495,11 @@ function TopFlips(p: { d: Dashboard }) {
       ) : (
         <div class="dx-list divided">
           {p.d.top_flips.map((f) => (
-            <div key={f.item_id} class="dx-line dx-flip">
-              <span class="dx-1line dx-flip-name">{`${Fmt.int(f.quantity)}× ${f.name}`}</span>
+            <button key={f.item_id} type="button" class="dx-line dx-flip" onClick={() => store.openItem(f.item_id, f.name)}>
+              <span class="dx-1line dx-flip-name" title={f.name}>{`${Fmt.int(f.quantity)}× ${f.name}`}</span>
               <span class="caption num dx-flip-off">{L("sconto ", "discount ") + Fmt.ratio(f.discount)}</span>
-              <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} />
-            </div>
+              <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} bar={!store.simple()} />
+            </button>
           ))}
         </div>
       )}

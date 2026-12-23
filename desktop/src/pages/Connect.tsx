@@ -37,6 +37,16 @@ export async function connectGame(): Promise<void> {
   if (app.addon_status !== "current") await call("app.install_addon");
 }
 
+/**
+ * What an empty page offers: before the addon is in the game, "Connect the
+ * game" (on Today); after, the game's latest save read again.
+ */
+export function gameAction(): { title: string; run: () => void } {
+  const app = store.app;
+  if (app && !app.demo && connectStep(startFacts(undefined)) === "connect") return { title: L("Collega il gioco", "Connect the game"), run: () => store.go("today") };
+  return { title: L("Importa dal gioco", "Import from the game"), run: () => void act(() => call("app.import_game")) };
+}
+
 type State = "done" | "now" | "later";
 
 /** One step of the card: done, under way (turning) or still to come, with what it means now. */
@@ -143,7 +153,14 @@ export function ConnectCard(p: { data: Dashboard | undefined }) {
 }
 
 /** The items among which the day's big moves are looked for: those the most gold changes hands for. */
-const MOVES_AMONG = 200;
+export const MOVES_AMONG = 200;
+
+/** Which moves are listed and which are not (`bigMoves`). */
+export const movesHelp = () =>
+  L(
+    "I prezzi cambiati di più in 24 ore, fra i 200 oggetti per cui passa più oro su questa casa d'aste. Con meno di 20 aste in vendita, o oltre +200% e −90%, il prezzo lo fa una sola inserzione: quelli non ci sono.",
+    "The prices that changed the most in 24 hours, among the 200 items the most gold changes hands for on this auction house. With fewer than 20 auctions on sale, or beyond +200% and −90%, a single listing makes the price: those are left out.",
+  );
 
 /** What the prices alone say: the items the most gold changes hands for in a day, and the big moves among the first 200 of them; each opens on Market. */
 export function PricesAlone(p: { data: Dashboard | undefined }) {
@@ -173,10 +190,7 @@ export function PricesAlone(p: { data: Dashboard | undefined }) {
       {moves.length > 0 && (
         <Panel
           title={L("I grandi movimenti di oggi", "Today's big moves")}
-          help={L(
-            "I prezzi cambiati di più in 24 ore, fra i 200 oggetti per cui passa più oro su questa casa d'aste. Con meno di 20 aste in vendita, o oltre +200% e −90%, il prezzo lo fa una sola inserzione: quelli non ci sono.",
-            "The prices that changed the most in 24 hours, among the 200 items the most gold changes hands for on this auction house. With fewer than 20 auctions on sale, or beyond +200% and −90%, a single listing makes the price: those are left out.",
-          )}
+          help={movesHelp()}
         >
           <div class="cn-rows">
             {moves.map((r) => (

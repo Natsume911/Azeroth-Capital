@@ -173,12 +173,12 @@ export function StockRow(p: { a: StockAdviceInfo; scale: RangeScale | null }) {
   let label: string | null = null;
   if (sale) {
     // No range bar at the simple level of detail.
-    figure = <OutcomeFigure o={a.outcome} fallback={a.sell_net ?? a.value} signed={false} scale={p.scale} tip={false} point={store.simple()} />;
+    figure = <OutcomeFigure o={a.outcome} fallback={a.sell_net ?? a.value} signed={false} scale={p.scale} tip={false} bar={!store.simple()} />;
     label = L("Incassi (dopo il taglio della casa d'aste)", "Takings (after the auction house cut)");
   } else if (craft && a.craft) {
-    figure = <OutcomeFigure o={null} fallback={a.craft.total_gain} point tip={false} />;
+    figure = <OutcomeFigure o={null} fallback={a.craft.total_gain} point bar={!store.simple()} tip={false} />;
     label = L("In più rispetto a venderli", "Over selling them");
-  } else figure = <OutcomeFigure o={null} fallback={a.value} signed={false} point tip={false} />;
+  } else figure = <OutcomeFigure o={null} fallback={a.value} signed={false} point bar={!store.simple()} tip={false} />;
   return (
     <button type="button" class="dx-line dx-row" onClick={() => store.openItem(a.item_id, a.name)} {...tip.anchor}>
       <span class="dx-chip-col">
@@ -186,7 +186,6 @@ export function StockRow(p: { a: StockAdviceInfo; scale: RangeScale | null }) {
       </span>
       <span class="dx-row-name dx-1line">{name}</span>
       <span class="dx-plan-tags">
-        {(sale || craft) && <Chip text={Fmt.purpose("earn").text} color={Fmt.purpose("earn").color} title={Fmt.purpose("earn").title} />}
         {sale && <SaleChips duration={a.duration_hours} speed={a.speed} />}
       </span>
       <span title={label ?? undefined}>{figure}</span>

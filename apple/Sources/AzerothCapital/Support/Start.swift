@@ -155,6 +155,15 @@ extension AppModel {
         UserDefaults.standard.set(now.rawValue, forKey: Self.stageKey)
     }
 
+    /// What an empty page offers: before the addon is in the game, "Connect
+    /// the game" (on Today); after, the game's latest save read again.
+    var gameAction: (title: String, run: () -> Void) {
+        if !demoMode, Start.connectStep(startFacts) == .connect {
+            return (title: L("Collega il gioco", "Connect the game"), run: { self.go(to: .today) })
+        }
+        return (title: L("Importa dal gioco", "Import from the game"), run: { Task { await self.importFromGame() } })
+    }
+
     /// The card's one button: the game's folder, asked for when it is not
     /// known (the system lets the app into a folder only when the player
     /// chooses it), then the addon put in it.

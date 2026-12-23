@@ -271,7 +271,7 @@ function flipColumns(scale: RangeScale | null, simple: boolean): Column<Flip>[] 
     { key: "usual", title: L("Prezzo normale", "Usual price"), num: true, sort: byNum((f) => f.reference_price), render: (f) => <Coins copper={f.reference_price} /> },
     { key: "discount", title: L("Sconto", "Discount"), num: true, width: 84, sort: byNum((f) => f.discount), render: (f) => Fmt.ratio(f.discount) },
     { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, sort: byNum((f) => f.sell_unit), render: (f) => <Coins copper={f.sell_unit} /> },
-    { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((f) => Fmt.median(f.outcome, f.total_profit)), render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} point={simple} /> },
+    { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((f) => Fmt.median(f.outcome, f.total_profit)), render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} bar={!simple} /> },
     { key: "roi", title: L("Resa", "Return"), num: true, width: 74, sort: byNum((f) => f.roi), render: (f) => Fmt.ratio(f.roi) },
     { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, sort: byNum((f) => f.sold_per_day), render: (f) => Fmt.sales(f.sold_per_day) },
   ];
@@ -463,9 +463,6 @@ export function TradingPage() {
             <button class="btn primary" onClick={compute}>
               {L("Calcola", "Compute")}
             </button>
-            <button class="btn link tr-cross" onClick={() => store.go("markets")}>
-              {L("Scambi tra le case → Tra mercati", "Trades between houses → Cross-market")}
-            </button>
           </>
         }
       />
@@ -499,6 +496,9 @@ export function TradingPage() {
         </div>
       )}
       {content}
+      <button class="btn link tr-cross" onClick={() => store.go("markets")}>
+        {L("Scambi tra le case → Tra mercati", "Trades between houses → Cross-market")}
+      </button>
     </div>
   );
 }

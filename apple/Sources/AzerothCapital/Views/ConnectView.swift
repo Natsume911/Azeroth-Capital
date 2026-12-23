@@ -163,7 +163,13 @@ struct PricesAlone: View {
     /// The items among which the day's big moves are looked for: those the
     /// most gold changes hands for. Nil: not in yet.
     @State private var rows: [MarketRow]?
-    private static let movesAmong: UInt32 = 200
+    static let movesAmong: UInt32 = 200
+
+    /// Which moves are listed and which are not (`Start.bigMoves`).
+    static var movesHelp: String {
+        L("I prezzi cambiati di più in 24 ore, fra i 200 oggetti per cui passa più oro su questa casa d'aste. Con meno di 20 aste in vendita, o oltre +200% e −90%, il prezzo lo fa una sola inserzione: quelli non ci sono.",
+          "The prices that changed the most in 24 hours, among the 200 items the most gold changes hands for on this auction house. With fewer than 20 auctions on sale, or beyond +200% and −90%, a single listing makes the price: those are left out.")
+    }
 
     private var ready: Bool { (model.dashboard?.quoteCount ?? 0) > 0 }
 
@@ -205,8 +211,7 @@ struct PricesAlone: View {
             }
             if !moves.isEmpty {
                 Panel(title: L("I grandi movimenti di oggi", "Today's big moves"),
-                      help: L("I prezzi cambiati di più in 24 ore, fra i 200 oggetti per cui passa più oro su questa casa d'aste. Con meno di 20 aste in vendita, o oltre +200% e −90%, il prezzo lo fa una sola inserzione: quelli non ci sono.",
-                              "The prices that changed the most in 24 hours, among the 200 items the most gold changes hands for on this auction house. With fewer than 20 auctions on sale, or beyond +200% and −90%, a single listing makes the price: those are left out.")) {
+                      help: Self.movesHelp) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(moves, id: \.itemId) { r in
                             priceRow(r) { Text(Fmt.percent(r.change24h, digits: 0)).monospacedDigit().foregroundStyle(Color.signed(r.change24h)) }

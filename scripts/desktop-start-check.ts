@@ -7,6 +7,7 @@
 //   (cd desktop && npx vite build --ssr ../scripts/desktop-start-check.ts --outDir /tmp/start-check)
 //   node /tmp/start-check/desktop-start-check.js
 import { asksToShare, bigMoves, connectStep, hasCharacter, pricesStep, regionGuess, setupNeed, stage, type StartFacts } from "../desktop/src/start";
+import { coins, farmRate, staleNames } from "../desktop/src/format";
 
 let failed = 0;
 function eq(got: unknown, want: unknown, what: string) {
@@ -101,6 +102,16 @@ eq(asksToShare(open, false, own), false, "not without a result of the player's o
 eq(asksToShare(open, false, { ...own, sales: 1 }), true, "a sale");
 eq(asksToShare(open, false, { ...own, sessions: 1 }), true, "a farming session");
 eq(asksToShare(open, false, { ...own, goal: true }), true, "a goal");
+
+// ---- a farm spot's gold an hour, and where it comes from
+const spot = { per_hour: null, pace_sessions: 0 };
+eq(farmRate(spot), null, "no figure from the engine: none on the row");
+eq(farmRate({ ...spot, per_hour: 7_800, pace_sessions: 3, hour: 7_800, basis: "here" })?.about, false, "measured on the spot: not \"about\"");
+eq(farmRate({ ...spot, hour: 5_000, low: 5_000, high: 5_000, basis: "yours" }), { hour: 5_000, words: "at your pace on other spots", about: true }, "the player's pace elsewhere");
+eq(farmRate({ ...spot, hour: 12_000, low: 8_000, high: 18_000, basis: "typical" }), { hour: 12_000, words: `not measured: ${coins(8_000)} to ${coins(18_000)}`, about: true }, "nobody's measure is said as such, with its range");
+
+// ---- the characters whose data is old, each named once
+eq(staleNames(["Liraen: auctions", "Liraen: bags", "Dara: bank", "Liraen: mail"]), "Liraen, Dara", "one name for each character, not one for each part");
 
 void late().then(() => {
   if (failed) {

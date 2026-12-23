@@ -29,7 +29,7 @@ export interface StartFacts {
  * A character the addon read: gold, bags, recipes. One known only from its
  * Battle.net profile has none of these, so nothing can be planned for it.
  */
-export function hasCharacter(d: KnownData | undefined): boolean {
+export function hasCharacter(d: Pick<KnownData, "characters"> | undefined): boolean {
   return !!d && d.characters.some((c) => !c.profile_only);
 }
 

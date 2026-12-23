@@ -393,12 +393,6 @@ export async function act(fn: () => Promise<unknown>): Promise<boolean> {
   }
 }
 
-/** Reads the game's latest save now; without a game folder, Settings › Game & addon, where it is chosen. */
-export function importFromGame() {
-  if (store.app?.wow_folder) void act(() => call("app.import_game"));
-  else store.openSettings("gioco");
-}
-
 export function market(): MarketId {
   return store.app?.market ?? { region: "eu", ruleset: "normal", house: "alliance" };
 }

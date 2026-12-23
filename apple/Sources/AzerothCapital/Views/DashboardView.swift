@@ -6,6 +6,9 @@ struct DashboardView: View {
     @EnvironmentObject var model: AppModel
     @State private var gold: GoldTodayInfo?
     @State private var trend: MarketTrendInfo?
+    /// The items the most gold changes hands for: the day's moves are looked
+    /// for among them, as before the first character (PricesAlone).
+    @State private var traded: [MarketRow] = []
     @State private var cooldowns: [CooldownInfo] = []
     @State private var wealth: [MoneyPoint] = []
     @State private var stock: [StockAdviceInfo] = []
@@ -23,15 +26,23 @@ struct DashboardView: View {
                     kpis(d)
                     if wealth.count >= 2 { wealthPanel }
                     if events.contains(where: { $0.kind != "reset" }) { eventsPanel }
-                    // By what can be acted on first; an empty panel is one line.
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: Theme.gap, alignment: .top)], alignment: .leading, spacing: Theme.gap) {
-                        if !d.alerts.isEmpty { alerts(d) }
-                        cooldownPanel
-                        topCrafts(d)
-                        topFlips(d)
-                        trendPanel
-                        stockPanel
-                        characters(d)
+                    // By what can be acted on first. Two columns of their
+                    // own, so that a short panel leaves no hole beside a
+                    // tall one.
+                    HStack(alignment: .top, spacing: Theme.gap) {
+                        VStack(alignment: .leading, spacing: Theme.gap) {
+                            if !d.alerts.isEmpty { alerts(d) }
+                            stockPanel
+                            topCrafts(d)
+                            characters(d)
+                        }
+                        .frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: Theme.gap) {
+                            topFlips(d)
+                            cooldownPanel
+                            trendPanel
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     dataHealth(d)
                 }
@@ -42,6 +53,8 @@ struct DashboardView: View {
                 let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
                 gold = await model.call { try $0.goldToday(dayStart: dayStart) }
                 trend = await model.call { try $0.marketTrend(market: market) }
+                let among = PricesAlone.movesAmong
+                traded = await model.quietCall { try $0.marketTable(market: market, query: "", sort: "turnover", limit: among, category: "", liquidOnly: true) }?.rows ?? []
                 cooldowns = await model.call { try $0.cooldowns(market: market) } ?? []
                 stock = await model.call { try $0.stockAdvice(market: market) } ?? []
                 events = await model.call { try $0.upcomingEvents(market: market) } ?? []
@@ -300,7 +313,7 @@ struct DashboardView: View {
               trailing: AnyView(Button(L("Apri Professioni", "Open Professions")) { model.openProduction("stock") }.buttonStyle(GoldLink()))) {
             if stock.isEmpty {
                 EmptyLine(text: L("Nessuna scorta letta dall'addon.", "No stock read by the addon."),
-                          action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }))
+                          action: model.gameAction)
             }
             // One row each: the advice in words and the sale's band are
             // the tooltip.
@@ -314,7 +327,7 @@ struct DashboardView: View {
 
     private var trendPanel: some View {
         Panel(title: L("Tendenza del mercato (24 h)", "Market trend (24 h)"),
-              help: L("Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.", "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.")) {
+              help: L("Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.", "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.") + "\n\n" + PricesAlone.movesHelp) {
             if let t = trend, t.rising + t.falling + t.stable > 0 {
                 HStack(spacing: 18) {
                     Label("\(t.rising)", systemImage: "arrow.up.right").foregroundStyle(Color.profit)
@@ -329,9 +342,12 @@ struct DashboardView: View {
                     }
                 }
                 .font(.acCallout.monospacedDigit())
-                HStack(alignment: .top, spacing: 16) {
-                    movers(L("In salita", "Rising"), t.gainers)
-                    movers(L("In discesa", "Falling"), t.losers)
+                let moves = Start.bigMoves(traded, 5)
+                if !moves.isEmpty {
+                    HStack(alignment: .top, spacing: 16) {
+                        movers(L("In salita", "Rising"), moves.filter { ($0.change24h ?? 0) > 0 })
+                        movers(L("In discesa", "Falling"), moves.filter { ($0.change24h ?? 0) < 0 })
+                    }
                 }
             } else {
                 EmptyLine(text: L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history."))
@@ -340,7 +356,7 @@ struct DashboardView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func movers(_ title: String, _ list: [TrendMoverInfo]) -> some View {
+    private func movers(_ title: String, _ list: [MarketRow]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
             if list.isEmpty { Text("—").font(.acCaption).foregroundStyle(Color.muted) }
@@ -351,11 +367,13 @@ struct DashboardView: View {
                     HStack {
                         Text(m.name).lineLimit(1)
                         Spacer()
-                        Text(Fmt.percent(m.change24h, digits: 0)).monospacedDigit().foregroundStyle(m.change24h >= 0 ? Color.profit : Color.loss)
+                        Text(Fmt.percent(m.change24h, digits: 0)).monospacedDigit().foregroundStyle(Color.signed(m.change24h))
                     }
                     .font(.acCaption)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(m.name)
             }
         }
         .frame(maxWidth: .infinity)

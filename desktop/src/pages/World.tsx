@@ -14,6 +14,7 @@ import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type FarmIndexDto, type FarmSessionDto, type FarmSpotDto, type WorldDropDto, type WorldMerchantDto, type WorldPlaceDto, type WorldRecipeDto } from "../generated/engine";
 import { Chip, Coins, Disclosure, EmptyLine, HelpTip, Panel, Select, Spinner } from "../components/ui";
+import { gameAction } from "./Connect";
 
 /** Text to the clipboard; the older way when the web view refuses the new one. */
 async function copyText(text: string) {
@@ -272,19 +273,14 @@ function Recipes(p: { list: WorldRecipeDto[] }) {
 
 // ---------------------------------------------------------------- the Atlas
 
-/** «misurato su 3 sessioni» / «measured over 3 sessions». */
-function measuredOver(n: number): string {
-  return n === 1 ? L("misurato su 1 sessione", "measured over 1 session") : Lf("misurato su {n} sessioni", "measured over {n} sessions", { n });
-}
-
 function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
   const s = p.s;
   const Icon = kindIcon(s.kind);
   const lv = levels(s.level_min, s.level_max);
   const unit = s.kind === "herbalism" || s.kind === "mining" ? L("a nodo", "a node") : s.kind === "fishing" ? L("a pescata", "a catch") : L("a uccisione", "a kill");
-  // Gold an hour first when the character's own pace measured it; else
-  // what a kill is worth, the pace not measured.
-  const hour = s.per_hour;
+  // Gold an hour first, with where it comes from; without it, what a kill
+  // is worth.
+  const rate = Fmt.farmRate(s);
   return (
     <div class="col" style={{ gap: "3px", padding: "6px 0", borderTop: "1px solid var(--hairline)" }}>
       <div class="row" style={{ gap: "6px" }}>
@@ -302,10 +298,11 @@ function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
           />
         )}
         <div class="grow" />
-        {hour !== null ? (
+        {rate ? (
           <>
+            {rate.about && <span class="caption muted">{L("circa", "about")}</span>}
             <span class="num" style={{ fontWeight: 600 }}>
-              <Coins copper={hour} />
+              <Coins copper={rate.hour} />
             </span>
             <span class="caption muted">{L("l'ora", "an hour")}</span>
           </>
@@ -320,9 +317,9 @@ function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
       </div>
       <div class="row caption" style={{ gap: "6px" }}>
         <Place place={s.place} />
-        {hour !== null ? (
+        {rate ? (
           <span class="muted" title={s.pace_words}>
-            · {measuredOver(s.pace_sessions)} · {Fmt.coins(s.per_kill)} {unit}
+            · {rate.words} · {Fmt.coins(s.per_kill)} {unit}
           </span>
         ) : (
           <span class="muted">
@@ -334,7 +331,7 @@ function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
       </div>
       {p.open && (
         <div class="col caption" style={{ gap: "2px", paddingLeft: "21px" }}>
-          {hour !== null && <span>{s.pace_words}</span>}
+          {rate && <span>{s.pace_words}</span>}
           <span>{s.words}</span>
           {s.top.map((t) => (
             <span key={t.item_id} class="muted">
@@ -400,20 +397,23 @@ export function WhereToFarm() {
         </div>
       ) : (
         <>
-          <div class="caption muted" style={{ marginBottom: "6px" }}>
-            {f.character
-              ? f.measured > 0
-                ? Lf(
-                    "{who}: oro all'ora dal tuo ritmo dove l'hai misurato, altrove valore a uccisione, ai prezzi di questa casa d'aste",
-                    "{who}: gold an hour from your pace where you measured it, elsewhere worth a kill, at this auction house's prices",
-                    { who: characterLevel(f.character, f.level) },
-                  )
-                : Lf("{who}: valore a uccisione ai prezzi di questa casa d'aste · {pace}", "{who}: worth a kill at this auction house's prices · {pace}", { who: characterLevel(f.character, f.level), pace: f.pace })
-              : f.pace}
-            {!f.priced && f.has_catalogue ? L(" · prezzi della casa d'aste non ancora scaricati: contano solo i mercanti", " · auction prices not downloaded yet: merchants only") : ""}
-          </div>
+          {/* Without a character nothing was worked out: its line says so, not the prices or the pace. */}
+          {f.character && (
+            <div class="caption muted" style={{ marginBottom: "6px" }}>
+              {f.spots.length > 0 && f.spots.every((s) => Fmt.farmRate(s))
+                ? Lf("{who}: oro all'ora ai prezzi di questa casa d'aste; ogni riga dice da dove viene", "{who}: gold an hour at this auction house's prices; each row says where it comes from", { who: characterLevel(f.character, f.level) })
+                : f.measured > 0
+                  ? Lf(
+                      "{who}: oro all'ora dal tuo ritmo dove l'hai misurato, altrove valore a uccisione, ai prezzi di questa casa d'aste",
+                      "{who}: gold an hour from your pace where you measured it, elsewhere worth a kill, at this auction house's prices",
+                      { who: characterLevel(f.character, f.level) },
+                    )
+                  : Lf("{who}: valore a uccisione ai prezzi di questa casa d'aste · {pace}", "{who}: worth a kill at this auction house's prices · {pace}", { who: characterLevel(f.character, f.level), pace: f.pace })}
+              {!f.priced && f.has_catalogue ? L(" · prezzi della casa d'aste non ancora scaricati: contano solo i mercanti", " · auction prices not downloaded yet: merchants only") : ""}
+            </div>
+          )}
           {f.spots.length === 0 ? (
-            <EmptyLine text={f.empty_note ?? L("Nessun posto da proporre.", "No place to suggest.")} />
+            <EmptyLine text={f.empty_note ?? L("Nessun posto da proporre.", "No place to suggest.")} action={f.character ? undefined : gameAction()} />
           ) : (
             <div class="col">
               {f.spots.map((s) => (
@@ -421,10 +421,12 @@ export function WhereToFarm() {
               ))}
             </div>
           )}
-          <div class="row caption muted" style={{ gap: "4px", marginTop: "6px" }}>
-            <span>{L("Esclusi élite e rari.", "Elites and rares left out.")}</span>
-            <HelpTip>{f.rules}</HelpTip>
-          </div>
+          {f.spots.length > 0 && (
+            <div class="row caption muted" style={{ gap: "4px", marginTop: "6px" }}>
+              <span>{L("Esclusi élite e rari.", "Elites and rares left out.")}</span>
+              <HelpTip>{f.rules}</HelpTip>
+            </div>
+          )}
           {f.sessions.length > 0 && (
             <div class="col" style={{ marginTop: "10px" }}>
               <div class="row caption" style={{ gap: "4px", fontWeight: 600 }}>

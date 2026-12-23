@@ -371,7 +371,7 @@ struct TodayView: View {
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(Array(shown.enumerated()), id: \.offset) { _, l in
-                        planCard(l, updated: t.data.updatedAt)
+                        planCard(l)
                     }
                     if sorted.count > Self.shownRows {
                         Button(allCards ? L("Mostra meno", "Show fewer") : Lf("Mostra tutte ({sorted})", "Show all ({sorted})", ["sorted": "\(sorted.count)"])) {
@@ -409,9 +409,9 @@ struct TodayView: View {
 
     /// A card of the simple page: the item (a click opens its page), the
     /// four answers (advice, cost, estimated profit, selling time), how far
-    /// to trust it and how fresh the data are; a line to check with its
-    /// reasons; the explanation behind "Why?".
-    private func planCard(_ l: PlanLineInfo, updated: Int64?) -> some View {
+    /// to trust it (a line to check says what to check); the explanation
+    /// behind "Why?". How fresh the data are is at the page's top.
+    private func planCard(_ l: PlanLineInfo) -> some View {
         let trust = Self.trustWord(l.reliability)
         let cost = l.gold > 0 ? Fmt.coins(l.gold)
             : l.kind == "sell" ? L("niente: la merce è già tua", "nothing: the goods are yours") : L("niente: i materiali li hai già", "nothing: you have the materials")
@@ -419,10 +419,9 @@ struct TodayView: View {
         let value = Self.lineValue(l)
         var tags: [RowTag] = [Self.purposeOf(l.kind)]
         if !l.doubt.isEmpty { tags.append(RowTag(text: L("da controllare", "to check"), color: .caution)) }
-        let fresh = updated.map { Lf(" · dati aggiornati {age}", " · data updated {age}", ["age": "\(Fmt.age($0))"]) } ?? ""
-        let over: String = l.kind == "sell" ? L(" sul mercante", " over a merchant") : ""
-        let profit: Text = Text(verbatim: Self.profitWords(l)).foregroundStyle(Color.signed(value)) + Text(verbatim: over).font(.acCaption).foregroundStyle(Color.muted)
-        let trustLine: Text = Text(L("Affidabilità: ", "Reliability: ")) + Text(trust.text).fontWeight(.semibold).foregroundStyle(trust.color) + Text(verbatim: " — " + l.reliabilityText + fresh)
+        let doubt = l.doubtText
+        let reason: Text = Text(verbatim: " — " + (doubt ?? l.reliabilityText)).foregroundStyle(doubt == nil ? Color.muted : Color.caution)
+        let trustLine: Text = Text(L("Affidabilità: ", "Reliability: ")) + Text(trust.text).fontWeight(.semibold).foregroundStyle(trust.color) + reason
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
@@ -441,20 +440,21 @@ struct TodayView: View {
                 answer(L("Costo", "Cost"), minWidth: 110) { Text(cost) }
                 answer(L("Profitto stimato", "Estimated profit"), minWidth: 110,
                        help: l.kind == "sell" ? L("Quello che la vendita aggiunge al prezzo del mercante.", "What the sale adds over a merchant's price.") : "") {
-                    profit
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: Self.profitWords(l)).foregroundStyle(Color.signed(value))
+                        // On its own line: beside a long amount it ran into the next answer.
+                        if l.kind == "sell" { Text(L("sul mercante", "over a merchant")).font(.acCaption).foregroundStyle(Color.muted) }
+                    }
                 }
                 answer(L("Tempo di vendita", "Selling time"), minWidth: 110, help: l.sellText ?? "") { Text(when) }
             }
-            trustLine
-                .font(.acCaption)
-                .foregroundStyle(Color.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            if let d = l.doubtText {
-                Label(Lf("Da controllare in gioco: {doubt_text}.", "To check in game: {doubt_text}.", ["doubt_text": "\(d)"]), systemImage: "exclamationmark.triangle")
-                    .font(.acCaption)
-                    .foregroundStyle(Color.caution)
-                    .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if doubt != nil { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.caution) }
+                trustLine.fixedSize(horizontal: false, vertical: true)
             }
+            .font(.acCaption)
+            .foregroundStyle(Color.muted)
+            .help(l.reliabilityText)
             if openWhy.contains(l.key) { whyPanel(l) }
         }
         .padding(.horizontal, 12)

@@ -336,3 +336,13 @@
   border-radius: 8px;
   transition: background 0.6s;
 }
+
+/* The path's six figures: never five in a row and one alone. */
+.tiles.cr-six {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (min-width: 1440px) {
+  .tiles.cr-six {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

@@ -64,6 +64,16 @@
   border-bottom: none;
   padding-bottom: 0;
 }
+/* Rows that open something keep their own room: the line under each, not through it. */
+.dx-list.divided > button.dx-line {
+  margin: 0 -8px;
+  padding: 7px 8px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.dx-list.divided > button.dx-line:last-child {
+  border-bottom: none;
+}
 
 /* A row of a list: name and detail on the left, figures on the right. */
 .dx-line {
@@ -112,12 +122,17 @@ button.dx-line:hover:not(:disabled) {
 
 /* ------------------------------------------------------------- overview */
 
-.dx-grid {
+.dx-columns {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
   gap: var(--gap);
-  /* An empty panel stays one line, not as tall as its neighbour. */
   align-items: start;
+}
+.dx-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
 }
 
 .dx-events {
@@ -554,7 +569,7 @@ button.dx-line.inert:hover {
 }
 
 /* A bargain on the overview, on one line: name, discount, what it brings. */
-.dx-flip {
+button.dx-line.dx-flip {
   align-items: center;
 }
 .dx-flip-name {

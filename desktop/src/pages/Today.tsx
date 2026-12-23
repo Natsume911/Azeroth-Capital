@@ -386,7 +386,7 @@ function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold:
         ) : (
           <div class="td-cards">
             {shown.map((l, i) => (
-              <PlanCard key={`${l.key}:${i}`} l={l} updated={t.data.updated_at} />
+              <PlanCard key={`${l.key}:${i}`} l={l} />
             ))}
             {sorted.length > FOLD && (
               <button type="button" class="dx-plan-fold" aria-expanded={all} onClick={() => setAll(!all)}>
@@ -442,10 +442,10 @@ function simpleHelp(): string[] {
 
 /**
  * A card of the simple page: the item (a click opens its page), the four
- * answers, how far to trust it and how fresh the data are; a line to check
- * with its reasons; the explanation behind "Why?".
+ * answers, how far to trust it (a line to check says what to check); the
+ * explanation behind "Why?". How fresh the data are is at the page's top.
  */
-function PlanCard(p: { l: PlanLineInfo; updated: number | null }) {
+function PlanCard(p: { l: PlanLineInfo }) {
   const l = p.l;
   const [why, setWhy] = useState(false);
   const Icon = kindIcon(l.kind);
@@ -461,7 +461,7 @@ function PlanCard(p: { l: PlanLineInfo; updated: number | null }) {
       value: (
         <span class="num" style={{ color: Fmt.signedColor(lineValue(l)) }}>
           {profitWords(l)}
-          {l.kind === "sell" && <span class="caption td-card-note">{L(" sul mercante", " over a merchant")}</span>}
+          {l.kind === "sell" && <span class="caption td-card-note">{L("sul mercante", "over a merchant")}</span>}
         </span>
       ),
       title: l.kind === "sell" ? L("Quello che la vendita aggiunge al prezzo del mercante.", "What the sale adds over a merchant's price.") : undefined,
@@ -490,22 +490,19 @@ function PlanCard(p: { l: PlanLineInfo; updated: number | null }) {
           </div>
         ))}
       </div>
-      <div class="caption td-card-foot">
+      <div class={`caption td-card-foot ${l.doubt_text ? "doubt" : ""}`}>
+        {l.doubt_text && <TriangleExclamationPoint size={13} />}
         <span title={l.reliability_text}>
-          {L("Affidabilità: ", "Reliability: ")}
-          <span class="dx-semibold" style={{ color: trust.color }}>
-            {trust.text}
+          <span class="td-trust">
+            {L("Affidabilità: ", "Reliability: ")}
+            <span class="dx-semibold" style={{ color: trust.color }}>
+              {trust.text}
+            </span>
           </span>
-          {` — ${l.reliability_text}`}
+          {" — "}
+          {l.doubt_text ?? l.reliability_text}
         </span>
-        {p.updated !== null && <span>{Lf(" · dati aggiornati {age}", " · data updated {age}", { age: Fmt.age(p.updated) })}</span>}
       </div>
-      {l.doubt_text && (
-        <div class="caption td-card-doubt">
-          <TriangleExclamationPoint size={13} />
-          <span>{Lf("Da controllare in gioco: {doubt_text}.", "To check in game: {doubt_text}.", { doubt_text: l.doubt_text })}</span>
-        </div>
-      )}
       {why && <WhyPanel l={l} />}
     </div>
   );
@@ -1032,7 +1029,7 @@ function ResetLine(p: { l: ResetStockLineInfo; scale: RangeScale | null }) {
         {l.duration_hours !== null && <Chip text={`${l.duration_hours} h`} color="var(--secondary)" />}
         {l.best_weekday !== null && <Chip text={l.best_weekday} />}
       </span>
-      <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} point={!Fmt.hasBand(l.outcome) || store.simple()} />
+      <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} point={!Fmt.hasBand(l.outcome)} bar={!store.simple()} />
       {tip.pop(<TipLines title={l.name} lines={Fmt.outcomeTip(l.outcome, l.outcome.mean)} note={[l.why, l.risk_text]} />)}
     </button>
   );
@@ -1419,7 +1416,7 @@ function Line(p: { id: number; item: string; name: string; text: string; profit:
       <span class="dx-plan-tags">
         <PurposeChip kind="deal" />
       </span>
-      <OutcomeFigure o={p.outcome} fallback={p.profit} loss scale={p.scale} tip={false} point={p.outcome === undefined || store.simple()} />
+      <OutcomeFigure o={p.outcome} fallback={p.profit} loss scale={p.scale} tip={false} point={p.outcome === undefined} bar={!store.simple()} />
       {tip.pop(<TipLines title={p.name} lines={Fmt.outcomeTip(p.outcome, p.profit)} note={p.text} />)}
     </button>
   );
