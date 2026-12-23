@@ -19,8 +19,9 @@
 // see in the preview can be kept. Only the weeks still open are taken (the
 // current one and the one before); twelve weeks are kept.
 //
-// The brake counts the last requests of an address in memory only, by each
-// of Cloudflare's machines, as the feedback form's does.
+// The brake counts the last requests of an address, and the new players it
+// brought, in memory only, by each of Cloudflare's machines, as the feedback
+// form's does: an hour at most.
 
 import { ownPage, prefix64, readBody } from "./feedback.js";
 
@@ -28,9 +29,11 @@ export const VERSION = 1;
 export const OLDEST = "0.20.0";
 export const WEEKS_KEPT = 12;
 const MAX_BODY = 128 * 1024;
-const PAGE = 200; // cards in one page of the job's answer
+const PAGE = 100; // cards in one page of the job's answer
 const LIMIT = 12; // cards and deletions from one address…
 const LIMIT_MS = 10 * 60 * 1000; // …in this time
+const NEW_LIMIT = 3; // players the site does not know yet, from one address…
+const NEW_LIMIT_MS = 60 * 60 * 1000; // …in this time
 const LIMIT_KEPT = 2000;
 
 const HEADERS = {
@@ -245,17 +248,28 @@ const secretHash = async (id, key) => hash(`secret:${id}:${key}`);
 const ID = /^[A-Za-z0-9]{22}$/;
 const KEY = /^[A-Za-z0-9]{43}$/;
 
-const recent = new Map(); // address → when its last requests came
-function allowed(ip, now) {
+// Counts one more of an address in `map` (address → when the last ones came),
+// unless it had `limit` of them in the last `span`. The newest go last, so
+// that those past their time leave first and none is kept longer.
+function counted(map, ip, now, limit, span) {
   if (!ip) return true;
+  for (const [key, times] of map) {
+    if (now - times[times.length - 1] < span) break;
+    map.delete(key);
+  }
   const key = ip.includes(":") ? prefix64(ip) : ip;
-  const times = (recent.get(key) || []).filter((t) => now - t < LIMIT_MS);
-  if (times.length >= LIMIT) return false;
-  recent.delete(key);
-  recent.set(key, [...times, now]);
-  while (recent.size > LIMIT_KEPT) recent.delete(recent.keys().next().value);
+  const times = (map.get(key) || []).filter((t) => now - t < span);
+  if (times.length >= limit) return false;
+  map.delete(key);
+  map.set(key, [...times, now]);
+  while (map.size > LIMIT_KEPT) map.delete(map.keys().next().value);
   return true;
 }
+const recent = new Map();
+const joined = new Map();
+const allowed = (ip, now) => counted(recent, ip, now, LIMIT, LIMIT_MS);
+// One person's invented players would each be a voice, and fill the database.
+const mayJoin = (ip, now) => counted(joined, ip, now, NEW_LIMIT, NEW_LIMIT_MS);
 
 // ------------------------------------------------------------- the requests
 
@@ -288,6 +302,7 @@ async function take(request, env, now) {
   const [install, secret] = [await installHash(id), await secretHash(id, key)];
   const known = await db.prepare("SELECT secret FROM cards WHERE install = ? LIMIT 1").bind(install).first();
   if (known && known.secret !== secret) return refuse(403, "secret");
+  if (!known && !mayJoin(request.headers.get("CF-Connecting-IP"), now)) return refuse(429, "busy");
   const put = db.prepare("INSERT INTO cards (install, week, secret, card) VALUES (?, ?, ?, ?) ON CONFLICT (install, week) DO UPDATE SET card = excluded.card WHERE cards.secret = excluded.secret");
   await db.batch([...open.map((c) => put.bind(install, parseWeek(c.week), secret, JSON.stringify(c))), old(db, week)]);
   const held = await db.prepare("SELECT COUNT(*) AS n FROM cards WHERE install = ?").bind(install).first();
@@ -327,12 +342,11 @@ async function everything(request, env, now) {
     .bind(after ? after[1] : "", after ? Number(after[2]) : 0, PAGE)
     .all();
   const last = results[results.length - 1];
-  return answer(200, {
-    v: VERSION,
-    week: weekIndex(now),
-    cards: results.map((r) => ({ player: r.install, week: r.week, card: JSON.parse(r.card) })),
-    next: results.length === PAGE ? `${last.install}:${last.week}` : null,
-  });
+  // The cards are the text this function wrote: put together as they are
+  // (read and written again, a page would take more time than a request has).
+  const cards = results.map((r) => `{"player":"${r.install}","week":${r.week},"card":${r.card}}`);
+  const next = results.length === PAGE ? `"${last.install}:${last.week}"` : "null";
+  return new Response(`{"v":${VERSION},"week":${weekIndex(now)},"cards":[${cards.join(",")}],"next":${next}}`, { status: 200, headers: HEADERS });
 }
 
 export async function handle(request, env, now = Date.now()) {

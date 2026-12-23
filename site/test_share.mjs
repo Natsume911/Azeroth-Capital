@@ -186,14 +186,28 @@ await test("the job reads every card by pages, with its key alone", async () => 
   assert.equal((await handle(read("short"), { ...e, SHARE_READ_KEY: "short" }, NOW)).status, 403, "a key too short is none");
   assert.equal((await handle(read(READ), { ...e, SHARE_READ_KEY: READ + "\n" }, NOW)).status, 200, "a key pasted with the end of its line is the same key");
   const first = await (await handle(read(READ), e, NOW)).json();
-  assert.equal(first.cards.length, 200);
+  assert.equal(first.cards.length, 100);
   const second = await (await handle(read(READ, first.next), e, NOW)).json();
-  assert.equal(second.cards.length, 5);
-  assert.equal(second.next, null);
-  const players = new Set([...first.cards, ...second.cards].map((c) => c.player));
+  assert.equal(second.cards.length, 100);
+  const third = await (await handle(read(READ, second.next), e, NOW)).json();
+  assert.equal(third.cards.length, 5);
+  assert.equal(third.next, null);
+  const players = new Set([...first.cards, ...second.cards, ...third.cards].map((c) => c.player));
   assert.equal(players.size, 205);
   assert.ok([...players].every((p) => /^[0-9a-f]{40}$/.test(p)));
   assert.deepEqual(first.cards[0].card, GOOD.cards[1]);
+});
+
+await test("one address brings three new players an hour, and the ones known go on", async () => {
+  const e = env();
+  const one = (i) => ({ ...GOOD, id: `Flood${String(i).padStart(17, "0")}` });
+  const same = { headers: { "CF-Connecting-IP": "203.0.113.77" } };
+  const got = [];
+  for (let i = 0; i < 100; i++) got.push((await handle(post(one(i), same), e, NOW + i * 60_000)).status);
+  assert.equal(got.filter((s) => s === 200).length, 6, "in a hundred minutes");
+  assert.equal(e.SHARE_DB.raw.prepare("SELECT COUNT(DISTINCT install) AS n FROM cards").get().n, 6);
+  assert.equal((await handle(post(one(0), same), e, NOW + 100 * 60_000)).status, 200, "a player already there");
+  assert.equal((await handle(post(one(200), { headers: { "CF-Connecting-IP": "203.0.113.78" } }), e, NOW + 100 * 60_000)).status, 200, "another address");
 });
 
 await test("another site's page, a flood and a broken database get nothing", async () => {
