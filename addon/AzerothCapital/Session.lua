@@ -819,7 +819,8 @@ function S.Card()
 	else
 		local age = S.DataAgeHours()
 		if age and age > STALE_HOURS then
-			card.note = ORANGE .. string.format(ns.T("Dati dell'app di %d ore fa: aprila, poi Sincronizza (/ac sync).", "The app's data is %d hours old: open it, then Sync (/ac sync)."), math.floor(age)) .. "|r"
+			card.note = ORANGE .. (age < 48 and string.format(ns.T("Dati dell'app di %d ore fa: aprila, poi Sincronizza (/ac sync).", "The app's data is %d hours old: open it, then Sync (/ac sync)."), math.floor(age))
+				or string.format(ns.T("Dati dell'app di %d giorni fa: aprila, poi Sincronizza (/ac sync).", "The app's data is %d days old: open it, then Sync (/ac sync)."), math.floor(age / 24))) .. "|r"
 		end
 	end
 	return card

@@ -361,6 +361,36 @@ do
 	ns.Touch()
 end
 
+-- ------------------------------------------------------- words that fit
+do
+	-- Ages: hours up to two days, then days.
+	AzerothCapitalAppData = { version = 3, generated = mock.now - 30 * 3600, market = ns.Scan.Market(), prices = {}, crafts = {}, shopping = {}, posts = {}, deals = {}, notices = {} }
+	ns.Touch()
+	check(has(S.Card().note, "The app's data is 30 hours old"), "thirty hours: in hours: " .. tostring(S.Card().note))
+	AzerothCapitalAppData.generated = mock.now - 10 * 86400
+	ns.Touch()
+	check(has(S.Card().note, "The app's data is 10 days old"), "ten days: in days: " .. tostring(S.Card().note))
+	AzerothCapitalAppData = nil
+	ns.Touch()
+	-- The news name the terminal's tabs and views as they are written on it.
+	local names = {}
+	for _, list in ipairs({ T.GROUPS, T.TABS or {} }) do
+		for _, g in ipairs(list) do for _, l in ipairs(g.label) do names[l] = true end end
+	end
+	for _, lang in ipairs({ "it", "en" }) do
+		ns.SetLanguage(lang)
+		for _, action in ipairs({ "sell", "production" }) do
+			local text, n = ns.News.ActionText(action), 0
+			for name in tostring(text):match(": (.+)%.$"):gmatch("[^,]+") do
+				name, n = name:gsub("^%s+", ""), n + 1
+				check(names[name], lang .. ", " .. action .. ": a tab with that name: " .. name)
+			end
+			check(n == 2, lang .. ", " .. action .. ": the tab and the view in it")
+		end
+	end
+	ns.SetLanguage("en")
+end
+
 C_Item.GetItemCount = countBefore
 C_TradeSkillUI.GetBaseProfessionInfo = professionBefore
 ns.History.Sales = salesBefore
