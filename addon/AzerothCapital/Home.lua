@@ -398,19 +398,20 @@ end
 -- after a week to count the gain at them: Guard.lua G.LevelPrice); "unpaid"
 -- when nobody is known to have bought it at this house (History.lua
 -- H.Bought), with too few on sale to say it sells (under the bargains'
--- least sales a day), or for H.MARKUP times its cost however many are (one
--- player can list ten). The app never makes a line that earns more than its
+-- least sales a day), or, for a craft, for H.MARKUP times its cost however
+-- many are (one player can list ten; goods held, `held`, cost nothing: a
+-- herb fetches a hundred times what a merchant pays). The app never makes a line that earns more than its
 -- cost, or one at twice the usual price, the next move (doubt.rs `RETURN`,
 -- `SPIKE`).
 H.MARKUP, H.SPIKE = 10, 2
-function H.Doubt(item, gain, cost, ask, day)
+function H.Doubt(item, gain, cost, ask, day, held)
 	local N3 = ns.History
 	if not (N3 and N3.Bought and N3.Usual) or gain <= cost then return nil end
 	local usual, from = N3.Usual(item)
 	if from == "pack" and num(ask) > usual * H.SPIKE then return "dear", usual end
 	if N3.Bought(item) then return nil end
 	day = day or salesOf(item)
-	return (num(day) < (N3.DEAL and N3.DEAL.sold or 5) or gain > cost * H.MARKUP) and "unpaid" or nil
+	return (num(day) < (N3.DEAL and N3.DEAL.sold or 5) or not held and gain > cost * H.MARKUP) and "unpaid" or nil
 end
 
 function H.OwnCrafts(out)

@@ -1401,7 +1401,7 @@ local function bagActivities(out)
 		-- (A price to check, H.Doubt, counts for ten times a
 		-- merchant's at most, as a resale's: Resale.lua R.MARKUP.)
 		local each, vendor = floor(num(l.market or l.normal) * (1 - cut)), num(G2 and G2.VendorPrice and G2.VendorPrice(l.i))
-		if H and H.Doubt and H.Doubt(l.i, each, vendor, l.market or l.normal) then each = math.min(each, vendor * H.MARKUP) end
+		if H and H.Doubt and H.Doubt(l.i, each, vendor, l.market or l.normal, nil, true) then each = math.min(each, vendor * H.MARKUP) end
 		sell, lines = sell + each * num(l.n), lines + 1
 		first = first or l.i
 		local d = G2 and G2.Duration and G2.Duration(l.i, l.n, l.normal)
