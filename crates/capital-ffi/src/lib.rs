@@ -1106,6 +1106,30 @@ impl AzerothEngine {
         Ok(self.inner.set_item_excluded(item_id, excluded)?)
     }
 
+    // ------------------------------------------------------ shared results
+
+    /// Where the sharing of results stands. Nothing is sent before a yes.
+    pub fn share_status(&self) -> Result<ShareStatus> {
+        Ok(self.inner.share_status()?.into())
+    }
+
+    /// The player's answer, asked once; Settings changes it.
+    pub fn share_answer(&self, yes: bool) -> Result<()> {
+        Ok(self.inner.share_answer(yes)?)
+    }
+
+    /// What is sent, as readable JSON.
+    pub fn share_preview(&self) -> Result<String> {
+        Ok(self.inner.share_preview()?)
+    }
+
+    /// Stops sharing and asks the site to delete every card of this install.
+    pub fn share_delete(&self) -> Result<()> {
+        Ok(self.inner.share_delete()?)
+    }
+
+    // ------------------------------------------------------------ the goal
+
     /// Sets the gold goal (copper) and its deadline (Unix time, the end of
     /// the chosen day); either `None` removes it.
     pub fn set_goal(&self, goal: Option<i64>, deadline: Option<i64>) -> Result<()> {

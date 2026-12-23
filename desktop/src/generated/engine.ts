@@ -3224,6 +3224,15 @@ export interface ZeroGoalInfo {
   notes: string[];
 }
 
+/** Where the sharing of results stands (Settings, and the question asked once): `open` the site takes cards and this version may ask, `asked` the player answered, `on` they said yes, `last_sent` when a card was last taken (Unix time), `cards` the weekly cards this install has there. */
+export interface ShareStatus {
+  open: boolean;
+  asked: boolean;
+  on: boolean;
+  last_sent: number | null;
+  cards: number;
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
@@ -3294,6 +3303,10 @@ export const engine = {
   goal: () => call<GoldGoalInfo | null>("goal", {}),
   skipMove: (key: string) => call<null>("skip_move", { key: key }),
   setItemExcluded: (itemId: number, excluded: boolean) => call<null>("set_item_excluded", { item_id: itemId, excluded: excluded }),
+  shareStatus: () => call<ShareStatus>("share_status", {}),
+  shareAnswer: (yes: boolean) => call<null>("share_answer", { yes: yes }),
+  sharePreview: () => call<string>("share_preview", {}),
+  shareDelete: () => call<null>("share_delete", {}),
   setGoal: (goal: number | null, deadline: number | null) => call<null>("set_goal", { goal: goal, deadline: deadline }),
   goalChoices: () => call<GoalChoiceInfo[]>("goal_choices", {}),
   setProfessionGoal: (characterId: string, profession: string, deadline: number) => call<null>("set_profession_goal", { character_id: characterId, profession: profession, deadline: deadline }),

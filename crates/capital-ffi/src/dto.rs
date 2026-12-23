@@ -6372,3 +6372,22 @@ impl From<engine::zero::ZeroGoalView> for ZeroGoalInfo {
         }
     }
 }
+
+/// Where the sharing of results stands (Settings, and the question asked
+/// once): `open` the site takes cards and this version may ask, `asked` the
+/// player answered, `on` they said yes, `last_sent` when a card was last
+/// taken (Unix time), `cards` the weekly cards this install has there.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ShareStatus {
+    pub open: bool,
+    pub asked: bool,
+    pub on: bool,
+    pub last_sent: Option<i64>,
+    pub cards: u32,
+}
+
+impl From<engine::share::ShareStatus> for ShareStatus {
+    fn from(s: engine::share::ShareStatus) -> Self {
+        ShareStatus { open: s.open, asked: s.asked, on: s.on, last_sent: s.last_sent, cards: s.cards }
+    }
+}
