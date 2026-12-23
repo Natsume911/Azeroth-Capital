@@ -171,6 +171,22 @@ do
 	check(stock[2].i == 765 and stock[2].action == "sell", "the next most valuable")
 	check(stock[3].i == 3371 and stock[3].action == "vendor" and stock[3].unit == 1, "what a merchant pays more for goes to the merchant")
 	check(#T.LocalStock(2) == 2, "as many lines as asked")
+	-- Four parts of one draw ask for it: worked out once, and again when the
+	-- bags change; a shorter list cuts nothing from the whole one.
+	local outlets, outlet = 0, ns.Guard.Outlet
+	ns.Guard.Outlet = function(...) outlets = outlets + 1 return outlet(...) end
+	ns.Touch()
+	local all = #T.LocalStock()
+	local once = outlets
+	check(#T.LocalStock(1) == 1 and #T.LocalStock() == all and all == 3 and outlets == once and once > 0, "the bags' goods weighed once a draw: " .. outlets .. " against " .. once)
+	local bag = mock.containers[0]
+	mock.containers[0] = {}
+	mock.fire("BAG_UPDATE_DELAYED")
+	check(#T.LocalStock() < all, "sold or posted: gone from the list")
+	mock.containers[0] = bag
+	mock.fire("BAG_UPDATE_DELAYED")
+	check(#T.LocalStock() == all, "and back")
+	ns.Guard.Outlet = outlet
 	-- Bound items, variants and items with no price here are left out.
 	for _, l in ipairs(stock) do check(l.i ~= 6948 and l.i ~= 7909, "no bound item nor variant: " .. l.i) end
 

@@ -662,9 +662,9 @@ end
 -- you keep (/ac keep: NativeAuction.lua A.Kept) or never want offered.
 -- Second value: what is left out for your professions, with its price here,
 -- the most valuable first.
-function T.LocalStock(limit)
+local function localStock()
 	local G = ns.Guard
-	if not (C_Container and G) then return {} end
+	if not (C_Container and G) then return { out = {} } end
 	local N = ns.Native
 	local needed = N and N.NeededNow and N.NeededNow() or {}
 	local A = ns.NativeAuction
@@ -700,8 +700,15 @@ function T.LocalStock(limit)
 	end
 	table.sort(out, function(a, b) return a.value > b.value end)
 	table.sort(yours, function(a, b) return a.value > b.value end)
-	while limit and #out > limit do table.remove(out) end
-	return out, yours
+	return { out = out, yours = yours }
+end
+function T.LocalStock(limit)
+	-- (Asked four times by one draw of the bar or of Today.)
+	local v = ns.Memo("terminal.stock", localStock)
+	if not limit or #v.out <= limit then return v.out, v.yours end
+	local out = {}
+	for i = 1, limit do out[i] = v.out[i] end
+	return out, v.yours
 end
 
 -- The recipes this character knows that pay, the best first, those that pay

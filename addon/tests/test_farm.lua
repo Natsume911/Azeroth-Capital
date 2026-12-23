@@ -363,6 +363,44 @@ do
 	G.Clear()
 end
 
+-- ------------------------------------------- the trades it lacks, kept
+
+do
+	-- Herbs a character without herbalism would gather: a kill changes
+	-- nothing in what they are worth, so the bar's draw at each one does not
+	-- work them all out again.
+	mock.player.level = 20
+	world.W.o990901 = { "Peacebloom", 1429, 500, 500, 0, 0, 40, 0, 0, 40, 40, 0, 0, 0, 1 }
+	world.D.o990901 = { FANG, 40, 40 }
+	for _, v in ipairs({ "o990901", 500, 500 }) do world.F[1429][#world.F[1429] + 1] = v end
+	at(1429)
+	db.scan = { at = mock.now - 200, market = ns.Scan.Market(), listings = 40, items = { [FANG] = { 100, 40, 20, 100 } } }
+	W.cache = {}
+	ns.Touch()
+	W.NewSkillSpots(20)
+	frames()
+	local rows = W.NewSkillSpots(20)
+	check(#rows == 1 and rows[1].key == "o990901" and rows[1].needs == "herbalism", "the herb a new herbalist would gather: " .. #rows)
+	local asked, value = 0, W.KillValue
+	W.KillValue = function(...) asked = asked + 1 return value(...) end
+	mock.now = mock.now + 5
+	mock.fire("LOOT_CLOSED")
+	check(W.NewSkillSpots(20) == rows and asked == 0, "after a kill: the same list, nothing worked out again: " .. asked)
+	-- Its price, the skill or the minute changes: worked out again.
+	local worth = rows[1].v.per_kill
+	db.scan = { at = mock.now, market = ns.Scan.Market(), listings = 40, items = { [FANG] = { 900, 40, 20, 900 } } }
+	ns.Touch()
+	W.NewSkillSpots(20)
+	frames()
+	rows = W.NewSkillSpots(20)
+	check(rows[1] and rows[1].v.per_kill > worth * 2, "a new scan: at the new price")
+	local profs, info = GetProfessions, GetProfessionInfo
+	GetProfessions = function() return 1 end
+	GetProfessionInfo = function() return "Herbalism", 0, 1, 75 end
+	check(#W.NewSkillSpots(20) == 0, "herbalism taken up: no longer one it lacks")
+	GetProfessions, GetProfessionInfo, W.KillValue = profs, info, value
+end
+
 check(ns.lastError == nil, "no error recorded: " .. tostring(ns.lastError))
 io.write(string.format("farm tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

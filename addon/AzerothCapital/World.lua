@@ -1440,18 +1440,27 @@ end
 -- The herbs and veins a new gatherer would gather in the professions the
 -- character lacks (W.NEW_SKILL), wherever they are within its reach: what
 -- the goal's «taking up herbalism» counts. The best of each first by what
--- one is worth; { key, map, x, y, needs, v, place }.
+-- one is worth; { key, map, x, y, needs, v, place }. Kept as W.FarmSpots'
+-- list is: nothing in it changes with a kill.
+local newSkill = {}
 function W.NewSkillSpots(level)
 	local d = W.Ensure()
 	if not d then return {} end
 	level = tonumber(level) or (UnitLevel and UnitLevel("player")) or 1
 	local have, maps, out = professions(), {}, {}
+	local ranks = {}
+	for slug, rank in pairs(have) do ranks[#ranks + 1] = slug .. rank end
+	table.sort(ranks)
+	local c, sign, was = kept(), level .. "|" .. table.concat(ranks, ","), newSkill
+	if was.c == c and was.sign == sign and ns.Now() - was.at < 60 and not was.again then return was.rows end
 	for m in pairs(d.F) do maps[#maps + 1] = m end
 	table.sort(maps)
 	local aside = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
+	local again = false
 	for _, x in ipairs(candidates(d, maps, level, have, true, {}, aside)) do
 		if x.needs then
 			local v = W.KillValue(x.key)
+			again = again or v == nil or v.pending
 			if v and v.own > 0 then
 				x.v, x.zone = v, zoneName(x.map)
 				x.place = place(d.W[x.key][1], x.map, x.x, x.y)
@@ -1464,6 +1473,7 @@ function W.NewSkillSpots(level)
 		return a.key < b.key
 	end)
 	for k = #out, W.TOP + 1, -1 do out[k] = nil end
+	newSkill = { rows = out, c = kept(), sign = sign, at = ns.Now(), again = again }
 	return out
 end
 
