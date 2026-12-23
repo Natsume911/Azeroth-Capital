@@ -257,7 +257,7 @@ do
 		local market, marketGoal, box = said(1500, "own")
 		local net, goal, boxed = said(1000, "pack")
 		check(market and net and net < 20 * 1000 and net > 0.6 * market and market > 20 * 1300, "twenty at 15s, usually 10s by the starting prices: said to bring what 10s do: " .. tostring(net) .. ", not " .. tostring(market))
-		check(goal == 20 * 950 and marketGoal > goal, "the goal counts the same: " .. tostring(goal) .. " " .. tostring(marketGoal))
+		check(goal == net and marketGoal > goal, "the goal counts the same: " .. tostring(goal) .. " " .. tostring(marketGoal))
 		check(box == boxed and box == 1499, "the price written is the market's: " .. tostring(boxed))
 		check(said(2000, "pack") == market, "a market under the starting price: the market's")
 		H.Usual, AzerothCapitalDB.history = usual, history

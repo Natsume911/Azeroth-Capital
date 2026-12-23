@@ -77,7 +77,7 @@ function U.Toggle() return U.SetOn(not U.On()) end
 
 -- The bar's two lines for the one action: its title; then, for one with
 -- a figure (an opportunity, the app's plan's step), what it brings, how
--- long and the gold an hour, and always the gold this session made.
+-- long and the gold an hour, and the gold this session made, if any.
 function U.Lines(hero)
 	local X = Th.X
 	local H = ns.Home
@@ -95,8 +95,12 @@ function U.Lines(hero)
 	end
 	local S = ns.Session
 	local gold = S and S.SessionGold and S.SessionGold()
-	parts[#parts + 1] = gold and string.format(ns.T("in questa sessione %s", "this session %s"), ((gold:sub(1, 1) == "-") and X.loss or X.gain) .. gold .. "|r")
-		or ns.T("in questa sessione: ancora niente", "this session: nothing yet")
+	-- (Nothing yet is said only where it has room: with no figures before it.)
+	if gold then
+		parts[#parts + 1] = string.format(ns.T("in questa sessione %s", "this session %s"), ((gold:sub(1, 1) == "-") and X.loss or X.gain) .. gold .. "|r")
+	elseif #parts == 0 then
+		parts[1] = ns.T("in questa sessione: ancora niente", "this session: nothing yet")
+	end
 	return title, table.concat(parts, "  ·  ")
 end
 

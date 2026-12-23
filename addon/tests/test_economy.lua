@@ -245,6 +245,7 @@ do
 	AzerothCapitalAppData.prices[SHARD] = { 18950, 18950, 30 }
 	table.insert(mock.containers[0], { itemID = SHARD, stackCount = 2 })
 	counts[SHARD] = 2
+	mock.fire("BAG_UPDATE_DELAYED")
 	local shard = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)
 	check(shard and shard.sell and #shard.sell.lines == 1 and shard.sell.lines[1].i == SHARD and shard.sell.covers and has(shard.text, "ne mancano 1s 93c. Vendi prima 2 Large Radiant Shard (circa "),
 		"what the bags hold that fetches the most, first: " .. tostring(shard and shard.text))

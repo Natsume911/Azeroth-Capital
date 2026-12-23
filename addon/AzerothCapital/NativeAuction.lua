@@ -1269,11 +1269,11 @@ end
 
 local function paintBagsSoon() soon("bagcorners", A.PaintBags, 0.1) end
 
--- What the lists offer changed by a choice of the player's (Never.lua):
--- the strip and the corners follow, while the house is open.
+-- What is offered changed (A.Keep, Never.lua): the strip and the corners
+-- follow, while the house is open.
 function A.Refresh()
 	if not (ns.Items and ns.Items.AuctionOpen()) then return end
-	A.RefreshChips()
+	soon("chips", A.RefreshChips, 0.1)
 	paintBagsSoon()
 end
 
@@ -1294,7 +1294,7 @@ function A.Keep(itemID, on)
 		end
 	end
 	if ns.Touch then ns.Touch() end
-	if ns.Items and ns.Items.AuctionOpen() then paintBagsSoon() end
+	A.Refresh()
 	return true
 end
 
@@ -1359,9 +1359,9 @@ local function judgedOn(info)
 		if not (s and s.market == S.Market()) then return nil end
 		return "variant", { flat = (type(flat) == "table" and #flat > 0) and flat or { min, 1 } }
 	end
-	local s = S.Last()
+	local s = S.ForHouse(S.Market())
 	local p = s and s.items and s.items[id]
-	if not (type(p) == "table" and s.market == S.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600) then return nil end
+	if not (type(p) == "table" and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600) then return nil end
 	if liveAt and (tonumber(s.at) or 0) <= liveAt then return nil end
 	return "scan", s
 end

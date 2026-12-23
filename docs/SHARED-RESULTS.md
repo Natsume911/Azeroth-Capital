@@ -63,7 +63,7 @@ The site leads to its share page only once the version players can download has 
 
 ### learned.json
 
-The file goes on the draft release `market-data`, beside the market's files. At each release the addon takes its paces from it (`scripts/release-prices.sh`: they go beside the starting prices), and the website its page every hour.
+The file goes on the draft release `market-data`, beside the market's files. At each release the addon takes from it the paces measured by ten players or more (`scripts/release-prices.sh`: they go beside the starting prices), and the website its page every hour.
 
 | Key | What |
 | --- | --- |

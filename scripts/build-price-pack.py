@@ -150,6 +150,9 @@ def text_of(items):
 
 # The bounds of a pace an hour.
 PACE_BOUNDS = (1, 1000)
+# The players a pace needs before the addon uses it: the website shows one
+# from three on, but there it is read beside how many they are.
+PACE_PLAYERS = 10
 PACE_RANGE = (2 / 3, 1.5)  # the range of a figure that gives none (World.lua W.TYPICAL_LOW, W.TYPICAL_HIGH)
 
 
@@ -157,18 +160,18 @@ def read_learned(path):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
 def pace_figure(v):
     """[pace, low, high] of a figure of learned.json ({ "hour", "low",
-    "high" }), whole numbers; None when it is not one or is out of bounds:
-    the addon keeps the pace in use."""
+    "high", "players" }), whole numbers; None when it is not one, is out of
+    bounds or comes from too few: the addon keeps the pace in use."""
     def number(x):
-        return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
+        return x if isinstance(x, (int, float)) and not isinstance(x, bool) and -math.inf < x < math.inf else None
     pace, low, high = (number(v.get(k)) for k in ("hour", "low", "high")) if isinstance(v, dict) else (None,) * 3
-    if pace is None or not PACE_BOUNDS[0] <= pace <= PACE_BOUNDS[1]:
+    if pace is None or not PACE_BOUNDS[0] <= pace <= PACE_BOUNDS[1] or (number(v.get("players")) or 0) < PACE_PLAYERS:
         return None
     low = pace * PACE_RANGE[0] if low is None or not 0 < low <= pace else low
     high = pace * PACE_RANGE[1] if high is None or high < pace else min(high, PACE_BOUNDS[1])

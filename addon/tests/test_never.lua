@@ -316,5 +316,36 @@ do
 	AzerothCapitalAppData = nil
 end
 
+-- ------------------------------------- the game's auction house, open
+-- Chosen with the house open: the strip over the search and the green
+-- corners in the bags follow by themselves, without another event.
+do
+	db.never = nil
+	mock.containers[0] = { { itemID = LION, stackCount = 3 } }
+	mock.installBlizzardFrames():Show()
+	AzerothCapitalAppData = { generated = mock.now, market = ns.Scan.Market(), prices = { [PEACE] = { 100, 110, 50 }, [EARTH] = { 100, 110, 50 }, [LION] = { 900, 950, 50 } }, deals = {}, chars = { [guid] = {
+		plan = { gold = 100000 }, crafts = {}, deals = {}, leveling = {},
+		shopping = { { i = PEACE, n = 5, max = 120, name = "Peacebloom" }, { i = EARTH, n = 10, max = 120, name = "Earthroot" } },
+		posts = { { i = LION, n = 3, min = 800, normal = 900, max = 1200, name = "Elixir of Lion's Strength" } } } } }
+	ns.Char().money = 100000
+	ns.Touch()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local function strip()
+		local out = {}
+		for _, b in ipairs(A.bar.chips) do if b:IsShown() then out[#out + 1] = b.entry.i end end
+		return table.concat(out, " ")
+	end
+	A.PaintBags()
+	check(strip() == PEACE .. " " .. EARTH and A.marked == 1, "two materials on the strip, the elixir marked in the bags: " .. strip() .. " / " .. tostring(A.marked))
+	N.Set(PEACE, true)
+	check(strip() == tostring(EARTH), "never this item: off the strip at once: " .. strip())
+	N.Set(LION, true)
+	check(A.marked == 0, "and no green corner on it: " .. tostring(A.marked))
+	N.Set(PEACE, false)
+	N.Set(LION, false)
+	check(strip() == PEACE .. " " .. EARTH and A.marked == 1, "allowed again: back at once: " .. strip() .. " / " .. tostring(A.marked))
+	AzerothCapitalAppData = nil
+end
+
 io.write(string.format("never tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

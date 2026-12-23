@@ -510,13 +510,13 @@ end
 ns.TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
 ns.CROSS = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:0|t"
 
--- Upper case that keeps the Italian accents ("più" → "PIÙ", not "PIù":
--- string.upper changes single bytes only).
-local ACCENTS = { ["à"] = "À", ["è"] = "È", ["é"] = "É", ["ì"] = "Ì", ["ò"] = "Ò", ["ù"] = "Ù" }
+-- Upper case with the accents too ("più" → "PIÙ", "où ça" → "OÙ ÇA", "für"
+-- → "FÜR": string.upper changes single bytes only). From à to þ the capital
+-- is 32 before, but for ÷; œ is on its own.
 function ns.Upper(s)
 	s = string.upper(tostring(s or ""))
-	for low, up in pairs(ACCENTS) do s = s:gsub(low, up) end
-	return s
+	s = s:gsub("\195([\160-\182\184-\190])", function(c) return "\195" .. string.char(c:byte() - 32) end)
+	return (s:gsub("\197\147", "\197\146"))
 end
 
 -- The record of the logged-in character, created on first use.

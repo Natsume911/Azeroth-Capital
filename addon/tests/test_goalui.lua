@@ -268,6 +268,28 @@ do
 	fighting = false
 	T.ShowTab("today")
 	check(sims > worked, "after the fight: worked out")
+	-- The work takes longer than half a minute (many fights, few frames a
+	-- second) and the bar is drawn all along: one round of it, not one more
+	-- each half minute.
+	local function round(draws)
+		mock.now = mock.now + G.ODDS_EVERY + 1
+		mock.player.money = mock.player.money + 2 * GOLD
+		ns.Touch()
+		worked, held = sims, {}
+		for _ = 1, draws do
+			T.Refresh()
+			mock.now = mock.now + 31
+			ns.Touch()
+		end
+		frames()
+		held = nil
+		return sims - worked
+	end
+	local one = round(1)
+	local four = round(4)
+	check(one >= 1 and four == one, "drawn for two minutes while the odds are worked out: once: " .. four .. " simulations against " .. one)
+	T.Refresh()
+	check(not G.Shown().pending, "and the odds are there")
 	mock.player.money = 1
 	ns.Touch()
 	mock.now = mock.now + G.ODDS_EVERY + 1
