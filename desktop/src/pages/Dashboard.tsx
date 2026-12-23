@@ -1,6 +1,8 @@
 // The Overview: net worth, events, gold over time, alerts, stock, the
 // market's trend, cooldowns, the best crafts and buys, the characters.
-// Ported from the Mac app's DashboardView.swift.
+// Before the first character, "Connect the game" and what the prices alone
+// say: no figure of zero for what is not known. Ported from the Mac app's
+// DashboardView.swift.
 
 import "./Dashboard.css";
 import { useState } from "preact/hooks";
@@ -29,14 +31,18 @@ import {
 import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
+import { useDashboard, useStage } from "../dashboard";
 import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo, type TrendMoverInfo } from "../generated/engine";
 import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, OutcomeFigure, Panel, Segmented, Spinner, TileGrid, rangeScale } from "../components/ui";
 import { TimeChart } from "../components/charts";
-import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, StockRow } from "./DashboardParts";
+import { ConnectCard, PricesAlone } from "./Connect";
+import { GoldLink, countdown, dateOnly, dayStart, eventIcon, measured, openCrafting, refreshNow, StockRow } from "./DashboardParts";
 
 export function DashboardPage() {
-  const dash = useLoad(() => engine.dashboard(market()), [], { quiet: true });
-  const d = dash.data;
+  useStore();
+  const dash = useDashboard();
+  const { stage, data: d } = useStage();
+  if (stage === "connect") return <Unconnected d={d} />;
   if (!d && dash.loading) {
     return (
       <div class="page">
@@ -46,29 +52,35 @@ export function DashboardPage() {
       </div>
     );
   }
-  if (d && (d.quote_count > 0 || d.characters.length > 0)) return <Overview d={d} />;
+  if (d) return <Overview d={d} />;
   return (
     <div class="page fill">
       <EmptyState art="scale"
         icon={ChartLine}
-        title={L("Benvenuto in Azeroth Capital", "Welcome to Azeroth Capital")}
-        message={
-          <>
-            {L("Scarica i prezzi del tuo mercato con Aggiorna, poi installa l'addon e importa i tuoi personaggi da ", "Download your market's prices with Refresh, then install the addon and import your characters from ")}
-            <a onClick={() => store.openSettings("gioco")}>{L("Impostazioni", "Settings")}</a>
-            {L(". Puoi anche esplorare la demo.", ". You can also explore the demo.")}
-          </>
-        }
+        title={L("La panoramica non si è caricata", "The overview did not load")}
+        message={L("Aggiorna il mercato per riprovare.", "Refresh the market to try again.")}
         action={{ title: L("Aggiorna il mercato", "Refresh the market"), run: refreshNow }}
       />
     </div>
   );
 }
 
+/** The Overview before the first character: what connects the game, and what the prices and the calendar say meanwhile. */
+function Unconnected(p: { d: Dashboard | undefined }) {
+  const events = useLoad(() => engine.upcomingEvents(market()), [], { quiet: true });
+  const list = events.data ?? [];
+  return (
+    <div class="page">
+      <ConnectCard data={p.d} />
+      <PricesAlone data={p.d} />
+      {list.some((e) => e.kind !== "reset") && <EventsPanel events={list} />}
+      {p.d && p.d.top_crafts.length > 0 && <TopCrafts d={p.d} />}
+    </div>
+  );
+}
+
 function Overview(p: { d: Dashboard }) {
   const d = p.d;
-  const { app } = useStore();
-  const [setupDismissed, setSetupDismissed] = useState(() => localStorage.getItem("setupDismissed") === "true");
   const [wealthDays, setWealthDays] = useState(30);
   const gold = useLoad(() => engine.goldToday(dayStart()), []);
   const trend = useLoad(() => engine.marketTrend(market()), []);
@@ -77,21 +89,11 @@ function Overview(p: { d: Dashboard }) {
   const events = useLoad(() => engine.upcomingEvents(market()), []);
   const wealth = useLoad(() => engine.goldHistory(wealthDays), [wealthDays]);
 
-  const setupDone = d.quote_count > 0 && !!app?.wow_folder && app?.addon_status === "current" && app?.last_game_sync != null;
   const eventList = events.data ?? [];
   const wealthPoints = wealth.data ?? [];
 
   return (
     <div class="page">
-      {app && !setupDismissed && !app.demo && !setupDone && (
-        <SetupPanel
-          d={d}
-          onHide={() => {
-            localStorage.setItem("setupDismissed", "true");
-            setSetupDismissed(true);
-          }}
-        />
-      )}
       <div class="dx-kpis">
         <TileGrid>
           <MetricTile
@@ -261,50 +263,6 @@ function EventItem(p: { i: EventItemInfo }) {
       )}
       {change}
     </button>
-  );
-}
-
-// ------------------------------------------------------------ first steps
-
-function SetupPanel(p: { d: Dashboard; onHide: () => void }) {
-  const { app } = useStore();
-  if (!app) return null;
-  const folder = app.wow_folder !== null;
-  return (
-    <Panel title={L("Primi passi", "First steps")} trailing={<GoldLink onClick={p.onHide}>{L("Nascondi", "Hide")}</GoldLink>}>
-      <div class="dx-setup">
-        <SetupStep done={p.d.quote_count > 0} title={L("Prezzi del mercato scaricati", "Market prices downloaded")} detail={L("Premi Aggiorna (Ctrl+R).", "Press Refresh (Ctrl+R).")}>
-          <button class="btn" onClick={refreshNow}>
-            {L("Aggiorna", "Refresh")}
-          </button>
-        </SetupStep>
-        <SetupStep done={folder} title={L("Cartella del gioco scelta", "Game folder chosen")} detail={L("La cartella _forever_ dentro World of Warcraft.", "The _forever_ folder inside World of Warcraft.")}>
-          <button class="btn" onClick={chooseGameFolder}>
-            {L("Scegli…", "Choose…")}
-          </button>
-        </SetupStep>
-        <SetupStep done={app.addon_status === "current"} title={L("Addon installato", "Addon installed")} detail={L("Poi in gioco attivalo in AddOns, nella schermata dei personaggi.", "Then enable it in game under AddOns, on the character screen.")}>
-          {folder && (
-            <button class="btn" onClick={installAddon}>
-              {L("Installa", "Install")}
-            </button>
-          )}
-        </SetupStep>
-        <SetupStep
-          done={app.last_game_sync !== null}
-          title={L("Primo salvataggio dal gioco", "First save from the game")}
-          detail={L(
-            "Entra con un personaggio, apri banca e posta, poi scrivi /reload: l'app importa tutto da sola.",
-            "Log in with a character, open the bank and the mailbox, then type /reload: the app imports everything by itself.",
-          )}
-        />
-        <SetupStep done={app.has_credentials} title={L("Account Battle.net (facoltativo)", "Battle.net account (optional)")} detail={L("Tutti i personaggi dell'account, con livelli e ricette.", "Every character of the account, with levels and recipes.")}>
-          <button class="btn" onClick={() => store.openSettings("battlenet")}>
-            {L("Impostazioni", "Settings")}
-          </button>
-        </SetupStep>
-      </div>
-    </Panel>
   );
 }
 

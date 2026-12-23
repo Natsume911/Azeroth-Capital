@@ -1,0 +1,128 @@
+// Where a player stands between the first launch and the first plan, worked
+// out in one place (no page guesses it): what the first window proposes,
+// what Today opens with, what the "Connect the game" card asks next, which
+// setup step a page may still name, and when the question about sharing
+// results may be put. Pure functions: scripts/desktop-start-check.ts tests
+// them. The Mac app's Support/Start.swift is the same.
+
+/** The part of the dashboard's answer these rules read. */
+export interface KnownData {
+  quote_count: number;
+  characters: { profile_only: boolean }[];
+}
+
+/** What is known at a moment; `data` undefined: the engine has not answered yet. */
+export interface StartFacts {
+  demo: boolean;
+  /** The app is downloading or working. */
+  busy: boolean;
+  data: KnownData | undefined;
+  /** The game's folder is known. */
+  folder: boolean;
+  /** `unknown`, `missing`, `outdated`, `world_missing` or `current`. */
+  addon: string;
+  /** The app reads the game's saves by itself. */
+  autoSync: boolean;
+}
+
+/**
+ * A character the addon read: gold, bags, recipes. One known only from its
+ * Battle.net profile has none of these, so nothing can be planned for it.
+ */
+export function hasCharacter(d: KnownData | undefined): boolean {
+  return !!d && d.characters.some((c) => !c.profile_only);
+}
+
+/**
+ * What Today opens with: `loading` while the engine has not answered (then
+ * no page says that something is missing), `connect` without a character,
+ * `ready` otherwise.
+ */
+export type Stage = "loading" | "connect" | "ready";
+
+export function stage(f: StartFacts): Stage {
+  if (f.demo) return "ready";
+  if (!f.data) return "loading";
+  return hasCharacter(f.data) ? "ready" : "connect";
+}
+
+/**
+ * What the card's button does now: `connect` (find the game, put the addon
+ * in it), `read` (the addon is there and the player reads the saves by
+ * hand), `wait` (the rest is done in game: nothing to press here).
+ */
+export function connectStep(f: StartFacts): "connect" | "read" | "wait" {
+  if (!f.folder || f.addon !== "current") return "connect";
+  return f.autoSync ? "wait" : "read";
+}
+
+/** The prices' line on the card: in, on their way, or not there (the download failed or was never made). */
+export function pricesStep(f: StartFacts): "in" | "coming" | "missing" {
+  if ((f.data?.quote_count ?? 0) > 0) return "in";
+  return f.busy || !f.data ? "coming" : "missing";
+}
+
+/**
+ * The setup step a page may name as the next move of a player who has a
+ * character: never while the answer is not in, never the prices while they
+ * are being downloaded.
+ */
+export function setupNeed(f: StartFacts): "prices" | "addon" | null {
+  if (stage(f) !== "ready" || f.demo || !f.data) return null;
+  if (f.data.quote_count === 0) return f.busy ? null : "prices";
+  // `unknown`: not looked at yet (or no folder), said only once it is known.
+  if (!f.folder || f.addon === "missing" || f.addon === "outdated" || f.addon === "world_missing") return "addon";
+  return null;
+}
+
+/**
+ * The region proposed the first time, from the computer's time zone: a
+ * wrong region means wrong prices. Oceania plays on the American realms.
+ */
+export function regionGuess(timeZone: string | undefined): "eu" | "us" | "kr" | "tw" {
+  const z = timeZone ?? "";
+  if (z === "Asia/Seoul") return "kr";
+  if (z === "Asia/Taipei" || z === "Asia/Hong_Kong" || z === "Asia/Macau") return "tw";
+  if (/^(America|US|Canada|Australia)\//.test(z) || z === "Pacific/Auckland" || z === "Pacific/Honolulu") return "us";
+  return "eu";
+}
+
+/** The answer of `share_status` these rules read. */
+export interface ShareAsk {
+  open: boolean;
+  asked: boolean;
+}
+
+/**
+ * Whether Today asks to share results: only when sharing is open, never
+ * again after an answer, never in the demo, and not before there is a
+ * result of the player's own to share.
+ */
+export function asksToShare(s: ShareAsk | undefined, demo: boolean, own: { sessions: number; sales: number; goal: boolean } | undefined): boolean {
+  if (!s || demo || !s.open || s.asked) return false;
+  return !!own && (own.sessions > 0 || own.sales > 0 || own.goal);
+}
+
+/** A change under this (percent) is not a move worth a line. */
+const MOVE_MIN = 3;
+/** Beyond these a price did not move: it was, or is, one listing at a wrong price (as the engine's market trend). */
+const RISE_MAX = 200;
+const FALL_MAX = -90;
+/** With fewer listings one seller makes the price. */
+const MOVE_LISTINGS = 20;
+
+/**
+ * The day's big moves: the `n` largest rises, then the `n` largest falls,
+ * of `rows`, the items the most gold changes hands for: among all the items
+ * the largest changes are those of a few copper, where one listing makes
+ * the price.
+ */
+export function bigMoves<T extends { change_24h: number | null; auctions: number }>(rows: T[], n: number): T[] {
+  const real = rows.filter((r) => r.auctions >= MOVE_LISTINGS && r.change_24h !== null && r.change_24h <= RISE_MAX && r.change_24h >= FALL_MAX);
+  const by = (sign: 1 | -1) =>
+    real
+      .filter((r) => r.change_24h! * sign >= MOVE_MIN)
+      .sort((a, b) => sign * (b.change_24h! - a.change_24h!))
+      .slice(0, n);
+  return [...by(1), ...by(-1)];
+}

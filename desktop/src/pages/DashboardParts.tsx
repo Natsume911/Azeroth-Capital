@@ -1,12 +1,12 @@
 // Pieces the Today, Overview and Production pages share, as the Mac app's
-// DashboardView statics (countdown, measured, eventIcon), its SetupStep, the
+// DashboardView statics (countdown, measured, eventIcon), the
 // stock advice's sentence (StockAdviceView.detail in CraftingView.swift) and
 // how the cycle is done in game.
 
 import "./Dashboard.css";
 import type { ComponentChildren } from "preact";
 import type { LucideIcon } from "lucide-preact";
-import { CalendarDays, Circle, CircleCheck, Gift, RotateCw, Swords, Ticket, Wrench } from "lucide-preact";
+import { CalendarDays, Gift, RotateCw, Swords, Ticket, Wrench } from "lucide-preact";
 import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, store } from "../store";
@@ -293,25 +293,6 @@ export function HowInGame() {
   return <HelpTip label={howInGameLabel()}>{howInGame()}</HelpTip>;
 }
 
-/**
- * One line of a first-steps checklist: a tick when done, otherwise what to
- * do and its button.
- */
-export function SetupStep(p: { done: boolean; title: string; detail: string; children?: ComponentChildren }) {
-  return (
-    <div class="dx-step-check">
-      <span class={`dx-mark ${p.done ? "done" : ""}`} aria-hidden="true">
-        {p.done ? <CircleCheck size={17} /> : <Circle size={17} />}
-      </span>
-      <div class="grow">
-        <div class={p.done ? "" : "dx-medium"}>{p.title}</div>
-        {!p.done && <div class="caption">{p.detail}</div>}
-      </div>
-      {!p.done && p.children}
-    </div>
-  );
-}
-
 /** A link styled as the Mac app's GoldLink buttons. */
 export function GoldLink(p: { onClick: () => void; children: ComponentChildren; title?: string }) {
   return (
@@ -335,5 +316,3 @@ export function openCrafting(c: CharacterSummary) {
 
 /** The app's actions the checklists use. */
 export const refreshNow = () => void act(() => call("app.refresh", { force: true }));
-export const chooseGameFolder = () => void act(() => call("app.choose_game_folder"));
-export const installAddon = () => void act(() => call("app.install_addon"));

@@ -97,6 +97,9 @@ if command -v npm >/dev/null 2>&1; then
   echo "==> Desktop window: its languages (catalogues, plurals, coins, numbers)"
   (cd desktop && npx vite build --ssr ../scripts/desktop-i18n-check.ts --outDir "$TMP/i18n-check" --emptyOutDir --logLevel warn)
   node "$TMP/i18n-check/desktop-i18n-check.js"
+  echo "==> Desktop window: the first steps (nothing said to be missing while it loads, the addon asked for once)"
+  (cd desktop && npx vite build --ssr ../scripts/desktop-start-check.ts --outDir "$TMP/start-check" --emptyOutDir --logLevel warn)
+  node "$TMP/start-check/desktop-start-check.js"
 fi
 
 echo "==> Website on the test data: built and checked (links, pages, the changelog's notes)"

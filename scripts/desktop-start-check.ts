@@ -1,0 +1,111 @@
+// What the Windows app says before, during and after its first connection
+// with the game (desktop/src/start.ts), run outside the window
+// (scripts/test-all.sh): no page may say that something is missing while the
+// engine has not answered, and the addon is asked for in one place.
+// Built by Vite and run by node:
+//
+//   (cd desktop && npx vite build --ssr ../scripts/desktop-start-check.ts --outDir /tmp/start-check)
+//   node /tmp/start-check/desktop-start-check.js
+import { asksToShare, bigMoves, connectStep, hasCharacter, pricesStep, regionGuess, setupNeed, stage, type StartFacts } from "../desktop/src/start";
+
+let failed = 0;
+function eq(got: unknown, want: unknown, what: string) {
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    failed++;
+    console.error(`desktop-start-check: ${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+  }
+}
+
+const played = { profile_only: false };
+const profile = { profile_only: true };
+const facts = (f: Partial<StartFacts> = {}): StartFacts => ({ demo: false, busy: false, data: { quote_count: 31_000, characters: [played] }, folder: true, addon: "current", autoSync: true, ...f });
+
+// ---- while the dashboard has not answered, whatever the rest says
+for (const busy of [false, true])
+  for (const folder of [false, true])
+    for (const addon of ["unknown", "missing", "outdated", "world_missing", "current"]) {
+      const f = facts({ data: undefined, busy, folder, addon });
+      eq(stage(f), "loading", `loading (busy ${busy}, folder ${folder}, addon ${addon})`);
+      eq(setupNeed(f), null, `no setup step before the answer (busy ${busy}, folder ${folder}, addon ${addon})`);
+      eq(pricesStep(f), "coming", "the prices are never said to be missing before the answer");
+    }
+
+// A dashboard that answers late: from its first drawing to the last, the
+// page never proposes the download when the prices were there all along.
+async function late() {
+  let data: StartFacts["data"];
+  const dashboard = new Promise<StartFacts["data"]>((r) => setTimeout(() => r({ quote_count: 31_000, characters: [played] }), 30));
+  const said: unknown[] = [];
+  void dashboard.then((d) => (data = d));
+  for (let i = 0; i < 12; i++) {
+    said.push(setupNeed(facts({ data })));
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  eq(said.filter((x) => x !== null), [], "a late dashboard with prices never shows a setup step");
+  eq(stage(facts({ data })), "ready", "then the page of the day");
+}
+
+// ---- without a character: one card, one button
+const none = { quote_count: 31_000, characters: [] };
+eq(stage(facts({ data: none })), "connect", "no character: connect the game");
+eq(stage(facts({ data: { quote_count: 31_000, characters: [profile] } })), "connect", "a Battle.net profile alone has no gold, bags or recipes");
+eq(stage(facts({ data: { quote_count: 0, characters: [] }, demo: true })), "ready", "the demo is never asked to connect");
+eq(setupNeed(facts({ data: none, addon: "missing" })), null, "without a character the card alone asks for the addon");
+eq(connectStep(facts({ data: none, folder: false, addon: "unknown" })), "connect", "no folder: the button finds the game");
+eq(connectStep(facts({ data: none, addon: "missing" })), "connect", "a folder, no addon: the button installs");
+eq(connectStep(facts({ data: none })), "wait", "the addon is there: the rest is in game");
+eq(connectStep(facts({ data: none, autoSync: false })), "read", "saves read by hand: a button to read them");
+eq(pricesStep(facts({ data: none })), "in", "the prices are in");
+eq(pricesStep(facts({ data: { quote_count: 0, characters: [] }, busy: true })), "coming", "the prices are being downloaded");
+eq(pricesStep(facts({ data: { quote_count: 0, characters: [] } })), "missing", "the download failed: try again");
+eq(hasCharacter(undefined), false, "no net worth before the answer");
+eq(hasCharacter({ quote_count: 0, characters: [profile, played] }), true, "one played character is enough");
+
+// ---- with a character: only what is really missing
+eq(stage(facts()), "ready", "a character: the page of the day");
+eq(setupNeed(facts()), null, "nothing missing");
+eq(setupNeed(facts({ data: { quote_count: 0, characters: [played] } })), "prices", "no prices and no download under way");
+eq(setupNeed(facts({ data: { quote_count: 0, characters: [played] }, busy: true })), null, "a download under way is not asked for");
+eq(setupNeed(facts({ addon: "missing" })), "addon", "the addon was removed");
+eq(setupNeed(facts({ folder: false, addon: "unknown" })), "addon", "the folder was forgotten");
+eq(setupNeed(facts({ addon: "unknown" })), null, "not looked at yet: nothing said");
+eq(setupNeed(facts({ demo: true, addon: "missing" })), null, "the demo has no setup");
+
+// ---- the region proposed
+eq(regionGuess("Europe/Rome"), "eu", "Rome");
+eq(regionGuess("America/New_York"), "us", "New York");
+eq(regionGuess("America/Sao_Paulo"), "us", "São Paulo");
+eq(regionGuess("Australia/Sydney"), "us", "Sydney plays on the American realms");
+eq(regionGuess("Asia/Seoul"), "kr", "Seoul");
+eq(regionGuess("Asia/Taipei"), "tw", "Taipei");
+eq(regionGuess(undefined), "eu", "no time zone");
+
+// ---- the day's big moves
+const row = (id: number, change_24h: number | null, auctions = 80) => ({ id, change_24h, auctions });
+eq(
+  bigMoves([row(1, 2), row(2, 12), row(3, null), row(4, -30), row(5, 40), row(6, -4), row(7, -2.9), row(8, 5)], 2).map((r) => r.id),
+  [5, 2, 4, 6],
+  "the largest rises, then the largest falls; small or unknown changes left out",
+);
+eq(bigMoves([row(1, 21_667), row(2, 98, 1), row(3, 22), row(4, -95), row(5, -60, 4)], 3).map((r) => r.id), [3], "a price one listing makes is not a move");
+
+// ---- the question about sharing results
+const open = { open: true, asked: false };
+const own = { sessions: 0, sales: 0, goal: false };
+eq(asksToShare(undefined, false, { ...own, sales: 3 }), false, "not before its state is known");
+eq(asksToShare({ open: false, asked: false }, false, { ...own, sales: 3 }), false, "not while the site takes nothing");
+eq(asksToShare({ open: true, asked: true }, false, { ...own, sales: 3 }), false, "never again after an answer");
+eq(asksToShare(open, true, { ...own, sales: 3 }), false, "never in the demo");
+eq(asksToShare(open, false, undefined), false, "not before the player's results are known");
+eq(asksToShare(open, false, own), false, "not without a result of the player's own");
+eq(asksToShare(open, false, { ...own, sales: 1 }), true, "a sale");
+eq(asksToShare(open, false, { ...own, sessions: 1 }), true, "a farming session");
+eq(asksToShare(open, false, { ...own, goal: true }), true, "a goal");
+
+void late().then(() => {
+  if (failed) {
+    console.error(`desktop-start-check: ${failed} failed`);
+    process.exit(1);
+  }
+  console.log("desktop-start-check: ok");
+});

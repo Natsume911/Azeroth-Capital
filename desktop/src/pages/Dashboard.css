@@ -31,22 +31,7 @@
   white-space: nowrap;
 }
 
-/* ------------------------------------------------- first-steps checklist */
-
-.dx-setup {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.dx-step-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.dx-step-check > .btn {
-  flex: none;
-  align-self: center;
-}
+/* The mark of a step: a ring, a tick when done. */
 .dx-mark {
   display: inline-flex;
   color: var(--secondary);

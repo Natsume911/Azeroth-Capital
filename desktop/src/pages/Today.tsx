@@ -9,7 +9,9 @@
 // each line, the data's quality in full, the stock for the reset apart, the
 // cycle (buy, craft, sell) built from the same lines, in plain words. Every
 // line says what it is for and opens its "Why?". Every block links to its
-// detail page. Ported from the Mac app's TodayView.swift.
+// detail page. Before the first character the page is "Connect the game"
+// and what the prices alone say (Connect.tsx). Ported from the Mac app's
+// TodayView.swift.
 
 import "./Dashboard.css";
 import "./Today.css";
@@ -20,15 +22,32 @@ import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type DetailMode } from "../store";
+import { startFacts, useDashboard, useStage } from "../dashboard";
+import { setupNeed } from "../start";
 import { engine, type DataQualityInfo, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
 import { Chip, Disclosure, EmptyLine, HelpTip, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { GoldLink, SetupStep, StockRow, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
+import { ConnectCard, PricesAlone, connectGame } from "./Connect";
+import { GoldLink, StockRow, countdown, dayStart, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
 import { GoalPlanBody, ProfessionPicker, choiceKey, goalPlanHelp, saveProfessionGoal, type GoalKind } from "./GoalPlan";
 import { RaidNightPanel } from "./RaidNight";
+import { ShareCard } from "./ShareResults";
 import { ZeroGoalPanel } from "./ZeroGoal";
 
 export function TodayPage() {
+  useStore();
+  const { stage, data } = useStage();
+  if (stage !== "connect") return <DayPage />;
+  return (
+    <div class="page">
+      <ConnectCard data={data} />
+      <PricesAlone data={data} />
+    </div>
+  );
+}
+
+/** The page of a player whose character the addon has read (and of the demo). */
+function DayPage() {
   const { app, nav } = useStore();
   const character = nav.craftingCharacter;
   // As the Mac's quietCall: a call that fails says nothing, the block says
@@ -39,15 +58,12 @@ export function TodayPage() {
   const deals = useLoad(() => engine.trading(market(), null), [], quiet);
   const events = useLoad(() => engine.upcomingEvents(market()), [], quiet);
   const goldToday = useLoad(() => engine.goldToday(dayStart()), [], quiet);
-  const dashboard = useLoad(() => engine.dashboard(market()), [], quiet);
+  const { data: dashboard, loading: dashboardLoading } = useDashboard();
   const reset = useLoad(() => engine.resetStock(market()), [], quiet);
   /** Loaded once (a reload keeps the last answer on screen). */
   const done = (l: { loading: boolean; data: unknown }) => !l.loading || l.data !== undefined;
-  const quotes = dashboard.data?.quote_count ?? 0;
-  const addonCurrent = app?.addon_status === "current";
-  const gameRead = app?.last_game_sync != null;
-  // Ready when prices are in, the addon is installed and the game has been read once.
-  const ready = (quotes > 0 && addonCurrent && gameRead) || !!app?.demo;
+  // Undefined until the dashboard answers (nothing is said to be missing before), null when it could not.
+  const quotes = dashboard?.quote_count ?? (dashboardLoading ? undefined : null);
   const gold = goldToday.data;
   const raid = events.data?.find((e) => e.kind === "raid");
   // The stock for the reset, when it has lines, takes the place of the raid's card (the event is on Wealth › Overview).
@@ -82,53 +98,17 @@ export function TodayPage() {
 
       <AddonReadyNotice />
 
-      {app && done(dashboard) && !ready && (
-        <Panel title={L("Per iniziare", "To start")} trailing={<GoldLink onClick={() => store.openSettings("gioco")}>{L("Impostazioni", "Settings")}</GoldLink>}>
-          <div class="dx-setup">
-            <SetupStep done={quotes > 0} title={L("Prezzi del mercato scaricati", "Market prices downloaded")} detail={L("Premi Aggiorna (Ctrl+R).", "Press Refresh (Ctrl+R).")}>
-              <button class="btn" onClick={refreshNow}>
-                {L("Aggiorna", "Refresh")}
-              </button>
-            </SetupStep>
-            <SetupStep
-              done={addonCurrent}
-              title={L("Addon installato", "Addon installed")}
-              detail={L(
-                "Scegli la cartella _forever_ del gioco e installa; poi attivalo in AddOns nella schermata dei personaggi.",
-                "Choose the game's _forever_ folder and install; then enable it under AddOns on the character screen.",
-              )}
-            >
-              {app.wow_folder === null ? (
-                <button class="btn" onClick={chooseGameFolder}>
-                  {L("Scegli…", "Choose…")}
-                </button>
-              ) : (
-                <button class="btn" onClick={installAddon}>
-                  {L("Installa", "Install")}
-                </button>
-              )}
-            </SetupStep>
-            <SetupStep
-              done={gameRead}
-              title={L("Il gioco letto una volta", "The game read once")}
-              detail={L(
-                "Entra con un personaggio, apri banca, posta e professioni, poi scrivi /reload: l'app legge tutto da sola.",
-                "Log in with a character, open the bank, mailbox and professions, then type /reload: the app reads everything by itself.",
-              )}
-            />
-          </div>
-        </Panel>
-      )}
+      <NextMovePanel plan={plan} need={setupNeed(startFacts(dashboard))} reload={today.reload} />
 
-      <NextMovePanel plan={plan} loaded={done(today)} ready={ready} quotes={quotes} reload={today.reload} />
+      <ShareCard />
 
       <ZeroGoalPanel character={character} />
 
       {simple ? (
-        <SimplePlanPanel plan={plan} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} ready={ready} quotes={quotes} />
+        <SimplePlanPanel plan={plan} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
       ) : (
         <>
-          <PlanPanel plan={plan} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} ready={ready} quotes={quotes} />
+          <PlanPanel plan={plan} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
           {plan && <DataQualityPanel d={plan.data} />}
         </>
       )}
@@ -366,11 +346,12 @@ function profitWords(l: PlanLineInfo): string {
  * and when it sells, then how far to trust it and how fresh the data are;
  * a line to check says so and why; "Why?" opens the explanation.
  */
-function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldTodayInfo | null; ready: boolean; quotes: number }) {
+function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldTodayInfo | null; quotes: number | null | undefined }) {
   const t = p.plan;
   const [all, setAll] = useState(false);
   let body;
-  if (t) {
+  // An empty plan waits for the prices' count before it says why it is empty.
+  if (t && (t.lines.length > 0 || p.quotes !== undefined)) {
     const empty = t.lines.length === 0;
     const missing = empty && dataMissing(t, p.quotes);
     const value = Fmt.median(t.outcome, t.outcome.mean);
@@ -395,7 +376,7 @@ function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold:
         </div>
         {empty ? (
           <div class="dx-plan-empty">
-            <span class="dx-callout">{emptyPlanText(t, p.ready, p.quotes)}</span>
+            <span class="dx-callout">{emptyPlanText(t, p.quotes)}</span>
             {p.quotes === 0 && (
               <button class="btn" onClick={refreshNow}>
                 {L("Aggiorna", "Refresh")}
@@ -422,12 +403,10 @@ function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold:
         )}
       </div>
     );
-  } else if (p.loaded) {
+  } else if (!t && p.loaded) {
     body = (
       <div class="dx-callout muted">
-        {p.ready
-          ? L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")
-          : L("Ancora nessun piano: segui i tre passi di «Per iniziare» qui sopra.", "No plan yet: follow the three steps of «To start» above.")}
+        {L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")}
       </div>
     );
   } else {
@@ -612,24 +591,24 @@ function planHelp(t: TodayPlanInfo | null): string[] {
 }
 
 /** Prices or the character missing: the plan cannot be made yet (not "nothing to do"). */
-function dataMissing(t: TodayPlanInfo, quotes: number): boolean {
+function dataMissing(t: TodayPlanInfo, quotes: number | null | undefined): boolean {
   return quotes === 0 || !t.character;
 }
 
 /** The sentence an empty plan shows: what is missing and where to go, else that nothing earns enough today. */
-function emptyPlanText(t: TodayPlanInfo, ready: boolean, quotes: number): string {
+function emptyPlanText(t: TodayPlanInfo, quotes: number | null | undefined): string {
   const why = t.evidence_text ? t.evidence_text.charAt(0).toUpperCase() + t.evidence_text.slice(1) + "." : "";
   if (!dataMissing(t, quotes)) return `${why} ${L("Guarda le occasioni e le tue scorte qui sotto.", "Look at the bargains and your stock below.")}`.trim();
-  if (!ready) return `${why} ${L("Segui i tre passi di «Per iniziare» qui sopra.", "Follow the three steps of «To start» above.")}`.trim();
   return why;
 }
 
 /** Today's plan: one labelled number with its range, then every line by kind, what was left out. */
-function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldTodayInfo | null; ready: boolean; quotes: number }) {
+function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldTodayInfo | null; quotes: number | null | undefined }) {
   const t = p.plan;
   const [leftOut, setLeftOut] = useState(false);
   let body;
-  if (t) {
+  // An empty plan waits for the prices' count before it says why it is empty.
+  if (t && (t.lines.length > 0 || p.quotes !== undefined)) {
     const empty = t.lines.length === 0;
     const missing = empty && dataMissing(t, p.quotes);
     const meta = [t.character ? Lf("per {character}", "for {character}", { character: t.character }) : null, empty ? null : pace(t)].filter((x): x is string => !!x).join(" · ");
@@ -652,7 +631,7 @@ function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldT
         </div>
         {empty ? (
           <div class="dx-plan-empty">
-            <span class="dx-callout">{emptyPlanText(t, p.ready, p.quotes)}</span>
+            <span class="dx-callout">{emptyPlanText(t, p.quotes)}</span>
             {p.quotes === 0 && (
               <button class="btn" onClick={refreshNow}>
                 {L("Aggiorna", "Refresh")}
@@ -695,12 +674,10 @@ function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldT
         )}
       </div>
     );
-  } else if (p.loaded) {
+  } else if (!t && p.loaded) {
     body = (
       <div class="dx-callout muted">
-        {p.ready
-          ? L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")
-          : L("Ancora nessun piano: segui i tre passi di «Per iniziare» qui sopra.", "No plan yet: follow the three steps of «To start» above.")}
+        {L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")}
       </div>
     );
   } else {
@@ -1114,9 +1091,9 @@ function moveWhy(t: TodayPlanInfo): string {
   return L("Fra le righe senza dubbi, è quella che rende di più per minuto di gioco.", "Of the lines with no doubts, it brings the most gold for each minute of play.");
 }
 
-/** The setup step still to do, as the next move: what, why, where, its button. */
-function setupMove(app: NonNullable<ReturnType<typeof useStore>["app"]>, quotes: number): { what: string; why: string; where: string; button?: { title: string; run: () => void } } | null {
-  if (quotes === 0) {
+/** The setup step still to do (`setupNeed`), as the next move: what, why, where, its button. */
+function setupMove(need: "prices" | "addon"): { what: string; why: string; where: string; button: { title: string; run: () => void } } {
+  if (need === "prices") {
     return {
       what: L("Scarica i prezzi del mercato", "Download the market prices"),
       why: L("Senza prezzi il piano non sa cosa rende.", "Without prices the plan cannot tell what pays."),
@@ -1124,22 +1101,12 @@ function setupMove(app: NonNullable<ReturnType<typeof useStore>["app"]>, quotes:
       button: { title: L("Aggiorna", "Refresh"), run: refreshNow },
     };
   }
-  if (app.addon_status !== "current") {
-    return {
-      what: L("Installa l'addon", "Install the addon"),
-      why: L("L'addon legge oro, borse, banca e ricette dei tuoi personaggi.", "The addon reads your characters' gold, bags, bank and recipes."),
-      where: L("qui nell'app; poi in gioco attivalo in AddOns nella schermata dei personaggi", "here in the app; then enable it under AddOns on the character screen"),
-      button: app.wow_folder === null ? { title: L("Scegli la cartella…", "Choose the folder…"), run: chooseGameFolder } : { title: L("Installa", "Install"), run: installAddon },
-    };
-  }
-  if (app.last_game_sync === null) {
-    return {
-      what: L("Entra in gioco e scrivi /reload", "Log in and type /reload"),
-      why: L("Così l'app legge il tuo personaggio: oro, borse, banca, posta e professioni.", "So the app reads your character: gold, bags, bank, mail and professions."),
-      where: L("in gioco: apri banca, posta e professioni, poi /reload", "in game: open the bank, mailbox and professions, then /reload"),
-    };
-  }
-  return null;
+  return {
+    what: L("Installa l'addon", "Install the addon"),
+    why: L("L'addon legge oro, borse, banca e ricette dei tuoi personaggi.", "The addon reads your characters' gold, bags, bank and recipes."),
+    where: L("qui nell'app; poi in gioco attivalo in AddOns nella schermata dei personaggi", "here in the app; then enable it under AddOns on the character screen"),
+    button: { title: L("Installa", "Install"), run: () => void act(connectGame) },
+  };
 }
 
 /** The time choice: how much of the player's usual session today's plan may take. */
@@ -1178,12 +1145,12 @@ function TimeChoice(p: { plan: TodayPlanInfo | null }) {
  * to do, else the plan's line that earns most), why, the gold, where in the
  * game; the time the player has today beside it.
  */
-function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: boolean; quotes: number; reload: () => void }) {
+function NextMovePanel(p: { plan: TodayPlanInfo | null; need: "prices" | "addon" | null; reload: () => void }) {
   const { app } = useStore();
   const [why, setWhy] = useState(false);
   if (!app) return null;
   const t = p.plan;
-  const setup = !p.ready ? setupMove(app, p.quotes) : null;
+  const setup = p.need ? setupMove(p.need) : null;
   // The engine's next step (the one the game's guide shows first). When
   // every line carries a sign of doubt there is none: the card says so,
   // and the plan below stays as it is.
@@ -1201,13 +1168,11 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
           <span class="dx-move-where">{L("Dove: ", "Where: ")}</span>
           {setup.where}
         </div>
-        {setup.button && (
-          <div>
-            <button class="btn primary" onClick={setup.button.run}>
-              {setup.button.title}
-            </button>
-          </div>
-        )}
+        <div>
+          <button class="btn primary" onClick={setup.button.run}>
+            {setup.button.title}
+          </button>
+        </div>
       </div>
     );
   } else if (none) {
