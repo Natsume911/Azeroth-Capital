@@ -372,6 +372,8 @@ C_AuctionHouse = {
 	ConfirmPostItem = restricted("ConfirmPostItem"),
 	ConfirmPostCommodity = restricted("ConfirmPostCommodity"),
 	CancelAuction = restricted("CancelAuction"),
+	CanCancelAuction = function() return true end,
+	GetCancelCost = function() return 0 end,
 }
 ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
 AuctionHouseFrame = M.widget()
