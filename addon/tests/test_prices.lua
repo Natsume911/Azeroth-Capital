@@ -219,6 +219,37 @@ do
 	own = Q.OwnPosts()
 	check(#own == 1 and own[1].normal == 500 and own[1].min == 400 and own[1].market == nil, "after two expired it is offered at the market's price, not left out: " .. tostring(own[1] and own[1].normal))
 	record()
+	-- What the first step says of it: a price held over cheaper units is
+	-- never «very likely» to sell within two days.
+	do
+		local function row()
+			ns.Touch()
+			mock.now = mock.now + 2
+			for _, o in ipairs(ns.Home.Opportunities(40)) do if o.key == "sell:bags" then return o end end
+		end
+		local h, sales, recipes = AzerothCapitalDB.history, H.Sales, c.recipes
+		H.Sales = function() return { day = 5000, chance = 0.99, basis = "seen", hours = 24, from = "scans" } end
+		local price = ns.GetPrice
+		ns.GetPrice = function(id) local a, b = price(id) return a, b, 5000 end
+		local held = row()
+		onSale(POTION, { { 1000, 400 }, { 1010, 300 } })
+		local free = row()
+		check(free and ns.Home.SureText(free) == "molto probabile", "posted at the market's price, thousands sold a day: very likely: " .. tostring(free and free.sale))
+		check(held and held.sale == ns.Home.HELD_SALE and ns.Home.SureText(held) == "probabile", "at a price held over a dump: likely: " .. tostring(held and held.sale))
+		H.Sales, ns.GetPrice, AzerothCapitalDB.history = sales, price, h
+		onSale(POTION, { { 500, 400 }, { 520, 300 } })
+	end
+	-- A market reset that ended: the week's middle price is the reset's, and
+	-- the sell window follows the market; so does the list.
+	week(POTION, { 500, 505, 1600, 1610, 1600, 1590 })
+	ns.Touch()
+	mock.now = mock.now + 2
+	own = Q.OwnPosts()
+	check(H.Usual(POTION) >= 1500 and G.SellPrice(POTION, 20).price == 499, "back from a reset, the sell window follows the market: " .. tostring(H.Usual(POTION)) .. " " .. tostring(G.SellPrice(POTION, 20).price))
+	check(#own == 1 and own[1].normal == 500 and own[1].min == 400, "and the bags' list still offers it: " .. tostring(own[1] and own[1].normal))
+	week(POTION, { 1000, 1010, 990, 1000, 1005, 1000 })
+	ns.Touch()
+	mock.now = mock.now + 2
 
 	local hold, usual = Q.Hold(POTION, 500, 400)
 	check(hold == "dip" and usual == 1000, "undercut by a dump: wait, not post again: " .. tostring(hold))

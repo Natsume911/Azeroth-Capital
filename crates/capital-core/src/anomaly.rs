@@ -94,15 +94,17 @@ const GAP_ITEM: f64 = 0.25;
 /// when they do not reach a meaningful quantity, the cheapest. `None` for
 /// an empty book.
 pub fn first_real(levels: &[PriceLevel], total: u64, commodity: Option<bool>) -> Option<Copper> {
-    first_seen(levels, total, commodity).or_else(|| levels.first().map(|l| l.price))
+    first_seen(levels, total, commodity, None).or_else(|| levels.first().map(|l| l.price))
 }
 
 /// [`first_real`] where the levels known reach a meaningful quantity, else
-/// `None`.
-pub fn first_seen(levels: &[PriceLevel], total: u64, commodity: Option<bool>) -> Option<Copper> {
+/// `None`. With the item's `sold` a day, two hours of them at least are one
+/// (never over half of what is on sale), as the addon's `G.Book` counts.
+pub fn first_seen(levels: &[PriceLevel], total: u64, commodity: Option<bool>, sold: Option<f64>) -> Option<Copper> {
     let known: u64 = levels.iter().map(|l| l.quantity).sum();
     let total = total.max(known);
-    let wall = WALL_MIN.max((total as f64 * WALL_SHARE).ceil() as u64).min(WALL_MIN.max((total as f64 / 2.0).ceil() as u64));
+    let two_hours = sold.filter(|s| s.is_finite() && *s > 0.0).map_or(0, |s| (s / 12.0).ceil() as u64);
+    let wall = WALL_MIN.max((total as f64 * WALL_SHARE).ceil() as u64).max(two_hours).min(WALL_MIN.max((total as f64 / 2.0).ceil() as u64));
     let mut cum = 0u64;
     let real = levels.iter().find(|l| {
         cum += l.quantity;

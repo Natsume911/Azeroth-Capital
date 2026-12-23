@@ -71,6 +71,11 @@ H.HORIZON = 2
 -- The chance of selling counted when nothing says it (the engine's
 -- UNKNOWN_SALE, the same figure).
 H.UNKNOWN_SALE = 0.5
+-- The most counted for goods posted at a held price (Guard.lua G.Hold): it
+-- waits over cheaper units until they are gone, so of what is posted so
+-- about six in ten sell within the two days (a month of hourly prices: 27 %
+-- still unsold after three, against 3 % at the market's price).
+H.HELD_SALE = 0.6
 -- Rows the home shows.
 H.ROWS = 8
 -- Up to this many hours old, the app's data leads the one action (its
@@ -386,6 +391,29 @@ local function atPrices(item)
 	return ns.T("+%s a creazione ai prezzi della tua scansione", "+%s a craft at your scan's prices")
 end
 
+-- Whether a gain rests on what one seller asks, for one that would bring
+-- more than it costs (a craft's cost; what a merchant pays, for goods held):
+-- "dear", then the usual price, when `ask`, the price it is counted at, is
+-- over H.SPIKE times what the item sold for in the starting prices (too old
+-- after a week to count the gain at them: Guard.lua G.LevelPrice); "unpaid"
+-- when nobody is known to have bought it at this house (History.lua
+-- H.Bought), with too few on sale to say it sells (under the bargains'
+-- least sales a day), or, for a craft, for H.MARKUP times its cost however
+-- many are (one player can list ten; goods held, `held`, cost nothing: a
+-- herb fetches a hundred times what a merchant pays). The app never makes a line that earns more than its
+-- cost, or one at twice the usual price, the next move (doubt.rs `RETURN`,
+-- `SPIKE`).
+H.MARKUP, H.SPIKE = 10, 2
+function H.Doubt(item, gain, cost, ask, day, held)
+	local N3 = ns.History
+	if not (N3 and N3.Bought and N3.Usual) or gain <= cost then return nil end
+	local usual, from = N3.Usual(item)
+	if from == "pack" and num(ask) > usual * H.SPIKE then return "dear", usual end
+	if N3.Bought(item) then return nil end
+	day = day or salesOf(item)
+	return (num(day) < (N3.DEAL and N3.DEAL.sold or 5) or not held and gain > cost * H.MARKUP) and "unpaid" or nil
+end
+
 function H.OwnCrafts(out)
 	local C, T = ns.CraftQueue, ns.Terminal
 	local money = (GetMoney and GetMoney()) or 0
@@ -409,7 +437,11 @@ function H.OwnCrafts(out)
 					gain = gain - math.min(have, need) * num(x.heldUnit or x.unit) - math.max(0, need - have) * num(x.unit)
 				end
 			end
-			local e = { v = v, n = n, sale = sale, day = day, worth = gain * (sale or H.UNKNOWN_SALE) }
+			-- A price nobody is known to have paid: gold to check, not to
+			-- count on.
+			local doubt, usually
+			if v.outlet == "auction" then doubt, usually = H.Doubt(v.out, gain, num(v.cost) * n, v.usual or v.ask, day) end
+			local e = { v = v, n = n, sale = sale, day = day, worth = gain * (sale or H.UNKNOWN_SALE), doubt = doubt, usually = usually }
 			if one > money then
 				e.asks, e.later = one, roundUp(one)
 				dear[#dear + 1] = e
@@ -419,17 +451,18 @@ function H.OwnCrafts(out)
 		end
 	end
 	table.sort(now, function(a, b)
-		-- (Those that pay at today's price only come last.)
-		local x, y = a.v.onlyToday == true, b.v.onlyToday == true
+		-- (Those that pay at today's price only, or at one to check, come
+		-- last.)
+		local x, y = (a.v.onlyToday or a.doubt) and true or false, (b.v.onlyToday or b.doubt) and true or false
 		if x ~= y then return y end
 		if a.worth ~= b.worth then return a.worth > b.worth end
 		return tostring(a.v.name) < tostring(b.v.name)
 	end)
 	while #now > H.CRAFTS do table.remove(now) end
 	local aim
-	local floor = now[1] and now[1].worth or H.MIN_GOLD
+	local floor = now[1] and not now[1].doubt and now[1].worth or H.MIN_GOLD
 	for _, e in ipairs(dear) do
-		if e.worth > floor and not e.v.onlyToday and (not aim or e.asks < aim.asks or (e.asks == aim.asks and e.worth > aim.worth)) then aim = e end
+		if e.worth > floor and not e.v.onlyToday and not e.doubt and (not aim or e.asks < aim.asks or (e.asks == aim.asks and e.worth > aim.worth)) then aim = e end
 	end
 	now[#now + 1] = aim
 	local memo = {}
@@ -448,9 +481,10 @@ function H.OwnCrafts(out)
 		legs[#legs + 1] = v.outlet == "merchant" and { at = "merchant", work = A.merchantSell } or { at = "auction", work = A.post }
 		local name = ns.Plain(v.name or "")
 		-- (One that pays at today's price only says so in place of the gain.)
-		local why = { w.onlyToday and ns.Guard.OnlyToday(w.usual) or string.format(atPrices(v.out), ns.Coins(math.floor(gold / n + 0.5))) }
+		local why = { w.onlyToday and ns.Guard.OnlyToday(w.usual) or e.usually and string.format(ns.T("prezzo da controllare: di solito si vendeva a %s", "a price to check: it usually sold at %s"), ns.Coins(e.usually))
+			or e.doubt and ns.T("prezzo da controllare: non risulta che qualcuno lo compri", "a price to check: nobody is known to have bought it") or string.format(atPrices(v.out), ns.Coins(math.floor(gold / n + 0.5))) }
 		why[#why + 1] = cost > 0 and string.format(ns.T("materiali da comprare: %s", "materials to buy: %s"), ns.Coins(cost)) or ns.T("materiali pronti", "materials ready")
-		if e.day and e.day >= 0.5 and v.outlet ~= "merchant" then
+		if e.day and e.day >= 0.5 and v.outlet ~= "merchant" and not e.doubt then
 			why[#why + 1] = string.format(ns.T("se ne vendono circa %s al giorno", "about %s sell a day"), ns.Count and (ns.Count(e.day)) or tostring(math.floor(e.day + 0.5)))
 		end
 		out[#out + 1] = {
@@ -460,7 +494,7 @@ function H.OwnCrafts(out)
 			where = sch and sch.prof and professionLabel(sch.prof) or ns.T("professione", "profession"),
 			why = table.concat(why, " · "),
 			gold = gold, sale = e.sale, legs = legs, item = v.out, click = toTab("production"),
-			spell = v.spell, prof = sch and sch.prof, cost = cost, n = n, later = e.later,
+			spell = v.spell, prof = sch and sch.prof, cost = cost, n = n, later = e.later, doubt = e.doubt,
 		}
 	end
 end
@@ -665,6 +699,7 @@ local function posts(out)
 	for _, e in ipairs(list) do
 		local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(e.i))
 		local sale = saleOf(e.i, e.need, nil, up) or H.UNKNOWN_SALE
+		if e.market then sale = math.min(sale, H.HELD_SALE) end
 		gold, sure = gold + num(e.net), sure + num(e.net) * sale
 	end
 	if gold <= 0 then return end
@@ -837,16 +872,19 @@ local function gather()
 		-- has fewer results of goes first (Learn.lua L.BreakRanked), and
 		-- says why.
 		-- After them, in this order: what rests on old prices, dated; what
-		-- costs gold; what the gold does not pay yet.
+		-- rests on a price nobody is known to have paid; what costs gold;
+		-- what the gold does not pay yet.
 		local S = ns.Session
 		local age = S and S.OldPrices and S.OldPrices()
-		local after = { {}, {}, {} }
+		local after = { {}, {}, {}, {} }
 		for k = #rows, 1, -1 do
 			local o = rows[k]
 			local group
 			if o.later then
-				group = 3
+				group = 4
 			elseif o.gold <= 0 then
+				group = 3
+			elseif o.doubt then
 				group = 2
 			elseif age and not FRESH[o.kind] then
 				group = 1
@@ -948,12 +986,12 @@ end
 
 -- The one opportunity worth doing now: the first of the list that brings
 -- at least H.MIN_GOLD, spends no more gold than the character has, is no
--- stretch of a path (it costs gold) and does not rest on old prices. nil
--- when none qualifies.
+-- stretch of a path (it costs gold) and rests neither on old prices nor on
+-- one nobody is known to have paid. nil when none qualifies.
 function H.Best()
 	local money = (GetMoney and GetMoney()) or 0
 	for _, o in ipairs(H.Opportunities(20)) do
-		if o.kind ~= "path" and not o.later and not o.old and num(o.gold) >= H.MIN_GOLD and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
+		if o.kind ~= "path" and not o.later and not o.old and not o.doubt and num(o.gold) >= H.MIN_GOLD and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
 			return o
 		end
 	end

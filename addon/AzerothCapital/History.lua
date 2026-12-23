@@ -765,6 +765,21 @@ function H.Sold(itemID, market)
 	return salesOf(itemID, market)
 end
 
+-- Whether anybody is known to have bought the item at the house: units seen
+-- going between two scans, or sales in the starting prices. Without, its
+-- price is only what a seller asks.
+function H.Bought(itemID, market)
+	market = marketOf(market)
+	if not (itemID and market) then return false end
+	local _, sold = packOf(itemID, market)
+	if (tonumber(sold) or 0) > 0 then return true end
+	local h, oldest = house(market), oldestDay()
+	for _, e in ipairs(parse(h and h.items[itemID])) do
+		if e[1] >= oldest and (tonumber(e[5]) or 0) > 0 then return true end
+	end
+	return false
+end
+
 -- Hours of scan pairs at a house (how much the sales estimates rest on).
 function H.Hours(market)
 	return hoursOf(house(marketOf(market)))
