@@ -179,8 +179,10 @@ local function bigMoney(v)
 	return (v < 0 and "-" or "") .. g .. ns.Symbol("coin.gold")
 end
 
--- The item a search means: an ID, a name the app sent (whole word first,
--- then part of one), or a name the client knows.
+-- The item a search means: an ID, a whole name (known here, or to the
+-- client), else the known name closest to it that has it as a part: the
+-- shortest («runecloth» is never the Runecloth Bag while the client knows
+-- Runecloth).
 function T.Find(text)
 	if type(text) ~= "string" then return nil end
 	text = text:gsub("^%s+", ""):gsub("%s+$", "")
@@ -188,19 +190,18 @@ function T.Find(text)
 	local id = tonumber(text) or tonumber(text:match("item:(%d+)"))
 	if id then return id end
 	local wanted = text:lower()
-	local part
+	local part, length
 	for i, name in pairs(knownNames()) do
 		local low = name:lower()
 		if low == wanted then return i end
-		if not part and low:find(wanted, 1, true) then part = i end
+		if low:find(wanted, 1, true) and (not part or #low < length or (#low == length and i < part)) then part, length = i, #low end
 	end
-	if part then return part end
 	if C_Item and C_Item.GetItemInfo then
 		local _, link = C_Item.GetItemInfo(text)
 		local found = link and tonumber(link:match("item:(%d+)"))
 		if found then return found end
 	end
-	return nil
+	return part
 end
 
 -- ------------------------------------------------------------------- data

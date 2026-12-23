@@ -1065,6 +1065,15 @@ do
 	check(c.buy == 1 and c.cost == 3300 and c.profit == 4321 and c.cash == 3300 and c.posts == 1 and #c.crafts == 1, "the cycle: one line to buy, the plan's totals, one item to post, one craft")
 	check(T.Find("2447") == 2447 and T.Find("Peacebloom") == 2447 and T.Find("peace") == 2447 and T.Find("silver") == 765, "search by ID, whole name or part of it")
 	check(T.Find("nothing like it") == nil and T.Find("") == nil, "nothing found says nothing")
+	-- A whole name the client knows goes before a known name it is a part
+	-- of; of several with the part, the shortest.
+	local info = C_Item.GetItemInfo
+	C_Item.GetItemInfo = function(x, ...)
+		if x == "Silver" then return "Silver", "|Hitem:99901::::::::|h[Silver]|h" end
+		return info(x, ...)
+	end
+	check(T.Find("Silver") == 99901, "the item of that name, not another whose name has it: " .. tostring(T.Find("Silver")))
+	C_Item.GetItemInfo = info
 	local item = T.Item(2447)
 	check(item.market == 100 and item.change24 == 12.5 and math.abs(item.change7 - 25) < 1e-9, "item: prices, 24 h and 7-day change")
 	check(item.notes[1] and item.notes[1]:find("compra 30", 1, true) ~= nil, "item: what the plan says about it")
