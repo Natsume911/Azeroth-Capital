@@ -5112,6 +5112,7 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
                 x.cash_days = num(a, "days").map_or(x.cash_days, |d| d as u32);
                 x.market = num(a, "market").unwrap_or(x.market);
                 x.needs = text(a, "needs");
+                x.doubt = num(a, "counted").map_or(0.0, l::pace_doubt);
                 x
             })
             .collect()
@@ -5143,6 +5144,7 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
         s.play_share = num(c, "share").unwrap_or(1.0);
         s.reserve = num(c, "reserve").unwrap_or(0.0);
         s.realised = num(c, "realised").unwrap_or(1.0);
+        s.active = num(c, "active").unwrap_or(1.0);
         s.day_sd = num(c, "sd").unwrap_or(l::DAY_SD);
         s.played_today = num(c, "played").unwrap_or(0.0);
         s.on_sale = num(c, "on_sale").unwrap_or(0.0);
@@ -5291,9 +5293,14 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!(f64::from(r.sessions), num(w, "sessions").unwrap(), "goal_realised {}", i + 1);
     }
 
+    // The share of the minutes really farmed.
+    for (i, c) in cases("goal_active").iter().enumerate() {
+        assert!(near(l::active_share(num(c, "active").unwrap(), num(c, "span").unwrap()), num(c, "expect").unwrap()), "goal_active {}", i + 1);
+    }
+
     // A farm spot as an activity.
     for (i, c) in cases("goal_farm").iter().enumerate() {
-        let a = l::farm_activity("farm:x", "farm", num(c, "pace"), num(c, "per_kill").unwrap() as i64, num(c, "cap_kills").map(|k| k as u64), num(c, "after_cap").map(|k| k as i64), Basis::MeasuredHere);
+        let a = l::farm_activity("farm:x", "farm", num(c, "pace"), num(c, "per_kill").unwrap() as i64, num(c, "cap_kills").map(|k| k as u64), num(c, "after_cap").map(|k| k as i64), Basis::MeasuredHere, num(c, "counted").map_or(0, |k| k as u64));
         if print {
             out.push(format!("goal_farm {} expect = {{ per = {}, cap = {}, after = {:?}, market = {:?}, days = {}, basis = \"{}\" }}", i + 1, opt(a.per_hour), opt(a.cap_minutes), a.after_hour, a.market, a.cash_days, a.basis.as_str()));
             continue;
@@ -5303,7 +5310,7 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
             (Some(x), Some(y)) => near(x, y),
             (x, y) => x == y,
         };
-        assert!(same(a.per_hour, num(w, "per")) && same(a.cap_minutes, num(w, "cap")) && near(a.after_hour, num(w, "after").unwrap()) && near(a.market, num(w, "market").unwrap()), "goal_farm {}: {a:?}", i + 1);
+        assert!(near(a.doubt, num(w, "doubt").unwrap_or(0.0)) && same(a.per_hour, num(w, "per")) && same(a.cap_minutes, num(w, "cap")) && near(a.after_hour, num(w, "after").unwrap()) && near(a.market, num(w, "market").unwrap()), "goal_farm {}: {a:?}", i + 1);
         assert_eq!((f64::from(a.cash_days), a.basis.as_str().to_string()), (num(w, "days").unwrap(), text(w, "basis").unwrap()), "goal_farm {}", i + 1);
     }
 

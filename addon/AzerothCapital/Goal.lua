@@ -113,6 +113,8 @@ G.STEPS, G.PATHS, G.HORIZON, G.LIKELY = 3, 500, 120, 0.8
 G.SHRINK, G.MIN_SESSION, G.MIN_PACE = 7, 5, 10
 G.KEEP, G.KEEP_DAYS, G.MIN_PLAY_DAYS = 60, 400, 7
 G.DAY_SD, G.MEASURE = 0.22, 10
+G.DOUBT, G.DOUBT_LEAST, G.ELSEWHERE = 1.5, 0.1, 10
+G.ACTIVE, G.ACTIVE_WEIGHT = 0.92, 1800
 G.M = 2147483647
 -- The time chips: the stated minutes a day until a week of play is
 -- measured (20, 45, 90), the quantile of the player's own minutes
@@ -196,11 +198,31 @@ function G.LegsOf(kind)
 	return { "auction", "auction" }
 end
 
+-- How far a farm's gold an hour may be from what it will be (the spread of
+-- its logarithm), after `counted` kills, nodes or casts: a dozen of them,
+-- ten minutes, say it within a third; a few hundred within a tenth
+-- (ladder.rs `pace_doubt`). 0 when nothing says how many.
+function G.PaceDoubt(counted)
+	counted = num(counted)
+	if not (finite(counted) and counted > 0) then return 0 end
+	return math.sqrt(G.DOUBT / counted + G.DOUBT_LEAST * G.DOUBT_LEAST)
+end
+
+-- The share of the minutes of play really farmed (a pace is an active
+-- hour's): the sessions' active seconds over those from their first event
+-- to their last, weighed with half an hour of G.ACTIVE (ladder.rs
+-- `active_share`).
+function G.ActiveShare(active, span)
+	active = math.max(num(active), 0)
+	span = math.max(num(span), active)
+	return (active + G.ACTIVE * G.ACTIVE_WEIGHT) / (span + G.ACTIVE_WEIGHT)
+end
+
 -- An activity that goes on as long as there is time (farming).
 function G.Hourly(key, kind, perHour)
 	return { key = key, kind = kind, rung = G.RungOf(kind), rep = "hourly", basis = perHour and "measured_here" or "unmeasured",
 		perHour = perHour, after = 0, min = G.MEASURE, capHour = 0, unit = 0, cashDays = 0, market = 1,
-		legs = { "farm", "merchant" }, evidence = 0 }
+		legs = { "farm", "merchant" }, evidence = 0, doubt = 0 }
 end
 
 -- A batch: `gold` of profit in `minutes`, tying up `capital` until its
@@ -214,17 +236,19 @@ function G.Batch(key, kind, rep, gold, minutes, capital, unit)
 	if capital <= 0 and (kind == "craft" or kind == "cooldown" or kind == "disenchant") then table.remove(legs, 1) end
 	return { key = key, kind = kind, rung = G.RungOf(kind), rep = rep, basis = "prices", perHour = num(gold) * 60 / minutes,
 		cap = minutes, after = 0, min = 0, capHour = capital * 60 / minutes, unit = math.max(num(unit), 0),
-		cashDays = capital > 0 and 1 or 0, market = 1, legs = legs, evidence = 0 }
+		cashDays = capital > 0 and 1 or 0, market = 1, legs = legs, evidence = 0, doubt = 0 }
 end
 
--- A farm spot at a pace (nil: not measured), as ladder.rs `farm_activity`.
-function G.FarmActivity(key, kind, pace, perKill, capKills, afterCap, basis)
+-- A farm spot at a pace (nil: not measured) that `counted` kills say, as
+-- ladder.rs `farm_activity`.
+function G.FarmActivity(key, kind, pace, perKill, capKills, afterCap, basis, counted)
 	local a = G.Hourly(key, kind, nil)
 	perKill, afterCap = math.max(num(perKill), 0), math.max(num(afterCap), 0)
 	if capKills and perKill > 0 then a.market = clamp((perKill - afterCap) / perKill, 0, 1) else a.market = 1 end
 	a.cashDays = a.market > 0 and 1 or 0
 	if finite(pace) and pace > 0 then
 		a.basis = basis
+		a.doubt = G.PaceDoubt(counted)
 		a.perHour = pace * perKill
 		if capKills then
 			a.cap = capKills / pace * 60
@@ -462,15 +486,22 @@ local function copy(t)
 	return o
 end
 
--- The activities with the realisation applied (not to the sessions').
+-- The activities with the realisation applied (not to the sessions'), and
+-- to the farm spots the share of the minutes really farmed.
 local function realised(input)
 	local f = finite(input.realised) and clamp(input.realised, 0, 3) or 1
+	local share = finite(input.active) and clamp(input.active, 0.1, 1) or 1
 	local out = {}
 	for i, a in ipairs(input.activities) do
 		local b = copy(a)
 		if b.basis ~= "sessions" then
 			if b.perHour ~= nil then b.perHour = b.perHour * f end
 			b.after = num(b.after) * f
+			if b.rep == "hourly" then
+				if b.perHour ~= nil then b.perHour = b.perHour * share end
+				b.after = b.after * share
+				if b.cap then b.cap = b.cap / share end
+			end
 		end
 		out[i] = b
 	end
@@ -488,7 +519,7 @@ end
 -- to bring.
 function G.Input(acts, cash, target, days, minutes)
 	return { activities = acts, cash = cash, target = target, days = days, minutes = minutes, played = 0, onSale = 0, playShare = 1, reserve = 0,
-		realised = 1, daySd = G.DAY_SD, paths = G.PATHS, seed = G.SeedOf(target, days, 0) }
+		realised = 1, active = 1, daySd = G.DAY_SD, paths = G.PATHS, seed = G.SeedOf(target, days, 0) }
 end
 
 -- The minutes of play on day `day` (0: today, the rest of it: ladder.rs
@@ -644,7 +675,11 @@ G.Tenths = tenths
 -- path that has arrived draws no more; each day, in path order, whether
 -- it is played, the day's spread and its regime's step; each block sold
 -- at auction draws its lot (G.LOTS) from draws of their own (G.LotsSeed).
+-- What a farm really makes an hour is not known either after few minutes
+-- (G.PaceDoubt): each path draws once how far it is from the figure, for
+-- all its days, from draws of their own too (G.PaceSeed).
 function G.LotsSeed(seed) return (num(seed) % G.M * 16807 + 1) % G.M end
+function G.PaceSeed(seed) return (num(seed) % G.M * 16807 + 2) % G.M end
 
 function G.Simulate(input)
 	local acts = realised(input)
@@ -671,9 +706,11 @@ function G.Simulate(input)
 	end
 	local rng = G.Rng(input.seed)
 	local lots = G.Rng(G.LotsSeed(input.seed))
-	local cash, regime, pending, first, arrived = {}, {}, {}, {}, {}
+	local paces = G.Rng(G.PaceSeed(input.seed))
+	local cash, regime, pending, first, arrived, off, really = {}, {}, {}, {}, {}, {}, {}
 	for k = 1, paths do
 		cash[k], regime[k], first[k], arrived[k] = cash0, 0, true, false
+		off[k], really[k] = paces.normal(), {}
 		local p = {}
 		for i = 0, ring - 1 do p[i] = 0 end
 		if onSale > 0 then
@@ -711,6 +748,15 @@ function G.Simulate(input)
 						local a = acts[buf.act[i]]
 						local m = clamp(a.market, 0, 1)
 						local gold = buf.gold[i] * f
+						local doubt = num(a.doubt)
+						if doubt > 0 then
+							local t = really[k][buf.act[i]]
+							if not t then
+								t = math.exp(doubt * off[k])
+								really[k][buf.act[i]] = t
+							end
+							gold = gold * t
+						end
 						local capital = G.Round(buf.cap[i])
 						if a.cashDays == 0 then
 							c = c + G.Round(gold * (1 - m + m * r))
@@ -1006,6 +1052,8 @@ function G.SessionsActivity(r, n)
 	if not (r and r.pace_hour and r.pace_hour > 0) then return nil end
 	local a = G.Hourly("sessions", "sessions", r.pace_hour)
 	a.basis, a.min, a.legs, a.evidence = "sessions", 0, { "farm" }, n or 0
+	-- (A minute of play says about as much as a kill.)
+	a.doubt = G.PaceDoubt(r.minutes)
 	return a
 end
 
@@ -1252,6 +1300,23 @@ function G.Pooled(level)
 	return ns.Memo("goal.pooled:" .. tostring(level), function() return pooled(level) end)
 end
 
+-- The share of its minutes this character really farms (G.ActiveShare),
+-- over its farming sessions and the one going on: a pace is an active
+-- hour's, the plan's minutes are minutes of play.
+local function activeShare()
+	local F = ns.Farming
+	local active, span = 0, 0
+	local function add(rec)
+		local s = num(rec.s)
+		active, span = active + s, span + math.max(num(rec.e) - (tonumber(rec.at) or num(rec.e)), s)
+	end
+	local f = F and F.Saved and F.Saved()
+	for _, rec in ipairs(f and type(f.s) == "table" and f.s or {}) do add(rec) end
+	local live = F and F.Live and F.Live()
+	if live then add(live) end
+	return G.ActiveShare(active, span)
+end
+
 -- «il tuo ritmo qui (3 sessioni)» and the others: where an activity's
 -- figure comes from.
 function G.SourceText(a, lang)
@@ -1316,7 +1381,7 @@ local function farmActivities(out, level)
 	table.sort(keys)
 	for _, key in ipairs(keys) do
 		local own, kind = farmed[key], ACT[key:sub(1, 1)] or "farm"
-		local a = G.FarmActivity("farm:" .. key, kind, own.pace, own.per_kill, own.cap_kills, own.after_cap, "measured_here")
+		local a = G.FarmActivity("farm:" .. key, kind, own.pace, own.per_kill, own.cap_kills, own.after_cap, "measured_here", own.n)
 		local x, y = W.SpotAt(key, own.m)
 		a.evidence, a.farm, a.spot = own.k, key, W.SpotPlace(key, own.m)
 		named(a, kind, W.SpotName(key, own.m), W.ZoneName(own.m), x, y)
@@ -1337,7 +1402,7 @@ local function farmActivities(out, level)
 	for _, spot in ipairs(W.Loaded() and W.NewSkillSpots(level) or {}) do
 		if not farmed[spot.key] or not farmed[spot.key].hour then
 			pace = pace or G.Pooled(level)
-			local a = G.FarmActivity("farm:" .. spot.key, "gather", pace.o, spot.v.per_kill, spot.v.cap_kills, spot.v.after_cap, "measured_elsewhere")
+			local a = G.FarmActivity("farm:" .. spot.key, "gather", pace.o, spot.v.per_kill, spot.v.cap_kills, spot.v.after_cap, "measured_elsewhere", G.ELSEWHERE)
 			a.needs, a.farm, a.spot = spot.needs, spot.key, spot.place
 			out[#out + 1] = named(a, "gather", W.SourceText(spot.key, true) or "?", spot.zone, spot.x, spot.y)
 		end
@@ -1532,6 +1597,7 @@ function G.InputOf(g)
 	input.playShare = g.share or 1
 	input.reserve = g.reserve
 	input.realised = r.factor
+	input.active = activeShare()
 	input.daySd = r.spread
 	return input, r
 end
@@ -1568,6 +1634,7 @@ function G.Plan()
 		if o and o.r == nil then
 			local rate = rateOf(p)
 			o.r = rate and floor(rate + 0.5) or nil
+			o.f = o.r and input.realised or nil
 		end
 		return p
 	end)
@@ -1584,7 +1651,7 @@ local cache = {}
 local function signatures(input, g)
 	local coarse = table.concat({ g.target, g.days, g.chip, floor(g.minutes + 0.5), tostring(g.share), tostring(g.reserve),
 		#G.Checkpoints(), today(), G.Measured(input.activities) and "measured" or "measure", input.activities.pending and "pending" or "ready" }, "|")
-	local parts = { floor((input.cash + num(input.onSale)) / math.max(10000, input.target / 100)), floor(input.realised * 1000 + 0.5), floor(num(input.played) / 5) }
+	local parts = { floor((input.cash + num(input.onSale)) / math.max(10000, input.target / 100)), floor(input.realised * 1000 + 0.5), floor(num(input.active) * 100 + 0.5), floor(num(input.played) / 5) }
 	for _, a in ipairs(input.activities) do parts[#parts + 1] = a.key .. "=" .. floor(num(a.perHour) + 0.5) .. ":" .. tostring(a.needs) end
 	return coarse, table.concat(parts, "|")
 end
@@ -1909,7 +1976,12 @@ local function close(_, g)
 	g.open = nil
 	if not (o and o.seen and o.g1) then return nil end
 	local info = G.Get()
-	local cp = G.MakeCheckpoint(num(o.seen), num(o.sec) / 60, num(o.g1) - num(o.g), tonumber(o.r), info and info.minutes or 0)
+	-- (Against the plan's own figure, before what the sessions already took
+	-- from it: against the corrected one, a player who makes 70% of the plan
+	-- would never have the figures come down to 70%.)
+	local rate, f = tonumber(o.r), tonumber(o.f)
+	if rate and f and finite(f) and f > 0 then rate = rate / f end
+	local cp = G.MakeCheckpoint(num(o.seen), num(o.sec) / 60, num(o.g1) - num(o.g), rate, info and info.minutes or 0)
 	if not cp then return nil end
 	local list = G.Checkpoints()
 	list[#list + 1] = cp

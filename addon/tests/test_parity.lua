@@ -584,6 +584,7 @@ do
 			if a.days then x.cashDays = a.days end
 			if a.market then x.market = a.market end
 			x.needs = a.needs
+			if a.counted then x.doubt = Gl.PaceDoubt(a.counted) end
 			out[#out + 1] = x
 		end
 		return out
@@ -604,6 +605,7 @@ do
 		s.playShare = c.share or 1
 		s.reserve = c.reserve or 0
 		s.realised = c.realised or 1
+		s.active = c.active or 1
 		s.daySd = c.sd or Gl.DAY_SD
 		s.played = c.played or 0
 		s.onSale = c.on_sale or 0
@@ -669,11 +671,15 @@ do
 	end
 	check(#Parity.goal_realised >= 4, "goal_realised cases")
 	for i, c in ipairs(Parity.goal_farm) do
-		local a, w = Gl.FarmActivity("farm:x", "farm", c.pace, c.per_kill, c.cap_kills, c.after_cap, "measured_here"), c.expect
-		check(close(a.perHour, w.per) and close(a.cap, w.cap) and close(a.after, w.after) and close(a.market, w.market) and a.cashDays == w.days and a.basis == w.basis,
+		local a, w = Gl.FarmActivity("farm:x", "farm", c.pace, c.per_kill, c.cap_kills, c.after_cap, "measured_here", c.counted), c.expect
+		check(close(a.doubt, w.doubt or 0) and close(a.perHour, w.per) and close(a.cap, w.cap) and close(a.after, w.after) and close(a.market, w.market) and a.cashDays == w.days and a.basis == w.basis,
 			string.format("goal_farm %d: %s %s %s %s", i, tostring(a.perHour), tostring(a.cap), tostring(a.market), a.basis))
 	end
 	check(#Parity.goal_farm >= 4, "goal_farm cases")
+	for i, c in ipairs(Parity.goal_active) do
+		check(close(Gl.ActiveShare(c.active, c.span), c.expect), string.format("goal_active %d: %s", i, tostring(Gl.ActiveShare(c.active, c.span))))
+	end
+	check(#Parity.goal_active >= 4, "goal_active cases")
 	for i, c in ipairs(Parity.goal_chip) do
 		local w = c.expect
 		if c.chip then
