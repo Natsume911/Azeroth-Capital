@@ -71,6 +71,11 @@ H.HORIZON = 2
 -- The chance of selling counted when nothing says it (the engine's
 -- UNKNOWN_SALE, the same figure).
 H.UNKNOWN_SALE = 0.5
+-- The most counted for goods posted at a held price (Guard.lua G.Hold): it
+-- waits over cheaper units until they are gone, so of what is posted so
+-- about six in ten sell within the two days (a month of hourly prices: 27 %
+-- still unsold after three, against 3 % at the market's price).
+H.HELD_SALE = 0.6
 -- Rows the home shows.
 H.ROWS = 8
 -- Up to this many hours old, the app's data leads the one action (its
@@ -673,6 +678,7 @@ local function posts(out)
 	for _, e in ipairs(list) do
 		local up = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(e.i))
 		local sale = saleOf(e.i, e.need, nil, up) or H.UNKNOWN_SALE
+		if e.market then sale = math.min(sale, H.HELD_SALE) end
 		gold, sure = gold + num(e.net), sure + num(e.net) * sale
 	end
 	if gold <= 0 then return end
