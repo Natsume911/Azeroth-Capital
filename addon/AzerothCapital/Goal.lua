@@ -1772,7 +1772,8 @@ local PLACE_WORDS = {
 
 -- A step in words: «Farma 30 min: Farma Lupo grigio (~2g 10s)»,
 -- «Mercante: Vendi al mercante 12 oggetti; …». `bare`: without the gold
--- (a page that shows it apart).
+-- (a page that shows it apart); "bar": in the bar's fewer words too, no
+-- levels and no map coordinates (they are on Today and on the hover).
 function G.StepText(step, acts, lang, bare)
 	local byKey = {}
 	for _, a in ipairs(acts or {}) do byKey[a.key] = a end
@@ -1784,13 +1785,18 @@ function G.StepText(step, acts, lang, bare)
 			if not loot then what[#what + 1] = TL(lang, "vendi il bottino", "sell the loot") end
 			loot = true
 		elseif a and step.place == "farm" and a.name then
-			what[#what + 1] = ns.Plain(a.name) .. (a.where and a.where ~= "" and (" · " .. a.where) or "")
+			local where = a.where or ""
+			local who = ns.Plain(a.name)
+			if bare == "bar" then where, who = where:gsub(" %-?[%d%.]+, %-?[%d%.]+$", ""), who:gsub(" %([^()]*%d[^()]*%)$", "") end
+			what[#what + 1] = who .. (where ~= "" and (" · " .. where) or "")
 		else
 			what[#what + 1] = ns.Plain(a and a.what or k)
 		end
 	end
 	local list = table.concat(what, "; ")
-	if step.measure then
+	if step.measure and bare == "bar" then
+		return string.format(TL(lang, "Misura %d min: %s", "Measure %d min: %s"), floor(step.minutes + 0.5), list)
+	elseif step.measure then
 		return string.format(TL(lang, "Misura: %s per %d min, poi ti dico quanto rende", "Measure: %s for %d min, then I'll tell you what it pays"), list, floor(step.minutes + 0.5))
 	end
 	local words = PLACE_WORDS[step.place] or PLACE_WORDS.auction

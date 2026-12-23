@@ -43,8 +43,9 @@ ns.Hud = U
 local Th = ns.Theme
 
 U.W, U.H, U.BUTTON_W = 440, 44, 160
--- Its height with the goal's line.
-U.GOAL_H = 60
+-- Its height with the goal's line; what a title's second line adds (a
+-- title is as long as the names in it, and as its language).
+U.GOAL_H, U.LINE = 60, 13
 
 -- Whether the player turned it on.
 function U.On()
@@ -75,13 +76,16 @@ end
 
 function U.Toggle() return U.SetOn(not U.On()) end
 
--- The bar's two lines for the one action: its title; then, for one with
--- a figure (an opportunity, the app's plan's step), what it brings, how
--- long and the gold an hour, and the gold this session made, if any.
+-- The bar's lines for the one action: its title (in the bar's fewer words
+-- where it has some: the hover and Today keep the whole sentence); then,
+-- for one with a figure (an opportunity, the app's plan's step), what it
+-- brings, how long and the gold an hour, and the gold this session made,
+-- if any. Third value: the second without the session, for a bar with no
+-- room for both.
 function U.Lines(hero)
 	local X = Th.X
 	local H = ns.Home
-	local title = hero and hero.title or "Azeroth Capital"
+	local title = hero and (hero.short or hero.title) or "Azeroth Capital"
 	local parts = {}
 	if hero and tonumber(hero.gold) and tonumber(hero.rate) then
 		parts[#parts + 1] = X.gain .. ns.Signed(hero.gold) .. "|r"
@@ -94,6 +98,7 @@ function U.Lines(hero)
 		return title, table.concat(parts, "  ·  ")
 	end
 	local S = ns.Session
+	local brief = #parts > 0 and table.concat(parts, "  ·  ") or nil
 	local gold = S and S.SessionGold and S.SessionGold()
 	-- (Nothing yet is said only where it has room: with no figures before it.)
 	if gold then
@@ -101,7 +106,7 @@ function U.Lines(hero)
 	elseif #parts == 0 then
 		parts[1] = ns.T("in questa sessione: ancora niente", "this session: nothing yet")
 	end
-	return title, table.concat(parts, "  ·  ")
+	return title, table.concat(parts, "  ·  "), brief
 end
 
 -- The goal's line: its words and how far it is (0 to 1); nil without a
@@ -143,7 +148,8 @@ local function build()
 	f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -8)
 	f.title = f:CreateFontString(nil, "OVERLAY", Th.Font("normal"))
 	f.title:SetJustifyH("LEFT")
-	if f.title.SetWordWrap then f.title:SetWordWrap(false) end
+	if f.title.SetWordWrap then f.title:SetWordWrap(true) end
+	if f.title.SetMaxLines then f.title:SetMaxLines(2) end
 	f.title:SetWidth(U.W - 44 - U.BUTTON_W - 14)
 	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -8)
 	f.sub = f:CreateFontString(nil, "OVERLAY", Th.Font("muted"))
@@ -237,6 +243,23 @@ function U.Update()
 	U.Refresh()
 end
 
+-- The bar's lines in the room there is: a title too long for one line
+-- takes a second, and what is under it moves down; the session's gold goes
+-- when the figures leave it no room (`brief`: U.Lines).
+local function fit(f, wide, goal, sub, brief)
+	f.title:SetWidth(wide)
+	f.sub:SetWidth(wide)
+	f.sub:SetText(sub or "")
+	local measure = f.sub.GetUnboundedStringWidth or f.sub.GetStringWidth
+	if brief and brief ~= "" and measure and (tonumber((measure(f.sub))) or 0) > wide then f.sub:SetText(brief) end
+	local more = (tonumber((f.title.GetNumLines and f.title:GetNumLines())) or 1) > 1 and U.LINE or 0
+	f.sub:ClearAllPoints()
+	f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -25 - more)
+	f.goal:ClearAllPoints()
+	f.goal:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -40 - more)
+	f:SetHeight((goal and U.GOAL_H or U.H) + more)
+end
+
 -- The one action, drawn: its icon, its line, its button (the secure one
 -- changes out of combat only).
 function U.Refresh()
@@ -247,7 +270,7 @@ function U.Refresh()
 	local H = ns.Home
 	local hero = H and H.Hero and H.Hero()
 	U.hero = hero
-	local title, sub = U.Lines(hero)
+	local title, sub, brief = U.Lines(hero)
 	f.title:SetText(title or "")
 	f.sub:SetText(sub or "")
 	local T = ns.Terminal
@@ -263,12 +286,10 @@ function U.Refresh()
 	end
 	if not ns.InCombat() then
 		-- (It holds a secure button: sized out of combat only.)
-		f:SetHeight(goal and U.GOAL_H or U.H)
 		local b = hero and hero.button or { kind = "none" }
 		-- (Without a button the lines take its room.)
 		local wide = U.W - 44 - 14 - (b.kind == "none" and 0 or U.BUTTON_W)
-		f.title:SetWidth(wide)
-		f.sub:SetWidth(wide)
+		fit(f, wide, goal, sub, brief)
 		if b.kind == "open" then
 			f.button:Hide()
 			f.open:SetAttribute("spell", b.prof)

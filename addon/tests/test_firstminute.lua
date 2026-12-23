@@ -205,7 +205,8 @@ local function surfaces()
 end
 local function same(what)
 	local today, bar, minimap, hero = surfaces()
-	check(today == hero.title and bar == hero.title and minimap == hero.title, what .. ": one sentence on Today, the bar and the minimap: " .. table.concat({ today, bar, minimap, hero.title }, " | "))
+	-- (The bar has little room: the same step in its fewer words, if any.)
+	check(today == hero.title and bar == (hero.short or hero.title) and minimap == hero.title, what .. ": one sentence on Today, the bar and the minimap: " .. table.concat({ today, bar, minimap, hero.title }, " | "))
 	return hero
 end
 

@@ -1475,7 +1475,8 @@ end
 --      choose (H.Useful);
 --   8. all done, when something was there to do and is done.
 -- A step that costs gold never comes before one that earns.
--- { source = "goal" | "guide" | "opportunity" | "farming" | "done", title,
+-- { source = "goal" | "guide" | "opportunity" | "farming" | "young" |
+-- "prices" | "done", title, short (the title in the bar's fewer words),
 -- figures, detail, item, kind, gold, minutes, rate, tip, o, next, first (a
 -- welcome's step, with `count`), button = { kind = "guide" (the guide's
 -- own: `key` at the auction house) | "action" | "open" | "none", label,
@@ -1487,7 +1488,9 @@ function H.Hero()
 	local b = n.button or { kind = "none" }
 	local task = type(n.task) == "table" and n.task or nil
 	local function guide(source)
-		local hero = { source = source or "guide", title = n.title, detail = n.detail, next = n, first = n.first, count = n.count, item = task and task.item, kind = task and task.key }
+		-- (In the bar's words, the auction house to open.)
+		local short = task and task.key == "prices" and not (S and S.at) and ns.T("Apri la casa d'aste", "Open the auction house") or task and task.short
+		local hero = { source = source or "guide", title = n.title, short = short, detail = n.detail, next = n, first = n.first, count = n.count, item = task and task.item, kind = task and task.key }
 		-- The app's plan's step with what the app expects it to add: that
 		-- figure, the list's minutes for the same work and so the gold an
 		-- hour, as an opportunity's (its sale already counted by the app's
@@ -1604,7 +1607,7 @@ function H.GoalHero(n)
 	if young then return young end
 	local action, o = H.StepAction(step, s.acts)
 	local a = byKey[step.keys[1]]
-	local hero = { source = "goal", step = step, title = G.StepText(step, s.acts, nil, true), next = n, o = o, kind = o and o.kind, item = o and o.item }
+	local hero = { source = "goal", step = step, title = G.StepText(step, s.acts, nil, true), short = G.StepText(step, s.acts, nil, "bar"), next = n, o = o, kind = o and o.kind, item = o and o.item }
 	if tonumber(step.gold) and step.gold > 0 and num(step.minutes) > 0 then
 		hero.gold, hero.minutes = step.gold, math.max(H.MIN_MINUTES, step.minutes)
 		hero.rate = hero.gold * 60 / hero.minutes

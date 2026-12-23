@@ -654,7 +654,7 @@ function S.Tasks()
 	end
 	if resale then
 		-- A merchant of the world catalogue: its own place, for «Portami lì».
-		add({ key = "resale", place = "merchant", item = resale.i, spot = resale.place, title = ns.Resale.TaskText(resale) })
+		add({ key = "resale", place = "merchant", item = resale.i, spot = resale.place, title = ns.Resale.TaskText(resale), short = ns.Resale.TaskText(resale, true) })
 	end
 
 	-- The bank: what the plan still needs and what is to be sold now.

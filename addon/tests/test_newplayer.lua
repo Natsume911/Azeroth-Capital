@@ -563,5 +563,80 @@ do
 	AzerothCapitalWorldData = nil
 end
 
+-- The bar's title in five languages: two lines at most of the room beside
+-- its button, and its height follows.
+do
+	local ns, mock = login({ now = 1784894400, player = { level = 23 } })
+	local U, G, H, S = ns.Hud, ns.Goal, ns.Home, ns.Session
+	-- Widths in the game's letters, as an even sans serif: a little more
+	-- than theirs.
+	local THIN, WIDE = "[iljtfI%.,:;'|!%(%)%[%] /%-]", "[mwMW%%]"
+	local function width(text, size)
+		local w = 0
+		for ch in plain(text):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+			w = w + (#ch > 1 and 0.56 or ch:find(THIN) and 0.28 or ch:find(WIDE) and 0.86 or ch:find("%u") and 0.68 or 0.54)
+		end
+		return w * size
+	end
+	-- The lines a text takes in `room`, broken at its spaces.
+	local function lines(text, room, size)
+		local n, line = 1, ""
+		for word in plain(text):gmatch("%S+") do
+			local longer = line == "" and word or (line .. " " .. word)
+			if line ~= "" and width(longer, size) > room then n, line = n + 1, word else line = longer end
+		end
+		return n
+	end
+	local room = U.W - 44 - 14 - U.BUTTON_W
+	local acts = {
+		{ key = "f", rep = "hourly", name = "Shadowforge Commander (lv 38–40)", where = "Stranglethorn Vale 23.4, 27.5", what = "x" },
+		{ key = "n", rep = "hourly", name = "Khadgar's Whisker", where = "The Hinterlands 58.8, 44.5", what = "x" },
+	}
+	local over, longest = {}, 0
+	for _, lang in ipairs({ "it", "en", "de", "fr", "es" }) do
+		ns.SetLanguage(lang)
+		acts[3] = { key = "sell", rep = "once", what = S.PostWords(12) }
+		acts[4] = { key = "farm:any", rep = "hourly", name = ns.T("le creature delle tue missioni", "the creatures of your quests"), where = "", what = "x" }
+		local said = {
+			G.StepText({ place = "farm", keys = { "f" }, minutes = 30, gold = 5000 }, acts, nil, "bar"),
+			G.StepText({ place = "farm", keys = { "n" }, minutes = 120, gold = 5000 }, acts, nil, "bar"),
+			G.StepText({ place = "farm", keys = { "f" }, minutes = 10, measure = true }, acts, nil, "bar"),
+			G.StepText({ place = "farm", keys = { "farm:any" }, minutes = 10, measure = true }, acts, nil, "bar"),
+			G.StepText({ place = "auction", keys = { "sell" }, minutes = 5, gold = 5000 }, acts, nil, "bar"),
+			ns.Terminal.JunkWords({ n = 14, poor = true }), ns.T("Apri la casa d'aste", "Open the auction house"), ns.T("Continua con le missioni", "Keep questing"),
+			string.format(ns.T("Impara %s e %s: rendono dal primo punto", "Take up %s and %s: they pay from the first point"), ns.ProfessionLabel("skinning"), ns.ProfessionLabel("herbalism")),
+			ns.Resale.TaskText({ i = 1, n = 12, name = "Formula: Enchant Boots - Lesser Spirit", m = "Kalldan Felmoon", cat = true, place = { z = "Wailing Caverns" } }, true),
+			H.PathTitle(ns.ProfessionLabel("leatherworking"), 185, 300, 520000),
+		}
+		for _, t in ipairs(said) do
+			longest = math.max(longest, lines(t, room, 12))
+			if lines(t, room, 12) > 2 then over[#over + 1] = lang .. ": " .. t end
+		end
+	end
+	check(longest == 2 and #over == 0, "every title of the bar fits two lines: " .. table.concat(over, " | "))
+	-- The bar itself: a second line pushes the rest down; its hover keeps
+	-- the whole sentence.
+	ns.SetLanguage("en")
+	local step = { place = "farm", keys = { "f" }, minutes = 30, gold = 5000 }
+	local whole = { source = "goal", title = G.StepText(step, acts, nil, true), short = G.StepText(step, acts, nil, "bar"), tip = { "x" }, gold = 11475, minutes = 30, rate = 22900, button = { kind = "action", label = "Take me there", run = function() end } }
+	check(has(whole.title, "Stranglethorn Vale 23.4, 27.5") and has(whole.short, "Stranglethorn Vale") and not has(whole.short, "23.4") and not has(whole.short, "lv 38"), "the bar's words leave coordinates and levels out: " .. whole.short)
+	local hero, was = H.Hero, U.On()
+	H.Hero = function() return whole end
+	U.SetOn(true)
+	local f = U.frame
+	rawset(f, "SetHeight", function(self, v) self.height = v end)
+	f.title.GetNumLines = function(self) return lines(self:GetText(), room, 12) end
+	f.sub.GetUnboundedStringWidth = function(self) return width(self:GetText(), 10) end
+	S.SessionGold = function() return "+13s 3c" end
+	U.Refresh()
+	check(f.title:GetText() == whole.short and f.height == U.H + U.LINE, "two lines: the bar grows by one: " .. tostring(f.height))
+	check(not has(f.sub:GetText(), "this session") and has(f.sub:GetText(), "2g 29s/h"), "the figures stay whole, without the session's gold: " .. tostring(f.sub:GetText()))
+	whole = { source = "young", title = "Keep questing", button = { kind = "none" } }
+	U.Refresh()
+	check(f.height == U.H and has(plain(f.sub:GetText()), "this session +13s 3c"), "one line: its own height again, and the session's gold has room: " .. tostring(f.height) .. " " .. tostring(f.sub:GetText()))
+	H.Hero = hero
+	U.SetOn(was)
+end
+
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

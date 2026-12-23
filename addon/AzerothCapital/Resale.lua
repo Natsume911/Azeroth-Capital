@@ -597,9 +597,11 @@ end
 
 -- The guide's task: «Compra 5 Formula: … da Mercante (demo) e rivendili
 -- all'asta».
-function R.TaskText(o)
+-- `short`: in the bar's fewer words, «Compra 5 Formula: … da Mercante».
+function R.TaskText(o, short)
 	local n = tonumber(o.n) or 1
 	local name = ns.Plain(o.name or itemName(o.i))
+	if short then return string.format(T("Compra %d %s da %s", "Buy %d %s from %s"), n, name, o.m or T("un mercante", "a merchant")) end
 	local who = R.Who(o)
 	if who then
 		if n == 1 then return string.format(T("Compra 1 %s da %s e rivendilo all'asta", "Buy 1 %s from %s and resell it at auction"), name, who) end
