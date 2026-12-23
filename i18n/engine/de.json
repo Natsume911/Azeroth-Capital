@@ -1003,6 +1003,7 @@
  "to the auction house": "zum Auktionshaus",
  "today's plan is worth about {mean} (no range)": "der heutige Plan ist etwa {mean} wert (ohne Band)",
  "today's plan is worth about {mid} ({lo} to {hi})": "der heutige Plan ist etwa {mid} wert ({lo} bis {hi})",
+ "today's price is under your cost, posted again it would go at {even}, your break-even: better wait": "heute liegt der Preis unter deinen Kosten, neu eingestellt käme sie auf {even}, deine Gewinnschwelle: besser warten",
  "trade goods": "Handwerkswaren",
  "trainer, from skill {skill}": "Lehrer, ab Fertigkeit {skill}",
  "tuned on {n} of your auctions": "abgestimmt auf {n} deiner Auktionen",

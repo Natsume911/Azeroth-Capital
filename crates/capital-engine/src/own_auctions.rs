@@ -65,6 +65,11 @@ pub struct OwnAuctionView {
     /// ([`capital_core::dip`]): not a moment to go down with him.
     #[serde(default)]
     pub dip: Option<i64>,
+    /// The units' break-even, while an undercut auction's market is under it
+    /// and the item usually sells for more: posted again it would go there,
+    /// not under the cheapest ([`capital_core::dip::hold`]).
+    #[serde(default)]
+    pub cost: Option<i64>,
     /// Why an undercut auction is better left as it is, in words ("someone
     /// is selling low, it usually sells at 12g: better wait"); `None` when
     /// posting it again at `status.suggested_price` pays.
@@ -139,9 +144,10 @@ pub(crate) fn expired_tries(db: &capital_store::Store, now: Timestamp) -> Result
 const ALERT_MIN_VALUE: i64 = 2_000;
 
 /// Why an undercut auction is not worth cancelling and reposting: worth
-/// too little in all, someone is selling low ([`capital_core::dip`]), or
-/// the repost would go below three quarters of the market value (the
-/// addon's floor). `None`: worth reposting.
+/// too little in all, someone is selling low ([`capital_core::dip`]),
+/// today's price is under what the units cost, or the repost would go below
+/// three quarters of the market value (the addon's floor): the addon's
+/// `Q.Hold`. `None`: worth reposting.
 fn hold_reason(settings: &Settings, a: &OwnAuctionView) -> Option<String> {
     let money = |c: Copper| crate::i18n::money(&settings.language, c);
     let value = a.unit_price.saturating_mul(a.quantity as i64);
@@ -150,6 +156,14 @@ fn hold_reason(settings: &Settings, a: &OwnAuctionView) -> Option<String> {
     }
     if let Some(usual) = a.dip {
         return Some(trf(settings, "c'è chi svende, di solito si vende a {usual}: meglio aspettare", "someone is selling low, it usually sells at {usual}: better wait", &[("usual", &money(usual))]));
+    }
+    if let Some(even) = a.cost {
+        return Some(trf(
+            settings,
+            "oggi si vende sotto il tuo costo, rimessa andrebbe a {even}, il tuo pareggio: meglio aspettare",
+            "today's price is under your cost, posted again it would go at {even}, your break-even: better wait",
+            &[("even", &money(even))],
+        ));
     }
     match (a.status.suggested_price, a.market_value) {
         (Some(repost), Some(mv)) if mv > 0 && (repost as f64) < mv as f64 * 0.75 => Some(trf(
@@ -230,6 +244,9 @@ impl Engine {
         let scans: Vec<capital_store::OwnScan> = db.own_scans(None, now - 3 * capital_core::DAY)?.into_iter().filter(|r| r.outcome.is_none() && (r.trace.gone.is_some() || r.trace.seen.is_some())).collect();
         let mut used_scans: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut books: HashMap<String, Option<(Timestamp, PriceBook)>> = HashMap::new();
+        // What the units held cost, from the ledger: read once, and only
+        // when an undercut auction asks.
+        let mut costs = None;
         let mut out = Vec::new();
         // Units already counted as sold per house, item and price: several
         // auctions at one price share what is missing there.
@@ -318,11 +335,27 @@ impl Engine {
                     without_own(q, &others, unit_price)
                 });
                 let quote = quote.as_ref();
-                // Someone selling low, until two auctions of it expired.
-                let dip = quote.zip(book.and_then(|b| b.level_price(h.item_id))).and_then(|(q, usual)| {
+                let status = queue_status(&auction, quote);
+                // Someone selling low, or today's price under what the units
+                // cost, until two auctions of it expired.
+                let (mut dip, mut cost) = (None, None);
+                if let (Some(q), Some(b), Some(usual)) = (quote, book, book.and_then(|b| b.level_price(h.item_id))) {
+                    let first = capital_core::pricing::first_price(q);
+                    let mut even = None;
+                    if status.state == QueueState::Undercut && first < usual {
+                        if costs.is_none() {
+                            costs = Some(crate::stock::held_costs(&db)?);
+                        }
+                        let paid = costs.as_ref().and_then(|c| c.get(&h.item_id));
+                        even = paid.map(|p| capital_core::dip::break_even(p.unit_cost, f64::from(b.fees.cut_bps) / 10_000.0));
+                    }
                     let expired = tries.get(&(c.id.clone(), key.clone(), h.item_id)).copied().unwrap_or(0);
-                    capital_core::dip::hold_price(capital_core::pricing::first_price(q), usual, expired).map(|_| usual)
-                });
+                    match capital_core::dip::hold(first, usual, even, expired) {
+                        Some((_, capital_core::dip::HeldBy::Dip)) => dip = Some(usual),
+                        Some((price, capital_core::dip::HeldBy::Cost)) => cost = Some(price),
+                        None => {}
+                    }
+                }
                 // The name and icon from the catalogue, even without prices.
                 let info = db.item(h.item_id)?;
                 let mut view = OwnAuctionView {
@@ -339,7 +372,7 @@ impl Engine {
                     quantity: h.quantity,
                     unit_price,
                     hours_left,
-                    status: queue_status(&auction, quote),
+                    status,
                     liquidity: quote.map(liquidity),
                     market_value: quote.map(|q| q.market_value).filter(|v| *v > 0),
                     sold_units,
@@ -349,6 +382,7 @@ impl Engine {
                     gone_by: gone.1.filter(|_| !sold_known),
                     gone_match: gone.2.filter(|_| !sold_known),
                     dip,
+                    cost,
                     wait: None,
                 };
                 if view.status.state == QueueState::Undercut {
@@ -760,6 +794,88 @@ mod sold_tests {
         assert_eq!(view().dip, Some(usual), "two up together are one try");
         e.db().upsert_own_auctions(&[expired("b", 20, 8)]).unwrap();
         assert_eq!(view().dip, None, "then the market is followed");
+    }
+
+    /// The market under what the auction's own units cost, while the item
+    /// usually sells for more: a cancel and a new post would ask the
+    /// break-even again, behind the same units, for one more deposit. The
+    /// addon's label says to wait, and so does the app's notice.
+    #[test]
+    fn under_what_the_units_cost_it_is_left_as_it_is() {
+        use capital_core::ledger::{EntryKind, LedgerEntry};
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let mut settings = e.settings().unwrap();
+        settings.language = "en".into();
+        e.save_settings(&settings).unwrap();
+        let market = e.active_market().unwrap();
+        // The whole offer a tenth under the usual price: no dump.
+        let (usual, today) = {
+            let db = e.db();
+            let (mut s, book) = book_for(&db, &settings, &market).unwrap().unwrap();
+            let today = book.level_price(900_004).unwrap() * 9 / 10;
+            let q = s.quotes.iter_mut().find(|q| q.item_id == 900_004).unwrap();
+            (q.min_buyout, q.market_value, q.median) = (today, today, today);
+            q.depth = vec![PriceLevel { price: today, quantity: q.quantity }];
+            s.taken_at += 60;
+            drop(db);
+            e.db().insert_snapshot(&s, s.taken_at).unwrap();
+            let db = e.db();
+            let (_, book) = book_for(&db, &settings, &market).unwrap().unwrap();
+            (book.level_price(900_004).unwrap(), today)
+        };
+        assert!(capital_core::dip::hold_price(today, usual, 0).is_none(), "no dump: {today} of {usual}");
+        let mut c = e.characters().unwrap().remove(0);
+        for h in &mut c.holdings {
+            if h.item_id == 900_004 {
+                h.item_id = 900_005;
+            }
+        }
+        c.holdings.retain(|h| h.location != Location::Auctions);
+        c.holdings.push(Holding {
+            item_id: 900_004,
+            variant: String::new(),
+            quantity: 20,
+            location: Location::Auctions,
+            bound: false,
+            listed_unit_price: Some(usual),
+            expires_at: Some(now + 20 * 3_600),
+            listed_house: None,
+        });
+        c.updated_at += 1;
+        e.db().upsert_character(&c).unwrap();
+        let view = || e.own_auctions(now).unwrap().remove(0);
+        let v = view();
+        assert_eq!((v.status.state, v.dip, v.cost, v.wait), (QueueState::Undercut, None, None, None), "no price paid known: posted again as any other");
+        // Bought for what leaves a loss at today's price, not at the usual.
+        let bought = |unit: Copper| LedgerEntry {
+            id: format!("bought-{unit}"),
+            at: now - 3_600,
+            character_id: c.id.clone(),
+            kind: EntryKind::Purchase,
+            item_id: Some(900_004),
+            item_name: "x".into(),
+            quantity: 20,
+            amount: -unit * 20,
+            fee: 0,
+            counterparty: None,
+            note: None,
+        };
+        let unit = usual * 90 / 100;
+        let even = capital_core::dip::break_even(unit, 0.05);
+        assert!(today < even && even <= usual, "{today} < {even} <= {usual}");
+        e.db().insert_ledger(&[bought(unit)]).unwrap();
+        let v = view();
+        assert_eq!((v.dip, v.cost), (None, Some(even)));
+        let why = format!("today's price is under your cost, posted again it would go at {}, your break-even: better wait", crate::i18n::money("en", even));
+        assert_eq!(v.wait.as_deref(), Some(why.as_str()));
+        let alerts = e.undercut_alerts(&market, now).unwrap();
+        assert!(alerts[0].severity == 1 && alerts[0].detail.contains(&why) && !alerts[0].detail.contains("Repost"), "{}", alerts[0].detail);
+        // A cost over the usual price will not come back: the market is
+        // followed.
+        e.db().insert_ledger(&[LedgerEntry { at: now - 60, ..bought(usual * 2) }]).unwrap();
+        assert_eq!(view().cost, None);
     }
 
     #[test]

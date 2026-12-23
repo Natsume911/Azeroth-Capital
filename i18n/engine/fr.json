@@ -1003,6 +1003,7 @@
  "to the auction house": "aux enchères",
  "today's plan is worth about {mean} (no range)": "le plan du jour vaut environ {mean} (sans fourchette)",
  "today's plan is worth about {mid} ({lo} to {hi})": "le plan du jour vaut environ {mid} (de {lo} à {hi})",
+ "today's price is under your cost, posted again it would go at {even}, your break-even: better wait": "le prix du jour est sous ton coût, remise en vente elle partirait à {even}, ton seuil de rentabilité : mieux vaut attendre",
  "trade goods": "l'artisanat",
  "trainer, from skill {skill}": "maître, dès la compétence {skill}",
  "tuned on {n} of your auctions": "réglé sur {n} de tes enchères",

@@ -44,6 +44,35 @@ Parity = {
 		{ first = 0, usual = 100, expired = 0 },
 		{ first = 100, usual = 0, expired = 0 },
 	},
+	-- The least price that sells without a loss: what a unit `cost`, once the
+	-- house's `cut` is taken. dip.rs `break_even`, Market.lua `ns.EvenPrice`.
+	break_even = {
+		{ cost = 950, cut = 0.05, even = 1000 },
+		{ cost = 951, cut = 0.05, even = 1002 },
+		{ cost = 1, cut = 0.05, even = 2 },
+		{ cost = 850, cut = 0.15, even = 1000 },
+		{ cost = 123457, cut = 0.15, even = 145244 },
+	},
+	-- The whole rule: the price held and what holds it (`by`: "dip", someone
+	-- sells low; "cost", today's price is under what the units cost, their
+	-- break-even `even`, and the item usually sells for more), the higher of
+	-- the two; missing: the market's. dip.rs `hold`, Guard.lua `G.HoldRule`:
+	-- the price written, the auctions to leave as they are.
+	hold = {
+		{ first = 60000, usual = 120000, expired = 0, hold = 108000, by = "dip" },
+		{ first = 60000, usual = 120000, even = 80000, expired = 0, hold = 108000, by = "dip" },
+		{ first = 60000, usual = 120000, even = 108000, expired = 0, hold = 108000, by = "dip" },
+		{ first = 60000, usual = 120000, even = 110000, expired = 1, hold = 110000, by = "cost" },
+		{ first = 100000, usual = 120000, even = 110000, expired = 0, hold = 110000, by = "cost" }, -- no dump, under its cost
+		{ first = 100000, usual = 120000, even = 100000, expired = 0, hold = 100000, by = "cost" },
+		{ first = 100000, usual = 120000, even = 120000, expired = 0, hold = 120000, by = "cost" },
+		{ first = 100000, usual = 120000, even = 120001, expired = 0 }, -- it will not come back
+		{ first = 60000, usual = 120000, even = 130000, expired = 0, hold = 108000, by = "dip" },
+		{ first = 100000, usual = 120000, even = 90000, expired = 0 }, -- it pays its cost
+		{ first = 100000, usual = 120000, expired = 0 },
+		{ first = 100000, usual = 120000, even = 110000, expired = 2 }, -- two expired: the market's
+		{ first = 120000, usual = 120000, even = 120000, expired = 0 },
+	},
 	-- Whether the usual price is a level a fall can be told from: the days
 	-- before today, none at a third of it or less (a market reset that
 	-- ended). dip.rs `settled`, Guard.lua `G.Settled`.

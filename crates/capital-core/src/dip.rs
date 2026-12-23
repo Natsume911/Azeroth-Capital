@@ -15,9 +15,13 @@
 //! from before a hotfix that moved the item ([`crate::hotfix`]), nor of a
 //! week a market reset moved ([`settled`]), nor the region's.
 //!
-//! The addon's `G.HoldPrice`, `G.Settled` and `G.Tries` (Guard.lua) are the
-//! same rules, checked against the same cases (`dip`, `dip_level` and
-//! `dip_tries` in `fixtures/parity.lua`).
+//! Nor go under what the units cost while the item usually sells for more:
+//! the price is then held at the break-even ([`break_even`], [`hold`]).
+//!
+//! The addon's `G.HoldPrice`, `G.Settled`, `G.Tries`, `G.HoldRule` (Guard.lua)
+//! and `ns.EvenPrice` (Market.lua) are the same rules, checked against the
+//! same cases (`dip`, `dip_level`, `dip_tries`, `hold` and `break_even` in
+//! `fixtures/parity.lua`).
 
 use crate::money::Copper;
 use crate::{Timestamp, DAY};
@@ -39,6 +43,37 @@ pub fn hold_price(first: Copper, usual: Copper, expired: u32) -> Option<Copper> 
         return None;
     }
     Some(((usual as f64 * HOLD_AT + 0.5).floor() as Copper).max(1))
+}
+
+/// The least price a unit can be sold at auction for without a loss: what it
+/// cost, once the house's `cut` is taken from the sale.
+pub fn break_even(unit_cost: Copper, cut: f64) -> Copper {
+    (unit_cost as f64 / (1.0 - cut)).ceil() as Copper
+}
+
+/// What holds a price over the market's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldBy {
+    /// Someone is selling low.
+    Dip,
+    /// Today's price is under what the units cost the player.
+    Cost,
+}
+
+/// The price to hold to instead of following `first`, the first real price
+/// on sale, and what holds it: a dump ([`hold_price`]), or the units'
+/// break-even (`even`, when known) while today's price is under it and the
+/// usual one is not; the higher of the two. For the first [`HOLD_TRIES`]
+/// auctions that expire; `None` to follow the market.
+pub fn hold(first: Copper, usual: Copper, even: Option<Copper>, expired: u32) -> Option<(Copper, HeldBy)> {
+    if first <= 0 || first >= usual || expired >= HOLD_TRIES {
+        return None;
+    }
+    let dip = hold_price(first, usual, expired);
+    match even.filter(|e| first <= *e && *e <= usual) {
+        Some(e) if e > dip.unwrap_or(0) => Some((e, HeldBy::Cost)),
+        _ => dip.map(|p| (p, HeldBy::Dip)),
+    }
 }
 
 /// Whether a week's usual price is a level a fall can be measured from: no

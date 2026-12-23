@@ -128,20 +128,24 @@ pub struct StockAdvice {
     pub personal: Option<String>,
 }
 
+/// [`Engine::held_costs`] on a store in hand.
+pub(crate) fn held_costs(db: &capital_store::Store) -> Result<BTreeMap<ItemId, capital_core::ledger::HeldCost>> {
+    let entries = db.ledger(i64::MIN / 2, i64::MAX / 2)?;
+    let mut held: BTreeMap<ItemId, u64> = BTreeMap::new();
+    for c in db.characters()?.iter().filter(|c| !c.profile_only()) {
+        for (item, n) in c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions]) {
+            *held.entry(item).or_insert(0) += n;
+        }
+    }
+    Ok(capital_core::ledger::held_cost(&entries, &held))
+}
+
 impl Engine {
     /// What the units the characters hold (bags, bank, mail, on auction)
     /// were bought for, by item: the ledger's FIFO lots still open
     /// ([`capital_core::ledger::held_cost`]).
     pub fn held_costs(&self) -> Result<BTreeMap<ItemId, capital_core::ledger::HeldCost>> {
-        let db = self.db();
-        let entries = db.ledger(i64::MIN / 2, i64::MAX / 2)?;
-        let mut held: BTreeMap<ItemId, u64> = BTreeMap::new();
-        for c in db.characters()?.iter().filter(|c| !c.profile_only()) {
-            for (item, n) in c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions]) {
-                *held.entry(item).or_insert(0) += n;
-            }
-        }
-        Ok(capital_core::ledger::held_cost(&entries, &held))
+        held_costs(&self.db())
     }
 
     /// The advice on what is held beyond what the production plan takes

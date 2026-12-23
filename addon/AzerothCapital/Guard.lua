@@ -993,6 +993,20 @@ function G.Follow(itemID, hold)
 	return true
 end
 
+-- The rule of a held price alone: the price instead of `first` and what
+-- holds it ("dip" or "cost"), the higher of the two; nil to follow the
+-- market. `usual`, `even` (the units' break-even, nil when unknown) and
+-- `expired`: as G.Hold finds them. The engine's `hold` (capital-core
+-- dip.rs: the app's undercut notices), the same cases in
+-- fixtures/parity.lua.
+function G.HoldRule(first, usual, even, expired)
+	if first >= usual or expired >= G.HOLD_TRIES then return nil end
+	if even and not (first <= even and even <= usual) then even = nil end
+	local price = G.HoldPrice(first, usual, expired)
+	if even and even > (price or 0) then return even, "cost" end
+	return price, price and "dip" or nil
+end
+
 -- Whether to hold an item's price instead of following `first`, the first
 -- real price here: { price, usual, expired, kind }, `kind` "dip" (someone
 -- is selling low: HOLD_AT of the usual price) or "cost" (today's price is
@@ -1009,12 +1023,9 @@ function G.Hold(itemID, first, usual, variant, held)
 	usual = usual or not variant and G.LevelPrice(itemID) or nil
 	if not usual or first >= usual then return nil end
 	local even = not variant and ns.BreakEven and ns.BreakEven(itemID, held) or nil
-	if even and not (first <= even and even <= usual) then even = nil end
-	if first >= usual * G.HOLD_UNDER and not even or following then return nil end
+	if following or first >= usual * G.HOLD_UNDER and not even then return nil end
 	local expired = G.Expired(itemID)
-	if expired >= G.HOLD_TRIES then return nil end
-	local price, kind = G.HoldPrice(first, usual, expired), "dip"
-	if even and even > (price or 0) then price, kind = even, "cost" end
+	local price, kind = G.HoldRule(first, usual, even, expired)
 	return price and { price = price, usual = usual, expired = expired, kind = kind } or nil
 end
 

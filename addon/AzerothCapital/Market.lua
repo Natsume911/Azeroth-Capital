@@ -347,12 +347,14 @@ end
 -- it cost (ns.Paid) once the house's cut is taken from the sale (5 %, 15 %
 -- at Blackwater); the deposit, lost only when it does not sell, apart.
 -- What it cost stays what it cost: a market that rose since does not move
--- it. nil when the cost is not known. Also ns.Paid's answer.
+-- it. nil when the cost is not known. Also ns.Paid's answer. The engine's
+-- `break_even` (capital-core dip.rs), the same cases in fixtures/parity.lua.
+function ns.EvenPrice(cost, cut) return math.ceil(cost / (1 - cut)) end
 function ns.BreakEven(itemID, held)
 	local p = ns.Paid(itemID, held)
 	if not p then return nil end
 	local cut = (ns.Guard and ns.Guard.Cut and ns.Guard.Cut()) or 0.05
-	return math.ceil(p.unit / (1 - cut)), p
+	return ns.EvenPrice(p.unit, cut), p
 end
 
 -- What the units held were bought for beside what one nets today, by the

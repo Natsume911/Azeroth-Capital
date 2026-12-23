@@ -1003,6 +1003,7 @@
  "to the auction house": "a la casa de subastas",
  "today's plan is worth about {mean} (no range)": "el plan de hoy vale unos {mean} (sin franja)",
  "today's plan is worth about {mid} ({lo} to {hi})": "el plan de hoy vale unos {mid} (de {lo} a {hi})",
+ "today's price is under your cost, posted again it would go at {even}, your break-even: better wait": "hoy se vende por debajo de tu coste, si la vuelves a poner iría a {even}, tu punto de equilibrio: mejor esperar",
  "trade goods": "los materiales",
  "trainer, from skill {skill}": "instructor, desde la habilidad {skill}",
  "tuned on {n} of your auctions": "ajustado con {n} de tus subastas",

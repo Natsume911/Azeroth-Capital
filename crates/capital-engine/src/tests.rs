@@ -1807,6 +1807,24 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &dips {
         assert_eq!(capital_core::dip::hold_price(int(c, "first").unwrap(), int(c, "usual").unwrap(), int(c, "expired").unwrap() as u32), int(c, "hold"), "{c:?}");
     }
+    // What the units cost, and the whole rule of a held price.
+    let evens = cases("break_even");
+    assert!(evens.len() >= 5);
+    for c in &evens {
+        assert_eq!(Some(capital_core::dip::break_even(int(c, "cost").unwrap(), c.get("cut").and_then(|v| v.as_f64()).unwrap())), int(c, "even"), "{c:?}");
+    }
+    let holds = cases("hold");
+    assert!(holds.len() >= 12);
+    for c in &holds {
+        use capital_core::dip::HeldBy;
+        let held = capital_core::dip::hold(int(c, "first").unwrap(), int(c, "usual").unwrap(), int(c, "even"), int(c, "expired").unwrap() as u32);
+        let by = match held.map(|h| h.1) {
+            Some(HeldBy::Dip) => Some("dip"),
+            Some(HeldBy::Cost) => Some("cost"),
+            None => None,
+        };
+        assert_eq!((held.map(|h| h.0), by), (int(c, "hold"), c.get("by").and_then(|v| v.as_str())), "{c:?}");
+    }
     let levels = cases("dip_level");
     assert!(levels.len() >= 7);
     for c in &levels {

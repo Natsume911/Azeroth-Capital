@@ -31,6 +31,16 @@ for i, c in ipairs(Parity.dip) do
 	check(hold == c.hold, string.format("dip %d: %s, not %s", i, tostring(hold), tostring(c.hold)))
 end
 check(#Parity.dip >= 10, "dip cases")
+for i, c in ipairs(Parity.break_even) do
+	local even = ns.EvenPrice(c.cost, c.cut)
+	check(even == c.even, string.format("break_even %d: %s, not %d", i, tostring(even), c.even))
+end
+check(#Parity.break_even >= 5, "break_even cases")
+for i, c in ipairs(Parity.hold) do
+	local hold, by = ns.Guard.HoldRule(c.first, c.usual, c.even, c.expired)
+	check(hold == c.hold and by == c.by, string.format("hold %d: %s %s, not %s %s", i, tostring(hold), tostring(by), tostring(c.hold), tostring(c.by)))
+end
+check(#Parity.hold >= 12, "hold cases")
 for i, c in ipairs(Parity.dip_level) do
 	check(ns.Guard.Settled(c.days, c.usual) == c.level, string.format("dip_level %d: not %s", i, tostring(c.level)))
 end
