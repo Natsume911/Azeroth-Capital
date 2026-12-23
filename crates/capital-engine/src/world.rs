@@ -39,7 +39,7 @@ use capital_core::item::{clean_text, Binding, MAX_NAME};
 use capital_core::market::MarketKey;
 use capital_core::merchant::{compare_builds, SeenOffer};
 use capital_core::world::{
-    chance_text, drop_chance, enemy_home, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, skinning_skill, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
+    chance_text, drop_chance, enemy_home, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, out_of_the_way, skinning_skill, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
     CatalogueOffer, CatalogueSource, CatalogueTrainer, CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS, SURE_HERE, SURE_TYPICAL, SURE_YOURS, TYPICAL_CASTS, TYPICAL_HIGH, TYPICAL_KILLS, TYPICAL_LOW, TYPICAL_OPENINGS,
 };
 use capital_core::session::{self as session, FarmSession, SourceKey};
@@ -1450,8 +1450,10 @@ impl Engine {
                     let game = self.db().map_art(m)?.and_then(|a| a.levels);
                     e.insert(zone_floor(game, creature_mins.get(&m).map_or(&[][..], |v| v.as_slice())));
                 }
-                // Nor in the other side's home zones, unless farmed already.
-                if !zone_in_reach(level, floors[&m]) || (enemy_home(&c.faction, m) && !farmed.contains_key(&s.key)) {
+                // Nor in the other side's home zones or a new race's first
+                // land, unless farmed already.
+                let shut = enemy_home(&c.faction, m) || out_of_the_way(c.race.as_deref(), m);
+                if !zone_in_reach(level, floors[&m]) || (shut && !farmed.contains_key(&s.key)) {
                     continue;
                 }
             }
@@ -2182,8 +2184,8 @@ mod tests {
         assert!(!f.contains(&"Ironstone Golem (demo)".to_string()), "nowhere to go: {f:?}");
         assert!(f.contains(&"Thistle Stalker (demo)".to_string()), "farmed by the character: {f:?}");
         // Nor are the other side's home zones: an Alliance character is not
-        // sent to Durotar.
-        for (map, there) in [(1411, false), (1434, true)] {
+        // sent to Durotar; nor a new race's first land, joined to no other.
+        for (map, there) in [(1411, false), (2521, false), (1434, true)] {
             for s in cat.sources.iter_mut().filter(|s| s.id == 990_201) {
                 s.positions = vec![(map, 58.0, 56.0); 6];
             }

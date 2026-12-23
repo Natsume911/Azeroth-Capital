@@ -370,6 +370,19 @@ pub fn enemy_home(faction: &str, map: u32) -> bool {
     (faction.eq_ignore_ascii_case("alliance") && HORDE_HOMES.contains(&map)) || (faction.eq_ignore_ascii_case("horde") && ALLIANCE_HOMES.contains(&map))
 }
 
+/// The zones on a map of their own, joined to no other: the first land of a
+/// race new to WoW Forever, where nobody else has a way to. (The addon reads
+/// it from the world data, World.lua `open`.)
+const LONE_LANDS: [u32; 1] = [2521];
+const OLD_RACES: [&str; 8] = ["Human", "Dwarf", "NightElf", "Gnome", "Orc", "Scourge", "Tauren", "Troll"];
+
+/// Whether a zone is a land joined to no other and `race` (the game's file
+/// name) one that does not start there. A race not known here may: it is
+/// left in.
+pub fn out_of_the_way(race: Option<&str>, map: u32) -> bool {
+    LONE_LANDS.contains(&map) && race.is_some_and(|r| OLD_RACES.iter().any(|o| o.eq_ignore_ascii_case(r)))
+}
+
 /// The gathering profession a loot spell is cast with (`herbalism`,
 /// `mining`, `skinning`), by the game's spell ids of each rank.
 pub fn gathering_of_spell(spell: u32) -> Option<&'static str> {
@@ -636,6 +649,13 @@ pub struct WorldCatalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_races_first_land_is_for_that_race() {
+        assert!(out_of_the_way(Some("HUMAN"), 2521) && out_of_the_way(Some("NightElf"), 2521));
+        assert!(!out_of_the_way(Some("Human"), 1429), "a zone joined to others");
+        assert!(!out_of_the_way(Some("a new race"), 2521) && !out_of_the_way(None, 2521), "it may start there");
+    }
 
     #[test]
     fn a_chance_is_a_percentage_only_with_enough_windows() {
