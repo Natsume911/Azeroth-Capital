@@ -684,7 +684,8 @@ pub fn enough(times: f64, spread: f64) -> f64 {
 /// dump; `seen`: the units seen going behind an estimate of the sales from
 /// two scans, `None` for a house's own figure. The addon's `H.SaleChance`
 /// (`fixtures/parity.lua` `sale_chance`), fitted on simulated markets: of
-/// the posts said to sell eight times in ten or more, nine in ten did.
+/// the posts said to sell eight times in ten or more, between eight and
+/// nine in ten did.
 pub fn sale_chance(sold_per_day: f64, units: f64, ahead: f64, held: bool, seen: Option<f64>) -> f64 {
     let first = units.max(1.0) + ahead.max(0.0);
     let reach = if held { SALE_REACH_HELD } else { SALE_REACH };

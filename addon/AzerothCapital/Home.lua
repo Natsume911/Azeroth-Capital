@@ -81,7 +81,8 @@ H.UNKNOWN_SALE = 0.5
 -- (capital-core liquidity.rs `SALE_REACH` and the rest: fixtures/parity.lua
 -- `sale_chance`). Fitted on about 15,000 posts of seven simulated markets
 -- (as usual, a price war, calm, moving, thin, full, with bait), then
--- checked on others: of what is said very likely nine in ten sold whole.
+-- checked on others: of what is said very likely, eight to nine in ten sold
+-- whole.
 H.REACH, H.REACH_HELD = 0.4, 0.15
 H.SPREAD, H.UNSEEN = 2.5, 5
 -- The most counted for a bargain sold again: a price far enough under the
