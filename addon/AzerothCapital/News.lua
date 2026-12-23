@@ -19,7 +19,8 @@
 --     short:  the urgent line's text, when the item's is long.
 --
 -- Kept in db.news (the last N.MAX items, N.DAYS days) and, this session,
--- in N.session. Nothing is sent anywhere: the list is for the player.
+-- in N.session. Never part of the shared results: the list is for the
+-- player.
 
 local _, ns = ...
 local N = { session = {}, pending = {} }

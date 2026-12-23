@@ -512,6 +512,7 @@
  "Sells {when}: {on_sale} on sale, {sold} a day{source}.": "Se vend {when} : {on_sale} en vente, {sold} par jour{source}.",
  "Sep": "sept.",
  "September": "septembre",
+ "Sharing is off and nothing more is sent. The site did not answer: the deletion is asked again every day until it succeeds.": "Le partage est désactivé et plus rien n'est envoyé. Le site n'a pas répondu : la suppression est redemandée chaque jour jusqu'à ce qu'elle aboutisse.",
  "Shield": "Bouclier",
  "Signs to check: {d}.": "Signaux à vérifier : {d}.",
  "Smelting takes Mining to": "La fonte monte le Minage jusqu'à",

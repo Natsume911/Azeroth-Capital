@@ -265,4 +265,5 @@ average: 75%*. Dropped goals are counted apart, never as missed.
   the other auction house) are its own hand-measured ones.
 - The odds have not been checked against many players' goals: each player's
   own ended goals are, on their computer, against the chance said at the
-  start (*Goals that ended*, above); nothing is sent anywhere.
+  start (*Goals that ended*, above). Players who share their results add
+  theirs (docs/SHARED-RESULTS.md); until enough have, there is no figure.

@@ -1,0 +1,62 @@
+{
+  "v": 1,
+  "id": "Demo0000000000000Card1",
+  "cards": [
+    {
+      "week": "2026-W51",
+      "build": 71309,
+      "version": "0.20.0",
+      "region": "eu",
+      "house": "normal",
+      "level": 35,
+      "farm": [
+        {"zone": 1429, "level": 30, "group": false, "sessions": 1, "minutes": 33, "coins": 3000, "sources": {"c117": 45}, "loot": {"2589": 30}}
+      ],
+      "advice": [
+        {"kind": "craft", "n": 1, "said": 1200, "come": 1500, "timed": 1, "minutes_said": 60, "minutes": 90}
+      ],
+      "lots": [
+        {"ahead": 0, "hours": 2, "sold": 1, "expired": 0, "cancelled": 0}
+      ],
+      "goals": [],
+      "disenchants": [],
+      "crates": []
+    },
+    {
+      "week": "2026-W52",
+      "build": 71400,
+      "version": "0.20.1",
+      "region": "eu",
+      "house": "normal",
+      "level": 35,
+      "farm": [
+        {"zone": 1429, "level": 35, "group": false, "sessions": 2, "minutes": 45, "coins": 3600, "sources": {"c117": 52, "c118": 10}, "loot": {"2589": 38}},
+        {"zone": 1436, "level": null, "group": null, "sessions": 1, "minutes": 20, "coins": 0, "sources": {"h2447": 12, "h765": 12}, "loot": {"2447": 25, "765": 14}},
+        {"zone": 1429, "level": 35, "group": true, "sessions": 1, "minutes": 15, "coins": 1500, "sources": {"c117": 50}, "loot": {"2589": 20}},
+        {"zone": 1429, "level": 60, "group": false, "sessions": 1, "minutes": 12, "coins": 900, "sources": {"c117": 20}, "loot": {"2589": 8}}
+      ],
+      "advice": [
+        {"kind": "sell", "n": 1, "said": 10000, "come": 9500, "timed": 1, "minutes_said": 1440, "minutes": 500},
+        {"kind": "farm", "n": 2, "said": 45000, "come": 20600, "timed": 2, "minutes_said": 50, "minutes": 45}
+      ],
+      "lots": [
+        {"ahead": 0, "hours": 24, "sold": 1, "expired": 0, "cancelled": 0},
+        {"ahead": 1, "hours": 8, "sold": 0, "expired": 0, "cancelled": 1},
+        {"ahead": 2, "hours": 24, "sold": 0, "expired": 1, "cancelled": 0},
+        {"ahead": 3, "hours": 8, "sold": 0, "expired": 1, "cancelled": 0}
+      ],
+      "goals": [
+        {"chance": 6, "reached": 1, "missed": 1},
+        {"chance": 9, "reached": 1, "missed": 0}
+      ],
+      "disenchants": [
+        {"band": "2:armor:25", "n": 3, "units": {"10940": 5, "10998": 1}},
+        {"band": "4:any:top", "n": 1, "units": {"20725": 1}}
+      ],
+      "crates": [
+        {"crate": 248767, "favor": 10, "n": 2},
+        {"crate": 248767, "favor": 12, "n": 1}
+      ]
+    }
+  ]
+}

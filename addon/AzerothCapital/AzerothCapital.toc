@@ -67,6 +67,7 @@ World.lua
 Sessions.lua
 Services.lua
 Learn.lua
+Share.lua
 Calendar.lua
 Raid.lua
 Home.lua

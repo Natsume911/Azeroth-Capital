@@ -160,7 +160,7 @@ do
 	t = tooltip(HELM)
 	IsShiftKeyDown = shift
 	check(lineWith(t, "75%  2-5 × Soul Dust") and has(lineWith(t, "75%  2-5 × Soul Dust"), "20s l'uno") and lineWith(t, "5%  1 × Small Glowing Shard"), "under Shift: each result with its chance, quantity and value: " .. joined(t.lines))
-	check(lineWith(t, "Richiede Incantamento 75 (tu 120)") and lineWith(t, "restano su questo computer"), "the skill against the character's, and that the results stay here")
+	check(lineWith(t, "Richiede Incantamento 75 (tu 120)") and lineWith(t, "Stima dalle regole del gioco."), "the skill against the character's, and what the estimate is")
 	check(#t.lines > before, "more lines under Shift than without")
 	-- At auction it nets more: put it up for auction.
 	prices(10917)
@@ -353,7 +353,7 @@ do
 	mock.fire("LOOT_OPENED", false)
 	mock.loot = {}
 	check(s.bands["2:weapon:35"] and s.bands["2:weapon:35"].n == 1 and s.bands["2:weapon:35"].r[LESSER_MYSTIC] == 2, "a sword, found locked in the bags: the weapons' band")
-	-- Nothing leaves the computer: the record is saved data only.
+	-- The record is saved data only.
 	check(type(s.bands) == "table" and s.log[#s.log].i == SWORD, "saved in AzerothCapitalDB")
 end
 

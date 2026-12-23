@@ -202,6 +202,9 @@ pub struct AddonExport {
     /// the time chip, when it was set) and the sessions it checked
     /// (`goal.cp`), see [`capital_core::ladder`].
     pub goals: Vec<AddonGoal>,
+    /// What the weekly card of shared results is made of, without a name
+    /// in it, and the install's random number and secret (`share`).
+    pub share: crate::share::Shared,
     pub warnings: Vec<String>,
 }
 
@@ -712,7 +715,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
     if schema > SCHEMA || schema < 2 {
         return Err(ExportError::UnsupportedSchema(schema));
     }
-    let mut out = AddonExport { schema, ..Default::default() };
+    let mut out = AddonExport { schema, share: crate::share::read(db), ..Default::default() };
 
     if let Some(c) = db.get("client").and_then(LuaValue::as_table) {
         out.client = ClientInfo {
@@ -1941,12 +1944,12 @@ fn learn_record(character_id: &str, learn: &LuaTable, out: &mut AddonExport) {
     out.outcomes.extend(cases);
 }
 
-fn strings<'a>(t: &'a LuaTable, key: &str, max: usize) -> impl Iterator<Item = &'a str> + 'a {
+pub(crate) fn strings<'a>(t: &'a LuaTable, key: &str, max: usize) -> impl Iterator<Item = &'a str> + 'a {
     t.get(key).and_then(LuaValue::as_table).into_iter().flat_map(|l| l.entries.values()).filter_map(LuaValue::as_str).filter(|s| s.len() <= 200).take(max)
 }
 
 /// Colon-separated fields; an empty one is unknown.
-fn fields(text: &str) -> Vec<Option<i64>> {
+pub(crate) fn fields(text: &str) -> Vec<Option<i64>> {
     text.split(':').map(|f| f.parse::<i64>().ok()).collect()
 }
 
@@ -2183,7 +2186,7 @@ const MAX_TEXT: usize = 256;
 
 /// A text field: control characters (terminal escapes, newlines) dropped,
 /// at most [`MAX_TEXT`] characters.
-fn string(t: &LuaTable, key: &str) -> Option<String> {
+pub(crate) fn string(t: &LuaTable, key: &str) -> Option<String> {
     match t.get(key)? {
         LuaValue::String(s) => Some(clean(s)).filter(|s| !s.is_empty()),
         LuaValue::Number(n) => Some(n.to_string()),
@@ -2200,7 +2203,7 @@ fn valid_guid(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-fn int(t: &LuaTable, key: &str) -> Option<i64> {
+pub(crate) fn int(t: &LuaTable, key: &str) -> Option<i64> {
     t.get(key)?.as_i64()
 }
 
@@ -2212,7 +2215,7 @@ fn num(t: &LuaTable, key: &str) -> Option<f64> {
 /// points marked, the recipes read…).
 const MAX_LIST: usize = 5_000;
 
-fn list<'a>(t: &'a LuaTable, key: &str) -> impl Iterator<Item = &'a LuaTable> + 'a {
+pub(crate) fn list<'a>(t: &'a LuaTable, key: &str) -> impl Iterator<Item = &'a LuaTable> + 'a {
     t.get(key)
         .and_then(LuaValue::as_table)
         .into_iter()

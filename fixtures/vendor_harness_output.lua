@@ -1106,6 +1106,16 @@ AzerothCapitalDB = {
 		["autoScan"] = false,
 		["tooltip"] = true,
 	},
+	["share"] = {
+		["id"] = "Demo0000000000000Card0",
+		["key"] = "DemoSecret00000000000000000000000000Harness",
+		["w"] = {
+			["2025-W49"] = {
+				["b"] = 71309,
+				["v"] = "0.7.0",
+			},
+		},
+	},
 	["under"] = {
 		["eu/normal/alliance"] = {
 		},

@@ -98,6 +98,10 @@ jobs:
             # the page has no such section without them.
             gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
               --pattern reliability.json.gz 2>/dev/null || echo "::notice::No reliability tables yet: the scorecard page without them."
+            # What the shared results teach (learned.yml, made daily): the
+            # results page says how many players are missing without it.
+            gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+              --pattern learned.json 2>/dev/null || echo "::notice::No learned figures yet: the results page without them."
             # The live guides (professions 1-300, dungeons, farming), each
             # optional: a guide whose file is missing has no pages.
             for g in leveling dungeons farming; do
@@ -187,6 +191,10 @@ jobs:
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
         run: python3 site/build.py && python3 site/check.py
+      # (The functions' tests keep a database in memory: Node 22.)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       # The price pages' own test set, built apart, the slug rules and the
       # prices' age.
       - name: Price pages on the test data
@@ -199,17 +207,22 @@ jobs:
           python3 site/tests/test_sales.py
           python3 site/tests/test_search.py
           python3 site/tests/test_security.py
+          python3 site/tests/test_learned.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
           # The item pages' script against what the build wrote.
           node site/test_item.mjs /tmp/site-fixture
+          # And the share page's.
+          node site/test_share_page.mjs /tmp/site-fixture
           # The daily report's Discord post on the same data (printed, not sent).
           MARKET_DATA=site/tests/fixtures/market python3 site/report_discord.py --today 2026-12-14 \
             | jq -e '.embeds[0].fields | length == 6' > /dev/null
-      # The feedback form's function (Cloudflare Pages Functions), tested
-      # without any network call.
-      - name: Feedback function
-        run: node site/test_feedback.mjs
+      # The functions (Cloudflare Pages Functions): the feedback form's and
+      # the shared results', tested without any network call.
+      - name: Functions
+        run: |
+          node site/test_feedback.mjs
+          node site/test_share.mjs
       # The old address sends its visitors on only once the new one serves
       # this site (its robots.txt names its own sitemap), and never to
       # itself.
@@ -415,6 +428,17 @@ jobs:
           # can still be read. Without it, advertising is dropped.
           if [ -n "$SPAM_WEBHOOK" ]; then
             printf '%s' "$SPAM_WEBHOOK" | "$WRANGLER" pages secret put DISCORD_WEBHOOK_SPAM --project-name "$PROJECT"
+          fi
+      # The key learned.yml reads the shared results with, for the function
+      # that checks it (docs/SHARED-RESULTS.md). Without it nobody can read
+      # them; players' cards are taken only once the site has its database.
+      - name: Read key for the shared results
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          SHARE_READ_KEY: ${{ secrets.SHARE_READ_KEY }}
+        run: |
+          if [ -n "$SHARE_READ_KEY" ]; then
+            printf '%s' "$SHARE_READ_KEY" | "$WRANGLER" pages secret put SHARE_READ_KEY --project-name "$PROJECT"
           fi
       # IndexNow (Bing, Yandex and the other engines that use it, through
       # api.indexnow.org): the addresses of the sitemaps that are new or

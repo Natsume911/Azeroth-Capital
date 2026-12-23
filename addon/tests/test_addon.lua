@@ -652,6 +652,9 @@ end
 
 -- SavedVariables output for the cross-language contract test.
 os.execute("mkdir -p out")
+-- The install's random number and secret (Share.lua): fixed ones here.
+check(#AzerothCapitalDB.share.id == 22 and #AzerothCapitalDB.share.key == 43, "the install's number and secret in the save")
+AzerothCapitalDB.share.id, AzerothCapitalDB.share.key = "Demo0000000000000Card0", "DemoSecret00000000000000000000000000Harness"
 local f = assert(io.open("out/AzerothCapital.lua", "w"))
 f:write(mock.serialize("AzerothCapitalDB", AzerothCapitalDB))
 f:close()

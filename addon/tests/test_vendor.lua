@@ -546,6 +546,8 @@ snapshot.b = BUILD
 -- What the desktop app reads (crates/capital-savedvars' tests read the
 -- copy in fixtures/vendor_harness_output.lua; scripts/test-all.sh checks
 -- the two are the same).
+-- (The install's random number, fixed: the copy is the same at each run.)
+AzerothCapitalDB.share.id, AzerothCapitalDB.share.key = "Demo0000000000000Card0", "DemoSecret00000000000000000000000000Harness"
 local out = io.open("out/Vendor.lua", "w")
 if out then
 	out:write(mock.serialize("AzerothCapitalDB", AzerothCapitalDB))
