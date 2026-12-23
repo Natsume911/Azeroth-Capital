@@ -25,7 +25,7 @@
 -- rules are the engine's (merchant.rs `resale_unit`, `compare_builds`,
 -- `current_offers`; fixtures/parity.lua's `resale` and `offers`). The
 -- world catalogue's merchants (World.lua) join them under the same build
--- rule, marked «dal catalogo», with the way there. Buying stays the
+-- rule, marked «mai visto», with the way there. Buying stays the
 -- player's click.
 
 local _, ns = ...
@@ -352,7 +352,7 @@ end
 
 -- The goods of the merchants this character's faction has seen, worth
 -- reselling here, and those of the world catalogue's merchants of its
--- side (marked `cat`, «dal catalogo»): the best merchant for each item,
+-- side (marked `cat`, «mai visto»): the best merchant for each item,
 -- the most profit first. Thousands of goods weighed: worked out ahead over
 -- the frames (R.Warm, `pause`), kept for each house until the merchants or
 -- its scan change. The same goods cost the same at dozens of
@@ -584,13 +584,13 @@ function R.TooltipIndex(owner, itemID)
 end
 
 -- Who sells it: «Mercante (demo)», or «Corina Steele (Foresta di Elwynn,
--- dal catalogo)» for a merchant of the world catalogue nobody here has
--- seen yet; nil when the line does not say.
+-- mai visto)» for a merchant of the world catalogue the player has not
+-- met yet (its price is the catalogue's); nil when the line does not say.
 function R.Who(o)
 	if not o.m then return nil end
 	if o.cat then
 		local zone = type(o.place) == "table" and o.place.z
-		return o.m .. (zone and " (" .. zone .. ", " .. T("dal catalogo", "from the catalogue") .. ")" or T(" (dal catalogo)", " (from the catalogue)"))
+		return o.m .. (zone and " (" .. zone .. ", " .. T("mai visto", "not met yet") .. ")" or " (" .. T("mai visto", "not met yet") .. ")")
 	end
 	return o.m
 end

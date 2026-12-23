@@ -529,7 +529,7 @@ export interface ItemDetail {
   expected_price_3d: number | null;
   /** For an item that can be disenchanted: its three options and the best (an estimate from the game's rules). */
   disenchant: DisenchantInfo | null;
-  /** When a hotfix moved its price level lately, in the app's language: "New price level since 17 Dec (hotfix: twice the herbs per node)". Its usual price, figures and forecasts count only the days since. */
+  /** When a hotfix moved its price level lately, in the app's language: "New price level since 17 Dec (game update: twice the herbs per node)". Its usual price, figures and forecasts count only the days since. */
   price_level: string | null;
   /** Its sales a day over the last seven days measured at the house: the median day and the range of the usual ones; none without measured days. */
   sales_week: SalesWeek | null;

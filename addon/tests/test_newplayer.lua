@@ -141,7 +141,7 @@ do
 	local o = ns.Resale.OwnLines()[1]
 	check(o and o.m == "Demo Near" and o.place.map == 1429, "the merchant beside the player, not the first of the catalogue: " .. tostring(o and o.m))
 	local r = row(ns)
-	check(r and r.where == "Demo Near (Elwynn Forest, from the catalogue)", "and where he is, in the row: " .. tostring(r and r.where))
+	check(r and r.where == "Demo Near (Elwynn Forest, not met yet)", "and where he is, in the row: " .. tostring(r and r.where))
 	check(r and r.minutes < 5, "minutes of a merchant on this map: " .. tostring(r and r.minutes))
 	-- The next zone: his neighbour there, from the same list.
 	mock.position = { map = 1436, x = 0.5, y = 0.5, name = "Westfall" }
@@ -636,6 +636,34 @@ do
 	check(f.height == U.H and has(plain(f.sub:GetText()), "this session +13s 3c"), "one line: its own height again, and the session's gold has room: " .. tostring(f.height) .. " " .. tostring(f.sub:GetText()))
 	H.Hero = hero
 	U.SetOn(was)
+end
+
+-- Small words that made no sense to somebody who has never seen them.
+do
+	local ORE, CLAM = 2770, 990777
+	local now = 1784894400
+	local asked = {}
+	local ns, mock = login({ now = now, player = { level = 23, money = 50000 }, profs = { { "Mining", 40, 75 } }, bags = { { itemID = ORE, stackCount = 12 } }, before = function(mock)
+		mock.itemInfo = mock.itemInfo or {}
+		mock.itemInfo[ORE] = { "Copper Ore", 1, 10, 0, 1, 5, 7, 7, 20 }
+		dofile("world_fixture.lua")
+		AzerothCapitalWorldData.W["i" .. CLAM] = { "", 1429, 1, 1, 0, 0, 2, 0, 0, 2, 0, 0, 0, 0, 0 }
+		AzerothCapitalWorldData.S[ORE] = { "i" .. CLAM, 1, 2, 1, 0 }
+		C_Item.RequestLoadItemDataByID = function(id) asked[id] = true end
+	end })
+	local W, N = ns.World, ns.Native
+	-- An item whose name the client has not loaded: never its bare number.
+	local line = plain(table.concat(W.ItemLines(ORE) or {}, "\n"))
+	check(has(line, "Inside: an item you open") and not has(line, "#" .. CLAM) and asked[CLAM], "no number for a name not here yet, and it is asked for: " .. line)
+	-- Mining never opened: its ore is what a miner sells.
+	check(N.UnreadProfessions().mining ~= nil and N.UnreadFor(ORE) == nil, "Mining's window never opened: the ore is still to sell")
+	-- A spot's figure in the goal, under what the meter showed there: why.
+	local G = ns.Goal
+	local function said(a) a.basis, a.evidence = "measured_here", 1 return G.SourceText(a) end
+	check(said({}) == "your pace here (1 session)", "nothing more to say when they agree")
+	check(said({ made = 90000, rarer = true }) == "your pace here (1 session) · you made 9g/h, but loot there is less on average", "a lucky session: " .. said({ made = 90000, rarer = true }))
+	check(said({ made = 90000 }) == "your pace here (1 session) · you made 9g/h, but the auction house buys less a day", "more than the house takes")
+	AzerothCapitalWorldData = nil
 end
 
 io.write(string.format("test_newplayer: %d checks, %d failures\n", passed, failures))

@@ -1256,8 +1256,12 @@ end
 -- figure comes from.
 function G.SourceText(a, lang)
 	if a.basis == "measured_here" then
-		if num(a.evidence) == 1 then return TL(lang, "il tuo ritmo qui (1 sessione)", "your pace here (1 session)") end
-		return string.format(TL(lang, "il tuo ritmo qui (%d sessioni)", "your pace here (%d sessions)"), num(a.evidence))
+		local own = num(a.evidence) == 1 and TL(lang, "il tuo ritmo qui (1 sessione)", "your pace here (1 session)")
+			or string.format(TL(lang, "il tuo ritmo qui (%d sessioni)", "your pace here (%d sessions)"), num(a.evidence))
+		-- (Beside the meter's own figure, why this one is lower.)
+		if not a.made then return own end
+		return own .. " · " .. string.format(a.rarer and TL(lang, "hai fatto %s, ma in media lì si raccoglie meno", "you made %s, but loot there is less on average")
+			or TL(lang, "hai fatto %s, ma l'asta ne compra meno al giorno", "you made %s, but the auction house buys less a day"), ns.Home and ns.Home.RateText and ns.Home.RateText(a.made) or ns.Coins(a.made))
 	elseif a.basis == "measured_elsewhere" then
 		return TL(lang, "il tuo ritmo in altri posti", "your pace on other spots")
 	elseif a.basis == "sessions" then
@@ -1321,6 +1325,8 @@ local function farmActivities(out, level)
 		local a = G.FarmActivity("farm:" .. key, kind, own.pace, own.per_kill, own.cap_kills, own.after_cap, "measured_here")
 		local x, y = W.SpotAt(key, own.m)
 		a.evidence, a.farm, a.spot = own.k, key, W.SpotPlace(key, own.m)
+		-- What its sessions made an hour, where the figure is clearly less.
+		if own.made and own.hour < own.made * 0.9 then a.made, a.rarer = own.made, own.per_kill < own.own * 0.95 end
 		named(a, kind, W.SpotName(key, own.m), W.ZoneName(own.m), x, y)
 		out.pending = out.pending or own.pending
 		out[#out + 1] = a

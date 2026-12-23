@@ -25,7 +25,7 @@
 --                 arithmetic said as such («a 60 uccisioni l'ora: circa 1g
 --                 20s»).
 --   Resale.lua    the catalogue's merchants join the merchants seen,
---                 marked «dal catalogo».
+--                 marked «mai visto».
 --
 -- The rules are the engine's (capital-core world.rs `drop_chance`,
 -- `farm_value`, `shrunk_worth` and `order_spots`, session.rs
@@ -621,7 +621,12 @@ function W.SourceText(key, here)
 		name = here and T("Pesca", "Fishing") or (zoneName(s[2]) or ("#" .. tostring(id)))
 		zone = nil
 	elseif kind == "i" then
-		name = itemName(id) or ("#" .. tostring(id))
+		-- (Its name not here yet: asked for; never a bare number.)
+		name = itemName(id)
+		if not name then
+			if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+			name = T("un oggetto che si apre", "an item you open")
+		end
 	else
 		name = s[1] ~= "" and ns.Plain(s[1]) or ("#" .. tostring(id))
 	end
@@ -983,6 +988,8 @@ local function measure(key, spot)
 		end
 	end
 	out.own = own.per_kill
+	-- (An hour as its loot was, before the two rules below: only said.)
+	out.made = floor(out.pace * own.per_kill + 0.5)
 	out.per_kill = W.Shrink(own.per_kill, spot.n, seen > 0 and said / seen or nil)
 	if own.cap_kills and own.per_kill > 0 then
 		out.cap_kills, out.after_cap = own.cap_kills, floor(own.after_cap * out.per_kill / own.per_kill + 0.5)

@@ -175,7 +175,7 @@ mod tests {
         let refs = crate::analysis::references(&e.db(), &m, now).unwrap();
         assert!(!refs.contains_key(&13463) && refs.contains_key(&12359));
         let d = e.item_detail(&m, 13463, now).unwrap();
-        assert_eq!(d.price_level.as_deref(), Some("New price level since 17 Dec (hotfix: twice the herbs per node)"));
+        assert_eq!(d.price_level.as_deref(), Some("New price level since 17 Dec (game update: twice the herbs per node)"));
         assert!(d.forecast_7d.is_none() && d.history.len() >= 16, "the chart keeps every day; the forecast waits for the new level's");
         let thorium = e.item_detail(&m, 12359, now).unwrap();
         assert_eq!(thorium.price_level, None);

@@ -650,6 +650,9 @@ do
 	-- 30 of the catalogue's own.
 	local each = math.floor((138 * math.floor(815 * 16 / 6 + 0.5) + 30 * ns.World.KillValue(key).per_kill) / 168 + 0.5)
 	check(math.abs(own.perHour - each * 23 * 3600 / 1392) < 1 and own.perHour > 2 * was, "their loot counts, weighed with the catalogue's: " .. math.floor(was) .. " then " .. math.floor(own.perHour))
+	-- (Its sessions made more than that: the card says both, and why.)
+	local made = ns.World.OwnPace(key).made
+	check(own.made == made and own.rarer and has(own.src, "hai fatto " .. H.RateText(made) .. ", ma in media lì si raccoglie meno"), "what they made, beside the lower figure: " .. tostring(own.src))
 	check(own.learn == nil and has(own.src, "il tuo ritmo qui (6 sessioni)"), "counted once, from the sessions: " .. tostring(own.src))
 	check(H.Hero().o.farm == key and has(H.Hero().detail, "il tuo ritmo qui (6 sessioni)"), "said under the one action: " .. tostring(H.Hero().detail))
 	-- A spot the market says pays nothing is never moved.
