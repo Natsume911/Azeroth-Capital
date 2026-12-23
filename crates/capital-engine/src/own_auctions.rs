@@ -17,6 +17,7 @@ use capital_core::{ItemId, Timestamp};
 use crate::addon_data::Notice;
 use crate::analysis::{book_for, tr, Alert, AlertKind};
 use crate::{Engine, Result};
+use capital_core::record::Outcome;
 use crate::settings::Settings;
 use crate::i18n::trf;
 
@@ -60,6 +61,15 @@ pub struct OwnAuctionView {
     pub gone_by: Option<Timestamp>,
     #[serde(default)]
     pub gone_match: Option<String>,
+    /// What the item usually sells for, while someone sells it low
+    /// ([`capital_core::dip`]): not a moment to go down with him.
+    #[serde(default)]
+    pub dip: Option<i64>,
+    /// Why an undercut auction is better left as it is, in words ("someone
+    /// is selling low, it usually sells at 12g: better wait"); `None` when
+    /// posting it again at `status.suggested_price` pays.
+    #[serde(default)]
+    pub wait: Option<String>,
 }
 
 /// The prices must be this much newer than the game's look at the auctions
@@ -101,18 +111,45 @@ fn hours_words(settings: &Settings, h: f64) -> String {
     }
 }
 
+/// The auctions that expired one after the other, by character, house and
+/// item ([`expired_tries`]).
+pub(crate) type Tries = HashMap<(String, String, ItemId), u32>;
+
+/// How many auctions of an item a character let run out one after the other
+/// at a house lately, none sold since ([`capital_core::dip::tries`]): a
+/// price held over a dump follows the market after two.
+pub(crate) fn expired_tries(db: &capital_store::Store, now: Timestamp) -> Result<Tries> {
+    // (When each expired, and the last sale.)
+    type Ended = (Vec<(Timestamp, Timestamp)>, Option<Timestamp>);
+    let mut by: HashMap<(String, String, ItemId), Ended> = HashMap::new();
+    for r in db.own_auction_records(now - (capital_core::dip::HOLD_DAYS + 2) * capital_core::DAY)? {
+        let over = r.posted_at + i64::from(r.duration) * 3_600;
+        let e = by.entry((r.character_id, r.market, r.item_id)).or_default();
+        if r.sold > 0 || r.outcome == Some(Outcome::Sold) {
+            e.1 = e.1.max(Some(r.ended_at.unwrap_or(r.posted_at)));
+        } else if r.outcome == Some(Outcome::Expired) {
+            e.0.push((r.posted_at, over));
+        }
+    }
+    Ok(by.into_iter().filter(|(_, (spans, _))| !spans.is_empty()).map(|(k, (spans, sold))| (k, capital_core::dip::tries(&spans, sold, now))).collect())
+}
+
 /// Listings worth less than this in all are not worth an alert: reposting
 /// costs a deposit and a trip for a few coppers.
 const ALERT_MIN_VALUE: i64 = 2_000;
 
 /// Why an undercut auction is not worth cancelling and reposting: worth
-/// too little in all, or the repost would go below three quarters of the
-/// market value (the addon's floor). `None`: worth reposting.
+/// too little in all, someone is selling low ([`capital_core::dip`]), or
+/// the repost would go below three quarters of the market value (the
+/// addon's floor). `None`: worth reposting.
 fn hold_reason(settings: &Settings, a: &OwnAuctionView) -> Option<String> {
     let money = |c: Copper| crate::i18n::money(&settings.language, c);
     let value = a.unit_price.saturating_mul(a.quantity as i64);
     if value < ALERT_MIN_VALUE {
         return Some(trf(settings, "vale {value} in tutto, ripubblicarla costa più di quanto rende", "it is worth {value} in all, reposting costs more than it brings", &[("value", &money(value))]));
+    }
+    if let Some(usual) = a.dip {
+        return Some(trf(settings, "c'è chi svende, di solito si vende a {usual}: meglio aspettare", "someone is selling low, it usually sells at {usual}: better wait", &[("usual", &money(usual))]));
     }
     match (a.status.suggested_price, a.market_value) {
         (Some(repost), Some(mv)) if mv > 0 && (repost as f64) < mv as f64 * 0.75 => Some(trf(
@@ -187,6 +224,7 @@ impl Engine {
         // Outcomes the addon recorded: a sale it saw is a fact, and replaces
         // the estimate from the prices.
         let recorded = db.own_auction_records(now - 3 * capital_core::DAY)?;
+        let tries = expired_tries(&db, now)?;
         // What the hourly scans saw of the auctions not ended yet: surer
         // than the prices, short of the addon's own record.
         let scans: Vec<capital_store::OwnScan> = db.own_scans(None, now - 3 * capital_core::DAY)?.into_iter().filter(|r| r.outcome.is_none() && (r.trace.gone.is_some() || r.trace.seen.is_some())).collect();
@@ -280,9 +318,14 @@ impl Engine {
                     without_own(q, &others, unit_price)
                 });
                 let quote = quote.as_ref();
+                // Someone selling low, until two auctions of it expired.
+                let dip = quote.zip(book.and_then(|b| b.level_price(h.item_id))).and_then(|(q, usual)| {
+                    let expired = tries.get(&(c.id.clone(), key.clone(), h.item_id)).copied().unwrap_or(0);
+                    capital_core::dip::hold_price(capital_core::pricing::first_price(q), usual, expired).map(|_| usual)
+                });
                 // The name and icon from the catalogue, even without prices.
                 let info = db.item(h.item_id)?;
-                out.push(OwnAuctionView {
+                let mut view = OwnAuctionView {
                     character: c.name.clone(),
                     market: key,
                     item_id: h.item_id,
@@ -305,7 +348,13 @@ impl Engine {
                     gone_after: gone.0.filter(|_| !sold_known),
                     gone_by: gone.1.filter(|_| !sold_known),
                     gone_match: gone.2.filter(|_| !sold_known),
-                });
+                    dip,
+                    wait: None,
+                };
+                if view.status.state == QueueState::Undercut {
+                    view.wait = hold_reason(&settings, &view);
+                }
+                out.push(view);
             }
         }
         // Most urgent first: undercut, then lowest chance of selling.
@@ -333,7 +382,7 @@ impl Engine {
                 // reason, so the count matches what the auction house
                 // shows; never pushed (severity 1).
                 let money = |c: Copper| crate::i18n::money(&settings.language, c);
-                if let Some(why) = hold_reason(&settings, &a) {
+                if let Some(why) = a.wait.clone() {
                     let price = money(a.unit_price);
                     return Alert {
                         kind: AlertKind::Undercut,
@@ -573,6 +622,9 @@ mod tests {
         assert!(it.contains("7s") && it.contains("10s") && it.contains("aspettare"), "{it}");
         dumped.status.suggested_price = Some(800);
         assert!(hold_reason(&it_s, &dumped).is_none(), "worth reposting");
+        dumped.dip = Some(1_000);
+        let (it, en) = (hold_reason(&it_s, &dumped).unwrap(), hold_reason(&en_s, &dumped).unwrap());
+        assert!(it.contains("c'è chi svende, di solito si vende a 10s 00c: meglio aspettare") && en.contains("someone is selling low, it usually sells at 10s 00c: better wait"), "{it} / {en}");
         let mut c = e.characters().unwrap().remove(0);
         c.holdings.push(Holding {
             item_id: 900_004,
@@ -629,6 +681,85 @@ mod sold_tests {
         assert_eq!(gone_at(Some(&quote(120, 500, vec![])), 100, 20), Some(20));
         assert_eq!(gone_at(Some(&quote(100, 500, vec![])), 100, 20), None, "cannot tell");
         assert_eq!(gone_at(Some(&quote(80, 500, vec![])), 100, 20), None);
+    }
+
+    /// Someone sells an item at half of what it fetched all week: the
+    /// player's own auction is left as it is, with the reason, until two
+    /// of its auctions expired; then it is posted again as any other.
+    #[test]
+    fn a_dump_is_waited_out_not_followed() {
+        use capital_core::record::OwnAuctionRecord;
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let mut settings = e.settings().unwrap();
+        settings.language = "en".into();
+        e.save_settings(&settings).unwrap();
+        let market = e.active_market().unwrap();
+        let usual = {
+            let db = e.db();
+            let (mut s, book) = book_for(&db, &settings, &market).unwrap().unwrap();
+            let usual = book.level_price(900_004).expect("three weeks of demo history");
+            // The whole offer at half the usual price since a moment.
+            let q = s.quotes.iter_mut().find(|q| q.item_id == 900_004).unwrap();
+            (q.min_buyout, q.market_value, q.median) = (usual / 2, usual / 2, usual / 2);
+            q.depth = vec![PriceLevel { price: usual / 2, quantity: q.quantity }];
+            s.taken_at += 60;
+            drop(db);
+            e.db().insert_snapshot(&s, s.taken_at).unwrap();
+            let db = e.db();
+            let (_, book) = book_for(&db, &settings, &market).unwrap().unwrap();
+            assert_eq!(book.held_price(900_004, 0), capital_core::dip::hold_price(usual / 2, book.level_price(900_004).unwrap(), 0));
+            book.level_price(900_004).unwrap()
+        };
+        let mut c = e.characters().unwrap().remove(0);
+        c.holdings.retain(|h| h.location != Location::Auctions);
+        c.holdings.push(Holding {
+            item_id: 900_004,
+            variant: String::new(),
+            quantity: 20,
+            location: Location::Auctions,
+            bound: false,
+            listed_unit_price: Some(usual),
+            expires_at: Some(now + 20 * 3_600),
+            listed_house: None,
+        });
+        c.updated_at += 1;
+        e.db().upsert_character(&c).unwrap();
+        let view = || e.own_auctions(now).unwrap().remove(0);
+        let v = view();
+        assert_eq!((v.status.state, v.dip), (QueueState::Undercut, Some(usual)));
+        let why = format!("someone is selling low, it usually sells at {}: better wait", crate::i18n::money("en", usual));
+        assert_eq!(v.wait.as_deref(), Some(why.as_str()));
+        let alerts = e.undercut_alerts(&market, now).unwrap();
+        assert!(alerts[0].severity == 1 && alerts[0].detail.contains(&why) && !alerts[0].detail.contains("Repost"), "{}", alerts[0].detail);
+
+        // Two auctions of it expired, one after the other (the demo's own
+        // ran out 22 hours ago).
+        let expired = |id: &str, ago: i64, hours: u32| OwnAuctionRecord {
+            id: id.into(),
+            character_id: c.id.clone(),
+            market: market.id(),
+            auction_id: None,
+            item_id: 900_004,
+            quantity: 20,
+            unit_price: usual,
+            duration: hours,
+            deposit: 0,
+            ahead: None,
+            lowest: None,
+            posted_at: now - ago * 3_600,
+            outcome: Some(Outcome::Expired),
+            ended_at: Some(now - (ago - i64::from(hours)) * 3_600),
+            sold: 0,
+            source: Some("list".into()),
+            advice_id: None,
+            previous: None,
+        };
+        e.db().upsert_own_auctions(&[expired("a", 45, 24)]).unwrap();
+        assert_eq!(view().dip, Some(usual), "two up together are one try");
+        e.db().upsert_own_auctions(&[expired("b", 20, 8)]).unwrap();
+        assert_eq!(view().dip, None, "then the market is followed");
     }
 
     #[test]

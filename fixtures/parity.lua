@@ -26,6 +26,53 @@ Parity = {
 		{ ask = 2, usual = 1, held = 2 },
 		{ ask = 999999, usual = 123457, held = 185186 },
 	},
+	-- Never following a dump down: the price held (`hold`, missing: the
+	-- market's) while the first real price is `first`, the usual one `usual`
+	-- and `expired` auctions of the item ran out. dip.rs `hold_price`,
+	-- Guard.lua `G.HoldPrice`.
+	dip = {
+		{ first = 60000, usual = 120000, expired = 0, hold = 108000 },
+		{ first = 60000, usual = 120000, expired = 1, hold = 108000 },
+		{ first = 60000, usual = 120000, expired = 2 },
+		{ first = 95999, usual = 120000, expired = 0, hold = 108000 },
+		{ first = 96000, usual = 120000, expired = 0 },
+		{ first = 130000, usual = 120000, expired = 0 },
+		{ first = 3, usual = 5, expired = 0, hold = 5 }, -- 4.5 rounds up
+		{ first = 4, usual = 5, expired = 0 },
+		{ first = 1, usual = 1, expired = 0 },
+		{ first = 70, usual = 123, expired = 0, hold = 111 },
+		{ first = 0, usual = 100, expired = 0 },
+		{ first = 100, usual = 0, expired = 0 },
+	},
+	-- Whether the usual price is a level a fall can be told from: the days
+	-- before today, none at a third of it or less (a market reset that
+	-- ended). dip.rs `settled`, Guard.lua `G.Settled`.
+	dip_level = {
+		{ days = { 100, 110, 95 }, usual = 100, level = true },
+		{ days = { 29, 29, 1811, 1811, 1811, 1811 }, usual = 1811, level = false },
+		{ days = { 34, 100, 100 }, usual = 100, level = true },
+		{ days = { 33, 100, 100 }, usual = 100, level = false },
+		{ days = { 0, 100, 100 }, usual = 100, level = true }, -- sold out that day
+		{ days = {}, usual = 100, level = true },
+		{ days = { 100 }, usual = 0, level = false },
+	},
+	-- How many auctions of an item ran out one after the other: `spans`, each
+	-- { hours before now it was posted, hours before now its time was up }
+	-- of those that expired; `sold`, hours since its last sale. dip.rs
+	-- `tries`, Guard.lua `G.Tries`.
+	dip_tries = {
+		{ spans = {}, n = 0 },
+		{ spans = { { 30, 6 } }, n = 1 },
+		{ spans = { { 30, 6 }, { 30, 6 }, { 29, 5 } }, n = 1 }, -- up together
+		{ spans = { { 54, 30 }, { 30, 6 } }, n = 2 },
+		{ spans = { { 30, 6 }, { 54, 30 } }, n = 2 }, -- in any order
+		{ spans = { { 54, 30 }, { 31, 7 } }, n = 1 }, -- posted while the first was up
+		{ spans = { { 30, 22 }, { 22, 14 }, { 14, 6 } }, n = 3 },
+		{ spans = { { 54, 30 }, { 30, 6 } }, sold = 10, n = 1 }, -- one sold in between
+		{ spans = { { 54, 30 }, { 30, 6 } }, sold = 2, n = 0 },
+		{ spans = { { 240, 216 }, { 30, 6 } }, n = 1 }, -- nine days ago
+		{ spans = { { 10, -14 } }, n = 0 }, -- still up
+	},
 	-- Sales a day observed first: a house's figure (`sold`, any source;
 	-- missing when unknown) against the units the player sold there over
 	-- the last 7 days (`units`, sale invoices): the figure kept, or raised
@@ -141,6 +188,28 @@ Parity = {
 		-- Held units never count above buying them back (sold at 90 after the cut, bought from a merchant at 60).
 		{ ask = 800, sold = 9, cut = 500, lost = 0, yield = 2, r = { { n = 2, ask = 95, buy = 60, held = 2 } },
 			auction = 1520, revenue = 1520, outlet = "auction", cost = 120, profit = 1400, basis = { "held" }, held = { 2 } },
+	},
+	-- The profit a craft is shown with (crafting.rs `shown_profit`, Guard.lua
+	-- `G.Shown`): its product at the lower of today's price (`ask`) and the
+	-- usual one (`usual`); `today`, the profit at today's price, is kept with
+	-- `only` when the craft pays at that price alone.
+	craft_shown = {
+		-- Dearer today than usual: the usual price is counted.
+		{ ask = 1000, usual = 800, sold = 10, cut = 500, lost = 10, yield = 2, r = { { n = 1, ask = 500 } }, today = 1390, profit = 1010 },
+		-- Cheaper today than usual, or no usual price: today's.
+		{ ask = 800, usual = 1000, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 500 } }, today = 260, profit = 260 },
+		{ ask = 800, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 500 } }, today = 260, profit = 260 },
+		-- It pays at today's price only; and when the usual one pays nothing.
+		{ ask = 1000, usual = 500, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 600 } }, today = 350, profit = 350, only = true },
+		{ ask = 1000, usual = 500, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 475 } }, today = 475, profit = 475, only = true },
+		-- Never less than a merchant pays.
+		{ ask = 1000, usual = 300, sold = 10, cut = 500, vendor = 700, yield = 1, r = { { n = 1, ask = 600 } }, today = 350, profit = 100 },
+		-- A loss at either price: today's.
+		{ ask = 500, usual = 300, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 600 } }, today = -125, profit = -125 },
+		-- Disenchanted: what the product sells for does not matter.
+		{ ask = 500, usual = 300, sold = 10, cut = 500, yield = 1, de = 900, r = { { n = 1, ask = 600 } }, today = 300, profit = 300 },
+		-- A reagent with no price: unknown.
+		{ ask = 1000, usual = 800, sold = 10, cut = 500, yield = 1, r = { { n = 1 } } },
 	},
 	-- What disenchanting an item gives, by the game's rules (disenchant.rs
 	-- `yields` and `required_skill`, Disenchant.lua `D.Yields` and
@@ -499,9 +568,8 @@ Parity = {
 	-- player's own disenchants of a band (`n` of them, `r` the units of
 	-- each result in all, each result at the better of its price after the
 	-- cut and a merchant's): their average Σ units ⁄ n × value, rounded
-	-- once (`own`; nil when a result has no price), counts instead of the
-	-- `estimate` from 20 of them (`value`, and `observed` = n); else the
-	-- estimate (and no `observed`).
+	-- once (`own`; nil when a result has no price), counts with the
+	-- `estimate` (`value`, and `observed` = n when it is in it).
 	craft_de = {
 		outlet = {
 			-- Green bracers: disenchanted they give more than sold.
@@ -534,15 +602,35 @@ Parity = {
 			{ ask = 100, sold = 1, cut = 500, lost = 0, yield = 1, de = 0, r = { { n = 1, ask = 50 } },
 				auction = 95, revenue = 95, outlet = "auction", cost = 50, profit = 45 },
 		},
+		-- The rules' estimate counts as 60 disenchants, the player's own are
+		-- added from the first. `q`, `gear` and `ilvl`: the band, whose rules
+		-- his results may contradict (`dropped`).
 		observed = {
 			-- Strange Dust at 1s (95c net), a Lesser Astral at 4s (3s 80c).
-			{ n = 20, cut = 500, estimate = 499, r = { { item = 10940, units = 60, ask = 100 }, { item = 10998, units = 6, ask = 400 } }, own = 399, value = 399, observed = 20 },
-			{ n = 19, cut = 500, estimate = 499, r = { { item = 10940, units = 57, ask = 100 }, { item = 10998, units = 6, ask = 400 } }, own = 405, value = 499 }, -- one short of 20
-			{ n = 25, cut = 500, estimate = 499, r = { { item = 10940, units = 75, ask = 100 }, { item = 11138, units = 2 } }, value = 499 }, -- a shard without a price
-			{ n = 34, cut = 500, estimate = 310, r = { { item = 10940, units = 102, ask = 100, vendor = 97 } }, own = 291, value = 291, observed = 34 }, -- a merchant pays more
+			{ n = 20, cut = 500, estimate = 499, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 60, ask = 100 }, { item = 10998, units = 6, ask = 400 } }, own = 399, value = 474, observed = 20 },
+			{ n = 1, cut = 500, estimate = 499, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 4, ask = 100 } }, own = 380, value = 497, observed = 1 }, -- the first counts
+			{ n = 25, cut = 500, estimate = 499, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 75, ask = 100 }, { item = 10978, units = 2 } }, value = 499 }, -- a shard without a price
+			{ n = 34, cut = 500, estimate = 310, r = { { item = 10940, units = 102, ask = 100, vendor = 97 } }, own = 291, value = 303, observed = 34 }, -- a merchant pays more
 			{ n = 0, cut = 500, r = {} }, -- nothing recorded, no estimate
-			{ n = 40, cut = 1500, estimate = 900, r = { { item = 11138, units = 40, ask = 1000 } }, own = 850, value = 850, observed = 40 }, -- Blackwater
-			{ n = 20, cut = 500, estimate = 12, r = { { item = 10940, units = 1, ask = 200 } }, own = 10, value = 10, observed = 20 }, -- 9.5 rounds up
+			{ n = 40, cut = 1500, estimate = 900, q = 3, gear = "armor", ilvl = 35, r = { { item = 11138, units = 40, ask = 1000 } }, own = 850, value = 880, observed = 40 }, -- Blackwater
+			{ n = 60, cut = 500, estimate = 11, r = { { item = 10940, units = 3, ask = 200 } }, own = 10, value = 11, observed = 60 }, -- 10.5 rounds up
+			-- Two thousand by the rules: nothing contradicts them.
+			{ n = 2000, cut = 500, estimate = 499, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 7500, ask = 100 }, { item = 10998, units = 450, ask = 400 }, { item = 10978, units = 200, ask = 500 } }, own = 489, value = 489, observed = 2000 },
+			-- A green weapon that gives dust only: three may be chance, four
+			-- are not (the essence comes three times in four); the lower of
+			-- the two counts, and from twenty the player's own alone.
+			{ n = 3, cut = 500, estimate = 500, q = 2, gear = "weapon", ilvl = 28, r = { { item = 11083, units = 5, ask = 100 } }, own = 158, value = 484, observed = 3 },
+			{ n = 4, cut = 500, estimate = 500, q = 2, gear = "weapon", ilvl = 28, r = { { item = 11083, units = 6, ask = 100 } }, own = 143, value = 143, observed = 4, dropped = true },
+			{ n = 24, cut = 500, estimate = 500, q = 2, gear = "weapon", ilvl = 28, r = { { item = 11083, units = 48, ask = 400 } }, own = 760, value = 760, observed = 24, dropped = true },
+			-- A material the rules do not list there: at once, never dearer on
+			-- its one word; without its price nothing is known.
+			{ n = 1, cut = 500, estimate = 300, q = 2, gear = "armor", ilvl = 25, r = { { item = 11083, units = 1, ask = 1000 } }, own = 950, value = 300, observed = 1, dropped = true },
+			{ n = 2, cut = 500, estimate = 300, q = 2, gear = "armor", ilvl = 25, r = { { item = 11083, units = 2 } }, dropped = true },
+			-- An item that is no material says nothing of the rules.
+			{ n = 1, cut = 500, estimate = 300, q = 2, gear = "armor", ilvl = 25, r = { { item = 118, units = 1, ask = 100 } }, own = 95, value = 297, observed = 1 },
+			-- The rules' estimate without a price: the player's own from twenty.
+			{ n = 19, cut = 500, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 95, ask = 100 } }, own = 475 },
+			{ n = 20, cut = 500, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 100, ask = 100 } }, own = 475, value = 475, observed = 20 },
 		},
 	},
 	duration = {
@@ -771,6 +859,43 @@ Parity = {
 		{ level = 60, game = { 55, 60 }, mins = {}, floor = 55, reach = true },
 		{ level = 1, mins = {}, reach = true }, -- nothing known: within reach
 		{ level = 30, mins = { 0, 33 }, floor = 33, reach = false },
+	},
+	-- What a kill is shown as worth (capital-core world.rs `shrunk_worth`,
+	-- the addon's World.lua W.Shrink): its own worth `own` over `windows`
+	-- loot windows, weighed with 30 windows of its level's `average` (nil:
+	-- its own alone), rounded half up. The average (`level_average`,
+	-- W.LevelAverage) of `list` ({ own worth, windows }) is by windows.
+	farm_worth = {
+		{ own = 500, windows = 10, average = 100, worth = 200 }, -- ten windows of a lucky drop
+		{ own = 500, windows = 30, average = 100, worth = 300 },
+		{ own = 100, windows = 300, average = 1000, worth = 182 }, -- many windows: mostly its own
+		{ own = 815, windows = 40, average = 815, worth = 815 },
+		{ own = 815, windows = 40, worth = 815 },
+		{ own = 0, windows = 12, average = 7, worth = 5 },
+		{ own = 1, windows = 30, average = 2, worth = 2 }, -- 1.5: half up
+		{ list = { { 100, 10 }, { 200, 30 } }, average = 175 },
+		{ list = { { 5025, 11 }, { 175, 60 }, { 175, 20 } }, average = 761.26373626374 },
+		{ list = {} },
+	},
+	-- The order of spots (world.rs `order_spots`, World.lua W.Order) for a
+	-- character of `level`, each row { rate, level (false: a node), key }:
+	-- the best rate first; of those within a tenth of the best of them the
+	-- lower level first, a node as of the character's own. `order`: the keys.
+	farm_order = {
+		{ level = 38, rows = { { 1000, 39, "a" }, { 950, 36, "b" }, { 890, 30, "c" }, { 940, false, "d" } }, order = "b,d,a,c" },
+		{ level = 38, rows = { { 100, 38, "b" }, { 100, 38, "a" }, { 90, 24, "c" }, { 89, 23, "d" } }, order = "c,a,b,d" }, -- a tenth exactly is of like value
+		{ level = 20, rows = { { 0, 20, "x" }, { 0, 18, "y" } }, order = "y,x" },
+		{ level = 20, rows = {}, order = "" },
+	},
+	-- What a session of a character of level `was` (nil: not kept) weighs in
+	-- the pace on spots never farmed at `level` (session.rs `nearness`,
+	-- Goal.lua G.Nearness): half every five levels between them.
+	farm_nearness = {
+		{ level = 38, weight = 1 },
+		{ was = 38, level = 38, weight = 1 },
+		{ was = 33, level = 38, weight = 0.5 },
+		{ was = 48, level = 38, weight = 0.25 },
+		{ was = 60, level = 57, weight = 0.65975395538645 },
 	},
 	-- Gold an hour (capital-core session.rs `pace`, `gold_per_hour`,
 	-- `loot_value`, `per_hour`; the addon's Sessions.lua F.Pace, F.PerHour
@@ -1188,6 +1313,11 @@ Parity = {
 		farm45 = {
 			{ hourly = true, key = "farm:c1", kind = "farm", per = 60000, cap = 90, after = 24000, days = 1 },
 		},
+		-- The same with goods to sell at the auction house.
+		held25 = {
+			{ hourly = true, key = "farm:c1", kind = "farm", days = 1 },
+			{ batch = true, key = "sell", kind = "sell", rep = "once", gold = 20000, minutes = 5, capital = 0, unit = 0, days = 1 },
+		},
 		-- Many purchases at different margins, sizes and days to sell.
 		many = {
 			{ hourly = true, key = "farm:c1", kind = "farm", per = 30000, days = 1 },
@@ -1246,7 +1376,7 @@ Parity = {
 		{ set = "l45", cash = 600000, target = 1000000, days = 14, minutes = 60, on_sale = 500000, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 3, median = 2, n = 14, mean_day = 2, today = 77000.0, stages = { { 0, 0 } } } }, -- the target on sale: nothing more bought
 		{ set = "l45", cash = 600000, target = 1000000, days = 7, minutes = 60, on_sale = 200000, paths = 200, expect = { measurable = true, p = 1.0, tenths = 10, likely = 4, median = 3, n = 7, mean_day = 3, today = 376666.6666666667, stages = { { 0, 0 }, { 1, 0 }, { 2, 0 } } } }, -- some of it on sale
 		{ set = "many", cash = 200000, target = 2500000, days = 14, minutes = 45, paths = 200, reserve = 0.25, expect = { measurable = true, p = 0.02, tenths = 0, likely = 60, median = 32, n = 60, mean_day = 32, today = 62625.0, stages = { { 0, 0 }, { 1, 0 }, { 2, 1 } } } },
-		{ set = "thin", cash = 1000000, target = 2000000, days = 7, minutes = 45, paths = 50, expect = { measurable = true, p = 0.0, tenths = 0, likely = nil, median = nil, n = 7, mean_day = nil, today = 0.0, stages = {} } }, -- out of reach, not "not measured"
+		{ set = "thin", cash = 1000000, target = 2000000, days = 7, minutes = 45, paths = 50, expect = { measurable = false, p = 0.0, tenths = 0, likely = nil, median = nil, n = 0, mean_day = nil, today = 0.0, stages = {} } }, -- trades alone, nothing farmed: no odds
 	},
 	-- The goal that is likely when the one chosen is not (`longer`,
 	-- `G.Longer`; `smaller_amounts`, `G.SmallerAmounts`): the goal of
@@ -1270,13 +1400,16 @@ Parity = {
 		{ set = "l45", cash = 1, target = 5000000, days = 7, preset = 7, salt = 20441, minutes = 45, paths = 200, expect = { days = 30, target = 2500000, p = 0.975, likely = 18, amounts = { 2500000, 1000000, 500000, 250000, 100000 } } },
 	},
 	-- The next steps (`next_steps`, `G.NextSteps`) of a day's plan (or of the
-	-- mean path's today when `ladder`), with the chip and the minutes done.
+	-- mean path's today when `ladder`), with the chip and the minutes done;
+	-- `here`: the place at hand where the character stands.
 	goal_steps = {
 		{ set = "l45", cash = 2000000, reserve = 0.25, minutes = 120, chip = "long", progress = 0, n = 3, expect = { { place = "merchant", keys = "junk,resale:1", minutes = 9.0, gold = 20000.0, capital = 100000.0, measure = false }, { place = "auction", keys = "resale:1,craft:2", minutes = 9.333333333333334, gold = 120000.0, capital = 600000.0, measure = false }, { place = "craft", keys = "craft:2", minutes = 3.3333333333333335, gold = 0.0, capital = 0.0, measure = false } } },
 		{ set = "l45", cash = 2000000, reserve = 0.25, minutes = 180, chip = "usual", progress = 0, n = 6, expect = { { place = "merchant", keys = "junk,resale:1", minutes = 9.0, gold = 20000.0, capital = 100000.0, measure = false }, { place = "auction", keys = "resale:1,craft:2", minutes = 9.333333333333334, gold = 120000.0, capital = 600000.0, measure = false }, { place = "craft", keys = "craft:2", minutes = 3.3333333333333335, gold = 0.0, capital = 0.0, measure = false }, { place = "auction", keys = "craft:2", minutes = 3.3333333333333335, gold = 240000.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 30.0, gold = 30000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false } } },
 		{ set = "farm45", cash = 1, reserve = 0, minutes = 90, chip = "short", progress = 0, n = 3, expect = { { place = "farm", keys = "farm:c1", minutes = 20.0, gold = 20000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 20.0, gold = 20000.0, capital = 0.0, measure = false } } },
 		{ set = "farm45", cash = 1, reserve = 0, minutes = 90, chip = "long", progress = 10, n = 5, expect = { { place = "farm", keys = "farm:c1", minutes = 35.0, gold = 35000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 45.0, gold = 45000.0, capital = 0.0, measure = false }, { place = "merchant", keys = "farm:c1", minutes = 0.0, gold = 0.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 10.0, gold = 10000.0, capital = 0.0, measure = false } } },
 		{ set = "u25", cash = 1, reserve = 0, minutes = 45, chip = "usual", progress = 0, n = 3, ladder = true, target = 1000000, days = 7, expect = { { place = "farm", keys = "farm:c1", minutes = 10.0, gold = nil, capital = 0.0, measure = true } } },
+		{ set = "held25", cash = 1, reserve = 0, minutes = 45, chip = "usual", progress = 0, n = 3, ladder = true, target = 1000000, days = 7, expect = { { place = "farm", keys = "farm:c1", minutes = 10.0, gold = nil, capital = 0.0, measure = true }, { place = "auction", keys = "sell", minutes = 5.0, gold = 20000.0, capital = 0.0, measure = false } } }, -- in the field: the measure first
+		{ set = "held25", cash = 1, reserve = 0, minutes = 45, chip = "usual", progress = 0, n = 3, ladder = true, target = 1000000, days = 7, here = "auction", expect = { { place = "auction", keys = "sell", minutes = 5.0, gold = 20000.0, capital = 0.0, measure = false }, { place = "farm", keys = "farm:c1", minutes = 10.0, gold = nil, capital = 0.0, measure = true } } }, -- at the auction house: what sells there first
 	},
 	-- What the checkpoints say (`realisation`, `G.Realisation`): each
 	-- { at, minutes, gold, planned (nil: no plan), pm (planned minutes) }.

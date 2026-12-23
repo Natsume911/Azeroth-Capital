@@ -7,16 +7,18 @@
 //!   the counts are enough to say it as a percentage;
 //! * [`farm_value`]: what one kill (or opening) of a source is worth at a
 //!   house, with the market's cap on what it absorbs a day;
-//! * [`level_fits`]: the creatures a character can farm (neither grey nor
-//!   red);
+//! * [`shrunk_worth`]: what a kill is shown as worth, its own counts
+//!   weighed with its level's average;
+//! * [`level_fits`]: the creatures a character can farm; [`order_spots`]:
+//!   the order they are listed in;
 //! * [`node_skill`] and [`skinning_skill`]: the gathering skill a node or a
 //!   corpse needs, by the game's own rules;
 //! * [`densest_spot`]: where a source's positions are thickest.
 //!
 //! The rules shared with the addon are `fixtures/parity.lua`'s
-//! `world_chance` and `farm_value`. No kill rate is ever assumed: a value
-//! is per kill; an hour needs the player's own measured pace
-//! ([`crate::session`]).
+//! `world_chance`, `farm_value`, `farm_worth` and `farm_order`. A value is
+//! per kill; an hour is the player's own measured pace ([`crate::session`]),
+//! or arithmetic at [`TYPICAL_KILLS`] an hour, said as such with a range.
 
 use serde::{Deserialize, Serialize};
 
@@ -29,15 +31,35 @@ use crate::ItemId;
 pub const MIN_LOOKED: u64 = 10;
 /// The normal quantile of a two-sided 90 % interval.
 pub const Z_90: f64 = 1.645;
-/// Levels under the character a creature may be and still give anything
-/// (below, it is grey).
-pub const LEVELS_BELOW: u32 = 5;
+/// Levels under the character a creature may be and still be listed: it
+/// gives no experience, but its loot sells all the same, and it dies
+/// sooner.
+pub const LEVELS_BELOW: u32 = 15;
 /// Levels above the character a creature may be and still be fought
 /// safely (above, it is red).
 pub const LEVELS_ABOVE: u32 = 2;
 /// Loot windows a source needs to be ranked among the places to farm (the
 /// data set's own threshold for the share of corpses with loot).
 pub const MIN_FARM_WINDOWS: u64 = 10;
+/// The windows of its level's average a kill's own worth is weighed with
+/// ([`shrunk_worth`]).
+pub const PRIOR_WINDOWS: f64 = 30.0;
+/// Spots within this of the best of them are of like value: the lower
+/// level first ([`order_spots`]).
+pub const LIKE_VALUE: f64 = 0.1;
+/// The kills, openings and casts an hour the arithmetic is said at where
+/// nobody's pace is known, and its range (World.lua `W.TYPICAL`).
+pub const TYPICAL_KILLS: f64 = 60.0;
+pub const TYPICAL_OPENINGS: f64 = 30.0;
+pub const TYPICAL_CASTS: f64 = 90.0;
+pub const TYPICAL_LOW: f64 = 2.0 / 3.0;
+pub const TYPICAL_HIGH: f64 = 1.5;
+/// How much a gold an hour counts in the order by where it comes from:
+/// measured on that spot, at the player's pace elsewhere, arithmetic
+/// (World.lua `W.SURE`).
+pub const SURE_HERE: f64 = 1.0;
+pub const SURE_YOURS: f64 = 0.8;
+pub const SURE_TYPICAL: f64 = 2.0 / 3.0;
 
 /// The share of corpses with loot: (looked − empty) / looked over the
 /// corpses looked at solo (deaths less those the game said nothing of),
@@ -163,7 +185,7 @@ pub fn unit_value(item: &FarmItem, cut_bps: u32) -> (Option<Copper>, bool) {
 
 /// What one kill (or opening) of a source is worth
 /// (`fixtures/parity.lua`'s `farm_value`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FarmValue {
     /// Each item's unit value (`None`: no price).
     pub values: Vec<Option<Copper>>,
@@ -239,9 +261,77 @@ pub fn farm_value(windows: u64, looked: u64, empty: u64, copper: f64, items: &[F
     }
 }
 
+/// A creature's band of levels, by its highest: 38 is 35 (35 to 39).
+pub fn level_band(level: u32) -> u32 {
+    level / 5 * 5
+}
+
+/// The average worth of a kill over `list` (own worth, windows), each by
+/// its windows (World.lua `W.LevelAverage`); `None` without any.
+pub fn level_average(list: &[(Copper, u64)]) -> Option<f64> {
+    let windows: u64 = list.iter().map(|(_, n)| *n).sum();
+    (windows > 0).then(|| list.iter().map(|(v, n)| *v as f64 * *n as f64).sum::<f64>() / windows as f64)
+}
+
+/// What a kill is shown as worth: its own worth over `windows` loot
+/// windows, weighed with [`PRIOR_WINDOWS`] of the `average` of its level
+/// ([`level_average`]), rounded; its own where there is none. A creature
+/// seen ten times with one lucky drop does not come first (World.lua
+/// `W.Shrink`; `fixtures/parity.lua`'s `farm_worth`).
+pub fn shrunk_worth(own: Copper, windows: u64, average: Option<f64>) -> Copper {
+    match average {
+        Some(a) => ((windows as f64 * own as f64 + PRIOR_WINDOWS * a) / (windows as f64 + PRIOR_WINDOWS) + 0.5).floor() as Copper,
+        None => own,
+    }
+}
+
+/// The averages of a list of creatures, each `(highest level, own worth,
+/// windows)`, by [`level_band`].
+pub fn level_averages(rows: &[(u32, Copper, u64)]) -> std::collections::HashMap<u32, f64> {
+    let mut bands: std::collections::HashMap<u32, Vec<(Copper, u64)>> = Default::default();
+    for (level, own, windows) in rows {
+        bands.entry(level_band(*level)).or_default().push((*own, *windows));
+    }
+    bands.into_iter().filter_map(|(b, list)| Some((b, level_average(&list)?))).collect()
+}
+
+impl FarmValue {
+    /// The value as it is shown ([`shrunk_worth`]): past the market's share
+    /// the same part of it is lost.
+    pub fn weighed(mut self, windows: u64, average: Option<f64>) -> FarmValue {
+        let own = self.per_kill;
+        self.per_kill = shrunk_worth(own, windows, average);
+        if own > 0 {
+            self.after_cap = self.after_cap.map(|a| (a as f64 * self.per_kill as f64 / own as f64 + 0.5).floor() as Copper);
+        }
+        self
+    }
+}
+
+/// The order of spots, each `(rate, level, key)` (no level: a node, a
+/// fishing spot): the best rate first; among those within [`LIKE_VALUE`]
+/// of the best of them the lower level first, one without a level as of
+/// the character's `level`. The indices (World.lua `W.Order`;
+/// `fixtures/parity.lua`'s `farm_order`).
+pub fn order_spots(rows: &[(f64, Option<u32>, &str)], level: u32) -> Vec<usize> {
+    let mut by: Vec<usize> = (0..rows.len()).collect();
+    by.sort_by(|a, b| rows[*b].0.total_cmp(&rows[*a].0).then(rows[*a].2.cmp(rows[*b].2)));
+    let mut out = Vec::with_capacity(by.len());
+    let mut i = 0;
+    while i < by.len() {
+        let least = rows[by[i]].0 * (1.0 - LIKE_VALUE);
+        let end = i + 1 + by[i + 1..].iter().take_while(|r| rows[**r].0 >= least).count();
+        let mut run = by[i..end].to_vec();
+        run.sort_by_key(|r| rows[*r].1.unwrap_or(level));
+        out.extend(run);
+        i = end;
+    }
+    out
+}
+
 /// Whether a creature whose levels go up to `max_level` is one a character
 /// of `level` farms: at most [`LEVELS_ABOVE`] above it (red beyond) and no
-/// more than [`LEVELS_BELOW`] under it (grey beyond).
+/// more than [`LEVELS_BELOW`] under it.
 pub fn level_fits(level: u32, max_level: u32) -> bool {
     max_level <= level + LEVELS_ABOVE && max_level + LEVELS_BELOW >= level
 }
@@ -561,8 +651,24 @@ mod tests {
     }
 
     #[test]
+    fn few_windows_promise_little_and_like_spots_go_by_level() {
+        assert_eq!(shrunk_worth(500, 10, Some(100.0)), 200);
+        assert_eq!(shrunk_worth(500, 10, None), 500);
+        assert_eq!(shrunk_worth(100, 300, Some(1_000.0)), 182, "many windows: mostly its own");
+        assert_eq!((level_average(&[(100, 10), (200, 30)]), level_average(&[])), (Some(175.0), None));
+        assert_eq!((level_band(38), level_band(4), level_band(60)), (35, 0, 60));
+        let averages = level_averages(&[(38, 100, 10), (35, 200, 30), (41, 50, 10), (44, 9, 0)]);
+        assert_eq!((averages.get(&35), averages.get(&40), averages.len()), (Some(&175.0), Some(&50.0), 2));
+        let v = FarmValue { per_kill: 500, after_cap: Some(100), cap_kills: Some(20), ..Default::default() }.weighed(10, Some(100.0));
+        assert_eq!((v.per_kill, v.after_cap, v.cap_kills), (200, Some(40), Some(20)), "the same part of it past the market's share");
+        let rows = [(1_000.0, Some(39), "a"), (950.0, Some(36), "b"), (890.0, Some(30), "c"), (940.0, None, "d")];
+        assert_eq!(order_spots(&rows, 38), vec![1, 3, 0, 2]);
+        assert!(order_spots(&[], 38).is_empty());
+    }
+
+    #[test]
     fn levels_skills_and_spots() {
-        assert!(level_fits(20, 22) && !level_fits(20, 23) && level_fits(20, 15) && !level_fits(20, 14));
+        assert!(level_fits(20, 22) && !level_fits(20, 23) && level_fits(20, 5) && !level_fits(20, 4));
         assert!(level_fits(1, 3) && !level_fits(1, 4));
         assert_eq!((skinning_skill(5), skinning_skill(15), skinning_skill(20), skinning_skill(60)), (1, 50, 100, 300));
         assert_eq!((node_skill("Mithril Deposit"), node_skill("peacebloom"), node_skill("Heavy Thorium Vein")), (Some(175), Some(1), None));

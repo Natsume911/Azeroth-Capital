@@ -84,10 +84,6 @@ function N.Set(itemID, on)
 		for i = 1, #ids - MAX_KEPT do all[ids[i][1]] = nil end
 	end
 	kept.set = nil
-	-- (What a place to farm is worth counts nothing of it.)
-	local W = ns.World
-	if W and W.cache then W.cache = {} end
-	if W and W.lists then W.lists = {} end
 	ns.Touch()
 	if ns.Vendor and ns.Vendor.Rebuild then ns.Safe(ns.Vendor.Rebuild) end
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end

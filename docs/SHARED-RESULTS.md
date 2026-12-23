@@ -57,9 +57,11 @@ The tests (`site/tests/test_learned.py`) try it on invented players and on inven
 
 The page [What players' results say](https://azerothcapital.com/results/) shows the figures from 30 players on. Before, it says how many are missing.
 
+The site leads to its share page only once the version players can download has the card to share (0.20), and to this one only once it has figures to show.
+
 ### learned.json
 
-The file goes on the draft release `market-data`, beside the market's files. The world catalogue (`scripts/build-world-pack.py --learned learned.json`) can take its paces from it, and the website its page.
+The file goes on the draft release `market-data`, beside the market's files. At each release the addon takes its paces from it (`scripts/release-prices.sh`: they go beside the starting prices), and the website its page every hour.
 
 | Key | What |
 | --- | --- |

@@ -136,6 +136,28 @@ class Pack(unittest.TestCase):
         hot[0]["date"], hot[0]["from"] = (self.now.date() - DAY * 2).isoformat(), (self.now.date() - DAY).isoformat()
         self.assertNotIn(100, read(self.run_script(files(self.now)))["eu/normal/alliance"], "two days of the new level: no price yet")
 
+    def test_pace_table(self):
+        """The paces players measured (learned.json, docs/SHARED-RESULTS.md),
+        only those that are there and in bounds."""
+        def figure(hour, low, high):
+            return {"hour": hour, "low": low, "high": high, "players": 12, "in_use": 60, "error": 0.1, "error_in_use": 0.2}
+        self.assertEqual(
+            pp.pace_table({"v": 1, "pace": {"c": {"35": figure(72.4, 50, 95), "36": figure(60, 40, 90), "40": figure(-3, 1, 2), "45": {"hour": 80}}, "o": figure(31, 20, 44), "f": {}}}),
+            {"c": {35: [72, 50, 95], 45: [80, 53, 120]}, "o": [31, 20, 44]})
+        self.assertEqual(pp.pace_table({"pace": {"c": {"60": figure(70, 90, 60)}}}), {"c": {60: [70, 47, 105]}}, "a range that does not hold its figure is not one")
+        for none in (None, {}, [], {"pace": None}, {"pace": {}}, {"pace": {"c": {}, "o": {}, "f": {}}}, {"pace": {"c": 72, "o": 40}},
+                     {"pace": {"c": {"35": {"hour": "72"}}, "o": {"hour": True}, "f": {"hour": float("nan")}}}):
+            self.assertIsNone(pp.pace_table(none), none)
+        learned = os.path.join(self.tmp.name, "learned.json")
+        for doc in (None, "{}", "no json"):
+            if doc:
+                with open(learned, "w", encoding="utf-8") as f:
+                    f.write(doc)
+            self.assertNotIn("AzerothCapitalWorldPace", self.run_script(files(self.now), "--learned", learned), "the file goes out without them")
+        with open(learned, "w", encoding="utf-8") as f:
+            json.dump({"pace": {"c": {"40": {"hour": 80}, "35": {"hour": 72}}, "f": {"hour": 88}}}, f)
+        self.assertIn("\nAzerothCapitalWorldPace={c={[35]={72,48,108},[40]={80,53,120}},f={88,59,132}}\n", self.run_script(files(self.now), "--learned", learned))
+
     def test_digits_round_once(self):
         self.assertEqual(pp.digits(999, 3), (999, 0))
         self.assertEqual(pp.digits(1004, 3), (100, 1))

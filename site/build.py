@@ -103,7 +103,7 @@ def release():
         "win_signed": False,
     }
     try:
-        with open(os.path.join(HERE, "release.json"), encoding="utf-8") as f:
+        with open(os.environ.get("RELEASE_JSON") or os.path.join(HERE, "release.json"), encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError):
         return out
@@ -159,6 +159,21 @@ def version():
     with open(os.path.join(HERE, "..", "Cargo.toml"), encoding="utf-8") as f:
         m = re.search(r'^version = "([^"]+)"', f.read(), re.M)
     return m.group(1) if m else ""
+
+
+SHARE_FROM = (0, 20, 0)  # the first version with /ac share and the app's question
+
+
+def share_out():
+    """Whether the version players can download has the card to share: until
+    then its page is there, for those who try a build, but no page leads to
+    it and no search engine lists it."""
+    return tuple(int(x) for x in version().split(".")[:3]) >= SHARE_FROM
+
+
+def results_out():
+    """The same for the page of what the results say: with figures to show."""
+    return share_out() and (LEARNED or {}).get("players", 0) >= learned.PUBLIC_PLAYERS
 
 
 # ------------------------------------------------------------ Markdown
@@ -838,7 +853,7 @@ def footer(p):
         col(t["foot_product"], [(t["nav_addon"], p.href(L, "addon/")), (t["nav_app"], p.href(L, "app/")), (t["nav_enchanting"], p.href(L, "enchanting/")), (t["nav_download"], p.href(L, "download/"))])
         + col(t["foot_resources"], ([(t["nav_prices"], p.href("en", "prices/")), (t["nav_reports"], p.href("en", "reports/"))] if MARKET else [])
               + ([(MT["live_title"], p.href(L, "guides/", "#live"))] if MARKET and live_hubs() else []) + [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/"))])
-        + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), (t["nav_share"], p.href(L, "share/")), (t["nav_results"], p.href(L, "results/")), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
+        + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), *([(t["nav_share"], p.href(L, "share/"))] if share_out() else []), *([(t["nav_results"], p.href(L, "results/"))] if results_out() else []), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
         + col(t["foot_legal"], [(t["nav_privacy"], p.href(L, "privacy/"))])
     )
     script = f"<script>{p.script}</script>\n" if p.script else ""
@@ -1852,7 +1867,7 @@ def share_page(lang):
     t = T[lang]
     key = "share/"
     title, description = t["page"][key]
-    p = Page(lang, key, title, description, crumbs=[(t["nav_share"], key)], asset_script=SJS)
+    p = Page(lang, key, title, description, crumbs=[(t["nav_share"], key)], asset_script=SJS, noindex=not share_out())
     steps = "".join(f'<li><span class="n">{i + 1}</span><p>{esc(x)}</p></li>' for i, x in enumerate(t["sh_steps"]))
     holds = "".join(f'<tr><th scope="row">{esc(a)}</th><td>{esc(b)}</td></tr>' for a, b in t["sh_in"])
     p.body = page_hero(p, "", t["sh_h1"], t["sh_lead"], narrow=True) + f"""
@@ -1901,7 +1916,7 @@ def results_page(lang):
     t = T[lang]
     key = "results/"
     title, description = t["page"][key]
-    p = Page(lang, key, title, description, crumbs=[(t["nav_results"], key)])
+    p = Page(lang, key, title, description, crumbs=[(t["nav_results"], key)], noindex=not results_out())
     d = LEARNED or {"shared": 0, "players": 0}
     least = learned.PUBLIC_PLAYERS
     blocks, md = [], []
@@ -4959,8 +4974,8 @@ def llms(pages, guides, full):
         f"- [About the project]({twin('en', 'about/')})",
         f"- [Press kit: descriptions, facts, logos and screenshots]({twin('en', 'press/')})",
         f"- [Send feedback]({twin('en', 'feedback/')})",
-        f"- [Share your results: the page where the addon's card is read, sent or deleted]({twin('en', 'share/')})",
-        f"- [What players' results say]({twin('en', 'results/')})",
+        *([f"- [Share your results: the page where the addon's card is read, sent or deleted]({twin('en', 'share/')})"] if share_out() else []),
+        *([f"- [What players' results say]({twin('en', 'results/')})"] if results_out() else []),
         f"- [Privacy]({twin('en', 'privacy/')})",
         f"- [Changelog, latest versions]({twin('en', 'changelog/')})",
         f"- [Security notes]({RAW}/docs/SECURITY.md)",

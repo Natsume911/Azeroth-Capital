@@ -207,7 +207,7 @@ end
 -- ------------------------------------------- measured: the odds, the steps
 do
 	-- The player's own pace on the wolf.
-	c.farm = { s = { { m = 1429, at = mock.now - 4000, e = mock.now - 2600, s = 1392, c = 0, k = 23, src = { c990701 = "23;0;" } } },
+	c.farm = { s = { { m = 1429, at = mock.now - 4000, e = mock.now - 2600, s = 1392, c = 18745, k = 23, src = { c990701 = "23;18745;" } } },
 		t = { c990701 = "23;1392;1;0;" .. mock.now .. ";" } }
 	ns.Touch()
 	sims = 0
@@ -455,7 +455,7 @@ do
 	G.Forget()
 	T.Refresh()
 	card = G.Card()
-	check(card.state == "set" and has(card.title, "10g entro ") and has(card.title, "% · probabile entro ") and card.note == nil and not g.note:IsShown(), "10g in a month: the odds and the likely day: " .. tostring(card.title))
+	check(card.state == "set" and has(card.title, "10g entro ") and has(card.title, "% · probabile entro ") and has(card.note, "Qui vicino forse rende di più: Demo Ogre") and g.note:IsShown(), "10g in a month: the odds and the likely day, a better spot nearby offered beside them: " .. tostring(card.title) .. " / " .. tostring(card.note))
 	if card.lever then
 		check(has(card.lever, "Aiuta di più: ") and has(card.lever, "%") and g.lever:IsShown() and has(g.lever:GetText(), card.lever), "the lever in one line, with what it does: " .. card.lever)
 	end
@@ -601,7 +601,7 @@ do
 	check(not R.Qualifies() and R.Goal() == nil and R.GoalText(R.Summary(true) or {}) == nil, "no goal: the card as it was")
 end
 
--- ----------------------------------------- the player's own rates (Learn)
+-- --------------------------------- what the player's own sessions make
 do
 	mock.player.money = 1
 	ns.Touch()
@@ -611,19 +611,21 @@ do
 		for _, a in ipairs(G.Activities()) do if a.key == "farm:" .. key then return a end end
 	end
 	local base = spot()
-	check(base and base.perHour and base.learn == nil, "no result of the player's own yet: the plan's own figure")
-	local market = base.perHour
-	-- Five sessions there that made three times as much.
+	check(base and base.perHour and has(base.src, "il tuo ritmo qui (1 sessione)"), "one session there: its own figure, said so")
+	local was = base.perHour
+	-- Five more there that looted three times as much.
+	local one = c.farm.s[1]
 	for i = 1, 5 do
-		L.Record(c, { kind = "farm", key = key, at = mock.now - i * 3600, e = "d", got = math.floor(market * 3), mins = 60 })
+		c.farm.s[#c.farm.s + 1] = { m = one.m, at = one.at + i * 10, e = one.e + i * 10, s = one.s, c = 3 * one.c, k = one.k, src = { [key] = "23;" .. 3 * 18745 .. ";" } }
 	end
 	ns.Touch()
 	local own = spot()
-	local r = L.Rate("farm", key, { gold = market, goldHour = market })
-	check(r.adjusted.moved and own.perHour > market and own.perHour < market * 3 and math.abs(own.perHour - r.adjusted.goldHour) < 1,
-		"five sessions at three times it: the player's own gold an hour, shrunk toward the estimate: " .. math.floor(market) .. " < " .. math.floor(own.perHour) .. " < " .. math.floor(market * 3))
-	check(has(own.learn, "perché nelle tue ultime 5 sessioni hai fatto"), "and why, in words: " .. tostring(own.learn))
-	check(H.Hero().o.farm == key and has(H.Hero().detail, "perché nelle tue ultime 5 sessioni hai fatto"), "said under the one action: " .. tostring(H.Hero().detail))
+	-- 138 kills at (5 × 3 + 1) / 6 of the catalogue's worth, weighed with
+	-- 30 of the catalogue's own.
+	local each = math.floor((138 * math.floor(815 * 16 / 6 + 0.5) + 30 * ns.World.KillValue(key).per_kill) / 168 + 0.5)
+	check(math.abs(own.perHour - each * 23 * 3600 / 1392) < 1 and own.perHour > 2 * was, "their loot counts, weighed with the catalogue's: " .. math.floor(was) .. " then " .. math.floor(own.perHour))
+	check(own.learn == nil and has(own.src, "il tuo ritmo qui (6 sessioni)"), "counted once, from the sessions: " .. tostring(own.src))
+	check(H.Hero().o.farm == key and has(H.Hero().detail, "il tuo ritmo qui (6 sessioni)"), "said under the one action: " .. tostring(H.Hero().detail))
 	-- A spot the market says pays nothing is never moved.
 	check(L.Rate("farm", key, { gold = 0, goldHour = 0 }).adjusted.moved == false, "an activity that makes nothing stays as the market says")
 	G.Clear()

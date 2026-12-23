@@ -141,8 +141,8 @@ for i = 1, 8 do
 end
 ns.Touch()
 local spot
-for _, s in ipairs(W.FarmSpots(1, nil, true) or {}) do if s.key == "c991001" then spot = s end end
-check(spot and W.PaceText(spot) == "5 more min here and I'll tell you what it pays", "the spot's words: the minutes left there: " .. tostring(spot and W.PaceText(spot)))
+for _, s in ipairs(W.FarmSpots(1) or {}) do if s.key == "c991001" then spot = s end end
+check(spot and has(W.PaceText(spot), "at 60 kills an hour: about 9s (6s to 13s 50c) · 5 more min here and I'll tell you what it pays"), "the spot's words: the minutes left there: " .. tostring(spot and W.PaceText(spot)))
 
 io.write(string.format("first hour tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

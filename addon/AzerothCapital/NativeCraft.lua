@@ -108,7 +108,9 @@ end
 
 -- What the plan and the path say about a recipe: { plan = crafts left,
 -- profit = what they earn (copper), outlet/by = where the plan's batch
--- goes when it is not the auction house and who disenchants it, path =
+-- goes when it is not the auction house and who disenchants it, usual =
+-- what its product usually sells for when it pays at today's price only,
+-- path =
 -- crafts its stretch takes, to = the skill it reaches, step = the path's
 -- step (PathStep), learn = the path's step when this recipe is the next
 -- one and still to learn }.
@@ -123,7 +125,7 @@ function K.Info(spell)
 			if left > 0 then
 				out.plan = left
 				out.profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil
-				out.outlet, out.by = line.outlet, line.by
+				out.outlet, out.by, out.usual = line.outlet, line.by, tonumber(line.usual)
 			end
 		end
 	end
@@ -171,7 +173,7 @@ end
 
 -- One craft's profit with where it sells: «+12s» green, «-1s 16c» red
 -- (even: grey), «(mercante)» when a merchant pays more than the auction
--- house nets, «(disincanto ~1g 2s)» when disenchanting it gives more than
+-- house nets, «(solo oggi)» when it pays at today's price only, «(disincanto ~1g 2s)» when disenchanting it gives more than
 -- selling it.
 local function signedColor(v)
 	if math.floor(math.abs(v) + 0.5) == 0 then return GREY end
@@ -181,6 +183,7 @@ function K.ProfitText(v)
 	if not (v and v.profit) then return nil end
 	local text = signedColor(v.profit) .. ns.Signed(v.profit) .. "|r"
 	if v.outlet == "merchant" then text = text .. GREY .. T(" (mercante)", " (merchant)") .. "|r" end
+	if v.onlyToday then text = text .. GREY .. T(" (solo oggi)", " (today only)") .. "|r" end
 	if v.outlet == "disenchant" and v.disenchant then text = text .. GREY .. string.format(T(" (disincanto ~%s)", " (disenchant ~%s)"), ns.Coins(v.disenchant)) .. "|r" end
 	return text
 end
@@ -255,6 +258,7 @@ function K.Facts(v)
 		text = text .. " · " .. T("ricavo sconosciuto", "sale price unknown")
 	end
 	if v.profit then text = text .. " · " .. string.format(T("%s a creazione", "%s a craft"), ns.Signed(v.profit)) end
+	if v.onlyToday then text = text .. ". " .. ns.Guard.OnlyToday(v.usual) end
 	return text
 end
 
@@ -348,6 +352,7 @@ function K.DetailText(spell)
 		local outlet = C and C.OutletText and C.OutletText(info) or ""
 		out[#out + 1] = info.profit and string.format(T("Crea %d%s · rende circa %s", "Craft %d%s · earns about %s"), info.plan, outlet, ns.Coins(info.profit))
 			or string.format(T("Crea %d%s", "Craft %d%s"), info.plan, outlet)
+		if info.usual then out[#out + 1] = ns.Guard.OnlyToday(info.usual) end
 	end
 	local tool = toolOf(spell)
 	if tool then
@@ -1049,7 +1054,7 @@ function K.TrainerLines(index)
 			head = head .. " · " .. (p.cost.point > 0 and string.format(T("circa %s a punto", "about %s a point"), ns.Coins(p.cost.point)) or T("si ripaga", "it pays for itself"))
 		end
 		out[#out + 1] = head
-	elseif v and v.profit and v.profit > 0 and learn > 0 then
+	elseif v and v.profit and v.profit > 0 and learn > 0 and not v.onlyToday then
 		out[#out + 1] = string.format(T("Impararla costa %s: si ripaga in %d creazioni.", "Learning it costs %s: it pays for itself in %d crafts."), ns.Coins(learn), math.ceil(learn / v.profit))
 	elseif v and v.profit and v.profit <= 0 and not tool then
 		out[#out + 1] = T("Per guadagnare non conviene: ogni creazione perde.", "Not worth it for gold: every craft loses.")

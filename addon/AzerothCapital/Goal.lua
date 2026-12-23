@@ -12,6 +12,12 @@
 -- app (the addon's own prices: scans, searches, history) and with it (the
 -- app's prices and plan, read through the same sources as Today).
 --
+-- What the odds rest on does not change with where the character stands:
+-- the spots it farmed (Sessions.lua, wherever they are, at its faction's
+-- prices), or what its sessions with a goal really made. Nothing farmed
+-- yet: no odds, a place to farm for ten minutes. A spot nearby that may
+-- pay more is an offer beside them (G.Offer), counted once it is farmed.
+--
 -- What the rest of the addon calls (nothing here draws a window):
 --
 --   G.Set(target, days, chip)   the goal: `target` copper (G.TARGETS or
@@ -67,6 +73,9 @@
 --                               lever's line, how far it is, the steps.
 --   G.Presets(lang), G.Amounts()  the chips a goal is chosen from.
 --   G.BarText(lang)             the bar's goal line and how far it is.
+--   G.Offer()                   a spot nearby that may make more than the
+--                               player's best (a row of W.FarmSpots), nil
+--                               without: never part of the odds.
 --   G.SessionSummary(kept), G.SessionText(s, lang)
 --                               the session against the plan and the
 --                               goal's odds now, for its summary card.
@@ -408,11 +417,20 @@ function G.PlanDay(acts, cash, reserve, minutes, first, with, daysLeft)
 	return blocks(planSegs(G.Orders(acts, with), acts, cash, reserve, minutes, first, daysLeft, newBuf(), newBuf()), acts)
 end
 
+-- Whether what goes on as long as there is time has a figure: a spot
+-- farmed, or the player's sessions (ladder.rs `measured`). Without one
+-- there are no odds: a plan of what can be done once says nothing of the
+-- days ahead.
+function G.Measured(acts)
+	for _, a in ipairs(acts) do
+		if a.rep == "hourly" and a.perHour ~= nil and a.needs == nil then return true end
+	end
+	return false
+end
+
 -- The activity a block measures, when nothing to farm is measured.
 function G.ToMeasure(acts)
-	for _, a in ipairs(acts) do
-		if a.rep == "hourly" and a.perHour ~= nil and a.needs == nil then return nil end
-	end
+	if G.Measured(acts) then return nil end
 	for i, a in ipairs(acts) do
 		if a.rep == "hourly" and a.perHour == nil and a.needs == nil then return i end
 	end
@@ -633,7 +651,7 @@ function G.Simulate(input)
 	local orders = G.Orders(acts, input.with)
 	local paths = math.max(num(input.paths), 1)
 	local cash0 = floor(math.max(num(input.cash), 0))
-	if not orders.any or G.ToMeasure(acts) then return { paths = paths, measurable = false, p = 0, tenths = 0, by_day = {} } end
+	if not orders.any or not G.Measured(acts) then return { paths = paths, measurable = false, p = 0, tenths = 0, by_day = {} } end
 	local deadline = math.max(num(input.days), 1)
 	local horizon = math.max(G.HORIZON, deadline)
 	if cash0 >= input.target then
@@ -840,8 +858,11 @@ function G.Longer(input, base, presetDays, salt)
 end
 
 -- The next steps (ladder.rs `next_steps`): `blocks` today's plan, `progress`
--- the minutes of the first farm block done, at most `n`.
-function G.NextSteps(blist, acts, chip, progress, n)
+-- the minutes of the first farm block done, at most `n`. `here`: the
+-- places at hand where the character stands ({ auction = true, … }): what
+-- it holds and can turn into gold there comes first, before anything is
+-- measured.
+function G.NextSteps(blist, acts, chip, progress, n, here)
 	local trips = {}
 	local function push(place, key, minutes, gold, capital, measure)
 		trips[#trips + 1] = { place = place, keys = { key }, minutes = minutes, gold = gold, capital = capital, measure = measure }
@@ -853,7 +874,7 @@ function G.NextSteps(blist, acts, chip, progress, n)
 		if b.gold == nil then
 			phase = 0
 		elseif a.rep == "once" and a.capHour <= 0 and a.rung == 0 then
-			phase = 1
+			phase = here and here[(a.legs or {})[1] or "auction"] and -1 or 1
 		elseif a.rep ~= "hourly" then
 			phase, place = 2, G.PLACES[(a.legs or {})[1] or "auction"] or G.PLACES.auction
 		end
@@ -1171,28 +1192,42 @@ end
 -- ---------------------------------------------------------- activities
 
 -- What a session of `days` days ago weighs in the pace on spots never
--- farmed: half after PACE_HALF days (the character has levelled since, and
--- has other gear). By whole days, so the figure holds within one
--- (capital-core session.rs `recency`).
+-- farmed: half after PACE_HALF days (the character has other gear since).
+-- By whole days, so the figure holds within one (capital-core session.rs
+-- `recency`).
 G.PACE_HALF = 7
 function G.Recency(at, now)
 	return 0.5 ^ (math.max(0, floor(now / 86400) - floor(num(at) / 86400)) / G.PACE_HALF)
 end
 
+-- What a session of a character of level `was` weighs in it at `level`:
+-- half every PACE_LEVELS levels between them, whole when its level was not
+-- kept (session.rs `nearness`).
+G.PACE_LEVELS = 5
+function G.Nearness(was, level)
+	was, level = tonumber(was), tonumber(level)
+	if not (was and level) then return 1 end
+	return 0.5 ^ (math.abs(level - was) / G.PACE_LEVELS)
+end
+
 -- The pace of each kind (kills, gatherings, casts an active hour) over the
--- farming sessions, the recent ones first (G.Recency): kills this
--- character's, gathering and fishing every character's of the account (a
--- node's pace depends less on the class).
-local function pooled()
+-- farming sessions, the recent ones and those near the character's level
+-- first (G.Recency, G.Nearness): kills this character's, gathering and
+-- fishing every character's of the account (a node's pace depends less on
+-- the class).
+local function pooled(level)
 	local F = ns.Farming
 	if not (F and F.Counts and F.Pace) then return {} end
+	level = tonumber(level) or (UnitLevel and UnitLevel("player")) or 1
 	local n, t = { kill = 0, gathering = 0, fishing = 0 }, { kill = 0, gathering = 0, fishing = 0 }
 	local real, now = { kill = 0, gathering = 0, fishing = 0 }, ns.Now()
 	local function add(rec, own)
 		local counts, w = F.Counts(rec), G.Recency(rec.e or now, now)
+		local near = own and G.Nearness(rec.l, level) or 1
 		for kind in pairs(n) do
 			if counts[kind] > 0 and (kind ~= "kill" or own) then
-				n[kind], t[kind], real[kind] = n[kind] + counts[kind] * w, t[kind] + num(rec.s) * w, real[kind] + num(rec.s)
+				local x = kind == "kill" and w * near or w
+				n[kind], t[kind], real[kind] = n[kind] + counts[kind] * x, t[kind] + num(rec.s) * x, real[kind] + num(rec.s)
 			end
 		end
 	end
@@ -1213,9 +1248,9 @@ local function pooled()
 	end
 	return { c = pace("kill"), o = pace("gathering"), f = pace("fishing") }
 end
-G.Pooled = pooled
-
-local KINDS = { c = "farm", o = "gather", f = "fish" }
+function G.Pooled(level)
+	return ns.Memo("goal.pooled:" .. tostring(level), function() return pooled(level) end)
+end
 
 -- «il tuo ritmo qui (3 sessioni)» and the others: where an activity's
 -- figure comes from.
@@ -1233,20 +1268,6 @@ function G.SourceText(a, lang)
 	return TL(lang, "non ancora misurato", "not measured yet")
 end
 
--- The player's own results for an activity (Learn.lua L.Rate), in place
--- of the estimate where they moved it: a farm spot's gold an hour from
--- the sessions farmed there, shrunk toward the estimate; the reason kept
--- in words (`learn`).
-local function personalHour(a, strategy, key)
-	local L = ns.Learn
-	if not (L and L.Rate and a.perHour and a.perHour > 0) then return end
-	local r = L.Rate(strategy, key, { gold = a.perHour, goldHour = a.perHour })
-	local m = r and r.personal and r.personal.goldHour
-	if not (m and m.used and r.adjusted.moved and tonumber(r.adjusted.goldHour)) then return end
-	local f = math.max(r.adjusted.goldHour, 0) / a.perHour
-	a.perHour, a.after, a.learn = a.perHour * f, a.after * f, r.text
-end
-
 -- A ranked row's gold expected with the player's own results for its
 -- kind and item (sell-through, the price reached), where they moved it;
 -- else the ranking's own figure.
@@ -1258,42 +1279,98 @@ local function personalGold(o, gold)
 	return r.adjusted.expected * clamp(tonumber(o.conf) or 1, 0, 1), r.text
 end
 
+-- What farming a source is, by its key's first letter.
+local ACT = { c = "farm", x = "farm", o = "gather", h = "gather", m = "gather", s = "gather", f = "fish" }
+
+-- An activity's words from its spot: `label` its name, `zone`, x, y.
+local function named(a, kind, label, zone, x, y)
+	if kind == "fish" then
+		a.what = string.format(T("Pesca a %s", "Fish in %s"), zone or label)
+	elseif kind == "gather" then
+		a.what = string.format(T("Raccogli %s", "Gather %s"), label)
+	else
+		a.what = string.format(T("Farma %s", "Farm %s"), label)
+	end
+	a.where = zone and (x and string.format("%s %.1f, %.1f", zone, num(x) / 10, num(y) / 10) or zone) or ""
+	a.name = kind == "fish" and (zone or label) or label
+	return a
+end
+
+-- The spots this character farmed (World.lua W.Farmed: ten active minutes
+-- or more), wherever they are, by what its own sessions there made; no
+-- other spot ever counts in the odds. Nothing farmed yet: the spots to
+-- measure, the best first. And the herbs and veins of the professions it
+-- lacks, for the lever, at the account's gathering pace.
 local function farmActivities(out, level)
 	local W = ns.World
-	if not (W and W.Loaded and W.Loaded() and W.FarmSpots) then
+	if not (W and W.Farmed) then return end
+	if not W.Loaded() and (W.state == nil or W.state == "combat") then
 		-- The catalogue is loaded once, put off out of combat (Home.lua
 		-- H.WantWorld; Today's list asks too, but the welcome and the bar
 		-- may come first): the pages are drawn again with its spots.
 		if ns.Home and ns.Home.WantWorld then ns.Home.WantWorld() end
 		return
 	end
-	local pace = pooled()
-	for _, spot in ipairs(W.FarmSpots(level, nil, true) or {}) do
-		local kind = spot.key:sub(1, 1)
-		local own = W.OwnPace and W.OwnPace(spot.key)
-		local p
-		local basis, k = "measured_elsewhere", 0
-		if own and own.pace then
-			p, basis, k = own.pace, "measured_here", own.k
-		else
-			p = pace[kind]
-		end
-		local a = G.FarmActivity("farm:" .. spot.key, KINDS[kind] or "farm", p, spot.v.per_kill, spot.v.cap_kills, spot.v.after_cap, basis)
-		a.evidence, a.needs, a.spot, a.farm = k, spot.needs, spot.place, spot.key
-		personalHour(a, kind == "c" and "farm" or "gather", spot.key)
-		local label = W.SourceText and W.SourceText(spot.key, true) or "?"
-		local zone = W.ZoneName and W.ZoneName(spot.map)
-		if kind == "f" then
-			a.what = string.format(T("Pesca a %s", "Fish in %s"), zone or label)
-		elseif kind == "o" then
-			a.what = string.format(T("Raccogli %s", "Gather %s"), label)
-		else
-			a.what = string.format(T("Farma %s", "Farm %s"), label)
-		end
-		a.where = zone and string.format("%s %.1f, %.1f", zone, num(spot.x) / 10, num(spot.y) / 10) or ""
-		a.name = kind == "f" and (zone or label) or label
+	local farmed, keys = W.Farmed(), {}
+	for key, own in pairs(farmed) do if own.hour then keys[#keys + 1] = key end end
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		local own, kind = farmed[key], ACT[key:sub(1, 1)] or "farm"
+		local a = G.FarmActivity("farm:" .. key, kind, own.pace, own.per_kill, own.cap_kills, own.after_cap, "measured_here")
+		local x, y = W.SpotAt(key, own.m)
+		a.evidence, a.farm, a.spot = own.k, key, W.SpotPlace(key, own.m)
+		named(a, kind, W.SpotName(key, own.m), W.ZoneName(own.m), x, y)
+		out.pending = out.pending or own.pending
 		out[#out + 1] = a
 	end
+	if #keys == 0 then
+		for _, spot in ipairs(W.FarmSpots(level) or {}) do
+			local kind = ACT[spot.key:sub(1, 1)] or "farm"
+			local a = G.FarmActivity("farm:" .. spot.key, kind, nil, spot.v.per_kill, spot.v.cap_kills, spot.v.after_cap, "unmeasured")
+			a.farm, a.spot = spot.key, spot.place
+			out[#out + 1] = named(a, kind, W.SourceText(spot.key, true) or "?", spot.zone, spot.x, spot.y)
+		end
+		-- Without the catalogue (or while it is read): any spot will do.
+		if #out == 0 then out[1] = named(G.FarmActivity("farm:any", "farm", nil, 0), "farm", T("creature del tuo livello", "creatures of your level")) end
+	end
+	local pace
+	for _, spot in ipairs(W.Loaded() and W.NewSkillSpots(level) or {}) do
+		if not farmed[spot.key] or not farmed[spot.key].hour then
+			pace = pace or G.Pooled(level)
+			local a = G.FarmActivity("farm:" .. spot.key, "gather", pace.o, spot.v.per_kill, spot.v.cap_kills, spot.v.after_cap, "measured_elsewhere")
+			a.needs, a.farm, a.spot = spot.needs, spot.key, spot.place
+			out[#out + 1] = named(a, "gather", W.SourceText(spot.key, true) or "?", spot.zone, spot.x, spot.y)
+		end
+	end
+end
+
+-- A spot nearby that may make more an hour than the best the character
+-- measured (each by how sure it is, World.lua W.SURE), worth ten minutes:
+-- a row of W.FarmSpots; nil without, or with nothing measured yet.
+function G.Offer()
+	local W = ns.World
+	local best = W and W.Loaded and W.Loaded() and W.BestHour and W.BestHour()
+	if not best then return nil end
+	for _, x in ipairs(W.FarmSpots() or {}) do
+		if x.travel == 0 and x.basis ~= "here" and x.hour * W.SURE[x.basis] > best then return x end
+	end
+	return nil
+end
+
+-- «Qui vicino forse rende di più: …», for the card and /ac goal.
+function G.OfferText(lang)
+	local W, x = ns.World, G.Offer()
+	if not x then return nil end
+	return string.format(TL(lang, "Qui vicino forse rende di più: %s · provalo 10 minuti", "Nearby may pay more: %s · try it for 10 minutes"),
+		(W.SourceText(x.key, true) or "?") .. (x.zone and string.format(" · %s %.1f, %.1f", x.zone, num(x.x) / 10, num(x.y) / 10) or ""))
+end
+
+-- The minutes of a trip in the goal's plan: the same wherever the
+-- character stands (a place known elsewhere, as the engine counts it).
+local function trip(legs)
+	local H = ns.Home
+	if not (H and H.Minutes) then return 6 end
+	return H.Minutes(legs, nil, nil, function() return "far" end)
 end
 
 -- What the bags hold: what a merchant pays more for (one trip), and what
@@ -1301,7 +1378,7 @@ end
 local function bagActivities(out)
 	local T2, Q, H = ns.Terminal, ns.Queue, ns.Home
 	local A = H and H.ACTION or { merchantSell = 0.5, post = 1 }
-	local reach = function(kind) return H and H.Minutes and H.Minutes({ { at = kind, work = 0 } }, ns.Session and ns.Session.at, H.CurrentMap and H.CurrentMap()) or 6 end
+	local reach = function(kind) return trip({ { at = kind, work = 0 } }) end
 	local junk, n = 0, 0
 	for _, l in ipairs(T2 and T2.LocalStock and T2.LocalStock() or {}) do
 		if l.action == "vendor" then junk, n = junk + num(l.value), n + 1 end
@@ -1321,7 +1398,7 @@ local function bagActivities(out)
 	local slot = { [2] = 1, [8] = 2, [24] = 3 }
 	local sell, lines, first, deposit = 0, 0, nil, 0
 	for _, l in ipairs(Q and Q.OwnPosts and Q.OwnPosts() or {}) do
-		sell, lines = sell + floor(num(l.normal) * (1 - cut)) * num(l.n), lines + 1
+		sell, lines = sell + floor(num(l.market or l.normal) * (1 - cut)) * num(l.n), lines + 1
 		first = first or l.i
 		local d = G2 and G2.Duration and G2.Duration(l.i, l.n, l.normal)
 		local rate = rates[slot[d and d.best] or 3] or rates[#rates]
@@ -1345,7 +1422,7 @@ local function rowActivities(out)
 	local V = ns.Vendor
 	for _, o in ipairs(H.Ranking("all", 40) or {}) do
 		local rep = ROW_REPEAT[o.kind]
-		local gold, minutes = tonumber(o.expected), tonumber(o.minutes)
+		local gold, minutes = tonumber(o.expected), type(o.legs) == "table" and trip(o.legs) or tonumber(o.minutes)
 		local learn
 		if rep and gold and gold > 0 then gold, learn = personalGold(o, gold) end
 		if rep and gold and gold > 0 and minutes and minutes > 0 then
@@ -1404,12 +1481,12 @@ function G.Activities()
 		ns.Safe(bagActivities, out)
 		ns.Safe(rowActivities, out)
 		-- The sessions' real gold an hour, when nothing to farm is measured.
-		if G.ToMeasure(out) or #out == 0 then
+		if not G.Measured(out) then
 			local r = G.Realised()
 			local s = G.SessionsActivity(r, r.sessions)
 			if s then
 				s.what, s.where = T("Gioca come nelle tue sessioni", "Play as in your sessions"), ""
-				local keep = {}
+				local keep = { pending = out.pending }
 				for _, a in ipairs(out) do if not (a.rep == "hourly" and a.perHour == nil) then keep[#keep + 1] = a end end
 				keep[#keep + 1] = s
 				out = keep
@@ -1499,7 +1576,7 @@ local cache = {}
 
 local function signatures(input, g)
 	local coarse = table.concat({ g.target, g.days, g.chip, floor(g.minutes + 0.5), tostring(g.share), tostring(g.reserve),
-		#G.Checkpoints(), today(), G.ToMeasure(input.activities) and "measure" or "measured" }, "|")
+		#G.Checkpoints(), today(), G.Measured(input.activities) and "measured" or "measure", input.activities.pending and "pending" or "ready" }, "|")
 	local parts = { floor((input.cash + num(input.onSale)) / math.max(10000, input.target / 100)), floor(input.realised * 1000 + 0.5), floor(num(input.played) / 5) }
 	for _, a in ipairs(input.activities) do parts[#parts + 1] = a.key .. "=" .. floor(num(a.perHour) + 0.5) .. ":" .. tostring(a.needs) end
 	return coarse, table.concat(parts, "|")
@@ -1610,6 +1687,12 @@ function G.Work()
 	working = ns.Clock()
 	local function job(pause)
 		local input, g = G.State()
+		-- (What the spots are worth is still being worked out: World.lua has
+		-- the pages drawn again when it is there, and they ask again.)
+		if input and input.activities.pending then
+			working = nil
+			return
+		end
 		if input then
 			input.pause = pause
 			local odds = keep("odds", input, g, G.Simulate(input))
@@ -1702,6 +1785,18 @@ function G.MeasureLeft()
 	return F and F.MinutesToPace and math.min(F.MinutesToPace(), G.MEASURE) or G.MEASURE
 end
 
+-- The places at hand where the character stands: the window open, or one
+-- of its kind known on this map (Home.lua H.Reach).
+local function atHand()
+	local H, out = ns.Home, {}
+	if not (H and H.Reach) then return out end
+	local at, map = ns.Session and ns.Session.at, H.CurrentMap and H.CurrentMap()
+	for _, kind in ipairs({ "auction", "merchant" }) do
+		if H.Reach(kind, at, nil, map) ~= "far" then out[kind] = true end
+	end
+	return out
+end
+
 function G.Next(n)
 	n = n or G.STEPS
 	local input, g = G.State()
@@ -1719,7 +1814,7 @@ function G.Next(n)
 	end
 	local F = ns.Farming
 	local progress = (F and F.cur and num(F.cur.s) / 60) or 0
-	local steps = G.NextSteps(day, acts, g.chip, progress, n)
+	local steps = G.NextSteps(day, acts, g.chip, progress, n, atHand())
 	for _, s in ipairs(steps) do s.text = G.StepText(s, acts) end
 	return steps, over
 end
@@ -2009,9 +2104,21 @@ function G.ChipLabel(chip, lang)
 	return TL(lang, w[1], w[2])
 end
 
+-- Not likely within G.HORIZON days: said of a plan with a spot farmed.
+-- The sessions alone say how the player played, not what farming makes.
+function G.HardText(lang)
+	for _, a in ipairs(G.Activities()) do
+		if a.farm and a.basis == "measured_here" then
+			return string.format(TL(lang, "Con questo piano non è probabile nemmeno in %d giorni.", "With this plan it is not likely even in %d days."), G.HORIZON)
+		end
+	end
+	return string.format(TL(lang, "Farma %d minuti e rifaccio il conto col tuo ritmo.", "Farm for %d minutes and I'll work it out again at your pace."), G.MEASURE)
+end
+
 -- The goal as Today's card shows it (Terminal.lua), the bar (Hud.lua) and
--- the welcome: { state, title, line, note, lever, progress (0 to 1), have
--- (in words), steps, over, goal }.
+-- the welcome: { state, title, line, note, offer (a spot nearby that may
+-- pay more, in words), lever, progress (0 to 1), have (in words), steps,
+-- over, goal }.
 --   none      no goal: the invitation (G.Presets)
 --   working   the odds are being worked out for the first time
 --   measure   nothing to farm is measured yet: the odds wait for it
@@ -2077,10 +2184,11 @@ function G.Card(lang)
 		card.state = likely and "set" or "hard"
 		card.chance = G.PercentText(o.p, lang)
 		card.title = head .. ": " .. card.chance .. (likely and (" · " .. likely) or "")
-		-- Not likely on any day the odds look at: said under it.
-		if not likely then
-			card.note = string.format(TL(lang, "Con questo piano non è probabile nemmeno in %d giorni.", "With this plan it is not likely even in %d days."), G.HORIZON)
-		end
+		-- Not likely on any day the odds look at: said under it, of a plan
+		-- with a spot farmed; else what would tell more. Likely: the spot
+		-- nearby that may make more, if any.
+		card.offer = G.OfferText(lang)
+		card.note = likely and card.offer or not likely and G.HardText(lang) or nil
 		local best = shown.lever and shown.lever.best
 		if best then
 			local effect = G.PercentText(best.odds.p, lang)
@@ -2223,7 +2331,7 @@ function G.Lines(lang)
 				out[#out + 1] = string.format(TL(lang, "Probabile (8 su 10) entro %d giorni.", "Likely (8 in 10) within %d days."), o.likely_day)
 			end
 		else
-			out[#out + 1] = string.format(TL(lang, "Con questo piano non è probabile nemmeno entro %d giorni.", "With this plan it is not likely even within %d days."), G.HORIZON)
+			out[#out + 1] = G.HardText(lang)
 		end
 		local lever
 		if fight then lever = shown and shown.lever else lever = G.Lever() end
@@ -2241,6 +2349,8 @@ function G.Lines(lang)
 			out[#out + 1] = line
 		end
 	end
+	local offer = not fight and o and o.measurable and G.OfferText(lang)
+	if offer then out[#out + 1] = offer end
 	local p = G.Plan()
 	if p and #p.stages > 0 then
 		local parts = {}

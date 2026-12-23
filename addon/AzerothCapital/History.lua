@@ -604,6 +604,20 @@ function H.Usual(itemID, market)
 	return nil
 end
 
+-- Whether the item is a piece of gear sold in versions ("of the …") at
+-- the house: its last scan (`scan`), or the week before it, saw one. Its
+-- prices as an item are then those of every version together: the
+-- cheapest is some version nobody wants, the usual one another's. Nothing
+-- is advised on them to sell again (only H.VariantUsual and
+-- G.VariantAsk tell a version's own).
+function H.Versions(itemID, market, scan)
+	market = marketOf(market)
+	scan = scan or (ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(market))
+	if scan and type(scan.variants) == "table" and scan.variants[itemID] then return true end
+	local h = house(market)
+	return h and type(h.variants) == "table" and h.variants[itemID] ~= nil or false
+end
+
 -- What a variant of a piece of gear (ns.VariantFromLink's) usually sold
 -- for at the house over the past week: the median of its own daily
 -- market values, once there are three days of them. Other variants are
@@ -1052,7 +1066,8 @@ end
 -- of its price, that sell five a day or more (H.LISTED_BARGAIN where only
 -- the number of auctions says so), bought up to a quarter of a day's sales and
 -- resold just under that price; a line kept when it earns 20 % of its
--- capital and 1s at least. The app's rule, on the addon's own figures.
+-- capital and 1s at least. The app's rule, on the addon's own figures;
+-- never gear sold in versions (H.Versions).
 -- { { i, n, max, sell, p = profit, name }, … }.
 local cache = {}
 local function cached(key, f)
@@ -1087,7 +1102,7 @@ local function dealCandidates(market, scan, pause)
 			local net = math.floor(sell * (1 - cut))
 			local threshold = math.floor(base * (1 - deal.discount))
 			local most = H.Ceiling(net, threshold, deal.discount)
-			if most and p[1] <= most then
+			if most and p[1] <= most and not H.Versions(id, market, scan) then
 				out[#out + 1] = { i = id, p = p, sold = sold, sell = sell, net = net, threshold = threshold, through = G().SellThrough(sold, p[2]) }
 			end
 		end
@@ -1191,7 +1206,7 @@ local function carryCandidates(there, scan, dest, pause)
 			local sell = math.floor(base * H.DEAL.keep)
 			local net = sell * (1 - cut)
 			local max = math.floor(net / (1 + H.CARRY.margin))
-			if p[1] <= max then out[#out + 1] = { i = id, p = p, q = q, sold = sold, sell = sell, net = net, max = max } end
+			if p[1] <= max and not H.Versions(id, there, dest) and not H.Versions(id, nil, scan) then out[#out + 1] = { i = id, p = p, q = q, sold = sold, sell = sell, net = net, max = max } end
 		end
 	end
 	return out

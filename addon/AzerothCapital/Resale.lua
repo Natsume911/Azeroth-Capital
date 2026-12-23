@@ -144,7 +144,8 @@ end
 -- sells within three days behind the units on sale at its price
 -- (R.WithinWait) nor the merchant has. nil when the price, or the sales a
 -- day, are unknown, under the bargains' least sold a day, for white or
--- grey gear (R.PlainGear), or when none would sell in time.
+-- grey gear (R.PlainGear) or gear sold in versions (H.Versions), or when
+-- none would sell in time.
 function R.Value(itemID, price, stack, available)
 	local G = ns.Guard
 	price, available = tonumber(price), tonumber(available)
@@ -152,6 +153,9 @@ function R.Value(itemID, price, stack, available)
 	-- Bound when picked up: it can never be listed, whatever a price says.
 	if ns.Bound and ns.Bound(itemID) then return nil end
 	if R.PlainGear(itemID) then return nil end
+	-- Gear the house sells in versions ("of the …"): the merchant's plain
+	-- copy has no price of its own there.
+	if ns.History and ns.History.Versions and ns.History.Versions(itemID) then return nil end
 	if available and available < 0 then available = nil end
 	local ask, _, sold = G.Ask(itemID)
 	sold = tonumber(sold)

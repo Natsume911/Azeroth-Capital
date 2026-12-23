@@ -16,19 +16,27 @@
 --                 uccisione (su 140 uccisioni)», at this house's prices,
 --                 and «(tu: 12 uccisioni)» when the player has its own.
 --   /ac farm      the best spots for the character's level in this zone
---                 and the nearby ones, with the way there (ns.Places), and
---                 the player's own pace on each with the gold an hour it
---                 makes («il tuo ritmo qui: 46 uccisioni l'ora, su 2
---                 sessioni: circa 6g 38s l'ora»), else «ritmo non
---                 misurato».
+--                 and the nearby ones (when they have few: in the rest of
+--                 the world within its reach, this continent first), with
+--                 the way there (ns.Places) and the gold an hour each
+--                 makes: from the player's own sessions on it («il tuo
+--                 ritmo qui: 46 uccisioni l'ora, su 2 sessioni: circa 6g
+--                 38s l'ora»), else at its pace on other spots, else
+--                 arithmetic said as such («a 60 uccisioni l'ora: circa 1g
+--                 20s»).
 --   Resale.lua    the catalogue's merchants join the merchants seen,
 --                 marked «dal catalogo».
 --
--- The rules are the engine's (capital-core world.rs `drop_chance` and
--- `farm_value`, session.rs `gold_per_hour` and `loot_value`), checked on
--- the shared cases of fixtures/parity.lua (`world_chance`, `farm_value`,
--- `farm_hour`). No kill rate is ever guessed: gold an hour comes only from
--- the player's own pace, measured by Sessions.lua.
+-- The rules are the engine's (capital-core world.rs `drop_chance`,
+-- `farm_value`, `shrunk_worth` and `order_spots`, session.rs
+-- `gold_per_hour` and `loot_value`), checked on the shared cases of
+-- fixtures/parity.lua (`world_chance`, `farm_value`, `farm_worth`,
+-- `farm_order`, `farm_hour`). What a player's own sessions did not measure
+-- is never said as if it were: a row says where its gold an hour comes
+-- from (`basis`), and the goal's odds count only what was measured.
+--
+-- What a spot is worth is always said at the house of the character's own
+-- faction, where its loot is sold, wherever it stands.
 
 local _, ns = ...
 local W = {}
@@ -41,12 +49,37 @@ W.FORMAT = 1
 W.Z = 1.645
 -- Corpses looked at solo that the share with loot needs (world_chance).
 W.MIN_LOOKED = 10
--- Loot windows a source needs before its tooltip says what a kill is worth.
-W.MIN_TOOLTIP = 10
--- The creatures to farm: the character's level −5 … +2 (grey below, red
--- above); elites and rares are left out.
-W.BELOW, W.ABOVE = 5, 2
+-- Loot windows a source needs before its tooltip says what a kill is
+-- worth, and before it is a spot to farm (world.rs MIN_FARM_WINDOWS, the
+-- pack's and the site's).
+W.MIN_TOOLTIP, W.MIN_FARM = 10, 10
+-- Loot windows of its level's average that a creature's own worth is
+-- weighed with (world.rs PRIOR_WINDOWS): the best of many spots seen a few
+-- times is mostly the luckiest, and would pay about half of what it says.
+W.PRIOR = 30
+-- The creatures to farm: the highest level at most 2 over the character's
+-- and at most 15 under it (a lower one is listed when it pays more);
+-- elites and rares are left out. With fewer than W.TOP spots nearby of
+-- W.OWN levels under it or more, the rest of the world is looked at.
+W.BELOW, W.ABOVE, W.OWN = 15, 2, 5
 W.TOP = 5
+-- The minutes to a zone that is not near: on this continent (a flight),
+-- on the other one (a boat, then a flight); counted in a spot's order
+-- over a stretch of farming of W.BLOCK minutes.
+W.WAY = { same = 10, other = 20 }
+W.BLOCK = 30
+-- The kills, gatherings and casts an hour of the arithmetic said as such
+-- where nobody measured any («a 60 uccisioni l'ora»), and its range: from
+-- two thirds to one and a half times (kills: 40 to 90). Conventions, not
+-- measures; the paces the players who share their results measured
+-- (AzerothCapitalWorldPace, beside the starting prices) win.
+W.TYPICAL = { c = 60, o = 30, f = 90 }
+W.TYPICAL_LOW, W.TYPICAL_HIGH = 2 / 3, 1.5
+-- How much of an hour's gold counts in the order, by where it comes from,
+-- and how near two spots' figures are to be of like value (then the lower
+-- creatures come first).
+W.SURE = { here = 1, yours = 0.8, typical = 2 / 3 }
+W.LIKE = 0.1
 W.CREDIT = { "Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco",
 	"World data: Efficient Games (CC BY 4.0), selected and merged across game builds" }
 
@@ -188,6 +221,56 @@ function W.SessionLoot(s)
 	return floor(total + math.max(0, num(s.coins)) + 0.5), unpriced
 end
 
+-- A creature's band of levels, by its highest: 38 is 35 (35 to 39).
+function W.Band(level) return floor(num(level) / 5) * 5 end
+
+-- What a kill is shown as worth (world.rs `shrunk_worth`): its own worth
+-- `own` over `windows` loot windows, weighed with W.PRIOR windows of the
+-- `average` of its level (W.LevelAverage); its own where there is none.
+function W.Shrink(own, windows, average)
+	own, windows = num(own), math.max(0, num(windows))
+	if not average then return own end
+	return floor((windows * own + W.PRIOR * average) / (windows + W.PRIOR) + 0.5)
+end
+
+-- The average worth of a kill over `list` ({ own, windows }), each by its
+-- windows (world.rs `level_average`); nil without any.
+function W.LevelAverage(list)
+	local sum, n = 0, 0
+	for _, e in ipairs(list or {}) do sum, n = sum + num(e[1]) * num(e[2]), n + num(e[2]) end
+	if n <= 0 then return nil end
+	return sum / n
+end
+
+-- The order of spots (world.rs `order_spots`): `rows` = { { rate, level
+-- (nil: a node, a fishing spot), key } }. The best rate first; among
+-- those within W.LIKE of the best of them the lower level first, a row
+-- without one as of the character's `level`. Returns the indices.
+function W.Order(rows, level)
+	local by = {}
+	for i = 1, #rows do by[i] = i end
+	table.sort(by, function(a, b)
+		if rows[a].rate ~= rows[b].rate then return rows[a].rate > rows[b].rate end
+		return tostring(rows[a].key) < tostring(rows[b].key)
+	end)
+	local place, out, i = {}, {}, 1
+	for k, r in ipairs(by) do place[r] = k end
+	while i <= #by do
+		local least, run = rows[by[i]].rate * (1 - W.LIKE), {}
+		while i <= #by and (#run == 0 or rows[by[i]].rate >= least) do
+			run[#run + 1] = by[i]
+			i = i + 1
+		end
+		table.sort(run, function(a, b)
+			local la, lb = tonumber(rows[a].level) or num(level), tonumber(rows[b].level) or num(level)
+			if la ~= lb then return la < lb end
+			return place[a] < place[b]
+		end)
+		for _, r in ipairs(run) do out[#out + 1] = r end
+	end
+	return out
+end
+
 -- ---------------------------------------------------------- the pack
 
 local data, index
@@ -271,8 +354,26 @@ function W.Probe()
 	return table.concat(parts, "; ")
 end
 
+-- The item a source gives most of (D's list: item, drops, units).
+local function mainItem(list)
+	local best, most
+	for k = 1, #(list or {}) - 2, 3 do
+		if not most or num(list[k + 2]) > most then best, most = list[k], num(list[k + 2]) end
+	end
+	return best
+end
+
+-- A gathering node's key by the item it gives most of (`h2447`, `m2770`,
+-- Sessions.lua's where the client does not name the node); nil for
+-- another source.
+local function nodeKey(d, key, s)
+	local prefix = key:sub(1, 1) == "o" and ((num(s[15]) == 1 and "h") or (num(s[15]) == 2 and "m")) or nil
+	local main = prefix and mainItem(d.D[key])
+	return main and (prefix .. main) or nil
+end
+
 local function indexOf(d)
-	local byItem = {}
+	local byItem, bands, nodes, land = {}, {}, {}, {}
 	for npc, m in pairs(d.V) do
 		local goods = type(m) == "table" and m[7]
 		if type(goods) == "table" then
@@ -283,7 +384,33 @@ local function indexOf(d)
 			end
 		end
 	end
-	return { byItem = byItem }
+	-- The creatures of each band of levels (elites and rares left out), and
+	-- the nodes by what they give most of, the ones seen most first.
+	for key, s in pairs(d.W) do
+		if type(s) == "table" and num(s[7]) >= W.MIN_FARM then
+			if key:sub(1, 1) == "c" and num(s[14]) == 0 and num(s[6]) > 0 then
+				local b = W.Band(s[6])
+				bands[b] = bands[b] or {}
+				table.insert(bands[b], key)
+			end
+			local node = nodeKey(d, key, s)
+			local was = node and nodes[node]
+			if node and (not was or num(s[7]) > num(d.W[was][7]) or (num(s[7]) == num(d.W[was][7]) and key < was)) then nodes[node] = key end
+		end
+	end
+	for _, list in pairs(bands) do table.sort(list) end
+	-- The zones joined by their nearest ones: a continent each, where the
+	-- client does not say.
+	local function join(m, id)
+		if land[m] then return end
+		land[m] = id
+		for _, near in ipairs(d.Z[m] or {}) do join(near, id) end
+		for from, list in pairs(d.Z) do
+			for _, near in ipairs(list) do if near == m then join(from, id) end end
+		end
+	end
+	for m in pairs(d.Z) do join(m, m) end
+	return { byItem = byItem, bands = bands, nodes = nodes, land = land }
 end
 
 -- The pack, loaded now if needed (never in combat); nil when it cannot be.
@@ -321,6 +448,9 @@ function W.Ensure()
 	end
 	data, index = d, indexOf(d)
 	W.state = "loaded"
+	-- (The welcome, when it is on screen: its goal's first step has a place
+	-- now. Home.lua draws the other pages again.)
+	if ns.Welcome and ns.Welcome.RefreshSoon then ns.Welcome.RefreshSoon() end
 	return data
 end
 
@@ -329,7 +459,7 @@ function W.Loaded() return data ~= nil end
 -- For the tests: forget the pack (the next use loads it again).
 function W.Reset()
 	data, index, W.state, W.lastLoad = nil, nil, nil, nil
-	W.cache = {}
+	W.cache, W.lists = {}, {}
 end
 
 -- Why the catalogue is not there, in a sentence (`s`: the state, else the
@@ -530,25 +660,59 @@ function W.Has(itemID)
 	return data.S[itemID] ~= nil or index.byItem[itemID] ~= nil
 end
 
--- -------------------------------------------------- a kill, valued here
+-- -------------------------------------------- a kill, valued at home
+-- Worked out once for the prices known (a stamp) and kept W.KEEP seconds:
+-- the items, each source's own worth, each band of levels' average. A
+-- whole band is some fifty creatures of a dozen items each: asked for by
+-- the lists, it is worked out over the next frames (ns.Later), and the
+-- pages are drawn again.
 
 W.cache = {}
--- A kill's value is kept this long; a few seconds while the client still
--- loads some of its items.
-local CACHE_SECONDS, CACHE_LOADING = 300, 5
+W.KEEP = 900
+-- While the client still loads some of its items: looked at again after
+-- this long, this many times.
+local LOADING, LOOKS = 5, 6
+-- Items asked of the client's server in a frame at most.
+local ASKED = 5
 
--- What a stamp of the prices changes with: the scan, the app's data, the
--- house the player is at.
+-- `fn(...)` at the house of the character's own faction. Standing at
+-- Blackwater's, its searches of the last minutes are not that house's.
+local function atHome(fn, ...)
+	if not ns.AtHouse or (ns.CurrentHouse and ns.CurrentHouse() ~= "neutral") then return fn(...) end
+	local G = ns.Guard
+	local live = G and G.live
+	if G then G.live = {} end
+	local ok, a, b = pcall(ns.AtHouse, "faction", fn, ...)
+	if G then G.live = live end
+	if not ok then error(a, 0) end
+	return a, b
+end
+
+-- What a stamp of the prices changes with: the scan, the app's data, what
+-- is never to be offered.
 local function priceStamp()
 	local s = ns.Scan and ns.Scan.Current and ns.Scan.Current()
 	local d = ns.AppData and ns.AppData()
-	return table.concat({ tostring(s and s.at), tostring(d and d.generated), tostring(ns.CurrentHouse and ns.CurrentHouse()) }, "|")
+	return tostring(s and s.at) .. "|" .. tostring(d and d.generated) .. "|" .. tostring(ns.Never and ns.Never.Stamp())
 end
+
+-- What is kept for the prices known now (in combat: whatever was there).
+local function kept()
+	local c = W.cache
+	local stamp = atHome(priceStamp)
+	if c.items and (c.stamp == stamp or ns.InCombat()) then return c end
+	c = { stamp = stamp, items = {}, own = {}, bands = {} }
+	W.cache = c
+	return c
+end
+
+local function fresh(e) return e ~= nil and ns.Now() - e.at < (e.loading and LOADING or W.KEEP) end
 
 -- One item's figures at this house: the one valuation (Guard.lua G.Ask:
 -- the app's price, else the scan of this house, with its sales a day),
 -- what a merchant pays, the deposits expected to be lost on a unit, and
--- whether it is bound or a quest item.
+-- whether it is bound or a quest item. Second value: the client does not
+-- know the item yet.
 local function itemInputs(itemID, ctx)
 	-- (What the player never wants to sell brings no gold: Never.lua.)
 	if ns.Never and ns.Never.Is(itemID) then return { quest = true } end
@@ -562,12 +726,11 @@ local function itemInputs(itemID, ctx)
 	if name == nil then
 		-- Not in the client's cache yet: asked for, and the value is worked
 		-- out again soon.
-		ctx.pending = (ctx.pending or 0) + 1
-		ns.RequestItem(itemID)
+		if ns.RequestItem(itemID) then W.asked = (W.asked or 0) + 1 end
 		local known = ns.db and type(ns.db.items) == "table" and ns.db.items[itemID]
 		if type(known) == "table" then sell, classID, bind = known.s, known.c, known.b end
 	end
-	if classID == 12 then return { quest = true } end
+	if classID == 12 then return { quest = true }, name == nil end
 	local vendor = (tonumber(sell) or 0) > 0 and tonumber(sell) or nil
 	local ask, sold, lost
 	if G and G.Ask then
@@ -579,99 +742,334 @@ local function itemInputs(itemID, ctx)
 			lost = G.ExpectedDepositLoss(vendor, 1, G.SellThrough(sold, onSale), ctx.neutral)
 		end
 	end
-	return { ask = ask, sold = sold, vendor = vendor, lost = lost, bound = bind == 1 }
+	return { ask = ask, sold = sold, vendor = vendor, lost = lost, bound = bind == 1 }, name == nil
 end
 
--- What a kill (or an opening) of source `key` is worth here:
--- W.FarmValue's answer, with `kills` (the sample) and `windows`; nil
--- without the catalogue or for a source without its list. Kept a few
--- minutes, or until the prices change; never worked out in combat.
-function W.KillValue(key)
+-- An item's figures, kept: a copy with its `field` (`q` or `units`).
+local function itemOf(c, itemID, ctx, field, value)
+	local e = c.items[itemID]
+	if not fresh(e) then
+		local it, missing = itemInputs(itemID, ctx)
+		local looks = (e and e.looks or 0) + 1
+		e = { at = ns.Now(), it = it, loading = missing and looks < LOOKS, looks = looks }
+		c.items[itemID] = e
+	end
+	ctx.pending = ctx.pending or e.loading
+	local out = {}
+	for k, v in pairs(e.it) do out[k] = v end
+	out[field] = value
+	return out
+end
+
+local function houseOf()
+	local G = ns.Guard
+	local cut = G and G.Cut and G.Cut() or 0.05
+	local deal = ns.History and ns.History.DEAL
+	return floor(cut * 10000 + 0.5), deal and deal.share or 0.25, { neutral = cut > 0.05 }
+end
+
+-- A source's own worth, from its loot alone: W.FarmValue's answer kept
+-- with when it was worked out; nil for a source without its list.
+local function ownWorth(c, key)
 	local d = data
 	local s = d and d.W[key]
 	local drops = d and d.D[key]
 	if type(s) ~= "table" or type(drops) ~= "table" then return nil end
-	local stamp = priceStamp()
-	local c = W.cache[key]
-	if c and c.stamp == stamp and ns.Now() - c.at < (c.loading and CACHE_LOADING or CACHE_SECONDS) then return c.v end
-	if ns.InCombat() then return c and c.v or nil end
-	local G = ns.Guard
-	local cut = G and G.Cut and G.Cut() or 0.05
-	local ctx = { neutral = cut > 0.05 }
-	local items = {}
-	for k = 1, #drops - 2, 3 do
-		local it = itemInputs(drops[k], ctx)
-		it.q = drops[k + 2]
-		items[#items + 1] = it
+	local e = c.own[key]
+	if fresh(e) or (e and ns.InCombat()) then return e end
+	if ns.InCombat() then return nil end
+	return atHome(function()
+		local cut, share, ctx = houseOf()
+		local items = {}
+		for k = 1, #drops - 2, 3 do items[#items + 1] = itemOf(c, drops[k], ctx, "q", drops[k + 2]) end
+		local windows = num(s[7])
+		local copper = 0
+		if windows > 0 and num(s[13]) > 0 then copper = num(s[11]) / windows * num(s[12]) / num(s[13]) end
+		local corpse = key:sub(1, 1) == "c"
+		local v = W.FarmValue({ cut = cut, max_share = share, windows = windows, looked = corpse and s[8] or 0, empty = corpse and s[9] or 0, copper = copper, items = items })
+		v.kills, v.windows, v.own = math.max(num(s[10]), windows), windows, v.per_kill
+		c.own[key] = { at = ns.Now(), v = v, loading = ctx.pending }
+		return c.own[key]
+	end)
+end
+
+-- The band of levels whose average a source is weighed with: a creature's
+-- that is no elite nor rare (a node gives nearly the same each time, and
+-- an elite is not of its level's kind). nil for the others.
+local function bandOf(key)
+	local s = data and data.W[key]
+	if key:sub(1, 1) ~= "c" or type(s) ~= "table" or num(s[14]) > 0 or num(s[6]) <= 0 then return nil end
+	return W.Band(s[6])
+end
+
+-- What was asked for and is worked out over the next frames: the sources,
+-- the bands of levels; then those waiting for it are told.
+local want = { keys = {}, bands = {} }
+local waiting, queued = {}, nil
+
+-- (No pause inside a protected call: a coroutine cannot wait across one.)
+local function workOn(pause)
+	local function step(key)
+		local c = kept()
+		ns.Safe(ownWorth, c, key)
+		-- (One that cannot be worked out is worth nothing: never asked again
+		-- and again.)
+		if not c.own[key] then c.own[key] = { at = ns.Now(), v = { per_kill = 0, own = 0, kills = 0, windows = 0, unpriced = 0, values = {} } } end
+		if (W.asked or 0) >= ASKED then
+			W.asked = 0
+			pause(true)
+		else
+			pause()
+		end
 	end
-	local windows = num(s[7])
-	local copper = 0
-	if windows > 0 and num(s[13]) > 0 then copper = num(s[11]) / windows * num(s[12]) / num(s[13]) end
-	local deal = ns.History and ns.History.DEAL
-	local v = W.FarmValue({ cut = floor(cut * 10000 + 0.5), max_share = deal and deal.share or 0.25, windows = windows,
-		looked = key:sub(1, 1) == "c" and s[8] or 0, empty = key:sub(1, 1) == "c" and s[9] or 0, copper = copper, items = items })
-	v.kills, v.windows = math.max(num(s[10]), windows), windows
-	W.cache[key] = { stamp = stamp, at = ns.Now(), v = v, loading = ctx.pending ~= nil }
+	while next(want.keys) or next(want.bands) do
+		local key = next(want.keys)
+		if key then
+			want.keys[key] = nil
+			step(key)
+		else
+			local band = next(want.bands)
+			want.bands[band] = nil
+			local c, list, loading = kept(), {}, false
+			for _, k in ipairs(index and index.bands[band] or {}) do step(k) end
+			-- (The prices changed meanwhile: from the beginning.)
+			if kept() ~= c then
+				want.bands[band] = true
+			else
+				for _, k in ipairs(index and index.bands[band] or {}) do
+					local e = c.own[k]
+					if e then
+						list[#list + 1] = { e.v.own, e.v.windows }
+						loading = loading or e.loading
+					end
+				end
+				c.bands[band] = { at = ns.Now(), average = W.LevelAverage(list), loading = loading }
+			end
+		end
+	end
+end
+
+-- The pages that show farm spots, drawn again.
+local function redraw()
+	ns.Touch()
+	local function draw()
+		if ns.Terminal and ns.Terminal.Refresh then ns.Terminal.Refresh() end
+		if ns.Hud and ns.Hud.Refresh then ns.Hud.Refresh() end
+		if ns.Welcome and ns.Welcome.RefreshSoon then ns.Welcome.RefreshSoon() end
+	end
+	if ns.Debounce then ns.Debounce("world.pages", 0.2, draw) else ns.Safe(draw) end
+end
+
+-- Has `keys` and `bands` ({ [key] = true }) worked out over the next
+-- frames; `done()` when they are.
+local function ask(keys, bands, done)
+	for k in pairs(keys) do want.keys[k] = true end
+	for b in pairs(bands) do want.bands[b] = true end
+	if done then waiting[#waiting + 1] = done end
+	-- (A job that never came back is asked for again after a minute.)
+	if queued and ns.Clock() - queued < 60 then return end
+	queued = ns.Clock()
+	ns.Later("farm", function(pause)
+		workOn(pause)
+		queued = nil
+		W.done = (W.done or 0) + 1
+		local told = waiting
+		waiting = {}
+		redraw()
+		for _, fn in ipairs(told) do ns.Safe(fn) end
+	end)
+end
+
+-- What a kill (or an opening) of source `key` is worth: its own worth,
+-- weighed with its level's average (W.Shrink) before anything is sorted by
+-- it. W.FarmValue's answer, with `own` (its own worth), `kills` (the
+-- sample) and `windows`; `pending` while its level's average is still
+-- being worked out; nil without the catalogue or for a source without its
+-- list. Never worked out in combat.
+function W.KillValue(key)
+	if not data then return nil end
+	local c = kept()
+	local e = ownWorth(c, key)
+	if not e then return nil end
+	local band = bandOf(key)
+	if not band then return e.v end
+	local a = c.bands[band]
+	if not fresh(a) and not ns.InCombat() then
+		ask({}, { [band] = true })
+		a = kept().bands[band] or a
+	end
+	local average = a and a.average
+	if e.shown and e.average == average then return e.shown end
+	local v = {}
+	for k, x in pairs(e.v) do v[k] = x end
+	v.per_kill = W.Shrink(v.own, v.windows, average)
+	-- Past the market's share the same part of it is lost.
+	if v.after_cap and v.own > 0 then v.after_cap = floor(v.after_cap * v.per_kill / v.own + 0.5) end
+	v.pending = a == nil or nil
+	e.shown, e.average = v, average
 	return v
 end
 
 -- What a session's loot (`items`: { [itemID] = units }) and `coins` are
--- worth here: W.SessionLoot at this house's one valuation, as a kill's
--- worth. Returns the value and the items with no price.
+-- worth: W.SessionLoot at the one valuation, as a kill's worth. Returns
+-- the value and the items with no price.
 function W.LootValue(items, coins)
-	local G = ns.Guard
-	local cut = G and G.Cut and G.Cut() or 0.05
-	local ctx = { neutral = cut > 0.05 }
 	local ids = {}
 	for id in pairs(items or {}) do ids[#ids + 1] = id end
 	table.sort(ids)
-	local loot = {}
-	for _, id in ipairs(ids) do
-		local it = itemInputs(id, ctx)
-		it.units = items[id]
-		loot[#loot + 1] = it
-	end
-	local deal = ns.History and ns.History.DEAL
-	return W.SessionLoot({ cut = floor(cut * 10000 + 0.5), max_share = deal and deal.share or 0.25, coins = coins, loot = loot })
+	local c = kept()
+	return atHome(function()
+		local cut, share, ctx = houseOf()
+		local loot = {}
+		for _, id in ipairs(ids) do loot[#loot + 1] = itemOf(c, id, ctx, "units", items[id]) end
+		return W.SessionLoot({ cut = cut, max_share = share, coins = coins, loot = loot })
+	end)
 end
 
--- The item a source gives most of (D's list: item, drops, units).
-local function mainItem(list)
-	local best, most
-	for k = 1, #(list or {}) - 2, 3 do
-		if not most or num(list[k + 2]) > most then best, most = list[k], num(list[k + 2]) end
+-- ------------------------------------------------ the player's own spots
+
+-- A source of the player's sessions by the catalogue's key: a herb or a
+-- vein counted by what it gave is the node that gives most of it.
+local function nodeOf(key)
+	return index and index.nodes[key] or key
+end
+
+-- What the player's sessions at a spot measured (`spot`: F.Spots'), its
+-- worth by the same rules as the catalogue's: all the loot over all the
+-- minutes. A loot window of it (`per_kill`) is weighed with W.PRIOR
+-- windows of what the catalogue says of the same kills, so a lucky drop in
+-- ten minutes does not make an hour. { n, t, k, m, pace, per_kill,
+-- cap_kills, after_cap, hour }; no pace nor hour under F.MIN_PACE seconds.
+local function measure(key, spot)
+	local F = ns.Farming
+	local out = { key = key, n = spot.n, t = spot.t, k = spot.k, m = spot.m, e = spot.e, pace = F.Pace(spot.n, spot.t) }
+	if not out.pace then return out end
+	local c = kept()
+	local own = atHome(function()
+		local cut, share, ctx = houseOf()
+		local items = {}
+		for id, units in pairs(spot.i) do items[#items + 1] = itemOf(c, id, ctx, "q", units) end
+		out.loading = ctx.pending
+		return W.FarmValue({ cut = cut, max_share = share, windows = spot.n, copper = spot.c / spot.n, items = items })
+	end)
+	local kind, said, seen = F.KindOf(key), 0, 0
+	for src, n in pairs(spot.src) do
+		local v = W.KillValue(nodeOf(src))
+		if v then
+			said = said + n * v.per_kill
+			if F.KindOf(src) == kind then seen = seen + n end
+			out.pending = out.pending or v.pending
+		end
+	end
+	out.own = own.per_kill
+	out.per_kill = W.Shrink(own.per_kill, spot.n, seen > 0 and said / seen or nil)
+	if own.cap_kills and own.per_kill > 0 then
+		out.cap_kills, out.after_cap = own.cap_kills, floor(own.after_cap * out.per_kill / own.per_kill + 0.5)
+	end
+	out.hour = floor(F.HourWorth(out.pace, out.per_kill, out.cap_kills, out.after_cap) + 0.5)
+	return out
+end
+
+-- Every spot the character farmed, by the catalogue's key ({ [key] =
+-- measure()'s }), wherever it is. Kept until a session, the prices or the
+-- catalogue change.
+local farmed = {}
+function W.Farmed()
+	local F = ns.Farming
+	if not (F and F.Spots) then return {} end
+	local spots, id = F.Spots()
+	local sign = table.concat({ id, tostring(kept().stamp), tostring(W.done), tostring(data ~= nil) }, "|")
+	if farmed.sign == sign and fresh(farmed) then return farmed.by end
+	-- Sessions that named the node and those that did not: the same spot.
+	local by, joined = {}, {}
+	for key, spot in pairs(spots) do
+		local k = nodeOf(key)
+		if not by[k] then
+			by[k] = spot
+		else
+			if not joined[k] then
+				local copy = {}
+				for f, v in pairs(by[k]) do copy[f] = v end
+				copy.i, copy.src = {}, {}
+				for f, v in pairs(by[k].i) do copy.i[f] = v end
+				for f, v in pairs(by[k].src) do copy.src[f] = v end
+				by[k], joined[k] = copy, true
+			end
+			local to = by[k]
+			to.n, to.t, to.k, to.c = to.n + spot.n, to.t + spot.t, to.k + spot.k, to.c + spot.c
+			if spot.e > to.e then to.m, to.e = spot.m, spot.e end
+			for f, v in pairs(spot.i) do to.i[f] = (to.i[f] or 0) + v end
+			for f, v in pairs(spot.src) do to.src[f] = (to.src[f] or 0) + v end
+		end
+	end
+	local out, loading = {}, false
+	for key, spot in pairs(by) do
+		out[key] = measure(key, spot)
+		loading = loading or out[key].loading
+	end
+	farmed = { sign = sign, at = ns.Now(), by = out, loading = loading }
+	return out
+end
+
+-- The player's own measure of the spot of a source: { n (kills,
+-- gatherings or casts), t (active seconds), k (sessions), pace, hour, … };
+-- nil when no session was mostly at it.
+function W.OwnPace(key) return W.Farmed()[key] end
+
+-- Gold an hour of a spot measured (W.OwnPace's), nil without a pace.
+function W.SpotHour(own) return own and own.hour or nil end
+
+-- The player's best measured gold an hour, the spot of source `key` left
+-- out; nil without any.
+function W.BestHour(key)
+	local best
+	key = key and nodeOf(key)
+	for k, own in pairs(W.Farmed()) do
+		if k ~= key and own.hour and (not best or own.hour > best) then best = own.hour end
 	end
 	return best
 end
 
--- The player's own count on a source of the catalogue, over its kept
--- sessions and the one going on (Sessions.lua): { n, t (active seconds), k (sessions), pace }
--- or nil; a node also counts the openings of the herb or vein it gives
--- most of, where the client did not name the node.
-function W.OwnPace(key)
-	local F = ns.Farming
-	if not (F and F.Paced) then return nil end
-	local n, t, k = 0, 0, 0
-	local function add(x)
-		if x then n, t, k = n + x.n, t + x.t, k + x.k end
-	end
-	add(F.Paced(key))
-	if key:sub(1, 1) == "o" and data then
-		local s = data.W[key]
-		local prefix = s and ((num(s[15]) == 1 and "h") or (num(s[15]) == 2 and "m")) or nil
-		local main = mainItem(data.D[key])
-		if prefix and main then add(F.Paced(prefix .. main)) end
-	end
-	if n <= 0 then return nil end
-	return { n = n, t = t, k = k, pace = F.Pace(n, t) }
+-- A farmed spot's name: the catalogue's, a herb's or a vein's item, else
+-- the zone's (`m`: the zone of its sessions).
+function W.SpotName(key, m)
+	local name = W.SourceText(key, true)
+	if name then return name end
+	local item = key:match("^[hm](%d+)$")
+	return item and itemName(tonumber(item)) or zoneName(m) or "?"
 end
 
--- Gold an hour on a spot at the player's own pace (F.PerHour on the
--- spot's W.KillValue), nil without a measured pace.
-function W.SpotHour(own, v)
-	local F = ns.Farming
-	if not (F and own and own.pace and v) then return nil end
-	return F.PerHour({ { n = own.n, seconds = own.t, per_kill = v.per_kill, cap_kills = v.cap_kills, after_cap = v.after_cap } })
+-- Where it is on the map of its sessions, in thousandths, by the
+-- catalogue; nil where it does not say.
+function W.SpotAt(key, m)
+	local rows = data and data.F[m] or {}
+	for k = 1, #rows - 2, 3 do
+		if rows[k] == key then return rows[k + 1], rows[k + 2] end
+	end
+	local s = data and data.W[key]
+	if type(s) == "table" and s[2] == m then return s[3], s[4] end
+	return nil
+end
+
+-- The way to it (ns.Places), nil without a position.
+function W.SpotPlace(key, m)
+	local x, y = W.SpotAt(key, m)
+	if not x then return nil end
+	return place(W.SpotName(key, m), m, x, y)
+end
+
+-- The pace of the arithmetic for a kind ("c", "o", "f") at the character's
+-- level: the players' measured one when there is, else W.TYPICAL.
+-- Returns the pace, its range and whether players measured it.
+function W.TypicalPace(kind, level)
+	local P = type(AzerothCapitalWorldPace) == "table" and AzerothCapitalWorldPace or nil
+	local e = P and P[kind]
+	if kind == "c" and type(e) == "table" then e = e[W.Band(level)] end
+	if type(e) == "table" and num(e[1]) > 0 then
+		return num(e[1]), num(e[2]) > 0 and num(e[2]) or num(e[1]), math.max(num(e[3]), num(e[1])), true
+	end
+	local p = W.TYPICAL[kind] or W.TYPICAL.c
+	return p, p * W.TYPICAL_LOW, p * W.TYPICAL_HIGH, false
 end
 
 -- ---------------------------------------------------------- unit tooltip
@@ -829,43 +1227,63 @@ local function hereMap(d)
 	return nil
 end
 
--- The best spots to farm for the character's level: this zone's and the
--- nearby ones', by what a kill (an opening, a cast) is worth here, at
--- most W.TOP; a herb or a vein only when the character's skill gathers it
--- (W.NodeSkill); nothing in a zone out of reach of its level (W.InReach).
--- Returns the list ({ key, map, x, y, v, place }) and what was left out
--- ({ elite, level, skill, zone }). `lacking`: the herbs and veins
--- of a skill the character does not have that a new gatherer gathers
--- (W.NEW_SKILL) are listed too, each with `needs` (the profession's key),
--- for Goal.lua's lever; a fishing spot's skill is not known: none.
-function W.FarmSpots(level, map, lacking)
-	local d = W.Ensure()
-	if not d then return nil end
-	level = tonumber(level) or (UnitLevel and UnitLevel("player")) or 1
-	map = map or hereMap(d)
-	local maps = { map }
-	for _, m in ipairs(map and d.Z[map] or {}) do maps[#maps + 1] = m end
-	local have = professions()
-	local left = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
-	local seen, out = {}, {}
+-- The continent of a zone: the game's (its map walked up to one of that
+-- kind), else the zones the catalogue joins to it.
+local continents = {}
+local function continent(m)
+	if continents[m] then return continents[m] end
+	local get = C_Map and C_Map.GetMapInfo
+	local at = m
+	for _ = 1, 6 do
+		local info = type(get) == "function" and at and get(at) or nil
+		if type(info) ~= "table" then break end
+		if num(info.mapType) == 2 then
+			continents[m] = "c" .. at
+			return continents[m]
+		end
+		if num(info.parentMapID) <= 0 or info.parentMapID == at then break end
+		at = info.parentMapID
+	end
+	return index and index.land[m] and ("z" .. index.land[m]) or nil
+end
+
+-- The minutes to zone `m` from zone `here` (nil: not known): none on it
+-- and the ones next to it.
+function W.Travel(here, m)
+	if here == m then return 0 end
+	for _, near in ipairs(here and data and data.Z[here] or {}) do
+		if near == m then return 0 end
+	end
+	local a, b = here and continent(here), continent(m)
+	if a and b and a ~= b then return W.WAY.other end
+	return W.WAY.same
+end
+
+-- The sources of `maps` the character can farm: { key, map, x, y, needs,
+-- level (a creature's highest) }, those of `seen` left out. `left` counts
+-- what is left out and why.
+local function candidates(d, maps, level, have, lacking, seen, left)
+	local out = {}
 	for _, m in ipairs(maps) do
 		local rows = d.F[m] or {}
 		local reach = W.InReach(level, zoneFloor(d, m))
 		for k = 1, #rows - 2, 3 do
-			local key, x, y = rows[k], rows[k + 1], rows[k + 2]
+			local key = rows[k]
 			local s = d.W[key]
 			local kind = key:sub(1, 1)
-			local ok = type(s) == "table" and not seen[key]
+			local ok = type(s) == "table" and num(s[7]) >= W.MIN_FARM and not seen[key]
 			-- (A source of two zones: listed where it is within reach.)
 			if ok and not reach then
 				left.zone, ok = left.zone + 1, false
 			elseif ok then
 				seen[key] = true
 			end
+			local top
 			if ok and kind == "c" then
+				top = num(s[6])
 				if num(s[14]) > 0 then
 					left.elite, ok = left.elite + 1, false
-				elseif num(s[6]) < level - W.BELOW or num(s[5]) > level + W.ABOVE then
+				elseif top < level - W.BELOW or top > level + W.ABOVE then
 					left.level, ok = left.level + 1, false
 				end
 			end
@@ -883,12 +1301,160 @@ function W.FarmSpots(level, map, lacking)
 			elseif ok and kind == "f" then
 				if not have.fishing then left.skill, ok = left.skill + 1, false end
 			end
-			if ok then
-				local v = W.KillValue(key)
-				if v and v.per_kill > 0 then
-					local name = kind == "f" and (zoneName(m) or "") or s[1]
-					out[#out + 1] = { key = key, map = m, x = x, y = y, v = v, place = place(name, m, x, y), needs = needs }
-				end
+			if ok then out[#out + 1] = { key = key, map = m, x = rows[k + 1], y = rows[k + 2], needs = needs, level = top } end
+		end
+	end
+	return out
+end
+
+-- Whether every candidate's worth is worked out; what is missing is added
+-- to `keys` and `bands`.
+local function known(c, list, keys, bands)
+	local all = true
+	for _, x in ipairs(list) do
+		if not fresh(c.own[x.key]) then keys[x.key], all = true, false end
+		local band = bandOf(x.key)
+		if band and not fresh(c.bands[band]) then bands[band], all = true, false end
+	end
+	return all
+end
+
+-- The gold an hour of a spot and where it comes from: the player's own
+-- sessions on it ("here"), its pace on other spots ("yours"), else the
+-- arithmetic at a typical pace ("typical", a range); the pace it is said
+-- at, and whether players measured it.
+local function hourOf(row, own, paces, level)
+	local F, v = ns.Farming, row.v
+	if own and own.hour then
+		row.basis, row.hour, row.low, row.high, row.pace = "here", own.hour, own.hour, own.hour, own.pace
+		return
+	end
+	local kind = row.key:sub(1, 1)
+	local function worth(pace) return floor(F.HourWorth(pace, v.per_kill, v.cap_kills, v.after_cap) + 0.5) end
+	if paces[kind] then
+		row.basis, row.pace, row.hour = "yours", paces[kind], worth(paces[kind])
+		row.low, row.high = row.hour, row.hour
+		return
+	end
+	local pace, low, high, learnt = W.TypicalPace(kind, level)
+	row.basis, row.pace, row.hour, row.low, row.high, row.learnt = "typical", pace, worth(pace), worth(low), worth(high), learnt
+	row.pace_low, row.pace_high = low, high
+end
+
+W.lists = {}
+
+-- The best spots to farm for the character's level, by the gold an hour
+-- each makes (W.Order), at most W.TOP: this zone's and the nearby ones';
+-- with fewer than W.TOP of the character's own level there, those of
+-- every zone within its reach too, the way there counted. A herb or a
+-- vein only when the character's skill gathers it (W.NodeSkill); nothing
+-- in a zone out of reach of its level (W.InReach). Returns the list
+-- ({ key, map, x, y, level, v, place, zone, travel (minutes, 0 near),
+-- hour, low, high, basis, pace, learnt }), what was left out ({ elite,
+-- level, skill, zone }) and the map it is around; a fourth value while
+-- some worth is still being worked out (the list is then the last one, or
+-- empty, and the pages are drawn again). `lacking`: the herbs and veins of
+-- a skill the character does not have that a new gatherer gathers
+-- (W.NEW_SKILL) are listed too, each with `needs` (the profession's key);
+-- a fishing spot's skill is not known: none.
+function W.FarmSpots(level, map, lacking)
+	local d = W.Ensure()
+	if not d then return nil end
+	level = tonumber(level) or (UnitLevel and UnitLevel("player")) or 1
+	map = map or hereMap(d)
+	local have = professions()
+	local ranks = {}
+	for slug, rank in pairs(have) do ranks[#ranks + 1] = slug .. rank end
+	table.sort(ranks)
+	local mine = W.Farmed()
+	local id = table.concat({ level, tostring(map), tostring(lacking and true or false) }, "|")
+	local was = W.lists[id]
+	local c = kept()
+	local sign = table.concat(ranks, ",") .. "|" .. tostring(farmed.sign)
+	if was and was.c == c and was.sign == sign and ns.Now() - was.at < 60 and not was.again then return was.rows, was.left, map end
+
+	local left = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
+	local seen, near = {}, { map }
+	for _, m in ipairs(map and d.Z[map] or {}) do near[#near + 1] = m end
+	local list = candidates(d, near, level, have, lacking, seen, left)
+	-- The worth of a list, once worked out (tests without timers and small
+	-- lists: at once).
+	local function ready(l)
+		local keys, bands = {}, {}
+		if known(c, l, keys, bands) then return true end
+		if ns.InCombat() then return false end
+		ask(keys, bands)
+		c = kept()
+		return known(c, l, {}, {})
+	end
+	local function enough()
+		local n = 0
+		for _, x in ipairs(list) do
+			local e = c.own[x.key]
+			if not x.needs and (not x.level or x.level >= level - W.OWN) and e and e.v.own > 0 then n = n + 1 end
+		end
+		return n >= W.TOP
+	end
+	local pending = not ready(list)
+	if not pending and not enough() then
+		local far, skip = {}, {}
+		for _, m in ipairs(near) do skip[m] = true end
+		for m in pairs(d.F) do if not skip[m] then far[#far + 1] = m end end
+		table.sort(far)
+		local aside = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
+		for _, x in ipairs(candidates(d, far, level, have, lacking, seen, aside)) do list[#list + 1] = x end
+		pending = not ready(list)
+	end
+	if pending then return was and was.rows or {}, was and was.left or left, map, true end
+
+	local paces = ns.Goal and ns.Goal.Pooled and ns.Goal.Pooled(level) or {}
+	local rows, order, again = {}, {}, false
+	for _, x in ipairs(list) do
+		local v = W.KillValue(x.key)
+		if v and v.own > 0 then
+			local s = d.W[x.key]
+			x.v, x.travel, x.zone = v, W.Travel(map, x.map), zoneName(x.map)
+			x.place = place(x.key:sub(1, 1) == "f" and (x.zone or "") or s[1], x.map, x.x, x.y)
+			hourOf(x, mine[x.key], paces, level)
+			again = again or v.pending
+			rows[#rows + 1] = x
+			order[#order + 1] = { rate = x.hour * W.SURE[x.basis] * W.BLOCK / (W.BLOCK + x.travel), level = x.level, key = x.key }
+		end
+	end
+	-- The best W.TOP the character can farm (and as many of a skill it
+	-- lacks, when asked).
+	local out, own, other = {}, 0, 0
+	for _, i in ipairs(W.Order(order, level)) do
+		local x = rows[i]
+		if x.needs then
+			if other < W.TOP then out[#out + 1], other = x, other + 1 end
+		elseif own < W.TOP then
+			out[#out + 1], own = x, own + 1
+		end
+	end
+	W.lists[id] = { rows = out, left = left, sign = sign, c = c, at = ns.Now(), again = again }
+	return out, left, map
+end
+
+-- The herbs and veins a new gatherer would gather in the professions the
+-- character lacks (W.NEW_SKILL), wherever they are within its reach: what
+-- the goal's «taking up herbalism» counts. The best of each first by what
+-- one is worth; { key, map, x, y, needs, v, place }.
+function W.NewSkillSpots(level)
+	local d = W.Ensure()
+	if not d then return {} end
+	level = tonumber(level) or (UnitLevel and UnitLevel("player")) or 1
+	local have, maps, out = professions(), {}, {}
+	for m in pairs(d.F) do maps[#maps + 1] = m end
+	table.sort(maps)
+	local aside = { elite = 0, level = 0, skill = 0, nodes = 0, zone = 0 }
+	for _, x in ipairs(candidates(d, maps, level, have, true, {}, aside)) do
+		if x.needs then
+			local v = W.KillValue(x.key)
+			if v and v.own > 0 then
+				x.v, x.zone = v, zoneName(x.map)
+				x.place = place(d.W[x.key][1], x.map, x.x, x.y)
+				out[#out + 1] = x
 			end
 		end
 	end
@@ -896,49 +1462,60 @@ function W.FarmSpots(level, map, lacking)
 		if a.v.per_kill ~= b.v.per_kill then return a.v.per_kill > b.v.per_kill end
 		return a.key < b.key
 	end)
-	-- The best W.TOP the character can farm (and as many of a skill it
-	-- lacks, when asked).
-	local kept, own, other = {}, 0, 0
-	for _, spot in ipairs(out) do
-		if spot.needs then
-			if other < W.TOP then kept[#kept + 1], other = spot, other + 1 end
-		elseif own < W.TOP then
-			kept[#kept + 1], own = spot, own + 1
-		end
-	end
-	return kept, left, map
+	for k = #out, W.TOP + 1, -1 do out[k] = nil end
+	return out
 end
 
 local UNIT = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a gathering" }, f = { "a lancio", "a cast" } }
 local AN_HOUR = { c = { "%d uccisioni l'ora", "%d kills an hour" }, o = { "%d raccolte l'ora", "%d gatherings an hour" }, f = { "%d lanci l'ora", "%d casts an hour" } }
 local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 raccolta l'ora", "1 gathering an hour" }, f = { "1 lancio l'ora", "1 cast an hour" } }
 
--- «il tuo ritmo qui: 46 uccisioni l'ora, su 2 sessioni: circa 6g 38s
--- l'ora», or, in the words of Today's rows, what to do for one: «farma
--- qui 10 minuti e ti dico quanto rende» (a node or a fishing spot: gather,
--- fish).
+-- «46 uccisioni l'ora», in a kind's words.
+function W.PaceWords(kind, pace)
+	pace = floor(num(pace) + 0.5)
+	local each = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or (pace == 1 and ONE_AN_HOUR or AN_HOUR).c
+	return string.format(T(each[1], each[2]), pace)
+end
+
+-- What to do for the player's own figure, in the words of Today's rows
+-- («farma qui 10 minuti e ti dico quanto rende»; a node or a fishing
+-- spot: gather, fish).
 local MEASURE = {
 	c = { "farma qui 10 minuti e ti dico quanto rende", "farm here 10 minutes and I'll tell you what it pays" },
 	o = { "raccogli qui 10 minuti e ti dico quanto rende", "gather here 10 minutes and I'll tell you what it pays" },
 	f = { "pesca qui 10 minuti e ti dico quanto rende", "fish here 10 minutes and I'll tell you what it pays" },
 }
-function W.PaceText(spot)
+
+-- A spot's gold an hour in words, and where it comes from: «il tuo ritmo
+-- qui: 46 uccisioni l'ora, su 2 sessioni: circa 6g 38s l'ora», «al tuo
+-- ritmo in altri posti (46 uccisioni l'ora): circa 6g l'ora», «a 60
+-- uccisioni l'ora: circa 1g 20s (da 80s a 1g 80s)». Second value: whether
+-- it is measured on that spot.
+function W.HourText(spot)
 	local kind = spot.key:sub(1, 1)
-	local own = W.OwnPace(spot.key)
-	local hour = W.SpotHour(own, spot.v)
-	if not hour then
-		-- (Farming it now: the minutes left.)
-		local F = ns.Farming
-		local left = F and F.MinutesToPace and F.MinutesToPace(spot.key) or 10
-		if left < 10 then return string.format(T("ancora %d min qui e ti dico quanto rende", "%d more min here and I'll tell you what it pays"), left), false end
-		local words = MEASURE[kind] or MEASURE.c
-		return T(words[1], words[2]), false
+	local pace = W.PaceWords(kind, spot.pace)
+	if spot.basis == "here" then
+		local own = W.OwnPace(spot.key)
+		local k = own and own.k or 1
+		local sessions = k == 1 and T("1 sessione", "1 session") or string.format(T("%d sessioni", "%d sessions"), k)
+		return string.format(T("il tuo ritmo qui: %s, su %s: circa %s l'ora", "your pace here: %s, from %s: about %s an hour"), pace, sessions, ns.Coins(spot.hour)), true
+	elseif spot.basis == "yours" then
+		return string.format(T("al tuo ritmo in altri posti (%s): circa %s l'ora", "at your pace on other spots (%s): about %s an hour"), pace, ns.Coins(spot.hour)), false
 	end
-	local pace = floor(own.pace + 0.5)
-	local each = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or AN_HOUR.c
-	local sessions = own.k == 1 and T("1 sessione", "1 session") or string.format(T("%d sessioni", "%d sessions"), own.k)
-	return string.format(T("il tuo ritmo qui: %s, su %s: circa %s l'ora", "your pace here: %s, from %s: about %s an hour"),
-		string.format(T(each[1], each[2]), pace), sessions, ns.Coins(hour)), true
+	local fmt = spot.learnt and T("al ritmo di altri giocatori (%s): circa %s (da %s a %s)", "at other players' pace (%s): about %s (%s to %s)")
+		or T("a %s: circa %s (da %s a %s)", "at %s: about %s (%s to %s)")
+	return string.format(fmt, pace, ns.Coins(spot.hour), ns.Coins(spot.low), ns.Coins(spot.high)), false
+end
+
+function W.PaceText(spot)
+	local text, mine = W.HourText(spot)
+	if mine then return text, true end
+	-- (Farming it now: the minutes left.)
+	local F = ns.Farming
+	local left = F and F.MinutesToPace and F.MinutesToPace(spot.key) or 10
+	if left < 10 then return text .. " · " .. string.format(T("ancora %d min qui e ti dico quanto rende", "%d more min here and I'll tell you what it pays"), left), false end
+	local words = MEASURE[spot.key:sub(1, 1)] or MEASURE.c
+	return text .. " · " .. T(words[1], words[2]), false
 end
 local SAMPLE = { c = { "su %d uccisioni", "from %d kills" }, o = { "su %d raccolte", "from %d gatherings" }, f = { "su %d lanci", "from %d casts" } }
 local PAST = { c = { " · oltre %d uccisioni al giorno: circa %s", " · past %d kills a day: about %s" },
@@ -968,7 +1545,7 @@ function W.Go(n)
 end
 
 -- /ac farm, or /ac farm <n> for the way to the n-th spot.
-function W.Farm(arg)
+function W.Farm(arg, tries)
 	local n = tonumber(arg)
 	if n then return W.Go(n) end
 	if not W.Ensure() then
@@ -976,20 +1553,33 @@ function W.Farm(arg)
 		return nil
 	end
 	local level = (UnitLevel and UnitLevel("player")) or 1
-	local spots, left, map = W.FarmSpots(level)
+	local spots, left, map, pending = W.FarmSpots(level)
+	if pending and #spots == 0 then
+		-- The worth of the spots takes a second: the list when it is there
+		-- (first those nearby, then the farther ones: asked again).
+		if W.asking and not tries then return nil end
+		if not tries then
+			ns.Print(ns.InCombat() and T("Lo calcolo appena finisce il combattimento.", "I'll work it out once the fight is over.")
+				or T("Calcolo quanto rendono i posti del tuo livello…", "Working out what the spots of your level pay…"))
+		end
+		tries = (tries or 0) + 1
+		W.asking = tries <= 4
+		if W.asking then ask({}, {}, function() W.Farm(nil, tries) end) end
+		return nil
+	end
+	W.asking = nil
 	W.last = spots or {}
 	local where = map and zoneName(map)
-	ns.Print(string.format(T("Dove farmare al livello %d%s, ai prezzi di questa casa d'aste:", "Where to farm at level %d%s, at this auction house's prices:"),
-		level, where and string.format(T(" (%s e dintorni)", " (%s and nearby)"), where) or ""))
+	local far = false
+	for _, x in ipairs(W.last) do far = far or x.travel > 0 end
+	ns.Print(string.format(T("Dove farmare al livello %d%s, ai prezzi della casa d'aste della tua fazione:", "Where to farm at level %d%s, at your faction's auction house prices:"),
+		level, where and string.format(far and T(" (%s e oltre)", " (%s and beyond)") or T(" (%s e dintorni)", " (%s and nearby)"), where) or ""))
 	local priced = (ns.Scan and ns.Scan.Current and ns.Scan.Current()) or (ns.AppData and ns.AppData())
 	if not priced then
 		print("  " .. GREY .. T("Nessun prezzo di questa casa d'aste: contano solo le monete e i mercanti. Apri la casa d'aste per la scansione.", "No prices of this auction house: only coins and merchants count. Open the auction house to scan it.") .. "|r")
 	end
 	if #W.last == 0 then
-		local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
-		print("  " .. ((map and T("Nessun posto noto con abbastanza dati qui per il tuo livello.", "No spot known with enough data here for your level."))
-			or (here and T("Il catalogo non ha dati di questa zona.", "The catalogue has no data on this zone."))
-			or T("Posizione non disponibile qui.", "Position not available here.")))
+		print("  " .. T("Il catalogo non ha ancora un posto con abbastanza dati per il tuo livello.", "The catalogue has no spot with enough data for your level yet."))
 	end
 	local links = attachLinks()
 	local measured = false
@@ -1002,6 +1592,7 @@ function W.Farm(arg)
 			local past = PAST[kind] or PAST.c
 			line = line .. GREY .. string.format(T(past[1], past[2]), spot.v.cap_kills, ns.Coins(spot.v.after_cap or 0)) .. "|r"
 		end
+		if spot.travel > 0 then line = line .. " · " .. string.format(T("~%d min di strada", "~%d min away"), spot.travel) end
 		local pace, mine = W.PaceText(spot)
 		measured = measured or mine
 		line = line .. (mine and GOLD or GREY) .. " · " .. pace .. "|r"
@@ -1019,7 +1610,7 @@ function W.Farm(arg)
 	if measured then
 		notes[#notes + 1] = T("l'oro all'ora viene dal tuo ritmo, misurato da solo nelle tue sessioni (almeno 10 minuti attivi)", "gold an hour comes from your own pace, measured by itself in your sessions (10 active minutes at least)")
 	else
-		notes[#notes + 1] = T("l'oro all'ora si dirà quando il tuo ritmo sarà misurato: uccidi, raccogli o pesca qui almeno 10 minuti e la sessione si registra da sola", "gold an hour comes once your own pace is measured: kill, gather or fish here for 10 minutes at least and the session records itself")
+		notes[#notes + 1] = T("l'oro all'ora è un conto, non una misura: uccidi, raccogli o pesca almeno 10 minuti e la sessione si registra da sola, poi vale il tuo ritmo", "gold an hour is arithmetic, not a measure: kill, gather or fish for 10 minutes at least and the session records itself, then your own pace counts")
 	end
 	print("  " .. GREY .. table.concat(notes, "; ") .. ".|r")
 	print("  " .. GREY .. W.CreditLine() .. "|r")

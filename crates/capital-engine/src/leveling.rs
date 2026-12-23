@@ -1449,7 +1449,7 @@ mod tests {
             grey: 600,
             cooldown_secs: None,
         };
-        let v = path_for_anyone(&Settings::default(), &book, &m, &[rod.clone()], "enchanting", "horde", &HashMap::new()).unwrap();
+        let v = path_for_anyone(&Settings::default(), &book, &m, std::slice::from_ref(&rod), "enchanting", "horde", &HashMap::new()).unwrap();
         let line = v.shopping.iter().find(|b| b.item_id == LESSER_ETERNAL).expect("the Lesser are bought");
         let text = line.convert_text.as_deref().expect("as Greater split");
         assert!(text.starts_with("Buy ") && text.contains(" Greater Eternal Essence to split (right-click): ") && text.ends_with("Lesser Eternal Essence at 1g 20s each instead of 1g 50s"), "{text}");
@@ -1468,7 +1468,7 @@ mod tests {
             known_recipes: HashSet::new(),
             stock: stock.iter().copied().collect(),
         };
-        let path = |stock: &[(u32, u64)]| build(&Settings::default(), &book, &m, &[rod.clone()], &[], None, "enchanting", &who(stock), &HashMap::new());
+        let path = |stock: &[(u32, u64)]| build(&Settings::default(), &book, &m, std::slice::from_ref(&rod), &[], None, "enchanting", &who(stock), &HashMap::new());
         let (bare, held) = (path(&[]), path(&[(GREATER_ETERNAL, 2)]));
         assert_eq!(held.held, ["Split 2 Greater Eternal Essence you hold (right-click): 6 Lesser Eternal Essence you need not buy."]);
         assert!(bare.held.is_empty() && held.shopping[0].quantity == bare.shopping[0].quantity - 6);
@@ -1479,7 +1479,7 @@ mod tests {
         // The addon takes them off itself, from the bags as they are then:
         // its file says the units not held as they are, all of them.
         let mut lua = String::new();
-        crate::addon_data::render_leveling(&mut lua, &[held.clone()]);
+        crate::addon_data::render_leveling(&mut lua, std::slice::from_ref(&held));
         let q = step.reagents[0].quantity;
         assert!(lua.contains(&format!("m = {{ {{ {LESSER_ETERNAL}, {q}, 0, {q}, ")), "{lua}");
         assert!(!lua.contains("you need not buy"), "{lua}");

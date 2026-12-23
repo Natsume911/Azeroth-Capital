@@ -1788,6 +1788,32 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &ceiling {
         assert_eq!(capital_core::pricing::held_to_usual(int(c, "ask").unwrap(), int(c, "usual").unwrap()), int(c, "held").unwrap(), "{c:?}");
     }
+    // Never following a dump down.
+    let dips = cases("dip");
+    assert!(dips.len() >= 10);
+    for c in &dips {
+        assert_eq!(capital_core::dip::hold_price(int(c, "first").unwrap(), int(c, "usual").unwrap(), int(c, "expired").unwrap() as u32), int(c, "hold"), "{c:?}");
+    }
+    let levels = cases("dip_level");
+    assert!(levels.len() >= 7);
+    for c in &levels {
+        let days = c.get("days").and_then(|v| v.as_table()).unwrap();
+        let days: Vec<i64> = (1..=days.len() as i64).filter_map(|i| days.get_index(i)?.as_i64()).collect();
+        assert_eq!(Some(capital_core::dip::settled(&days, int(c, "usual").unwrap())), c.get("level").and_then(|v| v.as_bool()), "{c:?}");
+    }
+    let tries = cases("dip_tries");
+    assert!(tries.len() >= 10);
+    for c in &tries {
+        let now = 1_797_465_600;
+        let spans = c.get("spans").and_then(|v| v.as_table()).unwrap();
+        let spans: Vec<(i64, i64)> = (1..=spans.len() as i64)
+            .filter_map(|i| {
+                let s = spans.get_index(i)?.as_table()?;
+                Some((now - s.get_index(1)?.as_i64()? * 3_600, now - s.get_index(2)?.as_i64()? * 3_600))
+            })
+            .collect();
+        assert_eq!(i64::from(capital_core::dip::tries(&spans, int(c, "sold").map(|h| now - h * 3_600), now)), int(c, "n").unwrap(), "{c:?}");
+    }
     // A market reset: the rule and its line.
     use capital_core::anomaly::{own_sales_text, reset, Seen};
     let reset_cases = cases("reset");
@@ -1952,6 +1978,19 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         if let Some(held) = ints(c, "held") {
             assert_eq!(v.reagents.iter().map(|r| r.held as i64).collect::<Vec<_>>(), held, "held of {c:?}");
         }
+    }
+    // The profit shown: the product at the lower of today's price and the usual.
+    let shown_cases = cases("craft_shown");
+    assert!(shown_cases.len() >= 9);
+    for c in &shown_cases {
+        let reagents: Vec<ReagentPrice> = c.get("r").and_then(|v| v.as_table()).and_then(|l| l.get_index(1)).and_then(|v| v.as_table()).map(|r| ReagentPrice { quantity: int(r, "n").unwrap_or(1) as u64, ask: int(r, "ask"), ..Default::default() }).into_iter().collect();
+        let product = ProductPrice { ask: int(c, "ask"), sold_per_day: num(c, "sold"), cut_bps: int(c, "cut").unwrap() as u32, deposits_lost: int(c, "lost").unwrap_or(0), merchant: int(c, "vendor"), yield_: num(c, "yield").unwrap() };
+        let v = capital_core::crafting::craft_value_with(&product, &reagents, int(c, "de"));
+        assert_eq!(v.profit, int(c, "today"), "today's profit of {c:?}");
+        let shown = capital_core::crafting::shown_profit(&product, int(c, "de"), int(c, "usual"), &v);
+        assert_eq!(shown.map(|s| s.profit), int(c, "profit"), "shown profit of {c:?}");
+        assert_eq!(shown.is_some_and(|s| s.only_today), c.get("only").and_then(|v| v.as_bool()).unwrap_or(false), "only today of {c:?}");
+        assert_eq!(shown.is_some_and(|s| s.usual), int(c, "profit") != int(c, "today"), "the usual price counted in {c:?}");
     }
     // Disenchanting: the rules, the one valuation, the essences.
     use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_each, essence_held, essence_value, purchase, required_skill, result_unit, yields, Conversion, EssenceBuy, Gear, Yield, YieldPrice};
@@ -2155,7 +2194,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!(kept.iter().map(|d| d.cost).collect::<Vec<_>>(), ints("cost"), "{c:?}");
     }
     // Crafting to disenchant: the third outlet, and the player's own
-    // disenchants in place of the estimate from 20 of them.
+    // disenchants beside the estimate.
     let craft_de = parity.get("craft_de").and_then(|v| v.as_table()).unwrap();
     let de_group = |k: &str| -> Vec<capital_savedvars::lua::LuaTable> {
         let l = craft_de.get(k).and_then(|v| v.as_table()).unwrap();
@@ -2178,7 +2217,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!((v.revenue, v.cost, v.profit), (int(c, "revenue"), int(c, "cost"), int(c, "profit")), "figures of {c:?}");
     }
     let observed = de_group("observed");
-    assert!(observed.len() >= 6);
+    assert!(observed.len() >= 16);
     for c in &observed {
         let cut = int(c, "cut").unwrap() as u32;
         let lines = list(c, "r");
@@ -2186,7 +2225,17 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let unit = |item: u32| lines.iter().find(|r| int(r, "item") == Some(i64::from(item))).and_then(|r| capital_core::disenchant::result_unit(int(r, "ask"), int(r, "vendor"), cut));
         let own = capital_core::disenchant::observed_value(&band, unit);
         assert_eq!(own, int(c, "own"), "average of {c:?}");
-        let (value, n) = capital_core::disenchant::expected_with_observed(int(c, "estimate"), own, band.n);
+        let quality = match int(c, "q") {
+            Some(2) => Some(capital_core::item::Quality::Uncommon),
+            Some(3) => Some(capital_core::item::Quality::Rare),
+            Some(4) => Some(capital_core::item::Quality::Epic),
+            _ => None,
+        };
+        let gear = if c.get("gear").and_then(|g| g.as_str()) == Some("weapon") { capital_core::disenchant::Gear::Weapon } else { capital_core::disenchant::Gear::Armor };
+        let rules = quality.map_or(&[][..], |q| capital_core::disenchant::yields(q, gear, int(c, "ilvl").unwrap_or(0) as u32));
+        let dropped = capital_core::disenchant::contradicted(rules, &band);
+        assert_eq!(dropped, c.get("dropped").and_then(|d| d.as_bool()).unwrap_or(false), "rules contradicted in {c:?}");
+        let (value, n) = capital_core::disenchant::expected_with_observed(int(c, "estimate"), own, band.n, dropped);
         assert_eq!((value, n.map(i64::from)), (int(c, "value"), int(c, "observed")), "value of {c:?}");
     }
 }
@@ -2260,6 +2309,48 @@ fn merchant_offers_hold_by_build_and_character_as_in_the_addon() {
             }).collect())
             .unwrap_or_default();
         assert_eq!(got, want, "{c:?}");
+    }
+}
+
+/// `fixtures/parity.lua`'s `farm_worth`, `farm_order` and `farm_nearness`:
+/// what a kill is shown as worth with few loot windows, the order of the
+/// spots and what a session of another level weighs (the addon's World.lua
+/// and Goal.lua answer the same).
+#[test]
+fn farm_spots_are_weighed_and_ordered_as_in_the_addon() {
+    use capital_core::world::{level_average, order_spots, shrunk_worth};
+    let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let list = |v: Option<&capital_savedvars::lua::LuaValue>| -> Vec<capital_savedvars::lua::LuaTable> { v.and_then(|v| v.as_table()).map(|t| (1..=t.len() as i64).filter_map(|i| t.get_index(i).and_then(|v| v.as_table())).cloned().collect()).unwrap_or_default() };
+    let worth = list(parity.get("farm_worth"));
+    assert!(worth.len() >= 8);
+    for c in &worth {
+        let average = c.get("average").and_then(|v| v.as_f64());
+        if c.get("list").is_some() {
+            let rows: Vec<(i64, u64)> = list(c.get("list")).iter().map(|r| (r.get_index(1).and_then(|v| v.as_i64()).unwrap(), r.get_index(2).and_then(|v| v.as_i64()).unwrap() as u64)).collect();
+            let got = level_average(&rows);
+            assert!(got.is_some() == average.is_some() && (got.unwrap_or(0.0) - average.unwrap_or(0.0)).abs() < 1e-9, "{c:?}: {got:?}");
+        } else {
+            let int = |k: &str| c.get(k).and_then(|v| v.as_i64()).unwrap();
+            assert_eq!(shrunk_worth(int("own"), int("windows") as u64, average), int("worth"), "{c:?}");
+        }
+    }
+    let orders = list(parity.get("farm_order"));
+    assert!(orders.len() >= 4);
+    for c in &orders {
+        let rows: Vec<(f64, Option<u32>, String)> = list(c.get("rows"))
+            .iter()
+            .map(|r| (r.get_index(1).and_then(|v| v.as_f64()).unwrap(), r.get_index(2).and_then(|v| v.as_i64()).map(|l| l as u32), r.get_index(3).and_then(|v| v.as_str()).unwrap().to_string()))
+            .collect();
+        let given: Vec<(f64, Option<u32>, &str)> = rows.iter().map(|(r, l, k)| (*r, *l, k.as_str())).collect();
+        let got: Vec<&str> = order_spots(&given, c.get("level").and_then(|v| v.as_i64()).unwrap() as u32).into_iter().map(|i| given[i].2).collect();
+        assert_eq!(got.join(","), c.get("order").and_then(|v| v.as_str()).unwrap(), "{c:?}");
+    }
+    let near = list(parity.get("farm_nearness"));
+    assert!(near.len() >= 4);
+    for c in &near {
+        let got = capital_core::session::nearness(c.get("was").and_then(|v| v.as_i64()).map(|l| l as u32), c.get("level").and_then(|v| v.as_i64()).unwrap() as u32);
+        assert!((got - c.get("weight").and_then(|v| v.as_f64()).unwrap()).abs() < 1e-9, "{c:?}: {got}");
     }
 }
 
@@ -5005,7 +5096,13 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
         } else {
             l::plan_day(&acts, num(c, "cash").unwrap(), num(c, "reserve").unwrap_or(0.0), num(c, "minutes").unwrap(), true, None, None)
         };
-        let steps = l::next_steps(&blocks, &acts, Chip::parse(&text(c, "chip").unwrap()).unwrap(), num(c, "progress").unwrap_or(0.0), num(c, "n").unwrap() as usize);
+        // The place at hand where the character stands.
+        let here: Vec<l::Place> = match text(c, "here").as_deref() {
+            Some("auction") => vec![l::Place::Auction],
+            Some("merchant") => vec![l::Place::Merchant],
+            _ => Vec::new(),
+        };
+        let steps = l::next_steps(&blocks, &acts, Chip::parse(&text(c, "chip").unwrap()).unwrap(), num(c, "progress").unwrap_or(0.0), num(c, "n").unwrap() as usize, &here);
         if print {
             let v: Vec<String> = steps.iter().map(|s| format!("{{ place = \"{}\", keys = \"{}\", minutes = {:?}, gold = {}, capital = {:?}, measure = {} }}", s.place.as_str(), s.keys.join(","), s.minutes, opt(s.gold), s.capital, s.measure)).collect();
             out.push(format!("goal_steps {} expect = {{ {} }}", i + 1, v.join(", ")));

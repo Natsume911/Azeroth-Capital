@@ -379,7 +379,7 @@ pub fn walk_forward_with(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_da
                 let mean = (p.mean.max(1) as f64).ln();
                 // Sold within the horizon, a day at least (one auction).
                 let days = (h as f64 * step as f64 / DAY as f64).max(1.0);
-                let sale = (expected_sale(today, usual, days).max(1) as f64).ln();
+                let sale = (expected_sale(today, usual, days, sold_per_day.get(item).copied()).max(1) as f64).ln();
                 let e = [(actual - mean).abs(), (actual - last).abs(), (actual - med).abs(), (actual - mix).abs(), (actual - sale).abs()];
                 let (lo80, hi80) = ((p.lo80.max(1) as f64).ln(), (p.hi80.max(1) as f64).ln());
                 let (lo95, hi95) = ((p.lo95.max(1) as f64).ln(), (p.hi95.max(1) as f64).ln());

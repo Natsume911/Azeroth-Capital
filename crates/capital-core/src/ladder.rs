@@ -730,11 +730,18 @@ fn left_for(cash: f64, soon: f64, target: f64, left: Option<u32>) -> Option<u32>
     }
 }
 
+/// Whether what goes on as long as there is time has a figure: a spot
+/// farmed, or the player's sessions. Without one there are no odds: a plan
+/// of what can be done once says nothing of the days ahead (Goal.lua
+/// `G.Measured`).
+pub fn measured(acts: &[Activity]) -> bool {
+    acts.iter().any(|a| a.repeat == Repeat::Hourly && a.per_hour.is_some() && a.needs.is_none())
+}
+
 /// The best activity not measured yet that needs no gold (a farm spot),
 /// for a block that measures it: the plan has nothing measured to farm.
 pub fn to_measure(acts: &[Activity]) -> Option<usize> {
-    let measured = acts.iter().any(|a| a.repeat == Repeat::Hourly && a.per_hour.is_some() && a.needs.is_none());
-    if measured {
+    if measured(acts) {
         return None;
     }
     acts.iter().position(|a| a.repeat == Repeat::Hourly && a.per_hour.is_none() && a.needs.is_none())
@@ -1019,7 +1026,7 @@ pub fn odds(input: &LadderInput) -> LadderOdds {
     let cash0 = input.cash.max(0.0).floor();
     // Nothing with a figure, or nothing to farm measured: no odds (a
     // block that measures comes first).
-    if !segs.any_rate || to_measure(&acts).is_some() {
+    if !segs.any_rate || !measured(&acts) {
         return LadderOdds { paths, measurable: false, ..Default::default() };
     }
     let deadline = input.days.max(1) as usize;
@@ -1258,8 +1265,10 @@ pub struct Step {
 /// The next steps ([module docs](self)): `blocks` today's plan (from
 /// [`ladder`] or [`plan_day`] on the gold now and the minutes left),
 /// `progress` the minutes of the first farm block already done. At most
-/// `n` steps.
-pub fn next_steps(blocks: &[Block], acts: &[Activity], chip: Chip, progress: f64, n: usize) -> Vec<Step> {
+/// `n` steps. `here`: the places at hand where the character stands (none
+/// when nobody knows): what it holds and can turn into gold there comes
+/// first, before anything is measured.
+pub fn next_steps(blocks: &[Block], acts: &[Activity], chip: Chip, progress: f64, n: usize, here: &[Place]) -> Vec<Step> {
     let mut trips: Vec<Step> = Vec::new();
     let push = |trips: &mut Vec<Step>, place: Place, key: &str, minutes: f64, gold: Option<f64>, capital: f64, measure: bool| {
         trips.push(Step { place, keys: vec![key.to_string()], minutes, gold, capital, measure });
@@ -1275,12 +1284,12 @@ pub fn next_steps(blocks: &[Block], acts: &[Activity], chip: Chip, progress: f64
             push(trips, *p, &b.key, minutes / k as f64, g, c, false);
         }
     };
-    // The order: a block that measures; what is held, sold (it frees
-    // gold: the one-offs of the first rung that tie up nothing); the
-    // purchases and crafts in town, by their first place (merchant, then
+    // The order: what is held and sells right here; a block that measures;
+    // what is held, sold (it frees gold: the one-offs of the first rung
+    // that tie up nothing); the purchases and crafts in town, by their first place (merchant, then
     // auction house, then the profession window); farming last.
     let ordered: Vec<&Block> = {
-        let mut v: Vec<((u8, u8, usize), &Block)> = blocks
+        let mut v: Vec<((i8, u8, usize), &Block)> = blocks
             .iter()
             .enumerate()
             .map(|(i, b)| {
@@ -1288,7 +1297,7 @@ pub fn next_steps(blocks: &[Block], acts: &[Activity], chip: Chip, progress: f64
                 let (phase, place) = if b.gold.is_none() {
                     (0, 0)
                 } else if a.repeat == Repeat::Once && a.capital_hour <= 0.0 && a.rung == Rung::Zero {
-                    (1, 0)
+                    (if here.contains(a.legs.first().unwrap_or(&Place::Auction)) { -1 } else { 1 }, 0)
                 } else if a.repeat != Repeat::Hourly {
                     (2, a.legs.first().map_or(Place::Auction as u8, |p| *p as u8))
                 } else {
@@ -1677,8 +1686,16 @@ mod tests {
         assert_eq!(l.measure, Some(0));
         assert_eq!((l.today[0].gold, l.today[0].minutes), (None, MEASURE_MINUTES));
         assert!(!odds(&input).measurable);
-        let steps = next_steps(&l.today, &acts, Chip::Usual, 0.0, STEPS);
+        let steps = next_steps(&l.today, &acts, Chip::Usual, 0.0, STEPS, &[]);
         assert!(steps[0].measure && steps[0].place == Place::Farm);
+        // At the auction house with goods to sell: those first, then the
+        // measure; anywhere else the measure first.
+        let mut held = acts.clone();
+        held.push(Activity::batch("sell", "sell", Repeat::Once, 2.0 * G, 5.0, 0.0, 0.0));
+        let day = ladder(&LadderInput::new(held.clone(), 1.0, 100.0 * G, 7, 45.0)).today;
+        let first = |here: &[Place]| next_steps(&day, &held, Chip::Usual, 0.0, STEPS, here).iter().map(|s| s.place).take(2).collect::<Vec<_>>();
+        assert_eq!((first(&[Place::Auction]), first(&[])), (vec![Place::Auction, Place::Farm], vec![Place::Farm, Place::Auction]));
+        assert_eq!(first(&[Place::Merchant]), first(&[]), "the auction house is not at hand");
     }
 
     #[test]
@@ -1757,7 +1774,7 @@ mod tests {
         sell.market = 0.0;
         with_bags.push(sell);
         let day = plan_day(&with_bags, 200.0 * G, 0.25, 120.0, true, None, None);
-        let steps = next_steps(&day, &with_bags, Chip::Long, 0.0, STEPS);
+        let steps = next_steps(&day, &with_bags, Chip::Long, 0.0, STEPS, &[]);
         assert_eq!(steps.len(), STEPS);
         // What the bags hold is sold first, with the merchant's purchases
         // on the same trip; farming comes after the town.
@@ -1766,16 +1783,16 @@ mod tests {
         assert_eq!(steps[1].place, Place::Auction);
         // Little time: short farm blocks; plenty: long ones.
         let farm_only = plan_day(&acts[..1], 1.0, 0.0, 90.0, true, None, None);
-        let short = next_steps(&farm_only, &acts, Chip::Short, 0.0, STEPS);
-        let long = next_steps(&farm_only, &acts, Chip::Long, 0.0, STEPS);
+        let short = next_steps(&farm_only, &acts, Chip::Short, 0.0, STEPS, &[]);
+        let long = next_steps(&farm_only, &acts, Chip::Long, 0.0, STEPS, &[]);
         assert_eq!((short[0].place, short[0].minutes), (Place::Farm, 20.0));
         assert_eq!((long[0].place, long[0].minutes), (Place::Farm, 45.0));
         assert_eq!(long[1].place, Place::Merchant, "the loot sold after each block");
         // Refilled as it is done: ten minutes farmed, the block's rest.
-        let after = next_steps(&farm_only, &acts, Chip::Long, 10.0, STEPS);
+        let after = next_steps(&farm_only, &acts, Chip::Long, 10.0, STEPS, &[]);
         assert_eq!(after[0].minutes, 35.0);
         // Never more than asked.
-        assert!(next_steps(&day, &with_bags, Chip::Long, 0.0, 1).len() == 1);
+        assert!(next_steps(&day, &with_bags, Chip::Long, 0.0, 1, &[]).len() == 1);
     }
 
     #[test]
@@ -1959,7 +1976,7 @@ mod tests {
         let acts = vec![craft, junk];
         let day = plan_day(&acts, 1.0, 0.25, 45.0, true, None, None);
         assert_eq!(day[0].key, "craft:9", "the craft earns more an hour: {day:?}");
-        let steps = next_steps(&day, &acts, Chip::Usual, 0.0, STEPS);
+        let steps = next_steps(&day, &acts, Chip::Usual, 0.0, STEPS, &[]);
         assert_eq!(steps.iter().map(|s| s.place).collect::<Vec<_>>(), vec![Place::Merchant, Place::Craft, Place::Auction], "{steps:?}");
     }
 
@@ -1985,14 +2002,16 @@ mod tests {
     fn a_purchase_can_lose_gold() {
         let mut flip = Activity::batch("flip:1", "flip", Repeat::Once, 8.0 * G, 5.0, 100.0 * G, 100.0 * G);
         flip.cash_days = 1;
-        let mut s = LadderInput::new(vec![flip.clone()], 100.0 * G, 105.0 * G, 4, 45.0);
+        // (A spot farmed that makes next to nothing: the odds need one.)
+        let farm = Activity::hourly("farm:c1", "farm", Some(1.0));
+        let mut s = LadderInput::new(vec![flip.clone(), farm.clone()], 100.0 * G, 105.0 * G, 4, 45.0);
         s.day_sd = 0.0;
         s.paths = 4_000;
         let o = odds(&s);
         assert!((o.p - 0.65).abs() < 0.07, "{}", o.p);
         // At a merchant's price nothing is left to chance.
         flip.market = 0.0;
-        s.activities = vec![flip];
+        s.activities = vec![flip, farm];
         assert_eq!(odds(&s).p, 1.0);
     }
 
@@ -2002,9 +2021,13 @@ mod tests {
         let buy = |margin: f64| resale("resale:1", 10.0 * margin, 5.0, 10.0, 1.0);
         let day = |margin: f64| plan_day(&[buy(margin)], 100.0 * G, 0.0, 45.0, true, None, None).len();
         assert_eq!((day(0.05), day(0.06)), (0, 1));
-        // Still a figure: the goal is said out of reach, not "not measured".
+        // With nothing farmed there are no odds: trades alone say nothing of
+        // the days ahead; with a spot farmed that makes next to nothing the
+        // goal is said out of reach.
         let mut s = LadderInput::new(vec![buy(0.03)], 100.0 * G, 200.0 * G, 7, 45.0);
         s.paths = 50;
+        assert!(!odds(&s).measurable);
+        s.activities.push(Activity::hourly("farm:c1", "farm", Some(1.0)));
         let o = odds(&s);
         assert!(o.measurable && o.p == 0.0);
     }

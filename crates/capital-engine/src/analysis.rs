@@ -97,7 +97,7 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
     // above it (a lone auction at ten times the price is no market). An
     // item a hotfix moved this week counts only its days since.
     let regimes = crate::hotfix::regimes(&items, market);
-    let (usual, fresh) = crate::hotfix::usual_prices(db, market, snapshot.taken_at, &regimes)?;
+    let (usual, fresh, unsettled) = crate::hotfix::usual_prices(db, market, snapshot.taken_at, &regimes)?;
     // Where the units on sale stand (the house's overview from
     // auctionhouse.tk.gg), for the batches' time to sell.
     let near = if settings.tk_sales { crate::tk::near_ask(db, market, snapshot.taken_at)? } else { HashMap::new() };
@@ -105,6 +105,7 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
         .with_strategy(settings.sell_strategy)
         .with_usual(usual)
         .with_fresh(fresh)
+        .with_unsettled(unsettled)
         .with_near_ask(near);
     Ok(Some((snapshot, book)))
 }
@@ -336,8 +337,8 @@ pub(crate) fn deal_share(settings: &Settings) -> f64 {
 ///   bound when made stays with whoever makes it: only the crafter (or,
 ///   when no crafter is given, an enchanter who knows the recipe).
 /// * The value: what one gives on average at the house's prices after the
-///   cut, from the game's rules or the player's own average from 20
-///   disenchants of its band ([`capital_core::disenchant::offer`]); none
+///   cut, from the game's rules and the player's own disenchants of its
+///   band ([`capital_core::disenchant::offer`]); none
 ///   when a result has no price or no known sales (the results' cap at the
 ///   bargains' share, [`deal_share`]).
 /// * Never: the profession tools ([`capital_core::crafting::TOOLS`]), what
@@ -423,12 +424,12 @@ pub(crate) fn sales_evidence(settings: &Settings, item: ItemId, sold: f64, of: O
     }
 }
 
-/// What a disenchant's value rests on, after the sales' words: "; value:
-/// the average of your 34 disenchants of this band" when the player's own
-/// disenchants set it, nothing for the estimate from the game's rules.
+/// What a disenchant's value rests on, after the sales' words: "; your
+/// disenchants of this band counted: 34" when the player's own are in it,
+/// nothing for the estimate from the game's rules alone.
 pub(crate) fn observed_words(settings: &Settings, observed: Option<u32>) -> String {
     match observed {
-        Some(n) => trf(settings, "; valore: media dei tuoi {n} disincanti di questa fascia", "; value: the average of your {n} disenchants of this band", &[("n", &n)]),
+        Some(n) => trf(settings, "; contati i tuoi disincanti di questa fascia: {n}", "; your disenchants of this band counted: {n}", &[("n", &n)]),
         None => String::new(),
     }
 }
@@ -682,6 +683,17 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             list(&p.slow)
         ));
     }
+    let only: Vec<String> = p.crafts.iter().filter(|c| c.only_today).map(|c| c.name.clone()).collect();
+    if !only.is_empty() {
+        notes.push(format!(
+            "{}: {}.",
+            match only.len() {
+                1 => tr(settings, "1 ricetta del piano rende solo al prezzo di oggi, più alto del solito", "1 recipe of the plan pays only at today's price, higher than usual"),
+                n => trf(settings, "{n} ricette del piano rendono solo al prezzo di oggi, più alto del solito", "{n} recipes of the plan pay only at today's price, higher than usual", &[("n", &n)]),
+            },
+            list(&only)
+        ));
+    }
     if p.crafts.is_empty() && notes.is_empty() {
         notes.push(tr(settings, "Nessuna ricetta nota e redditizia rientra nel budget con i prezzi attuali.", "No profitable, known recipe fits the budget with the current prices."));
     }
@@ -829,7 +841,7 @@ impl Engine {
         // The liquidity cards of the products the plan may make.
         let mut curves = HashMap::new();
         if QUANTITY_RULE == capital_core::planner::QuantityRule::Liquidity {
-            for e in evaluations.iter().filter(|e| e.complete && e.profit > 0) {
+            for e in evaluations.iter().filter(|e| e.complete && e.today_profit > 0) {
                 curves.entry(e.product_id).or_insert(self.front_curve(market, e.product_id)?);
             }
         }
@@ -892,7 +904,9 @@ impl Engine {
         let cases = self.learned_cases(p.character_id.as_deref(), now)?;
         let mut moved = false;
         for (c, paper) in p.crafts.iter_mut().zip(paper) {
-            let revenue = (c.units * book.sell_price(c.product_id).unwrap_or(0) as f64).round() as capital_core::money::Copper;
+            // At the price its profit counts (the usual one when lower).
+            let unit = c.usual_unit.filter(|_| !c.only_today).or_else(|| book.sell_price(c.product_id)).unwrap_or(0);
+            let revenue = (c.units * unit as f64).round() as capital_core::money::Copper;
             let Some(r) = crate::learn::plan_price_rate(&tuning.personal_price, &cases, c.product_id, c.expected_profit, revenue, now, lang) else { continue };
             let (Some(f), Some(o)) = (r.personal.price.and_then(|m| m.value), c.outcome.clone()) else { continue };
             if paper.len() != capital_core::outcome::SCENARIOS {
@@ -1649,7 +1663,7 @@ mod tests {
     }
 
     #[test]
-    fn twenty_of_the_players_own_disenchants_set_the_value() {
+    fn the_players_own_disenchants_are_in_the_value() {
         let (e, m, crafter) = helm_engine(Binding::OnEquip, Some(150), None);
         let before = e.crafting(&m, Some(&crafter.id)).unwrap();
         let estimate = before.evaluations.iter().find(|v| v.spell_id == PATTERN).and_then(|v| v.disenchant.clone()).unwrap();

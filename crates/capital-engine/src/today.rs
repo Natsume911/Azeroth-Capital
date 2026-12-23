@@ -35,7 +35,7 @@
 //! advice's days and a trade the cross-market page's
 //! ([`capital_core::liquidity::days_to_sell`], said as theirs).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -868,6 +868,7 @@ impl Engine {
         if outcome.evidence.ranged() && a.lines.iter().any(|l| actions[l.action].kind == ActionKind::Craft) {
             outcome.own = self.tuning(now)?.own_evidence();
         }
+        let only_today: HashSet<u32> = plan.iter().flat_map(|p| &p.crafts).filter(|c| c.only_today).map(|c| c.spell_id).collect();
         let total_mean = outcome.mean as f64;
         // How the last advice of each kind and item went.
         let last_times = self.last_times(&market.id(), &settings.language, now)?;
@@ -926,6 +927,7 @@ impl Engine {
                 .into_iter()
                 // Selling what one has while its price stands high is no doubt.
                 .filter(|sign| !(kind_label == "sell" && *sign == capital_core::doubt::SPIKE))
+                .chain((act.kind == ActionKind::Craft && only_today.contains(&x.spell_id)).then_some(capital_core::doubt::ONLY_TODAY))
                 .map(String::from)
                 .collect();
             let doubt_text = doubt_words(&settings, &doubt);
@@ -1274,7 +1276,7 @@ fn advice_kind(line_kind: &str) -> &str {
 
 /// The words of a line's signs of doubt, one clause each.
 pub fn doubt_words(settings: &Settings, found: &[String]) -> Option<String> {
-    use capital_core::doubt::{BAG, CHURN, CRUMBS, FELL, HOLIDAY, NEVER, RETURN, SPIKE};
+    use capital_core::doubt::{BAG, CHURN, CRUMBS, FELL, HOLIDAY, NEVER, ONLY_TODAY, RETURN, SPIKE};
     let t = |it: &str, en: &str| tr(settings, it, en);
     let words: Vec<String> = found
         .iter()
@@ -1287,6 +1289,7 @@ pub fn doubt_words(settings: &Settings, found: &[String]) -> Option<String> {
             RETURN => t("rendimento da controllare", "a return to check"),
             CRUMBS => t("molte unità per pochi spiccioli", "many units for crumbs"),
             NEVER => t("il gioco non lo disincanta", "the game cannot disenchant it"),
+            ONLY_TODAY => t("rende solo al prezzo di oggi", "it pays only at today's price"),
             other => other.to_string(),
         })
         .collect();

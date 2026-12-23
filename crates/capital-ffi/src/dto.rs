@@ -695,6 +695,9 @@ pub struct OwnAuctionInfo {
     pub days_to_reach: Option<f64>,
     pub sell_probability: Option<f64>,
     pub suggested_price: Option<i64>,
+    /// Why an undercut auction is better left as it is, in words; `None`
+    /// when posting it again at `suggested_price` pays.
+    pub wait: Option<String>,
     pub liquidity: Option<LiquidityInfo>,
 }
 
@@ -820,8 +823,14 @@ pub struct Craft {
     pub cost: i64,
     pub sale_unit: i64,
     pub expected_deposit_loss: i64,
-    /// One craft's output at auction, after the cut and the deposits.
+    /// One craft's output at auction, after the cut and the deposits, as
+    /// the profit counts it.
     pub revenue_net: i64,
+    /// What the product usually sells for, when that is under today's
+    /// price: what the profit counts (`only_today`: the craft pays at
+    /// today's price only, and the profit is today's).
+    pub usual_unit: Option<i64>,
+    pub only_today: bool,
     /// What a merchant pays for one craft's output.
     pub merchant_net: Option<i64>,
     /// Where the output fetches the most, which the profit counts:
@@ -833,7 +842,7 @@ pub struct Craft {
     pub disenchant_net: Option<i64>,
     /// Who would disenchant it (a character's name).
     pub disenchanter: Option<String>,
-    /// The player's own disenchants of its band the value rests on (`None`:
+    /// The player's own disenchants of its band counted in it (`None`: only
     /// the estimate from the game's rules).
     pub disenchant_observed: Option<u32>,
     pub profit: i64,
@@ -956,12 +965,12 @@ impl From<&capital_core::velocity::DailySales> for SalesWeek {
     }
 }
 
-/// Disenchant an item, sell it to a merchant or at auction: the expected
-/// value of disenchanting one (its results at the house's prices after
+/// Disenchant an item, sell it to a merchant or at auction: the rules'
+/// estimate of disenchanting one (its results at the house's prices after
 /// the cut, or a merchant's; `None` when a result has no price), what a
 /// merchant pays (`None`: merchants do not buy it), what it nets at
 /// auction (`None` without a price, or when the house sells none), and
-/// the best.
+/// the best (with `counted` for the disenchant).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct DisenchantInfo {
     pub expected: Option<i64>,
@@ -977,9 +986,14 @@ pub struct DisenchantInfo {
     /// their average at today's prices and how many.
     pub observed_value: Option<i64>,
     pub observed_count: Option<u32>,
-    /// The value the deals and a craft's disenchant outlet count: the
-    /// player's average once the band has 20, else the estimate.
+    /// What disenchanting one is worth as it counts, here, in the deals and
+    /// in a craft's disenchant outlet: the estimate counted as 60
+    /// disenchants, with the player's own of the band.
     pub counted: Option<i64>,
+    /// The player's own do not fit the rules: from 20 only they count,
+    /// before that the lower of the two values (`counted` is `None` when one
+    /// of the two is not known).
+    pub rules_dropped: bool,
 }
 
 /// One possible result of a disenchant: its chance, how many come out
@@ -1019,6 +1033,7 @@ impl From<&engine::DisenchantView> for DisenchantInfo {
             observed_value: d.observed.map(|o| o.0),
             observed_count: d.observed.map(|o| o.1),
             counted: d.counted,
+            rules_dropped: d.rules_dropped,
         }
     }
 }
@@ -1234,8 +1249,8 @@ pub struct DisenchantDealInfo {
     /// "Soul Dust sales: 120 a day (the region's estimate)", and what the
     /// value rests on when the player's own disenchants set it.
     pub evidence: String,
-    /// The player's own disenchants of its band `expected` rests on
-    /// (`None`: the estimate from the game's rules).
+    /// The player's own disenchants of its band counted in `expected`
+    /// (`None`: only the estimate from the game's rules).
     pub observed: Option<u32>,
 }
 
@@ -1865,7 +1880,9 @@ impl From<&CraftEvaluation> for Craft {
             cost: e.cost,
             sale_unit: e.sale_unit,
             expected_deposit_loss: e.expected_deposit_loss,
-            revenue_net: e.revenue_net,
+            revenue_net: e.shown_takings(),
+            usual_unit: e.usual_unit,
+            only_today: e.only_today,
             merchant_net: e.merchant_net,
             outlet: e.outlet.as_str().to_string(),
             disenchant_net: e.disenchant.as_ref().map(|o| (o.unit as f64 * e.expected_yield).round() as i64),
@@ -2165,6 +2182,7 @@ impl From<&engine::OwnAuctionView> for OwnAuctionInfo {
             days_to_reach: a.status.days_to_reach,
             sell_probability: a.status.sell_probability,
             suggested_price: a.status.suggested_price,
+            wait: a.wait.clone(),
             liquidity: a.liquidity.as_ref().map(LiquidityInfo::from),
         }
     }
@@ -4056,8 +4074,8 @@ pub struct PlanLineInfo {
     pub outlet: Option<String>,
     pub why: String,
     /// Signs that the line may be wrong in the game (`bag`, `fell`,
-    /// `spike`, `holiday`, `churn`, `return`, `crumbs`, `never`), and their
-    /// words: it is never the next move.
+    /// `spike`, `holiday`, `churn`, `return`, `crumbs`, `never`, `today`: a
+    /// craft that pays at today's price only), and their words: it is never the next move.
     #[serde(default)]
     pub doubt: Vec<String>,
     #[serde(default)]
@@ -5252,12 +5270,21 @@ pub struct FarmSpotDto {
     /// The line, in the app's language.
     pub words: String,
     /// The character's own pace here (kills, nodes, catches an active
-    /// hour) and the sessions behind it; gold an hour at that pace (never
-    /// without it), and the line that says so («il tuo ritmo: …», else
-    /// «ritmo non misurato»).
+    /// hour) and the sessions behind it; the gold an hour they made (never
+    /// without it).
     pub pace: Option<f64>,
     pub pace_sessions: u32,
     pub per_hour: Option<i64>,
+    /// Gold an hour of the spot, always there, and where it comes from:
+    /// `here` (`per_hour`), `yours` (the character's pace on other spots),
+    /// `typical` (nobody's measure: arithmetic, from `low` to `high`; the
+    /// same as `hour` for the others).
+    pub hour: i64,
+    pub low: i64,
+    pub high: i64,
+    pub basis: String,
+    /// The line that says it: «il tuo ritmo: …», «al tuo ritmo in altri
+    /// posti …», «a 60 uccisioni l'ora: circa …».
     pub pace_words: String,
     /// The loot of the sessions here against the catalogue's expectation
     /// (with 3 sessions or more).
@@ -5344,6 +5371,10 @@ impl From<engine::world::FarmIndex> for FarmIndexDto {
                     pace: s.pace,
                     pace_sessions: s.pace_sessions,
                     per_hour: s.per_hour,
+                    hour: s.hour,
+                    low: s.low,
+                    high: s.high,
+                    basis: s.basis,
                     pace_words: s.pace_words,
                     ratio: s.ratio,
                 })

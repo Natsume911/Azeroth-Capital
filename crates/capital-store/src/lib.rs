@@ -193,7 +193,7 @@ pub struct Store {
     path: Option<PathBuf>,
     /// The last usual prices worked out: (market, until, prices). Dropped
     /// whenever the history changes.
-    usual: std::cell::RefCell<Option<(String, Timestamp, std::sync::Arc<HashMap<ItemId, i64>>)>>,
+    usual: std::cell::RefCell<Option<(String, Timestamp, std::sync::Arc<HashMap<ItemId, i64>>, std::sync::Arc<std::collections::HashSet<ItemId>>)>>,
 }
 
 impl Store {
@@ -882,7 +882,7 @@ impl Store {
     /// changes.
     pub fn usual_prices(&self, market: &MarketKey, until: Timestamp) -> Result<std::sync::Arc<HashMap<ItemId, i64>>> {
         let id = market.id();
-        if let Some((m, at, prices)) = self.usual.borrow().as_ref() {
+        if let Some((m, at, prices, _)) = self.usual.borrow().as_ref() {
             if *m == id && *at == until {
                 return Ok(prices.clone());
             }
@@ -898,18 +898,30 @@ impl Store {
             if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2 }
         }
         let mut out: HashMap<ItemId, i64> = HashMap::new();
+        let mut unsettled: std::collections::HashSet<ItemId> = std::collections::HashSet::new();
+        let last = until.div_euclid(DAY);
         let mut item: Option<ItemId> = None;
         let mut day: Option<i64> = None;
         let mut today: Vec<i64> = Vec::new();
         let mut days: Vec<i64> = Vec::new();
-        let mut close = |item: Option<ItemId>, days: &mut Vec<i64>, today: &mut Vec<i64>| {
+        // (`day`: the day `today` holds the prices of.)
+        let mut close = |item: Option<ItemId>, day: Option<i64>, days: &mut Vec<i64>, today: &mut Vec<i64>| {
             if !today.is_empty() {
                 days.push(median(today));
                 today.clear();
             }
             if let Some(item) = item {
                 if days.len() >= USUAL_MIN_DAYS {
-                    out.insert(item, median(days));
+                    // The days before today's, for a reset that ended.
+                    let mut before = days.clone();
+                    if day == Some(last) {
+                        before.pop();
+                    }
+                    let usual = median(days);
+                    if !capital_core::dip::settled(&before, usual) {
+                        unsettled.insert(item);
+                    }
+                    out.insert(item, usual);
                 }
             }
             days.clear();
@@ -917,7 +929,7 @@ impl Store {
         for row in rows {
             let (i, at, price) = row?;
             if item != Some(i) {
-                close(item, &mut days, &mut today);
+                close(item, day, &mut days, &mut today);
                 item = Some(i);
                 day = None;
             }
@@ -931,10 +943,18 @@ impl Store {
             }
             today.push(price);
         }
-        close(item, &mut days, &mut today);
+        close(item, day, &mut days, &mut today);
         let prices = std::sync::Arc::new(out);
-        self.usual.replace(Some((id, until, prices.clone())));
+        self.usual.replace(Some((id, until, prices.clone(), std::sync::Arc::new(unsettled))));
         Ok(prices)
+    }
+
+    /// The items of [`Store::usual_prices`] whose week a market reset moved:
+    /// one of its days before `until`'s at a third of the usual price or
+    /// less ([`capital_core::dip::settled`]).
+    pub fn unsettled_items(&self, market: &MarketKey, until: Timestamp) -> Result<std::sync::Arc<std::collections::HashSet<ItemId>>> {
+        self.usual_prices(market, until)?;
+        Ok(self.usual.borrow().as_ref().map(|(_, _, _, u)| u.clone()).unwrap_or_default())
     }
 
     /// The days from `since` on which a house's history has points of
@@ -2179,15 +2199,17 @@ impl Store {
         let mut n = 0;
         {
             let sql = if origin == "addon" {
-                "INSERT INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                "INSERT INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin, level, in_group)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT(character_id, started_at) DO UPDATE SET ended_at = excluded.ended_at, map_id = excluded.map_id, active = excluded.active,
-                    kills = excluded.kills, coins = excluded.coins, xp = excluded.xp, repairs = excluded.repairs, sources = excluded.sources, origin = excluded.origin
+                    kills = excluded.kills, coins = excluded.coins, xp = excluded.xp, repairs = excluded.repairs, sources = excluded.sources, origin = excluded.origin,
+                    level = excluded.level, in_group = excluded.in_group
                  WHERE farm_session.origin <> excluded.origin OR farm_session.active <> excluded.active OR farm_session.repairs IS NOT excluded.repairs
-                    OR farm_session.sources <> excluded.sources OR farm_session.ended_at <> excluded.ended_at"
+                    OR farm_session.sources <> excluded.sources OR farm_session.ended_at <> excluded.ended_at
+                    OR farm_session.level IS NOT excluded.level OR farm_session.in_group IS NOT excluded.in_group"
             } else {
-                "INSERT OR IGNORE INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+                "INSERT OR IGNORE INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin, level, in_group)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"
             };
             let mut put = tx.prepare_cached(sql)?;
             for s in sessions {
@@ -2203,7 +2225,9 @@ impl Store {
                     s.xp,
                     s.repairs,
                     serde_json::to_string(&sources)?,
-                    origin
+                    origin,
+                    s.level,
+                    s.group
                 ])?;
             }
         }
@@ -2215,7 +2239,7 @@ impl Store {
     /// `since`, oldest first, each with its origin.
     pub fn farm_sessions(&self, character_id: Option<&str>, since: Timestamp) -> Result<Vec<(capital_core::session::FarmSession, String)>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin FROM farm_session
+            "SELECT character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin, level, in_group FROM farm_session
              WHERE (?1 IS NULL OR character_id = ?1) AND started_at >= ?2 ORDER BY started_at, character_id",
         )?;
         let rows = stmt.query_map(params![character_id, since], |r| {
@@ -2233,6 +2257,8 @@ impl Store {
                     xp: r.get(7)?,
                     repairs: r.get(8)?,
                     sources: sources.into_iter().map(|(key, count, coins, items)| capital_core::session::SessionSource { key, count, coins, items }).collect(),
+                    level: r.get(11)?,
+                    group: r.get(12)?,
                 },
                 r.get::<_, String>(10)?,
             ))

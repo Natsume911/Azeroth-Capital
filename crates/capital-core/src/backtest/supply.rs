@@ -592,7 +592,7 @@ pub fn supply(hourly: &HourlyHouse, items: &[ItemInfo], recipes: &[Recipe], spec
                     let realised = s.revenue - s.deposits - c.cash as f64;
                     r.batches += 1;
                     r.losses += usize::from(realised < 0.0);
-                    r.expected += c.expected_profit;
+                    r.expected += c.today_profit;
                     r.spent += c.cash;
                     r.realised += realised;
                     r.gold_days += s.gold_days;

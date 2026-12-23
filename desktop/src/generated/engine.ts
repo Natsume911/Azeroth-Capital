@@ -360,6 +360,8 @@ export interface OwnAuctionInfo {
   days_to_reach: number | null;
   sell_probability: number | null;
   suggested_price: number | null;
+  /** Why an undercut auction is better left as it is, in words; `None` when posting it again at `suggested_price` pays. */
+  wait: string | null;
   liquidity: LiquidityInfo | null;
 }
 
@@ -474,8 +476,11 @@ export interface Craft {
   cost: number;
   sale_unit: number;
   expected_deposit_loss: number;
-  /** One craft's output at auction, after the cut and the deposits. */
+  /** One craft's output at auction, after the cut and the deposits, as the profit counts it. */
   revenue_net: number;
+  /** What the product usually sells for, when that is under today's price: what the profit counts (`only_today`: the craft pays at today's price only, and the profit is today's). */
+  usual_unit: number | null;
+  only_today: boolean;
   /** What a merchant pays for one craft's output. */
   merchant_net: number | null;
   /** Where the output fetches the most, which the profit counts: `auction`, `merchant`, `none` or `disenchant` (a character of the account disenchants it: `disenchanter`). */
@@ -484,7 +489,7 @@ export interface Craft {
   disenchant_net: number | null;
   /** Who would disenchant it (a character's name). */
   disenchanter: string | null;
-  /** The player's own disenchants of its band the value rests on (`None`: the estimate from the game's rules). */
+  /** The player's own disenchants of its band counted in it (`None`: only the estimate from the game's rules). */
   disenchant_observed: number | null;
   profit: number;
   margin: number;
@@ -563,7 +568,7 @@ export interface SalesWeek {
   days: number;
 }
 
-/** Disenchant an item, sell it to a merchant or at auction: the expected value of disenchanting one (its results at the house's prices after the cut, or a merchant's; `None` when a result has no price), what a merchant pays (`None`: merchants do not buy it), what it nets at auction (`None` without a price, or when the house sells none), and the best. */
+/** Disenchant an item, sell it to a merchant or at auction: the rules' estimate of disenchanting one (its results at the house's prices after the cut, or a merchant's; `None` when a result has no price), what a merchant pays (`None`: merchants do not buy it), what it nets at auction (`None` without a price, or when the house sells none), and the best (with `counted` for the disenchant). */
 export interface DisenchantInfo {
   expected: number | null;
   merchant: number | null;
@@ -576,8 +581,10 @@ export interface DisenchantInfo {
   /** The player's own disenchants of its band (recorded by the addon): their average at today's prices and how many. */
   observed_value: number | null;
   observed_count: number | null;
-  /** The value the deals and a craft's disenchant outlet count: the player's average once the band has 20, else the estimate. */
+  /** What disenchanting one is worth as it counts, here, in the deals and in a craft's disenchant outlet: the estimate counted as 60 disenchants, with the player's own of the band. */
   counted: number | null;
+  /** The player's own do not fit the rules: from 20 only they count, before that the lower of the two values (`counted` is `None` when one of the two is not known). */
+  rules_dropped: boolean;
 }
 
 /** One possible result of a disenchant: its chance, how many come out (from `min` to `max`) and what a unit is worth. */
@@ -768,7 +775,7 @@ export interface DisenchantDealInfo {
   binding: number;
   /** "Soul Dust sales: 120 a day (the region's estimate)", and what the value rests on when the player's own disenchants set it. */
   evidence: string;
-  /** The player's own disenchants of its band `expected` rests on (`None`: the estimate from the game's rules). */
+  /** The player's own disenchants of its band counted in `expected` (`None`: only the estimate from the game's rules). */
   observed: number | null;
 }
 
@@ -2061,7 +2068,7 @@ export interface PlanLineInfo {
   /** A batch: where its units go (`auction`, `disenchant`, …). */
   outlet: string | null;
   why: string;
-  /** Signs that the line may be wrong in the game (`bag`, `fell`, `spike`, `holiday`, `churn`, `return`, `crumbs`, `never`), and their words: it is never the next move. */
+  /** Signs that the line may be wrong in the game (`bag`, `fell`, `spike`, `holiday`, `churn`, `return`, `crumbs`, `never`, `today`: a craft that pays at today's price only), and their words: it is never the next move. */
   doubt: string[];
   doubt_text: string | null;
   /** How the last advice of this kind and item went: "Last time (12 December): expected +3g 10s, made +2g 40s; sold 18 of 20 in about 2 days". */
@@ -2647,10 +2654,16 @@ export interface FarmSpotDto {
   top: FarmLootDto[];
   /** The line, in the app's language. */
   words: string;
-  /** The character's own pace here (kills, nodes, catches an active hour) and the sessions behind it; gold an hour at that pace (never without it), and the line that says so («il tuo ritmo: …», else «ritmo non misurato»). */
+  /** The character's own pace here (kills, nodes, catches an active hour) and the sessions behind it; the gold an hour they made (never without it). */
   pace: number | null;
   pace_sessions: number;
   per_hour: number | null;
+  /** Gold an hour of the spot, always there, and where it comes from: `here` (`per_hour`), `yours` (the character's pace on other spots), `typical` (nobody's measure: arithmetic, from `low` to `high`; the same as `hour` for the others). */
+  hour: number;
+  low: number;
+  high: number;
+  basis: string;
+  /** The line that says it: «il tuo ritmo: …», «al tuo ritmo in altri posti …», «a 60 uccisioni l'ora: circa …». */
   pace_words: string;
   /** The loot of the sessions here against the catalogue's expectation (with 3 sessions or more). */
   ratio: number | null;

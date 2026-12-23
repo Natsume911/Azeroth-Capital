@@ -18,4 +18,9 @@ gh release download market-data --repo "${GITHUB_REPOSITORY:-Natsume911/Azeroth-
   --pattern index.json.gz --pattern current.json.gz --pattern history.json.gz
 # (On Windows python3 is a stub of the store.)
 PYTHON="$(command -v python || command -v python3)"
-"$PYTHON" -I "$ROOT/scripts/build-price-pack.py" --market "$DIR"
+# With them the paces measured by the players who share their results
+# (docs/SHARED-RESULTS.md), once there are any.
+rm -f "$DIR/learned.json"
+gh release download market-data --repo "${GITHUB_REPOSITORY:-Natsume911/Azeroth-Capital}" --dir "$DIR" --clobber \
+  --pattern learned.json 2>/dev/null || echo "Nothing learned from players yet."
+"$PYTHON" -I "$ROOT/scripts/build-price-pack.py" --market "$DIR" --learned "$DIR/learned.json"

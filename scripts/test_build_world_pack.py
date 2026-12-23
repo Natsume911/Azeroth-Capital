@@ -100,7 +100,7 @@ def builds():
             "npc:200|quest": {"windows": 5, "items": {"22": {"drops": 2, "quantity": 2, "quest": True}}},
             "npc:200|spell:8618": {"windows": 6, "items": {"23": {"drops": 6, "quantity": 9}}},
             "npc:200|spell:921": {"windows": 6, "items": {"24": {"drops": 6, "quantity": 6}}},
-            "object:300|spell:2368": {"windows": 3, "items": {"21": {"drops": 3, "quantity": 4}},
+            "object:300|spell:2368": {"windows": 8, "items": {"21": {"drops": 8, "quantity": 9}},
                                       "positions": [pos(1436, 0.70, 0.70, 900, 900)] * 3},
             "object:300|spell:2368|bountifulHarvest:1": {"windows": 50, "items": {"21": {"drops": 50, "quantity": 150}}},
             "object:301|spell:3365": {"windows": 9, "items": {"25": {"drops": 9, "quantity": 9}}, "positions": [pos(1429, 0.9, 0.9)]},
@@ -171,7 +171,7 @@ class Merge(unittest.TestCase):
         self.assertEqual((s["lo"], s["hi"], s["class"], s["name"]), (10, 11, 0, "Demo Wolf"))
         self.assertTrue(s["items"][22]["quest"] and not s["items"][22]["plain"])
         herb = self.m["sources"]["o300"]
-        self.assertEqual((herb["windows"], herb["items"][21]["qty"], herb["gather"]), (7, 10, wp.GATHER_HERB), "a talent's windows stay out")
+        self.assertEqual((herb["windows"], herb["items"][21]["qty"], herb["gather"]), (12, 15, wp.GATHER_HERB), "a talent's windows stay out")
         self.assertIn("s200", self.m["sources"], "skinning")
         self.assertNotIn("p200", self.m["sources"])
         self.assertEqual(sum(1 for k in self.m["sources"] if k.startswith("c200")), 1, "pick pocket left out")
@@ -227,6 +227,14 @@ class Pack(unittest.TestCase):
         # seen at Honored turned back); the ranks apart.
         self.assertEqual(self.pack["R"], {"alchemy": [(3170, 15, 50), (2331, 25, 100)]})
         self.assertEqual(self.pack["K"], {"alchemy": [(50, 10, 500)]})
+
+    def test_farm_needs_ten_windows(self):
+        """As many as the app and the addon ask for: a spot is listed by all or by none."""
+        b = builds()
+        for npc, n in (("203", 9), ("204", 10)):
+            b[NEW]["loot"]["sources"][f"npc:{npc}"] = {"windows": n, "items": {"20": {"drops": n, "quantity": n}}, "positions": [pos(1429, 0.5, 0.5)]}
+        d = wp.build_pack(wp.merge(b), self.pack["meta"])["D"]
+        self.assertEqual(("c203" in d, "c204" in d), (False, True))
 
     def test_lua(self):
         text = wp.render(self.pack)

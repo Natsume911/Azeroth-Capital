@@ -172,6 +172,20 @@ function Q.OwnDeals()
 	return ns.Never and ns.Never.Without(out) or out
 end
 
+-- What a bargain is expected to earn, `n` of its units (all by default):
+-- the line's own profit (`p`, on `u` units, else on `n`: at the prices it
+-- was found at, after the cut and the deposits expected to be lost), a
+-- share of it for fewer; without one, as if every unit were bought at the
+-- most worth paying. The one figure of a bargain, and its order.
+function Q.DealProfit(l, n, cut)
+	n = tonumber(n) or tonumber(l.n) or 0
+	local p, units = tonumber(l.p), tonumber(l.u) or tonumber(l.n) or 0
+	if p and units > 0 then return math.floor(p * math.min(1, n / units) + 0.5), true end
+	local sell = tonumber(l.sell) or 0
+	local net = (l.vendor or l.de) and sell or math.floor(sell * (1 - (cut or ns.Guard.Cut())))
+	return (net - (tonumber(l.max) or 0)) * n, false
+end
+
 function Q.Deals()
 	if ns.AppData() then return Q.AppDeals() end
 	return Q.OwnDeals()
@@ -328,7 +342,8 @@ function Q.BuyList()
 		if positive(l.max) and positive(l.n) then
 			local need = fits(l.n - (ledger.bought[l.i] or 0), l.max)
 			if need > 0 then
-				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k), de = l.de and true or nil }
+				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k), de = l.de and true or nil,
+					n = l.n, p = tonumber(l.p), u = tonumber(l.u), vendor = l.vendor and true or nil }
 			end
 		end
 	end
@@ -407,30 +422,43 @@ Q.FindInBags = findInBags
 -- merchant pays, after the cut, and four fifths of the usual price) nor
 -- above a ceiling (one and a half times the usual price), and no more
 -- than a day's sales when the addon knows them, what is on sale of it
--- already (Auctions.lua) counted in.
+-- already (Auctions.lua) counted in. While someone sells it low, the price
+-- is the one held (Guard.lua G.Hold); once two auctions at it expired, the
+-- market's, whatever the usual price.
 Q.FLOOR = 0.8
+
+-- The band to post an item at `ask` in without the app: { min, normal, max,
+-- market = the market's price when `normal` is one held }, nil when the
+-- price is out of it.
+local function ownBand(itemID, ask, source)
+	local G = ns.Guard
+	local usual = ns.Usual and ns.Usual(itemID)
+	local least = G.MerchantFloor(G.VendorPrice(itemID), G.Cut()) or 0
+	local hold = G.HOLD_SOURCES[source or ""] and G.Hold(itemID, ask) or nil
+	if not hold and usual and ask < usual * G.HOLD_UNDER and G.Expired(itemID) >= G.HOLD_TRIES then usual = nil end
+	local normal = hold and hold.price or ask
+	local min = math.max(math.floor((usual or ask) * Q.FLOOR), least)
+	local max = math.floor((usual or ask) * (ns.USUAL_CEILING or 1.5) + 0.5)
+	if min > normal or normal > max then return nil end
+	return { min = min, normal = normal, max = max, market = hold and ask or nil }
+end
 function Q.OwnPosts()
 	local G, T = ns.Guard, ns.Terminal
 	local out = {}
 	if not (G and T and T.LocalStock) then return out end
-	local cut = G.Cut()
 	local onSale
 	for _, l in ipairs(T.LocalStock()) do
 		if l.action == "sell" then
-			local ask, _, sold = G.Ask(l.i)
-			local usual = ns.Usual(l.i)
-			local vendor = G.VendorPrice(l.i)
-			if ask and ask > 0 then
-				local min = math.floor((usual or ask) * Q.FLOOR)
-				if vendor and vendor > 0 then min = math.max(min, G.MerchantFloor(vendor, cut)) end
-				local max = usual and math.floor(usual * ns.USUAL_CEILING + 0.5) or math.floor(ask * ns.USUAL_CEILING + 0.5)
+			local ask, _, sold, source = G.Ask(l.i)
+			local band = ask and ask > 0 and ownBand(l.i, ask, source)
+			if band then
 				local n = l.n
 				if sold and sold > 0 then
 					onSale = onSale or (ns.Auctions and ns.Auctions.OnSale and ns.Auctions.OnSale()) or {}
 					n = math.min(n, math.max(1, math.floor(sold)) - (onSale[l.i] or 0))
 				end
-				if n > 0 and min <= ask and ask <= max then
-					out[#out + 1] = { i = l.i, n = n, min = min, normal = ask, max = max, name = l.name }
+				if n > 0 then
+					out[#out + 1] = { i = l.i, n = n, min = band.min, normal = band.normal, max = band.max, market = band.market, name = l.name }
 				end
 			end
 		end
@@ -447,16 +475,10 @@ function Q.ResetLots()
 		local id, lots = tonumber(l.i), tonumber(l.lots) or 0
 		if id and lots > 0 and G then
 			local size = math.max(1, math.ceil(((tonumber(l.n) or 0) + (tonumber(l.h) or 0)) / lots))
-			local ask = G.Ask(id)
-			if ask and ask > 0 then
-				local usual = ns.Usual and ns.Usual(id)
-				local min = math.floor((usual or ask) * Q.FLOOR)
-				local vendor = G.VendorPrice(id)
-				if vendor and vendor > 0 then min = math.max(min, G.MerchantFloor(vendor, G.Cut())) end
-				local max = math.floor((usual or ask) * (ns.USUAL_CEILING or 1.5) + 0.5)
-				if min <= ask and ask <= max then
-					out[#out + 1] = { i = id, n = size, min = min, normal = ask, max = max, name = l.name, reset = true }
-				end
+			local ask, _, _, source = G.Ask(id)
+			local band = ask and ask > 0 and ownBand(id, ask, source)
+			if band then
+				out[#out + 1] = { i = id, n = size, min = band.min, normal = band.normal, max = band.max, market = band.market, name = l.name, reset = true }
 			end
 		end
 	end
@@ -521,13 +543,15 @@ Q.Spare = spare
 -- would buy again is not posted (Native.lua N.Spare). `left`: the units
 -- the plan or the lot still has, before the bags' count (nil without one).
 function Q.PostList()
+	-- (`market`: today's price when `normal` is one held over it, what the
+	-- units are worth: a price asked is not a sale.)
 	local list = {}
 	local held = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
 	if not ns.AppData() then
 		for _, l in ipairs(Q.OwnPosts()) do
 			local slot, count = findInBags(l.i)
 			if slot and count > 0 and not held[l.i] and not kept(l.i) then
-				list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = math.min(l.n, count), min = l.min, normal = l.normal, max = l.max }
+				list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = math.min(l.n, count), min = l.min, normal = l.normal, max = l.max, market = l.market }
 			end
 		end
 		return list
@@ -544,7 +568,7 @@ function Q.PostList()
 		-- (Posted whole since the plan: nothing left of it, and no reset lot.)
 		if band then seen[l.i] = true end
 		if slot and qty > 0 and band and not held[l.i] and not kept(l.i) then
-			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = qty, min = l.min, normal = l.normal, max = l.max, k = tonumber(l.k),
+			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = qty, min = l.min, normal = l.normal, max = l.max, market = tonumber(l.market), k = tonumber(l.k),
 				left = positive(l.n) and l.n - (posted[l.i] or 0) or nil }
 		end
 	end
@@ -553,7 +577,7 @@ function Q.PostList()
 		local slot, count = findInBags(l.i)
 		local qty = math.min(l.n - (today[l.i] or 0), spare(l.i, count))
 		if slot and qty > 0 and not seen[l.i] and not held[l.i] and not kept(l.i) then
-			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name) .. ns.T(" (lotto del reset)", " (reset lot)"), need = qty, min = l.min, normal = l.normal, max = l.max, reset = true,
+			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name) .. ns.T(" (lotto del reset)", " (reset lot)"), need = qty, min = l.min, normal = l.normal, max = l.max, market = l.market, reset = true,
 				left = l.n - (today[l.i] or 0) }
 		end
 	end
@@ -917,13 +941,22 @@ Q.Analyse = analyse
 -- (going under `competitor`, the cheapest price others ask, would take the
 -- price under the floor: the plan's minimum, else three quarters of the
 -- market value; at Blackwater never Auctionator's, which mixes the
--- neutral house's prices with the faction's, as Guard.lua valueHere) or
+-- neutral house's prices with the faction's, as Guard.lua valueHere),
+-- "dip" (someone is selling low, Guard.lua G.Hold: going down with him
+-- costs more than waiting; the usual price in place of the floor) or
 -- "soon" (the units others sell under yours, `ahead`, are no more than a
 -- quarter of a day's sales: they sell soon anyway). Also the floor and
 -- the sales a day. The Auctions tab's labels say the same
 -- (NativeAuction.lua).
 function Q.Hold(itemID, competitor, ahead)
-	local market, _, sold = ns.GetPrice(itemID)
+	local lowest, market, sold = ns.GetPrice(itemID)
+	market = market or lowest
+	-- (The first real price: a unit or two far under the rest are no dump.)
+	local G = ns.Guard
+	local book, from = nil, nil
+	if G and G.BookFor then book, from = G.BookFor(itemID, sold) end
+	local hold = G and G.Hold and G.Hold(itemID, from and book and book.first or competitor)
+	if hold and hold.kind == "dip" then return "dip", hold.usual, sold end
 	if market and ns.CurrentHouse and ns.CurrentHouse() == "neutral" and ns.PriceSource and ns.PriceSource(itemID) == "auctionator" then market = nil end
 	local floor = market and math.floor(market * 0.75) or nil
 	for _, l in ipairs(ns.Lists().posts or {}) do

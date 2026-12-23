@@ -30,6 +30,9 @@ pub const CRUMBS: &str = "crumbs";
 /// Gear the game never lets be disenchanted, bought to disenchant (the
 /// engine's list, or the game client's own word read by the addon).
 pub const NEVER: &str = "never";
+/// A craft that pays at today's price only, not at the product's usual one
+/// ([`crate::crafting::shown_profit`]); the plan of the day says it.
+pub const ONLY_TODAY: &str = "today";
 
 /// The signs of one line: its kind (`disenchant` for gear bought to
 /// disenchant; the others need no kind), the item it buys, crafts or sells,

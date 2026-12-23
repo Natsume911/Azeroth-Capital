@@ -7,12 +7,13 @@
 //!
 //! What the activities are made of, here:
 //!
-//! * **Farm spots** ([`Engine::farm_index`], with the spots of a gathering
-//!   skill the character lacks for the lever): the character's own pace on
-//!   the spot when measured; else its pace on other spots of the same kind
-//!   (kills its own; gatherings and fishing every character's of the
-//!   account, a node's pace depending less on the class); else not
-//!   measured, and the plan measures first. Never a guessed pace.
+//! * **The spots the character farmed** ([`Engine::farm_index`]'s
+//!   `farmed`), wherever they are, by what its own sessions there made at
+//!   its faction's auction house. No other spot ever counts in the odds:
+//!   nothing farmed yet, no odds, and the plan measures first. A spot of
+//!   the farm list that may make more is an offer beside them.
+//! * **The herbs and veins of a gathering skill it lacks**, for the lever,
+//!   at the account's gathering pace.
 //! * **What the bags hold**: the junk a merchant buys (one trip).
 //! * **The rungs that need gold**: Today's plan worked out as if the
 //!   character had the goal's gold ([`Engine::today_at`]): its crafts,
@@ -20,8 +21,8 @@
 //!   stock, each with the house's demand already in its quantity, its
 //!   minutes (the addon's hand-measured ones for a trip it does not time),
 //!   the gold it ties up and the days its gold takes to come back.
-//! * **The sessions**: when nothing to farm is measured, the real gold an
-//!   hour of the sessions checked.
+//! * **The sessions**: when no spot is measured, the real gold an hour of
+//!   the sessions checked.
 //!
 //! The goal is kept per character in the settings (`goal.zero.<id>`), and
 //! so are the sessions checked (`goal.cp.<id>`): the addon checks each
@@ -42,7 +43,6 @@ use capital_core::item::Quality;
 use capital_core::ladder::{self as l, Activity, Basis, Checkpoint, Chip, LadderInput, Place, Repeat, Rung};
 use capital_core::market::MarketKey;
 use capital_core::money::Copper;
-use capital_core::session;
 use capital_core::{Timestamp, DAY};
 
 use crate::analysis::{coins, tr};
@@ -208,7 +208,8 @@ pub struct GoalOddsView {
     /// The goal in one line: "100g by 13 December: 35% · likely by 19
     /// December" ("farm 10 minutes and I'll tell you the odds" before a
     /// pace is measured); the sentence beside it when there is more to say
-    /// ("With this plan it is not likely even in 120 days.", there
+    /// ("With this plan it is not likely even in 120 days.", said only
+    /// of a plan with a spot farmed; a spot that may make more; there
     /// already, the deadline passed).
     pub headline: String,
     pub sentence: String,
@@ -488,9 +489,9 @@ impl Engine {
         let chip = self.zero_goal_spec(&c.id)?.and_then(|s| Chip::parse(&s.chip)).unwrap_or(Chip::Usual);
         let (days, known, played, today_minutes) = self.goal_play(&c.id, now)?;
         let r = l::realisation(&self.goal_checkpoints(&c.id)?);
-        let acts: Vec<Activity> = self.goal_activities(&settings, market, &c, price, &r, now)?.into_iter().map(|(a, _)| a).collect();
+        let acts: Vec<Activity> = self.goal_activities(&settings, market, &c, price, &r, now)?.0.into_iter().map(|(a, _)| a).collect();
         let longest = *l::DEADLINE_DAYS.last().unwrap_or(&30);
-        let days = if l::to_measure(&acts).is_some() {
+        let days = if !l::measured(&acts) {
             14
         } else {
             let mut input = LadderInput::new(acts, c.money as f64, price as f64, longest, l::chip_minutes(chip, &days).0);
@@ -695,61 +696,54 @@ impl Engine {
         })
     }
 
-    /// The paces of each kind over the account's farming sessions, the
-    /// recent ones first ([`session::recency`]): kills the character's own,
-    /// gatherings and fishing every character's.
-    fn pooled_paces(&self, character_id: &str, now: Timestamp) -> Result<HashMap<&'static str, f64>> {
-        let sessions = self.db().farm_sessions(None, 0)?;
-        // The weighed count and time, and the real time (measured or not is
-        // what the real minutes say).
-        let mut sums: HashMap<&'static str, (f64, f64, i64)> = HashMap::new();
-        for (s, _) in &sessions {
-            for kind in ["kill", "gathering", "fishing"] {
-                let n = s.count_of(kind);
-                if n > 0 && (kind != "kill" || s.character_id == character_id) {
-                    let e = sums.entry(kind).or_default();
-                    let w = session::recency(s.ended_at, now);
-                    e.0 += n as f64 * w;
-                    e.1 += s.active_secs as f64 * w;
-                    e.2 += s.active_secs;
-                }
-            }
-        }
-        Ok(sums.into_iter().filter(|(_, (_, t, real))| *t > 0.0 && session::pace(1, *real).is_some()).map(|(k, (n, t, _))| (k, n * 3_600.0 / t)).collect())
-    }
-
     /// The character's activities ([module docs](self)), with what each
-    /// shows.
-    fn goal_activities(&self, settings: &Settings, market: &MarketKey, c: &Character, target: Copper, r: &l::Realisation, now: Timestamp) -> Result<Vec<(Activity, Shown)>> {
+    /// shows, and the spot that may make more ([`better_spot`]).
+    fn goal_activities(&self, settings: &Settings, market: &MarketKey, c: &Character, target: Copper, r: &l::Realisation, now: Timestamp) -> Result<(Vec<(Activity, Shown)>, Option<String>)> {
         let mut out: Vec<(Activity, Shown)> = Vec::new();
-        // The farm spots.
-        let pooled = self.pooled_paces(&c.id, now)?;
-        let index = self.farm_index_with(market, Some(&c.id), now, true)?;
-        for spot in &index.spots {
-            let (kind, pace_kind) = match spot.kind.as_str() {
-                "herbalism" | "mining" => ("gather", "gathering"),
-                "fishing" => ("fish", "fishing"),
-                _ => ("farm", "kill"),
+        // The spots it farmed, at its faction's house whatever house is
+        // looked at: Blackwater open for a minute changes no odds.
+        let home = c.home_market().unwrap_or_else(|| market.clone());
+        let index = self.farm_index_with(&home, Some(&c.id), now, true)?;
+        let named = |kind: &str, name: &str, place: &crate::world::WorldPlace| -> (&'static str, Shown) {
+            let (kind, what) = match kind {
+                "herbalism" | "mining" | "skinning" => ("gather", trf(settings, "Raccogli {name}", "Gather {name}", &[("name", &name)])),
+                "fishing" => ("fish", trf(settings, "Pesca a {name}", "Fish in {name}", &[("name", &name)])),
+                _ => ("farm", trf(settings, "Farma {name}", "Farm {name}", &[("name", &name)])),
             };
-            let (pace, basis) = match spot.pace {
-                Some(p) => (Some(p), Basis::MeasuredHere),
-                None => (pooled.get(pace_kind).copied(), Basis::MeasuredElsewhere),
-            };
-            let mut a = l::farm_activity(&format!("farm:{}", spot.key), kind, pace, spot.per_kill, spot.cap_kills, spot.after_cap, basis);
-            a.needs = spot.needs.clone();
-            a.evidence = spot.pace_sessions;
-            let what = match kind {
-                "gather" => trf(settings, "Raccogli {name}", "Gather {name}", &[("name", &spot.name)]),
-                "fish" => trf(settings, "Pesca a {name}", "Fish in {name}", &[("name", &spot.name)]),
-                _ => trf(settings, "Farma {name}", "Farm {name}", &[("name", &spot.name)]),
-            };
-            let location = match (&spot.place.zone, spot.place.x, spot.place.y) {
+            let location = match (&place.zone, place.x, place.y) {
                 (Some(z), Some(x), Some(y)) => format!("{z} {x:.1}, {y:.1}"),
                 (Some(z), _, _) => z.clone(),
                 _ => String::new(),
             };
-            out.push((a, Shown { what, location, item_id: 0, name: Some(spot.name.clone()) }));
+            (kind, Shown { what, location, item_id: 0, name: Some(name.to_string()) })
+        };
+        for spot in index.farmed.iter().filter(|f| f.per_hour.is_some()) {
+            let (kind, shown) = named(&spot.kind, &spot.name, &spot.place);
+            let mut a = l::farm_activity(&format!("farm:{}", spot.key), kind, spot.pace, spot.per_kill, spot.cap_kills, spot.after_cap, Basis::MeasuredHere);
+            a.evidence = spot.sessions;
+            out.push((a, shown));
         }
+        // Nothing farmed yet: the spots to measure, the best first (any
+        // creature of its level without the catalogue).
+        if out.is_empty() {
+            for spot in index.spots.iter().filter(|s| s.needs.is_none()) {
+                let (kind, shown) = named(&spot.kind, &spot.name, &spot.place);
+                out.push((l::farm_activity(&format!("farm:{}", spot.key), kind, None, spot.per_kill, spot.cap_kills, spot.after_cap, Basis::Unmeasured), shown));
+            }
+            if out.is_empty() {
+                let (kind, shown) = named("creature", &tr(settings, "creature del tuo livello", "creatures of your level"), &Default::default());
+                out.push((l::farm_activity("farm:any", kind, None, 0, None, None, Basis::Unmeasured), shown));
+            }
+        }
+        // The herbs and veins of the professions it lacks, for the lever.
+        let gathering = self.pooled_paces(&c.id, c.level.max(1), now)?.get("gathering").copied();
+        for spot in index.spots.iter().filter(|s| s.needs.is_some() && !index.farmed.iter().any(|f| f.key == s.key && f.per_hour.is_some())) {
+            let (kind, shown) = named(&spot.kind, &spot.name, &spot.place);
+            let mut a = l::farm_activity(&format!("farm:{}", spot.key), kind, gathering, spot.per_kill, spot.cap_kills, spot.after_cap, Basis::MeasuredElsewhere);
+            a.needs = spot.needs.clone();
+            out.push((a, shown));
+        }
+        let offer = better_spot(settings, &index);
         // The junk in the bags, to a merchant.
         let items: HashMap<u32, capital_core::item::ItemInfo> = self.db().items()?.into_iter().map(|i| (i.id, i)).collect();
         let (mut junk, mut n) = (0i64, 0u32);
@@ -829,15 +823,15 @@ impl Engine {
                 out.push((a, Shown { what, location, item_id: line.item_id, name: None }));
             }
         }
-        // Nothing to farm measured: the sessions' real gold an hour.
+        // No spot measured: the sessions' real gold an hour.
         let acts: Vec<Activity> = out.iter().map(|(a, _)| a.clone()).collect();
-        if l::to_measure(&acts).is_some() || acts.is_empty() {
+        if !l::measured(&acts) {
             if let Some(s) = l::sessions_activity(r, r.sessions) {
                 out.retain(|(a, _)| !(a.repeat == Repeat::Hourly && a.per_hour.is_none()));
                 out.push((s, Shown { what: tr(settings, "Gioca come nelle tue sessioni", "Play as in your sessions"), ..Default::default() }));
             }
         }
-        Ok(out)
+        Ok((out, offer))
     }
 
     /// A character's goal with its plan, odds, levers and next steps
@@ -857,7 +851,7 @@ impl Engine {
         let r = l::realisation(&cps);
         let deadline = spec.set_at + i64::from(spec.days) * DAY;
         let days_left = ((deadline - now) as f64 / DAY as f64).ceil().max(0.0) as u32;
-        let pairs = self.goal_activities(&settings, market, &c, spec.target, &r, now)?;
+        let (pairs, offer) = self.goal_activities(&settings, market, &c, spec.target, &r, now)?;
         let acts: Vec<Activity> = pairs.iter().map(|(a, _)| a.clone()).collect();
         let shown: Vec<&Shown> = pairs.iter().map(|(_, s)| s).collect();
         let mut input = LadderInput::new(acts.clone(), c.money as f64, spec.target as f64, days_left.max(1), minutes);
@@ -983,11 +977,16 @@ impl Engine {
                 match odds.likely_day {
                     Some(d) => (
                         trf(&settings, "{goal} {by}: {pct} · probabile {likely}", "{goal} {by}: {pct} · likely {likely}", &[("goal", &goal), ("by", &by), ("pct", &pct), ("likely", &by_words(&settings, now, end_of_day(now, d)))]),
-                        String::new(),
+                        offer.unwrap_or_default(),
                     ),
                     None => (
                         trf(&settings, "{goal} {by}: {pct}", "{goal} {by}: {pct}", &[("goal", &goal), ("by", &by), ("pct", &pct)]),
-                        trf(&settings, "Con questo piano non è probabile nemmeno in {days} giorni.", "With this plan it is not likely even in {days} days.", &[("days", &l::HORIZON)]),
+                        // Said only of a plan with a spot farmed.
+                        if acts.iter().any(|a| a.basis == Basis::MeasuredHere) {
+                            trf(&settings, "Con questo piano non è probabile nemmeno in {days} giorni.", "With this plan it is not likely even in {days} days.", &[("days", &l::HORIZON)])
+                        } else {
+                            trf(&settings, "Farma {minutes} minuti e rifaccio il conto col tuo ritmo.", "Farm for {minutes} minutes and I'll work it out again at your pace.", &[("minutes", &(l::MEASURE_MINUTES as i64))])
+                        },
                     ),
                 }
             };
@@ -1124,7 +1123,7 @@ impl Engine {
         let (days, _, _, today_minutes) = self.goal_play(&c.id, now)?;
         let (minutes, _) = l::chip_minutes(chip, &days);
         let r = l::realisation(&self.goal_checkpoints(&c.id)?);
-        let pairs = self.goal_activities(&settings, market, &c, spec.target, &r, now)?;
+        let (pairs, _) = self.goal_activities(&settings, market, &c, spec.target, &r, now)?;
         let acts: Vec<Activity> = pairs.iter().map(|(a, _)| a.clone()).collect();
         let shown: Vec<&Shown> = pairs.iter().map(|(_, s)| s).collect();
         let deadline = spec.set_at + i64::from(spec.days) * DAY;
@@ -1159,8 +1158,23 @@ impl Engine {
         if let Some(i) = measure {
             day.insert(0, l::Block { activity: i, key: realised[i].key.clone(), minutes: l::MEASURE_MINUTES, gold: None, capital: 0.0 });
         }
-        l::next_steps(&day, &realised, chip, 0.0, n).into_iter().map(|s| step_view(settings, &s, acts, shown)).collect()
+        l::next_steps(&day, &realised, chip, 0.0, n, &[]).into_iter().map(|s| step_view(settings, &s, acts, shown)).collect()
     }
+}
+
+/// The spot of the farm list that may make more an hour than the best the
+/// character measured (each by how sure it is), worth ten minutes: beside
+/// the odds, never in them. `None` without, or with nothing measured
+/// (Goal.lua `G.Offer`).
+fn better_spot(settings: &Settings, index: &crate::world::FarmIndex) -> Option<String> {
+    let best = index.farmed.iter().filter_map(|f| f.per_hour).max()?;
+    let sure = |basis: &str| if basis == "yours" { capital_core::world::SURE_YOURS } else { capital_core::world::SURE_TYPICAL };
+    let s = index.spots.iter().find(|s| s.needs.is_none() && s.basis != "here" && s.hour as f64 * sure(&s.basis) > best as f64)?;
+    let spot = match &s.place.zone {
+        Some(z) => format!("{} · {z}", s.name),
+        None => s.name.clone(),
+    };
+    Some(trf(settings, "Forse rende di più: {spot}. Provalo 10 minuti.", "This may pay more: {spot}. Try it for 10 minutes.", &[("spot", &spot)]))
 }
 
 /// A step in words ([`GoalStepView::text`]).
@@ -1207,6 +1221,7 @@ fn step_view(settings: &Settings, s: &l::Step, acts: &[Activity], shown: &[&Show
 #[cfg(test)]
 mod tests {
     use super::*;
+    use capital_core::session;
     use crate::goal::day_words;
 
     const NOW: i64 = 1_796_400_000;
@@ -1280,13 +1295,13 @@ mod tests {
         e.set_zero_goal(&id, 100 * G, 7, "usual", NOW).unwrap();
         let v = e.zero_goal(&m, Some(&id), NOW).unwrap().unwrap();
         assert_eq!((v.gold, v.target, v.days_left), (1, 100 * G, 7));
-        // The farm spots: the stalker at the character's own pace, the
-        // golem at the pace measured elsewhere; never a guessed pace.
+        // The spots farmed: the stalkers at what the character's sessions
+        // made there; the golem, never farmed, is not in the odds.
         let stalker = v.activities.iter().find(|a| a.what.contains("Thistle Stalker")).expect("the stalker");
         assert_eq!((stalker.basis.as_str(), stalker.evidence), ("measured_here", 3));
         assert!(stalker.source.starts_with("your pace here (3 sessions)"), "{}", stalker.source);
-        let golem = v.activities.iter().find(|a| a.what.contains("Ironstone Golem")).expect("the golem");
-        assert_eq!(golem.basis, "measured_elsewhere");
+        assert!(!v.activities.iter().any(|a| a.what.contains("Ironstone Golem")), "{:?}", v.activities);
+        assert!(v.activities.iter().filter(|a| a.kind == "farm" || a.kind == "gather" && a.needs.is_none()).all(|a| a.basis == "measured_here"));
         assert!(v.activities.iter().filter(|a| a.repeat == "hourly").all(|a| a.per_hour.is_some()));
         // The rungs that need gold are there, from Today's plan at the goal's gold.
         assert!(v.activities.iter().any(|a| a.rung != "zero" && a.capital_hour > 0), "{:?}", v.activities.iter().map(|a| (&a.kind, &a.rung)).collect::<Vec<_>>());
@@ -1308,9 +1323,14 @@ mod tests {
         assert!(v.odds.headline.starts_with(&format!("100g by {}: {}", day_words(v.deadline, "en"), v.odds.percent)), "{}", v.odds.headline);
         assert_eq!(v.odds.percent, percent_words(v.odds.p, "en"));
         match v.odds.likely_date {
-            Some(d) => assert!(d > NOW && v.odds.headline.ends_with(&format!(" · likely {}", by_words(&e.settings().unwrap(), NOW, d))) && v.odds.sentence.is_empty(), "{}", v.odds.headline),
+            Some(d) => assert!(d > NOW && v.odds.headline.ends_with(&format!(" · likely {}", by_words(&e.settings().unwrap(), NOW, d))) && !v.odds.sentence.contains("not likely"), "{}", v.odds.headline),
             None => assert_eq!(v.odds.sentence, "With this plan it is not likely even in 120 days."),
         }
+        // The same odds with the other house looked at: farming is valued at
+        // the character's faction's.
+        let farm = |v: &ZeroGoalView| v.activities.iter().filter(|a| a.basis == "measured_here").map(|a| (a.key.clone(), a.per_hour)).collect::<Vec<_>>();
+        let w = e.zero_goal(&m.with_house(capital_core::market::House::Neutral), Some(&id), NOW).unwrap().unwrap();
+        assert_eq!(farm(&w), farm(&v));
         // The levers, and the best when one helps.
         assert!(v.levers.iter().any(|l| l.lever == "more_time" && l.minutes == Some(90.0)), "{:?}", v.levers);
         if let Some(b) = &v.best_lever {
@@ -1504,10 +1524,35 @@ mod tests {
         assert!(v.steps[0].measure && v.steps[0].text.starts_with("Measure: "), "{}", v.steps[0].text);
         // A herb node it lacks the skill for: offered for the lever only.
         assert!(v.activities.iter().filter(|a| a.kind == "gather").all(|a| a.needs.as_deref() == Some("herbalism")));
+        // What it can do once without gold is never "not likely even in 120
+        // days": nothing farmed, no verdict.
+        assert!(!v.odds.headline.contains('%'), "{}", v.odds.headline);
         // A session checked: its real gold an hour stands in.
         e.add_goal_checkpoints("demo-twin", &[l::checkpoint(NOW - 3_600, 40.0, 4 * G, None, 45.0).unwrap()], NOW).unwrap();
         let v = e.zero_goal(&m, Some("demo-twin"), NOW).unwrap().unwrap();
         assert!(v.odds.measurable && v.activities.iter().any(|a| a.basis == "sessions" && a.per_hour == Some(6 * G)), "{:?}", v.activities);
+        // A goal far off on those sessions alone: farm and it is worked out
+        // again, not "not likely even in 120 days".
+        e.set_zero_goal("demo-twin", 9_999 * G, 7, "short", NOW).unwrap();
+        let v = e.zero_goal(&m, Some("demo-twin"), NOW).unwrap().unwrap();
+        assert_eq!((v.odds.likely_day, v.odds.sentence.as_str()), (None, "Farm for 10 minutes and I'll work it out again at your pace."));
+    }
+
+    /// A spot of the list that may make more than the best one farmed is
+    /// offered beside the odds, never counted in them.
+    #[test]
+    fn a_better_spot_is_an_offer_not_part_of_the_odds() {
+        use crate::world::{FarmIndex, FarmSpot, FarmedSpot, WorldPlace};
+        let s = Settings { language: "en".into(), ..Default::default() };
+        let spot = |name: &str, hour: i64, basis: &str| FarmSpot { name: name.into(), hour, basis: basis.into(), place: WorldPlace { zone: Some("Duskwood".into()), ..Default::default() }, ..Default::default() };
+        let farmed = |hour: Option<i64>| vec![FarmedSpot { per_hour: hour, ..Default::default() }];
+        let index = |spots: Vec<FarmSpot>, hour| FarmIndex { spots, farmed: farmed(hour), ..Default::default() };
+        let better = |i: &FarmIndex| better_spot(&s, i);
+        assert_eq!(better(&index(vec![spot("Demo Wolf", 2_000, "typical")], Some(1_000))).as_deref(), Some("This may pay more: Demo Wolf · Duskwood. Try it for 10 minutes."));
+        assert_eq!(better(&index(vec![spot("Demo Wolf", 1_400, "typical")], Some(1_000))), None, "arithmetic counts for two thirds");
+        assert!(better(&index(vec![spot("Demo Wolf", 1_400, "yours")], Some(1_000))).is_some());
+        assert_eq!(better(&index(vec![spot("Demo Wolf", 9_000, "here")], Some(1_000))), None, "farmed already");
+        assert_eq!(better(&index(vec![spot("Demo Wolf", 9_000, "typical")], None)), None, "nothing measured to compare with");
     }
 
     #[test]
@@ -1629,7 +1674,7 @@ mod tests {
     fn recent_sessions_count_more_in_the_pace_elsewhere() {
         let (e, _, _) = demo();
         let who = "demo-another".to_string();
-        let session = |days: i64, active_secs: i64, kills: u64| {
+        let session = |days: i64, active_secs: i64, kills: u64, level: Option<u32>| {
             let ended_at = NOW - days * 86_400;
             session::FarmSession {
                 character_id: who.clone(),
@@ -1639,17 +1684,23 @@ mod tests {
                 active_secs,
                 kills,
                 sources: vec![session::SessionSource { key: "c990701".into(), count: kills, coins: 0, items: vec![] }],
+                level,
                 ..Default::default()
             }
         };
-        e.db().upsert_farm_sessions(&[session(0, 300, 10)], "addon").unwrap();
-        assert_eq!(e.pooled_paces(&who, NOW).unwrap().get("kill"), None, "five minutes are no pace");
-        e.db().upsert_farm_sessions(&[session(0, 1_800, 60), session(14, 1_800, 30)], "addon").unwrap();
+        e.db().upsert_farm_sessions(&[session(0, 300, 10, None)], "addon").unwrap();
+        assert_eq!(e.pooled_paces(&who, 38, NOW).unwrap().get("kill"), None, "five minutes are no pace");
+        e.db().upsert_farm_sessions(&[session(0, 1_800, 60, None), session(14, 1_800, 30, None)], "addon").unwrap();
         let sessions: Vec<_> = e.db().farm_sessions(None, 0).unwrap().into_iter().filter(|s| s.0.character_id == who).collect();
         assert_eq!(sessions.len(), 3);
         // (The five minutes are in it too: 10 kills in 300 s today.)
         let want = (30.0 * 0.25 + 60.0 + 10.0) * 3_600.0 / (1_800.0 * 0.25 + 1_800.0 + 300.0);
-        let got = e.pooled_paces(&who, NOW).unwrap()["kill"];
+        let got = e.pooled_paces(&who, 38, NOW).unwrap()["kill"];
+        assert!((got - want).abs() < 1e-9, "{got} against {want}");
+        // The same at levels: those of ten levels below weigh a quarter.
+        e.db().upsert_farm_sessions(&[session(0, 300, 10, Some(38)), session(0, 1_800, 60, Some(38)), session(14, 1_800, 30, Some(28))], "addon").unwrap();
+        let want = (30.0 * 0.25 * 0.25 + 60.0 + 10.0) * 3_600.0 / (1_800.0 * 0.25 * 0.25 + 1_800.0 + 300.0);
+        let got = e.pooled_paces(&who, 38, NOW).unwrap()["kill"];
         assert!((got - want).abs() < 1e-9, "{got} against {want}");
     }
 

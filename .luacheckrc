@@ -25,6 +25,7 @@ globals = {
 	"AzerothCapitalDB", "AzerothCapitalAppData", "AzerothCapitalAPI",
 	-- (The starting prices of AzerothCapital_World: read once, then let go.)
 	"AzerothCapitalWorldPrices",
+	"AzerothCapitalWorldPace",
 	"SLASH_AZEROTHCAPITAL1", "SLASH_AZEROTHCAPITAL2",
 	"BINDING_HEADER_AZEROTHCAPITAL", "BINDING_NAME_AZEROTHCAPITAL_NEXT", "BINDING_NAME_AZEROTHCAPITAL_TERMINAL", "BINDING_NAME_AZEROTHCAPITAL_CLOSE",
 	"AzerothCapital_Next", "AzerothCapital_Terminal", "AzerothCapital_CloseAll",

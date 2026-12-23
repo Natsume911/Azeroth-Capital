@@ -16,9 +16,9 @@ import { gameAction } from "./Connect";
 import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
-/** "Disenchanted by Liraen: on average, estimate" (or "observed over 34"). */
+/** "Disenchanted by Liraen: on average, estimate" (and "34 of yours counted"). */
 function disenchantTitle(who: string | null, observed: number | null): string {
-  const basis = observed !== null ? Lf("in media, osservato su {observed} tuoi disincanti", "on average, observed over {observed} of your disenchants", { observed }) : L("in media, stima dalle regole del gioco", "on average, an estimate from the game's rules");
+  const basis = observed !== null ? Lf("in media, contati i tuoi disincanti: {observed}", "on average, your disenchants counted: {observed}", { observed }) : L("in media, stima dalle regole del gioco", "on average, an estimate from the game's rules");
   return who ? Lf("Lo disincanta {who}: {basis}.", "{who} disenchants it: {basis}.", { who, basis }) : Lf("Da disincantare: {basis}.", "To disenchant: {basis}.", { basis });
 }
 
@@ -497,6 +497,7 @@ function CraftDetail(p: { craft: Craft }) {
       <Panel title={L("Conti di una creazione", "Craft economics")} class="cr-inner">
         <div class="col cr-tight">
           {row(L("Prezzo di vendita unitario", "Unit sale price"), <Coins copper={craft.sale_unit} />)}
+          {craft.usual_unit !== null && row(craft.only_today ? L("Di solito si vende a", "It usually sells at") : L("Di solito si vende a (contato qui)", "It usually sells at (counted here)"), <Coins copper={craft.usual_unit} />)}
           <span title={Fmt.GLOSSARY.deposito()}>{row(L("Deposito perso atteso", "Expected deposit loss"), <Coins copper={craft.expected_deposit_loss} />)}</span>
           {row(L("Incassi all'asta (dopo il taglio della casa d'aste)", "Takings at auction (after the auction house cut)"), <Coins copper={craft.revenue_net} />)}
           {craft.merchant_net !== null && row(L("Dal mercante", "From a merchant"), <Coins copper={craft.merchant_net} />)}
@@ -504,7 +505,7 @@ function CraftDetail(p: { craft: Craft }) {
             <span title={disenchantTitle(craft.disenchanter, craft.disenchant_observed)}>
               {row(
                 craft.disenchant_observed !== null
-                  ? Lf("Disincantato (in media, osservato su {disenchant_observed})", "Disenchanted (on average, observed over {disenchant_observed})", { disenchant_observed: craft.disenchant_observed })
+                  ? Lf("Disincantato (in media, contati i tuoi: {disenchant_observed})", "Disenchanted (on average, yours counted: {disenchant_observed})", { disenchant_observed: craft.disenchant_observed })
                   : L("Disincantato (in media, stima)", "Disenchanted (on average, estimate)"),
                 <Coins copper={craft.disenchant_net} />,
               )}
@@ -527,6 +528,7 @@ function CraftDetail(p: { craft: Craft }) {
           </span>
           <Money copper={craft.profit} signed />
         </div>
+        {craft.only_today && <div class="small faint">{L("Rende solo al prezzo di oggi.", "It pays only at today's price.")}</div>}
       </Panel>
       {craft.warnings.some((w) => w !== "estimated_prices") && <WarningChips codes={craft.warnings} />}
     </div>

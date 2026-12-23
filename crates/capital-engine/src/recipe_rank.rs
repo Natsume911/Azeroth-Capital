@@ -229,6 +229,11 @@ fn drop_words(settings: &Settings, sources: usize, best: f64) -> String {
 }
 
 /// Why a recipe never pays back: "Never: every craft loses 19s 65c."
+/// Why a craft that pays at today's price only has no figure to count on.
+pub(crate) fn only_today_words(settings: &Settings, usual: Option<i64>) -> String {
+    trf(settings, "Rende solo al prezzo di oggi: di solito si vende a {usual}.", "It pays only at today's price: it usually sells at {usual}.", &[("usual", &coins(&settings.language, usual.unwrap_or(0)))])
+}
+
 fn never(settings: &Settings, profit: i64) -> String {
     if profit < 0 {
         trf(settings, "Mai: ogni creazione perde {profit}.", "Never: every craft loses {profit}.", &[("profit", &coins(&settings.language, -profit))])
@@ -574,6 +579,7 @@ impl Engine {
         let (daily, daily_why) = match (e.complete, crafts_a_day) {
             (false, _) => (None, unpriced.clone()),
             (true, None) => (None, no_sales.clone()),
+            (true, Some(_)) if e.only_today => (Some(0), only_today_words(s, e.usual_unit)),
             (true, Some(c)) => (Some((e.profit as f64 * c).round() as i64), format!("{} × {} {}.", rate_words(c), money(&s.language, e.profit), tr(s, "a creazione", "a craft"))),
         };
 
@@ -619,8 +625,9 @@ impl Engine {
                 (Some(n as u32), why)
             }
         };
-        let weekly = weekly_crafts.map(|n| e.profit.saturating_mul(i64::from(n)));
+        let weekly = weekly_crafts.map(|n| if e.only_today { 0 } else { e.profit.saturating_mul(i64::from(n)) });
         let weekly_why = match weekly_crafts {
+            Some(_) if e.only_today => only_today_words(s, e.usual_unit),
             Some(n) => trf(s, "{weekly_why}: {n} creazioni intere × {profit} a creazione.", "{weekly_why}: {n} whole crafts × {profit} a craft.", &[("weekly_why", &weekly_why), ("n", &n), ("profit", &money(&s.language, e.profit))]),
             None => weekly_why,
         };
@@ -660,6 +667,7 @@ impl Engine {
             match (src.price, profit, crafts_a_day.filter(|c| *c > 0.0)) {
                 (_, None, _) => (None, unpriced.clone()),
                 (_, Some(p), _) if p <= 0 => (None, never(s, p)),
+                (_, Some(_), _) if e.only_today => (None, only_today_words(s, e.usual_unit)),
                 (None, _, _) => (
                     None,
                     match src.source {

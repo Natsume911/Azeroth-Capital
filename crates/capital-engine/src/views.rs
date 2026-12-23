@@ -155,10 +155,15 @@ pub struct DisenchantView {
     /// prices and how many (`None` until the addon recorded one).
     #[serde(default)]
     pub observed: Option<(i64, u32)>,
-    /// The value that counts in the deals and the craft's outlet: the
-    /// average once the band has 20, else the estimate.
+    /// The value that counts, here, in the deals and in the craft's outlet:
+    /// the estimate and the player's own together
+    /// ([`capital_core::disenchant::expected_with_observed`]).
     #[serde(default)]
     pub counted: Option<i64>,
+    /// The player's own contradict the rules
+    /// ([`capital_core::disenchant::contradicted`]).
+    #[serde(default)]
+    pub rules_dropped: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -357,14 +362,14 @@ impl Engine {
         // Gear: disenchanted at the house's prices of its results.
         let observed = db.disenchant_bands()?;
         let disenchant = book.as_ref().and_then(|(_, b)| {
-            let (value, skill, counted, _) = capital_core::disenchant::counted_in(b, &item, &observed)?;
-            let names = value.yields.iter().map(|y| b.name(y.item_id)).collect();
+            let c = capital_core::disenchant::counted_in(b, &item, &observed)?;
+            let names = c.value.yields.iter().map(|y| b.name(y.item_id)).collect();
             // The player's own, whatever their number (the page says it).
             let (quality, gear, level) = capital_core::disenchant::gear_of(&item)?;
             let own = capital_core::disenchant::band(quality, gear, level)
                 .and_then(|k| observed.get(&k))
                 .and_then(|band| Some((capital_core::disenchant::observed_value(band, |id| capital_core::disenchant::unit_here(b, id))?, band.n)));
-            Some(DisenchantView { value, skill, names, observed: own, counted })
+            Some(DisenchantView { value: c.value, skill: c.skill, names, observed: own, counted: c.expected, rules_dropped: c.dropped })
         });
         let sales_week = item_sales_week(&db, market, item_id, now)?;
         // The house's check of the pull back toward the week, for the group

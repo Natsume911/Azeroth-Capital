@@ -567,6 +567,22 @@ pub struct ScannedItem {
     pub market_value: i64,
     /// (unit price, units), cheapest first.
     pub levels: Vec<(i64, u64)>,
+    /// Its versions on sale ("of the Bear"…), when the scan kept them apart:
+    /// the figures above count every version together.
+    pub variants: Vec<ScannedVariant>,
+}
+
+/// One version of a piece of gear in the scan, under its key as the app
+/// writes it (`s:<suffix>`, `b:<bonus ids>`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScannedVariant {
+    pub variant: String,
+    pub min_unit: i64,
+    pub quantity: u64,
+    pub auctions: u32,
+    pub market_value: i64,
+    /// (unit price, units), cheapest first.
+    pub levels: Vec<(i64, u64)>,
 }
 
 /// The addon's own health, for the app's Settings.
@@ -1692,6 +1708,7 @@ fn farm_record(character_id: &str, farm: &LuaTable, out: &mut AddonExport) {
             .unwrap_or_default();
         sources.sort_by(|a, b| a.key.cmp(&b.key));
         let kills = sources.iter().filter(|x| matches!(SourceKey::parse(&x.key), Some(SourceKey::Creature(_)))).map(|x| x.count).sum();
+        let level = int(s, "l").filter(|l| (1..=100).contains(l));
         out.farm_sessions.push(FarmSession {
             character_id: character_id.to_string(),
             started_at,
@@ -1703,6 +1720,10 @@ fn farm_record(character_id: &str, farm: &LuaTable, out: &mut AddonExport) {
             xp: int(s, "x").filter(|x| (0..100_000_000).contains(x)).unwrap_or(0),
             repairs: int(s, "r").filter(|r| (1..1_000_000_000).contains(r)),
             sources,
+            level: level.map(|l| l as u32),
+            // Kept with the level since the same version: without it nobody
+            // noted whether there was a group.
+            group: level.map(|_| int(s, "g") == Some(1)),
         });
     }
     if let Some(totals) = farm.get("t").and_then(LuaValue::as_table) {
@@ -2356,12 +2377,40 @@ fn parse_flip_event(e: &LuaTable) -> Option<capital_core::vendor_flip::FlipEvent
     })
 }
 
+/// The versions of one item in a scan, at most 200.
+fn parse_versions(t: &crate::lua::LuaTable) -> Vec<ScannedVariant> {
+    let mut out = Vec::new();
+    for (key, value) in t.entries.iter().take(200) {
+        let (crate::lua::LuaKey::Str(variant), Some(text)) = (key, value.as_str()) else { continue };
+        let ids = variant.strip_prefix("s:").or_else(|| variant.strip_prefix("b:")).unwrap_or("");
+        if ids.is_empty() || variant.len() > 64 || !ids.bytes().all(|b| b.is_ascii_digit() || b == b',' || b == b'-') || text.len() > 400 {
+            continue;
+        }
+        let Ok(v) = text.split(' ').map(str::parse::<i64>).collect::<Result<Vec<i64>, _>>() else { continue };
+        if v.len() < 4 || v[..4].iter().any(|x| *x <= 0 || *x >= 1_000_000_000_000) {
+            continue;
+        }
+        out.push(ScannedVariant {
+            variant: variant.clone(),
+            min_unit: v[0],
+            quantity: v[1] as u64,
+            auctions: u32::try_from(v[2]).unwrap_or(1),
+            market_value: v[3],
+            levels: v[4..].chunks_exact(2).filter(|l| l[0] > 0 && l[1] > 0).map(|l| (l[0], l[1] as u64)).collect(),
+        });
+    }
+    out.sort_by(|a, b| a.variant.cmp(&b.variant));
+    out
+}
+
 /// One full auction house scan made in game:
 /// `{ at, market, listings, items = { [id] = { min, qty, auctions, mv, { p1, q1, p2, q2, … } } } }`.
 /// A newer addon also notes who sells each item (`names`, and a sixth
 /// field per item, "sellers top share level…"): the app reads the prices
-/// and leaves the names alone.
+/// and leaves the names alone. It keeps the versions of a piece of gear
+/// apart too: `variants = { [id] = { ["s:5"] = "min qty auctions mv p1 q1 …" } }`.
 fn parse_scan(t: &crate::lua::LuaTable) -> Option<AuctionScan> {
+    let versions = t.get("variants").and_then(LuaValue::as_table);
     let at = t.get("at").and_then(LuaValue::as_i64).unwrap_or(0);
     let market = t.get("market").and_then(LuaValue::as_str).unwrap_or("").to_string();
     let valid_market = market.split('/').count() == 3 && market.len() <= 64 && market.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
@@ -2393,6 +2442,7 @@ fn parse_scan(t: &crate::lua::LuaTable) -> Option<AuctionScan> {
                     auctions: num(3).and_then(|v| u32::try_from(v).ok()).unwrap_or(1),
                     market_value: num(4).filter(|v| *v > 0).unwrap_or(min),
                     levels,
+                    variants: versions.and_then(|v| v.get_index(*id)).and_then(LuaValue::as_table).map(parse_versions).unwrap_or_default(),
                 });
             }
         }
@@ -2607,10 +2657,11 @@ mod tests {
     #[test]
     fn farming_sessions_are_read_as_the_addon_saves_them() {
         let e = decode_file(include_str!("../../../fixtures/farm_sessions.lua")).unwrap();
-        assert_eq!(e.farm_sessions.len(), 6);
+        assert_eq!(e.farm_sessions.len(), 7);
         let s = &e.farm_sessions[0];
         assert_eq!((s.character_id.as_str(), s.map_id, s.started_at, s.ended_at, s.active_secs), ("Player-1403-0A1B2C3D", 1429, 1_765_000_000, 1_765_001_800, 1_392));
         assert_eq!((s.kills, s.coins, s.xp, s.repairs), (23, 80, 1_200, Some(500)));
+        assert_eq!((s.level, s.group), (Some(38), Some(false)), "the level when it began, alone");
         let keys: Vec<(&str, u64)> = s.sources.iter().map(|x| (x.key.as_str(), x.count)).collect();
         assert_eq!(keys, vec![("c990701", 23), ("f1429", 1), ("h2447", 1)]);
         assert_eq!(s.sources[0].items, vec![(990_502, 24)]);
@@ -2618,14 +2669,16 @@ mod tests {
         let area = &e.farm_sessions[4];
         assert_eq!(area.kills, 3, "two wolves of one window and a creature not told");
         assert_eq!(area.sources.iter().find(|x| x.key == "c990701").unwrap().items, vec![(990_502, 1), (990_505, 1)]);
+        let party = &e.farm_sessions[5];
+        assert_eq!((party.level, party.group, party.kills), (Some(38), Some(true), 15), "one in a group");
         let wolf = e.farm_totals.iter().find(|t| t.key == "c990701").unwrap();
-        assert_eq!((wolf.count, wolf.active_secs, wolf.sessions, wolf.coins, wolf.seen_at), (47, 2_862, 6, 110, 1_765_021_796));
+        assert_eq!((wolf.count, wolf.active_secs, wolf.sessions, wolf.coins, wolf.seen_at), (62, 3_762, 7, 1_410, 1_765_026_236));
         assert_eq!(e.farm_totals.len(), 7);
         // Out of bounds: left out, the rest kept.
         let bad = decode_file(
             r#"AzerothCapitalDB = { schema = 2, characters = { ["Player-1-0000000A"] = { guid = "Player-1-0000000A", name = "Liraen", farm = {
                 s = { { m = 1429, at = 100, e = 50, s = 60, src = { c1 = "1;0;" } }, { m = 0, at = 100, s = 60 }, { m = 1429, at = 100, e = 4000, s = 999999 },
-                      { m = 1429, at = 100, e = 700, s = 300, src = { c1 = "3;-5;5:2,x:1,6:0", q9 = "1;0;", o0 = "2;0;" } } },
+                      { m = 1429, at = 100, e = 700, s = 300, l = 24, g = 1, src = { c1 = "3;-5;5:2,x:1,6:0", q9 = "1;0;", o0 = "2;0;" } } },
                 t = { c1 = "3;300;1;0;700;5:2", bad = "1;1;1;0;0;", c2 = "x;1;1" } } } } }"#,
         )
         .unwrap();
@@ -2633,6 +2686,8 @@ mod tests {
         let kept = &bad.farm_sessions[1];
         assert_eq!((kept.kills, kept.sources.len(), kept.sources[0].coins, kept.sources[0].items.clone()), (3, 1, 0, vec![(5, 2)]));
         assert_eq!(bad.farm_sessions[0].ended_at, 100, "an end before the start is the start");
+        assert_eq!((kept.level, kept.group), (Some(24), Some(true)));
+        assert_eq!((bad.farm_sessions[0].level, bad.farm_sessions[0].group), (None, None), "a session of before: not known");
         assert_eq!(bad.farm_totals.len(), 1);
     }
 
