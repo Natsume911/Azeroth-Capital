@@ -332,6 +332,17 @@ fn failures_in_plain_words_and_the_addon_notice() {
     let e = d.call("app.import_game", &json!({})).unwrap_err();
     assert!(e.message.starts_with("Couldn't read the addon's saved data."), "{}", e.message);
     assert!(e.detail.as_deref().is_some_and(|t| t.contains("parse error")), "{:?}", e.detail);
+
+    // An update with new files asks for a restart of the game, and goes on
+    // asking for it at the next one: the game has not started again.
+    let toc = forever.join("Interface/AddOns/AzerothCapital/AzerothCapital.toc");
+    std::fs::write(&toc, std::fs::read_to_string(&toc).unwrap() + "\nOld.lua\n").unwrap();
+    for _ in 0..2 {
+        d.call("app.install_addon", &json!({})).unwrap();
+        let st = d.state();
+        assert!(st.game_restart_needed);
+        assert_eq!(st.status, "Addon updated with new files: quit and restart WoW.");
+    }
 }
 
 /// Today's goal card (desktop/src/pages/ZeroGoal.tsx) through the calls
