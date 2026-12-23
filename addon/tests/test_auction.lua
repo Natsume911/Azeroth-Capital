@@ -263,7 +263,7 @@ AzerothCapitalAppData.market = "eu/pvp/alliance"
 check(#Q.BuyList() == 0 and Q.OtherEconomy() == "eu/pvp", "prices of another ruleset refused, saying which")
 AzerothCapitalAppData.market = "eu/normal/neutral"
 AzerothCapitalAppData.generated = AzerothCapitalAppData.generated + 60
-mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
+mock.position = { map = 1434, x = 0.27, y = 0.77, name = "Stranglethorn Vale" }
 check(#Q.BuyList() == 2, "Blackwater prices accepted in a goblin town")
 
 -- ------------------------------- another house: what to buy there and carry
@@ -368,7 +368,7 @@ do
 		["Player-1-OTHER"] = { shopping = { { i = 765, n = 9, cost = 90, max = 11, vendor = false, name = "Silverleaf" } }, posts = {}, crafts = {} },
 	}
 	AzerothCapitalAppData.generated = AzerothCapitalAppData.generated + 5
-	mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
+	mock.position = { map = 1434, x = 0.27, y = 0.77, name = "Stranglethorn Vale" }
 	local shops = {}
 	for _, e in ipairs(Q.BuyList()) do if e.kind == "shop" then shops[#shops + 1] = e end end
 	check(#shops == 1 and shops[1].i == 2447 and shops[1].need == 4, "the lists of the character played")

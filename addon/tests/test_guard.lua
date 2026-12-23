@@ -175,10 +175,39 @@ do
 	check(a.level == "bad" and has(a.lines[1].text, "Al mercante rende di più: 4c"), "with no price data at all, the merchant's price still guards")
 
 	-- Blackwater takes 15 %.
-	mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
+	mock.position = { map = 1434, x = 0.27, y = 0.77, name = "Stranglethorn Vale" }
 	check(G.Cut() == 0.15 and G.Evaluate(765, 100, 7, {}).net == 85, "the neutral house's cut")
 	mock.position = nil
 	check(G.Cut() == 0.05, "the faction house's cut")
+
+	-- Blackwater is the goblin town, not the whole zone around it: farming
+	-- in the middle of Stranglethorn, Tanaris or Winterspring sells at the
+	-- faction's house.
+	for map, town in pairs({ [1434] = { 0.27, 0.77 }, [1446] = { 0.52, 0.28 }, [1452] = { 0.61, 0.38 } }) do
+		mock.position = { map = map, x = town[1], y = town[2], name = "Zone" }
+		check(ns.CurrentHouse() == "neutral" and G.Cut() == 0.15, "in the goblin town of map " .. map .. ": Blackwater")
+		mock.position = { map = map, x = 0.4, y = 0.45, name = "Zone" }
+		check(ns.CurrentHouse() == "faction" and G.Cut() == 0.05, "in the fields of map " .. map .. ": the faction's house")
+	end
+	-- By the place's name, in any language, where the position says nothing.
+	mock.position = { map = 1446, x = 0.1, y = 0.1, name = "Tanaris" }
+	C_Map.GetAreaInfo = function(id) return ({ [35] = "Baia del Bottino", [976] = "Meccania", [2255] = "Lungavista" })[id] end
+	GetSubZoneText = function() return "Meccania" end
+	check(ns.CurrentHouse() == "neutral", "the town by its name")
+	GetSubZoneText = function() return "Baia del Bottino" end
+	check(ns.CurrentHouse() == "faction", "another zone's town is not here")
+	GetSubZoneText, C_Map.GetAreaInfo = nil, nil
+	-- An auction house open in one of those zones is Blackwater's.
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(ns.CurrentHouse() == "neutral", "its auction house open: Blackwater wherever the position says")
+	mock.position = { map = 1453, x = 0.5, y = 0.6, name = "Stormwind City" }
+	check(ns.CurrentHouse() == "faction", "a city's auction house open: the faction's")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- A figure asked for the faction's house, wherever the character is.
+	mock.position = { map = 1434, x = 0.27, y = 0.77, name = "Stranglethorn Vale" }
+	check(ns.AtHouse("faction", G.Cut) == 0.05 and G.Cut() == 0.15, "asked as at the faction's house, then back")
+	check(not pcall(ns.AtHouse, "faction", function() error("x") end) and G.Cut() == 0.15, "an error in it leaves the house as it is")
+	mock.position = nil
 end
 
 -- With the app's data: its prices when nothing fresher, sales and floor.
@@ -349,7 +378,7 @@ do
 	local Q = ns.Queue
 	local hold, floor = Q.Hold(2447, 60, 0)
 	check(hold == "floor" and floor == 75, "at a faction house: Auctionator's price sets the minimum: " .. tostring(floor))
-	mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
+	mock.position = { map = 1434, x = 0.27, y = 0.77, name = "Stranglethorn Vale" }
 	a = G.Evaluate(2447, 70, 20, { commodity = true })
 	check(a.source == "none" and G.Ask(2447) == nil and G.SellPrice(2447, 20) == nil, "at Blackwater the guard does not take it for this house's price: " .. tostring(a.source))
 	hold, floor = Q.Hold(2447, 60, 0)
