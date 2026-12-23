@@ -17,8 +17,12 @@ local _, ns = ...
 local N = {}
 ns.Never = N
 
--- Choices kept (the oldest go).
+-- The most items the list holds; one more is not taken, and said (N.Choose):
+-- what the player chose is never dropped behind his back. Only a choice
+-- that holds no more goes, the oldest first, to make room (one taken back
+-- is kept for the app to read).
 local MAX_KEPT = 300
+N.MAX = MAX_KEPT
 
 local function num(v) return tonumber(v) or 0 end
 local function T(it, en) return ns.T(it, en) end
@@ -68,21 +72,32 @@ function N.Stamp()
 end
 
 -- Never the item (`on`), or offered again. Every list follows at once.
+-- Second value: how many the list holds now; false and "full" when it
+-- cannot take another.
 function N.Set(itemID, on)
 	itemID = tonumber(itemID)
 	local all = itemID and choices(true)
 	if not all then return false end
+	-- The others: how many hold, and those that do not (taken back, here or
+	-- in the app since).
+	local set, count, back = N.Items(), 0, {}
+	for id, when in pairs(all) do
+		if id ~= itemID then
+			if num(when) > 0 and set[id] then count = count + 1 else back[#back + 1] = { id, math.abs(num(when)) } end
+		end
+	end
+	if on and count >= MAX_KEPT then return false, "full" end
 	-- (Later than the app's own choice on it, whatever the two clocks say.)
 	local d = ns.AppData and ns.AppData()
 	local app = d and type(d.excludedAt) == "table" and num(d.excludedAt[itemID]) or 0
 	local at = math.max(ns.Now(), app + 1)
 	all[itemID] = on and at or -at
-	local ids = {}
-	for id, when in pairs(all) do ids[#ids + 1] = { id, math.abs(num(when)) } end
-	if #ids > MAX_KEPT then
-		table.sort(ids, function(a, b) return a[2] < b[2] end)
-		for i = 1, #ids - MAX_KEPT do all[ids[i][1]] = nil end
+	local over = count + #back + 1 - MAX_KEPT
+	if over > 0 then
+		table.sort(back, function(a, b) return a[2] < b[2] end)
+		for i = 1, math.min(over, #back) do all[back[i][1]] = nil end
 	end
+	if on then count = count + 1 end
 	kept.set = nil
 	ns.Touch()
 	if ns.Vendor and ns.Vendor.Rebuild then ns.Safe(ns.Vendor.Rebuild) end
@@ -91,7 +106,7 @@ function N.Set(itemID, on)
 	if ns.NativeAuction and ns.NativeAuction.Refresh then ns.Safe(ns.NativeAuction.Refresh) end
 	if N.frame and N.frame:IsShown() then N.FillList() end
 	if ns.Options and ns.Options.Refresh then ns.Safe(ns.Options.Refresh) end
-	return true
+	return true, count
 end
 
 function N.Name(itemID)
@@ -193,12 +208,22 @@ end
 
 -- ------------------------------------------------------------- the words
 
--- Never the item, said; or offered again.
+-- Never the item, said; or offered again. The list full, that is said in
+-- its place: with the last one it takes, and with each it does not.
 function N.Choose(itemID, on)
-	if not N.Set(itemID, on) then return false end
+	local ok, count = N.Set(itemID, on)
 	local name = N.Name(itemID)
+	if not ok then
+		if count == "full" then
+			ns.Print(string.format(T("«%s»: non aggiunto. L'elenco è pieno (%d oggetti): riproponine prima uno, da Opzioni, Avanzate, o /ac never.", "“%s”: not added. The list is full (%d items): offer one of them again first, from Options, Advanced, or /ac never."), name, MAX_KEPT))
+		end
+		return false
+	end
 	ns.Print(string.format(on and T("«%s»: non te lo propongo più, né da comprare né da vendere né da creare. Per cambiare idea: Opzioni, Avanzate, o /ac never.", "“%s”: never offered again, to buy, to sell or to craft. To change your mind: Options, Advanced, or /ac never.")
 		or T("«%s»: di nuovo proposto, quando conviene.", "“%s”: offered again, when it pays."), name))
+	if on and count >= MAX_KEPT then
+		ns.Print(string.format(T("Con questo l'elenco è pieno: %d oggetti. Per aggiungerne un altro, prima riproponine uno.", "With this one the list is full: %d items. To add another, offer one of them again first."), MAX_KEPT))
+	end
 	return true
 end
 

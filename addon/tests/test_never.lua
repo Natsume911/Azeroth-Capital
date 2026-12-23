@@ -53,13 +53,26 @@ check(not N.Is(PEACE), "allowed again in the app after it took the game's choice
 app({ [PEACE] = true }, { [PEACE] = mock.now + 5 })
 check(N.Is(PEACE), "taken in by the app: one list")
 check(#N.List() == 1 and N.List()[1].name == "Peacebloom", "listed by name")
--- The oldest choices go, the list stays short.
-db.never = {}
-for i = 1, 305 do db.never[100000 + i] = 1000 + i end
-N.Set(PEACE, true)
-local n = 0
-for _ in pairs(db.never) do n = n + 1 end
-check(n == 300 and db.never[100001] == nil and db.never[PEACE], "300 choices kept: " .. n)
+-- The list full: said, and what the player chose is never dropped.
+do
+	local function count() local n, on = 0, 0 for _, when in pairs(db.never) do n = n + 1 if when > 0 then on = on + 1 end end return n, on end
+	db.never = {}
+	for i = 1, 290 do db.never[100000 + i] = 1000 + i end
+	for i = 1, 10 do db.never[200000 + i] = -(500 + i) end
+	ns.Touch()
+	check(N.Choose(PEACE, true) and select(1, count()) == 300 and select(2, count()) == 291 and db.never[200001] == nil and db.never[200002], "room is made by the oldest choice taken back: " .. count())
+	for i = 291, 298 do N.Set(100000 + i, true) end
+	mock.printed = {}
+	check(N.Choose(EARTH, true) and select(2, count()) == 300 and db.never[100001] == 1001, "300 chosen, the first still there: " .. select(2, count()))
+	check(#mock.printed == 2 and has(mock.printed[1], "“Earthroot”: never offered again") and has(mock.printed[2], "With this one the list is full: 300 items."), "the 300th says so: " .. tostring(mock.printed[#mock.printed]))
+	mock.printed = {}
+	check(N.Choose(VIAL, true) == false and not N.Is(VIAL) and db.never[VIAL] == nil and select(2, count()) == 300 and db.never[100001] == 1001, "one more is not taken, none is dropped for it")
+	check(#mock.printed == 1 and has(mock.printed[1], "“Empty Vial”: not added. The list is full (300 items)") and has(mock.printed[1], "/ac never"), "and it says why, and what to do: " .. tostring(mock.printed[1]))
+	check(N.Choose(EARTH, true) == true, "one of the 300 chosen again: nothing to refuse")
+	check(N.Choose(PEACE, false) and not N.Is(PEACE) and db.never[PEACE] < 0, "one offered again")
+	mock.printed = {}
+	check(N.Choose(VIAL, true) and N.Is(VIAL) and select(2, count()) == 300, "makes room for another")
+end
 db.never = nil
 AzerothCapitalAppData = nil
 
@@ -245,6 +258,43 @@ local line = T.panes.production.crafts.rows[1]
 line.item, line.menu, line.click = EARTH, false, false
 line.OnClick(line, "RightButton")
 check(menu:IsShown() and menu.item == EARTH, "and on a row of the terminal's lists")
+-- And on a chip of the strip over the game's search.
+do
+	menu:Hide()
+	local was = AzerothCapitalAppData
+	AzerothCapitalAppData = { version = 3, generated = mock.now, market = ns.Scan.Market(), prices = { [SILVER] = { 95, 110, 50 }, [EARTH] = { 95, 110, 50 } }, deals = {}, chars = { [guid] = {
+		plan = { gold = 100000 }, shopping = {}, posts = {}, leveling = {}, crafts = {},
+		deals = { { i = SILVER, n = 5, max = 90, sell = 200, name = "Silverleaf" }, { i = EARTH, n = 5, max = 90, sell = 200, name = "Earthroot" } } } } }
+	local ah = mock.installBlizzardFrames()
+	ah:Show()
+	mock.fire("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	A.BuildStrip()
+	N.Set(SILVER, false)
+	ns.Touch()
+	A.RefreshChips()
+	local chip
+	for _, b in ipairs(A.bar.chips) do if b.entry and b.entry.i == SILVER and b:IsShown() then chip = b end end
+	check(chip ~= nil, "a chip of the list to buy")
+	local searched, search = 0, A.Search
+	A.Search = function() searched = searched + 1 end
+	GameTooltip = mock.newTooltip()
+	chip.OnEnter(chip)
+	check(has(table.concat(GameTooltip.lines, " / "), "Right-click: its auction page, or never this item"), "its hover says so: " .. table.concat(GameTooltip.lines, " / "))
+	GameTooltip = mock.widget()
+	chip.OnClick(chip, "RightButton")
+	check(menu:IsShown() and menu.item == SILVER and searched == 0, "a right click on a chip: the item's menu, no search")
+	menu.never:Click()
+	local left = false
+	for _, b in ipairs(A.bar.chips) do if b.entry and b.entry.i == SILVER and b:IsShown() then left = true end end
+	check(N.Is(SILVER) and not left, "never that item: its chip goes")
+	for _, b in ipairs(A.bar.chips) do if b.entry and b:IsShown() then b.OnClick(b, "LeftButton") break end end
+	check(searched == 1, "a left click searches, as before")
+	A.Search = search
+	ah:Hide()
+	AzerothCapitalAppData = was
+	ns.Touch()
+end
 -- The app's planned crafts too: the row is its product's.
 do
 	menu:Hide()

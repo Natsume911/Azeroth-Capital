@@ -94,7 +94,7 @@ What you see, where, and what you do:
 | Playing | Time in game each day, with the auction house, the mailbox and a profession window open, the auctions, purchases, crafts and cancels, and the hours (UTC) you played: how often you come back to list again decides the best length of an auction |
 | `/ac mark` | A map point at your current position |
 | `/ac keep` or *Don't offer it again* under the price check line | **What you keep** (`keep`, per character): items never offered for sale |
-| *Never this item* (right-click a row) or `/ac never <item>` | **What you never want offered** (`never`, for the account): each choice with its time, the last 300 ([Never this item](#never-this-item)) |
+| *Never this item* (right-click a row) or `/ac never <item>` | **What you never want offered** (`never`, for the account): each choice with its time, 300 items at most, one more is refused and said ([Never this item](#never-this-item)) |
 | Equipment, bags, tooltips, auction results | The **stats** of each piece as the game computes them, random suffix included (`GetItemStats`): the app compares upgrades with what you wear |
 | Login | The pieces for sale whose stats the app asks for, and the self-test |
 | A while after login (never in combat) | **The game's calendar** for this month and the next two: the holidays, the Darkmoon Faire and the other public world events it lists, with their start and end (see below) |
@@ -655,9 +655,9 @@ The Market tab has the same as two buttons beside the item's name: **At the AH**
 
 ### Never this item
 
-An item you do not want to see offered: right-click its row on Today or in any of the terminal's lists, then *Never this item* (or `/ac never <item>`). From then on it is not offered to buy, to sell or to craft: it leaves Today, the bar and the minimap, the terminal's lists, the shopping (a raid night's too), the list to post, the *Next step* key and the app's plan's first step; what drops of it counts nothing in what a place to farm is worth; its tooltip says it is your choice; and no recipe that makes it or asks for it is offered, on the path to 300 too, which says how many it left out. The choice is the account's.
+An item you do not want to see offered: right-click its row on Today or in any of the terminal's lists, or its chip over the auction house's search, then *Never this item* (or `/ac never <item>`). From then on it is not offered to buy, to sell or to craft: it leaves Today, the bar and the minimap, the terminal's lists, the shopping (a raid night's too), the list to post, the *Next step* key and the app's plan's first step; what drops of it counts nothing in what a place to farm is worth; its tooltip says it is your choice; and no recipe that makes it or asks for it is offered, on the path to 300 too, which says how many it left out. The choice is the account's.
 
-To take one back: the options' **Advanced** page, *Items never offered*, lists them, each with *Offer it again*; so does `/ac never` alone.
+To take one back: the options' **Advanced** page, *Items never offered*, lists them, each with *Offer it again*; so does `/ac never` alone. The list holds **300 items**: the 300th says that it is full, one more is not added and it says why; nothing you chose is dropped to make room.
 
 It is **one list with the desktop app's** *Never this item*: the app reads the game's choices at its next import and writes its own in `AppData.lua` with their times (`excluded`, `excludedAt`), and on each item the latest choice holds.
 
@@ -931,7 +931,7 @@ AzerothCapitalDB = {
   depositRate = { faction = 0.6, neutral = 3.0 },  -- the deposit the game asked for a 24 h post, over what a merchant pays for the units
   depositRates = { faction = { r2, r8, r24 }, neutral = { … } },  -- the same for each length
   follow = { [market] = { [itemID] = { at = <unix>, even = nil|the break-even that was held } } },  -- items whose price follows the market while it is low
-  never = { [itemID] = <unix> },  -- "Never this item" chosen in game: when; negative once offered again; the last 300
+  never = { [itemID] = <unix> },  -- "Never this item" chosen in game: when; negative once offered again; 300 at most (those offered again go first, the oldest)
   rivals = { [name] = { n = times, last = <unix>, items = { [itemID] = times } } },  -- who sold under your auctions (the auction house shows the name),
                                                                                   -- once per item and hour; 30 days, 200 names (the oldest go); nil with the option off
   under = { [market] = { [itemID] = "pairs:falls" } },  -- scans of a house close together, and how often the lowest price of the items you sell or make fell between them; 300 items

@@ -296,6 +296,7 @@ local function chipTooltip(self)
 			GameTooltip:AddLine(string.format(T("A non più di %s l'uno.", "At no more than %s each."), ns.Coins(e.max)), 0.75, 0.75, 0.75, true)
 			if shift and A.sets then GameTooltip:AddLine(ns.Sets.GoldText(A.sets), 0.6, 0.6, 0.6, true) end
 			GameTooltip:AddLine(T("Clic: la cerca. Sulla pagina del gioco la quantità è già scritta; compri col pulsante Compra.", "Click: searches it. On the game's page the quantity is already written; you buy with its Buy button."), 0.6, 0.6, 0.6, true)
+			if ns.Never then GameTooltip:AddLine(ns.Never.Hint(), 0.6, 0.6, 0.6, true) end
 			GameTooltip:Show()
 			return
 		end
@@ -319,6 +320,7 @@ local function chipTooltip(self)
 		end
 		GameTooltip:AddLine(T("Clic: la cerca. Sulla pagina del gioco la quantità è già scritta; compri col pulsante Compra.", "Click: searches it. On the game's page the quantity is already written; you buy with its Buy button."), 0.6, 0.6, 0.6, true)
 	end
+	if e and ns.Never then GameTooltip:AddLine(ns.Never.Hint(), 0.6, 0.6, 0.6, true) end
 	GameTooltip:Show()
 end
 
@@ -332,8 +334,17 @@ local function newChip(bar)
 	end
 	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	b.text:SetPoint("CENTER", b, "CENTER", 0, 0)
-	b:SetScript("OnClick", function(self)
-		if self.entry then
+	-- A right click on a line's chip: the same as on its row in the
+	-- terminal (its menu, with «Mai questo oggetto»; shift, its link).
+	if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+	b:SetScript("OnClick", function(self, button)
+		local id = self.entry and tonumber(self.entry.i)
+		local shift = IsShiftKeyDown and IsShiftKeyDown()
+		if button == "RightButton" and not shift then
+			if id and ns.Never then ns.Safe(ns.Never.Menu, id, self) end
+		elseif id and shift and ns.Items and ns.Items.Click(id, nil, button) then
+			return
+		elseif self.entry then
 			ns.Safe(A.Search, self.entry)
 		elseif actions[self] then
 			ns.Safe(actions[self])
