@@ -81,7 +81,7 @@ do
 		and c.rows[2].lines[2] == "open Alchemy once: each recipe shows what it earns" and c.rows[2].open == "Open Alchemy",
 		"2. the professions, in the addon's language, and Alchemy never read, with its button: " .. joined(c.rows[2].lines))
 	check(not c.rows[3].done and c.rows[3].title == "3. Open the auction house" and c.rows[3].lines[1] == "to analyse your market: I read all its prices in a few seconds"
-		and not c.rows[3].button, "3. the auction house: no place known yet, no button")
+		and c.rows[3].button == "Take me there", "3. the auction house: the way there, never opened yet: " .. tostring(c.rows[3].button))
 	check(not c.rows[4].done and c.rows[4].title == "4. Choose a goal" and has(c.rows[4].lines[1], "how much gold, by when: I tell you how likely it is and the steps to get there"),
 		"4. the goal, to choose: " .. joined(c.rows[4].lines))
 	check(not c.rows[5].done and c.rows[5].title == "5. Your first opportunity" and has(c.rows[5].lines[1], "with the auction house's prices: the best thing to do"),
