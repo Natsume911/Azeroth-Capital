@@ -229,7 +229,19 @@ do
 	a = R.Advice(13518)
 	-- 500 less 5 % = 475; two herbs at today's value of 32.
 	check(a ~= nil and a.teaches == "Elixir of Lion's Strength" and a.profit == 411, "matched by its name and valued in game: " .. tostring(a and a.profit))
-	check(a.price == 900 and a.crafts == 3 and a.level == "slow" and has(a.verdict, "si vende poco o non si sa quanto"), "without sales data it says so rather than promise")
+	check(a.price == 900 and a.crafts == 3 and a.level == "good" and has(a.verdict, "si ripaga in 3 creazioni: circa 5 giorni"), "in how many crafts and days, from how many auctions of it there are: " .. tostring(a.verdict))
+	-- A week of scans without one going: it hardly sells.
+	local today = math.floor(mock.now / 86400)
+	local h = { day = today, hours = {}, items = { [2454] = string.format("%d:510:500:900:0", today) } }
+	for d = today - 7, today do h.hours[d] = 24 end
+	AzerothCapitalDB.scan.items[2454][3] = 1
+	AzerothCapitalDB.history = { [ns.Scan.Market()] = h }
+	ns.Touch()
+	a = R.Advice(13518)
+	check(a.level == "slow" and has(a.verdict, "si vende poco"), "never seen going in a week: it says so rather than promise: " .. tostring(a.verdict))
+	AzerothCapitalDB.scan.items[2454][3] = 20
+	AzerothCapitalDB.history = nil
+	ns.Touch()
 	a = R.Advice(13517)
 	check(a ~= nil and a.known, "a recipe you know is matched by name too")
 	check(R.Advice(271621) == nil and R.Advice(2447) == nil, "items that are not recipes are left alone")

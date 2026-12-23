@@ -48,7 +48,12 @@ C_Map.GetMapInfo = function(id) return { mapID = id, name = NAMES[id] or "?", pa
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- (A few seconds after the login the folder loads for its starting prices,
+-- without the app's data: test_pack.lua. Here that wait never ends.)
+local soon = C_Timer.After
+C_Timer.After = function(s, f) if s ~= ns.Pack.WAIT then soon(s, f) end end
 mock.fire("PLAYER_LOGIN")
+C_Timer.After = soon
 local db = AzerothCapitalDB
 db.settings.autoScan = false
 db.guide = { done = mock.now }

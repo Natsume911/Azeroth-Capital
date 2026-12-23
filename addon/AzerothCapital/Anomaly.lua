@@ -156,8 +156,10 @@ end
 function A.Usual(itemID, market)
 	local H = ns.History
 	if H and H.LevelFrom and H.LevelFrom(itemID, market) then return nil, true end
-	local usual = H and H.Usual(itemID, market)
-	if usual then return usual, false end
+	local usual, from = nil, nil
+	if H then usual, from = H.Usual(itemID, market) end
+	-- (Never the starting price: up to thirty days old, it tells no reset.)
+	if usual and from ~= "pack" then return usual, false end
 	local d = ns.AppData and ns.AppData()
 	local u = d and d.market == market and type(d.usual) == "table" and tonumber(d.usual[itemID])
 	if u and u > 0 then return u, false end

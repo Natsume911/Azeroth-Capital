@@ -176,6 +176,10 @@ AzerothCapitalDB = {
 			["mailEnds"] = {
 			},
 			["mailMoney"] = 87800,
+			["mailSales"] = {
+				["gold"] = 43650,
+				["n"] = 1,
+			},
 			["money"] = 312045,
 			["moneyLog"] = {
 				[1] = {
@@ -539,7 +543,7 @@ AzerothCapitalDB = {
 			["at"] = 1765000000,
 			["key"] = "scan",
 			["kind"] = "scan",
-			["text"] = "Leggo i prezzi della casa d'aste (pochi secondi, tieni aperta la finestra)…",
+			["text"] = "Scansione interrotta, i prezzi non sono aggiornati: la prossima tra 15 min.",
 			["urgent"] = true,
 		},
 		[3] = {
@@ -652,12 +656,12 @@ AzerothCapitalDB = {
 				["sum"] = 0,
 			},
 			[6] = {
-				["f"] = 9,
+				["f"] = 10,
 				["fmax"] = 0,
 				["k"] = "later",
 				["last"] = 0,
 				["max"] = 0,
-				["n"] = 9,
+				["n"] = 10,
 				["sum"] = 0,
 			},
 			[7] = {
@@ -688,6 +692,15 @@ AzerothCapitalDB = {
 				["sum"] = 0,
 			},
 			[10] = {
+				["f"] = 1,
+				["fmax"] = 0,
+				["k"] = "pack",
+				["last"] = 0,
+				["max"] = 0,
+				["n"] = 1,
+				["sum"] = 0,
+			},
+			[11] = {
 				["f"] = 2,
 				["fmax"] = 0,
 				["k"] = "facts",
@@ -696,7 +709,7 @@ AzerothCapitalDB = {
 				["n"] = 2,
 				["sum"] = 0,
 			},
-			[11] = {
+			[12] = {
 				["f"] = 1,
 				["fmax"] = 0,
 				["k"] = "ahopen",
@@ -705,7 +718,7 @@ AzerothCapitalDB = {
 				["n"] = 1,
 				["sum"] = 0,
 			},
-			[12] = {
+			[13] = {
 				["f"] = 11,
 				["fmax"] = 0,
 				["k"] = "tooltip",
