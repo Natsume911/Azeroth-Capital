@@ -28,6 +28,9 @@
 -- Goal.lua's G.MIN_SESSION minutes of play, whatever its gold (a session
 -- that lost gold is said as it is) and whether or not advice was
 -- followed; the review's line still waits for sessions that made gold.
+-- From the third session with a forecast, a third line sums the last ten:
+-- «Le tue ultime 10 sessioni: previsto 41g, fatto 36g» (the gold in the
+-- purse, never what single pieces of advice were worth on paper).
 --
 -- When: as the logout or the exit starts (the game's countdown), under the
 -- game's countdown window, never over its buttons. An instant logout (in a
@@ -226,6 +229,31 @@ function R.GoalText(sum)
 	return G.SessionText(sum.goal)
 end
 
+-- What the plan said and what the purse did over the last sessions
+-- (Goal.lua's checkpoints, those with a forecast): «Le tue ultime 10
+-- sessioni: previsto 41g, fatto 36g». `live`: this session with them, as
+-- it is now. nil without a goal or with fewer than R.SAID_FROM. Second
+-- value: how many, planned, made.
+R.SAID_FROM, R.SAID_LAST = 3, 10
+function R.SaidText(live)
+	local G = ns.Goal
+	if not (G and G.Get and G.Get() and G.Checkpoints) then return nil end
+	local list = {}
+	for _, cp in ipairs(G.Checkpoints()) do list[#list + 1] = cp end
+	local now = live and G.Checkpoint and G.Checkpoint() or nil
+	if now and now.at then list[#list + 1] = now end
+	local n, planned, made = 0, 0, 0
+	for k = #list, 1, -1 do
+		local said = tonumber(list[k].planned)
+		if said and said > 0 and n < R.SAID_LAST then
+			n, planned, made = n + 1, planned + said, made + (tonumber(list[k].gold) or 0)
+		end
+	end
+	if n < R.SAID_FROM then return nil end
+	return string.format(ns.T("Le tue ultime %d sessioni: previsto %s, fatto %s", "Your last %d sessions: planned %s, made %s"),
+		n, ns.Coins(planned), made < 0 and ns.Signed(made) or ns.Coins(made)), { n = n, planned = planned, made = made }
+end
+
 -- Whether a card may show now: on, out of combat, outside instances.
 function R.Allowed()
 	if not R.On() or ns.InCombat() then return false end
@@ -239,8 +267,8 @@ end
 -- ------------------------------------------------------------- the card
 
 local W, H, INNER = 460, 66, 432
--- What the goal's line adds to the card's height.
-local GOAL_H = 30
+-- What the goal's line adds to the card's height, and the one under it.
+local GOAL_H, SAID_H = 30, 16
 
 -- The game's popup windows shown now (StaticPopup1 to 4, stacked one under
 -- the other: the logout's and the exit's countdown among them): the
@@ -318,6 +346,12 @@ local function build()
 	if f.goal.SetWordWrap then f.goal:SetWordWrap(true) end
 	if f.goal.SetMaxLines then f.goal:SetMaxLines(2) end
 	f.goal:Hide()
+	-- What was planned and made over the last sessions (R.SaidText).
+	f.said = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.said:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -58 - GOAL_H)
+	f.said:SetWidth(INNER)
+	f.said:SetJustifyH("LEFT")
+	f.said:Hide()
 	-- Once per account: the review's line and its link to copy.
 	f.ask = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	f.ask:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -68)
@@ -354,6 +388,14 @@ function R.Show(sum, own)
 		f.goal:Show()
 	else
 		f.goal:Hide()
+	end
+	local said = goal and R.SaidText(own) or nil
+	if said then
+		more = more + SAID_H
+		f.said:SetText(said)
+		f.said:Show()
+	else
+		f.said:Hide()
 	end
 	local db = ns.db
 	-- A session that made gold counts toward the review's line; a goal's
