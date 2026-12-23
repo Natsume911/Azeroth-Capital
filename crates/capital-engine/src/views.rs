@@ -469,7 +469,16 @@ impl Engine {
             net_flow_30d: pnl30.net_cash_flow,
             top_crafts: {
                 let no_characters = characters.is_empty();
-                crafting.evaluations.into_iter().filter(|e| e.complete && e.profit > 0 && (e.known || no_characters)).take(5).collect()
+                // A day of it as Professions counts it: no more crafts a day
+                // than the plan makes (Engine::recipe_ranking).
+                let most = i64::from(self.settings()?.planner_max_crafts.max(1));
+                let mut top: Vec<_> = crafting.evaluations.into_iter().filter(|e| e.complete && e.profit > 0 && (e.known || no_characters)).collect();
+                for e in &mut top {
+                    e.daily_potential = e.daily_potential.map(|d| d.min(e.profit.saturating_mul(most)));
+                }
+                top.sort_by_key(|e| std::cmp::Reverse((e.daily_potential.unwrap_or(i64::MIN), e.profit)));
+                top.truncate(5);
+                top
             },
             top_flips: trading.flips.into_iter().take(5).collect(),
             alerts,

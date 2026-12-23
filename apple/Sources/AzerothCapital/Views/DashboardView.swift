@@ -301,7 +301,8 @@ struct DashboardView: View {
                            tint: Color.signed(g.change), icon: "sun.max")
             }
             MetricTile(title: L("Flusso 7 giorni", "7-day flow"), copper: d.netFlow7d, signed: true,
-                       detail: L("30 giorni ", "30 days ") + Fmt.signedCoins(d.netFlow30d), tint: Color.signed(d.netFlow7d), icon: "arrow.up.arrow.down")
+                       detail: L("30 giorni ", "30 days ") + Fmt.signedCoins(d.netFlow30d), tint: Color.signed(d.netFlow7d), icon: "arrow.up.arrow.down",
+                       help: L("Le vendite meno gli acquisti e le spese scritti in Contabilità negli ultimi 7 giorni. L'oro dei bottini e delle missioni non c'è: per quello guarda «Oro nel tempo».", "Sales less the purchases and costs written in Accounting over the last 7 days. Gold from loot and quests is not in it: for that see “Gold over time”."))
             MetricTile(title: L("Mercato", "Market"), value: Fmt.int(d.quoteCount), detail: L("oggetti quotati · ", "items quoted · ") + Fmt.age(d.snapshotAt), icon: "building.columns")
         }
     }

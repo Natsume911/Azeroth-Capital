@@ -121,7 +121,7 @@ function Overview(p: { d: Dashboard }) {
               icon={Sun}
             />
           )}
-          <MetricTile title={L("Flusso 7 giorni", "7-day flow")} value={<Money copper={d.net_flow_7d} signed />} detail={L("30 giorni ", "30 days ") + Fmt.signedCoins(d.net_flow_30d)} icon={ArrowUpDown} />
+          <MetricTile title={L("Flusso 7 giorni", "7-day flow")} value={<Money copper={d.net_flow_7d} signed />} detail={L("30 giorni ", "30 days ") + Fmt.signedCoins(d.net_flow_30d)} icon={ArrowUpDown} help={L("Le vendite meno gli acquisti e le spese scritti in Contabilità negli ultimi 7 giorni. L'oro dei bottini e delle missioni non c'è: per quello guarda «Oro nel tempo».", "Sales less the purchases and costs written in Accounting over the last 7 days. Gold from loot and quests is not in it: for that see “Gold over time”.")} />
           <MetricTile title={L("Mercato", "Market")} value={Fmt.int(d.quote_count)} detail={L("oggetti quotati · ", "items quoted · ") + Fmt.age(d.snapshot_at)} icon={Landmark} />
         </TileGrid>
       </div>

@@ -384,6 +384,26 @@ AzerothCapitalDB = {
 }
 
 #[test]
+fn the_overviews_best_crafts_make_a_day_what_professions_says() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let now = 1_796_400_000;
+    e.seed_demo(now).unwrap();
+    let market = e.active_market().unwrap();
+    // Few crafts a recipe: what sells in dozens a day is held to them.
+    let mut s = e.settings().unwrap();
+    s.planner_max_crafts = 2;
+    e.save_settings(&s).unwrap();
+    let ranked = e.recipe_ranking(&market, None, now).unwrap();
+    let daily = |spell: u32| ranked.recipes.iter().find(|r| r.eval.spell_id == spell).and_then(|r| r.daily);
+    let top = e.dashboard(&market, now).unwrap().top_crafts;
+    assert!(!top.is_empty());
+    for c in &top {
+        assert_eq!(c.daily_potential, daily(c.spell_id), "{}", c.name);
+    }
+    assert!(top.windows(2).all(|w| w[0].daily_potential >= w[1].daily_potential), "the best first");
+}
+
+#[test]
 fn views_follow_the_markets_crafter_not_the_last_alt_played() {
     let e = engine_with(Arc::new(MockClient::new()));
     let now = 1_796_400_000;
@@ -1735,6 +1755,17 @@ fn what_you_hold_spiking_or_running_short_is_said() {
     assert!(spike.detail.contains("64"), "{}", spike.detail);
     assert!(spike.price.unwrap() as f64 >= spike.reference.unwrap() as f64 * SPIKE_RATIO);
     assert!(alerts.iter().any(|a| a.kind == AlertKind::SupplyDrop && a.item_id == Some(petal)), "supply fell to 15");
+
+    // The market value drawn up by a few dear auctions while the first one
+    // still asks the usual price: nobody would pay the spike, no alert.
+    let mut s = snap.clone();
+    s.taken_at = now + 30;
+    for q in s.quotes.iter_mut().filter(|q| q.item_id == petal) {
+        q.min_buyout /= 2;
+    }
+    e.db().insert_snapshot(&s, s.taken_at).unwrap();
+    let alerts = e.alerts(&m, s.taken_at).unwrap();
+    assert!(!alerts.iter().any(|a| a.kind == AlertKind::PriceSpike && a.item_id == Some(petal)), "the first auction asks the usual price");
 
     // The same drop where nobody is seen buying, or with the price sliding
     // under its usual one, is no seller's market: no alert.

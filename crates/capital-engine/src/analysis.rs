@@ -469,7 +469,7 @@ pub enum AlertKind {
     SupplyDrop,
 }
 
-/// A held item's value this far above its 14-day median is a spike.
+/// A held item's price (the lowest asked) this far above its 14-day median is a spike.
 pub const SPIKE_RATIO: f64 = 1.5;
 /// Units on sale below this share of the week's usual count: supply fell.
 pub const SUPPLY_DROP_RATIO: f64 = 0.3;
@@ -1232,15 +1232,19 @@ impl Engine {
         let money = |c: i64| crate::i18n::money(&settings.language, c);
         for (item, held_units) in &units {
             let (Some(q), Some(r)) = (book.quote(*item), refs.get(item)) else { continue };
-            if r.price > 0 && q.market_value as f64 >= r.price as f64 * SPIKE_RATIO && q.sold_per_day.unwrap_or(0.0) >= 1.0 {
-                let pct = (q.market_value as f64 / r.price as f64 - 1.0) * 100.0;
+            // What a unit put on sale now can ask: a market value drawn up by
+            // a few dear auctions is no moment to sell while the first of
+            // them asks the usual price (what "Your stock" counts it at).
+            let asks = if q.min_buyout > 0 { q.min_buyout.min(q.market_value) } else { q.market_value };
+            if r.price > 0 && asks as f64 >= r.price as f64 * SPIKE_RATIO && q.sold_per_day.unwrap_or(0.0) >= 1.0 {
+                let pct = (asks as f64 / r.price as f64 - 1.0) * 100.0;
                 let name = book.name(*item);
                 out.push(Alert {
                     kind: AlertKind::PriceSpike,
                     item_id: Some(*item),
                     title: trf(&settings, "Prezzo alto: {name}", "High price: {name}", &[("name", &name)]),
-                    detail: trf(&settings, "Vale {market_value}, il {pct}% sopra la sua mediana a 14 giorni ({price}): buon momento per vendere i {held_units} che hai.", "Worth {market_value}, {pct}% above its 14-day median ({price}): a good moment to sell the {held_units} you hold.", &[("market_value", &money(q.market_value)), ("pct", &format!("{pct:.0}")), ("price", &money(r.price)), ("held_units", &held_units)]),
-                    price: Some(q.market_value),
+                    detail: trf(&settings, "Vale {market_value}, il {pct}% sopra la sua mediana a 14 giorni ({price}): buon momento per vendere i {held_units} che hai.", "Worth {market_value}, {pct}% above its 14-day median ({price}): a good moment to sell the {held_units} you hold.", &[("market_value", &money(asks)), ("pct", &format!("{pct:.0}")), ("price", &money(r.price)), ("held_units", &held_units)]),
+                    price: Some(asks),
                     reference: Some(r.price),
                     severity: 2,
                 });
