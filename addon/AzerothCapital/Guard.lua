@@ -305,9 +305,11 @@ function G.BookFor(itemID, sold, commodity)
 	if live and ns.Now() - live.at <= LIVE then
 		return G.Book(live.levels, live.total, { commodity = live.commodity, sold = sold }), "live"
 	end
-	local s = ns.Scan and ns.Scan.Last()
+	-- (This house's: the newest scan may be another's, Blackwater's or the
+	-- other faction's.)
+	local s = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
 	local p = s and s.items[itemID]
-	if type(p) == "table" and s.market == ns.Scan.Market() and ns.Now() - (tonumber(s.at) or 0) <= SCAN_MAX_AGE then
+	if type(p) == "table" and ns.Now() - (tonumber(s.at) or 0) <= SCAN_MAX_AGE then
 		-- A level only the player's own characters sell at (the scan says
 		-- who sells at its levels) is left out, as a search's own rows are.
 		local who = ns.Scan.Sellers and ns.Scan.Sellers(s, itemID)
@@ -641,7 +643,9 @@ local function valueHere(itemID, ctx)
 	local min, market, sold = ns.GetPrice(itemID)
 	local source = ns.PriceSource and ns.PriceSource(itemID)
 	if source == "scan" then
-		local s = ns.Scan.Last()
+		-- (The scan the price is from, not the newest of any house: that is
+		-- Blackwater's after a visit there.)
+		local s = ns.Scan.Current()
 		if s and s.market == ns.Scan.Market() then return market or min, sold, "scan" end
 		return nil, sold, nil
 	end

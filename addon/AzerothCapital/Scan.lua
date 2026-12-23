@@ -1068,8 +1068,8 @@ function S.AgeText(s)
 end
 
 -- Opening the auction house scans it by itself (a few seconds later, so
--- the window and other addons settle first), when the last scan is over
--- half an hour old. The quiet check of your auctions (the game's Auctions
+-- the window and other addons settle first), when the last scan of this
+-- house is over half an hour old. The quiet check of your auctions (the game's Auctions
 -- tab, AuctionQueue.lua) goes first: while it runs, the scan waits for it.
 -- /ac autoscan (or the options page) turns it off.
 local AUTO_AFTER = 30 * 60
@@ -1078,7 +1078,7 @@ function S.AutoScanDue()
 	if not (ns.db and ns.db.settings.autoScan ~= false) or S.running or S.Wait() > 0 then return false end
 	-- Another addon scans by itself (Coexist.lua): its scan is read instead.
 	if ns.Coexist and ns.Coexist.ScanLeftTo() then return false end
-	local last = S.Last()
+	local last = S.ForHouse(S.Market())
 	return not last or now() - (tonumber(last.at) or 0) >= AUTO_AFTER
 end
 

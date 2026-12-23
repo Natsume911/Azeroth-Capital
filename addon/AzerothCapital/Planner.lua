@@ -308,10 +308,11 @@ function P.Env(slug)
 	local guide = ns.RankGuide and ns.RankGuide.professions and ns.RankGuide.professions[slug]
 	local starter = guide and guide.starter or {}
 	local memo, books = {}, {}
-	local scan = ns.Scan and ns.Scan.Last()
-	local env = { at = scan and num(scan.at) or 0, source = "none", market = ns.Scan and ns.Scan.Market and ns.Scan.Market() or nil }
+	local market = ns.Scan and ns.Scan.Market and ns.Scan.Market() or nil
+	local scan = market and ns.Scan.ForHouse(market)
+	local env = { at = scan and num(scan.at) or 0, source = "none", market = market }
 	local d = ns.AppData and ns.AppData()
-	if scan and env.market and scan.market == env.market then
+	if scan then
 		env.source = "scan"
 	elseif d then
 		env.source, env.at, env.market = "app", num(d.generated), type(d.market) == "string" and d.market or env.market
