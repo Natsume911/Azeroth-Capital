@@ -87,8 +87,8 @@ O.ITEMS = {
 	-- The look of the addon's windows (Theme.lua): Obsidian, or Classic.
 	{ key = "classic", cmd = "theme", label = { "Stile classico", "Classic style" },
 		line = { "Le cornici del gioco al posto del nero e oro di Obsidian.", "The game's own frames instead of Obsidian's black and gold." },
-		help = { "La finestra di Azeroth Capital, la scheda «Per cominciare» e la barra del prossimo passo con le cornici e i colori delle finestre del gioco. Spento: Obsidian, scuro e oro come l'app. Cambia subito, senza ricaricare.",
-			"The Azeroth Capital window, the «To start» card and the next-step bar with the frames and colours of the game's own windows. Off: Obsidian, dark and gold like the app. It changes at once, no reload." },
+		help = { "La finestra di Azeroth Capital e la barra del prossimo passo con le cornici e i colori delle finestre del gioco. Spento: Obsidian, scuro e oro come l'app. Cambia subito, senza ricaricare.",
+			"The Azeroth Capital window and the next-step bar with the frames and colours of the game's own windows. Off: Obsidian, dark and gold like the app. It changes at once, no reload." },
 		state = function() return ns.Theme ~= nil and ns.Theme.Name() == "classic" end,
 		set = function(on)
 			if ns.Theme then ns.Theme.Set(on and "classic" or "obsidian") else ns.db.settings.theme = on and "classic" or nil end

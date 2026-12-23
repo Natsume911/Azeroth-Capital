@@ -95,10 +95,15 @@ local function localDay(t)
 	return ok and s or nil
 end
 
+-- What a click only leads to (a farm spot, the auction house to read, a
+-- goal to choose): the step itself is still to do. `R.did`: another was
+-- done (Session.lua S.DidToday).
+local WAYS = { farm = true, prices = true, goal = true, professions = true, nothing = true }
 -- A step taken on the addon's advice (`o`: the opportunity or the one
 -- action, with its words and its figure when it has them).
 function R.Acted(o)
 	R.steps = R.steps + 1
+	if not (type(o) == "table" and WAYS[o.kind or ""]) then R.did = true end
 	if ns.Learn then ns.Safe(ns.Learn.Acted, o) end
 	if type(o) ~= "table" then return end
 	local gold = tonumber(o.gold)
@@ -446,7 +451,7 @@ function R.Fold()
 	r.goal = goal
 	-- (a card still waiting from earlier the same day keeps waiting)
 	r.pending = (((R.Qualifies(true) and not R.shown) or was) and (r.g > 0 or r.goal ~= nil)) or nil
-	r.carry = { at = ns.Now(), n = R.steps, shown = R.shown or nil, g = R.SessionGold(), best = R.best, bg = R.bestGold, wait = was or nil, counted = R.counted or nil }
+	r.carry = { at = ns.Now(), n = R.steps, did = R.did or nil, shown = R.shown or nil, g = R.SessionGold(), best = R.best, bg = R.bestGold, wait = was or nil, counted = R.counted or nil }
 	c.recap = r
 end
 
@@ -465,7 +470,7 @@ function R.Entered(initial, reload)
 	if again then
 		if carry then
 			R.steps, R.shown, R.carried = tonumber(carry.n) or 0, carry.shown == true, tonumber(carry.g) or 0
-			R.best, R.bestGold, R.counted = carry.best, tonumber(carry.bg), carry.counted == true or nil
+			R.best, R.bestGold, R.counted, R.did = carry.best, tonumber(carry.bg), carry.counted == true or nil, carry.did == true or nil
 			r.pending = carry.wait or nil
 		end
 		return "reload"
@@ -496,7 +501,7 @@ end
 
 ns.On("PLAYER_LOGIN", function()
 	R.steps, R.best, R.bestGold, R.shown, R.carried = 0, nil, nil, false, 0
-	R.counted, R.up = nil, nil
+	R.counted, R.up, R.did = nil, nil, nil
 	R.entered = false
 end)
 -- The first time after the login only (it comes again at every loading

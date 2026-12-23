@@ -45,7 +45,10 @@ mock.fire("PLAYER_LOGIN")
 check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: 1 novità — clic sul pulsante della minimappa"), "the first time, one short chat line: " .. joined(mock.printed))
 check(news("plan") and news("plan").text == "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
 	"and the news says what to do without prices: " .. tostring(news("plan") and news("plan").text))
-check(not (AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown()), "no window of the addon's own opens at login")
+check(AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown() and ns.Terminal.tab == "today" and ns.db.guide.at ~= nil, "a new player: Today opens once, with the first steps")
+AzerothCapitalTerminal:Hide()
+mock.fire("PLAYER_LOGIN")
+check(not AzerothCapitalTerminal:IsShown(), "and no window of the addon's own at the logins after")
 
 -- A save with the panels on (0.13.0 to 0.14.3): their switches and places
 -- go at load, what only they set on each character too, and the login

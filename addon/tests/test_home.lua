@@ -326,15 +326,13 @@ do
 	c.seen.professions = mock.now
 	ns.Touch()
 	local steps = Wc.Steps()
-	check(Wc.Active() and Wc.TodayFirst() and #steps == 5 and steps[1].key == "character" and steps[2].key == "professions" and steps[3].key == "auction" and steps[4].key == "goal" and steps[5].key == "first",
-		"the welcome: five steps, in order")
-	check(steps[1].done and steps[2].done and not steps[3].done and not steps[4].done and not steps[5].done, "the character and the professions known at login; the auction house, the goal and the first step to come")
-	check(steps[2].note == "Alchimia 1, Erbalismo 1" and has(steps[2].more, "apri Alchimia una volta"), "the professions with their skill, and the one never read: " .. tostring(steps[2].more))
+	check(Wc.Active() and Wc.TodayFirst() and #steps == 3 and steps[1].key == "professions" and steps[2].key == "auction" and steps[3].key == "goal", "the welcome: its steps, in order")
+	check(steps[1].title == "Apri Alchimia una volta" and not steps[1].done and not steps[2].done and not steps[3].done, "the profession never read, the auction house, the goal: " .. steps[1].title)
 	T.ShowTab("today")
 	local p = T.panes.today
-	check(p.steps[1].text:IsShown() and has(p.steps[1].text:GetText(), "1. Personaggio riconosciuto") and has(p.steps[4].text:GetText(), "4. Scegli un obiettivo") and has(p.steps[5].text:GetText(), "5. La tua prima opportunità")
-		and has(p.stepsTitle:GetText(), "cinque passi"), "Today shows the five steps: " .. tostring(p.steps[1].text:GetText()))
-	check(has(p.steps[1].text:GetText(), "|cff9d9d9d") and has(p.steps[3].text:GetText(), "|cffffffff"), "a step done is greyed, the next in white")
+	check(p.steps[1].text:IsShown() and has(p.steps[1].text:GetText(), "1. Apri Alchimia una volta") and has(p.steps[3].text:GetText(), "3. Scegli un obiettivo") and not p.steps[4].text:IsShown()
+		and has(p.stepsTitle:GetText(), "Per cominciare, 3 passi:"), "Today shows them, counted: " .. tostring(p.steps[1].text:GetText()))
+	check(has(p.steps[1].text:GetText(), "|cffffffff"), "a step to do in white")
 	check(not p.guideTitle:IsShown() and not p.opps.title:IsShown() and not p.news.title:IsShown() and not p.header:IsShown() and not p.hero:IsShown()
 		and not p.chips[1]:IsShown(), "and only them")
 	check(p.guideOpen:IsShown() and p.guideOpen:GetText() == "Apri Alchimia" and not p.guideButton:IsShown(),
@@ -344,7 +342,7 @@ do
 	ns.Native.UnreadProfessions = function() return {} end
 	S.PlaceFor = function(kind) return kind == "auction" and { k = "auction", n = "Auctioneer", map = 1453, x = 61.2, y = 70.1 } or nil end
 	T.Refresh()
-	check(not p.guideOpen:IsShown() and p.guideButton:IsShown() and p.guideButton:GetText() == "Portami lì" and p.guideButton.step == 3, "then the way to the auction house: " .. tostring(p.guideButton:GetText()))
+	check(not p.guideOpen:IsShown() and p.guideButton:IsShown() and p.guideButton:GetText() == "Portami lì" and p.guideButton.step == 1, "then the way to the auction house: " .. tostring(p.guideButton:GetText()))
 	local went
 	local go = ns.Places.Go
 	ns.Places.Go = function(place) went = place return true end
@@ -359,17 +357,17 @@ do
 	-- The minimap: the welcome's step while it is under way.
 	local tt = mock.newTooltip()
 	B.Tooltip(tt)
-	check(has(joined(tt.lines), "Per cominciare (3 di 4): Apri la casa d'aste"), "the minimap's tooltip: " .. joined(tt.lines))
+	check(has(joined(tt.lines), "Per cominciare (1 di 3): Apri Alchimia una volta"), "the minimap's tooltip: " .. joined(tt.lines))
 	-- A scan: the prices are there, Today is the home. The welcome goes on
 	-- only where it began (the card shown by itself): a scan with none
 	-- begun is a player from before.
 	db.scan = { at = mock.now, market = ns.Scan.Market(), listings = 10, items = { [2447] = { 95, 20, 1, 100 } } }
 	ns.Touch()
-	check(Wc.Steps()[3].done and not Wc.TodayFirst() and not Wc.Active(), "a scan, no welcome begun: past it")
+	check(Wc.Steps()[2].done and not Wc.TodayFirst() and not Wc.Active(), "a scan, no welcome begun: past it")
 	db.guide = { at = mock.now }
 	check(Wc.Active() and not Wc.TodayFirst(), "begun: still under way, Today the home")
 	T.Refresh()
-	check(not p.steps[1].text:IsShown() and p.guideTitle:IsShown(), "Today is the home now")
+	check(not p.steps[1].text:IsShown() and p.guideTitle:IsShown() and db.guide.done, "Today is the home now, and the welcome over")
 	-- The header line, the one action, the chips; the news is a chip of
 	-- its own, secondary.
 	-- (Where the prices come from, and how old: the footer's, once for
@@ -401,10 +399,10 @@ do
 	db.scan = nil
 	c.professions = {}
 	ns.Touch()
-	check(Wc.Steps()[2].done and Wc.Steps()[2].note == "nessuna: il mercato funziona lo stesso", "no profession: said, and ticked")
+	check(#Wc.Steps() == 2 and Wc.Steps()[1].key == "auction", "no profession: no such step")
 	c.professions = { { name = "Erbalismo", rank = 1, max = 75 } }
 	ns.Touch()
-	check(not Wc.Steps()[2].button and not Wc.Steps()[2].more, "only gathering: nothing to open")
+	check(#Wc.Steps() == 2 and Wc.OpenStep() == nil, "only gathering: nothing to open")
 	-- With the app's data there are prices: no welcome.
 	AzerothCapitalAppData = { version = 2, generated = mock.now, prices = {}, crafts = {}, shopping = {}, posts = {} }
 	check(not Wc.Active() and not Wc.TodayFirst(), "the app's data: no welcome")

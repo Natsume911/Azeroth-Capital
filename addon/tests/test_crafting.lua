@@ -183,13 +183,23 @@ do
 	T.Show()
 	T.Select("today")
 	local today = T.panes.today
-	-- Without the app Today starts with the one action: the best of the
-	-- list, the recipe that pays (as many as a day's sales take: unknown,
-	-- one), and the secure button that opens Alchemy on it.
+	-- Without the app Today starts with the one action, the best of the
+	-- list: what the bags hold to post, with its gold.
+	check(has(today.guideTitle:GetText(), "Metti all'asta 2 oggetti") and has(today.heroFigures:GetText(), "Circa ") and has(today.guideLines[1]:GetText(), "Peacebloom"),
+		"Today starts with what the bags hold to post, and its gold: " .. tostring(today.guideTitle:GetText()))
+	-- With nothing to post: the recipe that pays (as many as a day's sales
+	-- take: unknown, one), and the secure button that opens Alchemy on it.
+	local posts = ns.NativeAuction.Posts
+	ns.NativeAuction.Posts = function() return {} end
+	ns.Touch()
+	T.Refresh()
 	check(has(today.guideTitle:GetText(), "Crea 1 Minor Healing Potion") and today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown()
 		and today.guideOpen.spell == 2330, "Today starts with the one action and its button: " .. tostring(today.guideTitle:GetText()))
 	check(has(today.heroFigures:GetText(), "Circa ") and has(today.heroFigures:GetText(), "/ora"), "what it brings, how long, how sure, the gold an hour: " .. tostring(today.heroFigures:GetText()))
 	check(has(today.guideLines[1]:GetText(), "ai prezzi della tua scansione"), "and where and why: " .. tostring(today.guideLines[1]:GetText()))
+	ns.NativeAuction.Posts = posts
+	ns.Touch()
+	T.Refresh()
 	-- Then, ranked by gold an hour, the opportunities: the recipe that pays
 	-- at the scan's prices among them (what to sell is the Sell tab's).
 	local recipe
@@ -236,7 +246,7 @@ do
 	-- No scan either: it says how to get prices.
 	AzerothCapitalDB.scan = nil
 	T.Select("today")
-	check(has(today.guideTitle:GetText(), "Per cominciare") and has(today.guideLines[1]:GetText(), "Apri la casa d'aste"), "with no prices it says what to do")
+	check(has(today.guideTitle:GetText(), "Apri la casa d'aste") and has(today.guideLines[1]:GetText(), "leggo tutti i prezzi"), "with no prices it says what to do: " .. tostring(today.guideTitle:GetText()))
 	check(T.Footer() == "Ancora nessun prezzo: apri la casa d'aste" and T.frame.app:IsShown(), "and so does the footer, the free app's offer beside it: " .. T.Footer())
 
 	-- With the app back, the lists are the plan's again.

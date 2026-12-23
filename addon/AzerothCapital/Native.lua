@@ -150,7 +150,8 @@ end
 -- auction house's step, else the profession window's. nil elsewhere.
 function N.Next()
 	local A, K = ns.NativeAuction, ns.NativeCraft
-	local did = A and A.Next and A.Next()
+	local S = ns.Session
+	local did = A and A.Next and A.Next(S and S.KeySide and S.KeySide())
 	if did then return did end
 	return K and K.Next and K.Next() or nil
 end

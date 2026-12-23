@@ -157,39 +157,28 @@ do
 	local tt = mock.newTooltip()
 	ns.MinimapButton.Tooltip(tt)
 	saw(tt.lines)
-	check(has(joined(tt.lines), "Per cominciare (3 di 4): Apri la casa d'aste") and has(joined(tt.lines), "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi.")
-		and has(joined(tt.lines), "Clic: Oggi") and has(joined(tt.lines), "Maiusc+clic: Per cominciare"), "the minimap button: the welcome's step and the news: " .. joined(tt.lines))
+	check(has(joined(tt.lines), "Per cominciare (1 di 3): Apri Alchimia una volta") and has(joined(tt.lines), "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi.")
+		and has(joined(tt.lines), "Clic: Oggi"), "the minimap button: the welcome's step and the news: " .. joined(tt.lines))
 end
 
--- The welcome: at the first login, by itself, its five steps; the
--- character and its professions already ticked.
+-- The welcome: at the first login Today opens by itself with its steps, in
+-- one place; the free app is no step.
 do
-	local w = AzerothCapitalWelcome
-	check(w and w:IsShown() and AzerothCapitalDB.guide and AzerothCapitalDB.guide.at, "the welcome card opens by itself at the first login")
-	local rows = w.rows
-	saw({ rows[1].lines[1]:GetText(), rows[2].lines[1]:GetText(), rows[2].lines[2]:GetText(), rows[3].lines[1]:GetText(), rows[4].lines[1]:GetText(), rows[5].lines[1]:GetText() })
-	check(rows[1].done and has(rows[1].title:GetText(), "1. Personaggio riconosciuto") and rows[1].lines[1]:GetText() == "Liraen, livello 38 · EU · Normale · Alleanza",
-		"1. the character, its level and its market: " .. tostring(rows[1].lines[1]:GetText()))
-	check(rows[2].done and rows[2].lines[1]:GetText() == "Alchimia 62, Erbalismo 110" and has(rows[2].lines[2]:GetText(), "apri Alchimia una volta: ogni ricetta mostra quanto rende")
-		and rows[2].open:IsShown() and rows[2].open:GetText() == "Apri Alchimia", "2. the professions, and Alchemy's window to open: " .. tostring(rows[2].lines[2]:GetText()))
-	check(not rows[3].done and has(rows[3].lines[1]:GetText(), "per analizzare il tuo mercato") and not rows[4].done and not rows[5].done, "3. the auction house to open; 4. the goal to choose; 5. waiting")
-	check(not has(joined({ rows[1].lines[1]:GetText(), rows[2].lines[1]:GetText(), rows[3].lines[1]:GetText(), rows[4].lines[1]:GetText(), rows[5].lines[1]:GetText() }), "github")
-		and not w.link:IsShown(), "the free app is no step")
-end
-
--- The first step: the welcome's five steps, ticked; no app.
-do
+	local today = T.panes.today
+	check(T.frame and T.frame:IsShown() and T.tab == "today" and AzerothCapitalDB.guide and AzerothCapitalDB.guide.at and not rawget(_G, "AzerothCapitalWelcome") and not AzerothCapitalNextStep,
+		"Today opens by itself at the first login, no card beside it")
+	local steps = {}
+	for _, st in ipairs(today.steps) do if st.text:IsShown() then steps[#steps + 1] = st.text:GetText() .. " · " .. st.note:GetText() end end
+	saw(steps)
+	check(#steps == 3 and has(today.stepsTitle:GetText(), "Per cominciare, 3 passi:") and has(steps[1], "1. Apri Alchimia una volta") and has(steps[1], "poi ogni ricetta mostra quanto rende")
+		and has(steps[2], "2. Apri la casa d'aste") and has(steps[2], "leggo tutti i prezzi in pochi secondi") and has(steps[3], "3. Scegli un obiettivo"), "its steps, counted: " .. joined(steps))
+	check(today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown(), "the button of the first step: Alchemy to open")
+	-- What a merchant pays for the bags: the first figure, with its source.
+	check(has(steps[2], "un mercante paga ") == (ns.Welcome.BagsWorth() >= ns.Welcome.BAGS_WORTH), "the bags' worth at a merchant, said when it is worth saying: " .. ns.Welcome.BagsWorth())
 	local card = S.Card()
 	saw(card.after)
-	check(card.first and card.title == "Per cominciare" and #card.after == 5 and has(card.after[1], ns.TICK .. " 1. Personaggio riconosciuto")
-		and has(card.after[3], "3. Apri la casa d'aste") and not has(joined(card.after), "github"),
-		"the first step: the welcome's five steps, no app: " .. joined(card.after))
-	-- Today shows them, the one place the Next step shows.
-	T.ShowTab("today")
-	local today = T.panes.today
-	check(not AzerothCapitalNextStep and T.frame:IsShown() and T.tab == "today" and today.steps[5].text:IsShown() and has(today.steps[1].text:GetText(), "1. Personaggio riconosciuto")
-		and has(today.stepsTitle:GetText(), "Per cominciare, cinque passi:"), "no card of its own: Today and the welcome's five steps")
-	check(today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown(), "Today's button: the first step that has one (Alchemy to open)")
+	check(card.first and card.title == "Apri Alchimia una volta" and card.count.i == 1 and card.count.n == 3 and not has(joined(steps) .. joined(card.after), "github"),
+		"the one action: the first of them, no app: " .. card.title)
 	T.frame:Hide()
 	-- The free app's link, to copy, when asked for.
 	ns.CopyAppLink()
@@ -322,37 +311,33 @@ check(#l == 0 and has(mock.onScreen[1], "Leggo i prezzi della casa d'aste (pochi
 local before = #ns.News.Items()
 mock.fire("REPLICATE_ITEM_LIST_UPDATE")
 l = chat()
-check(#l == 0 and has(feed()[1], "Prezzi letti: 18 oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.")
+check(#l == 0 and has(feed()[2], "Prezzi letti: 18 oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.")
 	and #ns.News.Items() == before and mock.onScreen[2] == "Prezzi letti: passa il mouse su un oggetto", "and when it is done, with what to do next, in the same item: " .. joined(feed()))
--- The welcome after the first scan: the prices read, and the first
--- opportunity in one line, with how much and how sure, and its button.
+-- After the first scan the first step is said with its gold, in the feed and
+-- on screen, and is the one action.
 do
-	local w = AzerothCapitalWelcome
-	local r3, r4 = w.rows[3], w.rows[5]
-	local lines = { r3.lines[1]:GetText(), r4.lines[1]:GetText(), r4.lines[2]:GetText(), r4.lines[3]:GetText(), r4.button:GetText(), w.after:GetText(), w.app:GetText() }
-	saw(lines)
-	check(w:IsShown() and r3.done and has(lines[1], "prezzi letti (scansione di adesso): passa il mouse su un oggetto, il tooltip dice cosa farne"), "3. ticked, the prices read: " .. tostring(lines[1]))
 	-- Alchemy is not read: its herbs, vials and recipes are not offered;
 	-- the sword is, and one scan cannot say how fast it sells.
-	check(r4.done and has(lines[2], "Metti all'asta 1× Spadino del Predone") and has(lines[3], "Circa ") and has(lines[3], " in ~1 min · incerto")
-		and has(lines[4], "dalle tue borse, a 80s l'uno · vendite al giorno non note"), "4. the first opportunity, what it earns and how sure: " .. joined({ lines[2], lines[3], lines[4] }))
-	check(r4.button:IsShown() and lines[5] == "Mettilo nella finestra di vendita", "its button at the auction house: the sell window")
-	check(AzerothCapitalDB.guide.done and not ns.Welcome.Active(), "an opportunity shown: the welcome is over for the account")
-	-- Then, and only then, Today and the free app.
-	check(w.after:IsShown() and has(lines[6], "il pulsante della minimappa apre Oggi") and w.today:IsShown() and w.app:IsShown() and has(lines[7], "app desktop gratuita (facoltativa)")
-		and w.link:IsShown(), "after the first opportunity: Today, then the free app")
-	-- The button: the sword in the game's sell window; posting is the game's button.
-	r4.button:Click()
+	local hero = ns.Home.Hero()
+	saw({ hero.title, hero.figures, hero.detail })
+	check(has(feed()[1], "Il tuo primo passo: Metti all'asta 1× Spadino del Predone · Circa +") and has(mock.onScreen[3], "Il tuo primo passo"), "the first step, with its gold: " .. tostring(feed()[1]))
+	check(hero.title == "Metti all'asta 1× Spadino del Predone" and hero.gold > 7000 and has(hero.figures, " in ~1 min"), "the one action: what it earns: " .. hero.title .. " " .. tostring(hero.figures))
+	local o = ns.Home.Best()
+	check(o and o.kind == "sell" and has(ns.Home.FiguresText(o), "incerto") and has(o.why, "dalle tue borse, a 80s l'uno · vendite al giorno non note"), "how sure, and why: " .. tostring(o and o.why))
+	check(not has(joined(feed()), "Prima volta?"), "the first login's news, no longer true, is gone")
+	-- Its button: the sword in the game's sell window; posting is the game's button.
+	local b = ns.Home.Action(o)
+	check(b and b.label == "Mettilo nella finestra di vendita" and b.run() ~= nil, "its button at the auction house: the sell window")
 	local loc = rawget(ah.ItemSellFrame, "location") or rawget(ah.CommoditiesSellFrame, "location")
 	local info = loc and C_Container.GetContainerItemInfo(loc.bag, loc.slot)
-	check(info and info.itemID == 15210 and AzerothCapitalDB.guide.acted and #mock.violations == 0, "the button put the sword in the sell window, nothing posted: " .. tostring(info and info.itemID))
+	check(info and info.itemID == 15210 and #mock.violations == 0, "the button put the sword in the sell window, nothing posted: " .. tostring(info and info.itemID))
 	ah.ItemSellFrame.location, ah.CommoditiesSellFrame.location = nil, nil
-	-- Closed: nothing comes back by itself.
-	w:Hide()
-	check(not AzerothCapitalDB.guide.closed, "closed once over: nothing to note")
+	T.ShowTab("today")
+	check(AzerothCapitalDB.guide.done and not ns.Welcome.Active(), "Today shown with the prices: the welcome is over for the account")
+	T.frame:Hide()
 	local tt = mock.newTooltip()
 	ns.MinimapButton.Tooltip(tt)
-	check(not has(joined(tt.lines), "Per cominciare ("), "the minimap's tooltip: the next step again, not the welcome: " .. joined(tt.lines))
+	check(has(joined(tt.lines), "Prossimo: " .. ns.Home.Hero().title) and not has(joined(tt.lines), "Per cominciare ("), "the minimap's tooltip: the same one action: " .. joined(tt.lines))
 end
 ah:Hide()
 mock.fire("AUCTION_HOUSE_CLOSED")
@@ -437,7 +422,7 @@ mock.now = mock.now + 20 * 3600
 mock.printed = {}
 mock.fire("PLAYER_LOGIN")
 l = chat()
-check(#l == 1 and has(l[1], "novità — clic sul pulsante della minimappa") and has(feed()[1], "Oggi compra") and not has(feed()[1], "circa"), "the login: the steps in the news, the chat says where: " .. joined(l) .. " / " .. tostring(feed()[1]))
+check(#l == 1 and has(l[1], "novità — clic sul pulsante della minimappa") and has(feed()[1], "Oggi crea") and has(feed()[1], "vendi 2 oggetti, circa ") and has(feed()[1], "(prezzi di 20 ore fa)."), "the login: the steps in the news, dated, the chat says where: " .. joined(l) .. " / " .. tostring(feed()[1]))
 ah:Show()
 mock.fire("AUCTION_HOUSE_SHOW")
 mock.fire("REPLICATE_ITEM_LIST_UPDATE")
@@ -498,8 +483,7 @@ do
 	check(#l == 7 and has(l[4], "/ac price <item> — price from your scan") and has(l[6], "/ac feedback — a problem or an idea?"), "/ac help in English: " .. joined(l))
 	AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil
 	local card = S.Card()
-	check(card.first and has(card.after[1], "1. Character detected") and has(card.after[2], "2. Professions detected") and has(card.after[3], "3. Open the auction house")
-		and has(card.after[4], "4. Choose a goal") and has(card.after[5], "5. Your first opportunity"), "the first card in English: " .. joined(card.after))
+	check(card.first and card.title == "Open the auction house" and card.after[1] == "Choose a goal" and has(card.detail, "I read all its prices in a few seconds"), "the first step in English: " .. card.title .. " / " .. joined(card.after))
 	check(S.LoginLine() == "first time? Open the auction house: I read all its prices in a few seconds. Then every item's tooltip tells you what to do with it.", "the first login in English")
 end
 ns.SetLanguage("it")

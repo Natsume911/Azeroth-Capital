@@ -50,6 +50,8 @@ local ns = mock.loadAddon("../AzerothCapital")
 -- (A command that fails, on purpose, below.)
 mock.expectErrors(": rotto")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- (An account past its first login: Today does not open by itself.)
+AzerothCapitalDB.guide = { at = 1 }
 mock.fire("PLAYER_LOGIN")
 ns.SetLanguage("it")
 local T, R, O = ns.Terminal, ns.Results, ns.Options

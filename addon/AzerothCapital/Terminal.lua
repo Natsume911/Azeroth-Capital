@@ -10,7 +10,7 @@
 --          (Home.lua H.Ranking), farm spots included, filtered by chips
 --          (All · Farm · Craft · Trade), each row with its own button; the
 --          news feed (News.lua) a chip of its own. The first time, before
---          any price, only the welcome's five steps (Welcome.lua);
+--          any price, only the welcome's steps (Welcome.lua);
 --   Market: any item (search by name or ID): prices, sales a day, a week of
 --          prices as a chart, and what your plan says about it; the market's
 --          move today and its most traded items;
@@ -986,7 +986,7 @@ T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf
 --     figures and its action button; the rows with no figure yet (a farm
 --     spot whose pace is not measured, a request with no fee) after them,
 --     saying so. Never a figure made up.
--- The first time, before any price, only the welcome's five steps
+-- The first time, before any price, only the welcome's steps
 -- (Welcome.lua), with the button of the first one that has one where the
 -- one action's goes.
 
@@ -1572,7 +1572,7 @@ end
 -- in HOME.goalH and HOME.stepsH. `top`: where the card goes (under the
 -- welcome's steps the first time). Returns true when a height changed
 -- (the rest of Today is placed again).
-function T.FillGoal(p, top)
+function T.FillGoal(p, top, hero)
 	local G = ns.Goal
 	local g = p.goal
 	local card = G and G.Card and G.Card()
@@ -1722,10 +1722,12 @@ function T.FillGoal(p, top)
 	-- The steps after the first, under the one action.
 	local steps = (card and not picking and card.steps) or {}
 	local shown = 0
+	-- (While the one action is another, the goal's own first step too.)
+	local after = (not hero or (hero.source == "goal" and hero.step == steps[1])) and 1 or 0
 	for i, b in ipairs(p.goalSteps) do
-		local step = (not top) and steps[i + 1]
+		local step = (not top) and steps[i + after]
 		if step then
-			fillGoalStep(b, step, i + 1, card.acts)
+			fillGoalStep(b, step, i + after, card.acts)
 			b:Show()
 			shown = shown + 1
 		else
@@ -1839,9 +1841,9 @@ local function buildToday(p)
 	p.stepsTitle:SetPoint("TOPLEFT", p, "TOPLEFT", 60, -12)
 end
 
--- The welcome's five steps on the tab, or hidden (`steps` nil).
+-- The welcome's steps on the tab, or hidden (`steps` nil).
 local function fillSteps(p, steps)
-	p.stepsTitle:SetText(steps and (TX.accent .. ns.T("Per cominciare, cinque passi:", "To start, five steps:") .. "|r") or "")
+	p.stepsTitle:SetText(steps and (TX.accent .. string.format(ns.T("Per cominciare, %d passi:", "To start, %d steps:"), #steps) .. "|r") or "")
 	if steps then p.stepsTitle:Show() else p.stepsTitle:Hide() end
 	-- A step every 50 pixels, closer in a short window, so the goal's
 	-- chips under them stay inside the pane.
@@ -1930,9 +1932,9 @@ end
 -- how much, how long, how sure, the gold an hour), where and why or the
 -- guide's line, and its one button. Kept in T.hero for the button and the
 -- hover.
-function T.FillHero(p)
+function T.FillHero(p, hero)
 	local H = ns.Home
-	local hero = H and H.Hero and H.Hero()
+	hero = hero or (H and H.Hero and H.Hero())
 	T.hero = hero
 	if not hero then return end
 	local opp = hero.source == "opportunity"
@@ -2109,10 +2111,12 @@ local function fillToday(p)
 	local t0 = P and P.Clock()
 	fillSteps(p, nil)
 	showHome(p, true)
+	if Wc and Wc.HomeShown then Wc.HomeShown() end
+	local hero = ns.Home and ns.Home.Hero and ns.Home.Hero()
 	p.header.text:SetText(T.HeaderLine())
 	-- The goal's card first: what it takes moves the rest down.
-	if T.FillGoal(p) or p.placed ~= HOME.goalH + HOME.stepsH then T.PlaceToday(p) end
-	T.FillHero(p)
+	if T.FillGoal(p, nil, hero) or p.placed ~= HOME.goalH + HOME.stepsH then T.PlaceToday(p) end
+	T.FillHero(p, hero)
 	fillChips(p)
 	-- The farm spots come with the world catalogue: loaded once, put off.
 	if ns.Home and ns.Home.WantWorld then ns.Home.WantWorld() end

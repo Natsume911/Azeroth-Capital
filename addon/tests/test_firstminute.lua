@@ -164,6 +164,203 @@ do
 	ns.Touch()
 end
 
+-- What each surface says now: Today's title, the bar's, the minimap's line.
+local B, U, A, Wc, G = ns.MinimapButton, ns.Hud, ns.NativeAuction, ns.Welcome, ns.Goal
+local function strip(t) return ((tostring(t or ""):gsub("|c%x%x%x%x%x%x%x%x", "")):gsub("|r", "")) end
+local function surfaces()
+	ns.Touch()
+	mock.now = mock.now + 2
+	T.ShowTab("today")
+	local tt = mock.newTooltip()
+	B.Tooltip(tt)
+	local line = strip(tt.lines[2]):gsub("^Next: ", ""):gsub("^To start %(%d+ of %d+%): ", "")
+	return strip(T.panes.today.guideTitle:GetText()), strip((U.Lines(H.Hero()))), line, H.Hero()
+end
+local function same(what)
+	local today, bar, minimap, hero = surfaces()
+	check(today == hero.title and bar == hero.title and minimap == hero.title, what .. ": one sentence on Today, the bar and the minimap: " .. table.concat({ today, bar, minimap, hero.title }, " | "))
+	return hero
+end
+
+-- ----------------------------------------- one sentence on every surface
+do
+	local opps, posts, place, unread, named = H.Opportunities, A.Posts, S.PlaceFor, ns.Native.UnreadProfessions, C_Item.GetItemNameByID
+	ns.Native.UnreadProfessions = function() return {} end
+	S.PlaceFor = function() return nil end
+	db.guide = { done = mock.now }
+	local COAT = 992021
+	mock.itemInfo = mock.itemInfo or {}
+	mock.itemInfo[COAT] = { "Demo Coat", 2, 20, 15, 1, 900, 4, 0, 2, "INVTYPE_CHEST" }
+	C_Item.GetItemNameByID = function(id) return id == COAT and "Demo Coat" or nil end
+	mock.containers = { [0] = { { itemID = COAT, stackCount = 1 } } }
+	bags = { [COAT] = 1 }
+	local function scanned(hours)
+		db.scan = { at = mock.now - hours * 3600, market = ns.Scan.Market(), listings = 50, items = { [COAT] = { 20000, 3, 2, 20000 } } }
+		ns.Touch()
+	end
+	-- Fresh prices, no goal: the coat to post, with what it brings.
+	scanned(1)
+	local hero = same("fresh prices, no goal")
+	check(hero.title == "Post 1× Demo Coat" and hero.gold and hero.gold > 15000 and has(hero.figures, "About "), "the coat in the bags, with its gold: " .. hero.title .. " " .. strip(hero.figures))
+	-- Two things to post: how many, still with the gold.
+	local one = A.Posts()[1]
+	A.Posts = function() return { one, one } end
+	hero = same("two to post")
+	check(hero.title == "Post 2 items" and hero.gold == 2 * one.net, "«Post 2 items» says its gold: " .. tostring(hero.gold))
+	A.Posts = posts
+	-- Old prices: the auction house first; what they said is best is
+	-- named after it, dated, and never the one action.
+	scanned(20)
+	hero = same("old prices, no goal")
+	check(has(hero.title, "Open the auction house") and hero.gold == nil and hero.detail == "Then: Post 1× Demo Coat (prices from 20 hours ago)", "old prices: read them again, then what they said: " .. hero.title .. " / " .. tostring(hero.detail))
+	local row = H.Opportunities()[1]
+	check(row and row.kind == "sell" and row.old == "prices from 20 hours ago" and row.why:find("prices from 20 hours ago", 1, true) == 1 and H.Best() == nil, "its row says how old its prices are: " .. tostring(row and row.why))
+	-- What does not rest on them is still offered, undated.
+	local farmSpots, loaded = ns.World.FarmSpots, ns.World.Loaded
+	ns.World.Loaded = function() return true end
+	ns.World.FarmSpots = function()
+		return { { key = "c:9901", v = { per_kill = 300 }, place = { map = 1429, x = 400, y = 500 }, map = 1429, x = 400, y = 500, hour = 90000, low = 50000, high = 140000, basis = "typical", travel = 6, zone = "Demo Vale" } }
+	end
+	hero = same("old prices, a farm spot")
+	check(hero.kind == "farm" and hero.source == "opportunity" and not has(hero.detail, "hours ago"), "the farming does not rest on them: " .. hero.title)
+	local farm = hero.o
+	check(farm.hour == 90000 and has(farm.where, "Demo Vale 40.0, 50.0") and has(farm.why, "at a typical pace, not yours: ") and has(farm.why, "about 3s a kill"),
+		"its gold an hour, said to be a typical pace: " .. tostring(farm.why))
+	check(farm.minutes == H.FARM_MINUTES + 6, "and the minutes to get there: " .. tostring(farm.minutes))
+	ns.World.FarmSpots, ns.World.Loaded = farmSpots, loaded
+	-- A goal: its own step, the same on every surface, fresh or old.
+	local goalSteps, get = G.Steps, G.Get
+	local acts = { { key = "a", kind = "sell", place = "auction", gold = 9000, minutes = 2 }, { key = "b", kind = "farm", rep = "hourly", gold = 5000, minutes = 30 } }
+	local text = G.StepText
+	G.StepText = function(step) return step.key == "b" and "Farm Demo Wolf for 30 min" or "Post 1× Demo Coat" end
+	G.Steps = function() return { acts = acts, steps = { { key = "a", keys = { "a" }, gold = 9000, minutes = 2, place = "auction", text = "x" }, { key = "b", keys = { "b" }, gold = 5000, minutes = 30, text = "y" } } } end
+	scanned(1)
+	hero = same("fresh prices, a goal")
+	check(hero.source == "goal" and hero.title == "Post 1× Demo Coat", "the goal's first step: " .. hero.title)
+	scanned(20)
+	hero = same("old prices, a goal")
+	check(hero.source == "goal" and hero.title == "Farm Demo Wolf for 30 min", "old prices: the goal's first step that does not rest on them: " .. hero.title)
+	table.remove(acts, 2)
+	G.Steps = function() return { acts = acts, steps = { { key = "a", keys = { "a" }, gold = 9000, minutes = 2, place = "auction", text = "x" } } } end
+	hero = same("old prices, a goal with nothing else")
+	check(has(hero.title, "Open the auction house"), "none: the auction house, which reads them again: " .. hero.title)
+	G.Steps, G.Get, G.StepText = goalSteps, get, text
+
+	-- At the auction house, a cost never comes before a gain. The path's
+	-- materials (synthetic): 75 of one and 10 of another.
+	scanned(1)
+	local L = ns.Leveling
+	local left, words = L.ShoppingLeft, S.PathWords
+	L.ShoppingLeft = function() return 2 end
+	S.PathWords = function() return H.PathTitle("Enchanting", 285, 300, 519800), 519800 end
+	for _, at in ipairs({ "auction", "nowhere" }) do
+		S.at = at == "auction" and "auction" or nil
+		hero = same("materials to level, " .. at)
+		check(hero.title == "Post 1× Demo Coat" and hero.gold > 0, at .. ": what earns first, not the materials: " .. hero.title)
+	end
+	local last = S.Tasks()
+	check(last[#last].key == "path" and last[#last].title == "Enchanting 285 to 300: about 52g", "the materials last, with their total and what for: " .. tostring(last[#last].title))
+	S.at = nil
+	-- With nothing that earns, the cost is said for what it is.
+	A.Posts = function() return {} end
+	hero = same("only a cost")
+	check(hero.title == "Enchanting 285 to 300: about 52g" and hero.gold == nil, "only a cost: its total and purpose: " .. hero.title)
+	-- No list row that costs is above one that earns.
+	H.Opportunities = opps
+	A.Posts = posts
+	L.ShoppingLeft, S.PathWords = left, words
+	local lost
+	for _, o in ipairs(H.Opportunities(20)) do
+		if (o.gold or 0) <= 0 then lost = true elseif lost then lost = "above" end
+	end
+	check(lost ~= "above", "in the list too")
+
+	-- -------------------------------------- nothing on offer, nothing done
+	-- «All done» is said only when something was there to do.
+	mock.containers, bags = {}, {}
+	scanned(1)
+	local function useful(what)
+		local h = same(what)
+		check(not has(h.title, "All done") and h.source ~= "done", what .. ": never «All done»: " .. h.title)
+		return h
+	end
+	ns.Native.UnreadProfessions = unread
+	local open = H.OpenStep
+	H.OpenStep = function() return { key = "professions", title = "Open Tailoring once", detail = "each recipe then shows what it earns", button = { kind = "open", label = "Open Tailoring", prof = "Tailoring" } } end
+	hero = useful("a profession never opened")
+	check(hero.title == "Open Tailoring once" and hero.button.kind == "open" and hero.button.prof == "Tailoring", "first: it, with its secure button: " .. hero.title)
+	H.OpenStep = function() return nil end
+	hero = useful("no goal")
+	check(hero.title == "Choose a goal" and hero.button.kind == "guide" and hero.button.label == "Show Today", "then a goal to choose: " .. hero.title)
+	T.frame:Hide()
+	check(H.Press(hero) and T.frame:IsShown(), "its button opens Today")
+	check(not S.DidToday(), "a click that only leads somewhere is not a thing done")
+	-- The goal's card put away: a farm spot, with its gold an hour.
+	local hidden = T.GoalHidden
+	T.GoalHidden = function() return true end
+	ns.World.Loaded = function() return true end
+	ns.World.FarmSpots = function() return { { key = "c:9901", v = { per_kill = 300 }, place = { map = 1429, x = 400, y = 500 }, map = 1429, x = 400, y = 500, zone = "Demo Vale" } } end
+	hero = useful("the goal put away")
+	check(has(hero.detail, "Demo Vale 40.0, 50.0") and has(hero.detail, "about 3s a kill") and has(hero.detail, "10 minutes"), "then a farm spot, its worth and how to measure it: " .. hero.title .. " / " .. tostring(hero.detail))
+	ns.World.FarmSpots, ns.World.Loaded = farmSpots, loaded
+	hero = useful("nothing at all")
+	check(hero.title == "Nothing worth your time at today's prices" and hero.button.kind == "none", "nothing: said as it is: " .. hero.title)
+	-- Something was done this session: then it is all done.
+	local did = S.DidToday
+	S.DidToday = function() return true end
+	hero = same("a step done")
+	check(hero.title == "All done for today" and hero.source == "done", "a step done and none left: all done: " .. hero.title)
+	S.DidToday, T.GoalHidden, H.OpenStep = did, hidden, open
+	A.Posts, S.PlaceFor, ns.Native.UnreadProfessions, C_Item.GetItemNameByID = posts, place, unread, named
+end
+
+-- ------------------------------------------------ a reason to come back
+do
+	local Au = ns.Auctions
+	local waiting, ended, mail = Au.Waiting, Au.EndedAway, HasNewMail
+	Au.Waiting, Au.EndedAway, HasNewMail = nil, nil, nil
+	local function login()
+		mock.printed = {}
+		S.mailSeen = nil
+		mock.fire("PLAYER_LOGIN")
+		local said = {}
+		for _, l in ipairs(mock.printed) do if has(l, "mailbox") then said[#said + 1] = strip(l) end end
+		return said
+	end
+	check(S.WaitingText() == nil and #login() == 0, "nothing known to wait: no line")
+	Au.EndedAway = function() return { n = 0, upTo = 0 } end
+	Au.Waiting = function() return { n = 0, gold = 0 } end
+	HasNewMail = function() return false end
+	check(S.WaitingText() == nil and #login() == 0, "none out, no mail: no line")
+	-- Their time is over: never «sold».
+	Au.EndedAway = function() return { n = 3, upTo = 11400 } end
+	local said = login()
+	check(#said == 1 and has(said[1], "3 of your auctions have ended, up to 1g 14s: collect at the mailbox") and not has(said[1], "sold"), "ended while away: one line, how much at most: " .. table.concat(said, " / "))
+	local hero = same("auctions ended")
+	check(hero.title == "3 of your auctions have ended, up to 1g 14s: collect at the mailbox", "and the first thing to do everywhere: " .. hero.title)
+	Au.EndedAway = function() return { n = 1, upTo = 11400 } end
+	check(S.WaitingText() == "1 of your auctions has ended, up to 1g 14s: collect at the mailbox", "one: " .. tostring(S.WaitingText()))
+	-- Known sold: said, with the gold; the others beside it.
+	Au.Waiting = function() return { n = 2, gold = 500 } end
+	check(S.WaitingText() == "2 of your auctions have sold, 5s; 1 has ended, up to 1g 14s: collect at the mailbox", "known sold, and ended: " .. tostring(S.WaitingText()))
+	-- Only mail, of whoever it is.
+	Au.Waiting, Au.EndedAway = function() return { n = 0, gold = 0 } end, function() return { n = 0, upTo = 0 } end
+	HasNewMail = function() return true end
+	said = login()
+	check(#said == 1 and has(said[1], "You have mail to collect at a mailbox"), "mail waiting: one line: " .. table.concat(said, " / "))
+	-- Seen at the mailbox: not the first thing any more.
+	mock.fire("MAIL_SHOW")
+	mock.fire("MAIL_CLOSED")
+	local posts = A.Posts
+	A.Posts = function() return { { i = 992021, name = "Demo Coat", need = 1, net = 9000, normal = 9500 }, { i = 992022, name = "Demo Hood", need = 1, net = 4000, normal = 4200 } } end
+	ns.Touch()
+	check(H.Hero().title == "Post 2 items", "after a visit to it, no longer first: " .. H.Hero().title)
+	A.Posts = posts
+	Au.Waiting, Au.EndedAway, HasNewMail = waiting, ended, mail
+	S.mailSeen = nil
+	ns.Touch()
+end
+
 C_Item.GetItemCount = countBefore
 C_TradeSkillUI.GetBaseProfessionInfo = professionBefore
 ns.History.Sales = salesBefore

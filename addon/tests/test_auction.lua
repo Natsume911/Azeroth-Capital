@@ -701,7 +701,10 @@ do
 		for _, t in ipairs(S.Tasks()) do out[#out + 1] = t.key end
 		return table.concat(out, " ")
 	end
-	check(keys() == "buy merchant mailgo craft sell undercut", "the guide's order: buy, merchant, mail, craft, sell, undercuts: " .. keys())
+	check(keys() == "buy merchant mailgo craft sell undercut", "the guide's order, a visit to the mailbox made: buy, merchant, mail, craft, sell, undercuts: " .. keys())
+	S.mailSeen = nil
+	check(keys() == "mailgo buy merchant craft sell undercut" and S.Card().title == "Hai posta da ritirare alla cassetta", "mail waiting since the login: first: " .. keys())
+	S.mailSeen = true
 
 	-- Away from everything: the first step in plain words, three lines of
 	-- what comes after, and the way there.
@@ -810,16 +813,15 @@ do
 	check(S.Card().title:find("Le liste dell'app sono per", 1, true) ~= nil, "lists of another market are not followed")
 	AzerothCapitalAppData.market = "eu/normal/alliance"
 
-	-- The first time: no prices, no app. The welcome's five steps with
-	-- ticks; the free app is no step.
+	-- The first time: no prices, no app. The welcome's first step still to
+	-- do; the free app is no step.
 	local scan, scans = AzerothCapitalDB.scan, AzerothCapitalDB.scans
 	AzerothCapitalAppData, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
 	card = S.Card()
-	check(card.first and card.title == "Per cominciare" and #card.after == 5 and card.after[1]:find(ns.TICK .. " 1. Personaggio riconosciuto", 1, true) == 1
-		and card.after[3]:find("3. Apri la casa d'aste", 1, true) ~= nil and card.after[3]:find(ns.TICK, 1, true) == nil
-		and card.after[4]:find("4. Scegli un obiettivo", 1, true) ~= nil and card.after[5]:find("5. La tua prima opportunità", 1, true) ~= nil, "the first step: the welcome's five steps: " .. table.concat(card.after, " / "))
-	check(S.Next().detail:find("3. Apri la casa d'aste · per analizzare il tuo mercato", 1, true) ~= nil, "Today's Next line: the first step not done: " .. tostring(S.Next().detail))
-	check(card.button.kind == "go", "and the way to the auction house when one is known")
+	check(card.first and card.title == "Apri la casa d'aste" and card.count.i == 1 and card.count.n == 2 and #card.after == 1 and card.after[1] == "Scegli un obiettivo",
+		"the first step: the first of the welcome's still to do, its place among them: " .. card.title .. " / " .. table.concat(card.after, " / "))
+	check(S.Next().detail:find("leggo tutti i prezzi in pochi secondi", 1, true) ~= nil, "Today's Next line: what it is for: " .. tostring(S.Next().detail))
+	check(card.button.kind == "action" and card.button.label == "Portami lì", "and the way to the auction house when one is known")
 	AzerothCapitalDB.scan, AzerothCapitalDB.scans = scan, scans
 
 	check(type(AzerothCapital_Next) == "function" and AzerothCapitalNextButton ~= nil and BINDING_NAME_AZEROTHCAPITAL_NEXT ~= nil, "key binding and macro button (/click AzerothCapitalNextButton)")
