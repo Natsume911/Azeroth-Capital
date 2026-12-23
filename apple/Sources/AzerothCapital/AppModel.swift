@@ -65,9 +65,14 @@ final class AppModel: ObservableObject {
     /// The recipes the search looks in, the production data's, kept until
     /// the data or the market change.
     var searchRecipes: (key: String, crafts: [Craft])?
-    /// Today's last answers, by what they were asked for: the page opened
-    /// again shows them while the new ones are worked out (TodayView).
-    var keptAnswers: [String: Any] = [:]
+    /// Today's last answers, by what they were asked for and on which data:
+    /// the page opened again shows them while the new ones are worked out
+    /// (TodayView). Few are ever useful: past the bound they start over.
+    private(set) var keptAnswers: [String: Any] = [:]
+    func keepAnswer(_ key: String, _ value: Any) {
+        if keptAnswers.count >= 40 { keptAnswers = [:] }
+        keptAnswers[key] = value
+    }
     @Published var settings: AppSettings?
     @Published var market = MarketId(region: "eu", ruleset: "normal", house: "alliance")
     @Published var dashboard: Dashboard?

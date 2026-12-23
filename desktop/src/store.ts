@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, call } from "./bridge";
 import { setLang, systemLanguage } from "./i18n";
 import { SECTION_OF, placeNamed, section, type Page, type SectionId } from "./nav";
+import { keptKey } from "./start";
 import type { AppSettings, MarketId, PlainErrorInfo, RefreshResult } from "./generated/engine";
 
 export type { Page } from "./nav";
@@ -354,12 +355,13 @@ const KEPT_MAX = 60;
  * Data a page shows: loaded again when the app's data change (revision),
  * when the market changes, or when `deps` change. The last answer stays on
  * screen while the next one loads; with `keep` (the call and what it is
- * asked for) also when the page is left and opened again, so a plan that
- * takes seconds to work out does not start from an empty page every time.
+ * asked for) also when the page is left and opened again on the same data,
+ * so a plan that takes seconds to work out does not start from an empty page
+ * every time.
  */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?: boolean; keep?: string } = {}): Loaded<T> {
   const app = store.app;
-  const keep = opts.keep && app ? `${opts.keep}|${app.demo}|${app.market.region}/${app.market.ruleset}/${app.market.house}` : null;
+  const keep = opts.keep && app ? keptKey(app, opts.keep) : null;
   const [data, setData] = useState<T | undefined>(() => (keep ? (kept.get(keep) as T | undefined) : undefined));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);

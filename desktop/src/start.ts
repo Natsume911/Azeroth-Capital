@@ -126,3 +126,12 @@ export function bigMoves<T extends { change_24h: number | null; auctions: number
       .slice(0, n);
   return [...by(1), ...by(-1)];
 }
+
+/**
+ * What an answer kept for a page opened again is good for: the same question
+ * on the same data. After a sync or new prices (revision) an old one could
+ * still say that the character is missing with the character just arrived.
+ */
+export function keptKey(app: { demo: boolean; revision: number; market: { region: string; ruleset: string; house: string } }, asked: string): string {
+  return `${asked}|${app.demo}|${app.revision}|${app.market.region}/${app.market.ruleset}/${app.market.house}`;
+}

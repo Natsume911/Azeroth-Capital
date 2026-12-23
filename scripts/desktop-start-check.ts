@@ -6,7 +6,7 @@
 //
 //   (cd desktop && npx vite build --ssr ../scripts/desktop-start-check.ts --outDir /tmp/start-check)
 //   node /tmp/start-check/desktop-start-check.js
-import { asksToShare, bigMoves, connectStep, hasCharacter, pricesStep, regionGuess, setupNeed, stage, type StartFacts } from "../desktop/src/start";
+import { asksToShare, bigMoves, connectStep, hasCharacter, keptKey, pricesStep, regionGuess, setupNeed, stage, type StartFacts } from "../desktop/src/start";
 import { coins, farmRate, staleNames } from "../desktop/src/format";
 
 let failed = 0;
@@ -20,6 +20,20 @@ function eq(got: unknown, want: unknown, what: string) {
 const played = { profile_only: false };
 const profile = { profile_only: true };
 const facts = (f: Partial<StartFacts> = {}): StartFacts => ({ demo: false, busy: false, data: { quote_count: 31_000, characters: [played] }, folder: true, addon: "current", autoSync: true, ...f });
+
+// ---- an answer kept for a page opened again is good for the same question on the same data only: worked out before
+//      the character arrived, it would still say that the character is missing
+{
+  const on = { demo: false, revision: 3, market: { region: "eu", ruleset: "normal", house: "alliance" } };
+  eq(keptKey(on, "today_plan|null") === keptKey({ ...on }, "today_plan|null"), true, "the same data: the answer is shown again");
+  for (const [what, other] of [
+    ["after a sync or new prices", { ...on, revision: 4 }],
+    ["in the demo", { ...on, demo: true }],
+    ["on another house", { ...on, market: { ...on.market, house: "horde" } }],
+  ] as const)
+    eq(keptKey(on, "today_plan|null") === keptKey(other, "today_plan|null"), false, `an old answer ${what}`);
+  eq(keptKey(on, "today_plan|null") === keptKey(on, "today_plan|x"), false, "another character's answer");
+}
 
 // ---- while the dashboard has not answered, whatever the rest says
 for (const busy of [false, true])

@@ -127,9 +127,12 @@ struct TodayView: View {
         }
     }
 
-    /// What the kept answers were asked for.
+    /// What a kept answer is good for: the same question on the same data.
+    /// After a sync or new prices an old one could still say that the
+    /// character is missing with the character just arrived (the dashboard
+    /// is in a moment before the revision moves, so its characters count).
     private var answersKey: String {
-        "\(model.demoMode)|\(model.market.region)/\(model.market.ruleset)/\(model.market.house)|\(model.craftingCharacter ?? "")"
+        "\(model.demoMode)|\(model.revision)|\(model.dashboard?.characters.count ?? -1)|\(model.market.region)/\(model.market.ruleset)/\(model.market.house)|\(model.craftingCharacter ?? "")"
     }
 
     /// The page's blocks loaded together (`load`).
@@ -169,7 +172,7 @@ struct TodayView: View {
         let key = answersKey
         reset = await model.quietCall { try $0.resetStock(market: market) }
         resetLoaded = true
-        if let reset { model.keptAnswers["reset|" + key] = reset }
+        if let reset { model.keepAnswer("reset|" + key, reset) }
     }
 
     /// The professions still under 300, the first four, for their panel.
@@ -178,7 +181,7 @@ struct TodayView: View {
         let all = await model.quietCall { try $0.goalChoices() } ?? []
         professions = Array(all.filter { $0.kind == "profession" }.prefix(4))
         // Left before the end: what is missing is not an answer.
-        if !Task.isCancelled { model.keptAnswers["professions|" + key] = professions }
+        if !Task.isCancelled { model.keepAnswer("professions|" + key, professions) }
     }
 
     /// Whether the stock for the reset has lines, so its panel shows.
@@ -195,7 +198,7 @@ struct TodayView: View {
         let key = answersKey
         today = await model.quietCall { try $0.todayPlan(market: market, characterId: character) }
         todayLoaded = true
-        if let today { model.keptAnswers["plan|" + key] = today }
+        if let today { model.keepAnswer("plan|" + key, today) }
     }
 
     private func load() async {
@@ -207,7 +210,7 @@ struct TodayView: View {
         events = await model.quietCall { try $0.upcomingEvents(market: market) } ?? []
         gold = await model.quietCall { try $0.goldToday(dayStart: dayStart) }
         loaded = true
-        if !Task.isCancelled { model.keptAnswers["blocks|" + key] = Blocks(stock: stock, deals: deals, events: events, gold: gold) }
+        if !Task.isCancelled { model.keepAnswer("blocks|" + key, Blocks(stock: stock, deals: deals, events: events, gold: gold)) }
     }
 
     // ---------------------------------------------------- level of detail
