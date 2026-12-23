@@ -557,12 +557,13 @@ end
 -- The catalogue's offers for Resale.lua, as its rows: { npc, i, p, n, a,
 -- b, f, m, cat, place }; merchants this account saw are left out (their
 -- own prices win).
-function W.Offers()
+function W.Offers(pause)
 	local d = data
 	if not d then return {} end
 	local seen = ns.db and type(ns.db.merchants) == "table" and ns.db.merchants or {}
 	local rows = {}
 	for npc, m in pairs(d.V) do
+		if pause then pause() end
 		if seen[npc] == nil and type(m) == "table" and type(m[7]) == "table" then
 			local goods = m[7]
 			local name = ns.Plain(m[1] ~= "" and m[1] or ("#" .. npc))

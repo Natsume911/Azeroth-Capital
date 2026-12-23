@@ -1268,7 +1268,13 @@ ns.On("PLAYER_LOGIN", function()
 		local line = S.WaitingText() or (ns.News and ns.News.LoginLine())
 		if line then ns.Print(line) end
 	end
-	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Safe(say) end) else ns.Safe(say) end
+	-- (What the day is worth asks thousands of merchants' goods: weighed a
+	-- little a frame before, never all in one.)
+	local function work(pause)
+		if ns.Resale and ns.Resale.Warm then ns.Resale.Warm(pause) end
+		ns.Safe(say)
+	end
+	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Later("usual", work) end) else ns.Safe(say) end
 end)
 
 -- The gold at login, for the session's change.
