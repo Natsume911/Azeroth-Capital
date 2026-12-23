@@ -223,11 +223,12 @@ class Attackers(unittest.TestCase):
 
 
 class Page(unittest.TestCase):
-    def build(self, rows, tag=None):
+    def build(self, rows, tag=None, opened="true"):
         self.led = {}
         with tempfile.TemporaryDirectory() as tmp:
             source, path, dist = (os.path.join(tmp, x) for x in ("cards.json", "learned.json", "dist"))
             env = {k: v for k, v in os.environ.items() if k not in ("MARKET_DATA", "SHARE_READ_KEY", "LEARNED")}
+            env["SHARE_OPEN"] = opened
             if rows is not None:
                 with open(source, "w", encoding="utf-8") as f:
                     json.dump(rows, f)
@@ -262,13 +263,15 @@ class Page(unittest.TestCase):
         self.assertNotIn("<table", en)
 
     def test_no_page_leads_there_before_the_version_that_can_share(self):
-        def led(rows, tag):
-            self.build(rows, tag)
+        def led(rows, tag, opened="true"):
+            self.build(rows, tag, opened)
             return sorted({x for found in self.led.values() for x in found})
         self.assertEqual(led(honest(30), "v0.19.0"), [])
         self.assertEqual(led(None, "v0.20.0"), ["share/"])
         self.assertEqual(self.led["index.html"], ["share/"])
         self.assertEqual(led(honest(30), "v0.20.0"), ["results/", "share/"])
+        # Nor while the collection is not set up.
+        self.assertEqual(led(None, "v0.20.0", "false"), [])
 
     def test_from_thirty_players_the_figures(self):
         en, it = self.build(honest(30))

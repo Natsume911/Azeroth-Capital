@@ -190,6 +190,9 @@ jobs:
           # Search Console and Bing Webmaster Tools.
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
+          # The share page is led to once the collection is set up
+          # (docs/SHARED-RESULTS.md).
+          SHARE_OPEN: ${{ secrets.SHARE_READ_KEY != '' }}
         run: python3 site/build.py && python3 site/check.py
       # (The functions' tests keep a database in memory: Node 22.)
       - uses: actions/setup-node@v4

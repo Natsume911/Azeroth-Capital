@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.20.0
 
 ### Added
 - **Addon: prices from the first login.** The addon now comes with what each item usually sold for in the last week, and how many a day, at your own auction house: a tooltip has something to say before your first scan. They come from our own hourly collection of Blizzard's official API and always say their date (*starting prices of 22 Dec (Blizzard's API)*). Your own scan, the app's prices and Auctionator's win over them; no bargain rests on them alone, they are never written in the sell window, and after thirty days they are no longer used. Until you have three days of prices of your own, what a post is said to bring never counts more than them.

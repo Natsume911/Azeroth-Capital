@@ -59,7 +59,7 @@ The tests (`site/tests/test_learned.py`) try it on invented players and on inven
 
 The page [What players' results say](https://azerothcapital.com/results/) shows the figures from 30 players on. Before, it says how many are missing.
 
-The site leads to its share page only once the version players can download has the card to share (0.20), and to this one only once it has figures to show.
+The site leads to its share page only once the version players can download has the card to share (0.20) and the collection is set up (step 3 below), and to this one only once it has figures to show.
 
 ### learned.json
 

@@ -162,13 +162,17 @@ def version():
 
 
 SHARE_FROM = (0, 20, 0)  # the first version with /ac share and the app's question
+# Whether the project's owner has set the collection up (site.yml: the read
+# key exists; docs/SHARED-RESULTS.md).
+SHARE_OPEN = os.environ.get("SHARE_OPEN", "").strip().lower() == "true"
 
 
 def share_out():
-    """Whether the version players can download has the card to share: until
-    then its page is there, for those who try a build, but no page leads to
-    it and no search engine lists it."""
-    return tuple(int(x) for x in version().split(".")[:3]) >= SHARE_FROM
+    """Whether results can be shared: the version players can download has
+    the card, and the site takes it. Until then its page is there, for those
+    who come from /ac share, but no page leads to it and no search engine
+    lists it."""
+    return SHARE_OPEN and tuple(int(x) for x in version().split(".")[:3]) >= SHARE_FROM
 
 
 def results_out():
