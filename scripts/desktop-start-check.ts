@@ -60,6 +60,32 @@ async function late() {
   eq(stage(facts({ data })), "ready", "then the page of the day");
 }
 
+// ---- the window's first drawing: the app's state often arrives before the
+//      window has drawn once, and a page that misses it stays empty until
+//      something else changes
+async function firstDrawing() {
+  const g = globalThis as Record<string, unknown>;
+  g.location = { search: "" };
+  g.window = g;
+  g.document = {};
+  g.localStorage = { getItem: () => null, setItem: () => undefined };
+  // No frame yet: the window is still being shown.
+  g.requestAnimationFrame = () => 0;
+  g.cancelAnimationFrame = () => undefined;
+  const { h, render } = await import("preact");
+  const { store, useStore } = await import("../desktop/src/store");
+  let shown: unknown = "nothing drawn";
+  const Page = () => {
+    shown = useStore().app?.app_version ?? "empty";
+    return null;
+  };
+  render(h(Page, {}), { childNodes: [], firstChild: null } as unknown as Element);
+  eq(shown, "empty", "nothing to show before the state");
+  store.setApp({ app_version: "1.2.3", settings: null } as unknown as Parameters<typeof store.setApp>[0]);
+  await new Promise((r) => setTimeout(r, 200));
+  eq(shown, "1.2.3", "a state that arrives before the first frame is drawn");
+}
+
 // ---- without a character: one card, one button
 const none = { quote_count: 31_000, characters: [] };
 eq(stage(facts({ data: none })), "connect", "no character: connect the game");
@@ -127,7 +153,7 @@ eq(farmRate({ ...spot, hour: 12_000, low: 8_000, high: 18_000, basis: "typical" 
 // ---- the characters whose data is old, each named once
 eq(staleNames(["Liraen: auctions", "Liraen: bags", "Dara: bank", "Liraen: mail"]), "Liraen, Dara", "one name for each character, not one for each part");
 
-void late().then(() => {
+void late().then(firstDrawing).then(() => {
   if (failed) {
     console.error(`desktop-start-check: ${failed} failed`);
     process.exit(1);
