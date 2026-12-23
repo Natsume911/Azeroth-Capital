@@ -1663,7 +1663,7 @@ mod tests {
             for (k, v) in &c.get("items").and_then(|v| v.as_table()).unwrap().entries {
                 let (capital_savedvars::lua::LuaKey::Int(id), Some(t)) = (k, v.as_table()) else { panic!("{k:?}") };
                 let id = *id as u32;
-                let mut info = ItemInfo::named(id, &format!("Item {id}"));
+                let mut info = ItemInfo::named(id, format!("Item {id}"));
                 info.vendor_sell = int(t, "sells");
                 info.vendor_buy = int(t, "vendor");
                 info.sold_by_vendor = info.vendor_buy.is_some();
@@ -1675,7 +1675,7 @@ mod tests {
                     usual.insert(id, u);
                 }
                 if let Some(price) = int(t, "price") {
-                    let depth: Vec<PriceLevel> = list(t, "levels").iter().map(|l| pair(l)).map(|(price, q)| PriceLevel { price, quantity: q as u64 }).collect();
+                    let depth: Vec<PriceLevel> = list(t, "levels").iter().map(pair).map(|(price, q)| PriceLevel { price, quantity: q as u64 }).collect();
                     quotes.push(PriceQuote {
                         item_id: id,
                         variant: String::new(),
@@ -1702,7 +1702,7 @@ mod tests {
                     product_id: int(r, "out").unwrap_or(0) as u32,
                     yield_min: int(r, "yield").unwrap_or(1) as u32,
                     yield_max: int(r, "yield").unwrap_or(1) as u32,
-                    reagents: list(r, "r").iter().map(|g| pair(g)).map(|(i, q)| Reagent { item_id: i as u32, quantity: q as u32 }).collect(),
+                    reagents: list(r, "r").iter().map(pair).map(|(i, q)| Reagent { item_id: i as u32, quantity: q as u32 }).collect(),
                     taught_by: Vec::new(),
                     learn: None,
                     yellow: int(r, "y").unwrap() as u32,

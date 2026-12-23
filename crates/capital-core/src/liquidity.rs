@@ -662,7 +662,7 @@ pub const SALE_REACH_HELD: f64 = 0.15;
 /// and how much further when the sales a day are an estimate from two
 /// scans and no unit was seen going yet (less with every unit seen).
 pub const SALE_SPREAD: f64 = 2.5;
-pub const SALE_UNSEEN: f64 = 4.0;
+pub const SALE_UNSEEN: f64 = 5.0;
 /// The most counted for what is bought at auction to sell again there: a
 /// price far enough under the usual one to be a bargain is often one that
 /// falls. Of 536 simulated bargains three in four sold whole within the two

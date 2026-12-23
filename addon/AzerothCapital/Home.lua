@@ -83,7 +83,7 @@ H.UNKNOWN_SALE = 0.5
 -- (as usual, a price war, calm, moving, thin, full, with bait), then
 -- checked on others: of what is said very likely nine in ten sold whole.
 H.REACH, H.REACH_HELD = 0.4, 0.15
-H.SPREAD, H.UNSEEN = 2.5, 4
+H.SPREAD, H.UNSEEN = 2.5, 5
 -- The most counted for a bargain sold again: a price far enough under the
 -- usual one to be a bargain is often one that falls (three in four of 536
 -- simulated ones sold whole in time, whatever their sales a day said).

@@ -463,7 +463,7 @@ Parity = {
 	-- again. `sure` and `likely`: from where the addon says «very likely» (or more)
 	-- and «likely» (over it).
 	sale_chance = {
-		reach = 0.4, reach_held = 0.15, spread = 2.5, unseen = 4, bargain = 0.75, sure = 0.8, likely = 0.5,
+		reach = 0.4, reach_held = 0.15, spread = 2.5, unseen = 5, bargain = 0.75, sure = 0.8, likely = 0.5,
 		{ sold = 10, units = 1, p = 0.79723 },
 		{ sold = 100, units = 5, p = 0.86629 },
 		{ sold = 1, units = 1, p = 0.46444 },
@@ -472,8 +472,8 @@ Parity = {
 		{ sold = 100, units = 5, ahead = -5, p = 0.86629 },
 		{ sold = 100, units = 20, ahead = 300, held = true, p = 0.17186 },
 		{ sold = 5000, units = 10, held = true, p = 0.97748 },
-		{ sold = 20, units = 2, seen = 0, p = 0.67034 },
-		{ sold = 20, units = 2, seen = 40, p = 0.79016 },
+		{ sold = 20, units = 2, seen = 0, p = 0.64505 },
+		{ sold = 20, units = 2, seen = 40, p = 0.78639 },
 		{ sold = 0, units = 3, p = 0.00000 },
 	},
 	-- The units a buyer takes before ours at `price` (pricing.rs
