@@ -81,6 +81,7 @@ local function help(all)
 	print("  /ac selftest — " .. T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "checks the addon and shows the errors recorded, in a window to copy"))
 	print("  /ac perf [reset] — " .. T("quanto costa l'addon: memoria, tempi del suo lavoro, processore; reset azzera i conteggi", "what the addon costs: memory, the time of its work, CPU; reset zeroes the counts"))
 	print("  /ac feedback — " .. T("un problema o un'idea: il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare", "a problem or an idea: the link of the page to tell us (with version and client) and the Discord, to copy"))
+	print("  /ac share — " .. T("i tuoi risultati della settimana, senza nomi, da copiare e inviare tu su azerothcapital.com/it/share", "your week's results, with no names, to copy and send yourself on azerothcapital.com/share"))
 	print("  /ac discord — " .. T("il link d'invito al Discord di Azeroth Capital, da copiare", "the invite to the Azeroth Capital Discord, to copy"))
 	print("  /ac about — " .. T("versione e da dove vengono i dati", "version and where the data comes from"))
 	print("  /ac version — " .. T("questa versione e se ne è uscita una nuova (dall'app o da chi usa l'addon in gilda e nel gruppo)", "this version and whether a newer one is out (from the app or from players using the addon in the guild and the group)"))
@@ -378,6 +379,9 @@ local function handler(msg)
 		end
 	elseif cmd == "feedback" or cmd == "bug" or cmd == "segnala" then
 		ns.ShowFeedback()
+	elseif cmd == "share" or cmd == "condividi" then
+		-- The week's results to copy (Share.lua): nothing leaves the game.
+		if ns.Share then ns.Share.Command() end
 	elseif cmd == "discord" then
 		ns.ShowDiscord()
 	elseif cmd == "lang" then
@@ -570,6 +574,9 @@ ns.COMMAND_GROUPS = {
 			tip = { "Quanto costa l'addon: la sua memoria, il tempo del suo lavoro più pesante, il processore se lo misuri. Salvato anche per l'app.", "What the addon costs: its memory, the time of its heaviest work, the CPU if you measure it. Also saved for the app." } },
 		{ cmd = "feedback", main = true, label = { "Problema o idea", "Problem or idea" },
 			tip = { "Il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare.", "The link of the page to tell us (with version and client) and the Discord, to copy." } },
+		{ cmd = "share", label = { "Condividi i risultati", "Share your results" },
+			tip = { "La scheda dei tuoi risultati della settimana, senza nomi, da copiare: la invii tu dalla pagina azerothcapital.com/it/share. L'addon non invia niente.",
+				"The card of your week's results, with no names, to copy: you send it from the page azerothcapital.com/share. The addon sends nothing." } },
 		{ cmd = "discord", label = { "Discord", "Discord" }, tip = { "L'invito al Discord di Azeroth Capital, da copiare.", "The invite to the Azeroth Capital Discord, to copy." } },
 		{ cmd = "options", label = { "Opzioni", "Options" }, tip = { "La pagina delle opzioni, ogni interruttore con la sua spiegazione.", "The options page, every switch with what it does." } },
 		{ cmd = "goal", usage = { "goal [oro] [tempo] [ritmo]", "goal [gold] [span] [pace]" }, label = { "Obiettivo da zero", "Goal from nothing" }, bare = true,
