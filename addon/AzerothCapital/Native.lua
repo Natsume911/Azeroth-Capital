@@ -386,7 +386,8 @@ local function crafting(slug)
 	return slug ~= nil and type(lines) == "table" and lines[slug] ~= nil
 end
 
--- The character's professions never read: { [slug] = its name in the game }.
+-- The character's professions never read: { [slug] = its name in the game }
+-- (not one the player does not raise: it needs nothing).
 local function readUnread()
 	local out = {}
 	local c = ns.Char and ns.Char()
@@ -395,7 +396,7 @@ local function readUnread()
 	local todo, any = {}, false
 	for _, p in ipairs(c.professions) do
 		local slug = ns.ProfessionSlug and ns.ProfessionSlug(p.name)
-		if crafting(slug) then
+		if crafting(slug) and not (L and L.Off and L.Off(slug)) then
 			todo[slug] = p.name
 			any = true
 		end

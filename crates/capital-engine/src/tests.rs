@@ -1010,6 +1010,19 @@ fn the_path_of_a_profession_in_words_and_in_the_addons_file() {
     // Every profession the character has and has not finished.
     let all = e.leveling_paths(&m, None).unwrap();
     assert_eq!(all.iter().map(|p| p.profession.as_str()).collect::<Vec<_>>(), vec!["alchemy"], "herbalism has no recipes to level with");
+    // "Not levelling this one", said in game: no path by itself, in the app
+    // or in the addon's file; asked for by name it is still there.
+    let mut c = e.db().characters().unwrap().into_iter().find(|c| c.id == v.character_id).unwrap();
+    for p in c.professions.iter_mut().filter(|p| p.name == "Alchemy") {
+        p.not_levelled = true;
+    }
+    e.db().upsert_character(&c).unwrap();
+    assert!(e.leveling_paths(&m, None).unwrap().is_empty());
+    let quiet = crate::addon_data::render(&e.addon_payload(&m, None, &[], NOW).unwrap());
+    assert!(!quiet.contains("[\"alchemy\"] = { name = "));
+    assert!(e.leveling(&m, None, "alchemy", None).unwrap().is_some());
+    c.professions.iter_mut().for_each(|p| p.not_levelled = false);
+    e.db().upsert_character(&c).unwrap();
     // Anyone's path from nothing: the first rank is part of it.
     let fresh = e.leveling(&m, None, "alchemy", Some(0)).unwrap().expect("a path");
     assert!(fresh.character.is_empty() && fresh.steps.first().is_some_and(|s| s.kind == "rank" && s.rank == "apprentice"), "{:?}", fresh.steps.first());
@@ -4053,7 +4066,7 @@ fn set_enchanting(e: &Engine, id: &str, rank: Option<u32>) {
     let mut c = e.db().characters().unwrap().into_iter().find(|c| c.id == id).unwrap();
     c.professions.retain(|p| p.name != "Enchanting");
     if let Some(rank) = rank {
-        c.professions.push(capital_core::character::ProfessionSkill { name: "Enchanting".into(), rank, max_rank: 300 });
+        c.professions.push(capital_core::character::ProfessionSkill { name: "Enchanting".into(), rank, max_rank: 300, not_levelled: false });
     }
     c.updated_at += 1;
     e.db().upsert_character(&c).unwrap();

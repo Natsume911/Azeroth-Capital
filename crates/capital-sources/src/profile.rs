@@ -166,7 +166,7 @@ pub fn parse_professions(body: &[u8]) -> Result<CharacterProfessions> {
                 }
             }
         }
-        out.professions.push(ProfessionSkill { name, rank: rank.min(10_000) as u32, max_rank: max.min(10_000) as u32 });
+        out.professions.push(ProfessionSkill { name, rank: rank.min(10_000) as u32, max_rank: max.min(10_000) as u32, not_levelled: false });
     }
     out.known_recipes.sort_unstable();
     out.known_recipes.dedup();
@@ -288,7 +288,7 @@ mod tests {
 
         let pr = parse_professions(PROFESSIONS.as_bytes()).unwrap();
         assert_eq!(pr.professions.len(), 3);
-        assert_eq!(pr.professions[0], ProfessionSkill { name: "Alchemy".into(), rank: 165, max_rank: 225 });
+        assert_eq!(pr.professions[0], ProfessionSkill { name: "Alchemy".into(), rank: 165, max_rank: 225, not_levelled: false });
         assert_eq!(pr.known_recipes, vec![2330, 3170, 3448]);
         assert!(parse_professions(b"{}").unwrap().professions.is_empty());
         assert!(parse_account(b"{}").is_err());

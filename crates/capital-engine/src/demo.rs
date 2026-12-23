@@ -534,8 +534,8 @@ impl Engine {
                 Holding { item_id: 900_004, variant: String::new(), quantity: 15, location: Location::Auctions, bound: false, listed_unit_price: Some(1_190), expires_at: None, listed_house: None },
             ],
             professions: vec![
-                ProfessionSkill { name: "Alchemy".into(), rank: 210, max_rank: 225 },
-                ProfessionSkill { name: "Herbalism".into(), rank: 225, max_rank: 225 },
+                ProfessionSkill { name: "Alchemy".into(), rank: 210, max_rank: 225, not_levelled: false },
+                ProfessionSkill { name: "Herbalism".into(), rank: 225, max_rank: 225, not_levelled: false },
             ],
             known_recipes: vec![990_001, 990_002, 990_005],
             profile_recipes: Vec::new(),

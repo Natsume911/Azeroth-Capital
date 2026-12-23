@@ -164,7 +164,12 @@ function ns.CaptureProfessionLevels()
 		if index then
 			count = count + 1
 			local name, _, rank, maxRank = GetProfessionInfo(index)
-			if name then out[#out + 1] = { name = name, rank = rank or 0, max = maxRank or 0 } end
+			-- (`off`: the player does not raise it, Leveling.lua L.Off; at 300
+			-- there is nothing left to raise.)
+			local slug = name and ns.ProfessionSlug and ns.ProfessionSlug(name)
+			local off = slug and type(c.levelOff) == "table" and c.levelOff[slug] == true or nil
+			if off and (rank or 0) >= 300 then off, c.levelOff[slug] = nil, nil end
+			if name then out[#out + 1] = { name = name, rank = rank or 0, max = maxRank or 0, off = off } end
 		end
 	end
 	c.professions = out

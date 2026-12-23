@@ -208,11 +208,61 @@ function L.OwnSteps(path, slug)
 	return out
 end
 
+-- ------------------------------------------------ not levelling this one
+
+-- A profession the player does not raise («Non la salgo», on its card):
+-- kept for the character by the profession's key (`levelOff`), and on its
+-- line of the saved professions (`off`), where the app reads it. It has no
+-- path (L.Path): no step, no materials to buy or to keep out of what is
+-- sold, no bar. What it can already make is still offered: that is no
+-- business of the path's.
+function L.Off(slug)
+	local c = ns.Char and ns.Char()
+	return slug ~= nil and type(c) == "table" and type(c.levelOff) == "table" and c.levelOff[slug] == true
+end
+
+-- The character's professions not raised, in its own order: their keys.
+function L.OffList()
+	local c, out = ns.Char and ns.Char(), {}
+	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
+		local slug = ns.ProfessionSlug(p.name)
+		if L.Off(slug) then out[#out + 1] = slug end
+	end
+	return out
+end
+
+-- Not raised (`on`), or raised again. Every list follows at once.
+function L.SetOff(slug, on)
+	local c = ns.Char and ns.Char()
+	if not (slug and type(c) == "table") then return false end
+	local off = type(c.levelOff) == "table" and c.levelOff or {}
+	off[slug] = on and true or nil
+	c.levelOff = next(off) ~= nil and off or nil
+	for _, p in ipairs(type(c.professions) == "table" and c.professions or {}) do
+		if ns.ProfessionSlug(p.name) == slug then p.off = on and true or nil end
+	end
+	-- (Its materials leave the list over the auction house's search.)
+	if on and L.Sent() == slug then L.ClearBuy() end
+	ns.Touch()
+	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
+	if ns.Hud and ns.Hud.Refresh then ns.Safe(ns.Hud.Refresh) end
+	if ns.NativeAuction and ns.NativeAuction.Refresh then ns.Safe(ns.NativeAuction.Refresh) end
+	if ns.NativeCraft and ns.NativeCraft.RefreshBar then ns.Safe(ns.NativeCraft.RefreshBar) end
+	if ns.Options and ns.Options.Refresh then ns.Safe(ns.Options.Refresh) end
+	local name = ns.ProfessionLabel(slug)
+	ns.Print(string.format(on and ns.T("%s: non la sali. Nessun passo del percorso, niente da comprare o tenere da parte per salire; quello che sa già creare te lo propongo ancora. Per cambiare idea: la sua scheda in Professioni, o Opzioni, Avanzate.",
+		"%s: not levelling it. No step of the path, nothing to buy or keep aside to level; what it can already make is still offered. To change your mind: its card under Professions, or Options, Advanced.")
+		or ns.T("%s: la sali di nuovo.", "%s: levelling it again."), name))
+	return true
+end
+
 -- The path of a profession (by its name in the game) and its key: the
 -- app's when it sent one, else the addon's own (`path.own`); only the
--- steps of its own profession's recipes (L.OwnSteps).
+-- steps of its own profession's recipes (L.OwnSteps). None for a
+-- profession the player does not raise (L.Off).
 function L.Path(professionName)
 	local slug = ns.ProfessionSlug(professionName)
+	if L.Off(slug) then return nil, slug end
 	local lists = ns.Lists and ns.Lists()
 	local all = type(lists) == "table" and lists.leveling
 	local path = slug and type(all) == "table" and all[slug]

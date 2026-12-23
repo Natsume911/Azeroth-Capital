@@ -1525,7 +1525,7 @@ mod tests {
         for (k, c) in characters.iter_mut().enumerate() {
             c.professions.retain(|p| crate::leveling::profession_slug(&p.name) != Some("enchanting"));
             if let Some(rank) = if k == 0 { crafter_enchanting } else { others } {
-                c.professions.push(ProfessionSkill { name: "Enchanting".into(), rank, max_rank: 300 });
+                c.professions.push(ProfessionSkill { name: "Enchanting".into(), rank, max_rank: 300, not_levelled: false });
             }
             if k == 0 {
                 c.known_recipes.push(PATTERN);

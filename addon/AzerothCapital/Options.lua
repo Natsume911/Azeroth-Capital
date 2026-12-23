@@ -414,6 +414,13 @@ function O.CycleSure()
 	return ns.Leveling and ns.Leveling.Sure() or nextOne[1]
 end
 
+-- «Professioni che non sali: Cucina, Pesca».
+function O.LevelsText()
+	local names = {}
+	for _, slug in ipairs(ns.Leveling and ns.Leveling.OffList() or {}) do names[#names + 1] = ns.ProfessionLabel(slug) end
+	return string.format(ns.T("Professioni che non sali: %s", "Professions you are not levelling: %s"), #names > 0 and table.concat(names, ", ") or ns.T("nessuna", "none"))
+end
+
 -- The size of the terminal: 80 % to 130 %.
 function O.Scale()
 	local v = tonumber(settings().terminalScale) or 1
@@ -514,13 +521,15 @@ local function layout(f)
 	place(f.smaller, f.advanced, 312, y)
 	place(f.scale, f.advanced, 344, y)
 	place(f.larger, f.advanced, 498, y)
-	y = y - 32
+	y = y - 28
 	place(f.windows, f.advanced, 16, y)
 	place(f.selftest, f.advanced, 312, y)
-	y = y - 28
+	y = y - 26
 	place(f.never, f.advanced, 16, y)
 	place(f.perf, f.advanced, 312, y)
-	y = y - 28
+	y = y - 26
+	place(f.levels, f.advanced, 16, y)
+	y = y - 26
 	out.advancedBottom = y
 	local footer = math.min(out.mainBottom, out.advancedBottom) - GAP
 	place(f.more, f, 16, footer)
@@ -678,6 +687,9 @@ function fill(f)
 	-- The items never offered (Never.lua), to offer one again.
 	f.never = button(f.advanced, 280, function() return string.format(ns.T("Oggetti mai proposti: %d", "Items never offered: %d"), ns.Never and #ns.Never.List() or 0) end,
 		function() if ns.Never then ns.Never.ShowList() end end)
+	-- The professions not raised (Leveling.lua L.Off): a click opens their
+	-- cards, where each is left out or raised again.
+	f.levels = button(f.advanced, 510, O.LevelsText, function() if ns.Terminal then ns.Terminal.ShowTab("professions") end end)
 	-- What the addon costs (Perf.lua): the report, as /ac perf gives it.
 	f.perf = button(f.advanced, 214, function() return ns.T("Prestazioni dell'addon", "Addon performance") end, function()
 		if ns.Typed then ns.Typed("perf") elseif ns.Perf then ns.Perf.Show() end

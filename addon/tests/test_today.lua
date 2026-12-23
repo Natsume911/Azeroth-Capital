@@ -509,6 +509,73 @@ do
 	check(table.concat(order, " ") == "alchemy first-aid cooking! herbalism!", "on their way first, those at 300 after: " .. table.concat(order, " "))
 	T.Refresh()
 	check(p.cards[1].name:GetText() == "Alchimia" and p.cards[3].name:GetText() == "Cucina" and p.cards[4].name:GetText() == "Erbalismo", "and so on the view: " .. tostring(p.cards[1].name:GetText()))
+
+	-- «Non la salgo»: a profession left as it is, from its card.
+	local L, N, S = ns.Leveling, ns.Native, ns.Session
+	c.professions = { { name = "Alchimia", rank = 62, max = 75 }, { name = "Erbalismo", rank = 170, max = 225 }, { name = "Cucina", rank = 300, max = 300 } }
+	local lists = AzerothCapitalAppData.chars[guid]
+	lists.leveling.alchemy.steps[1].m = { { 2447, 22, 0, 22, 10, 0, "auction" } }
+	lists.leveling.alchemy.steps[1].c = 0
+	lists.leveling.alchemy.buy = { { 2447, 22, 0, 220 } }
+	AzerothCapitalAppData.prices = { [2447] = { 10, 10, 300 } }
+	ns.Touch()
+	local function kinds()
+		local out = {}
+		for _, k in ipairs(S.Crafts()) do out[#out + 1] = k.kind end
+		return table.concat(out, " ")
+	end
+	c.levelBuy = { at = mock.now, prof = "alchemy", items = { [2447] = { n = 22, max = 10, name = "Peacebloom" } }, step = 75 }
+	check(N.NeededNow()[2447] ~= nil and L.NextShopping() ~= nil and ns.CraftQueue.PathStep("Alchimia", 62, 75) ~= nil and #T.PathLines(3) > 0 and #L.BuyLines(nil, nil) == 1, "the path asks for its herbs")
+	T.ShowTab("professions")
+	T.Refresh()
+	check(b.name:GetText() == "Alchimia" and b.off:IsShown() and has(b.off.text:GetText(), "Non la salgo") and has(joined(b.off.tip), "quello che sa già creare te lo propongo ancora"),
+		"its card says it can be left out, and what that means: " .. tostring(b.off.text:GetText()))
+	check(p.cards[2].off:IsShown() and p.cards[3].name:GetText() == "Cucina" and not p.cards[3].off:IsShown(), "a gathering one too; one at 300 has nothing left to raise")
+	b.off:Click()
+	check(L.Off("alchemy") and c.levelOff.alchemy == true and c.professions[1].off == true and L.OffList()[1] == "alchemy", "kept for the character, and on the profession's line for the app")
+	check(N.NeededNow()[2447] == nil and N.Spare(2447, 40) == 40, "none of its materials kept out of what is sold")
+	check(L.NextShopping() == nil and c.levelBuy == nil and #L.BuyLines(nil, nil) == 0 and (L.ShoppingLeft()) == 0, "nothing to buy for it, and what was on the list is gone")
+	local lines = {}
+	for _, l in ipairs(T.PathLines(3)) do lines[#lines + 1] = l[1] end
+	check(ns.CraftQueue.PathStep("Alchimia", 62, 75) == nil and not has(joined(lines), "Alchimia") and kinds() == "", "no step anywhere: " .. kinds() .. " " .. joined(lines))
+	for _, o in ipairs(H.Opportunities and H.Opportunities() or {}) do check(o.kind ~= "path", "no path on Today") end
+	-- Never opened, and left out: nothing asks to open it.
+	local three = c.professions
+	c.professions = { { name = "Sartoria", rank = 40, max = 75 } }
+	ns.Touch()
+	check(N.UnreadProfessions().tailoring == "Sartoria", "never opened: asked for")
+	L.SetOff("tailoring", true)
+	check(N.UnreadProfessions().tailoring == nil, "left out: not asked for")
+	c.professions = three
+	c.levelOff = { alchemy = true }
+	-- What it can already make is still offered: the app's plan.
+	lists.crafts = { { spell = 2330, n = 3, name = "Minor Healing Potion", profit = 500 } }
+	local craftable = ns.CraftQueue.Craftable
+	ns.CraftQueue.Craftable = function() return 5 end
+	ns.Touch()
+	check(kinds():find("plan", 1, true) ~= nil and not kinds():find("path", 1, true), "what it can already make stays offered: " .. kinds())
+	ns.CraftQueue.Craftable = craftable
+	lists.crafts = {}
+	-- Its card: last, quiet, with the way back.
+	T.Refresh()
+	check(p.cards[3].name:GetText() == "Alchimia" and p.cards[1].name:GetText() == "Erbalismo", "its card goes last: " .. tostring(p.cards[1].name:GetText()))
+	local quiet = p.cards[3]
+	check(has(quiet.one:GetText(), "Non la sali") and quiet.two:GetText() == "" and has(quiet.off.text:GetText(), "Torna a salirla"), "and says so: " .. tostring(quiet.one:GetText()))
+	check(has(O.LevelsText(), "Alchimia") and not has(O.LevelsText(), "Cucina"), "the options name it: " .. O.LevelsText())
+	-- Read again at login or after a point: still left out.
+	local byIndex = GetProfessionInfo
+	local all = GetProfessions
+	GetProfessions = function() return 1 end
+	GetProfessionInfo = function() return "Alchimia", 1, 63, 75 end
+	ns.CaptureProfessionLevels()
+	check(c.professions[1].rank == 63 and c.professions[1].off == true and L.Off("alchemy"), "the skill read again: still left out")
+	GetProfessions, GetProfessionInfo = all, byIndex
+	c.professions = { { name = "Alchimia", rank = 62, max = 75, off = true }, { name = "Erbalismo", rank = 170, max = 225 } }
+	ns.Touch()
+	T.Refresh()
+	p.cards[2].off:Click()
+	check(not L.Off("alchemy") and c.levelOff == nil and c.professions[1].off == nil and L.NextShopping() ~= nil and N.NeededNow()[2447] ~= nil, "a click on its card: raised again, all of it back")
+	check(b.name:GetText() == "Alchimia" and has(O.LevelsText(), "nessuna"), "first again, and the options say none")
 	c.professions = saved
 	AzerothCapitalAppData = nil
 	ns.Touch()

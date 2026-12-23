@@ -1330,6 +1330,7 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
                 name: string(p, "name")?,
                 rank: int(p, "rank").unwrap_or(0).max(0) as u32,
                 max_rank: int(p, "max").unwrap_or(0).max(0) as u32,
+                not_levelled: p.get("off").and_then(LuaValue::as_bool).unwrap_or(false),
             })
         })
         .collect();
@@ -2510,6 +2511,17 @@ mod tests {
     /// it names sellers: the names once (`names`), and per item a sixth
     /// field after the price levels. The prices are read as before; the
     /// names are not the app's to read.
+    #[test]
+    fn reads_a_profession_the_player_does_not_level() {
+        let read = |text: &str| decode_file(text).unwrap().characters.remove(0).professions;
+        assert!(read(SAMPLE).iter().all(|p| !p.not_levelled));
+        let first = "[\"max\"] = ";
+        let at = SAMPLE.find("[\"professions\"] = {").unwrap();
+        let (head, tail) = SAMPLE.split_at(at);
+        let list = read(&format!("{head}{}", tail.replacen(first, "[\"off\"] = true, [\"max\"] = ", 1)));
+        assert_eq!(list.iter().map(|p| p.not_levelled).filter(|off| *off).count(), 1);
+    }
+
     #[test]
     fn reads_a_scan_that_names_its_sellers() {
         let text = r#"AzerothCapitalDB = {

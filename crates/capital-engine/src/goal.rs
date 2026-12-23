@@ -1131,7 +1131,7 @@ mod tests {
         let mut c = e.db().characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
         c.money = 30_000;
         c.level = 30;
-        c.professions.push(ProfessionSkill { name: "Enchanting".into(), rank: 213, max_rank: 225 });
+        c.professions.push(ProfessionSkill { name: "Enchanting".into(), rank: 213, max_rank: 225, not_levelled: false });
         c.known_recipes.push(990_201);
         e.db().upsert_character(&c).unwrap();
         e

@@ -2667,7 +2667,8 @@ end
 -- the recipe to learn, short; the whole of it in `tip`), status (the
 -- path's line when no step is left), there, done (at its end: after the
 -- others), gather (it rises by gathering), route (its zones to 300,
--- Gather.lua; nil without the world catalogue), tip, button }.
+-- Gather.lua; nil without the world catalogue), off (the player does not
+-- raise it, Leveling.lua L.Off: after all the others), tip, button }.
 function T.ProfessionCards()
 	local L, c = ns.Leveling, ns.Char and ns.Char()
 	local out = {}
@@ -2684,8 +2685,12 @@ function T.ProfessionCards()
 			-- its window was read, are said on hover.
 			local G = ns.Gather
 			local route, loading
-			if G and G.SLUGS[slug or ""] then route, loading = G.Route(slug, card.skill, card.max) end
-			if route then
+			if G and G.SLUGS[slug or ""] and not L.Off(slug) then route, loading = G.Route(slug, card.skill, card.max) end
+			if L.Off(slug) then
+				card.off, card.gather = true, GATHERING[slug] or nil
+				card.tip = { string.format("%s %d", card.label, card.skill), ns.T("Non la sali: nessun passo, niente da comprare o tenere da parte per salire. Quello che sa già creare te lo propongo ancora.",
+					"You are not levelling it: no step, nothing to buy or keep aside to level. What it can already make is still offered.") }
+			elseif route then
 				card.gather, card.route, card.there = true, route, card.skill >= 300
 				local tip = { string.format("%s %d · %s", card.label, card.skill, string.format(ns.T("fino a %d", "to %d"), 300)) }
 				for _, line in ipairs(G.Lines(route)) do tip[#tip + 1] = line end
@@ -2748,20 +2753,21 @@ function T.ProfessionCards()
 				card.tip = { card.label, ns.T("Nessun percorso ancora: apri la professione una volta, l'addon lo calcola dalle sue ricette.",
 					"No path yet: open the profession once, the addon works it out from its recipes.") }
 			end
-			card.button = T.ProfessionButton(card)
+			if not (card.off and card.gather) then card.button = T.ProfessionButton(card) end
 			out[#out + 1] = card
 		end
 	end
 	-- The professions still on their way first, those at their end (the
-	-- path's end reached, or 300) after them; among each, the crafting ones
-	-- (a path to follow) before the gathering ones; the character's own
-	-- order otherwise.
+	-- path's end reached, or 300) after them, those not raised last; among
+	-- each, the crafting ones (a path to follow) before the gathering ones;
+	-- the character's own order otherwise.
 	local order = {}
 	for i, card in ipairs(out) do
 		order[card] = i
 		card.done = card.there or card.skill >= 300 or nil
 	end
 	table.sort(out, function(a, b)
+		if (a.off or false) ~= (b.off or false) then return not a.off end
 		if (a.done or false) ~= (b.done or false) then return not a.done end
 		if (a.gather or false) ~= (b.gather or false) then return not a.gather end
 		return order[a] < order[b]
@@ -2773,7 +2779,9 @@ end
 -- next.
 function T.ProfessionLines(card)
 	local one, two
-	if card.stretch then
+	if card.off then
+		return TX.muted .. ns.T("Non la sali: nessun passo, niente tenuto da parte.", "You are not levelling it: no step, nothing kept aside.") .. "|r", ""
+	elseif card.stretch then
 		local cost = card.stretch.tool and (card.stretch.cost and string.format(ns.T("una volta %s", "once %s"), ns.Coins(card.stretch.cost)))
 			or T.PointText(card.stretch.point) or card.stretch.lacks
 		one = (card.next or card.stretch.recipe or "") .. (cost and ("  ·  " .. cost) or "")
@@ -2858,6 +2866,18 @@ local function professionCard(parent)
 	b.go:Hide()
 	b.open = openButton(b, PROF.buttonW, 22)
 	b.open:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+	-- «Non la salgo» / «Torna a salirla», in small under the button.
+	b.off = CreateFrame("Button", nil, b)
+	b.off:SetSize(PROF.buttonW, 14)
+	b.off:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -10, 4)
+	b.off.text = text(b.off, Th.Font("muted"), PROF.buttonW, "CENTER")
+	b.off.text:SetPoint("CENTER", b.off, "CENTER", 0, 0)
+	b.off:SetScript("OnClick", function(self)
+		local L = ns.Leveling
+		if self.slug then ns.Safe(L.SetOff, self.slug, not L.Off(self.slug)) end
+	end)
+	b.off:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
+	b.off:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	b:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	b:Hide()
@@ -2915,6 +2935,17 @@ local function fillProfessions(p)
 			b.one:SetText(one or "")
 			b.two:SetText(two or "")
 			b.tip = card.tip
+			-- (One at its end has nothing left to raise.)
+			local mine = (card.off or not card.done) and card.slug or false
+			b.off.slug = mine
+			if mine then
+				b.off.text:SetText(TX.muted .. (card.off and ns.T("Torna a salirla", "Level it again") or ns.T("Non la salgo", "Not levelling this one")) .. "|r")
+				b.off.tip = card.off and { ns.T("Torna a salirla", "Level it again"), ns.T("Il suo percorso torna qui, in Oggi e nella finestra della professione.", "Its path is back here, in Today and in the profession's window.") }
+					or { ns.T("Non la salgo", "Not levelling this one"), ns.T("Nessun passo del percorso, niente da comprare o tenere da parte per salire; quello che sa già creare te lo propongo ancora.", "No step of the path, nothing to buy or keep aside to level; what it can already make is still offered.") }
+				b.off:Show()
+			else
+				b.off:Hide()
+			end
 			local a = card.button
 			b.go.action = a
 			if not combat then

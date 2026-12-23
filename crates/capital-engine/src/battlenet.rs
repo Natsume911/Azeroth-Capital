@@ -270,7 +270,12 @@ pub(crate) fn apply_profile(
         let addon_seen = c.observed.get("professions").copied().unwrap_or(0);
         let last_login = profile.and_then(|p| p.last_login).unwrap_or(now);
         if !pr.professions.is_empty() && (only || c.professions.is_empty() || addon_seen < last_login) {
+            // What the player said in game of a profession stays.
+            let off: Vec<_> = c.professions.iter().filter(|p| p.not_levelled).filter_map(|p| crate::leveling::profession_slug(&p.name)).collect();
             c.professions = pr.professions.clone();
+            for p in &mut c.professions {
+                p.not_levelled = crate::leveling::profession_slug(&p.name).is_some_and(|s| off.contains(&s));
+            }
         }
     }
     c.observed.insert("battlenet".into(), now);
@@ -632,7 +637,7 @@ mod tests {
             level: 30,
             money: 0,
             holdings: vec![],
-            professions: vec![],
+            professions: vec![capital_core::character::ProfessionSkill { name: "Alchimie".into(), rank: 1, max_rank: 75, not_levelled: true }],
             known_recipes: vec![],
             profile_recipes: vec![],
             battlenet_id: Some(900_001),
@@ -656,6 +661,7 @@ mod tests {
         let c = e.db().characters().unwrap().remove(0);
         assert_eq!((c.level, c.ruleset.as_str(), c.faction.as_str()), (38, "normal", "alliance"));
         assert_eq!(c.professions.len(), 3);
+        assert_eq!(c.professions.iter().filter(|p| p.not_levelled).map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["Alchemy"], "what the player said in game of a profession stays");
         assert!(e.sync_profiles_if_due(Region::Eu, &creds(), now + 60).unwrap().is_none(), "throttled");
         assert!(e.sync_profiles_if_due(Region::Eu, &creds(), now + AUTO_SYNC_INTERVAL).unwrap().is_some());
 

@@ -83,6 +83,10 @@ pub struct ProfessionSkill {
     pub name: String,
     pub rank: u32,
     pub max_rank: u32,
+    /// The player does not raise it ("Not levelling this one", said in
+    /// game): no path to 300 is worked out for it by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_levelled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

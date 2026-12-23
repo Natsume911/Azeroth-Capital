@@ -1319,13 +1319,13 @@ impl Engine {
     }
 
     /// The paths of every profession with recipes the character has and has
-    /// not finished.
+    /// not finished, but those the player does not raise.
     pub fn leveling_paths(&self, market: &MarketKey, character_id: Option<&str>) -> Result<Vec<LevelingView>> {
         let Some(character) = self.planning_character(market, character_id)? else { return Ok(Vec::new()) };
         let mut out = Vec::new();
         for p in &character.professions {
             let Some(slug) = profession_slug(&p.name) else { continue };
-            if p.rank >= core::MAX_SKILL {
+            if p.rank >= core::MAX_SKILL || p.not_levelled {
                 continue;
             }
             if let Some(view) = self.leveling(market, Some(&character.id), slug, None)? {
