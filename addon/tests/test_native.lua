@@ -546,6 +546,24 @@ do
 	check(#mock.violations == 0, "no restricted call outside a click")
 end
 
+-- A long list: the last chip's hover shows ten lines and how many more
+-- (forty-odd covered the screen).
+do
+	local lines, all = A.Lines, {}
+	for k = 1, 47 do all[k] = { kind = "shop", i = 70000 + k, name = "Line " .. k, need = 5, max = 100 } end
+	A.Lines = function() return all, nil end
+	A.RefreshChips()
+	local more, tt = A.bar.more, GameTooltip
+	check(more and more:IsShown() and #more.rest > 30, "the lines that do not fit are behind one chip: " .. tostring(more and #more.rest))
+	GameTooltip = mock.newTooltip()
+	GameTooltip.Show = function() end
+	more.OnEnter(more)
+	local n, last = #GameTooltip.lines, GameTooltip.lines[#GameTooltip.lines - 1]
+	check(n == 13 and has(last, "+" .. (#more.rest - 10) .. " altre") and has(last, "/ac shop"), "its hover: ten of them, how many more and where they are: " .. n .. " " .. tostring(last))
+	GameTooltip, A.Lines = tt, lines
+	A.RefreshChips()
+end
+
 -- Nothing on sale within the ceiling: the box never gets the plan's
 -- quantity, only the game's least, and the line says not to buy now.
 do

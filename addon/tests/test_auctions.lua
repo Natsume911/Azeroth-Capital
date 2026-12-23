@@ -467,5 +467,46 @@ do
 	check(not text:find("Somebody", 1, true), "no other player's name in the saved file")
 end
 
+-- ------------------------------------------------- a busy seller's tries
+-- The guard holds a price for an item's first two auctions that expire.
+-- With 210 posts a day the record (400 posts) has lost the first of them by
+-- the time the second runs out: the count is kept apart.
+do
+	c.posts, c.ends, c.unsold = {}, {}, nil
+	A.sent = {}
+	local id = 700000
+	local function up(item)
+		id = id + 1
+		A.sent[#A.sent + 1] = { c = c, at = mock.now, f = { 0, item, 5, 500, mock.now, 24, 100, "", "", "", "f" } }
+		A.OnCreated(id)
+		return id
+	end
+	local function tries(item) mock.now = mock.now + 2 ns.Touch() return G.Expired(item) end
+	local function day()
+		local x = up(2447)
+		up(2447) -- (two up at the same time: one try)
+		for _ = 1, 210 do up(765) end
+		mock.now = mock.now + 86400 + 60
+		mock.auctionNotice("AuctionExpired", "Peacebloom", x)
+		A.RecordEnd(x + 1, 2447, 5, "e", "m", mock.now)
+		mock.now = mock.now + 1800
+		A.RecordEnd(x, 2447, 5, "e", "m", mock.now)
+	end
+	day()
+	check(tries(2447) == 1, "one try, however often it is told: " .. tries(2447))
+	day()
+	check(#A.Posts(c) == A.MAX and tries(2447) == 2, "two auctions expired: two tries, with the first out of the record: " .. tries(2447))
+	day()
+	check(tries(2447) == 2 and c.unsold["2447:f"]:match("^%d+:%d+$") ~= nil, "the last two are kept: " .. tostring(c.unsold["2447:f"]))
+	-- An old sale read late changes nothing; a sale now starts again.
+	A.RecordEnd(0, 2447, 5, "s", "m", mock.now - 4 * 86400)
+	check(tries(2447) == 2, "a sale from before them: still two")
+	A.RecordEnd(up(2447), 2447, 5, "s", "y", mock.now)
+	check(tries(2447) == 0, "sold since: none: " .. tries(2447))
+	day()
+	mock.now = mock.now + 9 * 86400
+	check(tries(2447) == 0, "over eight days ago: none")
+end
+
 io.write(string.format("auction record tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

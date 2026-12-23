@@ -678,15 +678,17 @@ function N.Verdict(itemID, link, o)
 	if line and line.vendor and line.need > 0 then
 		return ns.Sets.BuyHead(line)
 	end
-	-- Elsewhere than at the house the list is for: the app's bargains and
+	-- Elsewhere than at the house the app's list is for: its bargains and
 	-- the trades from another house, each within the gold the sets leave.
+	-- (Without the app the list above has the addon's own, all of them: one
+	-- it does not ask is not paid by the gold less the reserve.)
 	local left = sets and sets.left
 	local function within(need, max)
 		if left == nil then return need end
 		return math.min(need, math.floor(math.max(0, left) / math.max(1, max)))
 	end
 	local deals = Q and Q.Deals and kept("native:deals", readDeals) or {}
-	for _, l in ipairs(Q and Q.HouseMatches and kept("native:house", readHouse) and {} or deals) do
+	for _, l in ipairs((not d or (Q and Q.HouseMatches and kept("native:house", readHouse))) and {} or deals) do
 		if l.i == itemID and positive(l.n) and positive(l.max) and (l.de or l.vendor or not versioned) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
