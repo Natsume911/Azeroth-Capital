@@ -89,11 +89,10 @@ do
 	check(#H.Ranking("craft", 20) == 0 or H.Ranking("craft", 20)[1].kind ~= "farm", "the Craft chip has no farm row")
 
 	-- The player's own pace on the wolf: 23 kills in 1,392 active seconds.
-	db.characters[guid].farm = { s = {}, t = { c990701 = "23;1392;1;0;" .. mock.now .. ";" } }
+	db.characters[guid].farm = { s = { { m = 1429, at = mock.now - 4000, e = mock.now - 2600, s = 1392, c = 18745, k = 23, src = { c990701 = "23;18745;" } } }, t = { c990701 = "23;1392;1;18745;" .. mock.now .. ";" } }
 	ns.Touch()
-	local v = W.KillValue("c990701")
-	local hour = F.PerHour({ { n = 23, seconds = 1392, per_kill = v.per_kill, cap_kills = v.cap_kills, after_cap = v.after_cap } })
-	check(hour and hour > 0, "the wolf's gold an hour at the player's pace: " .. tostring(hour))
+	local hour = W.OwnPace("c990701").hour
+	check(hour and hour == math.floor(math.floor((23 * 815 + 30 * W.KillValue("c990701").per_kill) / 53 + 0.5) * 23 * 3600 / 1392 + 0.5), "the wolf's gold an hour at the player's pace: " .. tostring(hour))
 	local measured
 	for _, o in ipairs(H.Opportunities(20)) do if o.kind == "farm" then measured = o end end
 	check(measured and measured.farm == "c990701", "measured: ranked among the opportunities")

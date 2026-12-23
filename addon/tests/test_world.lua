@@ -301,11 +301,13 @@ do
 	mock.printed = {}
 	ns.Command("farm")
 	local text = table.concat(mock.printed, "\n")
-	check(has(text, "Dove farmare al livello 38 (Elwynn Forest e dintorni), ai prezzi di questa casa d'aste:"), "the heading: " .. text)
+	check(has(text, "Dove farmare al livello 38 (Elwynn Forest e dintorni), ai prezzi della casa d'aste della tua fazione:"), "the heading: " .. text)
 	check(has(text, "1. Demo Ogre (liv. 39–40) · Elwynn Forest 55.0, 45.0 · circa 25s 1c a uccisione (su 20 uccisioni)"), "the best first, from a nearby zone: " .. text)
 	check(has(text, "2. Demo Wolf (liv. 36–38) · Elwynn Forest 40.0, 60.0 · circa 8s 15c a uccisione (su 50 uccisioni)"), "then the wolf: " .. text)
-	check(has(text, "3. Demo Spider (liv. 37–38)") and has(text, "4. Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)"), "a herb for a herbalist: " .. text)
+	check(has(text, "3. Demo Herb Node · Elwynn Forest 50.0, 50.0 · circa 8c a raccolta (su 40 raccolte)"), "a herb for a herbalist: " .. text)
+	check(not has(text, "Demo Spider"), "a creature looted under ten times: left out")
 	check(not has(text, "Demo Elite") and not has(text, "Demo Kobold") and not has(text, "Pesca"), "no elite, no creature far under the level, no fishing without Fishing")
+	check(has(text, "a 60 uccisioni l'ora: circa 15g (da 10g a 22g 50s)") and has(text, "a 30 raccolte l'ora: circa 2s 40c (da 1s 60c a 3s 60c)"), "gold an hour on every row, as arithmetic: " .. text)
 	check(has(text, "farma qui 10 minuti e ti dico quanto rende") and not has(text, "ritmo non misurato") and has(text, "élite e rari esclusi (1)") and has(text, "nodi: l'abilità richiesta non è nota"), "the notes: " .. text)
 	check(has(text, "Nessun prezzo di questa casa d'aste"), "without prices, said: " .. text)
 	check(has(text, "Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco"), "the credit line")
@@ -335,7 +337,7 @@ do
 	check(table.concat(keys, ",") == "c990703,o990801", "at level 13: " .. table.concat(keys, ","))
 	-- (Westfall, whose creatures start at 39, is out of reach: its ogre
 	-- goes out with the zone.)
-	check(left.level == 2 and left.elite == 1 and left.zone == 1, "left out by level, as elite and by the zone")
+	check(left.level == 1 and left.elite == 1 and left.zone == 1, string.format("left out by level (the spider has too few windows to count), as elite and by the zone: %d, %d, %d", left.level, left.elite, left.zone))
 	mock.player.level = 38
 end
 
@@ -344,7 +346,8 @@ end
 do
 	local MARKET = ns.Scan.Market()
 	local today = math.floor(mock.now / 86400)
-	AzerothCapitalDB.scan = { at = mock.now - 60, market = MARKET, listings = 10, items = { [PATTERN] = { 9000, 4, 4, 9000, { 9000, 4 } } } }
+	-- (Another moment than the scan above: a scan is known by its time.)
+	AzerothCapitalDB.scan = { at = mock.now - 50, market = MARKET, listings = 10, items = { [PATTERN] = { 9000, 4, 4, 9000, { 9000, 4 } } } }
 	AzerothCapitalDB.history = { [MARKET] = { day = today, hours = { [today] = 24 }, items = { [PATTERN] = string.format("%d:%d:%d:%d:%d", today, 9000, 9000, 4, 8) } } }
 	local lines = R.OwnLines()
 	local o

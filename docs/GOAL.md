@@ -31,24 +31,37 @@ numbers comes from:
 
 | Activity | Gold an hour from | Its limit a day |
 |---|---|---|
-| A farm spot (creatures, herbs, veins, fishing) of the character's level, a herb or a vein only when its skill gathers it, in a zone within reach (its lowest level, the game's or else its creatures', at most 2 over the character's) | the player's own pace on that spot (10 active minutes or more), else their pace on other spots of the same kind, times what a kill is worth at this house's prices | the house's demand for the loot (past it, the loot counts at merchants' prices) |
+| A spot this character farmed, wherever it is | all the loot of its sessions there over all their minutes (10 active minutes or more), at the prices of its faction's auction house; a kill of it is weighed with 30 of what the catalogue says of the same kills, so a lucky drop in ten minutes does not make an hour | the house's demand for the loot (past it, the loot counts at merchants' prices) |
 | What the bags hold | merchants' prices (junk) and the house's prices (what sells at auction; posting needs the deposit first) | once |
 | Merchant goods resold at auction, vendor flips | the house's prices and the minutes of an action | a day's sales |
 | Crafts | Today's plan (the app) or the recipes that pay (the addon alone) | the share of the product's sales a day |
 | Bargains, carries between houses, gear to disenchant | the house's prices | once (what is on sale now) |
 
-No pace is ever guessed. A spot nobody measured has no figure; when nothing
-to farm is measured, the first step is to farm ten minutes, and the odds
-wait for it: the session under way counts, the minutes left are said, and
-the odds are there at ten active minutes while the farming goes on
-(`test_firsthour.lua` plays that first hour). The pace on other spots is the character's own for creatures,
+The odds rest on nothing else, so they are the same wherever the character
+stands, and the same in the app: no spot of the map around it, no pace
+carried over from another spot, no typical figure ever enters them, and
+Blackwater's auction house open for a minute changes nothing. When nothing
+is farmed yet there are no odds: the first step is to farm ten minutes, at a
+place that is named, and the odds wait for it: the session under way counts,
+the minutes left are said, and the odds are there at ten active minutes
+while the farming goes on (`test_firsthour.lua` plays that first hour).
+Trades and crafts alone give no odds either: they say nothing of the days
+ahead. A spot nearby that may make more than the best one farmed (at the
+player's pace elsewhere, or by arithmetic, each counting for less: see
+[ADDON.md](ADDON.md)) is an offer beside the odds, never part of them:
+*Nearby may pay more: Demo Wolf · Elwynn Forest 40.0, 60.0 · try it for 10
+minutes*.
+
+The pace on other spots serves the lever *taking up herbalism* (or mining),
+the herbs and veins of a skill the character lacks at the account's
+gathering pace, and the farm lists. It is the character's own for creatures,
 and every character's of the account for herbs, veins and fishing (a node's
-pace depends on the route more than on the class). In that pace the recent
-sessions count more: one of a week ago weighs half of today's (a character
-that levels kills faster, and its old sessions would keep its pace down).
-Once sessions are
-checked, the real gold an hour of play stands in when nothing else is
-measured.
+pace depends on the route more than on the class). In it the recent sessions
+count more, one of a week ago half of today's, and for creatures those near
+the character's level too, half every five levels (a character that levels
+kills faster, and its old sessions would keep its pace down).
+Once sessions are checked, the real gold an hour of play stands in when no
+spot is measured.
 
 ## A day's plan: time and gold
 
@@ -134,7 +147,10 @@ work.
 
 ## The next steps
 
-The day's plan is cut into single trips, at most three at a time: first
+The day's plan is cut into single trips, at most three at a time. In the
+game, what the character holds and can turn into gold where it stands (at an
+open auction house, at a merchant) comes first of all, before measuring a
+spot. Then
 selling what the bags hold (it is gold now), then the purchases and crafts
 while in town (the merchant, then the auction house, then the profession
 window), then farm blocks. A farm block lasts the chip's step (20 minutes
@@ -213,8 +229,8 @@ average: 75%*. Dropped goals are counted apart, never as missed.
   Windows `ZeroGoal.tsx`, the same words): without a goal, the presets;
   with one, the gold against the target, the goal in one line (*250g by
   4 January: 35% · likely by 19 January*; *With this plan it is not
-  likely even in 120 days.* when it is not; *farm 10 minutes and I'll
-  tell you the odds* before a pace is measured), the lever (*Helps most:
+  likely even in 120 days.* when it is not, said only of a plan with a
+  spot farmed; *farm 10 minutes and I'll tell you the odds* before one is), the lever (*Helps most:
   more time a day (90 min) (60%, likely by Friday)*), the rungs and the
   next three steps; *Details* opens the chance day by day as a chart,
   each rung with what, where, how long a day, the gold and the source of
@@ -245,9 +261,8 @@ average: 75%*. Dropped goals are counted apart, never as missed.
 - It cannot see a large purchase to come (a mount, training at a new
   level): the chance is "if you play as you said and make no extraordinary
   purchase".
-- The pace measured on a spot is the average of all the sessions there, at
-  whatever level they were; a new spot comes in only once the catalogue
-  lists it for the level.
+- What a spot made is the average of all the sessions there, at whatever
+  level they were; a session counts whole for the spot it had most of.
 - It does not count the room in the bags: with full bags a farm block
   loots nothing, though the plan counts its loot.
 - A pace of gathering measured on another character of the account counts
