@@ -92,19 +92,13 @@ enum Start {
         return "eu"
     }
 
-    /// The results of the player's own that are in the app.
-    struct OwnResults {
-        var sessions = 0
-        var sales = 0
-        var goal = false
-    }
-
     /// Whether Today asks to share results: only when sharing is open, never
     /// again after an answer, never in the demo, and not before there is a
-    /// result of the player's own to share.
-    static func asksToShare(_ s: ShareStatus?, demo: Bool, own: OwnResults?) -> Bool {
-        guard let s, let own, !demo, s.open, !s.asked else { return false }
-        return own.sessions > 0 || own.sales > 0 || own.goal
+    /// result of the player's own to share: `cards`, how many a yes would
+    /// send now (a goal just set, or a sale of a month ago, makes none).
+    static func asksToShare(_ s: ShareStatus?, demo: Bool, cards: Int?) -> Bool {
+        guard let s, let cards, !demo, s.open, !s.asked else { return false }
+        return cards > 0
     }
 
     /// A change under this (percent) is not a move worth a line.

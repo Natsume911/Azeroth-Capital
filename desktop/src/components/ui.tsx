@@ -10,11 +10,29 @@ import * as Fmt from "../format";
 import type { OutcomeInfo } from "../generated/engine";
 import { ILLUSTRATIONS, type Art } from "../assets/illustrations";
 
+/**
+ * What makes a piece of text a link for the keyboard too: reached with Tab,
+ * opened with Enter (`role="button"`: Space as well). Spread it on the `<a>`.
+ */
+export function link(run: () => void, role: "link" | "button" = "link") {
+  return {
+    role,
+    tabIndex: 0,
+    onClick: run,
+    onKeyDown: (e: KeyboardEvent) => {
+      // (What it holds answers its own keys.)
+      if (e.target !== e.currentTarget || (e.key !== "Enter" && !(role === "button" && e.key === " "))) return;
+      e.preventDefault();
+      run();
+    },
+  };
+}
+
 /** A KPI tile: label in small caps, large value, optional detail and "?". */
 export function MetricTile(p: { title: string; value: ComponentChildren; detail?: ComponentChildren; tint?: string; icon?: LucideIcon; onClick?: () => void; help?: ComponentChildren }) {
   const Icon = p.icon;
   return (
-    <div class="card tile" style={p.onClick ? { cursor: "pointer" } : undefined} onClick={p.onClick} title={p.help ? undefined : p.title}>
+    <div class="card tile" style={p.onClick ? { cursor: "pointer" } : undefined} {...(p.onClick ? link(p.onClick) : {})} title={p.help ? undefined : p.title}>
       <div class="t-title">
         {Icon && <Icon size={12} />}
         <span class="t-title-text" title={p.help ? p.title : undefined}>
@@ -457,7 +475,7 @@ export function ItemIcon(p: { icon?: string | null; quality?: number | null; siz
 export function ItemName(p: { name: string; quality?: number | null; icon?: string | null; size?: number; onClick?: () => void }) {
   const q = p.quality;
   return (
-    <span class="item-name" onClick={p.onClick} style={p.onClick ? { cursor: "pointer" } : undefined}>
+    <span class="item-name" {...(p.onClick ? link(p.onClick) : {})} style={p.onClick ? { cursor: "pointer" } : undefined}>
       {p.icon !== undefined && <ItemIcon icon={p.icon} quality={q} size={p.size ?? 22} />}
       {q !== null && q !== undefined && q !== 1 && p.icon === undefined && <span class="gem" style={{ background: Fmt.qualityColor(q) }} title={Fmt.quality(q)} />}
       <span class="n">{p.name}</span>
@@ -586,17 +604,53 @@ export function Spinner() {
   return <span class="spinner" aria-label={L("Caricamento", "Loading")} />;
 }
 
-/** A modal dialog; Escape and a click outside close it. */
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
+
+let dialogSeq = 0;
+
+/**
+ * A modal dialog; Escape and a click outside close it. The keyboard goes
+ * into it when it opens, Tab stays inside it, and it goes back to where it
+ * was when it closes; its heading is its name for a screen reader.
+ */
 export function Dialog(p: { onClose: () => void; children: ComponentChildren; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [id] = useState(() => `dialog-${++dialogSeq}`);
+  const [name, setName] = useState<string | undefined>(undefined);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && p.onClose();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [p.onClose]);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const before = document.activeElement as HTMLElement | null;
+    const heading = box.querySelector("h1, h2, h3");
+    if (heading) {
+      heading.id ||= id;
+      setName(heading.id);
+    }
+    // A field that asked for it (autofocus) keeps the keyboard.
+    if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
+    return () => {
+      if (before?.isConnected) before.focus({ preventScroll: true });
+    };
+  }, []);
+  const tab = (e: KeyboardEvent) => {
+    const box = ref.current;
+    if (e.key !== "Tab" || !box) return;
+    const all = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+    if (all.length === 0) return e.preventDefault();
+    const at = document.activeElement;
+    const edge = e.shiftKey ? at === all[0] || at === box : at === all[all.length - 1];
+    if (!edge) return;
+    e.preventDefault();
+    all[e.shiftKey ? all.length - 1 : 0].focus();
+  };
   return (
     <div class="overlay" onMouseDown={(e) => e.target === e.currentTarget && p.onClose()}>
-      <div class={`card dialog ${p.wide ? "wide" : ""}`} ref={ref} role="dialog" aria-modal="true">
+      <div class={`card dialog ${p.wide ? "wide" : ""}`} ref={ref} role="dialog" aria-modal="true" aria-labelledby={name} tabIndex={-1} onKeyDown={tab}>
         {p.children}
       </div>
     </div>
@@ -622,15 +676,50 @@ export interface Column<T> {
   help?: string;
 }
 
-/** A table with sortable columns and clickable rows. */
+/** The row the keyboard goes to from `row`: the next, the one before, the first, the last. */
+function rowAt(row: HTMLElement, key: string): Element | null | undefined {
+  switch (key) {
+    case "ArrowDown":
+      return row.nextElementSibling;
+    case "ArrowUp":
+      return row.previousElementSibling;
+    case "Home":
+      return row.parentElement?.firstElementChild;
+    case "End":
+      return row.parentElement?.lastElementChild;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * A table with sortable columns and clickable rows. From the keyboard: Tab
+ * reaches the column headings (Enter sorts) and one row, the arrows, Home
+ * and End move between the rows, Enter opens the one it is on.
+ */
 export function Table<T>(p: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; onRow?: (r: T) => void; selected?: string | number | null; initialSort?: { key: string; desc?: boolean }; maxHeight?: string; empty?: ComponentChildren }) {
   const [sort, setSort] = useState<{ key: string; desc: boolean } | null>(p.initialSort ? { key: p.initialSort.key, desc: !!p.initialSort.desc } : null);
+  const [at, setAt] = useState<string | number | null>(null);
   let rows = p.rows;
   const col = sort && p.columns.find((c) => c.key === sort.key);
   if (col?.sort) {
     rows = [...rows].sort(col.sort);
     if (sort!.desc) rows.reverse();
   }
+  const sortBy = (c: Column<T>) => c.sort && setSort(sort?.key === c.key ? { key: c.key, desc: !sort.desc } : { key: c.key, desc: !!c.num });
+  // The one row Tab stops at: the last the keyboard was on, else the one chosen, else the first.
+  const keys = p.onRow ? rows.map(p.rowKey) : [];
+  const stop = [at, p.selected ?? null].find((k) => k !== null && keys.includes(k)) ?? keys[0];
+  const onKey = (e: KeyboardEvent, open: () => void) => {
+    const row = e.currentTarget as HTMLElement;
+    // (A link or a button inside the row answers its own keys.)
+    if (e.target !== row) return;
+    const to = rowAt(row, e.key);
+    if (to === undefined && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    if (to === undefined) open();
+    else (to as HTMLElement | null)?.focus();
+  };
   return (
     <div class="table-wrap" style={p.maxHeight ? { maxHeight: p.maxHeight } : undefined}>
       <table class="data">
@@ -642,7 +731,14 @@ export function Table<T>(p: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) =>
                 class={`${c.num ? "num" : ""} ${c.sort ? "sortable" : ""}`}
                 style={c.width ? { width: `${c.width}px` } : undefined}
                 title={c.help}
-                onClick={() => c.sort && setSort(sort?.key === c.key ? { key: c.key, desc: !sort.desc } : { key: c.key, desc: !!c.num })}
+                aria-sort={c.sort ? (sort?.key !== c.key ? "none" : sort.desc ? "descending" : "ascending") : undefined}
+                tabIndex={c.sort ? 0 : undefined}
+                onClick={() => sortBy(c)}
+                onKeyDown={(e) => {
+                  if (!c.sort || (e.key !== "Enter" && e.key !== " ")) return;
+                  e.preventDefault();
+                  sortBy(c);
+                }}
               >
                 {c.title}
                 {sort?.key === c.key ? (sort.desc ? " ↓" : " ↑") : ""}
@@ -654,7 +750,14 @@ export function Table<T>(p: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) =>
           {rows.map((r) => {
             const k = p.rowKey(r);
             return (
-              <tr key={k} class={`${p.onRow ? "click" : ""} ${p.selected === k ? "selected" : ""}`} onClick={() => p.onRow?.(r)}>
+              <tr
+                key={k}
+                class={`${p.onRow ? "click" : ""} ${p.selected === k ? "selected" : ""}`}
+                tabIndex={p.onRow ? (k === stop ? 0 : -1) : undefined}
+                onClick={() => p.onRow?.(r)}
+                onFocus={p.onRow ? () => setAt(k) : undefined}
+                onKeyDown={p.onRow ? (e) => onKey(e, () => p.onRow?.(r)) : undefined}
+              >
                 {p.columns.map((c) => (
                   <td key={c.key} class={c.num ? "num" : ""}>
                     {c.render(r)}
@@ -999,7 +1102,21 @@ export function RowMenu(p: { items: { label: string; danger?: boolean; run: () =
       if (btn.current?.contains(t) || menu.current?.contains(t)) return;
       setOpen(false);
     };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // The keyboard goes into the menu with its opening (drawn at the end of
+    // the page) and back to the button with Escape or Tab.
+    const entries = () => [...(menu.current?.querySelectorAll("button") ?? [])];
+    entries()[0]?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Tab") {
+        setOpen(false);
+        btn.current?.focus({ preventScroll: true });
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const all = entries();
+        const at = all.indexOf(document.activeElement as HTMLButtonElement);
+        all[(at + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
+      }
+    };
     const away = () => setOpen(false);
     window.addEventListener("mousedown", outside);
     window.addEventListener("keydown", key);

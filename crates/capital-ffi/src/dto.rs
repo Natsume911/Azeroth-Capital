@@ -1631,6 +1631,9 @@ pub struct StockAdviceInfo {
     /// greater split), when that nets more, in words: "Combine them before
     /// selling (right-click): 2 Greater Eternal Essence fetch 1g more".
     pub convert_text: Option<String>,
+    /// The units held that a path to 300 takes, in words: out of `quantity`,
+    /// or all of it kept.
+    pub path_text: Option<String>,
 }
 
 impl From<engine::StockAdvice> for StockAdviceInfo {
@@ -1667,6 +1670,7 @@ impl From<engine::StockAdvice> for StockAdviceInfo {
             net_unit: a.net_unit,
             paid_diff: a.paid_diff,
             convert_text: a.convert_text,
+            path_text: a.path_text,
         }
     }
 }

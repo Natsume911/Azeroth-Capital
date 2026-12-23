@@ -96,11 +96,12 @@ export interface ShareAsk {
 /**
  * Whether Today asks to share results: only when sharing is open, never
  * again after an answer, never in the demo, and not before there is a
- * result of the player's own to share.
+ * result of the player's own to share: `cards`, how many a yes would send
+ * now (a goal just set, or a sale of a month ago, makes none).
  */
-export function asksToShare(s: ShareAsk | undefined, demo: boolean, own: { sessions: number; sales: number; goal: boolean } | undefined): boolean {
+export function asksToShare(s: ShareAsk | undefined, demo: boolean, cards: number | undefined): boolean {
   if (!s || demo || !s.open || s.asked) return false;
-  return !!own && (own.sessions > 0 || own.sales > 0 || own.goal);
+  return cards !== undefined && cards > 0;
 }
 
 /** A change under this (percent) is not a move worth a line. */

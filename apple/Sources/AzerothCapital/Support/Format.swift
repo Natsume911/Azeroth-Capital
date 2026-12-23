@@ -622,6 +622,7 @@ enum Fmt {
         case "miscellaneous": return L("Varie", "Miscellaneous")
         case "glyph": return L("Glifi", "Glyph")
         case "item enhancement": return L("Potenziamenti", "Item Enhancement")
+        case "cloth", "leather", "mail", "plate": return armor(name.lowercased())
         default: return name
         }
     }

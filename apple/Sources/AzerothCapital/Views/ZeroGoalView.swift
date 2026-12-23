@@ -92,7 +92,10 @@ struct ZeroGoalPanel: View {
         guard let g = goal else { return }
         let who = g.characterId, t = l.target, d = l.days, c = g.chip
         Task {
-            if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setZeroGoal(characterId: who, target: t, days: d, chip: c) }) != nil { done() }
+            if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setZeroGoal(characterId: who, target: t, days: d, chip: c) }) != nil {
+                done()
+                await model.exportAddonData(quiet: true)
+            }
         }
     }
 
@@ -460,8 +463,8 @@ struct WantItem: View {
         let id = itemId
         Task {
             if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setItemGoal(market: market, characterId: who, itemId: id) }) != nil {
-                await model.exportAddonData(quiet: true)
                 model.go(to: .today)
+                await model.exportAddonData(quiet: true)
             }
         }
     }
@@ -573,6 +576,17 @@ struct ZeroGoalDetail: View {
         }
     }
 
+    /// A sale made once: its minutes and its gold, not a day's.
+    private func once(_ s: GoalStageInfo) -> Bool {
+        goal.activities.contains { $0.key == s.key && $0.repeat == "once" }
+    }
+
+    private func howLong(_ s: GoalStageInfo) -> String {
+        guard s.minutes > 0 else { return "—" }
+        let minutes = ZeroGoalWords.minutes(s.minutes)
+        return once(s) ? minutes : Lf("{minutes} al giorno", "{minutes} a day", ["minutes": minutes])
+    }
+
     private var rungs: some View {
         section(L("I gradini", "The rungs")) {
             if goal.stages.isEmpty {
@@ -596,11 +610,10 @@ struct ZeroGoalDetail: View {
                             }
                             Text(s.what).font(.acCallout).textSelection(.enabled)
                             Text(s.location.isEmpty ? "—" : s.location).font(.acCallout).textSelection(.enabled)
-                            Text(s.minutes > 0 ? Lf("{minutes} al giorno", "{minutes} a day", ["minutes": ZeroGoalWords.minutes(s.minutes)]) : "—")
-                                .font(.acCallout.monospacedDigit())
+                            Text(howLong(s)).font(.acCallout.monospacedDigit())
                             VStack(alignment: .trailing, spacing: 1) {
                                 if let g = s.goldDay {
-                                    Text(Lf("{gold} al giorno", "{gold} a day", ["gold": Fmt.coins(g)])).font(.acCallout.monospacedDigit())
+                                    Text(once(s) ? Fmt.coins(g) : Lf("{gold} al giorno", "{gold} a day", ["gold": Fmt.coins(g)])).font(.acCallout.monospacedDigit())
                                 } else {
                                     Text(L("si misura", "being measured")).font(.acCallout)
                                 }

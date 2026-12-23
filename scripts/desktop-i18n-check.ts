@@ -6,7 +6,7 @@
 //   (cd desktop && npx vite build --ssr ../scripts/desktop-i18n-check.ts --outDir /tmp/i18n-check)
 //   node /tmp/i18n-check/desktop-i18n-check.js
 import { L, Lc, Lf, isOne, languageChoices, languages, locale, setLang } from "../desktop/src/i18n";
-import { coins, money, number, parseMoney, percent } from "../desktop/src/format";
+import { category, coins, money, number, parseMoney, percent } from "../desktop/src/format";
 import complete from "../i18n/complete.json";
 import keys from "../i18n/app/keys.json";
 
@@ -79,6 +79,8 @@ if (shipped.includes("fr")) {
 }
 if (shipped.includes("es")) {
   setLang("es");
+  // A better piece's kind is in the player's language, as its slot is.
+  eq([category("Cloth"), category("Mail"), category("Two-Handed Swords")], ["Tela", "Malla", "Two-Handed Swords"], "Spanish armour kinds");
   eq(L("Casa d'aste", "Auction house"), "Casa de subastas", "Spanish auction house");
   eq(coins(12_345), "1o 23p", "Spanish coins");
   eq(coins(45), "45c", "Spanish copper");

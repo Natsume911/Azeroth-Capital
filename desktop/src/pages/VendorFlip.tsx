@@ -10,7 +10,7 @@ import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { store, useLoad } from "../store";
 import { engine, type FlipHeldDto, type FlipHistoryDto, type FlipLineDto, type VendorFlipDto } from "../generated/engine";
-import { Chip, Coins, EmptyLine, EmptyState, MetricTile, Money, Panel, Spinner, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
+import { Chip, Coins, EmptyLine, EmptyState, MetricTile, Money, Panel, Spinner, Table, TileGrid, byNum, byText, type Column, link } from "../components/ui";
 import { gameAction } from "./Connect";
 
 /** A span of time: `45 s`, `12 min`, `3 h 20 min`, `2 gg 5 h` (it) / `2 d 5 h` (en). */
@@ -148,7 +148,7 @@ function levelsTip(o: FlipLineDto): string {
 function ItemLink(p: { id: number; name: string; tip?: string; variant?: boolean }) {
   return (
     <span class="vf-item">
-      <a class="vf-cut" title={p.tip ?? p.name} onClick={() => store.openItem(p.id, p.name)}>
+      <a class="vf-cut" title={p.tip ?? p.name} {...link(() => store.openItem(p.id, p.name))}>
         {p.name}
       </a>
       {p.variant && <span class="caption muted vf-nowrap">{L("variante", "variant")}</span>}

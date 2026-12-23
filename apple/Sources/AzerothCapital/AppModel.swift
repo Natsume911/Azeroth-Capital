@@ -988,15 +988,15 @@ final class AppModel: ObservableObject {
         let path = folder.path
         guard let r = await call(doing: "import", { try $0.importFromGameFolder(foreverRoot: path) }) else { return false }
         status = quiet
-            ? Lf("Sincronizzato col gioco: {characters_updated} personaggi, {ledger_new} movimenti.", "Synced with the game: {characters_updated} characters, {ledger_new} ledger entries.", ["characters_updated": "\(r.charactersUpdated)", "ledger_new": "\(r.ledgerNew)"])
-            : Lf("Importati {characters_updated} personaggi, {ledger_new} movimenti, {recipes} ricette.", "Imported {characters_updated} characters, {ledger_new} ledger entries, {recipes} recipes.", ["characters_updated": "\(r.charactersUpdated)", "ledger_new": "\(r.ledgerNew)", "recipes": "\(r.recipes)"])
+            ? Lf("Sincronizzato col gioco. Personaggi: {characters}, movimenti: {entries}.", "Synced with the game. Characters: {characters}, ledger entries: {entries}.", ["characters": "\(r.charactersUpdated)", "entries": "\(r.ledgerNew)"])
+            : Lf("Importati dal gioco. Personaggi: {characters}, movimenti: {entries}, ricette: {recipes}.", "Imported from the game. Characters: {characters}, ledger entries: {entries}, recipes: {recipes}.", ["characters": "\(r.charactersUpdated)", "entries": "\(r.ledgerNew)", "recipes": "\(r.recipes)"])
         // Farming sessions: the addon's new ones, and the Yield addon's
         // imported the first time; the enchanting services new to the app.
         var farm: [String] = []
-        if r.farmSessions > 0 { farm.append(Lf("{farm_sessions} sessioni di farming", "{farm_sessions} farming sessions", ["farm_sessions": "\(r.farmSessions)"])) }
-        if r.yieldSessions > 0 { farm.append(Lf("{yield_sessions} sessioni da Yield", "{yield_sessions} sessions from Yield", ["yield_sessions": "\(r.yieldSessions)"])) }
-        if r.services > 0 { farm.append(Lf("{services} servizi di incantamento", "{services} enchanting services", ["services": "\(r.services)"])) }
-        if r.raidNights > 0 { farm.append(Lf("{raid_nights} serate di raid", "{raid_nights} raid nights", ["raid_nights": "\(r.raidNights)"])) }
+        if r.farmSessions > 0 { farm.append(Lf("sessioni di farming: {n}", "farming sessions: {n}", ["n": "\(r.farmSessions)"])) }
+        if r.yieldSessions > 0 { farm.append(Lf("sessioni da Yield: {n}", "sessions from Yield: {n}", ["n": "\(r.yieldSessions)"])) }
+        if r.services > 0 { farm.append(Lf("servizi di incantamento: {n}", "enchanting services: {n}", ["n": "\(r.services)"])) }
+        if r.raidNights > 0 { farm.append(Lf("serate di raid: {n}", "raid nights: {n}", ["n": "\(r.raidNights)"])) }
         if !farm.isEmpty { status = String(status.dropLast()) + ", " + farm.joined(separator: ", ") + "." }
         if !r.warnings.isEmpty {
             let text = r.warnings.joined(separator: "\n")
@@ -1024,7 +1024,8 @@ final class AppModel: ObservableObject {
             if r.restartGame { gameRestartNeeded = true }
             status = !r.replacedPrevious
                 ? L("Addon installato. Riavvia WoW e abilitalo.", "Addon installed. Restart WoW and enable it.")
-                : r.restartGame
+                // (A restart still to be done is asked again: /reload is not enough.)
+                : gameRestartNeeded
                 ? L("Addon aggiornato con file nuovi: chiudi e riapri WoW.", "Addon updated with new files: quit and restart WoW.")
                 : L("Addon aggiornato alla versione dell'app. Fai /reload in gioco.", "Addon updated to the app's version. /reload in game.")
             if !quiet { await exportAddonData(quiet: true) }

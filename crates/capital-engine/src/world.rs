@@ -39,7 +39,7 @@ use capital_core::item::{clean_text, Binding, MAX_NAME};
 use capital_core::market::MarketKey;
 use capital_core::merchant::{compare_builds, SeenOffer};
 use capital_core::world::{
-    chance_text, drop_chance, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, skinning_skill, their_land, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
+    chance_text, drop_chance, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, out_of_the_way, skinning_skill, their_land, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
     CatalogueOffer, CatalogueSource, CatalogueTrainer, CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS, SURE_HERE, SURE_TYPICAL, SURE_YOURS, TYPICAL_CASTS, TYPICAL_HIGH, TYPICAL_KILLS, TYPICAL_LOW, TYPICAL_OPENINGS,
 };
 use capital_core::session::{self as session, FarmSession, SourceKey};
@@ -661,7 +661,12 @@ fn drop_kind(s: &CatalogueSource) -> &'static str {
 
 fn source_name(s: &CatalogueSource, creatures: &HashMap<u32, CatalogueCreature>, objects: &HashMap<u32, String>, items: &dyn Fn(u32) -> String, zones: &HashMap<u32, String>, settings: &Settings) -> String {
     match s.kind.as_str() {
-        "npc" => creatures.get(&s.id).map(|c| c.name.clone()).unwrap_or_else(|| format!("NPC {}", s.id)),
+        // (A few creatures have no name in the catalogue, the night elves'
+        // first ones above all: a number says nothing.)
+        "npc" => {
+            let number = format!("NPC {}", s.id);
+            creatures.get(&s.id).map(|c| c.name.clone()).filter(|n| *n != number).unwrap_or_else(|| tr(settings, "Creatura senza nome nei dati", "Creature with no name in the data"))
+        }
         "object" => objects.get(&s.id).cloned().unwrap_or_else(|| format!("{} {}", tr(settings, "Oggetto", "Object"), s.id)),
         "fishing" => format!("{}: {}", tr(settings, "Pesca", "Fishing"), zone_name(zones, s.id)),
         _ => items(s.id),
@@ -1238,8 +1243,8 @@ impl Engine {
             level: character.map(|c| c.level).filter(|l| *l > 0),
             rules: tr(
                 &settings,
-                "Creature fino a 2 livelli sopra il personaggio, e più basse quando rendono di più; esclusi élite e rari (i dati del personaggio non dicono ancora se li regge). Erbe e vene secondo l'abilità che ha, pesca se pesca. Nessuna zona che parte da più di 2 livelli sopra il suo. Solo fonti con almeno 10 bottini registrati: con pochi bottini conta di più la media delle creature di quel livello.",
-                "Creatures up to 2 levels above the character, and lower ones when they pay more; elites and rares left out (the character's data does not say yet whether it handles them). Herbs and veins by the skill it has, fishing if it fishes. No zone that starts more than 2 levels above its own. Only sources with at least 10 loot windows recorded: with few of them the average of the creatures of that level counts more.",
+                "Creature fino a 2 livelli sopra il personaggio, e più basse quando rendono di più; esclusi élite e rari (i dati del personaggio non dicono ancora se li regge). Erbe e vene secondo l'abilità che ha, pesca se pesca. Nessuna zona che parte da più di 2 livelli sopra il suo, né quelle di casa dell'altra fazione. Solo fonti con almeno 10 bottini registrati: con pochi bottini conta di più la media delle creature di quel livello.",
+                "Creatures up to 2 levels above the character, and lower ones when they pay more; elites and rares left out (the character's data does not say yet whether it handles them). Herbs and veins by the skill it has, fishing if it fishes. No zone that starts more than 2 levels above its own, nor the other faction's home zones. Only sources with at least 10 loot windows recorded: with few of them the average of the creatures of that level counts more.",
             ),
             pace: tr(&settings, "ritmo non misurato", "pace not measured"),
             credit: credit(&settings),
@@ -1434,10 +1439,16 @@ impl Engine {
             if s.windows < MIN_FARM_WINDOWS {
                 continue;
             }
-            // Nothing in a zone out of reach of the character's level, nor
-            // in the other faction's own land but what it farmed there.
+            // Nowhere to send anybody: a source seen on no map (a dungeon's
+            // creatures have no coordinates), unless the character farmed it.
+            if s.positions.is_empty() && !farmed.contains_key(&s.key) {
+                continue;
+            }
+            // Nothing in a zone out of reach of the character's level, nor in
+            // the other faction's own land or a new race's first one, but
+            // what it farmed there.
             if let Some(m) = main_map(s) {
-                if their_land(m, &c.faction) && !farmed.contains_key(&s.key) {
+                if (their_land(m, &c.faction) || out_of_the_way(c.race.as_deref(), m)) && !farmed.contains_key(&s.key) {
                     continue;
                 }
                 if let std::collections::hash_map::Entry::Vacant(e) = floors.entry(m) {
@@ -2009,6 +2020,23 @@ mod tests {
         assert_eq!(c.objects, vec![(1617, "[31mSilverleaf".to_string())]);
     }
 
+    /// A creature the catalogue has no name for is said to have none: «NPC
+    /// 2010» in Where to farm told nobody what to look for.
+    #[test]
+    fn a_creature_without_a_name_is_said_to_have_none() {
+        let mut f = files();
+        for (_, d, body) in f.iter_mut() {
+            if d == "creature_details.enUS" {
+                *body = body.replace("\"30\":", "\"31\":");
+            }
+        }
+        let (c, _) = merge(&f);
+        let creatures: HashMap<u32, CatalogueCreature> = c.creatures.iter().map(|x| (x.npc_id, x.clone())).collect();
+        let spider = c.sources.iter().find(|s| s.kind == "npc" && s.id == 30).unwrap();
+        let en = Settings { language: "en".into(), ..Default::default() };
+        assert_eq!(source_name(spider, &creatures, &HashMap::new(), &|i| format!("#{i}"), &HashMap::new(), &en), "Creature with no name in the data");
+    }
+
     /// An index listing builds without end: a day's download has a bound,
     /// the newest builds first, the rest left for the next.
     #[test]
@@ -2138,6 +2166,35 @@ mod tests {
         e.db().upsert_character(&c).unwrap();
         let f = e.farm_index(&m, Some(&c.id), NOW).unwrap();
         assert!(f.spots.is_empty() && f.empty_note.unwrap().contains("level 10"));
+    }
+
+    /// A creature no map says where to find (a dungeon's) is no place to
+    /// farm, unless the character has farmed it.
+    #[test]
+    fn a_source_seen_on_no_map_is_no_place_to_farm() {
+        let (e, m) = demo();
+        let mut cat = WorldCatalogue { sources: e.db().world_sources(None).unwrap().into_iter().map(|(s, _)| s).collect(), ..Default::default() };
+        cat.drops = e.db().world_drops().unwrap().into_values().flatten().collect();
+        cat.creatures = e.db().world_creatures().unwrap().into_values().collect();
+        cat.objects = e.db().world_objects().unwrap().into_iter().collect();
+        for s in cat.sources.iter_mut().filter(|s| s.kind == "npc") {
+            s.positions.clear();
+        }
+        e.db().replace_world(&cat).unwrap();
+        let names = |f: &FarmIndex| f.spots.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        let f = names(&e.farm_index(&m, None, NOW).unwrap());
+        assert!(!f.contains(&"Ironstone Golem (demo)".to_string()), "nowhere to go: {f:?}");
+        assert!(f.contains(&"Thistle Stalker (demo)".to_string()), "farmed by the character: {f:?}");
+        // Nor are the other side's home zones: an Alliance character is not
+        // sent to Durotar; nor a new race's first land, joined to no other.
+        for (map, there) in [(1411, false), (2521, false), (1434, true)] {
+            for s in cat.sources.iter_mut().filter(|s| s.id == 990_201) {
+                s.positions = vec![(map, 58.0, 56.0); 6];
+            }
+            e.db().replace_world(&cat).unwrap();
+            let f = names(&e.farm_index(&m, None, NOW).unwrap());
+            assert_eq!(f.contains(&"Ironstone Golem (demo)".to_string()), there, "map {map}: {f:?}");
+        }
     }
 
     #[test]

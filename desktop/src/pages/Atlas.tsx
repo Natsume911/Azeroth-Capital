@@ -14,7 +14,7 @@ import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useLoad, useStore } from "../store";
 import { engine, type AtlasInstanceDto, type AtlasMapDto, type AtlasPin, type AtlasViewDto, type AtlasZoneDto } from "../generated/engine";
-import { EmptyLine, HelpTip, Panel, Segmented, Spinner } from "../components/ui";
+import { EmptyLine, HelpTip, Panel, Segmented, Spinner, link } from "../components/ui";
 import { MAP_RATIO, MapBanner, cachedMap, cachedThumb, chooseGameFolder, gameFolderText, gameMap, gameMapThumb, nodeColour, nodeSymbol, type MapPicture } from "./MapsCommon";
 import { WhereToFarm } from "./World";
 import "./Atlas.css";
@@ -196,7 +196,7 @@ function Instances(p: { list: AtlasInstanceDto[]; open: (id: number) => void }) 
               "Immagini e descrizioni di ogni dungeon e incursione arrivano dall'API ufficiale di Blizzard, in italiano: servono le tue chiavi Battle.net (",
               "Every dungeon's and raid's picture and description come from Blizzard's official API: it takes your Battle.net keys (",
             )}
-            <a onClick={() => store.openSettings("battlenet")}>{L("Impostazioni", "Settings")}</a>).
+            <a {...link(() => store.openSettings("battlenet"))}>{L("Impostazioni", "Settings")}</a>).
           </span>
           <button class="btn link" onClick={downloadJournal}>
             {L("Scarica ora", "Download now")}

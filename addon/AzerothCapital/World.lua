@@ -628,7 +628,11 @@ function W.SourceText(key, here)
 			name = T("un oggetto che si apre", "an item you open")
 		end
 	else
-		name = s[1] ~= "" and ns.Plain(s[1]) or ("#" .. tostring(id))
+		-- (The first zones of the night elves have creatures the catalogue has
+		-- no name for: a number said nothing.)
+		name = s[1] ~= "" and ns.Plain(s[1])
+			or (kind ~= "o" and T("Creatura senza nome nei dati", "Creature with no name in the data"))
+			or ("#" .. tostring(id))
 	end
 	local parts = {}
 	if zone then parts[#parts + 1] = zone end

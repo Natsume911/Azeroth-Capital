@@ -513,6 +513,7 @@ dependencies = [
  "capital-ffi",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -569,6 +570,7 @@ name = "capital-sources"
 version = "0.19.0"
 dependencies = [
  "capital-core",
+ "flate2",
  "serde",
  "serde_json",
  "sha2 0.10.9",

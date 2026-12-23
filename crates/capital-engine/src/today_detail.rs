@@ -128,7 +128,7 @@ pub fn reliability_name(settings: &Settings, r: Reliability) -> String {
     }
 }
 
-/// Why a line has its word, in words: "A first estimate from today's
+/// Why a line has its word, in words: "A first estimate from the latest
 /// prices; days to sell unknown". Never a digit the sample cannot carry: a
 /// range on few cases is said to be one.
 pub fn reliability_words(settings: &Settings, o: &Outcome, doubt_text: Option<&str>, reasons: &[&str]) -> String {
@@ -147,7 +147,7 @@ pub fn reliability_words(settings: &Settings, o: &Outcome, doubt_text: Option<&s
             "cannot_estimate" => t("prezzi di una classe che qui non regge la prova", "its kind of prices fails its test at this house"),
             "not_measured" => t("vendite non misurate in questa casa", "sales not measured at this house"),
             "loses_often" | "loses_sometimes" => loses(),
-            "first_estimate" => t("stima iniziale dai prezzi di oggi", "a first estimate from today's prices"),
+            "first_estimate" => t("stima iniziale dagli ultimi prezzi", "a first estimate from the latest prices"),
             "few_cases" => t("misurata su pochi casi passati", "measured on few past cases"),
             "days_unknown" => t("giorni per vendere sconosciuti", "days to sell unknown"),
             "measured" => {
@@ -375,7 +375,7 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
             "The range comes from few of this house's past prices: take it as a hint.",
         )),
         (Evidence::FirstEstimate, _) => {
-            reliable.push(t("Ancora nessuna fascia: il numero è una stima dai prezzi di oggi, non una misura.", "No range yet: the figure is an estimate from today's prices, not a measure."));
+            reliable.push(t("Ancora nessuna fascia: il numero è una stima dagli ultimi prezzi, non una misura.", "No range yet: the figure is an estimate from the latest prices, not a measure."));
             if !l.evidence_text.is_empty() {
                 reliable.push(sentence(&l.evidence_text));
             }
@@ -623,7 +623,7 @@ mod tests {
         assert_eq!(reliability_words(&en, &o, None, &["measured"]), "Measured on 412 past cases, loses 1 time in 10");
         assert_eq!(reliability_words(&it, &o, None, &["measured"]), "Misurata su 412 casi passati, perde 1 volta su 10");
         assert_eq!(reliability_words(&en, &ranged(12, 0.05), None, &["few_cases", "days_unknown"]), "Measured on few past cases; days to sell unknown");
-        assert_eq!(reliability_words(&en, &Outcome::point(5_000, Evidence::FirstEstimate), None, &["first_estimate"]), "A first estimate from today's prices");
+        assert_eq!(reliability_words(&en, &Outcome::point(5_000, Evidence::FirstEstimate), None, &["first_estimate"]), "A first estimate from the latest prices", "true of prices three days old as well");
         assert_eq!(reliability_words(&en, &o, Some("more than one bag holds"), &["doubt"]), "To check: more than one bag holds");
         assert_eq!(reliability_name(&it, Reliability::Medium), "Media");
     }

@@ -11,9 +11,9 @@ import { L, isOne, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RankedRecipeInfo, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
-import { BandFigure, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column } from "../components/ui";
+import { BandFigure, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column, link } from "../components/ui";
 import { gameAction } from "./Connect";
-import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, stockDetail, stockLine } from "./DashboardParts";
+import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, pathLine, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
 /** "Disenchanted by Liraen: on average, estimate" (and "34 of yours counted"). */
@@ -890,11 +890,13 @@ function StockAdvice() {
       // What the units held were bought for, beside what they net today, under it.
       render: (a) => {
         const paid = paidLine(a);
-        const title = [stockDetail(a), a.convert_text, paid].filter((t) => t).join("\n");
+        const path = pathLine(a);
+        const title = [stockDetail(a), a.convert_text, path, paid].filter((t) => t).join("\n");
         return (
           <div class="cr-advice" title={title}>
             {stockLine(a, true)}
             {a.convert_text && <div class="caption muted">{a.convert_text}</div>}
+            {path && <div class="caption muted">{path}</div>}
             {paid && <div class="caption muted">{paid}</div>}
           </div>
         );
@@ -1014,7 +1016,7 @@ function RecipesToBuy() {
         <div class="col" style={{ gap: "2px" }}>
           <span class="row" style={{ gap: "8px" }}>
             <ItemIcon icon={o.icon} quality={o.quality} size={22} />
-            <a onClick={() => store.openItem(o.item_id)}>{o.recipe}</a>
+            <a {...link(() => store.openItem(o.item_id))}>{o.recipe}</a>
           </span>
           <span class="caption">
             {Fmt.profession(o.profession)}
@@ -1126,7 +1128,7 @@ function PathAlternatives(p: { s: LevelingStepInfo }) {
   const count = s.alternatives.length + s.excluded.length;
   return (
     <div class="col" style={{ gap: "2px", paddingLeft: "84px" }} onClick={(e) => e.stopPropagation()}>
-      <a class="caption" onClick={() => setOpen(!open)}>
+      <a class="caption" {...link(() => setOpen(!open), "button")}>
         {open ? "▾" : "▸"} {L("Alternative considerate", "Alternatives considered")}
         {count > 0 ? ` (${count})` : ""}
       </a>
@@ -1177,7 +1179,7 @@ function PathStep(p: { s: LevelingStepInfo }) {
     );
   }
   return (
-    <div class="list-row click" style={{ flexDirection: "column", alignItems: "stretch", gap: "4px" }} onClick={() => setOpen(!open)}>
+    <div class="list-row click" style={{ flexDirection: "column", alignItems: "stretch", gap: "4px" }} aria-expanded={open} {...link(() => setOpen(!open), "button")}>
       <div class="row">
         <span class="num caption" style={{ width: "74px", textAlign: "left" }}>
           {s.from} → {s.to}
@@ -1320,7 +1322,7 @@ function PathTo300(p: { characterId: string | null }) {
                 sort: byText((b) => b.name),
                 render: (b) => (
                   <>
-                    <a onClick={() => store.openItem(b.item_id, b.name)}>{b.name}</a>
+                    <a {...link(() => store.openItem(b.item_id, b.name))}>{b.name}</a>
                     {b.convert_text && <div class="caption selectable">{b.convert_text}</div>}
                   </>
                 ),

@@ -2,7 +2,7 @@
 // long poll) and where the user is (page, the item open, the character
 // shown), as the Mac app's AppModel keeps them.
 
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, call } from "./bridge";
 import { setLang, systemLanguage } from "./i18n";
 import { SECTION_OF, placeNamed, section, type Page, type SectionId } from "./nav";
@@ -333,10 +333,14 @@ export async function pollState() {
   }
 }
 
-/** Re-renders on every change of the store. */
+/**
+ * Re-renders on every change of the store. It listens from the drawing
+ * itself (a layout effect), not from the frame after it: the app's state
+ * often arrives in between, and a window that missed it stayed empty.
+ */
 export function useStore(): { app: AppState | null; nav: Nav } {
   const [, force] = useState(0);
-  useEffect(() => store.subscribe(() => force((n) => n + 1)), []);
+  useLayoutEffect(() => store.subscribe(() => force((n) => n + 1)), []);
   return { app: store.app, nav: store.nav };
 }
 
