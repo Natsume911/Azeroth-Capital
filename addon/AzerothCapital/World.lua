@@ -71,7 +71,8 @@ W.BLOCK = 30
 -- The kills, gatherings and casts an hour of the arithmetic said as such
 -- where nobody measured any («a 60 uccisioni l'ora»), and its range: from
 -- two thirds to one and a half times (kills: 40 to 90). Conventions, not
--- measures; the pack's own table (`P`, players' measured paces) wins.
+-- measures; the paces the players who share their results measured
+-- (AzerothCapitalWorldPace, beside the starting prices) win.
 W.TYPICAL = { c = 60, o = 30, f = 90 }
 W.TYPICAL_LOW, W.TYPICAL_HIGH = 2 / 3, 1.5
 -- How much of an hour's gold counts in the order, by where it comes from,
@@ -1055,10 +1056,10 @@ function W.SpotPlace(key, m)
 end
 
 -- The pace of the arithmetic for a kind ("c", "o", "f") at the character's
--- level: the players' measured one when the pack has it, else W.TYPICAL.
+-- level: the players' measured one when there is, else W.TYPICAL.
 -- Returns the pace, its range and whether players measured it.
 function W.TypicalPace(kind, level)
-	local P = data and type(data.P) == "table" and data.P or nil
+	local P = type(AzerothCapitalWorldPace) == "table" and AzerothCapitalWorldPace or nil
 	local e = P and P[kind]
 	if kind == "c" and type(e) == "table" then e = e[W.Band(level)] end
 	if type(e) == "table" and num(e[1]) > 0 then

@@ -211,13 +211,13 @@ do
 	W.Farm()
 	check(has(table.concat(mock.printed, "\n"), "(Zone 1453 and beyond)") and has(table.concat(mock.printed, "\n"), "~20 min away"), "/ac farm says the way: " .. table.concat(mock.printed, "\n"):sub(1, 500))
 	-- A pack that knows the players' own pace: said as theirs.
-	world.P = { c = { [60] = { 80, 50, 110 } }, o = { 40, 20, 60 } }
+	AzerothCapitalWorldPace = { c = { [60] = { 80, 50, 110 } }, o = { 40, 20, 60 } }
 	W.lists = {}
 	local x = spots(60)[1]
 	check(x.pace == 80 and x.learnt and x.low == math.floor(x.v.per_kill * 50 + 0.5) and x.high == math.floor(x.v.per_kill * 110 + 0.5), "the pace other players measured at that level: " .. tostring(x.pace))
 	check(has(W.HourText(x), "at other players' pace (80 kills an hour): about "), "said as theirs: " .. W.HourText(x))
 	check(select(4, W.TypicalPace("c", 20)) == false and W.TypicalPace("c", 20) == 60 and W.TypicalPace("o", 20) == 40, "no measure of that level: the arithmetic")
-	world.P = nil
+	AzerothCapitalWorldPace = nil
 	W.lists = {}
 end
 
