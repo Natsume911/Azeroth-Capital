@@ -194,7 +194,8 @@ class Attackers(unittest.TestCase):
 
 
 class Page(unittest.TestCase):
-    def build(self, rows):
+    def build(self, rows, tag=None):
+        self.led = {}
         with tempfile.TemporaryDirectory() as tmp:
             source, path, dist = (os.path.join(tmp, x) for x in ("cards.json", "learned.json", "dist"))
             env = {k: v for k, v in os.environ.items() if k not in ("MARKET_DATA", "SHARE_READ_KEY", "LEARNED")}
@@ -204,9 +205,19 @@ class Page(unittest.TestCase):
                 said = subprocess.run([sys.executable, "-I", os.path.join(SITE, "learned.py"), "--cards", source, "--out", path, "--now", str(NOW)], check=True, capture_output=True, text=True, env=env).stdout
                 self.assertNotIn("c117", said)
                 env["LEARNED"] = path
+            if tag:
+                env["RELEASE_JSON"] = os.path.join(tmp, "release.json")
+                with open(env["RELEASE_JSON"], "w", encoding="utf-8") as f:
+                    json.dump({"tag": tag, "assets": [{"name": n, "url": f"https://github.com/Natsume911/Azeroth-Capital/releases/download/{tag}/{n}", "size": 1} for n in (f"AzerothCapital-{tag[1:]}-macOS.dmg", "AzerothCapital-Windows-Setup.exe", "AzerothCapital-addon.zip")]}, f)
             subprocess.run([sys.executable, os.path.join(SITE, "build.py")], check=True, capture_output=True, env={**env, "SITE_DIST": dist})
             subprocess.run([sys.executable, os.path.join(SITE, "check.py")], check=True, capture_output=True, env={**env, "SITE_DIST": dist})
             out = []
+            for name in ("index.html", "llms.txt", "sitemap.xml", "sitemap-pages.xml"):
+                path = os.path.join(dist, name)
+                if os.path.exists(path):
+                    with open(path, encoding="utf-8") as f:
+                        text = f.read()
+                    self.led[name] = [x for x in ("share/", "results/") if x + '"' in text or x + "index.md" in text or x + "<" in text]
             for lang in ("", "it/"):
                 with open(os.path.join(dist, lang, "results", "index.html"), encoding="utf-8") as f:
                     out.append(f.read().split("<main", 1)[-1])
@@ -220,6 +231,15 @@ class Page(unittest.TestCase):
         self.assertIn("One more is needed", en)
         self.assertIn("Ne manca uno", it)
         self.assertNotIn("<table", en)
+
+    def test_no_page_leads_there_before_the_version_that_can_share(self):
+        def led(rows, tag):
+            self.build(rows, tag)
+            return sorted({x for found in self.led.values() for x in found})
+        self.assertEqual(led(honest(30), "v0.19.0"), [])
+        self.assertEqual(led(None, "v0.20.0"), ["share/"])
+        self.assertEqual(self.led["index.html"], ["share/"])
+        self.assertEqual(led(honest(30), "v0.20.0"), ["results/", "share/"])
 
     def test_from_thirty_players_the_figures(self):
         en, it = self.build(honest(30))
