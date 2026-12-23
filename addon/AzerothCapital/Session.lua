@@ -83,8 +83,8 @@ end
 -- What waits at the mailbox, in one line: auctions the game said sold and
 -- not collected yet, auctions whose time is over (nothing says whether
 -- they sold: «up to»), else the mail the game reports. «3 delle tue aste
--- sono finite, fino a 1g 14s: ritira alla cassetta». Second value: the
--- gold known to wait. nil when there is nothing.
+-- sono finite, fino a 1g 14s: ritira alla cassetta». Second value: how
+-- many are known sold. nil when there is nothing.
 function S.WaitingText()
 	local A = ns.Auctions
 	local w = A and A.Waiting and A.Waiting()
@@ -92,18 +92,21 @@ function S.WaitingText()
 	local sold, gold = type(w) == "table" and tonumber(w.n) or 0, type(w) == "table" and tonumber(w.gold) or 0
 	local ended, upTo = type(e) == "table" and tonumber(e.n) or 0, type(e) == "table" and tonumber(e.upTo) or 0
 	local parts = {}
+	-- (A figure only when there is one: a post's price can be unknown.)
 	if sold > 0 then
-		parts[1] = string.format(sold == 1 and ns.T("%d delle tue aste è venduta, %s", "%d of your auctions has sold, %s") or ns.T("%d delle tue aste sono vendute, %s", "%d of your auctions have sold, %s"), sold, ns.Coins(gold))
+		parts[1] = string.format(sold == 1 and ns.T("%d delle tue aste è venduta", "%d of your auctions has sold") or ns.T("%d delle tue aste sono vendute", "%d of your auctions have sold"), sold)
+			.. (gold > 0 and (", " .. ns.Coins(gold)) or "")
 	end
 	if ended > 0 then
-		local one = ended == 1
+		local one, words = ended == 1
 		if sold > 0 then
-			parts[2] = string.format(one and ns.T("%d è finita, fino a %s", "%d has ended, up to %s") or ns.T("%d sono finite, fino a %s", "%d have ended, up to %s"), ended, ns.Coins(upTo))
+			words = one and ns.T("%d è finita", "%d has ended") or ns.T("%d sono finite", "%d have ended")
 		else
-			parts[1] = string.format(one and ns.T("%d delle tue aste è finita, fino a %s", "%d of your auctions has ended, up to %s") or ns.T("%d delle tue aste sono finite, fino a %s", "%d of your auctions have ended, up to %s"), ended, ns.Coins(upTo))
+			words = one and ns.T("%d delle tue aste è finita", "%d of your auctions has ended") or ns.T("%d delle tue aste sono finite", "%d of your auctions have ended")
 		end
+		parts[#parts + 1] = string.format(words, ended) .. (upTo > 0 and string.format(ns.T(", fino a %s", ", up to %s"), ns.Coins(upTo)) or "")
 	end
-	if #parts > 0 then return string.format(ns.T("%s: ritira alla cassetta", "%s: collect at the mailbox"), table.concat(parts, "; ")), gold end
+	if #parts > 0 then return string.format(ns.T("%s: ritira alla cassetta", "%s: collect at the mailbox"), table.concat(parts, "; ")), sold end
 	if HasNewMail and HasNewMail() then return ns.T("Hai posta da ritirare alla cassetta", "You have mail to collect at a mailbox"), 0 end
 	return nil
 end

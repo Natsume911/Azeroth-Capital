@@ -343,6 +343,9 @@ do
 	-- Known sold: said, with the gold; the others beside it.
 	Au.Waiting = function() return { n = 2, gold = 500 } end
 	check(S.WaitingText() == "2 of your auctions have sold, 5s; 1 has ended, up to 1g 14s: collect at the mailbox", "known sold, and ended: " .. tostring(S.WaitingText()))
+	-- A post whose price the record does not have: no figure, never «0c».
+	Au.Waiting, Au.EndedAway = function() return { n = 1, gold = 0 } end, function() return { n = 2, upTo = 0 } end
+	check(S.WaitingText() == "1 of your auctions has sold; 2 have ended: collect at the mailbox", "no price known: no figure: " .. tostring(S.WaitingText()))
 	-- Only mail, of whoever it is.
 	Au.Waiting, Au.EndedAway = function() return { n = 0, gold = 0 } end, function() return { n = 0, upTo = 0 } end
 	HasNewMail = function() return true end
