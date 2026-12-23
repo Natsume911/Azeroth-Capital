@@ -442,6 +442,7 @@ do
 	-- In the bags, before it was bought to disenchant: a helm to sell.
 	mock.containers[2] = { { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 } }
 	counts[HELM] = 3
+	mock.fire("BAG_UPDATE_DELAYED")
 	local function posted()
 		for _, e in ipairs(Q.PostList()) do if e.i == HELM then return true end end
 		return false
