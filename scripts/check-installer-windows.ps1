@@ -15,6 +15,36 @@ $data = Join-Path $env:APPDATA "AzerothCapital"
 $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $secrets = "battlenet.Azeroth Capital", "channels.Azeroth Capital"
 
+# The saved keys, by the same calls the app and the uninstaller make: a
+# generic credential of that name.
+Add-Type -Namespace Ci -Name Keys -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+struct Credential {
+  public uint Flags, Type; public string Target, Comment; public long Written;
+  public uint Size; public IntPtr Blob; public uint Persist, Attributes; public IntPtr Attribute; public string Alias, User;
+}
+[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+static extern bool CredWriteW(ref Credential c, uint flags);
+[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+static extern bool CredReadW(string target, uint type, uint flags, out IntPtr c);
+[DllImport("advapi32.dll")]
+static extern void CredFree(IntPtr c);
+// 0, or the error Windows gives.
+public static int Save(string target) {
+  IntPtr blob = Marshal.StringToCoTaskMemUni("ci");
+  var c = new Credential { Type = 1, Target = target, User = "ci", Blob = blob, Size = 4, Persist = 2 };
+  int error = CredWriteW(ref c, 0) ? 0 : Marshal.GetLastWin32Error();
+  Marshal.FreeCoTaskMem(blob);
+  return error;
+}
+public static bool Has(string target) {
+  IntPtr c;
+  if (!CredReadW(target, 1, 0, out c)) return false;
+  CredFree(c);
+  return true;
+}
+'@
+
 # Waits for the installer itself, not for the app it may open.
 function Invoke-Setup([string]$file, [string]$arguments) {
   $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
@@ -35,15 +65,17 @@ function Uninstall([string]$arguments) { Invoke-Setup (Join-Path $app "uninstall
 function Save-Data {
   New-Item -ItemType Directory -Force (Join-Path $data "backups") | Out-Null
   Set-Content (Join-Path $data "backups\ci.txt") "the player's"
-  foreach ($s in $secrets) { cmdkey "/generic:$s" /user:ci /pass:ci | Out-Null }
+  foreach ($s in $secrets) {
+    $failed = [Ci.Keys]::Save($s)
+    if ($failed) { throw "this check could not save the key ${s}: error $failed" }
+  }
 }
 
 function Assert-Data([bool]$there, [string]$after) {
   if ((Test-Path (Join-Path $data "backups\ci.txt")) -ne $there) { throw "${after}: the data is $(if ($there) { 'gone' } else { 'still there' })" }
   if (-not $there -and (Test-Path $data)) { throw "${after}: $data is still there" }
-  $saved = (cmdkey /list) -join "`n"
   foreach ($s in $secrets) {
-    if ($saved.Contains($s) -ne $there) { throw "${after}: the key $s is $(if ($there) { 'gone' } else { 'still there' })" }
+    if ([Ci.Keys]::Has($s) -ne $there) { throw "${after}: the key $s is $(if ($there) { 'gone' } else { 'still there' })" }
   }
   Write-Host "${after}: ok"
 }
