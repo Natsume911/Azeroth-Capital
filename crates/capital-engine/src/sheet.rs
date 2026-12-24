@@ -8,6 +8,7 @@
 //! suffix the game has not shown yet. Without stats on either side, item
 //! level is the measure, and the page says so.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
@@ -363,7 +364,7 @@ impl Engine {
         // (kind of slot, slots it fits, points, piece)
         let mut market: Vec<(u8, usize, f64, Upgrade)> = Vec::new();
         if let (Some(book), false) = (book.as_ref(), c.gear.is_empty()) {
-            for q in book.quotes().filter(|q| q.quantity > 0 && q.min_buyout > 0) {
+            for q in book.quotes().filter_map(|q| book.to_buy(q.item_id)).filter(|q| q.quantity > 0 && q.min_buyout > 0) {
                 let Some(info) = items.get(&q.item_id) else { continue };
                 let (Some(equip), Some(ilvl)) = (info.equip_slot.as_deref(), info.item_level) else { continue };
                 if info.required_level.is_some_and(|r| r > c.level) || !usable(&class, c.level, info) {
@@ -424,8 +425,21 @@ impl Engine {
                 });
                 let Some(slot) = pick else { continue };
                 let current = level_in(slot);
-                let worn_here = worn_stats(slot);
-                let score_gain = match (candidate_score, worn_points(slot)) {
+                // A two-hander takes the place of both hands.
+                let both = equip == "INVTYPE_2HWEAPON" && !two_handed;
+                let worn_here = if both {
+                    worn_stats(slot).zip(worn_stats(17)).map(|(main, off)| {
+                        let mut sum = main.clone();
+                        for (k, v) in off {
+                            *sum.entry(k.clone()).or_insert(0.0) += v;
+                        }
+                        Cow::Owned(sum)
+                    })
+                } else {
+                    worn_stats(slot).map(Cow::Borrowed)
+                };
+                let old_points = if both { worn_points(slot).zip(worn_points(17)).map(|(main, off)| main + off) } else { worn_points(slot) };
+                let score_gain = match (candidate_score, old_points) {
                     (Some(new), Some(old)) => Some(new - old),
                     _ => None,
                 };
@@ -434,16 +448,20 @@ impl Engine {
                     Some(sfx) => format!("{base} {sfx}"),
                     None => base,
                 };
-                let mut deltas: Vec<StatValue> = match worn_here {
+                let mut deltas: Vec<StatValue> = match worn_here.as_deref() {
                     Some(old) if !stats.is_empty() && !weights.is_empty() => {
                         fit::deltas(&stats, old, &weights, 4).into_iter().map(|(key, value)| StatValue { key, value }).collect()
                     }
                     _ => Vec::new(),
                 };
                 // The weapon talent's share, said like a stat.
-                if let (Some(_), Some(old)) = (candidate_score, worn_here) {
-                    let worn_sub = c.gear.iter().find(|g| g.slot == slot).and_then(|g| subclass_of(g.item_id));
-                    let d = talent_bonus(info.subclass_name.as_deref(), score_of(&stats).unwrap_or(0.0)) - talent_bonus(worn_sub, score_of(old).unwrap_or(0.0));
+                if let (Some(_), Some(_)) = (candidate_score, &worn_here) {
+                    let share = |slot: u8| -> f64 {
+                        let sub = c.gear.iter().find(|g| g.slot == slot).and_then(|g| subclass_of(g.item_id));
+                        worn_stats(slot).map_or(0.0, |s| talent_bonus(sub, score_of(s).unwrap_or(0.0)))
+                    };
+                    let old = share(slot) + if both { share(17) } else { 0.0 };
+                    let d = talent_bonus(info.subclass_name.as_deref(), score_of(&stats).unwrap_or(0.0)) - old;
                     if d.abs() >= 0.05 {
                         deltas.insert(0, StatValue { key: "WEAPON_TALENT".into(), value: d });
                         deltas.truncate(5);

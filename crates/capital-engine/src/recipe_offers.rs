@@ -61,6 +61,31 @@ pub fn payback_at(share: f64, price: Option<i64>, profit: Option<i64>, sold: Opt
     (crafts, days, level)
 }
 
+/// What a recipe asks to pay for itself, by where it is bought: "From
+/// Kiene (Feralas) at 1g: pays for itself in 12 crafts" (`source`:
+/// `merchant`, `trainer`, or anywhere else, not said).
+fn pays_back(settings: &Settings, source: &str, who: &str, price: &str, crafts: u32) -> String {
+    let payback = match crafts {
+        1 => tr(settings, "si ripaga in una creazione", "pays for itself in one craft"),
+        n => trf(settings, "si ripaga in {n} creazioni", "pays for itself in {n} crafts", &[("n", &n)]),
+    };
+    match (source, crafts) {
+        ("merchant", _) => trf(settings, "Da {who} a {price}: {payback}", "From {who} at {price}: {payback}", &[("who", &who), ("price", &price), ("payback", &payback)]),
+        ("trainer", _) => trf(settings, "Dall'istruttore a {price}: {payback}", "From the trainer at {price}: {payback}", &[("price", &price), ("payback", &payback)]),
+        (_, 1) => tr(settings, "Si ripaga in una creazione", "It pays for itself in one craft"),
+        (_, n) => trf(settings, "Si ripaga in {n} creazioni", "It pays for itself in {n} crafts", &[("n", &n)]),
+    }
+}
+
+/// The days that takes at the player's share of the sales, in a sentence.
+fn in_days(settings: &Settings, days: f64, slow: bool) -> String {
+    match (days.ceil().max(1.0) as i64, slow) {
+        (1, _) => tr(settings, "Circa un giorno vendendo la tua parte.", "About a day selling your share."),
+        (d, false) => trf(settings, "Circa {days} giorni vendendo la tua parte.", "About {days} days selling your share.", &[("days", &d)]),
+        (d, true) => trf(settings, "Circa {days} giorni vendendo la tua parte: lenta.", "About {days} days selling your share: slow.", &[("days", &d)]),
+    }
+}
+
 /// The crafts a recipe bought at `price` takes to pay for itself at
 /// `profit` a craft, in whole crafts; `None` without a price or when a
 /// craft earns nothing. The rule of [`payback`] and of the recipe ranking's
@@ -326,27 +351,7 @@ impl Engine {
                 }
                 let (crafts, days, level) = payback_at(settings.market_share, price, profit, sold, cooldown);
                 let money_of = |p: Option<i64>| p.map(|c| crate::analysis::coins(&settings.language, c)).unwrap_or_default();
-                let head = match source {
-                    "merchant" => format!(
-                        "{} {} {} {} {} {} {}",
-                        tr(&settings, "Da", "From"),
-                        at_merchant.map(|m| m.who.as_str()).unwrap_or_default(),
-                        tr(&settings, "a", "at"),
-                        money_of(price),
-                        tr(&settings, "si ripaga in", "it pays for itself in"),
-                        crafts.unwrap_or(0),
-                        tr(&settings, "creazioni", "crafts")
-                    ),
-                    "trainer" => format!(
-                        "{} {} {} {} {}",
-                        tr(&settings, "Dall'istruttore a", "From the trainer at"),
-                        money_of(price),
-                        tr(&settings, "si ripaga in", "it pays for itself in"),
-                        crafts.unwrap_or(0),
-                        tr(&settings, "creazioni", "crafts")
-                    ),
-                    _ => format!("{} {} {}", tr(&settings, "Si ripaga in", "It pays for itself in"), crafts.unwrap_or(0), tr(&settings, "creazioni", "crafts")),
-                };
+                let head = pays_back(&settings, source, at_merchant.map(|m| m.who.as_str()).unwrap_or_default(), &money_of(price), crafts.unwrap_or(0));
                 let (verdict, reason) = if learners.is_empty() && !known_by.is_empty() && later.is_empty() {
                     ("known", tr(&settings, "La conoscete già.", "You already know it."))
                 } else {
@@ -354,11 +359,10 @@ impl Engine {
                         ("bad", Some(p)) if p <= 0 => format!("{} {}", tr(&settings, "Non rende: ogni creazione perde", "It does not pay: every craft loses"), money(-p)),
                         ("unknown", _) => tr(&settings, "Non so dire se rende: il prodotto o un reagente non ha un prezzo qui.", "Cannot tell whether it pays: the product or a reagent has no price here."),
                         ("slow", _) if sold.map_or(true, |s| s < THIN) => tr(&settings, "Rende sulla carta, ma il prodotto si vende poco o non si sa quanto.", "It pays on paper, but the product hardly sells, or it is not known how much."),
-                        ("slow", _) if cooldown => format!("{head}{}", tr(&settings, ", uno per cooldown.", ", one per cooldown.")),
+                        ("slow", _) if cooldown => format!("{head}. {}", tr(&settings, "Una per cooldown.", "One per cooldown.")),
                         ("good", _) if price.is_none() => tr(&settings, "Ogni creazione rende e il prodotto si vende.", "Every craft pays and the product sells."),
-                        ("good", _) => format!("{head}: {} {} {}", tr(&settings, "circa", "about"), days.unwrap_or(1.0).ceil().max(1.0), tr(&settings, "giorni vendendo la tua parte.", "days selling your share.")),
-                        ("slow", _) => format!("{head}: {} {} {}", tr(&settings, "circa", "about"), days.unwrap_or(0.0).ceil(), tr(&settings, "giorni, lenta.", "days, slow.")),
-                        _ => format!("{head}: {}", tr(&settings, "più di un mese al ritmo di oggi.", "over a month at today's pace.")),
+                        ("good" | "slow", _) => format!("{head}. {}", in_days(&settings, days.unwrap_or(1.0), level == "slow")),
+                        _ => format!("{head}. {}", tr(&settings, "Più di un mese al ritmo di oggi.", "Over a month at today's pace.")),
                     };
                     (level, reason)
                 };
@@ -372,7 +376,11 @@ impl Engine {
                 let reason = match (odds, verdict) {
                     (Some((share, days)), "good" | "slow" | "bad") if profit.is_some_and(|p| p > 0) => {
                         let n = capital_core::outcome::tenths(share);
-                        let usual = days.map(|d| trf(&settings, " (di solito in {days} giorni)", " (usually in {days} days)", &[("days", &format!("{:.0}", d.ceil()))])).unwrap_or_default();
+                        let usual = match days.map(|d| d.ceil() as i64) {
+                            Some(d) if d <= 1 => tr(&settings, " (di solito in un giorno)", " (usually in a day)"),
+                            Some(d) => trf(&settings, " (di solito in {days} giorni)", " (usually in {days} days)", &[("days", &d)]),
+                            None => String::new(),
+                        };
                         format!("{reason} {}{usual}.", {
                             let odds = crate::today::times_in_ten(&settings, n);
                             trf(&settings, "Si ripaga entro 30 giorni {odds}", "Pays for itself within 30 days {odds}", &[("odds", &odds)])
@@ -483,6 +491,24 @@ mod tests {
 
     use super::*;
 
+    /// Whole sentences, one and many said each their way, in every
+    /// language of the app (a noun keeps its capital in German).
+    #[test]
+    fn the_payback_is_said_in_whole_sentences() {
+        let say = |lang: &str, n: u32, slow: bool| {
+            let s = Settings { language: lang.into(), ..Default::default() };
+            format!("{}. {}", pays_back(&s, "merchant", "Kiene", "1g", n), in_days(&s, f64::from(n), slow))
+        };
+        assert_eq!(say("en", 1, false), "From Kiene at 1g: pays for itself in one craft. About a day selling your share.");
+        assert_eq!(say("en", 12, true), "From Kiene at 1g: pays for itself in 12 crafts. About 12 days selling your share: slow.");
+        assert_eq!(say("it", 1, false), "Da Kiene a 1g: si ripaga in una creazione. Circa un giorno vendendo la tua parte.");
+        for lang in ["de", "fr", "es"] {
+            let (one, two) = (say(lang, 1, false), say(lang, 2, false));
+            assert!(one.contains("Kiene") && !one.contains(" 1 ") && two.contains(" 2 ") && !one.contains("pays") && !two.contains("pays"), "{one} / {two}");
+        }
+    }
+
+
     const NOW: i64 = 1_796_400_000;
 
     fn offer(npc_id: u32, item_id: u32, price: Option<i64>, favor: Option<u32>, available: Option<u32>, faction: &str) -> MerchantOffer {
@@ -537,7 +563,7 @@ mod tests {
         assert_eq!((merchant.source.as_str(), merchant.price, merchant.merchant.as_str(), merchant.merchant_left), ("merchant", 10_000, "Supplier 4242 (demo) (Feralas)", Some(2)));
         assert_eq!(merchant.auction_price, None);
         assert!(merchant.sources[0].starts_with("From a merchant: Supplier 4242 (demo) (Feralas) 1g, 2 left when seen"), "{:?}", merchant.sources);
-        assert!(merchant.reason.starts_with("From Supplier 4242 (demo) (Feralas) at 1g it pays for itself in ") || merchant.verdict == "unknown" || merchant.verdict == "bad", "{}", merchant.reason);
+        assert!(merchant.reason.starts_with("From Supplier 4242 (demo) (Feralas) at 1g: pays for itself in ") || merchant.verdict == "unknown" || merchant.verdict == "bad", "{}", merchant.reason);
         let both = offers.iter().find(|o| o.item_id == 900_010).unwrap();
         assert_eq!((both.source.as_str(), both.price, both.auction_price), ("merchant", cheap, Some(at_house.price)), "the cheaper gold source wins");
         assert!(both.sources.len() == 2 && both.sources[0].starts_with("From a merchant") && both.sources[1].starts_with("At auction"), "{:?}", both.sources);

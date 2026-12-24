@@ -136,12 +136,21 @@ local function maxStack(itemID)
 	return ok and tonumber(stack) or nil
 end
 
+-- The units of an item still worth buying to sell at `sold` a day: the
+-- player's share, less what the character already has to sell (History.lua
+-- H.ShareLeft, H.WaitingUnits).
+function R.ShareLeft(itemID, sold)
+	local cap, H = math.floor(sold * share()), ns.History
+	if not (H and H.ShareLeft) then return math.max(1, cap) end
+	return H.ShareLeft(cap, H.WaitingUnits()(itemID))
+end
+
 -- An item bought at `price` for `stack` units (`available` left, nil when
 -- unlimited), by the one valuation at this house: { i, buy, sell, net,
 -- profit, sold, n, lim }, sold at the bargains' price never above R.MARKUP
 -- times the merchant's (R.Ceiling). n: the player's share of a day's
--- sales, as a bargain's, no more than one trip carries (R.TripUnits),
--- sells within three days behind the units on sale at its price
+-- sales, as a bargain's, less what waits to be sold (R.ShareLeft), no more
+-- than one trip carries (R.TripUnits), sells within three days behind the units on sale at its price
 -- (R.WithinWait) nor the merchant has. nil when the price, or the sales a
 -- day, are unknown, under the bargains' least sold a day, for white or
 -- grey gear (R.PlainGear) or gear sold in versions (H.Versions), or when
@@ -168,7 +177,7 @@ function R.Value(itemID, price, stack, available)
 	if ns.Scan and ns.Scan.Price then onSale = select(3, ns.Scan.Price(itemID)) end
 	local lost = G.ExpectedDepositLoss(G.VendorPrice(itemID), 1, G.SellThrough(sold, onSale), cut > 0.05)
 	local buy, net, profit = R.Figures(price, stack, ask, bps, lost)
-	local n = math.max(1, math.floor(sold * share()))
+	local n = R.ShareLeft(itemID, sold)
 	n = math.min(n, R.TripUnits(maxStack(itemID)), R.WithinWait(sold, aheadOf(itemID, ask)))
 	if n <= 0 then return nil end
 	if available then n = math.min(n, available) end

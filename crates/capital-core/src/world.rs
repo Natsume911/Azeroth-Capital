@@ -355,6 +355,19 @@ pub fn zone_in_reach(level: u32, floor: Option<u32>) -> bool {
     floor.map_or(true, |f| f <= level + LEVELS_ABOVE)
 }
 
+/// The zones of Blackwater's three auction houses (Booty Bay, Gadgetzan,
+/// Everlook), the same for every faction.
+pub const BLACKWATER_LANDS: [u32; 3] = [1434, 1446, 1452];
+
+/// Whether a character of `level` can go to one of Blackwater's houses:
+/// one of the zones they stand in ([`BLACKWATER_LANDS`], their lowest
+/// levels in `floors`) is within its reach ([`zone_in_reach`]). When no
+/// zone says its levels it can. The addon's World.lua `W.BlackwaterFor` is
+/// the same rule (`fixtures/parity.lua`'s `blackwater`).
+pub fn blackwater_in_reach(level: u32, floors: &[Option<u32>]) -> bool {
+    floors.iter().flatten().min().map_or(true, |lowest| zone_in_reach(level, Some(*lowest)))
+}
+
 /// The zones that are one faction's own land: where the other has no town
 /// and no flight master, and guards on the roads. The first lands and
 /// capitals of each; Redridge, Duskwood and the Wetlands are the

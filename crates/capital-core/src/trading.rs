@@ -5,7 +5,7 @@
 //! These functions only rank candidates and explain the numbers.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::fees::AuctionDuration;
 use crate::money::Copper;
@@ -41,6 +41,10 @@ pub struct FlipParams {
     /// Maximum share of daily volume we plan to resell.
     pub max_share: f64,
     pub duration: AuctionDuration,
+    /// Units of an item the player holds to sell or has on auction already:
+    /// they take the share of the day's sales first ([`share_left`]).
+    #[serde(default)]
+    pub waiting: BTreeMap<ItemId, u64>,
 }
 
 impl Default for FlipParams {
@@ -52,8 +56,17 @@ impl Default for FlipParams {
             min_profit_per_unit: 1,
             max_share: 0.25,
             duration: AuctionDuration::Long,
+            waiting: BTreeMap::new(),
         }
     }
+}
+
+/// The units still worth buying of an item to sell: the player's share of
+/// a day's sales (`cap`, at least one unit), less what the player already
+/// has to sell (`waiting`). None left: no line. History.lua's bargains use
+/// the same rule (shared cases: fixtures/parity.lua `share_left`).
+pub fn share_left(cap: u64, waiting: u64) -> u64 {
+    cap.max(1).saturating_sub(waiting)
 }
 
 /// The capital whose share (`min_discount`) is the least a bargain line
@@ -99,7 +112,7 @@ pub struct FlipOpportunity {
     pub quantity: u64,
     pub quantity_estimated: bool,
     /// The most units worth buying under the threshold: what the player's
-    /// share of the daily sales can resell.
+    /// share of the daily sales can resell beside what waits to be sold.
     #[serde(default)]
     pub max_quantity: u64,
     pub reference: Reference,
@@ -119,7 +132,8 @@ pub struct FlipOpportunity {
     pub outcome: Option<crate::outcome::Outcome>,
 }
 
-/// Items whose current minimum is well below their reference price, the
+/// Items whose current minimum (of others: the player's own listings are
+/// not on sale to it) is well below their reference price, the
 /// most expected profit first. Never gear whose price counts several
 /// versions together ([`PriceBook::versioned`]).
 pub fn find_flips(
@@ -128,7 +142,7 @@ pub fn find_flips(
     params: &FlipParams,
 ) -> Vec<FlipOpportunity> {
     let mut out = Vec::new();
-    for q in book.quotes() {
+    for q in book.quotes().filter_map(|q| book.to_buy(q.item_id)) {
         let Some(sold) = q.sold_per_day.filter(|s| s.is_finite() && *s >= params.min_sold_per_day) else { continue };
         if q.min_buyout <= 0 || book.versioned(q.item_id) {
             continue;
@@ -168,7 +182,10 @@ pub fn find_flips(
             continue;
         }
 
-        let demand_cap = ((sold * params.max_share.clamp(0.0, 1.0)).floor() as u64).max(1);
+        let demand_cap = share_left((sold * params.max_share.clamp(0.0, 1.0)).floor() as u64, params.waiting.get(&q.item_id).copied().unwrap_or(0));
+        if demand_cap == 0 {
+            continue;
+        }
         // Without the order book only the lowest price is a listing we know
         // of: one unit at that price. Every further unit would cost an
         // unknown price between it and the market value, and a profit

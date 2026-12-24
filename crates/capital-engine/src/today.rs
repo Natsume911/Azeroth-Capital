@@ -140,6 +140,11 @@ pub struct TodayLine {
     pub outlet: Option<String>,
     /// The reason in a sentence, in the app's language.
     pub why: String,
+    /// A sale of goods the plan's character does not have: the character
+    /// who holds most of them. Said in `why`; the next move only when
+    /// nothing else is left to do ([`next_line`]).
+    #[serde(default)]
+    pub held_by: Option<String>,
     /// Signs that the line may be wrong in the game
     /// ([`capital_core::doubt`]: `bag`, `fell`, `spike`, `holiday`, `churn`,
     /// `return`, `crumbs`, `never`): it stays in the plan, with them in
@@ -807,6 +812,8 @@ impl Engine {
         let stock = self.stock_advice_except(market, now, &taken).unwrap_or_default();
         // (Essences sold converted first: how, by item.)
         let sell_notes: HashMap<u32, String> = stock.iter().filter(|a| a.action == "sell").filter_map(|a| a.convert_text.clone().map(|t| (a.item_id, t))).collect();
+        // (And who else holds them, when a character is chosen.)
+        let held_else: HashMap<u32, HeldBy> = character.iter().flat_map(|c| stock.iter().filter(|a| a.action == "sell").filter_map(|a| Some((a.item_id, held_by(&a.holders, &c.name)?)))).collect();
         if let Some(book) = &book {
             for a in stock.iter().filter(|a| a.action == "sell") {
                 // (The units the crafts take are left out of the advice.)
@@ -911,6 +918,14 @@ impl Engine {
             // The player's own figure in place of the tuning: its reason.
             if let Some(reason) = x.personal.as_deref().filter(|r| !r.is_empty()) {
                 why_text = own_reason(&why_text, reason);
+            }
+            if let Some(h) = held_else.get(&act.item_id).filter(|_| act.kind == ActionKind::Sell) {
+                let whose = if h.all {
+                    trf(&settings, "Ce li ha {who}: entra con quel personaggio.", "{who} has them: log in with that character.", &[("who", &h.who)])
+                } else {
+                    trf(&settings, "{n} li ha {who}.", "{who} has {n} of them.", &[("n", &h.units), ("who", &h.who)])
+                };
+                why_text = format!("{whose} {why_text}");
             }
             // The player's measured minutes; until then the addon's own,
             // said an estimate (`minutes_why` beside them).
@@ -1025,6 +1040,7 @@ impl Engine {
                 cooldown_secs: x.cooldown.flatten().map(|l| l.0),
                 cooldown_estimated: x.cooldown.flatten().is_some_and(|l| l.1),
                 outlet: x.outlet.clone(),
+                held_by: held_else.get(&act.item_id).filter(|h| act.kind == ActionKind::Sell && h.all).map(|h| h.who.clone()),
                 doubt,
                 doubt_text,
                 last_time: last_times.get(&(advice_kind(kind_label).to_string(), act.item_id)).cloned(),
@@ -1271,10 +1287,31 @@ pub fn move_rate(l: &TodayLine) -> Option<f64> {
     Some(gold * move_sale(l) * trust * 60.0 / move_minutes(l))
 }
 
+/// Who else holds the goods of a sale from stock: the characters of a house
+/// mail each other, so the stock advice counts them together.
+struct HeldBy {
+    /// The other character with most units, and how many they have.
+    who: String,
+    units: u64,
+    /// The plan's character has none.
+    all: bool,
+}
+
+/// The other characters among `holders`, `None` when `me` holds everything.
+fn held_by(holders: &[crate::stock::StockHolder], me: &str) -> Option<HeldBy> {
+    let mut others: BTreeMap<&str, u64> = BTreeMap::new();
+    for h in holders.iter().filter(|h| h.character != me) {
+        *others.entry(&h.character).or_default() += h.quantity;
+    }
+    let (who, units) = others.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(a.0)))?;
+    Some(HeldBy { who: who.to_string(), units, all: holders.iter().all(|h| h.character != me) })
+}
+
 /// The next step every page and the game's guide show: of the lines with no
 /// sign of doubt ([`capital_core::doubt`]), the one that brings most gold
-/// for each minute ([`move_rate`]); the first of equals. `None` when no
-/// line qualifies.
+/// for each minute ([`move_rate`]); the first of equals. What another
+/// character holds comes after everything the plan's own can do. `None`
+/// when no line qualifies.
 pub fn next_line(lines: &[TodayLine]) -> Option<usize> {
     next_line_skipping(lines, &[])
 }
@@ -1282,12 +1319,12 @@ pub fn next_line(lines: &[TodayLine]) -> Option<usize> {
 /// [`next_line`], passing over the lines the player skipped for today
 /// (their keys).
 pub fn next_line_skipping(lines: &[TodayLine], skipped: &[String]) -> Option<usize> {
-    let mut best: Option<(usize, f64)> = None;
+    let mut best: Option<(usize, (bool, f64))> = None;
     for (i, l) in lines.iter().enumerate() {
         if !l.doubt.is_empty() || skipped.contains(&l.key) {
             continue;
         }
-        let Some(v) = move_rate(l) else { continue };
+        let Some(v) = move_rate(l).map(|v| (l.held_by.is_none(), v)) else { continue };
         if best.map_or(true, |(_, b)| v > b) {
             best = Some((i, v));
         }
@@ -1369,6 +1406,7 @@ pub fn move_words(settings: &Settings, l: &TodayLine) -> String {
         "resale" => trf(settings, "Compra {n} dal mercante e rivendili all'asta", "Buy {n} from the merchant and sell them at auction", &[("n", &n)]),
         "disenchant" => trf(settings, "Compra {n} all'asta e disincantali", "Buy {n} at auction and disenchant them", &[("n", &n)]),
         "carry" => trf(settings, "Compra {n} e rivendili nell'altra casa d'aste", "Buy {n} and sell them at the other auction house", &[("n", &n)]),
+        _ if l.held_by.is_some() => trf(settings, "Entra con {who} e vendi {n}", "Log in as {who} and sell {n}", &[("who", &l.held_by.as_deref().unwrap_or_default()), ("n", &n)]),
         _ => trf(settings, "Vendi {n}", "Sell {n}", &[("n", &n)]),
     }
 }
@@ -1751,6 +1789,7 @@ mod tests {
             cooldown_secs: None,
             cooldown_estimated: false,
             outlet: None,
+            held_by: None,
             doubt: Vec::new(),
             doubt_text: None,
             last_time: None,

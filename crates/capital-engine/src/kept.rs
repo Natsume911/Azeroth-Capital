@@ -89,6 +89,24 @@ impl Engine {
         Ok(out)
     }
 
+    /// The units of the player's characters of this house that wait to be
+    /// sold: free to sell ([`Engine::free_units`]) or on auction here and
+    /// not known sold. They take the player's share of the sales before
+    /// anything bought to sell does, as the crafts' own supply
+    /// ([`capital_core::planner::PlannerParams::own_supply`]).
+    pub(crate) fn waiting_units(&self, market: &MarketKey, now: Timestamp) -> Result<BTreeMap<ItemId, u64>> {
+        let side: Vec<Character> = self.characters()?.into_iter().filter(|c| !c.profile_only() && c.trades_in(market) && !c.holdings.is_empty()).collect();
+        if side.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let mut out = self.free_units(market, &side, now)?;
+        for a in self.own_auctions(now)?.into_iter().filter(|a| a.market == market.id()) {
+            *out.entry(a.item_id).or_insert(0) += a.quantity.saturating_sub(a.sold_units.unwrap_or(0));
+        }
+        out.retain(|_, n| *n > 0);
+        Ok(out)
+    }
+
     /// What `characters` keep together, by item.
     pub(crate) fn kept_units(&self, market: &MarketKey, characters: &[Character], now: Timestamp) -> Result<BTreeMap<ItemId, Kept>> {
         let mut out: BTreeMap<ItemId, Kept> = BTreeMap::new();

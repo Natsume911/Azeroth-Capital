@@ -86,6 +86,8 @@ def rank_guide():
                 parts.append("what = " + lua_string(r["what"]))
             if r.get("from_skill"):
                 parts.append("from = {}".format(int(r["from_skill"])))
+            if r.get("level"):
+                parts.append("level = {}".format(int(r["level"])))
             if r.get("needs"):
                 parts.append("needs = { " + ", ".join("{{ {}, {} }}".format(lua_string(n), int(q)) for n, q in r["needs"]) + " }")
             places = ", ".join(

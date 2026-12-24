@@ -160,6 +160,9 @@ pub struct Desktop {
     /// Held while the addon's data is written: one at a time, so what was
     /// asked last is what the game reads.
     exporting: Mutex<()>,
+    /// The quiet write asked for by the pages: one runs, one waits.
+    export_turn: Mutex<()>,
+    export_waits: AtomicBool,
     stop: AtomicBool,
     next_refresh: Mutex<Option<Instant>>,
 }
@@ -400,6 +403,8 @@ impl Desktop {
             failures: AtomicU32::new(0),
             prices: Mutex::new(None),
             exporting: Mutex::new(()),
+            export_turn: Mutex::new(()),
+            export_waits: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             next_refresh: Mutex::new(None),
         });
@@ -944,6 +949,22 @@ impl Desktop {
         Ok(r)
     }
 
+    /// The addon's data written again, quietly and apart, so the page does
+    /// not wait for it (some seconds of work). One turn waits at most: it
+    /// begins after the write under way and reads what was decided last.
+    fn export_soon(self: &Arc<Self>) {
+        if self.state().demo || !self.addon_installed() || self.export_waits.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = Arc::clone(self);
+        std::thread::spawn(move || {
+            lower_priority();
+            let _turn = me.export_turn.lock().unwrap_or_else(|e| e.into_inner());
+            me.export_waits.store(false, Ordering::SeqCst);
+            let _ = me.export_addon_data(None, true);
+        });
+    }
+
     /// Keeps app and game in step: the addon updated once per launch when
     /// older than the app's; each new save imported, and the addon's data
     /// written back. The app's own work, wherever it is started from: what
@@ -1450,16 +1471,11 @@ impl Desktop {
             if method == "set_goal" && r.is_ok() {
                 self.load_settings();
             }
-            // A goal from nothing set or removed here reaches the game at
-            // its next /reload: the addon's data written again, quietly and
-            // apart, so the card does not wait for it (some seconds of work;
-            // as the Mac app's ZeroGoalForm does).
-            if matches!(method, "set_zero_goal" | "set_item_goal" | "clear_zero_goal") && r.is_ok() && !self.state().demo && self.addon_installed() {
-                let me = Arc::clone(self);
-                std::thread::spawn(move || {
-                    lower_priority();
-                    let _ = me.export_addon_data(None, true);
-                });
+            // What is decided in the window (a goal from nothing, a move
+            // skipped, an item never offered) reaches the game at its next
+            // /reload.
+            if matches!(method, "set_zero_goal" | "set_item_goal" | "clear_zero_goal" | "skip_move" | "set_item_excluded") && r.is_ok() {
+                self.export_soon();
             }
             return r;
         }

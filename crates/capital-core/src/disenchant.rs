@@ -993,7 +993,7 @@ pub fn disenchant_deals_with(book: &PriceBook, params: &FlipParams, now: Timesta
         return Vec::new();
     }
     let mut out = Vec::new();
-    for q in book.quotes().filter(|q| q.is_base() && q.min_buyout > 0) {
+    for q in book.quotes().filter_map(|q| book.to_buy(q.item_id)).filter(|q| q.is_base() && q.min_buyout > 0) {
         let Some(info) = book.item(q.item_id) else { continue };
         let Some((quality, _, level)) = gear_of(info) else { continue };
         let Some(c) = counted_in(book, info, observed) else { continue };
@@ -1057,8 +1057,10 @@ pub fn disenchant_deals_with(book: &PriceBook, params: &FlipParams, now: Timesta
         });
     }
     out.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.item_id.cmp(&b.item_id)));
-    // Two deals that make the same dust share its sales.
-    share_results(out, &HashMap::new(), |id| book.sold_per_day(id), params.max_share)
+    // Two deals that make the same dust share its sales, after the dust
+    // that waits to be sold.
+    let waiting = params.waiting.iter().map(|(id, n)| (*id, *n as f64)).collect();
+    share_results(out, &waiting, |id| book.sold_per_day(id), params.max_share)
 }
 
 /// Deals that make the same dust, essence or shard share what the player

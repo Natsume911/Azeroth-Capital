@@ -49,6 +49,8 @@ pub mod maps;
 pub mod market_reset;
 pub mod notify;
 mod own_auctions;
+#[cfg(test)]
+mod advice_tests;
 pub mod paper;
 pub mod raid_night;
 pub mod recipe_offers;

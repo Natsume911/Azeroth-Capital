@@ -78,6 +78,34 @@ impl PriceQuote {
     pub fn is_base(&self) -> bool {
         self.variant.is_empty()
     }
+
+    /// The quote without the units of `others` (the player's own listings
+    /// of the item: price and units). With the order book's depth they are
+    /// taken out level by level; without it, a cheapest price that is one
+    /// of the player's is no competitor to a listing at `ours`, so the
+    /// market's minimum becomes that price.
+    pub fn without_own(&self, others: &[(Copper, u64)], ours: Copper) -> PriceQuote {
+        let mut q = self.clone();
+        if others.is_empty() {
+            return q;
+        }
+        if q.depth.is_empty() {
+            if others.iter().any(|(p, _)| *p == q.min_buyout) && q.min_buyout < ours {
+                q.min_buyout = ours;
+            }
+            return q;
+        }
+        for (price, n) in others {
+            if let Some(level) = q.depth.iter_mut().find(|l| l.price == *price) {
+                level.quantity = level.quantity.saturating_sub(*n);
+            }
+        }
+        q.depth.retain(|l| l.quantity > 0);
+        if let Some(first) = q.depth.iter().map(|l| l.price).min() {
+            q.min_buyout = first;
+        }
+        q
+    }
 }
 
 /// Where a snapshot came from.

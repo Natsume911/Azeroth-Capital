@@ -101,12 +101,20 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
     // Where the units on sale stand (the house's overview from
     // auctionhouse.tk.gg), for the batches' time to sell.
     let near = if settings.tk_sales { crate::tk::near_ask(db, market, snapshot.taken_at)? } else { HashMap::new() };
+    // The player's own auctions among them: nobody can buy those back.
+    let (here, mut own) = (market.id(), HashMap::new());
+    for ((house, item), listed) in crate::own_auctions::own_listings(&db.characters()?, snapshot.taken_at) {
+        if house == here {
+            own.insert(item, listed);
+        }
+    }
     let book = PriceBook::new(&snapshot, &items, settings.fees_for(market.house))
         .with_strategy(settings.sell_strategy)
         .with_usual(usual)
         .with_fresh(fresh)
         .with_unsettled(unsettled)
-        .with_near_ask(near);
+        .with_near_ask(near)
+        .with_own(own);
     Ok(Some((snapshot, book)))
 }
 
@@ -1014,12 +1022,13 @@ impl Engine {
     /// the addon counts in game.
     pub(crate) fn resales_by_character(&self, market: &MarketKey, players: &[&Character], now: Timestamp) -> Result<HashMap<String, Vec<capital_core::merchant::MerchantResale>>> {
         let settings = self.settings()?;
+        let waiting = self.waiting_units(market, now)?;
         let db = self.db();
         let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(HashMap::new()) };
         let refs = references(&db, market, now)?;
         let offers = crate::world::resale_offers(&db, now)?;
         drop(db);
-        let params = flip_params(&settings, i64::MAX / 4);
+        let params = FlipParams { waiting, ..flip_params(&settings, i64::MAX / 4) };
         let ground = ResalesOf { market, settings: &settings, book: &book, refs: &refs, offers: &offers };
         Ok(players.iter().map(|c| (c.id.clone(), self.resales_for(&ground, &params, &[c], now))).collect())
     }
@@ -1036,6 +1045,8 @@ impl Engine {
     pub(crate) fn trading_for(&self, market: &MarketKey, budget: Option<i64>, who: Option<&Character>, now: Timestamp) -> Result<TradingView> {
         let settings = self.settings()?;
         let origin = self.sales_origin(market, now)?;
+        // What waits to be sold already takes the share of the sales first.
+        let waiting = self.waiting_units(market, now)?;
         let db = self.db();
         let all_offers = db.merchant_offers()?;
         let merchants_seen = all_offers.iter().filter(|o| o.price.is_some()).map(|o| o.npc_id).collect::<HashSet<_>>().len() as u32;
@@ -1062,7 +1073,7 @@ impl Engine {
             None => db.characters()?.into_iter().filter(|c| c.trades_in(market)).collect(),
         };
         let budget = budget.unwrap_or_else(|| players.iter().map(|c| c.money).sum());
-        let params = flip_params(&settings, budget.max(0));
+        let params = FlipParams { waiting, ..flip_params(&settings, budget.max(0)) };
         // What can never be listed is no bargain, nor a resale, nor a reward
         // to sell.
         let never = |id: ItemId| settings.excluded_items.contains(&id);

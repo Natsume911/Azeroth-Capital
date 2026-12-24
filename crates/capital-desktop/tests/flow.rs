@@ -626,6 +626,15 @@ fn a_goal_set_in_the_window_is_written_for_the_addon() {
     written("the last goal", &|t| t.contains("\t\t\tgoal = { t = 2500000, d = 14, "));
     d.call("app.export_addon_data", &json!({ "character_id": null })).unwrap();
     written("still the last goal", &|t| t.contains("\t\t\tgoal = { t = 2500000, d = 14, "));
+    // An item never to be offered: the game knows it at its next /reload,
+    // and again when it is allowed. Many clicks in a row: the last one.
+    d.call("set_item_excluded", &json!({ "item_id": 2447, "excluded": true })).unwrap();
+    written("the item left out", &|t| t.contains("\texcluded = {") && t.contains("2447"));
+    for excluded in [false, true, false, true, false] {
+        d.call("set_item_excluded", &json!({ "item_id": 2447, "excluded": excluded })).unwrap();
+    }
+    written("the item allowed again", &|t| !t.contains("\texcluded = {"));
+    d.call("app.export_addon_data", &json!({ "character_id": null })).unwrap();
     // The demo writes nothing to the game.
     d.call("app.set_demo", &json!({ "on": true })).unwrap();
     std::fs::remove_file(&data).unwrap();

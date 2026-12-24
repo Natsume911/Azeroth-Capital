@@ -591,11 +591,30 @@ fn load(engine: &Engine, settings: &Settings, market: &MarketKey, now: Timestamp
     Ok((houses, missing))
 }
 
-fn trader_of(character: Option<&Character>, all: &[Character], market: &MarketKey) -> Trader {
+fn trader_of(character: Option<&Character>, all: &[Character], market: &MarketKey, floors: &[Option<u32>]) -> Trader {
     let home = character.and_then(|c| House::for_faction(&c.faction));
     let other = home.and_then(|h| h.opposite());
     let other_faction_character = all.iter().any(|c| !c.profile_only() && Some(c.id.as_str()) != character.map(|x| x.id.as_str()) && other.is_some_and(|o| c.trades_in(&market.with_house(o)) && House::for_faction(&c.faction) == Some(o)));
-    Trader { home, other_faction_character, capital: character.map(|c| c.money).unwrap_or(0) }
+    // (One with auctions at Blackwater's stands there, whatever its level.)
+    let blackwater = character.map_or(true, |c| {
+        c.level == 0
+            || c.holdings.iter().any(|h| h.listed_house.as_deref() == Some(House::Neutral.as_str()))
+            || capital_core::world::blackwater_in_reach(c.level, floors)
+    });
+    Trader { home, other_faction_character, capital: character.map(|c| c.money).unwrap_or(0), blackwater }
+}
+
+/// The game's highest level.
+const TOP_LEVEL: u32 = 60;
+
+/// The lowest levels of the zones Blackwater's houses stand in
+/// ([`crate::world::zone_floors`]): asked when one of `characters` may be
+/// too young for them (the zones go up to the highest level).
+fn blackwater_floors<'a>(db: &capital_store::Store, characters: impl IntoIterator<Item = &'a Character>) -> Result<Vec<Option<u32>>> {
+    if characters.into_iter().all(|c| c.level == 0 || c.level >= TOP_LEVEL) {
+        return Ok(Vec::new());
+    }
+    Ok(crate::world::zone_floors(db, capital_core::world::BLACKWATER_LANDS)?.into_values().collect())
 }
 
 fn params_of(settings: &Settings) -> Params {
@@ -727,7 +746,8 @@ impl Engine {
         let settings = self.settings()?;
         let character = self.planning_character(market, character_id)?;
         let all = self.db().characters()?;
-        let trader = trader_of(character.as_ref(), &all, market);
+        let floors = blackwater_floors(&self.db(), &character)?;
+        let trader = trader_of(character.as_ref(), &all, market, &floors);
         let (data, _) = load(self, &settings, market, now)?;
         let params = params_of(&settings);
         let markets = Markets::new(&data, &params);
@@ -758,8 +778,11 @@ impl Engine {
         let character = if trader.is_some() { None } else { self.planning_character(market, character_id)? };
         let all = self.db().characters()?;
         let trader = match trader {
-            Some((home, capital)) => Trader { home: Some(home).filter(|h| *h != House::Neutral), other_faction_character: false, capital },
-            None => trader_of(character.as_ref(), &all, market),
+            Some((home, capital)) => Trader { home: Some(home).filter(|h| *h != House::Neutral), other_faction_character: false, capital, blackwater: true },
+            None => {
+                let floors = blackwater_floors(&self.db(), &character)?;
+                trader_of(character.as_ref(), &all, market, &floors)
+            }
         };
         let (data, missing) = load(self, &settings, market, now)?;
         let params = params_of(&settings);
@@ -906,7 +929,8 @@ impl Engine {
         let settings = self.settings()?;
         let character = self.planning_character(market, character_id)?;
         let all = self.db().characters()?;
-        let trader = trader_of(character.as_ref(), &all, market);
+        let floors = blackwater_floors(&self.db(), &character)?;
+        let trader = trader_of(character.as_ref(), &all, market, &floors);
         let (data, _) = load(self, &settings, market, now)?;
         let params = params_of(&settings);
         let markets = Markets::new(&data, &params);
@@ -955,10 +979,11 @@ impl Engine {
         let params = params_of(&settings);
         let markets = Markets::new(&data, &params);
         let labels = TkLabels::of(self, market, now)?;
+        let floors = blackwater_floors(&self.db(), characters)?;
         Ok(characters
             .iter()
             .map(|c| {
-                let trader = trader_of(Some(c), &all, market);
+                let trader = trader_of(Some(c), &all, market, &floors);
                 let found = markets.opportunities(&trader);
                 let mut v: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| opportunity_view(&settings, o)).collect();
                 labels.apply(&settings, &mut v);

@@ -1056,6 +1056,7 @@ fn the_path_of_a_profession_in_words_and_in_the_addons_file() {
 #[test]
 fn houses_are_compared_for_the_character_that_trades() {
     let (e, m) = demo();
+    no_path_left(&e);
     let v = e.cross_market(&m, None, NOW).unwrap();
     assert_eq!((v.region.as_str(), v.ruleset.as_str(), v.home.as_str(), v.character.as_str()), ("eu", "normal", "alliance", "Liraen (demo)"));
     assert_eq!((v.capital, v.other_faction_character), (1_250_000, false));
@@ -1750,6 +1751,7 @@ fn what_you_hold_spiking_or_running_short_is_said() {
     // The demo character holds 64 Moonpetal. An hour later it is worth
     // twice its usual price and only 15 are on sale.
     let (e, m) = demo();
+    no_path_left(&e);
     let petal = 900_001;
     let mut snap = e.db().latest_snapshot(&m).unwrap().unwrap();
     snap.taken_at += 3_600;
@@ -2388,6 +2390,12 @@ fn bargains_earn_their_share_as_in_the_addon() {
     use capital_savedvars::lua::LuaTable;
     let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
     let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let left = parity.get("share_left").and_then(|v| v.as_table()).unwrap();
+    assert!(left.len() >= 6);
+    for c in (1..=left.len() as i64).filter_map(|i| left.get_index(i).and_then(|v| v.as_table())) {
+        let n = |k: &str| c.get(k).and_then(|v| v.as_i64()).unwrap() as u64;
+        assert_eq!(capital_core::trading::share_left(n("cap"), n("waiting")), n("n"), "{c:?}");
+    }
     let bargain = parity.get("bargain").and_then(|v| v.as_table()).unwrap();
     let group = |k: &str| -> Vec<LuaTable> {
         let l = bargain.get(k).and_then(|v| v.as_table()).unwrap();
@@ -2561,6 +2569,12 @@ fn world_chances_and_farm_values_answer_as_in_the_addon() {
         let floor = capital_core::world::zone_floor((game.len() == 2).then(|| (game[0], game[1])), &ints("mins"));
         assert_eq!(floor.map(i64::from), int(c, "floor"), "{c:?}");
         assert_eq!(capital_core::world::zone_in_reach(int(c, "level").unwrap() as u32, floor), c.get("reach").and_then(|v| v.as_bool()).unwrap(), "{c:?}");
+    }
+    let trips = cases("blackwater");
+    assert!(trips.len() >= 6);
+    for c in &trips {
+        let floors: Vec<Option<u32>> = c.get("floors").and_then(|v| v.as_table()).map(|t| (1..=t.len() as i64).map(|i| t.get_index(i).and_then(|v| v.as_i64()).map(|v| v as u32)).collect()).unwrap();
+        assert_eq!(capital_core::world::blackwater_in_reach(int(c, "level").unwrap() as u32, &floors), c.get("reach").and_then(|v| v.as_bool()).unwrap(), "{c:?}");
     }
     let lands = cases("zone_land");
     assert!(lands.len() >= 20);
@@ -4150,6 +4164,13 @@ fn arbitrage_demo() -> (Engine, MarketKey, u32) {
     let mut snap = e.db().latest_snapshot(&m).unwrap().unwrap();
     let good = snap.quotes.iter().filter(|q| q.sold_per_day.unwrap_or(0.0) >= 8.0 && q.market_value >= 1_000).max_by_key(|q| q.market_value).unwrap();
     let (item, value) = (good.item_id, good.market_value);
+    // Nobody holds the good: what waits to be sold would take its share.
+    let holders = e.db().characters().unwrap();
+    for mut c in holders {
+        c.holdings.retain(|h| h.item_id != item);
+        c.updated_at += 1;
+        e.db().upsert_character(&c).unwrap();
+    }
     let mut helm = ItemInfo::named(990_500, "Demo Helm");
     helm.quality = Some(Quality::Rare);
     helm.class_name = Some("Armor".into());
@@ -4192,6 +4213,17 @@ fn arbitrage_demo() -> (Engine, MarketKey, u32) {
     };
     e.db().upsert_merchant_offers(&[offer(4242, "alliance"), offer(4343, "horde")]).unwrap();
     (e, m, item)
+}
+
+/// The demo character at the end of its professions: no path to 300 keeps
+/// its herbs and vials from sale.
+fn no_path_left(e: &Engine) {
+    let mut c = e.characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+    for p in c.professions.iter_mut() {
+        (p.rank, p.max_rank) = (300, 300);
+    }
+    c.updated_at += 1;
+    e.db().upsert_character(&c).unwrap();
 }
 
 fn set_enchanting(e: &Engine, id: &str, rank: Option<u32>) {
@@ -4453,6 +4485,7 @@ fn every_kind_of_line_has_every_figure_or_says_why_not() {
     // The resale and the gear to disenchant beside the demo's batch,
     // bargains, trades and sales.
     let (e, m, _) = arbitrage_demo();
+    no_path_left(&e);
     set_enchanting(&e, "demo-liraen", Some(300));
     let mut plans = vec![e.today(&m, Some("demo-liraen"), NOW).unwrap()];
     // The batch on a cooldown: a line of its own.

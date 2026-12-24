@@ -1267,6 +1267,31 @@ local function zoneFloor(d, m)
 	return W.ZoneFloor(game, mins)
 end
 
+-- The zones of Blackwater's three auction houses (Booty Bay, Gadgetzan,
+-- Everlook), as world.rs `BLACKWATER_LANDS`.
+local BLACKWATER = { 1434, 1446, 1452 }
+
+-- Whether a character of `level` can go to one of them, by the lowest
+-- levels known of their zones (`floors`): the lowest is within its reach
+-- (W.InReach); none known: it can (world.rs `blackwater_in_reach`).
+function W.BlackwaterFor(level, floors)
+	local lowest
+	for _, f in pairs(floors) do if not lowest or f < lowest then lowest = f end end
+	return W.InReach(level, lowest)
+end
+
+-- The same for the character here, true also while it stands in one of the
+-- zones, whatever its level.
+function W.BlackwaterInReach()
+	local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+	local floors = {}
+	for _, m in ipairs(BLACKWATER) do
+		if m == map then return true end
+		floors[#floors + 1] = zoneFloor(data or { F = {}, W = {} }, m)
+	end
+	return W.BlackwaterFor((UnitLevel and UnitLevel("player")) or 1, floors)
+end
+
 -- The map the player is on, walked up to one the catalogue knows.
 local function hereMap(d)
 	local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")

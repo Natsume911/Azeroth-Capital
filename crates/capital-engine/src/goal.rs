@@ -253,11 +253,15 @@ impl Engine {
     }
 
     /// Gives each goal whose deadline has passed what came of it: the gold
-    /// of every character at the deadline.
+    /// of every character at the deadline. The game writes its data when the
+    /// player leaves or reloads, so the last evening's gold can come after
+    /// the deadline: a goal is closed once every character was saved past
+    /// it, or a day later.
     fn close_goals(&self, now: Timestamp) -> Result<()> {
         let open: Vec<(i64, i64)> = {
             let db = self.db();
-            let mut v: Vec<(i64, i64)> = db.goal_days(None)?.into_iter().filter(|r| r.reached.is_none() && r.deadline <= now).map(|r| (r.goal, r.deadline)).collect();
+            let saved = db.characters()?.iter().filter(|c| !c.profile_only()).map(|c| c.updated_at).min().unwrap_or(i64::MAX);
+            let mut v: Vec<(i64, i64)> = db.goal_days(None)?.into_iter().filter(|r| r.reached.is_none() && r.deadline <= now && (saved >= r.deadline || now - r.deadline >= DAY)).map(|r| (r.goal, r.deadline)).collect();
             v.dedup();
             v
         };
@@ -283,15 +287,25 @@ impl Engine {
     pub fn goal_log(&self, now: Timestamp) -> Result<Vec<GoalLogEntry>> {
         let settings = self.settings()?;
         self.close_goals(now)?;
-        Ok(self
-            .db()
-            .goal_days(None)?
+        let days = self.db().goal_days(None)?;
+        // The last day of each goal: where an outcome still to come is said.
+        let mut last: std::collections::HashMap<(i64, i64), i64> = Default::default();
+        for r in &days {
+            let d = last.entry((r.goal, r.deadline)).or_insert(r.day);
+            *d = (*d).max(r.day);
+        }
+        Ok(days
             .into_iter()
             .map(|r| {
                 let when = day_in(&settings, r.day * DAY + DAY, "Il");
                 let text = match r.tenths.map(|t| tenths_words(t, &settings.language)) {
                     Some(said) => trf(&settings, "{when} l'app diceva {said}.", "On {when} the app said {said}.", &[("when", &when), ("said", &said)]),
                     None => trf(&settings, "{when}: non ancora misurabile.", "On {when}: not measurable yet.", &[("when", &when)]),
+                };
+                let text = if r.reached.is_none() && r.deadline <= now && last.get(&(r.goal, r.deadline)) == Some(&r.day) {
+                    format!("{text} {}", tr(&settings, "L'esito si saprà al prossimo salvataggio del gioco: esci o fai /reload.", "The outcome comes with the game's next save: log out or /reload."))
+                } else {
+                    text
                 };
                 GoalLogEntry {
                     day: r.day * DAY,

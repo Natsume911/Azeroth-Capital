@@ -160,7 +160,7 @@ pub struct VendorFlip {
 pub fn vendor_flips(book: &PriceBook, vendor_sell: impl Fn(ItemId) -> Option<Copper>, min_profit: Copper) -> Vec<VendorFlip> {
     let share = FlipParams::default().min_discount;
     let mut out = Vec::new();
-    for q in book.quotes().filter(|q| q.is_base()) {
+    for q in book.quotes().filter_map(|q| book.to_buy(q.item_id)).filter(|q| q.is_base() && q.min_buyout > 0) {
         let Some(vs) = vendor_sell(q.item_id).filter(|v| *v > 0) else { continue };
         let Some(max_unit) = crate::trading::bargain_ceiling(vs, vs - 1, share) else { continue };
         if q.min_buyout > max_unit {
@@ -354,7 +354,8 @@ pub fn trip_units(max_stack: Option<u32>) -> u64 {
 /// an item that sells as much a day as a bargain's must
 /// (`params.min_sold_per_day`), never white or grey gear ([`plain_gear`]);
 /// the units are the player's share of a day's sales as the bargains count it
-/// ([`share_cap`] at `params.max_share`), never more than one trip
+/// ([`share_cap`] at `params.max_share`, less what waits to be sold,
+/// [`crate::trading::share_left`]), never more than one trip
 /// carries ([`trip_units`]), the merchant's limited supply or the budget
 /// buys, nor than sells within three days behind the units already on
 /// sale at its price ([`within_wait`]). An item whose sales a day are
@@ -396,7 +397,7 @@ pub fn merchant_resales<'a>(
         let sell_unit = resale_ceiling(sell_unit, resale_unit(price, o.stack, 0, 0, 0).buy_unit);
         let Some(sold) = book.sold_per_day(item).filter(|s| *s > 0.0 && *s >= params.min_sold_per_day) else { continue };
         let Some(cap) = share_cap(Some(sold), params.max_share) else { continue };
-        let cap = cap.min(trip_units(book.item(item).and_then(|i| i.max_stack)));
+        let cap = crate::trading::share_left(cap, params.waiting.get(&item).copied().unwrap_or(0)).min(trip_units(book.item(item).and_then(|i| i.max_stack)));
         let vendor_sell = book.item(item).and_then(|i| i.vendor_sell);
         let deposit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(item));
         let u = resale_unit(price, o.stack, sell_unit, book.fees.cut_bps, deposit);

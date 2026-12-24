@@ -7,6 +7,7 @@
 //! common reason gold-making spreadsheets overestimate profits.
 
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::auctions::{cost_to_buy, MarketSnapshot, PriceQuote};
@@ -248,6 +249,9 @@ pub struct PriceBook {
     /// them.
     craft_rule: SaleRule,
     trade_rule: SaleRule,
+    /// The player's own listings here (price a unit and units, by item):
+    /// nobody can buy those back ([`PriceBook::to_buy`]).
+    own: HashMap<ItemId, Vec<(Copper, u64)>>,
 }
 
 impl PriceBook {
@@ -269,6 +273,7 @@ impl PriceBook {
             },
             craft_rule: SaleRule::TodayHeld,
             trade_rule: SaleRule::ExpectedSale,
+            own: HashMap::new(),
         }
     }
 
@@ -417,6 +422,46 @@ impl PriceBook {
         before + if past { q.quantity.saturating_sub(known) as f64 / 2.0 } else { 0.0 }
     }
 
+    /// The player's own listings in this house (price a unit and units).
+    pub fn with_own(mut self, own: HashMap<ItemId, Vec<(Copper, u64)>>) -> PriceBook {
+        self.own = own;
+        self
+    }
+
+    /// The quote as this player can buy it: without its own listings, which
+    /// the game does not let it buy. Where all that is known on sale is its
+    /// own, the units left stand at the market value (no lower price is
+    /// known); with none left, nothing is on sale (a price of 0). A listing
+    /// the prices do not show (posted since) takes nothing away.
+    pub fn to_buy(&self, item: ItemId) -> Option<Cow<'_, PriceQuote>> {
+        let q = self.quotes.get(&item)?;
+        let Some(own) = self.own.get(&item) else { return Some(Cow::Borrowed(q)) };
+        let deepest = q.depth.last().map_or(q.min_buyout, |l| l.price);
+        let mut left = q.clone();
+        for (price, n) in own {
+            // At a price the book shows, or past the depth it keeps.
+            let shown = match left.depth.iter_mut().find(|l| l.price == *price) {
+                Some(level) => {
+                    let n = level.quantity.min(*n);
+                    level.quantity -= n;
+                    n
+                }
+                None if *price > deepest || q.depth.is_empty() && *price == deepest => *n,
+                None => 0,
+            };
+            left.quantity = left.quantity.saturating_sub(shown);
+        }
+        left.depth.retain(|l| l.quantity > 0);
+        if left.quantity == 0 {
+            left.min_buyout = 0;
+        } else if let Some(first) = left.depth.first() {
+            left.min_buyout = first.price;
+        } else if own.iter().any(|(p, _)| *p == q.min_buyout) {
+            left.min_buyout = q.market_value.max(q.min_buyout);
+        }
+        Some(Cow::Owned(left))
+    }
+
     pub fn quote(&self, item: ItemId) -> Option<&PriceQuote> {
         self.quotes.get(&item)
     }
@@ -466,7 +511,7 @@ impl PriceBook {
             return Some(Acquisition { total: 0, unit: 0, source: PriceSource::Estimate });
         }
         let vendor = self.items.get(&item).and_then(|i| i.vendor_price());
-        let ah = self.quotes.get(&item).filter(|q| self.payable(q).0 >= quantity).and_then(|q| {
+        let ah = self.to_buy(item).filter(|q| self.payable(q).0 >= quantity).and_then(|q| {
             if !q.depth.is_empty() {
                 let depth_units: u64 = q.depth.iter().map(|l| l.quantity).sum();
                 if let Some(total) = cost_to_buy(&q.depth, quantity) {

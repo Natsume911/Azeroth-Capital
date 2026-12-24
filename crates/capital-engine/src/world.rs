@@ -39,7 +39,7 @@ use capital_core::item::{clean_text, Binding, MAX_NAME};
 use capital_core::market::MarketKey;
 use capital_core::merchant::{compare_builds, SeenOffer};
 use capital_core::world::{
-    chance_text, drop_chance, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, out_of_the_way, skinning_skill, their_land, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
+    drop_chance, farm_value, gathering_of_spell, level_averages, level_band, level_fits, node_skill, order_spots, out_of_the_way, skinning_skill, their_land, zone_floor, zone_in_reach, NEW_GATHERER_SKILL, CatalogueCreature, CatalogueDrop, CatalogueMerchant,
     CatalogueOffer, CatalogueSource, CatalogueTrainer, CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS, SURE_HERE, SURE_TYPICAL, SURE_YOURS, TYPICAL_CASTS, TYPICAL_HIGH, TYPICAL_KILLS, TYPICAL_LOW, TYPICAL_OPENINGS,
 };
 use capital_core::session::{self as session, FarmSession, SourceKey};
@@ -729,6 +729,17 @@ fn main_map(src: &CatalogueSource) -> Option<u32> {
     by.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(m, _)| m)
 }
 
+/// The chance as the player reads it, in the app's language: the
+/// percentage when the counts allow it, else the counts themselves
+/// ([`capital_core::world::chance_text`], which knows two languages).
+fn chance_words(settings: &crate::Settings, c: &capital_core::world::DropChance) -> String {
+    match c.drops {
+        _ if c.shown => capital_core::world::percent_text(c.chance),
+        1 => trf(settings, "visto cadere 1 volta su {m}", "seen dropping once in {m}", &[("m", &c.windows)]),
+        n => trf(settings, "visto cadere {n} volte su {m}", "seen dropping {n} times in {m}", &[("n", &n), ("m", &c.windows)]),
+    }
+}
+
 /// The lowest level of each of `maps` ([`capital_core::world::zone_floor`]):
 /// the game's, as the addon noted it, else its creatures' in the catalogue.
 pub(crate) fn zone_floors(db: &Store, maps: impl IntoIterator<Item = u32>) -> Result<HashMap<u32, Option<u32>>> {
@@ -903,7 +914,7 @@ impl Engine {
                     level_max: creature.and_then(|c| c.level_max).or(s.level_max),
                     elite: creature.is_some_and(|c| c.tough()),
                     chance: c.chance,
-                    chance_text: chance_text(&settings.language, &c),
+                    chance_text: chance_words(&settings, &c),
                     shown: c.shown,
                     drops: d.drops,
                     windows: d.windows,

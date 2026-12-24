@@ -1162,9 +1162,31 @@ local function dealCandidates(market, scan, pause)
 	return out
 end
 
+-- The units still worth buying of an item to sell: the player's share of a
+-- day's sales (`cap`, at least one unit), less what the character already
+-- has to sell (`waiting`). None left: no line. The app's rule (trading.rs
+-- `share_left`; shared cases: fixtures/parity.lua `share_left`).
+function H.ShareLeft(cap, waiting)
+	return math.max(0, math.max(1, cap) - waiting)
+end
+
+-- What the character has to sell of an item: bags, bank, mailbox and what
+-- was bought since, less what its path and raid nights keep (Native.lua
+-- N.Spare), and its auctions at the house it is at.
+function H.WaitingUnits()
+	local held = ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings(true)
+	local onSale = ns.Auctions and ns.Auctions.OnSale and ns.Auctions.OnSale() or {}
+	local spare = ns.Native and ns.Native.Spare
+	return function(id)
+		local n = held and held(id) or 0
+		if n > 0 and spare then n = spare(id, n) end
+		return n + (tonumber(onSale[id]) or 0)
+	end
+end
+
 local function applyDeals(market, candidates, scan)
 	local cut, budget, out = cutAt(market), purse(), {}
-	local mine = boughtSince(scan)
+	local mine, waiting = boughtSince(scan), H.WaitingUnits()
 	for _, c in ipairs(candidates) do
 		local id, p, sold, sell, through = c.i, c.p, c.sold, c.sell, c.through
 		-- What a unit nets once sold, and the most worth paying for it.
@@ -1173,7 +1195,8 @@ local function applyDeals(market, candidates, scan)
 		if max and p[1] <= max then
 			local gone = mine[id] or 0
 			local units = walk(p, max) - gone
-			local n = math.min(units, math.max(1, math.floor(sold * H.DEAL.share)) - gone)
+			-- (What was bought since the scan waits in the mailbox: once.)
+			local n = math.min(units, H.ShareLeft(math.floor(sold * H.DEAL.share), math.max(gone, waiting(id))))
 			-- Cheapest first, within the gold there is.
 			local cost, bought = 0, 0
 			local flat = without(p[5] or {}, gone)
@@ -1322,6 +1345,8 @@ local function carryScans()
 	local there = H.OtherHouse(here)
 	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(here)
 	local dest = there and ns.Scan.ForHouse(there)
+	-- (Not sent to a goblin town above its level: World.lua.)
+	if there and there:match("/neutral$") and ns.World and ns.World.BlackwaterInReach and not ns.World.BlackwaterInReach() then return nil end
 	if not (scan and dest) or now() - (tonumber(scan.at) or 0) > 3600 or now() - (tonumber(dest.at) or 0) > H.CARRY.age then return nil end
 	return here, there, scan, dest
 end

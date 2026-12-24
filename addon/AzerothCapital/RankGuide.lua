@@ -37,6 +37,7 @@ ns.RankGuide = {
 			starter = { [2538] = true, [2540] = true, [1229737] = true },
 			artisan = { how = "quest", what = "Clamlette Surprise", from = 225, needs = { { "Giant Egg", 12 }, { "Zesty Clam Meat", 10 }, { "Alterac Swiss", 20 } }, places = { { "both", "Dirge Quikcleave", "Tanaris", "Gadgetzan" } } },
 			expert = { how = "book", what = "Expert Cookbook", places = { { "alliance", "Shandrina", "Ashenvale", "Mystral Lake" }, { "horde", "Wulan", "Desolace", "Shadowprey Village" } } },
+			journeyman = { how = "trainer", level = 1, places = {  } },
 		},
 		["enchanting"] = {
 			starter = { [7418] = true, [7421] = true, [7428] = true, [1245320] = true, [1245321] = true },
@@ -52,6 +53,7 @@ ns.RankGuide = {
 			starter = { [3275] = true },
 			artisan = { how = "quest", what = "Triage", from = 225, places = { { "alliance", "Doctor Gustaf VanHowzen", "Dustwallow Marsh", "Theramore Isle" }, { "horde", "Doctor Gregory Victor", "Arathi Highlands", "Hammerfall" } } },
 			expert = { how = "book", what = "Expert First Aid - Under Wraps", places = { { "alliance", "Deneb Walker", "Arathi Highlands", "Stromgarde Keep" }, { "horde", "Balai Lok'Wein", "Dustwallow Marsh", "Brackenwall Village" } } },
+			journeyman = { how = "trainer", level = 1, places = {  } },
 		},
 		["leatherworking"] = {
 			starter = { [2149] = true, [2152] = true, [2881] = true, [7126] = true, [9058] = true, [9059] = true },

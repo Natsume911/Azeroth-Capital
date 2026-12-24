@@ -611,6 +611,17 @@ Parity = {
 			{ share = 0.25, deals = { { n = 2, cost = 1900, expected = 1000, r = { { item = 10940, units = 4, sold = 40 } } }, { n = 4, cost = 3800, expected = 1000, r = { { item = 10940, units = 8, sold = 40 } } } }, expect = { n = { 2, 3 }, cost = { 1900, 2850 } } },
 		},
 	},
+	-- The units still worth buying of an item to sell (trading.rs
+	-- `share_left`, History.lua `H.ShareLeft`): the player's share of a
+	-- day's sales (`cap`, at least one), less what it already has to sell.
+	share_left = {
+		{ cap = 10, waiting = 0, n = 10 },
+		{ cap = 10, waiting = 4, n = 6 },
+		{ cap = 10, waiting = 10, n = 0 },
+		{ cap = 10, waiting = 3000, n = 0 },
+		{ cap = 0, waiting = 0, n = 1 }, -- a slow seller: one at least
+		{ cap = 0, waiting = 1, n = 0 },
+	},
 	-- A bargain (trading.rs `bargain_ceiling` and `bargain_worth`,
 	-- History.lua `H.Ceiling` and `H.Worth`; the merchant resales to a
 	-- vendor keep it too). The most worth paying for a unit: the lower of
@@ -988,6 +999,17 @@ Parity = {
 		{ level = 60, game = { 55, 60 }, mins = {}, floor = 55, reach = true },
 		{ level = 1, mins = {}, reach = true }, -- nothing known: within reach
 		{ level = 30, mins = { 0, 33 }, floor = 33, reach = false },
+	},
+	-- Blackwater's houses for a character's level (capital-core world.rs
+	-- `blackwater_in_reach`, World.lua W.BlackwaterFor): `floors` the lowest
+	-- levels known of the zones they stand in.
+	blackwater = {
+		{ level = 8, floors = { 30, 40, 55 }, reach = false },
+		{ level = 27, floors = { 30, 40, 55 }, reach = false },
+		{ level = 28, floors = { 40, 30, 55 }, reach = true },
+		{ level = 35, floors = { 55 }, reach = false }, -- the only one whose levels are known
+		{ level = 60, floors = { 30, 40, 55 }, reach = true },
+		{ level = 5, floors = {}, reach = true }, -- nothing known
 	},
 	-- The other faction's land (capital-core world.rs `their_land`, the
 	-- addon's World.lua W.TheirLand): what the land is, not its levels.

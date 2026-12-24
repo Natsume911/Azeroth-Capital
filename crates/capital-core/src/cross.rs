@@ -84,12 +84,14 @@ pub enum SalesSource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Access {
-    /// Its own faction's house, or Blackwater.
+    /// Its own faction's house, or Blackwater's when its level reaches a
+    /// goblin town.
     Direct,
     /// The other faction's house: with the player's character of that
     /// faction, and a hand-off through Blackwater.
     WithAlt,
-    /// The other faction's house, and no character of that faction.
+    /// The other faction's house, and no character of that faction, or
+    /// Blackwater's for a level that cannot go there.
     None,
 }
 
@@ -101,14 +103,24 @@ pub struct Trader {
     pub home: Option<House>,
     pub other_faction_character: bool,
     pub capital: Copper,
+    /// Whether the character can go to Blackwater's houses, in the goblin
+    /// towns ([`crate::world::blackwater_in_reach`]); the hand-off to the
+    /// other faction goes through them too.
+    #[serde(default = "yes")]
+    pub blackwater: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Trader {
     pub fn access(&self, house: House) -> Access {
         match (self.home, house) {
-            (None, _) | (_, House::Neutral) => Access::Direct,
+            (None, _) => Access::Direct,
+            (_, House::Neutral) if self.blackwater => Access::Direct,
             (Some(home), h) if h == home => Access::Direct,
-            _ if self.other_faction_character => Access::WithAlt,
+            _ if self.other_faction_character && self.blackwater => Access::WithAlt,
             _ => Access::None,
         }
     }
@@ -599,7 +611,7 @@ impl<'a> Markets<'a> {
     /// at a known price.
     pub fn buy_cost(&self, house: House, item: ItemId, n: u64) -> Option<(Copper, bool)> {
         let h = self.house(house)?;
-        let q = h.book.quote(item)?;
+        let q = h.book.to_buy(item)?;
         if n == 0 || q.quantity < n {
             return None;
         }
@@ -815,7 +827,7 @@ impl<'a> Markets<'a> {
         let max_buy = (net_unit as f64 / (1.0 + self.params.min_margin + hand_off_rate)).floor() as Copper;
         // Units on sale under that price: up the book while the last unit
         // still pays, or the cheap part of the listings.
-        let q = from.book.quote(item)?;
+        let q = from.book.to_buy(item)?;
         let available = if !q.depth.is_empty() {
             q.depth.iter().take_while(|l| l.price <= max_buy).map(|l| l.quantity).sum::<u64>()
         } else if q.min_buyout.max(q.market_value) <= max_buy {
@@ -1221,7 +1233,7 @@ mod tests {
     }
 
     fn alliance() -> Trader {
-        Trader { home: Some(House::Alliance), other_faction_character: false, capital: 10_000_000 }
+        Trader { home: Some(House::Alliance), other_faction_character: false, capital: 10_000_000, blackwater: true }
     }
 
     #[test]
@@ -1231,6 +1243,8 @@ mod tests {
         let with_alt = Trader { other_faction_character: true, ..t };
         assert_eq!(with_alt.access(House::Horde), Access::WithAlt);
         let anyone = Trader { home: None, ..t };
+        let young = Trader { blackwater: false, ..with_alt };
+        assert_eq!([House::Alliance, House::Horde, House::Neutral].map(|h| young.access(h)), [Access::Direct, Access::None, Access::None]);
         assert_eq!(anyone.access(House::Horde), Access::Direct, "with no character every house is looked at");
     }
 

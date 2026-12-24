@@ -475,7 +475,7 @@ pub fn carry(houses: &[DailyHouse], items: &[ItemInfo], spec: &DecisionSpec) -> 
                 let Some(dt) = index(dh, d) else { continue };
                 let dest_book = &data.iter().find(|h| h.house == *dest).expect("destination house").book;
                 for &budget in &spec.budgets {
-                    let trader = Trader { home: Some(*dest), other_faction_character: false, capital: budget };
+                    let trader = Trader { home: Some(*dest), other_faction_character: false, capital: budget, blackwater: true };
                     let mut found: Vec<Opportunity> = black
                         .prices
                         .keys()

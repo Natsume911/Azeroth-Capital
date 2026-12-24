@@ -561,7 +561,7 @@ function P.Plan(input, env)
 	local ranks = {}
 	for _, r in ipairs(guide.ranks or {}) do
 		local o = how[r.key]
-		local rank = { key = r.key, cap = r.cap, level = r.level, from = (o and o.from) or r.from }
+		local rank = { key = r.key, cap = r.cap, level = (o and o.level) or r.level, from = (o and o.from) or r.from }
 		rank.level = env.rankLevel and env.rankLevel(rank) or rank.level
 		ranks[#ranks + 1] = rank
 	end

@@ -289,10 +289,15 @@ for i, c in ipairs(deDeal.share or {}) do
 end
 check(#(deDeal.share or {}) >= 5, "de_deal share cases")
 
--- A bargain: the most worth paying for a unit, and whether a line earns
--- enough to be offered.
+-- A bargain: the units its sales leave beside what is held, the most worth
+-- paying for a unit, and whether a line earns enough to be offered.
 local bargain = Parity.bargain or {}
 local H = ns.History
+for i, c in ipairs(Parity.share_left or {}) do
+	local n = H.ShareLeft(c.cap, c.waiting)
+	check(n == c.n, string.format("share_left %d: %s, not %s", i, tostring(n), tostring(c.n)))
+end
+check(#(Parity.share_left or {}) >= 6, "share_left cases")
 for i, c in ipairs(bargain.ceiling or {}) do
 	local max = H.Ceiling(c.net, c.threshold, c.share)
 	check(max == c.max, string.format("bargain ceiling %d: %s, not %s", i, tostring(max), tostring(c.max)))
@@ -386,6 +391,10 @@ end
 check(#(Parity.zone_reach or {}) >= 8, "zone_reach cases")
 
 -- The other faction's land.
+for i, c in ipairs(Parity.blackwater or {}) do
+	check(Wo.BlackwaterFor(c.level, c.floors) == c.reach, string.format("blackwater %d: level %d", i, c.level))
+end
+check(#(Parity.blackwater or {}) >= 6, "blackwater cases")
 for i, c in ipairs(Parity.zone_land or {}) do
 	check(Wo.TheirLand(c.map, c.faction) == c.theirs, string.format("zone_land %d: %d for %s", i, c.map, c.faction))
 end

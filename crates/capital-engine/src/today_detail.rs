@@ -361,9 +361,12 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
 
     // How reliable is the estimate?
     let word = reliability_name(settings, reliability).to_lowercase();
-    let because = {
-        let mut c = l.reliability_text.trim_end_matches('.').chars();
-        c.next().map(|f| f.to_lowercase().collect::<String>() + c.as_str()).unwrap_or_default()
+    // (After a colon: a small letter, but a German noun keeps its capital.)
+    let text = l.reliability_text.trim_end_matches('.');
+    let mut rest = text.chars();
+    let because = match rest.next() {
+        Some(first) if settings.language != "de" => first.to_lowercase().collect::<String>() + rest.as_str(),
+        _ => text.to_string(),
     };
     let mut reliable = vec![trf(settings, "Affidabilità {word}: {because}.", "Reliability {word}: {because}.", &[("word", &word), ("because", &because)])];
     match (o.evidence, o.own.level) {

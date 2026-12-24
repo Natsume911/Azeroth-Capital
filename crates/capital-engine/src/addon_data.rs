@@ -433,9 +433,9 @@ pub struct NextStep {
 }
 
 impl NextStep {
-    /// The plan's next step, when it has lines.
+    /// The plan's next step, when it has lines the character can do.
     pub fn of(plan: &crate::TodayPlan) -> Option<NextStep> {
-        let l = plan.lines.get(plan.next?)?;
+        let l = plan.lines.get(plan.next?).filter(|l| l.held_by.is_none())?;
         Some(NextStep {
             kind: l.kind.clone(),
             item_id: l.item_id,

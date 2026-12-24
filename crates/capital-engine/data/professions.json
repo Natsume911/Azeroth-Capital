@@ -1,7 +1,7 @@
 {
   "version": 1,
   "updated": "2026-12-08",
-  "about": "How profession ranks are learned. `basis` says where each fact comes from: `game` (Forever's own data or Blizzard's texts), `guides` (Forever guides report it; read as search excerpts in December 2026, not checked in game), `original` (the original game's rule, not confirmed on Forever). What a player's own trainer window shows always wins over this file. `starter` lists the recipes that come with the profession itself (the game's skill table marks them as learned with the skill). A place's `npc_id`, `map` (the zone's uiMapID), `x` and `y` (percent) say where the NPC stands, as two public NPC databases of addons give it (pfQuest's vanilla units, cross-checked with Questie's Classic NPCs: they agree within 0.1); a place with none of them has no position known (inside a dungeon, or new on Forever).",
+  "about": "How profession ranks are learned. `basis` says where each fact comes from: `game` (Forever's own data or Blizzard's texts), `guides` (Forever guides report it; read as search excerpts in December 2026, not checked in game), `original` (the original game's rule, not confirmed on Forever). What a player's own trainer window shows always wins over this file. `starter` lists the recipes that come with the profession itself (the game's skill table marks them as learned with the skill). A rank's `level` is given where the trainers' windows ask another than the crafting professions' (First Aid and Cooking: none, so 1). A place's `npc_id`, `map` (the zone's uiMapID), `x` and `y` (percent) say where the NPC stands, as two public NPC databases of addons give it (pfQuest's vanilla units, cross-checked with Questie's Classic NPCs: they agree within 0.1); a place with none of them has no position known (inside a dungeon, or new on Forever).",
   "ranks": [
     {
       "key": "apprentice",
@@ -375,6 +375,11 @@
     },
     "cooking": {
       "ranks": {
+        "journeyman": {
+          "how": "trainer",
+          "basis": "game",
+          "level": 1
+        },
         "expert": {
           "how": "book",
           "basis": "guides",
@@ -443,6 +448,11 @@
     },
     "first-aid": {
       "ranks": {
+        "journeyman": {
+          "how": "trainer",
+          "basis": "game",
+          "level": 1
+        },
         "expert": {
           "how": "book",
           "basis": "guides",

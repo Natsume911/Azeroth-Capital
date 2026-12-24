@@ -108,6 +108,10 @@ struct GuideRank {
     what: Option<String>,
     #[serde(default)]
     from_skill: Option<u32>,
+    /// The character level it asks, where it is not the crafting
+    /// professions' (First Aid's and Cooking's trainers ask none).
+    #[serde(default)]
+    level: Option<u32>,
     #[serde(default)]
     needs: Vec<(String, u32)>,
     #[serde(default)]
@@ -524,15 +528,21 @@ fn alt_line(settings: &Settings, alts: &[LevelingAlternative], excluded: &[Level
     out
 }
 
+/// The ranks of a profession, with what each asks there.
+fn ranks_of(profession: &str) -> Vec<Rank> {
+    let g = guide();
+    let own = |r: &Rank| g.professions.get(profession).and_then(|p| p.ranks.get(&r.key));
+    g.ranks
+        .iter()
+        .map(|r| Rank { from_skill: own(r).and_then(|o| o.from_skill).unwrap_or(r.from_skill), level: own(r).and_then(|o| o.level).unwrap_or(r.level), ..r.clone() })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], lines: &[TrainerLine], trainer_reach: Option<u32>, profession: &str, who: &Subject, sellers: &HashMap<u32, Seller>) -> LevelingView {
     let g = guide();
     let overrides = g.professions.get(profession).cloned().unwrap_or_default();
-    let ranks: Vec<Rank> = g
-        .ranks
-        .iter()
-        .map(|r| Rank { from_skill: overrides.ranks.get(&r.key).and_then(|o| o.from_skill).unwrap_or(r.from_skill), ..r.clone() })
-        .collect();
+    let ranks = ranks_of(profession);
     // What trainers' windows listed in game: the real skill and price of
     // recipes, and what the ranks cost.
     let trainer = core::trainer_facts(recipes, lines, profession);
@@ -1387,6 +1397,16 @@ impl Engine {
 mod tests {
     use super::*;
 
+    /// First Aid's and Cooking's trainers ask no level for the second rank;
+    /// the crafting professions' ask 10.
+    #[test]
+    fn a_rank_asks_its_own_professions_level() {
+        let journeyman = |p: &str| ranks_of(p).into_iter().find(|r| r.key == "journeyman").map(|r| (r.level, r.from_skill, r.cap));
+        assert_eq!([journeyman("first-aid"), journeyman("cooking")], [Some((1, 50, 150)); 2]);
+        assert_eq!([journeyman("alchemy"), journeyman("tailoring")], [Some((10, 50, 150)); 2]);
+        assert_eq!(ranks_of("cooking").iter().find(|r| r.key == "artisan").map(|r| r.from_skill), Some(225));
+    }
+
     #[test]
     fn the_guide_parses_and_holds_together() {
         let g = guide();
@@ -1400,7 +1420,11 @@ mod tests {
                 assert!(matches!(how.how.as_str(), "trainer" | "book" | "quest"), "{slug} {rank}");
                 assert!(matches!(how.basis.as_str(), "game" | "original" | "guides"), "{slug} {rank}");
                 assert!(how.how == "trainer" || how.what.is_some(), "{slug} {rank}: a book or a quest has a name");
-                // Each faction has somewhere to go.
+                // Each faction has somewhere to go (none named: any of the
+                // profession's trainers).
+                if how.how == "trainer" && how.places.is_empty() {
+                    continue;
+                }
                 for faction in ["alliance", "horde"] {
                     assert!(how.places.iter().any(|x| x.faction == faction || x.faction == "both"), "{slug} {rank} {faction}");
                 }
