@@ -1107,7 +1107,7 @@ AzerothCapitalAppData = {
                          first = { k = kind, i = item, s = spell, n = quantity, g = gold it ties up, v = expected gain, t = what to do, in the app's words } } } },
                -- `first`: the line the app ranks first (its Today's next move); the Next step guide shows it first while the data is fresh
   -- the stock for the next weekly reset (left out when there is nothing to
-  -- prepare): when (short, UTC), the head line, that it is not today's
+  -- prepare): when (short, in the computer's time zone), the head line, that it is not today's
   -- number, the whole stock's fall-back risk, what the raids' study measured;
   -- a row per product: i, spell (0: only to sell), n = units to make,
   -- h = units held (on auction too), lots, name, why, risk

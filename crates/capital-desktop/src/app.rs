@@ -1370,6 +1370,13 @@ impl Desktop {
                 self.set_auto_sync(arg(args, "on")?);
                 ok(())
             }
+            // The window knows the computer's time zone: the hours in the
+            // engine's sentences follow it from the next reading.
+            "set_clock" => {
+                crate::engine::set_clock(arg(args, "stretches")?);
+                self.update(|s| s.revision += 1);
+                ok(())
+            }
             "game_map" => self.game_map(arg(args, "map_id")?),
             "set_demo" => {
                 self.set_demo(arg(args, "on")?);

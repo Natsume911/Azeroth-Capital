@@ -5,6 +5,9 @@ The addon's section is also its release notes on CurseForge.
 
 ## Unreleased
 
+### Changed
+- **Hours in your own time zone.** The best hours to list at, the weekly reset, what the hourly scans saw go: the app and the addon said them in UTC. They are now your computer's own hours, and the day is the one where you are (Europe's reset is Tuesday evening in New York), summer time included.
+
 ### Fixed
 - **Addon: no more *Error loading … Prices.lua* after an update.** The game knows an addon's files from when it starts: to whoever updated from 0.19 with the game open, it said that the new file of the starting prices could not be loaded, until the game was closed and opened again. A test build of the app came without that file and said it always. The prices are now in the catalogue's own file, which every version has.
 - **App: the addon is updated as soon as the app opens.** The app looked at the game's folder only after its first download of prices, which can take minutes: whoever updated the app and opened the game meanwhile played with the old addon, was told of files that were not there, and saw *Not checked* in Settings. It now looks at the game first, on the Mac and on Windows. The prices of that first download reach the addon at once too, not with the next one.

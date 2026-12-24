@@ -62,6 +62,7 @@ use capital_core::{ItemId, Timestamp, DAY};
 
 use crate::analysis::{applied_risk, book_for, known_in_market, offered_recipes, tr, QUANTITY_RULE};
 use crate::calibrate::TWO_WEEK_MIN_DAYS;
+use crate::clock::LocalClock;
 use crate::event_study::{EXPECTED_DOWN, EXPECTED_UP, FROM_DAY, TO_DAY};
 use crate::events::{next_reset, value_at, DatedEvent, Expect};
 use crate::views::{MarketFilter, MarketSort};
@@ -196,18 +197,15 @@ pub fn date_words(at: Timestamp, lang: &str) -> String {
     text_with(lang, "{day} {month}", "{day} {month}", &[("day", &d), ("month", &month_name(m, lang))])
 }
 
-/// "04:00" (UTC).
-fn hour_words(at: Timestamp) -> String {
-    let s = at.rem_euclid(DAY);
-    format!("{:02}:{:02}", s / 3_600, (s % 3_600) / 60)
-}
-
-/// "mercoledì 16 dicembre, 04:00 UTC" and "mer 16 dic, 04:00 UTC".
-fn when_words(at: Timestamp, lang: &str) -> (String, String) {
-    let (wd, (m, d), h) = (weekday(at), month_day(at), hour_words(at));
+/// "mercoledì 16 dicembre, 05:00" and "mer 16 dic, 05:00", in the player's
+/// own time zone.
+fn when_words(at: Timestamp, clock: &LocalClock, lang: &str) -> (String, String) {
+    let h = clock.hour(at);
+    let at = clock.local(at);
+    let (wd, (m, d)) = (weekday(at), month_day(at));
     (
-        text_with(lang, "{weekday} {date}, {hour} UTC", "{weekday} {date}, {hour} UTC", &[("weekday", &weekday_name(wd, lang)), ("date", &date_words(at, lang)), ("hour", &h)]),
-        text_with(lang, "{weekday} {day} {month}, {hour} UTC", "{weekday} {day} {month}, {hour} UTC", &[("weekday", &weekday_short(wd, lang)), ("day", &d), ("month", &month_short(m, lang)), ("hour", &h)]),
+        text_with(lang, "{weekday} {date}, {hour}", "{weekday} {date}, {hour}", &[("weekday", &weekday_name(wd, lang)), ("date", &date_words(at, lang)), ("hour", &h)]),
+        text_with(lang, "{weekday} {day} {month}, {hour}", "{weekday} {day} {month}, {hour}", &[("weekday", &weekday_short(wd, lang)), ("day", &d), ("month", &month_short(m, lang)), ("hour", &h)]),
     )
 }
 
@@ -242,15 +240,17 @@ fn pct_it(p: i64) -> String {
     if p == 1 || p == 11 || p.to_string().starts_with('8') { format!("l'{p} %") } else { format!("il {p} %") }
 }
 
-/// The head line: "Per il reset di mercoledì 16 dicembre (04:00 UTC): circa
+/// The head line: "Per il reset di mercoledì 16 dicembre (05:00): circa
 /// 120 g (tra 80 e 160)"; without a band the mean, said to have none,
 /// never an invented one; "nothing to prepare" for a plan with no line.
-pub fn headline_in(language: &str, reset_at: Timestamp, o: &Outcome, lines: usize) -> String {
+pub fn headline_in(language: &str, reset_at: Timestamp, clock: &LocalClock, o: &Outcome, lines: usize) -> String {
     if lines == 0 {
         return text(language, "Per il reset: niente da preparare", "For the reset: nothing to prepare");
     }
-    let (wd, h) = (weekday(reset_at), hour_words(reset_at));
-    let when = text_with(language, "{weekday} {date} ({hour} UTC)", "{weekday} {date} ({hour} UTC)", &[("weekday", &weekday_name(wd, language)), ("date", &date_words(reset_at, language)), ("hour", &h)]);
+    let h = clock.hour(reset_at);
+    let reset_at = clock.local(reset_at);
+    let wd = weekday(reset_at);
+    let when = text_with(language, "{weekday} {date} ({hour})", "{weekday} {date} ({hour})", &[("weekday", &weekday_name(wd, language)), ("date", &date_words(reset_at, language)), ("hour", &h)]);
     match (o.p10, o.p50, o.p90) {
         (Some(lo), Some(mid), Some(hi)) => {
             let (lo, mid, hi) = (whole_gold(lo), whole_gold(mid), whole_gold(hi));
@@ -559,12 +559,13 @@ impl Engine {
         let recipes = offered_recipes(&db, &settings)?;
         let span = db.history_span(market)?;
         drop(db);
-        let (when, when_short) = when_words(reset, lang);
+        let clock = crate::clock::clock();
+        let (when, when_short) = when_words(reset, &clock, lang);
         let mut out = ResetStock {
             market: market.id(),
             character: character.as_ref().map(|c| c.name.clone()),
             reset_at: reset,
-            days: (0..7u8).map(|d| ResetDay { day: d, starts_at: reset + i64::from(d) * DAY, weekday: weekday_name(weekday(reset + i64::from(d) * DAY), lang) }).collect(),
+            days: (0..7u8).map(|d| ResetDay { day: d, starts_at: reset + i64::from(d) * DAY, weekday: weekday_name(weekday(clock.local(reset + i64::from(d) * DAY)), lang) }).collect(),
             when,
             when_short,
             not_added: t(
@@ -576,7 +577,7 @@ impl Engine {
             ..Default::default()
         };
         let Some(book) = book else {
-            out.headline = headline_in(&settings.language, reset, &out.outcome, 0);
+            out.headline = headline_in(&settings.language, reset, &clock, &out.outcome, 0);
             out.amount = amount_in(&settings.language, &out.outcome, 0);
             out.evidence_text = t("nessun dato di mercato: aggiorna il mercato", "no market data: refresh the market first");
             out.rhythm = RhythmInfo { state: RhythmState::Few.as_str().into(), text: rhythm_text(&settings, &RhythmGate::default()), ..rhythm_conventions() };
@@ -752,7 +753,7 @@ impl Engine {
             let sales: Option<&SalesShares> = shares.get(&p);
             let day_sales_share = day.zip(sales).map(|((d, _), s)| s.days[d]);
             let day = day.filter(|(d, _)| !matches!(sales, Some(s) if !s.at_least_average(*d)));
-            let day_wd = day.map(|(d, _)| weekday(reset + d as i64 * DAY));
+            let day_wd = day.map(|(d, _)| weekday(clock.local(reset + d as i64 * DAY)));
             // What it should bring over the week.
             let center = book.sell_price_within(p, WEEK_DAYS);
             let fixed = cost + (h as f64) * vendor as f64 + book.expected_deposit_loss(p, units) as f64;
@@ -904,7 +905,7 @@ impl Engine {
             Outcome::point(lines.iter().map(|(l, _)| l.outcome.mean).sum(), evidence)
         };
         let lines: Vec<ResetLine> = lines.into_iter().map(|(l, _)| l).collect();
-        out.headline = headline_in(&settings.language, reset, &out.outcome, lines.len());
+        out.headline = headline_in(&settings.language, reset, &clock, &out.outcome, lines.len());
         out.amount = amount_in(&settings.language, &out.outcome, lines.len());
         // The band that decides: the longest needed that did not pass, else
         // the longest needed (a week without lines).
@@ -1104,8 +1105,13 @@ mod tests {
         assert_eq!(weekday(0), 3, "1970-01-01 was a Thursday");
         assert_eq!(date_words(reset, "it"), "16 dicembre");
         assert_eq!(date_words(reset, "en"), "16 December");
-        assert_eq!(when_words(reset, "it"), ("mercoledì 16 dicembre, 04:00 UTC".to_string(), "mer 16 dic, 04:00 UTC".to_string()));
-        assert_eq!(when_words(reset, "en").1, "Wed 16 Dec, 04:00 UTC");
+        assert_eq!(when_words(reset, &LocalClock::default(), "it"), ("mercoledì 16 dicembre, 04:00 UTC".to_string(), "mer 16 dic, 04:00 UTC".to_string()));
+        assert_eq!(when_words(reset, &LocalClock::default(), "en").1, "Wed 16 Dec, 04:00 UTC");
+        // Where the player is: the evening before in New York.
+        let new_york = LocalClock::new(vec![(0, -5 * 3_600)]).unwrap();
+        assert_eq!(when_words(reset, &new_york, "en").1, "Tue 15 Dec, 23:00");
+        let rome = LocalClock::new(vec![(0, 3_600)]).unwrap();
+        assert_eq!(when_words(reset, &rome, "it").0, "mercoledì 16 dicembre, 05:00");
         assert_eq!(the_day(6, "it"), "la domenica");
         assert_eq!(the_day(2, "it"), "il mercoledì");
         assert_eq!((pct_it(8), pct_it(11), pct_it(12), pct_it(85), pct_it(1), pct_it(18)), ("l'8 %".into(), "l'11 %".into(), "il 12 %".into(), "l'85 %".into(), "l'1 %".into(), "il 18 %".into()));
@@ -1115,13 +1121,13 @@ mod tests {
     fn the_head_line_says_the_reset_and_never_an_invented_band() {
         let reset = 1_797_393_600;
         let ranged = Outcome { p10: Some(805_000), p50: Some(1_204_999), p90: Some(1_600_000), mean: 1_210_000, evidence: Evidence::Market, cases: 900, ..Default::default() };
-        assert_eq!(headline_in("it", reset, &ranged, 2), "Per il reset di mercoledì 16 dicembre (04:00 UTC): circa 120 g (tra 81 e 160)");
-        assert_eq!(headline_in("en", reset, &ranged, 2), "For the reset on Wednesday 16 December (04:00 UTC): about 120g (81 to 160)");
+        assert_eq!(headline_in("it", reset, &LocalClock::default(), &ranged, 2), "Per il reset di mercoledì 16 dicembre (04:00 UTC): circa 120 g (tra 81 e 160)");
+        assert_eq!(headline_in("en", reset, &LocalClock::default(), &ranged, 2), "For the reset on Wednesday 16 December (04:00 UTC): about 120g (81 to 160)");
         let point = Outcome::point(455_000, Evidence::FirstEstimate);
-        assert_eq!(headline_in("it", reset, &point, 1), "Per il reset di mercoledì 16 dicembre (04:00 UTC): circa 46 g (senza fascia)");
-        assert_eq!(headline_in("en", reset, &point, 1), "For the reset on Wednesday 16 December (04:00 UTC): about 46g (no range)");
-        assert_eq!(headline_in("it", reset, &point, 0), "Per il reset: niente da preparare");
-        assert_eq!(headline_in("en", reset, &point, 0), "For the reset: nothing to prepare");
+        assert_eq!(headline_in("it", reset, &LocalClock::default(), &point, 1), "Per il reset di mercoledì 16 dicembre (04:00 UTC): circa 46 g (senza fascia)");
+        assert_eq!(headline_in("en", reset, &LocalClock::default(), &point, 1), "For the reset on Wednesday 16 December (04:00 UTC): about 46g (no range)");
+        assert_eq!(headline_in("it", reset, &LocalClock::default(), &point, 0), "Per il reset: niente da preparare");
+        assert_eq!(headline_in("en", reset, &LocalClock::default(), &point, 0), "For the reset: nothing to prepare");
     }
 
     /// German, French and Spanish: the catalogues' words, dates and coin
@@ -1134,18 +1140,18 @@ mod tests {
         let point = Outcome::point(455_000, Evidence::FirstEstimate);
         if crate::i18n::is_language("de") {
             assert_eq!(date_words(reset, "de"), "16. Dezember");
-            assert_eq!(when_words(reset, "de").1, "Mi, 16. Dez., 04:00 UTC");
-            assert_eq!(headline_in("de", reset, &ranged, 2), "Für den Reset am Mittwoch, 16. Dezember (04:00 UTC): etwa 120 g (81 bis 160)");
+            assert_eq!(when_words(reset, &LocalClock::default(), "de").1, "Mi, 16. Dez., 04:00 UTC");
+            assert_eq!(headline_in("de", reset, &LocalClock::default(), &ranged, 2), "Für den Reset am Mittwoch, 16. Dezember (04:00 UTC): etwa 120 g (81 bis 160)");
             assert_eq!(amount_in("de", &point, 1), "Etwa 46 g (ohne Band)");
         }
         if crate::i18n::is_language("fr") {
             assert_eq!(date_words(reset, "fr"), "16 décembre");
-            assert_eq!(headline_in("fr", reset, &ranged, 2), "Pour le reset du mercredi 16 décembre (04:00 UTC) : environ 120 po (de 81 à 160)");
-            assert_eq!(headline_in("fr", reset, &point, 0), "Pour le reset : rien à préparer");
+            assert_eq!(headline_in("fr", reset, &LocalClock::default(), &ranged, 2), "Pour le reset du mercredi 16 décembre (04:00 UTC) : environ 120 po (de 81 à 160)");
+            assert_eq!(headline_in("fr", reset, &LocalClock::default(), &point, 0), "Pour le reset : rien à préparer");
         }
         if crate::i18n::is_language("es") {
             assert_eq!(date_words(reset, "es"), "16 de diciembre");
-            assert_eq!(headline_in("es", reset, &point, 1), "Para el reinicio del miércoles 16 de diciembre (04:00 UTC): unos 46 o (sin franja)");
+            assert_eq!(headline_in("es", reset, &LocalClock::default(), &point, 1), "Para el reinicio del miércoles 16 de diciembre (04:00 UTC): unos 46 o (sin franja)");
         }
     }
 

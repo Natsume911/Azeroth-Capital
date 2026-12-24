@@ -439,12 +439,15 @@ pub fn next_reset(region: Region, now: Timestamp) -> Timestamp {
     at
 }
 
-/// When a region resets, in words.
-fn reset_schedule(settings: &crate::Settings, region: Region) -> String {
+/// When a region resets, in words: its day and hour where the player is.
+fn reset_schedule(settings: &crate::Settings, clock: &crate::clock::LocalClock, region: Region, reset: Timestamp) -> String {
+    let day = crate::reset_stock::weekday_name(crate::reset_stock::weekday(clock.local(reset)), &settings.language);
+    let hour = clock.hour(reset);
+    let values: [(&str, &dyn std::fmt::Display); 2] = [("day", &day), ("hour", &hour)];
     match region {
-        Region::Us => tr(settings, "Nord America: martedì alle 15:00 UTC", "North America: Tuesdays at 15:00 UTC"),
-        Region::Eu => tr(settings, "Europa: mercoledì alle 04:00 UTC", "Europe: Wednesdays at 04:00 UTC"),
-        Region::Kr | Region::Tw => tr(settings, "Corea e Taiwan: mercoledì alle 23:00 UTC", "Korea and Taiwan: Wednesdays at 23:00 UTC"),
+        Region::Us => trf(settings, "Nord America: ogni {day} alle {hour}", "North America: every {day} at {hour}", &values),
+        Region::Eu => trf(settings, "Europa: ogni {day} alle {hour}", "Europe: every {day} at {hour}", &values),
+        Region::Kr | Region::Tw => trf(settings, "Corea e Taiwan: ogni {day} alle {hour}", "Korea and Taiwan: every {day} at {hour}", &values),
     }
 }
 
@@ -759,7 +762,7 @@ impl Engine {
         // The weekly reset is each region's own: the first one after a raid
         // tier opens is when its second week of demand starts.
         let reset = next_reset(market.region, now);
-        let when = reset_schedule(&settings, market.region);
+        let when = reset_schedule(&settings, &crate::clock::clock(), market.region, reset);
         let first_after_raid = calendar.events.iter().any(|e| e.def.kind == "raid" && e.in_region(here) && e.at < reset && e.at > reset - WEEK);
         out.push(GameEvent {
             id: format!("reset-{reset}"),
@@ -1183,9 +1186,13 @@ mod tests {
     #[test]
     fn reset_days_in_words() {
         let en = crate::Settings { language: "en".into(), ..Default::default() };
-        assert!(reset_schedule(&en, Region::Eu).contains("Wednesdays at 04:00"));
-        assert!(reset_schedule(&en, Region::Us).contains("Tuesdays at 15:00"));
-        assert!(reset_schedule(&en, Region::Kr).contains("23:00"));
+        // Said where the player is: each region's own hour, its own day.
+        let words = |clock: &crate::clock::LocalClock, r: Region| reset_schedule(&en, clock, r, next_reset(r, 1_797_000_000));
+        let utc = crate::clock::LocalClock::default();
+        assert_eq!(words(&utc, Region::Eu), "Europe: every Wednesday at 04:00 UTC");
+        assert_eq!(words(&utc, Region::Us), "North America: every Tuesday at 15:00 UTC");
+        let seoul = crate::clock::LocalClock::new(vec![(0, 9 * 3_600)]).unwrap();
+        assert_eq!(words(&seoul, Region::Kr), "Korea and Taiwan: every Thursday at 08:00", "Wednesday 23:00 UTC is Thursday there");
         // KR and TW: Wednesday 23:00 UTC.
         let monday = 1_796_644_800;
         assert_eq!(next_reset(Region::Tw, monday), monday + 2 * DAY + 11 * 3_600);

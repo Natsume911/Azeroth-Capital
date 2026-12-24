@@ -117,6 +117,15 @@ pub fn set_system_language(code: String) {
     capital_engine::i18n::set_system_language(&code);
 }
 
+/// The computer's time zone, for the hours the engine writes: stretches of a
+/// fixed offset from UTC, each from its moment (`at`, Unix seconds). At start,
+/// before the first text, and when the zone changes; without it an hour is
+/// written with "UTC".
+#[uniffi::export]
+pub fn set_clock(stretches: Vec<ClockStretch>) {
+    capital_engine::clock::set_clock(stretches.into_iter().map(|s| (s.at, s.seconds)).collect());
+}
+
 /// The languages the engine speaks (`it`, `en`, then each catalogue's): the
 /// pickers offer these and `auto`.
 #[uniffi::export]

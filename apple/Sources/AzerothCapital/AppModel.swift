@@ -25,7 +25,22 @@ final class EngineClient: @unchecked Sendable {
         // The engine's `auto` speaks the language the app reads from the
         // system (it cannot read the preferred languages itself).
         setSystemLanguage(code: Lang.system)
+        Self.tellClock()
         engine = try AzerothEngine.open(databasePath: databaseURL.path)
+    }
+
+    /// The computer's time zone, for the hours the engine writes: from two
+    /// months back (an auction of last month), with each change of summer
+    /// time in the next eight.
+    static func tellClock(_ zone: TimeZone = .current, now: Date = Date()) {
+        var at = now.addingTimeInterval(-60 * 86_400)
+        let end = now.addingTimeInterval(240 * 86_400)
+        var stretches = [ClockStretch(at: Int64(at.timeIntervalSince1970), seconds: Int32(zone.secondsFromGMT(for: at)))]
+        while let next = zone.nextDaylightSavingTimeTransition(after: at), next > at, next < end, stretches.count < 8 {
+            stretches.append(ClockStretch(at: Int64(next.timeIntervalSince1970), seconds: Int32(zone.secondsFromGMT(for: next))))
+            at = next
+        }
+        setClock(stretches: stretches)
     }
 
     func run<T>(_ work: @escaping (AzerothEngine) throws -> T) async throws -> T {
@@ -407,6 +422,8 @@ final class AppModel: ObservableObject {
         }
         busy = true
         defer { busy = false }
+        // The zone may have changed since the last one (a journey).
+        EngineClient.tellClock()
         let market = self.market
         let credentials = CredentialStore.load()
         var exportAfterRefresh = false

@@ -852,7 +852,7 @@ fn calendar_marks_what_blizzard_did_not_announce_and_words_the_reset() {
     // Monday before the opening: the next EU reset (Wednesday 04:00 UTC)
     // comes before the raids open, so it is not "the first since".
     let reset = events.iter().find(|x| x.kind == "reset").unwrap();
-    assert!(reset.detail.contains("Wednesdays at 04:00 UTC") && !reset.detail.contains("first since"), "{}", reset.detail);
+    assert!(reset.detail.contains("every Wednesday at 04:00 UTC") && !reset.detail.contains("first since"), "{}", reset.detail);
     // Thursday after the opening: the next one is.
     let thursday = monday + 3 * 86_400;
     let events = e.upcoming_events(&market, thursday).unwrap();

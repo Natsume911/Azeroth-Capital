@@ -260,7 +260,10 @@ impl Engine {
         let (hours, measured) = self.list_hours(now)?;
         let settings = self.settings()?;
         let at = {
-            let v: Vec<String> = hours.iter().map(|h| format!("{h:02}:00")).collect();
+            // In the player's own time zone, from the first of his day.
+            let (clock, today) = (crate::clock::clock(), now.div_euclid(DAY) * DAY);
+            let mut v: Vec<String> = hours.iter().map(|h| clock.hour(today + i64::from(*h) * 3_600)).collect();
+            v.sort_unstable();
             match v.len() {
                 0 => String::new(),
                 1 => v[0].clone(),
@@ -268,12 +271,12 @@ impl Engine {
             }
         };
         let text = if measured {
-            trf(&settings, "Metti in vendita alle {at} UTC, misurate sulle tue giornate alla casa d'aste.", "You list at {at} UTC, measured on your days at the auction house.", &[("at", &at)])
+            trf(&settings, "Metti in vendita alle {at}, misurate sulle tue giornate alla casa d'aste.", "You list at {at}, measured on your days at the auction house.", &[("at", &at)])
         } else {
             trf(
                 &settings,
-                "Metti in vendita alle {at} UTC: la sera della tua regione, finché l'addon non misura una settimana delle tue giornate.",
-                "You list at {at} UTC: your region's evening, until the addon has measured a week of your days.",
+                "Metti in vendita alle {at}: la sera della tua regione, finché l'addon non misura una settimana delle tue giornate.",
+                "You list at {at}: your region's evening, until the addon has measured a week of your days.",
                 &[("at", &at)],
             )
         };

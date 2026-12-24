@@ -25,6 +25,7 @@ pub mod atlas;
 mod backtest;
 pub mod battlenet;
 pub mod calibrate;
+pub mod clock;
 pub mod craft_results;
 pub mod cross_market;
 pub mod demand;

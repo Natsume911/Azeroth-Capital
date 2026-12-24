@@ -70,6 +70,8 @@ HIDDEN = {
     "addon_state",
     # The process's own: the Mac app tells the engine its system's language.
     "set_system_language",
+    # `app.set_clock`: the window knows the zone, the app layer passes it on.
+    "set_clock",
     # The app layer says its failures in plain words itself, and every
     # error of a call comes to the window already said that way.
     "plain_error",

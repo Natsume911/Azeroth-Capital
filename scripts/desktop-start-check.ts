@@ -7,6 +7,7 @@
 //   (cd desktop && npx vite build --ssr ../scripts/desktop-start-check.ts --outDir /tmp/start-check)
 //   node /tmp/start-check/desktop-start-check.js
 import { asksToShare, bigMoves, connectStep, hasCharacter, keptKey, pricesStep, regionGuess, setupNeed, stage, type StartFacts } from "../desktop/src/start";
+import { clockStretches } from "../desktop/src/clock";
 import { coins, farmRate, staleNames } from "../desktop/src/format";
 
 let failed = 0;
@@ -210,6 +211,11 @@ eq(farmRate(spot), null, "no figure from the engine: none on the row");
 eq(farmRate({ ...spot, per_hour: 7_800, pace_sessions: 3, hour: 7_800, basis: "here" })?.about, false, "measured on the spot: not \"about\"");
 eq(farmRate({ ...spot, hour: 5_000, low: 5_000, high: 5_000, basis: "yours" }), { hour: 5_000, words: "at your pace on other spots", about: true }, "the player's pace elsewhere");
 eq(farmRate({ ...spot, hour: 12_000, low: 8_000, high: 18_000, basis: "typical" }), { hour: 12_000, words: `not measured: ${coins(8_000)} to ${coins(18_000)}`, about: true }, "nobody's measure is said as such, with its range");
+
+// ---- the computer's time zone, as the engine is told it
+const change = 1_806_195_600; // 28 March 2027, 01:00 UTC: Europe goes an hour ahead
+eq(clockStretches(change - 90 * 86_400, () => -18_000), [{ at: change - 150 * 86_400, seconds: -18_000 }], "one offset all year: one stretch");
+eq(clockStretches(change - 90 * 86_400, (at) => (at < change ? 3_600 : 7_200)), [{ at: change - 150 * 86_400, seconds: 3_600 }, { at: change, seconds: 7_200 }], "summer time from its own second");
 
 // ---- the characters whose data is old, each named once
 eq(staleNames(["Liraen: auctions", "Liraen: bags", "Dara: bank", "Liraen: mail"]), "Liraen, Dara", "one name for each character, not one for each part");

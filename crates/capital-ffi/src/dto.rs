@@ -24,6 +24,14 @@ pub struct MarketId {
     pub house: String,
 }
 
+/// A stretch of the computer's time zone: from `at` (Unix seconds), `seconds`
+/// east of UTC.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ClockStretch {
+    pub at: i64,
+    pub seconds: i32,
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct BattleNetCredentials {
     pub client_id: String,

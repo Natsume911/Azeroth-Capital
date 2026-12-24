@@ -482,15 +482,15 @@ impl Engine {
                         trf(&settings, "{character}: {n} a {price} venduti. {net} netti alla posta.", "{character}: {n} at {price} sold. {net} net in the mail.", &[("character", &a.character), ("n", &n), ("price", &price), ("net", &net)]),
                     )
                 } else if let (Some(after), Some(by)) = (a.gone_after, a.gone_by) {
-                    let clock = |t: Timestamp| format!("{:02}:{:02}", t.rem_euclid(capital_core::DAY) / 3_600, t.rem_euclid(3_600) / 60);
+                    let clock = crate::clock::clock();
                     let how = if a.gone_match.as_deref() == Some("id") { tr(&settings, "abbinata per identificativo", "matched by id") } else { tr(&settings, "abbinata per prezzo", "matched by price") };
                     (
                         trf(&settings, "Probabilmente venduta: {name}", "Probably sold: {name}", &[("name", &a.name)]),
                         trf(
                             &settings,
-                            "{character}: {n} a {price} spariti dalla casa d'aste tra le {after} e le {by} UTC (scansioni orarie, {how}). Circa {net} netti alla posta, finché non arriva la fattura.",
-                            "{character}: {n} at {price} gone from the auction house between {after} and {by} UTC (hourly scans, {how}). About {net} net in the mail, until the invoice arrives.",
-                            &[("character", &a.character), ("n", &n), ("price", &price), ("after", &clock(after)), ("by", &clock(by)), ("how", &how), ("net", &net)],
+                            "{character}: {n} a {price} spariti dalla casa d'aste tra le {after} e le {by} (scansioni orarie, {how}). Circa {net} netti alla posta, finché non arriva la fattura.",
+                            "{character}: {n} at {price} gone from the auction house between {after} and {by} (hourly scans, {how}). About {net} net in the mail, until the invoice arrives.",
+                            &[("character", &a.character), ("n", &n), ("price", &price), ("after", &clock.hour(after)), ("by", &clock.hour(by)), ("how", &how), ("net", &net)],
                         ),
                     )
                 } else {

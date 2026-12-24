@@ -323,11 +323,6 @@ fn lengths(hours: &[u32], lang: &str) -> String {
     }
 }
 
-/// `13:17`, UTC.
-fn clock(at: Timestamp) -> String {
-    format!("{:02}:{:02}", at.rem_euclid(DAY) / 3_600, at.rem_euclid(3_600) / 60)
-}
-
 impl Engine {
     /// A scan of the official feed the caller already has: what a refresh
     /// with the Blizzard source does with it (sales, lives, snapshot), then
@@ -527,7 +522,7 @@ impl Engine {
         };
         sentences.push(match state {
             // A scan already came: the lives start with the next one.
-            "no_scans" if last_scan.is_some() => trf(&settings, "Vite delle aste: la prima scansione è arrivata alle {last_scan} UTC; le vite partono dal confronto con la prossima, di solito entro un'ora.", "Auction lives: the first scan came at {last_scan} UTC; the lives start from the comparison with the next one, usually within the hour.", &[("last_scan", &clock(last_scan.unwrap_or(0)))]),
+            "no_scans" if last_scan.is_some() => trf(&settings, "Vite delle aste: la prima scansione è arrivata alle {last_scan}; le vite partono dal confronto con la prossima, di solito entro un'ora.", "Auction lives: the first scan came at {last_scan}; the lives start from the comparison with the next one, usually within the hour.", &[("last_scan", &crate::clock::clock().hour(last_scan.unwrap_or(0)))]),
             "no_scans" => t(
                 "Vite delle aste: nessuna scansione oraria ancora. Partono con le tue chiavi Battle.net, al prossimo aggiornamento dei prezzi.",
                 "Auction lives: no hourly scan yet. They start with your Battle.net keys, at the next price update.",
@@ -642,6 +637,7 @@ impl Engine {
         let characters = db.characters()?;
         let play = db.play_days(now.div_euclid(DAY) - AWAY_DAYS - 4)?;
         let mut out = Vec::new();
+        let local = crate::clock::clock();
         for r in rows.iter().filter(|r| r.trace.gone.is_some()) {
             let (Some(after), Some(by)) = (r.trace.after, r.trace.gone_at) else { continue };
             if now - by > AWAY_DAYS * DAY {
@@ -669,13 +665,13 @@ impl Engine {
                 }
             };
             let how = if matched == "id" { t("abbinata per identificativo", "matched by id") } else { t("abbinata per prezzo", "matched by price") };
-            let (a, b) = (clock(after), clock(by));
+            let (a, b) = (local.hour(after), local.hour(by));
             let values: [(&str, &dyn std::fmt::Display); 3] = [("a", &a), ("b", &b), ("how", &how)];
             let head = match (early, away) {
-                _ if withdrawn => trf(&settings, "Sparita tra le {a} e le {b} UTC mentre una più economica restava in vendita, o rimessa più in basso: probabilmente annullata (dalle scansioni orarie, {how}).", "Gone between {a} and {b} UTC while a cheaper one stayed on sale, or posted again lower: probably cancelled (from the hourly scans, {how}).", &values),
-                (true, true) => trf(&settings, "Sparita tra le {a} e le {b} UTC mentre eri via: probabilmente venduta (dalle scansioni orarie, {how}).", "Gone between {a} and {b} UTC while you were away: probably sold (from the hourly scans, {how}).", &values),
-                (true, false) => trf(&settings, "Sparita tra le {a} e le {b} UTC: comprata o annullata (dalle scansioni orarie, {how}).", "Gone between {a} and {b} UTC: bought or cancelled (from the hourly scans, {how}).", &values),
-                (false, _) => trf(&settings, "Sparita nelle sue ultime ore, tra le {a} e le {b} UTC: probabilmente scaduta (dalle scansioni orarie, {how}).", "Gone in its last hours, between {a} and {b} UTC: probably expired (from the hourly scans, {how}).", &values),
+                _ if withdrawn => trf(&settings, "Sparita tra le {a} e le {b} mentre una più economica restava in vendita, o rimessa più in basso: probabilmente annullata (dalle scansioni orarie, {how}).", "Gone between {a} and {b} while a cheaper one stayed on sale, or posted again lower: probably cancelled (from the hourly scans, {how}).", &values),
+                (true, true) => trf(&settings, "Sparita tra le {a} e le {b} mentre eri via: probabilmente venduta (dalle scansioni orarie, {how}).", "Gone between {a} and {b} while you were away: probably sold (from the hourly scans, {how}).", &values),
+                (true, false) => trf(&settings, "Sparita tra le {a} e le {b}: comprata o annullata (dalle scansioni orarie, {how}).", "Gone between {a} and {b}: bought or cancelled (from the hourly scans, {how}).", &values),
+                (false, _) => trf(&settings, "Sparita nelle sue ultime ore, tra le {a} e le {b}: probabilmente scaduta (dalle scansioni orarie, {how}).", "Gone in its last hours, between {a} and {b}: probably expired (from the hourly scans, {how}).", &values),
             };
             let tail = match (state, r.outcome) {
                 ("confirmed", Some(Outcome::Sold)) => t(" Confermata dal tuo registro: venduta.", " Confirmed by your record: sold."),
@@ -787,7 +783,7 @@ mod tests {
         let (a, b) = (by(900), by(901));
         assert_eq!((a.gone.as_str(), a.state.as_str(), a.gone_after, a.gone_by, a.away), ("early", "provisional", T0 + 3_600, T0 + 7_200, true));
         assert_eq!(a.matched, "price", "one agreeing id does not turn the matching by id on");
-        assert!(a.text.starts_with("Gone between 01:00 and 02:00 UTC while you were away: probably sold (from the hourly scans, matched by price)."), "{}", a.text);
+        assert!(a.text.starts_with("Gone between 01:00 UTC and 02:00 UTC while you were away: probably sold (from the hourly scans, matched by price)."), "{}", a.text);
         assert_eq!(b.matched, "price");
         // 43 went while a cheaper one of its item stood: not bought.
         assert_eq!(b.gone, "withdrawn");
@@ -822,7 +818,7 @@ mod tests {
         s.language = "it".into();
         e.save_settings(&s).unwrap();
         let away = e.away_auctions(T0 + 9_000).unwrap();
-        assert!(away.iter().any(|a| a.text == "Sparita tra le 01:00 e le 02:00 UTC mentre eri via: probabilmente venduta (dalle scansioni orarie, abbinata per prezzo). Corretta dal tuo registro: l'avevi annullata."), "{away:?}");
+        assert!(away.iter().any(|a| a.text == "Sparita tra le 01:00 UTC e le 02:00 UTC mentre eri via: probabilmente venduta (dalle scansioni orarie, abbinata per prezzo). Corretta dal tuo registro: l'avevi annullata."), "{away:?}");
     }
 
     #[test]
@@ -898,7 +894,7 @@ mod tests {
         let alerts = e.alerts(&market, now).unwrap();
         let sold = alerts.iter().find(|a| a.kind == crate::analysis::AlertKind::Sold && a.item_id == Some(900_004)).expect("a sold alert");
         assert!(sold.title.starts_with("Probably sold: "));
-        assert!(sold.detail.contains("15 at") && sold.detail.contains("gone from the auction house between 14:00 and 15:00 UTC (hourly scans, matched by id)"), "{}", sold.detail);
+        assert!(sold.detail.contains("15 at") && sold.detail.contains("gone from the auction house between 14:00 UTC and 15:00 UTC (hourly scans, matched by id)"), "{}", sold.detail);
         let notice = e.sold_notice(&market, now).unwrap().unwrap();
         assert!(notice.text.ends_with("(from the hourly scans of the house)."), "{}", notice.text);
         // Gone in its last band: not sold, whatever the prices say.

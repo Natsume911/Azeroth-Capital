@@ -9,6 +9,12 @@ export interface MarketId {
   house: string;
 }
 
+/** A stretch of the computer's time zone: from `at` (Unix seconds), `seconds` east of UTC. */
+export interface ClockStretch {
+  at: number;
+  seconds: number;
+}
+
 export interface BattleNetCredentials {
   client_id: string;
   client_secret: string;
