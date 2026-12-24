@@ -64,7 +64,13 @@
 # --no-open, --force, --verify-only (with --zip: check the file's provenance
 # and stop). AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD: keychain for the signing
 # identity (default: the login keychain).
+#
+# Whatever goes wrong, one line says so, and the app that was there is still
+# there, open again if the script had quit it (`finish`).
 set -euo pipefail
+# The same in every language: a Mac's bash (3.2) counts the first byte of
+# "…" or "é" as a letter in a UTF-8 terminal.
+export LC_ALL=C
 
 REPO="Natsume911/Azeroth-Capital"
 WORKFLOW="ci.yml"
@@ -90,7 +96,13 @@ IDENTITY_NAME="Azeroth Capital Local Signing"
 # of such a letter counts as part of the name, and the script stops with
 # "unbound variable" (scripts/test_update_mac.py looks for it).
 say() { printf '%s\n' "$*"; }
-fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+TOLD=0
+DONE=0
+fail() { TOLD=1; printf 'Error: %s\n' "$*" >&2; exit 1; }
+# Nothing more to do, and nothing wrong.
+finished() { DONE=1; exit 0; }
+# An option's value, asked for before it is read.
+value() { [[ $# -ge 2 && -n "$2" ]] || fail "$1 needs a value after it."; }
 
 [[ "$(uname -s)" == "Darwin" ]] || fail "this script updates the macOS app and must run on a Mac."
 
@@ -106,17 +118,17 @@ WANTED=""
 PREVIOUS=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --version) WANTED="${2#v}"; shift 2 ;;
+    --version) value "$@"; WANTED="${2#v}"; shift 2 ;;
     --previous) PREVIOUS=1; shift ;;
-    --zip) ZIP="$2"; CI=1; shift 2 ;;
-    --dmg) DMG="$2"; shift 2 ;;
+    --zip) value "$@"; ZIP="$2"; CI=1; shift 2 ;;
+    --dmg) value "$@"; DMG="$2"; shift 2 ;;
     --ci) CI=1; shift ;;
     --no-provenance) PROVENANCE=0; shift ;;
-    --dest) DEST="$2"; shift 2 ;;
+    --dest) value "$@"; DEST="${2%/}"; shift 2 ;;
     --no-open) OPEN=0; shift ;;
     --force) FORCE=1; shift ;;
     --verify-only) VERIFY_ONLY=1; shift ;;
-    -h|--help) sed -n '2,66p' "$0"; exit 0 ;;
+    -h|--help) awk 'NR > 1 { if (!/^#/) exit; print }' "$0"; exit 0 ;;
     *) fail "unknown option: $1" ;;
   esac
 done
@@ -125,16 +137,70 @@ if [[ $CI == 1 && ( -n "$WANTED" || $PREVIOUS == 1 ) ]]; then
   fail "--version and --previous install releases; --ci and --zip install test builds."
 fi
 
-# Run from inside the app: update that copy of the app.
+# Whether the app at $1 can be replaced: it is this user's to remove, and
+# something can be written beside it (tried, for a moment: the permissions
+# alone do not say that a disk is read-only).
+replaceable() {
+  local probe
+  [[ ! -d "$1/Contents" || -w "$1/Contents" ]] || return 1
+  probe="$(mktemp -d "$(dirname "$1")/.azerothcapital.XXXXXX" 2>/dev/null)" || return 1
+  rmdir "$probe" 2>/dev/null || true
+}
+
+# Run from inside the app: update that copy of the app. Not when it runs
+# from its disk image, or from the read-only copy macOS makes of an app
+# opened in Downloads: the new version goes to Applications.
+RUNNING_AT=""
 if [[ -z "$DEST" ]]; then
+  DEST="/Applications/$APP_NAME"
   case "$0" in
-    *"/$APP_NAME/Contents/Resources/"*) DEST="${0%%/Contents/Resources/*}" ;;
-    *) DEST="/Applications/$APP_NAME" ;;
+    *"/$APP_NAME/Contents/Resources/"*)
+      RUNNING_AT="${0%%/Contents/Resources/*}"
+      if [[ "$RUNNING_AT" != */AppTranslocation/* ]] && replaceable "$RUNNING_AT"; then DEST="$RUNNING_AT"; fi ;;
   esac
 fi
+if [[ $VERIFY_ONLY == 0 ]]; then
+  replaceable "$DEST" || fail "this user cannot replace the app in $(dirname "$DEST"): nothing was changed. Ask an administrator of this Mac, or put the app in a folder of yours."
+  if [[ -n "$RUNNING_AT" && "$RUNNING_AT" != "$DEST" ]]; then
+    say "The app was opened from its disk image or from a folder where it cannot be replaced: the new version goes in Applications. Open it from there from now on."
+  fi
+fi
 
-TMP="$(mktemp -d -t azerothcapital-update)"
-trap 'rm -rf "$TMP"' EXIT
+# Where the app waits while it is replaced, and the new one before it takes
+# its place: beside it, so both moves are a rename.
+OLD="$DEST.previous"
+NEXT="$DEST.new"
+# The app this script quit, to open again if the update does not go through.
+QUIT=""
+TMP=""
+
+finish() {
+  local code=$?
+  trap - EXIT INT TERM HUP
+  set +e
+  # Taken away and not replaced: back in its place.
+  if [[ ! -d "$DEST" && -d "$OLD" ]]; then mv "$OLD" "$DEST"; fi
+  # (Not the code alone: a Mac's bash may say 0 after an error of its own.)
+  if [[ $DONE == 0 ]]; then
+    [[ $code != 0 ]] || code=1
+    if [[ $TOLD == 0 ]]; then printf 'Error: %s\n' "the update stopped before the end. The app is as it was: try again, or install it by hand from azerothcapital.com/download." >&2; fi
+    if [[ -n "$QUIT" ]]; then open "$QUIT"; fi
+  fi
+  if [[ $VERIFY_ONLY == 0 ]]; then rm -rf "$NEXT"; fi
+  if [[ -n "$TMP" ]]; then
+    if [[ -d "$TMP/mnt" ]]; then hdiutil detach "$TMP/mnt" -force -quiet >/dev/null 2>&1; fi
+    rm -rf "$TMP"
+  fi
+  exit "$code"
+}
+trap finish EXIT
+# Ctrl+C, or the Terminal window closed.
+trap 'fail "stopped. The app is as it was."' INT TERM HUP
+
+TMP="$(mktemp -d -t azerothcapital-update)" || fail "cannot make a temporary folder: is the disk full?"
+
+# An update cut short by the Mac shutting down: the app goes back first.
+if [[ ! -d "$DEST" && -d "$OLD" && $VERIFY_ONLY == 0 ]]; then mv "$OLD" "$DEST" || fail "cannot put $OLD back in its place."; fi
 
 plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
 
@@ -163,7 +229,7 @@ if [[ $VERIFY_ONLY == 1 ]]; then
   [[ -f "$ZIP" ]] || fail "--verify-only needs --zip FILE."
   provenance "$ZIP"
   say "Provenance verified: built by the CI of $REPO."
-  exit 0
+  finished
 fi
 
 # A version as a number that sorts: 0.8.0 -> 800, 1.2.10 -> 1002010.
@@ -227,8 +293,9 @@ if [[ $CI == 0 ]]; then
       if ! curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"; then
         # The latest release is out but its files are still being built (it
         # takes about half an hour): wait for them, up to an hour. Or GitHub
-        # cannot be reached.
-        curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep -q '"tag_name"' \
+        # cannot be reached. (Not grep -q: it leaves at the first match, and
+        # curl, cut short, would count as failed.)
+        curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep '"tag_name"' >/dev/null \
           || fail "cannot reach GitHub's releases: check the connection and try again."
         say "The latest version has just been published and GitHub is still building its files (about half an hour): waiting for them. Ctrl+C stops."
         WAITED=0
@@ -240,13 +307,12 @@ if [[ $CI == 0 ]]; then
         done
       fi
     fi
-    LINE="$(grep -E "^[0-9a-f]{64}  AzerothCapital-[0-9]+\.[0-9]+\.[0-9]+${DMG_SUFFIX}\.dmg\$" "$TMP/SHA256SUMS.txt" | head -1)"
+    LINE="$(grep -E "^[0-9a-f]{64}  AzerothCapital-[0-9]+\.[0-9]+\.[0-9]+${DMG_SUFFIX}\.dmg\$" "$TMP/SHA256SUMS.txt" | head -1 || true)"
     if [[ -n "$WANTED" && "$LINE" != *"AzerothCapital-${WANTED}${DMG_SUFFIX}.dmg" ]]; then
-      fail "the release of $WANTED lists no disk image of $WANTED for this Mac."
+      fail "version $WANTED has no disk image for this Mac's processor. Nothing was changed."
     fi
     if [[ -z "$LINE" ]]; then
-      [[ $INTEL == 1 ]] && fail "the latest release lists no disk image for Intel Macs (they have one from 0.14.3)."
-      fail "the latest release lists no disk image for the Mac."
+      fail "the latest version has no disk image for this Mac's processor yet. Nothing was changed: try again in an hour."
     fi
     SUM="${LINE%% *}"
     NAME="${LINE##* }"
@@ -259,7 +325,7 @@ if [[ $CI == 0 ]]; then
       if (( $(version_number "$INSTALLED_VERSION") == $(version_number "$RELEASE_VERSION") )); then
         say "(If it is a test build, --version $RELEASE_VERSION puts the release in its place.)"
       fi
-      exit 0
+      finished
     fi
     say "Downloading Azeroth Capital ${RELEASE_VERSION}…"
     curl -fL --retry 2 --progress-bar -o "$TMP/$NAME" "$BASE/$NAME" || fail "the download failed: try again."
@@ -287,18 +353,19 @@ if [[ $CI == 1 && -z "$ZIP" ]]; then
     say "  brew install gh        (or the installer from https://cli.github.com)"
     say "  gh auth login          (sign in with your GitHub account)"
     say "Then run this command again."
+    TOLD=1
     exit 1
   fi
   if ! gh auth status -h github.com >/dev/null 2>&1; then
     say "Sign in to GitHub (only once):"
-    gh auth login -h github.com -w
+    gh auth login -h github.com -w || fail "GitHub was not signed in to."
   fi
 
   say "Looking for the latest verified build…"
   RUN=""
   while read -r id number sha; do
     [[ -n "$id" ]] || continue
-    has="$(gh api "repos/$REPO/actions/runs/$id/artifacts" --jq ".artifacts[] | select(.name == \"$ARTIFACT\" and .expired == false) | .id" 2>/dev/null | head -1)"
+    has="$(gh api "repos/$REPO/actions/runs/$id/artifacts" --jq ".artifacts[] | select(.name == \"$ARTIFACT\" and .expired == false) | .id" 2>/dev/null | head -1 || true)"
     if [[ -n "$has" ]]; then RUN="$id"; RUN_NUMBER="$number"; RUN_SHA="$sha"; break; fi
   # Only pushes to this repository's own main: a pull request from a fork
   # whose branch is also called "main" is not a build of main.
@@ -310,10 +377,10 @@ if [[ $CI == 1 && -z "$ZIP" ]]; then
   if [[ -d "$DEST" ]]; then INSTALLED="$(plist "$DEST" CFBundleVersion)"; fi
   if [[ "$INSTALLED" == "$RUN_NUMBER" && $FORCE == 0 ]]; then
     say "You already have the latest version (build $RUN_NUMBER, $RUN_SHA)."
-    exit 0
+    finished
   fi
   say "Downloading build $RUN_NUMBER ($RUN_SHA)…"
-  gh run download "$RUN" -R "$REPO" -n "$ARTIFACT" -D "$TMP/download"
+  gh run download "$RUN" -R "$REPO" -n "$ARTIFACT" -D "$TMP/download" || fail "the download failed: try again."
   ZIP="$TMP/download/$ARTIFACT.zip"
   [[ -f "$ZIP" ]] || fail "archive not found: $ZIP"
   say "Checking where the build comes from…"
@@ -321,7 +388,7 @@ if [[ $CI == 1 && -z "$ZIP" ]]; then
 fi
 if [[ $CI == 1 ]]; then
   [[ -f "$ZIP" ]] || fail "archive not found: $ZIP"
-  ditto -x -k "$ZIP" "$TMP/new"
+  ditto -x -k "$ZIP" "$TMP/new" || fail "cannot open the archive."
 fi
 
 # ------------------------------------------------------------------ checks
@@ -358,7 +425,8 @@ xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
 # same to the Keychain from one version to the next): Gatekeeper's own check
 # must accept it, which also says Apple notarized it.
 DEVELOPER_ID=0
-if codesign -dvv "$NEW" 2>&1 | grep -q "^Authority=Developer ID Application:"; then
+codesign -dvv "$NEW" > "$TMP/signature" 2>&1 || true
+if grep -q "^Authority=Developer ID Application:" "$TMP/signature"; then
   DEVELOPER_ID=1
   spctl --assess --type execute "$NEW" 2>"$TMP/spctl.log" || {
     sed 's/^/  /' "$TMP/spctl.log" >&2 || true
@@ -420,13 +488,13 @@ local_sign() {
   codesign --force --options runtime --timestamp=none --entitlements "$TMP/entitlements.plist" \
     --sign "$hash" "$app" >> "$SIGN_LOG" 2>&1 || return 1
   codesign --verify --strict "$app" >> "$SIGN_LOG" 2>&1 || return 1
-  codesign -d --entitlements - --xml "$app" 2>> "$SIGN_LOG" | grep -q "com.apple.security.app-sandbox"
+  codesign -d --entitlements - --xml "$app" > "$TMP/entitlements.signed" 2>> "$SIGN_LOG" || return 1
+  grep -q "com.apple.security.app-sandbox" "$TMP/entitlements.signed"
 }
 
 if [[ $DEVELOPER_ID == 0 ]]; then
   mkdir -p "$TMP/signed"
-  ditto "$NEW" "$TMP/signed/$APP_NAME"
-  if local_sign "$TMP/signed/$APP_NAME"; then
+  if ditto "$NEW" "$TMP/signed/$APP_NAME" && local_sign "$TMP/signed/$APP_NAME"; then
     NEW="$TMP/signed/$APP_NAME"
   else
     say "Note: local signing failed, keeping the build's own signature (the Keychain may ask for permission again)."
@@ -435,27 +503,32 @@ if [[ $DEVELOPER_ID == 0 ]]; then
 fi
 
 # ----------------------------------------------------------------- replace
-if pgrep -f "$DEST/Contents/MacOS/AzerothCapital" >/dev/null 2>&1; then
+# Copied beside the app first, with the app still open: what can go wrong
+# there (a full disk) goes wrong before anything is touched.
+rm -rf "$NEXT" "$OLD" || fail "cannot remove what an earlier update left beside $DEST."
+ditto "$NEW" "$NEXT" || fail "cannot copy the new version in $(dirname "$DEST"): is the disk full? The app is as it was."
+
+for app in "$DEST" "$RUNNING_AT"; do
+  if [[ -z "$app" || "$app" == "$QUIT" ]] || ! pgrep -f "$app/Contents/MacOS/AzerothCapital" >/dev/null 2>&1; then continue; fi
   say "Quitting Azeroth Capital…"
+  QUIT="$app"
   osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
   for _ in $(seq 1 20); do
-    pgrep -f "$DEST/Contents/MacOS/AzerothCapital" >/dev/null 2>&1 || break
+    pgrep -f "$app/Contents/MacOS/AzerothCapital" >/dev/null 2>&1 || break
     sleep 0.5
   done
-  pkill -f "$DEST/Contents/MacOS/AzerothCapital" 2>/dev/null || true
-fi
+  pkill -f "$app/Contents/MacOS/AzerothCapital" 2>/dev/null || true
+done
 
-OLD="$DEST.previous"
-rm -rf "$OLD"
+# (`finish` puts the old one back when the new one does not take its place.)
 if [[ -d "$DEST" ]]; then
-  mv "$DEST" "$OLD" || fail "cannot replace $DEST: check the folder's permissions."
+  mv "$DEST" "$OLD" || fail "macOS did not let Terminal replace the app, which is as it was. Allow Terminal in System Settings, Privacy & Security, App Management, then try again."
 fi
-if ! ditto "$NEW" "$DEST"; then
-  rm -rf "$DEST"
-  [[ -d "$OLD" ]] && mv "$OLD" "$DEST"
-  fail "copy failed: the previous version has been restored."
-fi
-rm -rf "$OLD"
+mv "$NEXT" "$DEST" || fail "the new version could not take its place: the previous one is back."
+# From here on the new version is in: nothing left is a reason to fail.
+DONE=1
+rm -rf "$OLD" 2>/dev/null || true
 
 say "Azeroth Capital updated: $(plist "$DEST" CFBundleShortVersionString) (build $(plist "$DEST" CFBundleVersion))."
-if [[ $OPEN == 1 ]]; then open "$DEST"; fi
+if [[ $OPEN == 1 ]]; then open "$DEST" || say "Open it from $(dirname "$DEST")."; fi
+finished

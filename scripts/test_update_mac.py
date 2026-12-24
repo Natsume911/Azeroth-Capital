@@ -27,7 +27,7 @@ APP = "Azeroth Capital.app"
 TOOLS = {
     "uname": '[ "$1" = -m ] && echo arm64 || echo Darwin',
     "sysctl": "echo 0",
-    "mktemp": 'exec "@MKTEMP@" -d "@NET@/../tmp.XXXXXX"',
+    "mktemp": 'case "$2" in */*) exec "@MKTEMP@" "$@";; esac; exec "@MKTEMP@" -d "@NET@/../tmp.XXXXXX"',
     "PlistBuddy": 'exec "@PYTHON@" -I -c \'import plistlib,sys; print(plistlib.load(open(sys.argv[2],"rb"))[sys.argv[1].split(":")[1]])\' "$2" "$3"',
     "curl": '''out=""; url=""
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; --retry) shift 2;; -*) shift;; *) url="$1"; shift;; esac; done
@@ -42,14 +42,17 @@ esac
     "hdiutil": '''[ "$1" = attach ] || exit 0
 while [ $# -gt 1 ]; do [ "$1" = -mountpoint ] && mnt="$2"; shift; done
 cp -R "$(cat "$1")/." "$mnt/"''',
-    "ditto": 'cp -R "$1" "$2"',
+    # A tool refuses when the file @NET@/no-<tool> holds a word of its command.
+    "ditto": '[ -f "@NET@/no-ditto" ] && [[ "$*" == *"$(cat "@NET@/no-ditto")"* ]] && exit 1; cp -R "$1" "$2"',
+    "mv": '[ -f "@NET@/no-mv" ] && [[ "$1" == *"$(cat "@NET@/no-mv")" ]] && exit 1; exec "@MV@" "$@"',
     "codesign": 'case "$*" in *--xml*) echo com.apple.security.app-sandbox;; esac',
     "security": 'echo "SHA-1 hash: ABCD"',
     "shasum": 'exec "@PYTHON@" -I -c \'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest(), sys.argv[1])\' "$3"',
     "xattr": "exit 0",
     "spctl": "exit 0",
-    "osascript": "exit 0",
-    "pgrep": "exit 1",
+    # @NET@/running: the app is open.
+    "osascript": 'rm -f "@NET@/running"',
+    "pgrep": '[ -f "@NET@/running" ]',
     "pkill": "exit 1",
     "gh": "exit 1",
     "open": 'echo "$1" >> "@NET@/opened"',
@@ -92,7 +95,7 @@ class Update(unittest.TestCase):
         os.makedirs(tools)
         for name, body in TOOLS.items():
             path = os.path.join(tools, name)
-            for a, b in (("@NET@", self.net), ("@PYTHON@", shutil.which("python3")), ("@MKTEMP@", shutil.which("mktemp"))):
+            for a, b in (("@NET@", self.net), ("@PYTHON@", shutil.which("python3")), ("@MKTEMP@", shutil.which("mktemp")), ("@MV@", shutil.which("mv"))):
                 body = body.replace(a, b)
             with open(path, "w", encoding="utf-8") as f:
                 f.write("#!/bin/bash\n" + body + "\n")
@@ -117,18 +120,40 @@ class Update(unittest.TestCase):
         with open(self.script, "w", encoding="utf-8") as f:
             f.write(text.replace("/usr/libexec/PlistBuddy", "PlistBuddy"))
 
-    def update(self, installed, *args):
+    def put(self, name, text):
+        with open(os.path.join(self.net, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def lines(self, name):
+        """What a stand-in wrote (`opened`, `asked`), line by line."""
+        try:
+            with open(os.path.join(self.net, name), encoding="utf-8") as f:
+                return f.read().splitlines()
+        except FileNotFoundError:
+            return []
+
+    def version(self, app):
+        with open(os.path.join(app, "Contents", "Info.plist"), "rb") as f:
+            return plistlib.load(f)["CFBundleShortVersionString"]
+
+    def update(self, installed, *args, running=False, script=None):
         """The version there after the command, and what it said, the same in
         every locale."""
         said = set()
         for kind in self.kinds:
             shutil.rmtree(self.dest, ignore_errors=True)
+            for name in ("opened", "asked"):
+                if self.lines(name):
+                    os.remove(os.path.join(self.net, name))
             bundle(self.dest, installed, "277")
-            r = subprocess.run(["bash", self.script, "--dest", self.dest, *args], env={**os.environ, **kind, "PATH": self.path},
+            if running:
+                self.put("running", "")
+            where = [] if script else ["--dest", self.dest]
+            r = subprocess.run(["bash", script or self.script, *where, *args], env={**os.environ, **kind, "PATH": self.path},
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
-            with open(os.path.join(self.dest, "Contents", "Info.plist"), "rb") as f:
-                version = plistlib.load(f)["CFBundleShortVersionString"]
-            said.add((r.returncode, version, r.stdout.decode("utf-8", "replace")))
+            said.add((r.returncode, self.version(self.dest), r.stdout.decode("utf-8", "replace")))
+            # Nothing is left beside the app, whatever happened.
+            self.assertEqual([n for n in os.listdir(os.path.dirname(self.dest)) if n.startswith((APP + ".", "tmp.", ".azeroth"))], [])
         self.assertEqual(len(said), 1, said)
         return said.pop()
 
@@ -138,8 +163,7 @@ class Update(unittest.TestCase):
         self.assertIn("Downloading Azeroth Capital 0.21.0…", said)
         self.assertIn("Checksum verified.", said)
         self.assertIn("Azeroth Capital updated: 0.21.0", said)
-        with open(os.path.join(self.net, "opened"), encoding="utf-8") as f:
-            self.assertEqual(f.readline().strip(), self.dest)
+        self.assertEqual(self.lines("opened"), [self.dest])
 
     def test_one_version_and_the_one_before(self):
         code, version, said = self.update("0.21.0", "--version", "0.20.0")
@@ -164,6 +188,81 @@ class Update(unittest.TestCase):
         code, version, said = self.update("0.20.0")
         self.assertEqual((code, version), (1, "0.20.0"), said)
         self.assertIn("does not match the release's checksum", said)
+
+    def test_a_release_without_this_macs_image_says_so(self):
+        """One processor's image alone: the other's build had no Mac to run on."""
+        with open(os.path.join(self.net, "0.21.0", "SHA256SUMS.txt"), "w", encoding="utf-8") as f:
+            f.write(f"{'0' * 64}  AzerothCapital-0.21.0-intel.dmg\n")
+        for args in ((), ("--version", "0.21.0")):
+            code, version, said = self.update("0.20.0", *args, running=True)
+            self.assertEqual((code, version), (1, "0.20.0"), said)
+            self.assertIn("no disk image for this Mac's processor", said)
+            # The app was never quit.
+            self.assertEqual((self.lines("opened"), os.path.exists(os.path.join(self.net, "running"))), ([], True))
+
+    def test_an_app_that_cannot_be_replaced_is_back_and_open(self):
+        """The folder refuses the old app's move, then the new one's."""
+        for refused, words in ((APP, "App Management"), (APP + ".new", "the previous one is back")):
+            self.put("no-mv", refused)
+            code, version, said = self.update("0.20.0", running=True)
+            self.assertEqual((code, version), (1, "0.20.0"), said)
+            self.assertIn(words, said)
+            self.assertEqual(self.lines("opened"), [self.dest], said)
+
+    def test_a_full_disk_stops_before_the_app_is_quit(self):
+        self.put("no-ditto", APP + ".new")
+        code, version, said = self.update("0.20.0", running=True)
+        self.assertEqual((code, version), (1, "0.20.0"), said)
+        self.assertIn("is the disk full?", said)
+        self.assertNotIn("Quitting", said)
+        self.assertEqual(self.lines("opened"), [])
+
+    def test_a_stop_nobody_foresaw_says_so(self):
+        """A tool that fails where the script has no words of its own."""
+        with open(os.path.join(self.tmp, "bin", "mkdir"), "w", encoding="utf-8") as f:
+            f.write("#!/bin/bash\nexit 1\n")
+        os.chmod(os.path.join(self.tmp, "bin", "mkdir"), 0o755)
+        code, version, said = self.update("0.20.0")
+        self.assertEqual((code, version), (1, "0.20.0"), said)
+        self.assertEqual([x for x in said.splitlines() if x.startswith("Error: ")],
+                         ["Error: the update stopped before the end. The app is as it was: try again, or install it by hand from azerothcapital.com/download."])
+
+    def test_a_place_that_cannot_be_written_is_refused_before_the_download(self):
+        r = subprocess.run(["bash", self.script, "--dest", os.path.join(self.tmp, "nowhere", APP)], env={**os.environ, "PATH": self.path},
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(b"cannot replace the app in", r.stdout)
+        self.assertEqual(self.lines("asked"), [])
+
+    def test_an_app_opened_from_downloads_goes_to_applications(self):
+        """macOS runs it from a read-only copy, and the script with it."""
+        copy = os.path.join(self.tmp, "AppTranslocation", "1A2B", "d", APP)
+        bundle(copy, "0.20.0", "277")
+        script = os.path.join(copy, "Contents", "Resources", "update-mac.sh")
+        os.makedirs(os.path.dirname(script))
+        with open(self.script, encoding="utf-8") as f:
+            text = f.read()
+        applications = os.path.join(self.tmp, "Applications")
+        os.makedirs(applications)
+        self.assertIn('DEST="/Applications/$APP_NAME"', text)
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(text.replace('DEST="/Applications/$APP_NAME"', f'DEST="{applications}/$APP_NAME"'))
+        self.dest = os.path.join(applications, APP)
+        code, version, said = self.update("0.19.0", running=True, script=script)
+        self.assertEqual((code, version, self.version(copy)), (0, "0.21.0", "0.20.0"), said)
+        self.assertIn("the new version goes in Applications", said)
+        self.assertEqual(self.lines("opened"), [self.dest])
+
+    def test_an_update_cut_short_is_put_back(self):
+        """The Mac went off between the two moves: only the old app is there."""
+        bundle(self.dest + ".previous", "0.20.0", "277")
+        r = subprocess.run(["bash", self.script, "--dest", self.dest, "--version", "0.99.0"], env={**os.environ, "PATH": self.path},
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        self.assertEqual((r.returncode, self.version(self.dest)), (1, "0.20.0"), r.stdout)
+
+    def test_an_option_without_its_value(self):
+        code, version, said = self.update("0.20.0", "--version")
+        self.assertEqual((code, version, said), (1, "0.20.0", "Error: --version needs a value after it.\n"))
 
 
 class Names(unittest.TestCase):
