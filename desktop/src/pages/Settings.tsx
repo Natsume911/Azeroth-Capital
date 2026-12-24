@@ -121,6 +121,9 @@ function addonState(app: AppState, d: AddonDiagnosticsInfo | null): { tone: Tone
   }
 }
 
+/** In place of "/reload in game" while the game has to be restarted (the banner's words). */
+const restartFirst = () => L("Addon aggiornato con file nuovi: chiudi e riapri WoW.", "Addon updated with new files: quit and restart WoW.");
+
 function sourceShort(slug: string | null): string {
   switch (slug) {
     case "umbral":
@@ -342,7 +345,13 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
           <SettingRow
             label={L("Autodiagnosi", "Self-test")}
             help={L("L'addon fa l'autodiagnosi a ogni login: il rapporto arriva qui al primo /reload o logout.", "The addon runs its self-test at each login: the report arrives here at the first /reload or logout.")}
-            helper={earlier ? L("Rapporto di un addon precedente: in gioco /reload.", "Report from an earlier addon: /reload in game.") : undefined}
+            helper={
+              !earlier
+                ? undefined
+                : app.game_restart_needed
+                  ? restartFirst()
+                  : L("Rapporto di un addon precedente: in gioco /reload.", "Report from an earlier addon: /reload in game.")
+            }
             helperTone="caution"
             helperTitle={
               earlier
@@ -374,7 +383,7 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
         </SettingRow>
         <SettingRow
           label={L("Esporta all'addon", "Export to the addon")}
-          helper={!folder ? NEEDS_FOLDER() : app.demo ? NOT_IN_DEMO() : L("Prezzi e liste per l'addon: poi /reload in gioco.", "Prices and lists for the addon: then /reload in game.")}
+          helper={!folder ? NEEDS_FOLDER() : app.demo ? NOT_IN_DEMO() : app.game_restart_needed ? restartFirst() : L("Prezzi e liste per l'addon: poi /reload in gioco.", "Prices and lists for the addon: then /reload in game.")}
         >
           <button class="btn" disabled={!folder || app.demo} onClick={() => void act(() => call("app.export_addon_data", { character_id: null }))}>
             {L("Esporta ora", "Export now")}

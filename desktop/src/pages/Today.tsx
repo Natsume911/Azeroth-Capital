@@ -1098,6 +1098,16 @@ function setupMove(need: "prices" | "addon"): { what: string; why: string; where
       button: { title: L("Aggiorna", "Refresh"), run: refreshNow },
     };
   }
+  // An old addon the app could not replace by itself is updated, not installed.
+  const addon = store.app?.addon_status;
+  if (addon === "outdated" || addon === "world_missing") {
+    return {
+      what: L("Aggiorna l'addon", "Update the addon"),
+      why: addon === "outdated" ? L("Quello nel gioco è più vecchio di quello dell'app.", "The one in the game is older than the app's.") : L("Manca il catalogo del mondo: aggiorna l'addon.", "The world catalogue is missing: update the addon."),
+      where: L("qui nell'app", "here in the app"),
+      button: { title: L("Aggiorna", "Update"), run: () => void act(connectGame) },
+    };
+  }
   return {
     what: L("Installa l'addon", "Install the addon"),
     why: L("L'addon legge oro, borse, banca e ricette dei tuoi personaggi.", "The addon reads your characters' gold, bags, bank and recipes."),

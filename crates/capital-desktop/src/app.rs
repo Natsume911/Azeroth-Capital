@@ -9,7 +9,7 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -144,7 +144,14 @@ pub struct Desktop {
     prefs: Mutex<Prefs>,
     notified: Mutex<HashSet<String>>,
     syncing: AtomicBool,
-    addon_checked: AtomicBool,
+    /// When the addon in the game is compared with the app's (None: done
+    /// for this launch).
+    addon_check: Mutex<Option<Instant>>,
+    /// A refresh asked while one was running (`force` or not): it runs
+    /// when that one ends.
+    asked: Mutex<Option<bool>>,
+    /// Downloads failed in a row: the next is tried sooner.
+    failures: AtomicU32,
     /// Held while the addon's data is written: one at a time, so what was
     /// asked last is what the game reads.
     exporting: Mutex<()>,
@@ -190,6 +197,26 @@ fn doing_of(method: &str) -> &'static str {
 
 fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// How long after a failed update of the addon it is tried again.
+const ADDON_RETRY: Duration = Duration::from_secs(10 * 60);
+
+/// Minutes to the next automatic refresh: the interval set; sooner after
+/// `failures` downloads failed in a row (5, 10, 20, 40, never more than the
+/// interval).
+fn minutes_to_refresh(interval: u32, failures: u32) -> u32 {
+    let interval = interval.max(15);
+    match failures {
+        0 => interval,
+        n => interval.min(5 << (n - 1).min(10)),
+    }
+}
+
+/// Which prices a refresh is for: the market, the source, the sales figures.
+fn prices_of(s: &AppState) -> [String; 5] {
+    let (source, sales) = s.settings.as_ref().map(|s| (s.source.clone(), s.tk_sales)).unwrap_or_default();
+    [s.market.region.clone(), s.market.ruleset.clone(), s.market.house.clone(), source, sales.to_string()]
 }
 
 fn mtime(p: &Path) -> Option<i64> {
@@ -363,7 +390,9 @@ impl Desktop {
             prefs: Mutex::new(prefs),
             notified: Mutex::new(HashSet::new()),
             syncing: AtomicBool::new(false),
-            addon_checked: AtomicBool::new(false),
+            addon_check: Mutex::new(Some(Instant::now())),
+            asked: Mutex::new(None),
+            failures: AtomicU32::new(0),
             exporting: Mutex::new(()),
             stop: AtomicBool::new(false),
             next_refresh: Mutex::new(None),
@@ -396,9 +425,9 @@ impl Desktop {
                     me.refresh(false);
                 } else {
                     me.update(|s| s.show_onboarding = true);
+                    me.schedule_refresh();
                 }
                 me.reload();
-                me.schedule_refresh();
                 // A newer release is looked for a minute after start, then daily;
                 // the housekeeping (and the copy of the day) runs daily too.
                 let mut next_update_check = Instant::now() + Duration::from_secs(60);
@@ -420,7 +449,6 @@ impl Desktop {
                     let due = me.next_refresh.lock().unwrap().is_some_and(|t| Instant::now() >= t);
                     if due {
                         me.refresh(false);
-                        me.schedule_refresh();
                     }
                 }
             })
@@ -544,10 +572,19 @@ impl Desktop {
         }
     }
 
+    /// The next automatic refresh, from now.
     fn schedule_refresh(&self) {
-        let minutes = self.state().settings.map(|s| s.refresh_interval_minutes).unwrap_or(60).max(15);
-        *self.next_refresh.lock().unwrap() = Some(Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
-        let at = now() + i64::from(minutes) * 60;
+        self.refresh_in(self.minutes_to_refresh() * 60);
+    }
+
+    fn minutes_to_refresh(&self) -> u32 {
+        let interval = self.state().settings.map(|s| s.refresh_interval_minutes).unwrap_or(60);
+        minutes_to_refresh(interval, self.failures.load(Ordering::Relaxed))
+    }
+
+    fn refresh_in(&self, seconds: u32) {
+        *self.next_refresh.lock().unwrap() = Some(Instant::now() + Duration::from_secs(u64::from(seconds)));
+        let at = now() + i64::from(seconds);
         self.update(|s| s.next_refresh_at = Some(at));
     }
 
@@ -556,11 +593,14 @@ impl Desktop {
     /// Downloads prices (each source's own limits respected), the other
     /// houses, the recipe catalogue and history (daily), profiles and the
     /// Adventure Guide with Battle.net keys; then reloads, and writes the
-    /// addon's data when prices changed.
-    pub fn refresh(&self, force: bool) {
+    /// addon's data when prices changed. Asked while one runs, it runs when
+    /// that one ends (another market chosen meanwhile has its prices too).
+    pub fn refresh(&self, mut force: bool) {
         {
             let mut s = self.state.lock().unwrap();
             if s.busy {
+                let mut asked = self.asked.lock().unwrap();
+                *asked = Some(force || *asked == Some(true));
                 return;
             }
             if s.demo {
@@ -573,12 +613,49 @@ impl Desktop {
             s.version += 1;
         }
         self.changed.notify_all();
+        loop {
+            let st = self.state();
+            let (market, asked_for) = (st.market.clone(), prices_of(&st));
+            let (failed, export) = self.download(market.clone(), force);
+            // A refresh asked meanwhile: for the same prices again only if
+            // they did not come and the player insists. (Under the state's
+            // lock: one asked now is either seen here or finds the app free
+            // and runs by itself.)
+            let mut again = None;
+            self.update(|s| {
+                again = self.asked.lock().unwrap().take().filter(|f| !s.demo && (prices_of(s) != asked_for || (failed && *f)));
+                s.busy = again.is_some();
+            });
+            self.reload();
+            let st = self.state();
+            // (The played character's house may be another of the same
+            // economy: its prices came too. Another economy has its own.)
+            let same_economy = st.market.region == market.region && st.market.ruleset == market.ruleset;
+            if export && same_economy && st.auto_sync && self.addon_installed() && self.export_addon_data(None, true).is_ok() {
+                self.addon_ready(Some((
+                    format!("{} {}", st.status, self.t("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game.")),
+                    format!("{} {}", st.status, self.t("Dati per l'addon pronti: chiudi e riapri WoW.", "Data for the addon ready: quit and restart WoW.")),
+                )));
+            }
+            match again {
+                Some(f) => force = f,
+                None => return,
+            }
+        }
+    }
+
+    /// One download of [`Desktop::refresh`] and what follows it: whether it
+    /// failed, and whether new prices came. The next automatic one is set.
+    fn download(&self, market: MarketId, force: bool) -> (bool, bool) {
         let engine = self.engine();
-        let market = self.state().market;
         let credentials = self.host.credentials();
         self.status(self.t("Aggiornamento del mercato…", "Refreshing the market…"));
         let mut export = false;
-        match engine.refresh_market(market.clone(), credentials.clone(), force) {
+        // How long the source still asks to wait: nothing was downloaded.
+        let mut wait = None;
+        let result = engine.refresh_market(market.clone(), credentials.clone(), force);
+        let failed = result.is_err();
+        match result {
             Ok(r) => {
                 let text = match r.outcome.as_str() {
                     "updated" => {
@@ -587,7 +664,8 @@ impl Desktop {
                     }
                     "not_modified" => self.t("Nessun dato più recente.", "No newer data."),
                     _ => {
-                        let mins = r.next_allowed_at.map(|t| ((t - now()).max(0) + 59) / 60).unwrap_or(0);
+                        wait = r.next_allowed_at.map(|t| (t - now()).max(0));
+                        let mins = (wait.unwrap_or(0) + 59) / 60;
                         self.tf("Prossimo aggiornamento: tra {mins} min.", "Next update: in {mins} min.", &[("mins", &mins)])
                     }
                 };
@@ -619,17 +697,32 @@ impl Desktop {
                 self.fail(&e.into(), "refresh");
             }
         }
-        self.update(|s| s.busy = false);
-        self.reload();
-        let st = self.state();
-        if export && st.auto_sync && self.addon_installed() && self.export_addon_data(None, true).is_ok() {
-            let text = format!("{} {}", st.status, self.t("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game."));
-            let at = now();
-            self.update(|s| {
-                s.status = text;
-                s.addon_ready_at = Some(at);
-            });
+        match wait {
+            None => {
+                let failures = if failed { self.failures.load(Ordering::Relaxed).saturating_add(1) } else { 0 };
+                self.failures.store(failures, Ordering::Relaxed);
+                self.schedule_refresh();
+            }
+            // Too early for the timer: as soon as the source allows. (The
+            // player's click leaves the timer where it is.)
+            Some(seconds) if !force || self.state().next_refresh_at.is_none() => self.refresh_in((seconds.max(60) as u32).min(self.minutes_to_refresh() * 60)),
+            Some(_) => {}
         }
+        (failed, export)
+    }
+
+    /// The addon's data was written: Today says that /reload loads it, and
+    /// so does the status line (`said`: its words, then those for a game
+    /// that has to be restarted, which never speak of /reload: it is not
+    /// enough, and Today says nothing then).
+    fn addon_ready(&self, said: Option<(String, String)>) {
+        let at = now();
+        self.update(|s| {
+            s.addon_ready_at = (!s.game_restart_needed).then_some(at);
+            if let Some((reload, restart)) = said {
+                s.status = if s.game_restart_needed { restart } else { reload };
+            }
+        });
     }
 
     /// The pages reload; new alerts become notifications.
@@ -697,7 +790,7 @@ impl Desktop {
         s.wow_path = Some(path);
         engine.save_settings(s)?;
         self.load_settings();
-        self.addon_checked.store(false, Ordering::Relaxed);
+        *self.addon_check.lock().unwrap() = Some(Instant::now());
         self.check_game();
         Ok(())
     }
@@ -743,11 +836,14 @@ impl Desktop {
             self.fail(&ApiError::invalid(r.warnings.join("\n")), "import");
         }
         // A restart was needed for an addon with new files: the first
-        // report from that addon with every file loaded clears it.
+        // report from that addon with every file loaded clears it. (The
+        // save of a /reload comes from the old addon, still in memory.)
         if self.state().game_restart_needed {
             if let Ok(Some(d)) = engine.addon_diagnostics() {
                 let all_files = !d.checks.iter().any(|c| !c.ok && c.detail.as_deref().unwrap_or("").contains(".lua"));
-                if all_files && d.addon_build.is_some() {
+                // (A build of one's own carries the addon as it is, "dev".)
+                let ours = self.state().addon_build.unwrap_or_else(|| "dev".into());
+                if all_files && d.addon_build == Some(ours) {
                     self.prefs.lock().unwrap().game_restart_needed = false;
                     self.save_prefs();
                     self.update(|s| s.game_restart_needed = false);
@@ -781,6 +877,7 @@ impl Desktop {
             s.status = text;
             if restart {
                 s.game_restart_needed = true;
+                s.addon_ready_at = None;
             }
         });
         if !quiet {
@@ -810,16 +907,19 @@ impl Desktop {
         let zones = engine.zones().unwrap_or_default();
         let r = engine.export_addon_data(folder, market, character_id, zones)?;
         if !quiet {
-            let text = self.tf(
-                "Esportati {prices} prezzi, {lines} righe di spesa, {routes} percorsi. Fai /reload in gioco.",
-                "Exported {prices} prices, {lines} shopping lines, {routes} routes. /reload in game.",
-                &[("prices", &r.priced_items), ("lines", &r.shopping_lines), ("routes", &r.routes)],
-            );
-            let at = now();
-            self.update(|s| {
-                s.status = text;
-                s.addon_ready_at = Some(at);
-            });
+            let values: [(&str, &dyn std::fmt::Display); 3] = [("prices", &r.priced_items), ("lines", &r.shopping_lines), ("routes", &r.routes)];
+            self.addon_ready(Some((
+                self.tf(
+                    "Esportati {prices} prezzi, {lines} righe di spesa, {routes} percorsi. Fai /reload in gioco.",
+                    "Exported {prices} prices, {lines} shopping lines, {routes} routes. /reload in game.",
+                    &values,
+                ),
+                self.tf(
+                    "Esportati {prices} prezzi, {lines} righe di spesa, {routes} percorsi. Chiudi e riapri WoW.",
+                    "Exported {prices} prices, {lines} shopping lines, {routes} routes. Quit and restart WoW.",
+                    &values,
+                ),
+            )));
         }
         Ok(r)
     }
@@ -838,21 +938,36 @@ impl Desktop {
         if st.demo || self.syncing.swap(true, Ordering::Acquire) {
             return;
         }
-        if !self.addon_checked.swap(true, Ordering::Relaxed) {
+        let check = {
+            let mut at = self.addon_check.lock().unwrap();
+            let due = at.is_some_and(|t| Instant::now() >= t);
+            if due {
+                *at = None;
+            }
+            due
+        };
+        if check {
             if let Some(source) = self.host.bundled_addon() {
                 let state = addon_state(source.to_string_lossy().into_owned(), folder.clone());
                 self.update(|s| s.addon_status = state.clone());
                 // (An addon without the world catalogue the app carries is
                 // updated too: it gets the catalogue.)
-                if (state == "outdated" || state == "world_missing") && self.install_addon(true).is_ok() && self.export_addon_data(None, true).is_ok() {
-                    // (Today says /reload loads it, or the restart it needs:
-                    // the status line soon speaks of the download.)
-                    let at = now();
-                    self.update(|s| {
-                        if !s.game_restart_needed {
-                            s.addon_ready_at = Some(at);
+                if state == "outdated" || state == "world_missing" {
+                    match self.install_addon(true) {
+                        // (Today says /reload loads it, or the restart it
+                        // needs: the status line soon speaks of the download.)
+                        Ok(_) => {
+                            if self.export_addon_data(None, true).is_ok() {
+                                self.addon_ready(None);
+                            }
                         }
-                    });
+                        // The old one stays in the game: said, and tried
+                        // again (a file held open is let go sooner or later).
+                        Err(e) => {
+                            self.fail(&e, "install");
+                            *self.addon_check.lock().unwrap() = Some(Instant::now() + ADDON_RETRY);
+                        }
+                    }
                 }
             } else {
                 // Without a bundled addon, whether it is there at all.
@@ -862,7 +977,9 @@ impl Desktop {
         }
         let ready = st.addon_ready_at;
         if st.auto_sync || ready.is_some() {
-            let saved = find_saved_variables(folder).iter().filter_map(|p| mtime(Path::new(p))).max();
+            // (A time still to come is of a clock that was ahead: neither a
+            // save nor the last one read is waited for until then.)
+            let saved = find_saved_variables(folder).iter().filter_map(|p| mtime(Path::new(p))).filter(|t| *t <= now()).max();
             // The game saved after the addon's data was written: it has
             // loaded it (/reload), or loads it at the next login.
             if let Some(t) = saved.filter(|t| ready.is_some_and(|r| *t > r)) {
@@ -872,7 +989,7 @@ impl Desktop {
                     }
                 });
             }
-            let last = self.prefs.lock().unwrap().last_game_sync;
+            let last = self.prefs.lock().unwrap().last_game_sync.filter(|l| *l <= now());
             if let Some(saved) = saved.filter(|t| st.auto_sync && last.map_or(true, |l| *t > l) && now() - *t > 3) {
                 // The same file is never retried: a broken one says so once.
                 self.prefs.lock().unwrap().last_game_sync = Some(saved);
@@ -1008,6 +1125,11 @@ impl Desktop {
             return Err(ApiError::invalid(self.t("Esci dalla demo per ripristinare i tuoi dati.", "Leave the demo to restore your data.")));
         }
         let before = self.engine().restore_backup(name.to_string())?;
+        // The game's save on disk may be newer than the copy: the next
+        // check reads it again.
+        self.prefs.lock().unwrap().last_game_sync = None;
+        self.save_prefs();
+        self.update(|s| s.last_game_sync = None);
         self.load_settings();
         self.schedule_refresh();
         self.reload();
@@ -1602,6 +1724,15 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn a_failed_download_is_tried_sooner_never_later_than_the_interval() {
+        let waits = |interval| [0, 1, 2, 3, 4, 5, 6, 99].map(|failures| minutes_to_refresh(interval, failures));
+        assert_eq!(waits(60), [60, 5, 10, 20, 40, 60, 60, 60]);
+        assert_eq!(waits(15), [15, 5, 10, 15, 15, 15, 15, 15]);
+        assert_eq!(waits(24 * 60), [1440, 5, 10, 20, 40, 80, 160, 1440]);
+        assert_eq!(minutes_to_refresh(0, 0), 15);
     }
 
     #[test]

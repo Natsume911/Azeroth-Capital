@@ -425,7 +425,94 @@ fn failures_in_plain_words_and_the_addon_notice() {
         let st = d.state();
         assert!(st.game_restart_needed);
         assert_eq!(st.status, "Addon updated with new files: quit and restart WoW.");
+        assert!(st.addon_ready_at.is_none());
     }
+    // Until then nothing says that /reload is enough...
+    d.call("app.export_addon_data", &json!({ "character_id": null })).unwrap();
+    let st = d.state();
+    assert!(st.addon_ready_at.is_none());
+    assert!(st.status.starts_with("Exported ") && st.status.ends_with(" routes. Quit and restart WoW."), "{}", st.status);
+    // ...and the save of a /reload, written by the old addon still in the
+    // game's memory, does not take the notice away: the new one's does.
+    let ours = st.addon_build.unwrap_or_else(|| "dev".into());
+    let save = std::fs::read_to_string(root().join("fixtures/addon_harness_output.lua")).unwrap();
+    let from = |build: &str| save.replacen("[\"b\"] = \"dev\"", &format!("[\"b\"] = \"{build}\""), 1);
+    std::fs::write(&sv, from("412-0abc123")).unwrap();
+    d.call("app.import_game", &json!({})).unwrap();
+    assert!(d.state().game_restart_needed, "a report of the addon before");
+    std::fs::write(&sv, from(&ours)).unwrap();
+    d.call("app.import_game", &json!({})).unwrap();
+    assert!(!d.state().game_restart_needed);
+    d.call("app.export_addon_data", &json!({ "character_id": null })).unwrap();
+    assert!(d.state().addon_ready_at.is_some() && d.state().status.ends_with(" routes. /reload in game."));
+}
+
+/// The automatic sync after the computer's clock was ahead (the last sync
+/// is still to come), and after a copy older than the game's save is put
+/// back: the save on disk is read.
+#[test]
+fn a_save_is_read_after_a_wrong_clock_and_after_a_copy_put_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let forever = game(tmp.path());
+    let data = tmp.path().join("data");
+    let host = Arc::new(TestHost { data: data.clone(), addon: root().join("addon/AzerothCapital"), credentials: Mutex::new(None), notified: Mutex::new(Vec::new()), channels: Vec::new(), save_to: None });
+    let now = std::time::SystemTime::now();
+    let secs = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let sv = forever.join("WTF/Account/ACC/SavedVariables/AzerothCapital.lua");
+    let saved = now - Duration::from_secs(60);
+    std::fs::File::options().write(true).open(&sv).unwrap().set_modified(saved).unwrap();
+    // Another account's save, written while the clock was ahead: it does
+    // not hide the one just made.
+    let other = forever.join("WTF/Account/OTHER/SavedVariables/AzerothCapital.lua");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    std::fs::copy(&sv, &other).unwrap();
+    std::fs::File::options().write(true).open(&other).unwrap().set_modified(now + Duration::from_secs(3 * 86_400)).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("desktop.json"), json!({ "auto_sync": true, "last_game_sync": secs(now) + 3 * 86_400, "game_restart_needed": false }).to_string()).unwrap();
+
+    let d = Desktop::open(host).unwrap();
+    let characters = |d: &Arc<Desktop>| d.call("characters", &json!({})).unwrap().as_array().unwrap().len();
+    let copy = d.call("backup_now", &json!({})).unwrap()["name"].as_str().unwrap().to_string();
+    d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
+    assert!(characters(&d) > 0, "the save is read");
+    assert_eq!(d.state().last_game_sync, Some(secs(saved)));
+
+    d.call("app.restore_backup", &json!({ "name": copy })).unwrap();
+    assert_eq!(characters(&d), 0);
+    // (The folder is a setting: the copy is from before it was chosen.)
+    d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
+    assert!(characters(&d) > 0, "the save on disk is read again");
+}
+
+/// An update of the addon that cannot be written says so, and the state
+/// keeps the addon as the old one it is.
+#[test]
+fn an_addon_that_cannot_be_updated_says_so() {
+    let tmp = tempfile::tempdir().unwrap();
+    let forever = game(tmp.path());
+    let host = Arc::new(TestHost { data: tmp.path().join("data"), addon: root().join("addon/AzerothCapital"), credentials: Mutex::new(None), notified: Mutex::new(Vec::new()), channels: Vec::new(), save_to: None });
+    let d = Desktop::open(host).unwrap();
+    let mut s = d.state().settings.unwrap();
+    s.language = "en".into();
+    d.call("app.save_settings", &json!({ "settings": s })).unwrap();
+    d.call("app.set_auto_sync", &json!({ "on": false })).unwrap();
+    d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
+    d.call("app.install_addon", &json!({})).unwrap();
+    let addons = forever.join("Interface/AddOns");
+    let core = addons.join("AzerothCapital/Core.lua");
+    std::fs::write(&core, "-- an older one").unwrap();
+    // A file where the old addon goes while the new one takes its place.
+    let held = addons.join(".AzerothCapital.old");
+    std::fs::write(&held, "x").unwrap();
+    d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
+    let st = d.state();
+    assert_eq!((st.addon_status.as_str(), st.status.as_str()), ("outdated", "Installing the addon did not work. Try again in a moment."));
+    assert!(st.error.is_none() && st.addon_ready_at.is_none());
+    // Not at every look at the game: a little later.
+    std::fs::remove_file(&held).unwrap();
+    d.check_game();
+    assert_eq!(d.state().addon_status, "outdated");
+    assert_eq!(std::fs::read_to_string(&core).unwrap(), "-- an older one");
 }
 
 /// Today's goal card (desktop/src/pages/ZeroGoal.tsx) through the calls
