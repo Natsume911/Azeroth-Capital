@@ -100,6 +100,10 @@ the app speaks German, and otherwise says so.
    in `i18n/complete.json`: from then on a key it misses fails the check.
    Add it to `BETA` and `Lang.beta` until a native speaker has reviewed it.
 
+6. Add the code to `CFBundleLocalizations` in `apple/Support/Info.plist`, so
+   that macOS speaks it too in the app's menus and panels
+   (`scripts/test_app_rules.py` checks it).
+
 The language then shows in every picker and is chosen automatically on a
 German client or system. Nothing else changes in the code.
 

@@ -3,11 +3,14 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>it</string>
+	<string>en</string>
 	<key>CFBundleLocalizations</key>
 	<array>
-		<string>it</string>
 		<string>en</string>
+		<string>it</string>
+		<string>de</string>
+		<string>es</string>
+		<string>fr</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Azeroth Capital</string>

@@ -51,6 +51,8 @@ python3 -I scripts/test_calendar_news.py
 python3 -I scripts/test_workflows.py
 echo "==> The Mac's update script, start to end on an invented release"
 python3 -I scripts/test_update_mac.py
+echo "==> The Mac app's rules, and the languages it declares"
+python3 -I scripts/test_app_rules.py
 echo "==> The promise about the player's data, true wherever it is written"
 python3 -I scripts/test_promises.py
 

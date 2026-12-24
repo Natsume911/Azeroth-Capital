@@ -168,6 +168,10 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       - name: Xcode version
         run: xcodebuild -version && swift --version
+      - name: The app's rules
+        env:
+          REQUIRE_SWIFT: "1"
+        run: python3 -I scripts/test_app_rules.py
       # The world catalogue the app installs beside the addon, as in a
       # release: update-mac.sh --ci installs this build, and its addon must
       # not come without the catalogue.
