@@ -17,7 +17,7 @@ import CapitalCore
 /// game" and what the prices alone say (ConnectView.swift).
 struct TodayView: View {
     @EnvironmentObject var model: AppModel
-    @State private var stock: [StockAdviceInfo] = []
+    @State private var stock: [StockAdviceInfo]?
     @State private var deals: CapitalCore.TradingView?
     @State private var events: [GameEventInfo] = []
     @State private var gold: GoldTodayInfo?
@@ -127,17 +127,9 @@ struct TodayView: View {
         }
     }
 
-    /// What a kept answer is good for: the same question on the same data.
-    /// After a sync or new prices an old one could still say that the
-    /// character is missing with the character just arrived (the dashboard
-    /// is in a moment before the revision moves, so its characters count).
-    private var answersKey: String {
-        "\(model.demoMode)|\(model.revision)|\(model.dashboard?.characters.count ?? -1)|\(model.market.region)/\(model.market.ruleset)/\(model.market.house)|\(model.craftingCharacter ?? "")"
-    }
-
     /// The page's blocks loaded together (`load`).
     private struct Blocks {
-        let stock: [StockAdviceInfo]
+        let stock: [StockAdviceInfo]?
         let deals: CapitalCore.TradingView?
         let events: [GameEventInfo]
         let gold: GoldTodayInfo?
@@ -147,7 +139,7 @@ struct TodayView: View {
     /// answers are in, so a plan that takes a moment to work out does not
     /// start from an empty page every time.
     private func restore() {
-        let key = answersKey
+        let key = model.answersKey
         if !todayLoaded, let t = model.keptAnswers["plan|" + key] as? TodayPlanInfo {
             today = t
             todayLoaded = true
@@ -169,7 +161,7 @@ struct TodayView: View {
     /// The stock for the reset, on its own: the panel shows once it is in.
     private func loadReset() async {
         let market = model.market
-        let key = answersKey
+        let key = model.answersKey
         reset = await model.quietCall { try $0.resetStock(market: market) }
         resetLoaded = true
         if let reset { model.keepAnswer("reset|" + key, reset) }
@@ -177,7 +169,7 @@ struct TodayView: View {
 
     /// The professions still under 300, the first four, for their panel.
     private func loadProfessions() async {
-        let key = answersKey
+        let key = model.answersKey
         let all = await model.quietCall { try $0.goalChoices() } ?? []
         professions = Array(all.filter { $0.kind == "profession" }.prefix(4))
         // Left before the end: what is missing is not an answer.
@@ -195,22 +187,42 @@ struct TodayView: View {
     private func loadToday() async {
         let market = model.market
         let character = model.craftingCharacter
-        let key = answersKey
-        today = await model.quietCall { try $0.todayPlan(market: market, characterId: character) }
+        let key = model.answersKey
+        // (Try again: working, no longer failed.)
+        if today == nil { todayLoaded = false }
+        let answer = await model.quietCall { try $0.todayPlan(market: market, characterId: character) }
+        guard !Task.isCancelled else { return }
         todayLoaded = true
-        if let today { model.keepAnswer("plan|" + key, today) }
+        // After a failure the plan on the page stays.
+        if let answer {
+            today = answer
+            model.keepAnswer("plan|" + key, answer)
+        }
+    }
+
+    /// A move skipped, an item never offered or allowed again: the plan
+    /// without it, here and in the file the game reads.
+    private func decide(_ choice: @escaping (AzerothEngine) throws -> Void) async {
+        guard await model.call(choice) != nil else { return }
+        model.exportSoon()
+        await loadToday()
     }
 
     private func load() async {
         let market = model.market
-        let key = answersKey
+        let key = model.answersKey
         let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
-        stock = await model.quietCall { try $0.stockAdvice(market: market) } ?? []
-        deals = await model.quietCall { try $0.trading(market: market, budget: nil) }
+        if stock == nil || deals == nil { loaded = false }
+        // After a failure what the page shows stays.
+        let advice = await model.quietCall { try $0.stockAdvice(market: market) }
+        stock = advice ?? stock
+        let bargains = await model.quietCall { try $0.trading(market: market, budget: nil) }
+        deals = bargains ?? deals
         events = await model.quietCall { try $0.upcomingEvents(market: market) } ?? []
         gold = await model.quietCall { try $0.goldToday(dayStart: dayStart) }
+        guard !Task.isCancelled else { return }
         loaded = true
-        if !Task.isCancelled { model.keepAnswer("blocks|" + key, Blocks(stock: stock, deals: deals, events: events, gold: gold)) }
+        model.keepAnswer("blocks|" + key, Blocks(stock: stock, deals: deals, events: events, gold: gold))
     }
 
     // ---------------------------------------------------- level of detail
@@ -378,10 +390,8 @@ struct TodayView: View {
         )) {
             if let t = today, planKnown(t) {
                 simplePlan(t)
-            } else if today == nil, todayLoaded {
-                EmptyLine(text: L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
             } else {
-                ProgressView()
+                ListGap(answered: false, failed: today == nil && todayLoaded, line: true, retry: { await loadToday() }) { EmptyView() }
             }
         }
     }
@@ -579,26 +589,48 @@ struct TodayView: View {
     /// none while the engine has not answered, and never the prices while
     /// they are being downloaded.
     private var setupMove: SetupMove? {
-        switch Start.setupNeed(model.startFacts) {
+        guard let need = Start.setupNeed(model.startFacts) else { return nil }
+        let what = Self.needTitle(need)
+        switch need {
         case .prices:
-            return SetupMove(what: L("Scarica i prezzi del mercato", "Download the market prices"),
+            return SetupMove(what: what,
                              why: L("Senza prezzi il piano non sa cosa rende.", "Without prices the plan cannot tell what pays."),
                              place: L("qui nell'app: Aggiorna (⌘R)", "here in the app: Refresh (⌘R)"),
                              buttonTitle: L("Aggiorna", "Refresh"),
                              run: { Task { await model.refresh(force: true) } })
         case .addon:
-            return SetupMove(what: L("Installa l'addon", "Install the addon"),
+            return SetupMove(what: what,
                              why: L("L'addon legge oro, borse, banca e ricette dei tuoi personaggi.", "The addon reads your characters' gold, bags, bank and recipes."),
                              place: L("qui nell'app; poi in gioco attivalo in AddOns nella schermata dei personaggi", "here in the app; then enable it under AddOns on the character screen"),
                              buttonTitle: L("Installa", "Install"),
                              run: { Task { await model.connectGame() } })
-        case nil:
-            return nil
+        case .folder:
+            return SetupMove(what: what,
+                             why: L("Non è più dov'era: finché manca, oro e borse restano quelli dell'ultima lettura.", "It is no longer where it was: until it is back, gold and bags stay those of the last read."),
+                             place: L("collega il disco del gioco, o scegli di nuovo la cartella qui nell'app", "connect the game's disk, or choose the folder again here in the app"),
+                             buttonTitle: L("Scegli la cartella…", "Choose the folder…"),
+                             run: { model.chooseGameFolder() })
         }
     }
 
+    /// A setup step in the player's words (the menu bar says the same).
+    static func needTitle(_ need: Start.Need) -> String {
+        switch need {
+        case .prices: return L("Scarica i prezzi del mercato", "Download the market prices")
+        case .addon: return L("Installa l'addon", "Install the addon")
+        case .folder: return L("Ritrova la cartella del gioco", "Find the game's folder")
+        }
+    }
+
+    /// The engine's next step (the one the game's guide shows first), when
+    /// some line of the plan has no sign of doubt.
+    static func nextLine(_ t: TodayPlanInfo?) -> PlanLineInfo? {
+        guard let t, let next = t.next, Int(next) < t.lines.count else { return nil }
+        return t.lines[Int(next)]
+    }
+
     /// What a line of the plan adds to the day: its median, else its mean.
-    private static func lineValue(_ l: PlanLineInfo) -> Int64 {
+    static func lineValue(_ l: PlanLineInfo) -> Int64 {
         Fmt.median(l.outcome, fallback: l.outcome.mean)
     }
 
@@ -653,12 +685,10 @@ struct TodayView: View {
     @ViewBuilder
     private var nextMovePanel: some View {
         let setup = setupMove
-        // The engine's next step (the one the game's guide shows first).
         // When every line carries a sign of doubt there is none: the card
         // says so, and the plan below stays as it is.
         let lines = today?.lines ?? []
-        let ranked = today?.next.map { Int($0) }.flatMap { $0 < lines.count ? $0 : nil }
-        let top = ranked.map { lines[$0] }
+        let top = Self.nextLine(today)
         let what = today?.nextText ?? top.map(Self.moveWhat) ?? ""
         let none = setup == nil && top == nil && !lines.isEmpty
         if setup != nil || top != nil || none {
@@ -709,11 +739,11 @@ struct TodayView: View {
                             // today, or its item never offered again.
                             HStack(spacing: 8) {
                                 Button(L("Salta per oggi", "Skip for today")) {
-                                    Task { if await model.call({ try $0.skipMove(key: l.key) }) != nil { await loadToday() } }
+                                    Task { await decide { try $0.skipMove(key: l.key) } }
                                 }
                                 if l.itemId > 0 {
                                     Button(L("Mai questo oggetto", "Never this item")) {
-                                        Task { if await model.call({ try $0.setItemExcluded(itemId: l.itemId, excluded: true) }) != nil { await loadToday() } }
+                                        Task { await decide { try $0.setItemExcluded(itemId: l.itemId, excluded: true) } }
                                     }
                                 }
                                 whyButton("next:" + l.key)
@@ -732,7 +762,7 @@ struct TodayView: View {
                         ForEach(excluded, id: \.itemId) { x in
                             Text(x.name)
                             Button(L("consenti di nuovo", "allow again")) {
-                                Task { if await model.call({ try $0.setItemExcluded(itemId: x.itemId, excluded: false) }) != nil { await loadToday() } }
+                                Task { await decide { try $0.setItemExcluded(itemId: x.itemId, excluded: false) } }
                             }
                             .buttonStyle(.link)
                         }
@@ -805,10 +835,8 @@ struct TodayView: View {
         )) {
             if let t = today, planKnown(t) {
                 todayPlan(t)
-            } else if today == nil, todayLoaded {
-                EmptyLine(text: L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
             } else {
-                ProgressView()
+                ListGap(answered: false, failed: today == nil && todayLoaded, line: true, retry: { await loadToday() }) { EmptyView() }
             }
         }
     }
@@ -1477,11 +1505,9 @@ struct TodayView: View {
             Button(L("Tutte", "All")) { model.go(to: .trading) }.buttonStyle(GoldLink())
         )) {
             if empty {
-                if loaded {
+                ListGap(answered: deals != nil, failed: loaded, line: true, retry: { await load() }) {
                     EmptyLine(text: L("Nessuna occasione sicura adesso.", "No safe bargain right now."),
                               action: (title: L("Apri Occasioni", "Open Bargains"), run: { model.go(to: .trading) }))
-                } else {
-                    Text(verbatim: "…").font(.acCallout).foregroundStyle(Color.muted)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -1535,17 +1561,15 @@ struct TodayView: View {
     // ---------------------------------------------------------------- stock
 
     private var stockPanel: some View {
-        let useful = Array(stock.filter { $0.action != "keep" }.prefix(3))
+        let useful = Array((stock ?? []).filter { $0.action != "keep" }.prefix(3))
         let scale = StockAdviceView.scale(useful)
         return Panel(title: L("Le tue scorte", "Your stock"), trailing: useful.isEmpty ? nil : AnyView(
             Button(L("Tutte", "All")) { model.openProduction("stock") }.buttonStyle(GoldLink())
         )) {
             if useful.isEmpty {
-                if loaded {
+                ListGap(answered: stock != nil, failed: loaded, line: true, retry: { await load() }) {
                     EmptyLine(text: L("Niente da fare con quello che hai in borsa, banca e posta.", "Nothing to do with what is in your bags, bank and mail."),
                               action: (title: L("Apri Professioni", "Open Professions"), run: { model.openProduction("stock") }))
-                } else {
-                    Text(verbatim: "…").font(.acCallout).foregroundStyle(Color.muted)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {

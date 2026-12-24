@@ -141,6 +141,7 @@ struct AtlasView: View {
                         .font(.acCallout).foregroundStyle(Color.muted).lineLimit(1)
                     Button(L("Impostazioni", "Settings")) { model.openSettings(SettingsTab.battleNet) }.buttonStyle(GoldLink())
                     Button(L("Scarica ora", "Download now")) { downloadJournal() }.buttonStyle(GoldLink())
+                        .disabled(model.busy)
                     Spacer(minLength: 0)
                 }
             } else {
@@ -195,6 +196,7 @@ struct AtlasView: View {
             if a.instances.isEmpty {
                 Button(L("Scarica le tavole", "Download the pictures")) { downloadJournal() }
                     .buttonStyle(.bordered)
+                    .disabled(model.busy)
             }
         }
         .padding(14)
@@ -260,10 +262,13 @@ struct AtlasView: View {
     }
 
     private func chooseGameRoot() {
-        if GameRoot.choose(near: model.wowFolder) != nil {
+        switch GameRoot.choose(near: model.wowFolder) {
+        case .chosen:
             hasGameRoot = true
             Task { @MainActor in await drawThumbnails() }
-        } else {
+        case .cancelled:
+            break
+        case .wrong:
             model.errorMessage = L("Questa non sembra la cartella World of Warcraft: scegli quella che contiene _forever_ e Data.",
                                    "This does not look like the World of Warcraft folder: choose the one holding _forever_ and Data.")
         }

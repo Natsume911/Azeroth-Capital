@@ -81,8 +81,21 @@ struct ConnectCard: View {
                        title: L("I prezzi stanno arrivando", "The prices are on their way"),
                        detail: L("La prima volta ci vuole qualche secondo.", "The first time it takes a few seconds."))
         case .missing:
-            HStack(spacing: 8) {
-                ConnectRow(standing: .now, title: L("Prezzi non scaricati", "Prices not downloaded"))
+            // Counted down while the page is open.
+            TimelineView(.periodic(from: Date(), by: 30)) { _ in missingPrices }
+        }
+    }
+
+    /// The download failed: when the app asks again by itself. Right after a
+    /// failure the price service is given five minutes, and a button would
+    /// do nothing.
+    private var missingPrices: some View {
+        let next = model.nextRefreshAt
+        let wait = next.map { $0.timeIntervalSinceNow } ?? 0
+        return HStack(spacing: 8) {
+            ConnectRow(standing: .now, title: L("Prezzi non scaricati", "Prices not downloaded"),
+                       detail: next.map { Lf("L'app riprova da sola {when}", "The app tries again by itself {when}", ["when": Fmt.until(Int64($0.timeIntervalSince1970))]) })
+            if next == nil || wait > RefreshClock.firstRetry {
                 Button(L("Riprova", "Try again")) { Task { await model.refresh(force: true) } }
                     .controlSize(.small)
             }
@@ -90,9 +103,12 @@ struct ConnectCard: View {
     }
 
     private var addonDetail: String {
-        model.wowFolder != nil
+        if model.folderAway {
+            return L("La cartella del gioco non c'è più: collega il suo disco, o «Collega» te la chiede di nuovo.", "The game's folder is gone: connect its disk, or “Connect” asks you for it again.")
+        }
+        return model.wowFolder != nil
             ? L("La cartella del gioco è scelta: «Collega» ci mette l'addon.", "The game's folder is chosen: “Connect” puts the addon in it.")
-            : L("«Collega» ti chiede la cartella _forever_ dentro World of Warcraft e ci mette l'addon.", "“Connect” asks you for the _forever_ folder inside World of Warcraft and puts the addon in it.")
+            : L("«Collega» ti chiede la cartella World of Warcraft e ci mette l'addon.", "“Connect” asks you for the World of Warcraft folder and puts the addon in it.")
     }
 
     private func characterDetail(_ step: Start.ConnectStep) -> String {

@@ -84,12 +84,29 @@ final class AppModel: ObservableObject {
     /// the page opened again shows them while the new ones are worked out
     /// (TodayView). Few are ever useful: past the bound they start over.
     private(set) var keptAnswers: [String: Any] = [:]
+    /// What a kept answer is good for: the same question on the same data.
+    /// After a sync or new prices an old one could still say that the
+    /// character is missing with the character just arrived (the dashboard
+    /// is in a moment before the revision moves, so its characters count).
+    var answersKey: String {
+        "\(demoMode)|\(revision)|\(dashboard?.characters.count ?? -1)|\(market.region)/\(market.ruleset)/\(market.house)|\(craftingCharacter ?? "")"
+    }
     func keepAnswer(_ key: String, _ value: Any) {
         if keptAnswers.count >= 40 { keptAnswers = [:] }
         keptAnswers[key] = value
     }
     @Published var settings: AppSettings?
-    @Published var market = MarketId(region: "eu", ruleset: "normal", house: "alliance")
+    /// Another market starts without figures: those on screen were the old
+    /// one's, and would stand under the new one's name.
+    @Published var market = MarketId(region: "eu", ruleset: "normal", house: "alliance") {
+        didSet {
+            guard market != oldValue else { return }
+            dashboard = nil
+            dashboardFailed = false
+        }
+    }
+    /// The market in one word: a page is drawn afresh when it changes.
+    var marketKey: String { "\(market.region)|\(market.ruleset)|\(market.house)" }
     @Published var dashboard: Dashboard?
     /// The dashboard could not be read (the page says so instead of waiting).
     @Published var dashboardFailed = false
@@ -143,7 +160,9 @@ final class AppModel: ObservableObject {
         }
     }
     /// Modification time of the last SavedVariables file imported.
-    @Published var lastGameSync: Date? = UserDefaults.standard.object(forKey: "lastGameSync") as? Date
+    @Published var lastGameSync: Date? = UserDefaults.standard.object(forKey: "lastGameSync") as? Date {
+        didSet { UserDefaults.standard.set(lastGameSync, forKey: "lastGameSync") }
+    }
     /// When fresh prices and the plan were written for the addon and the
     /// game has not loaded them yet: Today says that /reload (or logging
     /// in) loads them. Nil once the game saved after them (it has read
@@ -155,16 +174,43 @@ final class AppModel: ObservableObject {
     /// file list only when it starts, so it needs a restart, not /reload.
     /// Cleared by the first report from this build's addon with every file.
     @Published var gameRestartNeeded = UserDefaults.standard.bool(forKey: "gameRestartNeeded") {
-        didSet { UserDefaults.standard.set(gameRestartNeeded, forKey: "gameRestartNeeded") }
+        didSet {
+            UserDefaults.standard.set(gameRestartNeeded, forKey: "gameRestartNeeded")
+            // Until the restart no /reload loads what was written.
+            if gameRestartNeeded { addonReadyAt = nil }
+        }
     }
     var addonInstalled: Bool { wowFolder != nil && ["current", "outdated", "world_missing"].contains(addonStatus) }
+    /// The game's folder was chosen and cannot be reached now: its disk is
+    /// not connected, it was moved, or macOS refuses it. Looked for again at
+    /// every look at the game.
+    @Published private(set) var folderAway = false
 
     private(set) var client: EngineClient?
+    /// Looks at the clock once a minute (`tick`).
     private var timer: Timer?
+    private var wake: NSObjectProtocol?
+    /// When the prices are asked for next.
+    @Published private var refreshClock = RefreshClock()
+    /// The market whose prices are being downloaded.
+    private var refreshing: MarketId?
+    /// A refresh asked for while the app was busy, run when it is done: nil
+    /// for none, else whether a click asked for it.
+    private var refreshAsked: Bool?
+    /// What the last refresh that failed said in the dialog.
+    private var refreshFailure: PlainErrorInfo?
+    /// The daily housekeeping and the look for a new version, when last done.
+    private var housekeptAt: Date?
+    private var updateLookedAt: Date?
     private var gameWatch: Timer?
     private var syncing = false
-    private var addonChecked = false
-    private var notifiedAlerts = Set<String>()
+    /// The addon in the game's folder is compared with the app's once it can
+    /// be: not again before this moment (nil: compared).
+    private var addonLookAt: Date? = .distantPast
+    private var exportWait: Task<Void, Never>?
+    /// The alerts already told, by market: another house and back tells
+    /// nothing twice.
+    private var notifiedAlerts: [String: Set<String>] = [:]
 
     // ------------------------------------------------------------ startup
 
@@ -183,7 +229,7 @@ final class AppModel: ObservableObject {
     func start() {
         // Not while the launch offer waits or going back runs (the window's
         // task runs again when the window is reopened).
-        guard client == nil, launchOffer == nil, newerData == nil, !updating else { return }
+        guard client == nil, launchOffer == nil, newerData == nil, damagedData == nil, !updating else { return }
         // Launch options for demos and screenshots (passed as
         // `-AzerothCapitalDemo YES -AzerothCapitalPage market
         // -AzerothCapitalItem 900004`): start straight into the fictional
@@ -199,7 +245,12 @@ final class AppModel: ObservableObject {
         do {
             client = try EngineClient(databaseURL: Self.databaseURL(demo: false))
         } catch {
-            report(error)
+            let words = readableError(error).lowercased()
+            if errorKind(error) == "storage", words.contains("malformed") || words.contains("not a database") {
+                damagedData = DamagedData(copy: DataFiles.newestCopy(of: Self.databaseURL(demo: false), skipping: copiesTried))
+            } else {
+                report(error)
+            }
             return
         }
         if demoLaunch {
@@ -217,27 +268,20 @@ final class AppModel: ObservableObject {
         Task {
             await loadSettings()
             await migrateGoal()
-            _ = try? await client?.run { try $0.maintenance() }
             // The data open, the window on screen: this version started.
             await markStarted()
             // What the app already has shows at once: the download below can
-            // take a minute.
+            // take a minute, the housekeeping after it some seconds.
             await reload()
             // The game before the download, which can take minutes: an app
             // just updated puts its addon in before the player opens the
             // game, and the prices that arrive are written for an addon
             // already known.
             scheduleGameWatch()
-            if settings?.termsAcknowledged == true {
-                // The app's own work: what fails says itself in the status
-                // line, and the timer tries again.
-                await EngineClient.$background.withValue(true) { await self.refresh(force: false) }
-            } else {
-                showOnboarding = true
-            }
-            scheduleTimer()
-            // A newer release, looked for once at launch.
-            await checkUpdate()
+            if settings?.termsAcknowledged != true { showOnboarding = true }
+            // The prices, then the housekeeping and a newer release: now,
+            // and again when each is due.
+            watchTheClock()
         }
     }
 
@@ -265,8 +309,7 @@ final class AppModel: ObservableObject {
         do {
             try await client.run { try $0.saveSettings(settings: new) }
             await loadSettings()
-            revision += 1
-            scheduleTimer()
+            await settingsWritten()
         } catch {
             report(error, doing: "settings")
         }
@@ -321,14 +364,26 @@ final class AppModel: ObservableObject {
         } catch {
             report(error, doing: "settings")
             await loadSettings()
+            if dashboard == nil { await reload() }
             return
         }
         guard settings == s else { return }
-        revision += 1
-        scheduleTimer()
+        await settingsWritten()
         if settingsRefreshPending {
             settingsRefreshPending = false
             await refresh(force: false)
+        }
+    }
+
+    /// The settings are in the engine: the pages read again (another market:
+    /// what the app already has of it, before its download), and the next
+    /// refresh follows a shorter interval.
+    private func settingsWritten() async {
+        refreshClock.shorten(to: refreshInterval, now: Date())
+        if dashboard == nil {
+            await reload()
+        } else {
+            revision += 1
         }
     }
 
@@ -394,19 +449,60 @@ final class AppModel: ObservableObject {
         defaults.removeObject(forKey: "goldGoalDeadline")
     }
 
-    /// When the next automatic refresh is due (nil when none is scheduled).
+    /// When the prices are asked for next (nil while they are, in the demo
+    /// and before the first window is answered).
     var nextRefreshAt: Date? {
-        guard let timer, timer.isValid else { return nil }
-        return timer.fireDate
+        guard !demoMode, !busy, settings?.termsAcknowledged == true else { return nil }
+        return refreshClock.next
     }
 
-    private func scheduleTimer() {
-        timer?.invalidate()
-        let minutes = Double(settings?.refreshIntervalMinutes ?? 60)
-        timer = Timer.scheduledTimer(withTimeInterval: max(15, minutes) * 60, repeats: true) { [weak self] _ in
+    private var refreshInterval: TimeInterval {
+        RefreshClock.interval(minutes: settings?.refreshIntervalMinutes ?? 60)
+    }
+
+    /// Does what is due now, then looks again once a minute and when the Mac
+    /// wakes: a timer set for an hour counts only the time awake.
+    private func watchTheClock() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.tick() }
+        }
+        wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                await EngineClient.$background.withValue(true) { await self?.refresh(force: false) }
+                // The network takes a few seconds to come back.
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                await self?.tick()
             }
+        }
+        Task { await self.tick() }
+    }
+
+    /// The app's own work, when it is due: the prices, once a day the
+    /// housekeeping and the look for a newer version, and the game's folder
+    /// when it could not be reached. What fails is said in the status line.
+    private func tick() async {
+        guard client != nil, !demoMode, !busy else { return }
+        await EngineClient.$background.withValue(true) {
+            if self.folderAway { await self.checkGame() }
+            if self.settings?.termsAcknowledged == true, self.refreshClock.isDue(now: Date(), interval: self.refreshInterval) {
+                await self.refresh(force: false)
+            }
+            await self.daily()
+        }
+    }
+
+    /// Once a day: old prices thinned out and removed, a copy of the data
+    /// (`maintenance`), and a newer version looked for.
+    private func daily() async {
+        let day: TimeInterval = 86_400
+        if Moments.isDue(last: housekeptAt, every: day, now: Date()) {
+            housekeptAt = Date()
+            _ = await quietCall { try $0.maintenance() }
+        }
+        if Moments.isDue(last: updateLookedAt, every: day, now: Date()) {
+            // No answer (no network): asked again in an hour.
+            let answered = await checkUpdate() != nil
+            updateLookedAt = answered ? Date() : Date().addingTimeInterval(3_600 - day)
         }
     }
 
@@ -414,14 +510,38 @@ final class AppModel: ObservableObject {
 
     /// Downloads prices (respecting each source's polling limits), the
     /// recipe catalogue and history backfill (daily), then reloads views.
+    /// Asked for while the app is busy, it runs when that is done.
     func refresh(force: Bool) async {
-        guard let client, !busy else { return }
+        guard client != nil else { return }
         if demoMode {
             status = L("Modalità demo: dati fittizi, nessun download.", "Demo mode: fictional data, no downloads.")
             return
         }
+        guard !busy else {
+            // A click while this market's prices are on their way has its
+            // answer coming; a market or a source just chosen has not.
+            if !force || refreshing != market { refreshAsked = force || refreshAsked == true }
+            return
+        }
+        await refreshNow(force: force)
+        await refreshIfAsked()
+    }
+
+    private func refreshIfAsked() async {
+        while let force = refreshAsked, !demoMode, !busy {
+            refreshAsked = nil
+            await refreshNow(force: force)
+        }
+    }
+
+    private func refreshNow(force: Bool) async {
+        guard let client else { return }
         busy = true
-        defer { busy = false }
+        refreshing = market
+        defer {
+            busy = false
+            refreshing = nil
+        }
         // The zone may have changed since the last one (a journey).
         EngineClient.tellClock()
         let market = self.market
@@ -431,6 +551,10 @@ final class AppModel: ObservableObject {
         do {
             let r = try await client.run { try $0.refreshMarket(market: market, credentials: credentials, force: force) }
             lastRefresh = r
+            let answer: RefreshClock.Answer = ["updated", "not_modified"].contains(r.outcome)
+                ? .answered
+                : .tooSoon(r.nextAllowedAt.map { Date(timeIntervalSince1970: TimeInterval($0)) })
+            refreshClock.note(answer, now: Date(), interval: refreshInterval)
             switch r.outcome {
             case "updated":
                 status = Lf("Aggiornato: {quotes} prezzi da {source}.", "Updated: {quotes} prices from {source}.", ["quotes": "\(r.quotes)", "source": "\(Fmt.source(r.source))"])
@@ -446,32 +570,63 @@ final class AppModel: ObservableObject {
             if exportAfterRefresh { await reload() }
             // The other houses of the same ruleset, for the comparison
             // between houses (each as often as its own house at most).
-            _ = try? await client.run { try $0.refreshOtherHouses(market: market) }
-            _ = try? await client.run { try $0.refreshRecipes(force: false) }
-            _ = try? await client.run { try $0.backfillHistory(market: market, force: false) }
-            if let credentials {
+            // (Another market chosen meanwhile is waiting for its prices:
+            // what is left of this one comes with its next refresh.)
+            if refreshAsked == nil { _ = try? await client.run { try $0.refreshOtherHouses(market: market) } }
+            if refreshAsked == nil { _ = try? await client.run { try $0.refreshRecipes(force: false) } }
+            if refreshAsked == nil { _ = try? await client.run { try $0.backfillHistory(market: market, force: false) } }
+            if let credentials, refreshAsked == nil {
                 // Levels, professions and known recipes of the characters,
                 // at most every six hours.
                 _ = try? await client.run { try $0.syncProfiles(region: market.region, credentials: credentials, force: false) }
                 // The Adventure Guide for the Atlas: once a month.
                 _ = try? await client.run { try $0.refreshJournal(region: market.region, credentials: credentials, force: false) }
             }
+            // The dialog of a refresh that failed before closes, never one
+            // about something else the player is reading.
+            if let old = refreshFailure, shownError == old { shownError = nil }
+            refreshFailure = nil
             await pushAlerts()
-            shownError = nil
         } catch {
+            refreshClock.note(.failed, now: Date(), interval: refreshInterval)
             // The player's refresh: the dialog says why. The app's own: the
-            // status line does, and the timer tries again.
+            // status line does, and the app tries again in a few minutes.
             if !EngineClient.background { status = L("Aggiornamento non riuscito.", "Refresh failed.") }
             report(error, doing: "refresh")
+            refreshFailure = EngineClient.background ? nil : shownError
         }
         await reload()
         // Fresh prices reach the addon at its next /reload: Today says so
-        // until the game has read them.
-        if exportAfterRefresh, autoSync, addonInstalled {
+        // until the game has read them. (Never those of a market chosen
+        // meanwhile, which may have none yet.)
+        if exportAfterRefresh, self.market == market, autoSync, addonInstalled {
             let before = status
-            if await exportAddonData(quiet: true) {
-                status = before + " " + L("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game.")
-                addonReadyAt = Date()
+            if await exportAddonData(quiet: true) { status = before + " " + addonDataReady() }
+        }
+    }
+
+    /// The addon's data is written: Today says so until the game has read
+    /// it. The words for the status line, with what loads it: a /reload, or
+    /// the restart the game still needs.
+    private func addonDataReady() -> String {
+        guard !gameRestartNeeded else {
+            return L("Dati per l'addon pronti: chiudi e riapri WoW.", "Data for the addon ready: quit and restart WoW.")
+        }
+        addonReadyAt = Date()
+        return L("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game.")
+    }
+
+    /// Something the addon reads was decided here (an item never to be
+    /// listed again, a move set aside): written for it a few seconds after
+    /// the last decision, so the next /reload already follows it.
+    func exportSoon() {
+        guard !demoMode, autoSync, addonInstalled else { return }
+        exportWait?.cancel()
+        exportWait = Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            await EngineClient.$background.withValue(true) {
+                if await self.exportAddonData(quiet: true) { self.status = self.addonDataReady() }
             }
         }
     }
@@ -481,11 +636,15 @@ final class AppModel: ObservableObject {
         let market = self.market
         do {
             let d = try await client.run { try $0.dashboard(market: market) }
+            // Another market chosen meanwhile, or the demo: whoever changed
+            // it reads its own.
+            guard self.market == market, self.client === client else { return }
             dashboard = d
             dashboardFailed = false
             rememberStage()
             notify(d.alerts)
         } catch {
+            guard self.market == market, self.client === client else { return }
             dashboardFailed = true
             report(error)
         }
@@ -593,15 +752,17 @@ final class AppModel: ObservableObject {
     /// The Adventure Guide now (the Atlas's button). False without keys.
     func refreshJournal() async -> Bool {
         guard let credentials = CredentialStore.load() else { return false }
+        guard !busy else { return true }
         let region = market.region
         busy = true
-        defer { busy = false }
         status = L("Scarico dungeon e incursioni da Battle.net…", "Downloading dungeons and raids from Battle.net…")
         let n = await call(doing: "battlenet") { try $0.refreshJournal(region: region, credentials: credentials, force: true) }
         if let n, let count = n {
             status = Lf("{count} dungeon e incursioni ufficiali scaricati.", "{count} official dungeons and raids downloaded.", ["count": "\(count)"])
         }
         await reload()
+        busy = false
+        await refreshIfAsked()
         return true
     }
 
@@ -677,6 +838,8 @@ final class AppModel: ObservableObject {
     func restoreBackup(_ name: String) async {
         guard !demoMode else { return }
         guard await call({ try $0.restoreBackup(name: name) }) != nil else { return }
+        // The game's save may hold more than the copy: read again.
+        lastGameSync = nil
         await loadSettings()
         await reload()
         status = L("Dati ripristinati dalla copia scelta; quelli di prima sono in una copia a parte.",
@@ -796,6 +959,32 @@ final class AppModel: ObservableObject {
         newerData = nil
         do {
             _ = try CapitalCore.putBackReadableCopy(databasePath: Self.databaseURL(demo: false).path, name: copy.name)
+            start()
+        } catch {
+            report(error)
+        }
+    }
+
+    /// The data's file is damaged and does not open: the newest copy is
+    /// offered in its place (nil: there is none).
+    struct DamagedData {
+        let copy: DataFiles.Copy?
+    }
+    /// Asked before anything opens, as `newerData`: Settings, where copies
+    /// are put back, needs the data open.
+    @Published var damagedData: DamagedData?
+    private var copiesTried = Set<URL>()
+
+    /// Puts the copy in place of the damaged file, which stays beside it
+    /// (without a copy: empty data), then opens.
+    func replaceDamagedData(_ damaged: DamagedData) {
+        guard client == nil else { return }
+        damagedData = nil
+        if let copy = damaged.copy { copiesTried.insert(copy.url) }
+        do {
+            try DataFiles.replace(Self.databaseURL(demo: false), with: damaged.copy?.url, now: Date())
+            // The game's save may hold more than the copy: read again.
+            lastGameSync = nil
             start()
         } catch {
             report(error)
@@ -979,24 +1168,56 @@ final class AppModel: ObservableObject {
     // ---------------------------------------------------------- game folder
 
     func chooseGameFolder() {
-        if let url = GameFolder.choose() {
-            // Only a real _forever_ folder is remembered.
-            guard GameFolder.withAccess(url, { looksLikeWowInstall(path: $0.path) }) else {
-                // The folder chosen before, if any, stays.
-                errorMessage = L("Questa cartella non sembra _forever_ di WoW Forever: scegli la cartella _forever_ dentro World of Warcraft.", "This folder does not look like WoW Forever's _forever_: choose the _forever_ folder inside World of Warcraft.")
-                return
-            }
-            GameFolder.remember(url)
-            wowFolder = url
-            addonChecked = false
-            Task { await checkGame() }
+        guard let picked = GameFolder.choose() else { return }
+        // World of Warcraft or the _forever_ inside it: only a real one is
+        // remembered, while the panel's permission holds.
+        let game: URL? = GameFolder.withAccess(picked) { chosen in
+            guard let forever = GamePath.forever(from: chosen, isGame: { looksLikeWowInstall(path: $0.path) }) else { return nil }
+            GameFolder.remember(forever)
+            // The maps are drawn from the folder that holds it: no second
+            // question on the Maps page.
+            if GameRoot.looksRight(chosen) { GameRoot.remember(chosen) }
+            return forever
         }
+        guard let game else {
+            // The folder chosen before, if any, stays.
+            errorMessage = L("Questa non è la cartella di WoW Forever: scegli World of Warcraft, o _forever_ al suo interno. Se il gioco è appena installato, aprilo una volta.", "This is not WoW Forever's folder: choose World of Warcraft, or _forever_ inside it. If the game was just installed, open it once.")
+            return
+        }
+        // Through its own bookmark, whose permission outlives the panel's.
+        wowFolder = GameFolder.resolve() ?? game
+        addonStatus = "unknown"
+        addonLookAt = .distantPast
+        lookForFolder()
+        lookAtAddon()
+        Task { await checkGame() }
     }
 
-    /// The remembered game folder, or asks for it.
+    /// The remembered game folder, or asks for it. Nil after saying so when
+    /// it was chosen and is not there now.
     func ensureFolder() -> URL? {
-        if wowFolder == nil { chooseGameFolder() }
-        return wowFolder
+        if wowFolder == nil, !GameFolder.chosenBefore { chooseGameFolder() }
+        lookForFolder()
+        if folderAway { errorMessage = Self.folderAwayText }
+        return folderAway ? nil : wowFolder
+    }
+
+    static var folderAwayText: String {
+        L("La cartella del gioco non si trova: collega il suo disco, o sceglila di nuovo.", "The game's folder is not there: connect its disk, or choose it again.")
+    }
+
+    /// The folder chosen, looked for again: its disk may be back, or gone.
+    private func lookForFolder() {
+        if wowFolder == nil || folderAway { wowFolder = GameFolder.resolve() ?? wowFolder }
+        let away = GameFolder.chosenBefore && !(wowFolder.map { GameFolder.canRead($0) } ?? false)
+        if away != folderAway { folderAway = away }
+    }
+
+    /// The addon in the game's folder against the app's (`addonStatus`), once
+    /// the folder can be read.
+    private func lookAtAddon() {
+        guard let folder = wowFolder, !folderAway, let source = GameFolder.bundledAddon else { return }
+        addonStatus = GameFolder.withAccess(folder) { addonState(sourceDir: source.path, foreverRoot: $0.path) }
     }
 
     /// Imports the addon's SavedVariables. `quiet`: from the automatic sync,
@@ -1031,12 +1252,23 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    /// Puts the app's addon in the game's folder.
     func installAddon(quiet: Bool = false) async {
         guard let source = GameFolder.bundledAddon else {
             if !quiet { errorMessage = L("Addon non incluso in questa build.", "Addon not bundled in this build.") }
             return
         }
+        let known = addonStatus != "unknown"
         guard let folder = quiet ? wowFolder : ensureFolder() else { return }
+        // A folder just chosen may hold a newer addon (an addon manager
+        // updates it on its own): never an older one over it.
+        if !known {
+            lookAtAddon()
+            if addonStatus == "current" {
+                status = L("L'addon nel gioco è già aggiornato.", "The addon in the game is already up to date.")
+                return
+            }
+        }
         let granted = folder.startAccessingSecurityScopedResource()
         defer { if granted { folder.stopAccessingSecurityScopedResource() } }
         do {
@@ -1073,8 +1305,11 @@ final class AppModel: ObservableObject {
         let zones = await call { try $0.zones() } ?? []
         guard let r = await call(doing: "export", { try $0.exportAddonData(foreverRoot: path, market: market, characterId: characterId, zones: zones) }) else { return false }
         if !quiet {
-            status = Lf("Esportati {priced_items} prezzi, {shopping_lines} righe di spesa, {routes} percorsi. Fai /reload in gioco.", "Exported {priced_items} prices, {shopping_lines} shopping lines, {routes} routes. /reload in game.", ["priced_items": "\(r.pricedItems)", "shopping_lines": "\(r.shoppingLines)", "routes": "\(r.routes)"])
-            addonReadyAt = Date()
+            let figures = ["priced_items": "\(r.pricedItems)", "shopping_lines": "\(r.shoppingLines)", "routes": "\(r.routes)"]
+            status = gameRestartNeeded
+                ? Lf("Esportati {priced_items} prezzi, {shopping_lines} righe di spesa, {routes} percorsi. Chiudi e riapri WoW.", "Exported {priced_items} prices, {shopping_lines} shopping lines, {routes} routes. Quit and restart WoW.", figures)
+                : Lf("Esportati {priced_items} prezzi, {shopping_lines} righe di spesa, {routes} percorsi. Fai /reload in gioco.", "Exported {priced_items} prices, {shopping_lines} shopping lines, {routes} routes. /reload in game.", figures)
+            _ = addonDataReady()
         }
         return true
     }
@@ -1110,21 +1345,28 @@ final class AppModel: ObservableObject {
     }
 
     func checkGame() async {
-        guard !demoMode, !syncing, let folder = wowFolder, client != nil else { return }
+        guard !demoMode, !syncing, client != nil else { return }
+        lookForFolder()
+        guard let folder = wowFolder, !folderAway else { return }
         syncing = true
         defer { syncing = false }
-        if !addonChecked, let source = GameFolder.bundledAddon {
+        if let due = addonLookAt, Date() >= due, GameFolder.bundledAddon != nil {
             // Once per launch: an addon older than the app is replaced, so an
             // app update brings the addon along.
-            addonChecked = true
-            addonStatus = GameFolder.withAccess(folder) { addonState(sourceDir: source.path, foreverRoot: $0.path) }
+            addonLookAt = nil
+            lookAtAddon()
             // An addon without the world catalogue the app carries is
             // updated too: the update puts the catalogue in.
             if addonStatus == "outdated" || addonStatus == "world_missing" {
                 await installAddon(quiet: true)
-                // (Today says /reload loads it, or the restart it needs: the
-                // status line soon speaks of the download.)
-                if await exportAddonData(quiet: true), addonStatus == "current", !gameRestartNeeded { addonReadyAt = Date() }
+                if addonStatus == "current" {
+                    // (Today says /reload loads it, or the restart it needs:
+                    // the status line soon speaks of the download.)
+                    if await exportAddonData(quiet: true) { _ = addonDataReady() }
+                } else {
+                    // Refused just now (the disk, a permission): again later.
+                    addonLookAt = Date().addingTimeInterval(10 * 60)
+                }
             }
         }
         // The game saved after the addon's data was written: it has loaded
@@ -1132,11 +1374,9 @@ final class AppModel: ObservableObject {
         if let ready = addonReadyAt, let saved = savedVariablesDate(folder), saved > ready {
             addonReadyAt = nil
         }
-        guard autoSync, let saved = savedVariablesDate(folder), saved > (lastGameSync ?? .distantPast),
-              Date().timeIntervalSince(saved) > 3 else { return }
+        guard autoSync, let saved = savedVariablesDate(folder), Moments.isNewSave(saved, last: lastGameSync, now: Date()) else { return }
         // The same file is never retried: a broken one reports its error once.
         lastGameSync = saved
-        UserDefaults.standard.set(saved, forKey: "lastGameSync")
         if await importFromGame(quiet: true), addonInstalled {
             await exportAddonData(quiet: true)
         }
@@ -1175,7 +1415,11 @@ final class AppModel: ObservableObject {
             forecastCheck = nil
             rangesCheck = nil
             livesCheck = nil
+            refreshAsked = nil
+            exportWait?.cancel()
             scheduleGameWatch()
+            // (The app may have started in the demo.)
+            if !on { watchTheClock() }
             dashboard = nil
             await loadSettings()
             // Started straight into the demo: a goal kept on this Mac moves
@@ -1336,19 +1580,41 @@ final class AppModel: ObservableObject {
 
     private func notify(_ alerts: [AlertItem]) {
         guard settings?.notifications == true, !demoMode, Bundle.main.bundleIdentifier != nil else { return }
-        let fresh = alerts.filter { $0.severity >= 2 && !notifiedAlerts.contains($0.id) }
-        guard !fresh.isEmpty else { return }
+        let now = alerts.filter { $0.severity >= 2 }.sorted { $0.severity > $1.severity }
+        let news = Notices.news(now.map { Notice(key: $0.noticeKey, title: $0.title, body: $0.detail) }, told: notifiedAlerts[marketKey] ?? [])
+        notifiedAlerts[marketKey] = news.told
+        var send = news.send
+        if news.more > 0 {
+            send.append(Notice(key: "more", title: Lf("Altri {n} avvisi", "{n} more alerts", ["n": "\(news.more)"]),
+                               body: L("Li trovi nell'app, in Patrimonio › Panoramica.", "They are in the app, under Wealth › Overview.")))
+        }
+        guard !send.isEmpty else { return }
+        let toSend = send
+        let at = Int(Date().timeIntervalSince1970)
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
-            for a in fresh.prefix(3) {
+            for n in toSend {
                 let content = UNMutableNotificationContent()
-                content.title = a.title
-                content.body = a.detail
-                center.add(UNNotificationRequest(identifier: "ac-\(a.id)-\(Int(Date().timeIntervalSince1970))", content: content, trigger: nil))
+                content.title = n.title
+                content.body = n.body
+                center.add(UNNotificationRequest(identifier: "ac-\(n.key)-\(at)", content: content, trigger: nil))
             }
         }
-        fresh.forEach { notifiedAlerts.insert($0.id) }
+    }
+
+    /// Whether macOS refuses the app's notifications (System Settings ›
+    /// Notifications): the switch in the app cannot say it by itself.
+    @Published private(set) var notificationsRefused = false
+
+    func lookAtNotifications() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            let refused = s.authorizationStatus == .denied
+            Task { @MainActor in
+                if self.notificationsRefused != refused { self.notificationsRefused = refused }
+            }
+        }
     }
 }
 

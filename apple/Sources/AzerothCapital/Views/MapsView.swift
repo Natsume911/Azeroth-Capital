@@ -208,7 +208,10 @@ struct MapsView: View {
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         HStack(spacing: 4) {
-                            Text(L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route.")).font(.acCallout).foregroundStyle(Color.muted)
+                            Text(model.gameRestartNeeded
+                                 ? L("Poi chiudi e riapri WoW, e in gioco scrivi /ac route.", "Then quit and restart WoW, and type /ac route in game.")
+                                 : L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route."))
+                                .font(.acCallout).foregroundStyle(Color.muted)
                             HelpTip(L("Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il percorso è già disegnato.",
                                       "Then in game type /reload and /ac route. With TomTom you see every node and the arrow takes you to the first; without TomTom the map's pin appears, and /ac route next moves to the next node. The loop is already drawn on the world map."))
                         }
@@ -240,7 +243,10 @@ struct MapsView: View {
     private func loadRoute() async {
         guard let zone else { route = nil; return }
         let k = kind
-        route = await model.call { try $0.route(zone: zone, kind: k) }
+        let answer = await model.call { try $0.route(zone: zone, kind: k) }
+        // Another zone chosen while this one was read: its own is coming.
+        guard self.zone == zone, kind == k else { return }
+        route = answer
         await loadGameMap()
     }
 
@@ -248,19 +254,25 @@ struct MapsView: View {
     private func loadGameMap() async {
         gameMap = nil
         mapNote = nil
+        loadingMap = false
         guard hasGameRoot, let id = route?.mapId else { return }
         loadingMap = true
         let found = await model.gameMap(mapId: id)
+        // (A map drawn for the first time takes seconds.)
+        guard route?.mapId == id else { return }
         loadingMap = false
         gameMap = found.image.flatMap { NSImage(contentsOf: $0) }
         mapNote = found.note
     }
 
     private func chooseGameRoot() {
-        if GameRoot.choose(near: model.wowFolder) != nil {
+        switch GameRoot.choose(near: model.wowFolder) {
+        case .chosen:
             hasGameRoot = true
             Task { @MainActor in await loadGameMap() }
-        } else {
+        case .cancelled:
+            break
+        case .wrong:
             model.errorMessage = L("Questa non sembra la cartella World of Warcraft: scegli quella che contiene _forever_ e Data.",
                                    "This does not look like the World of Warcraft folder: choose the one holding _forever_ and Data.")
         }

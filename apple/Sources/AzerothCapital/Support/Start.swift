@@ -17,6 +17,8 @@ enum Start {
         var data: Dashboard?
         /// The game's folder is known.
         var folder: Bool
+        /// It was chosen once and is not there now (its disk unplugged).
+        var folderAway: Bool
         /// `unknown`, `missing`, `outdated`, `world_missing` or `current`.
         var addon: String
         /// The app reads the game's saves by itself.
@@ -52,7 +54,7 @@ enum Start {
     }
 
     static func connectStep(_ f: Facts) -> ConnectStep {
-        if !f.folder || f.addon != "current" { return .connect }
+        if !f.folder || f.folderAway || f.addon != "current" { return .connect }
         return f.autoSync ? .wait : .read
     }
 
@@ -72,11 +74,14 @@ enum Start {
     /// they are being downloaded.
     enum Need {
         case prices, addon
+        /// The game's folder is not there: nothing to install, only to find.
+        case folder
     }
 
     static func setupNeed(_ f: Facts) -> Need? {
         guard stage(f) == .ready, !f.demo, let d = f.data else { return nil }
         if d.quoteCount == 0 { return f.busy ? nil : .prices }
+        if f.folderAway { return .folder }
         // `unknown`: not looked at yet, said only once it is known.
         if !f.folder || ["missing", "outdated", "world_missing"].contains(f.addon) { return .addon }
         return nil
@@ -128,7 +133,7 @@ enum Start {
 extension AppModel {
     /// What the rules above read, as it stands now.
     var startFacts: Start.Facts {
-        Start.Facts(demo: demoMode, busy: busy, data: dashboard, folder: wowFolder != nil, addon: addonStatus, autoSync: autoSync)
+        Start.Facts(demo: demoMode, busy: busy, data: dashboard, folder: wowFolder != nil, folderAway: folderAway, addon: addonStatus, autoSync: autoSync)
     }
 
     private static let stageKey = "startStage"
@@ -160,8 +165,14 @@ extension AppModel {
 
     /// The card's one button: the game's folder, asked for when it is not
     /// known (the system lets the app into a folder only when the player
-    /// chooses it), then the addon put in it.
+    /// chooses it) or not there, then the addon put in it, unless the game
+    /// has it already.
     func connectGame() async {
+        if folderAway {
+            chooseGameFolder()
+            // (Cancelled, or not the game's: said already.)
+            if folderAway { return }
+        }
         guard ensureFolder() != nil else { return }
         if addonStatus != "current" { await installAddon() }
     }

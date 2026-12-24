@@ -63,6 +63,8 @@ struct SettingsView: View {
     @State private var todayPlanLoaded = false
     /// The hours the player lists at, measured (Strategy).
     @State private var listHours: ListHoursInfo?
+    /// Moves on twice a minute, so the next download is counted down.
+    @State private var clock = Date()
 
     /// What a destructive action asks before it runs (UX rule R11).
     private enum Confirmation {
@@ -94,6 +96,12 @@ struct SettingsView: View {
             .frame(maxWidth: 800, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                clock = Date()
+            }
+        }
         .task(id: model.revision) { await load() }
         .task(id: "\(model.revision)|\(tab)|\(model.market.region)/\(model.market.ruleset)/\(model.market.house)") { await loadTab() }
         .alert(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { c in
@@ -192,11 +200,15 @@ struct SettingsView: View {
 
     private var gameStatus: StatusItem {
         let key = L("Gioco", "Game")
+        if model.folderAway {
+            return StatusItem(key: key, tone: .err, value: L("Cartella non trovata", "Folder not found"), tab: SettingsTab.game)
+        }
         guard model.wowFolder != nil else {
             return StatusItem(key: key, tone: .err, value: L("Cartella non scelta", "No folder chosen"), tab: SettingsTab.game)
         }
         guard let last = model.lastGameSync else {
-            return StatusItem(key: key, tone: .warn, value: L("In attesa di /reload", "Waiting for /reload"), tab: SettingsTab.game)
+            let value = model.gameRestartNeeded ? L("Riavvia WoW", "Restart WoW") : L("In attesa di /reload", "Waiting for /reload")
+            return StatusItem(key: key, tone: .warn, value: value, tab: SettingsTab.game)
         }
         let age = Fmt.age(Int64(last.timeIntervalSince1970))
         return StatusItem(key: key, tone: .ok, value: Lf("Letto {age}", "Read {age}", ["age": "\(age)"]), tab: SettingsTab.game)
@@ -321,18 +333,24 @@ struct SettingsView: View {
 
     // ---------------------------------------------------- Gioco e addon
 
-    private var noFolderReason: String { L("Scegli prima la cartella del gioco.", "Choose the game folder first.") }
+    private var noFolderReason: String {
+        model.folderAway ? AppModel.folderAwayText : L("Scegli prima la cartella del gioco.", "Choose the game folder first.")
+    }
     private var demoReason: String { L("Non disponibile nella demo.", "Not available in the demo.") }
 
     @ViewBuilder
     private var gameTab: some View {
-        let hasFolder = model.wowFolder != nil
+        let hasFolder = model.wowFolder != nil && !model.folderAway
         SettingsGroup(L("Stato", "Status")) {
             SettingRow(L("Cartella del gioco", "Game folder"),
-                       help: L("La cartella _forever_ dentro World of Warcraft. L'app ci installa l'addon, legge i salvataggi dell'addon e le mappe del gioco, senza cambiare nulla del gioco.",
-                               "The _forever_ folder inside World of Warcraft. The app installs the addon there and reads the addon's saves and the game's maps, without changing anything of the game."),
-                       helper: model.wowFolder?.path, mono: true) {
-                if !hasFolder { StatusChip(tone: .err, text: L("Non scelta", "Not chosen")) }
+                       help: L("La cartella World of Warcraft, o _forever_ dentro di lei. L'app ci installa l'addon, legge i salvataggi dell'addon e le mappe del gioco, senza cambiare nulla del gioco.",
+                               "The World of Warcraft folder, or _forever_ inside it. The app installs the addon there and reads the addon's saves and the game's maps, without changing anything of the game."),
+                       helper: model.folderAway ? AppModel.folderAwayText : model.wowFolder?.path, mono: !model.folderAway) {
+                if model.folderAway {
+                    StatusChip(tone: .err, text: L("Non trovata", "Not found"))
+                } else if !hasFolder {
+                    StatusChip(tone: .err, text: L("Non scelta", "Not chosen"))
+                }
                 Button { model.chooseGameFolder() } label: { Label(L("Scegli…", "Choose…"), systemImage: "folder") }
             }
             SettingRow("Addon", helper: addonHelper) {
@@ -340,14 +358,14 @@ struct SettingsView: View {
                 StatusChip(tone: state.tone, text: state.text)
                 addonButton.disabled(!hasFolder)
             }
-            SettingRow(L("Ultima lettura", "Last read"), helper: model.lastGameSync == nil ? L("In gioco: logout o /reload.", "In game: log out or /reload.") : nil) {
+            SettingRow(L("Ultima lettura", "Last read"), helper: lastReadHelper) {
                 if let last = model.lastGameSync {
                     Text(Fmt.age(Int64(last.timeIntervalSince1970))).foregroundStyle(Color.muted)
                 } else {
                     StatusChip(tone: .off, text: L("Mai", "Never"))
                 }
             }
-            if hasFolder {
+            if model.wowFolder != nil {
                 selfTestRow
                 if showReport, let d = diagnostics, d.total > 0 || !d.errors.isEmpty {
                     addonReport(d)
@@ -371,15 +389,30 @@ struct SettingsView: View {
                     .disabled(!hasFolder)
             }
             SettingRow(L("Esporta all'addon", "Export to the addon"),
-                       helper: !hasFolder ? noFolderReason : (model.demoMode ? demoReason : L("Prezzi e liste per l'addon: poi /reload in gioco.", "Prices and lists for the addon: then /reload in game."))) {
+                       helper: !hasFolder ? noFolderReason : (model.demoMode ? demoReason : exportHelper)) {
                 Button(L("Esporta ora", "Export now")) { Task { await model.exportAddonData() } }
                     .disabled(!hasFolder || model.demoMode)
             }
         }
     }
 
+    private var lastReadHelper: String? {
+        guard model.lastGameSync == nil else { return nil }
+        return model.gameRestartNeeded
+            ? L("Chiudi e riapri WoW, poi entra con un personaggio.", "Quit and restart WoW, then log in with a character.")
+            : L("In gioco: logout o /reload.", "In game: log out or /reload.")
+    }
+
+    /// (While the game has new files to load, a /reload loads nothing.)
+    private var exportHelper: String {
+        model.gameRestartNeeded
+            ? L("Prezzi e liste per l'addon: poi chiudi e riapri WoW.", "Prices and lists for the addon: then quit and restart WoW.")
+            : L("Prezzi e liste per l'addon: poi /reload in gioco.", "Prices and lists for the addon: then /reload in game.")
+    }
+
     private var addonHelper: String? {
-        guard model.wowFolder != nil else { return noFolderReason }
+        guard model.wowFolder != nil, !model.folderAway else { return noFolderReason }
+        if model.gameRestartNeeded { return L("Addon aggiornato con file nuovi: chiudi e riapri WoW.", "Addon updated with new files: quit and restart WoW.") }
         switch model.addonStatus {
         case "current": return L("Si aggiorna da solo con l'app.", "Updates itself with the app.")
         case "outdated": return L("Più vecchio di quello dell'app: aggiornalo, poi /reload in gioco.", "Older than the app's: update it, then /reload in game.")
@@ -416,7 +449,8 @@ struct SettingsView: View {
         SettingRow(L("Autodiagnosi", "Self-test"),
                    help: L("L'addon fa l'autodiagnosi a ogni login: il rapporto arriva qui al primo /reload o logout.",
                            "The addon runs its self-test at each login: the report arrives here at the first /reload or logout."),
-                   helper: earlier ? L("Rapporto di un addon precedente: in gioco /reload.", "Report from an earlier addon: /reload in game.") : nil,
+                   // (With a restart to do, the addon's row above says so.)
+                   helper: earlier && !model.gameRestartNeeded ? L("Rapporto di un addon precedente: in gioco /reload.", "Report from an earlier addon: /reload in game.") : nil,
                    caution: true) {
             if let d = report {
                 let fine = d.passed == d.total && d.errors.isEmpty
@@ -471,7 +505,7 @@ struct SettingsView: View {
     }
 
     private func diagnosticsReport(_ d: AddonDiagnosticsInfo) -> String {
-        let at = d.selftestAt.map { Date(timeIntervalSince1970: TimeInterval($0)).formatted(date: .abbreviated, time: .shortened) } ?? "?"
+        let at = d.selftestAt.map { Fmt.date($0) } ?? "?"
         var lines = ["Azeroth Capital \(AppInfo.versionLine)", "addon \(d.addonBuild ?? "?") · self-test \(at) · \(d.passed)/\(d.total)"]
         if let built = AppInfo.addonBuild, d.addonBuild != built { lines.append("warning: report from an earlier addon, this app ships \(built)") }
         lines += d.checks.map { "\($0.ok ? "OK" : "KO") \($0.name)\($0.detail.map { " — \($0)" } ?? "")" }
@@ -1141,9 +1175,16 @@ struct SettingsView: View {
         }
     }
 
+    /// This app's page in System Settings › Notifications.
+    private func openNotificationSettings() {
+        let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        let own = Bundle.main.bundleIdentifier.map { page + "?id=" + $0 } ?? page
+        if let url = URL(string: own) { NSWorkspace.shared.open(url) }
+    }
+
     private var nextRefreshText: String? {
         guard !model.demoMode, let next = model.nextRefreshAt else { return nil }
-        return L("Prossimo ", "Next ") + Fmt.until(Int64(next.timeIntervalSince1970)) + "."
+        return L("Prossimo ", "Next ") + Fmt.until(Int64(max(next, clock).timeIntervalSince1970)) + "."
     }
 
     /// How long data from Blizzard's API is kept.
@@ -1281,10 +1322,26 @@ struct SettingsView: View {
     private var notificationsTab: some View {
         if let s = model.settings {
             SettingsGroup(L("Su questo computer", "On this computer")) {
-                SettingRow(L("Notifiche di sistema", "System notifications"), helper: L("Occasioni e soglie dei tuoi oggetti.", "Bargains and your item thresholds.")) {
+                // The switch alone would promise notifications macOS does not show.
+                let refused = s.notifications && model.notificationsRefused
+                SettingRow(L("Notifiche di sistema", "System notifications"),
+                           helper: refused
+                               ? L("macOS non le mostra: accendile per Azeroth Capital nelle Impostazioni di Sistema.", "macOS does not show them: turn them on for Azeroth Capital in System Settings.")
+                               : L("Occasioni e soglie dei tuoi oggetti.", "Bargains and your item thresholds."),
+                           caution: refused, wrap: refused) {
+                    if refused {
+                        Button(L("Impostazioni di Sistema…", "System Settings…")) { openNotificationSettings() }
+                    }
                     Toggle("", isOn: binding(\.notifications, s.notifications))
                         .labelsHidden()
                         .toggleStyle(.switch)
+                }
+                // Allowed in System Settings with this page open: seen here.
+                .task {
+                    while !Task.isCancelled {
+                        model.lookAtNotifications()
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    }
                 }
             }
         }

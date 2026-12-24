@@ -137,6 +137,7 @@ Paths:
 - Network calls do **not** hold the database lock: read the state, release, download, lock again to write.
 - A poisoned lock can be reused, because every write is transactional.
 - On macOS every call runs on a dedicated queue (`EngineClient`), never on the main thread.
+- The Mac app looks at the clock once a minute and when the Mac wakes (`AppModel.tick`): the prices at the settings' interval, or 5, 10, 20, then 40 minutes after a failure; the housekeeping (`maintenance`) and the look for a new version once a day. A refresh asked for while the app is busy runs when it is done. The rules that need no window are in `Support/Rules.swift` and `Support/DataFiles.swift`, tested by `scripts/test_app_rules.py`.
 
 ## FFI boundary
 

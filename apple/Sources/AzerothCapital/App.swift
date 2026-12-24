@@ -117,7 +117,10 @@ struct RootView: View {
                     case .settings: SettingsView()
                     }
                 }
-                .id(model.visit)
+                // Another market is another page: nothing drawn for the old
+                // one stays under the new one's name. (Settings is where a
+                // market is chosen: it stays as it is.)
+                .id("\(model.visit)|\(model.page == .settings ? "" : model.marketKey)")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 Divider()
                 StatusBar()
@@ -164,6 +167,7 @@ struct RootView: View {
                         ["version": AppInfo.version]))
             }
         }
+        .modifier(DamagedDataAlert())
         .onAppear(perform: applyWindowFrameArgument)
     }
 
@@ -223,6 +227,37 @@ struct RootView: View {
             let frame = screen.visibleFrame
             window.setFrame(NSRect(x: frame.minX, y: frame.maxY - parts[1], width: min(parts[0], frame.width), height: min(parts[1], frame.height)), display: true)
         }
+    }
+}
+
+/// The data's file is damaged: a copy is offered here, because Settings,
+/// where copies are put back, cannot open without it.
+private struct DamagedDataAlert: ViewModifier {
+    @EnvironmentObject var model: AppModel
+
+    func body(content: Content) -> some View {
+        content.alert(L("Impossibile leggere i tuoi dati", "Couldn't read your data"),
+                      isPresented: Binding(get: { model.damagedData != nil }, set: { if !$0 { model.damagedData = nil } }),
+                      presenting: model.damagedData) { damaged in
+            Button(damaged.copy != nil ? L("Rimetti la copia", "Put back the copy") : L("Riparti da zero", "Start afresh")) {
+                // Once this alert is closed: if the copy is damaged too, the
+                // one before is offered in an alert of its own.
+                Task { model.replaceDamagedData(damaged) }
+            }
+            Button(L("Esci", "Quit"), role: .cancel) { NSApp.terminate(nil) }
+        } message: { damaged in
+            Text(Self.words(damaged))
+        }
+    }
+
+    private static func words(_ damaged: AppModel.DamagedData) -> String {
+        guard let copy = damaged.copy else {
+            return L("Il file dei dati è rovinato e non c'è una copia da rimettere. Puoi ripartire da zero: prezzi e personaggi tornano con il prossimo download e la prossima volta che giochi. Il file rovinato resta accanto, nella cartella dell'app.",
+                     "The data file is damaged and there is no copy to put back. You can start afresh: prices and characters come back with the next download and the next time you play. The damaged file stays beside it, in the app's folder.")
+        }
+        return Lf("Il file dei dati è rovinato. Rimettere la copia del {date}? Il file rovinato resta accanto, nella cartella dell'app.",
+                  "The data file is damaged. Put back the copy of {date}? The damaged file stays beside it, in the app's folder.",
+                  ["date": Fmt.date(Int64(copy.at.timeIntervalSince1970))])
     }
 }
 
