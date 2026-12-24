@@ -1507,7 +1507,7 @@ impl Engine {
             if let Some(pace) = f.pace {
                 let farm: Vec<FarmItem> = loot.iter().map(|(item, units)| item_at(*item, *units, count, 0, false, today(*item))).collect();
                 let own = farm_value(count, 0, 0, coins_all as f64 / count as f64, &farm, cut, share);
-                let v = own.weighed(count, (seen > 0).then(|| said / seen as f64));
+                let v = own.weighed(count, (seen > 0).then_some(said / seen as f64));
                 (f.per_kill, f.cap_kills, f.after_cap) = (v.per_kill, v.cap_kills, v.after_cap);
                 f.per_hour = Some((session::hour_worth(pace, f.per_kill, f.cap_kills, f.after_cap) + 0.5).floor() as i64);
             }

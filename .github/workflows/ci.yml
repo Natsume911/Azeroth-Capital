@@ -28,10 +28,16 @@ jobs:
         with:
           persist-credentials: false
       # Only GitHub's own actions run here: the toolchain comes from rustup,
-      # which every runner has.
+      # which every runner has. This job alone fails on clippy's warnings, and
+      # each new Rust brings new ones: its version is written here, so that a
+      # release of Rust does not turn a commit red that changed nothing. Raise
+      # it by hand, with the code it asks to change. (The others build with
+      # the newest, as the releases do.)
       - name: Rust toolchain
         shell: bash
-        run: rustup toolchain install stable --profile minimal -c clippy -c rustfmt --no-self-update && rustup default stable
+        env:
+          RUST: "1.101.0"
+        run: rustup toolchain install "$RUST" --profile minimal -c clippy -c rustfmt --no-self-update && rustup default "$RUST"
       - uses: actions/cache@v4
         with:
           path: |

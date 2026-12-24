@@ -123,7 +123,7 @@ pub fn coverage(minimums: &[Option<Copper>], sales: &[Option<f64>], hour0: u32, 
         }
     }
     let expected = per_hour * hours as f64 * rhythm_over((hour0 as usize + start) as u32 % 24, hours as u32);
-    (seen * 4 >= hours * 3 && expected > 0.0).then(|| got / expected)
+    (seen * 4 >= hours * 3 && expected > 0.0).then_some(got / expected)
 }
 
 /// Whether the first listing alone sells a lot out (what the chance

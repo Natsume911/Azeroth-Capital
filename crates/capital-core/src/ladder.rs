@@ -1603,7 +1603,7 @@ pub fn realisation(cps: &[Checkpoint]) -> Realisation {
         DAY_SD
     };
     let planned_minutes: f64 = all.iter().map(|c| c.planned_minutes).sum();
-    let time_ratio = (planned_minutes > 0.0 && !all.is_empty()).then(|| minutes / planned_minutes);
+    let time_ratio = (planned_minutes > 0.0 && !all.is_empty()).then_some(minutes / planned_minutes);
     Realisation { factor, observed, sessions: with.len() as u32, weight, pace_hour, minutes, spread, time_ratio }
 }
 

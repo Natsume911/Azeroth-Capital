@@ -474,7 +474,7 @@ pub fn volatility(series: &[Copper]) -> Option<f64> {
 fn change(series: &[Copper], days: usize) -> Option<f64> {
     let last = *series.last()?;
     let before = *series.get(series.len().checked_sub(days + 1)?)?;
-    (before > 0).then(|| last as f64 / before as f64 - 1.0)
+    (before > 0).then_some(last as f64 / before as f64 - 1.0)
 }
 
 /// Liquidity of an item in a house, 0 to 100:
@@ -1159,7 +1159,7 @@ impl<'a> Markets<'a> {
                 items: a.items,
                 listed_value: a.value,
                 turnover_per_day: a.any_sales.then(|| a.turnover.round() as Copper),
-                days_of_supply: (a.turnover > 0.0).then(|| a.value as f64 / a.turnover),
+                days_of_supply: (a.turnover > 0.0).then_some(a.value as f64 / a.turnover),
                 liquidity: median_f(a.scores).unwrap_or(0.0).round() as u8,
                 price_index: median_f(a.index),
             })
@@ -1176,7 +1176,7 @@ impl<'a> Markets<'a> {
             units_per_day: (with_sales > 0).then_some(units_day),
             turnover_per_day: (with_sales > 0).then(|| turnover.round() as Copper),
             sales: source,
-            days_of_supply: (turnover > 0.0).then(|| value as f64 / turnover),
+            days_of_supply: (turnover > 0.0).then_some(value as f64 / turnover),
             median_price: median_f(prices).unwrap_or(0.0).round() as Copper,
             change_24h: weighted_median(&mut d1),
             change_7d: weighted_median(&mut d7),

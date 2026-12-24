@@ -517,9 +517,9 @@ impl Engine {
             }
         }
         (c.both, c.ratio_p25, c.ratio_median, c.ratio_p75, c.within_two, c.estimate_higher) = ratios(&pairs);
-        c.units_ratio = (estimated > 0.0).then(|| units / estimated);
-        c.units_ratio_all = (estimated_all > 0.0).then(|| units_all / estimated_all);
-        c.sure_ratio_all = (estimated_all > 0.0).then(|| sure_all / estimated_all);
+        c.units_ratio = (estimated > 0.0).then_some(units / estimated);
+        c.units_ratio_all = (estimated_all > 0.0).then_some(units_all / estimated_all);
+        c.sure_ratio_all = (estimated_all > 0.0).then_some(sure_all / estimated_all);
         let week = self.db().sales_observation(market, now - 7 * DAY)?.1;
         let sample_pairs: Vec<(f64, f64)> = sample.histories.iter().filter_map(|h| Some((week.get(&h.item_id).copied().unwrap_or(0.0), *regional.get(&h.item_id)?))).collect();
         let (n, _, median, _, within, _) = ratios(&sample_pairs);

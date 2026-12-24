@@ -80,7 +80,7 @@ pub fn analyze(points: &[PricePoint], window_secs: i64) -> Option<SeriesStats> {
         let mx = xs.iter().sum::<f64>() / n as f64;
         let cov: f64 = xs.iter().zip(&prices).map(|(x, y)| (x - mx) * (y - mean)).sum();
         let vx: f64 = xs.iter().map(|x| (x - mx).powi(2)).sum();
-        (vx > 0.0 && mean > 0.0).then(|| cov / vx / mean * 100.0)
+        (vx > 0.0 && mean > 0.0).then_some(cov / vx / mean * 100.0)
     } else {
         None
     };
@@ -97,7 +97,7 @@ pub fn analyze(points: &[PricePoint], window_secs: i64) -> Option<SeriesStats> {
         ema,
         volatility,
         trend_pct_per_day: trend,
-        z_score: (sd > 0.0).then(|| (last as f64 - mean) / sd),
+        z_score: (sd > 0.0).then_some((last as f64 - mean) / sd),
         change_1d: change_since(&pts, last_at - DAY),
         change_7d: change_since(&pts, last_at - 7 * DAY),
     })
@@ -108,7 +108,7 @@ pub fn analyze(points: &[PricePoint], window_secs: i64) -> Option<SeriesStats> {
 fn change_since(pts: &[PricePoint], since: Timestamp) -> Option<f64> {
     let base = pts.iter().rev().find(|p| p.at <= since)?;
     let last = pts.last()?;
-    (base.price > 0).then(|| (last.price as f64 / base.price as f64 - 1.0) * 100.0)
+    (base.price > 0).then_some((last.price as f64 / base.price as f64 - 1.0) * 100.0)
 }
 
 /// Last price of each UTC day, in chronological order.

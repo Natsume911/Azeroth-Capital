@@ -401,7 +401,7 @@ pub struct SupplyResult {
 impl SupplyResult {
     /// Realised gold per gold-day tied up.
     pub fn per_gold_day(&self) -> Option<f64> {
-        (self.gold_days > 0.0).then(|| self.realised / self.gold_days)
+        (self.gold_days > 0.0).then_some(self.realised / self.gold_days)
     }
 
     pub fn per_day_mean(&self) -> f64 {

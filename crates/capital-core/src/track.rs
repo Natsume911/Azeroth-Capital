@@ -160,7 +160,7 @@ pub fn ratio_interval(pairs: &[(f64, f64)], resamples: usize) -> Option<Ratio> {
                 e += p.0;
                 r += p.1;
             }
-            (e > 0.0).then(|| r / e)
+            (e > 0.0).then_some(r / e)
         })
         .collect();
     let low = crate::calibration::quantile(&mut v, 0.05);

@@ -277,7 +277,7 @@ pub fn spread_gate(cells: &[SpreadCell]) -> SpreadGate {
     }
     let items: Vec<[f64; 2]> = per_item.into_values().collect();
     let (own, pooled) = items.iter().fold((0.0, 0.0), |a, x| (a.0 + x[0], a.1 + x[1]));
-    out.ratio = (own > 0.0).then(|| pooled / own);
+    out.ratio = (own > 0.0).then_some(pooled / own);
     out.ratio_ci = ratio_interval(&items);
     let covers = out.rows.iter().filter(|r| r.class == "all" && GATE_HORIZONS.contains(&r.h)).all(|r| {
         let off = |c: Pair, nominal: f64| ((c[1] - nominal).abs(), (c[0] - nominal).abs());
@@ -413,7 +413,7 @@ pub fn sales_gate_with(sales: &BTreeMap<ItemId, Vec<Option<u64>>>, category: &dy
             items: errs.len(),
             cases,
             mae: [a / n, b / n],
-            ratio: (a > 0.0).then(|| b / a),
+            ratio: (a > 0.0).then_some(b / a),
             ratio_ci: ratio_interval(&errs),
             zero_items: zero.0,
             zero_mae: if zero.0 > 0 { [zero.1[0] / zero.0 as f64, zero.1[1] / zero.0 as f64] } else { [0.0; 2] },

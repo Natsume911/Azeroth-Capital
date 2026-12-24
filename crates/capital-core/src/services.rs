@@ -296,7 +296,7 @@ pub struct Funnel {
 impl Funnel {
     /// `n` as a share of the requests, only from [`MIN_FUNNEL_REQUESTS`].
     pub fn share(&self, n: u64) -> Option<f64> {
-        (self.requests >= MIN_FUNNEL_REQUESTS).then(|| n as f64 / self.requests as f64)
+        (self.requests >= MIN_FUNNEL_REQUESTS).then_some(n as f64 / self.requests as f64)
     }
 }
 

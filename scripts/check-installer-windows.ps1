@@ -9,6 +9,10 @@
 $ErrorActionPreference = "Stop"
 if (-not $env:CI) { throw "only for a CI's machine: this deletes Azeroth Capital's data" }
 $setup = (Resolve-Path "dist/AzerothCapital-Windows-Setup.exe").Path
+# The installer just built, not one of an earlier version.
+$version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([0-9.]+)"').Groups[1].Value
+$built = "$((Get-Item $setup).VersionInfo.ProductVersion)".Trim()
+if ($built -ne $version) { throw "$setup is of version '$built', not $version" }
 $app = Join-Path $env:LOCALAPPDATA "Azeroth Capital"
 $exe = Join-Path $app "azeroth-capital.exe"
 $data = Join-Path $env:APPDATA "AzerothCapital"
@@ -60,7 +64,10 @@ function Install([string]$arguments) {
 
 # (`_?=`: the uninstaller runs in place, so its end can be waited for. It
 # goes last, and without quotes.)
-function Uninstall([string]$arguments) { Invoke-Setup (Join-Path $app "uninstall.exe") "$arguments _?=$app" }
+function Uninstall([string]$arguments) {
+  Invoke-Setup (Join-Path $app "uninstall.exe") "$arguments _?=$app"
+  if (Test-Path $exe) { throw "$arguments left the app in $app" }
+}
 
 function Save-Data {
   New-Item -ItemType Directory -Force (Join-Path $data "backups") | Out-Null

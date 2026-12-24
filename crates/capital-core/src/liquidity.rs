@@ -331,7 +331,7 @@ pub fn front_share(minimums: &[Option<Copper>], start: usize, hours: usize) -> O
         seen += 1;
         front += usize::from(*m >= ask);
     }
-    (seen * 4 >= hours * 3 && seen > 0).then(|| front as f64 / seen as f64)
+    (seen * 4 >= hours * 3 && seen > 0).then_some(front as f64 / seen as f64)
 }
 
 /// How often the lowest price falls from one hour to the next: the share
@@ -345,7 +345,7 @@ pub fn undercut_rate(minimums: &[Option<Copper>]) -> Option<(f64, usize)> {
             falls += usize::from(b < a);
         }
     }
-    (pairs > 0).then(|| (falls as f64 / pairs as f64, pairs))
+    (pairs > 0).then_some((falls as f64 / pairs as f64, pairs))
 }
 
 // ------------------------------------------------------------- sell odds
@@ -421,7 +421,7 @@ pub fn sell_odds(quantity: u64, ahead: f64, per_hour: f64, curve: &FrontCurve, d
     SellOdds {
         p_first,
         frac_sold,
-        hours_p50: (rate > 0.0).then(|| (ahead + q) / (share * rate)),
+        hours_p50: (rate > 0.0).then_some((ahead + q) / (share * rate)),
         listings: (0..crate::fees::MAX_LISTINGS).map(|k| miss.powi(k)).sum(),
     }
 }

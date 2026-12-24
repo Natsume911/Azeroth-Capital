@@ -70,45 +70,6 @@ pub fn loop_length(points: &[Waypoint], order: &[usize]) -> f64 {
     order.iter().zip(order.iter().cycle().skip(1)).map(|(a, b)| dist(points[*a], points[*b])).sum()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn square_loop_is_optimal() {
-        let pts = [
-            Waypoint { x: 0.0, y: 0.0 },
-            Waypoint { x: 10.0, y: 10.0 },
-            Waypoint { x: 10.0, y: 0.0 },
-            Waypoint { x: 0.0, y: 10.0 },
-        ];
-        let order = plan_loop(&pts, 0);
-        assert_eq!(order.len(), 4);
-        assert!((loop_length(&pts, &order) - 40.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn degenerate_inputs() {
-        assert!(plan_loop(&[], 0).is_empty());
-        assert_eq!(plan_loop(&[Waypoint { x: 1.0, y: 1.0 }], 5), vec![0]);
-    }
-
-    #[test]
-    fn two_opt_removes_crossings() {
-        // A zig-zag that nearest neighbour solves with a crossing.
-        let pts: Vec<Waypoint> = [(0.0, 0.0), (1.0, 5.0), (2.0, 0.0), (3.0, 5.0), (4.0, 0.0), (5.0, 5.0), (6.0, 0.0), (7.0, 5.0)]
-            .iter()
-            .map(|(x, y)| Waypoint { x: *x, y: *y })
-            .collect();
-        let order = plan_loop(&pts, 0);
-        let mut sorted = order.clone();
-        sorted.sort();
-        assert_eq!(sorted, (0..8).collect::<Vec<_>>());
-        let naive: Vec<usize> = (0..8).collect();
-        assert!(loop_length(&pts, &order) <= loop_length(&pts, &naive));
-    }
-}
-
 /// What a map is made of, as the game's own map functions say: the base
 /// art in tiles and the areas the player's characters explored. Only sizes
 /// and the game's file numbers; the images are read from the game installed
@@ -209,5 +170,44 @@ impl MapArt {
         if self.entrances.is_empty() {
             self.entrances = other.entrances.clone();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn square_loop_is_optimal() {
+        let pts = [
+            Waypoint { x: 0.0, y: 0.0 },
+            Waypoint { x: 10.0, y: 10.0 },
+            Waypoint { x: 10.0, y: 0.0 },
+            Waypoint { x: 0.0, y: 10.0 },
+        ];
+        let order = plan_loop(&pts, 0);
+        assert_eq!(order.len(), 4);
+        assert!((loop_length(&pts, &order) - 40.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn degenerate_inputs() {
+        assert!(plan_loop(&[], 0).is_empty());
+        assert_eq!(plan_loop(&[Waypoint { x: 1.0, y: 1.0 }], 5), vec![0]);
+    }
+
+    #[test]
+    fn two_opt_removes_crossings() {
+        // A zig-zag that nearest neighbour solves with a crossing.
+        let pts: Vec<Waypoint> = [(0.0, 0.0), (1.0, 5.0), (2.0, 0.0), (3.0, 5.0), (4.0, 0.0), (5.0, 5.0), (6.0, 0.0), (7.0, 5.0)]
+            .iter()
+            .map(|(x, y)| Waypoint { x: *x, y: *y })
+            .collect();
+        let order = plan_loop(&pts, 0);
+        let mut sorted = order.clone();
+        sorted.sort();
+        assert_eq!(sorted, (0..8).collect::<Vec<_>>());
+        let naive: Vec<usize> = (0..8).collect();
+        assert!(loop_length(&pts, &order) <= loop_length(&pts, &naive));
     }
 }

@@ -69,7 +69,7 @@ pub struct Tally {
 impl Tally {
     /// Our units over theirs; `None` without theirs.
     pub fn ratio(&self) -> Option<f64> {
-        (self.theirs > 0).then(|| self.ours as f64 / self.theirs as f64)
+        (self.theirs > 0).then_some(self.ours as f64 / self.theirs as f64)
     }
 
     fn add(&mut self, other: &Tally) {

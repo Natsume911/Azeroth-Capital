@@ -173,7 +173,7 @@ pub struct FarmTotal {
 /// Kills (openings, casts) an active hour: `count` over `active_secs`,
 /// only with [`MIN_PACE_SECS`] of active time or more.
 pub fn pace(count: u64, active_secs: i64) -> Option<f64> {
-    (active_secs >= MIN_PACE_SECS && count > 0).then(|| count as f64 * 3_600.0 / active_secs as f64)
+    (active_secs >= MIN_PACE_SECS && count > 0).then_some(count as f64 * 3_600.0 / active_secs as f64)
 }
 
 /// The days after which a session weighs half in the pace on spots never

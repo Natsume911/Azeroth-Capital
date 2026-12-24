@@ -18,7 +18,6 @@ edition = "2021"
 rust-version = "1.80"
 authors = ["Natsume911"]
 license = "LicenseRef-Proprietary"
-repository = "https://github.com/Natsume911/Azeroth-Capital"
 publish = false
 
 [workspace.dependencies]

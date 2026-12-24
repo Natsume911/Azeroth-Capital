@@ -247,7 +247,7 @@ pub struct RuleResult {
 impl RuleResult {
     /// Realised over expected.
     pub fn ratio(&self) -> Option<f64> {
-        (self.expected > 0).then(|| self.realised as f64 / self.expected as f64)
+        (self.expected > 0).then_some(self.realised as f64 / self.expected as f64)
     }
 
     pub fn loss_share(&self) -> f64 {
@@ -318,7 +318,7 @@ impl Comparison {
     /// gold.
     pub fn lower_share(&self) -> Option<f64> {
         let base = self.baseline_per_day();
-        (base > 0.0).then(|| self.diff_ci.0 / base)
+        (base > 0.0).then_some(self.diff_ci.0 / base)
     }
 
     /// Whether the candidate may replace the baseline on this comparison:
@@ -368,7 +368,7 @@ impl DecisionReport {
             e += x.expected;
             r += x.realised;
         }
-        (e > 0).then(|| r as f64 / e as f64)
+        (e > 0).then_some(r as f64 / e as f64)
     }
 
     /// Whether a rule's realised gold is within [`LEVEL`] of what it
@@ -699,7 +699,7 @@ impl VariantComparison {
 
     pub fn lower_share(&self) -> Option<f64> {
         let base = self.a.per_day_mean();
-        (base > 0.0).then(|| self.diff_ci.0 / base)
+        (base > 0.0).then_some(self.diff_ci.0 / base)
     }
 
     /// The gate of the prudent profile (B) against the bold one (A): in

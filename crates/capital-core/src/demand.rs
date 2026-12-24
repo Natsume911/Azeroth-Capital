@@ -211,7 +211,7 @@ pub fn material_outlook(exposure: &[f64], f: &LevelForecast) -> Option<f64> {
         weight += e;
         moved += e * b.projected_share / b.share;
     }
-    (weight > 0.0).then(|| moved / weight * f.total_factor - 1.0)
+    (weight > 0.0).then_some(moved / weight * f.total_factor - 1.0)
 }
 
 #[cfg(test)]

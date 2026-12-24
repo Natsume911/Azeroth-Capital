@@ -177,7 +177,7 @@ pub(crate) fn change_from_series(pts: &[PricePoint], now: Timestamp) -> Option<f
     let last = median(pts.iter().filter(|p| p.at > now - DAY && p.at <= now).map(|p| p.price).collect())?;
     let base = median(pts.iter().filter(|p| p.at > now - 2 * DAY && p.at <= now - DAY).map(|p| p.price).collect())
         .or_else(|| pts.iter().rev().find(|p| p.at <= now - DAY).map(|p| p.price))?;
-    (base > 0).then(|| (last as f64 / base as f64 - 1.0) * 100.0)
+    (base > 0).then_some((last as f64 / base as f64 - 1.0) * 100.0)
 }
 
 /// Gold at `at` from a log `(time, copper)` sorted by time: the last point

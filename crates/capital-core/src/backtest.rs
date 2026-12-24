@@ -101,12 +101,12 @@ impl Errors {
     }
 
     fn ratio(a: f64, b: f64) -> Option<f64> {
-        (b > 0.0).then(|| a / b)
+        (b > 0.0).then_some(a / b)
     }
 
     /// Mean absolute log error of "the price stays where it is".
     pub fn naive_mae(&self) -> Option<f64> {
-        (self.cells > 0).then(|| self.naive / self.cells as f64)
+        (self.cells > 0).then_some(self.naive / self.cells as f64)
     }
 
     pub fn forecast_vs_naive(&self) -> Option<f64> {
@@ -649,7 +649,7 @@ pub struct PullGroup {
 impl PullGroup {
     /// The pull's error over that of the price staying (under 1: better).
     pub fn ratio(&self) -> Option<f64> {
-        (self.stay > 0.0).then(|| self.pull / self.stay)
+        (self.stay > 0.0).then_some(self.pull / self.stay)
     }
 
     /// The check of `group` on its cells, `before` the choice the last

@@ -55,8 +55,11 @@ npx tauri build --config "$CONFIG" "$@"
 cd ..
 
 mkdir -p dist
-SETUP="$(ls desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)"
-cp "$SETUP" dist/AzerothCapital-Windows-Setup.exe
+# This version's installer, by its name: the CI keeps the build folder between
+# runs, with the installers of earlier versions still in it.
+SETUPS=(desktop/src-tauri/target/release/bundle/nsis/*_"${VERSION}"_*-setup.exe)
+[[ ${#SETUPS[@]} -eq 1 && -f "${SETUPS[0]}" ]] || { echo "Error: not one installer of ${VERSION}: ${SETUPS[*]}" >&2; exit 1; }
+cp "${SETUPS[0]}" dist/AzerothCapital-Windows-Setup.exe
 if [[ -n "${AC_WINDOWS_SIGN:-}" ]]; then
   # The installer's signature must hold; the app's (signed in place by
   # Tauri before it is packed) is checked too.
