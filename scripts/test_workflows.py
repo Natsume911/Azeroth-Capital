@@ -43,6 +43,17 @@ class Discord(unittest.TestCase):
             self.assertNotIn("@everyone", text)
         self.assertEqual(out["allowed_mentions"], {"parse": []})
 
+    def test_a_release_names_its_first_eight_changes(self):
+        """However long the version's section: nothing may close the pipe."""
+        script = re.search(r"\n( *POINTS=\$\(awk .*?CHANGELOG\.md\))\n", workflow("discord.yml"), re.S).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "CHANGELOG.md"), "w", encoding="utf-8") as f:
+                f.write("# Changelog\n\n## 2.0.0\n\n### Added\n" + "".join(f"- **Change {i}.** {'words ' * 40}\n" for i in range(3000)) + "\n## 1.0.0\n- **Old.** x\n")
+            run = lambda version: subprocess.run(["bash", "-c", f"set -euo pipefail\n{script}\nprintf '%s' \"$POINTS\""], cwd=folder, env={**os.environ, "VERSION": version}, capture_output=True, text=True, encoding="utf-8")
+            new, old = run("2.0.0"), run("1.0.0")
+        self.assertEqual((new.returncode, new.stdout), (0, "\n".join(f"• Change {i}" for i in range(8))), new.stderr)
+        self.assertEqual((old.returncode, old.stdout), (0, "• Old"), old.stderr)
+
     def test_a_plain_issue_is_whole(self):
         out = self.post("Tooltip (Dream Dust) [EU]", "Line one\n- [ ] a (b)\n`x[1]`", "bug")
         self.assertEqual(out["thread_name"], "[GitHub] Tooltip (Dream Dust) [EU]")

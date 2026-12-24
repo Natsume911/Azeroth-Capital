@@ -68,12 +68,14 @@ jobs:
             echo "$TAG is a pre-release (or GitHub could not say): nothing announced."; exit 0
           fi
           VERSION="${TAG#v}"
-          # The bold title of each bullet of this version's CHANGELOG section.
+          # The bold titles of the first eight bullets of this version's
+          # CHANGELOG section. (Counted here, not by `head`: it would close
+          # the pipe on a long section, and the script would stop.)
           POINTS=$(awk -v v="## $VERSION" '
             $0 == v { on = 1; next }
             on && /^## / { exit }
-            on && /^- \*\*/ { line = $0; sub(/^- \*\*/, "", line); sub(/\*\*.*/, "", line); sub(/[.:]$/, "", line); print "• " line }
-          ' CHANGELOG.md | head -n 8)
+            on && /^- \*\*/ { line = $0; sub(/^- \*\*/, "", line); sub(/\*\*.*/, "", line); sub(/[.:]$/, "", line); print "• " line; if (++n == 8) exit }
+          ' CHANGELOG.md)
           [ -n "$POINTS" ] || POINTS="• See what changed: https://azerothcapital.com/changelog/"
           jq -n --arg v "$VERSION" --arg points "$POINTS" '{
             username: "Azeroth Capital",
