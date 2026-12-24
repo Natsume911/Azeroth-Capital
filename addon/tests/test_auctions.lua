@@ -379,6 +379,47 @@ do
 	c.posts, c.ends, c.seen.mail = posts, ends, read
 end
 
+-- --------------------------------- what waits on the other characters
+do
+	local S, chars = ns.Session, AzerothCapitalDB.characters
+	local at, H, D = ns.Now(), 3600, 86400
+	local function rec(id, item, qty, price, when) return table.concat({ id, item, qty, price, when, 24, 0, "", "", "", "f" }, ":") end
+	local before = S.OtherLines()
+	check(#before == 0, "alone: nothing to say: " .. table.concat(before, " / "))
+	local names = C_Spell and C_Spell.GetSpellName
+	C_Spell = C_Spell or {}
+	C_Spell.GetSpellName = function(id) return id == 11479 and "Transmute: Iron to Gold" or nil end
+	-- Two letters read and left there, an auction over since.
+	chars["Player-1-AA"] = { name = "Bramtest", seen = { mail = at - 3 * D }, mailSales = { n = 2, gold = 120000 }, posts = { rec(1, 1728, 1, 30000, at - 2 * D) } }
+	-- A transmute ready again, another still running.
+	chars["Player-1-BB"] = { name = "Dorntest", seen = {}, cooldowns = { [11479] = at - H, [11480] = at + H } }
+	-- Seen forty days ago: its letters are gone, and maybe the character.
+	chars["Player-1-CC"] = { name = "Oldtest", seen = { mail = at - 60 * D }, mailSales = { n = 1, gold = 5000 }, posts = { rec(1, 1728, 1, 10000, at - 40 * D) }, cooldowns = { [11479] = at - 40 * D } }
+	-- Its mailbox read since: nothing.
+	chars["Player-1-DD"] = { name = "Seentest", seen = { mail = at }, posts = { rec(1, 1728, 1, 10000, at - 2 * D) } }
+	local lines = S.OtherLines()
+	check(#lines == 2 and lines[1] == "Bramtest: 2 aste vendute, 12g · 1 asta finita, fino a 2g 85s", "the most gold first: " .. tostring(lines[1]))
+	check(lines[2] == "Dorntest: di nuovo pronto: Transmute: Iron to Gold", "a cooldown over: " .. tostring(lines[2]))
+	-- One news at login, on hover of Today's first line; nothing in chat.
+	mock.printed = {}
+	S.LoginNews()
+	local said
+	for _, e in ipairs(ns.News.Items(20)) do if e.key == "others" then said = e.text end end
+	check(said == "Altri personaggi - " .. lines[1] .. "; " .. lines[2] and #mock.printed == 0, "the login's news: " .. tostring(said))
+	local tip = ns.Terminal.HeaderTip()
+	check(tip[#tip] == lines[2] and tip[#tip - 1] == lines[1] and tip[#tip - 2] == "Altri personaggi:", "the hover: " .. tostring(tip[#tip]))
+	ns.SetLanguage("en")
+	check(S.OtherLines()[1] == "Bramtest: 2 auctions sold, 12g · 1 auction ended, up to 2g 85s", "in English: " .. S.OtherLines()[1])
+	ns.SetLanguage("it")
+	-- Collected with that character: the news goes.
+	chars["Player-1-AA"], chars["Player-1-BB"], chars["Player-1-CC"], chars["Player-1-DD"] = nil, nil, nil, nil
+	S.LoginNews()
+	said = nil
+	for _, e in ipairs(ns.News.Items(20)) do if e.key == "others" then said = e.text end end
+	check(said == nil, "nothing waits any more: no news")
+	C_Spell.GetSpellName = names
+end
+
 -- -------------------------------------- a simulated month of auctions
 -- 300 auctions of 20 items over a month; each outcome reaches the addon one
 -- way: the list of your auctions (sold, or gone after its time), an

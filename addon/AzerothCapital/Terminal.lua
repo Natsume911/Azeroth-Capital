@@ -1285,6 +1285,12 @@ function T.HeaderTip()
 		tip[#tip + 1] = tostring(l[1] or "") .. (right ~= "" and (": " .. right) or "")
 	end
 	tip[#tip + 1] = T.PricesText()
+	-- What waits on the other characters, one a line.
+	local others = ns.Session and ns.Session.OtherLines and ns.Session.OtherLines() or {}
+	if others[1] then
+		tip[#tip + 1] = ns.T("Altri personaggi", "Other characters") .. ":"
+		for k = 1, math.min(#others, 8) do tip[#tip + 1] = others[k] end
+	end
 	return tip
 end
 

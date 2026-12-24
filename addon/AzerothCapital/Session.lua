@@ -137,6 +137,32 @@ function S.WaitingText()
 	if HasNewMail and HasNewMail() then return ns.T("Hai posta da ritirare alla cassetta", "You have mail to collect at a mailbox"), 0 end
 	return nil
 end
+-- What waits on the player's other characters, one line each: «Bram: 3 aste
+-- vendute, 12g · 2 finite, fino a 3g · di nuovo pronto: Transmute: Iron to
+-- Gold». It is what the addon last saw of them.
+function S.OtherLines()
+	local out = {}
+	for _, x in ipairs(ns.Auctions and ns.Auctions.Others and ns.Auctions.Others() or {}) do
+		local parts = {}
+		if x.sold > 0 then
+			parts[1] = string.format(x.sold == 1 and ns.T("%d asta venduta", "%d auction sold") or ns.T("%d aste vendute", "%d auctions sold"), x.sold)
+				.. (x.soldUpTo > x.gold and string.format(ns.T(", fino a %s", ", up to %s"), ns.Coins(x.soldUpTo)) or x.gold > 0 and (", " .. ns.Coins(x.gold)) or "")
+		end
+		if x.ended > 0 then
+			parts[#parts + 1] = string.format(x.ended == 1 and ns.T("%d asta finita", "%d auction ended") or ns.T("%d aste finite", "%d auctions ended"), x.ended)
+				.. (x.upTo > 0 and string.format(ns.T(", fino a %s", ", up to %s"), ns.Coins(x.upTo)) or "")
+		end
+		local names = {}
+		for _, spell in ipairs(x.ready) do
+			local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spell)) or (GetSpellInfo and (GetSpellInfo(spell)))
+			if type(name) == "string" and name ~= "" and #names < 2 then names[#names + 1] = ns.Plain(name) end
+		end
+		if names[1] then parts[#parts + 1] = string.format(ns.T("di nuovo pronto: %s", "ready again: %s"), table.concat(names, ", ")) end
+		if parts[1] then out[#out + 1] = ns.Plain(x.name) .. ": " .. table.concat(parts, " · ") end
+	end
+	return out
+end
+
 -- The mailbox was opened and closed this session: what had ended before is
 -- known, and is not said again.
 ns.On("MAIL_CLOSED", function() S.mailSeen = true end)
@@ -1323,6 +1349,17 @@ function S.LoginNews()
 	if said then
 		ns.Notify("undercut", said, { key = "undercut", action = "sell", urgent = undercut > 0 or nil, short = undercut > 0 and S.UndercutWords(undercut) or nil,
 			sound = undercut > 0 and ns.db.settings.alertSound ~= false })
+	end
+	-- What waits on the other characters: three of them at most, the rest on
+	-- hover of Today's first line.
+	local others = S.OtherLines()
+	if others[1] then
+		local more = #others - 3
+		for k = #others, 4, -1 do others[k] = nil end
+		ns.Notify("sold", ns.T("Altri personaggi", "Other characters") .. " - " .. table.concat(others, "; ")
+			.. (more > 0 and string.format(ns.T("; e altri %d", "; and %d more"), more) or ""), { key = "others", action = "today" })
+	elseif ns.News then
+		ns.News.Forget("others")
 	end
 	local sold = S.SoldLine()
 	if sold then ns.Notify("sold", sold, { key = "sold", action = "sell" }) end

@@ -615,18 +615,21 @@ end
 -- gold = copper after the cut, upTo = at most }. The letters waiting at
 -- the mailbox when it was last read (Capture.lua `mailSales`), and the
 -- sales the game told of since. Of a stack that sold nobody knows how much
--- of, `gold` counts one unit and `upTo` all of it.
-function A.Waiting()
-	local c = ns.Char()
+-- of, `gold` counts one unit and `upTo` all of it. `c`: another character
+-- of the account, as it was last seen. A letter older than A.DAYS is gone:
+-- the game keeps them no longer.
+function A.Waiting(c)
+	c = c or ns.Char()
 	local out = { n = 0, gold = 0, upTo = 0 }
 	if not c then return out end
-	local letters = type(c.mailSales) == "table" and c.mailSales or {}
+	local oldest = ns.Now() - A.DAYS * 86400
+	local letters = type(c.mailSales) == "table" and mailRead(c) > oldest and c.mailSales or {}
 	out.n, out.gold = tonumber(letters.n) or 0, tonumber(letters.gold) or 0
 	out.upTo = out.gold
 	if type(c.ends) ~= "table" then return out end
 	local read = mailRead(c)
 	for _, e in ipairs(A.Untaken(c, "s")) do
-		if e.at + A.LETTER > read then
+		if e.at + A.LETTER > read and e.at > oldest then
 			local p = postOf(c, e.id, e.item, e.at)
 			out.n = out.n + 1
 			if p and p.price then
@@ -653,9 +656,10 @@ end
 
 -- This character's auctions whose time is over and whose end nobody told
 -- (sold or expired, the mailbox says): { n, upTo = copper after the cut if
--- everything sold }. Nothing past a mailbox read since.
-function A.EndedAway()
-	local c = ns.Char()
+-- everything sold }. Nothing past a mailbox read since. `c`: another
+-- character of the account, as it was last seen.
+function A.EndedAway(c)
+	c = c or ns.Char()
 	local out = { n = 0, upTo = 0 }
 	if not (c and type(c.posts) == "table") then return out end
 	local now, read = ns.Now(), mailRead(c)
@@ -678,11 +682,38 @@ function A.EndedAway()
 		if p.id == 0 and (loose[p.item] or 0) >= p.qty then
 			loose[p.item], known = loose[p.item] - p.qty, true
 		end
-		if not known and ends <= now and ends + A.LETTER > read then
+		if not known and ends <= now and ends + A.LETTER > read and ends > now - A.DAYS * 86400 then
 			out.n = out.n + 1
 			out.upTo = out.upTo + net(p, math.max(0, p.qty - (p.id ~= 0 and sold[p.id] or 0)))
 		end
 	end
+	return out
+end
+
+-- What waits on the account's other characters, as the addon last saw each
+-- of them, the most gold first: { { name, sold, gold, soldUpTo, ended, upTo,
+-- ready = { spells whose cooldown is over } }, … }. Nothing older than
+-- A.DAYS, so a character deleted since is said no more.
+function A.Others()
+	local out, me, now = {}, ns.Char(), ns.Now()
+	for _, c in pairs(ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
+		if c ~= me and type(c) == "table" and type(c.name) == "string" and c.name ~= "" then
+			local x = { name = c.name, ready = {} }
+			local w, e = A.Waiting(c), A.EndedAway(c)
+			x.sold, x.gold, x.soldUpTo, x.ended, x.upTo = w.n, w.gold, w.upTo, e.n, e.upTo
+			for spell, at in pairs(type(c.cooldowns) == "table" and c.cooldowns or {}) do
+				at = tonumber(at)
+				if tonumber(spell) and at and at <= now and at > now - A.DAYS * 86400 then x.ready[#x.ready + 1] = tonumber(spell) end
+			end
+			table.sort(x.ready)
+			if x.sold + x.ended + #x.ready > 0 then out[#out + 1] = x end
+		end
+	end
+	table.sort(out, function(a, b)
+		local ga, gb = a.soldUpTo + a.upTo, b.soldUpTo + b.upTo
+		if ga ~= gb then return ga > gb end
+		return a.name < b.name
+	end)
 	return out
 end
 
