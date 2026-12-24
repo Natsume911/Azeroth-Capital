@@ -387,6 +387,11 @@ impl Desktop {
                     return;
                 }
                 let _ = me.engine().maintenance();
+                // The game before the download, which can take minutes: an
+                // app just updated puts its addon in before the player opens
+                // the game, and the prices that arrive are written for an
+                // addon already known.
+                me.check_game();
                 if me.state().settings.as_ref().is_some_and(|s| s.terms_acknowledged) {
                     me.refresh(false);
                 } else {
@@ -394,7 +399,6 @@ impl Desktop {
                 }
                 me.reload();
                 me.schedule_refresh();
-                me.check_game();
                 // A newer release is looked for a minute after start, then daily;
                 // the housekeeping (and the copy of the day) runs daily too.
                 let mut next_update_check = Instant::now() + Duration::from_secs(60);
@@ -840,8 +844,15 @@ impl Desktop {
                 self.update(|s| s.addon_status = state.clone());
                 // (An addon without the world catalogue the app carries is
                 // updated too: it gets the catalogue.)
-                if (state == "outdated" || state == "world_missing") && self.install_addon(true).is_ok() {
-                    let _ = self.export_addon_data(None, true);
+                if (state == "outdated" || state == "world_missing") && self.install_addon(true).is_ok() && self.export_addon_data(None, true).is_ok() {
+                    // (Today says /reload loads it, or the restart it needs:
+                    // the status line soon speaks of the download.)
+                    let at = now();
+                    self.update(|s| {
+                        if !s.game_restart_needed {
+                            s.addon_ready_at = Some(at);
+                        }
+                    });
                 }
             } else {
                 // Without a bundled addon, whether it is there at all.

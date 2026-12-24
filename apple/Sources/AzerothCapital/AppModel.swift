@@ -208,6 +208,11 @@ final class AppModel: ObservableObject {
             // What the app already has shows at once: the download below can
             // take a minute.
             await reload()
+            // The game before the download, which can take minutes: an app
+            // just updated puts its addon in before the player opens the
+            // game, and the prices that arrive are written for an addon
+            // already known.
+            scheduleGameWatch()
             if settings?.termsAcknowledged == true {
                 // The app's own work: what fails says itself in the status
                 // line, and the timer tries again.
@@ -216,7 +221,6 @@ final class AppModel: ObservableObject {
                 showOnboarding = true
             }
             scheduleTimer()
-            scheduleGameWatch()
             // A newer release, looked for once at launch.
             await checkUpdate()
         }
@@ -1101,7 +1105,9 @@ final class AppModel: ObservableObject {
             // updated too: the update puts the catalogue in.
             if addonStatus == "outdated" || addonStatus == "world_missing" {
                 await installAddon(quiet: true)
-                await exportAddonData(quiet: true)
+                // (Today says /reload loads it, or the restart it needs: the
+                // status line soon speaks of the download.)
+                if await exportAddonData(quiet: true), addonStatus == "current", !gameRestartNeeded { addonReadyAt = Date() }
             }
         }
         // The game saved after the addon's data was written: it has loaded

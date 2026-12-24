@@ -149,6 +149,89 @@ fn choose_install_import_export_and_sync() {
     assert!(d.call("app.save_text", &json!({ "name": "evil.exe", "text": "x" })).is_err());
 }
 
+/// The same computer with a download that never ends: the worker stops for
+/// good where a refresh begins (it asks for the credentials there).
+struct SlowHost {
+    host: TestHost,
+    began: Mutex<std::sync::mpsc::Sender<()>>,
+}
+
+impl Host for SlowHost {
+    fn data_dir(&self) -> PathBuf {
+        self.host.data_dir()
+    }
+    fn bundled_addon(&self) -> Option<PathBuf> {
+        self.host.bundled_addon()
+    }
+    fn credentials(&self) -> Option<BattleNetCredentials> {
+        if std::thread::current().name() == Some("azeroth-capital") {
+            let _ = self.began.lock().unwrap().send(());
+            loop {
+                std::thread::park();
+            }
+        }
+        self.host.credentials()
+    }
+    fn save_credentials(&self, c: &BattleNetCredentials) -> Result<(), String> {
+        self.host.save_credentials(c)
+    }
+    fn delete_credentials(&self) {
+        self.host.delete_credentials()
+    }
+    fn channels(&self) -> Vec<String> {
+        self.host.channels()
+    }
+    fn save_channels(&self, urls: &[String]) -> Result<(), String> {
+        self.host.save_channels(urls)
+    }
+    fn notify(&self, title: &str, body: &str) {
+        self.host.notify(title, body)
+    }
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        self.host.open_url(url)
+    }
+    fn pick_save_file(&self, suggested: &str) -> Option<PathBuf> {
+        self.host.pick_save_file(suggested)
+    }
+}
+
+/// An app just updated, opened: the addon in the game is the new one before
+/// the first download, which can take minutes (the player opens the game
+/// meanwhile), not after it.
+#[test]
+fn the_addon_is_updated_before_the_first_download() {
+    let tmp = tempfile::tempdir().unwrap();
+    let forever = game(tmp.path());
+    let host = || TestHost {
+        data: tmp.path().join("data"),
+        addon: root().join("addon/AzerothCapital"),
+        credentials: Mutex::new(None),
+        notified: Mutex::new(Vec::new()),
+        channels: Vec::new(),
+        save_to: None,
+    };
+    let d = Desktop::open(Arc::new(host())).unwrap();
+    d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
+    d.call("app.install_addon", &json!({})).unwrap();
+    let mut s = d.call("settings", &json!({})).unwrap();
+    s["terms_acknowledged"] = json!(true);
+    d.call("app.save_settings", &json!({ "settings": s })).unwrap();
+    // The game has the addon of the app before this one.
+    let core = forever.join("Interface/AddOns/AzerothCapital/Core.lua");
+    std::fs::write(&core, "-- an older one").unwrap();
+    drop(d);
+
+    let (began, first) = std::sync::mpsc::channel();
+    let d = Desktop::open(Arc::new(SlowHost { host: host(), began: Mutex::new(began) })).unwrap();
+    assert_eq!(d.state().addon_status, "unknown");
+    d.start(false);
+    first.recv_timeout(Duration::from_secs(60)).expect("the first download begins");
+    assert_eq!(d.state().addon_status, "current");
+    assert_eq!(std::fs::read(&core).unwrap(), std::fs::read(root().join("addon/AzerothCapital/Core.lua")).unwrap());
+    assert!(d.state().addon_ready_at.is_some(), "Today says /reload loads it");
+    d.stop();
+}
+
 #[test]
 fn the_state_wakes_a_waiting_window() {
     let tmp = tempfile::tempdir().unwrap();

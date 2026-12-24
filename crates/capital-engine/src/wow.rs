@@ -112,7 +112,7 @@ pub fn install_addon(source: &Path, forever_root: &Path) -> Result<InstallReport
     }
     let replaced = target.exists();
     let toc = |dir: &Path| std::fs::read(dir.join("AzerothCapital.toc")).ok();
-    let restart_game = replaced && toc(&target) != toc(source);
+    let restart_game = replaced && (toc(&target) != toc(source) || lacks_a_file(source, &target, 0));
     if replaced {
         let old = addons.join(format!(".{ADDON_NAME}.old"));
         if old.exists() {
@@ -147,8 +147,8 @@ fn bundled_world(source: &Path) -> Option<PathBuf> {
 }
 
 /// The installed world catalogue against the bundled one at `bundled`,
-/// compared cheaply: its .toc byte for byte (it carries the version) and
-/// the size of its data file. `WorldMissing` when it is not installed (or
+/// compared cheaply: its .toc byte for byte (it carries the version), the
+/// size of its data file and that no file is missing. `WorldMissing` when it is not installed (or
 /// lacks its data), `Outdated` when it differs, `None` when it matches.
 fn world_state(bundled: &Path, addons: &Path) -> Option<AddonState> {
     let target = addons.join(WORLD_NAME);
@@ -157,7 +157,7 @@ fn world_state(bundled: &Path, addons: &Path) -> Option<AddonState> {
         return Some(AddonState::WorldMissing);
     }
     let size = |dir: &Path| std::fs::metadata(dir.join(WORLD_DATA)).ok().map(|m| m.len());
-    let same = std::fs::read(target.join(&toc)).ok() == std::fs::read(bundled.join(&toc)).ok() && size(&target) == size(bundled);
+    let same = std::fs::read(target.join(&toc)).ok() == std::fs::read(bundled.join(&toc)).ok() && size(&target) == size(bundled) && !lacks_a_file(bundled, &target, 0);
     (!same).then_some(AddonState::Outdated)
 }
 
@@ -171,7 +171,7 @@ fn install_world(source: &Path, addons: &Path) -> Result<(u32, bool)> {
     }
     let files = copy_tree(source, &staging, 0)?;
     let toc = |dir: &Path| std::fs::read(dir.join(format!("{WORLD_NAME}.toc"))).ok();
-    let changed = !target.exists() || toc(&target) != toc(source);
+    let changed = toc(&target) != toc(source) || lacks_a_file(source, &target, 0);
     if target.exists() {
         let old = addons.join(format!(".{WORLD_NAME}.old"));
         if old.exists() {
@@ -241,6 +241,22 @@ pub fn addon_state(source: &Path, forever_root: &Path) -> AddonState {
         return AddonState::Outdated;
     }
     bundled_world(source).and_then(|world| world_state(&world, &addons)).unwrap_or(AddonState::Current)
+}
+
+/// Whether a file of the addon at `from` is not in the copy at `to`: a copy
+/// left incomplete, and a file the running game does not know (it reads the
+/// list of files only when it starts, whatever the .toc says).
+fn lacks_a_file(from: &Path, to: &Path, depth: u32) -> bool {
+    let Ok(entries) = std::fs::read_dir(from) else { return false };
+    entries.flatten().any(|entry| {
+        let Ok(kind) = entry.file_type() else { return false };
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if kind.is_dir() {
+            return depth < 4 && !name_str.starts_with('.') && lacks_a_file(&entry.path(), &to.join(&name), depth + 1);
+        }
+        kind.is_file() && allowed_addon_file(&name_str) && name_str != crate::addon_data::FILE_NAME && !to.join(&name).is_file()
+    })
 }
 
 fn same_tree(from: &Path, to: &Path, depth: u32) -> bool {
@@ -421,6 +437,16 @@ mod tests {
         install_addon(&src, &root).unwrap();
         std::fs::write(installed.join("AzerothCapital_World.toc"), "## Interface: 16001\n## Version: 0.9.9\nWorldData.lua").unwrap();
         assert_eq!(addon_state(&src, &root), AddonState::Outdated);
+        // Another file of it gone (0.20's prices, which its .toc named: the
+        // game said "Error loading" at every login): put back, and the game
+        // needs a restart to know it, whatever the .toc says.
+        std::fs::write(world.join("Extra.lua"), "Extra = 1").unwrap();
+        assert!(install_addon(&src, &root).unwrap().restart_game);
+        assert_eq!(addon_state(&src, &root), AddonState::Current);
+        std::fs::remove_file(installed.join("Extra.lua")).unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::Outdated);
+        assert!(install_addon(&src, &root).unwrap().restart_game);
+        assert!(!install_addon(&src, &root).unwrap().restart_game);
         // Its data file gone: missing again.
         install_addon(&src, &root).unwrap();
         std::fs::remove_file(installed.join(WORLD_DATA)).unwrap();
