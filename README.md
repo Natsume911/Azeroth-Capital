@@ -168,7 +168,7 @@ The app opens on **Today**: what to do now to make gold, in plain words, at one 
   - in game;
   - on **Discord** or your **phone** (ntfy), once per alert.
 - **Link your Battle.net account**: from the first launch you see all your characters, with levels, professions and known recipes.
-- **Native Mac app**: light and dark theme following the system, menu bar, Keychain, sandbox. Links between pages open the market filtered to the item, and **Back** (⌘[) returns to the previous page; **⌘K** searches.
+- **Native Mac app**: light and dark theme following the system, your next move in the menu bar while you play, Keychain, sandbox. Links between pages open the market filtered to the item, and **Back** (⌘[) returns to the previous page; **⌘K** searches.
 
 ## Screenshots
 
@@ -236,7 +236,7 @@ A step-by-step guide to your first run, from the download to the auction house i
 
 1. Check region, realm type and faction, and press **Start**.
 2. **Prices**: they work right away with Umbral Market. For the Blizzard API, create a free client at [develop.battle.net](https://develop.battle.net/access/clients) and paste the Client ID and Client Secret in Settings: they stay in the Keychain (Credential Manager on Windows).
-3. **Addon**: press **Connect** on the card *Connect the game* on Today: it finds the game (or asks for the `_forever_` folder) and puts the addon in it. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
+3. **Addon**: press **Connect** on the card *Connect the game* on Today: it finds the game (or asks for its folder: on the Mac, World of Warcraft) and puts the addon in it. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
 4. From here on everything is automatic: the app imports every game save and prepares prices and lists for the addon. In game, `/reload` (or *Sync* in the terminal, then *Load*) is all it takes; the login line says the day's plan.
 5. **Updates**: the app says when a new version is out. On the Mac, *Copy the command* and paste it into Terminal ([if it stops](docs/GETTING-STARTED.md#updating-the-app)); on Windows, *Update now*.
 
@@ -285,6 +285,7 @@ The command runs:
 - the Rust tests (core, store, sources with recorded responses, engine, FFI) and clippy;
 - the addon tests in Lua 5.1, with the client's API simulated;
 - the tests of the reader of Blizzard's news (`scripts/test_calendar_news.py`, on saved pages);
+- the Mac app's rules that need no window (`scripts/test_app_rules.py`, where there is a Swift compiler);
 - two **contract tests** between Lua and Rust, in both directions;
 - the generation of the Swift bindings.
 
