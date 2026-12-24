@@ -319,7 +319,7 @@ function P.Env(slug)
 	if scan then
 		env.source = "scan"
 	elseif d then
-		env.source, env.at, env.market = "app", num(d.generated), type(d.market) == "string" and d.market or env.market
+		env.source, env.at, env.market = "app", num(ns.AppPriced(d)), type(d.market) == "string" and d.market or env.market
 	elseif Auctionator and ns.Auctionator and ns.Auctionator.Price then
 		env.source = "auctionator"
 	end

@@ -269,11 +269,17 @@ function W.CloseAll()
 		end
 		return #open
 	end
+	-- (In a fight none of them may show: the next press after it.)
+	if ns.InCombat() then return 0 end
 	local again = closedLast or {}
 	closedLast = nil
 	for _, name in ipairs(again) do
 		if name == "AzerothCapitalTerminal" and ns.Terminal and ns.Terminal.Show then
 			ns.Terminal.Show()
+		elseif name == "AzerothCapitalStepBar" and ns.Hud and ns.Hud.Update then
+			-- By its own rules (never inside an instance).
+			ns.Hud.away = nil
+			ns.Hud.Update()
 		else
 			local f = _G[name]
 			if type(f) == "table" and f.Show then f:Show() end

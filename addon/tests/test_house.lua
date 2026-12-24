@@ -296,5 +296,69 @@ local kinds = {}
 for _, e in ipairs(V.DB().log) do kinds[e.e] = (kinds[e.e] or 0) + 1 end
 check(#V.DB().log <= V.LOG_MAX and kinds.b == 1 and kinds.s == 1, "listings that come and go never push out what was bought and sold: " .. #V.DB().log .. " " .. tostring(kinds.b))
 
+-- ------------------------------ how old the app's prices are, whatever the
+-- file's own time: a /reload writes the same prices again
+
+do
+	local now
+	local function file(extra)
+		local d = { version = 3, market = "eu/normal/alliance", attribution = "Test data", prices = { [PEACEBLOOM] = { 120, 130, 500 } }, usual = {}, shopping = {}, deals = {},
+			posts = {}, crafts = {}, routes = {}, notices = {}, chars = {}, generated = now - 60, basis = now - 65 }
+		for k, v in pairs(extra or {}) do d[k] = v end
+		return d
+	end
+	fresh()
+	now = mock.now
+	AzerothCapitalAppData = file({ priced = now - 30 * 3600 })
+	local function lowest() ns.Touch() return (ns.GetPrice(PEACEBLOOM)), ns.PriceSource(PEACEBLOOM) end
+	local function footer() return ns.Terminal.PricesText() end
+	check(lowest() == 120, "the app's price")
+	check(has(footer(), "|cff") and has(footer(), "30 h fa"), "thirty hours old, in red, though the file is of a minute ago: " .. footer())
+	check(ns.Session.DataAgeHours() == 30, "and so for the day's plan")
+	-- What was searched after those prices were read is newer, though the
+	-- file was written after the search.
+	ns.Scan.atAuctionHouse = true
+	mock.now = now - 300
+	ns.Scan.Saw(PEACEBLOOM, 45, 800)
+	mock.now = now
+	local min, source = lowest()
+	check(min == 45 and source == "scan", "a search of five minutes ago wins over prices of thirty hours: " .. tostring(min) .. " " .. tostring(source))
+	-- Why they are old, when the app cannot reach their source.
+	check(not has(footer(), "non riesce"), "not said when it can")
+	AzerothCapitalAppData = file({ priced = now - 30 * 3600, cutOff = true })
+	ns.Touch()
+	check(has(footer(), "l'app non riesce a scaricarne di nuovi"), "the app cannot download: " .. footer())
+	AzerothCapitalAppData = file({ priced = now - 600, cutOff = true })
+	ns.Touch()
+	check(not has(footer(), "non riesce"), "prices of ten minutes ago: nothing to say")
+	-- An app older than 0.21 gives the file's time only.
+	AzerothCapitalAppData = file()
+	ns.Touch()
+	check(ns.AppPriced(ns.AppData()) == now - 60, "without the prices' time: the file's")
+end
+
+-- --------------- two accounts of the game: each character's own last save
+
+do
+	local now
+	fresh()
+	now = mock.now
+	AzerothCapitalAppData = { version = 3, market = "eu/normal/alliance", generated = now - 10, basis = now - 20, saves = { [mock.player.guid] = now - 900, ["Player-1-02"] = now - 20 },
+			prices = { [PEACEBLOOM] = { 120, 130, 500 } }, usual = {}, shopping = {}, deals = {}, posts = {}, crafts = {}, routes = {}, notices = {}, chars = {} }
+	-- Bought ten minutes ago by this character: its save the app read is of
+	-- a quarter of an hour ago, the other account's of a moment ago.
+	local log = ns.Queue.Log().log
+	log[#log + 1] = { i = PEACEBLOOM, n = 20, s = 2400, at = now - 600, c = mock.player.guid }
+	ns.Touch()
+	check(ns.Queue.Ledger().bought[PEACEBLOOM] == 20, "bought since its own save: not asked for again")
+	log[#log].at = now - 1000
+	ns.Touch()
+	check(ns.Queue.Ledger().bought[PEACEBLOOM] == nil, "before it: the app's lists know")
+	ns.AppData().saves = nil
+	log[#log].at = now - 600
+	ns.Touch()
+	check(ns.Queue.Ledger().bought[PEACEBLOOM] == nil, "an older app's file: the newest save of all, as before")
+end
+
 print(string.format("house tests: %d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

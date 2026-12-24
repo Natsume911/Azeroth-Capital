@@ -35,6 +35,26 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: a recipe that only another profession can learn is not on your list.** Some have the same name in two professions.
 - **Addon: a profession link opened from chat no longer changes your path**, which took that player's skill for yours.
 - **Addon: First Aid and Cooking go past 75 below level 10**: their trainers ask no level for that rank.
+- **Addon: a mailbox full of identical letters is emptied.** Ten auctions of the same item sold (or expired) in the same hour leave ten equal letters: the addon collected two and left the rest, with *Not everything was collected*.
+- **Addon: the gold is there, and the next step says to buy it.** With the gold for the item you saved for, the card said so while the one action, the bar and the minimap went on with other jobs, some of which spend it. They now say *Buy Raider Shortsword (45g)*, with the way to the auction house.
+- **Addon: gold an hour across midnight UTC.** An evening in America crosses it: the card at the end of a session divided the whole evening's gold by the minutes after midnight.
+- **Addon: a /reload no longer starts your ten minutes of farming over.** Nine minutes measured before it count: one more, at the same creature.
+- **Addon: *Today*, the bar and the minimap always say the same step**, also after changing zone or when a farming session ends by itself.
+- **Addon: the next-step bar comes back after Alt+Z** and after a film: it stayed away until turned on again when the zone changed meanwhile.
+- **Addon: the close-all key and `/ac windows` in a fight** no longer ask the game for what it forbids: nothing is lost, and the windows go to their place after it.
+- **Addon: today's lot on sale, the item's tooltip no longer asks for another.**
+- **Addon: choosing a language that needs a /reload says so**, from the options too.
+- **Addon: Shift redraws items' tooltips only**, never a creature's.
+- **The game says how old the app's prices really are.** At each /reload the app writes its file again, and the game took that for the prices' age: prices of thirty hours ago were *less than an hour old*, and an item you had just searched went back to the app's older price. The age is now the prices' own, what you searched after them wins, and when the app cannot download new ones the terminal says so.
+- **Addon: every sale is recorded.** Lots of the same item sold at the same price within the hour counted once if you had emptied the mailbox in between: six sales in three visits were recorded as two. Your profits, your sales and what the addon learns from them now have them all.
+- **App: a computer's clock that was ahead no longer stops the updates.** After the clock was put right, prices and characters stayed still until that day came.
+- **App: a clock that is behind is named.** The app downloaded the prices again and again and threw them away, saying only that it did not work. It now says that the computer's clock is behind, and by how much.
+- **App: Refresh works at once when the connection is back.** After a failed download it waited five minutes even when you asked for it. It still waits when the source asks for a pause.
+- **App: half an answer from Blizzard no longer replaces your house's prices.** With Blizzard as the source, an empty or cut list left the market without items. The prices known stay, unless the next hour confirms that the house is that small.
+- **App: the sales counted from Blizzard's scans start again after a night with the computer off.** One night could stop the count for good.
+- **App: it opens faster with a long history.** The daily clean-up went through every day each time, for seconds or minutes; it now goes on from the last day done.
+- **App: with two accounts of the game, each counts for itself.** What one account bought was asked for again after the other one's logout, and the addon's health in Settings could be that of an account not played for months.
+- **App: copies of your data cut halfway are deleted** (the computer shut down meanwhile). They stayed on the disk for ever.
 
 ## 0.20.0
 

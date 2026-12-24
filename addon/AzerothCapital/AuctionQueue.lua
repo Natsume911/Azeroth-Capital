@@ -130,7 +130,7 @@ function Q.Ledger()
 	end
 	-- An export without a basis (older app) counts from the moment the
 	-- list was first seen.
-	local basis = tonumber(d.basis)
+	local basis = tonumber(d.basis) and ns.AppBasis(d)
 	-- With lists per character, only this character's purchases count.
 	local guid = type(d.chars) == "table" and UnitGUID and UnitGUID("player")
 	local spent, bought = 0, {}
@@ -528,7 +528,7 @@ end
 local function postedSince()
 	local A, d = ns.Auctions, ns.AppData()
 	if not (A and A.PostedSince and d) then return {}, {} end
-	local since = tonumber(d.basis) or tonumber(d.generated) or 0
+	local since = ns.AppBasis(d) or 0
 	-- (The house the plan is for: the one the player is at whenever the
 	-- sell list is read, Q.HouseMatches; the guide asks from anywhere.)
 	local house = type(d.market) == "string" and (d.market:match("(%a+)$") == "neutral" and "n" or "f") or nil

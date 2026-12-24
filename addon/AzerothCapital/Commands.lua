@@ -128,7 +128,7 @@ local function status()
 		for _ in pairs(d.prices) do n = n + 1 end
 		-- The market in the player's words (Scan.lua S.MarketText).
 		local market = ns.Scan and ns.Scan.MarketText and ns.Scan.MarketText(d.market) or tostring(d.market)
-		print(string.format("  %s: %d %s, %s %s", ns.T("Dati dall'app", "App data"), n, ns.T("prezzi", "prices"), market, age(d.generated)))
+		print(string.format("  %s: %d %s, %s %s", ns.T("Dati dall'app", "App data"), n, ns.T("prezzi", "prices"), market, age(ns.AppPriced(d))))
 	else
 		print("  " .. ns.T("App: non collegata (facoltativa)", "App: not connected (optional)"))
 	end
@@ -409,11 +409,8 @@ local function handler(msg)
 			return
 		end
 		ns.Options.SetLanguage(want)
-		if want ~= "auto" and ns.Language() ~= want and not ns.pseudo then
-			-- Chosen, its table dropped after login: back at the next load.
-			ns.Print(string.format(ns.T("%s: dopo /reload.", "%s: after /reload."), ns.LanguageName(want)))
-			return
-		end
+		-- (Its table dropped after login: said, back at the next load.)
+		if ns.LanguageAfterReload() then return end
 		ns.Print(ns.Options.Said("lang") .. ". " .. ns.T("I pannelli già aperti cambiano al prossimo caricamento.", "Panels already open change at the next load."))
 	elseif cmd == "sound" then
 		switch("sound")

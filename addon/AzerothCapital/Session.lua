@@ -166,10 +166,10 @@ function S.UndercutWords(n)
 	return string.format(ns.T("%d tue aste hanno qualcuno sotto di te", "%d auctions of yours are undercut"), n)
 end
 
--- Hours since the app wrote its prices and lists (nil without them).
+-- How old the app's prices are, in hours (nil without them): its lists
+-- are worked out on them.
 function S.DataAgeHours()
-	local d = ns.AppData()
-	local at = d and tonumber(d.generated)
+	local at = ns.AppPriced(ns.AppData())
 	if not at then return nil end
 	return math.max(0, (ns.Now() - at) / 3600)
 end
@@ -717,7 +717,7 @@ function S.Tasks()
 	for _, n in ipairs(d and d.notices or {}) do
 		if n.kind == "undercut" then undercut = undercut + 1 end
 	end
-	if undercut > 0 and not (Q and Q.checkedAt and Q.checkedAt >= (tonumber(d.generated) or 0)) then
+	if undercut > 0 and not (Q and Q.checkedAt and Q.checkedAt >= (ns.AppPriced(d) or 0)) then
 		add({ key = "undercut", place = "auction", count = undercut, title = string.format(ns.T("Ricontrolla le tue aste: %s", "Check your auctions: %s"), S.UndercutWords(undercut)) })
 	end
 	-- The path's materials: gold spent to level, with its total and what it

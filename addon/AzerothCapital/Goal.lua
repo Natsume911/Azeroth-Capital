@@ -455,10 +455,18 @@ end
 -- The activity a block measures, when nothing to farm is measured.
 function G.ToMeasure(acts)
 	if G.Measured(acts) then return nil end
+	-- (Of those not measured, the one farmed for longest already; else the
+	-- first.)
+	local spots = ns.Farming and ns.Farming.Spots and ns.Farming.Spots() or {}
+	local best, most
 	for i, a in ipairs(acts) do
-		if a.rep == "hourly" and a.perHour == nil and a.needs == nil then return i end
+		if a.rep == "hourly" and a.perHour == nil and a.needs == nil then
+			local spot = spots[tostring(a.key):match("^farm:(.+)$") or ""]
+			local done = spot and num(spot.t) or 0
+			if not best or done > most then best, most = i, done end
+		end
 	end
-	return nil
+	return best
 end
 
 local function leftOn(deadline, day)

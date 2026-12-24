@@ -5414,3 +5414,186 @@ fn the_goal_from_nothing_answers_the_shared_cases_as_the_addon_does() {
         println!("{}", out.join("\n"));
     }
 }
+
+/// What went wrong between the source of the prices and the player: a
+/// clock put right, a house cut short, two accounts of the game.
+mod sources_and_saves {
+    use super::*;
+
+    const UMBRAL: &str = "https://umbralmarket.com/api/forever/v1/items";
+
+    fn umbral(ts: i64) -> String {
+        include_str!("../../../fixtures/umbral/items.json").replace("\"ts\":1796400000", &format!("\"ts\":{ts}"))
+    }
+
+    fn horde() -> MarketKey {
+        MarketKey::new(Region::Us, "pvp", House::Horde)
+    }
+
+    fn with(store: std::sync::Mutex<capital_store::Store>, http: Arc<MockClient>) -> Engine {
+        Engine { store, http, token: std::sync::Mutex::new(None), link: std::sync::Mutex::new(None), link_cancel: Default::default() }
+    }
+
+    fn downloads(mock: &MockClient) -> usize {
+        mock.requests.lock().unwrap().iter().filter(|r| r.url.starts_with(UMBRAL)).count()
+    }
+
+    #[test]
+    fn a_clock_once_ahead_does_not_stop_the_downloads() {
+        let mock = Arc::new(MockClient::new());
+        mock.route(UMBRAL, 200, umbral(NOW));
+        let e = engine_with(mock.clone());
+        assert_eq!(e.refresh_market(&horde(), None, NOW + 3 * 86_400, false).unwrap().outcome, RefreshOutcome::Updated);
+        // The clock put right: the attempt of three days from now is none.
+        let r = e.refresh_market(&horde(), None, NOW + 60, false).unwrap();
+        assert!(!matches!(r.outcome, RefreshOutcome::Throttled { .. }), "{:?}", r.outcome);
+        assert_eq!(downloads(&mock), 2);
+        // And from here the source's own hour holds again.
+        assert_eq!(e.refresh_market(&horde(), None, NOW + 120, true).unwrap().outcome, RefreshOutcome::Throttled { next_allowed_at: NOW + 60 + 3_600 });
+        assert!(crate::refresh::too_soon(Some(NOW - 10), 60, NOW) && !crate::refresh::too_soon(Some(NOW + 10), 60, NOW) && !crate::refresh::too_soon(None, 60, NOW));
+    }
+
+    #[test]
+    fn a_clock_behind_is_named_and_not_downloaded_again_by_itself() {
+        let mock = Arc::new(MockClient::new());
+        mock.route(UMBRAL, 200, umbral(NOW));
+        let e = engine_with(mock.clone());
+        let mut s = e.settings().unwrap();
+        s.language = "en".into();
+        e.save_settings(&s).unwrap();
+        let behind = NOW - 2 * 3_600;
+        let error = e.refresh_market(&horde(), None, behind, false).unwrap_err().to_string();
+        assert_eq!(error, "This computer's clock is about 2 h behind: set it right, then refresh again.");
+        assert_eq!(e.db().fetch_log("umbral", &horde().id()).unwrap().last_error, Some(error));
+        assert!(matches!(e.refresh_market(&horde(), None, behind + 60, false).unwrap().outcome, RefreshOutcome::Throttled { .. }));
+        assert_eq!(downloads(&mock), 1);
+        // Set right, the player's own refresh works at once.
+        assert_eq!(e.refresh_market(&horde(), None, NOW + 5, true).unwrap().outcome, RefreshOutcome::Updated);
+    }
+
+    #[test]
+    fn a_refresh_asked_for_waits_only_when_the_source_says_so() {
+        let e = engine_with(Arc::new(MockClient::new()));
+        for (status, tried) in [(500, true), (503, false), (429, false)] {
+            let mock = Arc::new(MockClient::new());
+            mock.route(UMBRAL, status, "");
+            let e = with(std::sync::Mutex::new(capital_store::Store::open_in_memory().unwrap()), mock.clone());
+            assert!(e.refresh_market(&horde(), None, NOW, true).is_err());
+            assert!(matches!(e.refresh_market(&horde(), None, NOW + 60, false).unwrap().outcome, RefreshOutcome::Throttled { .. }), "{status}: by itself, in a few minutes");
+            assert_eq!(e.refresh_market(&horde(), None, NOW + 60, true).is_err(), tried, "{status}: asked for");
+            assert_eq!(downloads(&mock), if tried { 2 } else { 1 }, "{status}");
+        }
+        // Without a network the source was never reached.
+        let down = capital_store::FetchLog { last_attempt: Some(NOW), last_error: Some("network error: connection refused".into()), ..Default::default() };
+        e.db().put_fetch_log("umbral", &horde().id(), &down).unwrap();
+        assert!(!matches!(e.refresh_market(&horde(), None, NOW + 10, true), Ok(r) if matches!(r.outcome, RefreshOutcome::Throttled { .. })));
+        assert!(e.prices_cut_off(&horde()).unwrap());
+    }
+
+    /// The official feed's answer at an hour of 6 November 2026.
+    fn feed(id: u32, auctions: &str, commodities: &str, hour: u32) -> Arc<MockClient> {
+        let mock = Arc::new(MockClient::new());
+        let base = format!("https://us.api.blizzard.com/data/wow/ruleset/{}/auctions/{id}", if id == 114 { 2 } else { 1 });
+        mock.route(capital_sources::blizzard::TOKEN_URL, 200, include_str!("../../../fixtures/blizzard/token.json"));
+        let modified = format!("Fri, 6 Nov 2026 {hour}:17:20 GMT");
+        mock.route_with_headers(&base, 200, auctions.to_string(), &[("Last-Modified", modified.as_str())]);
+        mock.route_with_headers(&format!("{base}/commodities"), 200, commodities.to_string(), &[("Last-Modified", modified.as_str())]);
+        mock
+    }
+
+    fn key() -> Credentials {
+        Credentials { client_id: "abc".into(), client_secret: "def".into() }
+    }
+
+    const AUCTIONS: &str = include_str!("../../../fixtures/blizzard/auctions.json");
+    const COMMODITIES: &str = include_str!("../../../fixtures/blizzard/commodities.json");
+
+    #[test]
+    fn part_of_a_house_does_not_replace_its_prices() {
+        let m = MarketKey::new(Region::Us, "normal", House::Horde);
+        let now = 1_793_978_000;
+        let e = engine_with(feed(114, AUCTIONS, COMMODITIES, 14));
+        let mut s = e.settings().unwrap();
+        s.source = SourcePreference::Blizzard;
+        e.save_settings(&s).unwrap();
+        e.refresh_market(&m, Some(&key()), now, false).unwrap();
+        let items = |e: &Engine, at: i64| e.market_table(&m, "", MarketSort::Name, 1_000, at).unwrap().rows.len();
+        let whole = items(&e, now);
+        assert!(whole > 1);
+        // An empty answer never counts, however often it comes.
+        let mut e = e;
+        for (k, body) in [r#"{"auctions":[]}"#, "{}", r#"{"auctions":[]}"#].into_iter().enumerate() {
+            let at = now + 3_700 * (k as i64 + 1);
+            e = with(e.store, feed(114, body, body, 15 + k as u32));
+            assert!(e.refresh_market(&m, Some(&key()), at, true).is_err(), "{body}");
+            assert_eq!(items(&e, at), whole, "the prices known stay");
+            assert!(e.prices_cut_off(&m).unwrap(), "and the game is told");
+        }
+        // One auction of the whole house: left out once; the next hour's is
+        // of the same size, so the house did shrink.
+        let one = r#"{"auctions":[{"buyout":1200,"id":77,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"}]}"#;
+        let none = r#"{"auctions":[]}"#;
+        let at = now + 5 * 3_700;
+        e = with(e.store, feed(114, one, none, 19));
+        assert!(e.refresh_market(&m, Some(&key()), at, true).is_err());
+        assert!(e.refresh_market(&m, Some(&key()), at + 700, true).is_err(), "the same answer again says nothing new");
+        assert_eq!(items(&e, at), whole);
+        e = with(e.store, feed(114, one, none, 20));
+        assert_eq!(e.refresh_market(&m, Some(&key()), at + 3_700, true).unwrap().outcome, RefreshOutcome::Updated);
+        assert_eq!(items(&e, at + 3_700), 1);
+        assert!(!e.prices_cut_off(&m).unwrap());
+    }
+
+    #[test]
+    fn the_sales_scan_starts_again_after_a_night_off() {
+        let m = horde();
+        let document = |ids: std::ops::Range<u64>| {
+            let list: Vec<String> = ids.map(|id| format!(r#"{{"buyout":1200,"id":{id},"item":{{"id":2854}},"quantity":2,"time_left":"VERY_LONG"}}"#)).collect();
+            format!(r#"{{"auctions":[{}]}}"#, list.join(","))
+        };
+        let none = r#"{"auctions":[]}"#;
+        let now = 1_793_978_000;
+        let e = engine_with(feed(113, &document(0..60), none, 3));
+        e.scan_sales(&m, &key(), now).unwrap();
+        // Hours later most of the house is another: nothing is inferred.
+        let e = with(e.store, feed(113, &document(50..110), none, 14));
+        assert_eq!(e.scan_sales(&m, &key(), now + 11 * 3_600).unwrap(), 0);
+        assert!(e.db().setting(&crate::refresh::skipped_key(&m)).unwrap().unwrap().starts_with("reset@"));
+        // An hour on, two auctions are gone: compared with the last one,
+        // not with the one of the night before for ever.
+        let e = with(e.store, feed(113, &document(52..110), none, 15));
+        assert_eq!(e.scan_sales(&m, &key(), now + 12 * 3_600).unwrap(), 1, "the sales are seen again");
+    }
+
+    fn save(guid: &str, updated: i64, version: &str) -> String {
+        format!(
+            r#"AzerothCapitalDB = {{ schema = 2, addon = "{version}", errors = {{ {{ at = {updated}, m = "err of {version}", n = 1, v = "{version}" }} }},
+                characters = {{ ["{guid}"] = {{ guid = "{guid}", name = "A", region = "eu", ruleset = "normal", faction = "Alliance", level = 30, money = 5, updated = {updated} }} }} }}"#
+        )
+    }
+
+    #[test]
+    fn two_accounts_each_speak_for_themselves() {
+        let e = engine_with(Arc::new(MockClient::new()));
+        e.import_saved_variables(&save("Player-1-01", NOW, "0.20.0"), NOW).unwrap();
+        e.import_saved_variables(&save("Player-1-02", NOW + 900, "0.20.0"), NOW + 900).unwrap();
+        let mut p = e.addon_payload(&MarketKey::new(Region::Eu, "normal", House::Alliance), None, &[], NOW + 910).unwrap();
+        p.saves.sort();
+        assert_eq!(p.saves, vec![("Player-1-01".to_string(), NOW), ("Player-1-02".to_string(), NOW + 900)], "each character's own last save");
+        // An account not played for months does not speak of the addon's
+        // health for the one in use.
+        e.import_saved_variables(&save("Player-1-03", NOW - 90 * 86_400, "0.12.0"), NOW + 920).unwrap();
+        let d = serde_json::to_string(&e.addon_diagnostics().unwrap().unwrap()).unwrap();
+        assert!(d.contains("err of 0.20.0") && !d.contains("0.12.0"), "{d}");
+    }
+
+    #[test]
+    fn the_file_says_when_its_prices_were_read() {
+        let mock = Arc::new(MockClient::new());
+        mock.route(UMBRAL, 200, umbral(NOW));
+        let e = engine_with(mock);
+        e.refresh_market(&horde(), None, NOW, false).unwrap();
+        let p = e.addon_payload(&horde(), None, &[], NOW + 30 * 3_600).unwrap();
+        assert_eq!((p.generated, p.priced, p.cut_off), (NOW + 30 * 3_600, Some(NOW), false));
+    }
+}

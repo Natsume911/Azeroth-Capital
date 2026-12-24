@@ -204,7 +204,9 @@ local function build()
 	f:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	-- Hidden by anything but the addon itself (the key that closes every
 	-- window): it stays away until shown again (the key again, the switch).
-	f:SetScript("OnHide", function() if not U.quiet then U.away = true end end)
+	-- (The whole interface hidden, Alt+Z, runs this too: the bar itself is
+	-- still shown then, and comes back with it.)
+	f:SetScript("OnHide", function(self) if not U.quiet and not self:IsShown() then U.away = true end end)
 	f:SetScript("OnShow", function() U.away = nil end)
 	f:Hide()
 	U.frame = f

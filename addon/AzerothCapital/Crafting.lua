@@ -28,7 +28,7 @@ end
 
 function C.Done(spell)
 	local d = ns.AppData()
-	local basis = d and (tonumber(d.basis) or tonumber(d.generated)) or 0
+	local basis = ns.AppBasis(d) or 0
 	local guid = UnitGUID and UnitGUID("player")
 	local n = 0
 	-- Every craft made since, whatever window started it (the game's own

@@ -277,7 +277,7 @@ impl Engine {
             (None, true) => OVERVIEW_EVERY,
             (None, false) => NOT_NEWER_WAIT,
         };
-        if log.last_attempt.is_some_and(|t| t <= now && now - t < wait) {
+        if crate::refresh::too_soon(log.last_attempt, wait, now) {
             return Ok(None);
         }
         let result = (|| -> Result<Option<TkRefresh>> {

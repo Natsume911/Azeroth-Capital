@@ -163,7 +163,15 @@ N.Define("tooltip", { "Tooltip: cosa fare con l'oggetto", "Tooltip: what to do w
 ns.On("MODIFIER_STATE_CHANGED", function(_, key)
 	if key ~= "LSHIFT" and key ~= "RSHIFT" then return end
 	local tt = GameTooltip
-	if type(tt) == "table" and tt.IsShown and tt:IsShown() and type(tt.RefreshData) == "function" then pcall(tt.RefreshData, tt) end
+	if not (type(tt) == "table" and tt.IsShown and tt:IsShown() and type(tt.RefreshData) == "function") then return end
+	-- (An item's only: a creature's in a fight holds words the game keeps
+	-- from addons, and drawn again from here it could come out empty.)
+	local kind = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
+	if kind and type(tt.IsTooltipType) == "function" then
+		local ok, item = pcall(tt.IsTooltipType, tt, kind)
+		if not (ok and item) then return end
+	end
+	pcall(tt.RefreshData, tt)
 end)
 
 -- ------------------------------------------------------------ the verdict
@@ -749,9 +757,16 @@ function N.Verdict(itemID, link, o)
 	end
 	for _, l in ipairs(noSale and {} or reset) do
 		if l.i == itemID and (tonumber(l.lots) or 0) > 0 and bags(itemID) > 0 and G then
-			local c = ns.Char and ns.Char()
-			local posted = c and type(c.resetLots) == "table" and c.resetLots[itemID]
-			local ask = posted ~= math.floor(ns.Now() / 86400) and ((G.HoldNow and G.HoldNow(itemID) or {}).price or G.Ask(itemID))
+			-- (Today's lot posted: nothing more of it until tomorrow, as the
+			-- list to sell and the guide say.)
+			local posted = false
+			if Q and Q.ResetLots and Q.PostedSince then
+				local _, today = Q.PostedSince()
+				for _, lot in ipairs(Q.ResetLots()) do
+					if lot.i == itemID and lot.n - (tonumber(today[itemID]) or 0) <= 0 then posted = true end
+				end
+			end
+			local ask = not posted and ((G.HoldNow and G.HoldNow(itemID) or {}).price or G.Ask(itemID))
 			if ask then
 				return { text = string.format(T("Vendi un lotto oggi a %s", "Sell one lot today at %s"), coins(ask)), color = GREEN, kind = "sell", price = ask,
 					context = T("La scorta per il reset", "The stock for the reset") }

@@ -363,11 +363,13 @@ function O.LanguageText()
 end
 
 -- `lang`: "it", "en", a catalogue's code or "auto". Returns the language
--- spoken now.
+-- spoken now; one that waits for the next load says so in the chat.
 function O.SetLanguage(lang)
 	if ns.db then ns.db.settings.lang = (lang ~= "auto" and ns.LanguageShipped(lang)) and lang or nil end
 	local now = ns.SetLanguage(settings().lang)
 	O.Refresh()
+	local later = ns.LanguageAfterReload()
+	if later then ns.Print(string.format(ns.T("%s: dopo /reload.", "%s: after /reload."), ns.LanguageName(later))) end
 	return now
 end
 

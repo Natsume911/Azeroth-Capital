@@ -1244,8 +1244,10 @@ end
 function T.PricesText()
 	local d = data()
 	if d then
-		local hours = math.max(0, (ns.Now() - (tonumber(d.generated) or ns.Now())) / 3600)
+		local hours = math.max(0, (ns.Now() - (ns.AppPriced(d) or ns.Now())) / 3600)
 		local s = string.format(ns.T("prezzi dall'app, %s", "prices from the app, %s"), ns.AgoText(hours * 3600))
+		-- Old because the app cannot reach their source: nothing to load.
+		if d.cutOff == true and hours >= 2 then s = s .. " · " .. ns.T("l'app non riesce a scaricarne di nuovi", "the app cannot download new ones") end
 		return hours > 12 and (TX.loss .. s .. "|r") or s
 	end
 	local scan = ns.Scan and ns.Scan.AgeText and ns.Scan.AgeText()
@@ -4700,6 +4702,11 @@ function T.ResetPlace()
 	if ns.db then ns.db.settings.terminalSize = nil end
 	local f = T.frame
 	if not f then return end
+	-- (It holds secure buttons: placed again after the fight.)
+	if ns.InCombat() then
+		T.placeLater = true
+		return
+	end
 	local w, h = T.ChooseSize()
 	f:ClearAllPoints()
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
@@ -4856,7 +4863,14 @@ local function refit()
 	T.Resize(T.size.w, T.size.h)
 end
 for _, event in ipairs({ "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do ns.On(event, refit) end
-ns.On("PLAYER_REGEN_ENABLED", function() if T.later then ns.Safe(refit) end end)
+ns.On("PLAYER_REGEN_ENABLED", function()
+	if T.placeLater then
+		T.placeLater = nil
+		ns.Safe(T.ResetPlace)
+	elseif T.later then
+		ns.Safe(refit)
+	end
+end)
 
 -- Combat begins: the terminal closes (the game lets it, just before the
 -- lockdown).
@@ -4875,9 +4889,12 @@ local function refreshToday()
 end
 if ns.News then ns.News.OnChange(refreshToday) end
 for _, event in ipairs({ "AUCTION_HOUSE_SHOW", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MAIL_SHOW", "MAIL_CLOSED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
-	"TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE" }) do
+	-- (What is near, and the farming, change with the zone: the bar and the
+	-- minimap follow it too.)
+	"TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
 	ns.On(event, refreshToday)
 end
+T.RefreshToday = refreshToday
 
 -- The style changed (Theme.lua): drawn again.
 Th.OnChange(function() if T.frame and T.frame:IsShown() then T.Layout() T.Refresh() end end)

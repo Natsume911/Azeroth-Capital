@@ -1041,7 +1041,7 @@ local function levelPrice(itemID)
 	local function since(day) return day and today - day <= G.HOLD_DAYS and (not from or day >= from + H.MIN_DAYS - 1) end
 	local d = ns.AppData()
 	local app = d and type(d.usual) == "table" and type(d.unsettled) == "table" and not d.unsettled[itemID] and tonumber(d.usual[itemID])
-	if app and app > 0 and since(dayOf(d.generated)) and ns.Queue and ns.Queue.HouseMatches and ns.Queue.HouseMatches() then return app end
+	if app and app > 0 and since(dayOf(ns.AppPriced(d))) and ns.Queue and ns.Queue.HouseMatches and ns.Queue.HouseMatches() then return app end
 	if own then
 		local at = ns.Pack and ns.Pack.Price and ns.Scan and select(3, ns.Pack.Price(itemID, ns.Scan.Market())) or nil
 		if since(dayOf(at)) then return own end

@@ -382,6 +382,37 @@ do
 	check(f.title:GetText() == "Stai farmando: Westfall" and has(f.sub:GetText(), "1g 20s") and has(f.sub:GetText(), "~12 min") and has(f.sub:GetText(), "6g/ora")
 		and has(f.sub:GetText(), "più del tuo meglio altrove (4g 50s/ora)"), "farming: " .. tostring(f.title:GetText()) .. " | " .. tostring(f.sub:GetText()))
 	check(not f.button:IsShown() and not f.open:IsShown() and rawget(f, "OnUpdate") == nil, "no button, no work every frame")
+	-- The farming over, a zone crossed: Today, the bar and the minimap say
+	-- the same step.
+	do
+		T.ShowTab("today")
+		T.Refresh()
+		local p = T.panes.today
+		local function same()
+			local title = tostring((H.Hero() or {}).title)
+			return has(p.guideTitle:GetText(), title) and has(f.title:GetText(), title), tostring(p.guideTitle:GetText()) .. " / " .. tostring(f.title:GetText()) .. " / " .. title
+		end
+		check(has(p.guideTitle:GetText(), "Westfall"), "Today says it too: " .. tostring(p.guideTitle:GetText()))
+		local cur, close = F.cur, F.Close
+		F.Now = function() return nil end
+		F.cur = { e = mock.now - F.END - 1 }
+		F.Close = function() F.cur = nil return {} end
+		F.Tick()
+		local ok, words = same()
+		check(ok, "ten minutes idle, the session closed: one step everywhere: " .. words)
+		F.cur, F.Close = cur, close
+		for _, event in ipairs({ "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" }) do
+			F.Now = function() return live end
+			T.Refresh()
+			F.Now = function() return nil end
+			mock.fire(event, false, false)
+			ok, words = same()
+			check(ok, event .. ": the same: " .. words)
+		end
+		F.Now = function() return live end
+		T.frame:Hide()
+		U.Refresh()
+	end
 	-- What is looted moves it, once a burst.
 	local drawn, refresh, after = 0, U.Refresh, C_Timer.After
 	local waits = {}

@@ -68,6 +68,10 @@ fn migration_failed_text(from: i64, to: i64, reason: &str, restored: Option<&str
 
 /// How far ahead of the app's clock a snapshot may be dated.
 pub const MAX_CLOCK_AHEAD: Timestamp = 3_600;
+/// Settings: the day up to which the price history is thinned, and when
+/// all of it was last gone through ([`Store::compact_history`]).
+const THINNED_TO_KEY: &str = "history.thinned";
+const THINNED_WHOLE_KEY: &str = "history.thinned.whole";
 
 /// Detailed snapshots kept per market (older ones survive only as compact
 /// history).
@@ -2885,19 +2889,29 @@ impl Store {
     }
 
     /// Thins history older than [`FULL_RESOLUTION_SECS`] to the last point
-    /// of each UTC day. Returns the number of rows removed.
+    /// of each UTC day. Returns the number of rows removed. The days thinned
+    /// before are not gone through again (every launch waits for this), but
+    /// once a week, for the points an import may have added to them.
     pub fn compact_history(&mut self, now: Timestamp) -> Result<usize> {
         let cutoff = now - FULL_RESOLUTION_SECS;
+        let read = |key: &str| -> Result<Option<Timestamp>> { Ok(self.setting(key)?.and_then(|v| v.parse::<Timestamp>().ok()).filter(|t| *t <= now)) };
+        let whole = !read(THINNED_WHOLE_KEY)?.is_some_and(|t| now - t < 7 * DAY);
+        let from = if whole { Timestamp::MIN } else { read(THINNED_TO_KEY)?.unwrap_or(Timestamp::MIN) };
         self.usual.replace(None);
         let removed = self.conn.execute(
-            "DELETE FROM price_history WHERE at < ?1 AND EXISTS (
+            "DELETE FROM price_history WHERE at < ?1 AND at >= ?2 AND EXISTS (
                 SELECT 1 FROM price_history AS later
                 WHERE later.market = price_history.market
                   AND later.item_id = price_history.item_id
                   AND later.at > price_history.at
-                  AND later.at / 86400 = price_history.at / 86400)",
-            [cutoff],
+                  AND later.at < (price_history.at / 86400 + 1) * 86400)",
+            [cutoff, from],
         )?;
+        // (The day the cutoff falls in is finished the next time.)
+        self.set_setting(THINNED_TO_KEY, &(cutoff.div_euclid(DAY) * DAY).to_string())?;
+        if whole {
+            self.set_setting(THINNED_WHOLE_KEY, &now.to_string())?;
+        }
         Ok(removed)
     }
 

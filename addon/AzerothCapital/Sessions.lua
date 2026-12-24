@@ -420,11 +420,16 @@ function F.Spots()
 	return by, spots.id .. ":" .. live.e .. ":" .. num(F.cur and F.cur.n) .. ":" .. num(live.c)
 end
 
--- The minutes of farming still to do for a first pace, the session going
--- on counted (`key`: only when it had that source): F.MIN_PACE's, whole.
+-- The minutes of farming still to do for a first pace: F.MIN_PACE's,
+-- whole, less those at the spot already, in the sessions kept (a /reload
+-- closes one) and in the one going on. `key`: at that source's spot; else
+-- at the one nearest to a pace, of those without one.
 function F.MinutesToPace(key)
 	local live = F.Live()
 	local done = live and (not key or live.src[key]) and live.s or 0
+	for main, spot in pairs(F.Spots()) do
+		if main == key or (not key and num(spot.t) < F.MIN_PACE) then done = math.max(done, num(spot.t)) end
+	end
 	return math.max(math.ceil((F.MIN_PACE - done) / 60), 1)
 end
 
@@ -606,8 +611,12 @@ end
 -- asks; an event would close it too).
 function F.Tick()
 	local cur = F.cur
-	if cur and ns.Now() - cur.e > F.END then return F.Close("idle") end
-	return nil
+	if not (cur and ns.Now() - cur.e > F.END) then return nil end
+	local rec = F.Close("idle")
+	-- The step was the farming itself: Today and the bar say the next one.
+	if ns.Terminal and ns.Terminal.RefreshToday then ns.Safe(ns.Terminal.RefreshToday) end
+	if ns.Hud and ns.Hud.Soon then ns.Safe(ns.Hud.Soon) end
+	return rec
 end
 
 -- The line at the end of a session: «Sessione a Elwynn Forest: 38 min,

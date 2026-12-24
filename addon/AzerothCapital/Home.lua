@@ -1636,6 +1636,19 @@ end
 -- S.Next).
 function H.GoalHero(n)
 	local G = ns.Goal
+	-- The gold for the item wanted is there: to buy it, before anything
+	-- that would spend it.
+	local g = G and G.Get and G.Get()
+	if g and g.item and num(GetMoney and GetMoney()) >= num(g.target) and ns.Want and not ns.Want.Bought(g) then
+		local name = G.Name(g)
+		local hero = { source = "goal", title = string.format(ns.T("Compra %s", "Buy %s"), name), next = n, kind = "want", item = g.item,
+			detail = string.format(ns.T("Hai l'oro: %s", "You have the gold: %s"), ns.Coins(g.target)) }
+		hero.button = (ns.Session and ns.Session.at == "auction")
+			and { kind = "action", label = ns.T("Cercalo in casa d'aste", "Search it at the auction house"), short = ns.T("Cerca", "Search"), run = function() return ns.Want.Buy() end }
+			or toAuction() or { kind = "none" }
+		hero.tip = { hero.title, hero.detail }
+		return hero
+	end
 	local s = G and G.Steps and G.Steps()
 	local byKey = {}
 	for _, a in ipairs(s and s.acts or {}) do byKey[a.key] = a end

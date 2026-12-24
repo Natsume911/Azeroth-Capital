@@ -191,6 +191,10 @@ do
 	check(c.goal.done and c.goal.kept and #c.goals == 1, "the gold is there: reached, kept: " .. tostring(c.goals and c.goals[1]))
 	local card = G.Card()
 	check(card.state == "achieved" and card.buy == SWORD and card.title == "You have the gold for Raider Shortsword (45g): now buy it.", "now buy it: " .. card.title)
+	-- The one action is to go and buy it, before what would spend that gold.
+	ns.Touch()
+	local hero = ns.Home.Hero()
+	check(hero.kind == "want" and hero.title == "Buy Raider Shortsword (45g)" and hero.item == SWORD and hero.button and has(hero.button.label, "Take me there"), "the one action buys it: " .. tostring(hero.title))
 	T.ShowTab("today")
 	T.Refresh()
 	local g = T.panes.today.goal
@@ -199,6 +203,10 @@ do
 	mock.fire("AUCTION_HOUSE_SHOW")
 	g.buy:Click()
 	check(ah.selected == SWORD, "the button opens its page at the auction house, the purchase stays the player's")
+	ah.selected = nil
+	ns.Touch()
+	hero = ns.Home.Hero()
+	check(hero.kind == "want" and hero.button.kind == "action" and hero.button.run() and ah.selected == SWORD, "at the auction house its button opens the same page")
 	-- Bought.
 	inBags[SWORD] = 1
 	money(2 * GOLD)

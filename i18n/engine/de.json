@@ -603,6 +603,7 @@
  "Then to {end}: {more}": "Dann bis {end}: {more}",
  "There are no prices recent enough: refresh the prices.": "Es gibt keine ausreichend aktuellen Preise: Aktualisiere die Preise.",
  "There is no previous version to go back to.": "Es gibt keine vorherige Version, zu der du zurückkehren kannst.",
+ "This computer's clock is about {hours} h behind: set it right, then refresh again.": "Die Uhr dieses Computers geht etwa {hours} h nach: Stell sie richtig und aktualisiere erneut.",
  "This folder does not look like WoW Forever's _forever_: choose the _forever_ folder inside World of Warcraft.": "Dieser Ordner sieht nicht wie _forever_ von WoW Forever aus: Wähle den Ordner _forever_ in World of Warcraft.",
  "This house's prices: updated {age_text}.": "Preise dieses Hauses: aktualisiert {age_text}.",
  "This may pay more: {spot}. Try it for 10 minutes.": "Das bringt vielleicht mehr: {spot}. Probier es 10 Minuten.",

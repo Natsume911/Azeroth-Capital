@@ -11,6 +11,22 @@ local function appData()
 end
 ns.AppData = appData
 
+-- When the app's prices were read at the house: how old they are, and what
+-- is newer than them. (Its file is written again at each /reload, with
+-- the prices it has: an app older than 0.21 says only that.)
+function ns.AppPriced(d)
+	return d and (tonumber(d.priced) or tonumber(d.generated)) or nil
+end
+
+-- The moment up to which the app knows what this character did (its last
+-- save read): what it bought, crafted and posted since is not in the
+-- app's lists. nil without the app.
+function ns.AppBasis(d)
+	if not d then return nil end
+	local guid = type(d.saves) == "table" and UnitGUID and UnitGUID("player")
+	return guid and tonumber(d.saves[guid]) or tonumber(d.basis) or tonumber(d.generated)
+end
+
 local function appSold(p)
 	local sold = type(p) == "table" and p[3]
 	if type(sold) ~= "number" or sold < 0 then return nil end
@@ -307,7 +323,7 @@ function ns.Paid(itemID, held)
 	held = held or (ns.Sets and ns.Sets.Holdings()(itemID)) or ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
 	if held <= 0 then return nil end
 	local d = appData()
-	local basis = d and (tonumber(d.basis) or tonumber(d.generated)) or 0
+	local basis = ns.AppBasis(d) or 0
 	local units, cost, made = 0, 0, 0
 	local index = ns.Memo and ns.Memo("market:paid", linesByItem) or linesByItem()
 	local log, lines = index.log, index.lines[itemID] or NO_LINES
@@ -448,7 +464,7 @@ local function sourceLine(itemID, source, d, variant)
 		return ns.T("Dati: ", "Data: ") .. ns.Pack.SourceText()
 	end
 	local credit = (d.attribution and d.attribution ~= "") and ns.Plain(tostring(d.attribution)) or nil
-	local generated = tonumber(d.generated)
+	local generated = ns.AppPriced(d)
 	if not generated then return credit or ns.T("Dati: dall'app", "Data: from the app") end
 	local hours = math.floor((ns.Now() - generated) / 3600)
 	local age = hours < 1 and ns.T("dall'app, adesso", "from the app, just now") or string.format(ns.T("dall'app, %s", "from the app, %s"), ns.AgoText(hours * 3600))
@@ -474,7 +490,7 @@ local function priceAge(itemID, source, d, variant)
 	elseif source == "pack" then
 		return ns.Pack.Age()
 	end
-	local generated = tonumber(d.generated)
+	local generated = ns.AppPriced(d)
 	return generated and math.max(0, ns.Now() - generated) or nil
 end
 

@@ -108,8 +108,53 @@ const NAMES_LOG: (&str, &str) = ("market-data", "names");
 const RECIPES_FORMAT_KEY: &str = "recipes.format";
 const RECIPES_FORMAT: &str = "3";
 
-/// Setting: the last scan left out of the sales, and why (`partial@time`,
-/// `reset@time`).
+/// Whether it is too soon since a stored time to do something again. A
+/// time later than now was written with the computer's clock ahead: it
+/// counts as none, or everything would wait until that day comes.
+pub(crate) fn too_soon(last: Option<Timestamp>, wait: i64, now: Timestamp) -> bool {
+    last.is_some_and(|t| t <= now && now - t < wait)
+}
+
+/// Whether the last error is the source asking to be left alone for a
+/// while: then the wait holds for the player's own refresh too. (Without a
+/// network the download never reached it: a refresh asked for is tried.)
+fn source_asks_to_wait(error: &str) -> bool {
+    error.starts_with("rate limited by") || error.contains("answered HTTP 429") || error.contains("answered HTTP 503")
+}
+
+/// What a scan of the official feed is worth against the last one kept.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ScanUse {
+    /// The two can be compared.
+    Compare,
+    /// Good, but too much changed at once (the weekly maintenance, a night
+    /// with the computer off): nothing is inferred, the next one is
+    /// compared with this.
+    Restart,
+    /// Cut short: the house as it was known stays.
+    Leave,
+}
+
+/// Judges a scan taken at `taken` and notes why it is not compared
+/// ([`skipped_key`]). One of under half the house is taken for cut short,
+/// until another, of another hour, is of the same size: then the house did
+/// shrink. An empty one never replaces anything.
+fn judge_scan(db: &capital_store::Store, market: &MarketKey, previous: &[capital_core::velocity::RawAuction], raw: &[capital_core::velocity::RawAuction], taken: Timestamp) -> Result<ScanUse> {
+    let Some(why) = scan_anomaly(previous, raw) else { return Ok(ScanUse::Compare) };
+    let key = skipped_key(market);
+    let last = db.setting(&key)?;
+    let again = || {
+        let (at, count) = last.as_deref()?.strip_prefix("partial@")?.split_once('#')?;
+        let (at, count) = (at.parse::<Timestamp>().ok()?, count.parse::<usize>().ok()?);
+        Some(at < taken && raw.len() * 5 >= count * 4 && raw.len() * 4 <= count * 5)
+    };
+    let to = if why != "partial" || (!raw.is_empty() && again() == Some(true)) { ScanUse::Restart } else { ScanUse::Leave };
+    db.set_setting(&key, &format!("{why}@{taken}#{}", raw.len()))?;
+    Ok(to)
+}
+
+/// Setting: the last scan not compared with the one before, why and how
+/// many auctions it had (`partial@time#auctions`, `reset@time#auctions`).
 pub(crate) fn skipped_key(market: &MarketKey) -> String {
     format!("scan.skipped:{}", market.id())
 }
@@ -277,10 +322,10 @@ impl Engine {
 
         let floor = if source == SourceKind::Umbral { UMBRAL_MIN_INTERVAL } else { BLIZZARD_MIN_INTERVAL };
         let interval = if force { floor } else { floor.max(settings.refresh_interval_minutes as i64 * 60) };
-        let next = match (log.last_attempt, log.last_error.is_some()) {
-            (Some(t), true) => t + FAILURE_BACKOFF,
-            (Some(t), false) => t + interval,
-            (None, _) => now,
+        let wait = match &log.last_error {
+            Some(e) if force && !source_asks_to_wait(e) => 0,
+            Some(_) => FAILURE_BACKOFF,
+            None => interval,
         };
         let report = |outcome, taken_at, quotes, items, sales| RefreshReport {
             market: key.clone(),
@@ -291,8 +336,8 @@ impl Engine {
             items_learned: items,
             sales_items: sales,
         };
-        if now < next {
-            return Ok(report(RefreshOutcome::Throttled { next_allowed_at: next }, None, 0, 0, 0));
+        if too_soon(log.last_attempt, wait, now) {
+            return Ok(report(RefreshOutcome::Throttled { next_allowed_at: log.last_attempt.unwrap_or(now) + wait }, None, 0, 0, 0));
         }
 
         let validators: Vec<(String, String)> = log.last_modified.as_deref().and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
@@ -330,7 +375,23 @@ impl Engine {
             MarketFetch::Fetched(f) => f,
         };
         let validators = fetched.validators.clone();
-        let ingested = self.ingest_fetch(market, *fetched, now)?;
+        let behind = fetched.snapshot.taken_at.saturating_sub(now);
+        let ingested = if behind > capital_store::MAX_CLOCK_AHEAD {
+            // Prices of hours from now: this computer's clock is behind.
+            let hours = ((behind as f64) / 3_600.0).round().to_string();
+            Err(EngineError::Invalid(crate::i18n::trf(&settings, "L'orologio di questo computer è indietro di circa {hours} h: rimettilo e aggiorna di nuovo.", "This computer's clock is about {hours} h behind: set it right, then refresh again.", &[("hours", &hours)])))
+        } else {
+            self.ingest_fetch(market, *fetched, now)
+        };
+        let ingested = match ingested {
+            Ok(i) => i,
+            Err(e) => {
+                // (Not downloaded again at each click for the same answer.)
+                let failed = FetchLog { last_attempt: Some(now), last_error: Some(e.to_string()), ..log };
+                self.db().put_fetch_log(source.as_str(), &key, &failed)?;
+                return Err(e);
+            }
+        };
         let ok = FetchLog {
             last_attempt: Some(now),
             last_success: Some(now),
@@ -354,6 +415,20 @@ impl Engine {
         Ok(report(RefreshOutcome::Updated, Some(ingested.taken_at), ingested.quotes, learned, ingested.sales_items))
     }
 
+    /// Whether the last download of a house's prices failed, whichever
+    /// source is in use: the game then says why they are old.
+    pub(crate) fn prices_cut_off(&self, market: &MarketKey) -> Result<bool> {
+        let db = self.db();
+        let mut last: Option<FetchLog> = None;
+        for source in [SourceKind::Umbral, SourceKind::Blizzard] {
+            let log = db.fetch_log(source.as_str(), &market.id())?;
+            if log.last_attempt > last.as_ref().and_then(|l| l.last_attempt) {
+                last = Some(log);
+            }
+        }
+        Ok(last.is_some_and(|l| l.last_error.is_some()))
+    }
+
     /// What a downloaded market does to the database: with a raw scan of
     /// the official feed, the sales inferred against the scan before, the
     /// lives of the auctions and the player's own among them, the scan kept
@@ -369,12 +444,15 @@ impl Engine {
             let previous = db.latest_snapshot_info(market)?.filter(|i| i.source == SourceKind::Blizzard);
             let prev_scan = db.last_scan(market)?;
             let prev_at = db.setting(&scan_key(market))?.and_then(|v| v.parse::<Timestamp>().ok());
-            let anomaly = scan_anomaly(&prev_scan, raw);
+            let used = judge_scan(&db, market, &prev_scan, raw, snapshot.taken_at)?;
+            if used == ScanUse::Leave {
+                // Part of a house would read as the whole one: most items
+                // gone, the prices of what is left as the market's.
+                return Err(SourceError::Schema { service: "Battle.net", detail: format!("only {} auctions of a house of {}", raw.len(), prev_scan.len()) }.into());
+            }
             if let Some(prev) = previous {
                 let elapsed = snapshot.taken_at - prev.taken_at;
-                if let Some(why) = anomaly {
-                    db.set_setting(&skipped_key(market), &format!("{why}@{}", snapshot.taken_at))?;
-                } else if elapsed > 0 && !prev_scan.is_empty() {
+                if used == ScanUse::Compare && elapsed > 0 && !prev_scan.is_empty() {
                     let sales = infer_sales(&prev_scan, raw, elapsed);
                     if elapsed < 12 * 3_600 {
                         sales_items = sales.len() as u32;
@@ -390,10 +468,10 @@ impl Engine {
                     q.sold_per_day = Some(velocity.get(&q.item_id).copied().unwrap_or(0.0));
                 }
             }
-            // The lives of the auctions against the scan before (an
-            // anomalous scan cuts them: it replaces the last one here).
+            // The lives of the auctions against the scan before (cut, where
+            // the two are not compared).
             let day_sales: HashMap<capital_core::ItemId, f64> = snapshot.quotes.iter().filter(|q| q.is_base()).filter_map(|q| Some((q.item_id, q.sold_per_day?))).collect();
-            crate::lives::track_scan(&mut db, market, &prev_scan, prev_at, raw, snapshot.taken_at, anomaly.is_none(), &day_sales)?;
+            crate::lives::track_scan(&mut db, market, &prev_scan, prev_at, raw, snapshot.taken_at, used == ScanUse::Compare, &day_sales)?;
             db.replace_last_scan(market, raw)?;
             db.set_setting(&scan_key(market), &snapshot.taken_at.to_string())?;
             crate::lives::track_own(&db, &market.id(), snapshot.taken_at)?;
@@ -425,7 +503,7 @@ impl Engine {
         let key = market.id();
         let log = self.db().fetch_log(SALES_SCAN_LOG, &key)?;
         let wait = if log.last_error.is_some() { FAILURE_BACKOFF } else { SALES_SCAN_INTERVAL };
-        if log.last_attempt.is_some_and(|t| now - t < wait) {
+        if too_soon(log.last_attempt, wait, now) {
             return Ok(0);
         }
         let settings = self.settings()?;
@@ -450,12 +528,11 @@ impl Engine {
         let mut seen = 0;
         let previous = db.setting(&scan_key(market))?.and_then(|v| v.parse::<Timestamp>().ok());
         let prev_scan = db.last_scan(market)?;
-        if let Some(why) = scan_anomaly(&prev_scan, raw) {
-            // Keep the last good scan: the next one is compared with it (and
-            // the lives go on from it).
-            db.set_setting(&skipped_key(market), &format!("{why}@{taken}"))?;
-        } else {
-            if let Some(prev) = previous {
+        // One cut short is left out: the next is compared with the last good
+        // one, and the lives go on from it.
+        let used = judge_scan(&db, market, &prev_scan, raw, taken)?;
+        if used != ScanUse::Leave {
+            if let Some(prev) = previous.filter(|_| used == ScanUse::Compare) {
                 let elapsed = taken - prev;
                 // Longer gaps hide sales behind expirations: not counted.
                 if elapsed > 0 && elapsed < 12 * 3_600 && !prev_scan.is_empty() {
@@ -472,7 +549,7 @@ impl Engine {
                 .latest_snapshot(market)?
                 .map(|s| s.quotes.iter().filter(|q| q.is_base()).filter_map(|q| Some((q.item_id, q.sold_per_day?))).collect())
                 .unwrap_or_default();
-            crate::lives::track_scan(&mut db, market, &prev_scan, previous, raw, taken, true, &day_sales)?;
+            crate::lives::track_scan(&mut db, market, &prev_scan, previous, raw, taken, used == ScanUse::Compare, &day_sales)?;
             db.replace_last_scan(market, raw)?;
             db.set_setting(&scan_key(market), &taken.to_string())?;
             crate::lives::track_own(&db, &market.id(), taken)?;
@@ -608,7 +685,7 @@ impl Engine {
     pub fn refresh_item_names(&self, now: Timestamp, force: bool) -> Result<u32> {
         let log = self.db().fetch_log(NAMES_LOG.0, NAMES_LOG.1)?;
         let wait = if log.last_error.is_some() { FAILURE_BACKOFF } else { DAILY };
-        if !force && log.last_attempt.is_some_and(|t| t <= now && now - t < wait) {
+        if !force && too_soon(log.last_attempt, wait, now) {
             return Ok(0);
         }
         match capital_sources::marketdata::published_index(self.http.as_ref()) {
@@ -651,7 +728,7 @@ impl Engine {
         // that teach each recipe, then the skill thresholds) is fetched
         // again at once.
         let current = self.db().setting(RECIPES_FORMAT_KEY)?.as_deref() == Some(RECIPES_FORMAT);
-        if !force && current && log.last_success.map(|t| now - t < DAILY).unwrap_or(false) {
+        if !force && current && too_soon(log.last_success, DAILY, now) {
             return Ok(0);
         }
         let result = Umbral::new(self.http.as_ref()).fetch_recipes();
@@ -681,7 +758,7 @@ impl Engine {
         let _ = self.backfill_tk(market, now);
         let key = format!("history:{}", market.id());
         let log = self.db().fetch_log("umbral", &key)?;
-        if !force && log.last_success.map(|t| now - t < DAILY).unwrap_or(false) {
+        if !force && too_soon(log.last_success, DAILY, now) {
             return Ok(0);
         }
         let settings = self.settings()?;
@@ -709,7 +786,7 @@ impl Engine {
         let key = house_sizes_key(region);
         let log = self.db().fetch_log("umbral", &key)?;
         let wait = if log.last_error.is_some() { FAILURE_BACKOFF } else { DAILY };
-        if !force && log.last_attempt.is_some_and(|t| now - t < wait) {
+        if !force && too_soon(log.last_attempt, wait, now) {
             return Ok(0);
         }
         match Umbral::new(self.http.as_ref()).fetch_house_sizes(region) {

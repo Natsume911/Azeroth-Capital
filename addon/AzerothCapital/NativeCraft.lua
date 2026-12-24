@@ -284,7 +284,7 @@ function K.PriceAge(itemID)
 		return ns.Pack.Age()
 	elseif source == "app" then
 		local d = ns.AppData()
-		local generated = d and tonumber(d.generated)
+		local generated = ns.AppPriced(d)
 		return generated and math.max(0, now - generated) or nil
 	end
 	return nil

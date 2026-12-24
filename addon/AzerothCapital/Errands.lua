@@ -282,8 +282,11 @@ end)
 -- ----------------------------------------------------------------- mail
 
 -- Letters that could not be taken (a unique item already owned…), by
--- header, so the collection moves on instead of retrying them.
-local stuck = {}
+-- header, so the collection moves on instead of retrying them: { [header]
+-- = tries that took nothing }. `last`: the last try's header, and what the
+-- mailbox held before it. (Ten auctions of the same item sold in the same
+-- hour leave ten letters of one header.)
+local stuck, last = {}, nil
 
 local function letterKey(i)
 	local _, _, sender, subject, money, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
@@ -340,12 +343,17 @@ end
 
 -- One thing out of the first collectable mail: its gold, else one item.
 function E.CollectStep()
+	-- The last try took something: it does not count against its header.
+	local things = mailThings()
+	if last and things < last.things and (stuck[last.key] or 0) > 0 then stuck[last.key] = stuck[last.key] - 1 end
+	last = nil
 	for i = 1, (GetInboxNumItems() or 0) do
 		if collectable(i) then
 			-- Its invoice first: once the gold is taken the letter is gone.
 			if ns.CaptureMail then ns.CaptureMail() end
 			local key = letterKey(i)
 			stuck[key] = (stuck[key] or 0) + 1
+			last = { key = key, things = things }
 			local _, _, _, _, money, _, _, itemCount = GetInboxHeaderInfo(i)
 			if (money or 0) > 0 then
 				TakeInboxMoney(i)
@@ -407,7 +415,7 @@ local function endMail(why, failed)
 	E.mailResult = { taken = taken, gold = math.max(0, (GetMoney() or 0) - (run.money or 0)), players = E.PlayerLetters(), at = ns.Now() }
 	-- A run that took nothing: its letters are offered to the button again.
 	local nothing = (run.things or 0) > 0 and taken == 0
-	if failed or nothing then stuck = {} end
+	if failed or nothing then stuck, last = {}, nil end
 	E.mailLeft = (E.MailCount() > 0 or failed) and (why or ns.T("Non tutto è stato ritirato: premi Ritira tutto.", "Not everything was collected: press Collect all.")) or nil
 	-- (A run that went wrong shows the panel even with nothing left.)
 	E.mailFailed = failed and true or nil
@@ -472,7 +480,7 @@ end
 ns.On("MAIL_SHOW", function()
 	E.mailFrame = E.mailFrame or panel("AzerothCapitalMailPanel", ns.T("Posta delle aste", "Auction mail"), E.ToggleCollect, "mail")
 	E.atMail, E.mailAuto, E.mailLeft, E.mailResult, E.mailFailed = true, true, nil, nil, nil
-	stuck = {}
+	stuck, last = {}, nil
 	refreshMail()
 	autoMail()
 end)

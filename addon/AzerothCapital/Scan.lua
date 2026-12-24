@@ -693,7 +693,7 @@ function S.Current()
 	local d = ns.AppData()
 	if d then
 		local s = type(d.market) == "string" and S.ForHouse(d.market)
-		if s and (tonumber(d.generated) or 0) < (tonumber(s.at) or 0) then return s end
+		if s and (ns.AppPriced(d) or 0) < (tonumber(s.at) or 0) then return s end
 		return nil
 	end
 	return S.ForHouse(S.Market()) or S.Last()
@@ -776,7 +776,7 @@ end
 local function pricedSince(s)
 	if s then return s.market, tonumber(s.at) or 0 end
 	local d = ns.AppData and ns.AppData()
-	if d and type(d.market) == "string" then return d.market, tonumber(d.generated) or 0 end
+	if d and type(d.market) == "string" then return d.market, ns.AppPriced(d) or 0 end
 	return S.Market(), 0
 end
 

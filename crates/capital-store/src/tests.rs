@@ -176,6 +176,31 @@ fn history_compaction_keeps_one_point_per_old_day() {
 }
 
 #[test]
+fn history_compaction_goes_on_from_the_last_day_thinned() {
+    let mut s = Store::open_in_memory().unwrap();
+    let day0 = 100 * DAY;
+    // Four days of prices, one an hour.
+    for h in 0..96 {
+        s.insert_snapshot(&snapshot(day0 + h * 3_600, 100 + h), day0 + h * 3_600).unwrap();
+    }
+    let points = |s: &Store| s.history(&market(), 2447, 0).unwrap().len();
+    // The cutoff falls at noon of the second day: the first is done, half
+    // of the second.
+    let now = day0 + DAY + DAY / 2 + FULL_RESOLUTION_SECS;
+    assert_eq!(s.compact_history(now).unwrap(), 23 + 12);
+    // The next day finishes the second and half of the third.
+    assert_eq!(s.compact_history(now + DAY).unwrap(), 11 + 12);
+    assert_eq!(points(&s), 96 - 58);
+    // Points an import adds to a day already done wait for the week's
+    // whole pass, and go then.
+    let row = |at| (2447, HistoryRow { at, min_buyout: 90, market_value: 95, quantity: 5 });
+    s.import_history(&market(), SourceKind::Umbral, &[row(day0 + 60), row(day0 + 120)]).unwrap();
+    assert_eq!(s.compact_history(now + 2 * DAY).unwrap(), 11 + 12, "the days done are left alone");
+    assert_eq!(s.compact_history(now + 7 * DAY).unwrap(), 11 + 2, "once a week all of it");
+    assert_eq!(points(&s), 4, "one point a day");
+}
+
+#[test]
 fn characters_keep_newest() {
     let s = Store::open_in_memory().unwrap();
     let export = capital_savedvars::decode_file(include_str!("../../../fixtures/AzerothCapital.sample.lua")).unwrap();
@@ -1195,9 +1220,17 @@ fn backups_keep_the_newest_seven_and_one_a_day() {
     assert_eq!(demo.backups().len(), 3);
     assert_eq!(s.backups().len(), BACKUPS_KEPT);
     assert!(s.backups().iter().all(|c| c.name.starts_with("capital-")));
-    // Files of another kind in the folder are left alone.
+    // Files of another kind in the folder are left alone; a copy of these
+    // data cut halfway (the computer shut down meanwhile) is not.
     let other = dir.path().join(BACKUP_DIR).join("notes.txt");
     std::fs::write(&other, "mine").unwrap();
+    let cut = |name: &str| dir.path().join(BACKUP_DIR).join(name);
+    for name in ["capital-1800000000-daily-v2.sqlite.part", "demo-1800000000-daily-v2.sqlite.part", "notes.part"] {
+        std::fs::write(cut(name), "half").unwrap();
+    }
+    s.backup(BackupKind::Manual, t0 + 6 * capital_core::DAY).unwrap();
+    assert!(!cut("capital-1800000000-daily-v2.sqlite.part").exists());
+    assert!(cut("demo-1800000000-daily-v2.sqlite.part").exists() && cut("notes.part").exists());
     s.backup(BackupKind::Manual, t0 + 9 * capital_core::DAY).unwrap();
     assert!(other.exists() && s.backups().len() == BACKUPS_KEPT);
 }

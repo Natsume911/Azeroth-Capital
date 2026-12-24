@@ -369,6 +369,36 @@ do
 	G.Clear()
 end
 
+-- ---------------------------- ten minutes to measure, in two sessions
+-- A /reload closes the session: the minutes farmed stay done.
+do
+	at(1424)
+	local was = c.farm
+	c.farm = nil
+	G.Clear()
+	G.Set(100 * GOLD, 14, "usual")
+	ns.Touch()
+	odds()
+	local spot = string.format("c%d", 990000 + 4 * 200 + 36 * 2 + 1)
+	local function step()
+		ns.Touch()
+		odds()
+		local card = G.Card("en")
+		return card.state, tostring(card.title), tostring(card.steps[1] and card.steps[1].text)
+	end
+	local _, title = step()
+	check(has(title, "farm 10 minutes"), "nothing farmed: ten minutes: " .. title)
+	c.farm = { s = { session(spot, 1416, 9, 200) } }
+	local state, title9, text = step()
+	check(state == "measure" and has(title9, "1 more min") and has(text, "for 1 min") and has(text, "Zone 1416"), "nine done before a /reload: one more, at the same creature: " .. title9 .. " | " .. text)
+	c.farm = { s = { session(spot, 1416, 9, 200), session(spot, 1416, 1, 200) } }
+	state = step()
+	check(state ~= "measure", "and then the odds: " .. tostring(state))
+	c.farm = was
+	G.Clear()
+	ns.Touch()
+end
+
 -- ---------------------------------------- the sessions, without a spot
 
 do

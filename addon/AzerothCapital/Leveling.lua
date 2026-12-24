@@ -1106,7 +1106,7 @@ local function heldNow(path)
 	local have = P and P.Have and P.Have()
 	local d = have and not path.own and ns.AppData and ns.AppData() or nil
 	if not (d and ns.Queue and ns.Queue.BoughtSince) then return have end
-	local since = ns.Queue.BoughtSince(tonumber(d.basis) or tonumber(d.generated) or ns.Now())
+	local since = ns.Queue.BoughtSince(ns.AppBasis(d) or ns.Now())
 	return function(item) return math.max(0, have(item) - num(since[item])) end
 end
 
@@ -1402,7 +1402,7 @@ function L.SendToBuy(path, slug, rows, step)
 	-- bank and mail right now (purchases on their way are added there).
 	local since = ns.Now()
 	local d = ns.AppData and ns.AppData()
-	if not path.own and d then since = tonumber(d.basis) or tonumber(d.generated) or since end
+	if not path.own and d then since = ns.AppBasis(d) or since end
 	-- An own path's prices are those of one house: its lines are for there.
 	c.levelBuy = #auction > 0 and { at = since, prof = slug, items = asLines(auction, sets and sets.left), own = path.own or nil, market = path.own and path.market or nil } or nil
 	return #auction, vendor, spare, recipes

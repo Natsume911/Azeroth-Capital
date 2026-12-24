@@ -512,6 +512,15 @@ pub struct AddonPayload {
     pub excluded_at: Vec<(u32, Timestamp)>,
     pub attribution: String,
     pub generated: Timestamp,
+    /// When the prices were read at the house: how old they are, and what
+    /// is newer than them. (The file is written again at each /reload, the
+    /// prices may be the same as hours before.)
+    pub priced: Option<Timestamp>,
+    /// The last download of prices failed.
+    pub cut_off: bool,
+    /// Each character's last save read, by its GUID: the purchases after it
+    /// are not in the lists yet. (Two accounts of the game save apart.)
+    pub saves: Vec<(String, Timestamp)>,
     /// The newest addon save imported before this export: the lists already
     /// account for every purchase up to then.
     pub basis: Option<Timestamp>,
@@ -722,8 +731,21 @@ pub fn render(p: &AddonPayload) -> String {
     s.push_str("AzerothCapitalAppData = {\n");
     // 3: lists by character (`chars`).
     let _ = writeln!(s, "\tversion = 3,\n\tgenerated = {},", p.generated);
+    if let Some(t) = p.priced {
+        let _ = writeln!(s, "\tpriced = {t},");
+    }
+    if p.cut_off {
+        s.push_str("\tcutOff = true,\n");
+    }
     if let Some(b) = p.basis {
         let _ = writeln!(s, "\tbasis = {b},");
+    }
+    if !p.saves.is_empty() {
+        s.push_str("\tsaves = {");
+        for (guid, at) in &p.saves {
+            let _ = write!(s, " [{}] = {at},", lua_string(guid));
+        }
+        s.push_str(" },\n");
     }
     // The app's language (with `auto`, the system's): the addon speaks it
     // when it has its catalogue (Locale.lua), else its own choice.
@@ -1360,6 +1382,8 @@ impl Engine {
             })
             .collect();
         let basis = self.db().setting(BASIS_KEY)?.and_then(|v| v.parse::<Timestamp>().ok());
+        let saves: Vec<(String, Timestamp)> = players.iter().filter(|c| !c.profile_only() && c.updated_at > 0).map(|c| (c.id.clone(), c.updated_at)).collect();
+        let cut_off = self.prices_cut_off(market)?;
         // What the units held were bought for (before the database guard
         // below: it takes it on its own).
         let paid: Vec<(u32, i64, u64)> = self.held_costs().unwrap_or_default().into_iter().map(|(i, h)| (i, h.unit_cost, h.units)).collect();
@@ -1399,7 +1423,7 @@ impl Engine {
             // No lists without prices: every character's goal alone.
             let listed = players.iter().zip(goals).filter_map(|(c, g)| Some((c.id.clone(), g?)));
             let goals = listed.chain(goal_only).collect();
-            return Ok(AddonPayload { market: market.id(), excluded: settings.excluded_items.clone(), excluded_at, generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, goals, ..Default::default() });
+            return Ok(AddonPayload { market: market.id(), excluded: settings.excluded_items.clone(), excluded_at, generated: now, cut_off, saves, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, goals, ..Default::default() });
         };
         let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
         // Sales seen at this house in the last week (own hourly scans of
@@ -1532,6 +1556,9 @@ impl Engine {
                 other => other.attribution().to_string(),
             },
             generated: now,
+            priced: Some(snapshot.taken_at),
+            cut_off,
+            saves,
             basis,
             language: settings.language.clone(),
             prices,
@@ -1989,6 +2016,9 @@ mod tests {
             excluded_at: Vec::new(),
             attribution: "Data by Umbral Market".into(),
             generated: 42,
+            priced: Some(30),
+            cut_off: true,
+            saves: vec![("Player-1-01".into(), 39)],
             basis: Some(40),
             language: "it".into(),
             prices: vec![(2447, 10, 12, Some(3.25)), (765, 5, 6, None)],
@@ -2095,6 +2125,9 @@ mod tests {
         let vars = capital_savedvars::lua::parse_file(&text).unwrap();
         let t = vars["AzerothCapitalAppData"].as_table().unwrap();
         assert_eq!(t.get("generated").unwrap().as_i64(), Some(42));
+        assert_eq!(t.get("priced").unwrap().as_i64(), Some(30), "the prices' own time");
+        assert!(text.contains("\tcutOff = true,"), "the last download failed");
+        assert_eq!(t.get("saves").and_then(|s| s.as_table()).and_then(|s| s.get("Player-1-01")).unwrap().as_i64(), Some(39));
         assert_eq!(t.get("basis").unwrap().as_i64(), Some(40));
         assert_eq!(t.get("lang").and_then(|v| v.as_str()), Some("it"));
         // Lists by character, keyed by GUID (escaped like every string).

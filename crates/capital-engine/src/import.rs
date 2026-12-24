@@ -321,8 +321,11 @@ impl Engine {
                 }
             }
         }
-        // The addon's health, shown in Settings.
-        db.set_setting(DIAGNOSTICS_KEY, &serde_json::to_string(&export.diagnostics).unwrap_or_default())?;
+        // The addon's health, shown in Settings: the newest save's (each
+        // account of the game has its own file, one may be months old).
+        if newest_save || db.setting(DIAGNOSTICS_KEY)?.is_none() {
+            db.set_setting(DIAGNOSTICS_KEY, &serde_json::to_string(&export.diagnostics).unwrap_or_default())?;
+        }
         if !export.item_stats.is_empty() {
             let mut cache = item_stats(&db)?;
             for (key, stats) in export.item_stats.iter().cloned() {

@@ -180,6 +180,7 @@ AzerothCapitalDB = {
 				["gold"] = 43650,
 				["n"] = 1,
 			},
+			["mailSince"] = 0,
 			["money"] = 312045,
 			["moneyLog"] = {
 				[1] = {

@@ -390,7 +390,7 @@ impl Engine {
     /// character is known.
     pub fn sync_profiles_if_due(&self, region: Region, creds: &Credentials, now: Timestamp) -> Result<Option<ProfileSyncReport>> {
         let last: i64 = self.db().setting(SYNCED_AT)?.and_then(|s| s.parse().ok()).unwrap_or(0);
-        if now - last < AUTO_SYNC_INTERVAL || !self.db().characters()?.iter().any(|c| c.region == region) {
+        if crate::refresh::too_soon(Some(last), AUTO_SYNC_INTERVAL, now) || !self.db().characters()?.iter().any(|c| c.region == region) {
             return Ok(None);
         }
         self.sync_profiles(region, creds, now).map(Some)

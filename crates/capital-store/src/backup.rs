@@ -161,7 +161,14 @@ fn copy_of(conn: &Connection, db: &Path, kind: BackupKind, now: Timestamp, spare
     let name = file_name(&prefix, at, kind, schema);
     let path = dir.join(&name);
     let part = dir.join(format!("{name}.part"));
-    let _ = std::fs::remove_file(&part);
+    // Copies cut halfway (the app closed, the computer shut down): never
+    // finished, never listed, each as large as the data.
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let left = e.file_name().to_str().and_then(|n| n.strip_suffix(".part")).is_some_and(|n| parse_name(&prefix, n).is_some());
+        if left {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
     let target = part.to_str().ok_or_else(|| StoreError::Invalid(format!("{}: not a valid path", part.display())))?;
     if let Err(e) = conn.execute("VACUUM INTO ?1", [target]) {
         let _ = std::fs::remove_file(&part);

@@ -83,6 +83,10 @@ R.CURSEFORGE = "https://www.curseforge.com/wow/addons/azeroth-capital"
 -- on screen now (`up`: when it showed, what it spent).
 R.steps, R.best, R.bestGold, R.shown, R.carried = 0, nil, nil, false, 0
 R.counted, R.up = nil, nil
+-- The UTC day the session (or what followed a reload) began on and the
+-- seconds played on it by then: an evening in New York crosses midnight
+-- UTC, and its gold is the whole evening's.
+R.from = nil
 
 local function settings() return ns.db and ns.db.settings or {} end
 function R.On() return settings().recap ~= false end
@@ -173,6 +177,16 @@ local function played(c, day)
 	return (s and s > 0) and s or nil
 end
 
+-- The seconds of this session played on the days before `day`: the gold it
+-- made then counts in the day's.
+local function before(c, day)
+	local P, from = ns.Play, R.from
+	if not (P and P.Day and from and from.day < day) then return 0 end
+	local total = -from.seconds
+	for d = from.day, day - 1 do total = total + P.Day(c, d).seconds end
+	return math.max(total, 0)
+end
+
 -- The card's figures: { when = "today" | "yesterday", gold, hour, best }.
 -- `live`: the day so far with this session in it; else the day saved at
 -- the last logout. nil when there is nothing to show.
@@ -186,7 +200,7 @@ function R.Summary(live)
 		local gold = (tonumber(r.g) or 0) + (sinceLogin() or 0)
 		local best = r.best
 		if R.best and (R.bestGold or 0) > (tonumber(r.bg) or 0) then best = R.best end
-		sum = { when = "today", day = now, gold = gold, best = best, goal = R.Goal() }
+		sum = { when = "today", day = now, gold = gold, best = best, goal = R.Goal(), before = (tonumber(r.s) or 0) + before(c, now) }
 	else
 		local r = type(c.recap) == "table" and c.recap or nil
 		if not (r and r.pending and tonumber(r.d)) then return nil end
@@ -200,12 +214,13 @@ function R.Summary(live)
 			when = (r.d == now and "today") or (r.d == now - 1 and "yesterday") or nil
 		end
 		if not when then return nil end
-		sum = { when = when, day = r.d, gold = tonumber(r.g) or 0, best = r.best, goal = type(r.goal) == "table" and r.goal or nil }
+		sum = { when = when, day = r.d, gold = tonumber(r.g) or 0, best = r.best, goal = type(r.goal) == "table" and r.goal or nil, before = tonumber(r.s) or 0 }
 	end
 	-- (A day that made nothing has a card only for a goal's checkpoint.)
 	if sum.gold <= 0 and not sum.goal then return nil end
-	local seconds = played(c, sum.day)
-	if seconds and seconds >= R.MIN_PLAY then sum.hour = math.floor(sum.gold * 3600 / seconds) end
+	local seconds = (played(c, sum.day) or 0) + sum.before
+	sum.before = nil
+	if seconds > 0 and seconds >= R.MIN_PLAY then sum.hour = math.floor(sum.gold * 3600 / seconds) end
 	return sum
 end
 
@@ -489,6 +504,8 @@ function R.Fold()
 	local was = r.pending
 	r.at = ns.Now()
 	r.g = (tonumber(r.g) or 0) + gold
+	local early = before(c, day)
+	if early > 0 then r.s = (tonumber(r.s) or 0) + early end
 	if R.best and (R.bestGold or 0) > (tonumber(r.bg) or 0) then r.best, r.bg = R.best, R.bestGold end
 	r.goal = goal
 	-- (a card still waiting from earlier the same day keeps waiting)
@@ -545,6 +562,8 @@ ns.On("PLAYER_LOGIN", function()
 	R.steps, R.best, R.bestGold, R.shown, R.carried = 0, nil, nil, false, 0
 	R.counted, R.up, R.did = nil, nil, nil
 	R.entered = false
+	local d = ns.Play and ns.Play.Day and ns.Play.Day(nil, today())
+	R.from = { day = today(), seconds = d and tonumber(d.seconds) or 0 }
 end)
 -- The first time after the login only (it comes again at every loading
 -- screen).

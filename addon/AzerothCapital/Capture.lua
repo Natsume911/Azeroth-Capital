@@ -370,18 +370,70 @@ end
 
 local mailOpen, mailUnread = false, false
 
-local function invoiceTime(daysLeft)
-	-- Auction mail lives 30 days: received ≈ now − (30 − daysLeft) days.
+-- Which letters are kept already. A letter is known by what it says (sale
+-- or purchase, item, units, gold) and by when it came, to the second: ten
+-- lots sold at one price in one hour are ten letters, also when the
+-- mailbox was emptied between the first and the others.
+local LETTER = { SLACK = 10 } -- seconds two reads of one letter may differ by
+-- { [days left] = when first read }, of the letters of the last read: the
+-- client may give the same days left as long as the mailbox stays open.
+LETTER.read = {}
+-- { [record] = true }: a letter taken while the mailbox held more than it
+-- showed. It stands for none of those that come in its place (a buyer who
+-- took ten lots at once leaves ten letters of one second).
+LETTER.gone, LETTER.shown = {}, {}
+
+-- Auction mail lives 30 days: received ≈ then − (30 − daysLeft) days.
+function LETTER.At(daysLeft, reads)
 	local left = tonumber(daysLeft) or AH_MAIL_DAYS
-	return ns.Now() - math.floor((AH_MAIL_DAYS - left) * 86400)
+	local read = LETTER.read[left] or ns.Now()
+	reads[left] = read
+	return read - math.floor((AH_MAIL_DAYS - left) * 86400)
 end
 
-local function invoiceKey(e)
-	-- Hour-bucketed so the same mail read again maps to the same key. The
-	-- empty fifth field once held the other player's name: it is never
-	-- kept (the copy number tells identical letters apart).
-	return table.concat({ e.kind, e.item or "", tostring(e.n or 1), tostring(e.amount), "", tostring(math.floor(e.at / 3600)) }, "|")
+-- A record's place among those that say the same: `body` its words, `at`
+-- when it came, `who` the record itself.
+function LETTER.Add(rows, body, at, who)
+	rows[body] = rows[body] or {}
+	table.insert(rows[body], { at = tonumber(at) or 0, who = who })
 end
+
+-- The record a letter is, of those that say the same and that no other
+-- letter of this read is: the nearest within a few seconds. One kept by an
+-- earlier version (before `since`): of the same hour.
+function LETTER.Match(rows, body, at, since)
+	local best, gap
+	for _, r in ipairs(rows[body] or {}) do
+		local d = math.abs(r.at - at)
+		if not r.used and not LETTER.gone[r.who] and d <= LETTER.SLACK and (not gap or d < gap) then best, gap = r, d end
+	end
+	if not best then
+		for _, r in ipairs(rows[body] or {}) do
+			if not best and not r.used and r.at < since and math.floor(r.at / 3600) == math.floor(at / 3600) then best = r end
+		end
+	end
+	if best then
+		best.used = true
+		LETTER.now[best.who] = true
+	end
+	return best ~= nil
+end
+
+-- The first copy number free for a key.
+function LETTER.Copy(taken, key)
+	local k = 1
+	while taken[key .. "#" .. k] do k = k + 1 end
+	return key .. "#" .. k
+end
+
+local function invoiceBody(e)
+	-- The empty fifth field once held the other player's name: it is never
+	-- kept (the copy number tells identical letters apart).
+	return table.concat({ e.kind or "", e.item or "", tostring(e.n or 1), tostring(e.amount), "" }, "|")
+end
+
+-- With the hour it came, as the app's database is keyed.
+local function invoiceKey(e) return invoiceBody(e) .. "|" .. tostring(math.floor((tonumber(e.at) or 0) / 3600)) end
 
 -- Saves written by earlier versions kept the name of the buyer or seller
 -- of each invoice, and in its id: both go, once, at the first start after
@@ -419,15 +471,28 @@ function ns.CaptureMail()
 	-- The sale letters whose gold is still to take (Auctions.lua A.Waiting).
 	local sales = { n = 0, gold = 0 }
 	c.invoices = c.invoices or {}
-	-- Identical letters (five auctions of 20 at one price, sold in the same
-	-- hour) are counted apart: the k-th copy in the mailbox gets "#k".
-	local known, copies = {}, {}
-	for _, e in ipairs(c.invoices) do known[e.id or invoiceKey(e)] = true end
+	-- Identical letters are counted apart: the k-th of its hour gets "#k".
+	local now = ns.Now()
+	local oldest = now - AH_MAIL_DAYS * 86400
+	local ids, rows, reads = {}, {}, {}
+	for _, e in ipairs(c.invoices) do
+		ids[e.id or (invoiceKey(e) .. "#1")] = true
+		if (tonumber(e.at) or 0) >= oldest - 86400 then LETTER.Add(rows, invoiceBody(e), e.at, e) end
+	end
 	-- Letters returning goods (an auction expired or cancelled), told
 	-- apart like the invoices: kept a month, by key.
 	if type(c.mailEnds) ~= "table" then c.mailEnds = {} end
-	local returned = {}
-	local count = GetInboxNumItems() or 0
+	for key, at in pairs(c.mailEnds) do
+		local body = type(key) == "string" and key:match("^(.*)|%-?%d+#%d+$")
+		if body then LETTER.Add(rows, body, at, key) end
+	end
+	-- (What earlier versions kept is known to the hour.)
+	if type(c.mailSince) ~= "number" then c.mailSince = next(rows) and now or 0 end
+	local since = c.mailSince
+	if since < oldest then since = 0 end
+	LETTER.now = {}
+	local count, all = GetInboxNumItems()
+	count = count or 0
 	for i = 1, count do
 		local _, _, _, subject, mailMoney, cod, daysLeft, itemCount, _, _, _, canReply = GetInboxHeaderInfo(i)
 		money = money + (mailMoney or 0)
@@ -440,12 +505,12 @@ function ns.CaptureMail()
 				if itemID then
 					holdings[#holdings + 1] = { i = itemID, n = n or 1 }
 					if back then
-						local at = invoiceTime(daysLeft)
-						local key = table.concat({ back, itemID, n or 1, math.floor(at / 3600) }, "|")
-						returned[key] = (returned[key] or 0) + 1
-						key = key .. "#" .. returned[key]
-						if not c.mailEnds[key] then
+						local at = LETTER.At(daysLeft, reads)
+						local body = table.concat({ back, itemID, n or 1 }, "|")
+						if not LETTER.Match(rows, body, at, since) then
+							local key = LETTER.Copy(c.mailEnds, body .. "|" .. math.floor(at / 3600))
 							c.mailEnds[key] = at
+							LETTER.now[key] = true
 							ns.Auctions.RecordEnd(0, itemID, n or 1, back, "m", at)
 						end
 					end
@@ -471,14 +536,11 @@ function ns.CaptureMail()
 				entry = { kind = "purchase", item = itemName, n = qty or 1, amount = bid }
 			end
 			if entry then
-				entry.at = invoiceTime(daysLeft)
-				local key = invoiceKey(entry)
-				copies[key] = (copies[key] or 0) + 1
-				entry.id = key .. "#" .. copies[key]
-				-- Records saved before ids existed match their first copy.
-				local legacy = copies[key] == 1 and known[key]
-				if not known[entry.id] and not legacy then
-					known[entry.id] = true
+				entry.at = LETTER.At(daysLeft, reads)
+				if not LETTER.Match(rows, invoiceBody(entry), entry.at, since) then
+					entry.id = LETTER.Copy(ids, invoiceKey(entry))
+					ids[entry.id] = true
+					LETTER.now[entry] = true
 					-- The item id, when the client knows the name (any language).
 					local id = itemName and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(itemName)
 					if type(id) == "number" then entry.itemId = id end
@@ -492,8 +554,13 @@ function ns.CaptureMail()
 			end
 		end
 	end
+	LETTER.read = reads
+	-- More than the mailbox shows: those taken since the last read.
+	if (tonumber(all) or 0) > count then
+		for who in pairs(LETTER.shown) do if not LETTER.now[who] then LETTER.gone[who] = true end end
+	end
+	LETTER.shown = LETTER.now
 	while #c.invoices > MAX_INVOICES do table.remove(c.invoices, 1) end
-	local oldest = ns.Now() - AH_MAIL_DAYS * 86400
 	for key, at in pairs(c.mailEnds) do
 		if type(at) ~= "number" or at < oldest then c.mailEnds[key] = nil end
 	end

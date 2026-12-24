@@ -153,6 +153,19 @@ function ns.SetLanguage(want)
 	return lang
 end
 
+-- The language the choice asks for whose table is not in memory (after
+-- login only the spoken one's is kept): spoken after a /reload. nil when
+-- what is chosen is what is spoken.
+function ns.LanguageAfterReload()
+	if pseudoOn then return nil end
+	local l = choice
+	if not l or l == "auto" then
+		l = appLanguage()
+		if not (l and ns.LanguageShipped(l)) then l = ns.ClientLanguage() end
+	end
+	return l ~= lang and ns.LanguageShipped(l) and ns.LanguageLoadable(l) and l or nil
+end
+
 -- /ac debug pseudo: the pseudo-locale for this session (never saved).
 function ns.SetPseudo(on)
 	pseudoOn = on and true or false

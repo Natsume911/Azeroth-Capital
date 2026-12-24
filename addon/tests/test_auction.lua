@@ -855,6 +855,22 @@ do
 	check(#posts == 1 and posts[1].reset and posts[1].need == 4 and posts[1].name:find("lotto del reset", 1, true), "today's lot among what there is to post, named as such")
 	local band = Q.BandFor(765)
 	check(band and band.reset and band.min == lots[1].min and band.max == lots[1].max, "the guard's band for it in the sell window")
+	-- Its lot on sale: neither the list, nor the guide, nor the tooltip has
+	-- more of it today.
+	do
+		local function verdict()
+			ns.Touch()
+			local v = ns.Native.Verdict(765, mock.link(765), {})
+			return v and v.text or ""
+		end
+		check(verdict():find("Vendi un lotto oggi", 1, true) == 1, "before: the tooltip says one lot today: " .. verdict())
+		local c = ns.Char()
+		local was = c.posts
+		c.posts = { string.format("%d:%d:%d:%d:%d:%d:f", 991, 765, 4, 60, mock.now + 2, 24) }
+		check(not verdict():find("lotto", 1, true) and #Q.PostList() == 0 and ns.Session.ToSell().n == 0, "today's lot posted: none of the three asks for another: " .. verdict())
+		c.posts = was
+		ns.Touch()
+	end
 	-- Kept (/ac keep): its lot is not on the sell list, nor in the guide.
 	ns.NativeAuction.Keep(765, true)
 	sell = nil
