@@ -4083,6 +4083,39 @@ function S.OwnValue(spell, got)
 	return value
 end
 
+-- The recipe's materials the other player put in, and those still missing.
+local function tradeMaterials(r, got)
+	local recv, miss = {}, {}
+	for _, x in ipairs(r.r) do
+		local id, need = tonumber(x[1]), tonumber(x[2]) or 1
+		local have = math.min(need, got[id] or 0)
+		if have > 0 then recv[#recv + 1] = string.format("%d/%d %s", have, need, itemName(id)) end
+		if have < need then miss[#miss + 1] = string.format("%d %s", need - have, itemName(id)) end
+	end
+	return recv, miss
+end
+
+-- The whisper that asks the customer of the open trade for what is still
+-- missing, in the language of their request; nil when nothing is, or the
+-- enchant is not known.
+function S.MissingText()
+	local t = S.trade
+	local row = t and t.partner and S.RowOf(t.partner)
+	local r = row and S.Recipe(t.cast or row.spell)
+	if not r then return nil end
+	local _, miss = tradeMaterials(r, t.snap and t.snap.items or {})
+	if #miss == 0 then return nil end
+	local lang = OUT(row.lang)
+	return cut(clean(string.format(TL(lang, "Per %s mi servono ancora: %s. Puoi metterli nello scambio?", "For %s I still need: %s. Can you add them to the trade?"), r.name, table.concat(miss, ", "))), 240), row
+end
+
+-- Written in the chat box, never sent: the player presses Enter.
+function S.AskMissing()
+	local text, row = S.MissingText()
+	if not text then return false end
+	return S.OpenWhisper(row.who, text)
+end
+
 -- The line under the trade window, when the other player asked: what they
 -- asked, the enchant, the materials they put in against the recipe's; and,
 -- once they have put in money or accepted, a warning when the money is
@@ -4104,13 +4137,7 @@ function S.TradeText()
 	end
 	parts[#parts + 1] = r.name
 	local got = t.snap and t.snap.items or {}
-	local recv, miss = {}, {}
-	for _, x in ipairs(r.r) do
-		local id, need = tonumber(x[1]), tonumber(x[2]) or 1
-		local have = math.min(need, got[id] or 0)
-		if have > 0 then recv[#recv + 1] = string.format("%d/%d %s", have, need, itemName(id)) end
-		if have < need then miss[#miss + 1] = string.format("%d %s", need - have, itemName(id)) end
-	end
+	local recv, miss = tradeMaterials(r, got)
 	if #miss == 0 then
 		parts[#parts + 1] = GREEN .. T("materiali: tutti ricevuti", "materials: all received") .. "|r"
 	else
@@ -4142,6 +4169,13 @@ function S.TradeRefresh()
 		f.text:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -6)
 		f.text:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 6)
 		f.text:SetJustifyH("LEFT")
+		-- What is missing, asked for: one click writes the whisper.
+		f.ask = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+		if ns.Theme then ns.Theme.Button(f.ask) end
+		f.ask:SetSize(190, 20)
+		f.ask:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", 0, -2)
+		f.ask:SetText(T("Chiedi quello che manca", "Ask for what is missing"))
+		f.ask:SetScript("OnClick", function() ns.Safe(S.AskMissing) end)
 		S.tradeFrame = f
 	end
 	-- Under the game's trade window when it is on screen.
@@ -4155,6 +4189,7 @@ function S.TradeRefresh()
 		f:SetPoint("TOP", UIParent, "TOP", 0, -140)
 	end
 	f.text:SetText(text)
+	if S.MissingText() then f.ask:Show() else f.ask:Hide() end
 	f:Show()
 	return text
 end

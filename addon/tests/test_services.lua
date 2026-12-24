@@ -708,8 +708,17 @@ do
 	put(1, { id = DREAM, n = 5 })
 	line = S.tradeFrame.text:GetText()
 	check(saw(line) == "Buyer ha chiesto: «LF +7 agi boots» · Enchant Boots - Greater Agility · materiali: ricevuti 5/8 Polvere di Sogno; mancano 3 Polvere di Sogno", "materials put in: " .. tostring(line))
+	-- One click writes the whisper that asks for the rest, never sends it.
+	local util, sent, name = ChatFrameUtil, nil, nil
+	ChatFrameUtil = { SendTellWithMessage = function(who, text) name, sent = who, text end }
+	check(S.tradeFrame.ask:IsShown(), "something missing: the button that asks for it")
+	S.tradeFrame.ask:Click()
+	check(name == "Buyer-Realm" and sent == "For Enchant Boots - Greater Agility I still need: 3 Polvere di Sogno. Can you add them to the trade?", "written to them, in English: " .. tostring(name) .. " " .. tostring(sent))
 	put(2, { id = DREAM, n = 3 })
 	check(has(saw(S.tradeFrame.text:GetText()), "materiali: tutti ricevuti"), "all received: " .. tostring(S.tradeFrame.text:GetText()))
+	sent = nil
+	check(not S.tradeFrame.ask:IsShown() and not S.AskMissing() and sent == nil, "nothing missing: no button, nothing written")
+	ChatFrameUtil = util
 	-- The enchant on the item not traded, the money, both accept, the money
 	-- arrives, closed: a service (both accepts, the gold moved by what the
 	-- window showed, then the window closing).
