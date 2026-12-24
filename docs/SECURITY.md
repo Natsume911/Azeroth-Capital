@@ -55,7 +55,7 @@ The window is a web page in WebView2 (Tauri 2) that can only ask the app for thi
 - **Files**: the page never names a path. Folders and save locations come from the system's own dialogs (Rust side); a saved export must be `.csv` or `.txt`; `open_url` opens `https://` addresses only.
 - **Secrets**: Battle.net keys and notification addresses go to Windows Credential Manager (service "Azeroth Capital"), never to the database, the page or logs; the page only learns whether keys exist (and the client id, never the secret).
 - **Updates**: the installer is downloaded from this repository's latest release and started only after its SHA-256 matches the release's list. Releases are signed with Authenticode (the app, its uninstaller, the installer and the companion) once the repository has the signing secrets (`docs/SIGNING.md`: Azure Trusted Signing, whose key never leaves Microsoft, or a certificate put in the release job's store and removed at its end); unsigned releases may get a SmartScreen warning on first install.
-- **Data**: `%APPDATA%\AzerothCapital` (shared with the companion `capital.exe`).
+- **Data**: `%APPDATA%\AzerothCapital` (shared with the companion `capital.exe`). Uninstalling keeps it; with *Delete the application data* ticked, the uninstaller deletes it with the secrets saved in Credential Manager (`desktop/src-tauri/installer-hooks.nsh`), never as part of an update.
 
 ## Going back to the previous version (both apps)
 

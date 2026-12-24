@@ -41,8 +41,12 @@
         "displayLanguageSelector": false,
         "languages": [
           "English",
-          "Italian"
-        ]
+          "Italian",
+          "German",
+          "French",
+          "Spanish"
+        ],
+        "installerHooks": "installer-hooks.nsh"
       }
     }
   }

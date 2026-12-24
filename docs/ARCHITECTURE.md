@@ -164,7 +164,7 @@ Paths:
 - engine calls (`engine.dashboard(market)` …): typed by `src/generated/engine.ts` and answered by `crates/capital-desktop/src/generated.rs`, both generated from `capital-ffi` by `scripts/gen-desktop-api.py` (checked in `scripts/test-all.sh`), so the two apps get the same records;
 - app calls (`app.refresh`, `app.choose_game_folder` …): the app layer in `crates/capital-desktop/src/app.rs`, the same work as the Mac app's `AppModel`, which also runs the timers in a background thread and keeps one state the window long-polls (`app.wait_state`).
 
-The shell provides a `Host` (data folder, bundled addon, Credential Manager, dialogs, notifications, tray, start with Windows, the installer). `capital-desktop-dev` serves the same window to a browser for development and tests (`desktop/README.md`). `scripts/build-windows-app.sh` builds the installer; CI builds it on Windows and pictures every page on the demo market.
+The shell provides a `Host` (data folder, bundled addon, Credential Manager, dialogs, notifications, tray, start with Windows, the installer). `capital-desktop-dev` serves the same window to a browser for development and tests (`desktop/README.md`). `scripts/build-windows-app.sh` builds the installer (Tauri's, with `desktop/src-tauri/installer-hooks.nsh`); CI builds it on Windows, pictures every page on the demo market, then installs, updates and removes the app (`scripts/check-installer-windows.ps1`). The app starts it as an update (`crates/capital-desktop/src/shell.rs`), so the shortcuts and *Start with Windows* stay.
 
 ## Languages
 

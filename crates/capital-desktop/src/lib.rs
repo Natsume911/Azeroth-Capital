@@ -8,7 +8,8 @@
 //!   `scripts/gen-desktop-api.py`, so the window gets exactly what the Mac
 //!   app gets;
 //! - [`app`]: the app's own work (prices on a timer, game sync, the addon,
-//!   credentials, notifications), the same as the Mac app's model.
+//!   credentials, notifications), the same as the Mac app's model;
+//! - [`shell`]: the words and the installer of the shell itself.
 //!
 //! The shell around it (Tauri on Windows, a small local server in
 //! development and tests) provides a [`app::Host`].
@@ -16,7 +17,9 @@
 pub mod api;
 pub mod app;
 mod generated;
+pub mod shell;
 
 pub use api::ApiError;
 pub use app::{go_back_at_launch, launch_check, launch_offer, newer_data_offer, put_back_readable_copy, AppState, Desktop, Host, LaunchOffer, NewerDataOffer};
 pub use capital_ffi as engine;
+pub use shell::start_installer;

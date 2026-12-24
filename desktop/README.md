@@ -55,7 +55,7 @@ a section's id, `?page=wealth`, opens its first tab).
 | Call | Arguments | Answer |
 |---|---|---|
 | `state` / `wait_state` | `since`, `timeout_ms` | `AppState` (see `src/store.ts`) |
-| `refresh` | `force` | prices, other houses, recipes, history, profiles; then the addon's data |
+| `refresh` | `force` | prices, other houses, recipes, history, profiles; then the addon's data (asked while one runs, it runs when that one ends) |
 | `reload` | | the pages reload (revision + 1) |
 | `clear_error`, `dismiss_restart`, `dismiss_onboarding` | | |
 | `choose_game_folder` | | `true` when a `_forever_` folder was chosen (system picker) |

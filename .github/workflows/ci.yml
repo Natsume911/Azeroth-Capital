@@ -128,6 +128,9 @@ jobs:
       - name: Every page on the demo market
         shell: pwsh
         run: scripts/screenshots-windows.ps1
+      - name: Install, update and uninstall
+        shell: pwsh
+        run: scripts/check-installer-windows.ps1
       - uses: actions/upload-artifact@v5
         if: always()
         with:

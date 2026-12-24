@@ -58,11 +58,13 @@ pub trait Host: Send + Sync + 'static {
     fn installer_name(&self) -> Option<&'static str> {
         None
     }
-    /// Starts the downloaded installer and closes the app.
+    /// Starts the downloaded installer ([`crate::start_installer`]) and
+    /// closes the app.
     fn run_installer(&self, _path: &Path) -> Result<(), String> {
         Err("not available".into())
     }
-    /// The state changed: the window may want to know at once.
+    /// The state changed, or some seconds went by (a text that tells an
+    /// age): the shell may have something to show at once.
     fn changed(&self) {}
     /// `windows`, `macos`, `linux`.
     fn platform(&self) -> &'static str {
@@ -152,6 +154,9 @@ pub struct Desktop {
     asked: Mutex<Option<bool>>,
     /// Downloads failed in a row: the next is tried sooner.
     failures: AtomicU32,
+    /// The market shown last and when its prices are from (the icon's
+    /// text).
+    prices: Mutex<Option<(MarketId, i64)>>,
     /// Held while the addon's data is written: one at a time, so what was
     /// asked last is what the game reads.
     exporting: Mutex<()>,
@@ -195,7 +200,7 @@ fn doing_of(method: &str) -> &'static str {
     }
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
@@ -393,6 +398,7 @@ impl Desktop {
             addon_check: Mutex::new(Some(Instant::now())),
             asked: Mutex::new(None),
             failures: AtomicU32::new(0),
+            prices: Mutex::new(None),
             exporting: Mutex::new(()),
             stop: AtomicBool::new(false),
             next_refresh: Mutex::new(None),
@@ -434,6 +440,7 @@ impl Desktop {
                 let mut next_maintenance = Instant::now() + Duration::from_secs(24 * 3600);
                 while !me.stop.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_secs(10));
+                    me.host.changed();
                     if Instant::now() >= next_update_check {
                         next_update_check = Instant::now() + Duration::from_secs(24 * 3600);
                         let _ = me.check_update();
@@ -511,14 +518,22 @@ impl Desktop {
     }
 
     /// A message in the app's language (the engine's catalogues).
-    fn t(&self, it: &str, en: &str) -> String {
+    pub(crate) fn t(&self, it: &str, en: &str) -> String {
         capital_ffi::i18n::text(&self.lang(), it, en)
     }
 
     /// A message with values in the app's language: `self.tf("Circa {n}
     /// minuti", "About {n} minutes", &[("n", &n)])`.
-    fn tf(&self, it: &str, en: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
+    pub(crate) fn tf(&self, it: &str, en: &str, values: &[(&str, &dyn std::fmt::Display)]) -> String {
         capital_ffi::i18n::text_with(&self.lang(), it, en, values)
+    }
+
+    /// When the prices of the market in use are from (None: none yet, or
+    /// not read yet).
+    pub(crate) fn prices_at(&self) -> Option<i64> {
+        let of = |m: &MarketId| [m.region.clone(), m.ruleset.clone(), m.house.clone()];
+        let shown = of(&self.state().market);
+        self.prices.lock().unwrap().as_ref().filter(|(m, _)| of(m) == shown).map(|(_, at)| *at)
     }
 
     fn status(&self, text: String) {
@@ -729,8 +744,11 @@ impl Desktop {
     pub fn reload(&self) {
         let engine = self.engine();
         let market = self.state().market;
-        match engine.dashboard(market) {
-            Ok(d) => self.notify_alerts(&d.alerts),
+        match engine.dashboard(market.clone()) {
+            Ok(d) => {
+                *self.prices.lock().unwrap() = d.snapshot_at.map(|at| (market, at));
+                self.notify_alerts(&d.alerts);
+            }
             Err(e) => self.fail(&e.into(), ""),
         }
         let played = engine.last_played_market().ok().flatten();

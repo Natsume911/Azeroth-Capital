@@ -11,10 +11,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use capital_desktop::engine::{BattleNetCredentials, LaunchCheckInfo};
-use capital_desktop::{ApiError, Desktop, Host};
+use capital_desktop::shell::{Notice, TrayWords};
+use capital_desktop::{start_installer, ApiError, Desktop, Host};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -121,14 +122,55 @@ impl Host for TauriHost {
     }
 
     fn run_installer(&self, path: &Path) -> Result<(), String> {
-        std::process::Command::new(path).spawn().map_err(|e| e.to_string())?;
+        start_installer(path)?;
         self.app.exit(0);
         Ok(())
+    }
+
+    fn changed(&self) {
+        // (Queued, not waited for: whoever changed the state goes on.)
+        let app = self.app.clone();
+        let _ = self.app.run_on_main_thread(move || {
+            if let (Some(desktop), Some(tray)) = (app.try_state::<Arc<Desktop>>(), app.try_state::<Tray>()) {
+                tray.show(&app, desktop.tray_words());
+            }
+        });
     }
 
     fn platform(&self) -> &'static str {
         std::env::consts::OS
     }
+}
+
+/// The icon in the notification area: its menu's lines, and the words they
+/// show now.
+struct Tray {
+    open: MenuItem<tauri::Wry>,
+    refresh: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+    shown: Mutex<TrayWords>,
+}
+
+impl Tray {
+    /// Sets the words that changed: another language, older prices, new
+    /// data for the addon. (On the main thread.)
+    fn show(&self, app: &AppHandle, words: TrayWords) {
+        let mut shown = self.shown.lock().unwrap();
+        if *shown == words {
+            return;
+        }
+        let _ = self.open.set_text(&words.open);
+        let _ = self.refresh.set_text(&words.refresh);
+        let _ = self.quit.set_text(&words.quit);
+        if let Some(icon) = app.tray_by_id("main") {
+            let _ = icon.set_tooltip(Some(&words.tooltip));
+        }
+        *shown = words;
+    }
+}
+
+fn show_notice(app: &AppHandle, n: Notice) {
+    let _ = app.notification().builder().title(n.title).body(n.body).show();
 }
 
 /// A call from the window, made off the main thread (calls may download,
@@ -207,13 +249,7 @@ fn open_app(handle: &AppHandle, data: PathBuf, check: Option<LaunchCheckInfo>, l
         desktop.launched(check);
     }
     if retired {
-        let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);
-        let (title, body) = if it {
-            ("Il companion non serve più", "L'app fa lo stesso lavoro: il companion è stato fermato e non partirà più con Windows. I tuoi dati restano.")
-        } else {
-            ("The companion is no longer needed", "The app does the same work: the companion was stopped and will no longer start with Windows. Your data stays.")
-        };
-        let _ = handle.notification().builder().title(title).body(body).show();
+        show_notice(handle, desktop.companion_retired());
     }
     handle.manage(Arc::clone(&desktop));
 
@@ -238,17 +274,16 @@ fn open_app(handle: &AppHandle, data: PathBuf, check: Option<LaunchCheckInfo>, l
     window.build()?;
 
     // The icon in the notification area: open, refresh, quit.
-    let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);
-    let t = |i: &str, e: &str| if it { i.to_string() } else { e.to_string() };
-    let open = MenuItem::with_id(handle, "open", t("Apri Azeroth Capital", "Open Azeroth Capital"), true, None::<&str>)?;
-    let refresh = MenuItem::with_id(handle, "refresh", t("Aggiorna i prezzi", "Refresh prices"), true, None::<&str>)?;
-    let quit = MenuItem::with_id(handle, "quit", t("Esci", "Quit"), true, None::<&str>)?;
+    let words = desktop.tray_words();
+    let open = MenuItem::with_id(handle, "open", &words.open, true, None::<&str>)?;
+    let refresh = MenuItem::with_id(handle, "refresh", &words.refresh, true, None::<&str>)?;
+    let quit = MenuItem::with_id(handle, "quit", &words.quit, true, None::<&str>)?;
     let menu = Menu::with_items(handle, &[&open, &refresh, &PredefinedMenuItem::separator(handle)?, &quit])?;
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
     let tray_desktop = Arc::clone(&desktop);
     TrayIconBuilder::with_id("main")
         .icon(icon)
-        .tooltip("Azeroth Capital")
+        .tooltip(&words.tooltip)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
@@ -269,6 +304,7 @@ fn open_app(handle: &AppHandle, data: PathBuf, check: Option<LaunchCheckInfo>, l
             }
         })
         .build(handle)?;
+    handle.manage(Tray { open, refresh, quit, shown: Mutex::new(words) });
     Ok(())
 }
 
@@ -320,11 +356,11 @@ fn ask_to_go_back(handle: &AppHandle, offer: capital_desktop::LaunchOffer, data:
             }
             // A download may take a while: off the dialog's thread.
             std::thread::spawn(move || match capital_desktop::go_back_at_launch(&data, INSTALLER) {
-                Ok(installer) => match std::process::Command::new(&installer).spawn() {
-                    Ok(_) => h.exit(0),
+                Ok(installer) => match start_installer(&installer) {
+                    Ok(()) => h.exit(0),
                     Err(e) => {
                         let again = h.clone();
-                        h.dialog().message(e.to_string()).title("Azeroth Capital").kind(MessageDialogKind::Error).show(move |_| {
+                        h.dialog().message(e).title("Azeroth Capital").kind(MessageDialogKind::Error).show(move |_| {
                             let _ = open_app(&again, data, check, launch);
                         });
                     }
@@ -395,13 +431,7 @@ fn main() {
                     let flag = dir.join("AzerothCapital").join("tray-hint");
                     if !flag.exists() {
                         let _ = std::fs::write(&flag, "1");
-                        let it = app.state::<Arc<Desktop>>().state().settings.map(|s| s.language == "it").unwrap_or(false);
-                        let (title, body) = if it {
-                            ("Azeroth Capital resta attivo", "È nell'area di notifica e tiene aggiornati prezzi e addon. Per uscire: clic destro sull'icona, Esci.")
-                        } else {
-                            ("Azeroth Capital keeps running", "It is in the notification area, keeping prices and the addon up to date. To quit: right-click the icon, Quit.")
-                        };
-                        let _ = app.notification().builder().title(title).body(body).show();
+                        show_notice(app, app.state::<Arc<Desktop>>().keeps_running());
                     }
                 }
             }
