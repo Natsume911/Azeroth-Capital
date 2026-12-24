@@ -9,6 +9,7 @@ struct MarketView: View {
     @State private var category = ""
     @State private var liquidOnly = false
     @State private var table: MarketTable?
+    @State private var failed = false
     @State private var selection: UInt32?
     /// Column-header sorting, applied to the loaded rows.
     @State private var order: [KeyPathComparator<MarketRow>] = []
@@ -49,8 +50,10 @@ struct MarketView: View {
                     }
                     footer(table)
                 } else {
-                    EmptyState(icon: "magnifyingglass", art: .lens, title: L("Nessun prezzo", "No prices"),
-                               message: L("Aggiorna il mercato o cambia ricerca.", "Refresh the market or change the search."))
+                    ListGap(answered: table != nil, failed: failed, retry: { await load() }) {
+                        EmptyState(icon: "magnifyingglass", art: .lens, title: L("Nessun prezzo", "No prices"),
+                                   message: L("Aggiorna il mercato o cambia ricerca.", "Refresh the market or change the search."))
+                    }
                 }
             }
         .frame(minWidth: 320)
@@ -158,7 +161,11 @@ struct MarketView: View {
         let s = sort
         let c = category
         let liquid = liquidOnly
-        table = await model.call { try $0.marketTable(market: market, query: q, sort: s, limit: 500, category: c, liquidOnly: liquid) }
+        let answer = await model.call { try $0.marketTable(market: market, query: q, sort: s, limit: 500, category: c, liquidOnly: liquid) }
+        guard !Task.isCancelled else { return }
+        // (The rows of another search are no answer to this one.)
+        table = answer
+        failed = answer == nil
     }
 }
 
@@ -166,12 +173,15 @@ struct ItemDetailView: View {
     @EnvironmentObject var model: AppModel
     let itemId: UInt32
     @State private var detail: ItemDetail?
+    @State private var failed = false
     @State private var refs: [PriceRefInfo] = []
     /// The chart's period: `24h`, `7d` or `30d` (with the 24 h forecast on
     /// the first, the 7-day one on the others).
     @State private var horizon = "7d"
     @State private var alertBelow: Int64?
     @State private var alertAbove: Int64?
+    @State private var belowUnreadable = false
+    @State private var aboveUnreadable = false
     /// A coming event that moves this item, and how.
     @State private var event: GameEventInfo?
     @State private var eventItem: EventItemInfo?
@@ -223,7 +233,7 @@ struct ItemDetailView: View {
                 }
                 .padding(16)
             } else {
-                ProgressView().padding(40)
+                ListGap(answered: false, failed: failed, retry: { await load() }) { EmptyView() }
             }
         }
         .task(id: model.revision) { await load() }
@@ -232,10 +242,17 @@ struct ItemDetailView: View {
     private func load() async {
         let market = model.market
         let id = itemId
-        detail = await model.call { try $0.itemDetail(market: market, itemId: id) }
+        let answer = await model.call { try $0.itemDetail(market: market, itemId: id) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        if let answer {
+            // The amounts first, so the fields open with them; two being
+            // typed while new prices come in stay as they are.
+            if !belowUnreadable && alertBelow == detail?.alertBelow { alertBelow = answer.alertBelow }
+            if !aboveUnreadable && alertAbove == detail?.alertAbove { alertAbove = answer.alertAbove }
+            detail = answer
+        }
         refs = await model.call { try $0.priceReferences(market: market, itemId: id) } ?? []
-        alertBelow = detail?.alertBelow
-        alertAbove = detail?.alertAbove
         // A quantity typed before stays across refreshes.
         if let lot = chosenLot {
             await askLiquidity(lot)
@@ -338,7 +355,7 @@ struct ItemDetailView: View {
                 // What the market actually did since the run-up began: the
                 // expectation checked against this auction house.
                 if let c = i.changeRunUp {
-                    let since = Date(timeIntervalSince1970: TimeInterval(e.runUpFrom)).formatted(date: .abbreviated, time: .omitted)
+                    let since = Fmt.date(Date(timeIntervalSince1970: TimeInterval(e.runUpFrom)), time: .omitted)
                     // Against the whole market: an item falling less than
                     // everything else is still lifted by the event.
                     let relative = e.marketChange.map { c - $0 }
@@ -367,6 +384,7 @@ struct ItemDetailView: View {
                 Image(systemName: d.watched ? "star.fill" : "star").foregroundStyle(Color.gold)
             }
             .buttonStyle(.borderless)
+            .disabled(!d.watched && (belowUnreadable || aboveUnreadable))
             .help(d.watched ? L("Smetti di osservare", "Unwatch") : L("Osserva", "Watch"))
             // The item's page on Umbral Market, as Umbral's terms ask of the
             // data it gives (an item linked to its page).
@@ -534,9 +552,9 @@ struct ItemDetailView: View {
                 AxisMarks(values: .automatic(desiredCount: 6)) { _ in
                     AxisGridLine().foregroundStyle(Color.hairline)
                     if horizon == "24h" {
-                        AxisValueLabel(format: .dateTime.hour())
+                        AxisValueLabel(format: .dateTime.hour().locale(Fmt.locale))
                     } else {
-                        AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                        AxisValueLabel(format: .dateTime.day().month(.abbreviated).locale(Fmt.locale))
                     }
                 }
             }
@@ -559,7 +577,7 @@ struct ItemDetailView: View {
                 Text(L("Pochi punti in questo periodo.", "Few points in this period."))
                     .font(.acCaption).foregroundStyle(Color.muted)
             } else if let first = firstSeen, first.timeIntervalSince(start) > 86_400 {
-                Text(Lf("Storico disponibile dal {first}.", "History available since {first}.", ["first": "\(first.formatted(date: .abbreviated, time: .omitted))"]))
+                Text(Lf("Storico disponibile dal {first}.", "History available since {first}.", ["first": Fmt.date(first, time: .omitted)]))
                     .font(.acCaption).foregroundStyle(Color.muted)
             } else if scale.clipped {
                 Text(L("Picchi isolati fuori scala: un singolo giorno anomalo non schiaccia il grafico.", "Isolated spikes off the scale: one odd day does not flatten the chart."))
@@ -976,14 +994,15 @@ struct ItemDetailView: View {
     private func watch(_ d: ItemDetail) -> some View {
         Panel(title: L("Osservazione e avvisi", "Watch and alerts")) {
             HStack {
-                MoneyField(title: L("Avvisa sotto", "Alert below"), copper: $alertBelow)
-                MoneyField(title: L("Avvisa sopra", "Alert above"), copper: $alertAbove)
+                MoneyField(title: L("Avvisa sotto", "Alert below"), copper: $alertBelow, unreadable: $belowUnreadable)
+                MoneyField(title: L("Avvisa sopra", "Alert above"), copper: $alertAbove, unreadable: $aboveUnreadable)
                 Spacer()
                 if d.watched {
                     Button(L("Smetti di osservare", "Unwatch")) { Task { await unwatch(d) } }
                 }
                 Button(d.watched ? L("Aggiorna avvisi", "Update alerts") : L("Osserva", "Watch")) { Task { await watchItem(d) } }
                     .buttonStyle(.borderedProminent)
+                    .disabled(belowUnreadable || aboveUnreadable)
             }
         }
     }

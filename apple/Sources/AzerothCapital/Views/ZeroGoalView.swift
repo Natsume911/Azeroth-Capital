@@ -52,7 +52,8 @@ struct ZeroGoalPanel: View {
         } else if !loaded {
             ProgressView().controlSize(.small)
         } else if failed {
-            EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."))
+            EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."),
+                      action: (title: L("Riprova", "Try again"), run: { Task { await load() } }))
         } else if let p = presets, p.characterId != nil {
             VStack(alignment: .leading, spacing: 10) {
                 Text(L("Scegli un obiettivo: anche partendo da 1 rame, il piano dice quanto è probabile, entro quando, e cosa fare passo per passo.",
@@ -564,7 +565,7 @@ struct ZeroGoalDetail: View {
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: 6)) { _ in
                         AxisGridLine().foregroundStyle(Color.hairline)
-                        AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                        AxisValueLabel(format: .dateTime.day().month(.abbreviated).locale(Fmt.locale))
                     }
                 }
                 .frame(height: 190)

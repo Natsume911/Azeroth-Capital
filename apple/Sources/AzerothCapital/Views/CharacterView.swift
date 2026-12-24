@@ -8,7 +8,11 @@ struct CharacterView: View {
     @EnvironmentObject var model: AppModel
     @State private var sheet: CharacterSheetInfo?
     @State private var loaded = false
-    @State private var budgetText = ""
+    @State private var failed = false
+    @State private var budget: Int64?
+    @State private var budgetUnreadable = false
+    /// The reload a budget being typed waits for.
+    @State private var typing: Task<Void, Never>?
     /// Every upgrade, not the first ones only.
     @State private var allUpgrades = false
 
@@ -28,33 +32,49 @@ struct CharacterView: View {
                 }
                 HStack(spacing: 12) {
                     Text(L("Budget", "Budget"))
-                    TextField(L("vuoto = oro del personaggio", "empty = the character's gold"), text: $budgetText)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 200)
-                        .onSubmit { Task { await load() } }
+                    // Taken a moment after the last key: there is no button here.
+                    MoneyField(title: L("vuoto = oro del personaggio", "empty = the character's gold"), copper: $budget, unreadable: $budgetUnreadable, width: 200)
                 }
             }
             .padding(10)
             if let s = sheet {
                 ScrollView { content(s).padding(Theme.page) }
-            } else if loaded {
-                EmptyState(icon: "person.crop.rectangle", art: .shield, title: L("Nessun personaggio", "No character"),
-                           message: L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats."),
-                           action: model.gameAction)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ListGap(answered: loaded, failed: failed, needsPrices: false, retry: { await load() }) {
+                    EmptyState(icon: "person.crop.rectangle", art: .shield, title: L("Nessun personaggio", "No character"),
+                               message: L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats."),
+                               action: model.gameAction)
+                }
             }
         }
         .task(id: "\(model.revision)|\(model.sheetCharacter ?? "")|\(model.market.house)") { await load() }
+        .onChange(of: budgetKey) {
+            typing?.cancel()
+            typing = Task {
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                if !Task.isCancelled { await load() }
+            }
+        }
+    }
+
+    /// The budget as typed so far, a text that is no amount included.
+    private var budgetKey: String {
+        budgetUnreadable ? "?" : budget.map { "\($0)" } ?? ""
     }
 
     private func load() async {
         let market = model.market
         let id = model.sheetCharacter
-        let text = budgetText.trimmingCharacters(in: .whitespaces)
-        let budget: Int64? = text.isEmpty ? nil : Fmt.parseMoney(text)
-        sheet = await model.call { try $0.characterSheet(market: market, characterId: id, budget: budget) } ?? nil
-        loaded = true
+        let budget = self.budget
+        guard !budgetUnreadable else { return }
+        let answer = await model.call { try $0.characterSheet(market: market, characterId: id, budget: budget) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        // (After a failure the sheet stays; `.some(nil)`: no such character.)
+        if let answer {
+            sheet = answer
+            loaded = true
+        }
     }
 
     @ViewBuilder

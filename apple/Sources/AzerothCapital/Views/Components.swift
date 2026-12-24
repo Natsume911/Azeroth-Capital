@@ -459,6 +459,67 @@ struct EmptyLine: View {
     }
 }
 
+/// Where a list's rows would be: why there are none (`EmptyReason`). While
+/// the answer is on its way, after a failure and without prices it says so;
+/// `nothing`, the page's own words, only when there is really nothing.
+struct ListGap<Nothing: View>: View {
+    @EnvironmentObject var model: AppModel
+    let answered: Bool
+    let failed: Bool
+    let needsPrices: Bool
+    /// In a card, on one line, instead of the middle of a page.
+    let line: Bool
+    let retry: () async -> Void
+    let nothing: Nothing
+
+    init(answered: Bool, failed: Bool, needsPrices: Bool = true, line: Bool = false, retry: @escaping () async -> Void, @ViewBuilder nothing: () -> Nothing) {
+        self.answered = answered
+        self.failed = failed
+        self.needsPrices = needsPrices
+        self.line = line
+        self.retry = retry
+        self.nothing = nothing()
+    }
+
+    var body: some View {
+        let prices = Start.pricesStep(model.startFacts)
+        switch EmptyReason.of(answered: answered, failed: failed, prices: prices == .arrived, needsPrices: needsPrices) {
+        case .loading:
+            row(L("Un momento…", "One moment…"), waiting: true)
+        case .failed:
+            row(L("Questa lista non si è caricata.", "This list did not load."),
+                action: (title: L("Riprova", "Try again"), run: { Task { await retry() } }))
+        case .noPrices:
+            if prices == .coming {
+                row(L("I prezzi stanno arrivando", "The prices are on their way"), waiting: true)
+            } else {
+                row(L("Ancora nessun prezzo per questa casa d'aste.", "No prices for this auction house yet."),
+                    action: (title: L("Aggiorna", "Refresh"), run: { Task { await model.refresh(force: true) } }))
+            }
+        case .nothing:
+            nothing
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ text: String, waiting: Bool = false, action: (title: String, run: () -> Void)? = nil) -> some View {
+        if line {
+            HStack(spacing: 8) {
+                if waiting { ProgressView().controlSize(.small) }
+                EmptyLine(text: text, action: action)
+            }
+        } else {
+            VStack(spacing: 10) {
+                if waiting { ProgressView() }
+                Text(text).font(.acCallout).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+                if let action { Button(action.title, action: action.run).buttonStyle(.bordered) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(40)
+        }
+    }
+}
+
 /// Item name with its quality as a small gem: colour stays reserved for
 /// profit and loss, the quality still reads at a glance.
 /// An item's icon from Blizzard's own render service (the address its Game
@@ -539,24 +600,68 @@ struct WarningChips: View {
     }
 }
 
-/// Text field accepting gold amounts (`250g`, `12g 50s`, `1,5g`).
-/// `onCommit` runs after Return has set the amount (Return computes).
+/// Text field accepting gold amounts (`250g`, `12g 50s`, `1,5g`). The amount
+/// follows what is typed at every key, so the button beside the field takes
+/// it without Return (a click on a Mac does not end the typing). A text that
+/// is not an amount turns the border red and sets `unreadable`: the button
+/// is to go off. `onCommit` runs on Return (Return computes).
 struct MoneyField: View {
     let title: String
     @Binding var copper: Int64?
-    var onCommit: (() -> Void)? = nil
+    @Binding var unreadable: Bool
+    let width: CGFloat
+    let onCommit: (() -> Void)?
     @State private var text = ""
+    @FocusState private var focused: Bool
+
+    init(title: String, copper: Binding<Int64?>, unreadable: Binding<Bool>, width: CGFloat = 140, onCommit: (() -> Void)? = nil) {
+        self.title = title
+        self._copper = copper
+        self._unreadable = unreadable
+        self.width = width
+        self.onCommit = onCommit
+    }
 
     var body: some View {
         TextField(title, text: $text)
             .textFieldStyle(.roundedBorder)
-            .frame(width: 140)
-            .onAppear { text = copper.map { Fmt.coins($0) } ?? "" }
+            .frame(width: width)
+            .focused($focused)
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.loss, lineWidth: 1).opacity(unreadable ? 1 : 0))
+            .onAppear { show() }
+            .onChange(of: text) { take() }
+            // Changed from outside (the alert saved for the item, just read).
+            .onChange(of: copper) {
+                if amount(of: entry) != copper { show() }
+            }
+            .onChange(of: focused) {
+                if !focused && !unreadable { show() }
+            }
             .onSubmit {
-                copper = text.trimmingCharacters(in: .whitespaces).isEmpty ? nil : Fmt.parseMoney(text)
-                onCommit?()
+                if !unreadable { onCommit?() }
             }
             .help(L("Esempi: 250g, 12g 50s, 1,5g", "Examples: 250g, 12g 50s, 1.5g"))
+    }
+
+    private var entry: MoneyEntry {
+        MoneyEntry.read(text, held: copper, shown: { Fmt.coins($0) }, parse: { Fmt.parseMoney($0) })
+    }
+
+    private func amount(of entry: MoneyEntry) -> Int64? {
+        if case .amount(let v) = entry { return v }
+        return nil
+    }
+
+    private func take() {
+        let now = entry
+        let v = amount(of: now)
+        if copper != v { copper = v }
+        if unreadable != (now == .unreadable) { unreadable = now == .unreadable }
+    }
+
+    private func show() {
+        text = copper.map { Fmt.coins($0) } ?? ""
+        if unreadable { unreadable = false }
     }
 }
 

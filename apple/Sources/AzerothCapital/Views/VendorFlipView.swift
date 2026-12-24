@@ -10,6 +10,7 @@ import CapitalCore
 struct VendorFlipView: View {
     @EnvironmentObject var model: AppModel
     @State private var data: VendorFlipDto?
+    @State private var failed = false
     /// Column-header sorting of the three tables; empty keeps the engine's
     /// order (the most profitable first, the record newest first).
     @State private var lineOrder: [KeyPathComparator<FlipLineDto>] = []
@@ -43,7 +44,7 @@ struct VendorFlipView: View {
                         if v.scannedAt != nil { diagnostics(v) }
                     }
                 } else {
-                    ProgressView().padding(40)
+                    ListGap(answered: false, failed: failed, needsPrices: false, retry: { await load() }) { EmptyView() }
                 }
             }
             .padding(Theme.page)
@@ -534,7 +535,10 @@ struct VendorFlipView: View {
     }
 
     private func load() async {
-        data = await model.call { try $0.vendorFlipView() }
+        let answer = await model.call { try $0.vendorFlipView() }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        if let answer { data = answer }
     }
 }
 

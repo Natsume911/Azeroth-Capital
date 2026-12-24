@@ -4,8 +4,9 @@ import CapitalCore
 struct PortfolioView: View {
     @EnvironmentObject var model: AppModel
     @State private var portfolio: Portfolio?
-    @State private var characters: [CharacterSummary] = []
-    @State private var auctions: [OwnAuctionInfo] = []
+    @State private var characters: [CharacterSummary]?
+    @State private var auctions: [OwnAuctionInfo]?
+    @State private var failed = false
     /// The character whose removal is being confirmed.
     @State private var removing: CharacterSummary?
     /// Column-header sorting of the two tables; empty keeps the engine's order.
@@ -13,7 +14,7 @@ struct PortfolioView: View {
     @State private var auctionOrder: [KeyPathComparator<OwnAuctionInfo>] = []
 
     private var auctionRows: [OwnAuctionInfo] {
-        auctionOrder.isEmpty ? auctions : auctions.sorted(using: auctionOrder)
+        auctionOrder.isEmpty ? auctions ?? [] : (auctions ?? []).sorted(using: auctionOrder)
     }
 
     /// Before the first character there is nothing owned to show: the card
@@ -76,13 +77,15 @@ struct PortfolioView: View {
                     "Chi compra prende prima le unità più economiche: \"davanti a te\" sono quelle che venderanno prima della tua. La probabilità di vendita entro la scadenza usa il ritmo di vendita giornaliero (modello di Poisson). Le aste si aggiornano quando apri la casa d'aste in gioco.",
                     "Buyers take the cheapest units first: \"ahead of you\" are the units that sell before yours. The chance of selling before expiry uses the daily sales pace (Poisson model). Auctions update when you open the auction house in game."
                 )) {
-                    if auctions.isEmpty {
-                        EmptyLine(text: L("Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload.", "No auctions recorded: open the auction house in game with the addon enabled, then /reload."),
-                                  action: model.gameAction)
+                    if auctionRows.isEmpty {
+                        ListGap(answered: auctions != nil, failed: failed, needsPrices: false, line: true, retry: { await load() }) {
+                            EmptyLine(text: L("Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload.", "No auctions recorded: open the auction house in game with the addon enabled, then /reload."),
+                                      action: model.gameAction)
+                        }
                     } else {
                         // Auctions in a house whose prices are not downloaded:
                         // say which, with the switch.
-                        if let other = auctions.first(where: { !$0.priced }), let m = MarketId(path: other.market) {
+                        if let other = auctionRows.first(where: { !$0.priced }), let m = MarketId(path: other.market) {
                             HStack {
                                 Label(Lf("Alcune aste sono su {market}, di cui l'app non ha i prezzi: stato, coda e prezzo consigliato arrivano quando li scarichi.", "Some auctions are on {market}, whose prices the app does not have: state, queue and suggested price arrive once you download them.", ["market": "\(Fmt.market(m))"]),
                                       systemImage: "info.circle")
@@ -142,7 +145,7 @@ struct PortfolioView: View {
                     }
                 }
                 Panel(title: L("Personaggi", "Characters")) {
-                    ForEach(characters) { c in
+                    ForEach(characters ?? []) { c in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
@@ -173,9 +176,11 @@ struct PortfolioView: View {
                             .help(L("Altro", "More"))
                         }
                     }
-                    if characters.isEmpty {
-                        EmptyLine(text: L("Collega l'account Battle.net o importa i personaggi da Impostazioni.", "Link your Battle.net account or import characters in Settings."),
-                                  action: (title: L("Impostazioni", "Settings"), run: { model.openSettings(SettingsTab.game) }))
+                    if (characters ?? []).isEmpty {
+                        ListGap(answered: characters != nil, failed: failed, needsPrices: false, line: true, retry: { await load() }) {
+                            EmptyLine(text: L("Collega l'account Battle.net o importa i personaggi da Impostazioni.", "Link your Battle.net account or import characters in Settings."),
+                                      action: (title: L("Impostazioni", "Settings"), run: { model.openSettings(SettingsTab.game) }))
+                        }
                     }
                 }
             }
@@ -189,11 +194,19 @@ struct PortfolioView: View {
         } message: { _ in
             Text(L("Il personaggio resta nel gioco; i suoi dati tornano al prossimo /reload.", "The character stays in the game; its data comes back at the next /reload."))
         }
-        .task(id: model.revision) {
-            portfolio = await model.call { try $0.portfolio() }
-            characters = await model.call { try $0.characters() } ?? []
-            auctions = await model.call { try $0.ownAuctions() } ?? []
-        }
+        .task(id: model.revision) { await load() }
+    }
+
+    private func load() async {
+        let worth = await model.call { try $0.portfolio() }
+        let people = await model.call { try $0.characters() }
+        let posted = await model.call { try $0.ownAuctions() }
+        guard !Task.isCancelled else { return }
+        failed = worth == nil || people == nil || posted == nil
+        // After a failure what the page shows stays.
+        portfolio = worth ?? portfolio
+        characters = people ?? characters
+        auctions = posted ?? auctions
     }
 
     /// Bank, auctions, bags…: where the goods are, by value.

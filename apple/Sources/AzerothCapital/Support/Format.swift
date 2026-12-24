@@ -375,7 +375,14 @@ enum Fmt {
 
     static func date(_ unix: Int64?) -> String {
         guard let u = unix else { return "—" }
-        return Date(timeIntervalSince1970: TimeInterval(u)).formatted(date: .abbreviated, time: .shortened)
+        return date(Date(timeIntervalSince1970: TimeInterval(u)))
+    }
+
+    /// A day and an hour in the app's language (left alone, macOS writes
+    /// them in one of the languages the app declares, which is not always
+    /// the one it speaks).
+    static func date(_ at: Date, date: Date.FormatStyle.DateStyle = .abbreviated, time: Date.FormatStyle.TimeStyle = .shortened) -> String {
+        at.formatted(Date.FormatStyle(date: date, time: time, locale: locale))
     }
 
     static func age(_ unix: Int64?) -> String {
@@ -964,7 +971,19 @@ extension PlannedCraft: Identifiable { public var id: UInt32 { spellId } }
 extension Position: Identifiable { public var id: UInt32 { itemId } }
 extension LedgerLine: Identifiable {}
 extension OwnAuctionInfo: Identifiable { public var id: String { "\(character)-\(itemId)-\(unitPrice)-\(quantity)" } }
-extension AlertItem: Identifiable { public var id: String { "\(kind)-\(itemId.map(String.init) ?? title)" } }
+extension AlertItem: Identifiable {
+    /// Two auctions of one item are two alerts: what tells them apart is the
+    /// price and the character, named in the words.
+    public var id: String { "\(kind)-\(itemId.map(String.init) ?? title)-\(price ?? 0)-\(detail)" }
+
+    /// The same alert from one look to the next, for the notifications: the
+    /// player's own auctions by their price, the rest by the item alone (a
+    /// bargain's price moves every hour).
+    var noticeKey: String {
+        let own = kind == "sold" || kind == "undercut"
+        return "\(kind)-\(itemId.map(String.init) ?? title)" + (own ? "-\(price ?? 0)" : "")
+    }
+}
 extension CharacterSummary: Identifiable {}
 extension MapPointRecord: Identifiable {}
 extension ReagentLine: Identifiable { public var id: UInt32 { itemId } }

@@ -7,6 +7,7 @@ struct CraftingView: View {
     /// Every recipe of the house, with the figures it sorts and filters by
     /// (one engine call: sorted and filtered here).
     @State private var ranking: RecipeRankingInfo?
+    @State private var failed = false
     private var characterId: String? { model.craftingCharacter }
     @State private var profession = ""
     @State private var selection: UInt32?
@@ -128,8 +129,10 @@ struct CraftingView: View {
                 }
                 if shown.isEmpty {
                     if ranking?.recipes.isEmpty ?? true {
-                        EmptyState(icon: "flask", art: .flask, title: L("Nessuna ricetta da mostrare", "No crafts to show"),
-                                   message: L("Servono prezzi del mercato e ricette: aggiorna il mercato e apri le professioni in gioco (poi /reload e importa).", "Market prices and recipes are needed: refresh the market and open your professions in game (then /reload and import)."))
+                        ListGap(answered: ranking != nil, failed: failed, retry: { await load() }) {
+                            EmptyState(icon: "flask", art: .flask, title: L("Nessuna ricetta da mostrare", "No crafts to show"),
+                                       message: L("Servono prezzi del mercato e ricette: aggiorna il mercato e apri le professioni in gioco (poi /reload e importa).", "Market prices and recipes are needed: refresh the market and open your professions in game (then /reload and import)."))
+                        }
                     } else {
                         EmptyState(icon: "line.3.horizontal.decrease.circle", art: .lens, title: L("Nessuna ricetta con questi filtri", "No recipe with these filters"),
                                    message: L("Togli un filtro per vederne altre.", "Remove a filter to see more."))
@@ -185,7 +188,11 @@ struct CraftingView: View {
     private func load() async {
         let market = model.market
         let character = characterId
-        ranking = await model.call { try $0.recipeRanking(market: market, characterId: character) }
+        let answer = await model.call { try $0.recipeRanking(market: market, characterId: character) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        // (After a failure the last answer stays.)
+        if let answer { ranking = answer }
     }
 }
 
@@ -465,8 +472,10 @@ struct PlannerView: View {
     @EnvironmentObject var model: AppModel
     let characterId: String?
     @State private var budget: Int64?
+    @State private var budgetUnreadable = false
     @State private var includeBank = true
     @State private var plan: Plan?
+    @State private var failed = false
     /// When the plan on screen was worked out.
     @State private var computedAt: Date?
 
@@ -485,11 +494,11 @@ struct PlannerView: View {
                     // One control row, the primary beside its inputs.
                     HStack(spacing: 10) {
                         Text(L("Budget", "Budget"))
-                        MoneyField(title: L("vuoto = tutto l'oro", "empty = all gold"), copper: $budget, onCommit: { Task { await load() } })
+                        MoneyField(title: L("vuoto = tutto l'oro", "empty = all gold"), copper: $budget, unreadable: $budgetUnreadable, onCommit: { Task { await load() } })
                         Toggle(L("Usa banca e posta", "Use bank and mail"), isOn: $includeBank)
                             .help(L("Conta anche ciò che hai in banca, nella posta e gli acquisti in arrivo, come l'esportazione per il gioco.", "Also count what is in the bank, in the mail and purchases on their way, as the export to the game does."))
                         Button(L("Calcola piano", "Build plan")) { Task { await load() } }.buttonStyle(.borderedProminent)
-                            .disabled(prices != .arrived)
+                            .disabled(prices != .arrived || budgetUnreadable)
                         Spacer()
                     }
                     if let p = plan {
@@ -502,7 +511,7 @@ struct PlannerView: View {
                             profitTile(p)
                         }
                         if let at = computedAt {
-                            Text(Lf("Piano calcolato alle {built_at}.", "Plan built at {built_at}.", ["built_at": "\(at.formatted(date: .omitted, time: .shortened))"]))
+                            Text(Lf("Piano calcolato alle {built_at}.", "Plan built at {built_at}.", ["built_at": Fmt.date(at, date: .omitted)]))
                                 .font(.acCaption).foregroundStyle(Color.muted)
                         }
                         if !p.crafts.isEmpty { cycle(p) }
@@ -555,8 +564,8 @@ struct PlannerView: View {
                     } else if prices != .arrived {
                         withoutPrices
                     } else {
-                        EmptyState(icon: "function", art: .anvil, title: L("Pianificatore di produzione", "Production planner"),
-                                   message: L("Indica il budget e calcola: il piano usa solo ricette che conosci.", "Set a budget and build: the plan only uses recipes you know."))
+                        // Being worked out, or it failed: the page asks for it by itself.
+                        ListGap(answered: false, failed: failed, retry: { await load() }) { EmptyView() }
                     }
                 }
                 .padding(16)
@@ -602,8 +611,14 @@ struct PlannerView: View {
         let character = characterId
         let budget = self.budget
         let bank = includeBank
-        plan = await model.call { try $0.productionPlan(market: market, characterId: character, budget: budget, includeBank: bank) }
-        computedAt = plan == nil ? nil : Date()
+        let answer = await model.call { try $0.productionPlan(market: market, characterId: character, budget: budget, includeBank: bank) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        // (After a failure the last plan stays, with its own time.)
+        if let answer {
+            plan = answer
+            computedAt = Date()
+        }
     }
 
     /// A batch of the plan on one row: `12×`, the recipe (a flag when an
@@ -761,6 +776,7 @@ struct StockAdviceView: View {
     @EnvironmentObject var model: AppModel
     @State private var advice: [StockAdviceInfo] = []
     @State private var loaded = false
+    @State private var failed = false
     /// Column-header sorting; empty keeps the engine's order.
     @State private var adviceOrder: [KeyPathComparator<StockAdviceInfo>] = []
 
@@ -822,20 +838,27 @@ struct StockAdviceView: View {
                     }
                     .width(min: 110, ideal: 140)
                 }
-            } else if loaded {
-                EmptyState(icon: "shippingbox", art: .satchel, title: L("Nessuna scorta da valutare", "No stock to assess"),
-                           message: L("Servono borse, banca e posta lette dall'addon.", "It needs bags, bank and mail read by the addon."),
-                           action: model.gameAction,
-                           help: L("Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene usarlo in una creazione, venderlo o tenerlo.",
-                                   "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it."),
-                           prominent: false)
             } else {
-                ProgressView().padding(40)
+                ListGap(answered: loaded, failed: failed, retry: { await load() }) {
+                    EmptyState(icon: "shippingbox", art: .satchel, title: L("Nessuna scorta da valutare", "No stock to assess"),
+                               message: L("Servono borse, banca e posta lette dall'addon.", "It needs bags, bank and mail read by the addon."),
+                               action: model.gameAction,
+                               help: L("Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene usarlo in una creazione, venderlo o tenerlo.",
+                                       "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it."),
+                               prominent: false)
+                }
             }
         }
-        .task(id: "\(model.revision)|\(model.market.house)") {
-            let market = model.market
-            advice = await model.call { try $0.stockAdvice(market: market) } ?? []
+        .task(id: "\(model.revision)|\(model.market.house)") { await load() }
+    }
+
+    private func load() async {
+        let market = model.market
+        let answer = await model.call { try $0.stockAdvice(market: market) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        if let answer {
+            advice = answer
             loaded = true
         }
     }
@@ -1047,6 +1070,7 @@ struct RecipesToBuyView: View {
     @State private var offers: [RecipeOfferInfo] = []
     @State private var all = false
     @State private var loaded = false
+    @State private var failed = false
     /// Column-header sorting; empty keeps the engine's order.
     @State private var offerOrder: [KeyPathComparator<RecipeOfferInfo>] = []
 
@@ -1065,20 +1089,29 @@ struct RecipesToBuyView: View {
             .padding(.horizontal, 10)
             .padding(.top, 8)
             if rows.isEmpty {
-                if loaded {
-                    EmptyState(
-                        icon: "book.closed", art: .ledger,
-                        title: L("Nessuna ricetta da comprare", "No recipe to buy"),
-                        message: L("Servono le professioni dei personaggi.", "Your characters' professions are needed."),
-                        action: fixAction,
-                        help: L(
-                            "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa, o dai mercanti che l'addon ha visto, che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
-                            "Here appear the recipes, patterns and formulas on sale in this house, or at the merchants the addon saw, that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net)."
-                        ),
-                        prominent: false
-                    )
-                } else {
-                    EmptyState(icon: "book.closed", title: L("Cerco le ricette in vendita…", "Looking for recipes on sale…"), message: "")
+                ListGap(answered: loaded, failed: failed, retry: { await load() }) {
+                    if offers.isEmpty {
+                        EmptyState(
+                            icon: "book.closed", art: .ledger,
+                            title: L("Nessuna ricetta da comprare", "No recipe to buy"),
+                            message: L("Servono le professioni dei personaggi.", "Your characters' professions are needed."),
+                            action: fixAction,
+                            help: L(
+                                "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa, o dai mercanti che l'addon ha visto, che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
+                                "Here appear the recipes, patterns and formulas on sale in this house, or at the merchants the addon saw, that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net)."
+                            ),
+                            prominent: false
+                        )
+                    } else {
+                        // There are some, none worth its price: nothing is missing.
+                        EmptyState(
+                            icon: "book.closed", art: .ledger,
+                            title: L("Nessuna ricetta si ripaga adesso.", "No recipe pays for itself right now."),
+                            message: "",
+                            action: (title: Lf("Mostra tutte ({sorted})", "Show all ({sorted})", ["sorted": "\(offers.count)"]), run: { all = true }),
+                            prominent: false
+                        )
+                    }
                 }
             } else {
                 Table(offerRows, sortOrder: $offerOrder) {
@@ -1126,9 +1159,16 @@ struct RecipesToBuyView: View {
             }
         }
         .padding(.bottom, 10)
-        .task(id: "\(model.revision)|\(model.market.house)") {
-            let market = model.market
-            offers = await model.quietCall { try $0.recipeOffers(market: market) } ?? []
+        .task(id: "\(model.revision)|\(model.market.house)") { await load() }
+    }
+
+    private func load() async {
+        let market = model.market
+        let answer = await model.quietCall { try $0.recipeOffers(market: market) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        if let answer {
+            offers = answer
             loaded = true
         }
     }
@@ -1183,6 +1223,7 @@ struct PathTo300View: View {
     /// next visit opens on the page's own choice.
     @State private var linked: String?
     @State private var loaded = false
+    @State private var failed = false
 
     /// The profession picked here, else a link's (none when it has no
     /// path here: the page says so), else the first.
@@ -1267,31 +1308,39 @@ struct PathTo300View: View {
                     .padding(10)
                 }
             } else {
-                EmptyState(
-                    icon: "chart.line.uptrend.xyaxis", art: .flask,
-                    title: emptyTitle,
-                    message: L(
-                        "Il percorso compare per ogni professione di un tuo personaggio non ancora al massimo: servono il personaggio (dall'addon o da Battle.net), il catalogo delle ricette e i prezzi di questa casa. In gioco lo stesso percorso è nel pannello accanto alla finestra della professione.",
-                        "The path appears for every profession of a character of yours not at its top yet: it needs the character (from the addon or Battle.net), the recipe catalogue and this house's prices. In game the same path is in the panel beside the profession window."
-                    ),
-                    link: otherPaths
-                )
+                ListGap(answered: loaded, failed: failed, retry: { await load() }) {
+                    EmptyState(
+                        icon: "chart.line.uptrend.xyaxis", art: .flask,
+                        title: emptyTitle,
+                        message: L(
+                            "Il percorso compare per ogni professione di un tuo personaggio non ancora al massimo: servono il personaggio (dall'addon o da Battle.net), il catalogo delle ricette e i prezzi di questa casa. In gioco lo stesso percorso è nel pannello accanto alla finestra della professione.",
+                            "The path appears for every profession of a character of yours not at its top yet: it needs the character (from the addon or Battle.net), the recipe catalogue and this house's prices. In game the same path is in the panel beside the profession window."
+                        ),
+                        link: otherPaths
+                    )
+                }
             }
         }
         .onAppear(perform: takeLink)
         .onChange(of: model.pathProfession) { takeLink() }
-        .task(id: "\(model.revision)|\(characterId ?? "")|\(model.market.house)") {
-            let market = model.market
-            let character = characterId
-            paths = await model.quietCall { try $0.levelingPaths(market: market, characterId: character) } ?? []
+        .task(id: "\(model.revision)|\(characterId ?? "")|\(model.market.house)") { await load() }
+    }
+
+    private func load() async {
+        let market = model.market
+        let character = characterId
+        let answer = await model.quietCall { try $0.levelingPaths(market: market, characterId: character) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        if let answer {
+            paths = answer
             loaded = true
         }
     }
 
-    /// The empty page's title: still working, the linked profession with
-    /// no path here, or no path at all.
+    /// The empty page's title: the linked profession with no path here, or
+    /// no path at all.
     private var emptyTitle: String {
-        if !loaded { return L("Calcolo il percorso…", "Working out the path…") }
         if let linked {
             return Lf("Nessun percorso per {profession}", "No path for {profession}", ["profession": Fmt.profession(linked)])
         }

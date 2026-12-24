@@ -14,7 +14,7 @@ extension CrossHouseItem: Identifiable { public var id: String { house } }
 struct MarketsView: View {
     @EnvironmentObject var model: AppModel
     @State private var data: CrossMarket?
-    @State private var loaded = false
+    @State private var failed = false
     @State private var tab = "plan"
     @State private var selected: String?
     /// Column-header sorting of the trades (both tabs) and of the stock;
@@ -41,12 +41,8 @@ struct MarketsView: View {
                 bar(d)
                 Divider()
                 content(d)
-            } else if loaded {
-                EmptyState(icon: "arrow.triangle.swap", art: .scale, title: L("Nessun confronto disponibile", "No comparison available"),
-                           message: L("Aggiorna i prezzi: il confronto usa le tre case d'aste della stessa regione e dello stesso tipo di reame.",
-                                      "Refresh the prices: the comparison uses the three auction houses of the same region and ruleset."))
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                ListGap(answered: false, failed: failed, retry: { await load() }) { EmptyView() }
             }
         }
         .task(id: "\(model.revision)|\(model.market.region)|\(model.market.ruleset)|\(model.craftingCharacter ?? "")") { await load() }
@@ -55,8 +51,10 @@ struct MarketsView: View {
     private func load() async {
         let market = model.market
         let character = model.craftingCharacter
-        data = await model.quietCall { try $0.crossMarket(market: market, characterId: character) }
-        loaded = true
+        let answer = await model.quietCall { try $0.crossMarket(market: market, characterId: character) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        if let answer { data = answer }
         if let id = item?.itemId { await compare(id) }
     }
 

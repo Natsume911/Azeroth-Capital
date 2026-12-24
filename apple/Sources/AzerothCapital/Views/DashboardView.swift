@@ -9,9 +9,12 @@ struct DashboardView: View {
     /// The items the most gold changes hands for: the day's moves are looked
     /// for among them, as before the first character (PricesAlone).
     @State private var traded: [MarketRow] = []
-    @State private var cooldowns: [CooldownInfo] = []
+    /// Nil: not answered yet.
+    @State private var cooldowns: [CooldownInfo]?
     @State private var wealth: [MoneyPoint] = []
-    @State private var stock: [StockAdviceInfo] = []
+    @State private var stock: [StockAdviceInfo]?
+    /// The panels' questions were asked: what is still nil did not come.
+    @State private var asked = false
     @State private var events: [GameEventInfo] = []
     @State private var wealthDays: UInt32 = 30
     /// The events whose details are open.
@@ -48,18 +51,7 @@ struct DashboardView: View {
                 }
                 .padding(Theme.page)
             }
-            .task(id: model.revision) {
-                let market = model.market
-                let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
-                gold = await model.call { try $0.goldToday(dayStart: dayStart) }
-                trend = await model.call { try $0.marketTrend(market: market) }
-                let among = PricesAlone.movesAmong
-                traded = await model.quietCall { try $0.marketTable(market: market, query: "", sort: "turnover", limit: among, category: "", liquidOnly: true) }?.rows ?? []
-                cooldowns = await model.call { try $0.cooldowns(market: market) } ?? []
-                stock = await model.call { try $0.stockAdvice(market: market) } ?? []
-                events = await model.call { try $0.upcomingEvents(market: market) } ?? []
-                await loadWealth()
-            }
+            .task(id: model.revision) { await load() }
             .onChange(of: wealthDays) { Task { await loadWealth() } }
         } else if model.dashboardFailed {
             EmptyState(
@@ -71,6 +63,26 @@ struct DashboardView: View {
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func load() async {
+        let market = model.market
+        let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
+        asked = false
+        gold = await model.call { try $0.goldToday(dayStart: dayStart) }
+        // After a failure what a panel shows stays.
+        let moved = await model.call { try $0.marketTrend(market: market) }
+        trend = moved ?? trend
+        let among = PricesAlone.movesAmong
+        traded = await model.quietCall { try $0.marketTable(market: market, query: "", sort: "turnover", limit: among, category: "", liquidOnly: true) }?.rows ?? []
+        let ready = await model.call { try $0.cooldowns(market: market) }
+        cooldowns = ready ?? cooldowns
+        let advice = await model.call { try $0.stockAdvice(market: market) }
+        stock = advice ?? stock
+        events = await model.call { try $0.upcomingEvents(market: market) } ?? []
+        guard !Task.isCancelled else { return }
+        asked = true
+        await loadWealth()
     }
 
     /// The Overview before the first character: what connects the game, and
@@ -111,7 +123,7 @@ struct DashboardView: View {
                             }
                             Spacer()
                             Text(Self.countdown(e.startsAt)).font(.acCallout.monospacedDigit()).foregroundStyle(Color.gold)
-                            Text(Date(timeIntervalSince1970: TimeInterval(e.startsAt)).formatted(date: .abbreviated, time: .shortened))
+                            Text(Fmt.date(e.startsAt))
                                 .font(.acCaption).foregroundStyle(Color.muted)
                             Disclosure(L("Dettagli", "Details"), isOpen: eventOpen(e.id), link: true)
                         }
@@ -139,7 +151,7 @@ struct DashboardView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(e.detail).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             if let end = e.endsAt {
-                Text(L("Fino al ", "Until ") + Date(timeIntervalSince1970: TimeInterval(end)).formatted(date: .abbreviated, time: .omitted) + ".")
+                Text(L("Fino al ", "Until ") + Fmt.date(Date(timeIntervalSince1970: TimeInterval(end)), time: .omitted) + ".")
                     .font(.acCaption).foregroundStyle(Color.muted)
             }
             // A date Blizzard did not announce is said to be one.
@@ -203,7 +215,7 @@ struct DashboardView: View {
     /// those expected to fall.
     static func measured(_ e: GameEventInfo) -> String? {
         guard e.measuredUp != nil || e.measuredDown != nil else { return nil }
-        let since = Date(timeIntervalSince1970: TimeInterval(e.runUpFrom)).formatted(date: .abbreviated, time: .omitted)
+        let since = Fmt.date(Date(timeIntervalSince1970: TimeInterval(e.runUpFrom)), time: .omitted)
         var parts: [String] = []
         if let u = e.measuredUp { parts.append(Lf("attesi in salita {measured_up}", "expected to rise {measured_up}", ["measured_up": "\(Fmt.percent(u))"])) }
         if let d = e.measuredDown { parts.append(Lf("attesi in calo {measured_down}", "expected to fall {measured_down}", ["measured_down": "\(Fmt.percent(d))"])) }
@@ -281,7 +293,7 @@ struct DashboardView: View {
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 6)) { _ in
                     AxisGridLine().foregroundStyle(Color.hairline)
-                    AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                    AxisValueLabel(format: .dateTime.day().month(.abbreviated).locale(Fmt.locale))
                 }
             }
             .frame(height: 170)
@@ -312,13 +324,15 @@ struct DashboardView: View {
         Panel(title: L("Le tue scorte", "Your stock"),
               help: L("Importa i personaggi con l'addon: qui vedrai cosa conviene usare nelle creazioni, vendere o tenere tra borse, banche e posta.", "Import your characters with the addon: here you will see what to craft, sell or keep across bags, banks and mail."),
               trailing: AnyView(Button(L("Apri Professioni", "Open Professions")) { model.openProduction("stock") }.buttonStyle(GoldLink()))) {
-            if stock.isEmpty {
-                EmptyLine(text: L("Nessuna scorta letta dall'addon.", "No stock read by the addon."),
-                          action: model.gameAction)
-            }
             // One row each: the advice in words and the sale's band are
             // the tooltip.
-            let shown = Array(stock.prefix(4))
+            let shown = Array((stock ?? []).prefix(4))
+            if shown.isEmpty {
+                ListGap(answered: stock != nil, failed: asked, line: true, retry: { await load() }) {
+                    EmptyLine(text: L("Nessuna scorta letta dall'addon.", "No stock read by the addon."),
+                              action: model.gameAction)
+                }
+            }
             let scale = StockAdviceView.scale(shown)
             ForEach(shown) { a in
                 StockAdviceRow(advice: a, scale: scale)
@@ -351,7 +365,9 @@ struct DashboardView: View {
                     }
                 }
             } else {
-                EmptyLine(text: L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history."))
+                ListGap(answered: trend != nil, failed: asked, line: true, retry: { await load() }) {
+                    EmptyLine(text: L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history."))
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -381,17 +397,20 @@ struct DashboardView: View {
     }
 
     private var cooldownPanel: some View {
-        Panel(title: L("Tempi di ricarica delle professioni", "Profession cooldowns"),
-              help: cooldowns.isEmpty ? L("Nessuna ricetta con tempo di ricarica conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.", "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account.") : nil) {
-            if cooldowns.isEmpty {
-                if model.hasCredentials {
-                    EmptyLine(text: L("Nessuna ricetta con tempo di ricarica conosciuta.", "No known recipe with a cooldown."))
-                } else {
-                    EmptyLine(text: L("Nessuna ricetta con tempo di ricarica conosciuta.", "No known recipe with a cooldown."),
-                              action: (title: L("Collega Battle.net", "Link Battle.net"), run: { model.openSettings(SettingsTab.battleNet) }))
+        let known = cooldowns ?? []
+        return Panel(title: L("Tempi di ricarica delle professioni", "Profession cooldowns"),
+              help: known.isEmpty ? L("Nessuna ricetta con tempo di ricarica conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.", "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account.") : nil) {
+            if known.isEmpty {
+                ListGap(answered: cooldowns != nil, failed: asked, needsPrices: false, line: true, retry: { await load() }) {
+                    if model.hasCredentials {
+                        EmptyLine(text: L("Nessuna ricetta con tempo di ricarica conosciuta.", "No known recipe with a cooldown."))
+                    } else {
+                        EmptyLine(text: L("Nessuna ricetta con tempo di ricarica conosciuta.", "No known recipe with a cooldown."),
+                                  action: (title: L("Collega Battle.net", "Link Battle.net"), run: { model.openSettings(SettingsTab.battleNet) }))
+                    }
                 }
             }
-            ForEach(Array(cooldowns.prefix(6).enumerated()), id: \.offset) { _, c in
+            ForEach(Array(known.prefix(6).enumerated()), id: \.offset) { _, c in
                 // Never seen in the profession window: Battle.net knows the
                 // recipe, not when it was last used.
                 let unknown = c.ready && c.readyAt == nil
@@ -426,7 +445,9 @@ struct DashboardView: View {
               help: d.topCrafts.isEmpty ? L("Nessuna creazione redditizia con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.") : nil,
               trailing: AnyView(Button(L("Apri Professioni", "Open Professions")) { model.openProduction("lab") }.buttonStyle(GoldLink()))) {
             if d.topCrafts.isEmpty {
-                EmptyLine(text: L("Nessuna creazione redditizia con le ricette note.", "No profitable craft with known recipes."))
+                ListGap(answered: true, failed: false, line: true, retry: {}) {
+                    EmptyLine(text: L("Nessuna creazione redditizia con le ricette note.", "No profitable craft with known recipes."))
+                }
             }
             ForEach(d.topCrafts) { c in
                 HStack {
@@ -449,7 +470,9 @@ struct DashboardView: View {
     private func topFlips(_ d: Dashboard) -> some View {
         Panel(title: L("Occasioni d'acquisto", "Buying opportunities"), trailing: AnyView(Button(L("Apri Occasioni", "Open Bargains")) { model.go(to: .trading) }.buttonStyle(GoldLink()))) {
             if d.topFlips.isEmpty {
-                EmptyLine(text: L("Nessuna occasione sopra le soglie impostate.", "No opportunity above your thresholds."))
+                ListGap(answered: true, failed: false, line: true, retry: {}) {
+                    EmptyLine(text: L("Nessuna occasione sopra le soglie impostate.", "No opportunity above your thresholds."))
+                }
             }
             let scale = RangeScale(d.topFlips.map { $0.outcome })
             ForEach(d.topFlips) { f in

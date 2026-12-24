@@ -5,6 +5,7 @@ import CapitalCore
 struct DemandView: View {
     @EnvironmentObject var model: AppModel
     @State private var demand: DemandInfo?
+    @State private var failed = false
     /// Column-header sorting of the two tables; empty keeps the engine's order.
     @State private var materialsOrder: [KeyPathComparator<DemandItemInfo>] = []
     @State private var risingOrder: [KeyPathComparator<DemandItemInfo>] = []
@@ -51,15 +52,20 @@ struct DemandView: View {
                         )
                     )
                 } else {
-                    ProgressView().padding(40)
+                    ListGap(answered: false, failed: failed, retry: { await load() }) { EmptyView() }
                 }
             }
             .padding(Theme.page)
         }
-        .task(id: "\(model.revision)|\(model.market.house)") {
-            let market = model.market
-            demand = await model.call { try $0.demand(market: market) }
-        }
+        .task(id: "\(model.revision)|\(model.market.house)") { await load() }
+    }
+
+    private func load() async {
+        let market = model.market
+        let answer = await model.call { try $0.demand(market: market) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        if let answer { demand = answer }
     }
 
     private func metrics(_ d: DemandInfo, _ f: LevelForecastInfo) -> some View {

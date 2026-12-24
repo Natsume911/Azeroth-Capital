@@ -1645,6 +1645,7 @@ struct GoalPanel: View {
     @EnvironmentObject var model: AppModel
     @State private var editing = false
     @State private var amount: Int64?
+    @State private var amountUnreadable = false
     @State private var date = Date().addingTimeInterval(14 * 86_400)
     /// `gold` or `profession`, in the form; the profession picked.
     @State private var kind = "gold"
@@ -1714,12 +1715,19 @@ struct GoalPanel: View {
 
     // ---------------------------------------------------------------- form
 
-    /// The form: the kind of goal (a choice), then an amount (committed
-    /// with Return) or a profession of a character, and a day.
+    /// The form: the kind of goal (a choice), then an amount or a
+    /// profession of a character, and a day. It opens on the goal there is;
+    /// a day already past, on two weeks from now.
     private func startEditing() {
         kind = plan != nil ? "profession" : "gold"
         picked = plan.map { $0.characterId + "|" + $0.profession } ?? ""
-        if let p = plan { date = Date(timeIntervalSince1970: TimeInterval(p.deadline)) }
+        amount = plan == nil && hasGoal ? goalCopper : nil
+        amountUnreadable = false
+        let day: Int64? = plan?.deadline ?? (hasGoal ? goalDeadline : nil)
+        if let day {
+            let until = Date(timeIntervalSince1970: TimeInterval(day))
+            date = until > Date() ? until : Date().addingTimeInterval(14 * 86_400)
+        }
         editing = true
         Task { choices = (await model.quietCall { try $0.goalChoices() } ?? []).filter { $0.kind == "profession" } }
     }
@@ -1738,7 +1746,7 @@ struct GoalPanel: View {
     /// Whether the goal can be set: an amount for gold, a profession picked.
     private var canSet: Bool {
         if kind == "gold" {
-            guard let a = amount else { return false }
+            guard let a = amount, !amountUnreadable else { return false }
             return a > 0
         }
         return choice != nil
@@ -1771,7 +1779,7 @@ struct GoalPanel: View {
             HStack {
                 if kind == "gold" {
                     Text(L("Voglio arrivare a", "I want to reach"))
-                    MoneyField(title: "1000g", copper: $amount)
+                    MoneyField(title: "1000g", copper: $amount, unreadable: $amountUnreadable, onCommit: { if canSet { setGoalNow() } })
                 } else if choices.isEmpty {
                     Text(L("Nessuna professione sotto 300 con un percorso: servono le professioni dei personaggi.", "No profession under 300 with a path: your characters' professions are needed."))
                         .font(.acCallout).foregroundStyle(Color.muted)

@@ -13,6 +13,8 @@ struct AccountingView: View {
     @State private var away: [AwayAuctionInfo] = []
     /// The first answer is in.
     @State private var loaded = false
+    /// The entries could not be read: not "no entries".
+    @State private var failed = false
     @State private var showAdd = false
     /// The ledger entry whose deletion is being confirmed.
     @State private var deleting: LedgerLine?
@@ -78,7 +80,10 @@ struct AccountingView: View {
                     if !crafts.isEmpty {
                         CraftResultsPanel(rows: crafts).padding(.horizontal, 10).padding(.top, 10)
                     }
-                    if none {
+                    if !loaded {
+                        ListGap(answered: false, failed: failed, needsPrices: false, retry: { await load() }) { EmptyView() }
+                            .frame(height: 260)
+                    } else if none {
                         EmptyState(icon: "book.closed", title: L("Nessun movimento in questo periodo", "No entries in this period"),
                                    message: L("Vendite e acquisti arrivano dalle fatture nella posta: in gioco apri la cassetta postale con l'addon attivo, poi /reload.",
                                               "Sales and purchases come from the invoices in your mail: in game open the mailbox with the addon enabled, then /reload."),
@@ -142,9 +147,13 @@ struct AccountingView: View {
         let to = Int64(Date().timeIntervalSince1970)
         let from = to - Int64(days) * 86_400
         report = await model.call { try $0.profitAndLoss(from: from, to: to) }
-        entries = await model.call { try $0.ledgerEntries(from: from, to: to) } ?? []
+        let lines = await model.call { try $0.ledgerEntries(from: from, to: to) }
         crafts = await model.quietCall { try $0.craftResults(from: from, to: to) } ?? []
-        loaded = true
+        guard !Task.isCancelled else { return }
+        failed = lines == nil
+        // The rows of another period are no answer to this one.
+        entries = lines ?? []
+        loaded = lines != nil
         record = await model.quietCall { try $0.trackRecord() }
         away = await model.quietCall { try $0.awayAuctions() } ?? []
     }
@@ -435,7 +444,9 @@ struct AddEntrySheet: View {
     @State private var item = ""
     @State private var quantity = 1
     @State private var amount: Int64?
+    @State private var amountUnreadable = false
     @State private var note = ""
+    @State private var saving = false
 
     var body: some View {
         Form {
@@ -448,27 +459,39 @@ struct AddEntrySheet: View {
             }
             TextField(L("Oggetto", "Item"), text: $item)
             Stepper(Lf("Quantità: {quantity}", "Quantity: {quantity}", ["quantity": "\(quantity)"]), value: $quantity, in: 1...10_000)
-            MoneyField(title: L("Importo (es. 12g 50s)", "Amount (e.g. 12g 50s)"), copper: $amount)
+            MoneyField(title: L("Importo (es. 12g 50s)", "Amount (e.g. 12g 50s)"), copper: $amount, unreadable: $amountUnreadable)
             TextField(L("Nota", "Note"), text: $note)
             HStack {
                 Spacer()
                 Button(L("Annulla", "Cancel")) { dismiss() }
-                Button(L("Salva", "Save")) {
-                    Task {
-                        guard let a = amount, a > 0, !item.isEmpty else { return }
-                        let signed = ["purchase", "vendor_purchase"].contains(kind) ? -a : a
-                        let k = kind, name = item, q = UInt64(quantity), n = note.isEmpty ? nil : note
-                        _ = await model.call { try $0.addLedgerEntry(characterId: "manual", kind: k, itemName: name, itemId: nil, quantity: q, amount: signed, note: n) }
-                        await onSave()
-                        dismiss()
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
+                Button(L("Salva", "Save")) { Task { await save() } }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSave || saving)
             }
         }
         .padding(Theme.page)
         .frame(width: 420)
+    }
+
+    private var itemName: String { item.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var canSave: Bool {
+        guard let a = amount, !amountUnreadable else { return false }
+        return a > 0 && !itemName.isEmpty
+    }
+
+    private func save() async {
+        guard let a = amount, canSave, !saving else { return }
+        saving = true
+        defer { saving = false }
+        let signed = ["purchase", "vendor_purchase"].contains(kind) ? -a : a
+        let k = kind, name = itemName, q = UInt64(quantity)
+        let n: String? = note.isEmpty ? nil : note
+        // Not written: the sheet stays, with what was typed.
+        guard await model.call({ try $0.addLedgerEntry(characterId: "manual", kind: k, itemName: name, itemId: nil, quantity: q, amount: signed, note: n) }) != nil else { return }
+        await onSave()
+        dismiss()
     }
 }
 

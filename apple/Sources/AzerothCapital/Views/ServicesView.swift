@@ -7,6 +7,7 @@ import CapitalCore
 struct ServicesView: View {
     @EnvironmentObject var model: AppModel
     @State private var data: ServicesDto?
+    @State private var failed = false
     /// The character shown; empty: every character.
     @State private var characterId = ""
     /// Column-header sorting of the two tables; empty keeps the engine's order.
@@ -33,7 +34,7 @@ struct ServicesView: View {
                         record(v)
                     }
                 } else {
-                    ProgressView().padding(40)
+                    ListGap(answered: false, failed: failed, needsPrices: false, retry: { await load() }) { EmptyView() }
                 }
             }
             .padding(Theme.page)
@@ -326,7 +327,10 @@ struct ServicesView: View {
     private func load() async {
         let market = model.market
         let id: String? = characterId.isEmpty ? nil : characterId
-        data = await model.call { try $0.servicesView(market: market, characterId: id) }
+        let answer = await model.call { try $0.servicesView(market: market, characterId: id) }
+        guard !Task.isCancelled else { return }
+        failed = answer == nil
+        if let answer { data = answer }
     }
 }
 
