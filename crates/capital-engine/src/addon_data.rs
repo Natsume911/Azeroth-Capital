@@ -1821,6 +1821,7 @@ fn stock_text(settings: &crate::Settings, a: &crate::stock::StockAdvice) -> Stri
     use crate::analysis::tr;
     match a.action.as_str() {
         "craft" => match &a.craft {
+            Some(c) if a.after_plan.is_some() => trf(settings, "Per domani, dopo il piano di oggi: crea {crafts}× {recipe} con {crafter}.", "For tomorrow, after today's plan: craft {crafts}× {recipe} with {crafter}.", &[("crafts", &c.crafts), ("recipe", &c.recipe), ("crafter", &c.crafter)]),
             Some(c) => trf(settings, "Crea {crafts}× {recipe} con {crafter}: +{total_gain} rispetto a vendere.", "Craft {crafts}× {recipe} with {crafter}: +{total_gain} over selling.", &[("crafts", &c.crafts), ("recipe", &c.recipe), ("crafter", &c.crafter), ("total_gain", &crate::i18n::money(&settings.language, c.total_gain))]),
             None => tr(settings, "Creala.", "Craft it."),
         },

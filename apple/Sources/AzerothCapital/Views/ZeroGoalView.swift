@@ -160,7 +160,7 @@ enum ZeroGoalWords {
     static func switchTo(_ l: GoalLongerInfo, _ g: ZeroGoalInfo) -> String {
         l.target == g.target
             ? Lf("Passa a {span}", "Switch to {span}", ["span": deadline(l.days)])
-            : Lf("Passa a {gold} in {span}", "Switch to {gold} in {span}", ["gold": Fmt.gold(l.target), "span": deadline(l.days)])
+            : Lf("Passa a {gold} in {span}", "Switch to {gold} in {span}", ["gold": Fmt.coins(l.target), "span": deadline(l.days)])
     }
 
     /// A time chip in words, as the game's goal card says it.
@@ -223,8 +223,8 @@ struct ZeroGoalForm: View {
     private func words(_ t: Int64) -> String {
         if let w = wanted, w.target == t { return w.name }
         return t == presets.next && !presets.targets.contains(t)
-            ? Lf("{gold} (il prossimo traguardo)", "{gold} (the next round amount)", ["gold": Fmt.gold(t)])
-            : Fmt.gold(t)
+            ? Lf("{gold} (il prossimo traguardo)", "{gold} (the next round amount)", ["gold": Fmt.coins(t)])
+            : Fmt.coins(t)
     }
 
     var body: some View {
@@ -392,7 +392,7 @@ struct ZeroGoalBody: View {
 extension ZeroGoalInfo {
     /// The goal's amount: whole gold when chosen, an item's price as it is
     /// (1g 25s is not 1g).
-    var amountText: String { itemId != nil ? Fmt.coins(target) : Fmt.gold(target) }
+    var amountText: String { Fmt.coins(target) }
 }
 
 // MARK: - Detail
@@ -497,7 +497,7 @@ struct ZeroGoalDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(Lf("{gold} entro {date}", "{gold} by {date}", ["gold": goal.itemId != nil ? goal.name : Fmt.gold(goal.target), "date": Fmt.theDay(goal.deadline)])).font(.acTitle2.weight(.semibold))
+                    Text(Lf("{gold} entro {date}", "{gold} by {date}", ["gold": goal.itemId != nil ? goal.name : Fmt.coins(goal.target), "date": Fmt.theDay(goal.deadline)])).font(.acTitle2.weight(.semibold))
                     Text(Lf("{character}, livello {level}", "{character}, level {level}", ["character": goal.character, "level": String(goal.level)])
                          + " · " + Lf("{gold} di {target}", "{gold} of {target}", ["gold": Fmt.coins(goal.gold), "target": goal.amountText])
                          + " · " + Lf("{minutes} al giorno", "{minutes} a day", ["minutes": ZeroGoalWords.minutes(goal.minutes)]))

@@ -133,6 +133,32 @@ pub struct StockAdvice {
     /// take them all the advice is to keep them.
     #[serde(default)]
     pub path_text: Option<String>,
+    /// A craft of a product that today's plan already makes as many of as
+    /// a day sells: the units the plan makes. The craft is for tomorrow,
+    /// and `path_text` says so.
+    #[serde(default)]
+    pub after_plan: Option<u64>,
+}
+
+/// What the plan of the day does with the stock: the units its crafts take
+/// from it, and the units of each product they make.
+#[derive(Clone, Debug, Default)]
+pub struct PlanUse {
+    pub taken: HashMap<ItemId, u64>,
+    pub made: HashMap<ItemId, f64>,
+}
+
+impl PlanUse {
+    pub fn of(plan: Option<&capital_core::planner::ProductionPlan>) -> Self {
+        let mut out = Self::default();
+        if let Some(p) = plan {
+            out.taken = p.from_stock.iter().copied().collect();
+            for c in &p.crafts {
+                *out.made.entry(c.product_id).or_insert(0.0) += c.units;
+            }
+        }
+        out
+    }
 }
 
 /// [`Engine::held_costs`] on a store in hand.
@@ -159,12 +185,13 @@ impl Engine {
     /// from stock: the units the plan's crafts use are the plan's, never
     /// advised for sale as well.
     pub fn stock_advice(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<StockAdvice>> {
-        let taken: HashMap<ItemId, u64> = self.addon_plan(market, None).map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
-        self.stock_advice_except(market, now, &taken)
+        self.stock_advice_except(market, now, &PlanUse::of(self.addon_plan(market, None).ok().as_ref()))
     }
 
-    /// The advice on what is held less `taken` (units a plan uses).
-    pub fn stock_advice_except(&self, market: &MarketKey, now: Timestamp, taken: &HashMap<ItemId, u64>) -> Result<Vec<StockAdvice>> {
+    /// The advice on what is held less what `plan` takes. A craft of what
+    /// the plan already makes for the day is said to be for tomorrow: the
+    /// day's sales are the plan's.
+    pub fn stock_advice_except(&self, market: &MarketKey, now: Timestamp, plan: &PlanUse) -> Result<Vec<StockAdvice>> {
         let settings = self.settings()?;
         let paid = self.held_costs().unwrap_or_default();
         let db = self.db();
@@ -188,7 +215,7 @@ impl Engine {
                 holders.entry(item).or_default().push(StockHolder { character: c.name.clone(), location, quantity });
             }
         }
-        for (item, n) in taken {
+        for (item, n) in &plan.taken {
             if let Some(q) = pool.get_mut(item) {
                 *q = q.saturating_sub(*n);
             }
@@ -225,6 +252,7 @@ impl Engine {
 
             // The best recipe that uses it, among those someone knows.
             let mut best: Option<CraftAdvice> = None;
+            let mut after_plan = None;
             for r in recipes.iter().filter(|r| r.reagents.iter().any(|g| g.item_id == item)) {
                 let Some(crafter) = known
                     .iter()
@@ -312,6 +340,8 @@ impl Engine {
                 };
                 if best.as_ref().map(|b| candidate.total_gain > b.total_gain).unwrap_or(true) {
                     best = Some(candidate);
+                    let made = plan.made.get(&e.product_id).copied().unwrap_or(0.0);
+                    after_plan = (made > 0.0 && room - made < crafts as f64 * e.expected_yield).then_some(made.round() as u64);
                 }
             }
 
@@ -335,6 +365,11 @@ impl Engine {
                 }
                 None => (quantity, sell_net, days_to_sell, vendor_value),
             };
+
+            if let Some(n) = after_plan.filter(|_| !all_kept) {
+                let tomorrow = trf(&settings, "Il piano di oggi ne crea già {n}: queste sono per domani.", "Today's plan already makes {n}: these are for tomorrow.", &[("n", &n)]);
+                path_text = Some(path_text.map_or(tomorrow.clone(), |p| format!("{tomorrow} {p}")));
+            }
 
             // Nobody seen buying it: no sale to advise, whatever its price.
             let sellable = sell_net.filter(|v| *v > 0 && days_to_sell.is_some_and(|d| d <= MAX_DAYS_TO_SELL));
@@ -416,6 +451,7 @@ impl Engine {
                 convert_text,
                 personal: None,
                 path_text,
+                after_plan: after_plan.filter(|_| action == "craft"),
             });
         }
         // What each sale brings, as a range, and whether waiting pays.
@@ -492,7 +528,7 @@ mod tests {
         let uses = e.kept_units(&market, &characters, now).unwrap();
         assert!(wanted.iter().any(|i| uses.contains_key(i)));
         let mut said = 0;
-        let advice = e.stock_advice_except(&market, now, &HashMap::new()).unwrap();
+        let advice = e.stock_advice_except(&market, now, &PlanUse::default()).unwrap();
         for a in &advice {
             let Some(crate::kept::Kept { path: n, professions, .. }) = uses.get(&a.item_id).filter(|k| k.path > 0) else { continue };
             let held: u64 = characters.iter().map(|c| c.stock(&[Location::Bags, Location::Bank, Location::Mail]).get(&a.item_id).copied().unwrap_or(0)).sum();
@@ -505,6 +541,34 @@ mod tests {
             }
         }
         assert!(said > 0, "{:?}", advice.iter().map(|a| (&a.name, a.quantity, &a.action)).collect::<Vec<_>>());
+    }
+
+    /// The day's sales of a product are the plan's: a craft of the same from
+    /// what is left is for tomorrow, and the page and the game say so.
+    #[test]
+    fn a_craft_the_plan_already_makes_is_said_to_be_for_tomorrow() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let mut s = e.settings().unwrap();
+        s.language = "en".into();
+        e.save_settings(&s).unwrap();
+        let market = e.active_market().unwrap();
+        let alone = e.stock_advice_except(&market, now, &PlanUse::default()).unwrap();
+        let first = alone.iter().find(|a| a.action == "craft").expect("a craft from what is held");
+        let craft = first.craft.clone().unwrap();
+        assert_eq!(first.after_plan, None, "no plan: it is for now");
+        let product = e.db().recipes().unwrap().into_iter().find(|r| r.spell_id == craft.spell_id).unwrap().product_id;
+        // The plan makes a day's worth of it, from other stock.
+        let plan = PlanUse { taken: HashMap::new(), made: HashMap::from([(product, craft.crafts as f64)]) };
+        let after = e.stock_advice_except(&market, now, &plan).unwrap();
+        let a = after.iter().find(|a| a.item_id == first.item_id).unwrap();
+        assert_eq!((a.action.as_str(), a.after_plan), ("craft", Some(craft.crafts)), "still kept for it: sold, it would be bought again");
+        let words = format!("Today's plan already makes {}: these are for tomorrow.", craft.crafts);
+        assert!(a.path_text.as_deref().is_some_and(|t| t.starts_with(&words)), "{:?}", a.path_text);
+        // A plan that makes something else changes nothing.
+        let other = PlanUse { taken: HashMap::new(), made: HashMap::from([(1, 50.0)]) };
+        assert!(e.stock_advice_except(&market, now, &other).unwrap().iter().all(|a| a.after_plan.is_none()));
     }
 
     #[test]

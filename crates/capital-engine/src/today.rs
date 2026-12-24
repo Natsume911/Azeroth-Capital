@@ -808,8 +808,7 @@ impl Engine {
         // 4. The sales from stock: what each adds over a merchant's price.
         // The units the plan's crafts take from stock are the crafts': they
         // are not sold as well.
-        let taken: std::collections::HashMap<u32, u64> = plan.as_ref().map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
-        let stock = self.stock_advice_except(market, now, &taken).unwrap_or_default();
+        let stock = self.stock_advice_except(market, now, &crate::stock::PlanUse::of(plan.as_ref())).unwrap_or_default();
         // (Essences sold converted first: how, by item.)
         let sell_notes: HashMap<u32, String> = stock.iter().filter(|a| a.action == "sell").filter_map(|a| a.convert_text.clone().map(|t| (a.item_id, t))).collect();
         // (And who else holds them, when a character is chosen.)

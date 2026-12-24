@@ -49,10 +49,6 @@ enum Fmt {
     }
     static func money(_ copper: Int64?) -> String { copper.map(money) ?? "—" }
 
-    /// `1 234.56g`: decimal gold, kept for plain-text exports only (R9:
-    /// never on screen).
-    static func gold(_ copper: Int64) -> String { formatGoldCompact(copper: copper) }
-
     /// An amount as `Text(coins:)` shows it, without the coin colours, for
     /// sentences and tooltips: `12g 34s`, `34s 5c`, `1.234g`.
     static func coins(_ copper: Int64) -> String {
