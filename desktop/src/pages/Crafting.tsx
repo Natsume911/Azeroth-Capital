@@ -12,6 +12,7 @@ import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RankedRecipeInfo, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
 import { BandFigure, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column, link } from "../components/ui";
+import { NoRows } from "../components/NoRows";
 import { startFacts, useDashboard } from "../dashboard";
 import { pricesStep } from "../start";
 import { gameAction } from "./Connect";
@@ -92,7 +93,7 @@ export function CraftingPage() {
 /** The characters to choose from; none means everyone (or, on the
     Character page, the one played last). */
 export function CharacterPicker(p: { value: string | null; onChange: (id: string | null) => void; noneLabel?: string }) {
-  const characters = useLoad(() => engine.characters(), [], { quiet: true });
+  const characters = useLoad(() => engine.characters(), [], { quiet: true, account: true });
   const list = characters.data ?? [];
   const options: { value: string; label: string }[] = [
     { value: "", label: p.noneLabel ?? L("Tutti i personaggi", "All characters") },
@@ -953,24 +954,20 @@ function StockAdvice() {
         <Table rows={rows} columns={columns} rowKey={(a) => a.item_id} />
       </div>
     );
-  } else if (advice.loading && !advice.data) {
-    body = (
-      <div class="empty">
-        <Spinner />
-      </div>
-    );
   } else {
     body = (
-      <EmptyState art="satchel"
-        icon={Package}
-        title={L("Nessuna scorta da valutare", "No stock to assess")}
-        message={L(
-          "Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene usarlo in una creazione, venderlo o tenerlo.",
-          "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it.",
-        )}
-        action={gameAction()}
-        prominent={false}
-      />
+      <NoRows of={advice} prices sheet>
+        <EmptyState art="satchel"
+          icon={Package}
+          title={L("Nessuna scorta da valutare", "No stock to assess")}
+          message={L(
+            "Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene usarlo in una creazione, venderlo o tenerlo.",
+            "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it.",
+          )}
+          action={gameAction()}
+          prominent={false}
+        />
+      </NoRows>
     );
   }
   return <div class="cr-stock">{body}</div>;
@@ -1092,23 +1089,32 @@ function RecipesToBuy() {
       <div class="card" style={{ flex: 1, minHeight: 0, display: "flex" }}>
         {rows.length ? (
           <Table rows={rows} columns={columns} rowKey={(o) => o.item_id} />
-        ) : offers.loading ? (
+        ) : offers.loading && !offers.data ? (
           <EmptyState icon={FlaskConical} title={L("Cerco le ricette in vendita…", "Looking for recipes on sale…")} />
+        ) : offers.data && offers.data.length > 0 ? (
+          <EmptyState
+            art="ledger"
+            title={L("Nessuna ricetta si ripaga adesso.", "No recipe pays for itself right now.")}
+            action={{ title: L("Mostra tutto", "Show all"), run: () => setAll(true) }}
+            prominent={false}
+          />
         ) : (
-          <div
-            class="empty"
-            title={L(
-              "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa, o dai mercanti che l'addon ha visto, che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
-              "Here appear the recipes, patterns and formulas on sale in this house, or at the merchants the addon saw, that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net).",
-            )}
-          >
-            <Illustration art="ledger" />
-            <div class="e-title">{L("Nessuna ricetta da comprare", "No recipe to buy")}</div>
-            <div class="e-text">{L("Servono le professioni dei personaggi.", "Your characters' professions are needed.")}</div>
-            <button class="btn" onClick={gameAction().run}>
-              {gameAction().title}
-            </button>
-          </div>
+          <NoRows of={offers} prices sheet>
+            <div
+              class="empty"
+              title={L(
+                "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa, o dai mercanti che l'addon ha visto, che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
+                "Here appear the recipes, patterns and formulas on sale in this house, or at the merchants the addon saw, that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net).",
+              )}
+            >
+              <Illustration art="ledger" />
+              <div class="e-title">{L("Nessuna ricetta da comprare", "No recipe to buy")}</div>
+              <div class="e-text">{L("Servono le professioni dei personaggi.", "Your characters' professions are needed.")}</div>
+              <button class="btn" onClick={gameAction().run}>
+                {gameAction().title}
+              </button>
+            </div>
+          </NoRows>
         )}
       </div>
     </div>

@@ -12,6 +12,7 @@ import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
 import { byNum, byText, Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
+import { NoRows } from "../components/NoRows";
 import "./Trading.css";
 
 type Tab = "vendor" | "flips" | "resale" | "disenchant" | "favor";
@@ -355,14 +356,16 @@ export function TradingPage() {
           {data && data.flips.length > 0 ? (
             <Table rows={data.flips} columns={flipColumns(rangeScale(data.flips.map((f) => f.outcome)), simple)} rowKey={(r) => data.flips.indexOf(r)} />
           ) : (
-            <EmptyState art="moon"
-              icon={Tag}
-              title={L("Nessuna occasione all'asta adesso", "No bargain at auction right now")}
-              message={L(
-                "Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo normale. Le occasioni cambiano a ogni aggiornamento dei prezzi: riguarda più tardi.",
-                "Nothing that sells often is far enough below its usual price today. Bargains change with every price update: look again later.",
-              )}
-            />
+            <NoRows of={loaded} prices sheet>
+              <EmptyState art="moon"
+                icon={Tag}
+                title={L("Nessuna occasione all'asta adesso", "No bargain at auction right now")}
+                message={L(
+                  "Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo normale. Le occasioni cambiano a ogni aggiornamento dei prezzi: riguarda più tardi.",
+                  "Nothing that sells often is far enough below its usual price today. Bargains change with every price update: look again later.",
+                )}
+              />
+            </NoRows>
           )}
         </Sheet>
       );
@@ -372,24 +375,28 @@ export function TradingPage() {
         <Sheet>
           {data && data.merchant_resales.length > 0 ? (
             <Table rows={data.merchant_resales} columns={resaleColumns()} rowKey={(r) => data.merchant_resales.indexOf(r)} />
-          ) : data && data.merchants_seen === 0 ? (
-            <EmptyState art="satchel"
-              icon={StoreIcon}
-              title={L("Nessun mercante da rivendere finora", "No merchant to resell from yet")}
-              message={L(
-                "Apri un mercante in gioco (l'addon ne legge la merce) o aspetta il catalogo del mondo, che arriva con l'aggiornamento dei prezzi: nessuno dei suoi mercanti vende ora qualcosa che all'asta renda di più.",
-                "Open a merchant in game (the addon reads what it sells) or wait for the world catalogue, which comes with the price refresh: none of its merchants sells anything that nets more at auction now.",
-              )}
-            />
           ) : (
-            <EmptyState art="satchel"
-              icon={StoreIcon}
-              title={L("Niente da rivendere dai mercanti adesso", "Nothing from a merchant to resell right now")}
-              message={L(
-                "Né i mercanti visti né quelli del catalogo del mondo vendono qualcosa che all'asta renda di più, tolti taglio e depositi, tra le merci di cui si conoscono le vendite al giorno. Riguarda dopo il prossimo aggiornamento dei prezzi.",
-                "Neither the merchants seen nor those of the world catalogue sell anything that nets more at auction after the cut and deposits, among the goods whose daily sales are known. Look again after the next price update.",
+            <NoRows of={loaded} prices sheet>
+              {data?.merchants_seen === 0 ? (
+                <EmptyState art="satchel"
+                  icon={StoreIcon}
+                  title={L("Nessun mercante da rivendere finora", "No merchant to resell from yet")}
+                  message={L(
+                    "Apri un mercante in gioco (l'addon ne legge la merce) o aspetta il catalogo del mondo, che arriva con l'aggiornamento dei prezzi: nessuno dei suoi mercanti vende ora qualcosa che all'asta renda di più.",
+                    "Open a merchant in game (the addon reads what it sells) or wait for the world catalogue, which comes with the price refresh: none of its merchants sells anything that nets more at auction now.",
+                  )}
+                />
+              ) : (
+                <EmptyState art="satchel"
+                  icon={StoreIcon}
+                  title={L("Niente da rivendere dai mercanti adesso", "Nothing from a merchant to resell right now")}
+                  message={L(
+                    "Né i mercanti visti né quelli del catalogo del mondo vendono qualcosa che all'asta renda di più, tolti taglio e depositi, tra le merci di cui si conoscono le vendite al giorno. Riguarda dopo il prossimo aggiornamento dei prezzi.",
+                    "Neither the merchants seen nor those of the world catalogue sell anything that nets more at auction after the cut and deposits, among the goods whose daily sales are known. Look again after the next price update.",
+                  )}
+                />
               )}
-            />
+            </NoRows>
           )}
         </Sheet>
       );
@@ -400,14 +407,16 @@ export function TradingPage() {
           {data && data.disenchant_deals.length > 0 ? (
             <Table rows={data.disenchant_deals} columns={disenchantColumns(data.enchanting)} rowKey={(r) => data.disenchant_deals.indexOf(r)} />
           ) : (
-            <EmptyState art="moon"
-              icon={Sparkles}
-              title={L("Niente da disincantare adesso", "Nothing to disenchant right now")}
-              message={L(
-                "Nessun pezzo all'asta costa abbastanza meno di quanto dà disincantarlo, in media. Servono prezzi di polveri, essenze e frammenti di meno di due giorni, e le loro vendite al giorno.",
-                "No piece on sale costs far enough below what disenchanting it gives, on average. It takes prices of the dust, essences and shards under two days old, and their daily sales.",
-              )}
-            />
+            <NoRows of={loaded} prices sheet>
+              <EmptyState art="moon"
+                icon={Sparkles}
+                title={L("Niente da disincantare adesso", "Nothing to disenchant right now")}
+                message={L(
+                  "Nessun pezzo all'asta costa abbastanza meno di quanto dà disincantarlo, in media. Servono prezzi di polveri, essenze e frammenti di meno di due giorni, e le loro vendite al giorno.",
+                  "No piece on sale costs far enough below what disenchanting it gives, on average. It takes prices of the dust, essences and shards under two days old, and their daily sales.",
+                )}
+              />
+            </NoRows>
           )}
         </Sheet>
       );
@@ -418,14 +427,16 @@ export function TradingPage() {
           {data && data.vendor_flips.length > 0 ? (
             <Table rows={data.vendor_flips} columns={vendorColumns()} rowKey={(r) => data.vendor_flips.indexOf(r)} />
           ) : (
-            <EmptyState art="scale"
-              icon={ShoppingCart}
-              title={L("Nessuna asta sotto il prezzo del mercante adesso", "No auction below a merchant's price right now")}
-              message={L(
-                "Capita di rado: compare quando qualcuno mette all'asta un oggetto a meno di quanto lo paga un mercante. Guarda la scheda All'asta, o riguarda dopo il prossimo aggiornamento dei prezzi.",
-                "It is rare: it shows when someone lists an item for less than a merchant pays. Look at the At auction tab, or again after the next price update.",
-              )}
-            />
+            <NoRows of={loaded} prices sheet>
+              <EmptyState art="scale"
+                icon={ShoppingCart}
+                title={L("Nessuna asta sotto il prezzo del mercante adesso", "No auction below a merchant's price right now")}
+                message={L(
+                  "Capita di rado: compare quando qualcuno mette all'asta un oggetto a meno di quanto lo paga un mercante. Guarda la scheda All'asta, o riguarda dopo il prossimo aggiornamento dei prezzi.",
+                  "It is rare: it shows when someone lists an item for less than a merchant pays. Look at the At auction tab, or again after the next price update.",
+                )}
+              />
+            </NoRows>
           )}
         </Sheet>
       );
@@ -436,7 +447,9 @@ export function TradingPage() {
           {data && data.favor_values.length > 0 ? (
             <Table rows={data.favor_values} columns={favorColumns()} rowKey={(r) => data.favor_values.indexOf(r)} />
           ) : (
-            <EmptyState art="lens" icon={Badge} title={L("Valore del Favore sconosciuto", "Favor value unknown")} message={L("Apri in gioco il quartiermastro, con l'addon attivo.", "Open the quartermaster in game, with the addon enabled.")} />
+            <NoRows of={loaded} prices sheet>
+              <EmptyState art="lens" icon={Badge} title={L("Valore del Favore sconosciuto", "Favor value unknown")} message={L("Apri in gioco il quartiermastro, con l'addon attivo.", "Open the quartermaster in game, with the addon enabled.")} />
+            </NoRows>
           )}
         </Sheet>
       );

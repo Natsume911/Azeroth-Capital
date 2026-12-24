@@ -43,7 +43,16 @@ a section's id, `?page=wealth`, opens its first tab).
 - Shared pieces in `src/components/ui.tsx` (tiles, panels, coins, tables)
   and `src/components/charts.tsx`; formatting in `src/format.ts`.
 - Page data with `useLoad(() => engine.x(...), [deps])`: reloaded when the
-  app's data or the market change.
+  app's data or the market change. The last answer stays on screen while the
+  next one loads, never under another house's name (`account: true` for data
+  that is the same in every house).
+- A list without rows is wrapped in `NoRows` (`src/components/NoRows.tsx`):
+  its "nothing to do" shows only when the answer is in and there were prices
+  to work with; else it says that it is loading, that it failed, or that this
+  house has no prices yet, with the button for it.
+- Gold typed in a form goes through `MoneyField`; `fixtures/money.tsv` is the
+  table of what it reads, the same as the engine's. What a form still lacks
+  (`src/forms.ts`) turns its button off and is the button's tooltip.
 - An empty page is `EmptyState` with an illustration (`art`), one line of
   why and one action. The illustrations are in `src/assets/illustrations/`,
   drawn by `scripts/gen-illustrations.py`, which also writes the Mac app's

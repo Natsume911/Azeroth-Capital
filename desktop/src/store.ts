@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { ApiError, call } from "./bridge";
 import { setLang, systemLanguage } from "./i18n";
 import { SECTION_OF, placeNamed, section, type Page, type SectionId } from "./nav";
-import { keptKey } from "./start";
+import { answerFor, keptKey } from "./start";
 import type { AppSettings, MarketId, PlainErrorInfo, RefreshResult } from "./generated/engine";
 
 export type { Page } from "./nav";
@@ -358,29 +358,32 @@ const KEPT_MAX = 60;
 /**
  * Data a page shows: loaded again when the app's data change (revision),
  * when the market changes, or when `deps` change. The last answer stays on
- * screen while the next one loads; with `keep` (the call and what it is
+ * screen while the next one loads, unless it is another house's (`account`:
+ * it is the same in every house); with `keep` (the call and what it is
  * asked for) also when the page is left and opened again on the same data,
  * so a plan that takes seconds to work out does not start from an empty page
  * every time.
  */
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?: boolean; keep?: string } = {}): Loaded<T> {
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?: boolean; keep?: string; account?: boolean } = {}): Loaded<T> {
   const app = store.app;
   const keep = opts.keep && app ? keptKey(app, opts.keep) : null;
-  const [data, setData] = useState<T | undefined>(() => (keep ? (kept.get(keep) as T | undefined) : undefined));
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [answer, setAnswer] = useState<{ value: T; where: string } | undefined>(undefined);
+  // How the last load ended, and for which house.
+  const [ended, setEnded] = useState<{ error: string | null; where: string } | null>(null);
+  const [asking, setAsking] = useState(true);
   const [tick, setTick] = useState(0);
   const seq = useRef(0);
   const marketKey = app ? `${app.market.region}/${app.market.ruleset}/${app.market.house}` : "";
+  const where = `${app?.demo}|${opts.account ? "" : marketKey}`;
   useEffect(() => {
     if (!app) return;
     const mine = ++seq.current;
-    setLoading(true);
+    setAsking(true);
     fn()
       .then((v) => {
         if (mine !== seq.current) return;
-        setData(v);
-        setError(null);
+        setAnswer({ value: v, where });
+        setEnded({ error: null, where });
         if (keep) {
           if (kept.size >= KEPT_MAX) kept.clear();
           kept.set(keep, v);
@@ -388,14 +391,18 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?
       })
       .catch((e: Error) => {
         if (mine !== seq.current) return;
-        setError(e.message);
+        setEnded({ error: e.message, where });
         if (!opts.quiet) store.failWith(e);
       })
       .finally(() => {
-        if (mine === seq.current) setLoading(false);
+        if (mine === seq.current) setAsking(false);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app?.revision, marketKey, app?.demo, tick, ...deps]);
+  const data = answerFor(where, answer, keep ? (kept.get(keep) as T | undefined) : undefined);
+  const error = ended?.where === where ? ended.error : null;
+  // (A house just chosen is loading from its first drawing.)
+  const loading = asking || ended?.where !== where;
   return useMemo(() => ({ data, error, loading, reload: () => setTick((n) => n + 1) }), [data, error, loading]);
 }
 

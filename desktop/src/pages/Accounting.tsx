@@ -51,11 +51,11 @@ export function AccountingPage() {
   const report = useLoad(() => {
     const r = range(days);
     return engine.profitAndLoss(r.from, r.to);
-  }, [days]);
+  }, [days], { account: true });
   const entries = useLoad(() => {
     const r = range(days);
     return engine.ledgerEntries(r.from, r.to);
-  }, [days]);
+  }, [days], { account: true });
   const reload = () => {
     report.reload();
     entries.reload();
@@ -536,7 +536,7 @@ function CraftResults(p: { days: number }) {
   const rows = useLoad(() => {
     const r = range(p.days);
     return engine.craftResults(r.from, r.to);
-  }, [p.days], { quiet: true });
+  }, [p.days], { quiet: true, account: true });
   const list = rows.data ?? [];
   if (!list.length) return null;
   const gap = (r: CraftResultInfo) => (r.expected_profit_of_sold === null ? null : r.realized - r.expected_profit_of_sold);

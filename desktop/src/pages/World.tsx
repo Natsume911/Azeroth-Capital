@@ -379,7 +379,7 @@ function SessionRow(p: { s: FarmSessionDto }) {
 /** «Dove farmare»: the places that pay the most a kill for the character, at this house's prices. */
 export function WhereToFarm() {
   const [characterId, setCharacterId] = useState<string | null>(null);
-  const characters = useLoad(() => engine.characters(), [], { quiet: true });
+  const characters = useLoad(() => engine.characters(), [], { quiet: true, account: true });
   const farm = useLoad<FarmIndexDto>(() => engine.farmIndex(market(), characterId), [characterId], { quiet: true, keep: `farm_index|${characterId}` });
   const [open, setOpen] = useState<string | null>(null);
   const f = farm.data;

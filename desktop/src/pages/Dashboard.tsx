@@ -30,10 +30,11 @@ import {
 } from "lucide-preact";
 import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { market, store, useLoad, useStore } from "../store";
+import { market, store, useLoad, useStore, type Loaded } from "../store";
 import { useDashboard, useStage } from "../dashboard";
 import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketRow, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo } from "../generated/engine";
 import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, OutcomeFigure, Panel, Segmented, Spinner, TileGrid, rangeScale } from "../components/ui";
+import { NoRows } from "../components/NoRows";
 import { TimeChart } from "../components/charts";
 import { bigMoves } from "../start";
 import { ConnectCard, MOVES_AMONG, PricesAlone, gameAction, movesHelp } from "./Connect";
@@ -83,14 +84,14 @@ function Unconnected(p: { d: Dashboard | undefined }) {
 function Overview(p: { d: Dashboard }) {
   const d = p.d;
   const [wealthDays, setWealthDays] = useState(30);
-  const gold = useLoad(() => engine.goldToday(dayStart()), [], { keep: "gold_today" });
+  const gold = useLoad(() => engine.goldToday(dayStart()), [], { keep: "gold_today", account: true });
   const trend = useLoad(() => engine.marketTrend(market()), [], { keep: "market_trend" });
   // The day's moves among what people really trade, as before the first character (PricesAlone).
   const movers = useLoad(async () => (await engine.marketTable(market(), "", "turnover", MOVES_AMONG, "", true)).rows, [], { quiet: true, keep: "traded" });
   const cooldowns = useLoad(() => engine.cooldowns(market()), [], { keep: "cooldowns" });
   const stock = useLoad(() => engine.stockAdvice(market()), [], { keep: "stock_advice" });
   const events = useLoad(() => engine.upcomingEvents(market()), [], { keep: "upcoming_events" });
-  const wealth = useLoad(() => engine.goldHistory(wealthDays), [wealthDays]);
+  const wealth = useLoad(() => engine.goldHistory(wealthDays), [wealthDays], { account: true });
 
   const eventList = events.data ?? [];
   const wealthPoints = wealth.data ?? [];
@@ -134,13 +135,13 @@ function Overview(p: { d: Dashboard }) {
       <div class="dx-columns">
         <div class="dx-column">
           {d.alerts.length > 0 && <AlertsPanel alerts={d.alerts} />}
-          <StockPanel stock={stock.data ?? []} />
+          <StockPanel stock={stock} />
           <TopCrafts d={d} />
           <CharactersPanel d={d} />
         </div>
         <div class="dx-column">
           <TopFlips d={d} />
-          <CooldownPanel cooldowns={cooldowns.data ?? []} />
+          <CooldownPanel cooldowns={cooldowns} />
           <TrendPanel trend={trend.data ?? null} movers={movers.data ?? null} />
         </div>
       </div>
@@ -319,15 +320,18 @@ function WealthPanel(p: { points: MoneyPoint[]; days: number; onDays: (d: number
 // ---------------------------------------------------------------- panels
 
 /** What to do with the materials the characters own. */
-function StockPanel(p: { stock: StockAdviceInfo[] }) {
-  const stockScale = rangeScale(p.stock.slice(0, 4).map((a) => a.outcome));
+function StockPanel(p: { stock: Loaded<StockAdviceInfo[]> }) {
+  const stock = p.stock.data ?? [];
+  const stockScale = rangeScale(stock.slice(0, 4).map((a) => a.outcome));
   return (
     <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.openProduction("stock")}>{L("Apri Professioni", "Open Professions")}</GoldLink>}>
-      {p.stock.length === 0 ? (
-        <EmptyLine text={L("Nessuna scorta letta dall'addon.", "No stock read by the addon.")} action={gameAction()} />
+      {stock.length === 0 ? (
+        <NoRows of={p.stock} prices>
+          <EmptyLine text={L("Nessuna scorta letta dall'addon.", "No stock read by the addon.")} action={gameAction()} />
+        </NoRows>
       ) : (
         <div class="dx-list dx-rows">
-          {p.stock.slice(0, 4).map((a) => (
+          {stock.slice(0, 4).map((a) => (
             <StockRow key={a.item_id} a={a} scale={stockScale} />
           ))}
         </div>
@@ -405,19 +409,22 @@ function Movers(p: { title: string; list: MarketRow[] }) {
   );
 }
 
-function CooldownPanel(p: { cooldowns: CooldownInfo[] }) {
+function CooldownPanel(p: { cooldowns: Loaded<CooldownInfo[]> }) {
+  const cooldowns = p.cooldowns.data ?? [];
   return (
     <Panel title={L("Tempi di ricarica delle professioni", "Profession cooldowns")}>
-      {p.cooldowns.length === 0 ? (
-        <div class="dx-callout muted dx-1line" title={L(
-            "Nessuna ricetta con tempo di ricarica conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.",
-            "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account.",
-          )}>
-          {L("Nessuna ricetta con tempo di ricarica conosciuta.", "No known recipe with a cooldown.")}
-        </div>
+      {cooldowns.length === 0 ? (
+        <NoRows of={p.cooldowns}>
+          <div class="dx-callout muted dx-1line" title={L(
+              "Nessuna ricetta con tempo di ricarica conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.",
+              "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account.",
+            )}>
+            {L("Nessuna ricetta con tempo di ricarica conosciuta.", "No known recipe with a cooldown.")}
+          </div>
+        </NoRows>
       ) : (
         <div class="dx-list">
-          {p.cooldowns.slice(0, 6).map((c, n) => {
+          {cooldowns.slice(0, 6).map((c, n) => {
             // Never seen in the profession window: Battle.net knows the
             // recipe, not when it was last used.
             const unknown = c.ready && c.ready_at === null;
@@ -454,15 +461,18 @@ function CooldownPanel(p: { cooldowns: CooldownInfo[] }) {
 }
 
 function TopCrafts(p: { d: Dashboard }) {
+  const dash = useDashboard();
   return (
     <Panel title={L("Creazioni migliori", "Best crafts")} trailing={<GoldLink onClick={() => store.openProduction("lab")}>{L("Apri Professioni", "Open Professions")}</GoldLink>}>
       {p.d.top_crafts.length === 0 ? (
-        <div
-          class="dx-callout muted dx-1line"
-          title={L("Nessuna creazione redditizia con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.")}
-        >
-          {L("Nessuna creazione redditizia con le ricette note.", "No profitable craft with known recipes.")}
-        </div>
+        <NoRows of={dash} prices>
+          <div
+            class="dx-callout muted dx-1line"
+            title={L("Nessuna creazione redditizia con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.")}
+          >
+            {L("Nessuna creazione redditizia con le ricette note.", "No profitable craft with known recipes.")}
+          </div>
+        </NoRows>
       ) : (
         <div class="dx-list divided">
           {p.d.top_crafts.map((c) => (
@@ -487,11 +497,14 @@ function TopCrafts(p: { d: Dashboard }) {
 }
 
 function TopFlips(p: { d: Dashboard }) {
+  const dash = useDashboard();
   const scale = rangeScale(p.d.top_flips.map((f) => f.outcome));
   return (
     <Panel title={L("Occasioni d'acquisto", "Buying opportunities")} trailing={<GoldLink onClick={() => store.go("trading")}>{L("Apri Occasioni", "Open Bargains")}</GoldLink>}>
       {p.d.top_flips.length === 0 ? (
-        <div class="dx-callout muted">{L("Nessuna occasione sopra le soglie impostate.", "No opportunity above your thresholds.")}</div>
+        <NoRows of={dash} prices>
+          <div class="dx-callout muted">{L("Nessuna occasione sopra le soglie impostate.", "No opportunity above your thresholds.")}</div>
+        </NoRows>
       ) : (
         <div class="dx-list divided">
           {p.d.top_flips.map((f) => (

@@ -14,6 +14,7 @@ import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type CharacterSheetInfo, type SheetSlotInfo, type UpgradeInfo } from "../generated/engine";
 import { Chip, Coins, EmptyState, HelpTip, ItemIcon, MetricTile, MoneyField, Panel, Select, Spinner, TileGrid, iconUrl } from "../components/ui";
+import { NoRows } from "../components/NoRows";
 import { gameAction } from "./Connect";
 import { CharacterPicker } from "./Crafting";
 import "./Character.css";
@@ -37,17 +38,15 @@ export function CharacterPage() {
       </div>
       {s ? (
         <Sheet s={s} />
-      ) : sheet.data === null || (sheet.error && !sheet.loading) ? (
-        <EmptyState art="shield"
-          icon={SquareUser}
-          title={L("Nessun personaggio", "No character")}
-          message={L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats.")}
-          action={gameAction()}
-        />
       ) : (
-        <div class="empty">
-          <Spinner />
-        </div>
+        <NoRows of={sheet} sheet failed={L("La scheda del personaggio non si è caricata.", "The character sheet did not load.")}>
+          <EmptyState art="shield"
+            icon={SquareUser}
+            title={L("Nessun personaggio", "No character")}
+            message={L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats.")}
+            action={gameAction()}
+          />
+        </NoRows>
       )}
     </div>
   );

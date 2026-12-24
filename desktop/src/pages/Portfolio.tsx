@@ -7,9 +7,10 @@ import { Banknote, CircleDollarSign, ClockExclamationPoint, Droplet, Info, Packa
 import { call } from "../bridge";
 import { L, Lf, isOne } from "../i18n";
 import * as Fmt from "../format";
-import { act, store, useLoad, useStore } from "../store";
+import { act, store, useLoad, useStore, type Loaded } from "../store";
 import { engine, type CharacterSummary, type OwnAuctionInfo, type Position } from "../generated/engine";
 import { byNum, byText, Chip, Coins, Confirm, EmptyLine, ItemIcon, MetricTile, Panel, RowMenu, Table, TileGrid, type Column } from "../components/ui";
+import { NoRows } from "../components/NoRows";
 import { useDashboard } from "../dashboard";
 import { hasCharacter } from "../start";
 import { ConnectCard, gameAction } from "./Connect";
@@ -110,14 +111,16 @@ function auctionColumns(): Column<OwnAuctionInfo>[] {
   ];
 }
 
-function Auctions(p: { auctions: OwnAuctionInfo[] }) {
-  const auctions = p.auctions;
+function Auctions(p: { auctions: Loaded<OwnAuctionInfo[]> }) {
+  const auctions = p.auctions.data ?? [];
   if (!auctions.length) {
     return (
-      <EmptyLine
-        text={L("Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload.", "No auctions recorded: open the auction house in game with the addon enabled, then /reload.")}
-        action={gameAction()}
-      />
+      <NoRows of={p.auctions}>
+        <EmptyLine
+          text={L("Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload.", "No auctions recorded: open the auction house in game with the addon enabled, then /reload.")}
+          action={gameAction()}
+        />
+      </NoRows>
     );
   }
   // Auctions in a house whose prices are not downloaded: say which, with the switch.
@@ -188,7 +191,7 @@ function CharacterRow(p: { c: CharacterSummary }) {
 export function PortfolioPage() {
   const { app } = useStore();
   const { data } = useDashboard();
-  const characters = useLoad(() => engine.characters(), []);
+  const characters = useLoad(() => engine.characters(), [], { account: true });
   // The characters answer before the dashboard: no zeros while it is awaited.
   if (!characters.data) return <div class="page" />;
   if (app?.demo || hasCharacter({ characters: characters.data })) return <Holdings />;
@@ -201,7 +204,7 @@ export function PortfolioPage() {
 
 function Holdings() {
   const portfolio = useLoad(() => engine.portfolio(), []);
-  const characters = useLoad(() => engine.characters(), []);
+  const characters = useLoad(() => engine.characters(), [], { account: true });
   const auctions = useLoad(() => engine.ownAuctions(), []);
   const p = portfolio.data;
   const chars = characters.data ?? [];
@@ -269,7 +272,7 @@ function Holdings() {
           'Buyers take the cheapest units first: "ahead of you" are the units that sell before yours. The chance of selling before expiry uses the daily sales pace (Poisson model). Auctions update when you open the auction house in game.',
         )}
       >
-        <Auctions auctions={auctions.data ?? []} />
+        <Auctions auctions={auctions} />
       </Panel>
       <Panel title={L("Personaggi", "Characters")}>
         {chars.length > 0 ? (
@@ -279,10 +282,12 @@ function Holdings() {
             ))}
           </div>
         ) : (
-          <EmptyLine
-            text={L("Collega l'account Battle.net o importa i personaggi dal gioco.", "Link your Battle.net account or import characters from the game.")}
-            action={{ title: L("Impostazioni", "Settings"), run: () => store.openSettings("battlenet") }}
-          />
+          <NoRows of={characters}>
+            <EmptyLine
+              text={L("Collega l'account Battle.net o importa i personaggi dal gioco.", "Link your Battle.net account or import characters from the game.")}
+              action={{ title: L("Impostazioni", "Settings"), run: () => store.openSettings("battlenet") }}
+            />
+          </NoRows>
         )}
       </Panel>
     </div>

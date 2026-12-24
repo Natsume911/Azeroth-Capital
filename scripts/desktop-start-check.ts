@@ -6,7 +6,7 @@
 //
 //   (cd desktop && npx vite build --ssr ../scripts/desktop-start-check.ts --outDir /tmp/start-check)
 //   node /tmp/start-check/desktop-start-check.js
-import { asksToShare, bigMoves, connectStep, hasCharacter, keptKey, pricesStep, regionGuess, setupNeed, stage, type StartFacts } from "../desktop/src/start";
+import { answerFor, asksToShare, bigMoves, connectStep, emptyList, hasCharacter, keptKey, pricesStep, regionGuess, setupNeed, stage, type StartFacts } from "../desktop/src/start";
 import { clockStretches } from "../desktop/src/clock";
 import { coins, farmRate, gold, money, parseMoney, staleNames } from "../desktop/src/format";
 import { deadlineToEdit, endOfDay, entryNeeds, goalNeeds } from "../desktop/src/forms";
@@ -241,6 +241,28 @@ eq(staleNames(["Liraen: auctions", "Liraen: bags", "Dara: bank", "Liraen: mail"]
     eq(parseMoney(money(12_345_678)), 12_345_678, `${code}: gold, silver and copper`);
   }
   setLang("en");
+}
+
+// ---- a list without rows says "nothing to do" only when it is known
+{
+  const at = (data: unknown, loading: boolean, error: string | null = null) => ({ data, loading, error });
+  eq(emptyList(at(undefined, true), "in"), "loading", "the answer is on its way");
+  eq(emptyList(at(undefined, false, "no"), "in"), "failed", "the answer failed");
+  eq(emptyList(at([], false, "no"), "in"), "failed", "a new answer failed: the old one is not today's");
+  eq(emptyList(at(undefined, true, "no"), "in"), "loading", "tried again");
+  eq(emptyList(at([], false), "missing"), "prices", "no prices to work it out from");
+  eq(emptyList(at([], false), "coming"), "loading", "the prices are being downloaded");
+  eq(emptyList(at([], false), "failed"), "failed", "whether there are prices is not known");
+  eq([emptyList(at([], false), "in"), emptyList(at(null, false), "in"), emptyList(at([], true), "in")], ["none", "none", "none"], "really none, also while it is asked again");
+}
+
+// ---- another house chosen: nothing of the one before is shown for it
+{
+  const alliance = { value: "alliance's plan", where: "false|eu/normal/alliance" };
+  eq(answerFor("false|eu/normal/alliance", alliance, undefined), "alliance's plan", "the same house: the last answer stays while the next one loads");
+  eq(answerFor("false|eu/normal/horde", alliance, undefined), undefined, "another house: nothing until its answer comes");
+  eq(answerFor("false|eu/normal/horde", alliance, "horde's plan"), "horde's plan", "or what was kept for it");
+  eq(answerFor("true|eu/normal/alliance", alliance, undefined), undefined, "the demo's house is another one");
 }
 
 // ---- a form's button waits for what is missing, and says it

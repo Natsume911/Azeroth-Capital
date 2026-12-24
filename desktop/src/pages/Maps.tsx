@@ -26,7 +26,7 @@ interface MapState {
 export function MapsPage() {
   const { app } = useStore();
   const hasGameRoot = !!app?.wow_folder;
-  const zones = useLoad(() => engine.zones(), []);
+  const zones = useLoad(() => engine.zones(), [], { account: true });
   const [zone, setZone] = useState<string | null>(null);
   const [kind, setKind] = useState<string | null>(null);
   /** On the loop (default) or the whole zone. */

@@ -61,8 +61,8 @@ export function SettingsPage() {
   const { app, nav } = useStore();
   const settings = store.settings();
   const dashboard = useDashboard();
-  const diagnostics = useLoad(() => engine.addonDiagnostics(), [], { quiet: true });
-  const characters = useLoad(() => engine.characters(), [], { quiet: true });
+  const diagnostics = useLoad(() => engine.addonDiagnostics(), [], { quiet: true, account: true });
+  const characters = useLoad(() => engine.characters(), [], { quiet: true, account: true });
   if (!app || !settings) return <div class="page" />;
   const tab: Tab = (TABS as string[]).includes(nav.settingsTab) ? (nav.settingsTab as Tab) : "generale";
   const open = (t: Tab) => store.setNav({ settingsTab: t });
@@ -1067,7 +1067,7 @@ function tableLabel(table: string): string | null {
 
 function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
   const { app, s } = p;
-  const stats = useLoad(() => engine.databaseStats(), [], { quiet: true });
+  const stats = useLoad(() => engine.databaseStats(), [], { quiet: true, account: true });
   const [tables, setTables] = useState(false);
   const rows = (stats.data ?? []).reduce((n, t) => n + t.rows, 0);
   const keysNeeded = s.source === "blizzard" && !app.has_credentials;
@@ -1240,7 +1240,7 @@ function megabytesOf(bytes: number): string {
 
 /** The copies of the data kept beside it (the last seven): one before every update of the data, one a day, one before a restore. Restore asks first. */
 function BackupsGroup(p: { demo: boolean }) {
-  const list = useLoad(() => engine.backups(), [], { quiet: true });
+  const list = useLoad(() => engine.backups(), [], { quiet: true, account: true });
   const [chosen, setChosen] = useState<BackupEntryInfo | null>(null);
   const copies = list.data ?? [];
   return (
@@ -1299,7 +1299,7 @@ function BattleNetTab(p: { app: AppState; linked: number | null }) {
   const [clientSecret, setClientSecret] = useState("");
   const [savedId, setSavedId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
-  const redirect = useLoad(() => engine.battlenetRedirectUri(), [], { quiet: true });
+  const redirect = useLoad(() => engine.battlenetRedirectUri(), [], { quiet: true, account: true });
   useEffect(() => {
     void call<string | null>("app.credentials_id").then(setSavedId).catch(() => undefined);
   }, [app.has_credentials]);
@@ -1651,7 +1651,7 @@ const WORLD_URL = "https://github.com/JIVESCORP/eg-link-output-wowf";
 
 /** The world catalogue: its credit (the licence asks for it), how old it is and what it holds. */
 function WorldSourceRow() {
-  const status = useLoad(() => engine.worldStatus(), [], { quiet: true });
+  const status = useLoad(() => engine.worldStatus(), [], { quiet: true, account: true });
   const w = status.data;
   const held = w && w.sources > 0
     ? Lf(

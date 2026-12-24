@@ -63,6 +63,26 @@ export function pricesStep(f: StartFacts): "in" | "coming" | "missing" {
 }
 
 /**
+ * Why a list has no rows, before a page may say that there is nothing to
+ * do: its answer is on its way (or the prices are), it failed, this house
+ * has no prices to work it out from, or there really is none.
+ */
+export function emptyList(l: { data: unknown; error: string | null; loading: boolean }, prices: "in" | "coming" | "missing" | "failed"): "loading" | "failed" | "prices" | "none" {
+  if (l.data === undefined || l.error !== null) return l.loading ? "loading" : "failed";
+  if (prices === "in") return "none";
+  return prices === "coming" ? "loading" : prices === "missing" ? "prices" : "failed";
+}
+
+/**
+ * What a load shows now: its last answer when it is for the house in use,
+ * else the one kept for that house, else nothing. The old house's figures
+ * never stand under the new one's name, not even while the new ones come.
+ */
+export function answerFor<T>(where: string, last: { value: T; where: string } | undefined, kept: T | undefined): T | undefined {
+  return last?.where === where ? last.value : kept;
+}
+
+/**
  * The setup step a page may name as the next move of a player who has a
  * character: never while the answer is not in, never the prices while they
  * are being downloaded.

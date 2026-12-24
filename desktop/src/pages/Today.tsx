@@ -22,12 +22,13 @@ import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { deadlineToEdit, endOfDay, goalNeeds } from "../forms";
-import { act, market, store, useLoad, useStore, type DetailMode } from "../store";
+import { act, market, store, useLoad, useStore, type DetailMode, type Loaded } from "../store";
 import { startFacts, useDashboard, useStage } from "../dashboard";
 import { setupNeed } from "../start";
 import { engine, type DataQualityInfo, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
 import { Chip, Disclosure, EmptyLine, HelpTip, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale, link } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { NoRows } from "../components/NoRows";
 import { ConnectCard, PricesAlone, connectGame } from "./Connect";
 import { GoldLink, StockRow, countdown, dayStart, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
 import { GoalPlanBody, ProfessionPicker, choiceKey, goalPlanHelp, saveProfessionGoal, type GoalKind } from "./GoalPlan";
@@ -57,7 +58,7 @@ function DayPage() {
   const stock = useLoad(() => engine.stockAdvice(market()), [], { quiet: true, keep: "stock_advice" });
   const deals = useLoad(() => engine.trading(market(), null), [], { quiet: true, keep: "trading" });
   const events = useLoad(() => engine.upcomingEvents(market()), [], { quiet: true, keep: "upcoming_events" });
-  const goldToday = useLoad(() => engine.goldToday(dayStart()), [], { quiet: true, keep: "gold_today" });
+  const goldToday = useLoad(() => engine.goldToday(dayStart()), [], { quiet: true, keep: "gold_today", account: true });
   const { data: dashboard, loading: dashboardLoading } = useDashboard();
   const reset = useLoad(() => engine.resetStock(market()), [], { quiet: true, keep: "reset_stock" });
   /** Loaded once (a reload keeps the last answer on screen). */
@@ -82,8 +83,8 @@ function DayPage() {
       <CyclePanel plan={plan} loaded={done(today)} />
 
       <div class="dx-pair">
-        <DealsPanel deals={deals.data ?? null} loaded={done(deals)} />
-        <StockPanel stock={stock.data ?? []} loaded={done(stock)} />
+        <DealsPanel deals={deals} />
+        <StockPanel stock={stock} />
       </div>
 
       <GoalPanel />
@@ -1348,22 +1349,21 @@ function sellText(lines: PlanLineInfo[]): string {
 
 // ------------------------------------------------------------- bargains
 
-function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
-  const vendor = (p.deals?.vendor_flips ?? []).slice(0, 2);
-  const flips = (p.deals?.flips ?? []).slice(0, 3 - vendor.length);
+function DealsPanel(p: { deals: Loaded<TradingView> }) {
+  const deals = p.deals.data;
+  const vendor = (deals?.vendor_flips ?? []).slice(0, 2);
+  const flips = (deals?.flips ?? []).slice(0, 3 - vendor.length);
   // Room left: goods from a merchant, then gear to disenchant some character can.
-  const resales = (p.deals?.merchant_resales ?? []).slice(0, Math.max(0, 3 - vendor.length - flips.length));
-  const skill = p.deals?.enchanting ?? null;
-  const de = (p.deals?.disenchant_deals ?? []).filter((d) => skill !== null && skill >= d.skill).slice(0, Math.max(0, 3 - vendor.length - flips.length - resales.length));
+  const resales = (deals?.merchant_resales ?? []).slice(0, Math.max(0, 3 - vendor.length - flips.length));
+  const skill = deals?.enchanting ?? null;
+  const de = (deals?.disenchant_deals ?? []).filter((d) => skill !== null && skill >= d.skill).slice(0, Math.max(0, 3 - vendor.length - flips.length - resales.length));
   const scale = rangeScale(flips.map((f) => f.outcome));
   return (
     <Panel title={L("Occasioni di oggi", "Today's bargains")} trailing={<GoldLink onClick={() => store.go("trading")}>{L("Tutte", "All")}</GoldLink>}>
       {vendor.length === 0 && flips.length === 0 && resales.length === 0 && de.length === 0 ? (
-        p.loaded ? (
+        <NoRows of={p.deals} prices>
           <EmptyLine text={L("Nessuna occasione sicura adesso.", "No safe bargain right now.")} action={{ title: L("Apri Occasioni", "Open Bargains"), run: () => store.go("trading") }} />
-        ) : (
-          <div class="dx-callout muted">…</div>
-        )
+        </NoRows>
       ) : (
         <div class="dx-list dx-rows">
           {vendor.map((v) => (
@@ -1434,13 +1434,15 @@ function Line(p: { id: number; item: string; name: string; text: string; profit:
 
 // ---------------------------------------------------------------- stock
 
-function StockPanel(p: { stock: StockAdviceInfo[]; loaded: boolean }) {
-  const useful = p.stock.filter((a) => a.action !== "keep").slice(0, 3);
+function StockPanel(p: { stock: Loaded<StockAdviceInfo[]> }) {
+  const useful = (p.stock.data ?? []).filter((a) => a.action !== "keep").slice(0, 3);
   const scale = rangeScale(useful.map((a) => a.outcome));
   return (
     <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.openProduction("stock")}>{L("Tutte", "All")}</GoldLink>}>
       {useful.length === 0 ? (
-        <div class="dx-callout muted">{p.loaded ? L("Niente da fare con quello che hai in borsa, banca e posta.", "Nothing to do with what is in your bags, bank and mail.") : "…"}</div>
+        <NoRows of={p.stock} prices>
+          <div class="dx-callout muted">{L("Niente da fare con quello che hai in borsa, banca e posta.", "Nothing to do with what is in your bags, bank and mail.")}</div>
+        </NoRows>
       ) : (
         <div class="dx-list dx-rows">
           {useful.map((a) => (
