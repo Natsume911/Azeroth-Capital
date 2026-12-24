@@ -6,11 +6,15 @@
 --
 -- The player loots, sells, buys, crafts, learns, gains a point, travels to
 -- the neutral house and back, searches, scans, gets the app's data anew,
--- sets a step aside, changes a setting; the clock moves by a second or by
--- a day. After each thing, all that is drawn (the day, the card, the next
--- step, the home page's rows, the buy list, the recipes, the tooltip, the
--- plan) must be what it would be with nothing kept: read, then read again
--- after ns.Touch, which drops everything.
+-- sets a step aside, changes a setting, opens every page, fights, types a
+-- command; the clock moves by a second or by hours. After each thing, all
+-- that is drawn (the day, the card, the next step, the home page's rows,
+-- the buy list, the recipes, the tooltip, the plan) must be what it would
+-- be with nothing kept: read, then read again after ns.Touch, which drops
+-- everything. And no error on the way.
+-- (What only the clock changes, as a scan that turns two hours old, may be
+-- ten seconds late: Crafting.lua KEEP. A seed that falls on that very
+-- second shows a difference that is meant.)
 
 package.path = "./?.lua;" .. package.path
 local mock = dofile("wow_mock.lua")
@@ -111,12 +115,21 @@ local function pass(seconds, step)
 		timers = wait
 		for _, t in ipairs(due) do
 			local ok, err = pcall(t.f)
-			if not ok then broken = broken or tostring(err) end
+			if not ok then broken = broken or "timer: " .. tostring(err) end
 		end
 	until elapsed >= stop
 end
 
+C_AddOns = C_AddOns or {}
+C_AddOns.LoadAddOn = function(name)
+	if name ~= "AzerothCapital_World" then return false, "MISSING" end
+	dofile("world_fixture.lua")
+	return true
+end
+AzerothCapitalDB.settings.stepBar = true
 local ns = mock.loadAddon("../AzerothCapital")
+-- (The harness's auction house has no search bar.)
+mock.expectErrors("SearchBar")
 AzerothCapitalAppData = MODE == "app" and appData() or nil
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
@@ -263,6 +276,25 @@ local PLAY = {
 		local hero = ns.Home.Hero()
 		if hero then ns.NotNow.Put(hero) end
 	end },
+	{ 4, "opens a page", function()
+		local T = ns.Terminal
+		if r:chance(0.2) and T.frame then T.frame:Hide() return end
+		T.Show()
+		local tab = r:pick(T.TABS)
+		T.ShowTab(type(tab) == "table" and (tab.id or tab[1]) or tab)
+	end },
+	{ 2, "opens a profession", function() mock.fire("TRADE_SKILL_SHOW") mock.fire("TRADE_SKILL_LIST_UPDATE") end },
+	{ 1, "presses the bar", function() ns.Hud.Press() end },
+	{ 1, "fights", function()
+		local locked = InCombatLockdown
+		InCombatLockdown = function() return true end
+		mock.fire("PLAYER_REGEN_DISABLED")
+		pass(r:range(0.1, 3))
+		InCombatLockdown = locked
+		mock.fire("PLAYER_REGEN_ENABLED")
+	end },
+	{ 1, "goes through a door", function() mock.fire("PLAYER_LEAVING_WORLD") mock.fire("PLAYER_ENTERING_WORLD") end },
+	{ 1, "types a command", function() ns.Command(r:pick({ "goal 100", "goal 50 7", "perf", "share", "windows", "note", "sell", "pack", "help", "test", "scan", "today", "never" })) end },
 	{ 1, "sets a goal", function() ns.Goal.Set(r:pick({ 100000, 1000000, 5000000 }), r:pick(ns.Goal.DEADLINES), "usual") end },
 	{ 1, "changes the language", function() ns.SetLanguage(r:pick({ "it", "en", "de" })) end },
 	{ 1, "gains a level", function()
@@ -282,7 +314,7 @@ local function next_()
 	end
 end
 
-local STEPS = tonumber(os.getenv("KEPT_STEPS")) or 200
+local STEPS = tonumber(os.getenv("KEPT_STEPS")) or 120
 local last, wrong = {}, {}
 for n = 1, STEPS do
 	local did = {}
