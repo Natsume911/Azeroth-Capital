@@ -22,6 +22,9 @@ This page says how every figure is worked out. The code is in
   faction** in the same ruleset, with the goods handed over through a
   Blackwater auction. The app knows of that character when the addon has
   seen it.
+- Blackwater's houses stand in Stranglethorn, Tanaris and Winterspring. A
+  character too low for the easiest of the three is not told to trade there
+  (`world::blackwater_in_reach`; in game `W.BlackwaterFor`, the same rule).
 - A trade is **direct** (one character does it all), **with another
   character** (it takes the hand-off) or **out of reach** (no character of
   the other faction). Out-of-reach trades are listed after the others, with

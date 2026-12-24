@@ -213,6 +213,12 @@ do
 	check(e and has(ns.NativeAuction.PurposeTag(e), "for your raids") and has(ns.NativeAuction.ChipText(e), "Flask of Supreme Power ×6 max 80s"), "its tag on the chip: " .. tostring(e and ns.NativeAuction.ChipText(e)))
 	local verdict = ns.Native.Verdict(FLASK)
 	check(verdict and verdict.kind == "buy" and has(verdict.text, "Buy up to 6, max 80s") and has(verdict.detail, "raid nights"), "and the flask's tooltip says so: " .. tostring(verdict and verdict.text))
+	-- Bought and still in the mailbox: it counts as held at once.
+	ns.Queue.Record(FLASK, 4, 26000)
+	e = line()
+	check(e and e.need == 2, "four bought, two to go: " .. tostring(e and e.need))
+	table.remove(ns.Queue.Log().log)
+	ns.Touch()
 	mock.player.money = 26000
 	mock.now = mock.now + 1
 	mock.fire("PLAYER_MONEY")
