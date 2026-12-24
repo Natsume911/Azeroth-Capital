@@ -272,11 +272,16 @@ export function timesInTen(n: number, verb: string): string {
 
 /**
  * Parses `250g`, `12g 50s`, `1,5g`, `34s`, `5c` or plain copper; the
- * language's coin letters too (`12po 50pa` in French, `5k` in German).
+ * language's coin letters too (`12po 50pa` in French, `5k` in German). What
+ * the app writes reads back: spaces of any kind between digits group them,
+ * and so does a separator followed by exactly three digits (`1,234g` and
+ * `1.234g` are 1 234 gold). Null: not an amount. The engine reads the same
+ * (capital-core money.rs `parse_money`): the table both are checked on is
+ * fixtures/money.tsv.
  */
 export function parseMoney(text: string): number | null {
   const k = coinLetters();
-  let t = text.trim().toLowerCase().replace(/\s+/g, " ");
+  let t = text.toLowerCase().replace(/\s+/g, "");
   // The language's letters as the game's g, s and c, the longest first (`po` before `p`).
   const letters: [string, string][] = [
     [k.gold.toLowerCase(), "g"],
@@ -286,22 +291,44 @@ export function parseMoney(text: string): number | null {
   if (letters.some(([from, to]) => from !== to)) {
     const swap = new Map(letters);
     const alternatives = [...swap.keys()].sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    t = t.replace(new RegExp(`(\\d)\\s*(${alternatives.join("|")})(?![a-z])`, "g"), (_, d: string, l: string) => d + (swap.get(l) ?? l));
+    t = t.replace(new RegExp(`(\\d)(${alternatives.join("|")})(?![a-z])`, "g"), (_, d: string, l: string) => d + (swap.get(l) ?? l));
   }
-  if (!t) return null;
-  if (/^-?\d+$/.test(t)) return parseInt(t, 10);
-  const decimal = t.match(/^(-?\d+(?:[.,]\d+)?)\s*g$/);
-  if (decimal) return Math.round(parseFloat(decimal[1].replace(",", ".")) * 10_000);
-  const re = /(\d+)\s*([gsc])/g;
+  if (/^\d+$/.test(t)) return copperOf(parseInt(t, 10));
+  if (!/^(?:[\d.,]+[gsc])+$/.test(t)) return null;
+  const factors: Record<string, number> = { g: 10_000, s: 100, c: 1 };
   let total = 0;
-  let matched = "";
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(t))) {
-    const n = parseInt(m[1], 10);
-    total += m[2] === "g" ? n * 10_000 : m[2] === "s" ? n * 100 : n;
-    matched += m[0];
+  for (const [, digits, unit] of t.matchAll(/([\d.,]+)([gsc])/g)) {
+    const factor = factors[unit];
+    const units = factor ? parseUnits(digits, factor) : null;
+    if (units === null) return null;
+    total += units;
+    // Each coin once.
+    delete factors[unit];
   }
-  return matched.replace(/\s/g, "") === t.replace(/\s/g, "") && matched ? total : null;
+  return copperOf(total);
+}
+
+/** An amount a number holds exactly, else null. */
+const copperOf = (n: number) => (Number.isSafeInteger(n) ? n : null);
+
+/**
+ * A typed number of units worth `factor` copper each. The last separator is
+ * the decimal point when it differs from the others or no three digits
+ * follow it; every other one groups thousands. (`0.125` is not a grouped
+ * number: none begins with a zero.) As money.rs `parse_units`.
+ */
+function parseUnits(typed: string, factor: number): number | null {
+  const groups = typed.split(/[.,]/);
+  const separators = [...typed.replace(/\d/g, "")];
+  const last = groups[groups.length - 1];
+  const point = separators.length === 1 ? last.length !== 3 || groups[0] === "" || groups[0] === "0" : separators[0] !== separators.at(-1);
+  const decimals = point ? groups.pop()! : "";
+  if (point && !decimals) return null;
+  const grouped = separators.slice(0, groups.length - 1);
+  if (grouped.length > 0 && !(/^[1-9]\d{0,2}$/.test(groups[0]) && groups.slice(1).every((g) => g.length === 3) && grouped.every((c) => c === grouped[0]))) return null;
+  const whole = groups.join("");
+  if (!whole && !point) return null;
+  return Number(whole) * factor + (point ? Math.round(Number(`0.${decimals}`) * factor) : 0);
 }
 
 /** A number with the locale's separators and exactly `digits` decimals: `26,3` in Italian. */

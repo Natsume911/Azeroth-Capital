@@ -30,7 +30,8 @@ export function CharacterPage() {
         {s && <RolePicker s={s} reload={sheet.reload} />}
         <label class="row ch-label">
           <span class="muted">{L("Budget", "Budget")}</span>
-          <MoneyField value={budget} onChange={setBudget} placeholder={L("oro del personaggio", "the character's gold")} label={L("Budget", "Budget")} width={190} />
+          {/* (A text that cannot be read keeps the last budget: none would be all the gold.) */}
+          <MoneyField value={budget} onChange={(v, bad) => !bad && setBudget(v)} placeholder={L("oro del personaggio", "the character's gold")} label={L("Budget", "Budget")} width={190} />
         </label>
         {sheet.loading && s && <Spinner />}
       </div>

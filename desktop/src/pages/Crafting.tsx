@@ -542,6 +542,8 @@ function CraftDetail(p: { craft: Craft }) {
 function Planner(p: { characterId: string | null }) {
   const { app, nav } = useStore();
   const [budget, setBudget] = useState<number | null>(null);
+  // A budget that cannot be read: the button waits, rather than plan on all the gold.
+  const [refused, setRefused] = useState(false);
   const [includeBank, setIncludeBank] = useState(true);
   // Built again when the data or the character change, or on "Build plan".
   // What fails is said in place of the plan: before the first prices are in
@@ -589,7 +591,16 @@ function Planner(p: { characterId: string | null }) {
     <>
       {/* The budget, the stock it may use, and the button that builds the plan, side by side. */}
       <div class="row wrap cr-planner-bar">
-        <MoneyField value={budget} onChange={setBudget} placeholder={L("Budget (vuoto = tutto l'oro)", "Budget (empty = all gold)")} width={230} />
+        <MoneyField
+          value={budget}
+          live
+          onChange={(v, bad) => {
+            setBudget(v);
+            setRefused(bad);
+          }}
+          placeholder={L("Budget (vuoto = tutto l'oro)", "Budget (empty = all gold)")}
+          width={230}
+        />
         <span
           title={L(
             "Conta anche ciò che hai in banca, nella posta e gli acquisti in arrivo, come l'esportazione per il gioco.",
@@ -598,7 +609,7 @@ function Planner(p: { characterId: string | null }) {
         >
           <Toggle checked={includeBank} onChange={setIncludeBank} label={L("Usa banca e posta", "Use bank and mail")} />
         </span>
-        <button class="btn primary" onClick={() => plan.reload()}>
+        <button class="btn primary" disabled={refused} onClick={() => plan.reload()}>
           {L("Calcola piano", "Build plan")}
         </button>
         {plan.loading && <Spinner />}

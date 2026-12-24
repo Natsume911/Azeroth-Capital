@@ -21,6 +21,7 @@ import type { LucideIcon } from "lucide-preact";
 import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
+import { deadlineToEdit, endOfDay, goalNeeds } from "../forms";
 import { act, market, store, useLoad, useStore, type DetailMode } from "../store";
 import { startFacts, useDashboard, useStage } from "../dashboard";
 import { setupNeed } from "../start";
@@ -1685,15 +1686,16 @@ function GoalPanel() {
     setKind(plan ? "profession" : "gold");
     setPicked(plan ? `${plan.character_id}|${plan.profession}` : "");
     setAmount(kept?.goal ?? null);
-    setDate(dateField(plan?.deadline ?? kept?.deadline ?? Date.now() / 1000 + 14 * 86_400));
+    setDate(dateField(deadlineToEdit(plan?.deadline ?? kept?.deadline, Date.now() / 1000)));
     setEditing(true);
   };
   const professions = (choices.data ?? []).filter((c) => c.kind === "profession");
   const choice = professions.find((c) => choiceKey(c) === picked) ?? professions[0] ?? null;
+  // What is still missing: said by the button, which waits for it.
+  const needs = goalNeeds({ kind, amount, profession: !!choice, date, now: Date.now() / 1000 });
   const save = async () => {
-    // The end of the chosen day, local time.
-    const deadline = Math.floor(new Date(`${date}T23:59:00`).getTime() / 1000);
-    if (!(deadline > Date.now() / 1000)) return;
+    if (needs) return;
+    const deadline = endOfDay(date);
     if (kind === "profession") {
       if (choice && (await saveProfessionGoal(choice, deadline))) {
         setEditing(false);
@@ -1701,7 +1703,6 @@ function GoalPanel() {
       }
       return;
     }
-    if (!amount || amount <= 0) return;
     if (await saveGoal(amount, deadline)) {
       setEditing(false);
       setSaved((n) => n + 1);
@@ -1731,7 +1732,7 @@ function GoalPanel() {
           {kind === "gold" ? (
             <>
               <span>{L("Voglio arrivare a", "I want to reach")}</span>
-              <MoneyField value={amount} onChange={setAmount} placeholder="1000g" width={130} label={L("Obiettivo", "Goal")} />
+              <MoneyField value={amount} onChange={setAmount} live placeholder="1000g" width={130} label={L("Obiettivo", "Goal")} />
             </>
           ) : (
             <>
@@ -1740,8 +1741,8 @@ function GoalPanel() {
             </>
           )}
           <span>{L("entro il", "by")}</span>
-          <input type="date" value={date} aria-label={L("Scadenza", "Deadline")} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
-          <button class="btn primary" disabled={kind === "gold" ? !amount : !choice} onClick={() => void save()}>
+          <input type="date" value={date} min={dateField(Date.now() / 1000)} aria-label={L("Scadenza", "Deadline")} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
+          <button class="btn primary" disabled={!!needs} title={needs ?? undefined} onClick={() => void save()}>
             {L("Imposta", "Set")}
           </button>
           <button class="btn" onClick={() => setEditing(false)}>

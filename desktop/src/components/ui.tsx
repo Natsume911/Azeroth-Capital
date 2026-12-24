@@ -503,21 +503,25 @@ export function WarningChips(p: { codes: string[] }) {
   );
 }
 
-/** A field for gold amounts (`250g`, `12g 50s`, `1,5g`). */
-export function MoneyField(p: { value: number | null; onChange: (v: number | null) => void; placeholder?: string; width?: number; onEnter?: () => void; label?: string }) {
+/**
+ * A field for gold amounts (`250g`, `12g 50s`, `1,5g`). `onChange` gets the
+ * amount once Enter is pressed or the field is left, or at each letter with
+ * `live` (a form whose button waits for the amount). A text that is not an
+ * amount gives null and `refused`: the last good amount is never kept for it.
+ */
+export function MoneyField(p: { value: number | null; onChange: (v: number | null, refused: boolean) => void; placeholder?: string; width?: number; onEnter?: () => void; label?: string; live?: boolean }) {
   const [text, setText] = useState(p.value !== null ? Fmt.money(p.value) : "");
   const [bad, setBad] = useState(false);
+  const read = (typed: string): { v: number | null; refused: boolean } => {
+    const v = Fmt.parseMoney(typed);
+    return { v, refused: v === null && typed.trim() !== "" };
+  };
   /** True when the text is an amount (or empty). */
   const commit = (): boolean => {
-    if (!text.trim()) {
-      setBad(false);
-      p.onChange(null);
-      return true;
-    }
-    const v = Fmt.parseMoney(text);
-    setBad(v === null);
-    if (v !== null) p.onChange(v);
-    return v !== null;
+    const { v, refused } = read(text);
+    setBad(refused);
+    p.onChange(v, refused);
+    return !refused;
   };
   return (
     <input
@@ -527,7 +531,15 @@ export function MoneyField(p: { value: number | null; onChange: (v: number | nul
       style={{ width: `${p.width ?? 140}px`, borderColor: bad ? "var(--loss)" : undefined }}
       title={L("Esempi: 250g, 12g 50s, 1,5g", "Examples: 250g, 12g 50s, 1.5g")}
       aria-label={p.label ?? p.placeholder}
-      onInput={(e) => setText((e.target as HTMLInputElement).value)}
+      aria-invalid={bad}
+      onInput={(e) => {
+        const typed = (e.target as HTMLInputElement).value;
+        setText(typed);
+        if (!p.live) return;
+        const { v, refused } = read(typed);
+        if (!refused) setBad(false);
+        p.onChange(v, refused);
+      }}
       onBlur={() => void commit()}
       onKeyDown={(e) => {
         if (e.key === "Enter" && commit()) p.onEnter?.();

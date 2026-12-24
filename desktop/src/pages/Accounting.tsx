@@ -8,6 +8,7 @@ import { BookOpen, Check, Minus, Plus, Share, Trash } from "lucide-preact";
 import { isOne, L, Lc, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { call } from "../bridge";
+import { entryNeeds } from "../forms";
 import { act, useLoad } from "../store";
 import { engine, type AwayAuctionInfo, type CraftResultInfo, type DurationRecordInfo, type LedgerLine, type TrackRecordInfo } from "../generated/engine";
 import { Chip, Coins, Confirm, Dialog, EmptyState, HelpTip, ItemName, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
@@ -599,9 +600,7 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
   const [quantity, setQuantity] = useState(1);
   const [qtyText, setQtyText] = useState("1");
   const [note, setNote] = useState("");
-  // The amount as the field last committed it (Enter or leaving the field),
-  // read at once by Save.
-  const amount = useRef<number | null>(null);
+  const [amount, setAmount] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const itemRef = useRef<HTMLInputElement>(null);
   useEffect(() => itemRef.current?.focus(), []);
@@ -612,12 +611,16 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
     setQtyText(String(v));
   };
 
+  // What is still missing: said by the button, which waits for it.
+  const needs = entryNeeds(item, amount);
   const save = async () => {
-    const a = amount.current;
-    if (saving || a === null || a <= 0 || !item.trim()) return;
+    if (saving || needs || amount === null) return;
     setSaving(true);
-    const signed = ["purchase", "vendor_purchase"].includes(kind) ? -a : a;
-    await act(() => engine.addLedgerEntry("manual", kind, item.trim(), null, quantity, signed, note.trim() ? note.trim() : null));
+    const signed = ["purchase", "vendor_purchase"].includes(kind) ? -amount : amount;
+    const saved = await act(() => engine.addLedgerEntry("manual", kind, item.trim(), null, quantity, signed, note.trim() ? note.trim() : null));
+    setSaving(false);
+    // (Not saved: the dialog keeps what was typed, under the error's.)
+    if (!saved) return;
     p.onSave();
     p.onClose();
   };
@@ -677,12 +680,7 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
 
         <span class="ac-label">{L("Importo (es. 12g 50s)", "Amount (e.g. 12g 50s)")}</span>
         <div>
-          <MoneyField
-            value={null}
-            onChange={(v) => {
-              amount.current = v;
-            }}
-          />
+          <MoneyField value={null} live label={L("Importo (es. 12g 50s)", "Amount (e.g. 12g 50s)")} onChange={setAmount} />
         </div>
 
         <label class="ac-label" for="ac-note">
@@ -694,7 +692,7 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
           <button type="button" class="btn" onClick={p.onClose}>
             {L("Annulla", "Cancel")}
           </button>
-          <button type="submit" class="btn primary" disabled={saving}>
+          <button type="submit" class="btn primary" disabled={saving || !!needs} title={needs ?? undefined}>
             {L("Salva", "Save")}
           </button>
         </div>

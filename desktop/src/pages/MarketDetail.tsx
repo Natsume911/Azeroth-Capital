@@ -181,7 +181,8 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       )}
       <WhereToFind key={`where-${id}`} itemId={id} />
       {d.holdings.length > 0 && <Holdings d={d} />}
-      <Watch d={d} />
+      {/* (Alerts changed or removed: the fields start again from them.) */}
+      <Watch key={`watch-${d.alert_below}-${d.alert_above}`} d={d} />
       {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null || d.price_level !== null) && <ForecastSummary f={forecast} d={d} event={event} />}
       <Stats d={d} />
     </div>
@@ -812,16 +813,19 @@ function Stats(p: { d: ItemDetail }) {
 
 function Watch(p: { d: ItemDetail }) {
   const d = p.d;
-  // The fields commit on Enter or when they lose focus (before a click on a
-  // button lands): the latest values are kept here for the buttons.
-  const below = useRef<number | null>(d.alert_below);
-  const above = useRef<number | null>(d.alert_above);
-  const fieldKey = `${d.item.id}-${d.alert_below}-${d.alert_above}`;
+  // The latest values, kept here for the buttons.
+  const prices = useRef({ below: d.alert_below, above: d.alert_above });
+  // A price that cannot be read: the button waits, rather than save no alert.
+  const [refused, setRefused] = useState({ below: false, above: false });
+  const set = (which: "below" | "above", v: number | null, bad: boolean) => {
+    prices.current[which] = v;
+    setRefused((r) => ({ ...r, [which]: bad }));
+  };
   return (
     <Panel title={L("Osservazione e avvisi", "Watch and alerts")}>
       <div class="row wrap">
-        <MoneyField key={`b-${fieldKey}`} value={d.alert_below} placeholder={L("Avvisa sotto", "Alert below")} width={130} onChange={(v) => (below.current = v)} />
-        <MoneyField key={`a-${fieldKey}`} value={d.alert_above} placeholder={L("Avvisa sopra", "Alert above")} width={130} onChange={(v) => (above.current = v)} />
+        <MoneyField value={d.alert_below} placeholder={L("Avvisa sotto", "Alert below")} width={130} live onChange={(v, bad) => set("below", v, bad)} />
+        <MoneyField value={d.alert_above} placeholder={L("Avvisa sopra", "Alert above")} width={130} live onChange={(v, bad) => set("above", v, bad)} />
         <div class="row" style={{ marginLeft: "auto" }}>
           {d.watched && (
             <button
@@ -838,9 +842,10 @@ function Watch(p: { d: ItemDetail }) {
           )}
           <button
             class="btn primary"
+            disabled={refused.below || refused.above}
             onClick={() =>
               void act(async () => {
-                await engine.watch(market(), d.item.id, below.current, above.current);
+                await engine.watch(market(), d.item.id, prices.current.below, prices.current.above);
                 await call("app.reload");
               })
             }

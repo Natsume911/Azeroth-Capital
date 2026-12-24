@@ -335,6 +335,8 @@ export function TradingPage() {
   // Until a tab is chosen, the first one with rows.
   const [chosen, setTab] = useState<Tab | null>(null);
   const budget = useRef<number | null>(null);
+  // A budget that cannot be read: the button waits, rather than count all the gold.
+  const [refused, setRefused] = useState(false);
   const [applied, setApplied] = useState<number | null>(null);
   const loaded = useLoad(() => engine.trading(market(), applied), [applied]);
   const data = loaded.data;
@@ -458,9 +460,19 @@ export function TradingPage() {
           <>
             <label class="row tr-budget">
               <span class="muted">{L("Budget", "Budget")}</span>
-              <MoneyField value={null} placeholder={L("tutto l'oro", "all gold")} label={L("Budget", "Budget")} onChange={(v) => (budget.current = v)} onEnter={compute} />
+              <MoneyField
+                value={null}
+                placeholder={L("tutto l'oro", "all gold")}
+                label={L("Budget", "Budget")}
+                live
+                onChange={(v, bad) => {
+                  budget.current = v;
+                  setRefused(bad);
+                }}
+                onEnter={compute}
+              />
             </label>
-            <button class="btn primary" onClick={compute}>
+            <button class="btn primary" disabled={refused} onClick={compute}>
               {L("Calcola", "Compute")}
             </button>
           </>

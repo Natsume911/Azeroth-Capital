@@ -64,57 +64,67 @@ fn group_thousands(n: u64) -> String {
 ///
 /// Accepted forms: `12g 34s 56c`, `12g`, `34s`, `5c`, `12.5g` (decimal gold),
 /// `12,5g` (Italian decimal comma) and a bare integer, interpreted as copper.
-/// Returns `None` for anything ambiguous, negative or overflowing.
+/// What the apps write reads back: spaces of any kind between digits group
+/// them, and so does a separator followed by exactly three digits
+/// (`1,234g` and `1.234g` are 1 234 gold).
+/// Returns `None` for anything ambiguous, negative or overflowing. The
+/// window reads the same (desktop/src/format.ts `parseMoney`): the table
+/// both are checked on is fixtures/money.tsv.
 pub fn parse_money(input: &str) -> Option<Copper> {
-    let s: String = input
-        .trim()
-        .to_lowercase()
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '\u{202F}')
-        .collect();
-    if s.is_empty() {
-        return None;
-    }
-    if s.chars().all(|c| c.is_ascii_digit()) {
+    let s: String = input.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) {
         return s.parse::<Copper>().ok();
     }
     let mut total: Copper = 0;
     let mut number = String::new();
     let mut seen_unit = [false; 3];
     for ch in s.chars() {
-        match ch {
-            '0'..='9' | '.' | ',' => number.push(if ch == ',' { '.' } else { ch }),
-            'g' | 's' | 'c' => {
-                if number.is_empty() {
-                    return None;
-                }
-                let (idx, factor) = match ch {
-                    'g' => (0, COPPER_PER_GOLD),
-                    's' => (1, COPPER_PER_SILVER),
-                    _ => (2, 1),
-                };
-                if seen_unit[idx] {
-                    return None;
-                }
-                seen_unit[idx] = true;
-                let value: f64 = number.parse().ok()?;
-                if !value.is_finite() || value < 0.0 {
-                    return None;
-                }
-                let copper = (value * factor as f64).round();
-                if copper > i64::MAX as f64 / 2.0 {
-                    return None;
-                }
-                total = total.checked_add(copper as Copper)?;
-                number.clear();
+        let (idx, factor) = match ch {
+            '0'..='9' | '.' | ',' => {
+                number.push(ch);
+                continue;
             }
+            'g' => (0, COPPER_PER_GOLD),
+            's' => (1, COPPER_PER_SILVER),
+            'c' => (2, 1),
             _ => return None,
+        };
+        if std::mem::replace(&mut seen_unit[idx], true) {
+            return None;
         }
+        total = total.checked_add(parse_units(&number, factor)?)?;
+        number.clear();
     }
-    if !number.is_empty() {
+    // (Digits left without a unit: `12g 5`.)
+    (number.is_empty() && seen_unit.contains(&true)).then_some(total)
+}
+
+/// A typed number of units worth `factor` copper each. The last separator is
+/// the decimal point when it differs from the others or no three digits
+/// follow it; every other one groups thousands. (`0.125` is not a grouped
+/// number: none begins with a zero.)
+fn parse_units(number: &str, factor: Copper) -> Option<Copper> {
+    let mut groups: Vec<&str> = number.split(['.', ',']).collect();
+    let separators: Vec<char> = number.chars().filter(|c| !c.is_ascii_digit()).collect();
+    let last = groups.last().copied().unwrap_or("");
+    let point = match separators.as_slice() {
+        [] => false,
+        [_] => last.len() != 3 || matches!(groups[0], "" | "0"),
+        [first, .., end] => first != end,
+    };
+    let decimals = if point { groups.pop().unwrap_or("") } else { "" };
+    if point && decimals.is_empty() {
         return None;
     }
-    Some(total)
+    let grouped = &separators[..groups.len() - 1];
+    let thousands = grouped.is_empty() || ((1..=3).contains(&groups[0].len()) && !groups[0].starts_with('0') && groups[1..].iter().all(|g| g.len() == 3) && grouped.iter().all(|c| *c == grouped[0]));
+    if !thousands {
+        return None;
+    }
+    let whole = groups.concat();
+    let whole: Copper = if whole.is_empty() && point { 0 } else { whole.parse().ok()? };
+    let part = if point { (format!("0.{decimals}").parse::<f64>().ok()? * factor as f64).round() as Copper } else { 0 };
+    whole.checked_mul(factor)?.checked_add(part)
 }
 
 /// `amount × bps / 10 000`, rounded down. Used for auction house cuts and
@@ -175,6 +185,19 @@ mod tests {
         assert_eq!(parse_money("12"), Some(12));
         assert_eq!(parse_money("g"), None);
         assert_eq!(parse_money("-5g"), None);
+    }
+
+    /// The same table as the window's `parseMoney` (desktop-start-check.ts).
+    #[test]
+    fn parses_the_table_shared_with_the_window() {
+        let mut lines = 0;
+        for line in include_str!("../../../fixtures/money.tsv").lines().filter(|l| !l.starts_with('#')) {
+            let (typed, copper) = line.split_once('\t').expect("an amount, a tab, its copper");
+            let typed = typed.replace('~', "\u{A0}").replace('·', "\u{202F}");
+            assert_eq!(parse_money(&typed), copper.parse().ok(), "{typed:?}");
+            lines += 1;
+        }
+        assert!(lines > 40);
     }
 
     #[test]

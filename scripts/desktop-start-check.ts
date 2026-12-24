@@ -8,7 +8,10 @@
 //   node /tmp/start-check/desktop-start-check.js
 import { asksToShare, bigMoves, connectStep, hasCharacter, keptKey, pricesStep, regionGuess, setupNeed, stage, type StartFacts } from "../desktop/src/start";
 import { clockStretches } from "../desktop/src/clock";
-import { coins, farmRate, staleNames } from "../desktop/src/format";
+import { coins, farmRate, gold, money, parseMoney, staleNames } from "../desktop/src/format";
+import { deadlineToEdit, endOfDay, entryNeeds, goalNeeds } from "../desktop/src/forms";
+import { languages, setLang } from "../desktop/src/i18n";
+import amounts from "../fixtures/money.tsv?raw";
 
 let failed = 0;
 function eq(got: unknown, want: unknown, what: string) {
@@ -219,6 +222,39 @@ eq(clockStretches(change - 90 * 86_400, (at) => (at < change ? 3_600 : 7_200)), 
 
 // ---- the characters whose data is old, each named once
 eq(staleNames(["Liraen: auctions", "Liraen: bags", "Dara: bank", "Liraen: mail"]), "Liraen, Dara", "one name for each character, not one for each part");
+
+// ---- an amount typed, or written by the app, reads back: the table the
+//      engine's `parse_money` is checked on (crates/capital-core/src/money.rs)
+{
+  setLang("en");
+  const table = amounts.split(/\r?\n/).filter((l) => l && !l.startsWith("#"));
+  eq(table.length > 40, true, "the table of amounts");
+  for (const line of table) {
+    const [typed, copper] = line.split("\t");
+    const text = typed.replaceAll("~", "\u00a0").replaceAll("·", "\u202f");
+    eq(parseMoney(text), copper === "-" ? null : Number(copper), `the amount "${typed}"`);
+  }
+  for (const code of languages()) {
+    setLang(code);
+    for (const copper of [9_990_000, 10_000_000, 12_345_670_000])
+      for (const write of [money, coins, gold]) eq(parseMoney(write(copper)), copper, `${code}: ${write.name} writes "${write(copper)}"`);
+    eq(parseMoney(money(12_345_678)), 12_345_678, `${code}: gold, silver and copper`);
+  }
+  setLang("en");
+}
+
+// ---- a form's button waits for what is missing, and says it
+{
+  const now = Date.UTC(2026, 11, 24, 12) / 1000;
+  eq([entryNeeds("", 100) !== null, entryNeeds("  ", 100) !== null, entryNeeds("Wool Cloth", null) !== null, entryNeeds("Wool Cloth", 0) !== null, entryNeeds("Wool Cloth", 100)], [true, true, true, true, null], "an entry: an item and an amount");
+  const goal = { kind: "gold" as const, amount: 60_000_000, profession: false, date: "2026-12-24", now };
+  eq(goalNeeds(goal), null, "a goal by the end of today");
+  eq([goalNeeds({ ...goal, amount: null }), goalNeeds({ ...goal, date: "2026-12-22" }), goalNeeds({ ...goal, date: "" }), goalNeeds({ ...goal, kind: "profession" })].map((x) => x !== null), [true, true, true, true], "a goal: an amount or a profession, a day not over");
+  eq(goalNeeds({ ...goal, kind: "profession", amount: null, profession: true }), null, "a profession asks for no amount");
+  eq(deadlineToEdit(now - 86_400, now), now + 14 * 86_400, "a goal missed opens two weeks ahead");
+  eq([deadlineToEdit(now + 60, now), deadlineToEdit(null, now)], [now + 60, now + 14 * 86_400], "a deadline to come stays, none is two weeks");
+  eq(Number.isNaN(endOfDay("")), true, "no day");
+}
 
 void late().then(firstDrawing).then(keyboard).then(() => {
   if (failed) {
