@@ -89,7 +89,10 @@ fn choose_install_import_export_and_sync() {
     assert!(d.call("app.set_game_folder", &json!({ "path": tmp.path().to_string_lossy() })).is_err());
     assert!(d.state().wow_folder.is_none());
 
-    // The game folder: remembered; the addon is missing until installed.
+    // The game folder, or the "World of Warcraft" above it: remembered; the
+    // addon is missing until installed.
+    d.call("app.set_game_folder", &json!({ "path": forever.parent().unwrap().to_string_lossy() })).unwrap();
+    assert_eq!(d.state().wow_folder.as_deref(), Some(forever.to_string_lossy().as_ref()));
     d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
     let state = d.state();
     assert_eq!(state.wow_folder.as_deref(), Some(forever.to_string_lossy().as_ref()));

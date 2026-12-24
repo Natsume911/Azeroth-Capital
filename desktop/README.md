@@ -68,7 +68,7 @@ a section's id, `?page=wealth`, opens its first tab).
 | `reload` | | the pages reload (revision + 1) |
 | `clear_error`, `dismiss_restart`, `dismiss_onboarding` | | |
 | `choose_game_folder` | | `true` when a `_forever_` folder was chosen (system picker) |
-| `detect_game_folder` | | the folder found and remembered, or `null` |
+| `detect_game_folder` | | the folder found (the usual ones of every fixed drive, and beside the one in the registry; of two, the one played last) and remembered, or `null` |
 | `set_game_folder` | `path` | |
 | `import_game` | | `ImportResult` |
 | `install_addon` | | `AddonInstallResult` |

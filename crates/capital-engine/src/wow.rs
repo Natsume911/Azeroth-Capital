@@ -1,7 +1,9 @@
 //! Locating the game installation, its SavedVariables and installing the
-//! addon. Cross-platform: only `std::fs`.
+//! addon. Cross-platform: only `std::fs`, and on Windows two questions to
+//! the system (where the game was installed, which drives are fixed).
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::{EngineError, Result};
 
@@ -14,23 +16,101 @@ pub const SAVED_VARIABLES_FILE: &str = "AzerothCapital.lua";
 
 /// Usual locations of the `_forever_` folder.
 pub fn default_install_candidates() -> Vec<PathBuf> {
-    let mut v = Vec::new();
-    if cfg!(target_os = "macos") {
-        v.push(PathBuf::from("/Applications/World of Warcraft/_forever_"));
-        if let Some(home) = std::env::var_os("HOME") {
-            v.push(PathBuf::from(home).join("Applications/World of Warcraft/_forever_"));
-        }
-    } else if cfg!(target_os = "windows") {
-        for base in ["C:\\Program Files (x86)", "C:\\Program Files", "D:\\Games", "C:\\Games"] {
-            v.push(PathBuf::from(base).join("World of Warcraft").join("_forever_"));
-        }
+    #[cfg(windows)]
+    {
+        windows_candidates(installed_path().as_deref(), &fixed_drives())
     }
-    v
+    #[cfg(not(windows))]
+    {
+        let mut v = Vec::new();
+        if cfg!(target_os = "macos") {
+            v.push(PathBuf::from("/Applications/World of Warcraft/_forever_"));
+            if let Some(home) = std::env::var_os("HOME") {
+                v.push(PathBuf::from(home).join("Applications/World of Warcraft/_forever_"));
+            }
+        }
+        v
+    }
 }
 
-/// Returns the first candidate that looks like a Forever installation.
+/// Where the game may be on Windows: beside the World of Warcraft that
+/// Battle.net says it installed (`installed`: its folder, or that of one of
+/// its versions, `_retail_`), then in the usual folders of every drive.
+#[cfg(any(windows, test))]
+fn windows_candidates(installed: Option<&str>, drives: &[char]) -> Vec<PathBuf> {
+    let mut games = Vec::new();
+    let installed = installed.unwrap_or("").trim().trim_end_matches('\\');
+    if !installed.is_empty() {
+        games.push(match installed.rsplit_once('\\') {
+            Some((game, version)) if version.starts_with('_') && version.ends_with('_') => game.to_string(),
+            _ => installed.to_string(),
+        });
+    }
+    for drive in drives {
+        for folder in ["Program Files (x86)\\", "Program Files\\", "Games\\", ""] {
+            games.push(format!("{drive}:\\{folder}World of Warcraft"));
+        }
+    }
+    games.iter().map(|game| PathBuf::from(format!("{game}\\_forever_"))).collect()
+}
+
+/// The folder Battle.net wrote in the registry when it installed World of
+/// Warcraft. Only a hint: like the others it is used if the game is there.
+#[cfg(windows)]
+fn installed_path() -> Option<String> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(key: isize, sub_key: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut u16, bytes: *mut u32) -> i32;
+    }
+    const HKEY_LOCAL_MACHINE: isize = 0x8000_0002_u32 as i32 as isize;
+    const RRF_RT_REG_SZ: u32 = 2;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (key, value) = (wide("SOFTWARE\\WOW6432Node\\Blizzard Entertainment\\World of Warcraft"), wide("InstallPath"));
+    let mut path = [0_u16; 1024];
+    let mut bytes = std::mem::size_of_val(&path) as u32;
+    // SAFETY: the two names end with a NUL and `path` holds `bytes` bytes;
+    // all outlive the call, which writes no more than that and a NUL.
+    let status = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), path.as_mut_ptr(), &mut bytes) };
+    let length = path.iter().position(|c| *c == 0)?;
+    (status == 0).then(|| String::from_utf16_lossy(&path[..length]))
+}
+
+/// The letters of the fixed drives (a network drive that does not answer
+/// would hold the search up).
+#[cfg(windows)]
+fn fixed_drives() -> Vec<char> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    const DRIVE_FIXED: u32 = 3;
+    ('A'..='Z')
+        .filter(|letter| {
+            let root = [*letter as u16, u16::from(b':'), u16::from(b'\\'), 0];
+            // SAFETY: `root` ends with a NUL and outlives the call, which
+            // only reads it.
+            unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+        })
+        .collect()
+}
+
+/// The Forever installation at a usual place; of two, the one played last
+/// (a copy left on an old drive is not the player's game).
 pub fn detect_install() -> Option<PathBuf> {
-    default_install_candidates().into_iter().find(|p| looks_like_install(p))
+    played_last(default_install_candidates())
+}
+
+fn played_last(candidates: Vec<PathBuf>) -> Option<PathBuf> {
+    // (`max_by_key` keeps the last of two equals: turned round, the first.)
+    candidates.into_iter().rev().filter(|p| looks_like_install(p)).max_by_key(|p| last_played(p))
+}
+
+/// When the game at `forever_root` last wrote to disk: its own settings,
+/// as it closes, or the addon's saves.
+fn last_played(forever_root: &Path) -> Option<SystemTime> {
+    let mut files = find_saved_variables(forever_root);
+    files.push(forever_root.join("WTF").join("Config.wtf"));
+    files.iter().filter_map(|p| std::fs::metadata(p).ok()?.modified().ok()).max()
 }
 
 /// A `_forever_` folder contains `Interface` or `WTF` (created on first run).
@@ -335,6 +415,46 @@ mod tests {
         assert!(looks_like_install(&root));
         assert_eq!(find_saved_variables(&root).len(), 2);
         assert!(find_saved_variables(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn looks_for_the_game_on_every_drive_and_beside_the_installed_one() {
+        let at = |installed: Option<&str>, drives: &[char]| -> Vec<String> { windows_candidates(installed, drives).iter().map(|p| p.display().to_string()).collect() };
+        // Battle.net names the folder of one version, or the game's.
+        for installed in ["E:\\Giochi\\World of Warcraft\\_retail_\\", "E:\\Giochi\\World of Warcraft\\_forever_", "E:\\Giochi\\World of Warcraft\\", "E:\\Giochi\\World of Warcraft"] {
+            assert_eq!(at(Some(installed), &[]), ["E:\\Giochi\\World of Warcraft\\_forever_"], "{installed}");
+        }
+        assert!(at(Some(""), &[]).is_empty() && at(None, &[]).is_empty());
+        // The usual folders of each fixed drive, the four of before included.
+        let all = at(None, &['C', 'D', 'E']);
+        assert_eq!(all.len(), 12);
+        for usual in ["C:\\Program Files (x86)", "C:\\Program Files", "C:\\Games", "D:\\Games", "E:\\Games", "E:"] {
+            assert!(all.contains(&format!("{usual}\\World of Warcraft\\_forever_")), "{usual}");
+        }
+    }
+
+    #[test]
+    fn of_two_installations_takes_the_one_played_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = |name: &str| dir.path().join(name).join("_forever_");
+        let candidates = || vec![root("gone"), root("old"), root("new")];
+        assert_eq!(played_last(candidates()), None);
+        for name in ["old", "new"] {
+            std::fs::create_dir_all(root(name).join("Interface")).unwrap();
+        }
+        assert_eq!(played_last(candidates()), Some(root("old")), "never played: the likeliest place");
+        let closed = |name: &str, at: u64| {
+            std::fs::create_dir_all(root(name).join("WTF")).unwrap();
+            let file = std::fs::File::create(root(name).join("WTF/Config.wtf")).unwrap();
+            file.set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(at)).unwrap();
+        };
+        closed("new", 1_000);
+        assert_eq!(played_last(candidates()), Some(root("new")));
+        closed("old", 2_000);
+        assert_eq!(played_last(candidates()), Some(root("old")));
+        // The addon's saves say it too.
+        fake_install(&root("new"));
+        assert_eq!(played_last(candidates()), Some(root("new")));
     }
 
     #[test]

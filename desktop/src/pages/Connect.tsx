@@ -3,11 +3,11 @@
 // (the most traded items, today's big moves). Shown by Today and by the
 // Overview in place of the figures that need a character. The rules (when,
 // which button) are in start.ts. The Mac app's Views/ConnectView.swift is
-// the same.
+// the same, but for the offer to start with Windows.
 
 import "./Dashboard.css";
 import "./Connect.css";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Circle, CircleCheck } from "lucide-preact";
 import { call } from "../bridge";
@@ -15,7 +15,7 @@ import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type AppState } from "../store";
 import { engine, type Dashboard, type MarketRow } from "../generated/engine";
-import { Coins, HelpTip, ItemName, Panel, Spinner } from "../components/ui";
+import { Coins, HelpTip, ItemName, Panel, Spinner, Toggle } from "../components/ui";
 import { bigMoves, connectStep, pricesStep } from "../start";
 import { startFacts } from "../dashboard";
 import { GoldLink, refreshNow } from "./DashboardParts";
@@ -69,6 +69,8 @@ function Progress(p: { state: State; busy?: boolean; title: string; detail?: Com
 export function ConnectCard(p: { data: Dashboard | undefined }) {
   const { app } = useStore();
   const [working, setWorking] = useState(false);
+  // (Turned on here, the switch stays on screen until the card goes.)
+  const offerStart = useRef(app?.autostart === false).current;
   if (!app) return null;
   const facts = startFacts(p.data);
   const step = connectStep(facts);
@@ -148,6 +150,15 @@ export function ConnectCard(p: { data: Dashboard | undefined }) {
           }
         />
       </ol>
+      {offerStart && step !== "connect" && (
+        <div class="cn-start" title={L("Parte ridotta nell'area di notifica.", "Starts minimised in the notification area.")}>
+          <Toggle
+            label={L("Tieni aggiornati i prezzi da quando si accende il PC", "Keep prices fresh when the PC starts")}
+            checked={!!app.autostart}
+            onChange={(on) => void act(() => call("app.set_autostart", { on }))}
+          />
+        </div>
+      )}
     </Panel>
   );
 }

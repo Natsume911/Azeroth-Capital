@@ -797,12 +797,14 @@ impl Desktop {
     /// Remembers the game's `_forever_` folder, when it is one.
     pub fn set_game_folder(&self, path: &str) -> Result<(), ApiError> {
         let path = path.trim().to_string();
-        if !looks_like_wow_install(path.clone()) {
+        // "World of Warcraft", the folder everyone knows, is the one above.
+        let inside = Path::new(&path).join("_forever_").to_string_lossy().into_owned();
+        let Some(path) = [inside, path].into_iter().find(|p| looks_like_wow_install(p.clone())) else {
             return Err(ApiError::invalid(self.t(
                 "Questa cartella non sembra _forever_ di WoW Forever: scegli la cartella _forever_ dentro World of Warcraft.",
                 "This folder does not look like WoW Forever's _forever_: choose the _forever_ folder inside World of Warcraft.",
             )));
-        }
+        };
         let engine = self.engine();
         let mut s = engine.settings()?;
         s.wow_path = Some(path);
