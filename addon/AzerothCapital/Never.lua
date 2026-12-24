@@ -265,10 +265,16 @@ local function buildMenu()
 	f.title:SetWidth(216)
 	f.title:SetJustifyH("LEFT")
 	if f.title.SetWordWrap then f.title:SetWordWrap(false) end
-	f.page, f.never, f.close = button(f, 216), button(f, 216), button(f, 216)
-	f.page:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -26)
-	f.never:SetPoint("TOPLEFT", f.page, "BOTTOMLEFT", 0, -3)
-	f.close:SetPoint("TOPLEFT", f.never, "BOTTOMLEFT", 0, -3)
+	f.later, f.back, f.page, f.never, f.close = button(f, 216), button(f, 216), button(f, 216), button(f, 216), button(f, 216)
+	f.later:SetScript("OnClick", function()
+		local hero = f.hero
+		f:Hide()
+		ns.Safe(ns.NotNow.Put, hero)
+	end)
+	f.back:SetScript("OnClick", function()
+		f:Hide()
+		ns.Safe(ns.NotNow.Clear)
+	end)
 	f.page:SetScript("OnClick", function()
 		local id = f.item
 		f:Hide()
@@ -285,16 +291,39 @@ local function buildMenu()
 end
 
 -- An item's menu beside `anchor` (the row right-clicked): its page at the
--- auction house or its name to copy, and never this item.
-function N.Menu(itemID, anchor)
+-- auction house or its name to copy, and never this item. `hero`: the one
+-- action right-clicked (Home.lua H.Hero): not now, first, and what was put
+-- off shown again (NotNow.lua); it may have no item.
+function N.Menu(itemID, anchor, hero)
 	itemID = tonumber(itemID)
-	if not itemID then return nil end
+	local L = hero and ns.NotNow
+	local later = L and L.KeysOf(hero) ~= nil
+	local off = L and L.Count() or 0
+	if not (itemID or later or off > 0) then return nil end
 	menu = menu or buildMenu()
-	menu.item = itemID
-	menu.title:SetText(N.Name(itemID))
-	menu.page:SetText(ns.Items and ns.Items.AuctionOpen() and T("La sua pagina all'asta", "Its auction page") or T("Copia il nome", "Copy the name"))
-	menu.never:SetText(N.Is(itemID) and T("Proponilo di nuovo", "Offer it again") or T("Mai questo oggetto", "Never this item"))
+	menu.item, menu.hero = itemID, hero
+	menu.title:SetText(itemID and N.Name(itemID) or hero.title or "")
+	menu.later:SetText(T("Non adesso", "Not now"))
+	menu.back:SetText(string.format(T("Riproponi quello rimandato (%d)", "Show what you put off (%d)"), off))
+	if itemID then
+		menu.page:SetText(ns.Items and ns.Items.AuctionOpen() and T("La sua pagina all'asta", "Its auction page") or T("Copia il nome", "Copy the name"))
+		menu.never:SetText(N.Is(itemID) and T("Proponilo di nuovo", "Offer it again") or T("Mai questo oggetto", "Never this item"))
+	end
 	menu.close:SetText(T("Chiudi", "Close"))
+	-- One under the other, those there are.
+	local y = -26
+	for _, x in ipairs({ { menu.later, later }, { menu.back, off > 0 }, { menu.page, itemID }, { menu.never, itemID }, { menu.close, true } }) do
+		local b, on = x[1], x[2]
+		if on then
+			b:ClearAllPoints()
+			b:SetPoint("TOPLEFT", menu, "TOPLEFT", 10, y)
+			b:Show()
+			y = y - 25
+		else
+			b:Hide()
+		end
+	end
+	menu:SetHeight(7 - y)
 	menu:ClearAllPoints()
 	if anchor then menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 24, 2) else menu:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end
 	if GameTooltip then GameTooltip:Hide() end

@@ -969,12 +969,12 @@ local function iconOf(id)
 	return nil
 end
 
--- A right click on a row of an item: its menu (Never.lua N.Menu). True when
--- it was one.
-local function itemMenu(row, item, button)
-	if button ~= "RightButton" or not (item and ns.Never) then return false end
+-- A right click on a row of an item, or on the one action (`hero`): its
+-- menu (Never.lua N.Menu). True when it was one.
+local function itemMenu(row, item, button, hero)
+	if button ~= "RightButton" or not ((item or hero and ns.NotNow and ns.NotNow.Offers(hero)) and ns.Never) then return false end
 	if IsShiftKeyDown and IsShiftKeyDown() then return false end
-	ns.Safe(ns.Never.Menu, item, row)
+	ns.Safe(ns.Never.Menu, item, row, hero)
 	return true
 end
 
@@ -1951,10 +1951,14 @@ local function buildToday(p)
 	if p.hero.RegisterForClicks then p.hero:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 	p.hero:SetScript("OnClick", function(self, button)
 		local o = T.hero and T.hero.o
-		if itemMenu(self, o and o.item, button) or button == "RightButton" then return end
+		if itemMenu(self, o and o.item, button, T.hero) or button == "RightButton" then return end
 		if o and o.click then ns.Safe(o.click) end
 	end)
-	p.hero:SetScript("OnEnter", function(self) if T.hero and T.hero.tip then showLines(self, T.hero.tip) end end)
+	p.hero:SetScript("OnEnter", function(self)
+		local hero = T.hero
+		local hint = hero and ns.NotNow and ns.NotNow.Hint(hero)
+		if hero and (hero.tip or hint) then showLines(self, hero.tip or { hero.title }, hint) end
+	end)
 	p.hero:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	-- Its button: the step's own, or the opportunity's first step (Home.lua
 	-- H.Press); the welcome's step's the first time. A profession opens by

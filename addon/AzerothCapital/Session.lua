@@ -826,6 +826,13 @@ end
 function S.Card()
 	local card = { after = {} }
 	local tasks = S.Tasks()
+	-- What the player put off (NotNow.lua) is passed over.
+	local L = ns.NotNow
+	if L and L.Count() > 0 then
+		local left = {}
+		for _, t in ipairs(tasks) do if not L.Task(t) then left[#left + 1] = t end end
+		tasks = left
+	end
 	local d = ns.AppData()
 	local current
 	-- The first time: no price from anywhere. The first of the welcome's
@@ -846,7 +853,7 @@ function S.Card()
 	-- Where you stand: that place's step, done there.
 	if not current and S.at == "craft" then
 		local k = craftHere()
-		if k then
+		if k and not (L and L.Is("craft:" .. tostring(k.spell))) then
 			current = { key = "craft", place = "craft", spell = k.spell, n = k.n, kind = k.kind, here = true,
 				title = string.format(ns.T("Crea %d %s%s", "Craft %d %s%s"), k.n, k.name or "", ns.CraftQueue.OutletText(k)) }
 		end
@@ -880,6 +887,8 @@ function S.Card()
 	local H = ns.Home
 	if not card.first and (not current or current.costs) and S.at == nil then current = (H and H.OpenStep and H.OpenStep()) or current end
 	if not current and not S.DidToday() then current = H and H.Useful and H.Useful() or nil end
+	-- Nothing left but what was put off: said so, with the way back.
+	if L and not card.first and (not current or current.key == "nothing") then current = L.Rest() or current end
 	if not current then
 		card.done = true
 		card.title = ns.T("Tutto fatto per oggi", "All done for today")

@@ -128,6 +128,8 @@ local function showTip(owner)
 			if i == 1 then GameTooltip:AddLine(tostring(line), c[1], c[2], c[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
 		end
 	end
+	local hint = ns.NotNow and ns.NotNow.Hint(hero)
+	if hint then GameTooltip:AddLine(hint, 0.6, 0.6, 0.6, true) end
 	GameTooltip:AddLine(ns.T("Clic: Oggi, con tutte le opportunità. Trascina: sposta la barra.", "Click: Today, with every opportunity. Drag: move the bar."), 0.6, 0.6, 0.6, true)
 	GameTooltip:Show()
 end
@@ -194,10 +196,14 @@ local function build()
 		if ns.Recap then ns.Safe(ns.Recap.Acted, U.hero and (U.hero.o or U.hero)) end
 	end)
 	f.open:Hide()
-	-- A click on the line (not a drag): Today.
+	-- A click on the line (not a drag): Today; a right click: not now, and
+	-- its item's menu.
 	f:SetScript("OnMouseDown", function(self) self.dragged = false end)
 	if f.HookScript then f:HookScript("OnDragStart", function(self) self.dragged = true end) end
 	f:SetScript("OnMouseUp", function(self, button)
+		if button == "RightButton" and not self.dragged and ns.Never and ns.NotNow and ns.NotNow.Offers(U.hero) then
+			ns.Safe(ns.Never.Menu, U.hero and U.hero.o and U.hero.o.item, self, U.hero)
+		end
 		if button == "LeftButton" and not self.dragged and ns.Terminal and ns.Terminal.ShowTab then ns.Safe(ns.Terminal.ShowTab, "today") end
 	end)
 	f:SetScript("OnEnter", function(self) ns.Safe(showTip, self) end)

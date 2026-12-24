@@ -55,7 +55,7 @@ local CHECKS = {
 -- the game did not load (it reads the .toc only when it starts, so a file
 -- added by an update needs a restart, not just /reload) leaves its value nil.
 local MODULES = {
-	{ "Theme.lua", "Theme" }, { "Sets.lua", "Sets" }, { "Never.lua", "Never" }, { "Pack.lua", "Pack" }, { "History.lua", "History" }, { "Gather.lua", "Gather" }, { "Learn.lua", "Learn" },
+	{ "Theme.lua", "Theme" }, { "Sets.lua", "Sets" }, { "Never.lua", "Never" }, { "NotNow.lua", "NotNow" }, { "Pack.lua", "Pack" }, { "History.lua", "History" }, { "Gather.lua", "Gather" }, { "Learn.lua", "Learn" },
 	{ "Share.lua", "Share" }, { "Hud.lua", "Hud" }, { "Goal.lua", "Goal" }, { "Want.lua", "Want" },
 	{ "Perf.lua", "Perf" }, { "PerfMark.lua", "PerfMark" }, { "Locale.lua", "AddCatalogue" }, { "News.lua", "Notify" }, { "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },

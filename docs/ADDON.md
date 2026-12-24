@@ -199,6 +199,8 @@ The footer, on every tab, says where the prices come from and how old they are, 
 
 A step that costs gold never comes before one that earns. *Today*, the bar, the minimap button and the steps to start all read this one function: they say the same sentence.
 
+**Not now** (*Non adesso*, `NotNow.lua`): a right click on the one action, on the bar or on the card, puts it off, and the next best step takes its place everywhere: a farm spot already taken, a trip you do not feel like. A trip to buy bargains takes each of them with it; a goal's step, its whole trip; the list keeps every row. In memory only: it is all back at the next login or `/reload`, or with *Show what you put off (2)* in the same menu; when nothing else is left the guide says so (*You put the rest off*) with *Show it again*. Never offered for the gold waiting at the mailbox, the app's new data, the farming under way or the steps to start.
+
 Its button (`H.Press`): the guide's own (the key's action at the auction house, else the Next line's), or the opportunity's first step; a profession opens only by the secure button beside it, and the recipe it was opened for is picked once its window shows (`H.PickOnOpen`, within 10 seconds; picking crafts nothing).
 
 ### Professions, visible

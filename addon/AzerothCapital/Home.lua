@@ -1077,7 +1077,11 @@ function H.Ranking(filter, limit, trim)
 	return out, hidden
 end
 
--- The one opportunity worth doing now: the first of the list that brings
+-- Whether the player put a thing to do off for now (NotNow.lua).
+local function putOff(key) return ns.NotNow ~= nil and ns.NotNow.Is(key) end
+
+-- The one opportunity worth doing now: the first of the list not put off
+-- («Non adesso») that brings
 -- at least H.LeastGold, spends no more gold than the character has, is no
 -- stretch of a path (it costs gold) and rests neither on old prices nor on
 -- one nobody is known to have paid. nil when none qualifies.
@@ -1085,7 +1089,7 @@ function H.Best()
 	local money = (GetMoney and GetMoney()) or 0
 	local least = H.LeastGold(money)
 	for _, o in ipairs(H.Opportunities(20)) do
-		if o.kind ~= "path" and not o.later and not o.old and not o.doubt and num(o.gold) >= least and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
+		if o.kind ~= "path" and not o.later and not o.old and not o.doubt and not putOff(o.key) and num(o.gold) >= least and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
 			return o
 		end
 	end
@@ -1363,7 +1367,7 @@ end
 -- recipes show what they earn. nil when each was.
 function H.OpenStep()
 	local W = ns.Welcome
-	local step = W and W.OpenStep and W.OpenStep()
+	local step = not putOff("professions") and W and W.OpenStep and W.OpenStep()
 	return step and step.button and { key = "professions", title = step.title, detail = step.note, button = step.button } or nil
 end
 
@@ -1383,9 +1387,9 @@ function H.Useful()
 	local g = gather()
 	for _, list in ipairs({ g.ranked, g.extra }) do
 		for _, o in ipairs(list) do
-			if o.kind == "farm" then
+			if o.kind == "farm" and not putOff(o.key) then
 				local where = (o.where and o.where ~= "") and (o.where .. " · ") or ""
-				return { key = "farm", title = o.hour and string.format(ns.T("%s: circa %s", "%s: about %s"), o.what, H.RateWords({ rate = o.hour, low = o.low, high = o.high })) or o.what, detail = where .. tostring(o.why or ""),
+				return { key = "farm", later = o.key, title = o.hour and string.format(ns.T("%s: circa %s", "%s: about %s"), o.what, H.RateWords({ rate = o.hour, low = o.low, high = o.high })) or o.what, detail = where .. tostring(o.why or ""),
 					button = H.Action(o) or { kind = "none" } }
 			end
 		end
@@ -1458,8 +1462,9 @@ function H.YoungHero(n)
 	local o = H.Best()
 	if o then return ofRow(o, n) end
 	local hero = { source = "young", button = { kind = "none" }, next = n }
-	local learn = toTakeUp()
+	local learn = not putOff("takeup") and toTakeUp()
 	if learn then
+		hero.later = "takeup"
 		local names, goods, tools, place = {}, {}, {}, nil
 		for k, x in ipairs(learn) do
 			names[k] = professionLabel(x.slug)
@@ -1519,6 +1524,8 @@ end
 --      what costs gold (its title says how much and what for), a goal to
 --      choose (H.Useful);
 --   8. all done, when something was there to do and is done.
+-- What the player put off with a right click (NotNow.lua) is passed over,
+-- but for 0 to 2; with nothing else left, that is said, with the way back.
 -- A step that costs gold never comes before one that earns.
 -- { source = "goal" | "guide" | "opportunity" | "farming" | "young" |
 -- "prices" | "done", title, short (the title in the bar's fewer words),
@@ -1586,11 +1593,11 @@ function H.Hero()
 	if task and task.key == "mailgo" and not task.late and not (S and S.at) then return guide() end
 	-- Prices of more than a day ago and the auction house at hand: read
 	-- first, with a goal or without.
-	local old = not n.first and S and S.PricesFirst and S.PricesFirst()
+	local old = not n.first and not putOff("prices") and S and S.PricesFirst and S.PricesFirst()
 	if old then
 		if task and task.key == "prices" and S.at == "auction" then return guide() end
 		if not S.at then
-			local hero = { source = "prices", next = n, title = ns.T("Apri la casa d'aste", "Open the auction house"), button = toAuction() or { kind = "none" },
+			local hero = { source = "prices", later = "prices", next = n, title = ns.T("Apri la casa d'aste", "Open the auction house"), button = toAuction() or { kind = "none" },
 				detail = string.format(ns.T("%s: leggo quelli di oggi in pochi secondi, poi scelgo il passo migliore", "%s: I read today's in a few seconds, then pick the best step"), old) }
 			hero.tip = { hero.title, hero.detail }
 			return hero
@@ -1634,9 +1641,9 @@ function H.GoalHero(n)
 	-- The gold for the item wanted is there: to buy it, before anything
 	-- that would spend it.
 	local g = G and G.Get and G.Get()
-	if g and g.item and num(GetMoney and GetMoney()) >= num(g.target) and ns.Want and not ns.Want.Bought(g) then
+	if g and g.item and num(GetMoney and GetMoney()) >= num(g.target) and ns.Want and not ns.Want.Bought(g) and not putOff("want") then
 		local name = G.Name(g)
-		local hero = { source = "goal", title = string.format(ns.T("Compra %s", "Buy %s"), name), next = n, kind = "want", item = g.item,
+		local hero = { source = "goal", later = "want", title = string.format(ns.T("Compra %s", "Buy %s"), name), next = n, kind = "want", item = g.item,
 			detail = string.format(ns.T("Hai l'oro: %s", "You have the gold: %s"), ns.Coins(g.target)) }
 		hero.button = (ns.Session and ns.Session.at == "auction")
 			and { kind = "action", label = ns.T("Cercalo in casa d'aste", "Search it at the auction house"), short = ns.T("Cerca", "Search"), run = function() return ns.Want.Buy() end }
@@ -1647,7 +1654,11 @@ function H.GoalHero(n)
 	local s = G and G.Steps and G.Steps()
 	local byKey = {}
 	for _, a in ipairs(s and s.acts or {}) do byKey[a.key] = a end
-	local step = s and s.steps[1]
+	-- (Its first step not put off.)
+	local step
+	for _, x in ipairs(s and s.steps or {}) do
+		if not step and not (ns.NotNow and ns.NotNow.Step(x)) then step = x end
+	end
 	-- Old prices: the first step that does not rest on them and earns (the
 	-- farming, what a merchant buys); none, the guide's (the auction house
 	-- to open, which reads them again).
@@ -1656,7 +1667,7 @@ function H.GoalHero(n)
 		step = nil
 		for _, x in ipairs(s.steps) do
 			local a = byKey[x.keys[1]]
-			if a and not step and num(x.gold) > 0 and (a.rep == "hourly" or a.kind == "junk" or a.kind == "service") then step = x end
+			if a and not step and not (ns.NotNow and ns.NotNow.Step(x)) and num(x.gold) > 0 and (a.rep == "hourly" or a.kind == "junk" or a.kind == "service") then step = x end
 		end
 	end
 	if not step then return nil end
@@ -1713,7 +1724,7 @@ function H.Press(hero)
 			ns.Session.Press()
 		end
 		-- A step taken on the addon's advice (the session's summary).
-		if ns.Recap then ns.Recap.Acted(hero.o or hero) end
+		if ns.Recap and hero.kind ~= "later" then ns.Recap.Acted(hero.o or hero) end
 		return true
 	elseif b.kind == "action" and type(b.run) == "function" then
 		local ok, did = pcall(b.run)
