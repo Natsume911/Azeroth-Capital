@@ -5,6 +5,10 @@ The addon's section is also its release notes on CurseForge.
 
 ## 0.21.0
 
+### Faster
+- **Addon: no more hitch at each loot.** With many recipes known, everything the next-step bar rests on was worked out again in one frame at every loot, sale or merchant. It now does only what changed, a piece a frame: on our test bench the heaviest frame after a loot goes from 24 to 3 ms with the app, from 86 to 7 ms with the addon alone. The window opens three to eight times sooner. Every gesture now has a budget that our tests hold (`docs/PERFORMANCE.md`).
+- **Apps: pages open at once.** On a month of real prices *Today* took 17 seconds the first time and 6 the others: now about one second, then half. The other pages go from one or two seconds to about a quarter. On Windows the long tables appear at once and moving through them no longer lags. The memory this takes is given back three minutes after you stop looking.
+
 ### Added
 - **Addon: one shopping list for several recipes.** In the profession window, with the auction house closed, *Buy the materials* on a second recipe now adds it to the list (*Add to the list*); before, it silently took the first one's place. Up to eight recipes, for a day. At the auction house one entry, *For 3 recipes*, shows the materials of all of them together: one line an item, what you hold and your gold counted once, each recipe with its cost or why it does not close. Leave halfway and what is missing is still there at the next visit; a second click on a recipe takes it off.
 - **Addon: "Not now".** The spot is taken, or you do not feel like it? Right-click the step on the bar or on *Today*, *Not now*: the next best thing takes its place everywhere, until you log out or ask for it back. Gold waiting at the mailbox is never put off.
@@ -24,6 +28,9 @@ The addon's section is also its release notes on CurseForge.
 - **Hours in your own time zone.** The best hours to list at, the weekly reset, what the hourly scans saw go: the app and the addon said them in UTC. They are now your computer's own hours, and the day is the one where you are (Europe's reset is Tuesday evening in New York), summer time included.
 
 ### Fixed
+- **App: *Today* keeps saying why.** Opened a second time in the day, the plan lost its reasons: what was left out and why, and why a line stops at five and not at a hundred (*the gold ran out*).
+- **Addon: *Today* no longer loses your crafts.** With a reagent in your bags for one craft that nobody sells at the auction house, the whole list of the crafts that pay disappeared.
+- **Addon: what you just read counts at once.** The recipes of a profession just opened, a cooldown that just started, your auctions and the prices of a search reached the lists a moment late, and what was on screen could stay as it was before.
 - **Addon: no more *Error loading … Prices.lua* after an update.** The game knows an addon's files from when it starts: to whoever updated from 0.19 with the game open, it said that the new file of the starting prices could not be loaded, until the game was closed and opened again. A test build of the app came without that file and said it always. The prices are now in the catalogue's own file, which every version has.
 - **App: the addon is updated as soon as the app opens.** The app looked at the game's folder only after its first download of prices, which can take minutes: whoever updated the app and opened the game meanwhile played with the old addon, was told of files that were not there, and saw *Not checked* in Settings. It now looks at the game first, on the Mac and on Windows. The prices of that first download reach the addon at once too, not with the next one.
 - **App: an addon copied only in part is put right.** A file missing from the world catalogue's folder is noticed and put back, and the app says that the game needs a restart when it does not know a file yet.

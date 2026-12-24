@@ -848,7 +848,7 @@ function L.Capital(row, path, memo, sets)
 		end
 	end
 	if not need or need <= 0 then return nil end
-	sets = sets or (ns.Sets and ns.Sets.Compute()) or nil
+	sets = sets or (ns.Sets and ns.Sets.Current()) or nil
 	local input = { need = need, tool = row.kind == "t" }
 	if sets then
 		input.money, input.base, input.share = sets.money, sets.base, sets.share
@@ -1458,7 +1458,7 @@ end
 function L.StepLines(s)
 	local auction, vendor, _, _, crafts = L.Shopping(s.path, s.step, L.Sure(), true)
 	local out = {}
-	local sets = #auction > 0 and ns.Sets and ns.Sets.Compute and ns.Sets.Compute() or nil
+	local sets = #auction > 0 and ns.Sets and ns.Sets.Current and ns.Sets.Current() or nil
 	for id, e in pairs(asLines(auction, sets and sets.left)) do
 		if num(e.max) > 0 then
 			e.i = id
@@ -1596,7 +1596,7 @@ function L.MerchantLines()
 		local s = stepOf(p)
 		local lines = s and #s.step > 0 and L.StepLines(s)
 		if lines and lines.crafts and #lines.vendor > 0 then
-			sets = sets or ns.Sets and ns.Sets.Compute and ns.Sets.Compute() or { left = GetMoney and GetMoney() or 0 }
+			sets = sets or ns.Sets and ns.Sets.Current and ns.Sets.Current() or { left = GetMoney and GetMoney() or 0 }
 			local k = L.WithinGold(lines, num(sets.left)).crafts
 			for _, e in ipairs(lines.vendor) do
 				local n = e.per and math.min(num(e.n), unitsFor(e, k)) or 0
@@ -1662,7 +1662,7 @@ function L.ShoppingLeft()
 		if not s then return 0 end
 		lines, slug = L.StepLines(s), s.slug
 	end
-	local sets = ns.Sets and ns.Sets.Compute and ns.Sets.Compute() or nil
+	local sets = ns.Sets and ns.Sets.Current and ns.Sets.Current() or nil
 	local cap = L.PathCapital(slug, sets)
 	if cap and cap.short then return 0, cap.text end
 	if not sets then return #lines end

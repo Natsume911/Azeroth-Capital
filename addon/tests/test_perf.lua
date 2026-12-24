@@ -331,8 +331,71 @@ do
 	for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "UNIT_SPELLCAST_SUCCEEDED", "LOOT_CLOSED" }) do
 		mock.fire(event, event == "UNIT_SPELLCAST_SUCCEEDED" and "player" or nil)
 		again, r, v = work(C.Recipes)
-		check(#again == 500 and v == 500 and r == 0, event .. ": the crafts counted again, no price asked: " .. r)
+		check(#again == 500 and v == 0 and r == 0, event .. ": nothing held of any recipe changed, none is worked out again: " .. v .. ", " .. r)
 	end
+	-- What is kept is what working it out now gives, whatever changed.
+	local function same(what)
+		local bad, n = nil, 0
+		for _, x in ipairs(C.Recipes()) do
+			local y = value(x.spell)
+			n = n + 1
+			for _, k in ipairs({ "profit", "cost", "revenue", "outlet", "auction", "merchant", "disenchant", "craftable", "ask", "sold", "source", "depositLoss", "margin", "onlyToday", "sellReagents" }) do
+				if x[k] ~= y[k] then bad = bad or (x.spell .. " " .. k .. ": " .. tostring(x[k]) .. " for " .. tostring(y[k])) end
+			end
+			for i, a in ipairs(y.reagents) do
+				local b = x.reagents[i]
+				if not b or b.held ~= a.held or b.total ~= a.total then bad = bad or (x.spell .. " reagent " .. i) end
+			end
+		end
+		check(n == 500 and not bad, what .. ": every recipe kept is as worked out now: " .. tostring(bad))
+	end
+	same("at first")
+	local bag, count = mock.containers[1], C_Item.GetItemCount
+	C_Item.GetItemCount = function(id)
+		local n = 0
+		for _, b in pairs(mock.containers) do
+			for _, e in ipairs(b) do if e.itemID == id then n = n + (e.stackCount or 1) end end
+		end
+		return n
+	end
+	mock.containers[1] = { { itemID = 50002, stackCount = 7 }, { itemID = 50009, stackCount = 20 }, { itemID = 50015, stackCount = 3 } }
+	mock.fire("BAG_UPDATE_DELAYED")
+	again, r, v = work(C.Recipes)
+	check(v > 0 and v < 60, "three reagents looted: only the recipes that take them are worked out again: " .. v)
+	same("reagents looted")
+	mock.containers[1][2].stackCount = 1
+	mock.fire("BAG_UPDATE_DELAYED")
+	same("reagents used")
+	items[50009] = { 900, 200, 5, 900, { 900, 200 } }
+	mock.fire("BAG_UPDATE_DELAYED")
+	mock.now = mock.now + 61
+	same("a price changed without a word, a minute after")
+	db.scan = { at = mock.now - 30, market = ns.Scan.Market(), listings = 1000, items = items }
+	same("a new scan")
+	G.Remember(50015, { { unit = 5, qty = 500 } }, true)
+	same("a search received")
+	G.live[50015] = nil
+	db.merchants = db.merchants or {}
+	local met = db.merchants
+	db.merchants = { m = { name = "Merchant", items = { { i = 50002, p = 3, n = 1 } } } }
+	ns.Touch()
+	same("a merchant sells one of them")
+	db.merchants = met
+	c.professions = { { name = "Alchemy", rank = 290, max = 300 }, { name = "Enchanting", rank = 250, max = 300 } }
+	same("the professions changed")
+	c.professions = professions
+	mock.containers[1] = bag
+	mock.fire("BAG_UPDATE_DELAYED")
+	C_Item.GetItemCount = count
+	mock.fire("BAG_UPDATE_DELAYED")
+	same("the bags as they were")
+	-- Worked out ahead, a few a time: then nothing is left to work out.
+	ns.Touch()
+	local pauses = 0
+	C.Warm(function() pauses = pauses + 1 end)
+	again, r, v = work(C.Recipes)
+	check(pauses >= 100 and v == 0, "prepared a few recipes a frame, the list finds them ready: " .. pauses .. " pauses, " .. v)
+	list = C.Recipes()
 	-- What moves a price: the price is asked again, and right.
 	local id = list[1].out
 	local ask = G.Ask(id)

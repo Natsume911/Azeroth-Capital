@@ -1,5 +1,6 @@
 // Building blocks shared by every page, as the Mac app's Components.swift.
 
+import { Component } from "preact";
 import type { ComponentChildren, JSX } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -704,10 +705,65 @@ function rowAt(row: HTMLElement, key: string): Element | null | undefined {
   }
 }
 
+interface RowProps<T> {
+  row: T;
+  columns: Column<T>[];
+  click: boolean;
+  selected: boolean;
+  /** The row Tab stops at. */
+  stop: boolean;
+  open: (r: T) => void;
+  reach: (r: T) => void;
+}
+
+/**
+ * A row, drawn again only when what it shows changes: choosing one, or
+ * going down with the arrows, redraws two rows, not five hundred.
+ */
+class TableRow<T> extends Component<RowProps<T>> {
+  shouldComponentUpdate(n: RowProps<T>) {
+    const p = this.props;
+    return n.row !== p.row || n.columns !== p.columns || n.click !== p.click || n.selected !== p.selected || n.stop !== p.stop;
+  }
+
+  render(p: RowProps<T>) {
+    const onKey = (e: KeyboardEvent) => {
+      const row = e.currentTarget as HTMLElement;
+      // (A link or a button inside the row answers its own keys.)
+      if (e.target !== row) return;
+      const to = rowAt(row, e.key);
+      if (to === undefined && e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      if (to === undefined) p.open(p.row);
+      else (to as HTMLElement | null)?.focus();
+    };
+    return (
+      <tr
+        class={`${p.click ? "click" : ""} ${p.selected ? "selected" : ""}`}
+        tabIndex={p.click ? (p.stop ? 0 : -1) : undefined}
+        onClick={() => p.open(p.row)}
+        onFocus={p.click ? () => p.reach(p.row) : undefined}
+        onKeyDown={p.click ? onKey : undefined}
+      >
+        {p.columns.map((c) => (
+          <td key={c.key} class={c.num ? "num" : ""}>
+            {c.render(p.row)}
+          </td>
+        ))}
+      </tr>
+    );
+  }
+}
+
+/** Rows a table draws at once (more than a window shows), and how many it adds in each of the next frames. */
+const FIRST_ROWS = 60;
+const MORE_ROWS = 110;
+
 /**
  * A table with sortable columns and clickable rows. From the keyboard: Tab
  * reaches the column headings (Enter sorts) and one row, the arrows, Home
- * and End move between the rows, Enter opens the one it is on.
+ * and End move between the rows, Enter opens the one it is on. A long one
+ * shows its first rows at once and the others in the next frames.
  */
 export function Table<T>(p: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; onRow?: (r: T) => void; selected?: string | number | null; initialSort?: { key: string; desc?: boolean }; maxHeight?: string; empty?: ComponentChildren }) {
   const [sort, setSort] = useState<{ key: string; desc: boolean } | null>(p.initialSort ? { key: p.initialSort.key, desc: !!p.initialSort.desc } : null);
@@ -722,16 +778,16 @@ export function Table<T>(p: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) =>
   // The one row Tab stops at: the last the keyboard was on, else the one chosen, else the first.
   const keys = p.onRow ? rows.map(p.rowKey) : [];
   const stop = [at, p.selected ?? null].find((k) => k !== null && keys.includes(k)) ?? keys[0];
-  const onKey = (e: KeyboardEvent, open: () => void) => {
-    const row = e.currentTarget as HTMLElement;
-    // (A link or a button inside the row answers its own keys.)
-    if (e.target !== row) return;
-    const to = rowAt(row, e.key);
-    if (to === undefined && e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault();
-    if (to === undefined) open();
-    else (to as HTMLElement | null)?.focus();
-  };
+  // (What the page does with a row now, for the rows not drawn again.)
+  const now = useRef(p);
+  now.current = p;
+  const [acts] = useState(() => ({ open: (r: T) => now.current.onRow?.(r), reach: (r: T) => setAt(now.current.rowKey(r)) }));
+  const [drawn, setDrawn] = useState(FIRST_ROWS);
+  useEffect(() => {
+    if (drawn >= rows.length) return;
+    const id = requestAnimationFrame(() => setDrawn(drawn + MORE_ROWS));
+    return () => cancelAnimationFrame(id);
+  }, [drawn, rows.length]);
   return (
     <div class="table-wrap" style={p.maxHeight ? { maxHeight: p.maxHeight } : undefined}>
       <table class="data">
@@ -759,24 +815,9 @@ export function Table<T>(p: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) =>
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => {
+          {rows.slice(0, drawn).map((r) => {
             const k = p.rowKey(r);
-            return (
-              <tr
-                key={k}
-                class={`${p.onRow ? "click" : ""} ${p.selected === k ? "selected" : ""}`}
-                tabIndex={p.onRow ? (k === stop ? 0 : -1) : undefined}
-                onClick={() => p.onRow?.(r)}
-                onFocus={p.onRow ? () => setAt(k) : undefined}
-                onKeyDown={p.onRow ? (e) => onKey(e, () => p.onRow?.(r)) : undefined}
-              >
-                {p.columns.map((c) => (
-                  <td key={c.key} class={c.num ? "num" : ""}>
-                    {c.render(r)}
-                  </td>
-                ))}
-              </tr>
-            );
+            return <TableRow key={k} row={r} columns={p.columns} click={!!p.onRow} selected={p.selected === k} stop={k === stop} open={acts.open} reach={acts.reach} />;
           })}
         </tbody>
       </table>

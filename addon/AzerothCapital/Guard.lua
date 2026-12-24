@@ -535,17 +535,30 @@ end
 function G.ListHours()
 	local d = ns.AppData()
 	if d and type(d.hours) == "table" and #d.hours > 0 then return d.hours end
-	local n = G.Sessions()
-	local c = ns.Char()
-	local masks = ns.Play and ns.Play.DayMasks and ns.Play.DayMasks(c)
-	return G.MeasuredHours(masks, n) or G.RegionalHours(c and c.region, n)
+	return ns.Once("hours", function()
+		local n = G.Sessions()
+		local c = ns.Char()
+		local masks = ns.Play and ns.Play.DayMasks and ns.Play.DayMasks(c)
+		return G.MeasuredHours(masks, n) or G.RegionalHours(c and c.region, n)
+	end)
 end
 
+-- (The rhythm of a stretch of hours: 24 starts for three lengths, asked
+-- for each lot; kept, as the table they rest on never changes.)
+local stretches, stretchesOf = {}, nil
 local function rhythmOver(start, hours)
 	if hours <= 0 then return 1 end
+	if stretchesOf ~= G.RHYTHM then stretches, stretchesOf = {}, G.RHYTHM end
+	local kept = stretches[hours]
+	if not kept then
+		kept = {}
+		stretches[hours] = kept
+	end
+	if kept[start] then return kept[start] end
 	local sum = 0
 	for i = 0, hours - 1 do sum = sum + G.RHYTHM[(start + i) % 24] end
-	return sum / hours
+	kept[start] = sum / hours
+	return kept[start]
 end
 
 local function curveRow(curve, d)
@@ -585,14 +598,15 @@ function G.SellOut(q, ahead, perHour, curve, d, correction)
 	return G.Survival(curve, d, (math.max(0, ahead) + q) / capacity)
 end
 
+-- The first hour from `at` on that is one of the sessions' (hours of the
+-- day, 0 to 23); `at` without any.
 local function nextSession(at, sessions)
-	if #sessions == 0 then return at end
-	for h = at, at + 23 do
-		for _, s in ipairs(sessions) do
-			if h % 24 == s then return h end
-		end
+	local wait
+	for k = 1, #sessions do
+		local w = (sessions[k] - at) % 24
+		if not wait or w < wait then wait = w end
 	end
-	return at
+	return at + (wait or 0)
 end
 
 -- lot = { margin, vendor, rates = { r2, r8, r24 }, qty, ahead, sold, curve,
@@ -1049,15 +1063,21 @@ local function levelPrice(itemID)
 	return nil
 end
 
-local function newLevels() return {} end
+-- (A list of recipes asks for hundreds: each item once until a price
+-- moves, ASK_TTL seconds at most, as G.Ask's; the bags and the gold, which
+-- move with every fight, change none of it. The stamp says the house too:
+-- Blackwater's prices are never the faction's.)
+local levels = { stamp = nil, at = 0, items = {} }
 function G.LevelPrice(itemID)
 	if not (itemID and ns.History and ns.History.Usual) then return nil end
-	-- (A list of recipes asks for hundreds: each item once a moment.)
-	local known = ns.Memo("guard:level", newLevels)
-	local v = known[itemID]
+	local stamp, now = ns.PriceStamp(), ns.Now()
+	if levels.stamp ~= stamp or now < levels.at or now - levels.at >= ASK_TTL then
+		levels.stamp, levels.at, levels.items = stamp, now, {}
+	end
+	local v = levels.items[itemID]
 	if v == nil then
 		v = levelPrice(itemID) or false
-		known[itemID] = v
+		levels.items[itemID] = v
 	end
 	return v or nil
 end
@@ -1433,6 +1453,9 @@ function G.Remember(itemID, rows, commodity, full)
 		G.liveVariants[itemID] = out
 	end
 	G.stamp = (G.stamp or 0) + 1
+	-- (The event that brought it moved the stamp before it was read here:
+	-- what was worked out in between rests on the old prices.)
+	if ns.Moved then ns.Moved() end
 	-- Who came under a post of yours, and how fast (Rivals.lua).
 	if ns.Rivals then ns.Safe(ns.Rivals.OnBook, itemID, levels) end
 end

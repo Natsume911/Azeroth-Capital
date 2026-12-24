@@ -103,7 +103,7 @@ function C.Produced(spell)
 	if type(last) == "table" and last.s == spell and last.c == guid and now - (tonumber(last.at) or 0) < 120 then
 		last.n, last.at = (tonumber(last.n) or 0) + 1, now
 		if cost > 0 then last.x = (tonumber(last.x) or 0) + cost end
-		if ns.Moved then ns.Moved() end
+		if ns.HeldMoved then ns.HeldMoved() end
 		if ns.Play then ns.Play.Count("crafts") end
 		return
 	end
@@ -113,7 +113,7 @@ function C.Produced(spell)
 		if l.spell == spell and tonumber(l.k) then k = tonumber(l.k) end
 	end
 	log[#log + 1] = { t = now, at = now, c = guid, s = spell, n = 1, k = k, x = cost > 0 and cost or nil }
-	if ns.Moved then ns.Moved() end
+	if ns.HeldMoved then ns.HeldMoved() end
 	if ns.Play then ns.Play.Count("crafts") end
 	local oldest = now - PRODUCED_DAYS * 86400
 	if #log > PRODUCED_MAX or (tonumber(log[1].at) or 0) < oldest then
@@ -611,25 +611,80 @@ function C.Skill()
 	return tonumber(info.skillLevel), tonumber(info.maxSkillLevel)
 end
 
+-- One craft of each recipe known, kept while what it rests on stands: the
+-- prices, the professions, the gear, the merchants met (the key), and how
+-- many of its own reagents are held. A character with five hundred recipes
+-- had every one of them worked out again at each loot. What nothing tells
+-- (a search that gets old) is caught by looking again: past KEEP seconds a
+-- few recipes a time (FEW), past OLD always.
+local KEEP, OLD, FEW = 10, 60, 40
+local values = { key = nil, by = {} }
+local function valuesKey()
+	local D = ns.Disenchant
+	return string.format("%s:%s:%s:%s", tostring(ns.PriceStamp()), tostring(ns.WideStamp()), tostring(ns.MerchantStamp and ns.MerchantStamp() or 0), tostring(D and D.Rank and D.Rank() or 0))
+end
+local function sameHeld(e, r, held)
+	for k = 1, #r do
+		if e[k] ~= (tonumber(held(r[k][1])) or 0) then return false end
+	end
+	return #e == #r
+end
+local function keptValue(spell, s, memo)
+	local held, r = memo.held, s.r
+	if type(r) ~= "table" then return C.Value(spell, memo) end
+	local e, now = values.by[spell], ns.Now()
+	local age = e and now - e.at
+	if not (e and e.s == s and age >= 0 and age < OLD and sameHeld(e, r, held)) or (age >= KEEP and memo.again < FEW) then
+		if age and age >= KEEP then memo.again = memo.again + 1 end
+		e = { s = s, at = now, v = C.Value(spell, memo) or false }
+		for k = 1, #r do e[k] = tonumber(held(r[k][1])) or 0 end
+		values.by[spell] = e
+		return e.v or nil
+	end
+	-- (How many the bags allow is counted each time: the bank's do not make
+	-- a craft. The value is shared: changed on a copy.)
+	local v = e.v
+	if v then
+		local n = C.Craftable(spell) or 0
+		if n ~= v.craftable then
+			local copy = {}
+			for k, x in pairs(v) do copy[k] = x end
+			copy.craftable = n
+			e.v = copy
+		end
+	end
+	return e.v or nil
+end
+local function valuesMemo()
+	local key = valuesKey()
+	if values.key ~= key then values.key, values.by = key, {} end
+	return { again = 0, held = (ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings(true)) or function(id) return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, true)) or 0 end }
+end
+
 -- Every recipe of the open profession this character knows, the most
 -- profitable first; those with no price last. Kept while nothing it reads
 -- changed (ns.Memo), for each profession opened: the list is shared, read
 -- only.
+local function mine(s, spell, known, prof)
+	return type(s) == "table" and known[spell] and (not prof or not s.prof or s.prof == prof) and not (ns.Never and ns.Never.InRecipe(s))
+end
 local function recipesOf(prof)
 	local c = ns.Char()
 	local known = c and c.recipes or {}
-	local out, memo = {}, {}
+	local out, memo, after = {}, valuesMemo(), {}
 	for spell, s in pairs(ns.db and ns.db.schematics or {}) do
-		if type(s) == "table" and known[spell] and (not prof or not s.prof or s.prof == prof) and not (ns.Never and ns.Never.InRecipe(s)) then
-			local v = C.Value(spell, memo)
-			if v then out[#out + 1] = v end
+		if mine(s, spell, known, prof) then
+			local v = keptValue(spell, s, memo)
+			if v then
+				out[#out + 1] = v
+				-- (What pays at today's price only after what pays at the usual one too.)
+				after[v] = v.onlyToday and 1 or (v.profit or 0) <= 0 and 2 or 0
+			end
 		end
 	end
-	-- (What pays at today's price only after what pays at the usual one too.)
-	local function late(v) return v.onlyToday and 1 or (v.profit or 0) <= 0 and 2 or 0 end
 	table.sort(out, function(a, b)
 		if (a.profit ~= nil) ~= (b.profit ~= nil) then return a.profit ~= nil end
-		if late(a) ~= late(b) then return late(a) < late(b) end
+		if after[a] ~= after[b] then return after[a] < after[b] end
 		if a.profit and b.profit and a.profit ~= b.profit then return a.profit > b.profit end
 		return a.name < b.name
 	end)
@@ -638,6 +693,29 @@ end
 function C.Recipes()
 	local prof = currentProfession()
 	return ns.Memo("crafts:" .. tostring(prof or ""), function() return recipesOf(prof) end)
+end
+
+-- The recipes' values worked out ahead, WARM a time, after a login, a scan
+-- and whatever has all of them worked out again: the first list that asks
+-- for them finds them ready. Nothing to do while what they rest on stands.
+local WARM = 4
+function C.Warm(pause)
+	if values.key == valuesKey() and next(values.by) ~= nil then return end
+	local c = ns.Char()
+	local known, spells = c and c.recipes or {}, {}
+	for spell, s in pairs(ns.db and ns.db.schematics or {}) do
+		if mine(s, spell, known) then spells[#spells + 1] = spell end
+	end
+	for k = 1, #spells, WARM do
+		ns.Steady(function()
+			local memo = valuesMemo()
+			for i = k, math.min(#spells, k + WARM - 1) do
+				local s = ns.db.schematics[spells[i]]
+				if type(s) == "table" then keptValue(spells[i], s, memo) end
+			end
+		end)
+		pause()
+	end
 end
 
 -- The planned craft the Next line's button crafted last (Session.lua), and

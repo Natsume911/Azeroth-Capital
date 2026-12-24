@@ -32,6 +32,7 @@
 //!   [`liquidity_score`] says how fast an item turns over, and
 //!   [`confidence_score`] how far the data behind it can be trusted.
 
+use std::sync::Arc;
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
@@ -129,7 +130,8 @@ impl Trader {
 /// One house of the comparison.
 pub struct HouseData {
     pub house: House,
-    pub book: PriceBook,
+    /// Its price book (shared: a book holds the whole catalogue).
+    pub book: Arc<PriceBook>,
     /// Seconds since its prices were taken.
     pub age_secs: i64,
     /// Hours of sales observed at this very house in the last week.
@@ -1229,7 +1231,7 @@ mod tests {
         let mut ore = ItemInfo::named(1, "Ore");
         ore.vendor_sell = Some(100);
         ore.class_name = Some("Trade Goods".into());
-        HouseData { house, book: PriceBook::new(&s, &[ore, ItemInfo::named(2, "Gem")], FeeSchedule::for_house(house)), age_secs: 1_800, observed_hours: 0.0, history: HashMap::new() }
+        HouseData { house, book: Arc::new(PriceBook::new(&s, &[ore, ItemInfo::named(2, "Gem")], FeeSchedule::for_house(house))), age_secs: 1_800, observed_hours: 0.0, history: HashMap::new() }
     }
 
     fn alliance() -> Trader {
@@ -1336,7 +1338,7 @@ mod tests {
         let mut a = quote(2, 100, 100, 10_000, Some(400.0));
         a.depth = vec![PriceLevel { price: 100, quantity: 600 }, PriceLevel { price: 250, quantity: 9_400 }];
         let mut houses = vec![data(House::Alliance, vec![a]), data(House::Neutral, vec![quote(2, 300, 300, 1_000, Some(400.0))])];
-        houses[1].book = houses[1].book.clone().with_usual(HashMap::from([(2, 200)]));
+        houses[1].book = Arc::new((*houses[1].book).clone().with_usual(HashMap::from([(2, 200)])));
         let params = Params::default();
         let m = Markets::new(&houses, &params);
         let o = m.opportunity(2, House::Alliance, House::Neutral, &alliance()).expect("a trade");

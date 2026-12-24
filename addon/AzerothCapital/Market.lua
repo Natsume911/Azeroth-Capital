@@ -983,7 +983,7 @@ function ns.OnLoad()
 		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
 			if not (data and data.id) then return end
 			local t = clock and clock()
-			ns.Safe(addLines, tooltip, data.id, tooltipLink(tooltip), data)
+			ns.Safe(ns.Steady, addLines, tooltip, data.id, tooltipLink(tooltip), data)
 			if t then P.Add("tooltip", clock() - t) end
 		end)
 		if N then N.Set("tooltip", "attached") end
@@ -992,7 +992,7 @@ function ns.OnLoad()
 			local t = clock and clock()
 			local _, link = tooltip:GetItem()
 			local id = link and tonumber(link:match("item:(%d+)"))
-			ns.Safe(addLines, tooltip, id, link)
+			ns.Safe(ns.Steady, addLines, tooltip, id, link)
 			-- (An older client's tooltip: nothing shows it again after this.)
 			tooltip:Show()
 			if t then P.Add("tooltip", clock() - t) end

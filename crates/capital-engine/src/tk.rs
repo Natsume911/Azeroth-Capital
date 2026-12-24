@@ -220,8 +220,10 @@ impl Engine {
     pub fn sales_origin(&self, market: &MarketKey, now: Timestamp) -> Result<SalesOrigin> {
         let db = self.db();
         let own = db.setting(&crate::refresh::own_sales_key(market))?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
-        Ok(match db.sales_observed(market, now - 7 * DAY)? {
-            Some(o) => SalesOrigin { source: o.source, hours: o.seconds as f64 / 3_600.0, own },
+        // (Every page and every bargain asks: kept for the minute.)
+        let seen = db.kept(&format!("sold:{}:{}", market.id(), now.div_euclid(60)), || db.sales_observed(market, now - 7 * DAY))?;
+        Ok(match &*seen {
+            Some(o) => SalesOrigin { source: o.source.clone(), hours: o.seconds as f64 / 3_600.0, own },
             None => SalesOrigin { own, ..SalesOrigin::default() },
         })
     }

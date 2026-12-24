@@ -5,6 +5,7 @@
 //! never call another `Engine` method while holding it (the mutex is not
 //! re-entrant).
 
+use std::sync::Arc;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -89,8 +90,15 @@ pub(crate) fn wall_clock() -> Timestamp {
 /// Days with a price an item needs in that window to have a reference.
 const REFERENCE_MIN_DAYS: usize = 5;
 
-/// Builds the price book of a market from its latest snapshot.
-pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Option<(MarketSnapshot, PriceBook)>> {
+/// The price book of a market from its latest snapshot, and that snapshot:
+/// built once and shared until the database changes ([`Store::kept`]). Of the
+/// settings only those named in the key count.
+pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Option<(Arc<MarketSnapshot>, Arc<PriceBook>)>> {
+    let key = format!("book:{}:{:?}:{:?}:{}", market.id(), settings.fees_for(market.house), settings.sell_strategy, settings.tk_sales);
+    Ok((*db.kept(&key, || new_book(db, settings, market))?).clone())
+}
+
+fn new_book(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Option<(Arc<MarketSnapshot>, Arc<PriceBook>)>> {
     let Some(snapshot) = db.latest_snapshot(market)? else { return Ok(None) };
     let items = db.items()?;
     // What each item sold for this past week here: no sale is expected far
@@ -115,7 +123,7 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
         .with_unsettled(unsettled)
         .with_near_ask(near)
         .with_own(own);
-    Ok(Some((snapshot, book)))
+    Ok(Some((Arc::new(snapshot), Arc::new(book))))
 }
 
 /// What the resales of a house are worked out from, for any character
@@ -166,6 +174,10 @@ pub(crate) fn offered_recipes(db: &Store, settings: &Settings) -> Result<Vec<Rec
 /// kept as a tagged alias (`recipe::api_id`): a character who knows spell
 /// 10487 (Thick Armor Kit) does not thereby know recipe 10487 (Mooncloth).
 pub(crate) fn merged_recipes(db: &Store) -> Result<Vec<Recipe>> {
+    Ok((*db.kept("recipes", || merge_recipes(db))?).clone())
+}
+
+fn merge_recipes(db: &Store) -> Result<Vec<Recipe>> {
     use capital_core::recipe::api_id;
     // What the leveling catalogue says of each number: the game's spell of
     // a Web API recipe id, and the recipes it lists by their spell alone.
@@ -285,15 +297,34 @@ pub(crate) fn known_in_market(characters: &[Character], market: &MarketKey) -> H
 /// (`crate::hotfix`): none until it has five of them.
 pub(crate) fn references(db: &Store, market: &MarketKey, now: Timestamp) -> Result<HashMap<ItemId, Reference>> {
     let since = now - REFERENCE_WINDOW;
-    let series = db.market_value_series(market, since)?;
+    let month = month_of(db, market, now)?;
     let regimes = crate::hotfix::regimes_of(db, market)?;
-    Ok(series
-        .into_iter()
+    Ok(month
+        .iter()
         .filter_map(|(item, pts)| {
-            let price = median_of_days(&pts, regimes.since(item, since, now), now + 1, REFERENCE_MIN_DAYS)?;
-            Some((item, Reference { price, kind: ReferenceKind::HistoryMedian }))
+            let price = median_of_days(from(pts, since), regimes.since(*item, since, now), now + 1, REFERENCE_MIN_DAYS)?;
+            Some((*item, Reference { price, kind: ReferenceKind::HistoryMedian }))
         })
         .collect())
+}
+
+/// A house's market values by item, oldest first.
+pub(crate) type Series = BTreeMap<ItemId, Vec<PricePoint>>;
+
+/// Days [`month_of`] goes back: the longest window a page looks at.
+pub(crate) const MONTH_DAYS: i64 = 31;
+
+/// The market values of a house over the last month, read once for every
+/// page until new prices come: [`from`] gives an item's points of a
+/// shorter window.
+pub(crate) fn month_of(db: &Store, market: &MarketKey, now: Timestamp) -> Result<Arc<Series>> {
+    let since = (now.div_euclid(DAY) - MONTH_DAYS) * DAY;
+    db.kept(&format!("month:{}:{since}", market.id()), || Ok(db.market_value_series(market, since)?))
+}
+
+/// The points at or after `since` of an item's points, oldest first.
+pub(crate) fn from(points: &[PricePoint], since: Timestamp) -> &[PricePoint] {
+    &points[points.partition_point(|p| p.at < since)..]
 }
 
 /// Where a house's history over the references' window comes from, when

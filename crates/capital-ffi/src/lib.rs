@@ -241,6 +241,11 @@ pub fn credentials_look_valid(credentials: BattleNetCredentials) -> bool {
 
 // ------------------------------------------------------------------ engine
 
+/// How long after the last question what is kept for the pages goes, and how
+/// often that is looked at.
+const REST_AFTER: std::time::Duration = std::time::Duration::from_secs(180);
+const REST_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
 #[derive(uniffi::Object)]
 pub struct AzerothEngine {
     inner: Engine,
@@ -251,7 +256,19 @@ impl AzerothEngine {
     /// Opens (or creates) the database file.
     #[uniffi::constructor]
     pub fn open(database_path: String) -> Result<Arc<Self>> {
-        Ok(Arc::new(AzerothEngine { inner: Engine::open(Path::new(&database_path))? }))
+        let engine = Arc::new(AzerothEngine { inner: Engine::open(Path::new(&database_path))? });
+        // What the pages asked for is freed once nobody has for a while (the
+        // thread ends with the engine).
+        let weak = Arc::downgrade(&engine);
+        let tidy = move || loop {
+            std::thread::sleep(REST_EVERY);
+            match weak.upgrade() {
+                Some(e) => e.inner.rest(REST_AFTER),
+                None => return,
+            }
+        };
+        std::thread::Builder::new().name("rest".into()).spawn(tidy).ok();
+        Ok(engine)
     }
 
     // ------------------------------------------------------------ settings

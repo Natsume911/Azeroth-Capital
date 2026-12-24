@@ -428,19 +428,29 @@ end
 
 -- First unbound, plain (no random suffix) bag slot holding the item, and
 -- how many such units the bags hold.
-local function findInBags(itemID)
-	if not C_Container then return nil, 0 end
-	local total, first = 0, nil
+-- (A list asks for each of its items: the bags are read once for it.)
+local function inBags()
+	local out = {}
 	for bag = 0, 5 do
 		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
-			if info and info.itemID == itemID and not info.isBound and ns.VariantFromLink(info.hyperlink) == "" then
-				total = total + (info.stackCount or 1)
-				first = first or { bag = bag, slot = slot }
+			if info and info.itemID and not info.isBound and ns.VariantFromLink(info.hyperlink) == "" then
+				local e = out[info.itemID]
+				if not e then
+					e = { first = { bag = bag, slot = slot }, total = 0 }
+					out[info.itemID] = e
+				end
+				e.total = e.total + (info.stackCount or 1)
 			end
 		end
 	end
-	return first, total
+	return out
+end
+local function findInBags(itemID)
+	if not (C_Container and itemID) then return nil, 0 end
+	local e = ns.Once("bags", inBags)[itemID]
+	if not e then return nil, 0 end
+	return e.first, e.total
 end
 Q.FindInBags = findInBags
 

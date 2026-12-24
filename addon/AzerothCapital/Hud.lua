@@ -237,7 +237,8 @@ end
 
 -- Shown or hidden as things are: on, allowed (U.Allowed); drawn when
 -- shown. Nothing in combat (it holds a secure button).
-function U.Update()
+-- `soon`: with what it said last, drawn again in the next frames.
+function U.Update(soon)
 	if ns.InCombat() then return end
 	if not U.Allowed() then
 		if U.frame and U.frame:IsShown() then quietHide(U.frame) end
@@ -248,7 +249,7 @@ function U.Update()
 		if ns.Windows then ns.Windows.Place("stepBar") end
 		f:Show()
 	end
-	U.Refresh()
+	if soon and U.hero then U.Redraw() else U.Refresh() end
 end
 
 -- The bar's lines in the room there is: a title too long for one line
@@ -270,7 +271,7 @@ end
 
 -- The one action, drawn: its icon, its line, its button (the secure one
 -- changes out of combat only).
-function U.Refresh()
+U.Refresh = ns.Steadily(function()
 	local f = U.frame
 	if not (f and f:IsShown()) then return end
 	local P = ns.Perf
@@ -316,7 +317,7 @@ function U.Refresh()
 		end
 	end
 	if P then P.Add("today", P.Clock() - t0) end
-end
+end)
 
 -- A button's words: the whole label while it fits the bar's button, else
 -- its short word.
@@ -336,9 +337,16 @@ function U.Press()
 	return did
 end
 
+-- Drawn again after a change: what it rests on worked out a piece a frame
+-- first (each loot asks for it, and all of it in one frame was a hitch).
+local function redraw()
+	if not (U.frame and U.frame:IsShown()) then return end
+	ns.Home.Soon("hud", U.Refresh)
+end
+U.Redraw = redraw
 local function soon()
 	if U.frame and U.frame:IsShown() then
-		if ns.Debounce then ns.Debounce("hud", 0.5, U.Refresh) else ns.Safe(U.Refresh) end
+		if ns.Debounce then ns.Debounce("hud", 0.5, redraw) else ns.Safe(U.Refresh) end
 	end
 end
 U.Soon = soon
@@ -348,7 +356,7 @@ U.Soon = soon
 U.METER = 3
 local function metered()
 	if not (U.frame and U.frame:IsShown() and U.hero and U.hero.source == "farming") then return end
-	if ns.Debounce then ns.Debounce("hud.meter", U.METER, U.Refresh) end
+	if ns.Debounce then ns.Debounce("hud.meter", U.METER, redraw) end
 end
 for _, event in ipairs({ "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "LOOT_CLOSED" }) do ns.On(event, metered) end
 
@@ -366,10 +374,10 @@ ns.On("PLAYER_REGEN_DISABLED", function()
 end)
 -- (Before the login's job has built it, nothing: the first showing is
 -- that job's.)
-ns.On("PLAYER_REGEN_ENABLED", function() if U.On() and U.frame then ns.Safe(U.Update) end end)
+ns.On("PLAYER_REGEN_ENABLED", function() if U.On() and U.frame then ns.Safe(U.Update, true) end end)
 -- An instance entered or left.
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
-	ns.On(event, function() if U.On() and U.frame then ns.Safe(U.Update) end end)
+	ns.On(event, function() if U.On() and U.frame then ns.Safe(U.Update, true) end end)
 end
 -- What moves the one action: the same events as the terminal's.
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED",

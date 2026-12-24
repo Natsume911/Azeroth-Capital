@@ -683,6 +683,10 @@ impl Engine {
     /// the prices now of the items they move on `market`.
     pub fn upcoming_events(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<GameEvent>> {
         let settings = self.settings()?;
+        Ok((*self.shared(&format!("events:{}:{}", market.id(), settings.language), now, || self.events_ahead(&settings, market, now))?).clone())
+    }
+
+    fn events_ahead(&self, settings: &crate::Settings, market: &MarketKey, now: Timestamp) -> Result<Vec<GameEvent>> {
         let mut out = Vec::new();
         let calendar = self.calendar();
         let here = market.region.as_str();
@@ -696,8 +700,8 @@ impl Engine {
             // the last event of its kind measurably moved on this house.
             let learned = if e.watch.is_empty() { self.learned_watch(market, &e.kind, &event.series(), event.at)? } else { None };
             let watch: Vec<(String, Expect, String)> = match &learned {
-                Some(l) => l.items.iter().map(|m| (m.name.clone(), m.expect, crate::event_study::learned_why(&settings, m))).collect(),
-                None => e.watch.iter().map(|w| (w.name.clone(), w.expect, tr(&settings, &w.why.it, &w.why.en))).collect(),
+                Some(l) => l.items.iter().map(|m| (m.name.clone(), m.expect, crate::event_study::learned_why(settings, m))).collect(),
+                None => e.watch.iter().map(|w| (w.name.clone(), w.expect, tr(settings, &w.why.it, &w.why.en))).collect(),
             };
             let mut items = Vec::new();
             for (name, expect, why) in watch {
@@ -737,9 +741,9 @@ impl Engine {
                 });
             }
             let measured = |expect: Expect| median(items.iter().filter(|i| i.expect == expect).filter_map(|i| i.change_run_up).collect());
-            let mut detail = tr(&settings, &e.detail.it, &e.detail.en);
+            let mut detail = tr(settings, &e.detail.it, &e.detail.en);
             if let Some(l) = &learned {
-                detail = format!("{detail} {}", crate::event_study::learned_note(&settings, &e.kind, l)).trim().to_string();
+                detail = format!("{detail} {}", crate::event_study::learned_note(settings, &e.kind, l)).trim().to_string();
             }
             out.push(GameEvent {
                 id: e.id.clone(),
@@ -748,7 +752,7 @@ impl Engine {
                 ends_at: event.ends,
                 announced: e.announced,
                 source: e.source.clone(),
-                title: tr(&settings, &e.title.it, &e.title.en),
+                title: tr(settings, &e.title.it, &e.title.en),
                 detail,
                 measured_up: measured(Expect::Up),
                 measured_down: measured(Expect::Down),
@@ -764,7 +768,7 @@ impl Engine {
         // The weekly reset is each region's own: the first one after a raid
         // tier opens is when its second week of demand starts.
         let reset = next_reset(market.region, now);
-        let when = reset_schedule(&settings, &crate::clock::clock(), market.region, reset);
+        let when = reset_schedule(settings, &crate::clock::clock(), market.region, reset);
         let first_after_raid = calendar.events.iter().any(|e| e.def.kind == "raid" && e.in_region(here) && e.at < reset && e.at > reset - WEEK);
         out.push(GameEvent {
             id: format!("reset-{reset}"),
@@ -773,17 +777,17 @@ impl Engine {
             ends_at: None,
             announced: true,
             source: String::new(),
-            title: tr(&settings, "Reset settimanale", "Weekly reset"),
+            title: tr(settings, "Reset settimanale", "Weekly reset"),
             detail: if first_after_raid {
                 trf(
-                    &settings,
+                    settings,
                     "Il primo dopo l'apertura dei raid. Si azzerano i lock dei raid ({when}): dopo il reset tornano le richieste di consumabili per la settimana.",
                     "The first since the raids opened. Raid lockouts reset ({when}): consumable demand for the week comes back after it.",
                     &[("when", &when)],
                 )
             } else {
                 trf(
-                    &settings,
+                    settings,
                     "Si azzerano i lock dei raid ({when}): dopo il reset tornano le richieste di consumabili per la settimana.",
                     "Raid lockouts reset ({when}): consumable demand for the week comes back after it.",
                     &[("when", &when)],

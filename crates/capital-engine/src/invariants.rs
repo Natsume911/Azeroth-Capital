@@ -105,7 +105,7 @@ pub(crate) fn check_payload(e: &Engine, market: &MarketKey, now: i64) -> Result<
         }
         let bags = c.stock(&[Location::Bags]);
         for post in &list.posts {
-            check_post(who, post, bags.get(&post.item_id).copied().unwrap_or(0), book.as_ref())?;
+            check_post(who, post, bags.get(&post.item_id).copied().unwrap_or(0), book.as_deref())?;
         }
         for carry in &list.carry {
             if carry.quantity == 0 || carry.max_unit <= 0 || carry.max_unit >= carry.sell_unit {

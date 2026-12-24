@@ -514,6 +514,24 @@ impl Engine {
     /// [`Engine::today_with`] as if the character had `wealth` (the goal's
     /// ladder: what each rung holds with the gold of a later day).
     pub(crate) fn today_at(&self, settings: &Settings, market: &MarketKey, character_id: Option<&str>, now: Timestamp, shown: bool, wealth: Option<Copper>) -> Result<TodayPlan> {
+        let who = self.planning_character(market, character_id)?.map(|c| c.id);
+        // The plan on the player's own settings and gold is one, whoever
+        // asks for it (the page, the raid week's stock, the goal): worked
+        // out whole, once.
+        let whole = shown || (wealth.is_none() && *settings == self.settings()?);
+        let key = format!("today:{}:{who:?}:{whole}:{wealth:?}:{}", market.id(), serde_json::to_string(settings).unwrap_or_default());
+        let made = self.shared(&key, now, || self.plan_today(settings, market, character_id, now, whole, wealth))?;
+        if shown {
+            if let Ok(j) = serde_json::to_string(&(now.div_euclid(DAY), &made.steps)) {
+                self.db().set_setting_aside(&previous_key(market, who.as_deref()), &j)?;
+            }
+        }
+        Ok(made.plan.clone())
+    }
+
+    /// [`Engine::today_at`]'s work; `whole`: with the figures only a page
+    /// shows (the chance to sell within the day of every line).
+    fn plan_today(&self, settings: &Settings, market: &MarketKey, character_id: Option<&str>, now: Timestamp, whole: bool, wealth: Option<Copper>) -> Result<Planned> {
         let settings = settings.clone();
         let t = |it: &str, en: &str| tr(&settings, it, en);
         let character = self.planning_character(market, character_id)?;
@@ -848,7 +866,7 @@ impl Engine {
 
         // The plan shown before today, kept unless the new one is worth
         // the change.
-        let prev_key = format!("{PREVIOUS}:{}:{}", market.id(), character.as_ref().map(|c| c.id.as_str()).unwrap_or(""));
+        let prev_key = previous_key(market, character.as_ref().map(|c| c.id.as_str()));
         let day = now.div_euclid(DAY);
         let previous: Option<Vec<(String, usize)>> = self
             .db()
@@ -881,12 +899,7 @@ impl Engine {
             a = remap(allocate(&sub, &limits, risk, previous.as_deref()), &keep);
             untimed_out = (0..actions.len()).filter(|i| extra[*i].untimed.is_some()).collect();
         }
-        let lines_shown: Vec<(String, usize)> = a.lines.iter().map(|l| (actions[l.action].key.clone(), l.steps)).collect();
-        if shown {
-            if let Ok(j) = serde_json::to_string(&(day, &lines_shown)) {
-                self.db().set_setting(&prev_key, &j)?;
-            }
-        }
+        let steps: Vec<(String, usize)> = a.lines.iter().map(|l| (actions[l.action].key.clone(), l.steps)).collect();
 
         let mut outcome = a.outcome(&actions);
         // The player's own results behind the range of the crafts.
@@ -955,12 +968,12 @@ impl Engine {
                 Some(m) => timed_minutes += m,
                 None => all_timed = false,
             }
-            let (sell_days, sell_text) = cash_of(&settings, book.as_ref(), &own, &source, &x.cash, quantity);
+            let (sell_days, sell_text) = cash_of(&settings, book.as_deref(), &own, &source, &x.cash, quantity);
             let kind_label: &str = x.label.unwrap_or(act.kind.as_str());
             // (Goods to sell are posted at the price held, while it is.)
             let expired = character.as_ref().and_then(|c| tries.get(&(c.id.clone(), market.id(), act.item_id))).copied().unwrap_or(0);
             let held = book.as_ref().filter(|_| kind_label == "sell").and_then(|b| b.held_price(act.item_id, expired));
-            let sale = sale_of(book.as_ref(), &x.cash, act.item_id, quantity, held);
+            let sale = sale_of(book.as_deref(), &x.cash, act.item_id, quantity, held);
             let doubt: Vec<String> = book
                 .as_ref()
                 .map(|b| capital_core::doubt::signs(b, kind_label, act.item_id, quantity, l.gold, line_outcome.mean))
@@ -998,12 +1011,12 @@ impl Engine {
                 (Ok((item, _)), Some(b)) => (Some(b.quote(*item).map_or(0, |q| q.quantity)), None),
             };
             // The chance a day's listing sells the units out: the stock
-            // advice's, worked out for the plan shown only (it reads the
+            // advice's, worked out for the whole plan only (it reads the
             // house's auctions and the player's own).
             let (sell_24h, sell_24h_why) = match (&sold_here, book.as_ref()) {
                 (Err(why), _) => (None, Some(why.clone())),
                 (Ok(_), None) => (None, Some(no_book())),
-                (Ok(_), Some(_)) if !shown => (None, Some(t("non calcolata", "not worked out"))),
+                (Ok(_), Some(_)) if !whole => (None, Some(t("non calcolata", "not worked out"))),
                 (Ok((item, units)), Some(b)) => {
                     let price = b.sell_price(*item).or_else(|| b.quote(*item).map(|q| q.market_value)).unwrap_or(0);
                     let vendor = b.item(*item).and_then(|i| i.vendor_sell).unwrap_or(0);
@@ -1142,7 +1155,7 @@ impl Engine {
         let next_why = next_why(&settings, &lines, next, &skipped);
         // How good the data are, and the panel behind every line.
         let sold_items: Vec<ItemId> = lines.iter().filter(|l| l.sold_per_day.is_some()).map(|l| l.item_id).collect();
-        let data = self.data_quality(&settings, market, character.as_ref(), &origin, book.as_ref(), &sold_items, now)?;
+        let data = self.data_quality(&settings, market, character.as_ref(), &origin, book.as_deref(), &sold_items, now)?;
         for (i, l) in lines.iter_mut().enumerate() {
             l.explain = explain_line(&settings, l, next == Some(i), trusts[i], &data);
         }
@@ -1156,7 +1169,7 @@ impl Engine {
         let counts_text = counts_text(&settings, buys, crafts, posts);
         let gold_worth = matches!(a.binding, Binding::Gold | Binding::Both).then(|| (a.shadow_gold * 1_000_000.0).round() as Copper);
         let hour_worth = matches!(a.binding, Binding::Time | Binding::Both).then(|| (a.shadow_minute * 60.0).round() as Copper);
-        Ok(TodayPlan {
+        let plan = TodayPlan {
             market: market.id(),
             character: character.as_ref().map(|c| c.name.clone()),
             headline,
@@ -1200,8 +1213,22 @@ impl Engine {
             kept_previous: a.kept_previous,
             outcome,
             data,
-        })
+        };
+        Ok(Planned { plan, steps })
     }
+}
+
+/// A plan and its lines as they are noted for the next one of the day (the
+/// key of each and its steps).
+struct Planned {
+    plan: TodayPlan,
+    steps: Vec<(String, usize)>,
+}
+
+/// The setting that remembers the plan shown to a character (`None`: to
+/// nobody in particular).
+fn previous_key(market: &MarketKey, character: Option<&str>) -> String {
+    format!("{PREVIOUS}:{}:{}", market.id(), character.unwrap_or(""))
 }
 
 /// An allocation of some of the actions (`keep[i]` is the action its

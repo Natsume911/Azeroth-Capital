@@ -1573,7 +1573,7 @@ impl Engine {
             excluded_at,
             // The sources' credits stay as they ask; our own lines are in
             // the user's language.
-            attribution: match snapshot.source {
+            attribution: match snapshot.source.clone() {
                 capital_core::auctions::SourceKind::AddonScan => crate::analysis::tr(&settings, "Dati: la tua scansione in gioco", "Data: your in-game scan"),
                 capital_core::auctions::SourceKind::Import => crate::analysis::tr(&settings, "Dati: file importato", "Data: imported file"),
                 other => other.attribution().to_string(),

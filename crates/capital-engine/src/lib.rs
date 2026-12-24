@@ -21,6 +21,7 @@
 pub mod addon_data;
 pub mod advice_log;
 mod analysis;
+mod answers;
 pub mod atlas;
 mod backtest;
 pub mod battlenet;
@@ -133,6 +134,8 @@ pub struct Engine {
     token: Mutex<Option<CachedToken>>,
     link: Mutex<Option<battlenet::LinkSession>>,
     link_cancel: std::sync::atomic::AtomicBool,
+    /// The answers several pages share ([`Engine::shared`]).
+    answers: Mutex<answers::Answers>,
 }
 
 struct CachedToken {
@@ -167,7 +170,7 @@ impl Engine {
     }
 
     fn with_http(store: Store, http: Arc<dyn HttpClient>) -> Result<Engine> {
-        Ok(Engine { store: Mutex::new(store), http, token: Mutex::new(None), link: Mutex::new(None), link_cancel: Default::default() })
+        Ok(Engine { store: Mutex::new(store), http, token: Mutex::new(None), link: Mutex::new(None), link_cancel: Default::default(), answers: Default::default() })
     }
 
     fn db(&self) -> MutexGuard<'_, Store> {

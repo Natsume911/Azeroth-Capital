@@ -105,7 +105,7 @@ pub(crate) fn daily_house(db: &capital_store::Store, market: &MarketKey, since: 
     }
     let days: Vec<i64> = all_days.into_iter().collect();
     let mut house = DailyHouse::new(market.house, days.clone());
-    house.regimes = crate::hotfix::regimes_of(db, market)?;
+    house.regimes = (*crate::hotfix::regimes_of(db, market)?).clone();
     for (item, by_day) in per_item {
         let v = days
             .iter()

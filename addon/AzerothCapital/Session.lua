@@ -504,7 +504,7 @@ function S.ToSell()
 	for _, e in ipairs(posts) do out.gold = out.gold + math.max(0, tonumber(e.net) or 0) end
 	if not ns.AppData() then
 		-- (What the gold pays the deposits of; none: `asks`, the smallest.)
-		local paid, asks = ns.Guard.DepositsPaid(posts)
+		local paid, asks = A.PostsPaid()
 		if #paid == 0 then
 			paid, out.asks = posts, asks
 		else
@@ -568,8 +568,9 @@ function S.DepositWords()
 end
 
 -- What there is to do, in the guide's order. Each task: { key, title,
--- place (where it is done), and what its action needs }. Reads only.
-function S.Tasks()
+-- place (where it is done), and what its action needs }. Reads only, and
+-- so do those who ask (once for a draw that asks twice).
+local function tasksNow()
 	local tasks = {}
 	local function add(t) tasks[#tasks + 1] = t end
 	local d = ns.AppData()
@@ -624,7 +625,7 @@ function S.Tasks()
 	-- crafts the gold and the listings can complete), the addon's own
 	-- bargains; the path's after everything that earns (below).
 	local auction, vendor = 0, {}
-	local sets = d and ns.Sets and ns.Sets.Compute()
+	local sets = d and ns.Sets and ns.Sets.Current()
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		if l.need > 0 then
 			if l.vendor then
@@ -768,6 +769,7 @@ function S.Tasks()
 	if held then earns[#earns + 1] = { key = "sets", title = held } end
 	return earns
 end
+S.Tasks = ns.Steadily(function() return ns.Once("tasks", tasksNow) end)
 
 -- The path's materials left to buy, as what they are: «Incantamento da 285
 -- a 300: circa 52g». Second value: their cost at the auction house, copper.
@@ -849,7 +851,7 @@ end
 -- key's own action on the game's window: the auction house), "go" (the way
 -- there), "open" (a profession, by its secure button), "reload" (the app's
 -- new data), "none".
-function S.Card()
+S.Card = ns.Steadily(function()
 	local card = { after = {} }
 	local tasks = S.Tasks()
 	-- What the player put off (NotNow.lua) is passed over.
@@ -953,7 +955,7 @@ function S.Card()
 		end
 	end
 	return card
-end
+end)
 
 -- The big button for a step.
 function S.ButtonFor(t)
@@ -1010,7 +1012,7 @@ end
 -- button = { kind, label, enabled, prof, place }, first (with `count`, the
 -- welcome's step and how many they are), done, task }; `kind` "key" for the
 -- key's own action.
-function S.Next()
+S.Next = ns.Steadily(function()
 	local card = S.Card()
 	local out = { title = card.title, first = card.first, count = card.count, done = card.done, task = card.task, button = card.button or { kind = "none" } }
 	if card.note then
@@ -1025,7 +1027,7 @@ function S.Next()
 		out.detail = GREY .. ns.T("Poi: ", "Then: ") .. "|r" .. card.after[1]
 	end
 	return out
-end
+end)
 
 -- ------------------------------------------------------------ the action
 
@@ -1159,7 +1161,7 @@ end
 -- { … }, sell, undercut, other, first, gold }. `first`: no prices yet (no
 -- app, no scan). `gold`: the day's number (today's median, else its mean,
 -- else the plan's expected profit), in copper.
-function S.Today()
+S.Today = ns.Steadily(function()
 	local t = { crafts = {} }
 	local Wc = ns.Welcome
 	t.first = not (Wc and Wc.Prices()) or nil
@@ -1194,7 +1196,7 @@ function S.Today()
 	if not gold and type(lists.plan) == "table" then gold = tonumber(lists.plan.profit) end
 	t.gold = positive(gold) and gold or nil
 	return t
-end
+end)
 
 -- "38 g" / "38g", or silver and copper under a gold.
 function S.GoldText(copper)
@@ -1395,11 +1397,22 @@ ns.On("PLAYER_LOGIN", function()
 		local line = S.WaitingText() or (ns.News and ns.News.LoginLine())
 		if line then ns.Print(line) end
 	end
-	-- (What the day is worth asks thousands of merchants' goods: weighed a
-	-- little a frame before, never all in one.)
+	-- (What the day is worth asks thousands of merchants' goods, the week of
+	-- every item of the house and each recipe known: weighed a little a frame
+	-- before, never all in one. After the line, what the Market tab shows.)
 	local function work(pause)
+		local H, C = ns.History, ns.CraftQueue
 		if ns.Resale and ns.Resale.Warm then ns.Resale.Warm(pause) end
+		if H and H.WarmDeals then H.WarmDeals(pause) end
+		if C and C.Warm then C.Warm(pause) end
+		pause(true)
+		for _, ready in ipairs({ ns.Native.NeededNow, ns.Queue.KeptBuyList }) do
+			ns.Safe(ready)
+			pause(true)
+		end
 		ns.Safe(say)
+		pause(true)
+		if H and H.Warm then H.Warm(pause) end
 	end
 	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Later("usual", work) end) else ns.Safe(say) end
 end)

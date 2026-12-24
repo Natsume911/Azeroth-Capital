@@ -794,7 +794,12 @@ impl ResaleOffers {
 /// (the offers' own, the catalogue's and the client's:
 /// [`capital_core::merchant::current_offers`]); where the player saw the
 /// merchant's item, the player's price wins.
-pub(crate) fn resale_offers(db: &Store, now: Timestamp) -> Result<ResaleOffers> {
+/// Kept while the database stays as it is, for the minute asked.
+pub(crate) fn resale_offers(db: &Store, now: Timestamp) -> Result<std::sync::Arc<ResaleOffers>> {
+    db.kept(&format!("resales:{}", now.div_euclid(60)), || new_resale_offers(db, now))
+}
+
+fn new_resale_offers(db: &Store, now: Timestamp) -> Result<ResaleOffers> {
     use capital_core::merchant::{current_offers, newest_build};
     let seen = db.seen_merchant_offers()?;
     let mut met: HashMap<String, HashSet<u32>> = HashMap::new();

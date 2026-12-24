@@ -5,6 +5,7 @@
 //! The houses compared are always of one region and one ruleset: the
 //! others are separate economies, and nothing moves between them.
 
+use std::sync::Arc;
 use std::collections::HashMap;
 
 use serde::Serialize;
@@ -554,8 +555,19 @@ impl TradeRanges {
 }
 
 /// The houses of `market`'s region and ruleset with prices fresh enough to
-/// compare, and the ones without.
-fn load(engine: &Engine, settings: &Settings, market: &MarketKey, now: Timestamp) -> Result<(Vec<HouseData>, Vec<House>)> {
+/// compare, and the ones without. Of the stored settings (`settings`): shared
+/// by all who ask ([`Engine::shared`]).
+fn load(engine: &Engine, settings: &Settings, market: &MarketKey, now: Timestamp) -> Result<Arc<(Vec<HouseData>, Vec<House>)>> {
+    engine.shared(&format!("houses:{}", market.with_house(House::Neutral).id()), now, || read_houses(engine, settings, market, now))
+}
+
+/// The trades between those houses open to `trader`, every one, in the
+/// order they are found.
+fn trades_of(engine: &Engine, markets: &Markets, market: &MarketKey, trader: &Trader, now: Timestamp) -> Result<Arc<Vec<Opportunity>>> {
+    engine.shared(&format!("trades:{}:{trader:?}", market.with_house(House::Neutral).id()), now, || Ok(markets.opportunities(trader)))
+}
+
+fn read_houses(engine: &Engine, settings: &Settings, market: &MarketKey, now: Timestamp) -> Result<(Vec<HouseData>, Vec<House>)> {
     let db = engine.db();
     let (mut houses, mut missing) = (Vec::new(), Vec::new());
     // An item a hotfix moved counts only its days since its new level
@@ -575,9 +587,10 @@ fn load(engine: &Engine, settings: &Settings, market: &MarketKey, now: Timestamp
         let observed_hours = db.sales_observation(&key, now - 7 * DAY).map(|(secs, _)| secs as f64 / 3_600.0).unwrap_or(0.0);
         // One market value a day, the day's last, oldest first.
         let mut history: HashMap<ItemId, Vec<i64>> = HashMap::new();
-        for (item, points) in db.market_value_series(&key, now - 31 * DAY)? {
+        for (item, points) in crate::analysis::month_of(&db, &key, now)?.iter() {
+            let (item, points) = (*item, crate::analysis::from(points, now - 31 * DAY));
             let mut days: Vec<(i64, i64)> = Vec::new();
-            for p in crate::hotfix::since_level(&regimes, item, now, &points) {
+            for p in crate::hotfix::since_level(&regimes, item, now, points) {
                 let day = p.at.div_euclid(DAY);
                 match days.last_mut() {
                     Some(last) if last.0 == day => last.1 = p.price,
@@ -748,10 +761,11 @@ impl Engine {
         let all = self.db().characters()?;
         let floors = blackwater_floors(&self.db(), &character)?;
         let trader = trader_of(character.as_ref(), &all, market, &floors);
-        let (data, _) = load(self, &settings, market, now)?;
+        let loaded = load(self, &settings, market, now)?;
+        let data = &loaded.0;
         let params = params_of(&settings);
-        let markets = Markets::new(&data, &params);
-        let mut found = markets.opportunities(&trader);
+        let markets = Markets::new(data, &params);
+        let mut found = (*trades_of(self, &markets, market, &trader, now)?).clone();
         rank(&mut found, params.min_profit);
         let ranges = TradeRanges::new(self, market)?;
         Ok(markets
@@ -759,7 +773,7 @@ impl Engine {
             .into_iter()
             .filter(|o| o.buy != o.sell)
             .map(|o| {
-                let (outcome, sample) = ranges.of(&data, &o);
+                let (outcome, sample) = ranges.of(data, &o);
                 (o, outcome, sample)
             })
             .collect())
@@ -784,9 +798,10 @@ impl Engine {
                 trader_of(character.as_ref(), &all, market, &floors)
             }
         };
-        let (data, missing) = load(self, &settings, market, now)?;
+        let loaded = load(self, &settings, market, now)?;
+        let (data, missing) = (&loaded.0, &loaded.1);
         let params = params_of(&settings);
-        let markets = Markets::new(&data, &params);
+        let markets = Markets::new(data, &params);
         let t = |it: &str, en: &str| tr(&settings, it, en);
 
         let houses: Vec<HouseOverview> = data
@@ -826,7 +841,7 @@ impl Engine {
             })
             .collect();
 
-        let mut found = markets.opportunities(&trader);
+        let mut found = (*trades_of(self, &markets, market, &trader, now)?).clone();
         // Bargains within the character's own house (the market's own when
         // there is no character) stand among the trades between houses: the
         // same gold can go to either.
@@ -841,10 +856,10 @@ impl Engine {
         found.retain(|o| !settings.excluded_items.contains(&o.item_id));
         let ranges = TradeRanges::new(self, market)?;
         let labels = TkLabels::of(self, market, now)?;
-        let mut plan: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| ranges.view(&settings, &data, o)).collect();
+        let mut plan: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| ranges.view(&settings, data, o)).collect();
         labels.apply(&settings, &mut plan);
         let executable = found.iter().filter(|o| o.access == Access::Direct).count();
-        let mut opportunities: Vec<OpportunityView> = found.iter().take(MAX_OPPORTUNITIES).map(|o| ranges.view(&settings, &data, o)).collect();
+        let mut opportunities: Vec<OpportunityView> = found.iter().take(MAX_OPPORTUNITIES).map(|o| ranges.view(&settings, data, o)).collect();
         labels.apply(&settings, &mut opportunities);
 
         let best = match plan.first() {
@@ -913,7 +928,7 @@ impl Engine {
             other_faction_character: trader.other_faction_character,
             capital: trader.capital,
             houses,
-            missing: missing.into_iter().map(|h| house_name(&settings, h)).collect(),
+            missing: missing.iter().map(|h| house_name(&settings, *h)).collect(),
             opportunities,
             plan,
             best,
@@ -931,13 +946,14 @@ impl Engine {
         let all = self.db().characters()?;
         let floors = blackwater_floors(&self.db(), &character)?;
         let trader = trader_of(character.as_ref(), &all, market, &floors);
-        let (data, _) = load(self, &settings, market, now)?;
+        let loaded = load(self, &settings, market, now)?;
+        let data = &loaded.0;
         let params = params_of(&settings);
-        let markets = Markets::new(&data, &params);
+        let markets = Markets::new(data, &params);
         let Some(c) = markets.compare(item, &trader) else { return Ok(None) };
         let t = |it: &str, en: &str| tr(&settings, it, en);
         let mut opportunities = Vec::new();
-        for a in &data {
+        for a in data {
             for b in data.iter().filter(|b| b.house != a.house) {
                 opportunities.extend(markets.opportunity(item, a.house, b.house, &trader));
             }
@@ -956,7 +972,7 @@ impl Engine {
         Ok(Some(ItemComparisonView {
             item_id: c.item_id,
             name: c.name.clone(),
-            houses: c.houses.iter().map(|h| house_item_view(&settings, &trader, &data, item, h)).collect(),
+            houses: c.houses.iter().map(|h| house_item_view(&settings, &trader, data, item, h)).collect(),
             buy_at: c.buy_at.map(|h| h.as_str().to_string()).unwrap_or_default(),
             sell_at: c.sell_at.map(|h| h.as_str().to_string()).unwrap_or_default(),
             opportunities: {
@@ -975,21 +991,21 @@ impl Engine {
     pub(crate) fn cross_plans(&self, market: &MarketKey, characters: &[Character], now: Timestamp) -> Result<Vec<Vec<OpportunityView>>> {
         let settings = self.settings()?;
         let all = self.db().characters()?;
-        let (data, _) = load(self, &settings, market, now)?;
+        let loaded = load(self, &settings, market, now)?;
         let params = params_of(&settings);
-        let markets = Markets::new(&data, &params);
+        let markets = Markets::new(&loaded.0, &params);
         let labels = TkLabels::of(self, market, now)?;
         let floors = blackwater_floors(&self.db(), characters)?;
-        Ok(characters
+        characters
             .iter()
             .map(|c| {
                 let trader = trader_of(Some(c), &all, market, &floors);
-                let found = markets.opportunities(&trader);
+                let found = trades_of(self, &markets, market, &trader, now)?;
                 let mut v: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| opportunity_view(&settings, o)).collect();
                 labels.apply(&settings, &mut v);
-                v
+                Ok(v)
             })
-            .collect())
+            .collect()
     }
 
     /// Downloads the prices of the other houses of `market`'s region and

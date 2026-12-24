@@ -585,6 +585,68 @@ end
 -- pass is worked out again.
 local function packStamp() return ns.Pack and ns.Pack.Stamp and ns.Pack.Stamp() or 0 end
 
+-- H.Usual and H.Sold are asked item by item, hundreds of times by one list,
+-- and the passes below read every item of a house (25 000). Parsing a
+-- string into tables twice for each is seconds and hundreds of megabytes
+-- over a house: read() takes an item's string in one pass instead:
+-- how many days, the usual price (H.Usual's), the units gone (H.Sold's
+-- sum), and its last two days in the string's order (day, value, units
+-- on sale), with whether that order is the days' own (each after the one
+-- before, as join writes them). The values and the units on sale are read
+-- from their digits where they stand: a string for each made a quarter of
+-- a million strings of garbage a pass (the days and the units gone are a
+-- few numbers seen again and again, and the game keeps one string of each).
+local byte = string.byte
+local function number(s, from, to)
+	local v = 0
+	for k = from, to do v = v * 10 + byte(s, k) - 48 end
+	return v
+end
+local values, valuesN = {}, 0
+-- `first`: the first day the usual price counts (H.LevelFrom), if any. Days
+-- too old to say anything of today (H.MAX_AGE) count for neither the usual
+-- price nor the units gone.
+local function read(s, first)
+	local days, n, gone, ordered, oldest = 0, 0, 0, true, oldestDay()
+	local d1, m1, a1, b1, d0, m0, a0, b0
+	if type(s) == "string" then
+		for d, from, to, qFrom, qTo, g in s:gmatch("(%d+):()%d+():%d+:()%d+():(%d+)") do
+			d = tonumber(d)
+			local mv = number(s, from, to - 1)
+			if d1 and d <= d1 then ordered = false end
+			d0, m0, a0, b0, d1, m1, a1, b1 = d1, m1, a1, b1, d, mv, qFrom, qTo
+			days = days + 1
+			if d >= oldest then
+				if mv > 0 and (not first or d >= first) then n = n + 1 values[n] = mv end
+				gone = gone + tonumber(g)
+			end
+		end
+	end
+	for k = n + 1, valuesN do values[k] = nil end
+	valuesN = n
+	local usual = n >= H.MIN_DAYS and median(values) or nil
+	return days, usual, gone, ordered, d1, m1, a1 and number(s, a1, b1 - 1), d0, m0, a0 and number(s, a0, b0 - 1)
+end
+
+-- What a string says of its item, kept until the day turns (a string never
+-- changes: a new day of the item is a new string): the usual price of its
+-- own days (nil with too few) and the units gone.
+local OWN_MAX = 4000
+local own = { day = nil, n = 0, by = {} }
+local function ownOf(s, first)
+	if type(s) ~= "string" then return nil, 0 end
+	local day = today()
+	if own.day ~= day or own.n >= OWN_MAX then own.day, own.n, own.by = day, 0, {} end
+	local e = own.by[s]
+	if not e or e.first ~= first then
+		if not e then own.n = own.n + 1 end
+		local _, usual, gone = read(s, first)
+		e = { first = first, usual = usual, gone = gone }
+		own.by[s] = e
+	end
+	return e.usual, e.gone
+end
+
 -- What the item usually sold for at the house over the past week: the
 -- median of its daily market values, once there are three days of them
 -- (eight days old at most); for an item a hotfix moved, of its days since
@@ -593,12 +655,9 @@ local function packStamp() return ns.Pack and ns.Pack.Stamp and ns.Pack.Stamp() 
 -- old: a cap, never the only reason to buy).
 function H.Usual(itemID, market)
 	market = marketOf(market)
-	local from, oldest = H.LevelFrom(itemID, market), oldestDay()
-	local values = {}
-	for _, e in ipairs(H.Days(itemID, market)) do
-		if e[2] > 0 and e[1] >= oldest and (not from or e[1] >= from) then values[#values + 1] = e[2] end
-	end
-	if #values >= H.MIN_DAYS then return median(values), "own" end
+	local h = house(market)
+	local usual = itemID and h and ownOf(h.items[itemID], (H.LevelFrom(itemID, market))) or nil
+	if usual then return usual, "own" end
 	local price = packOf(itemID, market)
 	if price then return price, "pack" end
 	return nil
@@ -735,10 +794,7 @@ local function salesOf(itemID, market)
 	market = marketOf(market)
 	if not (itemID and market) then return nil end
 	local h = house(market)
-	local gone, oldest = 0, oldestDay()
-	for _, e in ipairs(parse(h and h.items[itemID])) do
-		if e[1] >= oldest then gone = gone + e[5] end
-	end
+	local _, gone = ownOf(h and h.items[itemID], fromDay(itemID, regionOf(market), today()))
 	local on, neutral = atHouse(market)
 	local p = on[itemID]
 	local _, sold = packOf(itemID, market)
@@ -773,11 +829,9 @@ function H.Bought(itemID, market)
 	if not (itemID and market) then return false end
 	local _, sold = packOf(itemID, market)
 	if (tonumber(sold) or 0) > 0 then return true end
-	local h, oldest = house(market), oldestDay()
-	for _, e in ipairs(parse(h and h.items[itemID])) do
-		if e[1] >= oldest and (tonumber(e[5]) or 0) > 0 then return true end
-	end
-	return false
+	local h = house(market)
+	local _, gone = ownOf(h and h.items[itemID], fromDay(itemID, regionOf(market), today()))
+	return gone > 0
 end
 
 -- Hours of scan pairs at a house (how much the sales estimates rest on).
@@ -787,47 +841,8 @@ end
 
 -- ------------------------------------------------- passes over a house
 -- The bargains, the trades to carry and the market's move read every
--- item of a house. H.Usual and H.Sold per item parse its string twice
--- into tables, and the hours again: seconds and hundreds of megabytes
--- over 25 000 items. read() takes an item's string in one pass instead:
--- how many days, the usual price (H.Usual's), the units gone (H.Sold's
--- sum), and its last two days in the string's order (day, value, units
--- on sale), with whether that order is the days' own (each after the one
--- before, as join writes them). The values and the units on sale are read
--- from their digits where they stand: a string for each made a quarter of
--- a million strings of garbage a pass (the days and the units gone are a
--- few numbers seen again and again, and the game keeps one string of each).
-local byte = string.byte
-local function number(s, from, to)
-	local v = 0
-	for k = from, to do v = v * 10 + byte(s, k) - 48 end
-	return v
-end
-local values, valuesN = {}, 0
--- `first`: the first day the usual price counts (H.LevelFrom), if any. Days
--- too old to say anything of today (H.MAX_AGE) count for neither the usual
--- price nor the units gone.
-local function read(s, first)
-	local days, n, gone, ordered, oldest = 0, 0, 0, true, oldestDay()
-	local d1, m1, a1, b1, d0, m0, a0, b0
-	if type(s) == "string" then
-		for d, from, to, qFrom, qTo, g in s:gmatch("(%d+):()%d+():%d+:()%d+():(%d+)") do
-			d = tonumber(d)
-			local mv = number(s, from, to - 1)
-			if d1 and d <= d1 then ordered = false end
-			d0, m0, a0, b0, d1, m1, a1, b1 = d1, m1, a1, b1, d, mv, qFrom, qTo
-			days = days + 1
-			if d >= oldest then
-				if mv > 0 and (not first or d >= first) then n = n + 1 values[n] = mv end
-				gone = gone + tonumber(g)
-			end
-		end
-	end
-	for k = n + 1, valuesN do values[k] = nil end
-	valuesN = n
-	local usual = n >= H.MIN_DAYS and median(values) or nil
-	return days, usual, gone, ordered, d1, m1, a1 and number(s, a1, b1 - 1), d0, m0, a0 and number(s, a0, b0 - 1)
-end
+-- item of a house: read() above takes each one's string in one pass, and
+-- the hours are added once.
 
 -- What a bargain or a trade to carry at a house rests on, item by item:
 -- figures(id) gives its usual price, its sales a day and whether that price
@@ -924,13 +939,16 @@ end
 -- each list to keep (a call asking for more works them out again).
 -- `pause`, when given, is called now and then (H.Warm); pause(true) waits
 -- for the next frame whatever is left of this one.
+H.LISTED_ROWS = 40
 local figures = {}
 local function marketFigures(market, size, pause)
 	local h = house(market)
 	if not h then return nil end
 	local hours, weight = hoursOf(h), weightOf(h)
 	local f, on, pack = figures, today(), packStamp()
-	size = math.max(size, 10)
+	-- (As many as the longest list on screen: a call for more than were kept
+	-- goes over the whole house again.)
+	size = math.max(size, H.LISTED_ROWS)
 	if f.h == h and f.market == market and f.items == h.items and f.day == h.day and f.stamp == stamps[h] and f.hours == hours and f.on == on and f.pack == pack and f.size >= size then
 		return f
 	end
@@ -1376,6 +1394,17 @@ function H.Best(market, limit)
 	return out
 end
 
+-- The bargains and the trades to carry alone: what a login's one line in
+-- chat counts (Session.lua).
+function H.WarmDeals(pause)
+	if ns.AppData and ns.AppData() then return end
+	local market = marketOf()
+	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(market)
+	if scan and now() - (tonumber(scan.at) or 0) <= 3600 then dealsOf(market, scan, pause) end
+	local here, there, from, dest = carryScans()
+	if here then carryOf(here, there, from, dest, pause) end
+end
+
 -- After a scan (Scan.lua, before it says its prices are ready): what is
 -- asked first of the new prices, the bargains, the trades to carry and
 -- the market's move, worked out over a few frames (`pause`) instead of in
@@ -1383,10 +1412,6 @@ end
 -- those figures are the app's.
 function H.Warm(pause)
 	if ns.AppData and ns.AppData() then return end
-	local market = marketOf()
-	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(market)
-	if scan and now() - (tonumber(scan.at) or 0) <= 3600 then dealsOf(market, scan, pause) end
-	local here, there, from, dest = carryScans()
-	if here then carryOf(here, there, from, dest, pause) end
-	marketFigures(market, 10, pause)
+	H.WarmDeals(pause)
+	marketFigures(marketOf(), 0, pause)
 end

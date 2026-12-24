@@ -534,7 +534,7 @@ end
 -- Auctionator, one button instead of the chips; on one recipe, its set's
 -- lines and a chip back to the whole list; the recipe remembered at the
 -- profession window, first.
-function A.RefreshChips()
+A.RefreshChips = ns.Steadily(function()
 	local bar = A.bar
 	if not bar then return 0 end
 	local lines, sets = A.Lines()
@@ -717,7 +717,7 @@ function A.RefreshChips()
 	if shownChips == 0 and not why then bar:Hide() else bar:Show() end
 	A.used = used
 	return #lines
-end
+end)
 
 -- A chip's click (and the key): the game's own search for the line; its
 -- buy page gets the quantity written.
@@ -1258,8 +1258,9 @@ end
 -- Never a material or recipe a profession never read may need
 -- (Native.lua N.UnreadFor), nor what the player keeps (A.Kept); without
 -- the app, only what the one valuation sends to the auction house, as the
--- tooltip says.
-function A.Posts()
+-- tooltip says. (Asked several times by one draw of Today: worked out
+-- once for it. Read only.)
+local function toPost()
 	local Q, G, N2 = ns.Queue, ns.Guard, ns.Native
 	local out = {}
 	local alone = not ns.AppData()
@@ -1284,6 +1285,13 @@ function A.Posts()
 		return a.i < b.i
 	end)
 	return out
+end
+function A.Posts() return ns.Once("posts", toPost) end
+-- Of them, those the gold pays the deposits of, and what the first asks
+-- when it pays for none (Guard.lua G.DepositsPaid). Read only.
+function A.PostsPaid()
+	local r = ns.Once("paid", function() return { ns.Guard.DepositsPaid(A.Posts()) } end)
+	return r[1], r[2]
 end
 
 -- The green corners mark this many items at most: the ones worth selling
@@ -1359,11 +1367,11 @@ local function paintBagsSoon() soon("bagcorners", A.PaintBags, 0.1) end
 
 -- What is offered changed (A.Keep, Never.lua): the strip and the corners
 -- follow, while the house is open.
-function A.Refresh()
+A.Refresh = ns.Steadily(function()
 	if not (ns.Items and ns.Items.AuctionOpen()) then return end
 	soon("chips", A.RefreshChips, 0.1)
 	paintBagsSoon()
-end
+end)
 
 -- Keeps an item (`on`), or offers it again: the corners follow at once.
 -- False for no item (or no character yet).

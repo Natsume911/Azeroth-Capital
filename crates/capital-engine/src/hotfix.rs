@@ -6,7 +6,7 @@
 //! it has none.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use capital_core::hotfix::{HotfixCalendar, Regimes};
 use capital_core::item::ItemInfo;
@@ -32,9 +32,10 @@ pub(crate) fn regimes(items: &[ItemInfo], market: &MarketKey) -> Regimes {
     Regimes::resolve(calendar(), Some(market.region.as_str()), items)
 }
 
-/// [`regimes`] with the database's catalogue.
-pub(crate) fn regimes_of(db: &Store, market: &MarketKey) -> Result<Regimes> {
-    Ok(regimes(&db.items()?, market))
+/// [`regimes`] with the database's catalogue (kept while it stays as it
+/// is).
+pub(crate) fn regimes_of(db: &Store, market: &MarketKey) -> Result<Arc<Regimes>> {
+    db.kept(&format!("regimes:{}", market.region.as_str()), || Ok(regimes(&db.items()?, market)))
 }
 
 /// The store's usual prices at `until` (the median of the week's days)

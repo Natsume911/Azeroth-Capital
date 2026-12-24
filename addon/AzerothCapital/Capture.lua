@@ -100,6 +100,16 @@ function ns.CaptureBank()
 	end
 end
 
+-- What was read a moment after the event that said so changed what the
+-- pages rest on: what was worked out in between knew nothing of it, and
+-- what is on screen is drawn again.
+local function captured()
+	ns.Moved()
+	local T, U = ns.Terminal, ns.Hud
+	if T and T.frame and T.frame:IsShown() then ns.Debounce("terminal", 0.5, T.Redraw) end
+	if U and U.Soon then U.Soon() end
+end
+
 function ns.CaptureEquipment()
 	local c = ns.Char()
 	if not c or not GetInventoryItemID then return end
@@ -115,6 +125,7 @@ function ns.CaptureEquipment()
 	end
 	c.equipped = out
 	ns.Seen(c, "equipped")
+	captured()
 end
 
 -- ---------------------------------------------------- currencies and rep
@@ -305,7 +316,7 @@ function ns.CaptureRecipes()
 	local now = ns.Now()
 	-- Whether the list of recipes or what the character knows changed: the
 	-- path to 300 is then worked out again.
-	local changed = false
+	local changed, waits = false, false
 	local effects = type(ns.db.effects) == "table" and ns.db.effects or {}
 	for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
 		local info = T.GetRecipeInfo(id)
@@ -330,8 +341,10 @@ function ns.CaptureRecipes()
 							if length > (tonumber(ns.db.cdlen[id]) or 0) then ns.db.cdlen[id] = length end
 						end
 						c.cooldowns[id] = now + math.floor(cd)
+						waits = waits or not was or was <= now
 					elseif c.cooldowns and c.cooldowns[id] and c.cooldowns[id] > now then
 						c.cooldowns[id] = now
+						waits = true
 					end
 				end
 				if T.GetRecipeSchematic and not ns.db.schematics[id] and not effects[id] then
@@ -363,6 +376,7 @@ function ns.CaptureRecipes()
 		end
 	end
 	if learned > 0 then ns.Seen(c, "recipes") end
+	if changed or waits then captured() end
 	if changed and ns.Planner and ns.Planner.Listed then ns.Planner.Listed() end
 end
 
@@ -606,8 +620,7 @@ local asHouse -- the house a call asks for (ns.AtHouse)
 
 -- The house the character trades at where it stands: "neutral" in a goblin
 -- town, or in its zone with an auction house open; else "faction".
-function ns.CurrentHouse()
-	if asHouse then return asHouse end
+local function houseHere()
 	local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
 	if map and C_Map.GetMapInfo then
 		-- Walk up to the zone (a place may have a map of its own).
@@ -623,6 +636,14 @@ function ns.CurrentHouse()
 		end
 	end
 	return "faction"
+end
+function ns.CurrentHouse()
+	if asHouse then return asHouse end
+	-- (Nobody walks in the middle of a piece of work: asked once in it.)
+	local pass = ns.Pass and ns.Pass()
+	if not pass then return houseHere() end
+	if not pass.house then pass.house = houseHere() end
+	return pass.house
 end
 
 -- `fn(...)` as if the character stood at `house` ("faction", "neutral"):
@@ -683,6 +704,7 @@ function ns.CaptureOwnedAuctions()
 	local seen = c.seen and c.seen.auctions
 	c.auctions = out
 	ns.Seen(c, "auctions")
+	captured()
 	if ns.Auctions then ns.Auctions.FromOwnedList(before, mine, seen) end
 end
 

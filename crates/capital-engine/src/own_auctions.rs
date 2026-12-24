@@ -231,7 +231,7 @@ impl Engine {
         // than the prices, short of the addon's own record.
         let scans: Vec<capital_store::OwnScan> = db.own_scans(None, now - 3 * capital_core::DAY)?.into_iter().filter(|r| r.outcome.is_none() && (r.trace.gone.is_some() || r.trace.seen.is_some())).collect();
         let mut used_scans: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut books: HashMap<String, Option<(Timestamp, PriceBook)>> = HashMap::new();
+        let mut books: HashMap<String, Option<(Timestamp, std::sync::Arc<PriceBook>)>> = HashMap::new();
         // What the units held cost, from the ledger: read once, and only
         // when an undercut auction asks.
         let mut costs = None;
@@ -712,7 +712,8 @@ mod sold_tests {
         let market = e.active_market().unwrap();
         let usual = {
             let db = e.db();
-            let (mut s, book) = book_for(&db, &settings, &market).unwrap().unwrap();
+            let (s, book) = book_for(&db, &settings, &market).unwrap().unwrap();
+            let mut s = (*s).clone();
             let usual = book.level_price(900_004).expect("three weeks of demo history");
             // The whole offer at half the usual price since a moment.
             let q = s.quotes.iter_mut().find(|q| q.item_id == 900_004).unwrap();
@@ -793,7 +794,8 @@ mod sold_tests {
         // The whole offer a tenth under the usual price: no dump.
         let (usual, today) = {
             let db = e.db();
-            let (mut s, book) = book_for(&db, &settings, &market).unwrap().unwrap();
+            let (s, book) = book_for(&db, &settings, &market).unwrap().unwrap();
+            let mut s = (*s).clone();
             let today = book.level_price(900_004).unwrap() * 9 / 10;
             let q = s.quotes.iter_mut().find(|q| q.item_id == 900_004).unwrap();
             (q.min_buyout, q.market_value, q.median) = (today, today, today);

@@ -536,7 +536,7 @@ impl Engine {
 /// merchants and trainers, the trainers' windows read in game and the
 /// client's own words of where a recipe comes from.
 struct FormulaBook {
-    book: Option<capital_core::pricing::PriceBook>,
+    book: Option<std::sync::Arc<capital_core::pricing::PriceBook>>,
     faction: Option<&'static str>,
     seen: Vec<capital_core::merchant::MerchantOffer>,
     world: HashMap<u32, capital_core::world::CatalogueMerchant>,

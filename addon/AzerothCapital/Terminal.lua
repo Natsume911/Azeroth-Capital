@@ -117,7 +117,9 @@ end
 
 -- ------------------------------------------------------------------ names
 
--- Item names the app sent with its lists, for search and display.
+-- Item names the app sent with its lists, for search and display. (An
+-- item's own name never changes: once the client said it, it is kept.)
+local plainOf = {}
 local function knownNames()
 	local names = {}
 	local function add(list)
@@ -131,9 +133,14 @@ local function knownNames()
 	-- search finds them without the app too.
 	local function known(id)
 		if id and not names[id] then
-			local n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
-			if not n and C_Item and C_Item.GetItemInfo then n = C_Item.GetItemInfo(id) end
-			if type(n) == "string" then names[id] = ns.Plain(n) end
+			local n = plainOf[id]
+			if not n then
+				n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+				if not n and C_Item and C_Item.GetItemInfo then n = C_Item.GetItemInfo(id) end
+				n = type(n) == "string" and ns.Plain(n) or nil
+				plainOf[id] = n
+			end
+			names[id] = n
 		end
 	end
 	if C_Container then
@@ -211,7 +218,7 @@ function T.Cycle()
 	local lists = ns.Lists()
 	local c = { buy = 0, cost = 0, merchant = 0, crafts = {}, posts = 0 }
 	-- What there is to buy: the plan's complete sets only (Sets.lua).
-	local sets = ns.AppData() and ns.Sets and ns.Sets.Compute()
+	local sets = ns.AppData() and ns.Sets and ns.Sets.Current()
 	c.sets = sets
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		if l.need > 0 then
@@ -246,7 +253,7 @@ function T.Missing(spell, crafts, names)
 	local count = C_Item and C_Item.GetItemCount
 	-- What the plan buys now: the complete sets' lines only.
 	local shop = {}
-	local sets = ns.AppData() and ns.Sets and ns.Sets.Compute()
+	local sets = ns.AppData() and ns.Sets and ns.Sets.Current()
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do shop[l.i] = l end
 	for _, r in ipairs(sch.r) do
 		local id, need = r[1], (tonumber(r[2]) or 0) * (tonumber(crafts) or 1)
@@ -857,7 +864,7 @@ function T.Item(id)
 	local lists = ns.Lists()
 	-- The plan's purchase of it (a complete set: which craft it is for and
 	-- what else the set needs), or what it is held for, or why to wait.
-	local sets = d and ns.Sets and ns.Sets.Compute()
+	local sets = d and ns.Sets and ns.Sets.Current()
 	local line = sets and ns.Sets.LineFor(sets, id)
 	local reagent = sets and not line and ns.Sets.ReagentText(sets, id, true)
 	if line and line.set then
@@ -3781,7 +3788,7 @@ function T.OnServices()
 	if not (f and f:IsShown()) or T.IsMini() then return end
 	local S = ns.Services
 	if T.tab == "services" or (T.tab == "today" and #S.ToFulfil() ~= (T.todayRequests or 0)) then
-		if ns.Debounce then ns.Debounce("terminal", 0.5, T.Refresh) else T.Refresh() end
+		if ns.Debounce then ns.Debounce("terminal", 0.5, T.Redraw) else T.Refresh() end
 	end
 end
 
@@ -4791,7 +4798,7 @@ function T.MarketText()
 	return d and S and S.MarketText and S.MarketText(d.market) or ""
 end
 
-function T.Refresh()
+T.Refresh = ns.Steadily(function()
 	local f = T.frame
 	if not (f and f:IsShown()) then return end
 	-- Folded: only today's number beside the name.
@@ -4825,6 +4832,12 @@ function T.Refresh()
 	end
 	f.market:SetText(T.MarketText())
 	f.footer:SetText(T.Footer())
+end)
+-- Drawn again after a change: Today, which rests on everything, once that
+-- is ready (Home.lua H.Soon).
+function T.Redraw()
+	if not (T.frame and T.frame:IsShown()) then return end
+	if T.tab == "today" and not T.IsMini() then ns.Home.Soon("terminal", T.Refresh) else T.Refresh() end
 end
 
 -- A view chosen, or a tab (its view last chosen). Remembered for the tab.
@@ -4848,18 +4861,26 @@ end
 -- The terminal open on one tab, unfolded (`/ac servizi`). False when it
 -- cannot open (in combat).
 function T.ShowTab(id)
-	T.Show()
-	if not (T.frame and T.frame:IsShown()) then return false end
+	-- (Chosen before it opens, or the tab it was left on would be drawn
+	-- first, for nothing.)
+	local open = T.frame and T.frame:IsShown()
+	if not open and ns.InCombat() then
+		T.Show()
+		return false
+	end
 	choose(id)
-	if T.IsMini() then T.SetMini(false) else T.Refresh() end
+	if not open then T.Show() end
+	if not (T.frame and T.frame:IsShown()) then return false end
+	if T.IsMini() then T.SetMini(false) elseif open then T.Refresh() end
 	return true
 end
 
 -- The Market tab on one item.
 function T.ShowItem(id)
 	T.item = id
+	if T.frame and T.frame:IsShown() then return T.Select("market") end
+	if not ns.InCombat() then choose("market") end
 	T.Show()
-	T.Select("market")
 end
 
 function T.Show()
@@ -4912,14 +4933,14 @@ end)
 ns.On("PLAYER_REGEN_DISABLED", function() if T.frame and T.frame:IsShown() then T.frame:Hide() end end)
 
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "AUCTION_HOUSE_CLOSED", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
-	ns.On(event, function() if ns.Debounce then ns.Debounce("terminal", 0.5, T.Refresh) else T.Refresh() end end)
+	ns.On(event, function() if ns.Debounce then ns.Debounce("terminal", 0.5, T.Redraw) else T.Refresh() end end)
 end
 
 -- Today, the home, follows the news and where the player stands (its
 -- Next line is the step of the place whose window is open).
 local function refreshToday()
 	if T.tab == "today" and T.frame and T.frame:IsShown() then
-		if ns.Debounce then ns.Debounce("terminal", 0.5, T.Refresh) else T.Refresh() end
+		if ns.Debounce then ns.Debounce("terminal", 0.5, T.Redraw) else T.Refresh() end
 	end
 end
 if ns.News then ns.News.OnChange(refreshToday) end

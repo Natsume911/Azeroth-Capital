@@ -481,6 +481,53 @@ do
 	IsShiftKeyDown = function() return false end
 	ns.Verdict = verdict
 
+	-- Of those, the ones that say only what is held move no other stamp.
+	for _, event in ipairs(ns.STAMP_EVENTS) do
+		local held, wide = ns.Stamp(), ns.WideStamp()
+		mock.fire(event, unpack(ARGS[event] or {}))
+		check(ns.Stamp() > held and (ns.WideStamp() > wide) == not ns.HELD_EVENTS[event], event .. ": " .. (ns.HELD_EVENTS[event] and "only what is held moved" or "more than what is held may have moved"))
+	end
+
+	-- A piece of work (ns.Steady): the state is looked at once, a list asked
+	-- twice worked out once, apart for the house asked for, and again when
+	-- the addon says something moved; nothing of it is left after, also when
+	-- it fails.
+	do
+		local built = 0
+		local function list() built = built + 1 return { built } end
+		check(ns.Once("t", list)[1] == 1 and ns.Once("t", list)[1] == 2, "outside a piece of work: worked out each time")
+		local a, b, c, d, e = ns.Steady(function(x)
+			local one, two = ns.Once("t", list)[1], ns.Once("t", list)[1]
+			local there = ns.AtHouse("neutral", ns.Once, "t", list)[1]
+			local inner = ns.Steady(ns.Once, "t", list)[1]
+			ns.Touch()
+			return x, one == two and one, there, inner, ns.Once("t", list)[1]
+		end, "given")
+		check(a == "given" and b == 3 and c == 4 and d == 3 and e == 5, "inside: once, once for the other house, the same deeper in, again after ns.Touch: " .. table.concat({ tostring(a), tostring(b), tostring(c), tostring(d), tostring(e) }, " "))
+		check(ns.Pass() == nil, "nothing left after it")
+		local ok, err = pcall(ns.Steady, function() ns.Steady(error, "inside", 0) end)
+		check(not ok and err == "inside" and ns.Pass() == nil, "an error comes out as it was, and nothing is left: " .. tostring(err))
+		-- (The gold looked at again after it, though no event said so.)
+		local s = ns.Stamp()
+		mock.player.money = mock.player.money + 1
+		check(ns.Steady(ns.Stamp) == s + 1, "a change nobody announced is seen at the start of the next")
+		mock.player.money = mock.player.money - 1
+		-- The character, the house and the prices' stamp, inside and out.
+		local G = ns.Guard
+		local m, p, ch = ns.Scan.Market(), ns.PriceStamp(), ns.Char()
+		ns.Steady(function()
+			check(ns.Scan.Market() == m and ns.Scan.Market() == m and ns.PriceStamp() == p and ns.PriceStamp() == p and ns.Char() == ch and ns.Char() == ch, "the same character, house and prices inside")
+			local other = ns.AtHouse("neutral", ns.Scan.Market)
+			check(other ~= m and other:match("neutral$") ~= nil and ns.Scan.Market() == m, "the other house asked for inside, and back: " .. tostring(other))
+			local there = ns.AtHouse("neutral", ns.PriceStamp)
+			check(there ~= p and ns.PriceStamp() ~= there, "each house its own stamp of the prices")
+			local before = ns.PriceStamp()
+			G.Remember(FB, { { unit = 5, qty = 500 } }, true)
+			check(ns.PriceStamp() ~= before, "a search received inside moves it")
+			G.live[FB] = nil
+		end)
+	end
+
 	-- The plan, the buy list and the ledger kept are the ones worked out now.
 	local S, Q = ns.Sets, ns.Queue
 	local r = S.Current()
@@ -676,6 +723,26 @@ do
 	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-8", 555001)
 	local produced = AzerothCapitalDB.produced
 	check(#produced == 1 and produced[1].s == 555001 and produced[1].n == 1, "the player's craft counted once")
+
+	-- What is read a moment after its event (the profession's recipes, the
+	-- auctions, the gear) moves the stamp again when it says something new.
+	mock.fire("TRADE_SKILL_SHOW")
+	run(2)
+	local s = ns.Stamp()
+	ns.CaptureRecipes()
+	check(ns.Stamp() == s, "the same recipes read again: nothing moves")
+	local c = ns.Char()
+	c.recipes[3170] = nil
+	s = ns.Stamp()
+	ns.CaptureRecipes()
+	check(c.recipes[3170] and ns.Stamp() ~= s, "a recipe read after the window's event: the stamp moves")
+	c.cooldowns = nil
+	s = ns.Stamp()
+	ns.CaptureRecipes()
+	check(c.cooldowns and c.cooldowns[3170] and ns.Stamp() ~= s, "a cooldown that starts: it moves")
+	s = ns.Stamp()
+	ns.CaptureEquipment()
+	check(ns.Stamp() ~= s, "the gear: it moves")
 
 	-- A client without RegisterUnitEvent: registered for every unit, the
 	-- others' dropped before the handlers. (A second copy of the events,

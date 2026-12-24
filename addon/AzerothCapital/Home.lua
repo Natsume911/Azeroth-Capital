@@ -489,7 +489,9 @@ function H.OwnCrafts(out)
 		if one then
 			local most = n
 			if one > money then n = 1 end
-			while n > 1 and toBuy(v, n, held) > money do n = n - 1 end
+			-- (Nor those one of whose reagents runs out and has no price:
+			-- what is held may cover one craft and not the next.)
+			while n > 1 and (toBuy(v, n, held) or math.huge) > money do n = n - 1 end
 			if n < most then n, sale, day = H.CraftCount(v, mine, n) end
 			local gain = num(v.profit)
 			if n > 1 then
@@ -770,7 +772,7 @@ local function posts(out)
 	-- (What the gold pays the deposits of; none yet: last in the list, with
 	-- the gold the first asks.)
 	local all = N2.Posts()
-	local list, short = ns.Guard.DepositsPaid(all)
+	local list, short = N2.PostsPaid()
 	if short then list = all end
 	local gold, sure = 0, 0
 	for _, e in ipairs(list) do
@@ -999,6 +1001,38 @@ local function gather()
 			for _, o in ipairs(H.Rank(list, at, map)) do ranked[#ranked + 1] = o end
 		end
 		return { ranked = ranked, extra = more }
+	end)
+end
+
+-- What the lists above rest on, worked out a piece a frame (`pause(true)`:
+-- the next one's) and kept (ns.Memo): the draw that follows finds it ready
+-- instead of doing all of it in one frame.
+function H.Ready(pause)
+	local N, T, C, Q = ns.Native, ns.Terminal, ns.CraftQueue, ns.Queue
+	if C and C.Warm then C.Warm(pause) end
+	local pieces = {
+		N and N.NeededNow, C and C.Recipes, T and T.LocalStock and function() T.LocalStock() end, Q and Q.KeptBuyList, gather,
+	}
+	for k = 1, 5 do
+		if pieces[k] then
+			ns.Safe(pieces[k])
+			pause(true)
+		end
+	end
+end
+
+-- `draw()` in the frames after this one, once what it rests on is ready
+-- (H.Ready); a second call while one waits is the same one. In combat, where
+-- nothing is put off (Perf.lua), and without timers: at once.
+local drawing = {}
+function H.Soon(key, draw)
+	if not ns.Later or ns.InCombat() then return ns.Safe(draw) end
+	if drawing[key] then return end
+	drawing[key] = true
+	ns.Later(key, function(pause)
+		drawing[key] = nil
+		H.Ready(pause)
+		ns.Safe(draw)
 	end)
 end
 
@@ -1534,7 +1568,7 @@ end
 -- own: `key` at the auction house) | "action" | "open" | "none", label,
 -- enabled, run, prof, spell } }. Every one action with a figure says it
 -- alike: about how much, in how long, the gold an hour. Reads only.
-function H.Hero()
+H.Hero = ns.Steadily(function()
 	local S = ns.Session
 	local n = (S and S.Next and S.Next()) or {}
 	local b = n.button or { kind = "none" }
@@ -1631,7 +1665,7 @@ function H.Hero()
 		end
 	end
 	return hero
-end
+end)
 
 -- The goal's first step as the one action (H.Hero), nil without a goal
 -- under way or with nothing to do. `n`: the guide's step (Session.lua
@@ -1744,7 +1778,9 @@ function H.WantWorld()
 	if H.worldAsked or not (W and W.Ensure and W.Loaded) or W.Loaded() or ns.InCombat() then return end
 	H.worldAsked = true
 	local load = function()
-		if W.Ensure() then
+		-- (Not installed: said too, what waited for its spots goes on
+		-- without them.)
+		if W.Ensure() or W.state ~= "combat" then
 			ns.Touch()
 			if ns.Debounce then
 				ns.Debounce("home.world", 0.2, function()

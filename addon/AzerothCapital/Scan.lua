@@ -172,12 +172,24 @@ end
 
 -- The house the player stands at, as the app names markets
 -- (`eu/normal/alliance`).
-function S.Market()
+local function marketOf(house)
 	local c = ns.Char()
 	local region = (ns.db and ns.db.client and ns.db.client.region) or (c and c.region) or "eu"
 	local ruleset = (c and c.ruleset ~= "auto" and c.ruleset) or "normal"
-	local house = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "neutral" or ((UnitFactionGroup and UnitFactionGroup("player")) or "alliance"):lower()
-	return string.format("%s/%s/%s", region, ruleset, house)
+	local side = house == "neutral" and "neutral" or ((UnitFactionGroup and UnitFactionGroup("player")) or "alliance"):lower()
+	return string.format("%s/%s/%s", region, ruleset, side)
+end
+function S.Market()
+	local house = ns.CurrentHouse and ns.CurrentHouse() or "faction"
+	local pass = ns.Pass and ns.Pass()
+	if not pass then return marketOf(house) end
+	local names = pass.markets
+	if not names then
+		names = {}
+		pass.markets = names
+	end
+	if not names[house] then names[house] = marketOf(house) end
+	return names[house]
 end
 
 -- Starts a scan; only at the auction house.
@@ -608,6 +620,7 @@ local function work()
 		part("usual", function()
 			H.Warm(pause)
 			if ns.Resale and ns.Resale.Warm then ns.Resale.Warm(pause) end
+			if ns.CraftQueue and ns.CraftQueue.Warm then ns.CraftQueue.Warm(pause) end
 		end)
 		coroutine.yield()
 	end

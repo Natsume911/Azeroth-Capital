@@ -422,6 +422,14 @@ do
 	for _ = 1, 20 do mock.fire("CHAT_MSG_LOOT", "") mock.fire("CHAT_MSG_MONEY", "") end
 	check(drawn == 0 and #waits == 1 and waits[1][1] >= 3, "twenty drops: one draw, a few seconds later: " .. #waits)
 	waits[1][2]()
+	-- (What it rests on is worked out in the frames after, a piece a frame.)
+	local frames = 0
+	while waits[frames + 2] do
+		frames = frames + 1
+		check(waits[frames + 1][1] == 0 and (drawn == 0), "in the very next frame, nothing drawn yet: " .. frames)
+		waits[frames + 1][2]()
+	end
+	check(frames >= 3, "over a few frames: " .. frames)
 	check(drawn == 1 and has(f.sub:GetText(), "1g 30s") and has(f.sub:GetText(), "meno del tuo meglio altrove"), "and it says so when another spot is better: " .. tostring(f.sub:GetText()))
 	live.best = nil
 	refresh()

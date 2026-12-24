@@ -47,6 +47,8 @@
 //! copper). The search ended on 1,774 of them (89 %); the rest keep the
 //! best plan it found, never under the greedy one.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::money::Copper;
@@ -295,7 +297,9 @@ pub fn allocate_with(actions: &[Action], limits: &Limits, risk: Risk, previous: 
     }
     let mut out = best.0;
     if let Some(prev) = previous.filter(|p| !p.is_empty()) {
-        if let Some(old) = replay(actions, limits, &caps, prev, scenarios) {
+        let steps_of = |a: &Allocation| a.lines.iter().map(|l| (l.action, l.steps)).collect::<BTreeMap<usize, usize>>();
+        // (The same plan again is today's, with its reasons.)
+        if let Some(mut old) = replay(actions, limits, &caps, prev, scenarios).filter(|old| steps_of(old) != steps_of(&out)) {
             let d: Vec<f64> = out.sample.0.iter().zip(&old.sample.0).map(|(a, b)| a - b).collect();
             let n = d.len().max(1) as f64;
             let mean = d.iter().sum::<f64>() / n;
@@ -303,6 +307,19 @@ pub fn allocate_with(actions: &[Action], limits: &Limits, risk: Risk, previous: 
             let gain = out.value(risk) - old.value(risk);
             let losing = old.lines.iter().any(|l| l.sample.quantile(0.5) < 0.0);
             if !losing && gain <= 2.0 * sd / n.sqrt() {
+                // Why each line stops where it does, and why the others are
+                // out, as for any plan.
+                let mut pick = vec![0; actions.len()];
+                for l in &old.lines {
+                    pick[l.action] = l.steps;
+                }
+                let read = build(actions, limits, risk, &caps, scenarios, &pick).0;
+                for l in old.lines.iter_mut() {
+                    if let Some(r) = read.lines.iter().find(|r| r.action == l.action) {
+                        l.stop = r.stop;
+                    }
+                }
+                old.left_out = read.left_out;
                 out = Allocation { shadow_gold: out.shadow_gold, shadow_minute: out.shadow_minute, binding: out.binding, kept_previous: true, exact: false, ..old };
             }
         }
@@ -1109,6 +1126,13 @@ mod tests {
         let kept = allocate(&moved, &lim, Risk::Bold, Some(&shown));
         assert!(kept.kept_previous);
         assert_eq!(acts_of(&kept, &moved), shown);
+        // Kept, it still says why the rest is out and where its lines stop.
+        assert_eq!(kept.lines.len() + kept.left_out.len(), moved.len());
+        assert!(kept.left_out.iter().all(|(_, why)| *why == Stop::Cash), "{:?}", kept.left_out);
+        // The very same plan is no old plan kept: every reason stays.
+        let again = allocate(&base, &lim, Risk::Bold, Some(&shown));
+        assert!(!again.kept_previous);
+        assert_eq!((&again.lines, &again.left_out), (&first.lines, &first.left_out));
         assert!(fresh.value(Risk::Bold) >= kept.value(Risk::Bold) - 1e-6);
         // A real change (one action doubles) is shown.
         let mut big = moved.clone();

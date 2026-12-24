@@ -153,18 +153,20 @@ end
 
 -- Every place known: the ones noted, then the guide's (a trainer noted
 -- by its id replaces the guide's line) and the auction houses not opened
--- yet.
-function P.All()
+-- yet. `kind`: of that kind alone.
+function P.All(kind)
 	local out, ids, seen = {}, {}, {}
 	for _, p in pairs(store() or {}) do
 		if type(p) == "table" and num(p.map) > 0 then
-			out[#out + 1] = p
+			if not kind or p.k == kind then out[#out + 1] = p end
 			if p.id then ids[p.id] = true end
 			if p.k == "auction" then seen[p.map] = true end
 		end
 	end
-	for _, p in ipairs(houses(seen)) do out[#out + 1] = p end
-	local g = ns.RankGuide and ns.RankGuide.where
+	if not kind or kind == "auction" then
+		for _, p in ipairs(houses(seen)) do out[#out + 1] = p end
+	end
+	local g = (not kind or kind == "trainer") and ns.RankGuide and ns.RankGuide.where
 	for who in pairs(type(g) == "table" and g or {}) do
 		local p = guided(who)
 		if p and not (p.id and ids[p.id]) then out[#out + 1] = p end
@@ -205,11 +207,16 @@ local function sortNear(list, mine)
 		if map and p.map == map and not (p.shipped and p.h == "neutral") then return ((num(p.x) - x) ^ 2 + (num(p.y) - y) ^ 2) ^ 0.5 end
 		return nil
 	end
-	local function theirs(p) return mine ~= "" and p.f ~= nil and p.f ~= mine and p.h ~= "neutral" end
+	-- (Each place's own once, not at every comparison.)
+	local theirs, away = {}, {}
+	for _, p in ipairs(list) do
+		theirs[p] = mine ~= "" and p.f ~= nil and p.f ~= mine and p.h ~= "neutral"
+		away[p] = d(p)
+	end
 	table.sort(list, function(a, b)
-		local ta, tb = theirs(a), theirs(b)
+		local ta, tb = theirs[a], theirs[b]
 		if ta ~= tb then return tb end
-		local da, db = d(a), d(b)
+		local da, db = away[a], away[b]
 		if da and db then return da < db end
 		if da or db then return da ~= nil end
 		if a.far or b.far then return num(a.far) < num(b.far) end
@@ -227,24 +234,35 @@ local function usable(p, mine)
 	return not (p.k == "auction" and p.f and p.h ~= "neutral" and p.f ~= mine)
 end
 
+-- The places of a kind this character can use, nearer first (asked again
+-- and again by one list, H.Reach: found once for it; read only).
+local function ofKind(kind)
+	return ns.Once("places:" .. kind, function()
+		local out = {}
+		local mine = (UnitFactionGroup and UnitFactionGroup("player")) or ""
+		for _, p in ipairs(P.All(kind)) do
+			if usable(p, mine) then out[#out + 1] = p end
+		end
+		return sortNear(out, mine)
+	end)
+end
+
 -- The places that answer `query`: a kind ("banca", "auction"…), of those
--- this character can use, else a part of a name or zone. Nearer first.
+-- this character can use, else a part of a name or zone. Nearer first. Read
+-- only.
+local KIND_OF = {}
+for k, words in pairs(KIND_WORDS) do
+	for _, w in ipairs(words) do KIND_OF[w] = k end
+end
 function P.Find(query)
 	query = type(query) == "string" and query:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
 	if query == "" then return {} end
-	local kind
-	for k, words in pairs(KIND_WORDS) do
-		for _, w in ipairs(words) do if w == query then kind = k end end
-	end
+	if KIND_OF[query] then return ofKind(KIND_OF[query]) end
 	local out = {}
 	local mine = (UnitFactionGroup and UnitFactionGroup("player")) or ""
 	for _, p in ipairs(P.All()) do
-		if kind then
-			if p.k == kind and usable(p, mine) then out[#out + 1] = p end
-		else
-			local hay = ((p.n or "") .. " " .. (p.z or "") .. " " .. (p.area or "")):lower()
-			if hay:find(query, 1, true) then out[#out + 1] = p end
-		end
+		local hay = ((p.n or "") .. " " .. (p.z or "") .. " " .. (p.area or "")):lower()
+		if hay:find(query, 1, true) then out[#out + 1] = p end
 	end
 	return sortNear(out, mine)
 end

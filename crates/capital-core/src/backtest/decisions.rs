@@ -466,7 +466,7 @@ pub fn carry(houses: &[DailyHouse], items: &[ItemInfo], spec: &DecisionSpec) -> 
                 .iter()
                 .filter_map(|h| {
                     let t = index(h, d)?;
-                    Some(HouseData { house: h.house, book: h.book(t, items).with_rules(SaleRule::TodayHeld, *rule), age_secs: 0, observed_hours: 0.0, history: h.history(t) })
+                    Some(HouseData { house: h.house, book: std::sync::Arc::new(h.book(t, items).with_rules(SaleRule::TodayHeld, *rule)), age_secs: 0, observed_hours: 0.0, history: h.history(t) })
                 })
                 .collect();
             let markets = Markets::new(&data, &params);

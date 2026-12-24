@@ -735,6 +735,20 @@ do
 	local today = math.floor(mock.now / 86400)
 	rows, best = look({ 50000, 1, 1, 50000, { 50000, 1 } }, { [ns.Scan.Market()] = { items = { [LONE] = today .. ":50000:50000:1:3" }, scans = {} } })
 	check(rows[1] and rows[1].item == LONE and not rows[1].doubt, "seen selling: first by what it earns: " .. tostring(rows[1] and rows[1].what))
+	-- What is held covers one craft, and nobody sells the next one's reagent
+	-- (only a merchant's price for it is known): the one, and the other
+	-- crafts' rows stay.
+	do
+		local count, lone = C_Item.GetItemCount, db.schematics[2]
+		db.schematics[2] = { out = LONE, name = "Lesser Healing Potion", min = 1, max = 1, r = { { 990099, 1 } } }
+		C_Item.GetItemCount = function(id) return id == 990099 and 1 or 0 end
+		mock.itemInfo[990099], mock.cachedItems[990099] = { "Odd Root", 1, 5, 0, 20, 7, 9, 40, 0 }, true
+		rows = look({ 50000, 1, 40, 50000, { 50000, 1 } })
+		local one
+		for _, x in ipairs(rows) do if x.item == LONE then one = x end end
+		check(#rows == 2 and one and one.n == 1 and one.cost == 0, "a reagent held for one craft and without a price: one craft, and the others' rows")
+		C_Item.GetItemCount, db.schematics[2] = count, lone
+	end
 	db.schematics, db.scan, db.history, c.recipes, mock.containers, mock.player.money = kept[1], kept[2], kept[3], kept[4], kept[5], kept[6]
 	mock.now = mock.now + 5
 	ns.Touch()

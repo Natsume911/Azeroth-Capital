@@ -269,7 +269,7 @@ fn refreshes_from_blizzard_and_infers_sales() {
     mock2.route_with_headers(base, 200, auctions2, &[("Last-Modified", "Fri, 6 Nov 2026 15:17:20 GMT")]);
     mock2.route_with_headers(&format!("{base}/commodities"), 200, include_str!("../../../fixtures/blizzard/commodities.json"), &[("Last-Modified", "Fri, 6 Nov 2026 15:17:15 GMT")]);
     // Same database, new transport.
-    let e2 = Engine { store: e.store, http: mock2.clone(), token: std::sync::Mutex::new(None), link: std::sync::Mutex::new(None), link_cancel: Default::default() };
+    let e2 = Engine { store: e.store, http: mock2.clone(), token: std::sync::Mutex::new(None), link: std::sync::Mutex::new(None), link_cancel: Default::default(), answers: Default::default() };
     let r2 = e2.refresh_market(&m, Some(&creds), now + 3_700, true).unwrap();
     assert_eq!(r2.outcome, RefreshOutcome::Updated);
     assert_eq!(r2.sales_items, 1);
@@ -558,7 +558,7 @@ fn scans_own_sales_beside_umbral() {
         .replace(r#"{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"},"#, "")
         .replace(r#",{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"}"#, "");
     let mock2 = routes(second, "15");
-    let e2 = Engine { store: e.store, http: mock2.clone(), token: std::sync::Mutex::new(None), link: std::sync::Mutex::new(None), link_cancel: Default::default() };
+    let e2 = Engine { store: e.store, http: mock2.clone(), token: std::sync::Mutex::new(None), link: std::sync::Mutex::new(None), link_cancel: Default::default(), answers: Default::default() };
     assert_eq!(e2.scan_sales(&m, &creds, NOW + 3_700).unwrap(), 1);
     let (observed, rates) = e2.db().sales_observation(&m, 0).unwrap();
     assert_eq!(observed, 3_600);
@@ -5537,7 +5537,7 @@ mod sources_and_saves {
     }
 
     fn with(store: std::sync::Mutex<capital_store::Store>, http: Arc<MockClient>) -> Engine {
-        Engine { store, http, token: std::sync::Mutex::new(None), link: std::sync::Mutex::new(None), link_cancel: Default::default() }
+        Engine { store, http, token: std::sync::Mutex::new(None), link: std::sync::Mutex::new(None), link_cancel: Default::default(), answers: Default::default() }
     }
 
     fn downloads(mock: &MockClient) -> usize {

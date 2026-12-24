@@ -523,6 +523,9 @@ end
 function ns.Char()
 	local db = ns.db
 	if not db then return nil end
+	-- (Read once in a piece of work that asks for it hundreds of times.)
+	local pass = ns.Pass and ns.Pass()
+	if pass and pass.char and pass.charOf == db then return pass.char end
 	local guid = UnitGUID and UnitGUID("player")
 	if not guid then return nil end
 	local c = db.characters[guid]
@@ -548,6 +551,7 @@ function ns.Char()
 	c.ruleset = ns.DetectRuleset() or c.ruleset
 	c.seen = c.seen or {}
 	c.updated = ns.Now()
+	if pass then pass.char, pass.charOf = c, db end
 	return c
 end
 
@@ -706,14 +710,21 @@ end)
 -- Kept at most ns.MEMO_TTL seconds whatever happens, for a change nothing
 -- announced.
 ns.MEMO_TTL = 1
-local stamp, told = 0, 0
+local stamp, told, wide = 0, 0, 0
 
 function ns.Touch()
-	stamp, told = stamp + 1, told + 1
+	stamp, told, wide = stamp + 1, told + 1, wide + 1
 end
 
--- The same for what changes no price: the bags, the gold, a craft made.
+-- The same for what changes no price.
 function ns.Moved()
+	stamp, wide = stamp + 1, wide + 1
+end
+
+-- The same for what changes only what the character holds: the bags, the
+-- gold, a craft made. They come many times a minute, and what is worked out
+-- of prices, professions and gear alone stands (ns.WideStamp).
+function ns.HeldMoved()
 	stamp = stamp + 1
 end
 
@@ -722,7 +733,7 @@ end
 -- house the character stands at, and with ns.Touch; not with the bags, the
 -- gold or a craft, which come many times a minute.
 local priced, priceStamp = {}, 0
-function ns.PriceStamp()
+local function stampNow()
 	local db, d = ns.db, AzerothCapitalAppData
 	local scan = db and db.scan
 	if type(d) ~= "table" then d = nil end
@@ -735,6 +746,16 @@ function ns.PriceStamp()
 		priceStamp = priceStamp + 1
 	end
 	return priceStamp
+end
+-- (Asked for each item of a list: looked at once in a piece of work, and
+-- again after a search or ns.Touch in it, or for the other house.)
+function ns.PriceStamp()
+	local pass = ns.Pass()
+	if not pass then return stampNow() end
+	local house, searches = ns.CurrentHouse and ns.CurrentHouse() or "", ns.Guard and ns.Guard.stamp or 0
+	if pass.priced and pass.pricedHouse == house and pass.pricedTold == told and pass.pricedSearches == searches then return pass.priced end
+	pass.priced, pass.pricedHouse, pass.pricedTold, pass.pricedSearches = stampNow(), house, told, searches
+	return pass.priced
 end
 
 local STAMP_EVENTS = {
@@ -750,6 +771,9 @@ local STAMP_EVENTS = {
 	"NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED", "UNIT_SPELLCAST_SUCCEEDED", "LOOT_CLOSED", "ZONE_CHANGED_NEW_AREA",
 }
 ns.STAMP_EVENTS = STAMP_EVENTS
+-- Of those, the ones that say only that what is held changed.
+local HELD_EVENTS = { BAG_UPDATE_DELAYED = true, PLAYER_MONEY = true, LOOT_CLOSED = true, UNIT_SPELLCAST_SUCCEEDED = true, TRADE_SKILL_ITEM_CRAFTED_RESULT = true }
+ns.HELD_EVENTS = HELD_EVENTS
 
 -- What is cheap to look at, as last seen: a change of any moves the stamp.
 -- The app's lists are looked at by their tables and their lengths; of the
@@ -758,6 +782,9 @@ ns.STAMP_EVENTS = STAMP_EVENTS
 local LISTS = { "shopping", "posts", "crafts", "deals", "carry", "plan" }
 local SETTINGS = { "levelSure", "ruleset", "lang" }
 local seen, looking = {}, {}
+-- Of what is looked at, by its place in `now` below, what changes only
+-- what is held: the gold, the purchases, the mail, the bags, the bank.
+local HELD = { [2] = true, [5] = true, [6] = true, [7] = true, [12] = true, [13] = true, [14] = true, [15] = true, [16] = true, [20] = true }
 local function look()
 	local db = ns.db
 	local guid = UnitGUID and UnitGUID("player")
@@ -791,20 +818,82 @@ local function look()
 		n = n + 1
 		now[n] = settings and settings[key]
 	end
-	local changed = false
+	local changed, more = false, false
 	for i = 1, n do
 		if seen[i] ~= now[i] then
 			seen[i] = now[i]
 			changed = true
+			if not HELD[i] then more = true end
 		end
 	end
 	if changed then stamp = stamp + 1 end
+	if more then wide = wide + 1 end
 end
 
 -- The stamp now: it moved since a result was kept, the result is stale.
+-- Not looked at again while a result is being worked out (`steady`): what
+-- one asks of another is asked thousands of times then, and nothing the
+-- addon did not announce changes in the middle of its own work.
+-- `pass`: what such a piece of work read of the client that stays as it is
+-- until it ends (the character, the house, the lists built from the bags),
+-- each kept by the function that reads it (ns.Pass); a new one each time.
+local steady, pass = 0, nil
+function ns.Pass() return pass end
 function ns.Stamp()
-	look()
+	if steady == 0 then look() end
 	return stamp
+end
+
+-- The stamp of all but what the character holds (ns.HeldMoved): for a
+-- result that says itself which items it counted.
+function ns.WideStamp()
+	if steady == 0 then look() end
+	return wide
+end
+
+-- `fn(...)` with one look at the start, for a list that asks many kept
+-- results (the day, a page of the terminal, a tooltip): what it gives, or
+-- its error as it was. Never around work put off that waits for the next
+-- frame (ns.Later): Lua lets no job wait inside a protected call.
+local function back(ok, ...)
+	steady = steady - 1
+	if steady == 0 then pass = nil end
+	if not ok then error((...), 0) end
+	return ...
+end
+function ns.Steady(fn, ...)
+	if steady == 0 then
+		look()
+		pass = {}
+	end
+	steady = steady + 1
+	return back(pcall(fn, ...))
+end
+
+-- `fn` as a function that always runs so (what draws, what reads the day).
+function ns.Steadily(fn)
+	return function(...) return ns.Steady(fn, ...) end
+end
+
+-- `fn()`, worked out once in a piece of work (ns.Steady) and kept under
+-- `key`, apart for each house asked for (ns.AtHouse); worked out each time
+-- outside one, and again once something the addon announces moved. The
+-- value is shared and read only, and never nil.
+function ns.Once(key, fn)
+	local p = pass
+	if not p then return fn() end
+	local house = ns.CurrentHouse and ns.CurrentHouse() or ""
+	local kept = p[house]
+	if not kept or kept.stamp ~= stamp then
+		kept = { stamp = stamp }
+		p[house] = kept
+	end
+	local v = kept[key]
+	if v == nil then
+		v = fn()
+		kept[key] = v
+	end
+	return v
 end
 
 -- The game's clock (seconds, with fractions); the server's whole seconds
@@ -827,12 +916,12 @@ function ns.Memo(key, fn)
 	local m = memos[key]
 	if m and ns.Fresh(m.stamp, m.at) then return m.value end
 	local s, t = ns.Stamp(), ns.Clock()
-	local value = fn()
+	local value = ns.Steady(fn)
 	memos[key] = { stamp = s, at = t, value = value }
 	return value
 end
 
-for _, event in ipairs(STAMP_EVENTS) do ns.On(event, ns.Moved) end
+for _, event in ipairs(STAMP_EVENTS) do ns.On(event, HELD_EVENTS[event] and ns.HeldMoved or ns.Moved) end
 
 -- ------------------------------------------------------ an item's data
 -- What the client does not know of an item yet (its name, what a merchant

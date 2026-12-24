@@ -2,9 +2,9 @@
 // liquid only, the top 500 by an order, sortable columns) and the chosen
 // item's detail beside it, as the Mac app's MarketView.swift.
 
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Search, Star } from "lucide-preact";
-import { L, Lc, Lf } from "../i18n";
+import { L, Lc, Lf, lang } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { engine, type MarketRow } from "../generated/engine";
@@ -102,6 +102,8 @@ export function MarketPage() {
   const table = useLoad(() => engine.marketTable(market(), searched, sort, 500, category, liquidOnly), [searched, sort, category, liquidOnly]);
   const t = table.data;
   const selected = nav.item;
+  // The same columns while the language is: only the rows that change are drawn again.
+  const shown = useMemo(() => columns(), [lang()]);
 
   return (
     <div class="page fill mv-page">
@@ -150,7 +152,7 @@ export function MarketPage() {
         <div class="card mv-table">
           {t && t.rows.length > 0 ? (
             <>
-              <Table rows={t.rows} columns={columns()} rowKey={(r) => r.item_id} selected={selected} onRow={(r) => store.setNav({ item: r.item_id })} />
+              <Table rows={t.rows} columns={shown} rowKey={(r) => r.item_id} selected={selected} onRow={(r) => store.setNav({ item: r.item_id })} />
               <div class="row caption mv-footer">
                 <span class="grow">{Lf("{rows} di {total_items} oggetti", "{rows} of {total_items} items", { rows: Fmt.int(t.rows.length), total_items: Fmt.int(t.total_items) })}</span>
                 {table.loading && <Spinner />}

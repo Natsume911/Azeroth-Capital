@@ -299,7 +299,7 @@ impl Engine {
         let settings = self.settings()?;
         let db = self.db();
         let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(MarketTrend::default()) };
-        let series = db.market_value_series(market, now - 2 * DAY)?;
+        let month = crate::analysis::month_of(&db, market, now)?;
         let mut t = MarketTrend::default();
         let mut weighted = Vec::new();
         let mut movers = Vec::new();
@@ -310,7 +310,7 @@ impl Engine {
             }
             // Our own market-value history first (robust); the source's
             // figure (often the change of the minimum price) only without it.
-            let Some(change) = series.get(&q.item_id).and_then(|pts| change_from_series(pts, now)).or(q.change_24h) else { continue };
+            let Some(change) = month.get(&q.item_id).and_then(|pts| change_from_series(crate::analysis::from(pts, now - 2 * DAY), now)).or(q.change_24h) else { continue };
             if !change.is_finite() || !(-TREND_MAX_FALL..=TREND_MAX_MOVE).contains(&change) {
                 continue;
             }

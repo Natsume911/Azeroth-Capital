@@ -32,7 +32,7 @@ What it measures, never estimates:
 
 **Prices seen in searches** (`Scan.lua` `S.OnBrowse`, `S.OnCommoditySearch`, `S.OnItemSearch`) cost one pass over the results an answer of the game carries, when it comes, and nothing between answers: no timer and no work a frame. A browse's whole list, which the client says changed after each search of one of its items, is read again only while it is one page (500 results at most); a longer list was read page by page as its pages came. What they cost shows among the events in `/ac perf`.
 
-**The recipes that pay, and prices** (`Crafting.lua` `C.Recipes`, `Guard.lua` `G.Ask`): the list of the open profession's recipes is worked out once while nothing it reads changed (`ns.Memo`); an item's price once until a scan, a search, the app's data or the house changes it (`ns.PriceStamp`), at most ten seconds. A change of the bags, the gold or a craft counts the crafts again and asks no price again. `test_perf.lua` checks both with 500 recipes and 700 items, in work done rather than in time.
+**What is kept** (`Core.lua`): a result is worked out once while nothing it reads changed (`ns.Memo`, `ns.Once`), under a stamp that the game's events and the addon's own writes move. What a loot changes (the bags, the gold) is told apart from what a scan or a new skill changes (`ns.HeldMoved`, `ns.Moved`, `ns.Touch`): a loot no longer has five hundred recipes and every price worked out again. The pages ask for what they need a piece a frame before they draw (`Home.lua` `H.Soon`). Two tests hold it: `test_kept.lua` plays hours drawn at random and compares every list, as kept, with the same worked out again; `test_budget.lua` holds each gesture to a budget of work.
 
 The measuring itself is cheap: each measure is a fixed set of counters (count, total, worst, last, frames, worst frame) made once when the addon loads; a measured call adds numbers to it and never makes a table or a string. The report is written only when asked, and at logout for the app.
 
@@ -48,35 +48,55 @@ The only number that says what a player feels. Measure it like this:
 
 The difference between the two medians is the addon's cost there. Smaller than the spread between runs of the same side means no measurable cost.
 
+## What each gesture costs, on the test harness
+
+`addon/tests/bench_hot.lua` times what a player does with a heavy character: five full bags, 500 recipes known, 15 000 prices, a week of record of 6 000 items. The game's functions are the harness's, far cheaper than the client's, so these compare two versions of the addon's own Lua; they are not milliseconds on a player's computer.
+
+```
+cd addon/tests && lua5.1 bench_hot.lua app                     # with the app's data
+lua5.1 bench_hot.lua alone /path/to/older/AzerothCapital        # without, another version
+```
+
+Median, Lua 5.1, the same machine (ms), 0.20.0 → 0.21.0:
+
+| | with the app | without the app |
+|---|---|---|
+| **A loot, a sale: the heaviest frame after it**, the next-step bar on | 23.8 → 3.2 | 86.2 → 6.7 |
+| The heaviest frame of the 2 s after the auction house opens | 22.3 → 3.3 | 86.1 → 7.3 |
+| A merchant opened | 31.7 → 1.8 | 89.2 → 0.7 |
+| The window opened | 26.0 → 8.5 | 96.3 → 12.2 |
+| *Today* | 39.9 → 8.4 | 109.6 → 12.3 |
+| *Production* | 47.9 → 4.5 | 38.2 → 2.1 |
+| *Sell* | 9.9 → 0.2 | 9.3 → 1.3 |
+| The recipes that pay, in the profession window | 42.0 → 2.6 | 37.6 → 1.8 |
+| An item's tooltip, after the bags moved | 2.0 → 2.0 | 0.6 → 0.4 |
+
+At 60 frames a second a frame lasts 16.7 ms: anything near it is a hitch you see.
+
 ## The start, on the test harness
 
-`addon/tests/bench_start.lua` measures the login's frame, the frames of the first 30 seconds, the auction house's opening frame and the two seconds after it, on the harness with a large app export (15 000 prices, 300 items offered) and a week of record (6 000 items). The game's functions are the harness's, far cheaper than the client's, so these compare two versions of the addon's own Lua; they are not milliseconds on a player's computer.
-
-```
-cd addon/tests && lua5.1 bench_start.lua 9                       # this version
-lua5.1 bench_start.lua 9 /path/to/older/AzerothCapital            # another one
-```
-
-Median of 11 runs (Lua 5.1, the same machine), 0.14.1 → this version:
-
-| | 0.14.1 | this version |
-|---|---|---|
-| Login's frame (`ADDON_LOADED`, `PLAYER_LOGIN`, `PLAYER_ENTERING_WORLD`) | 1.06 ms | 0.32 ms |
-| Auction house's opening frame | 0.64 ms | 0.24 ms |
-| Frames of the first 30 s with work | 7 | 12 |
-| The 2 s after the auction house opens, in all | 0.34 ms | 1.04 ms |
-
-The same work, in more frames and smaller pieces: what left the login's frame and the auction house's runs in the frames after them. The heaviest frame of the first 30 seconds stays about the same on the harness (2.2 to 2.5 ms before, 2.2 to 2.3 ms after, 8 seconds in: the quiet self-test's first part, which a frame's share cannot split); a single frame's maximum over 30 seconds also catches the machine's own noise, so it is not in the table. What moved (each in the queue of work put off, `ns.Later`, at most 2 ms a frame, never in combat):
-
-- the bags, gear, currencies and professions read at login (`Capture.lua`, `Character.lua`): one reading a frame at most;
-- the quiet self-test at login and at the auction house (`Selftest.lua`): a part a frame at most;
-- the zone maps read at login (`MapArt.lua`): a few maps a frame;
-- the facts pass, what the game says of the app's items, at login and at the auction house (`Facts.lua`): eight items at a time;
-- the options page's contents (`Options.lua`): made when the page is first shown, not at login (the page is still registered in the game's options at login);
-- the other addons' check (`Coexist.lua`).
-
-In the game these pieces call the client's own functions (item data, tooltips, maps), far slower than the harness's: `/ac perf` shows what each costs there (*Work put off to the next frames* and each job's worst frame).
+`addon/tests/bench_start.lua` measures the login's frame, the frames of the first 30 seconds and the auction house's opening frame, with the same export and record. Median of 9 runs, 0.20.0 → 0.21.0: the login's frame 0.42 → 0.40 ms, the heaviest frame of the first 30 seconds 7.9 → 4.8 ms, all their work 15.9 → 12.2 ms, the auction house's opening frame 0.18 → 0.16 ms. What is put off runs in the queue of `ns.Later`, at most 2 ms a frame where it can be split, never in combat: the readings of the bags, gear and professions, the quiet self-test, the zone maps, what the game says of the app's items, the options page, the other addons' check.
 
 ## Measured on a real client
 
 None yet. A measurement goes here with the place, the time, the client, the computer and the six readings.
+
+# Performance of the apps
+
+The Mac and the Windows app ask the same engine (`crates/capital-engine`). Two things keep its answers quick:
+
+- **What is worked out is kept until a row of the database changes** (`crates/capital-store/src/kept.rs`, `crates/capital-engine/src/answers.rs`): the month of prices of a house, its price book, the merged recipes, the plan of the day. The key is SQLite's own count of changes, by this program or another, so nothing kept outlives what it was worked out from. A question asked while the same one is being worked out waits for that answer.
+- **At rest nothing is kept**: three minutes after the last question the memory goes back, so the app is small while you play.
+
+The time to open each page on a real 100 MB store (30 days of eight houses), in a browser on the same Linux machine, 0.20.0's engine → 0.21.0:
+
+| | before | now |
+|---|---|---|
+| *Today*, the first time | 16.6 s | about 1 s |
+| *Today*, again | 5.8 s | 0.5 s |
+| *Dashboard* | 2.2 s | 0.3 s |
+| *Compare houses* | 1.8 to 2.3 s | 0.4 to 0.5 s |
+| *Market* (500 rows) | 0.9 s | 0.4 s |
+| The others | 0.8 to 2.1 s | 0.2 to 0.3 s |
+
+Every one of 629 answers was compared field by field with the previous engine's on two copies of that store, after each kind of change. The only ones that differ are *Today* asked again, which now keeps saying why a line stops and what was left out.

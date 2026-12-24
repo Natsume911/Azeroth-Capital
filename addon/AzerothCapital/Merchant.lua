@@ -523,13 +523,20 @@ function ns.MerchantStamp()
 	return merchantStamp
 end
 
+-- What the app's shopping list says a merchant asks, by item.
+local function listedPrices()
+	local out = {}
+	for _, l in ipairs((ns.Lists and ns.AppData and ns.AppData() and ns.Lists().shopping) or {}) do
+		if l.i and out[l.i] == nil and l.vendor and tonumber(l.max) then out[l.i] = tonumber(l.max) end
+	end
+	return out
+end
+
 function ns.VendorBuyPrice(itemID)
+	if itemID == nil then return nil end
 	local best = vendorPrices()[itemID]
 	if best then return best end
-	for _, l in ipairs((ns.Lists and ns.AppData and ns.AppData() and ns.Lists().shopping) or {}) do
-		if l.i == itemID and l.vendor and tonumber(l.max) then return tonumber(l.max) end
-	end
-	return nil
+	return ns.Once("listed", listedPrices)[itemID]
 end
 
 ns.On("MERCHANT_SHOW", function()

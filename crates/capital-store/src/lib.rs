@@ -9,6 +9,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod backup;
+mod kept;
 mod schema;
 
 pub use backup::{backup_dir, list as backups_of, peek_schema, peek_setting, restore_file, BackupInfo, BackupKind, BACKUPS_KEPT, BACKUP_DIR};
@@ -198,6 +199,10 @@ pub struct Store {
     /// The last usual prices worked out: (market, until, prices). Dropped
     /// whenever the history changes.
     usual: std::cell::RefCell<Option<(String, Timestamp, std::sync::Arc<HashMap<ItemId, i64>>, std::sync::Arc<std::collections::HashSet<ItemId>>)>>,
+    /// What was worked out from the database as it stands ([`Store::kept`]).
+    kept: std::cell::RefCell<kept::Kept>,
+    /// The rows [`Store::set_setting_aside`] wrote.
+    aside: std::cell::Cell<u64>,
 }
 
 impl Store {
@@ -233,7 +238,10 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let mut store = Store { conn, path, usual: std::cell::RefCell::new(None) };
+        // 32 MB of pages in memory (SQLite's own 2 MB hold a fiftieth of a
+        // month of three houses: each question read the disk again).
+        conn.pragma_update(None, "cache_size", -32_768)?;
+        let mut store = Store { conn, path, usual: std::cell::RefCell::new(None), kept: Default::default(), aside: Default::default() };
         store.migrate_safely(migrations)?;
         Ok(store)
     }
@@ -300,7 +308,7 @@ impl Store {
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO settings(key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value IS NOT excluded.value",
             params![key, value],
         )?;
         Ok(())
@@ -971,7 +979,13 @@ impl Store {
         )?)
     }
 
+    /// The first and the last time of a house's history, and how many there
+    /// are (it goes through the whole history: kept until that changes).
     pub fn history_span(&self, market: &MarketKey) -> Result<Option<(Timestamp, Timestamp, i64)>> {
+        Ok(*self.kept(&format!("span:{}", market.id()), || self.read_span(market))?)
+    }
+
+    fn read_span(&self, market: &MarketKey) -> Result<Option<(Timestamp, Timestamp, i64)>> {
         Ok(self.conn.query_row(
             "SELECT MIN(at), MAX(at), COUNT(DISTINCT at) FROM price_history WHERE market = ?1",
             [market.id()],
