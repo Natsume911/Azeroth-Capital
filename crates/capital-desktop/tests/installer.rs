@@ -5,8 +5,9 @@
 
 use std::path::Path;
 
+// (A checkout on Windows ends its lines with \r\n.)
 fn shell(file: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../desktop/src-tauri").join(file)).unwrap()
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../desktop/src-tauri").join(file)).unwrap().replace("\r\n", "\n")
 }
 
 #[test]
