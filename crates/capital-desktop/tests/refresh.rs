@@ -1,7 +1,6 @@
 //! The price downloads of the Windows app when the network does not answer:
 //! every request goes to a proxy of this test's own, which counts it, keeps
-//! it waiting while the gate is closed, then refuses it. Nothing leaves the
-//! computer.
+//! it waiting while the gate is closed, then refuses it.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;

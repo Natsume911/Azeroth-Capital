@@ -139,6 +139,6 @@ The app is the same as on the Mac: only the download and the first launch differ
 
 From there [Automatic sync](#5-automatic-sync) and [From the app to the game](#6-from-the-app-to-the-game) are the same. Closing the window leaves the app in the notification area, where it keeps prices and the addon up to date; to quit, right-click its icon, **Quit**. To have it there from when the PC starts, turn on *Keep prices fresh when the PC starts* on the card, or **Start with Windows** in **Settings → General**.
 
-To remove it: Windows' **Settings → Apps → Azeroth Capital → Uninstall**. Your data stays on the PC unless you tick *Delete the application data*.
+To remove it: Windows' **Settings → Apps → Azeroth Capital → Uninstall**. The uninstaller leaves your data where it is, unless you tick *Delete the application data*.
 
 Without a window, for the command line, there is also the companion (`AzerothCapital-Windows.zip`: extract it and run **install.cmd**); the app does the same work, and stops it when it finds it.
