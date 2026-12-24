@@ -221,6 +221,22 @@ class Packages(unittest.TestCase):
                 self.assertRegex(f.read(), rf"(?m)^env -u AZURE_CLIENT_SECRET {command}\b", script)
 
 
+class News(unittest.TestCase):
+    """The project's first page, CurseForge's text and the site say what is
+    new in the version of the code, not in one of months ago."""
+
+    def text(self, name):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            return f.read()
+
+    def test_what_is_new_is_this_version(self):
+        version = re.search(r'^version = "(\d+\.\d+)\.', self.text("Cargo.toml"), re.M).group(1)
+        for name, words in (("README.md", r"^## New in ([\d.]+)"), ("docs/CURSEFORGE.md", r"^## New in ([\d.]+)"),
+                            ("site/content.py", r'"addon_new_title": "(?:New in|Novità della) (\d+\.\d+)')):
+            with self.subTest(name):
+                self.assertEqual(set(re.findall(words, self.text(name), re.M)), {version})
+
+
 class SharedResults(unittest.TestCase):
     def test_the_read_key_is_seen_by_the_step_that_reads_alone(self):
         """Players' cards are read with a key: no other step of the job has
