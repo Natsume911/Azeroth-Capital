@@ -41,15 +41,20 @@ you: it opens the recipe, searches the item, writes the price or takes you to th
 - **The right price, already written.** Open the game's sell window: the price is filled in, with the length to
   post for and a warning when the lowest listing is bait or below what the item cost you.
 - **Professions 1 to 300 for less.** The cheapest path at today's prices, a bar to 300 on the profession window
-  with the next step one click away, and the addon never tells you to sell what your path still needs.
+  with the next step one click away, and the addon never tells you to sell what your path still needs. Herbalism,
+  Mining and Skinning too: the zone for your skill, what to gather there and what it sells for.
 - **A recipe's materials in one click.** *Buy the materials* in the profession window counts what the crafts need
   minus what you already have, keeps only the whole sets your gold covers, and opens the auction house search for
   them, Auctionator's Shopping tab if you use it.
 - **Enchanters: the customers come to you.** Someone asks in chat for an enchant you can make (in any of five
   languages): an alert pops up with the price and whether you hold the materials. *Reply* writes the whisper,
   *Invite* asks them into your group. You press Enter.
-- **See who undercuts you, and how fast.** Undercut auctions name the seller; `/ac rivals` shows who did it most
-  this month and how many seconds after your post they came.
+- **Undercut? One click each.** On the game's own *Auctions* tab, one line says how many of your auctions are undercut
+  and which can wait, and one button names the next worth cancelling. `/ac rivals` shows who undercuts you most, and
+  how many seconds after your post they came.
+- **It sold.** One line in chat when an auction sells, wherever you are.
+- **Prices from your first login.** What each item usually sells for at your own auction house, and how many a day,
+  comes with the addon, dated. Your own scans take over as you play.
 - **Numbers you can trust.** Profits are counted after the auction house's cut and the deposits, quantities are
   sized to what actually sells, and a farm spot shows the gold an hour *you* measured there, or says it is worked out.
 
@@ -69,23 +74,20 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 *Professions*, *Trade*, *Services* and every command as a button. Two looks: *Obsidian*, dark and gold, or
 *Classic*, with the game's own frames.
 
-## New in 0.20: it works from the first login
+## New in 0.21: advice you can act on now
 
-- **Prices before your first scan.** What each item usually sells for at your own auction house, and how many a day,
-  comes with the addon, dated. Your own scans take over as you play.
-- **It sold.** One line in chat when an auction sells, wherever you are, and what waits at the mailbox when you log in.
-- **Undercut? One click each.** On the game's own *Auctions* tab, one line says how many of your auctions are undercut
-  and which can wait, and one button names the next worth cancelling, the most gold first.
-- **Someone sells low? You no longer go down with them.** The price holds near the usual one, and the line under it says
-  why. After two auctions that expire, it follows the market.
-- **Gold an hour on every farm spot**, with where the number comes from: measured by you there, your pace elsewhere, or
-  a typical range, said as such. Never in the other faction's land. The next-step bar measures your farming live.
-- **Routes from 1 to 300 for Herbalism, Mining and Skinning**: the zone for your skill, what to gather, what it sells
-  for, and *Take me there*.
-- **"Never this item".** Right-click a row and it is gone from every list, in the game and in the app.
-- **One guide, from the first copper.** The same next step on *Today*, on the bar and on the minimap button, and one you
-  can really take: the grey items to a merchant before a post whose deposit you cannot pay, only crafts your gold pays
-  for, and what your path to 300 uses kept out of what to sell.
+- **One shopping list for several recipes.** Pick up to eight in the profession window: at the auction house one list
+  shows the materials of all of them, one line an item, less what you already hold.
+- **"Not now".** Right-click the next step and the next best thing takes its place, until you log out.
+- **What waits on your other characters**, in one line at login: auctions sold or ended, transmutes ready again.
+- **Ready for the raid.** What your next raid nights lack is put on the shopping list, within your gold and only while
+  it costs less than usual.
+- **Enchanters: ask for what is missing in one click.** A customer's trade is short of materials: the whisper that lists
+  them is written for you. You press Enter.
+- **Prices stay fresh** while you stay at the auction house.
+- **Only moves within your reach.** Merchants and zones for your level, never the other faction's city, and with little
+  gold the materials of whole crafts, not all of it on the first herb.
+- **Every sale counted**, also when six of the same lot sell within the hour.
 
 ## Start in one minute
 

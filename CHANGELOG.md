@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.21.0
 
 ### Added
 - **Addon: one shopping list for several recipes.** In the profession window, with the auction house closed, *Buy the materials* on a second recipe now adds it to the list (*Add to the list*); before, it silently took the first one's place. Up to eight recipes, for a day. At the auction house one entry, *For 3 recipes*, shows the materials of all of them together: one line an item, what you hold and your gold counted once, each recipe with its cost or why it does not close. Leave halfway and what is missing is still there at the next visit; a second click on a recipe takes it off.
@@ -72,6 +72,7 @@ The addon's section is also its release notes on CurseForge.
 - **Your raid's flasks are yours.** The raid night card said to buy flasks for two nights while the stock page and the game said to sell the same ones. What your next two raid nights use is now kept from every sale, in the app and in game; the rest of the stack is still sold.
 - **App: no page sells what another says to keep.** The page of the houses and the *High price* alert offered the materials of your path to 300, and counted what is already on auction. All of them now count the same units.
 - **App and addon: no more is bought of what you already have to sell.** With three thousand units of an item in the bank, *Bargains* still said to buy more of it. What waits in your bags, bank and mail and on auction now takes its share of the sales first. And the app too no longer counts your own auctions among the bargains or the materials to buy.
+- **App and addon: a craft for tomorrow says so.** When today's plan already makes as many potions as a day sells, *Your stock* went on with *craft 5* more from the herbs left, as if for the same day. It now says that they are for tomorrow.
 - **App: the next move is one you can do now.** *Today* could open on *Sell 6 Ember Essence* when another character of yours had them, without a word. The line now says who has them, and the first move is the character's own; when nothing else is left it is *Log in as …*.
 - **App and addon: nobody is sent to Blackwater before its level.** A level 8 was told to buy goods and sell them at the other auction house, in Stranglethorn. Trades with Blackwater's houses now wait for the level of the first of those zones, unless you stand there already.
 - **App: a two-handed weapon is weighed against both hands.** Against the main hand alone, a staff worth less than what you wear could be a *best buy*.
@@ -98,6 +99,7 @@ The addon's section is also its release notes on CurseForge.
 - **Mac: the update command always says how it ended.** When a release had no file for your Mac's processor it stopped without a word, and when the app could not be replaced it left it closed. The app you had is now back in its place and open, and one line says what went wrong. Opened from the disk image or from Downloads, it updates to Applications.
 - **Mac: damaged data can be put right.** When its data file could not be read the app sent you to a page of Settings that was empty. It now offers the last copy when it opens, and keeps the damaged file.
 - **Mac: in German, French and Spanish the menus and dates are in that language too.** On a Mac without English they were in Italian.
+- **Mac: the goal's amounts are written like every other** (*250g*, not *250.00g*).
 - **Mac: a message you are reading stays.** The end of a download closed it, and hid that a Discord or phone notification had not been delivered.
 - **App: on a slow line an update finishes downloading.** The file had one minute, as any request; it now has the time it needs.
 - **German, French and Spanish: the last sentences left in English.** In game: what a line to buy is for (*to earn*, *to level*, *bargain*), the words after a number (*Buy 6 materials*), the names in `/ac perf`. In the app: *just now*, *Cooldown ready*, why a quantity stops where it does. A check now finds every text of these kinds that has no translation.
