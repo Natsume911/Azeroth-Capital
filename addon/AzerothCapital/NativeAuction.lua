@@ -205,7 +205,7 @@ end
 -- What a line to buy is for: "plan" (the day's plan: to earn), "path"
 -- (the path to 300), "deal" (a bargain to sell again), "disenchant" (gear
 -- to disenchant), "carry" (to sell at another auction house), "reset"
--- (the stock for the reset).
+-- (the stock for the reset), "raid" (what your raid nights use).
 function A.Purpose(e)
 	if type(e) ~= "table" then return nil end
 	-- A line of one recipe's set (A.RecipeSet) says it.
@@ -213,6 +213,7 @@ function A.Purpose(e)
 	if e.kind == "deal" and e.de then return "disenchant" end
 	if e.kind == "deal" then return "deal" end
 	if e.kind == "carry" then return "carry" end
+	if e.kind == "raid" then return "raid" end
 	if e.level and not e.set then return "path" end
 	-- A line of the plan's sets bought only for crafts of the stock for the
 	-- reset.
@@ -242,6 +243,7 @@ A.PURPOSES = {
 	disenchant = { "|cff4fd6c8", "disincanto", "disenchant" },
 	carry = { "|cffc79bff", "tra case", "between houses" },
 	reset = { "|cffff9030", "per il reset", "for the reset" },
+	raid = { "|cffff8fb0", "per i tuoi raid", "for your raids" },
 }
 function A.PurposeTag(e)
 	local p = A.PURPOSES[A.Purpose(e) or ""]
@@ -314,6 +316,7 @@ local function chipTooltip(self)
 		local why = (e.kind == "deal" and e.de and ns.Disenchant and string.format(T("Da disincantare: %s.", "To disenchant: %s."), (ns.Disenchant.AverageText(e))))
 			or (e.kind == "deal" and T("Un'occasione: rivendila.", "A bargain: sell it again."))
 			or (e.kind == "carry" and T("Da rivendere all'altra casa d'aste.", "To sell at the other auction house."))
+			or (e.kind == "raid" and e.why)
 			or (e.level and T("Per salire di professione.", "To level the profession."))
 			or T("Per il piano di oggi.", "For today's plan.")
 		GameTooltip:AddLine(why, 0.75, 0.75, 0.75, true)

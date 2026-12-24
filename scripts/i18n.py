@@ -591,11 +591,18 @@ LUA_KEYWORDS = {"function", "table", "string", "number", "boolean", "nil", "true
 CAMEL = re.compile(r"^[A-Za-z][a-z0-9]*[A-Z][A-Za-z0-9]*$")
 
 
+# The addon's helpers that count: `count(n, one, many, one, many)`.
+LUA_COUNTS = ("count", "part")
+
+
 def lua_pairs(path):
     """`{ "Mercato", "Market" }`: the pairs the addon keeps in tables and
     hands to ns.T later (`ns.T(tab.label[1], tab.label[2])`), as sites.
     Pairs that are code (events, globals, functions' names, a letter, the
-    same text twice) are left out."""
+    same text twice) are left out. Also `{ "|cff66db80", "per salire", "to
+    level" }` and `{ "scan", "Scansione", "Scan", "job" }` (a colour or a
+    name before the pair), and the four words of a helper that counts,
+    `count(n, "materiale", "materiali", "material", "materials")`."""
     if os.path.basename(path) == "Locale.lua":
         return []
     src = open(path, encoding="utf-8").read()
@@ -608,10 +615,35 @@ def lua_pairs(path):
         it, en = a[1].value, a[3].value
         if not it or not en or it == en or len(en) < 2 or len(it) < 2:
             continue
-        if any(" " not in x and ("_" in x or "." in x or x.isupper() or x in LUA_KEYWORDS or "(" in x or CAMEL.match(x)) for x in (it, en)):
+        if any(" " not in x and ("_" in x or "." in x and x.isascii() or x.isupper() or x in LUA_KEYWORDS or "(" in x or CAMEL.match(x)) for x in (it, en)):
             continue
         line = src.count("\n", 0, a[0].start) + 1
         out.append(Site(rel(path), line, it, en, "key", " ".join(src[a[0].start:a[4].end].split()), "pair"))
+
+    def strings(at, n):
+        """`n` string literals from toks[at], commas between: their values."""
+        run = toks[at:at + 2 * n - 1]
+        if len(run) == 2 * n - 1 and all((t.kind == "str" and t.value) if i % 2 == 0 else t.text == "," for i, t in enumerate(run)):
+            return [t.value for t in run[::2]]
+        return None
+
+    def add(at, end, it, en):
+        out.append(Site(rel(path), src.count("\n", 0, toks[at].start) + 1, it, en, "key", " ".join(src[toks[at].start:toks[end].end].split()), "pair"))
+
+    for k, t in enumerate(toks):
+        if t.text == "{":
+            three = strings(k + 1, 3)
+            four = strings(k + 1, 4)
+            if three and toks[k + 6].text == "}" and re.fullmatch(r"\|c[0-9a-f]{8}", three[0]):
+                add(k, k + 6, three[1], three[2])
+            elif four and toks[k + 8].text == "}" and four[3] in ("load", "job", "call"):
+                add(k, k + 8, four[1], four[2])
+        elif t.kind == "id" and t.text in LUA_COUNTS and toks[k + 1].text == "(" and toks[k - 1].text not in ("function", ".", ":"):
+            _, end = call_args(toks, k + 1)
+            words = strings(end - 7, 4)
+            if words:
+                add(k, end, words[0], words[2])
+                add(k, end, words[1], words[3])
     return out
 
 
@@ -656,7 +688,9 @@ def c_sites(path, kind, names, rust_aliases=False, methods=None):
     if rust_aliases:
         for m in RUST_ALIAS.finditer(src):
             names[m.group(1)] = 0
-            skip.append((m.start(), m.end() + 200))
+            # Its own body, up to the end of that call: what the code says
+            # right after it is a text like any other.
+            skip.append((m.start(), src.index(")", m.end())))
     concat = "+" if kind in ("swift", "ts") else None
     out = []
     for stream in walk(toks):

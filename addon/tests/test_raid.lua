@@ -196,6 +196,40 @@ check(v.total == 44500 and v.best == 40000 and v.unpriced == 0, "a night: 4g 45s
 local s = v.stock
 check(s and s.i == FLASK and s.pct == 35 and s.units == 6, "the flasks: 35 % under, two nights' worth to buy")
 check(s and s.text == "Flask of Supreme Power is 35 % under its usual price: buy for 2 nights (6)", "in one line: " .. tostring(s and s.text))
+-- On the shopping list too, after what earns, within the gold: at 20 %
+-- under the usual price at most, with the reason.
+do
+	local function line()
+		for _, e in ipairs(ns.Queue.BuyList()) do if e.kind == "raid" then return e end end
+	end
+	local gold = mock.player.money
+	mock.player.money = 10000000
+	ns.Session.startMoney = nil
+	mock.now = mock.now + 1
+	mock.fire("PLAYER_MONEY")
+	local e = line()
+	check(e and e.i == FLASK and e.need == 6 and e.max == 8000, "six flasks on the list, at 80s at most: " .. tostring(e and e.need) .. " " .. tostring(e and e.max))
+	check(e and e.why == "For your next 2 raid nights: they use 6, and it is 35 % under its usual price.", "why: " .. tostring(e and e.why))
+	check(e and has(ns.NativeAuction.PurposeTag(e), "for your raids") and has(ns.NativeAuction.ChipText(e), "Flask of Supreme Power ×6 max 80s"), "its tag on the chip: " .. tostring(e and ns.NativeAuction.ChipText(e)))
+	local verdict = ns.Native.Verdict(FLASK)
+	check(verdict and verdict.kind == "buy" and has(verdict.text, "Buy up to 6, max 80s") and has(verdict.detail, "raid nights"), "and the flask's tooltip says so: " .. tostring(verdict and verdict.text))
+	mock.player.money = 26000
+	mock.now = mock.now + 1
+	mock.fire("PLAYER_MONEY")
+	e = line()
+	check(e and e.need >= 1 and e.need < 6 and e.need * e.max <= 26000, "no more than the gold pays: " .. tostring(e and e.need))
+	mock.player.money = 0
+	mock.now = mock.now + 1
+	mock.fire("PLAYER_MONEY")
+	check(line() == nil, "without gold, nothing")
+	mock.player.money = 10000000
+	mock.now = mock.now + 21 * 86400
+	mock.fire("PLAYER_MONEY")
+	check(line() == nil, "three weeks without a raid: nothing")
+	mock.now = mock.now - 21 * 86400
+	mock.player.money = gold
+	mock.fire("PLAYER_MONEY")
+end
 -- Flasks held for the two nights: nothing to say.
 local count = C_Item.GetItemCount
 C_Item.GetItemCount = function(id) if id == FLASK then return 6 end return count(id) end

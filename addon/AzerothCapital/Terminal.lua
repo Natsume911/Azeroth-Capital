@@ -3274,24 +3274,31 @@ local function fillProduction(p)
 	end
 	-- Without the app: what the auction house's list holds (the path to
 	-- 300, the bargains and trades from your scans), each with its purpose;
-	-- the bargains the gold does not pay, when that leaves nothing.
+	-- the bargains the gold does not pay, when that leaves nothing. With it,
+	-- what your raid nights lack after the plan's.
 	local unpaid
-	if not data() then
-		local A = ns.NativeAuction
-		local lines, own = {}, nil
-		if A and A.ToBuy then lines, own = A.ToBuy() end
-		unpaid = own and own.dealNote
-		for _, e in ipairs(lines) do
-			local item, name = e.i, e.name or ""
-			local tag = A.PurposeTag and A.PurposeTag(e) or ""
-			local tip = { name, string.format(ns.T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, money(e.max)) }
-			-- (An essence bought as the other one of its tier: what to do with it.)
-			local convert = ns.Sets and ns.Sets.ConvertText(e)
-			if convert then tip[#tip + 1] = convert .. "." end
-			tip[#tip + 1] = ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.")
-			shop[#shop + 1] = { string.format("%d× %s", e.need, name), tag .. "  max " .. money(e.max), item, tip,
-				function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end }
+	local A = ns.NativeAuction
+	local lines = {}
+	if data() then
+		for _, e in ipairs(A and A.AllLines and A.AllLines() or {}) do
+			if e.kind == "raid" then lines[#lines + 1] = e end
 		end
+	elseif A and A.ToBuy then
+		local own
+		lines, own = A.ToBuy()
+		unpaid = own and own.dealNote
+	end
+	for _, e in ipairs(lines) do
+		local item, name = e.i, e.name or ""
+		local tag = A.PurposeTag and A.PurposeTag(e) or ""
+		local tip = { name, string.format(ns.T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, money(e.max)) }
+		-- (An essence bought as the other one of its tier: what to do with it.)
+		local convert = ns.Sets and ns.Sets.ConvertText(e)
+		if convert then tip[#tip + 1] = convert .. "." end
+		if e.why then tip[#tip + 1] = e.why end
+		tip[#tip + 1] = ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.")
+		shop[#shop + 1] = { string.format("%d× %s", e.need, name), tag .. "  max " .. money(e.max), item, tip,
+			function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end }
 	end
 	p.shop:Fill(T.FitList(shop, whys, p.shop:Capacity()), unpaid or ns.T("Niente da comprare adesso.", "Nothing to buy right now."))
 	-- Secure buttons change only out of combat.

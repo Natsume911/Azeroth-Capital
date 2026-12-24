@@ -12,6 +12,7 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: prices stay fresh while you stay at the auction house.** The automatic scan was decided only when the window opened: a long visit went on with old prices. It now starts as soon as half an hour has passed, never in a fight, nor while a purchase page is open or something is in the sell window.
 - **Addon: *Most to pay* on gear and recipes too.** The page of an item bought one auction at a time now says it in its header, like the one for materials: in red when the auction you picked costs more, in amber when nobody sells within it.
 - **Addon: enchanters, ask for what is missing in one click.** When a customer's trade is short of materials, a button under the trade line writes the whisper for you (*For Enchant Boots - Greater Agility I still need: 3 Dream Dust. Can you add them to the trade?*): you press Enter.
+- **Addon: what your next raids lack is on the shopping list.** The raid night's card said *buy for 2 nights* and left you to search each flask by hand. They now come after the plan's purchases, within your gold and only while they cost clearly less than usual, one click each like any other line (*for your raids*).
 - **Mac: the menu bar is a page to read while you play.** It shows the next move with its gold and where to make it, whether the game has something new to load, how old the prices are and when the next ones come. *Open* brings back the window you have: before, it added one each time.
 - **Apps: what you decide reaches the game at the next `/reload`.** *Never this item* and a move you skip are written for the addon a few seconds later. Before, the next `/reload` could still offer them.
 - **Mac: choose the World of Warcraft folder, the one you know.** The app finds the game in it by itself, and Maps and the Atlas no longer ask for a folder of their own. The `_forever_` folder still works.
@@ -99,6 +100,7 @@ The addon's section is also its release notes on CurseForge.
 - **Mac: in German, French and Spanish the menus and dates are in that language too.** On a Mac without English they were in Italian.
 - **Mac: a message you are reading stays.** The end of a download closed it, and hid that a Discord or phone notification had not been delivered.
 - **App: on a slow line an update finishes downloading.** The file had one minute, as any request; it now has the time it needs.
+- **German, French and Spanish: the last sentences left in English.** In game: what a line to buy is for (*to earn*, *to level*, *bargain*), the words after a number (*Buy 6 materials*), the names in `/ac perf`. In the app: *just now*, *Cooldown ready*, why a quantity stops where it does. A check now finds every text of these kinds that has no translation.
 
 ## 0.20.0
 

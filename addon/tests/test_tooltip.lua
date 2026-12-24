@@ -296,7 +296,6 @@ do
 	AzerothCapitalAppData = { version = 3, generated = mock.now - 600, market = ns.Scan.Market(), prices = { [2449] = { 300, 320, 50 }, [GONE] = { 500, 520, 5 } }, crafts = {}, shopping = {}, posts = {}, deals = {} }
 	local c = ns.Char()
 	local before = c.raid
-	c.raid = { { d = "2026-12-16", at = mock.now - 86400, r = { [409] = "Molten Core" }, u = { [GONE] = 3 } } }
 	mock.installBlizzardFrames()
 	mock.npc = { guid = "Creature-0-1-0-1-990001-0000", name = "Mercante (demo)" }
 	local shop = ns.MerchantStamp()
@@ -306,6 +305,9 @@ do
 	ns.Clock = function() return now end
 	local asked, load = {}, C_Item.RequestLoadItemDataByID
 	C_Item.RequestLoadItemDataByID = function(id) asked[#asked + 1] = id end
+	-- (From here on: opening the merchant reads the raid nights' items too.)
+	c.raid = { { d = "2026-12-16", at = mock.now - 86400, r = { [409] = "Molten Core" }, u = { [GONE] = 3 } } }
+	ns.Moved()
 	local worked, price = 0, ns.GetPrice
 	ns.GetPrice = function(id) if id == 2449 then worked = worked + 1 end return price(id) end
 	ns.Perf.Reset()

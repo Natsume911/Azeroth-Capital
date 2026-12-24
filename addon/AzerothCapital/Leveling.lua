@@ -472,7 +472,7 @@ end
 -- status line, which has little room and the recipe's name in a row above).
 function L.LearnText(step, learn, slug, short)
 	local recipe = L.Name(step)
-	local what = learn.name and ("«" .. learn.name .. "»") or ns.T("l'oggetto che insegna " .. recipe, "the item that teaches " .. recipe)
+	local what = learn.name and ("«" .. learn.name .. "»") or string.format(ns.T("l'oggetto che insegna %s", "the item that teaches %s"), recipe)
 	local price = learn.cost and ns.Money(learn.cost) or nil
 	local teaches = short and "." or string.format(ns.T(": insegna %s.", ": it teaches %s."), recipe)
 	if learn.item and num(learn.have) > 0 then

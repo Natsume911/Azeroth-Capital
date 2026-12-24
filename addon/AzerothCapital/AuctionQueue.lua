@@ -296,7 +296,10 @@ function Q.BuyList()
 		end
 	end
 	sets.pathNote, sets.dealNote = pathNote, nil
-	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 then return {}, sets end
+	-- What the next raid nights lack, while it is under its usual price
+	-- (Raid.lua): at the house whose prices those are.
+	local raid = (matches or alone) and ns.Raid and ns.Raid.ToBuy and ns.Raid.ToBuy() or {}
+	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 and #raid == 0 then return {}, sets end
 	local ledger = Q.Ledger()
 	local list = {}
 	-- Nothing beyond the gold the plan's sets leave, less the reserve (the
@@ -366,6 +369,16 @@ function Q.BuyList()
 		local need = not same and fits(l.n - (ledger.bought[l.i] or 0), l.max) or 0
 		if need > 0 then
 			list[#list + 1] = { kind = "carry", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, to = l.to, profit = tonumber(l.p), days = tonumber(l.d), k = tonumber(l.k) }
+		end
+	end
+	-- The raid nights' last: with what the lines that earn leave.
+	for _, l in ipairs(raid) do
+		local same
+		for _, e in ipairs(list) do if e.i == l.i then same = e end end
+		local need = not same and fits(l.units, l.max) or 0
+		if need > 0 then
+			list[#list + 1] = { kind = "raid", i = l.i, name = ns.Plain(l.name), need = need, max = l.max,
+				why = string.format(ns.T("Per le tue prossime %d serate di raid: ne usano %d, costa il %d %% meno del solito.", "For your next %d raid nights: they use %d, and it is %d %% under its usual price."), ns.Raid.STOCK_NIGHTS, l.need, l.pct) }
 		end
 	end
 	return list, sets

@@ -396,8 +396,8 @@ ns.On("PLAYER_LOGIN", function()
 	local run = function(pause)
 		local missing = ns.MissingFiles()
 		if #missing > 0 then
-			ns.Print(ns.T("aggiornato, ma il gioco non ha caricato i file nuovi (" .. table.concat(missing, ", ") .. "): chiudi e riapri il gioco (ricaricare l'interfaccia non basta).",
-				"updated, but the game did not load the new files (" .. table.concat(missing, ", ") .. "): quit and restart the game (reloading the interface is not enough)."))
+			ns.Print(string.format(ns.T("aggiornato, ma il gioco non ha caricato i file nuovi (%s): chiudi e riapri il gioco (ricaricare l'interfaccia non basta).",
+				"updated, but the game did not load the new files (%s): quit and restart the game (reloading the interface is not enough)."), table.concat(missing, ", ")))
 		end
 		-- (spread over frames, an error ends the job and is recorded)
 		if pause then ns.Selftest(true, pause) else ns.Safe(ns.Selftest, true) end

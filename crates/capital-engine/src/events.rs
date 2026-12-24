@@ -339,12 +339,14 @@ impl Calendar {
             if title.is_empty() || added.iter().any(|e| e.def.id == id) {
                 continue;
             }
-            let (generic_it, generic_en) = ("Dal calendario del gioco, letto dall'addon.", "From the game's own calendar, read by the addon.");
+            // (Both words by `text`, so the catalogues hold them too.)
+            let generic = |lang: &str| crate::i18n::text(lang, "Dal calendario del gioco, letto dall'addon.", "From the game's own calendar, read by the addon.");
+            let (generic_it, generic_en) = (generic("it"), generic("en"));
             let said = clip(&g.detail, 800);
             let detail = match read.language.as_str() {
-                "it" if !said.is_empty() => Text { it: said, en: generic_en.into() },
-                "en" if !said.is_empty() => Text { it: generic_it.into(), en: said },
-                _ => Text { it: generic_it.into(), en: generic_en.into() },
+                "it" if !said.is_empty() => Text { it: said, en: generic_en },
+                "en" if !said.is_empty() => Text { it: generic_it, en: said },
+                _ => Text { it: generic_it, en: generic_en },
             };
             let def = EventDef {
                 id,

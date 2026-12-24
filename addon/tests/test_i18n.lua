@@ -218,6 +218,15 @@ for _, case in ipairs({
 		check(S.Recipe(7868).rank == 4, "esES: «superior» is Greater on a Spanish client")
 	end
 	mock.spellText[7867] = nil
+	-- What a line to buy is for: each tag in the client's words (they sit
+	-- in a table with their colour, where the catalogues missed them).
+	for key, p in pairs(ns.NativeAuction.PURPOSES) do
+		local tag = ns.NativeAuction.PurposeTag({ purpose = key })
+		check(tag ~= "" and tag ~= p[1] .. p[3] .. "|r", L .. ": the tag of " .. key .. " is translated: " .. tag)
+	end
+	for _, word in ipairs({ "materials", "bargains", "reagents", "letters", "requests", "trades" }) do
+		check(ns.T("", word) ~= word, L .. ": «" .. word .. "» after a number is translated")
+	end
 end
 
 io.write(string.format("i18n tests: %d passed, %d failed\n", passed, failures))

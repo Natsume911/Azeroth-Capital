@@ -889,6 +889,8 @@ function S.BuyHead(e)
 		out.text = string.format(T("Compra %d, max %s", "Buy %d, max %s"), n, ns.Coins(e.max))
 	else
 		out.text = string.format(T("Compra fino a %d, max %s", "Buy up to %d, max %s"), n, ns.Coins(e.max))
+		-- (What your raid nights lack: why now.)
+		if e.kind == "raid" then out.detail = e.why end
 	end
 	if not e.set then return out end
 	local lists = ns.Lists and ns.Lists() or {}

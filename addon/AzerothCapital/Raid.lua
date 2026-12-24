@@ -213,6 +213,12 @@ end
 -- `nights_need` (raid_night.rs), the same cases in fixtures/parity.lua.
 function R.NightsNeed(per) return math.max(0, math.ceil(R.STOCK_NIGHTS * per - 1e-9)) end
 
+-- Whether the last of the nights is recent enough (R.KEEP_DAYS).
+function R.StillRaids(nights)
+	local last = nights[#nights]
+	return last ~= nil and ns.Now() - (tonumber(last.e) or tonumber(last.at)) <= R.KEEP_DAYS * 86400
+end
+
 -- The units of each item this character's next nights use ({ [item] =
 -- units }), never offered for sale: the ones to stock up on. Nothing when
 -- its last night is over R.KEEP_DAYS ago: it no longer raids.
@@ -222,8 +228,7 @@ local function keeps()
 	local c = guid and ns.db and type(ns.db.characters) == "table" and ns.db.characters[guid]
 	if type(c) ~= "table" or type(c.raid) ~= "table" or #c.raid == 0 then return out end
 	local nights = R.Nights(c)
-	local last = nights[#nights]
-	if not last or ns.Now() - (tonumber(last.e) or tonumber(last.at)) > R.KEEP_DAYS * 86400 then return out end
+	if not R.StillRaids(nights) then return out end
 	for id, per in pairs(R.PerNight(nights)) do out[id] = R.NightsNeed(per) end
 	return out
 end
@@ -350,6 +355,7 @@ local function view()
 	end)
 	if any then out.total, out.best = total, best end
 	out.stock = R.StockUp(out.lines)
+	out.buy = R.StillRaids(nights) and R.StockUps(out.lines) or {}
 	return out
 end
 
@@ -360,10 +366,10 @@ end
 -- When to stock up: an item of the night bought at auction at least the
 -- bargains' discount under its usual price (no usual price: nothing), no
 -- dearer than crafting it, and fewer held than the next nights need. The
--- one that saves the most gold; one line.
-function R.StockUp(lines)
+-- one that saves the most gold first; `max`: the most to pay a unit.
+function R.StockUps(lines)
 	local discount = (ns.History and ns.History.DEAL and ns.History.DEAL.discount) or 0.20
-	local pick
+	local out = {}
 	for _, l in ipairs(ns.Never and ns.Never.Without(lines) or lines) do
 		local usual = l.at == "auction" and ns.Usual and ns.Usual(l.i) or nil
 		if usual and usual > 0 and l.buy and (not l.craft or l.buy <= l.craft) then
@@ -371,19 +377,32 @@ function R.StockUp(lines)
 			local need = math.max(1, R.NightsNeed(l.n))
 			local units = need - (l.held or 0)
 			if under + 1e-9 >= discount and units > 0 then
-				local saving = (usual - l.buy) * units
-				if not pick or saving > pick.saving then
-					pick = { i = l.i, name = l.name, pct = math.floor(under * 100 + 0.5), units = units, need = need, saving = saving }
-				end
+				local max = math.max(l.buy, math.floor(usual * (1 - discount) + 1e-6))
+				out[#out + 1] = { i = l.i, name = l.name, pct = math.floor(under * 100 + 0.5), units = units, need = need, saving = (usual - l.buy) * units,
+					max = l.craft and math.min(max, l.craft) or max }
 			end
 		end
 	end
+	table.sort(out, function(a, b)
+		if a.saving ~= b.saving then return a.saving > b.saving end
+		return a.i < b.i
+	end)
+	return out
+end
+
+-- The first of them, in a sentence.
+function R.StockUp(lines)
+	local pick = R.StockUps(lines)[1]
 	if pick then
 		pick.text = string.format(ns.T("%s costa il %d %% meno del solito: compra per %d serate (%d)", "%s is %d %% under its usual price: buy for %d nights (%d)"),
 			pick.name, pick.pct, R.STOCK_NIGHTS, pick.units)
 	end
 	return pick
 end
+
+-- The same purchases for the shopping list (AuctionQueue.lua's Q.BuyList),
+-- while the character still raids.
+function R.ToBuy() return R.View().buy or {} end
 
 -- An item's line in a sentence: «3 a serata · creare 1g 20s / comprare 1g 45s».
 function R.LineText(l)
