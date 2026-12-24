@@ -25,6 +25,12 @@ for i, c in ipairs(Parity.ceiling) do
 end
 check(#Parity.ceiling >= 5, "ceiling cases")
 
+-- What the next raid nights take (Raid.lua R.NightsNeed).
+for i, c in ipairs(Parity.raid_nights) do
+	check(ns.Raid.NightsNeed(c.per) == c.need, string.format("raid_nights %d: %s, not %s", i, tostring(ns.Raid.NightsNeed(c.per)), tostring(c.need)))
+end
+check(#Parity.raid_nights >= 4, "raid night cases")
+
 -- Never following a dump down (Guard.lua G.Hold).
 for i, c in ipairs(Parity.dip) do
 	local hold = ns.Guard.HoldPrice(c.first, c.usual, c.expired)

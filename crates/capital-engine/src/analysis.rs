@@ -110,6 +110,34 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
     Ok(Some((snapshot, book)))
 }
 
+/// What the resales of a house are worked out from, for any character
+/// ([`Engine::resales_for`]).
+struct ResalesOf<'a> {
+    market: &'a MarketKey,
+    settings: &'a Settings,
+    book: &'a PriceBook,
+    refs: &'a HashMap<ItemId, Reference>,
+    offers: &'a crate::world::ResaleOffers,
+}
+
+/// Whether an item may be offered to list: not one that never can be (bound
+/// when picked up, a quest item: the game client's word over the
+/// catalogues'), nor what the player never wants offered.
+fn may_list<'a>(settings: &'a Settings, book: &'a PriceBook) -> impl Fn(ItemId) -> bool + 'a {
+    |id| !settings.excluded_items.contains(&id) && book.item(id).and_then(|i| i.binding).map_or(true, |b| b.tradeable())
+}
+
+/// What the player asks of a bargain, or of a merchant's goods to resell.
+fn flip_params(settings: &Settings, budget: i64) -> FlipParams {
+    FlipParams {
+        budget,
+        min_discount: settings.flip_min_discount,
+        min_sold_per_day: settings.flip_min_sold_per_day,
+        max_share: deal_share(settings),
+        ..Default::default()
+    }
+}
+
 /// The recipes a page may offer: [`merged_recipes`] less those that make or
 /// ask for an item the player never wants offered.
 pub(crate) fn offered_recipes(db: &Store, settings: &Settings) -> Result<Vec<Recipe>> {
@@ -957,10 +985,55 @@ impl Engine {
         Ok(())
     }
 
+    /// Goods a merchant sells for less than they net at `market`, for the
+    /// characters of `who` (any of them; nobody: anyone), whose merchants
+    /// they can be sent to ([`crate::world::ResaleOffers::reached_by`]):
+    /// a merchant out of reach never hides the next one.
+    fn resales_for(&self, r: &ResalesOf, params: &FlipParams, who: &[&Character], now: Timestamp) -> Vec<capital_core::merchant::MerchantResale> {
+        // Goods a merchant of this side sells (at the neutral house, a
+        // merchant of either side's, or of the one character's), seen within
+        // the history the app keeps (Settings: 30 days by default).
+        let side = match who {
+            _ if r.market.house != capital_core::market::House::Neutral => Some(r.market.house.as_str()),
+            [c] => Some(c.faction.as_str()).filter(|f| !f.is_empty()),
+            _ => None,
+        };
+        let seen_since = now - i64::from(r.settings.history_days) * DAY;
+        let offers = r.offers.offers.iter().filter(|o| who.is_empty() || who.iter().any(|c| r.offers.reached_by(c, o.npc_id)));
+        let mut out = capital_core::merchant::merchant_resales(r.book, r.refs, offers, params, side, may_list(r.settings, r.book), seen_since);
+        out.truncate(200);
+        for m in out.iter_mut() {
+            m.origin = if r.offers.visited.contains(&(m.npc_id, m.item_id)) { "visited" } else { "catalogue" }.into();
+            m.spot = r.offers.merchants.get(&m.npc_id).and_then(|c| Some((c.map_id?, c.x?, c.y?)));
+        }
+        out
+    }
+
+    /// Each character's own resales from a merchant to `market`'s auction
+    /// house, as many units as the house takes: how many its gold pays for
+    /// the addon counts in game.
+    pub(crate) fn resales_by_character(&self, market: &MarketKey, players: &[&Character], now: Timestamp) -> Result<HashMap<String, Vec<capital_core::merchant::MerchantResale>>> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(HashMap::new()) };
+        let refs = references(&db, market, now)?;
+        let offers = crate::world::resale_offers(&db, now)?;
+        drop(db);
+        let params = flip_params(&settings, i64::MAX / 4);
+        let ground = ResalesOf { market, settings: &settings, book: &book, refs: &refs, offers: &offers };
+        Ok(players.iter().map(|c| (c.id.clone(), self.resales_for(&ground, &params, &[c], now))).collect())
+    }
+
     /// Bargains to buy and relist in one house, resale to a merchant, goods
     /// a merchant sells for less than they net here and gear to buy and
-    /// disenchant (trades between houses: [`Engine::cross_market`]).
+    /// disenchant (trades between houses: [`Engine::cross_market`]); the
+    /// merchants, those any character of the house can be sent to.
     pub fn trading(&self, market: &MarketKey, budget: Option<i64>, now: Timestamp) -> Result<TradingView> {
+        self.trading_for(market, budget, None, now)
+    }
+
+    /// [`Engine::trading`] for one character: its own merchants.
+    pub(crate) fn trading_for(&self, market: &MarketKey, budget: Option<i64>, who: Option<&Character>, now: Timestamp) -> Result<TradingView> {
         let settings = self.settings()?;
         let origin = self.sales_origin(market, now)?;
         let db = self.db();
@@ -984,22 +1057,16 @@ impl Engine {
         let refs = references(&db, market, now)?;
         let history_origin = history_origin_words(&db, &settings, market, now)?;
         let observed = db.disenchant_bands()?;
-        let budget = budget.unwrap_or_else(|| {
-            db.characters().ok().map(|cs| cs.iter().filter(|c| c.trades_in(market)).map(|c| c.money).sum()).unwrap_or(0)
-        });
-        let params = FlipParams {
-            budget: budget.max(0),
-            min_discount: settings.flip_min_discount,
-            min_sold_per_day: settings.flip_min_sold_per_day,
-            max_share: deal_share(&settings),
-            ..Default::default()
+        let players: Vec<Character> = match who {
+            Some(c) => vec![c.clone()],
+            None => db.characters()?.into_iter().filter(|c| c.trades_in(market)).collect(),
         };
-        // What can never be listed (bound when picked up, a quest item:
-        // the game client's word over the catalogues') is no bargain, nor
-        // a resale, nor a reward to sell. Nor is what the player never wants
-        // offered.
+        let budget = budget.unwrap_or_else(|| players.iter().map(|c| c.money).sum());
+        let params = flip_params(&settings, budget.max(0));
+        // What can never be listed is no bargain, nor a resale, nor a reward
+        // to sell.
         let never = |id: ItemId| settings.excluded_items.contains(&id);
-        let tradeable = |id: ItemId| !never(id) && book.item(id).and_then(|i| i.binding).map(|b| b.tradeable()).unwrap_or(true);
+        let tradeable = may_list(&settings, &book);
         let mut flips = find_flips(&book, &refs, &params);
         flips.retain(|f| tradeable(f.item_id));
         flips.truncate(200);
@@ -1022,28 +1089,21 @@ impl Engine {
             .filter(|o| market.house == capital_core::market::House::Neutral || o.faction.as_deref().map(|f| f == house).unwrap_or(true))
             .cloned()
             .collect();
-        let favor_values = capital_core::merchant::favor_values(&book, &offers, tradeable);
-        // Goods a merchant of this side sells for less than they net here
-        // (at the neutral house, a merchant of either side's), seen within
-        // the history the app keeps (Settings: 30 days by default).
-        let side = (market.house != capital_core::market::House::Neutral).then_some(house);
-        let seen_since = now - i64::from(settings.history_days) * DAY;
-        // The merchants of the world catalogue join those the player saw
-        // (whose prices win), under the same rule of builds.
-        let (resale_offers, visited, world_merchants) = crate::world::resale_offers(&self.db(), now)?;
-        let mut merchant_resales = capital_core::merchant::merchant_resales(&book, &refs, &resale_offers, &params, side, tradeable, seen_since);
-        merchant_resales.truncate(200);
+        let favor_values = capital_core::merchant::favor_values(&book, &offers, &tradeable);
+        // Goods a merchant sells for less than they net here. The merchants
+        // of the world catalogue join those the player saw (whose prices
+        // win), under the same rule of builds.
+        let resale_offers = crate::world::resale_offers(&self.db(), now)?;
+        let ground = ResalesOf { market, settings: &settings, book: &book, refs: &refs, offers: &resale_offers };
+        let mut merchant_resales = self.resales_for(&ground, &params, &players.iter().collect::<Vec<_>>(), now);
         // Where the usual prices come from, when the addon's scans filled
         // days of this house's history.
         let history_note = history_origin.as_ref().map(|w| format!(" · {w}")).unwrap_or_default();
-        let zones = if world_merchants.is_empty() { HashMap::new() } else { self.zone_names()? };
+        let zones = if resale_offers.merchants.is_empty() { HashMap::new() } else { self.zone_names()? };
         for r in merchant_resales.iter_mut() {
             r.evidence = sales_evidence(&settings, r.item_id, r.sold_per_day, None, &origin) + &history_note;
-            if visited.contains(&(r.npc_id, r.item_id)) {
-                r.origin = "visited".into();
-            } else {
-                r.origin = "catalogue".into();
-                r.place = world_merchants.get(&r.npc_id).map(|m| crate::world::merchant_place(&zones, m)).unwrap_or_default();
+            if r.origin == "catalogue" {
+                r.place = resale_offers.merchants.get(&r.npc_id).map(|m| crate::world::merchant_place(&zones, m)).unwrap_or_default();
             }
         }
         // Gear below what disenchanting it gives, on prices that are current.
@@ -1245,6 +1305,7 @@ impl Engine {
         }
         let watched: HashSet<ItemId> = db.watchlist()?.iter().filter(|w| w.market == market.id()).map(|w| w.item_id).collect();
         // What the player holds, by item (every character trading here).
+        let mut dear: Vec<(ItemId, String, i64, i64)> = Vec::new();
         let mut units: HashMap<ItemId, u64> = HashMap::new();
         for c in db.characters()?.iter().filter(|c| c.trades_in(market)) {
             for h in c.holdings.iter().filter(|h| !h.bound) {
@@ -1252,24 +1313,14 @@ impl Engine {
             }
         }
         let money = |c: i64| crate::i18n::money(&settings.language, c);
-        for (item, held_units) in &units {
+        for item in units.keys() {
             let (Some(q), Some(r)) = (book.quote(*item), refs.get(item)) else { continue };
             // What a unit put on sale now can ask: a market value drawn up by
             // a few dear auctions is no moment to sell while the first of
             // them asks the usual price (what "Your stock" counts it at).
             let asks = if q.min_buyout > 0 { q.min_buyout.min(q.market_value) } else { q.market_value };
             if r.price > 0 && asks as f64 >= r.price as f64 * SPIKE_RATIO && q.sold_per_day.unwrap_or(0.0) >= 1.0 {
-                let pct = (asks as f64 / r.price as f64 - 1.0) * 100.0;
-                let name = book.name(*item);
-                out.push(Alert {
-                    kind: AlertKind::PriceSpike,
-                    item_id: Some(*item),
-                    title: trf(&settings, "Prezzo alto: {name}", "High price: {name}", &[("name", &name)]),
-                    detail: trf(&settings, "Vale {market_value}, il {pct}% sopra la sua mediana a 14 giorni ({price}): buon momento per vendere i {held_units} che hai.", "Worth {market_value}, {pct}% above its 14-day median ({price}): a good moment to sell the {held_units} you hold.", &[("market_value", &money(asks)), ("pct", &format!("{pct:.0}")), ("price", &money(r.price)), ("held_units", &held_units)]),
-                    price: Some(asks),
-                    reference: Some(r.price),
-                    severity: 2,
-                });
+                dear.push((*item, book.name(*item), asks, r.price));
             }
         }
         // An item a hotfix moved counts only its days since its new level
@@ -1350,6 +1401,32 @@ impl Engine {
                     price: None,
                     reference: None,
                     severity: 1,
+                });
+            }
+        }
+        // A price up on what there is to sell: neither what is on auction
+        // already nor what a path or the next raid nights use.
+        if !dear.is_empty() {
+            let holders: Vec<Character> = db.characters()?.into_iter().filter(|c| c.trades_in(market) && !c.profile_only()).collect();
+            drop(db);
+            let free = self.free_units(market, &holders, now)?;
+            for (item, name, asks, usual) in dear {
+                let Some(n) = free.get(&item).filter(|n| **n > 0) else { continue };
+                let pct = (asks as f64 / usual as f64 - 1.0) * 100.0;
+                let (value, above, median) = (money(asks), format!("{pct:.0}"), money(usual));
+                let said: [(&str, &dyn std::fmt::Display); 4] = [("market_value", &value), ("pct", &above), ("price", &median), ("held_units", n)];
+                out.push(Alert {
+                    kind: AlertKind::PriceSpike,
+                    item_id: Some(item),
+                    title: trf(&settings, "Prezzo alto: {name}", "High price: {name}", &[("name", &name)]),
+                    detail: if *n == 1 {
+                        trf(&settings, "Vale {market_value}, il {pct}% sopra la sua mediana a 14 giorni ({price}): buon momento per vendere quello che hai.", "Worth {market_value}, {pct}% above its 14-day median ({price}): a good moment to sell the one you hold.", &said[..3])
+                    } else {
+                        trf(&settings, "Vale {market_value}, il {pct}% sopra la sua mediana a 14 giorni ({price}): buon momento per vendere i {held_units} che hai.", "Worth {market_value}, {pct}% above its 14-day median ({price}): a good moment to sell the {held_units} you hold.", &said)
+                    },
+                    price: Some(asks),
+                    reference: Some(usual),
+                    severity: 2,
                 });
             }
         }

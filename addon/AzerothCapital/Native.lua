@@ -366,15 +366,16 @@ function N.NeededNow()
 	return N.Needed()
 end
 
--- Of `count` units of an item in the bags, those the path to 300 leaves to
--- sell: what it would buy again is not sold. All of them when no path uses
--- it.
+-- Of `count` units of an item in the bags, those the path to 300 and the
+-- next raid nights (Raid.lua R.Keep) leave to sell: what they would buy
+-- again is not sold. All of them when neither uses it.
 function N.Spare(itemID, count)
 	local e = N.NeededNow()[itemID]
-	if not e then return count end
-	if e.kind == "learn" then return 0 end
+	if e and e.kind == "learn" then return 0 end
+	local keep = (e and tonumber(e.keep) or 0) + (ns.Raid and ns.Raid.Keep and ns.Raid.Keep(itemID) or 0)
+	if keep <= 0 then return count end
 	local held = math.max(count, (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
-	return math.max(0, math.min(count, held - (tonumber(e.keep) or 0)))
+	return math.max(0, math.min(count, held - keep))
 end
 
 -- ------------------------------------------- a profession never read

@@ -619,6 +619,29 @@ impl Engine {
         let yield_of = |spell: u32| evaluations.iter().find(|e| e.spell_id == spell).map_or(1.0, |e| e.expected_yield);
         let mut today_units: HashMap<ItemId, f64> = HashMap::new();
         let mut today_gold: Copper = 0;
+        // (Nor are the goods: what today's plan takes from stock for its
+        // other crafts and what the paths and raid nights keep is not
+        // there for the stock's. The products held stay counted as they
+        // are.)
+        let holders: Vec<_> = all.iter().filter(|c| c.trades_in(market) && !c.profile_only()).cloned().collect();
+        let kept = self.kept_units(market, &holders, now)?;
+        let mut taken: BTreeMap<ItemId, u64> = kept.iter().map(|(item, k)| (*item, k.units())).collect();
+        if let Ok(p) = self.addon_plan(market, None) {
+            let mut others: BTreeMap<ItemId, u64> = BTreeMap::new();
+            for c in p.crafts.iter().filter(|c| !is_product(&c.product_id)) {
+                for g in recipes.iter().find(|r| r.spell_id == c.spell_id).map_or(&[][..], |r| &r.reagents) {
+                    *others.entry(g.item_id).or_insert(0) += u64::from(g.quantity) * u64::from(c.crafts);
+                }
+            }
+            for (item, n) in p.from_stock {
+                *taken.entry(item).or_insert(0) += n.min(others.get(&item).copied().unwrap_or(0));
+            }
+        }
+        for (item, n) in taken {
+            if let Some(m) = materials.get_mut(&item) {
+                *m = m.saturating_sub(n);
+            }
+        }
         if let Ok(today) = self.today_with(&settings, market, None, now, false) {
             for l in &today.lines {
                 // (A ready cooldown's craft is a craft too.)

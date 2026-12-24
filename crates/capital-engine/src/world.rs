@@ -704,23 +704,102 @@ pub fn catalogue_offers(db: &Store, item: Option<ItemId>, now: Timestamp) -> Res
     Ok((offers, merchants))
 }
 
+/// The lowest level of the creatures (no elite) of each zone the catalogue
+/// has places to farm in, for [`capital_core::world::zone_floor`].
+fn creature_mins<'a>(sources: impl IntoIterator<Item = &'a CatalogueSource>, creatures: &HashMap<u32, CatalogueCreature>) -> HashMap<u32, Vec<u32>> {
+    let mut mins: HashMap<u32, Vec<u32>> = HashMap::new();
+    for s in sources {
+        if s.windows < MIN_FARM_WINDOWS || drop_kind(s) != "creature" || s.spell.is_some() {
+            continue;
+        }
+        let Some(cr) = creatures.get(&s.id) else { continue };
+        if let (Some(lo), Some(m), false) = (cr.level_min.or(s.level_min), main_map(s), cr.tough()) {
+            mins.entry(m).or_default().push(lo);
+        }
+    }
+    mins
+}
+
+/// The map a source is on most (the one its spot is on).
+fn main_map(src: &CatalogueSource) -> Option<u32> {
+    let mut by: BTreeMap<u32, usize> = Default::default();
+    for (m, _, _) in &src.positions {
+        *by.entry(*m).or_default() += 1;
+    }
+    by.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(m, _)| m)
+}
+
+/// The lowest level of each of `maps` ([`capital_core::world::zone_floor`]):
+/// the game's, as the addon noted it, else its creatures' in the catalogue.
+pub(crate) fn zone_floors(db: &Store, maps: impl IntoIterator<Item = u32>) -> Result<HashMap<u32, Option<u32>>> {
+    let mut mins: Option<HashMap<u32, Vec<u32>>> = None;
+    let mut out = HashMap::new();
+    for m in maps {
+        if out.contains_key(&m) {
+            continue;
+        }
+        let game = db.map_art(m)?.and_then(|a| a.levels).filter(|(lo, _)| *lo > 0);
+        if game.is_none() && mins.is_none() {
+            let sources = db.world_sources(None)?;
+            mins = Some(creature_mins(sources.iter().map(|(s, _)| s), &db.world_creatures()?));
+        }
+        out.insert(m, zone_floor(game, mins.as_ref().and_then(|by| by.get(&m)).map_or(&[][..], |v| v.as_slice())));
+    }
+    Ok(out)
+}
+
+/// Whether a character is sent to zone `map`, whose lowest level is `floor`:
+/// not in the other faction's own land, nor in one joined to no other that
+/// is not its own, nor where the creatures are red to it (a level not known
+/// goes anywhere). The one rule of the places to farm, the merchants to buy
+/// from and the other auction house.
+pub(crate) fn sent_to(c: &capital_core::character::Character, map: u32, floor: Option<u32>) -> bool {
+    !their_land(map, &c.faction) && !out_of_the_way(c.race.as_deref(), map) && (c.level == 0 || zone_in_reach(c.level, floor))
+}
+
+/// The offers the bargains' merchant resales read ([`resale_offers`]).
+pub(crate) struct ResaleOffers {
+    pub offers: Vec<capital_core::merchant::MerchantOffer>,
+    /// The (merchant, item) pairs the player's characters saw.
+    pub visited: HashSet<(u32, ItemId)>,
+    /// The catalogue's merchants, by id.
+    pub merchants: HashMap<u32, CatalogueMerchant>,
+    /// The merchants each character has met.
+    met: HashMap<String, HashSet<u32>>,
+    floors: HashMap<u32, Option<u32>>,
+}
+
+impl ResaleOffers {
+    /// Whether a character can be sent to the merchant: one it has met, one
+    /// whose place is not known, or one in a zone it is sent to.
+    pub fn reached_by(&self, c: &capital_core::character::Character, npc: u32) -> bool {
+        self.met.get(&c.id).is_some_and(|m| m.contains(&npc))
+            || self.merchants.get(&npc).and_then(|m| m.map_id).map_or(true, |map| sent_to(c, map, self.floors.get(&map).copied().flatten()))
+    }
+}
+
 /// The offers the bargains' merchant resales read: those the player's
 /// characters saw and the catalogue's, each held by the newest build known
 /// (the offers' own, the catalogue's and the client's:
 /// [`capital_core::merchant::current_offers`]); where the player saw the
-/// merchant's item, the player's price wins. Also the (merchant, item)
-/// pairs the player saw, and the catalogue's merchants by id.
-#[allow(clippy::type_complexity)]
-pub fn resale_offers(db: &Store, now: Timestamp) -> Result<(Vec<capital_core::merchant::MerchantOffer>, HashSet<(u32, ItemId)>, HashMap<u32, CatalogueMerchant>)> {
+/// merchant's item, the player's price wins.
+pub(crate) fn resale_offers(db: &Store, now: Timestamp) -> Result<ResaleOffers> {
     use capital_core::merchant::{current_offers, newest_build};
     let seen = db.seen_merchant_offers()?;
+    let mut met: HashMap<String, HashSet<u32>> = HashMap::new();
+    for o in &seen {
+        if let Some(c) = &o.character {
+            met.entry(c.clone()).or_default().insert(o.offer.npc_id);
+        }
+    }
     let (catalogue, merchants) = catalogue_offers(db, None, now)?;
     let client = db.setting(capital_store::CLIENT_BUILD)?;
     let newest = newest_build(seen.iter().chain(catalogue.iter()).map(|o| o.build.as_deref()).chain(std::iter::once(client.as_deref()))).map(str::to_string);
     let mut offers = current_offers(&seen, newest.as_deref(), None);
     let visited: HashSet<(u32, ItemId)> = offers.iter().map(|o| (o.npc_id, o.item_id)).collect();
     offers.extend(current_offers(&catalogue, newest.as_deref(), None).into_iter().filter(|o| !visited.contains(&(o.npc_id, o.item_id))));
-    Ok((offers, visited, merchants))
+    let floors = zone_floors(db, merchants.values().filter_map(|m| m.map_id))?;
+    Ok(ResaleOffers { offers, visited, merchants, met, floors })
 }
 
 /// The place of a catalogue merchant in words: «Duskwood 73.7, 48.8».
@@ -1345,26 +1424,9 @@ impl Engine {
                 }
             }
         }
-        // The map a source is on most (the one its spot is on).
-        let main_map = |src: &CatalogueSource| -> Option<u32> {
-            let mut by: std::collections::BTreeMap<u32, usize> = Default::default();
-            for (m, _, _) in &src.positions {
-                *by.entry(*m).or_default() += 1;
-            }
-            by.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(m, _)| m)
-        };
         // A zone's lowest level (zone_floor): the game's levels the addon
         // noted (the Atlas's), else its creatures' in the catalogue.
-        let mut creature_mins: HashMap<u32, Vec<u32>> = HashMap::new();
-        for (s, _) in &sources {
-            if s.windows < MIN_FARM_WINDOWS || drop_kind(s) != "creature" || s.spell.is_some() {
-                continue;
-            }
-            let Some(cr) = creatures.get(&s.id) else { continue };
-            if let (Some(lo), Some(m), false) = (cr.level_min.or(s.level_min), main_map(s), cr.tough()) {
-                creature_mins.entry(m).or_default().push(lo);
-            }
-        }
+        let creature_mins = creature_mins(sources.iter().map(|(s, _)| s), &creatures);
         // What the character farmed: a spot is the source its session had
         // most of, its worth all the loot of those sessions (at this
         // house's prices of today), a loot window of it weighed with what

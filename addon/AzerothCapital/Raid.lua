@@ -29,7 +29,8 @@ ns.Raid = R
 R.KEEP = 8            -- nights kept
 R.GAP = 6 * 3600      -- a night ends after this long outside any raid
 R.QUIET = 5           -- seconds after a window closes: a drop is a move
-R.STOCK_NIGHTS = 2    -- nights the stock-up line buys for
+R.STOCK_NIGHTS = 2    -- nights the stock-up line buys for, and what is kept from sale
+R.KEEP_DAYS = 14      -- days since the last night after which nothing is kept
 
 -- Item classes that are never used up as a raid's consumables: bags,
 -- weapons, armour, ammunition, recipes, quivers, quest items, keys.
@@ -208,6 +209,29 @@ function R.PerNight(nights)
 	return per
 end
 
+-- What the next nights take of an item used `per` a night: the engine's
+-- `nights_need` (raid_night.rs), the same cases in fixtures/parity.lua.
+function R.NightsNeed(per) return math.max(0, math.ceil(R.STOCK_NIGHTS * per - 1e-9)) end
+
+-- The units of each item this character's next nights use ({ [item] =
+-- units }), never offered for sale: the ones to stock up on. Nothing when
+-- its last night is over R.KEEP_DAYS ago: it no longer raids.
+local function keeps()
+	local out = {}
+	local guid = UnitGUID and UnitGUID("player")
+	local c = guid and ns.db and type(ns.db.characters) == "table" and ns.db.characters[guid]
+	if type(c) ~= "table" or type(c.raid) ~= "table" or #c.raid == 0 then return out end
+	local nights = R.Nights(c)
+	local last = nights[#nights]
+	if not last or ns.Now() - (tonumber(last.e) or tonumber(last.at)) > R.KEEP_DAYS * 86400 then return out end
+	for id, per in pairs(R.PerNight(nights)) do out[id] = R.NightsNeed(per) end
+	return out
+end
+function R.Keep(itemID)
+	local all = ns.Memo and ns.Memo("raid:keep", keeps) or keeps()
+	return all[itemID] or 0
+end
+
 -- Units as a sentence writes them: «3», «1,5» / «1.5».
 function R.Units(u)
 	if math.abs(u - math.floor(u + 0.5)) < 1e-9 then return tostring(math.floor(u + 0.5)) end
@@ -344,7 +368,7 @@ function R.StockUp(lines)
 		local usual = l.at == "auction" and ns.Usual and ns.Usual(l.i) or nil
 		if usual and usual > 0 and l.buy and (not l.craft or l.buy <= l.craft) then
 			local under = 1 - l.buy / usual
-			local need = math.max(1, math.ceil(R.STOCK_NIGHTS * l.n - 1e-9))
+			local need = math.max(1, R.NightsNeed(l.n))
 			local units = need - (l.held or 0)
 			if under + 1e-9 >= discount and units > 0 then
 				local saving = (usual - l.buy) * units

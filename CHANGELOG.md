@@ -7,6 +7,9 @@ The addon's section is also its release notes on CurseForge.
 
 ### Added
 - **Addon: one shopping list for several recipes.** In the profession window, with the auction house closed, *Buy the materials* on a second recipe now adds it to the list (*Add to the list*); before, it silently took the first one's place. Up to eight recipes, for a day. At the auction house one entry, *For 3 recipes*, shows the materials of all of them together: one line an item, what you hold and your gold counted once, each recipe with its cost or why it does not close. Leave halfway and what is missing is still there at the next visit; a second click on a recipe takes it off.
+- **Windows app: the game is found wherever it is.** *Connect* looks on every drive of the PC, and beside the World of Warcraft that Battle.net installed; of two copies it takes the one you played last. If you choose the folder yourself, *World of Warcraft* is enough.
+- **Windows app: prices fresh from when the PC starts.** Once the game is connected, the card on *Today* offers it with one switch; it never turns itself on.
+- **Windows app: the icon near the clock tells you more.** Hover over it: how old the prices are, and whether there is something new to load with `/reload`. Its menu and its messages are now in the app's language, German, French and Spanish included.
 
 ### Changed
 - **Hours in your own time zone.** The best hours to list at, the weekly reset, what the hourly scans saw go: the app and the addon said them in UTC. They are now your computer's own hours, and the day is the one where you are (Europe's reset is Tuesday evening in New York), summer time included.
@@ -55,6 +58,24 @@ The addon's section is also its release notes on CurseForge.
 - **App: it opens faster with a long history.** The daily clean-up went through every day each time, for seconds or minutes; it now goes on from the last day done.
 - **App: with two accounts of the game, each counts for itself.** What one account bought was asked for again after the other one's logout, and the addon's health in Settings could be that of an account not played for months.
 - **App: copies of your data cut halfway are deleted** (the computer shut down meanwhile). They stayed on the disk for ever.
+- **You are sent to the merchants you can reach.** *From merchant to auction* could send a level 8 to a merchant in Winterspring, or into the other faction's city. Each character now gets the merchants of its own land in zones for its level, and those it has met; *Take me there* leads to them in game with the app's data too.
+- **How much to buy from a merchant follows the gold of the character you play**, not that of all your characters together: *Buy 57 of 90: your gold pays for those*.
+- **Your raid's flasks are yours.** The raid night card said to buy flasks for two nights while the stock page and the game said to sell the same ones. What your next two raid nights use is now kept from every sale, in the app and in game; the rest of the stack is still sold.
+- **App: no page sells what another says to keep.** The page of the houses and the *High price* alert offered the materials of your path to 300, and counted what is already on auction. All of them now count the same units.
+- **App: the stock for the reset no longer counts the same herb twice**, once for today's other crafts or your path and once for itself: its gold was too low by their price.
+- **Windows app: an update is one click.** *Update now* shows a progress bar and opens the app again, and *Start with Windows* stays on. Before, the installer asked its questions again, and the answer it suggested turned it off without a word. **From 0.20 or earlier this update still asks: choose *Do not uninstall***, or turn *Start with Windows* on again afterwards in Settings.
+- **Windows app: uninstalling can take your data away too.** With *Delete the application data* ticked, the uninstaller left your data and the saved keys on the PC. Now it deletes them; without the tick, and in an update, they stay.
+- **Apps: gold is read the way the app writes it.** *1,234g* typed in a goal or an alert was taken as 1 gold 23 silver, or refused, so a goal over 1,000 gold could not be raised. A text that is not an amount now turns the button off instead of being taken for something else.
+- **Windows app: a form tells you what is missing.** *Add entry* and the goal had a button that did nothing when a field was empty or the day had passed. The button now waits, and says what for; if saving fails, what you typed stays.
+- **Windows app: a failed download is tried again in minutes.** Without a connection for a moment, the prices waited a whole hour. The app now tries again after 5 minutes, then 10, 20 and 40. A refresh asked while another one runs is done as soon as that one ends.
+- **Windows app: a market chosen while prices download gets its own prices.** Changing region and realm type one after the other could leave the new market without prices for an hour, and the addon with an empty list.
+- **Windows app: "nothing to do" is said only when it is true.** While a list was loading, after an error or without prices, the pages said that there were no bargains, no stock, no auctions or no character. They now say which one it is, with the button for it. In *Recipes to buy*, when none pays for itself, one click shows them all.
+- **Windows app: another house never shows the figures of the one before.** After choosing the other faction or Blackwater, the plan and the bargains of the old house stayed under the new name until the new ones came.
+- **Windows app: "quit and restart WoW" stays until you have done it.** It went away at the first `/reload`, before the new files were loaded, and other lines still said that `/reload` was enough.
+- **Windows app: an addon that could not be updated says so,** with a button on *Today*, and the app tries again by itself after ten minutes.
+- **Windows app: the addon's data is read again after the clock was wrong, or a copy of your data was put back.** The app thought it had already read the newest save, and waited.
+- **The guide for Windows is about the app.** *Getting started* still explained the old companion.
+- **App: on a slow line an update finishes downloading.** The file had one minute, as any request; it now has the time it needs.
 
 ## 0.20.0
 

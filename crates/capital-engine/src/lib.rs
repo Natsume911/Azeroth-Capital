@@ -39,6 +39,7 @@ pub mod goal;
 pub mod hotfix;
 pub mod i18n;
 mod import;
+pub(crate) mod kept;
 pub mod learn;
 pub mod leveling;
 pub mod liquidity;

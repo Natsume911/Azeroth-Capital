@@ -122,6 +122,9 @@ fn source_asks_to_wait(error: &str) -> bool {
     error.starts_with("rate limited by") || error.contains("answered HTTP 429") || error.contains("answered HTTP 503")
 }
 
+/// Under so many auctions a house may lose half of them in an hour.
+const SMALL_HOUSE: usize = 100;
+
 /// What a scan of the official feed is worth against the last one kept.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum ScanUse {
@@ -138,7 +141,8 @@ enum ScanUse {
 /// Judges a scan taken at `taken` and notes why it is not compared
 /// ([`skipped_key`]). One of under half the house is taken for cut short,
 /// until another, of another hour, is of the same size: then the house did
-/// shrink. An empty one never replaces anything.
+/// shrink; a house of a few auctions ([`SMALL_HOUSE`]) can halve by itself.
+/// An empty one never replaces anything.
 fn judge_scan(db: &capital_store::Store, market: &MarketKey, previous: &[capital_core::velocity::RawAuction], raw: &[capital_core::velocity::RawAuction], taken: Timestamp) -> Result<ScanUse> {
     let Some(why) = scan_anomaly(previous, raw) else { return Ok(ScanUse::Compare) };
     let key = skipped_key(market);
@@ -148,7 +152,8 @@ fn judge_scan(db: &capital_store::Store, market: &MarketKey, previous: &[capital
         let (at, count) = (at.parse::<Timestamp>().ok()?, count.parse::<usize>().ok()?);
         Some(at < taken && raw.len() * 5 >= count * 4 && raw.len() * 4 <= count * 5)
     };
-    let to = if why != "partial" || (!raw.is_empty() && again() == Some(true)) { ScanUse::Restart } else { ScanUse::Leave };
+    let shrank = !raw.is_empty() && (previous.len() < SMALL_HOUSE || again() == Some(true));
+    let to = if why != "partial" || shrank { ScanUse::Restart } else { ScanUse::Leave };
     db.set_setting(&key, &format!("{why}@{taken}#{}", raw.len()))?;
     Ok(to)
 }

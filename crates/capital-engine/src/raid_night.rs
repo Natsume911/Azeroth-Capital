@@ -45,8 +45,11 @@ use crate::i18n::trf;
 
 /// Setting: the raid nights kept, by character id (JSON).
 pub(crate) const NIGHTS_KEY: &str = "raid.nights";
-/// Nights the stock-up line buys for.
+/// Nights the stock-up line buys for, and whose units are kept from sale.
 pub const STOCK_NIGHTS: u32 = 2;
+/// Days since a character's last raid night after which nothing is kept
+/// for the next: it no longer raids.
+const KEEP_DAYS: i64 = 14;
 /// Days of prices the trend reads, and the fewest days back it needs.
 const TREND_DAYS: i64 = 14;
 const TREND_MIN_DAYS: i64 = 7;
@@ -173,6 +176,13 @@ pub fn per_night(nights: &[RaidNight]) -> BTreeMap<ItemId, f64> {
         .collect()
 }
 
+/// What the next [`STOCK_NIGHTS`] nights take of an item used `per_night`
+/// (Raid.lua `R.NightsNeed`; the shared cases are fixtures/parity.lua's
+/// `raid_nights`).
+pub fn nights_need(per_night: f64) -> u64 {
+    (f64::from(STOCK_NIGHTS) * per_night - 1e-9).ceil().max(0.0) as u64
+}
+
 /// Units as a sentence writes them: «3», «1,5» / «1.5».
 fn units_words(settings: &Settings, u: f64) -> String {
     if (u - u.round()).abs() < 1e-9 {
@@ -219,6 +229,17 @@ impl Engine {
     /// A character's raid nights, oldest first.
     pub fn raid_nights(&self, character_id: &str) -> Result<Vec<RaidNight>> {
         Ok(self.stored_raid_nights()?.remove(character_id).unwrap_or_default())
+    }
+
+    /// The units the next nights of each character that raids take, by
+    /// character and item: what it stocks up on is never sold.
+    pub(crate) fn next_nights(&self, now: Timestamp) -> Result<BTreeMap<String, BTreeMap<ItemId, u64>>> {
+        Ok(self
+            .stored_raid_nights()?
+            .into_iter()
+            .filter(|(_, l)| l.iter().any(|n| n.ended_at >= now - KEEP_DAYS * DAY))
+            .map(|(id, l)| (id, per_night(&l).into_iter().map(|(item, per)| (item, nights_need(per))).collect()))
+            .collect())
     }
 
     /// Keeps the raid nights of a save: a night the app has (by its start)
@@ -467,7 +488,7 @@ impl Engine {
                 .iter()
                 .filter_map(|l| {
                     let usual = l.usual.filter(|u| *u > 0)?;
-                    let need = (f64::from(STOCK_NIGHTS) * l.per_night - 1e-9).ceil().max(1.0) as u64;
+                    let need = nights_need(l.per_night).max(1);
                     let units = need.checked_sub(l.held).filter(|u| *u > 0)?;
                     let (unit, at) = buy_price(b, l.item_id, units)?;
                     let under = 1.0 - unit as f64 / usual as f64;
@@ -611,6 +632,50 @@ mod tests {
         let v = fresh.raid_night(&m, None, NOW).unwrap();
         assert_eq!((v.stock_up, v.trend_text, v.total), (None, None, Some(9_000)));
         assert_eq!(v.detail, "One night the addon recorded, at today's prices");
+    }
+
+    /// What the card says to stock up on, no page says to sell: the units
+    /// of the next two nights stay out of the stock advice, the game's
+    /// posts, the page of the houses and the high price alert.
+    #[test]
+    fn what_the_next_nights_use_is_not_for_sale() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        english(&e);
+        let nights = format!("{{ at = {}, e = {}, u = {{ [{FLASK}] = 3, [{POTION}] = 5 }} }},", NOW - 2 * DAY, NOW - 2 * DAY + 3_600);
+        let text = save(&nights).replace(&format!("{{ i = {POTION}, n = 2 }}"), &format!("{{ i = {POTION}, n = 14 }}, {{ i = {FLASK}, n = 4 }}"));
+        e.import_saved_variables(&text, NOW).unwrap();
+        let mut s = e.settings().unwrap();
+        s.house = capital_core::market::House::Alliance;
+        e.save_settings(&s).unwrap();
+        let m = e.active_market().unwrap();
+        let market = |at: i64, factor: i64| {
+            prices(&e, &m, 10_000, 10_000);
+            let listings: Vec<Listing> = [(FLASK, 10_000 * factor), (POTION, 5_000 * factor)].iter().map(|(i, p)| Listing { item_id: *i, variant: String::new(), quantity: 100, unit_buyout: *p }).collect();
+            let mut quotes = aggregate(&listings);
+            quotes.iter_mut().for_each(|q| q.sold_per_day = Some(40.0));
+            e.db().insert_snapshot(&MarketSnapshot { market: m.clone(), source: SourceKind::Demo, taken_at: at, quotes }, at).unwrap();
+        };
+        market(NOW + 60, 3);
+        let at = NOW + 60;
+        let of = |at: i64, item: ItemId| {
+            let stock = e.stock_advice(&m, at).unwrap();
+            let a = stock.iter().find(|a| a.item_id == item).unwrap();
+            (a.action.clone(), a.quantity, a.path_text.clone())
+        };
+        assert_eq!(of(at, FLASK), ("keep".into(), 4, Some("Keep it: your next 2 raid nights use it.".into())));
+        assert_eq!(of(at, POTION), ("sell".into(), 4, Some("10 more are for your next 2 raid nights.".into())));
+        let posts = |at: i64| e.addon_payload(&m, Some(GUID), &[], at).unwrap().posts.iter().map(|l| (l.item_id, l.quantity)).collect::<BTreeMap<_, _>>();
+        assert_eq!(posts(at), [(POTION, 4)].into_iter().collect());
+        let houses = e.cross_market(&m, None, at).unwrap().stock;
+        assert_eq!(houses.iter().map(|l| (l.item_id, l.quantity)).collect::<Vec<_>>(), [(POTION, 4)]);
+        let dear: Vec<_> = e.alerts(&m, at).unwrap().into_iter().filter(|a| a.kind == crate::AlertKind::PriceSpike).collect();
+        assert_eq!(dear.iter().map(|a| a.item_id).collect::<Vec<_>>(), [Some(POTION)]);
+        assert!(dear[0].detail.ends_with("a good moment to sell the 4 you hold."), "{}", dear[0].detail);
+        // Three weeks without a raid: it no longer raids, all of it is free.
+        let later = NOW + 20 * DAY;
+        market(later, 1);
+        assert_eq!((of(later, FLASK).1, of(later, FLASK).2, of(later, POTION).1), (4, None, 14));
+        assert_eq!(posts(later), [(FLASK, 4), (POTION, 14)].into_iter().collect());
     }
 
     #[test]

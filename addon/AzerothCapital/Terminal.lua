@@ -659,8 +659,8 @@ end
 -- against a merchant's), so this list and the tooltip never send an item
 -- two ways. The most valuable first. Only items with a price here; never
 -- what your professions still need (a material of the path to 300, the
--- recipe it learns, a recipe of yours not known yet: Native.lua), nor what
--- you keep (/ac keep: NativeAuction.lua A.Kept) or never want offered.
+-- recipe it learns, a recipe of yours not known yet: Native.lua), the units
+-- your next raid nights use (Raid.lua R.Keep), nor what you keep (/ac keep: NativeAuction.lua A.Kept) or never want offered.
 -- Second value: what is left out for your professions, with its price here,
 -- the most valuable first.
 local function localStock()
@@ -694,9 +694,10 @@ local function localStock()
 		-- pays more for; nothing on a guess ("unknown") or where nothing pays.
 		local toVendor = v and v.outlet == "merchant" and tonumber(v.merchant)
 		local toHouse = v and v.outlet == "auction" and v.ask and tonumber(v.auction)
-		if toVendor or toHouse then
-			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and v.merchant or (G.HoldNow and G.HoldNow(id) or {}).price or v.ask,
-				value = (toVendor and v.merchant or v.auction) * count[id], name = T.Name(id), poor = toVendor and G.Poor(id) or nil }
+		local free = (toVendor or toHouse) and N and N.Spare and N.Spare(id, count[id]) or count[id]
+		if (toVendor or toHouse) and free > 0 then
+			out[#out + 1] = { i = id, n = free, action = toVendor and "vendor" or "sell", unit = toVendor and v.merchant or (G.HoldNow and G.HoldNow(id) or {}).price or v.ask,
+				value = (toVendor and v.merchant or v.auction) * free, name = T.Name(id), poor = toVendor and G.Poor(id) or nil }
 		end
 	end
 	table.sort(out, function(a, b) return a.value > b.value end)

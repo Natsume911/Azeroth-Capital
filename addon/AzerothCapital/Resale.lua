@@ -182,15 +182,29 @@ local function positive(v)
 	return v ~= nil and v > 0 and v < 1e15
 end
 
+-- Where a merchant stands: the catalogue's place, or where the player
+-- opened its window.
+local function placeOf(r)
+	if r.place then return r.place end
+	local places = ns.db and ns.db.places
+	return type(places) == "table" and places["npc:" .. tostring(r.npc)] or nil
+end
+
 local function fromApp(l)
 	local buy, net = tonumber(l.buy), tonumber(l.net)
-	return { i = l.i, name = ns.Plain(l.name or itemName(l.i)), buy = buy, sell = tonumber(l.sell), net = net, profit = net - buy,
+	local o = { i = l.i, name = ns.Plain(l.name or itemName(l.i)), buy = buy, sell = tonumber(l.sell), net = net, profit = net - buy,
 		n = tonumber(l.n), lim = tonumber(l.lim), npc = tonumber(l.npc), m = type(l.m) == "string" and ns.Plain(l.m) or nil,
-		sold = select(3, ns.GetPrice(l.i)), app = true }
+		sold = select(3, ns.GetPrice(l.i)), lot = positive(l.lot) and tonumber(l.lot) or nil, per = math.max(1, tonumber(l.per) or 1), app = true }
+	-- (One the player has met is said by its name alone.)
+	local met = o.npc and ns.db and type(ns.db.merchants) == "table" and ns.db.merchants[o.npc] ~= nil
+	o.cat = l.cat == true and not met or nil
+	o.place = placeOf(o)
+	if not o.place and ns.World and ns.World.Place and tonumber(l.x) and tonumber(l.y) then o.place = ns.World.Place(o.m, l.map, l.x * 10, l.y * 10, "merchant") end
+	return o
 end
 
 -- The app's resales for this character: { i, name, n, buy, sell, net, npc,
--- m, lim } (never in an auction house list).
+-- m, cat, place, lim, lot, per } (never in an auction house list).
 function R.AppLines()
 	local out = {}
 	if not ns.AppData() then return out end
@@ -360,14 +374,6 @@ end
 -- in a zone out of reach of the character's level (World.lua W.Reachable).
 local own = {}
 
--- Where a merchant stands: the catalogue's place, or where the player
--- opened its window.
-local function placeOf(r)
-	if r.place then return r.place end
-	local places = ns.db and ns.db.places
-	return type(places) == "table" and places["npc:" .. tostring(r.npc)] or nil
-end
-
 -- Each line's merchant (npc, m, cat, place, way: the minutes there, nil
 -- when not known) from those that sell it at its price (`from`): the one on
 -- the map the player is on, then the fewest minutes away, then one the
@@ -475,13 +481,54 @@ function R.Warm(pause)
 	if not ns.AppData() then R.OwnLines(pause) end
 end
 
+-- The app's lines whose merchant is in a zone this character is sent to
+-- (its level, its faction: World.lua W.Reachable; the list may be of
+-- another character's, or of a few levels ago), with the minutes there.
+-- One the player has met is.
+local function inReach(lines)
+	local W = ns.World
+	if not (W and W.Reachable) then return lines end
+	if #lines > 0 and W.Ensure then W.Ensure() end
+	local out, zones = {}, {}
+	for _, o in ipairs(lines) do
+		local map = type(o.place) == "table" and tonumber(o.place.map)
+		local z = map and zones[map]
+		if map and not z then
+			z = { open = W.Reachable(map), way = W.WayTo and W.WayTo(map) or nil }
+			zones[map] = z
+		end
+		if not z or z.open or not o.cat then
+			o.way = z and z.way or nil
+			out[#out + 1] = o
+		end
+	end
+	return out
+end
+
+-- The line with as many units as this character's gold pays for, by whole
+-- purchases (`most`: as many as the house takes); as it is when the gold
+-- pays for all of them, or for none yet (`short`), or when the merchant's
+-- price for a purchase is not known.
+local function paidBy(o, money)
+	local lot, n = tonumber(o.lot), math.max(1, tonumber(o.n) or 1)
+	if not (lot and lot > 0) then return o end
+	local pays = math.floor(money / lot) * math.max(1, tonumber(o.per) or 1)
+	if pays >= n then return o end
+	local cut = {}
+	for k, v in pairs(o) do cut[k] = v end
+	cut.most, cut.short = n, pays <= 0 or nil
+	if pays > 0 then cut.n = pays end
+	return cut
+end
+
 -- What to buy from a merchant and resell at auction: the app's list, or
--- without it the addon's own; at most `limit` (20), the best first.
+-- without it the addon's own; at most `limit` (20), the best first, as many
+-- of each as the gold in the bags pays for.
 function R.List(limit)
-	local list = ns.AppData() and R.AppLines() or R.OwnLines()
+	local list = ns.AppData() and inReach(R.AppLines()) or R.OwnLines()
 	list = ns.Never and ns.Never.Without(list) or list
-	local out = {}
-	for k = 1, math.min(#list, limit or 20) do out[k] = list[k] end
+	local out, money = {}, (GetMoney and tonumber(GetMoney())) or 0
+	for k = 1, math.min(#list, limit or 20) do out[k] = paidBy(list[k], money) end
 	return out
 end
 

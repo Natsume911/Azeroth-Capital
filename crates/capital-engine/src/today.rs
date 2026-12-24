@@ -717,7 +717,7 @@ impl Engine {
             });
         }
         // 2. The bargains of the house, unit by unit.
-        if let Ok(tv) = self.trading(market, Some(wealth.max(1)), now) {
+        if let Ok(tv) = self.trading_for(market, Some(wealth.max(1)), character.as_ref(), now) {
             if let Some(book) = &book {
                 for f in tv.flips.iter().filter(|f| f.quantity > 0).take(MAX_FLIPS) {
                     let (o, s) = capital_core::outcome::flip_outcome(book, &price, f, &draws);

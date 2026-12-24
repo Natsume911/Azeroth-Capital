@@ -279,6 +279,18 @@ pub struct MerchantResale {
     /// set by the engine, empty when not known).
     #[serde(default)]
     pub place: String,
+    /// The same as a map and its percentages (set by the engine), for the
+    /// way there in game.
+    #[serde(default)]
+    pub spot: Option<(u32, f64, f64)>,
+}
+
+impl MerchantResale {
+    /// What the merchant asks for one purchase (of `stack` units).
+    pub fn lot(&self) -> Copper {
+        let purchases = (self.quantity / u64::from(self.stack.max(1))).max(1);
+        self.cost / purchases as Copper
+    }
 }
 
 /// The most a merchant good is counted on to fetch at auction: ten times
@@ -347,10 +359,10 @@ pub fn trip_units(max_stack: Option<u32>) -> u64 {
 /// buys, nor than sells within three days behind the units already on
 /// sale at its price ([`within_wait`]). An item whose sales a day are
 /// unknown is not listed. Best total profit first.
-pub fn merchant_resales(
+pub fn merchant_resales<'a>(
     book: &PriceBook,
     references: &HashMap<ItemId, Reference>,
-    offers: &[MerchantOffer],
+    offers: impl IntoIterator<Item = &'a MerchantOffer>,
     params: &FlipParams,
     faction: Option<&str>,
     tradeable: impl Fn(ItemId) -> bool,
@@ -425,6 +437,7 @@ pub fn merchant_resales(
             evidence: String::new(),
             origin: String::new(),
             place: String::new(),
+            spot: None,
         });
     }
     out.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.item_id.cmp(&b.item_id)));

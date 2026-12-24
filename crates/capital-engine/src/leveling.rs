@@ -1363,35 +1363,6 @@ impl Engine {
         Ok(Some(view))
     }
 
-    /// What the market's characters hold that their own paths to 300 take
-    /// ([`LevelingView::uses`]): by item, the units and the professions.
-    /// What the app would have them buy again it never has them sell.
-    pub(crate) fn path_uses(&self, market: &MarketKey, characters: &[Character]) -> Result<BTreeMap<u32, (u64, Vec<String>)>> {
-        let mut out: BTreeMap<u32, (u64, Vec<String>)> = BTreeMap::new();
-        for c in characters {
-            // (By character: two professions of one may ask for the same units.)
-            let mut own: BTreeMap<u32, (u64, Vec<String>)> = BTreeMap::new();
-            for v in self.leveling_paths(market, Some(&c.id))? {
-                for (item, n) in &v.uses {
-                    let e = own.entry(*item).or_default();
-                    e.0 += n;
-                    e.1.push(v.profession_name.clone());
-                }
-            }
-            let stock = c.stock(&[Location::Bags, Location::Bank]);
-            for (item, (n, names)) in own {
-                let e = out.entry(item).or_default();
-                e.0 += n.min(stock.get(&item).copied().unwrap_or(0));
-                for name in names {
-                    if !e.1.contains(&name) {
-                        e.1.push(name);
-                    }
-                }
-            }
-        }
-        Ok(out)
-    }
-
     /// The paths of every profession with recipes the character has and has
     /// not finished, but those the player does not raise.
     pub fn leveling_paths(&self, market: &MarketKey, character_id: Option<&str>) -> Result<Vec<LevelingView>> {

@@ -26,6 +26,15 @@ Parity = {
 		{ ask = 2, usual = 1, held = 2 },
 		{ ask = 999999, usual = 123457, held = 185186 },
 	},
+	-- What the next two raid nights take of a consumable used `per` a night
+	-- (the median: a half when the two middle nights differ), kept from
+	-- sale: raid_night.rs `nights_need`, Raid.lua `R.NightsNeed`.
+	raid_nights = {
+		{ per = 3, need = 6 },
+		{ per = 1.5, need = 3 },
+		{ per = 0.5, need = 1 },
+		{ per = 0, need = 0 },
+	},
 	-- Never following a dump down: the price held (`hold`, missing: the
 	-- market's) while the first real price is `first`, the usual one `usual`
 	-- and `expired` auctions of the item ran out. dip.rs `hold_price`,

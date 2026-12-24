@@ -7,6 +7,8 @@
 //! files alone, and the redirect GitHub sends a download to must land on its
 //! own file host (see [`crate::check_url`]).
 
+use std::time::Duration;
+
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -19,6 +21,9 @@ const LATEST: &str = "https://api.github.com/repos/Natsume911/Azeroth-Capital/re
 const BY_TAG: &str = "https://api.github.com/repos/Natsume911/Azeroth-Capital/releases/tags/v";
 /// An installer or disk image: well under this.
 const MAX_FILE: usize = 200 * 1024 * 1024;
+/// How long such a file may take: a slow line needs more than the minute a
+/// request is given (20 MB at 2 Mbit/s take 80 seconds).
+const FILE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -70,7 +75,11 @@ pub(crate) fn get(http: &dyn HttpClient, url: &str, max_body: usize, accept: &st
     let mut url = url.to_string();
     for _ in 0..3 {
         check_url(&url)?;
-        let r = http.send(&HttpRequest::get(url.clone()).header("Accept", accept).max_body(max_body))?;
+        let mut request = HttpRequest::get(url.clone()).header("Accept", accept).max_body(max_body);
+        if max_body == MAX_FILE {
+            request.timeout = FILE_TIMEOUT;
+        }
+        let r = http.send(&request)?;
         if matches!(r.status, 301 | 302 | 303 | 307 | 308) {
             url = r.header("location").ok_or_else(|| schema("redirect without a location"))?.to_string();
             continue;
@@ -220,6 +229,10 @@ mod tests {
         mock.route(signed, 200, body.clone());
         mock.route(sums_url, 200, format!("{sum}  AzerothCapital-Windows-Setup.exe\n"));
         assert_eq!(download(&mock, &release, "AzerothCapital-Windows-Setup.exe").unwrap(), body);
+        // The file has the time a slow line needs, also after the redirect; the list the usual minute.
+        for r in mock.requests.lock().unwrap().iter() {
+            assert_eq!(r.timeout == FILE_TIMEOUT, r.url != sums_url, "{}", r.url);
+        }
 
         // A list that does not match the file: refused.
         let mock = MockClient::new();

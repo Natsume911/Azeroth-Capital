@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use capital_core::character::{Character, Location};
+use capital_core::character::Character;
 use capital_core::cross::{rank, Access, Class, HouseData, HouseItem, Liquidation, Markets, Opportunity, Params, SalesSource, Trader};
 use capital_core::market::{House, MarketKey};
 use capital_core::{ItemId, Timestamp, DAY};
@@ -605,19 +605,15 @@ fn params_of(settings: &Settings) -> Params {
 /// What the trader's side holds unbound in bags, bank and mail: every
 /// character of the home faction in this region and ruleset (they mail
 /// each other), or the character alone when it has no faction house.
-fn holdings(character: Option<&Character>, all: &[Character], market: &MarketKey, home: Option<House>) -> Vec<(ItemId, u64)> {
-    let places = [Location::Bags, Location::Bank, Location::Mail];
-    let mut pool: std::collections::BTreeMap<ItemId, u64> = std::collections::BTreeMap::new();
-    let side: Vec<&Character> = match home {
-        Some(h) => all.iter().filter(|c| !c.profile_only() && c.trades_in(&market.with_house(h))).collect(),
-        None => character.into_iter().collect(),
+/// Less what they keep for their paths and raid nights
+/// ([`Engine::free_units`]), as the stock page.
+fn holdings(engine: &Engine, character: Option<&Character>, all: &[Character], market: &MarketKey, home: Option<House>, now: Timestamp) -> Result<Vec<(ItemId, u64)>> {
+    let market = home.map_or_else(|| market.clone(), |h| market.with_house(h));
+    let side: Vec<Character> = match home {
+        Some(_) => all.iter().filter(|c| !c.profile_only() && c.trades_in(&market)).cloned().collect(),
+        None => character.cloned().into_iter().collect(),
     };
-    for c in side {
-        for (item, n) in c.stock(&places) {
-            *pool.entry(item).or_insert(0) += n;
-        }
-    }
-    pool.into_iter().collect()
+    Ok(engine.free_units(&market, &side, now)?.into_iter().filter(|(_, n)| *n > 0).collect())
 }
 
 fn liquidation_view(settings: &Settings, l: &Liquidation, home: Option<House>) -> LiquidationView {
@@ -875,7 +871,7 @@ impl Engine {
                 "The source does not give the order book: a quantity costs the market value of the cheapest part, and no more than 15% of the units listed is counted on.",
             ));
         }
-        let mut stock: Vec<LiquidationView> = holdings(character.as_ref(), &all, market, trader.home)
+        let mut stock: Vec<LiquidationView> = holdings(self, character.as_ref(), &all, market, trader.home, now)?
             .into_iter()
             .filter(|(item, _)| !settings.excluded_items.contains(item))
             .filter_map(|(item, n)| markets.liquidate(item, n, &trader))

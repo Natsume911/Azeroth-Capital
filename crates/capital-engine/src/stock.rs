@@ -127,9 +127,10 @@ pub struct StockAdvice {
     /// `personal`), when it is.
     #[serde(default)]
     pub personal: Option<String>,
-    /// The units held that a path to 300 takes, in words: they are out of
-    /// `quantity`, never advised for sale (sold, the path would buy them
-    /// again). When it takes them all the advice is to keep them.
+    /// The units held that a path to 300 or the next raid nights take, in
+    /// words: they are out of `quantity`, never advised for sale (sold,
+    /// the app would have them bought again: `crate::kept`). When they
+    /// take them all the advice is to keep them.
     #[serde(default)]
     pub path_text: Option<String>,
 }
@@ -171,7 +172,7 @@ impl Engine {
         let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market) && !c.profile_only()).collect();
         let recipes = offered_recipes(&db, &settings)?;
         drop(db);
-        let on_path = self.path_uses(market, &characters)?;
+        let kept = self.kept_units(market, &characters, now)?;
 
         // Pool: unbound base items in bags, banks and mail.
         let places = [Location::Bags, Location::Bank, Location::Mail];
@@ -314,26 +315,25 @@ impl Engine {
                 }
             }
 
-            // What a path to 300 takes is not sold: the app would have it
-            // bought again. (The best craft keeps what it uses.)
+            // What a path to 300 or the next raid nights take is not sold:
+            // the app would have it bought again. (The best craft keeps
+            // what it uses.)
             let mut path_text = None;
             let mut all_kept = false;
-            let (quantity, sell_net, days_to_sell, vendor_value) = match on_path.get(&item).map(|(n, names)| ((*n).min(quantity), names)) {
-                Some((kept, names)) if kept > 0 => {
-                    let left = (quantity - kept).max(best.as_ref().map_or(0, |b| b.material_used));
+            let (quantity, sell_net, days_to_sell, vendor_value) = match kept.get(&item) {
+                Some(k) => {
+                    let left = quantity.saturating_sub(k.units()).max(best.as_ref().map_or(0, |b| b.material_used)).min(quantity);
                     all_kept = left == 0;
-                    let professions = names.join(", ");
+                    let on_path = k.path.min(quantity - left);
+                    let raid = quantity - left - on_path;
+                    path_text = kept_words(&settings, on_path, &k.professions, raid, all_kept);
                     if all_kept {
-                        path_text = Some(trf(&settings, "Tienila: serve al percorso a 300 ({professions}).", "Keep it: the path to 300 uses it ({professions}).", &[("professions", &professions)]));
                         (quantity, sell_net, days_to_sell, vendor_value)
                     } else {
-                        if left < quantity {
-                            path_text = Some(trf(&settings, "Altre {n} servono al percorso a 300 ({professions}).", "{n} more are for the path to 300 ({professions}).", &[("n", &(quantity - left)), ("professions", &professions)]));
-                        }
                         (left, book.net_sale_value(item, left), capital_core::liquidity::days_to_sell(left, sold, listed_now, settings.market_share), vendor_value.map(|v| v / quantity as Copper * left as Copper))
                     }
                 }
-                _ => (quantity, sell_net, days_to_sell, vendor_value),
+                None => (quantity, sell_net, days_to_sell, vendor_value),
             };
 
             // Nobody seen buying it: no sale to advise, whatever its price.
@@ -443,6 +443,22 @@ impl Engine {
     }
 }
 
+/// What the units kept are for, in a sentence or two: `path` units for
+/// the paths of `professions`, `raid` for the next raid nights; `all`: no
+/// other is held. `None` when none is kept.
+fn kept_words(settings: &crate::Settings, path: u64, professions: &[String], raid: u64, all: bool) -> Option<String> {
+    let professions = professions.join(", ");
+    let nights = crate::raid_night::STOCK_NIGHTS;
+    let more = |n: u64| trf(settings, "Altre {n} servono alle prossime {nights} serate di raid.", "{n} more are for your next {nights} raid nights.", &[("n", &n), ("nights", &nights)]);
+    let first = match (path > 0, all) {
+        (true, true) => trf(settings, "Tienila: serve al percorso a 300 ({professions}).", "Keep it: the path to 300 uses it ({professions}).", &[("professions", &professions)]),
+        (true, false) => trf(settings, "Altre {n} servono al percorso a 300 ({professions}).", "{n} more are for the path to 300 ({professions}).", &[("n", &path), ("professions", &professions)]),
+        (false, true) if raid > 0 => return Some(trf(settings, "Tienila: serve alle prossime {nights} serate di raid.", "Keep it: your next {nights} raid nights use it.", &[("nights", &nights)])),
+        _ => return (raid > 0).then(|| more(raid)),
+    };
+    Some(if raid > 0 { format!("{first} {}", more(raid)) } else { first })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,12 +489,12 @@ mod tests {
         c.updated_at += 1;
         e.db().upsert_character(&c).unwrap();
         let characters = e.db().characters().unwrap();
-        let uses = e.path_uses(&market, &characters).unwrap();
+        let uses = e.kept_units(&market, &characters, now).unwrap();
         assert!(wanted.iter().any(|i| uses.contains_key(i)));
         let mut said = 0;
         let advice = e.stock_advice_except(&market, now, &HashMap::new()).unwrap();
         for a in &advice {
-            let Some((n, professions)) = uses.get(&a.item_id) else { continue };
+            let Some(crate::kept::Kept { path: n, professions, .. }) = uses.get(&a.item_id).filter(|k| k.path > 0) else { continue };
             let held: u64 = characters.iter().map(|c| c.stock(&[Location::Bags, Location::Bank, Location::Mail]).get(&a.item_id).copied().unwrap_or(0)).sum();
             if a.action == "sell" || a.action == "vendor" {
                 assert!(a.quantity + n <= held, "{}: {} of {held} for sale, {n} on the path", a.name, a.quantity);

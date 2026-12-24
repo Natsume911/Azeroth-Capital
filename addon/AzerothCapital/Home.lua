@@ -585,16 +585,11 @@ end
 -- What a merchant sells for less than the auction house nets (Resale.lua).
 local function resales(out)
 	local R = ns.Resale
-	local money = (GetMoney and GetMoney()) or 0
 	for _, o in ipairs(R and R.List and R.List(5) or {}) do
 		local n = math.max(1, num(o.n))
-		-- As many as the gold pays for; none yet: last in the list, with the
-		-- gold it asks.
-		local later
-		if num(o.lot) > 0 and num(o.buy) * n > money then
-			local pays = math.floor(money / o.lot) * num(o.per)
-			if pays > 0 then n = math.min(n, pays) else later = roundUp(math.max(o.lot, o.buy * n)) end
-		end
+		-- As many as the gold pays for (R.List); none yet: last in the list,
+		-- with the gold it asks.
+		local later = o.short and roundUp(math.max(o.lot, o.buy * n)) or nil
 		local spot = type(o.place) == "table" and o.place or nil
 		local why = {}
 		if tonumber(o.lim) then why[#why + 1] = string.format(ns.T("il mercante ne ha %d", "the merchant has %d"), o.lim) end
@@ -610,7 +605,7 @@ local function resales(out)
 			item = o.i, spot = spot, cost = tonumber(o.buy) and o.buy * n or nil, later = later, n = n,
 			-- (For the goal's days ahead, with more gold: how many the house
 			-- takes a day, and what the merchant asks for one purchase.)
-			most = math.max(1, num(o.n)), lot = tonumber(o.lot),
+			most = math.max(1, num(o.most or o.n)), lot = tonumber(o.lot),
 			click = function()
 				if spot and ns.Places and ns.Places.Go then ns.Places.Go(spot) elseif ns.Terminal then ns.Terminal.ShowItem(o.i) end
 			end,

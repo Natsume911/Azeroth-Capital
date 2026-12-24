@@ -132,6 +132,13 @@ pub struct ResaleLine {
     pub merchant: String,
     /// Limited supply when seen (`None`: unlimited).
     pub available: Option<u32>,
+    /// What one purchase costs at the merchant, and the units it gives.
+    pub lot: i64,
+    pub stack: u32,
+    /// Where the merchant stands (a map and its percentages), and whether
+    /// nobody of the player's has met it (the world catalogue's).
+    pub spot: Option<(u32, f64, f64)>,
+    pub unmet: bool,
 }
 
 /// Resales handed to the addon for a character at most.
@@ -139,8 +146,8 @@ const MAX_RESALE_LINES: usize = 20;
 /// Deals to disenchant handed to the addon at most.
 const MAX_DE_DEALS: usize = 20;
 
-fn resale_lines(t: &crate::analysis::TradingView, faction: &str) -> Vec<ResaleLine> {
-    t.merchant_resales
+fn resale_lines(resales: &[capital_core::merchant::MerchantResale], faction: &str) -> Vec<ResaleLine> {
+    resales
         .iter()
         .filter(|r| r.faction.as_deref().map_or(true, |f| f.is_empty() || faction.is_empty() || f.eq_ignore_ascii_case(faction)))
         .take(MAX_RESALE_LINES)
@@ -154,6 +161,10 @@ fn resale_lines(t: &crate::analysis::TradingView, faction: &str) -> Vec<ResaleLi
             npc_id: r.npc_id,
             merchant: r.merchant.clone(),
             available: r.available,
+            lot: r.lot(),
+            stack: r.stack,
+            spot: r.spot,
+            unmet: r.origin == "catalogue",
         })
         .collect()
 }
@@ -163,7 +174,7 @@ fn render_resales(s: &mut String, indent: &str, lines: &[ResaleLine]) {
     for l in lines.iter().take(MAX_RESALE_LINES) {
         let _ = writeln!(
             s,
-            "{indent}\t{{ i = {}, n = {}, buy = {}, sell = {}, net = {}, npc = {},{} m = {}, name = {} }},",
+            "{indent}\t{{ i = {}, n = {}, buy = {}, sell = {}, net = {}, npc = {},{} lot = {}, per = {},{}{} m = {}, name = {} }},",
             l.item_id,
             l.quantity,
             l.buy_unit,
@@ -171,6 +182,10 @@ fn render_resales(s: &mut String, indent: &str, lines: &[ResaleLine]) {
             l.net_unit,
             l.npc_id,
             l.available.map(|a| format!(" lim = {a},")).unwrap_or_default(),
+            l.lot,
+            l.stack.max(1),
+            l.spot.map(|(map, x, y)| format!(" map = {map}, x = {x:.1}, y = {y:.1},")).unwrap_or_default(),
+            if l.unmet { " cat = true," } else { "" },
             lua_string(&l.merchant),
             lua_string(&l.name)
         );
@@ -1322,6 +1337,12 @@ impl Engine {
         let plans: Vec<Option<ProductionPlan>> = players.iter().map(|c| self.addon_plan_at(market, Some(&c.id), now).ok()).collect();
         let sheets: Vec<Option<crate::sheet::CharacterSheet>> = players.iter().map(|c| self.character_sheet(market, Some(&c.id), None, None, now).ok().flatten()).collect();
         let mut paths: Vec<Vec<crate::LevelingView>> = players.iter().map(|c| self.leveling_paths(market, Some(&c.id)).unwrap_or_default()).collect();
+        // What each keeps for its paths and its raid nights: never posted.
+        let nights = self.next_nights(now)?;
+        let no_night = Default::default();
+        let kept: std::collections::HashMap<String, std::collections::BTreeMap<u32, crate::kept::Kept>> =
+            players.iter().zip(&paths).map(|(c, p)| (c.id.clone(), crate::kept::kept_of(c, p, nights.get(&c.id).unwrap_or(&no_night)))).collect();
+        let none_kept = Default::default();
         let mut goals: Vec<Option<crate::zero::GoalExport>> = players.iter().map(|c| self.goal_export(&c.id).ok().flatten()).collect();
         // The other characters of the house: their goal alone.
         let goal_only: Vec<(String, crate::zero::GoalExport)> = traders.iter().skip(MAX_LIST_CHARACTERS).filter_map(|c| Some((c.id.clone(), self.goal_export(&c.id).ok().flatten()?))).collect();
@@ -1389,6 +1410,8 @@ impl Engine {
         let paid: Vec<(u32, i64, u64)> = self.held_costs().unwrap_or_default().into_iter().map(|(i, h)| (i, h.unit_cost, h.units)).collect();
         let excluded_at: Vec<(u32, Timestamp)> = self.excluded_at()?.into_iter().collect();
         let trading = self.trading(market, None, now).ok();
+        // (Each character's own: its merchants, not another's.)
+        let own_resales = self.resales_by_character(market, &players.iter().collect::<Vec<_>>(), now).unwrap_or_default();
         let routes: Vec<RoutePlan> = self.routes(zones).unwrap_or_default();
         // What probably sold while the game was closed first, then the
         // undercut auctions.
@@ -1507,12 +1530,12 @@ impl Engine {
                 units: d.quantity,
             }));
         }
-        let resales = match (trading.as_ref(), character) {
-            (Some(t), Some(c)) => resale_lines(t, &c.faction),
-            (Some(t), None) => resale_lines(t, ""),
-            _ => Vec::new(),
+        let resales = match character.and_then(|c| own_resales.get(&c.id).map(|r| resale_lines(r, &c.faction))) {
+            Some(own) => own,
+            None => trading.as_ref().map(|t| resale_lines(&t.merchant_resales, "")).unwrap_or_default(),
         };
-        let posts = character.map(|c| post_lines(c, &book, plan.as_ref(), &tries, market)).unwrap_or_default();
+        let kept_by = |c: &capital_core::character::Character| kept.get(&c.id).unwrap_or(&none_kept);
+        let posts = character.map(|c| post_lines(c, &book, plan.as_ref(), kept_by(c), &tries, market)).unwrap_or_default();
         // What each planned craft takes, for the addon's complete sets.
         let recipes = crate::analysis::merged_recipes(&db).unwrap_or_default();
         let by_spell: std::collections::HashMap<u32, &capital_core::recipe::Recipe> = recipes.iter().map(|r| (r.spell_id, r)).collect();
@@ -1525,7 +1548,7 @@ impl Engine {
             lists.push(CharacterLists {
                 character_id: c.id.clone(),
                 shopping: p.as_ref().map(shop_lines).unwrap_or_default(),
-                posts: post_lines(c, &book, p.as_ref(), &tries, market),
+                posts: post_lines(c, &book, p.as_ref(), kept_by(c), &tries, market),
                 crafts: p.as_ref().map(|p| craft_lines(p, &by_spell, &book, Some(c.name.as_str()))).unwrap_or_default(),
                 role: sheet.as_ref().and_then(|s| s.role.clone()),
                 weights: sheet.as_ref().map(|s| s.weights.iter().map(|w| (w.key.clone(), w.value)).collect()).unwrap_or_default(),
@@ -1539,7 +1562,7 @@ impl Engine {
                 next: nexts.next().flatten(),
                 leveling,
                 carry,
-                resales: trading.as_ref().map(|t| resale_lines(t, &c.faction)).unwrap_or_default(),
+                resales: own_resales.get(&c.id).map(|r| resale_lines(r, &c.faction)).unwrap_or_default(),
                 goal,
             });
         }
@@ -1894,25 +1917,31 @@ fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &cap
 
 /// Post queue: tradeable items in the character's bags, with a price band
 /// around the market value. The floor never goes below what a vendor pays,
-/// so posting is never worse than vendoring; the plan's reagents stay.
+/// so posting is never worse than vendoring; the plan's reagents stay, and
+/// what the character keeps for its paths and raid nights (`kept`).
 /// While someone sells an item low, its price is held near the usual one
 /// until two of the character's auctions of it expired (`tries`).
 fn post_lines(
     c: &capital_core::character::Character,
     book: &capital_core::pricing::PriceBook,
     plan: Option<&ProductionPlan>,
+    kept: &std::collections::BTreeMap<u32, crate::kept::Kept>,
     tries: &crate::own_auctions::Tries,
     market: &MarketKey,
 ) -> Vec<PostLine> {
     let house = market.id();
     let reserved: std::collections::HashMap<u32, u64> = plan.map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
+    let elsewhere = c.stock(&[capital_core::character::Location::Bank, capital_core::character::Location::Mail]);
     let mut posts = Vec::new();
     for (item, held) in c.stock(&[capital_core::character::Location::Bags]) {
         let Some(q) = book.quote(item) else { continue };
         if q.market_value <= 0 || q.sold_per_day.map(|s| s < 0.2).unwrap_or(false) {
             continue;
         }
-        let free = held.saturating_sub(reserved.get(&item).copied().unwrap_or(0));
+        // (What is kept stays in the bank first: only the rest of it asks
+        // for the bags' units.)
+        let keep = kept.get(&item).map_or(0, |k| k.units()).saturating_sub(elsewhere.get(&item).copied().unwrap_or(0));
+        let free = held.saturating_sub(reserved.get(&item).copied().unwrap_or(0)).saturating_sub(keep);
         let info = book.item(item);
         // Never list more than the market absorbs in about a day and a
         // half: the rest would expire and lose its deposit. Without sales
@@ -2030,7 +2059,7 @@ mod tests {
                 DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true, de: false, profit: 80, units: 2, advice: None },
                 DealLine { item_id: 4, name: "Helm \"x\"".into(), quantity: 3, max_unit: 3_040, sell_unit: 3_800, vendor: false, de: true, profit: 900, units: 1, advice: Some(8) },
             ],
-            resales: vec![ResaleLine { item_id: 10, name: "Formula: \"x\"".into(), quantity: 2, buy_unit: 4_000, sell_unit: 9_800, net_unit: 9_160, npc_id: 7, merchant: "Merchant \"demo\"".into(), available: Some(1) }],
+            resales: vec![ResaleLine { item_id: 10, name: "Formula: \"x\"".into(), quantity: 2, buy_unit: 4_000, sell_unit: 9_800, net_unit: 9_160, npc_id: 7, merchant: "Merchant \"demo\"".into(), available: Some(1), lot: 4_000, stack: 1, spot: Some((1429, 43.5, 65.9)), unmet: true }],
             posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30, market_unit: Some(15), advice: Some(4) }],
             crafts: vec![],
             routes: vec![route],
@@ -2073,7 +2102,7 @@ mod tests {
                 next: Some(NextStep { kind: "craft".into(), item_id: 13_444, spell_id: 17_580, quantity: 5, gold: 1_200, gain: 42_000, text: "Crea 5× \"Mana\"".into() }),
                 leveling: Vec::new(),
                 carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5, advice: None }],
-                resales: vec![ResaleLine { item_id: 11, name: "R".into(), quantity: 5, buy_unit: 10, sell_unit: 30, net_unit: 25, npc_id: 8, merchant: "M".into(), available: None }],
+                resales: vec![ResaleLine { item_id: 11, name: "R".into(), quantity: 5, buy_unit: 10, sell_unit: 30, net_unit: 25, npc_id: 8, merchant: "M".into(), available: None, lot: 50, stack: 5, spot: None, unmet: false }],
                 goal: Some(crate::zero::GoalExport::Set(crate::zero::ZeroGoalSpec { character_id: "Player-1-A\"B".into(), target: 1_000_000, days: 7, chip: "usual".into(), set_at: 1_796_400_000, ..Default::default() })),
             }],
             goals: Vec::new(),
@@ -2422,13 +2451,22 @@ mod tests {
             .into_iter()
             .map(|item_id| Holding { item_id, variant: String::new(), quantity: 200, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None })
             .collect();
-        let posts = post_lines(&c, &book, None, &Default::default(), &market);
+        let none = Default::default();
+        let posts = post_lines(&c, &book, None, &none, &Default::default(), &market);
         let qty = |id| posts.iter().find(|l| l.item_id == id).map(|l| l.quantity);
         assert_eq!(qty(1), Some(20), "one stack where nobody is seen buying yet");
         assert_eq!(qty(2), None, "the vendor pays about as much");
         let three = posts.iter().find(|l| l.item_id == 3).unwrap();
         assert!(three.min_unit >= 375, "never under three quarters of the market");
         assert_eq!(qty(3), Some(15), "a day and a half of sales");
+        // What the next raid nights and a path take of it stays, first what
+        // the bank holds of it.
+        let kept = |raid| [(3, crate::kept::Kept { path: 5, raid, ..Default::default() })].into_iter().collect();
+        let three = |c: &capital_core::character::Character, raid| post_lines(c, &book, None, &kept(raid), &Default::default(), &market).iter().find(|l| l.item_id == 3).map(|l| l.quantity);
+        assert_eq!((three(&c, 185), three(&c, 195)), (Some(10), None));
+        let mut banked = c.clone();
+        banked.holdings.push(Holding { quantity: 4, location: Location::Bank, ..c.holdings[2].clone() });
+        assert_eq!(three(&banked, 195), Some(4));
 
         // Someone sells it at 500 where it fetched 1,000 all week: posted at
         // 900 until two auctions of it expired, then at today's price; the
@@ -2436,7 +2474,7 @@ mod tests {
         let book = book.with_usual([(3, 1_000)].into_iter().collect());
         let line = |tries: u32, book: &capital_core::pricing::PriceBook| {
             let tries = [((c.id.clone(), market.id(), 3), tries)].into_iter().collect();
-            let l = post_lines(&c, book, None, &tries, &market).into_iter().find(|l| l.item_id == 3).unwrap();
+            let l = post_lines(&c, book, None, &none, &tries, &market).into_iter().find(|l| l.item_id == 3).unwrap();
             (l.min_unit, l.normal_unit, l.market_unit)
         };
         assert_eq!(line(0, &book), (375, 900, Some(500)));

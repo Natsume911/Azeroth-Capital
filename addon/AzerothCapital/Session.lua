@@ -662,7 +662,7 @@ function S.Tasks()
 	-- one the gold pays for.
 	local resale
 	for _, o in ipairs(ns.Resale and ns.Resale.List(5) or {}) do
-		if not resale and not (tonumber(o.lot) and o.lot > ((GetMoney and GetMoney()) or 0)) then resale = o end
+		if not resale and not o.short then resale = o end
 	end
 	if resale then
 		-- A merchant of the world catalogue: its own place, for «Portami lì».

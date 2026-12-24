@@ -1832,6 +1832,12 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &ceiling {
         assert_eq!(capital_core::pricing::held_to_usual(int(c, "ask").unwrap(), int(c, "usual").unwrap()), int(c, "held").unwrap(), "{c:?}");
     }
+    // What the next raid nights take.
+    let nights = cases("raid_nights");
+    assert!(nights.len() >= 4);
+    for c in &nights {
+        assert_eq!(crate::raid_night::nights_need(num(c, "per").unwrap()) as i64, int(c, "need").unwrap(), "{c:?}");
+    }
     // Never following a dump down.
     let dips = cases("dip");
     assert!(dips.len() >= 10);
@@ -4318,6 +4324,73 @@ fn gear_the_game_says_cannot_be_disenchanted_is_never_offered() {
     assert!(!e.trading(&m, None, NOW).unwrap().merchant_resales.is_empty());
 }
 
+/// A catalogue of three merchants without a side noted: the first two sell
+/// the same good, a copper apart.
+fn three_merchants() -> capital_core::world::WorldCatalogue {
+    use capital_core::world::{CatalogueMerchant, CatalogueOffer, WorldCatalogue};
+    let build = "1.60.1.71346".to_string();
+    let merchant = |npc_id, name: &str, map| CatalogueMerchant { npc_id, name: name.into(), side: None, map_id: Some(map), x: Some(61.0), y: Some(37.0), repairs: false, build: build.clone() };
+    let offer = |npc_id, item_id, price| CatalogueOffer { npc_id, item_id, costs: vec![(5, price)], stack: 1, stock: None, build: build.clone() };
+    WorldCatalogue {
+        merchants: vec![merchant(77, "Everlook Vendor (demo)", 1452), merchant(78, "Elwynn Vendor (demo)", 1429), merchant(79, "Orgrimmar Vendor (demo)", 1454)],
+        offers: vec![offer(77, 900_006, 59), offer(78, 900_006, 60), offer(79, 900_011, 300)],
+        ..Default::default()
+    }
+}
+
+/// Every character buys from the merchants it can be sent to: not from one
+/// whose zone is over its level, nor in the other faction's land, and a
+/// nearer one a copper dearer is not hidden by them; the one it has met,
+/// wherever it stands. The game gets as many as the house takes, with a
+/// purchase's price (its gold is counted there).
+#[test]
+fn a_character_is_sent_to_the_merchants_it_can_reach() {
+    let (e, m) = demo();
+    let mut c = e.characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+    c.race = Some("Dwarf".into());
+    c.money = 1_000;
+    c.updated_at += 1;
+    e.db().upsert_character(&c).unwrap();
+    e.db().replace_world(&three_merchants()).unwrap();
+    let art = |map_id, lo, hi| capital_core::routes::MapArt { map_id, levels: Some((lo, hi)), ..Default::default() };
+    e.db().upsert_map_art(&[art(1452, 55, 60), art(1429, 1, 10)], NOW).unwrap();
+    let merchants = |e: &Engine| {
+        let p = e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap();
+        let mine = p.characters.into_iter().find(|c| c.character_id == "demo-liraen").unwrap().resales;
+        assert_eq!(p.resales, mine, "the list for a character the app does not know: the one in use's");
+        let mut today: Vec<u32> = e.today(&m, Some("demo-liraen"), NOW).unwrap().lines.iter().filter(|l| l.kind == "resale").map(|l| l.item_id).collect();
+        today.sort();
+        (mine, today)
+    };
+    let of = |level| {
+        let mut c = c.clone();
+        c.level = level;
+        c.updated_at += i64::from(level);
+        e.db().upsert_character(&c).unwrap();
+        merchants(&e)
+    };
+    // At 8: Elwynn's, a copper dearer, never Everlook's nor Orgrimmar's.
+    let (mine, today) = of(8);
+    assert_eq!(mine.iter().map(|r| (r.item_id, r.npc_id, r.spot, r.unmet)).collect::<Vec<_>>(), [(900_006, 78, Some((1429, 61.0, 37.0)), true)]);
+    assert_eq!(today, [900_006]);
+    // As many as the house takes, not as its gold pays: the game cuts them
+    // with the gold it holds then, a purchase at a time.
+    assert!(mine[0].lot == 60 && mine[0].stack == 1 && mine[0].quantity * 60 > 1_000, "{:?}", mine[0]);
+    // At 55 Everlook is in reach; Orgrimmar never is for the Alliance.
+    let (mine, _) = of(55);
+    assert_eq!(mine.iter().map(|r| r.npc_id).collect::<Vec<_>>(), [77]);
+    // The page of the bargains: any character of the house.
+    assert_eq!(e.trading(&m, None, NOW).unwrap().merchant_resales.iter().map(|r| r.npc_id).collect::<Vec<_>>(), [77]);
+    // One it has met counts wherever it stands, for it alone.
+    use capital_core::merchant::{MerchantOffer, SeenOffer};
+    let build = Some("1.60.1.71346".to_string());
+    let offer = MerchantOffer { npc_id: 79, merchant: "Orgrimmar Vendor (demo)".into(), faction: None, item_id: 900_011, price: Some(300), stack: 1, available: None, favor: None, seen_at: NOW };
+    e.db().upsert_merchant_offers(&[SeenOffer { offer: offer.clone(), build: build.clone(), character: Some("someone-else".into()) }]).unwrap();
+    assert!(merchants(&e).0.iter().all(|r| r.npc_id != 79));
+    e.db().upsert_merchant_offers(&[SeenOffer { offer, build, character: Some("demo-liraen".into()) }]).unwrap();
+    assert!(merchants(&e).0.iter().any(|r| r.npc_id == 79 && !r.unmet), "{:?}", merchants(&e).0);
+}
+
 /// The game client's word that an item binds when picked up, read by the
 /// addon (its `items`, with the client build) and imported, takes it out of
 /// the merchant resales and the bargains, in the trading page, today's plan
@@ -5512,7 +5585,9 @@ mod sources_and_saves {
     fn part_of_a_house_does_not_replace_its_prices() {
         let m = MarketKey::new(Region::Us, "normal", House::Horde);
         let now = 1_793_978_000;
-        let e = engine_with(feed(114, AUCTIONS, COMMODITIES, 14));
+        // (A house of a few auctions can halve by itself: SMALL_HOUSE.)
+        let list: Vec<String> = (0..120).map(|id| format!(r#"{{"buyout":1200,"id":{id},"item":{{"id":{}}},"quantity":2,"time_left":"VERY_LONG"}}"#, if id % 2 == 0 { 2854 } else { 4238 })).collect();
+        let e = engine_with(feed(114, &format!(r#"{{"auctions":[{}]}}"#, list.join(",")), COMMODITIES, 14));
         let mut s = e.settings().unwrap();
         s.source = SourcePreference::Blizzard;
         e.save_settings(&s).unwrap();

@@ -331,6 +331,46 @@ do
 	AzerothCapitalAppData = nil
 end
 
+-- The app's line says where the merchant is, what one purchase costs and
+-- whether the player has met it: the same rules as the addon's own list.
+do
+	local W, gold = ns.World, GetMoney
+	local reachable = W.Reachable
+	local open = { [1429] = true, [1452] = false }
+	W.Reachable = function(map) return open[map] ~= false end
+	appData()
+	local list = AzerothCapitalAppData.chars[guid].resales
+	local function line(npc, map, extra)
+		local l = { i = 3371, name = "Demo Goods", n = 100, buy = 10, sell = 60, net = 55, npc = npc, m = "Demo Vendor", cat = true, map = map, x = 43.5, y = 65.9, lot = 50, per = 5 }
+		for k, v in pairs(extra or {}) do l[k] = v end
+		return l
+	end
+	list[1] = line(990901, 1452)
+	check(#R.List() == 0, "a merchant in a zone out of reach is not listed")
+	list[1] = line(990902, 1429)
+	GetMoney = function() return 230 end
+	local o = R.List()[1]
+	check(o and o.n == 20 and o.most == 100, "as many whole purchases as the gold pays: " .. tostring(o and o.n))
+	check(o and o.cat and o.place and o.place.map == 1429 and o.place.x == 43.5 and R.Who(o):find("mai visto", 1, true) ~= nil, "its place, and that you have not met it: " .. tostring(o and R.Who(o)))
+	local task
+	for _, t in ipairs(S.Tasks()) do if t.key == "resale" then task = t end end
+	check(task and task.title:find("^Compra 20 Demo Goods da Demo Vendor") ~= nil and task.spot and task.spot.map == 1429, "the guide: what the gold pays, with the way there: " .. tostring(task and task.title))
+	GetMoney = function() return 40 end
+	o = R.List()[1]
+	check(o and o.short and o.n == 100, "no purchase paid for yet: the whole, said to be for later")
+	task = nil
+	for _, t in ipairs(S.Tasks()) do if t.key == "resale" then task = t end end
+	check(task == nil, "and never the guide's step")
+	-- One the player has met counts wherever it stands, by its name alone.
+	list[1] = line(990903, 1452)
+	ns.db.merchants[990903] = { items = {} }
+	o = R.List()[1]
+	check(o and not o.cat and R.Who(o) == "Demo Vendor", "met: listed, by its name: " .. tostring(o and R.Who(o)))
+	ns.db.merchants[990903] = nil
+	W.Reachable, GetMoney = reachable, gold
+	AzerothCapitalAppData = nil
+end
+
 -- -------------------------------------------- gear to disenchant
 -- The character's Enchanting: none, too low, enough.
 local enchanting

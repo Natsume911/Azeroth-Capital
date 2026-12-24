@@ -227,6 +227,40 @@ tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = SOUP })
 check(not has(table.concat(tip.lines, "\n"), "raid night"), "the soup of one night: no line")
 
+-- ------------------------------------------------- kept from sale
+-- What the next two nights use is never offered for sale (R.Keep): six
+-- flasks and ten potions; the soup of one night is free.
+do
+	check(R.Keep(FLASK) == 6 and R.Keep(POTION) == 10 and R.Keep(SOUP) == 0, "kept: " .. R.Keep(FLASK) .. "/" .. R.Keep(POTION) .. "/" .. R.Keep(SOUP))
+	local N, Q, T = ns.Native, ns.Queue, ns.Terminal
+	local held = C_Item.GetItemCount
+	C_Item.GetItemCount = function(id)
+		local n = 0
+		for _, s in ipairs(bag) do if s.itemID == id then n = n + s.stackCount end end
+		return n
+	end
+	bag[#bag + 1] = { itemID = POTION, stackCount = 14, hyperlink = "|Hitem:" .. POTION .. "|h" }
+	bag[#bag + 1] = { itemID = FLASK, stackCount = 4, hyperlink = "|Hitem:" .. FLASK .. "|h" }
+	mock.now = mock.now + 2
+	mock.fire("BAG_UPDATE_DELAYED")
+	check(N.Spare(POTION, 14) == 4 and N.Spare(FLASK, 4) == 0 and N.Spare(SOUP, 3) == 3, "free to sell: four potions, no flask")
+	local stock = {}
+	for _, l in ipairs(T.LocalStock()) do stock[l.i] = l end
+	check(stock[POTION] and stock[POTION].n == 4 and not stock[FLASK], "the bags' list: four potions, no flask")
+	for _, e in ipairs(Q.PostList()) do check(e.i ~= FLASK and (e.i ~= POTION or e.need <= 4), "the auction house's list too: " .. e.i .. " x" .. e.need) end
+	local v = N.Verdict(FLASK)
+	check(not v or v.kind ~= "sell", "no word to sell the flask: " .. tostring(v and v.text))
+	-- Its last night three weeks ago: it no longer raids.
+	mock.now = mock.now + 21 * 86400
+	mock.fire("BAG_UPDATE_DELAYED")
+	check(R.Keep(FLASK) == 0 and N.Spare(FLASK, 4) == 4, "three weeks without a raid: nothing is kept")
+	mock.now = mock.now - 21 * 86400
+	for k = #bag, 1, -1 do table.remove(bag, k) end
+	C_Item.GetItemCount = held
+	mock.now = mock.now + 2
+	mock.fire("BAG_UPDATE_DELAYED")
+end
+
 -- ------------------------------------------------------------ the terminal
 local rows = R.TerminalLines(10)
 check(#rows == 4 and has(rows[1][1], "Raid night: about 4g 45s") and has(rows[1][2], "3 nights"), "the head row: a night's cost: " .. tostring(rows[1] and rows[1][1]))

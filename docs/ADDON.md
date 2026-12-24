@@ -7,7 +7,7 @@ The addon works **inside the game's own windows**: no window of its own opens by
 ## Installation
 
 - **From CurseForge**: [curseforge.com/wow/addons/azeroth-capital](https://www.curseforge.com/wow/addons/azeroth-capital). Each release is uploaded there too.
-- **From the app**: Settings → World of Warcraft → *Install / update the addon*.
+- **From the app**: Settings → Game & addon → *Install / update the addon*.
 - **Manually**: copy `addon/AzerothCapital` into `World of Warcraft/_forever_/Interface/AddOns/`, or use `scripts/install-addon.sh "/Applications/World of Warcraft/_forever_"`.
 - In game: character screen → AddOns → enable "Azeroth Capital".
 - The release zip (CurseForge, the GitHub release) holds a second folder, **AzerothCapital_World**: the [world catalogue](#the-world-catalogue) and the [starting prices](#starting-prices), loaded only when the addon needs them. Copy both folders. Its data is generated at release and never kept in the repository; without it the addon works and says what is missing where the catalogue is asked for.
@@ -568,6 +568,7 @@ What your own raid nights cost, measured from what your bags actually used: no t
 - **A typical night**: each item at the **median** of the units used over the nights recorded, a night without it counting as none (a potion drunk once in five nights is no part of it; with an even number of nights, the two middle ones halved, so *1.5* a night can show). Its cost is those units at **today's price**: the cheaper of a merchant's price and today's value at your auction house, as a craft's reagents are counted (in the app, the engine's own price: what buying that many costs, a merchant's when cheaper).
 - **Craft or buy**: for an item a recipe makes that this character, or another of yours, knows, what its materials cost at today's prices (each at the cheaper of the auction house and a merchant, none counted as held) over the units one craft makes, by the cheapest such recipe; beside the price to buy, the cheaper way and by how much a unit.
 - **When to stock up**: one line at most, never a news item or a sound: an item of the night bought at auction at least **20 % under its usual price** (the bargains' discount), no dearer than crafting it, and fewer held (bags, bank, mail on its way) than the **next 2 nights** need: *Flask of Supreme Power is 35 % under its usual price: buy for 2 nights (6)*, the units to buy in brackets. Of several, the one that saves the most gold. An item with no usual price (a supply change made the low price the new normal) says nothing.
+- **What is kept for the next nights.** The units the next two nights use (the same the stock-up line buys for) are never offered for sale: not in the bags' green corners and lists, the sell window's list, the next step or the tooltip's verdict, nor in the app's stock, posts, houses and price alerts. The rest of the stack is. Two weeks after the last night nothing is kept: the character no longer raids.
 - **Where it shows**: in the terminal's *To craft and buy* view (the *Professions* tab), after the plan's crafts and the stock for the reset, as many rows as fit: *Raid night: about 4g 45s* with the nights recorded, the stock-up line in green, then each item, the costliest night first (*5× Major Mana Potion · craft 41s*), its sentence on hover, a click searching it at the open auction house (else its page in *Market*). In the **tooltip** of an item of your typical night, without Shift: *Keep it for your raid night* with *Your raid night uses 5 · craft 41s / buy 50s* (beside another verdict, that line as its context when the verdict has none, else under Shift). Before any night is recorded neither shows anything.
 - **In the app**: the *Raid night* card on *Today*, under the stock for the reset, the same in the Mac and the Windows app: the night's cost (and with crafting what you can), the stock-up line, a table (used a night, buy, craft, the cheaper way, the night of each item; a row opens the item) and, when the app keeps a week of prices or more (it reads two), how the same night's cost moved at each day's market values (*Two weeks ago the same night cost 5g 50s, today 4g 45s (-19 %)*). Before any night, one sentence. The card is for the character chosen for crafting when it has nights, else the market's planning character when it has nights, else the one with the latest night; its title names it.
 - `/ac selftest` lists *Raid night* with what is missing. **Not checked on this client yet**: that bag contents read inside a raid and during an encounter are not kept from addons (a value the client keeps secret skips the reading, and the next one counts the difference), and which of `CURSOR_CHANGED` and `CURSOR_UPDATE` this client sends.
@@ -1102,8 +1103,14 @@ AzerothCapitalAppData = {
                -- goods to buy from a merchant (npc id, m = its name) at buy a unit
                -- and sell at auction at sell, net a unit after the cut and the
                -- deposits; lim = what the merchant had (limited supply). Never in
-               -- an auction house list.
-               resales = { { i, n, buy, sell, net, npc, m, lim, name }, … },
+               -- an auction house list. Only merchants this character can be sent
+               -- to: its own land, a zone for its level, or one it has met. n =
+               -- as many as the house takes in its share, not cut by the gold
+               -- (the addon cuts it with the gold of the moment, by whole
+               -- purchases: lot = what a purchase costs, per = the units it
+               -- gives); map, x, y = where the merchant stands (percent), cat =
+               -- known from the catalogue only, this character never met it
+               resales = { { i, n, buy, sell, net, npc, m, lim, lot, per, map, x, y, cat, name }, … },
                -- today's plan (crafts, bargains, trades, sales from stock) as one
                -- number, copper: the median and band P10-P90 only when the app has
                -- measured its ranges on this house (ev = "market"); otherwise the
