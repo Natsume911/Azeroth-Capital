@@ -1109,8 +1109,8 @@ end
 
 -- Whether the profession window open is this profession's.
 function H.Crafting(name)
-	local info = C_TradeSkillUI and C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
-	local open = type(info) == "table" and info.professionName
+	local info = ns.OpenProfession()
+	local open = info and info.professionName
 	if not (open and name) then return false end
 	local a, b = ns.ProfessionSlug(open), ns.ProfessionSlug(name)
 	return open == name or (a ~= nil and a == b)

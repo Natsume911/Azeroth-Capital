@@ -247,9 +247,8 @@ end
 
 -- The profession whose window is open, and its skill.
 local function openProfession()
-	local T = C_TradeSkillUI
-	local info = T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
-	if type(info) ~= "table" then return nil end
+	local info = ns.OpenProfession()
+	if not info then return nil end
 	return info.professionName, tonumber(info.skillLevel), tonumber(info.maxSkillLevel)
 end
 
@@ -640,6 +639,12 @@ function S.Tasks()
 		add({ key = "merchant", place = "merchant", item = vendor[1].i,
 			title = string.format(ns.T("Compra %s da un mercante", "Buy %s from a merchant"), count(#vendor, "reagente", "reagenti", "reagent", "reagents")) })
 	end
+	-- The path's own merchant materials, once nothing of its next step is
+	-- left to buy at auction (added with what costs gold, below).
+	local reagent
+	for _, l in ipairs(#vendor == 0 and path == 0 and not capital and ns.Leveling and ns.Leveling.MerchantLines and ns.Leveling.MerchantLines() or {}) do
+		if l.ready and not reagent then reagent = l end
+	end
 	-- Gear to buy at auction and disenchant (an enchanter's; the app's or
 	-- the addon's own from its scan).
 	local toDisenchant = 0
@@ -721,6 +726,10 @@ function S.Tasks()
 		local title, cost = S.PathWords()
 		add({ key = "path", place = "auction", costs = true, count = path, cost = cost, title = title })
 	end
+	if reagent then
+		add({ key = "merchant", place = "merchant", costs = true, item = reagent.i, count = reagent.n,
+			title = string.format(ns.T("Compra %d %s da un mercante (per salire)", "Buy %d %s from a merchant (to level)"), reagent.n, ns.Plain(reagent.name or "")) })
+	end
 	-- What costs gold comes after everything that earns.
 	local earns, costs = {}, {}
 	for _, t in ipairs(tasks) do
@@ -746,7 +755,7 @@ function S.PathWords()
 	end
 	if #lines == 0 and L and L.NextShopping then
 		local s = L.NextShopping()
-		if s then lines, slug, step = L.Shopping(s.path, s.step, L.Sure()), s.slug, s.step end
+		if s then lines, slug, step = L.StepLines(s), s.slug, s.step end
 	end
 	local cost = 0
 	for _, l in ipairs(lines) do

@@ -97,10 +97,26 @@ local function makes(product)
 	return false
 end
 
+-- The profession a recipe item teaches for, by its subclass of Recipe
+-- (class 9); nil for a book (0), which any may use, and for other items.
+R.SUBCLASS = {
+	[1] = "leatherworking", [2] = "tailoring", [3] = "engineering", [4] = "blacksmithing", [5] = "cooking",
+	[6] = "alchemy", [7] = "first-aid", [8] = "enchanting",
+}
+function R.Profession(itemID)
+	local info = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+	if not info then return nil end
+	local ok, _, _, _, _, _, class, subclass = pcall(info, itemID)
+	return ok and class == 9 and R.SUBCLASS[subclass] or nil
+end
+
 -- Without the app: an item named "Recipe: X" (in any language: the part
--- after the colon) against the recipes the profession window listed.
+-- after the colon) against the recipes the profession window listed, of
+-- the profession the item is for (two professions have a recipe of one
+-- name).
 local function byName(itemID)
 	if not (C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfo) then return nil end
+	local its = R.Profession(itemID)
 	local _, _, _, _, _, class = C_Item.GetItemInfoInstant(itemID)
 	if class ~= 9 then return nil end
 	local name = C_Item.GetItemInfo(itemID)
@@ -109,7 +125,8 @@ local function byName(itemID)
 	taught = ns.Plain(taught):lower()
 	for _, set in ipairs({ ns.db.unlearned or {}, ns.db.schematics or {} }) do
 		for spell, sch in pairs(set) do
-			if type(sch) == "table" and type(sch.name) == "string" and ns.Plain(sch.name):lower() == taught then
+			if type(sch) == "table" and type(sch.name) == "string" and ns.Plain(sch.name):lower() == taught
+				and (not its or not sch.prof or (ns.ProfessionSlug(sch.prof) or its) == its) then
 				local v = ns.CraftQueue and ns.CraftQueue.Value and ns.CraftQueue.Value(spell)
 				return { o = sch.out, n = sch.name, p = v and v.profit or nil, u = v and v.onlyToday and v.usual or nil, d = v and v.sold or nil, local_ = true, spell = spell, prof = sch.prof }
 			end

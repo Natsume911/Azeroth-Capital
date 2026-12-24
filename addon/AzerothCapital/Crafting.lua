@@ -141,12 +141,8 @@ function C.Craftable(spell)
 end
 
 local function currentProfession()
-	local T = C_TradeSkillUI
-	if T and T.GetBaseProfessionInfo then
-		local info = T.GetBaseProfessionInfo()
-		return info and info.professionName
-	end
-	return nil
+	local info = ns.OpenProfession()
+	return info and info.professionName or nil
 end
 
 -- Where a planned batch goes when it is not the auction house, as the
@@ -610,9 +606,8 @@ end
 
 -- The open profession's skill: level, most it can reach now.
 function C.Skill()
-	local T = C_TradeSkillUI
-	local info = T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
-	if type(info) ~= "table" or not tonumber(info.skillLevel) then return nil end
+	local info = ns.OpenProfession()
+	if not info or not tonumber(info.skillLevel) then return nil end
 	return tonumber(info.skillLevel), tonumber(info.maxSkillLevel)
 end
 

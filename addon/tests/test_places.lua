@@ -135,6 +135,31 @@ check(P.Find("banque")[1] == bank and P.Find("banco")[1] == bank and P.Find("Pos
 check(P.Find("synthetic")[1] and #P.Find("synthetic") == 2 and #P.Find("stormwind") == 4, "by part of a name or a zone")
 check(#P.Find("") == 0 and #P.Find("nowhere at all") == 0, "nothing for nothing")
 
+-- The account's places: a character of the other faction noted some.
+do
+	local places = db.places
+	db.places = {
+		["npc:1"] = { k = "merchant", n = "Horde Merchant", id = 1, map = 1454, x = 10, y = 10, z = "Orgrimmar", f = "Horde", at = mock.now + 5 },
+		["npc:2"] = { k = "merchant", n = "Camp Merchant", id = 2, map = 1434, x = 30, y = 30, z = "Stranglethorn Vale", f = "Horde", at = mock.now },
+		["npc:3"] = { k = "merchant", n = "Own Merchant", id = 3, map = 1434, x = 80, y = 80, z = "Stranglethorn Vale", f = "Alliance", at = mock.now - 500 },
+	}
+	local function names(list)
+		local out = {}
+		for _, p in ipairs(list) do out[#out + 1] = p.n end
+		return table.concat(out, ", ")
+	end
+	check(names(P.Find("merchant")) == "Own Merchant, Camp Merchant", "none in the other faction's land; what only the other faction used, last: " .. names(P.Find("merchant")))
+	mock.position = { map = 1434, x = 0.3, y = 0.3, name = "Stranglethorn Vale" }
+	check(P.Find("merchant")[1].n == "Own Merchant", "even standing beside it")
+	mock.position = { map = 1453, x = 0.6200, y = 0.7100, name = "Stormwind City" }
+	local faction = UnitFactionGroup
+	UnitFactionGroup = function() return "Horde", "Horde" end
+	check(names(P.Find("merchant")) == "Horde Merchant, Camp Merchant, Own Merchant", "for the Horde, its own first: " .. names(P.Find("merchant")))
+	UnitFactionGroup = faction
+	check(names(P.Find("orgrimmar")) == "Horde Merchant", "asked by its name, it is found")
+	db.places = places
+end
+
 -- ------------------------------------------------------------- the way
 TomTom = tomtom
 check(P.Go(bank) == "tomtom", "with TomTom, a waypoint")

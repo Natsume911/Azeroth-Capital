@@ -255,6 +255,53 @@ do
 	check(S.Read("hey can you enchant?", true).generic and not S.Read("hey can you enchant?").generic, "a whisper naming enchanting asks the player; in a channel it is no ask")
 end
 
+-- -------------------- a customer or another enchanter; goods and quests
+-- «pst», «whisper me», «bitte», «svp» end an advert as they end a request;
+-- a word like «available» asks when the message is a question.
+
+do
+	for _, text in ipairs({ "Enchanter here! Your mats, tips appreciated. PST", "Enchanting services: crusader, +7 agi boots, +4 stats chest. Your mats, pst!",
+		"Free enchants with your mats, whisper me", "300 Enchanter in IF, all enchants, your mats + tip, /w me",
+		"Enchanter online, can do crusader / fiery / +7 agi boots, pst with mats", "Need enchants? I can do crusader and +7 agi boots, your mats",
+		"Any enchants needed? your mats, tips, pst", "Can enchant +7 agi boots, crusader, your mats", "I can enchant weapons with crusader, pst",
+		"Levelling enchanting: free +stam bracers, +agi boots, need your mats", "Incantatore disponibile, scrivimi: crociato, agilità stivali, materiali tuoi",
+		"Incantatore 300, tutti gli incantamenti, pm per info", "Verzauberer hier, bitte anwhispern, eure Mats", "VZ 300 online, alle Verzauberungen, bitte whisper",
+		"Enchanteur 300 dispo, vos compos, mp svp", "Encantador disponible, hago cruzado y agilidad en botas, susurrame", S.AdText() }) do
+		check(S.Read(text).seller, "an advertisement, however it ends: " .. text)
+	end
+	local function asked(text, slot, stat, n)
+		local r = S.Read(text)
+		if r.seller then return false end
+		if not slot then return r.generic end
+		for _, a in ipairs(r.asks) do
+			if a.slot == slot and a.stat == stat and a.n == n then return true end
+		end
+		return false
+	end
+	for _, text in ipairs({ "Enchanter available?", "incantatore disponibile?", "verzauberer verfügbar?", "enchanteur dispo svp ?", "any chanter?", "LF chanter",
+		"enchanter pls", "LF enchanter, mats available", "LF enchanter mats ready", "Suche VZ, Mats vorhanden, Trinkgeld", "Cerco incantatore, materiali disponibili",
+		"besoin d'un enchanteur, qui propose ?" }) do
+		check(asked(text), "a customer: " .. text)
+	end
+	check(asked("enchanter available for crusader?", "weapon", "crusader") and asked("encantador disponible para cruzado?", "weapon", "crusader")
+		and asked("Enchanteur dispo pour +7 agi bottes ? j'ai les compos", "boots", "agility", 7) and asked("LF someone selling enchant crusader", "weapon", "crusader")
+		and asked("LF 9 stam bracers, your mats", "bracer", "stamina", 9), "and one who names the enchant")
+	check(asked("LF +9 sta bracers", "bracer", "stamina", 9) and asked("ench around? +9 sta bracers", "bracer", "stamina", 9)
+		and asked("LF Ench 9sta wrists 15agi hands", "bracer", "stamina", 9) and asked("LF Ench 9sta wrists 15agi hands", "gloves", "agility", 15)
+		and #S.Read("LF Ench 9sta wrists 15agi hands").asks == 2, "«sta» is stamina: each number with its own")
+	check(#S.Read("Marco sta bene, stivali nuovi").asks == 0, "and an Italian verb elsewhere")
+	-- Goods, trainers, creatures, groups and gear: no request, nothing counted.
+	for _, text in ipairs({ "WTB enchanting mats, strange dust, soul dust", "LF enchanting mats", "WTB enchanted leather x4", "need enchanted thorium bars",
+		"Any enchanting trainer in SW?", "LF enchanting rod, runed copper", "cerco materiali da incantamento", "suche Verzauberungsmats", "suche Verzauberkunstlehrer",
+		"cherche compos d'enchantement", "necesito encantamiento mats", "LF1M Scarlet Crusader quest, need dps", "LFM Crusader Strike paladin need healer",
+		"can anyone help me kill Crusader Bearin?", "LF tank with def for shield quest", "WTB leather chest with stam", "WTB boots with +stam for lvl 20",
+		"WTB weapon with crusader", "need boots of agility pls", "what does fiery weapon proc for?" }) do
+		local r = S.Read(text)
+		check(not r.seller and #r.asks == 0 and not r.generic and S.Classify(r).kind == nil, "no request for an enchanter: " .. text)
+	end
+	check(asked("crusader on my 2h?", "twohand", "crusader") and asked("LFM SM, and LF ench +7 agi boots", "boots", "agility", 7), "beside them, what is one")
+end
+
 -- ------------------------------- reading German, French and Spanish
 -- Every language is read at once, whatever the client's (this one is
 -- Italian): players mix languages on the same realm. Real-looking

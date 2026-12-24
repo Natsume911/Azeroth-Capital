@@ -376,7 +376,8 @@ local GENERIC = {
 	" alguien encant", " alguien que encante", " alguien que me encante", " alguien puede encantar", " alguien me puede encantar",
 	" quien puede encantar", " quien me puede encantar", " se busca encant", " lf encant",
 }
--- Words of a question or a request.
+-- Words of a question or a request. (Whose words they are, a customer's or
+-- an advert's, is READ's to say.)
 local ASK = {
 	" lf ", " lfm ", " need ", " needs ", " needing ", " wtb ", " any ", " anyone ", " anybody ", " someone ", " somebody ", " who ", " can ",
 	" pls ", " plz ", " please ", " looking for ", " cerco ", " serve ", " servirebbe ", " qualcuno ", " qualche ", " chi ", " per favore ",
@@ -398,14 +399,14 @@ local SELLER = {
 	" anyone need", " anybody need", " need any ench", " offro ", " vendo ", " in vendita", " cerco lavoro", " chi ha bisogno", " chi vuole", " chi necessita",
 	" biete ", " bietet ", " verkaufe ", " zu verkaufen", " vk ", " wer braucht", " wer will ", " wer mochte", " suche arbeit", " sucht arbeit",
 	" suche auftr", " mache verzaub", " mache vz", " mache alle",
-	" vends ", " propose ", " a vendre", " vds ", " qui a besoin", " fais tous", " fais les ench",
+	" vends ", " a vendre", " vds ", " qui a besoin", " fais tous", " fais les ench",
 	" fais vos ench", " cherche du travail", " cherche travail",
 	" ofrezco ", " se ofrece", " busco trabajo", " quien necesita", " alguien necesita", " quien quiere", " en venta", " a la venta",
 	" hago ench", " hago encant", " hago todos",
 }
 -- Offering, unless the message also asks.
 local SOFT_SELLER = {
-	" your mats", " ur mats", " your materials", " tuoi mat", " available", " disponibile", " services", " servizi",
+	" your mats", " ur mats", " your materials", " tuoi mat", " propose ", " available", " disponibile", " services", " servizi",
 	" tips appreciated", " tip appreciated", " mancia gradita", " free ench", " gratis",
 	" eure mats", " euren mats", " deine mats", " deinen mats", " eure mat ", " mit euren", " verfugbar", " trinkgeld willkommen",
 	" trinkgeld gern", " kostenlos", " umsonst",
@@ -413,6 +414,65 @@ local SOFT_SELLER = {
 	" tus mats", " tus materiales", " vuestros mat", " sus materiales", " servicios", " propina bienvenida", " propinas bienvenidas",
 	" propina apreciada",
 }
+local READ = {}
+-- What an enchanter's advert says too, and says nothing of who wrote it:
+-- how to answer («pst», «scrivimi») and politeness. Any other word of ASK
+-- is a customer's.
+READ.CONTACT = {}
+for _, w in ipairs({ " pst ", " pm ", " w me ", " whisper me ", " scrivimi ", " sussurrami ", " bitte ", " svp ", " stp ", " s il vous plait ",
+	" s il te plait ", " por favor ", " porfa ", " porfavor ", " susurrame ", " can ", " pls ", " plz ", " please ", " per favore " }) do READ.CONTACT[w] = true end
+READ.CUSTOMER = { " can you ", " can u ", " can anyone ", " can anybody ", " can someone ", " can somebody ", " could " }
+for _, w in ipairs(ASK) do
+	if not READ.CONTACT[w] then READ.CUSTOMER[#READ.CUSTOMER + 1] = w end
+end
+-- A customer beyond doubt: whatever else the message says.
+READ.LOOKING = { " lf ", " looking for ", " wtb ", " cerco ", " suche ", " cherche ", " recherche ", " busco " }
+READ.POLITE = { " pls ", " plz ", " please ", " per favore ", " bitte ", " svp ", " stp ", " s il vous plait ", " s il te plait ", " por favor ", " porfa ",
+	" porfavor " }
+-- What an enchanter says of the work, beside SOFT_SELLER's words.
+READ.OFFER = {
+	" i can ", " i do ", " doing ", " all enchants", " all ench ", " tips welcome", " tip welcome", " leveling ench", " levelling ench", " lvling ench",
+	" lvl ench", " skill up ench", " for skillups", " for skill ups", " mats tuoi", " materiali tuoi", " materiali vostri", " vostri mat", " tutti gli incant",
+	" faccio ", " alle verzaub", " alle vz ", " euer mat", " tous les ench", " toutes les ench", " je fais ", " vuestros material", " hago ",
+	" todos los encant", " ofrezco",
+}
+-- That there is one: an advert's word, or, with a question mark, a
+-- customer's («enchanter available?»).
+READ.THERE = {}
+for _, w in ipairs({ " available", " disponibile", " disponibili", " verfugbar", " dispo", " online ", " around ", " can do ", " can enchant " }) do READ.THERE[#READ.THERE + 1] = w end
+-- An offer though it asks: «need enchants? I can do…», «if you need».
+READ.STILL = {
+	" need your mat", " bring mats", " bring your", " if you need", " if u need", " if anyone need", " if someone need", " i can do ", " i can ench",
+	" se vi serv", " se ti serv", " se avete bisogno", " se qualcuno ha bisogno", " wenn ihr", " falls ihr", " falls jemand", " si vous avez besoin",
+	" si besoin", " si necesit", " si alguien necesit", " to anyone ", " for anyone ", " for everyone ",
+}
+-- Who sells, looked for: «LF someone selling Crusader».
+READ.WHO_SELLS = { "someone", "anyone", "anybody", "somebody", "who", "enchanter" }
+-- Goods, trainers and creatures with enchanting's word in their name: they
+-- are taken out before the message is read. (Lua patterns on folded text;
+-- each ends before the space that follows it.)
+READ.THINGS = {
+	" ench%a* mats?%f[ ]", " ench%a* materials?%f[ ]", " ench%a* dusts?%f[ ]", " ench%a* essences?%f[ ]", " ench%a* shards?%f[ ]", " ench%a* trainers?%f[ ]",
+	" ench%a* rods?%f[ ]", " ench%a* suppl%a+", " ench%a* vendors?%f[ ]", " ench%a* formulas?%f[ ]", " ench%a* recipes?%f[ ]", " mats? for ench%a*",
+	" enchanted %a*ium%a*", " enchanted leathers?%f[ ]", " enchanted bars?%f[ ]", " enchanted scales?%f[ ]", " enchanted water%f[ ]", " enchantress%f[ ]",
+	" materiali %a+ incant%a*", " mats? %a+ incant%a*", " materiali incant%a*", " istruttore %a+ incant%a*", " maestro %a+ incant%a*", " trainer %a+ incant%a*",
+	" polvere %a+ per incant%a*", " verzauberungsma%a+", " verzauberungszub%a+", " verzauberkunstl%a+", " verzauberkunsttr%a+", " vz mats?%f[ ]",
+	" vz lehrer%f[ ]", " verzauber%a* mats?%f[ ]", " verzauber%a* lehrer%f[ ]", " verzaubertes %a+", " compos? d ench%a*", " compos? pour ench%a*",
+	" mats? d ench%a*", " compos? ench%a*", " maitre des ench%a*", " maitre ench%a*", " lingots? %a+ %a+ enchantes?%f[ ]", " cuir enchante%f[ ]",
+	" materiales de encant%a*", " materiales para encant%a*", " mats? de encant%a*", " encant%a* mats?%f[ ]", " instructor de encant%a*", " maestro de encant%a*",
+	" cuero encantado%f[ ]", " torio encantado%f[ ]",
+}
+-- Crusaders that are no enchant: a town's men, a paladin's spell, a quest.
+READ.CRUSADERS = { " scarlet crusader%a*", " crusader strike%f[ ]", " crusader aura%f[ ]", " crusader quests?%f[ ]", " kill crusader %a+", " crusader bearin%f[ ]",
+	" crusader lord %a+", " argent crusader%a*" }
+-- A group looked for: a slot and a stat there are its members' («LF tank
+-- with def for shield quest»), unless a number says how much.
+READ.GROUP = { " tank ", " tanks ", " dps ", " healer ", " healers ", " heiler ", " sanador ", " lfm ", " quest ", " kill ", " dungeon " }
+-- Gear looked for, not the enchant on one's own.
+READ.GEAR = { " or better ", " no ench", " o meglio ", " senza incant", " oder besser ", " ou mieux ", " o mejor " }
+-- Talk about an enchant.
+READ.TALK = { " worth it ", " proc for ", " what does ", " ne vale la pena ", " lohnt ", " vale la pena ", " vaut le coup " }
+
 -- Words only one language uses: the reply goes in the language the
 -- request was written in (German, French and Spanish only when the addon
 -- speaks it too: OUT).
@@ -572,6 +632,83 @@ local function pairsOf(ev)
 	return out, weak
 end
 
+-- A message folded, without the things that only look like enchanting
+-- (READ.THINGS, looked for within a clause: «LF enchanter, mats ready» asks
+-- for no mats), and with the short words of it written whole.
+function READ.Words(raw)
+	local s = " "
+	for clause in raw:gmatch("[^,;:%.!%?]+") do
+		local c = fold(clause):gsub(" chanter", " enchanter")
+		-- («LF enchanter mats ready», with no comma: the person, not goods.)
+		c = c:gsub("( ench%a*ers?) mat", "%1 , mat"):gsub("( ench%a*eurs?) mat", "%1 , mat")
+		for _, p in ipairs(READ.THINGS) do c = c:gsub(p, "") end
+		for _, p in ipairs(READ.CRUSADERS) do c = c:gsub(p, "") end
+		c = c:gsub(" , ", " ")
+		if c ~= " " and c ~= "  " then s = s .. c:gsub("^ ", "") end
+	end
+	-- «9 sta bracers»: stamina beside a number, or in an English request
+	-- (in Italian it is a verb).
+	s = s:gsub("(%d) sta ", "%1 stam ")
+	if s:find(" lf ", 1, true) or s:find(" wtb ", 1, true) or s:find(" need ", 1, true) then s = s:gsub(" sta ", " stam ") end
+	return s
+end
+
+-- Whose words a message's are: { customer, looking (beyond doubt), there
+-- (says one is available), seller }. `offers`: it asks others whether they
+-- need an enchant.
+function READ.Whose(s, question, offers)
+	local out = { looking = any(s, READ.LOOKING), customer = any(s, READ.CUSTOMER), there = any(s, READ.THERE) }
+	for _, w in ipairs(READ.WHO_SELLS) do
+		if s:find(" " .. w .. " selling ", 1, true) or s:find(" " .. w .. " is selling ", 1, true) then
+			out.customer, s = true, (s:gsub(" selling ", " "))
+		end
+	end
+	if any(s, SELLER) then
+		out.seller = true
+	elseif out.looking then
+		out.seller = false
+	elseif offers or any(s, READ.STILL) then
+		out.seller = true
+	elseif out.customer then
+		out.seller = false
+	else
+		-- «available», in a question, is the customer's.
+		local soft = any(s, READ.OFFER) or (out.there and not question)
+		for _, w in ipairs(soft and {} or SOFT_SELLER) do
+			if s:find(w, 1, true) and not (question and READ.IS_THERE[w]) then
+				soft = true
+				break
+			end
+		end
+		out.seller = soft
+	end
+	return out
+end
+READ.IS_THERE = { [" available"] = true, [" disponibile"] = true, [" verfugbar"] = true, [" dispo"] = true }
+
+-- «enchanter?», «enchanter pls»: an enchanter named in a few words, asked
+-- for.
+READ.ENCHANTER = { " enchanter ", " enchanters ", " incantatore ", " incantatori ", " verzauberer ", " enchanteur ", " enchanteurs ", " encantador " }
+function READ.Short(s, question)
+	if not (question or any(s, READ.POLITE)) or not any(s, READ.ENCHANTER) then return false end
+	return select(2, s:gsub("%S+", "")) <= 3
+end
+
+-- Gear, by what lies between its slot and its stat: «boots of agility»,
+-- «weapon with crusader», «leather chest with stam».
+function READ.Worn(s)
+	if s:find(" lvl %d") or s:find(" level %d") then return true end
+	local buys = s:find(" wtb ", 1, true) or s:find(" need ", 1, true)
+	if not buys then return false end
+	for _, words in pairs(S.SLOTS) do
+		for _, w in ipairs(words) do
+			local rest = s:match(" " .. w .. " of (%a+)") or s:match(" " .. w .. " with (%a+)") or s:match(" " .. w .. " with %+?%d+ (%a+)")
+			if rest and STAT_OF[rest] then return true end
+		end
+	end
+	return false
+end
+
 -- What a chat message asks, read alone: { seller, generic, ask, ench,
 -- lang ("it", "en", "de", "fr", "es" or nil), links = { { spell | item, name } }, asks = {
 -- { slot, stat, n } }, pairs (every slot and stat it names, asked or not:
@@ -604,22 +741,30 @@ function S.Read(msg, whisper)
 		end
 	end
 	-- The words around the links (a link speaks for itself).
-	local s = fold(S.Readable((msg:gsub("|H.-|h.-|h", " "))))
-	out.generic = any(s, GENERIC)
-	out.ask = out.generic or any(s, ASK)
+	local raw = S.Readable((msg:gsub("|H.-|h.-|h", " ")))
+	local s = READ.Words(raw)
 	out.ench = any((s:gsub(NOT_ENCH, " ")), ENCH)
+	-- (An advert's «need enchants?»: the question is its own.)
+	local offers = raw:lower():find("need%a*%s+a?n?y?%s*enchants?%s*%?") ~= nil or raw:lower():find("enchants? needed%s*%?") ~= nil
+	local who = READ.Whose(s, out.question, offers)
+	out.generic = any(s, GENERIC) or (out.ench and who.there and out.question) or READ.Short(s, out.question)
+	out.ask = out.generic or any(s, ASK)
 	local ev = events(s)
 	local asks, weak = pairsOf(ev)
 	out.pairs = asks
 	out.hint = #ev > 0 and #asks == 0
-	out.seller = profession or any(s, SELLER) or named >= 3 or (not out.ask and (any(s, SOFT_SELLER) or #asks >= 3))
+	out.seller = profession or who.seller or (named >= 3 and not who.looking)
+		or (#asks >= 3 and not who.customer and not any(s, READ.POLITE))
 	-- A whisper that names enchanting asks the player.
 	if whisper and out.ench and not out.seller then out.generic = true end
 	-- A slot and a stat ask when the message asks or is a question, names
 	-- enchanting, or is a whisper («LF +7 agi boots», «+7 agi boots?»; not
-	-- «these boots have +7 agi»).
+	-- «these boots have +7 agi»); not a group's, gear's or a remark's.
+	local group = not out.ench and not whisper and (any(s, READ.GROUP) or s:find(" lf %d* ?m ") ~= nil)
+	local other = not whisper and (any(s, READ.TALK) or any(s, READ.GEAR) or (not out.ench and READ.Worn(s)))
 	for _, a in ipairs(asks) do
-		if (out.ask or out.ench or whisper or msg:find("?", 1, true))
+		if (out.ask or out.ench or whisper or out.question)
+			and not other and not (group and not a.n)
 			and not (weak[a] and a.slot ~= "necklace" and not out.ench and not whisper) then
 			out.asks[#out.asks + 1] = a
 		end

@@ -287,8 +287,12 @@ function Q.BuyList()
 		local cap, total = ns.Leveling.PathCapital(ns.Leveling.Sent(), sets)
 		if cap and cap.short then
 			level, pathNote = {}, cap.text
-		elseif total then
-			pathNote = ns.T("Per salire ", "To level ") .. total
+		else
+			-- As many whole crafts as the gold left pays, said when they are
+			-- fewer than the step takes.
+			local note
+			level, note = ns.Leveling.WithinGold(level, sets.left)
+			pathNote = note or total and (ns.T("Per salire ", "To level ") .. total) or nil
 		end
 	end
 	sets.pathNote, sets.dealNote = pathNote, nil

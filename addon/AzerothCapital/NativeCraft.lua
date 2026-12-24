@@ -90,9 +90,8 @@ local function notLoaded()
 end
 
 local function openProfession()
-	local T2 = C_TradeSkillUI
-	local info = T2 and T2.GetBaseProfessionInfo and T2.GetBaseProfessionInfo()
-	if type(info) ~= "table" then return nil end
+	local info = ns.OpenProfession()
+	if not info then return nil end
 	return info.professionName, tonumber(info.skillLevel), tonumber(info.maxSkillLevel)
 end
 

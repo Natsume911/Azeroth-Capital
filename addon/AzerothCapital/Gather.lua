@@ -253,13 +253,14 @@ function R.Legs(d, slug, skill, level, side, here)
 end
 
 -- What a leg gathers: { { i, w, spot } }, the most of it first (each item
--- once, at its best spot).
-local function goods(maps, leg)
+-- once, at its best spot): weighed at the middle of the leg, or at `skill`,
+-- what can be gathered there now.
+local function goods(maps, leg, skill)
 	local by, out = {}, {}
 	local mid = (leg.from + leg.to) / 2
 	for _, s in ipairs(maps[leg.map] or {}) do
 		if s.need < leg.to then
-			local w = s.w * math.max(R.Gain(s.need, math.max(mid, s.need)), 0)
+			local w = s.w * math.max(R.Gain(s.need, skill or math.max(mid, s.need)), 0)
 			if w > 0 then
 				local e = by[s.item]
 				if not e then
@@ -362,6 +363,16 @@ function R.Route(slug, skill, max)
 				leg.zone = W.ZoneName(leg.map)
 				leg.lo, leg.hi = levelsOf(d, leg.map)
 				leg.goods = goods(maps, leg)
+				-- The leg the character is on: what it can gather now, and the
+				-- best of what comes later there, with the skill it asks.
+				if leg.from <= skill then
+					local now = goods(maps, leg, skill)
+					local first = leg.goods[1]
+					if #now > 0 then
+						leg.goods = now
+						if first and first.spot and first.spot.need > skill then leg.later = first end
+					end
+				end
 				local s = leg.goods[1] and leg.goods[1].spot
 				leg.place = s and W.Place(s.name, leg.map, s.x, s.y, "farm") or nil
 			end
@@ -421,13 +432,16 @@ end
 -- nodes, or the creatures to skin with their levels.
 function R.WhatText(leg, slug, limit)
 	local out = {}
+	local later = leg.later and leg.later.spot
+	limit = limit or 3
 	for i, g in ipairs(leg.goods or {}) do
-		if i > (limit or 3) then break end
+		if i > (later and math.max(1, limit - 1) or limit) then break end
 		local s = g.spot
 		if s then
 			out[#out + 1] = slug == "skinning" and string.format("%s (%s)", ns.Plain(s.name or "?"), s.lo == s.hi and tostring(s.hi) or string.format("%d-%d", s.lo, s.hi)) or ns.Plain(s.name or "?")
 		end
 	end
+	if later then out[#out + 1] = string.format(T("%s da %d", "%s from %d"), ns.Plain(later.name or "?"), later.need) end
 	return #out > 0 and table.concat(out, ", ") or nil
 end
 

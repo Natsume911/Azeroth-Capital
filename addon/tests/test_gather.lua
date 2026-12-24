@@ -50,6 +50,8 @@ D.N = {
 	["Mithril Deposit"] = { 1434, 710, 720, 500 },
 	["Small Thorium Vein"] = { 1428, 810, 820, 500 },
 	["Silverleaf"] = { 1429, 200, 210, 50 },
+	["Mageroyal"] = { 1436, 250, 260, 200 },
+	["Briarthorn"] = { 1436, 270, 280, 900 },
 	["Nameless Vein"] = { 1429, 1, 1, 5000 },
 }
 D.K = { mining = { 50, 0, 500, 125, 0, 5000, 200, 0, 50000 } }
@@ -122,6 +124,25 @@ local went
 ns.Places.Go = function(p) went = p return "pin" end
 card.button.run()
 check(card.button.label == "Take me there" and went and went.map == 1429 and went.x == 38.5 and went.y == 52, "the way there")
+-- The leg one is on: what can be gathered now, at its best spot, with the
+-- richer one of later and the skill it asks.
+do
+	route = R.Route("herbalism", 55, 75)
+	local leg = route.legs[1]
+	check(leg.map == 1436 and leg.goods[1].spot.name == "Mageroyal" and leg.place.n == "Mageroyal" and #leg.goods == 1, "herbalism 55: to the Mageroyal, not to a Briarthorn of 70: " .. tostring(leg.place and leg.place.n))
+	check(R.WhatText(leg, "herbalism", 2) == "Mageroyal, Briarthorn from 70", "and the Briarthorn with its skill: " .. tostring(R.WhatText(leg, "herbalism", 2)))
+	R.Go(route)
+	check(went.x == 25 and went.y == 26, "the way there is the Mageroyal's")
+	leg = R.Route("herbalism", 70, 75).legs[1]
+	check(leg.goods[1].spot.name == "Briarthorn" and leg.later == nil and R.WhatText(leg, "herbalism", 2) == "Briarthorn, Mageroyal", "at 70 the Briarthorn: " .. tostring(R.WhatText(leg, "herbalism", 2)))
+	for skill = 1, 299 do
+		for _, slug in ipairs({ "mining", "herbalism" }) do
+			local r = R.Route(slug, skill, 300)
+			local g = r.legs[1].goods and r.legs[1].goods[1]
+			if g and r.legs[1].from <= skill and g.spot.need > skill then check(false, slug .. " " .. skill .. ": sent to a node of " .. g.spot.need) end
+		end
+	end
+end
 -- At 300 there is nothing left to say.
 for _, x in ipairs(T.ProfessionCards()) do if x.slug == "herbalism" then card = x end end
 one, two = T.ProfessionLines(card)

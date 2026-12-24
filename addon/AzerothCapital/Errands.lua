@@ -174,12 +174,12 @@ end
 
 -- ------------------------------------------------------------- merchant
 
--- The plan's merchant reagents this merchant sells, still to buy: only for
--- the crafts whose whole set the gold and the auction house can complete
--- (Sets.lua), each with the craft it is for.
+-- The merchant reagents this merchant sells, still to buy: the plan's,
+-- only for the crafts whose whole set the gold and the auction house can
+-- complete (Sets.lua), each with the craft it is for; then those of the
+-- paths' next steps (Leveling.lua L.MerchantLines).
 function E.VendorList()
-	local d = ns.AppData()
-	if not (d and GetMerchantNumItems and C_MerchantFrame and C_MerchantFrame.GetItemInfo) then return {} end
+	if not (GetMerchantNumItems and C_MerchantFrame and C_MerchantFrame.GetItemInfo) then return {} end
 	local sold = {}
 	for index = 1, (GetMerchantNumItems() or 0) do
 		local id = GetMerchantItemID and GetMerchantItemID(index)
@@ -195,6 +195,10 @@ function E.VendorList()
 		if s and l.need > 0 then
 			out[#out + 1] = { i = l.i, name = l.name, need = l.need, index = s.index, price = s.price, stack = s.stack, line = l }
 		end
+	end
+	for _, l in ipairs(ns.Leveling and ns.Leveling.MerchantLines and ns.Leveling.MerchantLines() or {}) do
+		local s = sold[l.i]
+		if s then out[#out + 1] = { i = l.i, name = ns.Plain(l.name or ""), need = l.n, index = s.index, price = s.price, stack = s.stack, level = true } end
 	end
 	return out
 end
@@ -244,7 +248,7 @@ local function refreshMerchant()
 	for k = 1, math.min(#list, #f.lines) do
 		-- The craft each is for.
 		local line = list[k].line
-		lines[k] = string.format("%s ×%d", list[k].name, list[k].need) .. ((line and line.set and ns.Sets) and (" · " .. ns.Sets.For(line)) or "")
+		lines[k] = string.format("%s ×%d", list[k].name, list[k].need) .. ((line and line.set and ns.Sets) and (" · " .. ns.Sets.For(line)) or list[k].level and (" · " .. ns.T("per salire", "to level")) or "")
 	end
 	setLines(f, lines)
 	f.status:SetText(E.merchantStatus)
@@ -264,7 +268,7 @@ ns.On("MERCHANT_SHOW", function()
 	E.atMerchant = true
 	E.merchantStatus = ""
 	if #E.VendorList() == 0 then return end
-	E.merchantFrame = E.merchantFrame or panel("AzerothCapitalMerchantPanel", ns.T("Reagenti del piano", "Plan reagents"), function()
+	E.merchantFrame = E.merchantFrame or panel("AzerothCapitalMerchantPanel", ns.T("Da comprare qui", "To buy here"), function()
 		E.BuyNext()
 		refreshMerchant()
 	end, "merchant")

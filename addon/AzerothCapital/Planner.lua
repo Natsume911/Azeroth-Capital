@@ -210,7 +210,9 @@ end
 
 -- Items that teach a recipe, by the recipe's name in lower case: those
 -- merchants you visited sell, then those in your scan. An item named
--- "Recipe: X" teaches X in every language of the game.
+-- "Recipe: X" teaches X in every language of the game, to the profession
+-- its own subclass names: Alchemy's Major Healing Potion is not First
+-- Aid's.
 -- The game sends an item's name a moment after it is first asked for: the
 -- list is built again a few seconds later while names are still missing.
 local RETRY, MAX_TRIES = 5, 6
@@ -238,7 +240,7 @@ local function recipeItems()
 		local taught = type(name) == "string" and name:match("^[^:]+:%s*(.+)$")
 		if not taught then return end
 		if not vendor and ns.Anomaly and price > (ns.Anomaly.MostToPay(id) or price) then return end
-		taught = ns.Plain(taught):lower()
+		taught = (ns.RecipeItems.Profession(id) or "") .. ":" .. ns.Plain(taught):lower()
 		local e = itemIndex[taught]
 		-- A merchant's price is the same tomorrow: it comes first.
 		if not e or (vendor and not e.vendor) or (vendor == e.vendor and price < e.price) then
@@ -339,6 +341,13 @@ function P.Env(slug)
 		local t = select(2, P.Lessons(slug))[rank.from]
 		return t and t[2] or nil
 	end
+	-- The level a rank asks, as the trainers' windows the catalogue comes
+	-- from said it: none for First Aid's and Cooking's (0), where the
+	-- guide's own is the crafting professions'.
+	function env.rankLevel(rank)
+		local t = select(2, P.Lessons(slug))[rank.from]
+		return t and tonumber(t[1]) or nil
+	end
 	-- An item the game has not sent the facts of yet: asked for, and the
 	-- path is worked out again once they are there.
 	local function wait(item)
@@ -350,7 +359,7 @@ function P.Env(slug)
 	function env.recipeItem(r)
 		local index, pending = recipeItems()
 		if pending then env.pending = true end
-		local e = index[r.name:lower()]
+		local e = index[slug .. ":" .. r.name:lower()] or index[":" .. r.name:lower()]
 		if not e then return nil end
 		if e.skill == nil then e.skill = requiredSkill(e.item) or false end
 		return { item = e.item, price = e.price, vendor = e.vendor, skill = e.skill or nil }
@@ -552,7 +561,9 @@ function P.Plan(input, env)
 	local ranks = {}
 	for _, r in ipairs(guide.ranks or {}) do
 		local o = how[r.key]
-		ranks[#ranks + 1] = { key = r.key, cap = r.cap, level = r.level, from = (o and o.from) or r.from }
+		local rank = { key = r.key, cap = r.cap, level = r.level, from = (o and o.from) or r.from }
+		rank.level = env.rankLevel and env.rankLevel(rank) or rank.level
+		ranks[#ranks + 1] = rank
 	end
 	table.sort(ranks, function(a, b) return a.cap < b.cap end)
 	local cap = num(input.cap)
@@ -1305,8 +1316,8 @@ function P.For(slug, name)
 		if ns.ProfessionSlug(p.name) == slug then skill, cap, name = num(p.rank), num(p.max), name or p.name end
 	end
 	-- The open window knows the skill of this very moment.
-	local open = ns.CraftQueue and ns.CraftQueue.open and C_TradeSkillUI and C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
-	if type(open) == "table" and ns.ProfessionSlug(open.professionName) == slug and tonumber(open.skillLevel) then
+	local open = ns.CraftQueue and ns.CraftQueue.open and ns.OpenProfession()
+	if open and ns.ProfessionSlug(open.professionName) == slug and tonumber(open.skillLevel) then
 		skill, cap = num(open.skillLevel), num(open.maxSkillLevel)
 	end
 	if not skill or skill <= 0 then return nil end
@@ -1392,7 +1403,7 @@ end
 function P.ReadSources()
 	local T = C_TradeSkillUI
 	if not (ns.db and T and T.GetAllRecipeIDs and T.GetRecipeInfo and T.GetRecipeSourceText) then return 0 end
-	if (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) or (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) or (T.IsNPCCrafting and T.IsNPCCrafting()) then return 0 end
+	if ns.OthersProfession() then return 0 end
 	local kept = type(ns.db.sources) == "table" and ns.db.sources or {}
 	local count, n = 0, 0
 	for _ in pairs(kept) do count = count + 1 end

@@ -272,12 +272,27 @@ local function noteTools(id)
 	rec.tools = #tools > 0 and tools or nil
 end
 
+-- Whether the profession window shows somebody else's: another player's
+-- (a link in the chat), the guild's, an NPC's.
+function ns.OthersProfession()
+	local T = C_TradeSkillUI
+	if not T then return false end
+	return (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) or (T.IsTradeSkillGuild and T.IsTradeSkillGuild())
+		or (T.IsNPCCrafting and T.IsNPCCrafting()) or false
+end
+
+-- The game's facts of the profession whose window is open (its name, the
+-- skill of this very moment and its cap), when it is the character's own.
+function ns.OpenProfession()
+	local T = C_TradeSkillUI
+	local info = T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+	if type(info) ~= "table" or ns.OthersProfession() then return nil end
+	return info
+end
+
 function ns.CaptureRecipes()
 	local T = C_TradeSkillUI
-	if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
-	if T.IsTradeSkillLinked and T.IsTradeSkillLinked() then return end
-	if T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return end
-	if T.IsNPCCrafting and T.IsNPCCrafting() then return end
+	if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) or ns.OthersProfession() then return end
 	local c = ns.Char()
 	if not c then return end
 	c.recipes = c.recipes or {}

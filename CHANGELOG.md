@@ -25,6 +25,16 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: a price searched a few minutes ago still counts.** With the app's prices, a few minutes after your search the sell window could be left with no price for an item.
 - **Addon: the check of your auctions checks all of them.** With many auctions the game sends the list in pieces, and those that came during the check were left out while it said it was done.
 - **Addon: a purchase whose answer comes after you closed the auction house is recorded**, and in *Vendor flip* what you bought and sold is no longer pushed out of the record by listings that only came and went.
+- **Addon: levelling with little gold, you can craft what you bought.** The path's list spent it all on the first material by name (37 Mageroyal and no Silverleaf: not one potion). It now asks for the materials of as many whole crafts as your gold pays, and says so: *Your gold pays the materials of 27 of the 42 crafts: buy these, the rest later.*
+- **Addon: the path's list follows your bags and the market.** It was fixed when first made: herbs gathered since were asked for again, and after a rise in prices its most to pay stopped you from buying. It is now worked out at each look. What you hold also covers the margin for crafts that give no point.
+- **Addon: the path asks for its vials, thread and dyes.** With everything from the auction house in your bags, nothing said what was missing: the next step now does (*Buy 50 Empty Vial from a merchant (to level)*), and at the merchant they are bought with a click each.
+- **Addon: with two professions, the second one's list comes in the same visit.** Before, you had to close the auction house and open it again.
+- **Addon: *Take me there* takes a gatherer to what can be gathered now.** Herbalism at 55 was sent to Briarthorn, which asks 70. The richer one of later is named with its skill: *Mageroyal, Briarthorn from 70*.
+- **Addon: never sent to the other faction's city.** With characters of both factions, the way to a bank, a mailbox, a trainer or a merchant could be the one another character used, in enemy land.
+- **Addon: enchanters are told from their customers.** *Your mats, pst!* and the addon's own advert were listed as requests, with a sound and a reply to a competitor; *Enchanter available?* was taken for an advert. *WTB enchanting mats*, a trainer looked for, *Scarlet Crusader quest* are no longer requests; *9 sta bracers* and *LF chanter* are.
+- **Addon: a recipe that only another profession can learn is not on your list.** Some have the same name in two professions.
+- **Addon: a profession link opened from chat no longer changes your path**, which took that player's skill for yours.
+- **Addon: First Aid and Cooking go past 75 below level 10**: their trainers ask no level for that rank.
 
 ## 0.20.0
 

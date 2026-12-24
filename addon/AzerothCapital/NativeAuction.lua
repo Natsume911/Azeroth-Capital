@@ -178,15 +178,12 @@ end
 function A.ToBuy()
 	local lines, sets = A.AllLines()
 	local L = ns.Leveling
-	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.Shopping and L.Sure) then return lines, sets end
+	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.StepLines) then return lines, sets end
 	if (L.ShoppingLeft()) <= 0 then return lines, sets end
 	local s = L.NextShopping()
-	for _, line in ipairs(s and (L.Shopping(s.path, s.step, L.Sure())) or {}) do
-		local e = L.Converted and L.Converted(line) or line
-		if (tonumber(e.max) or 0) > 0 and (tonumber(e.n) or 0) > 0 then
-			lines[#lines + 1] = { kind = "shop", level = true, i = e.i, need = e.n, max = e.max, recipe = e.recipe or nil, cv = e.cv,
-				name = ns.Plain(e.name or "") .. (e.recipe and T(" (da imparare)", " (to learn)") or "") }
-		end
+	for _, e in ipairs(s and (L.WithinGold(L.StepLines(s), sets and sets.left or 0)) or {}) do
+		lines[#lines + 1] = { kind = "shop", level = true, i = e.i, need = e.n, max = e.max, recipe = e.recipe or nil, cv = e.cv,
+			name = ns.Plain(e.name or "") .. (e.recipe and T(" (da imparare)", " (to learn)") or "") }
 	end
 	return lines, sets
 end
@@ -2190,13 +2187,19 @@ end)
 -- A purchase from any window: the line leaves the strip, and on the buy
 -- page the rest of it goes back in the quantity box (the game resets it
 -- to 1 after a purchase).
+-- The last line of a profession's step bought: the next profession's step
+-- takes its place at once, without closing the window.
+local function bought()
+	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end
+	A.RefreshChips()
+end
 ns.On("COMMODITY_PURCHASE_SUCCEEDED", function()
 	later(function()
-		A.RefreshChips()
+		bought()
 		A.WriteBuyQuantity()
 	end, 0.2)
 end)
-ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function() later(A.RefreshChips, 0.2) end)
+ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function() later(bought, 0.2) end)
 ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
 	later(function()
 		A.OnSellResults(itemID)

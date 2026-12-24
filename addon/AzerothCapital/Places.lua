@@ -195,15 +195,20 @@ end
 -- Nearer first: on the map you stand on by distance, then the others by
 -- when they were last used, then the auction houses never opened (`far`),
 -- the neutral one last wherever you stand: what sells there is another
--- market's.
-local function sortNear(list)
+-- market's. What only a character of the other faction (than `mine`) has
+-- used comes after all that: a goblin's mailbox serves both, a Horde
+-- camp's merchant does not.
+local function sortNear(list, mine)
 	local map, x, y
 	if ns.PlayerPosition then map, x, y = ns.PlayerPosition() end
 	local function d(p)
 		if map and p.map == map and not (p.shipped and p.h == "neutral") then return ((num(p.x) - x) ^ 2 + (num(p.y) - y) ^ 2) ^ 0.5 end
 		return nil
 	end
+	local function theirs(p) return mine ~= "" and p.f ~= nil and p.f ~= mine and p.h ~= "neutral" end
 	table.sort(list, function(a, b)
+		local ta, tb = theirs(a), theirs(b)
+		if ta ~= tb then return tb end
 		local da, db = d(a), d(b)
 		if da and db then return da < db end
 		if da or db then return da ~= nil end
@@ -213,8 +218,17 @@ local function sortNear(list)
 	return list
 end
 
--- The places that answer `query`: a kind ("banca", "auction"…), else a
--- part of a name or zone. Nearer first.
+-- Whether a character of `mine` can use a place: nothing in the other
+-- faction's own land (its guards are there), nor its auction house. (The
+-- places are the account's: another character noted them.)
+local function usable(p, mine)
+	if mine == "" then return true end
+	if ns.World and ns.World.TheirLand and ns.World.TheirLand(num(p.map), mine) then return false end
+	return not (p.k == "auction" and p.f and p.h ~= "neutral" and p.f ~= mine)
+end
+
+-- The places that answer `query`: a kind ("banca", "auction"…), of those
+-- this character can use, else a part of a name or zone. Nearer first.
 function P.Find(query)
 	query = type(query) == "string" and query:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
 	if query == "" then return {} end
@@ -226,14 +240,13 @@ function P.Find(query)
 	local mine = (UnitFactionGroup and UnitFactionGroup("player")) or ""
 	for _, p in ipairs(P.All()) do
 		if kind then
-			-- (The other faction's auction house, noted by a character of it.)
-			if p.k == kind and not (kind == "auction" and p.f and p.h ~= "neutral" and mine ~= "" and p.f ~= mine) then out[#out + 1] = p end
+			if p.k == kind and usable(p, mine) then out[#out + 1] = p end
 		else
 			local hay = ((p.n or "") .. " " .. (p.z or "") .. " " .. (p.area or "")):lower()
 			if hay:find(query, 1, true) then out[#out + 1] = p end
 		end
 	end
-	return sortNear(out)
+	return sortNear(out, mine)
 end
 
 -- What a place is, in words: "Kylanna Windwhisper (Feralas, 30.4, 42.8)".

@@ -444,12 +444,6 @@ local TRADE_GOODS = {
 	[11] = { alchemy = true, blacksmithing = true, cooking = true, enchanting = true, engineering = true, leatherworking = true, tailoring = true }, -- other
 	[12] = { enchanting = true, blacksmithing = true, leatherworking = true, tailoring = true, engineering = true }, -- enchanting
 }
--- The profession a recipe item teaches for, by its subclass of Recipe
--- (class 9); a book (0) teaches none of them.
-local RECIPE_ITEMS = {
-	[1] = "leatherworking", [2] = "tailoring", [3] = "engineering", [4] = "blacksmithing", [5] = "cooking",
-	[6] = "alchemy", [7] = "first-aid", [8] = "enchanting",
-}
 
 -- The names of the unread professions that may need an item (a trade good
 -- or a recipe item), in the character's order; nil when none (gear, junk,
@@ -466,7 +460,7 @@ function N.UnreadFor(itemID)
 	if class == 7 then
 		may = TRADE_GOODS[subclass]
 	elseif class == 9 then
-		local slug = RECIPE_ITEMS[subclass]
+		local slug = ns.RecipeItems.SUBCLASS[subclass] -- (a book teaches none)
 		if not slug then return nil end
 		may = { [slug] = true }
 	else
