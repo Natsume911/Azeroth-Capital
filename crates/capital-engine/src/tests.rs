@@ -5611,7 +5611,6 @@ mod sources_and_saves {
         Credentials { client_id: "abc".into(), client_secret: "def".into() }
     }
 
-    const AUCTIONS: &str = include_str!("../../../fixtures/blizzard/auctions.json");
     const COMMODITIES: &str = include_str!("../../../fixtures/blizzard/commodities.json");
 
     #[test]
