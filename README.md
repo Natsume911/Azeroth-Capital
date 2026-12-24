@@ -197,8 +197,10 @@ scripts/         app build, full test run, addon install
 **Azeroth Capital for Windows** is the full app, the same pages as the Mac app, from the same engine:
 
 1. Download `AzerothCapital-Windows-Setup.exe` from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) and run it. If the release does not label the installer *(signed)*, Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*.
-2. On first launch choose language and market; the app finds the game (or asks for its `_forever_` folder) and installs the addon.
+2. On first launch choose language and market; the app finds the game on any drive (or asks for its folder) and installs the addon.
 3. In game, enable **Azeroth Capital** under AddOns, log in and `/reload`.
+
+Step by step: [Getting started on Windows](docs/GETTING-STARTED.md#windows).
 
 The app keeps running in the notification area (closing the window does not quit it) and can start with Windows: it downloads prices every hour, imports the game's saves and writes the addon's prices and lists back by itself. It updates itself from Settings or the banner that appears when a new version is out, and keeps the version before: if a new one does not start, it offers to go back (see [Updating and going back](docs/GETTING-STARTED.md#updating-the-app)).
 
@@ -230,10 +232,10 @@ For development: after the first build, open `apple/Package.swift` in Xcode.
 
 ## First launch
 
-A step-by-step guide to your first run, from the download to the auction house in game: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
+A step-by-step guide to your first run, from the download to the auction house in game: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) (on [Windows](docs/GETTING-STARTED.md#windows)).
 
 1. Check region, realm type and faction, and press **Start**.
-2. **Prices**: they work right away with Umbral Market. For the Blizzard API, create a free client at [develop.battle.net](https://develop.battle.net/access/clients) and paste the Client ID and Client Secret in Settings: they stay in the Keychain.
+2. **Prices**: they work right away with Umbral Market. For the Blizzard API, create a free client at [develop.battle.net](https://develop.battle.net/access/clients) and paste the Client ID and Client Secret in Settings: they stay in the Keychain (Credential Manager on Windows).
 3. **Addon**: press **Connect** on the card *Connect the game* on Today: it finds the game (or asks for the `_forever_` folder) and puts the addon in it. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
 4. From here on everything is automatic: the app imports every game save and prepares prices and lists for the addon. In game, `/reload` (or *Sync* in the terminal, then *Load*) is all it takes; the login line says the day's plan.
 5. **Updates**: the app says when a new version is out. On the Mac, *Copy the command* and paste it into Terminal ([if it stops](docs/GETTING-STARTED.md#updating-the-app)); on Windows, *Update now*.

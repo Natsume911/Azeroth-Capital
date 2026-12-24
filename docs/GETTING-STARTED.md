@@ -1,6 +1,6 @@
 # Getting started
 
-A complete run on your Mac, from installation to the auction house in game. It takes about 20 minutes. On Windows, see [Windows](#windows) at the end.
+A complete run on your Mac, from installation to the auction house in game. It takes about 20 minutes. On Windows, start from [Windows](#windows), at the end: from section 5 on, everything is the same.
 
 ## 1. Download the app
 
@@ -45,7 +45,7 @@ The card **Connect the game** on Today has one button and ticks its lines by its
 
 No buttons needed. Every time the game saves (`/reload`, logout or quitting), the app imports the data within about ten seconds and prepares the new lists for the addon. The same happens after every market refresh. In game, a `/reload` loads them (or *Sync* in the terminal, then **Load**). When you update the app, the addon updates itself too.
 
-You will find it under **Settings → World of Warcraft**, with the time of the last imported save. *Import now* and *Export now* are still available.
+You will find it under **Settings → Game & addon**, with the time of the last imported save. *Import now* and *Export now* are still available.
 
 1. After the `/reload` in section 4, "Synced with the game" appears in the bar at the bottom of the app.
 2. Check, in the sidebar's sections (a section's pages are tabs at its top):
@@ -80,7 +80,7 @@ The addon works inside the game's own windows: no window of its own opens by its
 
 When a new version is out, the app says so: a banner at the top, and **Settings → About** (**Settings → Info** on Windows). Your data stays, whatever the way.
 
-- **Windows.** **Update now**: the app keeps the installer of the version you have (to go back to it), downloads the new installer from GitHub, checks its fingerprint against the release's list, closes and starts the installation.
+- **Windows.** **Update now**: the app keeps the installer of the version you have (to go back to it), downloads the new installer from GitHub, checks its fingerprint against the release's list, closes, installs it behind a progress bar and opens again. From 0.20 or earlier the installer still opens with its pages: where it says that the app is already installed, choose *Do not uninstall*, or *Start with Windows* is turned off (**Settings → General** turns it on again).
 - **Mac.** **Copy the command**, paste it into Terminal and press Return: it downloads the new version from the release, checks it against the release's checksums (with GitHub CLI installed and signed in, also that this project's release workflow built it), quits the app, replaces it and opens it again; nothing to install first. **Download and open** keeps the disk image of the version you have, downloads the new one, checks it the same way and opens it: drag **Azeroth Capital** onto **Applications** and choose **Replace**. Once releases are signed and notarized by Apple, the disk image opens straight away and the app offers **Download and open** first; until then macOS may refuse to open it before it is allowed again under **Privacy & Security**, and the command is the easier way.
 
   In versions up to 0.20 the command can stop with *unbound variable*. Put `LC_ALL=C` before it:
@@ -120,7 +120,7 @@ To try the newest build before it becomes a version: **Settings → About → Te
 
 When you report a problem, these help:
 
-- In game, `/ac selftest`, then `/reload`. In the app, **Settings → World of Warcraft → Addon health → Copy the report**, and paste it into your report. It lists the game functions available, the errors the addon caught and a few useful readings, for example how the game reports the price of your auctions.
+- In game, `/ac selftest`, then `/reload`. In the app, **Settings → Game & addon → Self-test → Details → Copy the report**, and paste it into your report. It lists the game functions available, the errors the addon caught and a few useful readings, for example how the game reports the price of your auctions.
 - `/ac debug`, then repeat the action: the error appears in chat. Copy it.
 - `/ac status`.
 - A screenshot of the screen that looks wrong, in the app or in game.
@@ -130,9 +130,15 @@ Everything the addon records is in the file `WTF/Account/<ACCOUNT>/SavedVariable
 
 ## Windows
 
-1. Download `AzerothCapital-Windows.zip` from the latest release (or, for the newest build, from **Actions** → the latest green run of **CI** → **AzerothCapital-Windows**) and extract it.
-2. Double-click **install.cmd**. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. Answer the four questions: region (`eu`), ruleset (`normal`, `pvp`, `rp` or `rp-pvp`), faction, language. If the game is not in a usual place, give the path of its `_forever_` folder.
-3. The companion starts minimized (and with every Windows login). Start the game, enable **Azeroth Capital** under AddOns, log in with a character, open the bank and the mailbox, then `/reload`.
-4. The companion's window shows what it does: "game saved: … imported", "addon data written". After that `/reload` again: tooltips show prices and gear points, Auctionator gets the lists, and the addon reminds coming events at login.
+The app is the same as on the Mac: only the download and the first launch differ.
 
-To update, extract the new zip and run **install.cmd** again. To stop the companion, close its window; to remove it, delete the *Azeroth Capital sync* shortcut from your Startup folder and the folder `%LOCALAPPDATA%\AzerothCapital`.
+1. Download **AzerothCapital-Windows-Setup.exe** from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) and run it (no administrator rights needed). If Windows says it protected your PC, choose *More info*, then *Run anyway*: it happens when the release does not label the installer *(signed)*.
+2. On the first window, choose your language at the top, check region, realm type and faction (your auction house) and press **Start**. The prices download by themselves; if the app has already found the game, it puts the addon in it too.
+3. On **Today**, the card **Connect the game** ticks its lines by itself. If the addon is not in the game yet, press **Connect**: the app looks for the game on every drive of the PC, and only if it does not find it asks you for its folder (*World of Warcraft*, or the `_forever_` inside it).
+4. In game, on the character screen, open **AddOns** and enable **Azeroth Capital** (if the game was open, close it and open it again first). Log in with a character, open the bank, the mailbox and a profession, then type `/reload`. The card gives way to what to do today.
+
+From there [Automatic sync](#5-automatic-sync) and [From the app to the game](#6-from-the-app-to-the-game) are the same. Closing the window leaves the app in the notification area, where it keeps prices and the addon up to date; to quit, right-click its icon, **Quit**. To have it there from when the PC starts, turn on *Keep prices fresh when the PC starts* on the card, or **Start with Windows** in **Settings → General**.
+
+To remove it: Windows' **Settings → Apps → Azeroth Capital → Uninstall**. Your data stays on the PC unless you tick *Delete the application data*.
+
+Without a window, for the command line, there is also the companion (`AzerothCapital-Windows.zip`: extract it and run **install.cmd**); the app does the same work, and stops it when it finds it.

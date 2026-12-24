@@ -1,6 +1,7 @@
 //! The Windows installer's settings, read as text (it is built and run on
 //! Windows only: scripts/check-installer-windows.ps1): the uninstaller
 //! deletes the player's data only when asked to, and never in an update.
+//! And the guides, which name that installer.
 
 use std::path::Path;
 
@@ -38,6 +39,21 @@ fn the_uninstaller_deletes_the_data_only_when_asked() {
     }
     assert_eq!(main.matches("set_secret(\"").count(), 2, "a secret the uninstaller does not know");
     assert_eq!(inside, deleted);
+}
+
+/// Who follows the guides on Windows installs the app, and meets the
+/// companion only after it.
+#[test]
+fn the_guides_name_the_apps_installer() {
+    let main = shell("src/main.rs");
+    let installer = main.split("const INSTALLER: &str = \"").nth(1).and_then(|s| s.split('"').next()).unwrap();
+    for guide in ["../../docs/GETTING-STARTED.md", "../../README.md"] {
+        let text = shell(guide);
+        let windows = text.split("\n## Windows\n").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_else(|| panic!("{guide}: no Windows section"));
+        let app = windows.find(installer).unwrap_or_else(|| panic!("{guide}: {installer} not named"));
+        let companion = windows.find("AzerothCapital-Windows.zip").unwrap_or(usize::MAX);
+        assert!(app < companion, "{guide}: the companion comes first");
+    }
 }
 
 /// The installer speaks every language the app does.

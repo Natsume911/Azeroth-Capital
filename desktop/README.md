@@ -67,9 +67,9 @@ a section's id, `?page=wealth`, opens its first tab).
 | `refresh` | `force` | prices, other houses, recipes, history, profiles; then the addon's data (asked while one runs, it runs when that one ends) |
 | `reload` | | the pages reload (revision + 1) |
 | `clear_error`, `dismiss_restart`, `dismiss_onboarding` | | |
-| `choose_game_folder` | | `true` when a `_forever_` folder was chosen (system picker) |
+| `choose_game_folder` | | `true` when a `_forever_` folder, or the *World of Warcraft* above it, was chosen (system picker) |
 | `detect_game_folder` | | the folder found (the usual ones of every fixed drive, and beside the one in the registry; of two, the one played last) and remembered, or `null` |
-| `set_game_folder` | `path` | |
+| `set_game_folder` | `path` | the same two folders |
 | `import_game` | | `ImportResult` |
 | `install_addon` | | `AddonInstallResult` |
 | `export_addon_data` | `character_id` (or null) | `AddonExportResult` |
